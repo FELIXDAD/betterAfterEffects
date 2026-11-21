@@ -11,9 +11,9 @@
 //! order ([`MENU_ORDER`]), items by `(group, order, registration)`, a separator
 //! between groups. An item can give its position at every level of its path
 //! ([`MenuItemSpec::at`]): the AE menus (`bae-ui-motion`'s catalog) place each
-//! submenu and separator exactly where AE has them that way. A level can be
-//! sorted by the localized titles ([`MenuTree::sort_localized`], AE's Window
-//! panel list, workspaces, effects). Two items with the same menu path and title
+//! submenu and separator exactly where AE has them that way. Entries can be
+//! sorted by their localized titles ([`MenuPos::sorted`], AE's Window panel
+//! list, workspaces, effects; [`build_menus_localized`]). Two items with the same menu path and title
 //! conflict: the one registered for the active workspace wins, otherwise the
 //! first registered; the loser is dropped and reported in [`MenuTree::conflicts`]
 //! (and logged).
@@ -101,8 +101,8 @@ pub type MenuEnabled = dyn Fn(&MenuContext<'_>) -> bool + Send + Sync;
 pub type MenuChecked = dyn Fn(&MenuContext<'_>) -> bool + Send + Sync;
 
 /// Where an entry sits in one level of the menu: entries sort by `(group,
-/// order)`; a separator goes between groups. `sorted`: the level's entries are
-/// sorted by their localized title within each group (AE's panel list).
+/// order)`; a separator goes between groups. `sorted`: the entry is placed by its
+/// localized title among the sorted entries of its group (AE's panel list).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MenuPos {
     pub group: i32,
@@ -267,12 +267,10 @@ pub enum MenuEntry {
         spec: Arc<MenuItemSpec>,
     },
     Separator,
-    /// A submenu with its English title. `sorted`: its entries are sorted by
-    /// their localized titles within each group ([`MenuTree::sort_localized`]).
+    /// A submenu with its English title.
     Submenu {
         title: String,
         entries: Vec<MenuEntry>,
-        sorted: bool,
     },
 }
 
@@ -292,8 +290,6 @@ impl MenuEntry {
 pub struct MenuTree {
     /// `(English title, entries)` of each top-level menu, in display order.
     pub menus: Vec<(String, Vec<MenuEntry>)>,
-    /// Top-level menus whose entries are sorted by localized title.
-    pub sorted_menus: Vec<String>,
     /// Items dropped because another item had the same path and title.
     pub conflicts: Vec<String>,
 }
@@ -316,42 +312,13 @@ impl MenuTree {
         }
         out
     }
-
-    /// Sort the levels marked sorted by their titles as `localize` shows them
-    /// (AE sorts its panel list, workspaces and effects by the localized name:
-    /// alphabetically in English, by code point in Chinese). Separators keep
-    /// their places; entries move within their group only.
-    pub fn sort_localized(&mut self, localize: &dyn Fn(&str) -> String) {
-        fn sort_level(entries: &mut [MenuEntry], sorted: bool, localize: &dyn Fn(&str) -> String) {
-            for e in entries.iter_mut() {
-                if let MenuEntry::Submenu {
-                    entries, sorted, ..
-                } = e
-                {
-                    sort_level(entries, *sorted, localize);
-                }
-            }
-            if !sorted {
-                return;
-            }
-            for run in entries.split_mut(|e| matches!(e, MenuEntry::Separator)) {
-                run.sort_by_cached_key(|e| localize(e.title()));
-            }
-        }
-        for (title, entries) in &mut self.menus {
-            let sorted = self.sorted_menus.contains(title);
-            sort_level(entries, sorted, localize);
-        }
-    }
 }
 
 /// A node while building: items and submenus of one menu level.
 #[derive(Default)]
 struct Level {
-    /// `(group, order, registration index, entry)`; submenus use their first item's key.
-    entries: Vec<((i32, i32, usize), Node)>,
-    /// Sorted by localized title (any item asked for it at this level).
-    sorted: bool,
+    /// `(position, registration index, entry)`; submenus use their first item's.
+    entries: Vec<(MenuPos, usize, Node)>,
 }
 
 enum Node {
@@ -362,53 +329,65 @@ enum Node {
 impl Level {
     fn insert(&mut self, depth: usize, index: usize, id: &str, spec: &Arc<MenuItemSpec>) {
         let pos = spec.pos(depth);
-        self.sorted |= pos.sorted;
         let key = (pos.group, pos.order, index);
         match spec.path[depth + 1..].split_first() {
             None => self
                 .entries
-                .push((key, Node::Item(id.to_owned(), spec.clone()))),
+                .push((pos, index, Node::Item(id.to_owned(), spec.clone()))),
             Some((sub, _)) => {
                 let found = self
                     .entries
                     .iter()
-                    .position(|(_, n)| matches!(n, Node::Sub(t, _) if t == sub));
+                    .position(|(_, _, n)| matches!(n, Node::Sub(t, _) if t == sub));
                 let i = match found {
                     Some(i) => {
                         // A submenu sorts by its earliest item.
-                        if key < self.entries[i].0 {
-                            self.entries[i].0 = key;
+                        let (p, at, _) = &self.entries[i];
+                        if key < (p.group, p.order, *at) {
+                            self.entries[i].0 = pos;
+                            self.entries[i].1 = index;
                         }
                         i
                     }
                     None => {
                         self.entries
-                            .push((key, Node::Sub(sub.clone(), Level::default())));
+                            .push((pos, index, Node::Sub(sub.clone(), Level::default())));
                         self.entries.len() - 1
                     }
                 };
-                if let Node::Sub(_, level) = &mut self.entries[i].1 {
+                if let Node::Sub(_, level) = &mut self.entries[i].2 {
                     level.insert(depth + 1, index, id, spec);
                 }
             }
         }
     }
 
-    fn finish(mut self) -> Vec<MenuEntry> {
-        self.entries.sort_by_key(|(k, _)| *k);
+    /// Entries by `(group, order, registration)`; within a group the entries
+    /// marked [`MenuPos::sorted`] come first, by their title as `localize` shows
+    /// it (AE sorts its panel list, workspaces and effects by the localized name:
+    /// alphabetically in English, by code point in Chinese).
+    fn finish(mut self, localize: &dyn Fn(&str) -> String) -> Vec<MenuEntry> {
+        self.entries.sort_by_cached_key(|(pos, index, node)| {
+            let title = match node {
+                Node::Item(_, spec) if pos.sorted => localize(&spec.title),
+                Node::Sub(title, _) if pos.sorted => localize(title),
+                _ => String::new(),
+            };
+            let unsorted = (!pos.sorted).then_some((pos.order, *index));
+            (pos.group, unsorted, title)
+        });
         let mut out = Vec::new();
         let mut last_group = None;
-        for ((group, _, _), node) in self.entries {
-            if last_group.is_some_and(|g| g != group) {
+        for (pos, _, node) in self.entries {
+            if last_group.is_some_and(|g| g != pos.group) {
                 out.push(MenuEntry::Separator);
             }
-            last_group = Some(group);
+            last_group = Some(pos.group);
             out.push(match node {
                 Node::Item(id, spec) => MenuEntry::Item { id, spec },
                 Node::Sub(title, level) => MenuEntry::Submenu {
                     title,
-                    sorted: level.sorted,
-                    entries: level.finish(),
+                    entries: level.finish(localize),
                 },
             });
         }
@@ -416,8 +395,19 @@ impl Level {
     }
 }
 
-/// Resolve the registered items into menus (see the module docs).
+/// Resolve the registered items into menus (see the module docs); sorted levels
+/// follow the English titles.
 pub fn build_menus(items: &RegistrySnapshot<MenuItemSpec>, active_workspace: &str) -> MenuTree {
+    build_menus_localized(items, active_workspace, &|t| t.to_owned())
+}
+
+/// [`build_menus`] with the entries AE sorts by name ([`MenuPos::sorted`]) in the
+/// order of their titles as `localize` shows them (the shell passes `tr`).
+pub fn build_menus_localized(
+    items: &RegistrySnapshot<MenuItemSpec>,
+    active_workspace: &str,
+    localize: &dyn Fn(&str) -> String,
+) -> MenuTree {
     // Priority: items of the active workspace first, then registration order.
     let mut ranked: Vec<(usize, &str, Arc<MenuItemSpec>)> = items
         .iter()
@@ -463,14 +453,9 @@ pub fn build_menus(items: &RegistrySnapshot<MenuItemSpec>, active_workspace: &st
     // Known menus in AE order; unknown ones before Window/Help, in first use order.
     let window = rank("Window").unwrap_or(usize::MAX);
     tops.sort_by_key(|(t, _)| rank(t).unwrap_or(window - 1));
-    tree.sorted_menus = tops
-        .iter()
-        .filter(|(_, level)| level.sorted)
-        .map(|(title, _)| title.clone())
-        .collect();
     tree.menus = tops
         .into_iter()
-        .map(|(title, level)| (title, level.finish()))
+        .map(|(title, level)| (title, level.finish(localize)))
         .collect();
     tree
 }
@@ -622,10 +607,9 @@ mod tests {
         let tree = build_menus(&r.snapshot(), "motion");
         let layer = &tree.menus[0].1;
         assert_eq!(titles(layer), ["Mask ▸", "Mask and Shape Path ▸", "---", "Pre-compose..."]);
-        let MenuEntry::Submenu { entries, sorted, .. } = &layer[0] else {
+        let MenuEntry::Submenu { entries, .. } = &layer[0] else {
             panic!("Mask");
         };
-        assert!(!sorted);
         assert_eq!(titles(entries), ["New Mask", "---", "Reset Mask"]);
     }
 
@@ -637,14 +621,12 @@ mod tests {
             MenuItemSpec::new(&["Window"], title, "window.panel").at(vec![p(1, order).sorted()])
         };
         let r = reg(vec![
-            ("ws", MenuItemSpec::new(&["Window"], "Workspace", "w").at(vec![p(0, 0).sorted()])),
+            ("ws", MenuItemSpec::new(&["Window"], "Workspace", "w").at(vec![p(0, 0)])),
             ("info", item("Info", 1)),
             ("align", item("Align", 2)),
             ("character", item("Character", 3)),
         ]);
-        let mut tree = build_menus(&r.snapshot(), "motion");
-        assert_eq!(tree.sorted_menus, ["Window"]);
-        tree.sort_localized(&|t| t.to_owned());
+        let tree = build_menus(&r.snapshot(), "motion");
         assert_eq!(titles(&tree.menus[0].1), ["Workspace", "---", "Align", "Character", "Info"]);
         let zh = |t: &str| match t {
             "Info" => "信息",
@@ -653,7 +635,7 @@ mod tests {
             other => other,
         }
         .to_owned();
-        tree.sort_localized(&zh);
+        let tree = build_menus_localized(&r.snapshot(), "motion", &zh);
         // AE's Chinese menu: 信息 (U+4FE1) < 字符 (U+5B57) < 对齐 (U+5BF9).
         assert_eq!(titles(&tree.menus[0].1), ["Workspace", "---", "Info", "Character", "Align"]);
     }
