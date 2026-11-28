@@ -132,6 +132,14 @@
     - 卸载的 error 只在 Relay 有新格式日志的工程层的修改（客户端发来的）时才列出它：没有客户端发来它的内容时什么都没丢，以前别的工程层让关闭失败时也列出它。
     - `a_change_over_the_store_record_limit_is_reported_not_saved` 原来看到 warn 就读状态，可状态是 Relay 线程在同一轮里稍后才发布的，偶尔失败；现在连状态一起等。
     - README 写清：`not_compacted` 的工程层每次重新加载后，第一次修改时都在 Relay 线程上导出整个工程层一次；Loro 导不出快照（4 GiB 以上）的已知问题；`TooLarge` 之后每有新工程层都再导出一遍缺的增量。
+  - 第三轮审查后改：
+    - 放不下的压缩快照会丢修改（09 的会话和 `DirTransport` 修了，见 09 的进度）：Hub 存盘的 `min_send_interval` 推迟的客户端修改只随快照送出，快照不写时它们不在 `hub.log` 里，之后的记录却声称有它们，重新加载后读不到之后的修改，卸载时也不报错。`a_layer_whose_snapshot_is_over_the_store_record_limit_is_saved_uncompacted` 以前大约一百多次里有两次因此失败。
+    - 卸载前刚重开、还没看过的存盘链路，关闭之后的 notes 原来和出错的旧链路比，打一条"重写完了、修改又保存了"的假 info，之后也没有 error。现在 `StoreNotes::closed` 也按链路重新开始；卸载的那一轮不再重开存盘链路（新链路在第一次扫描回答之前就关了，什么都写不进去）。
+    - 每条 warn 原来都带存盘链路的 `last_error`，常常是别的工程层的（比如日志被删时不设它，带上的是前一个工程层快照太大的错误）。现在只在它说的是列出的工程层之一的日志时带上（`a_warning_carries_the_stores_error_only_if_it_is_about_its_documents`）。
+    - 卸载时列出没保存的工程层的 error 改成"closed the project directory; edits to these documents are not saved in it"：原来以"project directory failed"开头，`deploy/README.md` 的排错表把它对应到数据目录写不进去、30 秒后自动恢复，这里两样都不对。没有可列的工程层时照旧是"project directory failed while closing; the last edits may not be saved"，补了测试（`a_failed_close_that_names_no_document_is_reported`）。
+    - README、spec 4.3 写清 `TooLarge` 的后果：没保存的修改只在 Hub 的内存里，卸载（默认 10 分钟没人连接）或重启后就没了，客户端补发的超过 256 MiB 发不下，这个工程层从此不再经 Hub 同步；补救是趁卸载之前把内容移到新的、更小的工程层。还写清从共享目录复制进来的工程里，新格式日志的工程层可能被别人的日志或保存的工程层带进 Relay，这时卸载的 error 什么都没收下也会列出它。
+    - 补了测试：`/v1/projects` 的 `not_saved`、`not_compacted` 取自工程状态（构造挪到 `ProjectSummary::new`，`the_listing_takes_what_is_not_saved_from_the_status`）；`TooLarge` 的大小变了不再 warn；"正在重写"的 warn 每个文档最多一条。
+    - **请求（10 自己的 `deploy/`，这个 PR 不改）**：`deploy/README.md` 的排错表加几行：日志里"lacks edits, and the snapshot to rewrite it with is larger than a log record"（工程层太大、没保存，按上面的补救）、"saved but not compacted"（日志不压缩）、"closed the project directory; edits to these documents are not saved in it"（卸载时列出的没保存的工程层，不是磁盘问题）。
   - 旧版本写下的超过 1 GiB 的记录仍会在重启、重新加载时被截掉（spec 4.2 的已知问题），留给之后的 PR。
 
 ## 请求（其他工作流在这里留言）
