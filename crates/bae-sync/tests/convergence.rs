@@ -671,6 +671,80 @@ fn closing_a_threaded_peer_reports_its_last_writes() {
     assert!(relay.close_peer(store).is_none());
 }
 
+/// A store whose writes wait for `gate`, and then find that the document
+/// is not written after all (as a shared folder's log that has to be
+/// rewritten from a snapshot): its notes list it from then on, and its
+/// `close` fails.
+struct NotingDisk {
+    gate: std::sync::mpsc::Receiver<()>,
+    notes: bae_sync::LinkNotes,
+    seq: u64,
+}
+
+impl bae_sync::Transport for NotingDisk {
+    fn send(&mut self, _: bae_sync::Message) -> Result<(), bae_sync::SyncError> {
+        let _ = self.gate.recv();
+        self.notes.not_written = vec![(DocKey::History, bae_sync::NotWritten::Rewriting)];
+        self.seq += 1;
+        Ok(())
+    }
+
+    fn recv(&mut self) -> Result<Option<bae_sync::Message>, bae_sync::SyncError> {
+        Ok(None)
+    }
+
+    fn close(&mut self) -> Result<(), bae_sync::SyncError> {
+        if self.notes.not_written.is_empty() {
+            Ok(())
+        } else {
+            Err(bae_sync::SyncError::Hub("not written".into()))
+        }
+    }
+
+    fn notes(&self) -> bae_sync::LinkNotes {
+        self.notes.clone()
+    }
+
+    fn notes_seq(&self) -> u64 {
+        self.seq
+    }
+}
+
+/// The notes of a threaded peer read before its close miss what its last
+/// writes found; `Relay::close_peer_with_notes` returns them as they are
+/// once it closed (the hub reports from these which documents it did not
+/// save).
+#[test]
+fn the_notes_of_a_closed_threaded_peer_include_its_last_writes() {
+    use bae_sync::{NotWritten, ThreadedTransport};
+
+    let hour = Duration::from_secs(3600);
+    let mut relay = Relay::new(ClientId::new("hub").unwrap());
+    let (gate, rx) = std::sync::mpsc::channel();
+    let store = relay.connect(Box::new(ThreadedTransport::spawn(
+        NotingDisk {
+            gate: rx,
+            notes: Default::default(),
+            seq: 0,
+        },
+        hour,
+        || {},
+    )));
+    // The hello is queued; its write has not happened yet.
+    relay.pump();
+    let (_, before) = relay.peer_notes(store).unwrap();
+    assert!(before.not_written.is_empty());
+    drop(gate);
+    let (closed, after) = relay.close_peer_with_notes(store).unwrap();
+    assert!(closed.is_err());
+    assert_eq!(
+        after.not_written,
+        [(DocKey::History, NotWritten::Rewriting)]
+    );
+    assert!(relay.peers().is_empty());
+    assert!(relay.close_peer_with_notes(store).is_none());
+}
+
 /// One direction of a [`Slow`] link: messages in order, each arriving once
 /// its last byte went through.
 #[derive(Default)]

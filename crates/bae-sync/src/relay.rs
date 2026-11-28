@@ -206,10 +206,24 @@ impl Relay {
     /// [`flush`](Self::flush) happen and where their failure shows. `None` if
     /// there is no such peer.
     pub fn close_peer(&mut self, handle: PeerHandle) -> Option<Result<(), SyncError>> {
+        self.close_peer_with_notes(handle).map(|(closed, _)| closed)
+    }
+
+    /// Like [`close_peer`](Self::close_peer), and the peer's
+    /// [`Transport::notes`] once it closed: for a store whose `send` only
+    /// queues, they include what the writes of the last
+    /// [`flush`](Self::flush) found (the hub: documents its project
+    /// directory did not write after all), which notes read before the
+    /// close may not.
+    pub fn close_peer_with_notes(
+        &mut self,
+        handle: PeerHandle,
+    ) -> Option<(Result<(), SyncError>, LinkNotes)> {
         let peer = self.peers.iter_mut().find(|p| p.handle == handle)?;
         let closed = peer.transport.close();
+        let notes = peer.transport.notes();
         self.disconnect(handle);
-        Some(closed)
+        Some((closed, notes))
     }
 
     /// A peer's [`Transport::notes`] (the hub: problems its project
