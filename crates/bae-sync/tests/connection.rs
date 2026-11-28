@@ -304,7 +304,8 @@ fn largest_record(dir: &Path) -> usize {
 /// record limit is lowered to 64 KiB here, 1 GiB for real). While it is,
 /// `link_notes` lists it and its edits are unsynced; once the snapshot is
 /// written they are synced. If the snapshot is larger than a log record
-/// (an edit larger than one, so the snapshot is too), it cannot be written:
+/// (here an edit of random letters larger than one, which Loro cannot
+/// compress: its snapshot is larger still), it cannot be written:
 /// the document stays unsynced, closing lists it and fails, other documents
 /// sync, and nothing larger than a record is written. The session counted
 /// the edits as delivered when it sent them, so before `not_written` listed
