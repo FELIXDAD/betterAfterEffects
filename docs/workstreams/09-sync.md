@@ -171,6 +171,17 @@
   - 第六轮审查（只查第五轮的修复）：代码没有新问题；已知问题的写法又改了几处（Hub 卸载后再加载也会截掉；普通共享目录里只丢只在这个日志里的内容，Hub 上整个工程层都没了；超过 4 GiB 时 panic 之后到重开之前 Hub 整个工程都不存盘，重开后可能马上又 panic）。
   - 第七轮审查（只查第六轮改的文档）：问题的条件改成"一条记录超过 1 GiB"（压缩写的快照是全部历史加当前状态，历史还不到 1 GiB 时就可能超过），"整个工程都不存盘"改成只在 panic 到重开之间。
 
+### 2026-11-28（写的一方守 1 GiB 的记录上限，`collab/dir-record-limit`）
+
+- **共享目录不再写超过 1 GiB 的记录**（spec 4.2、4.3；三步方案的第一步，"安全底线"）：
+  - `encode_record` 先比长度，超过就返回错误，不复制，也不 panic。以前超过 4 GiB 时 `expect` 直接 panic，1 GiB 到 4 GiB 之间照样写成一条读者读不了的记录。上限是 `DirConfig::record_limit`（`#[doc(hidden)]`，默认 1 GiB，只给测试调小）。
+  - 超过上限的增量不写，按写失败之后处理：立即向会话要快照（`DirStats::oversized_updates`）。
+  - 超过上限的快照不写，也不返回错误（返回错误会断开链路，Hub 每 5 秒重开一次存盘链路）。修复用的：这个文档进入 `TooLarge`，不再要快照，之后的增量不写，`close()` 返回错误；放得下的快照来了照样写。压缩、接管用的：日志完整，照常追加，不再为压缩、接管要快照，作为 `not_compacted` 报告。这个版本还不能把快照分成几条记录。
+  - 在线状态超过上限：不写，记在 `last_error` 里，返回成功。
+  - `LinkNotes::not_written` 带上原因（`NotWritten`：`NewerFormat`、`TooLarge`、`Rewriting`），新增 `not_compacted`。这几个列表有文档进出时 `notes_seq` 都变，`ThreadedTransport` 才会复制。顺带修了原来就有的问题：日志在等快照重写时（被删、被截短、被换掉之后），会话已经把发出的修改算作送达，状态显示已同步；现在列为 `Rewriting`，`Connection` 算作没同步，`Closing` 也列出它。
+  - 测试（`record_limit` 调成 64 KiB，去掉对应的修复时都失败）：`dir.rs` 的 6 个单元测试（增量太大、修复快照太大、压缩快照太大、接管快照太大、`encode_record` 和在线状态、正好等于上限的快照照旧写成一条记录）、`tests/shared_dir.rs` 的 `what_a_threaded_folder_link_does_not_write_reaches_its_notes`、`tests/connection.rs` 的 `a_log_that_cannot_be_written_yet_is_unsynced`、Hub 的 `a_change_over_the_store_record_limit_is_reported_not_saved`。
+  - 还没做（之后的 PR）：把太大的快照分成几条记录；旧版本写下的超过 1 GiB 的记录（读者仍停在那里，主人下次打开时仍截掉，spec 4.2 的已知问题）；流式读。
+
 ## 请求（其他工作流在这里留言）
 
 ### 来自 10 hub-nas（2026-11-20）

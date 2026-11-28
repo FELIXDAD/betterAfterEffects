@@ -121,6 +121,12 @@
   - 第五轮审查发现（原来就有，没改，README 和 spec 4.2 写成已知问题）：Hub 的工程目录压缩时把整个工程层写成一条快照记录，不受链路 256 MiB 的限制；一个工程层压缩写的快照（全部历史加当前状态）超过 1 GiB 时，Hub 重启或卸载后再加载（默认 10 分钟没人连接就卸载）时会把这条记录当成写坏的尾巴截掉，这个工程层就从 Hub 上没了，客户端补传又超过 256 MiB；超过 4 GiB 时存盘线程 panic，到 5 秒后重开之前整个工程都不存盘，重开后可能很快又 panic。要另外修（分成几条记录的快照，或快照太大时不压缩并报告）。
 - **握手时说出接收上限**：101 响应带 `x-bae-max-incoming`（可写连接是 `max_message_mib`，只读连接是 `read_only_max_message_kib` 和 `max_message_mib` 中较小的那个；09 的 `HubTransport::accept_granting` 发出），新版本的客户端不再发 Hub 收不下的消息，`max_message_mib` 配小了也只是那个工程层不同步，不会断开、重连、再断开。客户端的请求也带它，Hub 发给它的消息不超过它说的值。旧版本两边都照旧。`read_only_connections_cannot_send_large_messages` 改为：客户端自己不发、连接不断；手写握手的客户端发来时照样被断开。
 
+### 2026-11-28（zjzcoder，C 多人协作，`collab/dir-record-limit`）
+
+- **工程目录不再写超过 1 GiB 的记录**（09 的 `DirTransport`，spec 4.2、4.3）。存盘链路报告的情况按原因各打一条 warn：Hub 自己的日志缺修改、正在从快照重写（重写完打一条 info）；重写用的快照超过一条记录的上限，修改照常转发但不保存；快照超过一条记录的上限，日志不压缩、随编辑一直变长。`/v1/projects` 的 `not_saved` 现在包括所有原因的文档，新增 `not_compacted`（为空时不输出）。卸载工程、退出时还有没保存的文档，就在最后一次 `flush` 之后打一条 error，列出文档和原因。存盘链路不会因此出错、每 5 秒重开一次。
+  - 测试：`a_change_over_the_store_record_limit_is_reported_not_saved`（只在测试里编译的钩子把存盘的记录上限调成 64 KiB）。
+  - 旧版本写下的超过 1 GiB 的记录仍会在重启、重新加载时被截掉（spec 4.2 的已知问题），留给之后的 PR。
+
 ## 请求（其他工作流在这里留言）
 
 ### 来自 09 collab/sync（2026-11-20）
