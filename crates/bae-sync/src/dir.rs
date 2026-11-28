@@ -373,15 +373,19 @@ pub struct DirTransport {
     sources: BTreeMap<PathBuf, Source>,
     /// Union of the versions of everything read from or written to the folder.
     folder: BTreeMap<DocKey, VersionVector>,
-    /// Documents whose own log lacks ops the session counts as written, because
-    /// a write failed. Nothing is appended to them until the session's snapshot
-    /// rewrites the log (see [`DirTransport::fell_behind`]).
+    /// Documents whose own log lacks ops the session counts as written: a
+    /// write failed, the log was deleted, cut short or replaced underneath us,
+    /// or an update was larger than a log record. Nothing is appended to them
+    /// until the session's snapshot rewrites the log (see
+    /// [`DirTransport::fell_behind`]).
     behind: BTreeMap<DocKey, Behind>,
     /// Documents whose own log is of a newer format version than this build
     /// reads, and that version: the log is left as it is (not read, renamed,
     /// rewritten or appended to) and nothing is written for the document.
     newer: BTreeMap<DocKey, u64>,
-    /// Documents of `newer` the session sent edits of (not written).
+    /// Documents of `newer` the session sent edits of that are in no file:
+    /// sent once the log was found newer, or before, while the log lacked
+    /// them (`behind`, `too_large`).
     refused: BTreeSet<DocKey>,
     /// Documents whose log had to be rewritten from a snapshot (they were
     /// `behind`) that is larger than a log record, and that snapshot's
@@ -392,7 +396,11 @@ pub struct DirTransport {
     /// Documents whose snapshot to compact their log with (or to take over a
     /// departed client's log) is larger than a log record: this build cannot
     /// split one into several records. Their log is intact and appended to
-    /// as usual, but no snapshot is asked for again on this link.
+    /// as usual, but no snapshot is asked for on this link to compact it or
+    /// to take over another log with. A repair still asks for one (the log
+    /// fell behind, see `behind`). Until a snapshot that fits is written
+    /// ([`settled`](DirTransport::settled)), or a repair's does not fit
+    /// either (then the document is `too_large`).
     unsplittable: BTreeSet<DocKey>,
     inbox: VecDeque<Message>,
     scanned: bool,
@@ -683,9 +691,15 @@ impl DirTransport {
     }
 
     /// Documents whose log is written as usual but not compacted: their
-    /// snapshot is larger than a log record, so no snapshot is asked for
-    /// again on this link and the log keeps growing with edits (spec 4.3).
-    /// Nothing is missing from the log. Also in [`Transport::notes`].
+    /// snapshot is larger than a log record, so no snapshot is asked for on
+    /// this link to compact their log (or to take over a departed client's
+    /// log with), and the log keeps growing with edits (spec 4.3). Nothing
+    /// is missing from the log because of it. A document stays listed until
+    /// a snapshot that fits is written (one asked for to repair its log, for
+    /// example); if its log falls behind meanwhile, it is also listed by
+    /// [`not_written`](Self::not_written) as [`NotWritten::Rewriting`] until
+    /// then, and moves there as [`NotWritten::TooLarge`] if the repair's
+    /// snapshot does not fit either. Also in [`Transport::notes`].
     pub fn not_compacted(&self) -> Vec<DocKey> {
         self.unsplittable.iter().cloned().collect()
     }
@@ -1505,9 +1519,12 @@ impl DirTransport {
     /// reads: leave it alone and write nothing for `doc` (`newer`).
     fn found_newer(&mut self, doc: &DocKey, path: &Path, version: u64) {
         self.own.remove(doc);
-        // Listed once, as newer (`set_error` below bumps `notes_seq`).
-        self.behind.remove(doc);
-        self.too_large.remove(doc);
+        // Listed once, as newer (`set_error` below bumps `notes_seq`). A log
+        // that lacked edits still does: the session sent them and they are in
+        // no file, so `close` keeps failing (`refused`).
+        if self.behind.remove(doc).is_some() | self.too_large.remove(doc).is_some() {
+            self.refused.insert(doc.clone());
+        }
         self.unsplittable.remove(doc);
         self.newer.insert(doc.clone(), version);
         self.set_error(format!(
@@ -4275,6 +4292,186 @@ mod tests {
         assert!(x.exists());
         assert!(a.close().is_ok());
         assert!(largest_record(tmp.path()) <= LIMIT);
+    }
+
+    /// Gets `root` of `t` into `too_large`: our log is deleted, so the next
+    /// update falls behind, and the snapshot to rewrite the log with is
+    /// larger than a log record. The path of our log.
+    fn make_too_large(t: &mut DirTransport, b: &Blobs) -> PathBuf {
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        let path = t.log_path(&root());
+        fs::remove_file(&path).unwrap();
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+        t.inbox.clear();
+        let big = filler(true, &b.v2, LIMIT);
+        let size = big.encoded_len() as u64;
+        t.send(big).unwrap();
+        assert_eq!(t.not_written(), [(root(), NotWritten::TooLarge { size })]);
+        path
+    }
+
+    /// A newer build running as this client (where locks do not work)
+    /// writes our log of a document whose log lacked edits: the document is
+    /// listed once, as newer, and closing still fails, because the edits the
+    /// session sent since the log fell behind are in no file. It used to
+    /// succeed once the newer log was found.
+    #[test]
+    fn edits_missing_from_a_log_found_newer_still_fail_the_close() {
+        let newer = NotWritten::NewerFormat {
+            version: u64::from(LOG_VERSION) + 1,
+        };
+        for too_large in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let b = blobs();
+            let mut t = transport(tmp.path(), "a", limited());
+            drain(&mut t);
+            // No log of ours yet: the first update is over the limit.
+            t.send(filler(false, &b.v1, LIMIT)).unwrap();
+            assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+            if too_large {
+                t.send(filler(true, &b.v1, LIMIT)).unwrap();
+                assert!(matches!(
+                    t.not_written()[..],
+                    [(_, NotWritten::TooLarge { .. })]
+                ));
+            }
+            assert!(t.close().is_err());
+            let path = t.log_path(&root());
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(
+                &path,
+                [newer_header("root"), b"\x01future".to_vec()].concat(),
+            )
+            .unwrap();
+            drain(&mut t);
+            assert_eq!(t.not_written(), [(root(), newer)], "{too_large}");
+            let e = t.close().unwrap_err();
+            assert!(e.to_string().contains("newer version"), "{too_large}: {e}");
+        }
+    }
+
+    /// A document whose log is `too_large` is not taken over either: a
+    /// departed client's log of it would otherwise ask for its (too large)
+    /// snapshot again every time the folder changed.
+    #[test]
+    fn a_departed_log_of_a_too_large_document_is_not_taken_over() {
+        use bae_model::loro::ExportMode;
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let dir = tmp.path().join(UPDATES).join("root");
+        fs::create_dir_all(&dir).unwrap();
+        let x = dir.join("x.log");
+        fs::write(
+            &x,
+            [header("root"), record(updates(&b.v1, &b.snap1))].concat(),
+        )
+        .unwrap();
+        two_hours_old(&x);
+        let config = DirConfig {
+            inactive_after: Some(Duration::from_secs(3600)),
+            cleanup_interval: Duration::ZERO,
+            cleanup_budget: Duration::MAX,
+            ..limited()
+        };
+        let mut a = transport(tmp.path(), "a", config);
+        let asked = |a: &mut DirTransport| -> usize {
+            a.poll();
+            a.inbox
+                .drain(..)
+                .filter(|m| matches!(m, Message::SnapshotRequest { .. }))
+                .count()
+        };
+        while a.stats().absorb_requests == 0 {
+            asked(&mut a);
+            assert!(a.stats().polls < 5);
+        }
+        make_too_large(&mut a, &b);
+        for i in 0..3u64 {
+            // Another client edits: the folder changes (ours would not:
+            // nothing more is written for a document too large).
+            let other = LoroDoc::new();
+            other.set_peer_id(100 + i).unwrap();
+            other.get_map("m").insert("z", format!("{i}")).unwrap();
+            other.commit();
+            let name = format!("z{i}");
+            let header = LogHeader {
+                format: LOG_FORMAT.to_owned(),
+                version: LOG_VERSION,
+                doc: "root".to_owned(),
+                client: name.clone(),
+                generation: new_generation(),
+            };
+            let header = encode_record(&serde_json::to_vec(&header).unwrap(), MAX_HEADER).unwrap();
+            let data = other.export(ExportMode::all_updates()).unwrap();
+            fs::write(
+                dir.join(format!("{name}.log")),
+                [header, record(updates(&other.oplog_vv(), &data))].concat(),
+            )
+            .unwrap();
+            assert_eq!(asked(&mut a), 0, "{i}");
+        }
+        assert_eq!(a.stats().absorb_requests, 1);
+        assert!(x.exists());
+    }
+
+    /// A document is listed for one reason at a time: found newer after it
+    /// was too large or not compacted, it is listed only as newer; a
+    /// snapshot that fits after all whose write fails makes a too-large one
+    /// `Rewriting` only.
+    #[test]
+    fn a_document_is_listed_for_one_reason_at_a_time() {
+        let newer = NotWritten::NewerFormat {
+            version: u64::from(LOG_VERSION) + 1,
+        };
+        let b = blobs();
+        // Too large, then our log is found newer by a snapshot that fits.
+        let tmp = tempfile::tempdir().unwrap();
+        let mut t = transport(tmp.path(), "a", limited());
+        drain(&mut t);
+        let path = make_too_large(&mut t, &b);
+        fs::write(
+            &path,
+            [newer_header("root"), b"\x01future".to_vec()].concat(),
+        )
+        .unwrap();
+        assert!(t.send(snapshot(&b.v2, &b.snap2)).is_err());
+        assert_eq!(t.not_written(), [(root(), newer)]);
+        assert!(t.not_compacted().is_empty());
+
+        // Not compacted, then the same.
+        let tmp = tempfile::tempdir().unwrap();
+        let config = DirConfig {
+            compact_min_bytes: 1,
+            compact_ratio: 1,
+            ..limited()
+        };
+        let mut t = transport(tmp.path(), "a", config);
+        drain(&mut t);
+        let path = t.log_path(&root());
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        t.inbox.clear();
+        t.send(filler(true, &b.v2, LIMIT)).unwrap();
+        assert_eq!(t.not_compacted(), [root()]);
+        fs::write(
+            &path,
+            [newer_header("root"), b"\x01future".to_vec()].concat(),
+        )
+        .unwrap();
+        assert!(t.send(snapshot(&b.v2, &b.snap2)).is_err());
+        assert_eq!(t.not_written(), [(root(), newer)]);
+        assert!(t.not_compacted().is_empty());
+
+        // Too large, then a snapshot that fits fails to be written: our log's
+        // place holds a directory.
+        let tmp = tempfile::tempdir().unwrap();
+        let mut t = transport(tmp.path(), "a", limited());
+        drain(&mut t);
+        let path = make_too_large(&mut t, &b);
+        fs::create_dir(&path).unwrap();
+        assert!(t.send(snapshot(&b.v2, &b.snap2)).is_err());
+        assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
     }
 
     /// `encode_record` refuses a payload over its limit (at most 1 GiB, what

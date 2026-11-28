@@ -66,8 +66,8 @@ pub enum NotWritten {
     /// fits comes after all.
     TooLarge { size: u64 },
     /// Our log of it lacks edits (it was deleted, cut short or replaced
-    /// underneath us, a write to it failed, or an edit was larger than a log
-    /// record) and is being rewritten from a snapshot the link asked its
+    /// underneath us, a write to it failed, or an update was larger than a
+    /// log record) and is being rewritten from a snapshot the link asked its
     /// session for. Usually gone within a poll or two.
     Rewriting,
 }
@@ -92,10 +92,12 @@ pub struct LinkNotes {
     /// that fits comes; `NewerFormat` until a newer build writes them.
     pub not_written: Vec<(DocKey, NotWritten)>,
     /// Documents whose log is written as usual but not compacted: their
-    /// snapshot is larger than a log record (1 GiB), so the log keeps
-    /// growing with edits (spec 4.3). Only a hint: nothing is missing from
-    /// the log, so they do not count as unsynced and `close` does not fail
-    /// for them. Lasts for the rest of this link.
+    /// snapshot is larger than a log record (1 GiB), so no snapshot is asked
+    /// for to compact the log, which keeps growing with edits (spec 4.3).
+    /// Only a hint: they do not count as unsynced and `close` does not fail
+    /// for them (a log that lacks edits as well is also in `not_written`).
+    /// Listed until a snapshot that fits is written on this link (one asked
+    /// for to repair the log, for example).
     pub not_compacted: Vec<DocKey>,
 }
 
