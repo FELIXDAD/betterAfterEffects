@@ -316,7 +316,8 @@ struct StoreNotes {
 
 impl StoreNotes {
     /// Look at the store's notes if they changed; warn once about each
-    /// document that is newly listed, or listed for another reason:
+    /// document that is newly listed, or listed for another reason (a
+    /// document that leaves the list and comes back is warned about again):
     ///
     /// - Its own log is of a newer format version (a newer bae-hub ran on
     ///   this data directory): the hub leaves it as it is, relays the
@@ -331,9 +332,17 @@ impl StoreNotes {
     ///   reopened) and is being rewritten from a snapshot: until then its
     ///   edits are not saved. An info line follows once it was rewritten.
     /// - That snapshot is larger than a log record: its edits are relayed
-    ///   but not saved for as long as the project directory's link lasts.
+    ///   but not saved for as long as the project directory's link lasts
+    ///   (unless a snapshot that fits comes after all: an info line then
+    ///   says it was rewritten).
     /// - Not compacted: its snapshot is larger than a log record, so its log
     ///   is saved but keeps growing with edits.
+    ///
+    /// A new link (the project directory reopened after its link failed)
+    /// reports its own state: its notes are not compared with the failed
+    /// link's, so nothing on it counts as rewritten before it rewrote it
+    /// (it starts with empty notes), and what it lists is warned about
+    /// again.
     fn check(&mut self, project: &ProjectId, relay: &Relay, store: Option<PeerHandle>) {
         let Some(handle) = store else {
             return;
@@ -347,7 +356,27 @@ impl StoreNotes {
         let Some((seq, notes)) = relay.peer_notes(handle) else {
             return;
         };
+        if self.seen.is_none_or(|(seen, _)| seen != handle) {
+            self.not_saved.clear();
+            self.not_compacted.clear();
+        }
         self.seen = Some((handle, seq));
+        self.warn_not_saved(project, &notes);
+        self.update(project, notes);
+    }
+
+    /// The project directory's link closed, and its notes `after` as they
+    /// were then (`Relay::close_peer_with_notes`): the info line for logs
+    /// its last writes rewrote, and a warning about documents they found
+    /// not compacted. What it did not write is not warned about here: the
+    /// close failed then, and `RelayThread::report_closed` reports it.
+    fn closed(&mut self, project: &ProjectId, after: &LinkNotes) {
+        self.update(project, after.clone());
+    }
+
+    /// Warn about the documents of `notes` newly not saved, or not saved
+    /// for another reason ([`check`](Self::check)).
+    fn warn_not_saved(&self, project: &ProjectId, notes: &LinkNotes) {
         let error = notes.last_error.as_deref().unwrap_or("");
         let listed = |list: &[(DocKey, NotWritten)], doc: &DocKey, why: &NotWritten| {
             list.iter()
@@ -405,11 +434,19 @@ impl StoreNotes {
                  several records): their edits are relayed but not saved"
             );
         }
+    }
+
+    /// Take `notes` (of the same link) as the store's: the info line for
+    /// documents whose log lacked edits and was rewritten since (they left
+    /// the list: on one link, a log of a newer format never does), and a
+    /// warning about documents newly not compacted.
+    fn update(&mut self, project: &ProjectId, notes: LinkNotes) {
+        let error = notes.last_error.as_deref().unwrap_or("");
         let rewritten: Vec<String> = self
             .not_saved
             .iter()
             .filter(|(doc, why)| {
-                matches!(why, NotWritten::Rewriting)
+                matches!(why, NotWritten::Rewriting | NotWritten::TooLarge { .. })
                     && !notes.not_written.iter().any(|(d, _)| d == doc)
             })
             .map(|(doc, _)| doc.to_string())
@@ -810,8 +847,9 @@ impl RelayThread {
         // last edits would otherwise never reach the disk), then wait until
         // the store's thread wrote it: its `send` only queues, so this is the
         // only place a failed last write shows, and what the store did not
-        // save is known only after it. Dropping the relay closes every
-        // connection.
+        // save is known only after it (the store's notes read before the
+        // close may lack what its last writes found, or list a log they
+        // rewrote). Dropping the relay closes every connection.
         let out = relay.pump();
         let flushed = relay.flush();
         self.log_skipped(out.errors.into_iter().chain(flushed.errors), &peers);
@@ -821,11 +859,11 @@ impl RelayThread {
                 store = None;
             }
         }
-        notes.check(&self.id, &relay, store);
         if let Some(handle) = store
             && let Some((closed, after)) = relay.close_peer_with_notes(handle)
         {
-            self.report_closed(closed, &after);
+            notes.closed(&self.id, &after);
+            self.report_closed(&relay, closed, &after);
         }
         drop(relay);
         tracing::info!(project = %self.id, "project closed");
@@ -891,21 +929,34 @@ impl RelayThread {
     /// The project directory's link closed with `closed`, after its last
     /// writes, and its notes `after` as they were then
     /// (`Relay::close_peer_with_notes`). `Ok`: every edit it took is saved
-    /// (no log lacks edits, and no edits to a document of a newer format
-    /// were taken; one nobody edited was warned about at load), so nothing
-    /// is logged. Otherwise one error, which lists the documents whose
-    /// edits are not saved and why, if there are any.
-    fn report_closed(&self, closed: Result<(), SyncError>, after: &LinkNotes) {
+    /// (no log lacks edits, and nothing of a document whose log is of a
+    /// newer format was taken: no client sent any of it, and the load
+    /// warned about it), so nothing is logged. Otherwise one error, which
+    /// lists the documents whose edits are not saved and why, if there are
+    /// any: a log that lacks edits, and a document whose log is of a newer
+    /// format only if the relay holds edits of it (a client sent them; the
+    /// directory cannot read that log, so the relay holds nothing of it
+    /// otherwise, and nothing of it is lost).
+    fn report_closed(&self, relay: &Relay, closed: Result<(), SyncError>, after: &LinkNotes) {
         let Err(e) = closed else {
             return;
         };
-        if after.not_written.is_empty() {
+        let docs: Vec<String> = after
+            .not_written
+            .iter()
+            .filter(|(doc, why)| {
+                !matches!(why, NotWritten::NewerFormat { .. })
+                    || relay.docs().version(doc).is_some_and(|v| !v.is_empty())
+            })
+            .map(|(doc, why)| describe(doc, why))
+            .collect();
+        if docs.is_empty() {
             tracing::error!(project = %self.id, error = %e, "project directory failed while closing; the last edits may not be saved");
         } else {
             tracing::error!(
                 project = %self.id,
                 error = %e,
-                docs = ?after.not_written.iter().map(|(doc, why)| describe(doc, why)).collect::<Vec<_>>(),
+                docs = ?docs,
                 "project directory failed while closing; edits to these documents are not saved in it"
             );
         }
@@ -1424,16 +1475,28 @@ mod tests {
         largest
     }
 
+    /// What a [`ScriptedNotes`] link's close finds (as a store's last
+    /// writes do): the notes then, and the error it returns, if any.
+    type ScriptedClose = Option<(LinkNotes, Option<String>)>;
+
     /// A store link whose notes the test sets.
     #[derive(Clone, Default)]
-    struct ScriptedNotes(Arc<Mutex<(u64, LinkNotes)>>);
+    struct ScriptedNotes {
+        notes: Arc<Mutex<(u64, LinkNotes)>>,
+        closing: Arc<Mutex<ScriptedClose>>,
+    }
 
     impl ScriptedNotes {
         /// Change the notes (`notes_seq` moves).
         fn set(&self, change: impl FnOnce(&mut LinkNotes)) {
-            let mut notes = self.0.lock().unwrap();
+            let mut notes = self.notes.lock().unwrap();
             change(&mut notes.1);
             notes.0 += 1;
+        }
+
+        /// Closing makes the notes `notes` and fails with `error`, if any.
+        fn on_close(&self, notes: LinkNotes, error: Option<&str>) {
+            *self.closing.lock().unwrap() = Some((notes, error.map(str::to_owned)));
         }
     }
 
@@ -1447,20 +1510,37 @@ mod tests {
         }
 
         fn notes(&self) -> LinkNotes {
-            self.0.lock().unwrap().1.clone()
+            self.notes.lock().unwrap().1.clone()
         }
 
         fn notes_seq(&self) -> u64 {
-            self.0.lock().unwrap().0
+            self.notes.lock().unwrap().0
+        }
+
+        fn close(&mut self) -> Result<(), SyncError> {
+            let Some((notes, error)) = self.closing.lock().unwrap().take() else {
+                return Ok(());
+            };
+            self.set(|n| *n = notes);
+            match error {
+                Some(e) => Err(SyncError::Io {
+                    path: PathBuf::from("hub.log"),
+                    source: std::io::Error::other(e),
+                }),
+                None => Ok(()),
+            }
         }
     }
 
     /// The hub warns once about each document the store newly lists, per
     /// reason, also when the store's notes change again for other reasons
     /// (another document, a new `last_error`); a log that was being
-    /// rewritten gets an info line once it was. A document that moves from
-    /// `Rewriting` to `TooLarge` gets the warning about that, and no info
-    /// line.
+    /// rewritten gets an info line once it was, and is warned about again
+    /// if it comes back. A document that moves from `Rewriting` to
+    /// `TooLarge` gets the warning about that, and no info line; one that
+    /// leaves `TooLarge` (a snapshot that fits after all) gets the info
+    /// line. A document of a newer format that leaves the list does not
+    /// (one link never does that: its log was not rewritten).
     #[test]
     fn the_store_notes_are_reported_once_per_document_and_reason() {
         let project = ProjectId::new("film").unwrap();
@@ -1536,15 +1616,153 @@ mod tests {
         only(&text, "WARN", newer, &c);
         let text = check(&|n| n.last_error = Some("e4".into()));
         assert_eq!(text, "");
+        let text = check(&|n| {
+            n.not_written = vec![(root.clone(), NotWritten::TooLarge { size: 2 << 30 })];
+        });
+        only(&text, "INFO", rewritten, &a);
+        assert!(!text.contains(c.as_str()), "{text}");
         assert_eq!(
             notes.not_saved,
-            [
-                (a, NotWritten::TooLarge { size: 3 << 30 }),
-                (root, NotWritten::TooLarge { size: 2 << 30 }),
-                (c, NotWritten::NewerFormat { version: 2 }),
-            ]
+            [(root, NotWritten::TooLarge { size: 2 << 30 })]
         );
         assert_eq!(notes.not_compacted, [b]);
+    }
+
+    /// The project directory's link failed while a log was being
+    /// rewritten, and the hub reopened it: the new link starts with empty
+    /// notes, which do not mean the log was rewritten (no info line), and
+    /// what the new link lists is its own report (warned about again).
+    #[test]
+    fn a_reopened_store_link_reports_its_own_notes() {
+        let project = ProjectId::new("film").unwrap();
+        let mut relay = Relay::new(hub_client());
+        let mut notes = StoreNotes::default();
+        let log = CapturedLog::default();
+        let root = DocKey::parse("root").unwrap();
+        let mut check = |relay: &Relay, store: Option<PeerHandle>| -> String {
+            let before = log.text().len();
+            tracing::subscriber::with_default(log.subscriber_at(tracing::Level::INFO), || {
+                notes.check(&project, relay, store);
+            });
+            log.text()[before..].to_owned()
+        };
+        let old = ScriptedNotes::default();
+        old.set(|n| n.not_written = vec![(root.clone(), NotWritten::Rewriting)]);
+        let handle = relay.connect(Box::new(old));
+        let text = check(&relay, Some(handle));
+        assert!(
+            text.contains("WARN") && text.contains("is being rewritten"),
+            "{text}"
+        );
+        // The link fails (`store_failed`): no store until it is reopened.
+        relay.disconnect(handle);
+        assert_eq!(check(&relay, None), "");
+        let new = ScriptedNotes::default();
+        let handle = relay.connect(Box::new(new.clone()));
+        let text = check(&relay, Some(handle));
+        assert_eq!(text, "", "nothing was rewritten yet");
+        new.set(|n| n.not_written = vec![(root.clone(), NotWritten::Rewriting)]);
+        let text = check(&relay, Some(handle));
+        assert!(
+            text.lines().count() == 1
+                && text.contains("WARN")
+                && text.contains("is being rewritten"),
+            "{text}"
+        );
+        new.set(|n| n.not_written.clear());
+        let text = check(&relay, Some(handle));
+        assert!(
+            text.contains("INFO") && text.contains("was rewritten"),
+            "{text}"
+        );
+    }
+
+    /// At unload the hub reports from the store's notes after its close
+    /// (its last writes happen in the close): a log being rewritten that
+    /// the close rewrote gets the info line and no error; one whose
+    /// snapshot the close found too large is named in the one error, with
+    /// no info line. A document whose log is of a newer format is named
+    /// only if the relay holds edits of it (a client sent them): nothing
+    /// of one nobody sent is lost.
+    #[test]
+    fn the_unload_reports_the_store_notes_after_its_close() {
+        let [root, b, c] = ["root", "anim/b", "anim/c"].map(|d| DocKey::parse(d).unwrap());
+        let newer = NotWritten::NewerFormat { version: 2 };
+        for rewritten in [true, false] {
+            let tmp = tempfile::tempdir().unwrap();
+            let config = HubConfig::new(tmp.path());
+            let id = ProjectId::new("film").unwrap();
+            let (thread, events, _) = RelayThread::new(id, tmp.path().join("film"), &config);
+            // The relay holds edits of `anim/c` (a client sent them), none
+            // of `anim/b`.
+            let mut docs = bae_sync::MemDocs::new();
+            let loro = bae_model::loro::LoroDoc::new();
+            loro.get_map("m").insert("a", 1).unwrap();
+            loro.commit();
+            docs.load(
+                c.clone(),
+                &loro.export(bae_model::loro::ExportMode::Snapshot).unwrap(),
+            )
+            .unwrap();
+            let mut relay = Relay::with_docs(hub_client(), docs);
+            let store = ScriptedNotes::default();
+            let before = vec![
+                (b.clone(), newer),
+                (c.clone(), newer),
+                (root.clone(), NotWritten::Rewriting),
+            ];
+            store.set(|n| n.not_written = before.clone());
+            if rewritten {
+                let mut after = before.clone();
+                after.retain(|(doc, _)| *doc != root);
+                store.on_close(
+                    LinkNotes {
+                        not_written: after,
+                        ..LinkNotes::default()
+                    },
+                    None,
+                );
+            } else {
+                let mut after = before.clone();
+                after[2].1 = NotWritten::TooLarge { size: 2 << 30 };
+                store.on_close(
+                    LinkNotes {
+                        not_written: after,
+                        ..LinkNotes::default()
+                    },
+                    Some("too large"),
+                );
+            }
+            let handle = relay.connect(Box::new(store));
+            events.send(Event::Shutdown).unwrap();
+            let log = CapturedLog::default();
+            tracing::subscriber::with_default(log.subscriber_at(tracing::Level::INFO), || {
+                thread.serve(relay, Some(handle), StoreNotes::default());
+            });
+            let text = log.text();
+            let lines = |level: &str, what: &str| -> Vec<&str> {
+                text.lines()
+                    .filter(|l| l.contains(level) && l.contains(what))
+                    .collect()
+            };
+            assert_eq!(lines("WARN", "is being rewritten").len(), 1, "{text}");
+            let info = lines("INFO", "was rewritten");
+            let errors = lines("ERROR", "");
+            if rewritten {
+                assert!(info.len() == 1 && info[0].contains("[\"root\"]"), "{text}");
+                assert!(errors.is_empty(), "{text}");
+            } else {
+                assert!(info.is_empty(), "{text}");
+                assert!(
+                    errors.len() == 1
+                        && errors[0].contains("edits to these documents are not saved")
+                        && errors[0].contains("root (the snapshot to rewrite its log with")
+                        && errors[0].contains("anim/c (its log is of a newer format")
+                        && !errors[0].contains("anim/b"),
+                    "{text}"
+                );
+            }
+        }
     }
 
     /// Which side logs a layer that does not fit in one message (what
@@ -1642,7 +1860,8 @@ mod tests {
     /// saying why, also after the store's notes changed again (the other
     /// document's log deleted and rewritten), lists the document in
     /// `not_saved` (`/v1/projects`), keeps its store link (a failure would
-    /// reopen it every 5 seconds, exporting every layer again each time),
+    /// reopen it every 5 seconds, reading the whole project directory and
+    /// exporting that layer again each time),
     /// goes on saving the other documents, and at unload logs one error
     /// that says which documents are not saved and why.
     #[test]
@@ -1672,10 +1891,12 @@ mod tests {
 
         let warning = "the snapshot to rewrite it with is larger than a log record";
         clients[0].note("anim/a", "big", LIMIT + (16 << 10), 1);
+        // The status is published right after the warning is logged.
         pump_until(&mut clients, "relayed and reported", |c| {
-            c[1].has_all_of(&c[0], "anim/a") && log.text().contains(warning)
+            c[1].has_all_of(&c[0], "anim/a")
+                && log.text().contains(warning)
+                && project.status().not_saved == ["anim/a"]
         });
-        assert_eq!(project.status().not_saved, ["anim/a"]);
         assert!(project.status().not_compacted.is_empty());
         // The other document's log is deleted underneath the store and
         // rewritten: the store's notes change twice more.
@@ -1790,14 +2011,28 @@ mod tests {
     /// An edit the store held back until the unload's flush, and that its
     /// last writes then do not save (an update over its record limit,
     /// lowered to 64 KiB here): the store's notes before its close do not
-    /// list the document, the ones after do, and the unload's error names
-    /// it and why.
+    /// list the document (no warning names it, not even one racing the
+    /// store's thread at unload), the ones after do, and the unload's error
+    /// names it and why. It does not name another document whose log is of
+    /// a newer format but that no client holds: nothing of it was sent, so
+    /// nothing of it is lost (the load warned about it).
     #[test]
     fn what_the_last_writes_do_not_save_is_reported_at_unload() {
         const LIMIT: usize = 64 << 10;
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("film");
-        fs::create_dir_all(&dir).unwrap();
+        let newer = dir.join("updates").join("anim").join("b");
+        fs::create_dir_all(&newer).unwrap();
+        let header = format!(
+            r#"{{"format":"{}","version":{},"doc":"anim/b","client":"{HUB_CLIENT}","generation":"x"}}"#,
+            bae_sync::LOG_FORMAT,
+            bae_sync::LOG_VERSION + 1
+        );
+        fs::write(
+            newer.join(format!("{HUB_CLIENT}.log")),
+            [record(header.as_bytes()), b"newer records".to_vec()].concat(),
+        )
+        .unwrap();
         let mut config = HubConfig::new(tmp.path());
         // The store's first write goes out at once, later ones only with
         // the unload's flush.
@@ -1821,15 +2056,22 @@ mod tests {
         pump_until(&mut clients, "relayed", |c| {
             c[1].has_all_of(&c[0], "anim/a")
         });
-        assert!(project.status().not_saved.is_empty(), "held back");
+        assert_eq!(project.status().not_saved, ["anim/b"], "held back");
         project.shutdown();
         let text = log.text();
+        assert!(
+            !text
+                .lines()
+                .any(|l| l.contains("WARN") && l.contains("anim/a")),
+            "{text}"
+        );
         let errors: Vec<&str> = text.lines().filter(|l| l.contains("ERROR")).collect();
         assert!(
             errors.len() == 1
                 && errors[0].contains("edits to these documents are not saved")
                 && errors[0].contains("anim/a (its log lacks edits and was not rewritten yet)")
-                && !errors[0].contains("root ("),
+                && !errors[0].contains("root (")
+                && !errors[0].contains("anim/b"),
             "{text}"
         );
         assert!(largest_record(&dir, &["root"]) <= LIMIT);
