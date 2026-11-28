@@ -947,7 +947,8 @@ impl Connection {
     ///   the remote did not show it has count as unsynced
     ///   ([`ConnectionStatus::unsynced`], [`Closing::unsynced`]) until they
     ///   are written, and closing the link fails while one is being
-    ///   rewritten or its snapshot is too large.
+    ///   rewritten, its snapshot is too large, or it is of a newer format
+    ///   and edits to it were sent.
     /// - `not_compacted`: documents whose log is written but not compacted
     ///   because their snapshot is larger than a log record (only a hint).
     ///
@@ -1840,7 +1841,15 @@ impl Closing {
 
     /// How closing the link went, once it is done (does not block). An error
     /// means the last messages may not have arrived (the hub did not confirm,
-    /// a shared-folder write failed).
+    /// a shared-folder write failed). For a shared folder it also means that
+    /// edits to a document were not written ([`LinkNotes::not_written`]):
+    /// its log was still being rewritten when the link closed, the snapshot
+    /// to rewrite it with is too large, or the log is of a newer format and
+    /// edits to it were sent. `Ok` from a shared folder: every edit it took
+    /// is written, so a document [`unsynced`](Self::unsynced) listed only
+    /// because its log was being rewritten was written by the closing
+    /// (documents listed for another reason, e.g. edits never handed to
+    /// the link, are still not).
     pub fn try_result(&mut self) -> Option<&Result<(), SyncError>> {
         self.wait(Duration::ZERO)
     }

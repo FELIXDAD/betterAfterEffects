@@ -187,6 +187,10 @@
     - 新增 `Relay::close_peer_with_notes`：关闭一个对方，并返回它关闭之后的 notes。`ThreadedTransport` 的最后几次写在关闭时才做，之前读的 notes 里没有它们的结果；Hub 卸载时按这个报告没保存的文档（10 的进度）。
     - 文档：`not_compacted` 原来说"这条链路上一直保留""不再要快照"，其实修复照样要快照，写进放得下的快照就清除；"超过时什么都不复制"只对增量和快照成立；`Rewriting` 以前并非什么都不报告（`close()` 会报错）；原因说明里"一次修改超过上限"改成"增量"。
     - **对 11 的请求**：11 任务书"请求"一节里 09 留的第 2 条说 `link_notes().not_written` 不为空时提示"请用新版本打开"，那是按原因区分之前写的。现在要按 `NotWritten` 的原因提示（spec 7.9：`NewerFormat` 提示用新版本打开，`TooLarge` 提示工程层太大、存不进共享目录，`Rewriting` 不单独提示；`NotWritten` 是 `#[non_exhaustive]`，`match` 要有兜底分支）。11 的任务书不归 09 管，这里没改。
+  - 第二轮审查后改：
+    - 日志被同一个 ID 的新版本换成新格式之后，修复用的快照又超过上限：原来列为 `TooLarge`，这条链路上再没人看那个文件，真正的原因（要用新版本打开）一直不报告。现在 `snapshot_too_large` 先看一眼文件头，是新版本的就列为 `NewerFormat`，`close()` 仍返回错误（`a_repair_snapshot_over_the_limit_still_finds_a_newer_log`）。
+    - 补了测试：只改列表、不设 `last_error` 的变化（日志被删之后的 `Rewriting`，放得下的快照清掉 `TooLarge` 或 `not_compacted`）也让 `notes_seq` 变，经 `ThreadedTransport` 也传到它的 notes；`TooLarge` 的文档又来一份超过上限的快照；`not_compacted` 的文档修复用的快照也放不下。去掉对应的那一行都失败。删了不可能失败的断言（`notes()` 和它所依据的列表比，等到复制之后再比 `notes_seq`）。`dir.rs` 测试里的 `largest_record` 只读日志和在线状态文件：Windows 上锁文件整个被锁住，别的句柄读不了。
+    - 文档：`LinkNotes::not_compacted` 写清离开列表的几种情况；`Connection::link_notes` 补回"新格式、发过修改的文档关闭也失败"；`Closing::try_result` 写清共享目录关闭的错误和成功各说明什么。spec 4.2、4.3 补了已知问题和代价：Loro 导不出的快照（操作历史或当前状态超过 4 GiB），文档一直是 `Rewriting`，最长每 60 秒导出一遍再失败；`TooLarge` 的文档之后每有新文档，会话都把它缺的整段增量再导出一遍。
 
 ## 请求（其他工作流在这里留言）
 

@@ -68,7 +68,8 @@ pub enum NotWritten {
     /// Our log of it lacks edits (it was deleted, cut short or replaced
     /// underneath us, a write to it failed, or an update was larger than a
     /// log record) and is being rewritten from a snapshot the link asked its
-    /// session for. Usually gone within a poll or two.
+    /// session for. Usually gone within a poll or two (not if the session
+    /// cannot export the snapshot: a Loro snapshot over 4 GiB, spec 4.2).
     Rewriting,
 }
 
@@ -95,9 +96,13 @@ pub struct LinkNotes {
     /// snapshot is larger than a log record (1 GiB), so no snapshot is asked
     /// for to compact the log, which keeps growing with edits (spec 4.3).
     /// Only a hint: they do not count as unsynced and `close` does not fail
-    /// for them (a log that lacks edits as well is also in `not_written`).
-    /// Listed until a snapshot that fits is written on this link (one asked
-    /// for to repair the log, for example).
+    /// for them. Listed until a snapshot that fits is written on this link
+    /// (one asked for to repair the log, for example). If the log falls
+    /// behind meanwhile, the document is also in `not_written` as
+    /// [`NotWritten::Rewriting`] until the repair; if the repair's snapshot
+    /// does not fit either, it leaves this list and is only in
+    /// `not_written`, as [`NotWritten::TooLarge`]. Found to be of a newer
+    /// format, it is only in `not_written`, as [`NotWritten::NewerFormat`].
     pub not_compacted: Vec<DocKey>,
 }
 

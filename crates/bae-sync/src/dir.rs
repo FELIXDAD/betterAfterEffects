@@ -699,7 +699,9 @@ impl DirTransport {
     /// example); if its log falls behind meanwhile, it is also listed by
     /// [`not_written`](Self::not_written) as [`NotWritten::Rewriting`] until
     /// then, and moves there as [`NotWritten::TooLarge`] if the repair's
-    /// snapshot does not fit either. Also in [`Transport::notes`].
+    /// snapshot does not fit either, or as [`NotWritten::NewerFormat`] if
+    /// its log turns out to be of a newer format. Also in
+    /// [`Transport::notes`].
     pub fn not_compacted(&self) -> Vec<DocKey> {
         self.unsplittable.iter().cloned().collect()
     }
@@ -1267,8 +1269,9 @@ impl DirTransport {
     /// A snapshot of `doc` from our session is `size` bytes, larger than a
     /// log record, and this build cannot split it into several records. It
     /// is not written, and this is no error either: an error ends a
-    /// `ThreadedTransport`'s link, and the hub reopens its project
-    /// directory's link 5 seconds later, exporting every layer again.
+    /// `ThreadedTransport`'s link, and the hub would reopen its project
+    /// directory's link every 5 seconds, each time reading the whole
+    /// directory and exporting this layer again.
     ///
     /// - It was to rewrite a log that lacks edits (`behind`, or `too_large`
     ///   already): the log cannot be repaired on this link. `doc` is

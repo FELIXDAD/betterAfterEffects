@@ -125,7 +125,13 @@
 
 - **工程目录不再写超过 1 GiB 的记录**（09 的 `DirTransport`，spec 4.2、4.3）。存盘链路报告的情况按原因各打一条 warn：Hub 自己的日志缺修改、正在从快照重写（重写完打一条 info）；重写用的快照超过一条记录的上限，修改照常转发但不保存；快照超过一条记录的上限，日志不压缩、随编辑一直变长。`/v1/projects` 的 `not_saved` 现在包括所有原因的文档，新增 `not_compacted`（为空时不输出）。存盘链路运行中不会因此出错、每 5 秒重开一次。卸载工程、退出时存盘链路关闭失败，就打一条 error，带关闭的错误，按关闭之后的 notes 列出修改没保存的文档和原因；关闭成功时不打。
   - 测试（只在测试里编译的钩子把存盘的记录上限调成 64 KiB）：`a_change_over_the_store_record_limit_is_reported_not_saved`、`a_layer_whose_snapshot_is_over_the_store_record_limit_is_saved_uncompacted`、`what_the_last_writes_do_not_save_is_reported_at_unload`、`the_store_notes_are_reported_once_per_document_and_reason`，见 README 的测试一节。
-  - 审查后改：卸载时的 error 原来用关闭之前的 notes，可最后一次 `flush` 的内容是在关闭时才写的：那时才落后的文档没列出，关闭时才重写完的反而列为没保存；没人改过的新格式日志在关闭成功时也列为"转发了但没保存"；关闭失败时还另打一条笼统的 error。现在按关闭之后的 notes（09 的 `Relay::close_peer_with_notes`）只打一条，关闭成功时不打。记录上限的测试原来可能在负载高或 Windows 的粗计时器下失败（底稿和大修改一起到存盘链路时，两者都不写，日志文件不存在），现在先等底稿存下；它也检查另一个客户端收到了修改，"只 warn 一次"在 notes 又变过之后才数。原因说明里"一次修改超过上限"改成"要写的一段增量"：客户端一次最多发 256 MiB。
+  - 审查后改：卸载时的 error 原来用关闭之前的 notes，可最后一次 `flush` 的内容是在关闭时才写的：那时才落后的文档没列出，关闭时才重写完的反而列为没保存；没有客户端发来内容的新格式日志在关闭成功时也列为"转发了但没保存"；关闭失败时还另打一条笼统的 error。现在按关闭之后的 notes（09 的 `Relay::close_peer_with_notes`）只打一条，关闭成功时不打。记录上限的测试原来可能在负载高或 Windows 的粗计时器下失败（底稿和大修改一起到存盘链路时，两者都不写，日志文件不存在），现在先等底稿存下；它也检查另一个客户端收到了修改，"只 warn 一次"在 notes 又变过之后才数。原因说明里"一次修改超过上限"改成"要写的一段增量"：客户端一次最多发 256 MiB。
+  - 第二轮审查后改：
+    - 存盘链路出错、重开之后，新链路开始时的空 notes 原来被当成"旧链路上正在重写的日志重写完了"，打一条不真实的 info。现在新链路不和旧链路比：不打 info，新链路列出的再 warn（`a_reopened_store_link_reports_its_own_notes`）。
+    - 卸载时关闭之前那次看 notes 去掉了：它和存盘线程赛跑，大约六次里有一次多打一条"正在重写"的 warn，紧接着关闭就失败了；卸载的测试也因此分不出关闭前后的 notes，现在它检查卸载时没有这条 warn。关闭时重写完的日志按关闭之后的 notes 打 info（`the_unload_reports_the_store_notes_after_its_close`）。`TooLarge` 之后写进了放得下的快照，也打这条 info。
+    - 卸载的 error 只在 Relay 有新格式日志的工程层的修改（客户端发来的）时才列出它：没有客户端发来它的内容时什么都没丢，以前别的工程层让关闭失败时也列出它。
+    - `a_change_over_the_store_record_limit_is_reported_not_saved` 原来看到 warn 就读状态，可状态是 Relay 线程在同一轮里稍后才发布的，偶尔失败；现在连状态一起等。
+    - README 写清：`not_compacted` 的工程层每次重新加载后，第一次修改时都在 Relay 线程上导出整个工程层一次；Loro 导不出快照（4 GiB 以上）的已知问题；`TooLarge` 之后每有新工程层都再导出一遍缺的增量。
   - 旧版本写下的超过 1 GiB 的记录仍会在重启、重新加载时被截掉（spec 4.2 的已知问题），留给之后的 PR。
 
 ## 请求（其他工作流在这里留言）
