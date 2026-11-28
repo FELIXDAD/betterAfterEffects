@@ -49,6 +49,29 @@ impl Access {
     }
 }
 
+/// Why a link takes edits of a document but does not write them
+/// ([`LinkNotes::not_written`]; the shared folder, spec 4.3).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum NotWritten {
+    /// Our log of it is of format `version`, newer than this build reads (a
+    /// newer BAE ran as this client ID, then this older one: a downgrade).
+    /// Nothing is written for it on this link; a newer build writes the
+    /// edits.
+    NewerFormat { version: u64 },
+    /// Our log of it lacks edits and has to be rewritten from a snapshot,
+    /// but the snapshot (`size` bytes) is larger than a log record (1 GiB).
+    /// Nothing more is written for it on this link (the log has a gap, and
+    /// deltas after it would claim ops it lacks), unless a snapshot that
+    /// fits comes after all.
+    TooLarge { size: u64 },
+    /// Our log of it lacks edits (it was deleted, cut short or replaced
+    /// underneath us, a write to it failed, or an edit was larger than a log
+    /// record) and is being rewritten from a snapshot the link asked its
+    /// session for. Usually gone within a poll or two.
+    Rewriting,
+}
+
 /// What a transport works around without failing the link, for display
 /// ([`Transport::notes`], [`crate::Connection::link_notes`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -58,18 +81,27 @@ pub struct LinkNotes {
     /// another one replaces it, so it may be about something that has passed:
     /// show it as "last problem", not as the state of the link.
     pub last_error: Option<String>,
-    /// Documents this link takes edits of but never writes: the shared
-    /// folder's own log of them is of a newer format version (a newer BAE ran
-    /// as this client ID, then this older one: a downgrade; spec 4.3). Their
-    /// edits stay local (counted as unsynced by [`crate::Connection`], and
-    /// [`Transport::close`] fails), and other clients do not see them until a
-    /// newer build writes them.
-    pub not_written: Vec<DocKey>,
+    /// Documents this link takes edits of but does not write (yet), and why
+    /// (the shared folder, spec 4.3); each document at most once. Their
+    /// edits stay local until written: [`crate::Connection`] counts them as
+    /// unsynced, and other clients do not see them. [`Transport::close`]
+    /// fails while a document is listed as [`NotWritten::Rewriting`] or
+    /// [`NotWritten::TooLarge`], and for one of [`NotWritten::NewerFormat`]
+    /// whose edits were sent. `Rewriting` usually ends within a poll or
+    /// two; `TooLarge` lasts for the rest of this link unless a snapshot
+    /// that fits comes; `NewerFormat` until a newer build writes them.
+    pub not_written: Vec<(DocKey, NotWritten)>,
+    /// Documents whose log is written as usual but not compacted: their
+    /// snapshot is larger than a log record (1 GiB), so the log keeps
+    /// growing with edits (spec 4.3). Only a hint: nothing is missing from
+    /// the log, so they do not count as unsynced and `close` does not fail
+    /// for them. Lasts for the rest of this link.
+    pub not_compacted: Vec<DocKey>,
 }
 
 impl LinkNotes {
     pub fn is_empty(&self) -> bool {
-        self.last_error.is_none() && self.not_written.is_empty()
+        self.last_error.is_none() && self.not_written.is_empty() && self.not_compacted.is_empty()
     }
 }
 

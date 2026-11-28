@@ -347,7 +347,9 @@ pub struct ConnectionStatus {
     /// confirmed since the last reconnect, handed to a link that failed
     /// before the remote confirmed them, waiting on a link whose I/O is
     /// stuck ([`ConnectionConfig::io_stall`]), taken by a link that does
-    /// not write them ([`Connection::link_notes`]), or not sent because a
+    /// not write them, or not yet ([`Connection::link_notes`], `not_written`:
+    /// a shared-folder log of a newer format, one being rewritten from a
+    /// snapshot, or one whose snapshot is too large), or not sent because a
     /// document's changes do not fit in one message on the link
     /// ([`SyncSession::too_large`] via [`Connection::session`]; reported in
     /// [`ConnectionOutcome::errors`] when skipped).
@@ -933,14 +935,25 @@ impl Connection {
     }
 
     /// What the current link works around without failing (the last link's
-    /// while offline; empty before the first): its last skipped problem
-    /// (`last_error`, e.g. a shared-folder log it could not read), and the
-    /// documents it does not write (`not_written`: our shared-folder log of
-    /// them is of a newer format version, after a downgrade; spec 4.3).
-    /// Edits to those count as unsynced ([`ConnectionStatus::unsynced`],
-    /// [`Closing::unsynced`]) and closing the link fails. Show them, e.g.
-    /// "changes to these layers are not saved to the shared folder: open the
-    /// project with the newer BAE". A change bumps
+    /// while offline; empty before the first; spec 4.3):
+    ///
+    /// - `last_error`: its last skipped problem (e.g. a shared-folder log it
+    ///   could not read).
+    /// - `not_written`: documents it does not write, or not yet, and why
+    ///   ([`NotWritten`](crate::NotWritten)): our shared-folder log of them
+    ///   is of a newer format version (after a downgrade), is being
+    ///   rewritten from a snapshot (usually for a poll or two), or needs a
+    ///   rewrite from a snapshot larger than a log record. Their edits that
+    ///   the remote did not show it has count as unsynced
+    ///   ([`ConnectionStatus::unsynced`], [`Closing::unsynced`]) until they
+    ///   are written, and closing the link fails while one is being
+    ///   rewritten or its snapshot is too large.
+    /// - `not_compacted`: documents whose log is written but not compacted
+    ///   because their snapshot is larger than a log record (only a hint).
+    ///
+    /// Show them, e.g. "changes to these layers are not saved to the shared
+    /// folder: open the project with the newer BAE" or "this layer is too
+    /// large to save to the shared folder". A change bumps
     /// [`generation`](Self::generation).
     pub fn link_notes(&self) -> &LinkNotes {
         &self.link_notes
@@ -977,14 +990,15 @@ impl Connection {
         out
     }
 
-    /// Documents of [`LinkNotes::not_written`] with local ops the remote did
-    /// not show it has: the session counted them as delivered when it sent
-    /// them, but they were not written.
+    /// Documents of [`LinkNotes::not_written`] (whatever the reason) with
+    /// local ops the remote did not show it has: the session counted them
+    /// as delivered when it sent them, but they were not written (yet).
     fn not_written(&self, docs: &dyn DocSet) -> Vec<DocKey> {
         let confirmed = self.session.remote_versions();
         self.link_notes
             .not_written
             .iter()
+            .map(|(doc, _)| doc)
             .filter(|doc| {
                 docs.version(doc).is_some_and(|local| {
                     !local.is_empty()
@@ -1812,8 +1826,11 @@ impl Closing {
     /// the remote confirming them; a shared folder confirms only with its
     /// `Hello`s and what it reads of others, not our writes, so after a lost
     /// folder link this is every document edited on it (spec 7.4). And
-    /// documents the link took edits of but does not write
-    /// ([`LinkNotes::not_written`]), and documents whose changes do not fit
+    /// documents the link took edits of but does not write, or had not
+    /// written yet when it was closed ([`LinkNotes::not_written`]: a log
+    /// still being rewritten from a snapshot is listed although the closing
+    /// may still write it, see [`try_result`](Self::try_result)), and
+    /// documents whose changes do not fit
     /// in one message on the link ([`SyncSession::too_large`]: the session
     /// skips them, also when flushing). Known at once. Warn before quitting when
     /// this is not empty or the link reports an error.

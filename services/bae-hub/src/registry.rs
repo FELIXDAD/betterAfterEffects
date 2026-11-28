@@ -30,10 +30,18 @@ pub struct ProjectSummary {
     pub disk_bytes: u64,
     /// `false` when the project directory could not be written recently.
     pub saving: bool,
-    /// Documents whose edits are relayed but not saved (only while loaded):
-    /// the hub's own log of them is of a newer format version, written by a
-    /// newer bae-hub on this data directory (spec 4.3). Run that one again.
+    /// Documents whose edits are relayed but not saved (only while loaded;
+    /// spec 4.3): the hub's own log of them is of a newer format version,
+    /// written by a newer bae-hub on this data directory (run that one
+    /// again); or it lacks edits and is being rewritten from a snapshot
+    /// (usually for a moment); or the snapshot to rewrite it with is larger
+    /// than a log record (1 GiB). The hub's log says which.
     pub not_saved: Vec<String>,
+    /// Documents whose log is saved but not compacted (only while loaded,
+    /// left out when empty): their snapshot is larger than a log record
+    /// (1 GiB), so the log keeps growing with edits.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_compacted: Vec<String>,
     /// Protocol messages received from / sent to clients since loaded.
     pub messages_received: u64,
     pub messages_sent: u64,
@@ -155,6 +163,10 @@ impl Registry {
                     not_saved: status
                         .as_ref()
                         .map(|s| s.not_saved.clone())
+                        .unwrap_or_default(),
+                    not_compacted: status
+                        .as_ref()
+                        .map(|s| s.not_compacted.clone())
                         .unwrap_or_default(),
                     messages_received: status.as_ref().map_or(0, |s| s.messages_received),
                     messages_sent: status.as_ref().map_or(0, |s| s.messages_sent),
