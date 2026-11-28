@@ -77,13 +77,16 @@ struct NotesCopier {
 }
 
 impl NotesCopier {
-    fn sync<T: Transport>(&mut self, inner: &T, backlog: &Backlog) {
+    /// Whether they changed.
+    fn sync<T: Transport>(&mut self, inner: &T, backlog: &Backlog) -> bool {
         let seq = inner.notes_seq();
-        if seq != self.seen {
-            self.seen = seq;
-            *backlog.notes() = inner.notes();
-            backlog.notes_seq.fetch_add(1, Ordering::AcqRel);
+        if seq == self.seen {
+            return false;
         }
+        self.seen = seq;
+        *backlog.notes() = inner.notes();
+        backlog.notes_seq.fetch_add(1, Ordering::AcqRel);
+        true
     }
 }
 
@@ -98,6 +101,9 @@ impl NotesCopier {
 /// `backlog` reported more than 0 since it last did: a session that held back
 /// sends for it ([`crate::SessionConfig::max_backlog`]) goes on. That is at
 /// the end of the worker's round that emptied it, or at most a `tick` later.
+/// And at the end of a round in which the inner transport's
+/// [`Transport::notes`] changed, so whoever shows them (unsynced documents
+/// of [`crate::LinkNotes::not_written`]) sees the change on that pump.
 ///
 /// [`Transport::backlog`] is what `send` queued that the worker has not handed
 /// over yet plus the inner transport's backlog as the worker last saw it.
@@ -218,6 +224,7 @@ fn run<T: Transport>(
     let mut notes = NotesCopier { seen: 0 };
     notes.sync(&inner, backlog);
     loop {
+        let mut noted = false;
         // Wait for outgoing messages or the next tick.
         let mut outgoing = Vec::new();
         match out_rx.recv_timeout(tick) {
@@ -230,7 +237,7 @@ fn run<T: Transport>(
             let r = match m {
                 Out::Msg(m, len) => {
                     let r = inner.send(m);
-                    notes.sync(&inner, backlog);
+                    noted |= notes.sync(&inner, backlog);
                     backlog.queued.fetch_sub(len, Ordering::AcqRel);
                     let mut b = backlog.stall();
                     b.handed += 1;
@@ -254,7 +261,7 @@ fn run<T: Transport>(
         let mut got = false;
         loop {
             let r = inner.recv();
-            notes.sync(&inner, backlog);
+            noted |= notes.sync(&inner, backlog);
             match r {
                 Ok(Some(m)) => {
                     got = true;
@@ -280,7 +287,9 @@ fn run<T: Transport>(
         // back). `backlog` sets the flag after it read the total, so one that
         // raced with this check is seen a round later.
         let drained = backlog.total() == 0 && backlog.watched.swap(false, Ordering::AcqRel);
-        if got || drained {
+        // Changed notes (a log being rewritten, or rewritten) show on the
+        // next pump: the app need not pump on a timer to see them.
+        if got || drained || noted {
             on_receive();
         }
     }
@@ -422,6 +431,60 @@ mod tests {
         inner.store(0, Ordering::Release);
         wait_until("the wake-up", || wakes.load(Ordering::Acquire) > before);
         assert_eq!(t.backlog(), 0);
+        t.close().unwrap();
+    }
+
+    /// Its notes change with every message sent; it never hands anything
+    /// out.
+    #[derive(Default)]
+    struct Noting {
+        seq: u64,
+    }
+
+    impl Transport for Noting {
+        fn send(&mut self, _: Message) -> Result<(), SyncError> {
+            self.seq += 1;
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(None)
+        }
+
+        fn notes(&self) -> LinkNotes {
+            LinkNotes {
+                last_error: Some(format!("change {}", self.seq)),
+                ..LinkNotes::default()
+            }
+        }
+
+        fn notes_seq(&self) -> u64 {
+            self.seq
+        }
+    }
+
+    /// The inner transport's notes changed without anything arriving (a
+    /// shared folder's log rewritten, or found not writable): the stage
+    /// thread is woken, so a status showing them changes on the next pump
+    /// rather than on a timer. Nothing else wakes it here.
+    #[test]
+    fn changed_notes_wake_the_stage_thread() {
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let woken = wakes.clone();
+        let mut t =
+            ThreadedTransport::spawn(Noting::default(), Duration::from_millis(1), move || {
+                woken.fetch_add(1, Ordering::AcqRel);
+            });
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(wakes.load(Ordering::Acquire), 0);
+        t.send(Message::SnapshotRequest {
+            doc: DocKey::parse("root").unwrap(),
+        })
+        .unwrap();
+        wait_until("the wake-up", || wakes.load(Ordering::Acquire) > 0);
+        assert_eq!(t.notes().last_error.as_deref(), Some("change 1"));
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(wakes.load(Ordering::Acquire), 1, "once per change");
         t.close().unwrap();
     }
 

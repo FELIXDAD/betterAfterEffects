@@ -402,6 +402,83 @@ fn a_log_that_cannot_be_written_yet_is_unsynced() {
     assert!(largest_record(&dir) <= LIMIT);
 }
 
+/// A document whose log cannot be written on this link (`TooLarge`: an edit
+/// larger than a log record, lowered to 64 KiB here) stays unsynced, but
+/// the app is not woken every `min_send_interval` for it (300 ms for a
+/// shared folder): nothing is held back, and pumping does not write it. An
+/// app that pumps only when woken is woken about as often as when it was
+/// idle before the edit. It used to be woken every 300 ms for as long as
+/// the link lasted (5 times when idle, 15 times then, in 3 seconds).
+#[test]
+fn a_document_that_cannot_be_written_does_not_keep_waking_the_app() {
+    const LIMIT: usize = 64 << 10;
+    let (_tmp, dir) = project_dir();
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let mut alice = {
+        let wakes = wakes.clone();
+        let mut c = config("alice");
+        c.wake = Arc::new(move || {
+            wakes.fetch_add(1, Ordering::Relaxed);
+        });
+        c
+    };
+    alice.folder.record_limit = LIMIT;
+    let mut a = App::join(&dir, alice);
+    wait("online", LONG, || {
+        a.pump();
+        a.conn.is_online()
+    });
+    // Pumps whenever woken for `time`; how often it was woken.
+    let woken_for = |a: &mut App, time: Duration| -> usize {
+        let start = wakes.load(Ordering::Relaxed);
+        let mut seen = start;
+        let until = Instant::now() + time;
+        while Instant::now() < until {
+            let now = wakes.load(Ordering::Relaxed);
+            if now != seen {
+                seen = now;
+                a.pump();
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        wakes.load(Ordering::Relaxed) - start
+    };
+    woken_for(&mut a, Duration::from_millis(500));
+    let idle = woken_for(&mut a, Duration::from_secs(3));
+
+    let text: String = {
+        let mut rng = Rng::new(7);
+        (0..LIMIT + (16 << 10))
+            .map(|_| char::from(b'a' + rng.below(26) as u8))
+            .collect()
+    };
+    a.stage.set_edit_target(&SublayerId::root()).unwrap();
+    a.stage
+        .transact(&a.who, "note", |tx| {
+            tx.apply(Op::SetValue {
+                path: p("/comps/main"),
+                attr: "note".into(),
+                value: Some(Value::String(text)),
+            })
+        })
+        .unwrap();
+    let root = DocKey::sublayer(&SublayerId::root());
+    wait("reported", LONG, || {
+        a.pump();
+        matches!(
+            &a.conn.link_notes().not_written[..],
+            [(doc, NotWritten::TooLarge { .. })] if *doc == root
+        )
+    });
+    woken_for(&mut a, Duration::from_millis(500));
+    let wakes = woken_for(&mut a, Duration::from_secs(3));
+    assert!(a.conn.status().unsynced);
+    assert!(
+        wakes <= idle + 3,
+        "woken {wakes} times in 3 s, {idle} times when idle"
+    );
+}
+
 #[test]
 fn a_client_id_in_use_needs_attention_and_no_retry_loop() {
     let (_tmp, dir) = project_dir();

@@ -827,6 +827,11 @@ pub struct Connection {
     lock_denied: u32,
     attempts: u64,
     unsynced: bool,
+    /// The session holds local edits back (`min_send_interval`): the next
+    /// pump is due when that has passed. Not edits it sent that the link
+    /// did not write ([`LinkNotes::not_written`]): pumping does not write
+    /// those, and a change of the link's notes wakes the app itself.
+    held_back: bool,
     /// The current (or last) link's [`Transport::notes`], copied when its
     /// `notes_seq` moved (`notes_seen`); `notes_changes` counts the copies.
     link_notes: LinkNotes,
@@ -881,6 +886,7 @@ impl Connection {
             lock_denied: 0,
             attempts: 0,
             unsynced: false,
+            held_back: false,
             link_notes: LinkNotes::default(),
             notes_seen: 0,
             notes_changes: 0,
@@ -1119,8 +1125,8 @@ impl Connection {
         self.unresponsive = self
             .connecting_since()
             .is_some_and(|t| now.saturating_duration_since(t) >= self.unresponsive_after());
-        self.unsynced =
-            stuck || !self.session.unsynced(docs).is_empty() || !self.not_written(docs).is_empty();
+        self.held_back = !self.session.unsynced(docs).is_empty();
+        self.unsynced = stuck || self.held_back || !self.not_written(docs).is_empty();
         let (changed, presence) = self.refresh(out.presence_changed);
         out.status_changed = changed;
         out.presence_changed |= presence;
@@ -1660,7 +1666,7 @@ impl Connection {
         let at = match &self.phase {
             Phase::Linked { transport, .. } => {
                 let c = self.session.config();
-                let mut at = if self.unsynced
+                let mut at = if self.held_back
                     && c.send_data
                     && self.session.is_connected()
                     && !c.min_send_interval.is_zero()
