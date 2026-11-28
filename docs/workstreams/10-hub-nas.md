@@ -123,8 +123,9 @@
 
 ### 2026-11-28（zjzcoder，C 多人协作，`collab/dir-record-limit`）
 
-- **工程目录不再写超过 1 GiB 的记录**（09 的 `DirTransport`，spec 4.2、4.3）。存盘链路报告的情况按原因各打一条 warn：Hub 自己的日志缺修改、正在从快照重写（重写完打一条 info）；重写用的快照超过一条记录的上限，修改照常转发但不保存；快照超过一条记录的上限，日志不压缩、随编辑一直变长。`/v1/projects` 的 `not_saved` 现在包括所有原因的文档，新增 `not_compacted`（为空时不输出）。卸载工程、退出时还有没保存的文档，就在最后一次 `flush` 之后打一条 error，列出文档和原因。存盘链路不会因此出错、每 5 秒重开一次。
-  - 测试：`a_change_over_the_store_record_limit_is_reported_not_saved`（只在测试里编译的钩子把存盘的记录上限调成 64 KiB）。
+- **工程目录不再写超过 1 GiB 的记录**（09 的 `DirTransport`，spec 4.2、4.3）。存盘链路报告的情况按原因各打一条 warn：Hub 自己的日志缺修改、正在从快照重写（重写完打一条 info）；重写用的快照超过一条记录的上限，修改照常转发但不保存；快照超过一条记录的上限，日志不压缩、随编辑一直变长。`/v1/projects` 的 `not_saved` 现在包括所有原因的文档，新增 `not_compacted`（为空时不输出）。存盘链路运行中不会因此出错、每 5 秒重开一次。卸载工程、退出时存盘链路关闭失败，就打一条 error，带关闭的错误，按关闭之后的 notes 列出修改没保存的文档和原因；关闭成功时不打。
+  - 测试（只在测试里编译的钩子把存盘的记录上限调成 64 KiB）：`a_change_over_the_store_record_limit_is_reported_not_saved`、`a_layer_whose_snapshot_is_over_the_store_record_limit_is_saved_uncompacted`、`what_the_last_writes_do_not_save_is_reported_at_unload`、`the_store_notes_are_reported_once_per_document_and_reason`，见 README 的测试一节。
+  - 审查后改：卸载时的 error 原来用关闭之前的 notes，可最后一次 `flush` 的内容是在关闭时才写的：那时才落后的文档没列出，关闭时才重写完的反而列为没保存；没人改过的新格式日志在关闭成功时也列为"转发了但没保存"；关闭失败时还另打一条笼统的 error。现在按关闭之后的 notes（09 的 `Relay::close_peer_with_notes`）只打一条，关闭成功时不打。记录上限的测试原来可能在负载高或 Windows 的粗计时器下失败（底稿和大修改一起到存盘链路时，两者都不写，日志文件不存在），现在先等底稿存下；它也检查另一个客户端收到了修改，"只 warn 一次"在 notes 又变过之后才数。原因说明里"一次修改超过上限"改成"要写的一段增量"：客户端一次最多发 256 MiB。
   - 旧版本写下的超过 1 GiB 的记录仍会在重启、重新加载时被截掉（spec 4.2 的已知问题），留给之后的 PR。
 
 ## 请求（其他工作流在这里留言）

@@ -174,7 +174,7 @@ record  := len:u32 LE   sum:8 字节   payload[len]
 sum     := BLAKE3(payload) 的前 8 字节
 ```
 
-- 一条记录最长 1 GiB：读者把更长的当成坏记录，在那里停下。写的一方也守这个上限：新写的每条记录都不超过 1 GiB（`DirConfig::record_limit`，默认 1 GiB，只给测试调小；比较的是消息编码后的长度 `Message::encoded_len`，先比长度，超过时什么都不复制）。超过的消息不写，也不返回错误（4.3"太大的消息"）：
+- 一条记录最长 1 GiB：读者把更长的当成坏记录，在那里停下。写的一方也守这个上限：新写的每条记录都不超过 1 GiB（`DirConfig::record_limit`，默认 1 GiB，只给测试调小；比较的是消息编码后的长度 `Message::encoded_len`：增量和快照先比长度，超过时不复制它们的数据；在线状态很小，先编码再比）。超过的消息不写，也不返回错误（4.3"太大的消息"）：
   - 增量：改为向会话要快照、用快照重写日志，和写失败之后一样。
   - 快照：这个版本还不能把一份快照分成几条记录。压缩或接管用的快照不写，这个文档不再压缩，日志随编辑一直变长（`not_compacted`）；修复用的快照不写，这个日志在这条链路上修复不了，这个文档的修改不再写（`NotWritten::TooLarge`），`close()` 返回错误。
   - 在线状态：不写，记在 `last_error` 里。
@@ -204,18 +204,18 @@ sum     := BLAKE3(payload) 的前 8 字节
   - 增量超过上限：不写。会话已经把它算作写进去了，所以和"写失败之后"一样：这个文档不再追加，立即向会话要快照，请求丢了按退避再要；`DirStats::oversized_updates` 加一，`last_error` 说明原因。日志声称的仍然只是它真有的。快照写进去之后照常追加。
   - 快照超过上限：这个版本还不能把它分成几条记录，所以不写，也不返回错误。返回错误会让 `ThreadedTransport` 的链路断开，Hub 5 秒后重开存盘链路，每次都重新导出整个工程层。分两种情况：
     - 修复用的（这个文档正在等快照重写日志）：日志有缺口，这条链路上修复不了。不再要快照；之后这个文档的增量照收不写（缺口之后的增量会声称日志没有的操作）；`close()` 返回错误，说明原因。之后万一来了放得下的快照，照样写，这个状态随之清除。
-    - 压缩或接管用的（日志完整）：日志原样不动，增量照常追加，`close()` 不受影响。这条链路上不再为压缩要快照（日志再长一倍也不要），也不再为接管离开的客户端的日志要快照（4.7，那个日志留着）。
+    - 压缩或接管用的（日志完整）：日志原样不动，增量照常追加，`close()` 不受影响。这条链路上不再为压缩要快照（日志再长一倍也不要），也不再为接管离开的客户端的日志要快照（4.7，那个日志留着）。日志落后时照样要修复用的快照：放得下就写进去，这个状态随之清除（之后来了放得下的快照也一样）；放不下就转为上面修复用的那种。
 
     两种状态都只在这条链路上有效，新链路（重连、Hub 重开存盘链路）重新开始。
   - 在线状态超过上限：不写，`last_error` 说明原因，返回成功：在线状态是临时的，别人看到的是上一次写进去的，直到它过期。
 - **报告**（`Transport::notes()`，2.6）：`DirTransport::not_written()`（也是 `LinkNotes::not_written`）列出收下修改却不写、或者还没写的文档和原因（`NotWritten`），一个文档只出现一次：
   - `NewerFormat { version }`：自己的日志是更新的格式版本（上面"更新的格式版本的日志不碰"）。
-  - `Rewriting`：日志缺修改，正在等快照重写（日志被删、被截短、被换掉，写失败，或者增量超过上限之后），一般一两次轮询就结束。`close()` 这时返回错误。以前这种情况什么都不报告：会话发出的修改已经算作送达，状态显示已同步。
+  - `Rewriting`：日志缺修改，正在等快照重写（日志被删、被截短、被换掉，写失败，或者增量超过上限之后），一般一两次轮询就结束。`close()` 这时返回错误。以前 notes 里不列出它：会话把发出的修改算作送达，状态显示已同步（只有 `close()` 报错；写失败时 `send` 也返回错误）。
   - `TooLarge { size }`：修复用的快照超过上限，`size` 是它的大小。这条链路上一直保留，除非来了放得下的快照。
 
-  `DirTransport::not_compacted()`（`LinkNotes::not_compacted`）列出快照超过上限、所以不压缩的文档。它只是提示：日志里什么都不缺，不算没同步，`close()` 也不受影响。这些列表每次有文档进出，`notes_seq` 都会变（2.6），`ThreadedTransport` 才会复制新的。应用怎么显示见 7.3。
-- **Hub 的报告**（10）：Hub 存盘链路的 `not_written` 里新出现的文档，按原因各打一条 warn（带工程 ID、文档和 `last_error`）：`NewerFormat` 见上面"更新的格式版本的日志不碰"；`Rewriting` 是 Hub 自己的日志缺修改（被删、被截短、被换掉，或者一次修改超过上限），正在从快照重写，在这之前修改不保存，重写完离开列表时打一条 info；`TooLarge` 是重写日志用的快照超过一条记录的上限，修改照常在客户端之间转发，但不保存。`not_compacted` 里新出现的文档也打一条 warn：快照超过一条记录的上限，日志不压缩，随编辑一直变长。`/v1/projects` 的 `not_saved` 照旧是文档名的列表，现在包括 `not_written` 里所有原因的文档；新增的 `not_compacted` 列出不压缩的文档，为空时不输出，所以旧的读者不受影响。卸载工程或退出时，在最后一次 `flush` 之后还有没保存的文档，就打一条 error，列出文档和原因（存盘链路关闭成功时去掉 `Rewriting` 的：日志还在重写时关闭会失败）。
-- 验证（`record_limit` 调成 64 KiB）：超过上限的增量不写，文档列为 `Rewriting`，快照请求立即发出，`notes_seq` 变化；放得下的快照写进去之后列表清空，`notes_seq` 再变，日志里什么都不缺（`an_update_over_the_record_limit_is_rewritten_from_a_snapshot`）。自己的日志被删后再编辑，修复用的快照超过上限：列为 `TooLarge`（带大小），`close()` 返回错误，之后的增量照收不写，0.8 秒里（退避本来会再要三次）不再要快照，什么都没写；放得下的快照来了照样重写（`a_repair_snapshot_over_the_record_limit_is_reported_too_large`）。压缩用的快照超过上限：`not_compacted` 列出它，日志逐字节不变，之后的增量照常追加，日志长到三倍也不再要快照，`close()` 成功（`a_compaction_snapshot_over_the_record_limit_is_not_written`）；接管用的同样不写，之后目录变了也不再要（`a_departed_log_is_not_taken_over_with_a_snapshot_over_the_limit`）。`encode_record` 对超过 1 GiB 的数据（真实上限，一个刚分配、没碰过的 `MAX_RECORD + 1` 字节的缓冲区）返回错误、不 panic；在线状态超过上限时不写、`last_error` 说明、返回成功（`encode_record_refuses_instead_of_panicking`）。正好等于上限的快照照旧写成一条 `Snapshot` 记录，文件头逐字节和以前一样；多一个字节就不写（`a_snapshot_at_the_record_limit_is_one_record_as_before`）。经 `ThreadedTransport` 时 `Rewriting`、清空和 `TooLarge` 都传到它的 notes 里（`tests/shared_dir.rs` 的 `what_a_threaded_folder_link_does_not_write_reaches_its_notes`）。`Connection` 和 Hub 的见 7.8、`services/bae-hub` 的 `a_change_over_the_store_record_limit_is_reported_not_saved`。
+  `DirTransport::not_compacted()`（`LinkNotes::not_compacted`）列出快照超过上限、所以不压缩的文档，直到这条链路上写进一份放得下的快照（比如修复用的）。它只是提示：不算没同步，`close()` 也不受影响；日志同时缺修改时，这个文档也在 `not_written` 里。这些列表每次有文档进出，`notes_seq` 都会变（2.6），`ThreadedTransport` 才会复制新的。应用怎么显示见 7.3。
+- **Hub 的报告**（10）：Hub 存盘链路的 `not_written` 里新出现的文档，按原因各打一条 warn（带工程 ID、文档和 `last_error`）：`NewerFormat` 见上面"更新的格式版本的日志不碰"；`Rewriting` 是 Hub 自己的日志缺修改（被删、被截短、被换掉，或者要写的一段增量超过上限：客户端一次最多发 256 MiB，所以这是几次修改合在一起写，或者存盘链路重开后补写），正在从快照重写，在这之前修改不保存，重写完离开列表时打一条 info；`TooLarge` 是重写日志用的快照超过一条记录的上限，修改照常在客户端之间转发，但不保存。`not_compacted` 里新出现的文档也打一条 warn：快照超过一条记录的上限，日志不压缩，随编辑一直变长。`/v1/projects` 的 `not_saved` 照旧是文档名的列表，现在包括 `not_written` 里所有原因的文档；新增的 `not_compacted` 列出不压缩的文档，为空时不输出，所以旧的读者不受影响。卸载工程或退出时，存盘链路在关闭时写完最后一次 `flush` 的内容。关闭成功说明收下的修改都存了，什么都不打（没人改过的新格式日志在加载时已经 warn 过）；关闭失败时打一条 error，带关闭的错误，并按关闭之后的 notes（`Relay::close_peer_with_notes`）列出修改没保存的文档和原因：最后一次写里才落后的文档也在里面，关闭时才重写完的不在。
+- 验证（`record_limit` 调成 64 KiB）：超过上限的增量不写，文档列为 `Rewriting`，快照请求立即发出，`notes_seq` 变化；放得下的快照写进去之后列表清空，`notes_seq` 再变，日志里什么都不缺（`an_update_over_the_record_limit_is_rewritten_from_a_snapshot`）。自己的日志被删后再编辑，修复用的快照超过上限：列为 `TooLarge`（带大小），`close()` 返回错误，之后的增量照收不写，0.8 秒里（退避本来会再要三次）不再要快照，什么都没写；放得下的快照来了照样重写（`a_repair_snapshot_over_the_record_limit_is_reported_too_large`）。压缩用的快照超过上限：`not_compacted` 列出它，日志逐字节不变，之后的增量照常追加，日志长到三倍也不再要快照，`close()` 成功（`a_compaction_snapshot_over_the_record_limit_is_not_written`）；接管用的同样不写，之后目录变了也不再要（`a_departed_log_is_not_taken_over_with_a_snapshot_over_the_limit`）。`encode_record` 对超过 1 GiB 的数据（真实上限，一个刚分配、没碰过的 `MAX_RECORD + 1` 字节的缓冲区）返回错误、不 panic；在线状态超过上限时不写、`last_error` 说明、返回成功（`encode_record_refuses_instead_of_panicking`）。正好等于上限的快照照旧写成一条 `Snapshot` 记录，文件头逐字节和以前一样；多一个字节就不写（`a_snapshot_at_the_record_limit_is_one_record_as_before`）。经 `ThreadedTransport` 时 `Rewriting`、清空和 `TooLarge` 都传到它的 notes 里（`tests/shared_dir.rs` 的 `what_a_threaded_folder_link_does_not_write_reaches_its_notes`）。一个文档只按一个原因列出：`TooLarge` 或 `not_compacted` 的文档之后发现日志是新格式的，只列为 `NewerFormat`；`TooLarge` 的文档来了放得下的快照、却写失败，只列为 `Rewriting`（`a_document_is_listed_for_one_reason_at_a_time`）。`TooLarge` 的文档也不再为接管要快照，目录变了也不要（`a_departed_log_of_a_too_large_document_is_not_taken_over`）。日志落后（`Rewriting` 或 `TooLarge`）之后被同一个 ID 的新版本换成新格式的：只列为 `NewerFormat`，`close()` 仍返回错误，因为落后之后发来的修改不在任何文件里（`edits_missing_from_a_log_found_newer_still_fail_the_close`；以前这时返回成功）。`Relay::close_peer_with_notes` 返回的 notes 包括关闭时最后几次写的结果，关闭前读的没有（`tests/convergence.rs` 的 `the_notes_of_a_closed_threaded_peer_include_its_last_writes`）。`Connection` 和 Hub 的见 7.8、`services/bae-hub/README.md` 的测试一节。
 
 ### 4.4 读
 
@@ -623,7 +623,7 @@ closing.wait(超时); // 退出时等关闭完成
 
 ### 7.9 接入应用（`apps/bae`）的注意事项
 
-给 11/12 接界面时用（第 8 节），已同时记在 11 任务书的"请求"一节：
+给 11/12 接界面时用（第 8 节），已同时记在 11 任务书的"请求"一节（那里 `not_written` 一条写于按原因区分之前，以这里为准，见 09 任务书 2026-11-28 的进度）：
 
 - **`wake` 不能只接 egui 的 `request_repaint`。** `Hello` 和在线状态心跳只在 `pump` 里发，Hub 60 秒收不到客户端的任何字节就断开它（`peer_timeout`）。窗口最小化或被完全遮住时 egui 可能一直不出帧，只接 `request_repaint` 的话 `pump` 不会被调用，链路就断了，重连后又是一轮补发。`wake` 要接到即使不出帧也会让 `pump` 运行的地方：例如 winit 的 `EventLoopProxy` 发一个用户事件（外壳里 `UserEvent::Repaint` 那样的），在 `Shell::about_to_wait` 里处理时调用 `pump`，不依赖重绘；再加一个定时兜底（`ControlFlow::WaitUntil`，例如每秒一次），因为 `ThreadedTransport` 只在收到消息、或者积压清零时才叫醒（2.6），`Connection` 的闹钟（7.2）也要靠 `wake` 送达。`wake` 只在后台线程上调用，不能阻塞（7.1）。
 - **显示文字按 `Failure` 和状态本地化，不直接显示 `SyncError` 的文字。** `ConnectionState::Offline { error }`、`Failed { reason }`、`ConnectionOutcome::errors`、`Closing` 的结果、`link_notes().last_error` 都是英文的 `SyncError` / I/O 文字（给日志和"详细信息"用）。状态栏和对话框按 `Failure`（`BadToken` → "令牌不对"、`NoAccess`、`NoSuchProject`、`Refused(状态码)`、`ClientIdInUse` → "这个 ID 已经在别处打开"、`BadTarget`）和状态（`Offline` → "离线，N 秒后重试"、`Unresponsive` → "NAS 无响应"）显示中英文文案（走 i18n），原文放在可展开的详细信息里。

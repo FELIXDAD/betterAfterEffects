@@ -181,6 +181,12 @@
   - `LinkNotes::not_written` 带上原因（`NotWritten`：`NewerFormat`、`TooLarge`、`Rewriting`），新增 `not_compacted`。这几个列表有文档进出时 `notes_seq` 都变，`ThreadedTransport` 才会复制。顺带修了原来就有的问题：日志在等快照重写时（被删、被截短、被换掉之后），会话已经把发出的修改算作送达，状态显示已同步；现在列为 `Rewriting`，`Connection` 算作没同步，`Closing` 也列出它。
   - 测试（`record_limit` 调成 64 KiB，去掉对应的修复时都失败）：`dir.rs` 的 6 个单元测试（增量太大、修复快照太大、压缩快照太大、接管快照太大、`encode_record` 和在线状态、正好等于上限的快照照旧写成一条记录）、`tests/shared_dir.rs` 的 `what_a_threaded_folder_link_does_not_write_reaches_its_notes`、`tests/connection.rs` 的 `a_log_that_cannot_be_written_yet_is_unsynced`、Hub 的 `a_change_over_the_store_record_limit_is_reported_not_saved`。
   - 还没做（之后的 PR）：把太大的快照分成几条记录；旧版本写下的超过 1 GiB 的记录（读者仍停在那里，主人下次打开时仍截掉，spec 4.2 的已知问题）；流式读。
+  - 审查后改：
+    - 日志落后（`Rewriting` 或 `TooLarge`）之后，同一个 ID 的新版本把它换成新格式的日志（锁不起作用时）：`found_newer` 原来清掉这两个状态，却没记下"发过的修改没写"，`close()` 就返回成功了。现在仍返回错误（`edits_missing_from_a_log_found_newer_still_fail_the_close`）。
+    - 补了测试：`TooLarge` 的文档不为接管要快照；一个文档只按一个原因列出（`a_departed_log_of_a_too_large_document_is_not_taken_over`、`a_document_is_listed_for_one_reason_at_a_time`）。去掉对应的那一行都失败。
+    - 新增 `Relay::close_peer_with_notes`：关闭一个对方，并返回它关闭之后的 notes。`ThreadedTransport` 的最后几次写在关闭时才做，之前读的 notes 里没有它们的结果；Hub 卸载时按这个报告没保存的文档（10 的进度）。
+    - 文档：`not_compacted` 原来说"这条链路上一直保留""不再要快照"，其实修复照样要快照，写进放得下的快照就清除；"超过时什么都不复制"只对增量和快照成立；`Rewriting` 以前并非什么都不报告（`close()` 会报错）；原因说明里"一次修改超过上限"改成"增量"。
+    - **对 11 的请求**：11 任务书"请求"一节里 09 留的第 2 条说 `link_notes().not_written` 不为空时提示"请用新版本打开"，那是按原因区分之前写的。现在要按 `NotWritten` 的原因提示（spec 7.9：`NewerFormat` 提示用新版本打开，`TooLarge` 提示工程层太大、存不进共享目录，`Rewriting` 不单独提示；`NotWritten` 是 `#[non_exhaustive]`，`match` 要有兜底分支）。11 的任务书不归 09 管，这里没改。
 
 ## 请求（其他工作流在这里留言）
 

@@ -150,7 +150,8 @@ Authorization: Bearer <令牌>
 - 要发给某个客户端的一个工程层超过这个上限时（比如工程层是一点点改大的，新加入的客户端缺整段），Relay 只对这个客户端跳过这个工程层，其他工程层照发，连接不断（spec 2.4 第 3 步）。日志里记一条 warn（"a document does not fit in one message to this client"）：跳过时一次；客户端从别的途径拿到了一部分、或者重连之后，Hub 再试，仍放不下时再记一次。warn 的括号里按这条消息的大小说怎么办：超过 256 MiB（Hub 一条消息最多发这么多，`max_message_mib` 不能更大）时，这个工程层通不过 Hub：删掉其中的内容没用（放不下的是客户端缺的全部修改历史，不是现在的大小，删除只会再加修改），只能把内容移到新的、更小的工程层（`@history` 也通不过，没有办法）；否则说是 Hub 的 `max_message_mib`、客户端自己的上限（握手时说的，`/v1/projects` 的 `max_incoming`），还是两个都比它小，要调大到多少：只是客户端的小时，调 Hub 没用。以前 Relay 断开这个客户端，它重连后又被断开，别的工程层也拿不到。
 - 工程目录（`<数据目录>/projects/<工程 ID>/`）里一条记录最长 1 GiB（spec 4.2）。Hub 写的每条记录都不超过它；`max_message_mib` 管不到这里。
   - 一个工程层的快照（全部历史加当前内容）超过 1 GiB 时，这个版本还不能把它分成几条记录，所以这个工程层的日志不再压缩，随编辑一直变长，修改照常保存。日志里打一条 warn，`/v1/projects` 的 `not_compacted` 列出它。
-  - 一次修改超过 1 GiB，或者 Hub 自己的日志被删、被截短、被换掉之后，Hub 要用快照重写这个日志，在这之前这个工程层的修改不保存（打一条 warn，重写完打一条 info）。快照也超过 1 GiB 时重写不了：这个工程层的修改照常在客户端之间转发，但这条存盘链路上一直不保存。日志里打一条 warn，`/v1/projects` 的 `not_saved` 列出它，卸载工程或退出时再打一条 error。存盘链路不会因此出错，也不会每 5 秒重开一次。
+  - 要写盘的一段增量超过 1 GiB（客户端一次最多发 256 MiB，所以这是几次修改合在一起写，或者存盘链路重开后补写），或者 Hub 自己的日志被删、被截短、被换掉之后，Hub 要用快照重写这个日志，在这之前这个工程层的修改不保存（打一条 warn，重写完打一条 info）。快照也超过 1 GiB 时重写不了：这个工程层的修改照常在客户端之间转发，但这条存盘链路上一直不保存。日志里打一条 warn，`/v1/projects` 的 `not_saved` 列出它。存盘链路运行中不会因此出错，也不会每 5 秒重开一次。
+  - 卸载工程或退出时，存盘链路关闭（写完最后积下的修改）。关闭失败时打一条 error，带关闭的错误，并列出修改没保存的文档和原因（按关闭之后的情况）。关闭成功就不打：收下的修改都存了（没人改过的新格式日志在加载时已经 warn 过）。
   - 以前 Hub 把超过 1 GiB 的快照照样写成一条记录，超过 4 GiB 时存盘线程崩溃。旧版本写下的这种记录仍是已知问题（spec 4.2）：Hub 重启或重新加载这个工程时（默认 10 分钟没人连接就卸载，下次有人连接时重新加载）会把它截掉，这个工程层就从 Hub 上没了。留给之后的版本。
 - 别人的在线状态（选中的图层很多）发不给某个客户端时也只跳过，记一条 warn（"a collaborator's presence ... does not fit"），连接不断；那个客户端暂时看不到这个人。
 - **流量控制**：给某个客户端排队、等它读的数据超过 16 MiB 时，Relay 先不给它发工程数据（照常收它的消息、回 `Hello`、转发在线状态），等它读下去再接着发。客户端每 5 秒一个 `Hello`，读得慢的客户端（比如经 VPN 第一次同步大工程）还没收完时，以前每个 `Hello` 都会让 Relay 把它缺的全部再排一份，NAS 很快内存不够。现在每个连接最多排队 16 MiB 加一条消息。
@@ -170,7 +171,11 @@ Authorization: Bearer <令牌>
   - `/v1/projects` 只列出令牌能看到的工程。
 - **只读**：只读客户端收得到别人的修改，自己的修改不会传出去；状态接口里显示它是只读。只读客户端照样收得到 1 MiB 的修改；它从握手知道自己的上限，超过的消息自己不发、连接不断；不知道上限的客户端（手写的握手）发来超过上限的消息时，Hub 读到帧头就断开它；可写客户端不受影响（`read_only_connections_cannot_send_large_messages`）。本地改了 1.5 MiB 的查看者：默认上限下不设 `send_data` 也不断开；设了 `send_data = false` 时上限只有 64 KiB 也不断开，什么数据都不发（`viewers_with_large_local_edits_stay_connected`）。
 - **放不下的工程层**：上限设成 256 KiB，一个客户端分 4 次各写 100 KiB，新加入的客户端缺整段：Hub 只对它跳过这个工程层，另一个工程层的修改照常收到，三个连接都不断；新加入的客户端的 `behind` 列出缺的这个工程层（`a_document_too_large_for_one_client_does_not_drop_its_link`；以前新加入的客户端被断开）。哪边记日志（`project.rs` 的 `the_hub_warns_only_about_layers_it_cannot_send`，内存链路，上限 64 KiB）：客户端自己的一次修改放不下时，它自己跳过、报告一次，Hub 日志里什么都没有；Hub 已有、发不给新加入的客户端的工程层，Hub 记一条 warn。
-- **工程目录的记录上限**（`src/project.rs` 的单元测试，存盘的记录上限调成 64 KiB）：一次约 80 KiB 的修改，Hub 照常转发；存盘链路不写它、也不出错（没有重开），打一条说明原因的 warn，`/v1/projects` 的 `not_saved` 列出它；另一个工程层的修改照常保存，重新加载后还在；卸载时打一条 error 列出它；磁盘上没有超过上限的记录（`a_change_over_the_store_record_limit_is_reported_not_saved`）。
+- **工程目录的记录上限**（`src/project.rs` 的单元测试，存盘的记录上限调成 64 KiB）：
+  - 一次约 80 KiB 的修改（真实上限下是几次修改合在一起的增量）：另一个客户端照常收到；存盘链路不写它、也不出错（没有重开），打一条说明原因的 warn，存盘链路的 notes 之后又变了（另一个工程层的日志被删、重写）也不再打，`/v1/projects` 的 `not_saved` 列出它；另一个工程层的修改照常保存，重新加载后还在；卸载时只打一条 error，列出它和原因；磁盘上没有超过上限的记录（`a_change_over_the_store_record_limit_is_reported_not_saved`）。
+  - 每次修改都放得下、快照放不下的工程层：修改都保存（重新加载后都在），日志不压缩，打一条 warn，`not_compacted` 列出它、`not_saved` 不列，卸载时不打 error（`a_layer_whose_snapshot_is_over_the_store_record_limit_is_saved_uncompacted`）。
+  - 被推迟到卸载时才写、写的时候超过上限的修改：关闭前的 notes 里没有它，卸载的 error 照样列出它（`what_the_last_writes_do_not_save_is_reported_at_unload`）。没人改过的新格式日志卸载时不打 error，有人改过时打一条（`a_newer_format_own_log_is_reported_at_load`）。
+  - 每个文档按每个原因只 warn 一次，存盘链路的 notes 因别的原因变了也不重复；日志重写完打一条 info（`the_store_notes_are_reported_once_per_document_and_reason`）。`/v1/projects` 的 `not_compacted` 为空时不输出（`registry.rs` 的 `not_compacted_is_left_out_when_empty`）。
 - **应用的连接管理**（`tests/connection.rs`，客户端是 `bae_sync::Connection`）：两个应用经 Hub 收敛；Hub 停掉后两边离线、重试间隔翻倍，在同一端口重新启动后自动重连、收敛，离线时的修改都在，在线状态立即恢复；错误令牌、没有令牌、令牌不能开这个工程、只读令牌开不存在的工程、工程 ID 不合法时停下等用户处理，不反复重试；只读令牌拿到 `x-bae-access: read`，收得到修改、自己的修改不发；关闭时最后的修改（被 `min_send_interval` 推迟的）和"离开"都送到；Hub 不在时退出的人重连后不再显示，新加入的人马上看到重连的人；连接稳定一段时间后断开，重试间隔从头算；空闲 11 秒链路不断（Hub 的 `Hello` 让客户端知道它还在）。
 - **匿名只读**：打开匿名只读后，不带令牌也能连接，但不能新建工程。
 - **在线状态和建议性锁**：经 Hub 转发；只读客户端也能发布在线状态；断开连接后其他人立刻看到离开。
