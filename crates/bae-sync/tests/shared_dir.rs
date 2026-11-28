@@ -1903,16 +1903,19 @@ fn a_stalled_log_is_not_snapshotted_on_every_pump() {
     assert_eq!(fingerprint(&b.stage), fingerprint(&a.stage));
 }
 
-/// What `DirTransport` says it does not write reaches a `ThreadedTransport`'s
-/// notes, as the app and the hub read them: a log being rewritten from a
-/// snapshot (here: an update larger than a log record, with the record limit
-/// lowered to 64 KiB), cleared once the snapshot is written, and one whose
-/// snapshot is too large, which stays and makes closing fail. The notes are
-/// copied only when `notes_seq` moved, so every change has to move it.
+/// What `DirTransport` says it does not write, or does not compact, reaches
+/// a `ThreadedTransport`'s notes, as the app and the hub read them (the
+/// record limit lowered to 64 KiB): a log being rewritten from a snapshot
+/// (after an update larger than a log record, and after the log was deleted
+/// underneath us), cleared once the snapshot is written; a log not compacted
+/// because its snapshot is too large, cleared by one that fits; and one whose
+/// repair snapshot is too large, cleared by one that fits, and otherwise
+/// staying and making closing fail. The notes are copied only when
+/// `notes_seq` moved, so every change has to move it.
 #[test]
 fn what_a_threaded_folder_link_does_not_write_reaches_its_notes() {
     use bae_model::loro::{ExportMode, LoroDoc};
-    use bae_sync::NotWritten;
+    use bae_sync::{LinkNotes, NotWritten};
 
     const LIMIT: usize = 64 << 10;
     let tmp = tempfile::tempdir().unwrap();
@@ -1921,6 +1924,7 @@ fn what_a_threaded_folder_link_does_not_write_reaches_its_notes() {
         ..fast()
     };
     let dir = DirTransport::open(tmp.path(), ClientId::new("a").unwrap(), config).unwrap();
+    let log = dir.log_path(&DocKey::parse("root").unwrap());
     let mut t = ThreadedTransport::spawn(dir, Duration::from_millis(1), || {});
     let doc = DocKey::parse("root").unwrap();
     let loro = LoroDoc::new();
@@ -1936,32 +1940,54 @@ fn what_a_threaded_folder_link_does_not_write_reaches_its_notes() {
             Message::Updates { doc, version, data }
         }
     };
-    // Waits for the notes to say `want`, taking what the link receives.
-    let wait_for = |t: &mut ThreadedTransport, want: &[(DocKey, NotWritten)]| {
+    // Waits for the notes to be as `want` says, taking what the link
+    // receives.
+    let wait_until = |t: &mut ThreadedTransport, what: &str, want: &dyn Fn(&LinkNotes) -> bool| {
         let deadline = Instant::now() + Duration::from_secs(10);
-        while t.notes().not_written != want {
-            assert!(
-                Instant::now() < deadline,
-                "{:?}, not {want:?}",
-                t.notes().not_written
-            );
+        while !want(&t.notes()) {
+            assert!(Instant::now() < deadline, "{what}: {:?}", t.notes());
             while t.recv().unwrap().is_some() {}
             std::thread::sleep(Duration::from_millis(1));
         }
-        t.notes_seq()
+    };
+    let wait_for = |t: &mut ThreadedTransport, want: &[(DocKey, NotWritten)]| {
+        wait_until(t, &format!("{want:?}"), &|n| n.not_written == want);
     };
     let rewriting = [(doc.clone(), NotWritten::Rewriting)];
     t.send(message(false, vec![7; LIMIT])).unwrap();
-    let seq = wait_for(&mut t, &rewriting);
-    t.send(message(true, fits.clone())).unwrap();
-    assert_ne!(wait_for(&mut t, &[]), seq);
-
-    t.send(message(false, vec![7; LIMIT])).unwrap();
     wait_for(&mut t, &rewriting);
-    let big = message(true, vec![7; LIMIT]);
-    let size = big.encoded_len() as u64;
-    t.send(big).unwrap();
-    wait_for(&mut t, &[(doc.clone(), NotWritten::TooLarge { size })]);
+    t.send(message(true, fits.clone())).unwrap();
+    wait_for(&mut t, &[]);
+    assert!(log.exists());
+
+    // Deleted underneath us: no `last_error` is set, only the list changes.
+    std::fs::remove_file(&log).unwrap();
+    t.send(message(false, vec![7; 10])).unwrap();
+    wait_for(&mut t, &rewriting);
+    t.send(message(true, fits.clone())).unwrap();
+    wait_for(&mut t, &[]);
+    assert!(log.exists());
+
+    // Our log is intact: a snapshot over the limit leaves it not compacted.
+    t.send(message(true, vec![7; LIMIT])).unwrap();
+    wait_until(&mut t, "not compacted", &|n| {
+        n.not_compacted == [doc.clone()] && n.not_written.is_empty()
+    });
+    t.send(message(true, fits.clone())).unwrap();
+    wait_until(&mut t, "compacted", &|n| n.not_compacted.is_empty());
+
+    for last in [false, true] {
+        t.send(message(false, vec![7; LIMIT])).unwrap();
+        wait_for(&mut t, &rewriting);
+        let big = message(true, vec![7; LIMIT]);
+        let size = big.encoded_len() as u64;
+        t.send(big).unwrap();
+        wait_for(&mut t, &[(doc.clone(), NotWritten::TooLarge { size })]);
+        if !last {
+            t.send(message(true, fits.clone())).unwrap();
+            wait_for(&mut t, &[]);
+        }
+    }
     let e = t.close().unwrap_err();
     assert!(e.to_string().contains("larger than a log record"), "{e}");
 }

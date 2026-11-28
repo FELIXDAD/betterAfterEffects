@@ -4083,13 +4083,16 @@ mod tests {
         }
     }
 
-    /// The largest record payload in any file under `updates/` and
-    /// `presence/` (0 if there is none).
+    /// The largest record payload in any log under `updates/` and presence
+    /// file under `presence/` (0 if there is none). Not other files: our
+    /// lock file is locked over its whole range on Windows, where another
+    /// handle cannot read it.
     fn largest_record(project: &Path) -> usize {
-        let mut files = Vec::new();
-        for dir in [UPDATES, PRESENCE] {
-            walk_files(&project.join(dir), String::new(), 0, &mut files);
-        }
+        let files = [
+            walk(&project.join(UPDATES), LOG_EXT),
+            walk(&project.join(PRESENCE), PRESENCE_EXT),
+        ]
+        .concat();
         files
             .iter()
             .flat_map(|(.., path)| {
@@ -4122,7 +4125,6 @@ mod tests {
         t.send(big).unwrap();
         assert_eq!(fs::read(&path).unwrap(), before, "not written");
         assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
-        assert_eq!(t.notes().not_written, t.not_written());
         assert_ne!(t.notes_seq(), seq);
         assert_eq!(
             t.inbox
@@ -4147,7 +4149,6 @@ mod tests {
         let seq = t.notes_seq();
         t.send(snapshot(&b.v2, &b.snap2)).unwrap();
         assert!(t.not_written().is_empty());
-        assert!(t.notes().not_written.is_empty());
         assert_ne!(t.notes_seq(), seq, "the change reaches the notes");
         let s = summary_of(&path);
         assert_eq!((s.records, s.base), (1, Some(b.v2.clone())));
@@ -4161,8 +4162,11 @@ mod tests {
     /// record: it is not written and no error ends the link, but the
     /// document is listed as too large (with the snapshot's size), closing
     /// fails, nothing more is written for it (the log would have a gap) and
-    /// no snapshot is asked for again. One that fits after all still
-    /// rewrites the log.
+    /// no snapshot is asked for again. Another snapshot over the limit (an
+    /// answer to a request asked again before the first one came) keeps it
+    /// too large, with the new size. One that fits after all still rewrites
+    /// the log. Each change moves `notes_seq` (a `ThreadedTransport` copies
+    /// the notes only then), also those that set no `last_error`.
     #[test]
     fn a_repair_snapshot_over_the_record_limit_is_reported_too_large() {
         let tmp = tempfile::tempdir().unwrap();
@@ -4172,9 +4176,11 @@ mod tests {
         t.send(updates(&b.v1, &b.snap1)).unwrap();
         let path = t.log_path(&root());
         fs::remove_file(&path).unwrap();
+        let seq = t.notes_seq();
         t.send(updates(&b.v2, &b.update)).unwrap();
         assert_eq!(t.stats().repairs, 1);
         assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+        assert_ne!(t.notes_seq(), seq, "a deleted log reaches the notes");
         assert_eq!(requests(&mut t), 1);
 
         let big = filler(true, &b.v2, LIMIT);
@@ -4182,7 +4188,6 @@ mod tests {
         let seq = t.notes_seq();
         t.send(big).unwrap();
         assert_eq!(t.not_written(), [(root(), NotWritten::TooLarge { size })]);
-        assert_eq!(t.notes().not_written, t.not_written());
         assert!(t.not_compacted().is_empty());
         assert_ne!(t.notes_seq(), seq);
         let e = t.close().unwrap_err();
@@ -4199,8 +4204,24 @@ mod tests {
         assert_eq!(t.stats().records_written, 1);
         assert_eq!(largest_record(tmp.path()), 0, "nothing written at all");
 
+        let bigger = filler(true, &b.v2, LIMIT + 1);
+        let size = bigger.encoded_len() as u64;
+        t.send(bigger).unwrap();
+        assert_eq!(t.not_written(), [(root(), NotWritten::TooLarge { size })]);
+        assert!(t.not_compacted().is_empty());
+        assert!(
+            t.last_error()
+                .is_some_and(|e| e.contains("edits to this document are not written")),
+            "{:?}",
+            t.last_error()
+        );
+        assert_eq!(requests(&mut t), 0);
+        assert!(!path.exists());
+
+        let seq = t.notes_seq();
         t.send(snapshot(&b.v2, &b.snap2)).unwrap();
         assert!(t.not_written().is_empty());
+        assert_ne!(t.notes_seq(), seq, "the change reaches the notes");
         let s = summary_of(&path);
         assert_eq!((s.records, s.base), (1, Some(b.v2.clone())));
         assert!(t.close().is_ok());
@@ -4233,7 +4254,6 @@ mod tests {
         t.send(filler(true, &b.v2, LIMIT)).unwrap();
         assert_eq!(fs::read(&path).unwrap(), before, "left as it is");
         assert_eq!(t.not_compacted(), [root()]);
-        assert_eq!(t.notes().not_compacted, [root()]);
         assert!(t.not_written().is_empty());
         assert_ne!(t.notes_seq(), seq);
         assert!(
@@ -4254,9 +4274,11 @@ mod tests {
         assert!(t.close().is_ok());
         assert!(largest_record(tmp.path()) <= LIMIT);
 
+        let seq = t.notes_seq();
         t.send(snapshot(&b.v2, &b.snap2)).unwrap();
         assert_eq!(t.stats().compactions, 1);
         assert!(t.not_compacted().is_empty());
+        assert_ne!(t.notes_seq(), seq, "the change reaches the notes");
         assert_eq!(summary_of(&path).records, 1);
     }
 
@@ -4486,7 +4508,10 @@ mod tests {
     /// A document is listed for one reason at a time: found newer after it
     /// was too large or not compacted, it is listed only as newer; a
     /// snapshot that fits after all whose write fails makes a too-large one
-    /// `Rewriting` only.
+    /// `Rewriting` only; a not compacted one whose log then falls behind
+    /// (deleted underneath us, or an update over the limit) is also
+    /// `Rewriting` until the repair, and only `TooLarge` once the repair's
+    /// snapshot does not fit either.
     #[test]
     fn a_document_is_listed_for_one_reason_at_a_time() {
         let newer = NotWritten::NewerFormat {
@@ -4540,6 +4565,38 @@ mod tests {
         fs::create_dir(&path).unwrap();
         assert!(t.send(snapshot(&b.v2, &b.snap2)).is_err());
         assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+
+        // Not compacted, then the log falls behind and the repair's snapshot
+        // does not fit either.
+        for deleted in [true, false] {
+            let tmp = tempfile::tempdir().unwrap();
+            let config = DirConfig {
+                compact_min_bytes: 1,
+                compact_ratio: 1,
+                ..limited()
+            };
+            let mut t = transport(tmp.path(), "a", config);
+            drain(&mut t);
+            let path = t.log_path(&root());
+            t.send(updates(&b.v2, &b.update)).unwrap();
+            t.send(updates(&b.v2, &b.update)).unwrap();
+            t.inbox.clear();
+            t.send(filler(true, &b.v2, LIMIT)).unwrap();
+            assert_eq!(t.not_compacted(), [root()]);
+            if deleted {
+                fs::remove_file(&path).unwrap();
+                t.send(updates(&b.v2, &b.update)).unwrap();
+            } else {
+                t.send(filler(false, &b.v2, LIMIT)).unwrap();
+            }
+            assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+            assert_eq!(t.not_compacted(), [root()], "{deleted}");
+            let big = filler(true, &b.v2, LIMIT);
+            let size = big.encoded_len() as u64;
+            t.send(big).unwrap();
+            assert_eq!(t.not_written(), [(root(), NotWritten::TooLarge { size })]);
+            assert!(t.not_compacted().is_empty(), "{deleted}");
+        }
     }
 
     /// `encode_record` refuses a payload over its limit (at most 1 GiB, what
