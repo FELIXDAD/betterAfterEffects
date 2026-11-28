@@ -223,3 +223,33 @@ fn dir_size(dir: &Path, depth: usize) -> u64 {
         })
         .sum()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `/v1/projects` lists `not_saved` as before and `not_compacted` only
+    /// when it is not empty, so readers that know only the older fields
+    /// see what they did.
+    #[test]
+    fn not_compacted_is_left_out_when_empty() {
+        let mut summary = ProjectSummary {
+            id: "film".into(),
+            loaded: true,
+            docs: Some(2),
+            peers: Vec::new(),
+            disk_bytes: 0,
+            saving: true,
+            not_saved: vec!["anim/a".into()],
+            not_compacted: Vec::new(),
+            messages_received: 0,
+            messages_sent: 0,
+        };
+        let json = serde_json::to_value(&summary).unwrap();
+        assert_eq!(json["not_saved"], serde_json::json!(["anim/a"]));
+        assert!(json.get("not_compacted").is_none(), "{json}");
+        summary.not_compacted = vec!["anim/b".into()];
+        let json = serde_json::to_value(&summary).unwrap();
+        assert_eq!(json["not_compacted"], serde_json::json!(["anim/b"]));
+    }
+}
