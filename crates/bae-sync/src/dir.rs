@@ -1274,17 +1274,32 @@ impl DirTransport {
     ///   already): the log cannot be repaired on this link. `doc` is
     ///   `too_large` from now on: no snapshot is asked for again, nothing
     ///   more is written for it, and `close` fails. A snapshot that fits
-    ///   still rewrites the log.
+    ///   still rewrites the log. Unless the log lacks edits because a log
+    ///   of a newer format replaced it (a newer build running as this
+    ///   client where locks do not work): then `doc` is `newer`, as writing
+    ///   a snapshot that fits would have found ([`write_fresh`]); nothing
+    ///   else on this link looks at that file again.
     /// - Otherwise it was to compact the log or to take over a departed
     ///   client's log, and our log is intact: `doc` is `unsplittable`, its
     ///   log appended to as usual but neither compacted nor used to take
     ///   over another log on this link.
     ///
     /// `set_error` bumps `notes_seq` for the change of either set.
+    ///
+    /// [`write_fresh`]: Self::write_fresh
     fn snapshot_too_large(&mut self, doc: &DocKey, size: usize) {
         let path = self.log_path(doc);
         let limit = self.record_limit();
-        if self.behind.remove(doc).is_some() || self.too_large.contains_key(doc) {
+        if self.behind.contains_key(doc) || self.too_large.contains_key(doc) {
+            if let Ok(Header::Newer(version)) =
+                File::open(&path).and_then(|mut f| read_header_kind(&mut f))
+            {
+                // Moves `doc` from `behind` or `too_large` to `refused`:
+                // the edits sent since the log fell behind are in no file.
+                self.found_newer(doc, &path, version);
+                return;
+            }
+            self.behind.remove(doc);
             self.unsplittable.remove(doc);
             self.too_large.insert(doc.clone(), size as u64);
             self.set_error(format!(
@@ -4292,6 +4307,59 @@ mod tests {
         assert!(x.exists());
         assert!(a.close().is_ok());
         assert!(largest_record(tmp.path()) <= LIMIT);
+    }
+
+    /// A newer build replaced our log while we ran (locks that do not
+    /// work), and the snapshot to rewrite the log with is larger than a log
+    /// record: the document is listed as newer (what a snapshot that fits
+    /// finds, see `a_newer_log_that_appears_underneath_us_is_not_replaced`),
+    /// not as too large, also when its log was not compacted before. The
+    /// newer log is left as it is, and closing fails: the edits sent since
+    /// the log fell behind are in no file.
+    #[test]
+    fn a_repair_snapshot_over_the_limit_still_finds_a_newer_log() {
+        let newer = NotWritten::NewerFormat {
+            version: u64::from(LOG_VERSION) + 1,
+        };
+        for not_compacted in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let b = blobs();
+            let config = DirConfig {
+                compact_min_bytes: 1,
+                compact_ratio: 1,
+                ..limited()
+            };
+            let mut t = transport(tmp.path(), "a", config);
+            drain(&mut t);
+            let path = t.log_path(&root());
+            t.send(updates(&b.v2, &b.update)).unwrap();
+            t.send(updates(&b.v2, &b.update)).unwrap();
+            if not_compacted {
+                t.send(filler(true, &b.v2, LIMIT)).unwrap();
+                assert_eq!(t.not_compacted(), [root()]);
+            }
+            let bytes = [newer_header("root"), b"\x01future".to_vec()].concat();
+            replace(&path, &bytes);
+            t.send(updates(&b.v2, &b.update)).unwrap();
+            assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+            t.send(filler(true, &b.v2, LIMIT)).unwrap();
+            assert_eq!(t.not_written(), [(root(), newer)], "{not_compacted}");
+            assert!(t.not_compacted().is_empty());
+            assert!(
+                t.last_error().is_some_and(|e| e.contains("newer version")),
+                "{:?}",
+                t.last_error()
+            );
+            for _ in 0..3 {
+                drain(&mut t);
+                t.send(updates(&b.v2, &b.update)).unwrap();
+                t.send(filler(true, &b.v2, LIMIT)).unwrap();
+            }
+            assert_eq!(t.not_written(), [(root(), newer)]);
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            let e = t.close().unwrap_err();
+            assert!(e.to_string().contains("newer version"), "{e}");
+        }
     }
 
     /// Gets `root` of `t` into `too_large`: our log is deleted, so the next
