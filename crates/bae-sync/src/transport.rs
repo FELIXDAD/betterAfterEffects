@@ -66,9 +66,9 @@ pub enum NotWritten {
     /// fits comes after all.
     TooLarge { size: u64 },
     /// Our log of it lacks edits (it was deleted, cut short or replaced
-    /// underneath us, a write to it failed, or an update was larger than a
-    /// log record) and is being rewritten from a snapshot the link asked its
-    /// session for. Usually gone within a poll or two (not if the session
+    /// underneath us, a write to it failed, an update was larger than a log
+    /// record, or a snapshot too large to write held edits in no file) and
+    /// is being rewritten from a snapshot the link asked its session for. Usually gone within a poll or two (not if the session
     /// cannot export the snapshot: a Loro snapshot over 4 GiB, spec 4.2).
     Rewriting,
 }
