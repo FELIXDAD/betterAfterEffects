@@ -1991,3 +1991,73 @@ fn what_a_threaded_folder_link_does_not_write_reaches_its_notes() {
     let e = t.close().unwrap_err();
     assert!(e.to_string().contains("larger than a log record"), "{e}");
 }
+
+/// A document whose snapshot is larger than a log record (lowered to 8 KiB)
+/// while each of its edits fits, edited between every two pumps: the log
+/// asks for a snapshot to compact with when a write makes it long enough,
+/// and the session answers it in the next pump, after the next edit. The
+/// session sends that edit as an update before the snapshot, so the
+/// snapshot the folder does not write holds nothing that is in no log: a
+/// second client reading the folder gets every edit, the document is only
+/// listed as not compacted, nothing is unsynced, and closing succeeds.
+/// (The session used to count the edit as sent with the snapshot: it was in
+/// no file, and every later record claimed it, so readers stopped there.)
+#[test]
+fn edits_made_before_a_compaction_snapshot_over_the_limit_are_not_lost() {
+    use bae_model::loro::{ExportMode, LoroDoc};
+    use bae_sync::MemDocs;
+
+    const LIMIT: usize = 8 << 10;
+    let tmp = tempfile::tempdir().unwrap();
+    let config = DirConfig {
+        record_limit: LIMIT,
+        compact_min_bytes: 4 << 10,
+        ..fast()
+    };
+    let root = DocKey::parse("root").unwrap();
+    let author = LoroDoc::new();
+    author.set_peer_id(1).unwrap();
+    let text = author.get_text("t");
+    let mut rng = Rng::new(7);
+    let mut docs = MemDocs::new();
+    let mut a = session("a");
+    let mut dir =
+        DirTransport::open(tmp.path(), ClientId::new("a").unwrap(), config.clone()).unwrap();
+    let mut not_compacted_at = None;
+    for i in 0..30 {
+        let before = author.oplog_vv();
+        let s: String = (0..1024)
+            .map(|_| char::from(b'a' + rng.below(26) as u8))
+            .collect();
+        text.insert(text.len_unicode(), &s).unwrap();
+        author.commit();
+        docs.load(
+            root.clone(),
+            &author.export(ExportMode::updates(&before)).unwrap(),
+        )
+        .unwrap();
+        let out = a.pump(&mut docs, &mut dir).unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        if not_compacted_at.is_none() && !dir.notes().not_compacted.is_empty() {
+            not_compacted_at = Some(i);
+        }
+    }
+    a.flush(&docs, &mut dir).unwrap();
+    assert!(
+        not_compacted_at.is_some_and(|i| i < 25),
+        "{not_compacted_at:?}"
+    );
+    let notes = dir.notes();
+    assert_eq!(notes.not_written, []);
+    assert_eq!(notes.not_compacted, std::slice::from_ref(&root));
+    assert!(a.unsynced(&docs).is_empty());
+    dir.close().unwrap();
+
+    let mut reader = MemDocs::new();
+    let mut b = session("b");
+    let mut bdir = DirTransport::open(tmp.path(), ClientId::new("b").unwrap(), config).unwrap();
+    for _ in 0..5 {
+        b.pump(&mut reader, &mut bdir).unwrap();
+    }
+    assert_eq!(reader.version(&root), Some(author.oplog_vv()));
+}

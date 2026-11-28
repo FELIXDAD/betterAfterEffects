@@ -940,6 +940,14 @@ impl SyncSession {
     /// whole document. Documents we do not have are not answered, nor is
     /// anything without `send_data`.
     ///
+    /// The document's ops the remote is not known to have go out first, as
+    /// an update ([`send_missing`](Self::send_missing) would send them
+    /// later, held back by `min_send_interval`), so the snapshot holds
+    /// nothing that was not sent otherwise. A shared folder may not write
+    /// the snapshot (larger than a log record, spec 4.3) and keeps its log
+    /// as it is; counting edits that only the snapshot carried as sent
+    /// would leave the log a gap that no session sends again.
+    ///
     /// A snapshot that does not fit in one message
     /// ([`SyncError::MessageTooLarge`]) is reported in `out.errors` and not
     /// counted as sent. A snapshot holds the whole history plus the current
@@ -964,6 +972,23 @@ impl SyncSession {
         let Some(version) = docs.version(&doc) else {
             return Ok(());
         };
+        if let Some(mut remote) = self.remote.take() {
+            let known = remote.entry(doc.clone()).or_default();
+            let sent = if known.includes_vv(&version)
+                || self
+                    .too_large
+                    .get(&doc)
+                    .is_some_and(|t| !t.may_fit(&version, known))
+            {
+                None
+            } else {
+                self.send_updates(docs, transport, &doc, &version, known, out)
+            };
+            self.remote = Some(remote);
+            if let Some(Err(e)) = sent {
+                return Err(e);
+            }
+        }
         let data = match docs.export_snapshot(&doc) {
             Ok(data) => data,
             Err(e) => {
@@ -1160,34 +1185,10 @@ impl SyncSession {
                 self.stats.held_back += 1;
                 break;
             }
-            let data = match docs.export_updates(&key, known) {
-                Ok(data) => data,
-                Err(e) => {
-                    out.errors.push(e);
-                    continue;
-                }
-            };
-            let msg = Message::Updates {
-                doc: key.clone(),
-                version: local.clone(),
-                data,
-            };
-            match self.send(transport, msg, out) {
-                // Only this document is stuck (spec 2.4); nothing was sent.
-                Err(e @ SyncError::MessageTooLarge { .. }) => {
-                    self.too_large.insert(key, TooLarge::new(&local, known));
-                    out.errors.push(e);
-                }
-                r => {
-                    self.too_large.remove(&key);
-                    known.merge(&local);
-                    if self.config.hello_interval.is_some() {
-                        self.in_flight.sent(&key, self.hello_seq, &local);
-                    }
-                    sent = true;
-                    if let Err(e) = r {
-                        failed.get_or_insert(e);
-                    }
+            if let Some(r) = self.send_updates(docs, transport, &key, &local, known, out) {
+                sent = true;
+                if let Err(e) = r {
+                    failed.get_or_insert(e);
                 }
             }
         }
@@ -1195,6 +1196,52 @@ impl SyncSession {
         match failed {
             Some(e) => Err(e),
             None => Ok(sent),
+        }
+    }
+
+    /// Send `key`'s ops from `known` (what the remote is known to have) to
+    /// `local` as one `Updates`, and count them in `known` as sent, also
+    /// when the send failed otherwise (the transport may have taken it;
+    /// the error is returned). `None`: nothing was sent, because the export
+    /// failed or the message does not fit in one message on the link (only
+    /// this document is stuck, spec 2.4: remembered in `too_large`). Both
+    /// are in `out.errors`.
+    fn send_updates(
+        &mut self,
+        docs: &dyn DocSet,
+        transport: &mut dyn Transport,
+        key: &DocKey,
+        local: &VersionVector,
+        known: &mut VersionVector,
+        out: &mut PumpOutcome,
+    ) -> Option<Result<(), SyncError>> {
+        let data = match docs.export_updates(key, known) {
+            Ok(data) => data,
+            Err(e) => {
+                out.errors.push(e);
+                return None;
+            }
+        };
+        let msg = Message::Updates {
+            doc: key.clone(),
+            version: local.clone(),
+            data,
+        };
+        match self.send(transport, msg, out) {
+            Err(e @ SyncError::MessageTooLarge { .. }) => {
+                self.too_large
+                    .insert(key.clone(), TooLarge::new(local, known));
+                out.errors.push(e);
+                None
+            }
+            r => {
+                self.too_large.remove(key);
+                known.merge(local);
+                if self.config.hello_interval.is_some() {
+                    self.in_flight.sent(key, self.hello_seq, local);
+                }
+                Some(r)
+            }
         }
     }
 
@@ -1535,6 +1582,46 @@ mod tests {
         s.flush(&docs, &mut t).unwrap();
         assert_eq!(snapshots_sent(&mut t), ["c", "d", "e"]);
         assert_eq!(s.pending_snapshot_requests(), 0);
+    }
+
+    /// A snapshot answer goes after the document's ops the remote is not
+    /// known to have, sent as an update although `min_send_interval` holds
+    /// sends back: a shared folder may not write the snapshot (larger than
+    /// a log record, spec 4.3), and edits only the snapshot carried would
+    /// then be in no file while the session counts them as sent. Other
+    /// documents stay held back.
+    #[test]
+    fn a_snapshot_answer_goes_after_the_documents_unsent_ops() {
+        let mut docs = five_docs();
+        let mut config = SessionConfig::new(ClientId::new("me").unwrap());
+        config.hello_interval = None;
+        config.min_send_interval = Duration::from_secs(60);
+        let mut s = SyncSession::new(config);
+        let mut t = Lagging::default();
+        t.inbox.push_back(Message::hello(
+            ClientId::new("shared-folder").unwrap(),
+            Vec::new(),
+        ));
+        let start = Instant::now();
+        s.pump_at(&mut docs, &mut t, start).unwrap();
+        assert_eq!(t.data_sent().len(), 5);
+        set(&docs, "a", text(10, 20));
+        set(&docs, "b", text(11, 20));
+        t.inbox
+            .push_back(Message::SnapshotRequest { doc: key("a") });
+        s.pump_at(&mut docs, &mut t, start + Duration::from_secs(1))
+            .unwrap();
+        let sent: Vec<(String, bool)> = t
+            .sent
+            .drain(..)
+            .filter_map(|m| match m {
+                Message::Updates { doc, .. } => Some((doc.to_string(), false)),
+                Message::Snapshot { doc, .. } => Some((doc.to_string(), true)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sent, [("a".into(), false), ("a".into(), true)]);
+        assert_eq!(s.unsynced(&docs), [key("b")]);
     }
 
     /// A session on a link that may not write (a read-only hub token) sends no
