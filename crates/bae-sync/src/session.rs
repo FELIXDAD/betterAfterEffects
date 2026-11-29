@@ -1624,6 +1624,68 @@ mod tests {
         assert_eq!(s.unsynced(&docs), [key("b")]);
     }
 
+    /// The update sent before a snapshot answer fails (not for its size):
+    /// the error is returned, as for any send, and that document's snapshot
+    /// is not sent after it (the link failed; the snapshot would claim the
+    /// update arrived). Its ops count as sent, as in `send_missing`. The
+    /// next waiting request is still answered.
+    #[test]
+    fn a_failed_update_before_a_snapshot_answer_is_returned_without_the_snapshot() {
+        /// Fails every update once `fail` is set; takes everything else.
+        #[derive(Default)]
+        struct FailsUpdates {
+            inbox: VecDeque<Message>,
+            sent: Vec<(String, &'static str)>,
+            fail: bool,
+        }
+
+        impl Transport for FailsUpdates {
+            fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+                match &msg {
+                    Message::Updates { doc, .. } => {
+                        if self.fail {
+                            return Err(SyncError::Closed);
+                        }
+                        self.sent.push((doc.to_string(), "update"));
+                    }
+                    Message::Snapshot { doc, .. } => self.sent.push((doc.to_string(), "snapshot")),
+                    _ => {}
+                }
+                Ok(())
+            }
+
+            fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+                Ok(self.inbox.pop_front())
+            }
+        }
+
+        let mut docs = five_docs();
+        let mut config = SessionConfig::new(ClientId::new("me").unwrap());
+        config.hello_interval = None;
+        config.min_send_interval = Duration::from_secs(60);
+        let mut s = SyncSession::new(config);
+        let mut t = FailsUpdates::default();
+        t.inbox.push_back(Message::hello(
+            ClientId::new("shared-folder").unwrap(),
+            Vec::new(),
+        ));
+        let start = Instant::now();
+        s.pump_at(&mut docs, &mut t, start).unwrap();
+        assert_eq!(t.sent.len(), 5);
+        t.sent.clear();
+        set(&docs, "a", text(10, 20));
+        t.inbox
+            .push_back(Message::SnapshotRequest { doc: key("a") });
+        t.inbox
+            .push_back(Message::SnapshotRequest { doc: key("b") });
+        t.fail = true;
+        let r = s.pump_at(&mut docs, &mut t, start + Duration::from_secs(1));
+        assert!(matches!(r, Err(SyncError::Closed)), "{r:?}");
+        assert_eq!(t.sent, [("b".to_owned(), "snapshot")]);
+        assert!(s.unsynced(&docs).is_empty());
+        assert_eq!(s.pending_snapshot_requests(), 0);
+    }
+
     /// A session on a link that may not write (a read-only hub token) sends no
     /// document data at all: not what the remote lacks, not snapshot answers,
     /// not on `flush`. It still says hello, publishes presence and receives.
