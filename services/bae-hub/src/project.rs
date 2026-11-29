@@ -2293,7 +2293,12 @@ mod tests {
         }
         let deadline = Instant::now() + Duration::from_secs(20);
         while project.status().not_compacted.is_empty() {
-            assert!(Instant::now() < deadline, "not reported");
+            assert!(
+                Instant::now() < deadline,
+                "not reported: not saved {:?}; {}",
+                project.status().not_saved,
+                log.text()
+            );
             pump_for(&mut clients, Duration::from_millis(10));
         }
         clients[0].note("anim/a", "last", 100, 10);
