@@ -23,6 +23,9 @@ struct Stall {
     /// Since when messages wait without the worker handing any of them over
     /// (`None`: nothing waits).
     since: Option<Instant>,
+    /// [`ThreadedTransport::stuck`] reported this stall: the worker wakes the
+    /// stage thread once it ended.
+    watched: bool,
 }
 
 /// What the stage thread hands the worker.
@@ -135,7 +138,11 @@ impl NotesCopier {
 /// (it is dropped) and reports nothing.
 ///
 /// [`stalled`](Self::stalled) tells when the worker is stuck in one call of the
-/// inner transport (a NAS that does not answer) while messages wait.
+/// inner transport (a NAS that does not answer) while messages wait. Once
+/// [`stuck`](Self::stuck) reported such a stall, the worker also calls
+/// `on_receive` at the end of the round in which it ended (it handed over
+/// everything queued), so whoever shows the link as stuck sees that end
+/// without pumping on a timer.
 ///
 /// [`Transport::notes`] are the inner transport's as the worker last saw them:
 /// it copies them whenever they changed, after every call of the inner
@@ -197,6 +204,16 @@ impl ThreadedTransport {
             .map_or(Duration::ZERO, |t| t.elapsed())
     }
 
+    /// Whether [`stalled`](Self::stalled) is at least `after`. If so, the
+    /// worker wakes the stage thread (`on_receive`) once this stall ended,
+    /// so a status that shows the link as stuck changes on that pump.
+    pub fn stuck(&self, after: Duration) -> bool {
+        let mut b = self.backlog.stall();
+        let stuck = b.since.is_some_and(|t| t.elapsed() >= after);
+        b.watched |= stuck;
+        stuck
+    }
+
     /// Stop the worker once it handled everything queued (`close`: and closed
     /// the inner transport); the first error it reported that `recv` has not
     /// returned yet.
@@ -237,6 +254,7 @@ fn run<T: Transport>(
     notes.sync(&inner, backlog);
     loop {
         let mut noted = false;
+        let mut unstuck = false;
         // Wait for outgoing messages or the next tick.
         let mut outgoing = Vec::new();
         match out_rx.recv_timeout(tick) {
@@ -254,6 +272,9 @@ fn run<T: Transport>(
                     let mut b = backlog.stall();
                     b.handed += 1;
                     b.since = (b.handed < b.queued).then(Instant::now);
+                    if b.since.is_none() {
+                        unstuck |= std::mem::take(&mut b.watched);
+                    }
                     r
                 }
                 Out::Close => {
@@ -299,9 +320,10 @@ fn run<T: Transport>(
         // back). `backlog` sets the flag after it read the total, so one that
         // raced with this check is seen a round later.
         let drained = backlog.total() == 0 && backlog.watched.swap(false, Ordering::AcqRel);
-        // Changed notes (a log being rewritten, or rewritten) show on the
-        // next pump: the app need not pump on a timer to see them.
-        if got || drained || noted {
+        // Changed notes (a log being rewritten, or rewritten), and the end of
+        // a stall someone saw, show on the next pump: the app need not pump
+        // on a timer to see them.
+        if got || drained || noted || unstuck {
             on_receive();
         }
     }

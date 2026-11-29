@@ -830,7 +830,10 @@ pub struct Connection {
     /// The session holds local edits back (`min_send_interval`): the next
     /// pump is due when that has passed. Not edits it sent that the link
     /// did not write ([`LinkNotes::not_written`]): pumping does not write
-    /// those, and a change of the link's notes wakes the app itself.
+    /// those, and a change of the link's notes wakes the app itself. Nor
+    /// edits waiting on a stuck link ([`ConnectionConfig::io_stall`]): its
+    /// I/O thread wakes the app once the stall ended
+    /// ([`ThreadedTransport::stuck`]).
     held_back: bool,
     /// The current (or last) link's [`Transport::notes`], copied when its
     /// `notes_seq` moved (`notes_seen`); `notes_changes` counts the copies.
@@ -1109,7 +1112,8 @@ impl Connection {
                     out.unknown_docs = o.unknown_docs;
                     out.errors = o.errors;
                     out.presence_changed = o.presence_changed;
-                    stuck = transport.stalled() >= self.config.io_stall;
+                    // The link's I/O thread wakes us once it is unstuck.
+                    stuck = transport.stuck(self.config.io_stall);
                 }
                 Err(e) => failed = Some(e),
             }
@@ -2655,6 +2659,109 @@ mod tests {
             c.pump(&mut docs);
             !c.status().unsynced
         });
+    }
+
+    /// Hands out `first`; then never blocks, except for one `recv` that hangs
+    /// (a NAS read) once `hang` is set, until `release` is sent to or
+    /// dropped. `entered` hears when it hangs.
+    struct Hangs {
+        first: Option<Message>,
+        hang: Arc<std::sync::atomic::AtomicBool>,
+        entered: mpsc::Sender<()>,
+        release: Receiver<()>,
+    }
+
+    impl Transport for Hangs {
+        fn send(&mut self, _: Message) -> Result<(), SyncError> {
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            if let Some(m) = self.first.take() {
+                return Ok(Some(m));
+            }
+            if self.hang.swap(false, Ordering::AcqRel) {
+                let _ = self.entered.send(());
+                let _ = self.release.recv();
+            }
+            Ok(None)
+        }
+    }
+
+    /// An app that pumps only when woken sees a stuck link's edits as
+    /// unsynced, and synced again right after the stall ended: the link's
+    /// I/O thread wakes it then (nothing arrives, nothing waits to be
+    /// written, no note changes). It used to show them unsynced until the
+    /// next heartbeat (5 s).
+    #[test]
+    fn the_end_of_a_stall_wakes_the_app() {
+        let (wake_tx, woken) = mpsc::channel::<()>();
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = wake_tx.send(());
+        });
+        let mut c = bare("unstuck", wake.clone());
+        c.config.io_stall = Duration::from_millis(200);
+        // No other reason to wake for an hour (heartbeats, `Hello`s).
+        let hour = Duration::from_secs(3600);
+        c.session.config_mut().presence_heartbeat = hour;
+        c.session.config_mut().hello_interval = None;
+        let hang = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (entered_tx, entered) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel::<()>();
+        let inner = Hangs {
+            first: Some(Message::hello(ClientId::new("folder").unwrap(), Vec::new())),
+            hang: hang.clone(),
+            entered: entered_tx,
+            release: release_rx,
+        };
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(inner, Duration::from_millis(1), move || wake()),
+        );
+        let root = DocKey::sublayer(&SublayerId::root());
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &root, 1);
+        wait_for("the first edit written", || {
+            c.pump(&mut docs);
+            c.is_online() && !c.status().unsynced
+        });
+        // The next read hangs; an edit of the same document waits for it.
+        hang.store(true, Ordering::Release);
+        entered
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the I/O thread got stuck");
+        edit(&mut docs, &root, 2);
+        while woken.try_recv().is_ok() {}
+        c.pump(&mut docs);
+        // From here on, pumped only when woken.
+        let pump_when_woken =
+            |c: &mut Connection,
+             docs: &mut MemDocs,
+             what: &str,
+             done: &dyn Fn(&Connection, &MemDocs) -> bool| {
+                let deadline = Instant::now() + Duration::from_secs(3);
+                while !done(c, docs) {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    match woken.recv_timeout(left) {
+                        Ok(()) => {
+                            c.pump(docs);
+                        }
+                        Err(_) => panic!("not woken: {what}"),
+                    }
+                }
+            };
+        // Handed to the link (not held back), and shown unsynced.
+        pump_when_woken(&mut c, &mut docs, "stuck", &|c, docs| {
+            c.session.unsynced(docs).is_empty() && c.status().unsynced
+        });
+        drop(release);
+        let released = Instant::now();
+        pump_when_woken(&mut c, &mut docs, "unstuck", &|c, _| !c.status().unsynced);
+        assert!(
+            released.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            released.elapsed()
+        );
     }
 
     /// When one pump could not take everything that arrived, the next pump
