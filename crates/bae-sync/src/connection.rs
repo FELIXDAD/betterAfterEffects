@@ -1688,11 +1688,22 @@ impl Connection {
                         .map_or(c.presence_heartbeat, |h| h.min(c.presence_heartbeat));
                     now + every
                 };
-                let stalled = transport.stalled();
-                if !stalled.is_zero() && stalled < self.config.io_stall {
-                    // Sent edits wait for the link's I/O: unsynced if it
-                    // stays stuck.
-                    at = at.min(now + (self.config.io_stall - stalled));
+                // Sent edits wait for the link's I/O: unsynced once they
+                // waited `io_stall`. Due at that instant (`stuck` reads the
+                // same clock), not at `now` plus what is left as measured
+                // here, after `now`: that was early by however long this
+                // pump took, and a stall that reached `io_stall` between
+                // `stuck` and here got no alarm at all (shown as synced
+                // until the next heartbeat, and its end woke nothing).
+                // `pump` asked `stuck` after `now`, so only a stall due
+                // after `now` may have been missed: then the alarm is due
+                // already, and the next pump sees it.
+                if let Some(due) = transport
+                    .stall_start()
+                    .and_then(|since| since.checked_add(self.config.io_stall))
+                    && due > now
+                {
+                    at = at.min(due);
                 }
                 if let WriteCheck::At(t) = self.write_check {
                     at = at.min(t);
@@ -2767,6 +2778,86 @@ mod tests {
         });
         drop(release);
         pump_when_woken(&mut c, &mut docs, "unstuck", &|c, _| !c.status().unsynced);
+    }
+
+    /// A stall that reaches `io_stall` after `pump` asked `stuck` (false),
+    /// but before `schedule` arms the next alarm, still wakes the app at
+    /// once, so the next pump shows the link as stuck (and its end wakes
+    /// the app, see `the_end_of_a_stall_wakes_the_app`). `schedule` used to
+    /// arm the stall alarm only while the stall was below `io_stall` as it
+    /// measured it, later than the pump's start: then no alarm came until
+    /// the next heartbeat (an hour here), and that test failed about a
+    /// third of the time on a busy machine. Here `schedule` is called with
+    /// a pump's start just before the stall reached `io_stall`, after it
+    /// did.
+    #[test]
+    fn a_stall_that_reaches_io_stall_during_a_pump_wakes_the_app() {
+        let (wake_tx, woken) = mpsc::channel::<()>();
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = wake_tx.send(());
+        });
+        let mut c = bare("crossing", wake.clone());
+        let io_stall = Duration::from_millis(200);
+        c.config.io_stall = io_stall;
+        let hour = Duration::from_secs(3600);
+        c.session.config_mut().presence_heartbeat = hour;
+        c.session.config_mut().hello_interval = None;
+        let hang = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (entered_tx, entered) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel::<()>();
+        let inner = Hangs {
+            first: Some(Message::hello(ClientId::new("folder").unwrap(), Vec::new())),
+            hang: hang.clone(),
+            entered: entered_tx,
+            release: release_rx,
+        };
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(inner, Duration::from_millis(1), move || wake()),
+        );
+        let root = DocKey::sublayer(&SublayerId::root());
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &root, 1);
+        wait_for("the first edit written", || {
+            c.pump(&mut docs);
+            c.is_online() && !c.status().unsynced
+        });
+        hang.store(true, Ordering::Release);
+        entered
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the I/O thread got stuck");
+        edit(&mut docs, &root, 2);
+        // Pumped until the edit is handed to the link (not held back).
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            c.pump(&mut docs);
+            if c.session.unsynced(&docs).is_empty() {
+                break;
+            }
+            assert!(Instant::now() < deadline, "not handed to the link");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let Phase::Linked { transport, .. } = &c.phase else {
+            panic!("linked");
+        };
+        let since = transport.stall_start().expect("a stall");
+        // Past `io_stall`; the alarm that pump armed has fired (not pumped).
+        std::thread::sleep(io_stall + Duration::from_millis(100));
+        while woken.recv_timeout(Duration::from_millis(100)).is_ok() {}
+        assert!(!c.unsynced, "this pump did not see it stuck");
+        c.schedule(since + io_stall - Duration::from_millis(1));
+        woken
+            .recv_timeout(Duration::from_secs(10))
+            .expect("woken for the stall");
+        c.pump(&mut docs);
+        assert!(c.status().unsynced, "stuck");
+        drop(release);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while c.status().unsynced {
+            let left = deadline.saturating_duration_since(Instant::now());
+            woken.recv_timeout(left).expect("woken once unstuck");
+            c.pump(&mut docs);
+        }
     }
 
     /// When one pump could not take everything that arrived, the next pump

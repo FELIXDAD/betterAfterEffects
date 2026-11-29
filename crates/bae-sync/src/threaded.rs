@@ -204,6 +204,12 @@ impl ThreadedTransport {
             .map_or(Duration::ZERO, |t| t.elapsed())
     }
 
+    /// Since when the stall [`stalled`](Self::stalled) measures lasts;
+    /// `None` when nothing waits.
+    pub(crate) fn stall_start(&self) -> Option<Instant> {
+        self.backlog.stall().since
+    }
+
     /// Whether [`stalled`](Self::stalled) is at least `after`. If so, the
     /// worker wakes the stage thread (`on_receive`) once this stall ended,
     /// so a status that shows the link as stuck changes on that pump.
