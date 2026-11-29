@@ -168,13 +168,15 @@ struct LogHeader {
 /// request was lost, or the rewrite failed too) wait, because the session
 /// exports a whole snapshot for each on the thread that owns the stage, and a
 /// folder that is down may stay down for a while. When the first goes out and
-/// how long later ones wait depends on why the log fell behind ([`Repair`]):
-/// at once, then doubling from the poll interval after a failed write; at
-/// once, then every `BEHIND_MAX_DELAY` for a snapshot larger than a log
-/// record; only after `BEHIND_MAX_DELAY` while a snapshot answer is awaited.
+/// how long later ones wait depends on why the log fell behind: see
+/// [`Repair`].
 #[derive(Debug)]
 struct Behind {
+    /// When the next request goes out ([`DirTransport::rerequest_behind`]).
     next_request: Instant,
+    /// How long the next request waits once one goes out; doubled as each
+    /// goes out, up to `BEHIND_MAX_DELAY`. A failed rewrite has the next
+    /// request wait at least this long from the failure.
     delay: Duration,
 }
 
@@ -209,7 +211,8 @@ enum Repair {
     /// does not fit either and makes it `too_large`. A request now would
     /// have the session export a whole snapshot a second time (and rewrite
     /// the log again if it fits). Asked for after `BEHIND_MAX_DELAY` if the
-    /// answer did not come (its export failed, or the session went away).
+    /// answer did not come (its export failed, or the session went away),
+    /// then again every `BEHIND_MAX_DELAY`.
     Awaited,
 }
 
