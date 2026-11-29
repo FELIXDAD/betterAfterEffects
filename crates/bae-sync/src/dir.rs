@@ -195,6 +195,14 @@ enum Repair {
     /// would be another such export, thrown away (it does not fit either,
     /// or the first one already rewrote the log).
     Large,
+    /// As `Large`, but not at once: our session's answer to a snapshot
+    /// request (to compact the log, or to take over another) comes right
+    /// behind ([`OwnLog::awaiting`]) and rewrites the log just as well, or
+    /// does not fit either and makes it `too_large`. A request now would
+    /// have the session export a whole snapshot a second time (and rewrite
+    /// the log again if it fits). Asked for after `BEHIND_MAX_DELAY` if the
+    /// answer did not come (its export failed, or the session went away).
+    Awaited,
 }
 
 #[derive(Debug)]
@@ -217,7 +225,8 @@ struct OwnLog {
     /// does not ask again (it may grow the log past the threshold, or double
     /// it, and the answer right behind it compacts it anyway, so a second
     /// whole snapshot would be exported for nothing). It counts as where the
-    /// log was when we asked (`snapshot_requested`).
+    /// log was when we asked (`snapshot_requested`). One larger than a log
+    /// record does not ask for a repair at once either ([`Repair::Awaited`]).
     awaiting: bool,
     /// Union of the versions of the records in this generation of the log, ours
     /// and those adopted from an earlier session: an upper bound of its ops. A
@@ -1275,13 +1284,13 @@ impl DirTransport {
                 // The rewrite failed too: ask again once the current delay
                 // (doubled when the request went out) has passed since now.
                 b.next_request = b.next_request.max(now + b.delay);
-                if repair == Repair::Large {
+                if repair != Repair::Soon {
                     b.next_request = b.next_request.max(now + BEHIND_MAX_DELAY);
                     b.delay = BEHIND_MAX_DELAY;
                 }
             }
             None => {
-                let first = if repair == Repair::Large || self.unsplittable.contains(doc) {
+                let first = if repair != Repair::Soon || self.unsplittable.contains(doc) {
                     BEHIND_MAX_DELAY
                 } else {
                     self.config
@@ -1296,8 +1305,10 @@ impl DirTransport {
                     },
                 );
                 self.notes_changed();
-                self.inbox
-                    .push_back(Message::SnapshotRequest { doc: doc.clone() });
+                if repair != Repair::Awaited {
+                    self.inbox
+                        .push_back(Message::SnapshotRequest { doc: doc.clone() });
+                }
             }
         }
     }
@@ -1308,8 +1319,11 @@ impl DirTransport {
     /// written all the same, so, as after a failed write, the log is
     /// rewritten from a snapshot ([`fell_behind`](Self::fell_behind): asked
     /// for at once, and again only after the longest delay, see
-    /// [`Repair::Large`]). Meanwhile the log still claims only what it
-    /// holds.
+    /// [`Repair::Large`]). Not at once if it is the first update since we
+    /// asked for a snapshot to compact with or to take over another log
+    /// ([`OwnLog::awaiting`]): most likely the edits our session sends right
+    /// before its answer, which rewrites the log ([`Repair::Awaited`]).
+    /// Meanwhile the log still claims only what it holds.
     fn oversized(&mut self, doc: &DocKey, size: usize) {
         self.stats.oversized_updates += 1;
         self.set_error(format!(
@@ -1318,7 +1332,16 @@ impl DirTransport {
             self.log_path(doc).display(),
             self.record_limit()
         ));
-        self.fell_behind(doc, Repair::Large);
+        let awaited = self
+            .own
+            .get_mut(doc)
+            .is_some_and(|own| std::mem::take(&mut own.awaiting));
+        let repair = if awaited {
+            Repair::Awaited
+        } else {
+            Repair::Large
+        };
+        self.fell_behind(doc, repair);
     }
 
     /// A snapshot of `doc` from our session is `size` bytes, larger than a
@@ -4551,9 +4574,15 @@ mod tests {
             let mut t = transport(tmp.path(), "a", config);
             drain(&mut t);
             t.send(updates(&b.v1, &b.snap1)).unwrap();
-            t.send(updates(&b.v1, &b.snap1)).unwrap();
-            assert_eq!(queued_requests(&mut t), 1, "compaction");
-            // The compaction snapshot holds v2, which no file holds.
+            if snapshot {
+                // To be asked for a snapshot to compact with. An update
+                // over the limit before such an answer is
+                // `an_update_over_the_limit_before_a_snapshot_answer_asks_for_no_other`.
+                t.send(updates(&b.v1, &b.snap1)).unwrap();
+            }
+            assert_eq!(queued_requests(&mut t), usize::from(snapshot), "compaction");
+            // The update, or the compaction snapshot, holds v2, which no
+            // file holds.
             t.send(filler(snapshot, &b.v2, LIMIT)).unwrap();
             assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
             assert_eq!(queued_requests(&mut t), 1, "asked for at once");
@@ -4574,6 +4603,70 @@ mod tests {
             t.send(self::snapshot(&b.v2, &b.snap2)).unwrap();
             assert!(t.not_written().is_empty());
             assert!(t.close().is_ok());
+        }
+    }
+
+    /// An update larger than a log record, holding something our log does
+    /// not, that comes first after we asked for a snapshot to compact with
+    /// (or to take over another log): most likely the unsent edits our
+    /// session sends right before its answer. That answer, right behind,
+    /// rewrites the log (or, when it does not fit either, makes the document
+    /// too large), so no repair is asked for at once. It used to be: the
+    /// session then exported a whole snapshot a second time, and rewrote
+    /// the log twice, or threw the export away when it did not fit. The
+    /// document is listed as being rewritten until the answer comes. If it
+    /// does not come (the export failed), the repair is asked for after a
+    /// minute, and then every minute.
+    #[test]
+    fn an_update_over_the_limit_before_a_snapshot_answer_asks_for_no_other() {
+        let b = blobs();
+        let config = DirConfig {
+            compact_min_bytes: 1,
+            compact_ratio: 1,
+            ..limited()
+        };
+        for answer in [Some(true), Some(false), None] {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut t = transport(tmp.path(), "a", config.clone());
+            drain(&mut t);
+            t.send(updates(&b.v1, &b.snap1)).unwrap();
+            t.send(updates(&b.v1, &b.snap1)).unwrap();
+            assert_eq!(queued_requests(&mut t), 1, "compaction");
+            let path = t.log_path(&root());
+            let before = fs::read(&path).unwrap();
+            t.send(filler(false, &b.v2, LIMIT)).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), before, "not written");
+            assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+            assert_eq!(t.stats().oversized_updates, 1);
+            assert_eq!(queued_requests(&mut t), 0, "the answer is right behind");
+            match answer {
+                Some(true) => {
+                    t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+                    assert!(t.not_written().is_empty());
+                    let s = summary_of(&path);
+                    assert_eq!((s.records, s.base), (1, Some(b.v2.clone())));
+                    assert_eq!(t.stats().compactions, 1);
+                    assert!(t.close().is_ok());
+                }
+                Some(false) => {
+                    let big = filler(true, &b.v2, LIMIT);
+                    let size = big.encoded_len() as u64;
+                    t.send(big).unwrap();
+                    assert_eq!(t.not_written(), [(root(), NotWritten::TooLarge { size })]);
+                    assert!(t.close().unwrap_err().is_not_written());
+                }
+                None => {
+                    let behind = &t.behind[&root()];
+                    assert!(behind.next_request > Instant::now() + Duration::from_secs(50));
+                    assert_eq!(behind.delay, BEHIND_MAX_DELAY);
+                    t.behind.get_mut(&root()).unwrap().next_request = Instant::now();
+                    assert_eq!(requests(&mut t), 1, "asked for once the minute passed");
+                    assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+                    continue;
+                }
+            }
+            assert!(t.behind.is_empty(), "{answer:?}");
+            assert_eq!(requests(&mut t), 0, "{answer:?}");
         }
     }
 
