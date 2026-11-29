@@ -3,13 +3,18 @@
 //!
 //! The directory uses the shared-folder format of `bae-sync` (`docs/spec/sync.md`
 //! §4): the hub is client `hub` and appends to `updates/<doc>/hub.log`, compacted
-//! into a snapshot when it grows. On start the relay reads it back through the
-//! same transport, so loading, saving and crash repair are `bae-sync`'s code.
+//! into a snapshot when it grows, unless that snapshot is larger than a log
+//! record (`ProjectStatus::not_compacted`: the log keeps growing). On start the
+//! relay reads it back through the same transport, so loading, saving and crash
+//! repair are `bae-sync`'s code.
 //! Like any shared-folder peer it is written at most every few hundred
 //! milliseconds (`HubConfig::store_send_interval`, 300 ms). While clients are
 //! connected that is what a crash can lose beyond what was already written
-//! (they upload it again when they reconnect); what was held back is written as
-//! soon as the last client leaves, and before the relay closes.
+//! (they upload it again when they reconnect); what was held back is handed to
+//! the directory as soon as the last client leaves, and before the relay
+//! closes. What the directory does not save (`LinkNotes::not_written`: a log
+//! being rewritten, too large, or written by a newer version) is logged, also
+//! at unload, from its notes after the close (`RelayThread::report_closed`).
 //!
 //! Client connections are non-blocking WebSockets ([`bae_sync::HubTransport`]);
 //! the relay thread polls them. It polls every `active_tick` (1 ms) right after
@@ -241,7 +246,8 @@ impl Project {
     }
 
     /// Stop the relay and wait for it: a final pump, then every connection is
-    /// closed and everything queued for the project directory is written.
+    /// closed and everything queued for the project directory is handed to
+    /// it; what it did not save is logged.
     pub fn shutdown(&self) {
         let _ = self.events.send(Event::Shutdown);
         let thread = self.thread.lock().expect("thread lock").take();
