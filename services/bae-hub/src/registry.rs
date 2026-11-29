@@ -39,7 +39,10 @@ pub struct ProjectSummary {
     pub not_saved: Vec<String>,
     /// Documents whose log is saved but not compacted (only while loaded,
     /// left out when empty): their snapshot is larger than a log record
-    /// (1 GiB), so the log keeps growing with edits.
+    /// (1 GiB), so the log keeps growing with edits. One also in
+    /// `not_saved` (its log fell behind and is being rewritten) is not
+    /// saved until its log is rewritten; if the snapshot to rewrite it with
+    /// does not fit either, it is only in `not_saved`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_compacted: Vec<String>,
     /// Protocol messages received from / sent to clients since loaded.

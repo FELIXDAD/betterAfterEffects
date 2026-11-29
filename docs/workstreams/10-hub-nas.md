@@ -45,7 +45,7 @@
 - [x] 同步服务端（PR 1，#47）：`services/bae-hub`。
   - 直接建立在 09 的 `Relay` + `HubTransport::accept` 上，和客户端是同一个 WebSocket 库（tungstenite 0.30）。没有异步运行时，不用 tokio / axum（协调人的决定）。
   - 每个工程一个 Relay 线程；在线状态和建议性锁由 Relay 转发；工程按需加载、空闲卸载。
-  - 工程日志用 `DirTransport` 存在数据目录里（09 的共享目录日志格式，自动压缩，重启后读回）。
+  - 工程日志用 `DirTransport` 存在数据目录里（09 的共享目录日志格式，自动压缩（快照超过 1 GiB 的工程层除外），重启后读回）。
   - HTTP 接口：`/healthz`、`/v1/info`、`/v1/status`、`/v1/projects`。
   - 接口说明见 `services/bae-hub/README.md`。
 - [ ] 素材存储

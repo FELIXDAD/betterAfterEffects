@@ -125,7 +125,10 @@ pub(crate) struct ProjectStatus {
     /// larger than a log record ([`StoreNotes`]).
     pub not_saved: Vec<String>,
     /// Documents whose log is saved but not compacted: their snapshot is
-    /// larger than a log record, so the log keeps growing with edits.
+    /// larger than a log record, so the log keeps growing with edits. One
+    /// also in `not_saved` (its log fell behind, `Rewriting`) is not saved
+    /// until its log is rewritten; if the snapshot to rewrite it with does
+    /// not fit either, it leaves this list (`TooLarge`).
     pub not_compacted: Vec<String>,
     /// Set while nobody is connected.
     pub idle_since: Option<Instant>,
