@@ -4901,6 +4901,9 @@ mod tests {
         assert!(t.send(snapshot(&b.v2, &b.snap2)).is_err());
         assert_eq!(t.not_written(), [(root(), newer)]);
         assert!(t.not_compacted().is_empty());
+        // The snapshot is not written, although the log lacked nothing
+        // before (`write_fresh` itself makes closing fail for it).
+        assert!(t.close().unwrap_err().is_not_written());
 
         // Too large, then a snapshot that fits fails to be written: our log's
         // place holds a directory.
