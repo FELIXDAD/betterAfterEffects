@@ -2717,7 +2717,10 @@ mod tests {
     /// next heartbeat (5 s). Nothing else wakes it here for an hour, so a
     /// wake-up that does not come fails at the deadline; that only bounds
     /// how long a busy machine may take to deliver one (it was 3 s, which a
-    /// starved I/O or alarm thread can take).
+    /// starved I/O or alarm thread can take). While the link stays stuck,
+    /// the app is not woken over and over (an alarm armed for when the
+    /// stall reached `io_stall`, already past, would wake it after every
+    /// pump, see `schedule`).
     #[test]
     fn the_end_of_a_stall_wakes_the_app() {
         let (wake_tx, woken) = mpsc::channel::<()>();
@@ -2779,6 +2782,19 @@ mod tests {
         pump_when_woken(&mut c, &mut docs, "stuck", &|c, docs| {
             c.session.unsynced(docs).is_empty() && c.status().unsynced
         });
+        // While it stays stuck, nothing wakes the app over and over: the
+        // stall alarm's time (`stall_start + io_stall`) has passed, and an
+        // alarm armed for it would fire at once, after every pump.
+        let until = Instant::now() + Duration::from_millis(500);
+        let mut wakes = 0;
+        while let Some(left) = until.checked_duration_since(Instant::now()) {
+            if woken.recv_timeout(left).is_ok() {
+                wakes += 1;
+                c.pump(&mut docs);
+            }
+        }
+        assert!(wakes <= 2, "woken {wakes} times while stuck");
+        assert!(c.status().unsynced, "still stuck");
         drop(release);
         pump_when_woken(&mut c, &mut docs, "unstuck", &|c, _| !c.status().unsynced);
     }
