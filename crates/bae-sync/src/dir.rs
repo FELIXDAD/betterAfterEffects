@@ -1273,7 +1273,9 @@ impl DirTransport {
     /// owner would cut it off as a torn tail). The session counts it as
     /// written all the same, so, as after a failed write, the log is
     /// rewritten from a snapshot ([`fell_behind`](Self::fell_behind): asked
-    /// for at once). Meanwhile the log still claims only what it holds.
+    /// for at once, and again only after the longest delay, see
+    /// [`large_repair`](Self::large_repair)). Meanwhile the log still claims
+    /// only what it holds.
     fn oversized(&mut self, doc: &DocKey, size: usize) {
         self.stats.oversized_updates += 1;
         self.set_error(format!(
@@ -1283,6 +1285,23 @@ impl DirTransport {
             self.record_limit()
         ));
         self.fell_behind(doc);
+        self.large_repair(doc);
+    }
+
+    /// `doc`'s log fell behind because of a message larger than a log record
+    /// (an update, or a snapshot that held edits in no file): the snapshot
+    /// to rewrite it with holds at least as much, and the session exports
+    /// it on the thread that owns the stage, which takes seconds at the real
+    /// limit (1 GiB). Ask again only after the longest delay
+    /// (`BEHIND_MAX_DELAY`), not after the poll interval: the first answer
+    /// is usually still being exported, and the answer to every request
+    /// asked again before it came would be another such export, thrown away
+    /// (it does not fit either, or the first one already rewrote the log).
+    fn large_repair(&mut self, doc: &DocKey) {
+        if let Some(b) = self.behind.get_mut(doc) {
+            b.next_request = b.next_request.max(Instant::now() + BEHIND_MAX_DELAY);
+            b.delay = BEHIND_MAX_DELAY;
+        }
     }
 
     /// A snapshot of `doc` from our session is `size` bytes, larger than a
@@ -1345,6 +1364,7 @@ impl DirTransport {
                 path.display()
             ));
             self.fell_behind(doc);
+            self.large_repair(doc);
         } else {
             self.unsplittable.insert(doc.clone());
             self.set_error(format!(
@@ -4383,6 +4403,47 @@ mod tests {
         assert_eq!((s.records, s.base), (1, Some(b.v2.clone())));
         assert!(t.close().is_ok());
         assert!(largest_record(tmp.path()) <= LIMIT);
+    }
+
+    /// After a message larger than a log record (an update, or a compaction
+    /// or takeover snapshot holding edits in no file), the snapshot to
+    /// rewrite the log with holds at least as much: at the real limit the
+    /// session takes seconds to export it, on the thread that owns the
+    /// stage. It is asked for again only after the longest delay (a minute),
+    /// not 100 ms after the first request as for a failed write: the first
+    /// answer is usually still on its way, and the answer to a request asked
+    /// again before it came was another such export, thrown away (an app
+    /// froze two or three times instead of once).
+    #[test]
+    fn a_repair_after_a_record_too_large_is_not_asked_for_again_soon() {
+        let b = blobs();
+        for snapshot in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let config = DirConfig {
+                compact_min_bytes: 1,
+                compact_ratio: 1,
+                ..limited()
+            };
+            let mut t = transport(tmp.path(), "a", config);
+            drain(&mut t);
+            t.send(updates(&b.v1, &b.snap1)).unwrap();
+            t.send(updates(&b.v1, &b.snap1)).unwrap();
+            assert_eq!(queued_requests(&mut t), 1, "compaction");
+            // The compaction snapshot holds v2, which no file holds.
+            t.send(filler(snapshot, &b.v2, LIMIT)).unwrap();
+            assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+            assert_eq!(queued_requests(&mut t), 1, "asked for at once");
+            // A failed write's repair is asked for again after 100 ms here,
+            // then 200 ms and 400 ms later.
+            std::thread::sleep(Duration::from_millis(800));
+            assert_eq!(requests(&mut t), 0, "snapshot: {snapshot}");
+            let b2 = &t.behind[&root()];
+            assert!(b2.next_request > Instant::now() + Duration::from_secs(50));
+            // The answer rewrites the log.
+            t.send(self::snapshot(&b.v2, &b.snap2)).unwrap();
+            assert!(t.not_written().is_empty());
+            assert!(t.close().is_ok());
+        }
     }
 
     /// A snapshot to compact our log with that is larger than a log record:
