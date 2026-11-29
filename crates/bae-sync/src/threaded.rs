@@ -77,14 +77,23 @@ struct NotesCopier {
 }
 
 impl NotesCopier {
-    /// Whether they changed.
+    /// Whether they changed. The inner `notes_seq` may move with notes that
+    /// are the same (a shared folder sets the same `last_error` again on
+    /// every poll while a log stays unreadable): then nothing is copied, and
+    /// this transport's own `notes_seq` does not move, so the stage thread
+    /// is not woken for it.
     fn sync<T: Transport>(&mut self, inner: &T, backlog: &Backlog) -> bool {
         let seq = inner.notes_seq();
         if seq == self.seen {
             return false;
         }
         self.seen = seq;
-        *backlog.notes() = inner.notes();
+        let fresh = inner.notes();
+        let mut kept = backlog.notes();
+        if *kept == fresh {
+            return false;
+        }
+        *kept = fresh;
         backlog.notes_seq.fetch_add(1, Ordering::AcqRel);
         true
     }
@@ -102,8 +111,10 @@ impl NotesCopier {
 /// sends for it ([`crate::SessionConfig::max_backlog`]) goes on. That is at
 /// the end of the worker's round that emptied it, or at most a `tick` later.
 /// And at the end of a round in which the inner transport's
-/// [`Transport::notes`] changed, so whoever shows them (unsynced documents
-/// of [`crate::LinkNotes::not_written`]) sees the change on that pump.
+/// [`Transport::notes`] changed (not only its `notes_seq`: notes that are
+/// the same as before wake nothing), so whoever shows them (unsynced
+/// documents of [`crate::LinkNotes::not_written`]) sees the change on that
+/// pump.
 ///
 /// [`Transport::backlog`] is what `send` queued that the worker has not handed
 /// over yet plus the inner transport's backlog as the worker last saw it.
@@ -130,6 +141,7 @@ impl NotesCopier {
 /// it copies them whenever they changed, after every call of the inner
 /// transport and before it hands on a message that call received (so notes
 /// from the shared folder's first scan are here once its `Hello` is).
+/// [`Transport::notes_seq`] moves only when the copy changed.
 ///
 /// [`Transport::max_message_size`] is the inner transport's, read once by
 /// [`spawn`](Self::spawn). `send` refuses a larger message itself, at once
@@ -485,6 +497,60 @@ mod tests {
         assert_eq!(t.notes().last_error.as_deref(), Some("change 1"));
         std::thread::sleep(Duration::from_millis(30));
         assert_eq!(wakes.load(Ordering::Acquire), 1, "once per change");
+        t.close().unwrap();
+    }
+
+    /// Its `notes_seq` moves on every receive; its notes change only on
+    /// the first (a shared folder that sets the same error again on every
+    /// poll while a log stays unreadable).
+    #[derive(Default)]
+    struct Repeating {
+        seq: u64,
+    }
+
+    impl Transport for Repeating {
+        fn send(&mut self, _: Message) -> Result<(), SyncError> {
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            self.seq += 1;
+            Ok(None)
+        }
+
+        fn notes(&self) -> LinkNotes {
+            LinkNotes {
+                last_error: (self.seq > 0).then(|| "unreadable".to_owned()),
+                ..LinkNotes::default()
+            }
+        }
+
+        fn notes_seq(&self) -> u64 {
+            self.seq
+        }
+    }
+
+    /// Notes that changed in a receive, with nothing received, wake the
+    /// stage thread too; once. The inner `notes_seq` moving again with the
+    /// same notes wakes nothing, nor moves this transport's `notes_seq`: an
+    /// idle app is not pumped on every poll of a folder with a log it
+    /// cannot read.
+    #[test]
+    fn notes_changed_in_a_receive_wake_once_and_the_same_notes_never() {
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let woken = wakes.clone();
+        let mut t =
+            ThreadedTransport::spawn(Repeating::default(), Duration::from_millis(1), move || {
+                woken.fetch_add(1, Ordering::AcqRel);
+            });
+        wait_until("the wake-up", || wakes.load(Ordering::Acquire) > 0);
+        assert_eq!(t.notes().last_error.as_deref(), Some("unreadable"));
+        let seq = t.notes_seq();
+        // Some 50 receives, each moving the inner `notes_seq`.
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(wakes.load(Ordering::Acquire), 1, "once per change");
+        assert_eq!(t.notes_seq(), seq);
+        assert!(t.recv().unwrap().is_none());
         t.close().unwrap();
     }
 
