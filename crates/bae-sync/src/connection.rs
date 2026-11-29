@@ -2731,7 +2731,7 @@ mod tests {
     /// starved I/O or alarm thread can take). While the link stays stuck,
     /// the app is not woken over and over (an alarm armed for when the
     /// stall reached `io_stall`, already past, would wake it after every
-    /// pump, see `schedule`).
+    /// pump, see `schedule`), nor every `min_send_interval`.
     #[test]
     fn the_end_of_a_stall_wakes_the_app() {
         let (wake_tx, woken) = mpsc::channel::<()>();
@@ -2793,10 +2793,14 @@ mod tests {
         pump_when_woken(&mut c, &mut docs, "stuck", &|c, docs| {
             c.session.unsynced(docs).is_empty() && c.status().unsynced
         });
+        assert!(!c.held_back, "a stuck link's edits are not held back");
         // While it stays stuck, nothing wakes the app over and over: the
         // stall alarm's time (`stall_start + io_stall`) has passed, and an
-        // alarm armed for it would fire at once, after every pump.
-        let until = Instant::now() + Duration::from_millis(500);
+        // alarm armed for it would fire at once, after every pump. Nor
+        // every `min_send_interval`: watched for 5 of those.
+        let every = c.session.config().min_send_interval;
+        assert_eq!(every, FOLDER_SEND_INTERVAL);
+        let until = Instant::now() + 5 * every;
         let mut wakes = 0;
         while let Some(left) = until.checked_duration_since(Instant::now()) {
             if woken.recv_timeout(left).is_ok() {
