@@ -1914,7 +1914,7 @@ mod tests {
     use super::*;
     use crate::dir::LOCK_WAIT;
     use crate::docs::{DocSet, MemDocs};
-    use crate::transport::MemoryTransport;
+    use crate::transport::{MemoryTransport, NotWritten};
     use bae_model::SublayerId;
     use bae_model::loro::{ExportMode, LoroDoc};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -2045,6 +2045,79 @@ mod tests {
                 took < Duration::from_secs(1),
                 "close={close}: the calling thread waited {took:?}"
             );
+        }
+    }
+
+    /// The inner transport of a link with these notes from the start, and
+    /// nothing to send or receive.
+    struct Noted(LinkNotes);
+
+    impl Transport for Noted {
+        fn send(&mut self, _: Message) -> Result<(), SyncError> {
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(None)
+        }
+
+        fn notes(&self) -> LinkNotes {
+            self.0.clone()
+        }
+
+        fn notes_seq(&self) -> u64 {
+            1
+        }
+    }
+
+    /// A new link (a reconnect) takes the old link's notes away, also when
+    /// it has none of its own (its notes never change, so they are never
+    /// copied): notes of each kind alone, a `not_compacted` hint too, are
+    /// cleared and bump the generation.
+    #[test]
+    fn a_new_link_clears_the_old_links_notes() {
+        let doc = DocKey::sublayer(&SublayerId::root());
+        let cases = [
+            LinkNotes {
+                last_error: Some("unreadable".into()),
+                ..LinkNotes::default()
+            },
+            LinkNotes {
+                not_written: vec![(doc.clone(), NotWritten::Rewriting)],
+                ..LinkNotes::default()
+            },
+            LinkNotes {
+                not_compacted: vec![doc.clone()],
+                ..LinkNotes::default()
+            },
+        ];
+        let tick = Duration::from_millis(1);
+        for notes in cases {
+            assert!(!notes.is_empty(), "{notes:?}");
+            let mut c = bare("renoted", quiet());
+            let mut docs = MemDocs::new();
+            linked(
+                &mut c,
+                ThreadedTransport::spawn(Noted(notes.clone()), tick, || {}),
+            );
+            wait_for("the old link's notes", || {
+                c.pump(&mut docs);
+                *c.link_notes() == notes
+            });
+            let generation = c.generation();
+            let (tx, rx) = mpsc::sync_channel(1);
+            tx.send(Ok(Link {
+                transport: ThreadedTransport::spawn(Noted(LinkNotes::default()), tick, || {}),
+                access: Access::Write,
+                _releasing: Releasing(None),
+            }))
+            .ok()
+            .unwrap();
+            c.phase = Phase::Connecting { rx };
+            c.pump(&mut docs);
+            assert!(matches!(c.phase, Phase::Linked { .. }), "adopted");
+            assert_eq!(*c.link_notes(), LinkNotes::default(), "{notes:?}");
+            assert!(c.generation() > generation, "{notes:?}");
         }
     }
 
