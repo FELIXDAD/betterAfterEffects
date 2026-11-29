@@ -1292,11 +1292,13 @@ impl DirTransport {
             Some(b) => {
                 // The rewrite failed too: ask again once the current delay
                 // (doubled when the request went out) has passed since now.
+                // Only failed reads and writes come here: a document that is
+                // behind already gets no further update (`send` returns
+                // early) nor snapshot that could be too large to write
+                // (`snapshot_too_large` makes it `too_large`), so a `Large`
+                // or `Awaited` repair always starts a new entry below.
+                debug_assert_eq!(repair, Repair::Soon);
                 b.next_request = b.next_request.max(now + b.delay);
-                if repair != Repair::Soon {
-                    b.next_request = b.next_request.max(now + BEHIND_MAX_DELAY);
-                    b.delay = BEHIND_MAX_DELAY;
-                }
             }
             None => {
                 let first = if repair != Repair::Soon || self.unsplittable.contains(doc) {
