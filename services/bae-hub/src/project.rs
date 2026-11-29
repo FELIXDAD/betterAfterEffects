@@ -265,6 +265,10 @@ struct RelayThread {
     /// [`store_dir_config`] (smaller record limits).
     #[cfg(test)]
     test_store_config: Option<DirConfig>,
+    /// Tests: how long after its link failed the project directory is
+    /// reopened, instead of [`STORE_RETRY`].
+    #[cfg(test)]
+    test_store_retry: Option<Duration>,
 }
 
 fn hub_client() -> ClientId {
@@ -367,8 +371,9 @@ impl StoreNotes {
     /// logs its last writes rewrote, and a warning about documents they
     /// found not compacted. What it did not write is not warned about here:
     /// the close failed then, and `RelayThread::report_closed` reports it.
-    /// A link [`check`](Self::check) never saw (reopened in the round that
-    /// unloads the project) is not compared with the failed one before it.
+    /// [`check`](Self::check) saw the link in an earlier round (the store
+    /// is not reopened in the round that unloads the project); if it had
+    /// not, the link would not be compared with a failed one before it.
     fn closed(&mut self, project: &ProjectId, handle: PeerHandle, after: &LinkNotes) {
         self.link(handle);
         self.update(project, after.clone());
@@ -673,6 +678,8 @@ impl RelayThread {
             status: status.clone(),
             #[cfg(test)]
             test_store_config: None,
+            #[cfg(test)]
+            test_store_retry: None,
         };
         (thread, events, status)
     }
@@ -684,6 +691,15 @@ impl RelayThread {
             return config.clone();
         }
         store_dir_config()
+    }
+
+    /// How long after its link failed the project directory is reopened.
+    fn store_retry(&self) -> Duration {
+        #[cfg(test)]
+        if let Some(retry) = self.test_store_retry {
+            return retry;
+        }
+        STORE_RETRY
     }
 
     fn run(self, ready: mpsc::Sender<Result<(), HubError>>) {
@@ -858,7 +874,7 @@ impl RelayThread {
                     }
                     Err(e) => {
                         tracing::warn!(project = %self.id, error = %e, "cannot reopen project directory");
-                        retry_store_at = Some(Instant::now() + STORE_RETRY * 6);
+                        retry_store_at = Some(Instant::now() + self.store_retry() * 6);
                     }
                 }
             }
@@ -1032,7 +1048,7 @@ impl RelayThread {
     ) {
         tracing::error!(project = %self.id, error = %e, "project directory failed; edits are not being saved");
         *store = None;
-        *retry_at = Some(Instant::now() + STORE_RETRY);
+        *retry_at = Some(Instant::now() + self.store_retry());
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1702,64 +1718,66 @@ mod tests {
     }
 
     /// The project directory's link failed while a log was being
-    /// rewritten, and the hub reopened it: the new link starts with empty
-    /// notes, which do not mean the log was rewritten (no info line), and
-    /// what the new link lists is its own report (warned about again). The
-    /// same for the notes after the close of a link reopened just before
-    /// the unload, which `check` never saw.
+    /// rewritten and another was not compacted, and the hub reopened it:
+    /// the new link starts with empty notes, which do not mean the log was
+    /// rewritten (no info line), and what the new link lists is its own
+    /// report (warned about again), also when its first notes list it
+    /// already (a layer not compacted is found so again on every reopen).
     #[test]
     fn a_reopened_store_link_reports_its_own_notes() {
         let project = ProjectId::new("film").unwrap();
         let mut relay = Relay::new(hub_client());
         let mut notes = StoreNotes::default();
         let log = CapturedLog::default();
-        let root = DocKey::parse("root").unwrap();
-        // What `act` on the store notes logs.
-        let logged = |notes: &mut StoreNotes, act: &dyn Fn(&mut StoreNotes)| -> String {
+        let [root, a] = ["root", "anim/a"].map(|d| DocKey::parse(d).unwrap());
+        let check = |notes: &mut StoreNotes, relay: &Relay, store: Option<PeerHandle>| {
             let before = log.text().len();
             tracing::subscriber::with_default(log.subscriber_at(tracing::Level::INFO), || {
-                act(notes);
+                notes.check(&project, relay, store);
             });
             log.text()[before..].to_owned()
         };
-        let check = |notes: &mut StoreNotes, relay: &Relay, store: Option<PeerHandle>| {
-            logged(notes, &|n| n.check(&project, relay, store))
-        };
+        let rewriting = |text: &str| text.contains("WARN") && text.contains("is being rewritten");
+        let not_compacted = |text: &str| text.contains("WARN") && text.contains("not compacted");
         let old = ScriptedNotes::default();
-        old.set(|n| n.not_written = vec![(root.clone(), NotWritten::Rewriting)]);
+        old.set(|n| {
+            n.not_written = vec![(root.clone(), NotWritten::Rewriting)];
+            n.not_compacted = vec![a.clone()];
+        });
         let handle = relay.connect(Box::new(old));
         let text = check(&mut notes, &relay, Some(handle));
-        assert!(
-            text.contains("WARN") && text.contains("is being rewritten"),
-            "{text}"
-        );
+        assert!(rewriting(&text) && not_compacted(&text), "{text}");
         // The link fails (`store_failed`): no store until it is reopened.
         relay.disconnect(handle);
         assert_eq!(check(&mut notes, &relay, None), "");
-        // Reopened in the round that unloads the project: closed before
-        // `check` saw it, with nothing written. Not compared with the failed
-        // link either.
-        let handle = relay.connect(Box::new(ScriptedNotes::default()));
-        let (closed, after) = relay.close_peer_with_notes(handle).unwrap();
-        assert!(closed.is_ok());
-        let text = logged(&mut notes, &|n| n.closed(&project, handle, &after));
-        assert_eq!(text, "", "nothing was rewritten");
         let new = ScriptedNotes::default();
         let handle = relay.connect(Box::new(new.clone()));
         let text = check(&mut notes, &relay, Some(handle));
         assert_eq!(text, "", "nothing was rewritten yet");
         new.set(|n| n.not_written = vec![(root.clone(), NotWritten::Rewriting)]);
         let text = check(&mut notes, &relay, Some(handle));
-        assert!(
-            text.lines().count() == 1
-                && text.contains("WARN")
-                && text.contains("is being rewritten"),
-            "{text}"
-        );
+        assert!(text.lines().count() == 1 && rewriting(&text), "{text}");
         new.set(|n| n.not_written.clear());
         let text = check(&mut notes, &relay, Some(handle));
         assert!(
             text.contains("INFO") && text.contains("was rewritten"),
+            "{text}"
+        );
+        new.set(|n| n.not_compacted = vec![a.clone()]);
+        let text = check(&mut notes, &relay, Some(handle));
+        assert!(text.lines().count() == 1 && not_compacted(&text), "{text}");
+        // That link fails too; the next one's first notes list both again.
+        relay.disconnect(handle);
+        assert_eq!(check(&mut notes, &relay, None), "");
+        let again = ScriptedNotes::default();
+        again.set(|n| {
+            n.not_written = vec![(root.clone(), NotWritten::Rewriting)];
+            n.not_compacted = vec![a.clone()];
+        });
+        let handle = relay.connect(Box::new(again));
+        let text = check(&mut notes, &relay, Some(handle));
+        assert!(
+            text.lines().count() == 2 && rewriting(&text) && not_compacted(&text),
             "{text}"
         );
     }
@@ -1851,6 +1869,48 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The project directory's link fails in the round that unloads the
+    /// project, its reopening already due: it is not reopened then (a link
+    /// opened now would be closed before its first scan answered, and
+    /// nothing would reach it). The failure is reported, nothing else.
+    #[test]
+    fn the_store_is_not_reopened_in_the_round_that_unloads() {
+        /// A store link whose reads fail.
+        struct Failing;
+
+        impl Transport for Failing {
+            fn send(&mut self, _: bae_sync::Message) -> Result<(), SyncError> {
+                Ok(())
+            }
+
+            fn recv(&mut self) -> Result<Option<bae_sync::Message>, SyncError> {
+                Err(disk_error("unreadable"))
+            }
+        }
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("film");
+        fs::create_dir_all(&dir).unwrap();
+        let config = HubConfig::new(tmp.path());
+        let id = ProjectId::new("film").unwrap();
+        let (mut thread, events, _) = RelayThread::new(id, dir, &config);
+        thread.test_store_retry = Some(Duration::ZERO);
+        let mut relay = Relay::new(hub_client());
+        let handle = relay.connect(Box::new(Failing));
+        events.send(Event::Shutdown).unwrap();
+        let log = CapturedLog::default();
+        tracing::subscriber::with_default(log.subscriber_at(tracing::Level::INFO), || {
+            thread.serve(relay, Some(handle), StoreNotes::default());
+        });
+        let text = log.text();
+        assert!(
+            text.contains("project directory failed; edits are not being saved")
+                && !text.contains("reattached")
+                && !text.contains("cannot reopen"),
+            "{text}"
+        );
     }
 
     /// A write of the last edits that failed at unload (a full or unwritable
