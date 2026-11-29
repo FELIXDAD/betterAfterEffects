@@ -1525,7 +1525,8 @@ impl DirTransport {
     ///
     /// Never over a log of a newer format version (one that appeared since we
     /// read ours: a newer build running as this client where locks do not
-    /// work): that fails, and nothing is written for `doc` from then on.
+    /// work): that fails, and nothing is written for `doc` from then on
+    /// (`newer`; `send` returns no error for it, and `close` fails).
     fn write_fresh(
         &mut self,
         doc: &DocKey,
@@ -2229,6 +2230,10 @@ impl Transport for DirTransport {
                 };
                 let r = self.append(&doc, &version.clone(), &record);
                 if r.is_err() {
+                    if self.newer.contains_key(&doc) {
+                        // See the same below.
+                        return Ok(());
+                    }
                     self.fell_behind(&doc);
                 }
                 r
@@ -2251,6 +2256,16 @@ impl Transport for DirTransport {
                 let r = self.compact(&doc, &version.clone(), &record);
                 if r.is_ok() {
                     self.settled(&doc);
+                } else if self.newer.contains_key(&doc) {
+                    // The write found a log of a newer format in our log's
+                    // place ([`write_fresh`](Self::write_fresh)): from now
+                    // on nothing is written for `doc`, as when one is found
+                    // before writing (`refuse_newer`). No read or write
+                    // failed, so no error either (one ends a
+                    // `ThreadedTransport`'s link, and its `close` would
+                    // return it rather than the not-written error `close`
+                    // returns here, see `refused`).
+                    return Ok(());
                 } else {
                     self.fell_behind(&doc);
                 }
@@ -4164,9 +4179,9 @@ mod tests {
         // snapshot to rewrite it with, and that is refused.
         t.send(updates(&b.v2, &b.update)).unwrap();
         assert!(requests(&mut t) >= 1);
-        assert!(t.send(snapshot(&b.v2, &b.snap2)).is_err());
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
         assert_eq!(fs::read(&path).unwrap(), newer);
-        assert!(t.close().is_err());
+        assert!(t.close().unwrap_err().is_not_written());
         // From then on nothing is written for it, and nothing is asked for.
         t.send(updates(&b.v2, &b.update)).unwrap();
         t.send(snapshot(&b.v2, &b.snap2)).unwrap();
@@ -4174,6 +4189,35 @@ mod tests {
         std::thread::sleep(Duration::from_millis(250));
         assert_eq!(requests(&mut t), 0);
         assert!(t.close().is_err());
+    }
+
+    /// A newer build replaced our log while we ran, and the snapshot to
+    /// rewrite it with (asked for once the next update found it replaced)
+    /// finds that log: no read or write failed, so `send` returns no error,
+    /// as when such a log is found before writing, and closing fails with
+    /// the error for edits not written. Behind a `ThreadedTransport`, whose
+    /// `close` returns the first error it met, that used to be the send's
+    /// plain I/O error: the hub reported a newer log found by its last
+    /// writes at unload as its project directory failing (a disk to check),
+    /// and a running link ended.
+    #[test]
+    fn a_newer_log_a_write_finds_is_not_a_failed_write() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut dir = transport(tmp.path(), "a", quick());
+        drain(&mut dir);
+        dir.send(updates(&b.v1, &b.snap1)).unwrap();
+        let path = dir.log_path(&root());
+        let newer = [newer_header("root"), b"whatever it holds".to_vec()].concat();
+        replace(&path, &newer);
+        dir.send(updates(&b.v2, &b.update)).unwrap();
+        assert_eq!(queued_requests(&mut dir), 1);
+        let mut t = crate::ThreadedTransport::spawn(dir, Duration::from_millis(1), || {});
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+        let e = t.close().unwrap_err();
+        assert!(e.is_not_written(), "{e:?}");
+        assert!(e.to_string().contains(NEWER_LOG), "{e}");
+        assert_eq!(fs::read(&path).unwrap(), newer);
     }
 
     /// A record this build cannot read in our own log (a newer version's
@@ -4874,7 +4918,7 @@ mod tests {
             [newer_header("root"), b"\x01future".to_vec()].concat(),
         )
         .unwrap();
-        assert!(t.send(snapshot(&b.v2, &b.snap2)).is_err());
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
         assert_eq!(t.not_written(), [(root(), newer)]);
         assert!(t.not_compacted().is_empty());
 
@@ -4898,7 +4942,7 @@ mod tests {
             [newer_header("root"), b"\x01future".to_vec()].concat(),
         )
         .unwrap();
-        assert!(t.send(snapshot(&b.v2, &b.snap2)).is_err());
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
         assert_eq!(t.not_written(), [(root(), newer)]);
         assert!(t.not_compacted().is_empty());
         // The snapshot is not written, although the log lacked nothing
