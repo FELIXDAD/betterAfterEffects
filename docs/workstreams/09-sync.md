@@ -219,7 +219,7 @@
     - 文档：`DirConfig::record_limit`、`DirStats::oversized_updates` 写清只有日志已经有的操作的超过上限的增量直接丢掉、不计数；spec 7.3、7.9 和上面对 11 的请求补上 `not_written`、`not_compacted` 里也可能有 `@history`，不是工程层（当时写成不论原因都显示"版本历史太大"，第七轮改成按原因提示）。
   - 第七轮审查后改：
     - 为接管要快照的文档自己还没有日志时（只有离开的客户端写过它），"回答紧跟着来"原来记在自己的日志上，没有日志就记不下：回答之前先发的那条增量超过上限时立即要修复用的快照，会话又导出一整份。现在记在传输层上（`awaited`），没有日志也记得（`an_update_over_the_limit_before_a_takeover_answer_asks_for_no_other`）。
-    - 日志正在重写的文档，清理不再为接管要快照：修复用的快照已经要了（或者紧跟着就来），它包含会话有的一切，同样能接管；原来清理再要一次，会话多导出一整份，多半超过上限（`a_log_being_rewritten_asks_to_take_no_departed_log_over`）。
+    - 日志正在重写的文档，清理不再为接管要快照：修复用的快照已经要了（或者紧跟着就来），它包含会话有的一切，同样能接管；原来清理再要一次，会话多导出一整份（日志因为超过上限的增量或快照而重写时，这一份多半也超过上限）（`a_log_being_rewritten_asks_to_take_no_departed_log_over`）。
     - 显示过的卡住结束时，卡住期间又排进来了消息（卡到显示出来时一般至少有一次在线状态心跳）的话，I/O 线程把交出第一条当作新的等待开始，不叫醒应用，要等下一轮交出其余的，那已经在卡住之后第一次读之后。现在交出一条消息就算这次卡住结束（`what_the_sends_changed_wakes_before_the_next_read` 加了这种情况）。
     - 补了测试：快照回答到了就不再等它（压缩用的快照放不下之后，增量超过上限立即要修复用的快照，`a_document_is_listed_for_one_reason_at_a_time`；去掉清掉等待的那一行原来没有测试失败）。
     - `fell_behind` 里第六轮留下、再也走不到的一段（`Large`、`Awaited` 遇上已经在等重写的条目）删掉，改成 `debug_assert`。
