@@ -124,9 +124,10 @@ pub struct DirConfig {
     /// The largest record payload written, in bytes (`Message::encoded_len`
     /// of what is written); more than 1 GiB, what readers take, counts as
     /// 1 GiB, the default. A message over it is not written (spec 4.3): an
-    /// update makes the log ask for a snapshot instead, a snapshot over it
-    /// is reported ([`LinkNotes`]), a presence over it is skipped. Only for
-    /// tests, which lower it.
+    /// update makes the log be rewritten from a snapshot instead (one
+    /// holding only ops our log has already is dropped: nothing is
+    /// missing), a snapshot over it is reported ([`LinkNotes`]), a presence
+    /// over it is skipped. Only for tests, which lower it.
     #[doc(hidden)]
     pub record_limit: usize,
 }
@@ -289,8 +290,11 @@ pub struct DirStats {
     /// client's log.
     pub absorb_requests: u64,
     /// Updates from our session larger than a log record
-    /// (`DirConfig::record_limit`): not written; the log asked for a
-    /// snapshot to rewrite it with instead (spec 4.3).
+    /// (`DirConfig::record_limit`) that made the log fall behind, to be
+    /// rewritten from a snapshot (spec 4.3); none of them is written. Not
+    /// counted: those holding only ops our log has already (dropped,
+    /// nothing is missing), and those of a document whose log is already
+    /// behind or too large (not written either way).
     pub oversized_updates: u64,
 }
 
