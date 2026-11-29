@@ -3412,6 +3412,17 @@ mod tests {
             .count()
     }
 
+    /// The snapshot requests queued for the session, taken without a `recv`.
+    /// `requests` would also ask again for a log still behind once its
+    /// delay passed since the first request (100 ms here, which a busy
+    /// machine can take between two lines of a test).
+    fn queued_requests(t: &mut DirTransport) -> usize {
+        t.inbox
+            .drain(..)
+            .filter(|m| matches!(m, Message::SnapshotRequest { .. }))
+            .count()
+    }
+
     #[test]
     fn a_repair_is_asked_for_until_a_snapshot_arrives() {
         let tmp = tempfile::tempdir().unwrap();
@@ -4322,7 +4333,7 @@ mod tests {
         assert_eq!(t.stats().repairs, 1);
         assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
         assert_ne!(t.notes_seq(), seq, "a deleted log reaches the notes");
-        assert_eq!(requests(&mut t), 1);
+        assert_eq!(queued_requests(&mut t), 1);
 
         let big = filler(true, &b.v2, LIMIT);
         let size = big.encoded_len() as u64;
@@ -4335,11 +4346,15 @@ mod tests {
         assert!(e.to_string().contains("larger than a log record"), "{e}");
         assert!(e.is_not_written(), "{e:?}");
         // The first request of a log still behind would come again after
-        // 100 ms, then 200 ms and 400 ms later.
+        // 100 ms, then 200 ms and 400 ms later. Looked for once more after
+        // the 800 ms, however few times a busy machine ran the loop.
         let until = Instant::now() + Duration::from_millis(800);
-        while Instant::now() < until {
+        loop {
             t.send(updates(&b.v2, &b.update)).unwrap();
             assert_eq!(requests(&mut t), 0);
+            if Instant::now() >= until {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(!path.exists());
@@ -4523,7 +4538,7 @@ mod tests {
                 "{:?}",
                 t.last_error()
             );
-            assert_eq!(requests(&mut t), 1, "a repair is asked for at once");
+            assert_eq!(queued_requests(&mut t), 1, "a repair is asked for at once");
             let written = t.stats().records_written;
             t.send(updates(&b.v2, &b.update)).unwrap();
             assert_eq!(t.stats().records_written, written, "nothing appended");
