@@ -4518,7 +4518,9 @@ mod tests {
     /// not 100 ms after the first request as for a failed write: the first
     /// answer is usually still on its way, and the answer to a request asked
     /// again before it came was another such export, thrown away (an app
-    /// froze two or three times instead of once).
+    /// froze two or three times instead of once). Once the minute passed
+    /// (the first answer was lost) and the request went out again, the next
+    /// one waits a minute too.
     #[test]
     fn a_repair_after_a_record_too_large_is_not_asked_for_again_soon() {
         let b = blobs();
@@ -4544,6 +4546,13 @@ mod tests {
             assert_eq!(requests(&mut t), 0, "snapshot: {snapshot}");
             let b2 = &t.behind[&root()];
             assert!(b2.next_request > Instant::now() + Duration::from_secs(50));
+            // And after that only every minute, not 100 ms, 200 ms, ...
+            // after the request asked again once the first answer was lost.
+            assert_eq!(b2.delay, BEHIND_MAX_DELAY);
+            t.behind.get_mut(&root()).unwrap().next_request = Instant::now();
+            assert_eq!(requests(&mut t), 1, "asked again: {snapshot}");
+            std::thread::sleep(Duration::from_millis(800));
+            assert_eq!(requests(&mut t), 0, "snapshot: {snapshot}");
             // The answer rewrites the log.
             t.send(self::snapshot(&b.v2, &b.snap2)).unwrap();
             assert!(t.not_written().is_empty());
