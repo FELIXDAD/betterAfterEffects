@@ -131,7 +131,7 @@
     - 卸载时关闭之前那次看 notes 去掉了：它和存盘线程赛跑，大约六次里有一次多打一条"正在重写"的 warn，紧接着关闭就失败了；卸载的测试也因此分不出关闭前后的 notes，现在它检查卸载时没有这条 warn。关闭时重写完的日志按关闭之后的 notes 打 info（`the_unload_reports_the_store_notes_after_its_close`）。`TooLarge` 之后写进了放得下的快照，也打这条 info。
     - 卸载的 error 只在 Relay 有新格式日志的工程层的修改（客户端发来的）时才列出它：没有客户端发来它的内容时什么都没丢，以前别的工程层让关闭失败时也列出它。
     - `a_change_over_the_store_record_limit_is_reported_not_saved` 原来看到 warn 就读状态，可状态是 Relay 线程在同一轮里稍后才发布的，偶尔失败；现在连状态一起等。
-    - README 写清：`not_compacted` 的工程层每次重新加载后，第一次修改时都在 Relay 线程上导出整个工程层一次；Loro 导不出快照（4 GiB 以上）的已知问题；`TooLarge` 之后每有新工程层都再导出一遍缺的增量。
+    - README 写清：`not_compacted` 的工程层每次重新加载后，第一次修改时都在 Relay 线程上导出整个工程层一次（第五轮补上：从共享目录复制进来、有别人的日志的工程，第一轮清理时不用修改也导出一次）；Loro 导不出快照（4 GiB 以上）的已知问题；`TooLarge` 之后每有新工程层都再导出一遍缺的增量。
   - 第三轮审查后改：
     - 放不下的压缩快照会丢修改（09 的会话和 `DirTransport` 修了，见 09 的进度）：Hub 存盘的 `min_send_interval` 推迟的客户端修改只随快照送出，快照不写时它们不在 `hub.log` 里，之后的记录却声称有它们，重新加载后读不到之后的修改，卸载时也不报错。`a_layer_whose_snapshot_is_over_the_store_record_limit_is_saved_uncompacted` 以前大约一百多次里有两次因此失败。
     - 卸载前刚重开、还没看过的存盘链路，关闭之后的 notes 原来和出错的旧链路比，打一条"重写完了、修改又保存了"的假 info，之后也没有 error。现在 `StoreNotes::closed` 也按链路重新开始；卸载的那一轮不再重开存盘链路（新链路在第一次扫描回答之前就关了，什么都写不进去）。
@@ -144,6 +144,11 @@
     - 卸载时最后一次写失败（磁盘满了、没权限）会让那个工程层的日志缺修改，于是它被列在"closed the project directory"那条 error 里，而文档说那句不是磁盘问题。现在关闭的错误是存盘链路自己报告没写的修改时（`SyncError::is_not_written`）才打这句；别的错误（最后一次写失败，关闭返回它遇到的第一个错误）打"project directory failed while closing; edits to these documents are not saved in it"，照样列出工程层，部署文档里对应磁盘的那一行照旧适用（`a_last_write_that_failed_is_reported_as_the_directory_failing`，真实存盘：`a_last_write_that_fails_at_unload_names_the_document_and_the_disk`）。
     - 补了测试：`a_reopened_store_link_reports_its_own_notes` 原来在新链路第一次 `check` 之前先走了一遍 `closed`，它自己就清了列表，所以 `check` 里按链路重新开始那一步没被测到，不压缩的列表也没跨链路测过；现在像 `serve` 那样断开、重开，两个列表都测，新链路一开始就列出的也再 warn。卸载的那一轮不重开存盘链路加了测试（重开间隔在测试里可调，`the_store_is_not_reopened_in_the_round_that_unloads`）。`StoreNotes::closed` 的注释跟上：关闭的链路总在之前的一轮看过。
     - README、spec 4.3 的 `TooLarge` 一条按起因分开写：只有起因是超过 1 GiB 的增量时，缺的才一定超过上限、存盘链路重开和客户端补发都补不上；日志被截短、被换成旧的，缺的只是丢的那部分，重新加载后客户端补发就补上了；日志被删时缺的是全部历史，存盘链路重开时 1 GiB 以内写得进去。重复导出在 Relay 线程上，这期间工程不转发，也写上了。
+    - 之后只改了测试：`a_layer_whose_snapshot_is_over_the_store_record_limit_is_saved_uncompacted` 每次修改都等存下再改下一次（存盘线程来不及回答 `Hello` 时，Relay 把已经写下的修改连同新的一起重发，五次以上合起来就超过上限，日志被重写，快照又放不下，见第五轮），超时的时候说出存盘链路报告了什么；`a_change_over_the_store_record_limit_is_reported_not_saved` 日志重写之后等状态，不再固定等 500 ms。
+  - 第五轮审查后改：
+    - warn 带的 `error` 原来按平台的分隔符拼 `updates/<文档>/hub.log` 去找：Windows 上 `log_path` 拼的路径保留工程层 ID 里的 `/`，第一次扫描找到的却全是 `\`，所以加载时"新格式日志"的 warn 对嵌套的工程层（`anim/a`）不带 `error`。现在统一换成 `/` 再比（`a_store_error_names_a_log_with_either_separator`；`a_newer_format_own_log_is_reported_at_load` 也检查 `error`；`a_warning_carries_the_stores_error_only_if_it_is_about_its_documents` 按日志里字段的样子比，Windows 上 `\` 会加倍）。
+    - 09 的修改对 Hub 的影响：只有已经写下的修改的重发不再让日志重写；卸载时最后几次写才发现日志是新格式的，打"closed the project directory"，不再当成磁盘问题，运行中的存盘链路也不再因此断开、重开。
+    - README：实现一节指向"工程目录的记录上限"的地方改成指向"消息大小与内存"里工程目录那一条（原来指到测试一节）；降级一节写上：本版本不压缩的工程层，换回旧版本后会被压缩成超过 1 GiB 的一条记录，重新加载后就没了，有这种工程层的数据目录不要降级；不压缩的工程层再导出一遍的时机补上第一轮清理（复制进来、有别人的日志的工程）；"正在重写"的起因补上 Relay 的重发。
   - 旧版本写下的超过 1 GiB 的记录仍会在重启、重新加载时被截掉（spec 4.2 的已知问题），留给之后的 PR。
 
 ## 请求（其他工作流在这里留言）
