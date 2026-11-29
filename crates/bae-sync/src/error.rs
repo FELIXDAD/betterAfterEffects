@@ -101,7 +101,46 @@ impl SyncError {
             source,
         }
     }
+
+    /// The error a shared folder's `close` returns for edits it took but
+    /// did not write ([`crate::LinkNotes::not_written`]: a log still being
+    /// rewritten, a snapshot too large to rewrite it with, a log of a newer
+    /// format): a [`SyncError::Io`] at that document's log `path` saying
+    /// `why`, although no read or write failed
+    /// ([`is_not_written`](Self::is_not_written)).
+    pub fn not_written(path: PathBuf, why: impl Into<String>) -> SyncError {
+        SyncError::Io {
+            path,
+            source: std::io::Error::other(NotWrittenEdits(why.into())),
+        }
+    }
+
+    /// Whether this is [`not_written`](Self::not_written)'s error: edits
+    /// the link took were not written, rather than a read or write that
+    /// failed (e.g. a full or unwritable disk). A shared folder's `close`
+    /// returns the first error it met, so a write that failed in it (which
+    /// also leaves its document not written) is not this.
+    pub fn is_not_written(&self) -> bool {
+        matches!(
+            self,
+            SyncError::Io { source, .. }
+                if source.get_ref().is_some_and(|e| e.is::<NotWrittenEdits>())
+        )
+    }
 }
+
+/// What [`SyncError::not_written`] wraps, so that
+/// [`SyncError::is_not_written`] can tell it from I/O errors.
+#[derive(Debug)]
+struct NotWrittenEdits(String);
+
+impl std::fmt::Display for NotWrittenEdits {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NotWrittenEdits {}
 
 impl From<bae_model::loro::LoroError> for SyncError {
     fn from(e: bae_model::loro::LoroError) -> Self {

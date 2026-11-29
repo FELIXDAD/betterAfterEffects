@@ -2260,27 +2260,31 @@ impl Transport for DirTransport {
     /// record it holds that update again, and the snapshot only grows, so the
     /// next link usually ends `too_large` as well. Likewise edits to a
     /// document whose log is of a newer format were not written (a newer
-    /// build writes them).
+    /// build writes them). These errors are [`SyncError::not_written`]'s; a
+    /// write that failed was returned by its `send`.
     fn close(&mut self) -> Result<(), SyncError> {
         if let Some(doc) = self.behind.keys().next() {
-            return Err(SyncError::io(&self.log_path(doc))(io::Error::other(
+            return Err(SyncError::not_written(
+                self.log_path(doc),
                 "the log lacks edits (a write failed, it was deleted underneath us, or an update \
                  or snapshot was larger than a log record) and was not rewritten yet",
-            )));
+            ));
         }
         if let Some((doc, size)) = self.too_large.iter().next() {
-            return Err(SyncError::io(&self.log_path(doc))(io::Error::other(
+            return Err(SyncError::not_written(
+                self.log_path(doc),
                 format!(
-                    "the log lacks edits, and the snapshot to rewrite it with ({size} bytes) is larger \
-                 than a log record ({} bytes): edits to this document were not written",
+                    "the log lacks edits, and the snapshot to rewrite it with ({size} bytes) is \
+                     larger than a log record ({} bytes): edits to this document were not written",
                     self.record_limit()
                 ),
-            )));
+            ));
         }
         if let Some(doc) = self.refused.iter().next() {
-            return Err(SyncError::io(&self.log_path(doc))(io::Error::other(
+            return Err(SyncError::not_written(
+                self.log_path(doc),
                 format!("{NEWER_LOG}: edits to this document were not written"),
-            )));
+            ));
         }
         Ok(())
     }
@@ -4084,6 +4088,7 @@ mod tests {
         // Closing says the edits were not written.
         let e = t.close().unwrap_err();
         assert!(e.to_string().contains("newer version"), "{e}");
+        assert!(e.is_not_written(), "{e:?}");
         // Other documents are written as usual.
         let other = DocKey::parse("anim/a").unwrap();
         t.send(Message::Updates {
@@ -4328,6 +4333,7 @@ mod tests {
         assert_ne!(t.notes_seq(), seq);
         let e = t.close().unwrap_err();
         assert!(e.to_string().contains("larger than a log record"), "{e}");
+        assert!(e.is_not_written(), "{e:?}");
         // The first request of a log still behind would come again after
         // 100 ms, then 200 ms and 400 ms later.
         let until = Instant::now() + Duration::from_millis(800);
@@ -4768,8 +4774,13 @@ mod tests {
         drain(&mut t);
         let path = make_too_large(&mut t, &b);
         fs::create_dir(&path).unwrap();
-        assert!(t.send(snapshot(&b.v2, &b.snap2)).is_err());
+        let e = t.send(snapshot(&b.v2, &b.snap2)).unwrap_err();
         assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+        // The failed write is an I/O error; the close's error for what it
+        // left not written is not (an admin is told about a disk only for
+        // the first).
+        assert!(!e.is_not_written(), "{e:?}");
+        assert!(t.close().unwrap_err().is_not_written());
 
         // Not compacted, then the log falls behind and the repair's snapshot
         // does not fit either.

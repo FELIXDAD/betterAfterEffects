@@ -977,12 +977,19 @@ impl RelayThread {
     /// project directory copied in from a shared folder, other clients'
     /// logs or the saved sublayers may hold the document too, and then it
     /// is named although nothing of it may have been taken (the link does
-    /// not say which documents it took edits of). Without documents to
-    /// list, the error says the last edits may not be saved (a failed
-    /// write the notes do not show). Only that one begins with "project
-    /// directory failed", as the error of a link that failed while running
-    /// does: what the admin's guide says about it (a full or unwritable
-    /// disk) does not apply to the listed reasons.
+    /// not say which documents it took edits of).
+    ///
+    /// The close returns the first error it met. A write of the last edits
+    /// that failed (a full or unwritable disk) comes first, and leaves its
+    /// document's log lacking edits, so listed: the error then begins with
+    /// "project directory failed", as the error of a link that failed while
+    /// running does, which the admin's guide maps to the disk. Only when the
+    /// close's error is its own report of edits it did not write
+    /// ([`SyncError::is_not_written`]: no read or write failed) does it say
+    /// "closed the project directory": the disk is not the cause then.
+    /// Without documents to list (a failed write that leaves none listed),
+    /// the error says the last edits may not be saved, beginning with
+    /// "project directory failed" as well.
     fn report_closed(&self, relay: &Relay, closed: Result<(), SyncError>, after: &LinkNotes) {
         let Err(e) = closed else {
             return;
@@ -998,12 +1005,20 @@ impl RelayThread {
             .collect();
         if docs.is_empty() {
             tracing::error!(project = %self.id, error = %e, "project directory failed while closing; the last edits may not be saved");
-        } else {
+        } else if e.is_not_written() {
             tracing::error!(
                 project = %self.id,
                 error = %e,
                 docs = ?docs,
                 "closed the project directory; edits to these documents are not saved in it"
+            );
+        } else {
+            tracing::error!(
+                project = %self.id,
+                error = %e,
+                docs = ?docs,
+                "project directory failed while closing; edits to these documents are not saved \
+                 in it"
             );
         }
     }
@@ -1523,7 +1538,7 @@ mod tests {
 
     /// What a [`ScriptedNotes`] link's close finds (as a store's last
     /// writes do): the notes then, and the error it returns, if any.
-    type ScriptedClose = Option<(LinkNotes, Option<String>)>;
+    type ScriptedClose = Option<(LinkNotes, Option<SyncError>)>;
 
     /// A store link whose notes the test sets.
     #[derive(Clone, Default)]
@@ -1541,8 +1556,8 @@ mod tests {
         }
 
         /// Closing makes the notes `notes` and fails with `error`, if any.
-        fn on_close(&self, notes: LinkNotes, error: Option<&str>) {
-            *self.closing.lock().unwrap() = Some((notes, error.map(str::to_owned)));
+        fn on_close(&self, notes: LinkNotes, error: Option<SyncError>) {
+            *self.closing.lock().unwrap() = Some((notes, error));
         }
     }
 
@@ -1568,13 +1583,21 @@ mod tests {
                 return Ok(());
             };
             self.set(|n| *n = notes);
-            match error {
-                Some(e) => Err(SyncError::Io {
-                    path: PathBuf::from("hub.log"),
-                    source: std::io::Error::other(e),
-                }),
-                None => Ok(()),
-            }
+            error.map_or(Ok(()), Err)
+        }
+    }
+
+    /// A store's close error for edits it did not write
+    /// ([`SyncError::not_written`]).
+    fn not_written(why: &str) -> SyncError {
+        SyncError::not_written(PathBuf::from("hub.log"), why)
+    }
+
+    /// A store's close error for a write that failed.
+    fn disk_error(why: &str) -> SyncError {
+        SyncError::Io {
+            path: PathBuf::from("hub.log"),
+            source: std::io::Error::other(why.to_owned()),
         }
     }
 
@@ -1794,7 +1817,7 @@ mod tests {
                         not_written: after,
                         ..LinkNotes::default()
                     },
-                    Some("too large"),
+                    Some(not_written("too large")),
                 );
             }
             let handle = relay.connect(Box::new(store));
@@ -1830,6 +1853,63 @@ mod tests {
         }
     }
 
+    /// A write of the last edits that failed at unload (a full or unwritable
+    /// disk) leaves its document's log lacking edits, so the document is
+    /// listed; the error begins with "project directory failed" as while
+    /// running (which the admin's guide maps to the disk). Only the close's
+    /// own report of edits it did not write begins with "closed the project
+    /// directory".
+    #[test]
+    fn a_last_write_that_failed_is_reported_as_the_directory_failing() {
+        let root = DocKey::parse("root").unwrap();
+        for disk in [true, false] {
+            let tmp = tempfile::tempdir().unwrap();
+            let config = HubConfig::new(tmp.path());
+            let id = ProjectId::new("film").unwrap();
+            let (thread, events, _) = RelayThread::new(id, tmp.path().join("film"), &config);
+            let mut relay = Relay::new(hub_client());
+            let store = ScriptedNotes::default();
+            let error = if disk {
+                disk_error("No space left on device")
+            } else {
+                not_written("the log lacks edits")
+            };
+            store.on_close(
+                LinkNotes {
+                    not_written: vec![(root.clone(), NotWritten::Rewriting)],
+                    ..LinkNotes::default()
+                },
+                Some(error),
+            );
+            let handle = relay.connect(Box::new(store));
+            events.send(Event::Shutdown).unwrap();
+            let log = CapturedLog::default();
+            tracing::subscriber::with_default(log.subscriber_at(tracing::Level::INFO), || {
+                thread.serve(relay, Some(handle), StoreNotes::default());
+            });
+            let text = log.text();
+            let errors: Vec<&str> = text.lines().filter(|l| l.contains("ERROR")).collect();
+            assert!(
+                errors.len() == 1 && errors[0].contains("root (its log lacks edits"),
+                "{text}"
+            );
+            let failed = "project directory failed while closing; edits to these documents are \
+                          not saved in it";
+            if disk {
+                assert!(
+                    errors[0].contains(failed) && errors[0].contains("No space left"),
+                    "{text}"
+                );
+            } else {
+                assert!(
+                    errors[0].contains("closed the project directory")
+                        && !errors[0].contains("project directory failed"),
+                    "{text}"
+                );
+            }
+        }
+    }
+
     /// A close that fails with no document to name (a failed write the
     /// notes do not show; or only a document whose log is of a newer
     /// format, of which the relay holds nothing) is still one error at
@@ -1852,7 +1932,7 @@ mod tests {
                     not_written: not_written.clone(),
                     ..LinkNotes::default()
                 },
-                Some("disk full"),
+                Some(disk_error("disk full")),
             );
             let handle = relay.connect(Box::new(store));
             events.send(Event::Shutdown).unwrap();
@@ -2245,6 +2325,7 @@ mod tests {
         let errors: Vec<&str> = text.lines().filter(|l| l.contains("ERROR")).collect();
         assert!(
             errors.len() == 1
+                && errors[0].contains("closed the project directory")
                 && errors[0].contains("edits to these documents are not saved")
                 && errors[0].contains("anim/a (its log lacks edits and was not rewritten yet)")
                 && !errors[0].contains("root (")
@@ -2252,5 +2333,48 @@ mod tests {
             "{text}"
         );
         assert!(largest_record(&dir, &["root"]) <= LIMIT);
+    }
+
+    /// The store's last write fails at unload (as on a full or unwritable
+    /// disk; here the hub's log of the document was replaced with a
+    /// directory): the error names the document, and begins with "project
+    /// directory failed" (the disk), not "closed the project directory".
+    #[test]
+    fn a_last_write_that_fails_at_unload_names_the_document_and_the_disk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("film");
+        fs::create_dir_all(&dir).unwrap();
+        let mut config = HubConfig::new(tmp.path());
+        // The store's first write goes out at once, later ones only with
+        // the unload's flush.
+        config.store_send_interval = Duration::from_secs(600);
+        let (project, log) = open_captured(dir.clone(), &config, None);
+        let base = base();
+        let max = HubLimits::default().max_incoming;
+        let mut clients = vec![
+            TestClient::join(&project, "editor", &base, max),
+            TestClient::join(&project, "viewer", &base, max),
+        ];
+        let saved = dir.join("updates").join("anim").join("a").join("hub.log");
+        pump_until(&mut clients, "the first write", |_| saved.exists());
+        fs::remove_file(&saved).unwrap();
+        fs::create_dir(&saved).unwrap();
+        clients[0].note("anim/a", "late", 100, 1);
+        pump_until(&mut clients, "relayed", |c| {
+            c[1].has_all_of(&c[0], "anim/a")
+        });
+        project.shutdown();
+        let text = log.text();
+        let errors: Vec<&str> = text.lines().filter(|l| l.contains("ERROR")).collect();
+        assert!(
+            errors.len() == 1
+                && errors[0].contains(
+                    "project directory failed while closing; edits to these documents are not \
+                     saved in it"
+                )
+                && errors[0].contains("not a regular file")
+                && errors[0].contains("anim/a (its log lacks edits and was not rewritten yet)"),
+            "{text}"
+        );
     }
 }
