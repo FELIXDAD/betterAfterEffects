@@ -189,6 +189,15 @@ struct OwnLog {
     /// been lost (a session that failed or went away), and one lost answer must
     /// not stop compaction for the rest of the session.
     snapshot_requested: Option<u64>,
+    /// We asked our session for a snapshot of this log's document (to
+    /// compact with, or to take over a departed client's log) and no update
+    /// or snapshot of it came since. A `SyncSession` sends the document's
+    /// unsent edits as an update right before it answers: that first update
+    /// does not ask again (it may grow the log past the threshold, or double
+    /// it, and the answer right behind it compacts it anyway, so a second
+    /// whole snapshot would be exported for nothing). It counts as where the
+    /// log was when we asked (`snapshot_requested`).
+    awaiting: bool,
     /// Union of the versions of the records in this generation of the log, ours
     /// and those adopted from an earlier session: an upper bound of its ops. A
     /// snapshot replaces the log only if its version includes this.
@@ -1112,6 +1121,7 @@ impl DirTransport {
                 len: good,
                 compacted_len: header_len + first_snapshot,
                 snapshot_requested: None,
+                awaiting: false,
                 vmax,
                 foreign,
             },
@@ -1193,7 +1203,12 @@ impl DirTransport {
         }
         self.stats.records_written += 1;
         self.folder.entry(doc.clone()).or_default().merge(version);
-        let own = self.own.get(doc).expect("written");
+        let own = self.own.get_mut(doc).expect("written");
+        if std::mem::take(&mut own.awaiting) {
+            // Most likely the edits our session sends right before its
+            // answer ([`OwnLog::awaiting`]).
+            own.snapshot_requested = Some(own.len);
+        }
         let threshold = self
             .config
             .compact_min_bytes
@@ -1370,8 +1385,9 @@ impl DirTransport {
 
     /// Ask our session for a snapshot to compact our log of `doc` with, unless
     /// we did and the log has not doubled since (see
-    /// [`OwnLog::snapshot_requested`]), or its snapshot is too large to be
-    /// written (`unsplittable`).
+    /// [`OwnLog::snapshot_requested`]; since the first update after asking,
+    /// [`OwnLog::awaiting`]), or its snapshot is too large to be written
+    /// (`unsplittable`).
     fn request_snapshot(&mut self, doc: &DocKey) {
         if self.unsplittable.contains(doc) {
             return;
@@ -1382,6 +1398,7 @@ impl DirTransport {
                 .is_none_or(|asked_at| own.len > asked_at.saturating_mul(2))
         {
             own.snapshot_requested = Some(own.len);
+            own.awaiting = true;
             self.inbox
                 .push_back(Message::SnapshotRequest { doc: doc.clone() });
         }
@@ -1546,6 +1563,7 @@ impl DirTransport {
                 len: bytes.len() as u64,
                 compacted_len: bytes.len() as u64,
                 snapshot_requested: None,
+                awaiting: false,
                 vmax: version.clone(),
                 foreign: false,
             },
@@ -1974,6 +1992,9 @@ impl DirTransport {
         pass.absorbed += 1;
         self.absorbed.insert(doc.clone(), folder);
         self.stats.absorb_requests += 1;
+        if let Some(own) = self.own.get_mut(doc) {
+            own.awaiting = true;
+        }
         self.inbox
             .push_back(Message::SnapshotRequest { doc: doc.clone() });
     }
@@ -2181,6 +2202,9 @@ impl Transport for DirTransport {
             }
             Message::Snapshot { doc, version, .. } => {
                 let doc = doc.clone();
+                if let Some(own) = self.own.get_mut(&doc) {
+                    own.awaiting = false;
+                }
                 if self.refuse_newer(&doc)? {
                     return Ok(());
                 }
@@ -3435,7 +3459,10 @@ mod tests {
         t.send(updates(&b.v2, &b.update)).unwrap();
         assert_eq!(requests(&mut t), 1);
         // That request is lost: not asked again on every append, but once the
-        // log doubled since.
+        // log doubled since. Since the first update after asking, which a
+        // session sends right before its answer.
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        assert_eq!(requests(&mut t), 0);
         let asked_at = fs::metadata(&path).unwrap().len();
         loop {
             t.send(updates(&b.v2, &b.update)).unwrap();
@@ -3448,6 +3475,84 @@ mod tests {
         t.send(snapshot(&b.v2, &b.snap2)).unwrap();
         assert_eq!(summary_of(&path).records, 1);
         assert_eq!(t.stats().compactions, 1);
+    }
+
+    /// A session answers a snapshot request (to compact our log, or to take
+    /// over a departed client's) with the document's unsent edits first,
+    /// then the snapshot. That update does not ask for another snapshot,
+    /// although it takes the log past the compaction threshold (or doubles
+    /// it since the first request): the snapshot right behind it compacts
+    /// the log, and the second request would have it export a whole
+    /// snapshot again (on the thread that owns the stage; one over the
+    /// record limit for nothing).
+    #[test]
+    fn the_update_sent_before_a_snapshot_answer_asks_for_no_other() {
+        use bae_model::loro::ExportMode;
+        let b = blobs();
+        // Our own edits, which no departed log holds.
+        let ours = LoroDoc::new();
+        ours.set_peer_id(77).unwrap();
+        ours.get_map("m").insert("o", 1).unwrap();
+        ours.commit();
+        let own = updates(
+            &ours.oplog_vv(),
+            &ours.export(ExportMode::Snapshot).unwrap(),
+        );
+        let mut all = ours.oplog_vv();
+        all.merge(&b.v2);
+        // The document's unsent edits; only their size matters here.
+        let unsent = || updates(&all, &vec![7; 4096]);
+        // Requests the sends queued (no poll: a cleanup pass in between
+        // would ask to take over again for the changed folder; one runs
+        // every 10 minutes by default).
+        let queued = |t: &mut DirTransport| {
+            t.inbox
+                .drain(..)
+                .filter(|m| matches!(m, Message::SnapshotRequest { .. }))
+                .count()
+        };
+        for takeover in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let config = DirConfig {
+                compact_min_bytes: 1,
+                compact_ratio: 1,
+                inactive_after: Some(Duration::from_secs(3600)),
+                cleanup_interval: Duration::ZERO,
+                cleanup_budget: Duration::MAX,
+                ..quick()
+            };
+            let mut t = transport(tmp.path(), "a", config);
+            drain(&mut t);
+            // Starts our log; nothing to compact yet.
+            t.send(own.clone()).unwrap();
+            assert_eq!(requests(&mut t), 0);
+            if takeover {
+                let x = t.doc_dir(&root()).join("x.log");
+                fs::write(
+                    &x,
+                    [header("root"), record(updates(&b.v1, &b.snap1))].concat(),
+                )
+                .unwrap();
+                two_hours_old(&x);
+                assert_eq!(requests(&mut t), 1);
+                assert_eq!(t.stats().absorb_requests, 1);
+            } else {
+                t.send(updates(&b.v2, &b.update)).unwrap();
+                assert_eq!(requests(&mut t), 1);
+            }
+            t.send(unsent()).unwrap();
+            assert_eq!(queued(&mut t), 0, "takeover {takeover}");
+            t.send(snapshot(&all, &b.snap2)).unwrap();
+            assert_eq!(t.stats().compactions, 1);
+            assert_eq!(queued(&mut t), 0);
+            // Compaction goes on as usual after the answer.
+            let path = t.log_path(&root());
+            while queued(&mut t) == 0 {
+                t.send(updates(&all, &b.update)).unwrap();
+                assert!(fs::metadata(&path).unwrap().len() < 1 << 20);
+            }
+            assert!(t.close().is_ok());
+        }
     }
 
     /// The first scan may miss our own log (a listing that failed on a network
