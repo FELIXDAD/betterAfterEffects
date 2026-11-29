@@ -1574,6 +1574,8 @@ impl DirTransport {
         record: &[u8],
     ) -> Result<(), SyncError> {
         let path = self.log_path(doc);
+        #[cfg(test)]
+        seam::hit(seam::Point::FreshWrite, &path);
         match File::open(&path).and_then(|mut f| read_header_kind(&mut f)) {
             Ok(Header::Newer(v)) => {
                 self.found_newer(doc, &path, v);
@@ -2953,6 +2955,9 @@ mod seam {
     pub(super) enum Point {
         /// `append_checked` opened our log and is about to write to it.
         AppendOpened,
+        /// `write_fresh` is about to look at what is in our log's place
+        /// before it writes a new log there.
+        FreshWrite,
         /// A cleanup pass is about to check the container of a departed log on
         /// disk.
         ContainerCheck,
@@ -4256,6 +4261,54 @@ mod tests {
         assert_eq!(queued_requests(&mut dir), 1);
         let mut t = crate::ThreadedTransport::spawn(dir, Duration::from_millis(1), || {});
         t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+        let e = t.close().unwrap_err();
+        assert!(e.is_not_written(), "{e:?}");
+        assert!(e.to_string().contains(NEWER_LOG), "{e}");
+        assert_eq!(fs::read(&path).unwrap(), newer);
+    }
+
+    /// The same for an update: we have no log of the document when `send`
+    /// looks before writing, and a log of a newer format appears in its
+    /// place before the first write of it (a newer build running as this
+    /// client where locks do not work), which finds it. `send` returns no
+    /// error (behind a `ThreadedTransport` one would end the link, and its
+    /// `close` would return it rather than the not-written error), the
+    /// document is listed as of a newer format, nothing more is written or
+    /// asked for, closing fails with the not-written error, and the newer
+    /// log is left alone.
+    #[test]
+    fn a_newer_log_the_first_update_finds_is_not_a_failed_write() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        let path = t.log_path(&root());
+        assert!(!path.exists());
+        let newer = [newer_header("root"), b"whatever it holds".to_vec()].concat();
+        let mut armed = Some(newer.clone());
+        seam::set(move |point, p| {
+            if point == seam::Point::FreshWrite
+                && let Some(newer) = armed.take()
+            {
+                fs::create_dir_all(p.parent().unwrap()).unwrap();
+                fs::write(p, newer).unwrap();
+            }
+        });
+        let sent = t.send(updates(&b.v1, &b.snap1));
+        seam::clear();
+        sent.unwrap();
+        assert_eq!(
+            t.not_written(),
+            [(
+                root(),
+                NotWritten::NewerFormat {
+                    version: u64::from(LOG_VERSION) + 1
+                }
+            )]
+        );
+        assert_eq!(queued_requests(&mut t), 0);
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        assert_eq!(t.stats().records_written, 0);
         let e = t.close().unwrap_err();
         assert!(e.is_not_written(), "{e:?}");
         assert!(e.to_string().contains(NEWER_LOG), "{e}");
