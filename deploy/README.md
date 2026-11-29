@@ -123,6 +123,7 @@ curl -H "Authorization: Bearer <令牌>" http://<NAS 地址>:7341/v1/projects   
 
 - **备份**：备份数据目录即可，最好用 NAS 的快照功能，或者停服务后复制。
 - **升级**：换新镜像或新程序后重启服务。工程日志带格式版本号，以后如果有不兼容的变化，版本说明里会写明迁移方法。
+- **换回旧版本**：升级到这个版本以后，Hub 的日志里出现过 `saved but not compacted`（WARN）的数据目录，不要换回这个版本之前的 bae-hub。旧版本一般在第一次修改时就把这种工程层压缩成超过 1 GiB 的一条记录，重新加载时截掉，整个工程层就从 Hub 上没了。日志格式版本号没有变，换回去时旧版本什么提示都没有。不能只看 `/v1/projects` 的 `not_compacted`：它只列已经加载的工程，一般要这次加载后有人改过这个工程层才列出，没列出不等于没有。看日志要从升级起的都还在：升级后容器又重建过（再换镜像、改了配置后重新部署）、日志被轮换或清理过、或者日志级别（`BAE_HUB_LOG`）设成了 `error` 时，这条 WARN 可能已经看不到了。看不全时不要换回。
 - **迁移到另一台 NAS**：把数据目录整个拷过去，在新机器上指向它启动即可（令牌都在 `hub.toml` 里）。
 - **万一数据目录丢了**：
   - 每个团队成员电脑上都有完整的工程。
@@ -138,7 +139,11 @@ curl -H "Authorization: Bearer <令牌>" http://<NAS 地址>:7341/v1/projects   
 | 客户端报 403 | 这个令牌的 `projects` 里没有这个工程 |
 | 连不上 | 防火墙或端口映射。NAS 的防火墙要放行 TCP 7341；`curl http://<NAS 地址>:7341/healthz` 应该返回 ok |
 | 日志里 `another bae-hub is already using the data directory` | 两个容器或进程用了同一个数据目录。停掉其中一个 |
-| 日志里 `project directory failed` | 数据目录写不进去（满了、权限、卷没挂好）。服务会每 30 秒重试，修好后自动恢复 |
+| 日志里 `project directory failed` | 数据目录写不进去（满了、权限、卷没挂好）。服务 5 秒后重新打开工程目录，打不开时（日志里 `cannot reopen project directory`）之后每 30 秒再试，修好后自动恢复。卸载工程或退出时打的（`project directory failed while closing`）不重试，下次加载这个工程时再打开 |
+| 日志里 `is being rewritten from a snapshot`（WARN） | Hub 自己的某个工程层的日志缺修改（被删、被截短、被换掉，或者要写的一段增量超过 1 GiB），正在用快照重写，这期间这个工程层的修改不保存。重写完会打一条 `was rewritten: their edits are saved again`（INFO）。重写用的快照也超过 1 GiB 时变成下一行。一直重写不完、反复打 `skipped a message` 的，见 `services/bae-hub/README.md`"消息大小与内存"里的已知问题（一个工程层的历史或内容超过 4 GiB 时导不出快照） |
+| 日志里 `the snapshot to rewrite it with is larger than a log record`（WARN） | 这个工程层太大，Hub 存不下：修改照常在客户端之间转发，但只在 Hub 的内存里，工程卸载（默认 10 分钟没人连接）或 Hub 重启之后就没了；`/v1/projects` 的 `not_saved` 列出它。能不能自己补上要看起因，见 `services/bae-hub/README.md` 的"消息大小与内存"；分不清时，趁工程还没卸载，让还连着的人把内容移到新的、更小的工程层（`@history` 移不走） |
+| 日志里 `saved but not compacted`（WARN） | 这个工程层的快照超过 1 GiB，这个版本不压缩它的日志：修改照常保存，但日志随编辑一直变长，重新加载越来越慢、越占内存；`/v1/projects` 的 `not_compacted` 列出它。可以把内容移到新的、更小的工程层（`@history` 移不走）。有这种工程层时不要换回旧版本（见第 5 节） |
+| 日志里 `closed the project directory; edits to these documents are not saved in it`（ERROR） | 卸载工程或退出时，列出的工程层有修改没保存。不是磁盘的问题，修好磁盘也补不上。每个工程层后面的括号里写着原因：`larger than a log record`、`was not rewritten yet` 按上面几行处理；`newer format version` 是这个数据目录被更新版本的 bae-hub 用过，换回那个版本 |
 | 容器启动后马上退出 | `docker logs bae-hub` 查看原因，常见的是 `hub.toml` 写错（会指出哪一行） |
 
 **目前不支持**：公网访问和 HTTPS（只用于局域网）。需要远程协作时，请用 VPN（例如群晖 VPN Server、Tailscale、ZeroTier）连回办公室局域网。
