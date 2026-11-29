@@ -1914,7 +1914,7 @@ fn a_stalled_log_is_not_snapshotted_on_every_pump() {
 /// `notes_seq` moved, so every change has to move it.
 #[test]
 fn what_a_threaded_folder_link_does_not_write_reaches_its_notes() {
-    use bae_model::loro::{ExportMode, LoroDoc};
+    use bae_model::loro::{ExportMode, LoroDoc, VersionVector};
     use bae_sync::{LinkNotes, NotWritten};
 
     const LIMIT: usize = 64 << 10;
@@ -1928,11 +1928,17 @@ fn what_a_threaded_folder_link_does_not_write_reaches_its_notes() {
     let mut t = ThreadedTransport::spawn(dir, Duration::from_millis(1), || {});
     let doc = DocKey::parse("root").unwrap();
     let loro = LoroDoc::new();
-    loro.get_map("m").insert("a", 1).unwrap();
-    loro.commit();
-    let version = loro.oplog_vv();
-    let fits = loro.export(ExportMode::Snapshot).unwrap();
-    let message = |snapshot: bool, data: Vec<u8>| {
+    // An edit: its version, and a snapshot of it that fits. Each update
+    // over the limit holds an edit of its own (one holding only what the
+    // log holds already is not rewritten).
+    let mut edits = 0;
+    let mut edit = || {
+        edits += 1;
+        loro.get_map("m").insert("a", edits).unwrap();
+        loro.commit();
+        (loro.oplog_vv(), loro.export(ExportMode::Snapshot).unwrap())
+    };
+    let message = |snapshot: bool, version: &VersionVector, data: Vec<u8>| {
         let (doc, version) = (doc.clone(), version.clone());
         if snapshot {
             Message::Snapshot { doc, version, data }
@@ -1954,37 +1960,39 @@ fn what_a_threaded_folder_link_does_not_write_reaches_its_notes() {
         wait_until(t, &format!("{want:?}"), &|n| n.not_written == want);
     };
     let rewriting = [(doc.clone(), NotWritten::Rewriting)];
-    t.send(message(false, vec![7; LIMIT])).unwrap();
+    let (version, fits) = edit();
+    t.send(message(false, &version, vec![7; LIMIT])).unwrap();
     wait_for(&mut t, &rewriting);
-    t.send(message(true, fits.clone())).unwrap();
+    t.send(message(true, &version, fits.clone())).unwrap();
     wait_for(&mut t, &[]);
     assert!(log.exists());
 
     // Deleted underneath us: no `last_error` is set, only the list changes.
     std::fs::remove_file(&log).unwrap();
-    t.send(message(false, vec![7; 10])).unwrap();
+    t.send(message(false, &version, vec![7; 10])).unwrap();
     wait_for(&mut t, &rewriting);
-    t.send(message(true, fits.clone())).unwrap();
+    t.send(message(true, &version, fits.clone())).unwrap();
     wait_for(&mut t, &[]);
     assert!(log.exists());
 
     // Our log is intact: a snapshot over the limit leaves it not compacted.
-    t.send(message(true, vec![7; LIMIT])).unwrap();
+    t.send(message(true, &version, vec![7; LIMIT])).unwrap();
     wait_until(&mut t, "not compacted", &|n| {
         n.not_compacted == [doc.clone()] && n.not_written.is_empty()
     });
-    t.send(message(true, fits.clone())).unwrap();
+    t.send(message(true, &version, fits)).unwrap();
     wait_until(&mut t, "compacted", &|n| n.not_compacted.is_empty());
 
     for last in [false, true] {
-        t.send(message(false, vec![7; LIMIT])).unwrap();
+        let (version, fits) = edit();
+        t.send(message(false, &version, vec![7; LIMIT])).unwrap();
         wait_for(&mut t, &rewriting);
-        let big = message(true, vec![7; LIMIT]);
+        let big = message(true, &version, vec![7; LIMIT]);
         let size = big.encoded_len() as u64;
         t.send(big).unwrap();
         wait_for(&mut t, &[(doc.clone(), NotWritten::TooLarge { size })]);
         if !last {
-            t.send(message(true, fits.clone())).unwrap();
+            t.send(message(true, &version, fits)).unwrap();
             wait_for(&mut t, &[]);
         }
     }

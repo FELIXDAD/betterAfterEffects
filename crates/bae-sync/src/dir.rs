@@ -2209,6 +2209,19 @@ impl Transport for DirTransport {
                 }
                 let record = match self.record_of(&msg) {
                     Ok(record) => record,
+                    // Only ops our log holds already (it is not behind
+                    // here): a session sends again, together, what it sent
+                    // before the folder's answer to its `Hello` came (the
+                    // folder as it was before those writes). Nothing is
+                    // missing, so there is nothing to rewrite.
+                    Err(_)
+                        if self
+                            .own
+                            .get(&doc)
+                            .is_some_and(|own| own.vmax.includes_vv(version)) =>
+                    {
+                        return Ok(());
+                    }
                     Err(size) => {
                         self.oversized(&doc, size);
                         return Ok(());
@@ -4255,6 +4268,17 @@ mod tests {
         }
     }
 
+    /// `v` and one op more (of a peer of its own): the version of an update
+    /// holding something our log does not.
+    fn beyond(v: &VersionVector) -> VersionVector {
+        let other = LoroDoc::new();
+        other.get_map("m").insert("c", 3).unwrap();
+        other.commit();
+        let mut more = v.clone();
+        more.merge(&other.oplog_vv());
+        more
+    }
+
     /// The largest record payload in any log under `updates/` and presence
     /// file under `presence/` (0 if there is none). Not other files: our
     /// lock file is locked over its whole range on Windows, where another
@@ -4327,6 +4351,41 @@ mod tests {
         assert!(t.close().is_ok());
         assert_eq!(t.stats().oversized_updates, 1);
         assert!(largest_record(tmp.path()) <= LIMIT);
+    }
+
+    /// An update larger than a log record that holds only ops our log
+    /// holds already: a session sends again, together, what it sent before
+    /// the folder's answer to its `Hello` came (an answer built before
+    /// those writes, see `SyncSession`'s `Hello` handling). Nothing is
+    /// missing: nothing is written, nothing is asked for and the document
+    /// is not listed. It used to be rewritten from a snapshot (listed as
+    /// being rewritten, and for good as too large when the snapshot did
+    /// not fit either), although the log held everything. One that holds
+    /// something new still is.
+    #[test]
+    fn an_update_over_the_limit_the_log_already_holds_is_not_rewritten() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut t = transport(tmp.path(), "a", limited());
+        drain(&mut t);
+        t.send(filler(false, &b.v1, 40 << 10)).unwrap();
+        t.send(filler(false, &b.v2, 40 << 10)).unwrap();
+        let path = t.log_path(&root());
+        let before = fs::read(&path).unwrap();
+        let seq = t.notes_seq();
+        t.send(filler(false, &b.v2, 80 << 10)).unwrap();
+        assert!(t.not_written().is_empty());
+        assert_eq!(t.notes_seq(), seq);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(queued_requests(&mut t), 0);
+        assert_eq!(t.stats().oversized_updates, 0);
+        assert!(t.close().is_ok());
+
+        t.send(filler(false, &beyond(&b.v2), 80 << 10)).unwrap();
+        assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+        assert_eq!(queued_requests(&mut t), 1);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert!(t.close().is_err());
     }
 
     /// Our log was deleted underneath us, so the next edit asks for a
@@ -4879,7 +4938,7 @@ mod tests {
                 fs::remove_file(&path).unwrap();
                 t.send(updates(&b.v2, &b.update)).unwrap();
             } else {
-                t.send(filler(false, &b.v2, LIMIT)).unwrap();
+                t.send(filler(false, &beyond(&b.v2), LIMIT)).unwrap();
             }
             assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
             assert_eq!(t.not_compacted(), [root()], "{deleted}");
