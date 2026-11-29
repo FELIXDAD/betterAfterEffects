@@ -139,7 +139,7 @@
     - 卸载时列出没保存的工程层的 error 改成"closed the project directory; edits to these documents are not saved in it"：原来以"project directory failed"开头，`deploy/README.md` 的排错表把它对应到数据目录写不进去、30 秒后自动恢复，这里两样都不对。没有可列的工程层时照旧是"project directory failed while closing; the last edits may not be saved"，补了测试（`a_failed_close_that_names_no_document_is_reported`）。
     - README、spec 4.3 写清 `TooLarge` 的后果：没保存的修改只在 Hub 的内存里，卸载（默认 10 分钟没人连接）或重启后就没了，客户端补发的超过 256 MiB 发不下，这个工程层从此不再经 Hub 同步；补救是趁卸载之前把内容移到新的、更小的工程层。还写清从共享目录复制进来的工程里，新格式日志的工程层可能被别人的日志或保存的工程层带进 Relay，这时卸载的 error 什么都没收下也会列出它。
     - 补了测试：`/v1/projects` 的 `not_saved`、`not_compacted` 取自工程状态（构造挪到 `ProjectSummary::new`，`the_listing_takes_what_is_not_saved_from_the_status`）；`TooLarge` 的大小变了不再 warn；"正在重写"的 warn 每个文档最多一条。
-    - **请求（10 自己的 `deploy/`，这个 PR 不改）**：`deploy/README.md` 的排错表加几行：日志里"lacks edits, and the snapshot to rewrite it with is larger than a log record"（工程层太大、没保存，按上面的补救）、"saved but not compacted"（日志不压缩）、"closed the project directory; edits to these documents are not saved in it"（卸载时列出的没保存的工程层，存盘链路自己不写的，不是磁盘问题）。现有的"project directory failed"一行照旧对应磁盘：卸载时最后一次写失败的也以它开头（"project directory failed while closing; edits to these documents are not saved in it"，带着没保存的工程层，见第四轮）。
+    - **请求（10 自己的 `deploy/`，这个 PR 不改）**：`deploy/README.md` 的排错表加几行：日志里"lacks edits, and the snapshot to rewrite it with is larger than a log record"（工程层太大、没保存，按上面的补救）、"saved but not compacted"（日志不压缩）、"closed the project directory; edits to these documents are not saved in it"（卸载时列出的没保存的工程层，存盘链路自己不写的，不是磁盘问题）。现有的"project directory failed"一行照旧对应磁盘：卸载时最后一次写失败的也以它开头（"project directory failed while closing; edits to these documents are not saved in it"，带着没保存的工程层，见第四轮）。第 5 节"升级"补一句：升级到这个版本之后，有工程层列在 `/v1/projects` 的 `not_compacted` 里（或日志里有"saved but not compacted"）的数据目录不要换回旧版本：旧版本第一次修改时就把它压缩成超过 1 GiB 的一条记录，重新加载时截掉，整个工程层就从 Hub 上没了；日志格式版本没有变，换回去时什么提示都没有（见 README"换回旧版本（降级）"）。
   - 第四轮审查后改：
     - 卸载时最后一次写失败（磁盘满了、没权限）会让那个工程层的日志缺修改，于是它被列在"closed the project directory"那条 error 里，而文档说那句不是磁盘问题。现在关闭的错误是存盘链路自己报告没写的修改时（`SyncError::is_not_written`）才打这句；别的错误（最后一次写失败，关闭返回它遇到的第一个错误）打"project directory failed while closing; edits to these documents are not saved in it"，照样列出工程层，部署文档里对应磁盘的那一行照旧适用（`a_last_write_that_failed_is_reported_as_the_directory_failing`，真实存盘：`a_last_write_that_fails_at_unload_names_the_document_and_the_disk`）。
     - 补了测试：`a_reopened_store_link_reports_its_own_notes` 原来在新链路第一次 `check` 之前先走了一遍 `closed`，它自己就清了列表，所以 `check` 里按链路重新开始那一步没被测到，不压缩的列表也没跨链路测过；现在像 `serve` 那样断开、重开，两个列表都测，新链路一开始就列出的也再 warn。卸载的那一轮不重开存盘链路加了测试（重开间隔在测试里可调，`the_store_is_not_reopened_in_the_round_that_unloads`）。`StoreNotes::closed` 的注释跟上：关闭的链路总在之前的一轮看过。
@@ -155,6 +155,10 @@
   - 第七轮审查后改：
     - 09 的修改对 Hub 的影响：存盘会话为接管从共享目录复制进来的工程层要快照、Hub 自己还没有它的日志时，回答之前先发的那条增量超过 1 GiB 也不再立即再要一份快照；存盘日志正在重写时，清理也不再为接管要快照。两种都是 Relay 线程上少导出一整份。
     - 文档：`/v1/projects` 的 `not_compacted`（README、`ProjectStatus`、`ProjectSummary`）原来说"保存了"，日志之后又落后时这个工程层同时列在 `not_saved` 里、重写完之前不保存，现在写清；README 开头和数据目录一节说日志自动压缩，补上快照超过 1 GiB 的工程层除外。
+  - 第八轮审查后改（只改了文档）：
+    - `project.rs` 的模块注释和 `Project::shutdown` 原来说 `hub.log` 都会压缩、关闭时排着的都写进去；现在写清快照超过一条记录的工程层不压缩，关闭时存盘链路不写的修改在卸载时打出来（`RelayThread::report_closed`）。
+    - README："什么时候要"原来说从共享目录复制进来的工程加载后第一轮清理就为接管要快照，其实要等那些客户端算作离开（3 天没写过日志、没有心跳，按文件修改时间算：复制时没保留修改时间的话从复制时算起）；"清理"一条也补上这个条件。
+    - 上面对 `deploy/README.md` 的请求补上：有不压缩的工程层的数据目录升级后不要降级。
   - 旧版本写下的超过 1 GiB 的记录仍会在重启、重新加载时被截掉（spec 4.2 的已知问题），留给之后的 PR。
 
 ## 请求（其他工作流在这里留言）

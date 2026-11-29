@@ -224,6 +224,9 @@
     - 补了测试：快照回答到了就不再等它（压缩用的快照放不下之后，增量超过上限立即要修复用的快照，`a_document_is_listed_for_one_reason_at_a_time`；去掉清掉等待的那一行原来没有测试失败）。
     - `fell_behind` 里第六轮留下、再也走不到的一段（`Large`、`Awaited` 遇上已经在等重写的条目）删掉，改成 `debug_assert`。
     - 文档：spec 4.3 原来说目录回答之前的重发只在 `hello_interval` 为 `None` 时发生，其实是因为目录的 `Hello` 不带 `ack`，与 `hello_interval` 无关；spec 7.3、7.9 和上面对 11 的请求原来让 `@history` 不论原因都显示"版本历史太大"，`not_compacted` 里的也说存不进去，现在按原因提示，`not_compacted` 说修改照常保存；spec 2.6 和 `ThreadedTransport` 的说明写清卡住结束是又交出一条消息；spec 4.7 写清正在重写的不接管；`NotWritten::Rewriting` 的说明重新换行。Hub 的见 10 的进度。
+  - 第八轮审查后改（只改了测试和文档）：
+    - `what_the_sends_changed_wakes_before_the_next_read` 里卡住期间又排进一条消息的情形，原来靠卡住 20 ms 来保证 I/O 线程已经在发第一条；I/O 线程这段时间一直没轮到 CPU 的话（CPU 配额受限的 CI 上会这样），两条进了同一轮，测试 10 秒后失败。现在测试用的传输告诉测试它开始发了，测试等到这一刻才排第二条。测试还检查卡住结束只叫醒一次：交出消息时不清掉"显示过卡住"的标记的话，之后每次交出都叫醒应用，原来没有测试失败。
+    - 文档：`DirTransport::awaited`、`oversized` 的注释和 spec 4.3、4.7 原来说"要快照之后的第一条增量"结束等待，其实是第一条写进去、或者带着日志没有的操作而超过上限的增量；只有已有操作被丢掉的重发、日志正在重写时照收不写的、写失败的都不算。`OwnLog::snapshot_requested` 补上为接管要快照之后的第一条增量也移动它。`Behind` 的注释原来说第一个请求立即发、之后退避，现在指向 `Repair`（等着回答时 60 秒后才要，快照太大时每 60 秒一次）。spec 7.2 原来说卡住结束以前要等下一次心跳：那是 Hub 链路，共享目录链路以前只要未同步就每 300 ms 唤醒一次；`Connection::held_back` 和 spec 7.2 补上流量控制推迟的修改也每 `min_send_interval` 唤醒一次。spec 4.3 写清新链路上为接管要快照要等那些客户端算作离开（4.7）。
 
 ## 请求（其他工作流在这里留言）
 
