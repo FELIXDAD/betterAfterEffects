@@ -198,7 +198,7 @@ enum Repair {
     Large,
     /// As `Large`, but not at once: our session's answer to a snapshot
     /// request (to compact the log, or to take over another) comes right
-    /// behind ([`OwnLog::awaiting`]) and rewrites the log just as well, or
+    /// behind (`DirTransport::awaited`) and rewrites the log just as well, or
     /// does not fit either and makes it `too_large`. A request now would
     /// have the session export a whole snapshot a second time (and rewrite
     /// the log again if it fits). Asked for after `BEHIND_MAX_DELAY` if the
@@ -219,16 +219,6 @@ struct OwnLog {
     /// been lost (a session that failed or went away), and one lost answer must
     /// not stop compaction for the rest of the session.
     snapshot_requested: Option<u64>,
-    /// We asked our session for a snapshot of this log's document (to
-    /// compact with, or to take over a departed client's log) and no update
-    /// or snapshot of it came since. A `SyncSession` sends the document's
-    /// unsent edits as an update right before it answers: that first update
-    /// does not ask again (it may grow the log past the threshold, or double
-    /// it, and the answer right behind it compacts it anyway, so a second
-    /// whole snapshot would be exported for nothing). It counts as where the
-    /// log was when we asked (`snapshot_requested`). One larger than a log
-    /// record does not ask for a repair at once either ([`Repair::Awaited`]).
-    awaiting: bool,
     /// Union of the versions of the records in this generation of the log, ours
     /// and those adopted from an earlier session: an upper bound of its ops. A
     /// snapshot replaces the log only if its version includes this.
@@ -470,6 +460,20 @@ pub struct DirTransport {
     /// Documents we asked our session to snapshot to take over a departed log,
     /// with the folder's version at the time: asked again only once it changed.
     absorbed: BTreeMap<DocKey, VersionVector>,
+    /// Documents we asked our session for a snapshot of (to compact our log
+    /// of it with, or to take over a departed client's log) and no update
+    /// or snapshot of which came since. A `SyncSession` sends the
+    /// document's unsent edits as an update right before it answers: that
+    /// first update does not ask again (it may grow the log past the
+    /// threshold, or double it, and the answer right behind it compacts it
+    /// anyway, so a second whole snapshot would be exported for nothing).
+    /// It counts as where the log was when we asked
+    /// (`OwnLog::snapshot_requested`). One larger than a log record does
+    /// not ask for a repair at once either ([`Repair::Awaited`]). Kept here
+    /// rather than on our log: a takeover may ask for a document we have no
+    /// log of yet (one only a departed client wrote to), whose first update
+    /// starts our log.
+    awaited: BTreeSet<DocKey>,
     /// The last reading of the file server's clock (`server_now`), and when.
     server_clock: Option<(Instant, SystemTime)>,
     #[cfg(feature = "watch")]
@@ -636,6 +640,7 @@ impl DirTransport {
             pass: None,
             summaries: BTreeMap::new(),
             absorbed: BTreeMap::new(),
+            awaited: BTreeSet::new(),
             server_clock: None,
             #[cfg(feature = "watch")]
             _watcher: None,
@@ -1156,7 +1161,6 @@ impl DirTransport {
                 len: good,
                 compacted_len: header_len + first_snapshot,
                 snapshot_requested: None,
-                awaiting: false,
                 vmax,
                 foreign,
             },
@@ -1238,10 +1242,11 @@ impl DirTransport {
         }
         self.stats.records_written += 1;
         self.folder.entry(doc.clone()).or_default().merge(version);
+        let awaited = self.awaited.remove(doc);
         let own = self.own.get_mut(doc).expect("written");
-        if std::mem::take(&mut own.awaiting) {
+        if awaited {
             // Most likely the edits our session sends right before its
-            // answer ([`OwnLog::awaiting`]).
+            // answer (`awaited`).
             own.snapshot_requested = Some(own.len);
         }
         let threshold = self
@@ -1325,8 +1330,9 @@ impl DirTransport {
     /// for at once, and again only after the longest delay, see
     /// [`Repair::Large`]). Not at once if it is the first update since we
     /// asked for a snapshot to compact with or to take over another log
-    /// ([`OwnLog::awaiting`]): most likely the edits our session sends right
-    /// before its answer, which rewrites the log ([`Repair::Awaited`]).
+    /// (`awaited`, also when we have no log of `doc` yet): most likely the
+    /// edits our session sends right before its answer, which rewrites the
+    /// log ([`Repair::Awaited`]).
     /// Meanwhile the log still claims only what it holds.
     fn oversized(&mut self, doc: &DocKey, size: usize) {
         self.stats.oversized_updates += 1;
@@ -1336,11 +1342,7 @@ impl DirTransport {
             self.log_path(doc).display(),
             self.record_limit()
         ));
-        let awaited = self
-            .own
-            .get_mut(doc)
-            .is_some_and(|own| std::mem::take(&mut own.awaiting));
-        let repair = if awaited {
+        let repair = if self.awaited.remove(doc) {
             Repair::Awaited
         } else {
             Repair::Large
@@ -1450,7 +1452,7 @@ impl DirTransport {
     /// Ask our session for a snapshot to compact our log of `doc` with, unless
     /// we did and the log has not doubled since (see
     /// [`OwnLog::snapshot_requested`]; since the first update after asking,
-    /// [`OwnLog::awaiting`]), or its snapshot is too large to be written
+    /// `awaited`), or its snapshot is too large to be written
     /// (`unsplittable`).
     fn request_snapshot(&mut self, doc: &DocKey) {
         if self.unsplittable.contains(doc) {
@@ -1462,7 +1464,7 @@ impl DirTransport {
                 .is_none_or(|asked_at| own.len > asked_at.saturating_mul(2))
         {
             own.snapshot_requested = Some(own.len);
-            own.awaiting = true;
+            self.awaited.insert(doc.clone());
             self.inbox
                 .push_back(Message::SnapshotRequest { doc: doc.clone() });
         }
@@ -1630,7 +1632,6 @@ impl DirTransport {
                 len: bytes.len() as u64,
                 compacted_len: bytes.len() as u64,
                 snapshot_requested: None,
-                awaiting: false,
                 vmax: version.clone(),
                 foreign: false,
             },
@@ -1642,6 +1643,7 @@ impl DirTransport {
     /// reads: leave it alone and write nothing for `doc` (`newer`).
     fn found_newer(&mut self, doc: &DocKey, path: &Path, version: u64) {
         self.own.remove(doc);
+        self.awaited.remove(doc);
         // Listed once, as newer (`set_error` below bumps `notes_seq`). A log
         // that lacked edits still does: the session sent them and they are in
         // no file, so `close` keeps failing (`refused`).
@@ -2059,9 +2061,7 @@ impl DirTransport {
         pass.absorbed += 1;
         self.absorbed.insert(doc.clone(), folder);
         self.stats.absorb_requests += 1;
-        if let Some(own) = self.own.get_mut(doc) {
-            own.awaiting = true;
-        }
+        self.awaited.insert(doc.clone());
         self.inbox
             .push_back(Message::SnapshotRequest { doc: doc.clone() });
     }
@@ -2286,9 +2286,7 @@ impl Transport for DirTransport {
             }
             Message::Snapshot { doc, version, .. } => {
                 let doc = doc.clone();
-                if let Some(own) = self.own.get_mut(&doc) {
-                    own.awaiting = false;
-                }
+                self.awaited.remove(&doc);
                 if self.refuse_newer(&doc)? {
                     return Ok(());
                 }
@@ -4724,6 +4722,60 @@ mod tests {
             }
             assert!(t.behind.is_empty(), "{answer:?}");
             assert_eq!(requests(&mut t), 0, "{answer:?}");
+        }
+    }
+
+    /// As above, for taking over a departed client's log of a document we
+    /// have no log of (one only the departed client wrote to): the update
+    /// over the limit that comes first after the takeover request asks for
+    /// no repair at once either. It used to (only our own log remembered
+    /// the request), and the session exported the whole snapshot twice.
+    #[test]
+    fn an_update_over_the_limit_before_a_takeover_answer_asks_for_no_other() {
+        let b = blobs();
+        for fits in [true, false] {
+            let tmp = tempfile::tempdir().unwrap();
+            let x = tmp.path().join(UPDATES).join("root").join("x.log");
+            fs::create_dir_all(x.parent().unwrap()).unwrap();
+            fs::write(
+                &x,
+                [header("root"), record(updates(&b.v1, &b.snap1))].concat(),
+            )
+            .unwrap();
+            two_hours_old(&x);
+            let config = DirConfig {
+                inactive_after: Some(Duration::from_secs(3600)),
+                cleanup_interval: Duration::ZERO,
+                cleanup_budget: Duration::MAX,
+                ..limited()
+            };
+            let mut t = transport(tmp.path(), "a", config);
+            t.poll();
+            t.inbox.clear();
+            t.poll();
+            assert_eq!(queued_requests(&mut t), 1, "takeover");
+            assert_eq!(t.stats().absorb_requests, 1);
+            let path = t.log_path(&root());
+            assert!(!path.exists(), "no log of ours");
+            t.send(filler(false, &b.v2, LIMIT)).unwrap();
+            assert!(!path.exists(), "not written");
+            assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+            assert_eq!(queued_requests(&mut t), 0, "the answer is right behind");
+            if fits {
+                t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+                assert!(t.not_written().is_empty());
+                let s = summary_of(&path);
+                assert_eq!((s.records, s.base), (1, Some(b.v2.clone())));
+                assert!(t.close().is_ok());
+            } else {
+                let big = filler(true, &b.v2, LIMIT);
+                let size = big.encoded_len() as u64;
+                t.send(big).unwrap();
+                assert_eq!(t.not_written(), [(root(), NotWritten::TooLarge { size })]);
+                assert!(t.close().unwrap_err().is_not_written());
+            }
+            assert_eq!(queued_requests(&mut t), 0, "fits: {fits}");
+            assert!(largest_record(tmp.path()) <= LIMIT);
         }
     }
 
