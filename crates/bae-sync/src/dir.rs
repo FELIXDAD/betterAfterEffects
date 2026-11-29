@@ -176,6 +176,27 @@ struct Behind {
 /// Longest wait between two snapshot requests for a log that fell behind.
 const BEHIND_MAX_DELAY: Duration = Duration::from_secs(60);
 
+/// When a log that fell behind asks our session for the snapshot to rewrite
+/// it with ([`DirTransport::fell_behind`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Repair {
+    /// At once, then again after the poll interval (at least 100 ms), twice
+    /// as long each time up to `BEHIND_MAX_DELAY`: after a failed write, or
+    /// a log deleted or replaced underneath us.
+    Soon,
+    /// At once, then again only every `BEHIND_MAX_DELAY`: the snapshot is
+    /// larger than a log record, or likely to be. The log fell behind
+    /// because of a message larger than a record (an update, or a snapshot
+    /// that held edits in no file), or its snapshot to compact with did not
+    /// fit (`unsplittable`). The session exports it on the thread that owns
+    /// the stage, which takes seconds at the real limit (1 GiB): the first
+    /// answer is usually still being exported when the poll interval has
+    /// passed, and the answer to every request asked again before it came
+    /// would be another such export, thrown away (it does not fit either,
+    /// or the first one already rewrote the log).
+    Large,
+}
+
 #[derive(Debug)]
 struct OwnLog {
     path: PathBuf,
@@ -409,7 +430,8 @@ pub struct DirTransport {
     /// held edits in no file made it fall behind instead) and appended to
     /// as usual, but no snapshot is asked for on this link to compact it or
     /// to take over another log with. A repair still asks for one (the log
-    /// fell behind, see `behind`). Until a snapshot that fits is written
+    /// fell behind, see `behind`), again only every `BEHIND_MAX_DELAY`
+    /// ([`Repair::Large`]). Until a snapshot that fits is written
     /// ([`settled`](DirTransport::settled)), or a repair's does not fit
     /// either (then the document is `too_large`).
     unsplittable: BTreeSet<DocKey>,
@@ -1198,7 +1220,7 @@ impl DirTransport {
             // snapshot rewrites the log, and the request is repeated (with
             // backoff) until one does, so a lost answer costs nothing either.
             self.stats.repairs += 1;
-            self.fell_behind(doc);
+            self.fell_behind(doc, Repair::Soon);
             return Ok(());
         }
         self.stats.records_written += 1;
@@ -1232,7 +1254,12 @@ impl DirTransport {
     /// (written if it fits in a log record, see [`Transport::close`]).
     /// Until the snapshot is written, [`not_written`](Self::not_written) lists
     /// `doc` as [`NotWritten::Rewriting`].
-    fn fell_behind(&mut self, doc: &DocKey) {
+    ///
+    /// `repair` says when the snapshot is asked for. A log that falls behind
+    /// while its snapshot to compact with is known not to fit a log record
+    /// (`unsplittable`) asks as for [`Repair::Large`], whatever made it fall
+    /// behind: the snapshot to rewrite it with is no smaller.
+    fn fell_behind(&mut self, doc: &DocKey, repair: Repair) {
         if self.newer.contains_key(doc) {
             // Nothing is written for it at all.
             return;
@@ -1243,17 +1270,24 @@ impl DirTransport {
             self.notes_changed();
         }
         let now = Instant::now();
-        let first = self
-            .config
-            .poll_interval
-            .clamp(Duration::from_millis(100), BEHIND_MAX_DELAY);
         match self.behind.get_mut(doc) {
             Some(b) => {
                 // The rewrite failed too: ask again once the current delay
                 // (doubled when the request went out) has passed since now.
                 b.next_request = b.next_request.max(now + b.delay);
+                if repair == Repair::Large {
+                    b.next_request = b.next_request.max(now + BEHIND_MAX_DELAY);
+                    b.delay = BEHIND_MAX_DELAY;
+                }
             }
             None => {
+                let first = if repair == Repair::Large || self.unsplittable.contains(doc) {
+                    BEHIND_MAX_DELAY
+                } else {
+                    self.config
+                        .poll_interval
+                        .clamp(Duration::from_millis(100), BEHIND_MAX_DELAY)
+                };
                 self.behind.insert(
                     doc.clone(),
                     Behind {
@@ -1274,8 +1308,8 @@ impl DirTransport {
     /// written all the same, so, as after a failed write, the log is
     /// rewritten from a snapshot ([`fell_behind`](Self::fell_behind): asked
     /// for at once, and again only after the longest delay, see
-    /// [`large_repair`](Self::large_repair)). Meanwhile the log still claims
-    /// only what it holds.
+    /// [`Repair::Large`]). Meanwhile the log still claims only what it
+    /// holds.
     fn oversized(&mut self, doc: &DocKey, size: usize) {
         self.stats.oversized_updates += 1;
         self.set_error(format!(
@@ -1284,24 +1318,7 @@ impl DirTransport {
             self.log_path(doc).display(),
             self.record_limit()
         ));
-        self.fell_behind(doc);
-        self.large_repair(doc);
-    }
-
-    /// `doc`'s log fell behind because of a message larger than a log record
-    /// (an update, or a snapshot that held edits in no file): the snapshot
-    /// to rewrite it with holds at least as much, and the session exports
-    /// it on the thread that owns the stage, which takes seconds at the real
-    /// limit (1 GiB). Ask again only after the longest delay
-    /// (`BEHIND_MAX_DELAY`), not after the poll interval: the first answer
-    /// is usually still being exported, and the answer to every request
-    /// asked again before it came would be another such export, thrown away
-    /// (it does not fit either, or the first one already rewrote the log).
-    fn large_repair(&mut self, doc: &DocKey) {
-        if let Some(b) = self.behind.get_mut(doc) {
-            b.next_request = b.next_request.max(Instant::now() + BEHIND_MAX_DELAY);
-            b.delay = BEHIND_MAX_DELAY;
-        }
+        self.fell_behind(doc, Repair::Large);
     }
 
     /// A snapshot of `doc` from our session is `size` bytes, larger than a
@@ -1327,8 +1344,9 @@ impl DirTransport {
     ///   another log on this link. If not, the snapshot carried edits the
     ///   session sent no other way, and it counts them as written: as after
     ///   a failed write, the log is rewritten from a snapshot
-    ///   ([`fell_behind`](Self::fell_behind)), which is `too_large` in turn
-    ///   if it does not fit either. Appending the next update instead would
+    ///   ([`fell_behind`](Self::fell_behind), asked for again only every
+    ///   minute: [`Repair::Large`]), which is `too_large` in turn if it does
+    ///   not fit either. Appending the next update instead would
     ///   leave a gap its version claims, which nobody would send again. A
     ///   `SyncSession` sends a document's unsent edits before it answers a
     ///   snapshot request, so this is only a safety net.
@@ -1363,8 +1381,7 @@ impl DirTransport {
                  snapshot instead",
                 path.display()
             ));
-            self.fell_behind(doc);
-            self.large_repair(doc);
+            self.fell_behind(doc, Repair::Large);
         } else {
             self.unsplittable.insert(doc.clone());
             self.set_error(format!(
@@ -1616,7 +1633,7 @@ impl DirTransport {
     /// that cannot be read back is an error, handled like a failed write.
     fn refuse_newer(&mut self, doc: &DocKey) -> Result<bool, SyncError> {
         if let Err(e) = self.read_back_own(doc) {
-            self.fell_behind(doc);
+            self.fell_behind(doc, Repair::Soon);
             return Err(e);
         }
         let Some(&version) = self.newer.get(doc) else {
@@ -2234,7 +2251,7 @@ impl Transport for DirTransport {
                         // See the same below.
                         return Ok(());
                     }
-                    self.fell_behind(&doc);
+                    self.fell_behind(&doc, Repair::Soon);
                 }
                 r
             }
@@ -2267,7 +2284,7 @@ impl Transport for DirTransport {
                     // returns here, see `refused`).
                     return Ok(());
                 } else {
-                    self.fell_behind(&doc);
+                    self.fell_behind(&doc, Repair::Soon);
                 }
                 r
             }
@@ -4558,6 +4575,52 @@ mod tests {
             assert!(t.not_written().is_empty());
             assert!(t.close().is_ok());
         }
+    }
+
+    /// A document whose snapshot to compact with was larger than a log
+    /// record (not compacted), and whose log then falls behind for another
+    /// reason (here it was deleted underneath us): the snapshot to rewrite
+    /// the log with is no smaller, so the repair is asked for at once and
+    /// again only after a minute, as after a message larger than a log
+    /// record. It used to be asked again after 100 ms, 200 ms, ... (the
+    /// poll interval): each answer before the first came was another whole
+    /// snapshot over the limit, exported on the thread that owns the stage
+    /// and thrown away.
+    #[test]
+    fn a_not_compacted_log_that_falls_behind_is_not_asked_for_again_soon() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let config = DirConfig {
+            compact_min_bytes: 1,
+            compact_ratio: 1,
+            ..limited()
+        };
+        let mut t = transport(tmp.path(), "a", config);
+        drain(&mut t);
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        assert_eq!(queued_requests(&mut t), 1, "compaction");
+        t.send(filler(true, &b.v2, LIMIT)).unwrap();
+        assert_eq!(t.not_compacted(), [root()]);
+        fs::remove_file(t.log_path(&root())).unwrap();
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        assert_eq!(t.stats().repairs, 1);
+        assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+        assert_eq!(queued_requests(&mut t), 1, "asked for at once");
+        // A failed write's repair is asked for again after 100 ms here,
+        // then 200 ms and 400 ms later.
+        std::thread::sleep(Duration::from_millis(800));
+        assert_eq!(requests(&mut t), 0);
+        let behind = &t.behind[&root()];
+        assert!(behind.next_request > Instant::now() + Duration::from_secs(50));
+        assert_eq!(behind.delay, BEHIND_MAX_DELAY);
+        // The answer does not fit either.
+        let big = filler(true, &b.v2, LIMIT);
+        let size = big.encoded_len() as u64;
+        t.send(big).unwrap();
+        assert_eq!(t.not_written(), [(root(), NotWritten::TooLarge { size })]);
+        assert_eq!(requests(&mut t), 0);
+        assert!(t.close().unwrap_err().is_not_written());
     }
 
     /// A snapshot to compact our log with that is larger than a log record:
