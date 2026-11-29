@@ -212,7 +212,9 @@ impl ThreadedTransport {
         self.backlog.stall().since
     }
 
-    /// Whether [`stalled`](Self::stalled) is at least `after`. If so, the
+    /// Whether messages have waited at least `after`:
+    /// [`stalled`](Self::stalled) `>= after` while any wait, never while
+    /// none does (also for `after` zero). If so, the
     /// worker wakes the stage thread (`on_receive`) once this stall ended,
     /// so a status that shows the link as stuck changes on that pump.
     pub fn stuck(&self, after: Duration) -> bool {

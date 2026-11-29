@@ -1859,11 +1859,14 @@ impl Closing {
     /// [`try_result`](Self::try_result)); not those that the closing's own
     /// last writes leave unwritten (an update over the record limit, a
     /// write that failed, a log deleted underneath it), which only make
-    /// [`try_result`](Self::try_result) an error naming the first such
-    /// log; and documents whose changes do not fit in one message on the
-    /// link ([`SyncSession::too_large`]: the session skips them, also when
-    /// flushing). Known at once. Warn before quitting when this is not
-    /// empty or the link reports an error.
+    /// [`try_result`](Self::try_result) an error. That error names one log
+    /// the link did not write: a failed write's, if one failed (its error
+    /// comes first), else the first document by key whose log is still
+    /// being rewritten, then too large, then of a newer format, which may
+    /// be one already listed here. And documents whose changes do not fit
+    /// in one message on the link ([`SyncSession::too_large`]: the session
+    /// skips them, also when flushing). Known at once. Warn before quitting
+    /// when this is not empty or the link reports an error.
     pub fn unsynced(&self) -> &[DocKey] {
         &self.unsynced
     }

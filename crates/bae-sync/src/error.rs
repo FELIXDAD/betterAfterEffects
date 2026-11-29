@@ -117,9 +117,13 @@ impl SyncError {
 
     /// Whether this is [`not_written`](Self::not_written)'s error: edits
     /// the link took were not written, rather than a read or write that
-    /// failed (e.g. a full or unwritable disk). A shared folder's `close`
-    /// returns the first error it met, so a write that failed in it (which
-    /// also leaves its document not written) is not this.
+    /// failed (e.g. a full or unwritable disk). Behind a
+    /// [`crate::ThreadedTransport`] (the app, the hub), a shared folder's
+    /// `close` returns the first error its worker met that `recv` has not
+    /// returned: a write that failed in the last sends (which also leaves
+    /// its document not written) comes first, and is not this. A bare
+    /// [`crate::DirTransport`] returns a failed write's error from that
+    /// `send`, and from `close` only this.
     pub fn is_not_written(&self) -> bool {
         matches!(
             self,

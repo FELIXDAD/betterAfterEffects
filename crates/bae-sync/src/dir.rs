@@ -2308,8 +2308,10 @@ impl Transport for DirTransport {
     /// record it holds that update again, and the snapshot only grows, so the
     /// next link usually ends `too_large` as well. Likewise edits to a
     /// document whose log is of a newer format were not written (a newer
-    /// build writes them). These errors are [`SyncError::not_written`]'s; a
-    /// write that failed was returned by its `send`.
+    /// build writes them). These errors are [`SyncError::not_written`]'s,
+    /// for one such log: the first document by key still being rewritten,
+    /// else too large, else of a newer format. A write that failed was
+    /// returned by its `send`.
     fn close(&mut self) -> Result<(), SyncError> {
         if let Some(doc) = self.behind.keys().next() {
             return Err(SyncError::not_written(
