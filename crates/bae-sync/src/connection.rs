@@ -206,7 +206,11 @@ pub struct ConnectionConfig {
     /// Called from background threads (never from inside a call on the
     /// [`Connection`]) whenever the connection wants a [`Connection::pump`]:
     /// something arrived, a connect attempt finished, a retry or keep-alive is
-    /// due, a close finished, a pump could not take everything that arrived.
+    /// due, a close finished, a pump could not take everything that arrived,
+    /// the link's notes changed (a shared-folder log started or finished
+    /// being rewritten, or cannot be written: [`Connection::link_notes`]),
+    /// a backlog the session held sends back for drained, a stall shown as
+    /// unsynced ([`io_stall`](Self::io_stall)) ended.
     /// It must not block. Hook it to something that runs a pump even when the
     /// window draws no frames (minimized, covered): an event-loop wake-up the
     /// shell handles without a repaint, not only egui's `request_repaint`. A
@@ -1838,13 +1842,17 @@ impl Closing {
     /// `Hello`s and what it reads of others, not our writes, so after a lost
     /// folder link this is every document edited on it (spec 7.4). And
     /// documents the link took edits of but does not write, or had not
-    /// written yet when it was closed ([`LinkNotes::not_written`]: a log
-    /// still being rewritten from a snapshot is listed although the closing
-    /// may still write it, see [`try_result`](Self::try_result)), and
-    /// documents whose changes do not fit
-    /// in one message on the link ([`SyncSession::too_large`]: the session
-    /// skips them, also when flushing). Known at once. Warn before quitting when
-    /// this is not empty or the link reports an error.
+    /// written yet, as its notes stood when [`Connection::close`] was
+    /// called ([`LinkNotes::not_written`]: a log still being rewritten from
+    /// a snapshot is listed although the closing may still write it, see
+    /// [`try_result`](Self::try_result)); not those that the closing's own
+    /// last writes leave unwritten (an update over the record limit, a
+    /// write that failed, a log deleted underneath it), which only make
+    /// [`try_result`](Self::try_result) an error naming the first such
+    /// log; and documents whose changes do not fit in one message on the
+    /// link ([`SyncSession::too_large`]: the session skips them, also when
+    /// flushing). Known at once. Warn before quitting when this is not
+    /// empty or the link reports an error.
     pub fn unsynced(&self) -> &[DocKey] {
         &self.unsynced
     }

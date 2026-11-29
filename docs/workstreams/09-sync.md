@@ -196,6 +196,13 @@
     - `Connection` 原来只要状态是未同步就每 `min_send_interval`（共享目录 300 ms）唤醒一次应用：链路一直不写某个文档时（`TooLarge`，或者 Loro 导不出快照、一直 `Rewriting`），整条链路期间每 300 ms 唤醒、`pump` 一次，其实什么都没推迟。现在只在会话推迟了修改时才这样唤醒（`a_document_that_cannot_be_written_does_not_keep_waking_the_app`：3 秒里唤醒次数和空闲时差不多，以前 15 次对 5 次）。为了链路的 notes 变了（开始重写、重写完、写不进去）时状态照样马上变，`ThreadedTransport` 的 I/O 线程在 notes 变了的那一轮结束时也调用 `on_receive`（`changed_notes_wake_the_stage_thread`）。11 把 `wake` 接到"请求重画"上的话，notes 变化时会多一次重画。
     - 文档：`DirTransport::close` 原来说下一个会话会把缺的修改写进去；增量超过上限之后缺的就是那段增量本身，新链路通常也以 `TooLarge` 结束，现在照实写。spec 4.2 那段"以前写的一方不检查"在 Markdown 里被并进了"在线状态"那一条，加了空行。spec 3、4.5 的摘要跟上（`close_peer_with_notes`，超过上限的不写）。
     - 不改：`DirTransport` 删日志、截短之后修复时仍不设 `last_error`（`what_a_threaded_folder_link_does_not_write_reaches_its_notes` 靠它检查只改列表的变化也让 `notes_seq` 变）；Hub 那边改成只在 `last_error` 说的是列出的文档时才带上（10 的进度）。
+  - 第四轮审查后改：
+    - 第三轮加的 notes 唤醒按 `notes_seq` 算：共享目录里有一个一直读不了的日志时，每次轮询都把同一个错误再设一遍，`notes_seq` 每次都变，空闲的应用每次轮询（默认每秒）被叫醒一次。现在 `ThreadedTransport` 比较 notes 本身，没变就不复制、不叫醒，自己的 `notes_seq` 也不变；同一个测试也覆盖了在 `recv` 里变的 notes（`notes_changed_in_a_receive_wake_once_and_the_same_notes_never`；以前只测了 `send` 里变的）。不改 `DirTransport::set_error`：快照太大的几处靠它让 `notes_seq` 变。
+    - 第三轮把定时唤醒限在会话推迟的修改之后，卡住的共享目录链路恢复时没人叫醒应用：交出去的修改在卡住期间显示为未同步，I/O 回来以后要等下一次心跳（最多 5 秒）才恢复（以前每 300 ms 看一次）。现在 `Connection` 用 `ThreadedTransport::stuck(io_stall)` 判断卡住，它让 I/O 线程在这次卡住结束的那一轮叫醒应用，卡住期间不定时唤醒（`the_end_of_a_stall_wakes_the_app`：只在被叫醒时 `pump`，心跳一小时，恢复不到 1 秒；以前等不到）。
+    - 会话回答快照请求之前先发的那条增量（第三轮加的）可能让日志超过压缩阈值、甚至长一倍，共享目录就再要一次快照，会话又导出一整份（超过上限的快照白导出一遍）。现在请求之后的第一条增量不为压缩要快照，"长了一倍"从它之后算（压缩和接管都测了，`the_update_sent_before_a_snapshot_answer_asks_for_no_other`；`a_lost_compaction_request_is_asked_again_once_the_log_doubled` 跟着改：丢了的请求从那条增量之后长一倍再要）。
+    - `DirTransport::close` 为没写的修改返回的错误改成 `SyncError::not_written` 构造的，`SyncError::is_not_written()` 能把它和读写失败分开（文字不变）。Hub 卸载时据此区分最后一次写失败（磁盘）和存盘链路不写的修改（10 的进度）。
+    - 补了测试：回答快照之前发的增量失败（不是因为太大）时返回那个错误、不再发这个文档的快照（`a_failed_update_before_a_snapshot_answer_is_returned_without_the_snapshot`）。
+    - 文档：`ConnectionConfig::wake`、spec 7.2 和 7.9 列全叫醒的时机（notes 变了、显示过的卡住结束）；`Closing::unsynced` 和 spec 7.7 写清它按调用 `close()` 时的 notes 算，关闭线程最后几次写才没写进去的只在关闭的错误里。
 
 ## 请求（其他工作流在这里留言）
 

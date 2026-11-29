@@ -139,7 +139,11 @@
     - 卸载时列出没保存的工程层的 error 改成"closed the project directory; edits to these documents are not saved in it"：原来以"project directory failed"开头，`deploy/README.md` 的排错表把它对应到数据目录写不进去、30 秒后自动恢复，这里两样都不对。没有可列的工程层时照旧是"project directory failed while closing; the last edits may not be saved"，补了测试（`a_failed_close_that_names_no_document_is_reported`）。
     - README、spec 4.3 写清 `TooLarge` 的后果：没保存的修改只在 Hub 的内存里，卸载（默认 10 分钟没人连接）或重启后就没了，客户端补发的超过 256 MiB 发不下，这个工程层从此不再经 Hub 同步；补救是趁卸载之前把内容移到新的、更小的工程层。还写清从共享目录复制进来的工程里，新格式日志的工程层可能被别人的日志或保存的工程层带进 Relay，这时卸载的 error 什么都没收下也会列出它。
     - 补了测试：`/v1/projects` 的 `not_saved`、`not_compacted` 取自工程状态（构造挪到 `ProjectSummary::new`，`the_listing_takes_what_is_not_saved_from_the_status`）；`TooLarge` 的大小变了不再 warn；"正在重写"的 warn 每个文档最多一条。
-    - **请求（10 自己的 `deploy/`，这个 PR 不改）**：`deploy/README.md` 的排错表加几行：日志里"lacks edits, and the snapshot to rewrite it with is larger than a log record"（工程层太大、没保存，按上面的补救）、"saved but not compacted"（日志不压缩）、"closed the project directory; edits to these documents are not saved in it"（卸载时列出的没保存的工程层，不是磁盘问题）。
+    - **请求（10 自己的 `deploy/`，这个 PR 不改）**：`deploy/README.md` 的排错表加几行：日志里"lacks edits, and the snapshot to rewrite it with is larger than a log record"（工程层太大、没保存，按上面的补救）、"saved but not compacted"（日志不压缩）、"closed the project directory; edits to these documents are not saved in it"（卸载时列出的没保存的工程层，存盘链路自己不写的，不是磁盘问题）。现有的"project directory failed"一行照旧对应磁盘：卸载时最后一次写失败的也以它开头（"project directory failed while closing; edits to these documents are not saved in it"，带着没保存的工程层，见第四轮）。
+  - 第四轮审查后改：
+    - 卸载时最后一次写失败（磁盘满了、没权限）会让那个工程层的日志缺修改，于是它被列在"closed the project directory"那条 error 里，而文档说那句不是磁盘问题。现在关闭的错误是存盘链路自己报告没写的修改时（`SyncError::is_not_written`）才打这句；别的错误（最后一次写失败，关闭返回它遇到的第一个错误）打"project directory failed while closing; edits to these documents are not saved in it"，照样列出工程层，部署文档里对应磁盘的那一行照旧适用（`a_last_write_that_failed_is_reported_as_the_directory_failing`，真实存盘：`a_last_write_that_fails_at_unload_names_the_document_and_the_disk`）。
+    - 补了测试：`a_reopened_store_link_reports_its_own_notes` 原来在新链路第一次 `check` 之前先走了一遍 `closed`，它自己就清了列表，所以 `check` 里按链路重新开始那一步没被测到，不压缩的列表也没跨链路测过；现在像 `serve` 那样断开、重开，两个列表都测，新链路一开始就列出的也再 warn。卸载的那一轮不重开存盘链路加了测试（重开间隔在测试里可调，`the_store_is_not_reopened_in_the_round_that_unloads`）。`StoreNotes::closed` 的注释跟上：关闭的链路总在之前的一轮看过。
+    - README、spec 4.3 的 `TooLarge` 一条按起因分开写：只有起因是超过 1 GiB 的增量时，缺的才一定超过上限、存盘链路重开和客户端补发都补不上；日志被截短、被换成旧的，缺的只是丢的那部分，重新加载后客户端补发就补上了；日志被删时缺的是全部历史，存盘链路重开时 1 GiB 以内写得进去。重复导出在 Relay 线程上，这期间工程不转发，也写上了。
   - 旧版本写下的超过 1 GiB 的记录仍会在重启、重新加载时被截掉（spec 4.2 的已知问题），留给之后的 PR。
 
 ## 请求（其他工作流在这里留言）
