@@ -113,11 +113,13 @@ impl NotesCopier {
 /// `backlog` reported more than 0 since it last did: a session that held back
 /// sends for it ([`crate::SessionConfig::max_backlog`]) goes on. That is at
 /// the end of the worker's round that emptied it, or at most a `tick` later.
-/// And at the end of a round in which the inner transport's
-/// [`Transport::notes`] changed (not only its `notes_seq`: notes that are
-/// the same as before wake nothing), so whoever shows them (unsynced
-/// documents of [`crate::LinkNotes::not_written`]) sees the change on that
-/// pump.
+/// And when the inner transport's [`Transport::notes`] changed (not only its
+/// `notes_seq`: notes that are the same as before wake nothing), so whoever
+/// shows them (unsynced documents of [`crate::LinkNotes::not_written`]) sees
+/// the change on that pump: once the round's sends were handed over, for a
+/// change they made, before the worker reads again (the first read after a
+/// long stall polls a shared folder at once, which may take a while again);
+/// at the end of the round for one its reads made.
 ///
 /// [`Transport::backlog`] is what `send` queued that the worker has not handed
 /// over yet plus the inner transport's backlog as the worker last saw it.
@@ -140,9 +142,9 @@ impl NotesCopier {
 /// [`stalled`](Self::stalled) tells when the worker is stuck in one call of the
 /// inner transport (a NAS that does not answer) while messages wait. Once
 /// [`stuck`](Self::stuck) reported such a stall, the worker also calls
-/// `on_receive` at the end of the round in which it ended (it handed over
-/// everything queued), so whoever shows the link as stuck sees that end
-/// without pumping on a timer.
+/// `on_receive` once it ended (it handed over everything queued), before it
+/// reads again, so whoever shows the link as stuck sees that end without
+/// pumping on a timer.
 ///
 /// [`Transport::notes`] are the inner transport's as the worker last saw them:
 /// it copies them whenever they changed, after every call of the inner
@@ -297,6 +299,14 @@ fn run<T: Transport>(
                 on_receive();
             }
         }
+        // Changed notes (a log being rewritten, or rewritten), and the end of
+        // a stall someone saw, show on the next pump: the app need not pump
+        // on a timer to see them. Now, not after the reads below: the first
+        // read after a long stall polls the share at once, which may take a
+        // while again.
+        if unstuck | std::mem::take(&mut noted) {
+            on_receive();
+        }
         let mut got = false;
         loop {
             let r = inner.recv();
@@ -326,10 +336,8 @@ fn run<T: Transport>(
         // back). `backlog` sets the flag after it read the total, so one that
         // raced with this check is seen a round later.
         let drained = backlog.total() == 0 && backlog.watched.swap(false, Ordering::AcqRel);
-        // Changed notes (a log being rewritten, or rewritten), and the end of
-        // a stall someone saw, show on the next pump: the app need not pump
-        // on a timer to see them.
-        if got || drained || noted || unstuck {
+        // Notes the reads changed, likewise.
+        if got || drained || noted {
             on_receive();
         }
     }
@@ -580,6 +588,94 @@ mod tests {
         assert_eq!(t.notes_seq(), seq);
         assert!(t.recv().unwrap().is_none());
         t.close().unwrap();
+    }
+
+    /// Its `send` waits for `send_go` (a write the NAS does not answer);
+    /// the first `recv` after a send waits for `recv_go` (a share polled
+    /// right after a long stall, slow again). Every send changes its notes
+    /// if `noting`.
+    struct Sticky {
+        send_go: Receiver<()>,
+        recv_go: Receiver<()>,
+        noting: bool,
+        sent: bool,
+        seq: u64,
+    }
+
+    impl Transport for Sticky {
+        fn send(&mut self, _: Message) -> Result<(), SyncError> {
+            let _ = self.send_go.recv();
+            self.sent = true;
+            self.seq += u64::from(self.noting);
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            if std::mem::take(&mut self.sent) {
+                let _ = self.recv_go.recv();
+            }
+            Ok(None)
+        }
+
+        fn notes(&self) -> LinkNotes {
+            LinkNotes {
+                last_error: (self.seq > 0).then(|| format!("change {}", self.seq)),
+                ..LinkNotes::default()
+            }
+        }
+
+        fn notes_seq(&self) -> u64 {
+            self.seq
+        }
+    }
+
+    /// The end of a stall `stuck` reported, and notes a send changed, wake
+    /// the stage thread once the round's sends were handed over, before the
+    /// worker reads again: the first read after a long stall polls the
+    /// share at once, which may take a while again (here: until the test
+    /// lets it go). They used to wake it only after that read, so an app
+    /// pumped only when woken showed the handed edits as unsynced, or a
+    /// document being rewritten as synced, until the read returned or a
+    /// heartbeat came.
+    #[test]
+    fn what_the_sends_changed_wakes_before_the_next_read() {
+        for noting in [false, true] {
+            let (send_go, send_rx) = mpsc::channel();
+            let (recv_go, recv_rx) = mpsc::channel();
+            let inner = Sticky {
+                send_go: send_rx,
+                recv_go: recv_rx,
+                noting,
+                sent: false,
+                seq: 0,
+            };
+            let (wake, woken) = mpsc::channel();
+            let mut t = ThreadedTransport::spawn(inner, Duration::from_millis(1), move || {
+                let _ = wake.send(());
+            });
+            // Dropped before `t`, which waits for the worker: a failure lets
+            // the worker go instead of hanging.
+            let (send_go, recv_go) = (send_go, recv_go);
+            t.send(Message::SnapshotRequest {
+                doc: DocKey::parse("root").unwrap(),
+            })
+            .unwrap();
+            if !noting {
+                wait_until("the stall", || t.stalled() >= Duration::from_millis(20));
+                assert!(t.stuck(Duration::from_millis(10)));
+            }
+            assert!(woken.try_recv().is_err());
+            send_go.send(()).unwrap();
+            woken
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap_or_else(|_| panic!("not woken while reading (noting: {noting})"));
+            assert_eq!(t.stalled(), Duration::ZERO);
+            if noting {
+                assert_eq!(t.notes().last_error.as_deref(), Some("change 1"));
+            }
+            recv_go.send(()).unwrap();
+            t.close().unwrap();
+        }
     }
 
     /// Hands out one `Hello` (a peer that has nothing), takes 30 ms per
