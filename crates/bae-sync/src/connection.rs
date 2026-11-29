@@ -831,13 +831,17 @@ pub struct Connection {
     lock_denied: u32,
     attempts: u64,
     unsynced: bool,
-    /// The session holds local edits back (`min_send_interval`): the next
-    /// pump is due when that has passed. Not edits it sent that the link
-    /// did not write ([`LinkNotes::not_written`]): pumping does not write
-    /// those, and a change of the link's notes wakes the app itself. Nor
-    /// edits waiting on a stuck link ([`ConnectionConfig::io_stall`]): its
-    /// I/O thread wakes the app once the stall ended
-    /// ([`ThreadedTransport::stuck`]).
+    /// The session holds local edits back ([`SyncSession::unsynced`]):
+    /// for `min_send_interval`, or for flow control (`max_backlog`, also
+    /// while the link is stuck with a large message queued). The next pump
+    /// is due when `min_send_interval` has passed: flow control lets the
+    /// session send again once the link's backlog is under `max_backlog`,
+    /// and the link's I/O thread wakes the app only once it is empty. Not
+    /// edits it sent that the link did not write
+    /// ([`LinkNotes::not_written`]): pumping does not write those, and a
+    /// change of the link's notes wakes the app itself. Nor edits handed
+    /// to a stuck link ([`ConnectionConfig::io_stall`]): its I/O thread
+    /// wakes the app once the stall ended ([`ThreadedTransport::stuck`]).
     held_back: bool,
     /// The current (or last) link's [`Transport::notes`], copied when its
     /// `notes_seq` moved (`notes_seen`); `notes_changes` counts the copies.
@@ -2713,8 +2717,12 @@ mod tests {
     /// An app that pumps only when woken sees a stuck link's edits as
     /// unsynced, and synced again right after the stall ended: the link's
     /// I/O thread wakes it then (nothing arrives, nothing waits to be
-    /// written, no note changes). It used to show them unsynced until the
-    /// next heartbeat (5 s). Nothing else wakes it here for an hour, so a
+    /// written, no note changes). A link with no `min_send_interval` (a
+    /// hub) used to show them unsynced until the next heartbeat (5 s). A
+    /// folder link like this one was pumped every `min_send_interval` while
+    /// unsynced; it no longer is for a stuck link (only for held-back
+    /// edits), so without this wake-up it would wait for the heartbeat too.
+    /// Nothing else wakes it here for an hour, so a
     /// wake-up that does not come fails at the deadline; that only bounds
     /// how long a busy machine may take to deliver one (it was 3 s, which a
     /// starved I/O or alarm thread can take). While the link stays stuck,

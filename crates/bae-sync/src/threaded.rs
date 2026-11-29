@@ -643,13 +643,14 @@ mod tests {
     /// the stage thread once the round's sends were handed over, before the
     /// worker reads again: the first read after a long stall polls the
     /// share at once, which may take a while again (here: until the test
-    /// lets it go). They used to wake it only after that read, so an app
-    /// pumped only when woken showed the handed edits as unsynced, or a
-    /// document being rewritten as synced, until the read returned or a
-    /// heartbeat came. Also when more was queued during the stall (the
-    /// usual case: a presence heartbeat is due by the time a stall is
-    /// shown): that waits only since the stall ended, and is handed over in
-    /// the next round, after the read. It used to wake nobody before then.
+    /// lets it go). Woken only after that read, an app pumped only when
+    /// woken would show the handed edits as unsynced, or a document being
+    /// rewritten as synced, until the read returned or a heartbeat came.
+    /// Also when more was queued during the stall (the usual case: a
+    /// presence heartbeat is due by the time a stall is shown): that waits
+    /// only since the stall ended, and is handed over in the next round,
+    /// after the read; waiting until nothing waits would wake nobody
+    /// before then.
     /// Once: a stall shown wakes the app when it ends, not on every later
     /// hand-over (each edit, each heartbeat) of the link.
     #[test]
