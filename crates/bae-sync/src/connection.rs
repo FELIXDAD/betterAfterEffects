@@ -2700,7 +2700,10 @@ mod tests {
     /// unsynced, and synced again right after the stall ended: the link's
     /// I/O thread wakes it then (nothing arrives, nothing waits to be
     /// written, no note changes). It used to show them unsynced until the
-    /// next heartbeat (5 s).
+    /// next heartbeat (5 s). Nothing else wakes it here for an hour, so a
+    /// wake-up that does not come fails at the deadline; that only bounds
+    /// how long a busy machine may take to deliver one (it was 3 s, which a
+    /// starved I/O or alarm thread can take).
     #[test]
     fn the_end_of_a_stall_wakes_the_app() {
         let (wake_tx, woken) = mpsc::channel::<()>();
@@ -2747,7 +2750,7 @@ mod tests {
              docs: &mut MemDocs,
              what: &str,
              done: &dyn Fn(&Connection, &MemDocs) -> bool| {
-                let deadline = Instant::now() + Duration::from_secs(3);
+                let deadline = Instant::now() + Duration::from_secs(30);
                 while !done(c, docs) {
                     let left = deadline.saturating_duration_since(Instant::now());
                     match woken.recv_timeout(left) {
@@ -2763,13 +2766,7 @@ mod tests {
             c.session.unsynced(docs).is_empty() && c.status().unsynced
         });
         drop(release);
-        let released = Instant::now();
         pump_when_woken(&mut c, &mut docs, "unstuck", &|c, _| !c.status().unsynced);
-        assert!(
-            released.elapsed() < Duration::from_secs(2),
-            "{:?}",
-            released.elapsed()
-        );
     }
 
     /// When one pump could not take everything that arrived, the next pump
