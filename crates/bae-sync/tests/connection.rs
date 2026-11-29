@@ -405,10 +405,15 @@ fn a_log_that_cannot_be_written_yet_is_unsynced() {
 /// A document whose log cannot be written on this link (`TooLarge`: an edit
 /// larger than a log record, lowered to 64 KiB here) stays unsynced, but
 /// the app is not woken every `min_send_interval` for it (300 ms for a
-/// shared folder): nothing is held back, and pumping does not write it. An
-/// app that pumps only when woken is woken about as often as when it was
-/// idle before the edit. It used to be woken every 300 ms for as long as
-/// the link lasted (5 times when idle, 15 times then, in 3 seconds).
+/// shared folder): nothing is held back, and pumping does not write it.
+/// Nothing wakes the app on a timer here (no presence heartbeat, no full
+/// checks of the folder), so an app that pumps only when woken is woken at
+/// most a few times once the document was reported: for what the report
+/// brings, however late a busy machine delivers that. It used to be woken
+/// every 300 ms for as long as the link lasted (10 times in 3 seconds).
+/// (The test used to compare that with how often the app was woken while
+/// idle, by those timers, in another 3 seconds: how busy the machine was in
+/// each decided the outcome.)
 #[test]
 fn a_document_that_cannot_be_written_does_not_keep_waking_the_app() {
     const LIMIT: usize = 64 << 10;
@@ -420,6 +425,12 @@ fn a_document_that_cannot_be_written_does_not_keep_waking_the_app() {
         c.wake = Arc::new(move || {
             wakes.fetch_add(1, Ordering::Relaxed);
         });
+        let mut session = Target::Folder(dir.clone()).session_config(c.client.clone());
+        session.presence_heartbeat = Duration::from_secs(3600);
+        c.session = Some(session);
+        // A full check (every 30 polls by default) hands on the saved
+        // sublayers again.
+        c.folder.full_check_every = 0;
         c
     };
     alice.folder.record_limit = LIMIT;
@@ -444,7 +455,7 @@ fn a_document_that_cannot_be_written_does_not_keep_waking_the_app() {
         wakes.load(Ordering::Relaxed) - start
     };
     woken_for(&mut a, Duration::from_millis(500));
-    let idle = woken_for(&mut a, Duration::from_secs(3));
+    let idle = woken_for(&mut a, Duration::from_secs(1));
 
     let text: String = {
         let mut rng = Rng::new(7);
@@ -474,8 +485,8 @@ fn a_document_that_cannot_be_written_does_not_keep_waking_the_app() {
     let wakes = woken_for(&mut a, Duration::from_secs(3));
     assert!(a.conn.status().unsynced);
     assert!(
-        wakes <= idle + 3,
-        "woken {wakes} times in 3 s, {idle} times when idle"
+        wakes <= 3,
+        "woken {wakes} times in 3 s ({idle} times in a second when idle)"
     );
 }
 
