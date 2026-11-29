@@ -598,11 +598,12 @@ mod tests {
         t.close().unwrap();
     }
 
-    /// Its `send` waits for `send_go` (a write the NAS does not answer);
-    /// the first `recv` after a send waits for `recv_go` (a share polled
-    /// right after a long stall, slow again). Every send changes its notes
-    /// if `noting`.
+    /// Its `send` tells `entered` it began, then waits for `send_go` (a
+    /// write the NAS does not answer); the first `recv` after a send waits
+    /// for `recv_go` (a share polled right after a long stall, slow again).
+    /// Every send changes its notes if `noting`.
     struct Sticky {
+        entered: Sender<()>,
         send_go: Receiver<()>,
         recv_go: Receiver<()>,
         noting: bool,
@@ -612,6 +613,7 @@ mod tests {
 
     impl Transport for Sticky {
         fn send(&mut self, _: Message) -> Result<(), SyncError> {
+            let _ = self.entered.send(());
             let _ = self.send_go.recv();
             self.sent = true;
             self.seq += u64::from(self.noting);
@@ -648,12 +650,16 @@ mod tests {
     /// usual case: a presence heartbeat is due by the time a stall is
     /// shown): that waits only since the stall ended, and is handed over in
     /// the next round, after the read. It used to wake nobody before then.
+    /// Once: a stall shown wakes the app when it ends, not on every later
+    /// hand-over (each edit, each heartbeat) of the link.
     #[test]
     fn what_the_sends_changed_wakes_before_the_next_read() {
         for (noting, more) in [(false, false), (true, false), (false, true)] {
+            let (entered_tx, entered) = mpsc::channel();
             let (send_go, send_rx) = mpsc::channel();
             let (recv_go, recv_rx) = mpsc::channel();
             let inner = Sticky {
+                entered: entered_tx,
                 send_go: send_rx,
                 recv_go: recv_rx,
                 noting,
@@ -671,6 +677,12 @@ mod tests {
                 doc: DocKey::parse("root").unwrap(),
             };
             t.send(msg()).unwrap();
+            // The worker is in the send of a round that took the first
+            // message alone: a second one queued now waits for the next
+            // round.
+            entered
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the first send began");
             if !noting {
                 wait_until("the stall", || t.stalled() >= Duration::from_millis(20));
                 assert!(t.stuck(Duration::from_millis(10)));
@@ -697,6 +709,12 @@ mod tests {
             if noting {
                 assert_eq!(t.notes().last_error.as_deref(), Some("change 1"));
             }
+            // Nothing else wakes it while the worker waits in the read: no
+            // message, no notes changed, and the stall's end was taken.
+            assert!(
+                woken.recv_timeout(Duration::from_millis(200)).is_err(),
+                "woken again (noting: {noting}, more: {more})"
+            );
             recv_go.send(()).unwrap();
             t.close().unwrap();
         }
