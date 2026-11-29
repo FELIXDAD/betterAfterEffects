@@ -1552,6 +1552,38 @@ mod tests {
         largest
     }
 
+    /// Whether the hub's log of `doc` in project directory `dir` holds
+    /// everything `from` has of it: the versions of its records, together,
+    /// include `from`'s. A record being written right now (cut short, or
+    /// not matching its checksum yet) and what follows it do not count.
+    fn saved_all_of(dir: &Path, from: &TestClient, doc: &str) -> bool {
+        let want = from.docs.version(&DocKey::parse(doc).unwrap()).unwrap();
+        let Ok(bytes) = fs::read(dir.join("updates").join(doc).join("hub.log")) else {
+            return false;
+        };
+        let mut saved = bae_model::loro::VersionVector::default();
+        let mut at = 0;
+        while let Some(head) = bytes.get(at..at + 12) {
+            let len = u32::from_le_bytes(head[..4].try_into().unwrap()) as usize;
+            let Some(payload) = bytes.get(at + 12..at + 12 + len) else {
+                break;
+            };
+            if blake3::hash(payload).as_bytes()[..8] != head[4..] {
+                break;
+            }
+            // The first record is the header, which is no message.
+            if let Ok(
+                bae_sync::Message::Updates { version, .. }
+                | bae_sync::Message::Snapshot { version, .. },
+            ) = bae_sync::Message::decode(payload)
+            {
+                saved.merge(&version);
+            }
+            at += 12 + len;
+        }
+        saved.includes_vv(&want)
+    }
+
     /// What a [`ScriptedNotes`] link's close finds (as a store's last
     /// writes do): the notes then, and the error it returns, if any.
     type ScriptedClose = Option<(LinkNotes, Option<SyncError>)>;
@@ -2264,6 +2296,17 @@ mod tests {
     /// not: its log is not compacted. The hub warns once, lists it in
     /// `not_compacted` (`/v1/projects`), not in `not_saved`, saves every
     /// edit (all there after a reload), and logs no error at unload.
+    ///
+    /// Each edit is saved before the next is made, or edits reach the store
+    /// as one update: the relay sends what it took in since its last round
+    /// together (its thread running late), and sends again, together, what
+    /// it sent before a late answer of the store to its `Hello` came (the
+    /// store's thread running late: the answer is from before it wrote those
+    /// edits, and the relay takes a folder's answer as the whole truth).
+    /// From five edits on that update is over the limit, and the log is
+    /// rewritten from a snapshot instead, which does not fit either. The
+    /// test used to leave 50 ms between edits, and both happened on a busy
+    /// machine.
     #[test]
     fn a_layer_whose_snapshot_is_over_the_store_record_limit_is_saved_uncompacted() {
         const LIMIT: usize = 64 << 10;
@@ -2287,22 +2330,39 @@ mod tests {
         pump_until(&mut clients, "hello", |c| {
             c[0].session.remote_versions().is_some()
         });
+        // Pumps until `done`; says what the store reported if it times out.
+        let wait =
+            |clients: &mut [TestClient], what: &str, done: &dyn Fn(&[TestClient]) -> bool| {
+                let deadline = Instant::now() + Duration::from_secs(20);
+                loop {
+                    for c in clients.iter_mut() {
+                        c.pump();
+                    }
+                    if done(clients) {
+                        return;
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "{what}: not saved {:?}; {}",
+                        project.status().not_saved,
+                        log.text()
+                    );
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            };
         for i in 0..6 {
             clients[0].note("anim/a", &format!("note{i}"), 15 << 10, 3 + i);
-            pump_for(&mut clients, Duration::from_millis(50));
+            wait(&mut clients, "an edit saved", &|c| {
+                saved_all_of(&dir, &c[0], "anim/a")
+            });
         }
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while project.status().not_compacted.is_empty() {
-            assert!(
-                Instant::now() < deadline,
-                "not reported: not saved {:?}; {}",
-                project.status().not_saved,
-                log.text()
-            );
-            pump_for(&mut clients, Duration::from_millis(10));
-        }
+        wait(&mut clients, "not compacted reported", &|_| {
+            !project.status().not_compacted.is_empty()
+        });
         clients[0].note("anim/a", "last", 100, 10);
-        pump_for(&mut clients, Duration::from_millis(500));
+        wait(&mut clients, "the last edit saved", &|c| {
+            saved_all_of(&dir, &c[0], "anim/a")
+        });
         let status = project.status();
         assert_eq!(status.not_compacted, ["anim/a"]);
         assert!(status.not_saved.is_empty());
