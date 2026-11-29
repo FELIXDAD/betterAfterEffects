@@ -2037,10 +2037,18 @@ impl DirTransport {
         // Our log of a newer format cannot take anything over, nor can one
         // whose snapshot is larger than a log record (`unsplittable`,
         // `too_large`): asking again would export it again for nothing.
+        // One being rewritten (`behind`) waits for the repair's snapshot,
+        // already asked for (or right behind, `Repair::Awaited`): it holds
+        // everything our session has, so it takes the departed log over
+        // just as well, and asking now would have the session export a
+        // whole snapshot a second time (it may be one larger than a record:
+        // `Repair::Large`). `absorbed` is left as it is, so a later pass
+        // still asks if the repair did not take it over.
         if !self.config.absorb_departed
             || self.newer.contains_key(doc)
             || self.unsplittable.contains(doc)
             || self.too_large.contains_key(doc)
+            || self.behind.contains_key(doc)
         {
             return;
         }
@@ -4778,6 +4786,62 @@ mod tests {
             }
             assert_eq!(queued_requests(&mut t), 0, "fits: {fits}");
             assert!(largest_record(tmp.path()) <= LIMIT);
+        }
+    }
+
+    /// A cleanup pass does not ask to take over a departed client's log of
+    /// a document whose own log is being rewritten (here after an update
+    /// over the limit): the repair's snapshot, asked for already (or right
+    /// behind, the answer to a compaction request), holds everything our
+    /// session has and takes the departed log over as well. The pass used
+    /// to ask, and the session exported the whole snapshot a second time
+    /// (one larger than a log record, likely). Once the repair rewrote our
+    /// log, the next pass deletes the departed log.
+    #[test]
+    fn a_log_being_rewritten_asks_to_take_no_departed_log_over() {
+        let b = blobs();
+        let more = beyond(&b.v2);
+        for awaited in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let x = tmp.path().join(UPDATES).join("root").join("x.log");
+            fs::create_dir_all(x.parent().unwrap()).unwrap();
+            fs::write(
+                &x,
+                [header("root"), record(updates(&b.v1, &b.snap1))].concat(),
+            )
+            .unwrap();
+            two_hours_old(&x);
+            let config = DirConfig {
+                compact_min_bytes: 1,
+                compact_ratio: 1,
+                inactive_after: Some(Duration::from_secs(3600)),
+                cleanup_budget: Duration::MAX,
+                ..limited()
+            };
+            let mut t = transport(tmp.path(), "a", config);
+            drain(&mut t);
+            // Our log holds updates only: it holds no snapshot of the
+            // departed log, so a pass would take that over.
+            t.send(updates(&b.v2, &b.update)).unwrap();
+            if awaited {
+                t.send(updates(&b.v2, &b.update)).unwrap();
+                assert_eq!(queued_requests(&mut t), 1, "compaction");
+            }
+            t.send(filler(false, &more, LIMIT)).unwrap();
+            assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+            assert_eq!(queued_requests(&mut t), usize::from(!awaited), "repair");
+            t.config.cleanup_interval = Duration::ZERO;
+            t.poll();
+            assert_eq!(queued_requests(&mut t), 0, "awaited: {awaited}");
+            assert_eq!(t.stats().absorb_requests, 0);
+            assert!(x.exists());
+            t.send(snapshot(&more, &b.snap2)).unwrap();
+            assert!(t.not_written().is_empty());
+            t.poll();
+            assert!(!x.exists(), "taken over by the repair: {awaited}");
+            assert_eq!(t.stats().absorb_requests, 0);
+            assert_eq!(queued_requests(&mut t), 0);
+            assert!(t.close().is_ok());
         }
     }
 
