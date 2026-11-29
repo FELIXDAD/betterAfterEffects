@@ -214,11 +214,14 @@ pub struct SessionConfig {
     /// Flow control: no document data is sent while more than this many bytes
     /// wait in the transport ([`Transport::backlog`]: a hub connection whose
     /// peer reads slowly, a queue a background thread has not written yet).
-    /// Receiving, `Hello`s, presence and snapshot answers go on. Once it
-    /// drained, sending goes on with the document it stopped at, so every
-    /// document gets its turn. Checked before each document, so one message
-    /// of any size goes out when the backlog is below this (a newcomer's
-    /// first sync of a large sublayer): at most this plus one message waits.
+    /// Receiving, `Hello`s, presence and snapshot answers go on; an answer
+    /// first sends the document's ops the remote is not known to have as an
+    /// update, those held back here included, so it may be two messages.
+    /// Once it drained, sending goes on with the document it stopped at, so
+    /// every document gets its turn. Checked before each document, so one
+    /// message of any size goes out when the backlog is below this (a
+    /// newcomer's first sync of a large sublayer): at most this plus one
+    /// message waits, besides snapshot answers.
     ///
     /// It bounds memory: without it, everything the peer lacks is queued at
     /// once (a newcomer joining a large project over a VPN). Resends are
@@ -946,7 +949,11 @@ impl SyncSession {
     /// nothing that was not sent otherwise. A shared folder may not write
     /// the snapshot (larger than a log record, spec 4.3) and keeps its log
     /// as it is; counting edits that only the snapshot carried as sent
-    /// would leave the log a gap that no session sends again.
+    /// would leave the log a gap that no session sends again. Neither waits
+    /// for flow control (`max_backlog`): on a held-back link the update is
+    /// mostly what flow control held back, so one answer can leave two
+    /// messages more waiting (a hub that answers a slow client's requests can
+    /// reach its `max_unsent` and drop it; BAE clients send none over a hub).
     ///
     /// A snapshot that does not fit in one message
     /// ([`SyncError::MessageTooLarge`]) is reported in `out.errors` and not

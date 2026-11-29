@@ -103,7 +103,10 @@ pub struct HubLimits {
     /// stay below it if it is at least `max_message + max_backlog` (better
     /// [`HubLimits::max_unsent_for`], the default); it stops what does not
     /// hold back (snapshot requests sent over and over, a session without
-    /// flow control).
+    /// flow control). A snapshot answer is not held back, and one may be two
+    /// messages (the document's ops the peer lacks as an update, then the
+    /// snapshot): a held-back peer that asks for a snapshot can reach even
+    /// the default. BAE clients ask a hub for none.
     pub max_unsent: usize,
     /// How long nothing may go out while more than `max_backlog` waits; also
     /// how long [`Transport::close`] waits while nothing moves.
@@ -113,7 +116,8 @@ pub struct HubLimits {
 impl HubLimits {
     /// The `max_unsent` that fits `max_message` and `max_backlog`, as the
     /// default is made: room for what a held-back session leaves waiting (one
-    /// message over `max_backlog`) plus one snapshot answer. It must be at
+    /// message over `max_backlog`) plus one message more, a snapshot answer
+    /// (one that also sends an update first does not always fit). It must be at
     /// least `max_message + max_backlog`, or a peer that a session held back
     /// for legitimately can be cut off.
     pub fn max_unsent_for(max_message: usize, max_backlog: usize) -> usize {
