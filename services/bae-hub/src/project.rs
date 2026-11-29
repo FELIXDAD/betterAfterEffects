@@ -509,13 +509,15 @@ fn error_about<'a>(notes: &'a LinkNotes, docs: &[&DocKey]) -> &'a str {
     let Some(error) = notes.last_error.as_deref() else {
         return "";
     };
+    // Compared with `/` for every separator: a path built as
+    // `DirTransport::log_path` builds it keeps a nested sublayer's `/` on
+    // Windows too (`updates\anim/a\hub.log`), one the first scan found
+    // walking the directory has `\` between all its components there
+    // (`updates\anim\a\hub.log`, the warning at load about a newer log).
+    let slashed = error.replace('\\', "/");
     let about = docs.iter().any(|doc| {
         // The layout of `DirTransport::log_path`: `updates/<doc>/<client>.log`.
-        let log = Path::new("updates")
-            .join(doc.as_str())
-            .join(format!("{HUB_CLIENT}.log"));
-        let log = log.display();
-        error.contains(&format!("/{log}")) || error.contains(&format!("\\{log}"))
+        slashed.contains(&format!("/updates/{}/{HUB_CLIENT}.log", doc.as_str()))
     });
     if about { error } else { "" }
 }
@@ -1215,6 +1217,9 @@ mod tests {
                 && text.contains("newer format version"),
             "{text}"
         );
+        // With the store's error about it (its log as the first scan found
+        // it).
+        assert!(text.contains("written by a newer version of BAE"), "{text}");
         // Let go of the directory.
         drop(started);
         drop(thread);
@@ -2077,8 +2082,9 @@ mod tests {
         assert!(line("is being rewritten").contains("[\"root\"]"), "{text}");
         assert!(!line("is being rewritten").contains("too large"), "{text}");
         assert!(!line("not compacted").contains("too large"), "{text}");
+        // As the log shows a field (quoted, `\` doubled on Windows).
         assert!(
-            line("the snapshot to rewrite it with").contains(&about_a),
+            line("the snapshot to rewrite it with").contains(&format!("{about_a:?}")),
             "{text}"
         );
         let text = check(&|n| {
@@ -2092,6 +2098,35 @@ mod tests {
             text.lines().count() == 1 && !text.contains("transport closed"),
             "{text}"
         );
+    }
+
+    /// A store error names the hub's log of a document as the first scan
+    /// found it walking the directory (`\` between all its components on
+    /// Windows: the warning at load about a newer log) or as
+    /// `DirTransport::log_path` builds it (a nested sublayer's ID keeps its
+    /// `/` there). Either is about that document, whichever the platform:
+    /// on Windows the first used to be taken for none of the warning's
+    /// documents, so the warning about a nested sublayer's newer log
+    /// carried no error.
+    #[test]
+    fn a_store_error_names_a_log_with_either_separator() {
+        let [root, a] = ["root", "anim/a"].map(|d| DocKey::parse(d).unwrap());
+        let notes = |error: String| LinkNotes {
+            last_error: Some(error),
+            ..LinkNotes::default()
+        };
+        for path in [
+            format!(r"C:\data\projects\film\updates\anim\a\{HUB_CLIENT}.log"),
+            format!(r"C:\data\projects\film\updates\anim/a\{HUB_CLIENT}.log"),
+            format!("/data/projects/film/updates/anim/a/{HUB_CLIENT}.log"),
+        ] {
+            let n = notes(format!("{path}: written by a newer version of BAE"));
+            assert_eq!(error_about(&n, &[&a]), n.last_error.as_deref().unwrap());
+            assert_eq!(error_about(&n, &[&root]), "", "{path}");
+        }
+        // A layer whose ID starts the same is another one.
+        let n = notes(format!(r"C:\data\updates\anim\ab\{HUB_CLIENT}.log: x"));
+        assert_eq!(error_about(&n, &[&a]), "");
     }
 
     /// Which side logs a layer that does not fit in one message (what
