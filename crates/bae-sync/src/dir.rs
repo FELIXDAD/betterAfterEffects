@@ -185,9 +185,12 @@ const BEHIND_MAX_DELAY: Duration = Duration::from_secs(60);
 /// it with ([`DirTransport::fell_behind`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Repair {
-    /// At once, then again after the poll interval (at least 100 ms), twice
-    /// as long each time up to `BEHIND_MAX_DELAY`: after a failed write, or
-    /// a log deleted or replaced underneath us.
+    /// At once. With no answer, again the poll interval (at least 100 ms)
+    /// later, then 2, 4, 8, ... times the poll interval after the first
+    /// request; when each answer comes and its rewrite fails too, the poll
+    /// interval after the first failure, then twice, four times that, ...
+    /// after each. At most `BEHIND_MAX_DELAY` apart. After a failed write,
+    /// or a log deleted or replaced underneath us.
     Soon,
     /// At once, then again only every `BEHIND_MAX_DELAY`: the snapshot is
     /// larger than a log record, or likely to be. The log fell behind
@@ -4590,9 +4593,10 @@ mod tests {
         let e = t.close().unwrap_err();
         assert!(e.to_string().contains("larger than a log record"), "{e}");
         assert!(e.is_not_written(), "{e:?}");
-        // The first request of a log still behind would come again after
-        // 100 ms, then 200 ms and 400 ms later. Looked for once more after
-        // the 800 ms, however few times a busy machine ran the loop.
+        // A log still behind would ask again, with no answer, 100 ms,
+        // 200 ms and 400 ms after its first request (`Repair::Soon`).
+        // Looked for once more after the 800 ms, however few times a busy
+        // machine ran the loop.
         let until = Instant::now() + Duration::from_millis(800);
         loop {
             t.send(updates(&b.v2, &b.update)).unwrap();
@@ -4666,8 +4670,8 @@ mod tests {
             t.send(filler(snapshot, &b.v2, LIMIT)).unwrap();
             assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
             assert_eq!(queued_requests(&mut t), 1, "asked for at once");
-            // A failed write's repair is asked for again after 100 ms here,
-            // then 200 ms and 400 ms later.
+            // A failed write's repair with no answer is asked for again
+            // 100 ms, 200 ms and 400 ms after the first request here.
             std::thread::sleep(Duration::from_millis(800));
             assert_eq!(requests(&mut t), 0, "snapshot: {snapshot}");
             let b2 = &t.behind[&root()];
@@ -4890,8 +4894,8 @@ mod tests {
         assert_eq!(t.stats().repairs, 1);
         assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
         assert_eq!(queued_requests(&mut t), 1, "asked for at once");
-        // A failed write's repair is asked for again after 100 ms here,
-        // then 200 ms and 400 ms later.
+        // A failed write's repair with no answer is asked for again 100 ms,
+        // 200 ms and 400 ms after the first request here.
         std::thread::sleep(Duration::from_millis(800));
         assert_eq!(requests(&mut t), 0);
         let behind = &t.behind[&root()];
