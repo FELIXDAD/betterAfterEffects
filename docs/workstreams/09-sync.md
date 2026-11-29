@@ -186,7 +186,7 @@
     - 补了测试：`TooLarge` 的文档不为接管要快照；一个文档只按一个原因列出（`a_departed_log_of_a_too_large_document_is_not_taken_over`、`a_document_is_listed_for_one_reason_at_a_time`）。去掉对应的那一行都失败。
     - 新增 `Relay::close_peer_with_notes`：关闭一个对方，并返回它关闭之后的 notes。`ThreadedTransport` 的最后几次写在关闭时才做，之前读的 notes 里没有它们的结果；Hub 卸载时按这个报告没保存的文档（10 的进度）。
     - 文档：`not_compacted` 原来说"这条链路上一直保留""不再要快照"，其实修复照样要快照，写进放得下的快照就清除；"超过时什么都不复制"只对增量和快照成立；`Rewriting` 以前并非什么都不报告（`close()` 会报错）；原因说明里"一次修改超过上限"改成"增量"。
-    - **对 11 的请求**：11 任务书"请求"一节里 09 留的第 2 条说 `link_notes().not_written` 不为空时提示"请用新版本打开"，那是按原因区分之前写的。现在要按 `NotWritten` 的原因提示（spec 7.9：`NewerFormat` 提示用新版本打开，`TooLarge` 提示工程层太大、存不进共享目录，`Rewriting` 不单独提示；`NotWritten` 是 `#[non_exhaustive]`，`match` 要有兜底分支）。11 的任务书不归 09 管，这里没改。
+    - **对 11 的请求**：11 任务书"请求"一节里 09 留的第 2 条说 `link_notes().not_written` 不为空时提示"请用新版本打开"，那是按原因区分之前写的。现在要按 `NotWritten` 的原因提示（spec 7.9：`NewerFormat` 提示用新版本打开，`TooLarge` 提示工程层太大、存不进共享目录（文档是 `@history` 时提示版本历史太大，`not_compacted` 里的也一样），`Rewriting` 不单独提示；`NotWritten` 是 `#[non_exhaustive]`，`match` 要有兜底分支）。11 的任务书不归 09 管，这里没改。
   - 第二轮审查后改：
     - 日志被同一个 ID 的新版本换成新格式之后，修复用的快照又超过上限：原来列为 `TooLarge`，这条链路上再没人看那个文件，真正的原因（要用新版本打开）一直不报告。现在 `snapshot_too_large` 先看一眼文件头，是新版本的就列为 `NewerFormat`，`close()` 仍返回错误（`a_repair_snapshot_over_the_limit_still_finds_a_newer_log`）。
     - 补了测试：只改列表、不设 `last_error` 的变化（日志被删之后的 `Rewriting`，放得下的快照清掉 `TooLarge` 或 `not_compacted`）也让 `notes_seq` 变，经 `ThreadedTransport` 也传到它的 notes；`TooLarge` 的文档又来一份超过上限的快照；`not_compacted` 的文档修复用的快照也放不下。去掉对应的那一行都失败。删了不可能失败的断言（`notes()` 和它所依据的列表比，等到复制之后再比 `notes_seq`）。`dir.rs` 测试里的 `largest_record` 只读日志和在线状态文件：Windows 上锁文件整个被锁住，别的句柄读不了。
@@ -212,6 +212,11 @@
     - 写新日志时（压缩、修复）才发现自己的日志被新版本换成了新格式的：原来 `send` 返回一个普通的 I/O 错误，`ThreadedTransport` 的链路因此断开，关闭时也先返回它，Hub 卸载时就当成数据目录写不进去。现在和一开始就发现时一样不返回错误，关闭返回没写的错误（`a_newer_log_a_write_finds_is_not_a_failed_write`；`a_newer_log_that_appears_underneath_us_is_not_replaced` 和 `a_document_is_listed_for_one_reason_at_a_time` 跟着改）。
     - 补了测试：日志之前什么都不缺、写新日志时才发现新格式的，`close()` 也失败（`a_document_is_listed_for_one_reason_at_a_time`；第一轮改了 `found_newer` 之后，`write_fresh` 自己的那一行去掉也没有测试失败）。
     - 文档：`Closing::unsynced`、`DirTransport::close`、spec 7.7 写清关闭的错误说的是哪一个没写的日志（有写失败时是它的，否则按文档 ID 顺序，可能是已经列出的文档）；`SyncError::is_not_written` 写清只有 `ThreadedTransport` 的 `close` 返回它遇到的第一个错误；`ThreadedTransport::stuck` 和 spec 2.6 写清没有消息在等时总是假；spec 4.7 写清为接管要快照之后的第一条增量算作为压缩要过；spec 4.2 补上降级的问题（旧版本把不压缩的日志压缩成超过 1 GiB 的一条记录，之后截掉）；spec 里描述这个 PR 中间状态的"以前"去掉了。
+  - 第六轮审查后改：
+    - 压缩用的快照放不下（`not_compacted`）的文档，日志之后因为别的原因落后（被删、被截短、被换掉）时，修复用的快照原来按写失败的退避再要（应用里 1 秒、3 秒、7 秒……），而这份快照不会比压缩用的小，第一份回答之前再要的每个请求都是又一次超过上限的白导出。现在立即要一次，之后每 60 秒一次，和增量超过上限之后一样（`a_not_compacted_log_that_falls_behind_is_not_asked_for_again_soon`）。`fell_behind` 直接带上怎么再要（`Repair`），不再由 `large_repair` 事后改。
+    - 为压缩或接管要过快照之后，会话回答之前先发的那条增量超过上限时，原来立即要修复用的快照；紧跟着的回答已经重写了日志（或者放不下、成了 `TooLarge`），这个请求还在队列里，会话又导出一整份（放得下时日志又重写一遍）。现在这时不立即要，回答没来时 60 秒后再要（`an_update_over_the_limit_before_a_snapshot_answer_asks_for_no_other`；`a_repair_after_a_record_too_large_is_not_asked_for_again_soon` 的增量那一种跟着改成没有在等的回答）。
+    - 补了测试：60 秒到了再要之后，下一次也等 60 秒（`a_repair_after_a_record_too_large_is_not_asked_for_again_soon`；去掉 `b.delay = BEHIND_MAX_DELAY` 原来没有测试失败）；卡住的链路一直卡着时不反复唤醒应用（`the_end_of_a_stall_wakes_the_app` 数了唤醒次数；去掉 `due > now` 时半秒里唤醒一万多次，原来没有测试失败）；第一次写某个文档的增量时才发现新格式的日志，`send` 不报错、`close()` 返回没写的错误（`a_newer_log_the_first_update_finds_is_not_a_failed_write`，靠 `write_fresh` 里新加的测试接缝；原来只测了快照）。
+    - 文档：`DirConfig::record_limit`、`DirStats::oversized_updates` 写清只有日志已经有的操作的超过上限的增量直接丢掉、不计数；spec 7.3、7.9 和上面对 11 的请求补上 `not_written`、`not_compacted` 里也可能有 `@history`，显示成版本历史太大，不是工程层。
 
 ## 请求（其他工作流在这里留言）
 
