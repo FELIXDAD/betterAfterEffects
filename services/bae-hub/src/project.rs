@@ -332,9 +332,11 @@ impl StoreNotes {
     ///   the newer hub again.
     /// - Its log lacks edits (deleted, cut short or replaced underneath the
     ///   hub, or an update to write was larger than a log record: several
-    ///   edits written together, or the catch-up after the store link
-    ///   reopened) and is being rewritten from a snapshot: until then its
-    ///   edits are not saved. An info line follows once it was rewritten.
+    ///   edits written together, the catch-up after the store link
+    ///   reopened, or edits the store wrote sent again together with new
+    ///   ones after its late answer to the relay's `Hello`) and is being
+    ///   rewritten from a snapshot: until then its edits are not saved. An
+    ///   info line follows once it was rewritten.
     /// - That snapshot is larger than a log record: its edits are relayed
     ///   but not saved for as long as the project directory's link lasts
     ///   (unless a snapshot that fits comes after all: an info line then
