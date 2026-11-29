@@ -833,11 +833,14 @@ pub struct Connection {
     unsynced: bool,
     /// The session holds local edits back ([`SyncSession::unsynced`]):
     /// for `min_send_interval`, or for flow control (`max_backlog`, also
-    /// while the link is stuck with a large message queued). The next pump
-    /// is due when `min_send_interval` has passed: flow control lets the
-    /// session send again once the link's backlog is under `max_backlog`,
-    /// and the link's I/O thread wakes the app only once it is empty. Not
-    /// edits it sent that the link did not write
+    /// while the link is stuck with a large message queued). With a
+    /// non-zero `min_send_interval` (folder links) the next pump is due
+    /// when it has passed: flow control lets the session send again once
+    /// the link's backlog is under `max_backlog`. With none (hub links)
+    /// there is no such alarm, which would be due at once: the next pump
+    /// comes when the link's I/O thread wakes the app (for the backlog,
+    /// only once it is empty), a message arrives, or the next `Hello` or
+    /// heartbeat is due. Not edits it sent that the link did not write
     /// ([`LinkNotes::not_written`]): pumping does not write those, and a
     /// change of the link's notes wakes the app itself. Nor edits handed
     /// to a stuck link ([`ConnectionConfig::io_stall`]): its I/O thread
