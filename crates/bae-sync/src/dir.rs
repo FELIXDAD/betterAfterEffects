@@ -4864,6 +4864,96 @@ mod tests {
         }
     }
 
+    /// A pass that skips a document whose log is being rewritten does not
+    /// count it as asked: if the repair's snapshot does not take the
+    /// departed log over (here it holds less than the departed log, as when
+    /// our session cannot import all of it yet because its ops depend on
+    /// ops the session lacks), a later pass asks, even though the folder
+    /// has not changed since. Nor does the skip use the pass's takeover
+    /// slot (next test).
+    #[test]
+    fn a_departed_log_skipped_during_a_rewrite_is_asked_for_later() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let x = tmp.path().join(UPDATES).join("root").join("x.log");
+        fs::create_dir_all(x.parent().unwrap()).unwrap();
+        fs::write(
+            &x,
+            [header("root"), record(updates(&b.v2, &b.update))].concat(),
+        )
+        .unwrap();
+        two_hours_old(&x);
+        let config = DirConfig {
+            inactive_after: Some(Duration::from_secs(3600)),
+            cleanup_budget: Duration::MAX,
+            ..limited()
+        };
+        let mut t = transport(tmp.path(), "a", config);
+        drain(&mut t);
+        t.send(filler(false, &b.v2, LIMIT)).unwrap();
+        assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+        assert_eq!(queued_requests(&mut t), 1, "repair");
+        t.config.cleanup_interval = Duration::ZERO;
+        t.poll();
+        assert_eq!(t.stats().absorb_requests, 0, "skipped while behind");
+        assert_eq!(queued_requests(&mut t), 0);
+        // The repair holds less than x: our log does not take it over.
+        t.send(snapshot(&b.v1, &b.snap1)).unwrap();
+        assert!(t.not_written().is_empty());
+        t.poll();
+        assert!(x.exists());
+        assert_eq!(t.stats().absorb_requests, 1, "asked by the next pass");
+        assert_eq!(queued_requests(&mut t), 1);
+    }
+
+    /// A document skipped because its log is being rewritten does not use
+    /// the pass's takeover slot (`absorb_per_pass`): the next document with
+    /// a departed log is asked for in the same pass, not a pass later.
+    #[test]
+    fn a_log_being_rewritten_leaves_the_takeover_to_the_next_document() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let anim = DocKey::parse("anim/a").unwrap();
+        for doc in [&anim, &root()] {
+            let dir = tmp.path().join(UPDATES).join(doc.as_str());
+            fs::create_dir_all(&dir).unwrap();
+            let x = dir.join("x.log");
+            let deltas = doc_record(doc, false, &b.v1, &b.snap1);
+            fs::write(&x, [header(doc.as_str()), deltas].concat()).unwrap();
+            two_hours_old(&x);
+        }
+        let config = DirConfig {
+            inactive_after: Some(Duration::from_secs(3600)),
+            cleanup_budget: Duration::MAX,
+            ..limited()
+        };
+        assert_eq!(config.absorb_per_pass, 1);
+        let mut t = transport(tmp.path(), "a", config);
+        drain(&mut t);
+        // `anim/a` comes first in a pass; an update over the limit has its
+        // log rewritten.
+        t.send(Message::Updates {
+            doc: anim.clone(),
+            version: beyond(&b.v1),
+            data: vec![7; LIMIT],
+        })
+        .unwrap();
+        assert_eq!(t.not_written(), [(anim, NotWritten::Rewriting)]);
+        assert_eq!(queued_requests(&mut t), 1, "repair");
+        t.config.cleanup_interval = Duration::ZERO;
+        t.poll();
+        let asked: Vec<DocKey> = t
+            .inbox
+            .drain(..)
+            .filter_map(|m| match m {
+                Message::SnapshotRequest { doc } => Some(doc),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(asked, [root()]);
+        assert_eq!(t.stats().absorb_requests, 1);
+    }
+
     /// A document whose snapshot to compact with was larger than a log
     /// record (not compacted), and whose log then falls behind for another
     /// reason (here it was deleted underneath us): the snapshot to rewrite
