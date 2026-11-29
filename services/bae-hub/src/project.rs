@@ -1490,17 +1490,6 @@ mod tests {
         }
     }
 
-    /// Pump `clients` for `time`.
-    fn pump_for(clients: &mut [TestClient], time: Duration) {
-        let until = Instant::now() + time;
-        while Instant::now() < until {
-            for c in clients.iter_mut() {
-                c.pump();
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-
     /// A small document for clients to start `root` and `anim/a` with.
     fn base() -> Vec<u8> {
         let base = bae_model::loro::LoroDoc::new();
@@ -2247,10 +2236,17 @@ mod tests {
         pump_until(&mut clients, "the other document rewritten", |c| {
             c[1].has_all_of(&c[0], "root") && saved("root").exists()
         });
-        pump_for(&mut clients, Duration::from_millis(500));
-        let status = project.status();
-        assert!(status.store_ok);
-        assert_eq!(status.not_saved, ["anim/a"]);
+        // The log is in place a moment before the store's notes say so, and
+        // the relay looks at them on its next round: wait for the status,
+        // not for a fixed time.
+        pump_until(
+            &mut clients,
+            "only the big edit's document not saved",
+            |_| {
+                let status = project.status();
+                status.store_ok && status.not_saved == ["anim/a"]
+            },
+        );
         let text = log.text();
         assert!(!text.contains("project directory failed"), "{text}");
         assert_eq!(text.matches(warning).count(), 1, "{text}");
