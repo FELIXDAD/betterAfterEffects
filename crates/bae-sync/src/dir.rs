@@ -5176,8 +5176,9 @@ mod tests {
     /// snapshot that fits after all whose write fails makes a too-large one
     /// `Rewriting` only; a not compacted one whose log then falls behind
     /// (deleted underneath us, or an update over the limit) is also
-    /// `Rewriting` until the repair, and only `TooLarge` once the repair's
-    /// snapshot does not fit either.
+    /// `Rewriting` until the repair (asked for at once: the answer to the
+    /// compaction request came, so none is awaited), and only `TooLarge`
+    /// once the repair's snapshot does not fit either.
     #[test]
     fn a_document_is_listed_for_one_reason_at_a_time() {
         let newer = NotWritten::NewerFormat {
@@ -5263,6 +5264,9 @@ mod tests {
             } else {
                 t.send(filler(false, &beyond(&b.v2), LIMIT)).unwrap();
             }
+            // Asked for at once: the compaction's answer (too large) came,
+            // so nothing is awaited any more.
+            assert_eq!(queued_requests(&mut t), 1, "asked for at once: {deleted}");
             assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
             assert_eq!(t.not_compacted(), [root()], "{deleted}");
             let big = filler(true, &b.v2, LIMIT);
