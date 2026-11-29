@@ -164,10 +164,14 @@ struct LogHeader {
     generation: String,
 }
 
-/// Snapshot requests for a document whose own log fell behind: the first goes
-/// out at once, later ones (the request was lost, or the rewrite failed too)
-/// back off, because the session exports a whole snapshot for each on the thread
-/// that owns the stage, and a folder that is down may stay down for a while.
+/// Snapshot requests for a document whose own log fell behind. Later ones (the
+/// request was lost, or the rewrite failed too) wait, because the session
+/// exports a whole snapshot for each on the thread that owns the stage, and a
+/// folder that is down may stay down for a while. When the first goes out and
+/// how long later ones wait depends on why the log fell behind ([`Repair`]):
+/// at once, then doubling from the poll interval after a failed write; at
+/// once, then every `BEHIND_MAX_DELAY` for a snapshot larger than a log
+/// record; only after `BEHIND_MAX_DELAY` while a snapshot answer is awaited.
 #[derive(Debug)]
 struct Behind {
     next_request: Instant,
@@ -217,7 +221,10 @@ struct OwnLog {
     /// Our length when we asked our session for a snapshot to compact with, until
     /// one arrives. Asked again once the log doubled since: the answer may have
     /// been lost (a session that failed or went away), and one lost answer must
-    /// not stop compaction for the rest of the session.
+    /// not stop compaction for the rest of the session. Moved to our length
+    /// after the first update written since we asked for a snapshot
+    /// (`DirTransport::awaited`), also one asked for to take over another
+    /// client's log: the edits the session sends right before its answer.
     snapshot_requested: Option<u64>,
     /// Union of the versions of the records in this generation of the log, ours
     /// and those adopted from an earlier session: an upper bound of its ops. A
@@ -461,15 +468,22 @@ pub struct DirTransport {
     /// with the folder's version at the time: asked again only once it changed.
     absorbed: BTreeMap<DocKey, VersionVector>,
     /// Documents we asked our session for a snapshot of (to compact our log
-    /// of it with, or to take over a departed client's log) and no update
-    /// or snapshot of which came since. A `SyncSession` sends the
-    /// document's unsent edits as an update right before it answers: that
-    /// first update does not ask again (it may grow the log past the
-    /// threshold, or double it, and the answer right behind it compacts it
-    /// anyway, so a second whole snapshot would be exported for nothing).
-    /// It counts as where the log was when we asked
+    /// of it with, or to take over a departed client's log) and of which,
+    /// since, no snapshot came, nor an update that was written or that is
+    /// larger than a log record with ops our log lacks. A `SyncSession`
+    /// sends the document's unsent edits as an update right before it
+    /// answers: that first such update does not ask again (it may grow the
+    /// log past the threshold, or double it, and the answer right behind it
+    /// compacts it anyway, so a second whole snapshot would be exported for
+    /// nothing). It counts as where the log was when we asked
     /// (`OwnLog::snapshot_requested`). One larger than a log record does
-    /// not ask for a repair at once either ([`Repair::Awaited`]). Kept here
+    /// not ask for a repair at once either ([`Repair::Awaited`]). Other
+    /// updates leave the document here: one over the limit dropped because
+    /// our log holds its ops already (a session's re-send after the
+    /// folder's answer to its `Hello`), one taken while the log is `behind`
+    /// or `too_large` (only a snapshot, which ends the wait, or a newer log
+    /// found gets the document out of those), and one whose write failed or
+    /// found our log gone (the log falls behind). Kept here
     /// rather than on our log: a takeover may ask for a document we have no
     /// log of yet (one only a departed client wrote to), whose first update
     /// starts our log.
@@ -1330,9 +1344,10 @@ impl DirTransport {
     /// written all the same, so, as after a failed write, the log is
     /// rewritten from a snapshot ([`fell_behind`](Self::fell_behind): asked
     /// for at once, and again only after the longest delay, see
-    /// [`Repair::Large`]). Not at once if it is the first update since we
-    /// asked for a snapshot to compact with or to take over another log
-    /// (`awaited`, also when we have no log of `doc` yet): most likely the
+    /// [`Repair::Large`]). Not at once if no update written, nor one like
+    /// this, came since we asked for a snapshot to compact with or to take
+    /// over another log (`awaited`, also when we have no log of `doc` yet;
+    /// an update dropped as already held does not count): most likely the
     /// edits our session sends right before its answer, which rewrites the
     /// log ([`Repair::Awaited`]).
     /// Meanwhile the log still claims only what it holds.
