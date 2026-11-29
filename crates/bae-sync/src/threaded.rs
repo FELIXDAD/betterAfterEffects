@@ -24,7 +24,7 @@ struct Stall {
     /// (`None`: nothing waits).
     since: Option<Instant>,
     /// [`ThreadedTransport::stuck`] reported this stall: the worker wakes the
-    /// stage thread once it ended.
+    /// stage thread once it ended (it handed a message over).
     watched: bool,
 }
 
@@ -142,9 +142,10 @@ impl NotesCopier {
 /// [`stalled`](Self::stalled) tells when the worker is stuck in one call of the
 /// inner transport (a NAS that does not answer) while messages wait. Once
 /// [`stuck`](Self::stuck) reported such a stall, the worker also calls
-/// `on_receive` once it ended (it handed over everything queued), before it
-/// reads again, so whoever shows the link as stuck sees that end without
-/// pumping on a timer.
+/// `on_receive` once it ended (it handed a message over, also when more was
+/// queued meanwhile: what waits then has waited only since), after that
+/// round's sends and before it reads again, so whoever shows the link as
+/// stuck sees that end without pumping on a timer.
 ///
 /// [`Transport::notes`] are the inner transport's as the worker last saw them:
 /// it copies them whenever they changed, after every call of the inner
@@ -215,8 +216,9 @@ impl ThreadedTransport {
     /// Whether messages have waited at least `after`:
     /// [`stalled`](Self::stalled) `>= after` while any wait, never while
     /// none does (also for `after` zero). If so, the
-    /// worker wakes the stage thread (`on_receive`) once this stall ended,
-    /// so a status that shows the link as stuck changes on that pump.
+    /// worker wakes the stage thread (`on_receive`) once this stall ended
+    /// (it handed a message over), so a status that shows the link as stuck
+    /// changes on that pump.
     pub fn stuck(&self, after: Duration) -> bool {
         let mut b = self.backlog.stall();
         let stuck = b.since.is_some_and(|t| t.elapsed() >= after);
@@ -282,9 +284,13 @@ fn run<T: Transport>(
                     let mut b = backlog.stall();
                     b.handed += 1;
                     b.since = (b.handed < b.queued).then(Instant::now);
-                    if b.since.is_none() {
-                        unstuck |= std::mem::take(&mut b.watched);
-                    }
+                    // The stall `stuck` reported ended, also when more was
+                    // queued during it (a presence heartbeat at least, on a
+                    // stall long enough to be shown): what waits now has
+                    // waited only since. The woken pump does not show the
+                    // link as stuck, and sets its alarm for when this wait
+                    // would be.
+                    unstuck |= std::mem::take(&mut b.watched);
                     r
                 }
                 Out::Close => {
@@ -638,10 +644,13 @@ mod tests {
     /// lets it go). They used to wake it only after that read, so an app
     /// pumped only when woken showed the handed edits as unsynced, or a
     /// document being rewritten as synced, until the read returned or a
-    /// heartbeat came.
+    /// heartbeat came. Also when more was queued during the stall (the
+    /// usual case: a presence heartbeat is due by the time a stall is
+    /// shown): that waits only since the stall ended, and is handed over in
+    /// the next round, after the read. It used to wake nobody before then.
     #[test]
     fn what_the_sends_changed_wakes_before_the_next_read() {
-        for noting in [false, true] {
+        for (noting, more) in [(false, false), (true, false), (false, true)] {
             let (send_go, send_rx) = mpsc::channel();
             let (recv_go, recv_rx) = mpsc::channel();
             let inner = Sticky {
@@ -658,19 +667,32 @@ mod tests {
             // Dropped before `t`, which waits for the worker: a failure lets
             // the worker go instead of hanging.
             let (send_go, recv_go) = (send_go, recv_go);
-            t.send(Message::SnapshotRequest {
+            let msg = || Message::SnapshotRequest {
                 doc: DocKey::parse("root").unwrap(),
-            })
-            .unwrap();
+            };
+            t.send(msg()).unwrap();
             if !noting {
                 wait_until("the stall", || t.stalled() >= Duration::from_millis(20));
                 assert!(t.stuck(Duration::from_millis(10)));
             }
+            if more {
+                t.send(msg()).unwrap();
+            }
             assert!(woken.try_recv().is_err());
+            let released = Instant::now();
             send_go.send(()).unwrap();
             woken
                 .recv_timeout(Duration::from_secs(10))
-                .unwrap_or_else(|_| panic!("not woken while reading (noting: {noting})"));
+                .unwrap_or_else(|_| {
+                    panic!("not woken while reading (noting: {noting}, more: {more})")
+                });
+            if more {
+                // The second message waits only since the first was handed.
+                assert!(t.stall_start().is_some_and(|since| since >= released));
+                recv_go.send(()).unwrap();
+                send_go.send(()).unwrap();
+                wait_until("the second handed over", || t.stalled() == Duration::ZERO);
+            }
             assert_eq!(t.stalled(), Duration::ZERO);
             if noting {
                 assert_eq!(t.notes().last_error.as_deref(), Some("change 1"));
