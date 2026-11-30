@@ -94,15 +94,15 @@ impl Features {
             .map_async(wgpu::MapMode::Read, ..len, move |result| {
                 let _ = send.send(result);
             });
-        device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(submission),
-                timeout: None,
-            })
-            .map_err(|e| e.to_string())?;
-        recv.recv()
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())?;
+        let _ = (&device, submission);
+        // Without holding the device lock the UI's presents need.
+        let mut got = None;
+        gpu.wait_until(|| {
+            got = recv.try_recv().ok();
+            got.is_some()
+        })
+        .map_err(|e| e.to_string())?;
+        got.expect("ready").map_err(|e| e.to_string())?;
         let mapped = self
             .staging
             .get_mapped_range(..len)

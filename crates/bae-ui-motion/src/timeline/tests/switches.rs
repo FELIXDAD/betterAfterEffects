@@ -181,17 +181,19 @@ fn comp_switches_and_layer_switches_reach_the_render_request() {
     h.apply(&r);
     assert!(request(&h).motion_blur.is_none());
     // Enable Motion Blur, the comp switch second from the Graph Editor switch.
-    let ge = pos2(tl.last_axis.unwrap().left - 2.0 - 14.0, 17.0);
-    let r = h.click(&mut tl, ge - vec2(26.0, 0.0), Modifiers::NONE);
+    // AE 26: 21.5 pt left of the time ruler, the switches 24 pt apart.
+    let ge = pos2(tl.last_axis.unwrap().left - 2.0 - 21.5, 13.0);
+    let r = h.click(&mut tl, ge - vec2(24.0, 0.0), Modifiers::NONE);
     h.apply(&r);
     let rc = request(&h);
     assert!(rc.motion_blur.is_some());
     assert!(rc.layers.iter().any(|l| !l.motion_samples.is_empty()));
     // Draft 3D has no renderer. Frame Mix is available with its sampling backend.
     for (dx, attr, on) in [
-        (52.0, "frame_blending", true),
-        (78.0, "hide_shy_layers", true),
-        (104.0, "draft_3d", false),
+        (48.0, "frame_blending", true),
+        (72.0, "hide_shy_layers", true),
+        // Left of the Mini-Flowchart (AE's order).
+        (120.0, "draft_3d", false),
     ] {
         let r = h.click(&mut tl, ge - vec2(dx, 0.0), Modifiers::NONE);
         h.apply(&r);

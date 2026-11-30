@@ -16,13 +16,15 @@ pub mod color {
 
     /// Gaps between panels and the window background.
     pub const APP_BG: Color32 = rgb(0x00, 0x00, 0x00);
-    pub const TITLE_BAR: Color32 = rgb(0x32, 0x35, 0x36);
-    pub const TITLE_TEXT: Color32 = rgb(0xaf, 0xb2, 0xb2);
+    pub const TITLE_BAR: Color32 = rgb(0x22, 0x28, 0x2b);
+    /// The line under AE's title bar.
+    pub const TITLE_LINE: Color32 = rgb(0x23, 0x23, 0x23);
+    pub const TITLE_TEXT: Color32 = rgb(0x9e, 0xa4, 0xa7);
     /// 1px highlight along the top edge of the title bar.
-    pub const TITLE_HIGHLIGHT: Color32 = rgb(0x4f, 0x52, 0x53);
-    pub const TRAFFIC_CLOSE: Color32 = rgb(0xeb, 0x69, 0x5d);
-    pub const TRAFFIC_MIN: Color32 = rgb(0xf4, 0xbf, 0x4f);
-    pub const TRAFFIC_ZOOM: Color32 = rgb(0x60, 0xc4, 0x53);
+    pub const TITLE_HIGHLIGHT: Color32 = rgb(0x4d, 0x54, 0x57);
+    pub const TRAFFIC_CLOSE: Color32 = rgb(0xff, 0x5c, 0x5f);
+    pub const TRAFFIC_MIN: Color32 = rgb(0xfa, 0xc8, 0x00);
+    pub const TRAFFIC_ZOOM: Color32 = rgb(0x34, 0xc7, 0x59);
     pub const TRAFFIC_IDLE: Color32 = rgb(0x5a, 0x5d, 0x5e);
     pub const PANEL: Color32 = rgb(0x1d, 0x1d, 0x1d);
     /// Darker wells: search fields, dropdowns, list separators.
@@ -37,11 +39,13 @@ pub mod color {
     pub const ICON: Color32 = rgb(0xb1, 0xb1, 0xb1);
     pub const ICON_DIM: Color32 = rgb(0x7a, 0x7a, 0x7a);
     /// Focus border, hot text, current-time indicator, links.
-    pub const ACCENT: Color32 = rgb(0x58, 0x95, 0xed);
+    pub const ACCENT: Color32 = rgb(0x40, 0x96, 0xf3);
     pub const ACCENT_DIM: Color32 = rgb(0x28, 0x59, 0xa8);
-    pub const ACCENT_HOVER: Color32 = rgb(0x7d, 0xae, 0xf3);
+    pub const ACCENT_HOVER: Color32 = rgb(0x6c, 0xae, 0xf6);
     /// 1pt border of the focused panel frame.
-    pub const FOCUS: Color32 = rgb(0x57, 0x94, 0xec);
+    pub const FOCUS: Color32 = rgb(0x40, 0x96, 0xf3);
+    /// AE's frame count under the Timeline's current time.
+    pub const ACCENT_DARK: Color32 = rgb(0x1a, 0x66, 0xc0);
     /// Gray rule under hot text fields in the Properties panel.
     pub const UNDERLINE: Color32 = rgb(0x6a, 0x6a, 0x6a);
     /// Keyframe navigator diamond when the playhead is not on a key.
@@ -64,6 +68,8 @@ pub mod color {
     pub const TIMELINE_BG: Color32 = rgb(0x26, 0x26, 0x26);
     pub const ROW: Color32 = rgb(0x30, 0x30, 0x30);
     pub const ROW_SELECTED: Color32 = rgb(0x4b, 0x4b, 0x4b);
+    /// Text on AE 26's light selection field (a selected item's name).
+    pub const PANEL_DARK_TEXT: Color32 = rgb(0x1e, 0x1e, 0x1e);
     pub const NAVIGATOR: Color32 = rgb(0x65, 0x66, 0x66);
     pub const WORK_AREA: Color32 = rgb(0x5e, 0x5f, 0x5f);
     pub const CACHE_GREEN: Color32 = rgb(0x10, 0xbf, 0x20);
@@ -192,22 +198,16 @@ pub(crate) fn set_gradients(enabled: bool) {
     GRADIENTS.store(enabled, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Surface of a panel header or title bar. Uses the ordinary egui vertex-color pipeline.
+/// Surface of a panel header or title bar. AE 26 draws them flat even with
+/// Use Gradients on (measured: tab rows #1d1d1d top to bottom), so the
+/// preference only reaches buttons.
 pub(crate) fn bar_fill(painter: &egui::Painter, rect: egui::Rect, base: Color32) {
-    if !GRADIENTS.load(std::sync::atomic::Ordering::Relaxed) {
-        painter.rect_filled(rect, 0.0, base);
-        return;
-    }
-    let top = brighten(base, 3);
-    let bottom = brighten(base, -3);
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(rect.left_top(), top);
-    mesh.colored_vertex(rect.right_top(), top);
-    mesh.colored_vertex(rect.left_bottom(), bottom);
-    mesh.colored_vertex(rect.right_bottom(), bottom);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(2, 1, 3);
-    painter.add(mesh);
+    painter.rect_filled(rect, 0.0, base);
+}
+
+/// Preferences > Appearance > Use Gradients.
+pub fn gradients() -> bool {
+    GRADIENTS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 static APPEARANCE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -334,7 +334,7 @@ pub fn apply_appearance(prims: &mut [egui::ClippedPrimitive]) {
 }
 
 pub mod metrics {
-    pub const TITLE_BAR_H: f32 = 19.0;
+    pub const TITLE_BAR_H: f32 = 24.0;
     pub const TOOLBAR_H: f32 = 40.0;
     pub const PANEL_GAP: f32 = 4.0;
     pub const TOOLBAR_GAP: f32 = 2.0;

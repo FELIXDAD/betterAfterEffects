@@ -265,6 +265,9 @@ pub struct Renderer {
     gpu_timer: Option<crate::gpu_timer::GpuTimer>,
     /// The newest per-layer GPU times read back.
     gpu_times: Vec<(PrimPath, Duration)>,
+    /// Worker renderers: frames go to the GPU in short slices so the UI's
+    /// frames are never queued behind a heavy one ([`Renderer::yield_to_ui`]).
+    slicer: Option<crate::exec::Slicer>,
 }
 
 impl std::fmt::Debug for Renderer {
@@ -342,6 +345,7 @@ impl Renderer {
             sample_jobs: Default::default(),
             gpu_timer: None,
             gpu_times: Vec::new(),
+            slicer: None,
             gpu,
         }
     }
@@ -349,6 +353,14 @@ impl Renderer {
     /// Measures how long each top-level layer takes to render (AE's Render
     /// Time column, [`RenderedFrame::layer_times`]). Off by default: it times
     /// every graph node.
+    /// For renderers on worker threads (playback, live drags, caching): each
+    /// frame is submitted in slices of a few milliseconds, waiting (without
+    /// holding the device) for each, so the UI thread's frames get the GPU in
+    /// between however heavy the comp. Never on the UI thread: it would wait.
+    pub fn yield_to_ui(&mut self, on: bool) {
+        self.slicer = on.then(crate::exec::Slicer::default);
+    }
+
     pub fn set_layer_times(&mut self, on: bool) {
         self.layer_times = on;
         if on && self.gpu_timer.is_none() {
@@ -570,6 +582,7 @@ impl Renderer {
             crate::exec::Timing {
                 cpu: self.layer_times,
                 gpu: self.gpu_timer.as_mut(),
+                slices: self.slicer.as_mut(),
             },
             output,
         )?;
@@ -773,6 +786,7 @@ impl Renderer {
                 crate::exec::Timing {
                     cpu: false,
                     gpu: None,
+                    slices: None,
                 },
                 None,
             )?

@@ -343,6 +343,25 @@ enum Num {
 }
 
 /// A hot number whose scrubbed value is kept until the drag ends (one command per drag).
+/// Moves the cursor of a left-to-right row to `x` (no-op when past it).
+pub(crate) fn goto(ui: &mut Ui, x: f32) {
+    let gap = x - ui.cursor().left();
+    if gap > 0.0 {
+        ui.add_space(gap);
+    }
+}
+
+/// How a value editor draws its numbers.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct NumStyle {
+    /// Each number in a field this wide with the gray underline, the next
+    /// one `step` on from the first (AE 26's Properties panel).
+    pub field: Option<(f32, f32)>,
+    /// Whole values without decimals ("960", "100%", "0x+0°").
+    pub trim: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn number(
     ui: &mut Ui,
     id: Id,
@@ -351,19 +370,29 @@ fn number(
     suffix: &str,
     name: &str,
     tint: Color32,
+    style: NumStyle,
 ) -> Num {
     let key = id.with("scrub");
     let mut v = ui.data(|d| d.get_temp::<f64>(key)).unwrap_or(model);
+    let places = decimals(attr);
+    // AE's Properties panel drops a whole value's decimals ("960", "100%").
+    let display = |x: f64| crate::ae_panels::character::trimmed(x, places);
+    let parse = |t: &str| widgets::eval(t);
     let resp = ui
         .push_id(id, |ui| {
-            ui.add(
-                HotNumber::new(&mut v)
-                    .tint(tint)
-                    .decimals(decimals(attr))
-                    .speed(if attr.ends_with("opacity") { 1.0 } else { 0.5 })
-                    .suffix(suffix)
-                    .label(name),
-            )
+            let mut hot = HotNumber::new(&mut v)
+                .tint(tint)
+                .decimals(places)
+                .speed(if attr.ends_with("opacity") { 1.0 } else { 0.5 })
+                .suffix(suffix)
+                .label(name);
+            if style.trim {
+                hot = hot.text(&display, &parse);
+            }
+            if let Some((width, _)) = style.field {
+                hot = hot.field_width(width);
+            }
+            ui.add(hot)
         })
         .inner;
     if resp.drag_stopped() {
@@ -396,6 +425,42 @@ pub(crate) fn value_editor(
     name: &str,
     expression: bool,
 ) -> Edit {
+    value_editor_styled(
+        ui,
+        id,
+        attr,
+        value,
+        dims,
+        name,
+        expression,
+        NumStyle::default(),
+    )
+}
+
+/// [`value_editor`] drawing its numbers in `style`; in fields, the
+/// components start at the cursor, each `step` on from the last, and
+/// rotation's "0x+0°" shares one field.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn value_editor_styled(
+    ui: &mut Ui,
+    id: Id,
+    attr: &str,
+    value: &Value,
+    dims: usize,
+    name: &str,
+    expression: bool,
+    style: NumStyle,
+) -> Edit {
+    let start = ui.cursor().left();
+    let column = |ui: &mut Ui, i: usize| {
+        if let Some((_, step)) = style.field {
+            let gap = start + step * i as f32 - ui.cursor().left();
+            if gap > 0.0 {
+                ui.add_space(gap);
+            }
+        }
+    };
+    let fields = style.field.is_some();
     let tint = if expression {
         EXPRESSION_VALUE
     } else {
@@ -414,6 +479,15 @@ pub(crate) fn value_editor(
             // AE shows rotation as revolutions + degrees: 1x+30.0°.
             let revs = (v / 360.0).trunc();
             let deg = v - revs * 360.0;
+            // In fields: "0x+0°" over one underline (AE's Properties panel).
+            let plain = NumStyle {
+                field: None,
+                trim: style.trim,
+            };
+            let x0 = ui.cursor().left();
+            if fields {
+                ui.spacing_mut().item_spacing.x = 0.0;
+            }
             let n = number(
                 ui,
                 id.with(0),
@@ -422,8 +496,13 @@ pub(crate) fn value_editor(
                 "x+",
                 &bae_ui::a11y::context(&[name, tr("Revolutions")]),
                 tint,
+                plain,
             );
             apply(n, &|r| Value::Float(r.trunc() * 360.0 + deg));
+            if fields {
+                // The numbers' insets would read as a space: "0x+0°" (AE).
+                ui.add_space(-3.0);
+            }
             let n = number(
                 ui,
                 id.with(1),
@@ -432,15 +511,26 @@ pub(crate) fn value_editor(
                 "°",
                 &bae_ui::a11y::context(&[name, tr("Degrees")]),
                 tint,
+                plain,
             );
             apply(n, &|d| Value::Float(revs * 360.0 + d));
+            if let Some((width, _)) = style.field {
+                let r = ui.min_rect();
+                let right = (x0 + width + 14.0).max(ui.cursor().left());
+                ui.painter().hline(
+                    x0..=right,
+                    r.center().y + 8.5,
+                    egui::Stroke::new(1.0, color::UNDERLINE),
+                );
+                ui.add_space((right - ui.cursor().left()).max(0.0));
+            }
         }
         Value::Float(v) => {
-            let n = number(ui, id, *v, attr, suffix(attr), name, tint);
+            let n = number(ui, id, *v, attr, suffix(attr), name, tint, style);
             apply(n, &|x| Value::Float(x));
         }
         Value::Int(v) => {
-            let n = number(ui, id, *v as f64, "points", "", name, tint);
+            let n = number(ui, id, *v as f64, "points", "", name, tint, style);
             apply(n, &|x| Value::Int(x.round() as i64));
         }
         Value::Vec2(v) | Value::Vec3([v @ .., _])
@@ -453,14 +543,16 @@ pub(crate) fn value_editor(
             };
             let linked = attr.ends_with("scale");
             for i in 0..2 {
+                column(ui, i);
                 let n = number(
                     ui,
                     id.with(i),
                     v[i],
                     attr,
-                    if i == 1 { suffix(attr) } else { "" },
+                    if i == 1 || fields { suffix(attr) } else { "" },
                     &axis(i),
                     tint,
+                    style,
                 );
                 apply(n, &|x| {
                     let mut w = v;
@@ -482,7 +574,7 @@ pub(crate) fn value_editor(
                         None => Value::Vec2(w),
                     }
                 });
-                if i == 0 {
+                if i == 0 && !fields {
                     ui.label(",");
                 }
             }
@@ -491,14 +583,16 @@ pub(crate) fn value_editor(
             let v = *v;
             let linked = attr.ends_with("scale");
             for i in 0..3 {
+                column(ui, i);
                 let n = number(
                     ui,
                     id.with(i),
                     v[i],
                     attr,
-                    if i == 2 { suffix(attr) } else { "" },
+                    if i == 2 || fields { suffix(attr) } else { "" },
                     &axis(i),
                     tint,
+                    style,
                 );
                 apply(n, &|x| {
                     let mut w = v;
@@ -509,7 +603,7 @@ pub(crate) fn value_editor(
                     w[i] = x;
                     Value::Vec3(w)
                 });
-                if i < 2 {
+                if i < 2 && !fields {
                     ui.label(",");
                 }
             }

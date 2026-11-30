@@ -3421,7 +3421,8 @@ fn properties_tab_follows_the_selection() {
     let name = query::display_name_of(&h.stage, &solid);
     assert_eq!(title(&h), format!("Properties: {name}"));
     h.session().lock().selected_layers.clear();
-    assert_eq!(title(&h), "Properties");
+    // AE 26: "Properties: No Selection".
+    assert_eq!(title(&h), "Properties: No Selection");
 }
 
 /// File ▸ Replace Footage ▸ File… and Reload Footage: the item takes the new

@@ -39,7 +39,7 @@ pub fn motion() -> WorkspacePreset {
                             (1082.0, Node::tabs(&["composition"])),
                         ]),
                     ),
-                    (295.0, Node::tabs(&["timeline"])),
+                    (295.0, Node::tabs(&["timeline", "render_queue"])),
                 ]),
             ),
             (
@@ -50,7 +50,8 @@ pub fn motion() -> WorkspacePreset {
                         883.0,
                         Node::frame(
                             Frame::new(&["properties", "align", "audio", "effects"])
-                                .stacked(Some(601.0)),
+                                .stacked(None)
+                                .multi(&["properties"]),
                         ),
                     ),
                 ]),
@@ -124,7 +125,10 @@ pub fn agent() -> WorkspacePreset {
             ),
         ]),
     )
-    .order(2)
+    // After AE's own workspaces, so the bar reads like AE's (Default,
+    // Review, Learn, Small Screen, Standard, Libraries); BAE's Agent is in »
+    // and Window ▸ Workspace.
+    .order(30)
     .description("Watch what agents do and review their proposals.")
 }
 

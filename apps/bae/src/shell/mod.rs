@@ -681,7 +681,6 @@ impl Shell {
         }
 
         let status = StatusInfo {
-            gpu: ui::gpu_summary(&gpu),
             size_px: [size.width, size.height],
             pixels_per_point: window.scale_factor() as f32,
             ..StatusInfo::default()
@@ -1063,9 +1062,10 @@ impl Shell {
         }
     }
 
-    /// Show `text` in the status bar (empty clears it).
+    /// Show `text` as a notice for a few seconds (empty clears it).
     fn set_notice(&mut self, text: String) {
         if let Some(view) = &mut self.view {
+            view.status.notice_at = (!text.is_empty()).then(std::time::Instant::now);
             view.status.notice = text;
         }
     }
@@ -1430,6 +1430,9 @@ impl Shell {
         if presented {
             self.last_present = Some(Instant::now());
             let ms = frame_start.elapsed().as_secs_f32() * 1000.0;
+            // `BAE_LOG=bae_frame=debug`: every frame's time, for measuring
+            // that the UI never stalls.
+            tracing::debug!(target: "bae_frame", ms);
             let status = &mut view.status;
             status.frame_ms = if status.frames == 0 {
                 ms

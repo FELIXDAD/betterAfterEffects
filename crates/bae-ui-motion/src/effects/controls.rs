@@ -12,8 +12,8 @@ use bae_model::{EffectDef, EffectParamDef, PrimPath, Time, Value};
 use bae_motion::query;
 use bae_ui::theme::{self, color};
 use bae_ui::widgets::{self, HotNumber};
-use bae_ui::{PanelContext, tr};
-use egui::{Key, Modifiers, Sense, Ui, pos2, vec2};
+use bae_ui::{Accessible as _, PanelContext, tr};
+use egui::{Key, Modifiers, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
 
 use crate::common::{self, Edit, EvalCache};
@@ -32,7 +32,45 @@ pub(crate) struct ControlsState {
     closed_groups: HashSet<String>,
 }
 
-const LABEL_WIDTH: f32 = 150.0;
+// AE 26's Effect Controls, measured at 100 % (from the panel's left edge).
+/// Row height; a 1 pt dark rule follows each parameter row (17 pt pitch).
+const ROW_H: f32 = 16.0;
+/// The value column.
+const VALUE_X: f32 = 175.0;
+/// Parameter names at the top level.
+const NAME_X: f32 = 50.0;
+/// Rows stop short of the scroll bar's column.
+const GUTTER: f32 = 17.0;
+/// Indent per nested parameter group.
+const STEP: f32 = 14.0;
+
+/// One AE row: [`ROW_H`] tall, laid out left to right with no spacing from
+/// the panel's left edge (`left`), then the dark rule under it.
+fn ae_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui, f32) -> R) -> egui::InnerResponse<R> {
+    let left = ui.max_rect().left();
+    let right = ui.max_rect().right() - GUTTER;
+    let size = vec2(ui.available_width(), ROW_H);
+    let inner = ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.spacing_mut().interact_size.y = ROW_H;
+            ui.set_min_height(ROW_H);
+            add(ui, left)
+        },
+    );
+    let top = ui.cursor().top();
+    ui.painter().rect_filled(
+        Rect::from_min_max(pos2(left, top), pos2(right, top + 1.0)),
+        0.0,
+        color::SEPARATOR,
+    );
+    ui.add_space(1.0);
+    inner
+}
+
+use crate::common::goto;
 
 /// Draws the effects of `layer` at comp time `now`.
 #[allow(clippy::too_many_arguments)]
@@ -149,117 +187,139 @@ fn header(
     let name = super::instance_name(stage, effect);
     let session = common::session(cx.resources);
     let selected = session.lock().selected_effects.contains(effect);
-    ui.add_space(2.0);
-    // Selected effects are highlighted like AE's (their points show in the viewer).
-    let highlight = ui.painter().add(egui::Shape::Noop);
-    let row = ui.horizontal(|ui| {
-        ui.set_min_height(20.0);
-        let mut open = !state.collapsed.contains(effect.as_str());
-        if widgets::disclosure(ui, &mut open).clicked() {
-            if open {
-                state.collapsed.remove(effect.as_str());
-            } else {
-                state.collapsed.insert(effect.as_str().to_owned());
-            }
-        }
-        let mut on = enabled;
-        let fx = widgets::checkbox(ui, &mut on, "");
-        let (icon, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-        bae_ui::icons::paint(ui.painter(), icon, bae_ui::icons::Icon::Fx, color::ICON);
-        if fx.clicked() {
-            cx.invoke_with(
-                "effect.set_enabled",
-                json!({"effects": [effect], "enabled": !enabled}),
-            );
-        }
-        if let Some((_, buffer)) = state.rename.as_mut().filter(|(path, _)| path == effect) {
-            let (rect, _) =
-                ui.allocate_exact_size(vec2(ui.available_width().min(140.0), 18.0), Sense::hover());
-            if let Some(result) =
-                common::rename_field(ui, rect, buffer, ui.id().with(("effect-name", effect)))
-            {
-                if let Some(new_name) = result.filter(|s| !s.trim().is_empty() && s != &name) {
-                    cx.invoke_with(
-                        "attr.set",
-                        json!({"path":effect,"attr":"name","value":Value::String(new_name)}),
-                    );
-                }
-                state.rename = None;
-            }
+    // AE 26: a lighter band, no rule; selected effects are lighter still
+    // (their points show in the viewer).
+    let left = ui.max_rect().left();
+    let right = ui.max_rect().right() - GUTTER;
+    let top = ui.cursor().top();
+    ui.painter().rect_filled(
+        Rect::from_min_max(pos2(left, top), pos2(right, top + ROW_H + 1.0)),
+        0.0,
+        if selected {
+            color::ROW_SELECTED
         } else {
-            let title = ui.add(
-                egui::Label::new(
-                    egui::RichText::new(&name)
-                        .strong()
-                        .color(color::TEXT_STRONG),
-                )
-                .sense(Sense::click_and_drag()),
-            );
-            if title.clicked() {
-                let toggle = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-                let mut s = session.lock();
-                if !toggle {
-                    s.selected_effects = vec![effect.clone()];
-                } else if let Some(i) = s.selected_effects.iter().position(|e| e == effect) {
-                    s.selected_effects.remove(i);
+            color::ROW
+        },
+    );
+    let size = vec2(ui.available_width(), ROW_H + 1.0);
+    ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.spacing_mut().interact_size.y = ROW_H + 1.0;
+            ui.set_min_height(ROW_H + 1.0);
+            goto(ui, left + 3.0);
+            let mut open = !state.collapsed.contains(effect.as_str());
+            if widgets::disclosure(ui, &mut open).clicked() {
+                if open {
+                    state.collapsed.remove(effect.as_str());
                 } else {
-                    s.selected_effects.push(effect.clone());
+                    state.collapsed.insert(effect.as_str().to_owned());
                 }
             }
-            // Drag an effect header onto another one to reorder (AE): a line
-            // above the header it goes before.
-            crate::drag_feedback::source(
-                &title,
-                || crate::drag_feedback::Ghost::of(&title, 1),
-                || EffectMove(effect.clone()),
+            // The fx box is the effect's on/off switch (AE).
+            goto(ui, left + 17.0);
+            let (fx, resp) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::click());
+            let resp = resp.labeled_toggle(
+                egui::WidgetType::Checkbox,
+                &bae_ui::a11y::context(&[&name, tr("Effect")]),
+                enabled,
             );
-            if let Some(moved) = title.dnd_hover_payload::<EffectMove>()
-                && moved.0 != *effect
-            {
-                crate::drag_feedback::accept(ui.ctx());
-                ui.painter().hline(
-                    ui.max_rect().x_range(),
-                    title.rect.top() - 1.0,
-                    egui::Stroke::new(2.0, color::ACCENT),
+            ui.painter().rect_filled(fx, 2.0, color::FIELD);
+            if enabled {
+                let ink = if resp.hovered() {
+                    color::TEXT_STRONG
+                } else {
+                    color::ICON
+                };
+                bae_ui::icons::paint(ui.painter(), fx.shrink(1.0), bae_ui::icons::Icon::Fx, ink);
+            }
+            if resp.clicked() {
+                cx.invoke_with(
+                    "effect.set_enabled",
+                    json!({"effects": [effect], "enabled": !enabled}),
                 );
-                if title.dnd_release_payload::<EffectMove>().is_some() {
-                    cx.invoke_with(
-                        "effect.reorder",
-                        json!({"effects": [moved.0], "index": index}),
-                    );
+            }
+            goto(ui, left + 36.0);
+            let name_w = (left + VALUE_X - 6.0 - ui.cursor().left()).max(40.0);
+            if let Some((_, buffer)) = state.rename.as_mut().filter(|(path, _)| path == effect) {
+                let (rect, _) =
+                    ui.allocate_exact_size(vec2(name_w.min(140.0), ROW_H), Sense::hover());
+                if let Some(result) =
+                    common::rename_field(ui, rect, buffer, ui.id().with(("effect-name", effect)))
+                {
+                    if let Some(new_name) = result.filter(|s| !s.trim().is_empty() && s != &name) {
+                        cx.invoke_with(
+                            "attr.set",
+                            json!({"path":effect,"attr":"name","value":Value::String(new_name)}),
+                        );
+                    }
+                    state.rename = None;
+                }
+            } else {
+                let title = ui
+                    .allocate_ui_with_layout(
+                        vec2(name_w, ROW_H + 1.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(egui::RichText::new(&name).color(color::TEXT))
+                                    .truncate()
+                                    .selectable(false)
+                                    .sense(Sense::click_and_drag()),
+                            )
+                        },
+                    )
+                    .inner;
+                if title.clicked() {
+                    let toggle = ui.input(|i| i.modifiers.shift || i.modifiers.command);
+                    let mut s = session.lock();
+                    let mut effects = if toggle {
+                        s.selected_effects.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    if let Some(i) = effects.iter().position(|e| e == effect) {
+                        effects.remove(i);
+                    } else {
+                        effects.push(effect.clone());
+                    }
+                    // AE: the clicked effect is now the selection (Delete removes
+                    // it, not its layer).
+                    s.select_effects(effects);
+                }
+                // Drag an effect header onto another one to reorder (AE): a line
+                // above the header it goes before.
+                crate::drag_feedback::source(
+                    &title,
+                    || crate::drag_feedback::Ghost::of(&title, 1),
+                    || EffectMove(effect.clone()),
+                );
+                if let Some(moved) = title.dnd_hover_payload::<EffectMove>()
+                    && moved.0 != *effect
+                {
+                    crate::drag_feedback::accept(ui.ctx());
+                    ui.painter()
+                        .hline(left..=right, top, egui::Stroke::new(2.0, color::ACCENT));
+                    if title.dnd_release_payload::<EffectMove>().is_some() {
+                        cx.invoke_with(
+                            "effect.reorder",
+                            json!({"effects": [moved.0], "index": index}),
+                        );
+                    }
+                }
+                title.context_menu(|ui| effect_menu(ui, cx, effect, def, match_name, now));
+            }
+            // AE 26 shows only Reset, in the value column (About... is in the
+            // effect's context menu).
+            if def.is_some() {
+                goto(ui, left + VALUE_X);
+                if widgets::link(ui, tr("Reset")).clicked() {
+                    reset(cx, effect, now);
                 }
             }
-            title.context_menu(|ui| effect_menu(ui, cx, effect, now));
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let about = widgets::link(ui, tr("About..."));
-            egui::Popup::menu(&about).show(|ui| {
-                let shown = super::effect_name(match_name, def);
-                ui.label(egui::RichText::new(shown).strong());
-                ui.label(match_name);
-                let source = match def.and_then(|d| d.plugin.as_ref()) {
-                    Some(p) => format!("{} {}", p.id, p.version),
-                    None => tr("BAE built-in effect").to_owned(),
-                };
-                ui.label(source);
-            });
-            if def.is_some() && widgets::link(ui, tr("Reset")).clicked() {
-                reset(cx, effect, now);
-            }
-        });
-    });
-    let r = row.response.rect;
-    if selected {
-        let full = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), r.y_range());
-        ui.painter().set(
-            highlight,
-            egui::Shape::rect_filled(full, 0.0, color::ROW_SELECTED),
-        );
-    }
-    ui.painter().hline(
-        r.x_range(),
-        r.bottom() + 1.0,
-        egui::Stroke::new(1.0, color::DIVIDER),
+        },
     );
 }
 
@@ -309,8 +369,8 @@ fn params(
                 if hidden_from.is_none() && !param.flags.hidden {
                     let key = format!("{effect}#{}", param.id);
                     let mut open = !state.closed_groups.contains(&key);
-                    ui.horizontal(|ui| {
-                        ui.add_space(indent(depth));
+                    ae_row(ui, |ui, left| {
+                        goto(ui, left + 18.0 + STEP * depth.saturating_sub(1) as f32);
                         if widgets::disclosure(ui, &mut open).clicked() {
                             if open {
                                 state.closed_groups.remove(&key);
@@ -318,6 +378,7 @@ fn params(
                                 state.closed_groups.insert(key.clone());
                             }
                         }
+                        goto(ui, left + NAME_X + STEP * depth.saturating_sub(1) as f32);
                         ui.label(super::param_label(&def.match_name, param));
                     });
                     if !open {
@@ -412,10 +473,6 @@ fn params(
     }
 }
 
-fn indent(depth: usize) -> f32 {
-    8.0 + 14.0 * depth as f32
-}
-
 #[allow(clippy::too_many_arguments)]
 fn param_row(
     ui: &mut Ui,
@@ -450,10 +507,10 @@ fn param_row(
     let twirl = matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle);
     let mut edit = Edit::None;
     let expression = spec.expression.as_ref().is_some_and(|e| e.enabled);
-    let row = ui.horizontal(|ui| {
-        ui.set_min_height(20.0);
-        ui.add_space(indent(depth) - 16.0);
+    let row = ae_row(ui, |ui, left| {
+        let x = left + STEP * depth.saturating_sub(1) as f32;
         if twirl {
+            goto(ui, x + 18.0);
             let mut open = state.open_params.contains(&key);
             if widgets::disclosure(ui, &mut open).clicked() {
                 if open {
@@ -462,14 +519,13 @@ fn param_row(
                     state.open_params.remove(&key);
                 }
             }
-        } else {
-            ui.add_space(16.0);
         }
         // AE's layer and mask popups have no stopwatch.
         let animatable = param.kind.value_type().is_some()
             && !param.flags.cannot_animate
             && !matches!(param.kind, ParamKind::Layer | ParamKind::Path);
         if animatable {
+            goto(ui, x + 32.5);
             let mut on = spec.is_animated();
             if widgets::stopwatch_for(ui, &mut on, &label).clicked() {
                 let t = query::to_key_time(stage, effect, now);
@@ -478,35 +534,58 @@ fn param_row(
                     json!({"path": effect, "attr": attr, "animated": !spec.is_animated(), "time": t}),
                 );
             }
-        } else {
-            ui.add_space(18.0);
         }
-        let (r, _) = ui.allocate_exact_size(vec2(LABEL_WIDTH - indent(depth), 18.0), Sense::hover());
-        widgets::clipped_text(
-            ui.painter(),
-            pos2(r.left(), r.center().y),
-            &label,
-            theme::body(),
-            color::TEXT,
-            r.width(),
-        );
+        // AE: a checkbox's name is beside the box, its name column is empty.
+        goto(ui, x + NAME_X);
+        if !matches!(param.kind, ParamKind::Checkbox) {
+            let w = (left + VALUE_X - 4.0 - ui.cursor().left()).max(0.0);
+            let (r, _) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
+            widgets::clipped_text(
+                ui.painter(),
+                pos2(r.left(), r.center().y),
+                &label,
+                theme::body(),
+                color::TEXT,
+                r.width(),
+            );
+        }
+        goto(ui, left + VALUE_X);
         if def.match_name.starts_with("ADBE OCIO ") {
-            if param.id==1 && matches!(param.kind,ParamKind::Button){
-                let is_cdl=def.match_name=="ADBE OCIO CDL Transform";
-                let data_id=if is_cdl{6}else{5};
-                let stored=common::current_value(eval.get(cx.stage),stage,effect,&param_attr(data_id),now);
-                let filename=stored.as_ref().and_then(|v|match v{Value::Bytes(data)=>data.split(|b|*b==0).next().and_then(|s|std::str::from_utf8(s).ok()),_=>None});
-                if ui.button(filename.unwrap_or(tr("Open..."))).clicked(){
+            if param.id == 1 && matches!(param.kind, ParamKind::Button) {
+                let is_cdl = def.match_name == "ADBE OCIO CDL Transform";
+                let data_id = if is_cdl { 6 } else { 5 };
+                let stored = common::current_value(
+                    eval.get(cx.stage),
+                    stage,
+                    effect,
+                    &param_attr(data_id),
+                    now,
+                );
+                let filename = stored.as_ref().and_then(|v| match v {
+                    Value::Bytes(data) => data
+                        .split(|b| *b == 0)
+                        .next()
+                        .and_then(|s| std::str::from_utf8(s).ok()),
+                    _ => None,
+                });
+                if ui.button(filename.unwrap_or(tr("Open..."))).clicked() {
                     cx.invoke_with("motion.effect.open_color_file",json!({"path":effect,"time":query::to_key_time(stage,effect,now),"cdl":is_cdl}));
                 }
                 return;
             }
-            if param.name=="Reset Controls" {
-                if ui.button(tr("Reset")).clicked(){reset(cx,effect,now);}
+            if param.name == "Reset Controls" {
+                if ui.button(tr("Reset")).clicked() {
+                    reset(cx, effect, now);
+                }
                 return;
             }
-            if param.name=="Information"{
-                ui.label(if super::chinese(){"OCIO 配置"}else{"OCIO config"}).on_hover_text(std::env::var("OCIO").unwrap_or_else(|_|"BAE".to_owned()));
+            if param.name == "Information" {
+                ui.label(if super::chinese() {
+                    "OCIO 配置"
+                } else {
+                    "OCIO config"
+                })
+                .on_hover_text(std::env::var("OCIO").unwrap_or_else(|_| "BAE".to_owned()));
                 return;
             }
         }
@@ -516,14 +595,36 @@ fn param_row(
             ui.colored_label(color::TEXT_DISABLED, tr("Not available in BAE yet"));
         } else {
             ui.add_enabled_ui(!disabled, |ui| {
-                if let Some(channel_edit)=super::exr::control(ui,session,effect,&def.match_name,param.id,value.as_ref(),now) {
-                    edit=channel_edit;
+                if let Some(channel_edit) = super::exr::control(
+                    ui,
+                    session,
+                    effect,
+                    &def.match_name,
+                    param.id,
+                    value.as_ref(),
+                    now,
+                ) {
+                    edit = channel_edit;
                     return;
                 }
-                if def.match_name=="ADBE MESH WARP" && param.id==4 {
-                    let mut number=|id:u32|common::current_value(eval.get(cx.stage),stage,effect,&param_attr(id),now)
-                        .or_else(||def.param(id).and_then(|p|p.default.clone())).and_then(|v|v.as_f64()).unwrap_or(0.);
-                    edit=super::warp_grid::edit(ui,value.as_ref(),[number(2) as usize,number(1) as usize]);
+                if def.match_name == "ADBE MESH WARP" && param.id == 4 {
+                    let mut number = |id: u32| {
+                        common::current_value(
+                            eval.get(cx.stage),
+                            stage,
+                            effect,
+                            &param_attr(id),
+                            now,
+                        )
+                        .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(0.)
+                    };
+                    edit = super::warp_grid::edit(
+                        ui,
+                        value.as_ref(),
+                        [number(2) as usize, number(1) as usize],
+                    );
                     return;
                 }
                 edit = value_control(
@@ -562,8 +663,8 @@ fn param_row(
         crate::expr::link(cx, eval.get(cx.stage), &whip, effect, Some(&attr), now);
     }
     if twirl && state.open_params.contains(&key) {
-        ui.horizontal(|ui| {
-            ui.add_space(LABEL_WIDTH + 36.0);
+        ae_row(ui, |ui, left| {
+            goto(ui, left + VALUE_X);
             if let Some(e) = expanded_control(ui, param, value.as_ref()) {
                 edit = e;
             }
@@ -597,6 +698,62 @@ fn param_row(
         }
     }
     common::apply_edit(cx, session, effect, &attr, now, edit);
+}
+
+/// AE 26's effect popup: a dark well from the value column toward the panel's
+/// right, the choice clipped, a chevron; the list opens under it. Returns the
+/// 1-based option picked. AE's "(-" options are separators (still counted).
+fn popup_field(
+    ui: &mut Ui,
+    id: egui::Id,
+    label: &str,
+    text: &str,
+    options: &[String],
+    current: i64,
+) -> Option<i64> {
+    let right = ui.max_rect().right() - GUTTER - 5.0;
+    let width = (right - ui.cursor().left()).clamp(60.0, 200.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::click());
+    let resp = resp.labeled_value(egui::WidgetType::ComboBox, label, text);
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let ink = widgets::field_frame(p, rect, resp.hovered(), ui.is_enabled());
+        // AE cuts the choice off at the chevron (no ellipsis).
+        p.with_clip_rect(
+            rect.with_max_x(rect.right() - 22.0)
+                .intersect(ui.clip_rect()),
+        )
+        .text(
+            pos2(rect.left() + 7.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            theme::body(),
+            ink,
+        );
+        bae_ui::icons::paint(
+            p,
+            Rect::from_center_size(pos2(rect.right() - 11.0, rect.center().y), vec2(14.0, 14.0)),
+            bae_ui::icons::Icon::ChevronDown,
+            ink,
+        );
+    }
+    let mut chosen = None;
+    egui::Popup::menu(&resp)
+        .id(id.with("popup"))
+        .width(width)
+        .show(|ui| {
+            for (i, o) in options.iter().enumerate() {
+                let n = i as i64 + 1;
+                if o.starts_with("(-") {
+                    ui.separator();
+                    continue;
+                }
+                if ui.selectable_label(n == current, o).clicked() {
+                    chosen = Some(n);
+                }
+            }
+        });
+    chosen
 }
 
 /// The value column of one parameter (red when an expression drives it).
@@ -697,26 +854,12 @@ fn value_control(
                 .get(current as usize - 1)
                 .cloned()
                 .unwrap_or_default();
-            let mut chosen = None;
-            egui::ComboBox::from_id_salt(id)
-                .selected_text(if current == 2 {
-                    filename.as_deref().unwrap_or(&shown)
-                } else {
-                    &shown
-                })
-                .show_ui(ui, |ui| {
-                    for (i, o) in options.iter().enumerate() {
-                        let n = i as i64 + 1;
-                        // AE's "(-" entries are separators (their index still counts).
-                        if o.starts_with("(-") {
-                            ui.separator();
-                            continue;
-                        }
-                        if ui.selectable_label(n == current, o).clicked() {
-                            chosen = Some(n);
-                        }
-                    }
-                });
+            let text = if current == 2 {
+                filename.as_deref().unwrap_or(&shown)
+            } else {
+                &shown
+            };
+            let chosen = popup_field(ui, id, label, text, &options, current);
             if let Some(slot) = lut {
                 let needs_file = current > 4 || current == 2 && filename.is_none();
                 if needs_file {
@@ -1005,11 +1148,27 @@ fn hot_number(
 }
 
 /// Context actions shared by the effect header and the flowchart effect icon.
-pub(crate) fn effect_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, effect: &PrimPath, now: Time) {
+fn effect_menu(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    effect: &PrimPath,
+    def: Option<&EffectDef>,
+    match_name: &str,
+    now: Time,
+) {
     if ui.button(tr("Reset")).clicked() {
         reset(cx, effect, now);
         ui.close();
     }
+    widgets::menu_button(ui, tr("About..."), |ui| {
+        ui.label(egui::RichText::new(super::effect_name(match_name, def)).strong());
+        ui.label(match_name);
+        let source = match def.and_then(|d| d.plugin.as_ref()) {
+            Some(p) => format!("{} {}", p.id, p.version),
+            None => tr("BAE built-in effect").to_owned(),
+        };
+        ui.label(source);
+    });
     if ui.button(tr("Duplicate")).clicked() {
         cx.invoke_with("effect.duplicate", json!({"effects": [effect]}));
         ui.close();

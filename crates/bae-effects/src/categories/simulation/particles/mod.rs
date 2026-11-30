@@ -409,6 +409,25 @@ impl TargetEffect for Simulation {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
+        // Wave World, Caustics and Scatter work on the render grid already;
+        // the others were written for full resolution: run on the texels.
+        if matches!(self.kind, Kind::Wave | Kind::Caustics | Kind::Scatter) {
+            return self.encode_texels(target, params, input, roi);
+        }
+        crate::target::in_texel_space(target, input, roi, |target, input, roi| {
+            self.encode_texels(target, params, input, roi)
+        })
+    }
+}
+
+impl Simulation {
+    fn encode_texels(
+        &self,
+        target: &mut dyn EffectTarget,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
         if roi.is_empty() {
             return Ok(input.clone());
         }

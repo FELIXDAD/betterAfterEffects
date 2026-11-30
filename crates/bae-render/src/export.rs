@@ -505,16 +505,11 @@ impl ExportReadback {
     pub fn wait_next_mapped(&mut self) -> Option<Result<MappedFrame, RenderError>> {
         let item = self.in_flight.pop_front()?;
         let started = Instant::now();
-        while item.mapped.lock().is_none() {
-            if let Some(info) = self.gpu.lost_info() {
-                return Some(Err(GpuError::DeviceLost(info).into()));
-            }
-            if let Err(error) = self.gpu.device().poll(wgpu::PollType::Wait {
-                submission_index: Some(item.submission.clone()),
-                timeout: None,
-            }) {
-                return Some(Err(GpuError::from(error).into()));
-            }
+        // Not `poll(Wait)`: that holds the device lock the UI's presents need
+        // for the whole frame (see `GpuContext::wait_until`).
+        let _ = &item.submission;
+        if let Err(error) = self.gpu.wait_until(|| item.mapped.lock().is_some()) {
+            return Some(Err(error.into()));
         }
         Some(self.mapped(item, started.elapsed()))
     }

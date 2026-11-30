@@ -398,11 +398,14 @@ fn no_failures(h: &Ui, step: &str) {
     assert!(failed.is_empty(), "{step}: {failed:?}");
 }
 
+/// Edit ▸ Deselect All.
 fn deselect(h: &Ui) {
     let s = h.state().session();
     let mut s = s.lock();
     s.selected_layers.clear();
     s.selected_keys.clear();
+    s.selected_groups.clear();
+    s.selected_props.clear();
 }
 
 /// Undo then redo: the last action is one undo step.
@@ -521,9 +524,12 @@ fn viewer_tools_create_shapes_masks_paths_and_text() {
     );
     no_failures(&h, "pen shape");
 
-    // Type tool (Cmd+T): click, type (with an IME composition), commit.
-    key(&mut h, Modifiers::COMMAND, Key::T);
+    // Type tool (Cmd+T): click, type (with an IME composition), commit. The
+    // Pen's path is still selected, where Cmd+T is Free Transform Points
+    // (AE): deselect first.
     deselect(&h);
+    settle(&mut h);
+    key(&mut h, Modifiers::COMMAND, Key::T);
     let n = layers(&h);
     click_at(&mut h, at(0.5, 0.8));
     type_text(&mut h, "Hi ");

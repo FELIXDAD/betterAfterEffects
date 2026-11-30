@@ -38,6 +38,8 @@ fn composition_and_timeline_tabs_follow_the_item_label() {
                 && r.rect.right() <= text.left() && r.rect.right() >= text.left()-36.0)
         })
     };
+    // AE 26 draws the tab rows flat (measured #1d1d1d top to bottom), even
+    // with Use Gradients on.
     let gradient = |h: &Ui| {
         let title = find_text(h, "Composition Tab colors").unwrap();
         h.output().shapes.iter().any(|s| {
@@ -46,7 +48,7 @@ fn composition_and_timeline_tabs_follow_the_item_label() {
             && m.vertices[0].color != m.vertices[2].color)
         })
     };
-    assert!(gradient(&h));
+    assert!(!gradient(&h));
     for name in ["Composition Tab colors", "Timeline Tab colors"] {
         assert!(shows_swatch(&h, name), "missing label on {name}");
     }

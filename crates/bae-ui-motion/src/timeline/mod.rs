@@ -72,8 +72,9 @@ const FRAME_INTERPOLATOR_ID: &str = "bae.render/frame-interpolator";
 /// Row height and switch cell width: AE 26's (17 and about 15 points).
 const ROW_H: f32 = 17.0;
 const TABS_H: f32 = 22.0;
-const HEAD_H: f32 = 34.0;
-const COLS_H: f32 = 20.0;
+/// AE 26: a 31 pt header over a 1 pt line, 18 pt column titles over a line.
+const HEAD_H: f32 = 32.0;
+const COLS_H: f32 = 19.0;
 const FOOT_H: f32 = 22.0;
 /// The shortest the Timeline lays out: tabs, header, column titles, footer and
 /// three rows; a shorter panel scrolls.
@@ -989,8 +990,12 @@ impl Panel for TimelinePanel {
             Some(info) => {
                 common::related_tab(cx, "Timeline", &info.path, &info.name).shown_as(&info.name)
             }
-            None => TabInfo::new(tr("Timeline")),
+            // AE: "(none)" without a composition.
+            None => TabInfo::new(format!("{} {}", tr("Timeline"), tr("(none)")))
+                .shown_as(tr("(none)")),
         }
+        // A viewer: the close button always shows and it scales with the window.
+        .viewer()
         .close_submenu()
     }
 
@@ -1344,6 +1349,7 @@ impl TimelinePanel {
                 s.selected_layers.clear();
                 s.selected_props.clear();
                 s.selected_groups.clear();
+                s.selected_effects.clear();
             }
             // Right-click on empty space: AE 26's comp menu (New ▸, Composition
             // Settings, Preview ▸ …).
@@ -1495,6 +1501,7 @@ impl TimelinePanel {
                 s.selected_layers.clear();
                 s.selected_props.clear();
                 s.selected_groups.clear();
+                s.selected_effects.clear();
             }
             let mut chosen = None;
             crate::common::context_menu(&bg, &mut |ui| {
@@ -1673,6 +1680,7 @@ fn select_layer(session: &SharedSession, stage: &Stage, layer: &PrimPath, mods: 
         s.selected_keys.clear();
         s.selected_props.clear();
         s.selected_groups.clear();
+        s.selected_effects.clear();
     }
 }
 

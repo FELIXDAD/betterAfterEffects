@@ -16,7 +16,7 @@ pub mod manager;
 mod pinyin;
 mod warp_grid;
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 use bae_app::{Registry, Resources};
 use bae_effects::EffectInfo;
@@ -229,9 +229,6 @@ impl EffectDrag {
     }
 }
 
-/// The match name of the last applied effect (Effect ▸ Last Effect).
-static LAST: Mutex<Option<String>> = Mutex::new(None);
-
 /// The layers of `layers` that can take an effect (AE: not lights or
 /// cameras; audio layers only audio effects), and whether a light or camera
 /// was left out.
@@ -301,7 +298,7 @@ pub(crate) fn apply(cx: &mut PanelContext<'_>, layers: &[PrimPath], match_name: 
         bae_ui::action::ids::OPEN_PANEL,
         json!({"id": "effect_controls"}),
     );
-    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(match_name.to_owned());
+    common::session(cx.resources).lock().last_effect = Some(match_name.to_owned());
 }
 
 /// The selected layers of the active composition.
@@ -356,7 +353,7 @@ impl ActionHandler for EffectActions {
                 true
             }
             LAST_EFFECT => {
-                let last = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let last = common::session(cx.resources).lock().last_effect.clone();
                 if let Some(m) = last {
                     apply(cx, &layers, &m);
                 }
@@ -382,7 +379,7 @@ fn has_layers(cx: &bae_ui::menu::MenuContext<'_>) -> bool {
 
 /// Enabled check of Effect ▸ Last Effect.
 pub(crate) fn last_effect_enabled(cx: &bae_ui::menu::MenuContext<'_>) -> bool {
-    LAST.lock().unwrap_or_else(|e| e.into_inner()).is_some() && has_layers(cx)
+    common::session(cx.resources).lock().last_effect.is_some() && has_layers(cx)
 }
 
 /// Enabled check of Effect ▸ Remove All: selected layers with effects.

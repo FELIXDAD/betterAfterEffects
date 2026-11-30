@@ -193,6 +193,47 @@ pub(crate) struct Timing<'a> {
     pub cpu: bool,
     /// GPU timestamps per node, when the device supports them.
     pub gpu: Option<&'a mut crate::gpu_timer::GpuTimer>,
+    /// Worker renders: submit in slices of a few milliseconds (see [`Slicer`]).
+    pub slices: Option<&'a mut Slicer>,
+}
+
+/// Splits a worker's frame into GPU submissions of a few milliseconds and
+/// waits for each before encoding on: one queue serves the renderer and the
+/// UI, so a heavy frame submitted at once (50–100 ms with many effects) held
+/// every UI frame behind it. Between slices the queue is empty and the UI's
+/// frame runs. The node count per slice adapts to the measured time.
+#[derive(Debug)]
+pub struct Slicer {
+    budget: f64,
+    since: usize,
+}
+
+impl Default for Slicer {
+    fn default() -> Self {
+        Self {
+            budget: 4.0,
+            since: 0,
+        }
+    }
+}
+
+impl Slicer {
+    /// One more node encoded; whether to submit now.
+    fn tick(&mut self) -> bool {
+        self.since += 1;
+        self.since as f64 >= self.budget
+    }
+
+    /// A slice took `took` to run on the GPU.
+    fn ran(&mut self, took: std::time::Duration) {
+        self.since = 0;
+        let ms = took.as_secs_f64() * 1000.0;
+        if ms < 3.0 {
+            self.budget = (self.budget * 1.5).min(512.0);
+        } else if ms > 8.0 {
+            self.budget = (self.budget * 0.5).max(1.0);
+        }
+    }
 }
 
 /// Executes `graph` and submits it once. Returns the output node's image,
@@ -215,6 +256,7 @@ pub(crate) fn execute(
 ) -> Result<Executed, RenderError> {
     let timed = timing.cpu;
     let mut gpu_timer = timing.gpu;
+    let mut slices = timing.slices;
     let gpu_timed = gpu_timer
         .as_deref_mut()
         .is_some_and(|t| t.begin(graph.nodes.len()));
@@ -733,6 +775,22 @@ pub(crate) fn execute(
             image.content_key = Some(identity.finish());
         }
         outputs[index] = Some(image);
+        // A worker render hands the GPU to the UI between slices.
+        if let Some(slicer) = slices.as_deref_mut()
+            && index + 1 < graph.nodes.len()
+            && slicer.tick()
+        {
+            let done = std::mem::replace(
+                &mut encoder,
+                device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("bae-render.frame"),
+                }),
+            );
+            gpu.queue().submit([done.finish()]);
+            let waiting = std::time::Instant::now();
+            gpu.wait_idle()?;
+            slicer.ran(waiting.elapsed());
+        }
         if let Some(started) = started {
             node_times.push(started.elapsed());
         }

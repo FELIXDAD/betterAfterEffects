@@ -215,7 +215,7 @@ pub(crate) fn property_menu(
                 if let Some(layer) = crate::effects::layer_of(path) {
                     let mut s = session.lock();
                     s.selected_layers = vec![layer];
-                    s.selected_effects = vec![path.clone()];
+                    s.select_effects(vec![path.clone()]);
                 }
                 cx.open_panel("effect_controls");
             }

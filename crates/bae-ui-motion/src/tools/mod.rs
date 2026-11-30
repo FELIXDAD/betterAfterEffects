@@ -1399,6 +1399,8 @@ impl ActionHandler for ToolActions {
 /// Chinese names of the tools and tool options (`docs/glossary.md`; names marked
 /// 待核 in the PR are best effort until R1 checks AE 26's Chinese UI).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    // AE 26 zh_CN $$$/AE/Tool_Palette/LStr/0119: the 3D gizmo mode.
+    ("Universal", "通用"),
     // The shape tools' Add menu (AE's ShapeLayer/AddMenu).
     ("Add Shape Item", "添加形状项"),
     ("Group (empty)", "组（空）"),
