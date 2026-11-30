@@ -44,6 +44,8 @@ pub mod color {
     pub const ACCENT_HOVER: Color32 = rgb(0x7d, 0xae, 0xf3);
     /// 1pt border of the focused panel frame.
     pub const FOCUS: Color32 = rgb(0x40, 0x96, 0xf3);
+    /// AE's frame count under the Timeline's current time.
+    pub const ACCENT_DARK: Color32 = rgb(0x1a, 0x66, 0xc0);
     /// Gray rule under hot text fields in the Properties panel.
     pub const UNDERLINE: Color32 = rgb(0x6a, 0x6a, 0x6a);
     /// Keyframe navigator diamond when the playhead is not on a key.

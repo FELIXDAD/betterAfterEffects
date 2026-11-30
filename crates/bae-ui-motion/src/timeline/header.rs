@@ -148,23 +148,30 @@ impl TimelinePanel {
         } else {
             (tc_text, frames)
         };
-        let tc = Rect::from_min_size(head.min + vec2(8.0, 2.0), vec2(120.0, head.height() - 4.0));
+        // AE 26: the time in blue, 15 pt, the frames under it in dark blue.
+        let tc = Rect::from_min_size(head.min + vec2(13.0, 0.0), vec2(84.0, head.height() - 1.0));
         p.text(
-            pos2(tc.left(), tc.center().y - if show_both { 4.0 } else { 0.0 }),
+            pos2(tc.left(), head.top() + if show_both { 7.5 } else { 15.0 }),
             Align2::LEFT_CENTER,
             &primary,
-            theme::font(17.0),
+            theme::font(15.0),
             color::ACCENT,
         );
         if show_both {
             p.text(
-                pos2(tc.left(), tc.bottom() - 4.0),
+                pos2(tc.left() - 2.0, head.top() + 22.0),
                 Align2::LEFT_CENTER,
                 format!("{alternate} ({:.2} fps)", info.frame_rate.as_f64()),
                 theme::small(),
-                color::TEXT_DIM,
+                color::ACCENT_DARK,
             );
         }
+        // The line under the header.
+        p.hline(
+            head.x_range(),
+            head.bottom() - 0.5,
+            Stroke::new(1.0, color::SEPARATOR),
+        );
         let tresp = ui
             .interact(tc, ui.id().with("cti_scrub"), Sense::drag())
             .labeled_value(egui::WidgetType::DragValue, tr("Current Time"), &primary);
@@ -180,22 +187,21 @@ impl TimelinePanel {
             }
         }
 
-        // Search field, between the current time and the comp switches.
-        let left = tc.right() + 12.0;
-        let right = (left + 170.0).min(head.left() + cols.end - 140.0);
+        // Search field, between the current time and the comp switches
+        // (AE 26: from 100 pt to 374 pt, 18 pt high).
+        let left = head.left() + 100.0;
+        let right = (head.left() + 374.0).min(head.left() + cols.viewport - 6.5 * 24.0);
         if right - left > 60.0 {
             self.search_ui(
                 ui,
-                Rect::from_min_max(
-                    pos2(left, head.center().y - 10.0),
-                    pos2(right, head.center().y + 10.0),
-                ),
+                Rect::from_min_max(pos2(left, head.top() + 4.0), pos2(right, head.top() + 22.0)),
             );
         }
 
-        // Graph Editor switch (AE's comp button; Shift+F3).
+        // Graph Editor switch (AE's comp button; Shift+F3), 21.5 pt left of
+        // the time ruler; the other switches 24 pt apart.
         let ge = Rect::from_center_size(
-            pos2(head.left() + cols.viewport - 14.0, head.center().y),
+            pos2(head.left() + cols.viewport - 21.5, head.top() + 13.0),
             vec2(20.0, 20.0),
         );
         let gresp = ui.interact(ge, ui.id().with("graph_editor_switch"), Sense::click());
@@ -210,24 +216,26 @@ impl TimelinePanel {
         }
         icons::paint(
             ui.painter(),
-            ge.shrink(3.0),
+            ge.shrink(2.0),
             Icon::GraphEditor,
             if on {
                 color::ACCENT
             } else if gresp.hovered() {
-                color::ICON
+                color::TEXT_STRONG
             } else {
-                color::ICON_DIM
+                color::ICON
             },
         );
         gresp.on_hover_text(tr("Graph Editor"));
 
-        let flow = ge.translate(vec2(-5.0 * 26.0, 0.0));
+        // AE's order: Draft 3D, the Mini-Flowchart, Hide Shy Layers, Frame
+        // Blending, Motion Blur, Graph Editor.
+        let flow = ge.translate(vec2(-4.0 * 24.0, 0.0));
         let title = tr("Composition Mini-Flowchart");
         let button = ui
             .interact(flow, ui.id().with("mini_flow"), Sense::click())
             .labeled(egui::WidgetType::Button, title);
-        icons::paint(&p, flow.shrink(3.0), Icon::MiniFlowchart, color::ICON);
+        icons::paint(&p, flow.shrink(2.0), Icon::MiniFlowchart, color::ICON);
         if button.on_hover_text(title).clicked() {
             cx.invoke(ids::MINI_FLOW);
         }
@@ -258,7 +266,7 @@ impl TimelinePanel {
             ),
             (
                 "draft_3d",
-                Icon::Cube,
+                Icon::FastPreview,
                 "Draft 3D",
                 "Turn fast 3D previews on or off",
                 false,
@@ -267,7 +275,9 @@ impl TimelinePanel {
         .into_iter()
         .enumerate()
         {
-            let r = ge.translate(vec2(-26.0 * (i as f32 + 1.0), 0.0));
+            // Draft 3D sits left of the Mini-Flowchart.
+            let slot = if i == 3 { 5.0 } else { i as f32 + 1.0 };
+            let r = ge.translate(vec2(-24.0 * slot, 0.0));
             let on = enabled && bool_attr(cx.stage, &info.path, attr);
             let mut cell = ui.new_child(
                 egui::UiBuilder::new()
@@ -284,15 +294,15 @@ impl TimelinePanel {
                 ui.painter().rect_filled(r, 2.0, color::BUTTON_ON);
             }
             let c = if !enabled {
-                color::TEXT_DISABLED
+                color::ICON_DIM
             } else if on {
                 color::ACCENT
             } else if resp.hovered() {
-                color::ICON
+                color::TEXT_STRONG
             } else {
-                color::ICON_DIM
+                color::ICON
             };
-            icons::paint(ui.painter(), r.shrink(3.0), icon, c);
+            icons::paint(ui.painter(), r.shrink(2.0), icon, c);
             if enabled && resp.clicked() {
                 cx.invoke_with(
                     "attr.set",
@@ -328,15 +338,15 @@ impl TimelinePanel {
                     vec2(12.0, 12.0),
                 ),
                 icon,
-                color::ICON_DIM,
+                color::ICON,
             );
         }
         if cols.visible(Column::Label) {
             icons::paint(
                 p,
-                Rect::from_center_size(pos2(l + cols.x(Column::Label) + 7.0, cy), vec2(12.0, 12.0)),
+                Rect::from_center_size(pos2(l + cols.x(Column::Label) + 7.0, cy), vec2(13.0, 13.0)),
                 Icon::Tag,
-                color::ICON_DIM,
+                color::ICON,
             );
         }
         if cols.visible(Column::Index) {

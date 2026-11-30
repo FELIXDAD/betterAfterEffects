@@ -72,8 +72,9 @@ const FRAME_INTERPOLATOR_ID: &str = "bae.render/frame-interpolator";
 /// Row height and switch cell width: AE 26's (17 and about 15 points).
 const ROW_H: f32 = 17.0;
 const TABS_H: f32 = 22.0;
-const HEAD_H: f32 = 34.0;
-const COLS_H: f32 = 20.0;
+/// AE 26: a 31 pt header over a 1 pt line, 18 pt column titles over a line.
+const HEAD_H: f32 = 32.0;
+const COLS_H: f32 = 19.0;
 const FOOT_H: f32 = 22.0;
 /// The shortest the Timeline lays out: tabs, header, column titles, footer and
 /// three rows; a shorter panel scrolls.

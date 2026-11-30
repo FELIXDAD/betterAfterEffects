@@ -854,8 +854,19 @@ impl Workbench {
             }
             self.toolbars_loaded.push(keymap_id.to_owned());
         }
+        // AE 26: a grip at the far left, the first tool centered 24 pt in.
+        let grip_x = toolbar.left() + 6.0;
+        let mut y = toolbar.top() + 12.0;
+        while y < toolbar.bottom() - 12.0 {
+            ui.painter().rect_filled(
+                Rect::from_min_size(pos2(grip_x, y), vec2(1.0, 1.0)),
+                0.0,
+                color::DIVIDER,
+            );
+            y += 2.0;
+        }
         let area = Rect::from_min_max(
-            toolbar.min + vec2(20.0, 4.0),
+            toolbar.min + vec2(12.0, 4.0),
             pos2(right - 8.0, toolbar.bottom() - 4.0),
         );
         let mut row = ui.new_child(
