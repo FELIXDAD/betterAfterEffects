@@ -247,6 +247,11 @@ fn menus_show_the_ae_shortcuts() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// Child processes [`every_enabled_menu_item_does_something`] splits the menu
+/// items over, side by side: each item needs a fresh project, and one process
+/// for several hundred items outgrew the child time limit on CI.
+const MENU_SHARDS: usize = 4;
+
 /// Every enabled menu item, run on its own in a fresh project with a comp,
 /// layers, a selection and keyframes: none may be clickable yet unhandled
 /// (the document answers "unknown"), and none may panic.
@@ -254,16 +259,29 @@ fn menus_show_the_ae_shortcuts() {
 fn every_enabled_menu_item_does_something() {
     // Last Effect remembers effects applied across projects in the same process.
     // Start this fresh-launch menu check without another test's effect history.
-    if !in_child(
-        "acceptance::release_001::every_enabled_menu_item_does_something",
-        &[],
-    ) {
+    const TEST: &str = "acceptance::release_001::every_enabled_menu_item_does_something";
+    if std::env::var_os("BAE_ACC_CHILD").is_none() {
+        std::thread::scope(|s| {
+            for shard in 0..MENU_SHARDS {
+                s.spawn(move || {
+                    let shard = shard.to_string();
+                    in_child(TEST, &[("BAE_MENU_SHARD", &shard)])
+                });
+            }
+        });
         return;
     }
+    // A child started without a shard (by hand) runs every item.
+    let shard: Option<usize> = std::env::var("BAE_MENU_SHARD")
+        .ok()
+        .and_then(|s| s.parse().ok());
     let items = rich().state().menu_items();
     let mut problems = Vec::new();
     let mut ran = 0;
-    for item in items.iter().filter(|i| i.enabled) {
+    for (i, item) in items.iter().filter(|i| i.enabled).enumerate() {
+        if shard.is_some_and(|s| i % MENU_SHARDS != s) {
+            continue;
+        }
         // Quit and the native app menu items (AppKit handles Services, Hide,
         // Show All) are covered by their own tests.
         if item.invocation.id.starts_with("app.") && item.invocation.id != "app.settings" {
@@ -286,7 +304,10 @@ fn every_enabled_menu_item_does_something() {
             }
         }
     }
-    println!("enabled menu items run: {ran} of {}", items.len());
+    println!(
+        "enabled menu items run in shard {shard:?}: {ran} of {}",
+        items.len()
+    );
     // The layer has no effects: the Effect menu greys what needs one (Last
     // Effect, Remove All). The effects of each category apply to the selected
     // layer, Effect Controls opens the panel and Manage Effects… its window,
