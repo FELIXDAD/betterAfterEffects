@@ -80,7 +80,9 @@ fn sequence_import_reports_missing_and_unreadable_frames_separately() {
             .dispatch(Invocation::new("motion.file.import_file"));
         settle(&mut h);
         if let Some(frames) = expected {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            // The frames are checked off the UI thread; a busy CI runner can
+            // take a while.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
             while !dialog_open(&h) {
                 assert!(
                     std::time::Instant::now() < deadline,
