@@ -566,10 +566,16 @@ pub(super) fn frame(
             Press::Layer(h) => {
                 s.selected_layers = vec![h];
                 s.selected_keys.clear();
+                s.selected_props.clear();
+                s.selected_groups.clear();
+                s.selected_effects.clear();
             }
             Press::Empty if !shift => {
                 s.selected_layers.clear();
                 s.selected_keys.clear();
+                s.selected_props.clear();
+                s.selected_groups.clear();
+                s.selected_effects.clear();
             }
             _ => {}
         }

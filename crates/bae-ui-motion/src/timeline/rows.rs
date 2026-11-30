@@ -649,6 +649,7 @@ impl TimelinePanel {
                         s.selected_keys.clear();
                     }
                     s.selected_layers = vec![layer.clone()];
+                    s.sync_effects_from_groups();
                 }
                 ui.painter().text(
                     pos2(x + 14.0, cy),
@@ -936,6 +937,7 @@ impl TimelinePanel {
             } else {
                 s.selected_props = vec![id_pair.clone()];
                 s.selected_groups.clear();
+                s.selected_effects.clear();
                 s.selected_keys = keys;
                 s.selected_layers = vec![layer.clone()];
             }

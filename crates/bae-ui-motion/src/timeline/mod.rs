@@ -1344,6 +1344,7 @@ impl TimelinePanel {
                 s.selected_layers.clear();
                 s.selected_props.clear();
                 s.selected_groups.clear();
+                s.selected_effects.clear();
             }
             // Right-click on empty space: AE 26's comp menu (New ▸, Composition
             // Settings, Preview ▸ …).
@@ -1495,6 +1496,7 @@ impl TimelinePanel {
                 s.selected_layers.clear();
                 s.selected_props.clear();
                 s.selected_groups.clear();
+                s.selected_effects.clear();
             }
             let mut chosen = None;
             crate::common::context_menu(&bg, &mut |ui| {
@@ -1673,6 +1675,7 @@ fn select_layer(session: &SharedSession, stage: &Stage, layer: &PrimPath, mods: 
         s.selected_keys.clear();
         s.selected_props.clear();
         s.selected_groups.clear();
+        s.selected_effects.clear();
     }
 }
 

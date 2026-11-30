@@ -810,3 +810,41 @@ fn effects_skip_lights_and_cameras() {
         Some(json!([solid]))
     );
 }
+
+#[test]
+fn delete_removes_the_effect_selected_in_effect_controls() {
+    // AE: with an effect selected (its layer too), Edit > Clear removes the
+    // effect, not the layer.
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    for _ in 0..2 {
+        fx.run(
+            "effect.apply",
+            json!({"layers": [layer], "match_name": "ADBE Tint"}),
+        );
+    }
+    let effects = bae_motion::effect::effects_of(&fx.stage, &layer);
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().select_effects(vec![effects[0].clone()]);
+    assert_eq!(session.lock().selected_layers, [layer.clone()]);
+    let mut requests = PanelRequests::default();
+    {
+        let id = PanelId::new("effect_controls");
+        let mut cx = PanelContext::new(
+            &id,
+            "Effect Controls",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        let delete = Invocation::new(crate::actions::ids::DELETE);
+        assert!(crate::actions::handle(&delete, &mut cx, &session));
+    }
+    fx.exec_all(requests);
+    assert!(fx.stage.has_prim(&layer));
+    assert_eq!(
+        bae_motion::effect::effects_of(&fx.stage, &layer),
+        [effects[1].clone()]
+    );
+}

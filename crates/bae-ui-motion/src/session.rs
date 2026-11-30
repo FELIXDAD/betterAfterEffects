@@ -764,6 +764,40 @@ impl bae_gpu::WarmUp for SharedSession {
 const PENDING_FRAMES: u32 = 30;
 
 impl Session {
+    /// Select effects the way AE does from Effect Controls, the Flowchart or
+    /// Reveal in Effect Controls: the effects (not their layers) become what
+    /// Clear, Copy and Duplicate act on. Their Timeline rows are selected with
+    /// them, their layers stay selected, keyframes and properties are not.
+    pub(crate) fn select_effects(&mut self, effects: Vec<PrimPath>) {
+        let mut layers: Vec<PrimPath> = Vec::new();
+        self.selected_groups.clear();
+        for e in &effects {
+            if let Some(l) = bae_motion::effect::layer_of_effect(e) {
+                self.selected_groups.push(format!("{l}#{e}"));
+                if !layers.contains(&l) {
+                    layers.push(l);
+                }
+            }
+        }
+        if !layers.is_empty() {
+            self.selected_layers = layers;
+        }
+        self.selected_keys.clear();
+        self.selected_props.clear();
+        self.selected_effects = effects;
+    }
+
+    /// Effect Controls highlights the effects among the selected Timeline
+    /// group rows (AE keeps both panels on one selection).
+    pub(crate) fn sync_effects_from_groups(&mut self) {
+        self.selected_effects = self
+            .selected_groups
+            .iter()
+            .filter_map(|g| group_prim(g))
+            .filter(|p| bae_motion::effect::layer_of_effect(p).is_some())
+            .collect();
+    }
+
     /// Cached preview spans displayed on the timeline for this composition revision.
     pub fn cached_frames(&self, comp: &PrimPath, revision: u64) -> &[TimeRange] {
         match &self.cached_preview {

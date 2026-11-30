@@ -198,13 +198,19 @@ fn header(
             if title.clicked() {
                 let toggle = ui.input(|i| i.modifiers.shift || i.modifiers.command);
                 let mut s = session.lock();
-                if !toggle {
-                    s.selected_effects = vec![effect.clone()];
-                } else if let Some(i) = s.selected_effects.iter().position(|e| e == effect) {
-                    s.selected_effects.remove(i);
+                let mut effects = if toggle {
+                    s.selected_effects.clone()
                 } else {
-                    s.selected_effects.push(effect.clone());
+                    Vec::new()
+                };
+                if let Some(i) = effects.iter().position(|e| e == effect) {
+                    effects.remove(i);
+                } else {
+                    effects.push(effect.clone());
                 }
+                // AE: the clicked effect is now the selection (Delete removes
+                // it, not its layer).
+                s.select_effects(effects);
             }
             // Drag an effect header onto another one to reorder (AE): a line
             // above the header it goes before.
