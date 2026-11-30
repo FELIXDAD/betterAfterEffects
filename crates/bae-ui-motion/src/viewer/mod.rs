@@ -1704,10 +1704,17 @@ impl Panel for CompositionViewer {
             if self.prefs.show_precomp_bounds {
                 overlay::precomp_bounds(&painter, l, &view, &outer, false, c);
             }
+            // A selected shape group shows its own box and anchor instead.
+            let group_shown = self
+                .select
+                .group
+                .as_ref()
+                .is_some_and(|g| g.as_str().starts_with(&format!("{}/", l.path)));
             // AE 26: no box line, eight solid 8 pt handles with a 1 pt
             // shadow to the lower right; none while points are edited.
             if let Some(q) = render::bounds_quad(l, &view, &outer)
                 && !points_edited
+                && !group_shown
             {
                 for i in (0..4).filter(|_| controls.handles) {
                     let mid = q[i] + (q[(i + 1) % 4] - q[i]) / 2.0;
@@ -1725,7 +1732,7 @@ impl Panel for CompositionViewer {
                     }
                 }
             }
-            if points_edited {
+            if points_edited || group_shown {
                 continue;
             }
             let a = l.world_matrix.transform_point3(l.transform.anchor_point);

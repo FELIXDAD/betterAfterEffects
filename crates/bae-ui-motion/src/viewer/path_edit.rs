@@ -306,7 +306,7 @@ pub(super) fn paint_dots(painter: &Painter, view: &View, paths: &[EditablePath])
     for p in paths {
         for i in 0..p.path.vertices.len() {
             let c = p.screen(view, i);
-            painter.circle_filled(c, 2.5, p.color);
+            painter.circle_filled(c, 3.0, p.color);
             if i == 0 {
                 painter.circle_stroke(c, 5.0, Stroke::new(1.0, p.color));
             }

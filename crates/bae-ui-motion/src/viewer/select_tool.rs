@@ -1118,12 +1118,13 @@ pub(super) fn frame(
         .as_ref()
         .map(|d| d.prim())
         .or(state.free.as_ref().map(|f| &f.prim));
+    // AE strokes them about 1.5 pt wide.
     for p in shape_paths.iter().filter(|p| Some(&p.prim) != moving) {
         painter.extend(overlay::path_shapes(
             &p.path,
             &p.to_comp,
             view,
-            egui::Stroke::new(1.0, p.color),
+            egui::Stroke::new(1.5, p.color),
         ));
     }
     let mut shown = paths.clone();
@@ -1151,7 +1152,14 @@ pub(super) fn frame(
     path_edit::paint(painter, view, &points, &state.vertices);
     path_edit::paint_dots(painter, view, &dots);
     if let Some((layer, q)) = group_quad(state) {
-        group_edit::paint(painter, &q, view, label_color(stage, &layer));
+        let c = label_color(stage, &layer);
+        group_edit::paint(painter, &q, view, c);
+        if let Some(g) = &state.group
+            && let Some(l) = comp.layer(&layer)
+            && let Some(f) = group_edit::group(l, g)
+        {
+            group_edit::paint_anchor(painter, l, &f, view, c);
+        }
     }
     if let Some(d) = &state.drag {
         d.paint_guides(painter, view, info);
