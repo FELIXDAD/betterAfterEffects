@@ -313,7 +313,7 @@ fn locked_switches_preserve_selection_and_video_solo_follows_the_eye() {
             .y
     };
     let (y1, y2) = (y(&locked), y(&other));
-    let switches = tl.last_axis.unwrap().left - 2.0 - 120.0 - 134.0;
+    let switches = tl.last_axis.unwrap().left - 2.0 - 15.0 - 117.0 - 137.0;
     let point = |col: usize, y| pos2(5.0 + 15.0 * (col as f32 + 0.5), y);
     let click = |h: &mut H, tl: &mut TimelinePanel, pos| {
         let request = h.click(tl, pos, Modifiers::NONE);
@@ -406,7 +406,7 @@ fn footage_frame_mix_retains_the_layer_setting_when_the_comp_switch_is_off() {
             .y
     };
     let right = tl.last_axis.unwrap().left - 2.0;
-    let x = right - 120.0 - 134.0 + 4.5 * 15.0;
+    let x = right - 15.0 - 117.0 - 137.0 + 4.5 * 15.0;
     let row = pos2(x, y(&layer));
     let solid = pos2(x, y(&h.layer));
     let master = pos2(right - 14.0 - 52.0, 17.0);
@@ -487,7 +487,7 @@ fn camera_and_light_rows_show_only_their_switches_and_open_their_settings() {
     let light = path(&h.run("layer.create", json!({"comp": comp, "kind": "light"}))["path"]);
     let mut tl = h.bars();
     let y = |tl: &TimelinePanel, l: &PrimPath| bar_rect(tl, l).center().y;
-    let switches = tl.last_axis.unwrap().left - 2.0 - 120.0 - 134.0;
+    let switches = tl.last_axis.unwrap().left - 2.0 - 15.0 - 117.0 - 137.0;
     let cell = |col: usize, y| pos2(switches + 15.0 * (col as f32 + 0.5), y);
     let attr = |h: &H, a: &str| {
         h.stage

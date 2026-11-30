@@ -75,7 +75,7 @@ const TABS_H: f32 = 22.0;
 /// AE 26: a 31 pt header over a 1 pt line, 18 pt column titles over a line.
 const HEAD_H: f32 = 32.0;
 const COLS_H: f32 = 19.0;
-const FOOT_H: f32 = 22.0;
+const FOOT_H: f32 = 19.0;
 /// The shortest the Timeline lays out: tabs, header, column titles, footer and
 /// three rows; a shorter panel scrolls.
 const MIN_PANEL_H: f32 = TABS_H + HEAD_H + COLS_H + FOOT_H + 3.0 * ROW_H;
@@ -1594,7 +1594,21 @@ impl TimelinePanel {
         let x = axis.x(now);
         p.vline(x, cti_body.y_range(), Stroke::new(1.0, color::ACCENT));
 
-        self.footer(ui, foot, &info, &axis, now, graph_left);
+        let switches_x = [Column::Switches, Column::Modes]
+            .into_iter()
+            .find(|c| self.columns.visible(*c) && cols.on_screen(*c))
+            .map(|c| full.left() + cols.x(c));
+        let render_time = session.lock().frame_render_time;
+        self.footer(
+            ui,
+            foot,
+            &info,
+            &axis,
+            now,
+            graph_left,
+            switches_x,
+            render_time,
+        );
         navigation::show(ui, stage, &session);
         self.columns.scrollbar(ui, foot, cols);
 

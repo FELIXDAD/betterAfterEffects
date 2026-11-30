@@ -141,7 +141,7 @@ impl TimelinePanel {
                     // AE 26: a 12 pt swatch.
                     icons::swatch(
                         p,
-                        pos2(l + cols.x(Column::Label) + 7.0, cy),
+                        pos2(l + cols.x(Column::Label) + 10.0, cy),
                         12.0,
                         theme::label_color(label_of(stage, layer)),
                     );
@@ -149,7 +149,7 @@ impl TimelinePanel {
                 if cols.visible(Column::Index) {
                     let index = row.layer_index + 1;
                     p.text(
-                        pos2(l + cols.x(Column::Index) + 4.0, cy),
+                        pos2(l + cols.x(Column::Index) + 8.0, cy),
                         Align2::LEFT_CENTER,
                         index.to_string(),
                         theme::small(),
@@ -225,11 +225,11 @@ impl TimelinePanel {
                 }
                 // AE 26: the layer's type before its name (T, a star, the
                 // solid's color …).
-                let icon_c = pos2(l + cols.x(Column::Name) + 8.0, cy);
+                let icon_c = pos2(l + cols.x(Column::Name) + 9.0, cy);
                 paint_layer_type(ui.painter(), stage, layer, icon_c);
                 // Double-click opens a precomp or renames an ordinary layer.
                 let name_rect = Rect::from_min_max(
-                    pos2(l + cols.x(Column::Name) + 18.0, rect.top()),
+                    pos2(l + cols.x(Column::Name) + 19.0, rect.top()),
                     pos2(l + cols.right(Column::Name) - 2.0, rect.bottom()),
                 );
                 let name = query::display_name_of(stage, layer);
@@ -271,7 +271,7 @@ impl TimelinePanel {
                     };
                     widgets::clipped_text(
                         ui.painter(),
-                        pos2(name_rect.left() + 3.0, cy),
+                        pos2(name_rect.left() + 5.0, cy),
                         &display_name,
                         theme::body(),
                         ink,

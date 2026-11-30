@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// AE 26's Frame Render Time value.
+const RENDER_TIME: egui::Color32 = egui::Color32::from_rgb(0x5d, 0xd9, 0xae);
+/// The zoom slider's track.
+const ZOOM_TRACK: egui::Color32 = egui::Color32::from_rgb(0x4b, 0x4b, 0x4b);
+
 /// Ruler step in frames so labels are at least `min_px` apart.
 pub(super) fn ruler_step(axis: &TimeAxis, info: &CompInfo, min_px: f32) -> i64 {
     let fps = info.frame_rate.as_f64().round().max(1.0) as i64;
@@ -344,14 +349,14 @@ impl TimelinePanel {
         if cols.visible(Column::Label) {
             icons::paint(
                 p,
-                Rect::from_center_size(pos2(l + cols.x(Column::Label) + 7.0, cy), vec2(13.0, 13.0)),
+                Rect::from_center_size(pos2(l + cols.x(Column::Label) + 5.5, cy), vec2(13.0, 13.0)),
                 Icon::Tag,
                 color::ICON,
             );
         }
         if cols.visible(Column::Index) {
             p.text(
-                pos2(l + cols.x(Column::Index) + 4.0, cy),
+                pos2(l + cols.x(Column::Index) + 6.0, cy),
                 Align2::LEFT_CENTER,
                 "#",
                 theme::small(),
@@ -359,7 +364,7 @@ impl TimelinePanel {
             );
         }
         p.text(
-            pos2(l + cols.x(Column::Name) + 2.0, cy),
+            pos2(l + cols.x(Column::Name) + 8.0, cy),
             Align2::LEFT_CENTER,
             tr(if self.columns.layer_names {
                 "Layer Name"
@@ -680,16 +685,33 @@ impl TimelinePanel {
         self.comp_markers_ui(ui, cx, session, info, axis, strip);
     }
 
+    /// AE 26's bar under the Timeline: 19 pt, a black rule on its second
+    /// row under the outline and the zoom slider; the pane buttons, Frame
+    /// Render Time, Toggle Switches / Modes (under the switch columns,
+    /// `switches_x`) and the zoom slider at the time graph's left.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn footer(
         &mut self,
-        ui: &mut Ui,
+        ui: &Ui,
         foot: Rect,
         info: &CompInfo,
         axis: &TimeAxis,
         now: Time,
         graph_left: f32,
+        switches_x: Option<f32>,
+        render_time: Option<std::time::Duration>,
     ) {
         ui.painter().rect_filled(foot, 0.0, color::PANEL);
+        ui.painter().rect_filled(
+            Rect::from_min_max(
+                pos2(foot.left(), foot.top() + 1.0),
+                pos2((graph_left + 105.0).min(foot.right()), foot.top() + 2.0),
+            ),
+            0.0,
+            color::APP_BG,
+        );
+        // Contents center on the bar (AE: 9.5 pt down).
+        let mid = foot.top() + 9.5;
         // AE's pane buttons at the bottom left: show or hide the Layer Switches,
         // Transfer Controls (Modes), In/Out/Duration/Stretch and Render Time
         // columns, highlighted while shown.
@@ -715,11 +737,11 @@ impl TimelinePanel {
                 &[Column::RenderTime],
             ),
         ];
-        let size = (foot.height() - 4.0).min(20.0);
+        let size = 15.0;
         let mut x = foot.left() + 6.0;
         for (i, (icon, label, cols)) in PANES.into_iter().enumerate() {
-            let r = Rect::from_min_size(pos2(x, foot.center().y - size / 2.0), vec2(size, size));
-            x += size + 2.0;
+            let r = Rect::from_min_size(pos2(x, mid - size / 2.0), vec2(size, size));
+            x += size + 4.0;
             let shown = cols.iter().any(|c| self.columns.visible(*c));
             let resp = ui
                 .interact(r, ui.id().with(("pane", i)), Sense::click())
@@ -746,63 +768,101 @@ impl TimelinePanel {
                 self.last_panes[i] = Some(r);
             }
         }
-        // Toggle Switches / Modes (AE's button under the outline; F4).
-        let b = Rect::from_min_size(
-            pos2(x + 8.0, foot.top() + 3.0),
-            vec2(150.0, foot.height() - 6.0),
+        // Frame Render Time: the viewer's last rendered frame (AE: green ms).
+        let p = ui.painter().with_clip_rect(foot);
+        let label_x = foot.left() + 106.0;
+        let label = tr("Frame Render Time:");
+        let r = p.text(
+            pos2(label_x, mid),
+            Align2::LEFT_CENTER,
+            label,
+            theme::body(),
+            color::TEXT,
         );
+        let ms = render_time.map_or(0, |d| d.as_millis());
+        let r = p.text(
+            pos2(r.right() + 9.0, mid),
+            Align2::LEFT_CENTER,
+            format!("{ms}{}", tr("ms")),
+            theme::body(),
+            RENDER_TIME,
+        );
+        // Toggle Switches / Modes (AE's button under the switch columns; F4).
+        let text = tr("Toggle Switches / Modes");
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text.to_owned(), theme::body(), color::TEXT);
+        let bx = switches_x
+            .map_or(r.right() + 40.0, |x| x + 4.0)
+            .max(r.right() + 20.0);
+        let b = Rect::from_min_size(pos2(bx, mid - 8.0), vec2(galley.size().x, 16.0));
         let resp = ui
             .interact(b, ui.id().with("toggle_switches_modes"), Sense::click())
-            .labeled(egui::WidgetType::Button, tr("Toggle Switches / Modes"));
-        ui.painter().text(
-            b.left_center(),
-            Align2::LEFT_CENTER,
-            tr("Toggle Switches / Modes"),
-            theme::small(),
-            if resp.hovered() {
-                color::TEXT_STRONG
-            } else {
-                color::TEXT_DIM
-            },
-        );
+            .labeled(egui::WidgetType::Button, text);
+        if b.right() < graph_left {
+            p.galley_with_override_text_color(
+                pos2(b.left(), mid - galley.size().y / 2.0),
+                galley,
+                if resp.hovered() {
+                    color::TEXT_STRONG
+                } else {
+                    color::TEXT
+                },
+            );
+        }
         if resp.clicked() {
             self.columns.toggle_switches_modes();
         }
-        ui.painter().hline(
-            foot.x_range(),
-            foot.top() + 0.5,
-            Stroke::new(1.0, color::SEPARATOR),
+        // Zoom slider (AE 26): small mountain, a ring on a thin track, big
+        // mountain, at the time graph's left.
+        let gl = graph_left;
+        icons::paint(
+            &p,
+            Rect::from_center_size(pos2(gl + 8.0, mid), vec2(12.0, 12.0)),
+            Icon::MountainSmall,
+            color::ICON,
         );
-        // Zoom slider (AE's mountain icons).
-        let r = Rect::from_min_max(
-            pos2(graph_left + 8.0, foot.top() + 2.0),
-            pos2(
-                (graph_left + 220.0).min(foot.right() - 8.0),
-                foot.bottom() - 2.0,
-            ),
+        icons::paint(
+            &p,
+            Rect::from_center_size(pos2(gl + 92.0, mid), vec2(14.0, 14.0)),
+            Icon::MountainLarge,
+            color::ICON,
         );
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(r)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        icons::show(&mut child, Icon::MountainSmall, 14.0, color::ICON_DIM);
-        let mut z = self.zoom;
-        child.spacing_mut().slider_width = (r.width() - 40.0).max(40.0);
-        if child
-            .add(egui::Slider::new(&mut z, 0.0..=1.0).show_value(false))
+        let (from, to) = (gl + 25.5, gl + 75.0);
+        let track = Rect::from_min_max(pos2(from, mid - 0.5), pos2(to + 4.0, mid + 1.5));
+        let zone = Rect::from_min_max(pos2(from - 6.0, mid - 7.0), pos2(to + 6.0, mid + 7.0));
+        let resp = ui
+            .interact(zone, ui.id().with("zoom_slider"), Sense::click_and_drag())
             .labeled_value(
                 egui::WidgetType::Slider,
                 tr("Zoom"),
-                &format!("{:.0}%", z * 100.0),
-            )
-            .changed()
+                &format!("{:.0}%", self.zoom * 100.0),
+            );
+        if (resp.dragged() || resp.clicked())
+            && let Some(at) = resp.interact_pointer_pos()
         {
-            self.zoom = z;
-            let a = self.axis(info, 0.0, 1000.0);
-            self.scroll = now - Time(a.span.0 / 2);
+            let z = ((at.x - from) / (to - from)).clamp(0.0, 1.0);
+            if z != self.zoom {
+                self.zoom = z;
+                let a = self.axis(info, 0.0, 1000.0);
+                self.scroll = now - Time(a.span.0 / 2);
+            }
         }
-        icons::show(&mut child, Icon::MountainLarge, 14.0, color::ICON_DIM);
+        let knob = pos2(from + (to - from) * self.zoom, mid);
+        p.rect_filled(track.with_min_x(knob.x + 9.5), 0.0, ZOOM_TRACK);
+        p.rect_filled(track.with_max_x(knob.x - 9.5), 0.0, ZOOM_TRACK);
+        p.circle_stroke(
+            knob,
+            4.0,
+            Stroke::new(
+                2.0,
+                if resp.hovered() || resp.dragged() {
+                    color::TEXT_STRONG
+                } else {
+                    color::TEXT
+                },
+            ),
+        );
         // Horizontal scroll when zoomed: shift+wheel / trackpad.
         if self.zoom > 0.0
             && ui.rect_contains_pointer(Rect::from_min_max(pos2(graph_left, 0.0), foot.max))

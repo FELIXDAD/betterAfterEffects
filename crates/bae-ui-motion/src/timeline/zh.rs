@@ -314,6 +314,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Alpha / Luma Matte", "Alpha/亮度遮罩"),
     ("Invert Matte", "反转遮罩"),
     ("Toggle Switches / Modes", "切换开关/模式"),
+    ("Frame Render Time:", "帧渲染时间："),
     // A property name's right-click menu and the Graph Editor's (AE 26).
     ("Edit Property...", "编辑属性..."),
     ("Add Keyframe", "添加关键帧"),
