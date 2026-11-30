@@ -1426,6 +1426,9 @@ impl Shell {
         if presented {
             self.last_present = Some(Instant::now());
             let ms = frame_start.elapsed().as_secs_f32() * 1000.0;
+            // `BAE_LOG=bae_frame=debug`: every frame's time, for measuring
+            // that the UI never stalls.
+            tracing::debug!(target: "bae_frame", ms);
             let status = &mut view.status;
             status.frame_ms = if status.frames == 0 {
                 ms

@@ -990,7 +990,10 @@ impl Panel for ProjectPanel {
             egui::Stroke::new(1.0, color::APP_BG),
         );
         let button = |ui: &mut Ui, cx_: f32, icon: Icon, tip: &str| {
-            let r = Rect::from_center_size(pos2(foot.left() + cx_, foot.center().y + 0.5), vec2(22.0, 22.0));
+            let r = Rect::from_center_size(
+                pos2(foot.left() + cx_, foot.center().y + 0.5),
+                vec2(22.0, 22.0),
+            );
             let resp = ui
                 .put(r, |ui: &mut Ui| icons::button(ui, icon, 22.0, false))
                 .labeled(egui::WidgetType::Button, tr(tip));
@@ -1014,7 +1017,13 @@ impl Panel for ProjectPanel {
             .labeled_value(egui::WidgetType::Button, tr("Project Settings"), &label)
             .on_hover_text(tr("Project Settings"));
         ui.painter().rect_filled(r, 4.0, color::FIELD);
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, &label, theme::small(), color::TEXT);
+        ui.painter().text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            &label,
+            theme::small(),
+            color::TEXT,
+        );
         if bpc.clicked() {
             cx.invoke("motion.file.project_settings");
         }

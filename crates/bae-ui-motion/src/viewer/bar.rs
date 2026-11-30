@@ -145,13 +145,22 @@ pub(super) fn bottom_bar(
 
     // Resolution: the comp's (as in Composition Settings), or Auto.
     let factor = super::comp_resolution(cx.stage, &info.path);
-    let auto = session.lock().auto_resolution;
+    let auto = !session.lock().fixed_resolution;
     // AE lists Custom… last; a custom resolution shows as Custom.
     let steps = super::comp_steps(cx.stage, &info.path);
     let custom = steps[0] != steps[1] || factor > 4;
     let names = ["Full", "Half", "Third", "Quarter"];
+    // Auto shows the resolution it picks in parentheses: "(Half)" (AE).
+    let shown_auto;
     let shown = if auto {
-        tr("Auto")
+        let f = super::render_factor_auto(mag);
+        shown_auto = format!(
+            "({})",
+            names
+                .get(f as usize - 1)
+                .map_or_else(|| tr("Custom"), |n| tr(n))
+        );
+        shown_auto.as_str()
     } else if custom {
         tr("Custom")
     } else {
@@ -183,7 +192,7 @@ pub(super) fn bottom_bar(
             ui.close();
         }
         if ui.radio(auto, tr("Auto")).clicked() {
-            session.lock().auto_resolution = true;
+            session.lock().fixed_resolution = false;
             ui.close();
         }
     });

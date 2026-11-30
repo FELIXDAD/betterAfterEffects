@@ -1097,7 +1097,7 @@ impl Panel for CompositionViewer {
             // Preview ▸ Resolution overrides the viewer's while playing.
             match s.preview_options().resolution.filter(|_| s.is_playing()) {
                 Some(r) => r,
-                None => render_factor(cx.stage, &info.path, s.auto_resolution, mag),
+                None => render_factor(cx.stage, &info.path, !s.fixed_resolution, mag),
             }
         };
         // Fast Previews while something is dragged.
@@ -2243,9 +2243,14 @@ pub(crate) fn comp_resolution(stage: &bae_model::Stage, comp: &PrimPath) -> u32 
 
 /// The pixel step the viewer renders at: the comp's resolution, or on Auto the
 /// coarsest step the magnification hides (50 % → Half, 25 % → Quarter).
+/// Auto resolution: the step that matches the magnification.
+pub(crate) fn render_factor_auto(mag: f32) -> u32 {
+    (1.0 / mag.max(0.01) + 0.01).floor().max(1.0) as u32
+}
+
 fn render_factor(stage: &bae_model::Stage, comp: &PrimPath, auto: bool, mag: f32) -> u32 {
     if auto {
-        (1.0 / mag.max(0.01) + 0.01).floor().max(1.0) as u32
+        render_factor_auto(mag)
     } else {
         comp_resolution(stage, comp)
     }
@@ -2275,7 +2280,7 @@ pub(crate) fn set_resolution(
     let Some(comp) = session.lock().active_comp.clone() else {
         return;
     };
-    session.lock().auto_resolution = false;
+    session.lock().fixed_resolution = true;
     let mut comps = vec![comp];
     let mut i = 0;
     while nested && i < comps.len() {

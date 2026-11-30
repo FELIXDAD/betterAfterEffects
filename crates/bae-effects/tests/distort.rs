@@ -423,3 +423,42 @@ fn rolling_shutter_reverses_readout_for_opposite_scan_directions() {
     }
     assert!(forward < reverse, "forward {forward}, reverse {reverse}");
 }
+
+/// At half resolution the output of an effect written for full resolution is
+/// placed in the input's (full-resolution) space: Turbulent Displace gave
+/// `(0, 0, 200, 150)` at scale 2 for a 400 × 300 layer, and the next effect
+/// (Fractal Noise) then saw only the top-left quarter of the layer.
+#[test]
+fn reduced_resolution_output_stays_in_layer_space() {
+    let Some(gpu) = context() else { return };
+    let source = Pixels::new(IRect::from_size(200, 150), |_, _| [0.9, 0.8, 0.3, 1.]);
+    let mut image = source.upload(&gpu, F32);
+    image.rect = IRect::from_size(400, 300);
+    image.pixel_scale = 2.;
+    for name in [
+        "ADBE Turbulent Displace",
+        "ADBE Twirl",
+        "ADBE Glo2",
+        "ADBE Mosaic",
+    ] {
+        let inst = instance(name, Vec::new());
+        let p = EffectParams {
+            layer_bounds: image.rect,
+            scale: 0.5,
+            float: true,
+            ..EffectParams::new(&inst)
+        };
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        // The render-pixel ROI of the whole layer.
+        let out = builtin(name)
+            .render(&mut target, &p, &image, IRect::from_size(200, 150))
+            .unwrap();
+        target.finish().unwrap();
+        assert_eq!(out.pixel_scale, 2., "{name}");
+        assert!(
+            out.rect.width() >= 396 && out.rect.height() >= 296,
+            "{name}: {:?}",
+            out.rect
+        );
+    }
+}

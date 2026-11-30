@@ -479,10 +479,11 @@ pub struct Session {
     footage_sound: bool,
     /// Preview panel options (range, play from, frame rate, skip …).
     pub preview: PreviewProfiles,
-    /// The viewer's resolution is on Auto: it follows the magnification. The
-    /// chosen resolution itself is the comp's (`resolution`, as in Composition
-    /// Settings).
-    pub auto_resolution: bool,
+    /// The viewer's resolution was chosen (Full, Half …): off, it is on Auto
+    /// and follows the magnification, AE's default ("(Half)" at 50 %). The
+    /// chosen resolution itself is the comp's (`resolution`, as in
+    /// Composition Settings).
+    pub fixed_resolution: bool,
     /// View ▸ rulers, guides, grid and safe areas (the viewer's options).
     pub(crate) view_options: crate::viewer::guides::ViewOptions,
     /// Each comp's 3D views (View ▸ Switch 3D View).
