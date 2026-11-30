@@ -44,8 +44,9 @@ pub use shortcuts::presets::FOLDER as SHORTCUT_PRESETS_FOLDER;
 
 /// Height of the status strip at the bottom of the window.
 pub const STATUS_H: f32 = 0.0;
-/// Width of the workspace bar at the right of the toolbar (AE 2026 default window).
-const WORKSPACE_BAR_W: f32 = 525.5;
+/// Width of the workspace bar at the right of the toolbar (AE 26 at 1920 pt:
+/// its divider at x 1353, Default … Libraries and » fit).
+const WORKSPACE_BAR_W: f32 = 567.0;
 
 /// What the workbench remembers between sessions.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

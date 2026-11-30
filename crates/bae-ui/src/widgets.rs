@@ -954,7 +954,16 @@ pub fn workspace_bar(
                 pos2(x + text_w + GAP + MENU_W / 2.0, rect.top() + BASELINE - 4.0),
                 Vec2::splat(16.0),
             );
-            icons::paint(ui.painter(), mr, Icon::Menu, tc);
+            // AE's thin menu glyph: three 8 × 1 pt lines 3 pt apart.
+            let lx = (mr.center().x - MENU_W / 2.0).round();
+            let ly = (mr.center().y - 0.5).round();
+            for dy in [-3.0, 0.0, 3.0] {
+                ui.painter().rect_filled(
+                    Rect::from_min_size(pos2(lx, ly + dy), Vec2::new(MENU_W, 1.0)),
+                    0.0,
+                    tc,
+                );
+            }
             let ul = Rect::from_min_max(
                 pos2(x - 1.0, rect.top() + 30.5),
                 pos2(x + text_w + GAP + MENU_W, rect.top() + 32.5),
