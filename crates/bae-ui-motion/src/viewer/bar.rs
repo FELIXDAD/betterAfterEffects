@@ -112,12 +112,34 @@ pub(super) fn bottom_bar(
     ui.spacing_mut().item_spacing.x = 6.0;
     let alt = ui.input(|i| i.modifiers.alt);
 
-    // Magnification: a step, or fitted (shown in parentheses).
-    let shown = match v.zoom {
+    // AE 26: the magnification in blue ("47.2 %", fitted or not) and its
+    // menu button, the resolution, groups of buttons with dividers, the time
+    // in a field; the 3D controls at the right only in a comp with 3D layers.
+    let shown = format!("{} %", percent(v.zoom.unwrap_or(mag)).trim_end_matches('%'));
+    let (zr, resp) = ui.allocate_exact_size(vec2(92.0, 19.0), Sense::click());
+    // Screen readers hear a fitted view as "(47.2%)", a chosen one "50%".
+    let spoken = match v.zoom {
         None => format!("({})", percent(mag)),
         Some(z) => percent(z),
     };
-    let resp = field(ui, &shown, 74.0).on_hover_text(tr("Magnification percentage popup"));
+    let resp = resp
+        .labeled_value(egui::WidgetType::ComboBox, &spoken, &spoken)
+        .on_hover_text(tr("Magnification percentage popup"));
+    ui.painter().text(
+        pos2(zr.left() + 21.0, zr.center().y),
+        Align2::LEFT_CENTER,
+        &shown,
+        theme::body(),
+        color::ACCENT,
+    );
+    let chev = Rect::from_min_size(pos2(zr.right() - 18.0, zr.top()), vec2(18.0, 19.0));
+    bae_ui::widgets::field_frame(ui.painter(), chev, resp.hovered(), true);
+    icons::paint(
+        ui.painter(),
+        chev.shrink(2.0),
+        Icon::ChevronDown,
+        color::TEXT_STRONG,
+    );
     common::popup_menu(&resp, &mut |ui| {
         for (all, label) in [(true, "Fit"), (false, "Fit up to 100%")] {
             if ui
@@ -168,7 +190,7 @@ pub(super) fn bottom_bar(
             .get(factor as usize - 1)
             .map_or_else(|| tr("Custom"), |n| tr(n))
     };
-    let resp = field(ui, shown, 84.0).on_hover_text(tr("Resolution/Down Sample Factor Popup"));
+    let resp = field(ui, shown, 92.0).on_hover_text(tr("Resolution/Down Sample Factor Popup"));
     common::popup_menu(&resp, &mut |ui| {
         for (i, name) in names.iter().enumerate() {
             let step = i as u32 + 1;
@@ -197,92 +219,12 @@ pub(super) fn bottom_bar(
         }
     });
 
-    // AE hides the bar's controls that do not fit; the 3D View popup, the
-    // view layout popup and the time stay.
-    let reserve = if v.on_gpu { 300.0 } else { 330.0 };
+    divider(ui);
+    let reserve = if v.on_gpu { 120.0 } else { 220.0 };
     let room = |ui: &Ui, w: f32| ui.available_width() >= w + reserve;
-    // Choose grid and guide options (Alt/Option-click: Title/Action Safe).
+    ui.spacing_mut().item_spacing.x = 4.0;
     let mut opts = session.lock().view_options;
-    let on = opts.safe || opts.grid || opts.proportional || opts.rulers;
-    let resp = icons::button(ui, Icon::Guides, 20.0, on)
-        .labeled(
-            egui::WidgetType::Button,
-            tr("Choose grid and guide options"),
-        )
-        .on_hover_text(tip(
-            "Choose grid and guide options",
-            "Option-click to toggle Title/Action Safe",
-            "Alt-click to toggle Title/Action Safe",
-        ));
-    if alt {
-        if resp.clicked() {
-            opts.safe = !opts.safe;
-        }
-    } else {
-        common::popup_menu(&resp, &mut |ui| {
-            for (flag, label) in [
-                (&mut opts.safe, "Title/Action Safe"),
-                (&mut opts.proportional, "Proportional Grid"),
-                (&mut opts.grid, "Grid"),
-                (&mut opts.guides, "Guides"),
-                (&mut opts.rulers, "Rulers"),
-                (&mut opts.axes, "3D Reference Axes"),
-            ] {
-                if ui.checkbox(flag, tr(label)).clicked() {
-                    ui.close();
-                }
-            }
-        });
-    }
-    // Toggle Mask and Shape Path Visibility.
-    if room(ui, 24.0)
-        && icons::button(ui, Icon::MaskVisibility, 20.0, opts.paths)
-            .labeled_toggle(
-                egui::WidgetType::Checkbox,
-                tr("Toggle Mask and Shape Path Visibility"),
-                opts.paths,
-            )
-            .on_hover_text(tr("Toggle Mask and Shape Path Visibility"))
-            .clicked()
-    {
-        opts.paths = !opts.paths;
-    }
-    session.lock().view_options = opts;
-    if room(ui, 48.0) {
-        // Region of Interest (Alt/Option-click: reset, draw a new one).
-        let d = &mut v.display;
-        let resp = icons::button(ui, Icon::RegionOfInterest, 20.0, d.roi_on)
-            .labeled_toggle(
-                egui::WidgetType::Checkbox,
-                tr("Region of Interest"),
-                d.roi_on,
-            )
-            .on_hover_text(tip(
-                "Region of Interest",
-                "Option-click to reset",
-                "Alt-click to reset",
-            ));
-        if resp.clicked() {
-            if alt {
-                d.roi = None;
-                d.roi_on = true;
-            } else {
-                d.roi_on = !d.roi_on;
-            }
-        }
-        if icons::button(ui, Icon::TransparencyGrid, 20.0, v.checker)
-            .labeled_toggle(
-                egui::WidgetType::Checkbox,
-                tr("Toggle Transparency Grid"),
-                v.checker,
-            )
-            .on_hover_text(tr("Toggle Transparency Grid"))
-            .clicked()
-        {
-            v.checker = !v.checker;
-        }
-    }
-    if room(ui, 48.0) {
+    if room(ui, 130.0) {
         // Fast Previews.
         let d = &mut v.display;
         let resp = icons::button(
@@ -312,6 +254,87 @@ pub(super) fn bottom_bar(
                 ui.close();
             }
         });
+        if icons::button(ui, Icon::TransparencyGrid, 20.0, v.checker)
+            .labeled_toggle(
+                egui::WidgetType::Checkbox,
+                tr("Toggle Transparency Grid"),
+                v.checker,
+            )
+            .on_hover_text(tr("Toggle Transparency Grid"))
+            .clicked()
+        {
+            v.checker = !v.checker;
+        }
+        // Toggle Mask and Shape Path Visibility.
+        if room(ui, 24.0)
+            && icons::button(ui, Icon::MaskVisibility, 20.0, opts.paths)
+                .labeled_toggle(
+                    egui::WidgetType::Checkbox,
+                    tr("Toggle Mask and Shape Path Visibility"),
+                    opts.paths,
+                )
+                .on_hover_text(tr("Toggle Mask and Shape Path Visibility"))
+                .clicked()
+        {
+            opts.paths = !opts.paths;
+        }
+        // Region of Interest (Alt/Option-click: reset, draw a new one).
+        let d = &mut v.display;
+        let resp = icons::button(ui, Icon::RegionOfInterest, 20.0, d.roi_on)
+            .labeled_toggle(
+                egui::WidgetType::Checkbox,
+                tr("Region of Interest"),
+                d.roi_on,
+            )
+            .on_hover_text(tip(
+                "Region of Interest",
+                "Option-click to reset",
+                "Alt-click to reset",
+            ));
+        if resp.clicked() {
+            if alt {
+                d.roi = None;
+                d.roi_on = true;
+            } else {
+                d.roi_on = !d.roi_on;
+            }
+        }
+        // Choose grid and guide options (Alt/Option-click: Title/Action Safe).
+        let on = opts.safe || opts.grid || opts.proportional || opts.rulers;
+        let resp = icons::button(ui, Icon::Guides, 20.0, on)
+            .labeled(
+                egui::WidgetType::Button,
+                tr("Choose grid and guide options"),
+            )
+            .on_hover_text(tip(
+                "Choose grid and guide options",
+                "Option-click to toggle Title/Action Safe",
+                "Alt-click to toggle Title/Action Safe",
+            ));
+        if alt {
+            if resp.clicked() {
+                opts.safe = !opts.safe;
+            }
+        } else {
+            common::popup_menu(&resp, &mut |ui| {
+                for (flag, label) in [
+                    (&mut opts.safe, "Title/Action Safe"),
+                    (&mut opts.proportional, "Proportional Grid"),
+                    (&mut opts.grid, "Grid"),
+                    (&mut opts.guides, "Guides"),
+                    (&mut opts.rulers, "Rulers"),
+                    (&mut opts.axes, "3D Reference Axes"),
+                ] {
+                    if ui.checkbox(flag, tr(label)).clicked() {
+                        ui.close();
+                    }
+                }
+            });
+        }
+    }
+    session.lock().view_options = opts;
+    if room(ui, 90.0) {
+        divider(ui);
         // Show Channel and Color Management Settings (Alt/Option-click:
         // Alpha).
         let d = &mut v.display;
@@ -349,7 +372,37 @@ pub(super) fn bottom_bar(
             });
         }
     }
-    if room(ui, 48.0) {
+    // Exposure: the button resets it.
+    if room(ui, 80.0) {
+        let d = &mut v.display;
+        if icons::button(ui, Icon::Exposure, 20.0, d.exposure != 0.0)
+            .labeled(egui::WidgetType::Button, tr("Reset Exposure"))
+            .on_hover_text(tr("Reset Exposure"))
+            .clicked()
+        {
+            d.exposure = 0.0;
+        }
+        // AE: blue hot text, signed ("+0.0").
+        let display = |x: f64| format!("{x:+.1}");
+        let parse = |t: &str| t.trim().parse::<f64>().ok();
+        let mut exposure = f64::from(d.exposure);
+        if ui
+            .add(
+                bae_ui::widgets::HotNumber::new(&mut exposure)
+                    .speed(0.05)
+                    .range(-40.0..=40.0)
+                    .decimals(1)
+                    .text(&display, &parse)
+                    .label(tr("Adjust Exposure")),
+            )
+            .on_hover_text(tr("Adjust Exposure"))
+            .changed()
+        {
+            d.exposure = exposure as f32;
+        }
+    }
+    if room(ui, 56.0) {
+        divider(ui);
         // Take Snapshot / Show Snapshot (held).
         if icons::button(ui, Icon::Snapshot, 20.0, false)
             .labeled(egui::WidgetType::Button, tr("Take Snapshot"))
@@ -368,102 +421,103 @@ pub(super) fn bottom_bar(
             v.snapshot_shown = Some(0);
         }
     }
-    // Exposure: the button resets it.
-    if room(ui, 80.0) {
-        let d = &mut v.display;
-        if icons::button(ui, Icon::Exposure, 20.0, d.exposure != 0.0)
-            .labeled(egui::WidgetType::Button, tr("Reset Exposure"))
-            .on_hover_text(tr("Reset Exposure"))
-            .clicked()
-        {
-            d.exposure = 0.0;
-        }
-        ui.add(
-            egui::DragValue::new(&mut d.exposure)
-                .speed(0.05)
-                .range(-40.0..=40.0)
-                .fixed_decimals(1),
-        )
-        .labeled(egui::WidgetType::DragValue, tr("Adjust Exposure"))
-        .on_hover_text(tr("Adjust Exposure"));
-    }
-    // 3D View popup: Active Camera, Default, the six orthographic views, the
-    // custom views, then the reset line (AE's View ▸ Switch 3D View).
-    let current = session
-        .lock()
-        .views3d
-        .get(&info.path)
-        .map_or(View3d::Active, |v| v.current);
-    let resp = field(ui, tr(current.title()), 100.0).on_hover_text(tr("3D View Popup"));
-    common::popup_menu(&resp, &mut |ui| {
-        for (i, view) in View3d::ALL.into_iter().enumerate() {
-            // Separators after Active Camera, Default and Bottom.
-            if matches!(i, 1 | 2 | 8) {
-                ui.separator();
-            }
-            let title = match view {
-                View3d::Active => active_title(camera),
-                other => tr(other.title()).to_owned(),
-            };
-            if ui.radio(current == view, title).clicked() {
-                cx.invoke_with(
-                    super::view3d::ids::SWITCH,
-                    serde_json::json!({ "view": view.key() }),
-                );
-                ui.close();
-            }
-        }
-        ui.separator();
-        if ui.button(reset_title(current, camera)).clicked() {
-            cx.invoke(super::view3d::ids::RESET);
-            ui.close();
-        }
-    });
-    // Select view layout (AE hides bar controls that do not fit).
-    if ui.available_width() > 170.0 {
-        let n = session
-            .lock()
-            .views3d
-            .get(&info.path)
-            .map_or(1, super::view3d::Views::layout);
-        let layouts = [(1, "1 View"), (2, "2 Views"), (4, "4 Views")];
-        let shown = layouts
-            .iter()
-            .find(|(k, _)| *k == n)
-            .map_or("1 View", |(_, t)| t);
-        let resp = field(ui, tr(shown), 70.0).on_hover_text(tr("Select view layout"));
-        common::popup_menu(&resp, &mut |ui| {
-            for (k, title) in layouts {
-                if ui.radio(n == k, tr(title)).clicked() {
-                    cx.invoke_with(
-                        super::view3d::ids::LAYOUT,
-                        serde_json::json!({ "views": k }),
-                    );
-                    ui.close();
-                }
-            }
-            ui.separator();
-            let mut shared = super::view3d::shares_options(cx.resources);
-            if ui.checkbox(&mut shared, tr("Share View Options")).clicked() {
-                cx.invoke(super::view3d::ids::SHARE);
-                ui.close();
-            }
-        });
-    }
-    // Preview time: a click opens Go to Time.
-    if ui
-        .add(
-            egui::Label::new(
-                egui::RichText::new(common::timecode(info, time))
-                    .font(theme::body())
-                    .color(color::ACCENT),
-            )
-            .sense(Sense::click()),
+    divider(ui);
+    // Preview time in a field: a click opens Go to Time.
+    let tc = common::timecode(info, time);
+    let (tc_rect, tc_resp) = ui.allocate_exact_size(vec2(70.0, 19.0), Sense::click());
+    bae_ui::widgets::field_frame(ui.painter(), tc_rect, tc_resp.hovered(), true);
+    ui.painter().text(
+        tc_rect.center(),
+        Align2::CENTER_CENTER,
+        &tc,
+        theme::small(),
+        color::TEXT_STRONG,
+    );
+    if tc_resp
+        .labeled_value(
+            egui::WidgetType::Button,
+            tr("Preview Time (Click to change Current Time)"),
+            &tc,
         )
         .on_hover_text(tr("Preview Time (Click to change Current Time)"))
         .clicked()
     {
         crate::dialogs::go_to_time(cx, session);
+    }
+    divider(ui);
+    // The 3D controls at the right, only in a comp with 3D layers (AE 26).
+    if v.has_3d_layers(cx.stage, &info.path) {
+        let rest = ui.available_rect_before_wrap();
+        let mut right = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rest)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        let ui = &mut right;
+        ui.spacing_mut().item_spacing.x = 6.0;
+        // Select view layout (AE hides bar controls that do not fit).
+        if ui.available_width() > 170.0 {
+            let n = session
+                .lock()
+                .views3d
+                .get(&info.path)
+                .map_or(1, super::view3d::Views::layout);
+            let layouts = [(1, "1 View"), (2, "2 Views"), (4, "4 Views")];
+            let shown = layouts
+                .iter()
+                .find(|(k, _)| *k == n)
+                .map_or("1 View", |(_, t)| t);
+            let resp = field(ui, tr(shown), 70.0).on_hover_text(tr("Select view layout"));
+            common::popup_menu(&resp, &mut |ui| {
+                for (k, title) in layouts {
+                    if ui.radio(n == k, tr(title)).clicked() {
+                        cx.invoke_with(
+                            super::view3d::ids::LAYOUT,
+                            serde_json::json!({ "views": k }),
+                        );
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let mut shared = super::view3d::shares_options(cx.resources);
+                if ui.checkbox(&mut shared, tr("Share View Options")).clicked() {
+                    cx.invoke(super::view3d::ids::SHARE);
+                    ui.close();
+                }
+            });
+        }
+        // 3D View popup: Active Camera, Default, the six orthographic views, the
+        // custom views, then the reset line (AE's View ▸ Switch 3D View).
+        let current = session
+            .lock()
+            .views3d
+            .get(&info.path)
+            .map_or(View3d::Active, |v| v.current);
+        let resp = field(ui, tr(current.title()), 100.0).on_hover_text(tr("3D View Popup"));
+        common::popup_menu(&resp, &mut |ui| {
+            for (i, view) in View3d::ALL.into_iter().enumerate() {
+                // Separators after Active Camera, Default and Bottom.
+                if matches!(i, 1 | 2 | 8) {
+                    ui.separator();
+                }
+                let title = match view {
+                    View3d::Active => active_title(camera),
+                    other => tr(other.title()).to_owned(),
+                };
+                if ui.radio(current == view, title).clicked() {
+                    cx.invoke_with(
+                        super::view3d::ids::SWITCH,
+                        serde_json::json!({ "view": view.key() }),
+                    );
+                    ui.close();
+                }
+            }
+            ui.separator();
+            if ui.button(reset_title(current, camera)).clicked() {
+                cx.invoke(super::view3d::ids::RESET);
+                ui.close();
+            }
+        });
     }
     // BAE's own hint (no GPU): only when it fits.
     if !v.on_gpu && ui.available_width() > 120.0 {
@@ -473,6 +527,18 @@ pub(super) fn bottom_bar(
                 .color(color::TEXT_DIM),
         );
     }
+}
+
+/// A divider between groups of bar controls.
+fn divider(ui: &mut Ui) {
+    ui.add_space(3.0);
+    let x = ui.cursor().left();
+    ui.painter().vline(
+        x.round() + 0.5,
+        ui.max_rect().shrink2(vec2(0.0, 2.0)).y_range(),
+        egui::Stroke::new(1.0, color::FIELD_BORDER),
+    );
+    ui.add_space(4.0);
 }
 
 /// Index of Alpha in [`super::display::CHANNELS`].

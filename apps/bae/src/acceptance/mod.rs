@@ -783,9 +783,16 @@ pub(crate) fn find_text(h: &Ui, text: &str) -> Option<Rect> {
 /// magnification ("(50%)"), anything else is [`find_text`].
 pub(crate) fn find_anchor(h: &Ui, anchor: &str) -> Option<Rect> {
     if anchor == FITTED {
-        return find_texts(h, |t| t.starts_with('(') && t.ends_with("%)"))
-            .into_iter()
-            .next();
+        // The popup shows "47.2 %" like AE; its accessible name says fitted.
+        use egui_kittest::kittest::{NodeT as _, Queryable as _};
+        return h
+            .query_all_by_role(egui::accesskit::Role::ComboBox)
+            .find(|n| {
+                n.accesskit_node()
+                    .label()
+                    .is_some_and(|l| l.starts_with('(') && l.ends_with("%)"))
+            })
+            .map(|n| n.rect());
     }
     find_text(h, anchor)
 }

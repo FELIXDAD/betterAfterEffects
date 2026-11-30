@@ -404,8 +404,10 @@ impl CompositionViewer {
 
     fn view(&self, area: Rect, info: &CompInfo, ppp: f32) -> (View, f32) {
         let (w, h) = (info.width as f32, info.height as f32);
-        let fit = ((area.width() - 24.0) / w)
-            .min((area.height() - 24.0) / h)
+        // AE 26 leaves 4 pt around a fitted comp (47.2 % in its Default
+        // workspace at 1920 x 960).
+        let fit = ((area.width() - 8.0) / w)
+            .min((area.height() - 8.0) / h)
             .max(0.01);
         // AE's Fit, or Fit up to 100% (the default).
         let fit = if self.fit_all {
@@ -931,7 +933,8 @@ impl Panel for CompositionViewer {
 
         let full = ui.available_rect_before_wrap();
         let fullscreen = session.lock().fullscreen_preview();
-        let bar_h = if fullscreen { 0.0 } else { 28.0 };
+        // AE 26: a 2 pt line over the 24 pt bar, and the panel's 1 pt edge.
+        let bar_h = if fullscreen { 0.0 } else { 27.0 };
         // The Composition Navigator along the top.
         let nav = Rect::from_min_max(
             full.min,
