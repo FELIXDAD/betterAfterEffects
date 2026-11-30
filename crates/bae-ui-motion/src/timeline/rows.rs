@@ -1510,7 +1510,7 @@ fn paint_layer_type(
         stage
             .prim(layer)
             .and_then(|p| p.value("source").and_then(bae_model::Value::as_prim_ref))
-            .and_then(|s| stage.prim(&s))
+            .and_then(|s| stage.prim(s))
             .and_then(|v| query::static_value(&v, "solid_color"))
             .and_then(|v| match v {
                 bae_model::Value::Color(c) => Some(c),
