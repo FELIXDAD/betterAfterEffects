@@ -70,13 +70,7 @@ fn ae_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui, f32) -> R) -> egui::InnerRes
     inner
 }
 
-/// Moves the cursor of a left-to-right row to `x` (no-op when past it).
-fn goto(ui: &mut Ui, x: f32) {
-    let gap = x - ui.cursor().left();
-    if gap > 0.0 {
-        ui.add_space(gap);
-    }
-}
+use crate::common::goto;
 
 /// Draws the effects of `layer` at comp time `now`.
 #[allow(clippy::too_many_arguments)]
@@ -706,8 +700,6 @@ fn param_row(
     common::apply_edit(cx, session, effect, &attr, now, edit);
 }
 
-/// The value column of one parameter (red when an expression drives it).
-
 /// AE 26's effect popup: a dark well from the value column toward the panel's
 /// right, the choice clipped, a chevron; the list opens under it. Returns the
 /// 1-based option picked. AE's "(-" options are separators (still counted).
@@ -764,6 +756,7 @@ fn popup_field(
     chosen
 }
 
+/// The value column of one parameter (red when an expression drives it).
 #[allow(clippy::too_many_arguments)]
 fn value_control(
     ui: &mut Ui,

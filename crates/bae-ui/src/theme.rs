@@ -39,9 +39,9 @@ pub mod color {
     pub const ICON: Color32 = rgb(0xb1, 0xb1, 0xb1);
     pub const ICON_DIM: Color32 = rgb(0x7a, 0x7a, 0x7a);
     /// Focus border, hot text, current-time indicator, links.
-    pub const ACCENT: Color32 = rgb(0x58, 0x95, 0xed);
+    pub const ACCENT: Color32 = rgb(0x40, 0x96, 0xf3);
     pub const ACCENT_DIM: Color32 = rgb(0x28, 0x59, 0xa8);
-    pub const ACCENT_HOVER: Color32 = rgb(0x7d, 0xae, 0xf3);
+    pub const ACCENT_HOVER: Color32 = rgb(0x6c, 0xae, 0xf6);
     /// 1pt border of the focused panel frame.
     pub const FOCUS: Color32 = rgb(0x40, 0x96, 0xf3);
     /// AE's frame count under the Timeline's current time.

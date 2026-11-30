@@ -75,6 +75,186 @@ fn prop_line(
     }
 }
 
+// AE 26's Properties panel, measured from the panel's left edge.
+const PROP_ROW_H: f32 = 20.0;
+/// Section titles ("Layer Transform").
+const PROP_TITLE: f32 = 12.0;
+/// The stopwatch button (its icon centered 29.5 pt in).
+const PROP_STOPWATCH: f32 = 21.5;
+const PROP_NAME: f32 = 59.0;
+/// Scale's constrain-proportions link.
+const PROP_LINK: f32 = 129.0;
+/// The first value field; "Reset" lines up with its text.
+const PROP_VALUE: f32 = 150.0;
+/// Field width and the step to the next field.
+const PROP_FIELD: (f32, f32) = (39.0, 51.0);
+
+/// A Properties section title ("Layer Transform"), AE's semibold, with an
+/// optional blue action at the value column. Returns whether it was clicked.
+fn prop_section(ui: &mut Ui, title: &str, action: Option<&str>) -> bool {
+    prop_section_sized(ui, title, action, PROP_ROW_H)
+}
+
+/// [`prop_section`] in a row `height` tall, its text where a 20 pt row
+/// would center it (the first title sits 5 pt higher, AE).
+fn prop_section_sized(ui: &mut Ui, title: &str, action: Option<&str>, height: f32) -> bool {
+    let left = ui.max_rect().left();
+    let size = vec2(ui.available_width(), height);
+    ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Min), |ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.set_min_size(size);
+        let row_top = ui.cursor().top();
+        common::goto(ui, left + PROP_TITLE);
+        // AE's semibold runs a little wider.
+        let mut job = egui::text::LayoutJob::default();
+        job.append(
+            title,
+            0.0,
+            egui::TextFormat {
+                font_id: theme::body(),
+                color: color::TEXT,
+                extra_letter_spacing: 0.25,
+                ..Default::default()
+            },
+        );
+        let galley = ui.painter().layout_job(job);
+        let lift = PROP_ROW_H - height;
+        let text_top = row_top + (PROP_ROW_H - galley.size().y) / 2.0 - lift;
+        let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x, height), Sense::hover());
+        resp.labeled(egui::WidgetType::Label, title);
+        let r = Rect::from_min_size(pos2(r.left(), text_top), galley.size());
+        // The UI font has one weight: a faint half-point second strike
+        // reads as AE's semibold.
+        let p = ui.painter();
+        p.galley(r.min, galley.clone(), color::TEXT);
+        p.galley_with_override_text_color(
+            r.min + vec2(0.5, 0.0),
+            galley,
+            color::TEXT.gamma_multiply(0.55),
+        );
+        action.is_some_and(|a| {
+            common::goto(ui, left + PROP_VALUE + 2.5);
+            let link = ui
+                .painter()
+                .layout_no_wrap(a.to_owned(), theme::body(), color::ACCENT);
+            let at = pos2(ui.cursor().left(), text_top);
+            let resp = ui
+                .interact(
+                    Rect::from_min_size(at, link.size()),
+                    ui.id().with(("prop-action", a)),
+                    Sense::click(),
+                )
+                .labeled(egui::WidgetType::Link, a);
+            let c = if resp.hovered() {
+                color::ACCENT_HOVER
+            } else {
+                color::ACCENT
+            };
+            ui.painter().galley_with_override_text_color(at, link, c);
+            resp.clicked()
+        })
+    })
+    .inner
+}
+
+/// One Properties row (AE 26): stopwatch, name, the values in underlined
+/// fields at AE's columns.
+#[allow(clippy::too_many_arguments)]
+fn prop_row(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    eval: &mut EvalCache,
+    path: &PrimPath,
+    attr: &str,
+    label: &str,
+    now: Time,
+    dims: usize,
+) {
+    let stage = cx.stage;
+    let spec = query::attr_spec(stage, path, attr)
+        .cloned()
+        .unwrap_or_default();
+    let key_now = query::to_key_time(stage, path, now);
+    let left = ui.max_rect().left();
+    let size = vec2(ui.available_width(), PROP_ROW_H);
+    let row = ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.spacing_mut().interact_size.y = 17.0;
+            ui.set_min_size(size);
+            let animatable = stage
+                .prim(path)
+                .map(|v| bae_model::schema::is_animatable(v.prim_type(), attr))
+                .unwrap_or(false);
+            if animatable {
+                common::goto(ui, left + PROP_STOPWATCH);
+                let mut on = spec.is_animated();
+                if widgets::stopwatch_for(ui, &mut on, tr(label)).clicked() {
+                    cx.invoke_with(
+                        "attr.set_animated",
+                        json!({"path": path, "attr": attr, "animated": !spec.is_animated(), "time": key_now}),
+                    );
+                }
+            }
+            common::goto(ui, left + PROP_NAME);
+            let linked = attr.ends_with("scale");
+            let name_end = if linked { PROP_LINK } else { PROP_VALUE } - 4.0;
+            let (r, _) = ui.allocate_exact_size(
+                vec2((left + name_end - ui.cursor().left()).max(0.0), PROP_ROW_H),
+                Sense::hover(),
+            );
+            widgets::clipped_text(
+                ui.painter(),
+                pos2(r.left(), r.center().y),
+                label,
+                theme::body(),
+                color::TEXT,
+                r.width(),
+            );
+            if linked {
+                // AE's Constrain Proportions link (BAE's scale stays linked).
+                common::goto(ui, left + PROP_LINK);
+                let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+                icons::paint(ui.painter(), r, Icon::Link, color::ACCENT);
+            }
+            common::goto(ui, left + PROP_VALUE);
+            let value = session
+                .lock()
+                .scrub
+                .as_ref()
+                .and_then(|s| s.value_for(path, attr))
+                .cloned()
+                .or_else(|| common::current_value(eval.get(cx.stage), stage, path, attr, now));
+            if let Some(v) = value {
+                let id = ui.id().with(("prop", path.as_str(), attr));
+                let expression = spec.expression.as_ref().is_some_and(|e| e.enabled);
+                let style = common::NumStyle {
+                    field: Some(PROP_FIELD),
+                    trim: true,
+                };
+                let edit = common::value_editor_styled(
+                    ui,
+                    id,
+                    attr,
+                    &v,
+                    dims,
+                    tr(label),
+                    expression,
+                    style,
+                );
+                common::apply_edit(cx, session, path, attr, now, edit);
+            }
+        },
+    );
+    // An expression pick whip dragged from the Timeline.
+    if let Some(whip) = row.response.dnd_release_payload::<crate::expr::Whip>() {
+        crate::expr::link(cx, eval.get(cx.stage), &whip, path, Some(attr), now);
+    }
+}
+
 fn section(ui: &mut Ui, title: &str) {
     ui.add_space(6.0);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
@@ -110,7 +290,7 @@ impl EffectControlsPanel {
     }
     /// AE 26's line under the tab: "<comp> • <layer>" over a dark rule (the
     /// lock is on the tab).
-    fn layer_header(&mut self, ui: &mut Ui, stage: &Stage, layer: &PrimPath) {
+    fn layer_header(ui: &mut Ui, stage: &Stage, layer: &PrimPath) {
         let comp = query::owning_comp(stage, layer)
             .map(|c| query::display_name_of(stage, &c))
             .unwrap_or_default();
@@ -178,23 +358,23 @@ impl Panel for PropertiesPanel {
         // As tall as its contents in the stack (the dock scrolls it when the
         // column is too short).
         egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                section_title(ui, tr("Layer Transform"));
-                if widgets::link(ui, tr("Reset")).clicked() {
-                    for attr in props::transform_attrs(stage, &layer) {
-                        cx.invoke_with("attr.clear", json!({"path": layer, "attr": attr}));
-                    }
+            ui.spacing_mut().item_spacing.y = 0.0;
+            // AE: the first title right under the panel's title, 4 pt
+            // higher than a row would put it.
+            if prop_section_sized(ui, tr("Layer Transform"), Some(tr("Reset")), PROP_ROW_H - 4.0) {
+                for attr in props::transform_attrs(stage, &layer) {
+                    cx.invoke_with("attr.clear", json!({"path": layer, "attr": attr}));
                 }
-            });
+            }
             let three_d = common::is_3d(stage, &layer);
             for attr in props::transform_attrs(stage, &layer) {
                 let label = common::attr_label(None, attr, three_d);
-                prop_line(ui, cx, &session, &mut self.eval, &layer, attr, &label, now, dims);
+                prop_row(ui, cx, &session, &mut self.eval, &layer, attr, &label, now, dims);
             }
             // Text.
             if query::layer_kind(stage, &layer).as_deref() == Some("text") {
-                section(ui, tr("Text"));
+                prop_section(ui, tr("Text"), None);
+                ui.spacing_mut().item_spacing.y = 4.0;
                 let doc = common::current_value(self.eval.get(cx.stage), stage, &layer, "text:source", now);
                 if let Some(Value::TextDocument(doc)) = doc {
                     let key = ui.id().with(("text_src", layer.as_str()));
@@ -339,7 +519,7 @@ impl Panel for PropertiesPanel {
             // Show each shape's geometry, fill and stroke alongside the layer transform.
             let tree = props::layer_tree(stage, &layer);
             if let Some(Node::Group { children, .. }) = tree.iter().find(|n| matches!(n, Node::Group { id, .. } if id.ends_with("#contents"))) {
-                section(ui, tr("Layer Contents"));
+                prop_section(ui, tr("Layer Contents"), None);
                 let mut flat = Vec::new();
                 collect_props(children, &mut flat);
                 for (path, attr, label) in flat.into_iter().filter(|(_, a, _)| !a.starts_with("transform:")) {
@@ -353,26 +533,13 @@ impl Panel for PropertiesPanel {
                             }
                         });
                     } else {
-                        prop_line(ui, cx, &session, &mut self.eval, &path, &attr, &format!("{owner} · {label}"), now, 2);
+                        prop_row(ui, cx, &session, &mut self.eval, &path, &attr, &format!("{owner} · {label}"), now, 2);
                     }
                 }
             }
-            // Effects: each effect's controls, in stacking order (AE).
-            let effects = props::effect_nodes(stage, &layer);
-            if !effects.is_empty() {
-                section(ui, tr("Effects"));
-                for effect in &effects {
-                    let Node::Group { label, children, .. } = effect else {
-                        continue;
-                    };
-                    ui.label(egui::RichText::new(label).color(color::TEXT_STRONG));
-                    let mut flat = Vec::new();
-                    collect_props(children, &mut flat);
-                    for (path, attr, label) in flat {
-                        prop_line(ui, cx, &session, &mut self.eval, &path, &attr, &label, now, dims);
-                    }
-                }
-            }
+            // AE 26 lists no effects here: they are in Effect Controls.
+            // AE leaves 15 pt under the last row.
+            ui.add_space(15.0);
         });
     }
 }
@@ -505,7 +672,7 @@ impl Panel for EffectControlsPanel {
         }
         // AE's rows touch: 17 pt each, a dark rule between them.
         ui.spacing_mut().item_spacing.y = 0.0;
-        self.layer_header(ui, stage, &layer);
+        Self::layer_header(ui, stage, &layer);
         let now = session.lock().active_time();
         let effects = props::effect_nodes(stage, &layer);
         if effects.is_empty() {

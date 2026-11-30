@@ -69,7 +69,7 @@ impl TimelinePanel {
                     ui.painter().rect(
                         r,
                         0.0,
-                        Color32::from_rgba_unmultiplied(88, 149, 237, 30),
+                        Color32::from_rgba_unmultiplied(0x40, 0x96, 0xf3, 30),
                         Stroke::new(1.0, color::ACCENT),
                         egui::StrokeKind::Inside,
                     );
@@ -95,7 +95,7 @@ impl TimelinePanel {
                     ui.painter().rect(
                         r,
                         0.0,
-                        Color32::from_rgba_unmultiplied(88, 149, 237, 30),
+                        Color32::from_rgba_unmultiplied(0x40, 0x96, 0xf3, 30),
                         Stroke::new(1.0, color::ACCENT),
                         egui::StrokeKind::Inside,
                     );
