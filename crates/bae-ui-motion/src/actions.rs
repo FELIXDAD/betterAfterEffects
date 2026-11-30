@@ -1043,6 +1043,34 @@ fn without_base(v: Vec<Binding>) -> Vec<Binding> {
 
 /// The comp Composition Settings edits: the one selected in the Project panel
 /// when that panel has focus (AE), otherwise the active comp.
+/// The Project items New Comp from Selection takes from `items`: comps,
+/// footage and solids (not folders).
+pub(crate) fn comp_items(stage: &bae_model::Stage, items: &[PrimPath]) -> Vec<PrimPath> {
+    items
+        .iter()
+        .filter(|i| {
+            query::comp_info(stage, i).is_some()
+                || stage
+                    .prim(i)
+                    .is_some_and(|v| v.is_a(&bae_model::PrimType::ASSET))
+        })
+        .cloned()
+        .collect()
+}
+
+/// New Comp from Selection with `items` (the Project selection, or items
+/// dropped on the Project panel's New Composition button).
+pub(crate) fn new_comp_from_items(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    items: &[PrimPath],
+) {
+    let items = comp_items(cx.stage, items);
+    let prefs = crate::prefs::current(cx.resources);
+    let still = crate::import::ImportDefaults::of(&prefs).still_duration;
+    crate::dialogs::comp_from_selection(cx, session, items, still);
+}
+
 pub(crate) fn settings_target(cx: &PanelContext<'_>, session: &SharedSession) -> Option<PrimPath> {
     let s = session.lock();
     if cx.panel.kind() == "project"
@@ -1894,22 +1922,8 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             return true;
         }
         ids::NEW_COMP_FROM_SELECTION => {
-            // Comps, footage and solids selected in the Project panel.
-            let items: Vec<PrimPath> = session
-                .lock()
-                .selected_items
-                .iter()
-                .filter(|i| {
-                    query::comp_info(stage, i).is_some()
-                        || stage
-                            .prim(i)
-                            .is_some_and(|v| v.is_a(&bae_model::PrimType::ASSET))
-                })
-                .cloned()
-                .collect();
-            let prefs = crate::prefs::current(cx.resources);
-            let still = crate::import::ImportDefaults::of(&prefs).still_duration;
-            crate::dialogs::comp_from_selection(cx, items, still);
+            let selected = session.lock().selected_items.clone();
+            new_comp_from_items(cx, session, &selected);
             return true;
         }
         ids::SET_PROXY_FILE => {
