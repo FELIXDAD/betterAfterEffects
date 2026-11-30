@@ -66,6 +66,8 @@ pub mod color {
     pub const TIMELINE_BG: Color32 = rgb(0x26, 0x26, 0x26);
     pub const ROW: Color32 = rgb(0x30, 0x30, 0x30);
     pub const ROW_SELECTED: Color32 = rgb(0x4b, 0x4b, 0x4b);
+    /// Text on AE 26's light selection field (a selected item's name).
+    pub const PANEL_DARK_TEXT: Color32 = rgb(0x1e, 0x1e, 0x1e);
     pub const NAVIGATOR: Color32 = rgb(0x65, 0x66, 0x66);
     pub const WORK_AREA: Color32 = rgb(0x5e, 0x5f, 0x5f);
     pub const CACHE_GREEN: Color32 = rgb(0x10, 0xbf, 0x20);
