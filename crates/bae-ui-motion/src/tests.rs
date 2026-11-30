@@ -1483,6 +1483,62 @@ fn render_button_activates_with_space_and_enter() {
     }
 }
 
+/// File ▸ Create Proxy ▸ Movie…: the comp queued at half resolution as a PNG
+/// sequence with alpha over the whole comp; once rendered, the Render Queue
+/// makes it the comp's proxy (Post-Render Action ▸ Set Proxy).
+#[test]
+fn create_proxy_queues_a_draft_png_and_sets_it_when_rendered() {
+    let mut h = Harness::new();
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    h.resources.insert(queue.clone());
+    let (comp, _, _) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let id = queue
+        .lock()
+        .add_proxy(&info, &dir.path().join("p.png"), None);
+    {
+        let q = queue.lock();
+        let item = q.items().iter().find(|i| i.id == id).unwrap();
+        assert_eq!(item.resolution, crate::render_queue::QueueResolution::Half);
+        assert_eq!(item.proxy_use, bae_render::ProxyUse::Current);
+        assert!(
+            item.outputs[0].output.ends_with("p_[####].png"),
+            "{}",
+            item.outputs[0].output
+        );
+        assert_eq!(
+            item.outputs[0].channels,
+            crate::render_queue::Channels::RgbAlpha
+        );
+        assert_eq!((item.start, item.end), (0, info.frame_count() - 1));
+    }
+    let file = dir.path().join("p_0000.png");
+    // A 1×1 PNG.
+    const PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 4,
+        0, 0, 0, 181, 28, 12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100, 96, 0, 0, 0, 6, 0,
+        2, 48, 129, 208, 47, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    std::fs::write(&file, PNG).unwrap();
+    queue.lock().item_mut(id).unwrap().status = crate::render_queue::ItemStatus::Done {
+        files: 1,
+        first: file,
+        seconds: 0.1,
+    };
+    let mut panel = crate::RenderQueuePanel::default();
+    let r = h.frame("render_queue", &mut panel, Vec::new());
+    let set = r
+        .invocations
+        .iter()
+        .find(|i| i.id == "item.set_proxy")
+        .expect("Set Proxy after rendering");
+    assert_eq!(set.params["items"], json!([comp]));
+    // Once only.
+    let r = h.frame("render_queue", &mut panel, Vec::new());
+    assert!(r.invocations.iter().all(|i| i.id != "item.set_proxy"));
+}
+
 /// The 5090 keyboard run: Enter on a focused button (Render Queue ▸ Stop) is
 /// that button's; the Project panel holding the dock focus must not also start
 /// renaming its selected item. Without a focused widget, Enter renames (AE).
@@ -2524,6 +2580,101 @@ fn import_file_and_files_dropped_on_the_project_panel() {
         Some(crate::dialogs::Dialog::Alert { .. })
     ));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// AE: double-clicking the empty part of the Project panel opens Import File
+/// (the same command as File > Import > File); a click there deselects.
+#[test]
+fn double_clicking_the_empty_project_panel_opens_import_file() {
+    let mut h = Harness::new();
+    h.run("comp.create", json!({"name": "Main"}));
+    let mut project = ProjectPanel::default();
+    h.frame("project", &mut project, Vec::new());
+    let comp = query::comps(&h.stage)[0].clone();
+    h.session().lock().selected_items = vec![comp];
+    let empty = pos2(400.0, 700.0);
+    let click = |h: &Harness, project: &mut ProjectPanel| {
+        let mut events = Vec::new();
+        pointer(&mut events, empty, Some(true));
+        pointer(&mut events, empty, Some(false));
+        h.frame("project", project, events)
+    };
+    let first = click(&h, &mut project);
+    assert!(first.invocations.is_empty(), "{:?}", first.invocations);
+    assert!(h.session().lock().selected_items.is_empty());
+    let second = click(&h, &mut project);
+    let ids: Vec<_> = second.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, [crate::actions::ids::IMPORT_FILE]);
+}
+
+/// AE: a comp or footage item dropped on the Project panel's New Composition
+/// button makes a comp from it at once (its settings, the item as its layer)
+/// and opens it; a folder is not taken; several items open the New Comp from
+/// Selection dialog.
+#[test]
+fn items_dropped_on_new_composition_make_a_comp_from_them() {
+    use crate::project::ItemDrag;
+    let mut h = Harness::new();
+    let source = PrimPath::new(
+        h.run(
+            "comp.create",
+            json!({"name": "Shot", "width": 640, "height": 360, "fps": 25}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let folder = PrimPath::new(
+        h.run("folder.create", json!({"name": "Folder"}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let mut project = ProjectPanel::default();
+    crate::drag_feedback::install(&h.ctx);
+    h.frame("project", &mut project, Vec::new());
+    let button = project.new_comp_button.expect("drawn").center();
+    let drop = |h: &Harness, project: &mut ProjectPanel, items: Vec<PrimPath>| {
+        egui::DragAndDrop::set_payload(&h.ctx, ItemDrag(items));
+        let mut events = Vec::new();
+        pointer(&mut events, button, None);
+        h.frame("project", project, events);
+        let taken = crate::drag_feedback::accepted(&h.ctx);
+        let mut events = Vec::new();
+        pointer(&mut events, button, Some(false));
+        (taken, h.frame("project", project, events))
+    };
+    let (taken, r) = drop(&h, &mut project, vec![folder]);
+    assert!(!taken, "a folder makes no comp");
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    let (taken, r) = drop(&h, &mut project, vec![source.clone()]);
+    assert!(taken);
+    let ids: Vec<_> = r.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, ["comp.create_from_items"]);
+    assert!(!h.dialogs().is_open(), "one item: no dialog");
+    let before = query::comps(&h.stage);
+    h.apply(r);
+    h.frame("project", &mut project, Vec::new());
+    let new: Vec<_> = query::comps(&h.stage)
+        .into_iter()
+        .filter(|c| !before.contains(c))
+        .collect();
+    assert_eq!(new.len(), 1);
+    let info = query::comp_info(&h.stage, &new[0]).unwrap();
+    assert_eq!((info.width, info.height), (640, 360));
+    assert_eq!(info.frame_rate, bae_model::FrameRate::FPS_25);
+    let layers = query::comp_layers(&h.stage, &new[0]);
+    assert_eq!(layers.len(), 1);
+    assert_eq!(
+        query::static_value(&h.stage.prim(&layers[0]).unwrap(), "source"),
+        Some(Value::PrimRef(source.clone()))
+    );
+    assert_eq!(h.session().lock().active_comp.as_ref(), Some(&new[0]));
+    // Several items: the dialog asks first.
+    let (taken, r) = drop(&h, &mut project, vec![source, new[0].clone()]);
+    assert!(taken);
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    assert!(h.dialogs().is_open());
 }
 
 #[test]

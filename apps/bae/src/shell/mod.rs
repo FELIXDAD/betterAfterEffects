@@ -18,6 +18,8 @@
 
 pub(crate) mod builtin_scripts;
 mod dialogs;
+#[cfg(any(target_os = "macos", windows, test))]
+mod import_options;
 #[cfg(target_os = "macos")]
 mod mac_panels;
 mod menu;
@@ -27,6 +29,8 @@ mod open_documents;
 #[cfg(any(windows, test))]
 mod save_guard;
 mod script_bindings;
+#[cfg(windows)]
+mod win_import;
 #[cfg(any(windows, test))]
 mod win_keys;
 #[cfg(windows)]

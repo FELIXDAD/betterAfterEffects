@@ -130,6 +130,9 @@ pub struct ProjectPanel {
     rename: Option<(PrimPath, String)>,
     /// Layer ▸ Reveal … in Project: the row to scroll to.
     scroll_to: Option<PrimPath>,
+    /// Where the New Composition button was drawn (tests drop items on it).
+    #[cfg(test)]
+    pub(crate) new_comp_button: Option<Rect>,
 }
 
 struct Row {
@@ -961,9 +964,9 @@ impl Panel for ProjectPanel {
                         }
                     });
                 }
-                // Empty area: deselect / context menu. A point short of the
-                // bottom: fractional heights at 1.5x must not make the list
-                // scroll.
+                // Empty area: deselect / context menu; a double-click opens
+                // Import File, as AE does. A point short of the bottom:
+                // fractional heights at 1.5x must not make the list scroll.
                 let rest = ui.available_rect_before_wrap();
                 let rest = Rect::from_min_size(rest.min, vec2(rest.width(), (rest.height() - 1.0).floor().max(0.0)));
                 if rest.height() > 4.0 {
@@ -972,6 +975,9 @@ impl Panel for ProjectPanel {
                         .labeled(egui::WidgetType::Other, tr("Project Items"));
                     if resp.clicked() {
                         session.lock().selected_items.clear();
+                    }
+                    if resp.double_clicked() {
+                        cx.invoke(crate::actions::ids::IMPORT_FILE);
                     }
                     common::context_menu(&resp, &mut |ui| {
                         crate::context_menu::show(ui, cx, crate::context_menu::PROJECT_BLANK);
@@ -1003,15 +1009,20 @@ impl Panel for ProjectPanel {
             let resp = ui
                 .put(r, |ui: &mut Ui| icons::button(ui, icon, 22.0, false))
                 .labeled(egui::WidgetType::Button, tr(tip));
-            resp.on_hover_text(tr(tip)).clicked()
+            resp.on_hover_text(tr(tip))
         };
-        if button(ui, 12.0, Icon::InterpretFootage, "Interpret Footage") {
+        if button(ui, 12.0, Icon::InterpretFootage, "Interpret Footage").clicked() {
             cx.invoke(crate::actions::ids::INTERPRET_FOOTAGE);
         }
-        if button(ui, 35.0, Icon::Folder, "New Folder") {
+        if button(ui, 35.0, Icon::Folder, "New Folder").clicked() {
             menu_new_folder = true;
         }
-        if button(ui, 59.0, Icon::Composition, "New Composition") {
+        let new_comp_button = button(ui, 59.0, Icon::Composition, "New Composition");
+        #[cfg(test)]
+        {
+            self.new_comp_button = Some(new_comp_button.rect);
+        }
+        if new_comp_button.clicked() {
             menu_new_comp = true;
         }
         // AE: the project's color depth; a click opens Project Settings.
@@ -1033,7 +1044,7 @@ impl Panel for ProjectPanel {
         if bpc.clicked() {
             cx.invoke("motion.file.project_settings");
         }
-        if button(ui, 162.0, Icon::Trash, "Delete") {
+        if button(ui, 162.0, Icon::Trash, "Delete").clicked() {
             delete = session.lock().selected_items.clone();
         }
 
@@ -1097,10 +1108,28 @@ impl Panel for ProjectPanel {
             });
             crate::import::drop_paths(cx, &dropped, folder, None);
         }
+        // Footage and comps dragged onto New Composition: New Comp from
+        // Selection with them (AE: one item makes its comp and opens it).
+        let on_new_comp = pointer.is_some_and(|p| new_comp_button.rect.contains(p));
+        if on_new_comp
+            && let Some(drag) = egui::DragAndDrop::payload::<ItemDrag>(ui.ctx())
+            && !crate::actions::comp_items(stage, &drag.0).is_empty()
+        {
+            crate::drag_feedback::accept(ui.ctx());
+            ui.painter().rect_stroke(
+                new_comp_button.rect.expand(1.0),
+                2.0,
+                egui::Stroke::new(2.0, color::ACCENT),
+                egui::StrokeKind::Inside,
+            );
+            if ui.input(|i| i.pointer.primary_released()) {
+                crate::actions::new_comp_from_items(cx, &session, &drag.0);
+            }
+        }
         // Project items dragged onto a folder go into it (the folder lights
         // up); onto the rest of the panel, to the top of the project (AE).
         if let Some(drag) = egui::DragAndDrop::payload::<ItemDrag>(ui.ctx())
-            && let Some(p) = pointer.filter(|p| panel_rect.contains(*p))
+            && let Some(p) = pointer.filter(|p| panel_rect.contains(*p) && !on_new_comp)
         {
             let target = folder_rows
                 .iter()
