@@ -1239,10 +1239,11 @@ impl Dock {
                         egui::WidgetType::Button,
                         &crate::a11y::context(&[tr(info.spoken()), tr("Panel Menu")]),
                     );
+                // AE's ☰ stays #b0b0b0 beside the brighter active title.
                 let mc = if menu_resp.hovered() {
                     color::TEXT_STRONG
                 } else {
-                    tc
+                    color::TAB_INACTIVE
                 };
                 paint_menu(&painter, pos2(mr.left(), mid_y), mc);
                 self.panel_menu(&menu_resp, frame, i, host, false);
@@ -1533,10 +1534,11 @@ impl Dock {
                     egui::WidgetType::Button,
                     &crate::a11y::context(&[tr(info.spoken()), tr("Panel Menu")]),
                 );
+                // AE's ☰ stays #b0b0b0 beside the brighter active title.
                 let mc = if menu_resp.hovered() {
                     color::TEXT_STRONG
                 } else {
-                    tc
+                    color::TAB_INACTIVE
                 };
                 paint_menu(
                     &painter,
