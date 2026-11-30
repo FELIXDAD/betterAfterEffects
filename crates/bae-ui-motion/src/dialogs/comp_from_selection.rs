@@ -21,6 +21,31 @@ const TRANSITIONS: [(&str, &str); 3] = [
     ("Off", "off"),
 ];
 
+/// One item: its comp (its size, pixel aspect, frame rate, duration and name,
+/// the item as the only layer) is made and opened without the dialog (AE).
+pub(crate) fn create_single(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    item: &PrimPath,
+    still: Option<Time>,
+) {
+    let prefs = crate::prefs::current(cx.resources);
+    let mut params = json!({
+        "items": [item],
+        "label": crate::prefs::comp_label(&prefs),
+    });
+    if let Some(still) = still {
+        params["still_duration"] = json!(still);
+    }
+    session.lock().expect(Pending::NewComps {
+        before: query::comps(cx.stage),
+        queue: false,
+    });
+    cx.invoke_with("comp.create_from_items", params);
+    cx.open_panel("timeline");
+    cx.open_panel("composition");
+}
+
 /// The open New Composition from Selection dialog.
 #[derive(Clone, Debug)]
 pub struct CompFromSelection {

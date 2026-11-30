@@ -2526,6 +2526,101 @@ fn import_file_and_files_dropped_on_the_project_panel() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// AE: double-clicking the empty part of the Project panel opens Import File
+/// (the same command as File > Import > File); a click there deselects.
+#[test]
+fn double_clicking_the_empty_project_panel_opens_import_file() {
+    let mut h = Harness::new();
+    h.run("comp.create", json!({"name": "Main"}));
+    let mut project = ProjectPanel::default();
+    h.frame("project", &mut project, Vec::new());
+    let comp = query::comps(&h.stage)[0].clone();
+    h.session().lock().selected_items = vec![comp];
+    let empty = pos2(400.0, 700.0);
+    let click = |h: &Harness, project: &mut ProjectPanel| {
+        let mut events = Vec::new();
+        pointer(&mut events, empty, Some(true));
+        pointer(&mut events, empty, Some(false));
+        h.frame("project", project, events)
+    };
+    let first = click(&h, &mut project);
+    assert!(first.invocations.is_empty(), "{:?}", first.invocations);
+    assert!(h.session().lock().selected_items.is_empty());
+    let second = click(&h, &mut project);
+    let ids: Vec<_> = second.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, [crate::actions::ids::IMPORT_FILE]);
+}
+
+/// AE: a comp or footage item dropped on the Project panel's New Composition
+/// button makes a comp from it at once (its settings, the item as its layer)
+/// and opens it; a folder is not taken; several items open the New Comp from
+/// Selection dialog.
+#[test]
+fn items_dropped_on_new_composition_make_a_comp_from_them() {
+    use crate::project::ItemDrag;
+    let mut h = Harness::new();
+    let source = PrimPath::new(
+        h.run(
+            "comp.create",
+            json!({"name": "Shot", "width": 640, "height": 360, "fps": 25}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let folder = PrimPath::new(
+        h.run("folder.create", json!({"name": "Folder"}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let mut project = ProjectPanel::default();
+    crate::drag_feedback::install(&h.ctx);
+    h.frame("project", &mut project, Vec::new());
+    let button = project.new_comp_button.expect("drawn").center();
+    let drop = |h: &Harness, project: &mut ProjectPanel, items: Vec<PrimPath>| {
+        egui::DragAndDrop::set_payload(&h.ctx, ItemDrag(items));
+        let mut events = Vec::new();
+        pointer(&mut events, button, None);
+        h.frame("project", project, events);
+        let taken = crate::drag_feedback::accepted(&h.ctx);
+        let mut events = Vec::new();
+        pointer(&mut events, button, Some(false));
+        (taken, h.frame("project", project, events))
+    };
+    let (taken, r) = drop(&h, &mut project, vec![folder]);
+    assert!(!taken, "a folder makes no comp");
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    let (taken, r) = drop(&h, &mut project, vec![source.clone()]);
+    assert!(taken);
+    let ids: Vec<_> = r.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, ["comp.create_from_items"]);
+    assert!(!h.dialogs().is_open(), "one item: no dialog");
+    let before = query::comps(&h.stage);
+    h.apply(r);
+    h.frame("project", &mut project, Vec::new());
+    let new: Vec<_> = query::comps(&h.stage)
+        .into_iter()
+        .filter(|c| !before.contains(c))
+        .collect();
+    assert_eq!(new.len(), 1);
+    let info = query::comp_info(&h.stage, &new[0]).unwrap();
+    assert_eq!((info.width, info.height), (640, 360));
+    assert_eq!(info.frame_rate, bae_model::FrameRate::FPS_25);
+    let layers = query::comp_layers(&h.stage, &new[0]);
+    assert_eq!(layers.len(), 1);
+    assert_eq!(
+        query::static_value(&h.stage.prim(&layers[0]).unwrap(), "source"),
+        Some(Value::PrimRef(source.clone()))
+    );
+    assert_eq!(h.session().lock().active_comp.as_ref(), Some(&new[0]));
+    // Several items: the dialog asks first.
+    let (taken, r) = drop(&h, &mut project, vec![source, new[0].clone()]);
+    assert!(taken);
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    assert!(h.dialogs().is_open());
+}
+
 #[test]
 fn preferences_reach_new_layers_comps_and_imports() {
     let mut prefs = bae_prefs::Preferences::default();

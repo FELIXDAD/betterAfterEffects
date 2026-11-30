@@ -487,12 +487,19 @@ pub(crate) fn transform_value(
     }
 }
 
-/// File ▸ New Comp from Selection… for `items` (Project panel selection).
+/// File ▸ New Comp from Selection… for `items` (Project panel selection, or
+/// items dropped on the Project panel's New Composition button). One item makes
+/// its comp at once; several open the dialog (AE).
 pub(crate) fn comp_from_selection(
-    cx: &PanelContext<'_>,
+    cx: &mut PanelContext<'_>,
+    session: &crate::session::SharedSession,
     items: Vec<PrimPath>,
     still: Option<bae_model::Time>,
 ) {
+    if let [item] = items.as_slice() {
+        comp_from_selection::create_single(cx, session, item, still);
+        return;
+    }
     let dialogs = shared(cx.resources);
     let mut d = dialogs.lock();
     if d.open.is_some() {
