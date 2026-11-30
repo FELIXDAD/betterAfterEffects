@@ -4,6 +4,42 @@ use super::*;
 
 /// AE 26's Frame Render Time value.
 const RENDER_TIME: egui::Color32 = egui::Color32::from_rgb(0x5d, 0xd9, 0xae);
+/// The ruler's ticks.
+const TICK: egui::Color32 = egui::Color32::from_rgb(0x5f, 0x5f, 0x5f);
+
+/// AE's blue half-pill handles, `w` wide, 1 pt outside both ends of `bar`.
+fn handle_caps(p: &egui::Painter, bar: Rect, w: f32) {
+    let r = (w as u8).min((bar.height() / 2.0) as u8);
+    let left = Rect::from_min_max(
+        pos2(bar.left() - 1.0 - w, bar.top()),
+        pos2(bar.left() - 1.0, bar.bottom()),
+    );
+    let right = Rect::from_min_max(
+        pos2(bar.right() + 1.0, bar.top()),
+        pos2(bar.right() + 1.0 + w, bar.bottom()),
+    );
+    p.rect_filled(
+        left,
+        egui::CornerRadius {
+            nw: r,
+            sw: r,
+            ne: 0,
+            se: 0,
+        },
+        color::ACCENT,
+    );
+    p.rect_filled(
+        right,
+        egui::CornerRadius {
+            nw: 0,
+            sw: 0,
+            ne: r,
+            se: r,
+        },
+        color::ACCENT,
+    );
+}
+
 /// The zoom slider's track.
 const ZOOM_TRACK: egui::Color32 = egui::Color32::from_rgb(0x4b, 0x4b, 0x4b);
 
@@ -457,12 +493,14 @@ impl TimelinePanel {
         );
         let p = ui.painter().with_clip_rect(ruler);
         p.rect_filled(ruler, 0.0, color::PANEL);
-        // Time navigator: the visible part of the comp.
-        let nav_y = head.top() + 8.0;
+        // AE 26's ruler, from the head's top: the time navigator (8 pt in
+        // a black outline, 1 pt down), labels centered 18.5 pt down, ticks
+        // ending 30 pt down over a black rule, then the work area bar.
+        let nav_y = head.top() + 2.0;
         let total = info.duration.0.max(1) as f32;
         let span = Rect::from_min_max(
             pos2(axis.left + PAD, nav_y),
-            pos2(axis.left + axis.width - PAD, nav_y + 9.0),
+            pos2(axis.left + axis.width - PAD, nav_y + 8.0),
         );
         let nav = Rect::from_min_max(
             pos2(
@@ -482,15 +520,10 @@ impl TimelinePanel {
             Stroke::new(1.0, color::APP_BG),
             egui::StrokeKind::Outside,
         );
-        for x in [nav.left(), nav.right()] {
-            p.rect_filled(
-                Rect::from_center_size(pos2(x, nav.center().y), vec2(4.0, 11.0)),
-                1.0,
-                color::ACCENT,
-            );
-        }
-        // Work area bar.
-        let wa_top = colrow.top() + 1.0;
+        // AE: blue half-pills just outside the bar's ends.
+        handle_caps(&p, nav, 6.0);
+        // Work area bar (15 pt between black rules).
+        let wa_top = head.top() + 31.0;
         let wa = Rect::from_min_max(
             pos2(axis.x(info.work_area.start), wa_top),
             pos2(axis.x(info.work_area.end), wa_top + 15.0),
@@ -523,28 +556,37 @@ impl TimelinePanel {
             wa_draw.top() + 0.5,
             Stroke::new(1.0, bae_ui::theme::brighten(color::WORK_AREA, 16)),
         );
-        for x in [wa_draw.left() + 1.5, wa_draw.right() - 1.5] {
-            p.vline(x, wa_draw.y_range(), Stroke::new(3.0, color::ACCENT));
+        handle_caps(&p, wa_draw, 5.0);
+        for y in [wa.top() - 0.5, wa.bottom() + 0.5] {
+            p.hline(ruler.x_range(), y, Stroke::new(1.0, color::APP_BG));
         }
+        p.hline(
+            ruler.x_range(),
+            colrow.bottom() - 0.5,
+            Stroke::new(1.0, color::SEPARATOR),
+        );
         // Ticks: labels centred over them (AE).
         // AE puts labels about 50 pt apart.
         let step = ruler_step(axis, info, 48.0);
         let first = info.frame_rate.time_to_frame(axis.start) / step * step;
         let mut f = first;
-        let tick_y = head.bottom();
+        let tick_y = head.top() + 30.0;
+        let fps = info.frame_rate.as_f64().round().max(1.0) as i64;
         loop {
             let t = info.frame_rate.frame_to_time(f);
             if t > axis.start + axis.span {
                 break;
             }
             let x = axis.x(t);
-            p.vline(
-                x,
-                (tick_y - 6.0)..=tick_y,
-                Stroke::new(1.0, color::TEXT_DIM),
-            );
+            // AE: a tick under each label only, longer on whole seconds.
+            let len = if (start_frame + f) % fps == 0 {
+                7.0
+            } else {
+                5.0
+            };
+            p.vline(x, (tick_y - len)..=tick_y, Stroke::new(1.0, TICK));
             p.text(
-                pos2(x, tick_y - 12.0),
+                pos2(x, head.top() + 18.5),
                 Align2::CENTER_CENTER,
                 if frames_first {
                     (start_frame + f).to_string()
@@ -554,17 +596,6 @@ impl TimelinePanel {
                 theme::small(),
                 color::TEXT,
             );
-            let minor = (step / 5).max(1);
-            for k in 1..5 {
-                let xm = axis.x(info.frame_rate.frame_to_time(f + k * minor));
-                if minor * k < step {
-                    p.vline(
-                        xm,
-                        (tick_y - 3.0)..=tick_y,
-                        Stroke::new(1.0, color::TEXT_DISABLED),
-                    );
-                }
-            }
             f += step;
         }
         if self.display.cache {
@@ -582,7 +613,7 @@ impl TimelinePanel {
         }
         // CTI handle on the ruler; its line runs down through the work area.
         let x = axis.x(now);
-        let handle_bottom = head.bottom();
+        let handle_bottom = head.top() + 30.0;
         p.add(Shape::convex_polygon(
             vec![
                 pos2(x - 5.0, handle_bottom - 14.0),
