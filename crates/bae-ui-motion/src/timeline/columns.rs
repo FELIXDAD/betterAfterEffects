@@ -39,14 +39,16 @@ impl Column {
     ];
     fn spec(self) -> (&'static str, f32, f32) {
         match self {
-            Self::Av => ("A/V Features", 64.0, 64.0),
-            Self::Label => ("Label", 18.0, 18.0),
-            Self::Index => ("#", 28.0, 22.0),
-            Self::Name => ("Source Name", 138.0, 65.0),
+            // AE 26's default widths (measured: edges at 68, 100, 133, 266,
+            // 403 and 520 pt with the disclosure cell before Label).
+            Self::Av => ("A/V Features", 63.0, 63.0),
+            Self::Label => ("Label", 17.0, 17.0),
+            Self::Index => ("#", 33.0, 22.0),
+            Self::Name => ("Source Name", 133.0, 65.0),
             Self::Comment => ("Comment", 120.0, 46.0),
-            Self::Switches => ("Switches", 8.0 * SW + 14.0, 8.0 * SW),
+            Self::Switches => ("Switches", 8.0 * SW + 17.0, 8.0 * SW),
             Self::Modes => ("Modes", modes::MODES_W, modes::MODES_W),
-            Self::Parent => ("Parent & Link", 120.0, 84.0),
+            Self::Parent => ("Parent & Link", 117.0, 84.0),
             Self::Keys => ("Keys", 55.0, 45.0),
             Self::RenderTime => ("Render Time", 88.0, 55.0),
             Self::In => ("In", 84.0, 38.0),
@@ -149,6 +151,8 @@ impl Columns {
             edges[c as usize] = (x, width);
             x += width;
         }
+        // AE leaves the outline 15 pt wider than its columns.
+        x += 15.0;
         let bounds = (full.width() - 200.0).max(full.width() * 0.4);
         let min = 120.0_f32.min(bounds);
         let mut width = self.split.unwrap_or(x).clamp(min, bounds);
@@ -286,8 +290,17 @@ impl Columns {
         });
         for c in Column::ALL.into_iter().filter(|&c| cols.visible(c)) {
             let x = row.left() + cols.right(c);
-            ui.painter()
-                .vline(x - 0.5, row.y_range(), Stroke::new(1.0, color::SEPARATOR));
+            // AE 26: a short 3 pt gray bar after each title (Name's switch
+            // boxes start 6 pt after its bar).
+            let bar = if c == Column::Name { x - 3.0 } else { x };
+            ui.painter().rect_filled(
+                Rect::from_min_max(
+                    pos2(bar, row.top() + 4.0),
+                    pos2(bar + 3.0, row.bottom() - 3.0),
+                ),
+                0.0,
+                color::ROW,
+            );
             let handle = Rect::from_center_size(pos2(x, row.center().y), vec2(6.0, row.height()));
             let resp = ui
                 .interact(

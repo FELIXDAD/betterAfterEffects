@@ -780,10 +780,8 @@ impl Workbench {
         // Dock.
         let dock_rect = Rect::from_min_max(
             pos2(full.left() + 1.0, toolbar.bottom() + metrics::TOOLBAR_GAP),
-            pos2(
-                full.right() - 1.0,
-                status_rect.top() - if STATUS_H > 0.0 { 1.0 } else { 0.0 },
-            ),
+            // AE leaves a 1 pt black edge under the panels.
+            pos2(full.right() - 1.0, status_rect.top() - 1.0),
         );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(dock_rect));
         let kinds = self.kinds.snapshot();

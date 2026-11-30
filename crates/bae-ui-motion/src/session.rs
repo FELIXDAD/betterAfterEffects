@@ -413,6 +413,9 @@ pub struct Session {
     /// Last UI frame in which a visible timeline requested per-layer CPU timings.
     pub(crate) timing_column_frame: Option<u64>,
     pub(crate) layer_times: HashMap<PrimPath, std::time::Duration>,
+    /// How long the viewer's last rendered frame took (AE's Frame Render
+    /// Time under the Timeline).
+    pub(crate) frame_render_time: Option<std::time::Duration>,
     /// Comp shown in the viewer and timeline.
     pub active_comp: Option<PrimPath>,
     /// Comps opened in the timeline (tabs), in opening order.

@@ -39,7 +39,8 @@ pub fn motion() -> WorkspacePreset {
                             (1082.0, Node::tabs(&["composition"])),
                         ]),
                     ),
-                    (295.0, Node::tabs(&["timeline", "render_queue"])),
+                    // AE 26 opens the Render Queue here when it is used.
+                    (295.0, Node::tabs(&["timeline"])),
                 ]),
             ),
             (

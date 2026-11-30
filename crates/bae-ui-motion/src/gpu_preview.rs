@@ -91,6 +91,9 @@ pub(super) struct RenderEngine {
         bae_model::PrimPath,
         Vec<(bae_model::PrimPath, std::time::Duration)>,
     )>,
+    /// How long the last frame rendered (not from the cache) took: AE's
+    /// Frame Render Time under the Timeline.
+    pub(super) render_time: Option<std::time::Duration>,
     /// The display transform set on the renderer (its key).
     color: u64,
 }
@@ -108,6 +111,7 @@ impl RenderEngine {
             ),
             anim: AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview),
             layer_times: None,
+            render_time: None,
             color: 0,
         }
     }
@@ -146,6 +150,7 @@ impl RenderEngine {
         roi: Option<IRect>,
         reuse: Option<OutputTarget>,
     ) -> Result<(OutputTarget, Option<bae_render::GpuImage>, bool), bae_render::RenderError> {
+        let started = std::time::Instant::now();
         // Display colour management (View ▸ Use Display Color Management,
         // Simulate Output): the viewers' current transform.
         let (color, transform) = crate::display_color::current();
@@ -194,6 +199,9 @@ impl RenderEngine {
             )?;
             (frame, target)
         };
+        if !frame.from_cache {
+            self.render_time = Some(started.elapsed());
+        }
         self.layer_times = (!frame.from_cache).then(|| (frame.comp.clone(), frame.layer_times));
         self.channels = ChannelFrame::from_comp(&self.renderer, rc);
         let source = (!frame.incomplete).then_some(frame.image);
@@ -543,6 +551,11 @@ impl GpuPreview {
                     return None;
                 }
             };
+            if let Some(elapsed) = self.engine.render_time.take()
+                && let Some(session) = resources.get::<crate::session::SharedSession>()
+            {
+                session.lock().frame_render_time = Some(elapsed);
+            }
             if let Some((comp, times)) = self.engine.layer_times.take()
                 && measure_layer_times
                 && let Some(session) = resources.get::<crate::session::SharedSession>()
