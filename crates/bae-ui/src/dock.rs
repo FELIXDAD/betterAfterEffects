@@ -579,18 +579,18 @@ mod geom {
     pub const TAB_SPACING: f32 = 24.0;
     /// Element widths and the gap that follows each one.
     pub const CLOSE_W: f32 = 4.0;
-    pub const CLOSE_GAP: f32 = 9.5;
+    pub const CLOSE_GAP: f32 = 8.5;
     pub const SWATCH: f32 = 10.0;
     pub const SWATCH_GAP: f32 = 11.5;
     pub const LOCK_W: f32 = 7.5;
     pub const LOCK_GAP: f32 = 10.5;
     /// Gap between the title and the ☰ button.
-    pub const MENU_GAP: f32 = 12.5;
+    pub const MENU_GAP: f32 = 11.0;
     pub const MENU_W: f32 = 8.0;
     /// Text baseline below the frame top.
     pub const BASELINE: f32 = 16.5;
     /// Active-tab underline: top edge below the frame top.
-    pub const UNDERLINE_Y: f32 = 22.0;
+    pub const UNDERLINE_Y: f32 = 23.0;
     /// Overflow chevron area at the right of the tab bar.
     pub const OVERFLOW_W: f32 = 24.0;
     /// Free room at the right of the tabs below which the » menu appears
@@ -1057,7 +1057,9 @@ impl Dock {
         let bar = Rect::from_min_size(rect.min, vec2(rect.width(), metrics::TAB_BAR_H - compact));
         theme::bar_fill(ui.painter(), bar, color::PANEL);
         let font = theme::body();
-        let mut x = bar.left() + geom::TAB_PAD;
+        // AE starts the first tab 13 pt in, 3 pt less while another tab is
+        // the active one.
+        let mut x = bar.left() + if frame.active == 0 { 13.0 } else { 10.0 };
         let baseline = bar.top() + geom::BASELINE - compact * 0.5;
         let mut tab_rects = Vec::new();
 
@@ -1077,19 +1079,21 @@ impl Dock {
             .map(|(i, info)| {
                 let active = i == frame.active;
                 let mut w = 0.0;
-                if !active || info.viewer {
+                // AE keeps a × slot only on viewers and lockable panels; the
+                // others show their × in the padding on hover.
+                if info.viewer || info.locked.is_some() {
                     w += geom::CLOSE_W + geom::CLOSE_GAP;
                 }
                 if info.label.is_some() {
                     w += geom::SWATCH + geom::SWATCH_GAP;
                 }
-                if info.locked.is_some() {
+                // AE shows the lock on the active tab only.
+                if active && info.locked.is_some() {
                     w += geom::LOCK_W + geom::LOCK_GAP;
                 }
-                if active {
-                    w += geom::MENU_GAP + geom::MENU_W;
-                }
-                w
+                // Inactive tabs keep the ☰'s room: tabs do not move when
+                // another one is activated (AE).
+                w + geom::MENU_GAP + geom::MENU_W
             })
             .collect();
         // AE shows the » menu only once the tabs come close to the right edge.
@@ -1109,7 +1113,10 @@ impl Dock {
             };
             let info = infos[i].clone();
             let active = i == frame.active;
-            let close_slot = !active || info.viewer;
+            // AE: viewers and lockable panels (Effect Controls) keep their ×
+            // on the active tab too.
+            let pinned_close = info.viewer || info.locked.is_some();
+            let close_slot = pinned_close;
             let galley = if title_w + 0.5 < titles[i] {
                 // Shortened with an ellipsis; the full title is in the » menu.
                 let mut job = egui::text::LayoutJob::simple_singleline(
@@ -1156,7 +1163,8 @@ impl Dock {
             let painter = ui.painter_at(bar);
             let mid_y = bar.top() + 12.5 - compact * 0.5;
             let mut cx = x;
-            // Close button: always on viewers, on hover for the rest.
+            // Close button: always on viewers, on hover (in the padding) for
+            // the rest.
             let close_x = if close_slot {
                 cx
             } else {
@@ -1165,14 +1173,14 @@ impl Dock {
             if close_slot {
                 cx += geom::CLOSE_W + geom::CLOSE_GAP;
             }
-            let close_rect = Rect::from_center_size(pos2(close_x + 2.0, mid_y), Vec2::splat(10.0));
+            let close_rect = Rect::from_center_size(pos2(close_x + 0.5, mid_y), Vec2::splat(10.0));
             let close_resp = ui
                 .interact(close_rect, tab_id.with("close"), Sense::click())
                 .labeled(
                     egui::WidgetType::Button,
                     &crate::a11y::context(&[tr(info.spoken()), tr("Close Panel")]),
                 );
-            if (active && info.viewer) || hovered || close_resp.hovered() {
+            if (active && pinned_close) || hovered || close_resp.hovered() {
                 let c = if close_resp.hovered() {
                     color::TEXT_STRONG
                 } else {
@@ -1188,7 +1196,7 @@ impl Dock {
                 painter.rect_filled(r, 0.0, label);
                 cx += geom::SWATCH + geom::SWATCH_GAP;
             }
-            if let Some(locked) = info.locked {
+            if let Some(locked) = info.locked.filter(|_| active) {
                 // AE's lock is 8 × 11 pt.
                 let r = Rect::from_center_size(
                     pos2(cx + geom::LOCK_W / 2.0, mid_y - 0.5),
@@ -1240,9 +1248,15 @@ impl Dock {
                 self.panel_menu(&menu_resp, frame, i, host, false);
                 cx += geom::MENU_W;
                 if frame.tabs.len() > 1 {
+                    // AE underlines the whole tab, from its × to its ☰.
+                    let from = if close_slot {
+                        close_x - 2.0
+                    } else {
+                        text_x - 1.0
+                    };
                     let ul = Rect::from_min_max(
-                        pos2(text_x - 1.0, bar.top() + geom::UNDERLINE_Y - compact),
-                        pos2(cx + 1.0, bar.top() + geom::UNDERLINE_Y - compact + 1.0),
+                        pos2(from, bar.top() + geom::UNDERLINE_Y - compact),
+                        pos2(cx - 1.0, bar.top() + geom::UNDERLINE_Y - compact + 1.0),
                     );
                     painter.rect_filled(ul, 0.5, color::TAB_ACTIVE);
                 }

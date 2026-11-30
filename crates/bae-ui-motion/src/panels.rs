@@ -108,36 +108,31 @@ impl EffectControlsPanel {
             .cloned()
             .or_else(|| selected_layer(stage, session))
     }
-    /// AE's line under the tab: the lock, the layer's label color and
-    /// "<comp> • <layer>".
+    /// AE 26's line under the tab: "<comp> • <layer>" over a dark rule (the
+    /// lock is on the tab).
     fn layer_header(&mut self, ui: &mut Ui, stage: &Stage, layer: &PrimPath) {
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
-            let locked = self.locked.is_some();
-            let lock = icons::button(ui, Icon::Lock, 14.0, locked).labeled_toggle(
-                egui::WidgetType::Checkbox,
-                tr("Lock"),
-                locked,
-            );
-            if lock.clicked() {
-                self.locked = if locked { None } else { Some(layer.clone()) };
-            }
-            let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-            icons::swatch(
-                ui.painter(),
-                r.center(),
-                9.0,
-                theme::label_color(actions::label_of(stage, layer).max(0) as usize),
-            );
-            let comp = query::owning_comp(stage, layer)
-                .map(|c| query::display_name_of(stage, &c))
-                .unwrap_or_default();
-            ui.label(
-                egui::RichText::new(format!("{comp} • {}", query::display_name_of(stage, layer)))
-                    .color(color::TEXT_DIM),
-            );
-        });
-        ui.separator();
+        let comp = query::owning_comp(stage, layer)
+            .map(|c| query::display_name_of(stage, &c))
+            .unwrap_or_default();
+        let text = format!("{comp} • {}", query::display_name_of(stage, layer));
+        // AE: the line's rule is 43 pt under the panel's top (15 pt here,
+        // under BAE's 28 pt tab bar), its text a little above center.
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
+        resp.labeled(egui::WidgetType::Label, &text);
+        let p = ui.painter();
+        widgets::clipped_text(
+            p,
+            pos2(r.left() + 4.0, r.top() + 5.5),
+            &text,
+            theme::body(),
+            color::TEXT,
+            r.width() - 8.0,
+        );
+        p.rect_filled(
+            Rect::from_min_max(pos2(r.left(), r.bottom() - 1.0), r.max),
+            0.0,
+            color::SEPARATOR,
+        );
     }
 }
 
@@ -407,9 +402,11 @@ fn collect_props(nodes: &[Node], out: &mut Vec<(PrimPath, String, String)>) {
 pub struct EffectControlsPanel {
     eval: EvalCache,
     controls: crate::effects::controls::ControlsState,
-    /// The layer the panel is locked to (its lock button, AE): it stays on it
+    /// The layer the panel is locked to (the tab's lock, AE): it stays on it
     /// whatever is selected.
     locked: Option<PrimPath>,
+    /// The layer shown last (what the tab's lock locks to).
+    shown: Option<PrimPath>,
 }
 
 impl Panel for EffectControlsPanel {
@@ -422,8 +419,16 @@ impl Panel for EffectControlsPanel {
                 &query::display_name_of(cx.stage, &layer),
             ),
             // AE: "Effect Controls (none)".
-            None => TabInfo::new(format!("{} {}", tr("Effect Controls"), tr("(none)"))),
+            None => {
+                return TabInfo::new(format!("{} {}", tr("Effect Controls"), tr("(none)")));
+            }
         }
+        // AE: the lock sits on the tab.
+        .locked(self.locked.is_some())
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        self.locked = if locked { self.shown.clone() } else { None };
     }
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
@@ -472,7 +477,8 @@ impl Panel for EffectControlsPanel {
         if self.locked.as_ref().is_some_and(|l| !stage.has_prim(l)) {
             self.locked = None;
         }
-        let Some(layer) = self.layer(stage, &session) else {
+        self.shown = self.layer(stage, &session);
+        let Some(layer) = self.shown.clone() else {
             common::empty_hint(
                 ui,
                 tr("No layer selected"),
@@ -497,6 +503,8 @@ impl Panel for EffectControlsPanel {
                 fx.apply(cx, std::slice::from_ref(&layer));
             }
         }
+        // AE's rows touch: 17 pt each, a dark rule between them.
+        ui.spacing_mut().item_spacing.y = 0.0;
         self.layer_header(ui, stage, &layer);
         let now = session.lock().active_time();
         let effects = props::effect_nodes(stage, &layer);
