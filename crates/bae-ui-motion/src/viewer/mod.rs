@@ -489,7 +489,9 @@ impl CompositionViewer {
         };
         let selected = session.lock().selected_layers.clone();
         if !self.select.vertices.is_empty() {
-            let paths = overlay::editable_paths(cx.stage, &comp, &selected, None);
+            let prefs = prefs::ViewerPrefs::current(cx.resources);
+            let paths =
+                select_tool::point_paths(cx.stage, &comp, session, &self.select.vertices, prefs);
             let Some(p) = paths
                 .iter()
                 .find(|p| self.select.vertices.prim.as_ref() == Some(&p.prim))
@@ -553,8 +555,9 @@ impl CompositionViewer {
         let Some(comp) = self.evaluate(cx, session, info) else {
             return;
         };
-        let selected = session.lock().selected_layers.clone();
-        let paths = overlay::editable_paths(cx.stage, &comp, &selected, None);
+        let prefs = prefs::ViewerPrefs::current(cx.resources);
+        let paths =
+            select_tool::point_paths(cx.stage, &comp, session, &self.select.vertices, prefs);
         if path_edit::delete(cx, session, info, &paths, &self.select.vertices) {
             self.select.vertices.clear();
         }
@@ -754,7 +757,7 @@ impl Panel for CompositionViewer {
         // update the tab (and its accessible name) at once (issue #215).
         match self.shown_comp(cx.stage, &common::session(cx.resources)) {
             Some(info) => common::related_tab(cx, "Composition", &info.path, &info.name),
-            None => TabInfo::new(tr("Composition")),
+            None => TabInfo::new(format!("{} {}", tr("Composition"), tr("(none)"))),
         }
         .viewer()
         .locked(self.locked)
@@ -1682,6 +1685,11 @@ impl Panel for CompositionViewer {
         // layer's label color).
         let selected = session.lock().selected_layers.clone();
         let outer = Affine::new(DMat4::IDENTITY);
+        // Editing the points of a path: AE hides the layer's box and anchor.
+        let points_edited = tool == Tool::Selection
+            && (!self.select.vertices.is_empty()
+                || !select_tool::targeted_paths(cx.stage, &session.lock(), &self.select.vertices)
+                    .is_empty());
         // View ▸ Show Layer Controls off: the tools still work, unseen.
         let hidden = painter.with_clip_rect(Rect::NOTHING);
         let painter = if opts.layer_controls { painter } else { hidden };
@@ -1696,19 +1704,29 @@ impl Panel for CompositionViewer {
             if self.prefs.show_precomp_bounds {
                 overlay::precomp_bounds(&painter, l, &view, &outer, false, c);
             }
-            if let Some(q) = render::bounds_quad(l, &view, &outer) {
-                painter.add(egui::Shape::closed_line(q.to_vec(), Stroke::new(1.0, c)));
+            // AE 26: no box line, eight solid 8 pt handles with a 1 pt
+            // shadow to the lower right; none while points are edited.
+            if let Some(q) = render::bounds_quad(l, &view, &outer)
+                && !points_edited
+            {
                 for i in (0..4).filter(|_| controls.handles) {
                     let mid = q[i] + (q[(i + 1) % 4] - q[i]) / 2.0;
                     for p in [q[i], mid] {
-                        painter.rect_stroke(
-                            Rect::from_center_size(p, vec2(view.point, view.point)),
-                            0.0,
-                            Stroke::new(1.0, c),
-                            egui::StrokeKind::Middle,
+                        let r = Rect::from_center_size(
+                            egui::pos2(p.x.round(), p.y.round()),
+                            vec2(view.point + 3.0, view.point + 3.0),
                         );
+                        painter.rect_filled(
+                            r.translate(vec2(1.0, 1.0)),
+                            0.0,
+                            egui::Color32::from_black_alpha(128),
+                        );
+                        painter.rect_filled(r, 0.0, c);
                     }
                 }
+            }
+            if points_edited {
+                continue;
             }
             let a = l.world_matrix.transform_point3(l.transform.anchor_point);
             let Some(ap) = view.project(a, render::is_3d(l)) else {

@@ -43,7 +43,7 @@ pub(crate) use shortcuts::ZH as SHORTCUTS_ZH;
 pub use shortcuts::presets::FOLDER as SHORTCUT_PRESETS_FOLDER;
 
 /// Height of the status strip at the bottom of the window.
-pub const STATUS_H: f32 = 20.0;
+pub const STATUS_H: f32 = 0.0;
 /// Width of the workspace bar at the right of the toolbar (AE 2026 default window).
 const WORKSPACE_BAR_W: f32 = 525.5;
 
@@ -730,10 +730,12 @@ impl Workbench {
         titlebar::show(ui, cx.title, cx.dirty);
 
         // Toolbar strip: tools on the left, workspaces on the right.
-        let top = full.top() + titlebar::height() + 0.5;
+        // AE 26: the toolbar right under the title bar's line, 40 pt, then a
+        // 2 pt black gap above the panels.
+        let top = full.top() + titlebar::height();
         let toolbar = Rect::from_min_max(
             pos2(full.left(), top),
-            pos2(full.right(), top + metrics::TOOLBAR_H - 0.5),
+            pos2(full.right(), top + metrics::TOOLBAR_H),
         );
         ui.painter().rect_filled(toolbar, 0.0, color::PANEL);
         let bar_w = WORKSPACE_BAR_W.min(toolbar.width() * 0.5);
@@ -751,23 +753,29 @@ impl Workbench {
         }
         self.workspace_bar(ui, ws_rect);
 
-        // Status strip.
+        // AE has no status strip: the panels reach the window's bottom edge.
+        // The status line (GPU, frame time) is drawn only while
+        // STATUS_H is non-zero.
         let status_rect = Rect::from_min_max(pos2(full.left(), full.bottom() - STATUS_H), full.max);
-        ui.painter().rect_filled(status_rect, 0.0, color::PANEL);
-        let mut status_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(status_rect.shrink2(vec2(8.0, 0.0)))
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        status(&mut status_ui);
+        if STATUS_H > 0.0 {
+            ui.painter().rect_filled(status_rect, 0.0, color::PANEL);
+            let mut status_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(status_rect.shrink2(vec2(8.0, 0.0)))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            status(&mut status_ui);
+        } else {
+            let _ = status;
+        }
 
         // Dock.
         let dock_rect = Rect::from_min_max(
+            pos2(full.left() + 1.0, toolbar.bottom() + metrics::TOOLBAR_GAP),
             pos2(
-                full.left() + 1.0,
-                toolbar.bottom() + metrics::TOOLBAR_GAP - 0.5,
+                full.right() - 1.0,
+                status_rect.top() - if STATUS_H > 0.0 { 1.0 } else { 0.0 },
             ),
-            pos2(full.right() - 1.0, status_rect.top() - 1.0),
         );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(dock_rect));
         let kinds = self.kinds.snapshot();

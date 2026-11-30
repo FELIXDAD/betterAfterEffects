@@ -300,28 +300,60 @@ pub(super) fn delete(
     true
 }
 
+/// The paths of a selected shape group (AE, before one of them is edited):
+/// each vertex a small dot, the first one ringed.
+pub(super) fn paint_dots(painter: &Painter, view: &View, paths: &[EditablePath]) {
+    for p in paths {
+        for i in 0..p.path.vertices.len() {
+            let c = p.screen(view, i);
+            painter.circle_filled(c, 2.5, p.color);
+            if i == 0 {
+                painter.circle_stroke(c, 5.0, Stroke::new(1.0, p.color));
+            }
+        }
+    }
+}
+
 /// Mask paths of the selected layers with their vertices (selected ones filled)
 /// and the handles of the selected vertices.
 pub(super) fn paint(painter: &Painter, view: &View, paths: &[EditablePath], sel: &VertexSelection) {
+    // AE 26 with Path Point Size 5: hollow 7 pt squares, selected ones filled
+    // 9 pt, the first vertex ringed by an 11 pt square.
+    let square = |c: egui::Pos2, side: f32| {
+        egui::Rect::from_center_size(
+            egui::pos2(c.x.round() + 0.5, c.y.round() + 0.5),
+            egui::vec2(side, side),
+        )
+    };
     for p in paths {
         for i in 0..p.path.vertices.len() {
-            let r =
-                egui::Rect::from_center_size(p.screen(view, i), egui::vec2(view.point, view.point));
+            let vs = p.screen(view, i);
             if sel.has(&p.prim, i) {
-                painter.rect_filled(r, 0.0, p.color);
+                painter.rect_filled(square(vs, view.point + 4.0), 0.0, p.color);
                 let v = p.path.vertices[i];
-                let vs = p.screen(view, i);
                 for t in [p.path.in_tangents[i], p.path.out_tangents[i]] {
                     if t[0].hypot(t[1]) < 1e-9 {
                         continue;
                     }
                     let h = overlay::to_screen(view, &p.to_comp, [v[0] + t[0], v[1] + t[1]]);
                     painter.line_segment([vs, h], Stroke::new(1.0, p.color));
-                    painter.circle_filled(h, view.point / 2.0, p.color);
+                    painter.circle_filled(h, view.point / 2.0 + 0.5, p.color);
                 }
             } else {
-                painter.rect_filled(r, 0.0, egui::Color32::from_black_alpha(160));
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0, p.color), egui::StrokeKind::Middle);
+                painter.rect_stroke(
+                    square(vs, view.point + 2.0),
+                    0.0,
+                    Stroke::new(1.0, p.color),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if i == 0 {
+                painter.rect_stroke(
+                    square(vs, view.point + 6.0),
+                    0.0,
+                    Stroke::new(1.0, p.color),
+                    egui::StrokeKind::Inside,
+                );
             }
         }
     }

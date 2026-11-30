@@ -151,15 +151,16 @@ pub struct PropertiesPanel {
 impl Panel for PropertiesPanel {
     /// "Properties: <layer>" for the layer selected now, even while the panel
     /// is not drawn (a collapsed or background tab, #465).
+    /// AE 26: "Properties: No Selection", "Properties: 2 layers selected".
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
-        match selected_layer(cx.stage, &common::session(cx.resources)) {
-            Some(layer) => TabInfo::new(format!(
-                "{}: {}",
-                tr("Properties"),
-                query::display_name_of(cx.stage, &layer)
-            )),
-            None => TabInfo::new(tr("Properties")),
-        }
+        let session = common::session(cx.resources);
+        let count = session.lock().selected_layers.len();
+        let what = match selected_layer(cx.stage, &session) {
+            Some(_) if count > 1 => tr("{n} layers selected").replace("{n}", &count.to_string()),
+            Some(layer) => query::display_name_of(cx.stage, &layer),
+            None => tr("No Selection").to_owned(),
+        };
+        TabInfo::new(format!("{}: {what}", tr("Properties"))).fit_height()
     }
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
@@ -171,17 +172,17 @@ impl Panel for PropertiesPanel {
         let session = common::session(cx.resources);
         session.lock().sync(cx.stage);
         let stage = cx.stage;
+        // AE shows nothing below the title without a selection.
         let Some(layer) = selected_layer(stage, &session) else {
-            common::empty_hint(
-                ui,
-                tr("No layer selected"),
-                tr("Select a layer to see its properties."),
-            );
+            // AE 26 leaves 19 pt below the title (measured).
+            ui.add_space(19.0);
             return;
         };
         let now = session.lock().active_time();
         let dims = if common::is_3d(stage, &layer) { 3 } else { 2 };
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        // As tall as its contents in the stack (the dock scrolls it when the
+        // column is too short).
+        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 section_title(ui, tr("Layer Transform"));
@@ -420,7 +421,8 @@ impl Panel for EffectControlsPanel {
                 &layer,
                 &query::display_name_of(cx.stage, &layer),
             ),
-            None => TabInfo::new(tr("Effect Controls")),
+            // AE: "Effect Controls (none)".
+            None => TabInfo::new(format!("{} {}", tr("Effect Controls"), tr("(none)"))),
         }
     }
 
@@ -555,9 +557,10 @@ pub struct PreviewPanel {
     session: SharedSession,
 }
 
-/// Content size the Preview panel needs (transport row with Loop, timecode).
-const PREVIEW_MIN_W: f32 = 210.0;
-const PREVIEW_MIN_H: f32 = 56.0;
+/// Content size the Preview panel needs: AE's Default workspace gives it
+/// 52 pt with the tab row, the transport row only.
+const PREVIEW_MIN_W: f32 = 200.0;
+const PREVIEW_MIN_H: f32 = 24.0;
 /// Leave the transport-only layout intact until one option row fits below it.
 const PREVIEW_OPTIONS_H: f32 = 36.0;
 
@@ -598,46 +601,49 @@ impl Panel for PreviewPanel {
             session.lock().update_preview(cx, info);
         }
         let playing = session.lock().is_playing();
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            let buttons: [(Icon, &str, Invocation); 5] = [
-                (
-                    Icon::FirstFrame,
-                    "First Frame",
-                    Invocation::new(ids::GO_START),
-                ),
-                (
-                    Icon::PrevFrame,
-                    "Previous Frame",
-                    Invocation::with_params(ids::STEP, json!({"frames": -1})),
-                ),
-                (
-                    if playing { Icon::Pause } else { Icon::Play },
-                    "Play/Stop",
-                    Invocation::with_params(ids::PLAY, json!({"preview":"panel"})),
-                ),
-                (
-                    Icon::NextFrame,
-                    "Next Frame",
-                    Invocation::with_params(ids::STEP, json!({"frames": 1})),
-                ),
-                (Icon::LastFrame, "Last Frame", Invocation::new(ids::GO_END)),
-            ];
-            for (icon, tip, inv) in buttons {
-                if icons::button(ui, icon, 24.0, false)
-                    .labeled(egui::WidgetType::Button, tr(tip))
-                    .on_hover_text(tr(tip))
-                    .clicked()
-                {
-                    actions::handle(&inv, cx, &session);
-                }
+        // AE 26: the five buttons 24 pt apart, centered 100 pt from the
+        // panel's left edge, their centers 9 pt below the tab row.
+        let top = ui.max_rect().top();
+        let left = ui.max_rect().left();
+        let buttons: [(Icon, &str, Invocation); 5] = [
+            (
+                Icon::FirstFrame,
+                "First Frame",
+                Invocation::new(ids::GO_START),
+            ),
+            (
+                Icon::PrevFrame,
+                "Previous Frame",
+                Invocation::with_params(ids::STEP, json!({"frames": -1})),
+            ),
+            (
+                if playing { Icon::Pause } else { Icon::Play },
+                "Play/Stop",
+                Invocation::with_params(ids::PLAY, json!({"preview":"panel"})),
+            ),
+            (
+                Icon::NextFrame,
+                "Next Frame",
+                Invocation::with_params(ids::STEP, json!({"frames": 1})),
+            ),
+            (Icon::LastFrame, "Last Frame", Invocation::new(ids::GO_END)),
+        ];
+        for (k, (icon, tip, inv)) in buttons.into_iter().enumerate() {
+            let center = egui::pos2(left + 52.0 + 24.0 * k as f32, top + 9.0);
+            let rect = Rect::from_center_size(center, egui::vec2(22.0, 18.0));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            if icons::button(&mut child, icon, 18.0, false)
+                .labeled(egui::WidgetType::Button, tr(tip))
+                .on_hover_text(tr(tip))
+                .clicked()
+            {
+                actions::handle(&inv, cx, &session);
             }
-            ui.add_space(8.0);
-            let mut s = session.lock();
-            let selected = s.preview.selected as usize;
-            widgets::checkbox(ui, &mut s.preview.profiles[selected].repeat, tr("Loop"));
-        });
+        }
+        ui.advance_cursor_after_rect(Rect::from_min_size(
+            egui::pos2(left, top),
+            egui::vec2(PREVIEW_MIN_W, PREVIEW_MIN_H),
+        ));
         // The options below the transport row show when the panel has room for
         // them (AE's Default workspace shows the transport row only).
         if ui.available_height() >= PREVIEW_OPTIONS_H {
@@ -645,7 +651,6 @@ impl Panel for PreviewPanel {
                 .id_salt("preview-options")
                 .show(ui, |ui| preview_options(ui, &session, info.as_ref()));
         }
-        let _ = Rect::NOTHING;
     }
 }
 
@@ -668,6 +673,7 @@ fn preview_options(ui: &mut Ui, session: &SharedSession, info: Option<&query::Co
     });
     let mut o = session.lock().preview.profiles[shortcut as usize].clone();
     let before = o.clone();
+    widgets::checkbox(ui, &mut o.repeat, tr("Loop"));
     bae_ui::dialog::row(ui, lw, tr("Include:"), |ui| {
         for (icon, name, on) in [
             (Icon::Eye, "Include Video", &mut o.video),
@@ -906,6 +912,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Nonagon", "九边形"),
     ("Decagon", "十边形"),
     ("No layer selected", "未选择图层"),
+    // AE 26 zh_CN: $$$/AE/Selectron/no_selection, $$$/AE/EGG/LStr/1116.
+    ("No Selection", "无选择项"),
+    ("{n} layers selected", "已选择 {n} 个图层"),
     ("No effects applied", "未应用效果"),
     (
         "Select a layer to see its effects.",

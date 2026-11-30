@@ -445,6 +445,8 @@ pub struct Session {
     /// Effects selected in Effect Controls: the viewer draws their point
     /// controls (AE).
     pub selected_effects: Vec<PrimPath>,
+    /// The match name of the last applied effect (Effect ▸ Last Effect).
+    pub(crate) last_effect: Option<String>,
     /// Latest request to re-evaluate a generated source without editing project data.
     pub(crate) solid_reload: Option<(u64, PrimPath)>,
     /// Edit ▸ Purge generation: viewers drop their rendered frames when it

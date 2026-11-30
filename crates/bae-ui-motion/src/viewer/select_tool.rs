@@ -46,6 +46,14 @@ enum Press {
     Axis(PrimPath, usize),
     Anchor(PrimPath),
     Layer(PrimPath),
+    /// A segment of a path edited point by point: its two vertices.
+    Segment {
+        path: usize,
+        segment: usize,
+    },
+    /// Editing points: a drag anywhere else is a marquee around vertices
+    /// (AE, even on another layer); a click leaves point editing.
+    Points,
     Empty,
 }
 
@@ -55,6 +63,13 @@ struct Marquee {
     base: Vec<PrimPath>,
 }
 
+/// A marquee around path vertices.
+struct PointMarquee {
+    origin: Pos2,
+    /// Vertices selected when it started (kept with Shift).
+    base: VertexSelection,
+}
+
 /// State of the selection-type tools.
 #[derive(Default)]
 pub(crate) struct SelectState {
@@ -62,6 +77,7 @@ pub(crate) struct SelectState {
     pub(crate) vertices: VertexSelection,
     press: Option<(Press, Pos2)>,
     marquee: Option<Marquee>,
+    points_marquee: Option<PointMarquee>,
     path_drag: Option<PathDrag>,
     /// Free Transform Points box.
     pub(crate) free: Option<FreeTransform>,
@@ -87,6 +103,7 @@ impl SelectState {
     pub(crate) fn busy(&self) -> bool {
         self.drag.is_some()
             || self.marquee.is_some()
+            || self.points_marquee.is_some()
             || self.path_drag.is_some()
             || self.free.as_ref().is_some_and(|f| f.dragging())
             || self.group_drag.is_some()
@@ -203,6 +220,135 @@ fn quad_overlaps(q: &[Pos2; 4], r: Rect) -> bool {
     })
 }
 
+/// The shape group selected in the Timeline, while its layer stays selected.
+fn selected_shape_group(
+    stage: &bae_model::Stage,
+    s: &crate::session::Session,
+    selected: &[PrimPath],
+) -> Option<PrimPath> {
+    s.selected_groups
+        .iter()
+        .rev()
+        .filter_map(|id| crate::session::group_prim(id))
+        .find(|g| {
+            stage
+                .prim(g)
+                .is_some_and(|v| v.is_a(&bae_model::PrimType::SHAPE_GROUP))
+        })
+        .filter(|g| selected.iter().any(|l| g.as_str().starts_with(l.as_str())))
+}
+
+fn is_shape_path(stage: &bae_model::Stage, p: &PrimPath) -> bool {
+    stage
+        .prim(p)
+        .is_some_and(|v| v.is_a(&bae_model::PrimType::PATH))
+}
+
+/// Shape paths the Selection tool edits point by point (AE: the Path selected
+/// in the Timeline, by a click on one of its vertices or just drawn with the
+/// Pen). Merely selecting the layer only outlines them.
+pub(super) fn targeted_paths(
+    stage: &bae_model::Stage,
+    s: &crate::session::Session,
+    vertices: &VertexSelection,
+) -> Vec<PrimPath> {
+    let mut out: Vec<PrimPath> = s
+        .selected_groups
+        .iter()
+        .filter_map(|id| crate::session::group_prim(id))
+        .chain(
+            s.selected_props
+                .iter()
+                .filter(|(_, attr)| attr == bae_motion::path::PATH_ATTR)
+                .map(|(p, _)| p.clone()),
+        )
+        .chain(vertices.prim.clone())
+        .filter(|p| is_shape_path(stage, p))
+        .collect();
+    out.dedup();
+    out
+}
+
+/// Select `path` (its Timeline row) as AE does after a click on one of its
+/// vertices or after drawing it: its layer stays selected, groups do not.
+pub(crate) fn target_path(
+    stage: &bae_model::Stage,
+    s: &mut crate::session::Session,
+    path: &PrimPath,
+) {
+    let Some(layer) = query::owning_layer(stage, path) else {
+        return;
+    };
+    s.selected_groups = vec![format!("{layer}#{path}")];
+    s.selected_props.clear();
+    s.selected_keys.clear();
+    s.selected_effects.clear();
+    if !s.selected_layers.contains(&layer) {
+        s.selected_layers = vec![layer];
+    }
+}
+
+/// Leave point editing: the paths' rows and Path properties are deselected.
+fn untarget_paths(stage: &bae_model::Stage, s: &mut crate::session::Session) {
+    s.selected_groups
+        .retain(|id| !crate::session::group_prim(id).is_some_and(|p| is_shape_path(stage, &p)));
+    s.selected_props
+        .retain(|(p, attr)| !(attr == bae_motion::path::PATH_ATTR && is_shape_path(stage, p)));
+}
+
+/// Paths whose vertices the Selection tool, the arrow keys and Delete edit:
+/// the masks of the selected layers and the targeted shape paths.
+pub(super) fn point_paths(
+    stage: &bae_model::Stage,
+    comp: &EvaluatedComp,
+    session: &SharedSession,
+    vertices: &VertexSelection,
+    prefs: super::prefs::ViewerPrefs,
+) -> Vec<EditablePath> {
+    let (selected, targets) = {
+        let s = session.lock();
+        (
+            s.selected_layers.clone(),
+            targeted_paths(stage, &s, vertices),
+        )
+    };
+    let mut out = overlay::editable_paths(stage, comp, &selected, None);
+    if !targets.is_empty() {
+        let shapes: Vec<EditablePath> =
+            overlay::editable_paths(stage, comp, &selected, Some(prefs))
+                .into_iter()
+                .filter(|p| targets.contains(&p.prim) && !out.iter().any(|q| q.prim == p.prim))
+                .collect();
+        out.extend(shapes);
+    }
+    out
+}
+
+/// The vertices of `paths` inside `r`: on the path of `prefer` when it has
+/// any there, else on the first path that has.
+fn vertices_in(
+    paths: &[EditablePath],
+    view: &View,
+    r: Rect,
+    prefer: Option<&PrimPath>,
+) -> Option<(PrimPath, Vec<usize>)> {
+    let inside = |p: &EditablePath| -> Vec<usize> {
+        (0..p.path.vertices.len())
+            .filter(|i| r.contains(p.screen(view, *i)))
+            .collect()
+    };
+    if let Some(p) = prefer.and_then(|pr| paths.iter().find(|p| &p.prim == pr)) {
+        let v = inside(p);
+        if !v.is_empty() {
+            return Some((p.prim.clone(), v));
+        }
+    }
+    paths.iter().find_map(|p| {
+        let v = inside(p);
+        (!v.is_empty()).then(|| (p.prim.clone(), v))
+    })
+}
+
 fn label_color(stage: &bae_model::Stage, layer: &PrimPath) -> egui::Color32 {
     let label = stage
         .prim(layer)
@@ -240,6 +386,7 @@ pub(super) fn frame(
     if !matches!(tool, Tool::Selection | Tool::Rotation | Tool::PanBehind) {
         state.press = None;
         state.marquee = None;
+        state.points_marquee = None;
         return None;
     }
     let stage = cx.stage;
@@ -254,15 +401,47 @@ pub(super) fn frame(
         )
     });
     let selected = session.lock().selected_layers.clone();
-    // The bar's Toggle Mask and Shape Path Visibility off: no paths to edit.
-    let mut paths: Vec<EditablePath> =
-        if tool == Tool::Selection && session.lock().view_options.paths {
-            overlay::editable_paths(stage, comp, &selected, None)
-        } else {
-            Vec::new()
-        };
-    // A shape layer's path in Free Transform (double-clicked) stays editable.
     let prefs = super::prefs::ViewerPrefs::current(cx.resources);
+    // The bar's Toggle Mask and Shape Path Visibility off: no paths to edit.
+    let show_paths = session.lock().view_options.paths;
+    // AE's three states of a shape layer under the Selection tool: the layer
+    // selected (its paths outlined), a group selected (double-click: its
+    // paths' vertices show as dots and a click on one edits that path), a
+    // path targeted (its vertices are squares to click, drag and marquee).
+    let group_now = selected_shape_group(stage, &session.lock(), &selected);
+    let targets = targeted_paths(stage, &session.lock(), &state.vertices);
+    let shape_paths = if show_paths && tool == Tool::Selection {
+        overlay::editable_paths(stage, comp, &selected, Some(prefs))
+    } else {
+        Vec::new()
+    };
+    let mut paths: Vec<EditablePath> = if tool == Tool::Selection && show_paths {
+        let mut v = overlay::editable_paths(stage, comp, &selected, None);
+        v.extend(
+            shape_paths
+                .iter()
+                .filter(|p| {
+                    targets.contains(&p.prim)
+                        || group_now
+                            .as_ref()
+                            .is_some_and(|g| p.prim.as_str().starts_with(&format!("{g}/")))
+                })
+                .cloned(),
+        );
+        v
+    } else {
+        Vec::new()
+    };
+    // Paths of the selected group that are not being edited: dots.
+    let dotted: Vec<PrimPath> = paths
+        .iter()
+        .filter(|p| !targets.contains(&p.prim) && is_shape_path(stage, &p.prim))
+        .map(|p| p.prim.clone())
+        .collect();
+    let points_mode = tool == Tool::Selection
+        && (targets.iter().any(|t| paths.iter().any(|p| &p.prim == t))
+            || !state.vertices.is_empty());
+    // A shape layer's path in Free Transform (double-clicked) stays editable.
     if state
         .free
         .as_ref()
@@ -343,6 +522,11 @@ pub(super) fn frame(
         } else {
             Vec::new()
         };
+        // AE: double-clicking a path (of the selected group too) edits it in
+        // Free Transform Points.
+        if is_shape_path(stage, &paths[pi].prim) {
+            target_path(stage, &mut session.lock(), &paths[pi].prim);
+        }
         state.free = FreeTransform::new(&paths[pi], &sel);
         state.path_drag = None;
     } else if tool == Tool::Selection
@@ -363,50 +547,22 @@ pub(super) fn frame(
                 Some(bae_model::LayerKind::Text) => {
                     tools.lock().edit_text_request = Some(layer.clone());
                 }
-                Some(bae_model::LayerKind::Shape)
-                    if comp
-                        .layer(layer)
-                        .and_then(|l| group_edit::group_at(l, view, pos))
-                        .is_some_and(|g| {
-                            !overlay::editable_paths(
-                                stage,
-                                comp,
-                                std::slice::from_ref(layer),
-                                Some(prefs),
-                            )
-                            .iter()
-                            .any(|p| p.prim.as_str().starts_with(g.as_str()))
-                        }) =>
-                {
-                    // A parametric shape (rectangle, ellipse, polystar): AE
-                    // selects its group and shows the group's box.
+                Some(bae_model::LayerKind::Shape) => {
+                    // AE: the group under the pointer is selected (its box,
+                    // its paths' vertices as dots); a click on a vertex then
+                    // edits that path, a double-click on the path transforms
+                    // its points.
                     state.group = comp
                         .layer(layer)
                         .and_then(|l| group_edit::group_at(l, view, pos));
-                    let mut s = session.lock();
-                    s.selected_layers = vec![layer.clone()];
-                    // The Timeline selects its row too.
                     if let Some(g) = &state.group {
+                        let mut s = session.lock();
+                        s.selected_layers = vec![layer.clone()];
+                        // The Timeline selects its row too.
                         s.selected_groups = vec![format!("{layer}#{g}")];
-                    }
-                }
-                Some(bae_model::LayerKind::Shape) => {
-                    let own = overlay::editable_paths(
-                        stage,
-                        comp,
-                        std::slice::from_ref(layer),
-                        Some(prefs),
-                    );
-                    let inside = own.iter().find(|p| {
-                        let pts: Vec<Pos2> = (0..p.path.vertices.len())
-                            .map(|i| p.screen(view, i))
-                            .collect();
-                        Rect::from_points(&pts).contains(pos)
-                    });
-                    if let Some(p) = inside.or(own.first()) {
-                        session.lock().selected_layers = vec![layer.clone()];
-                        state.free = FreeTransform::new(p, &[]);
-                        state.path_drag = None;
+                        s.selected_props.clear();
+                        s.selected_keys.clear();
+                        state.vertices.clear();
                     }
                 }
                 Some(_) => {
@@ -426,25 +582,11 @@ pub(super) fn frame(
 
     // The shape group selected in the Timeline shows its box (AE: a shape
     // tool's new group, a group row clicked); the viewer selects groups there.
-    state.group = session
-        .lock()
-        .selected_groups
-        .iter()
-        .rev()
-        .filter_map(|id| crate::session::group_prim(id))
-        .find(|g| {
-            stage
-                .prim(g)
-                .is_some_and(|v| v.is_a(&bae_model::PrimType::SHAPE_GROUP))
-        });
-    // Only while its layer stays selected.
-    if state
-        .group
-        .as_ref()
-        .is_some_and(|g| !selected.iter().any(|l| g.as_str().starts_with(l.as_str())))
-    {
-        state.group = None;
-    }
+    // Read again: a double-click above may have selected a group.
+    state.group = {
+        let s = session.lock();
+        selected_shape_group(stage, &s, &s.selected_layers)
+    };
     let group_quad = |state: &SelectState| -> Option<(PrimPath, [Pos2; 4])> {
         let g = state.group.as_ref()?;
         let l = comp
@@ -457,6 +599,20 @@ pub(super) fn frame(
     // What is under the pointer.
     let style = gizmo_style(tool, options.gizmo);
     let target = |pos: Pos2, state: &SelectState| -> Press {
+        // Vertices (and the handles of selected ones) come first: AE edits
+        // a point of the selected group's path at a click.
+        if tool == Tool::Selection
+            && let Some(h) = path_edit::hit(&paths, &state.vertices, view, pos)
+        {
+            return Press::Path(h);
+        }
+        if points_mode
+            && let Some(overlay::PathHit::Segment { path, segment, .. }) =
+                overlay::hit(&paths, view, pos)
+            && !dotted.contains(&paths[path].prim)
+        {
+            return Press::Segment { path, segment };
+        }
         if matches!(tool, Tool::Selection | Tool::Rotation)
             && let Some((_, q)) = group_quad(state)
         {
@@ -471,10 +627,9 @@ pub(super) fn frame(
                 return Press::Group;
             }
         }
-        if tool == Tool::Selection
-            && let Some(h) = path_edit::hit(&paths, &state.vertices, view, pos)
-        {
-            return Press::Path(h);
+        // Editing points: everything else is a marquee or leaves the path.
+        if points_mode {
+            return Press::Points;
         }
         for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
             if let Some(style) = style
@@ -533,9 +688,32 @@ pub(super) fn frame(
         };
         match &t {
             Press::Path(path_edit::Hit::Vertex { path, index }) => {
-                path_edit::press_vertex(&mut state.vertices, &paths[*path].prim, *index, shift);
+                let prim = paths[*path].prim.clone();
+                path_edit::press_vertex(&mut state.vertices, &prim, *index, shift);
+                // A vertex of the selected group's path: that path is now the
+                // one edited (AE selects its Timeline row).
+                if is_shape_path(stage, &prim) && !targets.contains(&prim) {
+                    target_path(stage, &mut session.lock(), &prim);
+                }
             }
             Press::Path(_) => {}
+            Press::Segment { path, segment } => {
+                let p = &paths[*path];
+                let n = p.path.vertices.len().max(1);
+                let pair = [*segment, (*segment + 1) % n];
+                if state.vertices.prim.as_ref() != Some(&p.prim) || !shift {
+                    state.vertices.prim = Some(p.prim.clone());
+                    if !pair.iter().all(|i| state.vertices.indices.contains(i)) || !shift {
+                        state.vertices.indices.clear();
+                    }
+                }
+                for i in pair {
+                    if !state.vertices.indices.contains(&i) {
+                        state.vertices.indices.push(i);
+                    }
+                }
+            }
+            Press::Points => {}
             _ if !shift => state.vertices.clear(),
             _ => {}
         }
@@ -551,8 +729,11 @@ pub(super) fn frame(
     }
 
     // Clicks (press and release without a drag): layer selection.
+    // The second click of a double-click is the double-click's (AE: it
+    // selects a group, edits text …), not a click of its own.
     if resp.clicked_by(PointerButton::Primary)
-        && let Some((press, _)) = state.press.clone()
+        && !resp.double_clicked()
+        && let Some((press, at_press)) = state.press.clone()
     {
         let mut s = session.lock();
         match press {
@@ -572,6 +753,23 @@ pub(super) fn frame(
             }
             Press::Empty if !shift => {
                 s.selected_layers.clear();
+                s.selected_keys.clear();
+                s.selected_props.clear();
+                s.selected_groups.clear();
+                s.selected_effects.clear();
+            }
+            Press::Points => {
+                // AE: a click away from the points leaves point editing and
+                // selects the layer under the pointer (a selected one first).
+                state.vertices.clear();
+                untarget_paths(stage, &mut s);
+                let under: Vec<PrimPath> = layers_at(stage, comp, view, at_press).collect();
+                let pick = under
+                    .iter()
+                    .find(|l| selected.contains(l))
+                    .or(under.first())
+                    .cloned();
+                s.selected_layers = pick.into_iter().collect();
                 s.selected_keys.clear();
                 s.selected_props.clear();
                 s.selected_groups.clear();
@@ -773,6 +971,26 @@ pub(super) fn frame(
                 });
             }
             Press::Empty => {}
+            Press::Segment { path, .. } => {
+                if let Some(&index) = state.vertices.indices.first() {
+                    state.path_drag = Some(PathDrag::new(
+                        paths[path].clone(),
+                        path_edit::Hit::Vertex { path, index },
+                        &state.vertices,
+                        at,
+                    ));
+                }
+            }
+            Press::Points => {
+                state.points_marquee = Some(PointMarquee {
+                    origin,
+                    base: if shift {
+                        state.vertices.clone()
+                    } else {
+                        VertexSelection::default()
+                    },
+                });
+            }
         }
     }
 
@@ -832,6 +1050,33 @@ pub(super) fn frame(
         }
         transform::paint_marquee(painter, r);
     }
+    if let Some(m) = &state.points_marquee
+        && let Some(pos) = pointer
+    {
+        let r = Rect::from_two_pos(m.origin, pos);
+        let edited: Vec<EditablePath> = paths
+            .iter()
+            .filter(|p| !dotted.contains(&p.prim))
+            .cloned()
+            .collect();
+        let prefer = m.base.prim.clone().or_else(|| targets.first().cloned());
+        let mut sel = m.base.clone();
+        if let Some((prim, idx)) = vertices_in(&edited, view, r, prefer.as_ref()) {
+            if sel.prim.as_ref() != Some(&prim) {
+                sel = VertexSelection {
+                    prim: Some(prim),
+                    indices: Vec::new(),
+                };
+            }
+            for i in idx {
+                if !sel.indices.contains(&i) {
+                    sel.indices.push(i);
+                }
+            }
+        }
+        state.vertices = sel;
+        transform::paint_marquee(painter, r);
+    }
 
     // Drags end.
     if !primary_down {
@@ -858,10 +1103,29 @@ pub(super) fn frame(
             f.release(cx, session, info);
         }
         state.marquee = None;
+        // A marquee around no point leaves point editing (AE).
+        if state.points_marquee.take().is_some() && state.vertices.is_empty() {
+            state.vertices.clear();
+            untarget_paths(stage, &mut session.lock());
+        }
         state.press = None;
     }
 
-    // Paint: mask vertices, snap guides, the hover outline.
+    // Paint: the selected shape layers' paths outlined in the label color
+    // (AE), then vertices, snap guides, the hover outline.
+    let moving: Option<&PrimPath> = state
+        .path_drag
+        .as_ref()
+        .map(|d| d.prim())
+        .or(state.free.as_ref().map(|f| &f.prim));
+    for p in shape_paths.iter().filter(|p| Some(&p.prim) != moving) {
+        painter.extend(overlay::path_shapes(
+            &p.path,
+            &p.to_comp,
+            view,
+            egui::Stroke::new(1.0, p.color),
+        ));
+    }
     let mut shown = paths.clone();
     if let Some(f) = &state.free {
         if let Some(p) = shown.iter_mut().find(|p| p.prim == f.prim) {
@@ -882,7 +1146,10 @@ pub(super) fn frame(
             stroke,
         ));
     }
-    path_edit::paint(painter, view, &shown, &state.vertices);
+    let (dots, points): (Vec<EditablePath>, Vec<EditablePath>) =
+        shown.into_iter().partition(|p| dotted.contains(&p.prim));
+    path_edit::paint(painter, view, &points, &state.vertices);
+    path_edit::paint_dots(painter, view, &dots);
     if let Some((layer, q)) = group_quad(state) {
         group_edit::paint(painter, &q, view, label_color(stage, &layer));
     }

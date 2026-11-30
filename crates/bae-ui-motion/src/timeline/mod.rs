@@ -989,8 +989,12 @@ impl Panel for TimelinePanel {
             Some(info) => {
                 common::related_tab(cx, "Timeline", &info.path, &info.name).shown_as(&info.name)
             }
-            None => TabInfo::new(tr("Timeline")),
+            // AE: "(none)" without a composition.
+            None => TabInfo::new(format!("{} {}", tr("Timeline"), tr("(none)")))
+                .shown_as(tr("(none)")),
         }
+        // A viewer: the close button always shows and it scales with the window.
+        .viewer()
         .close_submenu()
     }
 
