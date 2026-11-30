@@ -826,7 +826,7 @@ fn delete_removes_the_effect_selected_in_effect_controls() {
     let effects = bae_motion::effect::effects_of(&fx.stage, &layer);
     let session = fx.resources.get::<SharedSession>().unwrap().clone();
     session.lock().select_effects(vec![effects[0].clone()]);
-    assert_eq!(session.lock().selected_layers, [layer.clone()]);
+    assert_eq!(session.lock().selected_layers, std::slice::from_ref(&layer));
     let mut requests = PanelRequests::default();
     {
         let id = PanelId::new("effect_controls");

@@ -1242,6 +1242,8 @@ pub(crate) fn run_worker(
             ..RendererConfig::default()
         },
     );
+    // Rendering in the background: the UI keeps getting the GPU.
+    renderer.yield_to_ui(true);
     for provider in providers {
         renderer.providers_mut().register(provider.clone());
     }

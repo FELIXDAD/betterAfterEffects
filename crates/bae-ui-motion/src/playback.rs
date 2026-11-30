@@ -919,6 +919,8 @@ fn render_worker(
     // remembered vector images survive edits); sources and effects are
     // registered again when their registries changed.
     let mut engine = RenderEngine::new(gpu.clone(), 0);
+    // A worker: its frames never hold the UI's frames back on the GPU.
+    engine.renderer.yield_to_ui(true);
     let mut synced: Option<(Option<u64>, Option<u64>)> = None;
     let mut in_flight = false;
     let spares: Arc<Mutex<Spares>> = Arc::default();

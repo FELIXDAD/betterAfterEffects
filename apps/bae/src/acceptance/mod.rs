@@ -404,12 +404,6 @@ impl Gui {
             .collect()
     }
 
-    /// What the status bar shows about the GPU (the window sets it from the
-    /// device it created).
-    pub fn set_gpu_status(&mut self, text: String) {
-        self.status.gpu = text;
-    }
-
     /// Queues an invocation as if a panel produced it this frame.
     pub fn invoke(&mut self, inv: Invocation) {
         self.pending.push(inv);

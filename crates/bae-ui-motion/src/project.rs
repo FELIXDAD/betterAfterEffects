@@ -704,9 +704,11 @@ impl Panel for ProjectPanel {
         };
         let rows = self.rows(stage, base, effects.as_ref());
         let footer_h = 25.0;
+        // The 20 pt header (with its lines) above the list, the column
+        // scroll bar and the footer below it.
         let list_h = (ui.available_height()
             - footer_h
-            - 18.0
+            - 20.0
             - ui.spacing().scroll.bar_width
             - 3.0 * ui.spacing().item_spacing.y)
             .max(20.0);
@@ -720,6 +722,7 @@ impl Panel for ProjectPanel {
         // Folder rows, for files dropped from Finder / Explorer.
         let mut folder_rows: Vec<(Rect, PrimPath)> = Vec::new();
         let scroll = egui::ScrollArea::horizontal().id_salt("project_columns").auto_shrink([false, true]).show(ui, |ui| {
+        // The header touches the list (AE).
         ui.spacing_mut().item_spacing.y = 0.0;
         // AE 26: Name, then the label column, Type, Size, Frame Rate …; a
         // 16 pt gutter for folder twirls comes first.
@@ -958,8 +961,11 @@ impl Panel for ProjectPanel {
                         }
                     });
                 }
-                // Empty area: deselect / context menu.
+                // Empty area: deselect / context menu. A point short of the
+                // bottom: fractional heights at 1.5x must not make the list
+                // scroll.
                 let rest = ui.available_rect_before_wrap();
+                let rest = Rect::from_min_size(rest.min, vec2(rest.width(), (rest.height() - 1.0).floor().max(0.0)));
                 if rest.height() > 4.0 {
                     let resp = ui
                         .allocate_rect(rest, Sense::click())

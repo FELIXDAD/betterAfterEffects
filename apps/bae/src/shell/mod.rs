@@ -677,7 +677,6 @@ impl Shell {
         }
 
         let status = StatusInfo {
-            gpu: ui::gpu_summary(&gpu),
             size_px: [size.width, size.height],
             pixels_per_point: window.scale_factor() as f32,
             ..StatusInfo::default()
@@ -1059,9 +1058,10 @@ impl Shell {
         }
     }
 
-    /// Show `text` in the status bar (empty clears it).
+    /// Show `text` as a notice for a few seconds (empty clears it).
     fn set_notice(&mut self, text: String) {
         if let Some(view) = &mut self.view {
+            view.status.notice_at = (!text.is_empty()).then(std::time::Instant::now);
             view.status.notice = text;
         }
     }

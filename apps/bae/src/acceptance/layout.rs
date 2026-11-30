@@ -177,9 +177,10 @@ fn check_default_workspace_at(screen: &str, size: [f32; 2], ppp: f32) -> Vec<Str
         Some(project_frame)
     );
     let project = bae_ui::tr("Project");
-    let effects = bae_ui::tr("Effect Controls");
+    // AE: "Effect Controls (none)" without a layer.
+    let effects = format!("{} {}", bae_ui::tr("Effect Controls"), bae_ui::tr("(none)"));
     assert!(
-        tab(&h, effects).is_some(),
+        tab(&h, &effects).is_some(),
         "{screen}: no empty Effect Controls tab"
     );
     comp_with(&mut h, &["motion.layer.new.solid"]);
@@ -191,7 +192,11 @@ fn check_default_workspace_at(screen: &str, size: [f32; 2], ppp: f32) -> Vec<Str
     // three tabs stay in the tab bar (shortened if need be), none only in ».
     // Effect Controls names the selected layer even before its tab is activated.
     let solid = h.state().layers().into_iter().next().expect("solid layer");
-    let effects = format!("{effects} {}", h.state().name(&solid));
+    let effects = format!(
+        "{} {}",
+        bae_ui::tr("Effect Controls"),
+        h.state().name(&solid)
+    );
     for title in [project, &effects, bae_ui::tr("Render Queue")] {
         if tab(&h, title).is_none() {
             problems.push(format!("{screen} {size:?}: the {title} tab is hidden"));

@@ -766,7 +766,14 @@ impl Workbench {
             );
             status(&mut status_ui);
         } else {
-            let _ = status;
+            // Without a strip, what the host shows (a notice) floats at the
+            // lower left above the panels.
+            egui::Area::new(egui::Id::new("bae-status-notice"))
+                .order(egui::Order::Foreground)
+                .interactable(false)
+                .pivot(egui::Align2::LEFT_BOTTOM)
+                .fixed_pos(pos2(full.left() + 8.0, full.bottom() - 28.0))
+                .show(ui.ctx(), status);
         }
 
         // Dock.
