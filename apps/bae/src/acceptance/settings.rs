@@ -172,7 +172,7 @@ fn language_switches_without_restart() {
     settle(&mut h);
     assert_eq!(bae_ui::i18n::lang(), bae_ui::Lang::Zh);
     let texts = painted_texts(&h);
-    for zh in ["项目", "时间轴", "语言 / Language"] {
+    for zh in ["项目", "效果控件", "语言 / Language"] {
         assert!(texts.iter().any(|t| t.contains(zh)), "{zh} not shown");
     }
     // The menu bar is built from these titles.
@@ -192,10 +192,7 @@ fn language_switches_without_restart() {
         .settings_dialog()
         .set(keys::LANGUAGE, "en");
     settle(&mut h);
-    assert!(
-        find_text(&h, "Timeline").is_some(),
-        "English while choosing"
-    );
+    assert!(find_text(&h, "Project").is_some(), "English while choosing");
     h.get_by_label("Cancel").click();
     settle(&mut h);
     assert_eq!(bae_ui::i18n::lang(), bae_ui::Lang::Zh);

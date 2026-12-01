@@ -131,10 +131,25 @@ impl Frame {
         self
     }
 
+    /// Show the panels as a stack of headers (AE 26: full-height 28 pt
+    /// header for an expanded panel, 24 pt for a collapsed one).
     pub fn stacked(mut self, expanded_height: Option<f32>) -> Self {
         self.stacked = true;
-        self.small_tabs = true;
         self.stack_height = expanded_height;
+        self
+    }
+
+    /// Solo Panels in Stack off: these panels start expanded and opening one
+    /// keeps the others open (AE's Default workspace).
+    pub fn multi(mut self, open: &[&str]) -> Self {
+        self.expanded_panels = Some(open.iter().map(|p| PanelId::from(*p)).collect());
+        if let Some(i) = self
+            .tabs
+            .iter()
+            .position(|t| open.iter().any(|o| t.as_str() == *o))
+        {
+            self.active = i;
+        }
         self
     }
 
@@ -434,6 +449,10 @@ pub enum DropZone {
 #[derive(Clone, Debug, Default)]
 pub struct TabInfo {
     pub title: String,
+    /// What screen readers and menus call the tab when the title alone is
+    /// short (AE's Timeline tab shows only the comp name: "Comp 1" is
+    /// "Timeline Comp 1"); `None`: the title.
+    pub name: Option<String>,
     /// Label color swatch before the title (Effect Controls, comps, timelines).
     pub label: Option<Color32>,
     /// Lock toggle on viewer tabs; `None` hides it.
@@ -445,6 +464,9 @@ pub struct TabInfo {
     /// The smallest content area (below the tabs) that shows the panel
     /// completely; the dock gives the panel at least this much when it fits.
     pub min_size: Vec2,
+    /// In a stack, the panel is as tall as its contents (AE's Properties);
+    /// the other expanded panels share what is left.
+    pub fit_height: bool,
 }
 
 impl TabInfo {
@@ -458,6 +480,18 @@ impl TabInfo {
     pub fn label(mut self, c: Color32) -> Self {
         self.label = Some(c);
         self
+    }
+
+    /// Shows `title` on the tab and keeps the current title as its name.
+    pub fn shown_as(mut self, title: impl Into<String>) -> Self {
+        let full = std::mem::replace(&mut self.title, title.into());
+        self.name = Some(full);
+        self
+    }
+
+    /// The tab's name for screen readers and menus.
+    pub fn spoken(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.title)
     }
 
     pub fn close_submenu(mut self) -> Self {
@@ -477,6 +511,11 @@ impl TabInfo {
 
     pub fn min_size(mut self, size: Vec2) -> Self {
         self.min_size = size;
+        self
+    }
+
+    pub fn fit_height(mut self) -> Self {
+        self.fit_height = true;
         self
     }
 }
@@ -540,20 +579,24 @@ mod geom {
     pub const TAB_SPACING: f32 = 24.0;
     /// Element widths and the gap that follows each one.
     pub const CLOSE_W: f32 = 4.0;
-    pub const CLOSE_GAP: f32 = 9.5;
+    pub const CLOSE_GAP: f32 = 8.5;
     pub const SWATCH: f32 = 10.0;
     pub const SWATCH_GAP: f32 = 11.5;
     pub const LOCK_W: f32 = 7.5;
     pub const LOCK_GAP: f32 = 10.5;
     /// Gap between the title and the ☰ button.
-    pub const MENU_GAP: f32 = 12.5;
+    pub const MENU_GAP: f32 = 11.0;
     pub const MENU_W: f32 = 8.0;
     /// Text baseline below the frame top.
     pub const BASELINE: f32 = 16.5;
     /// Active-tab underline: top edge below the frame top.
-    pub const UNDERLINE_Y: f32 = 22.0;
+    pub const UNDERLINE_Y: f32 = 23.0;
     /// Overflow chevron area at the right of the tab bar.
     pub const OVERFLOW_W: f32 = 24.0;
+    /// Free room at the right of the tabs below which the » menu appears
+    /// (AE 26: "Effect Controls Hello" in a 320 pt frame has none,
+    /// "Effect Controls Red Solid 1" has it).
+    pub const OVERFLOW_ROOM: f32 = 72.0;
     pub const STACK_SEP: f32 = 2.0;
     /// Right margin of the black separators in a stack.
     pub const STACK_SEP_MARGIN: f32 = 18.0;
@@ -880,9 +923,11 @@ impl Dock {
         } else {
             self.maximized = None;
             let mins = frame_mins(&self.layout.root, host);
+            let viewers = viewer_frames(&self.layout.root, host);
             let mut splitters = Vec::new();
             let mut out = LayoutOut {
                 mins: &mins,
+                viewers: &viewers,
                 frames: &mut frames,
                 splitters: &mut splitters,
             };
@@ -891,7 +936,7 @@ impl Dock {
                 .iter()
                 .map(|s| {
                     let [a, b] = s.between.clone().map(|p| {
-                        p.map(|p| tr(&host.tab(&p).title).to_owned())
+                        p.map(|p| tr(host.tab(&p).spoken()).to_owned())
                             .unwrap_or_default()
                     });
                     crate::a11y::context(&[tr("Resize Panels"), &format!("{a} / {b}")])
@@ -902,6 +947,7 @@ impl Dock {
                 splitters.clear();
                 let mut out = LayoutOut {
                     mins: &mins,
+                    viewers: &viewers,
                     frames: &mut frames,
                     splitters: &mut splitters,
                 };
@@ -1011,13 +1057,9 @@ impl Dock {
         let bar = Rect::from_min_size(rect.min, vec2(rect.width(), metrics::TAB_BAR_H - compact));
         theme::bar_fill(ui.painter(), bar, color::PANEL);
         let font = theme::body();
-        let multi = frame.tabs.len() > 1;
-        let tabs_right = if multi {
-            bar.right() - geom::OVERFLOW_W - 4.0
-        } else {
-            bar.right()
-        };
-        let mut x = bar.left() + geom::TAB_PAD;
+        // AE starts the first tab 13 pt in, 3 pt less while another tab is
+        // the active one.
+        let mut x = bar.left() + if frame.active == 0 { 13.0 } else { 10.0 };
         let baseline = bar.top() + geom::BASELINE - compact * 0.5;
         let mut tab_rects = Vec::new();
 
@@ -1037,21 +1079,32 @@ impl Dock {
             .map(|(i, info)| {
                 let active = i == frame.active;
                 let mut w = 0.0;
-                if !active || info.viewer {
+                // AE keeps a × slot only on viewers and lockable panels; the
+                // others show their × in the padding on hover.
+                if info.viewer || info.locked.is_some() {
                     w += geom::CLOSE_W + geom::CLOSE_GAP;
                 }
                 if info.label.is_some() {
                     w += geom::SWATCH + geom::SWATCH_GAP;
                 }
-                if info.locked.is_some() {
+                // AE shows the lock on the active tab only.
+                if active && info.locked.is_some() {
                     w += geom::LOCK_W + geom::LOCK_GAP;
                 }
-                if active {
-                    w += geom::MENU_GAP + geom::MENU_W;
-                }
-                w
+                // Inactive tabs keep the ☰'s room: tabs do not move when
+                // another one is activated (AE).
+                w + geom::MENU_GAP + geom::MENU_W
             })
             .collect();
+        // AE shows the » menu only once the tabs come close to the right edge.
+        let natural = titles.iter().zip(&extras).map(|(t, e)| t + e).sum::<f32>()
+            + geom::TAB_SPACING * frame.tabs.len().saturating_sub(1) as f32;
+        let multi = frame.tabs.len() > 1 && x + natural > bar.right() - geom::OVERFLOW_ROOM;
+        let tabs_right = if multi {
+            bar.right() - geom::OVERFLOW_W - 4.0
+        } else {
+            bar.right()
+        };
         let fit = fit_tabs(&titles, &extras, frame.active, tabs_right - x);
 
         for (i, panel) in frame.tabs.iter().enumerate() {
@@ -1060,7 +1113,10 @@ impl Dock {
             };
             let info = infos[i].clone();
             let active = i == frame.active;
-            let close_slot = !active || info.viewer;
+            // AE: viewers and lockable panels (Effect Controls) keep their ×
+            // on the active tab too.
+            let pinned_close = info.viewer || info.locked.is_some();
+            let close_slot = pinned_close;
             let galley = if title_w + 0.5 < titles[i] {
                 // Shortened with an ellipsis; the full title is in the » menu.
                 let mut job = egui::text::LayoutJob::simple_singleline(
@@ -1088,7 +1144,7 @@ impl Dock {
             let tab_id = self.id.with(("tab", panel));
             let resp = ui
                 .interact(tab_rect, tab_id, Sense::click_and_drag())
-                .labeled_toggle(egui::WidgetType::SelectableLabel, tr(&info.title), active);
+                .labeled_toggle(egui::WidgetType::SelectableLabel, tr(info.spoken()), active);
             let hovered = resp.hovered();
 
             if resp.clicked() || resp.secondary_clicked() {
@@ -1107,7 +1163,8 @@ impl Dock {
             let painter = ui.painter_at(bar);
             let mid_y = bar.top() + 12.5 - compact * 0.5;
             let mut cx = x;
-            // Close button: always on viewers, on hover for the rest.
+            // Close button: always on viewers, on hover (in the padding) for
+            // the rest.
             let close_x = if close_slot {
                 cx
             } else {
@@ -1116,25 +1173,20 @@ impl Dock {
             if close_slot {
                 cx += geom::CLOSE_W + geom::CLOSE_GAP;
             }
-            let close_rect = Rect::from_center_size(pos2(close_x + 2.0, mid_y), Vec2::splat(10.0));
+            let close_rect = Rect::from_center_size(pos2(close_x + 0.5, mid_y), Vec2::splat(10.0));
             let close_resp = ui
                 .interact(close_rect, tab_id.with("close"), Sense::click())
                 .labeled(
                     egui::WidgetType::Button,
-                    &crate::a11y::context(&[tr(&info.title), tr("Close Panel")]),
+                    &crate::a11y::context(&[tr(info.spoken()), tr("Close Panel")]),
                 );
-            if (active && info.viewer) || hovered || close_resp.hovered() {
+            if (active && pinned_close) || hovered || close_resp.hovered() {
                 let c = if close_resp.hovered() {
                     color::TEXT_STRONG
                 } else {
                     color::TAB_CLOSE
                 };
-                icons::paint(
-                    &painter,
-                    Rect::from_center_size(close_rect.center(), Vec2::splat(16.0)),
-                    Icon::Close,
-                    c,
-                );
+                paint_close(&painter, close_rect.center(), c);
             }
             if close_resp.clicked() {
                 self.actions.push(Action::Close(panel.clone()));
@@ -1144,16 +1196,17 @@ impl Dock {
                 painter.rect_filled(r, 0.0, label);
                 cx += geom::SWATCH + geom::SWATCH_GAP;
             }
-            if let Some(locked) = info.locked {
+            if let Some(locked) = info.locked.filter(|_| active) {
+                // AE's lock is 8 × 11 pt.
                 let r = Rect::from_center_size(
                     pos2(cx + geom::LOCK_W / 2.0, mid_y - 0.5),
-                    Vec2::splat(15.0),
+                    Vec2::splat(11.0),
                 );
                 let lr = ui
                     .interact(r, tab_id.with("lock"), Sense::click())
                     .labeled_toggle(
                         egui::WidgetType::Checkbox,
-                        &crate::a11y::context(&[tr(&info.title), tr("Lock")]),
+                        &crate::a11y::context(&[tr(info.spoken()), tr("Lock")]),
                         locked,
                     );
                 let icon = if locked { Icon::Lock } else { Icon::Unlock };
@@ -1184,25 +1237,27 @@ impl Dock {
                     .interact(mr.expand(3.0), tab_id.with("menu"), Sense::click())
                     .labeled(
                         egui::WidgetType::Button,
-                        &crate::a11y::context(&[tr(&info.title), tr("Panel Menu")]),
+                        &crate::a11y::context(&[tr(info.spoken()), tr("Panel Menu")]),
                     );
+                // AE's ☰ stays #b0b0b0 beside the brighter active title.
                 let mc = if menu_resp.hovered() {
                     color::TEXT_STRONG
                 } else {
-                    tc
+                    color::TAB_INACTIVE
                 };
-                icons::paint(
-                    &painter,
-                    Rect::from_center_size(mr.center(), Vec2::splat(16.0)),
-                    Icon::Menu,
-                    mc,
-                );
+                paint_menu(&painter, pos2(mr.left(), mid_y), mc);
                 self.panel_menu(&menu_resp, frame, i, host, false);
                 cx += geom::MENU_W;
-                if multi {
+                if frame.tabs.len() > 1 {
+                    // AE underlines the whole tab, from its × to its ☰.
+                    let from = if close_slot {
+                        close_x - 2.0
+                    } else {
+                        text_x - 1.0
+                    };
                     let ul = Rect::from_min_max(
-                        pos2(text_x - 1.0, bar.top() + geom::UNDERLINE_Y - compact),
-                        pos2(cx + 1.0, bar.top() + geom::UNDERLINE_Y - compact + 1.0),
+                        pos2(from, bar.top() + geom::UNDERLINE_Y - compact),
+                        pos2(cx - 1.0, bar.top() + geom::UNDERLINE_Y - compact + 1.0),
                     );
                     painter.rect_filled(ul, 0.5, color::TAB_ACTIVE);
                 }
@@ -1238,7 +1293,7 @@ impl Dock {
                     &frame
                         .tabs
                         .first()
-                        .map(|p| tr(&host.tab(p).title).to_owned())
+                        .map(|p| tr(host.tab(p).spoken()).to_owned())
                         .unwrap_or_default(),
                     tr("More Panels"),
                 ]),
@@ -1383,7 +1438,30 @@ impl Dock {
         let headers_h =
             n as f32 * (closed_h + geom::STACK_SEP) + (open_h - closed_h) * expanded as f32;
         let free = (rect.height() - headers_h).max(0.0);
-        let share = free / expanded.max(1) as f32;
+        // Panels that fit their contents take what they used last frame; the
+        // other expanded panels share the rest (AE: Properties, then Effects &
+        // Presets down to the bottom).
+        let fits: Vec<Option<f32>> = (0..n)
+            .map(|i| {
+                (frame.expanded(i) && host.tab(&frame.tabs[i]).fit_height)
+                    .then(|| fitted_height(ui.ctx(), self.id, &frame.tabs[i]).unwrap_or(0.0))
+            })
+            .collect();
+        let flexible = expanded - fits.iter().flatten().count();
+        let reserve = if flexible > 0 {
+            120.0 * flexible as f32
+        } else {
+            0.0
+        };
+        let fit_room = (free - reserve).max(free * 0.5);
+        let fit_total: f32 = fits.iter().flatten().sum();
+        let fit_scale = if fit_total > fit_room {
+            fit_room / fit_total
+        } else {
+            1.0
+        };
+        let fit_used: f32 = fits.iter().flatten().map(|h| h * fit_scale).sum();
+        let share = (free - fit_used).max(0.0) / flexible.max(1) as f32;
         let content_h = frame.stack_height.map_or(share, |h| h.min(share));
         let sep_stroke_rect = |y: f32| {
             Rect::from_min_max(
@@ -1400,7 +1478,11 @@ impl Dock {
             let id = self.id.with(("tab", panel));
             let resp = ui
                 .interact(header, id, Sense::click_and_drag())
-                .labeled_toggle(egui::WidgetType::CollapsingHeader, tr(&info.title), is_open);
+                .labeled_toggle(
+                    egui::WidgetType::CollapsingHeader,
+                    tr(info.spoken()),
+                    is_open,
+                );
             if resp.clicked() {
                 if is_open {
                     self.actions.push(Action::Collapse(frame.id, i));
@@ -1424,7 +1506,7 @@ impl Dock {
             } else {
                 color::TAB_INACTIVE
             };
-            let baseline_off = if is_open { geom::BASELINE } else { 15.0 } - compact * 0.5;
+            let baseline_off = if is_open { geom::BASELINE } else { 18.0 } - compact * 0.5;
             let galley = painter.layout_no_wrap(tr(&info.title).to_owned(), font.clone(), tc);
             let top = y + baseline_off - theme::baseline_offset(&galley);
             let mut title_x = header.left() + 13.0;
@@ -1450,21 +1532,39 @@ impl Dock {
                 );
                 let menu_resp = ui.interact(mr, id.with("menu"), Sense::click()).labeled(
                     egui::WidgetType::Button,
-                    &crate::a11y::context(&[tr(&info.title), tr("Panel Menu")]),
+                    &crate::a11y::context(&[tr(info.spoken()), tr("Panel Menu")]),
                 );
+                // AE's ☰ stays #b0b0b0 beside the brighter active title.
                 let mc = if menu_resp.hovered() {
                     color::TEXT_STRONG
                 } else {
-                    tc
+                    color::TAB_INACTIVE
                 };
-                icons::paint(&painter, mr, Icon::Menu, mc);
+                paint_menu(
+                    &painter,
+                    pos2(mr.center().x - geom::MENU_W / 2.0, mr.center().y),
+                    mc,
+                );
                 self.panel_menu(&menu_resp, frame, i, host, false);
             }
             y += h;
             if is_open {
-                let content =
-                    Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), content_h));
-                panel_contents(ui, content, panel, host);
+                let own_h = fits[i].map_or(content_h, |h| (h * fit_scale).floor());
+                let content = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), own_h));
+                if fits[i].is_some() {
+                    // Measure the contents with all the room they could get,
+                    // then show the part that fits.
+                    let measure =
+                        Rect::from_min_size(content.min, vec2(rect.width(), free.max(1.0)));
+                    let used = panel_contents_clipped(ui, measure, content, panel, host);
+                    if (used - fits[i].unwrap_or(0.0)).abs() > 0.5 {
+                        set_fitted_height(ui.ctx(), self.id, panel, used);
+                        ui.ctx().request_repaint();
+                    }
+                } else {
+                    panel_contents(ui, content, panel, host);
+                }
+                let content_h = own_h;
                 y += content_h;
                 // Drag the line under an expanded panel to change its height.
                 let handle = sep_stroke_rect(y).expand2(vec2(0.0, 2.0));
@@ -1472,7 +1572,7 @@ impl Dock {
                     .interact(handle, id.with("stack-resize"), Sense::drag())
                     .labeled(
                         egui::WidgetType::ResizeHandle,
-                        &crate::a11y::context(&[tr("Resize Panels"), tr(&info.title)]),
+                        &crate::a11y::context(&[tr("Resize Panels"), tr(info.spoken())]),
                     );
                 if hr.hovered() || hr.dragged() {
                     ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
@@ -1566,7 +1666,7 @@ impl Dock {
             let title = fl
                 .frame
                 .active_panel()
-                .map(|p| tr(&host.tab(p).title).to_owned())
+                .map(|p| tr(host.tab(p).spoken()).to_owned())
                 .unwrap_or_default();
             let mut builder = ViewportBuilder::default()
                 .with_title(title)
@@ -1846,6 +1946,54 @@ fn record_panel_area(ctx: &egui::Context, area: PanelArea) {
 
 /// Draws a panel into `rect`. Contents that do not fit are never cut off:
 /// from the next frame on they scroll, until they fit again.
+/// The content height a fit-height panel used last frame.
+fn fitted_height(ctx: &egui::Context, dock: Id, panel: &PanelId) -> Option<f32> {
+    ctx.data(|d| d.get_temp::<f32>(dock.with(("fit-height", panel))))
+}
+
+fn set_fitted_height(ctx: &egui::Context, dock: Id, panel: &PanelId, h: f32) {
+    ctx.data_mut(|d| d.insert_temp(dock.with(("fit-height", panel)), h));
+}
+
+/// A fit-height panel laid out in `measure` but clipped to `shown`; returns
+/// the height its contents used.
+fn panel_contents_clipped(
+    ui: &mut Ui,
+    measure: Rect,
+    shown: Rect,
+    panel: &PanelId,
+    host: &mut impl PanelHost,
+) -> f32 {
+    if measure.width() <= 0.0 {
+        return 0.0;
+    }
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(measure)
+            .id_salt(("bae-panel", panel))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.set_clip_rect(shown.intersect(ui.clip_rect()));
+    let title = tr(host.tab(panel).spoken()).to_owned();
+    let pane = child.unique_id();
+    child.ctx().accesskit_node_builder(pane, |node| {
+        node.set_role(egui::accesskit::Role::Pane);
+        node.set_label(title);
+        node.set_author_id(format!("panel:{}", panel.as_str()));
+    });
+    host.ui(&mut child, panel);
+    let used = (child.min_rect().bottom() - measure.top()).max(0.0).ceil();
+    record_panel_area(
+        ui.ctx(),
+        PanelArea {
+            panel: panel.clone(),
+            rect: shown,
+            content: vec2(measure.width(), used),
+        },
+    );
+    used
+}
+
 fn panel_contents(ui: &mut Ui, rect: Rect, panel: &PanelId, host: &mut impl PanelHost) {
     if rect.width() <= 0.0 || rect.height() <= 0.0 {
         return;
@@ -1860,7 +2008,7 @@ fn panel_contents(ui: &mut Ui, rect: Rect, panel: &PanelId, host: &mut impl Pane
     // The panel is a named region for screen readers; widgets inside it are
     // told apart within it (issue #128). Tests find a widget's panel through
     // its author id.
-    let title = tr(&host.tab(panel).title).to_owned();
+    let title = tr(host.tab(panel).spoken()).to_owned();
     let pane = child.unique_id();
     child.ctx().accesskit_node_builder(pane, |node| {
         node.set_role(egui::accesskit::Role::Pane);
@@ -2001,6 +2149,102 @@ fn node_min(node: &Node, mins: &[(FrameId, Vec2)]) -> Vec2 {
     }
 }
 
+/// AE's panel menu glyph: three 8 × 1 pt lines 3 pt apart, centered on `left_mid`'s y.
+fn paint_menu(painter: &egui::Painter, left_mid: Pos2, color: Color32) {
+    let x = left_mid.x.round();
+    let y = (left_mid.y - 0.5).round();
+    for dy in [-3.0, 0.0, 3.0] {
+        painter.rect_filled(
+            Rect::from_min_size(pos2(x, y + dy), vec2(geom::MENU_W, 1.0)),
+            0.0,
+            color,
+        );
+    }
+}
+
+/// AE's tab close glyph: a thin 6 × 6 pt cross.
+fn paint_close(painter: &egui::Painter, center: Pos2, color: Color32) {
+    let c = pos2(center.x.round(), center.y.round());
+    let s = Stroke::new(1.0, color);
+    painter.line_segment([c + vec2(-2.5, -2.5), c + vec2(2.5, 2.5)], s);
+    painter.line_segment([c + vec2(2.5, -2.5), c + vec2(-2.5, 2.5)], s);
+}
+
+/// Frames with a viewer tab.
+fn viewer_frames(root: &Node, host: &mut impl PanelHost) -> Vec<FrameId> {
+    fn walk(node: &Node, host: &mut impl PanelHost, out: &mut Vec<FrameId>) {
+        match node {
+            Node::Frame(f) => {
+                if f.tabs.iter().any(|p| host.tab(p).viewer) {
+                    out.push(f.id);
+                }
+            }
+            Node::Split { children, .. } => {
+                for c in children {
+                    walk(c, host, out);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, host, &mut out);
+    out
+}
+
+/// AE gives a change of the window size to the viewers: along a split whose
+/// sizes are points (presets, dragged splitters), the children holding a
+/// viewer (Composition, Layer, Footage, Timeline) share the difference in
+/// proportion and the others keep their size; without viewers a stacked frame
+/// (the utility panels) takes it. Measured in AE 26 at 1920 × 960 and
+/// 1520 × 760: Project stays 320 wide, the right column 316, Preview 52 high;
+/// Composition and Timeline scale together.
+fn resize_weights(weights: &[f32], children: &[Node], avail: f32, viewers: &[FrameId]) -> Vec<f32> {
+    fn holds(node: &Node, f: &dyn Fn(&Frame) -> bool) -> bool {
+        match node {
+            Node::Frame(frame) => f(frame),
+            Node::Split { children, .. } => children.iter().any(|c| holds(c, f)),
+        }
+    }
+    let total: f32 = weights.iter().sum();
+    // Ratios such as [1, 1] (a new split) stay proportional.
+    if total <= 0.0 || total < avail * 0.5 || total > avail * 2.0 {
+        return weights.to_vec();
+    }
+    let mut grow: Vec<bool> = children
+        .iter()
+        .map(|c| holds(c, &|f| viewers.contains(&f.id)))
+        .collect();
+    if !grow.contains(&true) {
+        grow = children.iter().map(|c| holds(c, &|f| f.stacked)).collect();
+    }
+    if !grow.contains(&true) || !grow.contains(&false) {
+        return weights.to_vec();
+    }
+    let share: f32 = weights
+        .iter()
+        .zip(&grow)
+        .filter(|(_, g)| **g)
+        .map(|(w, _)| *w)
+        .sum();
+    let delta = avail - total;
+    let out: Vec<f32> = weights
+        .iter()
+        .zip(&grow)
+        .map(|(w, g)| {
+            if *g {
+                w + delta * w / share.max(1e-6)
+            } else {
+                *w
+            }
+        })
+        .collect();
+    // Too small for the viewers to absorb: plain proportions.
+    if out.iter().zip(&grow).any(|(w, g)| *g && *w < 40.0) {
+        return weights.to_vec();
+    }
+    out
+}
+
 /// Splits `avail` by `weights`, raising children to their minimum and taking
 /// the difference from the others. When the minimums do not all fit, plain
 /// proportions (the panels then scroll).
@@ -2041,6 +2285,8 @@ fn distribute(weights: &[f32], mins: &[f32], avail: f32) -> Vec<f32> {
 
 struct LayoutOut<'a> {
     mins: &'a [(FrameId, Vec2)],
+    /// Frames holding a viewer tab (Composition, Layer, Footage, Timeline).
+    viewers: &'a [FrameId],
     frames: &'a mut Vec<(FrameId, Rect)>,
     splitters: &'a mut Vec<Splitter>,
 }
@@ -2066,6 +2312,7 @@ fn layout_node(node: &Node, rect: Rect, path: &mut Vec<usize>, out: &mut LayoutO
             let weights: Vec<f32> = (0..n)
                 .map(|i| sizes.get(i).copied().unwrap_or(1.0))
                 .collect();
+            let weights = resize_weights(&weights, children, avail, out.viewers);
             let mins: Vec<f32> = children
                 .iter()
                 .map(|c| {
@@ -2132,6 +2379,7 @@ pub fn frame_rects(root: &Node, rect: Rect) -> Vec<(FrameId, Rect)> {
     let mut frames = Vec::new();
     let mut out = LayoutOut {
         mins: &[],
+        viewers: &[],
         frames: &mut frames,
         splitters: &mut Vec::new(),
     };
@@ -2229,6 +2477,7 @@ mod tests {
         let mut frames = Vec::new();
         let mut out = LayoutOut {
             mins: &mins,
+            viewers: &[],
             frames: &mut frames,
             splitters: &mut Vec::new(),
         };
@@ -2304,6 +2553,44 @@ mod tests {
             close(stack.top(), 117.0) && close(stack.bottom(), 1000.0),
             "{stack:?}"
         );
+    }
+
+    #[test]
+    fn window_resizes_go_to_the_viewers_like_ae() {
+        // AE 26 at 1920 × 960 and 1520 × 760 (dock below the toolbar from
+        // y 66): Project 320 and the right column 316 wide, Preview 52 high;
+        // Composition and Timeline share the height in proportion.
+        let dock = Dock::new(ae_default());
+        let viewers: Vec<FrameId> = ["composition", "timeline"]
+            .iter()
+            .filter_map(|p| dock.frame_of(&(*p).into()))
+            .collect();
+        for (w, h, top, timeline_top) in
+            [(1920.0, 960.0, 66.0, 679.0), (1520.0, 760.0, 66.0, 543.0)]
+        {
+            let screen = Rect::from_min_max(pos2(1.0, top), pos2(w - 1.0, h));
+            let mut frames = Vec::new();
+            let mut out = LayoutOut {
+                mins: &[],
+                viewers: &viewers,
+                frames: &mut frames,
+                splitters: &mut Vec::new(),
+            };
+            layout_node(&dock.layout.root, screen, &mut Vec::new(), &mut out);
+            let rect = |p: &str| {
+                let id = dock.frame_of(&p.into()).unwrap();
+                frames.iter().find(|(f, _)| *f == id).unwrap().1
+            };
+            let close = |a: f32, b: f32| (a - b).abs() <= 2.0;
+            assert_eq!(rect("project").width(), 320.0, "{w}");
+            assert_eq!(rect("preview").width(), 316.0, "{w}");
+            assert_eq!(rect("preview").height(), 52.0, "{w}");
+            assert!(
+                close(rect("timeline").top(), timeline_top),
+                "{w}: {:?}",
+                rect("timeline")
+            );
+        }
     }
 
     #[test]
@@ -2472,7 +2759,8 @@ mod stack_menu_tests {
     #[test]
     fn solo_and_multi_panel_modes_retain_the_visible_panels() {
         let mut frame = Frame::new(&["info", "preview", "audio"]).stacked(None);
-        assert!(frame.small_tabs && frame.expanded(0));
+        // AE 26 stacks have full-size headers (28 pt open, 24 pt closed).
+        assert!(!frame.small_tabs && frame.expanded(0));
         frame.toggle_solo();
         frame.activate(1);
         assert!(frame.expanded(0) && frame.expanded(1));

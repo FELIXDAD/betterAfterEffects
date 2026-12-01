@@ -18,6 +18,8 @@
 
 pub(crate) mod builtin_scripts;
 mod dialogs;
+#[cfg(any(target_os = "macos", windows, test))]
+mod import_options;
 #[cfg(target_os = "macos")]
 mod mac_panels;
 mod menu;
@@ -27,6 +29,8 @@ mod open_documents;
 #[cfg(any(windows, test))]
 mod save_guard;
 mod script_bindings;
+#[cfg(windows)]
+mod win_import;
 #[cfg(any(windows, test))]
 mod win_keys;
 #[cfg(windows)]
@@ -193,7 +197,8 @@ const COMMIT_WAIT: Duration = Duration::from_millis(300);
 const MAX_DEVICE_RECOVERIES: u32 = 3;
 
 /// Runs the GUI until the window closes. Returns the process exit code.
-pub fn run(mut app: App, global: &GlobalOptions) -> ExitCode {
+pub fn run(mut app: App, global: &GlobalOptions, prefs: bae_prefs::PrefsStore) -> ExitCode {
+    let prefs = Arc::new(prefs);
     // The UI's system fonts load while the window and GPU are being set up.
     bae_ui::theme::prefetch_system_ui_fonts();
     crate::i18n::init_from_env();
@@ -284,12 +289,6 @@ pub fn run(mut app: App, global: &GlobalOptions) -> ExitCode {
     let workbench_state = loaded.map(|l| l.value.0).unwrap_or_default();
     let mut document = Document::new(app.resource::<Arc<HistoryLog>>().cloned());
     document.add_module_commands(&app);
-    let prefs = Arc::new(match &dirs {
-        Some(dirs) if global.smoke_test.is_none() => {
-            bae_prefs::PrefsStore::open(dirs.config_file(bae_prefs::FILE_NAME)).0
-        }
-        _ => bae_prefs::PrefsStore::default(),
-    });
     // `bae <project>`: open it now. One project at a time, like AE.
     let mut startup_error = None;
     let settings = prefs.current();
@@ -682,7 +681,6 @@ impl Shell {
         }
 
         let status = StatusInfo {
-            gpu: ui::gpu_summary(&gpu),
             size_px: [size.width, size.height],
             pixels_per_point: window.scale_factor() as f32,
             ..StatusInfo::default()
@@ -1064,9 +1062,10 @@ impl Shell {
         }
     }
 
-    /// Show `text` in the status bar (empty clears it).
+    /// Show `text` as a notice for a few seconds (empty clears it).
     fn set_notice(&mut self, text: String) {
         if let Some(view) = &mut self.view {
+            view.status.notice_at = (!text.is_empty()).then(std::time::Instant::now);
             view.status.notice = text;
         }
     }
@@ -1431,6 +1430,9 @@ impl Shell {
         if presented {
             self.last_present = Some(Instant::now());
             let ms = frame_start.elapsed().as_secs_f32() * 1000.0;
+            // `BAE_LOG=bae_frame=debug`: every frame's time, for measuring
+            // that the UI never stalls.
+            tracing::debug!(target: "bae_frame", ms);
             let status = &mut view.status;
             status.frame_ms = if status.frames == 0 {
                 ms

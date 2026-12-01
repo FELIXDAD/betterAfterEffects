@@ -19,7 +19,7 @@ pub(super) fn switch_name(icon: Icon) -> &'static str {
         Icon::FrameBlend => "Frame Blending",
         Icon::MotionBlur => "Motion Blur",
         Icon::Adjustment => "Adjustment Layer",
-        Icon::Cube => "3D Layer",
+        Icon::Cube | Icon::AxisLocal => "3D Layer",
         _ => "Switch",
     }
 }
@@ -74,13 +74,15 @@ impl TimelinePanel {
                 _ => color::PANEL,
             };
             p.rect_filled(outline, 0.0, bg);
+            // AE: the time graph is #262626 for layers and properties; a
+            // selected layer's row is highlighted across it.
             p.rect_filled(
                 graph,
                 0.0,
-                if matches!(row.kind, RowKind::Layer) {
-                    color::TIMELINE_BG
+                if matches!(row.kind, RowKind::Layer) && layer_selected {
+                    color::ROW_SELECTED
                 } else {
-                    color::PANEL
+                    color::TIMELINE_BG
                 },
             );
             p.hline(
@@ -116,10 +118,7 @@ impl TimelinePanel {
                     if !cols.visible(Column::Av) {
                         break;
                     }
-                    let kind = query::layer_kind(stage, layer).unwrap_or_default();
-                    if attr == "audio_enabled"
-                        && !matches!(kind.as_str(), "footage" | "audio" | "pre_comp")
-                    {
+                    if !switches::has_switch(stage, layer, attr) {
                         continue;
                     }
                     let on = bool_attr(stage, layer, attr);
@@ -139,17 +138,18 @@ impl TimelinePanel {
                 }
                 let p = ui.painter();
                 if cols.visible(Column::Label) {
+                    // AE 26: a 12 pt swatch.
                     icons::swatch(
                         p,
-                        pos2(l + cols.x(Column::Label) + 7.0, cy),
-                        9.0,
+                        pos2(l + cols.x(Column::Label) + 10.0, cy),
+                        12.0,
                         theme::label_color(label_of(stage, layer)),
                     );
                 }
                 if cols.visible(Column::Index) {
                     let index = row.layer_index + 1;
                     p.text(
-                        pos2(l + cols.x(Column::Index) + 4.0, cy),
+                        pos2(l + cols.x(Column::Index) + 8.0, cy),
                         Align2::LEFT_CENTER,
                         index.to_string(),
                         theme::small(),
@@ -223,9 +223,13 @@ impl TimelinePanel {
                 {
                     self.toggle(layer.as_str());
                 }
+                // AE 26: the layer's type before its name (T, a star, the
+                // solid's color …).
+                let icon_c = pos2(l + cols.x(Column::Name) + 9.0, cy);
+                paint_layer_type(ui.painter(), stage, layer, icon_c);
                 // Double-click opens a precomp or renames an ordinary layer.
                 let name_rect = Rect::from_min_max(
-                    pos2(l + cols.x(Column::Name) + 2.0, rect.top()),
+                    pos2(l + cols.x(Column::Name) + 19.0, rect.top()),
                     pos2(l + cols.right(Column::Name) - 2.0, rect.bottom()),
                 );
                 let name = query::display_name_of(stage, layer);
@@ -251,13 +255,27 @@ impl TimelinePanel {
                         self.rename = None;
                     }
                 } else {
+                    // A selected layer's name sits on a light field (AE 26).
+                    let ink = if layer_selected {
+                        ui.painter().rect_filled(
+                            Rect::from_min_max(
+                                pos2(name_rect.left(), rect.top()),
+                                pos2(name_rect.right(), rect.bottom() - 1.0),
+                            ),
+                            0.0,
+                            color::TEXT,
+                        );
+                        color::PANEL_DARK_TEXT
+                    } else {
+                        color::TEXT_STRONG
+                    };
                     widgets::clipped_text(
                         ui.painter(),
-                        pos2(name_rect.left(), cy),
+                        pos2(name_rect.left() + 5.0, cy),
                         &display_name,
                         theme::body(),
-                        color::TEXT_STRONG,
-                        name_rect.width(),
+                        ink,
+                        name_rect.width() - 3.0,
                     );
                     let resp = ui
                         .interact(name_rect, rid("name"), Sense::click_and_drag())
@@ -270,9 +288,22 @@ impl TimelinePanel {
                     if resp.clicked() {
                         select_layer(session, stage, layer, ui.input(|i| i.modifiers));
                     }
-                    // An effect dragged from Effects & Presets onto the layer.
-                    if let Some(fx) = resp.dnd_release_payload::<crate::effects::EffectDrag>() {
-                        crate::effects::apply(cx, std::slice::from_ref(layer), &fx.0);
+                    // An effect or preset dragged from Effects & Presets onto
+                    // the layer: its row lights up; a drop applies it.
+                    if let Some(fx) = resp.dnd_hover_payload::<crate::effects::EffectDrag>() {
+                        crate::drag_feedback::accept(ui.ctx());
+                        ui.painter().rect_stroke(
+                            rect.shrink(0.5),
+                            0.0,
+                            egui::Stroke::new(2.0, color::ACCENT),
+                            egui::StrokeKind::Inside,
+                        );
+                        if resp
+                            .dnd_release_payload::<crate::effects::EffectDrag>()
+                            .is_some()
+                        {
+                            fx.apply(cx, std::slice::from_ref(layer));
+                        }
                     }
                     if resp.double_clicked() {
                         crate::layer_panel::open_clicked(
@@ -326,14 +357,39 @@ impl TimelinePanel {
                             locked,
                         )
                     };
+                    let kind = query::layer_kind(stage, layer);
+                    // AE: a 3D layer without pixels of its own (a null) shows the
+                    // axis icon instead of the cube.
+                    let three_d = if kind.as_deref() == Some("null") {
+                        Icon::AxisLocal
+                    } else {
+                        Icon::Cube
+                    };
                     for (i, attr, icon) in [
                         (0, "shy", Icon::Shy),
                         (1, "collapse_transformation", Icon::Collapse),
                         (5, "motion_blur", Icon::MotionBlur),
                         (6, "adjustment_layer", Icon::Adjustment),
-                        (7, "three_d", Icon::Cube),
+                        (7, "three_d", three_d),
                     ] {
-                        cell(sw(i), attr, icon, bool_attr(stage, layer, attr).into());
+                        if switches::has_switch(stage, layer, attr) {
+                            cell(sw(i), attr, icon, bool_attr(stage, layer, attr).into());
+                        }
+                    }
+                    // Cameras and lights are always 3D: a fixed axis icon, no switch.
+                    if switches::is_camera_or_light(kind.as_deref()) {
+                        let r = sw(7);
+                        ui.interact(r, rid("three_d"), Sense::hover()).labeled(
+                            egui::WidgetType::Label,
+                            &bae_ui::a11y::context(&[&layer_ctx, tr("3D Layer")]),
+                        );
+                        widgets::paint_switch(
+                            ui.painter(),
+                            r.shrink2(vec2(1.0, 2.0)),
+                            true,
+                            Icon::AxisLocal,
+                            false,
+                        );
                     }
                     if let Some(mode) = footage_frame_blending(stage, layer) {
                         cell(
@@ -352,14 +408,16 @@ impl TimelinePanel {
                             .unwrap_or(true);
                         cell(sw(3), "effects_enabled", Icon::Fx, on.into());
                     }
-                    let draft = stage
-                        .prim(layer)
-                        .and_then(|v| query::static_value(&v, "quality"))
-                        .is_some_and(|v| v.as_str() == Some("draft"));
-                    cell(sw(2), "quality", Icon::Quality, (!draft).into());
+                    if switches::has_switch(stage, layer, "quality") {
+                        let draft = stage
+                            .prim(layer)
+                            .and_then(|v| query::static_value(&v, "quality"))
+                            .is_some_and(|v| v.as_str() == Some("draft"));
+                        cell(sw(2), "quality", Icon::Quality, (!draft).into());
+                    }
                 }
-                // Modes: Mode, T, Track Matte.
-                if cols.visible(Column::Modes) {
+                // Modes: Mode, T, Track Matte (empty for cameras and lights, as in AE).
+                if cols.visible(Column::Modes) && switches::has_switch(stage, layer, "blend_mode") {
                     self.modes_cells(
                         ui,
                         cx,
@@ -610,6 +668,7 @@ impl TimelinePanel {
                         s.selected_keys.clear();
                     }
                     s.selected_layers = vec![layer.clone()];
+                    s.sync_effects_from_groups();
                 }
                 ui.painter().text(
                     pos2(x + 14.0, cy),
@@ -897,6 +956,7 @@ impl TimelinePanel {
             } else {
                 s.selected_props = vec![id_pair.clone()];
                 s.selected_groups.clear();
+                s.selected_effects.clear();
                 s.selected_keys = keys;
                 s.selected_layers = vec![layer.clone()];
             }
@@ -1433,4 +1493,58 @@ pub(super) fn parent_params(
         "keep_transform": !mods.alt,
         "move_to_parent": mods.shift && parent.is_some(),
     })
+}
+
+/// The layer's type as AE 26 shows it before the name: T for text, a star for
+/// shapes, the color of a solid (a white one for adjustment layers), a hollow
+/// square for nulls, the comp or footage icon.
+fn paint_layer_type(
+    painter: &egui::Painter,
+    stage: &bae_model::Stage,
+    layer: &PrimPath,
+    c: egui::Pos2,
+) {
+    let kind = query::layer_kind(stage, layer).unwrap_or_default();
+    let square = Rect::from_center_size(c, egui::vec2(12.0, 12.0));
+    let source_color = || {
+        stage
+            .prim(layer)
+            .and_then(|p| p.value("source").and_then(bae_model::Value::as_prim_ref))
+            .and_then(|s| stage.prim(s))
+            .and_then(|v| query::static_value(&v, "solid_color"))
+            .and_then(|v| match v {
+                bae_model::Value::Color(c) => Some(c),
+                _ => None,
+            })
+    };
+    let to32 = |c: [f64; 4]| {
+        let u = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        egui::Color32::from_rgb(u(c[0]), u(c[1]), u(c[2]))
+    };
+    match kind.as_str() {
+        "text" => icons::paint(painter, square.expand(0.5), Icon::TextLayer, color::ICON),
+        "shape" => icons::paint(painter, square.expand(0.5), Icon::Star, color::ICON),
+        "null" => {
+            painter.rect_stroke(
+                square.shrink(1.0),
+                0.0,
+                egui::Stroke::new(1.0, color::ICON),
+                egui::StrokeKind::Inside,
+            );
+        }
+        "solid" | "adjustment" => {
+            let fill = if kind == "adjustment" {
+                egui::Color32::WHITE
+            } else {
+                source_color().map_or(color::ICON, to32)
+            };
+            painter.rect_filled(square, 0.0, egui::Color32::BLACK);
+            painter.rect_filled(square.shrink(1.0), 0.0, fill);
+        }
+        "pre_comp" => icons::paint(painter, square.expand(2.0), Icon::Composition, color::ICON),
+        "footage" | "audio" => {
+            icons::paint(painter, square.expand(2.0), Icon::Footage, color::ICON)
+        }
+        _ => {}
+    }
 }

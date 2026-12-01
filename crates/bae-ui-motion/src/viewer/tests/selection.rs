@@ -266,8 +266,9 @@ fn the_viewer_edits_the_selected_layer_under_others() {
     );
 }
 
-/// #400: with the Selection tool, double-clicking a shape layer puts its path
-/// in Free Transform; double-clicking a text layer edits its text.
+/// #400: with the Selection tool, double-clicking a shape layer selects the
+/// group under the pointer, a double-click on its path then puts the path in
+/// Free Transform (AE 26, recorded); double-clicking a text layer edits its text.
 #[test]
 fn double_clicking_shape_and_text_layers_edits_them() {
     let mut h = H::new();
@@ -279,6 +280,14 @@ fn double_clicking_shape_and_text_layers_edits_them() {
     h.frame(Vec::new(), Modifiers::NONE);
     h.click(250.0, 150.0, Modifiers::NONE);
     h.click(250.0, 150.0, Modifiers::NONE);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(h.viewer.select.group.is_some(), "the group is selected");
+    assert!(h.viewer.select.free.is_none());
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.click(200.0, 125.0, Modifiers::NONE);
+    h.click(200.0, 125.0, Modifiers::NONE);
     assert!(h.viewer.select.free.is_some(), "Free Transform");
     // A text layer: the Type tool edits it.
     let text = path(
@@ -408,4 +417,62 @@ fn edited_paths_show_in_the_evaluated_comp() {
         .find_map(|l| find(&l.contents, &item))
         .expect("path item");
     assert_eq!(e.get("path"), Some(&Value::Bezier(moved)));
+}
+
+/// AE: a path just drawn with the Pen stays selected, so after V its vertices
+/// drag at once and a marquee (even from inside the shape) selects vertices;
+/// a marquee around none leaves point editing, back to the layer.
+#[test]
+fn pen_paths_edit_point_by_point_with_the_selection_tool() {
+    let mut h = H::new();
+    h.tools().lock().set(Tool::Pen);
+    for (x, y) in [
+        (200.0, 100.0),
+        (300.0, 100.0),
+        (300.0, 200.0),
+        (200.0, 200.0),
+        (200.0, 100.0),
+    ] {
+        let r = h.click(x, y, Modifiers::NONE);
+        h.apply(&r);
+    }
+    let layer = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    let group = h.contents(&layer)[0].clone();
+    let path = h.contents(&group)[0].clone();
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    // Drag the top-right vertex.
+    let r = h.drag((300.0, 100.0), (320.0, 90.0), Modifiers::NONE);
+    h.apply(&r);
+    let vertices = |h: &H| match h.value(&path, "path") {
+        Some(Value::Bezier(b)) => b.vertices,
+        other => panic!("{other:?}"),
+    };
+    assert!(
+        vertices(&h)
+            .iter()
+            .any(|v| v[0].abs() < 0.5 && (v[1] + 90.0).abs() < 0.5),
+        "{:?}",
+        vertices(&h)
+    );
+    // A marquee from inside the shape around the two bottom vertices.
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.drag((250.0, 150.0), (180.0, 220.0), Modifiers::NONE);
+    let mut sel = h.viewer.select.vertices.indices.clone();
+    sel.sort_unstable();
+    assert_eq!(h.viewer.select.vertices.prim.as_ref(), Some(&path));
+    assert_eq!(sel.len(), 1, "only the bottom-left vertex: {sel:?}");
+    h.drag((350.0, 250.0), (150.0, 160.0), Modifiers::NONE);
+    assert_eq!(h.viewer.select.vertices.indices.len(), 2);
+    // Around no vertex: point editing ends, the layer stays selected.
+    for _ in 0..40 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    h.drag((240.0, 140.0), (260.0, 160.0), Modifiers::NONE);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(h.viewer.select.vertices.is_empty());
+    assert_eq!(h.session().lock().selected_layers, [layer]);
+    assert!(h.session().lock().selected_groups.is_empty());
 }

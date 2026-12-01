@@ -83,6 +83,12 @@ pub mod ids {
     /// placeholder takes the selected footage item's place.
     pub const REPLACE_WITH_SOLID: &str = "motion.file.replace_footage_solid";
     pub const REPLACE_WITH_PLACEHOLDER: &str = "motion.file.replace_footage_placeholder";
+    /// File ▸ Set Proxy ▸ File… (Cmd/Ctrl+Alt+P) / None: the selected footage
+    /// items' or comps' proxy.
+    pub const SET_PROXY_FILE: &str = "motion.file.set_proxy_file";
+    pub const SET_PROXY_NONE: &str = "motion.file.set_proxy_none";
+    pub const CREATE_PROXY_STILL: &str = "motion.file.create_proxy_still";
+    pub const CREATE_PROXY_MOVIE: &str = "motion.file.create_proxy_movie";
     /// File > New Comp from Selection... (Alt+\).
     pub const NEW_COMP_FROM_SELECTION: &str = "motion.file.new_comp_from_selection";
     /// File > Replace Footage > File... (Cmd/Ctrl+H).
@@ -131,9 +137,10 @@ pub mod ids {
     /// Animation > Animate Text > … (params `{"property": "position"}`): a new
     /// animator on each selected text layer.
     pub const ANIMATE_TEXT: &str = "motion.anim.animate_text";
-    /// Animation > Add Text Selector > Range: to the last animator.
+    pub const WARP_STABILIZER: &str = "motion.anim.warp_stabilizer_vfx";
     pub const TRACK_CAMERA: &str = "motion.anim.track_camera";
     pub const TRACK_MOTION: &str = "motion.anim.track_motion";
+    /// Animation > Add Text Selector > Range: to the last animator.
     pub const ADD_TEXT_SELECTOR: &str = "motion.anim.add_text_selector";
     pub const REMOVE_ALL_TEXT_ANIMATORS: &str = "motion.anim.remove_all_text_animators";
     /// Numbered comp marker N at the current time (AE Shift+0–9 on the main
@@ -146,6 +153,13 @@ pub mod ids {
     pub const ADD_MARKER_DIALOG: &str = "motion.timeline.add_marker_with_dialog";
     /// Layer > Markers > Delete All Markers (of the selected layers).
     pub const DELETE_ALL_MARKERS: &str = "motion.layer.delete_all_markers";
+    /// Layer > Markers > Lock Markers (of the selected layers, a toggle).
+    pub const LOCK_MARKERS: &str = "motion.layer.lock_markers";
+    /// Composition > Responsive Design — Time: a protected-region comp marker
+    /// from the comp start to the CTI, from the CTI to the end, over the work area.
+    pub const CREATE_INTRO: &str = "motion.comp.create_intro";
+    pub const CREATE_OUTRO: &str = "motion.comp.create_outro";
+    pub const PROTECT_WORK_AREA: &str = "motion.comp.create_protected_region_from_work_area";
     /// Shell clipboard actions (Cmd+C / Cmd+V outside text fields).
     pub const COPY: &str = "edit.copy";
     pub const PASTE: &str = "edit.paste";
@@ -351,6 +365,23 @@ pub(crate) fn label_of(stage: &bae_model::Stage, layer: &PrimPath) -> i64 {
         .map_or(0, |v| v as i64)
 }
 
+/// Timeline switch painting and menu toggles share the single undoable edit.
+pub(crate) fn set_layer_switch(
+    cx: &mut PanelContext<'_>,
+    layers: impl serde::Serialize,
+    attr: &str,
+    value: bae_model::Value,
+) {
+    let mut params = json!({"layers": layers, "attr": attr, "value": value});
+    if matches!(attr, "frame_blending" | "motion_blur") {
+        params["enable_comp_switch"] = json!(
+            crate::prefs::current(cx.resources)
+                .bool("previews.auto_enable_frame_blending_motion_blur")
+        );
+    }
+    cx.invoke_with("layer.set_attr", params);
+}
+
 /// `(id, English title)` of every motion action, for the shortcut editor.
 pub const ACTIONS: &[(&str, &str)] = &[
     (ids::INTERPRET_FOOTAGE, "Interpret Footage: Main..."),
@@ -416,6 +447,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
         ids::REPLACE_WITH_PLACEHOLDER,
         "Replace Footage: Placeholder...",
     ),
+    (ids::SET_PROXY_FILE, "Set Proxy: File..."),
+    (ids::SET_PROXY_NONE, "Set Proxy: None"),
+    (ids::CREATE_PROXY_STILL, "Create Proxy: Still..."),
+    (ids::CREATE_PROXY_MOVIE, "Create Proxy: Movie..."),
     (ids::NEW_COMP_FROM_SELECTION, "New Comp from Selection..."),
     (ids::REPLACE_FOOTAGE, "Replace Footage File"),
     (ids::RELOAD_FOOTAGE, "Reload Footage"),
@@ -545,6 +580,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::SELECT_KEY_LABEL_GROUP, "Select Keyframe Label Group"),
     (ids::ADD_MARKER, "Add Marker"),
     (ids::ANIMATE_TEXT, "Animate Text"),
+    (ids::WARP_STABILIZER, "Warp Stabilizer VFX"),
     (ids::TRACK_MOTION, "Track Motion"),
     (ids::TRACK_CAMERA, "Track Camera"),
     (ids::ADD_TEXT_SELECTOR, "Add Text Selector"),
@@ -553,6 +589,13 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::GO_TO_COMP_MARKER, "Go to Composition Marker"),
     (ids::ADD_MARKER_DIALOG, "Add Marker with Dialog"),
     (ids::DELETE_ALL_MARKERS, "Delete All Markers"),
+    (ids::LOCK_MARKERS, "Lock Markers"),
+    (ids::CREATE_INTRO, "Create Intro"),
+    (ids::CREATE_OUTRO, "Create Outro"),
+    (
+        ids::PROTECT_WORK_AREA,
+        "Create Protected Region from Work Area",
+    ),
     // Panel-scoped (`bindings`): handled by the timeline and the viewer. Registered
     // so the Keyboard Shortcuts window shows a name, not the id (#136).
     ("timeline.zoom_in", "Zoom In Time"),
@@ -1000,6 +1043,34 @@ fn without_base(v: Vec<Binding>) -> Vec<Binding> {
 
 /// The comp Composition Settings edits: the one selected in the Project panel
 /// when that panel has focus (AE), otherwise the active comp.
+/// The Project items New Comp from Selection takes from `items`: comps,
+/// footage and solids (not folders).
+pub(crate) fn comp_items(stage: &bae_model::Stage, items: &[PrimPath]) -> Vec<PrimPath> {
+    items
+        .iter()
+        .filter(|i| {
+            query::comp_info(stage, i).is_some()
+                || stage
+                    .prim(i)
+                    .is_some_and(|v| v.is_a(&bae_model::PrimType::ASSET))
+        })
+        .cloned()
+        .collect()
+}
+
+/// New Comp from Selection with `items` (the Project selection, or items
+/// dropped on the Project panel's New Composition button).
+pub(crate) fn new_comp_from_items(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    items: &[PrimPath],
+) {
+    let items = comp_items(cx.stage, items);
+    let prefs = crate::prefs::current(cx.resources);
+    let still = crate::import::ImportDefaults::of(&prefs).still_duration;
+    crate::dialogs::comp_from_selection(cx, session, items, still);
+}
+
 pub(crate) fn settings_target(cx: &PanelContext<'_>, session: &SharedSession) -> Option<PrimPath> {
     let s = session.lock();
     if cx.panel.kind() == "project"
@@ -1377,7 +1448,7 @@ fn add_footage_to_comp(cx: &mut PanelContext<'_>, session: &SharedSession) {
         .cloned()
         .collect();
     for item in items.into_iter().rev() {
-        ItemDrag(item).add_as_layer(cx, session, DropPlacement::Viewer(None));
+        ItemDrag(vec![item]).add_as_layer(cx, session, DropPlacement::Viewer(None));
     }
 }
 
@@ -1573,6 +1644,23 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
     let id = inv.id.as_str();
     if !id.starts_with("motion.") && id != ids::COPY && id != ids::PASTE && id != ids::CUT {
         return false;
+    }
+    if id == ids::DELETE && crate::tracker::stabilizer::delete_point(cx) {
+        return true;
+    }
+    if id == ids::WARP_STABILIZER {
+        let layers: Vec<_> = session
+            .lock()
+            .selected_layers
+            .iter()
+            .filter(|l| !query::is_locked(stage, l))
+            .cloned()
+            .collect();
+        crate::effects::apply(cx, &layers, bae_model::effect::stabilizer::MATCH_NAME);
+        if !layers.is_empty() {
+            cx.open_panel("effect_controls");
+        }
+        return true;
     }
     if id == ids::TRACK_CAMERA {
         let layers = session.lock().selected_layers.clone();
@@ -1834,22 +1922,23 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             return true;
         }
         ids::NEW_COMP_FROM_SELECTION => {
-            // Comps, footage and solids selected in the Project panel.
-            let items: Vec<PrimPath> = session
-                .lock()
-                .selected_items
-                .iter()
-                .filter(|i| {
-                    query::comp_info(stage, i).is_some()
-                        || stage
-                            .prim(i)
-                            .is_some_and(|v| v.is_a(&bae_model::PrimType::ASSET))
-                })
-                .cloned()
-                .collect();
-            let prefs = crate::prefs::current(cx.resources);
-            let still = crate::import::ImportDefaults::of(&prefs).still_duration;
-            crate::dialogs::comp_from_selection(cx, items, still);
+            let selected = session.lock().selected_items.clone();
+            new_comp_from_items(cx, session, &selected);
+            return true;
+        }
+        ids::SET_PROXY_FILE => {
+            crate::import::set_proxy_file(cx, session);
+            return true;
+        }
+        ids::CREATE_PROXY_STILL | ids::CREATE_PROXY_MOVIE => {
+            crate::render_queue::create_proxy(cx, session, inv.id == ids::CREATE_PROXY_STILL);
+            return true;
+        }
+        ids::SET_PROXY_NONE => {
+            let items = crate::import::proxy_targets(cx, session);
+            if !items.is_empty() {
+                cx.invoke_with("item.set_proxy", json!({ "items": items }));
+            }
             return true;
         }
         ids::REPLACE_WITH_SOLID | ids::REPLACE_WITH_PLACEHOLDER => {
@@ -2621,9 +2710,29 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 ),
             )));
         }
+        ids::LOCK_MARKERS if !layers.is_empty() => {
+            let all = layers
+                .iter()
+                .all(|l| bae_motion::markers::markers_locked(stage, l));
+            cx.invoke_with("marker.lock", json!({"owners": layers, "locked": !all}));
+        }
+        ids::CREATE_INTRO | ids::CREATE_OUTRO | ids::PROTECT_WORK_AREA => {
+            let (start, end) = match id {
+                ids::CREATE_INTRO => (Time::ZERO, now),
+                ids::CREATE_OUTRO => (now, info.duration),
+                _ => (info.work_area.start, info.work_area.end),
+            };
+            if end > start && !bae_motion::markers::markers_locked(stage, &info.path) {
+                cx.invoke_with(
+                    "marker.add",
+                    json!({"owner": info.path, "time": start, "duration": end - start, "protected_region": true}),
+                );
+            }
+        }
         ids::DELETE_ALL_MARKERS if !layers.is_empty() => {
             let all: Vec<PrimPath> = layers
                 .iter()
+                .filter(|l| !bae_motion::markers::markers_locked(stage, l))
                 .flat_map(|l| bae_motion::markers::markers_of(stage, l))
                 .map(|(p, _)| p)
                 .collect();
@@ -2906,21 +3015,22 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             if !SWITCHES.iter().any(|(a, _)| *a == attr) {
                 return true;
             }
-            // Lock acts on the selected layers even when they are locked.
-            let targets = if attr == "locked" {
+            // Lock acts on the selected layers even when they are locked;
+            // layers without the switch (a camera's 3D) are left alone.
+            let targets: Vec<PrimPath> = if attr == "locked" {
                 s.selected_layers.clone()
             } else {
                 layers.clone()
-            };
+            }
+            .into_iter()
+            .filter(|l| crate::timeline::has_switch(stage, l, attr))
+            .collect();
             if targets.is_empty() {
                 return true;
             }
             // AE: on for all unless every one is on already.
             let on = !targets.iter().all(|l| switch_on(stage, l, attr));
-            cx.invoke_with(
-                "layer.set_attr",
-                json!({"layers": targets, "attr": attr, "value": {"type": "bool", "value": on}}),
-            );
+            set_layer_switch(cx, targets, attr, bae_model::Value::Bool(on));
         }
         ids::UNLOCK_ALL_LAYERS | ids::SHOW_ALL_VIDEO | ids::HIDE_OTHER_VIDEO => {
             let all = query::comp_layers(stage, &info.path);
@@ -3360,6 +3470,18 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Edit Original...", "编辑原稿..."),
     ("Replace Footage: Solid...", "替换素材：纯色..."),
     ("Replace Footage: Placeholder...", "替换素材：占位符..."),
+    ("Set Proxy: File...", "设置代理：文件..."),
+    ("Set Proxy: None", "设置代理：无"),
+    ("Create Proxy: Still...", "创建代理：静止图像..."),
+    ("Create Proxy: Movie...", "创建代理：影片..."),
+    ("Set Proxy File", "设置代理文件"),
+    (
+        "The proxy file is missing; the original is used.",
+        "代理文件丢失，已改用原素材。",
+    ),
+    // Model commands (Undo, History).
+    ("Set Proxy", "设置代理"),
+    ("Use Proxy", "使用代理"),
     ("Reveal Layer Source in Project", "在项目中显示图层源"),
     ("Remember Interpretation", "记住解释"),
     ("Apply Interpretation", "应用解释"),

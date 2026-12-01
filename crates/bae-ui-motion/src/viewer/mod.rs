@@ -404,8 +404,10 @@ impl CompositionViewer {
 
     fn view(&self, area: Rect, info: &CompInfo, ppp: f32) -> (View, f32) {
         let (w, h) = (info.width as f32, info.height as f32);
-        let fit = ((area.width() - 24.0) / w)
-            .min((area.height() - 24.0) / h)
+        // AE 26 leaves 4 pt around a fitted comp (47.2 % in its Default
+        // workspace at 1920 x 960).
+        let fit = ((area.width() - 8.0) / w)
+            .min((area.height() - 8.0) / h)
             .max(0.01);
         // AE's Fit, or Fit up to 100% (the default).
         let fit = if self.fit_all {
@@ -489,7 +491,9 @@ impl CompositionViewer {
         };
         let selected = session.lock().selected_layers.clone();
         if !self.select.vertices.is_empty() {
-            let paths = overlay::editable_paths(cx.stage, &comp, &selected, None);
+            let prefs = prefs::ViewerPrefs::current(cx.resources);
+            let paths =
+                select_tool::point_paths(cx.stage, &comp, session, &self.select.vertices, prefs);
             let Some(p) = paths
                 .iter()
                 .find(|p| self.select.vertices.prim.as_ref() == Some(&p.prim))
@@ -553,8 +557,9 @@ impl CompositionViewer {
         let Some(comp) = self.evaluate(cx, session, info) else {
             return;
         };
-        let selected = session.lock().selected_layers.clone();
-        let paths = overlay::editable_paths(cx.stage, &comp, &selected, None);
+        let prefs = prefs::ViewerPrefs::current(cx.resources);
+        let paths =
+            select_tool::point_paths(cx.stage, &comp, session, &self.select.vertices, prefs);
         if path_edit::delete(cx, session, info, &paths, &self.select.vertices) {
             self.select.vertices.clear();
         }
@@ -754,7 +759,7 @@ impl Panel for CompositionViewer {
         // update the tab (and its accessible name) at once (issue #215).
         match self.shown_comp(cx.stage, &common::session(cx.resources)) {
             Some(info) => common::related_tab(cx, "Composition", &info.path, &info.name),
-            None => TabInfo::new(tr("Composition")),
+            None => TabInfo::new(format!("{} {}", tr("Composition"), tr("(none)"))),
         }
         .viewer()
         .locked(self.locked)
@@ -928,7 +933,8 @@ impl Panel for CompositionViewer {
 
         let full = ui.available_rect_before_wrap();
         let fullscreen = session.lock().fullscreen_preview();
-        let bar_h = if fullscreen { 0.0 } else { 28.0 };
+        // AE 26: a 2 pt line over the 24 pt bar, and the panel's 1 pt edge.
+        let bar_h = if fullscreen { 0.0 } else { 27.0 };
         // The Composition Navigator along the top.
         let nav = Rect::from_min_max(
             full.min,
@@ -1094,7 +1100,7 @@ impl Panel for CompositionViewer {
             // Preview ▸ Resolution overrides the viewer's while playing.
             match s.preview_options().resolution.filter(|_| s.is_playing()) {
                 Some(r) => r,
-                None => render_factor(cx.stage, &info.path, s.auto_resolution, mag),
+                None => render_factor(cx.stage, &info.path, !s.fixed_resolution, mag),
             }
         };
         // Fast Previews while something is dragged.
@@ -1339,7 +1345,7 @@ impl Panel for CompositionViewer {
         if playback.is_some() && self.gpu.is_some() && !editing {
             self.on_gpu = completed.is_some();
             if let Some(image) = completed {
-                paint_image(&clip, &view, image);
+                paint_image(&clip, &view, image, cx.resources, true);
             }
             if fullscreen {
                 return;
@@ -1475,7 +1481,17 @@ impl Panel for CompositionViewer {
         if let Some(g) = self.gpu.as_mut() {
             g.display = self.display.render();
             g.roi = self.display.roi();
+            // Edits render on the live thread, never on this one.
+            g.live_edit = editing.then(|| ui.input(|i| !i.raw.events.is_empty()));
         }
+        // Display colour management for every preview (stills, playback,
+        // value drags).
+        let options = session.lock().view_options;
+        crate::display_color::update(
+            cx.stage,
+            options.display_color_management,
+            options.simulate_output,
+        );
         let frame_nr = ui.ctx().cumulative_frame_nr();
         let measure = session
             .lock()
@@ -1599,7 +1615,7 @@ impl Panel for CompositionViewer {
         }
         let mut vector = std::borrow::Cow::Borrowed(&comp);
         if let Some(img) = image {
-            paint_image(&clip, &view, img);
+            paint_image(&clip, &view, img, cx.resources, false);
             // Until 05's text source is registered, text layers are drawn here.
             let has_text = cx
                 .resources
@@ -1654,6 +1670,8 @@ impl Panel for CompositionViewer {
             );
             clip.extend(shapes);
         }
+        crate::tracker::stabilizer::points(cx, ui, &clip, &comp, &view);
+        crate::tracker::stabilizer::banner(cx, &info.path, &painter, comp_rect.intersect(area));
         if preparing {
             painter.text(
                 area.right_bottom() + vec2(-8.0, -8.0),
@@ -1670,6 +1688,11 @@ impl Panel for CompositionViewer {
         // layer's label color).
         let selected = session.lock().selected_layers.clone();
         let outer = Affine::new(DMat4::IDENTITY);
+        // Editing the points of a path: AE hides the layer's box and anchor.
+        let points_edited = tool == Tool::Selection
+            && (!self.select.vertices.is_empty()
+                || !select_tool::targeted_paths(cx.stage, &session.lock(), &self.select.vertices)
+                    .is_empty());
         // View ▸ Show Layer Controls off: the tools still work, unseen.
         let hidden = painter.with_clip_rect(Rect::NOTHING);
         let painter = if opts.layer_controls { painter } else { hidden };
@@ -1684,19 +1707,36 @@ impl Panel for CompositionViewer {
             if self.prefs.show_precomp_bounds {
                 overlay::precomp_bounds(&painter, l, &view, &outer, false, c);
             }
-            if let Some(q) = render::bounds_quad(l, &view, &outer) {
-                painter.add(egui::Shape::closed_line(q.to_vec(), Stroke::new(1.0, c)));
+            // A selected shape group shows its own box and anchor instead.
+            let group_shown = self
+                .select
+                .group
+                .as_ref()
+                .is_some_and(|g| g.as_str().starts_with(&format!("{}/", l.path)));
+            // AE 26: no box line, eight solid 8 pt handles with a 1 pt
+            // shadow to the lower right; none while points are edited.
+            if let Some(q) = render::bounds_quad(l, &view, &outer)
+                && !points_edited
+                && !group_shown
+            {
                 for i in (0..4).filter(|_| controls.handles) {
                     let mid = q[i] + (q[(i + 1) % 4] - q[i]) / 2.0;
                     for p in [q[i], mid] {
-                        painter.rect_stroke(
-                            Rect::from_center_size(p, vec2(view.point, view.point)),
-                            0.0,
-                            Stroke::new(1.0, c),
-                            egui::StrokeKind::Middle,
+                        let r = Rect::from_center_size(
+                            egui::pos2(p.x.round(), p.y.round()),
+                            vec2(view.point + 3.0, view.point + 3.0),
                         );
+                        painter.rect_filled(
+                            r.translate(vec2(1.0, 1.0)),
+                            0.0,
+                            egui::Color32::from_black_alpha(128),
+                        );
+                        painter.rect_filled(r, 0.0, c);
                     }
                 }
+            }
+            if points_edited || group_shown {
+                continue;
             }
             let a = l.world_matrix.transform_point3(l.transform.anchor_point);
             let Some(ap) = view.project(a, render::is_3d(l)) else {
@@ -2022,20 +2062,57 @@ impl Panel for CompositionViewer {
             );
         }
 
-        // Items dropped from the project panel become layers.
-        if let Some(item) = resp.dnd_release_payload::<ItemDrag>() {
-            item.add_as_layer(
-                cx,
-                &session,
-                DropPlacement::Viewer(pointer.map(|p| view.to_comp(p))),
-            );
+        // Items dragged from the project panel: their box where they land
+        // (centred on the pointer, AE); a drop makes them layers.
+        if let Some(item) = resp.dnd_hover_payload::<ItemDrag>()
+            && let Some(p) = pointer
+        {
+            let items = item.layer_items(cx.stage, &info.path);
+            if !items.is_empty() {
+                crate::drag_feedback::accept(ui.ctx());
+                let at = view.to_comp(p);
+                let clip = ui.painter_at(area);
+                for size in items
+                    .iter()
+                    .filter_map(|i| crate::project::item_size(cx.stage, i))
+                {
+                    let half = DVec2::new(size.0, size.1) / 2.0;
+                    let r =
+                        Rect::from_two_pos(view.to_screen(at - half), view.to_screen(at + half));
+                    clip.rect_stroke(
+                        r,
+                        0.0,
+                        Stroke::new(1.5, color::ACCENT),
+                        egui::StrokeKind::Middle,
+                    );
+                }
+                if resp.dnd_release_payload::<ItemDrag>().is_some() {
+                    item.add_as_layer(cx, &session, DropPlacement::Viewer(Some(at)));
+                }
+            }
         }
-        // An effect dropped on a layer (Effects & Presets) is applied to it.
-        if let Some(fx) = resp.dnd_release_payload::<crate::effects::EffectDrag>()
+        // An effect or preset dragged onto a layer (Effects & Presets): the
+        // layer's box lights up; a drop applies it.
+        if let Some(fx) = resp.dnd_hover_payload::<crate::effects::EffectDrag>()
             && let Some(p) = pointer
             && let Some(layer) = select_tool::hit_layer(cx.stage, &comp, &view, p)
         {
-            crate::effects::apply(cx, &[layer], &fx.0);
+            crate::drag_feedback::accept(ui.ctx());
+            if let Some(q) = comp
+                .layer(&layer)
+                .and_then(|l| render::bounds_quad(l, &view, &render::Affine::new(DMat4::IDENTITY)))
+            {
+                ui.painter_at(area).add(egui::Shape::closed_line(
+                    q.to_vec(),
+                    Stroke::new(2.0, color::ACCENT),
+                ));
+            }
+            if resp
+                .dnd_release_payload::<crate::effects::EffectDrag>()
+                .is_some()
+            {
+                fx.apply(cx, &[layer]);
+            }
         }
 
         // 3D Reference Axes: the world axes as the view's camera sees them.
@@ -2117,7 +2194,31 @@ pub(crate) fn look_at_enabled(resources: &bae_app::Resources, all: bool) -> bool
     look_at::enabled(resources, all)
 }
 
-fn paint_image(clip: &egui::Painter, view: &View, img: crate::gpu_preview::PreviewImage) {
+fn paint_image(
+    clip: &egui::Painter,
+    view: &View,
+    img: crate::gpu_preview::PreviewImage,
+    resources: &bae_app::Resources,
+    playing: bool,
+) {
+    let prefs = crate::prefs::current(resources);
+    let fast = match prefs.str("previews.zoom_quality") {
+        "faster" => true,
+        "more_accurate_except_ram_preview" => playing,
+        _ => false,
+    };
+    if let Some(registry) =
+        resources.get::<std::sync::Arc<bae_gpu::viewport::ViewportTextureRegistry>>()
+    {
+        registry.set_filter(
+            img.viewport,
+            if fast {
+                bae_gpu::wgpu::FilterMode::Nearest
+            } else {
+                bae_gpu::wgpu::FilterMode::Linear
+            },
+        );
+    }
     let r = img.rect;
     let rect = Rect::from_min_max(
         view.to_screen(DVec2::new(f64::from(r.x0), f64::from(r.y0))),
@@ -2145,9 +2246,14 @@ pub(crate) fn comp_resolution(stage: &bae_model::Stage, comp: &PrimPath) -> u32 
 
 /// The pixel step the viewer renders at: the comp's resolution, or on Auto the
 /// coarsest step the magnification hides (50 % → Half, 25 % → Quarter).
+/// Auto resolution: the step that matches the magnification.
+pub(crate) fn render_factor_auto(mag: f32) -> u32 {
+    (1.0 / mag.max(0.01) + 0.01).floor().max(1.0) as u32
+}
+
 fn render_factor(stage: &bae_model::Stage, comp: &PrimPath, auto: bool, mag: f32) -> u32 {
     if auto {
-        (1.0 / mag.max(0.01) + 0.01).floor().max(1.0) as u32
+        render_factor_auto(mag)
     } else {
         comp_resolution(stage, comp)
     }
@@ -2177,7 +2283,7 @@ pub(crate) fn set_resolution(
     let Some(comp) = session.lock().active_comp.clone() else {
         return;
     };
-    session.lock().auto_resolution = false;
+    session.lock().fixed_resolution = true;
     let mut comps = vec![comp];
     let mut i = 0;
     while nested && i < comps.len() {

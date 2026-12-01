@@ -653,9 +653,39 @@ impl GpuContext {
     }
 
     /// Blocks until all submitted work has finished.
+    ///
+    /// Not `poll(Wait)`: wgpu holds the device's snatch lock for the whole
+    /// wait, and every present needs that lock exclusively, so a heavy frame
+    /// waited for on a worker thread froze the UI thread for its GPU time
+    /// (measured: 200–600 ms UI frames while scrubbing a comp with many
+    /// effects). Waiting for the queue's work-done callback with short
+    /// non-blocking polls keeps the lock free between them.
     pub fn wait_idle(&self) -> Result<(), GpuError> {
-        self.device.poll(wgpu::PollType::wait_indefinitely())?;
-        Ok(())
+        let done = Arc::new(AtomicBool::new(false));
+        let flag = done.clone();
+        self.queue
+            .on_submitted_work_done(move || flag.store(true, Ordering::Release));
+        self.wait_until(|| done.load(Ordering::Acquire))
+    }
+
+    /// Polls without blocking, sleeping briefly in between, until `ready`
+    /// (e.g. a map callback ran). The device lock is only held during each
+    /// poll, so presents on other threads are never held up.
+    pub fn wait_until(&self, mut ready: impl FnMut() -> bool) -> Result<(), GpuError> {
+        let mut round = 0u32;
+        loop {
+            self.device.poll(wgpu::PollType::Poll)?;
+            if ready() {
+                return Ok(());
+            }
+            if let Some(info) = self.lost_info() {
+                return Err(GpuError::DeviceLost(info));
+            }
+            // Short waits first (most work finishes within a frame).
+            let micros = if round < 50 { 100 } else { 500 };
+            std::thread::sleep(std::time::Duration::from_micros(micros));
+            round = round.saturating_add(1);
+        }
     }
 
     /// Processes finished work (map callbacks, resource cleanup) without blocking.
