@@ -11,9 +11,11 @@ fn rulers_guides_and_snapping_to_guides() {
     tool_action(&h, "motion.view.show_rulers", json!({}));
     assert!(h.session().lock().view_options.rulers);
     h.frame(Vec::new(), Modifiers::NONE);
-    // Out of the top ruler (y 0–16) to comp y ≈ 100.
+    // Out of the top ruler (16 points under the Composition Navigator) to
+    // comp y ≈ 100.
+    let ruler = crate::viewer::navigator::HEIGHT + 8.0;
     let to = h.screen(320.0, 100.0);
-    let from = egui::pos2(to.x, 8.0);
+    let from = egui::pos2(to.x, ruler);
     h.move_to(from, Modifiers::NONE, Vec::new());
     h.pointer_button(from, true, Modifiers::NONE);
     for i in 1..=4 {
@@ -45,12 +47,91 @@ fn rulers_guides_and_snapping_to_guides() {
     h.pointer_button(on, true, Modifiers::NONE);
     for i in 1..=4 {
         h.move_to(
-            on + (egui::pos2(on.x, 8.0) - on) * (i as f32 / 4.0),
+            on + (egui::pos2(on.x, ruler) - on) * (i as f32 / 4.0),
             Modifiers::NONE,
             Vec::new(),
         );
     }
-    let r = h.pointer_button(egui::pos2(on.x, 8.0), false, Modifiers::NONE);
+    let r = h.pointer_button(egui::pos2(on.x, ruler), false, Modifiers::NONE);
     h.apply(&r);
     assert!(crate::viewer::guides::guides_of(&h.stage, &h.comp).is_empty());
+}
+
+/// View ▸ Export / Import Guides use AE's guide file: orientationType 0
+/// horizontal / 1 vertical, positionType 0 pixels / 1 percent.
+#[test]
+fn guide_files_round_trip_like_ae() {
+    use crate::viewer::guides::{Guide, guides_json, parse_guides};
+    let h = H::new();
+    let comp = h.session().lock().active_comp.clone().unwrap();
+    let info = bae_motion::query::comp_info(&h.stage, &comp).unwrap();
+    let guides = vec![
+        Guide {
+            vertical: true,
+            at: 100.0,
+        },
+        Guide {
+            vertical: false,
+            at: 50.5,
+        },
+    ];
+    let text = guides_json(&guides).to_string();
+    assert_eq!(parse_guides(&text, &info), Some(guides));
+    let percent = r#"{"guides":[{"orientationType":1,"positionType":1,"position":50}]}"#;
+    let half = f64::from(info.width) / 2.0;
+    assert_eq!(
+        parse_guides(percent, &info),
+        Some(vec![Guide {
+            vertical: true,
+            at: half
+        }])
+    );
+    assert_eq!(parse_guides("not json", &info), None);
+}
+
+/// View ▸ Use Display Color Management (on by default) and View ▸ Simulate
+/// Output: a managed project's viewers convert to the display; off, or an
+/// unmanaged project, shows the numbers as they are.
+#[test]
+fn display_color_management_and_simulate_output() {
+    use crate::display_color::{SimulateOutput, update};
+    let mut h = H::new();
+    let now = |h: &H| {
+        let o = h.session().lock().view_options;
+        update(&h.stage, o.display_color_management, o.simulate_output)
+    };
+    assert!(h.session().lock().view_options.display_color_management);
+    // Unmanaged (no working space): nothing to convert.
+    assert!(now(&h).1.is_none());
+    h.run(
+        "project.set_settings",
+        json!({"working_space": "HDTV (Rec. 709)"}),
+    );
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(now(&h).1.is_some(), "Rec. 709 converts to the sRGB display");
+    tool_action(&h, "motion.view.use_display_color_management", json!({}));
+    assert!(!h.session().lock().view_options.display_color_management);
+    assert!(now(&h).1.is_none(), "off: the numbers as they are");
+    tool_action(&h, "motion.view.use_display_color_management", json!({}));
+    tool_action(
+        &h,
+        "motion.view.simulate_output",
+        json!({"profile": "legacy_mac"}),
+    );
+    assert_eq!(
+        h.session().lock().view_options.simulate_output,
+        SimulateOutput::LegacyMac
+    );
+    assert!(crate::viewer::guides::simulate_checked(
+        &h.resources,
+        "legacy_mac"
+    ));
+    let mac = now(&h);
+    assert!(mac.1.is_some());
+    tool_action(
+        &h,
+        "motion.view.simulate_output",
+        json!({"profile": "none"}),
+    );
+    assert_ne!(now(&h).0, mac.0, "another transform");
 }

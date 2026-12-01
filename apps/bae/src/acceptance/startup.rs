@@ -137,8 +137,27 @@ fn version_line_and_about() {
 
 #[test]
 fn controls_have_accessibility_labels() {
-    // VoiceOver reads accesskit labels; icon buttons (toolbar tools, panel
-    // close / menu buttons, stopwatches), tabs and timeline rows have none.
+    if in_child(
+        "acceptance::startup::controls_have_accessibility_labels",
+        &[("BAE_LANG", "en")],
+    ) {
+        assert_control_labels();
+    }
+}
+
+#[test]
+fn controls_have_chinese_accessibility_labels() {
+    if in_child(
+        "acceptance::startup::controls_have_chinese_accessibility_labels",
+        &[("BAE_LANG", "zh")],
+    ) {
+        assert_control_labels();
+    }
+}
+
+fn assert_control_labels() {
+    use egui::accesskit::Role;
+    crate::i18n::init_from_env();
     let mut h = gui();
     comp_with(&mut h, &["motion.layer.new.solid"]);
     let mut labelled = 0;
@@ -146,6 +165,17 @@ fn controls_have_accessibility_labels() {
     for n in h.root().children_recursive() {
         let a = n.accesskit_node();
         if a.bounding_box().is_none() || a.role() == egui::accesskit::Role::GenericContainer {
+            continue;
+        }
+        // An empty TextEdit exposes its insertion point as a zero-width TextRun.
+        // VoiceOver names the field, while its text run contains the editable value.
+        if a.role() == Role::TextRun
+            && a.bounding_box().is_some_and(|b| b.width() == 0.0)
+            && a.parent().is_some_and(|parent| {
+                matches!(parent.role(), Role::TextInput | Role::SearchInput)
+                    && parent.label().is_some_and(|name| !name.is_empty())
+            })
+        {
             continue;
         }
         if a.label().is_some_and(|l| !l.is_empty()) || a.value().is_some_and(|v| !v.is_empty()) {
@@ -164,11 +194,16 @@ fn controls_have_accessibility_labels() {
         }
     }
     println!("accessibility: {labelled} labelled, {unlabelled} unlabelled widgets");
-    assert!(
-        unlabelled * 10 <= labelled + unlabelled,
-        "{unlabelled} of {} widgets have no label",
-        labelled + unlabelled
-    );
+    assert_eq!(unlabelled, 0, "accessibility names missing at startup");
+    for name in [
+        "Scroll Project Columns",
+        "Timeline Layer Pane Width",
+        "Timeline Columns",
+        "Timeline Layer List",
+    ] {
+        let label = bae_ui::tr(name);
+        assert!(h.query_by_label(label).is_some(), "missing {label}");
+    }
 }
 
 // ---- Retest of #116 (dev d23a328): find controls by accessible name ----
@@ -658,10 +693,8 @@ fn inputs_are_named_apart_from_their_values() {
     assert!(unnamed.is_empty(), "inputs without a name: {unnamed:#?}");
     let all = labels(&h);
     for name in [
-        "Render Item 1 “Comp 1” · Format",
+        "Render Item 1 “Comp 1” · Log",
         "Render Item 1 “Comp 1” · Output To",
-        "Render Item 1 “Comp 1” · Frames · Start",
-        "Render Item 1 “Comp 1” · Frames · End",
         "Source Text",
     ] {
         assert!(
@@ -682,13 +715,31 @@ fn render_queue_items_are_told_apart() {
     settle(&mut h);
     let all = labels(&h);
     for n in [1, 2] {
-        for what in ["Remove", "Output To", "Format"] {
+        for what in [
+            "Render Settings",
+            "Output Module",
+            "Output To",
+            "Log",
+            "File Name and Location Templates",
+        ] {
             let name = format!("Render Item {n} “Comp 1” · {what}");
             assert!(all.contains(&name), "no {name:?}: {all:?}");
         }
     }
     let dupes = repeated_names(&h);
     assert!(dupes.is_empty(), "{dupes:#?}");
+
+    let first = h.state().render_queue().lock().items()[0].id;
+    h.state_mut().invoke(Invocation::with_params(
+        "motion.comp.add_output_module",
+        serde_json::json!({"queue_item": first}),
+    ));
+    settle(&mut h);
+    for module in [1, 2] {
+        let name = format!("Output Module {module} · File Name and Location Templates");
+        assert!(queue_control(&h, 1, &name).is_some(), "{name}");
+    }
+    assert!(repeated_names(&h).is_empty(), "{:#?}", repeated_names(&h));
 }
 
 // ---- Retest of #128 (dev dbdbb7c): numbered names ----
@@ -834,16 +885,18 @@ fn render_queue_items_of_one_comp_stay_distinct_after_removing_one() {
     assert!(duplicate_names(&h).is_empty(), "{:#?}", duplicate_names(&h));
     for n in 1..=3 {
         assert!(
-            queue_control(&h, n, "Remove").is_some(),
-            "no Render Item {n} · Remove"
+            queue_control(&h, n, "Log").is_some(),
+            "no Render Item {n} · Log"
         );
     }
-    queue_control(&h, 1, "Remove").unwrap().click();
-    settle(&mut h);
-    assert_eq!(h.state().render_queue().lock().items().len(), 2);
-    assert!(queue_control(&h, 1, "Remove").is_some() && queue_control(&h, 2, "Remove").is_some());
     assert!(
-        queue_control(&h, 3, "Remove").is_none(),
+        queue_menu(&mut h, 1, "Remove"),
+        "no Remove in the item menu"
+    );
+    assert_eq!(h.state().render_queue().lock().items().len(), 2);
+    assert!(queue_control(&h, 1, "Log").is_some() && queue_control(&h, 2, "Log").is_some());
+    assert!(
+        queue_control(&h, 3, "Log").is_none(),
         "numbers not renumbered after removing item 1"
     );
     assert!(duplicate_names(&h).is_empty(), "{:#?}", duplicate_names(&h));

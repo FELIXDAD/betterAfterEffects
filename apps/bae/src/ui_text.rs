@@ -109,6 +109,7 @@ fn names(a: &Assembled) -> BTreeMap<String, String> {
 pub(crate) const SAME_IN_CHINESE: &[&str] = &[
     "BAE",
     "After Effects",
+    "Photoshop",
     "Agent",
     "3D",
     "CPU",
@@ -124,6 +125,10 @@ pub(crate) const SAME_IN_CHINESE: &[&str] = &[
     "RGB",
     // AE: 3D 位置 Gizmo, 三维旋转 Gizmo …
     "Gizmo",
+    // AE: 预览（Shift+数字小键盘 0）.
+    "Shift",
+    // AE: 变形稳定器 VFX.
+    "VFX",
 ];
 
 #[test]

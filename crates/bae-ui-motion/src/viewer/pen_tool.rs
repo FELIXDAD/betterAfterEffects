@@ -12,6 +12,7 @@
 //! segment Add Vertex, over a vertex Delete Vertex, Alt/Option over a vertex
 //! Convert Vertex. Cmd/Ctrl makes it the Selection tool (handled by the viewer).
 
+use super::path_edit::set_vertices;
 use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2, DVec3};
 use bae_model::{BezierPath, PrimPath, PrimType, Value};
@@ -37,6 +38,8 @@ const DRAG_START: f32 = 2.0;
 pub(crate) struct PenPath {
     comp: PrimPath,
     target: Target,
+    /// Captured when starting a new layer. Adding paths to it later keeps its anchor.
+    center_new_anchor: bool,
     /// Path space (the target layer's space) → comp space.
     to_comp: DMat4,
     path: BezierPath,
@@ -195,7 +198,9 @@ pub(super) fn frame(
     let tools = crate::tools::shared(cx.resources);
     let current = tools.lock().current();
     let selected = session.lock().selected_layers.clone();
-    sync_open_path(state, stage, info, current, &selected);
+    if let Some(path) = sync_open_path(state, stage, info, current, &selected) {
+        super::select_tool::target_path(stage, &mut session.lock(), &path);
+    }
     if !tool.is_pen() {
         state.convert = None;
         if let Some(d) = &state.drawing {
@@ -205,7 +210,11 @@ pub(super) fn frame(
     }
     let options = tools.lock().options.clone();
     let prefs = super::prefs::ViewerPrefs::current(cx.resources);
-    let paths = overlay::editable_paths(stage, comp, &selected, Some(prefs));
+    let paths = if session.lock().view_options.paths {
+        overlay::editable_paths(stage, comp, &selected, Some(prefs))
+    } else {
+        Vec::new()
+    };
     let (alt, shift, space, primary_down, pressed) = ui.input(|i| {
         (
             i.modifiers.alt,
@@ -249,17 +258,39 @@ pub(super) fn frame(
                 start_vertex(state, cx, session, info, comp, view, pos, shift);
             }
             (Tool::AddVertex, Some(PathHit::Segment { path, segment, t })) => {
-                cx.invoke_with(
-                    "path.insert_vertex",
-                    json!({"path": paths[path].prim, "segment": segment, "t": t}),
-                );
+                let p = &paths[path];
+                if super::path_edit::edit_only_current_mask(cx, &p.prim) {
+                    set_vertices(
+                        cx,
+                        session,
+                        info,
+                        &p.prim,
+                        &bae_motion::path::split(&p.path, segment, t),
+                    );
+                } else {
+                    cx.invoke_with(
+                        "path.insert_vertex",
+                        json!({"path": p.prim, "segment": segment, "t": t}),
+                    );
+                }
             }
             (Tool::DeleteVertex, Some(PathHit::Vertex { path, index })) => {
-                if paths[path].path.vertices.len() > 1 {
-                    cx.invoke_with(
-                        "path.delete_vertex",
-                        json!({"path": paths[path].prim, "index": index}),
-                    );
+                let p = &paths[path];
+                if p.path.vertices.len() > 1 {
+                    if super::path_edit::edit_only_current_mask(cx, &p.prim) {
+                        set_vertices(
+                            cx,
+                            session,
+                            info,
+                            &p.prim,
+                            &bae_motion::path::remove(&p.path, index),
+                        );
+                    } else {
+                        cx.invoke_with(
+                            "path.delete_vertex",
+                            json!({"path": p.prim, "index": index}),
+                        );
+                    }
                 }
             }
             (Tool::ConvertVertex, Some(PathHit::Vertex { path, index })) => {
@@ -379,16 +410,17 @@ pub(super) fn frame(
 /// End the open path when it no longer applies: the Pen is not the tool any
 /// more, another comp is active, its layer was deselected, or it was undone.
 /// Otherwise pick up the created prim and follow the model (undo of a vertex).
+/// Returns a shape path the Pen just created: AE selects it, so the
+/// Selection tool edits its points right away.
 fn sync_open_path(
     state: &mut PenState,
     stage: &bae_model::Stage,
     info: &CompInfo,
     current: Tool,
     selected: &[PrimPath],
-) {
-    let Some(d) = state.drawing.as_mut() else {
-        return;
-    };
+) -> Option<PrimPath> {
+    let d = state.drawing.as_mut()?;
+    let mut created = None;
     if d.prim.is_none()
         && let Some((container, before)) = &d.awaiting
         && let Some(new) = stage
@@ -400,6 +432,9 @@ fn sync_open_path(
             Target::Mask(_) => Some(new),
             _ => path_prim_of_group(stage, &new),
         };
+        if !matches!(d.target, Target::Mask(_)) {
+            created.clone_from(&d.prim);
+        }
         d.awaiting = None;
     }
     let mut end = current != Tool::Pen || d.comp != info.path;
@@ -427,6 +462,7 @@ fn sync_open_path(
     if end {
         state.drawing = None;
     }
+    created
 }
 
 /// A Pen press at `pos`: close the open path on its first vertex, add a vertex
@@ -474,10 +510,13 @@ fn start_vertex(
     let selected = session.lock().selected_layers.clone();
     let target = Target::of(cx.stage, &info.path, &selected, mask);
     let to_comp = shape_tool::target_matrix(info, comp, &target);
-    let color = shape_tool::preview_color(cx.stage, &target);
+    let color = shape_tool::preview_color(cx, &target, info, session.lock().info.color);
+    let center_new_anchor = matches!(target, Target::NewLayer)
+        && super::prefs::ViewerPrefs::current(cx.resources).center_shape_anchor;
     let mut d = PenPath {
         comp: info.path.clone(),
         target,
+        center_new_anchor,
         to_comp,
         path: BezierPath {
             vertices: Vec::new(),
@@ -502,20 +541,6 @@ fn start_vertex(
     state.drawing = Some(d);
 }
 
-fn set_vertices(
-    cx: &mut PanelContext<'_>,
-    session: &SharedSession,
-    info: &CompInfo,
-    prim: &PrimPath,
-    path: &BezierPath,
-) {
-    let time = session.lock().time(&info.path);
-    let mut params = serde_json::to_value(path).unwrap_or_default();
-    params["path"] = json!(prim);
-    params["time"] = json!(query::to_key_time(cx.stage, prim, time));
-    cx.invoke_with("path.set_vertices", params);
-}
-
 /// Write the open path to the model: the first vertex creates the shape or mask,
 /// later ones edit its path.
 fn commit(
@@ -531,6 +556,39 @@ fn commit(
         d.path.clone()
     };
     if let Some(prim) = &d.prim {
+        if d.center_new_anchor
+            && let Some(layer) = d.layer(cx.stage)
+        {
+            // The path remains in its original coordinates. Move the anchor and
+            // compensate Position in the same undo step as each new vertex.
+            let [x, y] = bae_motion::path::drawing_center(&path);
+            let position = d.to_comp.transform_point3(DVec3::new(x, y, 0.0));
+            let time = query::to_key_time(cx.stage, prim, session.lock().time(&info.path));
+            let mut edits = vec![
+                json!({"path": prim, "attr": bae_motion::path::PATH_ATTR, "time": time, "value": Value::Bezier(path)}),
+                json!({"path": layer, "attr": "transform:anchor_point", "time": time, "value": Value::Vec3([x, y, 0.0])}),
+            ];
+            // Separate Dimensions: the layer evaluates X / Y (/ Z) Position,
+            // so those move (the combined value would leave the shape jumping).
+            if bae_motion::dimensions::is_separated(cx.stage, &layer) {
+                let axes = if crate::common::is_3d(cx.stage, &layer) {
+                    3
+                } else {
+                    2
+                };
+                for (attr, v) in bae_motion::dimensions::COMPONENTS
+                    .iter()
+                    .zip(position.to_array())
+                    .take(axes)
+                {
+                    edits.push(json!({"path": layer, "attr": attr, "time": time, "value": Value::Float(v)}));
+                }
+            } else {
+                edits.push(json!({"path": layer, "attr": "transform:position", "time": time, "value": Value::Vec3(position.to_array())}));
+            }
+            cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+            return;
+        }
         set_vertices(cx, session, info, prim, &path);
         return;
     }
@@ -555,7 +613,8 @@ fn commit(
         Target::Mask(_) => "masks",
         _ => query::CONTENTS,
     };
-    let Some(layer) = shape_tool::run(cx, session, info, &d.target, g, false, options) else {
+    let Some(layer) = shape_tool::run(cx, session, info, &d.target, g, false, options, d.color)
+    else {
         return;
     };
     if let Ok(container) = layer.child(container_name) {

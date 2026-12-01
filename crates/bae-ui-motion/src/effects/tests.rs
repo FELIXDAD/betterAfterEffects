@@ -51,8 +51,10 @@ impl Fx {
             .output
     }
 
+    /// Runs the model commands of `r` (shell actions such as bringing Effect
+    /// Controls to the front are the workbench's).
     fn exec_all(&mut self, r: PanelRequests) {
-        for inv in r.invocations {
+        for inv in commands(r) {
             self.run(&inv.id, inv.params);
         }
     }
@@ -156,15 +158,43 @@ fn menu_follows_the_effect_registry() {
     assert!(!greyed.1.is_enabled(&cx));
 }
 
+/// The model commands among `r`'s invocations.
+fn commands(r: PanelRequests) -> Vec<Invocation> {
+    r.invocations
+        .into_iter()
+        .filter(|i| i.id != bae_ui::action::ids::OPEN_PANEL)
+        .collect()
+}
+
+/// Effect ▸ Last Effect is process-wide: tests applying effects through the
+/// Effect menu take turns (in parallel one would change the other's).
+static LAST_EFFECT_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn last_effect() -> std::sync::MutexGuard<'static, ()> {
+    LAST_EFFECT_TURN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[test]
 fn apply_last_effect_and_remove_all() {
+    let _last = last_effect();
     let mut fx = Fx::new();
     let layer = fx.comp_with_layer();
     let r = fx.handle(Invocation::with_params(
         APPLY,
         json!({"match_name": "ADBE Tint"}),
     ));
-    assert_eq!(r.invocations.len(), 1, "one undo step");
+    // One undo step; AE also brings Effect Controls to the front.
+    assert!(r.invocations.iter().any(
+        |i| i.id == bae_ui::action::ids::OPEN_PANEL && i.id_param() == Some("effect_controls")
+    ));
+    assert_eq!(
+        r.invocations
+            .iter()
+            .filter(|i| i.id != bae_ui::action::ids::OPEN_PANEL)
+            .count(),
+        1,
+        "one undo step"
+    );
     fx.exec_all(r);
     let r = fx.handle(Invocation::new(LAST_EFFECT));
     fx.exec_all(r);
@@ -348,13 +378,18 @@ fn mask_params_pick_a_mask_of_the_layer() {
 #[test]
 fn liquify_brush_in_the_layer_panel_warps_the_mesh() {
     let mut fx = Fx::new();
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    fx.resources.insert(gpu);
     let layer = fx.comp_with_layer();
     fx.run(
         "effect.apply",
-        json!({"layers": [layer], "match_name": "ADBE Liquify"}),
+        json!({"layers": [layer], "match_name": "ADBE LIQUIFY"}),
     );
     let session = fx.resources.get::<SharedSession>().unwrap().clone();
     session.lock().layer_panel = Some(layer.clone());
+    session.lock().auto_key = true;
     let mut panel = crate::layer_panel::LayerPanel::new(None);
     panel.show = crate::layer_panel::Show::Effect(0);
     let frame = |fx: &Fx, panel: &mut crate::layer_panel::LayerPanel, events: Vec<egui::Event>| {
@@ -388,28 +423,144 @@ fn liquify_brush_in_the_layer_panel_warps_the_mesh() {
         pressed,
         modifiers: Default::default(),
     };
-    let mut last = PanelRequests::default();
     for events in [
         vec![egui::Event::PointerMoved(at(20.0))],
         vec![button(20.0, true)],
         vec![egui::Event::PointerMoved(at(30.0))],
         vec![egui::Event::PointerMoved(at(40.0))],
-        vec![button(40.0, false)],
     ] {
-        last = frame(&fx, &mut panel, events);
+        assert!(frame(&fx, &mut panel, events).invocations.is_empty());
+    }
+    let start = std::time::Instant::now();
+    loop {
+        if session.lock().scrub.as_ref().is_some_and(|s| {
+            s.attr == "param:0014"
+                && matches!(s.value, Value::Vec2([surface,rev]) if surface>0. && rev>0.)
+        }) {
+            break;
+        }
+        assert!(
+            start.elapsed().as_secs() < 10,
+            "no live deformation during drag"
+        );
+        assert!(frame(&fx, &mut panel, vec![]).invocations.is_empty());
+    }
+    let mut last = frame(&fx, &mut panel, vec![button(40.0, false)]);
+    // Shown as committed from the release on: the viewers keep the stroke
+    // while the mesh is read back (no flash of the old mesh).
+    assert!(
+        session
+            .lock()
+            .scrub
+            .as_ref()
+            .is_some_and(|s| s.committed.is_some())
+    );
+    let start = std::time::Instant::now();
+    while !last.invocations.iter().any(|v| v.id == "attr.set_at") && start.elapsed().as_secs() < 10
+    {
+        last = frame(&fx, &mut panel, Vec::new());
     }
     let set = last
         .invocations
         .iter()
         .find(|i| i.id == "attr.set_at")
         .expect("the mesh is set");
-    assert_eq!(set.params["attr"], "param:0010");
+    assert_eq!(set.params["attr"], "param:0014");
+    // Until the command runs, the read-back mesh is what the viewers show.
+    assert!(
+        session
+            .lock()
+            .scrub
+            .as_ref()
+            .is_some_and(|s| s.committed.is_some()
+                && matches!(s.value, Value::FloatList(ref v) if !v.is_empty()))
+    );
     fx.exec_all(last);
     let effect = bae_motion::effect::effects_of(&fx.stage, &layer)[0].clone();
-    let v =
-        bae_motion::query::static_value(&fx.stage.prim(&effect).unwrap(), "param:0010").unwrap();
-    let mesh = bae_effects::effects::liquify::Mesh::from_value(&v).expect("a mesh");
+    let spec = bae_motion::query::attr_spec(&fx.stage, &effect, "param:0014").unwrap();
+    assert_eq!(spec.keyframes.len(), 1);
+    let mesh = bae_effects::effects::liquify::Mesh::from_value(
+        &spec.keyframes[&bae_model::Time::ZERO].value,
+    )
+    .expect("a keyed mesh");
     assert!(mesh.reach() > 1.0, "warped");
+    fx.stage.undo(&fx.author).unwrap();
+    assert!(
+        bae_motion::query::attr_spec(&fx.stage, &effect, "param:0014")
+            .unwrap()
+            .keyframes
+            .is_empty()
+    );
+    assert_eq!(
+        bae_motion::query::static_value(&fx.stage.prim(&effect).unwrap(), "param:0014"),
+        Some(Value::FloatList(vec![]))
+    );
+}
+
+#[test]
+fn browse_lumetri_look_commits_both_ae_selectors_and_owned_cube_in_one_edit() {
+    use bae_ui::files::{FilePicker, OpenRequest, SharedFilePicker};
+    use std::{
+        path::PathBuf,
+        time::{Duration, Instant},
+    };
+    struct Picker(PathBuf);
+    impl FilePicker for Picker {
+        fn open(&self, req: &OpenRequest) -> Vec<PathBuf> {
+            assert_eq!(req.filters[0].1, ["cube"]);
+            vec![self.0.clone()]
+        }
+    }
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"match_name":"ADBE Lumetri","layers":[layer]}),
+    );
+    let target = bae_motion::effect::effects_of(&fx.stage, &layer)
+        .pop()
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("user.cube");
+    std::fs::write(&file, "LUT_1D_SIZE 2\n0 0 0\n1 1 1\n").unwrap();
+    fx.resources.insert(SharedFilePicker::new(Picker(file)));
+    let r = fx.handle(Invocation::with_params(
+        lut::BROWSE,
+        json!({"path":target,"menu":25}),
+    ));
+    assert!(r.invocations.is_empty());
+    let start = Instant::now();
+    let mut requests = PanelRequests::default();
+    while requests.invocations.is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        let id = PanelId::new("effects");
+        let mut cx = PanelContext::new(
+            &id,
+            "Effects",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        let mut output = fx.ctx.run_ui(RawInput::default(), |ui| {
+            lut::poll(ui.ctx(), &mut cx);
+        });
+        output.textures_delta.clear();
+        std::thread::yield_now();
+    }
+    assert_eq!(requests.invocations.len(), 1);
+    assert_eq!(requests.invocations[0].id, "attr.set_many");
+    fx.exec_all(requests);
+    let effect = fx.stage.prim(&target).unwrap();
+    for id in [25, 128] {
+        assert_eq!(
+            effect.value(&bae_model::effect::param_attr(id)),
+            Some(&Value::Int(2))
+        );
+    }
+    assert!(
+        matches!(effect.value("param:0126"),Some(Value::Bytes(data)) if data.starts_with(b"user.cube\0"))
+    );
 }
 
 #[test]
@@ -445,5 +596,265 @@ fn animation_presets_save_and_apply_effects_with_their_values() {
     assert_eq!(
         bae_motion::query::static_value(&v, "param:1"),
         Some(Value::Float(25.0))
+    );
+}
+
+/// The text and enabled state users get from the actual panel menu.
+fn menu_states(fx: &Fx, panel: &mut dyn Panel) -> Vec<(String, bool, bool)> {
+    let ctx = egui::Context::default();
+    ctx.enable_accesskit();
+    let id = PanelId::new("menu-test");
+    let raw = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(700.0, 900.0))),
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(raw, |ui| {
+        let mut requests = PanelRequests::default();
+        let mut cx = PanelContext::new(
+            &id,
+            "Panel",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        panel.menu(ui, &mut cx);
+    });
+    output.textures_delta.clear();
+    let mut nodes = output.platform_output.accesskit_update.unwrap().nodes;
+    nodes.sort_by(|(_, a), (_, b)| {
+        let y = |node: &egui::accesskit::Node| node.bounds().map_or(0.0, |r| r.y0);
+        y(a).total_cmp(&y(b))
+    });
+    nodes
+        .into_iter()
+        .filter_map(|(_, n)| {
+            let label = n.label()?;
+            let zh = if label == "Save Animation Preset..." {
+                format!(
+                    "{}...",
+                    bae_ui::i18n::translation("Save Animation Preset").unwrap()
+                )
+            } else {
+                bae_ui::i18n::translation(label).unwrap_or(label).to_owned()
+            };
+            Some((
+                zh,
+                !n.is_disabled(),
+                n.toggled() == Some(egui::accesskit::Toggled::True),
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn panel_menus_match_chinese_and_selection() {
+    let _app = {
+        let mut builder = AppBuilder::new();
+        builder.add_module(crate::MotionUiModule);
+        builder.build()
+    };
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let mut browser = browser::EffectsPanel::default();
+    fx.run("project.set_settings", json!({"bit_depth": "8"}));
+    fx.run(
+        "effect.apply",
+        json!({"layers":[layer],"match_name":"ADBE Gaussian Blur 2"}),
+    );
+    let before = menu_states(&fx, &mut browser);
+    let expected = [
+        ("保存动画预设...", true, false),
+        ("浏览预设...", true, false),
+        ("类别", true, true),
+        (
+            if cfg!(windows) {
+                "资源管理器文件夹"
+            } else {
+                "查找程序文件夹"
+            },
+            true,
+            false,
+        ),
+        ("按字母顺序", true, false),
+        ("显示所有颜色深度的效果", false, true),
+        ("仅显示 GPU 能够实现的效果", true, false),
+        ("显示效果", true, true),
+        ("显示动画预设", true, true),
+        (
+            if cfg!(windows) {
+                "在资源管理器中显示"
+            } else {
+                "在 Finder 中显示"
+            },
+            false,
+            false,
+        ),
+        ("刷新列表", true, false),
+        ("管理效果...", true, false),
+    ];
+    let observed: Vec<_> = before
+        .iter()
+        .map(|(label, enabled, checked)| (label.as_str(), *enabled, *checked))
+        .collect();
+    assert_eq!(observed, expected);
+    fx.run("project.set_settings", json!({"bit_depth": "32"}));
+    assert!(menu_states(&fx, &mut browser).contains(&(
+        "显示所有颜色深度的效果".into(),
+        true,
+        true
+    )));
+    let tools = crate::tools::SharedTools::default();
+    fx.resources.insert(tools.clone());
+    let mut brushes = crate::paint_panels::BrushesPanel::default();
+    let brush = menu_states(&fx, &mut brushes);
+    assert_eq!(brush.len(), 9);
+    assert!(
+        brush
+            .iter()
+            .all(|(name, enabled, checked)| !enabled && *checked == (name == "小缩览图"))
+    );
+    tools.lock().set(crate::tools::Tool::Brush);
+    let brush = menu_states(&fx, &mut brushes);
+    for (label, enabled) in [
+        ("新建画笔...", true),
+        ("重命名画笔...", false),
+        ("删除画笔", false),
+        ("大列表", true),
+        ("重置画笔笔尖...", true),
+    ] {
+        assert!(brush.contains(&(label.into(), enabled, false)), "{label}");
+    }
+    assert!(menu_states(&fx, &mut crate::paint_panels::PaintPanel).is_empty());
+    assert!(
+        menu_states(&fx, &mut crate::EffectControlsPanel::default())
+            .iter()
+            .any(|(label, enabled, _)| label == "显示动画预设" && *enabled)
+    );
+}
+
+#[test]
+fn effect_controls_flyout_uses_only_the_measured_panel_commands() {
+    let fx = Fx::new();
+    let mut panel = crate::panels::EffectControlsPanel::default();
+    let id = PanelId::new("effect_controls");
+    let mut requests = PanelRequests::default();
+    let mut cx = PanelContext::new(
+        &id,
+        "Effect Controls",
+        &fx.stage,
+        &fx.author,
+        &fx.resources,
+        &mut requests,
+    );
+    let mut app = AppBuilder::new();
+    app.add_module(crate::MotionUiModule);
+    let _app = app.build();
+    fx.ctx.enable_accesskit();
+    let mut out = fx
+        .ctx
+        .run_ui(Default::default(), |ui| panel.menu(ui, &mut cx));
+    out.textures_delta.clear();
+    let tree = out.platform_output.accesskit_update.unwrap();
+    let rows: Vec<_> = tree
+        .nodes
+        .iter()
+        .filter_map(|(_, n)| {
+            let label = n.label()?;
+            Some((label, !n.is_disabled()))
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (bae_ui::tr("Show Animation Presets"), true),
+            (bae_ui::tr("Manage Effects..."), true)
+        ]
+    );
+    assert_eq!(
+        bae_ui::i18n::translation("Show Animation Presets"),
+        Some("显示动画预设")
+    );
+    assert_eq!(
+        bae_ui::i18n::translation("Manage Effects..."),
+        Some("管理效果...")
+    );
+}
+
+/// Effects go only onto layers that take them: a light or camera alone gets
+/// AE's message, mixed with others it is left out.
+#[test]
+fn effects_skip_lights_and_cameras() {
+    let _last = last_effect();
+    let mut fx = Fx::new();
+    let solid = fx.comp_with_layer();
+    let comp = fx
+        .resources
+        .get::<SharedSession>()
+        .unwrap()
+        .lock()
+        .active_comp
+        .clone()
+        .unwrap();
+    let out = fx.run("layer.create", json!({"comp": comp, "kind": "camera"}));
+    let camera = PrimPath::new(out["path"].as_str().unwrap()).unwrap();
+    let apply = |fx: &Fx, layers: Vec<PrimPath>| {
+        fx.resources
+            .get::<SharedSession>()
+            .unwrap()
+            .lock()
+            .selected_layers = layers;
+        let inv = Invocation::with_params(APPLY, json!({"match_name": "ADBE Gaussian Blur 2"}));
+        fx.handle(inv)
+            .invocations
+            .into_iter()
+            .find(|i| i.id == "effect.apply")
+            .map(|i| i.params["layers"].clone())
+    };
+    assert_eq!(apply(&fx, vec![camera.clone()]), None);
+    let dialogs = crate::dialogs::shared(&fx.resources);
+    assert!(dialogs.lock().open.is_some(), "AE's message");
+    dialogs.lock().open = None;
+    assert_eq!(
+        apply(&fx, vec![camera, solid.clone()]),
+        Some(json!([solid]))
+    );
+}
+
+#[test]
+fn delete_removes_the_effect_selected_in_effect_controls() {
+    // AE: with an effect selected (its layer too), Edit > Clear removes the
+    // effect, not the layer.
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    for _ in 0..2 {
+        fx.run(
+            "effect.apply",
+            json!({"layers": [layer], "match_name": "ADBE Tint"}),
+        );
+    }
+    let effects = bae_motion::effect::effects_of(&fx.stage, &layer);
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().select_effects(vec![effects[0].clone()]);
+    assert_eq!(session.lock().selected_layers, std::slice::from_ref(&layer));
+    let mut requests = PanelRequests::default();
+    {
+        let id = PanelId::new("effect_controls");
+        let mut cx = PanelContext::new(
+            &id,
+            "Effect Controls",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        let delete = Invocation::new(crate::actions::ids::DELETE);
+        assert!(crate::actions::handle(&delete, &mut cx, &session));
+    }
+    fx.exec_all(requests);
+    assert!(fx.stage.has_prim(&layer));
+    assert_eq!(
+        bae_motion::effect::effects_of(&fx.stage, &layer),
+        [effects[1].clone()]
     );
 }

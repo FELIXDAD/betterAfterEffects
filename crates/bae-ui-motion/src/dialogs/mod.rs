@@ -6,14 +6,19 @@
 //! values; OK runs one `bae-motion` command (one undo step), Cancel runs none.
 
 mod camera_settings;
+mod comp_from_selection;
 mod comp_settings;
 pub(crate) mod fields;
 mod go_to_time;
+pub(crate) mod interpret_footage;
 mod layer_time;
 mod light_settings;
 mod mask_value;
 pub mod memory;
+pub(crate) mod photoshop;
+mod placeholder;
 mod precompose;
+pub(crate) mod project_fonts;
 mod project_settings;
 mod render_output;
 mod solid_settings;
@@ -39,6 +44,7 @@ use crate::session::SharedSession;
 /// The dialog that is open.
 #[derive(Clone, Debug)]
 pub enum Dialog {
+    Photoshop(Box<photoshop::PhotoshopDialog>),
     /// Analysis of the composition work area for the Keyframe Assistant.
     AudioAnalysis(crate::audio_analysis::Analysis),
     /// Display units and slider floor of the Audio panel.
@@ -54,6 +60,8 @@ pub enum Dialog {
     LightSettings(Box<LightSettings>),
     /// Layer > Pre-compose (Cmd/Ctrl+Shift+C).
     Precompose(Box<PrecomposeDialog>),
+    /// File > Interpret Footage > Main (Cmd/Ctrl+Alt+G).
+    InterpretFootage(Box<interpret_footage::InterpretFootage>),
     /// Layer > Time > Time Stretch.
     TimeStretch(Box<layer_time::TimeStretch>),
     /// Layer > Transform > Auto-Orient (Cmd/Ctrl+Alt+O).
@@ -62,6 +70,9 @@ pub enum Dialog {
     GoToTime(Box<go_to_time::GoToTime>),
     /// File > Project Settings (Cmd/Ctrl+Alt+Shift+K).
     ProjectSettings(Box<project_settings::ProjectSettings>),
+    /// File ▸ Import ▸ Placeholder….
+    NewPlaceholder(Box<placeholder::NewPlaceholder>),
+    EffectManager(Box<crate::effects::manager::EffectManager>),
     /// Layer ▸ Transform ▸ Position… and the other value dialogs, and a
     /// keyframe's Edit Value….
     TransformValue(Box<TransformValue>),
@@ -71,21 +82,36 @@ pub enum Dialog {
     RenderSettings(Box<render_output::RenderSettings>),
     /// A Render Queue item's Output Module Settings.
     OutputModule(Box<render_output::OutputModule>),
+    /// File ▸ New Comp from Selection….
+    CompFromSelection(Box<comp_from_selection::CompFromSelection>),
     /// An alert: a message and OK (import errors …).
-    Alert { title: String, message: String },
+    Alert {
+        title: String,
+        message: String,
+    },
+    MissingFonts(String),
     /// View ▸ View Options (Cmd/Ctrl+Alt+U).
     ViewOptions(Box<crate::viewer::view_options::LayerControls>),
     /// View ▸ Panel Background Color ▸ Select Custom Background Color…
     BackgroundColor([u8; 3]),
     /// View ▸ Resolution ▸ Custom…: pixel steps (horizontal, vertical);
     /// `nested`: also for the comps nested in the active one.
-    CustomResolution { steps: [u32; 2], nested: bool },
+    CustomResolution {
+        steps: [u32; 2],
+        nested: bool,
+    },
+    /// Tools ▸ Puppet ▸ Record Options…
+    PuppetRecordOptions(crate::tools::PuppetRecord),
 }
 
 /// Open dialog and remembered values.
 #[derive(Debug, Default)]
 pub struct Dialogs {
     pub open: Option<Dialog>,
+    pending_fonts: Vec<String>,
+    recent_fonts: Vec<String>,
+    pub(crate) photoshop_queue: std::collections::VecDeque<photoshop::PhotoshopDialog>,
+    pub(crate) frame_checks: crate::import::FrameChecks,
     /// Settings of the last comp created through the dialog (AE starts the next
     /// New Composition from them).
     pub comp: CompSettingsMemory,
@@ -124,7 +150,8 @@ impl SharedDialogs {
 
     /// Whether a motion dialog is open.
     pub fn is_open(&self) -> bool {
-        self.lock().open.is_some()
+        let d = self.lock();
+        d.open.is_some() || !d.photoshop_queue.is_empty()
     }
 }
 
@@ -195,6 +222,50 @@ pub(crate) fn new_solid(cx: &PanelContext<'_>, session: &SharedSession) {
     }
 }
 
+/// File ▸ Import ▸ Placeholder…: New Placeholder.
+pub(crate) fn import_placeholder(cx: &PanelContext<'_>) {
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_none() {
+        d.open = Some(Dialog::NewPlaceholder(Box::default()));
+    }
+}
+
+/// File ▸ Replace Footage ▸ Solid… / Placeholder…: Solid Settings or New
+/// Placeholder for the item that takes `item`'s place.
+pub(crate) fn replace_footage_with(
+    cx: &PanelContext<'_>,
+    session: &SharedSession,
+    item: PrimPath,
+    solid: bool,
+) {
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_some() {
+        return;
+    }
+    if solid {
+        remember(cx.resources, &mut d);
+        let s = SolidSettings::replace_item(cx.stage, session, &d.solid, item);
+        d.open = Some(Dialog::SolidSettings(Box::new(s)));
+    } else {
+        let p = placeholder::NewPlaceholder::replacing(item);
+        d.open = Some(Dialog::NewPlaceholder(Box::new(p)));
+    }
+}
+
+/// File ▸ Import ▸ Solid…: Solid Settings for a new solid item.
+pub(crate) fn import_solid(cx: &PanelContext<'_>, session: &SharedSession) {
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_some() {
+        return;
+    }
+    remember(cx.resources, &mut d);
+    let s = SolidSettings::new_item(cx.stage, session, &d.solid);
+    d.open = Some(Dialog::SolidSettings(Box::new(s)));
+}
+
 /// Open the settings dialog of a layer or a solid item: Solid Settings
 /// (solid and adjustment layers, solid items), Camera Settings or Light
 /// Settings.
@@ -247,7 +318,9 @@ fn alert_ui(ctx: &egui::Context, title: &str, message: &str) -> bool {
     let id = egui::Id::new("bae-ui-motion.alert");
     let shown = dialog::window(ctx, id, title, |ui| {
         ui.set_max_width(420.0);
-        ui.label(message);
+        egui::ScrollArea::vertical()
+            .max_height((ctx.content_rect().height() - 120.0).clamp(70.0, 400.0))
+            .show(ui, |ui| ui.label(message));
         ui.add_space(8.0);
         let mut ok = false;
         ui.allocate_ui_with_layout(
@@ -276,6 +349,18 @@ pub(crate) fn precompose(cx: &PanelContext<'_>, layers: Vec<PrimPath>) {
     }
     if let Some(p) = PrecomposeDialog::new(cx.stage, layers, &d.precompose) {
         d.open = Some(Dialog::Precompose(Box::new(p)));
+    }
+}
+
+/// Open Interpret Footage for the footage selected in the Project panel.
+pub(crate) fn interpret_footage(cx: &PanelContext<'_>, session: &SharedSession) {
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    let selected = session.lock().selected_items.clone();
+    if d.open.is_none()
+        && let Some(f) = interpret_footage::InterpretFootage::new(cx.stage, &selected)
+    {
+        d.open = Some(Dialog::InterpretFootage(Box::new(f)));
     }
 }
 
@@ -347,12 +432,12 @@ pub(crate) fn render_settings(cx: &PanelContext<'_>, item: u64) {
 }
 
 /// Open Output Module Settings for render queue item `item`.
-pub(crate) fn output_module(cx: &PanelContext<'_>, item: u64) {
+pub(crate) fn output_module(cx: &PanelContext<'_>, item: u64, module: usize) {
     let queue = crate::render_queue::shared(cx.resources);
     let dialogs = shared(cx.resources);
     let mut d = dialogs.lock();
     if d.open.is_none()
-        && let Some(o) = render_output::OutputModule::new(&queue, item)
+        && let Some(o) = render_output::OutputModule::new(&queue, item, module)
     {
         d.open = Some(Dialog::OutputModule(Box::new(o)));
     }
@@ -402,6 +487,29 @@ pub(crate) fn transform_value(
     }
 }
 
+/// File ▸ New Comp from Selection… for `items` (Project panel selection, or
+/// items dropped on the Project panel's New Composition button). One item makes
+/// its comp at once; several open the dialog (AE).
+pub(crate) fn comp_from_selection(
+    cx: &mut PanelContext<'_>,
+    session: &crate::session::SharedSession,
+    items: Vec<PrimPath>,
+    still: Option<bae_model::Time>,
+) {
+    if let [item] = items.as_slice() {
+        comp_from_selection::create_single(cx, session, item, still);
+        return;
+    }
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_some() {
+        return;
+    }
+    if let Some(v) = comp_from_selection::CompFromSelection::new(cx.stage, items, still) {
+        d.open = Some(Dialog::CompFromSelection(Box::new(v)));
+    }
+}
+
 /// Open the mask value dialog of `kind` for `masks` at comp time `now`.
 pub(crate) fn mask_value(
     cx: &PanelContext<'_>,
@@ -435,12 +543,15 @@ pub(crate) fn strings() -> Vec<&'static str> {
         camera_settings::STRINGS,
         light_settings::STRINGS,
         precompose::STRINGS,
+        placeholder::STRINGS,
+        interpret_footage::STRINGS,
         layer_time::STRINGS,
         go_to_time::STRINGS,
         project_settings::STRINGS,
         transform_value::STRINGS,
         mask_value::STRINGS,
         render_output::STRINGS,
+        comp_from_selection::STRINGS,
     ]
     .concat()
 }
@@ -452,16 +563,47 @@ pub struct MotionDialogs;
 impl bae_ui::DialogHost for MotionDialogs {
     fn is_open(&self, resources: &Resources) -> bool {
         shared(resources).is_open()
+            || crate::common::session(resources)
+                .lock()
+                .loading_lut
+                .is_some()
     }
 
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
-        let dialogs = shared(cx.resources);
-        // Draw without holding the lock (a dialog may read the memory).
-        let Some(mut open) = dialogs.lock().open.take() else {
+        crate::import::auto_reload::on_focus(ctx, cx);
+        if crate::effects::lut::poll(ctx, cx) {
             return;
+        }
+        let dialogs = shared(cx.resources);
+        // Comps New Comp from Selection made, for the Render Queue.
+        let queue = std::mem::take(&mut crate::common::session(cx.resources).lock().queue_comps);
+        if !queue.is_empty() {
+            let rq = crate::render_queue::shared(cx.resources);
+            for comp in &queue {
+                if let Some(info) = query::comp_info(cx.stage, comp) {
+                    rq.lock()
+                        .add(&info, &crate::render_queue::default_output_dir());
+                }
+            }
+            cx.open_panel("render_queue");
+        }
+        // Draw without holding the lock (a dialog may read the memory).
+        let open = {
+            let mut d = dialogs.lock();
+            d.open
+                .take()
+                .or_else(|| d.frame_checks.next_notice())
+                .or_else(|| project_fonts::warning(&mut d.pending_fonts))
+                .or_else(|| {
+                    d.photoshop_queue
+                        .pop_front()
+                        .map(|job| Dialog::Photoshop(Box::new(job)))
+                })
         };
+        let Some(mut open) = open else { return };
         let session = crate::common::session(cx.resources);
         let keep = match &mut open {
+            Dialog::Photoshop(d) => d.ui(ctx, cx),
             Dialog::AudioAnalysis(d) => d.ui(ctx, cx),
             Dialog::AudioOptions(d) => d.ui(ctx),
             Dialog::CompSettings(d) => d.ui(ctx, cx, &session, &dialogs),
@@ -469,15 +611,20 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::CameraSettings(d) => d.ui(ctx, cx, &session, &dialogs),
             Dialog::LightSettings(d) => d.ui(ctx, cx, &session, &dialogs),
             Dialog::Precompose(d) => d.ui(ctx, cx, &session, &dialogs),
+            Dialog::NewPlaceholder(d) => d.ui(ctx, cx),
+            Dialog::InterpretFootage(d) => d.ui(ctx, cx),
             Dialog::TimeStretch(d) => d.ui(ctx, cx),
             Dialog::AutoOrient(d) => d.ui(ctx, cx),
             Dialog::GoToTime(d) => d.ui(ctx, cx, &session),
             Dialog::ProjectSettings(d) => d.ui(ctx, cx),
+            Dialog::EffectManager(d) => d.ui(ctx, cx),
             Dialog::TransformValue(d) => d.ui(ctx, cx),
             Dialog::MaskValue(d) => d.ui(ctx, cx),
             Dialog::RenderSettings(d) => d.ui(ctx, cx),
             Dialog::OutputModule(d) => d.ui(ctx, cx),
+            Dialog::CompFromSelection(d) => d.ui(ctx, cx, &session),
             Dialog::Alert { title, message } => alert_ui(ctx, title, message),
+            Dialog::MissingFonts(message) => alert_ui(ctx, bae_ui::tr("Resolve Fonts"), message),
             Dialog::ViewOptions(v) => crate::viewer::view_options::view_options_ui(ctx, cx, v),
             Dialog::BackgroundColor(c) => {
                 crate::viewer::view_options::background_color_ui(ctx, cx, *c)
@@ -485,6 +632,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::CustomResolution { steps, nested } => {
                 crate::viewer::view_options::custom_resolution_ui(ctx, cx, steps, *nested)
             }
+            Dialog::PuppetRecordOptions(r) => crate::viewer::puppet_record_options_ui(ctx, cx, r),
         };
         let mut lock = dialogs.lock();
         if keep && lock.open.is_none() {
@@ -499,4 +647,5 @@ pub(crate) use zh::ZH;
 /// Registers this module's Chinese strings (`MotionUiModule::build`).
 pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
+    bae_ui::i18n::register(photoshop::ZH);
 }

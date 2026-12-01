@@ -219,6 +219,15 @@ impl TargetEffect for Optics {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
+        // The radial and cross modes use the spatial passes written for full
+        // resolution: run them on the input's texels (once: then the scale is 1).
+        if matches!(self.mode, Mode::Radial | Mode::Fast | Mode::Cross)
+            && (input.pixel_scale - 1.0).abs() > 1e-9
+        {
+            return crate::target::in_texel_space(target, input, roi, |t, i, r| {
+                self.encode(t, p, i, r)
+            });
+        }
         let v = Params::new(&self.def, p);
         let map = self
             .dependency(p)

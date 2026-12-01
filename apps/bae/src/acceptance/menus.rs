@@ -101,12 +101,12 @@ const AE_ITEMS: &[(&str, Option<&str>, &str)] = &[
 /// BAE-only items (no AE counterpart): the History and Agent panels, the Agent
 /// workspace.
 const BAE_ONLY: &[&str] = &[
-    #[cfg(target_os = "macos")]
-    "shell.app.settings",
     "shell.window.history",
     "shell.window.agent_activity",
     "shell.window.agent_proposals",
     "shell.window.workspace.agent",
+    // File ▸ Scripts ▸ Open Script Editor... (#763).
+    "motion.file.script_editor",
 ];
 
 /// The rest of AE's menu bar (`menu.*` ids) comes from the AE command catalog,
@@ -333,9 +333,10 @@ fn chinese_menus_use_ae_terms() {
     ] {
         assert!(!bae_ui::tr(en).is_ascii(), "{en:?} not translated");
     }
-    // Panels paint Chinese.
+    // Panels paint Chinese (without a comp the timeline tab shows "（无）",
+    // like AE).
     let texts = painted_texts(&h);
-    for zh in ["项目", "时间轴"] {
+    for zh in ["项目", "效果控件"] {
         assert!(
             texts.iter().any(|t| t.contains(zh)),
             "{zh} not shown: {texts:?}"
@@ -373,7 +374,7 @@ fn english_ui_has_no_chinese() {
 /// Clicks an empty part of the panel whose tab or header shows `anchor`.
 fn focus_panel(h: &mut Ui, anchor: &str, offset: egui::Vec2) {
     let at =
-        find_text(h, anchor).unwrap_or_else(|| panic!("no {anchor:?}: {:?}", painted_texts(h)));
+        find_anchor(h, anchor).unwrap_or_else(|| panic!("no {anchor:?}: {:?}", painted_texts(h)));
     click_at(h, at.center() + offset);
 }
 
@@ -384,7 +385,7 @@ fn shortcuts_run_once_whichever_panel_has_focus() {
     let targets: [(&str, egui::Vec2); 5] = [
         ("Name", egui::vec2(0.0, 420.0)), // Project panel, below the rows
         ("Source Name", egui::vec2(700.0, 120.0)), // Timeline graph
-        ("Fit", egui::vec2(300.0, -250.0)), // Composition viewer
+        (FITTED, egui::vec2(300.0, -250.0)), // Composition viewer
         ("Effects & Presets", egui::vec2(0.0, 40.0)), // Effects & Presets panel
         ("Render", egui::vec2(200.0, 0.0)), // Render Queue
     ];
@@ -394,7 +395,7 @@ fn shortcuts_run_once_whichever_panel_has_focus() {
             key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);
         }
         assert!(
-            find_text(&h, anchor).is_some(),
+            find_anchor(&h, anchor).is_some(),
             "panel anchor {anchor:?} not visible"
         );
         focus_panel(&mut h, anchor, offset);
@@ -488,7 +489,8 @@ use egui_kittest::kittest::Queryable as _;
 // ---- Retest of #109 / #112 / #117 / #118 (dev 763eaad) ----
 
 fn render_queue_open(h: &Ui) -> bool {
-    h.query_by_label("Render").is_some()
+    h.query_by_role_and_label(egui::accesskit::Role::Button, bae_ui::tr("Render"))
+        .is_some()
 }
 
 #[test]
@@ -560,6 +562,25 @@ fn window_panel_items_toggle_and_reopen_panels() {
     assert!(failed.is_empty(), "{failed:?}");
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn system_shortcut_preference_swaps_minimize_and_queue() {
+    let mut h = gui();
+    for standard in [false, true] {
+        h.state_mut()
+            .workspace
+            .set_standard_system_shortcuts(standard);
+        let keymap = h.state().workspace.keymap();
+        for (command, control) in [
+            (ids::MINIMIZE, !standard),
+            ("motion.add_to_render_queue", standard),
+        ] {
+            let chord = bae_ui::Chord::parse(if control { "Ctrl+Cmd+M" } else { "Cmd+M" }).unwrap();
+            assert_eq!(keymap.lookup(&chord, None).unwrap().action, command);
+        }
+    }
+}
+
 #[test]
 fn undo_redo_and_shell_items_show_their_keymap_chords() {
     // AppMenu::sync shows what the keymap binds to each shell item (#117).
@@ -603,7 +624,7 @@ fn welcome_dialog_blocks_panel_keys_and_reports_modal() {
     g.workspace.show_role_picker();
     let mut h = gui_with(g);
     settle(&mut h);
-    // `Workspace::modal_open` is what the shell checks for native menu commands.
+    // The first-run role picker is modal for native menu commands and keyboard events.
     assert!(h.state().workspace.modal_open(h.state().app.resources()));
     for (m, k) in [
         (Modifiers::COMMAND, Key::N),

@@ -111,6 +111,21 @@ impl TargetEffect for MatteChoker {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
+        // Written for full resolution: run on the input's texels.
+        crate::target::in_texel_space(target, input, roi, |target, input, roi| {
+            self.encode_texels(target, p, input, roi)
+        })
+    }
+}
+
+impl MatteChoker {
+    fn encode_texels(
+        &self,
+        target: &mut dyn EffectTarget,
+        p: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
         let (stages, iterations) = self.stages(p);
         let read = self.input_roi(p, roi).intersect(&input.rect);
         if read.is_empty() || stages == [[0., 0., 1.]; 2] {

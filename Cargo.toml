@@ -24,7 +24,7 @@ default-members = ["apps/bae"]
 exclude = ["vendor/epaint", "vendor/wgpu-hal"]
 
 [workspace.package]
-version = "0.0.2"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
@@ -54,6 +54,9 @@ inefficient_to_string = "warn"
 needless_pass_by_ref_mut = "warn"
 
 [workspace.dependencies]
+bae-interop-psd = { path = "crates/bae-interop-psd" }
+effectcraft-psd = "0.9.2" # Photoshop Type Tool EngineData reader
+rust-motion-psd = { version = "1.1.0", default-features = false }
 # ---- internal crates (path deps; add one line per crate as it lands) ----
 bae-app = { path = "crates/bae-app" }
 bae-platform = { path = "crates/bae-platform" }
@@ -72,6 +75,7 @@ bae-plugin-sdk = { path = "crates/bae-plugin-sdk" }
 bae-script = { path = "crates/bae-script" }
 bae-package = { path = "crates/bae-package" }
 bae-motion = { path = "crates/bae-motion" }
+bae-vision = { path = "crates/bae-vision" }
 bae-vector = { path = "crates/bae-vector" }
 bae-ui-motion = { path = "crates/bae-ui-motion" }
 bae-effects = { path = "crates/bae-effects" }

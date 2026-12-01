@@ -39,34 +39,29 @@ use crate::request::RenderRequest;
 const MAX_SAMPLE_ROUNDS: usize = 4;
 
 #[cfg(feature = "media")]
+mod audio_blocks;
+#[cfg(feature = "media")]
+use audio_blocks::ExportAudio;
+
+#[cfg(feature = "media")]
 fn export_wav(
     job: &ExportJob<'_>,
     cancel: Option<&AtomicBool>,
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
-    use bae_media::audio::time_to_sample;
-    const RATE: u32 = 48_000;
     let started = Instant::now();
     let mut report = ExportReport::default();
-    let mut mix = bae_media::mix::AudioMix::from_stage(job.stage, job.comp);
+    let mut audio = ExportAudio::new(job);
     let io_error =
         |e: std::io::Error| RenderError::Other(format!("{}: {e}", job.settings.path.display()));
-    let mut wav = bae_media::wav::WavWriter::create(&job.settings.path, RATE).map_err(io_error)?;
-    let mut buffer = [[0.0; 2]; 512];
+    let mut wav = bae_media::wav::WavWriter::create(&job.settings.path, ExportAudio::RATE)
+        .map_err(io_error)?;
     for (index, &(frame, time)) in job.times.iter().enumerate() {
         if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
             report.stopped = true;
             return Ok(report);
         }
-        let mut start = time_to_sample(time, RATE);
-        let end = time_to_sample(time + job.rate.frame_duration(), RATE);
-        while start < end {
-            let count = (end - start).min(buffer.len() as i64) as usize;
-            mix.render(start, RATE, &mut buffer[..count])
-                .map_err(media_error)?;
-            wav.write(&buffer[..count]).map_err(io_error)?;
-            start += count as i64;
-        }
+        audio.frame(index, |samples| wav.write(samples).map_err(io_error))?;
         let entry = ExportedFrame {
             index,
             frame,
@@ -200,6 +195,36 @@ impl std::fmt::Debug for MappedFrame {
 }
 
 impl MappedFrame {
+    #[cfg(feature = "media")]
+    fn write_to(self, encoder: &mut dyn bae_media::Encoder) -> Result<Duration, RenderError> {
+        #[cfg(target_os = "macos")]
+        {
+            let staging = self.staging.as_ref().expect("present until consumed");
+            let view = staging
+                .buffer
+                .get_mapped_range(..)
+                .map_err(|e| GpuError::Map(e.to_string()))?;
+            if encoder
+                .push_mapped_rows(
+                    self.format.into(),
+                    self.alpha.into(),
+                    [self.width, self.height],
+                    self.padded_bytes_per_row as usize,
+                    &view,
+                )
+                .map_err(media_error)?
+            {
+                // The encoder consumed shared Metal storage directly.
+                return Ok(Duration::ZERO);
+            }
+        }
+        let frame = self.into_frame()?;
+        let elapsed = frame.copy;
+        let frame = cpu_frame(frame, encoder.settings());
+        encoder.push_frame_owned(frame).map_err(media_error)?;
+        Ok(elapsed)
+    }
+
     /// Copies the pixels out (rows tightly packed) and returns the staging
     /// buffer for reuse.
     pub fn into_frame(mut self) -> Result<ReadFrame, RenderError> {
@@ -480,16 +505,11 @@ impl ExportReadback {
     pub fn wait_next_mapped(&mut self) -> Option<Result<MappedFrame, RenderError>> {
         let item = self.in_flight.pop_front()?;
         let started = Instant::now();
-        while item.mapped.lock().is_none() {
-            if let Some(info) = self.gpu.lost_info() {
-                return Some(Err(GpuError::DeviceLost(info).into()));
-            }
-            if let Err(error) = self.gpu.device().poll(wgpu::PollType::Wait {
-                submission_index: Some(item.submission.clone()),
-                timeout: None,
-            }) {
-                return Some(Err(GpuError::from(error).into()));
-            }
+        // Not `poll(Wait)`: that holds the device lock the UI's presents need
+        // for the whole frame (see `GpuContext::wait_until`).
+        let _ = &item.submission;
+        if let Err(error) = self.gpu.wait_until(|| item.mapped.lock().is_some()) {
+            return Some(Err(error.into()));
         }
         Some(self.mapped(item, started.elapsed()))
     }
@@ -523,51 +543,6 @@ pub(crate) struct EncoderThread {
     handle: Option<std::thread::JoinHandle<Result<EncoderOutput, RenderError>>>,
 }
 
-#[cfg(feature = "media")]
-struct MovieAudio {
-    mix: bae_media::mix::AudioMix,
-    times: Vec<Time>,
-    frame_duration: Time,
-    scratch: Vec<[f32; 2]>,
-}
-
-#[cfg(feature = "media")]
-impl MovieAudio {
-    fn new(job: &ExportJob<'_>) -> Option<Self> {
-        let mix = bae_media::mix::AudioMix::from_stage(job.stage, job.comp);
-        if mix.is_empty() {
-            return None;
-        }
-        Some(Self {
-            mix,
-            times: job.times.iter().map(|&(_, t)| t).collect(),
-            frame_duration: job.rate.frame_duration(),
-            scratch: Vec::new(),
-        })
-    }
-    fn push(
-        &mut self,
-        index: usize,
-        encoder: &mut dyn bae_media::Encoder,
-    ) -> Result<(), RenderError> {
-        use bae_media::audio::time_to_sample;
-        const RATE: u32 = 48_000;
-        let t = self.times[index];
-        let first = time_to_sample(t, RATE);
-        let count = time_to_sample(t + self.frame_duration, RATE) - first;
-        self.scratch.resize(count as usize, [0.0; 2]);
-        self.mix
-            .render(first, RATE, &mut self.scratch)
-            .map_err(media_error)?;
-        let block = bae_media::AudioBuffer {
-            sample_rate: RATE,
-            channels: 2,
-            samples: self.scratch.as_flattened().to_vec(),
-        };
-        encoder.push_audio(&block).map_err(media_error)
-    }
-}
-
 /// What the encoder thread did.
 #[cfg(feature = "media")]
 pub(crate) struct EncoderOutput {
@@ -584,22 +559,20 @@ impl EncoderThread {
     /// Frames that were written stay written when the export stops or fails
     /// (AE keeps the frames rendered before Stop): on an error the encoder is
     /// finished, not aborted, so complete files are kept.
-    fn spawn(mut encoder: Box<dyn bae_media::Encoder>, mut audio: Option<MovieAudio>) -> Self {
+    fn spawn(mut encoder: Box<dyn bae_media::Encoder>, mut audio: Option<ExportAudio>) -> Self {
         let (sender, receiver) = std::sync::mpsc::sync_channel::<MappedFrame>(Self::QUEUE);
         let handle = std::thread::Builder::new()
             .name("bae-render.encode".into())
             .spawn(move || {
                 let mut copy = Duration::ZERO;
                 for (index, mapped) in receiver.iter().enumerate() {
-                    let pushed = mapped.into_frame().and_then(|frame| {
-                        copy += frame.copy;
-                        let frame = cpu_frame(frame, encoder.settings());
-                        encoder.push_frame_owned(frame).map_err(media_error)?;
-                        if let Some(track) = &mut audio {
-                            track.push(index, &mut *encoder)?;
-                        }
-                        Ok(())
-                    });
+                    // The audio leads the video it accompanies (#793).
+                    let pushed = match &mut audio {
+                        Some(track) => track.push_ahead_of(index, &mut *encoder),
+                        None => Ok(()),
+                    }
+                    .and_then(|()| mapped.write_to(&mut *encoder))
+                    .map(|elapsed| copy += elapsed);
                     if let Err(error) = pushed {
                         // Wait for the frames before this one; keep them.
                         let _ = encoder.finish();
@@ -683,6 +656,12 @@ pub enum ExportFormat {
     H264,
     /// HEVC movie.
     Hevc,
+    /// H.264 in a QuickTime container.
+    QuickTimeH264,
+    /// HEVC in a QuickTime container.
+    QuickTimeHevc,
+    /// Standard ProRes 422 movie.
+    ProRes422,
     /// ProRes 422 HQ movie (macOS).
     ProRes,
     /// ProRes 4444 movie with alpha (macOS).
@@ -691,12 +670,15 @@ pub enum ExportFormat {
 
 impl ExportFormat {
     /// Names accepted by [`Self::parse`] (`bae render --format`).
-    pub const NAMES: [&'static str; 8] = [
+    pub const NAMES: [&'static str; 11] = [
         "png",
         "tiff",
         "exr",
         "h264",
         "hevc",
+        "mov-h264",
+        "mov-hevc",
+        "prores422",
         "prores",
         "prores4444",
         "wav",
@@ -711,6 +693,9 @@ impl ExportFormat {
             "exr" => Self::Exr,
             "h264" | "mp4" => Self::H264,
             "hevc" => Self::Hevc,
+            "mov-h264" => Self::QuickTimeH264,
+            "mov-hevc" => Self::QuickTimeHevc,
+            "prores422" => Self::ProRes422,
             "prores" | "mov" => Self::ProRes,
             "prores4444" => Self::ProRes4444,
             _ => return None,
@@ -732,6 +717,9 @@ impl ExportFormat {
             Self::Exr => "exr",
             Self::H264 => "h264",
             Self::Hevc => "hevc",
+            Self::QuickTimeH264 => "mov-h264",
+            Self::QuickTimeHevc => "mov-hevc",
+            Self::ProRes422 => "prores422",
             Self::ProRes => "prores",
             Self::ProRes4444 => "prores4444",
         }
@@ -745,8 +733,17 @@ impl ExportFormat {
             Self::Tiff => "tif",
             Self::Exr => "exr",
             Self::H264 | Self::Hevc => "mp4",
-            Self::ProRes | Self::ProRes4444 => "mov",
+            Self::ProRes
+            | Self::ProRes422
+            | Self::ProRes4444
+            | Self::QuickTimeH264
+            | Self::QuickTimeHevc => "mov",
         }
+    }
+
+    /// The output module writes a QuickTime container.
+    pub fn is_quicktime(self) -> bool {
+        self.extension() == "mov"
     }
 
     /// One file per frame.
@@ -809,11 +806,17 @@ pub struct ExportSettings {
     pub bits: Option<u8>,
     /// Encoder threads for image sequences; `None`: one per core.
     pub threads: Option<usize>,
+    /// Maximum number of GPU frames awaiting readback.
+    pub frames_in_flight: usize,
     /// Alpha.
     pub alpha: ExportAlpha,
     /// Movies: average bit rate in bits per second (AE's H.264 "target
     /// bitrate"); `None`: the encoder's default. Ignored for image sequences.
     pub bit_rate: Option<u64>,
+    /// Write uncompressed 24-bit audio to QuickTime instead of AAC.
+    pub pcm_audio: bool,
+    /// Duration mixed at a time for movie sound and standalone WAV.
+    pub audio_block: Time,
 }
 
 impl ExportSettings {
@@ -825,8 +828,11 @@ impl ExportSettings {
             compression: None,
             bits: None,
             threads: None,
+            frames_in_flight: READBACK_DEPTH,
             alpha: ExportAlpha::default(),
             bit_rate: None,
+            pcm_audio: format.is_quicktime(),
+            audio_block: Time::ONE_SECOND,
         }
     }
 
@@ -921,7 +927,7 @@ pub fn has_frame_run(pattern: &Path) -> bool {
 /// `pattern` with an explicit `####` run when its file name has none, so
 /// bae-media numbers files exactly like [`frame_file`].
 #[cfg_attr(not(feature = "media"), allow(dead_code))]
-pub(crate) fn explicit_pattern(pattern: &Path) -> PathBuf {
+pub fn explicit_pattern(pattern: &Path) -> PathBuf {
     if has_frame_run(pattern) {
         return pattern.to_owned();
     }
@@ -988,8 +994,9 @@ fn encode_settings(
             Some("piz") => ExrCompression::Piz,
             Some(_) => return Err(bad("exr (none | rle | zips | zip | piz)")),
         }),
-        ExportFormat::H264 => VideoCodec::H264,
-        ExportFormat::Hevc => VideoCodec::Hevc,
+        ExportFormat::H264 | ExportFormat::QuickTimeH264 => VideoCodec::H264,
+        ExportFormat::Hevc | ExportFormat::QuickTimeHevc => VideoCodec::Hevc,
+        ExportFormat::ProRes422 => VideoCodec::ProRes(ProResProfile::Standard),
         ExportFormat::ProRes => VideoCodec::ProRes(ProResProfile::Hq),
         ExportFormat::ProRes4444 => VideoCodec::ProRes(ProResProfile::P4444),
     };
@@ -1149,10 +1156,15 @@ impl Sink {
             let audio = if settings.format.is_image() {
                 None
             } else {
-                MovieAudio::new(job)
+                let track = ExportAudio::new(job);
+                (!track.is_empty()).then_some(track)
             };
             if audio.is_some() {
-                encode.audio = Some(bae_media::export::AudioEncodeSettings::aac_stereo());
+                let mut track = bae_media::export::AudioEncodeSettings::aac_stereo();
+                if settings.pcm_audio && settings.format.is_quicktime() {
+                    track.codec = "pcm_s24le".into();
+                }
+                encode.audio = Some(track);
             }
             let builtin;
             let encoders = match job.encoders {
@@ -1358,23 +1370,36 @@ impl Sink {
 
 /// A read-back frame as bae-media's frame type.
 #[cfg(feature = "media")]
+impl From<ReadbackFormat> for bae_media::PixelFormat {
+    fn from(value: ReadbackFormat) -> Self {
+        match value {
+            ReadbackFormat::Rgba8 => Self::Rgba8,
+            ReadbackFormat::Bgra8 => Self::Bgra8,
+            ReadbackFormat::Rgba16Float => Self::Rgba16Float,
+            ReadbackFormat::Rgba32Float => Self::Rgba32Float,
+        }
+    }
+}
+
+#[cfg(feature = "media")]
+impl From<OutputAlpha> for bae_media::AlphaMode {
+    fn from(value: OutputAlpha) -> Self {
+        match value {
+            OutputAlpha::Straight => Self::Straight,
+            OutputAlpha::Premultiplied => Self::Premultiplied,
+            OutputAlpha::Over(_) => Self::Opaque,
+        }
+    }
+}
+
+#[cfg(feature = "media")]
 fn cpu_frame(frame: ReadFrame, settings: &bae_media::EncodeSettings) -> bae_media::CpuFrame {
-    use bae_media::{AlphaMode, PixelFormat};
     bae_media::CpuFrame {
         width: frame.width,
         height: frame.height,
-        format: match frame.format {
-            ReadbackFormat::Rgba8 => PixelFormat::Rgba8,
-            ReadbackFormat::Bgra8 => PixelFormat::Bgra8,
-            ReadbackFormat::Rgba16Float => PixelFormat::Rgba16Float,
-            ReadbackFormat::Rgba32Float => PixelFormat::Rgba32Float,
-        },
+        format: frame.format.into(),
         data: frame.data,
-        alpha: match frame.alpha {
-            OutputAlpha::Straight => AlphaMode::Straight,
-            OutputAlpha::Premultiplied => AlphaMode::Premultiplied,
-            OutputAlpha::Over(_) => AlphaMode::Opaque,
-        },
+        alpha: frame.alpha.into(),
         color: settings.color.clone(),
         pixel_aspect: settings.pixel_aspect,
     }
@@ -1575,10 +1600,11 @@ pub fn export_frames(
             && has_frame_run(&job.settings.path)
             && job.times.first().is_some_and(|(frame, _)| frame.is_some()));
     let float_work = renderer.work_format(job.request) == wgpu::TextureFormat::Rgba32Float;
+    let depth = job.settings.frames_in_flight.clamp(1, READBACK_DEPTH);
     let mut run = Run {
-        readback: ExportReadback::new(renderer.gpu().clone(), READBACK_DEPTH),
+        readback: ExportReadback::new(renderer.gpu().clone(), depth),
         sink: None,
-        pending: VecDeque::with_capacity(READBACK_DEPTH + 1),
+        pending: VecDeque::with_capacity(depth + 1),
         stats: ExportStats::default(),
         frames: Vec::with_capacity(job.times.len()),
         on_frame,
@@ -1665,7 +1691,11 @@ pub fn export_frames(
                 draw_calls: rendered.stats.draw_calls,
             });
             drop(rendered);
-            run.collect_ready()?;
+            if depth == 1 {
+                run.wait_one()?;
+            } else {
+                run.collect_ready()?;
+            }
         }
         // Frames already rendered (in flight on the GPU) are written too.
         while run.wait_one()? {}

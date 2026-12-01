@@ -26,7 +26,8 @@
 //! A comp without enabled lights, a 2D layer, Accepts Lights off, or a layer
 //! no light reaches (lights with the Adjustment Layer switch light only the
 //! layers below them): unlit.
-//! Shadows are not rendered yet (casts / accepts shadows are data only).
+//! Shadows: casters in the same 3D group, tested per pixel (`shadow` in
+//! `composite.wgsl`).
 
 use std::sync::Arc;
 
@@ -98,6 +99,22 @@ pub struct Light {
     /// `None` lights every 3D layer of the comp. A layer no light reaches is
     /// unlit (not dark; measured in AE 26.2.1).
     pub scope_below: Option<usize>,
+    /// Environment lights with an image (AE's Advanced 3D): the source layer
+    /// lights 3D models from every direction ([`EnvironmentSource`]).
+    pub environment: Option<EnvironmentSource>,
+}
+
+/// The image of an environment light: an equirectangular (latitude /
+/// longitude) picture of everything around the scene, turned by the light's
+/// rotation. It lights 3D models (diffuse and reflections) and can show
+/// behind the layers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EnvironmentSource {
+    /// The source layer: its index in [`crate::RenderComp::layers`].
+    pub layer: usize,
+    /// Background Visible: the image's opacity and blur behind the layers
+    /// (both 0–1).
+    pub background: Option<[f32; 2]>,
 }
 
 impl Light {
@@ -130,6 +147,96 @@ pub struct Lighting {
     /// The other layers of its 3D group that cast shadows on it (empty when it
     /// does not accept shadows or no light casts shadows).
     pub casters: Arc<[ShadowCaster]>,
+    /// Motion blur: the layer, its lights and the eye at every sample (empty:
+    /// every sample is lit as the frame).
+    pub samples: Arc<[LightingSample]>,
+    /// The layer's drawn rectangle in layer pixels (the shadow tile grid).
+    pub rect: Rect,
+    /// Its receiver-space shadow map ([`crate::graph::ShadowMapNode`]): lit
+    /// draws sample it instead of testing the casters.
+    pub shadow_map: Option<crate::graph::NodeId>,
+    /// 3D models of its group that cast shadows on it (drawn into its shadow
+    /// map only: a layer with model casters always uses the map).
+    pub models: Arc<[ModelCaster]>,
+    /// Advanced 3D reflections of an environment light's picture.
+    pub reflection: Option<Reflection>,
+}
+
+/// Advanced 3D Reflection Intensity, Sharpness and Rolloff of a 3D layer,
+/// reflecting the picture of an environment light that reaches it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reflection {
+    pub environment: crate::graph::EnvironmentInput,
+    /// 0–1.
+    pub intensity: f32,
+    /// 0–1: 1 a mirror, lower blurrier.
+    pub sharpness: f32,
+    /// 0–1: reflections only at glancing angles at 1.
+    pub rolloff: f32,
+    /// A linear working space (the picture is not display-encoded).
+    pub linear: bool,
+}
+
+/// A 3D model layer casting shadows on a lit layer.
+#[derive(Clone, Debug)]
+pub struct ModelCaster {
+    pub model: Arc<crate::model::Model>,
+    /// Model space → comp space.
+    pub matrix: DMat4,
+    /// Advanced 3D Shadow Color (straight RGB).
+    pub shadow_color: [f32; 3],
+}
+
+impl PartialEq for ModelCaster {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.model, &other.model)
+            && self.matrix == other.matrix
+            && self.shadow_color == other.shadow_color
+    }
+}
+
+/// Largest side of a shadow map slot, in texels.
+const SHADOW_MAP_SIDE: f64 = 1024.0;
+
+impl Lighting {
+    /// The lights with a shadow map slot (casting shadows), in slot order.
+    pub(crate) fn shadow_slots(&self) -> Vec<usize> {
+        (0..self.lights.len())
+            .filter(|&i| self.lights[i].casts_shadows)
+            .take(8)
+            .collect()
+    }
+
+    /// Layer pixels per shadow map texel, and a slot's size in texels: twice
+    /// the layer's own resolution (sampling keeps the edges sharp), at most
+    /// [`SHADOW_MAP_SIDE`] a side.
+    pub(crate) fn shadow_map_size(&self) -> (f64, [u32; 2]) {
+        let (w, h) = (self.rect.x1 - self.rect.x0, self.rect.y1 - self.rect.y0);
+        let k = (w.max(h) / SHADOW_MAP_SIDE).max(0.5);
+        (
+            k,
+            [
+                (w / k).ceil().max(1.0) as u32,
+                (h / k).ceil().max(1.0) as u32,
+            ],
+        )
+    }
+}
+
+/// Tiles per side of a lit layer's shadow grid.
+const SHADOW_TILES: usize = 8;
+/// Most casters the shadow grid lists (4 × 32 bits per tile).
+const SHADOW_TILE_CASTERS: usize = 128;
+
+/// A motion-blur sample of a lit layer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LightingSample {
+    /// Layer pixels → comp space at the sample time.
+    pub matrix: DMat4,
+    /// The lights that reach the layer then (as many as at the frame time).
+    pub lights: Arc<[Light]>,
+    /// Where the layer is seen from then.
+    pub eye: DVec3,
 }
 
 /// A 3D layer casting shadows (Casts Shadows on, AE-CMP-440).
@@ -145,6 +252,13 @@ pub struct ShadowCaster {
     pub transmission: f32,
     /// What blocks the light.
     pub pixels: CasterPixels,
+    /// Advanced 3D Shadow Color (straight RGB; black by default): what the
+    /// shadow turns the light into where the caster blocks it.
+    pub shadow_color: [f32; 3],
+    /// Per light of the receiver it is attached to: where its shadow can
+    /// fall on the receiver (receiver layer pixels, the softest edge
+    /// included; empty: nowhere). Missing: anywhere.
+    pub footprints: Arc<[Rect]>,
 }
 
 /// A caster's pixels.
@@ -166,12 +280,24 @@ pub(crate) const HEADER_VEC4S: usize = 7;
 /// Vec4s per light in a lighting record.
 pub(crate) const LIGHT_VEC4S: usize = 5;
 /// Vec4s per shadow caster in a lighting record.
-pub(crate) const CASTER_VEC4S: usize = 8;
+pub(crate) const CASTER_VEC4S: usize = 9;
+/// Reflection block at the end of a record (its offset in the first row's w).
+pub(crate) const REFLECTION_VEC4S: usize = 4;
 
 impl Lighting {
-    /// Vec4s of the GPU record.
+    /// Vec4s of the GPU records (one per motion-blur sample when sampled).
     pub(crate) fn record_len(&self) -> usize {
-        HEADER_VEC4S + LIGHT_VEC4S * self.lights.len() + CASTER_VEC4S * self.casters.len()
+        let one = HEADER_VEC4S
+            + LIGHT_VEC4S * self.lights.len()
+            + (CASTER_VEC4S + self.lights.len()) * self.casters.len()
+            + 1
+            + SHADOW_TILES * SHADOW_TILES * self.lights.len()
+            + if self.reflection.is_some() {
+                REFLECTION_VEC4S
+            } else {
+                0
+            };
+        one * self.samples.len().max(1)
     }
 
     /// Appends the record for input texels `from_texel` (input texel → layer
@@ -184,6 +310,8 @@ impl Lighting {
         from_texel: &DAffine2,
         pixel_scale: f64,
         atlas: &dyn Fn(NodeId) -> Option<[[f32; 4]; 2]>,
+        use_map: bool,
+        reflection_levels: u32,
         out: &mut Vec<[f32; 4]>,
     ) -> u32 {
         let first = out.len() as u32;
@@ -207,10 +335,31 @@ impl Lighting {
             mat.specular_intensity / 100.0,
             mat.specular_shininess,
         ]);
+        // With a shadow map the casters stay out of the record: the draw
+        // samples the map (texels axis-aligned with the layer only).
+        let slots = self.shadow_slots();
+        let (k, [map_w, map_h]) = self.shadow_map_size();
+        let map = (use_map
+            && self.shadow_map.is_some()
+            && from_texel.matrix2.x_axis.y == 0.0
+            && from_texel.matrix2.y_axis.x == 0.0)
+            .then(|| {
+                [
+                    (from_texel.matrix2.x_axis.x / k) as f32,
+                    ((from_texel.translation.x - self.rect.x0) / k) as f32,
+                    (from_texel.matrix2.y_axis.y / k) as f32,
+                    ((from_texel.translation.y - self.rect.y0) / k) as f32,
+                ]
+            });
         // Casters are counted after packing (missing images are skipped).
         let header = out.len();
-        out.push([mat.metal / 100.0, 0.0, 0.0, 0.0]);
-        for l in self.lights.iter() {
+        // w: Accepts Shadows Only (the layer shows only the shadows on it).
+        let shadows_only = f32::from(u8::from(mat.accepts_shadows == ShadowMode::Only));
+        out.push([mat.metal / 100.0, 0.0, 0.0, shadows_only]);
+        for (li, l) in self.lights.iter().enumerate() {
+            let slot = map
+                .and_then(|_| slots.iter().position(|&s| s == li))
+                .map_or(-1.0, |s| s as f32);
             let kind = match l.kind {
                 LightKind::Ambient | LightKind::Environment => 0.0,
                 LightKind::Parallel => 1.0,
@@ -232,18 +381,24 @@ impl Lighting {
                 outer.cos() as f32,
                 inner.cos() as f32,
                 l.falloff_distance,
-                0.0,
+                map_h as f32,
             ]);
-            let darkness = if l.casts_shadows && !self.casters.is_empty() {
-                l.shadow_darkness.clamp(0.0, 100.0) / 100.0
-            } else {
-                0.0
-            };
-            out.push([darkness, l.shadow_diffusion.max(0.0), 0.0, 0.0]);
+            let darkness =
+                if l.casts_shadows && !(self.casters.is_empty() && self.models.is_empty()) {
+                    l.shadow_darkness.clamp(0.0, 100.0) / 100.0
+                } else {
+                    0.0
+                };
+            // z: the light's shadow map slot (−1: test the casters), w: the
+            // slot width in texels (the height is in the previous row's w).
+            out.push([darkness, l.shadow_diffusion.max(0.0), slot, map_w as f32]);
         }
         let mut count = 0.0f32;
         let block = (out.len() as u32 - first) as f32;
-        for c in self.casters.iter() {
+        let to_texel = from_texel.inverse();
+        let mut footprints: Vec<Vec<[f32; 4]>> = Vec::with_capacity(self.casters.len());
+        let casters: &[ShadowCaster] = if map.is_some() { &[] } else { &self.casters };
+        for c in casters {
             let (color, kind, map) = match c.pixels {
                 CasterPixels::Solid(color) => (color, 0.0, [[0.0; 4]; 2]),
                 CasterPixels::Image(id) => match atlas(id) {
@@ -281,11 +436,110 @@ impl Lighting {
                 px_per_world as f32,
                 kind,
             ]);
+            let [r, g, b] = c.shadow_color;
+            out.push([r, g, b, 0.0]);
+            // Per light: the footprint in input texels (the shader skips the
+            // caster outside it).
+            let mut feet = Vec::with_capacity(self.lights.len());
+            for i in 0..self.lights.len() {
+                let bounds = match c.footprints.get(i) {
+                    None => [f32::MIN, f32::MIN, f32::MAX, f32::MAX],
+                    Some(r) if r.is_empty() => [1.0, 1.0, 0.0, 0.0],
+                    Some(r) => {
+                        let pts = r.corners().map(|p| to_texel.transform_point2(p));
+                        let b = crate::three_d::points_bounds(&pts);
+                        [b.x0 as f32, b.y0 as f32, b.x1 as f32, b.y1 as f32]
+                    }
+                };
+                out.push(bounds);
+                feet.push(bounds);
+            }
+            footprints.push(feet);
             count += 1.0;
         }
         out[header][1] = count;
         out[header][2] = block;
+        if let Some(xf) = map {
+            // In the grid header's place: input texel → slot texel
+            // (`x · [0] + [1]`, `y · [2] + [3]`); no masks are read.
+            out.push(xf);
+            out.extend(std::iter::repeat_n(
+                [0.0; 4],
+                SHADOW_TILES * SHADOW_TILES * self.lights.len(),
+            ));
+        } else {
+            self.pack_tiles(&to_texel, &footprints, out);
+        }
+        // Reflections (`reflection_levels`: the picture's mip levels, 0
+        // while it is missing): rows of comp → picture directions with the
+        // levels, the encode flag, intensity; the light's colour with the
+        // sharpness. Its offset goes in the first row's w, the rolloff in the
+        // second's.
+        if let Some(r) = self.reflection.filter(|_| reflection_levels > 0) {
+            let at = out.len() - first as usize;
+            out[first as usize][3] = at as f32;
+            out[first as usize + 1][3] = r.rolloff;
+            let rows = r.environment.rotation;
+            let row = |i: usize, w: f32| {
+                let v = rows.row(i);
+                [v.x as f32, v.y as f32, v.z as f32, w]
+            };
+            out.push(row(0, reflection_levels as f32));
+            out.push(row(1, f32::from(u8::from(!r.linear))));
+            out.push(row(2, r.intensity));
+            let [cr, cg, cb] = r.environment.tint;
+            out.push([cr, cg, cb, r.sharpness]);
+        }
         first
+    }
+
+    /// The shadow grid after the casters: a header `(x0, y0, tiles / width,
+    /// tiles / height)` in input texels (`z = 0`: no grid, every caster is
+    /// tested), then per light and tile (row by row) a 128-bit mask of the
+    /// casters whose footprint reaches the tile.
+    fn pack_tiles(
+        &self,
+        to_texel: &DAffine2,
+        footprints: &[Vec<[f32; 4]>],
+        out: &mut Vec<[f32; 4]>,
+    ) {
+        let pts = self.rect.corners().map(|p| to_texel.transform_point2(p));
+        let g = crate::three_d::points_bounds(&pts);
+        let (w, h) = (g.x1 - g.x0, g.y1 - g.y0);
+        if footprints.len() > SHADOW_TILE_CASTERS || w <= 0.0 || h <= 0.0 {
+            out.push([0.0; 4]);
+            return;
+        }
+        let n = SHADOW_TILES as f64;
+        out.push([g.x0 as f32, g.y0 as f32, (n / w) as f32, (n / h) as f32]);
+        for li in 0..self.lights.len() {
+            for ty in 0..SHADOW_TILES {
+                for tx in 0..SHADOW_TILES {
+                    let x0 = g.x0 + w * tx as f64 / n;
+                    let y0 = g.y0 + h * ty as f64 / n;
+                    let (x1, y1) = (x0 + w / n, y0 + h / n);
+                    let mut mask = [0u32; 4];
+                    for (ci, feet) in footprints.iter().enumerate() {
+                        let f = feet[li];
+                        let f = [
+                            f64::from(f[0]),
+                            f64::from(f[1]),
+                            f64::from(f[2]),
+                            f64::from(f[3]),
+                        ];
+                        // The outer tiles reach past the grid (pixels at its edge).
+                        let inside_x =
+                            (tx == 0 || f[2] >= x0) && (tx == SHADOW_TILES - 1 || f[0] <= x1);
+                        let inside_y =
+                            (ty == 0 || f[3] >= y0) && (ty == SHADOW_TILES - 1 || f[1] <= y1);
+                        if f[0] <= f[2] && inside_x && inside_y {
+                            mask[ci / 32] |= 1 << (ci % 32);
+                        }
+                    }
+                    out.push(mask.map(f32::from_bits));
+                }
+            }
+        }
     }
 }
 
@@ -439,7 +693,10 @@ fn shadow(point: DVec3, l: &Light, casters: &[ShadowCaster], pixel: f64) -> DVec
             f64::from(color[1]),
             f64::from(color[2]),
         );
-        f *= DVec3::ONE - darkness * a * (DVec3::ONE - tr * col);
+        let [r, g, b] = c.shadow_color.map(f64::from);
+        // What passes: the transmitted colour, else the shadow colour.
+        let pass = tr * col + (1.0 - tr) * DVec3::new(r, g, b);
+        f *= DVec3::ONE - darkness * a * (DVec3::ONE - pass);
     }
     f
 }
@@ -492,6 +749,19 @@ pub struct Material {
     pub specular_shininess: f32,
     /// Metal in percent (AE default 100).
     pub metal: f32,
+    /// Advanced 3D: Transparency in percent (default 0): the layer lets what
+    /// is behind it through.
+    pub transparency: f32,
+    /// Advanced 3D: Transparency Rolloff in percent (default 0): less
+    /// transparency where the layer is seen at a glancing angle.
+    pub transparency_rolloff: f32,
+    /// Advanced 3D: Shadow Color (straight RGB, default black).
+    pub shadow_color: [f32; 3],
+    /// Advanced 3D: Reflection Intensity, Sharpness, Rolloff in percent
+    /// (defaults 0, 100, 0).
+    pub reflection_intensity: f32,
+    pub reflection_sharpness: f32,
+    pub reflection_rolloff: f32,
 }
 
 impl Default for Material {
@@ -506,6 +776,12 @@ impl Default for Material {
             specular_intensity: 50.0,
             specular_shininess: 5.0,
             metal: 100.0,
+            transparency: 0.0,
+            transparency_rolloff: 0.0,
+            shadow_color: [0.0; 3],
+            reflection_intensity: 0.0,
+            reflection_sharpness: 100.0,
+            reflection_rolloff: 0.0,
         }
     }
 }
@@ -530,6 +806,7 @@ mod tests {
             shadow_darkness: 100.0,
             shadow_diffusion: 0.0,
             scope_below: None,
+            environment: None,
         }
     }
 

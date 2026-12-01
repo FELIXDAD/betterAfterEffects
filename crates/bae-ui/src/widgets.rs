@@ -33,6 +33,7 @@ pub struct HotNumber<'a> {
     /// Accessibility name (the property, e.g. "Position X").
     label: &'a str,
     tint: Color32,
+    mixed: bool,
     /// Custom text for a value (a timecode …) and the parser of typed text.
     display: Option<&'a dyn Fn(f64) -> String>,
     parse: Option<ParseText<'a>>,
@@ -50,9 +51,16 @@ impl<'a> HotNumber<'a> {
             font: theme::body(),
             label: "",
             tint: color::ACCENT,
+            mixed: false,
             display: None,
             parse: None,
         }
+    }
+
+    /// Leave the field blank until the user chooses a common value.
+    pub fn mixed(mut self, mixed: bool) -> Self {
+        self.mixed = mixed;
+        self
     }
 
     /// Show values as `display` gives them (a timecode for a time) and read
@@ -180,7 +188,11 @@ impl Widget for HotNumber<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let id = ui.next_auto_id();
         let mut state: HotState = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-        let text = self.format(*self.value);
+        let text = if self.mixed {
+            String::new()
+        } else {
+            self.format(*self.value)
+        };
         let height = ui.spacing().interact_size.y;
         register_hot(ui, id);
         // Tabbed into from the previous (or next) value.
@@ -303,7 +315,7 @@ impl Widget for HotNumber<'_> {
             } else if enter || tab.is_some() || resp.lost_focus() {
                 if let Some(v) = self.parse.map_or_else(|| eval(&buf), |p| p(&buf)) {
                     let v = v.clamp(*self.range.start(), *self.range.end());
-                    if v != *self.value {
+                    if v != *self.value || self.mixed {
                         *self.value = v;
                         resp.mark_changed();
                     }
@@ -326,7 +338,7 @@ impl Widget for HotNumber<'_> {
         let layout = |tint: Color32| {
             let mut job = LayoutJob::default();
             job.append(&text, 0.0, TextFormat::simple(self.font.clone(), tint));
-            if !self.suffix.is_empty() {
+            if !self.suffix.is_empty() && !self.mixed {
                 job.append(
                     self.suffix,
                     0.0,
@@ -340,7 +352,7 @@ impl Widget for HotNumber<'_> {
             .width
             .unwrap_or(0.0)
             .max(galley.size().x + 3.0)
-            .max(8.0);
+            .max(if self.mixed { 32.0 } else { 8.0 });
         let (rect, mut resp) = ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
         let spoken = format!("{text}{}", self.suffix);
         resp = resp.labeled_value(egui::WidgetType::DragValue, self.label, &spoken);
@@ -365,7 +377,7 @@ impl Widget for HotNumber<'_> {
             state.carry = raw - applied;
             if applied != 0.0 {
                 let v = (*self.value + applied).clamp(*self.range.start(), *self.range.end());
-                if v != *self.value {
+                if v != *self.value || self.mixed {
                     *self.value = v;
                     resp.mark_changed();
                 }
@@ -649,6 +661,72 @@ pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> Response {
     resp
 }
 
+/// On/off switch with a label (AE 26's Preferences > Appearance >
+/// Accessibility Color Contrast): a gray track with the knob on the left when
+/// off, a blue track with the knob on the right when on.
+pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), theme::body(), color::TEXT);
+    let track = vec2(22.0, 12.0);
+    let gap = 10.0;
+    let size = vec2(
+        track.x + gap + galley.size().x,
+        ui.spacing().interact_size.y,
+    );
+    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
+    if resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    let resp = resp.labeled_toggle(egui::WidgetType::Checkbox, label, *on);
+    if ui.is_rect_visible(rect) {
+        let t = ui.ctx().animate_bool_responsive(resp.id, *on);
+        let p = ui.painter();
+        let track = Rect::from_min_size(pos2(rect.left(), rect.center().y - track.y / 2.0), track);
+        let fill = theme::lerp(color::BUTTON_ON, color::TOOL_SELECTED, t);
+        p.rect_filled(track, track.height() / 2.0, fill);
+        let r = track.height() / 2.0 - 2.0;
+        let x = egui::lerp(track.left() + r + 2.0..=track.right() - r - 2.0, t);
+        let fg = if resp.hovered() {
+            color::TEXT_STRONG
+        } else {
+            color::TEXT
+        };
+        p.circle_filled(pos2(x, track.center().y), r, fg);
+        p.galley_with_override_text_color(
+            pos2(track.right() + gap, rect.center().y - galley.size().y / 2.0),
+            galley,
+            fg,
+        );
+    }
+    resp
+}
+
+/// AE 26's dropdown well (Accessibility Color Contrast off): #0e0e0e with a
+/// 1 pt #303030 border (#8d8d8d with the contrast on), its value and chevron in
+/// body text color. Paints the well; returns the color for the value and the
+/// chevron. Every dropdown-like field draws through this.
+pub fn field_frame(p: &egui::Painter, rect: Rect, hovered: bool, enabled: bool) -> Color32 {
+    let fill = if hovered && enabled {
+        color::FIELD_HOVER
+    } else {
+        color::FIELD
+    };
+    p.rect_filled(rect, 3.0, fill);
+    p.rect_stroke(
+        rect,
+        3.0,
+        Stroke::new(1.0, theme::field_border()),
+        egui::StrokeKind::Inside,
+    );
+    match (enabled, hovered) {
+        (false, _) => color::TEXT_DISABLED,
+        (true, true) => color::TEXT_STRONG,
+        (true, false) => color::TEXT,
+    }
+}
+
 /// Dark rounded field with a chevron, opening a list of choices.
 pub fn dropdown(
     ui: &mut Ui,
@@ -657,36 +735,51 @@ pub fn dropdown(
     items: &[&str],
     width: f32,
 ) -> Response {
+    dropdown_with_source(ui, id_salt, selected, items, width, |_| None)
+}
+
+/// A dropdown whose selected value and popup rows can carry their data source.
+pub(crate) fn dropdown_with_source(
+    ui: &mut Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    selected: &mut usize,
+    items: &[&str],
+    width: f32,
+    source: impl Fn(usize) -> Option<&'static str>,
+) -> Response {
     let (rect, mut resp) = ui.allocate_exact_size(vec2(width, 17.0), Sense::click());
     let current = items.get(*selected).copied().unwrap_or("");
     resp = resp.labeled_value(egui::WidgetType::ComboBox, current, current);
+    if let Some(class) = source(*selected) {
+        crate::a11y::value_source(&resp, class);
+    }
     let id = ui.id().with(id_salt);
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        let bg = if resp.hovered() {
-            color::FIELD_HOVER
-        } else {
-            color::DROPDOWN
-        };
-        p.rect_filled(rect, 3.0, bg);
+        let ink = field_frame(p, rect, resp.hovered(), ui.is_enabled());
         let text = items.get(*selected).copied().unwrap_or("");
-        p.text(
-            pos2(rect.left() + 7.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            text,
-            theme::body(),
-            color::TEXT_STRONG,
-        );
+        p.with_clip_rect(rect.shrink2(vec2(2.0, 0.0)).with_max_x(rect.right() - 20.0))
+            .text(
+                pos2(rect.left() + 7.0, rect.center().y),
+                Align2::LEFT_CENTER,
+                text,
+                theme::body(),
+                ink,
+            );
         let chev = Rect::from_center_size(
             pos2(rect.right() - 11.0, rect.center().y),
             Vec2::splat(14.0),
         );
-        icons::paint(p, chev, Icon::ChevronDown, color::TEXT_STRONG);
+        icons::paint(p, chev, Icon::ChevronDown, ink);
     }
     let mut picked = None;
     egui::Popup::menu(&resp).id(id).width(width).show(|ui| {
         for (i, item) in items.iter().enumerate() {
-            if ui.selectable_label(i == *selected, *item).clicked() {
+            let response = ui.selectable_label(i == *selected, *item);
+            if let Some(class) = source(i) {
+                crate::a11y::value_source(&response, class);
+            }
+            if response.clicked() {
                 picked = Some(i);
             }
         }
@@ -705,11 +798,17 @@ pub fn search_field(ui: &mut Ui, text: &mut String, width: f32) -> Response {
     let height = 20.0;
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let p = ui.painter();
-    p.rect_filled(rect, 4.0, color::FIELD);
+    // Accessibility Color Contrast: a black well with a bright border (AE 26).
+    let fill = if theme::accessible_contrast() {
+        Color32::BLACK
+    } else {
+        color::FIELD
+    };
+    p.rect_filled(rect, 4.0, fill);
     p.rect_stroke(
         rect,
         4.0,
-        Stroke::new(1.0, color::FIELD_BORDER),
+        Stroke::new(1.0, theme::field_border()),
         egui::StrokeKind::Inside,
     );
     let glass =
@@ -855,7 +954,16 @@ pub fn workspace_bar(
                 pos2(x + text_w + GAP + MENU_W / 2.0, rect.top() + BASELINE - 4.0),
                 Vec2::splat(16.0),
             );
-            icons::paint(ui.painter(), mr, Icon::Menu, tc);
+            // AE's thin menu glyph: three 8 × 1 pt lines 3 pt apart.
+            let lx = (mr.center().x - MENU_W / 2.0).round();
+            let ly = (mr.center().y - 0.5).round();
+            for dy in [-3.0, 0.0, 3.0] {
+                ui.painter().rect_filled(
+                    Rect::from_min_size(pos2(lx, ly + dy), Vec2::new(MENU_W, 1.0)),
+                    0.0,
+                    tc,
+                );
+            }
             let ul = Rect::from_min_max(
                 pos2(x - 1.0, rect.top() + 30.5),
                 pos2(x + text_w + GAP + MENU_W, rect.top() + 32.5),

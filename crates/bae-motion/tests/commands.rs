@@ -380,6 +380,31 @@ fn parenting_keeps_the_layer_in_place() {
         json!({"layers": [child], "parent": parent, "keep_transform": false}),
     );
     assert!((fx.world_pos(&comp, &child) - before).length() > 1.0);
+    // Shift: onto the parent (its anchor point, on screen where the parent is).
+    fx.run(
+        "layer.set_parent",
+        json!({"layers": [child], "parent": null, "keep_transform": false}),
+    );
+    fx.run(
+        "layer.set_parent",
+        json!({"layers": [child], "parent": parent, "move_to_parent": true}),
+    );
+    let at = fx.world_pos(&comp, &child);
+    let p = fx.world_pos(&comp, &parent);
+    let anchor = match fx.value(&parent, "transform:anchor_point") {
+        Some(Value::Vec3(a)) => DVec3::from_array(a),
+        _ => DVec3::ZERO,
+    };
+    let e = bae_anim::evaluate_comp(&fx.stage, &comp, Time::ZERO).unwrap();
+    let parent_anchor = e
+        .layer(&parent)
+        .unwrap()
+        .world_matrix
+        .transform_point3(anchor);
+    assert!(
+        (at - parent_anchor).length() < 1e-6,
+        "{at} vs {parent_anchor} ({p})"
+    );
 }
 
 #[test]
@@ -1551,6 +1576,27 @@ fn precompose_adjusts_the_duration_to_the_layers() {
 }
 
 #[test]
+fn replace_a_shared_solid_with_one_precomp_preserves_both_layer_instances() {
+    let mut fx = Fx::new();
+    let (a, b) = (fx.comp(), fx.comp());
+    let first = fx.layer(&a, "solid", json!({"name":"Red","size":[40,30]}));
+    let source = bae_motion::solid::layer_solid(&fx.stage, &first).unwrap();
+    let second = fx.layer(&b, "solid", json!({"name":"Credit","source":source}));
+    let out = fx.run("item.replace_with_precomp", json!({"item":source}));
+    let wrapper = p(out["comp"].as_str().unwrap());
+    for l in [&first, &second] {
+        assert_eq!(query::precomp_source(&fx.stage, l).as_ref(), Some(&wrapper));
+    }
+    assert_eq!(query::display_name_of(&fx.stage, &second), "Credit");
+    let inside = query::comp_layers(&fx.stage, &wrapper);
+    assert_eq!(inside.len(), 1);
+    assert_eq!(
+        bae_motion::solid::layer_solid(&fx.stage, &inside[0]),
+        Some(source)
+    );
+}
+
+#[test]
 fn precompose_leaving_the_attributes_on_the_layer() {
     let mut fx = Fx::new();
     let comp = fx.comp();
@@ -1690,6 +1736,40 @@ fn import_creates_footage_items_in_one_step() {
         .is_err()
     );
     assert!(fx.try_run("item.import", json!({"files": []})).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Files dropped on the Composition or Timeline panel (AE): imported and added
+/// to the comp as layers, the first on top, in the same undo step.
+#[test]
+fn import_into_a_comp_adds_layers_in_the_same_step() {
+    let dir = std::env::temp_dir().join(format!("bae-import-comp-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (clip, music) = (dir.join("clip.png"), dir.join("music.wav"));
+    std::fs::write(&clip, b"clip").unwrap();
+    std::fs::write(&music, b"music").unwrap();
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let out = fx.run(
+        "item.import",
+        json!({"comp": comp, "files": [
+            {"path": clip},
+            {"path": music, "attrs": {
+                "has_video": {"type": "bool", "value": false},
+                "has_audio": {"type": "bool", "value": true}}},
+        ]}),
+    );
+    let layers = query::comp_layers(&fx.stage, &comp);
+    assert_eq!(out["layers"], json!(layers));
+    let kinds: Vec<_> = layers
+        .iter()
+        .map(|l| query::layer_kind(&fx.stage, l).unwrap())
+        .collect();
+    assert_eq!(kinds, ["footage", "audio"]);
+    assert_eq!(query::display_name_of(&fx.stage, &layers[0]), "clip.png");
+    fx.stage.undo(&fx.author).unwrap();
+    assert!(query::comp_layers(&fx.stage, &comp).is_empty());
+    assert!(!fx.stage.has_prim(&p(out["items"][0].as_str().unwrap())));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2119,4 +2199,292 @@ fn set_track_matte_sets_type_source_and_hides_the_matte() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn auto_key_starts_a_track_and_preserves_existing_keys() {
+    let mut f = Fx::new();
+    let comp = f.comp();
+    let layer = f.layer(&comp, "solid", json!({}));
+    for (time, value) in [(SEC, 40.0), (2 * SEC, 65.0)] {
+        f.run("attr.set_many", json!({"auto_key": true, "edits": [{
+            "path": layer, "attr": "transform:opacity", "time": time, "value": Value::Float(value)
+        }]}));
+    }
+    let spec = query::attr_spec(&f.stage, &layer, "transform:opacity").unwrap();
+    assert_eq!(spec.keyframes[&Time(SEC)].value, Value::Float(40.0));
+    assert_eq!(spec.keyframes[&Time(2 * SEC)].value, Value::Float(65.0));
+}
+
+#[test]
+fn interpret_footage_sets_alpha_rate_aspect_and_loop() {
+    let dir = std::env::temp_dir().join(format!("bae-interpret-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let clip = dir.join("clip.mov");
+    std::fs::write(&clip, b"clip").unwrap();
+    let mut fx = Fx::new();
+    let out = fx.run(
+        "item.import",
+        json!({"files": [{"path": clip, "attrs": {
+            "frame_rate": {"type": "frame_rate", "value": [24, 1]}}}]}),
+    );
+    let item = p(out["items"][0].as_str().unwrap());
+    fx.run(
+        "footage.interpret",
+        json!({"items": [item], "alpha_mode": "premultiplied", "frame_rate": 30.0,
+               "pixel_aspect": 2.0, "loop_count": 3}),
+    );
+    assert_eq!(
+        fx.value(&item, "alpha_mode"),
+        Some(Value::Enum("premultiplied".into()))
+    );
+    assert_eq!(
+        fx.value(&item, "frame_rate"),
+        Some(Value::FrameRate(FrameRate::FPS_30))
+    );
+    assert_eq!(fx.value(&item, "pixel_aspect"), Some(Value::Float(2.0)));
+    assert_eq!(fx.value(&item, "loop"), Some(Value::Int(3)));
+    // Back to the file's rate.
+    fx.run(
+        "footage.interpret",
+        json!({"items": [item], "use_file_frame_rate": true}),
+    );
+    assert_eq!(
+        fx.value(&item, "frame_rate"),
+        Some(Value::FrameRate(FrameRate::FPS_24))
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn exponential_scale_and_sequence_layers() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let a = fx.layer(&comp, "solid", json!({}));
+    let scale = "transform:scale";
+    let vec3 = |v: f64| json!({"type": "vec3", "value": [v, v, 100.0]});
+    fx.run(
+        "attr.set_animated",
+        json!({"path": a, "attr": scale, "animated": true, "time": 0}),
+    );
+    fx.run(
+        "attr.set_at",
+        json!({"path": a, "attr": scale, "time": 0, "value": vec3(100.0)}),
+    );
+    fx.run(
+        "attr.set_at",
+        json!({"path": a, "attr": scale, "time": SEC, "value": vec3(400.0)}),
+    );
+    // Exponential Scale: a key per frame, 100 → 400 doubling each half.
+    let out = fx.run(
+        "key.exponential_scale",
+        json!({"keys": [key(&a, scale, SEC), key(&a, scale, 0)]}),
+    );
+    assert_eq!(out["keys"].as_array().unwrap().len(), 31);
+    assert_eq!(fx.keys(&a, scale).len(), 31);
+    let spec = query::attr_spec(&fx.stage, &a, scale).unwrap();
+    let Value::Vec3(mid) = spec.keyframes[&Time(SEC / 2)].value else {
+        panic!("vec3 scale");
+    };
+    assert!((mid[0] - 200.0).abs() < 1e-6, "{mid:?}");
+    assert!(
+        spec.keyframes
+            .values()
+            .all(|k| k.interp_in == Interpolation::Linear || k.interp_out == Interpolation::Linear)
+    );
+    // Other properties or a single key: refused.
+    assert!(
+        fx.try_run(
+            "key.exponential_scale",
+            json!({"keys": [key(&a, scale, 0)]})
+        )
+        .is_err()
+    );
+
+    // Sequence Layers: b then c follow a, overlapping by 1 s with a cross dissolve.
+    let b = fx.layer(&comp, "solid", json!({}));
+    let c = fx.layer(&comp, "solid", json!({}));
+    for l in [&a, &b, &c] {
+        fx.run(
+            "layer.trim",
+            json!({"layers": [l], "in_point": 0, "out_point": 3 * SEC}),
+        );
+    }
+    fx.run(
+        "layer.sequence",
+        json!({"layers": [a, b, c], "overlap": SEC, "transition": "cross_dissolve"}),
+    );
+    let span = |fx: &Fx, l: &PrimPath| {
+        let t = query::layer_timing(&fx.stage, l);
+        (t.in_point.0, t.out_point.0)
+    };
+    assert_eq!(span(&fx, &a), (0, 3 * SEC));
+    assert_eq!(span(&fx, &b), (2 * SEC, 5 * SEC));
+    assert_eq!(span(&fx, &c), (4 * SEC, 7 * SEC));
+    // b fades in over 2–3 s and out over 4–5 s (its keys are in layer time).
+    let opacity = "transform:opacity";
+    assert_eq!(fx.keys(&b, opacity), vec![0, SEC, 2 * SEC, 3 * SEC]);
+    let spec = query::attr_spec(&fx.stage, &b, opacity).unwrap();
+    assert_eq!(spec.keyframes[&Time(0)].value, Value::Float(0.0));
+    assert_eq!(spec.keyframes[&Time(3 * SEC)].value, Value::Float(0.0));
+    assert_eq!(spec.keyframes[&Time(SEC)].value, Value::Float(100.0));
+    // Without a transition nothing is keyed.
+    fx.run("layer.sequence", json!({"layers": [c, a], "overlap": 0}));
+    assert_eq!(span(&fx, &a), (7 * SEC, 10 * SEC));
+    assert_eq!(fx.keys(&a, opacity), vec![2 * SEC, 3 * SEC]);
+}
+
+#[test]
+fn crop_comp_resizes_and_keeps_the_kept_part_in_place() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({}));
+    let world = fx.world_pos(&comp, &solid);
+    fx.run(
+        "comp.crop",
+        json!({"comp": comp, "rect": [100.4, 50.0, 740.0, 410.2]}),
+    );
+    let info = query::comp_info(&fx.stage, &comp).unwrap();
+    // Rounded outward: 100..740 × 50..411.
+    assert_eq!((info.width, info.height), (640, 361));
+    let moved = fx.world_pos(&comp, &solid);
+    assert!((moved.x - (world.x - 100.0)).abs() < 1e-6, "{moved:?}");
+    assert!((moved.y - (world.y - 50.0)).abs() < 1e-6, "{moved:?}");
+    assert!(
+        fx.try_run(
+            "comp.crop",
+            json!({"comp": comp, "rect": [10.0, 0.0, 10.0, 10.0]})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn remove_unused_consolidate_and_reduce_project() {
+    let dir = std::env::temp_dir().join(format!("bae-cleanup-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let clip = dir.join("clip.mov");
+    std::fs::write(&clip, b"clip").unwrap();
+    let other = dir.join("other.mov");
+    std::fs::write(&other, b"other").unwrap();
+    let mut fx = Fx::new();
+    let import = |fx: &mut Fx, path: &std::path::Path| {
+        let out = fx.run("item.import", json!({"files": [{"path": path}]}));
+        p(out["items"][0].as_str().unwrap())
+    };
+    // The same file twice, another file, and a comp using them.
+    let a = import(&mut fx, &clip);
+    let b = import(&mut fx, &clip);
+    let c = import(&mut fx, &other);
+    let main = fx.comp();
+    let la = fx.layer(&main, "footage", json!({"source": a}));
+    let lb = fx.layer(&main, "footage", json!({"source": b}));
+    let out = fx.run("item.consolidate", json!({}));
+    assert_eq!(out["removed"], 1);
+    let src = |fx: &Fx, l: &PrimPath| fx.value(l, "source");
+    assert_eq!(src(&fx, &la), Some(Value::PrimRef(a.clone())));
+    assert_eq!(src(&fx, &lb), Some(Value::PrimRef(a.clone())));
+    assert!(!fx.stage.has_prim(&b));
+    // `other.mov` is used by no layer.
+    let out = fx.run("item.remove_unused", json!({}));
+    assert_eq!(out["removed"], 1);
+    assert!(!fx.stage.has_prim(&c) && fx.stage.has_prim(&a));
+    // Reduce to another comp: the main comp and its footage go.
+    let side = fx.comp();
+    let out = fx.run("item.reduce", json!({"items": [side]}));
+    assert_eq!(out["removed"], 2);
+    assert!(fx.stage.has_prim(&side) && !fx.stage.has_prim(&main) && !fx.stage.has_prim(&a));
+    assert!(fx.try_run("item.reduce", json!({"items": []})).is_err());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn locked_markers_cannot_be_moved_edited_or_deleted() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let layer = fx.layer(&comp, "solid", json!({}));
+    let m = p(
+        fx.run("marker.add", json!({"owner": layer, "time": SEC}))["path"]
+            .as_str()
+            .unwrap(),
+    );
+    fx.run("marker.lock", json!({"owners": [layer], "locked": true}));
+    assert!(bae_motion::markers::markers_locked(&fx.stage, &layer));
+    assert!(
+        fx.try_run("marker.move", json!({"markers": [m], "delta": SEC}))
+            .is_err()
+    );
+    assert!(
+        fx.try_run("marker.edit", json!({"path": m, "comment": "x"}))
+            .is_err()
+    );
+    assert!(
+        fx.try_run("marker.delete", json!({"markers": [m]}))
+            .is_err()
+    );
+    // Adding stays possible; the comp's own markers are separate.
+    fx.run("marker.add", json!({"owner": layer, "time": 2 * SEC}));
+    fx.run("marker.add", json!({"owner": comp, "time": SEC}));
+    fx.run("marker.lock", json!({"owners": [layer], "locked": false}));
+    fx.run("marker.move", json!({"markers": [m], "delta": SEC}));
+    assert_eq!(
+        bae_motion::markers::marker_time(&fx.stage, &m),
+        Time(2 * SEC)
+    );
+}
+
+#[test]
+fn new_item_replaces_footage_and_keeps_its_layers() {
+    let dir = std::env::temp_dir().join(format!("bae-replace-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let clip = dir.join("clip.mov");
+    std::fs::write(&clip, b"clip").unwrap();
+    let mut fx = Fx::new();
+    let out = fx.run("item.import", json!({"files": [{"path": clip}]}));
+    let old = p(out["items"][0].as_str().unwrap());
+    let comp = fx.comp();
+    let layer = fx.layer(&comp, "footage", json!({"source": old}));
+    let out = fx.run(
+        "item.new",
+        json!({"kind": "solid", "name": "Backdrop", "width": 640, "height": 360,
+               "color": [1.0, 0.0, 0.0, 1.0], "replace": old}),
+    );
+    let new = p(out["item"].as_str().unwrap());
+    assert!(!fx.stage.has_prim(&old));
+    assert_eq!(new.parent(), old.parent(), "in the replaced item's folder");
+    assert_eq!(fx.value(&layer, "source"), Some(Value::PrimRef(new)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn set_proxy_toggle_and_remove() {
+    let dir = std::env::temp_dir().join(format!("bae-proxy-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let clip = dir.join("clip.mov");
+    let small = dir.join("clip_proxy.mov");
+    std::fs::write(&clip, b"clip").unwrap();
+    std::fs::write(&small, b"proxy").unwrap();
+    let mut fx = Fx::new();
+    let out = fx.run("item.import", json!({"files": [{"path": clip}]}));
+    let item = p(out["items"][0].as_str().unwrap());
+    fx.run(
+        "item.set_proxy",
+        json!({"items": [item], "file": {"path": small, "attrs": {
+            "width": {"type": "int", "value": 960}, "height": {"type": "int", "value": 540}}}}),
+    );
+    let proxy = bae_motion::proxy::proxy_of(&fx.stage, &item).expect("a proxy");
+    assert!(bae_motion::proxy::proxy_enabled(&fx.stage, &item));
+    assert_eq!(fx.value(&proxy, "width"), Some(Value::Int(960)));
+    // The Project panel's square toggles it.
+    fx.run("item.set_proxy_enabled", json!({"items": [item]}));
+    assert!(!bae_motion::proxy::proxy_enabled(&fx.stage, &item));
+    // Remove Unused Footage leaves proxies alone (they are not items).
+    let comp = fx.comp();
+    fx.layer(&comp, "footage", json!({"source": item}));
+    fx.run("item.remove_unused", json!({}));
+    assert!(fx.stage.has_prim(&proxy));
+    // Set Proxy ▸ None.
+    fx.run("item.set_proxy", json!({"items": [item]}));
+    assert!(bae_motion::proxy::proxy_of(&fx.stage, &item).is_none());
+    let _ = std::fs::remove_dir_all(dir);
 }

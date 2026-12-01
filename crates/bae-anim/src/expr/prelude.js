@@ -3,8 +3,7 @@
 // Host functions (implemented in Rust, see expr/mod.rs) live on `__h`:
 //   __h.prop(c, l, prim, attr, t, pre) -> number[]   property value at comp time t
 //   __h.vel(c, l, prim, attr, t, pre) -> number[]    AE velocity (see velocityAtTime)
-//   __h.keys(c, l, prim, attr) -> number[]           [t0, v0..., t1, v1..., ...] (comp time)
-//   __h.dims(c, l, prim, attr) -> number             value dimensions
+//   __h.keys(c, l, prim, attr) -> {time, value}[]   in composition-time order
 //   __h.layerIndex(c, nameOrIndex) -> number         0-based layer index or -1
 //   __h.layerInfo(c, l) -> object                    name, inPoint, outPoint, ...
 //   __h.compInfo(c) -> object                        name, width, height, ...
@@ -399,16 +398,12 @@ Property.prototype = {
   get speed() { return this.speedAtTime(__now); },
   get numKeys() { return this.__keys().length; },
   __keys: function () {
-    var raw = __h.keys(this.__c, this.__l, this.__p, this.__a), d = __h.dims(this.__c, this.__l, this.__p, this.__a);
-    var out = [];
-    for (var i = 0; i + d < raw.length; i += d + 1) {
-      out.push({ time: raw[i], value: d === 1 ? raw[i + 1] : raw.slice(i + 1, i + 1 + d) });
-    }
-    return out;
+    return __h.keys(this.__c, this.__l, this.__p, this.__a);
   },
   key: function (i) {
+    i = __val(i);
     var ks = this.__keys();
-    if (i < 1 || i > ks.length) throw new Error("Key index " + i + " out of range");
+    if (!Number.isInteger(i) || i < 1 || i > ks.length) throw new Error("Key index " + i + " out of range");
     var k = ks[i - 1];
     k.index = i;
     return k;
@@ -458,14 +453,16 @@ Property.prototype = {
     var ks = this.__keys(), t = __now;
     if (ks.length < 2) return this.__pre(t);
     var first, last;
+    var bounds = duration === 0 ? __h.layerInfo(this.__c, this.__l) : null;
+    if (["cycle", "pingpong", "offset", "continue"].indexOf(type) < 0) throw new Error("Unknown loop type " + type);
     if (out) {
       last = ks[ks.length - 1].time;
-      first = duration !== undefined && duration > 0 ? last - duration
+      first = bounds ? Math.min(bounds.inPoint, bounds.outPoint) : duration > 0 ? last - duration
         : ks[numKeyframes > 0 && numKeyframes < ks.length ? ks.length - 1 - numKeyframes : 0].time;
       if (t <= last) return this.__pre(t);
     } else {
       first = ks[0].time;
-      last = duration !== undefined && duration > 0 ? first + duration
+      last = bounds ? Math.max(bounds.inPoint, bounds.outPoint) : duration > 0 ? first + duration
         : ks[numKeyframes > 0 && numKeyframes < ks.length ? numKeyframes : ks.length - 1].time;
       if (t >= first) return this.__pre(t);
     }
@@ -500,7 +497,7 @@ Property.prototype = {
   loopIn: function (type, numKeyframes) { return this.__loop(false, type, numKeyframes || 0); },
   loopOutDuration: function (type, duration) { return this.__loop(true, type, 0, duration || 0); },
   loopInDuration: function (type, duration) { return this.__loop(false, type, 0, duration || 0); },
-  get propertyIndex() { return 1; },
+  get propertyIndex() { return this.__chain().index; },
 };
 // ---- property names and groups (AE: thisProperty.name, propertyGroup(n)) ----
 Property.prototype.__chain = function () {
@@ -512,20 +509,21 @@ Object.defineProperty(Property.prototype, "active", { get: function () { return 
 Object.defineProperty(Property.prototype, "enabled", { get: function () { return true; } });
 Property.prototype.propertyGroup = function (countUp) {
   var n = countUp === undefined ? 1 : countUp;
+  if (n === 0) return this;
   var g = this.__chain().groups[n - 1];
   if (!g) throw new Error("Property group " + n + " is out of range");
   var c = this.__c, l = this.__l, layer = new Layer(c, l);
   switch (g.kind) {
     case "layer": return layer;
     case "transform": var t = layer.transform; t.name = g.name; return t;
-    case "mask": var m = layer.mask(g.name); m.name = g.name; return m;
-    case "effect": var e = layer.effect(g.name); if (!e.name) e.name = g.name; return e;
+    case "mask": var m = layer.mask(g.index); m.name = g.name; m.propertyIndex = g.index; return m;
+    case "effect": return layer.effect(g.index);
     case "cameraOption": return layer.cameraOption;
     case "lightOption": return layer.lightOption;
     case "materialOption": return layer.materialOption;
     case "shape":
       if (typeof __ShapeItem === "function") {
-        return new __ShapeItem(c, l, { path: g.path, type: g.type, op: g.op, name: g.name });
+        return new __ShapeItem(c, l, { path: g.path, type: g.type, op: g.op, name: g.name, index: g.index });
       }
       return { name: g.name };
     default: return { name: g.name };
@@ -542,7 +540,7 @@ function __content(c, l, parent, which) {
 }
 function __ShapeItem(c, l, info) {
   this.__c = c; this.__l = l; this.__p = info.path; this.__t = info.type; this.__o = info.op;
-  this.name = info.name;
+  this.name = info.name; this.propertyIndex = info.index;
 }
 __ShapeItem.prototype = {
   content: function (which) { return __content(this.__c, this.__l, this.__p, which); },
@@ -658,12 +656,17 @@ function TextStyle(fields, changes, edits, index) {
   this.__index = index;
 }
 TextStyle.prototype = {
+  setLineOrientation(orientation) {
+    var c = Object.assign({}, this.__c, {lineOrientation: orientation});
+    return new TextStyle(this.__f, c, this.__edits.concat([{lineOrientation: orientation}]), this.__index);
+  },
   get horizontalScale() { return "horizontalScale" in this.__c ? this.__c.horizontalScale : 100; },
   get verticalScale() { return "verticalScale" in this.__c ? this.__c.verticalScale : 100; },
 };
 [
   ["font", "font"], ["fontSize", "fontSize"], ["fillColor", "fillColor"], ["strokeColor", "strokeColor"],
   ["strokeWidth", "strokeWidth"], ["tracking", "tracking"], ["leading", "leading"], ["autoLeading", "autoLeading"],
+  ["lineOrientation", "lineOrientation"], ["baselineDirection", "baselineDirection"],
   ["baselineOption", "baselineOption"], ["baselineShift", "baselineShift"], ["isFauxBold", "fauxBold"], ["isFauxItalic", "fauxItalic"],
   ["isAllCaps", "allCaps"], ["isSmallCaps", "smallCaps"], ["applyFill", "applyFill"], ["applyStroke", "applyStroke"],
 ].forEach(function (p) {
@@ -674,6 +677,7 @@ TextStyle.prototype = {
 [
   ["setText", "text"], ["setFont", "font"], ["setFontSize", "fontSize"], ["setFillColor", "fillColor"],
   ["setStrokeColor", "strokeColor"], ["setStrokeWidth", "strokeWidth"], ["setTracking", "tracking"],
+  ["setBaselineDirection", "baselineDirection"],
   ["setLeading", "leading"], ["setAutoLeading", "autoLeading"], ["setBaselineOption", "baselineOption"], ["setBaselineShift", "baselineShift"],
   ["setFauxBold", "fauxBold"], ["setFauxItalic", "fauxItalic"], ["setAllCaps", "allCaps"],
   ["setSmallCaps", "smallCaps"], ["setApplyFill", "applyFill"], ["setApplyStroke", "applyStroke"],
@@ -711,7 +715,25 @@ var __TRANSFORM = {
   yPosition: "transform:position_y", zPosition: "transform:position_z",
 };
 // The layer's own properties use the empty prim path (the host resolves it).
+var __transformLabels = {
+  "Anchor Point":"anchorPoint", "锚点":"anchorPoint", Position:"position", "位置":"position",
+  "X Position":"xPosition", "X 位置":"xPosition", "Y Position":"yPosition", "Y 位置":"yPosition",
+  "Z Position":"zPosition", "Z 位置":"zPosition", Scale:"scale", "缩放":"scale",
+  Rotation:"rotation", "旋转":"rotation", "X Rotation":"xRotation", "X 轴旋转":"xRotation",
+  "Y Rotation":"yRotation", "Y 轴旋转":"yRotation", "Z Rotation":"zRotation", "Z 轴旋转":"zRotation",
+  Orientation:"orientation", "方向":"orientation", Opacity:"opacity", "不透明度":"opacity",
+  "Point of Interest":"pointOfInterest", "目标点":"pointOfInterest",
+};
 function __Transform(layer) { this.__c = layer.__c; this.__l = layer.__l; this.__path = ""; }
+// Only a display-name lookup needs a callable transform group.
+function __namedTransform(layer) {
+  function group(name) {
+    if (!Object.prototype.hasOwnProperty.call(__transformLabels, name)) throw new Error("Unknown transform property: " + name);
+    return group[__transformLabels[name]];
+  }
+  Object.setPrototypeOf(group, new __Transform(layer));
+  return group;
+}
 Object.keys(__TRANSFORM).forEach(function (k) {
   var attr = __TRANSFORM[k];
   Object.defineProperty(__Transform.prototype, k, {
@@ -720,9 +742,17 @@ Object.keys(__TRANSFORM).forEach(function (k) {
 });
 
 function Layer(c, l) {
-  this.__c = c;
-  this.__l = l;
-  this.__i = null;
+  function layer(name) {
+    if (name === "Transform" || name === "变换") return __namedTransform(layer);
+    if (name === "Time Remap" || name === "时间重映射") return layer.timeRemap;
+    throw new Error("Unknown layer property: " + name);
+  }
+  delete layer.name; // Use the layer name getter on the prototype.
+  Object.setPrototypeOf(layer, Layer.prototype);
+  layer.__c = c;
+  layer.__l = l;
+  layer.__i = null;
+  return layer;
 }
 Layer.prototype = {
   // Layer facts are fetched on first use (most expressions need none).
@@ -775,11 +805,7 @@ Layer.prototype = {
   get rotationX() { return this.transform.xRotation; },
   get rotationY() { return this.transform.yRotation; },
   get rotationZ() { return this.transform.rotation; },
-  get cameraOption() {
-    var g = __optionGroup(this, "Camera Options", __CAMERA_OPTIONS);
-    for (var k in __CAMERA_DEFAULTS) g[k] = __CAMERA_DEFAULTS[k];
-    return g;
-  },
+  get cameraOption() { return __optionGroup(this, "Camera Options", __CAMERA_OPTIONS); },
   get lightOption() { return __optionGroup(this, "Light Options", __LIGHT_OPTIONS); },
   get materialOption() { return __optionGroup(this, "Material Options", __MATERIAL_OPTIONS); },
   get audioLevels() {
@@ -812,6 +838,8 @@ Layer.prototype = {
       return __prop(c, l, p, a);
     };
     fx.param = fx;
+    Object.defineProperty(fx, "name", { value: effect.name });
+    fx.propertyIndex = effect.index;
     fx.active = effect.active;
     return fx;
   },
@@ -819,19 +847,25 @@ Layer.prototype = {
     var p = __h.mask(this.__c, this.__l, nameOrIndex);
     if (p === null) throw new Error("Mask " + JSON.stringify(nameOrIndex) + " does not exist");
     var c = this.__c, l = this.__l;
-    return {
-      get maskPath() { return __prop(c, l, p, "path"); },
-      get maskFeather() { return __prop(c, l, p, "feather"); },
-      get maskOpacity() { return __prop(c, l, p, "opacity"); },
-      get maskExpansion() { return __prop(c, l, p, "expansion"); },
-    };
+    function mask(name) {
+      switch (name) {
+        case "Mask Path": case "蒙版路径": return mask.maskPath;
+        case "Mask Feather": case "蒙版羽化": return mask.maskFeather;
+        case "Mask Opacity": case "蒙版不透明度": return mask.maskOpacity;
+        case "Mask Expansion": case "蒙版扩展": return mask.maskExpansion;
+        default: throw new Error("Unknown mask property: " + name);
+      }
+    }
+    return Object.defineProperties(mask, {
+      name: { value: typeof nameOrIndex === "string" ? nameOrIndex : "", writable: true, configurable: true },
+      maskPath: { get: function () { return __prop(c, l, p, "path"); } },
+      maskFeather: { get: function () { return __prop(c, l, p, "feather"); } },
+      maskOpacity: { get: function () { return __prop(c, l, p, "opacity"); } },
+      maskExpansion: { get: function () { return __prop(c, l, p, "expansion"); } },
+    });
   },
   __xf: function (kind, point, t) {
-    if (t === undefined) t = __now;
-    var p = point.slice(0);
-    while (p.length < 3) p.push(0);
-    var r = __h.xform(this.__c, this.__l, t, kind, p);
-    return point.length === 2 ? [r[0], r[1]] : r;
+    return __h.xform(this.__c, this.__l, t === undefined ? __now : __val(t), kind, __val(point));
   },
   toComp: function (p, t) { return this.__xf(0, p, t); },
   fromComp: function (p, t) { return this.__xf(1, p, t); },
@@ -848,11 +882,10 @@ Layer.prototype = {
 var __CAMERA_OPTIONS = {
   zoom: "camera:zoom", depthOfField: "camera:depth_of_field", focusDistance: "camera:focus_distance",
   aperture: "camera:aperture", blurLevel: "camera:blur_level",
-};
-// Iris and highlight options are not modelled yet: AE's defaults.
-var __CAMERA_DEFAULTS = {
-  irisShape: 1, irisRotation: 0, irisRoundness: 0, irisAspectRatio: 1, irisDiffractionFringe: 0,
-  highlightGain: 0, highlightThreshold: 255, highlightSaturation: 0,
+  irisShape: "camera:iris_shape", irisRotation: "camera:iris_rotation",
+  irisRoundness: "camera:iris_roundness", irisAspectRatio: "camera:iris_aspect_ratio",
+  irisDiffractionFringe: "camera:iris_diffraction_fringe", highlightGain: "camera:highlight_gain",
+  highlightThreshold: "camera:highlight_threshold", highlightSaturation: "camera:highlight_saturation",
 };
 var __LIGHT_OPTIONS = {
   intensity: "light:intensity", color: "light:color", coneAngle: "light:cone_angle",
@@ -885,9 +918,6 @@ function __optionGroup(layer, name, options) {
   [__CAMERA_OPTIONS, __LIGHT_OPTIONS, __MATERIAL_OPTIONS].forEach(function (options) {
     for (var k in options) if (k !== "castsShadows") define(k, attrGetter(options[k]));
   });
-  Object.keys(__CAMERA_DEFAULTS).forEach(function (k) {
-    define(k, function () { return __CAMERA_DEFAULTS[k]; });
-  });
   // A light's own Casts Shadows; any other layer's Material Option.
   define("castsShadows", function () {
     return __prop(this.__c, this.__l, "", this.__info.kind === "light" ? "light:casts_shadows" : "material:casts_shadows");
@@ -911,6 +941,7 @@ MarkerProperty.prototype = {
       for (var i = 0; i < ks.length; i++) if (ks[i].comment === k) return ks[i];
       throw new Error("Marker key " + JSON.stringify(k) + " does not exist");
     }
+    k = __val(k);
     if (k < 1 || k > ks.length) throw new Error("Key index " + k + " out of range");
     return ks[k - 1];
   },

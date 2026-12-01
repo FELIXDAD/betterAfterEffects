@@ -146,6 +146,13 @@ enum GDrag {
         handle: BoxHandle,
         bounds: Rect,
         keys: Vec<KeyRef>,
+        /// The anchor point (fractions of `bounds`).
+        anchor: egui::Vec2,
+    },
+    /// The transform box's anchor point follows the pointer.
+    Anchor {
+        bounds: Rect,
+        keys: Vec<KeyRef>,
     },
     Marquee {
         origin: Pos2,
@@ -168,6 +175,9 @@ pub(crate) struct GraphEditor {
     expr_buf: Option<(PrimPath, String, String)>,
     /// The keyframe right-clicked for the context menu.
     menu_key: Option<KeyRef>,
+    /// The transform box's anchor point (fractions of the box) for the keys it
+    /// was set with; the centre otherwise. Ctrl-drags scale about it (AE).
+    box_anchor: Option<(Vec<KeyRef>, egui::Vec2)>,
     /// Sampled graphs by (property, speed graph): reused while the keyframes and
     /// the view stay the same, so idle frames and drags resample only what changed.
     cache: HashMap<RangeKey, CacheEntry>,
@@ -183,6 +193,7 @@ pub(crate) struct TestGeometry {
     pub keys: Vec<(KeyRef, usize, Pos2)>,
     pub handles: Vec<(KeyRef, usize, bool, Pos2)>,
     pub selection_box: Option<Rect>,
+    pub box_anchor: Option<Pos2>,
     pub vaxes: Vec<((PrimPath, String), VAxis)>,
     pub buttons: Vec<(String, Rect)>,
     /// Layer markers drawn (x).
@@ -1122,6 +1133,7 @@ fn box_handles(r: Rect) -> [(Pos2, BoxHandle); 8] {
 enum Hit {
     Handle(HandlePt),
     BoxHandle(BoxHandle),
+    BoxAnchor,
     Key(KeyPt),
     InBox,
     Segment(usize),
@@ -1140,6 +1152,8 @@ struct Frame {
     /// Tight bounds of the selected keys (screen); the transform box is drawn
     /// [`BOX_MARGIN`] outside.
     selection_box: Option<Rect>,
+    /// The transform box's anchor point (screen).
+    box_anchor: Pos2,
 }
 
 impl GraphEditor {
@@ -1322,11 +1336,17 @@ impl GraphEditor {
                 handle,
                 bounds,
                 keys,
+                anchor,
             }) => {
-                let about_center = mods.command;
-                let fixed = |lo: f32, hi: f32, h: i8| {
-                    if about_center {
-                        (lo + hi) / 2.0
+                // AE's transform box: Ctrl scales about the anchor point; on a
+                // corner, Alt moves that corner alone, Ctrl+Alt tapers the
+                // values, Ctrl+Alt+Shift moves that side up or down.
+                let corner = handle.hx != 0 && handle.hy != 0;
+                let about_anchor = mods.command && !mods.alt;
+                let a = bounds.min + *anchor * bounds.size();
+                let fixed = |lo: f32, hi: f32, h: i8, a: f32| {
+                    if about_anchor {
+                        a
                     } else if h < 0 {
                         hi
                     } else {
@@ -1334,8 +1354,44 @@ impl GraphEditor {
                     }
                 };
                 let start = |lo: f32, hi: f32, h: i8| if h < 0 { lo } else { hi };
-                let fx = fixed(bounds.left(), bounds.right(), handle.hx);
-                let fy = fixed(bounds.top(), bounds.bottom(), handle.hy);
+                let fx = fixed(bounds.left(), bounds.right(), handle.hx, a.x);
+                let fy = fixed(bounds.top(), bounds.bottom(), handle.hy, a.y);
+                let d = pointer - *origin;
+                // Weight of the dragged side / corner at a point (1 there, 0 at
+                // the opposite side).
+                let wx = |x: f32| {
+                    let u = ((x - bounds.left()) / bounds.width().max(1e-3)).clamp(0.0, 1.0);
+                    if handle.hx > 0 { u } else { 1.0 - u }
+                };
+                let wy = |y: f32| {
+                    let v = ((y - bounds.top()) / bounds.height().max(1e-3)).clamp(0.0, 1.0);
+                    if handle.hy > 0 { v } else { 1.0 - v }
+                };
+                let corner_y = if handle.hy > 0 {
+                    bounds.bottom()
+                } else {
+                    bounds.top()
+                };
+                let mid_y = bounds.center().y;
+                let taper = if (corner_y - mid_y).abs() > 1e-3 {
+                    (corner_y + d.y - mid_y) / (corner_y - mid_y)
+                } else {
+                    1.0
+                };
+                // Where a point goes in the special corner modes (None: plain
+                // scaling).
+                let special = |p: Pos2| -> Option<Pos2> {
+                    if !corner || !mods.alt {
+                        return None;
+                    }
+                    Some(match (mods.command, mods.shift) {
+                        (false, _) => p + d * (wx(p.x) * wy(p.y)),
+                        (true, false) => {
+                            pos2(p.x, mid_y + (p.y - mid_y) * (1.0 + (taper - 1.0) * wx(p.x)))
+                        }
+                        (true, true) => pos2(p.x, p.y + d.y * wx(p.x)),
+                    })
+                };
                 let scale = |h: i8, p: f32, o: f32, f: f32, s: f32| -> f32 {
                     if h == 0 || (s - f).abs() < 1e-3 {
                         1.0
@@ -1375,7 +1431,7 @@ impl GraphEditor {
                         continue;
                     };
                     let mut e = KeyEdit::new(k.clone());
-                    let nx = fx + (first.pos.x - fx) * sx;
+                    let nx = special(first.pos).map_or(fx + (first.pos.x - fx) * sx, |q| q.x);
                     let mut nct = axis.t(nx);
                     if !self.settings.allow_between_frames {
                         nct = round_frame(info, nct);
@@ -1385,12 +1441,12 @@ impl GraphEditor {
                         e.time = Some(nt);
                     }
                     if !p.speed
-                        && (sy - 1.0).abs() > 1e-6
+                        && ((sy - 1.0).abs() > 1e-6 || special(first.pos).is_some())
                         && let Some(mut c) = comps(&kf.value)
                     {
                         for kp in &pts {
                             if self.picked(k, kp.dim) {
-                                let ny = fy + (kp.pos.y - fy) * sy;
+                                let ny = special(kp.pos).map_or(fy + (kp.pos.y - fy) * sy, |q| q.y);
                                 if let Some(cj) = c.get_mut(kp.dim) {
                                     *cj = vaxes[pi].v(ny);
                                 }
@@ -1488,6 +1544,9 @@ impl GraphEditor {
                     return Hit::BoxHandle(which);
                 }
             }
+            if f.box_anchor.distance(pos) <= 5.0 {
+                return Hit::BoxAnchor;
+            }
         }
         if let Some(k) = f
             .keys
@@ -1540,9 +1599,7 @@ impl GraphEditor {
         // Keys of locked layers cannot be selected or edited (AE).
         let editable = |p: &Prop| query::locked_layer_of(stage, &p.path).is_none();
         if self.settings.show_expression_editor {
-            let strip = Rect::from_min_max(pos2(area.left(), area.bottom() - 22.0), area.max);
-            area.max.y = strip.top();
-            self.expression_editor(ui, cx, session, &props, strip);
+            area.max.y = self.expression_editor(ui, cx, session, &props, area);
         }
         ui.painter().rect_filled(area, 0.0, color::TIMELINE_BG);
         let selected = session.lock().selected_keys.clone();
@@ -1598,6 +1655,11 @@ impl GraphEditor {
         let fit = self.settings.auto_zoom && self.drag.is_none();
         let mut frame = self.geometry(&props, axis, area, &selected, fit);
 
+        // The transform box's anchor point follows the pointer (no edit).
+        if let (Some(GDrag::Anchor { bounds, keys }), Some(ptr)) = (&self.drag, pointer) {
+            let a = (ptr - bounds.min) / bounds.size().max(vec2(1e-3, 1e-3));
+            self.box_anchor = Some((keys.clone(), vec2(a.x.clamp(0.0, 1.0), a.y.clamp(0.0, 1.0))));
+        }
         // Drag preview: the edits the drag would make now, applied locally.
         let mut edits: Vec<KeyEdit> = Vec::new();
         let (mut vline, mut hline) = (None, None);
@@ -1616,6 +1678,7 @@ impl GraphEditor {
             );
             (edits, vline, hline) = (e, v, h);
             if !edits.is_empty() {
+                let mut specs = Vec::new();
                 for p in &mut props {
                     let mine: Vec<&KeyEdit> = edits
                         .iter()
@@ -1623,8 +1686,19 @@ impl GraphEditor {
                         .collect();
                     if !mine.is_empty() {
                         p.spec = bae_motion::apply_key_edits(&p.attr, &p.spec, &mine).0;
+                        specs.push(bae_anim::AttrOverride {
+                            prim: p.path.clone(),
+                            attr: p.attr.clone(),
+                            spec: p.spec.clone(),
+                        });
                     }
                 }
+                // The comp follows the drag (#593).
+                session.lock().key_preview = Some(crate::session::KeyPreview {
+                    owner: "graph",
+                    specs,
+                    committed: None,
+                });
                 let moved: Vec<KeyRef> = selected
                     .iter()
                     .map(|k| {
@@ -1665,7 +1739,7 @@ impl GraphEditor {
             p.rect(
                 r,
                 0.0,
-                Color32::from_rgba_unmultiplied(88, 149, 237, 30),
+                Color32::from_rgba_unmultiplied(0x40, 0x96, 0xf3, 30),
                 Stroke::new(1.0, color::ACCENT),
                 egui::StrokeKind::Inside,
             );
@@ -1840,6 +1914,11 @@ impl GraphEditor {
                     handle,
                     bounds,
                     keys: shown_selected.clone(),
+                    anchor: self.anchor_for(&selected),
+                }),
+                Hit::BoxAnchor => frame.selection_box.map(|bounds| GDrag::Anchor {
+                    bounds,
+                    keys: selected.clone(),
                 }),
                 Hit::Key(k) if editable(&frame.props[k.prop]) => {
                     self.focus = Some(frame.props[k.prop].id());
@@ -1919,6 +1998,9 @@ impl GraphEditor {
                 .collect();
             cx.invoke_with("key.edit", json!({ "edits": edits }));
             let mut s = session.lock();
+            if let Some(k) = s.key_preview.as_mut().filter(|k| k.owner == "graph") {
+                k.committed = Some((stage.revision(), std::time::Instant::now()));
+            }
             for k in &mut s.selected_keys {
                 if let Some((_, t)) = moved.iter().find(|(m, _)| m == k) {
                     k.time = *t;
@@ -1940,6 +2022,16 @@ impl GraphEditor {
                 .collect();
         }
 
+        // A drag that ended without an edit (or was cancelled) shows nothing.
+        if self.drag.is_none() {
+            let mut s = session.lock();
+            if s.key_preview
+                .as_ref()
+                .is_some_and(|k| k.owner == "graph" && k.committed.is_none())
+            {
+                s.key_preview = None;
+            }
+        }
         self.button_bar(ui, cx, session, info, bar, &frame, &mut out);
         #[cfg(test)]
         {
@@ -1954,6 +2046,7 @@ impl GraphEditor {
                 .map(|h| (h.key.clone(), h.dim, h.side == Side::Out, h.pos))
                 .collect();
             self.last.selection_box = frame.selection_box;
+            self.last.box_anchor = frame.selection_box.map(|_| frame.box_anchor);
             self.last.vaxes = frame
                 .props
                 .iter()
@@ -2028,6 +2121,7 @@ impl GraphEditor {
             keys: Vec::new(),
             handles: Vec::new(),
             selection_box: None,
+            box_anchor: Pos2::ZERO,
         };
         for (pi, p) in props.iter().enumerate() {
             let Some(data) = self.sampled(p, axis, area, p.speed) else {
@@ -2067,7 +2161,10 @@ impl GraphEditor {
                 .collect();
             let distinct = pts.iter().any(|p| p.distance(pts[0]) > 0.5);
             if pts.len() >= 2 && distinct {
-                f.selection_box = Some(Rect::from_points(&pts));
+                let r = Rect::from_points(&pts);
+                f.selection_box = Some(r);
+                let a = self.anchor_for(selected);
+                f.box_anchor = r.min + a * r.size();
             }
         }
         f
@@ -2245,6 +2342,12 @@ impl GraphEditor {
                     color::TEXT_STRONG,
                 );
             }
+            // Anchor point: a small crosshair circle (AE).
+            let a = f.box_anchor;
+            let stroke = Stroke::new(1.0, color::TEXT_STRONG);
+            p.circle_stroke(a, 3.5, stroke);
+            p.line_segment([a - vec2(6.0, 0.0), a + vec2(6.0, 0.0)], stroke);
+            p.line_segment([a - vec2(0.0, 6.0), a + vec2(0.0, 6.0)], stroke);
         }
         if f.props.is_empty() {
             p.text(
@@ -2877,6 +2980,15 @@ impl GraphEditor {
         let _ = info;
     }
 
+    /// The transform box anchor (fractions of the box) for the selected keys:
+    /// where it was dragged to for these keys, else the centre.
+    fn anchor_for(&self, selected: &[KeyRef]) -> egui::Vec2 {
+        match &self.box_anchor {
+            Some((keys, a)) if keys.as_slice() == selected => *a,
+            _ => vec2(0.5, 0.5),
+        }
+    }
+
     /// Fit the time axis (and, with Auto-Zoom off, each graph's height) to the
     /// selected keys or to every key.
     fn fit(&mut self, f: &Frame, only: Option<&[KeyRef]>, out: &mut GraphOut) {
@@ -2921,8 +3033,9 @@ impl GraphEditor {
         cx: &mut PanelContext<'_>,
         session: &SharedSession,
         props: &[Prop],
-        strip: Rect,
-    ) {
+        area: Rect,
+    ) -> f32 {
+        let strip = Rect::from_min_max(pos2(area.left(), area.bottom() - 22.0), area.max);
         ui.painter().rect_filled(strip, 0.0, color::PANEL);
         let stage = cx.stage;
         let sel = session.lock().selected_props.clone();
@@ -2940,11 +3053,11 @@ impl GraphEditor {
                 theme::small(),
                 color::TEXT_DIM,
             );
-            return;
+            return strip.top();
         };
         let Some(expr) = query::attr_spec(stage, &path, &attr).and_then(|s| s.expression.clone())
         else {
-            return;
+            return strip.top();
         };
         let editing = self
             .expr_buf
@@ -2958,11 +3071,25 @@ impl GraphEditor {
         } else {
             expr.source.clone()
         };
+        let error = expr
+            .enabled
+            .then(|| {
+                crate::expr_menu::inline_error(ui, cx.resources, &path, &attr, &buf, &expr.source)
+            })
+            .flatten();
+        let field = if let Some(error) = error {
+            crate::expr_menu::error_line(ui, strip, &error);
+            let editor = strip.translate(vec2(0.0, -strip.height()));
+            ui.painter().rect_filled(editor, 0.0, color::PANEL);
+            editor
+        } else {
+            strip
+        };
         let field_id = ui.make_persistent_id(("graph expression", &path, &attr));
         let shown = crate::expr_menu::assist::show(
             ui,
             cx.resources,
-            strip.shrink2(vec2(4.0, 1.0)),
+            field.shrink2(vec2(4.0, 1.0)),
             field_id,
             &mut buf,
             None,
@@ -2983,6 +3110,7 @@ impl GraphEditor {
                 );
             }
         }
+        field.top()
     }
 }
 
