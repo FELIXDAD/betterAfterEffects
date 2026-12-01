@@ -2,7 +2,7 @@
 use crate::{
     common,
     gpu_preview::GpuPreview,
-    vision_bake::{self, Job, Mode},
+    vision_bake::{self, Jobs, Mode, Status},
 };
 use bae_anim::EvaluatedEffect;
 use bae_gpu::{GpuContext, ViewportTextureRegistry, WarmUp};
@@ -58,7 +58,6 @@ struct FillPanel {
     method: usize,
     lighting: usize,
     range: usize,
-    job: Option<Job>,
     message: String,
 }
 fn choice(ui: &mut egui::Ui, label: &str, value: &mut usize, options: &[&str]) {
@@ -140,12 +139,6 @@ impl FillPanel {
 }
 impl Panel for FillPanel {
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
-        if let Some(job) = &mut self.job
-            && let Some(result) = job.poll(cx)
-        {
-            self.message = result.err().unwrap_or_default();
-            self.job = None;
-        }
         let session = common::session(cx.resources);
         let source = common::active_comp(cx.stage, &session).and_then(|comp| {
             let layer = session.lock().selected_layers.first()?.clone();
@@ -177,7 +170,18 @@ impl Panel for FillPanel {
         } else {
             ui.label(tr("Select a layer to fill."));
         }
-        ui.add_enabled_ui(self.job.is_none(), |ui| {
+        // The fill runs on whether this panel is shown or not; its layer is
+        // added when it ends.
+        let jobs = cx.resources.get::<Jobs>().cloned().unwrap_or_default();
+        let status = source.as_ref().and_then(|(layer, _)| jobs.status(layer));
+        if let Some(Status::Failed(e)) = &status {
+            self.message.clone_from(e);
+        }
+        let running = match status {
+            Some(Status::Running { done, frames }) => Some((done, frames)),
+            _ => None,
+        };
+        ui.add_enabled_ui(running.is_none(), |ui| {
             ui.horizontal(|ui| {
                 ui.label(tr("Alpha Expansion"));
                 let response = ui.add_enabled(
@@ -243,7 +247,7 @@ impl Panel for FillPanel {
                     egui::Button::new(tr("Generate Fill Layer")),
                 )
                 .clicked()
-                && let Some((layer, comp)) = source
+                && let Some((layer, comp)) = source.clone()
             {
                 let timing = query::layer_timing(cx.stage, &layer);
                 let range = if self.range == 0 {
@@ -271,18 +275,18 @@ impl Panel for FillPanel {
                     Mode::Fill(layer, settings),
                     range,
                 ) {
-                    Ok(job) => self.job = Some(job),
+                    Ok(()) => {}
                     Err(e) => self.message = e,
                 }
             }
         });
-        if let Some(job) = &self.job {
+        if let (Some((done, frames)), Some((layer, _))) = (running, &source) {
             ui.add(
-                egui::ProgressBar::new(job.done as f32 / job.frames as f32)
-                    .text(format!("{} / {}", job.done, job.frames)),
+                egui::ProgressBar::new(done as f32 / frames as f32)
+                    .text(format!("{done} / {frames}")),
             );
             if ui.button(tr("Cancel")).clicked() {
-                self.job = None;
+                jobs.cancel(layer);
             }
         }
         if !self.message.is_empty() {

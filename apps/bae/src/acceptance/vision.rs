@@ -270,6 +270,22 @@ fn content_aware_fill_generates_a_masked_sequence_and_undo_removes_it() {
     ));
     settle(&mut h);
     h.get_by_label("Generate Fill Layer").click();
+    settle(&mut h);
+    // The fill goes on with its panel closed (or hidden behind another tab),
+    // and its layer is added when it ends.
+    h.state_mut().invoke(Invocation::new("window.close_panel"));
+    settle(&mut h);
+    assert!(
+        h.query_by_label("Generate Fill Layer").is_none(),
+        "panel closed"
+    );
+    // An edit meanwhile does not throw the fill away (it shows the frames
+    // as they were when it started).
+    run(
+        &mut h,
+        "attr.set",
+        json!({"path": layer, "attr": "transform:opacity", "value": {"type": "float", "value": 50.0}}),
+    );
     let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
     loop {
         settle(&mut h);

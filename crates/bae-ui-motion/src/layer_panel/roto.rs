@@ -1,6 +1,6 @@
 use super::*;
 use crate::tools::Tool;
-use crate::vision_bake::{self, Job};
+use crate::vision_bake::{self, Status};
 use bae_anim::{EvaluatedEffect, EvaluatedLayer};
 use bae_vision::{FROZEN, ROTO, SPAN, STROKES};
 use serde_json::json;
@@ -19,7 +19,6 @@ pub(super) struct Brush {
     stroke: Option<StrokeInput>,
     ring: Option<(egui::Pos2, f32, Color32)>,
     dragging: Option<(PrimPath, usize)>,
-    job: Option<Job>,
     message: String,
 }
 impl Brush {
@@ -167,16 +166,6 @@ impl Brush {
             self.stroke = None;
         }
     }
-    pub fn poll(&mut self, cx: &mut PanelContext<'_>) {
-        if let Some(job) = &mut self.job
-            && let Some(result) = job.poll(cx)
-        {
-            if let Err(e) = result {
-                self.message = e;
-            }
-            self.job = None;
-        }
-    }
     #[allow(clippy::too_many_arguments)]
     pub fn span(
         &mut self,
@@ -203,8 +192,16 @@ impl Brush {
         );
         // Nothing to freeze before the first stroke.
         let strokes = !bae_vision::segments(fx.param(bae_vision::STROKES)).is_empty();
-        if let Some(job) = &self.job {
-            child.label(format!("{} / {}", job.done, job.frames));
+        // The freeze runs on whether this panel is shown or not.
+        let status = cx
+            .resources
+            .get::<vision_bake::Jobs>()
+            .and_then(|jobs| jobs.status(&fx.path));
+        if let Some(Status::Failed(e)) = &status {
+            self.message.clone_from(e);
+        }
+        if let Some(Status::Running { done, frames }) = status {
+            child.label(format!("{done} / {frames}"));
         } else if child
             .add_enabled(
                 frozen || strokes,
@@ -224,7 +221,7 @@ impl Brush {
                     vision_bake::Mode::Freeze(fx.path.clone()),
                     [a.min(b), a.max(b)],
                 ) {
-                    Ok(job) => self.job = Some(job),
+                    Ok(()) => {}
                     Err(e) => self.message = e,
                 }
             }

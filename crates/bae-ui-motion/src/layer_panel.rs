@@ -414,7 +414,6 @@ impl Panel for LayerPanel {
             }
         }
         self.liquify.update(ui, cx, &session);
-        self.roto.poll(cx);
         if roto_tool && let Some(i) = roto_index {
             self.roto.span(
                 ui,

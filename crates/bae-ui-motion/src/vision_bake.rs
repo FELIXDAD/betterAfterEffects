@@ -43,6 +43,9 @@ pub(super) fn register(app: &mut bae_app::AppBuilder) {
     let renderer = Arc::new(BakeRenderer::default());
     app.insert_resource(renderer.clone());
     let _ = app.register_arc::<dyn WarmUp>("vision.sequence", renderer);
+    let jobs = Jobs::default();
+    app.insert_resource(jobs.clone());
+    let _ = app.register_arc::<dyn bae_ui::DialogHost>("vision.jobs", Arc::new(jobs));
     bae_ui::i18n::register(&[
         ("Sequence renderer stopped.", "序列渲染已停止。"),
         (
@@ -50,8 +53,8 @@ pub(super) fn register(app: &mut bae_app::AppBuilder) {
             "序列渲染器正在预热。",
         ),
         (
-            "The project changed during generation.",
-            "生成期间工程已更改。",
+            "The layer was removed during generation.",
+            "生成期间图层已被删除。",
         ),
         (
             "There are no frames to generate in this range.",
@@ -85,15 +88,85 @@ enum Update {
     Frame(u64),
     End(Result<Sequence, String>),
 }
-pub(super) struct Job {
+struct Job {
     updates: mpsc::Receiver<Update>,
     stop: Arc<AtomicBool>,
-    revision: u64,
     mode: Mode,
-    pub done: u64,
-    pub frames: u64,
+    done: u64,
+    frames: u64,
     start: Time,
     duration: Time,
+}
+
+/// What the panel that started a job shows.
+pub(super) enum Status {
+    Running { done: u64, frames: u64 },
+    Failed(String),
+}
+
+/// The running freeze and fill jobs, by the effect or layer they are for.
+/// Every frame (a [`bae_ui::DialogHost`]) they are moved on and finished, so
+/// a fill layer is added also while its panel is hidden or closed; reopening
+/// the panel shows the progress again.
+#[derive(Clone, Default)]
+pub(super) struct Jobs(Arc<Mutex<JobsInner>>);
+
+#[derive(Default)]
+struct JobsInner {
+    running: Vec<Job>,
+    failed: Vec<(PrimPath, String)>,
+}
+
+impl Jobs {
+    /// The job for `target` (the Roto Brush effect, the layer to fill); a
+    /// failure is reported once.
+    pub(super) fn status(&self, target: &PrimPath) -> Option<Status> {
+        let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(job) = jobs.running.iter().find(|j| j.target() == target) {
+            return Some(Status::Running {
+                done: job.done,
+                frames: job.frames,
+            });
+        }
+        let at = jobs.failed.iter().position(|(t, _)| t == target)?;
+        Some(Status::Failed(jobs.failed.remove(at).1))
+    }
+
+    /// Stops the job for `target` (its partial output is removed).
+    pub(super) fn cancel(&self, target: &PrimPath) {
+        let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        jobs.running.retain(|j| j.target() != target);
+    }
+
+    fn add(&self, job: Job) {
+        let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let target = job.target().clone();
+        jobs.running.retain(|j| j.target() != &target);
+        jobs.failed.retain(|(t, _)| t != &target);
+        jobs.running.push(job);
+    }
+}
+
+impl bae_ui::DialogHost for Jobs {
+    fn is_open(&self, _: &bae_app::Resources) -> bool {
+        false
+    }
+
+    fn ui(&self, _: &egui::Context, cx: &mut PanelContext<'_>) {
+        let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut i = 0;
+        while i < jobs.running.len() {
+            match jobs.running[i].poll(cx) {
+                None => i += 1,
+                Some(result) => {
+                    let job = jobs.running.remove(i);
+                    if let Err(e) = result {
+                        jobs.failed.push((job.target().clone(), e));
+                    }
+                }
+            }
+        }
+    }
 }
 impl Drop for Job {
     fn drop(&mut self) {
@@ -101,14 +174,28 @@ impl Drop for Job {
     }
 }
 impl Job {
-    pub fn poll(&mut self, cx: &mut PanelContext<'_>) -> Option<Result<(), String>> {
-        if cx.stage.revision() != self.revision {
-            return Some(Err(tr("The project changed during generation.").to_owned()));
+    /// The Roto Brush effect to freeze, the layer to fill.
+    fn target(&self) -> &PrimPath {
+        match &self.mode {
+            Mode::Freeze(effect) => effect,
+            Mode::Fill(layer, _) => layer,
         }
+    }
+
+    /// Moves the job on; at its end, adds the result to the project. Edits
+    /// made meanwhile keep it (it shows the frames as they were when it
+    /// started, as in AE), unless its layer or effect is gone.
+    fn poll(&mut self, cx: &mut PanelContext<'_>) -> Option<Result<(), String>> {
         loop {
             match self.updates.try_recv() {
                 Ok(Update::Frame(n)) => self.done = n,
                 Ok(Update::End(result)) => {
+                    if result.is_ok() && !cx.stage.has_prim(self.target()) {
+                        // Dropping the sequence removes its files.
+                        return Some(Err(
+                            tr("The layer was removed during generation.").to_owned()
+                        ));
+                    }
                     return Some(result.map(|seq| {
                         let _directory = seq.dir.keep();
                         match &self.mode {
@@ -143,7 +230,7 @@ pub(super) fn start(
     layer: PrimPath,
     mode: Mode,
     range: [Time; 2],
-) -> Result<Job, String> {
+) -> Result<(), String> {
     let comp = query::owning_comp(cx.stage, &layer).ok_or("Missing composition")?;
     let info = query::comp_info(cx.stage, &comp).ok_or("Missing composition settings")?;
     let step = info.frame_duration().0;
@@ -190,7 +277,6 @@ pub(super) fn start(
         updates,
         stop: Arc::default(),
         mode: mode.clone(),
-        revision: cx.stage.revision(),
         done: 0,
         frames,
         start: Time(first * step),
@@ -418,7 +504,11 @@ pub(super) fn start(
             ui.request_repaint();
         })
         .map_err(|e| e.to_string())?;
-    Ok(job)
+    cx.resources
+        .get::<Jobs>()
+        .ok_or("Missing generation jobs")?
+        .add(job);
+    Ok(())
 }
 
 /// Half-float RGBA samples (native endian) as 16-bit PNG samples: clamped to
