@@ -43,9 +43,10 @@ pub(crate) use shortcuts::ZH as SHORTCUTS_ZH;
 pub use shortcuts::presets::FOLDER as SHORTCUT_PRESETS_FOLDER;
 
 /// Height of the status strip at the bottom of the window.
-pub const STATUS_H: f32 = 20.0;
-/// Width of the workspace bar at the right of the toolbar (AE 2026 default window).
-const WORKSPACE_BAR_W: f32 = 525.5;
+pub const STATUS_H: f32 = 0.0;
+/// Width of the workspace bar at the right of the toolbar (AE 26 at 1920 pt:
+/// its divider at x 1353, Default … Libraries and » fit).
+const WORKSPACE_BAR_W: f32 = 567.0;
 
 /// What the workbench remembers between sessions.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -714,6 +715,7 @@ impl Workbench {
     ) -> Vec<Invocation> {
         self.refresh_registries();
         crate::a11y::install(ui.ctx());
+        crate::theme::sync_contrast(ui);
         ime_undo_before(ui.ctx());
         // A modal dialog (the welcome / role picker, an external window such as
         // Preferences, a module dialog) owns the keyboard: no shortcuts and no
@@ -729,10 +731,12 @@ impl Workbench {
         titlebar::show(ui, cx.title, cx.dirty);
 
         // Toolbar strip: tools on the left, workspaces on the right.
-        let top = full.top() + titlebar::height() + 0.5;
+        // AE 26: the toolbar right under the title bar's line, 40 pt, then a
+        // 2 pt black gap above the panels.
+        let top = full.top() + titlebar::height();
         let toolbar = Rect::from_min_max(
             pos2(full.left(), top),
-            pos2(full.right(), top + metrics::TOOLBAR_H - 0.5),
+            pos2(full.right(), top + metrics::TOOLBAR_H),
         );
         ui.painter().rect_filled(toolbar, 0.0, color::PANEL);
         let bar_w = WORKSPACE_BAR_W.min(toolbar.width() * 0.5);
@@ -750,22 +754,33 @@ impl Workbench {
         }
         self.workspace_bar(ui, ws_rect);
 
-        // Status strip.
+        // AE has no status strip: the panels reach the window's bottom edge.
+        // The status line (GPU, frame time) is drawn only while
+        // STATUS_H is non-zero.
         let status_rect = Rect::from_min_max(pos2(full.left(), full.bottom() - STATUS_H), full.max);
-        ui.painter().rect_filled(status_rect, 0.0, color::PANEL);
-        let mut status_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(status_rect.shrink2(vec2(8.0, 0.0)))
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        status(&mut status_ui);
+        if STATUS_H > 0.0 {
+            ui.painter().rect_filled(status_rect, 0.0, color::PANEL);
+            let mut status_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(status_rect.shrink2(vec2(8.0, 0.0)))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            status(&mut status_ui);
+        } else {
+            // Without a strip, what the host shows (a notice) floats at the
+            // lower left above the panels.
+            egui::Area::new(egui::Id::new("bae-status-notice"))
+                .order(egui::Order::Foreground)
+                .interactable(false)
+                .pivot(egui::Align2::LEFT_BOTTOM)
+                .fixed_pos(pos2(full.left() + 8.0, full.bottom() - 28.0))
+                .show(ui.ctx(), status);
+        }
 
         // Dock.
         let dock_rect = Rect::from_min_max(
-            pos2(
-                full.left() + 1.0,
-                toolbar.bottom() + metrics::TOOLBAR_GAP - 0.5,
-            ),
+            pos2(full.left() + 1.0, toolbar.bottom() + metrics::TOOLBAR_GAP),
+            // AE leaves a 1 pt black edge under the panels.
             pos2(full.right() - 1.0, status_rect.top() - 1.0),
         );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(dock_rect));
@@ -838,8 +853,19 @@ impl Workbench {
             }
             self.toolbars_loaded.push(keymap_id.to_owned());
         }
+        // AE 26: a grip at the far left, the first tool centered 24 pt in.
+        let grip_x = toolbar.left() + 6.0;
+        let mut y = toolbar.top() + 12.0;
+        while y < toolbar.bottom() - 12.0 {
+            ui.painter().rect_filled(
+                Rect::from_min_size(pos2(grip_x, y), vec2(1.0, 1.0)),
+                0.0,
+                color::DIVIDER,
+            );
+            y += 2.0;
+        }
         let area = Rect::from_min_max(
-            toolbar.min + vec2(20.0, 4.0),
+            toolbar.min + vec2(12.0, 4.0),
             pos2(right - 8.0, toolbar.bottom() - 4.0),
         );
         let mut row = ui.new_child(
@@ -874,7 +900,7 @@ impl Workbench {
         for (i, (icon, name)) in AE_TOOLS.into_iter().enumerate() {
             let selected = i == self.tool;
             // One tool is active at a time: radio buttons.
-            let resp = icons::button(&mut tools, icon, 24.0, selected).labeled_toggle(
+            let resp = icons::tool_button(&mut tools, icon, 24.0, selected).labeled_toggle(
                 egui::WidgetType::RadioButton,
                 tr(name),
                 selected,

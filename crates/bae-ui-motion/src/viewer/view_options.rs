@@ -149,8 +149,8 @@ impl Default for PanelBackground {
     }
 }
 
-/// The default pasteboard (AE's Medium Gray).
-const MEDIUM_GRAY: [u8; 3] = [35, 35, 35];
+/// The default pasteboard (AE's Medium Gray: #1d1d1d measured in AE 26).
+const MEDIUM_GRAY: [u8; 3] = [29, 29, 29];
 
 impl PanelBackground {
     pub fn color(self) -> Color32 {

@@ -101,10 +101,10 @@
 | Scripts ▸ (installed script) | 917519 | `motion.file.run_script` |  |  |  | B | ⋯ |
 | Scripts ▸ (installed script) | 917520 | `motion.file.run_script` |  |  |  | B | ⋯ |
 | Scripts ▸ (installed script) | 917521 | `motion.file.run_script` |  |  |  | B | ⋯ |
-| Create Proxy ▸ Still... | 10813441 | `motion.file.create_proxy_still` |  |  |  | E | ⏸ |
-| Create Proxy ▸ Movie... | 10813442 | `motion.file.create_proxy_movie` |  |  |  | E | ⏸ |
-| Set Proxy ▸ File... | 9830401 | `motion.file.set_proxy_file` |  | Ctrl+Alt+P | Cmd+Opt+P | E | ⏸ |
-| Set Proxy ▸ None | 9830403 | `motion.file.set_proxy_none` |  |  |  | E | ⏸ |
+| Create Proxy ▸ Still... | 10813441 | `motion.file.create_proxy_still` |  |  |  | E | ✅ |
+| Create Proxy ▸ Movie... | 10813442 | `motion.file.create_proxy_movie` |  |  |  | E | ✅ |
+| Set Proxy ▸ File... | 9830401 | `motion.file.set_proxy_file` |  | Ctrl+Alt+P | Cmd+Opt+P | E | ✅ |
+| Set Proxy ▸ None | 9830403 | `motion.file.set_proxy_none` |  |  |  | E | ✅ |
 | Interpret Footage ▸ Main... | 10420225 | `motion.file.interpret_footage_main` |  | Ctrl+Alt+G | Cmd+Opt+G | E | ✅ |
 | Interpret Footage ▸ Proxy... | 10420226 | `motion.file.interpret_footage_proxy` |  |  |  | E | ⏸ |
 | Interpret Footage ▸ Remember Interpretation | 10420228 | `motion.file.remember_interpretation` |  | Ctrl+Alt+C | Cmd+Opt+C | E | ✅ |
@@ -218,9 +218,9 @@
 | Pre-render... | 327695 | `motion.comp.pre_render` |  |  |  | B | ⏸ |
 | Save Current Preview... | 327696 | `motion.comp.save_current_preview` |  | Ctrl+Pad0 / Ctrl+PadInsert | Control+Shift+C / Cmd+Pad0 / Cmd+PadInsert | B | ⏸ |
 | Open in Essential Graphics | 327698 | `motion.comp.open_in_essential_graphics` |  |  |  | E | ⏸ |
-| Responsive Design — Time ▸ Create Intro | 2097153 | `motion.comp.create_intro` |  |  |  | B | ⏸ |
-| Responsive Design — Time ▸ Create Outro | 2097154 | `motion.comp.create_outro` |  |  |  | B | ⏸ |
-| Responsive Design — Time ▸ Create Protected Region from Work Area | 2097155 | `motion.comp.create_protected_region_from_work_area` |  |  |  | B | ⏸ |
+| Responsive Design — Time ▸ Create Intro | 2097153 | `motion.comp.create_intro` |  |  |  | B | ✅ |
+| Responsive Design — Time ▸ Create Outro | 2097154 | `motion.comp.create_outro` |  |  |  | B | ✅ |
+| Responsive Design — Time ▸ Create Protected Region from Work Area | 2097155 | `motion.comp.create_protected_region_from_work_area` |  |  |  | B | ✅ |
 | Composition Flowchart | 327701 | `motion.comp.composition_flowchart` |  | Ctrl+Shift+F11 | Cmd+Shift+F11 | E | ✅ |
 | Composition Mini-Flowchart | 327702 | `motion.comp.composition_mini_flowchart` |  | Tab | Tab | E | ✅ |
 | VR ▸ Create VR Environment... | 328466433 | `motion.comp.create_vr_environment` |  |  |  | B | ⏸ |
@@ -330,7 +330,7 @@
 | Environment Layer | 393233 | `motion.layer.switch` | `{"switch":"environment"}` |  |  | B | ⏸ |
 | Markers ▸ Add Marker | 23265281 | `motion.layer.add_marker` |  | PadMultiply | PadMultiply / Control+8 | C | ✅ |
 | Markers ▸ Update Markers From Source | 23265282 | `motion.layer.update_markers_from_source` |  |  |  | C | ⏸ |
-| Markers ▸ Lock Markers | 23265283 | `motion.layer.lock_markers` |  |  |  | C | ☐ |
+| Markers ▸ Lock Markers | 23265283 | `motion.layer.lock_markers` |  |  |  | C | ✅ |
 | Markers ▸ Delete All Markers | 23265284 | `motion.layer.delete_all_markers` |  |  |  | C | ✅ |
 | Preserve Transparency | 393236 | `motion.layer.switch` | `{"switch":"preserve_transparency"}` |  |  | B | ✅ |
 | Blending Mode ▸ Normal | 16318465 | `motion.layer.blending_mode` | `{"mode":"normal"}` |  |  | B | ✅ |
@@ -491,7 +491,7 @@
 | Add Expression | 851986 | `motion.anim.add_expression` |  | Alt+Shift+= | Opt+Shift+= | C | ☐ |
 | Separate Dimensions | 851987 | `motion.anim.separate_dimensions` |  |  |  | B | ✅ |
 | Track Camera | 851988 | `motion.anim.track_camera` |  |  |  | B | ✅ |
-| Warp Stabilizer VFX | 851989 | `motion.anim.warp_stabilizer_vfx` |  |  |  | B | ⏸ |
+| Warp Stabilizer VFX | 851989 | `motion.anim.warp_stabilizer_vfx` |  |  |  | B | ✅ |
 | Track Motion | 851990 | `motion.anim.track_motion` |  |  |  | B | ✅ |
 | Track Mask | 851991 | `motion.anim.track_mask` |  |  |  | B | ⏸ |
 | Track this Property | 851992 | `motion.anim.track_this_property` |  |  |  | B | ⏸ |
@@ -511,13 +511,13 @@
 | Resolution ▸ Third | 8650755 | `motion.view.resolution` | `{"factor":3}` |  |  | B | ☐ |
 | Resolution ▸ Quarter | 8650756 | `motion.view.resolution` | `{"factor":4}` | Ctrl+Alt+Shift+J | Cmd+Opt+Shift+J | B | ☐ |
 | Resolution ▸ Custom... | 8650758 | `motion.view.resolution_custom` |  | Ctrl+Alt+J | Cmd+Opt+J | E | ⏸ |
-| Use Display Color Management | 589832 | `motion.view.use_display_color_management` |  | Shift+PadSlash | Shift+PadSlash / Control+Opt+/ | B | ⏸ |
-| Simulate Output ▸ No Output Simulation | 12517377 | `motion.view.simulate_output` | `{"profile":"none"}` |  |  | B | ⏸ |
-| Simulate Output ▸ HDTV (Rec. 709) | 12517379 | `motion.view.simulate_output` | `{"profile":"rec709"}` |  |  | B | ⏸ |
-| Simulate Output ▸ SDTV NTSC | 12517380 | `motion.view.simulate_output` | `{"profile":"ntsc"}` |  |  | B | ⏸ |
-| Simulate Output ▸ SDTV PAL | 12517381 | `motion.view.simulate_output` | `{"profile":"pal"}` |  |  | B | ⏸ |
-| Simulate Output ▸ Legacy Macintosh RGB (Gamma 1.8) | 12517382 | `motion.view.simulate_output` | `{"profile":"legacy_mac"}` |  |  | B | ⏸ |
-| Simulate Output ▸ Internet Standard RGB (sRGB) | 12517383 | `motion.view.simulate_output` | `{"profile":"srgb"}` |  |  | B | ⏸ |
+| Use Display Color Management | 589832 | `motion.view.use_display_color_management` |  | Shift+PadSlash | Shift+PadSlash / Control+Opt+/ | B | ✅ |
+| Simulate Output ▸ No Output Simulation | 12517377 | `motion.view.simulate_output` | `{"profile":"none"}` |  |  | B | ✅ |
+| Simulate Output ▸ HDTV (Rec. 709) | 12517379 | `motion.view.simulate_output` | `{"profile":"rec709"}` |  |  | B | ✅ |
+| Simulate Output ▸ SDTV NTSC | 12517380 | `motion.view.simulate_output` | `{"profile":"ntsc"}` |  |  | B | ✅ |
+| Simulate Output ▸ SDTV PAL | 12517381 | `motion.view.simulate_output` | `{"profile":"pal"}` |  |  | B | ✅ |
+| Simulate Output ▸ Legacy Macintosh RGB (Gamma 1.8) | 12517382 | `motion.view.simulate_output` | `{"profile":"legacy_mac"}` |  |  | B | ✅ |
+| Simulate Output ▸ Internet Standard RGB (sRGB) | 12517383 | `motion.view.simulate_output` | `{"profile":"srgb"}` |  |  | B | ✅ |
 | Simulate Output ▸ Kodak 5218 to Kodak 2383 | 12517384 | `motion.view.simulate_output` | `{"profile":"kodak_5218_2383"}` |  |  | B | ⏸ |
 | Simulate Output ▸ Universal Camera Film to Kodak 2383 | 12517385 | `motion.view.simulate_output` | `{"profile":"camera_film_2383"}` |  |  | B | ⏸ |
 | Simulate Output ▸ My Custom RGB | 12517387 | `motion.view.simulate_output` | `{"profile":"custom_rgb"}` |  |  | B | ⏸ |

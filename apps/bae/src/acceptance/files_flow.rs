@@ -1467,11 +1467,15 @@ fn closing_the_project_empties_the_comp_and_timeline_tabs() {
             find_text(&h, "Comp 1").is_none(),
             "{away}: stale title painted"
         );
+        // AE: "Composition (none)" and "(none)" (spoken "Timeline (none)").
         assert!(
-            h.query_all_by_label("Composition").next().is_some(),
+            h.query_all_by_label("Composition (none)").next().is_some(),
             "{away}"
         );
-        assert!(h.query_all_by_label("Timeline").next().is_some(), "{away}");
+        assert!(
+            h.query_all_by_label("Timeline (none)").next().is_some(),
+            "{away}"
+        );
         // A new comp shows its name again.
         new_comp(&mut h);
         assert_eq!(tabs(&h, "Comp 1"), (true, true), "{away}: new comp");

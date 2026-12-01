@@ -188,6 +188,21 @@ impl TargetEffect for Stylize {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
+        // Written for full resolution: run on the input's texels.
+        crate::target::in_texel_space(target, input, roi, |target, input, roi| {
+            self.encode_texels(target, params, input, roi)
+        })
+    }
+}
+
+impl Stylize {
+    fn encode_texels(
+        &self,
+        target: &mut dyn EffectTarget,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
         let p = Params::new(&self.def, params);
         let out = roi.intersect(&self.output_bounds(params, input.rect));
         if out.is_empty() {
