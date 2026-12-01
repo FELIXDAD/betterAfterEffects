@@ -927,6 +927,48 @@ const VARIANTS: &[(&str, &str, &str)] = &[
         r#"{"attr":"audio:levels"}"#,
         "Audio Levels: Add or Remove Keyframe",
     ),
+    // AE's names of the "only" variants ($$$/AE/KB/S/TimelineLayerProperties/
+    // Comp…NewKF; Mac Option+P, A, S, R, T, L, M, F).
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"transform:position","only":true}"#,
+        "Add and Reveal a New Position Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"transform:anchor_point","only":true}"#,
+        "Add and Reveal a New Anchor Point Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"transform:scale","only":true}"#,
+        "Add and Reveal a New Scale Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"transform:rotation","only":true}"#,
+        "Add and Reveal a New Rotation Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"transform:opacity","only":true}"#,
+        "Add and Reveal a New Opacity Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"audio:levels","only":true}"#,
+        "Add and Reveal a New Audio Levels Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"mask_path","only":true}"#,
+        "Add and Reveal a New Mask Shape Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"mask_feather","only":true}"#,
+        "Add and Reveal a New Mask Feather Keyframe",
+    ),
 ];
 
 /// Layer kinds by name, for both the UI action and the model command it runs.
@@ -3336,10 +3378,14 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 })
                 .collect();
             let attr = mask_attr.unwrap_or(reveal_as);
+            // AE's "Add and Reveal a New … Keyframe" (`only`): a key is added,
+            // never removed, and only that property is shown.
+            let only = inv.params.get("only").and_then(|v| v.as_bool()) == Some(true);
             for (l, path) in &targets {
                 let kt = query::to_key_time(stage, path, now);
                 let spec = query::attr_spec(stage, path, attr);
                 match spec {
+                    Some(a) if a.keyframes.contains_key(&kt) && only => {}
                     Some(a) if a.keyframes.contains_key(&kt) => {
                         cx.invoke_with(
                             "key.delete",
@@ -3360,7 +3406,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                     ),
                 }
                 let mut r = match s.reveal.get(l) {
-                    Some(Reveal::Attrs(v)) => v.clone(),
+                    Some(Reveal::Attrs(v)) if !only => v.clone(),
                     _ => Vec::new(),
                 };
                 if !r.iter().any(|a| a == reveal_as) {
@@ -3885,6 +3931,38 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Add Effects to Shown Properties", "将效果添加到显示的属性"),
     ("Add Position to Shown Properties", "将位置添加到显示的属性"),
     ("Position: Add or Remove Keyframe", "位置：添加或移除关键帧"),
+    (
+        "Add and Reveal a New Position Keyframe",
+        "添加并显示新的位置关键帧",
+    ),
+    (
+        "Add and Reveal a New Anchor Point Keyframe",
+        "添加并显示新的锚点关键帧",
+    ),
+    (
+        "Add and Reveal a New Scale Keyframe",
+        "添加并显示新的缩放关键帧",
+    ),
+    (
+        "Add and Reveal a New Rotation Keyframe",
+        "添加并显示新的旋转关键帧",
+    ),
+    (
+        "Add and Reveal a New Opacity Keyframe",
+        "添加并显示新的不透明度关键帧",
+    ),
+    (
+        "Add and Reveal a New Audio Levels Keyframe",
+        "添加并显示新的音频级别关键帧",
+    ),
+    (
+        "Add and Reveal a New Mask Shape Keyframe",
+        "添加并显示新的蒙版形状关键帧",
+    ),
+    (
+        "Add and Reveal a New Mask Feather Keyframe",
+        "添加并显示新的蒙版羽化关键帧",
+    ),
     ("Show Scale", "显示缩放"),
     ("Add Scale to Shown Properties", "将缩放添加到显示的属性"),
     ("Scale: Add or Remove Keyframe", "缩放：添加或移除关键帧"),

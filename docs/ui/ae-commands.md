@@ -748,11 +748,11 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `CompToggleMaskFeathers` | `motion.reveal` | `{"what":"mask_feather","add":false}` | F | F |  | B | ✅ |
 | `CompToggleMaskFeathersAddState` | `motion.reveal` | `{"what":"mask_feather","add":true}` | Shift+F | Shift+F |  | B | ✅ |
 | `CompToggleMaskFeathersAddStateNewKF` | `motion.toggle_key` | `{"attr":"mask_feather"}` | Alt+Shift+F | Opt+Shift+F |  | B | ✅ |
-| `CompToggleMaskFeathersNewKF` | `motion.toggle_key` | `{"attr":"mask_feather","only":true}` |  | Opt+F |  | B | ☐ |
+| `CompToggleMaskFeathersNewKF` | `motion.toggle_key` | `{"attr":"mask_feather","only":true}` |  | Opt+F |  | B | ✅ |
 | `CompToggleMaskShapes` | `motion.reveal` | `{"what":"mask_path","add":false}` | M | M |  | B | ✅ |
 | `CompToggleMaskShapesAddState` | `motion.reveal` | `{"what":"mask_path","add":true}` | Shift+M | Shift+M |  | B | ✅ |
 | `CompToggleMaskShapesAddStateNewKF` | `motion.toggle_key` | `{"attr":"mask_path"}` | Alt+Shift+M | Opt+Shift+M |  | B | ✅ |
-| `CompToggleMaskShapesNewKF` | `motion.toggle_key` | `{"attr":"mask_path","only":true}` |  | Opt+M |  | B | ☐ |
+| `CompToggleMaskShapesNewKF` | `motion.toggle_key` | `{"attr":"mask_path","only":true}` |  | Opt+M |  | B | ✅ |
 | `CompToggleSelectLayer1` | `motion.timeline.select_layer` | `{"index":1,"toggle":true}` | Shift+Pad1 | Shift+Pad1 |  | B | ✅ |
 | `CompToggleSelectLayer2` | `motion.timeline.select_layer` | `{"index":2,"toggle":true}` | Shift+Pad2 | Shift+Pad2 |  | B | ✅ |
 | `CompToggleSelectLayer3` | `motion.timeline.select_layer` | `{"index":3,"toggle":true}` | Shift+Pad3 | Shift+Pad3 |  | B | ✅ |
@@ -767,27 +767,27 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `CompTwirlAnchorPoint` | `motion.reveal` | `{"what":"transform:anchor_point","add":false}` | A | A |  | B | ✅ |
 | `CompTwirlAnchorPointAddState` | `motion.reveal` | `{"what":"transform:anchor_point","add":true}` | Shift+A | Shift+A |  | B | ✅ |
 | `CompTwirlAnchorPointAddStateNewKF` | `motion.toggle_key` | `{"attr":"transform:anchor_point"}` | Alt+Shift+A | Opt+Shift+A |  | B | ✅ |
-| `CompTwirlAnchorPointNewKF` | `motion.toggle_key` | `{"attr":"transform:anchor_point","only":true}` |  | Opt+A |  | B | ☐ |
+| `CompTwirlAnchorPointNewKF` | `motion.toggle_key` | `{"attr":"transform:anchor_point","only":true}` |  | Opt+A |  | B | ✅ |
 | `CompTwirlAudio` | `motion.reveal` | `{"what":"audio:levels","add":false}` | L | L |  | B | ✅ |
 | `CompTwirlAudioAddState` | `motion.reveal` | `{"what":"audio:levels","add":true}` | Shift+L | Shift+L |  | B | ✅ |
 | `CompTwirlAudioAddStateNewKF` | `motion.toggle_key` | `{"attr":"audio:levels"}` | Alt+Shift+L | Opt+Shift+L |  | B | ✅ |
-| `CompTwirlAudioNewKF` | `motion.toggle_key` | `{"attr":"audio:levels","only":true}` |  | Opt+L |  | B | ☐ |
+| `CompTwirlAudioNewKF` | `motion.toggle_key` | `{"attr":"audio:levels","only":true}` |  | Opt+L |  | B | ✅ |
 | `CompTwirlOpacity` | `motion.reveal` | `{"what":"transform:opacity","add":false}` | T | T |  | B | ✅ |
 | `CompTwirlOpacityAddState` | `motion.reveal` | `{"what":"transform:opacity","add":true}` | Shift+T | Shift+T |  | B | ✅ |
 | `CompTwirlOpacityAddStateNewKF` | `motion.toggle_key` | `{"attr":"transform:opacity"}` | Alt+Shift+T | Opt+Shift+T |  | B | ✅ |
-| `CompTwirlOpacityNewKF` | `motion.toggle_key` | `{"attr":"transform:opacity","only":true}` |  | Opt+T |  | B | ☐ |
+| `CompTwirlOpacityNewKF` | `motion.toggle_key` | `{"attr":"transform:opacity","only":true}` |  | Opt+T |  | B | ✅ |
 | `CompTwirlPosition` | `motion.reveal` | `{"what":"transform:position","add":false}` | P | P |  | B | ✅ |
 | `CompTwirlPositionAddState` | `motion.reveal` | `{"what":"transform:position","add":true}` | Shift+P | Shift+P |  | B | ✅ |
 | `CompTwirlPositionAddStateNewKF` | `motion.toggle_key` | `{"attr":"transform:position"}` | Alt+Shift+P | Opt+Shift+P |  | B | ✅ |
-| `CompTwirlPositionNewKF` | `motion.toggle_key` | `{"attr":"transform:position","only":true}` |  | Opt+P |  | B | ☐ |
+| `CompTwirlPositionNewKF` | `motion.toggle_key` | `{"attr":"transform:position","only":true}` |  | Opt+P |  | B | ✅ |
 | `CompTwirlRotation` | `motion.reveal` | `{"what":"transform:rotation","add":false}` | R | R |  | B | ✅ |
 | `CompTwirlRotationAddState` | `motion.reveal` | `{"what":"transform:rotation","add":true}` | Shift+R | Shift+R |  | B | ✅ |
 | `CompTwirlRotationAddStateNewKF` | `motion.toggle_key` | `{"attr":"transform:rotation"}` | Alt+Shift+R | Opt+Shift+R |  | B | ✅ |
-| `CompTwirlRotationNewKF` | `motion.toggle_key` | `{"attr":"transform:rotation","only":true}` |  | Opt+R |  | B | ☐ |
+| `CompTwirlRotationNewKF` | `motion.toggle_key` | `{"attr":"transform:rotation","only":true}` |  | Opt+R |  | B | ✅ |
 | `CompTwirlScale` | `motion.reveal` | `{"what":"transform:scale","add":false}` | S | S |  | B | ✅ |
 | `CompTwirlScaleAddState` | `motion.reveal` | `{"what":"transform:scale","add":true}` | Shift+S | Shift+S |  | B | ✅ |
 | `CompTwirlScaleAddStateNewKF` | `motion.toggle_key` | `{"attr":"transform:scale"}` | Alt+Shift+S | Opt+Shift+S |  | B | ✅ |
-| `CompTwirlScaleNewKF` | `motion.toggle_key` | `{"attr":"transform:scale","only":true}` |  | Opt+S |  | B | ☐ |
+| `CompTwirlScaleNewKF` | `motion.toggle_key` | `{"attr":"transform:scale","only":true}` |  | Opt+S |  | B | ✅ |
 | `NextKeyframe` | `motion.next_key` |  | K | K |  | B | ✅ |
 | `NextKeyframeInSelection` | `motion.timeline.next_keyframe_in_selection` |  | Shift+K | Shift+K |  | C | ✅ |
 | `NudgeDown` | `motion.layer.nudge_position` | `{"dx":0,"dy":1}` | Down | Down |  | A | ☐ |
