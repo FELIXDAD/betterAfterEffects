@@ -379,16 +379,15 @@ fn pick(cx: &PanelContext<'_>, title: &str) -> Option<PathBuf> {
 
 impl ActionHandler for ScriptActions {
     fn actions(&self) -> Vec<String> {
-        let mut out = vec![
+        // Install Script File... is always there, as in AE (without an app
+        // data folder it installs nothing).
+        vec![
             EDITOR.to_owned(),
             RUN_SCRIPT_FILE.to_owned(),
             RUN_INSTALLED.to_owned(),
             REPORT.to_owned(),
-        ];
-        if self.dir.is_some() {
-            out.push(INSTALL_SCRIPT_FILE.to_owned());
-        }
-        out
+            INSTALL_SCRIPT_FILE.to_owned(),
+        ]
     }
 
     fn workspace(&self) -> Option<&str> {

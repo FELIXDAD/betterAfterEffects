@@ -88,8 +88,8 @@
 | Dependencies ▸ Find Missing Fonts | 22806536 | `motion.file.find_missing_fonts` |  |  |  | E | ✅ |
 | Dependencies ▸ Find Missing Footage | 22806537 | `motion.file.find_missing_footage` |  |  |  | E | ✅ |
 | Watch Folder... | 131099 | `motion.file.watch_folder` |  |  |  | B | Ⓐ |
-| Scripts ▸ Run Script File... | 917505 | `motion.file.run_script_file` |  |  |  | B | ⏸ |
-| Scripts ▸ Install Script File... | 917506 | `motion.file.install_script_file` |  |  |  | B | ⏸ |
+| Scripts ▸ Run Script File... | 917505 | `motion.file.run_script_file` |  |  |  | B | ✅ |
+| Scripts ▸ Install Script File... | 917506 | `motion.file.install_script_file` |  |  |  | B | ✅ |
 | Scripts ▸ Install ScriptUI Panel... | 917507 | `motion.file.install_scriptui_panel` |  |  |  | B | ⏸ |
 | Scripts ▸ Recent Script Files ▸ (recent scripts) |  | `motion.file.recent_script` |  | Ctrl+Alt+Shift+D | Cmd+Opt+Shift+D | B | ⋯ |
 | Scripts ▸ (installed script) | 917510 | `motion.file.run_script` |  |  |  | B | ⋯ |
@@ -180,22 +180,22 @@
 | Edit in Adobe Audition | 196637 | `motion.edit.edit_in_adobe_audition` |  |  |  | B | Ⓐ |
 | Templates ▸ Render Settings... | 16252929 | `motion.edit.templates_render_settings` |  |  |  | E | ⏸ |
 | Templates ▸ Output Module... | 16252930 | `motion.edit.templates_output_module` |  |  |  | E | ⏸ |
-| Preferences ▸ Startup & Repair... | 24182785 | `app.settings` | `{"page":"startup_repair"}` | Ctrl+Alt+; | Cmd+Opt+; | D | ☐ |
-| Preferences ▸ Project... | 24182786 | `app.settings` | `{"page":"project"}` |  |  | D | ☐ |
-| Preferences ▸ Composition... | 24182787 | `app.settings` | `{"page":"composition"}` |  |  | D | ☐ |
-| Preferences ▸ Previews... | 24182788 | `app.settings` | `{"page":"previews"}` |  |  | D | ☐ |
-| Preferences ▸ Appearance... | 24182790 | `app.settings` | `{"page":"appearance"}` |  |  | D | ☐ |
-| Preferences ▸ Grids & Guides... | 24182791 | `app.settings` | `{"page":"grids_guides"}` |  |  | D | ☐ |
-| Preferences ▸ Labels... | 24182792 | `app.settings` | `{"page":"labels"}` |  |  | D | ☐ |
-| Preferences ▸ Type... | 24182793 | `app.settings` | `{"page":"type"}` |  |  | D | ☐ |
-| Preferences ▸ Import... | 24182795 | `app.settings` | `{"page":"import"}` |  |  | D | ☐ |
-| Preferences ▸ Export... | 24182796 | `app.settings` | `{"page":"export"}` |  |  | D | ☐ |
-| Preferences ▸ Audio... | 24182798 | `app.settings` | `{"page":"audio"}` |  |  | D | ☐ |
-| Preferences ▸ Disk... | 24182799 | `app.settings` | `{"page":"disk"}` |  |  | D | ☐ |
-| Preferences ▸ Memory & CPU... | 24182800 | `app.settings` | `{"page":"memory_cpu"}` |  |  | D | ☐ |
-| Preferences ▸ Video... | 24182801 | `app.settings` | `{"page":"video"}` |  |  | D | ☐ |
-| Preferences ▸ 3D... | 24182803 | `app.settings` | `{"page":"3d"}` |  |  | D | ☐ |
-| Preferences ▸ Scripting & Expressions... | 24182804 | `app.settings` | `{"page":"scripting_expressions"}` |  |  | D | ☐ |
+| Preferences ▸ Startup & Repair... | 24182785 | `app.settings` | `{"page":"startup_repair"}` | Ctrl+Alt+; | Cmd+Opt+; | D | ✅ |
+| Preferences ▸ Project... | 24182786 | `app.settings` | `{"page":"project"}` |  |  | D | ✅ |
+| Preferences ▸ Composition... | 24182787 | `app.settings` | `{"page":"composition"}` |  |  | D | ✅ |
+| Preferences ▸ Previews... | 24182788 | `app.settings` | `{"page":"previews"}` |  |  | D | ✅ |
+| Preferences ▸ Appearance... | 24182790 | `app.settings` | `{"page":"appearance"}` |  |  | D | ✅ |
+| Preferences ▸ Grids & Guides... | 24182791 | `app.settings` | `{"page":"grids_guides"}` |  |  | D | ✅ |
+| Preferences ▸ Labels... | 24182792 | `app.settings` | `{"page":"labels"}` |  |  | D | ✅ |
+| Preferences ▸ Type... | 24182793 | `app.settings` | `{"page":"type"}` |  |  | D | ✅ |
+| Preferences ▸ Import... | 24182795 | `app.settings` | `{"page":"import"}` |  |  | D | ✅ |
+| Preferences ▸ Export... | 24182796 | `app.settings` | `{"page":"export"}` |  |  | D | ✅ |
+| Preferences ▸ Audio... | 24182798 | `app.settings` | `{"page":"audio"}` |  |  | D | ✅ |
+| Preferences ▸ Disk... | 24182799 | `app.settings` | `{"page":"disk"}` |  |  | D | ✅ |
+| Preferences ▸ Memory & CPU... | 24182800 | `app.settings` | `{"page":"memory_cpu"}` |  |  | D | ✅ |
+| Preferences ▸ Video... | 24182801 | `app.settings` | `{"page":"video"}` |  |  | D | ✅ |
+| Preferences ▸ 3D... | 24182803 | `app.settings` | `{"page":"3d"}` |  |  | D | ✅ |
+| Preferences ▸ Scripting & Expressions... | 24182804 | `app.settings` | `{"page":"scripting_expressions"}` |  |  | D | ✅ |
 | Keyboard Shortcuts | 196643 | `app.keyboard_shortcuts` |  | Ctrl+Alt+' | Cmd+Opt+' | B | ✅ |
 | Paste Mocha Mask | 196644 | `motion.edit.paste_mocha_mask` |  |  |  | B | Ⓐ |
 
@@ -287,7 +287,7 @@
 | Mask and Shape Path ▸ Free Transform Points | 11010059 | `motion.layer.free_transform_points` |  | Ctrl+T | Cmd+T | A | ✅ |
 | Quality ▸ Best | 8585217 | `motion.layer.quality` | `{"quality":"best"}` | Ctrl+U | Cmd+U | B | ✅ |
 | Quality ▸ Draft | 8585218 | `motion.layer.quality` | `{"quality":"draft"}` | Ctrl+Shift+U | Cmd+Shift+U | B | ✅ |
-| Quality ▸ Wireframe | 8585219 | `motion.layer.quality` | `{"quality":"wireframe"}` | Ctrl+Alt+Shift+U | Cmd+Opt+Shift+U | B | ☐ |
+| Quality ▸ Wireframe | 8585219 | `motion.layer.quality` | `{"quality":"wireframe"}` | Ctrl+Alt+Shift+U | Cmd+Opt+Shift+U | B | ✅ |
 | Quality ▸ Bilinear | 8585221 | `motion.layer.sampling` | `{"sampling":"bilinear"}` | Alt+B | Opt+B | B | ☐ |
 | Quality ▸ Bicubic | 8585222 | `motion.layer.sampling` | `{"sampling":"bicubic"}` | Alt+Shift+B | Opt+Shift+B | B | ☐ |
 | Switches ▸ Hide Other Video | 8847361 | `motion.layer.hide_other_video` |  |  |  | B | ✅ |
@@ -376,19 +376,19 @@
 | Blending Mode ▸ Luminescent Premul | 16318509 | `motion.layer.blending_mode` | `{"mode":"luminescent_premul"}` |  |  | B | ✅ |
 | Next Blending Mode | 393238 | `motion.layer.blending_mode_step` | `{"step":1}` | Shift+= | Shift+= | B | ✅ |
 | Previous Blending Mode | 393239 | `motion.layer.blending_mode_step` | `{"step":-1}` | Shift+- | Shift+- | B | ✅ |
-| Track Matte ▸ No Track Matte | 16384001 | `motion.layer.track_matte` | `{"matte":"none"}` |  |  | B | ☐ |
-| Track Matte ▸ Alpha Matte | 16384003 | `motion.layer.track_matte` | `{"matte":"alpha"}` |  |  | B | ☐ |
-| Track Matte ▸ Alpha Inverted Matte | 16384004 | `motion.layer.track_matte` | `{"matte":"alpha_inverted"}` |  |  | B | ☐ |
-| Track Matte ▸ Luma Matte | 16384005 | `motion.layer.track_matte` | `{"matte":"luma"}` |  |  | B | ☐ |
-| Track Matte ▸ Luma Inverted Matte | 16384006 | `motion.layer.track_matte` | `{"matte":"luma_inverted"}` |  |  | B | ☐ |
-| Track Matte ▸ Matte with Layer Above ▸ Alpha Matte | 23658497 | `motion.layer.track_matte` | `{"matte":"alpha","source":"above"}` |  |  | B | ☐ |
-| Track Matte ▸ Matte with Layer Above ▸ Alpha Inverted Matte | 23658498 | `motion.layer.track_matte` | `{"matte":"alpha_inverted","source":"above"}` |  |  | B | ☐ |
-| Track Matte ▸ Matte with Layer Above ▸ Luma Matte | 23658499 | `motion.layer.track_matte` | `{"matte":"luma","source":"above"}` |  |  | B | ☐ |
-| Track Matte ▸ Matte with Layer Above ▸ Luma Inverted Matte | 23658500 | `motion.layer.track_matte` | `{"matte":"luma_inverted","source":"above"}` |  |  | B | ☐ |
-| Track Matte ▸ Matte with Layer Below ▸ Alpha Matte | 23724033 | `motion.layer.track_matte` | `{"matte":"alpha","source":"below"}` |  |  | B | ☐ |
-| Track Matte ▸ Matte with Layer Below ▸ Alpha Inverted Matte | 23724034 | `motion.layer.track_matte` | `{"matte":"alpha_inverted","source":"below"}` |  |  | B | ☐ |
-| Track Matte ▸ Matte with Layer Below ▸ Luma Matte | 23724035 | `motion.layer.track_matte` | `{"matte":"luma","source":"below"}` |  |  | B | ☐ |
-| Track Matte ▸ Matte with Layer Below ▸ Luma Inverted Matte | 23724036 | `motion.layer.track_matte` | `{"matte":"luma_inverted","source":"below"}` |  |  | B | ☐ |
+| Track Matte ▸ No Track Matte | 16384001 | `motion.layer.track_matte` | `{"matte":"none"}` |  |  | B | ✅ |
+| Track Matte ▸ Alpha Matte | 16384003 | `motion.layer.track_matte` | `{"matte":"alpha"}` |  |  | B | ✅ |
+| Track Matte ▸ Alpha Inverted Matte | 16384004 | `motion.layer.track_matte` | `{"matte":"alpha_inverted"}` |  |  | B | ✅ |
+| Track Matte ▸ Luma Matte | 16384005 | `motion.layer.track_matte` | `{"matte":"luma"}` |  |  | B | ✅ |
+| Track Matte ▸ Luma Inverted Matte | 16384006 | `motion.layer.track_matte` | `{"matte":"luma_inverted"}` |  |  | B | ✅ |
+| Track Matte ▸ Matte with Layer Above ▸ Alpha Matte | 23658497 | `motion.layer.track_matte` | `{"matte":"alpha","source":"above"}` |  |  | B | ✅ |
+| Track Matte ▸ Matte with Layer Above ▸ Alpha Inverted Matte | 23658498 | `motion.layer.track_matte` | `{"matte":"alpha_inverted","source":"above"}` |  |  | B | ✅ |
+| Track Matte ▸ Matte with Layer Above ▸ Luma Matte | 23658499 | `motion.layer.track_matte` | `{"matte":"luma","source":"above"}` |  |  | B | ✅ |
+| Track Matte ▸ Matte with Layer Above ▸ Luma Inverted Matte | 23658500 | `motion.layer.track_matte` | `{"matte":"luma_inverted","source":"above"}` |  |  | B | ✅ |
+| Track Matte ▸ Matte with Layer Below ▸ Alpha Matte | 23724033 | `motion.layer.track_matte` | `{"matte":"alpha","source":"below"}` |  |  | B | ✅ |
+| Track Matte ▸ Matte with Layer Below ▸ Alpha Inverted Matte | 23724034 | `motion.layer.track_matte` | `{"matte":"alpha_inverted","source":"below"}` |  |  | B | ✅ |
+| Track Matte ▸ Matte with Layer Below ▸ Luma Matte | 23724035 | `motion.layer.track_matte` | `{"matte":"luma","source":"below"}` |  |  | B | ✅ |
+| Track Matte ▸ Matte with Layer Below ▸ Luma Inverted Matte | 23724036 | `motion.layer.track_matte` | `{"matte":"luma_inverted","source":"below"}` |  |  | B | ✅ |
 | Arrange ▸ Bring to Front | 12910593 | `motion.order` | `{"to":"front"}` | Ctrl+Shift+] / Ctrl+Alt+Shift+Up / Ctrl+Shift+= | Cmd+Shift+] / Cmd+Opt+Shift+Up / Cmd+Shift+= | B | ✅ |
 | Arrange ▸ Bring Forward | 12910594 | `motion.order` | `{"to":"forward"}` | Ctrl+] / Ctrl+Alt+Up | Cmd+] / Cmd+Opt+Up | B | ✅ |
 | Arrange ▸ Send Backward | 12910595 | `motion.order` | `{"to":"backward"}` | Ctrl+[ / Ctrl+Alt+Down | Cmd+[ / Cmd+Opt+Down | B | ✅ |
@@ -599,38 +599,38 @@
 | Assign Shortcut to Workspace ▸ Shift+F12 | 12779523 | `workspace.assign_shortcut` | `{"slot":2}` |  |  | B | ✅ |
 | Find Extensions on Exchange... | 524292 | `motion.window.find_extensions_on_exchange` |  |  |  | B | Ⓐ |
 | Extensions ▸ (extensions) |  | `motion.window.extension` |  |  |  | B | ⋯ |
-| Lumetri Scopes | 524296 | `window.panel` | `{"id":"lumetri_scopes","toggle":true}` |  |  | E | ⏸ |
+| Lumetri Scopes | 524296 | `window.panel` | `{"id":"lumetri_scopes","toggle":true}` |  |  | E | ✅ |
 | Review with Frame.io | 524297 | `window.panel` | `{"id":"frame_io","toggle":true}` |  |  | B | ✅ |
-| Info | 524298 | `window.panel` | `{"id":"info","toggle":true}` | Ctrl+2 | Cmd+2 | E | ☐ |
-| Metadata | 524299 | `window.panel` | `{"id":"metadata","toggle":true}` |  |  | E | ⏸ |
-| Content-Aware Fill | 524300 | `window.panel` | `{"id":"content_aware_fill","toggle":true}` |  |  | E | ⏸ |
+| Info | 524298 | `window.panel` | `{"id":"info","toggle":true}` | Ctrl+2 | Cmd+2 | E | ✅ |
+| Metadata | 524299 | `window.panel` | `{"id":"metadata","toggle":true}` |  |  | E | ✅ |
+| Content-Aware Fill | 524300 | `window.panel` | `{"id":"content_aware_fill","toggle":true}` |  |  | E | ✅ |
 | Motion Sketch | 524301 | `window.panel` | `{"id":"motion_sketch","toggle":true}` |  |  | E | ✅ |
 | Essential Graphics | 524302 | `window.panel` | `{"id":"essential_graphics","toggle":true}` |  |  | E | ⏸ |
-| Media Browser | 524303 | `window.panel` | `{"id":"media_browser","toggle":true}` |  |  | E | ⏸ |
-| Character | 524304 | `window.panel` | `{"id":"character","toggle":true}` | Ctrl+6 | Cmd+6 | E | ☐ |
+| Media Browser | 524303 | `window.panel` | `{"id":"media_browser","toggle":true}` |  |  | E | ✅ |
+| Character | 524304 | `window.panel` | `{"id":"character","toggle":true}` | Ctrl+6 | Cmd+6 | E | ✅ |
 | Learn | 524305 | `window.panel` | `{"id":"learn","toggle":true}` |  |  | E | ⏸ |
-| Align | 524306 | `window.panel` | `{"id":"align","toggle":true}` |  |  | E | ☐ |
+| Align | 524306 | `window.panel` | `{"id":"align","toggle":true}` |  |  | E | ✅ |
 | Properties | 524307 | `window.panel` | `{"id":"properties","toggle":true}` |  |  | B | ✅ |
-| Tools | 524308 | `window.panel` | `{"id":"tools","toggle":true}` | Ctrl+1 | Cmd+1 | A | ☐ |
+| Tools | 524308 | `window.panel` | `{"id":"tools","toggle":true}` | Ctrl+1 | Cmd+1 | A | ✅ |
 | Smoother | 524309 | `window.panel` | `{"id":"smoother","toggle":true}` |  |  | E | ✅ |
 | Libraries | 524310 | `window.panel` | `{"id":"libraries","toggle":true}` |  |  | B | Ⓐ |
 | Wiggler | 524311 | `window.panel` | `{"id":"wiggler","toggle":true}` |  |  | E | ✅ |
 | Effects & Presets | 524312 | `window.panel` | `{"id":"effects","toggle":true}` | Ctrl+5 | Cmd+5 | E | ✅ |
-| Paragraph | 524313 | `window.panel` | `{"id":"paragraph","toggle":true}` | Ctrl+7 | Cmd+7 | E | ☐ |
-| Brushes | 524314 | `window.panel` | `{"id":"brushes","toggle":true}` | Ctrl+9 | Cmd+9 | E | ⏸ |
-| Paint | 524315 | `window.panel` | `{"id":"paint","toggle":true}` | Ctrl+8 | Cmd+8 | E | ⏸ |
+| Paragraph | 524313 | `window.panel` | `{"id":"paragraph","toggle":true}` | Ctrl+7 | Cmd+7 | E | ✅ |
+| Brushes | 524314 | `window.panel` | `{"id":"brushes","toggle":true}` | Ctrl+9 | Cmd+9 | E | ✅ |
+| Paint | 524315 | `window.panel` | `{"id":"paint","toggle":true}` | Ctrl+8 | Cmd+8 | E | ✅ |
 | Mask Interpolation | 524316 | `window.panel` | `{"id":"mask_interpolation","toggle":true}` |  |  | E | ✅ |
 | Tracker | 524317 | `window.panel` | `{"id":"tracker","toggle":true}` |  |  | E | ⏸ |
-| Progress | 524318 | `window.panel` | `{"id":"progress","toggle":true}` |  |  | E | ⏸ |
+| Progress | 524318 | `window.panel` | `{"id":"progress","toggle":true}` |  |  | E | ✅ |
 | Audio | 524319 | `window.panel` | `{"id":"audio","toggle":true}` | Ctrl+4 | Cmd+4 | E | ✅ |
 | Preview | 524320 | `window.panel` | `{"id":"preview","toggle":true}` | Ctrl+3 | Cmd+3 | B | ✅ |
 | Composition | 524322 | `window.panel` | `{"id":"composition","toggle":true}` |  |  | B | ✅ |
-| Layer | 524323 | `window.panel` | `{"id":"layer","toggle":true}` |  |  | E | ⏸ |
+| Layer | 524323 | `window.panel` | `{"id":"layer","toggle":true}` |  |  | E | ✅ |
 | Effect Controls | 524324 | `window.panel` | `{"id":"effect_controls","toggle":true}` | F3 / Ctrl+Shift+T | F3 / Cmd+Shift+T | B | ✅ |
 | Timeline | 524325 | `window.panel` | `{"id":"timeline","toggle":true}` |  |  | B | ✅ |
-| Flowchart | 524326 | `window.panel` | `{"id":"flowchart","toggle":true}` |  |  | E | ⏸ |
+| Flowchart | 524326 | `window.panel` | `{"id":"flowchart","toggle":true}` |  |  | E | ✅ |
 | Render Queue | 524327 | `window.panel` | `{"id":"render_queue","toggle":true}` | Ctrl+Alt+0 | Cmd+Opt+0 | B | ✅ |
-| Footage | 524328 | `window.panel` | `{"id":"footage","toggle":true}` |  |  | E | ⏸ |
+| Footage | 524328 | `window.panel` | `{"id":"footage","toggle":true}` |  |  | E | ✅ |
 | Project | 524329 | `window.panel` | `{"id":"project","toggle":true}` | Ctrl+0 | Cmd+0 | B | ✅ |
 | Create Nulls From Paths.jsx（仅 Windows） | 524331 | `window.panel` | `{"id":"create_nulls_from_paths","toggle":true}` |  |  | B | ✅ |
 | VR Comp Editor.jsx（仅 Windows） | 524338 | `window.panel` | `{"id":"vr_comp_editor","toggle":true}` |  |  | B | ✅ |
@@ -659,22 +659,22 @@
 | AE 菜单路径 | AE id | BAE 动作 id | 参数 | Windows | macOS | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
 | About BAE... |  | `app.about` |  |  |  | B | ✅ |
-| Settings ▸ Startup & Repair... |  | `app.settings` | `{"page":"startup_repair"}` | Ctrl+Alt+; | Cmd+Opt+; | D | ☐ |
-| Settings ▸ Project... |  | `app.settings` | `{"page":"project"}` |  |  | D | ☐ |
-| Settings ▸ Composition... |  | `app.settings` | `{"page":"composition"}` |  |  | D | ☐ |
-| Settings ▸ Previews... |  | `app.settings` | `{"page":"previews"}` |  |  | D | ☐ |
-| Settings ▸ Appearance... |  | `app.settings` | `{"page":"appearance"}` |  |  | D | ☐ |
-| Settings ▸ Grids & Guides... |  | `app.settings` | `{"page":"grids_guides"}` |  |  | D | ☐ |
-| Settings ▸ Labels... |  | `app.settings` | `{"page":"labels"}` |  |  | D | ☐ |
-| Settings ▸ Type... |  | `app.settings` | `{"page":"type"}` |  |  | D | ☐ |
-| Settings ▸ Import... |  | `app.settings` | `{"page":"import"}` |  |  | D | ☐ |
-| Settings ▸ Export... |  | `app.settings` | `{"page":"export"}` |  |  | D | ☐ |
-| Settings ▸ Audio... |  | `app.settings` | `{"page":"audio"}` |  |  | D | ☐ |
-| Settings ▸ Disk... |  | `app.settings` | `{"page":"disk"}` |  |  | D | ☐ |
-| Settings ▸ Memory & CPU... |  | `app.settings` | `{"page":"memory_cpu"}` |  |  | D | ☐ |
-| Settings ▸ Video... |  | `app.settings` | `{"page":"video"}` |  |  | D | ☐ |
-| Settings ▸ 3D... |  | `app.settings` | `{"page":"3d"}` |  |  | D | ☐ |
-| Settings ▸ Scripting & Expressions... |  | `app.settings` | `{"page":"scripting_expressions"}` |  |  | D | ☐ |
+| Settings ▸ Startup & Repair... |  | `app.settings` | `{"page":"startup_repair"}` | Ctrl+Alt+; | Cmd+Opt+; | D | ✅ |
+| Settings ▸ Project... |  | `app.settings` | `{"page":"project"}` |  |  | D | ✅ |
+| Settings ▸ Composition... |  | `app.settings` | `{"page":"composition"}` |  |  | D | ✅ |
+| Settings ▸ Previews... |  | `app.settings` | `{"page":"previews"}` |  |  | D | ✅ |
+| Settings ▸ Appearance... |  | `app.settings` | `{"page":"appearance"}` |  |  | D | ✅ |
+| Settings ▸ Grids & Guides... |  | `app.settings` | `{"page":"grids_guides"}` |  |  | D | ✅ |
+| Settings ▸ Labels... |  | `app.settings` | `{"page":"labels"}` |  |  | D | ✅ |
+| Settings ▸ Type... |  | `app.settings` | `{"page":"type"}` |  |  | D | ✅ |
+| Settings ▸ Import... |  | `app.settings` | `{"page":"import"}` |  |  | D | ✅ |
+| Settings ▸ Export... |  | `app.settings` | `{"page":"export"}` |  |  | D | ✅ |
+| Settings ▸ Audio... |  | `app.settings` | `{"page":"audio"}` |  |  | D | ✅ |
+| Settings ▸ Disk... |  | `app.settings` | `{"page":"disk"}` |  |  | D | ✅ |
+| Settings ▸ Memory & CPU... |  | `app.settings` | `{"page":"memory_cpu"}` |  |  | D | ✅ |
+| Settings ▸ Video... |  | `app.settings` | `{"page":"video"}` |  |  | D | ✅ |
+| Settings ▸ 3D... |  | `app.settings` | `{"page":"3d"}` |  |  | D | ✅ |
+| Settings ▸ Scripting & Expressions... |  | `app.settings` | `{"page":"scripting_expressions"}` |  |  | D | ✅ |
 | Services |  | `app.services` |  |  |  | B | ✅ |
 | Hide BAE |  | `app.hide` |  |  | Cmd+H | B | ✅ |
 | Hide Others |  | `app.hide_others` |  |  | Cmd+Opt+H | B | ✅ |
