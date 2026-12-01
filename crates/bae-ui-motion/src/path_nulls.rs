@@ -123,18 +123,18 @@ pub(crate) fn selected_points(stage: &Stage, s: &Session) -> Vec<(PrimPath, Stri
             let Some(layer) = query::owning_layer(stage, p) else {
                 return false;
             };
-            let point = if *p == layer {
-                a == "transform:position"
-            } else {
-                stage.prim(p).is_some_and(|v| v.is_a(&PrimType::EFFECT))
-                    && a.starts_with("param:")
-                    && query::attr_spec(stage, p, a).is_some_and(|spec| {
-                        matches!(spec.value, Some(bae_model::Value::Vec2(_)))
-                            || spec
-                                .keyframes
-                                .values()
-                                .any(|k| matches!(k.value, bae_model::Value::Vec2(_)))
-                    })
+            use bae_motion::point_nulls::{PointKind, point_kind};
+            let point = match point_kind(stage, p, a) {
+                // Effect parameters that are points.
+                Some(PointKind::Effect) => query::attr_spec(stage, p, a).is_some_and(|spec| {
+                    matches!(spec.value, Some(bae_model::Value::Vec2(_)))
+                        || spec
+                            .keyframes
+                            .values()
+                            .any(|k| matches!(k.value, bae_model::Value::Vec2(_)))
+                }),
+                Some(_) => true,
+                None => false,
             };
             point
                 && !query::is_locked(stage, &layer)
@@ -176,9 +176,12 @@ pub(crate) fn positional(cx: &mut PanelContext<'_>) {
         let local = if path == layer {
             l.transform.anchor_point
         } else {
-            match crate::common::current_value(&mut eval, cx.stage, &path, &attr, now) {
-                Some(bae_model::Value::Vec2([x, y])) => bae_anim::glam::DVec3::new(x, y, 0.0),
-                _ => continue,
+            let mut value = |p: &PrimPath, a: &str| {
+                crate::common::current_value(&mut eval, cx.stage, p, a, now)
+            };
+            match bae_motion::point_nulls::point_in_layer(cx.stage, &path, &attr, &mut value) {
+                Some([x, y]) => bae_anim::glam::DVec3::new(x, y, 0.0),
+                None => continue,
             }
         };
         let world = l.world_matrix.transform_point3(local);
