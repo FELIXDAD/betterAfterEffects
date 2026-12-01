@@ -723,15 +723,24 @@ fn relative_path(from: &Path, to: &Path) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// An absolute path on this platform ("/a" is not one on Windows).
+    fn abs(path: &str) -> PathBuf {
+        PathBuf::from(if cfg!(windows) {
+            format!("C:{path}")
+        } else {
+            path.to_owned()
+        })
+    }
+
     #[test]
     fn relative_paths() {
-        let r = relative_path(Path::new("/a/b/out"), Path::new("/a/b/media/clip.mov"));
+        let r = relative_path(&abs("/a/b/out"), &abs("/a/b/media/clip.mov"));
         assert_eq!(r.as_deref(), Some("../media/clip.mov"));
         assert_eq!(
-            relative_path(Path::new("/a"), Path::new("/a/x.png")).as_deref(),
+            relative_path(&abs("/a"), &abs("/a/x.png")).as_deref(),
             Some("x.png")
         );
-        assert_eq!(relative_path(Path::new("rel"), Path::new("/a")), None);
+        assert_eq!(relative_path(Path::new("rel"), &abs("/a")), None);
     }
 
     fn stage(json: serde_json::Value) -> Stage {
@@ -777,7 +786,7 @@ mod tests {
             {"name": "assets", "prim_type": "Folder", "children": [
                 {"name": "clip", "prim_type": "Asset", "attrs": {
                     "kind": {"value": {"type": "enum", "value": "footage"}},
-                    "file:original": {"value": {"type": "string", "value": "/media/shots/clip.mov"}}}}]},
+                    "file:original": {"value": {"type": "string", "value": abs("/media/shots/clip.mov")}}}}]},
             {"name": "comps", "prim_type": "Folder", "children": [
                 {"name": "Main", "prim_type": "Comp", "attrs": {
                     "frame_rate": {"value": {"type": "frame_rate", "value": {"num": 30000, "den": 1001}}},
@@ -800,7 +809,7 @@ mod tests {
         let doc = export(
             &st,
             &ExportOptions {
-                output_dir: Some(PathBuf::from("/media/out")),
+                output_dir: Some(abs("/media/out")),
                 project_dir: None,
             },
         );
