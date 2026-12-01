@@ -63,6 +63,7 @@
 | Import ▸ Multiple Files... | 9764866 | `motion.file.import_multiple_files` |  | Ctrl+Alt+I | Cmd+Opt+I | E | ✅ |
 | Import ▸ From Libraries... | 9764867 | `motion.file.from_libraries` |  |  |  | B | Ⓐ |
 | Import ▸ Import Adobe Premiere Project... | 9764868 | `motion.file.import_adobe_premiere_project` |  |  |  | B | Ⓐ |
+| Import ▸ AE Project (via Export Script)... | 4294967295 | `motion.file.import_ae_project` |  |  |  | E | ✅ |
 | Import ▸ Vanishing Point (.vpe)... | 9764869 | `motion.file.vanishing_point_vpe` |  |  |  | B | Ⓐ |
 | Import ▸ Placeholder... | 9764870 | `motion.file.import_placeholder` |  |  |  | E | ✅ |
 | Import ▸ Solid... | 9764871 | `motion.file.import_solid` |  |  |  | E | ✅ |
@@ -71,6 +72,7 @@
 | Export ▸ Export Adobe Premiere Project... | 11665410 | `motion.file.export_adobe_premiere_project` |  |  |  | B | Ⓐ |
 | Export ▸ Add to Adobe Media Encoder Queue... | 11665411 | `motion.comp.add_to_adobe_media_encoder_queue` |  | Ctrl+Alt+M | Cmd+Opt+M | B | Ⓐ |
 | Export ▸ Add to Render Queue | 11665412 | `motion.add_to_render_queue` |  | Ctrl+M / Ctrl+Shift+/ | Control+Cmd+M / Cmd+Shift+/ | B | ✅ |
+| Export ▸ AE Script (.jsx)... | 4294967295 | `motion.file.export_ae_script` |  |  |  | B | ✅ |
 | Add Fonts from Adobe... | 131089 | `motion.file.add_fonts_from_adobe` |  |  |  | B | Ⓐ |
 | Adobe Dynamic Link ▸ New Premiere Sequence... | 12845057 | `motion.file.new_premiere_sequence` |  |  |  | B | Ⓐ |
 | Adobe Dynamic Link ▸ Import Premiere Sequence... | 12845058 | `motion.file.import_premiere_sequence` |  |  |  | B | Ⓐ |
@@ -128,18 +130,18 @@
 | Redo | 196610 | `edit.redo` |  | Ctrl+Shift+Z | Cmd+Shift+Z | B | ✅ |
 | Cut | 196613 | `edit.cut` |  | Ctrl+X | Cmd+X | B | ✅ |
 | Copy | 196614 | `edit.copy` |  | Ctrl+C | Cmd+C | B | ◐ |
-| Copy with Property Links | 196615 | `motion.edit.copy_with_property_links` |  | Ctrl+Alt+C | Cmd+Opt+C | B | ⏸ |
-| Copy with Relative Property Links | 196616 | `motion.edit.copy_with_relative_property_links` |  |  |  | B | ⏸ |
-| Copy Expression Only | 196617 | `motion.edit.copy_expression_only` |  |  |  | C | ⏸ |
+| Copy with Property Links | 196615 | `motion.edit.copy_with_property_links` |  | Ctrl+Alt+C | Cmd+Opt+C | B | ✅ |
+| Copy with Relative Property Links | 196616 | `motion.edit.copy_with_relative_property_links` |  |  |  | B | ✅ |
+| Copy Expression Only | 196617 | `motion.edit.copy_expression_only` |  |  |  | C | ✅ |
 | Paste | 196618 | `edit.paste` |  | Ctrl+V | Cmd+V | B | ◐ |
-| Paste Reversed Keyframes | 196619 | `motion.edit.paste_reversed_keyframes` |  |  | Cmd+Shift+V | C | ☐ |
-| Paste Text and Match Formatting | 196620 | `motion.edit.paste_text_and_match_formatting` |  | Ctrl+Shift+B | Cmd+Shift+B | E | ⏸ |
-| Paste Text Formatting Only | 196621 | `motion.edit.paste_text_formatting_only` |  | Ctrl+Alt+Shift+B | Cmd+Opt+Shift+B | E | ⏸ |
+| Paste Reversed Keyframes | 196619 | `motion.edit.paste_reversed_keyframes` |  |  | Cmd+Shift+V | C | ✅ |
+| Paste Text and Match Formatting | 196620 | `motion.edit.paste_text_and_match_formatting` |  | Ctrl+Shift+B | Cmd+Shift+B | E | ✅ |
+| Paste Text Formatting Only | 196621 | `motion.edit.paste_text_formatting_only` |  | Ctrl+Alt+Shift+B | Cmd+Opt+Shift+B | E | ✅ |
 | Clear | 196622 | `motion.delete` |  | Backspace / Delete | Backspace / Delete / PadClear | B | ✅ |
 | Duplicate | 196624 | `motion.duplicate` |  | Ctrl+D | Cmd+D | B | ✅ |
 | Split Layer | 196625 | `motion.split` |  | Ctrl+Shift+D | Cmd+Shift+D | B | ✅ |
-| Lift Work Area | 196626 | `motion.edit.lift_work_area` |  |  |  | B | ☐ |
-| Extract Work Area | 196627 | `motion.edit.extract_work_area` |  |  |  | B | ☐ |
+| Lift Work Area | 196626 | `motion.edit.lift_work_area` |  |  |  | B | ✅ |
+| Extract Work Area | 196627 | `motion.edit.extract_work_area` |  |  |  | B | ✅ |
 | Select All | 196628 | `motion.select_all` |  | Ctrl+A | Cmd+A | B | ✅ |
 | Deselect All | 196629 | `motion.deselect_all` |  | Ctrl+Shift+A / F2 | Cmd+Shift+A / F2 | B | ✅ |
 | Label ▸ Select Label Group | 16646145 | `motion.edit.select_label_group` |  |  |  | B | ✅ |
@@ -290,8 +292,8 @@
 | Switches ▸ Hide Other Video | 8847361 | `motion.layer.hide_other_video` |  |  |  | B | ✅ |
 | Switches ▸ Show All Video | 8847362 | `motion.layer.show_all_video` |  |  |  | B | ✅ |
 | Switches ▸ Unlock All Layers | 8847363 | `motion.layer.unlock_all_layers` |  | Ctrl+Shift+L | Cmd+Shift+L | B | ✅ |
-| Switches ▸ Enable Expressions | 8847365 | `motion.layer.enable_expressions` |  |  |  | C | ⏸ |
-| Switches ▸ Disable Expressions | 8847366 | `motion.layer.disable_expressions` |  |  |  | C | ⏸ |
+| Switches ▸ Enable Expressions | 8847365 | `motion.layer.enable_expressions` |  |  |  | C | ✅ |
+| Switches ▸ Disable Expressions | 8847366 | `motion.layer.disable_expressions` |  |  |  | C | ✅ |
 | Switches ▸ Shy | 8847368 | `motion.layer.switch` | `{"switch":"shy"}` |  |  | B | ✅ |
 | Switches ▸ Lock | 8847369 | `motion.layer.switch` | `{"switch":"locked"}` | Ctrl+L | Cmd+L | B | ✅ |
 | Switches ▸ Audio | 8847370 | `motion.layer.switch` | `{"switch":"audio_enabled"}` |  |  | B | ✅ |
@@ -394,27 +396,27 @@
 | Reveal ▸ Reveal Layer Source in Project | 23003138 | `motion.layer.reveal_layer_source_in_project` |  |  |  | B | ✅ |
 | Reveal ▸ Reveal Layer in Project Flowchart | 23003139 | `motion.layer.reveal_layer_in_project_flowchart` |  |  |  | E | ⏸ |
 | Reveal ▸ Reveal Composition in Project | 23003140 | `motion.layer.reveal_composition_in_project` |  |  |  | B | ✅ |
-| Reveal ▸ Reveal Expression Errors | 23003141 | `motion.layer.reveal_expression_errors` |  |  |  | C | ⏸ |
-| Create ▸ Convert to Editable Text | 23068673 | `motion.layer.convert_to_editable_text` |  |  |  | B | ⏸ |
-| Create ▸ Create Shapes from Text | 23068674 | `motion.layer.create_shapes_from_text` |  |  |  | A | ⏸ |
-| Create ▸ Create Masks from Text | 23068675 | `motion.layer.create_masks_from_text` |  |  |  | A | ⏸ |
+| Reveal ▸ Reveal Expression Errors | 23003141 | `motion.layer.reveal_expression_errors` |  |  |  | C | ✅ |
+| Create ▸ Convert to Editable Text | 23068673 | `motion.layer.convert_to_editable_text` |  |  |  | B | ✅ |
+| Create ▸ Create Shapes from Text | 23068674 | `motion.layer.create_shapes_from_text` |  |  |  | A | ✅ |
+| Create ▸ Create Masks from Text | 23068675 | `motion.layer.create_masks_from_text` |  |  |  | A | ✅ |
 | Create ▸ Create Shapes from Vector Layer | 23068676 | `motion.layer.create_shapes_from_vector_layer` |  |  |  | A | ⏸ |
 | Create ▸ Create Keyframes from Data | 23068677 | `motion.anim.create_keyframes_from_data` |  |  |  | B | ⏸ |
-| Create ▸ Null Controllers for Positional Points | 23068678 | `motion.anim.null_controllers_for_positional_points` |  |  |  | B | ⏸ |
-| Create ▸ Null Controllers for Path Points | 23068679 | `motion.anim.null_controllers_for_path_points` |  |  |  | B | ⏸ |
-| Create ▸ Nulls Following Path Points | 23068680 | `motion.anim.nulls_following_path_points` |  |  |  | B | ⏸ |
-| Create ▸ Null Tracing Along Path | 23068681 | `motion.anim.null_tracing_along_path` |  |  |  | B | ⏸ |
+| Create ▸ Null Controllers for Positional Points | 23068678 | `motion.anim.null_controllers_for_positional_points` |  |  |  | B | ◐ |
+| Create ▸ Null Controllers for Path Points | 23068679 | `motion.anim.null_controllers_for_path_points` |  |  |  | B | ✅ |
+| Create ▸ Nulls Following Path Points | 23068680 | `motion.anim.nulls_following_path_points` |  |  |  | B | ✅ |
+| Create ▸ Null Tracing Along Path | 23068681 | `motion.anim.null_tracing_along_path` |  |  |  | B | ✅ |
 | Create ▸ Create 3D Layer Instance | 23068682 | `motion.layer.create_3d_layer_instance` |  |  |  | B | ⏸ |
 | Camera ▸ Create Camera from 3D View | 21954561 | `motion.view.create_camera_from_3d_view` |  |  |  | A | ✅ |
 | Camera ▸ Create Stereo 3D Rig | 21954562 | `motion.layer.create_stereo_3d_rig` |  |  |  | B | ⏸ |
 | Camera ▸ Create Orbit Null | 21954563 | `motion.layer.create_orbit_null` |  |  |  | B | ✅ |
-| Camera ▸ Create Cameras from 3D Model | 21954564 | `motion.layer.create_cameras_from_3d_model` |  |  |  | B | ⏸ |
+| Camera ▸ Create Cameras from 3D Model | 21954564 | `motion.layer.create_cameras_from_3d_model` |  |  |  | B | ✅ |
 | Camera ▸ Link Focus Distance to Point of Interest | 21954566 | `motion.layer.link_focus_distance_to_point_of_interest` |  |  |  | B | ✅ |
 | Camera ▸ Link Focus Distance to Layer | 21954567 | `motion.layer.link_focus_distance_to_layer` |  |  |  | B | ✅ |
 | Camera ▸ Set Focus Distance to Layer | 21954568 | `motion.layer.set_focus_distance_to_layer` |  |  |  | B | ✅ |
 | Camera ▸ Camera Settings... | 21954570 | `motion.layer.camera_settings` |  |  |  | E | ✅ |
 | Camera ▸ Reset 3D View | 21954571 | `motion.view.reset_3d_view` |  |  |  | A | ✅ |
-| Light ▸ Create Lights from 3D Model | 328990721 | `motion.layer.create_lights_from_3d_model` |  |  |  | B | ⏸ |
+| Light ▸ Create Lights from 3D Model | 328990721 | `motion.layer.create_lights_from_3d_model` |  |  |  | B | ✅ |
 | Light ▸ Control Light with Camera | 328990722 | `motion.layer.control_light_with_camera` |  |  |  | B | ✅ |
 | Light ▸ Create Environment Light Background Layer | 328990723 | `motion.layer.create_environment_light_background_layer` |  |  |  | B | ⏸ |
 | Auto-trace... | 393250 | `motion.layer.auto_trace` |  |  |  | B | ⏸ |
@@ -440,61 +442,61 @@
 | Apply Animation Preset... | 851971 | `motion.anim.apply_animation_preset` |  |  |  | E | ✅ |
 | Recent Animation Presets ▸ (recent presets) | 11599873 | `motion.anim.recent_animation_preset` |  | Ctrl+Alt+Shift+F | Cmd+Opt+Shift+F | E | ⋯ |
 | Browse Presets... | 851973 | `motion.anim.browse_presets` |  |  |  | E | ◐ |
-| Set Keyframe | 851975 | `motion.anim.set_keyframe` |  |  |  | B | ☐ |
+| Set Keyframe | 851975 | `motion.anim.set_keyframe` |  |  |  | B | ✅ |
 | Toggle Hold Keyframe | 851976 | `motion.toggle_hold` |  | Ctrl+Alt+H | Control+Cmd+Opt+H | B | ✅ |
 | Keyframe Interpolation... | 851977 | `motion.anim.keyframe_interpolation` |  | Ctrl+Alt+K | Cmd+Opt+K | C | ✅ |
 | Keyframe Velocity... | 851978 | `motion.anim.keyframe_velocity` |  | Ctrl+Shift+K | Cmd+Shift+K | C | ✅ |
 | Keyframe Assistant ▸ RPF Camera Import | 11075585 | `motion.anim.rpf_camera_import` |  |  |  | B | Ⓐ |
 | Keyframe Assistant ▸ Create Keyframes from Data | 11075586 | `motion.anim.create_keyframes_from_data` |  |  |  | B | ⏸ |
-| Keyframe Assistant ▸ Null Controllers for Positional Points | 11075587 | `motion.anim.null_controllers_for_positional_points` |  |  |  | B | ⏸ |
-| Keyframe Assistant ▸ Convert Expression to Keyframes | 11075588 | `motion.anim.convert_expression_to_keyframes` |  |  |  | C | ⏸ |
+| Keyframe Assistant ▸ Null Controllers for Positional Points | 11075587 | `motion.anim.null_controllers_for_positional_points` |  |  |  | B | ◐ |
+| Keyframe Assistant ▸ Convert Expression to Keyframes | 11075588 | `motion.anim.convert_expression_to_keyframes` |  |  |  | C | ✅ |
 | Keyframe Assistant ▸ Convert Audio to Keyframes | 11075589 | `motion.anim.convert_audio_to_keyframes` |  |  |  | B | ✅ |
 | Keyframe Assistant ▸ Sequence Layers... | 11075590 | `motion.anim.sequence_layers` |  |  |  | E | ✅ |
 | Keyframe Assistant ▸ Exponential Scale | 11075591 | `motion.anim.exponential_scale` |  |  |  | B | ✅ |
 | Keyframe Assistant ▸ Time-Reverse Keyframes | 11075592 | `motion.reverse_keys` |  |  |  | B | ✅ |
-| Keyframe Assistant ▸ Null Tracing Along Path | 11075593 | `motion.anim.null_tracing_along_path` |  |  |  | B | ⏸ |
-| Keyframe Assistant ▸ Nulls Following Path Points | 11075594 | `motion.anim.nulls_following_path_points` |  |  |  | B | ⏸ |
+| Keyframe Assistant ▸ Null Tracing Along Path | 11075593 | `motion.anim.null_tracing_along_path` |  |  |  | B | ✅ |
+| Keyframe Assistant ▸ Nulls Following Path Points | 11075594 | `motion.anim.nulls_following_path_points` |  |  |  | B | ✅ |
 | Keyframe Assistant ▸ Easy Ease In | 11075595 | `motion.ease` | `{"mode":"ease_in"}` | Shift+F9 | Shift+F9 | B | ✅ |
 | Keyframe Assistant ▸ Easy Ease Out | 11075596 | `motion.ease` | `{"mode":"ease_out"}` | Ctrl+Shift+F9 | Cmd+Shift+F9 | B | ✅ |
 | Keyframe Assistant ▸ Easy Ease | 11075597 | `motion.ease` | `{"mode":"easy_ease"}` | F9 | F9 | B | ✅ |
-| Keyframe Assistant ▸ Null Controllers for Path Points | 11075598 | `motion.anim.null_controllers_for_path_points` |  |  |  | B | ⏸ |
+| Keyframe Assistant ▸ Null Controllers for Path Points | 11075598 | `motion.anim.null_controllers_for_path_points` |  |  |  | B | ✅ |
 | Add Property to Essential Graphics | 851980 | `motion.anim.add_property_to_essential_graphics` |  |  |  | E | ⏸ |
-| Animate Text ▸ Enable Per-character 3D | 1179649 | `motion.anim.enable_per_character_3d` |  |  |  | A | ⏸ |
-| Animate Text ▸ Anchor Point | 1179651 | `motion.anim.animate_text` | `{"property":"anchor_point"}` |  |  | A | ⏸ |
+| Animate Text ▸ Enable Per-character 3D | 1179649 | `motion.anim.enable_per_character_3d` |  |  |  | A | ✅ |
+| Animate Text ▸ Anchor Point | 1179651 | `motion.anim.animate_text` | `{"property":"anchor_point"}` |  |  | A | ✅ |
 | Animate Text ▸ Position | 1179652 | `motion.anim.animate_text` | `{"property":"position"}` |  |  | A | ✅ |
 | Animate Text ▸ Scale | 1179653 | `motion.anim.animate_text` | `{"property":"scale"}` |  |  | A | ✅ |
-| Animate Text ▸ Skew | 1179654 | `motion.anim.animate_text` | `{"property":"skew"}` |  |  | A | ⏸ |
+| Animate Text ▸ Skew | 1179654 | `motion.anim.animate_text` | `{"property":"skew"}` |  |  | A | ✅ |
 | Animate Text ▸ Rotation | 1179655 | `motion.anim.animate_text` | `{"property":"rotation"}` |  |  | A | ✅ |
 | Animate Text ▸ Opacity | 1179656 | `motion.anim.animate_text` | `{"property":"opacity"}` |  |  | A | ✅ |
-| Animate Text ▸ All Transform Properties | 1179657 | `motion.anim.animate_text` | `{"property":"all_transform"}` |  |  | A | ⏸ |
+| Animate Text ▸ All Transform Properties | 1179657 | `motion.anim.animate_text` | `{"property":"all_transform"}` |  |  | A | ✅ |
 | Animate Text ▸ Fill Color ▸ RGB | 1310721 | `motion.anim.animate_text` | `{"property":"fill_rgb"}` |  |  | A | ✅ |
-| Animate Text ▸ Fill Color ▸ Hue | 1310722 | `motion.anim.animate_text` | `{"property":"fill_hue"}` |  |  | A | ⏸ |
-| Animate Text ▸ Fill Color ▸ Saturation | 1310723 | `motion.anim.animate_text` | `{"property":"fill_saturation"}` |  |  | A | ⏸ |
-| Animate Text ▸ Fill Color ▸ Brightness | 1310724 | `motion.anim.animate_text` | `{"property":"fill_brightness"}` |  |  | A | ⏸ |
-| Animate Text ▸ Fill Color ▸ Opacity | 1310725 | `motion.anim.animate_text` | `{"property":"fill_opacity"}` |  |  | A | ⏸ |
-| Animate Text ▸ Stroke Color ▸ RGB | 1376257 | `motion.anim.animate_text` | `{"property":"stroke_rgb"}` |  |  | A | ⏸ |
-| Animate Text ▸ Stroke Color ▸ Hue | 1376258 | `motion.anim.animate_text` | `{"property":"stroke_hue"}` |  |  | A | ⏸ |
-| Animate Text ▸ Stroke Color ▸ Saturation | 1376259 | `motion.anim.animate_text` | `{"property":"stroke_saturation"}` |  |  | A | ⏸ |
-| Animate Text ▸ Stroke Color ▸ Brightness | 1376260 | `motion.anim.animate_text` | `{"property":"stroke_brightness"}` |  |  | A | ⏸ |
-| Animate Text ▸ Stroke Color ▸ Opacity | 1376261 | `motion.anim.animate_text` | `{"property":"stroke_opacity"}` |  |  | A | ⏸ |
-| Animate Text ▸ Stroke Width | 1179661 | `motion.anim.animate_text` | `{"property":"stroke_width"}` |  |  | A | ⏸ |
+| Animate Text ▸ Fill Color ▸ Hue | 1310722 | `motion.anim.animate_text` | `{"property":"fill_hue"}` |  |  | A | ✅ |
+| Animate Text ▸ Fill Color ▸ Saturation | 1310723 | `motion.anim.animate_text` | `{"property":"fill_saturation"}` |  |  | A | ✅ |
+| Animate Text ▸ Fill Color ▸ Brightness | 1310724 | `motion.anim.animate_text` | `{"property":"fill_brightness"}` |  |  | A | ✅ |
+| Animate Text ▸ Fill Color ▸ Opacity | 1310725 | `motion.anim.animate_text` | `{"property":"fill_opacity"}` |  |  | A | ✅ |
+| Animate Text ▸ Stroke Color ▸ RGB | 1376257 | `motion.anim.animate_text` | `{"property":"stroke_rgb"}` |  |  | A | ✅ |
+| Animate Text ▸ Stroke Color ▸ Hue | 1376258 | `motion.anim.animate_text` | `{"property":"stroke_hue"}` |  |  | A | ✅ |
+| Animate Text ▸ Stroke Color ▸ Saturation | 1376259 | `motion.anim.animate_text` | `{"property":"stroke_saturation"}` |  |  | A | ✅ |
+| Animate Text ▸ Stroke Color ▸ Brightness | 1376260 | `motion.anim.animate_text` | `{"property":"stroke_brightness"}` |  |  | A | ✅ |
+| Animate Text ▸ Stroke Color ▸ Opacity | 1376261 | `motion.anim.animate_text` | `{"property":"stroke_opacity"}` |  |  | A | ✅ |
+| Animate Text ▸ Stroke Width | 1179661 | `motion.anim.animate_text` | `{"property":"stroke_width"}` |  |  | A | ✅ |
 | Animate Text ▸ Tracking | 1179663 | `motion.anim.animate_text` | `{"property":"tracking"}` |  |  | A | ✅ |
 | Animate Text ▸ Line Anchor | 1179664 | `motion.anim.animate_text` | `{"property":"line_anchor"}` |  |  | A | ⏸ |
-| Animate Text ▸ Line Spacing | 1179665 | `motion.anim.animate_text` | `{"property":"line_spacing"}` |  |  | A | ⏸ |
+| Animate Text ▸ Line Spacing | 1179665 | `motion.anim.animate_text` | `{"property":"line_spacing"}` |  |  | A | ✅ |
 | Animate Text ▸ Character Offset | 1179667 | `motion.anim.animate_text` | `{"property":"character_offset"}` |  |  | A | ⏸ |
 | Animate Text ▸ Character Value | 1179668 | `motion.anim.animate_text` | `{"property":"character_value"}` |  |  | A | ⏸ |
 | Animate Text ▸ Blur | 1179670 | `motion.anim.animate_text` | `{"property":"blur"}` |  |  | A | ⏸ |
 | Add Text Selector ▸ Range | 1245185 | `motion.anim.add_text_selector` | `{"selector":"range"}` |  |  | A | ✅ |
-| Add Text Selector ▸ Wiggly | 1245186 | `motion.anim.add_text_selector` | `{"selector":"wiggly"}` |  |  | A | ⏸ |
-| Add Text Selector ▸ Expression | 1245187 | `motion.anim.add_text_selector` | `{"selector":"expression"}` |  |  | A | ⏸ |
+| Add Text Selector ▸ Wiggly | 1245186 | `motion.anim.add_text_selector` | `{"selector":"wiggly"}` |  |  | A | ✅ |
+| Add Text Selector ▸ Expression | 1245187 | `motion.anim.add_text_selector` | `{"selector":"expression"}` |  |  | A | ✅ |
 | Remove All Text Animators | 851984 | `motion.anim.remove_all_text_animators` |  |  |  | A | ✅ |
-| Add Expression | 851986 | `motion.anim.add_expression` |  | Alt+Shift+= | Opt+Shift+= | C | ☐ |
+| Add Expression | 851986 | `motion.anim.add_expression` |  | Alt+Shift+= | Opt+Shift+= | C | ✅ |
 | Separate Dimensions | 851987 | `motion.anim.separate_dimensions` |  |  |  | B | ✅ |
 | Track Camera | 851988 | `motion.anim.track_camera` |  |  |  | B | ✅ |
 | Warp Stabilizer VFX | 851989 | `motion.anim.warp_stabilizer_vfx` |  |  |  | B | ✅ |
 | Track Motion | 851990 | `motion.anim.track_motion` |  |  |  | B | ✅ |
-| Track Mask | 851991 | `motion.anim.track_mask` |  |  |  | B | ⏸ |
-| Track this Property | 851992 | `motion.anim.track_this_property` |  |  |  | B | ⏸ |
+| Track Mask | 851991 | `motion.anim.track_mask` |  |  |  | B | ◐ |
+| Track this Property | 851992 | `motion.anim.track_this_property` |  |  |  | B | ✅ |
 | Reveal Properties with Keyframes | 851994 | `motion.reveal` | `{"what":"animated","add":false}` | U | U | B | ✅ |
 | Reveal Properties with Animation | 851995 | `motion.reveal` | `{"what":"animation","add":false}` |  |  | B | ✅ |
 | Reveal All Modified Properties | 851996 | `motion.reveal` | `{"what":"modified","add":false}` |  |  | B | ✅ |
@@ -563,8 +565,8 @@
 | Assign 3D View Shortcut ▸ B | 11993090 | `motion.view.assign_3d_view_shortcut` | `{"slot":"b"}` |  |  | A | ✅ |
 | Assign 3D View Shortcut ▸ C | 11993091 | `motion.view.assign_3d_view_shortcut` | `{"slot":"c"}` |  |  | A | ✅ |
 | Switch to Last 3D View | 589857 | `motion.view.switch_to_last_3d_view` |  | Esc | Esc | A | ✅ |
-| Look at Selected Layers | 589858 | `motion.view.look_at_selected_layers` |  | Ctrl+Alt+Shift+\\ / F | Cmd+Opt+Shift+\\ / F | A | ✅ |
-| Look at All Layers | 589859 | `motion.view.look_at_all_layers` |  | Ctrl+Shift+F | Cmd+Shift+F | A | ✅ |
+| Look at Selected Layers | 589858 | `motion.view.look_at_selected_layers` |  | Ctrl+Alt+Shift+\\ / F | Cmd+Opt+Shift+\\ / F | A | ⏸ |
+| Look at All Layers | 589859 | `motion.view.look_at_all_layers` |  | Ctrl+Shift+F | Cmd+Shift+F | A | ⏸ |
 | Go to Time... | 589861 | `motion.view.go_to_time` |  | Alt+Shift+J | Opt+Shift+J | B | ✅ |
 
 ### Window
@@ -601,7 +603,7 @@
 | Info | 524298 | `window.panel` | `{"id":"info","toggle":true}` | Ctrl+2 | Cmd+2 | E | ☐ |
 | Metadata | 524299 | `window.panel` | `{"id":"metadata","toggle":true}` |  |  | E | ⏸ |
 | Content-Aware Fill | 524300 | `window.panel` | `{"id":"content_aware_fill","toggle":true}` |  |  | E | ⏸ |
-| Motion Sketch | 524301 | `window.panel` | `{"id":"motion_sketch","toggle":true}` |  |  | E | ⏸ |
+| Motion Sketch | 524301 | `window.panel` | `{"id":"motion_sketch","toggle":true}` |  |  | E | ✅ |
 | Essential Graphics | 524302 | `window.panel` | `{"id":"essential_graphics","toggle":true}` |  |  | E | ⏸ |
 | Media Browser | 524303 | `window.panel` | `{"id":"media_browser","toggle":true}` |  |  | E | ⏸ |
 | Character | 524304 | `window.panel` | `{"id":"character","toggle":true}` | Ctrl+6 | Cmd+6 | E | ☐ |
@@ -609,14 +611,14 @@
 | Align | 524306 | `window.panel` | `{"id":"align","toggle":true}` |  |  | E | ☐ |
 | Properties | 524307 | `window.panel` | `{"id":"properties","toggle":true}` |  |  | B | ✅ |
 | Tools | 524308 | `window.panel` | `{"id":"tools","toggle":true}` | Ctrl+1 | Cmd+1 | A | ☐ |
-| Smoother | 524309 | `window.panel` | `{"id":"smoother","toggle":true}` |  |  | E | ⏸ |
+| Smoother | 524309 | `window.panel` | `{"id":"smoother","toggle":true}` |  |  | E | ✅ |
 | Libraries | 524310 | `window.panel` | `{"id":"libraries","toggle":true}` |  |  | B | Ⓐ |
-| Wiggler | 524311 | `window.panel` | `{"id":"wiggler","toggle":true}` |  |  | E | ⏸ |
+| Wiggler | 524311 | `window.panel` | `{"id":"wiggler","toggle":true}` |  |  | E | ✅ |
 | Effects & Presets | 524312 | `window.panel` | `{"id":"effects","toggle":true}` | Ctrl+5 | Cmd+5 | E | ✅ |
 | Paragraph | 524313 | `window.panel` | `{"id":"paragraph","toggle":true}` | Ctrl+7 | Cmd+7 | E | ☐ |
 | Brushes | 524314 | `window.panel` | `{"id":"brushes","toggle":true}` | Ctrl+9 | Cmd+9 | E | ⏸ |
 | Paint | 524315 | `window.panel` | `{"id":"paint","toggle":true}` | Ctrl+8 | Cmd+8 | E | ⏸ |
-| Mask Interpolation | 524316 | `window.panel` | `{"id":"mask_interpolation","toggle":true}` |  |  | E | ⏸ |
+| Mask Interpolation | 524316 | `window.panel` | `{"id":"mask_interpolation","toggle":true}` |  |  | E | ✅ |
 | Tracker | 524317 | `window.panel` | `{"id":"tracker","toggle":true}` |  |  | E | ⏸ |
 | Progress | 524318 | `window.panel` | `{"id":"progress","toggle":true}` |  |  | E | ⏸ |
 | Audio | 524319 | `window.panel` | `{"id":"audio","toggle":true}` | Ctrl+4 | Cmd+4 | E | ✅ |
@@ -926,7 +928,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `NewViewer` | `motion.view.new_viewer` |  | Alt+Shift+N | Opt+Shift+N | composition | A | ⏸ |
+| `NewViewer` | `motion.view.new_viewer` |  | Alt+Shift+N | Opt+Shift+N | composition | A | ✅ |
 
 ### `CEggApp`
 
@@ -982,10 +984,10 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `FastPreviewsAdaptiveResolutionKeyboard` | `motion.viewer.fast_previews` | `{"mode":"adaptive_resolution"}` | Ctrl+Alt+2 | Cmd+Opt+2 | composition | B | ⏸ |
-| `FastPreviewsCalderRTEDraft3DKeyboard` | `motion.viewer.fast_previews` | `{"mode":"draft_3d"}` | Ctrl+Alt+4 | Cmd+Opt+4 | composition | B | ⏸ |
-| `FastPreviewsOffKeyboard` | `motion.viewer.fast_previews` | `{"mode":"off"}` | Ctrl+Alt+1 | Cmd+Opt+1 | composition | B | ⏸ |
-| `FastPreviewsWireframeKeyboard` | `motion.viewer.fast_previews` | `{"mode":"wireframe"}` | Ctrl+Alt+5 | Cmd+Opt+5 | composition | B | ⏸ |
+| `FastPreviewsAdaptiveResolutionKeyboard` | `motion.viewer.fast_previews` | `{"mode":"adaptive_resolution"}` | Ctrl+Alt+2 | Cmd+Opt+2 | composition | B | ✅ |
+| `FastPreviewsCalderRTEDraft3DKeyboard` | `motion.viewer.fast_previews` | `{"mode":"draft_3d"}` | Ctrl+Alt+4 | Cmd+Opt+4 | composition | B | ✅ |
+| `FastPreviewsOffKeyboard` | `motion.viewer.fast_previews` | `{"mode":"off"}` | Ctrl+Alt+1 | Cmd+Opt+1 | composition | B | ✅ |
+| `FastPreviewsWireframeKeyboard` | `motion.viewer.fast_previews` | `{"mode":"wireframe"}` | Ctrl+Alt+5 | Cmd+Opt+5 | composition | B | ✅ |
 | `PurgeSnapshot1` | `motion.viewer.purge_snapshot` | `{"slot":1}` | Ctrl+Shift+F5 | Cmd+Shift+F5 | composition | B | ⏸ |
 | `PurgeSnapshot2` | `motion.viewer.purge_snapshot` | `{"slot":2}` | Ctrl+Shift+F6 | Cmd+Shift+F6 | composition | B | ⏸ |
 | `PurgeSnapshot3` | `motion.viewer.purge_snapshot` | `{"slot":3}` | Ctrl+Shift+F7 | Cmd+Shift+F7 | composition | B | ⏸ |
@@ -1011,7 +1013,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `TakeSnapshot4` | `motion.viewer.take_snapshot` | `{"slot":4}` | Shift+F8 | Shift+F8 | composition | B | ⏸ |
 | `TitleActionGridAnim` | `motion.view.proportional_grid` |  | Alt+' | Opt+' | composition | B | ✅ |
 | `TitleActionGridRotate` | `motion.view.title_action_safe` |  | ' | ' | composition | B | ✅ |
-| `TitleActionSafeToggle` | `motion.view.title_action_safe_center_cut` |  | Shift+' | Shift+' | composition | B | ⏸ |
+| `TitleActionSafeToggle` | `motion.view.show_grid` | `{"key":"shift_quote"}` | Shift+' | Shift+' | composition | B | ✅ |
 | `CopyFrameToClipboard`（只在 macOS 26.2 的快捷键文件里） | `motion.viewer.copy_frame_to_clipboard` |  |  | Cmd+Opt+Shift+F5 | composition | B | ⏸ |
 
 ### `COutline`

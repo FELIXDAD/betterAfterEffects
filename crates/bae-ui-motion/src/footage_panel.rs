@@ -231,6 +231,8 @@ pub struct FootagePanel {
     shown: Option<PrimPath>,
     /// Playing here (Spacebar with the panel focused).
     playing: Option<Playing>,
+    /// Rulers, guides and their drags (Choose Grid and Guide Options).
+    rulers: crate::viewer::guides::Rulers,
 }
 
 struct Playing {
@@ -381,9 +383,16 @@ impl Panel for FootagePanel {
                 self.stop(&session);
             }
         }
+        // Choose Grid and Guide Options: this viewer's own; guides belong to
+        // the footage item.
+        let item = footage.as_ref().map(|f| f.asset.clone());
+        let mut opts =
+            crate::viewer::guides::source_view(cx.resources, cx.panel.as_str(), item.as_ref());
+        let (rulers, view) = crate::viewer::guides::layout(view, opts.rulers);
         let p = ui.painter_at(full);
         p.rect_filled(view, 0.0, self.display.background(ui));
         let mut zoom = None;
+        let mut shown = None;
         if let Some(f) = &footage {
             let stage = cx.stage;
             let time = self.time;
@@ -406,10 +415,41 @@ impl Panel for FootagePanel {
                     Color32::WHITE,
                 );
                 zoom = Some(scale);
+                shown = Some((r, w / f.size[0].max(1) as f32));
             }
         }
+        // Grids, safe zones, rulers and guides over the footage (item pixels).
+        if let Some((r, aspect)) = shown {
+            let scale = zoom.unwrap_or(1.0);
+            let item_view = crate::render::View {
+                origin: r.min,
+                scale,
+                aspect,
+                point: 0.0,
+                camera: None,
+            };
+            let clip = ui.painter_at(view);
+            crate::viewer::guides::paint_overlays(cx.resources, &clip, &clip, r, scale, &opts);
+            let selection =
+                crate::tools::shared(cx.resources).current() == crate::tools::Tool::Selection;
+            crate::viewer::guides::frame(
+                &mut self.rulers,
+                ui,
+                cx,
+                item.as_ref(),
+                &item_view,
+                view,
+                rulers,
+                &opts,
+                selection,
+            );
+        }
         let bar = Rect::from_min_max(pos2(full.min.x, full.max.y - BAR), full.max);
-        self.bar(ui, cx, bar, footage.as_ref(), zoom);
+        let before = opts;
+        self.bar(ui, cx, bar, footage.as_ref(), zoom, &mut opts);
+        if opts != before {
+            crate::viewer::guides::set_source_view(cx.resources, cx.panel.as_str(), opts);
+        }
     }
 }
 
@@ -483,9 +523,20 @@ impl FootagePanel {
         r: Rect,
         f: Option<&Footage>,
         zoom: Option<f32>,
+        opts: &mut crate::viewer::guides::ViewOptions,
     ) {
         let p = ui.painter_at(r);
         p.rect_filled(r, 0.0, color::PANEL);
+        // Choose grid and guide options, after the magnification.
+        let mut grid = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(Rect::from_min_max(
+                    pos2(r.left() + 52.0, r.top()),
+                    pos2((r.left() + 76.0).min(r.right()), r.bottom()),
+                ))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        crate::viewer::guides::options_button(&mut grid, opts, false);
         let font = theme::body();
         let y = r.center().y;
         let zoom = zoom.map_or_else(
@@ -511,7 +562,7 @@ impl FootagePanel {
                 f.drop_frame,
             );
             p.text(
-                pos2(r.left() + 70.0, y),
+                pos2(r.left() + 84.0, y),
                 Align2::LEFT_CENTER,
                 code,
                 font.clone(),
@@ -520,7 +571,7 @@ impl FootagePanel {
             let mut controls = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(Rect::from_min_max(
-                        pos2((r.left() + 148.0).min(r.right()), r.top()),
+                        pos2((r.left() + 162.0).min(r.right()), r.top()),
                         r.max,
                     ))
                     .layout(egui::Layout::left_to_right(egui::Align::Center)),

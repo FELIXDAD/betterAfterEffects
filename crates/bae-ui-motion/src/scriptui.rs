@@ -71,12 +71,16 @@ impl bae_ui::DialogHost for Host {
             let id = egui::Id::new(("scriptui", window.id));
             match root["type"].as_str() {
                 Some("application") => {
+                    // The script may wait for a render. The render queue wakes
+                    // the UI when it ends only once its panel was shown (or on
+                    // macOS through the Dock feedback), so look again soon.
                     if let Some(requests) = cx
                         .resources
                         .get::<super::script_services::Requests>()
                         .cloned()
+                        && requests.draw(cx, &window)
                     {
-                        requests.draw(cx, &window);
+                        ctx.request_repaint_after(std::time::Duration::from_millis(100));
                     }
                 }
                 Some("dialog") => {

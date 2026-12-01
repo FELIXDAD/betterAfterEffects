@@ -1,0 +1,1331 @@
+//! AE properties ↔ BAE attributes, for the importer and the exporter alike.
+//!
+//! - [`PROPERTIES`]: AE property-tree properties (matchName paths, written as
+//!   `ae:` names in the file) and the BAE attribute each one is, per prim type.
+//! - [`SETTINGS`]: AE-only settings the file writes as `ae:<scripting name>`
+//!   that BAE has an attribute for after all.
+//!
+//! Anything not in these tables stays an `ae:` attribute on import (BAE keeps
+//! unknown attributes, so nothing is lost going back to AE). Popup menus use
+//! AE's 1-based menu values ([`Conv::Menu`]).
+
+use bae_model::{Time, Value};
+
+/// How a value converts from the AE property to the BAE attribute.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Conv {
+    /// The same value type and units.
+    Same,
+    /// A checkbox AE reports as 0/1.
+    Bool,
+    /// A whole number AE reports as a float.
+    Int,
+    /// A popup: AE's menu value → BAE enum token.
+    Menu(&'static [(i64, &'static str)]),
+    /// Seconds (AE) → time (BAE): Time Remap.
+    Seconds,
+}
+
+impl Conv {
+    /// The BAE value for an AE value; `None` when it does not convert.
+    pub fn import(self, v: &Value) -> Option<Value> {
+        match self {
+            Conv::Same => Some(v.clone()),
+            Conv::Bool => number(v).map(|f| Value::Bool(f != 0.0)),
+            Conv::Int => number(v).map(|f| Value::Int(f.round() as i64)),
+            Conv::Menu(menu) => {
+                let n = number(v)?.round() as i64;
+                menu.iter()
+                    .find(|(k, _)| *k == n)
+                    .map(|(_, t)| Value::Enum((*t).into()))
+            }
+            Conv::Seconds => number(v).map(|f| Value::Time(Time::from_seconds(f))),
+        }
+    }
+
+    /// The AE value for a BAE value (inverse of [`Conv::import`]).
+    pub fn export(self, v: &Value) -> Option<Value> {
+        match self {
+            Conv::Same => Some(v.clone()),
+            Conv::Bool => match v {
+                Value::Bool(b) => Some(Value::Float(if *b { 1.0 } else { 0.0 })),
+                _ => None,
+            },
+            Conv::Int => match v {
+                Value::Int(i) => Some(Value::Float(*i as f64)),
+                _ => None,
+            },
+            Conv::Menu(menu) => {
+                let token = v.as_str()?;
+                menu.iter()
+                    .find(|(_, t)| *t == token)
+                    .map(|(k, _)| Value::Float(*k as f64))
+            }
+            Conv::Seconds => match v {
+                Value::Time(t) => Some(Value::Float(t.as_seconds())),
+                _ => None,
+            },
+        }
+    }
+
+    /// Whether keyframes survive the conversion (discrete BAE attributes
+    /// cannot be animated).
+    pub fn keeps_keyframes(self) -> bool {
+        matches!(self, Conv::Same | Conv::Seconds)
+    }
+}
+
+fn number(v: &Value) -> Option<f64> {
+    match v {
+        Value::Float(f) => Some(*f),
+        Value::Int(i) => Some(*i as f64),
+        Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+        _ => None,
+    }
+}
+
+/// One AE property and its BAE attribute.
+#[derive(Clone, Copy, Debug)]
+pub struct PropertyMap {
+    /// The prim type it belongs to (`Layer`, `Mask`, `Rect` …).
+    pub prim: &'static str,
+    /// matchName path from the prim (named groups, then the property).
+    pub ae: &'static [&'static str],
+    pub attr: &'static str,
+    pub conv: Conv,
+}
+
+const fn p(
+    prim: &'static str,
+    ae: &'static [&'static str],
+    attr: &'static str,
+    conv: Conv,
+) -> PropertyMap {
+    PropertyMap {
+        prim,
+        ae,
+        attr,
+        conv,
+    }
+}
+
+use Conv::{Bool, Int, Menu, Same, Seconds};
+
+const TRANSFORM: &str = "ADBE Transform Group";
+const CAMERA: &str = "ADBE Camera Options Group";
+const LIGHT: &str = "ADBE Light Options Group";
+const MATERIAL: &str = "ADBE Material Options Group";
+const EXTRUSION: &str = "ADBE Extrsn Options Group";
+const TEXT: &str = "ADBE Text Properties";
+const TEXT_PATH: &str = "ADBE Text Path Options";
+const SHAPE_TRANSFORM: &str = "ADBE Vector Transform Group";
+const ANIMATOR: &str = "ADBE Text Animator Properties";
+const SELECTOR_ADVANCED: &str = "ADBE Text Range Advanced";
+const REPEATER: &str = "ADBE Vector Repeater Transform";
+
+// AE popup menus (1-based menu values).
+const LIGHT_FALLOFF: &[(i64, &str)] = &[(1, "none"), (2, "smooth"), (3, "inverse_square_clamped")];
+const DIRECTION: &[(i64, &str)] = &[(1, "normal"), (3, "reversed")];
+const FILL_RULE: &[(i64, &str)] = &[(1, "non_zero"), (2, "even_odd")];
+const COMPOSITE: &[(i64, &str)] = &[(1, "below"), (2, "above")];
+const LINE_CAP: &[(i64, &str)] = &[(1, "butt"), (2, "round"), (3, "projecting")];
+const LINE_JOIN: &[(i64, &str)] = &[(1, "miter"), (2, "round"), (3, "bevel")];
+const GRADIENT: &[(i64, &str)] = &[(1, "linear"), (2, "radial")];
+const STAR: &[(i64, &str)] = &[(1, "star"), (2, "polygon")];
+const TRIM: &[(i64, &str)] = &[(1, "simultaneously"), (2, "individually")];
+const MERGE: &[(i64, &str)] = &[
+    (1, "merge"),
+    (2, "add"),
+    (3, "subtract"),
+    (4, "intersect"),
+    (5, "exclude"),
+];
+const REPEATER_ORDER: &[(i64, &str)] = &[(1, "below"), (2, "above")];
+const UNITS: &[(i64, &str)] = &[(1, "percentage"), (2, "index")];
+const BASED_ON: &[(i64, &str)] = &[
+    (1, "characters"),
+    (2, "characters_excluding_spaces"),
+    (3, "words"),
+    (4, "lines"),
+];
+const SELECTOR_MODE: &[(i64, &str)] = &[
+    (1, "add"),
+    (2, "subtract"),
+    (3, "intersect"),
+    (4, "min"),
+    (5, "max"),
+    (6, "difference"),
+];
+const RANGE_SHAPE: &[(i64, &str)] = &[
+    (1, "square"),
+    (2, "ramp_up"),
+    (3, "ramp_down"),
+    (4, "triangle"),
+    (5, "round"),
+    (6, "smooth"),
+];
+
+/// AE property tree → BAE attributes.
+pub static PROPERTIES: &[PropertyMap] = &[
+    // Layer: Transform.
+    p(
+        "Layer",
+        &[TRANSFORM, "ADBE Anchor Point"],
+        "transform:anchor_point",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[TRANSFORM, "ADBE Position"],
+        "transform:position",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[TRANSFORM, "ADBE Position_0"],
+        "transform:position_x",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[TRANSFORM, "ADBE Position_1"],
+        "transform:position_y",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[TRANSFORM, "ADBE Position_2"],
+        "transform:position_z",
+        Same,
+    ),
+    p("Layer", &[TRANSFORM, "ADBE Scale"], "transform:scale", Same),
+    p(
+        "Layer",
+        &[TRANSFORM, "ADBE Orientation"],
+        "transform:orientation",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[TRANSFORM, "ADBE Rotate X"],
+        "transform:rotation_x",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[TRANSFORM, "ADBE Rotate Y"],
+        "transform:rotation_y",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[TRANSFORM, "ADBE Rotate Z"],
+        "transform:rotation",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[TRANSFORM, "ADBE Opacity"],
+        "transform:opacity",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[TRANSFORM, "ADBE Point of Interest"],
+        "transform:point_of_interest",
+        Same,
+    ),
+    // Layer: Time Remap, Audio.
+    p("Layer", &["ADBE Time Remapping"], "time_remap", Seconds),
+    p(
+        "Layer",
+        &["ADBE Audio Group", "ADBE Audio Levels"],
+        "audio:levels",
+        Same,
+    ),
+    // Layer: Text.
+    p("Layer", &[TEXT, "ADBE Text Document"], "text:source", Same),
+    p(
+        "Layer",
+        &[TEXT, TEXT_PATH, "ADBE Text Path"],
+        "text:path",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[TEXT, TEXT_PATH, "ADBE Text Reverse Path"],
+        "text:reverse_path",
+        Bool,
+    ),
+    p(
+        "Layer",
+        &[TEXT, TEXT_PATH, "ADBE Text Perpendicular To Path"],
+        "text:perpendicular_to_path",
+        Bool,
+    ),
+    p(
+        "Layer",
+        &[TEXT, TEXT_PATH, "ADBE Text Force Align Path"],
+        "text:force_alignment",
+        Bool,
+    ),
+    p(
+        "Layer",
+        &[TEXT, TEXT_PATH, "ADBE Text First Margin"],
+        "text:first_margin",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[TEXT, TEXT_PATH, "ADBE Text Last Margin"],
+        "text:last_margin",
+        Same,
+    ),
+    // Layer: Camera Options.
+    p("Layer", &[CAMERA, "ADBE Camera Zoom"], "camera:zoom", Same),
+    p(
+        "Layer",
+        &[CAMERA, "ADBE Camera Depth of Field"],
+        "camera:depth_of_field",
+        Bool,
+    ),
+    p(
+        "Layer",
+        &[CAMERA, "ADBE Camera Focus Distance"],
+        "camera:focus_distance",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[CAMERA, "ADBE Camera Aperture"],
+        "camera:aperture",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[CAMERA, "ADBE Camera Blur Level"],
+        "camera:blur_level",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[CAMERA, "ADBE Iris Shape"],
+        "camera:iris_shape",
+        Int,
+    ),
+    p(
+        "Layer",
+        &[CAMERA, "ADBE Iris Rotation"],
+        "camera:iris_rotation",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[CAMERA, "ADBE Iris Roundness"],
+        "camera:iris_roundness",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[CAMERA, "ADBE Iris Aspect Ratio"],
+        "camera:iris_aspect_ratio",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[CAMERA, "ADBE Iris Diffraction Fringe"],
+        "camera:iris_diffraction_fringe",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[CAMERA, "ADBE Iris Highlight Gain"],
+        "camera:highlight_gain",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[CAMERA, "ADBE Iris Highlight Threshold"],
+        "camera:highlight_threshold",
+        Same,
+    ),
+    // AE's own spelling.
+    p(
+        "Layer",
+        &[CAMERA, "ADBE Iris Hightlight Saturation"],
+        "camera:highlight_saturation",
+        Same,
+    ),
+    // Layer: Light Options.
+    p(
+        "Layer",
+        &[LIGHT, "ADBE Light Intensity"],
+        "light:intensity",
+        Same,
+    ),
+    p("Layer", &[LIGHT, "ADBE Light Color"], "light:color", Same),
+    p(
+        "Layer",
+        &[LIGHT, "ADBE Light Cone Angle"],
+        "light:cone_angle",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[LIGHT, "ADBE Light Cone Feather 2"],
+        "light:cone_feather",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[LIGHT, "ADBE Light Falloff Type"],
+        "light:falloff",
+        Menu(LIGHT_FALLOFF),
+    ),
+    p(
+        "Layer",
+        &[LIGHT, "ADBE Light Falloff Start"],
+        "light:radius",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[LIGHT, "ADBE Light Falloff Distance"],
+        "light:falloff_distance",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[LIGHT, "ADBE Casts Shadows"],
+        "light:casts_shadows",
+        Bool,
+    ),
+    p(
+        "Layer",
+        &[LIGHT, "ADBE Light Shadow Darkness"],
+        "light:shadow_darkness",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[LIGHT, "ADBE Light Shadow Diffusion"],
+        "light:shadow_diffusion",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[LIGHT, "ADBE Light Backgd Visible"],
+        "light:background_visible",
+        Bool,
+    ),
+    p(
+        "Layer",
+        &[LIGHT, "ADBE Light Backgd Opacity"],
+        "light:background_opacity",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[LIGHT, "ADBE Light Backgd Blur"],
+        "light:background_blur",
+        Same,
+    ),
+    // Layer: Material Options.
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Casts Shadows"],
+        "material:casts_shadows",
+        Int,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Light Transmission"],
+        "material:light_transmission",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Accepts Shadows"],
+        "material:accepts_shadows",
+        Int,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Accepts Lights"],
+        "material:accepts_lights",
+        Bool,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Appears in Reflections"],
+        "material:appears_in_reflections",
+        Int,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Ambient Coefficient"],
+        "material:ambient",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Diffuse Coefficient"],
+        "material:diffuse",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Specular Coefficient"],
+        "material:specular_intensity",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Shininess Coefficient"],
+        "material:specular_shininess",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Metal Coefficient"],
+        "material:metal",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Shadow Color"],
+        "material:shadow_color",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Reflection Coefficient"],
+        "material:reflection_intensity",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Glossiness Coefficient"],
+        "material:reflection_sharpness",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Fresnel Coefficient"],
+        "material:reflection_rolloff",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Transparency Coefficient"],
+        "material:transparency",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Transp Rolloff"],
+        "material:transparency_rolloff",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[MATERIAL, "ADBE Index of Refraction"],
+        "material:index_of_refraction",
+        Same,
+    ),
+    // Layer: Geometry Options (Advanced 3D extrusion).
+    p(
+        "Layer",
+        &[EXTRUSION, "ADBE Bevel Styles"],
+        "geometry:bevel_style",
+        Int,
+    ),
+    p(
+        "Layer",
+        &[EXTRUSION, "ADBE Bevel Direction"],
+        "geometry:bevel_direction",
+        Int,
+    ),
+    p(
+        "Layer",
+        &[EXTRUSION, "ADBE Bevel Depth"],
+        "geometry:bevel_depth",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[EXTRUSION, "ADBE Hole Bevel Depth"],
+        "geometry:hole_bevel_depth",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[EXTRUSION, "ADBE Extrsn Depth"],
+        "geometry:extrusion_depth",
+        Same,
+    ),
+    // Mask.
+    p("Mask", &["ADBE Mask Shape"], "path", Same),
+    p("Mask", &["ADBE Mask Feather"], "feather", Same),
+    p("Mask", &["ADBE Mask Opacity"], "opacity", Same),
+    p("Mask", &["ADBE Mask Offset"], "expansion", Same),
+    // Shape group transform.
+    p(
+        "ShapeGroup",
+        &[SHAPE_TRANSFORM, "ADBE Vector Anchor"],
+        "transform:anchor_point",
+        Same,
+    ),
+    p(
+        "ShapeGroup",
+        &[SHAPE_TRANSFORM, "ADBE Vector Position"],
+        "transform:position",
+        Same,
+    ),
+    p(
+        "ShapeGroup",
+        &[SHAPE_TRANSFORM, "ADBE Vector Scale"],
+        "transform:scale",
+        Same,
+    ),
+    p(
+        "ShapeGroup",
+        &[SHAPE_TRANSFORM, "ADBE Vector Skew"],
+        "transform:skew",
+        Same,
+    ),
+    p(
+        "ShapeGroup",
+        &[SHAPE_TRANSFORM, "ADBE Vector Skew Axis"],
+        "transform:skew_axis",
+        Same,
+    ),
+    p(
+        "ShapeGroup",
+        &[SHAPE_TRANSFORM, "ADBE Vector Rotation"],
+        "transform:rotation",
+        Same,
+    ),
+    p(
+        "ShapeGroup",
+        &[SHAPE_TRANSFORM, "ADBE Vector Group Opacity"],
+        "transform:opacity",
+        Same,
+    ),
+    // Paths.
+    p("Path", &["ADBE Vector Shape"], "path", Same),
+    p(
+        "Path",
+        &["ADBE Vector Shape Direction"],
+        "direction",
+        Menu(DIRECTION),
+    ),
+    p("Rect", &["ADBE Vector Rect Size"], "size", Same),
+    p("Rect", &["ADBE Vector Rect Position"], "position", Same),
+    p("Rect", &["ADBE Vector Rect Roundness"], "roundness", Same),
+    p(
+        "Rect",
+        &["ADBE Vector Shape Direction"],
+        "direction",
+        Menu(DIRECTION),
+    ),
+    p("Ellipse", &["ADBE Vector Ellipse Size"], "size", Same),
+    p(
+        "Ellipse",
+        &["ADBE Vector Ellipse Position"],
+        "position",
+        Same,
+    ),
+    p(
+        "Ellipse",
+        &["ADBE Vector Shape Direction"],
+        "direction",
+        Menu(DIRECTION),
+    ),
+    p("Star", &["ADBE Vector Star Type"], "star_type", Menu(STAR)),
+    p("Star", &["ADBE Vector Star Points"], "points", Same),
+    p("Star", &["ADBE Vector Star Position"], "position", Same),
+    p("Star", &["ADBE Vector Star Rotation"], "rotation", Same),
+    p(
+        "Star",
+        &["ADBE Vector Star Inner Radius"],
+        "inner_radius",
+        Same,
+    ),
+    p(
+        "Star",
+        &["ADBE Vector Star Outer Radius"],
+        "outer_radius",
+        Same,
+    ),
+    // AE's own spelling.
+    p(
+        "Star",
+        &["ADBE Vector Star Inner Roundess"],
+        "inner_roundness",
+        Same,
+    ),
+    p(
+        "Star",
+        &["ADBE Vector Star Outer Roundess"],
+        "outer_roundness",
+        Same,
+    ),
+    p(
+        "Star",
+        &["ADBE Vector Shape Direction"],
+        "direction",
+        Menu(DIRECTION),
+    ),
+    // Paints.
+    p("Fill", &["ADBE Vector Fill Color"], "color", Same),
+    p("Fill", &["ADBE Vector Fill Opacity"], "opacity", Same),
+    p(
+        "Fill",
+        &["ADBE Vector Fill Rule"],
+        "fill_rule",
+        Menu(FILL_RULE),
+    ),
+    p(
+        "Fill",
+        &["ADBE Vector Composite Order"],
+        "composite",
+        Menu(COMPOSITE),
+    ),
+    p("Stroke", &["ADBE Vector Stroke Color"], "color", Same),
+    p("Stroke", &["ADBE Vector Stroke Opacity"], "opacity", Same),
+    p("Stroke", &["ADBE Vector Stroke Width"], "width", Same),
+    p(
+        "Stroke",
+        &["ADBE Vector Stroke Line Cap"],
+        "line_cap",
+        Menu(LINE_CAP),
+    ),
+    p(
+        "Stroke",
+        &["ADBE Vector Stroke Line Join"],
+        "line_join",
+        Menu(LINE_JOIN),
+    ),
+    p(
+        "Stroke",
+        &["ADBE Vector Stroke Miter Limit"],
+        "miter_limit",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &["ADBE Vector Composite Order"],
+        "composite",
+        Menu(COMPOSITE),
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Grad Type"],
+        "gradient_type",
+        Menu(GRADIENT),
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Grad Start Pt"],
+        "start_point",
+        Same,
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Grad End Pt"],
+        "end_point",
+        Same,
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Grad HiLite Length"],
+        "highlight_length",
+        Same,
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Grad HiLite Angle"],
+        "highlight_angle",
+        Same,
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Fill Opacity"],
+        "opacity",
+        Same,
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Fill Rule"],
+        "fill_rule",
+        Menu(FILL_RULE),
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Grad Type"],
+        "gradient_type",
+        Menu(GRADIENT),
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Grad Start Pt"],
+        "start_point",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Grad End Pt"],
+        "end_point",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Grad HiLite Length"],
+        "highlight_length",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Grad HiLite Angle"],
+        "highlight_angle",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Stroke Opacity"],
+        "opacity",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Stroke Width"],
+        "width",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Stroke Line Cap"],
+        "line_cap",
+        Menu(LINE_CAP),
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Stroke Line Join"],
+        "line_join",
+        Menu(LINE_JOIN),
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Stroke Miter Limit"],
+        "miter_limit",
+        Same,
+    ),
+    // Path operators.
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Trim Start"],
+        "trim:start",
+        Same,
+    ),
+    p("ShapeOperator", &["ADBE Vector Trim End"], "trim:end", Same),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Trim Offset"],
+        "trim:offset",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Trim Type"],
+        "trim:mode",
+        Menu(TRIM),
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Merge Type"],
+        "merge:mode",
+        Menu(MERGE),
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Repeater Copies"],
+        "repeater:copies",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Repeater Offset"],
+        "repeater:offset",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Repeater Order"],
+        "repeater:composite",
+        Menu(REPEATER_ORDER),
+    ),
+    p(
+        "ShapeOperator",
+        &[REPEATER, "ADBE Vector Repeater Anchor"],
+        "repeater:anchor_point",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[REPEATER, "ADBE Vector Repeater Position"],
+        "repeater:position",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[REPEATER, "ADBE Vector Repeater Scale"],
+        "repeater:scale",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[REPEATER, "ADBE Vector Repeater Rotation"],
+        "repeater:rotation",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[REPEATER, "ADBE Vector Repeater Opacity 1"],
+        "repeater:start_opacity",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[REPEATER, "ADBE Vector Repeater Opacity 2"],
+        "repeater:end_opacity",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Offset Amount"],
+        "offset:amount",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Offset Line Join"],
+        "offset:line_join",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Offset Miter Limit"],
+        "offset:miter_limit",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Offset Copies"],
+        "offset:copies",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Offset Copy Offset"],
+        "offset:copy_offset",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector PuckerBloat Amount"],
+        "pucker_bloat:amount",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector RoundCorner Radius"],
+        "round_corners:radius",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Twist Angle"],
+        "twist:angle",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Twist Center"],
+        "twist:center",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Roughen Size"],
+        "wiggle_paths:size",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Roughen Detail"],
+        "wiggle_paths:detail",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Roughen Points"],
+        "wiggle_paths:points",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Temporal Freq"],
+        "wiggle_paths:frequency",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Correlation"],
+        "wiggle_paths:correlation",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Temporal Phase"],
+        "wiggle_paths:temporal_phase",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Spatial Phase"],
+        "wiggle_paths:spatial_phase",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Random Seed"],
+        "wiggle_paths:seed",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Zigzag Size"],
+        "zig_zag:size",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Zigzag Detail"],
+        "zig_zag:detail",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Zigzag Points"],
+        "zig_zag:points",
+        Same,
+    ),
+    // Text animator properties.
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Anchor Point 3D"],
+        "animator:anchor_point",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Position 3D"],
+        "animator:position",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Scale 3D"],
+        "animator:scale",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Skew"],
+        "animator:skew",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Rotation"],
+        "animator:rotation",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Opacity"],
+        "animator:opacity",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Fill Color"],
+        "animator:fill_color",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Stroke Color"],
+        "animator:stroke_color",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Stroke Width"],
+        "animator:stroke_width",
+        Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Tracking Amount"],
+        "animator:tracking",
+        Same,
+    ),
+    // Text selector.
+    p("TextSelector", &["ADBE Text Percent Start"], "start", Same),
+    p("TextSelector", &["ADBE Text Percent End"], "end", Same),
+    p(
+        "TextSelector",
+        &["ADBE Text Percent Offset"],
+        "offset",
+        Same,
+    ),
+    p(
+        "TextSelector",
+        &[SELECTOR_ADVANCED, "ADBE Text Range Units"],
+        "units",
+        Menu(UNITS),
+    ),
+    p(
+        "TextSelector",
+        &[SELECTOR_ADVANCED, "ADBE Text Range Type2"],
+        "based_on",
+        Menu(BASED_ON),
+    ),
+    p(
+        "TextSelector",
+        &[SELECTOR_ADVANCED, "ADBE Text Selector Mode"],
+        "mode",
+        Menu(SELECTOR_MODE),
+    ),
+    p(
+        "TextSelector",
+        &[SELECTOR_ADVANCED, "ADBE Text Selector Max Amount"],
+        "amount",
+        Same,
+    ),
+    p(
+        "TextSelector",
+        &[SELECTOR_ADVANCED, "ADBE Text Range Shape"],
+        "shape",
+        Menu(RANGE_SHAPE),
+    ),
+    p(
+        "TextSelector",
+        &[SELECTOR_ADVANCED, "ADBE Text Selector Smoothness"],
+        "smoothness",
+        Same,
+    ),
+    p(
+        "TextSelector",
+        &[SELECTOR_ADVANCED, "ADBE Text Levels Max Ease"],
+        "ease_high",
+        Same,
+    ),
+    p(
+        "TextSelector",
+        &[SELECTOR_ADVANCED, "ADBE Text Levels Min Ease"],
+        "ease_low",
+        Same,
+    ),
+    p(
+        "TextSelector",
+        &[SELECTOR_ADVANCED, "ADBE Text Randomize Order"],
+        "randomize_order",
+        Bool,
+    ),
+    p(
+        "TextSelector",
+        &[SELECTOR_ADVANCED, "ADBE Text Random Seed"],
+        "random_seed",
+        Int,
+    ),
+];
+
+/// The BAE attribute of an AE property of a `prim_type` prim, by matchName path
+/// (first occurrences only: repeats stay `ae:` attributes).
+pub fn property(prim_type: &str, path: &[crate::names::Segment]) -> Option<&'static PropertyMap> {
+    if path.iter().any(|s| s.occurrence != 1) {
+        return None;
+    }
+    PROPERTIES.iter().find(|m| {
+        m.prim == prim_type
+            && m.ae.len() == path.len()
+            && m.ae.iter().zip(path).all(|(a, s)| *a == s.match_name)
+    })
+}
+
+/// The AE property of a BAE attribute of a `prim_type` prim (for exporters).
+pub fn property_of_attr(prim_type: &str, attr: &str) -> Option<&'static PropertyMap> {
+    PROPERTIES
+        .iter()
+        .find(|m| m.prim == prim_type && m.attr == attr)
+}
+
+/// An AE-only setting (`ae:<scripting name>`) BAE has an attribute for.
+#[derive(Clone, Copy, Debug)]
+pub struct SettingMap {
+    pub prim: &'static str,
+    /// The attribute name in the file (`ae:rotoBezier`).
+    pub ae: &'static str,
+    pub attr: &'static str,
+    /// AE token → BAE token for enums (empty: the value as is).
+    pub tokens: &'static [(&'static str, &'static str)],
+}
+
+const fn s(prim: &'static str, ae: &'static str, attr: &'static str) -> SettingMap {
+    SettingMap {
+        prim,
+        ae,
+        attr,
+        tokens: &[],
+    }
+}
+
+/// AE-only settings → BAE attributes.
+pub static SETTINGS: &[SettingMap] = &[
+    s("Comp", "ae:frameBlending", "frame_blending"),
+    s("Comp", "ae:draft3d", "draft_3d"),
+    s("Comp", "ae:hideShyLayers", "hide_shy_layers"),
+    s(
+        "Comp",
+        "ae:motionBlurAdaptiveSampleLimit",
+        "motion_blur_adaptive_limit",
+    ),
+    s("Layer", "ae:comment", "comment"),
+    s("Layer", "ae:preserveTransparency", "preserve_transparency"),
+    s("Layer", "ae:effectsActive", "effects_enabled"),
+    SettingMap {
+        prim: "Layer",
+        ae: "ae:frameBlendingType",
+        attr: "frame_blending",
+        tokens: &[
+            ("no_frame_blend", "off"),
+            ("frame_mix", "frame_mix"),
+            ("pixel_motion", "pixel_motion"),
+        ],
+    },
+    s("Mask", "ae:rotoBezier", "roto_bezier"),
+];
+
+/// The BAE attribute of an AE-only setting.
+pub fn setting(prim_type: &str, ae: &str) -> Option<&'static SettingMap> {
+    SETTINGS.iter().find(|m| m.prim == prim_type && m.ae == ae)
+}
+
+/// The AE-only setting of a BAE attribute (for exporters).
+pub fn setting_of_attr(prim_type: &str, attr: &str) -> Option<&'static SettingMap> {
+    SETTINGS
+        .iter()
+        .find(|m| m.prim == prim_type && m.attr == attr)
+}
+
+impl SettingMap {
+    /// The BAE value of the file's value.
+    pub fn import(&self, v: &Value) -> Option<Value> {
+        if self.tokens.is_empty() {
+            return Some(v.clone());
+        }
+        let t = v.as_str()?;
+        self.tokens
+            .iter()
+            .find(|(a, _)| *a == t)
+            .map(|(_, b)| Value::Enum((*b).into()))
+    }
+
+    /// The file's value for a BAE value.
+    pub fn export(&self, v: &Value) -> Option<Value> {
+        if self.tokens.is_empty() {
+            return Some(v.clone());
+        }
+        let t = v.as_str()?;
+        self.tokens
+            .iter()
+            .find(|(_, b)| *b == t)
+            .map(|(a, _)| Value::Enum((*a).into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::names::{Segment, decode};
+
+    /// Every BAE attribute in the tables is in the bae-model schema of its
+    /// prim type, with a value type the conversion can produce.
+    #[test]
+    fn targets_are_schema_attributes() {
+        for m in PROPERTIES {
+            let ty = bae_model::PrimType::new(m.prim);
+            let def = bae_model::schema::attr_def(&ty, m.attr)
+                .unwrap_or_else(|| panic!("{} has no {}", m.prim, m.attr));
+            if let Conv::Menu(menu) = m.conv {
+                for (_, token) in menu {
+                    assert!(
+                        def.options.contains(token),
+                        "{} {}: {token}",
+                        m.prim,
+                        m.attr
+                    );
+                }
+            }
+        }
+        for m in SETTINGS {
+            let ty = bae_model::PrimType::new(m.prim);
+            assert!(
+                bae_model::schema::attr_def(&ty, m.attr).is_some(),
+                "{} has no {}",
+                m.prim,
+                m.attr
+            );
+        }
+    }
+
+    #[test]
+    fn lookups_both_ways() {
+        let path = decode("ae:ADBE_Transform_Group:ADBE_Position-5F0").unwrap();
+        let m = property("Layer", &path).unwrap();
+        assert_eq!(m.attr, "transform:position_x");
+        assert!(property("Mask", &path).is_none());
+        assert_eq!(
+            property_of_attr("Layer", "transform:position_x")
+                .unwrap()
+                .ae,
+            m.ae
+        );
+        let repeat = [Segment {
+            match_name: "ADBE Mask Shape".into(),
+            occurrence: 2,
+        }];
+        assert!(property("Mask", &repeat).is_none());
+    }
+
+    #[test]
+    fn conversions_round_trip() {
+        let menu = Conv::Menu(LINE_JOIN);
+        let v = menu.import(&Value::Float(2.0)).unwrap();
+        assert_eq!(v, Value::Enum("round".into()));
+        assert_eq!(menu.export(&v), Some(Value::Float(2.0)));
+        assert_eq!(menu.import(&Value::Float(9.0)), None);
+        let t = Conv::Seconds.import(&Value::Float(1.5)).unwrap();
+        assert_eq!(t, Value::Time(Time::from_seconds(1.5)));
+        assert_eq!(Conv::Seconds.export(&t), Some(Value::Float(1.5)));
+        let b = Conv::Bool.import(&Value::Float(1.0)).unwrap();
+        assert_eq!(Conv::Bool.export(&b), Some(Value::Float(1.0)));
+        let fb = setting("Layer", "ae:frameBlendingType").unwrap();
+        let v = fb.import(&Value::Enum("no_frame_blend".into())).unwrap();
+        assert_eq!(v, Value::Enum("off".into()));
+        assert_eq!(fb.export(&v), Some(Value::Enum("no_frame_blend".into())));
+    }
+}

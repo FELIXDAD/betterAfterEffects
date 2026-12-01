@@ -88,7 +88,7 @@ fn movie_codec(settings: &EncodeSettings) -> bool {
         VideoCodec::H264 | VideoCodec::Hevc => true,
         // ProRes lives in QuickTime files only.
         VideoCodec::ProRes(_) => !mp4,
-        VideoCodec::Png | VideoCodec::Exr(_) | VideoCodec::Tiff(_) => false,
+        VideoCodec::Png | VideoCodec::Animation | VideoCodec::Exr(_) | VideoCodec::Tiff(_) => false,
     }
 }
 
@@ -474,7 +474,9 @@ fn video_settings(settings: &EncodeSettings) -> Retained<NSDictionary<NSString, 
             VideoCodec::Hevc if settings.has_alpha() => AVVideoCodecTypeHEVCWithAlpha,
             VideoCodec::Hevc => AVVideoCodecTypeHEVC,
             VideoCodec::ProRes(profile) => prores_codec(profile),
-            VideoCodec::Png | VideoCodec::Exr(_) | VideoCodec::Tiff(_) => None,
+            VideoCodec::Png | VideoCodec::Animation | VideoCodec::Exr(_) | VideoCodec::Tiff(_) => {
+                None
+            }
         }
         .expect("AVFoundation codec type");
         let width = NSNumber::new_u32(settings.width);

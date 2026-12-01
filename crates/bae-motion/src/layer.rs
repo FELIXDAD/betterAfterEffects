@@ -470,6 +470,35 @@ impl Command for CreateLayer {
     }
 }
 
+/// `layer.create_many`: several new layers in one undo step (AE's Create
+/// Cameras / Lights from 3D Model make one layer per camera or light).
+pub struct CreateLayers;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct CreateLayersParams {
+    /// Each as `layer.create` takes it, created in order.
+    pub layers: Vec<CreateLayerParams>,
+}
+
+impl Command for CreateLayers {
+    type Params = CreateLayersParams;
+    type Output = LayersOutput;
+    const ID: &'static str = "layer.create_many";
+    const TITLE: &'static str = "New Layers";
+    const DESCRIPTION: &'static str = "Add several layers in one step; each item takes the parameters of `layer.create` (comp, kind, name, index …) and is created in order.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayersOutput, CommandError> {
+        if p.layers.is_empty() {
+            return Err(fail("no layers to create"));
+        }
+        let mut paths = Vec::new();
+        for layer in p.layers {
+            paths.push(CreateLayer.run(tx, layer)?.path);
+        }
+        Ok(LayersOutput { paths })
+    }
+}
+
 fn add_shape(
     tx: &mut Transaction<'_>,
     layer: &PrimPath,
@@ -633,7 +662,7 @@ fn duplicate_layer(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<PrimPat
 }
 
 /// Duplicates `layer` directly above it, or directly below it (`below`).
-fn duplicate_layer_at(
+pub(crate) fn duplicate_layer_at(
     tx: &mut Transaction<'_>,
     layer: &PrimPath,
     below: bool,

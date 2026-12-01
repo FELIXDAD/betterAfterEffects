@@ -308,6 +308,9 @@ const LAYER: &[AttrDef] = &[
         true,
     )
     .kinds(&["text"]),
+    boolean("text:per_char_3d", false)
+        .kinds(&["text"])
+        .doc("Per-character 3D (AE threeDPerChar): each character is its own 3D plane."),
     prim_ref("text:path")
         .kinds(&["text"])
         .doc("Mask used as the text path."),
@@ -853,13 +856,24 @@ pub static SCHEMAS: &[PrimSchema] = &[
             vec3("animator:position", [0.0, 0.0, 0.0]),
             vec3("animator:scale", [100.0, 100.0, 100.0]),
             float("animator:skew", 0.0),
+            float("animator:skew_axis", 0.0),
             float("animator:rotation", 0.0),
             float("animator:opacity", 100.0),
             color("animator:fill_color", WHITE),
+            // Degrees; saturation and brightness in percent (AE-TXT-062).
+            float("animator:fill_hue", 0.0),
+            float("animator:fill_saturation", 0.0),
+            float("animator:fill_brightness", 0.0),
+            float("animator:fill_opacity", 100.0),
             color("animator:stroke_color", WHITE),
+            float("animator:stroke_hue", 0.0),
+            float("animator:stroke_saturation", 0.0),
+            float("animator:stroke_brightness", 0.0),
+            float("animator:stroke_opacity", 100.0),
             float("animator:stroke_width", 0.0),
             float("animator:tracking", 0.0),
-            float("animator:line_spacing", 0.0),
+            // Pixels in x and y (AE-TXT-065).
+            vec2("animator:line_spacing", [0.0, 0.0]),
             float("animator:blur", 0.0),
         ],
     },
@@ -905,6 +919,14 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("ease_low", 0.0),
             boolean("randomize_order", false),
             int("random_seed", 0),
+            // Wiggly Selector (AE-TXT-075); percent, Hz, degrees.
+            float("max_amount", 50.0),
+            float("min_amount", -50.0),
+            float("wiggles_per_second", 2.0),
+            float("correlation", 50.0),
+            float("temporal_phase", 0.0),
+            float("spatial_phase", 0.0),
+            boolean("lock_dimensions", false),
         ],
     },
     PrimSchema {
@@ -946,6 +968,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             int("sequence:first_frame", 0),
             string("sequence:pattern").doc("e.g. name_####.png"),
             int("label", 4),
+            AttrDef::new("guides", ValueType::FloatList, DefaultValue::None, false).doc(
+                "Footage and Layer viewer guides: pairs of (0 horizontal / 1 vertical, item pixels).",
+            ),
         ],
     },
     PrimSchema {

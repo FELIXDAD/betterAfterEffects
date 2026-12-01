@@ -1,3 +1,4 @@
+pub(super) mod mask;
 mod stabilize;
 use super::gpu::{Ready, Region, TrackingGpu};
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
@@ -18,6 +19,8 @@ use std::sync::{
 
 pub(super) enum Update {
     Frame(Frame),
+    /// Track Mask: the masks' paths at a frame.
+    Mask(Time, Vec<(PrimPath, bae_model::BezierPath)>),
     End(Result<(), String>),
 }
 pub(super) struct Job {
@@ -58,6 +61,14 @@ pub(super) enum Mode {
         single: bool,
     },
     Stabilize(i64),
+    /// Track Mask: the masks (one layer's) and their paths at `start`.
+    Mask {
+        masks: Vec<(PrimPath, bae_model::BezierPath)>,
+        method: mask::MaskMethod,
+        start: Time,
+        step: i32,
+        single: bool,
+    },
 }
 pub(super) fn launch(
     cx: &PanelContext<'_>,
@@ -124,6 +135,12 @@ pub(super) fn launch(
                         start,
                         step,
                         single,
+                    }
+                    | Mode::Mask {
+                        start,
+                        step,
+                        single,
+                        ..
                     } => (start, step, single),
                     Mode::Stabilize(_) => (lo, 1, false),
                 };
@@ -148,6 +165,14 @@ pub(super) fn launch(
                 match mode {
                     Mode::Stabilize(quality) => run.stabilize(quality, &mut picture, emit),
                     Mode::Point { .. } => run.track(&mut picture, emit),
+                    Mode::Mask { masks, method, .. } => {
+                        run.track_masks(&masks, method, &mut picture, |time, paths| {
+                            tx.send(Update::Mask(time, paths))
+                                .map_err(|_| "Tracker closed".to_owned())?;
+                            ui.request_repaint();
+                            Ok(())
+                        })
+                    }
                 }
             })();
             let _ = tx.send(Update::End(result));

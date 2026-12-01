@@ -514,6 +514,39 @@
         return table;
     }
 
+    /**
+     * Inverse of the token tables: the AE enum value for `token` (bae-import.jsx), or undefined
+     * when this AE has no such constant.
+     */
+    BAE.enumConstant = function (enumName, token) {
+        var obj = global[enumName];
+        var names = ENUM_NAMES[enumName] || [];
+        if (!obj) {
+            return undefined;
+        }
+        for (var i = 0; i < names.length; i++) {
+            var parts = names[i].split("=");
+            var t = parts.length > 1 ? parts[1] : parts[0].toLowerCase();
+            if (t === token) {
+                var v = tryGet(obj, parts[0]);
+                if (v !== undefined) {
+                    return v;
+                }
+            }
+        }
+        return undefined;
+    };
+
+    /** Comp renderer token -> AE renderer matchName (bae-import.jsx); unknown tokens pass through. */
+    BAE.rendererMatchName = function (token) {
+        for (var k in RENDERERS) {
+            if (hasOwn(RENDERERS, k) && RENDERERS[k] === token) {
+                return k;
+            }
+        }
+        return token;
+    };
+
     // ------------------------------------------------------------------ export context
 
     function Exporter(options) {
@@ -1206,7 +1239,13 @@
         ["superscript", "superscript", "bool"],
         ["subscript", "subscript", "bool"],
         ["tsume", "tsume", "number"],
-        ["pointText", "point_text", "bool"]
+        ["pointText", "point_text", "bool"],
+        // Paragraph (AE 24.3+; bae-model has them).
+        ["firstLineIndent", "first_line_indent", "number"],
+        ["startIndent", "left_indent", "number"],
+        ["endIndent", "right_indent", "number"],
+        ["spaceBefore", "space_before", "number"],
+        ["spaceAfter", "space_after", "number"]
     ];
 
     Exporter.prototype.textDocument = function (td, info) {
@@ -1267,6 +1306,11 @@
             if (pos) {
                 o.box_position = [n(pos[0]), n(pos[1])];
             }
+        }
+        // bae-model: horizontal / vertical (AE 24.3+).
+        var orientation = get("lineOrientation");
+        if (orientation !== undefined && typeof LineOrientation !== "undefined") {
+            o.line_orientation = orientation === LineOrientation.HORIZONTAL ? "horizontal" : "vertical";
         }
         for (var i = 0; i < TEXT_EXTRA.length; i++) {
             var e = TEXT_EXTRA[i];
@@ -2145,4 +2189,6 @@
     if (!noAutorun) {
         main();
     }
-}(this));
+// $.global: a file loaded with $.evalFile from inside a function (tools/ae/aectl does that) does not
+// get the global object as `this`.
+}(typeof $ !== "undefined" && $.global ? $.global : this));

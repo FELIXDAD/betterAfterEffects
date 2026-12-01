@@ -7,7 +7,7 @@
 //! snapshots, exposure, the 3D view and view layout popups, and the preview
 //! time (click: Go to Time).
 
-use bae_model::Time;
+use bae_model::{PrimPath, Time};
 use bae_motion::query::CompInfo;
 use bae_ui::Accessible as _;
 use bae_ui::icons::{self, Icon};
@@ -90,6 +90,17 @@ fn reset_title(current: View3d, camera: Option<&str>) -> String {
     }
 }
 
+/// The popup's settings line for the active camera layer: AE's
+/// `Camera 1 Settings...` (`Hero Camera Settings...` when its name lacks
+/// "Camera").
+fn settings_title(camera: &str) -> String {
+    if camera.contains(tr("Camera")) || camera.contains("Camera") {
+        tr("@0 Settings...").replace("@0", camera)
+    } else {
+        tr("@0 Camera Settings...").replace("@0", camera)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn bottom_bar(
     ui: &mut Ui,
@@ -100,8 +111,10 @@ pub(super) fn bottom_bar(
     time: Time,
     mag: f32,
     session: &SharedSession,
-    camera: Option<&str>,
+    // The active camera layer: its name and path.
+    camera: Option<(&str, &PrimPath)>,
 ) {
+    let camera_name = camera.map(|(name, _)| name);
     ui.painter().rect_filled(bar, 0.0, color::PANEL);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -235,10 +248,18 @@ pub(super) fn bottom_bar(
         )
         .labeled(egui::WidgetType::Button, tr("Fast Previews"))
         .on_hover_text(tr("Fast Previews"));
+        let mut draft = super::display::draft_3d(cx.stage, &info.path);
+        let was = draft;
         common::popup_menu(&resp, &mut |ui| {
             for (f, name) in super::display::Fast::ALL {
                 if ui.radio(d.fast == f, tr(name)).clicked() {
                     d.fast = f;
+                    ui.close();
+                }
+                // AE's order: Off, Adaptive Resolution, Draft 3D, Wireframe.
+                if f == super::display::Fast::Adaptive
+                    && ui.checkbox(&mut draft, tr("Draft 3D")).clicked()
+                {
                     ui.close();
                 }
             }
@@ -254,6 +275,9 @@ pub(super) fn bottom_bar(
                 ui.close();
             }
         });
+        if draft != was {
+            super::display::toggle_draft_3d(cx, &info.path);
+        }
         if icons::button(ui, Icon::TransparencyGrid, 20.0, v.checker)
             .labeled_toggle(
                 egui::WidgetType::Checkbox,
@@ -300,37 +324,7 @@ pub(super) fn bottom_bar(
             }
         }
         // Choose grid and guide options (Alt/Option-click: Title/Action Safe).
-        let on = opts.safe || opts.grid || opts.proportional || opts.rulers;
-        let resp = icons::button(ui, Icon::Guides, 20.0, on)
-            .labeled(
-                egui::WidgetType::Button,
-                tr("Choose grid and guide options"),
-            )
-            .on_hover_text(tip(
-                "Choose grid and guide options",
-                "Option-click to toggle Title/Action Safe",
-                "Alt-click to toggle Title/Action Safe",
-            ));
-        if alt {
-            if resp.clicked() {
-                opts.safe = !opts.safe;
-            }
-        } else {
-            common::popup_menu(&resp, &mut |ui| {
-                for (flag, label) in [
-                    (&mut opts.safe, "Title/Action Safe"),
-                    (&mut opts.proportional, "Proportional Grid"),
-                    (&mut opts.grid, "Grid"),
-                    (&mut opts.guides, "Guides"),
-                    (&mut opts.rulers, "Rulers"),
-                    (&mut opts.axes, "3D Reference Axes"),
-                ] {
-                    if ui.checkbox(flag, tr(label)).clicked() {
-                        ui.close();
-                    }
-                }
-            });
-        }
+        super::guides::options_button(ui, &mut opts, true);
     }
     session.lock().view_options = opts;
     if room(ui, 90.0) {
@@ -501,7 +495,7 @@ pub(super) fn bottom_bar(
                     ui.separator();
                 }
                 let title = match view {
-                    View3d::Active => active_title(camera),
+                    View3d::Active => active_title(camera_name),
                     other => tr(other.title()).to_owned(),
                 };
                 if ui.radio(current == view, title).clicked() {
@@ -513,8 +507,16 @@ pub(super) fn bottom_bar(
                 }
             }
             ui.separator();
-            if ui.button(reset_title(current, camera)).clicked() {
+            if ui.button(reset_title(current, camera_name)).clicked() {
                 cx.invoke(super::view3d::ids::RESET);
+                ui.close();
+            }
+            // AE: the active camera layer's settings ("Camera 1 Settings...").
+            if current == View3d::Active
+                && let Some((name, layer)) = camera
+                && ui.button(settings_title(name)).clicked()
+            {
+                crate::dialogs::layer_settings(cx, session, layer);
                 ui.close();
             }
         });

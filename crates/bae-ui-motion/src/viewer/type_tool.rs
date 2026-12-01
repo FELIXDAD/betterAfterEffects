@@ -445,6 +445,9 @@ pub(super) fn frame(
     if !current.is_type() || request_started {
         session.lock().text_selection = None;
     }
+    if state.editing.is_none() {
+        session.lock().text_paste = None;
+    }
     // Switching tools or comps commits.
     if state
         .editing
@@ -560,6 +563,14 @@ pub(super) fn frame(
             Stroke::new(1.0, Color32::from_gray(160)),
         ));
     }
+    // Edit ▸ Paste Text and Match Formatting: the clipboard's plain text typed
+    // at the insertion point takes the formatting there (AE 25+).
+    let paste = session.lock().text_paste.take();
+    if let Some(text) = paste
+        && ui.memory(|m| m.has_focus(text_id()))
+    {
+        ui.input_mut(|i| i.events.push(egui::Event::Paste(text)));
+    }
     // Read before the field sees the keys (it would type the Enter).
     let (escape, command_enter) = ui.input_mut(|i| {
         (
@@ -595,6 +606,20 @@ pub(super) fn frame(
         .as_ref()
         .and_then(|layer| comp.layer(layer))
         .and_then(|l| l.text.as_deref());
+    // Copying or cutting characters copies their formatting too (Edit ▸ Paste
+    // Text Formatting Only).
+    if let (Some(range), Some(doc)) = (e.selection.clone(), template)
+        && ui.input(|i| {
+            i.events
+                .iter()
+                .any(|ev| matches!(ev, egui::Event::Copy | egui::Event::Cut))
+        })
+    {
+        session.lock().text_format_clipboard = Some((
+            doc.style_at(range.start).clone(),
+            doc.paragraph_at(range.start).clone(),
+        ));
+    }
     let vertical = e.orientation == LineOrientation::Vertical;
     // New text starts from the Character panel's settings (cloned only then).
     let defaults = if vertical && template.is_none() {

@@ -209,7 +209,16 @@ pub(crate) fn property_menu(
                 }
             }
             "Copy Expression Only" => {
-                session.lock().expression_clipboard = spec.expression.map(|e| e.source);
+                let clip =
+                    crate::expr::copy_expressions(stage, &[(path.clone(), attr.to_owned())], &[]);
+                if !clip.is_empty() {
+                    let mut s = session.lock();
+                    s.info.note = Some((
+                        s.selected_layers.clone(),
+                        crate::ae_panels::info::expressions_note(false, clip.len()),
+                    ));
+                    s.set_expression_clipboard(clip);
+                }
             }
             "Reveal in Effect Controls" => {
                 if let Some(layer) = crate::effects::layer_of(path) {
@@ -622,7 +631,7 @@ pub(crate) fn keys_with_labels(stage: &Stage, layers: &[PrimPath], labels: &[u8]
 }
 
 /// An animator's Add menu (AE): Property ▸ (the Animate Text properties; those
-/// not rendered yet are greyed), Selector ▸ Range (Wiggly and Expression greyed).
+/// not rendered yet are greyed), Selector ▸ Range, Wiggly, Expression.
 pub(crate) fn animator_add_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, animator: &PrimPath) {
     let add = |ui: &mut Ui, cx: &mut PanelContext<'_>, title: &str, property: &str, on: bool| {
         if ui.add_enabled(on, egui::Button::new(tr(title))).clicked() {
@@ -633,33 +642,53 @@ pub(crate) fn animator_add_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, animator
             ui.close();
         }
     };
+    // AE's Animate Text list; what does not render yet is greyed.
     common::submenu(ui, tr("Property"), &mut |ui| {
         for (title, property, on) in [
-            ("Anchor Point", "anchor_point", false),
+            ("Anchor Point", "anchor_point", true),
             ("Position", "position", true),
             ("Scale", "scale", true),
-            ("Skew", "skew", false),
+            ("Skew", "skew", true),
             ("Rotation", "rotation", true),
             ("Opacity", "opacity", true),
+            ("All Transform Properties", "all_transform", true),
         ] {
             add(ui, cx, title, property, on);
         }
         ui.separator();
-        add(ui, cx, "Fill Color", "fill_rgb", true);
-        add(ui, cx, "Stroke Color", "stroke_rgb", false);
-        add(ui, cx, "Stroke Width", "stroke_width", false);
+        for (title, prefix) in [("Fill Color", "fill"), ("Stroke Color", "stroke")] {
+            common::submenu(ui, tr(title), &mut |ui| {
+                for (item, part) in [
+                    ("RGB", "rgb"),
+                    ("Hue", "hue"),
+                    ("Saturation", "saturation"),
+                    ("Brightness", "brightness"),
+                    ("Opacity", "opacity"),
+                ] {
+                    add(ui, cx, item, &format!("{prefix}_{part}"), true);
+                }
+            });
+        }
+        add(ui, cx, "Stroke Width", "stroke_width", true);
         ui.separator();
         add(ui, cx, "Tracking", "tracking", true);
-        add(ui, cx, "Line Spacing", "line_spacing", false);
+        add(ui, cx, "Line Spacing", "line_spacing", true);
         ui.separator();
         add(ui, cx, "Blur", "blur", false);
     });
     common::submenu(ui, tr("Selector"), &mut |ui| {
-        if ui.button(tr("Range")).clicked() {
-            cx.invoke_with("text.add_selector", json!({ "animator": animator }));
-            ui.close();
+        for (title, kind) in [
+            ("Range", "range"),
+            ("Wiggly", "wiggly"),
+            ("Expression", "expression"),
+        ] {
+            if ui.button(tr(title)).clicked() {
+                cx.invoke_with(
+                    "text.add_selector",
+                    json!({ "animator": animator, "selector": kind }),
+                );
+                ui.close();
+            }
         }
-        ui.add_enabled(false, egui::Button::new(tr("Wiggly")));
-        ui.add_enabled(false, egui::Button::new(tr("Expression")));
     });
 }

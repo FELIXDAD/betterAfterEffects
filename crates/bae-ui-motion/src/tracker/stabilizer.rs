@@ -134,6 +134,8 @@ pub(super) fn tick(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         loop {
             match r.job.updates.try_recv() {
                 Ok(worker::Update::Frame(f)) => r.frames.push(f),
+                // Only mask tracking sends paths.
+                Ok(worker::Update::Mask(..)) => {}
                 Ok(worker::Update::End(Ok(()))) => {
                     cx.invoke_with("tracker.record_stabilization",serde_json::json!({"effect":r.job.tracker,"quality":r.quality,"frames":r.frames}));
                     s.statuses.insert(r.job.tracker.clone(), String::new());

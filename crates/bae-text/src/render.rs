@@ -16,13 +16,14 @@ use bae_render::{
     SourceRequest,
 };
 use bae_vector::render::{RenderMemo, SourceCache, VectorDraw, VelloRenderer, cpu_paint};
-use kurbo::{Affine, BezPath, Diagonal2, Join, Rect};
+use kurbo::{Affine, BezPath, Diagonal2, Rect};
 use parking_lot::Mutex;
 use vello::peniko::{self, Color};
 use vello::{FontEmbolden, Glyph, NormalizedCoord};
 
-use crate::fonts::FontSystem;
+use crate::fonts::{FontSystem, SharedFonts};
 use crate::layout::{GlyphRun, PositionedGlyph, TextLayout, TextPaint, layout_text};
+use crate::outline::glyph_outlines;
 
 /// Rasterize a family sample for the Character menu during background warm-up.
 pub fn font_menu_sample(fonts: &mut FontSystem, family: &str, width: u16, height: u16) -> Vec<u8> {
@@ -371,81 +372,6 @@ pub fn preview_image(layout: &TextLayout, scale: f64) -> Option<(Rect, vello_cpu
     Some((rect, image))
 }
 
-/// Layer-space outlines of a run's glyphs (`None` for glyphs without one),
-/// with faux italic shear and faux bold expansion applied.
-fn glyph_outlines(run: &GlyphRun) -> Vec<Option<BezPath>> {
-    use skrifa::MetadataProvider;
-    use skrifa::instance::{LocationRef, NormalizedCoord as Coord, Size};
-    use skrifa::outline::DrawSettings;
-
-    let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index) else {
-        return vec![None; run.glyphs.len()];
-    };
-    let coords: Vec<Coord> = run
-        .normalized_coords
-        .iter()
-        .map(|b| Coord::from_bits(*b))
-        .collect();
-    let outlines = font.outline_glyphs();
-    let skew = f64::from(run.skew_degrees).to_radians().tan();
-    // Font outlines are y up; layer space is y down. Shear leans right.
-    let shape = Affine::new([1.0, 0.0, -skew, 1.0, 0.0, 0.0]) * Affine::FLIP_Y;
-    run.glyphs
-        .iter()
-        .map(|g| {
-            let outline = outlines.get(skrifa::GlyphId::new(g.id))?;
-            let mut pen = KurboPen(BezPath::new());
-            outline
-                .draw(
-                    DrawSettings::unhinted(Size::new(run.font_size), LocationRef::new(&coords)),
-                    &mut pen,
-                )
-                .ok()?;
-            if pen.0.is_empty() {
-                return None;
-            }
-            let mut path = shape * pen.0;
-            if run.embolden > 0.0 {
-                let e = f64::from(run.embolden);
-                path = kurbo::expand_path(&path, Diagonal2::new(e, e), Join::Miter, 4.0, 0.01);
-            }
-            Some(Affine::translate((f64::from(g.x), f64::from(g.y))) * run.basis * path)
-        })
-        .collect()
-}
-
-/// Collects a skrifa outline into a kurbo path.
-struct KurboPen(BezPath);
-
-impl skrifa::outline::OutlinePen for KurboPen {
-    fn move_to(&mut self, x: f32, y: f32) {
-        self.0.move_to((f64::from(x), f64::from(y)));
-    }
-
-    fn line_to(&mut self, x: f32, y: f32) {
-        self.0.line_to((f64::from(x), f64::from(y)));
-    }
-
-    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
-        self.0.quad_to(
-            (f64::from(cx0), f64::from(cy0)),
-            (f64::from(x), f64::from(y)),
-        );
-    }
-
-    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
-        self.0.curve_to(
-            (f64::from(cx0), f64::from(cy0)),
-            (f64::from(cx1), f64::from(cy1)),
-            (f64::from(x), f64::from(y)),
-        );
-    }
-
-    fn close(&mut self) {
-        self.0.close_path();
-    }
-}
-
 impl LayerSource for TextSource {
     fn size(&self) -> [u32; 2] {
         [self.bounds.x1.max(0) as u32, self.bounds.y1.max(0) as u32]
@@ -474,15 +400,19 @@ impl LayerSource for TextSource {
 /// with its own [`FontSystem`]. Sources are cached by `CustomContent::hash`.
 #[derive(Debug, Default)]
 pub struct TextProvider {
-    fonts: Mutex<Option<FontSystem>>,
+    fonts: SharedFonts,
     cache: Mutex<SourceCache<TextSource>>,
 }
 
 impl TextProvider {
     /// The process-wide system font provider used by layers and text effects.
     pub fn shared() -> Arc<Self> {
-        static SYSTEM: std::sync::LazyLock<Arc<TextProvider>> =
-            std::sync::LazyLock::new(|| Arc::new(TextProvider::new()));
+        static SYSTEM: std::sync::LazyLock<Arc<TextProvider>> = std::sync::LazyLock::new(|| {
+            Arc::new(TextProvider {
+                fonts: crate::fonts::system_fonts(),
+                cache: Mutex::default(),
+            })
+        });
         SYSTEM.clone()
     }
 
@@ -499,7 +429,7 @@ impl TextProvider {
     /// A provider using `fonts` (e.g. with project or test fonts registered).
     pub fn with_fonts(fonts: FontSystem) -> Self {
         Self {
-            fonts: Mutex::new(Some(fonts)),
+            fonts: Arc::new(Mutex::new(Some(fonts))),
             cache: Mutex::default(),
         }
     }
@@ -546,33 +476,18 @@ impl TextProvider {
             return self.layout_for_render(doc).map(Arc::new);
         }
         if let Some(layer) = content.data.downcast_ref::<EvaluatedLayer>() {
-            return Ok(Arc::new(match &layer.text {
-                Some(doc) => {
-                    let mut fonts = self.render_fonts()?;
-                    let mut layout = crate::animator::layout_animated(
-                        fonts.get_or_insert_with(FontSystem::new),
-                        doc,
-                        &layer.text_animators,
-                    );
-                    // Text on a path (AE: Path Options with a mask chosen).
-                    if let Some(options) = &layer.text_path
-                        && let Some(mask) = layer.masks.iter().find(|m| m.path == options.mask)
-                    {
-                        crate::path::place_on_path(
-                            &mut layout,
-                            &mask.shape,
-                            options,
-                            &doc.paragraph.justification,
-                        );
-                    }
-                    layout
-                }
-                None => TextLayout::empty(crate::layout::TextPaint {
+            if layer.text.is_none() {
+                return Ok(Arc::new(TextLayout::empty(TextPaint {
                     fill: None,
                     stroke: None,
                     stroke_over_fill: false,
-                }),
-            }));
+                })));
+            }
+            let mut fonts = self.render_fonts()?;
+            return Ok(Arc::new(crate::outline::layout_layer(
+                fonts.get_or_insert_with(FontSystem::new),
+                layer,
+            )));
         }
         Err(RenderError::Other(format!(
             "{}: `{}` content must be an EvaluatedLayer, a TextDocument or a TextLayout",

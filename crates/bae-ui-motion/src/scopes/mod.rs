@@ -795,6 +795,7 @@ fn cb_cr(rgb: [f32; 3], space: Space) -> [f32; 2] {
 
 /// Chinese for the panel (AE 26's zh_CN dictionary).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Automatic", "自动"),
     ("Clamp Signal", "固定信号"),
     ("Vectorscope YUV", "矢量示波器 YUV"),
     ("Histogram", "直方图"),

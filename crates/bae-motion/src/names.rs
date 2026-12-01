@@ -79,6 +79,16 @@ pub fn localized(en: &'static str) -> &'static str {
     ZH.iter().find(|(e, _)| *e == en).map_or(en, |(_, zh)| zh)
 }
 
+/// Name of the layer Create Shapes / Masks from Text makes from the layer
+/// `name` (AE 26: "<name> Outlines"; zh_CN "“<name>”轮廓", `$$$/AE/BEE/LStr/0712`).
+pub fn outlines_name(name: &str) -> String {
+    if chinese() {
+        format!("“{name}”轮廓")
+    } else {
+        format!("{name} Outlines")
+    }
+}
+
 /// Display name of a default project folder (`/comps`, `/assets`,
 /// `/assets/solids`) when it is created, if it needs one: the path keeps the
 /// English segment so paths stay the same in every language.

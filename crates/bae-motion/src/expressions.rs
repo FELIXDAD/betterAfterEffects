@@ -56,8 +56,8 @@ impl Command for SetExpressions {
 }
 
 /// `attr.bake_expression`: Animation > Keyframe Assistant > Convert Expression to
-/// Keyframes. The expression's values become keyframes (they replace the
-/// property's keyframes) and the expression is turned off, in one step.
+/// Keyframes. The expressions' values become keyframes (they replace the
+/// properties' keyframes) and the expressions are turned off, all in one step.
 pub struct BakeExpression;
 
 #[derive(Deserialize, JsonSchema)]
@@ -67,12 +67,18 @@ pub struct BakedKey {
     pub value: bae_model::Value,
 }
 
+/// One property of [`BakeExpression`].
 #[derive(Deserialize, JsonSchema)]
-pub struct BakeExpressionParams {
+pub struct BakeItem {
     pub path: PrimPath,
     pub attr: String,
     /// One per frame, as the evaluator gave them.
     pub keys: Vec<BakedKey>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct BakeExpressionParams {
+    pub items: Vec<BakeItem>,
 }
 
 impl Command for BakeExpression {
@@ -80,31 +86,33 @@ impl Command for BakeExpression {
     type Output = ();
     const ID: &'static str = "attr.bake_expression";
     const TITLE: &'static str = "Convert Expression to Keyframes";
-    const DESCRIPTION: &'static str = "Replace a property's keyframes with given per-frame values and turn its expression off (Convert Expression to Keyframes).";
+    const DESCRIPTION: &'static str = "Replace properties' keyframes with given per-frame values and turn their expressions off, in one step (Convert Expression to Keyframes; `items`: path, attr, keys).";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
-        ensure_unlocked(tx.stage(), [&p.path])?;
-        crate::util::check_animatable(tx.stage(), &p.path, &p.attr)?;
-        let mut spec = crate::query::attr_spec(tx.stage(), &p.path, &p.attr)
-            .cloned()
-            .unwrap_or_default();
-        let source = spec.expression.as_ref().map(|e| e.source.clone());
-        spec.keyframes = p
-            .keys
-            .into_iter()
-            .map(|k| (k.time, bae_model::Keyframe::linear(k.value)))
-            .collect();
-        crate::util::write_attr(tx, &p.path, &p.attr, spec)?;
-        if let Some(source) = source {
-            SetExpression.run(
-                tx,
-                SetExpressionParams {
-                    path: p.path,
-                    attr: p.attr,
-                    source: Some(source),
-                    enabled: false,
-                },
-            )?;
+        ensure_unlocked(tx.stage(), p.items.iter().map(|i| &i.path))?;
+        for item in p.items {
+            crate::util::check_animatable(tx.stage(), &item.path, &item.attr)?;
+            let mut spec = crate::query::attr_spec(tx.stage(), &item.path, &item.attr)
+                .cloned()
+                .unwrap_or_default();
+            let source = spec.expression.as_ref().map(|e| e.source.clone());
+            spec.keyframes = item
+                .keys
+                .into_iter()
+                .map(|k| (k.time, bae_model::Keyframe::linear(k.value)))
+                .collect();
+            crate::util::write_attr(tx, &item.path, &item.attr, spec)?;
+            if let Some(source) = source {
+                SetExpression.run(
+                    tx,
+                    SetExpressionParams {
+                        path: item.path,
+                        attr: item.attr,
+                        source: Some(source),
+                        enabled: false,
+                    },
+                )?;
+            }
         }
         Ok(())
     }

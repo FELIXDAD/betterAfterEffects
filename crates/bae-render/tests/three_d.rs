@@ -47,6 +47,9 @@ fn render(r: &mut Renderer, comp: &RenderComp) -> Image {
 }
 
 const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+/// Half the side of the test cubes in model units: 100 pixels across (AE
+/// draws a model unit as 512 pixels).
+const CUBE: f64 = 50.0 / 512.0;
 const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
 const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
@@ -573,9 +576,9 @@ fn model_layers_draw_through_the_camera() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("cube.obj");
     let mut obj = String::new();
-    for z in [-1.0, 1.0] {
-        for y in [-1.0, 1.0] {
-            for x in [-1.0, 1.0] {
+    for z in [-CUBE, CUBE] {
+        for y in [-CUBE, CUBE] {
+            for x in [-CUBE, CUBE] {
                 obj += &format!("v {x} {y} {z}\n");
             }
         }
@@ -645,9 +648,9 @@ fn environment_light_pictures_light_models_and_show_behind() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("cube.obj");
     let mut obj = String::new();
-    for z in [-1.0, 1.0] {
-        for y in [-1.0, 1.0] {
-            for x in [-1.0, 1.0] {
+    for z in [-CUBE, CUBE] {
+        for y in [-CUBE, CUBE] {
+            for x in [-CUBE, CUBE] {
                 obj += &format!("v {x} {y} {z}\n");
             }
         }
@@ -733,9 +736,9 @@ fn planes_intersect_models() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("cube.obj");
     let mut obj = String::new();
-    for z in [-1.0, 1.0] {
-        for y in [-1.0, 1.0] {
-            for x in [-1.0, 1.0] {
+    for z in [-CUBE, CUBE] {
+        for y in [-CUBE, CUBE] {
+            for x in [-CUBE, CUBE] {
                 obj += &format!("v {x} {y} {z}\n");
             }
         }
@@ -810,9 +813,9 @@ fn models_cast_shadows_on_layers() {
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("cube.obj");
     let mut obj = String::new();
-    for z in [-1.0, 1.0] {
-        for y in [-1.0, 1.0] {
-            for x in [-1.0, 1.0] {
+    for z in [-CUBE, CUBE] {
+        for y in [-CUBE, CUBE] {
+            for x in [-CUBE, CUBE] {
                 obj += &format!("v {x} {y} {z}\n");
             }
         }
@@ -950,9 +953,9 @@ fn models_receive_model_shadows() {
     std::fs::create_dir_all(&dir).unwrap();
     let boxed = |name: &str, z: f64| {
         let mut obj = String::new();
-        for zz in [-z, z] {
-            for y in [-1.0, 1.0] {
-                for x in [-1.0, 1.0] {
+        for zz in [-z * CUBE, z * CUBE] {
+            for y in [-CUBE, CUBE] {
+                for x in [-CUBE, CUBE] {
                     obj += &format!("v {x} {y} {zz}\n");
                 }
             }

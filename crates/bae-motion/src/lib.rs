@@ -47,6 +47,11 @@
 //! | `text.create` | typing new point or paragraph text with the Type tool |
 //! | `text.set_text` | editing a text layer's characters with the Type tool |
 //! | `text.set_style` | Character / Paragraph panel settings on text layers |
+//! | `text.create_shapes` | Layer > Create > Create Shapes from Text |
+//! | `text.create_masks` | Layer > Create > Create Masks from Text |
+//! | `text.per_character_3d` | Animation > Animate Text > Enable Per-character 3D |
+//! | `text.paste_formatting` | Edit > Paste Text Formatting Only |
+//! | `layer.convert_to_editable_text` | Layer > Create > Convert to Editable Text (Photoshop type) |
 //! | `effect.apply` | Effect menu; double-click or drag in Effects & Presets |
 //! | `effect.remove`, `effect.remove_all` | Delete with effects selected; Effect > Remove All |
 //! | `effect.reorder` | dragging effects in Effect Controls or the timeline |
@@ -91,6 +96,7 @@ pub mod orient;
 pub mod paint;
 pub mod path;
 pub mod photoshop;
+pub mod point_nulls;
 pub mod precompose;
 pub mod project_settings;
 pub mod proxy;
@@ -101,10 +107,14 @@ pub mod shape;
 pub mod solid;
 pub mod text;
 pub mod text_animators;
+pub mod text_convert;
+pub mod text_outlines;
+pub mod text_paste;
 pub mod text_path;
 pub mod time;
 pub mod tracker;
 mod util;
+pub mod work_area;
 
 use std::sync::Arc;
 
@@ -192,6 +202,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(ReplaceFile),
         r.register(ReloadFiles),
         r.register(CreateLayer),
+        r.register(layer::CreateLayers),
         r.register(Precompose),
         r.register(precompose::ReplaceWithPrecomp),
         r.register(SetSolidSettings),
@@ -253,10 +264,16 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(UngroupShapes),
         r.register(shape::ConvertToPath),
         r.register(BakeExpression),
+        r.register(work_area::LiftWorkArea),
         r.register(AnimateText),
         r.register(AddTextSelector),
         r.register(RemoveTextAnimators),
         r.register(SetTextPath),
+        r.register(text_outlines::CreateShapesFromText),
+        r.register(text_outlines::CreateMasksFromText),
+        r.register(text_outlines::PerCharacter3d),
+        r.register(text_paste::PasteTextFormatting),
+        r.register(text_convert::ConvertToEditableText),
         r.register(SetTimeRemap),
         r.register(TimeStretch),
         r.register(TimeReverse),

@@ -48,11 +48,15 @@ fn property_ref(stage: &Stage, layer: &PrimPath, path: &PrimPath, attr: &str) ->
             "transform:opacity" => "transform.opacity",
             "transform:point_of_interest" => "transform.pointOfInterest",
             "time_remap" => "timeRemap",
+            "text:source" => "text.sourceText",
             _ => return None,
         };
         return Some(name.to_owned());
     }
     let prim = stage.prim(path)?;
+    if let Some(shape) = shape_ref(stage, layer, path, prim.prim_type()?, attr) {
+        return Some(shape);
+    }
     let name = js(&query::display_name_of(stage, path));
     if prim.is_a(&PrimType::EFFECT) {
         let index: u32 = attr.strip_prefix("param:")?.parse().ok()?;
@@ -69,6 +73,76 @@ fn property_ref(stage: &Stage, layer: &PrimPath, path: &PrimPath, attr: &str) ->
         return Some(format!("mask({name}).{prop}"));
     }
     None
+}
+
+/// A shape layer content property: `content("Group 1").content("Rectangle
+/// Path 1").size`, `content("Group 1").transform.position` (the names the
+/// expression engine reads, `bae-anim`'s prelude).
+fn shape_ref(
+    stage: &Stage,
+    layer: &PrimPath,
+    path: &PrimPath,
+    ty: &PrimType,
+    attr: &str,
+) -> Option<String> {
+    let prop = if *ty == PrimType::SHAPE_GROUP {
+        let name = match attr.strip_prefix("transform:")? {
+            "anchor_point" => "anchorPoint",
+            "position" => "position",
+            "scale" => "scale",
+            "skew" => "skew",
+            "skew_axis" => "skewAxis",
+            "rotation" => "rotation",
+            "opacity" => "opacity",
+            _ => return None,
+        };
+        format!("transform.{name}")
+    } else {
+        let name = match (ty.as_str(), attr) {
+            ("Rect" | "Ellipse", "size") => "size",
+            ("Rect" | "Ellipse" | "Star", "position") => "position",
+            ("Rect", "roundness") => "roundness",
+            ("Star", "points") => "points",
+            ("Star", "rotation") => "rotation",
+            ("Star", "inner_radius") => "innerRadius",
+            ("Star", "outer_radius") => "outerRadius",
+            ("Star", "inner_roundness") => "innerRoundness",
+            ("Star", "outer_roundness") => "outerRoundness",
+            ("Path", "path") => "path",
+            ("Fill" | "Stroke" | "GradientFill" | "GradientStroke", "opacity") => "opacity",
+            ("Fill" | "Stroke", "color") => "color",
+            ("Stroke" | "GradientStroke", "width") => "strokeWidth",
+            ("Stroke" | "GradientStroke", "miter_limit") => "miterLimit",
+            ("GradientFill" | "GradientStroke", "start_point") => "startPoint",
+            ("GradientFill" | "GradientStroke", "end_point") => "endPoint",
+            ("GradientFill" | "GradientStroke", "highlight_length") => "highlightLength",
+            ("GradientFill" | "GradientStroke", "highlight_angle") => "highlightAngle",
+            ("ShapeOperator", "trim:start") => "start",
+            ("ShapeOperator", "trim:end") => "end",
+            ("ShapeOperator", "trim:offset") => "offset",
+            ("ShapeOperator", "repeater:copies") => "copies",
+            ("ShapeOperator", "repeater:offset") => "offset",
+            _ => return None,
+        };
+        name.to_owned()
+    };
+    // `contents/Group_1/contents/Rect_1` under the layer.
+    let rel = path
+        .as_str()
+        .strip_prefix(layer.as_str())?
+        .strip_prefix('/')?;
+    let mut at = layer.clone();
+    let mut chain = String::new();
+    let mut parts = rel.split('/');
+    while let Some(folder) = parts.next() {
+        if folder != "contents" {
+            return None;
+        }
+        at = at.child(folder).ok()?.child(parts.next()?).ok()?;
+        let name = js(&query::display_name_of(stage, &at));
+        chain.push_str(&format!("content({name})."));
+    }
+    Some(format!("{chain}{prop}"))
 }
 
 /// How an expression on a property of `from` (a layer) refers to `target`'s
@@ -260,6 +334,190 @@ pub(crate) fn link(
         "attr.set_expression",
         json!({"path": whip.path, "attr": whip.attr, "source": source, "enabled": enabled}),
     );
+}
+
+/// An expression on the clipboard (Edit ▸ Copy Expression Only, Copy with
+/// Property Links): its property, relative to the property's layer, and its
+/// text.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CopiedExpression {
+    /// The property's prim relative to its layer (`""`: the layer itself,
+    /// `effects/Blur`, `contents/Group_1`).
+    pub rel: String,
+    pub attr: String,
+    pub source: String,
+}
+
+/// `path` relative to its layer (`""` for the layer).
+fn relative_to_layer(stage: &Stage, path: &PrimPath) -> Option<(PrimPath, String)> {
+    let layer = query::owning_layer(stage, path)?;
+    let rel = path
+        .as_str()
+        .strip_prefix(layer.as_str())?
+        .trim_start_matches('/')
+        .to_owned();
+    Some((layer, rel))
+}
+
+/// AE's property link to `attr` of `path`: `comp("Comp 1").layer("A").…`, or
+/// with `relative`, `thisComp.layer("A").…` (Copy with Relative Property
+/// Links), so it follows the comp it is pasted into.
+pub(crate) fn link_reference(
+    stage: &Stage,
+    path: &PrimPath,
+    attr: &str,
+    relative: bool,
+) -> Option<String> {
+    let layer = query::owning_layer(stage, path)?;
+    let prop = property_ref(stage, &layer, path, attr)?;
+    let name = js(&query::display_name_of(stage, &layer));
+    let comp = if relative {
+        "thisComp".to_owned()
+    } else {
+        let comp = query::owning_comp(stage, &layer)?;
+        format!("comp({})", js(&query::display_name_of(stage, &comp)))
+    };
+    Some(format!("{comp}.layer({name}).{prop}"))
+}
+
+/// Edit ▸ Copy Expression Only: the expressions of the selected properties, or
+/// of every property of the selected layers when no property is selected.
+pub(crate) fn copy_expressions(
+    stage: &Stage,
+    props: &[(PrimPath, String)],
+    layers: &[PrimPath],
+) -> Vec<CopiedExpression> {
+    let all: Vec<(PrimPath, String)> = if props.is_empty() {
+        layers
+            .iter()
+            .flat_map(|l| crate::props::all_props(stage, l))
+            .collect()
+    } else {
+        props.to_vec()
+    };
+    all.into_iter()
+        .filter_map(|(path, attr)| {
+            let source = query::attr_spec(stage, &path, &attr)?
+                .expression
+                .as_ref()?
+                .source
+                .clone();
+            let (_, rel) = relative_to_layer(stage, &path)?;
+            Some(CopiedExpression { rel, attr, source })
+        })
+        .collect()
+}
+
+/// Edit ▸ Copy with (Relative) Property Links on properties: a link to each.
+pub(crate) fn copy_links(
+    stage: &Stage,
+    props: &[(PrimPath, String)],
+    relative: bool,
+) -> Vec<CopiedExpression> {
+    props
+        .iter()
+        .filter_map(|(path, attr)| {
+            let source = link_reference(stage, path, attr, relative)?;
+            let (_, rel) = relative_to_layer(stage, path)?;
+            Some(CopiedExpression {
+                rel,
+                attr: attr.clone(),
+                source,
+            })
+        })
+        .collect()
+}
+
+/// Copy with (Relative) Property Links on layers or layer contents: `tree`
+/// (the copy of `root`) with every property that can be linked linked to the
+/// original, so pasting makes linked copies.
+pub(crate) fn link_tree(
+    stage: &Stage,
+    root: &PrimPath,
+    tree: &mut bae_model::PrimTree,
+    relative: bool,
+) {
+    let Some(layer) = query::owning_layer(stage, root) else {
+        return;
+    };
+    let inside = format!("{root}/");
+    for (path, attr) in crate::props::all_props(stage, &layer) {
+        let rel = if path == *root {
+            ""
+        } else if let Some(rel) = path.as_str().strip_prefix(&inside) {
+            rel
+        } else {
+            continue;
+        };
+        let animatable = stage
+            .prim(&path)
+            .is_some_and(|v| bae_model::schema::is_animatable(v.prim_type(), &attr));
+        let Some(source) = animatable
+            .then(|| link_reference(stage, &path, &attr, relative))
+            .flatten()
+        else {
+            continue;
+        };
+        let mut node = &mut *tree;
+        for name in rel.split('/').filter(|n| !n.is_empty()) {
+            match node.children.iter().position(|c| c.name == name) {
+                Some(i) => node = &mut node.children[i],
+                None => break,
+            }
+        }
+        if node.name != path.name() {
+            continue;
+        }
+        node.spec.attrs.entry(attr).or_default().expression =
+            Some(bae_model::Expression::new(source));
+    }
+}
+
+/// The `attr.set_expressions` items Paste makes of `clip`: on the selected
+/// properties (one copied expression goes on all of them, several on the
+/// matching ones), else on the same properties of the selected layers.
+pub(crate) fn paste_items(
+    stage: &Stage,
+    clip: &[CopiedExpression],
+    props: &[(PrimPath, String)],
+    layers: &[PrimPath],
+) -> Vec<serde_json::Value> {
+    let animatable = |path: &PrimPath, attr: &str| {
+        query::locked_layer_of(stage, path).is_none()
+            && stage
+                .prim(path)
+                .is_some_and(|v| bae_model::schema::is_animatable(v.prim_type(), attr))
+    };
+    let mut items = Vec::new();
+    if !props.is_empty() {
+        for (path, attr) in props.iter().filter(|(p, a)| animatable(p, a)) {
+            let rel = relative_to_layer(stage, path).map(|(_, r)| r);
+            let found = match clip {
+                [one] => Some(one),
+                _ => clip
+                    .iter()
+                    .find(|c| c.attr == *attr && Some(&c.rel) == rel.as_ref())
+                    .or_else(|| clip.iter().find(|c| c.attr == *attr)),
+            };
+            if let Some(c) = found {
+                items.push(json!({"path": path, "attr": attr, "source": c.source}));
+            }
+        }
+        return items;
+    }
+    for layer in layers {
+        for c in clip {
+            let path = if c.rel.is_empty() {
+                Some(layer.clone())
+            } else {
+                PrimPath::new(&format!("{layer}/{}", c.rel)).ok()
+            };
+            if let Some(path) = path.filter(|p| animatable(p, &c.attr)) {
+                items.push(json!({"path": path, "attr": c.attr, "source": c.source}));
+            }
+        }
+    }
+    items
 }
 
 #[cfg(test)]

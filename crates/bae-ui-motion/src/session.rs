@@ -377,6 +377,15 @@ pub enum Pending {
         /// Its layers before the command.
         before: Vec<PrimPath>,
     },
+    /// Add the layers a command adds to the comp to the selection (Lift /
+    /// Extract Work Area: the later pieces of split layers join the selected
+    /// ones, as in AE).
+    AddedLayers {
+        /// The comp.
+        comp: PrimPath,
+        /// Its layers before the command.
+        before: Vec<PrimPath>,
+    },
     /// Select the effects a command adds to layers (Effect menu, Effects &
     /// Presets): those not in `before`.
     NewEffects {
@@ -489,6 +498,9 @@ pub struct Session {
     pub fixed_resolution: bool,
     /// View ▸ rulers, guides, grid and safe areas (the viewer's options).
     pub(crate) view_options: crate::viewer::guides::ViewOptions,
+    /// The same options of each Layer and Footage viewer (by panel id) and
+    /// the item it shows, whose guides it edits.
+    pub(crate) source_views: HashMap<String, crate::viewer::guides::SourceViewOptions>,
     /// Each comp's 3D views (View ▸ Switch 3D View).
     pub(crate) views3d: HashMap<PrimPath, crate::viewer::view3d::Views>,
     /// What F10, F11 and F12 switch to (View ▸ Assign 3D View Shortcut).
@@ -541,9 +553,10 @@ pub struct Session {
     /// Layer contents on the clipboard (Copy with groups selected); the last copy
     /// wins over the other clipboards.
     pub content_clipboard: Vec<bae_motion::CopiedContent>,
-    /// Copy Expression Only on a property: Paste puts it on the selected
-    /// properties (AE).
-    pub(crate) expression_clipboard: Option<String>,
+    /// Expressions on the clipboard (Edit ▸ Copy Expression Only, Copy with
+    /// Property Links on properties): Paste puts them on the selected
+    /// properties, or on the same properties of the selected layers (AE).
+    pub(crate) expression_clipboard: Vec<crate::expr::CopiedExpression>,
     pending: Vec<(Pending, u32)>,
     /// New comps to add to the Render Queue (the dialogs host takes them).
     pub(crate) queue_comps: Vec<PrimPath>,
@@ -578,6 +591,13 @@ pub struct Session {
     pub(crate) straight_quotes: bool,
     /// Viewer selection at a specific source-text frame, retained across panel focus changes.
     pub(crate) text_selection: Option<(PrimPath, Time, std::ops::Range<usize>)>,
+    /// Edit ▸ Paste Text and Match Formatting: plain text the Type tool types
+    /// at its insertion point on its next frame (dropped when nothing is being
+    /// edited).
+    pub(crate) text_paste: Option<String>,
+    /// The formatting of the characters last copied or cut in the Type tool
+    /// (Edit ▸ Paste Text Formatting Only).
+    pub(crate) text_format_clipboard: Option<(bae_model::TextStyle, bae_model::ParagraphStyle)>,
     /// The footage item the Footage panel shows.
     pub footage_view: Option<PrimPath>,
     /// Composition displayed at the root of the Flowchart panel.
@@ -770,6 +790,15 @@ impl bae_gpu::WarmUp for SharedSession {
 const PENDING_FRAMES: u32 = 30;
 
 impl Session {
+    /// Puts expressions on the clipboard; the other clipboards empty, so Paste
+    /// pastes them (the last copy wins).
+    pub(crate) fn set_expression_clipboard(&mut self, clip: Vec<crate::expr::CopiedExpression>) {
+        self.expression_clipboard = clip;
+        self.clipboard = None;
+        self.layer_clipboard.clear();
+        self.content_clipboard.clear();
+    }
+
     /// Select effects the way AE does from Effect Controls, the Flowchart or
     /// Reveal in Effect Controls: the effects (not their layers) become what
     /// Clear, Copy and Duplicate act on. Their Timeline rows are selected with
@@ -1061,6 +1090,19 @@ impl Session {
                 }
                 continue;
             }
+            if let Pending::AddedLayers { comp, before } = &what {
+                let added: Vec<PrimPath> = query::comp_layers(stage, comp)
+                    .into_iter()
+                    .filter(|l| !before.contains(l))
+                    .collect();
+                if !added.is_empty() {
+                    self.selected_layers.retain(|l| stage.has_prim(l));
+                    self.selected_layers.extend(added);
+                } else if age < PENDING_FRAMES {
+                    self.pending.push((what, age + 1));
+                }
+                continue;
+            }
             if let Pending::NewLayers { comp, before } = &what {
                 let added: Vec<PrimPath> = query::comp_layers(stage, comp)
                     .into_iter()
@@ -1077,6 +1119,7 @@ impl Session {
             let path = match &what {
                 Pending::Comp(p) | Pending::Layer(p) => p,
                 Pending::NewLayers { .. }
+                | Pending::AddedLayers { .. }
                 | Pending::NewEffects { .. }
                 | Pending::NewGroup { .. }
                 | Pending::Keys(_)
@@ -1095,6 +1138,7 @@ impl Session {
                         self.selected_keys.clear();
                     }
                     Pending::NewLayers { .. }
+                    | Pending::AddedLayers { .. }
                     | Pending::NewEffects { .. }
                     | Pending::NewGroup { .. }
                     | Pending::Keys(_)
@@ -1111,6 +1155,7 @@ impl Session {
             .filter_map(|(w, _)| match w {
                 Pending::Comp(p) | Pending::Layer(p) => Some(p.clone()),
                 Pending::NewLayers { .. }
+                | Pending::AddedLayers { .. }
                 | Pending::NewEffects { .. }
                 | Pending::NewGroup { .. }
                 | Pending::Keys(_)

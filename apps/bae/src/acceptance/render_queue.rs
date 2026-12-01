@@ -892,7 +892,7 @@ fn movie_info(path: &Path) -> (String, u16, u32, f64) {
         (u32_at(mvhd + 16), u64::from(u32_at(mvhd + 20)))
     };
     let stsd = find(b"stsd", 0).expect("no stsd");
-    let (codec, at) = [b"avc1", b"hvc1", b"hev1", b"apch", b"ap4h"]
+    let (codec, at) = [b"avc1", b"hvc1", b"hev1", b"apch", b"ap4h", b"rle "]
         .iter()
         .find_map(|c| find(*c, stsd).map(|i| (String::from_utf8_lossy(*c).into_owned(), i)))
         .expect("no known video codec");
@@ -946,6 +946,8 @@ fn movies_from_the_render_queue_have_their_codec_frames_and_alpha() {
         (ExportFormat::Hevc, "mov", "hvc1", false),
         (ExportFormat::ProRes, "mov", "apch", false),
         (ExportFormat::ProRes4444, "mov", "ap4h", true),
+        // AE's Lossless: QuickTime Animation.
+        (ExportFormat::QuickTimeAnimation, "mov", "rle ", false),
     ];
     for (i, (format, ext, codec, alpha)) in cases.into_iter().enumerate() {
         key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);

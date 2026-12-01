@@ -310,7 +310,7 @@ impl TimelinePanel {
                 Icon::FastPreview,
                 "Draft 3D",
                 "Turn fast 3D previews on or off",
-                false,
+                true,
             ),
         ]
         .into_iter()

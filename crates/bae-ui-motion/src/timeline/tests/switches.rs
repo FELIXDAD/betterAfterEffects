@@ -188,12 +188,13 @@ fn comp_switches_and_layer_switches_reach_the_render_request() {
     let rc = request(&h);
     assert!(rc.motion_blur.is_some());
     assert!(rc.layers.iter().any(|l| !l.motion_samples.is_empty()));
-    // Draft 3D has no renderer. Frame Mix is available with its sampling backend.
+    // Frame Mix is available with its sampling backend; Draft 3D drops the
+    // previews' lights and depth of field.
     for (dx, attr, on) in [
         (48.0, "frame_blending", true),
         (72.0, "hide_shy_layers", true),
         // Left of the Mini-Flowchart (AE's order).
-        (120.0, "draft_3d", false),
+        (120.0, "draft_3d", true),
     ] {
         let r = h.click(&mut tl, ge - vec2(dx, 0.0), Modifiers::NONE);
         h.apply(&r);
@@ -208,7 +209,8 @@ fn comp_switches_and_layer_switches_reach_the_render_request() {
     );
     h.apply(&r);
     assert!(request(&h).layers.iter().any(|l| l.matrix_3d.is_some()));
-    // Undo the 3D layer, Hide Shy and Frame Mix.
+    // Undo the 3D layer, Draft 3D, Hide Shy and Frame Mix.
+    h.undo();
     h.undo();
     h.undo();
     h.undo();

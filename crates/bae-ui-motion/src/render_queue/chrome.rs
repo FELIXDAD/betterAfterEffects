@@ -19,6 +19,8 @@ const BAR_BG: Color32 = Color32::from_rgb(0x17, 0x17, 0x17);
 const TRACK: Color32 = Color32::from_rgb(0x23, 0x23, 0x23);
 /// Background of a render item's row.
 pub(super) const ITEM_ROW: Color32 = Color32::from_rgb(0x4b, 0x4b, 0x4b);
+/// A selected render item's row.
+pub(super) const ITEM_ROW_SELECTED: Color32 = Color32::from_rgb(0x5e, 0x5e, 0x5e);
 /// Rule between rows.
 pub(super) const LINE: Color32 = color::SEPARATOR;
 /// Tick before each column title.

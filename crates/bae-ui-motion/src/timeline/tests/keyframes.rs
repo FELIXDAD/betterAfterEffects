@@ -706,3 +706,33 @@ fn layer_selection_and_nudge_shortcuts() {
         Some(Value::Float(99.0))
     );
 }
+
+/// Edit ▸ Paste Reversed Keyframes (Mac Cmd+Shift+V): the copied keyframes
+/// pasted at the current time in reverse order.
+#[test]
+fn paste_reversed_keyframes_reverses_the_copied_keys() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    h.keys(ROT, &[(0.0, float(10.0)), (1.0, float(90.0))]);
+    let mut tl = h.bars();
+    {
+        let session = h.session();
+        let mut s = session.lock();
+        s.selected_layers = vec![layer.clone()];
+        s.selected_keys = vec![h.key(ROT, 0.0), h.key(ROT, 1.0)];
+    }
+    h.action(&mut tl, Invocation::new(ids::COPY));
+    {
+        let session = h.session();
+        let mut s = session.lock();
+        s.selected_keys.clear();
+        let info = query::comp_info(&h.stage, &h.comp).unwrap();
+        s.set_time(&info, Time::from_seconds(3.0));
+    }
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE_REVERSED));
+    h.apply(&r);
+    let keys = h.spec(ROT).keyframes;
+    assert_eq!(keys[&Time::from_seconds(3.0)].value, Value::Float(90.0));
+    assert_eq!(keys[&Time::from_seconds(4.0)].value, Value::Float(10.0));
+}

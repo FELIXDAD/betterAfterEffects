@@ -302,28 +302,183 @@ fn layer_expression_commands_disable_convert_and_reveal_errors() {
     let r = h.action(&mut tl, Invocation::new(ids::ENABLE_EXPRESSIONS));
     h.apply(&r);
     assert!(spec(&h).expression.unwrap().enabled);
-    // Convert Expression to Keyframes: a key per frame, the expression off.
-    h.session().lock().selected_props = vec![(layer.clone(), ROT.to_owned())];
+    // Convert Expression to Keyframes: a key per frame, the expression off;
+    // every selected property in one undo step.
+    h.run(
+        "attr.set_expression",
+        json!({"path": layer, "attr": "transform:opacity", "source": "50"}),
+    );
+    h.session().lock().selected_props = vec![
+        (layer.clone(), ROT.to_owned()),
+        (layer.clone(), "transform:opacity".to_owned()),
+    ];
     let r = h.action(&mut tl, Invocation::new(ids::CONVERT_EXPRESSION));
+    assert_eq!(r.invocations.len(), 1);
     h.apply(&r);
     let s = spec(&h);
     assert!(!s.expression.as_ref().unwrap().enabled);
     let k = s.keyframes.get(&Time::from_seconds(1.0)).unwrap();
     assert_eq!(k.value, Value::Float(30.0));
     assert!(s.keyframes.len() > 30, "{}", s.keyframes.len());
+    let opacity = query::attr_spec(&h.stage, &layer, "transform:opacity").unwrap();
+    assert_eq!(
+        opacity.keyframes.values().next().unwrap().value,
+        Value::Float(50.0)
+    );
     h.undo();
     assert!(spec(&h).keyframes.is_empty());
-    // Reveal Expression Errors: exactly the failing properties.
-    h.session().lock().expr_errors = vec![bae_anim::AttrError {
-        prim: layer.clone(),
-        attr: "transform:opacity".into(),
-        message: "ReferenceError".into(),
-    }];
+    // Reveal Expression Errors: exactly the failing properties of the
+    // selected layers.
+    let other = path(&h.run("layer.create", json!({"comp": h.comp, "kind": "null"}))["path"]);
+    h.session().lock().expr_errors = vec![
+        bae_anim::AttrError {
+            prim: layer.clone(),
+            attr: "transform:opacity".into(),
+            message: "ReferenceError".into(),
+        },
+        bae_anim::AttrError {
+            prim: other.clone(),
+            attr: ROT.into(),
+            message: "ReferenceError".into(),
+        },
+    ];
     h.action(&mut tl, Invocation::new(ids::REVEAL_EXPRESSION_ERRORS));
     assert!(matches!(
         h.session().lock().reveal.get(&layer),
         Some(crate::session::Reveal::Props(p)) if p == &[(layer.clone(), "transform:opacity".to_owned())]
     ));
+    assert!(!h.session().lock().reveal.contains_key(&other));
+}
+
+/// Animation ▸ Set Keyframe: AE's "Add “Position” Keyframe" adds a key at the
+/// current time with the current value, then reads "Remove …" and removes it.
+#[test]
+fn set_keyframe_adds_and_removes_the_key_at_the_current_time() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    h.session().lock().selected_props = vec![(layer.clone(), POS.to_owned())];
+    let label = |h: &H| {
+        let items = crate::menus::items();
+        let (_, spec) = items
+            .iter()
+            .find(|(_, s)| s.action == ids::SET_KEYFRAME)
+            .unwrap();
+        spec.label(&bae_ui::menu::MenuContext::new(
+            &h.stage,
+            &h.resources,
+            "motion",
+        ))
+    };
+    assert_eq!(label(&h).as_deref(), Some("Add “Position” Keyframe"));
+    let mut tl = h.bars();
+    let before = query::sample_attr(&h.stage, &layer, POS, Time::ZERO).unwrap();
+    let r = h.action(&mut tl, Invocation::new(ids::SET_KEYFRAME));
+    h.apply(&r);
+    let keys = h.spec(POS).keyframes;
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys.get(&Time::ZERO).map(|k| &k.value), Some(&before));
+    assert_eq!(label(&h).as_deref(), Some("Remove “Position” Keyframe"));
+    let r = h.action(&mut tl, Invocation::new(ids::SET_KEYFRAME));
+    h.apply(&r);
+    assert!(h.spec(POS).keyframes.is_empty());
+}
+
+/// Edit ▸ Copy Expression Only on a layer, Paste on another: the same
+/// properties get the expressions, keyframes and values stay (AE).
+#[test]
+fn copy_expression_only_pastes_onto_the_same_properties() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let a = h.layer.clone();
+    let b = path(&h.run("layer.create", json!({"comp": h.comp, "kind": "solid"}))["path"]);
+    h.run(
+        "attr.set_expression",
+        json!({"path": a, "attr": ROT, "source": "time * 30"}),
+    );
+    h.run(
+        "attr.set_expression",
+        json!({"path": a, "attr": "transform:opacity", "source": "50"}),
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_layers = vec![a.clone()];
+    h.action(&mut tl, Invocation::new(ids::COPY_EXPRESSION_ONLY));
+    let note = |h: &H| h.session().lock().info.note.clone().map(|(_, n)| n);
+    assert_eq!(note(&h).as_deref(), Some("Copied 2 Expressions"));
+    h.session().lock().selected_layers = vec![b.clone()];
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+    assert_eq!(r.invocations.len(), 1, "one undo step");
+    h.apply(&r);
+    let source = |attr: &str| {
+        query::attr_spec(&h.stage, &b, attr)
+            .and_then(|s| s.expression.clone())
+            .map(|e| e.source)
+    };
+    assert_eq!(source(ROT).as_deref(), Some("time * 30"));
+    assert_eq!(source("transform:opacity").as_deref(), Some("50"));
+    assert_eq!(note(&h).as_deref(), Some("Pasted 2 Expressions"));
+}
+
+/// Edit ▸ Copy with Property Links (absolute: `comp("…")`) and Copy with
+/// Relative Property Links (`thisComp`): pasted properties, and whole pasted
+/// layers, are linked to the originals by expressions.
+#[test]
+fn copy_with_property_links_links_properties_and_layers() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let a = h.layer.clone();
+    let b = path(&h.run("layer.create", json!({"comp": h.comp, "kind": "solid"}))["path"]);
+    let comp = query::comp_info(&h.stage, &h.comp).unwrap().name;
+    let name = query::display_name_of(&h.stage, &a);
+    let expr = |h: &H, l: &PrimPath, attr: &str| {
+        query::attr_spec(&h.stage, l, attr)
+            .and_then(|s| s.expression.clone())
+            .map(|e| e.source)
+    };
+    let mut tl = h.bars();
+    for (id, owner) in [
+        (ids::COPY_WITH_LINKS, format!("comp({comp:?})")),
+        (ids::COPY_WITH_RELATIVE_LINKS, "thisComp".to_owned()),
+    ] {
+        {
+            let session = h.session();
+            let mut s = session.lock();
+            s.selected_layers = vec![a.clone()];
+            s.selected_props = vec![(a.clone(), POS.to_owned())];
+        }
+        h.action(&mut tl, Invocation::new(id));
+        {
+            let session = h.session();
+            let mut s = session.lock();
+            s.selected_props.clear();
+            s.selected_layers = vec![b.clone()];
+        }
+        let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+        h.apply(&r);
+        assert_eq!(
+            expr(&h, &b, POS),
+            Some(format!("{owner}.layer({name:?}).transform.position"))
+        );
+    }
+    // The whole layer: Paste makes a copy whose properties follow A.
+    h.session().lock().selected_layers = vec![a.clone()];
+    h.action(&mut tl, Invocation::new(ids::COPY_WITH_LINKS));
+    let before = query::comp_layers(&h.stage, &h.comp);
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+    assert_eq!(r.invocations.len(), 1, "one undo step");
+    h.apply(&r);
+    let new = query::comp_layers(&h.stage, &h.comp)
+        .into_iter()
+        .find(|l| !before.contains(l))
+        .expect("a pasted layer");
+    assert_eq!(
+        expr(&h, &new, "transform:opacity"),
+        Some(format!("comp({comp:?}).layer({name:?}).transform.opacity"))
+    );
+    assert_eq!(
+        expr(&h, &new, ROT),
+        Some(format!("comp({comp:?}).layer({name:?}).transform.rotation"))
+    );
 }
 
 /// #592: an expression just added takes the focus with its text selected, so
@@ -351,4 +506,182 @@ fn added_expression_is_focused_with_its_text_selected() {
         .and_then(|s| s.expression.clone())
         .map(|e| e.source);
     assert_eq!(source.as_deref(), Some("wiggle(2, 50)"));
+}
+
+/// Animation ▸ Keyframe Assistant ▸ Null Controllers for Path Points, Nulls
+/// Following Path Points, Null Tracing Along Path: the Create Nulls From Paths
+/// binds on the selected mask path, greyed without one.
+#[test]
+fn path_null_assistants_bind_the_selected_path() {
+    let mut h = H::new();
+    let solid = h.layer.clone();
+    let mask = path(
+        &h.run(
+            "mask.create",
+            json!({"layer": solid, "kind": "rect", "position": [10.0, 10.0], "size": [20.0, 20.0]}),
+        )["mask"],
+    );
+    let items = crate::menus::items();
+    let enabled = |h: &H, action: &str| {
+        let (_, spec) = items
+            .iter()
+            .find(|(_, s)| s.action == action && s.path[0] == "Animation")
+            .unwrap();
+        spec.is_enabled(&bae_ui::menu::MenuContext::new(
+            &h.stage,
+            &h.resources,
+            "motion",
+        ))
+    };
+    let mut tl = h.bars();
+    h.session().lock().selected_layers = vec![solid.clone()];
+    assert!(!enabled(&h, "motion.anim.null_tracing_along_path"));
+    h.session().lock().selected_props = vec![(mask.clone(), "path".to_owned())];
+    for (action, mode) in crate::path_nulls::ACTIONS {
+        assert!(enabled(&h, action), "{action}");
+        let r = h.action(&mut tl, Invocation::new(*action));
+        assert_eq!(r.invocations.len(), 1);
+        assert_eq!(r.invocations[0].id, "plugin.org.bae.path-nulls.bind");
+        assert_eq!(
+            r.invocations[0].params,
+            json!({"mode": mode, "paths": [mask]})
+        );
+    }
+}
+
+/// Layer ▸ Create ▸ Null Controllers for Positional Points on a layer's
+/// Position: a null "<layer>: Transform > Position" above the layer where the
+/// position is, a Layer Control "Transform > Position", and an expression that
+/// keeps the layer where it was and then follows the null; one undo step.
+#[test]
+fn null_controllers_for_positional_points_link_the_point_to_a_null() {
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    let solid = h.layer.clone();
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": POS, "value": {"type": "vec3", "value": [100.0, 80.0, 0.0]}}),
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_props = vec![(solid.clone(), POS.to_owned())];
+    let r = h.action(&mut tl, Invocation::new(crate::path_nulls::POSITIONAL));
+    assert_eq!(r.invocations.len(), 1, "one undo step");
+    h.apply(&r);
+    let name = query::display_name_of(&h.stage, &solid);
+    let layers = query::comp_layers(&h.stage, &h.comp);
+    let controller = layers[0].clone();
+    assert_eq!(layers[1], solid, "the null is just above");
+    assert_eq!(
+        query::display_name_of(&h.stage, &controller),
+        format!("{name}: Transform > Position")
+    );
+    let control = bae_motion::effect::effects_of(&h.stage, &solid)[0].clone();
+    assert_eq!(
+        query::display_name_of(&h.stage, &control),
+        "Transform > Position"
+    );
+    let at = |h: &H, l: &PrimPath| {
+        let c = bae_anim::evaluate_comp(&h.stage, &h.comp, Time::ZERO).unwrap();
+        assert!(c.errors.is_empty(), "{:?}", c.errors);
+        c.layer(l).unwrap().transform.position
+    };
+    let p = at(&h, &solid);
+    assert!(
+        (p.x - 100.0).abs() < 1e-6 && (p.y - 80.0).abs() < 1e-6,
+        "{p}"
+    );
+    // Moving the null moves the point.
+    h.run(
+        "attr.set",
+        json!({"path": controller, "attr": POS, "value": {"type": "vec3", "value": [130.0, 90.0, 0.0]}}),
+    );
+    let p = at(&h, &solid);
+    assert!(
+        (p.x - 130.0).abs() < 1e-6 && (p.y - 90.0).abs() < 1e-6,
+        "{p}"
+    );
+    h.undo();
+    h.undo();
+    assert_eq!(query::comp_layers(&h.stage, &h.comp), vec![solid]);
+}
+
+/// Animation ▸ Add Text Selector ▸ Expression / Wiggly: AE's Expression
+/// Selector ("Expression Selector 1", Intersect, Amount
+/// `selectorValue * textIndex/textTotal`) ramps the animator over the
+/// characters; the Wiggly Selector's rows are AE's.
+#[test]
+fn expression_and_wiggly_text_selectors() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let text = path(
+        &h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "text", "text": "abcd"}),
+        )["path"],
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_layers = vec![text.clone()];
+    h.apply(&h.action(
+        &mut tl,
+        Invocation::with_params(ids::ANIMATE_TEXT, json!({"property": "opacity"})),
+    ));
+    // Expression and Wiggly from the Animation menu.
+    for kind in ["expression", "wiggly"] {
+        h.apply(&h.action(
+            &mut tl,
+            Invocation::with_params(ids::ADD_TEXT_SELECTOR, json!({"selector": kind})),
+        ));
+    }
+    let animator = bae_motion::text_animators::animators_of(&h.stage, &text)[0].clone();
+    let selectors = bae_motion::text_animators::selectors_of(&h.stage, &animator);
+    assert_eq!(selectors.len(), 3);
+    let labels: Vec<String> = match crate::props::layer_tree(&h.stage, &text)
+        .into_iter()
+        .find_map(|n| match n {
+            crate::props::Node::Group { children, .. } => Some(children),
+            _ => None,
+        })
+        .unwrap()
+        .into_iter()
+        .find_map(|n| match n {
+            crate::props::Node::Group { id, children, .. } if id.ends_with("#animator") => {
+                Some(children)
+            }
+            _ => None,
+        }) {
+        Some(children) => children
+            .iter()
+            .filter_map(|n| match n {
+                crate::props::Node::Group { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect(),
+        None => panic!("no animator rows"),
+    };
+    assert_eq!(
+        labels,
+        [
+            "Range Selector 1",
+            "Expression Selector 1",
+            "Wiggly Selector 1"
+        ]
+    );
+    // Without the wiggle, the ramp: the Range selects all, the expression
+    // takes textIndex/textTotal of it.
+    h.run("item.delete", json!({"paths": [selectors[2]]}));
+    let c = bae_anim::evaluate_comp(&h.stage, &h.comp, Time::ZERO).unwrap();
+    assert!(c.errors.is_empty(), "{:?}", c.errors);
+    let evaluated = &c.layer(&text).unwrap().text_animators[0].children[1];
+    let Some(Value::FloatList(values)) = evaluated.get("values") else {
+        panic!("{evaluated:?}");
+    };
+    let ramp: Vec<f64> = values.chunks(3).map(|v| v[0]).collect();
+    assert_eq!(ramp, [0.25, 0.5, 0.75, 1.0]);
 }

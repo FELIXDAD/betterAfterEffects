@@ -2117,10 +2117,17 @@ fn text_animators_animate_add_selector_and_remove() {
     assert!(query::attr_spec(&fx.stage, &a1, "animator:scale").is_some());
     fx.run("text.add_selector", json!({"animator": a1}));
     assert_eq!(selectors_of(&fx.stage, &a1).len(), 2);
+    // Wiggly and Expression Selectors come in AE's Intersect mode; an unknown
+    // kind is refused.
+    fx.run(
+        "text.add_selector",
+        json!({"animator": a1, "selector": "wiggly"}),
+    );
+    assert_eq!(selectors_of(&fx.stage, &a1).len(), 3);
     assert!(
         fx.try_run(
             "text.add_selector",
-            json!({"animator": a1, "selector": "wiggly"})
+            json!({"animator": a1, "selector": "spiral"})
         )
         .is_err()
     );
@@ -2129,6 +2136,8 @@ fn text_animators_animate_add_selector_and_remove() {
     assert!(animators_of(&fx.stage, &text).is_empty());
     fx.stage.undo(&fx.author).unwrap();
     assert_eq!(animators_of(&fx.stage, &text).len(), 2);
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(selectors_of(&fx.stage, &a1).len(), 2);
     fx.stage.undo(&fx.author).unwrap();
     assert_eq!(selectors_of(&fx.stage, &a1).len(), 1);
     // Not a text layer.

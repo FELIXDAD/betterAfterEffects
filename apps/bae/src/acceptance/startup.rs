@@ -889,10 +889,24 @@ fn render_queue_items_of_one_comp_stay_distinct_after_removing_one() {
             "no Render Item {n} · Log"
         );
     }
+    // AE: a queued item's menu has no Remove (only rendered ones do); it is
+    // selected with a click and removed with Delete (Edit ▸ Clear).
     assert!(
-        queue_menu(&mut h, 1, "Remove"),
-        "no Remove in the item menu"
+        !queue_menu(&mut h, 1, "Remove"),
+        "Remove in a queued item's menu"
     );
+    {
+        use egui_kittest::kittest::Queryable as _;
+        h.query_by(|n| {
+            n.label().is_some_and(|l| {
+                l.starts_with("Render Item 1 “") && l.ends_with('”') && !l.contains(" · ")
+            })
+        })
+        .expect("Render Item 1 row")
+        .click();
+    }
+    settle(&mut h);
+    key(&mut h, Modifiers::NONE, Key::Backspace);
     assert_eq!(h.state().render_queue().lock().items().len(), 2);
     assert!(queue_control(&h, 1, "Log").is_some() && queue_control(&h, 2, "Log").is_some());
     assert!(

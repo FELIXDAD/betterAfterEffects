@@ -21,6 +21,7 @@
 // both platforms, so off macOS most helpers are unused.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
 
+mod ae_import;
 mod appearance_colors;
 mod appearance_preferences;
 mod audio_preferences;
