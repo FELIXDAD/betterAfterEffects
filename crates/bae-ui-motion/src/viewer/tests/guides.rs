@@ -93,6 +93,30 @@ fn ruler_origin_is_dragged_out_of_the_corner() {
     assert_eq!(h.viewer.rulers.origin(&h.comp), DVec2::ZERO);
 }
 
+/// Shift+' is AE's other Show/Hide Grid key (TitleActionSafeToggle; every
+/// AE dictionary names it Show/Hide Grid); ' toggles Title/Action Safe.
+#[test]
+fn apostrophe_keys_toggle_grid_safe_zones_and_proportional_grid() {
+    let keys = crate::actions::bindings().bindings;
+    let action = |chord: &str| {
+        keys.iter()
+            .find(|b| b.chord.to_string() == chord && b.when.as_deref() == Some("composition"))
+            .map(|b| b.action.clone())
+    };
+    assert_eq!(
+        action("Shift+Quote").as_deref(),
+        Some("motion.view.show_grid")
+    );
+    assert_eq!(
+        action("Quote").as_deref(),
+        Some("motion.view.title_action_safe")
+    );
+    assert_eq!(
+        action("Alt+Quote").as_deref(),
+        Some("motion.view.proportional_grid")
+    );
+}
+
 /// Snap to Grid snaps to the gridlines and their subdivisions (Preferences >
 /// Grids & Guides: every 80 px, 4 subdivisions by default).
 #[test]

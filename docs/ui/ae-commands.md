@@ -926,7 +926,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `NewViewer` | `motion.view.new_viewer` |  | Alt+Shift+N | Opt+Shift+N | composition | A | ⏸ |
+| `NewViewer` | `motion.view.new_viewer` |  | Alt+Shift+N | Opt+Shift+N | composition | A | ✅ |
 
 ### `CEggApp`
 
@@ -1011,7 +1011,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `TakeSnapshot4` | `motion.viewer.take_snapshot` | `{"slot":4}` | Shift+F8 | Shift+F8 | composition | B | ⏸ |
 | `TitleActionGridAnim` | `motion.view.proportional_grid` |  | Alt+' | Opt+' | composition | B | ✅ |
 | `TitleActionGridRotate` | `motion.view.title_action_safe` |  | ' | ' | composition | B | ✅ |
-| `TitleActionSafeToggle` | `motion.view.title_action_safe_center_cut` |  | Shift+' | Shift+' | composition | B | ⏸ |
+| `TitleActionSafeToggle` | `motion.view.show_grid` | `{"key":"shift_quote"}` | Shift+' | Shift+' | composition | B | ✅ |
 | `CopyFrameToClipboard`（只在 macOS 26.2 的快捷键文件里） | `motion.viewer.copy_frame_to_clipboard` |  |  | Cmd+Opt+Shift+F5 | composition | B | ⏸ |
 
 ### `COutline`
