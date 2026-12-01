@@ -551,3 +551,25 @@ fn effect_loops_read_each_snapshot_once() {
     "#);
     assert_eq!(out, norm(json!([true, 2, true])));
 }
+
+/// Generic attribute commands cannot write an Asset's file reference: a
+/// script could otherwise point footage at any file outside the folder the
+/// user granted it.
+#[test]
+fn commands_cannot_point_footage_at_a_file() {
+    let mut fx = Fx::new();
+    fx.ok(r#"bae.commands.invoke("prim.create", { path: "/clip", prim_type: "Asset" })"#);
+    for call in [
+        r#"bae.commands.invoke("attr.set", { path: "/clip", attr: "file:original", value: { type: "string", value: "/etc/hosts" } })"#,
+        r#"bae.commands.invoke("attr.clear", { path: "/clip", attr: "file:relative" })"#,
+    ] {
+        let error = fx.script(call, json!({})).error.expect("refused");
+        assert!(error.contains("file reference"), "{error}");
+    }
+    let clip: PrimPath = "/clip".parse().unwrap();
+    assert!(
+        fx.stage
+            .prim(&clip)
+            .is_some_and(|p| p.value("file:original").is_none())
+    );
+}

@@ -639,10 +639,13 @@ fn no_more_than_max_unsent_waits() {
     };
     // The client never reads.
     let (_client, mut server) = raw_pair(limits);
-    server.send(msg(3 << 20)).unwrap();
+    let first = 3 << 20;
+    server.send(msg(first)).unwrap();
     let start = Instant::now();
+    let mut before;
     let e = loop {
         assert!(start.elapsed() < Duration::from_secs(20), "never cut off");
+        before = server.backlog();
         if let Err(e) = server
             .send(msg(256 << 10))
             .and_then(|()| server.recv().map(drop))
@@ -652,8 +655,16 @@ fn no_more_than_max_unsent_waits() {
         std::thread::sleep(Duration::from_millis(1));
     };
     assert!(e.to_string().contains("would wait"), "{e}");
+    // The refused message was not queued. Only the first one, taken because
+    // nothing was waiting, can be over the cap: how much of it the socket has
+    // absorbed by now depends on the machine.
     assert!(
-        server.backlog() <= limits.max_unsent,
+        server.backlog() <= before,
+        "{} > {before}",
+        server.backlog()
+    );
+    assert!(
+        server.backlog() <= limits.max_unsent.max(first + 14),
         "{}",
         server.backlog()
     );

@@ -101,10 +101,10 @@
 | Scripts ▸ (installed script) | 917519 | `motion.file.run_script` |  |  |  | B | ⋯ |
 | Scripts ▸ (installed script) | 917520 | `motion.file.run_script` |  |  |  | B | ⋯ |
 | Scripts ▸ (installed script) | 917521 | `motion.file.run_script` |  |  |  | B | ⋯ |
-| Create Proxy ▸ Still... | 10813441 | `motion.file.create_proxy_still` |  |  |  | E | ⏸ |
-| Create Proxy ▸ Movie... | 10813442 | `motion.file.create_proxy_movie` |  |  |  | E | ⏸ |
-| Set Proxy ▸ File... | 9830401 | `motion.file.set_proxy_file` |  | Ctrl+Alt+P | Cmd+Opt+P | E | ⏸ |
-| Set Proxy ▸ None | 9830403 | `motion.file.set_proxy_none` |  |  |  | E | ⏸ |
+| Create Proxy ▸ Still... | 10813441 | `motion.file.create_proxy_still` |  |  |  | E | ✅ |
+| Create Proxy ▸ Movie... | 10813442 | `motion.file.create_proxy_movie` |  |  |  | E | ✅ |
+| Set Proxy ▸ File... | 9830401 | `motion.file.set_proxy_file` |  | Ctrl+Alt+P | Cmd+Opt+P | E | ✅ |
+| Set Proxy ▸ None | 9830403 | `motion.file.set_proxy_none` |  |  |  | E | ✅ |
 | Interpret Footage ▸ Main... | 10420225 | `motion.file.interpret_footage_main` |  | Ctrl+Alt+G | Cmd+Opt+G | E | ✅ |
 | Interpret Footage ▸ Proxy... | 10420226 | `motion.file.interpret_footage_proxy` |  |  |  | E | ⏸ |
 | Interpret Footage ▸ Remember Interpretation | 10420228 | `motion.file.remember_interpretation` |  | Ctrl+Alt+C | Cmd+Opt+C | E | ✅ |
@@ -218,9 +218,9 @@
 | Pre-render... | 327695 | `motion.comp.pre_render` |  |  |  | B | ⏸ |
 | Save Current Preview... | 327696 | `motion.comp.save_current_preview` |  | Ctrl+Pad0 / Ctrl+PadInsert | Control+Shift+C / Cmd+Pad0 / Cmd+PadInsert | B | ⏸ |
 | Open in Essential Graphics | 327698 | `motion.comp.open_in_essential_graphics` |  |  |  | E | ⏸ |
-| Responsive Design — Time ▸ Create Intro | 2097153 | `motion.comp.create_intro` |  |  |  | B | ⏸ |
-| Responsive Design — Time ▸ Create Outro | 2097154 | `motion.comp.create_outro` |  |  |  | B | ⏸ |
-| Responsive Design — Time ▸ Create Protected Region from Work Area | 2097155 | `motion.comp.create_protected_region_from_work_area` |  |  |  | B | ⏸ |
+| Responsive Design — Time ▸ Create Intro | 2097153 | `motion.comp.create_intro` |  |  |  | B | ✅ |
+| Responsive Design — Time ▸ Create Outro | 2097154 | `motion.comp.create_outro` |  |  |  | B | ✅ |
+| Responsive Design — Time ▸ Create Protected Region from Work Area | 2097155 | `motion.comp.create_protected_region_from_work_area` |  |  |  | B | ✅ |
 | Composition Flowchart | 327701 | `motion.comp.composition_flowchart` |  | Ctrl+Shift+F11 | Cmd+Shift+F11 | E | ✅ |
 | Composition Mini-Flowchart | 327702 | `motion.comp.composition_mini_flowchart` |  | Tab | Tab | E | ✅ |
 | VR ▸ Create VR Environment... | 328466433 | `motion.comp.create_vr_environment` |  |  |  | B | ⏸ |
@@ -330,7 +330,7 @@
 | Environment Layer | 393233 | `motion.layer.switch` | `{"switch":"environment"}` |  |  | B | ⏸ |
 | Markers ▸ Add Marker | 23265281 | `motion.layer.add_marker` |  | PadMultiply | PadMultiply / Control+8 | C | ✅ |
 | Markers ▸ Update Markers From Source | 23265282 | `motion.layer.update_markers_from_source` |  |  |  | C | ⏸ |
-| Markers ▸ Lock Markers | 23265283 | `motion.layer.lock_markers` |  |  |  | C | ☐ |
+| Markers ▸ Lock Markers | 23265283 | `motion.layer.lock_markers` |  |  |  | C | ✅ |
 | Markers ▸ Delete All Markers | 23265284 | `motion.layer.delete_all_markers` |  |  |  | C | ✅ |
 | Preserve Transparency | 393236 | `motion.layer.switch` | `{"switch":"preserve_transparency"}` |  |  | B | ✅ |
 | Blending Mode ▸ Normal | 16318465 | `motion.layer.blending_mode` | `{"mode":"normal"}` |  |  | B | ✅ |
@@ -405,17 +405,17 @@
 | Create ▸ Nulls Following Path Points | 23068680 | `motion.anim.nulls_following_path_points` |  |  |  | B | ⏸ |
 | Create ▸ Null Tracing Along Path | 23068681 | `motion.anim.null_tracing_along_path` |  |  |  | B | ⏸ |
 | Create ▸ Create 3D Layer Instance | 23068682 | `motion.layer.create_3d_layer_instance` |  |  |  | B | ⏸ |
-| Camera ▸ Create Camera from 3D View | 21954561 | `motion.view.create_camera_from_3d_view` |  |  |  | A | ⏸ |
+| Camera ▸ Create Camera from 3D View | 21954561 | `motion.view.create_camera_from_3d_view` |  |  |  | A | ✅ |
 | Camera ▸ Create Stereo 3D Rig | 21954562 | `motion.layer.create_stereo_3d_rig` |  |  |  | B | ⏸ |
-| Camera ▸ Create Orbit Null | 21954563 | `motion.layer.create_orbit_null` |  |  |  | B | ⏸ |
+| Camera ▸ Create Orbit Null | 21954563 | `motion.layer.create_orbit_null` |  |  |  | B | ✅ |
 | Camera ▸ Create Cameras from 3D Model | 21954564 | `motion.layer.create_cameras_from_3d_model` |  |  |  | B | ⏸ |
 | Camera ▸ Link Focus Distance to Point of Interest | 21954566 | `motion.layer.link_focus_distance_to_point_of_interest` |  |  |  | B | ✅ |
 | Camera ▸ Link Focus Distance to Layer | 21954567 | `motion.layer.link_focus_distance_to_layer` |  |  |  | B | ✅ |
 | Camera ▸ Set Focus Distance to Layer | 21954568 | `motion.layer.set_focus_distance_to_layer` |  |  |  | B | ✅ |
 | Camera ▸ Camera Settings... | 21954570 | `motion.layer.camera_settings` |  |  |  | E | ✅ |
-| Camera ▸ Reset 3D View | 21954571 | `motion.view.reset_3d_view` |  |  |  | A | ⏸ |
+| Camera ▸ Reset 3D View | 21954571 | `motion.view.reset_3d_view` |  |  |  | A | ✅ |
 | Light ▸ Create Lights from 3D Model | 328990721 | `motion.layer.create_lights_from_3d_model` |  |  |  | B | ⏸ |
-| Light ▸ Control Light with Camera | 328990722 | `motion.layer.control_light_with_camera` |  |  |  | B | ⏸ |
+| Light ▸ Control Light with Camera | 328990722 | `motion.layer.control_light_with_camera` |  |  |  | B | ✅ |
 | Light ▸ Create Environment Light Background Layer | 328990723 | `motion.layer.create_environment_light_background_layer` |  |  |  | B | ⏸ |
 | Auto-trace... | 393250 | `motion.layer.auto_trace` |  |  |  | B | ⏸ |
 | Pre-compose... | 393251 | `motion.layer.pre_compose` |  | Ctrl+Shift+C | Cmd+Shift+C | E | ✅ |
@@ -491,7 +491,7 @@
 | Add Expression | 851986 | `motion.anim.add_expression` |  | Alt+Shift+= | Opt+Shift+= | C | ☐ |
 | Separate Dimensions | 851987 | `motion.anim.separate_dimensions` |  |  |  | B | ✅ |
 | Track Camera | 851988 | `motion.anim.track_camera` |  |  |  | B | ✅ |
-| Warp Stabilizer VFX | 851989 | `motion.anim.warp_stabilizer_vfx` |  |  |  | B | ⏸ |
+| Warp Stabilizer VFX | 851989 | `motion.anim.warp_stabilizer_vfx` |  |  |  | B | ✅ |
 | Track Motion | 851990 | `motion.anim.track_motion` |  |  |  | B | ✅ |
 | Track Mask | 851991 | `motion.anim.track_mask` |  |  |  | B | ⏸ |
 | Track this Property | 851992 | `motion.anim.track_this_property` |  |  |  | B | ⏸ |
@@ -506,65 +506,65 @@
 | Split with New Locked Viewer | 589825 | `motion.view.split_with_new_locked_viewer` |  | Ctrl+Alt+Shift+N | Cmd+Opt+Shift+N | A | ✅ |
 | Zoom In | 589827 | `viewer.zoom_in` |  | . / Ctrl+Alt+= | . / Cmd+Opt+= | A | ✅ |
 | Zoom Out | 589828 | `viewer.zoom_out` |  | , / Ctrl+Alt+- | , / Cmd+Opt+- | A | ✅ |
-| Resolution ▸ Full | 8650753 | `motion.view.resolution` | `{"factor":1}` | Ctrl+J | Cmd+J | B | ☐ |
-| Resolution ▸ Half | 8650754 | `motion.view.resolution` | `{"factor":2}` | Ctrl+Shift+J | Cmd+Shift+J | B | ☐ |
-| Resolution ▸ Third | 8650755 | `motion.view.resolution` | `{"factor":3}` |  |  | B | ☐ |
-| Resolution ▸ Quarter | 8650756 | `motion.view.resolution` | `{"factor":4}` | Ctrl+Alt+Shift+J | Cmd+Opt+Shift+J | B | ☐ |
-| Resolution ▸ Custom... | 8650758 | `motion.view.resolution_custom` |  | Ctrl+Alt+J | Cmd+Opt+J | E | ⏸ |
-| Use Display Color Management | 589832 | `motion.view.use_display_color_management` |  | Shift+PadSlash | Shift+PadSlash / Control+Opt+/ | B | ⏸ |
-| Simulate Output ▸ No Output Simulation | 12517377 | `motion.view.simulate_output` | `{"profile":"none"}` |  |  | B | ⏸ |
-| Simulate Output ▸ HDTV (Rec. 709) | 12517379 | `motion.view.simulate_output` | `{"profile":"rec709"}` |  |  | B | ⏸ |
-| Simulate Output ▸ SDTV NTSC | 12517380 | `motion.view.simulate_output` | `{"profile":"ntsc"}` |  |  | B | ⏸ |
-| Simulate Output ▸ SDTV PAL | 12517381 | `motion.view.simulate_output` | `{"profile":"pal"}` |  |  | B | ⏸ |
-| Simulate Output ▸ Legacy Macintosh RGB (Gamma 1.8) | 12517382 | `motion.view.simulate_output` | `{"profile":"legacy_mac"}` |  |  | B | ⏸ |
-| Simulate Output ▸ Internet Standard RGB (sRGB) | 12517383 | `motion.view.simulate_output` | `{"profile":"srgb"}` |  |  | B | ⏸ |
+| Resolution ▸ Full | 8650753 | `motion.view.resolution` | `{"factor":1}` | Ctrl+J | Cmd+J | B | ✅ |
+| Resolution ▸ Half | 8650754 | `motion.view.resolution` | `{"factor":2}` | Ctrl+Shift+J | Cmd+Shift+J | B | ✅ |
+| Resolution ▸ Third | 8650755 | `motion.view.resolution` | `{"factor":3}` |  |  | B | ✅ |
+| Resolution ▸ Quarter | 8650756 | `motion.view.resolution` | `{"factor":4}` | Ctrl+Alt+Shift+J | Cmd+Opt+Shift+J | B | ✅ |
+| Resolution ▸ Custom... | 8650758 | `motion.view.resolution_custom` |  | Ctrl+Alt+J | Cmd+Opt+J | E | ✅ |
+| Use Display Color Management | 589832 | `motion.view.use_display_color_management` |  | Shift+PadSlash | Shift+PadSlash / Control+Opt+/ | B | ✅ |
+| Simulate Output ▸ No Output Simulation | 12517377 | `motion.view.simulate_output` | `{"profile":"none"}` |  |  | B | ✅ |
+| Simulate Output ▸ HDTV (Rec. 709) | 12517379 | `motion.view.simulate_output` | `{"profile":"rec709"}` |  |  | B | ✅ |
+| Simulate Output ▸ SDTV NTSC | 12517380 | `motion.view.simulate_output` | `{"profile":"ntsc"}` |  |  | B | ✅ |
+| Simulate Output ▸ SDTV PAL | 12517381 | `motion.view.simulate_output` | `{"profile":"pal"}` |  |  | B | ✅ |
+| Simulate Output ▸ Legacy Macintosh RGB (Gamma 1.8) | 12517382 | `motion.view.simulate_output` | `{"profile":"legacy_mac"}` |  |  | B | ✅ |
+| Simulate Output ▸ Internet Standard RGB (sRGB) | 12517383 | `motion.view.simulate_output` | `{"profile":"srgb"}` |  |  | B | ✅ |
 | Simulate Output ▸ Kodak 5218 to Kodak 2383 | 12517384 | `motion.view.simulate_output` | `{"profile":"kodak_5218_2383"}` |  |  | B | ⏸ |
 | Simulate Output ▸ Universal Camera Film to Kodak 2383 | 12517385 | `motion.view.simulate_output` | `{"profile":"camera_film_2383"}` |  |  | B | ⏸ |
 | Simulate Output ▸ My Custom RGB | 12517387 | `motion.view.simulate_output` | `{"profile":"custom_rgb"}` |  |  | B | ⏸ |
 | Simulate Output ▸ Custom... | 12517388 | `motion.view.simulate_output_custom` |  |  |  | B | ⏸ |
-| Show Rulers | 589835 | `motion.view.show_rulers` |  | Ctrl+R | Cmd+R | B | ☐ |
-| Panel Background Color ▸ Black | 24051713 | `motion.view.panel_background_color` | `{"color":"black"}` |  |  | B | ⏸ |
-| Panel Background Color ▸ Dark Gray | 24051714 | `motion.view.panel_background_color` | `{"color":"dark_gray"}` |  |  | B | ⏸ |
-| Panel Background Color ▸ Medium Gray (Default) | 24051715 | `motion.view.panel_background_color` | `{"color":"medium_gray"}` |  |  | B | ⏸ |
-| Panel Background Color ▸ Light Gray | 24051716 | `motion.view.panel_background_color` | `{"color":"light_gray"}` |  |  | B | ⏸ |
-| Panel Background Color ▸ White | 24051717 | `motion.view.panel_background_color` | `{"color":"white"}` |  |  | B | ⏸ |
-| Panel Background Color ▸ Custom | 24051718 | `motion.view.panel_background_color` | `{"color":"custom"}` |  |  | B | ⏸ |
-| Panel Background Color ▸ Select Custom Background Color... | 24051720 | `motion.view.select_custom_background_color` |  |  |  | B | ⏸ |
-| Show Guides | 589838 | `motion.view.show_guides` |  | Ctrl+; | Cmd+; | B | ☐ |
-| Snap to Guides | 589839 | `motion.view.snap_to_guides` |  | Ctrl+Shift+; | Cmd+Shift+; | B | ☐ |
-| Lock Guides | 589840 | `motion.view.lock_guides` |  | Ctrl+Alt+Shift+; | Cmd+Opt+Shift+; | B | ☐ |
-| Clear Guides | 589841 | `motion.view.clear_guides` |  |  |  | B | ☐ |
+| Show Rulers | 589835 | `motion.view.show_rulers` |  | Ctrl+R | Cmd+R | B | ✅ |
+| Panel Background Color ▸ Black | 24051713 | `motion.view.panel_background_color` | `{"color":"black"}` |  |  | B | ✅ |
+| Panel Background Color ▸ Dark Gray | 24051714 | `motion.view.panel_background_color` | `{"color":"dark_gray"}` |  |  | B | ✅ |
+| Panel Background Color ▸ Medium Gray (Default) | 24051715 | `motion.view.panel_background_color` | `{"color":"medium_gray"}` |  |  | B | ✅ |
+| Panel Background Color ▸ Light Gray | 24051716 | `motion.view.panel_background_color` | `{"color":"light_gray"}` |  |  | B | ✅ |
+| Panel Background Color ▸ White | 24051717 | `motion.view.panel_background_color` | `{"color":"white"}` |  |  | B | ✅ |
+| Panel Background Color ▸ Custom | 24051718 | `motion.view.panel_background_color` | `{"color":"custom"}` |  |  | B | ✅ |
+| Panel Background Color ▸ Select Custom Background Color... | 24051720 | `motion.view.select_custom_background_color` |  |  |  | B | ✅ |
+| Show Guides | 589838 | `motion.view.show_guides` |  | Ctrl+; | Cmd+; | B | ✅ |
+| Snap to Guides | 589839 | `motion.view.snap_to_guides` |  | Ctrl+Shift+; | Cmd+Shift+; | B | ✅ |
+| Lock Guides | 589840 | `motion.view.lock_guides` |  | Ctrl+Alt+Shift+; | Cmd+Opt+Shift+; | B | ✅ |
+| Clear Guides | 589841 | `motion.view.clear_guides` |  |  |  | B | ✅ |
 | Import Guides... | 589842 | `motion.view.import_guides` |  |  |  | B | ✅ |
 | Export Guides... | 589843 | `motion.view.export_guides` |  |  |  | B | ✅ |
-| Show Grid | 589845 | `motion.view.show_grid` |  | Ctrl+' | Cmd+' | B | ☐ |
-| Snap to Grid | 589846 | `motion.view.snap_to_grid` |  | Ctrl+Shift+' | Cmd+Shift+' | B | ☐ |
-| View Options... | 589848 | `motion.view.view_options` |  | Ctrl+Alt+U | Cmd+Opt+U | E | ⏸ |
+| Show Grid | 589845 | `motion.view.show_grid` |  | Ctrl+' | Cmd+' | B | ✅ |
+| Snap to Grid | 589846 | `motion.view.snap_to_grid` |  | Ctrl+Shift+' | Cmd+Shift+' | B | ✅ |
+| View Options... | 589848 | `motion.view.view_options` |  | Ctrl+Alt+U | Cmd+Opt+U | E | ✅ |
 | Show Layer Controls | 589849 | `motion.view.show_layer_controls` |  | Ctrl+Shift+H | Cmd+Shift+H | B | ✅ |
 | Camera Settings... | 589851 | `motion.layer.camera_settings` |  |  |  | E | ✅ |
-| Reset 3D View | 589852 | `motion.view.reset_3d_view` |  |  |  | A | ⏸ |
-| Create Camera from 3D View | 589853 | `motion.view.create_camera_from_3d_view` |  |  |  | A | ⏸ |
+| Reset 3D View | 589852 | `motion.view.reset_3d_view` |  |  |  | A | ✅ |
+| Create Camera from 3D View | 589853 | `motion.view.create_camera_from_3d_view` |  |  |  | A | ✅ |
 | Switch View Layout ▸ 1 View | 23396353 | `motion.view.view_layout` | `{"views":1}` |  |  | A | ✅ |
 | Switch View Layout ▸ 2 Views | 23396354 | `motion.view.view_layout` | `{"views":2}` |  |  | A | ✅ |
 | Switch View Layout ▸ 4 Views | 23396355 | `motion.view.view_layout` | `{"views":4}` |  |  | A | ✅ |
 | Switch View Layout ▸ Share View Options | 23396357 | `motion.view.share_view_options` |  |  |  | A | ✅ |
-| Switch 3D View ▸ Active Camera (Default) | 12058625 | `motion.view.switch_3d_view` | `{"view":"active_camera"}` |  |  | A | ⏸ |
-| Switch 3D View ▸ Default | 12058627 | `motion.view.switch_3d_view` | `{"view":"default"}` |  |  | A | ⏸ |
-| Switch 3D View ▸ Front | 12058629 | `motion.view.switch_3d_view` | `{"view":"front"}` |  |  | A | ⏸ |
-| Switch 3D View ▸ Left | 12058630 | `motion.view.switch_3d_view` | `{"view":"left"}` |  |  | A | ⏸ |
-| Switch 3D View ▸ Top | 12058631 | `motion.view.switch_3d_view` | `{"view":"top"}` |  |  | A | ⏸ |
-| Switch 3D View ▸ Back | 12058632 | `motion.view.switch_3d_view` | `{"view":"back"}` |  |  | A | ⏸ |
-| Switch 3D View ▸ Right | 12058633 | `motion.view.switch_3d_view` | `{"view":"right"}` |  |  | A | ⏸ |
-| Switch 3D View ▸ Bottom | 12058634 | `motion.view.switch_3d_view` | `{"view":"bottom"}` |  |  | A | ⏸ |
-| Switch 3D View ▸ Custom View 1 | 12058636 | `motion.view.switch_3d_view` | `{"view":"custom_1"}` |  |  | A | ⏸ |
-| Switch 3D View ▸ Custom View 2 | 12058637 | `motion.view.switch_3d_view` | `{"view":"custom_2"}` |  |  | A | ⏸ |
-| Switch 3D View ▸ Custom View 3 | 12058638 | `motion.view.switch_3d_view` | `{"view":"custom_3"}` |  |  | A | ⏸ |
-| Switch 3D View ▸ Reset 3D View | 12058640 | `motion.view.reset_3d_view` |  |  |  | A | ⏸ |
-| Assign 3D View Shortcut ▸ A | 11993089 | `motion.view.assign_3d_view_shortcut` | `{"slot":"a"}` |  |  | A | ⏸ |
-| Assign 3D View Shortcut ▸ B | 11993090 | `motion.view.assign_3d_view_shortcut` | `{"slot":"b"}` |  |  | A | ⏸ |
-| Assign 3D View Shortcut ▸ C | 11993091 | `motion.view.assign_3d_view_shortcut` | `{"slot":"c"}` |  |  | A | ⏸ |
-| Switch to Last 3D View | 589857 | `motion.view.switch_to_last_3d_view` |  | Esc | Esc | A | ⏸ |
-| Look at Selected Layers | 589858 | `motion.view.look_at_selected_layers` |  | Ctrl+Alt+Shift+\\ / F | Cmd+Opt+Shift+\\ / F | A | ⏸ |
-| Look at All Layers | 589859 | `motion.view.look_at_all_layers` |  | Ctrl+Shift+F | Cmd+Shift+F | A | ⏸ |
+| Switch 3D View ▸ Active Camera (Default) | 12058625 | `motion.view.switch_3d_view` | `{"view":"active_camera"}` |  |  | A | ✅ |
+| Switch 3D View ▸ Default | 12058627 | `motion.view.switch_3d_view` | `{"view":"default"}` |  |  | A | ✅ |
+| Switch 3D View ▸ Front | 12058629 | `motion.view.switch_3d_view` | `{"view":"front"}` |  |  | A | ✅ |
+| Switch 3D View ▸ Left | 12058630 | `motion.view.switch_3d_view` | `{"view":"left"}` |  |  | A | ✅ |
+| Switch 3D View ▸ Top | 12058631 | `motion.view.switch_3d_view` | `{"view":"top"}` |  |  | A | ✅ |
+| Switch 3D View ▸ Back | 12058632 | `motion.view.switch_3d_view` | `{"view":"back"}` |  |  | A | ✅ |
+| Switch 3D View ▸ Right | 12058633 | `motion.view.switch_3d_view` | `{"view":"right"}` |  |  | A | ✅ |
+| Switch 3D View ▸ Bottom | 12058634 | `motion.view.switch_3d_view` | `{"view":"bottom"}` |  |  | A | ✅ |
+| Switch 3D View ▸ Custom View 1 | 12058636 | `motion.view.switch_3d_view` | `{"view":"custom_1"}` |  |  | A | ✅ |
+| Switch 3D View ▸ Custom View 2 | 12058637 | `motion.view.switch_3d_view` | `{"view":"custom_2"}` |  |  | A | ✅ |
+| Switch 3D View ▸ Custom View 3 | 12058638 | `motion.view.switch_3d_view` | `{"view":"custom_3"}` |  |  | A | ✅ |
+| Switch 3D View ▸ Reset 3D View | 12058640 | `motion.view.reset_3d_view` |  |  |  | A | ✅ |
+| Assign 3D View Shortcut ▸ A | 11993089 | `motion.view.assign_3d_view_shortcut` | `{"slot":"a"}` |  |  | A | ✅ |
+| Assign 3D View Shortcut ▸ B | 11993090 | `motion.view.assign_3d_view_shortcut` | `{"slot":"b"}` |  |  | A | ✅ |
+| Assign 3D View Shortcut ▸ C | 11993091 | `motion.view.assign_3d_view_shortcut` | `{"slot":"c"}` |  |  | A | ✅ |
+| Switch to Last 3D View | 589857 | `motion.view.switch_to_last_3d_view` |  | Esc | Esc | A | ✅ |
+| Look at Selected Layers | 589858 | `motion.view.look_at_selected_layers` |  | Ctrl+Alt+Shift+\\ / F | Cmd+Opt+Shift+\\ / F | A | ✅ |
+| Look at All Layers | 589859 | `motion.view.look_at_all_layers` |  | Ctrl+Shift+F | Cmd+Shift+F | A | ✅ |
 | Go to Time... | 589861 | `motion.view.go_to_time` |  | Alt+Shift+J | Opt+Shift+J | B | ✅ |
 
 ### Window
@@ -1009,8 +1009,8 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `TakeSnapshot2` | `motion.viewer.take_snapshot` | `{"slot":2}` | Shift+F6 | Shift+F6 | composition | B | ⏸ |
 | `TakeSnapshot3` | `motion.viewer.take_snapshot` | `{"slot":3}` | Shift+F7 | Shift+F7 | composition | B | ⏸ |
 | `TakeSnapshot4` | `motion.viewer.take_snapshot` | `{"slot":4}` | Shift+F8 | Shift+F8 | composition | B | ⏸ |
-| `TitleActionGridAnim` | `motion.view.proportional_grid` |  | Alt+' | Opt+' | composition | B | ☐ |
-| `TitleActionGridRotate` | `motion.view.title_action_safe` |  | ' | ' | composition | B | ☐ |
+| `TitleActionGridAnim` | `motion.view.proportional_grid` |  | Alt+' | Opt+' | composition | B | ✅ |
+| `TitleActionGridRotate` | `motion.view.title_action_safe` |  | ' | ' | composition | B | ✅ |
 | `TitleActionSafeToggle` | `motion.view.title_action_safe_center_cut` |  | Shift+' | Shift+' | composition | B | ⏸ |
 | `CopyFrameToClipboard`（只在 macOS 26.2 的快捷键文件里） | `motion.viewer.copy_frame_to_clipboard` |  |  | Cmd+Opt+Shift+F5 | composition | B | ⏸ |
 
@@ -1123,12 +1123,12 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `CloseWindow` | `motion.window.close_panel_group` |  | Ctrl+Shift+W | Cmd+Shift+W |  | B | ☐ |
 | `CompToggleUberAnimatingKeyframesAddState` | `motion.reveal` | `{"what":"animated","add":true}` | Shift+U | Shift+U |  | B | ✅ |
 | `CompToggleUberAnimatingKeyframesAndExpressionsAddState` | `motion.reveal` | `{"what":"animation","add":true}` |  |  |  | B | ✅ |
-| `CustResNoDialogRecurse` | `motion.view.resolution_custom` | `{"nested":true}` |  | Control+Cmd+Opt+J |  | E | ⏸ |
+| `CustResNoDialogRecurse` | `motion.view.resolution_custom` | `{"nested":true}` |  | Control+Cmd+Opt+J |  | E | ✅ |
 | `DeselectAllKeyframes` | `motion.comp.deselect_all_keyframes` |  | Shift+F2 / Ctrl+Alt+Shift+A | Shift+F2 / Cmd+Opt+Shift+A |  | B | ✅ |
 | `DraftQualityRecurse` | `motion.layer.quality` | `{"quality":"draft","nested":true}` |  | Control+Cmd+Shift+U |  | B | ⏸ |
-| `HighResolutionRecurse` | `motion.view.resolution` | `{"factor":1,"nested":true}` |  | Control+Cmd+J |  | B | ⏸ |
-| `LowResolutionRecurse` | `motion.view.resolution` | `{"factor":4,"nested":true}` |  | Control+Cmd+Opt+Shift+J |  | B | ⏸ |
-| `MedResolutionRecurse` | `motion.view.resolution` | `{"factor":2,"nested":true}` |  | Control+Cmd+Shift+J |  | B | ⏸ |
+| `HighResolutionRecurse` | `motion.view.resolution` | `{"factor":1,"nested":true}` |  | Control+Cmd+J |  | B | ✅ |
+| `LowResolutionRecurse` | `motion.view.resolution` | `{"factor":4,"nested":true}` |  | Control+Cmd+Opt+Shift+J |  | B | ✅ |
+| `MedResolutionRecurse` | `motion.view.resolution` | `{"factor":2,"nested":true}` |  | Control+Cmd+Shift+J |  | B | ✅ |
 | `NewDebugComp` | `motion.comp.new_debug_comp` |  | Alt+Shift+D | Opt+Shift+D |  | B | Ⓐ |
 | `SavePreviewShiftNumpad0` | `motion.comp.save_current_preview` | `{"shift":true}` | Ctrl+Shift+Pad0 / Ctrl+Shift+PadInsert | Cmd+Shift+Pad0 / Cmd+Shift+PadInsert |  | B | ⏸ |
 | `ScanForChangedFootage` | `motion.file.scan_for_changed_footage` |  | Ctrl+Alt+Shift+Q | Control+Cmd+Opt+Shift+Q |  | E | ⏸ |
@@ -1136,9 +1136,9 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `SelectPrevViewerContext` | `motion.panel.select_previous_viewer` |  | Shift+, | Shift+, |  | B | ⏸ |
 | `ShowFrameFileName` | `motion.file.reveal_frame_source` |  | Ctrl+Alt+E | Cmd+Opt+E |  | E | ⏸ |
 | `ShowProjectTree` | `motion.file.project_flowchart` |  | Ctrl+F11 | Cmd+F11 |  | E | ⏸ |
-| `SwitchTo3DViewA` | `motion.view.switch_3d_view_shortcut` | `{"slot":"a"}` | F10 | F10 |  | A | ⏸ |
-| `SwitchTo3DViewB` | `motion.view.switch_3d_view_shortcut` | `{"slot":"b"}` | F11 | F11 |  | A | ⏸ |
-| `SwitchTo3DViewC` | `motion.view.switch_3d_view_shortcut` | `{"slot":"c"}` | F12 | F12 |  | A | ⏸ |
+| `SwitchTo3DViewA` | `motion.view.switch_3d_view_shortcut` | `{"slot":"a"}` | F10 | F10 |  | A | ✅ |
+| `SwitchTo3DViewB` | `motion.view.switch_3d_view_shortcut` | `{"slot":"b"}` | F11 | F11 |  | A | ✅ |
+| `SwitchTo3DViewC` | `motion.view.switch_3d_view_shortcut` | `{"slot":"c"}` | F12 | F12 |  | A | ✅ |
 | `SwitchTo3DViewFirst`（同一快捷键 AE 先给了别的命令） | `motion.view.switch_3d_view_shortcut` | `{"slot":"first"}` | F10 | F10 |  | A | ⏸ |
 | `ToggleCastsShadows` | `motion.layer.casts_shadows` |  | Alt+Shift+C | Opt+Shift+C |  | B | ⏸ |
 | `ToggleSwitchesModes` | `motion.timeline.toggle_switches_modes` |  | F4 | F4 |  | C | ✅ |

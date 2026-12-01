@@ -32,6 +32,14 @@ const ZH: &[(&str, &str)] = &[
         "BAE 正在使用软件渲染。请检查显卡驱动是否可用。",
     ),
     ("Window", "窗口"),
+    // File > Import > File: the options of the import dialog (AE 26's terms).
+    ("{} Sequence", "{} 序列"),
+    ("Sequence not available", "序列不可用"),
+    ("Sequence Options:", "序列选项:"),
+    ("Import Options:", "导入选项:"),
+    ("Import Folder", "导入文件夹"),
+    ("All Acceptable Files", "所有可接受的文件"),
+    ("All Files (*.*)", "所有文件 (*.*)"),
     // Window ▸ Workspace (AE 26: 将“默认”重置为已保存的布局).
     (
         "Reset “{name}” to Saved Layout",

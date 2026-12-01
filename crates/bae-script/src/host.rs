@@ -15,6 +15,7 @@ use crate::{ScriptEnv, ScriptReport};
 
 /// State of one run, reachable from the host function.
 pub(crate) struct RunState<'a, 'e, 't> {
+    pub application: Option<&'a dyn crate::ScriptApplication>,
     pub tx: &'a mut Transaction<'t>,
     pub env: &'a ScriptEnv<'e>,
     pub access: crate::ProjectAccess,
@@ -63,6 +64,32 @@ fn string(args: &Json, key: &str) -> Result<String, String> {
 
 fn seconds(args: &Json, key: &str) -> Option<f64> {
     args.get(key).and_then(Json::as_f64)
+}
+
+/// The first attribute in the `file:` namespace (an Asset's file reference,
+/// `bae_model::asset::file`) that command `params` name: an `attr` string, an
+/// `attrs` list, or the keys of an `attrs` map, at any depth.
+fn file_attr(params: &Json) -> Option<&str> {
+    let file = |name: &str| name.starts_with("file:");
+    match params {
+        Json::Object(map) => map
+            .iter()
+            .find_map(|(key, value)| match (key.as_str(), value) {
+                ("attr", Json::String(name)) if file(name) => Some(name.as_str()),
+                ("attrs", Json::Array(names)) => names
+                    .iter()
+                    .find_map(|n| n.as_str().filter(|n| file(n)))
+                    .or_else(|| file_attr(value)),
+                ("attrs", Json::Object(attrs)) => attrs
+                    .keys()
+                    .find(|n| file(n))
+                    .map(String::as_str)
+                    .or_else(|| file_attr(value)),
+                _ => file_attr(value),
+            }),
+        Json::Array(items) => items.iter().find_map(file_attr),
+        _ => None,
+    }
 }
 
 fn secs(t: Time) -> f64 {
@@ -321,6 +348,13 @@ impl RunState<'_, '_, '_> {
         if cmd.requires_filesystem() {
             return Err(format!(
                 "command `{id}` requires a host-granted file handle"
+            ));
+        }
+        // Nor can a generic attribute command write an Asset's file reference
+        // (`file:original` …): that would point footage at any path.
+        if let Some(attr) = file_attr(&params) {
+            return Err(format!(
+                "`{attr}` is a file reference: command `{id}` cannot set it without a host-granted file handle"
             ));
         }
         self.generation += 1;
@@ -673,6 +707,20 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         return Err("this plugin has no project access".into());
     }
     match method {
+        "application" => {
+            let desktop = s.application.ok_or("application services are unavailable for this script")?;
+            let op = string(args, "op")?;
+            let value = desktop.call(s.stage(), &op, &args["args"])?;
+            if op != "import" {
+                return Ok(value);
+            }
+            // Only the host can produce this scoped, probed import descriptor.
+            let cmd = (s.env.commands)("item.import").ok_or("item.import unavailable")?;
+            let out = cmd.run_json(s.tx, json!({"files": [value]})).map_err(|e| e.to_string())?;
+            s.generation += 1;
+            s.evaluator.clear();
+            Ok(out["items"][0].clone())
+        }
         "blendModes" => Ok(json!(bae_model::schema::BLEND_MODES)),
         "context" => Ok(json!({
             "activeComp": s.env.active_comp.as_ref().map(PrimPath::as_str),

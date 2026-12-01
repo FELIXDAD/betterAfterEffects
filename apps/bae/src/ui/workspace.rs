@@ -17,8 +17,6 @@ use crate::i18n::tr;
 /// What the status bar shows.
 #[derive(Debug, Clone, Default)]
 pub struct StatusInfo {
-    /// GPU summary (`name (backend, type)`).
-    pub gpu: String,
     /// Smoothed CPU time of a UI frame, in milliseconds.
     pub frame_ms: f32,
     /// Surface size in physical pixels.
@@ -30,7 +28,13 @@ pub struct StatusInfo {
     /// Why the last command failed, in the UI language (cleared by the next
     /// change).
     pub notice: String,
+    /// When the notice was set: AE has no status bar, so it shows for a few
+    /// seconds at the window's lower left.
+    pub notice_at: Option<std::time::Instant>,
 }
+
+/// How long a notice stays up.
+const NOTICE_SECONDS: f32 = 6.0;
 
 /// The About window's version line: [`bae_platform::version_line`] with the
 /// build kind translated (the line itself stays English for logs).
@@ -644,33 +648,34 @@ impl Workspace {
     }
 }
 
+/// A refused edit's notice, shown for a few seconds at the window's lower
+/// left (BAE keeps AE's window: no status bar).
 fn status_bar(ui: &mut egui::Ui, status: &StatusInfo) {
-    let small = |s: String| {
-        egui::RichText::new(s)
-            .size(10.5)
-            .color(bae_ui::theme::color::TEXT_DIM)
-    };
-    if !status.notice.is_empty() {
-        ui.label(
-            egui::RichText::new(&status.notice)
-                .size(10.5)
-                .color(bae_ui::theme::color::TEXT_STRONG),
-        );
-        ui.separator();
+    if status.notice.is_empty() {
+        return;
     }
-    if !status.gpu.is_empty() {
-        let adapter = ui.label(small(status.gpu.clone()));
-        bae_ui::a11y::value_source(&adapter, bae_ui::a11y::GPU_STATUS);
-        ui.separator();
+    let age = status
+        .notice_at
+        .map_or(0.0, |at| at.elapsed().as_secs_f32());
+    if age > NOTICE_SECONDS {
+        return;
     }
-    ui.label(small(
-        tr("frame {ms} ms").replace("{ms}", &format!("{:.2}", status.frame_ms)),
-    ));
-    ui.separator();
-    ui.label(small(format!(
-        "{}×{} @{:.2}x",
-        status.size_px[0], status.size_px[1], status.pixels_per_point
-    )));
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs_f32(
+            (NOTICE_SECONDS - age).max(0.05),
+        ));
+    egui::Frame::new()
+        .fill(bae_ui::theme::color::FIELD)
+        .stroke(egui::Stroke::new(1.0, bae_ui::theme::color::FIELD_BORDER))
+        .corner_radius(3.0)
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(&status.notice)
+                    .size(11.5)
+                    .color(bae_ui::theme::color::TEXT_STRONG),
+            );
+        });
 }
 
 /// Shows the published viewport texture, fitted into the panel.

@@ -3,8 +3,8 @@
 
 use super::*;
 
-/// View Options, Panel Background Color, Resolution ▸ Custom… and Create
-/// Camera from 3D View.
+/// View Options, Panel Background Color, Resolution (check marks, Custom…)
+/// and Create Camera from 3D View.
 #[test]
 fn view_options_background_custom_resolution_and_camera_from_view() {
     use crate::dialogs::Dialog;
@@ -52,6 +52,16 @@ fn view_options_background_custom_resolution_and_camera_from_view() {
     }
     h.apply(&requests);
     assert_eq!(crate::viewer::comp_steps(&h.stage, &h.comp), [2, 3]);
+    // View ▸ Resolution's check marks follow the comp: Custom, then Half.
+    let checked =
+        |h: &H, f| crate::viewer::view_options::resolution_checked(&h.stage, &h.resources, f);
+    assert!(checked(&h, None) && !checked(&h, Some(2)));
+    let r = tool_action(&h, crate::tools::ids::RESOLUTION, json!({"factor": 2}));
+    h.apply(&r);
+    assert!(checked(&h, Some(2)) && !checked(&h, None) && !checked(&h, Some(1)));
+    // Auto (the viewer picks): nothing checked.
+    h.session().lock().fixed_resolution = false;
+    assert!(!checked(&h, Some(2)));
     // Create Camera from 3D View: only away from Active Camera; the camera
     // stands where Custom View 1 looks from.
     assert!(!crate::viewer::view3d::can_create_camera(&h.resources));

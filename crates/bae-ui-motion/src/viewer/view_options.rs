@@ -149,8 +149,8 @@ impl Default for PanelBackground {
     }
 }
 
-/// The default pasteboard (AE's Medium Gray).
-const MEDIUM_GRAY: [u8; 3] = [35, 35, 35];
+/// The default pasteboard (AE's Medium Gray: #1d1d1d measured in AE 26).
+const MEDIUM_GRAY: [u8; 3] = [29, 29, 29];
 
 impl PanelBackground {
     pub fn color(self) -> Color32 {
@@ -208,6 +208,30 @@ pub(crate) fn panel_background(resources: &Resources) -> PanelBackground {
 /// Whether the Panel Background Color item for `key` is the current one.
 pub(crate) fn background_checked(resources: &Resources, key: &str) -> bool {
     Background::parse(key) == Some(panel_background(resources).choice)
+}
+
+/// View ▸ Resolution's check marks: whether the active comp renders every
+/// `factor`-th pixel (1 Full … 4 Quarter; `None`: Custom). Nothing is checked
+/// while the viewer picks the resolution (Auto).
+pub(crate) fn resolution_checked(
+    stage: &bae_model::Stage,
+    resources: &Resources,
+    factor: Option<u32>,
+) -> bool {
+    let comp = {
+        let session = common::session(resources);
+        let s = session.lock();
+        match (&s.active_comp, s.fixed_resolution) {
+            (Some(c), true) => c.clone(),
+            _ => return false,
+        }
+    };
+    let steps = super::comp_steps(stage, &comp);
+    let custom = steps[0] != steps[1] || steps[0] > 4;
+    match factor {
+        Some(f) => !custom && steps[0] == f,
+        None => custom,
+    }
 }
 
 /// Runs the view option commands; `false` for other actions.

@@ -94,18 +94,63 @@ pub(super) fn handles(q: &[Pos2; 4]) -> [Pos2; 8] {
     out
 }
 
+/// AE 26's selected group: a dotted box (2 pt dots 5 pt apart, half
+/// strength), 7 pt handles (label-color edge, gray ring, white center, a dark
+/// shadow to the lower right) and a small ring at the group's anchor.
 pub(super) fn paint(painter: &Painter, q: &[Pos2; 4], view: &View, color: Color32) {
-    painter.add(egui::Shape::closed_line(
-        q.to_vec(),
-        Stroke::new(1.0, color),
-    ));
+    let faint = color.gamma_multiply(0.5);
+    for i in 0..4 {
+        let (a, b) = (q[i], q[(i + 1) % 4]);
+        let len = a.distance(b);
+        let dir = (b - a) / len.max(1e-3);
+        let mut t = 0.0;
+        while t < len {
+            let e = (t + 2.0).min(len);
+            painter.line_segment([a + dir * t, a + dir * e], Stroke::new(1.0, faint));
+            t += 5.0;
+        }
+    }
+    let side = view.point + 2.0;
     for h in handles(q) {
-        painter.rect_stroke(
-            Rect::from_center_size(h, vec2(view.point, view.point)),
+        let r = Rect::from_center_size(egui::pos2(h.x.round(), h.y.round()), vec2(side, side));
+        painter.rect_filled(
+            r.translate(vec2(1.0, 1.0)),
             0.0,
-            Stroke::new(1.0, color),
-            egui::StrokeKind::Middle,
+            Color32::from_black_alpha(190),
         );
+        painter.rect_filled(r, 0.0, color);
+        painter.rect_filled(r.shrink(1.0), 0.0, Color32::from_gray(0x80));
+        painter.rect_filled(r.shrink(2.0), 0.0, Color32::WHITE);
+    }
+}
+
+/// The selected group's anchor point: a small ring (AE).
+pub(super) fn paint_anchor(
+    painter: &Painter,
+    layer: &EvaluatedLayer,
+    found: &Found<'_>,
+    view: &View,
+    color: Color32,
+) {
+    let anchor = v2(found.group, "transform:anchor_point", [0.0, 0.0]);
+    let m = layer.world_matrix * found.parent * render::group_matrix(found.group);
+    let p = m.transform_point3(anchor.extend(0.0));
+    let c = view.to_screen(DVec2::new(p.x, p.y));
+    // A 3 pt ring with a shadow and four short ticks (AE).
+    painter.circle_stroke(
+        c + vec2(1.0, 1.0),
+        3.0,
+        Stroke::new(1.0, Color32::from_black_alpha(110)),
+    );
+    painter.circle_stroke(c, 3.0, Stroke::new(1.0, color));
+    let faint = Stroke::new(1.0, color.gamma_multiply(0.5));
+    for d in [
+        vec2(1.0, 0.0),
+        vec2(-1.0, 0.0),
+        vec2(0.0, 1.0),
+        vec2(0.0, -1.0),
+    ] {
+        painter.line_segment([c + d * 4.0, c + d * 6.0], faint);
     }
 }
 

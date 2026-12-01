@@ -37,6 +37,7 @@ mod categories;
 pub use categories::channel_3d::settings as exr_controls;
 mod common;
 pub mod effects;
+pub use categories::matte::fill::content_aware_fill;
 mod gpu;
 mod module;
 mod obsolete;
@@ -148,13 +149,8 @@ impl Builtin {
 struct Forward(Arc<dyn TargetEffect>);
 
 impl Effect for Forward {
-    fn prepare_scene(
-        &self,
-        instance: &mut bae_render::RenderEffect,
-        comp: &bae_render::RenderComp,
-        layer: &bae_render::RenderLayer,
-    ) {
-        self.0.prepare_scene(instance, comp, layer);
+    fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
+        self.0.scene_lights(p)
     }
 
     fn def(&self) -> &EffectDef {

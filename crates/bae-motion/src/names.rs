@@ -33,6 +33,8 @@ const ZH: &[(&str, &str)] = &[
     ("Solid", "纯色"),
     ("Null", "空"),
     ("Camera", "摄像机"),
+    // Layer > Camera > Create Orbit Null (AE: Layer/Camera/OrbitNode).
+    ("Orbit Null", "空轨道"),
     ("Light", "灯光"),
     ("Adjustment Layer", "调整图层"),
     ("Pre-comp", "预合成"),

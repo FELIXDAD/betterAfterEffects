@@ -114,6 +114,21 @@ impl TargetEffect for Display {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
+        // Written for full resolution: run on the input's texels.
+        crate::target::in_texel_space(target, input, roi, |target, input, roi| {
+            self.encode_texels(target, p, input, roi)
+        })
+    }
+}
+
+impl Display {
+    fn encode_texels(
+        &self,
+        target: &mut dyn EffectTarget,
+        p: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
         let out = input.rect.intersect(&roi);
         if out.is_empty() {
             return Ok(input.clone());

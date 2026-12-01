@@ -382,12 +382,9 @@ fn contents(stage: &Stage, layer: &PrimPath) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A GUI with the status bar showing the GPU like the window does.
+/// A GUI like the window's.
 pub(super) fn gui_with_status() -> Ui {
-    let mut g = Gui::new();
-    if let Some(gpu) = gpu() {
-        g.set_gpu_status(crate::ui::gpu_summary(&gpu));
-    }
+    let g = Gui::new();
     // Tall, so that the expanded timeline rows of two shape layers fit.
     gui_sized(g, egui::vec2(1600.0, 2600.0))
 }
@@ -532,7 +529,7 @@ fn chinese_ui_names_new_items_in_chinese() {
     expand_timeline(&mut h);
     check(&h, "comp 1 expanded", &mut problems);
 
-    // Status bar: GPU kind and frame time.
+    // The GPU kind (Help ▸ GPU information; AE's window has no status bar).
     if let Some(gpu) = gpu() {
         let kind = crate::ui::workspace_gpu_kind(gpu.adapter_info().device_type);
         let zh_kind = bae_ui::tr(kind);
@@ -540,17 +537,7 @@ fn chinese_ui_names_new_items_in_chinese() {
             zh_kind.chars().all(|c| !c.is_ascii_alphabetic()),
             "{kind}: {zh_kind}"
         );
-        assert!(
-            find_texts(&h, |t| t.contains(zh_kind)).len() == 1,
-            "status bar lacks “{zh_kind}”: {:?}",
-            painted_texts(&h)
-        );
     }
-    assert!(
-        !find_texts(&h, |t| t.starts_with("帧 ") && t.ends_with(" 毫秒")).is_empty(),
-        "no “帧 … 毫秒”: {:?}",
-        painted_texts(&h)
-    );
 
     key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);
     settle(&mut h);
@@ -680,20 +667,7 @@ fn english_ui_names_new_items_in_english() {
     h.state().session().lock().active_comp = Some(made.comps[0].clone());
     settle(&mut h);
     expand_timeline(&mut h);
-    if let Some(gpu) = gpu() {
-        let kind = crate::ui::workspace_gpu_kind(gpu.adapter_info().device_type);
-        assert_eq!(
-            find_texts(&h, |t| t.contains(kind)).len(),
-            1,
-            "status bar lacks “{kind}”: {:?}",
-            painted_texts(&h)
-        );
-    }
-    assert!(
-        !find_texts(&h, |t| t.starts_with("frame ") && t.ends_with(" ms")).is_empty(),
-        "{:?}",
-        painted_texts(&h)
-    );
+
     check(&h, "comp 1 expanded", &mut problems);
     key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);
     settle(&mut h);

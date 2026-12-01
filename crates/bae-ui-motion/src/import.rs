@@ -301,6 +301,27 @@ fn probe_dir(
     }
 }
 
+/// Probe a file that the script host has resolved within the user's chosen directory.
+pub(crate) fn script_footage(path: &Path, sequence: bool) -> Result<ImportFile, String> {
+    let mut out = Probed::default();
+    probe_file(
+        path,
+        None,
+        if sequence {
+            SequenceMode::Sequence
+        } else {
+            SequenceMode::Single
+        },
+        &ImportDefaults::default(),
+        &mut HashSet::new(),
+        &mut out,
+    );
+    out.files
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("cannot import {} as footage", path.display()))
+}
+
 /// Probe chosen or dropped paths: files (with their sequences) and folders.
 pub fn probe(paths: &[PathBuf], defaults: &ImportDefaults) -> Probed {
     probe_selected(paths, defaults, SequenceMode::Sequence)
@@ -611,6 +632,63 @@ pub(crate) fn reveal_footage(cx: &PanelContext<'_>, session: &SharedSession) {
 pub(crate) fn edit_original(cx: &PanelContext<'_>, session: &SharedSession) {
     if let Some(path) = replace_target(cx, session).and_then(|i| footage_file(cx.stage, &i)) {
         bae_platform::open(&path);
+    }
+}
+
+/// The footage items and comps selected in the Project panel that can have a
+/// proxy (not solids or folders).
+pub(crate) fn proxy_targets(cx: &PanelContext<'_>, session: &SharedSession) -> Vec<PrimPath> {
+    session
+        .lock()
+        .selected_items
+        .iter()
+        .filter(|p| {
+            cx.stage.prim(p).is_some_and(|v| {
+                v.is_a(&bae_model::PrimType::COMP)
+                    || (v.is_a(&bae_model::PrimType::ASSET)
+                        && !matches!(query::static_value(&v, "kind"), Some(bae_model::Value::Enum(k)) if k == "solid"))
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+/// File > Set Proxy > File… (Cmd/Ctrl+Alt+P): the chosen file becomes the
+/// selected items' proxy, and is used.
+pub(crate) fn set_proxy_file(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    let items = proxy_targets(cx, session);
+    if items.is_empty() {
+        return;
+    }
+    let request = OpenRequest {
+        title: tr("Set Proxy File").to_owned(),
+        filters: Vec::new(),
+        multiple: false,
+        folders: false,
+    };
+    let Some(path) = SharedFilePicker::open(cx.resources, &request)
+        .into_iter()
+        .next()
+    else {
+        return;
+    };
+    let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
+    let probed = probe(&[path], &defaults);
+    if let Some(file) = probed.files.into_iter().next() {
+        cx.invoke_with("item.set_proxy", json!({"items": items, "file": file}));
+    }
+}
+
+/// `file` (probed as for import) becomes `item`'s proxy and is used (the
+/// Render Queue's Post-Render Action ▸ Set Proxy).
+pub(crate) fn set_proxy_to(cx: &mut PanelContext<'_>, item: &PrimPath, file: &std::path::Path) {
+    let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
+    if let Some(file) = probe(&[file.to_owned()], &defaults)
+        .files
+        .into_iter()
+        .next()
+    {
+        cx.invoke_with("item.set_proxy", json!({"items": [item], "file": file}));
     }
 }
 

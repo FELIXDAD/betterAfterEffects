@@ -259,10 +259,12 @@ fn space_with_nothing_focused_plays_and_stops() {
 #[test]
 fn space_on_a_focused_button_presses_it_and_does_not_play() {
     let mut h = comp_with_solid();
-    // The Render Queue's "Remove" button gets keyboard focus (Tab), then Space.
+    // The Render Queue's + (Add Output Module) gets keyboard focus, then Space.
     key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);
     assert_eq!(h.state().render_queue().lock().items().len(), 1);
-    queue_control(&h, 1, "Remove").expect("Remove").focus();
+    queue_control(&h, 1, "Add Output Module")
+        .expect("Add Output Module")
+        .focus();
     settle(&mut h);
     press(&mut h, Modifiers::NONE, Key::Space);
     settle(&mut h);
@@ -270,8 +272,9 @@ fn space_on_a_focused_button_presses_it_and_does_not_play() {
         !h.state().is_playing(),
         "Space on a focused button started playback"
     );
-    assert!(
-        h.state().render_queue().lock().items().is_empty(),
+    assert_eq!(
+        h.state().render_queue().lock().items()[0].outputs.len(),
+        2,
         "Space did not press the focused button"
     );
 }
@@ -492,11 +495,14 @@ fn enter_on_a_focused_button_does_not_start_a_rename() {
     key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);
     assert_eq!(h.state().render_queue().lock().items().len(), 1);
     h.state().session().lock().selected_layers = h.state().layers();
-    queue_control(&h, 1, "Remove").expect("Remove").focus();
+    queue_control(&h, 1, "Add Output Module")
+        .expect("Add Output Module")
+        .focus();
     settle(&mut h);
     key(&mut h, Modifiers::NONE, Key::Enter);
-    assert!(
-        h.state().render_queue().lock().items().is_empty(),
+    assert_eq!(
+        h.state().render_queue().lock().items()[0].outputs.len(),
+        2,
         "Enter did not press the button"
     );
     to_front(&mut h, "timeline");
@@ -673,7 +679,7 @@ fn transport_keys_move_the_playhead_after_clicking_a_layer() {
     let mut h = comp_with_solid();
     // As the report: click the time ruler first, then a layer.
     let head = header(&h);
-    let tick = find_texts(&h, |t| t == "2s")
+    let tick = find_texts(&h, |t| t == "02s" || t == "02:00f")
         .into_iter()
         .find(|r| r.left() > head.right())
         .unwrap_or_else(|| panic!("no ruler label in {:?}", painted_texts(&h)));
@@ -809,10 +815,11 @@ fn small_windows_show_and_scroll_the_timeline_rows() {
         let mut h = gui_sized(Gui::new(), size);
         comp_with(&mut h, &["motion.layer.new.null"; 6]);
         settle(&mut h);
-        let tab = find_texts(&h, |t| t.starts_with("Timeline"))
-            .into_iter()
+        let tab = h
+            .query_all_by_label("Timeline Comp 1")
             .next()
-            .expect("timeline tab");
+            .expect("timeline tab")
+            .rect();
         let names = h.state().layer_names();
         let in_timeline = |h: &Ui| {
             names

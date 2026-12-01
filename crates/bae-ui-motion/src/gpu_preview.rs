@@ -45,6 +45,7 @@ impl std::fmt::Debug for PreviewEffects {
 /// What the viewer draws: an egui user texture covering `rect` (comp pixels).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PreviewImage {
+    pub viewport: ViewportTextureId,
     pub handle: u64,
     pub rect: IRect,
 }
@@ -90,6 +91,11 @@ pub(super) struct RenderEngine {
         bae_model::PrimPath,
         Vec<(bae_model::PrimPath, std::time::Duration)>,
     )>,
+    /// How long the last frame rendered (not from the cache) took: AE's
+    /// Frame Render Time under the Timeline.
+    pub(super) render_time: Option<std::time::Duration>,
+    /// The display transform set on the renderer (its key).
+    color: u64,
 }
 
 impl RenderEngine {
@@ -105,6 +111,8 @@ impl RenderEngine {
             ),
             anim: AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview),
             layer_times: None,
+            render_time: None,
+            color: 0,
         }
     }
 
@@ -142,6 +150,14 @@ impl RenderEngine {
         roi: Option<IRect>,
         reuse: Option<OutputTarget>,
     ) -> Result<(OutputTarget, Option<bae_render::GpuImage>, bool), bae_render::RenderError> {
+        let started = std::time::Instant::now();
+        // Display colour management (View ▸ Use Display Color Management,
+        // Simulate Output): the viewers' current transform.
+        let (color, transform) = crate::display_color::current();
+        if color != self.color {
+            self.renderer.set_display_transform(transform.as_deref());
+            self.color = color;
+        }
         let request = RenderRequest {
             resolution: match resolution {
                 0 | 1 => Resolution::Full,
@@ -183,6 +199,9 @@ impl RenderEngine {
             )?;
             (frame, target)
         };
+        if !frame.from_cache {
+            self.render_time = Some(started.elapsed());
+        }
         self.layer_times = (!frame.from_cache).then(|| (frame.comp.clone(), frame.layer_times));
         self.channels = ChannelFrame::from_comp(&self.renderer, rc);
         let source = (!frame.incomplete).then_some(frame.image);
@@ -198,6 +217,28 @@ struct SampledFrames<'a> {
 }
 
 impl bae_render::graph::CompFrames for SampledFrames<'_> {
+    // Control samples and integrals for effects that ask for them
+    // (`Effect::parameter_times`, `integrated_parameters`), as in export.
+    fn animated_controls(&self, effect: &bae_model::PrimPath, ids: &[u32]) -> bool {
+        self.inner.animated_controls(effect, ids)
+    }
+    fn parameters_at(
+        &mut self,
+        effect: &bae_render::RenderEffect,
+        ids: &[u32],
+        frame: &bae_render::graph::EffectFrame,
+        times: &[Time],
+    ) -> Vec<bae_render::effect::ParameterSample> {
+        self.inner.parameters_at(effect, ids, frame, times)
+    }
+    fn scalar_track(
+        &mut self,
+        effect: &bae_model::PrimPath,
+        id: u32,
+        frame: &bae_render::graph::EffectFrame,
+    ) -> Option<Arc<bae_render::effect::ScalarTrack>> {
+        self.inner.scalar_track(effect, id, frame)
+    }
     fn comp_at(
         &mut self,
         path: &bae_model::PrimPath,
@@ -237,6 +278,8 @@ pub(crate) struct GpuPreview {
     pub roi: Option<IRect>,
     /// The display and region of the published frame.
     last_view: Option<(bae_render::Display, Option<IRect>)>,
+    /// The display transform of the published frame (its key).
+    color: u64,
     /// Snapshots 1–4 (AE's Take Snapshot): a published frame.
     snapshots: [Option<(wgpu::Texture, IRect, Option<Hold>)>; 4],
     /// The registry shows `target`'s view (not a snapshot).
@@ -252,8 +295,13 @@ pub(crate) struct GpuPreview {
     live: crate::live_preview::LivePreview,
     /// The project version live frames render with.
     live_scene: Option<Arc<crate::live_preview::LiveScene>>,
-    /// The key and view of the last live request.
-    live_sent: Option<LiveKey>,
+    /// What the last live request was made from.
+    live_sent: Option<LiveRequest>,
+    /// The viewer is editing (a drag, a nudge, text being typed): frames
+    /// render on the live thread like value drags. `Some(true)`: this frame
+    /// had input, so the edit may have changed. Set before each
+    /// [`Self::frame`].
+    pub live_edit: Option<bool>,
     /// The live target the registry shows.
     live_texture: Option<wgpu::Texture>,
     live_generation: u64,
@@ -266,7 +314,17 @@ pub(crate) struct GpuPreview {
 
 type PixelKey = (u32, u32, u64);
 
-type LiveKey = ((u64, Time, u32), (bae_render::Display, Option<IRect>));
+/// A live frame request; a new one goes when it changes (or on input while
+/// the viewer edits).
+#[derive(PartialEq)]
+struct LiveRequest {
+    revision: u64,
+    time: Time,
+    resolution: u32,
+    camera: Option<bae_render::Camera>,
+    view: (bae_render::Display, Option<IRect>),
+    overrides: Vec<bae_anim::AttrOverride>,
+}
 
 impl GpuPreview {
     /// A preview on the app's GPU context, if the app has one (the headless test
@@ -309,6 +367,7 @@ impl GpuPreview {
             display: bae_render::Display::default(),
             roi: None,
             last_view: None,
+            color: 0,
             snapshots: Default::default(),
             target_shown: false,
             cached: None,
@@ -316,6 +375,7 @@ impl GpuPreview {
             live,
             live_scene: None,
             live_sent: None,
+            live_edit: None,
             live_texture: None,
             live_generation: 0,
             samples,
@@ -421,7 +481,8 @@ impl GpuPreview {
             .get::<crate::session::SharedSession>()
             .map(|s| s.lock().live_overrides(stage))
             .unwrap_or_default();
-        let live = (!overrides.is_empty()).then(|| overrides.clone());
+        let live_edit = self.live_edit.take();
+        let live = (!overrides.is_empty() || live_edit.is_some()).then(|| overrides.clone());
         self.engine.anim.set_nested_switches(
             crate::prefs::current(resources).bool("composition.switches_affect_nested_comps"),
         );
@@ -432,7 +493,31 @@ impl GpuPreview {
         }) {
             self.last = None;
         }
-        let mut rc = match self.engine.anim.convert(stage, comp, 0) {
+        // A value drag or a viewer edit: the newest state renders in the
+        // background (converted there too).
+        if let Some(overrides) = live {
+            let arrived = self.engine.renderer.poll_samples(&self.samples);
+            self.waiting = arrived || self.samples.is_waiting();
+            let request = LiveRequest {
+                revision: stage.revision(),
+                time: comp.time,
+                resolution,
+                camera,
+                view: (self.display, self.roi),
+                overrides: overrides.clone(),
+            };
+            let input = live_edit == Some(true);
+            return self.live_frame(
+                resources,
+                stage,
+                comp,
+                (request, input),
+                resolution,
+                measure_layer_times,
+                overrides,
+            );
+        }
+        let rc = match self.engine.anim.convert(stage, comp, 0) {
             Ok(rc) => rc,
             Err(e) => {
                 tracing_warn(&format!("preview: {e}"));
@@ -442,46 +527,33 @@ impl GpuPreview {
         if self.engine.anim.audio_preparation_pending() {
             return self.image();
         }
-        // A 3D view other than Active Camera (the output never changes).
-        if let Some(camera) = camera {
-            rc.camera = Some(camera);
-            if let Some(blur) = &mut rc.motion_blur {
-                let blur = std::sync::Arc::make_mut(blur);
-                blur.cameras.fill(Some(camera));
-            }
-        }
+        let rc = crate::live_preview::with_camera(rc, camera);
         // sampleImage: the layers expressions sampled are drawn and read back
         // without waiting (during a value drag on the live renderer's thread).
         // A frame evaluated before its samples arrived is not shown: the
         // previous image stays up and the viewer evaluates again.
-        if live.is_none()
-            && self.samples.has_requests()
+        if self.samples.has_requests()
             && let Err(e) = self.engine.read_samples(stage, &rc, &self.samples)
         {
             tracing_warn(&format!("preview: sampleImage: {e}"));
         }
         let arrived = self.engine.renderer.poll_samples(&self.samples);
         self.waiting = arrived || self.samples.is_waiting();
-        if self.waiting && live.is_none() && self.rect.is_some() {
+        if self.waiting && self.rect.is_some() {
             return Some(PreviewImage {
+                viewport: self.id,
                 handle: self.registry.display_handle(self.id)?,
                 rect: self.rect?,
             });
         }
+        // Another display transform redraws the frame.
+        let color = crate::display_color::current().0;
+        if color != self.color {
+            self.color = color;
+            self.last = None;
+        }
         let key = (self.engine.renderer.content_hash(&rc), rc.time, resolution);
         let view = (self.display, self.roi);
-        // A value drag: the newest value renders in the background.
-        if let Some(overrides) = live {
-            return self.live_frame(
-                resources,
-                stage,
-                rc,
-                (key, view),
-                resolution,
-                measure_layer_times,
-                overrides,
-            );
-        }
         self.live_sent = None;
         if self.last != Some(key) || self.last_view != Some(view) {
             self.last_view = Some(view);
@@ -501,6 +573,11 @@ impl GpuPreview {
                     return None;
                 }
             };
+            if let Some(elapsed) = self.engine.render_time.take()
+                && let Some(session) = resources.get::<crate::session::SharedSession>()
+            {
+                session.lock().frame_render_time = Some(elapsed);
+            }
             if let Some((comp, times)) = self.engine.layer_times.take()
                 && measure_layer_times
                 && let Some(session) = resources.get::<crate::session::SharedSession>()
@@ -522,6 +599,7 @@ impl GpuPreview {
                     self.target = Some(target);
                 }
                 return Some(PreviewImage {
+                    viewport: self.id,
                     handle: self.registry.display_handle(self.id)?,
                     rect: self.rect?,
                 });
@@ -575,6 +653,7 @@ impl GpuPreview {
             self.live_texture = None;
         }
         Some(PreviewImage {
+            viewport: self.id,
             handle: self.registry.display_handle(self.id)?,
             rect: self.rect?,
         })
@@ -615,6 +694,22 @@ impl GpuPreview {
     /// The viewer shows `texture` (a frame of the background renderer or
     /// its cache): the Info panel and snapshots read it until the next
     /// [`Self::frame`].
+    /// What the Info pixel reads, for a test that times out waiting for it.
+    #[cfg(test)]
+    pub(crate) fn debug_state(&self) -> String {
+        format!(
+            "cached={:?} target={:?} rect={:?} sampled={:?} pending={} playback: {}",
+            self.cached
+                .as_ref()
+                .map(|(t, r, _)| (r, [t.width(), t.height()])),
+            self.target.as_ref().map(OutputTarget::size),
+            self.rect,
+            self.sampled,
+            self.pending_pixel.is_some(),
+            self.playback.debug_state(),
+        )
+    }
+
     pub(crate) fn show_cached(&mut self, frame: crate::playback::ShownFrame) {
         // Told apart by frame, not by texture: playback recycles textures.
         if self
@@ -702,8 +797,8 @@ impl GpuPreview {
         &mut self,
         resources: &Resources,
         stage: &Stage,
-        rc: bae_render::RenderComp,
-        sent: LiveKey,
+        comp: &EvaluatedComp,
+        (request, input): (LiveRequest, bool),
         resolution: u32,
         measure_layer_times: bool,
         overrides: Vec<bae_anim::AttrOverride>,
@@ -719,7 +814,8 @@ impl GpuPreview {
                 let scene = self.live_scene(resources, stage);
                 self.live.submit(LiveJob {
                     scene,
-                    rc,
+                    comp: Box::new(comp.clone()),
+                    camera: request.camera,
                     overrides,
                     resolution,
                     display: self.display,
@@ -730,15 +826,17 @@ impl GpuPreview {
                 });
             }
             return Some(PreviewImage {
+                viewport: self.id,
                 handle: self.registry.display_handle(self.id)?,
                 rect: self.rect?,
             });
         }
-        if self.live_sent != Some(sent) {
+        if input || self.live_sent.as_ref() != Some(&request) {
             let scene = self.live_scene(resources, stage);
             self.live.submit(LiveJob {
                 scene,
-                rc,
+                comp: Box::new(comp.clone()),
+                camera: request.camera,
                 overrides,
                 resolution,
                 display: self.display,
@@ -747,7 +845,7 @@ impl GpuPreview {
                 samples: Some(self.samples.clone()),
                 render: true,
             });
-            self.live_sent = Some(sent);
+            self.live_sent = Some(request);
         }
         if let Some(frame) = self.live.take() {
             self.preparing = frame.source.is_none();
@@ -782,6 +880,7 @@ impl GpuPreview {
             }
         }
         Some(PreviewImage {
+            viewport: self.id,
             handle: self.registry.display_handle(self.id)?,
             rect: self.rect?,
         })
@@ -795,6 +894,7 @@ impl GpuPreview {
         self.target_shown = false;
         self.live_texture = None;
         Some(PreviewImage {
+            viewport: self.id,
             handle: self.registry.display_handle(self.id)?,
             rect,
         })
