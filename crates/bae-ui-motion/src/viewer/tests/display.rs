@@ -187,3 +187,20 @@ fn zoom_quality_changes_the_displayed_gpu_texture_in_playback_and_at_rest() {
     );
     show(&mut h, "more_accurate", FilterMode::Linear);
 }
+
+/// Exposure (the bar's number) goes into the displayed image; the button
+/// next to it resets it (AE's Adjust / Reset Exposure).
+#[test]
+fn exposure_shows_and_resets_from_the_bar() {
+    let mut h = H::new();
+    h.viewer.display.exposure = 1.5;
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert_eq!(h.viewer.display.render().exposure, 1.5);
+    let reset = h
+        .labeled("Reset Exposure")
+        .expect("the Reset Exposure button");
+    h.move_to(reset, Modifiers::NONE, Vec::new());
+    h.pointer_button(reset, true, Modifiers::NONE);
+    h.pointer_button(reset, false, Modifiers::NONE);
+    assert_eq!(h.viewer.display.exposure, 0.0);
+}

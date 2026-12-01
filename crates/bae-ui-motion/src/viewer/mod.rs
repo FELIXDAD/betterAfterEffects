@@ -2128,7 +2128,7 @@ impl Panel for CompositionViewer {
         crate::tracker::camera::banner(ui, cx, area);
         self.other_views(ui, cx, &session, &info, &comp, &pane_rects, &panes, active);
         let camera = comp.camera.and_then(|i| comp.layers.get(i));
-        let camera = camera.map(|l| l.name.clone());
+        let camera = camera.map(|l| (l.name.clone(), l.path.clone()));
         bar::bottom_bar(
             ui,
             cx,
@@ -2138,7 +2138,7 @@ impl Panel for CompositionViewer {
             time,
             mag,
             &session,
-            camera.as_deref(),
+            camera.as_ref().map(|(name, layer)| (&name[..], layer)),
         );
         self.esc_taken = self.shape.is_some()
             || self.pen.busy()

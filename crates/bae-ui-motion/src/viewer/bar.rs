@@ -7,7 +7,7 @@
 //! snapshots, exposure, the 3D view and view layout popups, and the preview
 //! time (click: Go to Time).
 
-use bae_model::Time;
+use bae_model::{PrimPath, Time};
 use bae_motion::query::CompInfo;
 use bae_ui::Accessible as _;
 use bae_ui::icons::{self, Icon};
@@ -90,6 +90,17 @@ fn reset_title(current: View3d, camera: Option<&str>) -> String {
     }
 }
 
+/// The popup's settings line for the active camera layer: AE's
+/// `Camera 1 Settings...` (`Hero Camera Settings...` when its name lacks
+/// "Camera").
+fn settings_title(camera: &str) -> String {
+    if camera.contains(tr("Camera")) || camera.contains("Camera") {
+        tr("@0 Settings...").replace("@0", camera)
+    } else {
+        tr("@0 Camera Settings...").replace("@0", camera)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn bottom_bar(
     ui: &mut Ui,
@@ -100,8 +111,10 @@ pub(super) fn bottom_bar(
     time: Time,
     mag: f32,
     session: &SharedSession,
-    camera: Option<&str>,
+    // The active camera layer: its name and path.
+    camera: Option<(&str, &PrimPath)>,
 ) {
+    let camera_name = camera.map(|(name, _)| name);
     ui.painter().rect_filled(bar, 0.0, color::PANEL);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -501,7 +514,7 @@ pub(super) fn bottom_bar(
                     ui.separator();
                 }
                 let title = match view {
-                    View3d::Active => active_title(camera),
+                    View3d::Active => active_title(camera_name),
                     other => tr(other.title()).to_owned(),
                 };
                 if ui.radio(current == view, title).clicked() {
@@ -513,8 +526,16 @@ pub(super) fn bottom_bar(
                 }
             }
             ui.separator();
-            if ui.button(reset_title(current, camera)).clicked() {
+            if ui.button(reset_title(current, camera_name)).clicked() {
                 cx.invoke(super::view3d::ids::RESET);
+                ui.close();
+            }
+            // AE: the active camera layer's settings ("Camera 1 Settings...").
+            if current == View3d::Active
+                && let Some((name, layer)) = camera
+                && ui.button(settings_title(name)).clicked()
+            {
+                crate::dialogs::layer_settings(cx, session, layer);
                 ui.close();
             }
         });

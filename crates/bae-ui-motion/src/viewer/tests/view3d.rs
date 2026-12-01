@@ -458,3 +458,21 @@ fn split_with_new_locked_viewer() {
     let state = h.viewer.save_state().unwrap();
     assert_eq!(state["pinned"], json!(comp));
 }
+
+/// The 3D View popup ends with the active camera layer's settings
+/// ("Camera 1 Settings...", AE), which open Camera Settings for it.
+#[test]
+fn the_3d_view_popup_opens_the_active_cameras_settings() {
+    let mut h = H::new();
+    let camera = h.layer("camera");
+    h.frame(Vec::new(), Modifiers::NONE);
+    let name = h.name(&camera);
+    let field = h.labeled("Active Camera").expect("the 3D View popup");
+    h.move_to(field, Modifiers::NONE, Vec::new());
+    h.pointer_button(field, true, Modifiers::NONE);
+    h.pointer_button(field, false, Modifiers::NONE);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.choose(&format!("{name} Settings..."));
+    let open = crate::dialogs::shared(&h.resources).lock().open.is_some();
+    assert!(open, "Camera Settings for {name}");
+}
