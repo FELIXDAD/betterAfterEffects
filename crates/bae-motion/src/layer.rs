@@ -521,7 +521,7 @@ impl Command for CreateMesh {
     type Output = LayerOutput;
     const ID: &'static str = "layer.create_mesh";
     const TITLE: &'static str = "New 3D Shape";
-    const DESCRIPTION: &'static str = "AE 26 Layer > New > 3D Shape: a parametric mesh layer (cube, sphere, plane, torus, cone or cylinder) at the comp centre with AE's default Mesh Options (mesh:width, mesh:radius … attributes).";
+    const DESCRIPTION: &'static str = "AE 26 Layer > New > 3D Shape: a parametric mesh layer (cube, sphere, plane, torus, cone or cylinder) at the comp centre with AE's default Mesh Options (mesh:width, mesh:radius … attributes); the comp switches to the Advanced 3D renderer, as in AE.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayerOutput, CommandError> {
         let Some((shape, base)) = MESH_SHAPES.iter().find(|(s, _)| *s == p.shape) else {
@@ -547,6 +547,16 @@ impl Command for CreateMesh {
             "mesh:shape",
             Value::Enum((*shape).to_owned()),
         )?;
+        // AE switches the comp to the Advanced 3D renderer: only it draws
+        // 3D shapes.
+        let advanced = tx
+            .stage()
+            .prim(&p.comp)
+            .and_then(|v| query::static_value(&v, "renderer"))
+            .is_some_and(|v| v.as_str() == Some("advanced_3d"));
+        if !advanced {
+            set(tx, &p.comp, "renderer", Value::Enum("advanced_3d".into()))?;
+        }
         Ok(out)
     }
 }

@@ -4778,4 +4778,16 @@ fn new_3d_shapes_are_parametric_mesh_layers() {
         panic!("{content:?}");
     };
     assert_eq!((m.shape.as_str(), m.width, m.depth), ("cube", 200.0, 200.0));
+    // AE switches the comp to the Advanced 3D renderer.
+    let renderer = query::static_value(&h.stage.prim(&comp).unwrap(), "renderer");
+    assert_eq!(renderer, Some(Value::Enum("advanced_3d".into())));
+    // The viewer picks and frames it by its front: 200 × 200 around its origin.
+    let l = ec.layers.iter().find(|l| l.path == *cube).unwrap();
+    assert_eq!(
+        crate::render::layer_bounds(l),
+        Some((
+            bae_anim::glam::DVec2::splat(-100.0),
+            bae_anim::glam::DVec2::splat(100.0)
+        ))
+    );
 }
