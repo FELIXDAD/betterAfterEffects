@@ -189,8 +189,7 @@ function hslToRgb(c) {
   return [hue(p, q, h + 1 / 3), hue(p, q, h), hue(p, q, h - 1 / 3), a];
 }
 function hexToRgb(hex) {
-  hex = String(hex).replace(/^#/, "");
-  if (hex.length === 3) hex = hex.replace(/(.)/g, "$1$1");
+  hex = String(__val(hex)).replace(/^(#|0x)/i, "");
   var n = parseInt(hex.slice(0, 6), 16);
   var a = hex.length >= 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, a];
@@ -370,7 +369,17 @@ function __call(fn, c, l, prim, attr, t, seed) {
   try {
     var r = fn(c, l, prim, attr, t);
     // A Source Text expression may end with a text style (AE 17.0+).
-    if (r instanceof TextStyle) return { __style: true, changes: r.__edits };
+    if (r instanceof TextStyle) {
+      var f = r.__f, edits = r.__edits;
+      // Another layer's style (`thisComp.layer("A").text.sourceText.style`)
+      // replaces this text's, then its set… calls apply (AE).
+      if (f && f.__src && (f.__src[0] !== c || f.__src[1] !== l)) {
+        var all = {start: 0};
+        for (var k in f) if (k !== "__src" && k !== "lineOrientation" && k !== "justification") all[k] = f[k];
+        edits = [{lineOrientation: f.lineOrientation}, {justification: f.justification}, all].concat(edits);
+      }
+      return { __style: true, changes: edits };
+    }
     return __val(r);
   } finally {
     __now = saveNow; __env_c = saveC; __rng = saveRng; __rngBase = saveBase; __offset = saveOffset; __timeless = saveTl;
@@ -625,10 +634,14 @@ Property.prototype.createPath = function (points, inTangents, outTangents, isClo
 
 // ---- text (AE: thisLayer.text.sourceText and the 17.0+ style API) ----
 Property.prototype.getStyleAt = function (charIndex, t) {
-  return new TextStyle(__h.textStyle(this.__c, this.__l, this.__p, this.__a, t === undefined ? __now : t, charIndex || 0), {}, [], charIndex || 0);
+  var f = __h.textStyle(this.__c, this.__l, this.__p, this.__a, t === undefined ? __now : t, charIndex || 0);
+  // Where it was read: another layer's style returned from Source Text
+  // replaces the text's own.
+  f.__src = [this.__c, this.__l];
+  return new TextStyle(f, {}, [], charIndex || 0);
 };
 Property.prototype.createStyle = function () { return this.getStyleAt(0, __now); };
-Object.defineProperty(Property.prototype, "style", { get: function () { return this.getStyleAt(0, __now); } });
+Object.defineProperty(Property.prototype, "style", { get: function () { return this.getStyleAt(0, 0); } });
 
 function __TextGroup(c, l) { this.__c = c; this.__l = l; }
 __TextGroup.prototype = {
@@ -664,7 +677,7 @@ TextStyle.prototype = {
   get verticalScale() { return "verticalScale" in this.__c ? this.__c.verticalScale : 100; },
 };
 [
-  ["font", "font"], ["fontSize", "fontSize"], ["fillColor", "fillColor"], ["strokeColor", "strokeColor"],
+  ["justification", "justification"], ["font", "font"], ["fontSize", "fontSize"], ["fillColor", "fillColor"], ["strokeColor", "strokeColor"],
   ["strokeWidth", "strokeWidth"], ["tracking", "tracking"], ["leading", "leading"], ["autoLeading", "autoLeading"],
   ["lineOrientation", "lineOrientation"], ["baselineDirection", "baselineDirection"],
   ["baselineOption", "baselineOption"], ["baselineShift", "baselineShift"], ["isFauxBold", "fauxBold"], ["isFauxItalic", "fauxItalic"],
@@ -675,7 +688,7 @@ TextStyle.prototype = {
   });
 });
 [
-  ["setText", "text"], ["setFont", "font"], ["setFontSize", "fontSize"], ["setFillColor", "fillColor"],
+  ["setJustification", "justification"], ["setText", "text"], ["setFont", "font"], ["setFontSize", "fontSize"], ["setFillColor", "fillColor"],
   ["setStrokeColor", "strokeColor"], ["setStrokeWidth", "strokeWidth"], ["setTracking", "tracking"],
   ["setBaselineDirection", "baselineDirection"],
   ["setLeading", "leading"], ["setAutoLeading", "autoLeading"], ["setBaselineOption", "baselineOption"], ["setBaselineShift", "baselineShift"],
