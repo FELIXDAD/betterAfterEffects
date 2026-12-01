@@ -611,7 +611,24 @@ pub struct Session {
 #[derive(Clone, Debug, Default)]
 pub struct SharedSession(Arc<Mutex<Session>>);
 
+/// A [`SharedSession`] that does not keep the session alive: for holders the
+/// session outlives, e.g. the `script.run` command (the session owns the audio
+/// output, and the command registry would otherwise keep both after the app
+/// is gone).
+#[derive(Clone, Debug)]
+pub struct WeakSession(std::sync::Weak<Mutex<Session>>);
+
+impl WeakSession {
+    pub fn upgrade(&self) -> Option<SharedSession> {
+        self.0.upgrade().map(SharedSession)
+    }
+}
+
 impl SharedSession {
+    pub fn downgrade(&self) -> WeakSession {
+        WeakSession(Arc::downgrade(&self.0))
+    }
+
     pub fn lock(&self) -> MutexGuard<'_, Session> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }

@@ -39,6 +39,27 @@ impl bae_script::ScriptView for crate::SharedSession {
     }
 }
 
+/// The view `script.run` reads, without keeping the session (and its audio
+/// output) alive: a closed session has no selection and its playheads are 0.
+impl bae_script::ScriptView for crate::session::WeakSession {
+    fn time(&self, comp: &bae_model::PrimPath) -> bae_model::Time {
+        self.upgrade()
+            .map_or(bae_model::Time::ZERO, |s| s.time(comp))
+    }
+
+    fn set_time(&self, comp: &bae_motion::query::CompInfo, time: bae_model::Time) {
+        if let Some(s) = self.upgrade() {
+            s.set_time(comp, time);
+        }
+    }
+
+    fn selection(&self) -> bae_script::ScriptSelection {
+        self.upgrade()
+            .map(|s| bae_script::ScriptView::selection(&s))
+            .unwrap_or_default()
+    }
+}
+
 /// File ▸ Scripts ▸ Run Script File… (catalog action).
 pub const RUN_SCRIPT_FILE: &str = "motion.file.run_script_file";
 /// File ▸ Scripts ▸ Install Script File… (catalog action).

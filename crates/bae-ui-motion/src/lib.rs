@@ -173,8 +173,9 @@ impl AppModule for MotionUiModule {
             .resource::<SharedSession>()
             .expect("motion session")
             .clone();
+        // Weak: `script.run` keeps it, and the session owns the audio output.
         app.insert_resource::<std::sync::Arc<dyn bae_script::ScriptView>>(std::sync::Arc::new(
-            session.clone(),
+            session.downgrade(),
         ));
         // Space should play sound as soon as the window is up, GPU or not.
         session.start_audio();

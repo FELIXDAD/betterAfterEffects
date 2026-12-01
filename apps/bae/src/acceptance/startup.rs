@@ -915,3 +915,23 @@ fn render_queue_items_of_one_comp_stay_distinct_after_removing_one() {
     );
     assert!(duplicate_names(&h).is_empty(), "{:#?}", duplicate_names(&h));
 }
+
+/// A dropped app lets go of its session, and with it the audio output and its
+/// threads: an acceptance run builds hundreds of apps, and macOS allows 4096
+/// threads per process (the `script.run` view held the session in a cycle).
+#[test]
+fn a_dropped_app_releases_its_session() {
+    let weak = {
+        let h = gui();
+        h.state().session().downgrade()
+    };
+    // The audio worker may still be opening the device.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while weak.upgrade().is_some() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the session outlived its app"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
