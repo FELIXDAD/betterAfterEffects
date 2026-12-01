@@ -67,6 +67,7 @@ mod render_queue;
 mod render_templates;
 #[cfg(target_os = "macos")]
 mod responsiveness;
+mod script_services;
 mod settings;
 mod shape_anchor;
 mod shortcut_sweep;

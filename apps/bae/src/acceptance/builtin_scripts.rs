@@ -126,7 +126,19 @@ fn scriptui_panels_folder_opens_a_docked_script_with_live_callbacks() {
     .unwrap();
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs);
-    let mut h = gui_with(Gui::with_app(crate::assemble_modules(builder).build()));
+    let app = crate::assemble_modules(builder).build();
+    app.resource::<bae_script::ScriptWindows>()
+        .unwrap()
+        .prewarm_panels();
+    // Editing the file after the warm-up: opening the panel runs the new code
+    // (recompiled off the UI thread), not the stale bytecode.
+    std::fs::write(
+        folder.join("Count comps.jsx"),
+        include_str!("../../../../crates/bae-script/tests/compat/scriptui-panel.jsx")
+            .replace("Add numbered comp", "Add next comp"),
+    )
+    .unwrap();
+    let mut h = gui_with(Gui::with_app(app));
     let id = h
         .state()
         .menu_items()
@@ -135,9 +147,17 @@ fn scriptui_panels_folder_opens_a_docked_script_with_live_callbacks() {
         .unwrap()
         .id;
     assert!(h.state_mut().menu(&id));
-    settle(&mut h);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while h.query_by_label("Add next comp").is_none() {
+        assert!(
+            std::time::Instant::now() < until,
+            "edited panel never opened"
+        );
+        settle(&mut h);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     for _ in 0..2 {
-        let button = h.get_by_label("Add numbered comp").rect().center();
+        let button = h.get_by_label("Add next comp").rect().center();
         click_at(&mut h, button);
         settle(&mut h);
     }
