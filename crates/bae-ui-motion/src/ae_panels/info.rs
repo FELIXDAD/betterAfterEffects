@@ -23,6 +23,21 @@ pub struct Readout {
     /// The Info panel drew in this frame number (the viewer reads pixels only
     /// while someone shows them).
     pub shown_at: u64,
+    /// A command's report ("Copied 2 Expressions"), shown while the layer
+    /// selection it was made with stays.
+    pub note: Option<(Vec<PrimPath>, String)>,
+}
+
+/// AE's Info panel report of Copy Expression Only and of pasting expressions:
+/// "Copied 1 Expression", "Pasted 3 Expressions".
+pub fn expressions_note(pasted: bool, n: usize) -> String {
+    let template = match (pasted, n == 1) {
+        (false, true) => "Copied {n} Expression",
+        (false, false) => "Copied {n} Expressions",
+        (true, true) => "Pasted {n} Expression",
+        (true, false) => "Pasted {n} Expressions",
+    };
+    tr(template).replace("{n}", &n.to_string())
 }
 
 /// How colors read (the panel menu, AE's order).
@@ -118,6 +133,12 @@ fn hsb(c: [u8; 4]) -> (f64, f64, f64) {
 /// else the one selected layer (name, Duration, In / Out).
 pub fn message_lines(stage: &Stage, session: &crate::session::Session) -> Vec<String> {
     let sep = tr(", ");
+    if session.info.moved.is_none()
+        && let Some((layers, note)) = &session.info.note
+        && *layers == session.selected_layers
+    {
+        return vec![note.clone()];
+    }
     if let Some((layer, p, d)) = &session.info.moved
         && session.selected_layers.contains(layer)
     {

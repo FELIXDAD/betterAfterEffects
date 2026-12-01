@@ -43,6 +43,17 @@ pub enum FontMatch {
 /// macOS and Microsoft YaHei on Windows.
 pub const DEFAULT_LOCALE: &str = "zh-Hans";
 
+/// A [`FontSystem`] shared between threads; `None` until first used.
+pub type SharedFonts = Arc<parking_lot::Mutex<Option<FontSystem>>>;
+
+/// The process-wide system fonts, scanned once: the renderer's text provider
+/// (`render::TextProvider::shared`) and commands that lay text out without
+/// a renderer (Create Shapes from Text) share them.
+pub fn system_fonts() -> SharedFonts {
+    static FONTS: std::sync::LazyLock<SharedFonts> = std::sync::LazyLock::new(SharedFonts::default);
+    FONTS.clone()
+}
+
 /// Font database plus the reusable layout scratch space.
 ///
 /// Not thread-safe; keep one per thread or behind a lock. Creating one scans the

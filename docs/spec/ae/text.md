@@ -136,7 +136,7 @@ Conventions used in this file:
   - Selection: drag; click then Shift+click; double-click = word, triple-click = line, quadruple-click = paragraph, quintuple-click = all; Shift+←/→ extends by character, Shift+Ctrl/Cmd+←/→ by word. Double-clicking the text layer in the Timeline selects all text and activates the last type tool.
   - Formatting applies to the selection; with no text selected but layers selected, Character/Paragraph panel changes apply to whole selected layers and their selected Source Text keyframes; with nothing selected they change the default style for new text.
   - Edit > Paste inserts plain text that takes the formatting of the character at the insertion point (help text: "of the first character in the layer") — UNVERIFIED which one; when copying between AE text layers the source formatting is preserved (AE 25.x behaviour).
-  - Edit > Paste Text and Match Formatting (粘贴文本并匹配格式): pastes the characters with the destination formatting. Edit > Paste Text Formatting Only (仅粘贴文本格式): applies the copied formatting to the selected characters (or the whole layer when the layer, not text, is selected). Version: both added in AE 25.x (UNVERIFIED exact release, help page dated 2026).
+  - Edit > Paste Text and Match Formatting (粘贴文本并匹配格式, Cmd/Ctrl+Shift+B, command id 55, undo "Paste Text" / 粘贴文本): pastes the clipboard's characters at the insertion point with the destination formatting. Edit > Paste Text Formatting Only (仅粘贴文本格式, Cmd+Option+Shift+B / Ctrl+Alt+Shift+B, id 56, undo 仅粘贴文本格式): applies the copied formatting to the selected characters. Checked in AE 26.2.1: with only a text layer selected (not editing) both do nothing, even with text on the system clipboard. Version: both added in AE 25.x (UNVERIFIED exact release). BAE: the Type tool types the system clipboard's plain text; Copy / Cut in the Type tool records the formatting of the selection, which `text.paste_formatting` puts on the selected characters (a copied text layer's formatting is used when no characters were copied).
   - Moving the layer while editing: Ctrl/Cmd held shows the move pointer; dragging outside the text with the type tool moves the layer.
   - Each committed edit session is one undo step (UNVERIFIED: AE records one undo per edit session, not per keystroke).
   - Path Options can be temporarily disabled with its eye switch to make editing easier (AE-TXT-046).
@@ -1023,7 +1023,7 @@ Conventions used in this file:
 
 - **What it does:** Turns every character into its own 3D plane that can move, scale and rotate in z, X and Y.
 - **Exact semantics:**
-  - Animate > Enable Per-character 3D sets the layer's 3D switch on and `threeDPerChar = true` (switch column shows the per-character 3D icon instead of the 3D cube). It adds no animator, but every animator's Anchor Point, Position and Scale gain a z component and X/Y Rotation become available.
+  - Animate > Enable Per-character 3D sets the layer's 3D switch on and `threeDPerChar = true` (switch column shows the per-character 3D icon instead of the 3D cube). It adds no animator, but every animator's Anchor Point, Position and Scale gain a z component and X/Y Rotation become available. Checked in AE 26.2.1: the command (id 3737, undo "Toggle Per-character 3D" / 切换逐字 3D 化) toggles; the second run sets `threeDPerChar = false` and leaves `threeDLayer = true`. BAE: `text.per_character_3d`, attribute `text:per_char_3d`.
   - Turning per-character 3D off (choose the menu item again: layer stays 3D; or toggle the 3D switch: layer becomes 2D) discards all z values and X/Y rotations permanently (re-enabling does not restore them).
   - Any per-character 3D property added to a 2D text layer (pasting a Y Rotation, applying a 3D Text preset) also turns the layer 3D and enables per-character 3D (help). The single Rotation property is renamed Z Rotation (Z 轴旋转).
   - Rendering: each character behaves like an individual 3D layer inside the text layer, and the text layer behaves like a precomposition with collapsed transformations: characters intersect with other 3D layers by the standard rules for collapsed 3D precomps (help), receive lights and cast/accept shadows with the layer's Material Options (see compositing-3d-color.md, Classic 3D renderer and Collapse transformations). Fill & Stroke (layer-wide order) and Inter-Character Blending are unavailable.
@@ -1369,28 +1369,26 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
 ### AE-TXT-077 · Create Shapes from Text (从文字创建形状)
 
 - **What it does:** Converts the outlines of a text layer's characters (or the selected characters) into a new shape layer with editable paths, fills and strokes.
-- **Exact semantics:**
-  - Invocation: Layer > Create > Create Shapes from Text (图层 > 创建 > 从文字创建形状), or context menu on the layer/text. Scope: whole layer when the layer is selected; only the selected characters when text is selected in the viewer. Multiple selected text layers are converted one by one.
-  - Output layer: a new shape layer named `<text layer name> Outlines` (轮廓, UNVERIFIED zh suffix) placed at the top of the layer stack (help) — UNVERIFIED: AE 2026 places it directly above the source layer; same in/out points, parent, 3D switch, blend mode and labels copied (UNVERIFIED for label/parent).
-  - Contents: one shape group per converted character, named after the character (e.g. `T`, `e`), in text order; spaces produce no group. Each group: one `Path n` per glyph contour; if the glyph has more than one contour (e.g. "i", "e", "o"), the paths are followed by a Merge Paths operator (mode Merge, UNVERIFIED) so holes cut correctly; then Fill (and Stroke if the character has one) matching the character's colour, stroke width, line join and paint order (stroke above fill → Stroke placed before Fill in the group, UNVERIFIED). Fill rule Non-Zero (UNVERIFIED).
-  - Group transform: UNVERIFIED — each group's anchor/position is set at the character's position so per-character animation is possible (AE 2020+ behaviour); path vertices are in the shape layer's space.
-  - Geometry is the static layout at the current time including Source Text value at that time; text animators are NOT baked (UNVERIFIED), Path Options placement IS baked (UNVERIFIED).
-  - The source text layer's Video switch (eye) is turned off. Effects, masks, layer styles, and Transform keyframes/expressions are copied to the new layer.
+- **Exact semantics** (checked in AE 26.2.1 with `tools/ae/aectl`, 2026-12-01):
+  - Invocation: Layer > Create > Create Shapes from Text (图层 > 创建 > 从文字创建形状), or context menu on the layer/text. Scope: whole layer when the layer is selected; only the selected characters when text is selected in the viewer (error otherwise: "Unable to create outlines from the selected characters." / 无法从选定字符创建轮廓。). Undo step "Create Outlines" (创建轮廓). Run from a script with two layers selected, AE 26.2.1 did nothing; BAE converts every selected text layer one by one.
+  - Output layer: a new shape layer named `<text layer name> Outlines` (zh_CN `“<名称>”轮廓`, `$$$/AE/BEE/LStr/0712`) directly above the source layer, selected afterwards (the text layer is deselected). Copied from the text layer: in/out/start time, parent, 3D switch, Transform (keyframes included), masks, effects. Not copied: label (the shape layer gets the default shape label), Motion Blur switch.
+  - Contents: one shape group per drawn character, named after the character (e.g. `A`, `b`), in text order; spaces produce no group. Each group's contents: one Path item per glyph contour, each named after the character too; `Merge Paths 1` (mode Merge) only when there is more than one contour; then `Fill 1` (Non-Zero, the character's fill colour) and `Stroke 1` (colour, width, line join, miter limit 4) — Fill above Stroke when the fill is drawn over the stroke, Stroke above Fill when "stroke over fill". Group transforms stay at identity; path vertices are in the text layer's space.
+  - Geometry is the text as drawn at the current time: the Source Text value then, and the animators' state (an animator Position offset is baked into the vertices). The source text layer's Video switch (eye) is turned off.
   - Undoable as one step.
 - **Priority:** P1
 - **Owner:** bae-motion (+ bae-text, bae-vector)
-- **Notes:** Shape layer structure: shapes.md (Shape layer structure, Merge Paths). Implementation hint: reuse the cached per-glyph outlines from `bae-text` (skrifa) converted to kurbo `BezPath` → shape `Path` cubic vertices (quadratic TrueType curves elevated to cubic exactly).
+- **Notes:** BAE: `text.create_shapes` (bae-motion `text_outlines`), outlines from `bae_text::char_outlines`. Shape layer structure: shapes.md (Shape layer structure, Merge Paths).
 
 ### AE-TXT-078 · Create Masks from Text (从文字创建蒙版)
 
 - **What it does:** Converts the outlines of a text layer's characters into masks on a new solid layer.
-- **Exact semantics:**
-  - Invocation: Layer > Create > Create Masks from Text (从文字创建蒙版) or the context menu; scope as AE-TXT-077.
-  - Output: a new comp-sized solid layer named `<text layer name> Outlines` (UNVERIFIED), solid colour UNVERIFIED (AE uses the text fill colour? BAE decision: text fill colour of the first character), at the top of the layer stack, with one mask per glyph contour named after the character (UNVERIFIED naming); outer contours mode Add, inner contours (holes of compound glyphs such as "i", "e") mode Subtract (help).
-  - Masks are in the solid's layer space at the positions the glyphs occupied; the solid's Transform copies the text layer's Transform keyframes/expressions; effects, masks and layer styles are copied; the text layer's Video switch is turned off.
+- **Exact semantics** (checked in AE 26.2.1, 2026-12-01):
+  - Invocation: Layer > Create > Create Masks from Text (从文字创建蒙版) or the context menu; scope as AE-TXT-077. Undo step "Create Outlines".
+  - Output: a new white (`[1, 1, 1]`) comp-size solid named `<text layer name> Outlines`, directly above the text layer, selected afterwards, default solid label; it keeps the text layer's in/out/start time and nothing else (no parent, no 3D, default transform at the comp centre, no effects). One mask per glyph contour, named after its character, all in mode Difference (so counters cut holes), mask colours cycling like new masks.
+  - Masks are in comp space where the glyphs are drawn at the current time (text transform and parents applied; animators baked). The text layer's Video switch is turned off.
 - **Priority:** P2
 - **Owner:** bae-motion (+ bae-text)
-- **Notes:** Mask modes and data: compositing-3d-color.md (Masks). Commonly used to drive Stroke / Scribble effects from text.
+- **Notes:** BAE: `text.create_masks`. Mask modes and data: compositing-3d-color.md (Masks). Commonly used to drive Stroke / Scribble effects from text.
 
 ### AE-TXT-079 · Convert to Editable Text (转换为可编辑文本)
 
@@ -1398,6 +1396,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
 - **Exact semantics:**
   - Applies to a layer whose source is a single PSD layer containing type (imported as Composition / layers); merged PSD footage must first be decomposed (Layer > Create > Convert to Layered Comp).
   - Layer > Create > Convert to Editable Text: reads the Photoshop type engine data (text, fonts, sizes, colours, tracking, leading, paragraph settings, point/box, warp ignored UNVERIFIED) and replaces the layer by a text layer with equivalent TextDocument; the layer no longer uses the PSD footage. Layer styles are converted to editable layer styles first (as Layer > Layer Styles > Convert to Editable Styles).
+  - BAE: the PSD importer brings type layers in as their pixels (like AE) and keeps the type on the footage item (`psd:text`, `psd:text_origin`); `layer.convert_to_editable_text` turns the layer into a text layer in place (name, switches, timing, transform, masks, effects kept; undo "Convert to Text Layer" / 转换为文本图层, `$$$/AE/BEE/LStr/0711`) and moves its anchor point by the baseline origin so the text sits where the pixels were. Box text, several style runs and warped type are not read yet (those layers stay pixels).
 - **Priority:** P2
 - **Owner:** bae-media (+ bae-text, bae-motion)
 - **Notes:** Depends on PSD import (project-comp-layers.md, Import). BAE decision: parse PSD `TySh` (type tool) layer resources; unsupported features (warp, text on path in PS) produce a warning.

@@ -30,6 +30,7 @@ mod expr;
 mod reads;
 mod samples;
 pub mod schema;
+pub mod text_select;
 pub mod time;
 mod transform;
 

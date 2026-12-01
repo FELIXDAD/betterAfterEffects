@@ -390,6 +390,9 @@ pub(crate) struct CompiledPrim {
     /// Its evaluated form when nothing in it animates: every frame shares it
     /// (1000 shape layers used to rebuild every fill and path each frame).
     pub(crate) fixed: Option<EvaluatedPrim>,
+    /// An Expression Selector's Amount expression: run once per text unit
+    /// (`textIndex`, `textTotal`, `selectorValue`), not as a property.
+    pub(crate) selector_expr: Option<Box<ExprProp>>,
 }
 
 /// A comp or layer marker as expressions read it (AE's MarkerKey). Times are
@@ -542,6 +545,9 @@ pub(crate) struct CompiledLayer {
     pub(crate) text_animators: Vec<CompiledPrim>,
     /// `text_animators` evaluated, when nothing in them animates.
     pub(crate) fixed_animators: Option<Arc<[EvaluatedPrim]>>,
+    /// Some animator has a Wiggly or Expression Selector: the animators are
+    /// finished per frame by [`finish_selectors`].
+    pub(crate) live_selectors: bool,
     pub(crate) text_path: Option<CompiledTextPath>,
     pub(crate) camera: Option<CompiledCamera>,
     pub(crate) light: Option<CompiledLight>,
@@ -710,9 +716,12 @@ fn comp_deps(comp: &PrimPath, layers: &[CompiledLayer]) -> Vec<PrimPath> {
 fn expression_flags(layers: &[CompiledLayer]) -> (bool, bool) {
     let any = layers.iter().any(CompiledLayer::has_expressions);
     let js = any
-        && layers
-            .iter()
-            .any(|l| l.expr_props().iter().any(|e| e.fast.is_none()));
+        && layers.iter().any(|l| {
+            l.expr_props().iter().any(|e| e.fast.is_none())
+                || l.text_animators
+                    .iter()
+                    .any(CompiledPrim::has_selector_expressions)
+        });
     (any, js)
 }
 
@@ -1083,10 +1092,11 @@ fn compile_layer(
                 .and_then(|s| Prop::from_spec(&s, ty, v.path(), l::TEXT_SOURCE))
         })
         .flatten();
-    let text_animators: Vec<CompiledPrim> = child_prims(l::ANIMATORS)
+    let mut text_animators: Vec<CompiledPrim> = child_prims(l::ANIMATORS)
         .into_iter()
         .filter_map(|cp| compile_generic(stage, &cp, 0))
         .collect();
+    let live_selectors = prepare_selectors(&mut text_animators);
     let text_path = (kind == LayerKind::Text)
         .then(|| setting_ref(v, l::TEXT_PATH))
         .flatten()
@@ -1134,6 +1144,7 @@ fn compile_layer(
         text,
         fixed_animators: fixed_list(&text_animators),
         text_animators,
+        live_selectors,
         text_path,
         camera,
         options,
@@ -1235,6 +1246,7 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
         attrs,
         children,
         fixed: None,
+        selector_expr: None,
     };
     prim.fixed = prim.fixed_form();
     Some(prim)
@@ -1250,6 +1262,111 @@ pub(crate) fn sample_prims(
         Some(f) => f.clone(),
         None => prims.iter().map(|p| sample_generic(p, cx)).collect(),
     }
+}
+
+/// Marks the animators with Wiggly or Expression Selectors as changing every
+/// frame and takes the Expression Selectors' Amount expressions out of their
+/// properties. Whether there are any.
+fn prepare_selectors(animators: &mut [CompiledPrim]) -> bool {
+    let mut any = false;
+    for animator in animators {
+        let mut live = false;
+        for s in &mut animator.children {
+            let kind = s.attrs.iter().find_map(|(n, p)| match (n.as_str(), p) {
+                ("selector_type", Prop::Static(Value::Enum(k))) => Some(k.clone()),
+                _ => None,
+            });
+            match kind.as_deref() {
+                Some("wiggly") => live = true,
+                Some("expression") => {
+                    live = true;
+                    if let Some(i) = s.attrs.iter().position(|(n, _)| n == "amount")
+                        && let (_, Prop::Expr(e)) = s.attrs.remove(i)
+                    {
+                        s.selector_expr = Some(e);
+                    }
+                }
+                _ => continue,
+            }
+            s.fixed = None;
+        }
+        if live {
+            animator.fixed = None;
+            any = true;
+        }
+    }
+    any
+}
+
+/// The sampled `animators` with their Wiggly Selectors' `time` (seconds) and
+/// their Expression Selectors' `values` (three per unit, in [-1, 1]): the
+/// expression run for each unit with `textIndex`, `textTotal` and
+/// `selectorValue` (the selectors above it, 0–100).
+fn finish_selectors(
+    compiled: &[CompiledPrim],
+    animators: &[EvaluatedPrim],
+    cx: &Cx<'_, '_>,
+    text: &str,
+) -> Arc<[EvaluatedPrim]> {
+    use crate::text_select as ts;
+    animators
+        .iter()
+        .zip(compiled)
+        .map(|(animator, compiled)| {
+            let mut selectors: Vec<EvaluatedPrim> = Vec::new();
+            for (s, c) in animator.children.iter().zip(&compiled.children) {
+                let mut s = s.clone();
+                match ts::selector_type(&s) {
+                    "wiggly" => {
+                        let mut attrs = (*s.attrs).clone();
+                        attrs.insert("time".into(), Value::Float(cx.ct.as_seconds()));
+                        s.attrs = Arc::new(attrs);
+                    }
+                    "expression" => {
+                        let count = ts::unit_count(text, ts::based_on(&s));
+                        let mut values = Vec::with_capacity(count * 3);
+                        for i in 0..count {
+                            // The selectors above this one, as AE hands them in.
+                            let mut v = [ts::initial(selectors.first().map_or("add", ts::mode)); 3];
+                            if selectors.is_empty() {
+                                v = [1.0; 3];
+                            }
+                            for above in &selectors {
+                                if let Some(sv) = ts::unit_value(above, i, count) {
+                                    v = ts::combine(ts::mode(above), v, sv);
+                                }
+                            }
+                            let value = match (&c.selector_expr, cx.js) {
+                                (Some(e), Some(ctx)) => crate::expr::evaluate_selector(
+                                    ctx,
+                                    cx,
+                                    e,
+                                    i,
+                                    count,
+                                    v.map(|x| x * 100.0),
+                                ),
+                                (Some(e), None) => e.base.sample(cx).as_f64().map(|a| [a; 3]),
+                                (None, _) => s.f64("amount").map(|a| [a; 3]),
+                            }
+                            .unwrap_or([100.0; 3]);
+                            values.extend(value.map(|x| (x / 100.0).clamp(-1.0, 1.0)));
+                        }
+                        let mut attrs = (*s.attrs).clone();
+                        attrs.insert("values".into(), Value::FloatList(values));
+                        s.attrs = Arc::new(attrs);
+                    }
+                    _ => {}
+                }
+                selectors.push(s);
+            }
+            EvaluatedPrim {
+                path: animator.path.clone(),
+                prim_type: animator.prim_type.clone(),
+                attrs: animator.attrs.clone(),
+                children: selectors.into(),
+            }
+        })
+        .collect()
 }
 
 /// The evaluated form of `prims` when none of them animates.
@@ -1390,6 +1507,27 @@ impl CompiledComp {
                 }
             })
             .collect();
+
+        // Wiggly and Expression Selectors: the time, and the expression's
+        // value for every text unit.
+        for (i, layer) in self.layers.iter().enumerate() {
+            if layer.live_selectors {
+                let cx = Cx {
+                    comp: comp_id,
+                    layer: i,
+                    ct: time,
+                    lt: layer.timing.layer_time(time),
+                    js,
+                };
+                let text = out[i].text.as_ref().map(|d| d.text.clone());
+                out[i].text_animators = finish_selectors(
+                    &layer.text_animators,
+                    &out[i].text_animators,
+                    &cx,
+                    text.as_deref().unwrap_or(""),
+                );
+            }
+        }
 
         // Pass 2: matrices. Cameras and lights first (orient-towards-camera needs the
         // active camera), then everything else.
@@ -2282,8 +2420,19 @@ impl CompiledPrim {
     }
 
     fn has_expressions(&self) -> bool {
-        self.attrs.iter().any(|(_, p)| p.has_expression())
+        self.selector_expr.is_some()
+            || self.attrs.iter().any(|(_, p)| p.has_expression())
             || self.children.iter().any(CompiledPrim::has_expressions)
+    }
+
+    /// An Expression Selector's Amount expression here or below (they always
+    /// run in JavaScript).
+    fn has_selector_expressions(&self) -> bool {
+        self.selector_expr.is_some()
+            || self
+                .children
+                .iter()
+                .any(CompiledPrim::has_selector_expressions)
     }
 
     /// What it evaluates to at any time, if nothing in it animates.

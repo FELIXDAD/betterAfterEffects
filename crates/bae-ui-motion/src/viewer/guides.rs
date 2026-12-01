@@ -8,6 +8,10 @@
 //! one undo step. The toggles are view options, shared by the viewers. The
 //! rulers' zero point is dragged out of the corner where they meet;
 //! double-clicking the corner puts it back on the comp's top-left.
+//!
+//! The Layer and Footage viewers have the same options (each its own, AE's
+//! per-view toggles) and guides of the item they show (the layer's source, the
+//! footage item); the View menu acts on the viewer that has focus.
 
 use bae_anim::glam::DVec2;
 use bae_model::{PrimPath, Stage, Value};
@@ -72,6 +76,60 @@ impl Default for ViewOptions {
     }
 }
 
+/// A Layer or Footage viewer's options and the item whose guides it shows
+/// (`None`: a layer without a source, no guides).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct SourceViewOptions {
+    pub options: ViewOptions,
+    pub item: Option<PrimPath>,
+}
+
+/// The options of the Layer or Footage viewer `panel`, which shows `item`.
+pub(crate) fn source_view(
+    resources: &bae_app::Resources,
+    panel: &str,
+    item: Option<&PrimPath>,
+) -> ViewOptions {
+    let session = common::session(resources);
+    let mut s = session.lock();
+    let v = s.source_views.entry(panel.to_owned()).or_default();
+    v.item = item.cloned();
+    v.options
+}
+
+/// Store the options a Layer or Footage viewer's bar changed.
+pub(crate) fn set_source_view(resources: &bae_app::Resources, panel: &str, options: ViewOptions) {
+    let session = common::session(resources);
+    session
+        .lock()
+        .source_views
+        .entry(panel.to_owned())
+        .or_default()
+        .options = options;
+}
+
+/// The focused Layer or Footage viewer the View menu acts on.
+fn focused_source(cx: &PanelContext<'_>) -> Option<String> {
+    cx.focused_panel
+        .filter(|p| matches!(p.kind(), "layer" | "footage"))
+        .map(|p| p.as_str().to_owned())
+}
+
+/// A viewer item's name and size (comp or footage item), for guide files.
+fn item_info(stage: &Stage, item: &PrimPath) -> (String, [u32; 2]) {
+    let size = |attr: &str| {
+        stage
+            .prim(item)
+            .and_then(|v| query::static_value(&v, attr))
+            .and_then(|v| v.as_f64())
+            .map_or(0, |v| v.max(0.0) as u32)
+    };
+    (
+        query::display_name_of(stage, item),
+        [size("width"), size("height")],
+    )
+}
+
 /// `(action id, English title)`; catalog ids, handled here.
 pub(crate) const ACTIONS: &[(&str, &str)] = &[
     ("motion.view.show_rulers", "Show Rulers"),
@@ -113,8 +171,8 @@ pub(crate) fn guides_json(guides: &[Guide]) -> serde_json::Value {
 }
 
 /// Guides read from an AE guide file; `positionType` 1 is a percentage of the
-/// comp's width (vertical guides) or height.
-pub(crate) fn parse_guides(text: &str, info: &CompInfo) -> Option<Vec<Guide>> {
+/// item's width (vertical guides) or height (`size`).
+pub(crate) fn parse_guides(text: &str, size: [u32; 2]) -> Option<Vec<Guide>> {
     let v: serde_json::Value = serde_json::from_str(text).ok()?;
     let list = v.get("guides").unwrap_or(&v).as_array()?;
     Some(
@@ -123,8 +181,8 @@ pub(crate) fn parse_guides(text: &str, info: &CompInfo) -> Option<Vec<Guide>> {
                 let vertical = g.get("orientationType")?.as_i64()? == 1;
                 let mut at = g.get("position")?.as_f64()?;
                 if g.get("positionType").and_then(|t| t.as_i64()) == Some(1) {
-                    let size = if vertical { info.width } else { info.height };
-                    at *= f64::from(size) / 100.0;
+                    let side = if vertical { size[0] } else { size[1] };
+                    at *= f64::from(side) / 100.0;
                 }
                 at.is_finite().then_some(Guide { vertical, at })
             })
@@ -132,26 +190,28 @@ pub(crate) fn parse_guides(text: &str, info: &CompInfo) -> Option<Vec<Guide>> {
     )
 }
 
-/// View ▸ Export Guides…: the active comp's guides to a JSON file.
-fn export_guides(cx: &PanelContext<'_>, info: &CompInfo) {
+/// View ▸ Export Guides…: the viewed item's guides to a JSON file.
+fn export_guides(cx: &PanelContext<'_>, item: &PrimPath) {
+    let (name, _) = item_info(cx.stage, item);
     let request = bae_ui::files::SaveRequest {
         title: bae_ui::tr("Export Guides").to_owned(),
         filters: vec![("JSON".to_owned(), vec!["json".to_owned()])],
         directory: None,
-        file_name: format!("{}.json", info.name),
+        file_name: format!("{name}.json"),
     };
     let Some(path) = bae_ui::files::SharedFilePicker::save(cx.resources, &request) else {
         return;
     };
-    let text = serde_json::to_string_pretty(&guides_json(&guides_of(cx.stage, &info.path)))
-        .unwrap_or_default();
+    let text =
+        serde_json::to_string_pretty(&guides_json(&guides_of(cx.stage, item))).unwrap_or_default();
     if let Err(error) = std::fs::write(&path, text) {
         tracing::warn!("could not write {}: {error}", path.display());
     }
 }
 
-/// View ▸ Import Guides…: guides from a JSON file are added to the active comp's.
-fn import_guides(cx: &mut PanelContext<'_>, info: &CompInfo) {
+/// View ▸ Import Guides…: guides from a JSON file are added to the viewed item's.
+fn import_guides(cx: &mut PanelContext<'_>, item: &PrimPath) {
+    let (_, size) = item_info(cx.stage, item);
     let request = bae_ui::files::OpenRequest {
         title: bae_ui::tr("Import Guides").to_owned(),
         filters: vec![("JSON".to_owned(), vec!["json".to_owned()])],
@@ -166,18 +226,18 @@ fn import_guides(cx: &mut PanelContext<'_>, info: &CompInfo) {
     };
     let Some(read) = std::fs::read_to_string(&path)
         .ok()
-        .and_then(|t| parse_guides(&t, info))
+        .and_then(|t| parse_guides(&t, size))
     else {
         tracing::warn!("{} is not a guide file", path.display());
         return;
     };
-    let mut guides = guides_of(cx.stage, &info.path);
+    let mut guides = guides_of(cx.stage, item);
     for g in read {
         if !guides.contains(&g) {
             guides.push(g);
         }
     }
-    set_guides(cx, &info.path, &guides);
+    set_guides(cx, item, &guides);
 }
 
 /// Toggles the option of `id`; `None` for an action that is not a toggle.
@@ -209,32 +269,50 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         return false;
     }
     let session = common::session(cx.resources);
-    if inv.id == "motion.view.import_guides" || inv.id == "motion.view.export_guides" {
-        if let Some(info) = common::active_comp(cx.stage, &session) {
-            if inv.id == "motion.view.export_guides" {
-                export_guides(cx, &info);
-            } else {
-                import_guides(cx, &info);
+    // A Layer or Footage viewer with focus: its own options and item.
+    let source = focused_source(cx);
+    let item = match &source {
+        Some(panel) => session
+            .lock()
+            .source_views
+            .get(panel)
+            .and_then(|v| v.item.clone()),
+        None => common::active_comp(cx.stage, &session).map(|i| i.path),
+    };
+    match inv.id.as_str() {
+        "motion.view.import_guides" | "motion.view.export_guides" => {
+            if let Some(item) = item {
+                if inv.id == "motion.view.export_guides" {
+                    export_guides(cx, &item);
+                } else {
+                    import_guides(cx, &item);
+                }
             }
+            return true;
         }
-        return true;
-    }
-    if inv.id == "motion.view.clear_guides" {
-        if let Some(info) = common::active_comp(cx.stage, &session) {
-            set_guides(cx, &info.path, &[]);
+        "motion.view.clear_guides" => {
+            if let Some(item) = item {
+                set_guides(cx, &item, &[]);
+            }
+            return true;
         }
-        return true;
-    }
-    if inv.id == SIMULATE_OUTPUT {
-        if let Some(sim) = inv.params["profile"]
-            .as_str()
-            .and_then(crate::display_color::SimulateOutput::from_param)
-        {
-            session.lock().view_options.simulate_output = sim;
+        SIMULATE_OUTPUT => {
+            if let Some(sim) = inv.params["profile"]
+                .as_str()
+                .and_then(crate::display_color::SimulateOutput::from_param)
+            {
+                session.lock().view_options.simulate_output = sim;
+            }
+            return true;
         }
-        return true;
+        _ => {}
     }
-    if let Some(v) = option(&mut session.lock().view_options, &inv.id) {
+    let mut s = session.lock();
+    let options = match &source {
+        Some(panel) => &mut s.source_views.entry(panel.clone()).or_default().options,
+        None => &mut s.view_options,
+    };
+    if let Some(v) = option(options, &inv.id) {
         *v = !*v;
     }
     true
@@ -316,27 +394,27 @@ pub(super) struct GuideDrag {
 
 /// One viewer's rulers and guide drags.
 #[derive(Default)]
-pub(super) struct Rulers {
+pub(crate) struct Rulers {
     drag: Option<GuideDrag>,
-    /// The rulers' zero point (comp pixels) and the comp it was set in; none:
-    /// the comp's top-left corner (AE's default).
-    pub(super) origin: Option<(PrimPath, DVec2)>,
+    /// The rulers' zero point (item pixels) and the item it was set in;
+    /// none: the item's top-left corner (AE's default).
+    pub(super) origin: Option<(Option<PrimPath>, DVec2)>,
     /// The zero point being dragged out of the rulers' corner (comp pixels).
     origin_drag: Option<DVec2>,
 }
 
 impl Rulers {
-    /// The rulers' zero point in `comp` (comp pixels).
-    pub(super) fn origin(&self, comp: &PrimPath) -> DVec2 {
+    /// The rulers' zero point in `item` (item pixels).
+    pub(crate) fn origin(&self, item: Option<&PrimPath>) -> DVec2 {
         match &self.origin {
-            Some((c, o)) if c == comp => *o,
+            Some((c, o)) if c.as_ref() == item => *o,
             _ => DVec2::ZERO,
         }
     }
 }
 
 /// The rulers' strips in `full` (top, left) and the viewer area left.
-pub(super) fn layout(full: Rect, rulers: bool) -> (Option<(Rect, Rect)>, Rect) {
+pub(crate) fn layout(full: Rect, rulers: bool) -> (Option<(Rect, Rect)>, Rect) {
     if !rulers {
         return (None, full);
     }
@@ -454,11 +532,11 @@ fn guide_line(painter: &Painter, ends: [Pos2; 2], stroke: Stroke, dashed: bool) 
 /// Rulers, guides and guide drags. Returns true while a guide is dragged (the
 /// tools leave the pointer alone).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn frame(
+pub(crate) fn frame(
     state: &mut Rulers,
     ui: &Ui,
     cx: &mut PanelContext<'_>,
-    info: &CompInfo,
+    item: Option<&PrimPath>,
     view: &View,
     area: Rect,
     rulers: Option<(Rect, Rect)>,
@@ -466,10 +544,10 @@ pub(super) fn frame(
     grab: bool,
 ) -> bool {
     let painter = ui.painter();
-    let guides = guides_of(cx.stage, &info.path);
+    let guides = item.map_or_else(Vec::new, |i| guides_of(cx.stage, i));
     let style = bae_ui::settings::GridGuides::current(cx.resources);
     let pointer = ui.input(|i| i.pointer.interact_pos().or(i.pointer.hover_pos()));
-    let origin = state.origin(&info.path);
+    let origin = state.origin(item);
     if let Some((top, left)) = rulers {
         let at = pointer.filter(|p| area.contains(*p));
         paint_ruler(painter, top, view, true, origin.x, at);
@@ -507,7 +585,7 @@ pub(super) fn frame(
         // Drag a new guide out of a ruler.
         for (strip, vertical) in [(top, false), (left, true)] {
             let resp = ui.interact(strip, ui.id().with(("ruler", vertical)), Sense::drag());
-            if resp.drag_started() && !o.lock_guides {
+            if resp.drag_started() && !o.lock_guides && item.is_some() {
                 state.drag = Some(GuideDrag {
                     index: None,
                     vertical,
@@ -610,7 +688,7 @@ pub(super) fn frame(
         }
         // Released in the viewer: the new zero point.
         if pointer.is_some_and(|p| area.contains(p)) {
-            state.origin = (zero != DVec2::ZERO).then(|| (info.path.clone(), zero));
+            state.origin = (zero != DVec2::ZERO).then(|| (item.cloned(), zero));
         }
         state.origin_drag = None;
         return true;
@@ -635,15 +713,97 @@ pub(super) fn frame(
         }),
         (None, false) => {}
     }
-    if list != guides {
+    if list != guides
+        && let Some(item) = item
+    {
         // A guide dragged out while guides are hidden shows them again.
         if list.len() > guides.len() {
-            common::session(cx.resources).lock().view_options.guides = true;
+            let session = common::session(cx.resources);
+            let mut s = session.lock();
+            match s.source_views.get_mut(cx.panel.as_str()) {
+                Some(v) => v.options.guides = true,
+                None => s.view_options.guides = true,
+            }
         }
-        set_guides(cx, &info.path, &list);
+        set_guides(cx, item, &list);
     }
     *drag = None;
     true
+}
+
+/// The grid, proportional grid and title/action safe zones over `frame` (the
+/// item's screen rect, `scale` points per item pixel), as the options ask.
+pub(crate) fn paint_overlays(
+    resources: &bae_app::Resources,
+    painter: &Painter,
+    clip: &Painter,
+    frame: Rect,
+    scale: f32,
+    opts: &ViewOptions,
+) {
+    // Preferences > Grids & Guides.
+    let guides = bae_ui::settings::GridGuides::current(resources);
+    if opts.grid {
+        guides.paint_grid(clip, frame, scale);
+    }
+    if opts.proportional {
+        paint_proportional(clip, frame, guides.proportional, guides.grid_color);
+    }
+    if opts.safe {
+        let stroke = Stroke::new(1.0, Color32::from_gray(150));
+        guides.paint_safe(painter, frame, stroke);
+        let c = frame.center();
+        painter.line_segment([c - vec2(8.0, 0.0), c + vec2(8.0, 0.0)], stroke);
+        painter.line_segment([c - vec2(0.0, 8.0), c + vec2(0.0, 8.0)], stroke);
+    }
+}
+
+/// The viewer bar's Choose Grid and Guide Options button and its menu
+/// (Alt/Option-click: Title/Action Safe); `axes`: the Composition viewer's
+/// 3D Reference Axes entry.
+pub(crate) fn options_button(ui: &mut Ui, opts: &mut ViewOptions, axes: bool) {
+    use bae_ui::a11y::Accessible as _;
+    use bae_ui::icons::{self, Icon};
+    let alt = ui.input(|i| i.modifiers.alt);
+    let on = opts.safe || opts.grid || opts.proportional || opts.rulers;
+    let alt_tip = if cfg!(target_os = "macos") {
+        "Option-click to toggle Title/Action Safe"
+    } else {
+        "Alt-click to toggle Title/Action Safe"
+    };
+    let resp = icons::button(ui, Icon::Guides, 20.0, on)
+        .labeled(
+            egui::WidgetType::Button,
+            bae_ui::tr("Choose grid and guide options"),
+        )
+        .on_hover_text(format!(
+            "{}\n{}",
+            bae_ui::tr("Choose grid and guide options"),
+            bae_ui::tr(alt_tip)
+        ));
+    if alt {
+        if resp.clicked() {
+            opts.safe = !opts.safe;
+        }
+        return;
+    }
+    common::popup_menu(&resp, &mut |ui| {
+        let mut items = vec![
+            (&mut opts.safe, "Title/Action Safe"),
+            (&mut opts.proportional, "Proportional Grid"),
+            (&mut opts.grid, "Grid"),
+            (&mut opts.guides, "Guides"),
+            (&mut opts.rulers, "Rulers"),
+        ];
+        if axes {
+            items.push((&mut opts.axes, "3D Reference Axes"));
+        }
+        for (flag, label) in items {
+            if ui.checkbox(flag, bae_ui::tr(label)).clicked() {
+                ui.close();
+            }
+        }
+    });
 }
 
 /// The proportional grid (Preferences > Grids & Guides: columns × rows).

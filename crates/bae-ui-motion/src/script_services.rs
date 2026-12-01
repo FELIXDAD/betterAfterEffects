@@ -13,6 +13,52 @@ use serde_json::{Value, json};
 type Result<T> = std::result::Result<T, String>;
 type Settings = BTreeMap<String, BTreeMap<String, String>>;
 
+/// `app.settings` limits: one value, and all sections, keys and values
+/// together. Each save rewrites the whole file on the thread that runs the
+/// script, so its size bounds that cost.
+const MAX_SETTING_BYTES: usize = 1 << 20;
+const MAX_SETTINGS_BYTES: usize = 4 << 20;
+
+fn settings_bytes(settings: &Settings) -> usize {
+    settings
+        .iter()
+        .map(|(section, keys)| {
+            section.len()
+                + keys
+                    .iter()
+                    .map(|(key, value)| key.len() + value.len())
+                    .sum::<usize>()
+        })
+        .sum()
+}
+
+/// Reads the scripts' settings file. One that cannot be read or parsed is
+/// moved aside to `<file>.corrupt` (kept for the user) and scripts start
+/// from no settings, instead of every setting call failing until someone
+/// deletes the file.
+fn load_settings(file: Option<&Path>) -> Settings {
+    let Some(file) = file else {
+        return Settings::default();
+    };
+    let error = match std::fs::read(file) {
+        Ok(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(settings) => return settings,
+            Err(e) => e.to_string(),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Settings::default(),
+        Err(e) => e.to_string(),
+    };
+    let backup = file.with_extension("json.corrupt");
+    let moved = std::fs::rename(file, &backup);
+    tracing::warn!(
+        file = %file.display(),
+        backup = %backup.display(),
+        moved = moved.is_ok(),
+        "script settings unreadable ({error}); starting with none"
+    );
+    Settings::default()
+}
+
 struct Grant {
     root: PathBuf,
     dir: Dir,
@@ -200,7 +246,7 @@ pub struct Desktop(Arc<State>);
 
 struct State {
     grant: Mutex<Option<Grant>>,
-    settings: Mutex<Result<Settings>>,
+    settings: Mutex<Settings>,
     settings_file: Option<PathBuf>,
     queue: crate::SharedRenderQueue,
     project: bae_ui::files::ProjectFile,
@@ -230,11 +276,7 @@ impl Desktop {
         project: bae_ui::files::ProjectFile,
         file: Option<PathBuf>,
     ) -> Self {
-        let settings = match file.as_deref().map(std::fs::read) {
-            Some(Ok(bytes)) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
-            Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
-            _ => Ok(Settings::default()),
-        };
+        let settings = load_settings(file.as_deref());
         Self(Arc::new(State {
             grant: Mutex::default(),
             settings: Mutex::new(settings),
@@ -264,19 +306,37 @@ impl Desktop {
             .as_str()
             .ok_or("expected settings section")?;
         let key = args["key"].as_str().ok_or("expected setting name")?;
-        let mut guard = self.0.settings.lock().unwrap();
-        let settings = guard.as_mut().map_err(|e| e.to_string())?;
+        let mut settings = self.0.settings.lock().unwrap();
         if op == "setting" {
             return Ok(json!(settings.get(section).and_then(|s| s.get(key))));
         }
+        let value = args["value"].as_str().ok_or("expected setting text")?;
+        if settings
+            .get(section)
+            .and_then(|s| s.get(key))
+            .map(String::as_str)
+            == Some(value)
+        {
+            return Ok(Value::Null);
+        }
+        if value.len() > MAX_SETTING_BYTES {
+            return Err(format!(
+                "setting too large: {} KiB (at most {} KiB)",
+                value.len() >> 10,
+                MAX_SETTING_BYTES >> 10
+            ));
+        }
         let mut updated = settings.clone();
-        updated.entry(section.to_owned()).or_default().insert(
-            key.to_owned(),
-            args["value"]
-                .as_str()
-                .ok_or("expected setting text")?
-                .to_owned(),
-        );
+        updated
+            .entry(section.to_owned())
+            .or_default()
+            .insert(key.to_owned(), value.to_owned());
+        if settings_bytes(&updated) > MAX_SETTINGS_BYTES {
+            return Err(format!(
+                "script settings full: at most {} MiB in all",
+                MAX_SETTINGS_BYTES >> 20
+            ));
+        }
         if let Some(file) = &self.0.settings_file {
             bae_platform::settings::write_atomic(
                 file,
@@ -445,5 +505,62 @@ mod tests {
         std::fs::create_dir(granted.join("shot_0001")).unwrap();
         std::os::unix::fs::symlink(&secret, granted.join("shot_0001/a.png")).unwrap();
         assert!(grant.siblings_stay_inside(frames).is_err());
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    fn desktop(file: &Path) -> Desktop {
+        Desktop::new(
+            crate::SharedRenderQueue::default(),
+            bae_ui::files::ProjectFile::default(),
+            Some(file.to_owned()),
+        )
+    }
+
+    fn get(d: &Desktop, key: &str) -> Value {
+        d.setting("setting", &json!({"section": "s", "key": key}))
+            .unwrap()
+    }
+
+    fn save(d: &Desktop, key: &str, value: &str) -> Result<Value> {
+        d.setting(
+            "saveSetting",
+            &json!({"section": "s", "key": key, "value": value}),
+        )
+    }
+
+    #[test]
+    fn a_corrupt_settings_file_is_moved_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("jsx-settings.json");
+        std::fs::write(&file, b"{not json").unwrap();
+        let d = desktop(&file);
+        assert_eq!(get(&d, "k"), Value::Null);
+        assert!(dir.path().join("jsx-settings.json.corrupt").exists());
+        save(&d, "k", "v").unwrap();
+        assert_eq!(get(&desktop(&file), "k"), json!("v"));
+    }
+
+    #[test]
+    fn settings_are_bounded_and_unchanged_values_are_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("jsx-settings.json");
+        let d = desktop(&file);
+        save(&d, "k", "v").unwrap();
+        std::fs::remove_file(&file).unwrap();
+        save(&d, "k", "v").unwrap();
+        assert!(!file.exists(), "the same value is not written again");
+        let over = "x".repeat(MAX_SETTING_BYTES + 1);
+        assert!(save(&d, "big", &over).unwrap_err().contains("too large"));
+        let chunk = "x".repeat(MAX_SETTING_BYTES);
+        for i in 0..3 {
+            save(&d, &format!("c{i}"), &chunk).unwrap();
+        }
+        assert!(save(&d, "c3", &chunk).unwrap_err().contains("full"));
+        assert_eq!(get(&d, "k"), json!("v"));
+        assert_eq!(get(&d, "c3"), Value::Null);
     }
 }

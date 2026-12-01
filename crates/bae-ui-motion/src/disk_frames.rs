@@ -672,6 +672,12 @@ impl DiskFrames {
     pub(crate) fn reads(&self) -> u32 {
         self.state.lock().unwrap().speed.samples
     }
+    /// How many frames the index lists, so that a viewer would read them.
+    /// A save writes its file first and lists it after (0 meanwhile).
+    pub(crate) fn stored(&self) -> usize {
+        let state = self.state.lock().unwrap();
+        state.index.as_ref().map_or(0, |index| index.files.len())
+    }
 }
 
 #[cfg(test)]

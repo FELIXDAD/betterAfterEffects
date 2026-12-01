@@ -34,7 +34,8 @@ impl Requests {
     pub fn finish(&self, id: u64, result: Result<Value>) {
         self.0.lock().unwrap().insert(id, Phase::Ready(result));
     }
-    pub(crate) fn draw(&self, cx: &mut PanelContext<'_>, w: &ScriptWindow) {
+    /// Moves `w`'s request on; returns whether it still waits for a render.
+    pub(crate) fn draw(&self, cx: &mut PanelContext<'_>, w: &ScriptWindow) -> bool {
         use std::collections::btree_map::Entry;
         let mut pending = self.0.lock().unwrap();
         match pending.entry(w.id) {
@@ -77,6 +78,7 @@ impl Requests {
             }
             _ => {}
         }
+        matches!(pending.get(&w.id), Some(Phase::Rendering(_)))
     }
 }
 

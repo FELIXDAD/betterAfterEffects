@@ -66,6 +66,7 @@ fn background_analysis_follows_motion_inside_a_precomp() {
             .unwrap()
         {
             super::worker::Update::Frame(f) => frames.push(f),
+            super::worker::Update::Mask(..) => unreachable!(),
             super::worker::Update::End(result) => {
                 result.unwrap();
                 break;
@@ -101,6 +102,124 @@ fn background_analysis_follows_motion_inside_a_precomp() {
         3
     );
 }
+/// Track Mask: a mask around a dot moving 3 px a frame inside a precomp
+/// follows it, a key per frame from the start frame on.
+#[test]
+fn mask_tracking_follows_the_image_inside_the_mask() {
+    use bae_model::{AuthorId, BezierPath, CommandRegistry, FrameRate, PrimPath, Time, Value};
+    use bae_ui::{PanelContext, PanelId, PanelRequests};
+    use serde_json::json;
+    use std::sync::Arc;
+    let Some(gpu) = shared_context() else {
+        return;
+    };
+    let mut scene = bae_render::fixture::SceneBuilder::new();
+    let fps = FrameRate::FPS_30;
+    let dt = fps.frame_duration();
+    let nested = scene.comp("source", 96, 64, fps, Time::ONE_SECOND).unwrap();
+    let dot = scene
+        .solid_layer(&nested, "dot", [1., 1., 1., 1.], [10, 10], [40., 30.])
+        .unwrap();
+    for n in 0..4 {
+        scene
+            .key(
+                &dot,
+                "transform:position",
+                Time(dt.0 * n),
+                Value::Vec3([40. + 3. * n as f64, 30., 0.]),
+            )
+            .unwrap();
+    }
+    let comp = scene.comp("main", 96, 64, fps, Time::ONE_SECOND).unwrap();
+    let plate = scene
+        .layer(&comp, "plate", "pre_comp", Some(&nested))
+        .unwrap();
+    scene
+        .set(&plate, "out_point", Value::Time(Time(4 * dt.0)))
+        .unwrap();
+    let mut stage = scene.into_stage();
+    let mut registry = CommandRegistry::with_builtins();
+    bae_motion::register_commands(&mut registry);
+    let author = AuthorId::new("user:tracker").unwrap();
+    let mask = registry
+        .execute(
+            &mut stage,
+            &author,
+            "mask.create",
+            json!({"layer": plate, "kind": "rect", "position": [40.0, 30.0], "size": [24.0, 24.0]}),
+        )
+        .unwrap()
+        .output["mask"]
+        .clone();
+    let mask: PrimPath = serde_json::from_value(mask).unwrap();
+    let Some(Value::Bezier(start)) =
+        bae_motion::query::sample_attr(&stage, &mask, "path", Time::ZERO)
+    else {
+        panic!("mask path");
+    };
+    let cache = Arc::new(super::gpu::TrackingGpu::default());
+    cache.run(&gpu).unwrap();
+    let mut resources = bae_app::Resources::new();
+    resources.insert(gpu);
+    resources.insert(cache);
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("tracker");
+    let cx = PanelContext::new(&id, "Tracker", &stage, &author, &resources, &mut requests);
+    let job = super::worker::launch(
+        &cx,
+        &egui::Context::default(),
+        &mask,
+        super::worker::Mode::Mask {
+            masks: vec![(mask.clone(), start.clone())],
+            method: super::worker::mask::MaskMethod::Position,
+            start: Time::ZERO,
+            step: 1,
+            single: false,
+        },
+    )
+    .unwrap();
+    let mut frames: Vec<(Time, Vec<(PrimPath, BezierPath)>)> = Vec::new();
+    loop {
+        match job
+            .updates
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .unwrap()
+        {
+            super::worker::Update::Mask(t, paths) => frames.push((t, paths)),
+            super::worker::Update::Frame(_) => unreachable!(),
+            super::worker::Update::End(result) => {
+                result.unwrap();
+                break;
+            }
+        }
+    }
+    assert_eq!(frames.len(), 4);
+    for (i, (t, paths)) in frames.iter().enumerate() {
+        assert_eq!(*t, Time(i as i64 * dt.0));
+        let dx = paths[0].1.vertices[0][0] - start.vertices[0][0];
+        let dy = paths[0].1.vertices[0][1] - start.vertices[0][1];
+        assert!(
+            (dx - 3. * i as f64).abs() < 0.5 && dy.abs() < 0.5,
+            "frame {i}: {dx}, {dy}"
+        );
+    }
+    // The paths key the Mask Path in one step.
+    let edits = super::mask_keys(&stage, &frames);
+    registry
+        .execute(
+            &mut stage,
+            &author,
+            "attr.set_many",
+            json!({"auto_key": true, "edits": edits}),
+        )
+        .unwrap();
+    let keys = bae_motion::query::attr_spec(&stage, &mask, "path")
+        .unwrap()
+        .keyframes
+        .len();
+    assert_eq!(keys, 4);
+}
+
 use bae_gpu::{testing::shared_context, transfer::create_texture_with_data, wgpu};
 #[test]
 fn gpu_finds_translated_feature_in_all_channels() {
@@ -248,6 +367,7 @@ fn warp_analysis_records_pan_and_reuses_it_after_a_smoothing_edit() {
             .unwrap()
         {
             super::worker::Update::Frame(frame) => frames.push(frame),
+            super::worker::Update::Mask(..) => unreachable!(),
             super::worker::Update::End(result) => {
                 result.unwrap();
                 break;

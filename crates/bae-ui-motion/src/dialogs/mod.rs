@@ -5,6 +5,7 @@
 //! settings) live in the [`SharedDialogs`] app resource. A dialog only collects
 //! values; OK runs one `bae-motion` command (one undo step), Cancel runs none.
 
+pub(crate) mod ae_import;
 mod camera_settings;
 mod comp_from_selection;
 mod comp_settings;
@@ -84,6 +85,8 @@ pub enum Dialog {
     OutputModule(Box<render_output::OutputModule>),
     /// File ▸ New Comp from Selection….
     CompFromSelection(Box<comp_from_selection::CompFromSelection>),
+    /// File ▸ Import ▸ AE Project: what came over and what did not.
+    AeImportReport(Box<bae_interop_ae::ImportReport>),
     /// An alert: a message and OK (import errors …).
     Alert {
         title: String,
@@ -128,6 +131,8 @@ pub struct Dialogs {
     pub light: LightSettingsMemory,
     /// Pre-compose options.
     pub precompose: PrecomposeMemory,
+    /// File ▸ Import ▸ AE Project: the report being worked out.
+    pub(crate) ae_report: Option<ae_import::Pending>,
 }
 
 /// The dialogs as an app resource (inserted by [`crate::MotionUiModule`]).
@@ -594,6 +599,7 @@ impl bae_ui::DialogHost for MotionDialogs {
                 .take()
                 .or_else(|| d.frame_checks.next_notice())
                 .or_else(|| project_fonts::warning(&mut d.pending_fonts))
+                .or_else(|| ae_import::ready(&mut d.ae_report))
                 .or_else(|| {
                     d.photoshop_queue
                         .pop_front()
@@ -624,6 +630,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::OutputModule(d) => d.ui(ctx, cx),
             Dialog::CompFromSelection(d) => d.ui(ctx, cx, &session),
             Dialog::Alert { title, message } => alert_ui(ctx, title, message),
+            Dialog::AeImportReport(r) => ae_import::ui(ctx, r),
             Dialog::MissingFonts(message) => alert_ui(ctx, bae_ui::tr("Resolve Fonts"), message),
             Dialog::ViewOptions(v) => crate::viewer::view_options::view_options_ui(ctx, cx, v),
             Dialog::BackgroundColor(c) => {
@@ -648,4 +655,5 @@ pub(crate) use zh::ZH;
 pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
     bae_ui::i18n::register(photoshop::ZH);
+    bae_ui::i18n::register(ae_import::ZH);
 }

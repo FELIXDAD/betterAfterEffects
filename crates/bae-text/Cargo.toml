@@ -12,7 +12,7 @@ publish.workspace = true
 default = []
 # GPU drawing: Vello glyph encoding and the text layer source for bae-render.
 # Layout, fonts and bounds work without it.
-render = ["bae-vector/render", "dep:vello", "dep:vello_cpu", "dep:bae-render", "dep:bae-gpu", "dep:parking_lot"]
+render = ["bae-vector/render", "dep:vello", "dep:vello_cpu", "dep:bae-render", "dep:bae-gpu"]
 
 [dependencies]
 bae-model.workspace = true
@@ -22,13 +22,13 @@ fontique.workspace = true
 icu_properties = { version = "2.3", default-features = false, features = ["compiled_data"] }
 icu_segmenter = { version = "2.3", default-features = false, features = ["compiled_data"] }
 kurbo.workspace = true
+parking_lot.workspace = true
 parley.workspace = true
 rustc-hash.workspace = true
 skrifa.workspace = true
 
 bae-gpu = { workspace = true, optional = true }
 bae-render = { workspace = true, optional = true }
-parking_lot = { workspace = true, optional = true }
 vello = { workspace = true, optional = true }
 vello_cpu = { workspace = true, optional = true }
 

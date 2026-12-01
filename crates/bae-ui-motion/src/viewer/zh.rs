@@ -64,6 +64,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Active Camera (@0)", "活动摄像机 (@0)"),
     ("Reset @0", "重置 @0"),
     ("Reset @0 Camera", "重置 @0 摄像机"),
+    // The 3D View popup's settings line (AE: CompItemButtonBar/ViewPopup).
+    ("@0 Settings...", "@0 设置..."),
+    ("@0 Camera Settings...", "@0 摄像机设置..."),
     (
         "Preview Time (Click to change Current Time)",
         "预览时间（单击可更改当前时间）",

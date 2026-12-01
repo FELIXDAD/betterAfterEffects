@@ -60,6 +60,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("\u{394}:", "\u{25b3}:"),
     ("Duration: {d}", "持续时间: {d}"),
     ("In: {in}, Out: {out}", "入: {in}，出: {out}"),
+    // Edit ▸ Copy Expression Only, Paste ($$$/AE/EGG/LStr/2272, 2273, 2438, 2439).
+    ("Copied {n} Expression", "已复制 {n} 个表达式"),
+    ("Copied {n} Expressions", "已复制 {n} 个表达式"),
+    ("Pasted {n} Expression", "已粘贴 {n} 个表达式"),
+    ("Pasted {n} Expressions", "已粘贴 {n} 个表达式"),
     // Align ($$$/AE/Plugin/Align/*).
     ("Align Layers to:", "将图层对齐到:"),
     ("Selection", "选区"),

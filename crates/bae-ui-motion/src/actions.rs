@@ -79,6 +79,8 @@ pub mod ids {
     /// File > Import > Solid... / Placeholder...: a new solid or placeholder item.
     pub const IMPORT_SOLID: &str = "motion.file.import_solid";
     pub const IMPORT_PLACEHOLDER: &str = "motion.file.import_placeholder";
+    /// File ▸ Import ▸ AE Project (via Export Script)… (BAE).
+    pub const IMPORT_AE_PROJECT: &str = "motion.file.import_ae_project";
     /// File ▸ Replace Footage ▸ Solid… / Placeholder…: a new solid or
     /// placeholder takes the selected footage item's place.
     pub const REPLACE_WITH_SOLID: &str = "motion.file.replace_footage_solid";
@@ -86,6 +88,7 @@ pub mod ids {
     /// File ▸ Set Proxy ▸ File… (Cmd/Ctrl+Alt+P) / None: the selected footage
     /// items' or comps' proxy.
     pub const SET_PROXY_FILE: &str = "motion.file.set_proxy_file";
+    pub const EXPORT_AE_SCRIPT: &str = "motion.file.export_ae_script";
     pub const SET_PROXY_NONE: &str = "motion.file.set_proxy_none";
     pub const CREATE_PROXY_STILL: &str = "motion.file.create_proxy_still";
     pub const CREATE_PROXY_MOVIE: &str = "motion.file.create_proxy_movie";
@@ -120,6 +123,23 @@ pub mod ids {
     pub const REVEAL_EXPRESSION_ERRORS: &str = "motion.layer.reveal_expression_errors";
     /// Animation > Keyframe Assistant > Convert Expression to Keyframes.
     pub const CONVERT_EXPRESSION: &str = "motion.anim.convert_expression_to_keyframes";
+    /// Animation > Set Keyframe (AE: "Add “Position” Keyframe" / "Remove …"):
+    /// a keyframe at the current time on the selected properties, or, when
+    /// all of them have one there, removes those.
+    pub const SET_KEYFRAME: &str = "motion.anim.set_keyframe";
+    /// Edit > Copy Expression Only: the selected properties' expressions (the
+    /// selected layers' when no property is selected).
+    pub const COPY_EXPRESSION_ONLY: &str = "motion.edit.copy_expression_only";
+    /// Edit > Copy with Property Links (AE Cmd/Ctrl+Alt+C) / Copy with Relative
+    /// Property Links: what Paste makes is linked to the original by
+    /// expressions (`comp("Comp 1").layer("A")…` / `thisComp.layer("A")…`).
+    pub const COPY_WITH_LINKS: &str = "motion.edit.copy_with_property_links";
+    pub const COPY_WITH_RELATIVE_LINKS: &str = "motion.edit.copy_with_relative_property_links";
+    /// Edit > Lift Work Area / Extract Work Area: the work area's part of the
+    /// selected layers (all unlocked layers when none is selected) goes; Extract
+    /// closes the gap.
+    pub const LIFT_WORK_AREA: &str = "motion.edit.lift_work_area";
+    pub const EXTRACT_WORK_AREA: &str = "motion.edit.extract_work_area";
     /// Animation > Keyframe Assistant > Exponential Scale (two Scale keys).
     pub const EXPONENTIAL_SCALE: &str = "motion.anim.exponential_scale";
     /// Animation > Keyframe Assistant > Sequence Layers… (its dialog).
@@ -140,6 +160,12 @@ pub mod ids {
     pub const WARP_STABILIZER: &str = "motion.anim.warp_stabilizer_vfx";
     pub const TRACK_CAMERA: &str = "motion.anim.track_camera";
     pub const TRACK_MOTION: &str = "motion.anim.track_motion";
+    /// Animation > Track this Property: a track whose motion target is the
+    /// selected property (its motion source asked for first).
+    pub const TRACK_THIS_PROPERTY: &str = "motion.anim.track_this_property";
+    /// Animation > Track Mask: the Tracker panel's mask tracking for the
+    /// selected masks.
+    pub const TRACK_MASK: &str = "motion.anim.track_mask";
     /// Animation > Add Text Selector > Range: to the last animator.
     pub const ADD_TEXT_SELECTOR: &str = "motion.anim.add_text_selector";
     pub const REMOVE_ALL_TEXT_ANIMATORS: &str = "motion.anim.remove_all_text_animators";
@@ -287,6 +313,10 @@ pub mod ids {
     /// Camera.
     pub const ORBIT_NULL: &str = "motion.layer.create_orbit_null";
     pub const CONTROL_LIGHT: &str = "motion.layer.control_light_with_camera";
+    /// Layer ▸ Camera ▸ Create Cameras from 3D Model, Layer ▸ Light ▸ Create
+    /// Lights from 3D Model.
+    pub const MODEL_CAMERAS: &str = "motion.layer.create_cameras_from_3d_model";
+    pub const MODEL_LIGHTS: &str = "motion.layer.create_lights_from_3d_model";
     /// Help ▸ Enable Logging (a toggle: debug-level lines in the session log)
     /// and Reveal Logging File.
     pub const ENABLE_LOGGING: &str = "motion.help.enable_logging";
@@ -402,6 +432,33 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::DISABLE_EXPRESSIONS, "Disable Expressions"),
     (ids::REVEAL_EXPRESSION_ERRORS, "Reveal Expression Errors"),
     (ids::CONVERT_EXPRESSION, "Convert Expression to Keyframes"),
+    (ids::SET_KEYFRAME, "Set Keyframe"),
+    (
+        "motion.anim.null_controllers_for_path_points",
+        "Null Controllers for Path Points",
+    ),
+    (
+        "motion.anim.nulls_following_path_points",
+        "Nulls Following Path Points",
+    ),
+    (
+        "motion.anim.null_tracing_along_path",
+        "Null Tracing Along Path",
+    ),
+    (
+        crate::path_nulls::POSITIONAL,
+        "Null Controllers for Positional Points",
+    ),
+    (ids::TRACK_THIS_PROPERTY, "Track this Property"),
+    (ids::TRACK_MASK, "Track Mask"),
+    (ids::LIFT_WORK_AREA, "Lift Work Area"),
+    (ids::EXTRACT_WORK_AREA, "Extract Work Area"),
+    (ids::COPY_EXPRESSION_ONLY, "Copy Expression Only"),
+    (ids::COPY_WITH_LINKS, "Copy with Property Links"),
+    (
+        ids::COPY_WITH_RELATIVE_LINKS,
+        "Copy with Relative Property Links",
+    ),
     (ids::EXPONENTIAL_SCALE, "Exponential Scale"),
     (ids::SEQUENCE_LAYERS, "Sequence Layers..."),
     (ids::PLAY, "Play/Stop"),
@@ -446,6 +503,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::IMPORT_FILE, "Import File"),
     (ids::IMPORT_SOLID, "Solid..."),
     (ids::IMPORT_PLACEHOLDER, "Placeholder..."),
+    (ids::IMPORT_AE_PROJECT, "AE Project (via Export Script)..."),
     (ids::REPLACE_WITH_SOLID, "Replace Footage: Solid..."),
     (
         ids::REPLACE_WITH_PLACEHOLDER,
@@ -453,6 +511,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ),
     (ids::SET_PROXY_FILE, "Set Proxy: File..."),
     (ids::SET_PROXY_NONE, "Set Proxy: None"),
+    (ids::EXPORT_AE_SCRIPT, "AE Script (.jsx)..."),
     (ids::CREATE_PROXY_STILL, "Create Proxy: Still..."),
     (ids::CREATE_PROXY_MOVIE, "Create Proxy: Movie..."),
     (ids::NEW_COMP_FROM_SELECTION, "New Comp from Selection..."),
@@ -563,6 +622,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::SET_FOCUS_TO_LAYER, "Set Focus Distance to Layer"),
     (ids::ORBIT_NULL, "Create Orbit Null"),
     (ids::CONTROL_LIGHT, "Control Light with Camera"),
+    (ids::MODEL_CAMERAS, "Create Cameras from 3D Model"),
+    (ids::MODEL_LIGHTS, "Create Lights from 3D Model"),
     (ids::ENABLE_LOGGING, "Enable Logging"),
     (ids::REMOVE_UNUSED, "Remove Unused Footage"),
     (ids::FIND_MISSING_FOOTAGE, "Find Missing Footage"),
@@ -1122,6 +1183,34 @@ pub(crate) fn layer_settings_target(
 /// Selected layers, or the layers of the selected keyframes.
 /// The layers an action applies to: the selected ones (or those of the
 /// selected keys), never locked ones (AE: menu commands do not act on them).
+/// What Animation ▸ Set Keyframe does at comp time `now`: `(true, props)`
+/// removes the keyframes there (every selected property has one), `(false,
+/// props)` adds them to these. Only animatable properties of unlocked layers.
+pub(crate) fn set_keyframe_targets(
+    stage: &bae_model::Stage,
+    props: &[(PrimPath, String)],
+    now: Time,
+) -> (bool, Vec<(PrimPath, String)>) {
+    let props: Vec<(PrimPath, String)> = props
+        .iter()
+        .filter(|(p, a)| {
+            query::locked_layer_of(stage, p).is_none()
+                && stage
+                    .prim(p)
+                    .is_some_and(|v| bae_model::schema::is_animatable(v.prim_type(), a))
+        })
+        .cloned()
+        .collect();
+    let has_key = |(p, a): &(PrimPath, String)| {
+        query::attr_spec(stage, p, a)
+            .is_some_and(|s| s.keyframes.contains_key(&query::to_key_time(stage, p, now)))
+    };
+    if !props.is_empty() && props.iter().all(has_key) {
+        return (true, props);
+    }
+    (false, props.into_iter().filter(|p| !has_key(p)).collect())
+}
+
 fn target_layers(stage: &bae_model::Stage, s: &crate::session::Session) -> Vec<PrimPath> {
     let mut out: Vec<PrimPath> = if !s.selected_layers.is_empty() {
         s.selected_layers.clone()
@@ -1527,6 +1616,150 @@ pub(crate) fn rig_targets(
         .collect()
 }
 
+/// The selected 3D model layers (glTF / GLB / OBJ) and their model, when
+/// it has loaded.
+pub(crate) fn model_layers(
+    stage: &bae_model::Stage,
+    session: &SharedSession,
+) -> Vec<(PrimPath, std::sync::Arc<bae_render::model::Model>)> {
+    let selected = session.lock().selected_layers.clone();
+    selected
+        .into_iter()
+        .filter_map(|l| {
+            let source = stage.prim(&l)?.value("source")?.as_prim_ref().cloned()?;
+            let view = stage.prim(&source)?;
+            if query::static_value(&view, "kind")
+                .as_ref()
+                .and_then(|k| k.as_str())
+                != Some("model")
+            {
+                return None;
+            }
+            let file = crate::import::footage_file(stage, &source)?;
+            match bae_render::model::get(&file, false) {
+                bae_render::model::State::Ready(m) => Some((l, m)),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Whether Create Cameras / Lights from 3D Model applies: a selected model
+/// layer whose file has cameras (lights).
+pub(crate) fn model_rig_enabled(
+    stage: &bae_model::Stage,
+    session: &SharedSession,
+    cameras: bool,
+) -> bool {
+    model_layers(stage, session).iter().any(|(_, m)| {
+        if cameras {
+            !m.cameras.is_empty()
+        } else {
+            !m.lights.is_empty()
+        }
+    })
+}
+
+/// AE puts a model camera's or light's point of interest this far in front
+/// of it (comp pixels, AE 26).
+const MODEL_POI_DISTANCE: f64 = 1000.0;
+
+/// Layer ▸ Camera ▸ Create Cameras from 3D Model / Layer ▸ Light ▸ Create
+/// Lights from 3D Model (AE 26, checked in AE 26.2): a camera (light) layer
+/// at the top of the comp for each glTF camera (punctual light) of the
+/// selected model layers, named after its node, where the model puts it now,
+/// its point of interest 1000 pixels in front. Cameras: zoom from the vertical
+/// field of view as AE does it (the angle across the comp's width is yfov ×
+/// aspect ratio). Lights: AE's type, color, ten times the intensity, the cone
+/// from the outer and inner angles, Inverse Square Clamped falloff, casting
+/// shadows. One undo step.
+fn model_rig(cx: &mut PanelContext<'_>, session: &SharedSession, cameras: bool) {
+    use bae_anim::glam::Vec3;
+    let stage = cx.stage;
+    let models = model_layers(stage, session);
+    let Some(comp) = models
+        .first()
+        .and_then(|(l, _)| query::owning_comp(stage, l))
+    else {
+        return;
+    };
+    let Some(info) = query::comp_info(stage, &comp) else {
+        return;
+    };
+    let now = session.lock().time(&comp);
+    let Ok(evaluated) = bae_anim::evaluate_comp(stage, &comp, now) else {
+        return;
+    };
+    let mut layers = Vec::new();
+    for (layer, model) in &models {
+        let Some(world) = evaluated.layer(layer).map(|l| l.world_matrix) else {
+            continue;
+        };
+        // A node's place and the direction it faces (−z) in the comp.
+        let place = |m: &bae_anim::glam::Mat4| {
+            let at = world.transform_point3(model.layer_point(m.transform_point3(Vec3::ZERO)));
+            let ahead = world
+                .transform_vector3(model.layer_direction(m.transform_vector3(Vec3::NEG_Z)))
+                .normalize_or(bae_anim::glam::DVec3::Z);
+            (at, at + ahead * MODEL_POI_DISTANCE)
+        };
+        if cameras {
+            for c in &model.cameras {
+                let (at, poi) = place(&c.world);
+                let mut params = json!({
+                    "comp": comp, "kind": "camera", "name": c.name, "index": 0,
+                    "position_3d": at.to_array(), "point_of_interest": poi.to_array(),
+                });
+                if let Some(yfov) = c.yfov {
+                    let across = f64::from(yfov) * f64::from(c.aspect.unwrap_or(1.0));
+                    let zoom = f64::from(info.width) / 2.0 / (across / 2.0).tan();
+                    if zoom.is_finite() && zoom > 0.0 {
+                        params["camera"] = json!({ "zoom": zoom });
+                    }
+                }
+                layers.push(params);
+            }
+        } else {
+            for light in &model.lights {
+                let (at, poi) = place(&light.world);
+                let kind = match light.kind.as_str() {
+                    "directional" => "parallel",
+                    "spot" => "spot",
+                    _ => "point",
+                };
+                let outer = f64::from(light.outer_cone);
+                let feather = if outer > 0.0 {
+                    ((outer - f64::from(light.inner_cone)) / outer * 100.0).clamp(0.0, 100.0)
+                } else {
+                    0.0
+                };
+                let [r, g, b] = light.color.map(f64::from);
+                layers.push(json!({
+                    "comp": comp, "kind": "light", "name": light.name, "index": 0,
+                    "position_3d": at.to_array(), "point_of_interest": poi.to_array(),
+                    "light": {
+                        "light_type": kind,
+                        "color": [r, g, b, 1.0],
+                        "intensity": f64::from(light.intensity) * 10.0,
+                        "cone_angle": (outer * 2.0).to_degrees().clamp(0.0, 180.0),
+                        "cone_feather": feather,
+                        "falloff": "inverse_square_clamped",
+                        "casts_shadows": true,
+                    },
+                }));
+            }
+        }
+    }
+    if layers.is_empty() {
+        return;
+    }
+    cx.invoke_with("layer.create_many", json!({ "layers": layers }));
+    session.lock().expect(Pending::NewLayers {
+        before: query::comp_layers(stage, &comp),
+        comp,
+    });
+}
+
 /// Layer ▸ Camera ▸ Create Orbit Null and Layer ▸ Light ▸ Control Light with
 /// Camera on the selected cameras or lights; the new nulls or cameras become
 /// the selection (AE).
@@ -1718,6 +1951,15 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         return true;
     }
+    if id == crate::path_nulls::POSITIONAL {
+        crate::path_nulls::positional(cx);
+        return true;
+    }
+    // Keyframe Assistant / Layer ▸ Create ▸ the Create Nulls From Paths binds.
+    if let Some((_, mode)) = crate::path_nulls::ACTIONS.iter().find(|(a, _)| *a == id) {
+        crate::path_nulls::run(cx, mode);
+        return true;
+    }
     if id == ids::CACHE_WHEN_IDLE {
         if let Some(store) = cx.resources.get::<std::sync::Arc<bae_prefs::PrefsStore>>() {
             let mut prefs = (*store.current()).clone();
@@ -1727,6 +1969,14 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 tracing::warn!(%error, "could not save idle cache setting");
             }
         }
+        return true;
+    }
+    if id == ids::TRACK_MASK {
+        crate::tracker::track_mask(cx);
+        return true;
+    }
+    if id == ids::TRACK_THIS_PROPERTY {
+        crate::tracker::track_this_property(cx);
         return true;
     }
     if id == ids::TRACK_MOTION {
@@ -1898,6 +2148,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             camera_rig(cx, session, id);
             return true;
         }
+        ids::MODEL_CAMERAS | ids::MODEL_LIGHTS => {
+            model_rig(cx, session, id == ids::MODEL_CAMERAS);
+            return true;
+        }
         ids::OPEN_LAYER | ids::OPEN_LAYER_SOURCE => {
             let layer = session.lock().selected_layers.first().cloned();
             if let Some(layer) = layer {
@@ -1983,6 +2237,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             crate::import::set_proxy_file(cx, session);
             return true;
         }
+        ids::EXPORT_AE_SCRIPT => {
+            crate::interop::export_ae_script(cx, &inv.params);
+            return true;
+        }
         ids::CREATE_PROXY_STILL | ids::CREATE_PROXY_MOVIE => {
             crate::render_queue::create_proxy(cx, session, inv.id == ids::CREATE_PROXY_STILL);
             return true;
@@ -2011,6 +2269,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::IMPORT_PLACEHOLDER => {
             crate::dialogs::import_placeholder(cx);
+            return true;
+        }
+        ids::IMPORT_AE_PROJECT => {
+            crate::dialogs::ae_import::import(cx);
             return true;
         }
         ids::REPLACE_FOOTAGE => {
@@ -2201,6 +2463,105 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             s.content_clipboard = bae_motion::copy_content(stage, &content);
             s.layer_clipboard.clear();
             s.clipboard = None;
+            s.expression_clipboard.clear();
+        }
+        ids::COPY_WITH_LINKS | ids::COPY_WITH_RELATIVE_LINKS => {
+            // Properties, else layer contents (effects, masks, shapes), else
+            // layers: Paste then makes linked properties, contents or layers.
+            let relative = id == ids::COPY_WITH_RELATIVE_LINKS;
+            let props = s.selected_props.clone();
+            if !props.is_empty() {
+                let clip = crate::expr::copy_links(stage, &props, relative);
+                if !clip.is_empty() {
+                    s.set_expression_clipboard(clip);
+                }
+            } else if !content.is_empty() {
+                let mut copied = bae_motion::copy_content(stage, &content);
+                for c in &mut copied {
+                    crate::expr::link_tree(stage, &c.path, &mut c.tree, relative);
+                }
+                s.content_clipboard = copied;
+                s.layer_clipboard.clear();
+                s.clipboard = None;
+                s.expression_clipboard.clear();
+            } else if !layers.is_empty() {
+                let mut copied = bae_motion::copy_layers(stage, &layers);
+                for c in &mut copied {
+                    crate::expr::link_tree(stage, &c.path, &mut c.tree, relative);
+                }
+                s.layer_clipboard = copied;
+                s.content_clipboard.clear();
+                s.clipboard = None;
+                s.expression_clipboard.clear();
+            }
+        }
+        ids::COPY_EXPRESSION_ONLY => {
+            let props = s.selected_props.clone();
+            let clip = crate::expr::copy_expressions(stage, &props, &s.selected_layers);
+            if !clip.is_empty() {
+                s.info.note = Some((
+                    s.selected_layers.clone(),
+                    crate::ae_panels::info::expressions_note(false, clip.len()),
+                ));
+                s.set_expression_clipboard(clip);
+            }
+        }
+        ids::LIFT_WORK_AREA | ids::EXTRACT_WORK_AREA => {
+            let extract = id == ids::EXTRACT_WORK_AREA;
+            // AE: the selected layers, else every unlocked layer.
+            let targets = if s.selected_layers.is_empty() {
+                query::comp_layers(stage, &info.path)
+                    .into_iter()
+                    .filter(|l| !query::is_locked(stage, l))
+                    .collect()
+            } else {
+                layers.clone()
+            };
+            let wa = info.work_area;
+            let touched = targets.iter().any(|l| {
+                let t = query::layer_timing(stage, l);
+                let (lo, hi) = (t.in_point.min(t.out_point), t.in_point.max(t.out_point));
+                hi > wa.start && (extract || lo < wa.end)
+            });
+            if touched {
+                let above = cx
+                    .resources
+                    .get::<std::sync::Arc<bae_prefs::PrefsStore>>()
+                    .is_none_or(|p| p.current().bool(bae_prefs::keys::SPLIT_LAYERS_ABOVE));
+                cx.invoke_with(
+                    "comp.lift_work_area",
+                    json!({"comp": info.path, "layers": targets, "extract": extract, "above": above}),
+                );
+                s.selected_keys.clear();
+                if !s.selected_layers.is_empty() {
+                    s.expect(Pending::AddedLayers {
+                        comp: info.path.clone(),
+                        before: query::comp_layers(stage, &info.path),
+                    });
+                }
+            }
+        }
+        ids::SET_KEYFRAME => {
+            let (remove, targets) = set_keyframe_targets(stage, &s.selected_props, now);
+            if remove {
+                let keys: Vec<KeyRef> = targets
+                    .iter()
+                    .map(|(p, a)| KeyRef::new(p.clone(), a, query::to_key_time(stage, p, now)))
+                    .collect();
+                cx.invoke_with("key.delete", json!({ "keys": keys }));
+            } else {
+                let edits: Vec<_> = targets
+                    .iter()
+                    .filter_map(|(p, a)| {
+                        let kt = query::to_key_time(stage, p, now);
+                        let value = query::sample_attr(stage, p, a, kt)?;
+                        Some(json!({"path": p, "attr": a, "time": kt, "value": value}))
+                    })
+                    .collect();
+                if !edits.is_empty() {
+                    cx.invoke_with("attr.set_many", json!({"auto_key": true, "edits": edits}));
+                }
+            }
         }
         ids::DUPLICATE if !content.is_empty() => {
             cx.invoke_with("content.duplicate", json!({ "prims": content }));
@@ -2704,10 +3065,18 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                     );
                 }
                 ids::ADD_TEXT_SELECTOR => {
+                    let kind = inv
+                        .params
+                        .get("selector")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("range");
                     if let Some(a) =
                         bae_motion::text_animators::animators_of(stage, &texts[0]).last()
                     {
-                        cx.invoke_with("text.add_selector", json!({ "animator": a }));
+                        cx.invoke_with(
+                            "text.add_selector",
+                            json!({ "animator": a, "selector": kind }),
+                        );
                     }
                 }
                 _ => cx.invoke_with("text.remove_animators", json!({ "layers": texts })),
@@ -3229,14 +3598,16 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             }
             s.layer_clipboard = bae_motion::copy_layers(stage, &layers);
             s.clipboard = None;
-            s.expression_clipboard = None;
+            s.content_clipboard.clear();
+            s.expression_clipboard.clear();
         }
         ids::COPY => {
             let Some(first) = keys.first() else {
                 return false;
             };
             s.layer_clipboard.clear();
-            s.expression_clipboard = None;
+            s.content_clipboard.clear();
+            s.expression_clipboard.clear();
             let same: Vec<&KeyRef> = keys
                 .iter()
                 .filter(|k| k.path == first.path && k.attr == first.attr)
@@ -3276,11 +3647,17 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             }
         }
         ids::REVEAL_EXPRESSION_ERRORS => {
+            // AE: the failing properties of the selected layers (all layers
+            // when none is selected), and only them.
+            let selected = s.selected_layers.clone();
             let mut by_layer: Vec<(PrimPath, Vec<(PrimPath, String)>)> = Vec::new();
             for e in s.expr_errors.clone() {
                 let Some(l) = query::owning_layer(stage, &e.prim) else {
                     continue;
                 };
+                if !selected.is_empty() && !selected.contains(&l) {
+                    continue;
+                }
                 let prop = (e.prim, e.attr);
                 match by_layer.iter_mut().find(|(x, _)| *x == l) {
                     Some((_, props)) => props.push(prop),
@@ -3305,6 +3682,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 .cloned()
                 .collect();
             let mut eval = bae_anim::Evaluator::new();
+            let mut items = Vec::new();
             for (path, attr) in props {
                 let Some(layer) = query::owning_layer(stage, &path) else {
                     continue;
@@ -3319,23 +3697,31 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                     }
                     t += frame;
                 }
-                cx.invoke_with(
-                    "attr.bake_expression",
-                    json!({"path": path, "attr": attr, "keys": keys}),
-                );
+                items.push(json!({"path": path, "attr": attr, "keys": keys}));
+            }
+            // All the properties in one undo step (AE).
+            if !items.is_empty() {
+                cx.invoke_with("attr.bake_expression", json!({ "items": items }));
             }
         }
-        // An expression copied with Copy Expression Only: onto the selected
-        // properties (AE).
-        ids::PASTE if s.expression_clipboard.is_some() && !s.selected_props.is_empty() => {
-            let source = s.expression_clipboard.clone();
-            let items: Vec<_> = s
-                .selected_props
-                .iter()
-                .filter(|(p, _)| query::locked_layer_of(stage, p).is_none())
-                .map(|(p, a)| json!({"path": p, "attr": a, "source": source}))
-                .collect();
+        // Expressions copied with Copy Expression Only or as property links:
+        // onto the selected properties, else the same properties of the
+        // selected layers (AE).
+        ids::PASTE
+            if !s.expression_clipboard.is_empty()
+                && (!s.selected_props.is_empty() || !layers.is_empty()) =>
+        {
+            let items = crate::expr::paste_items(
+                stage,
+                &s.expression_clipboard,
+                &s.selected_props,
+                &layers,
+            );
             if !items.is_empty() {
+                s.info.note = Some((
+                    s.selected_layers.clone(),
+                    crate::ae_panels::info::expressions_note(true, items.len()),
+                ));
                 cx.invoke_with("attr.set_expressions", json!({"items": items}));
             }
         }
@@ -3425,6 +3811,24 @@ fn content_container(
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
     ("Interpret Footage: Main...", "解释素材：主要..."),
+    // Expression and keyframe commands (AE 26's Chinese menus).
+    ("Set Keyframe", "设置关键帧"),
+    ("Null Controllers for Path Points", "路径点的空控制器"),
+    ("Nulls Following Path Points", "空值跟随路径点"),
+    ("Null Tracing Along Path", "沿路径进行空值追踪"),
+    ("Null Controllers for Positional Points", "位置点的空控制器"),
+    // The undo step of `layer.null_controllers` ($$$/AE/Script/CreateControlNull).
+    (
+        "Create Control Nulls For Position Points",
+        "创建位置点的控件空白",
+    ),
+    ("Track this Property", "跟踪此属性"),
+    ("Track Mask", "跟踪蒙版"),
+    ("Lift Work Area", "提升工作区域"),
+    ("Extract Work Area", "提取工作区域"),
+    ("Copy Expression Only", "仅复制表达式"),
+    ("Copy with Property Links", "带属性链接复制"),
+    ("Copy with Relative Property Links", "带相对属性链接复制"),
     ("Manage Effects...", "管理效果..."),
     ("Browse Presets...", "浏览预设..."),
     ("Save Animation Preset...", "保存动画预设..."),
@@ -3525,6 +3929,17 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Replace Footage: Placeholder...", "替换素材：占位符..."),
     ("Set Proxy: File...", "设置代理：文件..."),
     ("Set Proxy: None", "设置代理：无"),
+    ("AE Script (.jsx)...", "AE 脚本 (.jsx)..."),
+    ("Export AE Script", "导出 AE 脚本"),
+    ("AE Script", "AE 脚本"),
+    (
+        "Could not write {path}: {error}",
+        "无法写入 {path}：{error}",
+    ),
+    (
+        "{n} items have no place in After Effects and were left out:",
+        "{n} 项在 After Effects 中没有对应，已略去：",
+    ),
     ("Create Proxy: Still...", "创建代理：静止图像..."),
     ("Create Proxy: Movie...", "创建代理：影片..."),
     ("Set Proxy File", "设置代理文件"),
@@ -3552,6 +3967,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Set Focus Distance to Layer", "将焦距设置为图层"),
     ("Create Orbit Null", "创建空轨道"),
     ("Control Light with Camera", "使用摄像机控制光线"),
+    ("Create Cameras from 3D Model", "基于 3D 模型生成摄像机"),
+    ("Create Lights from 3D Model", "从 3D 模型创建光线"),
     ("Enable Logging", "启用日志记录"),
     // File ▸ Dependencies (AE 2026 zh_CN: menu items and their alerts).
     ("Remove Unused Footage", "删除未用过的素材"),

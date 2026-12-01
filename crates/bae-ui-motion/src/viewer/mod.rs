@@ -376,30 +376,7 @@ impl CompositionViewer {
         view: &View,
         opts: guides::ViewOptions,
     ) {
-        // Preferences > Grids & Guides (bae-prefs, workstream D).
-        let guides = bae_ui::settings::GridGuides::current(cx.resources);
-        if opts.grid {
-            guides.paint_grid(clip, comp_rect, view.scale);
-        }
-        if opts.proportional {
-            guides::paint_proportional(clip, comp_rect, guides.proportional, guides.grid_color);
-        }
-        if opts.safe {
-            guides.paint_safe(
-                painter,
-                comp_rect,
-                Stroke::new(1.0, Color32::from_gray(150)),
-            );
-            let c = comp_rect.center();
-            painter.line_segment(
-                [c - vec2(8.0, 0.0), c + vec2(8.0, 0.0)],
-                Stroke::new(1.0, Color32::from_gray(150)),
-            );
-            painter.line_segment(
-                [c - vec2(0.0, 8.0), c + vec2(0.0, 8.0)],
-                Stroke::new(1.0, Color32::from_gray(150)),
-            );
-        }
+        guides::paint_overlays(cx.resources, painter, clip, comp_rect, view.scale, &opts);
     }
 
     fn view(&self, area: Rect, info: &CompInfo, ppp: f32) -> (View, f32) {
@@ -807,7 +784,13 @@ impl Panel for CompositionViewer {
                 true
             }
             display::FAST_PREVIEWS => {
-                // Draft 3D is the 3D renderer's switch (not here yet).
+                // Draft 3D (Cmd/Ctrl+Alt+4) is the comp's switch.
+                if action.params.get("mode").and_then(|m| m.as_str()) == Some("draft_3d") {
+                    if let Some(info) = common::active_comp(cx.stage, &session) {
+                        display::toggle_draft_3d(cx, &info.path);
+                    }
+                    return true;
+                }
                 if let Some(f) = action
                     .params
                     .get("mode")
@@ -1978,7 +1961,7 @@ impl Panel for CompositionViewer {
             &mut self.rulers,
             ui,
             cx,
-            &info,
+            Some(&info.path),
             &view,
             area,
             rulers,
@@ -2128,7 +2111,7 @@ impl Panel for CompositionViewer {
         crate::tracker::camera::banner(ui, cx, area);
         self.other_views(ui, cx, &session, &info, &comp, &pane_rects, &panes, active);
         let camera = comp.camera.and_then(|i| comp.layers.get(i));
-        let camera = camera.map(|l| l.name.clone());
+        let camera = camera.map(|l| (l.name.clone(), l.path.clone()));
         bar::bottom_bar(
             ui,
             cx,
@@ -2138,7 +2121,7 @@ impl Panel for CompositionViewer {
             time,
             mag,
             &session,
-            camera.as_deref(),
+            camera.as_ref().map(|(name, layer)| (&name[..], layer)),
         );
         self.esc_taken = self.shape.is_some()
             || self.pen.busy()

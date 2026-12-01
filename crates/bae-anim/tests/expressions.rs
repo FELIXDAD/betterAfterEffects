@@ -160,6 +160,26 @@ fn vector_arithmetic_on_2d_position() {
     assert!(ec.errors.is_empty(), "{:?}", ec.errors);
 }
 
+/// AE's `hasParent ? parent.… : …` idiom works on a layer without a parent.
+#[test]
+fn parent_is_read_only_when_used() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "a", "null");
+        b.expr(
+            &l,
+            "transform:position",
+            [0.0, 0.0, 0.0],
+            "var p = [12, 34]; hasParent ? parent.fromWorld(p) : p",
+        );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(
+        ec.layers[0].transform.position.to_array(),
+        [12.0, 34.0, 0.0]
+    );
+}
+
 #[test]
 fn cross_layer_reads_and_dependencies() {
     let s = stage(|b| {
@@ -1608,4 +1628,59 @@ fn overrides_show_uncommitted_values_everywhere() {
     );
     ev.set_overrides(Vec::new());
     assert_eq!(world_x(&mut ev), (10.0, 0.0), "committed values again");
+}
+
+/// Expression Selector (AE-TXT-076): the Amount expression runs once per
+/// unit with `textIndex`, `textTotal` and `selectorValue` (the selectors above
+/// it, 0–100); a Wiggly Selector gets the time.
+#[test]
+fn expression_selectors_run_per_text_unit() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "t", "text");
+        b.set(
+            &l,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("abcd", "Arial", 40.0))),
+        );
+        let animators = format!("{l}/animators");
+        let a = format!("{animators}/a1");
+        b.prim(&animators, PrimType::FOLDER)
+            .prim(&a, PrimType::TEXT_ANIMATOR)
+            .set(&a, "animator:position", Value::Vec3([0.0, 10.0, 0.0]));
+        // Range over the first half (Add), then an expression reading it.
+        let range = format!("{a}/range_1");
+        b.prim(&range, PrimType::TEXT_SELECTOR)
+            .set(&range, "end", 50.0);
+        let ex = format!("{a}/expression_1");
+        b.prim(&ex, PrimType::TEXT_SELECTOR)
+            .set(&ex, "selector_type", Value::Enum("expression".into()))
+            .set(&ex, "mode", Value::Enum("intersect".into()))
+            .expr(
+                &ex,
+                "amount",
+                100.0,
+                "selectorValue[0] * textIndex / textTotal + (textTotal == 4 ? 0 : 1000)",
+            );
+        let wiggly = format!("{a}/wiggly_1");
+        b.prim(&wiggly, PrimType::TEXT_SELECTOR).set(
+            &wiggly,
+            "selector_type",
+            Value::Enum("wiggly".into()),
+        );
+    });
+    let ec = eval(&s, 1.5);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let selectors = &ec.layers[0].text_animators[0].children;
+    let Some(Value::FloatList(values)) = selectors[1].get("values") else {
+        panic!("{:?}", selectors[1]);
+    };
+    let first: Vec<f64> = values.chunks(3).map(|c| c[0]).collect();
+    assert_eq!(first, [0.25, 0.5, 0.0, 0.0]);
+    assert_eq!(selectors[2].f64("time"), Some(1.5));
+    // Outside Expression Selectors the names do not exist (AE).
+    let s2 = stage(|b| {
+        let l = b.layer(MAIN, "n", "null");
+        b.expr(&l, "transform:rotation", 0.0, "textIndex");
+    });
+    assert!(!eval(&s2, 0.0).errors.is_empty());
 }

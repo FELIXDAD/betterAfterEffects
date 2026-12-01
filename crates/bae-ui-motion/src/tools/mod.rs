@@ -336,6 +336,8 @@ pub mod ids {
     pub const FREE_TRANSFORM: &str = "motion.layer.free_transform_points";
     /// View > Split with New Locked Viewer (Cmd/Ctrl+Alt+Shift+N).
     pub const SPLIT_LOCKED: &str = "motion.view.split_with_new_locked_viewer";
+    /// New Viewer (Opt/Alt+Shift+N in a viewer).
+    pub const NEW_VIEWER: &str = "motion.view.new_viewer";
 }
 
 /// `(action id, English title, default chord, what it does)`; chords from AE 26's
@@ -539,6 +541,30 @@ fn split_with_locked_viewer(cx: &mut PanelContext<'_>) {
     cx.split_open(id, beside);
 }
 
+/// New Viewer (Opt/Alt+Shift+N, AE's ViewerPanel shortcut): another
+/// Composition viewer as a tab beside the viewer. As with Split with New
+/// Locked Viewer the two get opposite lock states: the viewer keeps its comp
+/// (locked), the new one follows the active comp.
+fn new_viewer(cx: &mut PanelContext<'_>) {
+    let session = crate::common::session(cx.resources);
+    let Some(comp) = session.lock().active_comp.clone() else {
+        return;
+    };
+    let current = cx
+        .focused_panel
+        .filter(|p| p.kind() == "composition")
+        .cloned()
+        .unwrap_or_else(|| bae_ui::PanelId::new("composition"));
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_micros());
+    session
+        .lock()
+        .viewer_pins
+        .insert(current.as_str().to_owned(), comp);
+    cx.open_panel(format!("composition:viewer-{stamp}"));
+}
+
 /// Whether a mask or shape path is selected: vertices in the Composition
 /// viewer, or its path property in the Timeline.
 fn path_selected(cx: &PanelContext<'_>) -> bool {
@@ -563,6 +589,7 @@ pub fn actions() -> impl Iterator<Item = (&'static str, &'static str)> {
             (ids::RESOLUTION, "Resolution"),
             (ids::FREE_TRANSFORM, "Free Transform Points"),
             (ids::SPLIT_LOCKED, "Split with New Locked Viewer"),
+            (ids::NEW_VIEWER, "New Viewer"),
             (crate::viewer::ZOOM_100, "Zoom to 100%"),
             (crate::viewer::FIT_UP_TO_100, "Fit up to 100%"),
         ])
@@ -641,7 +668,15 @@ pub fn variants() -> Vec<(String, bae_ui::CommandVariant)> {
                 *title,
             )
         });
+    // Shift+' is AE's TitleActionSafeToggle, named Show/Hide Grid in the
+    // shortcut editor (Ctrl/Cmd+' is the View menu's Show Grid).
+    let grid = std::iter::once((
+        "motion.view.show_grid",
+        serde_json::json!({ "key": "shift_quote" }),
+        "Show/Hide Grid",
+    ));
     nudges
+        .chain(grid)
         .chain(resolutions)
         .chain(views)
         .chain(custom)
@@ -1382,6 +1417,10 @@ impl ActionHandler for ToolActions {
             split_with_locked_viewer(cx);
             return true;
         }
+        if inv.id == ids::NEW_VIEWER {
+            new_viewer(cx);
+            return true;
+        }
         if inv.id == ids::FREE_TRANSFORM {
             let tools = shared(cx.resources);
             let mut t = tools.lock();
@@ -1399,6 +1438,8 @@ impl ActionHandler for ToolActions {
 /// Chinese names of the tools and tool options (`docs/glossary.md`; names marked
 /// 待核 in the PR are best effort until R1 checks AE 26's Chinese UI).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    // AE 26 zh_CN $$$/AE/KB/S/ViewerPanel/NewViewer.
+    ("New Viewer", "新建查看器"),
     // AE 26 zh_CN $$$/AE/Tool_Palette/LStr/0119: the 3D gizmo mode.
     ("Universal", "通用"),
     // The shape tools' Add menu (AE's ShapeLayer/AddMenu).

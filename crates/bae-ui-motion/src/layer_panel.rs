@@ -73,6 +73,8 @@ pub struct LayerPanel {
     /// An end of the layer being dragged on the ruler: the in point (`true`)
     /// or the out point, and where it would go.
     trim: Option<(bool, Time)>,
+    /// Rulers, guides and their drags (Choose Grid and Guide Options).
+    rulers: crate::viewer::guides::Rulers,
     /// Magnification (1 = 100 %); `None` = Fit up to 100 %.
     pub(crate) zoom: Option<f32>,
     /// Legacy magnification: the part of a wheel notch not yet stepped.
@@ -283,6 +285,16 @@ impl Panel for LayerPanel {
             pos2(full.right(), area.bottom() + span_h + ruler_h),
         );
         let bar = Rect::from_min_max(pos2(full.left(), ruler.bottom()), full.max);
+        // Choose Grid and Guide Options: this viewer's own; guides belong to
+        // the layer's source item.
+        let item = shown_layer(&session).and_then(|l| {
+            cx.stage
+                .prim(&l)
+                .and_then(|v| v.value("source").and_then(|v| v.as_prim_ref()).cloned())
+        });
+        let mut opts =
+            crate::viewer::guides::source_view(cx.resources, cx.panel.as_str(), item.as_ref());
+        let (rulers, area) = crate::viewer::guides::layout(area, opts.rulers);
         ui.allocate_rect(full, Sense::hover());
         ui.painter()
             .rect_filled(area, 0.0, self.display.background(ui));
@@ -362,11 +374,35 @@ impl Panel for LayerPanel {
                 self.roto.cancel_stroke();
             }
             self.picture(ui, cx, area, &one, min, evaluated, &view);
+            let frame = render::comp_rect(&view, one.width, one.height);
+            let clip = ui.painter_at(area);
+            crate::viewer::guides::paint_overlays(
+                cx.resources,
+                &clip,
+                &clip,
+                frame,
+                view.scale,
+                &opts,
+            );
+            let selection =
+                crate::tools::shared(cx.resources).current() == crate::tools::Tool::Selection;
+            let guide_busy = crate::viewer::guides::frame(
+                &mut self.rulers,
+                ui,
+                cx,
+                item.as_ref(),
+                &view,
+                area,
+                rulers,
+                &opts,
+                selection && !roto_tool && !panning,
+            );
             self.roto.cursor(ui, area);
             // Space pans whatever the tool (AE); a paint tool paints, a
             // Puppet tool places pins, otherwise a shown Liquify effect brushes.
             if !roto_tool
                 && !panning
+                && !guide_busy
                 && !self.paint(ui, cx, area, &view, min, evaluated)
                 && !self.puppet(ui, cx, &session, area, &view, &comp, &layer, time)
                 && let Show::Effect(index) = self.show
@@ -400,8 +436,12 @@ impl Panel for LayerPanel {
             .iter()
             .map(|e| query::display_name_of(cx.stage, &e.path))
             .collect();
-        if let Some(edit) = self.bar(ui, bar, &info, time, &names, in_out) {
+        let before = opts;
+        if let Some(edit) = self.bar(ui, bar, &info, time, &names, in_out, &mut opts) {
             trim(cx, &layer, edit);
+        }
+        if opts != before {
+            crate::viewer::guides::set_source_view(cx.resources, cx.panel.as_str(), opts);
         }
     }
 
@@ -885,6 +925,7 @@ impl LayerPanel {
     }
 
     /// The bar under the ruler; returns a trim the { or } button asked for.
+    #[allow(clippy::too_many_arguments)]
     fn bar(
         &mut self,
         ui: &mut Ui,
@@ -893,6 +934,7 @@ impl LayerPanel {
         time: Time,
         effects: &[String],
         (in_point, out_point): (Time, Time),
+        opts: &mut crate::viewer::guides::ViewOptions,
     ) -> Option<Trim> {
         ui.painter().rect_filled(bar, 0.0, color::PANEL);
         let mut child = ui.new_child(
@@ -931,6 +973,8 @@ impl LayerPanel {
                     .color(color::TEXT),
             );
         }
+        // Choose grid and guide options (as in the Composition viewer).
+        crate::viewer::guides::options_button(ui, opts, false);
         ui.label(
             egui::RichText::new(tr("View:"))
                 .font(theme::small())

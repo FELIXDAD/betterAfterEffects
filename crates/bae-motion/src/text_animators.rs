@@ -16,25 +16,55 @@ use crate::util::{fail, set};
 /// The `animators` folder of a text layer.
 pub const ANIMATORS: &str = "animators";
 
-/// Animator properties by AE's Animate Text item: (property, attribute, the value AE
-/// adds it with).
-pub fn animator_property(property: &str) -> Option<(&'static str, Value)> {
-    Some(match property {
-        "anchor_point" => ("animator:anchor_point", Value::Vec3([0.0; 3])),
-        "position" => ("animator:position", Value::Vec3([0.0; 3])),
-        "scale" => ("animator:scale", Value::Vec3([100.0; 3])),
-        "skew" => ("animator:skew", Value::Float(0.0)),
-        "rotation" => ("animator:rotation", Value::Float(0.0)),
-        "opacity" => ("animator:opacity", Value::Float(100.0)),
-        // AE adds colours as red.
-        "fill_rgb" => ("animator:fill_color", Value::Color([1.0, 0.0, 0.0, 1.0])),
-        "stroke_rgb" => ("animator:stroke_color", Value::Color([1.0, 0.0, 0.0, 1.0])),
-        "stroke_width" => ("animator:stroke_width", Value::Float(0.0)),
-        "tracking" => ("animator:tracking", Value::Float(0.0)),
-        "line_spacing" => ("animator:line_spacing", Value::Float(0.0)),
-        "blur" => ("animator:blur", Value::Float(0.0)),
-        _ => return None,
-    })
+/// Animator properties by AE's Animate Text item: (attribute, the value AE
+/// adds it with). Skew comes with Skew Axis; All Transform Properties is AE's
+/// seven.
+pub fn animator_properties(property: &str) -> Option<Vec<(&'static str, Value)>> {
+    let one = |attr: &'static str, v: Value| Some(vec![(attr, v)]);
+    let skew = || {
+        vec![
+            ("animator:skew", Value::Float(0.0)),
+            ("animator:skew_axis", Value::Float(0.0)),
+        ]
+    };
+    // AE adds colours as red.
+    let red = Value::Color([1.0, 0.0, 0.0, 1.0]);
+    match property {
+        "anchor_point" => one("animator:anchor_point", Value::Vec3([0.0; 3])),
+        "position" => one("animator:position", Value::Vec3([0.0; 3])),
+        "scale" => one("animator:scale", Value::Vec3([100.0; 3])),
+        "skew" => Some(skew()),
+        "rotation" => one("animator:rotation", Value::Float(0.0)),
+        "opacity" => one("animator:opacity", Value::Float(100.0)),
+        "all_transform" => {
+            let mut all = vec![
+                ("animator:anchor_point", Value::Vec3([0.0; 3])),
+                ("animator:position", Value::Vec3([0.0; 3])),
+                ("animator:scale", Value::Vec3([100.0; 3])),
+            ];
+            all.extend(skew());
+            all.extend([
+                ("animator:rotation", Value::Float(0.0)),
+                ("animator:opacity", Value::Float(100.0)),
+            ]);
+            Some(all)
+        }
+        "fill_rgb" => one("animator:fill_color", red),
+        "fill_hue" => one("animator:fill_hue", Value::Float(0.0)),
+        "fill_saturation" => one("animator:fill_saturation", Value::Float(0.0)),
+        "fill_brightness" => one("animator:fill_brightness", Value::Float(0.0)),
+        "fill_opacity" => one("animator:fill_opacity", Value::Float(100.0)),
+        "stroke_rgb" => one("animator:stroke_color", red),
+        "stroke_hue" => one("animator:stroke_hue", Value::Float(0.0)),
+        "stroke_saturation" => one("animator:stroke_saturation", Value::Float(0.0)),
+        "stroke_brightness" => one("animator:stroke_brightness", Value::Float(0.0)),
+        "stroke_opacity" => one("animator:stroke_opacity", Value::Float(100.0)),
+        "stroke_width" => one("animator:stroke_width", Value::Float(0.0)),
+        "tracking" => one("animator:tracking", Value::Float(0.0)),
+        "line_spacing" => one("animator:line_spacing", Value::Vec2([0.0; 2])),
+        "blur" => one("animator:blur", Value::Float(0.0)),
+        _ => None,
+    }
 }
 
 /// The animators of a text layer, in order.
@@ -87,8 +117,9 @@ pub struct AnimateTextParams {
     /// Add the property to this animator instead (the animator's Add menu).
     #[serde(default)]
     pub animator: Option<PrimPath>,
-    /// anchor_point, position, scale, skew, rotation, opacity, fill_rgb,
-    /// stroke_rgb, stroke_width, tracking, line_spacing or blur.
+    /// anchor_point, position, scale, skew, rotation, opacity, all_transform,
+    /// fill_rgb / fill_hue / fill_saturation / fill_brightness / fill_opacity,
+    /// the same for stroke_, stroke_width, tracking, line_spacing or blur.
     pub property: String,
 }
 
@@ -104,7 +135,7 @@ impl Command for AnimateText {
         tx: &mut Transaction<'_>,
         p: Self::Params,
     ) -> Result<AnimatorsOutput, CommandError> {
-        let (attr, value) = animator_property(&p.property)
+        let props = animator_properties(&p.property)
             .ok_or_else(|| fail(format!("unknown text animator property `{}`", p.property)))?;
         let animators = match p.animator {
             Some(a) => vec![a],
@@ -130,7 +161,12 @@ impl Command for AnimateText {
         };
         for a in &animators {
             crate::util::ensure_unlocked(tx.stage(), [a])?;
-            set(tx, a, attr, value.clone())?;
+            for (attr, value) in &props {
+                // The animator's Add menu keeps a property it already has.
+                if crate::query::attr_spec(tx.stage(), a, attr).is_none() {
+                    set(tx, a, attr, value.clone())?;
+                }
+            }
         }
         Ok(AnimatorsOutput { animators })
     }
@@ -143,9 +179,21 @@ pub struct AddTextSelector;
 #[derive(Deserialize, JsonSchema)]
 pub struct AddTextSelectorParams {
     pub animator: PrimPath,
-    /// range (wiggly and expression selectors are not evaluated yet).
+    /// `range`, `wiggly` or `expression`.
     #[serde(default = "range")]
     pub selector: String,
+}
+
+/// AE's Amount expression of a new Expression Selector.
+pub const EXPRESSION_SELECTOR_DEFAULT: &str = "selectorValue * textIndex/textTotal";
+
+/// The selector type of a selector prim (`range` when not set).
+pub fn selector_kind(stage: &bae_model::Stage, selector: &PrimPath) -> String {
+    stage
+        .prim(selector)
+        .and_then(|v| query::static_value(&v, "selector_type"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "range".into())
 }
 
 fn range() -> String {
@@ -160,12 +208,17 @@ impl Command for AddTextSelector {
     const DESCRIPTION: &'static str = "Add a selector to a text animator (AE Animation > Add Text Selector, the animator's Add > Selector menu).";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<Self::Output, CommandError> {
-        if p.selector != "range" {
-            return Err(fail("only range selectors are supported"));
+        let kind = p.selector.as_str();
+        if !matches!(kind, "range" | "wiggly" | "expression") {
+            return Err(fail(format!("unknown selector `{kind}`")));
         }
         crate::util::ensure_unlocked(tx.stage(), [&p.animator])?;
-        let n = selectors_of(tx.stage(), &p.animator).len() + 1;
-        let name = query::unique_child_name(tx.stage(), &p.animator, &format!("range_{n}"));
+        let n = selectors_of(tx.stage(), &p.animator)
+            .iter()
+            .filter(|s| selector_kind(tx.stage(), s) == kind)
+            .count()
+            + 1;
+        let name = query::unique_child_name(tx.stage(), &p.animator, &format!("{kind}_{n}"));
         let path = crate::util::child(&p.animator, &name)?;
         CreatePrim.run(
             tx,
@@ -175,6 +228,23 @@ impl Command for AddTextSelector {
                 index: None,
             },
         )?;
+        if kind != "range" {
+            // AE: Wiggly and Expression Selectors start in Intersect mode; the
+            // Expression Selector's Amount has AE's default expression.
+            set(tx, &path, "selector_type", Value::Enum(kind.into()))?;
+            set(tx, &path, "mode", Value::Enum("intersect".into()))?;
+        }
+        if kind == "expression" {
+            bae_model::commands::SetExpression.run(
+                tx,
+                bae_model::commands::SetExpressionParams {
+                    path: path.clone(),
+                    attr: "amount".into(),
+                    source: Some(EXPRESSION_SELECTOR_DEFAULT.into()),
+                    enabled: true,
+                },
+            )?;
+        }
         Ok(PathOutput { path })
     }
 }

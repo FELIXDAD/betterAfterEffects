@@ -12,7 +12,8 @@ function run([pid]) {
     if (!$.AXIsProcessTrusted()) return "unavailable";
 
     const app = $.AXUIElementCreateApplication(Number(pid));
-    $.AXUIElementSetMessagingTimeout(app, 1);
+    // AE in its modal loop can take more than a second to answer.
+    $.AXUIElementSetMessagingTimeout(app, 5);
     for (const window of read(app, "AXChildren") || []) {
         if (read(window, "AXTitle") !== "Warning") continue;
 

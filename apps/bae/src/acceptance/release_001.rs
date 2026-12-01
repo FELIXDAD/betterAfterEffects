@@ -74,6 +74,23 @@ fn catalog_rows() -> Vec<Row> {
     out
 }
 
+/// The scope AE gives `chord` for `action` when all its catalog rows with that
+/// chord share one (F: Look at Selected Layers only in the Camera tool's
+/// state, `camera_tool`).
+fn chord_scope(action: &str, chord: &bae_ui::keymap::Chord) -> Option<&'static str> {
+    let mut scopes = bae_ui_motion::catalog::keys()
+        .iter()
+        .filter(|k| {
+            k.action == action
+                && k.chords(true)
+                    .iter()
+                    .any(|c| bae_ui::keymap::Chord::parse(c).ok().as_ref() == Some(chord))
+        })
+        .map(|k| k.scope());
+    let first = scopes.next()??;
+    scopes.all(|s| s == Some(first)).then_some(first)
+}
+
 fn params_match(want: &serde_json::Value, got: &serde_json::Value) -> bool {
     match want.as_object() {
         None => true,
@@ -180,6 +197,14 @@ fn every_implemented_ae_shortcut_runs_its_command_once() {
                 skipped.push(format!("{} “{alt}” (key name)", row.action));
                 continue;
             };
+            // A chord AE binds only in a context the harness cannot focus
+            // (a tool state): in the Timeline it is another command's.
+            if let Some(other) = chord_scope(&row.action, &chord)
+                .filter(|s| !matches!(*s, "timeline" | "composition"))
+            {
+                skipped.push(format!("{} “{alt}” ({other})", row.action));
+                continue;
+            }
             tried += 1;
             let mut h = rich();
             focus(&mut h, target.0, target.1);

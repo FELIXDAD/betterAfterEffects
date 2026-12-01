@@ -1,7 +1,9 @@
 //! 3D model layers (AE's Advanced 3D: imported glTF / GLB / OBJ models): the
 //! models read from disk ([`gltf`], [`obj`]) into one triangle list per
 //! material, in AE's comp axes (x right, y down, z away from the viewer),
-//! centred on the origin and scaled to a unit size (the layer places them).
+//! centred on the origin and scaled to a unit size (the layer places them at
+//! AE's size, [`UNIT_PIXELS`] per model unit). glTF cameras and lights are
+//! kept for Layer > Camera / Light > Create … from 3D Model.
 //! Files load on a background thread ([`get`]); a viewer frame waits for
 //! nothing (it is incomplete until the model is there).
 
@@ -14,6 +16,11 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use rustc_hash::FxHashMap;
 
+/// Comp pixels per model unit at 100 % scale: AE 26 draws a glTF model one
+/// unit = 512 pixels whatever the model's or the comp's size (measured: a
+/// 1-unit and a 3-unit model in 1920×1080 and 1000×800 comps).
+pub const UNIT_PIXELS: f64 = 512.0;
+
 /// A model ready to draw.
 #[derive(Debug)]
 pub struct Model {
@@ -24,6 +31,54 @@ pub struct Model {
     pub textures: Vec<Texture>,
     /// [`Self::bounds`], once computed.
     pub bounds_cache: std::sync::OnceLock<[[f32; 3]; 2]>,
+    /// The file's box before [`Self::normalize`]: its centre (AE axes) and
+    /// largest side (model units).
+    pub centre: [f32; 3],
+    pub size: f32,
+    /// glTF cameras and lights (file axes, the node's world matrix).
+    pub cameras: Vec<ModelCamera>,
+    pub lights: Vec<ModelLight>,
+}
+
+/// A glTF camera node.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelCamera {
+    /// The node's name.
+    pub name: String,
+    /// Node → file space (the camera looks along its −z, y up).
+    pub world: glam::Mat4,
+    /// Perspective: vertical field of view (radians) and aspect ratio, if given.
+    pub yfov: Option<f32>,
+    pub aspect: Option<f32>,
+}
+
+/// A glTF punctual light (`KHR_lights_punctual`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelLight {
+    pub name: String,
+    /// `spot`, `point` or `directional`.
+    pub kind: String,
+    pub color: [f32; 3],
+    pub intensity: f32,
+    /// Spot cone half-angles (radians).
+    pub inner_cone: f32,
+    pub outer_cone: f32,
+    /// Node → file space (the light shines along its −z).
+    pub world: glam::Mat4,
+}
+
+impl Model {
+    /// A file point (glTF / OBJ axes, model units) in the layer's space
+    /// (comp pixels at 100 %, the layer's origin on the model's centre).
+    pub fn layer_point(&self, p: glam::Vec3) -> glam::DVec3 {
+        let flipped = glam::DVec3::new(f64::from(p.x), -f64::from(p.y), -f64::from(p.z));
+        (flipped - glam::DVec3::from_array(self.centre.map(f64::from))) * UNIT_PIXELS
+    }
+
+    /// A file direction in the layer's axes (unit length).
+    pub fn layer_direction(&self, d: glam::Vec3) -> glam::DVec3 {
+        glam::DVec3::new(f64::from(d.x), -f64::from(d.y), -f64::from(d.z)).normalize_or_zero()
+    }
 }
 
 impl Model {
@@ -165,6 +220,8 @@ impl Model {
             .map(|k| hi[k] - lo[k])
             .fold(0.0f32, f32::max)
             .max(1e-9);
+        self.centre = centre;
+        self.size = size;
         for part in &mut self.parts {
             for p in &mut part.positions {
                 *p = [0, 1, 2].map(|k| (p[k] - centre[k]) / size);

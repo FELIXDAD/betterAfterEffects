@@ -125,7 +125,28 @@ fn animate_text_adds_an_animator_that_the_timeline_shows() {
             .map(|(_, it)| it.status.works())
     };
     assert_eq!(animate("\"position\""), Some(true));
-    assert_eq!(animate("\"skew\""), Some(false));
+    assert_eq!(animate("\"skew\""), Some(true));
+    assert_eq!(animate("\"blur\""), Some(false));
+    // All Transform Properties: AE's seven in one new animator.
+    h.session().lock().selected_layers = vec![text.clone()];
+    h.apply(&h.action(
+        &mut tl,
+        Invocation::with_params(ids::ANIMATE_TEXT, json!({"property": "all_transform"})),
+    ));
+    let a = bae_motion::text_animators::animators_of(&h.stage, &text);
+    let set: Vec<&str> = [
+        "animator:anchor_point",
+        "animator:position",
+        "animator:scale",
+        "animator:skew",
+        "animator:skew_axis",
+        "animator:rotation",
+        "animator:opacity",
+    ]
+    .into_iter()
+    .filter(|attr| query::attr_spec(&h.stage, &a[0], attr).is_some())
+    .collect();
+    assert_eq!(set.len(), 7, "{set:?}");
 }
 
 #[test]
