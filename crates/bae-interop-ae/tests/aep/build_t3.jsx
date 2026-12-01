@@ -11,6 +11,7 @@
     out.create();
     var dir = out.fsName + "/";
     var repo = here.parent.parent.parent.parent;
+    app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
     app.newProject();
     var proj = app.project;
     var comp = proj.items.addComp("Anchors", 800, 600, 1, 4, 30);

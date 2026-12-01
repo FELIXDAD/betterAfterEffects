@@ -10,8 +10,10 @@
 //! comp settings, layers (kind, name, source, parent, times, stretch,
 //! switches, blend mode, track matte, quality, label) and the Transform
 //! properties with their keyframes (values, interpolation, eases, spatial
-//! tangents, roving, labels). What is not read yet (masks, effects, shape
-//! contents, text, markers…) is listed in the report, never guessed.
+//! tangents, roving, labels), and effects (instances, names, switches,
+//! parameter values and keyframes, layer parameters, expressions). What is
+//! not read yet (masks, shape contents, text, markers, custom effect data…)
+//! is listed in the report, never guessed.
 
 use std::collections::HashMap;
 
@@ -92,7 +94,6 @@ const TRANSFORM: &[&str] = &[
 /// Groups of a layer that are not read yet, by matchName, for the report.
 const NOT_READ: &[&str] = &[
     "ADBE Mask Parade",
-    "ADBE Effect Parade",
     "ADBE Root Vectors Group",
     "ADBE Text Properties",
     "ADBE Camera Options Group",
@@ -134,6 +135,23 @@ impl<'a> Chunk<'a> {
         self.child(b"Utf8")
             .map(|c| String::from_utf8_lossy(c.data).into_owned())
     }
+    /// The list after `tdmn` `mn` in a property group.
+    fn group_item(&self, mn: &str) -> Option<&Chunk<'a>> {
+        let at = self
+            .children
+            .iter()
+            .position(|c| c.is(b"tdmn") && Fields(c.data).cstr(0, c.data.len()) == mn)?;
+        self.children.get(at + 1).filter(|c| c.list.is_some())
+    }
+}
+
+/// A string kept as a `Utf8` chunk inside a leaf (`fnam`, `tdsn`).
+fn nested_utf8(data: &[u8]) -> Option<String> {
+    if data.get(0..4)? != b"Utf8" {
+        return None;
+    }
+    let n = Fields(data).u32(4)? as usize;
+    Some(String::from_utf8_lossy(data.get(8..8 + n)?).into_owned())
 }
 
 fn format_error(what: impl Into<String>) -> Error {
@@ -408,6 +426,29 @@ struct Reader<'a> {
     items: Vec<Item<'a>>,
     by_id: HashMap<u32, usize>,
     report: Vec<ReportItem>,
+    /// Effect parameter types by matchName (AE writes an effect's
+    /// definitions once per project, not with every instance).
+    param_types: HashMap<String, u8>,
+}
+
+/// Every effect parameter definition (`parT`: `tdmn` + `pard`) in the file.
+fn param_types(chunks: &[Chunk<'_>], out: &mut HashMap<String, u8>) {
+    for c in chunks {
+        if c.is_list(b"parT") {
+            let mut mn = None;
+            for d in &c.children {
+                if d.is(b"tdmn") {
+                    mn = Some(Fields(d.data).cstr(0, d.data.len()));
+                } else if d.is(b"pard")
+                    && let (Some(mn), Some(t)) = (mn.take(), Fields(d.data).u8(15))
+                {
+                    out.entry(mn).or_insert(t);
+                }
+            }
+        } else if !c.children.is_empty() {
+            param_types(&c.children, out);
+        }
+    }
 }
 
 /// Reads an `.aep` file's bytes as an interchange document; `file_name`
@@ -430,10 +471,13 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     let mut items = Vec::new();
     collect_items(&fold.children, None, &mut items);
     let by_id = items.iter().enumerate().map(|(i, it)| (it.id, i)).collect();
+    let mut types = HashMap::new();
+    param_types(&root, &mut types);
     let mut reader = Reader {
         items,
         by_id,
         report: Vec::new(),
+        param_types: types,
     };
     reader.assign_paths();
 
@@ -765,7 +809,7 @@ impl<'a> Reader<'a> {
             if props.groups.iter().any(|g| g == mn) {
                 let used = match *mn {
                     // Lists every layer has: report only when there is something in them.
-                    "ADBE Mask Parade" | "ADBE Effect Parade" | "ADBE Root Vectors Group" => {
+                    "ADBE Mask Parade" | "ADBE Root Vectors Group" => {
                         props.non_empty.iter().any(|g| g == mn)
                     }
                     "ADBE Time Remapping" => {
@@ -832,12 +876,255 @@ impl<'a> Reader<'a> {
                 AttrSpec::with_value(combined),
             );
         }
+        // Effects: points are a fraction of the layer's size (its source's,
+        // or the comp's for text and shape layers).
+        let mut children = Vec::new();
+        if let Some(parade) = list
+            .list_child(b"tdgp")
+            .and_then(|root| root.group_item("ADBE Effect Parade"))
+        {
+            let (w, h) = source_size.unwrap_or(comp_size);
+            let fx = Effects {
+                types: &self.param_types,
+                layer_path,
+                size: [f64::from(w), f64::from(h), f64::from(h)],
+                layer_ref: &layer_ref,
+                clock: &clock,
+                layer: info,
+            };
+            let effects = fx.read(parade, report);
+            if !effects.is_empty() {
+                children.push(container("effects", effects));
+            }
+        }
         PrimTree {
             name: name.to_owned(),
+            spec,
+            children,
+        }
+    }
+}
+
+// ---------------------------------------------------------------- effects
+
+/// What a layer's effects are read with.
+struct Effects<'r> {
+    types: &'r HashMap<String, u8>,
+    layer_path: &'r str,
+    /// What point parameters are a fraction of (x of the width, y and z of
+    /// the height).
+    size: [f64; 3],
+    layer_ref: &'r dyn Fn(u32) -> Option<bae_model::PrimPath>,
+    clock: &'r Clock,
+    layer: &'r LayerInfo,
+}
+
+/// An effect parameter's type (the SDK's `PF_ParamType`, from `pard`).
+const PARAM_LAYER: u8 = 0;
+const PARAM_COLOR: u8 = 5;
+const PARAM_POINT: u8 = 6;
+const PARAM_POINT_3D: u8 = 18;
+/// Slider, fixed slider, angle, checkbox, popup, float slider: one number.
+const PARAM_SCALARS: &[u8] = &[1, 2, 3, 4, 7, 10];
+/// No value to read: group markers, buttons, the built-in group.
+const PARAM_NO_VALUE: &[u8] = &[9, 13, 14, 15];
+
+impl Effects<'_> {
+    /// The effect instances in the `ADBE Effect Parade` group, in order.
+    fn read(&self, parade: &Chunk<'_>, report: &mut Vec<ReportItem>) -> Vec<PrimTree> {
+        let mut out: Vec<PrimTree> = Vec::new();
+        let mut current: Option<String> = None;
+        for c in &parade.children {
+            if c.is(b"tdmn") {
+                let mn = Fields(c.data).cstr(0, c.data.len());
+                current = (mn != "ADBE Group End").then_some(mn);
+            } else if c.is_list(b"sspc")
+                && let Some(mn) = current.take()
+            {
+                let taken: Vec<String> = out.iter().map(|t| t.name.clone()).collect();
+                out.push(self.effect(&mn, c, &taken, report));
+            }
+        }
+        out
+    }
+
+    fn effect(
+        &self,
+        match_name: &str,
+        sspc: &Chunk<'_>,
+        taken: &[String],
+        report: &mut Vec<ReportItem>,
+    ) -> PrimTree {
+        let default_name = sspc
+            .child(b"fnam")
+            .and_then(|f| nested_utf8(f.data))
+            .unwrap_or_else(|| match_name.to_owned());
+        let group = sspc.list_child(b"tdgp");
+        let custom = group
+            .and_then(|g| g.child(b"tdsn"))
+            .and_then(|n| nested_utf8(n.data))
+            .filter(|n| !n.is_empty() && n != "-_0_/-");
+        let display = custom.unwrap_or(default_name);
+        let name = unique_name(&sanitize(&display, "effect"), |n| {
+            taken.iter().any(|t| t == n)
+        });
+        let path = format!("{}/effects/{name}", self.layer_path);
+        let mut spec = PrimSpec::def(PrimType::EFFECT);
+        set(
+            &mut spec,
+            "match_name",
+            Value::String(match_name.to_owned()),
+        );
+        set(&mut spec, "name", Value::String(display));
+        let enabled = group
+            .and_then(|g| g.child(b"tdsb"))
+            .is_none_or(|sb| Fields(sb.data).u32(0).unwrap_or(1) & 1 != 0);
+        set(&mut spec, "enabled", Value::Bool(enabled));
+        if let Some(g) = group {
+            self.params(g, &mut spec, &path, report);
+        }
+        PrimTree {
+            name,
             spec,
             children: Vec::new(),
         }
     }
+
+    /// Parameters of an effect group (and of the parameter groups in it).
+    fn params(
+        &self,
+        group: &Chunk<'_>,
+        spec: &mut PrimSpec,
+        path: &str,
+        report: &mut Vec<ReportItem>,
+    ) {
+        let mut current: Option<String> = None;
+        for c in &group.children {
+            if c.is(b"tdmn") {
+                let mn = Fields(c.data).cstr(0, c.data.len());
+                current = (mn != "ADBE Group End").then_some(mn);
+                continue;
+            }
+            let Some(mn) = current.take() else {
+                continue;
+            };
+            if mn == "ADBE Effect Built In Params" {
+                self.compositing(c, spec, path, report);
+            } else if c.is_list(b"tdgp") {
+                self.params(c, spec, path, report);
+            } else if c.is_list(b"tdbs") {
+                self.param(&mn, c, self.types.get(&mn).copied(), spec, path, report);
+            }
+        }
+    }
+
+    fn param(
+        &self,
+        mn: &str,
+        tdbs: &Chunk<'_>,
+        ty: Option<u8>,
+        spec: &mut PrimSpec,
+        path: &str,
+        report: &mut Vec<ReportItem>,
+    ) {
+        // "<effect matchName>-0007" is parameter 7; 0 is the effect's own layer.
+        let Some(id) = mn
+            .rsplit_once('-')
+            .map(|(_, id)| id)
+            .filter(|id| id.len() == 4 && id.bytes().all(|b| b.is_ascii_digit()))
+        else {
+            unsupported(report, path, Some(mn), NOT_READ_YET);
+            return;
+        };
+        if id == "0000" {
+            return;
+        }
+        let key = format!("param:{id}");
+        let attr = match ty {
+            Some(PARAM_LAYER) => tdbs
+                .child(b"tdpi")
+                .and_then(|i| Fields(i.data).u32(0))
+                .and_then(|id| (self.layer_ref)(id))
+                .map(|p| AttrSpec::with_value(Value::PrimRef(p))),
+            Some(t) if PARAM_NO_VALUE.contains(&t) => None,
+            Some(t)
+                if PARAM_SCALARS.contains(&t)
+                    || matches!(t, PARAM_COLOR | PARAM_POINT | PARAM_POINT_3D) =>
+            {
+                let units = match t {
+                    PARAM_COLOR => [1.0 / 255.0; 3],
+                    PARAM_POINT | PARAM_POINT_3D => self.size,
+                    _ => [1.0; 3],
+                };
+                let a = raw_prop(tdbs).into_attr(mn, units, self.clock, self.layer, report, path);
+                a.map(|a| reshape(a, t))
+            }
+            // Custom data (Curves, Levels…), mask references, unknown kinds.
+            _ => {
+                unsupported(report, path, Some(mn), NOT_READ_YET);
+                None
+            }
+        };
+        if let Some(a) = attr {
+            spec.attrs.insert(key, a);
+        }
+    }
+
+    /// Compositing Options (`ADBE Effect Built In Params`): Effect Opacity
+    /// and the GPU switch, stored as shown.
+    fn compositing(
+        &self,
+        group: &Chunk<'_>,
+        spec: &mut PrimSpec,
+        path: &str,
+        report: &mut Vec<ReportItem>,
+    ) {
+        let mut current: Option<String> = None;
+        for c in &group.children {
+            if c.is(b"tdmn") {
+                let mn = Fields(c.data).cstr(0, c.data.len());
+                current = (mn != "ADBE Group End").then_some(mn);
+                continue;
+            }
+            let Some(mn) = current.take() else {
+                continue;
+            };
+            if c.is_list(b"tdbs")
+                && matches!(
+                    mn.as_str(),
+                    "ADBE Effect Mask Opacity" | "ADBE Force CPU GPU"
+                )
+            {
+                let a = raw_prop(c).into_attr(&mn, [1.0; 3], self.clock, self.layer, report, path);
+                if let Some(a) = a {
+                    let key = names::encode_names(&["ADBE Effect Built In Params", &mn]);
+                    spec.attrs.insert(key, a);
+                }
+            } else if c.list.is_some() {
+                // Mask references and anything newer.
+                unsupported(report, path, Some(&mn), NOT_READ_YET);
+            }
+        }
+    }
+}
+
+/// Effect values in the interchange's types: 2D points are `vec2`, colors
+/// RGBA (the file keeps ARGB).
+fn reshape(mut a: AttrSpec, ty: u8) -> AttrSpec {
+    let fix = |v: &mut Value| match (ty, &*v) {
+        (PARAM_POINT, Value::Vec3(p)) => *v = Value::Vec2([p[0], p[1]]),
+        (PARAM_COLOR, Value::FloatList(c)) if c.len() == 4 => {
+            *v = Value::Color([c[1], c[2], c[3], c[0]]);
+        }
+        _ => {}
+    };
+    if let Some(v) = a.value.as_mut() {
+        fix(v);
+    }
+    for k in a.keyframes.values_mut() {
+        fix(&mut k.value);
+    }
+    a
 }
 
 /// A report line about something the reader does not read yet.

@@ -370,21 +370,56 @@ fn tempdir() -> PathBuf {
     dir
 }
 
-#[test]
-fn aep_files_import_directly() {
+/// Imports `tests/aep/<name>.aep.gz` as a `.aep` file.
+fn import_aep(r: &mut Run, name: &str) -> ImportReport {
     use std::io::Read as _;
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t1.aep.gz");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/aep/{name}.aep.gz"));
     let mut bytes = Vec::new();
     flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
         .read_to_end(&mut bytes)
         .unwrap();
-    let dir = std::env::temp_dir().join(format!("bae-aep-import-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("bae-aep-import-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("t1.aep");
+    let file = dir.join(format!("{name}.aep"));
     std::fs::write(&file, bytes).unwrap();
-    let mut r = Run::new();
     let report = r.import(&file);
     std::fs::remove_dir_all(&dir).ok();
+    report
+}
+
+#[test]
+fn aep_effects_import_as_bae_effects() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t4");
+    let layers = "/t4_aep/Effects/layers";
+    // Gaussian Blur: its keyed Blurriness, its popup as BAE's integer.
+    let blur = format!("{layers}/blurred/effects/Gaussian_Blur");
+    assert_eq!(r.keys(&blur, "param:0001").len(), 2, "{report:#?}");
+    assert_eq!(r.value(&blur, "param:0002"), Some(Value::Int(2)));
+    // Set Matte's layer follows the layer into the import folder.
+    assert_eq!(
+        r.value(&format!("{layers}/matted/effects/Set_Matte"), "param:0001"),
+        Some(Value::PrimRef(
+            PrimPath::new(&format!("{layers}/matte")).unwrap()
+        ))
+    );
+    // A disabled effect stays off; effects BAE lacks are placeholders.
+    assert_eq!(
+        r.value(&format!("{layers}/blurred/effects/Glow"), "enabled"),
+        Some(Value::Bool(false))
+    );
+    assert!(
+        report
+            .of(EntryKind::Effect)
+            .any(|e| e.what == "ADBE CurvesCustom"),
+        "{report:#?}"
+    );
+}
+
+#[test]
+fn aep_files_import_directly() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t1");
     // AE names the folder of an imported project after the file ("t1.aep").
     assert_eq!(report.folder.as_str(), "/t1_aep");
     assert_eq!(

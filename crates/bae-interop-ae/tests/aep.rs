@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use bae_interop_ae::time::bae_rate;
 use bae_interop_ae::{Interchange, aep};
-use bae_model::{PrimTree, Value};
+use bae_model::{AttrSpec, Interpolation, PrimTree, Value};
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep")
@@ -74,25 +74,112 @@ fn close(a: &Value, b: &Value) -> bool {
     }
 }
 
+fn check(
+    errors: &mut Vec<String>,
+    place: &str,
+    attr: &str,
+    ours: Option<&Value>,
+    theirs: Option<&Value>,
+) {
+    match (ours, theirs) {
+        (Some(a), Some(b)) if !close(a, b) => {
+            errors.push(format!("{place} {attr}: read {a:?}, AE {b:?}"));
+        }
+        (Some(a), None) => errors.push(format!("{place} {attr}: read {a:?}, AE has none")),
+        _ => {}
+    }
+}
+
+/// One attribute: its value or keyframes (times, values, interpolation,
+/// Bezier eases, spatial tangents, roving, labels) and its expression.
+fn compare_attr(
+    errors: &mut Vec<String>,
+    place: &str,
+    attr: &str,
+    a: &AttrSpec,
+    b: Option<&AttrSpec>,
+) {
+    let Some(b) = b else {
+        errors.push(format!("{place} {attr}: AE has none"));
+        return;
+    };
+    let source = |s: &AttrSpec| s.expression.as_ref().map(|e| e.source.clone());
+    if source(a) != source(b) {
+        errors.push(format!(
+            "{place} {attr}: expression {:?} vs {:?}",
+            source(a),
+            source(b)
+        ));
+    }
+    if a.keyframes.is_empty() && b.keyframes.is_empty() {
+        check(errors, place, attr, a.value.as_ref(), b.value.as_ref());
+        return;
+    }
+    if a.keyframes.len() != b.keyframes.len() {
+        errors.push(format!(
+            "{place} {attr}: {} keys read, AE {}",
+            a.keyframes.len(),
+            b.keyframes.len()
+        ));
+        return;
+    }
+    for ((ta, ka), (tb, kb)) in a.keyframes.iter().zip(&b.keyframes) {
+        let at = format!("{place} {attr} @{}", tb.0);
+        check(
+            errors,
+            &at,
+            "time",
+            Some(&Value::Time(*ta)),
+            Some(&Value::Time(*tb)),
+        );
+        check(errors, &at, "value", Some(&ka.value), Some(&kb.value));
+        if (ka.interp_in, ka.interp_out) != (kb.interp_in, kb.interp_out) {
+            errors.push(format!(
+                "{at} interpolation {:?} vs {:?}",
+                (ka.interp_in, ka.interp_out),
+                (kb.interp_in, kb.interp_out)
+            ));
+        }
+        if kb.interp_in == Interpolation::Bezier {
+            for (x, y) in ka
+                .ease_in
+                .iter()
+                .zip(&kb.ease_in)
+                .chain(ka.ease_out.iter().zip(&kb.ease_out))
+            {
+                if (x.influence - y.influence).abs() > 1e-3 || (x.speed - y.speed).abs() > 1e-3 {
+                    errors.push(format!("{at} ease {x:?} vs {y:?}"));
+                }
+            }
+        }
+        // Orientation: AE reports tangents it does not use.
+        let spatial = !attr.ends_with("ADBE_Orientation");
+        let near = |p: Option<[f64; 3]>, q: Option<[f64; 3]>| match (p, q) {
+            (Some(p), Some(q)) => p.iter().zip(&q).all(|(x, y)| (x - y).abs() < 1e-6),
+            (p, q) => p == q,
+        };
+        if spatial
+            && kb.spatial_in.is_some()
+            && (!near(ka.spatial_in, kb.spatial_in) || !near(ka.spatial_out, kb.spatial_out))
+        {
+            errors.push(format!(
+                "{at} tangents {:?}/{:?} vs {:?}/{:?}",
+                ka.spatial_in, ka.spatial_out, kb.spatial_in, kb.spatial_out
+            ));
+        }
+        if ka.flags.roving != kb.flags.roving || ka.label != kb.label {
+            errors.push(format!(
+                "{at} flags {:?} label {} vs {:?} label {}",
+                ka.flags, ka.label, kb.flags, kb.label
+            ));
+        }
+    }
+}
+
 /// What the reader gives against the export, attribute by attribute (only
 /// attributes the reader writes).
 fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
     let mut errors = Vec::new();
-    fn check(
-        errors: &mut Vec<String>,
-        place: &str,
-        attr: &str,
-        ours: Option<&Value>,
-        theirs: Option<&Value>,
-    ) {
-        match (ours, theirs) {
-            (Some(a), Some(b)) if !close(a, b) => {
-                errors.push(format!("{place} {attr}: read {a:?}, AE {b:?}"));
-            }
-            (Some(a), None) => errors.push(format!("{place} {attr}: read {a:?}, AE has none")),
-            _ => {}
-        }
-    }
     for (ours, theirs) in [
         (root(read, "comps"), root(truth, "comps")),
         (root(read, "folders"), root(truth, "folders")),
@@ -153,81 +240,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
             for (attr, a) in &l.spec.attrs {
                 let b = t.spec.attrs.get(attr);
                 if attr.starts_with("ae:ADBE_Transform_Group") {
-                    let Some(b) = b else {
-                        errors.push(format!("{place} {attr}: AE has none"));
-                        continue;
-                    };
-                    if !a.keyframes.is_empty() || !b.keyframes.is_empty() {
-                        if a.keyframes.len() != b.keyframes.len() {
-                            errors.push(format!(
-                                "{place} {attr}: {} keys read, AE {}",
-                                a.keyframes.len(),
-                                b.keyframes.len()
-                            ));
-                            continue;
-                        }
-                        for ((ta, ka), (tb, kb)) in a.keyframes.iter().zip(&b.keyframes) {
-                            let at = format!("{place} {attr} @{}", tb.0);
-                            check(
-                                &mut errors,
-                                &at,
-                                "time",
-                                Some(&Value::Time(*ta)),
-                                Some(&Value::Time(*tb)),
-                            );
-                            check(&mut errors, &at, "value", Some(&ka.value), Some(&kb.value));
-                            if (ka.interp_in, ka.interp_out) != (kb.interp_in, kb.interp_out) {
-                                errors.push(format!(
-                                    "{at} interpolation {:?} vs {:?}",
-                                    (ka.interp_in, ka.interp_out),
-                                    (kb.interp_in, kb.interp_out)
-                                ));
-                            }
-                            let bezier = |k: &bae_model::Keyframe| {
-                                k.interp_in == bae_model::Interpolation::Bezier
-                            };
-                            if bezier(kb) {
-                                for (x, y) in ka
-                                    .ease_in
-                                    .iter()
-                                    .zip(&kb.ease_in)
-                                    .chain(ka.ease_out.iter().zip(&kb.ease_out))
-                                {
-                                    if (x.influence - y.influence).abs() > 1e-3
-                                        || (x.speed - y.speed).abs() > 1e-3
-                                    {
-                                        errors.push(format!("{at} ease {x:?} vs {y:?}"));
-                                    }
-                                }
-                            }
-                            // Orientation: AE reports tangents it does not use.
-                            let spatial = !attr.ends_with("ADBE_Orientation");
-                            if spatial
-                                && kb.spatial_in.is_some()
-                                && (ka.spatial_in != kb.spatial_in
-                                    || ka.spatial_out != kb.spatial_out)
-                            {
-                                errors.push(format!(
-                                    "{at} tangents {:?}/{:?} vs {:?}/{:?}",
-                                    ka.spatial_in, ka.spatial_out, kb.spatial_in, kb.spatial_out
-                                ));
-                            }
-                            if ka.flags.roving != kb.flags.roving || ka.label != kb.label {
-                                errors.push(format!(
-                                    "{at} flags {:?} label {} vs {:?} label {}",
-                                    ka.flags, ka.label, kb.flags, kb.label
-                                ));
-                            }
-                        }
-                    } else {
-                        check(
-                            &mut errors,
-                            &place,
-                            attr,
-                            a.value.as_ref(),
-                            b.value.as_ref(),
-                        );
-                    }
+                    compare_attr(&mut errors, &place, attr, a, b);
                 } else if !attr.starts_with("ae:") || attr == "ae:effectsActive" {
                     check(
                         &mut errors,
@@ -238,6 +251,22 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
                     );
                 }
             }
+            // Effects, in stack order: every attribute the reader writes.
+            let (fa, fb) = (children(l, "effects"), children(t, "effects"));
+            if fa.len() != fb.len() {
+                errors.push(format!(
+                    "{place}: {} effects read, AE {}",
+                    fa.len(),
+                    fb.len()
+                ));
+                continue;
+            }
+            for (ea, eb) in fa.iter().zip(fb) {
+                let at = format!("{place} ▸ {}", name(ea));
+                for (attr, a) in &ea.spec.attrs {
+                    compare_attr(&mut errors, &at, attr, a, eb.spec.attrs.get(attr));
+                }
+            }
         }
     }
     errors
@@ -246,7 +275,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
 #[test]
 fn aep_files_read_like_ae_exports_them() {
     let mut all = Vec::new();
-    for name in ["t1", "t2", "t3"] {
+    for name in ["t1", "t2", "t3", "t4"] {
         let (read, truth) = load(name);
         all.extend(
             compare(&read, &truth)
@@ -286,4 +315,19 @@ fn aep_files_import_and_report_what_is_not_read() {
         value(red, "solid_color"),
         Some(&Value::Color([1.0, 0.0, 0.0, 1.0]))
     );
+}
+
+#[test]
+fn effects_are_read_and_only_custom_data_is_reported() {
+    let (read, _) = load("t4");
+    // Everything else in T4's effects is read: a parameter the reader skips
+    // would show up here.
+    let mut not_read: Vec<_> = read
+        .report
+        .unsupported
+        .iter()
+        .filter_map(|r| r.match_name.as_deref())
+        .collect();
+    not_read.sort_unstable();
+    assert_eq!(not_read, ["ADBE CurvesCustom-0001", "ADBE Text Properties"]);
 }
