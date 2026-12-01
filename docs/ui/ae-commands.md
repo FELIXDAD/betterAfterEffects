@@ -522,7 +522,7 @@
 | Simulate Output ▸ Universal Camera Film to Kodak 2383 | 12517385 | `motion.view.simulate_output` | `{"profile":"camera_film_2383"}` |  |  | B | ⏸ |
 | Simulate Output ▸ My Custom RGB | 12517387 | `motion.view.simulate_output` | `{"profile":"custom_rgb"}` |  |  | B | ⏸ |
 | Simulate Output ▸ Custom... | 12517388 | `motion.view.simulate_output_custom` |  |  |  | B | ⏸ |
-| Show Rulers | 589835 | `motion.view.show_rulers` |  | Ctrl+R | Cmd+R | B | ☐ |
+| Show Rulers | 589835 | `motion.view.show_rulers` |  | Ctrl+R | Cmd+R | B | ✅ |
 | Panel Background Color ▸ Black | 24051713 | `motion.view.panel_background_color` | `{"color":"black"}` |  |  | B | ⏸ |
 | Panel Background Color ▸ Dark Gray | 24051714 | `motion.view.panel_background_color` | `{"color":"dark_gray"}` |  |  | B | ⏸ |
 | Panel Background Color ▸ Medium Gray (Default) | 24051715 | `motion.view.panel_background_color` | `{"color":"medium_gray"}` |  |  | B | ⏸ |
@@ -530,14 +530,14 @@
 | Panel Background Color ▸ White | 24051717 | `motion.view.panel_background_color` | `{"color":"white"}` |  |  | B | ⏸ |
 | Panel Background Color ▸ Custom | 24051718 | `motion.view.panel_background_color` | `{"color":"custom"}` |  |  | B | ⏸ |
 | Panel Background Color ▸ Select Custom Background Color... | 24051720 | `motion.view.select_custom_background_color` |  |  |  | B | ⏸ |
-| Show Guides | 589838 | `motion.view.show_guides` |  | Ctrl+; | Cmd+; | B | ☐ |
-| Snap to Guides | 589839 | `motion.view.snap_to_guides` |  | Ctrl+Shift+; | Cmd+Shift+; | B | ☐ |
-| Lock Guides | 589840 | `motion.view.lock_guides` |  | Ctrl+Alt+Shift+; | Cmd+Opt+Shift+; | B | ☐ |
-| Clear Guides | 589841 | `motion.view.clear_guides` |  |  |  | B | ☐ |
+| Show Guides | 589838 | `motion.view.show_guides` |  | Ctrl+; | Cmd+; | B | ✅ |
+| Snap to Guides | 589839 | `motion.view.snap_to_guides` |  | Ctrl+Shift+; | Cmd+Shift+; | B | ✅ |
+| Lock Guides | 589840 | `motion.view.lock_guides` |  | Ctrl+Alt+Shift+; | Cmd+Opt+Shift+; | B | ✅ |
+| Clear Guides | 589841 | `motion.view.clear_guides` |  |  |  | B | ✅ |
 | Import Guides... | 589842 | `motion.view.import_guides` |  |  |  | B | ✅ |
 | Export Guides... | 589843 | `motion.view.export_guides` |  |  |  | B | ✅ |
-| Show Grid | 589845 | `motion.view.show_grid` |  | Ctrl+' | Cmd+' | B | ☐ |
-| Snap to Grid | 589846 | `motion.view.snap_to_grid` |  | Ctrl+Shift+' | Cmd+Shift+' | B | ☐ |
+| Show Grid | 589845 | `motion.view.show_grid` |  | Ctrl+' | Cmd+' | B | ✅ |
+| Snap to Grid | 589846 | `motion.view.snap_to_grid` |  | Ctrl+Shift+' | Cmd+Shift+' | B | ✅ |
 | View Options... | 589848 | `motion.view.view_options` |  | Ctrl+Alt+U | Cmd+Opt+U | E | ⏸ |
 | Show Layer Controls | 589849 | `motion.view.show_layer_controls` |  | Ctrl+Shift+H | Cmd+Shift+H | B | ✅ |
 | Camera Settings... | 589851 | `motion.layer.camera_settings` |  |  |  | E | ✅ |
@@ -1009,8 +1009,8 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `TakeSnapshot2` | `motion.viewer.take_snapshot` | `{"slot":2}` | Shift+F6 | Shift+F6 | composition | B | ⏸ |
 | `TakeSnapshot3` | `motion.viewer.take_snapshot` | `{"slot":3}` | Shift+F7 | Shift+F7 | composition | B | ⏸ |
 | `TakeSnapshot4` | `motion.viewer.take_snapshot` | `{"slot":4}` | Shift+F8 | Shift+F8 | composition | B | ⏸ |
-| `TitleActionGridAnim` | `motion.view.proportional_grid` |  | Alt+' | Opt+' | composition | B | ☐ |
-| `TitleActionGridRotate` | `motion.view.title_action_safe` |  | ' | ' | composition | B | ☐ |
+| `TitleActionGridAnim` | `motion.view.proportional_grid` |  | Alt+' | Opt+' | composition | B | ✅ |
+| `TitleActionGridRotate` | `motion.view.title_action_safe` |  | ' | ' | composition | B | ✅ |
 | `TitleActionSafeToggle` | `motion.view.title_action_safe_center_cut` |  | Shift+' | Shift+' | composition | B | ⏸ |
 | `CopyFrameToClipboard`（只在 macOS 26.2 的快捷键文件里） | `motion.viewer.copy_frame_to_clipboard` |  |  | Cmd+Opt+Shift+F5 | composition | B | ⏸ |
 
