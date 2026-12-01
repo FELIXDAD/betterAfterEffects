@@ -78,7 +78,7 @@ fn ruler_origin_is_dragged_out_of_the_corner() {
     }
     let r = h.pointer_button(to, false, Modifiers::NONE);
     assert!(r.invocations.is_empty(), "not project data");
-    let origin = h.viewer.rulers.origin(&h.comp);
+    let origin = h.viewer.rulers.origin(Some(&h.comp));
     assert!(
         (origin - DVec2::new(200.0, 120.0)).length() <= 1.0,
         "{origin:?}"
@@ -90,7 +90,7 @@ fn ruler_origin_is_dragged_out_of_the_corner() {
         h.pointer_button(corner, true, Modifiers::NONE);
         h.pointer_button(corner, false, Modifiers::NONE);
     }
-    assert_eq!(h.viewer.rulers.origin(&h.comp), DVec2::ZERO);
+    assert_eq!(h.viewer.rulers.origin(Some(&h.comp)), DVec2::ZERO);
 }
 
 /// Shift+' is AE's other Show/Hide Grid key (TitleActionSafeToggle; every
@@ -152,17 +152,17 @@ fn guide_files_round_trip_like_ae() {
         },
     ];
     let text = guides_json(&guides).to_string();
-    assert_eq!(parse_guides(&text, &info), Some(guides));
+    assert_eq!(parse_guides(&text, [info.width, info.height]), Some(guides));
     let percent = r#"{"guides":[{"orientationType":1,"positionType":1,"position":50}]}"#;
     let half = f64::from(info.width) / 2.0;
     assert_eq!(
-        parse_guides(percent, &info),
+        parse_guides(percent, [info.width, info.height]),
         Some(vec![Guide {
             vertical: true,
             at: half
         }])
     );
-    assert_eq!(parse_guides("not json", &info), None);
+    assert_eq!(parse_guides("not json", [info.width, info.height]), None);
 }
 
 /// View ▸ Use Display Color Management (on by default) and View ▸ Simulate

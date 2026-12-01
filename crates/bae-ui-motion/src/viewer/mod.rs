@@ -376,30 +376,7 @@ impl CompositionViewer {
         view: &View,
         opts: guides::ViewOptions,
     ) {
-        // Preferences > Grids & Guides (bae-prefs, workstream D).
-        let guides = bae_ui::settings::GridGuides::current(cx.resources);
-        if opts.grid {
-            guides.paint_grid(clip, comp_rect, view.scale);
-        }
-        if opts.proportional {
-            guides::paint_proportional(clip, comp_rect, guides.proportional, guides.grid_color);
-        }
-        if opts.safe {
-            guides.paint_safe(
-                painter,
-                comp_rect,
-                Stroke::new(1.0, Color32::from_gray(150)),
-            );
-            let c = comp_rect.center();
-            painter.line_segment(
-                [c - vec2(8.0, 0.0), c + vec2(8.0, 0.0)],
-                Stroke::new(1.0, Color32::from_gray(150)),
-            );
-            painter.line_segment(
-                [c - vec2(0.0, 8.0), c + vec2(0.0, 8.0)],
-                Stroke::new(1.0, Color32::from_gray(150)),
-            );
-        }
+        guides::paint_overlays(cx.resources, painter, clip, comp_rect, view.scale, &opts);
     }
 
     fn view(&self, area: Rect, info: &CompInfo, ppp: f32) -> (View, f32) {
@@ -1978,7 +1955,7 @@ impl Panel for CompositionViewer {
             &mut self.rulers,
             ui,
             cx,
-            &info,
+            Some(&info.path),
             &view,
             area,
             rulers,

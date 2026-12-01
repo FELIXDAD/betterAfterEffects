@@ -498,6 +498,9 @@ pub struct Session {
     pub fixed_resolution: bool,
     /// View ▸ rulers, guides, grid and safe areas (the viewer's options).
     pub(crate) view_options: crate::viewer::guides::ViewOptions,
+    /// The same options of each Layer and Footage viewer (by panel id) and
+    /// the item it shows, whose guides it edits.
+    pub(crate) source_views: HashMap<String, crate::viewer::guides::SourceViewOptions>,
     /// Each comp's 3D views (View ▸ Switch 3D View).
     pub(crate) views3d: HashMap<PrimPath, crate::viewer::view3d::Views>,
     /// What F10, F11 and F12 switch to (View ▸ Assign 3D View Shortcut).

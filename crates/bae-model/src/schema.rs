@@ -949,6 +949,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             int("sequence:first_frame", 0),
             string("sequence:pattern").doc("e.g. name_####.png"),
             int("label", 4),
+            AttrDef::new("guides", ValueType::FloatList, DefaultValue::None, false).doc(
+                "Footage and Layer viewer guides: pairs of (0 horizontal / 1 vertical, item pixels).",
+            ),
         ],
     },
     PrimSchema {

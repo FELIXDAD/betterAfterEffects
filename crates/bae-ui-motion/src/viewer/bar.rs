@@ -313,37 +313,7 @@ pub(super) fn bottom_bar(
             }
         }
         // Choose grid and guide options (Alt/Option-click: Title/Action Safe).
-        let on = opts.safe || opts.grid || opts.proportional || opts.rulers;
-        let resp = icons::button(ui, Icon::Guides, 20.0, on)
-            .labeled(
-                egui::WidgetType::Button,
-                tr("Choose grid and guide options"),
-            )
-            .on_hover_text(tip(
-                "Choose grid and guide options",
-                "Option-click to toggle Title/Action Safe",
-                "Alt-click to toggle Title/Action Safe",
-            ));
-        if alt {
-            if resp.clicked() {
-                opts.safe = !opts.safe;
-            }
-        } else {
-            common::popup_menu(&resp, &mut |ui| {
-                for (flag, label) in [
-                    (&mut opts.safe, "Title/Action Safe"),
-                    (&mut opts.proportional, "Proportional Grid"),
-                    (&mut opts.grid, "Grid"),
-                    (&mut opts.guides, "Guides"),
-                    (&mut opts.rulers, "Rulers"),
-                    (&mut opts.axes, "3D Reference Axes"),
-                ] {
-                    if ui.checkbox(flag, tr(label)).clicked() {
-                        ui.close();
-                    }
-                }
-            });
-        }
+        super::guides::options_button(ui, &mut opts, true);
     }
     session.lock().view_options = opts;
     if room(ui, 90.0) {
