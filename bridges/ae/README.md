@@ -169,3 +169,26 @@ python3 bridges/ae/tests/validate_schema.py FILE.json # Schema 校验（需要 j
 - 检查 `Folder.create()` 的返回值；路径不要经过符号链接。
 
 其他：不要比较两个 AE 对象是否 `===`（同一个对象两次取出来的包装可能不同），用 `id` 或 `index` 比较；读属性一律包 `try`（很多访问器在不适用时直接抛异常）；AE 的全局变量在多次运行之间保留，脚本用到的开关（`BAE_EXPORT_OPTIONS` 等）用完要清空。
+
+## 6. 导回 AE（`bae-import.jsx`）
+
+`bae-import.jsx` 是 `bae-export.jsx` 的逆过程：读交换文件，在当前打开的 AE 工程里重建，整个过程是一步撤销。重建的内容包括文件夹、素材（按相对路径找，找不到时用占位素材代替并给出警告）、纯色、合成、所有类型的图层、变换、关键帧（含缓动和空间切线）、表达式、遮罩、效果（matchName + 参数）、形状、文字（源文本、动画器、选择器）和标记。
+
+- **BAE 里使用：** 文件 ▸ 导出 ▸ AE 脚本（.jsx）… 会写出一个独立的 .jsx，里面已经包含两个脚本和工程数据。在 AE 里用 文件 ▸ 脚本 ▸ 运行脚本文件… 运行即可，素材路径从 .jsx 所在的文件夹算起。
+- **在 AE 里直接读交换文件：**
+  `var BAE_IMPORT_OPTIONS = {inputPath: "/路径/x.bae-interchange.json", quiet: true}; $.evalFile("/路径/bae-import.jsx");`
+- **没有安装的字体：** 在 AE 24 及以上会先查字体（先按 PostScript 名查，再按字体系列和样式查），找不到就保留当前字体并给出警告，不会让 AE 停在缺字体对话框上。
+
+### 往返实测（AE 26.2.1，macOS，2026-12-01）
+
+```sh
+tools/ae/aectl lock -- tools/ae/aectl eval 'var BAE_RT = {input: "/private/tmp/rt/in.json", output: "/private/tmp/rt/out.json"};
+    $.evalFile("<repo>/bridges/ae/tests/ae/roundtrip-import.jsx");'
+python3 bridges/ae/tests/compare_interchange.py /private/tmp/rt/in.json /private/tmp/rt/out.json --subset
+```
+
+- `examples/ae26-fixture.bae-interchange.json` 经过「导入 AE → 再导出」后，1753 个属性里只有一处不同：一个关键帧用了本机没有安装的字体 Osaka。
+- BAE 演示工程经过「导出 AE 脚本 → 在 AE 里运行 → 再导出」后，60 个属性一致；唯一的差别是字体名 Arial 在 AE 里变成了它的 PostScript 名 ArialMT。
+- 已知限制：
+  - AE 脚本接口不接受小于 0.1% 的缓动影响力，界面里做出来的 0 回来时是 0.1。
+  - 文字动画器里没有手动添加过的属性，AE 也照样导出它们的值；导入时只有和当前值不同的才会被添加。

@@ -44,6 +44,7 @@ mod gpu_preview;
 mod graph;
 mod i18n;
 pub mod import;
+mod interop;
 mod layer_panel;
 mod layer_styles;
 mod live_preview;

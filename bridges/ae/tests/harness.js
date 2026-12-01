@@ -64,7 +64,8 @@ function lintJsx(file) {
     }
 }
 
-var JSX_FILES = ["../bae-export.jsx", "../bae-anim-samples.jsx", "ae/run-in-ae.jsx"];
+var JSX_FILES = ["../bae-export.jsx", "../bae-import.jsx", "../bae-anim-samples.jsx", "ae/run-in-ae.jsx",
+    "ae/roundtrip-import.jsx"];
 for (var jf = 0; jf < JSX_FILES.length; jf++) {
     lintJsx(JSX_FILES[jf]);
 }

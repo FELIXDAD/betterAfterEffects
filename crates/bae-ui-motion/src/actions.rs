@@ -88,6 +88,7 @@ pub mod ids {
     /// File ▸ Set Proxy ▸ File… (Cmd/Ctrl+Alt+P) / None: the selected footage
     /// items' or comps' proxy.
     pub const SET_PROXY_FILE: &str = "motion.file.set_proxy_file";
+    pub const EXPORT_AE_SCRIPT: &str = "motion.file.export_ae_script";
     pub const SET_PROXY_NONE: &str = "motion.file.set_proxy_none";
     pub const CREATE_PROXY_STILL: &str = "motion.file.create_proxy_still";
     pub const CREATE_PROXY_MOVIE: &str = "motion.file.create_proxy_movie";
@@ -502,6 +503,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ),
     (ids::SET_PROXY_FILE, "Set Proxy: File..."),
     (ids::SET_PROXY_NONE, "Set Proxy: None"),
+    (ids::EXPORT_AE_SCRIPT, "AE Script (.jsx)..."),
     (ids::CREATE_PROXY_STILL, "Create Proxy: Still..."),
     (ids::CREATE_PROXY_MOVIE, "Create Proxy: Movie..."),
     (ids::NEW_COMP_FROM_SELECTION, "New Comp from Selection..."),
@@ -2071,6 +2073,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::SET_PROXY_FILE => {
             crate::import::set_proxy_file(cx, session);
+            return true;
+        }
+        ids::EXPORT_AE_SCRIPT => {
+            crate::interop::export_ae_script(cx, &inv.params);
             return true;
         }
         ids::CREATE_PROXY_STILL | ids::CREATE_PROXY_MOVIE => {
@@ -3747,6 +3753,17 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Replace Footage: Placeholder...", "替换素材：占位符..."),
     ("Set Proxy: File...", "设置代理：文件..."),
     ("Set Proxy: None", "设置代理：无"),
+    ("AE Script (.jsx)...", "AE 脚本 (.jsx)..."),
+    ("Export AE Script", "导出 AE 脚本"),
+    ("AE Script", "AE 脚本"),
+    (
+        "Could not write {path}: {error}",
+        "无法写入 {path}：{error}",
+    ),
+    (
+        "{n} items have no place in After Effects and were left out:",
+        "{n} 项在 After Effects 中没有对应，已略去：",
+    ),
     ("Create Proxy: Still...", "创建代理：静止图像..."),
     ("Create Proxy: Movie...", "创建代理：影片..."),
     ("Set Proxy File", "设置代理文件"),

@@ -15,14 +15,18 @@
 //! - [`time`]: AE's decimal NTSC rates and comp ↔ layer key times.
 //! - [`plan_import`] / [`ImportAe`] (`ae.import`): a file into the open
 //!   project as one undo step, with an [`ImportReport`] of what did not map.
+//! - [`export`] / [`jsx`]: a project back into the format, and the AE script
+//!   that rebuilds it in AE (File ▸ Export ▸ AE Script).
 //!
 //! The format: `docs/interop/bae-interchange.md`. No GPU, window or platform
 //! dependencies.
 
 mod command;
 mod error;
+pub mod export;
 pub mod format;
 mod import;
+pub mod jsx;
 pub mod mapping;
 pub mod names;
 mod relink;
