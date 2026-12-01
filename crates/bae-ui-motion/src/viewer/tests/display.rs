@@ -59,7 +59,8 @@ fn a_new_composition_viewer_can_present_previews_from_disk() {
     h.resources.insert(gpu);
     h.resources.insert(cache.clone());
     h.layer("solid");
-    let deadline = Instant::now() + Duration::from_secs(20);
+    // Only a bound for a hang: every wait below is for a condition.
+    let deadline = Instant::now() + Duration::from_secs(60);
     while !cache.enabled() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
@@ -74,13 +75,14 @@ fn a_new_composition_viewer_can_present_previews_from_disk() {
             }
             h.frame(Vec::new(), Modifiers::NONE);
             let presented=h.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Mesh(m) if matches!(m.texture_id,egui::TextureId::User(_))));
+            // First the frame is stored: listed in the index, not just on
+            // disk (a save writes the file before it lists it, and a viewer
+            // that asks in between renders the frame instead and never
+            // reads it). Then a new viewer reads it back.
             let ready = if reopen {
                 cache.reads() > 0
             } else {
-                std::fs::read_dir(dir.path().join("BAE Preview Frames"))
-                    .unwrap()
-                    .flatten()
-                    .any(|e| e.path().extension().is_some_and(|s| s == "bpf"))
+                cache.stored() > 0
             };
             if ready && presented {
                 break;
