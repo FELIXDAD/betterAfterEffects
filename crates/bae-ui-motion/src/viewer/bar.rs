@@ -248,10 +248,18 @@ pub(super) fn bottom_bar(
         )
         .labeled(egui::WidgetType::Button, tr("Fast Previews"))
         .on_hover_text(tr("Fast Previews"));
+        let mut draft = super::display::draft_3d(cx.stage, &info.path);
+        let was = draft;
         common::popup_menu(&resp, &mut |ui| {
             for (f, name) in super::display::Fast::ALL {
                 if ui.radio(d.fast == f, tr(name)).clicked() {
                     d.fast = f;
+                    ui.close();
+                }
+                // AE's order: Off, Adaptive Resolution, Draft 3D, Wireframe.
+                if f == super::display::Fast::Adaptive
+                    && ui.checkbox(&mut draft, tr("Draft 3D")).clicked()
+                {
                     ui.close();
                 }
             }
@@ -267,6 +275,9 @@ pub(super) fn bottom_bar(
                 ui.close();
             }
         });
+        if draft != was {
+            super::display::toggle_draft_3d(cx, &info.path);
+        }
         if icons::button(ui, Icon::TransparencyGrid, 20.0, v.checker)
             .labeled_toggle(
                 egui::WidgetType::Checkbox,

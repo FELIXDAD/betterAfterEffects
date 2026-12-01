@@ -96,19 +96,35 @@ fn a_new_composition_viewer_can_present_previews_from_disk() {
     }
 }
 
-/// Fast Previews (Cmd/Ctrl+Alt+1, 2, 5) and View ▸ Show Layer Controls.
+/// Fast Previews (Cmd/Ctrl+Alt+1, 2, 5), Draft 3D (Cmd/Ctrl+Alt+4) and View ▸
+/// Show Layer Controls.
 #[test]
 fn fast_previews_modes_and_show_layer_controls() {
     use crate::viewer::display::{FAST_PREVIEWS, Fast};
     let mut h = H::new();
     h.action_with(FAST_PREVIEWS, json!({"mode": "wireframe"}));
     assert_eq!(h.viewer.display.fast, Fast::Wireframe);
-    h.action_with(FAST_PREVIEWS, json!({"mode": "draft_3d"}));
-    assert_eq!(
-        h.viewer.display.fast,
-        Fast::Wireframe,
-        "Draft 3D is not a mode here"
+    // Draft 3D (Cmd/Ctrl+Alt+4) is the comp's switch, not a viewer mode: the
+    // comp's previews draw without lights (so no shadows) or depth of field,
+    // its renders keep them.
+    h.layer("light");
+    let r = h.action_with(FAST_PREVIEWS, json!({"mode": "draft_3d"}));
+    h.apply(&r);
+    assert_eq!(h.viewer.display.fast, Fast::Wireframe);
+    assert!(crate::viewer::display::draft_3d(&h.stage, &h.comp));
+    let ec = bae_anim::evaluate_comp(&h.stage, &h.comp, bae_model::Time::ZERO).unwrap();
+    let convert = |purpose| {
+        bae_render::AnimEvaluator::new(None)
+            .with_purpose(purpose)
+            .convert(&h.stage, &ec, 0)
+            .unwrap()
+    };
+    assert!(
+        convert(bae_render::RenderPurpose::Preview)
+            .lights
+            .is_empty()
     );
+    assert_eq!(convert(bae_render::RenderPurpose::Final).lights.len(), 1);
     h.action_with(FAST_PREVIEWS, json!({"mode": "adaptive_resolution"}));
     assert_eq!(h.viewer.display.fast, Fast::Adaptive);
     assert!(h.session().lock().view_options.layer_controls);

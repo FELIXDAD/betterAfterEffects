@@ -784,7 +784,13 @@ impl Panel for CompositionViewer {
                 true
             }
             display::FAST_PREVIEWS => {
-                // Draft 3D is the 3D renderer's switch (not here yet).
+                // Draft 3D (Cmd/Ctrl+Alt+4) is the comp's switch.
+                if action.params.get("mode").and_then(|m| m.as_str()) == Some("draft_3d") {
+                    if let Some(info) = common::active_comp(cx.stage, &session) {
+                        display::toggle_draft_3d(cx, &info.path);
+                    }
+                    return true;
+                }
                 if let Some(f) = action
                     .params
                     .get("mode")

@@ -328,6 +328,15 @@ impl AnimEvaluator {
             lights: comp_lights(ec).to_vec(),
             motion_blur: None,
         };
+        // AE's Draft 3D (AE-CMP-409): previews of a comp with the switch on
+        // draw its 3D layers unlit, without shadows or depth of field; renders
+        // never change.
+        if self.purpose == RenderPurpose::Preview && draft_3d(stage, &ec.path) {
+            rc.lights.clear();
+            if let Some(camera) = rc.camera.as_mut() {
+                camera.depth_of_field = false;
+            }
+        }
         let mut samples = match if inherited.motion_blur_off {
             None
         } else {
@@ -1028,6 +1037,14 @@ fn matte_mode(m: bae_anim::TrackMatte) -> Option<TrackMatteMode> {
 fn matrix_3d(l: &EvaluatedLayer) -> Option<DMat4> {
     (l.switches.three_d && !matches!(l.kind, LayerKind::Camera | LayerKind::Light))
         .then_some(l.world_matrix)
+}
+
+/// The comp's Draft 3D switch.
+fn draft_3d(stage: &Stage, comp: &PrimPath) -> bool {
+    stage
+        .prim(comp)
+        .and_then(|v| v.value("draft_3d").and_then(|v| v.as_bool()))
+        .unwrap_or(false)
 }
 
 /// The comp's active camera (03 picks it, AE-CMP-423).

@@ -102,6 +102,25 @@ pub(crate) const FAST_SHORTCUTS: &[(&str, &str)] = &[
         "Switch Fast Previews to Wireframe",
     ),
 ];
+/// The comp's Draft 3D switch (AE-CMP-409: its previews draw 3D layers
+/// unlit, without shadows or depth of field).
+pub(crate) fn draft_3d(stage: &bae_model::Stage, comp: &bae_model::PrimPath) -> bool {
+    stage
+        .prim(comp)
+        .and_then(|v| v.value("draft_3d").and_then(|v| v.as_bool()))
+        .unwrap_or(false)
+}
+
+/// Turn `comp`'s Draft 3D on or off (one undo step, like the Timeline's
+/// comp switch).
+pub(crate) fn toggle_draft_3d(cx: &mut bae_ui::PanelContext<'_>, comp: &bae_model::PrimPath) {
+    let on = draft_3d(cx.stage, comp);
+    cx.invoke_with(
+        "attr.set",
+        serde_json::json!({"path": comp, "attr": "draft_3d", "value": {"type": "bool", "value": !on}}),
+    );
+}
+
 pub(crate) const TAKE_SNAPSHOT: &str = "motion.viewer.take_snapshot";
 pub(crate) const SHOW_SNAPSHOT: &str = "motion.viewer.show_snapshot";
 pub(crate) const PURGE_SNAPSHOT: &str = "motion.viewer.purge_snapshot";

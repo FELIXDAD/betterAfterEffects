@@ -984,10 +984,10 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `FastPreviewsAdaptiveResolutionKeyboard` | `motion.viewer.fast_previews` | `{"mode":"adaptive_resolution"}` | Ctrl+Alt+2 | Cmd+Opt+2 | composition | B | ⏸ |
-| `FastPreviewsCalderRTEDraft3DKeyboard` | `motion.viewer.fast_previews` | `{"mode":"draft_3d"}` | Ctrl+Alt+4 | Cmd+Opt+4 | composition | B | ⏸ |
-| `FastPreviewsOffKeyboard` | `motion.viewer.fast_previews` | `{"mode":"off"}` | Ctrl+Alt+1 | Cmd+Opt+1 | composition | B | ⏸ |
-| `FastPreviewsWireframeKeyboard` | `motion.viewer.fast_previews` | `{"mode":"wireframe"}` | Ctrl+Alt+5 | Cmd+Opt+5 | composition | B | ⏸ |
+| `FastPreviewsAdaptiveResolutionKeyboard` | `motion.viewer.fast_previews` | `{"mode":"adaptive_resolution"}` | Ctrl+Alt+2 | Cmd+Opt+2 | composition | B | ✅ |
+| `FastPreviewsCalderRTEDraft3DKeyboard` | `motion.viewer.fast_previews` | `{"mode":"draft_3d"}` | Ctrl+Alt+4 | Cmd+Opt+4 | composition | B | ✅ |
+| `FastPreviewsOffKeyboard` | `motion.viewer.fast_previews` | `{"mode":"off"}` | Ctrl+Alt+1 | Cmd+Opt+1 | composition | B | ✅ |
+| `FastPreviewsWireframeKeyboard` | `motion.viewer.fast_previews` | `{"mode":"wireframe"}` | Ctrl+Alt+5 | Cmd+Opt+5 | composition | B | ✅ |
 | `PurgeSnapshot1` | `motion.viewer.purge_snapshot` | `{"slot":1}` | Ctrl+Shift+F5 | Cmd+Shift+F5 | composition | B | ⏸ |
 | `PurgeSnapshot2` | `motion.viewer.purge_snapshot` | `{"slot":2}` | Ctrl+Shift+F6 | Cmd+Shift+F6 | composition | B | ⏸ |
 | `PurgeSnapshot3` | `motion.viewer.purge_snapshot` | `{"slot":3}` | Ctrl+Shift+F7 | Cmd+Shift+F7 | composition | B | ⏸ |
