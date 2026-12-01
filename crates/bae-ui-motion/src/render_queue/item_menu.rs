@@ -58,12 +58,16 @@ impl ItemAction {
         }
     }
 
-    /// The item's right-click menu (AE keeps Reveal, Render Again and Remove
-    /// here rather than as buttons in the queue).
-    pub fn menu(ui: &mut egui::Ui, enabled: impl Fn(Self) -> bool) -> Option<Self> {
+    /// The item's right-click menu: AE 26's four items (#591's tester data);
+    /// a rendered item adds revealing its file, Render Again and Remove.
+    /// Delete removes the selected items (AE).
+    pub fn menu(ui: &mut egui::Ui, rendered: bool, enabled: impl Fn(Self) -> bool) -> Option<Self> {
         let mut chosen = None;
         for (action, title) in Self::ALL {
             if action == Self::RevealOutput {
+                if !rendered {
+                    break;
+                }
                 ui.separator();
             }
             let title = if action == Self::RevealOutput {

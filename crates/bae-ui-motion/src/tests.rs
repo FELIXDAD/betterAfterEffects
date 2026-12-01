@@ -1426,6 +1426,115 @@ fn add_to_render_queue_action() {
     );
 }
 
+/// A render item is selected with a click (Cmd/Ctrl adds) and removed with
+/// Delete; a queued item's right-click menu has AE 26's four items.
+#[test]
+fn render_items_select_delete_and_queued_menu() {
+    let mut h = Harness::new();
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    h.resources.insert(queue.clone());
+    let (comp, _, _) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let ids: Vec<u64> = (0..3)
+        .map(|_| queue.lock().add(&info, dir.path()))
+        .collect();
+    let mut panel = crate::RenderQueuePanel::default();
+    h.ctx.enable_accesskit();
+    let frame = |panel: &mut crate::RenderQueuePanel, events: Vec<Event>, mods| {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("render_queue");
+        let mut events = events;
+        events.insert(0, Event::ModifiersChanged(mods));
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0))),
+            events,
+            ..Default::default()
+        };
+        let mut out = h.ctx.run_ui(raw, |ui| {
+            let mut cx = PanelContext::new(
+                &id,
+                "render_queue",
+                &h.stage,
+                &h.author,
+                &h.resources,
+                &mut requests,
+            );
+            cx.focused = true;
+            panel.ui(ui, &mut cx);
+        });
+        out.textures_delta.clear();
+        out.platform_output.accesskit_update.unwrap()
+    };
+    let labels = |update: &egui::accesskit::TreeUpdate| -> Vec<(String, Pos2)> {
+        update
+            .nodes
+            .iter()
+            .filter_map(|(_, n)| {
+                let b = n.bounds()?;
+                let c = pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+                Some((n.label()?.to_owned(), c))
+            })
+            .collect()
+    };
+    let row = |update: &egui::accesskit::TreeUpdate, n: usize| {
+        let prefix = format!("Render Item {n} ");
+        labels(update)
+            .into_iter()
+            // The row itself, not one of its controls ("… · Expand").
+            .find(|(l, _)| l.starts_with(&prefix) && !l.contains(" · "))
+            .unwrap()
+            .1
+    };
+    let click = |panel: &mut crate::RenderQueuePanel, at: Pos2, button, mods| {
+        for pressed in [true, false] {
+            frame(
+                panel,
+                vec![
+                    Event::PointerMoved(at),
+                    Event::PointerButton {
+                        pos: at,
+                        button,
+                        pressed,
+                        modifiers: mods,
+                    },
+                ],
+                mods,
+            );
+        }
+        frame(panel, Vec::new(), mods)
+    };
+    let none = egui::Modifiers::NONE;
+    let update = frame(&mut panel, Vec::new(), none);
+    // Item 1, then Cmd/Ctrl-click item 3: both go.
+    click(&mut panel, row(&update, 1), PointerButton::Primary, none);
+    click(
+        &mut panel,
+        row(&update, 3),
+        PointerButton::Primary,
+        egui::Modifiers::COMMAND,
+    );
+    h.action(&mut panel, Invocation::new(crate::actions::ids::DELETE));
+    let left: Vec<u64> = queue.lock().items().iter().map(|i| i.id).collect();
+    assert_eq!(left, [ids[1]]);
+    // The queued item's menu.
+    let update = frame(&mut panel, Vec::new(), none);
+    let menu = click(&mut panel, row(&update, 1), PointerButton::Secondary, none);
+    let shown: Vec<String> = labels(&menu).into_iter().map(|(l, _)| l).collect();
+    for item in [
+        "Duplicate",
+        "Duplicate With File Name",
+        "Add Output Module",
+        "Reveal Composition in Project",
+    ] {
+        assert!(shown.iter().any(|l| l == item), "{item}: {shown:?}");
+    }
+    assert!(
+        !shown.iter().any(|l| l == "Render Again" || l == "Remove"),
+        "{shown:?}"
+    );
+}
+
 /// The Render Queue's Render button works from the keyboard: Tab focuses it,
 /// then Space or Enter starts the render (the workbench leaves those keys to a
 /// focused widget; see bae-ui's `focused_widgets_get_their_keys_before_shortcuts`).

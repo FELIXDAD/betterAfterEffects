@@ -7,7 +7,8 @@ use super::character::Gesture;
 use crate::common;
 use crate::session::Scrub;
 use bae_model::{
-    BaselineDirection, BaselineOption, PrimPath, TextDocument, TextJoin, Time, Value as ModelValue,
+    BaselineDirection, BaselineOption, LineOrientation, PrimPath, TextDocument, TextJoin, Time,
+    Value as ModelValue,
 };
 use bae_motion::{
     query,
@@ -194,6 +195,12 @@ fn state(key: &str, sel: &common::SelectedStyles<'_>, smart: bool) -> (bool, Opt
     let checked = match key {
         // Localized font names are not done yet.
         "font_names" => return (false, None),
+        // Vertical text only (AE 26 greys them for horizontal type).
+        "upright_roman" | "tate_chu_yoko"
+            if sel.doc.line_orientation != LineOrientation::Vertical =>
+        {
+            return (false, None);
+        }
         "upright_roman" => {
             sel.character(|s| s.baseline_direction == BaselineDirection::UprightRoman)
         }
@@ -310,7 +317,16 @@ mod tests {
             .map(|&(k, _)| state(k, &sel, true))
             .collect();
         assert_eq!(CHARACTER.len(), 22);
-        assert_eq!(rows[4], (true, Some(false)), "Tate-Chuu-Yoko off");
+        // Vertical-only items: greyed for horizontal type (AE 26).
+        assert_eq!(rows[3], (false, None), "Standard Vertical Roman Alignment");
+        assert_eq!(rows[4], (false, None), "Tate-Chuu-Yoko");
+        let mut vertical = doc.clone();
+        vertical.line_orientation = LineOrientation::Vertical;
+        let vsel = common::SelectedStyles {
+            doc: &vertical,
+            range: 0..2,
+        };
+        assert_eq!(state("tate_chu_yoko", &vsel, true), (true, Some(false)));
         assert_eq!(
             change("tate_chu_yoko", false),
             json!({"baseline_direction": "tate_chu_yoko"})

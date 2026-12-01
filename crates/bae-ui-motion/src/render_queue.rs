@@ -1502,6 +1502,16 @@ impl Panel for RenderQueuePanel {
             }
             return true;
         }
+        // Edit ▸ Clear (Delete): the selected render items, except one that
+        // is rendering.
+        if inv.id == crate::actions::ids::DELETE {
+            let queue = shared(cx.resources);
+            let mut queue = queue.lock();
+            for (&id, _) in self.views.iter().filter(|(_, v)| v.selected) {
+                queue.remove(id);
+            }
+            return true;
+        }
         if inv.id != CHOOSE_OUTPUT {
             return false;
         }
@@ -1696,6 +1706,7 @@ impl RenderQueuePanel {
                     return;
                 }
                 let mut command = None;
+                let mut select = None;
                 // No scroll area of its own: the dock scrolls a panel that does not fit
                 // (AE opens the Render Queue in the short Timeline frame).
                 for (i, item) in q.items.iter_mut().enumerate() {
@@ -1713,8 +1724,18 @@ impl RenderQueuePanel {
                             view,
                             &mut command,
                             &mut open,
+                            &mut select,
                         );
                     });
+                }
+                if let Some((id, add)) = select {
+                    for (&other, view) in self.views.iter_mut() {
+                        if other == id {
+                            view.selected = !add || !view.selected;
+                        } else if !add {
+                            view.selected = false;
+                        }
+                    }
                 }
                 if let Some((id, action)) = command {
                     match action {
@@ -1804,6 +1825,9 @@ const CHOOSE_OUTPUT: &str = "motion.render_queue.choose_output";
 struct ItemView {
     /// The item's twirl is closed (AE adds items open).
     collapsed: bool,
+    /// The item is selected (a click; Shift or Cmd/Ctrl adds). Delete removes
+    /// the selected items.
+    selected: bool,
     /// The Render Settings row's twirl is open.
     settings: bool,
     /// Output modules whose twirl is open.
@@ -1893,6 +1917,7 @@ fn item_ui(
     view: &mut ItemView,
     command: &mut Option<(u64, ItemAction)>,
     open: &mut Option<(u64, QueueLink)>,
+    select: &mut Option<(u64, bool)>,
 ) {
     let rendering = matches!(item.status, ItemStatus::Rendering { .. });
     let editable = matches!(
@@ -1920,7 +1945,16 @@ fn item_ui(
     let (row, row_resp) =
         ui.allocate_exact_size(egui::vec2(width, chrome::ROW_H), egui::Sense::click());
     let row_resp = row_resp.labeled(egui::WidgetType::Other, &item_ctx);
-    ui.painter().rect_filled(row, 0.0, chrome::ITEM_ROW);
+    if row_resp.clicked() || (row_resp.secondary_clicked() && !view.selected) {
+        let m = ui.input(|i| i.modifiers);
+        *select = Some((item.id, row_resp.clicked() && (m.shift || m.command)));
+    }
+    let fill = if view.selected {
+        chrome::ITEM_ROW_SELECTED
+    } else {
+        chrome::ITEM_ROW
+    };
+    ui.painter().rect_filled(row, 0.0, fill);
     let mut x = row.left();
     for col in columns {
         let cell = egui::Rect::from_min_size(
@@ -2054,12 +2088,12 @@ fn item_ui(
     }
     chrome::rule(ui);
     let has_comp = comp.is_some();
-    let rendered = rendered_file(item).is_some();
+    let file = rendered_file(item).is_some();
+    let rendered = !matches!(item.status, ItemStatus::Queued);
     crate::common::context_menu(&row_resp, &mut |ui| {
-        if let Some(action) = ItemAction::menu(ui, |action| match action {
+        if let Some(action) = ItemAction::menu(ui, rendered, |action| match action {
             ItemAction::Reveal => has_comp,
-            ItemAction::RevealOutput => rendered,
-            ItemAction::RenderAgain => !rendering && !matches!(item.status, ItemStatus::Queued),
+            ItemAction::RevealOutput => file,
             _ => !rendering,
         }) {
             *command = Some((item.id, action));
