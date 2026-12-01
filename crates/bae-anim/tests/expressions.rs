@@ -160,6 +160,26 @@ fn vector_arithmetic_on_2d_position() {
     assert!(ec.errors.is_empty(), "{:?}", ec.errors);
 }
 
+/// AE's `hasParent ? parent.… : …` idiom works on a layer without a parent.
+#[test]
+fn parent_is_read_only_when_used() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "a", "null");
+        b.expr(
+            &l,
+            "transform:position",
+            [0.0, 0.0, 0.0],
+            "var p = [12, 34]; hasParent ? parent.fromWorld(p) : p",
+        );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(
+        ec.layers[0].transform.position.to_array(),
+        [12.0, 34.0, 0.0]
+    );
+}
+
 #[test]
 fn cross_layer_reads_and_dependencies() {
     let s = stage(|b| {

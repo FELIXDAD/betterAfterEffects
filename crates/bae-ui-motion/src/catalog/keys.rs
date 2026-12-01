@@ -716,7 +716,7 @@ pub const KEYS: &[Key] = &[
     k("CCompCompCmd", "CompTimeZoomWorkArea", "", "motion.timeline.zoom_to_work_area", "", C, Todo, MAC_ONLY),
     k("CItem", "CopyFrameToClipboard", "", "motion.viewer.copy_frame_to_clipboard", "", B, Later, MAC_ONLY),
     k("CSwitchboard", "Clear", "", "motion.delete", "", B, Done, MAC_ONLY),
-    k("CSwitchboard", "PasteReversedKeyframes", "", "motion.edit.paste_reversed_keyframes", "", C, Todo, MAC_ONLY),
+    k("CSwitchboard", "PasteReversedKeyframes", "", "motion.edit.paste_reversed_keyframes", "", C, Done, MAC_ONLY),
     k("TLOutlinePano", "CompTimeZoomWorkArea", "", "motion.timeline.zoom_to_work_area", "", C, Todo, MAC_ONLY),
     // Shown in AE 26's Edit ▸ Purge menu but not in its shortcut file.
     k("Menu", "PurgeAllCaches", "Alt+Z", "motion.edit.purge", r#"{"what":"all_caches"}"#, B, Later, 0),

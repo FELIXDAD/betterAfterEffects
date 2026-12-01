@@ -689,6 +689,7 @@ pub fn register_effect_commands(r: &mut CommandRegistry, defs: Arc<Registry<Effe
         r.register(ReorderEffects),
         r.register(SetEffectsEnabled),
         r.register(AudioAmplitude { defs: defs.clone() }),
+        r.register(crate::point_nulls::NullControllers { defs: defs.clone() }),
         r.register(ResetEffects::new(defs.clone())),
         r.register(DuplicateEffects),
         // File ▸ Import ▸ AE Project: effects BAE has get their parameter

@@ -683,7 +683,9 @@ const LOCALS: &[(&str, &str)] = &[
     ("outPoint", "thisLayer.outPoint"),
     ("startTime", "thisLayer.startTime"),
     ("hasParent", "thisLayer.hasParent"),
-    ("parent", "thisLayer.parent"),
+    // AE reads `parent` only when the expression gets to it
+    // (`hasParent ? parent.fromWorld(p) : p` works without one).
+    ("parent", "thisLayer.hasParent ? thisLayer.parent : null"),
     ("enabled", "thisLayer.enabled"),
     ("active", "thisLayer.active"),
     ("hasVideo", "thisLayer.hasVideo"),

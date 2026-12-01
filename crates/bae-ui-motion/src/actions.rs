@@ -441,6 +441,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "motion.anim.null_tracing_along_path",
         "Null Tracing Along Path",
     ),
+    (
+        crate::path_nulls::POSITIONAL,
+        "Null Controllers for Positional Points",
+    ),
     (ids::TRACK_THIS_PROPERTY, "Track this Property"),
     (ids::TRACK_MASK, "Track Mask"),
     (ids::LIFT_WORK_AREA, "Lift Work Area"),
@@ -1795,6 +1799,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         if !layers.is_empty() && layers.iter().all(|l| !query::is_locked(stage, l)) {
             crate::effects::apply(cx, &layers, bae_motion::camera_track::MATCH_NAME);
         }
+        return true;
+    }
+    if id == crate::path_nulls::POSITIONAL {
+        crate::path_nulls::positional(cx);
         return true;
     }
     // Keyframe Assistant / Layer ▸ Create ▸ the Create Nulls From Paths binds.
@@ -3646,6 +3654,12 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Null Controllers for Path Points", "路径点的空控制器"),
     ("Nulls Following Path Points", "空值跟随路径点"),
     ("Null Tracing Along Path", "沿路径进行空值追踪"),
+    ("Null Controllers for Positional Points", "位置点的空控制器"),
+    // The undo step of `layer.null_controllers` ($$$/AE/Script/CreateControlNull).
+    (
+        "Create Control Nulls For Position Points",
+        "创建位置点的控件空白",
+    ),
     ("Track this Property", "跟踪此属性"),
     ("Track Mask", "跟踪蒙版"),
     ("Lift Work Area", "提升工作区域"),

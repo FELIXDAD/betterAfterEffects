@@ -476,6 +476,10 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                     .is_some_and(|e| e.enabled)
             })
         }),
+        crate::path_nulls::POSITIONAL => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            !crate::path_nulls::selected_points(cx.stage, &session.lock()).is_empty()
+        }),
         actions::ids::TRACK_MASK => spec.enabled_when(|cx| {
             let session = common::session(cx.resources);
             !crate::tracker::selected_masks(cx.stage, &session.lock()).is_empty()

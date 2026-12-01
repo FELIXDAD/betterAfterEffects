@@ -548,3 +548,65 @@ fn path_null_assistants_bind_the_selected_path() {
         );
     }
 }
+
+/// Layer ▸ Create ▸ Null Controllers for Positional Points on a layer's
+/// Position: a null "<layer>: Transform > Position" above the layer where the
+/// position is, a Layer Control "Transform > Position", and an expression that
+/// keeps the layer where it was and then follows the null; one undo step.
+#[test]
+fn null_controllers_for_positional_points_link_the_point_to_a_null() {
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    let solid = h.layer.clone();
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": POS, "value": {"type": "vec3", "value": [100.0, 80.0, 0.0]}}),
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_props = vec![(solid.clone(), POS.to_owned())];
+    let r = h.action(&mut tl, Invocation::new(crate::path_nulls::POSITIONAL));
+    assert_eq!(r.invocations.len(), 1, "one undo step");
+    h.apply(&r);
+    let name = query::display_name_of(&h.stage, &solid);
+    let layers = query::comp_layers(&h.stage, &h.comp);
+    let controller = layers[0].clone();
+    assert_eq!(layers[1], solid, "the null is just above");
+    assert_eq!(
+        query::display_name_of(&h.stage, &controller),
+        format!("{name}: Transform > Position")
+    );
+    let control = bae_motion::effect::effects_of(&h.stage, &solid)[0].clone();
+    assert_eq!(
+        query::display_name_of(&h.stage, &control),
+        "Transform > Position"
+    );
+    let at = |h: &H, l: &PrimPath| {
+        let c = bae_anim::evaluate_comp(&h.stage, &h.comp, Time::ZERO).unwrap();
+        assert!(c.errors.is_empty(), "{:?}", c.errors);
+        c.layer(l).unwrap().transform.position
+    };
+    let p = at(&h, &solid);
+    assert!(
+        (p.x - 100.0).abs() < 1e-6 && (p.y - 80.0).abs() < 1e-6,
+        "{p}"
+    );
+    // Moving the null moves the point.
+    h.run(
+        "attr.set",
+        json!({"path": controller, "attr": POS, "value": {"type": "vec3", "value": [130.0, 90.0, 0.0]}}),
+    );
+    let p = at(&h, &solid);
+    assert!(
+        (p.x - 130.0).abs() < 1e-6 && (p.y - 90.0).abs() < 1e-6,
+        "{p}"
+    );
+    h.undo();
+    h.undo();
+    assert_eq!(query::comp_layers(&h.stage, &h.comp), vec![solid]);
+}

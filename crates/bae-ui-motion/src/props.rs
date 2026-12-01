@@ -773,6 +773,22 @@ fn paint_strokes(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Vec<Node
         .collect()
 }
 
+/// The Timeline name of property `attr` of `path` ("Position", an effect
+/// parameter's name).
+pub(crate) fn prop_label(stage: &Stage, path: &PrimPath, attr: &str) -> Option<String> {
+    let layer = query::owning_layer(stage, path)?;
+    let mut all = Vec::new();
+    flatten_props(&layer_tree(stage, &layer), &mut all);
+    all.into_iter().find_map(|n| match n {
+        Node::Prop {
+            path: p,
+            attr: a,
+            label,
+        } if p == *path && a == attr => Some(label),
+        _ => None,
+    })
+}
+
 /// Every property of `layer` (`path`, `attr`), in the Timeline's order.
 pub(crate) fn all_props(stage: &Stage, layer: &PrimPath) -> Vec<(PrimPath, String)> {
     let mut all = Vec::new();

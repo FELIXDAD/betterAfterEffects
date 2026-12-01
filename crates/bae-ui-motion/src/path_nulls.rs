@@ -109,3 +109,95 @@ impl Panel for PathNulls {
         });
     }
 }
+
+/// Layer ▸ Create / Animation ▸ Keyframe Assistant ▸ Null Controllers for
+/// Positional Points.
+pub(crate) const POSITIONAL: &str = "motion.anim.null_controllers_for_positional_points";
+
+/// The selected points Null Controllers for Positional Points takes: layer
+/// Positions and effect points, on unlocked layers of the active comp.
+pub(crate) fn selected_points(stage: &Stage, s: &Session) -> Vec<(PrimPath, String)> {
+    s.selected_props
+        .iter()
+        .filter(|(p, a)| {
+            let Some(layer) = query::owning_layer(stage, p) else {
+                return false;
+            };
+            let point = if *p == layer {
+                a == "transform:position"
+            } else {
+                stage.prim(p).is_some_and(|v| v.is_a(&PrimType::EFFECT))
+                    && a.starts_with("param:")
+                    && query::attr_spec(stage, p, a).is_some_and(|spec| {
+                        matches!(spec.value, Some(bae_model::Value::Vec2(_)))
+                            || spec
+                                .keyframes
+                                .values()
+                                .any(|k| matches!(k.value, bae_model::Value::Vec2(_)))
+                    })
+            };
+            point
+                && !query::is_locked(stage, &layer)
+                && query::owning_comp(stage, &layer) == s.active_comp
+        })
+        .cloned()
+        .collect()
+}
+
+/// Null Controllers for Positional Points on the selected points, in one
+/// `layer.null_controllers` step.
+pub(crate) fn positional(cx: &mut PanelContext<'_>) {
+    let session = crate::common::session(cx.resources);
+    let (points, now) = {
+        let s = session.lock();
+        let Some(comp) = s.active_comp.clone() else {
+            return;
+        };
+        (selected_points(cx.stage, &s), s.time(&comp))
+    };
+    let Some(comp) = points
+        .first()
+        .and_then(|(p, _)| query::owning_comp(cx.stage, p))
+    else {
+        return;
+    };
+    let Ok(evaluated) = bae_anim::evaluate_comp(cx.stage, &comp, now) else {
+        return;
+    };
+    let mut eval = bae_anim::Evaluator::new();
+    let mut items = Vec::new();
+    for (path, attr) in points {
+        let Some(layer) = query::owning_layer(cx.stage, &path) else {
+            continue;
+        };
+        let Some(l) = evaluated.layer(&layer) else {
+            continue;
+        };
+        let local = if path == layer {
+            l.transform.anchor_point
+        } else {
+            match crate::common::current_value(&mut eval, cx.stage, &path, &attr, now) {
+                Some(bae_model::Value::Vec2([x, y])) => bae_anim::glam::DVec3::new(x, y, 0.0),
+                _ => continue,
+            }
+        };
+        let world = l.world_matrix.transform_point3(local);
+        let three_d = crate::common::is_3d(cx.stage, &layer);
+        let group = if path == layer {
+            tr("Transform").to_owned()
+        } else {
+            query::display_name_of(cx.stage, &path)
+        };
+        let property =
+            crate::props::prop_label(cx.stage, &path, &attr).unwrap_or_else(|| attr.clone());
+        let control = format!("{group} > {property}");
+        let null_name = format!("{}: {control}", query::display_name_of(cx.stage, &layer));
+        items.push(
+            json!({"path": path, "attr": attr, "null_name": null_name, "control_name": control,
+                          "position": world.to_array(), "three_d": three_d}),
+        );
+    }
+    if !items.is_empty() {
+        cx.invoke_with("layer.null_controllers", json!({ "points": items }));
+    }
+}
