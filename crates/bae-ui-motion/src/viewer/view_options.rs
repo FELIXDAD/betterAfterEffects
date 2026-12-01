@@ -210,6 +210,30 @@ pub(crate) fn background_checked(resources: &Resources, key: &str) -> bool {
     Background::parse(key) == Some(panel_background(resources).choice)
 }
 
+/// View ▸ Resolution's check marks: whether the active comp renders every
+/// `factor`-th pixel (1 Full … 4 Quarter; `None`: Custom). Nothing is checked
+/// while the viewer picks the resolution (Auto).
+pub(crate) fn resolution_checked(
+    stage: &bae_model::Stage,
+    resources: &Resources,
+    factor: Option<u32>,
+) -> bool {
+    let comp = {
+        let session = common::session(resources);
+        let s = session.lock();
+        match (&s.active_comp, s.fixed_resolution) {
+            (Some(c), true) => c.clone(),
+            _ => return false,
+        }
+    };
+    let steps = super::comp_steps(stage, &comp);
+    let custom = steps[0] != steps[1] || steps[0] > 4;
+    match factor {
+        Some(f) => !custom && steps[0] == f,
+        None => custom,
+    }
+}
+
 /// Runs the view option commands; `false` for other actions.
 pub(crate) fn handle(inv: &Invocation, cx: &PanelContext<'_>) -> bool {
     match inv.id.as_str() {

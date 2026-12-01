@@ -478,6 +478,24 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
             spec.enabled_when(|cx| crate::viewer::view3d::can_create_camera(cx.resources))
         }
 
+        // View ▸ Resolution: the active comp's resolution (none while the
+        // viewer picks it: Auto).
+        crate::tools::ids::RESOLUTION => {
+            let factor = serde_json::from_str::<serde_json::Value>(item.params)
+                .ok()
+                .and_then(|v| v["factor"].as_u64())
+                .unwrap_or(1) as u32;
+            spec.checked_when(move |cx| {
+                crate::viewer::view_options::resolution_checked(
+                    cx.stage,
+                    cx.resources,
+                    Some(factor),
+                )
+            })
+        }
+        crate::viewer::view_options::ids::CUSTOM_RESOLUTION => spec.checked_when(|cx| {
+            crate::viewer::view_options::resolution_checked(cx.stage, cx.resources, None)
+        }),
         crate::viewer::guides::SIMULATE_OUTPUT => {
             let profile = spec_param(item.params, "profile")
                 .unwrap_or_default()

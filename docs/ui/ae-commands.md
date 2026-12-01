@@ -506,11 +506,11 @@
 | Split with New Locked Viewer | 589825 | `motion.view.split_with_new_locked_viewer` |  | Ctrl+Alt+Shift+N | Cmd+Opt+Shift+N | A | ✅ |
 | Zoom In | 589827 | `viewer.zoom_in` |  | . / Ctrl+Alt+= | . / Cmd+Opt+= | A | ✅ |
 | Zoom Out | 589828 | `viewer.zoom_out` |  | , / Ctrl+Alt+- | , / Cmd+Opt+- | A | ✅ |
-| Resolution ▸ Full | 8650753 | `motion.view.resolution` | `{"factor":1}` | Ctrl+J | Cmd+J | B | ☐ |
-| Resolution ▸ Half | 8650754 | `motion.view.resolution` | `{"factor":2}` | Ctrl+Shift+J | Cmd+Shift+J | B | ☐ |
-| Resolution ▸ Third | 8650755 | `motion.view.resolution` | `{"factor":3}` |  |  | B | ☐ |
-| Resolution ▸ Quarter | 8650756 | `motion.view.resolution` | `{"factor":4}` | Ctrl+Alt+Shift+J | Cmd+Opt+Shift+J | B | ☐ |
-| Resolution ▸ Custom... | 8650758 | `motion.view.resolution_custom` |  | Ctrl+Alt+J | Cmd+Opt+J | E | ⏸ |
+| Resolution ▸ Full | 8650753 | `motion.view.resolution` | `{"factor":1}` | Ctrl+J | Cmd+J | B | ✅ |
+| Resolution ▸ Half | 8650754 | `motion.view.resolution` | `{"factor":2}` | Ctrl+Shift+J | Cmd+Shift+J | B | ✅ |
+| Resolution ▸ Third | 8650755 | `motion.view.resolution` | `{"factor":3}` |  |  | B | ✅ |
+| Resolution ▸ Quarter | 8650756 | `motion.view.resolution` | `{"factor":4}` | Ctrl+Alt+Shift+J | Cmd+Opt+Shift+J | B | ✅ |
+| Resolution ▸ Custom... | 8650758 | `motion.view.resolution_custom` |  | Ctrl+Alt+J | Cmd+Opt+J | E | ✅ |
 | Use Display Color Management | 589832 | `motion.view.use_display_color_management` |  | Shift+PadSlash | Shift+PadSlash / Control+Opt+/ | B | ✅ |
 | Simulate Output ▸ No Output Simulation | 12517377 | `motion.view.simulate_output` | `{"profile":"none"}` |  |  | B | ✅ |
 | Simulate Output ▸ HDTV (Rec. 709) | 12517379 | `motion.view.simulate_output` | `{"profile":"rec709"}` |  |  | B | ✅ |
@@ -523,13 +523,13 @@
 | Simulate Output ▸ My Custom RGB | 12517387 | `motion.view.simulate_output` | `{"profile":"custom_rgb"}` |  |  | B | ⏸ |
 | Simulate Output ▸ Custom... | 12517388 | `motion.view.simulate_output_custom` |  |  |  | B | ⏸ |
 | Show Rulers | 589835 | `motion.view.show_rulers` |  | Ctrl+R | Cmd+R | B | ☐ |
-| Panel Background Color ▸ Black | 24051713 | `motion.view.panel_background_color` | `{"color":"black"}` |  |  | B | ⏸ |
-| Panel Background Color ▸ Dark Gray | 24051714 | `motion.view.panel_background_color` | `{"color":"dark_gray"}` |  |  | B | ⏸ |
-| Panel Background Color ▸ Medium Gray (Default) | 24051715 | `motion.view.panel_background_color` | `{"color":"medium_gray"}` |  |  | B | ⏸ |
-| Panel Background Color ▸ Light Gray | 24051716 | `motion.view.panel_background_color` | `{"color":"light_gray"}` |  |  | B | ⏸ |
-| Panel Background Color ▸ White | 24051717 | `motion.view.panel_background_color` | `{"color":"white"}` |  |  | B | ⏸ |
-| Panel Background Color ▸ Custom | 24051718 | `motion.view.panel_background_color` | `{"color":"custom"}` |  |  | B | ⏸ |
-| Panel Background Color ▸ Select Custom Background Color... | 24051720 | `motion.view.select_custom_background_color` |  |  |  | B | ⏸ |
+| Panel Background Color ▸ Black | 24051713 | `motion.view.panel_background_color` | `{"color":"black"}` |  |  | B | ✅ |
+| Panel Background Color ▸ Dark Gray | 24051714 | `motion.view.panel_background_color` | `{"color":"dark_gray"}` |  |  | B | ✅ |
+| Panel Background Color ▸ Medium Gray (Default) | 24051715 | `motion.view.panel_background_color` | `{"color":"medium_gray"}` |  |  | B | ✅ |
+| Panel Background Color ▸ Light Gray | 24051716 | `motion.view.panel_background_color` | `{"color":"light_gray"}` |  |  | B | ✅ |
+| Panel Background Color ▸ White | 24051717 | `motion.view.panel_background_color` | `{"color":"white"}` |  |  | B | ✅ |
+| Panel Background Color ▸ Custom | 24051718 | `motion.view.panel_background_color` | `{"color":"custom"}` |  |  | B | ✅ |
+| Panel Background Color ▸ Select Custom Background Color... | 24051720 | `motion.view.select_custom_background_color` |  |  |  | B | ✅ |
 | Show Guides | 589838 | `motion.view.show_guides` |  | Ctrl+; | Cmd+; | B | ☐ |
 | Snap to Guides | 589839 | `motion.view.snap_to_guides` |  | Ctrl+Shift+; | Cmd+Shift+; | B | ☐ |
 | Lock Guides | 589840 | `motion.view.lock_guides` |  | Ctrl+Alt+Shift+; | Cmd+Opt+Shift+; | B | ☐ |
@@ -538,7 +538,7 @@
 | Export Guides... | 589843 | `motion.view.export_guides` |  |  |  | B | ✅ |
 | Show Grid | 589845 | `motion.view.show_grid` |  | Ctrl+' | Cmd+' | B | ☐ |
 | Snap to Grid | 589846 | `motion.view.snap_to_grid` |  | Ctrl+Shift+' | Cmd+Shift+' | B | ☐ |
-| View Options... | 589848 | `motion.view.view_options` |  | Ctrl+Alt+U | Cmd+Opt+U | E | ⏸ |
+| View Options... | 589848 | `motion.view.view_options` |  | Ctrl+Alt+U | Cmd+Opt+U | E | ✅ |
 | Show Layer Controls | 589849 | `motion.view.show_layer_controls` |  | Ctrl+Shift+H | Cmd+Shift+H | B | ✅ |
 | Camera Settings... | 589851 | `motion.layer.camera_settings` |  |  |  | E | ✅ |
 | Reset 3D View | 589852 | `motion.view.reset_3d_view` |  |  |  | A | ⏸ |
@@ -1123,12 +1123,12 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `CloseWindow` | `motion.window.close_panel_group` |  | Ctrl+Shift+W | Cmd+Shift+W |  | B | ☐ |
 | `CompToggleUberAnimatingKeyframesAddState` | `motion.reveal` | `{"what":"animated","add":true}` | Shift+U | Shift+U |  | B | ✅ |
 | `CompToggleUberAnimatingKeyframesAndExpressionsAddState` | `motion.reveal` | `{"what":"animation","add":true}` |  |  |  | B | ✅ |
-| `CustResNoDialogRecurse` | `motion.view.resolution_custom` | `{"nested":true}` |  | Control+Cmd+Opt+J |  | E | ⏸ |
+| `CustResNoDialogRecurse` | `motion.view.resolution_custom` | `{"nested":true}` |  | Control+Cmd+Opt+J |  | E | ✅ |
 | `DeselectAllKeyframes` | `motion.comp.deselect_all_keyframes` |  | Shift+F2 / Ctrl+Alt+Shift+A | Shift+F2 / Cmd+Opt+Shift+A |  | B | ✅ |
 | `DraftQualityRecurse` | `motion.layer.quality` | `{"quality":"draft","nested":true}` |  | Control+Cmd+Shift+U |  | B | ⏸ |
-| `HighResolutionRecurse` | `motion.view.resolution` | `{"factor":1,"nested":true}` |  | Control+Cmd+J |  | B | ⏸ |
-| `LowResolutionRecurse` | `motion.view.resolution` | `{"factor":4,"nested":true}` |  | Control+Cmd+Opt+Shift+J |  | B | ⏸ |
-| `MedResolutionRecurse` | `motion.view.resolution` | `{"factor":2,"nested":true}` |  | Control+Cmd+Shift+J |  | B | ⏸ |
+| `HighResolutionRecurse` | `motion.view.resolution` | `{"factor":1,"nested":true}` |  | Control+Cmd+J |  | B | ✅ |
+| `LowResolutionRecurse` | `motion.view.resolution` | `{"factor":4,"nested":true}` |  | Control+Cmd+Opt+Shift+J |  | B | ✅ |
+| `MedResolutionRecurse` | `motion.view.resolution` | `{"factor":2,"nested":true}` |  | Control+Cmd+Shift+J |  | B | ✅ |
 | `NewDebugComp` | `motion.comp.new_debug_comp` |  | Alt+Shift+D | Opt+Shift+D |  | B | Ⓐ |
 | `SavePreviewShiftNumpad0` | `motion.comp.save_current_preview` | `{"shift":true}` | Ctrl+Shift+Pad0 / Ctrl+Shift+PadInsert | Cmd+Shift+Pad0 / Cmd+Shift+PadInsert |  | B | ⏸ |
 | `ScanForChangedFootage` | `motion.file.scan_for_changed_footage` |  | Ctrl+Alt+Shift+Q | Control+Cmd+Opt+Shift+Q |  | E | ⏸ |
