@@ -20,6 +20,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // (#136). The command crate stays UI-free; its titles are translated here.
     ("Roto Brush Stroke", "Roto 笔刷笔触"),
     ("Freeze Roto Brush", "冻结 Roto 笔刷"),
+    // AE: “请解冻以更新” (LayerWindow/WarningBanner/RotoBrushIsFrozen).
+    ("Unfreeze Roto Brush", "解冻 Roto 笔刷"),
     ("Waveform Audio (WAV)", "波形音频（WAV）"),
     ("Stereo, 48 kHz, 24-bit PCM", "立体声，48 kHz，24 位 PCM"),
     ("Convert Audio to Keyframes", "将音频转换为关键帧"),

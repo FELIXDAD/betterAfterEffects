@@ -194,6 +194,8 @@ impl Command for Freeze {
             )?;
             set(tx, &p.effect, &attr, Value::PrimRef(footage.clone()))?;
         } else if let Some(old) = old {
+            // Edit > Undo says what this step did.
+            tx.set_undo_label("Unfreeze Roto Brush");
             if tx.stage().prim(&old).is_some_and(|p2| {
                 p2.value("roto:owner").and_then(Value::as_prim_ref) == Some(&p.effect)
             }) {

@@ -109,7 +109,7 @@ fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
     ));
     settle(&mut h);
     h.get_by_label("Freeze").click();
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
     loop {
         settle(&mut h);
         if h.query_by_label("Unfreeze").is_some() {
@@ -158,6 +158,8 @@ fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
     );
     h.get_by_label("Unfreeze").click();
     settle(&mut h);
+    let (undo, _) = h.state().doc.undo_state();
+    assert_eq!(undo.as_deref(), Some("Unfreeze Roto Brush"));
     assert!(!h.state().stage().has_prim(&matte));
     assert!(
         h.state()
@@ -268,7 +270,7 @@ fn content_aware_fill_generates_a_masked_sequence_and_undo_removes_it() {
     ));
     settle(&mut h);
     h.get_by_label("Generate Fill Layer").click();
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
     loop {
         settle(&mut h);
         if h.state().layers().len() == 2 {

@@ -1188,7 +1188,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Refine Edge Canvas", "调整边缘画布"),
     ("Roto Brush Canvas", "Roto 笔刷画布"),
     ("Freeze", "冻结"),
-    ("Unfreeze", "解除冻结"),
+    // AE's verb (LayerWindow/WarningBanner/RotoBrushIsFrozen: “请解冻以更新”).
+    ("Unfreeze", "解冻"),
     ("Propagation Span", "传播范围"),
     ("Frozen Matte", "冻结遮罩"),
     ("Set In Point to Current Time", "将入点设置为当前时间"),
