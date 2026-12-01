@@ -3,7 +3,6 @@
 //! report. Shared by the importer and the exporter.
 
 use bae_model::PrimTree;
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::Error;
@@ -18,7 +17,7 @@ pub const PROFILE_AE: &str = "ae";
 pub const FLICKS_PER_SECOND: i64 = bae_model::Time::FLICKS_PER_SECOND;
 
 /// A whole interchange file.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Interchange {
     pub format: String,
     pub format_version: String,
@@ -60,9 +59,14 @@ impl Interchange {
     /// Reads and checks a file's bytes (UTF-8, a BOM is tolerated).
     pub fn from_slice(bytes: &[u8]) -> Result<Self, Error> {
         let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+        // `from_str`, as bae-model reads attributes: the deserializers of the
+        // model types are shared instead of built a second time for another
+        // reader (release size).
+        let text =
+            std::str::from_utf8(bytes).map_err(|e| Error::Format(format!("not UTF-8: {e}")))?;
         // Check the header first: a wrong file gets a clear message, not a
         // serde error about some field deep inside.
-        let head: Header = serde_json::from_slice(bytes)
+        let head: Header = serde_json::from_str(text)
             .map_err(|e| Error::Format(format!("not JSON or no header: {e}")))?;
         if head.format.as_deref() != Some(FORMAT) {
             return Err(Error::Format(format!(
@@ -75,7 +79,7 @@ impl Interchange {
             return Err(Error::Version(version));
         }
         let doc: Interchange =
-            serde_json::from_slice(bytes).map_err(|e| Error::Format(e.to_string()))?;
+            serde_json::from_str(text).map_err(|e| Error::Format(e.to_string()))?;
         if doc.profile != PROFILE_AE {
             return Err(Error::Format(format!(
                 "profile {:?} (only \"{PROFILE_AE}\" files can be imported)",
@@ -129,14 +133,14 @@ struct Header {
 }
 
 /// What wrote the file.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Generator {
     pub name: String,
     pub version: String,
 }
 
 /// The application the file came from (AE: `app.version` and so on).
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Host {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
@@ -151,7 +155,7 @@ pub struct Host {
 }
 
 /// The project the file was exported from.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Source {
     /// Absolute path of the .aep, `/`-separated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -161,7 +165,7 @@ pub struct Source {
 }
 
 /// `time` (§4.2): always flicks, key times in comp time.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TimeBase {
     pub unit: String,
     pub flicks_per_second: i64,
@@ -179,7 +183,7 @@ impl Default for TimeBase {
 }
 
 /// One file-based asset of the manifest (§8).
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct AssetEntry {
     /// The `/assets/...` prim.
     pub prim: String,
@@ -206,7 +210,7 @@ pub struct AssetEntry {
 }
 
 /// An image sequence: its first frame's file name and how many frames were found.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SequenceInfo {
     pub first: String,
     #[serde(default)]
@@ -214,7 +218,7 @@ pub struct SequenceInfo {
 }
 
 /// One collected file, or a sequence's files.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Collected {
     File(String),
@@ -232,7 +236,7 @@ impl Collected {
 }
 
 /// The exporter's report (§9).
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ExportReport {
     #[serde(default)]
     pub warnings: Vec<ReportItem>,
@@ -243,7 +247,7 @@ pub struct ExportReport {
 }
 
 /// One report line: `code` (e.g. `gradient_colors`), where, and why.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ReportItem {
     pub code: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

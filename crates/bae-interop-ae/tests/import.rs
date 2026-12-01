@@ -1,0 +1,371 @@
+//! `ae.import` on the exporter's golden files: the real AE 26.2.1 export and
+//! the mock project.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use bae_interop_ae::{EntryKind, ImportReport};
+use bae_model::effect::{EffectDef, EffectParamDef, ParamKind};
+use bae_model::{AuthorId, CommandRegistry, FrameRate, PrimPath, Stage, Time, Value};
+
+fn golden(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../bridges/ae/examples")
+        .join(name)
+}
+
+fn param(id: u32, name: &str, kind: ParamKind) -> EffectParamDef {
+    EffectParamDef {
+        id,
+        name: name.into(),
+        match_name: None,
+        kind,
+        default: None,
+        flags: Default::default(),
+    }
+}
+
+/// BAE knows Gaussian Blur (slider, popup, checkbox) and Set Matte (a layer).
+fn effects(m: &str) -> Option<EffectDef> {
+    let def = |match_name: &str, name: &str, params| EffectDef {
+        match_name: match_name.into(),
+        name: name.into(),
+        category: String::new(),
+        plugin: None,
+        params,
+        thread_safe: true,
+        gpu: true,
+    };
+    let slider = ParamKind::Slider {
+        valid_min: 0.0,
+        valid_max: 1000.0,
+        slider_min: 0.0,
+        slider_max: 50.0,
+        precision: 1,
+        integer: false,
+        display: "none".into(),
+    };
+    match m {
+        "ADBE Gaussian Blur 2" => Some(def(
+            m,
+            "Gaussian Blur",
+            vec![
+                param(1, "Blurriness", slider),
+                param(
+                    2,
+                    "Blur Dimensions",
+                    ParamKind::Popup {
+                        options: vec!["a".into(), "b".into(), "c".into()],
+                    },
+                ),
+                param(3, "Repeat Edge Pixels", ParamKind::Checkbox),
+            ],
+        )),
+        "ADBE Set Matte3" => Some(def(
+            m,
+            "Set Matte",
+            vec![param(1, "Take Matte From Layer", ParamKind::Layer)],
+        )),
+        _ => None,
+    }
+}
+
+struct Run {
+    stage: Stage,
+    reg: CommandRegistry,
+    author: AuthorId,
+}
+
+impl Run {
+    fn new() -> Self {
+        let mut reg = CommandRegistry::with_builtins();
+        bae_interop_ae::register_commands(&mut reg, Arc::new(effects)).unwrap();
+        Run {
+            stage: Stage::new(),
+            reg,
+            author: AuthorId::new("user:test").unwrap(),
+        }
+    }
+
+    fn import(&mut self, file: &Path) -> ImportReport {
+        let out = self
+            .reg
+            .execute(
+                &mut self.stage,
+                &self.author,
+                "ae.import",
+                serde_json::json!({"file": file.to_string_lossy()}),
+            )
+            .unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+            .output;
+        serde_json::from_value(out).unwrap()
+    }
+
+    fn value(&self, path: &str, attr: &str) -> Option<Value> {
+        self.stage
+            .prim(&PrimPath::new(path).unwrap())?
+            .value(attr)
+            .cloned()
+    }
+
+    fn keys(&self, path: &str, attr: &str) -> Vec<Time> {
+        self.stage
+            .prim(&PrimPath::new(path).unwrap())
+            .and_then(|v| v.attr(attr).map(|a| a.keyframes.keys().copied().collect()))
+            .unwrap_or_default()
+    }
+}
+
+#[test]
+fn real_ae_export_imports_into_one_folder_as_one_step() {
+    let mut r = Run::new();
+    let report = r.import(&golden("ae26-fixture.bae-interchange.json"));
+    // A folder named after the file (the export has no project name), AE's
+    // folders inside it, comps and solids in their folders.
+    assert_eq!(report.folder.as_str(), "/ae26-fixture");
+    let top = "/ae26-fixture";
+    assert_eq!(
+        r.value(top, "name"),
+        Some(Value::String("ae26-fixture".into()))
+    );
+    let main = format!("{top}/BAE_AE_test/Main_Comp");
+    assert!(r.value(&main, "width").is_some(), "{report:#?}");
+    assert!(
+        r.value(&format!("{top}/Solids/Red_Solid_1"), "kind")
+            .is_some()
+    );
+    assert_eq!(report.comps.len(), 4);
+    assert_eq!(report.counts.layers, 9);
+    // 29.97 (AE's 2997/100) became true NTSC.
+    assert_eq!(
+        r.value(&main, "frame_rate"),
+        Some(Value::FrameRate(FrameRate::FPS_29_97))
+    );
+    // Transform attributes have BAE names; AE frame 60 is BAE frame 60.
+    let box_layer = format!("{main}/layers/Box");
+    let keys = r.keys(&box_layer, "transform:position");
+    assert_eq!(keys.len(), 3);
+    assert_eq!(keys[2], FrameRate::FPS_29_97.frame_to_time(60));
+    assert!(
+        r.value(&box_layer, "ae:ADBE_Transform_Group:ADBE_Position")
+            .is_none()
+    );
+    assert!(
+        r.stage
+            .prim(&PrimPath::new(&box_layer).unwrap())
+            .unwrap()
+            .attr("transform:rotation")
+            .unwrap()
+            .expression
+            .is_some()
+    );
+    // Key times: comp time in the file, layer time in BAE.
+    let start = format!("{top}/BAE_AE_test/T4_start_1s/layers/Null_2");
+    assert_eq!(r.keys(&start, "transform:rotation"), [Time::ONE_SECOND]);
+    let stretch = format!("{top}/BAE_AE_test/T4_stretch_200/layers/Null_3");
+    assert_eq!(
+        r.keys(&stretch, "transform:rotation"),
+        [Time(Time::ONE_SECOND.0 / 2)]
+    );
+    // Sources follow the items.
+    let solid = r.value(&format!("{main}/layers/Red_Solid_1"), "source");
+    assert_eq!(
+        solid,
+        Some(Value::PrimRef(
+            PrimPath::new(&format!("{top}/Solids/Red_Solid_1")).unwrap()
+        ))
+    );
+    // Effects: values typed like BAE's definitions; references followed.
+    let blur = format!("{main}/layers/Red_Solid_1/effects/Gaussian_Blur");
+    assert_eq!(r.value(&blur, "param:0002"), Some(Value::Int(1)));
+    assert_eq!(r.value(&blur, "param:0003"), Some(Value::Bool(true)));
+    let matte = r.value(
+        &format!("{main}/layers/Red_Solid_1/effects/Set_Matte"),
+        "param:0001",
+    );
+    assert_eq!(
+        matte,
+        Some(Value::PrimRef(
+            PrimPath::new(&format!("{main}/layers/Controller")).unwrap()
+        ))
+    );
+    // Curves is not in this BAE: a placeholder, reported; so are the
+    // exporter's own gaps.
+    let effects: Vec<_> = report
+        .of(EntryKind::Effect)
+        .map(|e| e.what.as_str())
+        .collect();
+    assert_eq!(effects, ["ADBE CurvesCustom"]);
+    let gaps: Vec<_> = report.of(EntryKind::Export).collect();
+    assert!(
+        gaps.iter().any(|e| e.detail.contains("gradient")),
+        "{gaps:#?}"
+    );
+    // One undo step removes everything.
+    assert!(r.stage.undo(&r.author).is_some());
+    assert!(r.value(top, "name").is_none());
+}
+
+#[test]
+fn imported_comps_evaluate_like_ae() {
+    let mut r = Run::new();
+    let report = r.import(&golden("ae26-fixture.bae-interchange.json"));
+    let comp = |name: &str| {
+        report
+            .comps
+            .iter()
+            .find(|c| c.name() == name)
+            .unwrap()
+            .clone()
+    };
+    // T4: the rotation key AE reports at comp time 2 s holds there in BAE,
+    // with the layer starting at 1 s, and stretched 200 %.
+    for name in ["T4_start_1s", "T4_stretch_200"] {
+        let c = comp(name);
+        let at = |s: f64| {
+            bae_anim::evaluate_comp(&r.stage, &c, Time::from_seconds(s))
+                .unwrap()
+                .layers[0]
+                .transform
+                .rotation
+                .z
+        };
+        let key = r.stage.prim(&c.child("layers").unwrap()).unwrap();
+        let layer = key.children()[0].clone();
+        let v = r
+            .stage
+            .prim(&layer)
+            .unwrap()
+            .attr("transform:rotation")
+            .unwrap()
+            .keyframes
+            .values()
+            .next()
+            .unwrap()
+            .value
+            .as_f64()
+            .unwrap();
+        assert!((at(2.0) - v).abs() < 1e-6, "{name}: {} vs {v}", at(2.0));
+    }
+    // Box: the third position key at AE frame 60 (2.002 s).
+    let main = comp("Main_Comp");
+    let ec =
+        bae_anim::evaluate_comp(&r.stage, &main, FrameRate::FPS_29_97.frame_to_time(60)).unwrap();
+    let b = ec.layers.iter().find(|l| l.path.name() == "Box").unwrap();
+    let want = match r
+        .stage
+        .prim(&b.path)
+        .unwrap()
+        .attr("transform:position")
+        .unwrap()
+        .keyframes
+        .values()
+        .nth(2)
+        .unwrap()
+        .value
+    {
+        Value::Vec3(v) => v,
+        ref other => panic!("{other:?}"),
+    };
+    let got = b.transform.position;
+    assert!(
+        (got.x - want[0]).abs() < 1e-6 && (got.y - want[1]).abs() < 1e-6,
+        "{got:?} vs {want:?}"
+    );
+}
+
+#[test]
+fn mock_project_reports_missing_footage_and_unknown_effects() {
+    let mut r = Run::new();
+    let report = r.import(&golden("mock-project.bae-interchange.json"));
+    // Named after the .aep, as AE names an imported project's folder.
+    assert_eq!(report.folder.as_str(), "/demo_aep");
+    assert_eq!(
+        r.value("/demo_aep", "name"),
+        Some(Value::String("demo.aep".into()))
+    );
+    // The test machine has none of the footage.
+    let missing: Vec<_> = report
+        .of(EntryKind::Footage)
+        .map(|e| e.what.clone())
+        .collect();
+    assert!(
+        missing.iter().any(|p| p.ends_with("clip.mov")),
+        "{missing:?}"
+    );
+    assert!(
+        missing.iter().any(|p| p == "D:/shots/missing.mov"),
+        "{missing:?}"
+    );
+    assert_eq!(report.counts.footage_found, 0);
+    let clip = "/demo_aep/Footage/clip_mov";
+    assert_eq!(
+        r.value(clip, "file:original"),
+        Some(Value::String("/Users/test/footage/clip.mov".into()))
+    );
+    assert!(r.value(clip, "file:relative").is_none());
+    // A pseudo effect stays a placeholder with its data, references followed.
+    let effects: Vec<_> = report
+        .of(EntryKind::Effect)
+        .map(|e| e.what.as_str())
+        .collect();
+    assert!(effects.contains(&"Pseudo/my_ctrl"), "{effects:?}");
+    let ctrl = "/demo_aep/Main_Comp/layers/Red_Solid_1/effects/My_Controls";
+    assert_eq!(
+        r.value(ctrl, "match_name"),
+        Some(Value::String("Pseudo/my_ctrl".into()))
+    );
+    match r.value(ctrl, "param:0002") {
+        Some(Value::PrimRef(p)) => assert!(p.as_str().starts_with("/demo_aep/Main_Comp/"), "{p}"),
+        other => panic!("{other:?}"),
+    }
+    // A second import goes next to the first.
+    let again = r.import(&golden("mock-project.bae-interchange.json"));
+    assert_eq!(again.folder.as_str(), "/demo_aep_2");
+}
+
+#[test]
+fn footage_is_relinked_from_the_manifest() {
+    // The interchange file next to a copy of the footage, at the relative
+    // path the manifest records.
+    let dir = tempdir();
+    let doc_path = dir.join("export/demo.bae-interchange.json");
+    std::fs::create_dir_all(doc_path.parent().unwrap()).unwrap();
+    let mut doc: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(golden("mock-project.bae-interchange.json")).unwrap(),
+    )
+    .unwrap();
+    let rel = doc["assets"][0]["path_relative"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let footage = doc_path.parent().unwrap().join(&rel);
+    std::fs::create_dir_all(footage.parent().unwrap()).unwrap();
+    std::fs::write(&footage, vec![0u8; 16]).unwrap();
+    doc["assets"][0]["size"] = 16.into();
+    std::fs::write(&doc_path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&doc_path);
+    assert_eq!(report.counts.footage_found, 1, "{report:#?}");
+    let original = r.value("/demo_aep/Footage/clip_mov", "file:original");
+    let want = bae_model::asset::to_slash(&std::fs::canonicalize(&footage).unwrap());
+    assert_eq!(original, Some(Value::String(want)));
+    assert_eq!(
+        r.value("/demo_aep/Footage/clip_mov", "file:size"),
+        Some(Value::Int(16))
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+fn tempdir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "bae-interop-ae-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}

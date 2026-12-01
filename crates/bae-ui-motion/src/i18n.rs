@@ -135,6 +135,7 @@ pub(crate) fn all() -> Vec<(&'static str, &'static str)> {
         crate::viewer::ZH,
         crate::graph::ZH,
         crate::dialogs::ZH,
+        crate::dialogs::ae_import::ZH,
         crate::import::ZH,
         crate::assist::ZH,
         crate::expr_menu::assist::ZH,

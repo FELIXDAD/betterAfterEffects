@@ -1,0 +1,278 @@
+//! File ▸ Import ▸ AE Project (via Export Script)…: a project After Effects
+//! exported with `bridges/ae/bae-export.jsx`. The `ae.import` command does
+//! the import (one undo step); the report of what did not come over is
+//! worked out from the same file on a background thread and shown when it is
+//! ready, so the UI never waits for it.
+
+use std::sync::{Mutex, mpsc};
+
+use bae_interop_ae::{EntryKind, ImportReport};
+use bae_model::{PrimPath, Value};
+use bae_ui::PanelContext;
+use bae_ui::files::{OpenRequest, SharedFilePicker};
+use bae_ui::tr;
+use serde_json::json;
+
+use super::Dialog;
+
+/// The report being worked out.
+static PENDING: Mutex<Option<mpsc::Receiver<Result<ImportReport, String>>>> = Mutex::new(None);
+
+/// Asks for the interchange file and imports it.
+pub(crate) fn import(cx: &mut PanelContext<'_>) {
+    let request = OpenRequest {
+        title: tr("Import AE Project").to_owned(),
+        filters: vec![(
+            tr("BAE Interchange File").to_owned(),
+            vec![bae_interop_ae::EXTENSION.to_owned()],
+        )],
+        multiple: false,
+        folders: false,
+    };
+    let Some(file) = SharedFilePicker::open(cx.resources, &request)
+        .into_iter()
+        .next()
+    else {
+        return;
+    };
+    // Footage paths are also written relative to the saved project.
+    let project_dir = cx
+        .resources
+        .get::<bae_ui::files::ProjectFile>()
+        .and_then(|f| f.get())
+        .and_then(|loc| {
+            let packaged = loc
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("baez"));
+            if packaged {
+                loc.parent().map(std::path::Path::to_owned)
+            } else {
+                Some(loc)
+            }
+        });
+    let mut params = json!({ "file": file });
+    if let Some(dir) = &project_dir {
+        params["project_dir"] = json!(dir);
+    }
+    cx.invoke_with("ae.import", params);
+
+    // The report, off the UI thread.
+    let project = PrimPath::new("/project").expect("valid");
+    let settings: Vec<(String, Value)> = bae_interop_ae::COMPARED_SETTINGS
+        .iter()
+        .filter_map(|a| {
+            let v = cx.stage.prim(&project)?.value(a)?.clone();
+            Some(((*a).to_owned(), v))
+        })
+        .collect();
+    let defs = crate::effects::registries(cx.resources).map(|r| r.defs);
+    let (tx, rx) = mpsc::channel();
+    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(rx);
+    let spawned = std::thread::Builder::new()
+        .name("bae-ae-import-report".into())
+        .spawn(move || {
+            let lookup = |m: &str| {
+                defs.as_ref()?
+                    .snapshot()
+                    .iter()
+                    .find(|e| e.item().match_name == m)
+                    .map(|e| (**e.item()).clone())
+            };
+            let report = bae_interop_ae::preview_import(&file, &lookup, &settings)
+                .map_err(|e| e.to_string());
+            let _ = tx.send(report);
+            bae_gpu::warm_up::request_redraw();
+        });
+    if spawned.is_err() {
+        PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+}
+
+/// The report dialog once the report is ready (the dialogs check every frame).
+pub(super) fn ready() -> Option<Dialog> {
+    let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    let result = pending.as_ref()?.try_recv();
+    match result {
+        Ok(report) => {
+            pending.take();
+            Some(match report {
+                Ok(report) => Dialog::AeImportReport(Box::new(report)),
+                Err(message) => Dialog::Alert {
+                    title: tr("Import AE Project").to_owned(),
+                    message,
+                },
+            })
+        }
+        Err(mpsc::TryRecvError::Empty) => None,
+        Err(mpsc::TryRecvError::Disconnected) => {
+            pending.take();
+            None
+        }
+    }
+}
+
+/// Section titles, in the report's order.
+fn section(kind: EntryKind) -> &'static str {
+    match kind {
+        EntryKind::Footage => "Footage not found",
+        EntryKind::Effect => "Effects BAE does not have (kept as placeholders)",
+        EntryKind::Property => "Properties and values",
+        EntryKind::Export => "Not exported by After Effects",
+        EntryKind::Setting => "Project settings not applied",
+    }
+}
+
+/// The plain-text report (also what Copy puts on the clipboard).
+pub(crate) fn text(report: &ImportReport) -> String {
+    let c = &report.counts;
+    let mut out = tr("{comps} comps, {layers} layers, {keys} keyframes, {expressions} expressions and {effects} effects imported into “{folder}”.")
+        .replace("{comps}", &c.comps.to_string())
+        .replace("{layers}", &c.layers.to_string())
+        .replace("{keys}", &c.keyframes.to_string())
+        .replace("{expressions}", &c.expressions.to_string())
+        .replace("{effects}", &c.effects.to_string())
+        .replace("{folder}", report.folder.name());
+    if report.is_clean() {
+        out.push_str("\n\n");
+        out.push_str(tr("Everything in the After Effects project came over."));
+        return out;
+    }
+    for kind in [
+        EntryKind::Footage,
+        EntryKind::Effect,
+        EntryKind::Property,
+        EntryKind::Export,
+        EntryKind::Setting,
+    ] {
+        let mut entries = report.of(kind).peekable();
+        if entries.peek().is_none() {
+            continue;
+        }
+        out.push_str("\n\n");
+        out.push_str(tr(section(kind)));
+        for e in entries {
+            out.push_str("\n• ");
+            if !e.location.is_empty() {
+                out.push_str(&e.location);
+                out.push_str(" — ");
+            }
+            out.push_str(&e.what);
+            out.push_str(": ");
+            out.push_str(tr(&e.detail));
+        }
+    }
+    out
+}
+
+/// Draws the report; returns whether it stays open.
+pub(super) fn ui(ctx: &egui::Context, report: &ImportReport) -> bool {
+    use bae_ui::dialog::{self, Outcome};
+    let id = egui::Id::new("bae-ui-motion.ae-import-report");
+    let body = text(report);
+    let shown = dialog::window(ctx, id, tr("Import AE Project"), |ui| {
+        ui.set_max_width(560.0);
+        egui::ScrollArea::vertical()
+            .max_height((ctx.content_rect().height() - 140.0).clamp(80.0, 480.0))
+            .show(ui, |ui| ui.label(&body));
+        ui.add_space(8.0);
+        let mut ok = false;
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), 24.0),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                let b = egui::Button::new(tr("OK")).min_size(egui::vec2(72.0, 22.0));
+                ok = ui.add(b).clicked();
+                if !report.is_clean() {
+                    let copy = egui::Button::new(tr("Copy")).min_size(egui::vec2(72.0, 22.0));
+                    if ui.add(copy).clicked() {
+                        ui.ctx().copy_text(body.clone());
+                    }
+                }
+            },
+        );
+        // Enter and Esc both close it.
+        ok || dialog::keys(ui.ctx(), true) != Outcome::None
+    });
+    match shown {
+        Some(done) => !done,
+        None => !dialog::closed_by_title_bar(ctx, id),
+    }
+}
+
+/// Chinese strings (AE's Simplified Chinese terms).
+pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Import AE Project", "导入 AE 工程"),
+    ("BAE Interchange File", "BAE 交换文件"),
+    ("Footage not found", "找不到的素材"),
+    (
+        "Effects BAE does not have (kept as placeholders)",
+        "BAE 没有的效果（保留为占位）",
+    ),
+    ("Properties and values", "属性和值"),
+    (
+        "Not exported by After Effects",
+        "After Effects 没有导出的内容",
+    ),
+    ("Project settings not applied", "没有应用的工程设置"),
+    (
+        "{comps} comps, {layers} layers, {keys} keyframes, {expressions} expressions and {effects} effects imported into “{folder}”.",
+        "已导入 {comps} 个合成、{layers} 个图层、{keys} 个关键帧、{expressions} 个表达式和 {effects} 个效果，放在“{folder}”里。",
+    ),
+    (
+        "Everything in the After Effects project came over.",
+        "After Effects 工程的内容已全部导入。",
+    ),
+    (
+        "not available in BAE: kept as a placeholder with its settings",
+        "BAE 里没有这个效果：保留为占位，设置都在",
+    ),
+    (
+        "animated in AE; kept, but BAE does not use it yet",
+        "在 AE 里有动画；已保留，但 BAE 暂时不使用",
+    ),
+    (
+        "keyframes dropped: BAE cannot animate this setting (the first value is used)",
+        "关键帧没有导入：BAE 不能给这个设置做动画（用第一个值）",
+    ),
+    (
+        "value BAE does not support; kept as AE data",
+        "BAE 不支持这个值；作为 AE 数据保留",
+    ),
+    (
+        "blend mode inside the shape layer: kept as AE data, drawn as Normal",
+        "形状图层内部的混合模式：作为 AE 数据保留，按“正常”绘制",
+    ),
+    (
+        "text animator property BAE does not apply yet: kept as AE data",
+        "BAE 暂时不应用的文字动画器属性：作为 AE 数据保留",
+    ),
+    (
+        "file not found: imported as missing footage (File ▸ Replace Footage relinks it)",
+        "找不到文件：作为缺失素材导入（文件 ▸ 替换素材 可以重新链接）",
+    ),
+    (
+        "gradient colors could not be read in AE (BAE uses its default)",
+        "AE 里读不到渐变颜色（BAE 用默认值）",
+    ),
+    (
+        "AE does not let scripts read this value (curves, levels…)",
+        "AE 不允许脚本读取这个值（曲线、色阶等）",
+    ),
+    ("property path too long to export", "属性路径太长，没有导出"),
+    (
+        "the expression had an error in AE",
+        "这个表达式在 AE 里有错误",
+    ),
+    (
+        "the footage was missing in AE",
+        "这个素材在 AE 里就是缺失的",
+    ),
+    ("collecting the file failed in AE", "在 AE 里收集文件失败"),
+    ("AE could not read this property", "AE 读不出这个属性"),
+    (
+        "AE reported an invalid number (written as 0)",
+        "AE 给出了无效数值（写成了 0）",
+    ),
+    ("an AE setting BAE does not know", "BAE 不认识的 AE 设置"),
+    ("a value type AE does not document", "AE 没有说明的值类型"),
+];

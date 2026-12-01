@@ -16,6 +16,7 @@ cap-std.workspace = true
 bae-vision.workspace = true
 png.workspace = true
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+bae-interop-ae.workspace = true
 bae-interop-psd.workspace = true
 bae-effects.workspace = true
 bae-app.workspace = true

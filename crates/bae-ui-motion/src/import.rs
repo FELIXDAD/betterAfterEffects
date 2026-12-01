@@ -782,6 +782,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Create Composition", "创建合成"),
     ("Render Queue Complete", "渲染队列已完成"),
     ("Import File", "导入文件"),
+    (
+        "AE Project (via Export Script)...",
+        "AE 工程（经导出脚本）...",
+    ),
     ("Import Multiple Files", "导入多个文件"),
     ("File", "文件"),
     ("File...", "文件..."),

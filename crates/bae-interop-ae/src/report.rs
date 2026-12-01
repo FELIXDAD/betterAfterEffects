@@ -1,0 +1,104 @@
+//! The import report: what came in, and everything that did not map (for
+//! the report dialog, scripts and agents).
+
+use bae_model::PrimPath;
+use serde::{Deserialize, Serialize};
+
+/// What [`crate::plan_import`] made, and what it could not.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ImportReport {
+    /// The project folder holding everything that was imported.
+    pub folder: PrimPath,
+    /// The imported comps (new paths).
+    pub comps: Vec<PrimPath>,
+    /// The imported footage, solids and placeholders (new paths).
+    pub assets: Vec<PrimPath>,
+    pub counts: Counts,
+    /// What did not map, by kind and place.
+    pub entries: Vec<ReportEntry>,
+}
+
+/// How much was imported.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Counts {
+    pub comps: usize,
+    pub layers: usize,
+    pub keyframes: usize,
+    pub expressions: usize,
+    pub effects: usize,
+    /// Footage files found (at their path or by the manifest).
+    pub footage_found: usize,
+    /// Footage files not found (imported as missing footage).
+    pub footage_missing: usize,
+}
+
+/// The kind of a report line, in the dialog's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryKind {
+    /// A footage file was not found.
+    Footage,
+    /// An effect BAE does not have (kept as a placeholder).
+    Effect,
+    /// A property or value that did not map.
+    Property,
+    /// Something AE could not export (from the exporter's report).
+    Export,
+    /// A project setting that differs and was not applied.
+    Setting,
+}
+
+/// One thing that did not come over as it was in AE.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportEntry {
+    pub kind: EntryKind,
+    /// Where: "Comp ▸ Layer ▸ Effect" (display names), or a prim path.
+    pub location: String,
+    /// What: a matchName, an effect, a setting, a file.
+    pub what: String,
+    /// What happened to it.
+    pub detail: String,
+}
+
+impl ImportReport {
+    pub(crate) fn new(folder: PrimPath) -> Self {
+        ImportReport {
+            folder,
+            comps: Vec::new(),
+            assets: Vec::new(),
+            counts: Counts::default(),
+            entries: Vec::new(),
+        }
+    }
+
+    /// Adds a line located by display names (`crumbs`).
+    pub(crate) fn add(&mut self, kind: EntryKind, crumbs: &[String], what: &str, detail: &str) {
+        self.push(kind, crumbs.join(" ▸ "), what.to_owned(), detail.to_owned());
+    }
+
+    pub(crate) fn push(&mut self, kind: EntryKind, location: String, what: String, detail: String) {
+        self.entries.push(ReportEntry {
+            kind,
+            location,
+            what,
+            detail,
+        });
+    }
+
+    /// By kind, then place; the same line once.
+    pub(crate) fn sort(&mut self) {
+        self.entries
+            .sort_by(|a, b| (a.kind, &a.location, &a.what).cmp(&(b.kind, &b.location, &b.what)));
+        self.entries.dedup();
+    }
+
+    /// Lines of one kind.
+    pub fn of(&self, kind: EntryKind) -> impl Iterator<Item = &ReportEntry> {
+        self.entries.iter().filter(move |e| e.kind == kind)
+    }
+
+    /// Everything came over.
+    pub fn is_clean(&self) -> bool {
+        self.entries.is_empty()
+    }
+}

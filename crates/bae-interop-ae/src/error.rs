@@ -14,12 +14,15 @@ pub enum Error {
     Version(String),
     #[error("{0}")]
     Model(#[from] bae_model::ModelError),
+    #[error("{0}")]
+    Path(#[from] bae_model::PathError),
 }
 
 impl From<Error> for bae_model::CommandError {
     fn from(e: Error) -> Self {
         match e {
             Error::Model(e) => e.into(),
+            Error::Path(e) => bae_model::CommandError::Failed(e.to_string()),
             other => bae_model::CommandError::Failed(other.to_string()),
         }
     }

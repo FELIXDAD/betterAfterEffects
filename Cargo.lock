@@ -733,6 +733,7 @@ dependencies = [
 name = "bae-interop-ae"
 version = "0.1.0"
 dependencies = [
+ "bae-anim",
  "bae-model",
  "schemars",
  "serde",
@@ -826,6 +827,7 @@ version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-app",
+ "bae-interop-ae",
  "bae-interop-psd",
  "bae-model",
  "bae-text",
@@ -1030,6 +1032,7 @@ dependencies = [
  "bae-color",
  "bae-effects",
  "bae-gpu",
+ "bae-interop-ae",
  "bae-interop-psd",
  "bae-media",
  "bae-model",
