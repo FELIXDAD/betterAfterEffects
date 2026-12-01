@@ -131,6 +131,8 @@ pub struct Dialogs {
     pub light: LightSettingsMemory,
     /// Pre-compose options.
     pub precompose: PrecomposeMemory,
+    /// File ▸ Import ▸ AE Project: the report being worked out.
+    pub(crate) ae_report: Option<ae_import::Pending>,
 }
 
 /// The dialogs as an app resource (inserted by [`crate::MotionUiModule`]).
@@ -597,7 +599,7 @@ impl bae_ui::DialogHost for MotionDialogs {
                 .take()
                 .or_else(|| d.frame_checks.next_notice())
                 .or_else(|| project_fonts::warning(&mut d.pending_fonts))
-                .or_else(ae_import::ready)
+                .or_else(|| ae_import::ready(&mut d.ae_report))
                 .or_else(|| {
                     d.photoshop_queue
                         .pop_front()

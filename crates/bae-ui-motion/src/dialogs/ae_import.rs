@@ -4,7 +4,7 @@
 //! worked out from the same file on a background thread and shown when it is
 //! ready, so the UI never waits for it.
 
-use std::sync::{Mutex, mpsc};
+use std::sync::mpsc;
 
 use bae_interop_ae::{EntryKind, ImportReport};
 use bae_model::{PrimPath, Value};
@@ -15,8 +15,8 @@ use serde_json::json;
 
 use super::Dialog;
 
-/// The report being worked out.
-static PENDING: Mutex<Option<mpsc::Receiver<Result<ImportReport, String>>>> = Mutex::new(None);
+/// The report being worked out (kept with the app's dialogs).
+pub(crate) type Pending = mpsc::Receiver<Result<ImportReport, String>>;
 
 /// Asks for the interchange file and imports it.
 pub(crate) fn import(cx: &mut PanelContext<'_>) {
@@ -67,7 +67,8 @@ pub(crate) fn import(cx: &mut PanelContext<'_>) {
         .collect();
     let defs = crate::effects::registries(cx.resources).map(|r| r.defs);
     let (tx, rx) = mpsc::channel();
-    *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = Some(rx);
+    let dialogs = super::shared(cx.resources);
+    dialogs.lock().ae_report = Some(rx);
     let spawned = std::thread::Builder::new()
         .name("bae-ae-import-report".into())
         .spawn(move || {
@@ -84,13 +85,12 @@ pub(crate) fn import(cx: &mut PanelContext<'_>) {
             bae_gpu::warm_up::request_redraw();
         });
     if spawned.is_err() {
-        PENDING.lock().unwrap_or_else(|e| e.into_inner()).take();
+        dialogs.lock().ae_report = None;
     }
 }
 
 /// The report dialog once the report is ready (the dialogs check every frame).
-pub(super) fn ready() -> Option<Dialog> {
-    let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+pub(super) fn ready(pending: &mut Option<Pending>) -> Option<Dialog> {
     let result = pending.as_ref()?.try_recv();
     match result {
         Ok(report) => {
