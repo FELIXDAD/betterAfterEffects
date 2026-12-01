@@ -10,6 +10,7 @@
 pub mod extrude;
 mod gltf;
 mod obj;
+pub mod shapes;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};

@@ -4710,3 +4710,72 @@ fn cameras_and_lights_from_a_gltf_model() {
     assert!((f(fill, "light:intensity") - 10.0).abs() < 1e-4);
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// Layer ▸ New ▸ 3D Shape ▸ Cube / Torus (AE 26): a parametric mesh layer
+/// above the selection, named "Cube Mesh Layer 1", label 9 (Other 3D), 3D,
+/// with the shape's Mesh Options in the Timeline; it draws as a solid.
+#[test]
+fn new_3d_shapes_are_parametric_mesh_layers() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, _solid, _shape) = h.comp_with_layers();
+    let mut viewer = CompositionViewer::new(None);
+    h.session().lock().selected_layers.clear();
+    for shape in ["cube", "torus"] {
+        let r = h.action(
+            &mut viewer,
+            Invocation::with_params(ids::NEW_3D_SHAPE, json!({ "shape": shape })),
+        );
+        assert_eq!(r.invocations.len(), 1, "one undo step");
+        h.apply(r);
+    }
+    let layers = query::comp_layers(&h.stage, &comp);
+    let (torus, cube) = (&layers[0], &layers[1]);
+    assert_eq!(query::display_name_of(&h.stage, cube), "Cube Mesh Layer 1");
+    assert_eq!(
+        query::display_name_of(&h.stage, torus),
+        "Torus Mesh Layer 1"
+    );
+    let view = h.stage.prim(cube).unwrap();
+    assert_eq!(query::static_value(&view, "label"), Some(Value::Int(9)));
+    assert_eq!(
+        query::static_value(&view, "three_d"),
+        Some(Value::Bool(true))
+    );
+    let groups: Vec<(String, Vec<String>)> = crate::props::layer_tree(&h.stage, torus)
+        .into_iter()
+        .filter_map(|n| match n {
+            crate::props::Node::Group {
+                label, children, ..
+            } => Some((
+                label,
+                children
+                    .iter()
+                    .filter_map(|c| match c {
+                        crate::props::Node::Prop { label, .. } => Some(label.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+            )),
+            _ => None,
+        })
+        .collect();
+    let mesh = groups
+        .iter()
+        .find(|(g, _)| g == "Mesh Options")
+        .expect("Mesh Options");
+    assert_eq!(
+        mesh.1,
+        ["Ring Radius", "Pipe Radius", "Ring Sides", "Pipe Sides"]
+    );
+    // The render converter hands the cube's shape to the mesh path.
+    let ec = bae_anim::evaluate_comp(&h.stage, &comp, Time::ZERO).unwrap();
+    let rc = bae_render::AnimEvaluator::new(None)
+        .convert(&h.stage, &ec, 0)
+        .unwrap();
+    let content = &rc.layers.iter().find(|l| l.path == *cube).unwrap().content;
+    let bae_render::LayerContent::Mesh(m) = content else {
+        panic!("{content:?}");
+    };
+    assert_eq!((m.shape.as_str(), m.width, m.depth), ("cube", 200.0, 200.0));
+}

@@ -1580,10 +1580,12 @@ impl Builder<'_, '_> {
         depth: usize,
     ) -> LayerOp {
         let camera = comp.view_camera();
-        let Some(matrix) = comp.layers[index]
-            .matrix_3d
-            .filter(|_| !matches!(comp.layers[index].content, LayerContent::Model(_)))
-        else {
+        let Some(matrix) = comp.layers[index].matrix_3d.filter(|_| {
+            !matches!(
+                comp.layers[index].content,
+                LayerContent::Model(_) | LayerContent::Mesh(_)
+            )
+        }) else {
             return op;
         };
         if !camera.depth_of_field
@@ -2024,6 +2026,16 @@ impl Builder<'_, '_> {
         let layer = &comp.layers[index];
         if let LayerContent::Model(model) = &layer.content {
             return self.plan_model(comp, index, model, canvas, scale, depth);
+        }
+        // AE 26's parametric 3D shapes: a generated solid in the layer's space.
+        if let (LayerContent::Mesh(shape), Some(matrix)) = (&layer.content, layer.matrix_3d) {
+            if layer.opacity <= 0.0 {
+                return Ok(None);
+            }
+            return match crate::model::shapes::cached(shape) {
+                Some(mesh) => self.plan_mesh(comp, index, mesh, matrix, canvas, scale, depth),
+                None => Ok(None),
+            };
         }
         // Advanced 3D: an extruded text or shape layer is a solid.
         if layer.extrusion > 0.0
@@ -3352,7 +3364,7 @@ impl Builder<'_, '_> {
                         .is_some_and(|fx| fx.renders_pixels())
             });
         Ok(match &layer.content {
-            LayerContent::None | LayerContent::Model(_) => None,
+            LayerContent::None | LayerContent::Model(_) | LayerContent::Mesh(_) => None,
             LayerContent::Solid {
                 color,
                 width,

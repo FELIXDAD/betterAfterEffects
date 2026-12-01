@@ -118,6 +118,8 @@ pub struct EvaluatedLayer {
     pub material: Option<MaterialState>,
     /// Text and shape layers' Geometry Options (Advanced 3D).
     pub geometry: Option<GeometryState>,
+    /// Parametric mesh layers' Mesh Options (AE 26's 3D shapes).
+    pub mesh: Option<MeshState>,
     /// Other layers this layer's expressions read at this time (`thisComp.layer(…)`,
     /// `parent`, `comp(…)`), so caches can invalidate it when they change.
     pub depends_on: Vec<PrimPath>,
@@ -367,6 +369,30 @@ pub struct GeometryState {
     pub hole_bevel_depth: f64,
     /// Pixels.
     pub extrusion_depth: f64,
+}
+
+/// A parametric mesh layer's shape (AE 26 Layer > New > 3D Shape), in comp
+/// pixels around the layer's origin; the y axis is the shapes' axis.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct MeshState {
+    /// `cube`, `sphere`, `plane`, `torus`, `cone` or `cylinder`.
+    pub shape: String,
+    pub width: f64,
+    pub height: f64,
+    pub depth: f64,
+    pub length: f64,
+    pub radius: f64,
+    pub sides: f64,
+    pub ring_radius: f64,
+    pub pipe_radius: f64,
+    pub ring_sides: f64,
+    pub pipe_sides: f64,
+    pub top_radius: f64,
+    pub bottom_radius: f64,
+    pub top_cap: bool,
+    pub bottom_cap: bool,
+    /// Straight RGBA.
+    pub base_color: [f64; 4],
 }
 
 /// Camera layer state (AE-ANI-009/022).

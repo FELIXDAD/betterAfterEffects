@@ -33,6 +33,14 @@ const ZH: &[(&str, &str)] = &[
     ("Solid", "纯色"),
     ("Null", "空"),
     ("Camera", "摄像机"),
+    // Layer > New > 3D Shape (AE 26 zh_CN EGG/LStr/2523–2528).
+    ("Cube Mesh Layer", "立方体网格图层"),
+    ("Sphere Mesh Layer", "球体网格图层"),
+    ("Plane Mesh Layer", "平面网格图层"),
+    ("Torus Mesh Layer", "环面网格图层"),
+    ("Cone Mesh Layer", "锥形网格图层"),
+    ("Cylinder Mesh Layer", "圆柱网格图层"),
+    ("Mesh Layer", "网格图层"),
     // Layer > Camera > Create Orbit Null (AE: Layer/Camera/OrbitNode).
     ("Orbit Null", "空轨道"),
     ("Light", "灯光"),

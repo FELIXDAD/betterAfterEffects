@@ -25,6 +25,33 @@ pub(crate) enum Node {
     },
 }
 
+/// A mesh layer's Mesh Options, by its shape (AE 26's order).
+fn mesh_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
+    let shape = stage
+        .prim(layer)
+        .and_then(|v| bae_motion::query::static_value(&v, "mesh:shape"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    match shape.as_str() {
+        "sphere" => vec!["mesh:radius", "mesh:sides"],
+        "plane" => vec!["mesh:width", "mesh:length"],
+        "torus" => vec![
+            "mesh:ring_radius",
+            "mesh:pipe_radius",
+            "mesh:ring_sides",
+            "mesh:pipe_sides",
+        ],
+        "cone" => vec![
+            "mesh:top_radius",
+            "mesh:bottom_radius",
+            "mesh:height",
+            "mesh:sides",
+        ],
+        "cylinder" => vec!["mesh:radius", "mesh:height", "mesh:sides"],
+        _ => vec!["mesh:width", "mesh:height", "mesh:depth"],
+    }
+}
+
 fn prop(stage: &Stage, path: &PrimPath, attr: &str, three_d: bool) -> Node {
     let ty = stage.prim(path).and_then(|v| v.prim_type().cloned());
     Node::Prop {
@@ -337,6 +364,18 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
         )),
         _ => None,
     };
+    // AE 26's parametric meshes: their Mesh Options (the properties of the
+    // layer's shape).
+    if kind == "mesh" {
+        out.push(Node::Group {
+            id: format!("{layer}#mesh_options"),
+            label: tr("Mesh Options").to_owned(),
+            children: mesh_options(stage, layer)
+                .into_iter()
+                .map(|a| prop(stage, layer, a, three_d))
+                .collect(),
+        });
+    }
     // Advanced 3D: text and shape layers' Geometry Options, before their
     // Material Options.
     if three_d && matches!(kind.as_str(), "text" | "shape") && advanced_3d(stage, layer) {

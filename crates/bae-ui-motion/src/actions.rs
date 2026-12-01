@@ -321,6 +321,8 @@ pub mod ids {
     /// Lights from 3D Model.
     pub const MODEL_CAMERAS: &str = "motion.layer.create_cameras_from_3d_model";
     pub const MODEL_LIGHTS: &str = "motion.layer.create_lights_from_3d_model";
+    /// Layer ▸ New ▸ 3D Shape ▸ Cube … Cylinder (`{"shape": "cube"}`).
+    pub const NEW_3D_SHAPE: &str = "motion.layer.new_3d_shape";
     /// Help ▸ Enable Logging (a toggle: debug-level lines in the session log)
     /// and Reveal Logging File.
     pub const ENABLE_LOGGING: &str = "motion.help.enable_logging";
@@ -630,6 +632,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::CONTROL_LIGHT, "Control Light with Camera"),
     (ids::MODEL_CAMERAS, "Create Cameras from 3D Model"),
     (ids::MODEL_LIGHTS, "Create Lights from 3D Model"),
+    (ids::NEW_3D_SHAPE, "3D Shape"),
     (ids::ENABLE_LOGGING, "Enable Logging"),
     (ids::REMOVE_UNUSED, "Remove Unused Footage"),
     (ids::FIND_MISSING_FOOTAGE, "Find Missing Footage"),
@@ -1664,6 +1667,42 @@ pub(crate) fn rig_targets(
         .collect()
 }
 
+/// Layer ▸ New ▸ 3D Shape (AE 26): a parametric mesh layer above the
+/// selected layers (the top without a selection), with the Labels page's
+/// Other 3D label; it becomes the selection.
+fn new_mesh(cx: &mut PanelContext<'_>, session: &SharedSession, shape: &str) {
+    let stage = cx.stage;
+    let (comp, index) = {
+        let s = session.lock();
+        let Some(comp) = s.active_comp.clone() else {
+            return;
+        };
+        let layers = query::comp_layers(stage, &comp);
+        let index = s
+            .selected_layers
+            .iter()
+            .filter_map(|l| layers.iter().position(|x| x == l))
+            .min()
+            .unwrap_or(0);
+        (comp, index)
+    };
+    let mut params = json!({"comp": comp, "shape": shape, "index": index});
+    if let Some(info) = query::comp_info(stage, &comp) {
+        crate::prefs::apply_layer_defaults(
+            cx.resources,
+            session,
+            &info,
+            LayerKind::Mesh,
+            &mut params,
+        );
+    }
+    cx.invoke_with("layer.create_mesh", params);
+    session.lock().expect(Pending::NewLayers {
+        before: query::comp_layers(stage, &comp),
+        comp,
+    });
+}
+
 /// The selected 3D model layers (glTF / GLB / OBJ) and their model, when
 /// it has loaded.
 pub(crate) fn model_layers(
@@ -2211,6 +2250,11 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             if let Some(comp) = settings_target(cx, session) {
                 crate::dialogs::comp_settings(cx, &comp);
             }
+            return true;
+        }
+        ids::NEW_3D_SHAPE => {
+            let shape = inv.params.get("shape").and_then(|s| s.as_str());
+            new_mesh(cx, session, shape.unwrap_or("cube"));
             return true;
         }
         ids::NEW_LAYER => {
@@ -4070,6 +4114,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Control Light with Camera", "使用摄像机控制光线"),
     ("Create Cameras from 3D Model", "基于 3D 模型生成摄像机"),
     ("Create Lights from 3D Model", "从 3D 模型创建光线"),
+    ("3D Shape", "3D 形状"),
     ("Enable Logging", "启用日志记录"),
     // File ▸ Dependencies (AE 2026 zh_CN: menu items and their alerts).
     ("Remove Unused Footage", "删除未用过的素材"),

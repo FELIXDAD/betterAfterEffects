@@ -662,6 +662,9 @@ pub enum LayerContent {
     /// A 3D model (glTF / GLB / OBJ, [`crate::model`]), drawn through the
     /// camera with a depth buffer.
     Model(ModelRef),
+    /// A parametric mesh (AE 26's 3D shapes, [`crate::model::shapes`]), drawn
+    /// like a model.
+    Mesh(Box<bae_anim::MeshState>),
 }
 
 /// A 3D model layer's source.
@@ -682,7 +685,7 @@ impl LayerContent {
             LayerContent::Footage(f) => f.size,
             LayerContent::Comp(c) => Some([c.width, c.height]),
             LayerContent::Custom(c) => c.size,
-            LayerContent::Model(_) => None,
+            LayerContent::Model(_) | LayerContent::Mesh(_) => None,
         }
     }
 
@@ -718,6 +721,7 @@ impl LayerContent {
                 c.hash.hash(h);
             }
             LayerContent::Model(m) => m.hash(h),
+            LayerContent::Mesh(m) => crate::model::shapes::hash_shape(m, h),
         }
     }
 }

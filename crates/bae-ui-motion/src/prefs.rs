@@ -30,6 +30,8 @@ pub(crate) fn layer_label(p: &Preferences, kind: LayerKind) -> i64 {
         LayerKind::PreComp => "labels.label_default_comp",
         LayerKind::Footage => "labels.label_default_video",
         LayerKind::Audio => "labels.label_default_audio",
+        // AE 26: 3D shapes take the Other 3D label.
+        LayerKind::Mesh => "labels.label_default_other_3d",
     };
     p.int(key)
 }

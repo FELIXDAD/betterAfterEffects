@@ -243,12 +243,12 @@
 | New ▸ Content-Aware Fill Layer... | 11862024 | `motion.layer.new_content_aware_fill_layer` |  |  |  | E | ⏸ |
 | New ▸ Adobe Photoshop File... | 11862025 | `motion.layer.new_adobe_photoshop_file` |  |  |  | B | Ⓐ |
 | New ▸ Maxon Cinema 4D File... | 11862026 | `motion.layer.new_maxon_cinema_4d_file` |  |  |  | B | Ⓐ |
-| New ▸ Cube | 11862028 | `motion.layer.new_3d_shape` | `{"shape":"cube"}` |  |  | B | ⏸ |
-| New ▸ Sphere | 11862029 | `motion.layer.new_3d_shape` | `{"shape":"sphere"}` |  |  | B | ⏸ |
-| New ▸ Plane | 11862030 | `motion.layer.new_3d_shape` | `{"shape":"plane"}` |  |  | B | ⏸ |
-| New ▸ Torus | 11862031 | `motion.layer.new_3d_shape` | `{"shape":"torus"}` |  |  | B | ⏸ |
-| New ▸ Cone | 11862032 | `motion.layer.new_3d_shape` | `{"shape":"cone"}` |  |  | B | ⏸ |
-| New ▸ Cylinder | 11862033 | `motion.layer.new_3d_shape` | `{"shape":"cylinder"}` |  |  | B | ⏸ |
+| New ▸ Cube | 11862028 | `motion.layer.new_3d_shape` | `{"shape":"cube"}` |  |  | B | ✅ |
+| New ▸ Sphere | 11862029 | `motion.layer.new_3d_shape` | `{"shape":"sphere"}` |  |  | B | ✅ |
+| New ▸ Plane | 11862030 | `motion.layer.new_3d_shape` | `{"shape":"plane"}` |  |  | B | ✅ |
+| New ▸ Torus | 11862031 | `motion.layer.new_3d_shape` | `{"shape":"torus"}` |  |  | B | ✅ |
+| New ▸ Cone | 11862032 | `motion.layer.new_3d_shape` | `{"shape":"cone"}` |  |  | B | ✅ |
+| New ▸ Cylinder | 11862033 | `motion.layer.new_3d_shape` | `{"shape":"cylinder"}` |  |  | B | ✅ |
 | Layer Settings... | 393218 | `motion.layer.layer_settings` |  | Ctrl+Shift+Y | Cmd+Shift+Y | E | ✅ |
 | Open Layer | 393220 | `motion.layer.open_layer` |  |  |  | E | ✅ |
 | Open Layer Source | 393221 | `motion.layer.open_layer_source` |  | Alt+PadEnter | Opt+PadEnter | B | ✅ |

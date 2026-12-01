@@ -209,6 +209,7 @@ pub const LAYER_KINDS: &[&str] = &[
     "adjustment",
     "pre_comp",
     "audio",
+    "mesh",
 ];
 const VISUAL: &[&str] = &[
     "shape",
@@ -217,6 +218,7 @@ const VISUAL: &[&str] = &[
     "footage",
     "adjustment",
     "pre_comp",
+    "mesh",
 ];
 const DIRECTION: &[&str] = &["normal", "reversed"];
 const SHAPE_BLEND: &[&str] = BLEND_MODES;
@@ -375,6 +377,31 @@ const LAYER: &[AttrDef] = &[
     boolean("light:background_visible", false).kinds(&["light"]),
     float("light:background_opacity", 100.0).kinds(&["light"]),
     float("light:background_blur", 0.0).kinds(&["light"]),
+    // AE 26 parametric mesh layers' Mesh Options (defaults as AE 26.2 creates
+    // them; comp pixels, the shape centred on the layer's origin).
+    choice(
+        "mesh:shape",
+        "cube",
+        &["cube", "sphere", "plane", "torus", "cone", "cylinder"],
+    )
+    .kinds(&["mesh"]),
+    float("mesh:width", 200.0).kinds(&["mesh"]),
+    float("mesh:height", 200.0).kinds(&["mesh"]),
+    float("mesh:depth", 200.0).kinds(&["mesh"]),
+    float("mesh:length", 200.0).kinds(&["mesh"]),
+    float("mesh:radius", 100.0).kinds(&["mesh"]),
+    float("mesh:sides", 48.0).kinds(&["mesh"]),
+    float("mesh:ring_radius", 100.0).kinds(&["mesh"]),
+    float("mesh:pipe_radius", 20.0).kinds(&["mesh"]),
+    float("mesh:ring_sides", 48.0).kinds(&["mesh"]),
+    float("mesh:pipe_sides", 48.0).kinds(&["mesh"]),
+    float("mesh:top_radius", 0.0).kinds(&["mesh"]),
+    float("mesh:bottom_radius", 100.0).kinds(&["mesh"]),
+    boolean("mesh:top_cap", true).kinds(&["mesh"]),
+    boolean("mesh:bottom_cap", true).kinds(&["mesh"]),
+    color("mesh:base_color", [0.8, 0.8, 0.8, 1.0])
+        .kinds(&["mesh"])
+        .doc("Material Assignment > Base Color."),
     int("material:casts_shadows", 0)
         .kinds(VISUAL)
         .doc("AE's Casts Shadows: 0 Off, 1 On, 2 Only (casts, not drawn)."),

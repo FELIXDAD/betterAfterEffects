@@ -719,6 +719,9 @@ impl AnimEvaluator {
         ) {
             return Ok(LayerContent::None);
         }
+        if let Some(mesh) = &l.mesh {
+            return Ok(LayerContent::Mesh(Box::new(mesh.clone())));
+        }
         match &l.source {
             // Shape and text layers are drawn by 05's providers from the
             // evaluated layer (contents, source text, animators).

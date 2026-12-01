@@ -47,6 +47,8 @@ fn default_label(kind: LayerKind) -> i64 {
         LayerKind::PreComp => 15,
         LayerKind::Footage => 3,
         LayerKind::Audio => 7,
+        // AE 26.2: new 3D shape layers get label 9.
+        LayerKind::Mesh => 9,
     }
 }
 
@@ -62,6 +64,7 @@ fn default_base_name(kind: LayerKind) -> &'static str {
         LayerKind::PreComp => "Pre-comp",
         LayerKind::Footage => "Footage",
         LayerKind::Audio => "Audio",
+        LayerKind::Mesh => "Mesh Layer",
     }
 }
 
@@ -302,6 +305,11 @@ impl Command for CreateLayer {
         let mut position = [pos[0], pos[1], 0.0];
 
         match kind {
+            // AE 26's parametric meshes are always 3D (the shape is set by
+            // `layer.create_mesh`).
+            LayerKind::Mesh => {
+                set(tx, &path, "three_d", Value::Bool(true))?;
+            }
             LayerKind::Solid | LayerKind::Adjustment if p.source.is_some() => {
                 // An existing solid item (dragged from the project panel).
                 let (size, _) = source_info.expect("checked above");
@@ -476,6 +484,70 @@ impl Command for CreateLayer {
         }
         p.defaults.split_position(tx, &path)?;
         Ok(LayerOutput { path })
+    }
+}
+
+/// `layer.create_mesh`: AE 26's Layer > New > 3D Shape (Cube, Sphere, Plane,
+/// Torus, Cone, Cylinder): a parametric mesh layer named "<Shape> Mesh Layer
+/// N", centred in the comp, with AE's default Mesh Options.
+pub struct CreateMesh;
+
+/// AE 26's 3D shapes and their layer names.
+pub const MESH_SHAPES: [(&str, &str); 6] = [
+    ("cube", "Cube Mesh Layer"),
+    ("sphere", "Sphere Mesh Layer"),
+    ("plane", "Plane Mesh Layer"),
+    ("torus", "Torus Mesh Layer"),
+    ("cone", "Cone Mesh Layer"),
+    ("cylinder", "Cylinder Mesh Layer"),
+];
+
+#[derive(Deserialize, JsonSchema)]
+pub struct CreateMeshParams {
+    pub comp: PrimPath,
+    /// cube, sphere, plane, torus, cone or cylinder.
+    pub shape: String,
+    /// Position in the layer stack, 0 = top (default 0).
+    #[serde(default)]
+    pub index: Option<usize>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(flatten)]
+    pub defaults: NewLayerDefaults,
+}
+
+impl Command for CreateMesh {
+    type Params = CreateMeshParams;
+    type Output = LayerOutput;
+    const ID: &'static str = "layer.create_mesh";
+    const TITLE: &'static str = "New 3D Shape";
+    const DESCRIPTION: &'static str = "AE 26 Layer > New > 3D Shape: a parametric mesh layer (cube, sphere, plane, torus, cone or cylinder) at the comp centre with AE's default Mesh Options (mesh:width, mesh:radius … attributes).";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayerOutput, CommandError> {
+        let Some((shape, base)) = MESH_SHAPES.iter().find(|(s, _)| *s == p.shape) else {
+            return Err(fail(format!("{}: not a 3D shape", p.shape)));
+        };
+        let name = match p.name.filter(|n| !n.trim().is_empty()) {
+            Some(n) => n,
+            None => query::next_numbered_name(
+                tx.stage(),
+                &query::layers_folder(&p.comp),
+                crate::names::localized(base),
+            ),
+        };
+        let mut params: CreateLayerParams = serde_json::from_value(serde_json::json!({
+            "comp": p.comp, "kind": "mesh", "name": name, "index": p.index,
+        }))
+        .map_err(|e| fail(e.to_string()))?;
+        params.defaults = p.defaults;
+        let out = CreateLayer.run(tx, params)?;
+        set(
+            tx,
+            &out.path,
+            "mesh:shape",
+            Value::Enum((*shape).to_owned()),
+        )?;
+        Ok(out)
     }
 }
 

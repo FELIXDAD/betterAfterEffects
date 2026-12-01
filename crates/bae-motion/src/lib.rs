@@ -203,6 +203,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(ReloadFiles),
         r.register(CreateLayer),
         r.register(layer::CreateLayers),
+        r.register(layer::CreateMesh),
         r.register(Precompose),
         r.register(precompose::ReplaceWithPrecomp),
         r.register(SetSolidSettings),

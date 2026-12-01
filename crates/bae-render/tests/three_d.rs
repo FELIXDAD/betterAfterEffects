@@ -1222,3 +1222,42 @@ fn extruded_layers_are_solids() {
     assert!(thin > 20, "the face: {thin}");
     assert!(deep > thin + 40, "the side too: {deep} vs {thin}");
 }
+
+/// AE 26's parametric 3D shapes draw as lit solids through the camera: a
+/// 200-pixel cube turned towards the viewer covers the comp's centre, the
+/// corners stay empty.
+#[test]
+fn parametric_mesh_layers_draw() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut comp = RenderComp::new(p("/comps/main"), 400, 400);
+    let mut layer = RenderLayer::new(
+        p("/comps/main/layers/cube"),
+        LayerContent::Mesh(Box::new(bae_anim::MeshState {
+            shape: "cube".into(),
+            width: 200.0,
+            height: 200.0,
+            depth: 200.0,
+            length: 200.0,
+            radius: 100.0,
+            sides: 48.0,
+            ring_radius: 100.0,
+            pipe_radius: 20.0,
+            ring_sides: 48.0,
+            pipe_sides: 48.0,
+            top_radius: 0.0,
+            bottom_radius: 100.0,
+            top_cap: true,
+            bottom_cap: true,
+            base_color: [0.8, 0.8, 0.8, 1.0],
+        })),
+    );
+    layer.matrix_3d = Some(
+        DMat4::from_translation(DVec3::new(200.0, 200.0, 0.0))
+            * bae_render::camera::xyz_rotation(DVec3::new(20.0, 30.0, 0.0)),
+    );
+    comp.layers = vec![layer];
+    let img = render(&mut r, &comp);
+    assert_eq!(img.px(200, 200)[3], 255, "the cube");
+    assert_eq!(img.px(5, 5)[3], 0, "around it");
+}

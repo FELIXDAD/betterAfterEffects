@@ -568,6 +568,7 @@ fn layer_kind(token: &str) -> LayerKind {
         "adjustment" => LayerKind::Adjustment,
         "pre_comp" => LayerKind::PreComp,
         "audio" => LayerKind::Audio,
+        "mesh" => LayerKind::Mesh,
         _ => LayerKind::Solid,
     }
 }
@@ -820,7 +821,7 @@ fn compile_layer(
         shy: setting_bool(v, lt, l::SHY),
         guide: setting_bool(v, lt, l::GUIDE),
         adjustment: setting_bool(v, lt, l::ADJUSTMENT_LAYER) || kind == LayerKind::Adjustment,
-        three_d: three_d || matches!(kind, LayerKind::Camera | LayerKind::Light),
+        three_d: three_d || matches!(kind, LayerKind::Camera | LayerKind::Light | LayerKind::Mesh),
         motion_blur: setting_bool(v, lt, l::MOTION_BLUR),
         collapse_transformation: setting_bool(v, lt, l::COLLAPSE_TRANSFORMATION),
         preserve_transparency: setting_bool(v, lt, l::PRESERVE_TRANSPARENCY),
@@ -963,6 +964,28 @@ fn compile_layer(
             ("geometry:bevel_depth", Value::Float(2.0)),
             ("geometry:hole_bevel_depth", Value::Float(100.0)),
             ("geometry:extrusion_depth", Value::Float(0.0)),
+        ] {
+            options.push((a, p(a, d)));
+        }
+    }
+    if kind == LayerKind::Mesh {
+        for (a, d) in [
+            ("mesh:shape", Value::Enum("cube".into())),
+            ("mesh:width", Value::Float(200.0)),
+            ("mesh:height", Value::Float(200.0)),
+            ("mesh:depth", Value::Float(200.0)),
+            ("mesh:length", Value::Float(200.0)),
+            ("mesh:radius", Value::Float(100.0)),
+            ("mesh:sides", Value::Float(48.0)),
+            ("mesh:ring_radius", Value::Float(100.0)),
+            ("mesh:pipe_radius", Value::Float(20.0)),
+            ("mesh:ring_sides", Value::Float(48.0)),
+            ("mesh:pipe_sides", Value::Float(48.0)),
+            ("mesh:top_radius", Value::Float(0.0)),
+            ("mesh:bottom_radius", Value::Float(100.0)),
+            ("mesh:top_cap", Value::Bool(true)),
+            ("mesh:bottom_cap", Value::Bool(true)),
+            ("mesh:base_color", Value::Color([0.8, 0.8, 0.8, 1.0])),
         ] {
             options.push((a, p(a, d)));
         }
@@ -1505,6 +1528,7 @@ impl CompiledComp {
                     light: None,
                     material: None,
                     geometry: None,
+                    mesh: None,
                     depends_on: Vec::new(),
                 }
             })
@@ -1613,6 +1637,33 @@ impl CompiledComp {
                         bevel_depth: percent("geometry:bevel_depth", 2.0),
                         hole_bevel_depth: percent("geometry:hole_bevel_depth", 100.0),
                         extrusion_depth: percent("geometry:extrusion_depth", 0.0).max(0.0),
+                    });
+                }
+                if layer.kind == LayerKind::Mesh {
+                    let num = |attr: &str, default: f64| percent(attr, default).max(0.0);
+                    let on = |attr: &str| opt(attr).and_then(|v| v.as_bool()).unwrap_or(true);
+                    out[i].mesh = Some(crate::evaluated::MeshState {
+                        shape: opt("mesh:shape")
+                            .and_then(|v| v.as_str().map(str::to_owned))
+                            .unwrap_or_else(|| "cube".to_owned()),
+                        width: num("mesh:width", 200.0),
+                        height: num("mesh:height", 200.0),
+                        depth: num("mesh:depth", 200.0),
+                        length: num("mesh:length", 200.0),
+                        radius: num("mesh:radius", 100.0),
+                        sides: num("mesh:sides", 48.0),
+                        ring_radius: num("mesh:ring_radius", 100.0),
+                        pipe_radius: num("mesh:pipe_radius", 20.0),
+                        ring_sides: num("mesh:ring_sides", 48.0),
+                        pipe_sides: num("mesh:pipe_sides", 48.0),
+                        top_radius: num("mesh:top_radius", 0.0),
+                        bottom_radius: num("mesh:bottom_radius", 100.0),
+                        top_cap: on("mesh:top_cap"),
+                        bottom_cap: on("mesh:bottom_cap"),
+                        base_color: match opt("mesh:base_color") {
+                            Some(Value::Color(c)) => c,
+                            _ => [0.8, 0.8, 0.8, 1.0],
+                        },
                     });
                 }
             }

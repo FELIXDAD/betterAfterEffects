@@ -62,6 +62,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Dropped frames", "丢帧"),
     ("New Layer", "新建图层"),
     ("New Layers", "新建多个图层"),
+    // AE 26 zh_CN BEE/LStr/0970.
+    ("New 3D Shape", "新建 3D 参数网格图层"),
     ("Delete Layers", "删除图层"),
     ("Reorder Layers", "排列图层"),
     ("Set Parent", "设置父级"),

@@ -158,6 +158,9 @@ pub enum LayerKind {
     Adjustment,
     PreComp,
     Audio,
+    /// AE 26's parametric mesh layers (Layer > New > 3D Shape: cube, sphere,
+    /// plane, torus, cone, cylinder).
+    Mesh,
 }
 
 impl LayerKind {
@@ -173,6 +176,7 @@ impl LayerKind {
             LayerKind::Adjustment => "adjustment",
             LayerKind::PreComp => "pre_comp",
             LayerKind::Audio => "audio",
+            LayerKind::Mesh => "mesh",
         }
     }
 }
