@@ -4414,6 +4414,59 @@ fn find_missing_effects_lists_the_comps_using_them() {
     assert!(!shown.contains(&other), "{shown:?}");
 }
 
+/// File ▸ Export ▸ Lottie (.json)…: the comp as players draw it, an
+/// expression as a keyframe per frame and text as glyph shapes (the text
+/// layer hidden), the project itself unchanged.
+#[test]
+fn lottie_export_bakes_expressions_and_draws_text_as_shapes() {
+    let mut h = Harness::new();
+    let (comp, _solid, shape) = h.comp_with_layers();
+    h.run(
+        "attr.set_expression",
+        json!({"path": shape, "attr": "transform:rotation", "source": "time * 10"}),
+    );
+    h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "text", "name": "Title", "text": "Hi", "font_size": 48.0}),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("comp.json");
+    let mut viewer = CompositionViewer::new(None);
+    h.action(
+        &mut viewer,
+        Invocation::with_params(
+            crate::actions::ids::EXPORT_LOTTIE,
+            json!({"path": file, "comp": comp}),
+        ),
+    );
+    let j: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let layers = j["layers"].as_array().unwrap();
+    let rotation = layers
+        .iter()
+        .map(|l| &l["ks"]["r"])
+        .find(|r| r["a"] == 1)
+        .expect("the rotation expression baked");
+    assert!(rotation["k"].as_array().unwrap().len() > 10);
+    assert!(rotation.get("x").is_none(), "no expression left");
+    let text = layers.iter().find(|l| l["ty"] == 5).unwrap();
+    let outlines = layers
+        .iter()
+        .find(|l| l["nm"].as_str().is_some_and(|n| n.ends_with("Outlines")));
+    // Glyphs need a font on the machine.
+    if let Some(outlines) = outlines {
+        assert_eq!(text["hd"], true);
+        assert!(!outlines["shapes"].as_array().unwrap().is_empty());
+    }
+    let expression =
+        query::attr_spec(&h.stage, &shape, "transform:rotation").and_then(|s| s.expression.clone());
+    assert!(
+        expression.is_some_and(|e| e.enabled),
+        "the project keeps it"
+    );
+    assert_eq!(query::comp_layers(&h.stage, &comp).len(), 3);
+}
+
 /// File ▸ Interpret Footage ▸ Proxy…: the dialog for the selected item's
 /// proxy; nothing without one.
 #[test]
