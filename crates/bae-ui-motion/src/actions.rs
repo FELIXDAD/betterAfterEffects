@@ -457,6 +457,22 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "Null Controllers for Positional Points",
     ),
     (ids::TRACK_THIS_PROPERTY, "Track this Property"),
+    // Panel keys (Project panel, Effect Controls, Render Queue).
+    (crate::render_queue::keys::SELECT_NEXT, "Select Next Item"),
+    (
+        crate::render_queue::keys::SELECT_PREVIOUS,
+        "Select Previous Item",
+    ),
+    (
+        crate::render_queue::keys::TWIRL_OPEN,
+        "Expand Selected Item",
+    ),
+    (
+        crate::render_queue::keys::TWIRL_CLOSED,
+        "Collapse Selected Item",
+    ),
+    (crate::render_queue::keys::START, "Start Render"),
+    (crate::render_queue::keys::STOP, "Stop Render"),
     (ids::TRACK_MASK, "Track Mask"),
     (ids::LIFT_WORK_AREA, "Lift Work Area"),
     (ids::EXTRACT_WORK_AREA, "Extract Work Area"),
@@ -929,6 +945,28 @@ const VARIANTS: &[(&str, &str, &str)] = &[
         ids::TOGGLE_KEY,
         r#"{"attr":"audio:levels"}"#,
         "Audio Levels: Add or Remove Keyframe",
+    ),
+    // Down / Up and Shift+Down / Up in the Project panel, Effect Controls and
+    // the Render Queue.
+    (
+        crate::render_queue::keys::SELECT_NEXT,
+        r#"{"add":false}"#,
+        "Select Next Item",
+    ),
+    (
+        crate::render_queue::keys::SELECT_NEXT,
+        r#"{"add":true}"#,
+        "Extend Selection to Next Item",
+    ),
+    (
+        crate::render_queue::keys::SELECT_PREVIOUS,
+        r#"{"add":false}"#,
+        "Select Previous Item",
+    ),
+    (
+        crate::render_queue::keys::SELECT_PREVIOUS,
+        r#"{"add":true}"#,
+        "Extend Selection to Previous Item",
     ),
     // AE's names of the "only" variants ($$$/AE/KB/S/TimelineLayerProperties/
     // Comp…NewKF; Mac Option+P, A, S, R, T, L, M, F).
@@ -3928,6 +3966,15 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "创建位置点的控件空白",
     ),
     ("Track this Property", "跟踪此属性"),
+    ("Select Next Item", "选择下一项"),
+    ("Select Previous Item", "选择上一项"),
+    ("Extend Selection to Next Item", "扩展选区到下一项"),
+    ("Extend Selection to Previous Item", "扩展选区到上一项"),
+    ("Expand Selected Item", "展开所选项"),
+    ("Collapse Selected Item", "折叠所选项"),
+    // $$$/AE/KB/S/RenderQueuePanel/StartRenderQueue, StopRenderQueue.
+    ("Start Render", "开始渲染"),
+    ("Stop Render", "停止渲染"),
     ("Track Mask", "跟踪蒙版"),
     ("Lift Work Area", "提升工作区域"),
     ("Extract Work Area", "提取工作区域"),

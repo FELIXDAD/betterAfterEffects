@@ -32,6 +32,22 @@ pub(crate) struct ControlsState {
     closed_groups: HashSet<String>,
 }
 
+impl ControlsState {
+    /// Twirls an effect open or closed (AE: Right / Left in Effect Controls).
+    pub(crate) fn set_open(&mut self, effect: &PrimPath, open: bool) {
+        if open {
+            self.collapsed.remove(effect.as_str());
+        } else {
+            self.collapsed.insert(effect.as_str().to_owned());
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_open(&self, effect: &PrimPath) -> bool {
+        !self.collapsed.contains(effect.as_str())
+    }
+}
+
 // AE 26's Effect Controls, measured at 100 % (from the panel's left edge).
 /// Row height; a 1 pt dark rule follows each parameter row (17 pt pitch).
 const ROW_H: f32 = 16.0;

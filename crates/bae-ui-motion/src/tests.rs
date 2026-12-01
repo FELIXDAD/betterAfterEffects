@@ -4791,3 +4791,90 @@ fn new_3d_shapes_are_parametric_mesh_layers() {
         ))
     );
 }
+
+/// AE's panel keys: Down / Up (Shift adds) move the selection, Right / Left
+/// twirl it open / closed, in the Project panel, Effect Controls and the
+/// Render Queue.
+#[test]
+fn panel_arrow_keys_move_and_twirl_the_selection() {
+    use crate::render_queue::keys;
+    let mut h = Harness::new();
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    h.resources.insert(queue.clone());
+    let (comp, solid, _shape) = h.comp_with_layers();
+    let next = |add: bool| Invocation::with_params(keys::SELECT_NEXT, json!({ "add": add }));
+    let prev = Invocation::with_params(keys::SELECT_PREVIOUS, json!({ "add": false }));
+
+    // Project panel.
+    let mut project = ProjectPanel::default();
+    let rows = project.shown_items(&h.stage, None);
+    assert!(rows.len() >= 3, "{rows:?}");
+    let selected = |h: &Harness| h.session().lock().selected_items.clone();
+    h.action(&mut project, next(false));
+    assert_eq!(selected(&h), [rows[0].clone()]);
+    h.action(&mut project, next(false));
+    assert_eq!(selected(&h), [rows[1].clone()]);
+    h.action(&mut project, next(true));
+    assert_eq!(selected(&h), [rows[1].clone(), rows[2].clone()]);
+    h.action(&mut project, prev.clone());
+    assert_eq!(selected(&h), [rows[1].clone()]);
+    // Left on a folder closes it: its items leave the list.
+    let folder = rows
+        .iter()
+        .find(|r| crate::project::item_kind(&h.stage, r) == Some(crate::project::ItemKind::Folder))
+        .expect("the solids folder")
+        .clone();
+    h.session().lock().selected_items = vec![folder.clone()];
+    h.action(&mut project, Invocation::new(keys::TWIRL_CLOSED));
+    let closed = project.shown_items(&h.stage, None);
+    assert!(closed.len() < rows.len() && closed.contains(&folder));
+    h.action(&mut project, Invocation::new(keys::TWIRL_OPEN));
+    assert_eq!(project.shown_items(&h.stage, None), rows);
+
+    // Effect Controls: the selected layer's effects.
+    let mut app = AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    for _ in 0..2 {
+        h.run(
+            "effect.apply",
+            json!({"layers": [solid], "match_name": "ADBE Gaussian Blur 2"}),
+        );
+    }
+    let effects = bae_motion::effect::effects_of(&h.stage, &solid);
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let mut controls = crate::EffectControlsPanel::default();
+    let picked = |h: &Harness| h.session().lock().selected_effects.clone();
+    h.action(&mut controls, next(false));
+    assert_eq!(picked(&h), [effects[0].clone()]);
+    h.action(&mut controls, next(false));
+    assert_eq!(picked(&h), [effects[1].clone()]);
+    h.action(&mut controls, Invocation::new(keys::TWIRL_CLOSED));
+    assert!(!controls.controls.is_open(&effects[1]) && controls.controls.is_open(&effects[0]));
+
+    // Render Queue.
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let ids: Vec<u64> = (0..2)
+        .map(|_| queue.lock().add(&info, dir.path()))
+        .collect();
+    let mut rq = crate::RenderQueuePanel::default();
+    h.action(&mut rq, next(false));
+    h.action(&mut rq, next(true));
+    assert!(rq.view_state(ids[0]).0 && rq.view_state(ids[1]).0);
+    h.action(&mut rq, Invocation::new(keys::TWIRL_CLOSED));
+    assert_eq!(rq.view_state(ids[1]), (true, true));
+    // Stop with nothing rendering does nothing.
+    h.action(&mut rq, Invocation::new(keys::STOP));
+    assert!(
+        queue
+            .lock()
+            .items()
+            .iter()
+            .all(|i| i.status == crate::render_queue::ItemStatus::Queued)
+    );
+}

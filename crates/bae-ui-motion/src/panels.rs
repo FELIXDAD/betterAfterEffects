@@ -568,7 +568,7 @@ fn collect_props(nodes: &[Node], out: &mut Vec<(PrimPath, String, String)>) {
 #[derive(Default)]
 pub struct EffectControlsPanel {
     eval: EvalCache,
-    controls: crate::effects::controls::ControlsState,
+    pub(crate) controls: crate::effects::controls::ControlsState,
     /// The layer the panel is locked to (the tab's lock, AE): it stays on it
     /// whatever is selected.
     locked: Option<PrimPath>,
@@ -600,6 +600,47 @@ impl Panel for EffectControlsPanel {
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         let session = common::session(cx.resources);
+        use crate::render_queue::keys;
+        // Down / Up (Shift adds): the next / previous effect; Right / Left:
+        // twirl the selected effects open / closed (AE).
+        if matches!(
+            action.id.as_str(),
+            keys::SELECT_NEXT | keys::SELECT_PREVIOUS | keys::TWIRL_OPEN | keys::TWIRL_CLOSED
+        ) {
+            let Some(layer) = self.layer(cx.stage, &session) else {
+                return true;
+            };
+            let effects = bae_motion::effect::effects_of(cx.stage, &layer);
+            let selected = session.lock().selected_effects.clone();
+            match action.id.as_str() {
+                keys::TWIRL_OPEN | keys::TWIRL_CLOSED => {
+                    for e in effects.iter().filter(|e| selected.contains(e)) {
+                        self.controls.set_open(e, action.id == keys::TWIRL_OPEN);
+                    }
+                }
+                _ => {
+                    let at = effects.iter().rposition(|e| selected.contains(e));
+                    let next = match (at, action.id == keys::SELECT_NEXT) {
+                        (Some(i), true) => (i + 1).min(effects.len().saturating_sub(1)),
+                        (Some(i), false) => i.saturating_sub(1),
+                        (None, true) => 0,
+                        (None, false) => effects.len().saturating_sub(1),
+                    };
+                    if let Some(target) = effects.get(next).cloned() {
+                        let mut picked = if action.params["add"].as_bool() == Some(true) {
+                            selected
+                        } else {
+                            Vec::new()
+                        };
+                        if !picked.contains(&target) {
+                            picked.push(target);
+                        }
+                        session.lock().select_effects(picked);
+                    }
+                }
+            }
+            return true;
+        }
         if action.id == ids::DUPLICATE
             && let Some(layer) = self.layer(cx.stage, &session)
         {

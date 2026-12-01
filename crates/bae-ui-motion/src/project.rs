@@ -1180,6 +1180,54 @@ impl Panel for ProjectPanel {
             self.focus_search = true;
             return true;
         }
+        // Down / Up (Shift adds): the next / previous row; Right / Left: open
+        // / close the selected folders (AE's Project panel).
+        if matches!(
+            action.id.as_str(),
+            crate::render_queue::keys::SELECT_NEXT | crate::render_queue::keys::SELECT_PREVIOUS
+        ) {
+            let effects = crate::effects::registries(cx.resources);
+            let rows: Vec<PrimPath> = self
+                .rows(cx.stage, None, effects.as_ref())
+                .into_iter()
+                .map(|r| r.path)
+                .collect();
+            let mut s = session.lock();
+            let at = rows.iter().rposition(|r| s.selected_items.contains(r));
+            let next = match (at, action.id == crate::render_queue::keys::SELECT_NEXT) {
+                (Some(i), true) => (i + 1).min(rows.len().saturating_sub(1)),
+                (Some(i), false) => i.saturating_sub(1),
+                (None, true) => 0,
+                (None, false) => rows.len().saturating_sub(1),
+            };
+            if let Some(target) = rows.get(next).cloned() {
+                if action.params["add"].as_bool() == Some(true) {
+                    if !s.selected_items.contains(&target) {
+                        s.selected_items.push(target.clone());
+                    }
+                } else {
+                    s.selected_items = vec![target.clone()];
+                }
+                self.scroll_to = Some(target);
+            }
+            return true;
+        }
+        if matches!(
+            action.id.as_str(),
+            crate::render_queue::keys::TWIRL_OPEN | crate::render_queue::keys::TWIRL_CLOSED
+        ) {
+            let open = action.id == crate::render_queue::keys::TWIRL_OPEN;
+            for item in session.lock().selected_items.clone() {
+                if item_kind(cx.stage, &item) == Some(ItemKind::Folder) {
+                    if open {
+                        self.collapsed.remove(&item);
+                    } else {
+                        self.collapsed.insert(item);
+                    }
+                }
+            }
+            return true;
+        }
         if action.id == crate::actions::ids::DELETE {
             let items = session.lock().selected_items.clone();
             if !items.is_empty() {

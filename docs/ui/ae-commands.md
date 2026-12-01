@@ -1031,12 +1031,12 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `FitItemViewUpTo100` | `motion.viewer.fit_up_to_100` |  | Alt+/ | Opt+/ | effect_controls | A | ✅ |
 | `NOP` | `motion.panel.nop` |  |  |  | effect_controls | B | Ⓐ |
 | `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ | effect_controls | B | ☐ |
-| `SelectNext` | `motion.panel.select_next` | `{"add":false}` | Down | Down | effect_controls | B | ☐ |
-| `SelectNextAdd` | `motion.panel.select_next` | `{"add":true}` | Shift+Down | Shift+Down | effect_controls | B | ☐ |
-| `SelectPrevious` | `motion.panel.select_previous` | `{"add":false}` | Up | Up | effect_controls | B | ☐ |
-| `SelectPreviousAdd` | `motion.panel.select_previous` | `{"add":true}` | Shift+Up | Shift+Up | effect_controls | B | ☐ |
-| `TwirlClosed` | `motion.panel.twirl_closed` |  | Left | Left | effect_controls | B | ☐ |
-| `TwirlOpen` | `motion.panel.twirl_open` |  | Right | Right | effect_controls | B | ☐ |
+| `SelectNext` | `motion.panel.select_next` | `{"add":false}` | Down | Down | effect_controls | B | ✅ |
+| `SelectNextAdd` | `motion.panel.select_next` | `{"add":true}` | Shift+Down | Shift+Down | effect_controls | B | ✅ |
+| `SelectPrevious` | `motion.panel.select_previous` | `{"add":false}` | Up | Up | effect_controls | B | ✅ |
+| `SelectPreviousAdd` | `motion.panel.select_previous` | `{"add":true}` | Shift+Up | Shift+Up | effect_controls | B | ✅ |
+| `TwirlClosed` | `motion.panel.twirl_closed` |  | Left | Left | effect_controls | B | ✅ |
+| `TwirlOpen` | `motion.panel.twirl_open` |  | Right | Right | effect_controls | B | ✅ |
 | `Zoom100Percent` | `motion.viewer.zoom_100` |  | / | / | effect_controls | A | ☐ |
 | `ZoomInResize` | `motion.viewer.zoom_in_resize` |  | Alt+. / Ctrl+= | Opt+. / Cmd+= | effect_controls | A | ⏸ |
 | `ZoomNoScroll` | `motion.viewer.zoom_100_resize` |  | Ctrl+Alt+/ | Cmd+Opt+/ | effect_controls | A | ⏸ |
@@ -1074,8 +1074,8 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ | layer | B | ☐ |
 | `TimeSetIn` | `motion.move_in` |  | [ | [ | layer | B | ✅ |
 | `TimeSetOut` | `motion.move_out` |  | ] | ] | layer | B | ✅ |
-| `TimeStretchIn` | `motion.timeline.stretch_in_point_to_current_time` |  | Ctrl+Shift+, | Cmd+Shift+, | layer | C | ☐ |
-| `TimeStretchOut` | `motion.timeline.stretch_out_point_to_current_time` |  | Ctrl+Alt+, | Cmd+Opt+, | layer | C | ☐ |
+| `TimeStretchIn` | `motion.timeline.stretch_in_point_to_current_time` |  | Ctrl+Shift+, | Cmd+Shift+, | layer | C | ✅ |
+| `TimeStretchOut` | `motion.timeline.stretch_out_point_to_current_time` |  | Ctrl+Alt+, | Cmd+Opt+, | layer | C | ✅ |
 | `TimeTrimIn` | `motion.trim_in` |  | Alt+[ | Opt+[ | layer | B | ✅ |
 | `TimeTrimOut` | `motion.trim_out` |  | Alt+] | Opt+] | layer | B | ✅ |
 
@@ -1087,20 +1087,20 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `NudgeDownMore` | `motion.layer.nudge_position` | `{"dx":0,"dy":10}` | Shift+Down / Alt+Shift+Down | Shift+Down / Opt+Shift+Down | layer | A | ☐ |
 | `NudgeLeft` | `motion.layer.nudge_position` | `{"dx":-1,"dy":0}` | Left | Left | layer | A | ☐ |
 | `NudgeLeftMore` | `motion.layer.nudge_position` | `{"dx":-10,"dy":0}` | Shift+Left | Shift+Left | layer | A | ☐ |
-| `NudgeOpacityDown` | `motion.layer.nudge_opacity` | `{"delta":-1}` | Ctrl+Alt+PadMinus | Control+Opt+PadMinus | layer | B | ☐ |
-| `NudgeOpacityDownMore` | `motion.layer.nudge_opacity` | `{"delta":-10}` | Ctrl+Alt+Shift+PadMinus | Control+Opt+Shift+PadMinus | layer | B | ☐ |
-| `NudgeOpacityUp` | `motion.layer.nudge_opacity` | `{"delta":1}` | Ctrl+Alt+PadPlus | Control+Opt+PadPlus | layer | B | ☐ |
-| `NudgeOpacityUpMore` | `motion.layer.nudge_opacity` | `{"delta":10}` | Ctrl+Alt+Shift+PadPlus | Control+Opt+Shift+PadPlus | layer | B | ☐ |
+| `NudgeOpacityDown` | `motion.layer.nudge_opacity` | `{"delta":-1}` | Ctrl+Alt+PadMinus | Control+Opt+PadMinus | layer | B | ✅ |
+| `NudgeOpacityDownMore` | `motion.layer.nudge_opacity` | `{"delta":-10}` | Ctrl+Alt+Shift+PadMinus | Control+Opt+Shift+PadMinus | layer | B | ✅ |
+| `NudgeOpacityUp` | `motion.layer.nudge_opacity` | `{"delta":1}` | Ctrl+Alt+PadPlus | Control+Opt+PadPlus | layer | B | ✅ |
+| `NudgeOpacityUpMore` | `motion.layer.nudge_opacity` | `{"delta":10}` | Ctrl+Alt+Shift+PadPlus | Control+Opt+Shift+PadPlus | layer | B | ✅ |
 | `NudgeRight` | `motion.layer.nudge_position` | `{"dx":1,"dy":0}` | Right | Right | layer | A | ☐ |
 | `NudgeRightMore` | `motion.layer.nudge_position` | `{"dx":10,"dy":0}` | Shift+Right | Shift+Right | layer | A | ☐ |
-| `NudgeRotCCW` | `motion.layer.nudge_rotation` | `{"delta":-1}` | PadMinus | PadMinus | layer | B | ☐ |
-| `NudgeRotCCWMore` | `motion.layer.nudge_rotation` | `{"delta":-10}` | Shift+PadMinus | Shift+PadMinus | layer | B | ☐ |
-| `NudgeRotCW` | `motion.layer.nudge_rotation` | `{"delta":1}` | PadPlus | PadPlus | layer | B | ☐ |
-| `NudgeRotCWMore` | `motion.layer.nudge_rotation` | `{"delta":10}` | Shift+PadPlus | Shift+PadPlus | layer | B | ☐ |
-| `NudgeScaleLarger` | `motion.layer.nudge_scale` | `{"delta":1}` | Alt+PadPlus / Ctrl+PadPlus | Opt+PadPlus / Cmd+PadPlus | layer | B | ☐ |
-| `NudgeScaleLargerMore` | `motion.layer.nudge_scale` | `{"delta":10}` | Alt+Shift+PadPlus / Ctrl+Shift+PadPlus | Opt+Shift+PadPlus / Cmd+Shift+PadPlus | layer | B | ☐ |
-| `NudgeScaleSmaller` | `motion.layer.nudge_scale` | `{"delta":-1}` | Alt+PadMinus / Ctrl+PadMinus | Opt+PadMinus / Cmd+PadMinus | layer | B | ☐ |
-| `NudgeScaleSmallerMore` | `motion.layer.nudge_scale` | `{"delta":-10}` | Alt+Shift+PadMinus / Ctrl+Shift+PadMinus | Opt+Shift+PadMinus / Cmd+Shift+PadMinus | layer | B | ☐ |
+| `NudgeRotCCW` | `motion.layer.nudge_rotation` | `{"delta":-1}` | PadMinus | PadMinus | layer | B | ✅ |
+| `NudgeRotCCWMore` | `motion.layer.nudge_rotation` | `{"delta":-10}` | Shift+PadMinus | Shift+PadMinus | layer | B | ✅ |
+| `NudgeRotCW` | `motion.layer.nudge_rotation` | `{"delta":1}` | PadPlus | PadPlus | layer | B | ✅ |
+| `NudgeRotCWMore` | `motion.layer.nudge_rotation` | `{"delta":10}` | Shift+PadPlus | Shift+PadPlus | layer | B | ✅ |
+| `NudgeScaleLarger` | `motion.layer.nudge_scale` | `{"delta":1}` | Alt+PadPlus / Ctrl+PadPlus | Opt+PadPlus / Cmd+PadPlus | layer | B | ✅ |
+| `NudgeScaleLargerMore` | `motion.layer.nudge_scale` | `{"delta":10}` | Alt+Shift+PadPlus / Ctrl+Shift+PadPlus | Opt+Shift+PadPlus / Cmd+Shift+PadPlus | layer | B | ✅ |
+| `NudgeScaleSmaller` | `motion.layer.nudge_scale` | `{"delta":-1}` | Alt+PadMinus / Ctrl+PadMinus | Opt+PadMinus / Cmd+PadMinus | layer | B | ✅ |
+| `NudgeScaleSmallerMore` | `motion.layer.nudge_scale` | `{"delta":-10}` | Alt+Shift+PadMinus / Ctrl+Shift+PadMinus | Opt+Shift+PadMinus / Cmd+Shift+PadMinus | layer | B | ✅ |
 | `NudgeUp` | `motion.layer.nudge_position` | `{"dx":0,"dy":-1}` | Up / Alt+Up | Up / Opt+Up | layer | A | ☐ |
 | `NudgeUpMore` | `motion.layer.nudge_position` | `{"dx":0,"dy":-10}` | Shift+Up / Alt+Shift+Up | Shift+Up / Opt+Shift+Up | layer | A | ☐ |
 
@@ -1114,7 +1114,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `StopRenderQueue` | `motion.comp.stop_rendering` |  | Ctrl+. / Esc | Cmd+. / Esc | render_queue | B | ☐ |
+| `StopRenderQueue` | `motion.comp.stop_rendering` |  | Ctrl+. / Esc | Cmd+. / Esc | render_queue | B | ✅ |
 
 ### `CSwitchboard`
 
@@ -1190,25 +1190,25 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `AddItemToCompReplaceLayer` | `motion.file.replace_layer_with_footage` |  | Ctrl+Alt+/ | Cmd+Opt+/ | project | E | ☐ |
 | `ClearWithoutWarning` | `motion.edit.clear_without_warning` |  | Ctrl+Backspace | Cmd+Backspace | project | E | ☐ |
 | `OpenItemWindow` | `motion.project.open_item` |  | PadEnter | PadEnter | project | E | ☐ |
-| `SelectNext` | `motion.panel.select_next` | `{"add":false}` | Down | Down | project | B | ☐ |
-| `SelectNextAdd` | `motion.panel.select_next` | `{"add":true}` | Shift+Down | Shift+Down | project | B | ☐ |
-| `SelectPrevious` | `motion.panel.select_previous` | `{"add":false}` | Up | Up | project | B | ☐ |
-| `SelectPreviousAdd` | `motion.panel.select_previous` | `{"add":true}` | Shift+Up | Shift+Up | project | B | ☐ |
-| `TwirlClosed` | `motion.panel.twirl_closed` |  | Left | Left | project | B | ☐ |
-| `TwirlOpen` | `motion.panel.twirl_open` |  | Right | Right | project | B | ☐ |
+| `SelectNext` | `motion.panel.select_next` | `{"add":false}` | Down | Down | project | B | ✅ |
+| `SelectNextAdd` | `motion.panel.select_next` | `{"add":true}` | Shift+Down | Shift+Down | project | B | ✅ |
+| `SelectPrevious` | `motion.panel.select_previous` | `{"add":false}` | Up | Up | project | B | ✅ |
+| `SelectPreviousAdd` | `motion.panel.select_previous` | `{"add":true}` | Shift+Up | Shift+Up | project | B | ✅ |
+| `TwirlClosed` | `motion.panel.twirl_closed` |  | Left | Left | project | B | ✅ |
+| `TwirlOpen` | `motion.panel.twirl_open` |  | Right | Right | project | B | ✅ |
 
 ### `RQOutlinePano`
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `SelectNext` | `motion.panel.select_next` | `{"add":false}` | Down | Down | render_queue | B | ☐ |
-| `SelectNextAdd` | `motion.panel.select_next` | `{"add":true}` | Shift+Down | Shift+Down | render_queue | B | ☐ |
-| `SelectPrevious` | `motion.panel.select_previous` | `{"add":false}` | Up | Up | render_queue | B | ☐ |
-| `SelectPreviousAdd` | `motion.panel.select_previous` | `{"add":true}` | Shift+Up | Shift+Up | render_queue | B | ☐ |
-| `StartRenderQueue` | `motion.comp.start_rendering` |  | Enter / PadEnter | Enter / PadEnter | render_queue | B | ☐ |
-| `StopRenderQueue` | `motion.comp.stop_rendering` |  | Ctrl+. / Esc | Cmd+. / Esc | render_queue | B | ☐ |
-| `TwirlClosed` | `motion.panel.twirl_closed` |  | Left | Left | render_queue | B | ☐ |
-| `TwirlOpen` | `motion.panel.twirl_open` |  | Right | Right | render_queue | B | ☐ |
+| `SelectNext` | `motion.panel.select_next` | `{"add":false}` | Down | Down | render_queue | B | ✅ |
+| `SelectNextAdd` | `motion.panel.select_next` | `{"add":true}` | Shift+Down | Shift+Down | render_queue | B | ✅ |
+| `SelectPrevious` | `motion.panel.select_previous` | `{"add":false}` | Up | Up | render_queue | B | ✅ |
+| `SelectPreviousAdd` | `motion.panel.select_previous` | `{"add":true}` | Shift+Up | Shift+Up | render_queue | B | ✅ |
+| `StartRenderQueue` | `motion.comp.start_rendering` |  | Enter / PadEnter | Enter / PadEnter | render_queue | B | ✅ |
+| `StopRenderQueue` | `motion.comp.stop_rendering` |  | Ctrl+. / Esc | Cmd+. / Esc | render_queue | B | ✅ |
+| `TwirlClosed` | `motion.panel.twirl_closed` |  | Left | Left | render_queue | B | ✅ |
+| `TwirlOpen` | `motion.panel.twirl_open` |  | Right | Right | render_queue | B | ✅ |
 
 ### `TLOutlinePano`
 
