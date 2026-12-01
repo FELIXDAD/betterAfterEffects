@@ -27,6 +27,77 @@ pub(super) fn load(path: &Path) -> Result<Model, String> {
     reader.model()
 }
 
+/// The model's box in file space from the JSON alone: each mesh's POSITION
+/// accessor `min` / `max` (required by glTF) through its node's matrix.
+pub(super) fn quick_bounds(path: &Path) -> Option<[[f32; 3]; 2]> {
+    let bytes = std::fs::read(path).ok()?;
+    let json = if bytes.len() >= 12 && u32_at(&bytes, 0) == GLB_MAGIC {
+        glb_chunks(&bytes).ok()?.0
+    } else {
+        bytes.as_slice()
+    };
+    let doc: Json = serde_json::from_slice(json).ok()?;
+    let scene = index(&doc, "scene").unwrap_or(0);
+    let roots: Vec<usize> = match arr(&doc, "scenes").get(scene) {
+        Some(s) => arr(s, "nodes")
+            .iter()
+            .filter_map(|n| n.as_u64().map(|v| v as usize))
+            .collect(),
+        None => (0..arr(&doc, "nodes").len()).collect(),
+    };
+    let mut lo = [f32::MAX; 3];
+    let mut hi = [f32::MIN; 3];
+    let mut stack: Vec<(usize, Mat4, usize)> =
+        roots.into_iter().map(|n| (n, Mat4::IDENTITY, 0)).collect();
+    while let Some((n, parent, depth)) = stack.pop() {
+        let node = arr(&doc, "nodes").get(n)?;
+        if depth > 64 {
+            return None;
+        }
+        let world = parent * local_matrix(node);
+        if let Some(mesh) = index(node, "mesh").and_then(|m| arr(&doc, "meshes").get(m)) {
+            for prim in arr(mesh, "primitives") {
+                let Some(acc) = prim
+                    .pointer("/attributes/POSITION")
+                    .and_then(Json::as_u64)
+                    .and_then(|a| arr(&doc, "accessors").get(a as usize))
+                else {
+                    continue;
+                };
+                let v = |key: &str| -> Option<Vec3> {
+                    let a = arr(acc, key);
+                    (a.len() == 3).then(|| {
+                        Vec3::new(
+                            a[0].as_f64().unwrap_or(0.0) as f32,
+                            a[1].as_f64().unwrap_or(0.0) as f32,
+                            a[2].as_f64().unwrap_or(0.0) as f32,
+                        )
+                    })
+                };
+                let (Some(min), Some(max)) = (v("min"), v("max")) else {
+                    continue;
+                };
+                for k in 0..8 {
+                    let c = Vec3::new(
+                        if k & 1 == 0 { min.x } else { max.x },
+                        if k & 2 == 0 { min.y } else { max.y },
+                        if k & 4 == 0 { min.z } else { max.z },
+                    );
+                    let p = world.transform_point3(c);
+                    for (i, x) in [p.x, p.y, p.z].into_iter().enumerate() {
+                        lo[i] = lo[i].min(x);
+                        hi[i] = hi[i].max(x);
+                    }
+                }
+            }
+        }
+        for c in arr(node, "children").iter().filter_map(Json::as_u64) {
+            stack.push((c as usize, world, depth + 1));
+        }
+    }
+    (lo[0] <= hi[0]).then_some([lo, hi])
+}
+
 fn u32_at(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }

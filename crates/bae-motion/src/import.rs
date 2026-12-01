@@ -97,6 +97,7 @@ const ATTRS: &[&str] = &[
     "color_space",
     "timecode:start_frame",
     "timecode:drop_frame",
+    "model:anchor",
 ];
 
 /// Whether an importer (or File ▸ Set Proxy) may set `attr` on a footage item.

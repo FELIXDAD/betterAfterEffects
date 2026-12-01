@@ -4501,8 +4501,9 @@ fn previews_draw_proxies_at_the_item_size() {
 /// Layer ▸ Camera ▸ Create Cameras from 3D Model and Layer ▸ Light ▸ Create
 /// Lights from 3D Model, with the numbers AE 26.2 gives for this glTF (a
 /// 1-unit triangle, a camera at (0, 1, 5) with yfov 0.8 and aspect 1.7777, a
-/// spot light turned 45° down and a point light) in a 1920×1080 comp with the
-/// model's box centre at (1216, 284, 0): a model unit is 512 pixels.
+/// spot light turned 45° down and a point light) in a 1920×1080 comp: a model
+/// unit is 512 pixels, the model's origin at the comp centre and its layer's
+/// Anchor Point on the box centre.
 #[test]
 fn cameras_and_lights_from_a_gltf_model() {
     use crate::actions::ids;
@@ -4542,16 +4543,10 @@ fn cameras_and_lights_from_a_gltf_model() {
             .unwrap(),
     )
     .unwrap();
-    let out = h.run(
-        "item.import",
-        json!({"comp": comp, "files": [{"path": file.to_string_lossy(),
-            "attrs": {"kind": {"type": "enum", "value": "model"}}}]}),
-    );
+    // Imported as the Project panel does it (the probe reads the model's box).
+    let probed = crate::import::probe(std::slice::from_ref(&file), &Default::default());
+    let out = h.run("item.import", json!({"comp": comp, "files": probed.files}));
     let model = PrimPath::new(out["layers"][0].as_str().unwrap()).unwrap();
-    h.run(
-        "attr.set",
-        json!({"path": model, "attr": "transform:position", "value": {"type": "vec3", "value": [1216.0, 284.0, 0.0]}}),
-    );
     h.session().lock().open_comp(&comp);
     h.session().lock().selected_layers = vec![model.clone()];
     let mut viewer = CompositionViewer::new(None);
@@ -4597,6 +4592,13 @@ fn cameras_and_lights_from_a_gltf_model() {
         v => panic!("{attr}: {v:?}"),
     };
     let near = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3);
+    // AE's model layer: the model's origin at the comp centre, the Anchor
+    // Point on the box centre.
+    assert!(near(
+        v3(&model, "transform:anchor_point"),
+        [256.0, -256.0, 0.0]
+    ));
+    assert!(near(v3(&model, "transform:position"), [1216.0, 284.0, 0.0]));
     let (fill, key, cam) = (&layers[0], &layers[1], &layers[2]);
     assert!(near(v3(cam, "transform:position"), [960.0, 28.0, -2560.0]));
     assert!(near(

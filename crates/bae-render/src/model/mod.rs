@@ -69,10 +69,18 @@ pub struct ModelLight {
 
 impl Model {
     /// A file point (glTF / OBJ axes, model units) in the layer's space
-    /// (comp pixels at 100 %, the layer's origin on the model's centre).
+    /// (comp pixels at 100 %, the layer's origin on the model's origin, as
+    /// AE has it).
     pub fn layer_point(&self, p: glam::Vec3) -> glam::DVec3 {
-        let flipped = glam::DVec3::new(f64::from(p.x), -f64::from(p.y), -f64::from(p.z));
-        (flipped - glam::DVec3::from_array(self.centre.map(f64::from))) * UNIT_PIXELS
+        glam::DVec3::new(f64::from(p.x), -f64::from(p.y), -f64::from(p.z)) * UNIT_PIXELS
+    }
+
+    /// The normalized model space (centred, a largest side of 1) → the
+    /// layer's space ([`Self::layer_point`]).
+    pub fn layer_matrix(&self) -> glam::DMat4 {
+        let centre = glam::DVec3::from_array(self.centre.map(f64::from)) * UNIT_PIXELS;
+        glam::DMat4::from_translation(centre)
+            * glam::DMat4::from_scale(glam::DVec3::splat(UNIT_PIXELS * f64::from(self.size)))
     }
 
     /// A file direction in the layer's axes (unit length).
@@ -160,6 +168,23 @@ pub struct Texture {
 }
 
 /// Whether `path` names a model file this module reads.
+/// The Anchor Point AE gives a new layer of the model at `path`: its box
+/// centre in the layer's space ([`Model::layer_point`]), read cheaply (glTF:
+/// the JSON's accessor bounds; OBJ: its vertices, files up to 64 MB).
+pub fn anchor_of(path: &Path) -> Option<[f64; 3]> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    let [lo, hi] = match ext.as_deref() {
+        Some("glb" | "gltf") => gltf::quick_bounds(path)?,
+        Some("obj") => obj::quick_bounds(path)?,
+        _ => return None,
+    };
+    let c = [0, 1, 2].map(|k| f64::from((lo[k] + hi[k]) / 2.0));
+    Some([c[0] * UNIT_PIXELS, -c[1] * UNIT_PIXELS, -c[2] * UNIT_PIXELS].map(|v| v + 0.0))
+}
+
 pub fn is_model_file(path: &Path) -> bool {
     matches!(
         path.extension()

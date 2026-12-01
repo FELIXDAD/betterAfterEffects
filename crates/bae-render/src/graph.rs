@@ -814,8 +814,8 @@ pub fn build_layer_image(
 }
 
 /// A 3D model layer's model space (centred, a largest side of 1) → comp
-/// space: AE draws a model unit as [`crate::model::UNIT_PIXELS`] pixels,
-/// placed by the layer's transform.
+/// space: AE draws a model unit as [`crate::model::UNIT_PIXELS`] pixels with
+/// the model's origin at the layer's origin, placed by the layer's transform.
 fn model_matrix(layer: &RenderLayer, model: &crate::model::Model) -> DMat4 {
     let place = layer.matrix_3d.unwrap_or_else(|| {
         let t = layer.transform;
@@ -826,8 +826,7 @@ fn model_matrix(layer: &RenderLayer, model: &crate::model::Model) -> DMat4 {
             glam::DVec4::new(t.translation.x, t.translation.y, 0.0, 1.0),
         )
     });
-    let size = crate::model::UNIT_PIXELS * f64::from(model.size);
-    place * DMat4::from_scale(glam::DVec3::splat(size))
+    place * model.layer_matrix()
 }
 
 /// Largest depth-of-field blur radius (space pixels).

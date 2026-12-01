@@ -142,6 +142,11 @@ fn probe_file(
         attrs.insert("kind".to_owned(), bae_model::Value::Enum("model".into()));
         attrs.insert("width".to_owned(), bae_model::Value::Int(1000));
         attrs.insert("height".to_owned(), bae_model::Value::Int(1000));
+        // AE gives a new layer of the model its box centre as Anchor Point
+        // (read from the file's bounds, not its meshes).
+        if let Some(a) = bae_render::model::anchor_of(path) {
+            attrs.insert("model:anchor".to_owned(), bae_model::Value::Vec3(a));
+        }
         if let Some(d) = defaults.still_duration {
             attrs.insert("duration".into(), bae_model::Value::Time(d));
         }

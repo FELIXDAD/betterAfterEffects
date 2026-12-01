@@ -363,7 +363,8 @@ impl Command for CreateLayer {
             LayerKind::PreComp | LayerKind::Footage | LayerKind::Audio => {
                 let src = p.source.as_ref().expect("checked above");
                 let (size, duration) = source_info.expect("checked above");
-                // A 3D model (AE's model layers): 3D, centred on its origin.
+                // A 3D model (AE's model layers): 3D, the model's origin at the
+                // comp centre and the Anchor Point on its box centre (AE 26).
                 let model = matches!(
                     tx.stage().prim(src).and_then(|v| query::static_value(&v, "kind")),
                     Some(Value::Enum(k)) if k == "model"
@@ -376,6 +377,14 @@ impl Command for CreateLayer {
                 };
                 if model {
                     set(tx, &path, "three_d", Value::Bool(true))?;
+                    if let Some(Value::Vec3(a)) = tx
+                        .stage()
+                        .prim(src)
+                        .and_then(|v| query::static_value(&v, "model:anchor"))
+                    {
+                        set(tx, &path, "transform:anchor_point", Value::Vec3(a))?;
+                        position = [pos[0] + a[0], pos[1] + a[1], a[2]];
+                    }
                 }
                 if let Some(d) = duration {
                     let (first, end) = if matches!(kind, LayerKind::Footage | LayerKind::Audio) {

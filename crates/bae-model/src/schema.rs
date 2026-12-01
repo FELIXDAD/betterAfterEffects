@@ -981,6 +981,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             AttrDef::new("guides", ValueType::FloatList, DefaultValue::None, false).doc(
                 "Footage and Layer viewer guides: pairs of (0 horizontal / 1 vertical, item pixels).",
             ),
+            AttrDef::new("model:anchor", ValueType::Vec3, DefaultValue::None, false).doc(
+                "3D model items: the Anchor Point AE gives a new layer of the model, the centre of its box (512 comp pixels per model unit).",
+            ),
         ],
     },
     PrimSchema {
