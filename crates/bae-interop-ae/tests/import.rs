@@ -369,3 +369,35 @@ fn tempdir() -> PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
+
+#[test]
+fn aep_files_import_directly() {
+    use std::io::Read as _;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t1.aep.gz");
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let dir = std::env::temp_dir().join(format!("bae-aep-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t1.aep");
+    std::fs::write(&file, bytes).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&file);
+    std::fs::remove_dir_all(&dir).ok();
+    // AE names the folder of an imported project after the file ("t1.aep").
+    assert_eq!(report.folder.as_str(), "/t1_aep");
+    assert_eq!(
+        r.value("/t1_aep", "name"),
+        Some(Value::String("t1.aep".into()))
+    );
+    assert_eq!(report.comps.len(), 3, "{report:#?}");
+    assert!(report.counts.keyframes >= 10, "{report:#?}");
+    // Text and shape contents are listed as not read, not guessed.
+    assert!(
+        report
+            .of(EntryKind::Export)
+            .any(|e| e.what == "ADBE Text Properties"),
+        "{report:#?}"
+    );
+}

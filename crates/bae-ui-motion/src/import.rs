@@ -405,11 +405,20 @@ fn import_into(
     create_comp: bool,
     photoshop_kind: bae_model::psd::ImportKind,
 ) {
+    // AE projects (.aep, or exported by the BAE script) come in through the
+    // AE importer, each into its own folder (AE).
+    let (projects, paths): (Vec<&PathBuf>, Vec<&PathBuf>) = paths
+        .iter()
+        .partition(|p| p.is_file() && bae_interop_ae::is_project_file(p));
+    for project in projects {
+        crate::dialogs::ae_import::import_path(cx, project);
+    }
+    let paths: Vec<PathBuf> = paths.into_iter().cloned().collect();
     if paths.is_empty() {
         return;
     }
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
-    let mut probed = probe_selected(paths, &defaults, sequence);
+    let mut probed = probe_selected(&paths, &defaults, sequence);
     if let Some(cache) = cx
         .resources
         .get::<Arc<bae_media::conform::ConformedAudio>>()
@@ -782,10 +791,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Create Composition", "创建合成"),
     ("Render Queue Complete", "渲染队列已完成"),
     ("Import File", "导入文件"),
-    (
-        "AE Project (via Export Script)...",
-        "AE 工程（经导出脚本）...",
-    ),
+    ("After Effects Project...", "After Effects 项目..."),
     ("Import Multiple Files", "导入多个文件"),
     ("File", "文件"),
     ("File...", "文件..."),

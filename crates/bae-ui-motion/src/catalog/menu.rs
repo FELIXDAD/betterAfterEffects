@@ -204,7 +204,7 @@ const FILE: &[Node] = &[
             it(9764867, "From Libraries...", "motion.file.from_libraries", "", B, Adobe),
             it(9764868, "Import Adobe Premiere Project...", "motion.file.import_adobe_premiere_project", "", B, Adobe),
             // BAE: a project exported from AE with bridges/ae/bae-export.jsx.
-            it(super::BAE_ONLY, "AE Project (via Export Script)...", "motion.file.import_ae_project", "", E, Done),
+            it(super::BAE_ONLY, "After Effects Project...", "motion.file.import_ae_project", "", E, Done),
             it(9764869, "Vanishing Point (.vpe)...", "motion.file.vanishing_point_vpe", "", B, Adobe),
             it(9764870, "Placeholder...", "motion.file.import_placeholder", "", E, Done),
             it(9764871, "Solid...", "motion.file.import_solid", "", E, Done),

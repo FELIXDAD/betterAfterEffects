@@ -718,6 +718,10 @@ fn show(v: &Value) -> String {
 }
 
 fn export_message(code: &str, unsupported: bool, message: Option<&str>) -> String {
+    // What the .aep reader could not read says so itself.
+    if code == "aep_not_read" {
+        return message.unwrap_or("not read from the .aep file").to_owned();
+    }
     let what = match code {
         "gradient_colors" => "gradient colors could not be read in AE (BAE uses its default)",
         "custom_value" => "AE does not let scripts read this value (curves, levels…)",
@@ -923,7 +927,7 @@ pub fn preview_import(
     effects: EffectLookup<'_>,
     project: &[(String, Value)],
 ) -> Result<ImportReport, crate::Error> {
-    let doc = Interchange::read(file)?;
+    let doc = crate::read_project(file)?;
     let mut stage = Stage::new();
     if !project.is_empty() {
         let mut spec = PrimSpec::def(PrimType::PROJECT);

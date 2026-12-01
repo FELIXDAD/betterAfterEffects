@@ -79,7 +79,7 @@ pub mod ids {
     /// File > Import > Solid... / Placeholder...: a new solid or placeholder item.
     pub const IMPORT_SOLID: &str = "motion.file.import_solid";
     pub const IMPORT_PLACEHOLDER: &str = "motion.file.import_placeholder";
-    /// File ▸ Import ▸ AE Project (via Export Script)… (BAE).
+    /// File ▸ Import ▸ After Effects Project… (.aep or exported, BAE).
     pub const IMPORT_AE_PROJECT: &str = "motion.file.import_ae_project";
     /// File ▸ Replace Footage ▸ Solid… / Placeholder…: a new solid or
     /// placeholder takes the selected footage item's place.
@@ -503,7 +503,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::IMPORT_FILE, "Import File"),
     (ids::IMPORT_SOLID, "Solid..."),
     (ids::IMPORT_PLACEHOLDER, "Placeholder..."),
-    (ids::IMPORT_AE_PROJECT, "AE Project (via Export Script)..."),
+    (ids::IMPORT_AE_PROJECT, "After Effects Project..."),
     (ids::REPLACE_WITH_SOLID, "Replace Footage: Solid..."),
     (
         ids::REPLACE_WITH_PLACEHOLDER,

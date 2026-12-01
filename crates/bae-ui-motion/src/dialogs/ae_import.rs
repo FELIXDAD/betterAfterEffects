@@ -1,9 +1,12 @@
-//! File ▸ Import ▸ AE Project (via Export Script)…: a project After Effects
-//! exported with `bridges/ae/bae-export.jsx`. The `ae.import` command does
+//! File ▸ Import ▸ After Effects Project…: an `.aep`, read directly, or a
+//! project After Effects exported with `bridges/ae/bae-export.jsx` (which
+//! brings over more). File ▸ Import ▸ File… and dropped files route both here
+//! too, as AE imports a project dropped on it. The `ae.import` command does
 //! the import (one undo step); the report of what did not come over is
 //! worked out from the same file on a background thread and shown when it is
 //! ready, so the UI never waits for it.
 
+use std::path::Path;
 use std::sync::mpsc;
 
 use bae_interop_ae::{EntryKind, ImportReport};
@@ -18,23 +21,37 @@ use super::Dialog;
 /// The report being worked out (kept with the app's dialogs).
 pub(crate) type Pending = mpsc::Receiver<Result<ImportReport, String>>;
 
-/// Asks for the interchange file and imports it.
+/// Asks for the project and imports it.
 pub(crate) fn import(cx: &mut PanelContext<'_>) {
     let request = OpenRequest {
         title: tr("Import AE Project").to_owned(),
-        filters: vec![(
-            tr("BAE Interchange File").to_owned(),
-            vec![bae_interop_ae::EXTENSION.to_owned()],
-        )],
+        filters: vec![
+            (
+                tr("After Effects Project").to_owned(),
+                vec![
+                    bae_interop_ae::AEP_EXTENSION.to_owned(),
+                    bae_interop_ae::EXTENSION.to_owned(),
+                ],
+            ),
+            (
+                tr("BAE Interchange File").to_owned(),
+                vec![bae_interop_ae::EXTENSION.to_owned()],
+            ),
+        ],
         multiple: false,
         folders: false,
     };
-    let Some(file) = SharedFilePicker::open(cx.resources, &request)
+    if let Some(file) = SharedFilePicker::open(cx.resources, &request)
         .into_iter()
         .next()
-    else {
-        return;
-    };
+    {
+        import_path(cx, &file);
+    }
+}
+
+/// Imports the AE project at `file` (see [`bae_interop_ae::is_project_file`]).
+pub(crate) fn import_path(cx: &mut PanelContext<'_>, file: &Path) {
+    let file = file.to_owned();
     // Footage paths are also written relative to the saved project.
     let project_dir = cx
         .resources
@@ -117,7 +134,7 @@ fn section(kind: EntryKind) -> &'static str {
         EntryKind::Footage => "Footage not found",
         EntryKind::Effect => "Effects BAE does not have (kept as placeholders)",
         EntryKind::Property => "Properties and values",
-        EntryKind::Export => "Not exported by After Effects",
+        EntryKind::Export => "Not brought over from After Effects",
         EntryKind::Setting => "Project settings not applied",
     }
 }
@@ -203,6 +220,17 @@ pub(super) fn ui(ctx: &egui::Context, report: &ImportReport) -> bool {
 pub(crate) const ZH: &[(&str, &str)] = &[
     ("Import AE Project", "导入 AE 工程"),
     ("BAE Interchange File", "BAE 交换文件"),
+    ("After Effects Project", "After Effects 项目"),
+    (
+        "not read from .aep files yet: export the project with the BAE script to bring it over",
+        "暂时不能从 .aep 文件读取：用 BAE 导出脚本导出项目即可带过来",
+    ),
+    ("a blend mode BAE does not know", "BAE 不认识的混合模式"),
+    (
+        "keyframes stored in a way BAE cannot read yet",
+        "关键帧的存储方式 BAE 暂时读不了",
+    ),
+    ("footage whose source could not be read", "读不出来源的素材"),
     ("Footage not found", "找不到的素材"),
     (
         "Effects BAE does not have (kept as placeholders)",
@@ -210,8 +238,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Properties and values", "属性和值"),
     (
-        "Not exported by After Effects",
-        "After Effects 没有导出的内容",
+        "Not brought over from After Effects",
+        "没有从 After Effects 带过来的内容",
     ),
     ("Project settings not applied", "没有应用的工程设置"),
     (

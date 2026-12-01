@@ -735,6 +735,7 @@ version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-model",
+ "flate2",
  "schemars",
  "serde",
  "serde_json",
