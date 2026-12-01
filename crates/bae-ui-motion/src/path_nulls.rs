@@ -125,7 +125,12 @@ pub(crate) fn selected_points(stage: &Stage, s: &Session) -> Vec<(PrimPath, Stri
             };
             use bae_motion::point_nulls::{PointKind, point_kind};
             let point = match point_kind(stage, p, a) {
-                // Effect parameters that are points.
+                // Effect parameters that are points (a pin's Position is one).
+                Some(PointKind::Effect)
+                    if stage.prim(p).is_some_and(|v| v.is_a(&PrimType::PUPPET_PIN)) =>
+                {
+                    true
+                }
                 Some(PointKind::Effect) => query::attr_spec(stage, p, a).is_some_and(|spec| {
                     matches!(spec.value, Some(bae_model::Value::Vec2(_)))
                         || spec
@@ -184,7 +189,18 @@ pub(crate) fn positional(cx: &mut PanelContext<'_>) {
                 None => continue,
             }
         };
-        let world = l.world_matrix.transform_point3(local);
+        // A generic point (a text animator's) puts the null at its value.
+        let generic = bae_motion::point_nulls::point_kind(cx.stage, &path, &attr)
+            == Some(bae_motion::point_nulls::PointKind::Generic);
+        let world = if generic {
+            match crate::common::current_value(&mut eval, cx.stage, &path, &attr, now) {
+                Some(bae_model::Value::Vec3(v)) => bae_anim::glam::DVec3::from(v),
+                Some(bae_model::Value::Vec2([x, y])) => bae_anim::glam::DVec3::new(x, y, 0.0),
+                _ => continue,
+            }
+        } else {
+            l.world_matrix.transform_point3(local)
+        };
         let three_d = crate::common::is_3d(cx.stage, &layer);
         let group = if path == layer {
             tr("Transform").to_owned()

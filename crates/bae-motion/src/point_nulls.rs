@@ -60,8 +60,12 @@ pub struct NullControllersOutput {
 pub enum PointKind {
     /// The layer's Position.
     Transform,
-    /// An effect's point parameter.
+    /// An effect's point parameter, or a Puppet pin's Position (both in
+    /// layer pixels).
     Effect,
+    /// A text animator's Position or Anchor Point: AE's generic point, whose
+    /// value is the null's position as it is (no layer space).
+    Generic,
     /// A shape layer point: a group's Position, a rectangle / ellipse / star
     /// Position, a gradient's Start / End Point. `groups`: the shape groups
     /// it sits in, outermost first.
@@ -78,6 +82,13 @@ pub fn point_kind(stage: &bae_model::Stage, path: &PrimPath, attr: &str) -> Opti
     let ty = stage.prim(path)?.prim_type()?.clone();
     if ty == PrimType::EFFECT {
         return attr.starts_with("param:").then_some(PointKind::Effect);
+    }
+    if ty == PrimType::PUPPET_PIN {
+        return (attr == "position").then_some(PointKind::Effect);
+    }
+    if ty == PrimType::TEXT_ANIMATOR {
+        return matches!(attr, "animator:position" | "animator:anchor_point")
+            .then_some(PointKind::Generic);
     }
     let shape_point = match ty.as_str() {
         "ShapeGroup" => attr == "transform:position",
@@ -167,6 +178,9 @@ pub fn link_expression(stage: &bae_model::Stage, kind: &PointKind, control: &str
         PointKind::Transform => format!(
             "var n = effect({control})(1);\nvar p = n.toWorld(n.anchorPoint);\nhasParent ? parent.fromWorld(p) : p"
         ),
+        PointKind::Generic => {
+            format!("var n = effect({control})(1);\nn.toWorld(n.anchorPoint)")
+        }
         PointKind::Effect => format!(
             "var n = effect({control})(1);\nvar p = fromComp(n.toComp(n.anchorPoint));\n[p[0], p[1]]"
         ),

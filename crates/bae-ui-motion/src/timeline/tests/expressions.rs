@@ -779,3 +779,117 @@ fn null_controllers_follow_shape_points_through_their_groups() {
     );
     assert!(close(rect_at(&h), [12.0, 0.0]), "{:?}", rect_at(&h));
 }
+
+/// A Puppet pin's Position takes a null controller too (AE's script does
+/// Puppet pins): the pin follows the null in layer pixels.
+#[test]
+fn null_controllers_drive_puppet_pins() {
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    let solid = h.layer.clone();
+    let out = h.run(
+        "puppet.add_pin",
+        json!({"layer": solid, "pin_type": "position", "at": [50.0, 40.0], "time": 0}),
+    );
+    let pin = {
+        let mut stack = vec![solid.clone()];
+        let mut found = None;
+        while let Some(p) = stack.pop() {
+            if h.stage
+                .prim(&p)
+                .is_some_and(|v| v.is_a(&bae_model::PrimType::PUPPET_PIN))
+            {
+                found = Some(p);
+                break;
+            }
+            stack.extend(h.stage.children(&p));
+        }
+        found.unwrap_or_else(|| panic!("no pin: {out}"))
+    };
+    let mut tl = h.bars();
+    h.session().lock().selected_props = vec![(pin.clone(), "position".to_owned())];
+    let r = h.action(&mut tl, Invocation::new(crate::path_nulls::POSITIONAL));
+    assert_eq!(r.invocations.len(), 1, "a pin is a positional point");
+    h.apply(&r);
+    let controller = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    let pin_at = |h: &H| {
+        let mut eval = bae_anim::Evaluator::new();
+        crate::common::current_value(&mut eval, &h.stage, &pin, "position", Time::ZERO)
+    };
+    let before = pin_at(&h);
+    assert_eq!(before, Some(Value::Vec2([50.0, 40.0])), "stays put");
+    let c = bae_anim::evaluate_comp(&h.stage, &h.comp, Time::ZERO).unwrap();
+    let n = c.layer(&controller).unwrap().transform.position;
+    h.run(
+        "attr.set",
+        json!({"path": controller, "attr": POS,
+               "value": {"type": "vec3", "value": [n.x + 5.0, n.y, 0.0]}}),
+    );
+    assert_eq!(pin_at(&h), Some(Value::Vec2([55.0, 40.0])));
+}
+
+/// A text animator's Position is AE's generic point: the null starts at its
+/// value and the property takes the null's position.
+#[test]
+fn null_controllers_drive_text_animator_points() {
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    let comp = h.comp.clone();
+    let text = path(
+        &h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "text", "text": "Hi"}),
+        )["path"],
+    );
+    h.run(
+        "text.animate",
+        json!({"layers": [text], "property": "position"}),
+    );
+    let animator = bae_motion::text_animators::animators_of(&h.stage, &text)[0].clone();
+    h.run(
+        "attr.set",
+        json!({"path": animator, "attr": "animator:position",
+               "value": {"type": "vec3", "value": [7.0, 3.0, 0.0]}}),
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_props = vec![(animator.clone(), "animator:position".to_owned())];
+    let r = h.action(&mut tl, Invocation::new(crate::path_nulls::POSITIONAL));
+    assert_eq!(r.invocations.len(), 1);
+    h.apply(&r);
+    let controller = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    let name = query::display_name_of(&h.stage, &controller);
+    assert!(name.ends_with("> Position"), "{name}");
+    let value = |h: &H| {
+        let mut eval = bae_anim::Evaluator::new();
+        crate::common::current_value(
+            &mut eval,
+            &h.stage,
+            &animator,
+            "animator:position",
+            Time::ZERO,
+        )
+    };
+    let near = |v: Option<Value>, want: [f64; 2]| match v {
+        Some(Value::Vec3([x, y, _])) => (x - want[0]).abs() < 1e-6 && (y - want[1]).abs() < 1e-6,
+        _ => false,
+    };
+    assert!(near(value(&h), [7.0, 3.0]), "{:?}", value(&h));
+    h.run(
+        "attr.set",
+        json!({"path": controller, "attr": POS,
+               "value": {"type": "vec3", "value": [20.0, 10.0, 0.0]}}),
+    );
+    assert!(near(value(&h), [20.0, 10.0]), "{:?}", value(&h));
+}
