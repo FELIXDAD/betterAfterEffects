@@ -676,6 +676,19 @@ pub struct ModelRef {
     pub file: Option<PathBuf>,
 }
 
+/// Provider ID of vector footage: Illustrator and PDF files imported as
+/// footage (their first artboard, drawn as vectors at any scale).
+pub const VECTOR_FOOTAGE_PROVIDER: &str = "bae.vector-footage";
+
+/// What [`VECTOR_FOOTAGE_PROVIDER`] draws (`CustomContent::data`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct VectorFootageRef {
+    /// The `Asset` prim.
+    pub asset: PrimPath,
+    /// The resolved file (`None` when missing; draws nothing).
+    pub file: Option<PathBuf>,
+}
+
 impl LayerContent {
     /// Size of the content in layer pixels, when known without decoding.
     pub fn known_size(&self) -> Option<[u32; 2]> {

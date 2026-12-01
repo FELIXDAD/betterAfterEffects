@@ -836,6 +836,35 @@ impl AnimEvaluator {
                         }),
                     proxy_of: None,
                 }),
+                // Illustrator / PDF footage: vectors drawn by its provider.
+                "vector" => {
+                    let file = match stage.prim(asset).map(|view| self.assets.file(&view)) {
+                        Some(Ok(file)) => file,
+                        Some(Err(message)) => {
+                            self.warn(format!("{}: {message}", l.path));
+                            None
+                        }
+                        None => None,
+                    };
+                    let mut h = FxHasher::default();
+                    crate::input::VECTOR_FOOTAGE_PROVIDER.hash(&mut h);
+                    file.hash(&mut h);
+                    stage
+                        .prim(asset)
+                        .map_or(0, |v| bae_model::asset::file_revision(&v))
+                        .hash(&mut h);
+                    LayerContent::Custom(CustomContent {
+                        provider: crate::input::VECTOR_FOOTAGE_PROVIDER.to_owned(),
+                        prim: l.path.clone(),
+                        size: (info.width > 0 && info.height > 0)
+                            .then_some([info.width, info.height]),
+                        hash: h.finish(),
+                        data: Arc::new(crate::input::VectorFootageRef {
+                            asset: asset.clone(),
+                            file,
+                        }),
+                    })
+                }
                 "model" => LayerContent::Model(crate::input::ModelRef {
                     asset: asset.clone(),
                     file: match stage.prim(asset).map(|view| self.assets.file(&view)) {

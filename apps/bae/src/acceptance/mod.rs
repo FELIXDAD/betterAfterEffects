@@ -129,6 +129,10 @@ pub(crate) fn build_app() -> App {
         bae_text::TEXT_PROVIDER,
         bae_text::render::TextProvider::shared(),
     );
+    let _ = builder.register_arc::<dyn bae_render::SourceProvider>(
+        bae_render::VECTOR_FOOTAGE_PROVIDER,
+        Arc::new(bae_interop_ai::render::VectorFootageProvider::new()),
+    );
     builder.build()
 }
 

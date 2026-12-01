@@ -69,10 +69,6 @@ pub struct OutlinesOutput {
 /// What one text layer looks like at the time of the conversion.
 struct Drawn {
     layer: PrimPath,
-    comp: PrimPath,
-    /// Index in the comp's layer stack (0 = top).
-    index: usize,
-    name: String,
     /// The characters' ink, text order.
     chars: Vec<CharOutline>,
     /// The characters' text, per entry of `chars`.
@@ -127,15 +123,8 @@ fn drawn_layers(stage: &Stage, p: &OutlinesParams) -> Result<Vec<Drawn>, Command
         let world = Affine::new([
             m.x_axis.x, m.x_axis.y, m.y_axis.x, m.y_axis.y, m.w_axis.x, m.w_axis.y,
         ]);
-        let index = query::comp_layers(stage, &comp)
-            .iter()
-            .position(|l| l == layer)
-            .unwrap_or(0);
         out.push(Drawn {
             layer: layer.clone(),
-            comp,
-            index,
-            name: query::display_name_of(stage, layer),
             chars,
             texts,
             world,
@@ -324,20 +313,29 @@ fn copy_folder(
     restore(tx, &target, tree)
 }
 
+/// A new layer of `kind` named "<name> Outlines" directly above `source`,
+/// with its in, out and start time.
 fn new_layer(
     tx: &mut Transaction<'_>,
-    d: &Drawn,
+    source: &PrimPath,
     kind: LayerKind,
     label: Option<i64>,
 ) -> Result<PrimPath, CommandError> {
+    let comp = query::owning_comp(tx.stage(), source)
+        .ok_or_else(|| fail(format!("{source} is not in a composition")))?;
+    let index = query::comp_layers(tx.stage(), &comp)
+        .iter()
+        .position(|l| l == source)
+        .unwrap_or(0);
+    let name = query::display_name_of(tx.stage(), source);
     let out = CreateLayer.run(
         tx,
         CreateLayerParams {
-            comp: d.comp.clone(),
+            comp,
             kind,
-            name: Some(crate::names::outlines_name(&d.name)),
+            name: Some(crate::names::outlines_name(&name)),
             source: None,
-            index: Some(d.index),
+            index: Some(index),
             color: (kind == LayerKind::Solid).then_some([1.0; 4]),
             size: None,
             solids_folder_name: None,
@@ -358,14 +356,36 @@ fn new_layer(
         },
     )?;
     let layer = out.path;
-    copy_attrs(tx, &d.layer, &layer, |a| {
+    copy_attrs(tx, source, &layer, |a| {
         matches!(a, "start_time" | "in_point" | "out_point" | "stretch")
     })?;
     Ok(layer)
 }
 
+/// The shape layer Create Shapes from Text / Vector Layer makes from
+/// `source`: above it, with its timing, parent, 3D switch, transform
+/// (keyframes and expressions), masks and effects; contents empty.
+pub(crate) fn outlines_shape_layer(
+    tx: &mut Transaction<'_>,
+    source: &PrimPath,
+    label: Option<i64>,
+) -> Result<PrimPath, CommandError> {
+    let layer = new_layer(tx, source, LayerKind::Shape, label)?;
+    copy_attrs(tx, source, &layer, |a| {
+        a.starts_with("transform:") || matches!(a, "parent" | "three_d")
+    })?;
+    for folder in [
+        "masks",
+        crate::effect::EFFECTS_FOLDER,
+        bae_model::layer_styles::PRIM,
+    ] {
+        copy_folder(tx, source, &layer, folder)?;
+    }
+    Ok(layer)
+}
+
 /// Turns the text layer's Video switch off (AE does, the outlines replace it).
-fn hide(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<(), CommandError> {
+pub(crate) fn hide(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<(), CommandError> {
     set(tx, layer, "enabled", Value::Bool(false))
 }
 
@@ -388,17 +408,7 @@ impl Command for CreateShapesFromText {
         let drawn = drawn_layers(tx.stage(), &p)?;
         let mut layers = Vec::new();
         for d in drawn.iter().filter(|d| !d.chars.is_empty()) {
-            let layer = new_layer(tx, d, LayerKind::Shape, p.label)?;
-            copy_attrs(tx, &d.layer, &layer, |a| {
-                a.starts_with("transform:") || matches!(a, "parent" | "three_d")
-            })?;
-            for folder in [
-                "masks",
-                crate::effect::EFFECTS_FOLDER,
-                bae_model::layer_styles::PRIM,
-            ] {
-                copy_folder(tx, &d.layer, &layer, folder)?;
-            }
+            let layer = outlines_shape_layer(tx, &d.layer, p.label)?;
             let mut names = Vec::new();
             let groups = d
                 .chars
@@ -441,7 +451,7 @@ impl Command for CreateMasksFromText {
         let drawn = drawn_layers(tx.stage(), &p)?;
         let mut layers = Vec::new();
         for d in drawn.iter().filter(|d| !d.chars.is_empty()) {
-            let layer = new_layer(tx, d, LayerKind::Solid, p.label)?;
+            let layer = new_layer(tx, &d.layer, LayerKind::Solid, p.label)?;
             let mut names = Vec::new();
             let mut masks = Vec::new();
             for (c, text) in d.chars.iter().zip(&d.texts) {

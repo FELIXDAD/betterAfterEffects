@@ -546,6 +546,7 @@ dependencies = [
  "bae-app",
  "bae-effects",
  "bae-gpu",
+ "bae-interop-ai",
  "bae-media",
  "bae-model",
  "bae-motion",
@@ -748,14 +749,19 @@ name = "bae-interop-ai"
 version = "0.1.0"
 dependencies = [
  "bae-anim",
+ "bae-interop-ai",
  "bae-model",
+ "bae-render",
  "bae-vector",
  "flate2",
  "kurbo",
+ "parking_lot",
+ "rustc-hash 2.1.3",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
@@ -830,6 +836,7 @@ dependencies = [
  "bae-anim",
  "bae-app",
  "bae-interop-ae",
+ "bae-interop-ai",
  "bae-interop-psd",
  "bae-model",
  "bae-text",
@@ -838,6 +845,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -1035,6 +1043,7 @@ dependencies = [
  "bae-effects",
  "bae-gpu",
  "bae-interop-ae",
+ "bae-interop-ai",
  "bae-interop-psd",
  "bae-media",
  "bae-model",

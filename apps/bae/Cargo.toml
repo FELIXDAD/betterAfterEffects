@@ -33,6 +33,8 @@ bae-render = { workspace = true, features = ["media"] }
 bae-vector = { workspace = true, features = ["render"] }
 bae-ui-motion.workspace = true
 bae-text = { workspace = true, features = ["render"] }
+# Illustrator / PDF footage drawn as vectors.
+bae-interop-ai = { workspace = true, features = ["render"] }
 egui.workspace = true
 egui-wgpu.workspace = true
 # accesskit: VoiceOver / Narrator / UI Automation see the labelled widgets (issue #116).

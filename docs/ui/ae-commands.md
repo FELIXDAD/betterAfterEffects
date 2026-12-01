@@ -401,7 +401,7 @@
 | Create ▸ Convert to Editable Text | 23068673 | `motion.layer.convert_to_editable_text` |  |  |  | B | ✅ |
 | Create ▸ Create Shapes from Text | 23068674 | `motion.layer.create_shapes_from_text` |  |  |  | A | ✅ |
 | Create ▸ Create Masks from Text | 23068675 | `motion.layer.create_masks_from_text` |  |  |  | A | ✅ |
-| Create ▸ Create Shapes from Vector Layer | 23068676 | `motion.layer.create_shapes_from_vector_layer` |  |  |  | A | ⏸ |
+| Create ▸ Create Shapes from Vector Layer | 23068676 | `motion.layer.create_shapes_from_vector_layer` |  |  |  | A | ✅ |
 | Create ▸ Create Keyframes from Data | 23068677 | `motion.anim.create_keyframes_from_data` |  |  |  | B | ⏸ |
 | Create ▸ Null Controllers for Positional Points | 23068678 | `motion.anim.null_controllers_for_positional_points` |  |  |  | B | ✅ |
 | Create ▸ Null Controllers for Path Points | 23068679 | `motion.anim.null_controllers_for_path_points` |  |  |  | B | ✅ |

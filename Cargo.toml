@@ -64,6 +64,7 @@ bae-app = { path = "crates/bae-app" }
 bae-platform = { path = "crates/bae-platform" }
 bae-prefs = { path = "crates/bae-prefs" }
 bae-gpu = { path = "crates/bae-gpu" }
+bae-interop-ai = { path = "crates/bae-interop-ai" }
 bae-model = { path = "crates/bae-model" }
 bae-anim = { path = "crates/bae-anim" }
 bae-agent = { path = "crates/bae-agent" }

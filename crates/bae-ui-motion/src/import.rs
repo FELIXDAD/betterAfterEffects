@@ -68,6 +68,12 @@ fn is_photoshop(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("psd") || e.eq_ignore_ascii_case("psb"))
 }
 
+/// Illustrator and PDF files, imported as vector footage.
+fn is_vector(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ai") || e.eq_ignore_ascii_case("pdf"))
+}
+
 fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -147,6 +153,41 @@ fn probe_file(
         if let Some(a) = bae_render::model::anchor_of(path) {
             attrs.insert("model:anchor".to_owned(), bae_model::Value::Vec3(a));
         }
+        if let Some(d) = defaults.still_duration {
+            attrs.insert("duration".into(), bae_model::Value::Time(d));
+        }
+        if let Some([still, _, _]) = defaults.labels {
+            attrs.insert("label".into(), bae_model::Value::Int(still));
+        }
+        out.files.push(ImportFile {
+            path: path.to_string_lossy().into_owned(),
+            name: Some(file_name(path)),
+            attrs,
+            folder: folder.map(str::to_owned),
+        });
+        return;
+    }
+    // Illustrator and PDF files: vector footage of their first artboard
+    // (AE's Import As Footage), drawn as vectors.
+    if is_vector(path) {
+        if !seen.insert(path.to_path_buf()) {
+            return;
+        }
+        let size = bae_interop_ai::read_document(path)
+            .ok()
+            .and_then(|doc| doc.artboards.first().map(|a| a.size));
+        let Some([w, h]) = size else {
+            out.failed.push(file_name(path));
+            return;
+        };
+        let mut attrs = std::collections::BTreeMap::new();
+        attrs.insert("kind".to_owned(), bae_model::Value::Enum("vector".into()));
+        // AE rounds the artboard up to whole pixels.
+        let px = |v: f64| bae_model::Value::Int(v.ceil().clamp(1.0, 30_000.0) as i64);
+        attrs.insert("width".to_owned(), px(w));
+        attrs.insert("height".to_owned(), px(h));
+        attrs.insert("has_video".to_owned(), bae_model::Value::Bool(true));
+        attrs.insert("has_audio".to_owned(), bae_model::Value::Bool(false));
         if let Some(d) = defaults.still_duration {
             attrs.insert("duration".into(), bae_model::Value::Time(d));
         }

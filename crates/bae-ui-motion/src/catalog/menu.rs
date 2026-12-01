@@ -816,7 +816,7 @@ const LAYER: &[Node] = &[
             it(23068673, "Convert to Editable Text", "motion.layer.convert_to_editable_text", "", B, Done),
             it(23068674, "Create Shapes from Text", "motion.layer.create_shapes_from_text", "", A, Done),
             it(23068675, "Create Masks from Text", "motion.layer.create_masks_from_text", "", A, Done),
-            it(23068676, "Create Shapes from Vector Layer", "motion.layer.create_shapes_from_vector_layer", "", A, Later),
+            it(23068676, "Create Shapes from Vector Layer", "motion.layer.create_shapes_from_vector_layer", "", A, Done),
             it(23068677, "Create Keyframes from Data", "motion.anim.create_keyframes_from_data", "", B, Later),
             it(23068678, "Null Controllers for Positional Points", "motion.anim.null_controllers_for_positional_points", "", B, Done),
             it(23068679, "Null Controllers for Path Points", "motion.anim.null_controllers_for_path_points", "", B, Done),

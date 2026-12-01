@@ -87,7 +87,7 @@ pub use graph::EffectFrame;
 pub use graph::{RenderGraph, SourceResolver};
 pub use input::{
     CustomContent, Dependency, FootageRef, FrameBlend, LayerContent, ModelRef, RenderComp,
-    RenderEffect, RenderLayer, RenderMask, TrackMatte,
+    RenderEffect, RenderLayer, RenderMask, TrackMatte, VECTOR_FOOTAGE_PROVIDER, VectorFootageRef,
 };
 pub use light::{Light, LightKind, Material};
 pub use module::RenderModule;
