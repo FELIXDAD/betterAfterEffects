@@ -817,6 +817,7 @@ dependencies = [
  "bae-app",
  "bae-interop-psd",
  "bae-model",
+ "bae-text",
  "bae-vector",
  "bae-vision",
  "schemars",

@@ -72,6 +72,7 @@ pub mod scripts;
 mod scriptui;
 pub mod session;
 mod source_view_menu;
+mod text_outlines;
 mod timeline;
 pub mod tools;
 mod tracker;
@@ -162,6 +163,7 @@ impl AppModule for MotionUiModule {
         // The Character panel's font list, scanned before it is first opened.
         ae_panels::character::prewarm();
         effects::register_i18n();
+        bae_ui::i18n::register(text_outlines::ZH);
         layer_styles::register_i18n();
         if app.resource::<SharedSession>().is_none() {
             app.insert_resource(SharedSession::default());
@@ -239,6 +241,10 @@ impl AppModule for MotionUiModule {
         let _ = app.register_arc::<dyn ActionHandler>(
             "bae-ui-motion.layer-styles",
             std::sync::Arc::new(layer_styles::Actions),
+        );
+        let _ = app.register_arc::<dyn ActionHandler>(
+            "bae-ui-motion.text-outlines",
+            std::sync::Arc::new(text_outlines::Actions),
         );
         let effect_actions: std::sync::Arc<dyn ActionHandler> =
             std::sync::Arc::new(effects::EffectActions);

@@ -1,0 +1,182 @@
+//! Glyph outlines as kurbo paths in layer space: what the CPU renderer fills,
+//! what Advanced 3D extrudes and what Layer ▸ Create ▸ Create Shapes / Masks
+//! from Text turn into shape paths and masks (AE-TXT-077/078). No GPU needed.
+
+use std::ops::Range;
+
+use bae_anim::EvaluatedLayer;
+use kurbo::{Affine, BezPath, Diagonal2, Join};
+
+use crate::fonts::FontSystem;
+use crate::layout::{GlyphRun, TextLayout, TextPaint};
+
+/// Layer-space outlines of a run's glyphs (`None` for glyphs without one),
+/// with faux italic shear and faux bold expansion applied; animator transforms
+/// are not (they are per character, see [`char_outlines`]).
+pub fn glyph_outlines(run: &GlyphRun) -> Vec<Option<BezPath>> {
+    use skrifa::MetadataProvider;
+    use skrifa::instance::{LocationRef, NormalizedCoord as Coord, Size};
+    use skrifa::outline::DrawSettings;
+
+    let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index) else {
+        return vec![None; run.glyphs.len()];
+    };
+    let coords: Vec<Coord> = run
+        .normalized_coords
+        .iter()
+        .map(|b| Coord::from_bits(*b))
+        .collect();
+    let outlines = font.outline_glyphs();
+    let skew = f64::from(run.skew_degrees).to_radians().tan();
+    // Font outlines are y up; layer space is y down. Shear leans right.
+    let shape = Affine::new([1.0, 0.0, -skew, 1.0, 0.0, 0.0]) * Affine::FLIP_Y;
+    run.glyphs
+        .iter()
+        .map(|g| {
+            let outline = outlines.get(skrifa::GlyphId::new(g.id))?;
+            let mut pen = KurboPen(BezPath::new());
+            outline
+                .draw(
+                    DrawSettings::unhinted(Size::new(run.font_size), LocationRef::new(&coords)),
+                    &mut pen,
+                )
+                .ok()?;
+            if pen.0.is_empty() {
+                return None;
+            }
+            let mut path = shape * pen.0;
+            if run.embolden > 0.0 {
+                let e = f64::from(run.embolden);
+                path = kurbo::expand_path(&path, Diagonal2::new(e, e), Join::Miter, 4.0, 0.01);
+            }
+            Some(Affine::translate((f64::from(g.x), f64::from(g.y))) * run.basis * path)
+        })
+        .collect()
+}
+
+/// Collects a skrifa outline into a kurbo path.
+struct KurboPen(BezPath);
+
+impl skrifa::outline::OutlinePen for KurboPen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.move_to((f64::from(x), f64::from(y)));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.line_to((f64::from(x), f64::from(y)));
+    }
+
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        self.0.quad_to(
+            (f64::from(cx0), f64::from(cy0)),
+            (f64::from(x), f64::from(y)),
+        );
+    }
+
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        self.0.curve_to(
+            (f64::from(cx0), f64::from(cy0)),
+            (f64::from(cx1), f64::from(cy1)),
+            (f64::from(x), f64::from(y)),
+        );
+    }
+
+    fn close(&mut self) {
+        self.0.close_path();
+    }
+}
+
+/// The ink of one character (AE-TXT-012 "character"), as Create Shapes from
+/// Text turns it into a shape group.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CharOutline {
+    /// Index into [`TextLayout::chars`].
+    pub char_index: usize,
+    /// Char indices (Unicode scalar values) into `TextDocument.text`.
+    pub source: Range<usize>,
+    /// Every contour of the character's glyphs in layer pixels, one sub-path
+    /// per contour in font order, animator transforms applied.
+    pub path: BezPath,
+    /// Fill and stroke as drawn at this time (animator colours included).
+    pub paint: TextPaint,
+}
+
+/// The drawn characters of `layout` in text order, each with its contours;
+/// characters without ink (spaces, line breaks, empty glyphs) are left out.
+pub fn char_outlines(layout: &TextLayout) -> Vec<CharOutline> {
+    let mut out: Vec<CharOutline> = Vec::new();
+    for run in &layout.runs {
+        for (g, path) in run.glyphs.iter().zip(glyph_outlines(run)) {
+            let Some(path) = path else {
+                continue;
+            };
+            let Some(c) = layout.chars.get(g.char_index) else {
+                continue;
+            };
+            let style = layout.styles.get(g.char_index);
+            let path = style.map_or(Affine::IDENTITY, |s| s.transform) * path;
+            match out.iter_mut().find(|o| o.char_index == g.char_index) {
+                Some(o) => o.path.extend(path),
+                None => out.push(CharOutline {
+                    char_index: g.char_index,
+                    source: c.source.clone(),
+                    path,
+                    paint: style.map_or(c.paint, |s| s.paint),
+                }),
+            }
+        }
+    }
+    out.sort_by_key(|o| (o.source.start, o.char_index));
+    out
+}
+
+/// The layout of an evaluated text layer as it is drawn at that time: Source
+/// Text, animators and Path Options (an empty layout for other layers).
+pub fn layout_layer(fonts: &mut FontSystem, layer: &EvaluatedLayer) -> TextLayout {
+    let Some(doc) = &layer.text else {
+        return TextLayout::empty(TextPaint {
+            fill: None,
+            stroke: None,
+            stroke_over_fill: false,
+        });
+    };
+    let mut layout = crate::animator::layout_animated(fonts, doc, &layer.text_animators);
+    // Text on a path (AE: Path Options with a mask chosen).
+    if let Some(options) = &layer.text_path
+        && let Some(mask) = layer.masks.iter().find(|m| m.path == options.mask)
+    {
+        crate::path::place_on_path(
+            &mut layout,
+            &mask.shape,
+            options,
+            &doc.paragraph.justification,
+        );
+    }
+    layout
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "io i": one group per inked character in text order; the space has
+    /// none; "i" and "o" have two contours each.
+    #[test]
+    fn characters_keep_their_contours_in_text_order() {
+        let mut fonts = FontSystem::new();
+        let doc = bae_model::TextDocument::new("io i", "ArialMT", 100.0);
+        let layout = crate::layout_text(&mut fonts, &doc);
+        if layout.runs.is_empty() {
+            return; // no font here
+        }
+        let chars = char_outlines(&layout);
+        let sources: Vec<_> = chars.iter().map(|c| c.source.clone()).collect();
+        assert_eq!(sources, vec![0..1, 1..2, 3..4]);
+        for c in &chars {
+            assert_eq!(bae_vector::path::subpath_count(&c.path), 2, "{c:?}");
+        }
+        // The second "i" sits further right than the first.
+        let x = |c: &CharOutline| kurbo::Shape::bounding_box(&c.path).x0;
+        assert!(x(&chars[2]) > x(&chars[1]) && x(&chars[1]) > x(&chars[0]));
+    }
+}

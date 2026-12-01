@@ -490,6 +490,13 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 !actions::rig_targets(cx.stage, &session, id).is_empty()
             })
         }
+        crate::text_outlines::CREATE_SHAPES
+        | crate::text_outlines::CREATE_MASKS
+        | crate::text_outlines::PER_CHAR_3D => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::text_outlines::selected_texts(cx.stage, &s.selected_layers).is_empty()
+        }),
         crate::effects::LAST_EFFECT => spec.enabled_when(crate::effects::last_effect_enabled),
         crate::effects::REMOVE_ALL => spec.enabled_when(crate::effects::remove_all_enabled),
         actions::ids::LAYER_SWITCH => {

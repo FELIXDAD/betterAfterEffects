@@ -810,8 +810,8 @@ const LAYER: &[Node] = &[
         "Create",
         &[
             it(23068673, "Convert to Editable Text", "motion.layer.convert_to_editable_text", "", B, Later),
-            it(23068674, "Create Shapes from Text", "motion.layer.create_shapes_from_text", "", A, Later),
-            it(23068675, "Create Masks from Text", "motion.layer.create_masks_from_text", "", A, Later),
+            it(23068674, "Create Shapes from Text", "motion.layer.create_shapes_from_text", "", A, Done),
+            it(23068675, "Create Masks from Text", "motion.layer.create_masks_from_text", "", A, Done),
             it(23068676, "Create Shapes from Vector Layer", "motion.layer.create_shapes_from_vector_layer", "", A, Later),
             it(23068677, "Create Keyframes from Data", "motion.anim.create_keyframes_from_data", "", B, Later),
             it(23068678, "Null Controllers for Positional Points", "motion.anim.null_controllers_for_positional_points", "", B, Later),
@@ -905,7 +905,7 @@ const ANIMATION: &[Node] = &[
     sub(
         "Animate Text",
         &[
-            it(1179649, "Enable Per-character 3D", "motion.anim.enable_per_character_3d", "", A, Later),
+            it(1179649, "Enable Per-character 3D", "motion.anim.enable_per_character_3d", "", A, Done),
             SEP,
             it(1179651, "Anchor Point", "motion.anim.animate_text", r#"{"property":"anchor_point"}"#, A, Later),
             it(1179652, "Position", "motion.anim.animate_text", r#"{"property":"position"}"#, A, Done),

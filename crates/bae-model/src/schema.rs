@@ -308,6 +308,9 @@ const LAYER: &[AttrDef] = &[
         true,
     )
     .kinds(&["text"]),
+    boolean("text:per_char_3d", false)
+        .kinds(&["text"])
+        .doc("Per-character 3D (AE threeDPerChar): each character is its own 3D plane."),
     prim_ref("text:path")
         .kinds(&["text"])
         .doc("Mask used as the text path."),
