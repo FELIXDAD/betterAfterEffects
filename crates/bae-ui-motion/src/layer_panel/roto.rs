@@ -113,13 +113,8 @@ impl Brush {
             return;
         };
         if let Some(p) = response.interact_pointer_pos() {
-            let next = loc(p);
-            if s.points
-                .last()
-                .is_none_or(|q| DVec2::from(*q).distance(DVec2::from(next)) >= 1.)
-            {
-                s.points.push(next);
-            }
+            let last = !ui.input(|i| i.pointer.primary_down());
+            add_point(&mut s.points, loc(p), s.radius, last);
         }
         if ui.input(|i| i.pointer.primary_down()) {
             let index = preview
@@ -310,5 +305,44 @@ impl Brush {
             );
             ui.ctx().request_repaint();
         }
+    }
+}
+
+/// Adds the pointer's position to a stroke being drawn. Each segment is a
+/// capsule of the brush radius, so points closer than a quarter of the radius
+/// change nothing visible, but every 32 points cost the effect another pass
+/// over the layer on every frame, and they all go into the project. The
+/// stroke's last point (`last`: the button is up) only needs to have moved.
+fn add_point(points: &mut Vec<[f64; 2]>, next: [f64; 2], radius: f64, last: bool) {
+    let spacing = if last {
+        1.
+    } else {
+        (radius.abs() / 4.).max(1.)
+    };
+    if points
+        .last()
+        .is_none_or(|q| DVec2::from(*q).distance(DVec2::from(next)) >= spacing)
+    {
+        points.push(next);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn strokes_keep_points_a_quarter_radius_apart() {
+        let mut points = vec![[0., 0.]];
+        for x in 1..=40 {
+            super::add_point(&mut points, [f64::from(x), 0.], 20., false);
+        }
+        // 40 px at one pixel per frame with a 20 px brush: every 5 px.
+        assert_eq!(points.len(), 9);
+        assert_eq!(points.last(), Some(&[40., 0.]));
+        super::add_point(&mut points, [42., 0.], 20., true);
+        assert_eq!(points.last(), Some(&[42., 0.]), "the end of the stroke");
+        // A small brush still takes every pixel.
+        let mut small = vec![[0., 0.]];
+        super::add_point(&mut small, [1., 0.], 2., false);
+        assert_eq!(small.len(), 2);
     }
 }
