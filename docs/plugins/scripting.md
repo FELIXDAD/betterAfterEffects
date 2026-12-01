@@ -19,6 +19,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | 文件 ▸ 脚本 ▸ 安装脚本文件… | 把选中的脚本复制到脚本文件夹，立即出现在菜单里（AE 要重启，BAE 不用） |
 | MCP 工具 `script.run` | Agent 直接运行一段脚本，见下文 |
 | `bae.commands.invoke("script.run", …)` | 不允许：脚本不能再运行脚本 |
+| `bae.commands.invoke` 调用直接读写文件路径的命令，或用 `attr.set` 等通用命令改素材的 `file:` 属性 | 不允许：脚本只能通过授权目录里的文件对象访问文件 |
 
 脚本文件夹：
 
