@@ -53,7 +53,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `app.project` | 当前工程 |
 | `app.activeItem` | 当前活动项目 |
 | `app.findMenuCommandId(name)`、`app.executeCommand(id)` | 按菜单标题查询 AE 脚本命令编号，或用已知编号执行 BAE 对应菜单动作 |
-| `app.settings.haveSetting(section, key)`、`getSetting`、`saveSetting` | 按分组读写字符串；设置随当前用户保存 |
+| `app.settings.haveSetting(section, key)`、`getSetting`、`saveSetting` | 按分组读写字符串；设置随当前用户保存。单个值最多 1 MiB，全部设置合计最多 4 MiB；设置文件损坏时改名为 `jsx-settings.json.corrupt` 保留，脚本从空设置开始 |
 | `app.version`、`app.buildName` | BAE 版本 |
 | `app.beginUndoGroup(name)`、`app.endUndoGroup()` | 见“撤销” |
 | `app.beginSuppressDialogs()`、`app.endSuppressDialogs()` | 接受调用，不做任何事 |
