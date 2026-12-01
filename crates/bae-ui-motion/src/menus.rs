@@ -158,6 +158,9 @@ pub fn need(path: &[&str], item: &Item) -> Need {
         | "motion.layer.show_all_video"
         | "motion.layer.unlock_all_layers" => return Comp,
         "motion.edit.label" | "motion.edit.select_label_group" => return Layers,
+        "motion.edit.copy_expression_only"
+        | "motion.edit.copy_with_property_links"
+        | "motion.edit.copy_with_relative_property_links" => return Layers,
         "motion.file.reveal_in_explorer" if path[0] == "Layer" => return Layers,
         _ => {}
     }
@@ -439,6 +442,44 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                         )
                 })
         }),
+        // AE names the item after the selected property and whether it has a
+        // keyframe at the current time: "Add “Position” Keyframe", "Remove
+        // “Position” Keyframe" ($$$/AE/EGG/LStr/1681, 1682).
+        actions::ids::SET_KEYFRAME => spec
+            .enabled_when(|cx| {
+                let session = common::session(cx.resources);
+                !session.lock().selected_props.is_empty()
+            })
+            .label_when(set_keyframe_label),
+        // "Remove Expression" when every selected property has one (LStr/1680).
+        actions::ids::ADD_EXPRESSION => spec
+            .enabled_when(|cx| {
+                let session = common::session(cx.resources);
+                !session.lock().selected_props.is_empty()
+            })
+            .label_when(|cx| {
+                let session = common::session(cx.resources);
+                let props = session.lock().selected_props.clone();
+                let all = !props.is_empty()
+                    && props.iter().all(|(p, a)| {
+                        bae_motion::query::attr_spec(cx.stage, p, a)
+                            .is_some_and(|s| s.expression.is_some())
+                    });
+                all.then(|| bae_ui::tr("Remove Expression").to_owned())
+            }),
+        actions::ids::CONVERT_EXPRESSION => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let props = session.lock().selected_props.clone();
+            props.iter().any(|(p, a)| {
+                bae_motion::query::attr_spec(cx.stage, p, a)
+                    .and_then(|s| s.expression.as_ref())
+                    .is_some_and(|e| e.enabled)
+            })
+        }),
+        a if crate::path_nulls::ACTIONS.iter().any(|(x, _)| *x == a) => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            !crate::path_nulls::selected_paths(cx.stage, &session.lock()).is_empty()
+        }),
         actions::ids::CACHE_WHEN_IDLE => spec.checked_when(|cx| {
             crate::prefs::current(cx.resources).bool(bae_prefs::keys::CACHE_FRAMES_WHEN_IDLE)
         }),
@@ -613,6 +654,32 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
     }
 }
 
+/// Animation ▸ Set Keyframe's title for one selected property.
+fn set_keyframe_label(cx: &MenuContext<'_>) -> Option<String> {
+    let session = common::session(cx.resources);
+    let info = common::active_comp(cx.stage, &session)?;
+    let (props, now) = {
+        let s = session.lock();
+        (s.selected_props.clone(), s.time(&info.path))
+    };
+    let (remove, targets) = actions::set_keyframe_targets(cx.stage, &props, now);
+    let [(path, attr)] = props.as_slice() else {
+        return None;
+    };
+    if targets.is_empty() {
+        return None;
+    }
+    let ty = cx.stage.prim(path).and_then(|v| v.prim_type().cloned());
+    let three_d = common::is_3d(cx.stage, path);
+    let name = common::attr_label(ty.as_ref(), attr, three_d);
+    let template = if remove {
+        "Remove “{name}” Keyframe"
+    } else {
+        "Add “{name}” Keyframe"
+    };
+    Some(bae_ui::tr(template).replace("{name}", &name))
+}
+
 /// The Window menu title of a viewer-like panel: "<panel>: <what it shows>".
 fn panel_label(cx: &MenuContext<'_>, title: &str, panel: &str) -> String {
     let session = common::session(cx.resources);
@@ -705,6 +772,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Ellipse", "椭圆"),
     ("Star", "星形"),
     ("Pre-comp", "预合成"),
+    // Animation ▸ Set Keyframe / Add Expression as AE titles them
+    // ($$$/AE/EGG/LStr/1680–1682).
+    ("Remove Expression", "移除表达式"),
+    ("Add “{name}” Keyframe", "添加“{name}”关键帧"),
+    ("Remove “{name}” Keyframe", "移除“{name}”关键帧"),
 ];
 
 /// Registers this module's Chinese strings (`MotionUiModule::build`).

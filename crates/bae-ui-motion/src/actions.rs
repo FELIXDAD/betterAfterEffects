@@ -120,6 +120,23 @@ pub mod ids {
     pub const REVEAL_EXPRESSION_ERRORS: &str = "motion.layer.reveal_expression_errors";
     /// Animation > Keyframe Assistant > Convert Expression to Keyframes.
     pub const CONVERT_EXPRESSION: &str = "motion.anim.convert_expression_to_keyframes";
+    /// Animation > Set Keyframe (AE: "Add “Position” Keyframe" / "Remove …"):
+    /// a keyframe at the current time on the selected properties, or, when
+    /// all of them have one there, removes those.
+    pub const SET_KEYFRAME: &str = "motion.anim.set_keyframe";
+    /// Edit > Copy Expression Only: the selected properties' expressions (the
+    /// selected layers' when no property is selected).
+    pub const COPY_EXPRESSION_ONLY: &str = "motion.edit.copy_expression_only";
+    /// Edit > Copy with Property Links (AE Cmd/Ctrl+Alt+C) / Copy with Relative
+    /// Property Links: what Paste makes is linked to the original by
+    /// expressions (`comp("Comp 1").layer("A")…` / `thisComp.layer("A")…`).
+    pub const COPY_WITH_LINKS: &str = "motion.edit.copy_with_property_links";
+    pub const COPY_WITH_RELATIVE_LINKS: &str = "motion.edit.copy_with_relative_property_links";
+    /// Edit > Lift Work Area / Extract Work Area: the work area's part of the
+    /// selected layers (all unlocked layers when none is selected) goes; Extract
+    /// closes the gap.
+    pub const LIFT_WORK_AREA: &str = "motion.edit.lift_work_area";
+    pub const EXTRACT_WORK_AREA: &str = "motion.edit.extract_work_area";
     /// Animation > Keyframe Assistant > Exponential Scale (two Scale keys).
     pub const EXPONENTIAL_SCALE: &str = "motion.anim.exponential_scale";
     /// Animation > Keyframe Assistant > Sequence Layers… (its dialog).
@@ -402,6 +419,27 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::DISABLE_EXPRESSIONS, "Disable Expressions"),
     (ids::REVEAL_EXPRESSION_ERRORS, "Reveal Expression Errors"),
     (ids::CONVERT_EXPRESSION, "Convert Expression to Keyframes"),
+    (ids::SET_KEYFRAME, "Set Keyframe"),
+    (
+        "motion.anim.null_controllers_for_path_points",
+        "Null Controllers for Path Points",
+    ),
+    (
+        "motion.anim.nulls_following_path_points",
+        "Nulls Following Path Points",
+    ),
+    (
+        "motion.anim.null_tracing_along_path",
+        "Null Tracing Along Path",
+    ),
+    (ids::LIFT_WORK_AREA, "Lift Work Area"),
+    (ids::EXTRACT_WORK_AREA, "Extract Work Area"),
+    (ids::COPY_EXPRESSION_ONLY, "Copy Expression Only"),
+    (ids::COPY_WITH_LINKS, "Copy with Property Links"),
+    (
+        ids::COPY_WITH_RELATIVE_LINKS,
+        "Copy with Relative Property Links",
+    ),
     (ids::EXPONENTIAL_SCALE, "Exponential Scale"),
     (ids::SEQUENCE_LAYERS, "Sequence Layers..."),
     (ids::PLAY, "Play/Stop"),
@@ -1122,6 +1160,34 @@ pub(crate) fn layer_settings_target(
 /// Selected layers, or the layers of the selected keyframes.
 /// The layers an action applies to: the selected ones (or those of the
 /// selected keys), never locked ones (AE: menu commands do not act on them).
+/// What Animation ▸ Set Keyframe does at comp time `now`: `(true, props)`
+/// removes the keyframes there (every selected property has one), `(false,
+/// props)` adds them to these. Only animatable properties of unlocked layers.
+pub(crate) fn set_keyframe_targets(
+    stage: &bae_model::Stage,
+    props: &[(PrimPath, String)],
+    now: Time,
+) -> (bool, Vec<(PrimPath, String)>) {
+    let props: Vec<(PrimPath, String)> = props
+        .iter()
+        .filter(|(p, a)| {
+            query::locked_layer_of(stage, p).is_none()
+                && stage
+                    .prim(p)
+                    .is_some_and(|v| bae_model::schema::is_animatable(v.prim_type(), a))
+        })
+        .cloned()
+        .collect();
+    let has_key = |(p, a): &(PrimPath, String)| {
+        query::attr_spec(stage, p, a)
+            .is_some_and(|s| s.keyframes.contains_key(&query::to_key_time(stage, p, now)))
+    };
+    if !props.is_empty() && props.iter().all(has_key) {
+        return (true, props);
+    }
+    (false, props.into_iter().filter(|p| !has_key(p)).collect())
+}
+
 fn target_layers(stage: &bae_model::Stage, s: &crate::session::Session) -> Vec<PrimPath> {
     let mut out: Vec<PrimPath> = if !s.selected_layers.is_empty() {
         s.selected_layers.clone()
@@ -1718,6 +1784,11 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         return true;
     }
+    // Keyframe Assistant / Layer ▸ Create ▸ the Create Nulls From Paths binds.
+    if let Some((_, mode)) = crate::path_nulls::ACTIONS.iter().find(|(a, _)| *a == id) {
+        crate::path_nulls::run(cx, mode);
+        return true;
+    }
     if id == ids::CACHE_WHEN_IDLE {
         if let Some(store) = cx.resources.get::<std::sync::Arc<bae_prefs::PrefsStore>>() {
             let mut prefs = (*store.current()).clone();
@@ -2201,6 +2272,105 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             s.content_clipboard = bae_motion::copy_content(stage, &content);
             s.layer_clipboard.clear();
             s.clipboard = None;
+            s.expression_clipboard.clear();
+        }
+        ids::COPY_WITH_LINKS | ids::COPY_WITH_RELATIVE_LINKS => {
+            // Properties, else layer contents (effects, masks, shapes), else
+            // layers: Paste then makes linked properties, contents or layers.
+            let relative = id == ids::COPY_WITH_RELATIVE_LINKS;
+            let props = s.selected_props.clone();
+            if !props.is_empty() {
+                let clip = crate::expr::copy_links(stage, &props, relative);
+                if !clip.is_empty() {
+                    s.set_expression_clipboard(clip);
+                }
+            } else if !content.is_empty() {
+                let mut copied = bae_motion::copy_content(stage, &content);
+                for c in &mut copied {
+                    crate::expr::link_tree(stage, &c.path, &mut c.tree, relative);
+                }
+                s.content_clipboard = copied;
+                s.layer_clipboard.clear();
+                s.clipboard = None;
+                s.expression_clipboard.clear();
+            } else if !layers.is_empty() {
+                let mut copied = bae_motion::copy_layers(stage, &layers);
+                for c in &mut copied {
+                    crate::expr::link_tree(stage, &c.path, &mut c.tree, relative);
+                }
+                s.layer_clipboard = copied;
+                s.content_clipboard.clear();
+                s.clipboard = None;
+                s.expression_clipboard.clear();
+            }
+        }
+        ids::COPY_EXPRESSION_ONLY => {
+            let props = s.selected_props.clone();
+            let clip = crate::expr::copy_expressions(stage, &props, &s.selected_layers);
+            if !clip.is_empty() {
+                s.info.note = Some((
+                    s.selected_layers.clone(),
+                    crate::ae_panels::info::expressions_note(false, clip.len()),
+                ));
+                s.set_expression_clipboard(clip);
+            }
+        }
+        ids::LIFT_WORK_AREA | ids::EXTRACT_WORK_AREA => {
+            let extract = id == ids::EXTRACT_WORK_AREA;
+            // AE: the selected layers, else every unlocked layer.
+            let targets = if s.selected_layers.is_empty() {
+                query::comp_layers(stage, &info.path)
+                    .into_iter()
+                    .filter(|l| !query::is_locked(stage, l))
+                    .collect()
+            } else {
+                layers.clone()
+            };
+            let wa = info.work_area;
+            let touched = targets.iter().any(|l| {
+                let t = query::layer_timing(stage, l);
+                let (lo, hi) = (t.in_point.min(t.out_point), t.in_point.max(t.out_point));
+                hi > wa.start && (extract || lo < wa.end)
+            });
+            if touched {
+                let above = cx
+                    .resources
+                    .get::<std::sync::Arc<bae_prefs::PrefsStore>>()
+                    .is_none_or(|p| p.current().bool(bae_prefs::keys::SPLIT_LAYERS_ABOVE));
+                cx.invoke_with(
+                    "comp.lift_work_area",
+                    json!({"comp": info.path, "layers": targets, "extract": extract, "above": above}),
+                );
+                s.selected_keys.clear();
+                if !s.selected_layers.is_empty() {
+                    s.expect(Pending::AddedLayers {
+                        comp: info.path.clone(),
+                        before: query::comp_layers(stage, &info.path),
+                    });
+                }
+            }
+        }
+        ids::SET_KEYFRAME => {
+            let (remove, targets) = set_keyframe_targets(stage, &s.selected_props, now);
+            if remove {
+                let keys: Vec<KeyRef> = targets
+                    .iter()
+                    .map(|(p, a)| KeyRef::new(p.clone(), a, query::to_key_time(stage, p, now)))
+                    .collect();
+                cx.invoke_with("key.delete", json!({ "keys": keys }));
+            } else {
+                let edits: Vec<_> = targets
+                    .iter()
+                    .filter_map(|(p, a)| {
+                        let kt = query::to_key_time(stage, p, now);
+                        let value = query::sample_attr(stage, p, a, kt)?;
+                        Some(json!({"path": p, "attr": a, "time": kt, "value": value}))
+                    })
+                    .collect();
+                if !edits.is_empty() {
+                    cx.invoke_with("attr.set_many", json!({"auto_key": true, "edits": edits}));
+                }
+            }
         }
         ids::DUPLICATE if !content.is_empty() => {
             cx.invoke_with("content.duplicate", json!({ "prims": content }));
@@ -3229,14 +3399,16 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             }
             s.layer_clipboard = bae_motion::copy_layers(stage, &layers);
             s.clipboard = None;
-            s.expression_clipboard = None;
+            s.content_clipboard.clear();
+            s.expression_clipboard.clear();
         }
         ids::COPY => {
             let Some(first) = keys.first() else {
                 return false;
             };
             s.layer_clipboard.clear();
-            s.expression_clipboard = None;
+            s.content_clipboard.clear();
+            s.expression_clipboard.clear();
             let same: Vec<&KeyRef> = keys
                 .iter()
                 .filter(|k| k.path == first.path && k.attr == first.attr)
@@ -3276,11 +3448,17 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             }
         }
         ids::REVEAL_EXPRESSION_ERRORS => {
+            // AE: the failing properties of the selected layers (all layers
+            // when none is selected), and only them.
+            let selected = s.selected_layers.clone();
             let mut by_layer: Vec<(PrimPath, Vec<(PrimPath, String)>)> = Vec::new();
             for e in s.expr_errors.clone() {
                 let Some(l) = query::owning_layer(stage, &e.prim) else {
                     continue;
                 };
+                if !selected.is_empty() && !selected.contains(&l) {
+                    continue;
+                }
                 let prop = (e.prim, e.attr);
                 match by_layer.iter_mut().find(|(x, _)| *x == l) {
                     Some((_, props)) => props.push(prop),
@@ -3305,6 +3483,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 .cloned()
                 .collect();
             let mut eval = bae_anim::Evaluator::new();
+            let mut items = Vec::new();
             for (path, attr) in props {
                 let Some(layer) = query::owning_layer(stage, &path) else {
                     continue;
@@ -3319,23 +3498,31 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                     }
                     t += frame;
                 }
-                cx.invoke_with(
-                    "attr.bake_expression",
-                    json!({"path": path, "attr": attr, "keys": keys}),
-                );
+                items.push(json!({"path": path, "attr": attr, "keys": keys}));
+            }
+            // All the properties in one undo step (AE).
+            if !items.is_empty() {
+                cx.invoke_with("attr.bake_expression", json!({ "items": items }));
             }
         }
-        // An expression copied with Copy Expression Only: onto the selected
-        // properties (AE).
-        ids::PASTE if s.expression_clipboard.is_some() && !s.selected_props.is_empty() => {
-            let source = s.expression_clipboard.clone();
-            let items: Vec<_> = s
-                .selected_props
-                .iter()
-                .filter(|(p, _)| query::locked_layer_of(stage, p).is_none())
-                .map(|(p, a)| json!({"path": p, "attr": a, "source": source}))
-                .collect();
+        // Expressions copied with Copy Expression Only or as property links:
+        // onto the selected properties, else the same properties of the
+        // selected layers (AE).
+        ids::PASTE
+            if !s.expression_clipboard.is_empty()
+                && (!s.selected_props.is_empty() || !layers.is_empty()) =>
+        {
+            let items = crate::expr::paste_items(
+                stage,
+                &s.expression_clipboard,
+                &s.selected_props,
+                &layers,
+            );
             if !items.is_empty() {
+                s.info.note = Some((
+                    s.selected_layers.clone(),
+                    crate::ae_panels::info::expressions_note(true, items.len()),
+                ));
                 cx.invoke_with("attr.set_expressions", json!({"items": items}));
             }
         }
@@ -3425,6 +3612,16 @@ fn content_container(
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
     ("Interpret Footage: Main...", "解释素材：主要..."),
+    // Expression and keyframe commands (AE 26's Chinese menus).
+    ("Set Keyframe", "设置关键帧"),
+    ("Null Controllers for Path Points", "路径点的空控制器"),
+    ("Nulls Following Path Points", "空值跟随路径点"),
+    ("Null Tracing Along Path", "沿路径进行空值追踪"),
+    ("Lift Work Area", "提升工作区域"),
+    ("Extract Work Area", "提取工作区域"),
+    ("Copy Expression Only", "仅复制表达式"),
+    ("Copy with Property Links", "带属性链接复制"),
+    ("Copy with Relative Property Links", "带相对属性链接复制"),
     ("Manage Effects...", "管理效果..."),
     ("Browse Presets...", "浏览预设..."),
     ("Save Animation Preset...", "保存动画预设..."),

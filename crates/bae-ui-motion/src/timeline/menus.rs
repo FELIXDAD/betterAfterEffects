@@ -209,7 +209,16 @@ pub(crate) fn property_menu(
                 }
             }
             "Copy Expression Only" => {
-                session.lock().expression_clipboard = spec.expression.map(|e| e.source);
+                let clip =
+                    crate::expr::copy_expressions(stage, &[(path.clone(), attr.to_owned())], &[]);
+                if !clip.is_empty() {
+                    let mut s = session.lock();
+                    s.info.note = Some((
+                        s.selected_layers.clone(),
+                        crate::ae_panels::info::expressions_note(false, clip.len()),
+                    ));
+                    s.set_expression_clipboard(clip);
+                }
             }
             "Reveal in Effect Controls" => {
                 if let Some(layer) = crate::effects::layer_of(path) {

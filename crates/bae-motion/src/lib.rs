@@ -105,6 +105,7 @@ pub mod text_path;
 pub mod time;
 pub mod tracker;
 mod util;
+pub mod work_area;
 
 use std::sync::Arc;
 
@@ -253,6 +254,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(UngroupShapes),
         r.register(shape::ConvertToPath),
         r.register(BakeExpression),
+        r.register(work_area::LiftWorkArea),
         r.register(AnimateText),
         r.register(AddTextSelector),
         r.register(RemoveTextAnimators),

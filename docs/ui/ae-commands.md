@@ -128,9 +128,9 @@
 | Redo | 196610 | `edit.redo` |  | Ctrl+Shift+Z | Cmd+Shift+Z | B | ✅ |
 | Cut | 196613 | `edit.cut` |  | Ctrl+X | Cmd+X | B | ✅ |
 | Copy | 196614 | `edit.copy` |  | Ctrl+C | Cmd+C | B | ◐ |
-| Copy with Property Links | 196615 | `motion.edit.copy_with_property_links` |  | Ctrl+Alt+C | Cmd+Opt+C | B | ⏸ |
-| Copy with Relative Property Links | 196616 | `motion.edit.copy_with_relative_property_links` |  |  |  | B | ⏸ |
-| Copy Expression Only | 196617 | `motion.edit.copy_expression_only` |  |  |  | C | ⏸ |
+| Copy with Property Links | 196615 | `motion.edit.copy_with_property_links` |  | Ctrl+Alt+C | Cmd+Opt+C | B | ✅ |
+| Copy with Relative Property Links | 196616 | `motion.edit.copy_with_relative_property_links` |  |  |  | B | ✅ |
+| Copy Expression Only | 196617 | `motion.edit.copy_expression_only` |  |  |  | C | ✅ |
 | Paste | 196618 | `edit.paste` |  | Ctrl+V | Cmd+V | B | ◐ |
 | Paste Reversed Keyframes | 196619 | `motion.edit.paste_reversed_keyframes` |  |  | Cmd+Shift+V | C | ☐ |
 | Paste Text and Match Formatting | 196620 | `motion.edit.paste_text_and_match_formatting` |  | Ctrl+Shift+B | Cmd+Shift+B | E | ⏸ |
@@ -138,8 +138,8 @@
 | Clear | 196622 | `motion.delete` |  | Backspace / Delete | Backspace / Delete / PadClear | B | ✅ |
 | Duplicate | 196624 | `motion.duplicate` |  | Ctrl+D | Cmd+D | B | ✅ |
 | Split Layer | 196625 | `motion.split` |  | Ctrl+Shift+D | Cmd+Shift+D | B | ✅ |
-| Lift Work Area | 196626 | `motion.edit.lift_work_area` |  |  |  | B | ☐ |
-| Extract Work Area | 196627 | `motion.edit.extract_work_area` |  |  |  | B | ☐ |
+| Lift Work Area | 196626 | `motion.edit.lift_work_area` |  |  |  | B | ✅ |
+| Extract Work Area | 196627 | `motion.edit.extract_work_area` |  |  |  | B | ✅ |
 | Select All | 196628 | `motion.select_all` |  | Ctrl+A | Cmd+A | B | ✅ |
 | Deselect All | 196629 | `motion.deselect_all` |  | Ctrl+Shift+A / F2 | Cmd+Shift+A / F2 | B | ✅ |
 | Label ▸ Select Label Group | 16646145 | `motion.edit.select_label_group` |  |  |  | B | ✅ |
@@ -290,8 +290,8 @@
 | Switches ▸ Hide Other Video | 8847361 | `motion.layer.hide_other_video` |  |  |  | B | ✅ |
 | Switches ▸ Show All Video | 8847362 | `motion.layer.show_all_video` |  |  |  | B | ✅ |
 | Switches ▸ Unlock All Layers | 8847363 | `motion.layer.unlock_all_layers` |  | Ctrl+Shift+L | Cmd+Shift+L | B | ✅ |
-| Switches ▸ Enable Expressions | 8847365 | `motion.layer.enable_expressions` |  |  |  | C | ⏸ |
-| Switches ▸ Disable Expressions | 8847366 | `motion.layer.disable_expressions` |  |  |  | C | ⏸ |
+| Switches ▸ Enable Expressions | 8847365 | `motion.layer.enable_expressions` |  |  |  | C | ✅ |
+| Switches ▸ Disable Expressions | 8847366 | `motion.layer.disable_expressions` |  |  |  | C | ✅ |
 | Switches ▸ Shy | 8847368 | `motion.layer.switch` | `{"switch":"shy"}` |  |  | B | ✅ |
 | Switches ▸ Lock | 8847369 | `motion.layer.switch` | `{"switch":"locked"}` | Ctrl+L | Cmd+L | B | ✅ |
 | Switches ▸ Audio | 8847370 | `motion.layer.switch` | `{"switch":"audio_enabled"}` |  |  | B | ✅ |
@@ -394,16 +394,16 @@
 | Reveal ▸ Reveal Layer Source in Project | 23003138 | `motion.layer.reveal_layer_source_in_project` |  |  |  | B | ✅ |
 | Reveal ▸ Reveal Layer in Project Flowchart | 23003139 | `motion.layer.reveal_layer_in_project_flowchart` |  |  |  | E | ⏸ |
 | Reveal ▸ Reveal Composition in Project | 23003140 | `motion.layer.reveal_composition_in_project` |  |  |  | B | ✅ |
-| Reveal ▸ Reveal Expression Errors | 23003141 | `motion.layer.reveal_expression_errors` |  |  |  | C | ⏸ |
+| Reveal ▸ Reveal Expression Errors | 23003141 | `motion.layer.reveal_expression_errors` |  |  |  | C | ✅ |
 | Create ▸ Convert to Editable Text | 23068673 | `motion.layer.convert_to_editable_text` |  |  |  | B | ⏸ |
 | Create ▸ Create Shapes from Text | 23068674 | `motion.layer.create_shapes_from_text` |  |  |  | A | ⏸ |
 | Create ▸ Create Masks from Text | 23068675 | `motion.layer.create_masks_from_text` |  |  |  | A | ⏸ |
 | Create ▸ Create Shapes from Vector Layer | 23068676 | `motion.layer.create_shapes_from_vector_layer` |  |  |  | A | ⏸ |
 | Create ▸ Create Keyframes from Data | 23068677 | `motion.anim.create_keyframes_from_data` |  |  |  | B | ⏸ |
 | Create ▸ Null Controllers for Positional Points | 23068678 | `motion.anim.null_controllers_for_positional_points` |  |  |  | B | ⏸ |
-| Create ▸ Null Controllers for Path Points | 23068679 | `motion.anim.null_controllers_for_path_points` |  |  |  | B | ⏸ |
-| Create ▸ Nulls Following Path Points | 23068680 | `motion.anim.nulls_following_path_points` |  |  |  | B | ⏸ |
-| Create ▸ Null Tracing Along Path | 23068681 | `motion.anim.null_tracing_along_path` |  |  |  | B | ⏸ |
+| Create ▸ Null Controllers for Path Points | 23068679 | `motion.anim.null_controllers_for_path_points` |  |  |  | B | ✅ |
+| Create ▸ Nulls Following Path Points | 23068680 | `motion.anim.nulls_following_path_points` |  |  |  | B | ✅ |
+| Create ▸ Null Tracing Along Path | 23068681 | `motion.anim.null_tracing_along_path` |  |  |  | B | ✅ |
 | Create ▸ Create 3D Layer Instance | 23068682 | `motion.layer.create_3d_layer_instance` |  |  |  | B | ⏸ |
 | Camera ▸ Create Camera from 3D View | 21954561 | `motion.view.create_camera_from_3d_view` |  |  |  | A | ✅ |
 | Camera ▸ Create Stereo 3D Rig | 21954562 | `motion.layer.create_stereo_3d_rig` |  |  |  | B | ⏸ |
@@ -440,24 +440,24 @@
 | Apply Animation Preset... | 851971 | `motion.anim.apply_animation_preset` |  |  |  | E | ✅ |
 | Recent Animation Presets ▸ (recent presets) | 11599873 | `motion.anim.recent_animation_preset` |  | Ctrl+Alt+Shift+F | Cmd+Opt+Shift+F | E | ⋯ |
 | Browse Presets... | 851973 | `motion.anim.browse_presets` |  |  |  | E | ◐ |
-| Set Keyframe | 851975 | `motion.anim.set_keyframe` |  |  |  | B | ☐ |
+| Set Keyframe | 851975 | `motion.anim.set_keyframe` |  |  |  | B | ✅ |
 | Toggle Hold Keyframe | 851976 | `motion.toggle_hold` |  | Ctrl+Alt+H | Control+Cmd+Opt+H | B | ✅ |
 | Keyframe Interpolation... | 851977 | `motion.anim.keyframe_interpolation` |  | Ctrl+Alt+K | Cmd+Opt+K | C | ✅ |
 | Keyframe Velocity... | 851978 | `motion.anim.keyframe_velocity` |  | Ctrl+Shift+K | Cmd+Shift+K | C | ✅ |
 | Keyframe Assistant ▸ RPF Camera Import | 11075585 | `motion.anim.rpf_camera_import` |  |  |  | B | Ⓐ |
 | Keyframe Assistant ▸ Create Keyframes from Data | 11075586 | `motion.anim.create_keyframes_from_data` |  |  |  | B | ⏸ |
 | Keyframe Assistant ▸ Null Controllers for Positional Points | 11075587 | `motion.anim.null_controllers_for_positional_points` |  |  |  | B | ⏸ |
-| Keyframe Assistant ▸ Convert Expression to Keyframes | 11075588 | `motion.anim.convert_expression_to_keyframes` |  |  |  | C | ⏸ |
+| Keyframe Assistant ▸ Convert Expression to Keyframes | 11075588 | `motion.anim.convert_expression_to_keyframes` |  |  |  | C | ✅ |
 | Keyframe Assistant ▸ Convert Audio to Keyframes | 11075589 | `motion.anim.convert_audio_to_keyframes` |  |  |  | B | ✅ |
 | Keyframe Assistant ▸ Sequence Layers... | 11075590 | `motion.anim.sequence_layers` |  |  |  | E | ✅ |
 | Keyframe Assistant ▸ Exponential Scale | 11075591 | `motion.anim.exponential_scale` |  |  |  | B | ✅ |
 | Keyframe Assistant ▸ Time-Reverse Keyframes | 11075592 | `motion.reverse_keys` |  |  |  | B | ✅ |
-| Keyframe Assistant ▸ Null Tracing Along Path | 11075593 | `motion.anim.null_tracing_along_path` |  |  |  | B | ⏸ |
-| Keyframe Assistant ▸ Nulls Following Path Points | 11075594 | `motion.anim.nulls_following_path_points` |  |  |  | B | ⏸ |
+| Keyframe Assistant ▸ Null Tracing Along Path | 11075593 | `motion.anim.null_tracing_along_path` |  |  |  | B | ✅ |
+| Keyframe Assistant ▸ Nulls Following Path Points | 11075594 | `motion.anim.nulls_following_path_points` |  |  |  | B | ✅ |
 | Keyframe Assistant ▸ Easy Ease In | 11075595 | `motion.ease` | `{"mode":"ease_in"}` | Shift+F9 | Shift+F9 | B | ✅ |
 | Keyframe Assistant ▸ Easy Ease Out | 11075596 | `motion.ease` | `{"mode":"ease_out"}` | Ctrl+Shift+F9 | Cmd+Shift+F9 | B | ✅ |
 | Keyframe Assistant ▸ Easy Ease | 11075597 | `motion.ease` | `{"mode":"easy_ease"}` | F9 | F9 | B | ✅ |
-| Keyframe Assistant ▸ Null Controllers for Path Points | 11075598 | `motion.anim.null_controllers_for_path_points` |  |  |  | B | ⏸ |
+| Keyframe Assistant ▸ Null Controllers for Path Points | 11075598 | `motion.anim.null_controllers_for_path_points` |  |  |  | B | ✅ |
 | Add Property to Essential Graphics | 851980 | `motion.anim.add_property_to_essential_graphics` |  |  |  | E | ⏸ |
 | Animate Text ▸ Enable Per-character 3D | 1179649 | `motion.anim.enable_per_character_3d` |  |  |  | A | ⏸ |
 | Animate Text ▸ Anchor Point | 1179651 | `motion.anim.animate_text` | `{"property":"anchor_point"}` |  |  | A | ⏸ |
@@ -488,7 +488,7 @@
 | Add Text Selector ▸ Wiggly | 1245186 | `motion.anim.add_text_selector` | `{"selector":"wiggly"}` |  |  | A | ⏸ |
 | Add Text Selector ▸ Expression | 1245187 | `motion.anim.add_text_selector` | `{"selector":"expression"}` |  |  | A | ⏸ |
 | Remove All Text Animators | 851984 | `motion.anim.remove_all_text_animators` |  |  |  | A | ✅ |
-| Add Expression | 851986 | `motion.anim.add_expression` |  | Alt+Shift+= | Opt+Shift+= | C | ☐ |
+| Add Expression | 851986 | `motion.anim.add_expression` |  | Alt+Shift+= | Opt+Shift+= | C | ✅ |
 | Separate Dimensions | 851987 | `motion.anim.separate_dimensions` |  |  |  | B | ✅ |
 | Track Camera | 851988 | `motion.anim.track_camera` |  |  |  | B | ✅ |
 | Warp Stabilizer VFX | 851989 | `motion.anim.warp_stabilizer_vfx` |  |  |  | B | ✅ |

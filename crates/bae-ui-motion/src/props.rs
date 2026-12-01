@@ -773,6 +773,18 @@ fn paint_strokes(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Vec<Node
         .collect()
 }
 
+/// Every property of `layer` (`path`, `attr`), in the Timeline's order.
+pub(crate) fn all_props(stage: &Stage, layer: &PrimPath) -> Vec<(PrimPath, String)> {
+    let mut all = Vec::new();
+    flatten_props(&layer_tree(stage, layer), &mut all);
+    all.into_iter()
+        .filter_map(|n| match n {
+            Node::Prop { path, attr, .. } => Some((path, attr)),
+            Node::Group { .. } => None,
+        })
+        .collect()
+}
+
 fn flatten_props(nodes: &[Node], out: &mut Vec<Node>) {
     for n in nodes {
         match n {

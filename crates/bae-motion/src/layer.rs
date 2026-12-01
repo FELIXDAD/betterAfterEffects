@@ -633,7 +633,7 @@ fn duplicate_layer(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<PrimPat
 }
 
 /// Duplicates `layer` directly above it, or directly below it (`below`).
-fn duplicate_layer_at(
+pub(crate) fn duplicate_layer_at(
     tx: &mut Transaction<'_>,
     layer: &PrimPath,
     below: bool,
