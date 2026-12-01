@@ -37,6 +37,7 @@ mod categories;
 pub use categories::channel_3d::settings as exr_controls;
 mod common;
 pub mod effects;
+pub use categories::matte::fill::content_aware_fill;
 mod gpu;
 mod module;
 mod obsolete;
@@ -56,9 +57,14 @@ pub use catalog::{EffectInfo, Form, category_zh};
 pub use categories::color::ocio::embed_color_file;
 pub use categories::simulation::{particle_scene_projection, particle_world_projection};
 pub use effects::blur::BLURRINESS_TO_SIGMA;
-pub use effects::color::lumetri::LumetriCurve;
+pub use effects::color::lumetri::{
+    LumetriCurve, LumetriLut, lumetri_key_edits, prepare_lumetri_lut,
+};
 pub use module::EffectsModule;
 pub use target::{EffectTarget, IMAGE_USAGE, Standalone, TargetEffect};
+
+/// Slider settings used by the Lumetri white balance selector.
+pub use effects::color::lumetri::lumetri_white_balance_settings;
 
 /// Plugin id of the built-in effects (`bae.effects/<id>`).
 pub const PLUGIN_ID: &str = "bae.effects";
@@ -379,6 +385,11 @@ fn rust_options_zh(def: &EffectDef) -> Vec<(u32, Vec<String>)> {
                 .or_else(|| {
                     (m == effects::liquify::MATCH_NAME)
                         .then(|| effects::liquify::options_zh(p.id))
+                        .flatten()
+                })
+                .or_else(|| {
+                    (m == effects::puppet::MATCH_NAME)
+                        .then(|| effects::puppet::options_zh(p.id))
                         .flatten()
                 })
                 .or((p.name == "Blur Dimensions").then_some(DIMENSIONS_ZH))?;

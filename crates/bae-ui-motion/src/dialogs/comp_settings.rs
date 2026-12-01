@@ -464,6 +464,13 @@ impl CompSettings {
 
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
         ui.set_width(520.0);
+        // The name accepts the dialog's default button. The other text
+        // editors in this form commit a number or timecode first.
+        let editing_number = self.naming.is_none()
+            && self.custom_resolution.is_none()
+            && ui.memory(|m| m.focused()).is_some_and(|focus| {
+                focus != id.with("name") && egui::TextEdit::load_state(ui.ctx(), focus).is_some()
+            });
         ui.horizontal(|ui| {
             ui.label(tr("Composition Name:"));
             fields::name_field(
@@ -492,6 +499,9 @@ impl CompSettings {
         // Sub-dialogs first: they take Enter and Esc before this dialog.
         self.choose_name(ui.ctx(), id);
         self.custom_resolution(ui.ctx(), id);
+        if editing_number {
+            ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+        }
         let mut out = Outcome::None;
         ui.horizontal(|ui| {
             // Live preview of edits is not implemented yet: shown like AE, off.
@@ -1194,18 +1204,7 @@ pub(crate) fn menu_field(
     let resp = resp.labeled_value(egui::WidgetType::ComboBox, label, current);
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        let enabled = ui.is_enabled();
-        let bg = if resp.hovered() {
-            color::FIELD_HOVER
-        } else {
-            color::DROPDOWN
-        };
-        p.rect_filled(rect, 3.0, bg);
-        let fg = if enabled {
-            color::TEXT_STRONG
-        } else {
-            color::TEXT_DISABLED
-        };
+        let fg = bae_ui::widgets::field_frame(p, rect, resp.hovered(), ui.is_enabled());
         p.with_clip_rect(rect.shrink2(vec2(4.0, 0.0)).with_max_x(rect.right() - 18.0))
             .text(
                 egui::pos2(rect.left() + 7.0, rect.center().y),

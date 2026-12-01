@@ -347,6 +347,18 @@ fn finder_open_goes_through_the_open_flow() {
     let opened_export = export_file(&folder);
     assert!(open_files_invocation(&[]).is_none());
 
+    // Finder delivers OpenFiles after startup may already have drawn Home.
+    let mut home = gui();
+    home.state_mut().workspace.start_without_project(false);
+    settle(&mut home);
+    assert!(find_text(&home, "Welcome to BAE").is_some());
+    home.state_mut()
+        .invoke(open_files_invocation(std::slice::from_ref(&folder)).unwrap());
+    settle(&mut home);
+    assert_eq!(home.state().doc.location(), Some(folder.as_path()));
+    assert!(home.state().active_comp().is_some());
+    assert!(find_text(&home, "Welcome to BAE").is_none());
+
     for (i, (target, choice)) in [
         (&folder, UnsavedChoice::Cancel),
         (&folder, UnsavedChoice::DontSave),
@@ -1455,11 +1467,15 @@ fn closing_the_project_empties_the_comp_and_timeline_tabs() {
             find_text(&h, "Comp 1").is_none(),
             "{away}: stale title painted"
         );
+        // AE: "Composition (none)" and "(none)" (spoken "Timeline (none)").
         assert!(
-            h.query_all_by_label("Composition").next().is_some(),
+            h.query_all_by_label("Composition (none)").next().is_some(),
             "{away}"
         );
-        assert!(h.query_all_by_label("Timeline").next().is_some(), "{away}");
+        assert!(
+            h.query_all_by_label("Timeline (none)").next().is_some(),
+            "{away}"
+        );
         // A new comp shows its name again.
         new_comp(&mut h);
         assert_eq!(tabs(&h, "Comp 1"), (true, true), "{away}: new comp");

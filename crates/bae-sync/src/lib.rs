@@ -23,12 +23,15 @@
 
 mod client;
 mod commands;
+mod conflicts;
 mod dir;
 mod docs;
 mod error;
 pub mod history;
 #[cfg(feature = "hub")]
 mod hub;
+mod identity;
+mod ops;
 mod presence;
 mod protocol;
 mod relay;
@@ -38,6 +41,10 @@ mod transport;
 
 pub use client::ClientId;
 pub use commands::{RevertOutput, RevertParams, register_commands};
+pub use conflicts::{
+    ConcurrentEdit, ConflictConfig, ConflictOutcome, ConflictStats, ConflictTracker, Element,
+    ElementValue, MergeSummary, OfflineEdit, OfflinePrim, OfflinePrimChange, merge_summary,
+};
 pub use dir::{DirConfig, DirStats, DirTransport, LOG_FORMAT, LOG_VERSION};
 pub use docs::{DocSet, Imported, MemDocs};
 pub use error::SyncError;
@@ -46,7 +53,7 @@ pub use history::{
     RevertScope, VersionJson, VersionView,
 };
 #[cfg(feature = "hub")]
-pub use hub::HubTransport;
+pub use hub::{HubLimits, HubTransport};
 pub use presence::{PeerPresence, Playhead, PresenceState};
 pub use protocol::{DocKey, Message, PROTOCOL_VERSION};
 pub use relay::{PeerHandle, Relay, RelayOutcome};

@@ -79,6 +79,7 @@ mod tests {
             shadow_darkness: 0.,
             shadow_diffusion: 0.,
             scope_below: None,
+            environment: None,
         };
         let scene = EffectScene {
             projection: DMat3::IDENTITY,

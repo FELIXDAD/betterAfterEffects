@@ -90,26 +90,68 @@ fn project_drop_inserts_one_undoable_precomp_and_blocks_cycles() {
 }
 
 #[test]
+fn composition_preferences_choose_the_pen_and_double_click_destination() {
+    use bae_ui_motion::{SharedTools, Tool};
+    let mut h = fixture();
+    let parent = h.state().active_comp().unwrap();
+    let header = timeline_header(&h).unwrap();
+    drop_item(&mut h, "Child", header.center() + vec2(0.0, 80.0));
+    let layer = h.state().layers()[0].clone();
+    let child = query::precomp_source(h.state().stage(), &layer).unwrap();
+    let mut prefs = (*h.state().prefs.current()).clone();
+    prefs.set("composition.double_click_comp_layer", "layer_panel");
+    prefs.set("composition.pen_shortcut_toggles_mask_feather", false);
+    h.state().prefs.set(prefs).unwrap();
+    let tools = h.state().app.resource::<SharedTools>().unwrap().clone();
+    for expected in [
+        Tool::Pen,
+        Tool::AddVertex,
+        Tool::DeleteVertex,
+        Tool::ConvertVertex,
+        Tool::MaskFeather,
+        Tool::Pen,
+    ] {
+        key(&mut h, Modifiers::NONE, Key::G);
+        assert_eq!(tools.current(), expected);
+    }
+    key(&mut h, Modifiers::NONE, Key::V);
+    let at = row(&h, "Child").center();
+    double_click_at(&mut h, at);
+    assert!(find_text(&h, "Layer Child").is_some());
+    assert_eq!(h.state().active_comp(), Some(parent));
+    pause(&mut h);
+    let at = row(&h, "Child").center();
+    click_at_mods(&mut h, at, Modifiers::ALT);
+    click_at_mods(&mut h, at, Modifiers::ALT);
+    assert_eq!(h.state().active_comp(), Some(child));
+}
+
+#[test]
 fn graph_drop_uses_the_ruler_frame_and_precomp_opens_at_its_source_frame() {
     use bae_model::Time;
 
     let mut h = fixture();
-    let ruler = h.get_by_label("Time Ruler").rect();
-    let ruler_at = |fraction| {
+    // Read the ruler every time: a second open comp brings the comp tab row
+    // back and moves it down.
+    let ruler_at = |h: &Ui, fraction: f32| {
+        let ruler = h.get_by_label("Time Ruler").rect();
         egui::pos2(
             ruler.left() + ruler.width() * fraction,
             ruler.bottom() - 2.0,
         )
     };
-    click_at(&mut h, ruler_at(0.3));
+    let at = ruler_at(&h, 0.3);
+    click_at(&mut h, at);
     let start = h.state().now();
     assert!(start > Time::ZERO);
-    click_at(&mut h, ruler_at(0.7));
+    let at = ruler_at(&h, 0.7);
+    click_at(&mut h, at);
     let parent_time = h.state().now();
     assert!(parent_time > start);
 
     let blank_y = timeline_header(&h).unwrap().bottom() + 65.0;
-    drop_item(&mut h, "Child", egui::pos2(ruler_at(0.3).x, blank_y));
+    let at = egui::pos2(ruler_at(&h, 0.3).x, blank_y);
+    drop_item(&mut h, "Child", at);
     let layer = h.state().layers()[0].clone();
     let timing = query::layer_timing(h.state().stage(), &layer);
     assert_eq!((timing.start_time, timing.in_point), (start, start));
@@ -147,7 +189,7 @@ fn graph_drop_uses_the_ruler_frame_and_precomp_opens_at_its_source_frame() {
         ));
     }
     settle(&mut h);
-    let bar = egui::pos2(ruler_at(0.5).x, row(&h, "Child").center().y);
+    let bar = egui::pos2(ruler_at(&h, 0.5).x, row(&h, "Child").center().y);
     double_click_at(&mut h, bar);
     assert_eq!(h.state().active_comp().as_ref(), Some(&child));
     assert_eq!(h.state().now(), Time::from_seconds(1.0));
@@ -155,10 +197,13 @@ fn graph_drop_uses_the_ruler_frame_and_precomp_opens_at_its_source_frame() {
     let mut prefs = (*h.state().prefs.current()).clone();
     prefs.set("composition.synchronize_time_all_related_items", false);
     h.state().prefs.set(prefs).unwrap();
-    click_at(&mut h, ruler_at(0.2));
+    let at = ruler_at(&h, 0.2);
+    click_at(&mut h, at);
     let saved_child_time = h.state().now();
     assert_ne!(saved_child_time, Time::from_seconds(1.0));
     double_click_at(&mut h, parent);
+    // Two comps open now: the comp tab row is back, the rows moved down.
+    let name = row(&h, "Child").center();
     double_click_at(&mut h, name);
     assert_eq!(h.state().active_comp(), Some(child));
     assert_eq!(h.state().now(), saved_child_time);
@@ -180,7 +225,8 @@ fn tab_menu_and_toolbar_navigate_direct_parents_and_children() {
     );
     key(&mut h, Modifiers::NONE, Key::Escape);
     double_click_at(&mut h, layer);
-    assert!(find_text(&h, "Timeline Child").is_some());
+    // AE's Timeline tab shows the comp; its name says "Timeline".
+    assert!(h.query_all_by_label("Timeline Child").next().is_some());
     assert!(find_text(&h, "Composition Child").is_some());
     send(&mut h, Event::PointerMoved(pointer));
     key(&mut h, Modifiers::NONE, Key::Tab);
@@ -193,7 +239,7 @@ fn tab_menu_and_toolbar_navigate_direct_parents_and_children() {
             .is_none()
     );
     click_at(&mut h, parent.center());
-    assert!(find_text(&h, "Timeline Parent").is_some());
+    assert!(h.query_all_by_label("Timeline Parent").next().is_some());
     assert!(find_text(&h, "Composition Parent").is_some());
 
     let menu = h
@@ -211,4 +257,131 @@ fn tab_menu_and_toolbar_navigate_direct_parents_and_children() {
     let parent = button(&h, "Parent");
     click_at(&mut h, parent.center());
     assert!(find_text(&h, "Composition Parent").is_some());
+}
+
+/// #735: double-clicking footage in the Project panel opens it in the Footage
+/// panel (AE).
+#[test]
+fn double_clicking_project_footage_opens_the_footage_panel() {
+    let mut h = gui();
+    let dir = tempfile::tempdir().unwrap();
+    let clip = dir.path().join("clip.mov");
+    std::fs::write(&clip, b"clip").unwrap();
+    h.state_mut().dispatch(Invocation::with_params(
+        "item.import",
+        serde_json::json!({"files": [{"path": clip, "attrs": {
+            "width": {"type": "int", "value": 320},
+            "height": {"type": "int", "value": 180}}}]}),
+    ));
+    settle(&mut h);
+    let row = project_row(&h, "clip.mov");
+    double_click_at(&mut h, row);
+    let open = h.state().workspace.open_panels();
+    assert!(
+        open.iter().any(|p| p.kind() == "footage"),
+        "no Footage panel: {open:?}"
+    );
+    // A solid opens there too (AE).
+    comp_with(&mut h, &["motion.layer.new.solid"]);
+    let solid = bae_motion::solid::layer_solid(h.state().stage(), &h.state().layers()[0]).unwrap();
+    let name = query::display_name_of(h.state().stage(), &solid);
+    let row = project_row(&h, &name);
+    double_click_at(&mut h, row);
+    let shown = h.state().session().lock().footage_view.clone();
+    assert_eq!(shown, Some(solid));
+}
+
+/// A movie used in the open comp: double-clicking it in the Project panel
+/// shows it in the Footage panel, not its layer in the comp (0.2.0).
+#[test]
+fn double_clicking_a_movie_used_in_a_comp_opens_the_footage_panel() {
+    use bae_model::{FrameRate, Time, Value};
+    let mut h = gui();
+    let dir = tempfile::tempdir().unwrap();
+    let clip = dir.path().join("合成 1.mp4");
+    std::fs::write(&clip, b"clip").unwrap();
+    h.state_mut().dispatch(Invocation::with_params(
+        "item.import",
+        serde_json::json!({"files": [{"path": clip, "attrs": {
+            "kind": Value::Enum("footage".into()),
+            "width": Value::Int(320), "height": Value::Int(180),
+            "frame_rate": Value::FrameRate(FrameRate::FPS_30),
+            "duration": Value::Time(Time::from_seconds(3.0)),
+            "has_video": Value::Bool(true), "has_audio": Value::Bool(true)}}]}),
+    ));
+    settle(&mut h);
+    let item = h
+        .state()
+        .stage()
+        .children(&bae_model::PrimPath::new(query::ASSETS_FOLDER).unwrap())[0]
+        .clone();
+    comp_with(&mut h, &[]);
+    let comp = h.state().active_comp().unwrap();
+    h.state_mut().dispatch(Invocation::with_params(
+        "layer.create",
+        serde_json::json!({"comp": comp, "kind": "footage", "source": item}),
+    ));
+    settle(&mut h);
+    let row = project_row(&h, "合成 1.mp4");
+    double_click_at(&mut h, row);
+    settle(&mut h);
+    let session = h.state().session();
+    let s = session.lock();
+    assert!(s.selected_layers.is_empty(), "its layer was selected");
+    assert_eq!(s.footage_view.as_ref(), Some(&item));
+    assert_eq!(
+        h.state().workspace.focused_kind().as_deref(),
+        Some("footage")
+    );
+}
+
+/// Spacebar plays what the focused panel shows: with the Footage panel in
+/// front the footage plays there (its time moves), not the composition.
+#[test]
+fn spacebar_plays_the_footage_panel_when_it_has_focus() {
+    use bae_model::{FrameRate, Time, Value};
+    let mut h = gui();
+    comp_with(&mut h, &[]);
+    let dir = tempfile::tempdir().unwrap();
+    let clip = dir.path().join("clip.mov");
+    std::fs::write(&clip, b"clip").unwrap();
+    h.state_mut().dispatch(Invocation::with_params(
+        "item.import",
+        serde_json::json!({"files": [{"path": clip, "attrs": {
+            "kind": Value::Enum("footage".into()),
+            "width": Value::Int(320), "height": Value::Int(180),
+            "frame_rate": Value::FrameRate(FrameRate::FPS_30),
+            "duration": Value::Time(Time::from_seconds(3.0)),
+            "has_video": Value::Bool(true)}}]}),
+    ));
+    settle(&mut h);
+    let row = project_row(&h, "clip.mov");
+    double_click_at(&mut h, row);
+    assert_eq!(
+        h.state().workspace.focused_kind().as_deref(),
+        Some("footage")
+    );
+    // A timecode that was not shown before Spacebar: the footage's moving time.
+    let codes = |h: &Ui| {
+        painted_texts(h)
+            .into_iter()
+            .filter(|t| t.starts_with("0:00:0") && t.len() == 10)
+            .collect::<Vec<_>>()
+    };
+    let before = codes(&h);
+    let moved = |h: &Ui| codes(h).into_iter().find(|t| !before.contains(t));
+    key(&mut h, Modifiers::NONE, Key::Space);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while moved(&h).is_none() && std::time::Instant::now() < until {
+        frame(&mut h);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let shown = moved(&h).expect("the footage time did not move");
+    assert!(!h.state().is_playing(), "the composition played instead");
+    // Spacebar again stops it there.
+    key(&mut h, Modifiers::NONE, Key::Space);
+    let stopped = codes(&h);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    settle(&mut h);
+    assert_eq!(codes(&h), stopped, "kept playing after {shown}");
 }

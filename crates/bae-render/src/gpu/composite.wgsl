@@ -54,6 +54,9 @@ struct Draw {
     clips: array<vec4<f32>, 4>,
     // Clip count, first motion sample, sample count, lighting record (vec4 index).
     extra: vec4<u32>,
+    // FLAG_OCCLUDE: the plane's camera depth a·x + b·y + c at target texel
+    // (x, y); w: 1 perspective (1 / depth), 2 orthographic (depth).
+    occl: vec4<f32>,
 }
 
 // One motion-blur placement: target texel -> input texel (rows of the inverse
@@ -104,6 +107,8 @@ const MODE_SILHOUETTE_LUMA: u32 = 35u;
 const MODE_ALPHA_ADD: u32 = 36u;
 const MODE_LUMINESCENT_PREMUL: u32 = 37u;
 
+const FLAG_DRAFT: u32 = 4096u;
+const FLAG_WIREFRAME: u32 = 8192u;
 const FLAG_TEXTURE: u32 = 1u;
 const FLAG_STRAIGHT: u32 = 2u;
 const FLAG_MATTE: u32 = 4u;
@@ -117,6 +122,10 @@ const FLAG_MOTION: u32 = 512u;
 const FLAG_LIT: u32 = 1024u;
 // Motion blur: a lighting record per sample, back to back from extra.w.
 const FLAG_LIT_SAMPLES: u32 = 2048u;
+// A 3D plane over 3D models: t_matte holds the models' camera depth (hi, lo
+// halves) and alpha (exec/mesh.rs); the plane goes under them where it is
+// farther.
+const FLAG_OCCLUDE: u32 = 16384u;
 
 @group(0) @binding(0) var<storage, read> draws: array<Draw>;
 @group(0) @binding(1) var<storage, read> samples: array<Sample>;
@@ -137,6 +146,10 @@ const FLAG_LIT_SAMPLES: u32 = 2048u;
 @group(1) @binding(4) var t_mask: texture_2d<f32>;
 // Image shadow casters of the composite (exec/shadow.rs).
 @group(1) @binding(5) var t_shadow: texture_2d<f32>;
+// Advanced 3D reflections: the environment light's picture (equirectangular
+// mip chain, linear light; exec/env.rs) and its sampler.
+@group(1) @binding(6) var t_env: texture_2d<f32>;
+@group(1) @binding(7) var s_env: sampler;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -289,72 +302,6 @@ fn step_smooth(e0: f32, e1: f32, x: f32) -> f32 {
     return t * t * (3.0 - 2.0 * t);
 }
 
-// AE's shadow edge without diffusion, in receiver pixels (light.rs).
-const SHADOW_SOFTNESS: f32 = 1.0;
-
-// Fraction of [c - s, c + s] inside [lo, hi].
-fn span(c: f32, s: f32, lo: f32, hi: f32) -> f32 {
-    return max(min(c + s, hi) - max(c - s, lo), 0.0) / (2.0 * s);
-}
-
-// How much of a light (l0, l1, l4 of its record) reaches p past the shadow
-// casters of record `o` (AE-CMP-437, light.rs `shadow`); `pixel` is the
-// comp-space size of a receiver pixel at p.
-fn shadow(o: u32, p: vec3<f32>, l0: vec4<f32>, l1: vec4<f32>, l4: vec4<f32>, pixel: f32) -> vec3<f32> {
-    let head = lighting[o + 6u];
-    let count = u32(head.y);
-    let block = o + u32(head.z);
-    var to = l0.xyz - p;
-    if u32(l0.w) == 1u { to = -l1.xyz * 1e6; }
-    let light_dist = max(length(l0.xyz - p), 1e-6);
-    var keep = vec3<f32>(1.0);
-    for (var i = 0u; i < count; i++) {
-        let c = block + 8u * i;
-        let plane = lighting[c];
-        let denom = dot(plane.xyz, to);
-        if abs(denom) < 1e-9 { continue; }
-        let t = -(dot(plane.xyz, p) + plane.w) / denom;
-        if t <= 1e-5 || t >= 1.0 { continue; }
-        let h = p + to * t;
-        let r0 = lighting[c + 1u];
-        let r1 = lighting[c + 2u];
-        let u = vec2<f32>(dot(r0.xyz, h) + r0.w, dot(r1.xyz, h) + r1.w);
-        let rect = lighting[c + 3u];
-        let info = lighting[c + 7u];
-        // Diffusion: a square light of that half-size seen through the caster;
-        // at least AE's shadow-map edge.
-        // (Parallel lights: an orthographic shadow map, the edge does not shrink.)
-        let frac = clamp(t * length(to) / light_dist, 0.0, 1.0);
-        let shrink = select(1.0 - frac, 1.0, u32(l0.w) == 1u);
-        let s = max(max(l4.y * frac, SHADOW_SOFTNESS * pixel * shrink) * info.z, 1e-4);
-        if u.x + s <= rect.x || u.x - s >= rect.z || u.y + s <= rect.y || u.y - s >= rect.w { continue; }
-        if info.w == 0.0 {
-            let col = lighting[c + 4u];
-            let a = span(u.x, s, rect.x, rect.z) * span(u.y, s, rect.y, rect.w) * col.a * info.x;
-            keep *= 1.0 - l4.x * a * (1.0 - info.y * col.rgb);
-        } else {
-            let map = lighting[c + 5u];
-            let clip = lighting[c + 6u];
-            let dims = vec2<f32>(textureDimensions(t_shadow));
-            let n = u32(clamp(ceil(2.0 * s * map.x * dims.x), 1.0, 6.0));
-            let sub = s / f32(n);
-            var sum = vec3<f32>(0.0);
-            for (var j = 0u; j < n; j++) {
-                for (var k = 0u; k < n; k++) {
-                    let q = u + (vec2<f32>(f32(k), f32(j)) * 2.0 + 1.0) * sub - s;
-                    let cov = span(q.x, sub, rect.x, rect.z) * span(q.y, sub, rect.y, rect.w);
-                    let uv = clamp(q * map.xy + map.zw, clip.xy, clip.zw);
-                    let texel = textureSampleLevel(t_shadow, s_linear, uv, 0.0);
-                    let col = texel.rgb / max(texel.a, 1e-6);
-                    sum += 1.0 - l4.x * cov * texel.a * info.x * (1.0 - info.y * col);
-                }
-            }
-            keep *= sum / f32(n * n);
-        }
-    }
-    return keep;
-}
-
 // AE's Classic 3D lighting (AE-CMP-436, light.rs `shade`) of straight colour
 // `c` at input texel `u`, from the lighting record at `o`.
 struct Shaded {
@@ -416,7 +363,17 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
         var k = l2.rgb * atten;
         if l4.x > 0.0 {
             let full = dot(k * nl, vec3<f32>(0.2126, 0.7152, 0.0722));
-            k *= shadow(o, p, l0, l1, l4, pixel);
+            if l4.z >= 0.0 {
+                // The layer's shadow map (shadowmap.wgsl): slot l4.z of
+                // l4.w × l3.w texels; the transform sits in the casters' place.
+                let xf = lighting[o + u32(lighting[o + 6u].z)];
+                let t = vec2<f32>(u.x * xf.x + xf.y, u.y * xf.z + xf.w);
+                let size = vec2<f32>(l4.w, l3.w);
+                let q = vec2<f32>(l4.z * l4.w, 0.0) + clamp(t, vec2<f32>(0.5), size - 0.5);
+                k *= textureSampleLevel(t_shadow, s_linear, q / vec2<f32>(textureDimensions(t_shadow)), 0.0).rgb;
+            } else {
+                k *= shadow(o, p, u, i, l0, l1, l4, pixel);
+            }
             free += full;
             kept += dot(k * nl, vec3<f32>(0.2126, 0.7152, 0.0722));
         }
@@ -427,6 +384,28 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
     let spec_color = mix(vec3<f32>(1.0), c, lighting[o + 6u].x);
     var out: Shaded;
     out.color = max(c * (mat.x * amb + mat.y * diff) + mat.z * spec_color * spec, vec3<f32>(0.0));
+    // Advanced 3D reflections of the environment picture (light.rs: the
+    // block's offset in the first row's w, the rolloff in the second's).
+    let at = u32(lighting[o].w);
+    if at > 0u {
+        let e = o + at;
+        let r0 = lighting[e];
+        let r = reflect(-v, n);
+        let d = vec3<f32>(dot(r0.xyz, r), dot(lighting[e + 1u].xyz, r), dot(lighting[e + 2u].xyz, r));
+        let dn = normalize(d);
+        let uv = vec2<f32>(0.5 + atan2(dn.x, dn.z) / 6.2831853, 0.5 + asin(clamp(dn.y, -1.0, 1.0)) / 3.14159265);
+        let tint = lighting[e + 3u];
+        let lod = (1.0 - tint.w) * (r0.w - 1.0);
+        var seen = textureSampleLevel(t_env, s_env, uv, lod).rgb * tint.rgb;
+        if lighting[e + 1u].w > 0.5 {
+            // Display-encode for a non-linear working space.
+            let x = max(seen, vec3<f32>(0.0));
+            seen = select(1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3<f32>(0.0031308));
+        }
+        let rolloff = lighting[o + 1u].w;
+        let f = lighting[e + 2u].w * ((1.0 - rolloff) + rolloff * pow(1.0 - abs(dot(n, v)), 5.0));
+        out.color = mix(out.color, seen, clamp(f, 0.0, 1.0));
+    }
     out.shadow = select(0.0, clamp(1.0 - kept / free, 0.0, 1.0), free > 0.0);
     return out;
 }
@@ -474,7 +453,12 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
 
     var src: vec4<f32>;
     var light: vec3<f32>;
-    if (flags & FLAG_TEXTURE) != 0u {
+    if (flags & FLAG_WIREFRAME) != 0u {
+        let edge = min((u - d.rect.xy) * kxy, (d.rect.zw - u) * kxy);
+        k *= clamp(1.5 - min(edge.x, edge.y), 0.0, 1.0);
+        src = vec4<f32>(1.0);
+        light = src.rgb;
+    } else if (flags & FLAG_TEXTURE) != 0u {
         // Minified layers average a grid of bilinear samples over the pixel's
         // footprint in the source (a box prefilter, like AE's downsampling);
         // others take one sample.
@@ -484,7 +468,9 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
         let lo = d.rect.xy + 0.5;
         let hi = max(d.rect.zw - 0.5, lo);
         let n = u32(clamp(ceil(max(length(du_dx), length(du_dy))), 1.0, 4.0));
-        if n == 1u {
+        if (flags & FLAG_DRAFT) != 0u {
+            src = textureLoad(t_src, vec2<i32>(floor(clamp(u, lo, hi))), 0);
+        } else if n == 1u {
             src = textureSampleLevel(t_src, s_linear, clamp(u, lo, hi) * d.src.xy, 0.0);
         } else {
             var acc = vec4<f32>(0.0);
@@ -571,11 +557,13 @@ fn fs_motion(in: VsOut) -> @location(0) vec4<f32> {
     let n = max(d.extra.z, 1u);
     let projective = (d.mode.y & FLAG_PROJECTIVE) != 0u;
     let lit = (d.mode.y & FLAG_LIT) != 0u;
-    // Lit per sample: records of 7 + 5 per light + 8 per caster vec4s.
+    // Lit per sample: records of 7 + 5 per light + (8 + lights) per caster
+    // + 1 + 64 per light (the shadow grid) vec4s.
     var stride = 0u;
     if lit && (d.mode.y & FLAG_LIT_SAMPLES) != 0u {
         let o = d.extra.w;
-        stride = 7u + 5u * u32(lighting[o + 3u].w) + 8u * u32(lighting[o + 6u].y);
+        let nl = u32(lighting[o + 3u].w);
+        stride = 7u + 5u * nl + (9u + nl) * u32(lighting[o + 6u].y) + 1u + 64u * nl;
     }
     for (var i = 0u; i < n; i++) {
         let s = samples[d.extra.y + i];
@@ -606,6 +594,21 @@ fn finish(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k_in: f32)
             v = 1.0 - v;
         }
         k = k * clamp(v, 0.0, 1.0);
+    }
+    if (flags & FLAG_OCCLUDE) != 0u {
+        let mt = vec2<i32>(floor(p - d.matte.xy));
+        if all(mt >= vec2<i32>(0)) && all(vec2<f32>(mt) < d.matte.zw) {
+            let m = textureLoad(t_matte, mt, 0);
+            let kz = d.occl.x * p.x + d.occl.y * p.y + d.occl.z;
+            var z = kz;
+            if d.occl.w < 1.5 {
+                z = select(-1.0, 1.0 / kz, kz > 0.0);
+            }
+            let model = m.x + m.y;
+            if m.z > 0.0 && z > model * (1.0 + 1e-4) + 1e-3 {
+                k = k * (1.0 - m.z);
+            }
+        }
     }
     src = src * k;
 

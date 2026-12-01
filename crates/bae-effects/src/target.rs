@@ -16,6 +16,12 @@ use bae_render::{EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, Rende
 
 /// GPU access while an effect is encoded.
 pub trait EffectTarget {
+    /// A reusable intermediate; targets without frame caching return none.
+    fn cached_image(&mut self, _key: bae_render::FrameKey) -> Option<GpuImage> {
+        None
+    }
+    /// Keep a derived image across renders on this target.
+    fn remember_image(&mut self, _key: bae_render::FrameKey, _image: GpuImage) {}
     /// Encode an existing declarative pass into this target and its texture pool.
     fn declarative(
         &mut self,
@@ -58,6 +64,12 @@ pub trait EffectTarget {
 }
 
 impl EffectTarget for EncodeContext<'_> {
+    fn cached_image(&mut self, key: bae_render::FrameKey) -> Option<GpuImage> {
+        EncodeContext::cached_image(self, key)
+    }
+    fn remember_image(&mut self, key: bae_render::FrameKey, image: GpuImage) {
+        EncodeContext::remember_image(self, key, image)
+    }
     fn declarative(
         &mut self,
         effect: &bae_plugin::DeclarativeEffect,
@@ -99,6 +111,43 @@ impl EffectTarget for EncodeContext<'_> {
     ) -> Result<GpuImage, RenderError> {
         EncodeContext::allocate_format(self, rect, pixel_scale, format)
     }
+}
+
+/// Runs an effect written for full resolution (its shaders work in render
+/// pixels and read the input's `rect` in the same units) on the input's
+/// texels: at a reduced resolution the input `rect` is in full-resolution
+/// pixels, and such an effect mixed the two (its output covered a quarter of
+/// the layer, which the next effect then read). The result is put back in the
+/// input's space.
+pub(crate) fn in_texel_space(
+    target: &mut dyn EffectTarget,
+    input: &GpuImage,
+    roi: IRect,
+    encode: impl FnOnce(&mut dyn EffectTarget, &GpuImage, IRect) -> Result<GpuImage, RenderError>,
+) -> Result<GpuImage, RenderError> {
+    let s = input.pixel_scale;
+    if !s.is_finite() || s <= 0.0 || (s - 1.0).abs() < 1e-9 {
+        return encode(target, input, roi);
+    }
+    let [w, h] = input.texel_size();
+    let x0 = (f64::from(input.rect.x0) / s).floor() as i32;
+    let y0 = (f64::from(input.rect.y0) / s).floor() as i32;
+    let mut local = input.clone();
+    local.rect = IRect::new(x0, y0, x0 + w as i32, y0 + h as i32);
+    local.pixel_scale = 1.0;
+    let mut out = encode(target, &local, roi)?;
+    if out.texture == input.texture && out.rect == local.rect {
+        return Ok(input.clone());
+    }
+    let px = |v: i32| (f64::from(v) * s).round() as i32;
+    out.rect = IRect::new(
+        px(out.rect.x0),
+        px(out.rect.y0),
+        px(out.rect.x1),
+        px(out.rect.y1),
+    );
+    out.pixel_scale = s;
+    Ok(out)
 }
 
 /// An effect that can encode into any [`EffectTarget`]. Every built-in effect

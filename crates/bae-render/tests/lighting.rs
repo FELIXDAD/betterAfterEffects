@@ -83,6 +83,7 @@ fn light(kind: LightKind, at: DVec3, aim: DVec3) -> Light {
         shadow_darkness: 100.0,
         shadow_diffusion: 0.0,
         scope_below: None,
+        environment: None,
     }
 }
 
@@ -383,6 +384,8 @@ fn shadow_worst(img: &Image, comp: &RenderComp) -> u8 {
         opacity: 1.0,
         transmission: caster.material.light_transmission,
         pixels: CasterPixels::Solid(color),
+        shadow_color: caster.material.shadow_color,
+        footprints: Arc::new([]),
     }];
     let cam = comp.view_camera();
     let size = DVec2::splat(200.0);
@@ -436,6 +439,16 @@ fn shadows_match_the_reference_model() {
     // Deep in the hard shadow: no light at all.
     let img = render(&mut r, &shadow_scene(0.0, 100.0, 0.0));
     assert_eq!(img.px(185, 185), [0, 0, 0, 255]);
+    // Advanced 3D Shadow Color: the shadow lets that colour through.
+    let mut red = shadow_scene(0.0, 100.0, 0.0);
+    red.layers[0].material.shadow_color = [1.0, 0.0, 0.0];
+    let img = render(&mut r, &red);
+    assert!(shadow_worst(&img, &red) <= 3, "shadow colour vs reference");
+    let px = img.px(185, 185);
+    assert!(
+        px[0] > 100 && px[1] == 0 && px[2] == 0,
+        "a red shadow: {px:?}"
+    );
 }
 
 #[test]
@@ -498,4 +511,116 @@ fn shadow_only_modes() {
     let shadow = only_shadows.px(185, 185);
     assert!(shadow[3] > 240 && shadow[0] < 8, "the shadow: {shadow:?}");
     assert!(only_shadows.px(10, 190)[3] < 8, "no receiver where lit");
+}
+
+/// An environment light's Source and Background options reach the renderer;
+/// a hidden source layer still counts (the frame depends on its pixels).
+#[test]
+fn evaluator_passes_environment_light_sources() {
+    let mut b = SceneBuilder::new();
+    let comp = b
+        .comp(
+            "main",
+            200,
+            200,
+            bae_model::FrameRate::FPS_30,
+            Time::ONE_SECOND,
+        )
+        .unwrap();
+    let light = b.layer(&comp, "light", "light", None).unwrap();
+    b.set(&light, "light:type", Value::Enum("environment".into()))
+        .unwrap();
+    let hdri = b
+        .solid_layer(&comp, "hdri", [1.0, 0.5, 0.0, 1.0], [400, 200], [0.0, 0.0])
+        .unwrap();
+    b.set(&hdri, "enabled", Value::Bool(false)).unwrap();
+    b.set(&light, "light:source", Value::PrimRef(hdri.clone()))
+        .unwrap();
+    b.set(&light, "light:background_visible", Value::Bool(true))
+        .unwrap();
+    b.set(&light, "light:background_opacity", Value::Float(50.0))
+        .unwrap();
+    let stage = b.into_stage();
+    let mut eval = AnimEvaluator::new(None);
+    let rc = eval.evaluate(&stage, &comp, Time::ZERO).unwrap();
+    let index = rc.layers.iter().position(|l| l.path == hdri).unwrap();
+    assert_eq!(
+        rc.lights[0].environment,
+        Some(bae_render::light::EnvironmentSource {
+            layer: index,
+            background: Some([0.5, 0.0]),
+        })
+    );
+    assert!(!rc.layers[index].visible);
+    assert!(!rc.layers[index].inert, "the light reads it");
+}
+
+/// Shadows that hold still are drawn into a receiver-space map once (the
+/// second frame with the same layers and lights) and sampled from then on;
+/// the map matches the per-pixel shadows closely.
+#[test]
+fn still_shadows_come_from_a_cached_map() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::with_config(
+        gpu,
+        bae_render::RendererConfig {
+            frame_cache_bytes: 0,
+            ..bae_render::RendererConfig::default()
+        },
+    );
+    let comp = shadow_scene(10.0, 80.0, 0.0);
+    let frame = |r: &mut Renderer| {
+        let f = r.render_frame(&comp, &RenderRequest::full()).unwrap();
+        let img = r.read_rgba8(&f, OutputAlpha::Straight).unwrap();
+        (f.stats.passes, img)
+    };
+    let (per_pixel_passes, per_pixel) = frame(&mut r);
+    let (map_passes, mapped) = frame(&mut r);
+    assert_eq!(map_passes, per_pixel_passes + 1, "the map is drawn");
+    let (cached_passes, cached) = frame(&mut r);
+    assert_eq!(cached_passes, per_pixel_passes, "then reused");
+    assert_eq!(cached.data, mapped.data);
+    let worst = per_pixel
+        .data
+        .iter()
+        .zip(&mapped.data)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap();
+    assert!(worst <= 24, "map vs per pixel: {worst}");
+}
+
+/// The render queue renders at Best Settings: a Draft layer is drawn at Best
+/// in final renders; previews honour the switch.
+#[test]
+fn final_renders_ignore_the_quality_switch() {
+    let mut b = SceneBuilder::new();
+    let comp = b
+        .comp(
+            "main",
+            100,
+            100,
+            bae_model::FrameRate::FPS_30,
+            Time::ONE_SECOND,
+        )
+        .unwrap();
+    let layer = b
+        .solid_layer(&comp, "a", [1.0, 1.0, 1.0, 1.0], [50, 50], [0.0, 0.0])
+        .unwrap();
+    b.set(&layer, "quality", Value::Enum("draft".into()))
+        .unwrap();
+    let stage = b.into_stage();
+    let quality = |purpose| {
+        let mut eval = AnimEvaluator::new(None).with_purpose(purpose);
+        let rc = eval.evaluate(&stage, &comp, Time::ZERO).unwrap();
+        rc.layers[0].quality
+    };
+    assert_eq!(
+        quality(bae_render::RenderPurpose::Final),
+        bae_anim::LayerQuality::Best
+    );
+    assert_eq!(
+        quality(bae_render::RenderPurpose::Preview),
+        bae_anim::LayerQuality::Draft
+    );
 }

@@ -10,10 +10,10 @@ use bae_model::{PrimPath, Stage};
 use bae_motion::query::{self, CompInfo};
 use bae_render::ExportFormat;
 use bae_ui::dialog::{self, Outcome};
-use bae_ui::{PanelContext, tr};
+use bae_ui::{Accessible as _, PanelContext, tr};
 use egui::{Id, Ui};
 
-use crate::render_queue::{self, Channels, FORMATS, SharedRenderQueue};
+use crate::render_queue::{self, Channels, FORMATS, QueueResolution, SharedRenderQueue};
 
 /// Render Settings ▸ Time Span.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +42,8 @@ pub struct RenderSettings {
     comp: PrimPath,
     title: String,
     span: Span,
+    resolution: QueueResolution,
+    proxy_use: bae_render::ProxyUse,
     start: f64,
     end: f64,
 }
@@ -64,6 +66,8 @@ impl RenderSettings {
             item,
             comp: it.comp.clone(),
             title: it.comp_name.clone(),
+            resolution: it.resolution,
+            proxy_use: it.proxy_use,
             span,
             start: it.start as f64,
             end: it.end as f64,
@@ -75,8 +79,9 @@ impl RenderSettings {
             return false;
         };
         let id = Id::new("bae-ui-motion.render-settings");
+        let comp_factor = crate::viewer::comp_resolution(cx.stage, &self.comp);
         let shown = dialog::window(ctx, id, tr("Render Settings"), |ui| {
-            self.body(ui, id, &info)
+            self.body(ui, id, &info, comp_factor)
         });
         match shown {
             Some(Outcome::Ok) => {
@@ -85,6 +90,8 @@ impl RenderSettings {
                 if let Some(it) = queue.lock().item_mut(self.item) {
                     it.start = start;
                     it.end = end;
+                    it.resolution = self.resolution;
+                    it.proxy_use = self.proxy_use;
                 }
                 false
             }
@@ -107,17 +114,47 @@ impl RenderSettings {
         }
     }
 
-    fn body(&mut self, ui: &mut Ui, id: Id, info: &CompInfo) -> Outcome {
+    fn body(&mut self, ui: &mut Ui, id: Id, info: &CompInfo, comp_factor: u32) -> Outcome {
         ui.set_width(520.0);
         ui.label(egui::RichText::new(format!("{} “{}”", tr("Composition"), self.title)).strong());
         ui.indent(id.with("comp"), |ui| {
             fixed(ui, "Quality:", "Best");
-            fixed(ui, "Resolution:", "Full");
+            dialog::row(ui, LW, tr("Resolution:"), |ui| {
+                let names = QueueResolution::ALL.map(|r| tr(r.label()));
+                let mut selected = self.resolution as usize;
+                if bae_ui::widgets::dropdown(ui, "rq-resolution", &mut selected, &names, 170.0)
+                    .labeled_value(
+                        egui::WidgetType::ComboBox,
+                        tr("Resolution:"),
+                        names[selected],
+                    )
+                    .changed()
+                {
+                    self.resolution = QueueResolution::ALL[selected];
+                }
+            });
+            let [w, h] = self
+                .resolution
+                .resolve(comp_factor)
+                .scaled_size(info.width, info.height);
             dialog::row(ui, LW, "", |ui| {
-                ui.label(format!("{} {} × {}", tr("Size:"), info.width, info.height));
+                ui.label(format!("{} {w} × {h}", tr("Size:")));
             });
             fixed(ui, "Disk Cache:", "Read Only");
-            fixed(ui, "Proxy Use:", "Use No Proxies");
+            dialog::row(ui, LW, tr("Proxy Use:"), |ui| {
+                let uses = render_queue::PROXY_USES;
+                let names = uses.map(|(_, label)| tr(label));
+                let mut i = uses
+                    .iter()
+                    .position(|(p, _)| *p == self.proxy_use)
+                    .unwrap_or(3);
+                if bae_ui::widgets::dropdown(ui, "rq-proxy-use", &mut i, &names, 170.0)
+                    .labeled_value(egui::WidgetType::ComboBox, tr("Proxy Use:"), names[i])
+                    .changed()
+                {
+                    self.proxy_use = uses[i].0;
+                }
+            });
             fixed(ui, "Effects:", "Current Settings");
             fixed(ui, "Solo Switches:", "Current Settings");
             fixed(ui, "Guide Layers:", "All Off");
@@ -205,6 +242,7 @@ const QT_CODECS: [(ExportFormat, &str); 5] = [
 #[derive(Clone, Debug)]
 pub struct OutputModule {
     item: u64,
+    module: usize,
     format: ExportFormat,
     channels: Channels,
     bit_rate: f64,
@@ -212,11 +250,13 @@ pub struct OutputModule {
 }
 
 impl OutputModule {
-    pub(crate) fn new(queue: &SharedRenderQueue, item: u64) -> Option<Self> {
+    pub(crate) fn new(queue: &SharedRenderQueue, item: u64, module: usize) -> Option<Self> {
         let q = queue.lock();
         let it = q.items().iter().find(|i| i.id == item)?;
+        let it = it.outputs.get(module)?;
         Some(OutputModule {
             item,
+            module,
             format: it.format,
             channels: it.channels,
             bit_rate: it.bit_rate_mbps,
@@ -232,7 +272,11 @@ impl OutputModule {
         match shown {
             Some(Outcome::Ok) => {
                 let queue = render_queue::shared(cx.resources);
-                if let Some(it) = queue.lock().item_mut(self.item) {
+                if let Some(it) = queue
+                    .lock()
+                    .item_mut(self.item)
+                    .and_then(|i| i.outputs.get_mut(self.module))
+                {
                     if it.format != self.format {
                         it.set_format(self.format);
                     }
@@ -259,7 +303,7 @@ impl OutputModule {
                 .iter()
                 .copied()
                 .filter(|f| {
-                    render_queue::format_available(*f)
+                    render_queue::ui_format_available(*f)
                         && (!f.is_quicktime() || *f == ExportFormat::ProRes)
                 })
                 .collect();
@@ -354,6 +398,9 @@ impl OutputModule {
                     self.pcm_audio = i == 0;
                 }
             });
+        } else if self.format.is_image() {
+            fixed(ui, "Audio Output", "Off");
+            ui.label(tr("Image sequences do not contain audio."));
         } else {
             fixed(ui, "Audio Output", "Audio Output Auto");
         }
@@ -374,6 +421,8 @@ pub(crate) const STRINGS: &[&str] = &[
     "Disk Cache:",
     "Read Only",
     "Proxy Use:",
+    "Use All Proxies",
+    "Use Comp Proxies Only",
     "Use No Proxies",
     "Effects:",
     "Current Settings",

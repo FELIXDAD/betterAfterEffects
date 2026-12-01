@@ -29,7 +29,8 @@ pub(super) fn paint_key(p: &egui::Painter, c: Pos2, k: &Keyframe, selected: bool
         p.circle(c, 2.5, fill, stroke);
         return;
     }
-    let r = 5.0;
+    // AE 26's keyframes are 13 pt tall.
+    let r = 6.5;
     let half = |left: bool, interp: Interpolation, auto: bool| -> Vec<Pos2> {
         let s = if left { -1.0 } else { 1.0 };
         match interp {
@@ -136,6 +137,46 @@ impl KeyPlan {
         let ct = query::to_comp_time(stage, &k.path, k.time);
         query::to_key_time(stage, &k.path, self.map(ct))
     }
+
+    /// The dragged properties as the release will leave them, for the live
+    /// preview (#593).
+    pub(super) fn preview(&self, stage: &Stage) -> Vec<bae_anim::AttrOverride> {
+        let mut out: Vec<bae_anim::AttrOverride> = Vec::new();
+        let mut groups: Vec<(&PrimPath, &str)> = Vec::new();
+        for k in &self.keys {
+            if !groups.iter().any(|(p, a)| *p == &k.path && *a == k.attr) {
+                groups.push((&k.path, &k.attr));
+            }
+        }
+        for (path, attr) in groups {
+            let Some(spec) = query::attr_spec(stage, path, attr) else {
+                continue;
+            };
+            let edits: Vec<KeyEdit> = self
+                .keys
+                .iter()
+                .filter(|k| k.path == *path && k.attr == attr)
+                .filter_map(|k| {
+                    let nt = self.key_time(stage, k);
+                    (nt != k.time).then(|| {
+                        let mut e = KeyEdit::new(k.clone());
+                        e.time = Some(nt);
+                        e
+                    })
+                })
+                .collect();
+            if edits.is_empty() {
+                continue;
+            }
+            let mine: Vec<&KeyEdit> = edits.iter().collect();
+            out.push(bae_anim::AttrOverride {
+                prim: path.clone(),
+                attr: attr.to_owned(),
+                spec: bae_motion::apply_key_edits(attr, spec, &mine).0,
+            });
+        }
+        out
+    }
 }
 
 impl TimelinePanel {
@@ -162,7 +203,7 @@ impl TimelinePanel {
         let selected_keys = session.lock().selected_keys.clone();
         // Keyframes of a locked layer cannot be selected or moved (AE).
         let locked = query::locked_layer_of(stage, path).is_some();
-        for (t, k) in &spec.keyframes {
+        for (index, (t, k)) in spec.keyframes.iter().enumerate() {
             let kr = KeyRef::new(path.clone(), attr, *t);
             let selected = selected_keys.contains(&kr);
             let mut ct = query::to_comp_time(stage, path, *t);
@@ -173,7 +214,21 @@ impl TimelinePanel {
             if !graph.expand(6.0).contains(c) {
                 continue;
             }
-            paint_key(&p, c, k, selected);
+            if self.display.indices {
+                p.text(
+                    c,
+                    Align2::CENTER_CENTER,
+                    (index + 1).to_string(),
+                    theme::small(),
+                    if selected {
+                        color::ACCENT
+                    } else {
+                        color::KEYFRAME
+                    },
+                );
+            } else {
+                paint_key(&p, c, k, selected);
+            }
             #[cfg(test)]
             self.last_keys.push((kr.clone(), c));
             let hit = Rect::from_center_size(c, vec2(11.0, 13.0));
@@ -395,6 +450,9 @@ impl TimelinePanel {
                 .collect()
         };
         let mut s = session.lock();
+        if let Some(k) = s.key_preview.as_mut().filter(|k| k.owner == "bars") {
+            k.committed = Some((stage.revision(), std::time::Instant::now()));
+        }
         s.expect(crate::session::Pending::Keys(moved.clone()));
         s.selected_keys = moved;
     }

@@ -38,7 +38,14 @@ struct Monitor {
     ended_at: AtomicU64,
     clock: clock::Clock,
     gain: AtomicU32,
-    peaks: AtomicU64,
+    muted: AtomicBool,
+    /// Stereo peaks (f32 bits; non-negative, so they order like integers) since
+    /// the meter last read them: every block raises them, the meter takes them.
+    peaks: [AtomicU32; 2],
+    // Bit 0 routes L to output 2, bit 1 routes R to output 1. Zero is stereo.
+    routing: AtomicU32,
+    /// The last device buffer carried preview samples.
+    audible: AtomicBool,
 }
 
 struct Sink {
@@ -57,7 +64,12 @@ impl Sink {
             self.offset = 0;
             self.consumed = 0;
         }
-        let gain = f32::from_bits(self.monitor.gain.load(Ordering::Relaxed));
+        let gain = if self.monitor.muted.load(Ordering::Relaxed) {
+            0.0
+        } else {
+            f32::from_bits(self.monitor.gain.load(Ordering::Relaxed))
+        };
+        let routing = self.monitor.routing.load(Ordering::Relaxed);
         let mut peaks = [0.0_f32; 2];
         let first = self.consumed;
         let mut output = data.chunks_exact_mut(channels);
@@ -91,8 +103,11 @@ impl Sink {
                 if channels == 1 {
                     out[0] = T::from_sample(((frame[0] + frame[1]) * 0.5).clamp(-1.0, 1.0));
                 } else {
-                    out[0] = T::from_sample(frame[0].clamp(-1.0, 1.0));
-                    out[1] = T::from_sample(frame[1].clamp(-1.0, 1.0));
+                    let mut mapped = [0.0; 2];
+                    mapped[usize::from(routing & 1 != 0)] += frame[0];
+                    mapped[usize::from(routing & 2 == 0)] += frame[1];
+                    out[0] = T::from_sample(mapped[0].clamp(-1.0, 1.0));
+                    out[1] = T::from_sample(mapped[1].clamp(-1.0, 1.0));
                 }
             }
             self.consumed += count as u64;
@@ -102,25 +117,80 @@ impl Sink {
                 self.offset = 0;
             }
         }
-        let bits = peaks.map(f32::to_bits);
-        self.monitor.peaks.store(
-            u64::from(bits[0]) | (u64::from(bits[1]) << 32),
-            Ordering::Relaxed,
-        );
+        for (held, peak) in self.monitor.peaks.iter().zip(peaks) {
+            held.fetch_max(peak.to_bits(), Ordering::Relaxed);
+        }
         if self.consumed != first {
             self.monitor
                 .clock
                 .publish(epoch, nanos, first, self.consumed - first);
         }
+        self.monitor
+            .audible
+            .store(self.consumed != first, Ordering::Relaxed);
     }
 }
 
-/// Default device with a reusable decoding/mixing thread.
+/// Devices visible on the native audio host when the output was negotiated.
+#[derive(Debug, Default)]
+pub struct OutputDevices {
+    pub default_name: String,
+    /// Stable backend ID and user-visible name.
+    pub outputs: Arc<[(String, String)]>,
+}
+
+impl OutputDevices {
+    /// Enumerate on the device worker. Some drivers block while enumerating.
+    pub fn enumerate() -> Self {
+        let host = cpal::default_host();
+        let default_name = host
+            .default_output_device()
+            .and_then(|device| device.description().ok())
+            .map(|description| description.name().to_owned())
+            .unwrap_or_default();
+        let outputs = host
+            .output_devices()
+            .into_iter()
+            .flatten()
+            .filter_map(|device| {
+                Some((
+                    device.id().ok()?.to_string(),
+                    device.description().ok()?.name().to_owned(),
+                ))
+            })
+            .collect();
+        Self {
+            default_name,
+            outputs,
+        }
+    }
+}
+
+/// Native output selection and requested device buffer duration.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct OutputConfig {
+    pub device_id: String,
+    pub latency_ms: u32,
+}
+
+impl Default for OutputConfig {
+    fn default() -> Self {
+        Self {
+            device_id: "system_default".into(),
+            latency_ms: 200,
+        }
+    }
+}
+
+/// Device with a reusable decoding/mixing thread.
 pub struct AudioOutput {
     stream: cpal::Stream,
     commands: Sender<producer::Command>,
     monitor: Arc<Monitor>,
     rate: u32,
+    device_name: String,
+    channels: u16,
+    buffer_frames: Option<u32>,
 }
 impl std::fmt::Debug for AudioOutput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -133,12 +203,48 @@ impl std::fmt::Debug for AudioOutput {
 impl AudioOutput {
     /// Negotiate the device's native sample format and start the producer.
     pub fn open() -> Result<Self, String> {
-        let device = cpal::default_host()
-            .default_output_device()
-            .ok_or("No audio output device")?;
+        Self::open_with(&OutputConfig::default())
+    }
+
+    /// Open the selected endpoint with a buffer supported by the device.
+    pub fn open_with(request: &OutputConfig) -> Result<Self, String> {
+        let host = cpal::default_host();
+        // A saved device that is gone (unplugged, renamed) plays on the
+        // system's default output instead of going silent.
+        let device = (request.device_id != "system_default")
+            .then(|| request.device_id.parse().ok())
+            .flatten()
+            .and_then(|id| host.device_by_id(&id))
+            .or_else(|| host.default_output_device())
+            .ok_or("Audio output device unavailable")?;
         let config = device.default_output_config().map_err(|e| e.to_string())?;
         let rate = config.sample_rate();
-        let (writer, reader) = RingBuffer::new(8);
+        let channels = config.channels();
+        let device_name = device
+            .description()
+            .map(|d| d.name().to_owned())
+            .unwrap_or_default();
+        let requested_frames =
+            (u64::from(rate) * u64::from(request.latency_ms.clamp(1, 500))).div_ceil(1000) as u32;
+        let mut stream_config = config.config();
+        // Audio Hardware > Latency caps the device buffer (AE): the device's
+        // own buffer unless the setting asks for less, so the default never
+        // plays later than the device would by itself.
+        let device_frames = default_buffer_frames(&device, &stream_config, config.sample_format());
+        let mut frames = device_frames.unwrap_or(requested_frames);
+        if let cpal::SupportedBufferSize::Range { min, max } = *config.buffer_size()
+            && device_frames.is_none_or(|d| requested_frames < d)
+        {
+            frames = requested_frames.clamp(min, max);
+            stream_config.buffer_size = cpal::BufferSize::Fixed(frames);
+        }
+        // The ring only feeds the device buffer: no latency of its own.
+        let (writer, reader) = RingBuffer::new(
+            (frames as usize)
+                .div_ceil(BLOCK_FRAMES)
+                .saturating_mul(2)
+                .max(4),
+        );
         let monitor = Arc::new(Monitor {
             gain: AtomicU32::new(1.0_f32.to_bits()),
             ..Monitor::default()
@@ -152,7 +258,7 @@ impl AudioOutput {
         };
         macro_rules! build {
             ($t:ty) => {
-                stream::<$t>(&device, config.into(), sink)
+                stream::<$t>(&device, stream_config, sink)
             };
         }
         let stream = match config.sample_format() {
@@ -165,6 +271,7 @@ impl AudioOutput {
             format => return Err(format!("Unsupported output format: {format}")),
         }
         .map_err(|e| e.to_string())?;
+        let buffer_frames = stream.buffer_size().ok().filter(|size| *size > 0);
         stream.play().map_err(|e| e.to_string())?;
         let (commands, messages) = mpsc::channel();
         let worker_monitor = monitor.clone();
@@ -177,6 +284,9 @@ impl AudioOutput {
             commands,
             monitor,
             rate,
+            device_name,
+            channels,
+            buffer_frames,
         })
     }
 
@@ -209,6 +319,21 @@ impl AudioOutput {
     pub fn sample_rate(&self) -> u32 {
         self.rate
     }
+
+    /// Name and channel count of the stream negotiated during device warm-up.
+    pub fn device_info(&self) -> (&str, u16) {
+        (&self.device_name, self.channels)
+    }
+    /// Buffer length actually negotiated by the driver, when provided.
+    pub fn buffer_frames(&self) -> Option<u32> {
+        self.buffer_frames
+    }
+
+    /// Route the left and right program channels on the running output stream.
+    pub fn set_channel_mapping(&self, left_to_second: bool, right_to_first: bool) {
+        let routing = u32::from(left_to_second) | (u32::from(right_to_first) << 1);
+        self.monitor.routing.store(routing, Ordering::Relaxed);
+    }
     /// The operating system invalidated the audio stream.
     pub fn device_lost(&self) -> bool {
         self.monitor.failed.load(Ordering::Relaxed)
@@ -225,18 +350,29 @@ impl AudioOutput {
     pub fn set_loop(&self, repeat: bool) {
         self.monitor.repeat.store(repeat, Ordering::Relaxed);
     }
+    /// Mute monitoring while the device clock and producer continue advancing.
+    pub fn set_muted(&self, muted: bool) {
+        self.monitor.muted.store(muted, Ordering::Relaxed);
+    }
+
     /// Change the monitor gain in linear amplitude.
     pub fn set_gain(&self, gain: f32) {
         self.monitor.gain.store(gain.to_bits(), Ordering::Relaxed);
     }
 
-    /// Stereo peaks after monitor gain and before device clipping.
+    /// Stereo peaks after monitor gain and before device clipping, since the
+    /// last call (the meter reads once per frame and sees every block's peak).
     pub fn peaks(&self) -> [f32; 2] {
-        let bits = self.monitor.peaks.load(Ordering::Relaxed);
-        [
-            f32::from_bits(bits as u32),
-            f32::from_bits((bits >> 32) as u32),
-        ]
+        self.monitor
+            .peaks
+            .each_ref()
+            .map(|p| f32::from_bits(p.swap(0, Ordering::Relaxed)))
+    }
+
+    /// The device's last buffer carried preview samples: false from the first
+    /// buffer after [`Self::stop`] (or the end of the range) on.
+    pub fn audible(&self) -> bool {
+        self.monitor.audible.load(Ordering::Relaxed)
     }
 
     /// Silence queued audio while retaining the device and the prepared sources.
@@ -244,6 +380,18 @@ impl AudioOutput {
         self.monitor.epoch.fetch_add(1, Ordering::AcqRel);
         let _ = self.commands.send(producer::Command::Stop);
     }
+}
+
+/// The buffer the device picks on its own (a silent probe stream).
+fn default_buffer_frames(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    format: SampleFormat,
+) -> Option<u32> {
+    let probe = device
+        .build_output_stream_raw(*config, format, |_, _| {}, |_| {}, None)
+        .ok()?;
+    probe.buffer_size().ok().filter(|n| *n > 0)
 }
 
 fn stream<T: SizedSample + FromSample<f32>>(
@@ -310,6 +458,9 @@ mod tests {
         assert_eq!(monitor.clock.heard(2, 4_000_000, 1000), 1);
         assert_eq!(monitor.clock.heard(2, 8_000_000, 1000), 3);
 
+        // The meter keeps the loudest block until it reads it.
+        let peak = |i: usize| f32::from_bits(monitor.peaks[i].swap(0, Ordering::Relaxed));
+        assert_eq!([peak(0), peak(1)], [0.75, 0.75]);
         // The master fader changes the actual samples. Meters see each peak before clipping.
         monitor.gain.store(2.0_f32.to_bits(), Ordering::Relaxed);
         let mut chunk = writer.write_chunk(1).unwrap();
@@ -321,8 +472,49 @@ mod tests {
         let mut stereo = [0.0; 2];
         sink.pull(&mut stereo, 2, 9_000_000);
         assert_eq!(stereo, [-1.0, 0.5]);
-        let bits = monitor.peaks.load(Ordering::Relaxed);
-        assert_eq!(f32::from_bits(bits as u32), 1.5);
-        assert_eq!(f32::from_bits((bits >> 32) as u32), 0.5);
+        assert_eq!([peak(0), peak(1)], [1.5, 0.5]);
+
+        // Routing changes on the existing stream. The two sources may share an output.
+        for (routing, expected) in [(3, [0.5, -1.0]), (1, [0.0, -1.0]), (2, [-1.0, 0.0])] {
+            monitor.routing.store(routing, Ordering::Relaxed);
+            let mut chunk = writer.write_chunk(1).unwrap();
+            let block = &mut chunk.as_mut_slices().0[0];
+            block.epoch = 2;
+            block.len = 1;
+            block.samples[0] = [-0.75, 0.25];
+            chunk.commit_all();
+            sink.pull(&mut stereo, 2, 10_000_000);
+            assert_eq!(stereo, expected);
+        }
+    }
+
+    #[test]
+    fn muted_monitor_keeps_consuming_pcm_and_recovers_its_gain() {
+        let (mut writer, ring) = RingBuffer::new(1);
+        let monitor = Arc::new(Monitor {
+            gain: AtomicU32::new(0.5_f32.to_bits()),
+            ..Monitor::default()
+        });
+        let mut sink = Sink {
+            ring,
+            monitor: monitor.clone(),
+            epoch: 0,
+            offset: 0,
+            consumed: 0,
+        };
+        let mut chunk = writer.write_chunk(1).unwrap();
+        let block = &mut chunk.as_mut_slices().0[0];
+        block.len = 4;
+        block.samples[..4].fill([0.5, -0.5]);
+        chunk.commit_all();
+        let mut stereo = [1.; 4];
+        monitor.muted.store(true, Ordering::Relaxed);
+        sink.pull(&mut stereo, 2, 0);
+        assert_eq!(stereo, [0.; 4]);
+        assert_eq!(sink.consumed, 2);
+        monitor.muted.store(false, Ordering::Relaxed);
+        sink.pull(&mut stereo, 2, 1000);
+        assert_eq!(stereo, [0.25, -0.25, 0.25, -0.25]);
+        assert_eq!(sink.consumed, 4);
     }
 }

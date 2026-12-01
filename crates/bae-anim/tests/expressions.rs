@@ -89,6 +89,21 @@ fn eval(s: &Stage, t: f64) -> bae_anim::EvaluatedComp {
 }
 
 #[test]
+fn localized_pick_whip_lookups_read_the_same_property() {
+    let s = stage(|b| {
+        let target = b.layer(MAIN, "target", "null");
+        b.set(&target, "transform:rotation", 31.0);
+        let source = b.layer(MAIN, "source", "null");
+        b.expr(&source, "transform:rotation", 0.0,
+            r#"var peer = thisComp.layer("target");
+               peer("Transform")("Rotation") + peer("变换")("旋转") + (peer.name === "target" ? 1 : 0)"#);
+    });
+    let comp = eval(&s, 0.0);
+    assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+    assert!(comp.layers.iter().any(|l| l.transform.rotation.z == 63.0));
+}
+
+#[test]
 fn vector_and_interpolation_examples() {
     let samples = [
         ("add([4,5],[1,2,3])[2]", 3.0),
@@ -794,6 +809,43 @@ fn to_comp_projects_3d_layers_through_the_default_camera() {
     assert_eq!(ec.layers[0].transform.opacity, 30.0);
 }
 
+/// fromComp on a 3D layer: a point given at depth 0 (or behind the camera)
+/// is taken at the comp plane, like a 2D point (no projection from the eye).
+#[test]
+fn from_comp_with_no_depth_uses_the_comp_plane() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "a", "null");
+        b.set(&l, "three_d", true)
+            .set(&l, "transform:position", [800.0, 400.0, 300.0])
+            .expr(
+                &l,
+                "transform:rotation",
+                0.0,
+                "fromComp([10, 20, 0])[0] - fromComp([10, 20])[0]",
+            );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(ec.layers[0].transform.rotation.z, 0.0);
+}
+
+/// key(index) takes a property for its index (e.g. a slider), as AE.
+#[test]
+fn key_takes_a_property_for_its_index() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "animated", "null");
+        b.set(&l, "transform:opacity", 2.0);
+        let mut spec = AttrSpec::default();
+        spec.keyframes.insert(secs(0.0), Keyframe::linear(0.0));
+        spec.keyframes.insert(secs(3.0), Keyframe::linear(300.0));
+        spec.expression = Some(Expression::new("thisProperty.key(transform.opacity).time"));
+        b.spec(&l, "transform:rotation", spec);
+    });
+    let ec = eval(&s, 1.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(ec.layers[0].transform.rotation.z, 3.0);
+}
+
 #[test]
 fn expression_controls_by_name_index_and_layer_reference() {
     let s = stage(|b| {
@@ -920,7 +972,7 @@ fn source_text_strings_and_styles() {
             &st,
             "text:source",
             doc("Styled"),
-            "text.sourceText.style.setFontSize(80).setFillColor([1, 0, 0]).setText(\"New\").setFauxBold(true)",
+            "text.sourceText.style.setLineOrientation(\"vertical\").setFontSize(80).setFillColor([1, 0, 0]).setText(\"New\").setFauxBold(true)",
         );
         let n = b.layer(MAIN, "N", "null");
         b.expr(
@@ -937,11 +989,48 @@ fn source_text_strings_and_styles() {
     assert_eq!(text(2).text, "Hi there");
     let styled = text(3);
     assert_eq!(styled.text, "New");
+    assert_eq!(
+        styled.line_orientation,
+        bae_model::LineOrientation::Vertical
+    );
     assert_eq!(styled.style.font_size, 80.0);
     assert_eq!(styled.style.fill_color[..3], [1.0, 0.0, 0.0]);
     assert!(styled.style.faux_bold);
     // 11 characters, 2 words, 50 pt.
     assert_eq!(ec.layers[4].transform.rotation.z, 1100.0 + 20.0 + 5.0);
+}
+
+#[test]
+fn vertical_styles_follow_the_utf16_selection() {
+    let s = stage(|b| {
+        let a = b.layer(MAIN, "A", "text");
+        let mut document = TextDocument::new("中🙂12A", "Arial", 36.);
+        document.line_orientation = bae_model::LineOrientation::Vertical;
+        document.edit_styles(2..4, |style| {
+            style.baseline_direction = bae_model::BaselineDirection::TateChuYoko
+        });
+        b.set(&a, "text:source", Value::TextDocument(Box::new(document)));
+        let r = b.layer(MAIN, "R", "text");
+        b.expr(&r,"text:source",doc("中🙂12A"),r#"
+            var s = thisComp.layer("A").text.sourceText;
+            if (s.style.lineOrientation !== "vertical" || s.getStyleAt(5).baselineDirection !== "default")
+                throw Error("wrong source style");
+            text.sourceText.style.setLineOrientation(s.style.lineOrientation)
+                .setBaselineDirection(s.getStyleAt(3).baselineDirection,3,2)
+        "#);
+    });
+    let ec = eval(&s, 0.);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let d = ec.layers[1].text.as_ref().unwrap();
+    assert_eq!(d.line_orientation, bae_model::LineOrientation::Vertical);
+    assert_eq!(
+        d.style_at(2).baseline_direction,
+        bae_model::BaselineDirection::TateChuYoko
+    );
+    assert_eq!(
+        d.style_at(4).baseline_direction,
+        bae_model::BaselineDirection::Default
+    );
 }
 
 #[test]

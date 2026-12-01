@@ -23,7 +23,23 @@ const ZH: &[(&str, &str)] = &[
     ("File", "文件"),
     ("Help", "帮助"),
     ("Quit BAE", "退出 BAE"),
+    (
+        "Restart BAE with installed plugins disabled for this session?",
+        "重新启动 BAE，并在本次运行中停用已安装的插件？",
+    ),
+    (
+        "BAE is using software rendering. Check that a hardware GPU driver is available.",
+        "BAE 正在使用软件渲染。请检查显卡驱动是否可用。",
+    ),
     ("Window", "窗口"),
+    // File > Import > File: the options of the import dialog (AE 26's terms).
+    ("{} Sequence", "{} 序列"),
+    ("Sequence not available", "序列不可用"),
+    ("Sequence Options:", "序列选项:"),
+    ("Import Options:", "导入选项:"),
+    ("Import Folder", "导入文件夹"),
+    ("All Acceptable Files", "所有可接受的文件"),
+    ("All Files (*.*)", "所有文件 (*.*)"),
     // Window ▸ Workspace (AE 26: 将“默认”重置为已保存的布局).
     (
         "Reset “{name}” to Saved Layout",
@@ -32,6 +48,10 @@ const ZH: &[(&str, &str)] = &[
     ("Workspace", "工作区"),
     ("Minimize", "最小化"),
     ("Settings...", "设置..."),
+    (
+        "The project template could not be opened. A blank project is created instead.",
+        "无法打开项目模板，已改为新建空白项目。",
+    ),
     ("App", "应用"),
     ("Full Screen", "全屏"),
     ("frame {ms} ms", "帧 {ms} 毫秒"),
@@ -71,6 +91,11 @@ const ZH: &[(&str, &str)] = &[
     (
         "“{file}” is a folder but not a BAE project. Choose another name.",
         "“{file}”是一个文件夹，但不是 BAE 项目。请换一个名字。",
+    ),
+    ("Empty Disk Cache", "清空磁盘缓存"),
+    (
+        "Delete cached preview frames from this folder?",
+        "清除此文件夹中的预览帧缓存？",
     ),
     ("Could not open the project.", "无法打开项目。"),
     ("RAM Available for BAE:", "BAE 可用内存："),

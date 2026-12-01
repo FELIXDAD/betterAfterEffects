@@ -2,6 +2,35 @@
 //! see `bae_ui::i18n`; AE's Simplified Chinese UI terms).
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    // Interpret Footage (docs/reference/ae/ui/dialogs/interpret-footage.json).
+    ("Interpret Footage", "解释素材"),
+    ("Alpha", "Alpha"),
+    ("Main Options", "主要选项"),
+    ("Ignore", "忽略"),
+    ("Straight - Unmatted", "直接 - 无遮罩"),
+    ("Premultiplied - Matted With Color:", "预乘 - 有彩色遮罩:"),
+    ("Invert Alpha", "反转 Alpha"),
+    ("Guess", "猜测"),
+    ("Use frame rate from file:", "使用文件中的帧速率:"),
+    ("Assume this frame rate:", "假定此帧速率:"),
+    ("Use Source Timecode from File:", "使用文件中的源时间码:"),
+    ("Override Start Timecode:", "覆盖开始时间码:"),
+    ("Fields and Pulldown", "场和 Pulldown"),
+    ("Separate Fields:", "分离场:"),
+    (
+        "Preserve Edges (Best Quality Only)",
+        "保留边缘（仅最佳品质）",
+    ),
+    ("Remove Pulldown:", "移除 Pulldown:"),
+    ("Other Options", "其他选项"),
+    ("Loop:", "循环:"),
+    ("Times", "次"),
+    (
+        "Preserve RGB (Disable Color Management Conversions for This Item)",
+        "保留 RGB（禁用此项的颜色管理转换）",
+    ),
+    ("Interpret As Linear Light:", "解释为线性光："),
+    ("On for 32 bpc", "对 32 bpc 启用"),
     // Time Stretch and Auto-Orientation (docs/reference/ae/ui/dialogs).
     ("Original Duration:", "原持续时间:"),
     ("Stretch Factor:", "拉伸因数:"),
@@ -45,6 +74,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "补偿场景引用的配置文件",
     ),
     ("Sample Rate:", "采样率:"),
+    ("Expressions", "表达式"),
     ("Expressions Engine:", "表达式引擎:"),
     ("Legacy ExtendScript", "旧版 ExtendScript"),
     (
@@ -62,6 +92,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Disk Cache:", "磁盘缓存:"),
     ("Read Only", "只读"),
     ("Proxy Use:", "代理使用:"),
+    ("Use All Proxies", "使用所有代理"),
+    ("Use Comp Proxies Only", "仅使用合成代理"),
     ("Use No Proxies", "不使用代理"),
     ("Effects:", "效果:"),
     ("Solo Switches:", "单独开关:"),
@@ -99,6 +131,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Crop", "裁剪"),
     ("Audio Output", "音频输出"),
     ("Audio Output Auto", "自动音频输出"),
+    (
+        "Image sequences do not contain audio.",
+        "图像序列不包含音频。",
+    ),
     // Dialogs (`dialogs`): Composition Settings. Terms follow the AE 26 Simplified
     // Chinese UI (docs/glossary.md §十).
     ("Composition Settings", "合成设置"),
@@ -116,6 +152,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Solid Settings", "纯色设置"),
     ("Solid Settings...", "纯色设置..."),
     ("Solid...", "纯色..."),
+    ("Placeholder...", "占位符..."),
     ("Layer Settings", "图层设置"),
     ("Layer Settings...", "图层设置..."),
     ("Name:", "名称:"),
@@ -308,6 +345,21 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Cineon Full", "Cineon 完整"),
     ("Film (2K)", "胶片 (2K)"),
     ("Film (4K)", "胶片 (4K)"),
+    // File ▸ Import ▸ Placeholder… (AE 26's Chinese).
+    ("New Placeholder", "新占位符"),
+    ("Missing Name", "缺少名称"),
+    ("fps", "fps"),
+    // File ▸ New Comp from Selection… (AE 26's Chinese).
+    ("New Composition from Selection", "基于所选项新建合成"),
+    ("New Comp from Selection...", "基于所选项新建合成..."),
+    ("Create", "创建"),
+    ("Single Composition", "单个合成"),
+    ("Multiple Compositions", "多个合成"),
+    ("Use Dimensions From:", "使用尺寸来自 -"),
+    ("Use Dimensions From", "使用尺寸来自"),
+    ("Still Duration:", "静止持续时间 -"),
+    ("Still Duration", "静止持续时间"),
+    ("Transition", "过渡"),
     // The 3D Renderer and Advanced tabs' texts (AE 26's Chinese).
     (
         super::comp_settings::MOTION_BLUR_HELP,

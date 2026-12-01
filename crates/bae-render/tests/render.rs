@@ -484,11 +484,15 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
         p("/comps/main/layers/img"),
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/img"),
+            psd_layer: None,
+            file_revision: 0,
             file: Some(path),
             size: None,
+            alphabetical: false,
             source_time: Time::ZERO,
             sequence: None,
             blend: None,
+            proxy_of: None,
         }),
     );
     l.transform = DAffine2::from_translation(DVec2::new(2.0, 1.0));
@@ -507,6 +511,78 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
         img.px(5, 2)
     );
     assert_eq!(img.px(1, 1), [0, 0, 0, 0]);
+}
+
+#[cfg(feature = "media")]
+#[test]
+fn photoshop_masks_reach_the_frame_cache_and_gpu() {
+    use bae_model::psd::{LayerImage, LayerKey, PixelMask};
+    let Some(gpu) = gpu() else { return };
+    let mut renderer = Renderer::new(gpu);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../bae-interop-psd/tests/fixtures/art.psd");
+    let comp_path = p("/comps/art");
+    let mut comp = RenderComp::new(comp_path, 3, 2);
+    let footage = |id, mask| {
+        LayerContent::Footage(bae_render::FootageRef {
+            asset: p("/assets/art"),
+            file: Some(path.clone()),
+            size: Some([3, 2]),
+            source_time: Time::ZERO,
+            sequence: None,
+            alphabetical: false,
+            file_revision: 0,
+            psd_layer: Some(LayerImage {
+                key: LayerKey::Id(id),
+                canvas: false,
+                mask,
+            }),
+            blend: None,
+            proxy_of: None,
+        })
+    };
+    comp.layers.push(RenderLayer::new(
+        p("/comps/art/base"),
+        footage(2, PixelMask::Disabled),
+    ));
+    let raw = render(
+        &mut renderer,
+        &comp,
+        &RenderRequest::full(),
+        OutputAlpha::Straight,
+    );
+    assert!(raw.px(1, 0)[3].abs_diff(230) <= 1);
+    comp.layers[0].content = footage(2, PixelMask::AsSaved);
+    let masked = render(
+        &mut renderer,
+        &comp,
+        &RenderRequest::full(),
+        OutputAlpha::Straight,
+    );
+    assert_eq!(masked.px(0, 0)[3], 0);
+    assert!(masked.px(1, 0)[3].abs_diff(115) <= 1);
+    let mut group_mask = RenderLayer::new(
+        p("/comps/art/group_mask"),
+        footage(
+            4,
+            PixelMask::Group {
+                origin: [1, 1],
+                size: [3, 2],
+                inverted: false,
+                density: 65535,
+            },
+        ),
+    );
+    group_mask.blend_mode = BlendMode::StencilAlpha;
+    comp.layers.insert(0, group_mask);
+    let group = render(
+        &mut renderer,
+        &comp,
+        &RenderRequest::full(),
+        OutputAlpha::Straight,
+    );
+    assert_eq!(group.px(1, 1)[3], 0);
+    assert!(group.px(1, 0)[3].abs_diff(115) <= 1);
 }
 
 #[cfg(feature = "media")]
@@ -535,11 +611,15 @@ fn frame_mix_blends_neighbouring_sequence_frames() {
     let footage = |blend| {
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/seq"),
+            psd_layer: None,
+            file_revision: 0,
             file: Some(dir.path().join("seq_0000.png")),
             size: None,
+            alphabetical: false,
             source_time: fps.frame_to_time(1),
             sequence: Some(fps),
             blend,
+            proxy_of: None,
         })
     };
     comp.layers
@@ -694,4 +774,62 @@ fn float_arithmetic_preserves_hdr_and_negative_values() {
             );
         }
     }
+}
+
+/// Viewer display colour management: a linear-light working space's 0.5 is
+/// shown display-encoded (≈ 188 on an sRGB display); without a transform the
+/// numbers are shown as they are. The pipeline compiles in the background
+/// the first time, so the frame is unconverted until it is ready.
+#[test]
+fn viewers_apply_the_display_transform() {
+    use bae_color::{ColorContext, WorkingSpace, builtin};
+    let Some(gpu) = gpu() else { return };
+    let mut renderer = Renderer::with_config(
+        gpu.clone(),
+        bae_render::RendererConfig {
+            frame_cache_bytes: 0,
+            ..Default::default()
+        },
+    );
+    let mut comp = RenderComp::new(p("/comps/main"), 16, 16);
+    comp.layers = vec![bae_render::RenderLayer::new(
+        p("/comps/main/layers/grey"),
+        bae_render::LayerContent::Solid {
+            color: [0.5, 0.5, 0.5, 1.0],
+            width: 16,
+            height: 16,
+        },
+    )];
+    let shown = |renderer: &mut Renderer| {
+        let (_, target) = renderer
+            .render_frame_output(
+                &comp,
+                &RenderRequest::full(),
+                None,
+                OutputAlpha::Premultiplied,
+                None,
+            )
+            .unwrap();
+        let pixels = bae_gpu::transfer::read_texture(&gpu, target.view().texture()).unwrap();
+        let px: [u8; 4] = pixels.pixel(8, 8).try_into().unwrap();
+        px
+    };
+    let raw = shown(&mut renderer);
+    assert!((i32::from(raw[0]) - 128).abs() <= 1, "{raw:?}");
+    let linear = ColorContext::new(WorkingSpace::managed(builtin::SRGB).linearized(true))
+        .display_transform()
+        .unwrap();
+    renderer.set_display_transform(Some(&linear));
+    let start = std::time::Instant::now();
+    let mut px = shown(&mut renderer);
+    while px == raw && start.elapsed().as_secs() < 10 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        px = shown(&mut renderer);
+    }
+    assert!(
+        (i32::from(px[0]) - 188).abs() <= 2 && px[0] == px[2],
+        "{px:?}"
+    );
+    renderer.set_display_transform(None);
+    assert_eq!(shown(&mut renderer), raw);
 }
