@@ -2,14 +2,17 @@
 
 use super::*;
 
-/// View ▸ Show Rulers; a guide dragged out of the top ruler; Snap to Guides;
-/// a guide dragged back onto the ruler goes away (each one undo step).
+/// View ▸ Show Rulers; a guide dragged out of the top ruler (guides hidden:
+/// they show again); Snap to Guides; a guide dragged back onto the ruler goes
+/// away (each one undo step).
 #[test]
 fn rulers_guides_and_snapping_to_guides() {
     let mut h = H::new();
     let solid = h.solid([100.0, 100.0], [320.0, 180.0]);
     tool_action(&h, "motion.view.show_rulers", json!({}));
     assert!(h.session().lock().view_options.rulers);
+    tool_action(&h, "motion.view.show_guides", json!({}));
+    assert!(!h.session().lock().view_options.guides);
     h.frame(Vec::new(), Modifiers::NONE);
     // Out of the top ruler (16 points under the Composition Navigator) to
     // comp y ≈ 100.
@@ -30,6 +33,7 @@ fn rulers_guides_and_snapping_to_guides() {
     let g = crate::viewer::guides::guides_of(&h.stage, &h.comp);
     assert_eq!(g.len(), 1);
     assert!(!g[0].vertical && (g[0].at - 100.0).abs() <= 1.0, "{g:?}");
+    assert!(h.session().lock().view_options.guides, "shown again");
     // Snap to Guides: grabbed near its top edge (y 130 is the nearest feature),
     // dragged up 26 px to 104, the solid's top snaps to the guide.
     tool_action(&h, "motion.view.snap_to_guides", json!({}));
@@ -55,6 +59,54 @@ fn rulers_guides_and_snapping_to_guides() {
     let r = h.pointer_button(egui::pos2(on.x, ruler), false, Modifiers::NONE);
     h.apply(&r);
     assert!(crate::viewer::guides::guides_of(&h.stage, &h.comp).is_empty());
+}
+
+/// The rulers' zero point: dragged out of the corner where the rulers meet
+/// onto the comp, double-clicking the corner puts it back on the top-left.
+#[test]
+fn ruler_origin_is_dragged_out_of_the_corner() {
+    let mut h = H::new();
+    tool_action(&h, "motion.view.show_rulers", json!({}));
+    h.frame(Vec::new(), Modifiers::NONE);
+    let corner = egui::pos2(8.0, crate::viewer::navigator::HEIGHT + 8.0);
+    let to = h.screen(200.0, 120.0);
+    h.move_to(corner, Modifiers::NONE, Vec::new());
+    h.pointer_button(corner, true, Modifiers::NONE);
+    for i in 1..=4 {
+        let p = corner + (to - corner) * (i as f32 / 4.0);
+        h.move_to(p, Modifiers::NONE, Vec::new());
+    }
+    let r = h.pointer_button(to, false, Modifiers::NONE);
+    assert!(r.invocations.is_empty(), "not project data");
+    let origin = h.viewer.rulers.origin(&h.comp);
+    assert!(
+        (origin - DVec2::new(200.0, 120.0)).length() <= 1.0,
+        "{origin:?}"
+    );
+    // No guide was made on the way.
+    assert!(crate::viewer::guides::guides_of(&h.stage, &h.comp).is_empty());
+    h.move_to(corner, Modifiers::NONE, Vec::new());
+    for _ in 0..2 {
+        h.pointer_button(corner, true, Modifiers::NONE);
+        h.pointer_button(corner, false, Modifiers::NONE);
+    }
+    assert_eq!(h.viewer.rulers.origin(&h.comp), DVec2::ZERO);
+}
+
+/// Snap to Grid snaps to the gridlines and their subdivisions (Preferences >
+/// Grids & Guides: every 80 px, 4 subdivisions by default).
+#[test]
+fn snap_to_grid_reaches_subdivisions() {
+    let h = H::new();
+    let info = bae_motion::query::comp_info(&h.stage, &h.comp).unwrap();
+    let grid = bae_ui::settings::GridGuides::from_prefs(&bae_prefs::Preferences::default());
+    tool_action(&h, "motion.view.snap_to_grid", json!({}));
+    let o = h.session().lock().view_options;
+    let lines = crate::viewer::guides::snap_lines(&h.stage, &info, &o, &grid);
+    let step = f64::from(grid.spacing) / f64::from(grid.subdivisions);
+    assert_eq!(step, 20.0);
+    assert!(lines.contains(&(true, 20.0)) && lines.contains(&(false, 340.0)));
+    assert!(!lines.contains(&(true, 10.0)));
 }
 
 /// View ▸ Export / Import Guides use AE's guide file: orientationType 0

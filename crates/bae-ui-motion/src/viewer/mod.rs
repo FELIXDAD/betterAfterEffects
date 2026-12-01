@@ -250,8 +250,8 @@ pub struct CompositionViewer {
     /// session's view options on the first frame.
     restore: Option<(bool, bool)>,
     checker: bool,
-    /// A guide being dragged out of a ruler or moved.
-    guide_drag: Option<guides::GuideDrag>,
+    /// A guide or the rulers' zero point being dragged; the zero point.
+    rulers: guides::Rulers,
     /// Show Channel, Exposure, Region of Interest.
     display: display::Display,
     /// The region of interest being drawn: where the drag started (comp).
@@ -1975,7 +1975,7 @@ impl Panel for CompositionViewer {
             &self.prefs,
         );
         let guide_busy = guides::frame(
-            &mut self.guide_drag,
+            &mut self.rulers,
             ui,
             cx,
             &info,
