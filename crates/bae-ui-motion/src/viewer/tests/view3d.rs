@@ -492,3 +492,30 @@ fn new_viewer_opens_a_tab_and_locks_the_viewer() {
     assert_eq!(s.viewer_pins.get("composition"), Some(&h.comp));
     assert!(!s.viewer_pins.contains_key(r.open[0].as_str()));
 }
+
+/// With a camera tool, AE's camera-tool keys: F is Look at Selected Layers
+/// and Cmd/Ctrl+Shift+F Look at All Layers (they move the active camera
+/// layer); with other tools they stay Mask Feather.
+#[test]
+fn camera_tool_keys_look_at_layers() {
+    let mut h = H::new();
+    let solid = h.solid([100.0, 100.0], [500.0, 100.0]);
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+    );
+    h.layer("camera");
+    h.frame(Vec::new(), Modifiers::NONE);
+    let feather = |h: &mut H| {
+        h.action_with(crate::masks::ids::MASK_FEATHER, json!({}))
+            .invocations
+    };
+    // Selection tool: Mask Feather (not a camera move).
+    assert!(!feather(&mut h).iter().any(|i| i.id == "attr.set_many"));
+    h.tools().lock().set(Tool::OrbitCursor);
+    let moved = feather(&mut h);
+    assert!(
+        moved.iter().any(|i| i.id == "attr.set_many"),
+        "Look at All Layers moves the camera: {moved:?}"
+    );
+}
