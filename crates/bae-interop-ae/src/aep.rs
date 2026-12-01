@@ -10,16 +10,17 @@
 //! comp settings, layers (kind, name, source, parent, times, stretch,
 //! switches, blend mode, track matte, quality, label) and the Transform
 //! properties with their keyframes (values, interpolation, eases, spatial
-//! tangents, roving, labels), and effects (instances, names, switches,
+//! tangents, roving, labels), masks (paths, modes, settings, feather,
+//! opacity, expansion, keys), and effects (instances, names, switches,
 //! parameter values and keyframes, layer parameters, expressions). What is
-//! not read yet (masks, shape contents, text, markers, custom effect data…)
+//! not read yet (shape contents, text, markers, custom effect data…)
 //! is listed in the report, never guessed.
 
 use std::collections::HashMap;
 
 use bae_model::{
-    AttrSpec, Ease, Expression, FrameRate, Interpolation, Keyframe, KeyframeFlags, PrimSpec,
-    PrimTree, PrimType, Specifier, Time, Value,
+    AttrSpec, BezierPath, Ease, Expression, FrameRate, Interpolation, Keyframe, KeyframeFlags,
+    PrimSpec, PrimTree, PrimType, Specifier, Time, Value,
 };
 
 use crate::Error;
@@ -93,7 +94,6 @@ const TRANSFORM: &[&str] = &[
 
 /// Groups of a layer that are not read yet, by matchName, for the report.
 const NOT_READ: &[&str] = &[
-    "ADBE Mask Parade",
     "ADBE Root Vectors Group",
     "ADBE Text Properties",
     "ADBE Camera Options Group",
@@ -809,9 +809,7 @@ impl<'a> Reader<'a> {
             if props.groups.iter().any(|g| g == mn) {
                 let used = match *mn {
                     // Lists every layer has: report only when there is something in them.
-                    "ADBE Mask Parade" | "ADBE Root Vectors Group" => {
-                        props.non_empty.iter().any(|g| g == mn)
-                    }
+                    "ADBE Root Vectors Group" => props.non_empty.iter().any(|g| g == mn),
                     "ADBE Time Remapping" => {
                         props.values.contains_key("ADBE Time Remapping")
                             && props.keyed.iter().any(|k| k == "ADBE Time Remapping")
@@ -876,9 +874,21 @@ impl<'a> Reader<'a> {
                 AttrSpec::with_value(combined),
             );
         }
+        let mut children = Vec::new();
+        // Masks: a sourced layer's are a fraction of the source's size, text
+        // and shape layers' in pixels.
+        if let Some(parade) = list
+            .list_child(b"tdgp")
+            .and_then(|root| root.group_item("ADBE Mask Parade"))
+        {
+            let units = source_size.map_or((1.0, 1.0), |(w, h)| (f64::from(w), f64::from(h)));
+            let masks = masks(parade, units, &clock, info, layer_path, report);
+            if !masks.is_empty() {
+                children.push(container("masks", masks));
+            }
+        }
         // Effects: points are a fraction of the layer's size (its source's,
         // or the comp's for text and shape layers).
-        let mut children = Vec::new();
         if let Some(parade) = list
             .list_child(b"tdgp")
             .and_then(|root| root.group_item("ADBE Effect Parade"))
@@ -903,6 +913,260 @@ impl<'a> Reader<'a> {
             children,
         }
     }
+}
+
+// ---------------------------------------------------------------- masks
+
+/// Mask modes by their number in `mkif`.
+const MASK_MODES: &[&str] = &[
+    "none",
+    "add",
+    "subtract",
+    "intersect",
+    "lighten",
+    "darken",
+    "difference",
+];
+const MASK_MOTION_BLUR: &[&str] = &["same_as_layer", "off", "on"];
+const MASK_FALLOFF: &[&str] = &["smooth", "linear"];
+
+/// The masks in a layer's `ADBE Mask Parade`: `tdmn` "ADBE Mask Atom", the
+/// mask's settings (`mkif`), then its property group.
+fn masks(
+    parade: &Chunk<'_>,
+    units: (f64, f64),
+    clock: &Clock,
+    layer: &LayerInfo,
+    layer_path: &str,
+    report: &mut Vec<ReportItem>,
+) -> Vec<PrimTree> {
+    let mut out: Vec<PrimTree> = Vec::new();
+    let mut info: Option<&[u8]> = None;
+    for c in &parade.children {
+        if c.is(b"mkif") {
+            info = Some(c.data);
+        } else if c.is_list(b"tdgp") {
+            let mkif = Fields(info.take().unwrap_or(&[]));
+            let index = out.len() + 1;
+            let display = c
+                .child(b"tdsn")
+                .and_then(|n| nested_utf8(n.data))
+                .filter(|n| !n.is_empty() && n != "-_0_/-")
+                .unwrap_or_else(|| format!("Mask {index}"));
+            let name = unique_name(&sanitize(&display, "mask"), |n| {
+                out.iter().any(|t| t.name == n)
+            });
+            let path = format!("{layer_path}/masks/{name}");
+            let mut spec = PrimSpec::def(PrimType::MASK);
+            let s = &mut spec;
+            set(s, "match_name", Value::String("ADBE Mask Atom".into()));
+            set(s, "name", Value::String(display));
+            if let Some(m) = mkif.u32(4).and_then(|m| MASK_MODES.get(m as usize)) {
+                set(s, "mode", Value::Enum((*m).into()));
+            }
+            set(s, "inverted", Value::Bool(mkif.u8(0).unwrap_or(0) != 0));
+            set(s, "locked", Value::Bool(mkif.u8(1).unwrap_or(0) != 0));
+            if let Some(b) = mkif
+                .u8(2)
+                .and_then(|b| MASK_MOTION_BLUR.get(usize::from(b)))
+            {
+                set(s, "ae:maskMotionBlur", Value::Enum((*b).into()));
+            }
+            if let Some(f) = mkif.u8(3).and_then(|f| MASK_FALLOFF.get(usize::from(f))) {
+                set(s, "ae:maskFeatherFalloff", Value::Enum((*f).into()));
+            }
+            if let (Some(r), Some(g), Some(b)) = (mkif.u8(45), mkif.u8(46), mkif.u8(47)) {
+                let c = |v: u8| f64::from(v) / 255.0;
+                set(s, "color", Value::Color([c(r), c(g), c(b), 1.0]));
+            }
+            mask_properties(c, s, units, clock, layer, &path, report);
+            out.push(PrimTree {
+                name,
+                spec,
+                children: Vec::new(),
+            });
+        }
+    }
+    out
+}
+
+/// A mask's Shape, Feather, Opacity and Expansion.
+fn mask_properties(
+    group: &Chunk<'_>,
+    spec: &mut PrimSpec,
+    units: (f64, f64),
+    clock: &Clock,
+    layer: &LayerInfo,
+    path: &str,
+    report: &mut Vec<ReportItem>,
+) {
+    let mut current: Option<String> = None;
+    for c in &group.children {
+        if c.is(b"tdmn") {
+            let mn = Fields(c.data).cstr(0, c.data.len());
+            current = (mn != "ADBE Group End").then_some(mn);
+            continue;
+        }
+        let Some(mn) = current.take() else {
+            continue;
+        };
+        let key = names::encode_names(&[&mn]);
+        let attr = match mn.as_str() {
+            "ADBE Mask Shape" if c.is_list(b"om-s") => {
+                let roto = c
+                    .list_child(b"tdbs")
+                    .and_then(|t| t.child(b"tdsb"))
+                    .and_then(|sb| Fields(sb.data).u32(0))
+                    .is_some_and(|f| f & 0x0100_0000 != 0);
+                set(spec, "ae:rotoBezier", Value::Bool(roto));
+                shape_property(c, units, clock, layer, path, &mn, report)
+            }
+            "ADBE Mask Feather" | "ADBE Mask Opacity" | "ADBE Mask Offset"
+                if c.is_list(b"tdbs") =>
+            {
+                let scale = if mn == "ADBE Mask Opacity" {
+                    100.0
+                } else {
+                    1.0
+                };
+                raw_prop(c)
+                    .into_attr(&mn, [scale; 3], clock, layer, report, path)
+                    .map(|a| reshape(a, PARAM_POINT))
+            }
+            _ => {
+                unsupported(report, path, Some(&mn), NOT_READ_YET);
+                None
+            }
+        };
+        if let Some(a) = attr {
+            spec.attrs.insert(key, a);
+        }
+    }
+}
+
+/// A path property (`om-s`): its keys' times and eases are in the `tdbs`,
+/// the paths themselves (one per key, or the static one) in `omks`.
+fn shape_property(
+    oms: &Chunk<'_>,
+    units: (f64, f64),
+    clock: &Clock,
+    layer: &LayerInfo,
+    path: &str,
+    mn: &str,
+    report: &mut Vec<ReportItem>,
+) -> Option<AttrSpec> {
+    let tdbs = oms.list_child(b"tdbs")?;
+    let paths: Vec<Option<BezierPath>> = oms
+        .list_child(b"omks")
+        .map(|o| {
+            o.children
+                .iter()
+                .filter(|c| c.is_list(b"shap"))
+                .map(|c| bezier(c, units))
+                .collect()
+        })
+        .unwrap_or_default();
+    let raw = raw_prop(tdbs);
+    let mut spec = AttrSpec::default();
+    if let Some(e) = &raw.expression {
+        spec.expression = Some(Expression::new(e.clone()));
+    }
+    let count = raw
+        .keys
+        .map_or(0, |(h, _)| Fields(h).u32(8).unwrap_or(0) as usize);
+    let unread = |report: &mut Vec<ReportItem>| {
+        unsupported(
+            report,
+            path,
+            Some(mn),
+            "keyframes stored in a way BAE cannot read yet",
+        );
+    };
+    if count == 0 {
+        match paths.first() {
+            Some(Some(p)) => spec.value = Some(Value::Bezier(p.clone())),
+            _ => {
+                unread(report);
+                return None;
+            }
+        }
+        return Some(spec);
+    }
+    let (header, data) = raw.keys?;
+    let size = Fields(header).u32(16).unwrap_or(0) as usize;
+    if size < 56 || data.len() < size * count || paths.len() < count {
+        unread(report);
+        return None;
+    }
+    for (k, value) in paths.iter().take(count).enumerate() {
+        let Some(value) = value else {
+            unread(report);
+            return None;
+        };
+        let item = Fields(&data[k * size..(k + 1) * size]);
+        let (interp_in, interp_out, flags, label) = key_header(&item);
+        // As a one-dimensional key, 8 bytes further on.
+        let at = |o: usize| item.f64(o).unwrap_or(0.0);
+        spec.keyframes.insert(
+            key_time(item.i32(0).unwrap_or(0), flags.roving, clock, layer),
+            Keyframe {
+                value: Value::Bezier(value.clone()),
+                interp_in,
+                interp_out,
+                ease_in: vec![ease(at(24), at(32), 1.0)],
+                ease_out: vec![ease(at(40), at(48), 1.0)],
+                spatial_in: None,
+                spatial_out: None,
+                flags,
+                label,
+            },
+        );
+    }
+    Some(spec)
+}
+
+/// One path (`shap`): a header with the closed flag and the bounding box
+/// (a fraction of the layer's size, or pixels), and per vertex three points
+/// inside the box: the vertex, its out handle, the next vertex's in handle.
+fn bezier(shap: &Chunk<'_>, (w, h): (f64, f64)) -> Option<BezierPath> {
+    let head = Fields(shap.child(b"shph")?.data);
+    let closed = head.u8(3)? & 0x08 == 0;
+    let [left, top, right, bottom] = [4, 8, 12, 16].map(|o| head.f32(o).map_or(0.0, f64::from));
+    let list = shap.list_child(b"list")?;
+    let lhd3 = Fields(list.child(b"lhd3")?.data);
+    let (n, size) = (lhd3.u32(8)? as usize, lhd3.u32(16)? as usize);
+    let data = list.child(b"ldat").map_or(&[][..], |d| d.data);
+    if size != 8 || n % 3 != 0 || data.len() < n * 8 {
+        return None;
+    }
+    let point = |i: usize| -> [f64; 2] {
+        let f = Fields(&data[i * 8..]);
+        let (u, v) = (
+            f.f32(0).map_or(0.0, f64::from),
+            f.f32(4).map_or(0.0, f64::from),
+        );
+        [
+            (left + u * (right - left)) * w,
+            (top + v * (bottom - top)) * h,
+        ]
+    };
+    let count = n / 3;
+    let vertices: Vec<[f64; 2]> = (0..count).map(|i| point(3 * i)).collect();
+    let rel = |p: [f64; 2], v: [f64; 2]| [p[0] - v[0], p[1] - v[1]];
+    let mut in_tangents = vec![[0.0; 2]; count];
+    let mut out_tangents = vec![[0.0; 2]; count];
+    for i in 0..count {
+        let next = (i + 1) % count;
+        out_tangents[i] = rel(point(3 * i + 1), vertices[i]);
+        in_tangents[next] = rel(point(3 * i + 2), vertices[next]);
+    }
+    Some(BezierPath {
+        vertices,
+        in_tangents,
+        out_tangents,
+        closed,
+        feather: Vec::new(),
+    })
 }
 
 // ---------------------------------------------------------------- effects
@@ -1520,27 +1784,8 @@ impl RawProp<'_> {
         for k in 0..count {
             let item = Fields(&data[k * size..(k + 1) * size]);
             let ticks = item.i32(0).unwrap_or(0);
-            let interp = |b: Option<u8>| match b {
-                Some(2) => Interpolation::Bezier,
-                Some(3) => Interpolation::Hold,
-                _ => Interpolation::Linear,
-            };
-            let flags16 = item.u16(6).unwrap_or(0);
-            let mut flags = KeyframeFlags {
-                temporal_continuous: flags16 & (1 << 3) != 0,
-                temporal_auto_bezier: flags16 & (1 << 4) != 0,
-                roving: flags16 & (1 << 5) != 0,
-                ..Default::default()
-            };
-            let ease = |speed: f64, influence: f64| Ease {
-                speed: speed * scale,
-                // Never set (linear keys): AE reports 16.67 %.
-                influence: if influence > 0.0 {
-                    influence * 100.0
-                } else {
-                    100.0 / 6.0
-                },
-            };
+            let (interp_in, interp_out, mut flags, label) = key_header(&item);
+            let ease = |speed: f64, influence: f64| ease(speed, influence, scale);
             let (value, ease_in, ease_out, spatial_in, spatial_out) = if mn == "ADBE Orientation" {
                 let v = self
                     .orientation
@@ -1583,32 +1828,71 @@ impl RawProp<'_> {
                 };
                 (v, eases(1), eases(3), None, None)
             };
-            let layer_seconds = f64::from(ticks) / clock.base;
-            let comp_seconds = layer.start + layer_seconds * layer.stretch / 100.0;
-            // Roving keys sit wherever AE spaced them: not on frames.
-            let comp_seconds = if flags.roving {
-                comp_seconds
-            } else {
-                clock.snap(comp_seconds)
-            };
-            let t = Time((comp_seconds * Time::FLICKS_PER_SECOND as f64).round() as i64);
             spec.keyframes.insert(
-                t,
+                key_time(ticks, flags.roving, clock, layer),
                 Keyframe {
                     value: value_of(&value),
-                    interp_in: interp(item.u8(4)),
-                    interp_out: interp(item.u8(5)),
+                    interp_in,
+                    interp_out,
                     ease_in,
                     ease_out,
                     spatial_in,
                     spatial_out,
                     flags,
-                    label: ((flags16 >> 6) & 0x1F) as u8,
+                    label,
                 },
             );
         }
         Some(spec)
     }
+}
+
+/// A key's interpolation in and out, its flags and its label (bytes 4–7).
+fn key_header(item: &Fields<'_>) -> (Interpolation, Interpolation, KeyframeFlags, u8) {
+    let interp = |b: Option<u8>| match b {
+        Some(2) => Interpolation::Bezier,
+        Some(3) => Interpolation::Hold,
+        _ => Interpolation::Linear,
+    };
+    let flags16 = item.u16(6).unwrap_or(0);
+    let flags = KeyframeFlags {
+        temporal_continuous: flags16 & (1 << 3) != 0,
+        temporal_auto_bezier: flags16 & (1 << 4) != 0,
+        roving: flags16 & (1 << 5) != 0,
+        ..Default::default()
+    };
+    (
+        interp(item.u8(4)),
+        interp(item.u8(5)),
+        flags,
+        ((flags16 >> 6) & 0x1F) as u8,
+    )
+}
+
+/// A temporal ease: the speed in the property's units, the influence a
+/// fraction (0 when never set, where AE reports 16.67 %).
+fn ease(speed: f64, influence: f64, scale: f64) -> Ease {
+    Ease {
+        speed: speed * scale,
+        influence: if influence > 0.0 {
+            influence * 100.0
+        } else {
+            100.0 / 6.0
+        },
+    }
+}
+
+/// A key's time: ticks in layer time to comp time, on a frame unless the
+/// key roves (AE spaces roving keys freely).
+fn key_time(ticks: i32, roving: bool, clock: &Clock, layer: &LayerInfo) -> Time {
+    let layer_seconds = f64::from(ticks) / clock.base;
+    let comp_seconds = layer.start + layer_seconds * layer.stretch / 100.0;
+    let comp_seconds = if roving {
+        comp_seconds
+    } else {
+        clock.snap(comp_seconds)
+    };
+    Time((comp_seconds * Time::FLICKS_PER_SECOND as f64).round() as i64)
 }
 
 /// `n` big-endian doubles (missing ones are 0).

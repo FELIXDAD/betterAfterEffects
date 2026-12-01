@@ -70,6 +70,19 @@ fn close(a: &Value, b: &Value) -> bool {
             (bae_rate(*x).as_f64() - bae_rate(*y).as_f64()).abs() < 1e-6
         }
         (Value::PrimRef(x), Value::PrimRef(y)) => x.name() == y.name(),
+        // Paths: AE keeps the points as 32-bit floats.
+        (Value::Bezier(x), Value::Bezier(y)) => {
+            let pts = |p: &[[f64; 2]], q: &[[f64; 2]]| {
+                p.len() == q.len()
+                    && p.iter()
+                        .zip(q)
+                        .all(|(a, b)| (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3)
+            };
+            x.closed == y.closed
+                && pts(&x.vertices, &y.vertices)
+                && pts(&x.in_tangents, &y.in_tangents)
+                && pts(&x.out_tangents, &y.out_tangents)
+        }
         _ => a == b,
     }
 }
@@ -251,20 +264,22 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
                     );
                 }
             }
-            // Effects, in stack order: every attribute the reader writes.
-            let (fa, fb) = (children(l, "effects"), children(t, "effects"));
-            if fa.len() != fb.len() {
-                errors.push(format!(
-                    "{place}: {} effects read, AE {}",
-                    fa.len(),
-                    fb.len()
-                ));
-                continue;
-            }
-            for (ea, eb) in fa.iter().zip(fb) {
-                let at = format!("{place} ▸ {}", name(ea));
-                for (attr, a) in &ea.spec.attrs {
-                    compare_attr(&mut errors, &at, attr, a, eb.spec.attrs.get(attr));
+            // Masks and effects, in order: every attribute the reader writes.
+            for list in ["masks", "effects"] {
+                let (fa, fb) = (children(l, list), children(t, list));
+                if fa.len() != fb.len() {
+                    errors.push(format!(
+                        "{place}: {} {list} read, AE {}",
+                        fa.len(),
+                        fb.len()
+                    ));
+                    continue;
+                }
+                for (ea, eb) in fa.iter().zip(fb) {
+                    let at = format!("{place} ▸ {}", name(ea));
+                    for (attr, a) in &ea.spec.attrs {
+                        compare_attr(&mut errors, &at, attr, a, eb.spec.attrs.get(attr));
+                    }
                 }
             }
         }
@@ -275,7 +290,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
 #[test]
 fn aep_files_read_like_ae_exports_them() {
     let mut all = Vec::new();
-    for name in ["t1", "t2", "t3", "t4"] {
+    for name in ["t1", "t2", "t3", "t4", "t5"] {
         let (read, truth) = load(name);
         all.extend(
             compare(&read, &truth)
@@ -330,4 +345,17 @@ fn effects_are_read_and_only_custom_data_is_reported() {
         .collect();
     not_read.sort_unstable();
     assert_eq!(not_read, ["ADBE CurvesCustom-0001", "ADBE Text Properties"]);
+}
+
+#[test]
+fn masks_are_read_completely() {
+    let (read, _) = load("t5");
+    assert!(
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
+    );
+    let layers = children(&root(&read, "comps")[0], "layers");
+    let masks: usize = layers.iter().map(|l| children(l, "masks").len()).sum();
+    assert_eq!(masks, 14);
 }

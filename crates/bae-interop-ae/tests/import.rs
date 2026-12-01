@@ -417,6 +417,26 @@ fn aep_effects_import_as_bae_effects() {
 }
 
 #[test]
+fn aep_masks_import_as_bae_masks() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t5");
+    let masks = "/t5_aep/Masks/layers/masked/masks";
+    assert_eq!(
+        r.keys(&format!("{masks}/keyed"), "path").len(),
+        3,
+        "{report:#?}"
+    );
+    assert_eq!(r.keys(&format!("{masks}/keyed"), "feather").len(), 2);
+    let curved = format!("{masks}/curved");
+    assert_eq!(r.value(&curved, "inverted"), Some(Value::Bool(true)));
+    assert_eq!(r.value(&curved, "expansion"), Some(Value::Float(-5.0)));
+    assert_eq!(
+        r.value(&format!("{masks}/m_SUBTRACT"), "mode"),
+        Some(Value::Enum("subtract".into()))
+    );
+}
+
+#[test]
 fn aep_files_import_directly() {
     let mut r = Run::new();
     let report = import_aep(&mut r, "t1");
