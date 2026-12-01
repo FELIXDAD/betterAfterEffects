@@ -22,7 +22,7 @@ const ALPHA: [(&str, &str); 3] = [
 /// The open Interpret Footage dialog.
 #[derive(Clone, Debug)]
 pub struct InterpretFootage {
-    items: Vec<PrimPath>,
+    pub(crate) items: Vec<PrimPath>,
     name: String,
     tab: usize,
     alpha: String,

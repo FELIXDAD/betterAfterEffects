@@ -306,7 +306,7 @@ const FILE: &[Node] = &[
         "Interpret Footage",
         &[
             it(10420225, "Main...", "motion.file.interpret_footage_main", "", E, Done),
-            it(10420226, "Proxy...", "motion.file.interpret_footage_proxy", "", E, Later),
+            it(10420226, "Proxy...", "motion.file.interpret_footage_proxy", "", E, Done),
             SEP,
             it(10420228, "Remember Interpretation", "motion.file.remember_interpretation", "", E, Done),
             it(10420229, "Apply Interpretation", "motion.file.apply_interpretation", "", E, Done),

@@ -4414,6 +4414,38 @@ fn find_missing_effects_lists_the_comps_using_them() {
     assert!(!shown.contains(&other), "{shown:?}");
 }
 
+/// File ▸ Interpret Footage ▸ Proxy…: the dialog for the selected item's
+/// proxy; nothing without one.
+#[test]
+fn interpret_footage_proxy_opens_on_the_proxy() {
+    let mut h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    let (clip, small) = (dir.path().join("clip.mov"), dir.path().join("small.mov"));
+    std::fs::write(&clip, b"clip").unwrap();
+    std::fs::write(&small, b"proxy").unwrap();
+    let out = h.run("item.import", json!({"files": [{"path": clip}]}));
+    let item = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+    h.session().lock().selected_items = vec![item.clone()];
+    let mut viewer = CompositionViewer::new(None);
+    let proxy_dialog = crate::actions::ids::INTERPRET_FOOTAGE_PROXY;
+    h.action(&mut viewer, Invocation::new(proxy_dialog));
+    assert!(!h.dialogs().is_open(), "no proxy: nothing to interpret");
+    h.run(
+        "item.set_proxy",
+        json!({"items": [item], "file": {"path": small}}),
+    );
+    h.action(&mut viewer, Invocation::new(proxy_dialog));
+    let d = h.dialogs();
+    let d = d.lock();
+    let Some(crate::dialogs::Dialog::InterpretFootage(f)) = d.open.as_ref() else {
+        panic!("Interpret Footage is not open");
+    };
+    assert_eq!(
+        f.items,
+        vec![bae_model::asset::proxy_of(&h.stage, &item).unwrap()]
+    );
+}
+
 /// Previews draw an item's proxy that is on, at the item's size; renders
 /// (no proxies by default), a proxy that is off or whose file is gone use the
 /// original.

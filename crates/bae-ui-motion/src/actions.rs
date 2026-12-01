@@ -66,6 +66,8 @@ pub mod ids {
     /// Layer > Pre-compose (Cmd/Ctrl+Shift+C): the selected layers.
     pub const PRE_COMPOSE: &str = "motion.layer.pre_compose";
     pub const INTERPRET_FOOTAGE: &str = "motion.file.interpret_footage_main";
+    /// File > Interpret Footage > Proxy...: the dialog for the selected items' proxies.
+    pub const INTERPRET_FOOTAGE_PROXY: &str = "motion.file.interpret_footage_proxy";
     pub const MANAGE_EFFECTS: &str = "motion.effect.manage_effects";
     pub const BROWSE_PRESETS: &str = "motion.anim.browse_presets";
     pub const SAVE_PRESET: &str = "motion.anim.save_animation_preset";
@@ -421,6 +423,7 @@ pub(crate) fn set_layer_switch(
 /// `(id, English title)` of every motion action, for the shortcut editor.
 pub const ACTIONS: &[(&str, &str)] = &[
     (ids::INTERPRET_FOOTAGE, "Interpret Footage: Main..."),
+    (ids::INTERPRET_FOOTAGE_PROXY, "Interpret Footage: Proxy..."),
     (ids::MANAGE_EFFECTS, "Manage Effects..."),
     (ids::BROWSE_PRESETS, "Browse Presets..."),
     (ids::SAVE_PRESET, "Save Animation Preset..."),
@@ -2335,7 +2338,11 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             return true;
         }
         ids::INTERPRET_FOOTAGE => {
-            crate::dialogs::interpret_footage(cx, session);
+            crate::dialogs::interpret_footage(cx, session, false);
+            return true;
+        }
+        ids::INTERPRET_FOOTAGE_PROXY => {
+            crate::dialogs::interpret_footage(cx, session, true);
             return true;
         }
         ids::MANAGE_EFFECTS => {
@@ -3818,6 +3825,7 @@ fn content_container(
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
     ("Interpret Footage: Main...", "解释素材：主要..."),
+    ("Interpret Footage: Proxy...", "解释素材：代理..."),
     // Expression and keyframe commands (AE 26's Chinese menus).
     ("Set Keyframe", "设置关键帧"),
     ("Null Controllers for Path Points", "路径点的空控制器"),

@@ -357,11 +357,19 @@ pub(crate) fn precompose(cx: &PanelContext<'_>, layers: Vec<PrimPath>) {
     }
 }
 
-/// Open Interpret Footage for the footage selected in the Project panel.
-pub(crate) fn interpret_footage(cx: &PanelContext<'_>, session: &SharedSession) {
+/// Open Interpret Footage for the footage selected in the Project panel
+/// (`proxy`: for their proxies, File > Interpret Footage > Proxy...).
+pub(crate) fn interpret_footage(cx: &PanelContext<'_>, session: &SharedSession, proxy: bool) {
     let dialogs = shared(cx.resources);
     let mut d = dialogs.lock();
-    let selected = session.lock().selected_items.clone();
+    let mut selected = session.lock().selected_items.clone();
+    if proxy {
+        // Interpret Footage > Proxy...: the selected items' proxies.
+        selected = selected
+            .iter()
+            .filter_map(|item| bae_model::asset::proxy_of(cx.stage, item))
+            .collect();
+    }
     if d.open.is_none()
         && let Some(f) = interpret_footage::InterpretFootage::new(cx.stage, &selected)
     {
