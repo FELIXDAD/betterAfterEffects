@@ -284,3 +284,27 @@ fn transform_colour_stroke_and_line_spacing_properties() {
         .collect();
     assert_eq!(dy, [0.0, 30.0]);
 }
+
+/// Line Anchor 100% (AE-TXT-064): the line grows from its end, so the last
+/// character stays where it was and the first moves back.
+#[test]
+fn line_anchor_keeps_its_share_of_the_line_in_place() {
+    let mut fonts = FontSystem::new();
+    let mut layout = layout_text(&mut fonts, &TextDocument::new("AB", "ArialMT", 40.0));
+    let mut group = prim(
+        PrimType::TEXT_ANIMATOR,
+        &[
+            ("animator:tracking", 10.0.into()),
+            ("animator:line_anchor", 100.0.into()),
+        ],
+    );
+    group.children = vec![selector("characters", 0.0, 2.0, 0.0)].into();
+    apply_animators(&mut layout, std::slice::from_ref(&group));
+    let dx: Vec<f64> = layout
+        .styles
+        .iter()
+        .zip(&layout.chars)
+        .map(|(s, c)| (s.transform * c.origin).x - c.origin.x)
+        .collect();
+    assert_eq!(dx, [-10.0, 0.0]);
+}

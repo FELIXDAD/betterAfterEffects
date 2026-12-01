@@ -62,6 +62,19 @@ pub fn animator_properties(property: &str) -> Option<Vec<(&'static str, Value)>>
         "stroke_width" => one("animator:stroke_width", Value::Float(0.0)),
         "tracking" => one("animator:tracking", Value::Float(0.0)),
         "line_spacing" => one("animator:line_spacing", Value::Vec2([0.0; 2])),
+        "line_anchor" => one("animator:line_anchor", Value::Float(0.0)),
+        // AE adds Character Range with either character property.
+        "character_offset" | "character_value" => Some(vec![
+            (
+                "animator:character_range",
+                Value::Enum("preserve_case_digits".into()),
+            ),
+            if property == "character_offset" {
+                ("animator:character_offset", Value::Float(0.0))
+            } else {
+                ("animator:character_value", Value::Float(0.0))
+            },
+        ]),
         "blur" => one("animator:blur", Value::Float(0.0)),
         _ => None,
     }

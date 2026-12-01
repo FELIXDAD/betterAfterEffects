@@ -872,8 +872,18 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("animator:stroke_opacity", 100.0),
             float("animator:stroke_width", 0.0),
             float("animator:tracking", 0.0),
+            // Percent of the line kept in place as tracking grows (AE-TXT-064).
+            float("animator:line_anchor", 0.0),
             // Pixels in x and y (AE-TXT-065).
             vec2("animator:line_spacing", [0.0, 0.0]),
+            // AE-TXT-066: wrap within letters / digits, or across Unicode.
+            choice(
+                "animator:character_range",
+                "preserve_case_digits",
+                &["preserve_case_digits", "full_unicode"],
+            ),
+            float("animator:character_value", 0.0),
+            float("animator:character_offset", 0.0),
             float("animator:blur", 0.0),
         ],
     },

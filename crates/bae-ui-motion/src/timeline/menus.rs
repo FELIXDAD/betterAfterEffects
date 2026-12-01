@@ -672,7 +672,11 @@ pub(crate) fn animator_add_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, animator
         add(ui, cx, "Stroke Width", "stroke_width", true);
         ui.separator();
         add(ui, cx, "Tracking", "tracking", true);
+        add(ui, cx, "Line Anchor", "line_anchor", true);
         add(ui, cx, "Line Spacing", "line_spacing", true);
+        ui.separator();
+        add(ui, cx, "Character Offset", "character_offset", true);
+        add(ui, cx, "Character Value", "character_value", true);
         ui.separator();
         add(ui, cx, "Blur", "blur", false);
     });

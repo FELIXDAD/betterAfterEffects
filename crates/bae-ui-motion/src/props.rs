@@ -477,7 +477,7 @@ fn light_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
 }
 
 /// Animator properties in AE's order.
-const ANIMATOR_ATTRS: [&str; 21] = [
+const ANIMATOR_ATTRS: [&str; 25] = [
     "animator:anchor_point",
     "animator:position",
     "animator:scale",
@@ -497,7 +497,11 @@ const ANIMATOR_ATTRS: [&str; 21] = [
     "animator:stroke_opacity",
     "animator:stroke_width",
     "animator:tracking",
+    "animator:line_anchor",
     "animator:line_spacing",
+    "animator:character_range",
+    "animator:character_value",
+    "animator:character_offset",
     "animator:blur",
 ];
 

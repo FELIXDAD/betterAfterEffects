@@ -256,29 +256,48 @@ fn is_line_break(c: char) -> bool {
     matches!(c, '\r' | '\n' | '\u{3}' | '\u{2028}' | '\u{2029}')
 }
 
+/// The unit of every character (Unicode scalar) of `text` when counted by
+/// `based_on` (`None`: not counted, e.g. a line break), and how many units
+/// there are. Lines are hard lines.
+pub fn char_units(text: &str, based_on: &str) -> (Vec<Option<usize>>, usize) {
+    let mut units = Vec::with_capacity(text.len());
+    let mut count = 0usize;
+    let mut line = 0usize;
+    let mut in_word = false;
+    for c in text.chars() {
+        let brk = is_line_break(c);
+        let space = !brk && c.is_whitespace();
+        let unit = match based_on {
+            "lines" => Some(line),
+            "words" => {
+                if !brk && !space && !in_word {
+                    count += 1;
+                }
+                count.checked_sub(1).filter(|_| !brk)
+            }
+            "characters_excluding_spaces" if brk || space => None,
+            _ if brk => None,
+            _ => {
+                count += 1;
+                Some(count - 1)
+            }
+        };
+        in_word = !brk && !space;
+        if brk {
+            line += 1;
+        }
+        units.push(unit);
+    }
+    if based_on == "lines" {
+        count = line + 1;
+    }
+    (units, count)
+}
+
 /// How many units `text` has when counted by `based_on` (characters by
 /// Unicode scalar, lines by hard line breaks).
 pub fn unit_count(text: &str, based_on: &str) -> usize {
-    match based_on {
-        "lines" => text.split(is_line_break).count().max(1),
-        "words" => {
-            let mut count = 0;
-            let mut in_word = false;
-            for c in text.chars() {
-                let glyph = !is_line_break(c) && !c.is_whitespace();
-                if glyph && !in_word {
-                    count += 1;
-                }
-                in_word = glyph;
-            }
-            count
-        }
-        "characters_excluding_spaces" => text
-            .chars()
-            .filter(|c| !is_line_break(*c) && !c.is_whitespace())
-            .count(),
-        _ => text.chars().filter(|c| !is_line_break(*c)).count(),
-    }
+    char_units(text, based_on).1
 }
 
 #[cfg(test)]
@@ -386,5 +405,11 @@ mod tests {
         assert_eq!(unit_count("ab c\rde", "characters_excluding_spaces"), 5);
         assert_eq!(unit_count("ab c\rde", "words"), 3);
         assert_eq!(unit_count("ab c\rde", "lines"), 2);
+        let (units, n) = char_units("ab c\rde", "words");
+        assert_eq!(n, 3);
+        assert_eq!(
+            units,
+            [Some(0), Some(0), Some(0), Some(1), None, Some(2), Some(2)]
+        );
     }
 }

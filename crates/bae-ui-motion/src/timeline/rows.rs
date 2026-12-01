@@ -1418,7 +1418,7 @@ fn insert_expression(
 /// these words read differently elsewhere in AE's Chinese UI (a text selector's
 /// Intersect is 相交, a mask's 交集; its Add is 相加, the shape tools' 添加).
 fn option_label(token: &str) -> &'static str {
-    const NAMES: [(&str, &str, &str); 20] = [
+    const NAMES: [(&str, &str, &str); 22] = [
         ("percentage", "Percentage", "百分比"),
         ("index", "Index", "索引"),
         ("characters", "Characters", "字符"),
@@ -1442,6 +1442,13 @@ fn option_label(token: &str) -> &'static str {
         ("round", "Round", "圆形"),
         ("smooth", "Smooth", "平滑"),
         ("none", "None", "无"),
+        // Character Range ($$$/AE/BEE/LStr/0728).
+        (
+            "preserve_case_digits",
+            "Preserve Case & Digits",
+            "保留大小写及数位",
+        ),
+        ("full_unicode", "Full Unicode", "完整的 Unicode"),
         (
             "inverse_square_clamped",
             "Inverse Square Clamped",

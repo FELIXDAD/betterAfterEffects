@@ -372,6 +372,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Range Selector", "范围选择器"),
     // Wiggly and Expression Selectors ($$$/AE/BEE/LStr/0681–0692, 0743).
     // Animator properties ($$$/AE/BEE/LStr/0641–0672).
+    ("Character Range", "字符范围"),
     ("Fill Hue", "填充色相"),
     ("Fill Saturation", "填充饱和度"),
     ("Fill Brightness", "填充亮度"),

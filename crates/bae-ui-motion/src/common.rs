@@ -208,7 +208,11 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "animator:stroke_opacity" => "Stroke Opacity",
         "animator:stroke_width" => "Stroke Width",
         "animator:tracking" => "Tracking Amount",
+        "animator:line_anchor" => "Line Anchor",
         "animator:line_spacing" => "Line Spacing",
+        "animator:character_range" => "Character Range",
+        "animator:character_value" => "Character Value",
+        "animator:character_offset" => "Character Offset",
         "animator:blur" => "Blur",
         // AE's Chinese UI says 起始 here but 开始 for Trim Paths.
         "start" if prim_type == Some(&PrimType::TEXT_SELECTOR) => {
