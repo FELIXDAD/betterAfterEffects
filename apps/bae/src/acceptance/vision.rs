@@ -117,6 +117,15 @@ fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
         );
         std::thread::sleep(std::time::Duration::from_millis(30));
     }
+    // The span's end frame is frozen too, as the live effect includes it:
+    // frames 0, 1 and 2.
+    let pngs = std::fs::read_dir(directory.path().join("BAE Generated"))
+        .unwrap()
+        .flatten()
+        .flat_map(|sequence| std::fs::read_dir(sequence.path()).unwrap().flatten())
+        .filter(|f| f.file_name().to_string_lossy().ends_with(".png"))
+        .count();
+    assert_eq!(pngs, 3);
     let matte = h
         .state()
         .stage()

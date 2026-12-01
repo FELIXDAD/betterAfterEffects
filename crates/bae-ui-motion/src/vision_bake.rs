@@ -53,8 +53,23 @@ pub(super) fn register(app: &mut bae_app::AppBuilder) {
             "The project changed during generation.",
             "生成期间工程已更改。",
         ),
+        (
+            "There are no frames to generate in this range.",
+            "这个范围内没有可以生成的帧。",
+        ),
+        (
+            BOUNDS_CHANGED,
+            "图层的大小或位置在这段时间内有变化，无法生成序列。",
+        ),
+        (EMPTY_FRAME, "图层在这段时间内有空白的帧，无法生成序列。"),
     ]);
 }
+/// The frames of a generated sequence share one size and origin.
+const BOUNDS_CHANGED: &str =
+    "The layer's size or position changes within this range, so no sequence can be generated.";
+/// A frame in the range where the layer draws nothing.
+const EMPTY_FRAME: &str =
+    "The layer is empty on a frame within this range, so no sequence can be generated.";
 #[derive(Clone)]
 pub(super) enum Mode {
     Freeze(PrimPath),
@@ -132,10 +147,17 @@ pub(super) fn start(
     let comp = query::owning_comp(cx.stage, &layer).ok_or("Missing composition")?;
     let info = query::comp_info(cx.stage, &comp).ok_or("Missing composition settings")?;
     let step = info.frame_duration().0;
-    let first = (range[0].0.max(0) as u64).div_ceil(step as u64) as i64;
-    let end = (range[1].min(info.duration).0.max(0) as u64).div_ceil(step as u64) as i64;
+    let frame_at_or_after = |t: Time| (t.0.max(0) as u64).div_ceil(step as u64) as i64;
+    let first = frame_at_or_after(range[0]);
+    let end = match mode {
+        // The propagation span includes its end frame, as the live effect
+        // does (`p.time <= end`); a one-frame span freezes that frame.
+        Mode::Freeze(_) => (range[1].0.max(0) / step + 1).min(frame_at_or_after(info.duration)),
+        // A fill covers [in, out) of the layer or the work area.
+        Mode::Fill(..) => frame_at_or_after(range[1].min(info.duration)),
+    };
     if end <= first {
-        return Err("Empty frame range".into());
+        return Err(tr("There are no frames to generate in this range.").to_owned());
     }
     let frames = (end - first) as u64;
     let ready = cx
@@ -226,7 +248,7 @@ pub(super) fn start(
                             &layer,
                             freeze.map_or(src.effects.len(), |i| i + 1),
                         )
-                        .ok_or("Empty layer bounds")?;
+                        .ok_or_else(|| tr(EMPTY_FRAME).to_owned())?;
                         if let Some(i) = freeze {
                             one.layers[0].effects[i]
                                 .params
@@ -295,7 +317,7 @@ pub(super) fn start(
                     }
                     let (mut frame, min) = cached[&n].clone();
                     if origin.replace(min).is_some_and(|old| old != min) {
-                        return Err("Layer bounds changed within the sequence".into());
+                        return Err(tr(BOUNDS_CHANGED).to_owned());
                     }
                     if let (Some(s), Some(target)) = (settings, target.as_mut()) {
                         let neighbor = |t| {
@@ -323,7 +345,7 @@ pub(super) fn start(
                         .replace([pixels.width, pixels.height])
                         .is_some_and(|s| s != [pixels.width, pixels.height])
                     {
-                        return Err("Layer size changed within the sequence".into());
+                        return Err(tr(BOUNDS_CHANGED).to_owned());
                     }
                     let file = dir.path().join(format!("frame_{:08}.png", n - first));
                     let stream = BufWriter::new(fs::File::create(file).map_err(|e| e.to_string())?);
