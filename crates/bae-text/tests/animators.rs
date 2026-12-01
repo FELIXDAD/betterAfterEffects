@@ -223,3 +223,64 @@ fn expression_selector_values_intersect_the_range_above() {
         .collect();
     assert_eq!(delta, [10.0, 20.0, 0.0]);
 }
+
+/// Anchor Point, Skew, Fill Hue / Opacity, Stroke Width and Line Spacing
+/// (AE-TXT-055, 058, 062, 063, 065) on fully selected characters.
+#[test]
+fn transform_colour_stroke_and_line_spacing_properties() {
+    let mut fonts = FontSystem::new();
+    let mut doc = TextDocument::new("A\rB", "ArialMT", 40.0);
+    doc.style.fill_color = [1.0, 0.0, 0.0, 1.0];
+    doc.style.stroke_color = Some([0.0, 0.0, 1.0, 1.0]);
+    doc.style.stroke_width = 2.0;
+    let mut layout = layout_text(&mut fonts, &doc);
+    let base = layout.chars.iter().map(|c| c.paint).collect::<Vec<_>>();
+    let all = || selector("characters", 0.0, 100.0, 0.0);
+    let run = |layout: &mut TextLayout, attrs: &[(&str, Value)]| {
+        let mut group = prim(PrimType::TEXT_ANIMATOR, attrs);
+        group.children = vec![all()].into();
+        apply_animators(layout, std::slice::from_ref(&group));
+    };
+    // Anchor point: the character moves the other way.
+    run(
+        &mut layout,
+        &[("animator:anchor_point", Value::Vec3([5.0, 0.0, 0.0]))],
+    );
+    let o = layout.chars[0].origin;
+    assert!(((layout.styles[0].transform * o).x - (o.x - 5.0)).abs() < 1e-9);
+    // Skew 45° leans tops (y < 0 above the baseline) to the right.
+    run(&mut layout, &[("animator:skew", 45.0.into())]);
+    let top = o + Vec2::new(0.0, -10.0);
+    let moved = layout.styles[0].transform * top - layout.styles[0].transform * o;
+    assert!((moved.x - 10.0).abs() < 1e-6, "{moved:?}");
+    // Fill Hue 120°: red turns green; Fill Opacity 50% halves the fill alpha.
+    run(
+        &mut layout,
+        &[
+            ("animator:fill_hue", 120.0.into()),
+            ("animator:fill_opacity", 50.0.into()),
+        ],
+    );
+    let fill = layout.styles[0].paint.fill.unwrap();
+    assert!(
+        fill[1] > 0.99 && fill[0] < 0.01 && (fill[3] - 0.5).abs() < 1e-6,
+        "{fill:?}"
+    );
+    // Stroke Width adds to the document's.
+    run(&mut layout, &[("animator:stroke_width", 3.0.into())]);
+    let width = layout.styles[0].paint.stroke.unwrap().width;
+    assert_eq!(width, base[0].stroke.unwrap().width + 3.0);
+    // Line Spacing moves the second line only.
+    run(
+        &mut layout,
+        &[("animator:line_spacing", Value::Vec2([0.0, 30.0]))],
+    );
+    let dy: Vec<f64> = layout
+        .styles
+        .iter()
+        .zip(&layout.chars)
+        .filter(|(_, c)| c.kind == bae_text::CharKind::Glyph)
+        .map(|(s, c)| (s.transform * c.origin).y - c.origin.y)
+        .collect();
+    assert_eq!(dy, [0.0, 30.0]);
+}

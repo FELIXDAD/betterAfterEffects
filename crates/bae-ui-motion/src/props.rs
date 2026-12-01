@@ -477,15 +477,24 @@ fn light_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
 }
 
 /// Animator properties in AE's order.
-const ANIMATOR_ATTRS: [&str; 12] = [
+const ANIMATOR_ATTRS: [&str; 21] = [
     "animator:anchor_point",
     "animator:position",
     "animator:scale",
     "animator:skew",
+    "animator:skew_axis",
     "animator:rotation",
     "animator:opacity",
     "animator:fill_color",
+    "animator:fill_hue",
+    "animator:fill_saturation",
+    "animator:fill_brightness",
+    "animator:fill_opacity",
     "animator:stroke_color",
+    "animator:stroke_hue",
+    "animator:stroke_saturation",
+    "animator:stroke_brightness",
+    "animator:stroke_opacity",
     "animator:stroke_width",
     "animator:tracking",
     "animator:line_spacing",
