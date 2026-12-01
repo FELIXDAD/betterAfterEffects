@@ -437,6 +437,26 @@ fn aep_masks_import_as_bae_masks() {
 }
 
 #[test]
+fn aep_text_animators_import_as_bae_animators() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t7");
+    let fly = "/t7_aep/Animators/layers/animated/animators/Fly_in";
+    assert_eq!(
+        r.value(fly, "name"),
+        Some(Value::String("Fly in".into())),
+        "{report:#?}"
+    );
+    assert_eq!(
+        r.value(fly, "animator:position"),
+        Some(Value::Vec3([0.0, -50.0, 0.0]))
+    );
+    assert_eq!(
+        r.value(&format!("{fly}/selectors/Range_Selector_1"), "match_name"),
+        Some(Value::String("ADBE Text Selector".into()))
+    );
+}
+
+#[test]
 fn aep_files_import_directly() {
     let mut r = Run::new();
     let report = import_aep(&mut r, "t1");

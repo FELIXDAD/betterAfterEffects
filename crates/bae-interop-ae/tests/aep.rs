@@ -194,6 +194,33 @@ fn compare_attr(
     }
 }
 
+/// The prims of `list` under `ours` and `theirs`, attribute by attribute
+/// (and their selectors).
+fn compare_list(
+    errors: &mut Vec<String>,
+    place: &str,
+    list: &str,
+    ours: &PrimTree,
+    theirs: &PrimTree,
+) {
+    let (fa, fb) = (children(ours, list), children(theirs, list));
+    if fa.len() != fb.len() {
+        errors.push(format!(
+            "{place}: {} {list} read, AE {}",
+            fa.len(),
+            fb.len()
+        ));
+        return;
+    }
+    for (ea, eb) in fa.iter().zip(fb) {
+        let at = format!("{place} ▸ {}", name(ea));
+        for (attr, a) in &ea.spec.attrs {
+            compare_attr(errors, &at, attr, a, eb.spec.attrs.get(attr));
+        }
+        compare_list(errors, &at, "selectors", ea, eb);
+    }
+}
+
 /// What the reader gives against the export, attribute by attribute (only
 /// attributes the reader writes).
 fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
@@ -275,23 +302,10 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
                     );
                 }
             }
-            // Masks and effects, in order: every attribute the reader writes.
-            for list in ["masks", "effects"] {
-                let (fa, fb) = (children(l, list), children(t, list));
-                if fa.len() != fb.len() {
-                    errors.push(format!(
-                        "{place}: {} {list} read, AE {}",
-                        fa.len(),
-                        fb.len()
-                    ));
-                    continue;
-                }
-                for (ea, eb) in fa.iter().zip(fb) {
-                    let at = format!("{place} ▸ {}", name(ea));
-                    for (attr, a) in &ea.spec.attrs {
-                        compare_attr(&mut errors, &at, attr, a, eb.spec.attrs.get(attr));
-                    }
-                }
+            // Masks, effects, text animators and their selectors, in order:
+            // every attribute the reader writes.
+            for list in ["masks", "effects", "animators"] {
+                compare_list(&mut errors, &place, list, l, t);
             }
         }
     }
@@ -301,7 +315,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
 #[test]
 fn aep_files_read_like_ae_exports_them() {
     let mut all = Vec::new();
-    for name in ["t1", "t2", "t3", "t4", "t5", "t6"] {
+    for name in ["t1", "t2", "t3", "t4", "t5", "t6", "t7"] {
         let (read, truth) = load(name);
         all.extend(
             compare(&read, &truth)
@@ -517,5 +531,37 @@ fn text_style_runs_are_read() {
         read.report.unsupported.is_empty(),
         "{:?}",
         read.report.unsupported
+    );
+}
+
+#[test]
+fn text_animators_are_read() {
+    let (read, _) = load("t7");
+    assert!(
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
+    );
+    let layer = &children(&root(&read, "comps")[0], "layers")[0];
+    let animators = children(layer, "animators");
+    let selectors: Vec<usize> = animators
+        .iter()
+        .map(|a| children(a, "selectors").len())
+        .collect();
+    assert_eq!(selectors, [1, 2, 0]);
+    // The range selector's keyed offset and the expression selector's
+    // expression came over.
+    let range = &children(&animators[0], "selectors")[0];
+    assert_eq!(
+        range.spec.attrs["ae:ADBE_Text_Index_Offset"]
+            .keyframes
+            .len(),
+        2
+    );
+    let expr = &children(&animators[1], "selectors")[1];
+    assert!(
+        expr.spec.attrs["ae:ADBE_Text_Expressible_Amount"]
+            .expression
+            .is_some()
     );
 }

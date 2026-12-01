@@ -11,12 +11,12 @@
 //! switches, blend mode, track matte, quality, label) and the Transform
 //! properties with their keyframes (values, interpolation, eases, spatial
 //! tangents, roving, labels), text (Source Text with character and
-//! paragraph styles and runs, box text, keys; Path and More Options), masks
+//! paragraph styles and runs, box text, keys; Path and More Options;
+//! animators with their range, wiggly and expression selectors), masks
 //! (paths, modes, settings, feather,
 //! opacity, expansion, keys), and effects (instances, names, switches,
 //! parameter values and keyframes, layer parameters, expressions). What is
-//! not read yet (shape contents, text animators, markers, custom effect
-//! data…)
+//! not read yet (shape contents, markers, custom effect data…)
 //! is listed in the report, never guessed.
 
 use std::collections::HashMap;
@@ -876,15 +876,18 @@ impl<'a> Reader<'a> {
                 AttrSpec::with_value(combined),
             );
         }
-        // Text: Source Text, Path Options, More Options.
+        let mut children = Vec::new();
+        // Text: Source Text, Path Options, More Options, animators.
         if info.kind == "text"
             && let Some(text) = list
                 .list_child(b"tdgp")
                 .and_then(|root| root.group_item("ADBE Text Properties"))
         {
-            read_text(text, &clock, info, layer_path, s, report);
+            let animators = read_text(text, &clock, info, layer_path, s, report);
+            if !animators.is_empty() {
+                children.push(container("animators", animators));
+            }
         }
-        let mut children = Vec::new();
         // Masks: a sourced layer's are a fraction of the source's size, text
         // and shape layers' in pixels.
         if let Some(parade) = list
@@ -927,7 +930,88 @@ impl<'a> Reader<'a> {
 
 // ---------------------------------------------------------------- text
 
-/// A text layer's `ADBE Text Properties`.
+/// The items of a property group: (matchName, chunk) pairs, without the
+/// closing "ADBE Group End".
+fn items<'c>(group: &'c Chunk<'c>) -> Vec<(String, &'c Chunk<'c>)> {
+    let mut out = Vec::new();
+    let mut current: Option<String> = None;
+    for c in &group.children {
+        if c.is(b"tdmn") {
+            let mn = Fields(c.data).cstr(0, c.data.len());
+            current = (mn != "ADBE Group End").then_some(mn);
+        } else if c.list.is_some()
+            && let Some(mn) = current.take()
+        {
+            out.push((mn, c));
+        }
+    }
+    out
+}
+
+/// A group's name (`tdsn`), unless it is AE's default ("-_0_/-").
+fn group_name(group: &Chunk<'_>) -> Option<String> {
+    group
+        .child(b"tdsn")
+        .and_then(|n| nested_utf8(n.data))
+        .filter(|n| !n.is_empty() && n != "-_0_/-")
+}
+
+/// A group's switch (`tdsb` bit 0).
+fn group_enabled(group: &Chunk<'_>) -> bool {
+    group
+        .child(b"tdsb")
+        .is_none_or(|sb| Fields(sb.data).u32(0).unwrap_or(1) & 1 != 0)
+}
+
+/// What the property readers share.
+struct PropContext<'r> {
+    clock: &'r Clock,
+    layer: &'r LayerInfo,
+    path: &'r str,
+}
+
+impl PropContext<'_> {
+    /// A property stored as AE shows it: numbers, 2D and 3D values, colors
+    /// (ARGB 0–255 in the file).
+    fn plain(&self, mn: &str, tdbs: &Chunk<'_>, report: &mut Vec<ReportItem>) -> Option<AttrSpec> {
+        let raw = raw_prop(tdbs);
+        let (units, ty) = match raw.dims() {
+            4 => ([1.0 / 255.0; 3], PARAM_COLOR),
+            2 => ([1.0; 3], PARAM_POINT),
+            _ => ([1.0; 3], 0),
+        };
+        raw.into_attr(mn, units, self.clock, self.layer, report, self.path)
+            .map(|a| reshape(a, ty))
+    }
+
+    /// Every property in a group (and its subgroups), named from `prefix`.
+    fn group(
+        &self,
+        group: &Chunk<'_>,
+        prefix: &[&str],
+        spec: &mut PrimSpec,
+        report: &mut Vec<ReportItem>,
+    ) {
+        for (mn, c) in items(group) {
+            let mut at = prefix.to_vec();
+            at.push(&mn);
+            // The text path is a mask of the layer: not read yet.
+            if mn == "ADBE Text Path" {
+                unsupported(report, self.path, Some(&mn), NOT_READ_YET);
+            } else if c.is_list(b"tdbs") {
+                if let Some(a) = self.plain(&mn, c, report) {
+                    spec.attrs.insert(names::encode_names(&at), a);
+                }
+            } else if c.is_list(b"tdgp") {
+                self.group(c, &at, spec, report);
+            } else {
+                unsupported(report, self.path, Some(&mn), NOT_READ_YET);
+            }
+        }
+    }
+}
+
+/// A text layer's `ADBE Text Properties`; returns its animators.
 fn read_text(
     group: &Chunk<'_>,
     clock: &Clock,
@@ -935,17 +1019,10 @@ fn read_text(
     path: &str,
     spec: &mut PrimSpec,
     report: &mut Vec<ReportItem>,
-) {
-    let mut current: Option<String> = None;
-    for c in &group.children {
-        if c.is(b"tdmn") {
-            let mn = Fields(c.data).cstr(0, c.data.len());
-            current = (mn != "ADBE Group End").then_some(mn);
-            continue;
-        }
-        let Some(mn) = current.take() else {
-            continue;
-        };
+) -> Vec<PrimTree> {
+    let cx = PropContext { clock, layer, path };
+    let mut animators = Vec::new();
+    for (mn, c) in items(group) {
         match mn.as_str() {
             "ADBE Text Document" if c.is_list(b"btds") => {
                 if let Some(a) = source_text(c, clock, layer, path, report) {
@@ -954,39 +1031,78 @@ fn read_text(
                 }
             }
             "ADBE Text Path Options" | "ADBE Text More Options" if c.is_list(b"tdgp") => {
-                let mut inner: Option<String> = None;
-                for p in &c.children {
-                    if p.is(b"tdmn") {
-                        let m = Fields(p.data).cstr(0, p.data.len());
-                        inner = (m != "ADBE Group End").then_some(m);
-                        continue;
-                    }
-                    let Some(m) = inner.take() else {
-                        continue;
-                    };
-                    // The path is a mask of the layer: not read yet.
-                    if m == "ADBE Text Path" || !p.is_list(b"tdbs") {
-                        unsupported(report, path, Some(&m), NOT_READ_YET);
-                        continue;
-                    }
-                    let a = raw_prop(p).into_attr(&m, [1.0; 3], clock, layer, report, path);
-                    if let Some(a) = a {
-                        let key = names::encode_names(&["ADBE Text Properties", &mn, &m]);
-                        spec.attrs.insert(key, reshape(a, PARAM_POINT));
-                    }
-                }
+                cx.group(c, &["ADBE Text Properties", &mn], spec, report);
             }
-            "ADBE Text Animators" => {
-                let used = c.children.iter().any(|k| {
-                    k.is(b"tdmn") && Fields(k.data).cstr(0, k.data.len()) != "ADBE Group End"
-                });
-                if used {
-                    unsupported(report, path, Some(&mn), NOT_READ_YET);
-                }
+            "ADBE Text Animators" if c.is_list(b"tdgp") => {
+                animators = text_animators(c, &cx, report);
             }
             _ => unsupported(report, path, Some(&mn), NOT_READ_YET),
         }
     }
+    animators
+}
+
+/// Text animators: their properties and selectors.
+fn text_animators(
+    group: &Chunk<'_>,
+    cx: &PropContext<'_>,
+    report: &mut Vec<ReportItem>,
+) -> Vec<PrimTree> {
+    let mut out: Vec<PrimTree> = Vec::new();
+    for (mn, a) in items(group) {
+        if mn != "ADBE Text Animator" || !a.is_list(b"tdgp") {
+            unsupported(report, cx.path, Some(&mn), NOT_READ_YET);
+            continue;
+        }
+        let display = group_name(a).unwrap_or_else(|| format!("Animator {}", out.len() + 1));
+        let name = unique_name(&sanitize(&display, "animator"), |n| {
+            out.iter().any(|t| t.name == n)
+        });
+        let path = format!("{}/animators/{name}", cx.path);
+        let at = PropContext { path: &path, ..*cx };
+        let mut spec = PrimSpec::def(PrimType::TEXT_ANIMATOR);
+        set(&mut spec, "match_name", Value::String(mn.clone()));
+        set(&mut spec, "name", Value::String(display));
+        set(&mut spec, "enabled", Value::Bool(group_enabled(a)));
+        let mut selectors: Vec<PrimTree> = Vec::new();
+        for (m, c) in items(a) {
+            match m.as_str() {
+                "ADBE Text Animator Properties" if c.is_list(b"tdgp") => {
+                    at.group(c, &[&m], &mut spec, report);
+                }
+                "ADBE Text Selectors" if c.is_list(b"tdgp") => {
+                    for (sm, sel) in items(c) {
+                        let display = group_name(sel).unwrap_or_else(|| sm.clone());
+                        let name = unique_name(&sanitize(&display, "selector"), |n| {
+                            selectors.iter().any(|t| t.name == n)
+                        });
+                        let path = format!("{path}/selectors/{name}");
+                        let mut s = PrimSpec::def(PrimType::TEXT_SELECTOR);
+                        set(&mut s, "match_name", Value::String(sm.clone()));
+                        set(&mut s, "name", Value::String(display));
+                        set(&mut s, "enabled", Value::Bool(group_enabled(sel)));
+                        PropContext { path: &path, ..*cx }.group(sel, &[], &mut s, report);
+                        selectors.push(PrimTree {
+                            name,
+                            spec: s,
+                            children: Vec::new(),
+                        });
+                    }
+                }
+                _ => unsupported(report, &path, Some(&m), NOT_READ_YET),
+            }
+        }
+        let mut children = Vec::new();
+        if !selectors.is_empty() {
+            children.push(container("selectors", selectors));
+        }
+        out.push(PrimTree {
+            name,
+            spec,
+            children,
+        });
+    }
+    out
 }
 
 /// Source Text (`btds`): key times in the `tdbs`, the documents (one per key,
