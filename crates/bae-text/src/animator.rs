@@ -158,17 +158,14 @@ fn select(layout: &TextLayout, order: &[usize], s: &EvaluatedPrim, values: &mut 
     if based_on == "lines" {
         count = layout.lines.len();
     }
-    // A selector BAE cannot evaluate yet (a Range shape other than Square)
-    // leaves the selection as it is.
-    if text_select::unit_value(s, 0, count.max(1)).is_none() {
+    // A selector BAE cannot evaluate leaves the selection as it is.
+    let Some(unit_values) = text_select::unit_values(s, count) else {
         return;
-    }
+    };
     let mode = text_select::mode(s);
     for (&index, unit) in order.iter().zip(units) {
-        if let Some(unit) = unit
-            && let Some(v) = text_select::unit_value(s, unit, count)
-        {
-            values[index] = text_select::combine(mode, values[index], v);
+        if let Some(v) = unit.and_then(|u| unit_values.get(u)) {
+            values[index] = text_select::combine(mode, values[index], *v);
         }
     }
 }

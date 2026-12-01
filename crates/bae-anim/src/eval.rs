@@ -1325,16 +1325,18 @@ fn finish_selectors(
                     "expression" => {
                         let count = ts::unit_count(text, ts::based_on(&s));
                         let mut values = Vec::with_capacity(count * 3);
+                        // The selectors above this one, as AE hands them in.
+                        let above: Vec<(&str, Vec<[f64; 3]>)> = selectors
+                            .iter()
+                            .filter_map(|a| Some((ts::mode(a), ts::unit_values(a, count)?)))
+                            .collect();
                         for i in 0..count {
-                            // The selectors above this one, as AE hands them in.
-                            let mut v = [ts::initial(selectors.first().map_or("add", ts::mode)); 3];
-                            if selectors.is_empty() {
-                                v = [1.0; 3];
-                            }
-                            for above in &selectors {
-                                if let Some(sv) = ts::unit_value(above, i, count) {
-                                    v = ts::combine(ts::mode(above), v, sv);
-                                }
+                            let mut v = match selectors.first() {
+                                Some(first) => [ts::initial(ts::mode(first)); 3],
+                                None => [1.0; 3],
+                            };
+                            for (mode, sv) in &above {
+                                v = ts::combine(mode, v, sv[i]);
                             }
                             let value = match (&c.selector_expr, cx.js) {
                                 (Some(e), Some(ctx)) => crate::expr::evaluate_selector(
