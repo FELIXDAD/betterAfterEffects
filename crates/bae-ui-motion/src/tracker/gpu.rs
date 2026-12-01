@@ -309,14 +309,15 @@ impl Matcher {
         staging.map_async(wgpu::MapMode::Read, .., move |r| {
             let _ = tx.send(r);
         });
-        d.poll(wgpu::PollType::Wait {
-            submission_index: Some(submission),
-            timeout: None,
+        let _ = (&d, submission);
+        // Without holding the device lock the UI's presents need.
+        let mut got = None;
+        gpu.wait_until(|| {
+            got = rx.try_recv().ok();
+            got.is_some()
         })
         .map_err(|e| e.to_string())?;
-        rx.recv()
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())?;
+        got.expect("ready").map_err(|e| e.to_string())?;
         let data = staging
             .get_mapped_range(..16 * regions.len() as u64)
             .map_err(|e| e.to_string())?;

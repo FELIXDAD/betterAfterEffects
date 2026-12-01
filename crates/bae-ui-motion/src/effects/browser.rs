@@ -1,7 +1,9 @@
 //! The Effects & Presets panel: a search field and AE's effect categories as
-//! a tree (sorted by their localized names like AE). Double-click an effect to
-//! apply it to the selected layers, or drag it onto a layer in the timeline or
-//! the composition viewer. Effects BAE does not implement are greyed.
+//! a tree (sorted by their localized names like AE). A click selects an effect
+//! or preset, the arrow keys move the selection (Left / Right close and open
+//! its category). Double-click an effect to apply it to the selected layers,
+//! or drag it onto a layer in the timeline or the composition viewer.
+//! Effects BAE does not implement are greyed.
 
 use crate::presets::PresetIndex;
 use serde::{Deserialize, Serialize};
@@ -25,9 +27,20 @@ pub struct EffectsPanel {
     open: HashSet<String>,
     options: Options,
     selection: Option<Selection>,
+    /// Selectable rows as last drawn, in order, with the category each is in.
+    rows: Vec<(Selection, Option<String>)>,
+    /// Arrow keys since the last draw: rows to move by, and close (-) or
+    /// open (+) the selection's category.
+    step: i32,
+    fold: i32,
+    /// Scroll the selection into view.
+    reveal: bool,
 }
 
-#[derive(PartialEq, Eq)]
+/// A row of the list.
+type Rows = Vec<(Selection, Option<String>)>;
+
+#[derive(Clone, PartialEq, Eq)]
 enum Selection {
     Effect(String),
     Preset(PathBuf),
@@ -133,6 +146,7 @@ impl EffectsPanel {
         searching || open
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn builtin_folders(
         &mut self,
         ui: &mut Ui,
@@ -140,6 +154,7 @@ impl EffectsPanel {
         prefix: &str,
         query: &str,
         apply: &mut Option<Arc<[bae_motion::effect::PresetEffect]>>,
+        rows: &mut Rows,
     ) {
         let segment = |r: &crate::presets::builtins::Recipe| {
             r.folder[prefix.len()..].split('/').next().unwrap_or("")
@@ -159,16 +174,61 @@ impl EffectsPanel {
             if self.preset_folder(ui, &format!("presets/{path}"), folder, !query.is_empty()) {
                 ui.indent(&path, |ui| {
                     if group[0].folder != path {
-                        self.builtin_folders(ui, group, &format!("{path}/"), query, apply);
+                        self.builtin_folders(ui, group, &format!("{path}/"), query, apply, rows);
                     } else {
                         for r in group.iter().filter(|r| matches(r.name) || r.folder.split('/').any(matches)) {
-                            let resp = ui.selectable_label(matches!(self.selection, Some(Selection::Builtin(n)) if n == r.name), tr(r.name));
+                            let selected = matches!(self.selection, Some(Selection::Builtin(n)) if n == r.name);
+                            let resp = ui
+                                .selectable_label(selected, tr(r.name))
+                                .interact(egui::Sense::drag());
+                            self.reveal_if(selected, &resp);
+                            rows.push((Selection::Builtin(r.name), None));
                             if resp.clicked() { self.selection = Some(Selection::Builtin(r.name)); }
+                            crate::drag_feedback::source(
+                                &resp,
+                                || crate::drag_feedback::Ghost::of(&resp, 1),
+                                || EffectDrag::Preset(vec![r.build()].into()),
+                            );
                             if resp.double_clicked() { *apply = Some(vec![r.build()].into()); }
                         }
                     }
                 });
             }
+        }
+    }
+
+    /// The arrow keys pressed since the last draw.
+    fn navigate(&mut self) {
+        let at = self
+            .selection
+            .as_ref()
+            .and_then(|s| self.rows.iter().position(|(r, _)| r == s));
+        if self.step != 0 && !self.rows.is_empty() {
+            let last = self.rows.len() as i32 - 1;
+            let next = match at {
+                Some(i) => (i as i32 + self.step).clamp(0, last),
+                None if self.step > 0 => 0,
+                None => last,
+            };
+            self.selection = Some(self.rows[next as usize].0.clone());
+            self.reveal = true;
+        }
+        if self.fold != 0
+            && let Some(category) = at.and_then(|i| self.rows[i].1.clone())
+        {
+            if self.fold > 0 {
+                self.open.insert(category);
+            } else {
+                self.open.remove(&category);
+            }
+        }
+        (self.step, self.fold) = (0, 0);
+    }
+
+    fn reveal_if(&mut self, selected: bool, row: &egui::Response) {
+        if selected && self.reveal {
+            row.scroll_to_me(None);
+            self.reveal = false;
         }
     }
 
@@ -213,6 +273,19 @@ impl Panel for EffectsPanel {
     }
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        // The arrow keys move the selection here, not the selected layers (AE).
+        if action.id == crate::tools::ids::NUDGE {
+            let step = |k: &str| {
+                action
+                    .params
+                    .get(k)
+                    .and_then(|v| v.as_f64())
+                    .map_or(0, |v| v.signum() as i32)
+            };
+            self.step += step("dy");
+            self.fold += step("dx");
+            return true;
+        }
         let session = common::session(cx.resources);
         actions::handle(action, cx, &session)
     }
@@ -293,6 +366,7 @@ impl Panel for EffectsPanel {
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        self.navigate();
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.search)
@@ -374,13 +448,14 @@ impl Panel for EffectsPanel {
         let searching = !query.is_empty();
         let mut apply: Option<String> = None;
         let mut apply_preset = None;
+        let mut list: Rows = Vec::new();
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 // * Animation Presets first, as in AE.
                 if self.options.show_presets && self.preset_folder(ui, PRESETS, PRESETS, searching) {
                     ui.indent(PRESETS, |ui| {
-                        self.builtin_folders(ui, crate::presets::builtins::LIBRARY, "", &query, &mut apply_preset);
+                        self.builtin_folders(ui, crate::presets::builtins::LIBRARY, "", &query, &mut apply_preset, &mut list);
                         if !self.preset_folder(ui, "presets/user", "User Presets", searching) { return; }
                         for entry in presets
                             .iter()
@@ -389,9 +464,14 @@ impl Panel for EffectsPanel {
                             let (name, path) = (&entry.name, &entry.path);
                             ui.horizontal(|ui| {
                                 ui.add_space(28.0);
-                                let resp = ui.selectable_label(
-                                    matches!(&self.selection,Some(Selection::Preset(p)) if p == path),
-                                    name,
+                                let selected = matches!(&self.selection,Some(Selection::Preset(p)) if p == path);
+                                let resp = ui.selectable_label(selected, name).interact(egui::Sense::drag());
+                                self.reveal_if(selected, &resp);
+                                list.push((Selection::Preset(path.clone()), None));
+                                crate::drag_feedback::source(
+                                    &resp,
+                                    || crate::drag_feedback::Ghost::of(&resp, 1),
+                                    || EffectDrag::Preset(entry.effects.clone()),
                                 );
                                 if resp.clicked() {
                                     self.selection = Some(Selection::Preset(path.clone()));
@@ -432,35 +512,53 @@ impl Panel for EffectsPanel {
                             } else {
                                 color::TEXT_DISABLED
                             });
-                            let sense = if can {
-                                Sense::click_and_drag()
-                            } else {
-                                Sense::hover()
-                            };
-                            let resp = ui.add(egui::Label::new(text).sense(sense));
-                            if can {
-                                if resp.clicked() {
-                                    self.selection = Some(Selection::Effect(e.match_name.clone()));
-                                }
-                                resp.dnd_set_drag_payload(EffectDrag(e.match_name.clone()));
-                                if resp.double_clicked() {
-                                    apply = Some(e.match_name.clone());
-                                }
-                            } else {
-                                resp.on_hover_text(tr("Not available in BAE yet"));
+                            if !can {
+                                ui.add(egui::Label::new(text).sense(Sense::hover()))
+                                    .on_hover_text(tr("Not available in BAE yet"));
+                                return;
+                            }
+                            let selected = matches!(&self.selection, Some(Selection::Effect(m)) if *m == e.match_name);
+                            let resp = ui.add(
+                                egui::Button::selectable(selected, text)
+                                    .frame_when_inactive(false)
+                                    .sense(Sense::click_and_drag()),
+                            );
+                            self.reveal_if(selected, &resp);
+                            let folder = (self.options.grouping != Grouping::Alphabetical)
+                                .then(|| category.clone());
+                            list.push((Selection::Effect(e.match_name.clone()), folder));
+                            if resp.clicked() {
+                                self.selection = Some(Selection::Effect(e.match_name.clone()));
+                            }
+                            crate::drag_feedback::source(
+                                &resp,
+                                || crate::drag_feedback::Ghost::of(&resp, 1),
+                                || EffectDrag::Effect(e.match_name.clone()),
+                            );
+                            if resp.double_clicked() {
+                                apply = Some(e.match_name.clone());
                             }
                         });
                     }
                 }
             });
+        self.rows = list;
+        // Double-click: onto the active composition's selected layers (one
+        // undo step); without one, nothing happens (AE).
         if let Some(m) = apply {
-            let session = common::session(cx.resources);
-            let layers = session.lock().selected_layers.clone();
+            let layers = super::selected_layers(cx);
             super::apply(cx, &layers, &m);
         }
         if let Some(effects) = apply_preset {
-            let layers = common::session(cx.resources).lock().selected_layers.clone();
-            crate::presets::apply_to_layers(cx, &layers, &effects);
+            let audio = effects.iter().all(|e| super::is_audio(cx, &e.match_name));
+            let (layers, refused) = super::applicable(cx, &super::selected_layers(cx), audio);
+            if layers.is_empty() {
+                if refused {
+                    super::refuse_lights_and_cameras(cx);
+                }
+            } else {
+                crate::presets::apply_to_layers(cx, &layers, &effects);
+            }
         }
     }
 }
@@ -468,6 +566,40 @@ impl Panel for EffectsPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Up / Down move through the rows as drawn (search results too), Left /
+    /// Right close and open the selection's category.
+    #[test]
+    fn arrow_keys_move_the_selection() {
+        let effect = |m: &str| {
+            (
+                Selection::Effect(m.into()),
+                Some("Blur & Sharpen".to_owned()),
+            )
+        };
+        let mut panel = EffectsPanel {
+            rows: vec![
+                (Selection::Builtin("Fade In"), None),
+                effect("a"),
+                effect("b"),
+            ],
+            ..Default::default()
+        };
+        panel.step = 1;
+        panel.navigate();
+        assert!(panel.selection == Some(Selection::Builtin("Fade In")) && panel.reveal);
+        panel.step = 5;
+        panel.navigate();
+        assert!(panel.selection == Some(Selection::Effect("b".into())));
+        panel.step = -1;
+        panel.fold = 1;
+        panel.navigate();
+        assert!(panel.selection == Some(Selection::Effect("a".into())));
+        assert!(panel.open.contains("Blur & Sharpen"));
+        panel.fold = -1;
+        panel.navigate();
+        assert!(!panel.open.contains("Blur & Sharpen"));
+    }
     #[test]
     fn depth_and_gpu_filters_combine_and_persist() {
         let options = Options {

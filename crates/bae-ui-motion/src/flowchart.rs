@@ -416,11 +416,12 @@ impl FlowchartPanel {
                     query::owning_layer(cx.stage, &n.item)
                 };
                 s.selected_layers = layer.into_iter().collect();
-                s.selected_effects = if n.kind == Kind::Effect {
-                    vec![n.item.clone()]
+                if n.kind == Kind::Effect {
+                    s.select_effects(vec![n.item.clone()]);
                 } else {
-                    vec![]
-                };
+                    s.selected_effects.clear();
+                    s.selected_groups.clear();
+                }
             }
         }
         self.last_active.clone_from(&s.active_comp);

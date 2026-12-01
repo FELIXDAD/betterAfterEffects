@@ -442,6 +442,13 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
         actions::ids::CACHE_WHEN_IDLE => spec.checked_when(|cx| {
             crate::prefs::current(cx.resources).bool(bae_prefs::keys::CACHE_FRAMES_WHEN_IDLE)
         }),
+        actions::ids::ORBIT_NULL | actions::ids::CONTROL_LIGHT => {
+            let id = item.action;
+            spec.enabled_when(move |cx| {
+                let session = common::session(cx.resources);
+                !actions::rig_targets(cx.stage, &session, id).is_empty()
+            })
+        }
         crate::effects::LAST_EFFECT => spec.enabled_when(crate::effects::last_effect_enabled),
         crate::effects::REMOVE_ALL => spec.enabled_when(crate::effects::remove_all_enabled),
         actions::ids::LAYER_SWITCH => {
@@ -478,6 +485,32 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
             spec.enabled_when(|cx| crate::viewer::view3d::can_create_camera(cx.resources))
         }
 
+        // View ▸ Resolution: the active comp's resolution (none while the
+        // viewer picks it: Auto).
+        crate::tools::ids::RESOLUTION => {
+            let factor = serde_json::from_str::<serde_json::Value>(item.params)
+                .ok()
+                .and_then(|v| v["factor"].as_u64())
+                .unwrap_or(1) as u32;
+            spec.checked_when(move |cx| {
+                crate::viewer::view_options::resolution_checked(
+                    cx.stage,
+                    cx.resources,
+                    Some(factor),
+                )
+            })
+        }
+        crate::viewer::view_options::ids::CUSTOM_RESOLUTION => spec.checked_when(|cx| {
+            crate::viewer::view_options::resolution_checked(cx.stage, cx.resources, None)
+        }),
+        crate::viewer::guides::SIMULATE_OUTPUT => {
+            let profile = spec_param(item.params, "profile")
+                .unwrap_or_default()
+                .to_owned();
+            spec.checked_when(move |cx| {
+                crate::viewer::guides::simulate_checked(cx.resources, &profile)
+            })
+        }
         id if crate::viewer::guides::ACTIONS.iter().any(|(a, _)| *a == id)
             && !matches!(
                 id,
@@ -545,6 +578,14 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 })
             })
         }
+        actions::ids::LOCK_MARKERS => spec.checked_when(|cx| {
+            let session = common::session(cx.resources);
+            let layers = session.lock().selected_layers.clone();
+            !layers.is_empty()
+                && layers
+                    .iter()
+                    .all(|l| bae_motion::markers::markers_locked(cx.stage, l))
+        }),
         actions::ids::TIME_REMAP => spec.checked_when(|cx| {
             let session = common::session(cx.resources);
             let first = session.lock().selected_layers.first().cloned();

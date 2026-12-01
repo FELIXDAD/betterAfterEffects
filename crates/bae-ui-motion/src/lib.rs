@@ -28,10 +28,13 @@ mod assist;
 mod audio_analysis;
 pub mod catalog;
 mod common;
+mod content_aware_fill;
 mod context_menu;
 pub mod demo;
 pub mod dialogs;
 pub mod disk_frames;
+mod display_color;
+mod drag_feedback;
 pub mod effects;
 mod expr;
 mod expr_menu;
@@ -64,6 +67,7 @@ mod props;
 mod render;
 pub mod render_queue;
 pub mod scopes;
+pub mod script_services;
 pub mod scripts;
 mod scriptui;
 pub mod session;
@@ -101,6 +105,7 @@ const MODULES: &[fn(&mut AppBuilder)] = &[
     effects::register,
     render_queue::register,
     layer_panel::register,
+    content_aware_fill::register,
     tracker::register,
     ae_panels::register,
     presets::register,
@@ -243,6 +248,7 @@ impl AppModule for MotionUiModule {
             .resource::<bae_platform::AppDirs>()
             .map(|d| d.data.join("Scripts"));
         scriptui::install(app, scripts_dir.as_deref());
+        script_services::install(app);
         let menu = app.registry::<MenuItemSpec>();
         if let Some(dir) = &scripts_dir {
             scripts::register_menu(&menu, &owner, dir);
@@ -264,6 +270,7 @@ impl AppModule for MotionUiModule {
                 .map(|d| d.config_file("recent-scripts.json")),
         );
         recent.publish(&menu, &owner);
+        recent.check_files();
         let script_actions: std::sync::Arc<dyn ActionHandler> =
             std::sync::Arc::new(scripts::ScriptActions {
                 recent: std::sync::Mutex::new(recent),

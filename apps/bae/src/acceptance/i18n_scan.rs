@@ -172,7 +172,7 @@ fn chinese_ui_has_no_english_words() {
         return;
     }
     crate::i18n::init_from_env();
-    let mut g = Gui::new();
+    let g = Gui::new();
     let mut allowed: Vec<String> = ALLOWED.iter().map(|s| s.to_string()).collect();
     if let Some(gpu) = gpu() {
         // The adapter's name is a proper noun ("Apple M4", "NVIDIA GeForce …").
@@ -182,7 +182,6 @@ fn chinese_ui_has_no_english_words() {
                 .split(|c: char| !c.is_ascii_alphanumeric())
                 .map(str::to_owned),
         );
-        g.set_gpu_status(crate::ui::gpu_summary(&gpu));
     }
     let mut h = gui_with(g);
     let mut problems = Vec::new();
