@@ -913,6 +913,11 @@
                 continue;
             }
             var last = segments[segments.length - 1].name;
+            // AE scripts cannot set gradient colors: the gradient keeps AE's default.
+            if (last === "ADBE Vector Grad Colors") {
+                this.warn("gradient_colors", path, "AE scripts cannot set gradient colors; set them in AE");
+                continue;
+            }
             // Position or its separated dimensions, as the layer has them.
             if (address.length === 0 && (SEPARATED[last] ? !separated : (last === "ADBE Position" && separated))) {
                 continue;

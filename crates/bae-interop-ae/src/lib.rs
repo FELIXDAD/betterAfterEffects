@@ -28,6 +28,7 @@ pub mod export;
 pub mod format;
 mod import;
 pub mod jsx;
+pub mod lottie;
 pub mod mapping;
 pub mod names;
 mod relink;

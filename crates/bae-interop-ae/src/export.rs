@@ -25,6 +25,12 @@ use crate::mapping::{self, Conv};
 use crate::names::{self, Segment};
 use crate::time;
 
+/// AE's gradient colors property: `[pos, r, g, b]` per color stop, then
+/// `[pos, alpha]` per opacity stop (BAE's `colors`, Lottie's `g.k`).
+pub const GRAD_COLORS: &str = "ADBE Vector Grad Colors";
+/// How many of [`GRAD_COLORS`]' stops are color stops (BAE's `color_stops`).
+pub const GRAD_STOPS: &str = "ae:gradientColorStops";
+
 /// Where the exported file goes and where the project's relative paths start.
 #[derive(Clone, Debug, Default)]
 pub struct ExportOptions {
@@ -37,6 +43,15 @@ pub struct ExportOptions {
 
 /// The interchange document of the whole project on `stage`.
 pub fn export(stage: &Stage, options: &ExportOptions) -> Interchange {
+    export_mapped(stage, options).0
+}
+
+/// [`export`], and where each BAE folder, asset and comp went in the file
+/// (BAE path, file path: `/Comps/Main` → `/comps/Main`).
+pub fn export_mapped(
+    stage: &Stage,
+    options: &ExportOptions,
+) -> (Interchange, Vec<(String, String)>) {
     let trees = stage.flatten();
     let mut ex = Exporter {
         options: options.clone(),
@@ -112,7 +127,7 @@ pub fn export(stage: &Stage, options: &ExportOptions) -> Interchange {
     doc.report.stats = Some(serde_json::json!({
         "comps": ex.stats[0], "layers": ex.stats[1], "keyframes": ex.stats[2], "properties": ex.stats[3],
     }));
-    doc
+    (doc, ex.links)
 }
 
 /// One folder, asset or comp of the project.
@@ -559,6 +574,22 @@ impl Exporter {
                 out.keyframes.clear();
             }
             return Some((names::encode(&segments), out));
+        }
+        // Gradient colors: AE scripts can neither read nor set them, but they
+        // travel under AE's name (§7 `gradient_colors`) for Lottie and for a
+        // later importer that reads them.
+        if matches!(prim_type, "GradientFill" | "GradientStroke") {
+            match name {
+                "colors" => {
+                    let out = self.property(spec, Conv::Same, ctx);
+                    return Some((names::encode_names(&[GRAD_COLORS]), out));
+                }
+                "color_stops" => {
+                    let v = spec.value.clone()?;
+                    return Some((GRAD_STOPS.to_owned(), AttrSpec::with_value(v)));
+                }
+                _ => {}
+            }
         }
         if let Some(s) = mapping::setting_of_attr(prim_type, name) {
             let v = spec.value.as_ref().and_then(|v| s.export(v))?;

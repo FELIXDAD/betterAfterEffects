@@ -89,6 +89,8 @@ pub mod ids {
     /// items' or comps' proxy.
     pub const SET_PROXY_FILE: &str = "motion.file.set_proxy_file";
     pub const EXPORT_AE_SCRIPT: &str = "motion.file.export_ae_script";
+    /// File > Export > Lottie (.json)...: the active comp as bodymovin JSON.
+    pub const EXPORT_LOTTIE: &str = "motion.file.export_lottie";
     pub const SET_PROXY_NONE: &str = "motion.file.set_proxy_none";
     pub const CREATE_PROXY_STILL: &str = "motion.file.create_proxy_still";
     pub const CREATE_PROXY_MOVIE: &str = "motion.file.create_proxy_movie";
@@ -512,6 +514,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::SET_PROXY_FILE, "Set Proxy: File..."),
     (ids::SET_PROXY_NONE, "Set Proxy: None"),
     (ids::EXPORT_AE_SCRIPT, "AE Script (.jsx)..."),
+    (ids::EXPORT_LOTTIE, "Lottie (.json)..."),
     (ids::CREATE_PROXY_STILL, "Create Proxy: Still..."),
     (ids::CREATE_PROXY_MOVIE, "Create Proxy: Movie..."),
     (ids::NEW_COMP_FROM_SELECTION, "New Comp from Selection..."),
@@ -2241,6 +2244,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             crate::interop::export_ae_script(cx, &inv.params);
             return true;
         }
+        ids::EXPORT_LOTTIE => {
+            crate::interop::export_lottie(cx, session, &inv.params);
+            return true;
+        }
         ids::CREATE_PROXY_STILL | ids::CREATE_PROXY_MOVIE => {
             crate::render_queue::create_proxy(cx, session, inv.id == ids::CREATE_PROXY_STILL);
             return true;
@@ -3932,6 +3939,14 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("AE Script (.jsx)...", "AE 脚本 (.jsx)..."),
     ("Export AE Script", "导出 AE 脚本"),
     ("AE Script", "AE 脚本"),
+    ("Lottie (.json)...", "Lottie 动画 (.json)..."),
+    ("Export Lottie", "导出 Lottie"),
+    ("Lottie", "Lottie"),
+    ("The project has no composition.", "项目中没有合成。"),
+    (
+        "{n} items have no place in Lottie and were left out:",
+        "{n} 项在 Lottie 中没有对应，已略去：",
+    ),
     (
         "Could not write {path}: {error}",
         "无法写入 {path}：{error}",
