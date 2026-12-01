@@ -1894,9 +1894,17 @@ mod tests {
     }
 
     /// Waits for a device open started by `retry_audio` (no device in CI).
+    /// Waits until the audio worker is done. Opening the device can take
+    /// seconds while other tests open and close theirs (each dropped session
+    /// closes its output), so the wait is for the condition; the bound only
+    /// reports a worker that never ends.
     fn settle(shared: &SharedSession) {
         let start = Instant::now();
-        while shared.lock().opening_audio && start.elapsed() < std::time::Duration::from_secs(10) {
+        while shared.lock().opening_audio {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(120),
+                "the audio worker never finished"
+            );
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
