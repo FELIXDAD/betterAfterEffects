@@ -666,11 +666,14 @@ pub enum ExportFormat {
     ProRes,
     /// ProRes 4444 movie with alpha (macOS).
     ProRes4444,
+    /// Apple Animation in a QuickTime container (AE's "Lossless" output
+    /// modules; every platform).
+    QuickTimeAnimation,
 }
 
 impl ExportFormat {
     /// Names accepted by [`Self::parse`] (`bae render --format`).
-    pub const NAMES: [&'static str; 11] = [
+    pub const NAMES: [&'static str; 12] = [
         "png",
         "tiff",
         "exr",
@@ -681,6 +684,7 @@ impl ExportFormat {
         "prores422",
         "prores",
         "prores4444",
+        "mov-animation",
         "wav",
     ];
 
@@ -698,6 +702,7 @@ impl ExportFormat {
             "prores422" => Self::ProRes422,
             "prores" | "mov" => Self::ProRes,
             "prores4444" => Self::ProRes4444,
+            "mov-animation" => Self::QuickTimeAnimation,
             _ => return None,
         })
     }
@@ -722,6 +727,7 @@ impl ExportFormat {
             Self::ProRes422 => "prores422",
             Self::ProRes => "prores",
             Self::ProRes4444 => "prores4444",
+            Self::QuickTimeAnimation => "mov-animation",
         }
     }
 
@@ -737,7 +743,8 @@ impl ExportFormat {
             | Self::ProRes422
             | Self::ProRes4444
             | Self::QuickTimeH264
-            | Self::QuickTimeHevc => "mov",
+            | Self::QuickTimeHevc
+            | Self::QuickTimeAnimation => "mov",
         }
     }
 
@@ -999,6 +1006,7 @@ fn encode_settings(
         ExportFormat::ProRes422 => VideoCodec::ProRes(ProResProfile::Standard),
         ExportFormat::ProRes => VideoCodec::ProRes(ProResProfile::Hq),
         ExportFormat::ProRes4444 => VideoCodec::ProRes(ProResProfile::P4444),
+        ExportFormat::QuickTimeAnimation => VideoCodec::Animation,
     };
     let mut encode = EncodeSettings::new(path, codec, size[0], size[1], rate);
     match (format, level) {
@@ -1161,7 +1169,11 @@ impl Sink {
             };
             if audio.is_some() {
                 let mut track = bae_media::export::AudioEncodeSettings::aac_stereo();
-                if settings.pcm_audio && settings.format.is_quicktime() {
+                // Animation movies are written without a platform encoder:
+                // their sound is always PCM.
+                if (settings.pcm_audio && settings.format.is_quicktime())
+                    || settings.format == ExportFormat::QuickTimeAnimation
+                {
                     track.codec = "pcm_s24le".into();
                 }
                 encode.audio = Some(track);

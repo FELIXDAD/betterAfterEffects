@@ -129,6 +129,11 @@ pub enum VideoCodec {
     /// PNG image sequence (8 or 16 bit; effort in
     /// [`EncodeSettings::png_compression`]).
     Png,
+    /// Apple Animation (`rle `) in a QuickTime movie: lossless run-length
+    /// coding, 8 bit, RGB or RGB + alpha, every frame a key frame; sound as
+    /// 24-bit PCM (AE's "Lossless" output modules). Written by
+    /// [`crate::mov_animation`] on every platform.
+    Animation,
     /// OpenEXR image sequence (half or float).
     Exr(ExrCompression),
     /// TIFF image sequence (8 or 16 bit).
@@ -146,7 +151,7 @@ impl VideoCodec {
         match self {
             Self::H264 => false,
             Self::Hevc => cfg!(target_vendor = "apple"),
-            Self::Png | Self::Exr(_) | Self::Tiff(_) => true,
+            Self::Png | Self::Animation | Self::Exr(_) | Self::Tiff(_) => true,
             Self::ProRes(profile) => profile.supports_alpha(),
         }
     }
@@ -266,7 +271,7 @@ impl EncodeSettings {
     ) -> Self {
         let color = match codec {
             VideoCodec::Exr(_) => ColorInfo::linear_bt709(),
-            VideoCodec::Png | VideoCodec::Tiff(_) => ColorInfo::srgb(),
+            VideoCodec::Png | VideoCodec::Animation | VideoCodec::Tiff(_) => ColorInfo::srgb(),
             // Same tags as AE's H.264 / QuickTime output (checked against AE
             // 2026 renders): BT.709 for HD and larger, SMPTE-C primaries with
             // the BT.601 matrix below 720 lines; BT.709 transfer either way.
@@ -335,6 +340,7 @@ impl EncodeSettings {
         }
         let depth_ok = match self.codec {
             VideoCodec::Png | VideoCodec::Tiff(_) => matches!(self.bit_depth, 8 | 16),
+            VideoCodec::Animation => self.bit_depth == 8,
             VideoCodec::Exr(_) => matches!(self.bit_depth, 16 | 32),
             VideoCodec::Hevc => matches!(self.bit_depth, 8 | 10),
             VideoCodec::H264 | VideoCodec::ProRes(_) => true,
@@ -342,14 +348,26 @@ impl EncodeSettings {
         if !depth_ok {
             return bad(format!("{} bit {:?}", self.bit_depth, self.codec));
         }
+        let mov = self
+            .path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("mov"));
+        if self.codec == VideoCodec::Animation {
+            if !mov {
+                return bad("Animation movies are QuickTime (.mov) files".into());
+            }
+            if let Some(audio) = &self.audio
+                && (audio.codec != "pcm_s24le"
+                    || !matches!(audio.sample_rate, 44_100 | 48_000)
+                    || !(1..=2).contains(&audio.channels))
+            {
+                return bad("Animation movies carry 24-bit PCM sound at 44.1 or 48 kHz".into());
+            }
+            return Ok(());
+        }
         if let Some(audio) = &self.audio
             && (!(audio.codec == "aac"
-                || (audio.codec == "pcm_s24le"
-                    && cfg!(target_os = "macos")
-                    && self
-                        .path
-                        .extension()
-                        .is_some_and(|e| e.eq_ignore_ascii_case("mov"))))
+                || (audio.codec == "pcm_s24le" && cfg!(target_os = "macos") && mov))
                 || !matches!(audio.sample_rate, 44_100 | 48_000)
                 || !(1..=2).contains(&audio.channels)
                 || !matches!(
@@ -644,7 +662,10 @@ fn write_pixel(out: &mut Vec<u8>, format: PixelFormat, rgba: [f32; 4]) {
     }
 }
 
-fn check_frame_size(settings: &EncodeSettings, frame: &CpuFrame) -> Result<(), MediaError> {
+pub(crate) fn check_frame_size(
+    settings: &EncodeSettings,
+    frame: &CpuFrame,
+) -> Result<(), MediaError> {
     if (frame.width, frame.height) != (settings.width, settings.height)
         || frame.data.len() != frame.expected_len()
     {
@@ -774,7 +795,7 @@ struct WriterPool {
 
 /// Writer threads for frames of `frame_bytes`: `requested`, or one per logical
 /// core, capped so the frames they hold stay within [`SEQUENCE_QUEUE_BYTES`].
-fn sequence_threads(requested: Option<usize>, frame_bytes: u64) -> usize {
+pub(crate) fn sequence_threads(requested: Option<usize>, frame_bytes: u64) -> usize {
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let budget = SEQUENCE_QUEUE_BYTES / (2 * frame_bytes.max(1));
     requested

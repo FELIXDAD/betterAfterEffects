@@ -52,6 +52,7 @@ pub const FORMATS: &[ExportFormat] = &[
     ExportFormat::ProRes422,
     ExportFormat::ProRes,
     ExportFormat::ProRes4444,
+    ExportFormat::QuickTimeAnimation,
     ExportFormat::Wav,
 ];
 
@@ -119,18 +120,32 @@ const OM_TEMPLATES: [(&str, Option<OmSettings>); 12] = [
             DEFAULT_BIT_RATE_MBPS,
         )),
     ),
+    // AE 26: QuickTime Animation ('rle '), every frame a key frame.
     (
         "Lossless with Alpha",
-        Some((ExportFormat::Png, Channels::RgbAlpha, DEFAULT_BIT_RATE_MBPS)),
+        Some((
+            ExportFormat::QuickTimeAnimation,
+            Channels::RgbAlpha,
+            DEFAULT_BIT_RATE_MBPS,
+        )),
     ),
     ("Alpha Only", None),
     (
         "Lossless",
-        Some((ExportFormat::Png, Channels::Rgb, DEFAULT_BIT_RATE_MBPS)),
+        Some((
+            ExportFormat::QuickTimeAnimation,
+            Channels::Rgb,
+            DEFAULT_BIT_RATE_MBPS,
+        )),
     ),
+    // AE 26: Apple ProRes 422 ('apcn').
     (
         "High Quality",
-        Some((ExportFormat::ProRes, Channels::Rgb, DEFAULT_BIT_RATE_MBPS)),
+        Some((
+            ExportFormat::ProRes422,
+            Channels::Rgb,
+            DEFAULT_BIT_RATE_MBPS,
+        )),
     ),
 ];
 
@@ -206,7 +221,11 @@ pub fn format_available(format: ExportFormat) -> bool {
         }
         _ => {}
     }
-    format == ExportFormat::Wav || format.is_image() || cfg!(target_os = "macos")
+    // Animation movies are written by BAE itself on every platform.
+    format == ExportFormat::Wav
+        || format == ExportFormat::QuickTimeAnimation
+        || format.is_image()
+        || cfg!(target_os = "macos")
 }
 
 #[cfg(windows)]
@@ -2468,6 +2487,7 @@ pub(crate) fn format_label(format: ExportFormat) -> &'static str {
         ExportFormat::ProRes422 => "QuickTime (Apple ProRes 422)",
         ExportFormat::ProRes => "QuickTime (Apple ProRes 422 HQ)",
         ExportFormat::ProRes4444 => "QuickTime (Apple ProRes 4444)",
+        ExportFormat::QuickTimeAnimation => "QuickTime (Animation)",
     }
 }
 
@@ -2582,6 +2602,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Output To", "输出到"),
     // Output module (AE 26 输出模块设置)
     ("PNG Sequence", "PNG 序列"),
+    ("QuickTime (Animation)", "QuickTime (动画)"),
     ("TIFF Sequence", "TIFF 序列"),
     ("OpenEXR Sequence", "OpenEXR 序列"),
     ("Channels", "通道"),
@@ -2785,6 +2806,9 @@ mod tests {
             "{}",
             item.outputs[0].output
         );
+        // AE's Lossless is QuickTime Animation, not a PNG.
+        assert_eq!(om_template(&item.outputs[0]), None);
+        item.outputs[0].set_format(ExportFormat::QuickTimeAnimation);
         assert_eq!(om_template(&item.outputs[0]), Some("Lossless"));
         item.outputs[0].set_format(ExportFormat::Tiff);
         item.outputs[0].channels = Channels::RgbAlpha;

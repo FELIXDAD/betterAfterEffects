@@ -229,14 +229,24 @@ fn work_area(info: &CompInfo) -> (i64, i64) {
     )
 }
 
-/// QuickTime is a container; the video codec is a separate output setting.
-const QT_CODECS: [(ExportFormat, &str); 5] = [
+/// QuickTime is a container; the video codec is a separate output setting
+/// (AE's order: Animation first).
+const QT_CODECS: [(ExportFormat, &str); 6] = [
+    (ExportFormat::QuickTimeAnimation, "Animation"),
     (ExportFormat::ProRes422, "Apple ProRes 422"),
     (ExportFormat::ProRes, "Apple ProRes 422 HQ"),
     (ExportFormat::ProRes4444, "Apple ProRes 4444"),
     (ExportFormat::QuickTimeH264, "H.264"),
     (ExportFormat::QuickTimeHevc, "HEVC"),
 ];
+
+/// The QuickTime codecs this system can write.
+fn qt_codecs() -> Vec<(ExportFormat, &'static str)> {
+    QT_CODECS
+        .into_iter()
+        .filter(|(f, _)| render_queue::ui_format_available(*f))
+        .collect()
+}
 
 /// The open Output Module Settings dialog.
 #[derive(Clone, Debug)]
@@ -299,12 +309,14 @@ impl OutputModule {
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
         ui.set_width(520.0);
         dialog::row(ui, LW, tr("Format:"), |ui| {
+            // One QuickTime entry: the codec is chosen below.
+            let quicktime = qt_codecs().first().map(|(f, _)| *f);
             let available: Vec<ExportFormat> = FORMATS
                 .iter()
                 .copied()
                 .filter(|f| {
                     render_queue::ui_format_available(*f)
-                        && (!f.is_quicktime() || *f == ExportFormat::ProRes)
+                        && (!f.is_quicktime() || Some(*f) == quicktime)
                 })
                 .collect();
             let names: Vec<&str> = available
@@ -332,14 +344,15 @@ impl OutputModule {
         ui.indent(id.with("video"), |ui| {
             if self.format.is_quicktime() {
                 dialog::row(ui, LW, tr("Video Codec"), |ui| {
-                    let names = QT_CODECS.map(|(_, name)| name);
-                    let mut i = QT_CODECS
+                    let codecs = qt_codecs();
+                    let names: Vec<&str> = codecs.iter().map(|&(_, name)| tr(name)).collect();
+                    let mut i = codecs
                         .iter()
                         .position(|(f, _)| *f == self.format)
-                        .unwrap_or(1);
+                        .unwrap_or(0);
                     if bae_ui::widgets::dropdown(ui, "om-qt-codec", &mut i, &names, 220.0).changed()
                     {
-                        self.format = QT_CODECS[i].0;
+                        self.format = codecs[i].0;
                         self.channels = render_queue::default_channels(self.format);
                     }
                 });
@@ -384,16 +397,13 @@ impl OutputModule {
             bae_ui::widgets::checkbox(ui, &mut off, tr("Crop"));
         });
         if self.format.is_quicktime() {
+            // Animation movies are written by BAE: PCM only.
+            let pcm_only = self.format == ExportFormat::QuickTimeAnimation;
             dialog::row(ui, LW, tr("Audio Output"), |ui| {
-                let mut i = usize::from(!self.pcm_audio);
-                if bae_ui::widgets::dropdown(
-                    ui,
-                    "om-audio-codec",
-                    &mut i,
-                    &[tr("24-bit PCM"), "AAC"],
-                    170.0,
-                )
-                .changed()
+                let mut i = usize::from(!self.pcm_audio && !pcm_only);
+                let codecs = [tr("24-bit PCM"), "AAC"];
+                let codecs = if pcm_only { &codecs[..1] } else { &codecs[..] };
+                if bae_ui::widgets::dropdown(ui, "om-audio-codec", &mut i, codecs, 170.0).changed()
                 {
                     self.pcm_audio = i == 0;
                 }

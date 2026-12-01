@@ -3,7 +3,7 @@ use bae_ui_motion::render_queue::ItemStatus;
 use egui_kittest::kittest::Queryable as _;
 
 #[test]
-fn draft_and_lossless_alpha_render_a_half_size_transparent_png() {
+fn draft_and_lossless_alpha_render_a_half_size_transparent_animation_movie() {
     let mut app = Gui::new();
     if !app.with_gpu() {
         eprintln!("No GPU adapter for render queue acceptance");
@@ -24,10 +24,13 @@ fn draft_and_lossless_alpha_render_a_half_size_transparent_png() {
         settle(&mut h);
     }
     let dir = tempfile::tempdir().unwrap();
-    assert!(find_text(&h, "Lossless with Alpha (PNG Sequence)").is_some());
+    // AE 26: QuickTime Animation, sound as PCM.
+    assert!(find_text(&h, "Lossless with Alpha").is_some());
     queue_control(&h, 1, "Output Module").unwrap().click();
     settle(&mut h);
-    assert!(find_text(&h, "Image sequences do not contain audio.").is_some());
+    assert!(find_text(&h, "QuickTime").is_some());
+    assert!(find_text(&h, "Animation").is_some());
+    assert!(find_text(&h, "24-bit PCM").is_some());
     h.get_by_role_and_label(egui::accesskit::Role::Button, "OK")
         .click();
     settle(&mut h);
@@ -37,7 +40,7 @@ fn draft_and_lossless_alpha_render_a_half_size_transparent_png() {
         let id = queue.items()[0].id;
         let item = queue.item_mut(id).unwrap();
         item.end = item.start;
-        item.outputs[0].output = dir.path().join("draft_[####].png").display().to_string();
+        item.outputs[0].output = dir.path().join("draft.mov").display().to_string();
         bae_motion::query::comp_info(h.state().stage(), &item.comp).unwrap()
     };
     h.get_by_role_and_label(egui::accesskit::Role::Button, "Render")
@@ -58,10 +61,10 @@ fn draft_and_lossless_alpha_render_a_half_size_transparent_png() {
     else {
         panic!("unexpected queue status: {status:?}");
     };
-    let (width, height, rgba) = bae_render::png_out::read_rgba8(&first).unwrap();
+    let frame = bae_media::mov_animation::read_frame(&first, 0).unwrap();
     assert_eq!(
-        (width, height),
+        (frame.width, frame.height),
         (info.width.div_ceil(2), info.height.div_ceil(2))
     );
-    assert_eq!(rgba[3], 0);
+    assert_eq!(frame.data[3], 0);
 }

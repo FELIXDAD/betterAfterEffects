@@ -60,6 +60,7 @@ pub mod media_foundation;
 mod meta;
 pub mod mix;
 mod module;
+pub mod mov_animation;
 mod mp4;
 pub mod playback;
 pub mod psd;
@@ -112,7 +113,10 @@ pub fn builtin_formats() -> Vec<Arc<dyn MediaFormat>> {
 /// The encoders compiled into this crate for the current platform.
 pub fn builtin_encoders() -> Vec<Arc<dyn EncoderFormat>> {
     #[allow(unused_mut)]
-    let mut encoders: Vec<Arc<dyn EncoderFormat>> = vec![Arc::new(export::ImageSequenceFormat)];
+    let mut encoders: Vec<Arc<dyn EncoderFormat>> = vec![
+        Arc::new(export::ImageSequenceFormat),
+        Arc::new(mov_animation::AnimationFormat),
+    ];
     #[cfg(target_vendor = "apple")]
     encoders.push(Arc::new(apple::AvWriterFormat));
     #[cfg(windows)]
