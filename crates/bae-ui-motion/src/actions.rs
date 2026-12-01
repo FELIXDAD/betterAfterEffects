@@ -313,6 +313,10 @@ pub mod ids {
     /// Camera.
     pub const ORBIT_NULL: &str = "motion.layer.create_orbit_null";
     pub const CONTROL_LIGHT: &str = "motion.layer.control_light_with_camera";
+    /// Layer ▸ Camera ▸ Create Cameras from 3D Model, Layer ▸ Light ▸ Create
+    /// Lights from 3D Model.
+    pub const MODEL_CAMERAS: &str = "motion.layer.create_cameras_from_3d_model";
+    pub const MODEL_LIGHTS: &str = "motion.layer.create_lights_from_3d_model";
     /// Help ▸ Enable Logging (a toggle: debug-level lines in the session log)
     /// and Reveal Logging File.
     pub const ENABLE_LOGGING: &str = "motion.help.enable_logging";
@@ -618,6 +622,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::SET_FOCUS_TO_LAYER, "Set Focus Distance to Layer"),
     (ids::ORBIT_NULL, "Create Orbit Null"),
     (ids::CONTROL_LIGHT, "Control Light with Camera"),
+    (ids::MODEL_CAMERAS, "Create Cameras from 3D Model"),
+    (ids::MODEL_LIGHTS, "Create Lights from 3D Model"),
     (ids::ENABLE_LOGGING, "Enable Logging"),
     (ids::REMOVE_UNUSED, "Remove Unused Footage"),
     (ids::FIND_MISSING_FOOTAGE, "Find Missing Footage"),
@@ -1610,6 +1616,150 @@ pub(crate) fn rig_targets(
         .collect()
 }
 
+/// The selected 3D model layers (glTF / GLB / OBJ) and their model, when
+/// it has loaded.
+pub(crate) fn model_layers(
+    stage: &bae_model::Stage,
+    session: &SharedSession,
+) -> Vec<(PrimPath, std::sync::Arc<bae_render::model::Model>)> {
+    let selected = session.lock().selected_layers.clone();
+    selected
+        .into_iter()
+        .filter_map(|l| {
+            let source = stage.prim(&l)?.value("source")?.as_prim_ref().cloned()?;
+            let view = stage.prim(&source)?;
+            if query::static_value(&view, "kind")
+                .as_ref()
+                .and_then(|k| k.as_str())
+                != Some("model")
+            {
+                return None;
+            }
+            let file = crate::import::footage_file(stage, &source)?;
+            match bae_render::model::get(&file, false) {
+                bae_render::model::State::Ready(m) => Some((l, m)),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Whether Create Cameras / Lights from 3D Model applies: a selected model
+/// layer whose file has cameras (lights).
+pub(crate) fn model_rig_enabled(
+    stage: &bae_model::Stage,
+    session: &SharedSession,
+    cameras: bool,
+) -> bool {
+    model_layers(stage, session).iter().any(|(_, m)| {
+        if cameras {
+            !m.cameras.is_empty()
+        } else {
+            !m.lights.is_empty()
+        }
+    })
+}
+
+/// AE puts a model camera's or light's point of interest this far in front
+/// of it (comp pixels, AE 26).
+const MODEL_POI_DISTANCE: f64 = 1000.0;
+
+/// Layer ▸ Camera ▸ Create Cameras from 3D Model / Layer ▸ Light ▸ Create
+/// Lights from 3D Model (AE 26, checked in AE 26.2): a camera (light) layer
+/// at the top of the comp for each glTF camera (punctual light) of the
+/// selected model layers, named after its node, where the model puts it now,
+/// its point of interest 1000 pixels in front. Cameras: zoom from the vertical
+/// field of view as AE does it (the angle across the comp's width is yfov ×
+/// aspect ratio). Lights: AE's type, color, ten times the intensity, the cone
+/// from the outer and inner angles, Inverse Square Clamped falloff, casting
+/// shadows. One undo step.
+fn model_rig(cx: &mut PanelContext<'_>, session: &SharedSession, cameras: bool) {
+    use bae_anim::glam::Vec3;
+    let stage = cx.stage;
+    let models = model_layers(stage, session);
+    let Some(comp) = models
+        .first()
+        .and_then(|(l, _)| query::owning_comp(stage, l))
+    else {
+        return;
+    };
+    let Some(info) = query::comp_info(stage, &comp) else {
+        return;
+    };
+    let now = session.lock().time(&comp);
+    let Ok(evaluated) = bae_anim::evaluate_comp(stage, &comp, now) else {
+        return;
+    };
+    let mut layers = Vec::new();
+    for (layer, model) in &models {
+        let Some(world) = evaluated.layer(layer).map(|l| l.world_matrix) else {
+            continue;
+        };
+        // A node's place and the direction it faces (−z) in the comp.
+        let place = |m: &bae_anim::glam::Mat4| {
+            let at = world.transform_point3(model.layer_point(m.transform_point3(Vec3::ZERO)));
+            let ahead = world
+                .transform_vector3(model.layer_direction(m.transform_vector3(Vec3::NEG_Z)))
+                .normalize_or(bae_anim::glam::DVec3::Z);
+            (at, at + ahead * MODEL_POI_DISTANCE)
+        };
+        if cameras {
+            for c in &model.cameras {
+                let (at, poi) = place(&c.world);
+                let mut params = json!({
+                    "comp": comp, "kind": "camera", "name": c.name, "index": 0,
+                    "position_3d": at.to_array(), "point_of_interest": poi.to_array(),
+                });
+                if let Some(yfov) = c.yfov {
+                    let across = f64::from(yfov) * f64::from(c.aspect.unwrap_or(1.0));
+                    let zoom = f64::from(info.width) / 2.0 / (across / 2.0).tan();
+                    if zoom.is_finite() && zoom > 0.0 {
+                        params["camera"] = json!({ "zoom": zoom });
+                    }
+                }
+                layers.push(params);
+            }
+        } else {
+            for light in &model.lights {
+                let (at, poi) = place(&light.world);
+                let kind = match light.kind.as_str() {
+                    "directional" => "parallel",
+                    "spot" => "spot",
+                    _ => "point",
+                };
+                let outer = f64::from(light.outer_cone);
+                let feather = if outer > 0.0 {
+                    ((outer - f64::from(light.inner_cone)) / outer * 100.0).clamp(0.0, 100.0)
+                } else {
+                    0.0
+                };
+                let [r, g, b] = light.color.map(f64::from);
+                layers.push(json!({
+                    "comp": comp, "kind": "light", "name": light.name, "index": 0,
+                    "position_3d": at.to_array(), "point_of_interest": poi.to_array(),
+                    "light": {
+                        "light_type": kind,
+                        "color": [r, g, b, 1.0],
+                        "intensity": f64::from(light.intensity) * 10.0,
+                        "cone_angle": (outer * 2.0).to_degrees().clamp(0.0, 180.0),
+                        "cone_feather": feather,
+                        "falloff": "inverse_square_clamped",
+                        "casts_shadows": true,
+                    },
+                }));
+            }
+        }
+    }
+    if layers.is_empty() {
+        return;
+    }
+    cx.invoke_with("layer.create_many", json!({ "layers": layers }));
+    session.lock().expect(Pending::NewLayers {
+        before: query::comp_layers(stage, &comp),
+        comp,
+    });
+}
+
 /// Layer ▸ Camera ▸ Create Orbit Null and Layer ▸ Light ▸ Control Light with
 /// Camera on the selected cameras or lights; the new nulls or cameras become
 /// the selection (AE).
@@ -1996,6 +2146,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::ORBIT_NULL | ids::CONTROL_LIGHT => {
             camera_rig(cx, session, id);
+            return true;
+        }
+        ids::MODEL_CAMERAS | ids::MODEL_LIGHTS => {
+            model_rig(cx, session, id == ids::MODEL_CAMERAS);
             return true;
         }
         ids::OPEN_LAYER | ids::OPEN_LAYER_SOURCE => {
@@ -3813,6 +3967,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Set Focus Distance to Layer", "将焦距设置为图层"),
     ("Create Orbit Null", "创建空轨道"),
     ("Control Light with Camera", "使用摄像机控制光线"),
+    ("Create Cameras from 3D Model", "基于 3D 模型生成摄像机"),
+    ("Create Lights from 3D Model", "从 3D 模型创建光线"),
     ("Enable Logging", "启用日志记录"),
     // File ▸ Dependencies (AE 2026 zh_CN: menu items and their alerts).
     ("Remove Unused Footage", "删除未用过的素材"),

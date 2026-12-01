@@ -545,7 +545,7 @@ fn replace_target(cx: &PanelContext<'_>, session: &SharedSession) -> Option<Prim
 
 /// Where a footage item's file is on disk (its path when imported), if it
 /// is there.
-fn footage_file(stage: &bae_model::Stage, item: &PrimPath) -> Option<PathBuf> {
+pub(crate) fn footage_file(stage: &bae_model::Stage, item: &PrimPath) -> Option<PathBuf> {
     let view = stage.prim(item)?;
     let file = bae_model::asset::AssetFile::from_prim(&view)?;
     let path = PathBuf::from(file.original.replace('/', std::path::MAIN_SEPARATOR_STR));

@@ -814,9 +814,9 @@ pub fn build_layer_image(
 }
 
 /// A 3D model layer's model space (centred, a largest side of 1) → comp
-/// space: AE sizes an imported model to half the comp's smaller side, placed
-/// by the layer's transform.
-fn model_matrix(comp: &RenderComp, layer: &RenderLayer) -> DMat4 {
+/// space: AE draws a model unit as [`crate::model::UNIT_PIXELS`] pixels,
+/// placed by the layer's transform.
+fn model_matrix(layer: &RenderLayer, model: &crate::model::Model) -> DMat4 {
     let place = layer.matrix_3d.unwrap_or_else(|| {
         let t = layer.transform;
         DMat4::from_cols(
@@ -826,7 +826,7 @@ fn model_matrix(comp: &RenderComp, layer: &RenderLayer) -> DMat4 {
             glam::DVec4::new(t.translation.x, t.translation.y, 0.0, 1.0),
         )
     });
-    let size = f64::from(comp.width.min(comp.height)) / 2.0;
+    let size = crate::model::UNIT_PIXELS * f64::from(model.size);
     place * DMat4::from_scale(glam::DVec3::splat(size))
 }
 
@@ -1772,7 +1772,7 @@ impl Builder<'_, '_> {
                 return Ok(None);
             }
         };
-        let matrix = model_matrix(comp, layer);
+        let matrix = model_matrix(layer, &mesh);
         self.plan_mesh(comp, index, mesh, matrix, canvas, scale, depth)
     }
 

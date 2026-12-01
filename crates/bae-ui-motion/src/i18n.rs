@@ -59,6 +59,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Paste Keyframes", "粘贴关键帧"),
     ("Dropped frames", "丢帧"),
     ("New Layer", "新建图层"),
+    ("New Layers", "新建多个图层"),
     ("Delete Layers", "删除图层"),
     ("Reorder Layers", "排列图层"),
     ("Set Parent", "设置父级"),

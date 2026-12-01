@@ -495,6 +495,13 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
         actions::ids::CACHE_WHEN_IDLE => spec.checked_when(|cx| {
             crate::prefs::current(cx.resources).bool(bae_prefs::keys::CACHE_FRAMES_WHEN_IDLE)
         }),
+        actions::ids::MODEL_CAMERAS | actions::ids::MODEL_LIGHTS => {
+            let cameras = item.action == actions::ids::MODEL_CAMERAS;
+            spec.enabled_when(move |cx| {
+                let session = common::session(cx.resources);
+                actions::model_rig_enabled(cx.stage, &session, cameras)
+            })
+        }
         actions::ids::ORBIT_NULL | actions::ids::CONTROL_LIGHT => {
             let id = item.action;
             spec.enabled_when(move |cx| {

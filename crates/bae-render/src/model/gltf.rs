@@ -8,7 +8,7 @@ use std::path::Path;
 use glam::{Mat3, Mat4, Quat, Vec3};
 use serde_json::Value as Json;
 
-use super::{Material, Model, Part, Texture};
+use super::{Material, Model, ModelCamera, ModelLight, Part, Texture};
 
 const GLB_MAGIC: u32 = 0x4654_6C67; // "glTF"
 const CHUNK_JSON: u32 = 0x4E4F_534A;
@@ -293,8 +293,12 @@ impl<'a> Reader<'a> {
                 .collect(),
             None => (0..arr(self.doc, "nodes").len()).collect(),
         };
-        let mut stack: Vec<(usize, Mat4, usize)> =
-            roots.into_iter().map(|n| (n, Mat4::IDENTITY, 0)).collect();
+        let mut stack: Vec<(usize, Mat4, usize)> = roots
+            .into_iter()
+            .rev()
+            .map(|n| (n, Mat4::IDENTITY, 0))
+            .collect();
+        let (mut cameras, mut lights) = (Vec::new(), Vec::new());
         while let Some((n, parent, depth)) = stack.pop() {
             let Some(node) = arr(self.doc, "nodes").get(n) else {
                 continue;
@@ -303,6 +307,48 @@ impl<'a> Reader<'a> {
                 return Err("glTF: node hierarchy too deep".into());
             }
             let world = parent * local_matrix(node);
+            let name = node
+                .get("name")
+                .and_then(Json::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            if let Some(cam) = index(node, "camera").and_then(|c| arr(self.doc, "cameras").get(c)) {
+                let p = cam.get("perspective");
+                let get = |k: &str| p.and_then(|p| p.get(k)).and_then(Json::as_f64);
+                cameras.push(ModelCamera {
+                    name: name.clone(),
+                    world,
+                    yfov: get("yfov").map(|v| v as f32),
+                    aspect: get("aspectRatio").map(|v| v as f32),
+                });
+            }
+            if let Some(light) = node
+                .pointer("/extensions/KHR_lights_punctual/light")
+                .and_then(Json::as_u64)
+                .and_then(|l| {
+                    self.doc
+                        .pointer("/extensions/KHR_lights_punctual/lights")
+                        .and_then(Json::as_array)
+                        .and_then(|a| a.get(l as usize))
+                })
+            {
+                let color = arr(light, "color");
+                let c = |k: usize| color.get(k).and_then(Json::as_f64).unwrap_or(1.0) as f32;
+                let spot = light.get("spot").cloned().unwrap_or(Json::Null);
+                lights.push(ModelLight {
+                    name: name.clone(),
+                    kind: light
+                        .get("type")
+                        .and_then(Json::as_str)
+                        .unwrap_or("point")
+                        .to_owned(),
+                    color: [c(0), c(1), c(2)],
+                    intensity: num(light, "intensity", 1.0) as f32,
+                    inner_cone: num(&spot, "innerConeAngle", 0.0) as f32,
+                    outer_cone: num(&spot, "outerConeAngle", std::f64::consts::FRAC_PI_4) as f32,
+                    world,
+                });
+            }
             if let Some(mesh) = index(node, "mesh").and_then(|m| arr(self.doc, "meshes").get(m)) {
                 for prim in arr(mesh, "primitives") {
                     if num(prim, "mode", 4.0) as u32 != 4 {
@@ -314,7 +360,7 @@ impl<'a> Reader<'a> {
                     parts.push(self.primitive(prim, &world, material)?);
                 }
             }
-            for c in arr(node, "children").iter().filter_map(Json::as_u64) {
+            for c in arr(node, "children").iter().rev().filter_map(Json::as_u64) {
                 stack.push((c as usize, world, depth + 1));
             }
         }
@@ -323,6 +369,10 @@ impl<'a> Reader<'a> {
             materials,
             textures: self.textures(),
             bounds_cache: Default::default(),
+            centre: [0.0; 3],
+            size: 1.0,
+            cameras,
+            lights,
         })
     }
 

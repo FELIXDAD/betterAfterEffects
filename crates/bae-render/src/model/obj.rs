@@ -136,6 +136,10 @@ pub(super) fn load(path: &Path) -> Result<Model, String> {
         materials,
         textures,
         bounds_cache: Default::default(),
+        centre: [0.0; 3],
+        size: 1.0,
+        cameras: Vec::new(),
+        lights: Vec::new(),
     })
 }
 

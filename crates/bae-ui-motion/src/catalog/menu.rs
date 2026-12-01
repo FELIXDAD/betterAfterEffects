@@ -831,7 +831,7 @@ const LAYER: &[Node] = &[
             it(21954561, "Create Camera from 3D View", "motion.view.create_camera_from_3d_view", "", A, Done),
             it(21954562, "Create Stereo 3D Rig", "motion.layer.create_stereo_3d_rig", "", B, Later),
             it(21954563, "Create Orbit Null", "motion.layer.create_orbit_null", "", B, Done),
-            it(21954564, "Create Cameras from 3D Model", "motion.layer.create_cameras_from_3d_model", "", B, Later),
+            it(21954564, "Create Cameras from 3D Model", "motion.layer.create_cameras_from_3d_model", "", B, Done),
             SEP,
             it(21954566, "Link Focus Distance to Point of Interest", "motion.layer.link_focus_distance_to_point_of_interest", "", B, Done),
             it(21954567, "Link Focus Distance to Layer", "motion.layer.link_focus_distance_to_layer", "", B, Done),
@@ -844,7 +844,7 @@ const LAYER: &[Node] = &[
     sub(
         "Light",
         &[
-            it(328990721, "Create Lights from 3D Model", "motion.layer.create_lights_from_3d_model", "", B, Later),
+            it(328990721, "Create Lights from 3D Model", "motion.layer.create_lights_from_3d_model", "", B, Done),
             it(328990722, "Control Light with Camera", "motion.layer.control_light_with_camera", "", B, Done),
             it(328990723, "Create Environment Light Background Layer", "motion.layer.create_environment_light_background_layer", "", B, Later),
         ],
@@ -1089,8 +1089,8 @@ const VIEW: &[Node] = &[
         ],
     ),
     it(589857, "Switch to Last 3D View", "motion.view.switch_to_last_3d_view", "", A, Done),
-    it(589858, "Look at Selected Layers", "motion.view.look_at_selected_layers", "", A, Done),
-    it(589859, "Look at All Layers", "motion.view.look_at_all_layers", "", A, Done),
+    it(589858, "Look at Selected Layers", "motion.view.look_at_selected_layers", "", A, Later),
+    it(589859, "Look at All Layers", "motion.view.look_at_all_layers", "", A, Later),
     SEP,
     it(589861, "Go to Time...", "motion.view.go_to_time", "", B, Done),
 ];

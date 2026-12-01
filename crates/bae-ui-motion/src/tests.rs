@@ -4497,3 +4497,129 @@ fn previews_draw_proxies_at_the_item_size() {
     );
     assert!(fresh.take_warnings().iter().any(|w| w.contains("proxy")));
 }
+
+/// Layer ▸ Camera ▸ Create Cameras from 3D Model and Layer ▸ Light ▸ Create
+/// Lights from 3D Model, with the numbers AE 26.2 gives for this glTF (a
+/// 1-unit triangle, a camera at (0, 1, 5) with yfov 0.8 and aspect 1.7777, a
+/// spot light turned 45° down and a point light) in a 1920×1080 comp with the
+/// model's box centre at (1216, 284, 0): a model unit is 512 pixels.
+#[test]
+fn cameras_and_lights_from_a_gltf_model() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let dir = std::env::temp_dir().join(format!("bae-model-rig-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("rig.gltf");
+    let gltf = json!({
+        "asset": {"version": "2.0"},
+        "extensionsUsed": ["KHR_lights_punctual"],
+        "extensions": {"KHR_lights_punctual": {"lights": [
+            {"type": "spot", "name": "KeyLight", "color": [1, 0.5, 0.25], "intensity": 3,
+             "spot": {"innerConeAngle": 0.2, "outerConeAngle": 0.6}},
+            {"type": "point", "name": "Fill", "intensity": 1}
+        ]}},
+        "scene": 0, "scenes": [{"nodes": [0, 1, 2, 3]}],
+        "nodes": [
+            {"mesh": 0, "name": "Tri"},
+            {"camera": 0, "name": "ShotCam", "translation": [0, 1, 5]},
+            {"name": "LightNode", "translation": [2, 3, 4], "rotation": [-0.382_683_4, 0, 0, 0.923_879_5],
+             "extensions": {"KHR_lights_punctual": {"light": 0}}},
+            {"name": "FillNode", "translation": [-2, 1, 1], "extensions": {"KHR_lights_punctual": {"light": 1}}}
+        ],
+        "cameras": [{"type": "perspective", "perspective": {"yfov": 0.8, "znear": 0.1, "aspectRatio": 1.7777}}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+        "buffers": [{"byteLength": 44, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIAAAA="}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 6}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+            {"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"}
+        ]
+    });
+    std::fs::write(&file, gltf.to_string()).unwrap();
+    let comp = PrimPath::new(
+        h.run("comp.create", json!({"width": 1920, "height": 1080}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let out = h.run(
+        "item.import",
+        json!({"comp": comp, "files": [{"path": file.to_string_lossy(),
+            "attrs": {"kind": {"type": "enum", "value": "model"}}}]}),
+    );
+    let model = PrimPath::new(out["layers"][0].as_str().unwrap()).unwrap();
+    h.run(
+        "attr.set",
+        json!({"path": model, "attr": "transform:position", "value": {"type": "vec3", "value": [1216.0, 284.0, 0.0]}}),
+    );
+    h.session().lock().open_comp(&comp);
+    h.session().lock().selected_layers = vec![model.clone()];
+    let mut viewer = CompositionViewer::new(None);
+    // The viewer has the model loaded (from the item's file) by now.
+    let source = h
+        .stage
+        .prim(&model)
+        .and_then(|v| v.value("source").and_then(|v| v.as_prim_ref()).cloned())
+        .unwrap();
+    let path = crate::import::footage_file(&h.stage, &source).unwrap();
+    assert!(matches!(
+        bae_render::model::get(&path, true),
+        bae_render::model::State::Ready(_)
+    ));
+    for id in [ids::MODEL_CAMERAS, ids::MODEL_LIGHTS] {
+        let r = h.action(&mut viewer, Invocation::new(id));
+        assert_eq!(r.invocations.len(), 1, "one undo step");
+        h.apply(r);
+        h.session().lock().selected_layers = vec![model.clone()];
+    }
+    let layers = bae_motion::query::comp_layers(&h.stage, &comp);
+    let names: Vec<String> = layers
+        .iter()
+        .map(|l| bae_motion::query::display_name_of(&h.stage, l))
+        .collect();
+    assert_eq!(names, ["FillNode", "LightNode", "ShotCam", "rig.gltf"]);
+    let v3 = |l: &PrimPath, attr: &str| match bae_anim::evaluate_attribute(
+        &h.stage,
+        l,
+        attr,
+        Time::ZERO,
+    ) {
+        Ok(Value::Vec3(v)) => v,
+        v => panic!("{attr}: {v:?}"),
+    };
+    let f = |l: &PrimPath, attr: &str| match bae_anim::evaluate_attribute(
+        &h.stage,
+        l,
+        attr,
+        Time::ZERO,
+    ) {
+        Ok(v) => v.as_f64().unwrap(),
+        v => panic!("{attr}: {v:?}"),
+    };
+    let near = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3);
+    let (fill, key, cam) = (&layers[0], &layers[1], &layers[2]);
+    assert!(near(v3(cam, "transform:position"), [960.0, 28.0, -2560.0]));
+    assert!(near(
+        v3(cam, "transform:point_of_interest"),
+        [960.0, 28.0, -1560.0]
+    ));
+    assert!((f(cam, "camera:zoom") - 1_114.454_048_75).abs() < 1e-3);
+    assert!(near(
+        v3(key, "transform:position"),
+        [1984.0, -996.0, -2048.0]
+    ));
+    assert!(near(
+        v3(key, "transform:point_of_interest"),
+        [1984.0, -288.893_278_418_101, -1_340.893_159_208_81]
+    ));
+    assert!((f(key, "light:intensity") - 30.0).abs() < 1e-4);
+    assert!((f(key, "light:cone_angle") - 68.754_938_147_774_5).abs() < 1e-3);
+    assert!((f(key, "light:cone_feather") - 66.666_668_653_488_2).abs() < 1e-3);
+    assert!(near(v3(fill, "transform:position"), [-64.0, 28.0, -512.0]));
+    assert!(near(
+        v3(fill, "transform:point_of_interest"),
+        [-64.0, 28.0, 488.0]
+    ));
+    assert!((f(fill, "light:intensity") - 10.0).abs() < 1e-4);
+    std::fs::remove_dir_all(dir).ok();
+}
