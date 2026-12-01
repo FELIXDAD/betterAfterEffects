@@ -139,6 +139,12 @@ fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
         h.state().stage().prim(&matte).unwrap().value("enabled"),
         Some(&bae_model::Value::Bool(false))
     );
+    // The matte layer goes to the bottom: the layers above keep their
+    // numbers, so index-based expressions still find them.
+    assert_eq!(
+        bae_motion::query::comp_layers(h.state().stage(), &comp),
+        [layer.clone(), matte.clone()]
+    );
     h.get_by_label("Unfreeze").click();
     settle(&mut h);
     assert!(!h.state().stage().has_prim(&matte));

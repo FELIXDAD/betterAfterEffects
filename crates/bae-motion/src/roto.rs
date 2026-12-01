@@ -5,7 +5,7 @@ use crate::{
 };
 use bae_app::Registry;
 use bae_model::{
-    Command, CommandError, EffectDef, PrimPath, Time, Transaction, Value, effect::param_attr,
+    Command, CommandError, EffectDef, Op, PrimPath, Time, Transaction, Value, effect::param_attr,
 };
 use bae_vision::{FROZEN, ROTO, SPAN, STROKES};
 use schemars::JsonSchema;
@@ -139,7 +139,7 @@ impl Command for Freeze {
                     files: vec![file],
                     folder_label: None,
                     parent: None,
-                    comp: Some(comp),
+                    comp: Some(comp.clone()),
                     create_comp: false,
                     precompose: false,
                 },
@@ -148,6 +148,23 @@ impl Command for Freeze {
                 .layers
                 .first()
                 .ok_or_else(|| fail("Missing matte footage"))?;
+            // Last in the stack, not on top: a new top layer renumbers every
+            // layer, and expressions such as `thisComp.layer(1)` or
+            // `index - 1` would point at another one (AE adds no layer). It
+            // is switched off and shy, so where it sits does not render.
+            let folder = query::layers_folder(&comp);
+            let last = tx
+                .stage()
+                .sublayer(tx.target())
+                .map_or(0, |s| s.children(&folder).len())
+                .checked_sub(1);
+            if last.is_some() {
+                tx.apply(Op::MovePrim {
+                    from: footage.clone(),
+                    to: footage.clone(),
+                    index: last,
+                })?;
+            }
             for (attr, val) in [
                 ("enabled", Value::Bool(false)),
                 ("shy", Value::Bool(true)),
