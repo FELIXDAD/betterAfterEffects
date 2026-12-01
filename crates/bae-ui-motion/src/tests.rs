@@ -628,6 +628,54 @@ fn gpu_preview_renders_a_value_drag_in_the_background() {
     assert_eq!(shown(&registry, &preview), own);
 }
 
+/// A viewer edit (a drag, a nudge, typing) renders on the live thread too:
+/// the UI thread neither converts nor renders the comp while it lasts.
+#[test]
+fn gpu_preview_renders_viewer_edits_in_the_background() {
+    use bae_gpu::viewport::ViewportTextureRegistry;
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    let registry = std::sync::Arc::new(ViewportTextureRegistry::new());
+    let mut preview = crate::gpu_preview::GpuPreview::with(gpu, registry.clone());
+    registry.set_display_handle(preview.viewport(), Some(7));
+    let evaluated = bae_anim::evaluate_comp(&h.stage, &comp, Time::ZERO).unwrap();
+    let shown = |registry: &ViewportTextureRegistry, preview: &crate::gpu_preview::GpuPreview| {
+        registry
+            .get(preview.viewport())
+            .expect("published")
+            .view
+            .texture()
+            .clone()
+    };
+    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+    let own = shown(&registry, &preview);
+    // The dragged layer, as the viewer applies the drag to the evaluated comp.
+    let mut dragged = evaluated.clone();
+    dragged
+        .layers
+        .iter_mut()
+        .find(|l| l.path == solid)
+        .unwrap()
+        .opacity = 0.0;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut input = true;
+    while shown(&registry, &preview) == own {
+        assert!(std::time::Instant::now() < deadline, "no live frame");
+        preview.live_edit = Some(std::mem::take(&mut input));
+        let image = preview.frame(&h.resources, &h.stage, &dragged, 1, None, false);
+        assert!(
+            image.is_some(),
+            "the last frame stays while the edit renders"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+    assert_eq!(shown(&registry, &preview), own);
+}
+
 /// During a value drag the sampleImage reads run on the live renderer's thread
 /// too: the viewer keeps the last frame, the samples arrive, then the live
 /// frame (with the sampled value) shows.
@@ -1133,12 +1181,13 @@ fn menu_items_grey_and_check_like_ae() {
         "motion.animation.ease",
         "menu.edit.copy",
         "menu.layer.markers.lock_markers",
+        "menu.layer.markers.update_markers_from_source",
         "menu.view.show_grid",
         "shell.file.save",
     ];
     let mut h = Harness::new();
     let handled: std::collections::HashSet<String> =
-        ["motion.layer.lock_markers".to_owned()].into();
+        ["motion.layer.update_markers_from_source".to_owned()].into();
     let enabled = |h: &Harness, handled: Option<&std::collections::HashSet<String>>| {
         let mut cx = MenuContext::new(&h.stage, &h.resources, "motion");
         if let Some(a) = handled {
@@ -1166,7 +1215,8 @@ fn menu_items_grey_and_check_like_ae() {
             "shell.file.save"
         ]
     );
-    // A selected layer: layer commands too; Lock Markers once handled.
+    // A selected layer: layer commands too (Lock Markers among them); Update
+    // Markers From Source once a module handles it.
     h.session().lock().selected_layers = vec![solid.clone()];
     let layer_cmds = [
         "motion.composition.new",
@@ -1175,11 +1225,12 @@ fn menu_items_grey_and_check_like_ae() {
         "motion.edit.duplicate",
         "motion.layer.arrange.front",
         "menu.edit.copy",
+        "menu.layer.markers.lock_markers",
         "shell.file.save",
     ];
     assert_eq!(enabled(&h, None), layer_cmds);
     let mut with_fit = layer_cmds.to_vec();
-    with_fit.insert(6, "menu.layer.markers.lock_markers");
+    with_fit.insert(7, "menu.layer.markers.update_markers_from_source");
     assert_eq!(enabled(&h, Some(&handled)), with_fit);
     // Selected keyframes: the keyframe assistants.
     h.session().lock().selected_layers.clear();
@@ -1435,6 +1486,62 @@ fn render_button_activates_with_space_and_enter() {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
+}
+
+/// File ▸ Create Proxy ▸ Movie…: the comp queued at half resolution as a PNG
+/// sequence with alpha over the whole comp; once rendered, the Render Queue
+/// makes it the comp's proxy (Post-Render Action ▸ Set Proxy).
+#[test]
+fn create_proxy_queues_a_draft_png_and_sets_it_when_rendered() {
+    let mut h = Harness::new();
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    h.resources.insert(queue.clone());
+    let (comp, _, _) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let id = queue
+        .lock()
+        .add_proxy(&info, &dir.path().join("p.png"), None);
+    {
+        let q = queue.lock();
+        let item = q.items().iter().find(|i| i.id == id).unwrap();
+        assert_eq!(item.resolution, crate::render_queue::QueueResolution::Half);
+        assert_eq!(item.proxy_use, bae_render::ProxyUse::Current);
+        assert!(
+            item.outputs[0].output.ends_with("p_[####].png"),
+            "{}",
+            item.outputs[0].output
+        );
+        assert_eq!(
+            item.outputs[0].channels,
+            crate::render_queue::Channels::RgbAlpha
+        );
+        assert_eq!((item.start, item.end), (0, info.frame_count() - 1));
+    }
+    let file = dir.path().join("p_0000.png");
+    // A 1×1 PNG.
+    const PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 4,
+        0, 0, 0, 181, 28, 12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100, 96, 0, 0, 0, 6, 0,
+        2, 48, 129, 208, 47, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    std::fs::write(&file, PNG).unwrap();
+    queue.lock().item_mut(id).unwrap().status = crate::render_queue::ItemStatus::Done {
+        files: 1,
+        first: file,
+        seconds: 0.1,
+    };
+    let mut panel = crate::RenderQueuePanel::default();
+    let r = h.frame("render_queue", &mut panel, Vec::new());
+    let set = r
+        .invocations
+        .iter()
+        .find(|i| i.id == "item.set_proxy")
+        .expect("Set Proxy after rendering");
+    assert_eq!(set.params["items"], json!([comp]));
+    // Once only.
+    let r = h.frame("render_queue", &mut panel, Vec::new());
+    assert!(r.invocations.iter().all(|i| i.id != "item.set_proxy"));
 }
 
 /// The 5090 keyboard run: Enter on a focused button (Render Queue ▸ Stop) is
@@ -2480,6 +2587,101 @@ fn import_file_and_files_dropped_on_the_project_panel() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// AE: double-clicking the empty part of the Project panel opens Import File
+/// (the same command as File > Import > File); a click there deselects.
+#[test]
+fn double_clicking_the_empty_project_panel_opens_import_file() {
+    let mut h = Harness::new();
+    h.run("comp.create", json!({"name": "Main"}));
+    let mut project = ProjectPanel::default();
+    h.frame("project", &mut project, Vec::new());
+    let comp = query::comps(&h.stage)[0].clone();
+    h.session().lock().selected_items = vec![comp];
+    let empty = pos2(400.0, 700.0);
+    let click = |h: &Harness, project: &mut ProjectPanel| {
+        let mut events = Vec::new();
+        pointer(&mut events, empty, Some(true));
+        pointer(&mut events, empty, Some(false));
+        h.frame("project", project, events)
+    };
+    let first = click(&h, &mut project);
+    assert!(first.invocations.is_empty(), "{:?}", first.invocations);
+    assert!(h.session().lock().selected_items.is_empty());
+    let second = click(&h, &mut project);
+    let ids: Vec<_> = second.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, [crate::actions::ids::IMPORT_FILE]);
+}
+
+/// AE: a comp or footage item dropped on the Project panel's New Composition
+/// button makes a comp from it at once (its settings, the item as its layer)
+/// and opens it; a folder is not taken; several items open the New Comp from
+/// Selection dialog.
+#[test]
+fn items_dropped_on_new_composition_make_a_comp_from_them() {
+    use crate::project::ItemDrag;
+    let mut h = Harness::new();
+    let source = PrimPath::new(
+        h.run(
+            "comp.create",
+            json!({"name": "Shot", "width": 640, "height": 360, "fps": 25}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let folder = PrimPath::new(
+        h.run("folder.create", json!({"name": "Folder"}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let mut project = ProjectPanel::default();
+    crate::drag_feedback::install(&h.ctx);
+    h.frame("project", &mut project, Vec::new());
+    let button = project.new_comp_button.expect("drawn").center();
+    let drop = |h: &Harness, project: &mut ProjectPanel, items: Vec<PrimPath>| {
+        egui::DragAndDrop::set_payload(&h.ctx, ItemDrag(items));
+        let mut events = Vec::new();
+        pointer(&mut events, button, None);
+        h.frame("project", project, events);
+        let taken = crate::drag_feedback::accepted(&h.ctx);
+        let mut events = Vec::new();
+        pointer(&mut events, button, Some(false));
+        (taken, h.frame("project", project, events))
+    };
+    let (taken, r) = drop(&h, &mut project, vec![folder]);
+    assert!(!taken, "a folder makes no comp");
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    let (taken, r) = drop(&h, &mut project, vec![source.clone()]);
+    assert!(taken);
+    let ids: Vec<_> = r.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, ["comp.create_from_items"]);
+    assert!(!h.dialogs().is_open(), "one item: no dialog");
+    let before = query::comps(&h.stage);
+    h.apply(r);
+    h.frame("project", &mut project, Vec::new());
+    let new: Vec<_> = query::comps(&h.stage)
+        .into_iter()
+        .filter(|c| !before.contains(c))
+        .collect();
+    assert_eq!(new.len(), 1);
+    let info = query::comp_info(&h.stage, &new[0]).unwrap();
+    assert_eq!((info.width, info.height), (640, 360));
+    assert_eq!(info.frame_rate, bae_model::FrameRate::FPS_25);
+    let layers = query::comp_layers(&h.stage, &new[0]);
+    assert_eq!(layers.len(), 1);
+    assert_eq!(
+        query::static_value(&h.stage.prim(&layers[0]).unwrap(), "source"),
+        Some(Value::PrimRef(source.clone()))
+    );
+    assert_eq!(h.session().lock().active_comp.as_ref(), Some(&new[0]));
+    // Several items: the dialog asks first.
+    let (taken, r) = drop(&h, &mut project, vec![source, new[0].clone()]);
+    assert!(taken);
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    assert!(h.dialogs().is_open());
+}
+
 #[test]
 fn preferences_reach_new_layers_comps_and_imports() {
     let mut prefs = bae_prefs::Preferences::default();
@@ -3224,7 +3426,8 @@ fn properties_tab_follows_the_selection() {
     let name = query::display_name_of(&h.stage, &solid);
     assert_eq!(title(&h), format!("Properties: {name}"));
     h.session().lock().selected_layers.clear();
-    assert_eq!(title(&h), "Properties");
+    // AE 26: "Properties: No Selection".
+    assert_eq!(title(&h), "Properties: No Selection");
 }
 
 /// File ▸ Replace Footage ▸ File… and Reload Footage: the item takes the new
@@ -4083,4 +4286,88 @@ fn find_missing_effects_lists_the_comps_using_them() {
     let shown = project.shown_items(&h.stage, Some(&effects));
     assert!(shown.contains(&comp), "{shown:?}");
     assert!(!shown.contains(&other), "{shown:?}");
+}
+
+/// Previews draw an item's proxy that is on, at the item's size; renders
+/// (no proxies by default), a proxy that is off or whose file is gone use the
+/// original.
+#[test]
+fn previews_draw_proxies_at_the_item_size() {
+    use bae_render::{AnimEvaluator, CompEvaluator, LayerContent, ProxyUse, RenderPurpose};
+    let mut h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    let (clip, small) = (dir.path().join("clip.mov"), dir.path().join("small.mov"));
+    std::fs::write(&clip, b"clip").unwrap();
+    std::fs::write(&small, b"proxy").unwrap();
+    let out = h.run(
+        "item.import",
+        json!({"files": [{"path": clip, "attrs": {
+            "width": {"type": "int", "value": 1920}, "height": {"type": "int", "value": 1080}}}]}),
+    );
+    let item = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+    let comp = PrimPath::new(
+        h.run("comp.create", json!({"width": 1920, "height": 1080}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "footage", "source": item}),
+    );
+    h.run(
+        "item.set_proxy",
+        json!({"items": [item], "file": {"path": small}}),
+    );
+    let footage = |eval: &mut AnimEvaluator, stage: &bae_model::Stage| {
+        let rc = eval.evaluate(stage, &comp, bae_model::Time::ZERO).unwrap();
+        match &rc.layers[0].content {
+            LayerContent::Footage(f) => (f.file.clone(), f.proxy_of.is_some(), f.size),
+            other => panic!("{other:?}"),
+        }
+    };
+    let mut preview = AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview);
+    let (file, scaled, size) = footage(&mut preview, &h.stage);
+    assert_eq!(
+        file.as_deref().and_then(|f| f.file_name()),
+        small.file_name()
+    );
+    assert!(scaled);
+    assert_eq!(size, Some([1920, 1080]), "drawn at the item's size");
+    // Cached frames drawn with the proxy depend on the item: turning its proxy
+    // off (an attribute of the item) redraws them.
+    let rc = preview
+        .evaluate(&h.stage, &comp, bae_model::Time::ZERO)
+        .unwrap();
+    assert!(rc.dependencies().iter().any(|d| d.path == item));
+    let mut render = AnimEvaluator::new(None);
+    assert!(
+        !footage(&mut render, &h.stage).1,
+        "renders use no proxies by default"
+    );
+    render.set_proxy_use(ProxyUse::All);
+    assert!(footage(&mut render, &h.stage).1);
+    h.run(
+        "item.set_proxy_enabled",
+        json!({"items": [item], "enabled": false}),
+    );
+    assert!(!footage(&mut preview, &h.stage).1, "a proxy that is off");
+    // Render Settings ▸ Proxy Use: Use All Proxies draws it even when off,
+    // Use Comp Proxies Only draws no footage proxies.
+    assert!(footage(&mut render, &h.stage).1, "Use All Proxies");
+    render.set_proxy_use(ProxyUse::CompsOnly);
+    assert!(!footage(&mut render, &h.stage).1, "Use Comp Proxies Only");
+    render.set_proxy_use(ProxyUse::Current);
+    assert!(!footage(&mut render, &h.stage).1, "Current Settings: off");
+    h.run(
+        "item.set_proxy_enabled",
+        json!({"items": [item], "enabled": true}),
+    );
+    std::fs::remove_file(&small).unwrap();
+    let mut fresh = AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview);
+    assert!(
+        !footage(&mut fresh, &h.stage).1,
+        "a missing proxy falls back"
+    );
+    assert!(fresh.take_warnings().iter().any(|w| w.contains("proxy")));
 }

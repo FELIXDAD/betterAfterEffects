@@ -24,6 +24,7 @@
 mod appearance_colors;
 mod appearance_preferences;
 mod audio_preferences;
+mod audio_stop;
 #[cfg(target_os = "windows")]
 mod builtin_scripts;
 mod camera_preferences;
@@ -56,6 +57,7 @@ mod panel_parity;
 mod preference_controls;
 mod preview_preferences;
 mod preview_properties;
+mod preview_switches;
 mod project_preferences;
 #[cfg(target_os = "macos")]
 mod release_001;
@@ -63,6 +65,8 @@ mod render_autosave;
 #[cfg(target_os = "macos")]
 mod render_queue;
 mod render_templates;
+#[cfg(target_os = "macos")]
+mod responsiveness;
 mod script_services;
 mod settings;
 mod shape_anchor;
@@ -401,12 +405,6 @@ impl Gui {
             .collect()
     }
 
-    /// What the status bar shows about the GPU (the window sets it from the
-    /// device it created).
-    pub fn set_gpu_status(&mut self, text: String) {
-        self.status.gpu = text;
-    }
-
     /// Queues an invocation as if a panel produced it this frame.
     pub fn invoke(&mut self, inv: Invocation) {
         self.pending.push(inv);
@@ -740,6 +738,36 @@ pub(crate) fn queue_control<'a>(
     })
 }
 
+/// Chooses `what` ("Remove", "Render Again", "Show in Finder" …) from the
+/// right-click menu of Render Queue item `number` (1-based); `false` when the
+/// entry is missing or disabled (the menu is closed again).
+pub(crate) fn queue_menu(h: &mut Ui, number: usize, what: &str) -> bool {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let row = format!("Render Item {number} “");
+    h.query_by(|n| {
+        n.label()
+            .is_some_and(|l| l.starts_with(&row) && l.ends_with('”') && !l.contains(" · "))
+    })
+    .unwrap_or_else(|| panic!("no Render Item {number} row"))
+    .click_secondary();
+    settle(h);
+    let entry = h
+        .query_all_by_role_and_label(egui::accesskit::Role::Button, bae_ui::tr(what))
+        .rfind(|n| !n.accesskit_node().is_disabled());
+    let found = match entry {
+        Some(entry) => {
+            entry.click();
+            true
+        }
+        None => false,
+    };
+    if !found {
+        key(h, Modifiers::NONE, Key::Escape);
+    }
+    settle(h);
+    found
+}
+
 /// Where the text `text` was painted in the last frame (first match, inside its
 /// clip rect). Finds rows the panels paint themselves (timeline layer names).
 /// The Timeline's name column header: "Source Name" (AE's default) or
@@ -756,9 +784,16 @@ pub(crate) fn find_text(h: &Ui, text: &str) -> Option<Rect> {
 /// magnification ("(50%)"), anything else is [`find_text`].
 pub(crate) fn find_anchor(h: &Ui, anchor: &str) -> Option<Rect> {
     if anchor == FITTED {
-        return find_texts(h, |t| t.starts_with('(') && t.ends_with("%)"))
-            .into_iter()
-            .next();
+        // The popup shows "47.2 %" like AE; its accessible name says fitted.
+        use egui_kittest::kittest::{NodeT as _, Queryable as _};
+        return h
+            .query_all_by_role(egui::accesskit::Role::ComboBox)
+            .find(|n| {
+                n.accesskit_node()
+                    .label()
+                    .is_some_and(|l| l.starts_with('(') && l.ends_with("%)"))
+            })
+            .map(|n| n.rect());
     }
     find_text(h, anchor)
 }

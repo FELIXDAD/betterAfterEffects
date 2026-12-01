@@ -248,6 +248,11 @@ impl bae_ui::files::FilePicker for NativePicker {
         super::mac_panels::import(self.parent.as_deref(), &request.title)
     }
 
+    #[cfg(windows)]
+    fn import(&self, request: &bae_ui::files::OpenRequest) -> bae_ui::files::ImportSelection {
+        super::win_import::pick(&request.title, self.parent.as_deref().and_then(hwnd))
+    }
+
     #[cfg(any(target_os = "macos", windows))]
     fn pick_folder(&self, title: &str) -> Option<PathBuf> {
         Native::new(self.parent.clone())

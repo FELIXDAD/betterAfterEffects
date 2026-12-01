@@ -38,11 +38,14 @@ struct Monitor {
     ended_at: AtomicU64,
     clock: clock::Clock,
     gain: AtomicU32,
+    muted: AtomicBool,
     /// Stereo peaks (f32 bits; non-negative, so they order like integers) since
     /// the meter last read them: every block raises them, the meter takes them.
     peaks: [AtomicU32; 2],
     // Bit 0 routes L to output 2, bit 1 routes R to output 1. Zero is stereo.
     routing: AtomicU32,
+    /// The last device buffer carried preview samples.
+    audible: AtomicBool,
 }
 
 struct Sink {
@@ -61,7 +64,11 @@ impl Sink {
             self.offset = 0;
             self.consumed = 0;
         }
-        let gain = f32::from_bits(self.monitor.gain.load(Ordering::Relaxed));
+        let gain = if self.monitor.muted.load(Ordering::Relaxed) {
+            0.0
+        } else {
+            f32::from_bits(self.monitor.gain.load(Ordering::Relaxed))
+        };
         let routing = self.monitor.routing.load(Ordering::Relaxed);
         let mut peaks = [0.0_f32; 2];
         let first = self.consumed;
@@ -118,6 +125,9 @@ impl Sink {
                 .clock
                 .publish(epoch, nanos, first, self.consumed - first);
         }
+        self.monitor
+            .audible
+            .store(self.consumed != first, Ordering::Relaxed);
     }
 }
 
@@ -340,6 +350,11 @@ impl AudioOutput {
     pub fn set_loop(&self, repeat: bool) {
         self.monitor.repeat.store(repeat, Ordering::Relaxed);
     }
+    /// Mute monitoring while the device clock and producer continue advancing.
+    pub fn set_muted(&self, muted: bool) {
+        self.monitor.muted.store(muted, Ordering::Relaxed);
+    }
+
     /// Change the monitor gain in linear amplitude.
     pub fn set_gain(&self, gain: f32) {
         self.monitor.gain.store(gain.to_bits(), Ordering::Relaxed);
@@ -352,6 +367,12 @@ impl AudioOutput {
             .peaks
             .each_ref()
             .map(|p| f32::from_bits(p.swap(0, Ordering::Relaxed)))
+    }
+
+    /// The device's last buffer carried preview samples: false from the first
+    /// buffer after [`Self::stop`] (or the end of the range) on.
+    pub fn audible(&self) -> bool {
+        self.monitor.audible.load(Ordering::Relaxed)
     }
 
     /// Silence queued audio while retaining the device and the prepared sources.
@@ -465,5 +486,35 @@ mod tests {
             sink.pull(&mut stereo, 2, 10_000_000);
             assert_eq!(stereo, expected);
         }
+    }
+
+    #[test]
+    fn muted_monitor_keeps_consuming_pcm_and_recovers_its_gain() {
+        let (mut writer, ring) = RingBuffer::new(1);
+        let monitor = Arc::new(Monitor {
+            gain: AtomicU32::new(0.5_f32.to_bits()),
+            ..Monitor::default()
+        });
+        let mut sink = Sink {
+            ring,
+            monitor: monitor.clone(),
+            epoch: 0,
+            offset: 0,
+            consumed: 0,
+        };
+        let mut chunk = writer.write_chunk(1).unwrap();
+        let block = &mut chunk.as_mut_slices().0[0];
+        block.len = 4;
+        block.samples[..4].fill([0.5, -0.5]);
+        chunk.commit_all();
+        let mut stereo = [1.; 4];
+        monitor.muted.store(true, Ordering::Relaxed);
+        sink.pull(&mut stereo, 2, 0);
+        assert_eq!(stereo, [0.; 4]);
+        assert_eq!(sink.consumed, 2);
+        monitor.muted.store(false, Ordering::Relaxed);
+        sink.pull(&mut stereo, 2, 1000);
+        assert_eq!(stereo, [0.25, -0.25, 0.25, -0.25]);
+        assert_eq!(sink.consumed, 4);
     }
 }

@@ -22,6 +22,12 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Reveal Expression Errors", "显示表达式错误"),
     ("Convert Expression to Keyframes", "将表达式转换为关键帧"),
     ("Exponential Scale", "指数比例"),
+    ("Create Intro", "创建开场"),
+    ("Create Outro", "创建结尾"),
+    (
+        "Create Protected Region from Work Area",
+        "通过工作区域创建受保护区域",
+    ),
     ("Composition Flowchart", "合成流程图"),
     ("Reveal Composition in Project", "在项目中显示合成"),
     ("Zoom In to Frames", "放大到帧间隔"),
@@ -308,6 +314,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Alpha / Luma Matte", "Alpha/亮度遮罩"),
     ("Invert Matte", "反转遮罩"),
     ("Toggle Switches / Modes", "切换开关/模式"),
+    ("Frame Render Time:", "帧渲染时间："),
     // A property name's right-click menu and the Graph Editor's (AE 26).
     ("Edit Property...", "编辑属性..."),
     ("Add Keyframe", "添加关键帧"),

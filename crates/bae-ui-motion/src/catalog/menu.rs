@@ -286,16 +286,16 @@ const FILE: &[Node] = &[
     sub(
         "Create Proxy",
         &[
-            it(10813441, "Still...", "motion.file.create_proxy_still", "", E, Later),
-            it(10813442, "Movie...", "motion.file.create_proxy_movie", "", E, Later),
+            it(10813441, "Still...", "motion.file.create_proxy_still", "", E, Done),
+            it(10813442, "Movie...", "motion.file.create_proxy_movie", "", E, Done),
         ],
     ),
     sub(
         "Set Proxy",
         &[
-            it(9830401, "File...", "motion.file.set_proxy_file", "", E, Later),
+            it(9830401, "File...", "motion.file.set_proxy_file", "", E, Done),
             SEP,
-            it(9830403, "None", "motion.file.set_proxy_none", "", E, Later),
+            it(9830403, "None", "motion.file.set_proxy_none", "", E, Done),
         ],
     ),
     sub(
@@ -494,9 +494,9 @@ const COMPOSITION: &[Node] = &[
     sub(
         "Responsive Design — Time",
         &[
-            it(2097153, "Create Intro", "motion.comp.create_intro", "", B, Later),
-            it(2097154, "Create Outro", "motion.comp.create_outro", "", B, Later),
-            it(2097155, "Create Protected Region from Work Area", "motion.comp.create_protected_region_from_work_area", "", B, Later),
+            it(2097153, "Create Intro", "motion.comp.create_intro", "", B, Done),
+            it(2097154, "Create Outro", "motion.comp.create_outro", "", B, Done),
+            it(2097155, "Create Protected Region from Work Area", "motion.comp.create_protected_region_from_work_area", "", B, Done),
         ],
     ),
     SEP,
@@ -692,7 +692,7 @@ const LAYER: &[Node] = &[
         &[
             it(23265281, "Add Marker", "motion.layer.add_marker", "", C, Done),
             it(23265282, "Update Markers From Source", "motion.layer.update_markers_from_source", "", C, Later),
-            it(23265283, "Lock Markers", "motion.layer.lock_markers", "", C, Todo),
+            it(23265283, "Lock Markers", "motion.layer.lock_markers", "", C, Done),
             it(23265284, "Delete All Markers", "motion.layer.delete_all_markers", "", C, Done),
         ],
     ),
@@ -966,7 +966,7 @@ const ANIMATION: &[Node] = &[
     it(851986, "Add Expression", "motion.anim.add_expression", "", C, Todo),
     it(851987, "Separate Dimensions", "motion.anim.separate_dimensions", "", B, Done),
     it(851988, "Track Camera", "motion.anim.track_camera", "", B, Done),
-    it(851989, "Warp Stabilizer VFX", "motion.anim.warp_stabilizer_vfx", "", B, Later),
+    it(851989, "Warp Stabilizer VFX", "motion.anim.warp_stabilizer_vfx", "", B, Done),
     it(851990, "Track Motion", "motion.anim.track_motion", "", B, Done),
     it(851991, "Track Mask", "motion.anim.track_mask", "", B, Later),
     it(851992, "Track this Property", "motion.anim.track_this_property", "", B, Later),
@@ -996,17 +996,17 @@ const VIEW: &[Node] = &[
         ],
     ),
     SEP,
-    it(589832, "Use Display Color Management", "motion.view.use_display_color_management", "", B, Later),
+    it(589832, "Use Display Color Management", "motion.view.use_display_color_management", "", B, Done),
     sub(
         "Simulate Output",
         &[
-            it(12517377, "No Output Simulation", "motion.view.simulate_output", r#"{"profile":"none"}"#, B, Later),
+            it(12517377, "No Output Simulation", "motion.view.simulate_output", r#"{"profile":"none"}"#, B, Done),
             SEP,
-            it(12517379, "HDTV (Rec. 709)", "motion.view.simulate_output", r#"{"profile":"rec709"}"#, B, Later),
-            it(12517380, "SDTV NTSC", "motion.view.simulate_output", r#"{"profile":"ntsc"}"#, B, Later),
-            it(12517381, "SDTV PAL", "motion.view.simulate_output", r#"{"profile":"pal"}"#, B, Later),
-            it(12517382, "Legacy Macintosh RGB (Gamma 1.8)", "motion.view.simulate_output", r#"{"profile":"legacy_mac"}"#, B, Later),
-            it(12517383, "Internet Standard RGB (sRGB)", "motion.view.simulate_output", r#"{"profile":"srgb"}"#, B, Later),
+            it(12517379, "HDTV (Rec. 709)", "motion.view.simulate_output", r#"{"profile":"rec709"}"#, B, Done),
+            it(12517380, "SDTV NTSC", "motion.view.simulate_output", r#"{"profile":"ntsc"}"#, B, Done),
+            it(12517381, "SDTV PAL", "motion.view.simulate_output", r#"{"profile":"pal"}"#, B, Done),
+            it(12517382, "Legacy Macintosh RGB (Gamma 1.8)", "motion.view.simulate_output", r#"{"profile":"legacy_mac"}"#, B, Done),
+            it(12517383, "Internet Standard RGB (sRGB)", "motion.view.simulate_output", r#"{"profile":"srgb"}"#, B, Done),
             it(12517384, "Kodak 5218 to Kodak 2383", "motion.view.simulate_output", r#"{"profile":"kodak_5218_2383"}"#, B, Later),
             it(12517385, "Universal Camera Film to Kodak 2383", "motion.view.simulate_output", r#"{"profile":"camera_film_2383"}"#, B, Later),
             SEP,

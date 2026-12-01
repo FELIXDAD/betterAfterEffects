@@ -20,9 +20,10 @@ use crate::common;
 use crate::panel_columns::{Column, Columns};
 use crate::session::SharedSession;
 
-/// Drag payload: a project item dragged into a comp.
+/// Drag payload: project items (the selected ones, in list order) dragged into
+/// a comp or onto a folder.
 #[derive(Clone, Debug)]
-pub(crate) struct ItemDrag(pub PrimPath);
+pub(crate) struct ItemDrag(pub Vec<PrimPath>);
 
 pub(crate) enum DropPlacement {
     Viewer(Option<DVec2>),
@@ -30,52 +31,92 @@ pub(crate) enum DropPlacement {
 }
 
 impl ItemDrag {
-    /// Add a project item to the active comp (drag and drop).
+    /// The items that can become layers of `comp` (not folders, not `comp`
+    /// itself or a comp that contains it).
+    pub(crate) fn layer_items(&self, stage: &Stage, comp: &PrimPath) -> Vec<PrimPath> {
+        self.0
+            .iter()
+            .filter(|item| match item_kind(stage, item) {
+                Some(ItemKind::Comp) => !query::would_nest_recursively(stage, comp, item),
+                Some(ItemKind::Footage | ItemKind::Solid) => true,
+                _ => false,
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// Add the items to the active comp as layers, in order (drag and drop).
     pub(crate) fn add_as_layer(
         &self,
         cx: &mut PanelContext<'_>,
         session: &SharedSession,
         placement: DropPlacement,
     ) {
-        let item = &self.0;
-        let stage = cx.stage;
         let Some(active) = session.lock().active_comp.clone() else {
             return;
         };
-        let kind = if query::comp_info(stage, item).is_some() {
-            if query::would_nest_recursively(stage, &active, item) {
-                return;
-            }
-            LayerKind::PreComp
-        } else {
-            match stage
-                .prim(item)
-                .and_then(|v| query::static_value(&v, "kind"))
+        let items = self.layer_items(cx.stage, &active);
+        for (k, item) in items.iter().enumerate() {
+            let placement = match &placement {
+                DropPlacement::Viewer(p) => DropPlacement::Viewer(*p),
+                DropPlacement::Timeline { index, start } => DropPlacement::Timeline {
+                    index: index + k,
+                    start: *start,
+                },
+            };
+            add_item_layer(cx, session, item, placement);
+        }
+    }
+}
+
+/// Add one project item to the active comp as a layer.
+fn add_item_layer(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    item: &PrimPath,
+    placement: DropPlacement,
+) {
+    let stage = cx.stage;
+    let kind = if query::comp_info(stage, item).is_some() {
+        LayerKind::PreComp
+    } else {
+        match stage
+            .prim(item)
+            .and_then(|v| query::static_value(&v, "kind"))
+        {
+            Some(Value::Enum(k)) if k == "solid" => LayerKind::Solid,
+            _ if stage.prim(item).is_some_and(|v| {
+                v.value("has_audio").and_then(Value::as_bool) == Some(true)
+                    && v.value("has_video").and_then(Value::as_bool) == Some(false)
+            }) =>
             {
-                Some(Value::Enum(k)) if k == "solid" => LayerKind::Solid,
-                _ if stage.prim(item).is_some_and(|v| {
-                    v.value("has_audio").and_then(Value::as_bool) == Some(true)
-                        && v.value("has_video").and_then(Value::as_bool) == Some(false)
-                }) =>
-                {
-                    LayerKind::Audio
-                }
-                _ => LayerKind::Footage,
+                LayerKind::Audio
             }
-        };
-        let mut extra = json!({"source": item, "name": query::display_name_of(stage, item)});
-        match placement {
-            DropPlacement::Viewer(Some(p)) => extra["position"] = json!([p.x, p.y]),
-            DropPlacement::Viewer(None) => {}
-            DropPlacement::Timeline { index, start } => {
-                extra["index"] = json!(index);
-                if let Some(start) = start {
-                    extra["start"] = json!(start);
-                }
+            _ => LayerKind::Footage,
+        }
+    };
+    let mut extra = json!({"source": item, "name": query::display_name_of(stage, item)});
+    match placement {
+        DropPlacement::Viewer(Some(p)) => extra["position"] = json!([p.x, p.y]),
+        DropPlacement::Viewer(None) => {}
+        DropPlacement::Timeline { index, start } => {
+            extra["index"] = json!(index);
+            if let Some(start) = start {
+                extra["start"] = json!(start);
             }
         }
-        common::new_layer(cx, session, kind, extra);
     }
+    common::new_layer(cx, session, kind, extra);
+}
+
+/// The size (pixels) of a project item that has one: a comp, footage, a solid.
+pub(crate) fn item_size(stage: &Stage, item: &PrimPath) -> Option<(f64, f64)> {
+    if let Some(info) = query::comp_info(stage, item) {
+        return Some((f64::from(info.width), f64::from(info.height)));
+    }
+    let v = stage.prim(item)?;
+    let num = |a: &str| v.value(a).and_then(Value::as_f64);
+    Some((num("width")?, num("height")?))
 }
 
 #[derive(Default)]
@@ -89,6 +130,9 @@ pub struct ProjectPanel {
     rename: Option<(PrimPath, String)>,
     /// Layer ▸ Reveal … in Project: the row to scroll to.
     scroll_to: Option<PrimPath>,
+    /// Where the New Composition button was drawn (tests drop items on it).
+    #[cfg(test)]
+    pub(crate) new_comp_button: Option<Rect>,
 }
 
 struct Row {
@@ -104,6 +148,12 @@ pub(crate) const MISSING_FOOTAGE: &str = "Missing Footage";
 /// effect BAE does not have, or a font that is not installed.
 pub(crate) const MISSING_EFFECTS: &str = "Missing Effects";
 pub(crate) const MISSING_FONTS: &str = "Missing Fonts";
+
+/// Whether `item` has a proxy: `Some(true)` while it is used.
+fn proxy_state(stage: &Stage, item: &PrimPath) -> Option<bool> {
+    bae_model::asset::proxy_of(stage, item)?;
+    Some(bae_model::asset::proxy_in_use(stage, item).is_some())
+}
 
 /// The search `needle` is (in English or as shown).
 fn is_search(needle: &str, term: &str) -> bool {
@@ -216,7 +266,13 @@ pub(crate) fn item_kind(stage: &Stage, path: &PrimPath) -> Option<ItemKind> {
     }
 }
 
-const ROW_H: f32 = 20.0;
+/// AE 26: 18 pt rows, each above a 1 pt line.
+const ROW_H: f32 = 19.0;
+
+/// The top-level folders the model keeps comps and footage in.
+pub(crate) fn is_container(path: &PrimPath) -> bool {
+    path.parent().is_some_and(|p| p.is_root()) && matches!(path.name(), "comps" | "assets")
+}
 
 impl ProjectPanel {
     /// The rows shown; `base`: the folder relative footage paths start from
@@ -271,6 +327,12 @@ impl ProjectPanel {
                 let Some(kind) = item_kind(stage, &c) else {
                     continue;
                 };
+                // The model's own containers (/comps, /assets) are not AE
+                // folders: their items show at the project's top level.
+                if depth == 0 && is_container(&c) {
+                    walk(p, stage, &c, depth, needle, matches, out);
+                    continue;
+                }
                 let name = query::display_name_of(stage, &c).to_lowercase();
                 let start = out.len();
                 if kind == ItemKind::Folder {
@@ -308,7 +370,9 @@ impl ProjectPanel {
     }
 
     fn info_area(&self, ui: &mut Ui, cx: &PanelContext<'_>, selected: Option<&PrimPath>) {
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::hover());
+        // AE 26: a 114 × 64 pt thumbnail and three lines beside it, 108 pt
+        // above the search field.
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 108.0), Sense::hover());
         let p = ui.painter();
         let Some(path) = selected else {
             return;
@@ -319,7 +383,7 @@ impl ProjectPanel {
         {
             rect.left() + 8.0
         } else {
-            let thumb = Rect::from_min_size(rect.min + vec2(8.0, 6.0), vec2(64.0, 44.0));
+            let thumb = Rect::from_min_size(rect.min + vec2(7.0, 2.0), vec2(114.0, 64.0));
             if self.thumbnail_grid {
                 crate::viewer::checkerboard(p, thumb, cx.resources);
             } else {
@@ -336,18 +400,18 @@ impl ProjectPanel {
                 icon,
                 color::ICON_DIM,
             );
-            thumb.right() + 10.0
+            thumb.right() + 5.0
         };
-        let mut y = rect.top() + 12.0;
+        let mut y = rect.top() + 7.5;
         let mut line = |text: String, c| {
-            p.text(pos2(x, y), Align2::LEFT_CENTER, text, theme::small(), c);
-            y += 14.0;
+            p.text(pos2(x, y), Align2::LEFT_CENTER, text, theme::body(), c);
+            y += 13.0;
         };
         line(query::display_name_of(stage, path), color::TEXT_STRONG);
         if let Some(info) = query::comp_info(stage, path) {
             line(
                 format!(
-                    "{} × {} ({:.2})",
+                    "{} x {} ({:.2})",
                     info.width, info.height, info.pixel_aspect
                 ),
                 color::TEXT,
@@ -364,18 +428,19 @@ impl ProjectPanel {
             let w = query::static_value(&v, "width").and_then(|v| v.as_f64());
             let h = query::static_value(&v, "height").and_then(|v| v.as_f64());
             if let (Some(w), Some(h)) = (w, h) {
-                line(format!("{w} × {h}"), color::TEXT);
+                line(format!("{w} x {h}"), color::TEXT);
             }
         }
     }
 }
 
 pub(crate) const COLUMNS: &[Column] = &[
-    Column::new("Name", 150.0, true, true),
-    Column::new("Label", 18.0, true, false),
-    Column::new("Type", 80.0, true, false),
-    Column::new("Size", 90.0, true, false),
-    Column::new("Frame Rate", 75.0, true, false),
+    // AE 26's default widths (a 16 pt twirl gutter comes first).
+    Column::new("Name", 103.0, true, true),
+    Column::new("Label", 23.0, true, false),
+    Column::new("Type", 75.0, true, false),
+    Column::new("Size", 48.0, true, false),
+    Column::new("Frame Rate", 60.0, true, false),
     Column::new("Media Start", 90.0, false, false),
     Column::new("Media End", 90.0, false, false),
     Column::new("Media Duration", 96.0, false, false),
@@ -388,6 +453,34 @@ pub(crate) const COLUMNS: &[Column] = &[
     Column::new("Date", 100.0, false, false),
     Column::new("Video Info", 130.0, true, false),
 ];
+
+/// A footage file's size, read once per path (the list redraws every frame).
+fn file_size(path: &str) -> Option<u64> {
+    thread_local! {
+        static SIZES: std::cell::RefCell<std::collections::HashMap<String, Option<u64>>> =
+            std::cell::RefCell::default();
+    }
+    SIZES.with(|m| {
+        *m.borrow_mut()
+            .entry(path.to_owned())
+            .or_insert_with(|| std::fs::metadata(path).ok().map(|m| m.len()))
+    })
+}
+
+/// "834 KB", "2.3 MB" (AE's Size column).
+fn format_bytes(n: u64) -> String {
+    const KB: f64 = 1024.0;
+    let b = n as f64;
+    if b < KB {
+        format!("{n} bytes")
+    } else if b < KB * KB {
+        format!("{:.0} KB", b / KB)
+    } else if b < KB * KB * KB {
+        format!("{:.1} MB", b / (KB * KB))
+    } else {
+        format!("{:.1} GB", b / (KB * KB * KB))
+    }
+}
 
 fn column_value(stage: &Stage, row: &Row, title: &str) -> String {
     let Some(v) = stage.prim(&row.path) else {
@@ -429,9 +522,20 @@ fn column_value(stage: &Stage, row: &Row, title: &str) -> String {
     };
     match title {
         "Type" => describe(stage, &row.path, row.kind).0,
-        "Size" => describe(stage, &row.path, row.kind).1,
+        // AE's Size is the file's size (empty for comps, solids, folders).
+        "Size" if row.kind == ItemKind::Footage => bae_model::asset::AssetFile::from_prim(&v)
+            .and_then(|f| file_size(&f.original))
+            .map(format_bytes)
+            .unwrap_or_default(),
+        "Size" => String::new(),
+        // "30", "29.97" (AE drops trailing zeros).
         "Frame Rate" => rate
-            .map(|r| format!("{:.2}", r.as_f64()))
+            .map(|r| {
+                format!("{:.2}", r.as_f64())
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+                    .to_owned()
+            })
             .unwrap_or_default(),
         "File Path" => bae_model::asset::AssetFile::from_prim(&v)
             .map(|f| f.original)
@@ -575,7 +679,7 @@ impl Panel for ProjectPanel {
                 field.request_focus();
             }
         });
-        ui.add_space(4.0);
+        ui.add_space(7.0);
 
         let width = ui.available_width();
         let base = cx
@@ -593,11 +697,21 @@ impl Panel for ProjectPanel {
                 }
             });
         let effects = crate::effects::registries(cx.resources);
+        // Proxies whose file is not found (the square shows a warning).
+        let proxy_files = bae_model::asset::AssetResolver::new(base.clone(), Vec::new());
+        let proxy_missing = |item: &PrimPath| {
+            bae_model::asset::proxy_of(stage, item)
+                .and_then(|p| stage.prim(&p))
+                .and_then(|v| bae_model::asset::AssetFile::from_prim(&v))
+                .is_some_and(|f| proxy_files.resolve(&f).is_missing())
+        };
         let rows = self.rows(stage, base, effects.as_ref());
-        let footer_h = 28.0;
+        let footer_h = 25.0;
+        // The 20 pt header (with its lines) above the list, the column
+        // scroll bar and the footer below it.
         let list_h = (ui.available_height()
             - footer_h
-            - 18.0
+            - 20.0
             - ui.spacing().scroll.bar_width
             - 3.0 * ui.spacing().item_spacing.y)
             .max(20.0);
@@ -611,24 +725,40 @@ impl Panel for ProjectPanel {
         // Folder rows, for files dropped from Finder / Explorer.
         let mut folder_rows: Vec<(Rect, PrimPath)> = Vec::new();
         let scroll = egui::ScrollArea::horizontal().id_salt("project_columns").auto_shrink([false, true]).show(ui, |ui| {
-        // The label chip precedes the name in the list, as in AE.
-        let mut x = 2.0;
+        // The header touches the list (AE).
+        ui.spacing_mut().item_spacing.y = 0.0;
+        // AE 26: Name, then the label column, Type, Size, Frame Rate …; a
+        // 16 pt gutter for folder twirls comes first.
+        let mut x = 16.0;
         let mut cells = Vec::new();
-        for col in [&COLUMNS[1], &COLUMNS[0]].into_iter().chain(&COLUMNS[2..]) {
+        for col in COLUMNS {
             if self.columns.visible(col) {
                 cells.push((col, x));
                 x += col.width;
             }
         }
         let width = width.max(x);
-        let (head, _) = ui.allocate_exact_size(vec2(width, 18.0), Sense::hover());
-        ui.painter().hline(head.x_range(), head.bottom() - 0.5, egui::Stroke::new(1.0, color::SEPARATOR));
+        // A 1 pt line above and below the 18 pt header.
+        let (head, _) = ui.allocate_exact_size(vec2(width, 20.0), Sense::hover());
+        ui.painter().hline(head.x_range(), head.top() + 0.5, egui::Stroke::new(1.0, color::FIELD));
+        ui.painter().hline(head.x_range(), head.bottom() - 0.5, egui::Stroke::new(1.0, color::FIELD));
         for &(col, x) in &cells {
             let r = Rect::from_min_size(pos2(head.left()+x, head.top()), vec2(col.width, head.height()));
+            // The divider at each column's left edge.
+            ui.painter().vline(r.left() + 0.5, (r.top() + 5.0)..=(r.bottom() - 5.0), egui::Stroke::new(1.0, color::FIELD_BORDER));
             if col.title == "Label" {
-                icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(12.0,12.0)), Icon::Tag, color::ICON_DIM);
+                icons::paint(ui.painter(), Rect::from_center_size(r.center() + vec2(1.0, 0.0), vec2(13.0,13.0)), Icon::Tag, color::ICON);
             } else {
-                ui.painter().text(r.left_center()+vec2(4.0,0.0), Align2::LEFT_CENTER, tr(col.title), theme::small(), color::TEXT);
+                widgets::clipped_text(ui.painter(), r.left_center()+vec2(7.0,0.0), tr(col.title), theme::small(), color::TEXT, col.width - 9.0);
+            }
+            // Sorted by name (AE's default): the arrow at the column's right.
+            if col.title == "Name" {
+                let a = pos2(r.right() - 11.0, r.center().y);
+                ui.painter().add(egui::Shape::convex_polygon(
+                    vec![a + vec2(-5.0, 2.5), a + vec2(5.0, 2.5), a + vec2(0.0, -2.5)],
+                    color::ICON,
+                    egui::Stroke::NONE,
+                ));
             }
             let visible = r.intersect(ui.clip_rect()).intersect(panel_rect);
             if visible.is_positive() {
@@ -644,6 +774,8 @@ impl Panel for ProjectPanel {
             .max_height(list_h)
             .auto_shrink([false, false])
             .show(ui, |ui| {
+                // Rows touch: each is 18 pt plus its line (AE).
+                ui.spacing_mut().item_spacing.y = 0.0;
                 for (i, row) in rows.iter().enumerate() {
                     let (id, rect) = ui.allocate_space(vec2(width, ROW_H));
                     if self.scroll_to.as_ref() == Some(&row.path) {
@@ -662,29 +794,28 @@ impl Panel for ProjectPanel {
                     let resp =
                         resp.labeled_toggle(egui::WidgetType::SelectableLabel, &query::display_name_of(stage, &row.path), selected);
                     let p = ui.painter();
-                    let bg = if selected {
-                        color::ROW_SELECTED
-                    } else if i % 2 == 0 {
-                        color::PANEL
-                    } else {
-                        theme::brighten(color::PANEL, 4)
-                    };
-                    p.rect_filled(rect, 0.0, bg);
+                    // AE 26: no stripes; a 1 pt line under each row; a
+                    // selected row is gray with its name on a light field.
+                    let _ = i;
+                    if selected {
+                        p.rect_filled(rect, 0.0, color::ROW_SELECTED);
+                    }
+                    p.hline(rect.x_range(), rect.bottom() - 0.5, egui::Stroke::new(1.0, color::SEPARATOR));
                     // Label swatch.
                     let label = stage
                         .prim(&row.path)
                         .and_then(|v| query::static_value(&v, "label"))
                         .and_then(|v| v.as_f64())
                         .map_or(0, |v| v as usize);
-                    if self.columns.visible(&COLUMNS[1]) {
-                        icons::swatch(p, pos2(rect.left() + 10.0, rect.center().y), 9.0, theme::label_color(label));
+                    if let Some(&(col, x)) = cells.iter().find(|(c, _)| c.title == "Label") {
+                        icons::swatch(p, pos2(rect.left() + x + col.width / 2.0 + 1.0, rect.center().y - 0.5), 10.0, theme::label_color(label));
                     }
                     // Name with icon and twirl.
-                    let indent = name_left + row.depth as f32 * 14.0;
-                    let mut x = rect.left() + indent;
+                    let indent = row.depth as f32 * 14.0;
+                    let mut x = rect.left() + 2.0 + indent;
                     if row.kind == ItemKind::Folder {
                         let open = !self.collapsed.contains(&row.path);
-                        let tw = Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(12.0, 12.0));
+                        let tw = Rect::from_center_size(pos2(x + 5.0, rect.center().y), vec2(12.0, 12.0));
                         icons::paint(p, tw, if open { Icon::ChevronDown } else { Icon::ChevronRight }, color::ICON);
                         if ui.input(|i| i.pointer.primary_clicked())
                             && ui.input(|i| i.pointer.interact_pos()).is_some_and(|pos| tw.contains(pos))
@@ -696,6 +827,31 @@ impl Panel for ProjectPanel {
                             }
                         }
                     }
+                    // AE's proxy square left of the item: filled while the
+                    // proxy is used, hollow while it is off; a click toggles.
+                    if row.kind != ItemKind::Folder
+                        && let Some(on) = proxy_state(stage, &row.path)
+                    {
+                        let r = Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(7.0, 7.0));
+                        // A proxy whose file is gone: drawn in the warning color;
+                        // the original is used (its tooltip says so).
+                        let missing = proxy_missing(&row.path);
+                        let ink = if missing { ui.visuals().warn_fg_color } else { color::TEXT };
+                        if on {
+                            ui.painter().rect_filled(r, 0.0, ink);
+                        } else {
+                            ui.painter().rect_stroke(r, 0.0, egui::Stroke::new(1.0, ink), egui::StrokeKind::Inside);
+                        }
+                        if missing {
+                            ui.interact(r.expand(3.0), ui.id().with(("proxy_missing", row.path.as_str())), egui::Sense::hover())
+                                .on_hover_text(tr("The proxy file is missing; the original is used."));
+                        }
+                        if ui.input(|i| i.pointer.primary_clicked())
+                            && ui.input(|i| i.pointer.interact_pos()).is_some_and(|pos| r.expand(3.0).contains(pos))
+                        {
+                            cx.invoke_with("item.set_proxy_enabled", json!({"items": [row.path]}));
+                        }
+                    }
                     x += 14.0;
                     let icon = match row.kind {
                         ItemKind::Folder => Icon::Folder,
@@ -703,8 +859,14 @@ impl Panel for ProjectPanel {
                         ItemKind::Footage | ItemKind::Solid => Icon::Footage,
                     };
                     let p = ui.painter();
-                    icons::paint(p, Rect::from_center_size(pos2(x + 7.0, rect.center().y), vec2(14.0, 14.0)), icon, color::ICON);
-                    x += 20.0;
+                    let icon_rect = Rect::from_center_size(pos2(x + 9.5, rect.center().y), vec2(15.0, 15.0));
+                    icons::paint(p, icon_rect, icon, color::ICON);
+                    x += 21.0;
+                    // The outline a drag carries (AE): the icon and the name column.
+                    let name_rect = Rect::from_min_max(
+                        pos2(x - 2.0, rect.top() + 2.0),
+                        pos2(rect.left() + name_right - 4.0, rect.bottom() - 2.0),
+                    );
                     let name = query::display_name_of(stage, &row.path);
                     let renaming = self.rename.as_ref().is_some_and(|(r, _)| r == &row.path);
                     if renaming {
@@ -724,8 +886,12 @@ impl Panel for ProjectPanel {
                             }
                             self.rename = None;
                         }
+                    } else if selected {
+                        let field = Rect::from_min_max(pos2(x - 2.0, rect.top()), pos2(rect.left() + name_right - 2.0, rect.bottom() - 1.0));
+                        p.rect_filled(field, 0.0, color::TEXT);
+                        widgets::clipped_text(p, pos2(x, rect.center().y), &name, theme::body(), color::PANEL_DARK_TEXT, rect.left() + name_right - x - 4.0);
                     } else {
-                        widgets::clipped_text(p, pos2(x, rect.center().y), &name, theme::body(), color::TEXT_STRONG, rect.left() + name_right - x - 4.0);
+                        widgets::clipped_text(p, pos2(x, rect.center().y), &name, theme::body(), color::TEXT, rect.left() + name_right - x - 4.0);
                     }
                     for &(col, x) in &cells {
                         if col.title == "Name" || col.title == "Label" { continue; }
@@ -762,9 +928,26 @@ impl Panel for ProjectPanel {
                             _ => {}
                         }
                     }
-                    if row.kind != ItemKind::Folder {
-                        resp.dnd_set_drag_payload(ItemDrag(row.path.clone()));
+                    // A drag takes the selected items (this one when it is not
+                    // selected), in list order.
+                    if resp.drag_started() {
+                        let mut s = session.lock();
+                        if !s.selected_items.contains(&row.path) {
+                            s.selected_items = vec![row.path.clone()];
+                        }
                     }
+                    let dragged = || {
+                        let selected = session.lock().selected_items.clone();
+                        rows.iter()
+                            .filter(|r| selected.contains(&r.path))
+                            .map(|r| r.path.clone())
+                            .collect::<Vec<_>>()
+                    };
+                    crate::drag_feedback::source(
+                        &resp,
+                        || crate::drag_feedback::Ghost::row(icon_rect, name_rect, &resp, dragged().len()),
+                        || ItemDrag(dragged()),
+                    );
                     // AE 26's item menu (the same for comps, footage and folders).
                     common::context_menu(&resp, &mut |ui| {
                         {
@@ -781,14 +964,20 @@ impl Panel for ProjectPanel {
                         }
                     });
                 }
-                // Empty area: deselect / context menu.
+                // Empty area: deselect / context menu; a double-click opens
+                // Import File, as AE does. A point short of the bottom:
+                // fractional heights at 1.5x must not make the list scroll.
                 let rest = ui.available_rect_before_wrap();
+                let rest = Rect::from_min_size(rest.min, vec2(rest.width(), (rest.height() - 1.0).floor().max(0.0)));
                 if rest.height() > 4.0 {
                     let resp = ui
                         .allocate_rect(rest, Sense::click())
                         .labeled(egui::WidgetType::Other, tr("Project Items"));
                     if resp.clicked() {
                         session.lock().selected_items.clear();
+                    }
+                    if resp.double_clicked() {
+                        cx.invoke(crate::actions::ids::IMPORT_FILE);
                     }
                     common::context_menu(&resp, &mut |ui| {
                         crate::context_menu::show(ui, cx, crate::context_menu::PROJECT_BLANK);
@@ -803,57 +992,60 @@ impl Panel for ProjectPanel {
             bar.labeled(egui::WidgetType::ScrollBar, tr("Scroll Project Columns"));
         }
 
-        // Footer: item count and buttons (AE: interpret, new folder, new comp, delete).
+        // Footer (AE 26): a black line, then at the left Interpret Footage,
+        // New Folder, New Composition, the project's color depth in a field
+        // and Delete.
         let (foot, _) = ui.allocate_exact_size(vec2(width, footer_h), Sense::hover());
         ui.painter().hline(
             foot.x_range(),
             foot.top() + 0.5,
-            egui::Stroke::new(1.0, color::SEPARATOR),
+            egui::Stroke::new(1.0, color::APP_BG),
         );
-        let count = rows.iter().filter(|r| r.kind != ItemKind::Folder).count();
-        ui.painter().text(
-            pos2(foot.left() + 8.0, foot.center().y),
-            Align2::LEFT_CENTER,
-            format!("{count} {}", tr("items")),
-            theme::small(),
-            color::TEXT_DIM,
-        );
-        let mut x = foot.right() - 6.0;
-        let button = |ui: &mut Ui, x: &mut f32, icon: Icon, tip: &str| {
-            *x -= 24.0;
-            let r = Rect::from_min_size(pos2(*x, foot.top() + 3.0), vec2(22.0, 22.0));
+        let button = |ui: &mut Ui, cx_: f32, icon: Icon, tip: &str| {
+            let r = Rect::from_center_size(
+                pos2(foot.left() + cx_, foot.center().y + 0.5),
+                vec2(22.0, 22.0),
+            );
             let resp = ui
                 .put(r, |ui: &mut Ui| icons::button(ui, icon, 22.0, false))
                 .labeled(egui::WidgetType::Button, tr(tip));
-            resp.on_hover_text(tr(tip)).clicked()
+            resp.on_hover_text(tr(tip))
         };
-        if button(ui, &mut x, Icon::Trash, "Delete") {
-            delete = session.lock().selected_items.clone();
+        if button(ui, 12.0, Icon::InterpretFootage, "Interpret Footage").clicked() {
+            cx.invoke(crate::actions::ids::INTERPRET_FOOTAGE);
+        }
+        if button(ui, 35.0, Icon::Folder, "New Folder").clicked() {
+            menu_new_folder = true;
+        }
+        let new_comp_button = button(ui, 59.0, Icon::Composition, "New Composition");
+        #[cfg(test)]
+        {
+            self.new_comp_button = Some(new_comp_button.rect);
+        }
+        if new_comp_button.clicked() {
+            menu_new_comp = true;
         }
         // AE: the project's color depth; a click opens Project Settings.
         let depth = project_depth(stage);
         let label = format!("{depth} bpc");
-        let w = 46.0;
-        x -= w + 2.0;
-        let r = Rect::from_min_size(pos2(x, foot.top() + 4.0), vec2(w, 20.0));
+        let r = Rect::from_min_size(pos2(foot.left() + 99.0, foot.top() + 6.0), vec2(50.0, 14.0));
         let bpc = ui
-            .put(
-                r,
-                egui::Button::new(egui::RichText::new(&label).small()).frame(false),
-            )
+            .interact(r, ui.id().with("bpc"), Sense::click())
             .labeled_value(egui::WidgetType::Button, tr("Project Settings"), &label)
             .on_hover_text(tr("Project Settings"));
+        ui.painter().rect_filled(r, 4.0, color::FIELD);
+        ui.painter().text(
+            r.center(),
+            Align2::CENTER_CENTER,
+            &label,
+            theme::small(),
+            color::TEXT,
+        );
         if bpc.clicked() {
             cx.invoke("motion.file.project_settings");
         }
-        if button(ui, &mut x, Icon::Composition, "New Composition") {
-            menu_new_comp = true;
-        }
-        if button(ui, &mut x, Icon::Folder, "New Folder") {
-            menu_new_folder = true;
-        }
-        if button(ui, &mut x, Icon::InterpretFootage, "Interpret Footage") {
-            cx.invoke(crate::actions::ids::INTERPRET_FOOTAGE);
+        if button(ui, 162.0, Icon::Trash, "Delete").clicked() {
+            delete = session.lock().selected_items.clone();
         }
 
         // Apply.
@@ -915,6 +1107,59 @@ impl Panel for ProjectPanel {
                     .map(|(_, f)| f.clone())
             });
             crate::import::drop_paths(cx, &dropped, folder, None);
+        }
+        // Footage and comps dragged onto New Composition: New Comp from
+        // Selection with them (AE: one item makes its comp and opens it).
+        let on_new_comp = pointer.is_some_and(|p| new_comp_button.rect.contains(p));
+        if on_new_comp
+            && let Some(drag) = egui::DragAndDrop::payload::<ItemDrag>(ui.ctx())
+            && !crate::actions::comp_items(stage, &drag.0).is_empty()
+        {
+            crate::drag_feedback::accept(ui.ctx());
+            ui.painter().rect_stroke(
+                new_comp_button.rect.expand(1.0),
+                2.0,
+                egui::Stroke::new(2.0, color::ACCENT),
+                egui::StrokeKind::Inside,
+            );
+            if ui.input(|i| i.pointer.primary_released()) {
+                crate::actions::new_comp_from_items(cx, &session, &drag.0);
+            }
+        }
+        // Project items dragged onto a folder go into it (the folder lights
+        // up); onto the rest of the panel, to the top of the project (AE).
+        if let Some(drag) = egui::DragAndDrop::payload::<ItemDrag>(ui.ctx())
+            && let Some(p) = pointer.filter(|p| panel_rect.contains(*p) && !on_new_comp)
+        {
+            let target = folder_rows
+                .iter()
+                .find(|(r, _)| r.contains(p))
+                .map(|(r, f)| (*r, f.clone()));
+            let folder = target.as_ref().map(|(_, f)| f.clone());
+            let parent = folder.clone().unwrap_or_else(PrimPath::root);
+            let into_itself = |item: &PrimPath| {
+                folder
+                    .as_ref()
+                    .is_some_and(|f| f == item || f.ancestors().any(|a| a == *item))
+            };
+            let moves = !drag.0.iter().any(into_itself)
+                && drag
+                    .0
+                    .iter()
+                    .any(|item| item.parent().as_ref() != Some(&parent));
+            if moves {
+                crate::drag_feedback::accept(ui.ctx());
+                let mark = target.map_or(panel_rect, |(r, _)| r);
+                ui.painter().rect_stroke(
+                    mark.shrink(1.0),
+                    2.0,
+                    egui::Stroke::new(2.0, color::ACCENT),
+                    egui::StrokeKind::Inside,
+                );
+                if ui.input(|i| i.pointer.primary_released()) {
+                    cx.invoke_with("item.move", json!({"items": drag.0, "folder": folder}));
+                }
+            }
         }
         // Enter renames the selected item (AE) — unless a focused widget, e.g. a
         // button in another panel, took the Enter.
@@ -1005,6 +1250,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Arrange", "排列"),
     ("Edit", "编辑"),
     ("New Folder", "新建文件夹"),
+    // Items dragged onto a folder (`item.move`).
+    ("Move Items", "移动项目"),
     ("Open in Timeline", "在时间轴中打开"),
     ("Rename", "重命名"),
     ("Delete", "删除"),

@@ -77,6 +77,7 @@ pub mod content;
 pub mod dimensions;
 pub mod effect;
 pub mod expressions;
+mod fill;
 pub mod import;
 pub mod interpret;
 pub mod keys;
@@ -91,6 +92,7 @@ pub mod path;
 pub mod photoshop;
 pub mod precompose;
 pub mod project_settings;
+pub mod proxy;
 pub mod puppet;
 pub mod query;
 mod roto;
@@ -110,8 +112,8 @@ use bae_model::{CommandRegistry, DynCommand};
 
 pub use camera::{CameraSettings, LightSettings, SetCameraSettings, SetLightSettings};
 pub use comp::{
-    CompOutput, CreateComp, CreateFolder, CropComp, ResizeAnchor, SetCompSettings, SetWorkArea,
-    TrimCompToWorkArea,
+    CompOutput, CreateComp, CreateFolder, CropComp, MoveItems, ResizeAnchor, SetCompSettings,
+    SetWorkArea, TrimCompToWorkArea,
 };
 pub use content::{
     CopiedContent, DeleteContent, DuplicateContent, GroupShapes, PasteContent, UngroupShapes,
@@ -135,7 +137,9 @@ pub use layer::{
     SetLayerAttr, SetParent, ShapePreset, ShiftLayers, SlipLayers, SplitLayers, TrimLayers,
     copy_layers,
 };
-pub use markers::{AddMarker, DeleteMarkers, EditMarker, MarkerFields, MarkerOutput, MoveMarkers};
+pub use markers::{
+    AddMarker, DeleteMarkers, EditMarker, LockMarkers, MarkerFields, MarkerOutput, MoveMarkers,
+};
 pub use matte::SetTrackMatte;
 pub use orient::AutoOrient;
 pub use path::{DeleteVertex, EditWhole, InsertVertex, SetVertices};
@@ -157,24 +161,30 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(comp_from_items::CompFromItems),
         r.register(paint::AddStroke),
         r.register(roto::Freeze),
+        r.register(fill::AddFillLayer),
         r.register(puppet::AddPin),
         r.register(puppet::DeletePins),
         r.register(puppet::SetMesh),
         r.register(paint::ExtendStroke),
         r.register(tracker::CreateTracker),
         r.register(camera_track::Record),
+        r.register(camera_track::attach::Attach),
         r.register(tracker::AddPoint),
         r.register(tracker::ConfigureTracker),
         r.register(tracker::RecordTrack),
+        r.register(tracker::RecordStabilization),
         r.register(tracker::ResetTracker),
         r.register(SetCompSettings),
         r.register(CropComp),
         r.register(cleanup::RemoveUnusedFootage),
         r.register(cleanup::ConsolidateFootage),
         r.register(cleanup::ReduceProject),
+        r.register(proxy::SetProxy),
+        r.register(proxy::SetProxyEnabled),
         r.register(SetWorkArea),
         r.register(TrimCompToWorkArea),
         r.register(CreateFolder),
+        r.register(MoveItems),
         r.register(ImportItems),
         r.register(NewItem),
         r.register(photoshop::ImportPhotoshop),
@@ -216,6 +226,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(EditMarker),
         r.register(MoveMarkers),
         r.register(DeleteMarkers),
+        r.register(LockMarkers),
         r.register(AddShape),
         r.register(AddShapeItem),
         r.register(CreateMask),

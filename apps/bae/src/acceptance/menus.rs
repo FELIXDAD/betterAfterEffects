@@ -107,6 +107,8 @@ const BAE_ONLY: &[&str] = &[
     "shell.window.agent_proposals",
     "shell.window.workspace.agent",
     "motion.file.choose_script_directory",
+    // File ▸ Scripts ▸ Open Script Editor... (#763).
+    "motion.file.script_editor",
 ];
 
 /// The rest of AE's menu bar (`menu.*` ids) comes from the AE command catalog,
@@ -333,9 +335,10 @@ fn chinese_menus_use_ae_terms() {
     ] {
         assert!(!bae_ui::tr(en).is_ascii(), "{en:?} not translated");
     }
-    // Panels paint Chinese.
+    // Panels paint Chinese (without a comp the timeline tab shows "（无）",
+    // like AE).
     let texts = painted_texts(&h);
-    for zh in ["项目", "时间轴"] {
+    for zh in ["项目", "效果控件"] {
         assert!(
             texts.iter().any(|t| t.contains(zh)),
             "{zh} not shown: {texts:?}"
