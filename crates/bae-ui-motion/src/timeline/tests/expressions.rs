@@ -610,3 +610,78 @@ fn null_controllers_for_positional_points_link_the_point_to_a_null() {
     h.undo();
     assert_eq!(query::comp_layers(&h.stage, &h.comp), vec![solid]);
 }
+
+/// Animation ▸ Add Text Selector ▸ Expression / Wiggly: AE's Expression
+/// Selector ("Expression Selector 1", Intersect, Amount
+/// `selectorValue * textIndex/textTotal`) ramps the animator over the
+/// characters; the Wiggly Selector's rows are AE's.
+#[test]
+fn expression_and_wiggly_text_selectors() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let text = path(
+        &h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "text", "text": "abcd"}),
+        )["path"],
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_layers = vec![text.clone()];
+    h.apply(&h.action(
+        &mut tl,
+        Invocation::with_params(ids::ANIMATE_TEXT, json!({"property": "opacity"})),
+    ));
+    // Expression and Wiggly from the Animation menu.
+    for kind in ["expression", "wiggly"] {
+        h.apply(&h.action(
+            &mut tl,
+            Invocation::with_params(ids::ADD_TEXT_SELECTOR, json!({"selector": kind})),
+        ));
+    }
+    let animator = bae_motion::text_animators::animators_of(&h.stage, &text)[0].clone();
+    let selectors = bae_motion::text_animators::selectors_of(&h.stage, &animator);
+    assert_eq!(selectors.len(), 3);
+    let labels: Vec<String> = match crate::props::layer_tree(&h.stage, &text)
+        .into_iter()
+        .find_map(|n| match n {
+            crate::props::Node::Group { children, .. } => Some(children),
+            _ => None,
+        })
+        .unwrap()
+        .into_iter()
+        .find_map(|n| match n {
+            crate::props::Node::Group { id, children, .. } if id.ends_with("#animator") => {
+                Some(children)
+            }
+            _ => None,
+        }) {
+        Some(children) => children
+            .iter()
+            .filter_map(|n| match n {
+                crate::props::Node::Group { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect(),
+        None => panic!("no animator rows"),
+    };
+    assert_eq!(
+        labels,
+        [
+            "Range Selector 1",
+            "Expression Selector 1",
+            "Wiggly Selector 1"
+        ]
+    );
+    // Without the wiggle, the ramp: the Range selects all, the expression
+    // takes textIndex/textTotal of it.
+    h.run("item.delete", json!({"paths": [selectors[2]]}));
+    let c = bae_anim::evaluate_comp(&h.stage, &h.comp, Time::ZERO).unwrap();
+    assert!(c.errors.is_empty(), "{:?}", c.errors);
+    let evaluated = &c.layer(&text).unwrap().text_animators[0].children[1];
+    let Some(Value::FloatList(values)) = evaluated.get("values") else {
+        panic!("{evaluated:?}");
+    };
+    let ramp: Vec<f64> = values.chunks(3).map(|v| v[0]).collect();
+    assert_eq!(ramp, [0.25, 0.5, 0.75, 1.0]);
+}

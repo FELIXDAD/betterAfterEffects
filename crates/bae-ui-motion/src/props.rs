@@ -495,37 +495,71 @@ const ANIMATOR_ATTRS: [&str; 12] = [
 /// "Animator N" (AE: 动画制作工具 N): its Range Selectors, then the properties it
 /// was given. The group id ends in `#animator` (the Timeline's Add menu reads it).
 fn animator_node(stage: &Stage, animator: &PrimPath, n: usize) -> Node {
+    use bae_motion::text_animators::selector_kind;
     use bae_motion::text_animators::selectors_of;
-    let mut children: Vec<Node> = selectors_of(stage, animator)
+    let selectors = selectors_of(stage, animator);
+    let mut children: Vec<Node> = selectors
         .iter()
         .enumerate()
-        .map(|(j, sel)| Node::Group {
-            id: format!("{sel}#selector"),
-            label: format!("{} {}", tr("Range Selector"), j + 1),
-            children: vec![
-                prop(stage, sel, "start", false),
-                prop(stage, sel, "end", false),
-                prop(stage, sel, "offset", false),
-                Node::Group {
-                    id: format!("{sel}#advanced"),
-                    label: tr("Advanced").to_owned(),
-                    children: [
-                        "units",
-                        "based_on",
+        .map(|(j, sel)| {
+            let kind = selector_kind(stage, sel);
+            // AE numbers each kind on its own: Range Selector 1, Wiggly Selector 1.
+            let n = selectors[..j]
+                .iter()
+                .filter(|s| selector_kind(stage, s) == kind)
+                .count()
+                + 1;
+            let props = |attrs: &[&str]| -> Vec<Node> {
+                attrs.iter().map(|a| prop(stage, sel, a, false)).collect()
+            };
+            let (title, children) = match kind.as_str() {
+                // AE-TXT-075's order.
+                "wiggly" => (
+                    "Wiggly Selector",
+                    props(&[
                         "mode",
-                        "amount",
-                        "shape",
-                        "smoothness",
-                        "ease_high",
-                        "ease_low",
-                        "randomize_order",
+                        "max_amount",
+                        "min_amount",
+                        "based_on",
+                        "wiggles_per_second",
+                        "correlation",
+                        "temporal_phase",
+                        "spatial_phase",
+                        "lock_dimensions",
                         "random_seed",
-                    ]
-                    .iter()
-                    .map(|a| prop(stage, sel, a, false))
-                    .collect(),
-                },
-            ],
+                    ]),
+                ),
+                "expression" => ("Expression Selector", props(&["based_on", "amount"])),
+                _ => (
+                    "Range Selector",
+                    vec![
+                        prop(stage, sel, "start", false),
+                        prop(stage, sel, "end", false),
+                        prop(stage, sel, "offset", false),
+                        Node::Group {
+                            id: format!("{sel}#advanced"),
+                            label: tr("Advanced").to_owned(),
+                            children: props(&[
+                                "units",
+                                "based_on",
+                                "mode",
+                                "amount",
+                                "shape",
+                                "smoothness",
+                                "ease_high",
+                                "ease_low",
+                                "randomize_order",
+                                "random_seed",
+                            ]),
+                        },
+                    ],
+                ),
+            };
+            Node::Group {
+                id: format!("{sel}#selector"),
+                label: format!("{} {n}", tr(title)),
+                children,
+            }
         })
         .collect();
     children.extend(

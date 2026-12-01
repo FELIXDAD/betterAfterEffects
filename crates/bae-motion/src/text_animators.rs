@@ -143,9 +143,21 @@ pub struct AddTextSelector;
 #[derive(Deserialize, JsonSchema)]
 pub struct AddTextSelectorParams {
     pub animator: PrimPath,
-    /// range (wiggly and expression selectors are not evaluated yet).
+    /// `range`, `wiggly` or `expression`.
     #[serde(default = "range")]
     pub selector: String,
+}
+
+/// AE's Amount expression of a new Expression Selector.
+pub const EXPRESSION_SELECTOR_DEFAULT: &str = "selectorValue * textIndex/textTotal";
+
+/// The selector type of a selector prim (`range` when not set).
+pub fn selector_kind(stage: &bae_model::Stage, selector: &PrimPath) -> String {
+    stage
+        .prim(selector)
+        .and_then(|v| query::static_value(&v, "selector_type"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "range".into())
 }
 
 fn range() -> String {
@@ -160,12 +172,17 @@ impl Command for AddTextSelector {
     const DESCRIPTION: &'static str = "Add a selector to a text animator (AE Animation > Add Text Selector, the animator's Add > Selector menu).";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<Self::Output, CommandError> {
-        if p.selector != "range" {
-            return Err(fail("only range selectors are supported"));
+        let kind = p.selector.as_str();
+        if !matches!(kind, "range" | "wiggly" | "expression") {
+            return Err(fail(format!("unknown selector `{kind}`")));
         }
         crate::util::ensure_unlocked(tx.stage(), [&p.animator])?;
-        let n = selectors_of(tx.stage(), &p.animator).len() + 1;
-        let name = query::unique_child_name(tx.stage(), &p.animator, &format!("range_{n}"));
+        let n = selectors_of(tx.stage(), &p.animator)
+            .iter()
+            .filter(|s| selector_kind(tx.stage(), s) == kind)
+            .count()
+            + 1;
+        let name = query::unique_child_name(tx.stage(), &p.animator, &format!("{kind}_{n}"));
         let path = crate::util::child(&p.animator, &name)?;
         CreatePrim.run(
             tx,
@@ -175,6 +192,23 @@ impl Command for AddTextSelector {
                 index: None,
             },
         )?;
+        if kind != "range" {
+            // AE: Wiggly and Expression Selectors start in Intersect mode; the
+            // Expression Selector's Amount has AE's default expression.
+            set(tx, &path, "selector_type", Value::Enum(kind.into()))?;
+            set(tx, &path, "mode", Value::Enum("intersect".into()))?;
+        }
+        if kind == "expression" {
+            bae_model::commands::SetExpression.run(
+                tx,
+                bae_model::commands::SetExpressionParams {
+                    path: path.clone(),
+                    attr: "amount".into(),
+                    source: Some(EXPRESSION_SELECTOR_DEFAULT.into()),
+                    enabled: true,
+                },
+            )?;
+        }
         Ok(PathOutput { path })
     }
 }

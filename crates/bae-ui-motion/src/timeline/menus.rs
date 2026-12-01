@@ -664,11 +664,18 @@ pub(crate) fn animator_add_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, animator
         add(ui, cx, "Blur", "blur", false);
     });
     common::submenu(ui, tr("Selector"), &mut |ui| {
-        if ui.button(tr("Range")).clicked() {
-            cx.invoke_with("text.add_selector", json!({ "animator": animator }));
-            ui.close();
+        for (title, kind) in [
+            ("Range", "range"),
+            ("Wiggly", "wiggly"),
+            ("Expression", "expression"),
+        ] {
+            if ui.button(tr(title)).clicked() {
+                cx.invoke_with(
+                    "text.add_selector",
+                    json!({ "animator": animator, "selector": kind }),
+                );
+                ui.close();
+            }
         }
-        ui.add_enabled(false, egui::Button::new(tr("Wiggly")));
-        ui.add_enabled(false, egui::Button::new(tr("Expression")));
     });
 }

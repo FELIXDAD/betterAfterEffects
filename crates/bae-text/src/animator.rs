@@ -1,6 +1,6 @@
 //! Apply sampled AE animator groups after shaping and line breaking (AE-TXT-053..072).
 
-use bae_anim::EvaluatedPrim;
+use bae_anim::{EvaluatedPrim, text_select};
 use bae_model::{PrimType, Value};
 use bae_vector::paint::{Rgba, paint_color};
 use kurbo::{Affine, Vec2};
@@ -36,16 +36,12 @@ fn vec2(p: &EvaluatedPrim, attr: &str, default: f64) -> Vec2 {
     }
 }
 
-/// Accumulate one square/add selector in source order. Tracking and rendering later
-/// walk visual order, which can differ within bidirectional lines.
-fn select(layout: &TextLayout, order: &[usize], s: &EvaluatedPrim, weights: &mut [f64]) {
-    if token(s, "selector_type", "range") != "range"
-        || token(s, "mode", "add") != "add"
-        || token(s, "shape", "square") != "square"
-    {
-        return;
-    }
-    let based_on = token(s, "based_on", "characters");
+/// Combine one selector into `values` in source order (AE-TXT-069): each
+/// character takes the value of its unit (character, word or line) under the
+/// selector's Based On. Tracking and rendering later walk visual order, which
+/// can differ within bidirectional lines.
+fn select(layout: &TextLayout, order: &[usize], s: &EvaluatedPrim, values: &mut [[f64; 3]]) {
+    let based_on = text_select::based_on(s);
     let mut count: usize = 0;
     let mut in_word = false;
     let mut units = Vec::with_capacity(order.len());
@@ -72,27 +68,17 @@ fn select(layout: &TextLayout, order: &[usize], s: &EvaluatedPrim, weights: &mut
     if based_on == "lines" {
         count = layout.lines.len();
     }
-    let index_units = token(s, "units", "percentage") == "index";
-    let factor = if index_units {
-        1.0
-    } else {
-        count as f64 / 100.0
-    };
-    let offset = s.f64("offset").unwrap_or(0.0);
-    let a = (s.f64("start").unwrap_or(0.0) + offset) * factor;
-    let b = (s.f64("end").unwrap_or(100.0) + offset) * factor;
-    let amount = s.f64("amount").unwrap_or(100.0) / 100.0;
-    let smooth = (s.f64("smoothness").unwrap_or(100.0) / 100.0).clamp(0.0, 1.0);
+    // A selector BAE cannot evaluate yet (a Range shape other than Square)
+    // leaves the selection as it is.
+    if text_select::unit_value(s, 0, count.max(1)).is_none() {
+        return;
+    }
+    let mode = text_select::mode(s);
     for (&index, unit) in order.iter().zip(units) {
-        if let Some(unit) = unit {
-            let i = unit as f64;
-            let coverage = ((i + 1.0).min(a.max(b)) - i.max(a.min(b))).clamp(0.0, 1.0);
-            let weight = if smooth == 0.0 {
-                f64::from(coverage >= 0.5)
-            } else {
-                ((coverage - (1.0 - smooth) / 2.0) / smooth).clamp(0.0, 1.0)
-            };
-            weights[index] = (weights[index] + weight * amount).clamp(-1.0, 1.0);
+        if let Some(unit) = unit
+            && let Some(v) = text_select::unit_value(s, unit, count)
+        {
+            values[index] = text_select::combine(mode, values[index], v);
         }
     }
 }
@@ -147,7 +133,11 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
             .iter()
             .filter(|p| p.prim_type == Some(PrimType::TEXT_SELECTOR))
             .peekable();
-        let mut weights = vec![f64::from(selectors.peek().is_none()); order.len()];
+        // No selector: every character fully; else the first one's start.
+        let start = selectors
+            .peek()
+            .map_or(1.0, |s| text_select::initial(text_select::mode(s)));
+        let mut weights = vec![[start; 3]; order.len()];
         for s in selectors {
             select(layout, &order, s, &mut weights);
         }
@@ -160,10 +150,12 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
             Some(Value::Color(c)) => Some(paint_color(*c)),
             _ => None,
         };
-        for (adj, w) in adjustments.iter_mut().zip(weights) {
-            adj.position += position * w;
+        // Two-value properties take the selection's x and y, the others its
+        // first value (a Wiggly Selector without Lock Dimensions differs).
+        for (adj, [w, wy, _]) in adjustments.iter_mut().zip(weights) {
+            adj.position += Vec2::new(position.x * w, position.y * wy);
             adj.scale.x *= 1.0 + (scale.x - 1.0) * w;
-            adj.scale.y *= 1.0 + (scale.y - 1.0) * w;
+            adj.scale.y *= 1.0 + (scale.y - 1.0) * wy;
             adj.rotation += rotation * w;
             adj.tracking += tracking * w;
             if let Some(o) = opacity {

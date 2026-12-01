@@ -960,8 +960,8 @@ const ANIMATION: &[Node] = &[
         "Add Text Selector",
         &[
             it(1245185, "Range", "motion.anim.add_text_selector", r#"{"selector":"range"}"#, A, Done),
-            it(1245186, "Wiggly", "motion.anim.add_text_selector", r#"{"selector":"wiggly"}"#, A, Later),
-            it(1245187, "Expression", "motion.anim.add_text_selector", r#"{"selector":"expression"}"#, A, Later),
+            it(1245186, "Wiggly", "motion.anim.add_text_selector", r#"{"selector":"wiggly"}"#, A, Done),
+            it(1245187, "Expression", "motion.anim.add_text_selector", r#"{"selector":"expression"}"#, A, Done),
         ],
     ),
     it(851984, "Remove All Text Animators", "motion.anim.remove_all_text_animators", "", A, Done),

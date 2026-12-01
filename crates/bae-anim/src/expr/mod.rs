@@ -421,6 +421,70 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
     value
 }
 
+/// One text unit's value of an Expression Selector's Amount (AE-TXT-076): the
+/// expression run with `textIndex` (1-based), `textTotal` and `selectorValue`
+/// (0–100 per component), and `random()` seeded per unit. A number applies
+/// to every component. `None` (the error noted on the property) when it fails.
+pub(crate) fn evaluate_selector(
+    ctx: &Ctx<'_>,
+    cx: &Cx<'_, '_>,
+    e: &ExprProp,
+    index: usize,
+    total: usize,
+    selector_value: [f64; 3],
+) -> Option<[f64; 3]> {
+    if SCOPE.with(|s| s.borrow().is_none()) {
+        return None;
+    }
+    let func = match compile(ctx, &e.source) {
+        Ok(f) => f,
+        Err(msg) => {
+            record_error(cx, e, msg);
+            return None;
+        }
+    };
+    let globals = ctx.globals();
+    let names = ["textIndex", "textTotal", "selectorValue"];
+    let set = || -> rquickjs::Result<()> {
+        globals.set(names[0], (index + 1) as f64)?;
+        globals.set(names[1], total as f64)?;
+        globals.set(names[2], selector_value.to_vec())
+    };
+    if let Err(err) = set() {
+        record_error(cx, e, err.to_string());
+        return None;
+    }
+    let call_fn: rquickjs::Result<Function<'_>> = globals.get("__call");
+    let result = call_fn.map_err(|e| e.to_string()).and_then(|call| {
+        call.call::<_, rquickjs::Value<'_>>((
+            func.clone(),
+            cx.comp as i32,
+            cx.layer as i32,
+            e.prim.as_str(),
+            &*e.attr,
+            cx.ct.as_seconds(),
+            fast::hash(e.seed, index as u32),
+        ))
+        .catch(ctx)
+        .map_err(describe)
+    });
+    // The names exist only inside Expression Selectors (AE).
+    for name in names {
+        let _ = globals.remove(name);
+    }
+    match result.and_then(|js| to_value(js, &Value::FloatList(Vec::new()))) {
+        Ok(Value::FloatList(c)) if !c.is_empty() => {
+            let at = |i: usize| c.get(i).copied().unwrap_or(c[c.len() - 1]);
+            Some([at(0), at(1), at(2)])
+        }
+        Ok(_) => None,
+        Err(msg) => {
+            record_error(cx, e, msg);
+            None
+        }
+    }
+}
+
 /// `v` clamped to the property's range (Opacity), as after interpolation.
 fn clamped(e: &ExprProp, v: Value) -> Value {
     match (v, e.clamp) {

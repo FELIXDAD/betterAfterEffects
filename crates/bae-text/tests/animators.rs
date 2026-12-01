@@ -190,3 +190,36 @@ fn square_position_and_opacity_match_ae_frames() {
         assert!((animated[i].1 - ae[i].1).abs() <= 1);
     }
 }
+
+/// Expression Selector values (from the evaluator) per unit, combined in
+/// Intersect mode with a Range Selector above (AE-TXT-069, AE-TXT-076).
+#[test]
+fn expression_selector_values_intersect_the_range_above() {
+    let mut fonts = FontSystem::new();
+    let mut layout = layout_text(&mut fonts, &TextDocument::new("ABC", "ArialMT", 40.0));
+    let mut group = prim(
+        PrimType::TEXT_ANIMATOR,
+        &[("animator:position", Value::Vec3([0.0, 20.0, 0.0]))],
+    );
+    let expression = prim(
+        PrimType::TEXT_SELECTOR,
+        &[
+            ("selector_type", Value::Enum("expression".into())),
+            ("mode", Value::Enum("intersect".into())),
+            (
+                "values",
+                Value::FloatList(vec![0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 0.25, 0.25, 0.25]),
+            ),
+        ],
+    );
+    // The range selects the first two characters.
+    group.children = vec![selector("characters", 0.0, 2.0, 0.0), expression].into();
+    apply_animators(&mut layout, std::slice::from_ref(&group));
+    let delta: Vec<f64> = layout
+        .styles
+        .iter()
+        .zip(&layout.chars)
+        .map(|(s, c)| (s.transform * c.origin).y - c.origin.y)
+        .collect();
+    assert_eq!(delta, [10.0, 20.0, 0.0]);
+}

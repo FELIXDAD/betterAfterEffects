@@ -2911,10 +2911,18 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                     );
                 }
                 ids::ADD_TEXT_SELECTOR => {
+                    let kind = inv
+                        .params
+                        .get("selector")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("range");
                     if let Some(a) =
                         bae_motion::text_animators::animators_of(stage, &texts[0]).last()
                     {
-                        cx.invoke_with("text.add_selector", json!({ "animator": a }));
+                        cx.invoke_with(
+                            "text.add_selector",
+                            json!({ "animator": a, "selector": kind }),
+                        );
                     }
                 }
                 _ => cx.invoke_with("text.remove_animators", json!({ "layers": texts })),
