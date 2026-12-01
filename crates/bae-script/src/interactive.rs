@@ -1,6 +1,7 @@
 //! A suspended JSX file owns its QuickJS thread, never a stage transaction.
 //! Each user event resumes it against the transaction of that event.
-use crate::host::{self, RunState};
+use crate::host::{self, RunState, UndoRun};
+use bae_model::UndoGroup;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, mpsc};
@@ -31,11 +32,27 @@ pub struct ScriptWindow {
     pub tree: Arc<Value>,
 }
 
+/// The undo step a run's parts join ([`UndoGroup`]) and its undo groups.
+#[derive(Clone, Copy)]
+struct RunUndo {
+    group: UndoGroup,
+    state: UndoRun,
+}
+
+impl RunUndo {
+    fn new() -> Self {
+        RunUndo {
+            group: UndoGroup::new(),
+            state: UndoRun::default(),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Sessions {
     next: u64,
     programs: BTreeMap<String, Arc<crate::PanelProgram>>,
-    pending: BTreeMap<u64, (Worker, ScriptWindow)>,
+    pending: BTreeMap<u64, (Worker, ScriptWindow, RunUndo)>,
 }
 
 #[derive(Default, Clone)]
@@ -60,7 +77,7 @@ impl ScriptWindows {
             .unwrap_or_else(|e| e.into_inner())
             .pending
             .values()
-            .map(|(_, window)| window.clone())
+            .map(|(_, window, _)| window.clone())
             .collect()
     }
 
@@ -118,11 +135,12 @@ impl ScriptWindows {
             id,
             panel,
             limit,
+            RunUndo::new(),
         )
     }
 
     pub(crate) fn resume(&self, state: &mut RunState<'_, '_, '_>, id: u64, event: Value) -> Reply {
-        let Some((worker, window)) = self
+        let Some((worker, window, undo)) = self
             .0
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -131,6 +149,16 @@ impl ScriptWindows {
         else {
             return Err("script window is closed".into());
         };
+        // A script waiting in a modal dialog (`confirm`, `prompt` too) or for
+        // the application (save, render, a file picker) goes on with the same
+        // run: the same undo step. An event of a palette or a panel is a new
+        // action, unless an undo group the script began is still open.
+        let waiting = matches!(window.tree["type"].as_str(), Some("dialog" | "application"));
+        let undo = if waiting || undo.state.depth > 0 {
+            undo
+        } else {
+            RunUndo::new()
+        };
         worker.events.send(event).map_err(|_| "script has ended")?;
         self.segment(
             state,
@@ -138,9 +166,11 @@ impl ScriptWindows {
             id,
             window.panel,
             state.env.time_limit.unwrap_or(crate::TIME_LIMIT),
+            undo,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn segment(
         &self,
         state: &mut RunState<'_, '_, '_>,
@@ -148,7 +178,10 @@ impl ScriptWindows {
         id: u64,
         panel: Option<String>,
         limit: Duration,
+        undo: RunUndo,
     ) -> Reply {
+        state.tx.join_undo_group(undo.group);
+        state.undo = undo.state;
         let start = Instant::now();
         loop {
             let request = worker
@@ -177,7 +210,17 @@ impl ScriptWindows {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .pending
-                        .insert(id, (worker, window));
+                        .insert(
+                            id,
+                            (
+                                worker,
+                                window,
+                                RunUndo {
+                                    group: undo.group,
+                                    state: state.undo,
+                                },
+                            ),
+                        );
                     return error.map_or(Ok(json!(null)), Err);
                 }
             }

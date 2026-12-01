@@ -11,9 +11,13 @@
 //!   `key.delete`, `effect.apply` …): the same commands menus, shortcuts and MCP
 //!   tools run (ARCHITECTURE §2 rule 1). Scripts can also call any command with
 //!   `bae.commands.invoke(id, params)`.
-//! - **One run = one undo step.** The whole run is one `Stage` transaction;
-//!   `app.beginUndoGroup(name)` names it, `endUndoGroup` does nothing (several
-//!   groups in one run stay one step). Reads see the run's own changes.
+//! - **One run = one undo step.** A run is one `Stage` transaction, or, for a
+//!   JSX file that waits for a modal dialog, `confirm` / `prompt` or the
+//!   application (save, render, a file picker), one transaction per part in one
+//!   [`bae_model::UndoGroup`]: one step all the same. Each event of a palette
+//!   or panel is a step of its own, unless an `app.beginUndoGroup` is still
+//!   open. The first `app.beginUndoGroup(name)` names the step (several groups
+//!   in one run stay one step). Reads see the run's own changes.
 //! - **Errors keep earlier changes** (like AE): the run stops, the error and its
 //!   line are reported in [`ScriptReport::error`], and Edit ▸ Undo reverts the
 //!   whole run.
@@ -202,6 +206,7 @@ fn new_state<'a, 'e, 't>(
             name: name.to_owned(),
             ..ScriptReport::default()
         },
+        undo: host::UndoRun::default(),
     }
 }
 
@@ -538,5 +543,98 @@ mod tests {
             .map(|p| bae_motion::query::display_name_of(&stage, p))
             .collect();
         assert_eq!(names, ["Pass 2", "Field 1.5"]);
+    }
+
+    /// A run that waits in `confirm` is one undo step named after its first
+    /// undo group; each palette click is a step of its own, unless the
+    /// script left an undo group open.
+    #[test]
+    fn a_run_across_dialogs_is_one_undo_step() {
+        let defs = Arc::new(Registry::<EffectDef>::new());
+        let windows = ScriptWindows::default();
+        let mut reg = standard_commands(defs.clone());
+        reg.register(RunScript {
+            windows: Some(windows.clone()),
+            ..RunScript::standalone(defs)
+        })
+        .unwrap();
+        let mut stage = Stage::new();
+        let author = AuthorId::new("user:test").unwrap();
+        let run = |stage: &mut Stage, params: serde_json::Value| -> ScriptReport {
+            let out = reg.execute(stage, &author, RUN_SCRIPT, params).unwrap();
+            serde_json::from_value(out.output).unwrap()
+        };
+        let comps = |stage: &Stage| {
+            bae_motion::query::comps(stage)
+                .iter()
+                .map(|p| bae_motion::query::display_name_of(stage, p))
+                .collect::<Vec<_>>()
+        };
+        let source = r#"app.beginUndoGroup("Two Comps");
+            app.project.items.addComp("A", 64, 64, 1, 1, 24);
+            if (confirm("More?")) app.project.items.addComp("B", 64, 64, 1, 1, 24);
+            app.endUndoGroup();
+            var w = new Window("palette", "T");
+            var add = w.add("button", undefined, "Add");
+            var open = w.add("button", undefined, "Open");
+            var n = 0;
+            add.onClick = function () { app.project.items.addComp("C" + (++n), 64, 64, 1, 1, 24); };
+            open.onClick = function () {
+                app.beginUndoGroup("Held");
+                app.project.items.addComp("H" + (++n), 64, 64, 1, 1, 24);
+            };
+            w.show();"#;
+        let first = run(
+            &mut stage,
+            serde_json::json!({"source": source, "interactive": true}),
+        );
+        assert_eq!(first.error, None);
+        let window = |kind: &str| {
+            windows
+                .windows()
+                .into_iter()
+                .find(|w| w.tree["type"] == kind)
+                .unwrap()
+        };
+        let child = |w: &ScriptWindow, path: &[usize]| {
+            let mut node = &*w.tree;
+            for &i in path {
+                node = &node["children"][i];
+            }
+            node["id"].as_u64().unwrap()
+        };
+        // OK in the confirm dialog (its second row's first button).
+        let dialog = window("dialog");
+        let ok = child(&dialog, &[1, 0]);
+        run(
+            &mut stage,
+            serde_json::json!({"window": dialog.id, "event": {"id": ok, "kind": "onClick"}}),
+        );
+        let author = AuthorId::new("user:test").unwrap();
+        assert_eq!(comps(&stage), ["A", "B"]);
+        assert_eq!(stage.undo_label(&author), Some("Two Comps"));
+        let palette = window("palette");
+        let click = |stage: &mut Stage, button: usize| {
+            run(
+                stage,
+                serde_json::json!({"window": palette.id,
+                    "event": {"id": child(&palette, &[button]), "kind": "onClick"}}),
+            )
+        };
+        click(&mut stage, 0);
+        click(&mut stage, 0);
+        // Each click is a step: undo removes C2 only.
+        stage.undo(&author).unwrap();
+        assert_eq!(comps(&stage), ["A", "B", "C1"]);
+        // A group left open joins the next click to it.
+        click(&mut stage, 1);
+        click(&mut stage, 0);
+        assert_eq!(stage.undo_label(&author), Some("Held"));
+        stage.undo(&author).unwrap();
+        assert_eq!(comps(&stage), ["A", "B", "C1"]);
+        // The run before the palette is one step.
+        stage.undo(&author).unwrap();
+        stage.undo(&author).unwrap();
+        assert!(comps(&stage).is_empty(), "{:?}", comps(&stage));
     }
 }
