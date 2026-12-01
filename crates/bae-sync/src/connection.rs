@@ -36,7 +36,7 @@ use crate::presence::{PeerPresence, PresenceState};
 use crate::protocol::{DocKey, Message};
 use crate::session::{SessionConfig, SyncSession};
 use crate::threaded::ThreadedTransport;
-use crate::transport::{Access, Transport};
+use crate::transport::{Access, LinkNotes, Transport};
 
 /// `min_send_interval` of shared-folder sessions (spec 4.5): a drag becomes a
 /// few appends per second on the NAS instead of dozens.
@@ -207,7 +207,11 @@ pub struct ConnectionConfig {
     /// [`Connection`]) whenever the connection wants a [`Connection::pump`]:
     /// something arrived, a connect attempt finished, a retry or keep-alive is
     /// due, a close finished, a pump could not take everything that arrived.
-    /// Hook it to "request a repaint". It must not block.
+    /// It must not block. Hook it to something that runs a pump even when the
+    /// window draws no frames (minimized, covered): an event-loop wake-up the
+    /// shell handles without a repaint, not only egui's `request_repaint`. A
+    /// hub drops a client it hears nothing from for 60 s, and `Hello`s and
+    /// heartbeats only go out in `pump` (`docs/spec/sync.md` 7.9).
     pub wake: Arc<dyn Fn() + Send + Sync>,
     /// Session settings; `None`: [`Target::session_config`]. `client` is
     /// replaced by the one above. [`SessionConfig::send_data`] is turned off
@@ -339,8 +343,9 @@ pub struct ConnectionStatus {
     /// Some local edits are not known to have reached the remote: not sent
     /// yet (offline, read-only, held back by `min_send_interval`), not
     /// confirmed since the last reconnect, handed to a link that failed
-    /// before the remote confirmed them, or waiting on a link whose I/O is
-    /// stuck ([`ConnectionConfig::io_stall`]).
+    /// before the remote confirmed them, waiting on a link whose I/O is
+    /// stuck ([`ConnectionConfig::io_stall`]), or taken by a link that does
+    /// not write them ([`Connection::link_notes`]).
     pub unsynced: bool,
     /// Others online (0 unless online).
     pub peers: usize,
@@ -608,7 +613,12 @@ impl Worker {
                     self.hub_limits,
                 )?;
                 hub.set_idle_timeout(self.hub_idle_timeout);
-                let access = hub.access();
+                let mut access = hub.access();
+                if access == Access::Unknown {
+                    // A hub that does not say in the handshake (bae-hub
+                    // 0.0.1): ask its status endpoint, still on this thread.
+                    access = crate::hub::status_access(url, token.as_deref(), self.hub_timeout);
+                }
                 let tick = self.io_tick.unwrap_or(HUB_TICK);
                 Ok(Link {
                     transport: ThreadedTransport::spawn(hub, tick, wake),
@@ -644,6 +654,12 @@ enum Phase {
     Closed,
 }
 
+/// `transport`'s notes and their `notes_seq`, if that moved since `seen`.
+fn fresh_notes(transport: &ThreadedTransport, seen: u64) -> Option<(u64, LinkNotes)> {
+    let seq = transport.notes_seq();
+    (seq != seen).then(|| (seq, transport.notes()))
+}
+
 /// Whether a shared folder linked read-only can be written now (spec 7.5).
 enum WriteCheck {
     /// Not linked read-only to a folder, or no checks (`failed_retry` is
@@ -666,6 +682,8 @@ struct StatusKey {
     access: Access,
     unsynced: bool,
     peers: usize,
+    /// Changes of [`Connection::link_notes`].
+    notes: u64,
 }
 
 /// Calls `wake` at the earliest deadline it was given: pumps that are due
@@ -781,6 +799,11 @@ pub struct Connection {
     lock_denied: u32,
     attempts: u64,
     unsynced: bool,
+    /// The current (or last) link's [`Transport::notes`], copied when its
+    /// `notes_seq` moved (`notes_seen`); `notes_changes` counts the copies.
+    link_notes: LinkNotes,
+    notes_seen: u64,
+    notes_changes: u64,
     generation: u64,
     shown: Option<StatusKey>,
     /// The thread dropping the last dead link; the next connect waits for it.
@@ -830,6 +853,9 @@ impl Connection {
             lock_denied: 0,
             attempts: 0,
             unsynced: false,
+            link_notes: LinkNotes::default(),
+            notes_seen: 0,
+            notes_changes: 0,
             generation: 0,
             shown: None,
             retired: None,
@@ -873,9 +899,75 @@ impl Connection {
         matches!(self.phase, Phase::Linked { since: Some(_), .. })
     }
 
-    /// Increases whenever [`status`](Self::status) changes.
+    /// Increases whenever [`status`](Self::status) or
+    /// [`link_notes`](Self::link_notes) change.
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// What the current link works around without failing (the last link's
+    /// while offline; empty before the first): its last skipped problem
+    /// (`last_error`, e.g. a shared-folder log it could not read), and the
+    /// documents it does not write (`not_written`: our shared-folder log of
+    /// them is of a newer format version, after a downgrade; spec 4.3).
+    /// Edits to those count as unsynced ([`ConnectionStatus::unsynced`],
+    /// [`Closing::unsynced`]) and closing the link fails. Show them, e.g.
+    /// "changes to these layers are not saved to the shared folder: open the
+    /// project with the newer BAE". A change bumps
+    /// [`generation`](Self::generation).
+    pub fn link_notes(&self) -> &LinkNotes {
+        &self.link_notes
+    }
+
+    /// Copy the current link's notes if they changed.
+    fn take_notes(&mut self) {
+        let fresh = match &self.phase {
+            Phase::Linked { transport, .. } => fresh_notes(transport, self.notes_seen),
+            _ => None,
+        };
+        self.keep_notes(fresh);
+    }
+
+    fn keep_notes(&mut self, fresh: Option<(u64, LinkNotes)>) {
+        if let Some((seq, notes)) = fresh {
+            self.notes_seen = seq;
+            if notes != self.link_notes {
+                self.link_notes = notes;
+                self.notes_changes += 1;
+            }
+        }
+    }
+
+    /// The session's unsynced documents and those of
+    /// [`not_written`](Self::not_written).
+    fn unsynced_docs(&self, docs: &dyn DocSet) -> Vec<DocKey> {
+        let mut out = self.session.unsynced(docs);
+        for doc in self.not_written(docs) {
+            if !out.contains(&doc) {
+                out.push(doc);
+            }
+        }
+        out
+    }
+
+    /// Documents of [`LinkNotes::not_written`] with local ops the remote did
+    /// not show it has: the session counted them as delivered when it sent
+    /// them, but they were not written.
+    fn not_written(&self, docs: &dyn DocSet) -> Vec<DocKey> {
+        let confirmed = self.session.remote_versions();
+        self.link_notes
+            .not_written
+            .iter()
+            .filter(|doc| {
+                docs.version(doc).is_some_and(|local| {
+                    !local.is_empty()
+                        && !confirmed
+                            .and_then(|c| c.get(*doc))
+                            .is_some_and(|theirs| theirs.includes_vv(&local))
+                })
+            })
+            .cloned()
+            .collect()
     }
 
     pub fn status(&self) -> ConnectionStatus {
@@ -930,8 +1022,11 @@ impl Connection {
                     if since.is_none() && self.session.is_connected() {
                         *since = Some(now);
                     }
-                    if o.received >= self.session.config().max_messages_per_pump {
-                        // More may be waiting; the link only wakes on news.
+                    if o.received >= self.session.config().max_messages_per_pump
+                        || self.session.pending_snapshot_requests() > 0
+                    {
+                        // More may be waiting (messages, or snapshot requests
+                        // left for later pumps); the link only wakes on news.
                         // Woken from the alarm thread, not from in here.
                         self.alarm.set(now);
                     }
@@ -944,6 +1039,10 @@ impl Connection {
                 Err(e) => failed = Some(e),
             }
         }
+        // After the pump: the link's thread copies its notes before it hands
+        // on a message, so they are here with every message this pump took
+        // (the shared folder's first scan, with its `Hello`).
+        self.take_notes();
         if let Some(e) = failed {
             self.lost(e, now);
         }
@@ -951,7 +1050,8 @@ impl Connection {
         self.unresponsive = self
             .connecting_since()
             .is_some_and(|t| now.saturating_duration_since(t) >= self.unresponsive_after());
-        self.unsynced = stuck || !self.session.unsynced(docs).is_empty();
+        self.unsynced =
+            stuck || !self.session.unsynced(docs).is_empty() || !self.not_written(docs).is_empty();
         let (changed, presence) = self.refresh(out.presence_changed);
         out.status_changed = changed;
         out.presence_changed |= presence;
@@ -1033,7 +1133,7 @@ impl Connection {
                     self.abandon(rx);
                 }
                 return Closing {
-                    unsynced: self.session.unsynced(docs),
+                    unsynced: self.unsynced_docs(docs),
                     rx: None,
                     result: Some(Ok(())),
                 };
@@ -1052,7 +1152,9 @@ impl Connection {
             // The link is gone: what it did not confirm may not have arrived.
             self.session.forget_unconfirmed();
         }
-        let unsynced = self.session.unsynced(docs);
+        let fresh = fresh_notes(&transport, self.notes_seen);
+        self.keep_notes(fresh);
+        let unsynced = self.unsynced_docs(docs);
         let pacing = Pacing {
             max_backlog: self.session.config().max_backlog,
             stall: self.close_stall(),
@@ -1132,6 +1234,12 @@ impl Connection {
                     ..
                 } = link;
                 drop(adopted);
+                // The old link's notes go with it.
+                if !self.link_notes.is_empty() {
+                    self.link_notes = LinkNotes::default();
+                    self.notes_changes += 1;
+                }
+                self.notes_seen = 0;
                 self.phase = Phase::Linked {
                     transport,
                     adopted: now,
@@ -1407,6 +1515,7 @@ impl Connection {
             access: self.access,
             unsynced: self.unsynced,
             peers: self.peer_count(),
+            notes: self.notes_changes,
         }
     }
 
@@ -1628,9 +1737,10 @@ impl Closing {
     /// said what it has yet. Also those handed to a link that failed without
     /// the remote confirming them; a shared folder confirms only with its
     /// `Hello`s and what it reads of others, not our writes, so after a lost
-    /// folder link this is every document edited on it (spec 7.4). Known at
-    /// once. Warn before quitting when this is not empty or the link reports
-    /// an error.
+    /// folder link this is every document edited on it (spec 7.4). And
+    /// documents the link took edits of but does not write
+    /// ([`LinkNotes::not_written`]). Known at once. Warn before quitting when
+    /// this is not empty or the link reports an error.
     pub fn unsynced(&self) -> &[DocKey] {
         &self.unsynced
     }
@@ -2278,6 +2388,144 @@ mod tests {
         });
         assert_eq!(inline.load(Ordering::SeqCst), 0, "woken from inside pump");
         wait_for("a wake", || woken.load(Ordering::SeqCst) > before);
+    }
+
+    /// Snapshot requests left for later pumps (`max_snapshots_per_pump`)
+    /// bring the next pump soon, like a full pump: an app that pumps only
+    /// when woken answers them all.
+    #[test]
+    fn snapshot_requests_left_for_later_wake_the_next_pump() {
+        let woken = Arc::new(AtomicUsize::new(0));
+        let w = woken.clone();
+        let mut c = bare(
+            "snapshots",
+            Arc::new(move || {
+                w.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
+        // No other reason to wake for an hour: `Hello`s, heartbeats, a link
+        // not online yet (`unresponsive_after`), sends that wait for the I/O
+        // thread (`io_stall`; answering briefly stalls it). Any of these
+        // would answer the rest on its own and hide a missing wake.
+        let hour = Duration::from_secs(3600);
+        c.config.unresponsive_after = hour;
+        c.config.io_stall = hour;
+        let config = c.session.config_mut();
+        config.hello_interval = Some(hour);
+        config.presence_heartbeat = hour;
+        let (mut remote, near) = MemoryTransport::pair();
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(near, Duration::from_millis(1), || {}),
+        );
+        let mut docs = MemDocs::new();
+        let names = ["a", "b", "c", "d", "e"];
+        for doc in names {
+            let d = bae_model::loro::LoroDoc::new();
+            d.get_map("m").insert("v", doc).unwrap();
+            d.commit();
+            let snapshot = d.export(bae_model::loro::ExportMode::Snapshot).unwrap();
+            docs.load(DocKey::parse(doc).unwrap(), &snapshot).unwrap();
+        }
+        remote
+            .send(Message::hello(ClientId::new("folder").unwrap(), Vec::new()))
+            .unwrap();
+        for doc in names {
+            remote
+                .send(Message::SnapshotRequest {
+                    doc: DocKey::parse(doc).unwrap(),
+                })
+                .unwrap();
+        }
+        // Wakes counted before each pump: the alarm may fire before the pump
+        // returns.
+        let mut before = 0;
+        wait_for("the requests to arrive", || {
+            before = woken.load(Ordering::SeqCst);
+            c.pump(&mut docs);
+            c.session.stats().messages_received >= 6
+        });
+        let mut answered = 0;
+        let mut collect = |remote: &mut MemoryTransport| {
+            while let Ok(Some(m)) = remote.recv() {
+                answered += usize::from(matches!(m, Message::Snapshot { .. }));
+            }
+            answered
+        };
+        // Pump only when woken; each wake comes right away.
+        let started = Instant::now();
+        while c.session.pending_snapshot_requests() > 0 {
+            wait_for("a wake", || woken.load(Ordering::SeqCst) > before);
+            before = woken.load(Ordering::SeqCst);
+            c.pump(&mut docs);
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "woken late: {:?}",
+            started.elapsed()
+        );
+        wait_for("every answer", || collect(&mut remote) == names.len());
+    }
+
+    /// Snapshot requests still waiting when the connection closes are all
+    /// answered, not only `max_snapshots_per_pump` of them: the link closes
+    /// after this, and a shared folder whose write failed waits for its
+    /// repair snapshot.
+    #[test]
+    fn close_answers_every_waiting_snapshot_request() {
+        let mut c = bare("closing-snapshots", quiet());
+        let (mut remote, near) = MemoryTransport::pair();
+        let mut docs = MemDocs::new();
+        let names = ["a", "b", "c", "d", "e"];
+        for doc in names {
+            let d = LoroDoc::new();
+            d.get_map("m").insert("v", doc).unwrap();
+            d.commit();
+            docs.load(
+                DocKey::parse(doc).unwrap(),
+                &d.export(ExportMode::Snapshot).unwrap(),
+            )
+            .unwrap();
+        }
+        remote
+            .send(Message::hello(ClientId::new("folder").unwrap(), Vec::new()))
+            .unwrap();
+        for doc in names {
+            remote
+                .send(Message::SnapshotRequest {
+                    doc: DocKey::parse(doc).unwrap(),
+                })
+                .unwrap();
+        }
+        // The I/O thread takes in everything waiting before it says so, so
+        // one pump receives all six messages.
+        let (arrived_tx, arrived) = mpsc::channel();
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(near, Duration::from_millis(1), move || {
+                let _ = arrived_tx.send(());
+            }),
+        );
+        arrived
+            .recv_timeout(Duration::from_secs(20))
+            .expect("the requests arrived");
+        c.pump(&mut docs);
+        assert_eq!(c.session.stats().messages_received, 6);
+        assert_eq!(c.session.pending_snapshot_requests(), 3);
+
+        let mut closing = c.close(&mut docs);
+        let result = closing
+            .wait(Duration::from_secs(20))
+            .map(|r| r.as_ref().map_err(ToString::to_string).copied());
+        assert_eq!(result, Some(Ok(())));
+        let mut answered = Vec::new();
+        while let Ok(Some(m)) = remote.recv() {
+            if let Message::Snapshot { doc, .. } = m {
+                answered.push(doc.to_string());
+            }
+        }
+        answered.sort();
+        assert_eq!(answered, names);
     }
 
     #[test]

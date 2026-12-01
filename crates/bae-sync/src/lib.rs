@@ -48,8 +48,9 @@ mod transport;
 pub use client::ClientId;
 pub use commands::{RevertOutput, RevertParams, register_commands};
 pub use conflicts::{
-    ConcurrentEdit, ConflictConfig, ConflictOutcome, ConflictStats, ConflictTracker, Element,
-    ElementValue, MergeSummary, OfflineEdit, OfflinePrim, OfflinePrimChange, merge_summary,
+    CaughtUp, CaughtUpDetached, ConcurrentEdit, ConflictConfig, ConflictOutcome, ConflictStats,
+    ConflictTracker, DetachedMerge, Element, ElementValue, MergeSummary, OfflineEdit, OfflinePrim,
+    OfflinePrimChange, merge_summary,
 };
 pub use connection::{
     Backoff, Closing, Connection, ConnectionConfig, ConnectionOutcome, ConnectionState,
@@ -70,4 +71,4 @@ pub use protocol::{DocKey, Message, PROTOCOL_VERSION};
 pub use relay::{PeerHandle, Relay, RelayOutcome};
 pub use session::{PumpOutcome, SessionConfig, SyncSession, SyncStats};
 pub use threaded::ThreadedTransport;
-pub use transport::{Access, MemoryTransport, Transport};
+pub use transport::{Access, LinkNotes, MemoryTransport, Transport};

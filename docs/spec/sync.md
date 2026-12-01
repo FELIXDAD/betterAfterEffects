@@ -64,7 +64,7 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
      - 对方第一次列出的文档（应用刚加进层叠的工程层）：它没有这个文档时我们发的被它丢掉了，所以整个替换，马上重发；除非它的版本包含我们对这个文档的第一次发送（Hub 收到时就建了这个文档，之后发的还在路上，`a_new_document_filled_right_after_it_was_created_is_sent_once`：新建工程层后马上放进 1 MB，只发一份）。会话为此单独记下第一次发送。对方导入失败的数据不在它的版本里，下一次比对时重发，只影响这一个文档。
      - 不带 `ack` 的 `Hello`（旧版本、共享目录）照旧整个替换。`hello_interval = None` 的会话也是：对方的 `Hello` 确认不到我们之后的 `Hello`，丢了的就永远不会重发，所以什么都不算在路上（传输超过对方 `Hello` 间隔就会重发）。
    - `Updates` / `Snapshot`：`remote[doc]` 并入 `version`；本地已经包含 `version` 就跳过，否则导入。本地没有这个文档时不导入，在 `PumpOutcome::unknown_docs` 里报告（见 2.5）。
-   - `SnapshotRequest`：记下来，等本轮收到的数据都导入之后再导出快照发回去（同一个文档一轮只答一次）。这样快照包含请求之前收到的一切：共享目录在交付自己日志里的记录之后才可能请求（启动时、重新交付时），并用这份快照覆盖自己的日志（4.3）。已经取出来的请求总是全部回答：本轮收消息时出错、或者前面某个回答发不出去（比如这个文档的日志写不了），后面的照样回答，最后返回第一个错误。它们已经不在传输层的队列里了，丢掉就再没人回答（`snapshot_requests_taken_before_a_failure_are_answered`、`a_failed_snapshot_answer_does_not_hold_back_other_documents`）。
+   - `SnapshotRequest`：记下来，等本轮收到的数据都导入之后再导出快照发回去（同一个文档一轮只答一次）。这样快照包含请求之前收到的一切：共享目录在交付自己日志里的记录之后才可能请求（启动时、重新交付时），并用这份快照覆盖自己的日志（4.3）。已经取出来的请求总是全部回答：本轮收消息时出错、或者前面某个回答发不出去（比如这个文档的日志写不了），后面的照样回答，最后返回第一个错误。它们已经不在传输层的队列里了，丢掉就再没人回答（`snapshot_requests_taken_before_a_failure_are_answered`、`a_failed_snapshot_answer_does_not_hold_back_other_documents`）。**每次 `pump` 最多回答 `SessionConfig::max_snapshots_per_pump` 个（默认 2，至少 1）**：每个回答都要在持有 Stage 的线程上导出整个文档，NAS 抖一下、很多文档同时写失败时，修复请求和压缩请求会集中在同一轮，以前一次 `pump` 全部导出，界面会卡住。其余的留在会话里（按到达顺序，同一个文档只留一个），之后的 `pump` 接着回答，不丢；`pending_snapshot_requests()` 不为 0 时应尽快再 `pump`（`Connection` 由闹钟线程立即唤醒，和收满 `max_messages_per_pump` 一样）。晚一两轮回答的快照包含的只会更多。只留会回答的请求：自己没有的文档、没有 `send_data` 时本来就不回答，直接丢掉（本轮导入之后才判断，本轮刚到的文档算有）。所以队列里每个文档最多一个，对方发多少都不会无限增长：Hub 的只读客户端也能要快照，以前它每轮发 256 个不存在的文档的请求，队列每轮多 254 个，去重越来越慢，拖慢这个工程的整个 Relay 线程（`snapshot_requests_that_would_not_be_answered_are_not_kept`）。`flush()`（关闭链路前，`Connection::close`、Hub 卸载和退出前的 `Relay::flush`）回答所有还在等的请求，不管 `max_snapshots_per_pump`：之后链路就关了，没回答的修复请求让共享目录的日志一直落后（`flush_answers_every_waiting_snapshot_request`、`close_answers_every_waiting_snapshot_request`）。`reset()` 丢掉旧链路还没回答的请求：新链路需要什么会自己再要（`snapshot_requests_are_answered_a_few_per_pump`、`snapshot_requests_left_for_later_wake_the_next_pump`）。
 3. 对每个本地文档，如果 `remote[doc]` 不包含本地版本，导出 `remote[doc]` 之后的增量发出去，并把本地版本并入 `remote[doc]`。距离上次发送不到 `min_send_interval` 时这一步推迟到之后的 `pump`（共享目录模式用几百毫秒，避免拖动时每秒几十次 SMB 追加；Hub 模式为 0）。被推迟的部分只有之后的 `pump` 才会发出，所以关闭连接前（最后一次 `pump` 之后）要调用 `SyncSession::flush`：不管 `min_send_interval`（也不管下面的 `max_backlog`），立即把对方缺的发出去（不收消息，也不发 `Hello` 和在线状态）。`Connection::close` 把 `flush` 的结果交给关闭线程，按下面的 `max_backlog` 一条条发（7.7）。
 4. **流量控制**（`SessionConfig::max_backlog`，默认 16 MiB，和 `HubLimits::max_backlog` 一样）：传输层报告交给它、还没发出去的字节数（`Transport::backlog()`：Hub 连接写缓冲里等对方读的，`ThreadedTransport` 队列里后台线程还没交给内层传输的；默认实现返回 0，`send` 返回前就做完 I/O 的传输不用管）。第 3 步每发一个文档之前看一眼：超过 `max_backlog` 就停下，这一轮不再发任何文档的数据（照常收消息、发 `Hello`、在线状态、回答快照请求），积压降下来之后从停下的那个文档接着发，每个文档都轮得到。因为是发之前检查，积压低于上限时一条消息不管多大都能发出去（新客户端第一次同步一个很大的工程层），所以最多积压 `max_backlog` 加一条消息。它管的是内存：没有它，对方缺的一次全排进写缓冲（新客户端经 VPN 加入 200 MB 的工程，NAS 那边就先排 200 MB）。对方的 `Hello` 带 `ack` 时，还在路上的数据由第 2 步的"在路上"记录挡住，对方的 `Hello`（每 5 秒一次；慢链路上一次大传输比这长）不会让我们再排一份，有没有流量控制都一样（3.1 的 `a_slow_reader_is_not_flooded_by_its_own_hellos`：关掉流量控制时积压约 16 MiB，发出的仍是一份）。对方的 `Hello` 不带 `ack`（旧版本），或者我们的 `hello_interval = None`（没有"在路上"的记录）时，对方每个 `Hello` 都让我们把它还没收完的全部再排一份；流量控制把这限制在每次积压清空最多一次（积压清空时还在路上的那部分可能再发一次），而不是每个 `Hello` 一次。`SyncStats::held_back` 记暂停的次数；`None` 关闭流量控制。
 5. **不发数据**（`SessionConfig::send_data = false`，默认 `true`；只读）：第 3 步和快照请求的回答都不做，`flush` 也什么都不发；`Hello`、在线状态、收消息照常。用在不能写的连接上：只读令牌的 Hub 连接（握手响应 `x-bae-access: read`，3.1；`GET /v1/status` 返回 `"access": "read"`）、这个用户写不了的共享目录（`DirTransport::open_read_only`，4.5）。`Connection` 按对方给的权限自动设置（7.5）。Hub 反正丢弃只读连接发来的数据，而且只收它们不太大的消息（3.1）：不这样设的话，查看者本地的修改会在 Hub 每个 `Hello` 之后、每次重连之后再发一遍，一个文档里超过上限就每次都被断开。本地修改留在本地，`unsynced` 照样列出它们；什么都没交给传输，所以也没有"在路上"的记录，对方确认了我们的 `Hello` 也不会把它们算作已同步（`a_session_without_send_data_only_receives`）。被第 4 步挡下的文档同样没交给传输、不算在路上：对方确认我们的 `Hello` 后照样缺它们，积压降下来就发（`documents_held_back_are_not_on_their_way`）。
@@ -95,6 +95,8 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
 
 `ThreadedTransport::stalled()`：队列里有消息、后台线程却一条都没交给内层传输的时长（没有消息在等时为 0）。它很长，说明后台线程卡在一次读写里（NAS 不响应），交出去的消息还没上路（7.4）。
 
+`Transport::notes()`（`LinkNotes`）：传输层绕过了、没有让链路失败的问题，给界面显示：`last_error`（最近一次跳过的问题，例如读不了的日志、网络抖动；之后的问题替换它，问题过去了也不清除，所以按"上一次的问题"显示）和 `not_written`（收下修改却不写的文档，4.3）。默认没有；`DirTransport` 有。`Transport::notes_seq()` 是一个计数，`notes()` 可能变化时就变：`ThreadedTransport` 的后台线程在每次调用内层传输之后比较它（一次整数比较），变了才复制，在把这次调用收到的消息交出去之前，所以共享目录第一次扫描发现的情况在它的 `Hello` 到达时已经能看到。`Connection::link_notes()`（7.3）和 Hub（`Relay::peer_notes`，10）读它。
+
 同一轮 `pump` 里同一个文档收到的多条数据合并成一批导入（`DocSet::import_batch`），`Stage` 只重建一次镜像、只发一个事件。
 
 ## 3. Hub 中继（`Relay`）
@@ -112,7 +114,7 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
 ### 3.1 WebSocket 传输（PR E，feature `hub`）
 
 - `HubTransport::connect(url, token, timeout)`：`url` 形如 `ws://nas.local:7341/projects/<工程>`，路径和查询参数怎么选工程由 Hub（10）决定；`token` 作为 `Authorization: Bearer <token>` 发送。Hub 用 HTTP 错误拒绝握手时返回 `SyncError::HubRefused { status, message }`（`message` 是 Hub 返回的 `{"error": …}`，没随响应头一起收到时是状态码的标准说明），`Connection` 据此区分要用户处理的失败（7.4）。暂时只支持 `ws://`（局域网），`wss://` 报错。主机名解析出的每个地址都试，IPv4 优先（Hub 默认只监听 `0.0.0.0`，而 `localhost`、`nas.local` 常常先解析出 IPv6 地址），`timeout` 在剩下的地址之间平分。
-- **读写权限**：Hub 在握手响应里带 `x-bae-access: read|write`（`ACCESS_HEADER`）。服务端用 `HubTransport::accept_granting(stream, token, limits, access)` 发出，客户端用 `HubTransport::access()` 读出；没有这个头（旧 Hub、`accept` / `accept_with`）是 `Access::Unknown`。
+- **读写权限**：Hub 在握手响应里带 `x-bae-access: read|write`（`ACCESS_HEADER`）。服务端用 `HubTransport::accept_granting(stream, token, limits, access)` 发出，客户端用 `HubTransport::access()` 读出；没有这个头（旧 Hub、`accept` / `accept_with`）是 `Access::Unknown`；`Connection` 这时再用同一个令牌 `GET /v1/status` 问一次（7.5）。
 - 一条协议消息就是一个 WebSocket **二进制帧**；文本帧、ping/pong 忽略（pong 自动回复）；解码失败或未知类型的帧跳过；收到 close 帧或连接断开返回 `SyncError::Closed`。
 - 握手后套接字是非阻塞的，`send` 写不完的部分留在缓冲区，在之后的 `recv` 里继续发。`recv` 继续发时写失败（比如对方发完最后一条就断开，我们还在给它发东西，连接被重置），先把已经收到的消息读完，再报告错误：对方认为它们已经送到了。这只是尽力而为：Windows 收到重置时会丢掉还没读的数据，所以客户端结束时要调用 `close`（等对方确认关闭，见下）。应用里套一层 `ThreadedTransport`：`ThreadedTransport::spawn(HubTransport::connect(..)?, Duration::from_millis(2), 请求重绘)`。
 - **上限**（`HubLimits`，每个连接一份；`connect_with` / `accept_with` / `set_limits` 可改）：
@@ -126,13 +128,13 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
 - 断线后：重新 `connect`，换掉传输，调用 `SyncSession::reset()`；双方 `Hello` 之后自动补齐（Hub 丢了数据也能补回去）。
 - `HubTransport::accept(tcp_stream, token)` 是服务端一侧，给测试和简单工具用：`tests/hub.rs` 里用 `Relay` + `accept` 写了一个几十行的阻塞式参考 Hub。
 - 验证（`cargo test -p bae-sync --features hub`）：3 个客户端经真实 WebSocket（回环）随机编辑后收敛、在线状态可见；一次修改从一个客户端经 Hub 到另一个客户端的延迟中位数 2.9 ms（最大 5.3 ms）；错误或缺失的 token 被拒（401）；Hub 重启并丢失全部数据后，客户端发现断线、离线继续编辑、重连新 Hub 后收敛，新加入的客户端拿到完整工程。对方读得慢（每 25 ms 读一条）时，一次发出的 10 条 3 MiB 消息全部送到，积压远超 `max_backlog` 也不断开；完全不读的对方在 `stall_timeout` 后被断开；积压超过 `max_unsent` 时连接失败，之后一直失败（`no_more_than_max_unsent_waits`）；读得慢的新客户端（每 100 ms 读一条 2 MiB 的消息，每次都发一个带 `ack` 的 `Hello`）经 `Relay` 拿到 20 MiB 的工程：Relay 那边最多积压约 3 MiB，文档数据正好发出一份；关掉流量控制时积压约 16 MiB（其余在系统套接字缓冲里，测试失败在积压上），发出的仍是一份，因为重发由 2.4 第 2 步的"在路上"记录挡住（`a_slow_reader_is_not_flooded_by_its_own_hellos`，积压超过 `max_backlog` 加一条消息、发出超过 1.25 倍都算失败。没有这些记录时，关掉流量控制发出五六倍、积压 50–60 MiB；开着时 Linux 上约 1.4 倍：积压清空时还在套接字缓冲里的部分再发一次，缓冲更大的平台更多）；对方发完最后一条就重置连接时（我们还在给它发 40 MiB），那一条照样读到；`ThreadedTransport(HubTransport)` 的 `close` 返回时，最后一条 20 MiB 的消息已经送到；握手响应里的权限 `read`、`write` 原样读出，不发时为 `Unknown`（`tests/hub.rs`）。
-- **多进程验证**（`services/bae-hub/tests/multiprocess.rs`）：真实的 `bae-hub` 程序和每个客户端各占一个进程，经本机回环的真实套接字同步。客户端用应用自己的代码（`HubTransport` + `ThreadedTransport` + `SyncSession`），是测试程序自己再启动一次（只运行 `mp_child` 这个入口，靠环境变量 `BAE_MP_ROLE` 区分；不另外发布程序），父进程经标准输入输出发命令、收结果（`crates/bae-sync/tests/common/procs.rs`）。进程用 `Child::kill` 杀掉：Windows 上是 `TerminateProcess`，Unix 上是 `SIGKILL`，进程里什么清理都不做。子进程在标准输入关闭时退出；`bae-hub` 也由这样一个子进程启动和杀掉，它退出前先杀掉 Hub，所以测试进程自己死掉（CI 超时、abort）时不留下占着端口和数据目录的进程。子进程的主循环每一轮把排队的唤醒合并成一次处理，落后时也不追赶编辑进度，所以机器很忙时父进程的命令照样很快得到回答。
+- **多进程验证**（`services/bae-hub/tests/multiprocess.rs`）：真实的 `bae-hub` 程序和每个客户端各占一个进程，经本机回环的真实套接字同步。客户端用应用自己的代码（`HubTransport` + `ThreadedTransport` + `SyncSession`），是测试程序自己再启动一次（只运行 `mp_child` 这个入口，靠环境变量 `BAE_MP_ROLE` 区分；不另外发布程序），父进程经标准输入输出发命令、收结果（`crates/bae-sync/tests/common/procs.rs`）。进程用 `Child::kill` 杀掉：Windows 上是 `TerminateProcess`，Unix 上是 `SIGKILL`，进程里什么清理都不做。子进程在标准输入关闭时退出；`bae-hub` 也由这样一个子进程启动和杀掉，它退出前先杀掉 Hub，所以测试进程自己死掉（CI 超时、abort）时不留下占着端口和数据目录的进程。测试失败（panic）时丢弃的子进程也先关标准输入、给它 5 秒自己退出，之后才杀：以前直接杀，等 `listening` 超时的启动里，Hub 还没交给 `Hub`、守护它的子进程被直接杀掉，来不及先杀 Hub，Hub 就一直占着端口和数据目录（`a_hub_start_that_times_out_leaves_no_hub_running`：Hub 起来了但不报 `listening`，超时后它的端口不再接受连接，同一个数据目录马上能再起一个 Hub）。子进程的主循环每一轮把排队的唤醒合并成一次处理，落后时也不追赶编辑进度，所以机器很忙时父进程的命令照样很快得到回答。
   - 测试客户端不定期发 `Hello`（应用会发）：重连后只有 `SyncSession::reset` 让双方交换版本，`reset` 不起作用时测试就失败，而不是被下一次定期 `Hello` 掩盖。
   - 3 个客户端进程随机编辑后收敛，和最后加入的新客户端一致。
-  - 编辑中途杀掉 Hub 进程：客户端发现断线，离线继续编辑；在同一个数据目录和端口重新启动 Hub 后重连（新连接 + `SyncSession::reset`）并收敛。Hub 没来得及写盘的部分由客户端重新上传，任何客户端的修改都不丢。之后客户端全部退出，Hub 的磁盘成了唯一的副本：等日志里的版本包含全部修改后再杀掉 Hub、重新启动，新客户端单独从它拿到完整工程；数据目录里没有残留的临时文件或改名留着排查的日志。
+  - 编辑中途杀掉 Hub 进程：客户端发现断线，离线继续编辑；在同一个数据目录和端口重新启动 Hub 后重连（新连接 + `SyncSession::reset`）并收敛。客户端一直编辑，重连之后再各编辑至少 20 次才叫停（以前每个客户端只排了 400 次编辑，机器很忙时杀掉 Hub 时可能剩不到要求的 20 次离线编辑，要等满 90 秒才失败）。Hub 在同一端口重启：旧 Hub 死后、新 Hub 起来之前，同一个测试程序里并行的其他测试绑定端口 0 时，系统有极小的可能正好分到这个端口，重启就会重试满 60 秒后失败（代码里有注释）。Hub 没来得及写盘的部分由客户端重新上传，任何客户端的修改都不丢。之后客户端全部退出，Hub 的磁盘成了唯一的副本：等日志里的版本包含全部修改后再杀掉 Hub、重新启动，新客户端单独从它拿到完整工程；数据目录里没有残留的临时文件或改名留着排查的日志。
   - 编辑中途杀掉客户端进程，用同一个 `ClientId` 重新启动：一个从它之前保存的状态开始，一个从基础工程开始。从保存的状态开始的那个之前一直离线编辑（它的 Hub 地址不应答），所以保存的修改别处都没有，只能靠重启后上传。两个都追上进度并继续编辑；已经经过 Hub 的修改、保存过的修改都在（保存之后还没发出去的修改随进程一起丢失）。
   - 客户端和 Hub 之间放一个故障代理（测试进程里的线程）：每个连接活 50–500 ms 后被切断，有时切在一帧中间；每段数据在两个方向上随机延迟 0–15 ms。每个客户端都要重连好几次，故障停止后收敛，不丢修改。TCP 连接内部不会丢失、重复、乱序，所以这一层能出现的故障就是断线和延迟；单条消息的丢失、重复、乱序已经在 `crates/bae-sync/tests/convergence.rs`（`SimNet`）里在进程内验证。
-  - 默认的 4 个测试并行共约 2.5 秒（本机 debug；只用 1 个 CPU 时约 7 秒），等待都用轮询加期限，期限按慢的 CI 机器放宽。`--ignored` 的长时间测试 `soak_hub_and_client_kills_with_a_faulty_network`（`BAE_MP_SOAK_SECS`，默认 60 秒）随机杀 Hub、杀客户端、开关故障。
+  - 默认的 5 个测试（不算 `mp_child` 入口）并行共约 2.3 秒（本机 debug，4 个 CPU；只用 1 个 CPU 时约 6 秒），等待都用轮询加期限，期限按慢的 CI 机器放宽。`--ignored` 的长时间测试 `soak_hub_and_client_kills_with_a_faulty_network`（`BAE_MP_SOAK_SECS`，默认 60 秒）随机杀 Hub、杀客户端、开关故障。
 
 ## 4. 共享目录模式（PR B）
 
@@ -178,10 +180,10 @@ sum     := BLAKE3(payload) 的前 8 字节
 - **没读回来的自己的日志不能覆盖**：启动后的第一次扫描可能漏掉自己的日志（列目录时网络出错等，只记在 `last_error` 里）。在下一次轮询读回它之前，会话要写这个文档（追加，或者压缩、接管的快照）时，先把它读回来再写（和启动时一样交给会话、截掉半条记录）；读不了就不写，按写失败处理。所以不会在没读过的自己的日志上新建文件，丢掉里面没保存的修改，或者 4.7 里它代替被删日志保存的别人的操作（`an_own_log_the_first_scan_missed_is_not_replaced`、`an_own_log_the_first_scan_missed_is_read_back_before_writing`）。
 - **写失败之后**：会话分不出一次写是否真的成功（`ThreadedTransport` 的 `send` 只是排队），已经把这些操作算作目录有了，下一条增量从它们之后开始。接着追加就会留下空洞：每条记录的版本覆盖它之前的一切，目录的 `Hello` 报的是并集，谁都不会再补发缺的部分。所以某个文档的日志写失败（追加或压缩）后，传输层不再给它追加任何东西，而是发 `SnapshotRequest`，等会话发来的快照把整个日志重写（和压缩一样）。第一次立即要；重写也失败、或者请求随着会话一起丢了，就再要，间隔从轮询间隔（至少 100 ms，最多 60 秒）起每次翻倍，最长 60 秒（每次 `recv` 都检查，不等下一次轮询目录）：会话每次都要在持有 `Stage` 的线程上导出整个快照，目录断开时不能每次 `pump` 都导出一遍（`a_stalled_log_is_not_snapshotted_on_every_pump`）。会话没来得及回答就断开了（Hub 出错后丢掉存盘连接）也不要紧：日志声称的版本就是它真有的，下一个打开目录的会话会把缺的写进去。在这之前，这期间的修改只在会话的文档里：还有日志落后时，`DirTransport::close()` 返回错误。
 - 启动时主人也像读别人的日志一样读一遍自己的日志（里面可能有还没存进 `sublayers/*.loro` 的修改），并截掉末尾写了一半的记录。文件头都读不出来的日志改名为 `<client-id>.corrupt-<随机>` 留着排查，下次写入时新建。
-- **更新的格式版本的日志不碰**：文件头完整、校验和对、`format` 是本格式，但 `version` 大于本版本的 `LOG_VERSION`（同一个客户端 ID 先用新版本运行过，现在降级了），不是"读不出来"：有了 4.7 以后，自己的日志可能是别人已删日志里那些操作唯一的容器，改名的话这些操作就从目录里"消失"了。所以这样的日志不读、不改名、不重写、不追加，这个文档什么都不写（会话发来的修改照收不误，只是不写进去；`last_error` 说明原因，`close()` 返回错误：这些修改没写进目录，新版本的客户端会写）。不会为它要修复用的快照，也不接管别人的日志到它上面。运行中自己的日志被换成了新版本的（锁不起作用时同 ID 的新版本客户端写的）：照常当作"被换掉"去修复，但重写前看一眼文件头，是新版本的就不重写，之后同样什么都不写（`an_own_log_of_a_newer_format_is_left_alone`、`a_newer_log_that_appears_underneath_us_is_not_replaced`）。
+- **更新的格式版本的日志不碰**：文件头完整、校验和对、`format` 是本格式，但 `version` 大于本版本的 `LOG_VERSION`（同一个客户端 ID 先用新版本运行过，现在降级了），不是"读不出来"：有了 4.7 以后，自己的日志可能是别人已删日志里那些操作唯一的容器，改名的话这些操作就从目录里"消失"了。所以这样的日志不读、不改名、不重写、不追加，这个文档什么都不写（会话发来的修改照收不误，只是不写进去；`last_error` 说明原因，`close()` 返回错误：这些修改没写进目录，新版本的客户端会写）。不会为它要修复用的快照，也不接管别人的日志到它上面。这些文档由 `DirTransport::not_written()` 列出（第一次扫描读到自己的日志之后，或者第一次写这个文档时发现），也在 `Transport::notes()`（2.6）里：应用用 `Connection::link_notes()` 显示（7.3），它们的修改算作没同步（状态的 `unsynced`、`Closing::unsynced`）；Hub 加载工程后打一条 warn（工程 ID 和这些文档），`/v1/projects` 的 `not_saved` 也列出它们（10）。Hub 选择警告而不是拒绝打开工程：拒绝的话其他文档也都不能同步了；这些文档的修改照常在客户端之间转发，客户端各自留着，换回新版本的 Hub 后重连时补写进去。以前会话发送前就把这些修改算作送达，`unsynced()` 要等目录的下一个 `Hello` 才重新列出它们，Hub 也只在卸载工程时才打一条 error。运行中自己的日志被换成了新版本的（锁不起作用时同 ID 的新版本客户端写的）：照常当作"被换掉"去修复，但重写前看一眼文件头，是新版本的就不重写，之后同样什么都不写（`an_own_log_of_a_newer_format_is_left_alone`、`a_newer_log_that_appears_underneath_us_is_not_replaced`）。
 - 启动时拿到锁之后，删除自己以前留下的临时文件 `updates/**/<client-id>.tmp-*` 和 `presence/<client-id>.tmp-*`：进程在写完临时文件、改名之前被杀（压缩、在线状态心跳、4.7 测服务器时钟的探测文件）就会留下一个；7.5 的写权限探测文件删不掉时也留在这里（`DirTransport::probe_writable` 的文件名和这里删的一致）。正在探测的同 ID 进程（想以这个 ID 加入，拿不到锁）的探测文件被删了也不要紧：它只建、删这个文件。别人的清理（4.7，默认关闭）要等它超过 `inactive_after`（推荐 3 天）才删，而且要有客户端打开了清理，在那之前每次在这个时候崩溃就多一个。文件系统不支持锁时不删（可能有同一个 ID 的会话正在写）。删掉的也算进 `DirStats::stale_files_removed`。
 - **压缩**：日志超过阈值（默认 `max(1 MiB, 上次压缩结果 × 4)`）时，传输层向会话发 `SnapshotRequest`，拿到快照后写一个新文件（新 `generation`，文件头 + 一条 `Snapshot`），再改名覆盖旧日志。每个客户端只压缩自己的日志，所以多个客户端同时压缩不会互相破坏；目录总大小约为"客户端数 × 快照大小"，不随编辑次数增长。请求发出后一直没有快照来（会话出错或断开时请求丢了），日志比请求时长了一倍就再请求一次：丢一次请求不会让这个日志在整个会话里都不再压缩（`a_lost_compaction_request_is_asked_again_once_the_log_doubled`）。
-- **压缩不能丢东西**：自己的日志可能是某些操作唯一的存放处（没保存的修改；或者 4.7 里因为它包含别人的日志、那个日志已经被删了）。传输层记着当前日志里所有记录版本的并集 `vmax`（包括启动时读回的上一次会话的记录），只有快照的版本包含 `vmax`、并且日志里没有读不懂的记录（新版本的消息类型，`vmax` 不一定包含它们的操作）时才用它覆盖日志（`own_records_this_build_cannot_read_are_not_compacted_away`）；否则（会话还没导入这些记录，比如刚启动、文档还是已保存的工程）把快照当普通记录追加在后面，什么都不丢，下一次压缩等日志再长到阈值（`DirStats::snapshots_appended`）。会话那边也只在导入本轮数据之后才回答快照请求（2.4），所以正常情况下快照总是包含整个日志。压缩写失败时清掉"已请求快照"标记，日志再长时会重新请求。
+- **压缩不能丢东西**：自己的日志可能是某些操作唯一的存放处（没保存的修改；或者 4.7 里因为它包含别人的日志、那个日志已经被删了）。传输层记着当前日志里所有记录版本的并集 `vmax`（包括启动时读回的上一次会话的记录），只有快照的版本包含 `vmax`、并且日志里没有读不懂的记录（新版本的消息类型，`vmax` 不一定包含它们的操作）时才用它覆盖日志（`own_records_this_build_cannot_read_are_not_compacted_away`）；否则（会话还没导入这些记录，比如刚启动、文档还是已保存的工程）把快照当普通记录追加在后面，什么都不丢，下一次压缩等日志再长到阈值（`DirStats::snapshots_appended`）。会话那边也只在导入本轮数据之后才回答快照请求（2.4），所以正常情况下快照总是包含整个日志。压缩写失败时清掉"已请求快照"标记，日志再长时会重新请求。**含读不懂的记录的自己的日志永远不压缩**：每次压缩都只能追加，追加之后的长度就是新的"上次压缩结果"，所以日志每长到上次的 `compact_ratio` 倍（默认 4 倍）就再追加一整份快照，日志和其中的快照份数一直增长（快照总量不超过日志的一个固定比例，不会失控）。只在降级之后出现：同一个 ClientId 先用新版本写过新的消息类型，现在用旧版本打开；换回新版本、或者换一个 ClientId 就好了。日志本身读不懂（文件头是更新的格式版本）的情况见上面"更新的格式版本的日志不碰"一条：那种日志什么都不写。
 
 ### 4.4 读
 
@@ -234,9 +236,9 @@ sum     := BLAKE3(payload) 的前 8 字节
 
 **为什么几个客户端同时清理也不会丢数据**：把每个被删的日志连到删它时用的容器上，操作沿着这条链往上走：ops(L) ⊆ vmax(L) ⊆ base(M) ⊆ ops(M) ⊆ vmax(M) ⊆ base(N) ⊆ …。链不会成环：成环要求环上所有日志的版本都相等、每个都是前一个的容器，第 4 条就要求 X1 < X2 < … < X1。所以链的尽头总是一个留下来的日志。也就是说，排序只在"完全相同"这一种情况下需要：版本不同时第 3 条本来就只允许删小的那个（两个都删要求 vmax(L) ⊆ base(M) ⊆ vmax(M) ⊆ base(L) ⊆ vmax(L)）；不以快照开头的日志永远当不了容器，所以版本相同也可以删。被删的日志都已经好几天没动，同时运行的清理者看到的是同样的内容；还在写的容器只会变大：主人只往里追加，只用包含整个日志的快照覆盖它（4.3"压缩不能丢东西"）；唯一的另一种重写是日志不见了或被换掉之后的修复，那时它已经不是原来那个容器了。
 
-- **接管**（`DirConfig::absorb_departed`，默认开）：离开的客户端的日志没有任何日志包含时（比如大家的日志都还没压缩过），向自己的会话要一份这个文档的快照（`SnapshotRequest`），自己的日志压缩成这份快照后就成了容器，下一轮就能删。每轮最多接管 `DirConfig::absorb_per_pass` 个文档（默认 1）：会话在同一次 `pump` 里回答所有快照请求，每个都要在持有 `Stage` 的线程上导出整个快照，一轮清理就给几十个工程层要快照的话，界面会卡住；其余的文档在之后几轮接管（`departed_logs_are_taken_over_one_document_per_pass`）。一个文档要过之后，目录没有变化就不再要（会话缺东西、或者会话没有这个文档根本不回答，都不会每轮重复）；不等回答，也不占用压缩用的"已请求快照"标记，所以没有回答也不会卡住任何东西。自己的日志已经包含它、只是第 4 条不让删时也不要（快照还是一样的，等有人再编辑这个文档自然就能删）。刚启动时第一轮清理就可能请求快照，这时会话可能还没导入自己日志里读回的记录：会话导入之后才回答（2.4），而且快照不包含整个日志时只追加、不覆盖（4.3），所以接管不会让自己的日志变小。
+- **接管**（`DirConfig::absorb_departed`，默认开）：离开的客户端的日志没有任何日志包含时（比如大家的日志都还没压缩过），向自己的会话要一份这个文档的快照（`SnapshotRequest`），自己的日志压缩成这份快照后就成了容器，下一轮就能删。每轮最多接管 `DirConfig::absorb_per_pass` 个文档（默认 1）：每个快照都要在持有 `Stage` 的线程上导出整个文档，一轮清理就给几十个工程层要快照的话，会话每次 `pump` 也只回答 `max_snapshots_per_pump` 个（2.4），但会一直占着会话的快照队列；其余的文档在之后几轮接管（`departed_logs_are_taken_over_one_document_per_pass`）。一个文档要过之后，目录没有变化就不再要（会话缺东西、或者会话没有这个文档根本不回答，都不会每轮重复）；不等回答，也不占用压缩用的"已请求快照"标记，所以没有回答也不会卡住任何东西。自己的日志已经包含它、只是第 4 条不让删时也不要（快照还是一样的，等有人再编辑这个文档自然就能删）。刚启动时第一轮清理就可能请求快照，这时会话可能还没导入自己日志里读回的记录：会话导入之后才回答（2.4），而且快照不包含整个日志时只追加、不覆盖（4.3），所以接管不会让自己的日志变小。
 - **读多少**：每个日志的摘要（`generation`、读到的位置、`base`、`vmax`、是否完整）按 `(长度, 修改时间)` 缓存；变了也只读文件头和新追加的部分（`generation` 变了或文件变短了才从头读），和轮询一样。一次最多读 8 MiB（比这大的一条记录整条读），没读完的下次接着读（`summaries_are_read_a_chunk_at_a_time`）。读到的这一块在一条坏记录（校验和不对、长度不对：比如 NAS 崩溃后的全零块）处停下、后面还有数据，或者文件头用不了（坏的、别的文档的、更新的格式版本的）时，摘要就到此为止、算不完整，和一次读完整个日志的结果一样：下次从同一个地方读还是停在那里，接着读的话这一轮永远做不完，时间上限为无限时 `poll` 都不返回（`a_chunked_summary_ends_at_a_corrupt_record_or_header`、`a_corrupt_departed_log_does_not_stall_the_cleanup`）。一个文档里先读主人已经离开的日志，没有一个完整的就不读其他日志；容器的删除前检查也只读文件头和新追加的部分。所以一个删不掉的日志（末尾有半条记录、没有容器）不会让每一轮都把活跃客户端的日志整个重读一遍；同一个容器包含很多离开的日志时也不会为每个都整个重读。
-- **每次轮询的时间上限**（`DirConfig::cleanup_budget`，默认 50 ms）：清理在 `recv` 里的轮询中同步执行（在传输层自己的线程上，应用和 Hub 里是 `ThreadedTransport` 的后台线程），这期间这个传输既不读也不写，Hub 的写盘也跟着推迟。第一轮清理要把离开的客户端写过的每个文档的日志从头读一遍，每条记录还要解析一次 Loro 元数据，慢的 SMB 上会很久。所以一轮清理可以分几次轮询做完：开头列一次目录（删过期临时文件、算每个客户端多久没动静、找出有离开的客户端日志的文档），然后一个文档一个文档地做，读每个日志（每 8 MiB）之前看一眼时间，超过上限就停下，下一次轮询从停下的地方接着做；读过的部分都在摘要缓存里，不会重读（`a_pass_over_many_documents_is_split`：时间上限为 0 时每次轮询只读一个日志或检查一个容器，每个日志只读一次）。每次轮询至少读一个日志，所以一轮总能做完。没做完的一轮还用开头列目录时的结果和"现在"的时间：只会让文件显得更新；删除前照样重新检查日志本身、主人的心跳文件和锁、容器，所以只是把"主人在检查之后又回来"的窗口从一次轮询拉长到几次，那些检查照样兜住（见下一条）。锁文件在一轮的最后处理。
+- **每次轮询的时间上限**（`DirConfig::cleanup_budget`，默认 50 ms）：清理在 `recv` 里的轮询中同步执行（在传输层自己的线程上，应用和 Hub 里是 `ThreadedTransport` 的后台线程），这期间这个传输既不读也不写，Hub 的写盘也跟着推迟。第一轮清理要把离开的客户端写过的每个文档的日志从头读一遍，每条记录还要解析一次 Loro 元数据，慢的 SMB 上会很久。所以一轮清理可以分几次轮询做完：开头列一次目录（删过期临时文件、算每个客户端多久没动静、找出有离开的客户端日志的文档），然后一个文档一个文档地做，读每个日志（每 8 MiB）之前看一眼时间，超过上限就停下，下一次轮询从停下的地方接着做；读过的部分都在摘要缓存里，不会重读（`a_pass_over_many_documents_is_split`：时间上限为 0 时每次轮询只读一个日志或检查一个容器，每个日志只读一次）。每次轮询至少读一个日志，所以一轮总能做完。**这不是硬上限**：只有读日志计时，而且每次做清理的轮询先读完至少一块（最多 8 MiB，比这大的一条记录整条读）才看时间；一轮开头的列目录（`updates/`、`presence/`）、每个文件的 `stat`、删过期临时文件、写服务器时钟的探测文件，和一轮最后处理离开的客户端的锁文件都不计时。这些都在传输层自己的线程上（应用和 Hub 里是 `ThreadedTransport` 的后台线程），不卡界面，但慢的 SMB 上一次轮询仍可能停一两秒。没做完的一轮还用开头列目录时的结果和"现在"的时间：只会让文件显得更新；删除前照样重新检查日志本身、主人的心跳文件和锁、容器，所以只是把"主人在检查之后又回来"的窗口从一次轮询拉长到几次，那些检查照样兜住（见下一条）。锁文件在一轮的最后处理。
 - **误删正在运行的客户端**（文件锁不起作用，又好几天没写日志、没有心跳）：它下一次追加发现文件不见了，按 4.3 的修复要一份完整快照重写日志。"检查长度"和"写入"之间被删的情况（POSIX 上数据写进了一个已经没有名字的文件，谁也读不到），追加后的长度检查也能马上发现。剩下的窗口是：主人的打开、写入、关闭、检查全部落在清理者"用新句柄最后看一眼"到"删除"之间（几次往返），而且下一次追加还会修复；只有"这是退出前最后一次追加、之后也不保存"才可能丢这一次修改，可以接受。
 - **其他残留文件**：`updates/` 和 `presence/` 里超过 `inactive_after`（同样按服务器时钟）的 `<client-id>.tmp-*`（写到一半崩溃留下的，自己的也算）直接删除；主人下次启动时不论新旧先删掉自己的（4.3）。已经离开、没有任何日志的客户端的 `updates/<client-id>.lock` 只在拿住这把锁时删除（拿不到、或文件系统不支持锁就不删；正在启动的同 ID 会话拿到锁后发现文件不见了，会重新建一个。清理者删它时自己还开着它：Windows 和它提供的 SMB 共享上，这个名字在清理者关掉句柄之前处于"等待删除"状态，打开会被拒绝访问，`open` 这时也像锁被占用一样重试，不直接报错）。`.corrupt-*` 留给人排查，不删。空的文档目录不删（删了会和正在新建日志的客户端冲突）。
 - 文件系统错误（没有权限、Windows/SMB 的共享冲突等）只跳过这个文件，记在 `last_error` 里（文件刚好不见了不算错误），传输照常工作。
@@ -312,7 +314,7 @@ sum     := BLAKE3(payload) 的前 8 字节
   2. **重建别名**：撤销删除（`RestorePrim`）和回滚重建 Prim 时 TreeID 会变，这条让它们仍然显示为修改而不是删除加新增。只考虑只在新版本里的节点 n（父节点是 p，p 在旧版本里的对应节点）和旧版本里 p 下只在旧版本里、同类型的子节点，而且两边必须互为唯一的候选，才视为同一个：
      - a. **按冲突后缀**：n 的原始名等于旧节点的原始名加上旧节点自己的 `_<peer>_<counter>`（倒着比较时反过来）。bae-model 撤销删除时用的是镜像名，所以一个显示为 `<名字>_<peer>_<counter>` 的 Prim 删除再撤销后，新节点的名字就是这个字面值；回滚在名字被占用时也这样命名（5.4）。
      - b. 否则按同原始名。
-     从上往下逐层匹配，a 先于 b（a 配上的旧节点不再参与 b），所以重建的整棵子树都能对上，包括里面同名的兄弟。候选不唯一时不猜：例如同一父节点下两个同名 Prim 都被删掉、又有人手动新建了两个同名的，四个都分别报告删除和新增；类型不同的同名新建也报告删除加新增。
+     从上往下逐层匹配，a 先于 b（a 配上的旧节点不再参与 b），所以重建的整棵子树都能对上，包括里面同名的兄弟。b 也会把"删掉后又手动新建的同名、同类型 Prim"当成原来那个：例如删掉图层 `title`，之后有人手动新建一个也叫 `title` 的图层（同一个父节点下没有别的同名候选），差异报告为 `Modified`（列出不同的属性），不是 `Removed` 加 `Added`；回滚到删除之前的版本时，得到的内容一样（属性设回、子节点恢复），只是不删新建的那个节点，而是在它上面设回（`a_manual_re_creation_with_the_same_name_and_type_is_a_modification`）。候选不唯一时不猜：例如同一父节点下两个同名 Prim 都被删掉、又有人手动新建了两个同名的，四个都分别报告删除和新增；类型不同的同名新建也报告删除加新增。
 - 对应上的 Prim：父节点（按对应关系）或原始名不同时报告 `Moved { from }`，`from` 取旧版本的路径，`path` 取新版本的，同时列出字段和属性的不同；否则只在字段或属性不同时报告 `Modified`。只因祖先移动或改名而路径变了的、只差冲突后缀的，不算移动。
 - 没对应上的：新版本里的报告 `Added`，旧版本里的报告 `Removed`。
 - 显示的路径分别取自各自版本的镜像。当前版本用本客户端自己的镜像，所以路径可能和别的客户端显示的不同，但列出的是同样的 Prim 和同样的变化。
@@ -334,14 +336,15 @@ sum     := BLAKE3(payload) 的前 8 字节
 - 做法：按节点身份（同 5.3，包括重建别名）决定删除、恢复和设字段：
   - 当前有、那个版本里没有对应节点的 Prim 删除（只删最上层，子树随之删除）。
   - 那个版本里有、现在没有（或者随祖先一起被删掉）的 Prim 连同整个子树恢复到原来的位置：父节点按 TreeID 找，放在它当前的路径下，兄弟序号用那个版本的。按那个版本的树序恢复（父节点在前，兄弟按序号），所以一起恢复的兄弟顺序不乱。
-  - 只在 `Prim` 范围里：父节点已经不在、又不在范围里（不恢复）时，放到现在占着父节点旧路径的那个 Prim 下面；那里也没有 Prim 就报错 `PrimNotFound`（路径是父节点的旧路径），整个回滚不生效。
+  - 只在 `Prim` 范围里：父节点已经不在、又不在范围里（不恢复）时，放到现在占着父节点旧路径的那个 Prim 下面；那里也没有 Prim 就报错 `SyncError::RevertParentGone { sublayer, path, revert }`（"cannot restore <path> …: its parent no longer exists; revert <revert> first"），`revert` 是旧路径上现在已经没有 Prim 的最上层祖先，也就是要先回滚的那个（例如回滚 `/comps/A/layers/x` 而 `/comps/A` 已删除时是 `/comps/A`）；在规划时就发现，整个回滚不生效。以前报的是 `PrimNotFound`（父节点的旧路径），用户看不出要先回滚哪一级（`reverting_one_prim_whose_ancestors_are_gone_names_what_to_revert_first`）。命令 `version.revert` 的错误文字就是这一句。
   - 不丢也不重复：随祖先一起被删掉、在那个版本里存在的 Prim，即使不在范围里也恢复到原来的位置；随祖先的子树一起恢复的 Prim 如果现在在别处（后来移出去了），那里的也删掉。
   - 移动或改名过的 Prim（对应上了，但父节点或原始名不同）在当前位置删除，再在原来的位置恢复，结果和以前按路径做的一样。
+  - **按范围回滚会连带删掉范围外的新子节点**：一个 Prim 在那个版本之后被移出范围（例如从 `/A/p` 移到 `/C/p`），按 `Prim(/A)` 回滚时它在 `/C/p` 被删掉、再在 `/A/p` 恢复，它现在的整棵子树随之删除；其中那个版本之后才新建、现在位于 `/C/p` 下的子 Prim（不在 `/A` 的范围里）也被删掉，而且不会恢复（那个版本里没有它）。回滚整个工程时这正是那个版本的样子；按范围回滚时，`/C` 下的内容也被动到，用户可能想不到。回滚可以撤销，撤销后都回来。没有改成把这些子节点留在原处：要先把它们移出被删的 Prim，可移到哪里都不是它们原来的位置，所以只在 `version.revert` 的说明和这里写明。
   - 两边都有的 Prim 把类型、specifier、引用和不同的属性意见设回去（`SetAttr`，那时没有的属性清除意见）。
 - 每一步先按 TreeID 记下（`RevertPlan`），应用前才从当前镜像查出路径（`node_path`），再变成普通的 `Op`。
 - 恢复用的名字：原始名。如果同一父节点下留下来的兄弟已经有这个原始名（例如协作者并发新建的同名 Prim），改用 `<名字>_<peer>_<counter>`，后缀是被恢复的那个旧节点自己的 TreeID，也就是镜像重建时它会显示的名字；留下来的那个不动。恢复的子树里的名字也用原始名，同级重名时按兄弟顺序，第一个用原始名，其余的同样加自己旧节点的后缀，和重建后的镜像一致。只比较原始名、后缀只取旧节点的 ID，所以不管哪个客户端执行、镜像有没有重建过，结果都一样。这个名字让新节点按重建别名 a（5.3）对上旧节点：回滚之后和那个版本的差异为空，再回滚一次什么都不改，协作者在恢复出来的 Prim 上的修改也不会被下一次回滚删掉。（字面上已经被占用的极少情况再加 `_2`、`_3`……，这时就对不上了。）
 - 不恢复的：两边都存在的兄弟 Prim 之间的顺序；已经从层叠里删掉的工程层。那个版本里还不存在的工程层会被清空（工程层本身保留，层叠变化不可撤销）。
-- 验证：整个工程回到 v1 后内容和 v1 的只读视图一致（包括子 Prim 顺序），v1 到当前的差异为空，回滚的修改都记在执行者名下，旧的版本向量仍被包含（历史没改写）；一次撤销恢复 v2 的内容，另一个作者的撤销栈不变；只回滚一个 Prim、只回滚一个工程层。按节点身份（`tests/identity.rs`）：回到删除之前，恢复的是被删的那个 Prim（名字带它自己的后缀），协作者的同名 Prim 不动，之后差异为空、再回滚什么都不改；镜像过时的客户端和另一个客户端执行回滚，交换后结果完全相同；装着一对同名 Prim 的文件夹被删后回滚，两个子 Prim 的名字和重建的镜像一致，两个客户端相同；一起删掉的兄弟恢复后顺序不变；随机新建、改名、移动、删除、撤销（名字故意冲突，顶层和文件夹里都有）后两个客户端各自回滚，内容相同、原有的每个 Prim 按节点都相同、和那个版本的差异为空、再回滚一次什么都不改；移动、改名、交换名字后回滚，内容和子顺序回到原样，差异为空。`Prim` 范围：改名后用新路径或旧路径回滚都恢复成原来的一个；祖先改名后回滚子 Prim 能恢复被删的孙 Prim；本客户端在该路径上显示的是协作者的同名 Prim 时只回滚它；移进移出范围的 Prim 不丢不重复；父节点被同名的新 Prim 替代时放到新的下面；父节点已经没有时报 `PrimNotFound`。
+- 验证：整个工程回到 v1 后内容和 v1 的只读视图一致（包括子 Prim 顺序），v1 到当前的差异为空，回滚的修改都记在执行者名下，旧的版本向量仍被包含（历史没改写）；一次撤销恢复 v2 的内容，另一个作者的撤销栈不变；只回滚一个 Prim、只回滚一个工程层。按节点身份（`tests/identity.rs`）：回到删除之前，恢复的是被删的那个 Prim（名字带它自己的后缀），协作者的同名 Prim 不动，之后差异为空、再回滚什么都不改；镜像过时的客户端和另一个客户端执行回滚，交换后结果完全相同；装着一对同名 Prim 的文件夹被删后回滚，两个子 Prim 的名字和重建的镜像一致，两个客户端相同；一起删掉的兄弟恢复后顺序不变；随机新建、改名、移动、删除、撤销（名字故意冲突，顶层和文件夹里都有）后两个客户端各自回滚，内容相同、原有的每个 Prim 按节点都相同、和那个版本的差异为空、再回滚一次什么都不改；移动、改名、交换名字后回滚，内容和子顺序回到原样，差异为空。`Prim` 范围：改名后用新路径或旧路径回滚都恢复成原来的一个；祖先改名后回滚子 Prim 能恢复被删的孙 Prim；本客户端在该路径上显示的是协作者的同名 Prim 时只回滚它；移进移出范围的 Prim 不丢不重复；父节点被同名的新 Prim 替代时放到新的下面；父节点已经没有时报 `RevertParentGone`，指出要先回滚的最上层祖先（不只是父节点），什么都不改，回滚那个祖先之后恢复；删掉后又手动新建的同名、同类型 Prim 在差异里是修改，回滚时在新节点上设回（`a_manual_re_creation_with_the_same_name_and_type_is_a_modification`）。
 
 - **命令**：`bae_sync::register_commands(&mut registry)` 注册 `version.revert`，参数 `version`（`ProjectVersion::to_json()` 的形状：工程层 → (Loro peer ID 十进制字符串 → 操作数)）、可选 `sublayer` 或 `prim`（两个都给是参数错误），输出 `{edits}`（实际应用的操作数）。Agent、脚本、菜单都走它；命名版本本身是元数据（`History`），由 17 的工具查到 `version` 后调用这个命令（见 17 任务书的请求）。
 
@@ -434,7 +437,7 @@ sum     := BLAKE3(payload) 的前 8 字节
 
 ### 6.4 冲突提示与离线合并汇总（`ConflictTracker`，`conflicts.rs`）
 
-只观察、只报告：不改工程数据，不进任何撤销栈。在持有 Stage 的线程上调用，代价有上限（见下）。
+只观察、只报告：不改工程数据，不进任何撤销栈。在持有 Stage 的线程上调用，在线提示的代价有上限（见下）；离线合并汇总例外，要导出、导入旧版本的快照，大工程不要在界面线程上算（见"离线：合并汇总"的代价一条）。
 
 **元素**：CRDT 各自按"后写者胜"合并的最小单位：属性的静态值、表达式、某个时间上的一个关键帧（工程层存储里各是一个 map 键，见 bae-model `Sublayer` 的存储布局）。两个人改同一属性的不同关键帧，或者一个改值、一个改表达式，不会互相覆盖，不报告。
 
@@ -444,7 +447,7 @@ sum     := BLAKE3(payload) 的前 8 字节
 - 应用把每个本地事件（`local` / `undo` / `redo`）按顺序交给 `observe(stage, event)`；每次 `SyncSession::pump` 之后调用 `check(stage)`（远端事件也可以交给 `observe`，效果相同）。
   - 本地事件不必在下一次导入之前交给 `observe`（比如每帧结束时统一交）：`observe` 时的时钟当作修改的时间，所以要在同一帧里交；修改之后、`observe` 之前导入的别人的操作照样会和它比较。
 - 本地事件：只读这次提交自己的 Loro 操作，按 `(工程层, TreeID, 属性, 元素)` 记下我们设的值、本地时钟时间、我们的操作 ID 和这个操作当时知道什么（它所在 Loro change 的依赖换成的版本向量，不是 `observe` 时的版本：Loro 不会把导入之后的提交并进导入之前的 change）。
-  - 自动回滚失败事务的提交（标签 `rollback: …`）不算我们的修改。
+  - 自动回滚失败事务的提交（标签 `rollback: …`）不算我们的修改。靠标签前缀识别，存储布局的名字（`prims`、`attrs`、`value`、`expr`、`keys`）也是从 bae-model 的文档抄到 `ops.rs` 里的：bae-model 改了不会编译失败，只会漏报。已在 02 任务书请求公开布局常量（或解析辅助函数）和明确的回滚标记，另外请求导入结果带上"有挂起的操作"。
   - 我们删除的 Prim（或它的祖先）上记着的修改随即忘掉：别人同时也删了它不算冲突。
   - 最多记 `max_recent` 个（默认 1024，严格上限，超过时丢掉最旧的四分之一），超过窗口 `window`（默认 10 秒）的丢掉。
   - 一次超过 `max_ops_per_edit`（默认 2048）个操作的提交（粘贴、导入）不逐个记：它们主要是新建的 Prim，别人不可能改过。
@@ -465,13 +468,16 @@ sum     := BLAKE3(payload) 的前 8 字节
 
 **离线：合并汇总**（`MergeSummary`）
 
-- 连接断开时（传输出错、Hub 不可达、共享目录不可达，或者用户主动离线）调用 `connection_lost(stage)`：记下当前的 `ProjectVersion`。再次调用保留第一次的。
-- 重连：`SyncSession::reset()`，然后照常 `pump`。`is_caught_up(docs)`（2.4）第一次为真时调用 `caught_up(stage)`，得到汇总。
+- 连接断开时（传输出错、Hub 不可达、共享目录不可达，或者用户主动离线）调用 `connection_lost(stage)`：记下当前的 `ProjectVersion`。再次调用保留第一次的（汇总照样从第一次断开算），但 `catch_up_timeout` 的计时从这一次重新开始（见下面"补齐一直完不成"）。
+- 重连：`SyncSession::reset()`，然后照常 `pump`。`is_caught_up(docs)`（2.4）第一次为真时调用 `caught_up(stage)`，得到 `CaughtUp { notices, summary }`：`caught_up` 先对补齐进来的内容做一次 `check`（断开之前的修改和同时到来的远端操作比较，`notices` 是这次的在线提示），再算汇总。以前要求应用先 `check` 再 `caught_up`，顺序反了的话汇总会把补齐进来的远端操作直接标成"已比较"，断开之前没送出去的修改就漏报冲突（`the_catch_up_checks_what_arrived_before_summarizing`）；现在顺序由 `caught_up` 自己保证，之前已经 `check` 过也没关系（不会重复报告）。出错时离线标记保留，这次检查的提示不丢，下一次 `check`（或 `caught_up`）返回；应用不要每帧重试。
   - Hub：它的 `Hello` 列出它拥有的全部内容。
   - 共享目录：传输层收到会话的 `Hello` 时立刻重新读一遍目录，读到的记录排在它回的 `Hello` 前面（4.5），所以补齐要几次 pump 都没关系（每次最多 `max_messages_per_pump` 条），`is_caught_up` 在目录那一刻的内容全部导入之后才为真。之后才写进目录的修改按在线提示处理。
-  - `caught_up` 要在补齐那次 pump 之后的 `check` 之后调用（和平常一样，每次 pump 之后都 `check`）。
-  - 用 `Connection`（第 7 节）时，重连和 `reset` 由它做：`status()` 离开 `Online`（`status_changed`）时调用 `connection_lost`；之后 `is_online()` 为真、并且 `session().is_caught_up(docs)` 第一次为真时（同样在那次 pump 之后的 `check` 之后）调用 `caught_up`。要先看 `is_online()`：链路断开之后、下一次 `reset` 之前，会话还留着旧链路上对方确认过的版本（`forget_unconfirmed`，2.4），`is_caught_up` 按它回答，离线时也可能为真；`Connection` 接上新链路时 `reset`，对方在新链路上说了 `Hello` 才算 `Online`。只读打开的共享目录能写之后重连（7.5），也是这样一次断开和补齐。
+  - 补齐那次 pump 之后不必先 `check`（`caught_up` 自己做）；平常每次 pump 之后照样 `check`。
+  - 用 `Connection`（第 7 节）时，重连和 `reset` 由它做：`status()` 离开 `Online`（`status_changed`）时调用 `connection_lost`；之后 `is_online()` 为真、并且 `session().is_caught_up(docs)` 第一次为真时调用 `caught_up`。要先看 `is_online()`：链路断开之后、下一次 `reset` 之前，会话还留着旧链路上对方确认过的版本（`forget_unconfirmed`，2.4），`is_caught_up` 按它回答，离线时也可能为真；`Connection` 接上新链路时 `reset`，对方在新链路上说了 `Hello` 才算 `Online`。只读打开的共享目录能写之后重连（7.5），也是这样一次断开和补齐。
 - 等待重连期间，断开之后做的修改不出在线提示（都在汇总里，补齐过程中做的也算）。
+- **补齐一直完不成**：`is_caught_up` 要求本地版本包含对方列出的全部版本。对方列出的记录有一条这里导入失败，或者 Loro 因为缺依赖把操作挂起，它就一直为假，`caught_up` 不会被调用，离线标记一直在，之后的修改全都不出在线提示。两种兜底：
+  - `cancel_offline()`：放弃这次汇总，去掉离线标记，之后的修改照常出在线提示；标记期间做的修改不再和那段时间到来的远端操作比较（它们本来留给汇总）。返回是否有等待中的重连。应用可以在 `Connection` 已经在线一段时间（比如一分钟）还没补齐时调用。
+  - `ConflictConfig::catch_up_timeout`（默认 `None`，不超时）：从补齐开始算，也就是最近一次 `connection_lost` 之后，第一次发现别人超出那一刻版本的操作到来的那次检查（这些操作只能从新的链路来）；之后超过这个时间还没有 `caught_up`，标记就像 `cancel_offline` 一样去掉，这次重连没有汇总。不从断开时算：离线几个小时之后重连照样有汇总，离线时每帧 `check` 也不会开始计时。补齐到一半链路又断了（Wi-Fi 时断时续）：应用再次调用 `connection_lost`，计时作废，已经补进来的操作不算，下一条链路补齐时重新开始，所以之后再离线多久重连都照样有汇总。离线时加进层栈的工程层（带着别人历史的层文件）不算别人的操作到来：标记之后才出现的工程层从第一次看到它的检查算起。别人的操作一条都没到（全部导入失败）时不开始计时，要靠 `cancel_offline`（`the_catch_up_timeout_starts_when_the_catch_up_begins`、`an_interrupted_catch_up_restarts_the_timeout`、`a_layer_added_offline_does_not_start_the_catch_up_timeout`、`cancel_offline_resumes_online_notices`）。
 - 断开之前做的照常提示。应用发现断开往往晚于连接真正断掉（发送失败要到之后的接收才报出来；共享目录还有 `min_send_interval` 攒着没写的），这期间的修改可能根本没送出去，它们在 `since` 里，不是离线修改。所以等待重连期间，断开之前的修改按 `connection_lost` 那一刻的"年龄"算是否在窗口内，补齐时导入的别人的操作照样和它们比较；但只比较不知道它们的操作（同时修改，或者因为没送到而不知道）：别人看到之后才改的，什么时候改的这里无从知道，不提示（会出现在 `merged` 里）。`caught_up` 之后按平常的时钟算，已经汇总或比较过的远端操作不会再提示一次。
 - 也可以直接调用 `merge_summary(stage, since)`。只读版本向量和历史，与传输方式无关：
   - "我们的"：本 Stage 自己的 Loro peer 在 `since` 之后的操作（本地编辑、撤销、重做，这个客户端上的任何作者，所以 Agent 的修改也算）；其余都是别人的。工程重新打开后 peer 会变，所以 `since` 必须来自同一个 Stage。
@@ -480,7 +486,7 @@ sum     := BLAKE3(payload) 的前 8 字节
   - `prims`：我们新建（只列最上层）或删除的 Prim 的结果：`Added`；`AddedButRemoved`（父节点被别人删了）；`Removed`；`RemovedButChanged`（别人同期改过它或它下面的东西，那些修改随之看不到了）；`RemovalUndone`（别人同时的移动按 Loro 的顺序胜出，它回来了）。`by` 是相关的其他作者。我们新建的 Prim 上的属性修改不另外列。
   - `merged`：别人改了什么，按 Prim：`history::diff`（5.3）从"合并前我们拥有的版本"（`since` 加上我们在别人的操作到来之前做的操作）到"它加上别人所有的操作"，所以只有别人的修改，包括他们胜过我们的地方。补齐分几次到来、中间我们又改了东西时也一样：那之后我们的操作依赖已经到来的别人的操作，放进"合并前"的版本就会把那批别人的修改一起带进去（在 `merged` 里就看不到了），所以从第一个依赖别人新操作的 change 起（沿我们的操作单调，二分查找）不算进"合并前"；它们仍按离线修改列在 `kept` / `overridden` 里。（别人若在我们补齐的过程中看到并依赖了这些操作，它们会随别人的操作出现在 `merged` 里。）
   - `conflicts()`：没有按我们的意思保留下来的个数（`overridden` 加上冲突类的 `prims`）。
-  - 代价和一次 `history::diff` 相当（要用到那个版本的只读快照），每次重连调用一次，不要每帧调用。
+  - **代价**：对每个从 `since` 起有变化的工程层，最多 3 个旧版本的只读快照（被删 Prim 的路径用到时才建：每个都是一次 `ExportMode::SnapshotAt` 导出加导入、建一次镜像），再加 `history::diff` 算 `merged` 用的 2 个。每次重连调用一次，不要每帧调用。应用里 Stage 在界面线程上，大工程重连时会明显卡顿，所以不要在界面线程上算：`caught_up_detached(stage)` 在调用线程上只做检查（返回 `notices`）、去掉离线标记，再用 `Stage::snapshot_reader` 钉住当时的工程（只复制句柄，不导出），返回 `DetachedMerge`；把它交给后台线程调用 `summarize()`，在那里复制工程、算汇总，结果和在原 Stage 上算的一样（`the_summary_can_be_computed_on_another_thread`）。副本的镜像是从头建的：并发新建同名 Prim 的少数情况下，路径可能和本客户端界面上显示的不同（5.3），Prim、节点和变化都一样。`summarize` 出错时离线标记不会回来。
 - **已删除的 Prim 上的操作**：Loro 给不出已删除节点里的容器的路径（`get_path_to_container` 返回 `None`），所以这里按容器 ID 的结构解析：可合并 map 的 ID 里有父 map 和键（`ContainerID::parse_mergeable`），一层层往上到树节点的元数据 map（`TreeID::associated_meta_container`）。`history::diff` 的作者统计（5.3）保持原来的做法，输出不变；因此两个版本之间改过、现在已经删掉的 Prim，差异里只有树操作的作者（要不要也改成按结构解析，待定）。
 
 **验证**（`crates/bae-sync/tests/conflicts.rs`，全部用显式时间，不依赖机器快慢；谁胜出由 Loro 的顺序决定，测试让一方先多做几次无关修改，Lamport 更大，结果确定）：
@@ -493,6 +499,8 @@ sum     := BLAKE3(payload) 的前 8 字节
 - 代价：记着 1000 个修改、历史里有 40 多个 peer 时，什么都没变的检查 200 次都停在 frontiers 比较（`quick_checks`），一次版本向量比较都没有；别人改了无关的东西时每次检查只比较 2 次版本向量，不解码。
 - 超过窗口不报告；窗口可配置。同一属性不同时间的关键帧不报告，同一时间的报告；值和表达式互不影响，两个表达式报告。撤销、重做算我们的修改（报告撤销设回的值）。只有对方改、或者对方改的是我们没碰的属性：不报告，不解码任何操作。我们改着的 Prim 被删：每个元素一条 `PrimRemoved`。
 - 1000 个图层的大导入只检查我们改过的那个元素。
+- 补齐之后的检查由 `caught_up` 自己做：应用在补齐那次 pump 之后直接 `caught_up`、一次 `check` 都没做时，断开前没送出去、被 B 同时覆盖的修改照样在 `notices` 里，之后的 `check` 不再报告。`caught_up_detached` 的检查结果相同，后台线程算出的汇总和在原 Stage 上算的相同（之后工程又改了也不影响）。
+- 补齐一直完不成：`cancel_offline` 之后冲突照常提示，之前（离线标记还在、等了十分钟）不提示；`catch_up_timeout` 30 秒：断开五小时、别人的操作没到时标记一直在（离线期间 2 秒、1 分钟、五小时各检查一次），重连后别人的操作到来，29 秒时还在，30 秒时去掉，之后冲突照常提示。补齐到一半又断开：再离线一小时（期间一直检查）标记都在，再重连时汇总包括两段离线的修改（被 B 覆盖的、保留的）；之后的补齐照样 30 秒超时。离线时插入一个带 B 的历史的工程层：一小时内的检查都不开始计时，重连后 B 的操作到来才开始。
 - 离线（Hub）：A 断开后改、B 在线改，A 重连补齐后：保留的（含 B 同期改过但 A 胜出的）、被覆盖的（B 胜出、Prim 被 B 删掉）、A 新建的、建在被 B 删掉的文件夹里的、A 删掉而 B 改过的、B 的移动让 A 的删除失效的；`merged` 只有 B 的修改；A 不出在线提示，B 收到在线提示；两边都没有新东西时汇总为空。
 - 断开前最后一个修改没送出去，A 一分钟后重连：补齐时报告它被 B 覆盖；送出去了、B 看到之后才改的不报告。
 - 补齐分两次到来、中间 A 又改了东西：`merged` 里 B 的两次修改都在，A 的两个修改都在 `kept`。
@@ -547,9 +555,11 @@ closing.wait(超时); // 退出时等关闭完成
 |---|---|
 | `state` | `Connecting`：正在连接，或者已经连上、对方还没发 `Hello`。`Unresponsive { since }`：从 `since` 起一直在连接，超过了 `unresponsive_after`（7.4），界面显示"NAS 无响应"。`Online { since }`。`Offline { retry_in, error }`。`Failed { failure, reason }`：要用户处理（7.4） |
 | `access` | `Read` / `Write` / `Unknown`（7.5）。离线时保留上一次的 |
-| `unsynced` | 有本地修改还不能确定对方有了（`SyncSession::unsynced` 非空）：离线、只读、被 `min_send_interval` 推迟、重连后对方还没发 `Hello`、交给了后来断开的链路而对方没确认（7.4），或者等在 I/O 卡住超过 `io_stall` 的链路里 |
+| `unsynced` | 有本地修改还不能确定对方有了（`SyncSession::unsynced` 非空）：离线、只读、被 `min_send_interval` 推迟、重连后对方还没发 `Hello`、交给了后来断开的链路而对方没确认（7.4），或者等在 I/O 卡住超过 `io_stall` 的链路里；或者链路不写的文档（`link_notes().not_written`，4.3）上有对方没显示有的本地修改 |
 | `peers` | 在线的其他人数，不在线时为 0 |
 | `generation` | 上面任何一项变化（`retry_in` 的倒计时除外），或者有人的在线状态变了，就加一。界面只在它变化时重画 |
+
+`link_notes()`（`LinkNotes`，2.6）：当前链路（离线时是上一条链路，连上新链路时清空）绕过了、没有让它失败的问题。`last_error` 是最近一次跳过的问题（共享目录：读不了的文件、清理时删不掉的文件等），不会自动清除，按"上一次的问题"显示；`not_written` 是共享目录里自己的日志是更新的格式版本、因此什么都不写的文档（4.3：同一个 ClientId 先用新版本运行过，现在降级了），界面应提示"这些工程层的修改没有写进共享目录，请用新版本打开"。这些文档上有对方没显示有的本地修改时，`unsynced` 为真，`close` 的 `Closing::unsynced()` 列出它们，关闭结果是错误。变化时 `generation` 加一（`a_document_the_folder_does_not_write_is_reported`）。
 
 `pump` 返回 `ConnectionOutcome`：`events`（远端导入的事件，也已经通过 `Stage::subscribe` 发出，不进撤销栈）、`unknown_docs`（对方每次 `Hello` 都会重新报告，直到加进来）、`presence_changed`（上线、下线时也为真）、`status_changed`、`errors`。
 
@@ -576,7 +586,7 @@ closing.wait(超时); // 退出时等关闭完成
 
 ### 7.5 读写权限
 
-- Hub：握手响应里的 `x-bae-access`（3.1）。旧 Hub 不发，`access` 是 `Unknown`，照常发送修改，由 Hub 决定收不收。
+- Hub：握手响应里的 `x-bae-access`（3.1）。不发它的旧 Hub（bae-hub 0.0.1）：连接线程接着用同一个主机、端口和令牌（`Authorization: Bearer`，URL 里的 `?token=` 也带上）发一次 `GET /v1/status`（0.0.1 的 Hub 已经在那里返回 `"access"`），按它的 `access` 定 `Read` / `Write`。只读令牌因此也在旧 Hub 上变成 `Read`、不发修改；以前一直是 `Unknown`，修改照发、被 Hub 默默丢掉，Hub 每个 `Hello`（5 秒）之后客户端再发一遍。这一步也在连接线程上，有自己的超时（`hub_timeout`，每一步）；没回答、不是 200、没有 `access` 字段时仍是 `Unknown`，照常发送修改，由 Hub 决定收不收（`an_old_hub_that_does_not_send_the_access_is_asked_for_its_status`）。
 - 共享目录：连接线程上 `DirTransport::open` 在 `updates/` 里建锁文件，成功时 `access` 为 `Write`。失败且错误是 `PermissionDenied` / `ReadOnlyFilesystem` 时还不能断定目录不能写：Windows 和它提供的 SMB 共享上，被别人的清理删掉、还处于"等待删除"状态的锁文件（4.7）打开时也是 `PermissionDenied`，等过 `open` 的 2 秒也可能还是这样。所以再在 `updates/` 里建一个自己的探测文件（`<client-id>.tmp-<随机>`，建好马上删；万一删不掉，这个客户端下一次可写打开目录、拿到锁时和其他临时文件一起删掉（4.3），那时没有自己的会话在写这种文件；4.7 的清理打开时也按临时文件删，但它默认关闭）：
   - 也建不了（或者 `updates/` 不存在、建不出来）：改用 `DirTransport::open_read_only`（4.5），`access` 为 `Read`。
   - 建得了：目录能写，是锁文件本身打不开。这次尝试按普通失败处理（`Offline`，按退避重试），不当成只读。连续 3 次都这样（`LOCK_DENIED_ATTEMPTS`；每次 `open` 自己还等 2 秒），下一次就改用只读打开，`access` 为 `Read`：等待删除的锁文件这时早已删完，还打不开的是一直打不开的（从只读的地方拷来的、别的用户建的；Windows 上在资源管理器里给工程文件夹勾了"只读"时，文件都带上只读属性，目录照样能建文件，这个情况没在 Windows 上试过）。以前这样的目录一直 `Offline`，看不到别人的修改。
@@ -584,7 +594,6 @@ closing.wait(超时); // 退出时等关闭完成
   `open` 遇到 `PermissionDenied` 会先重试 2 秒，所以连接写不了的目录要多等这 2 秒；这些都在连接线程上，不卡 `pump`。只读打开的目录不清理（4.5）。
 - 只读的共享目录链路每隔 `Backoff::failed_retry`（默认 60 秒；`None` 不检查）在后台线程上再探测一次能不能写：同样建、删一个探测文件，再看自己的锁文件（有的话）能不能以写方式打开（`DirTransport::probe_lock`，不加锁、不改文件）。后一步是为了因为锁文件改成只读的链路：只看探测文件的话每次都判断能写，重新连接，又在锁文件上失败，再扫一遍目录。能写了（权限改了，或者当初判断错了）就在后台线程丢掉只读链路，立即重新连接（可写；不算失败，退避不变），只读期间的修改随之写进日志。探测还没结果时不开新的探测；NAS 卡住时探测线程一直等，`pump` 不受影响。
 - `Read` 时会话的 `send_data` 关掉（2.4 第 5 步）：不发任何修改，`Hello` 和在线状态照发（共享目录只读时在线状态不写），照常接收；本地修改留在 `unsynced` 和 `Closing::unsynced` 里，状态栏如实显示。应用应在 `Read` 时禁用编辑。`Write` / `Unknown` 时用配置里的 `send_data`（默认 `true`）。Hub 对只读连接只收不太大的消息（`read_only_max_incoming`，3.1）：只读客户端本来就不发数据，本地改了多少都不会被断开（`a_read_only_token_reads_but_sends_no_edits`：上限 64 KiB、本地改了 256 KiB，连接一直不断）。
-- 还没做：不发 `x-bae-access` 的旧 Hub 不会再用 `GET /v1/status` 查一次。
 
 ### 7.6 在线状态
 
@@ -614,6 +623,8 @@ closing.wait(超时); // 退出时等关闭完成
 - 只读令牌：`access = Read`；收得到别人的修改；自己的修改不发出去（`bytes_sent = 0`），`unsynced` 为真；在线状态照常可见；Hub 的只读上限设成 64 KiB、本地改了 256 KiB 也不被断开（只连了一次）。配置里 `send_data = false` 的客户端在可写的共享目录上同样什么都不写，`access` 仍是 `Write`，`Closing::unsynced` 列出改过的文档（`a_viewer_sends_no_edits_where_it_could`）。共享目录 `updates/` 不可写时同样，什么文件都不写（Unix；root 不受权限限制时跳过，测试时用去掉 `CAP_DAC_OVERRIDE` 的 root 跑过）。
 - 关闭：最后一次修改被 `min_send_interval` 推迟时也能送到（共享目录 300 ms；Hub 测试里设成 1 秒，去掉 `flush` 就收不到），"离开"立即可见，`Closing` 成功；之后加入 Hub 的人也拿到。刚分享一个大工程、大部分还被流量控制挡着时关闭（8 个 5 MiB 的工程层，假 Hub 每 100 ms 读一条，上限按默认的算法缩小：`max_message` 8 MiB、`max_backlog` 1 MiB）：全部送到，`Closing` 成功，`unsynced()` 为空；一次全交给链路时超过 `max_unsent`，Hub 只收到 3–4 个工程层和一个重置（`closing_after_a_large_held_back_share_delivers_it`；单元测试用一个超过上限就拒收、慢慢放行的假链路，不依赖系统套接字缓冲的大小）。Hub 确认关闭这一点由 `tests/hub.rs` 验证（`ThreadedTransport(HubTransport)` 关闭时 20 MiB 的最后一条已经送到）；回环上直接丢弃也能送到，这里区分不出来。
 - 共享目录打开时锁文件被拒（Windows/SMB 上"等待删除"的锁文件，测试钩子模拟）而目录能写：不当成只读，先 `Offline`、重试后可写连上，探测文件不留下；锁文件一直被拒：3 次 `Offline` 后只读连上，之后的探测因为锁文件还打不开不重新连接（尝试次数不变），锁文件能打开后变成可写（单元测试）；真的只读的锁文件（Unix，0444；root 不受权限限制时跳过，用去掉 `CAP_DAC_OVERRIDE` 的 root 跑过）：只读连上，读到自己以前的修改，之后 1 秒里不重新连接（`a_lock_file_we_cannot_open_joins_read_only`）；可写打开（拿到锁）时删掉自己以前留下的 `<client-id>.tmp-*`（`updates/**`、`presence/`，含删不掉的写权限探测文件），别人的不动（`our_leftover_probe_files_are_removed_on_open`，4.3）；只读连上的目录变成可写后，下一次探测（测试里 100 ms）重新连接，`access` 变成 `Write`，只读期间的修改写进日志；还不能写时链路不动、只连了一次（单元测试）。
+- 不发 `x-bae-access` 的旧 Hub（假 Hub，握手不带这个头，`/v1/status` 对只读令牌返回 `"access": "read"`）：连接线程带着令牌问了 `/v1/status`，`access` 是 `Read`，本地修改不发出去（`bytes_sent = 0`），`unsynced` 为真，假 Hub 一个字节的修改都没收到；去掉这一步时 `access` 是 `Unknown`（`an_old_hub_that_does_not_send_the_access_is_asked_for_its_status`）。
+- 共享目录里自己的一个日志是更新的格式版本：`link_notes().not_written` 列出这个文档，`last_error` 说明原因，另一个客户端的为空；改了它之后 `unsynced` 一直为真、`generation` 增加，另一个文档照常同步；关闭时 `Closing::unsynced()` 列出它、结果是错误，日志原样不动（`a_document_the_folder_does_not_write_is_reported`）。
 - 共享目录还不存在：按退避重试，出现后加入并写进去。同一个 `ClientId` 已经在用：先照常重试 2 秒，然后 `Failed`、不再自动重试，对方退出后 `retry()` 成功。丢弃或关闭后立即重新分享同一个目录（6 轮）不报冲突；旧链路的 I/O 卡在 NAS 读里超过 2 秒宽限时，新连接等它放开再连上，不报 `ClientIdInUse`（单元测试）。
 - 连接只接受 TCP、永不握手的地址：500 ms 里每次 `pump` 不到 0.1 ms（上限 250 ms），状态一直是 `Connecting`，`close` 也立即返回。`hub_timeout` 和 `unresponsive_after` 都设成 300 ms 时，每次尝试都是 `Connecting` → `Offline`，没有 `Unresponsive`（以前每次都在 `Offline` 前闪一下，`a_hub_connect_that_times_out_is_offline_not_unresponsive`）；Hub 的界限是 2 × `hub_timeout` 加 1 秒，共享目录是 `unresponsive_after`，链路已经连上、对方还没发 `Hello` 时也一样（单元测试）。连接线程卡在 NAS 上（等旧链路放开，它的 I/O 卡在读里）：`unresponsive_after`（测试里 300 ms）后只在被唤醒时 `pump` 的应用也被闹钟唤醒，状态变成 `Unresponsive`（`generation` 只加一次），`pump` 照样很快；NAS 恢复后连上，只尝试了一次（单元测试）。连接线程已经做好链路、I/O 线程卡在读里时 `close` 或丢弃，调用线程不等（单元测试）。
 - 收到第一条消息、连接尝试结束时调用 `wake`；只在被唤醒时 `pump` 也能连上。只在被唤醒时 `pump` 的应用：共享目录还不存在时照样按退避重试，出现后连上；拖动的最后一步被 `min_send_interval` 推迟，也由闹钟唤醒发出（去掉闹钟就超时）。收满 `max_messages_per_pump` 的 `pump` 不在调用线程上调用 `wake`。
@@ -625,8 +636,18 @@ closing.wait(超时); // 退出时等关闭完成
 - `retry()` 不连接不能用的 URL；URL 里的 `?token=` 不打印。
 - 离线合并汇总接在 `Connection` 上（6.4）：Hub 停掉期间 Alice 改了不透明度，Bob 在自己多改几次之后也改（按 Loro 的顺序胜出）并新建一个图层，Bob 先回来、Hub 确认收到（`remote_versions()`）之后 Alice 才重连。Alice 离开 `Online` 时 `connection_lost`，重新在线并且 `is_caught_up` 时 `caught_up`：汇总里她的修改被 Bob 覆盖（胜出者、两个值），`merged` 有 Bob 的图层和不透明度，补齐过程中没有在线提示；离线时 `is_caught_up` 按旧链路回答为真（所以要先看 `is_online()`）（`the_offline_summary_comes_once_the_new_link_caught_up`）。
 
+### 7.9 接入应用（`apps/bae`）的注意事项
+
+给 11/12 接界面时用（第 8 节），已同时记在 11 任务书的"请求"一节：
+
+- **`wake` 不能只接 egui 的 `request_repaint`。** `Hello` 和在线状态心跳只在 `pump` 里发，Hub 60 秒收不到客户端的任何字节就断开它（`peer_timeout`）。窗口最小化或被完全遮住时 egui 可能一直不出帧，只接 `request_repaint` 的话 `pump` 不会被调用，链路就断了，重连后又是一轮补发。`wake` 要接到即使不出帧也会让 `pump` 运行的地方：例如 winit 的 `EventLoopProxy` 发一个用户事件（外壳里 `UserEvent::Repaint` 那样的），在 `Shell::about_to_wait` 里处理时调用 `pump`，不依赖重绘；再加一个定时兜底（`ControlFlow::WaitUntil`，例如每秒一次），因为 `ThreadedTransport` 只在收到消息、或者积压清零时才叫醒（2.6），`Connection` 的闹钟（7.2）也要靠 `wake` 送达。`wake` 只在后台线程上调用，不能阻塞（7.1）。
+- **显示文字按 `Failure` 和状态本地化，不直接显示 `SyncError` 的文字。** `ConnectionState::Offline { error }`、`Failed { reason }`、`ConnectionOutcome::errors`、`Closing` 的结果、`link_notes().last_error` 都是英文的 `SyncError` / I/O 文字（给日志和"详细信息"用）。状态栏和对话框按 `Failure`（`BadToken` → "令牌不对"、`NoAccess`、`NoSuchProject`、`Refused(状态码)`、`ClientIdInUse` → "这个 ID 已经在别处打开"、`BadTarget`）和状态（`Offline` → "离线，N 秒后重试"、`Unresponsive` → "NAS 无响应"）显示中英文文案（走 i18n），原文放在可展开的详细信息里。
+- **`link_notes().not_written` 不为空时**提示"这些工程层的修改没有写进共享目录：用新版本的 BAE 打开"（4.3、7.3）；退出时 `Closing::unsynced()` 也会列出它们、关闭结果是错误，照常提示"还有修改没有同步"。
+- **离线合并汇总不在界面线程上算**：用 `ConflictTracker::caught_up_detached`，把 `DetachedMerge` 交给后台线程 `summarize()`（6.4）；出错时不要每帧重试。补齐一直完不成时用 `cancel_offline` 或 `catch_up_timeout`。
+- 同一个 `ClientId` 不要在两个窗口 / 两个进程里同时连接同一个共享目录（`ClientIdInUse`）。
+
 ## 8. 给其他工作流
 
 - **02 doc-model**：需求记在 `docs/workstreams/02-doc-model.md` 的"请求"一节。
 - **10 hub-nas**：服务端用 `Relay` + 每个 WebSocket 连接一个 `Transport` 实现即可；消息编码见 2.3，客户端的约定见 3.1。
-- **11/12 界面**：分享、加入工程用 `Connection`（第 7 节），每帧在 `Shell::about_to_wait` 里 `pump`，`wake` 接到"请求重绘"；状态栏看 `status()` / `generation`；`access() == Read` 时禁用编辑；退出前 `close` 并在 `Closing` 报告没同步的修改时提示。`PumpOutcome::events` 已经通过 `Stage::subscribe` 广播，界面照常刷新；`SyncSession::unsynced` 可用于"有未同步的修改"提示；`unknown_docs` 用于提示"协作者新建了工程层"；`presence()` / `editing_by_others()` / `presence_changed` 用于在线头像、别人的选中框和播放头、"有人正在改这个合成"的提示。`ConflictTracker`（6.4）：`ConcurrentEdit` 用于"你的修改被 Bob 的覆盖了" / "Alice 也改了这个"的提示，`MergeSummary` 用于重连后"合并成了什么样"的说明。本地事件在发生的那一帧里交给 `observe` 即可（不必赶在导入之前）；连续冲突已经按 `repeat_quiet` 压下，界面如果要更新已显示的提示，用 `(sublayer, node, attr, element)` 找到同一条。
+- **11/12 界面**：分享、加入工程用 `Connection`（第 7 节），每帧在 `Shell::about_to_wait` 里 `pump`，`wake` 接到窗口不出帧时也能让 `pump` 运行的地方（不只是"请求重绘"，见 7.9），显示文字按 `Failure` 本地化（7.9）；状态栏看 `status()` / `generation`；`access() == Read` 时禁用编辑；退出前 `close` 并在 `Closing` 报告没同步的修改时提示。`PumpOutcome::events` 已经通过 `Stage::subscribe` 广播，界面照常刷新；`SyncSession::unsynced` 可用于"有未同步的修改"提示；`unknown_docs` 用于提示"协作者新建了工程层"；`presence()` / `editing_by_others()` / `presence_changed` 用于在线头像、别人的选中框和播放头、"有人正在改这个合成"的提示。`ConflictTracker`（6.4）：`ConcurrentEdit` 用于"你的修改被 Bob 的覆盖了" / "Alice 也改了这个"的提示，`MergeSummary` 用于重连后"合并成了什么样"的说明。本地事件在发生的那一帧里交给 `observe` 即可（不必赶在导入之前）；连续冲突已经按 `repeat_quiet` 压下，界面如果要更新已显示的提示，用 `(sublayer, node, attr, element)` 找到同一条。

@@ -1,6 +1,6 @@
 //! [`SyncSession`]: the transport-independent half of the protocol.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use bae_model::StageEvent;
@@ -25,7 +25,9 @@ struct Incoming {
     /// Imported one batch per document.
     payloads: Payloads,
     /// Documents the remote asked a snapshot of. They are answered after the
-    /// import, so a snapshot holds everything that arrived before the request:
+    /// import (of this pump, or of a later one when more wait than
+    /// `max_snapshots_per_pump`), so a snapshot holds everything that arrived
+    /// before the request:
     /// the shared folder asks right after it delivered the records of our own log
     /// (on start, or re-delivered), and replaces that log with the answer.
     snapshot_requests: Vec<DocKey>,
@@ -130,6 +132,21 @@ pub struct SessionConfig {
     /// At most this many received messages are handled per [`SyncSession::pump`],
     /// so one pump never stalls the thread that owns the stage for long.
     pub max_messages_per_pump: usize,
+    /// At most this many `SnapshotRequest`s are answered per
+    /// [`SyncSession::pump`] (at least one): each answer exports a whole
+    /// document on the thread that owns the stage, and a shared folder asks
+    /// for many at once after a NAS hiccup (a repair for every document whose
+    /// write failed) or a compaction. The rest wait in the session, oldest
+    /// first, and are answered on the next pumps, or all at once by
+    /// [`SyncSession::flush`] before the link closes; none that can be
+    /// answered is dropped (a request taken off the transport is in no other
+    /// queue, and the folder may not ask again soon). Requests that would not
+    /// be answered (a document we do not have, or no `send_data`) are not
+    /// kept, so the queue holds each of our documents at most once, whatever
+    /// the remote sends. [`SyncSession::pending_snapshot_requests`] says how
+    /// many wait: pump again soon while it is not zero ([`crate::Connection`]
+    /// does). [`SyncSession::reset`] drops them with the link. Default 2.
+    pub max_snapshots_per_pump: usize,
     /// Send local changes at most this often. Zero sends on every pump; the shared
     /// folder uses a few hundred milliseconds so a drag does not become dozens of
     /// SMB appends per second. What it holds back waits for a later pump: call
@@ -185,6 +202,7 @@ impl SessionConfig {
             client,
             hello_interval: Some(Duration::from_secs(5)),
             max_messages_per_pump: 256,
+            max_snapshots_per_pump: 2,
             min_send_interval: Duration::ZERO,
             presence_heartbeat: Duration::from_secs(5),
             presence_ttl: Duration::from_secs(20),
@@ -262,6 +280,11 @@ pub struct SyncSession {
     announced: BTreeSet<DocKey>,
     /// Flow control stopped before this document: the next send starts here.
     next_doc: Option<DocKey>,
+    /// Snapshot requests taken off the transport and not answered yet
+    /// ([`SessionConfig::max_snapshots_per_pump`]), oldest first, each
+    /// document once and only documents we have (so never more than we have
+    /// documents).
+    snapshot_requests: VecDeque<DocKey>,
     stats: SyncStats,
     presence: Option<PresenceState>,
     presence_dirty: bool,
@@ -287,6 +310,7 @@ impl SyncSession {
             last_send: None,
             announced: BTreeSet::new(),
             next_doc: None,
+            snapshot_requests: VecDeque::new(),
             stats: SyncStats::default(),
             presence: None,
             presence_dirty: false,
@@ -367,7 +391,8 @@ impl SyncSession {
     }
 
     /// Forget what the remote has, e.g. after reconnecting to a hub. The next pump
-    /// says hello again and nothing is sent until the remote answers.
+    /// says hello again and nothing is sent until the remote answers. Snapshot
+    /// requests of the old link that are still waiting are dropped.
     ///
     /// Presence starts over too: our own goes out again on the next pump (the
     /// new link has not seen it), and who is online is whatever the new link
@@ -384,6 +409,8 @@ impl SyncSession {
         self.last_hello = None;
         self.announced.clear();
         self.next_doc = None;
+        // The old link's requests: a new link asks for what it needs itself.
+        self.snapshot_requests.clear();
         self.presence_dirty = self.presence.is_some();
         self.presence_seq = (self.presence_seq + 1).max(initial_seq());
         self.peers = PresenceTable::default();
@@ -442,6 +469,13 @@ impl SyncSession {
         })
     }
 
+    /// Snapshot requests of the remote waiting for an answer
+    /// ([`SessionConfig::max_snapshots_per_pump`]): pump again soon while this
+    /// is not zero.
+    pub fn pending_snapshot_requests(&self) -> usize {
+        self.snapshot_requests.len()
+    }
+
     /// Documents with local ops the remote is not known to have yet ("unsynced
     /// changes"). Everything counts as unsynced before the remote said hello.
     pub fn unsynced(&self, docs: &dyn DocSet) -> Vec<DocKey> {
@@ -470,7 +504,9 @@ impl SyncSession {
     /// [`reset`](Self::reset)). Payloads received before the failure are still
     /// imported (their [`StageEvent`]s reach `Stage::subscribe` listeners; the
     /// outcome itself is lost with the error), and snapshot requests received
-    /// before it are still answered. Problems with single messages are in
+    /// before it are still kept and answered (at most
+    /// [`SessionConfig::max_snapshots_per_pump`] per pump, the rest on later
+    /// pumps). Problems with single messages are in
     /// [`PumpOutcome::errors`].
     pub fn pump(
         &mut self,
@@ -496,13 +532,27 @@ impl SyncSession {
         // delivered (a client that sends its last edits and closes at once must
         // not lose them), and the CRDT import does not need the link.
         self.import(docs, incoming.payloads, &mut out);
-        // Answer every request taken off the transport, even when the link
-        // failed or an earlier answer did: a request taken here is in no queue
-        // any more, and the remote may not ask again soon (the shared folder
-        // asks again for a compaction only once the log doubled). The first
-        // error is returned.
-        let mut answered = Ok(());
+        // Keep every request taken off the transport that `send_snapshot`
+        // answers (a request taken here is in no queue any more, and the
+        // remote may not ask again soon: the shared folder asks again for a
+        // compaction only once the log doubled) and answer the oldest few,
+        // even when the link failed or an earlier answer did. The first error
+        // is returned. The others cost nothing to drop, and keeping them
+        // would let a remote grow the queue without bound (after the import,
+        // so a document that arrived in this pump counts).
         for doc in incoming.snapshot_requests {
+            if self.config.send_data
+                && docs.version(&doc).is_some()
+                && !self.snapshot_requests.contains(&doc)
+            {
+                self.snapshot_requests.push_back(doc);
+            }
+        }
+        let mut answered = Ok(());
+        for _ in 0..self.config.max_snapshots_per_pump.max(1) {
+            let Some(doc) = self.snapshot_requests.pop_front() else {
+                break;
+            };
             let r = self.send_snapshot(docs, transport, doc, &mut out);
             answered = answered.and(r);
         }
@@ -524,12 +574,16 @@ impl SyncSession {
         Ok(out)
     }
 
-    /// Send every document's ops the remote is not known to have right now,
-    /// ignoring `min_send_interval` and `max_backlog`. Nothing is received and
-    /// no `Hello` or presence goes out. Call it after the last [`pump`](Self::pump) before
-    /// closing a link whose sends may be held back, or the last edits never
-    /// leave. Sends nothing before the remote's first `Hello` (we do not know
-    /// what it has), and nothing without [`SessionConfig::send_data`].
+    /// Answer every snapshot request still waiting (whatever
+    /// [`SessionConfig::max_snapshots_per_pump`]), then send every document's
+    /// ops the remote is not known to have right now, ignoring
+    /// `min_send_interval` and `max_backlog`. Nothing is received and no
+    /// `Hello` or presence goes out. Call it after the last
+    /// [`pump`](Self::pump) before closing a link whose sends may be held
+    /// back, or the last edits never leave, nor the answers a shared folder
+    /// waits for (a repair snapshot after a failed write). Sends nothing
+    /// before the remote's first `Hello` (we do not know what it has), and
+    /// nothing without [`SessionConfig::send_data`].
     ///
     /// Only [`PumpOutcome::sent`] and [`PumpOutcome::errors`] are filled in.
     /// Errors are transport failures, as in [`pump`](Self::pump).
@@ -550,6 +604,12 @@ impl SyncSession {
         now: Instant,
     ) -> Result<PumpOutcome, SyncError> {
         let mut out = PumpOutcome::default();
+        let mut answered = Ok(());
+        while let Some(doc) = self.snapshot_requests.pop_front() {
+            let r = self.send_snapshot(docs, transport, doc, &mut out);
+            answered = answered.and(r);
+        }
+        answered?;
         if self.send_missing(docs, transport, false, &mut out)? {
             self.last_send = Some(now);
         }
@@ -1019,6 +1079,167 @@ mod tests {
         set(&docs, "c", "edit".into());
         s.config_mut().max_backlog = None;
         assert_eq!(pump(&mut s, &mut docs, &mut t), ["c"]);
+    }
+
+    /// A burst of snapshot requests (a shared folder after a NAS hiccup) is
+    /// answered a few per pump, oldest first: none is dropped, a repeated one
+    /// is answered once, and `reset` drops what the old link asked for.
+    #[test]
+    fn snapshot_requests_are_answered_a_few_per_pump() {
+        let mut docs = MemDocs::new();
+        let names = ["a", "b", "c", "d", "e"];
+        for (i, doc) in names.into_iter().enumerate() {
+            let d = bae_model::loro::LoroDoc::new();
+            d.get_map("m").insert("v", text(i as u64 + 1, 50)).unwrap();
+            d.commit();
+            let snapshot = d.export(bae_model::loro::ExportMode::Snapshot).unwrap();
+            docs.load(key(doc), &snapshot).unwrap();
+        }
+        let mut s = SyncSession::new(SessionConfig::new(ClientId::new("me").unwrap()));
+        let mut t = Lagging::default();
+        let folder = ClientId::new("shared-folder").unwrap();
+        let all: Vec<_> = names
+            .iter()
+            .map(|n| (key(n), docs.version(&key(n)).unwrap()))
+            .collect();
+        t.inbox
+            .push_back(Message::hello(folder.clone(), all.clone()));
+        for doc in names.into_iter().chain(["b"]) {
+            t.inbox
+                .push_back(Message::SnapshotRequest { doc: key(doc) });
+        }
+        let snapshots = |t: &mut Lagging| -> Vec<String> {
+            t.sent
+                .drain(..)
+                .filter_map(|m| match m {
+                    Message::Snapshot { doc, .. } => Some(doc.to_string()),
+                    _ => None,
+                })
+                .collect()
+        };
+        s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(snapshots(&mut t), ["a", "b"]);
+        assert_eq!(s.pending_snapshot_requests(), 3);
+        // A request for one that still waits is not queued twice.
+        t.inbox
+            .push_back(Message::SnapshotRequest { doc: key("d") });
+        s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(snapshots(&mut t), ["c", "d"]);
+        s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(snapshots(&mut t), ["e"]);
+        assert_eq!(s.pending_snapshot_requests(), 0);
+        s.pump(&mut docs, &mut t).unwrap();
+        assert!(snapshots(&mut t).is_empty());
+
+        // More per pump when configured; zero still answers one.
+        s.config_mut().max_snapshots_per_pump = 0;
+        for doc in ["a", "b"] {
+            t.inbox
+                .push_back(Message::SnapshotRequest { doc: key(doc) });
+        }
+        s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(snapshots(&mut t), ["a"]);
+        s.config_mut().max_snapshots_per_pump = 10;
+        s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(snapshots(&mut t), ["b"]);
+
+        // The requests of a link that is gone are not answered on the next.
+        s.config_mut().max_snapshots_per_pump = 1;
+        for doc in ["c", "d"] {
+            t.inbox
+                .push_back(Message::SnapshotRequest { doc: key(doc) });
+        }
+        s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(snapshots(&mut t), ["c"]);
+        s.reset();
+        assert_eq!(s.pending_snapshot_requests(), 0);
+        t.inbox.push_back(Message::hello(folder, all));
+        s.pump(&mut docs, &mut t).unwrap();
+        assert!(snapshots(&mut t).is_empty());
+    }
+
+    /// The documents of the snapshots a [`Lagging`] transport sent (drains
+    /// `sent`).
+    fn snapshots_sent(t: &mut Lagging) -> Vec<String> {
+        t.sent
+            .drain(..)
+            .filter_map(|m| match m {
+                Message::Snapshot { doc, .. } => Some(doc.to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Five small documents, `a` to `e`.
+    fn five_docs() -> MemDocs {
+        let mut docs = MemDocs::new();
+        for (i, doc) in ["a", "b", "c", "d", "e"].into_iter().enumerate() {
+            let d = bae_model::loro::LoroDoc::new();
+            d.get_map("m").insert("v", text(i as u64 + 1, 50)).unwrap();
+            d.commit();
+            let snapshot = d.export(bae_model::loro::ExportMode::Snapshot).unwrap();
+            docs.load(key(doc), &snapshot).unwrap();
+        }
+        docs
+    }
+
+    /// Requests that would not be answered (a document we do not have, or
+    /// a link we send no data to) are not kept: a remote (a read-only hub
+    /// client may ask for snapshots) cannot grow the queue, nor take the
+    /// turns of requests that are answered.
+    #[test]
+    fn snapshot_requests_that_would_not_be_answered_are_not_kept() {
+        let mut docs = five_docs();
+        let mut s = SyncSession::new(SessionConfig::new(ClientId::new("me").unwrap()));
+        s.config_mut().max_snapshots_per_pump = 1;
+        let mut t = Lagging::default();
+        t.inbox
+            .push_back(Message::hello(ClientId::new("peer").unwrap(), Vec::new()));
+        for i in 0..200 {
+            t.inbox.push_back(Message::SnapshotRequest {
+                doc: key(&format!("missing{i}")),
+            });
+        }
+        t.inbox
+            .push_back(Message::SnapshotRequest { doc: key("a") });
+        s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(s.pending_snapshot_requests(), 0);
+        assert_eq!(snapshots_sent(&mut t), ["a"]);
+
+        // Without `send_data` nothing is answered, so nothing is kept.
+        s.config_mut().send_data = false;
+        for doc in ["a", "b", "c"] {
+            t.inbox
+                .push_back(Message::SnapshotRequest { doc: key(doc) });
+        }
+        s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(s.pending_snapshot_requests(), 0);
+        assert!(snapshots_sent(&mut t).is_empty());
+    }
+
+    /// `flush` answers every request still waiting, whatever
+    /// `max_snapshots_per_pump`: the link is about to close, and a request
+    /// not answered now never is (a shared folder whose write failed keeps
+    /// waiting for its repair snapshot).
+    #[test]
+    fn flush_answers_every_waiting_snapshot_request() {
+        let mut docs = five_docs();
+        let mut s = SyncSession::new(SessionConfig::new(ClientId::new("me").unwrap()));
+        let mut t = Lagging::default();
+        t.inbox.push_back(Message::hello(
+            ClientId::new("shared-folder").unwrap(),
+            Vec::new(),
+        ));
+        for doc in ["a", "b", "c", "d", "e"] {
+            t.inbox
+                .push_back(Message::SnapshotRequest { doc: key(doc) });
+        }
+        s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(snapshots_sent(&mut t), ["a", "b"]);
+        assert_eq!(s.pending_snapshot_requests(), 3);
+        s.flush(&docs, &mut t).unwrap();
+        assert_eq!(snapshots_sent(&mut t), ["c", "d", "e"]);
+        assert_eq!(s.pending_snapshot_requests(), 0);
     }
 
     /// A session on a link that may not write (a read-only hub token) sends no
