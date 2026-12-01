@@ -550,7 +550,7 @@ pub const KEYS: &[Key] = &[
     k("CSwitchboard", "SwitchTo3DViewB", "F11", "motion.view.switch_3d_view_shortcut", r#"{"slot":"b"}"#, A, Done, 0),
     k("CSwitchboard", "SwitchTo3DViewC", "F12", "motion.view.switch_3d_view_shortcut", r#"{"slot":"c"}"#, A, Done, 0),
     k("CSwitchboard", "SwitchTo3DViewFirst", "F10", "motion.view.switch_3d_view_shortcut", r#"{"slot":"first"}"#, A, Later, SHADOWED),
-    k("CSwitchboard", "SwitchToLast3DView", "Esc", "motion.view.switch_to_last_3d_view", "", A, Done, 0),
+    k("CSwitchboard", "SwitchToLast3DView", "Esc", "motion.view.switch_to_last_3d_view", "", A, Done, BOUND_ELSEWHERE),
     k("CSwitchboard", "SwitchToWorkspaceA", "Shift+F10", "workspace.switch", r#"{"id":"motion"}"#, B, Done, 0),
     k("CSwitchboard", "SwitchToWorkspaceB", "Shift+F11", "workspace.switch", r#"{"id":"review"}"#, B, Done, 0),
     k("CSwitchboard", "SwitchToWorkspaceC", "Shift+F12", "workspace.switch", r#"{"id":"ae_learn"}"#, B, Done, 0),

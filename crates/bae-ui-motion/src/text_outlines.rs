@@ -35,6 +35,13 @@ const ACTIONS: [&str; 6] = [
     CONVERT_TO_TEXT,
 ];
 
+/// Titles of the actions that have AE shortcuts, for the Keyboard Shortcuts
+/// window (the others are named by their menu items).
+pub(crate) const TITLES: &[(&str, &str)] = &[
+    (PASTE_MATCH, "Paste Text and Match Formatting"),
+    (PASTE_FORMATTING, "Paste Text Formatting Only"),
+];
+
 /// Chinese of the command titles (undo steps; AE 26 zh_CN).
 pub(crate) const ZH: &[(&str, &str)] = &[
     // $$$/AE/BEE/LStr/0727
@@ -43,6 +50,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Toggle Per-character 3D", "切换逐字 3D 化"),
     // $$$/AE/PasteTextFormatting/PasteTextFormattingOnly
     ("Paste Text Formatting Only", "仅粘贴文本格式"),
+    // $$$/AE/KB/S/General/PasteTextMatchFormatting
+    ("Paste Text and Match Formatting", "粘贴文本并匹配格式"),
     // $$$/AE/BEE/LStr/0711
     ("Convert to Text Layer", "转换为文本图层"),
     // $$$/AE/BEE/LStr/0713

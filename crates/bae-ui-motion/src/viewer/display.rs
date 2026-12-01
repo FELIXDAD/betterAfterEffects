@@ -150,6 +150,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Choose grid and guide options", "选择网格和参考线选项"),
     ("Proportional Grid", "对称网格"),
+    // $$$/AE/KB/S/CompositionPanel-Views/TitleActionSafeToggle (Shift+')
+    ("Show/Hide Grid", "显示/隐藏网格"),
     ("Rulers", "标尺"),
     ("Guides", "参考线"),
     ("Take Snapshot", "拍摄快照"),

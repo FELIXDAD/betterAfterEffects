@@ -198,7 +198,11 @@ impl AppModule for MotionUiModule {
         ae_shells::register(app);
         let actions = app.registry::<ActionInfo>();
         actions.batch(|tx| {
-            for (id, title) in actions::ACTIONS.iter().chain(effects::ACTIONS) {
+            for (id, title) in actions::ACTIONS
+                .iter()
+                .chain(effects::ACTIONS)
+                .chain(text_outlines::TITLES)
+            {
                 if !tx.contains(id) {
                     let _ = tx.register(owner.clone(), *id, ActionInfo::new(*title));
                 }

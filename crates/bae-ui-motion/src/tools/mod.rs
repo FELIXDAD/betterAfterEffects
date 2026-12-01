@@ -668,7 +668,15 @@ pub fn variants() -> Vec<(String, bae_ui::CommandVariant)> {
                 *title,
             )
         });
+    // Shift+' is AE's TitleActionSafeToggle, named Show/Hide Grid in the
+    // shortcut editor (Ctrl/Cmd+' is the View menu's Show Grid).
+    let grid = std::iter::once((
+        "motion.view.show_grid",
+        serde_json::json!({ "key": "shift_quote" }),
+        "Show/Hide Grid",
+    ));
     nudges
+        .chain(grid)
         .chain(resolutions)
         .chain(views)
         .chain(custom)
