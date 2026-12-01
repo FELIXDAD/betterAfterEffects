@@ -157,6 +157,12 @@ pub mod ids {
     pub const WARP_STABILIZER: &str = "motion.anim.warp_stabilizer_vfx";
     pub const TRACK_CAMERA: &str = "motion.anim.track_camera";
     pub const TRACK_MOTION: &str = "motion.anim.track_motion";
+    /// Animation > Track this Property: a track whose motion target is the
+    /// selected property (its motion source asked for first).
+    pub const TRACK_THIS_PROPERTY: &str = "motion.anim.track_this_property";
+    /// Animation > Track Mask: the Tracker panel's mask tracking for the
+    /// selected masks.
+    pub const TRACK_MASK: &str = "motion.anim.track_mask";
     /// Animation > Add Text Selector > Range: to the last animator.
     pub const ADD_TEXT_SELECTOR: &str = "motion.anim.add_text_selector";
     pub const REMOVE_ALL_TEXT_ANIMATORS: &str = "motion.anim.remove_all_text_animators";
@@ -432,6 +438,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "motion.anim.null_tracing_along_path",
         "Null Tracing Along Path",
     ),
+    (ids::TRACK_THIS_PROPERTY, "Track this Property"),
+    (ids::TRACK_MASK, "Track Mask"),
     (ids::LIFT_WORK_AREA, "Lift Work Area"),
     (ids::EXTRACT_WORK_AREA, "Extract Work Area"),
     (ids::COPY_EXPRESSION_ONLY, "Copy Expression Only"),
@@ -1798,6 +1806,14 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 tracing::warn!(%error, "could not save idle cache setting");
             }
         }
+        return true;
+    }
+    if id == ids::TRACK_MASK {
+        crate::tracker::track_mask(cx);
+        return true;
+    }
+    if id == ids::TRACK_THIS_PROPERTY {
+        crate::tracker::track_this_property(cx);
         return true;
     }
     if id == ids::TRACK_MOTION {
@@ -3617,6 +3633,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Null Controllers for Path Points", "路径点的空控制器"),
     ("Nulls Following Path Points", "空值跟随路径点"),
     ("Null Tracing Along Path", "沿路径进行空值追踪"),
+    ("Track this Property", "跟踪此属性"),
+    ("Track Mask", "跟踪蒙版"),
     ("Lift Work Area", "提升工作区域"),
     ("Extract Work Area", "提取工作区域"),
     ("Copy Expression Only", "仅复制表达式"),

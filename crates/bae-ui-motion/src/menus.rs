@@ -476,6 +476,14 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                     .is_some_and(|e| e.enabled)
             })
         }),
+        actions::ids::TRACK_MASK => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            !crate::tracker::selected_masks(cx.stage, &session.lock()).is_empty()
+        }),
+        actions::ids::TRACK_THIS_PROPERTY => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            crate::tracker::trackable_selection(cx.stage, &session.lock()).is_some()
+        }),
         a if crate::path_nulls::ACTIONS.iter().any(|(x, _)| *x == a) => spec.enabled_when(|cx| {
             let session = common::session(cx.resources);
             !crate::path_nulls::selected_paths(cx.stage, &session.lock()).is_empty()
