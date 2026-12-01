@@ -442,6 +442,13 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
         actions::ids::CACHE_WHEN_IDLE => spec.checked_when(|cx| {
             crate::prefs::current(cx.resources).bool(bae_prefs::keys::CACHE_FRAMES_WHEN_IDLE)
         }),
+        actions::ids::ORBIT_NULL | actions::ids::CONTROL_LIGHT => {
+            let id = item.action;
+            spec.enabled_when(move |cx| {
+                let session = common::session(cx.resources);
+                !actions::rig_targets(cx.stage, &session, id).is_empty()
+            })
+        }
         crate::effects::LAST_EFFECT => spec.enabled_when(crate::effects::last_effect_enabled),
         crate::effects::REMOVE_ALL => spec.enabled_when(crate::effects::remove_all_enabled),
         actions::ids::LAYER_SWITCH => {

@@ -69,6 +69,7 @@
 //! (id = command id), from which the application builds its command registry.
 
 pub mod camera;
+pub mod camera_rig;
 pub mod camera_track;
 pub mod cleanup;
 pub mod comp;
@@ -196,6 +197,8 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(SetSolidSettings),
         r.register(SetCameraSettings),
         r.register(SetLightSettings),
+        r.register(camera_rig::CreateOrbitNull),
+        r.register(camera_rig::ControlLightWithCamera),
         r.register(ReorderLayers),
         r.register(DuplicateLayers),
         r.register(PasteLayers),

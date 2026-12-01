@@ -1203,7 +1203,7 @@ fn menu_items_grey_and_check_like_ae() {
         enabled(&h, None),
         ["motion.composition.new", "shell.file.save"]
     );
-    // A comp, nothing selected.
+    // A comp, nothing selected (View ▸ Show Grid needs a comp).
     let (_comp, solid, _shape) = h.comp_with_layers();
     h.session().lock().selected_layers.clear();
     assert_eq!(
@@ -1212,6 +1212,7 @@ fn menu_items_grey_and_check_like_ae() {
             "motion.composition.new",
             "motion.layer.new.solid",
             "motion.composition.trim",
+            "menu.view.show_grid",
             "shell.file.save"
         ]
     );
@@ -1226,6 +1227,7 @@ fn menu_items_grey_and_check_like_ae() {
         "motion.layer.arrange.front",
         "menu.edit.copy",
         "menu.layer.markers.lock_markers",
+        "menu.view.show_grid",
         "shell.file.save",
     ];
     assert_eq!(enabled(&h, None), layer_cmds);
@@ -4145,6 +4147,21 @@ fn crop_comp_and_camera_focus() {
         .as_f64()
         .unwrap();
     assert!(d > 0.0, "{d}");
+    // Layer ▸ Camera ▸ Create Orbit Null on the selected camera (the solid is
+    // left alone); the new null becomes the selection.
+    let r = h.action(&mut viewer, Invocation::new(ids::ORBIT_NULL));
+    assert_eq!(r.invocations[0].id, "camera.create_orbit_null");
+    assert_eq!(r.invocations[0].params["cameras"], json!([camera]));
+    h.apply(r);
+    h.frame("composition", &mut viewer, Vec::new());
+    let selected = h.session().lock().selected_layers.clone();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(
+        bae_motion::query::display_name_of(&h.stage, &selected[0]),
+        "Camera 1 Orbit Null"
+    );
+    // Control Light with Camera needs a spot or parallel light.
+    assert!(crate::actions::rig_targets(&h.stage, &h.session(), ids::CONTROL_LIGHT).is_empty());
 }
 
 /// File ▸ Replace Footage ▸ Solid… / Placeholder…: the dialog opens for the

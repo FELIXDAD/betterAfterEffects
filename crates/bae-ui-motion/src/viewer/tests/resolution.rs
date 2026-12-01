@@ -58,12 +58,9 @@ fn resolution_recurse_sets_nested_comps_and_ae_shortcuts_are_bound() {
     assert_eq!(r.invocations.len(), 2, "{:?}", r.invocations);
     h.apply(&r);
     assert_eq!(h.value(&inner, "resolution"), Some(Value::Vec2([4.0, 4.0])));
-    // AE's shortcuts bind once the action has a handler (Cmd/Ctrl+J, +Shift, …).
-    use bae_ui::ActionHandler as _;
-    let handled: std::collections::HashSet<String> =
-        crate::tools::ToolActions.actions().into_iter().collect();
-    let late = crate::actions::late_bindings(&handled, &[]);
-    let half = late
+    // AE's shortcuts (Cmd/Ctrl+J, +Shift, …).
+    let bound = crate::actions::bindings().bindings;
+    let half = bound
         .iter()
         .find(|b| b.action == crate::tools::ids::RESOLUTION && b.params == json!({"factor": 2}))
         .expect("Half bound");

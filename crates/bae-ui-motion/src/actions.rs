@@ -283,6 +283,10 @@ pub mod ids {
     pub const FOCUS_TO_POI: &str = "motion.layer.link_focus_distance_to_point_of_interest";
     pub const LINK_FOCUS_TO_LAYER: &str = "motion.layer.link_focus_distance_to_layer";
     pub const SET_FOCUS_TO_LAYER: &str = "motion.layer.set_focus_distance_to_layer";
+    /// Layer ▸ Camera ▸ Create Orbit Null, Layer ▸ Light ▸ Control Light with
+    /// Camera.
+    pub const ORBIT_NULL: &str = "motion.layer.create_orbit_null";
+    pub const CONTROL_LIGHT: &str = "motion.layer.control_light_with_camera";
     /// Help ▸ Enable Logging (a toggle: debug-level lines in the session log)
     /// and Reveal Logging File.
     pub const ENABLE_LOGGING: &str = "motion.help.enable_logging";
@@ -557,6 +561,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ),
     (ids::LINK_FOCUS_TO_LAYER, "Link Focus Distance to Layer"),
     (ids::SET_FOCUS_TO_LAYER, "Set Focus Distance to Layer"),
+    (ids::ORBIT_NULL, "Create Orbit Null"),
+    (ids::CONTROL_LIGHT, "Control Light with Camera"),
     (ids::ENABLE_LOGGING, "Enable Logging"),
     (ids::REMOVE_UNUSED, "Remove Unused Footage"),
     (ids::FIND_MISSING_FOOTAGE, "Find Missing Footage"),
@@ -1500,6 +1506,49 @@ fn layers_bounds(
     rect.filter(|r| r[2] - r[0] >= 1.0 && r[3] - r[1] >= 1.0)
 }
 
+/// The selected layers Create Orbit Null (cameras) or Control Light with
+/// Camera (spot and parallel lights not controlled yet) applies to.
+pub(crate) fn rig_targets(
+    stage: &bae_model::Stage,
+    session: &SharedSession,
+    id: &str,
+) -> Vec<PrimPath> {
+    let selected = session.lock().selected_layers.clone();
+    selected
+        .into_iter()
+        .filter(|l| !query::is_locked(stage, l))
+        .filter(|l| {
+            if id == ids::ORBIT_NULL {
+                query::layer_kind(stage, l).as_deref() == Some("camera")
+            } else {
+                bae_motion::camera_rig::can_control_light(stage, l)
+            }
+        })
+        .collect()
+}
+
+/// Layer ▸ Camera ▸ Create Orbit Null and Layer ▸ Light ▸ Control Light with
+/// Camera on the selected cameras or lights; the new nulls or cameras become
+/// the selection (AE).
+fn camera_rig(cx: &mut PanelContext<'_>, session: &SharedSession, id: &str) {
+    let stage = cx.stage;
+    let targets = rig_targets(stage, session, id);
+    let Some(comp) = targets.first().and_then(|l| query::owning_comp(stage, l)) else {
+        return;
+    };
+    let now = session.lock().time(&comp);
+    let (command, key) = if id == ids::ORBIT_NULL {
+        ("camera.create_orbit_null", "cameras")
+    } else {
+        ("light.control_with_camera", "lights")
+    };
+    cx.invoke_with(command, json!({ key: targets, "time": now }));
+    session.lock().expect(Pending::NewLayers {
+        before: query::comp_layers(stage, &comp),
+        comp,
+    });
+}
+
 /// Layer ▸ Camera ▸ Link Focus Distance to Point of Interest (each selected
 /// camera), Link Focus Distance to Layer and Set Focus Distance to Layer (a
 /// selected camera and one other selected layer): AE's expressions, or the
@@ -1843,6 +1892,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::FOCUS_TO_POI | ids::LINK_FOCUS_TO_LAYER | ids::SET_FOCUS_TO_LAYER => {
             camera_focus(cx, session, id);
+            return true;
+        }
+        ids::ORBIT_NULL | ids::CONTROL_LIGHT => {
+            camera_rig(cx, session, id);
             return true;
         }
         ids::OPEN_LAYER | ids::OPEN_LAYER_SOURCE => {
@@ -3497,6 +3550,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Link Focus Distance to Layer", "将焦距链接到图层"),
     ("Set Focus Distance to Layer", "将焦距设置为图层"),
+    ("Create Orbit Null", "创建空轨道"),
+    ("Control Light with Camera", "使用摄像机控制光线"),
     ("Enable Logging", "启用日志记录"),
     // File ▸ Dependencies (AE 2026 zh_CN: menu items and their alerts).
     ("Remove Unused Footage", "删除未用过的素材"),
