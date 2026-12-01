@@ -10,10 +10,13 @@
 //! comp settings, layers (kind, name, source, parent, times, stretch,
 //! switches, blend mode, track matte, quality, label) and the Transform
 //! properties with their keyframes (values, interpolation, eases, spatial
-//! tangents, roving, labels), masks (paths, modes, settings, feather,
+//! tangents, roving, labels), text (Source Text with character and
+//! paragraph styles and runs, box text, keys; Path and More Options), masks
+//! (paths, modes, settings, feather,
 //! opacity, expansion, keys), and effects (instances, names, switches,
 //! parameter values and keyframes, layer parameters, expressions). What is
-//! not read yet (shape contents, text, markers, custom effect data…)
+//! not read yet (shape contents, text animators, markers, custom effect
+//! data…)
 //! is listed in the report, never guessed.
 
 use std::collections::HashMap;
@@ -95,7 +98,6 @@ const TRANSFORM: &[&str] = &[
 /// Groups of a layer that are not read yet, by matchName, for the report.
 const NOT_READ: &[&str] = &[
     "ADBE Root Vectors Group",
-    "ADBE Text Properties",
     "ADBE Camera Options Group",
     "ADBE Light Options Group",
     "ADBE Marker",
@@ -874,6 +876,14 @@ impl<'a> Reader<'a> {
                 AttrSpec::with_value(combined),
             );
         }
+        // Text: Source Text, Path Options, More Options.
+        if info.kind == "text"
+            && let Some(text) = list
+                .list_child(b"tdgp")
+                .and_then(|root| root.group_item("ADBE Text Properties"))
+        {
+            read_text(text, &clock, info, layer_path, s, report);
+        }
         let mut children = Vec::new();
         // Masks: a sourced layer's are a fraction of the source's size, text
         // and shape layers' in pixels.
@@ -913,6 +923,138 @@ impl<'a> Reader<'a> {
             children,
         }
     }
+}
+
+// ---------------------------------------------------------------- text
+
+/// A text layer's `ADBE Text Properties`.
+fn read_text(
+    group: &Chunk<'_>,
+    clock: &Clock,
+    layer: &LayerInfo,
+    path: &str,
+    spec: &mut PrimSpec,
+    report: &mut Vec<ReportItem>,
+) {
+    let mut current: Option<String> = None;
+    for c in &group.children {
+        if c.is(b"tdmn") {
+            let mn = Fields(c.data).cstr(0, c.data.len());
+            current = (mn != "ADBE Group End").then_some(mn);
+            continue;
+        }
+        let Some(mn) = current.take() else {
+            continue;
+        };
+        match mn.as_str() {
+            "ADBE Text Document" if c.is_list(b"btds") => {
+                if let Some(a) = source_text(c, clock, layer, path, report) {
+                    let key = names::encode_names(&["ADBE Text Properties", &mn]);
+                    spec.attrs.insert(key, a);
+                }
+            }
+            "ADBE Text Path Options" | "ADBE Text More Options" if c.is_list(b"tdgp") => {
+                let mut inner: Option<String> = None;
+                for p in &c.children {
+                    if p.is(b"tdmn") {
+                        let m = Fields(p.data).cstr(0, p.data.len());
+                        inner = (m != "ADBE Group End").then_some(m);
+                        continue;
+                    }
+                    let Some(m) = inner.take() else {
+                        continue;
+                    };
+                    // The path is a mask of the layer: not read yet.
+                    if m == "ADBE Text Path" || !p.is_list(b"tdbs") {
+                        unsupported(report, path, Some(&m), NOT_READ_YET);
+                        continue;
+                    }
+                    let a = raw_prop(p).into_attr(&m, [1.0; 3], clock, layer, report, path);
+                    if let Some(a) = a {
+                        let key = names::encode_names(&["ADBE Text Properties", &mn, &m]);
+                        spec.attrs.insert(key, reshape(a, PARAM_POINT));
+                    }
+                }
+            }
+            "ADBE Text Animators" => {
+                let used = c.children.iter().any(|k| {
+                    k.is(b"tdmn") && Fields(k.data).cstr(0, k.data.len()) != "ADBE Group End"
+                });
+                if used {
+                    unsupported(report, path, Some(&mn), NOT_READ_YET);
+                }
+            }
+            _ => unsupported(report, path, Some(&mn), NOT_READ_YET),
+        }
+    }
+}
+
+/// Source Text (`btds`): key times in the `tdbs`, the documents (one per key,
+/// or the static one) in the `btdk`.
+fn source_text(
+    btds: &Chunk<'_>,
+    clock: &Clock,
+    layer: &LayerInfo,
+    path: &str,
+    report: &mut Vec<ReportItem>,
+) -> Option<AttrSpec> {
+    const MN: &str = "ADBE Text Document";
+    let (docs, notes) = match btds
+        .list_child(b"btdk")
+        .ok_or("no text data")
+        .and_then(|b| crate::aep_text::documents(b.data))
+    {
+        Ok(d) => d,
+        Err(_) => {
+            unsupported(report, path, Some(MN), NOT_READ_YET);
+            return None;
+        }
+    };
+    for what in notes {
+        unsupported(report, path, Some(what), NOT_READ_YET);
+    }
+    let raw = btds.list_child(b"tdbs").map(raw_prop);
+    let mut spec = AttrSpec::default();
+    if let Some(e) = raw.as_ref().and_then(|r| r.expression.clone()) {
+        spec.expression = Some(Expression::new(e));
+    }
+    let keys = raw.as_ref().and_then(|r| r.keys);
+    let count = keys.map_or(0, |(h, _)| Fields(h).u32(8).unwrap_or(0) as usize);
+    let doc = |d: &bae_model::TextDocument| Value::TextDocument(Box::new(d.clone()));
+    if count == 0 {
+        spec.value = docs.first().map(doc);
+        return Some(spec);
+    }
+    let (header, data) = keys?;
+    let size = Fields(header).u32(16).unwrap_or(0) as usize;
+    if size < 8 || data.len() < size * count || docs.len() < count {
+        unsupported(
+            report,
+            path,
+            Some(MN),
+            "keyframes stored in a way BAE cannot read yet",
+        );
+        return None;
+    }
+    for (k, d) in docs.iter().take(count).enumerate() {
+        let item = Fields(&data[k * size..(k + 1) * size]);
+        let (interp_in, interp_out, flags, label) = key_header(&item);
+        spec.keyframes.insert(
+            key_time(item.i32(0).unwrap_or(0), flags.roving, clock, layer),
+            Keyframe {
+                value: doc(d),
+                interp_in,
+                interp_out,
+                ease_in: vec![ease(0.0, 0.0, 1.0)],
+                ease_out: vec![ease(0.0, 0.0, 1.0)],
+                spatial_in: None,
+                spatial_out: None,
+                flags,
+                label,
+            },
+        );
+    }
+    Some(spec)
 }
 
 // ---------------------------------------------------------------- masks

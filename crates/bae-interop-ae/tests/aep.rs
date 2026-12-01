@@ -8,7 +8,12 @@ use std::path::{Path, PathBuf};
 
 use bae_interop_ae::time::bae_rate;
 use bae_interop_ae::{Interchange, aep};
-use bae_model::{AttrSpec, Interpolation, PrimTree, Value};
+use bae_model::{
+    AttrSpec, BaselineOption, Interpolation, LineOrientation, PrimTree, TextDocument, Value,
+};
+use serde_json::{Value as Json, json};
+
+const TEXT_DOCUMENT: &str = "ae:ADBE_Text_Properties:ADBE_Text_Document";
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep")
@@ -252,7 +257,13 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
             let place = format!("{} ▸ {}", name(c), name(l));
             for (attr, a) in &l.spec.attrs {
                 let b = t.spec.attrs.get(attr);
-                if attr.starts_with("ae:ADBE_Transform_Group") {
+                // Source Text: against the export's own words (text_documents_*).
+                if attr == TEXT_DOCUMENT {
+                    continue;
+                }
+                if attr.starts_with("ae:ADBE_Transform_Group")
+                    || attr.starts_with("ae:ADBE_Text_Properties")
+                {
                     compare_attr(&mut errors, &place, attr, a, b);
                 } else if !attr.starts_with("ae:") || attr == "ae:effectsActive" {
                     check(
@@ -290,7 +301,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
 #[test]
 fn aep_files_read_like_ae_exports_them() {
     let mut all = Vec::new();
-    for name in ["t1", "t2", "t3", "t4", "t5"] {
+    for name in ["t1", "t2", "t3", "t4", "t5", "t6"] {
         let (read, truth) = load(name);
         all.extend(
             compare(&read, &truth)
@@ -304,14 +315,13 @@ fn aep_files_read_like_ae_exports_them() {
 #[test]
 fn aep_files_import_and_report_what_is_not_read() {
     let (read, _) = load("t1");
-    // Text and shapes are in the project: listed, not guessed.
+    // Shape contents are in the project: listed, not guessed.
     let not_read: Vec<_> = read
         .report
         .unsupported
         .iter()
         .filter_map(|r| r.match_name.as_deref())
         .collect();
-    assert!(not_read.contains(&"ADBE Text Properties"), "{not_read:?}");
     assert!(
         not_read.contains(&"ADBE Root Vectors Group"),
         "{not_read:?}"
@@ -344,7 +354,7 @@ fn effects_are_read_and_only_custom_data_is_reported() {
         .filter_map(|r| r.match_name.as_deref())
         .collect();
     not_read.sort_unstable();
-    assert_eq!(not_read, ["ADBE CurvesCustom-0001", "ADBE Text Properties"]);
+    assert_eq!(not_read, ["ADBE CurvesCustom-0001"]);
 }
 
 #[test]
@@ -358,4 +368,154 @@ fn masks_are_read_completely() {
     let layers = children(&root(&read, "comps")[0], "layers");
     let masks: usize = layers.iter().map(|l| children(l, "masks").len()).sum();
     assert_eq!(masks, 14);
+}
+
+/// The export's Source Text values per text layer ("comp ▸ layer"), in key
+/// order, as the JSON it wrote (with the AE fields BAE's model leaves out).
+fn exported_text(name: &str) -> Vec<(String, Vec<Json>)> {
+    let raw: Json = serde_json::from_slice(&gunzip(
+        &fixtures().join(format!("{name}.bae-interchange.json.gz")),
+    ))
+    .unwrap();
+    let mut out = Vec::new();
+    let list = |v: &Json| v.as_array().cloned().unwrap_or_default();
+    let named = |v: &Json, n: &str| list(&v["children"]).into_iter().find(|p| p["name"] == n);
+    let comps = list(&raw["prims"])
+        .into_iter()
+        .find(|p| p["name"] == "comps");
+    for c in comps.map_or(Vec::new(), |c| list(&c["children"])) {
+        for l in named(&c, "layers").map_or(Vec::new(), |l| list(&l["children"])) {
+            let attr = &l["attrs"][TEXT_DOCUMENT];
+            let docs = if let Some(keys) = attr["keyframes"].as_object() {
+                let mut keys: Vec<_> = keys.iter().collect();
+                keys.sort_by_key(|(t, _)| t.parse::<i64>().unwrap());
+                keys.iter()
+                    .map(|(_, k)| k["value"]["value"].clone())
+                    .collect()
+            } else if attr["value"].is_object() {
+                vec![attr["value"]["value"].clone()]
+            } else {
+                continue;
+            };
+            let at = format!("{} ▸ {}", c["name"], l["name"]);
+            out.push((at, docs));
+        }
+    }
+    out
+}
+
+/// A document in the export script's words.
+fn in_export_words(d: &TextDocument) -> Json {
+    let s = &d.style;
+    let p = &d.paragraph;
+    let mut v = json!({
+        "text": d.text, "font": s.font, "font_size": s.font_size,
+        "fill_color": s.fill_color, "stroke_width": s.stroke_width,
+        "stroke_over_fill": s.stroke_over_fill, "tracking": s.tracking,
+        "baseline_shift": s.baseline_shift, "faux_bold": s.faux_bold,
+        "faux_italic": s.faux_italic, "all_caps": s.all_caps, "small_caps": s.small_caps,
+        "apply_stroke": s.stroke_color.is_some(), "auto_leading": s.leading.is_none(),
+        "superscript": s.baseline_option == BaselineOption::Superscript,
+        "subscript": s.baseline_option == BaselineOption::Subscript,
+        "line_orientation": if d.line_orientation == LineOrientation::Vertical { "vertical" } else { "horizontal" },
+        "point_text": d.box_size.is_none(), "justification": p.justification,
+        "first_line_indent": p.first_line_indent, "left_indent": p.left_indent,
+        "right_indent": p.right_indent, "space_before": p.space_before, "space_after": p.space_after,
+    });
+    if let Some(c) = s.stroke_color {
+        v["stroke_color"] = json!(c);
+    }
+    if let Some(l) = s.leading {
+        v["leading"] = json!(l);
+    }
+    if let (Some(size), Some(pos)) = (d.box_size, d.box_position) {
+        v["box_size"] = json!(size);
+        v["box_position"] = json!(pos);
+    }
+    v
+}
+
+fn json_close(a: &Json, b: &Json) -> bool {
+    match (a, b) {
+        (Json::Number(x), Json::Number(y)) => {
+            (x.as_f64().unwrap() - y.as_f64().unwrap()).abs() < 0.003
+        }
+        (Json::Array(x), Json::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| json_close(p, q))
+        }
+        _ => a == b,
+    }
+}
+
+#[test]
+fn text_documents_read_like_ae_exports_them() {
+    let mut errors = Vec::new();
+    let mut checked = 0;
+    for name in ["t1", "t4", "t6"] {
+        let (read, _) = load(name);
+        let ours: Vec<(String, Vec<TextDocument>)> = root(&read, "comps")
+            .iter()
+            .flat_map(|c| {
+                children(c, "layers").iter().filter_map(move |l| {
+                    let a = l.spec.attrs.get(TEXT_DOCUMENT)?;
+                    let doc = |v: &Value| match v {
+                        Value::TextDocument(d) => (**d).clone(),
+                        other => panic!("{other:?}"),
+                    };
+                    let docs = match &a.value {
+                        Some(v) => vec![doc(v)],
+                        None => a.keyframes.values().map(|k| doc(&k.value)).collect(),
+                    };
+                    Some((format!("\"{}\" ▸ \"{}\"", c.name, l.name), docs))
+                })
+            })
+            .collect();
+        let theirs = exported_text(name);
+        assert_eq!(ours.len(), theirs.len(), "{name}: text layers");
+        for ((at, docs), (_, raw)) in ours.iter().zip(&theirs) {
+            assert_eq!(docs.len(), raw.len(), "{name} {at}: keys");
+            for (d, r) in docs.iter().zip(raw) {
+                checked += 1;
+                let ours = in_export_words(d);
+                for (k, v) in ours.as_object().unwrap() {
+                    // Without fill AE reports white; the file keeps the color.
+                    if k == "fill_color" && r["apply_fill"] == false {
+                        continue;
+                    }
+                    if !json_close(v, &r[k]) {
+                        errors.push(format!("{name} {at} {k}: read {v}, AE {}", r[k]));
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked >= 30, "{checked}");
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn text_style_runs_are_read() {
+    let (read, _) = load("t6");
+    let layers = children(&root(&read, "comps")[0], "layers");
+    let runs = layers.iter().find(|l| l.name == "runs").unwrap();
+    let Some(Value::TextDocument(d)) = &runs.spec.attrs[TEXT_DOCUMENT].value else {
+        panic!()
+    };
+    // build_t6.jsx: "Red big" red at 60, "Blue small" blue at 20.
+    assert_eq!(d.text, "Red big\rBlue small");
+    assert_eq!(
+        (d.style_at(0).font_size, d.style_at(0).fill_color),
+        (60.0, [1.0, 0.0, 0.0, 1.0])
+    );
+    assert_eq!(
+        (d.style_at(8).font_size, d.style_at(8).fill_color),
+        (20.0, [0.0, 0.0, 1.0, 1.0])
+    );
+    assert_eq!(d.runs.len(), 1, "{:?}", d.runs);
+    // Everything in T6's text is read.
+    assert!(
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
+    );
 }

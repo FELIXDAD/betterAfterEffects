@@ -448,11 +448,18 @@ fn aep_files_import_directly() {
     );
     assert_eq!(report.comps.len(), 3, "{report:#?}");
     assert!(report.counts.keyframes >= 10, "{report:#?}");
-    // Text and shape contents are listed as not read, not guessed.
+    // Shape contents are listed as not read, not guessed.
     assert!(
         report
             .of(EntryKind::Export)
-            .any(|e| e.what == "ADBE Text Properties"),
+            .any(|e| e.what == "ADBE Root Vectors Group"),
         "{report:#?}"
     );
+    // The title's text came in as BAE's Source Text.
+    let Some(Value::TextDocument(title)) =
+        r.value("/t1_aep/Top_Folder/Main_Comp/layers/Title", "text:source")
+    else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(title.text, "Hello BAE");
 }

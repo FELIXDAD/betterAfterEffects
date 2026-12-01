@@ -22,6 +22,7 @@
 //! dependencies.
 
 pub mod aep;
+mod aep_text;
 mod command;
 mod error;
 pub mod export;
