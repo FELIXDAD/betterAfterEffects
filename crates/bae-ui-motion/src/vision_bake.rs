@@ -7,11 +7,11 @@ use bae_model::{PrimPath, Time, Value};
 use bae_motion::{import::ImportFile, query};
 use bae_render::{
     AnimEvaluator, OutputAlpha, RenderPurpose, RenderRequest, Renderer, RendererConfig,
+    export::{ExportReadback, ReadbackFormat},
 };
 use bae_ui::{PanelContext, tr};
 use std::{
     fs,
-    io::BufWriter,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -165,6 +165,10 @@ pub(super) fn start(
         .get::<Arc<BakeRenderer>>()
         .and_then(|r| r.0.lock().ok()?.clone())
         .ok_or_else(|| tr("The sequence renderer is warming up.").to_owned())?;
+    // 8-bit PNGs in an 8 bpc project, 16-bit PNGs in a 16 or 32 bpc one: AE
+    // imports both as sRGB, as the effect reads them back. (A float EXR would
+    // be taken as linear and shift the frozen matte's values.)
+    let sixteen = crate::project::project_depth(cx.stage) != "8";
     let sources = cx.resources.get::<PreviewSources>().cloned();
     let effects = cx.resources.get::<PreviewEffects>().cloned();
     let folder = cx
@@ -278,6 +282,7 @@ pub(super) fn start(
                         Ok((frame, min.to_array()))
                     };
                 let mut size = None;
+                let mut readback = sixteen.then(|| ExportReadback::new(renderer.gpu().clone(), 1));
                 let mut origin = None;
                 let mut cached = std::collections::BTreeMap::new();
                 let settings = match &mode {
@@ -338,25 +343,59 @@ pub(super) fn start(
                         .map_err(|e| e.to_string())?;
                         target.submit();
                     }
-                    let pixels = renderer
-                        .read_rgba8(&frame, OutputAlpha::Straight)
-                        .map_err(|e| e.to_string())?;
+                    let (width, height, format, data) = match readback.as_mut() {
+                        Some(readback) => {
+                            readback
+                                .submit(
+                                    &mut renderer,
+                                    &frame,
+                                    OutputAlpha::Straight,
+                                    ReadbackFormat::Rgba16Float,
+                                    0,
+                                )
+                                .map_err(|e| e.to_string())?;
+                            let read = readback
+                                .wait_next()
+                                .ok_or("Frame readback failed")?
+                                .map_err(|e| e.to_string())?;
+                            let format = bae_media::PixelFormat::Rgba16Float;
+                            (read.width, read.height, format, read.data)
+                        }
+                        None => {
+                            let pixels = renderer
+                                .read_rgba8(&frame, OutputAlpha::Straight)
+                                .map_err(|e| e.to_string())?;
+                            let format = bae_media::PixelFormat::Rgba8;
+                            (pixels.width, pixels.height, format, pixels.data)
+                        }
+                    };
                     if size
-                        .replace([pixels.width, pixels.height])
-                        .is_some_and(|s| s != [pixels.width, pixels.height])
+                        .replace([width, height])
+                        .is_some_and(|s| s != [width, height])
                     {
                         return Err(tr(BOUNDS_CHANGED).to_owned());
                     }
                     let file = dir.path().join(format!("frame_{:08}.png", n - first));
-                    let stream = BufWriter::new(fs::File::create(file).map_err(|e| e.to_string())?);
-                    let mut enc = png::Encoder::new(stream, pixels.width, pixels.height);
-                    enc.set_color(png::ColorType::Rgba);
-                    enc.set_depth(png::BitDepth::Eight);
-                    let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-                    writer
-                        .write_image_data(&pixels.data)
+                    let mut settings = bae_media::EncodeSettings::new(
+                        &file,
+                        bae_media::VideoCodec::Png,
+                        width,
+                        height,
+                        info.frame_rate,
+                    )
+                    .with_alpha(bae_media::AlphaMode::Straight);
+                    settings.bit_depth = if sixteen { 16 } else { 8 };
+                    let image = bae_media::CpuFrame {
+                        width,
+                        height,
+                        format,
+                        data,
+                        alpha: bae_media::AlphaMode::Straight,
+                        color: settings.color.clone(),
+                        pixel_aspect: settings.pixel_aspect,
+                    };
+                    bae_media::export::write_image_file(&settings, &file, &image)
                         .map_err(|e| e.to_string())?;
-                    writer.finish().map_err(|e| e.to_string())?;
                     tx.send(Update::Frame((n - first + 1) as u64))
                         .map_err(|e| e.to_string())?;
                     ui.request_repaint();

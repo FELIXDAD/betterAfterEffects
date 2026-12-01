@@ -103,6 +103,11 @@ fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
         serde_json::json!({"id":"layer"}),
     ));
     settle(&mut h);
+    h.state_mut().dispatch(Invocation::with_params(
+        "project.set_settings",
+        serde_json::json!({"bit_depth": "16"}),
+    ));
+    settle(&mut h);
     h.get_by_label("Freeze").click();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(40);
     loop {
@@ -119,13 +124,19 @@ fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
     }
     // The span's end frame is frozen too, as the live effect includes it:
     // frames 0, 1 and 2.
-    let pngs = std::fs::read_dir(directory.path().join("BAE Generated"))
+    let pngs: Vec<_> = std::fs::read_dir(directory.path().join("BAE Generated"))
         .unwrap()
         .flatten()
         .flat_map(|sequence| std::fs::read_dir(sequence.path()).unwrap().flatten())
         .filter(|f| f.file_name().to_string_lossy().ends_with(".png"))
-        .count();
-    assert_eq!(pngs, 3);
+        .map(|f| f.path())
+        .collect();
+    assert_eq!(pngs.len(), 3);
+    // At the project's depth (set to 16 bpc above): 16-bit PNGs.
+    for png in &pngs {
+        assert_eq!(std::fs::read(png).unwrap()[24], 16, "{}", png.display());
+    }
+
     let matte = h
         .state()
         .stage()
@@ -250,6 +261,12 @@ fn content_aware_fill_generates_a_masked_sequence_and_undo_removes_it() {
     let (modifiers, z) = cmd(Key::Z);
     key(&mut h, modifiers, z);
     assert_eq!(expansion(&h), 0.);
+    // An 8 bpc project: 8-bit PNGs (read below byte by byte).
+    h.state_mut().dispatch(Invocation::with_params(
+        "project.set_settings",
+        json!({"bit_depth": "8"}),
+    ));
+    settle(&mut h);
     h.get_by_label("Generate Fill Layer").click();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(40);
     loop {
@@ -298,6 +315,7 @@ fn content_aware_fill_generates_a_masked_sequence_and_undo_removes_it() {
         let mut buf = vec![0; png.output_buffer_size().unwrap()];
         let f = png.next_frame(&mut buf).unwrap();
         assert_eq!((f.width, f.height), (64, 32));
+        assert_eq!(f.bit_depth, png::BitDepth::Eight);
         let i = (16 * 64 + 32) * 4;
         assert!(
             buf[i] > 245 && buf[i + 3] > 245,

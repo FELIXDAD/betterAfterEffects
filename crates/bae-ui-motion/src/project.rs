@@ -578,7 +578,7 @@ fn column_value(stage: &Stage, row: &Row, title: &str) -> String {
 }
 
 /// The project's color depth in bits per channel (Project Settings).
-fn project_depth(stage: &bae_model::Stage) -> String {
+pub(crate) fn project_depth(stage: &bae_model::Stage) -> String {
     PrimPath::new("/project")
         .ok()
         .and_then(|p| stage.prim(&p))
