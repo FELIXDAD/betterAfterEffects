@@ -498,6 +498,29 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 !actions::rig_targets(cx.stage, &session, id).is_empty()
             })
         }
+        crate::text_outlines::CONVERT_TO_TEXT => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::text_outlines::photoshop_type_layers(cx.stage, &s.selected_layers).is_empty()
+        }),
+        crate::text_outlines::PASTE_MATCH => spec.enabled_when(|cx| {
+            crate::tools::shared(cx.resources)
+                .lock()
+                .current()
+                .is_type()
+        }),
+        crate::text_outlines::PASTE_FORMATTING => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            crate::tools::shared(cx.resources)
+                .lock()
+                .current()
+                .is_type()
+                && s.text_selection
+                    .as_ref()
+                    .is_some_and(|(_, _, r)| !r.is_empty())
+                && crate::text_outlines::copied_formatting(&s).is_some()
+        }),
         crate::text_outlines::CREATE_SHAPES
         | crate::text_outlines::CREATE_MASKS
         | crate::text_outlines::PER_CHAR_3D => spec.enabled_when(|cx| {

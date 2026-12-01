@@ -346,8 +346,8 @@ const EDIT: &[Node] = &[
     it(196617, "Copy Expression Only", "motion.edit.copy_expression_only", "", C, Done),
     it(196618, "Paste", "edit.paste", "", B, Partial),
     it(196619, "Paste Reversed Keyframes", "motion.edit.paste_reversed_keyframes", "", C, Todo),
-    it(196620, "Paste Text and Match Formatting", "motion.edit.paste_text_and_match_formatting", "", E, Later),
-    it(196621, "Paste Text Formatting Only", "motion.edit.paste_text_formatting_only", "", E, Later),
+    it(196620, "Paste Text and Match Formatting", "motion.edit.paste_text_and_match_formatting", "", E, Done),
+    it(196621, "Paste Text Formatting Only", "motion.edit.paste_text_formatting_only", "", E, Done),
     it(196622, "Clear", "motion.delete", "", B, Done),
     SEP,
     it(196624, "Duplicate", "motion.duplicate", "", B, Done),
@@ -809,7 +809,7 @@ const LAYER: &[Node] = &[
     sub(
         "Create",
         &[
-            it(23068673, "Convert to Editable Text", "motion.layer.convert_to_editable_text", "", B, Later),
+            it(23068673, "Convert to Editable Text", "motion.layer.convert_to_editable_text", "", B, Done),
             it(23068674, "Create Shapes from Text", "motion.layer.create_shapes_from_text", "", A, Done),
             it(23068675, "Create Masks from Text", "motion.layer.create_masks_from_text", "", A, Done),
             it(23068676, "Create Shapes from Vector Layer", "motion.layer.create_shapes_from_vector_layer", "", A, Later),

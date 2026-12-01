@@ -79,6 +79,8 @@ const ATTRS: &[&str] = &[
     bae_model::psd::LayerImage::CANVAS,
     "psd:ignore_styles",
     "psd:layer_name",
+    crate::text_convert::PSD_TEXT,
+    crate::text_convert::PSD_TEXT_ORIGIN,
     "kind",
     "width",
     "height",

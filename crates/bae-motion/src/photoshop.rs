@@ -150,6 +150,23 @@ fn footage(
     }
     if let Some(l) = layer {
         attrs.insert("psd:layer_name".into(), Value::String(l.name.clone()));
+        // Type layers come in as their pixels, like AE; Layer ▸ Create ▸
+        // Convert to Editable Text turns them into text from this.
+        if let Some((doc, [x, y])) = &l.text {
+            let [ox, oy] = if selection.is_some_and(|s| !s.canvas) {
+                [f64::from(l.origin[0]), f64::from(l.origin[1])]
+            } else {
+                [0.0, 0.0]
+            };
+            attrs.insert(
+                crate::text_convert::PSD_TEXT.into(),
+                Value::TextDocument(Box::new(doc.clone())),
+            );
+            attrs.insert(
+                crate::text_convert::PSD_TEXT_ORIGIN.into(),
+                Value::Vec2([x - ox, y - oy]),
+            );
+        }
     }
     if let Some(s) = selection {
         attrs.extend(s.attributes().into_iter().map(|(k, v)| (k.into(), v)));
@@ -270,11 +287,7 @@ fn stack(
             )?;
             (
                 source,
-                if l.text.is_some() {
-                    LayerKind::Text
-                } else {
-                    LayerKind::Footage
-                },
+                LayerKind::Footage,
                 if canvas { [0, 0] } else { l.origin },
                 if canvas { p.document.size } else { l.size },
             )
@@ -285,24 +298,7 @@ fn stack(
             f64::from(origin[0]) - f64::from(parent_origin[0]) + f64::from(size[0]) / 2.,
             f64::from(origin[1]) - f64::from(parent_origin[1]) + f64::from(size[1]) / 2.,
         ]);
-        if let Some((doc, pos)) = &l.text {
-            args.source = None;
-            args.text = Some(doc.text.clone());
-            args.position = Some([
-                pos[0] - f64::from(parent_origin[0]),
-                pos[1] - f64::from(parent_origin[1]),
-            ]);
-        }
         let path = CreateLayer.run(tx, args)?.path;
-        if let Some((doc, _)) = &l.text {
-            set(
-                tx,
-                &path,
-                "text:source",
-                Value::TextDocument(Box::new(doc.clone())),
-            )?;
-            set(tx, &path, "source", Value::PrimRef(source))?;
-        }
         set(tx, &path, "enabled", Value::Bool(l.visible))?;
         set(tx, &path, "blend_mode", Value::Enum(l.blend.clone()))?;
         set(tx, &path, "transform:opacity", Value::Float(l.opacity))?;

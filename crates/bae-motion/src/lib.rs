@@ -50,6 +50,8 @@
 //! | `text.create_shapes` | Layer > Create > Create Shapes from Text |
 //! | `text.create_masks` | Layer > Create > Create Masks from Text |
 //! | `text.per_character_3d` | Animation > Animate Text > Enable Per-character 3D |
+//! | `text.paste_formatting` | Edit > Paste Text Formatting Only |
+//! | `layer.convert_to_editable_text` | Layer > Create > Convert to Editable Text (Photoshop type) |
 //! | `effect.apply` | Effect menu; double-click or drag in Effects & Presets |
 //! | `effect.remove`, `effect.remove_all` | Delete with effects selected; Effect > Remove All |
 //! | `effect.reorder` | dragging effects in Effect Controls or the timeline |
@@ -104,7 +106,9 @@ pub mod shape;
 pub mod solid;
 pub mod text;
 pub mod text_animators;
+pub mod text_convert;
 pub mod text_outlines;
+pub mod text_paste;
 pub mod text_path;
 pub mod time;
 pub mod tracker;
@@ -266,6 +270,8 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(text_outlines::CreateShapesFromText),
         r.register(text_outlines::CreateMasksFromText),
         r.register(text_outlines::PerCharacter3d),
+        r.register(text_paste::PasteTextFormatting),
+        r.register(text_convert::ConvertToEditableText),
         r.register(SetTimeRemap),
         r.register(TimeStretch),
         r.register(TimeReverse),

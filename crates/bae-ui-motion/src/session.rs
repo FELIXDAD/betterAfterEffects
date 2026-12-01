@@ -591,6 +591,13 @@ pub struct Session {
     pub(crate) straight_quotes: bool,
     /// Viewer selection at a specific source-text frame, retained across panel focus changes.
     pub(crate) text_selection: Option<(PrimPath, Time, std::ops::Range<usize>)>,
+    /// Edit ▸ Paste Text and Match Formatting: plain text the Type tool types
+    /// at its insertion point on its next frame (dropped when nothing is being
+    /// edited).
+    pub(crate) text_paste: Option<String>,
+    /// The formatting of the characters last copied or cut in the Type tool
+    /// (Edit ▸ Paste Text Formatting Only).
+    pub(crate) text_format_clipboard: Option<(bae_model::TextStyle, bae_model::ParagraphStyle)>,
     /// The footage item the Footage panel shows.
     pub footage_view: Option<PrimPath>,
     /// Composition displayed at the root of the Flowchart panel.
