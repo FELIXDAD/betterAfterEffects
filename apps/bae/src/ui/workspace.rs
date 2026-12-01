@@ -17,8 +17,6 @@ use crate::i18n::tr;
 /// What the status bar shows.
 #[derive(Debug, Clone, Default)]
 pub struct StatusInfo {
-    /// GPU summary (`name (backend, type)`).
-    pub gpu: String,
     /// Smoothed CPU time of a UI frame, in milliseconds.
     pub frame_ms: f32,
     /// Surface size in physical pixels.
@@ -30,7 +28,13 @@ pub struct StatusInfo {
     /// Why the last command failed, in the UI language (cleared by the next
     /// change).
     pub notice: String,
+    /// When the notice was set: AE has no status bar, so it shows for a few
+    /// seconds at the window's lower left.
+    pub notice_at: Option<std::time::Instant>,
 }
+
+/// How long a notice stays up.
+const NOTICE_SECONDS: f32 = 6.0;
 
 /// The About window's version line: [`bae_platform::version_line`] with the
 /// build kind translated (the line itself stays English for logs).
@@ -137,14 +141,65 @@ pub struct ShortcutRow {
 
 /// Preferences > Startup & Repair > Reveal Preferences in Explorer / Finder.
 pub const REVEAL_PREFERENCES: &str = "startup_repair.reveal_preferences_in_explorer";
+pub const MEMORY_DETAILS: &str = "memory_cpu.show_memory_usage_details";
+pub const GPU_INFORMATION: &str = "memory_cpu.gpu_information";
+
+pub(crate) fn hardware_information(
+    id: &str,
+    resources: &Resources,
+) -> Option<(&'static str, String)> {
+    match id {
+        MEMORY_DETAILS => {
+            let show = |n: Option<u64>| {
+                n.map(|n| format!("{:.1} MB", n as f64 / (1_u64 << 20) as f64))
+                    .unwrap_or_else(|| "—".to_owned())
+            };
+            let body = format!(
+                "{} {}\nBAE ({})   {} {}",
+                tr("Installed RAM:"),
+                show(bae_platform::memory::total_bytes()),
+                std::process::id(),
+                tr("Resident Memory:"),
+                show(bae_platform::memory::resident_bytes())
+            );
+            Some((tr("Memory Usage Details"), body))
+        }
+        GPU_INFORMATION => {
+            let body = resources
+                .get::<Arc<bae_gpu::GpuContext>>()
+                .map(|gpu| {
+                    let info = gpu.adapter_info();
+                    let mut lines = vec![gpu_summary(gpu)];
+                    if !info.driver.is_empty() {
+                        lines.push(format!("{} {}", tr("Driver:"), info.driver));
+                    }
+                    if !info.driver_info.is_empty() {
+                        lines.push(info.driver_info.clone());
+                    }
+                    lines.push(format!(
+                        "{} {} px",
+                        tr("Maximum Texture Dimension:"),
+                        gpu.limits().max_texture_dimension_2d
+                    ));
+                    lines.join("\n")
+                })
+                .unwrap_or_else(|| tr("No active GPU device.").to_owned());
+            Some((tr("GPU Information"), body))
+        }
+        _ => None,
+    }
+}
 
 /// The workbench plus shell-owned windows.
 pub struct Workspace {
     workbench: Workbench,
+    fullscreen_before_preview: Option<bool>,
     show_about: bool,
+    home: bool,
     /// Preferences (app resource `Arc<PrefsStore>`; in memory when absent).
     prefs: Arc<bae_prefs::PrefsStore>,
     settings: bae_ui::settings::SettingsDialog,
+    audio_page_visible: bool,
 }
 
 impl Workspace {
@@ -153,6 +208,23 @@ impl Workspace {
             .resource::<Arc<bae_prefs::PrefsStore>>()
             .cloned()
             .unwrap_or_default();
+        bae_ui_motion::tools::configure_camera_keys(app, &prefs);
+        if let Some(session) = app.resource::<bae_ui_motion::SharedSession>().cloned() {
+            let apply = move |p: &bae_prefs::Preferences| {
+                session.configure_output(
+                    p.str("audio.audio_default_output"),
+                    p.str("audio.audio_latency_ms")
+                        .parse()
+                        .expect("validated latency"),
+                );
+                session.lock().set_audio_mapping(
+                    p.str("audio.audio_map_left") == "channel_2",
+                    p.str("audio.audio_map_right") == "channel_1",
+                );
+            };
+            apply(&prefs.current());
+            prefs.subscribe(apply);
+        }
         let mut workbench = Workbench::new(app, state);
         // Keyboard Shortcuts presets are files in the config folder (AE: aeks/).
         workbench.set_shortcut_presets_dir(
@@ -161,10 +233,27 @@ impl Workspace {
         );
         Self {
             workbench,
+            fullscreen_before_preview: None,
             show_about: false,
+            home: false,
+            audio_page_visible: false,
             prefs,
             settings: bae_ui::settings::SettingsDialog::default()
-                .with_host_buttons(&[REVEAL_PREFERENCES, "choose"]),
+                .with_cache_root(
+                    app.resource::<bae_platform::AppDirs>()
+                        .map(|dirs| dirs.cache.clone()),
+                )
+                .with_installed_ram(bae_platform::memory::total_bytes())
+                .with_host_buttons(&[
+                    "appearance.reset_coachmarks",
+                    REVEAL_PREFERENCES,
+                    "startup_repair.start_in_safe_mode",
+                    MEMORY_DETAILS,
+                    GPU_INFORMATION,
+                    "disk.empty_disk_cache",
+                    "choose",
+                    "disk.clean_database_and_cache",
+                ]),
         }
     }
 
@@ -174,8 +263,12 @@ impl Workspace {
         self.settings.open(page, &current);
     }
 
-    /// The Preferences window (acceptance tests, macOS run).
-    #[cfg(all(test, target_os = "macos"))]
+    pub fn settings_draft(&self) -> &bae_prefs::Preferences {
+        self.settings.draft()
+    }
+
+    /// The Preferences window for application acceptance tests.
+    #[cfg(test)]
     pub fn settings_dialog(&mut self) -> &mut bae_ui::settings::SettingsDialog {
         &mut self.settings
     }
@@ -183,7 +276,19 @@ impl Workspace {
     /// Buttons of the Preferences window the shell runs ([`REVEAL_PREFERENCES`],
     /// `choose:<key>`).
     pub fn take_settings_requests(&mut self) -> Vec<String> {
-        self.settings.take_requests()
+        let mut requests = self.settings.take_requests();
+        requests.retain(|id| {
+            if id == "appearance.reset_coachmarks" {
+                self.workbench.reset_coachmarks();
+                return false;
+            }
+            true
+        });
+        requests
+    }
+
+    pub fn cache_free_space(&mut self, dir: &std::path::Path, free: u64) {
+        self.settings.set_cache_free_space(dir, free);
     }
 
     /// Answers a Choose Folder… button.
@@ -191,12 +296,38 @@ impl Workspace {
         self.settings.set(key, value);
     }
 
-    /// Ask for the user's role (first launch).
-    /// A modal dialog (the welcome / role picker, Preferences, a module dialog
-    /// such as Composition Settings) is open: it owns the keyboard and the menu
-    /// commands wait.
+    /// Whether Home or another dialog currently owns keyboard input.
     pub fn modal_open(&self, resources: &Resources) -> bool {
-        self.workbench.modal_open(resources) || self.settings.is_open()
+        self.home || self.workbench.modal_open(resources) || self.settings.is_open()
+    }
+
+    /// Home gives way to native menu commands. Other dialogs retain their modal guard.
+    pub fn accepts_native_menu(&mut self, resources: &Resources, inv: &Invocation) -> bool {
+        self.dismiss_home();
+        inv.id == bae_ui::action::ids::QUIT || !self.modal_open(resources)
+    }
+
+    /// Close the startup Home screen as soon as a command or project takes its place.
+    pub fn dismiss_home(&mut self) {
+        if self.home {
+            self.home = false;
+            // Native events can arrive before another frame refreshes the workbench.
+            self.workbench.set_external_modal(self.settings.is_open());
+        }
+    }
+
+    pub fn start_without_project(&mut self, first_run: bool) {
+        if self
+            .prefs
+            .current()
+            .bool("startup_repair.enable_home_screen")
+        {
+            if first_run {
+                self.show_role_picker();
+            } else {
+                self.home = true;
+            }
+        }
     }
 
     pub fn show_role_picker(&mut self) {
@@ -259,10 +390,62 @@ impl Workspace {
         doc: &Document,
         resources: &Resources,
     ) -> Vec<Invocation> {
+        // egui uses these timings for hover tips on both enabled and disabled controls.
+        let show_tips = self.prefs.current().bool("appearance.show_tool_tips");
+        let interaction = &ui.ctx().global_style().interaction;
+        if show_tips == interaction.tooltip_delay.is_infinite() {
+            let defaults = egui::style::Interaction::default();
+            ui.ctx().global_style_mut(|style| {
+                style.interaction.tooltip_delay = if show_tips {
+                    defaults.tooltip_delay
+                } else {
+                    f32::INFINITY
+                };
+                style.interaction.tooltip_grace_time = if show_tips {
+                    defaults.tooltip_grace_time
+                } else {
+                    0.0
+                };
+            });
+        }
+        let mut fullscreen = false;
         if let Some(session) = resources.get::<bae_ui_motion::SharedSession>() {
+            let audio_page = self.settings.is_open() && self.settings.page() == "audio";
+            if audio_page && !self.audio_page_visible {
+                session.refresh_output_devices();
+            }
+            self.audio_page_visible = audio_page;
             let mut s = session.lock();
             s.sync_playback(doc.stage());
             s.tick(std::time::Instant::now());
+            if audio_page {
+                let devices = s.output_devices();
+                self.settings.set_audio_output(
+                    s.audio_output_info(),
+                    s.audio_buffer_ms(),
+                    &devices.default_name,
+                    devices.outputs.clone(),
+                );
+                if s.audio_device_pending() {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_millis(50));
+                }
+            }
+            if s.fullscreen_preview()
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            {
+                s.stop();
+            }
+            fullscreen = s.fullscreen_preview();
+        }
+        if fullscreen && self.fullscreen_before_preview.is_none() {
+            self.fullscreen_before_preview =
+                Some(ui.input(|i| i.viewport().fullscreen.unwrap_or(false)));
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+        } else if !fullscreen && let Some(previous) = self.fullscreen_before_preview.take() {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Fullscreen(previous));
         }
         let title = doc.title();
         let cx = WorkbenchContext {
@@ -272,12 +455,51 @@ impl Workspace {
             title: &title,
             dirty: doc.is_dirty(),
         };
-        self.workbench.set_external_modal(self.settings.is_open());
-        let out = self.workbench.ui(ui, &cx, |ui| status_bar(ui, status));
-        if let bae_ui::settings::Outcome::Ok(prefs) = self.settings.show(ui.ctx())
-            && let Err(error) = self.prefs.set(prefs)
-        {
-            tracing::warn!("could not save preferences: {error}");
+        if fullscreen {
+            return self
+                .workbench
+                .present_panel(ui, &cx, bae_ui::PanelId::new("composition"));
+        }
+        self.workbench
+            .set_external_modal(self.settings.is_open() || self.home);
+        let mut out = self.workbench.ui(ui, &cx, |ui| status_bar(ui, status));
+        if self.home {
+            let modal = egui::Modal::new(egui::Id::new("bae-home")).show(ui.ctx(), |ui| {
+                ui.heading(tr("Welcome to BAE"));
+                ui.horizontal(|ui| {
+                    for (label, id) in [
+                        ("New Project", bae_ui::action::ids::NEW_PROJECT),
+                        ("Open Project", bae_ui::action::ids::OPEN_PROJECT),
+                    ] {
+                        if ui.button(tr(label)).clicked() {
+                            out.push(Invocation::new(id));
+                            self.dismiss_home();
+                        }
+                    }
+                });
+            });
+            if modal.should_close() {
+                self.dismiss_home();
+            }
+        }
+        if self.settings.is_open() {
+            let outcome = self.settings.show(ui.ctx());
+            if outcome == bae_ui::settings::Outcome::None {
+                if let Some(draft) = self.settings.take_display_preview() {
+                    self.prefs.preview_display(Some(draft));
+                    bae_ui::settings::apply(draft);
+                    ui.ctx().request_repaint();
+                }
+            } else {
+                self.prefs.preview_display(None);
+                if let bae_ui::settings::Outcome::Ok(prefs) = outcome
+                    && let Err(error) = self.prefs.set(prefs)
+                {
+                    tracing::warn!("could not save preferences: {error}");
+                }
+                bae_ui::settings::apply(&self.prefs.current());
+                ui.ctx().request_repaint();
+            }
         }
         if self.show_about {
             let mut open = true;
@@ -312,7 +534,18 @@ impl Workspace {
             title: &title,
             dirty: false,
         };
-        (!self.workbench.handle(&inv, &cx)).then_some(inv)
+        if self.workbench.handle(&inv, &cx) {
+            return None;
+        }
+        let mut inv = inv;
+        if matches!(inv.id.as_str(), "attr.set_at" | "attr.set_many")
+            && resources
+                .get::<bae_ui_motion::SharedSession>()
+                .is_some_and(|s| s.lock().auto_key)
+        {
+            inv.params["auto_key"] = true.into();
+        }
+        Some(inv)
     }
 
     /// The menus modules contributed (`Registry<MenuItemSpec>`), for the active
@@ -363,8 +596,29 @@ impl Workspace {
     }
 
     /// The effective keymap of the active workspace (menu shortcuts).
+    #[cfg(target_os = "macos")]
+    pub fn set_standard_system_shortcuts(&mut self, standard: bool) {
+        self.workbench.set_standard_system_shortcuts(standard);
+    }
+
     pub fn keymap(&self) -> &bae_ui::Keymap {
         self.workbench.keymap()
+    }
+
+    /// Remember the workspace independently of project edits and undo.
+    pub fn remember_project_workspace(&self, doc: &mut Document) {
+        doc.set_manifest_field("workspace", Some(self.active_workspace().into()));
+    }
+
+    pub fn restore_project_workspace(&mut self, doc: &Document) {
+        if !self
+            .prefs
+            .current()
+            .bool("project.preserve_current_workspace_on_open")
+            && let Some(id) = doc.manifest_field("workspace").and_then(|v| v.as_str())
+        {
+            self.workbench.switch_workspace(id);
+        }
     }
 
     /// Id of the active workspace.
@@ -374,11 +628,15 @@ impl Workspace {
 
     /// English title of the active workspace.
     pub fn active_workspace_title(&self) -> &str {
-        let active = self.workbench.active_workspace();
+        self.workspace_title(self.workbench.active_workspace())
+            .unwrap_or("")
+    }
+
+    pub fn workspace_title(&self, workspace: &str) -> Option<&str> {
         self.workbench
             .workspaces()
-            .find(|(id, _)| *id == active)
-            .map_or("", |(_, p)| p.title.as_str())
+            .find(|(id, _)| *id == workspace)
+            .map(|(_, p)| p.title.as_str())
     }
 
     /// Workspace ids and English titles in bar order (Window menu).
@@ -390,32 +648,34 @@ impl Workspace {
     }
 }
 
+/// A refused edit's notice, shown for a few seconds at the window's lower
+/// left (BAE keeps AE's window: no status bar).
 fn status_bar(ui: &mut egui::Ui, status: &StatusInfo) {
-    let small = |s: String| {
-        egui::RichText::new(s)
-            .size(10.5)
-            .color(bae_ui::theme::color::TEXT_DIM)
-    };
-    if !status.notice.is_empty() {
-        ui.label(
-            egui::RichText::new(&status.notice)
-                .size(10.5)
-                .color(bae_ui::theme::color::TEXT_STRONG),
-        );
-        ui.separator();
+    if status.notice.is_empty() {
+        return;
     }
-    if !status.gpu.is_empty() {
-        ui.label(small(status.gpu.clone()));
-        ui.separator();
+    let age = status
+        .notice_at
+        .map_or(0.0, |at| at.elapsed().as_secs_f32());
+    if age > NOTICE_SECONDS {
+        return;
     }
-    ui.label(small(
-        tr("frame {ms} ms").replace("{ms}", &format!("{:.2}", status.frame_ms)),
-    ));
-    ui.separator();
-    ui.label(small(format!(
-        "{}×{} @{:.2}x",
-        status.size_px[0], status.size_px[1], status.pixels_per_point
-    )));
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs_f32(
+            (NOTICE_SECONDS - age).max(0.05),
+        ));
+    egui::Frame::new()
+        .fill(bae_ui::theme::color::FIELD)
+        .stroke(egui::Stroke::new(1.0, bae_ui::theme::color::FIELD_BORDER))
+        .corner_radius(3.0)
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(&status.notice)
+                    .size(11.5)
+                    .color(bae_ui::theme::color::TEXT_STRONG),
+            );
+        });
 }
 
 /// Shows the published viewport texture, fitted into the panel.

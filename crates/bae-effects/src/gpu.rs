@@ -27,11 +27,15 @@ pub(crate) enum Binding {
     Uniform(u32),
     /// A sampled float texture (read with `textureLoad`, never filtered).
     Texture,
+    /// Read-only structured data used by a compute kernel.
+    ReadBuffer,
     /// An unfiltered 3D lookup texture.
     Texture3d,
+    /// Raw scalar planes from a multi-channel footage frame.
+    UintTextureArray,
     /// A write-only storage texture.
     Storage(wgpu::TextureFormat),
-    ReadBuffer,
+    /// Read-write structured data used by a compute kernel.
     ReadWriteBuffer,
 }
 
@@ -116,6 +120,7 @@ pub(crate) struct Runtime {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub particles: OnceLock<Result<crate::categories::simulation::Engine, String>>,
+    pub mesh_upload: OnceLock<Mutex<wgpu::util::StagingBelt>>,
     ring: UniformRing,
     placeholder: wgpu::TextureView,
     kernels: Mutex<FxHashMap<KernelKey, Arc<Kernel>>>,
@@ -186,6 +191,7 @@ impl Runtime {
             })
             .create_view(&wgpu::TextureViewDescriptor::default());
         Self {
+            mesh_upload: OnceLock::new(),
             device,
             queue,
             particles: OnceLock::new(),
@@ -313,6 +319,11 @@ impl Runtime {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: true,
                         min_binding_size: NonZeroU64::new(u64::from(size)),
+                    },
+                    Binding::UintTextureArray => wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Uint,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
                     },
                     Binding::Texture | Binding::Texture3d => wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: false },

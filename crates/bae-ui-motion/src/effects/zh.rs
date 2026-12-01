@@ -2,17 +2,49 @@
 //! see `bae_ui::i18n`; AE's Simplified Chinese UI terms).
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Source channels unavailable", "当前帧没有可用的素材通道"),
+    ("Copy source", "复制源通道"),
+    ("No object selected", "尚未选择物体"),
+    (
+        "Enable Selection Mode and click an object in the viewer",
+        "启用选择模式后，在查看器中点击物体",
+    ),
     // Effect Controls / Effects & Presets.
     ("Swap Colors", "交换颜色"),
     ("Missing effect", "缺失效果"),
     ("BAE built-in effect", "BAE 内置效果"),
     ("Not available in BAE yet", "BAE 暂不支持"),
+    // AE 26 zh_CN ($$$/AE/EGG/LStr/1926).
+    (
+        "Effects cannot be applied to lights or cameras.",
+        "无法将效果应用于灯或摄像机。",
+    ),
     ("Effect", "效果"),
     ("Effects & Presets", "效果和预设"),
     ("Search", "搜索"),
+    (
+        "Show Effects for All Color Depths",
+        "显示所有颜色深度的效果",
+    ),
+    ("Show GPU Capable Effects Only", "仅显示 GPU 能够实现的效果"),
+    ("Categories", "类别"),
+    ("Alphabetical", "按字母顺序"),
+    ("Explorer Folders", "资源管理器文件夹"),
+    ("Finder Folders", "查找程序文件夹"),
+    ("Category", "类别"),
+    ("Version", "版本"),
+    ("Effect Manager", "效果管理器"),
+    (
+        "Changes take effect when BAE restarts.",
+        "更改将在重新启动 BAE 后生效。",
+    ),
+    ("Built-in Effects", "内置效果"),
     // Effect commands (bae-motion `effect.*`).
     ("Apply Effect", "应用效果"),
     ("Paint Stroke", "绘画描边"),
+    ("Add Puppet Pin", "添加操控点"),
+    ("Remove Selected Puppet Parameters", "移除所选操控参数"),
+    ("Create Puppet Mesh", "创建操控网格"),
     ("Remove Effect", "移除效果"),
     ("Reorder Effects", "排列效果"),
     ("Effect On/Off", "效果开关"),
@@ -25,4 +57,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("New Text", "新建文本"),
     ("Edit Text", "编辑文本"),
     ("Change Path", "更改路径"),
+    ("Browse...", "浏览..."),
+    ("Load your own LUT", "需要自行加载 LUT"),
+    ("Loading LUT…", "正在加载 LUT…"),
 ];

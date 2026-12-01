@@ -11,7 +11,7 @@ use bae_motion::markers::markers_of;
 use super::*;
 
 /// Snapping distance (points).
-const SNAP_PX: f32 = 8.0;
+pub(super) const SNAP_PX: f32 = 8.0;
 /// The pale slip-edit bar.
 const SOURCE_BAR: Color32 = Color32::from_rgba_premultiplied(70, 70, 70, 140);
 
@@ -24,7 +24,12 @@ pub(super) struct BarPlan {
 }
 
 /// Snap targets for bar edges: everything except the dragged layers.
-fn bar_targets(stage: &Stage, info: &CompInfo, now: Time, exclude: &[PrimPath]) -> Vec<Time> {
+pub(super) fn bar_targets(
+    stage: &Stage,
+    info: &CompInfo,
+    now: Time,
+    exclude: &[PrimPath],
+) -> Vec<Time> {
     let mut out = vec![
         now,
         Time::ZERO,
@@ -51,6 +56,15 @@ fn bar_targets(stage: &Stage, info: &CompInfo, now: Time, exclude: &[PrimPath]) 
 }
 
 impl TimelinePanel {
+    /// The comp-time span a trim may reach: the untrimmed source of a
+    /// time-based layer, unlimited once Time Remap is on (AE).
+    fn trim_bounds(stage: &Stage, layer: &PrimPath) -> (Time, Time) {
+        match source_bar(stage, layer) {
+            Some((s, e)) => (s, e),
+            None => (Time::MIN, Time::MAX),
+        }
+    }
+
     /// The bar drag's offset this frame (computed once, before the rows draw).
     pub(super) fn plan_bar_drag(
         &self,
@@ -134,13 +148,17 @@ impl TimelinePanel {
             Drag::TrimIn { layer, .. } => {
                 let t = query::layer_timing(stage, layer);
                 let (a, b) = (t.in_point.min(t.out_point), t.in_point.max(t.out_point));
-                let to = (a + d).min(b - frame);
+                let to = (a + d)
+                    .min(b - frame)
+                    .max(Self::trim_bounds(stage, layer).0);
                 cx.invoke_with("layer.trim", json!({"layers": [layer], "in_point": to}));
             }
             Drag::TrimOut { layer, .. } => {
                 let t = query::layer_timing(stage, layer);
                 let (a, b) = (t.in_point.min(t.out_point), t.in_point.max(t.out_point));
-                let to = (b + d).max(a + frame);
+                let to = (b + d)
+                    .max(a + frame)
+                    .min(Self::trim_bounds(stage, layer).1);
                 cx.invoke_with("layer.trim", json!({"layers": [layer], "out_point": to}));
             }
             Drag::Slip { layer, .. } => {
@@ -180,7 +198,8 @@ impl TimelinePanel {
             timing.in_point.min(timing.out_point),
             timing.in_point.max(timing.out_point),
         );
-        let mut source = query::source_span(stage, layer);
+        let mut source = source_bar(stage, layer);
+        let bounds = Self::trim_bounds(stage, layer);
         // Live preview of a bar drag.
         let frame = info.frame_duration();
         if let Some(plan) = self.bar_plan {
@@ -191,8 +210,12 @@ impl TimelinePanel {
                     b += d;
                     source = source.map(|(s, e)| (s + d, e + d));
                 }
-                Some(Drag::TrimIn { layer: l, .. }) if l == layer => a = (a + d).min(b - frame),
-                Some(Drag::TrimOut { layer: l, .. }) if l == layer => b = (b + d).max(a + frame),
+                Some(Drag::TrimIn { layer: l, .. }) if l == layer => {
+                    a = (a + d).min(b - frame).max(bounds.0)
+                }
+                Some(Drag::TrimOut { layer: l, .. }) if l == layer => {
+                    b = (b + d).max(a + frame).min(bounds.1)
+                }
                 Some(Drag::Slip { layer: l, .. }) if l == layer => {
                     source = source.map(|(s, e)| (s + d, e + d));
                 }
@@ -200,9 +223,10 @@ impl TimelinePanel {
             }
         }
         let graph = Rect::from_min_max(pos2(axis.left, rect.top()), rect.max);
+        // AE: the bar fills the row down to its rule.
         let bar = Rect::from_min_max(
-            pos2(axis.x(a), rect.top() + 2.0),
-            pos2(axis.x(b), rect.bottom() - 2.0),
+            pos2(axis.x(a), rect.top()),
+            pos2(axis.x(b), rect.bottom() - 1.0),
         )
         .intersect(graph);
         let locked = query::is_locked(stage, layer);
@@ -264,7 +288,17 @@ impl TimelinePanel {
         #[cfg(test)]
         self.last_bars.push((layer.clone(), bar));
         let c = theme::layer_bar_color(label_of(stage, layer), selected);
-        ui.painter().with_clip_rect(graph).rect_filled(bar, 1.0, c);
+        let p = ui.painter().with_clip_rect(graph);
+        p.rect_filled(bar, 0.0, c);
+        // AE's bevel: a lighter top edge (much lighter when selected), a darker
+        // bottom edge.
+        let top = theme::lerp(c, Color32::WHITE, if selected { 0.35 } else { 0.02 });
+        p.hline(bar.x_range(), bar.top() + 0.5, Stroke::new(1.0, top));
+        p.hline(
+            bar.x_range(),
+            bar.bottom() - 0.5,
+            Stroke::new(1.0, theme::lerp(c, Color32::BLACK, 0.2)),
+        );
         let edge = 5.0;
         let resp = ui
             .interact(
@@ -293,11 +327,14 @@ impl TimelinePanel {
             select_layer(session, stage, layer, ui.input(|i| i.modifiers));
         }
         if resp.double_clicked() {
-            // A precomp opens its comp at the matching time, any other layer the
-            // Layer panel (AE).
-            if !self.open_precomp(cx, session, layer) {
-                crate::layer_panel::open(cx, session, layer);
-            }
+            crate::layer_panel::open_clicked(
+                cx,
+                session,
+                layer,
+                ui.input(|i| i.modifiers.alt),
+                crate::tools::shared(cx.resources).current(),
+                &mut self.eval,
+            );
         }
         // Right-click: the layer context menu (as on the layer name).
         let mut menu_out = None;
@@ -344,4 +381,13 @@ impl TimelinePanel {
             });
         }
     }
+}
+
+/// The pale slip-edit bar of a time-based layer (its untrimmed source in comp
+/// time); none once Time Remap is on, when the layer can run past its source.
+fn source_bar(stage: &Stage, layer: &PrimPath) -> Option<(Time, Time)> {
+    if bool_attr(stage, layer, "time_remap_enabled") {
+        return None;
+    }
+    query::source_span(stage, layer)
 }

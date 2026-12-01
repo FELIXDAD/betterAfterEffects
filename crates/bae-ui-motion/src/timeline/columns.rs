@@ -39,14 +39,16 @@ impl Column {
     ];
     fn spec(self) -> (&'static str, f32, f32) {
         match self {
-            Self::Av => ("A/V Features", 64.0, 64.0),
-            Self::Label => ("Label", 18.0, 18.0),
-            Self::Index => ("#", 28.0, 22.0),
-            Self::Name => ("Source Name", 138.0, 65.0),
+            // AE 26's default widths (measured: edges at 68, 100, 133, 266,
+            // 403 and 520 pt with the disclosure cell before Label).
+            Self::Av => ("A/V Features", 63.0, 63.0),
+            Self::Label => ("Label", 17.0, 17.0),
+            Self::Index => ("#", 33.0, 22.0),
+            Self::Name => ("Source Name", 133.0, 65.0),
             Self::Comment => ("Comment", 120.0, 46.0),
-            Self::Switches => ("Switches", 8.0 * SW + 14.0, 8.0 * SW),
+            Self::Switches => ("Switches", 8.0 * SW + 17.0, 8.0 * SW),
             Self::Modes => ("Modes", modes::MODES_W, modes::MODES_W),
-            Self::Parent => ("Parent & Link", 120.0, 84.0),
+            Self::Parent => ("Parent & Link", 117.0, 84.0),
             Self::Keys => ("Keys", 55.0, 45.0),
             Self::RenderTime => ("Render Time", 88.0, 55.0),
             Self::In => ("In", 84.0, 38.0),
@@ -149,6 +151,8 @@ impl Columns {
             edges[c as usize] = (x, width);
             x += width;
         }
+        // AE leaves the outline 15 pt wider than its columns.
+        x += 15.0;
         let bounds = (full.width() - 200.0).max(full.width() * 0.4);
         let min = 120.0_f32.min(bounds);
         let mut width = self.split.unwrap_or(x).clamp(min, bounds);
@@ -158,6 +162,11 @@ impl Columns {
         );
         let handle = ui
             .interact(divider, ui.id().with("outline_split"), Sense::drag())
+            .labeled_value(
+                egui::WidgetType::Slider,
+                tr("Timeline Layer Pane Width"),
+                &format!("{width:.0}"),
+            )
             .on_hover_cursor(CursorIcon::ResizeHorizontal);
         if handle.dragged() {
             width = (width + handle.drag_delta().x).clamp(min, bounds);
@@ -197,11 +206,17 @@ impl Columns {
         let max_offset = cols.content - cols.viewport;
         let x = track.left() + travel * self.offset / max_offset;
         let thumb = Rect::from_min_size(pos2(x, track.top()), vec2(thumb_width, track.height()));
-        let drag = ui.interact(
-            thumb.expand2(vec2(0.0, 1.0)),
-            ui.id().with("outline_scrollbar"),
-            Sense::drag(),
-        );
+        let drag = ui
+            .interact(
+                thumb.expand2(vec2(0.0, 1.0)),
+                ui.id().with("outline_scrollbar"),
+                Sense::drag(),
+            )
+            .labeled_value(
+                egui::WidgetType::ScrollBar,
+                tr("Scroll Timeline Columns"),
+                &format!("{:.0}", self.offset),
+            );
         if drag.dragged() {
             self.offset =
                 (self.offset + drag.drag_delta().x * max_offset / travel).clamp(0.0, max_offset);
@@ -210,9 +225,27 @@ impl Columns {
         ui.painter().rect_filled(thumb, 2.0, color::ICON_DIM);
     }
 
+    pub(super) fn menu(&mut self, ui: &mut Ui) {
+        crate::common::submenu(ui, tr("Columns"), &mut |ui| {
+            for c in Column::ALL {
+                let mut on = self.visible(c);
+                let response = ui.add_enabled(
+                    c != Column::Name,
+                    egui::Checkbox::new(&mut on, tr(c.title())),
+                );
+                if response.changed() {
+                    self.toggle(c);
+                    ui.close();
+                }
+            }
+        });
+    }
+
     pub(super) fn header_controls(&mut self, ui: &Ui, row: Rect, cols: &Cols) {
         let outline = Rect::from_min_max(row.min, pos2(row.left() + cols.end, row.bottom()));
-        let header = ui.interact(outline, ui.id().with("timeline_columns"), Sense::click());
+        let header = ui
+            .interact(outline, ui.id().with("timeline_columns"), Sense::click())
+            .labeled(egui::WidgetType::Button, tr("Timeline Columns"));
         let on = header
             .ctx
             .input(|i| i.pointer.interact_pos())
@@ -253,30 +286,32 @@ impl Columns {
             }
             ui.add_enabled(false, egui::Button::new(tr("Rename This...")));
             ui.separator();
-            crate::common::submenu(ui, tr("Columns"), &mut |ui| {
-                for c in Column::ALL {
-                    let mut on = self.visible(c);
-                    let response = ui.add_enabled(
-                        c != Column::Name,
-                        egui::Checkbox::new(&mut on, tr(c.title())),
-                    );
-                    if response.changed() {
-                        self.toggle(c);
-                        ui.close();
-                    }
-                }
-            });
+            self.menu(ui);
         });
         for c in Column::ALL.into_iter().filter(|&c| cols.visible(c)) {
             let x = row.left() + cols.right(c);
-            ui.painter()
-                .vline(x - 0.5, row.y_range(), Stroke::new(1.0, color::SEPARATOR));
+            // AE 26: a short 3 pt gray bar after each title (Name's switch
+            // boxes start 6 pt after its bar).
+            let bar = if c == Column::Name { x - 3.0 } else { x };
+            ui.painter().rect_filled(
+                Rect::from_min_max(
+                    pos2(bar, row.top() + 4.0),
+                    pos2(bar + 3.0, row.bottom() - 3.0),
+                ),
+                0.0,
+                color::ROW,
+            );
             let handle = Rect::from_center_size(pos2(x, row.center().y), vec2(6.0, row.height()));
             let resp = ui
                 .interact(
                     handle,
                     ui.id().with(("column_width", c as usize)),
                     Sense::drag(),
+                )
+                .labeled_value(
+                    egui::WidgetType::Slider,
+                    &bae_ui::a11y::context(&[tr("Column Width"), tr(c.spec().0)]),
+                    &format!("{:.0}", cols.width(c)),
                 )
                 .on_hover_cursor(CursorIcon::ResizeHorizontal);
             if resp.dragged() {

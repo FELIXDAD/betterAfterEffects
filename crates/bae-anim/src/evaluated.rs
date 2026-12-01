@@ -34,6 +34,8 @@ pub struct EvaluatedComp {
     pub motion_blur: MotionBlur,
     /// The comp's Enable Frame Blending switch.
     pub frame_blending: bool,
+    /// The comp renders 3D with Advanced 3D (models, extrusion …).
+    pub advanced_3d: bool,
     /// Layers in AE stacking order: `layers[0]` is the top layer (AE index 1). The
     /// renderer composites from the last to the first. Every layer is listed, including
     /// invisible ones (track mattes, parents, cameras), so indices are stable.
@@ -112,6 +114,10 @@ pub struct EvaluatedLayer {
     pub text_path: Option<TextPathOptions>,
     pub camera: Option<CameraState>,
     pub light: Option<LightState>,
+    /// 3D layers' Material Options.
+    pub material: Option<MaterialState>,
+    /// Text and shape layers' Geometry Options (Advanced 3D).
+    pub geometry: Option<GeometryState>,
     /// Other layers this layer's expressions read at this time (`thisComp.layer(…)`,
     /// `parent`, `comp(…)`), so caches can invalidate it when they change.
     pub depends_on: Vec<PrimPath>,
@@ -122,6 +128,8 @@ pub struct EvaluatedLayer {
 pub struct LayerSwitches {
     /// Video switch (eye).
     pub enabled: bool,
+    /// Sampling quality of this layer.
+    pub quality: LayerQuality,
     /// Effect switch (fx): the layer's effects render (AE default on).
     pub effects: bool,
     pub solo: bool,
@@ -135,6 +143,26 @@ pub struct LayerSwitches {
     pub preserve_transparency: bool,
     /// The layer's Frame Blending switch (AE-CMP-065).
     pub frame_blending: FrameBlending,
+}
+
+/// Quality in increasing sampling order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerQuality {
+    Wireframe,
+    Draft,
+    #[default]
+    Best,
+}
+
+impl LayerQuality {
+    pub fn from_token(token: Option<&str>) -> Self {
+        match token {
+            Some("wireframe") => Self::Wireframe,
+            Some("draft") => Self::Draft,
+            _ => Self::Best,
+        }
+    }
 }
 
 /// A layer's Frame Blending switch.
@@ -290,6 +318,57 @@ impl EvaluatedPrim {
     }
 }
 
+/// A 3D layer's Material Options, evaluated (keyframe easing and expressions
+/// apply).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct MaterialState {
+    /// AE's 0 Off, 1 On, 2 Only.
+    pub casts_shadows: u8,
+    /// Percent.
+    pub light_transmission: f64,
+    /// AE's 0 Off, 1 On, 2 Only.
+    pub accepts_shadows: u8,
+    pub accepts_lights: bool,
+    /// Percent.
+    pub ambient: f64,
+    /// Percent.
+    pub diffuse: f64,
+    /// Percent.
+    pub specular_intensity: f64,
+    /// Percent.
+    pub specular_shininess: f64,
+    /// Percent.
+    pub metal: f64,
+    /// Advanced 3D: the colour of the shadows it casts.
+    pub shadow_color: [f64; 4],
+    /// Advanced 3D: 0 Off, 1 On, 2 Only.
+    pub appears_in_reflections: u8,
+    /// Percent.
+    pub reflection_intensity: f64,
+    /// Percent.
+    pub reflection_sharpness: f64,
+    /// Percent.
+    pub reflection_rolloff: f64,
+    /// Percent.
+    pub transparency: f64,
+    /// Percent.
+    pub transparency_rolloff: f64,
+    pub index_of_refraction: f64,
+}
+
+/// Geometry Options of a text or shape layer (Advanced 3D).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct GeometryState {
+    /// 1 None, 2 Angular, 3 Concave, 4 Convex.
+    pub bevel_style: u8,
+    pub bevel_direction: u8,
+    pub bevel_depth: f64,
+    /// Percent.
+    pub hole_bevel_depth: f64,
+    /// Pixels.
+    pub extrusion_depth: f64,
+}
+
 /// Camera layer state (AE-ANI-009/022).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct CameraState {
@@ -302,11 +381,49 @@ pub struct CameraState {
     pub aperture: f64,
     /// Percent.
     pub blur_level: f64,
+    /// The lens's iris and highlights (the depth-of-field blur's shape).
+    pub iris: Iris,
     /// In the camera's parent space.
     pub point_of_interest: DVec3,
     /// Camera space → comp space. The camera looks along local +z, local +y is
     /// screen-down. The view matrix is its inverse.
     pub world_matrix: DMat4,
+}
+
+/// A camera's iris and highlight options (AE's Camera Options): the shape and
+/// brightness of the depth-of-field blur.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Iris {
+    /// 1 Fast Rectangle, 3–10 the polygon's blade count (AE's menu values).
+    pub shape: u32,
+    /// Degrees.
+    pub rotation: f64,
+    /// Percent: 0 the polygon, 100 a circle.
+    pub roundness: f64,
+    pub aspect_ratio: f64,
+    /// Percent: brighter rim of the blur's disc.
+    pub diffraction_fringe: f64,
+    /// 0–100.
+    pub highlight_gain: f64,
+    /// 0–1: brightness above which highlights are boosted.
+    pub highlight_threshold: f64,
+    /// 0–100.
+    pub highlight_saturation: f64,
+}
+
+impl Default for Iris {
+    fn default() -> Self {
+        Self {
+            shape: 1,
+            rotation: 0.0,
+            roundness: 0.0,
+            aspect_ratio: 1.0,
+            diffraction_fringe: 0.0,
+            highlight_gain: 0.0,
+            highlight_threshold: 1.0,
+            highlight_saturation: 0.0,
+        }
+    }
 }
 
 /// Light layer state.
@@ -327,6 +444,15 @@ pub struct LightState {
     pub point_of_interest: DVec3,
     /// Light space → comp space; spot/parallel lights shine along local +z.
     pub world_matrix: DMat4,
+    /// Environment lights: the layer (index in the comp) whose image lights
+    /// the scene (AE's Source).
+    pub source: Option<usize>,
+    /// Environment lights: the image shows behind the layers.
+    pub background_visible: bool,
+    /// Percent.
+    pub background_opacity: f64,
+    /// Percent.
+    pub background_blur: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]

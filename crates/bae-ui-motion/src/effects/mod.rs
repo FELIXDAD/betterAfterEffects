@@ -9,10 +9,14 @@
 pub(crate) mod browser;
 pub(crate) mod controls;
 mod eq_response;
+mod exr;
 mod lumetri_curve;
+pub(crate) mod lut;
+pub mod manager;
+mod pinyin;
 mod warp_grid;
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 use bae_app::{Registry, Resources};
 use bae_effects::EffectInfo;
@@ -123,6 +127,39 @@ pub(crate) fn effect_name(match_name: &str, def: Option<&EffectDef>) -> String {
     }
 }
 
+/// The name an applied effect shows: its own, or — while it still has the
+/// effect's English default name ("Gaussian Blur", "Gaussian Blur 2") — the
+/// effect's name in the UI language (AE names effects in the language they
+/// were applied in; BAE stores the English one).
+pub(crate) fn instance_name(stage: &bae_model::Stage, effect: &bae_model::PrimPath) -> String {
+    let name = bae_motion::query::display_name_of(stage, effect);
+    let match_name = stage
+        .prim(effect)
+        .and_then(|v| bae_motion::query::static_value(&v, "match_name"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    let def = global().and_then(|r| r.def(&match_name));
+    let english = directory()
+        .iter()
+        .find(|e| e.match_name == match_name)
+        .map(|e| e.name.to_owned())
+        .or_else(|| def.as_ref().map(|d| d.name.clone()));
+    let Some(english) = english else {
+        return name;
+    };
+    let shown = effect_name(&match_name, def.as_deref());
+    if name == english {
+        return shown;
+    }
+    match name
+        .strip_prefix(english.as_str())
+        .and_then(|r| r.strip_prefix(' '))
+    {
+        Some(n) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => format!("{shown} {n}"),
+        _ => name,
+    }
+}
+
 /// Localized label of `param` of effect `match_name`.
 pub(crate) fn param_label(match_name: &str, param: &EffectParamDef) -> String {
     if chinese()
@@ -174,19 +211,73 @@ pub(crate) fn layer_masks(stage: &Stage, effect: &PrimPath) -> Vec<PrimPath> {
         .collect()
 }
 
-/// A dragged effect (Effects & Presets → a layer in the timeline or viewer).
+/// An effect or animation preset dragged from Effects & Presets onto a layer
+/// (in the Timeline or the viewer) or into Effect Controls.
 #[derive(Clone, Debug)]
-pub(crate) struct EffectDrag(pub String);
+pub(crate) enum EffectDrag {
+    Effect(String),
+    Preset(std::sync::Arc<[bae_motion::effect::PresetEffect]>),
+}
 
-/// The match name of the last applied effect (Effect ▸ Last Effect).
-static LAST: Mutex<Option<String>> = Mutex::new(None);
+impl EffectDrag {
+    /// Apply it to `layers` (one undo step).
+    pub(crate) fn apply(&self, cx: &mut PanelContext<'_>, layers: &[PrimPath]) {
+        match self {
+            EffectDrag::Effect(m) => apply(cx, layers, m),
+            EffectDrag::Preset(effects) => crate::presets::apply_to_layers(cx, layers, effects),
+        }
+    }
+}
 
-/// Applies `match_name` to `layers` (one undo step) and remembers it for
-/// Effect ▸ Last Effect.
+/// The layers of `layers` that can take an effect (AE: not lights or
+/// cameras; audio layers only audio effects), and whether a light or camera
+/// was left out.
+fn applicable(cx: &PanelContext<'_>, layers: &[PrimPath], audio: bool) -> (Vec<PrimPath>, bool) {
+    let mut refused = false;
+    let layers = layers
+        .iter()
+        .filter(
+            |l| match bae_motion::query::layer_kind(cx.stage, l).as_deref() {
+                Some("camera" | "light") => {
+                    refused = true;
+                    false
+                }
+                Some("audio") => audio,
+                _ => true,
+            },
+        )
+        .cloned()
+        .collect();
+    (layers, refused)
+}
+
+/// Whether `match_name` is an audio effect (the only kind audio layers take).
+fn is_audio(cx: &PanelContext<'_>, match_name: &str) -> bool {
+    registries(cx.resources)
+        .and_then(|r| r.def(match_name))
+        .is_some_and(|d| d.category == "Audio")
+}
+
+/// AE's message when an effect only met lights and cameras.
+pub(crate) fn refuse_lights_and_cameras(cx: &PanelContext<'_>) {
+    crate::dialogs::alert(
+        cx,
+        bae_ui::tr("Effect"),
+        bae_ui::tr("Effects cannot be applied to lights or cameras.").to_owned(),
+    );
+}
+
+/// Applies `match_name` to the `layers` that can take it (one undo step) and
+/// remembers it for Effect ▸ Last Effect.
 pub(crate) fn apply(cx: &mut PanelContext<'_>, layers: &[PrimPath], match_name: &str) {
+    let (layers, refused) = applicable(cx, layers, is_audio(cx, match_name));
     if layers.is_empty() {
+        if refused {
+            refuse_lights_and_cameras(cx);
+        }
         return;
     }
+    let layers = layers.as_slice();
     // AE selects the applied effect (its point controls show in the viewer).
     let before = layers
         .iter()
@@ -202,10 +293,16 @@ pub(crate) fn apply(cx: &mut PanelContext<'_>, layers: &[PrimPath], match_name: 
         "effect.apply",
         json!({"layers": layers, "match_name": match_name}),
     );
-    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(match_name.to_owned());
+    // AE brings Effect Controls to the front with the new effect.
+    cx.invoke_with(
+        bae_ui::action::ids::OPEN_PANEL,
+        json!({"id": "effect_controls"}),
+    );
+    common::session(cx.resources).lock().last_effect = Some(match_name.to_owned());
 }
 
-fn selected_layers(cx: &PanelContext<'_>) -> Vec<PrimPath> {
+/// The selected layers of the active composition.
+pub(crate) fn selected_layers(cx: &PanelContext<'_>) -> Vec<PrimPath> {
     let session = common::session(cx.resources);
     if common::active_comp(cx.stage, &session).is_none() {
         return Vec::new();
@@ -230,7 +327,12 @@ pub(crate) struct EffectActions;
 
 impl ActionHandler for EffectActions {
     fn actions(&self) -> Vec<String> {
-        vec![APPLY.into(), LAST_EFFECT.into(), REMOVE_ALL.into()]
+        vec![
+            APPLY.into(),
+            LAST_EFFECT.into(),
+            REMOVE_ALL.into(),
+            lut::BROWSE.into(),
+        ]
     }
 
     fn workspace(&self) -> Option<&str> {
@@ -240,6 +342,10 @@ impl ActionHandler for EffectActions {
     fn handle(&self, inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         let layers = selected_layers(cx);
         match inv.id.as_str() {
+            lut::BROWSE => {
+                lut::browse(inv, cx);
+                true
+            }
             APPLY => {
                 if let Some(m) = inv.params.get("match_name").and_then(|v| v.as_str()) {
                     apply(cx, &layers, m);
@@ -247,7 +353,7 @@ impl ActionHandler for EffectActions {
                 true
             }
             LAST_EFFECT => {
-                let last = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let last = common::session(cx.resources).lock().last_effect.clone();
                 if let Some(m) = last {
                     apply(cx, &layers, &m);
                 }
@@ -273,7 +379,7 @@ fn has_layers(cx: &bae_ui::menu::MenuContext<'_>) -> bool {
 
 /// Enabled check of Effect ▸ Last Effect.
 pub(crate) fn last_effect_enabled(cx: &bae_ui::menu::MenuContext<'_>) -> bool {
-    LAST.lock().unwrap_or_else(|e| e.into_inner()).is_some() && has_layers(cx)
+    common::session(cx.resources).lock().last_effect.is_some() && has_layers(cx)
 }
 
 /// Enabled check of Effect ▸ Remove All: selected layers with effects.
@@ -290,6 +396,28 @@ pub(crate) fn remove_all_enabled(cx: &bae_ui::menu::MenuContext<'_>) -> bool {
 /// `["Effect", <category>]`, `levels` = the submenu's position): every AE
 /// effect of the category, sorted by its localized name like AE, greyed
 /// unless BAE implements it and layers are selected.
+/// How an effect's menu title sorts: as itself in English; in Chinese
+/// lowercased with each character as its pinyin, so Chinese names fall among
+/// the Latin ones as in AE 26 (场深度 before Cryptomatte, #730).
+fn menu_sort_key(title: &str) -> String {
+    if bae_ui::i18n::lang() != bae_ui::i18n::Lang::Zh {
+        return title.to_owned();
+    }
+    zh_sort_key(title)
+}
+
+/// [`menu_sort_key`] in Chinese.
+fn zh_sort_key(title: &str) -> String {
+    let mut out = String::with_capacity(title.len() * 2);
+    for c in title.chars() {
+        match pinyin::PINYIN.binary_search_by_key(&c, |(k, _)| *k) {
+            Ok(i) => out.push_str(pinyin::PINYIN[i].1),
+            Err(_) => out.extend(c.to_lowercase()),
+        }
+    }
+    out
+}
+
 pub(crate) fn menu_items(
     path: &[&'static str],
     levels: &[MenuPos],
@@ -302,7 +430,7 @@ pub(crate) fn menu_items(
         .enumerate()
         .map(|(i, e)| {
             let mut at = levels.to_vec();
-            at.push(MenuPos::new(0, i as i32 + 1).sorted());
+            at.push(MenuPos::new(0, i as i32 + 1).collated(menu_sort_key));
             let match_name = e.match_name;
             let spec = MenuItemSpec::new(path, e.name, APPLY)
                 .workspace(workspace)
@@ -323,6 +451,36 @@ mod tests;
 #[cfg(test)]
 mod directory_tests {
     use super::*;
+
+    /// #730: Effect ▸ 3D Channel in Chinese sorts as AE 26 (pinyin among the
+    /// Latin names).
+    #[test]
+    fn chinese_effect_menu_sorts_by_pinyin() {
+        let mut names = [
+            "Cryptomatte",
+            "雾 3D",
+            "IDentifier",
+            "场深度",
+            "3D 通道提取",
+            "深度遮罩",
+            "ID 遮罩",
+            "EXtractoR",
+        ];
+        names.sort_by_key(|n| zh_sort_key(n));
+        assert_eq!(
+            names,
+            [
+                "3D 通道提取",
+                "场深度",
+                "Cryptomatte",
+                "EXtractoR",
+                "ID 遮罩",
+                "IDentifier",
+                "深度遮罩",
+                "雾 3D",
+            ]
+        );
+    }
 
     #[test]
     fn directory_matches_ae_menu() {
@@ -349,8 +507,8 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     crate::register_panel(
         app,
         "effects",
-        bae_ui::PanelKind::new("Effects & Presets", |_| {
-            Box::new(browser::EffectsPanel::default())
+        bae_ui::PanelKind::new("Effects & Presets", |spawn| {
+            Box::new(browser::EffectsPanel::restore(spawn.state))
         }),
     );
 }

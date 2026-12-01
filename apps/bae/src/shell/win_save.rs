@@ -228,7 +228,7 @@ impl IFileDialogEvents_Impl for Events_Impl {
 }
 
 /// A shell item's file-system path (`None` for virtual items).
-fn item_path(item: &IShellItem) -> Option<PathBuf> {
+pub(super) fn item_path(item: &IShellItem) -> Option<PathBuf> {
     // SAFETY: `item` is a live shell item; the returned string is freed by
     // `take_string`.
     let name = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }.ok()?;
@@ -251,10 +251,10 @@ fn take_string(s: PWSTR) -> Option<OsString> {
 
 /// COM for this thread while a dialog is up (winit has usually initialized it
 /// already; then this only balances its own reference).
-struct Com(bool);
+pub(super) struct Com(bool);
 
 impl Com {
-    fn init() -> Self {
+    pub(super) fn init() -> Self {
         // SAFETY: plain per-thread COM initialization, balanced in `drop`.
         let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
         Com(hr.is_ok())

@@ -225,43 +225,44 @@ pub(super) fn set_vertices(
     prim: &PrimPath,
     path: &BezierPath,
 ) {
+    set_vertices_with_edit(cx, session, info, prim, path, None);
+}
+
+pub(super) fn edit_only_current_mask(cx: &PanelContext<'_>, prim: &PrimPath) -> bool {
+    cx.stage
+        .prim(prim)
+        .is_some_and(|v| v.is_a(&bae_model::PrimType::MASK))
+        && !crate::prefs::current(cx.resources)
+            .bool("composition.preserve_constant_vertex_feather_count")
+}
+
+pub(super) fn set_vertices_with_edit(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    info: &CompInfo,
+    prim: &PrimPath,
+    path: &BezierPath,
+    edit: Option<bae_motion::path::MaskTopologyEdit>,
+) {
     let time = session.lock().time(&info.path);
     let mut params = serde_json::to_value(path).unwrap_or_default();
     params["path"] = json!(prim);
     params["time"] = json!(query::to_key_time(cx.stage, prim, time));
-    cx.invoke_with("path.set_vertices", params);
-}
-
-/// Arrow keys with vertices selected: move them by `(dx, dy)` comp pixels.
-pub(super) fn nudge(
-    cx: &mut PanelContext<'_>,
-    session: &SharedSession,
-    info: &CompInfo,
-    paths: &[EditablePath],
-    sel: &VertexSelection,
-    d: DVec2,
-) -> bool {
-    let Some(p) = paths.iter().find(|p| sel.prim.as_ref() == Some(&p.prim)) else {
-        return false;
-    };
-    let mut drag = PathDrag::new(
-        p.clone(),
-        Hit::Vertex { path: 0, index: 0 },
-        sel,
-        DVec2::ZERO,
-    );
-    drag.update(d, false);
-    if !drag.changed() {
-        return false;
+    if let Some(edit) = edit
+        && crate::prefs::current(cx.resources)
+            .bool("composition.preserve_constant_vertex_feather_count")
+    {
+        params["topology"] = json!(edit);
     }
-    drag.commit(cx, session, info);
-    true
+    cx.invoke_with("path.set_vertices", params);
 }
 
 /// Delete with vertices selected: remove them (highest index first, one
 /// command each; AE keeps at least one vertex).
 pub(super) fn delete(
     cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    info: &CompInfo,
     paths: &[EditablePath],
     sel: &VertexSelection,
 ) -> bool {
@@ -288,34 +289,71 @@ pub(super) fn delete(
         path = bae_motion::path::remove(&path, i);
     }
     // One undo step: the whole path at once.
-    let mut params = serde_json::to_value(&path).unwrap_or_default();
-    params["path"] = json!(p.prim);
-    cx.invoke_with("path.set_vertices", params);
+    set_vertices_with_edit(
+        cx,
+        session,
+        info,
+        &p.prim,
+        &path,
+        Some(bae_motion::path::MaskTopologyEdit::RemoveVertices(idx)),
+    );
     true
+}
+
+/// The paths of a selected shape group (AE, before one of them is edited):
+/// each vertex a small dot, the first one ringed.
+pub(super) fn paint_dots(painter: &Painter, view: &View, paths: &[EditablePath]) {
+    for p in paths {
+        for i in 0..p.path.vertices.len() {
+            let c = p.screen(view, i);
+            painter.circle_filled(c, 3.0, p.color);
+            if i == 0 {
+                painter.circle_stroke(c, 5.0, Stroke::new(1.0, p.color));
+            }
+        }
+    }
 }
 
 /// Mask paths of the selected layers with their vertices (selected ones filled)
 /// and the handles of the selected vertices.
 pub(super) fn paint(painter: &Painter, view: &View, paths: &[EditablePath], sel: &VertexSelection) {
+    // AE 26 with Path Point Size 5: hollow 7 pt squares, selected ones filled
+    // 9 pt, the first vertex ringed by an 11 pt square.
+    let square = |c: egui::Pos2, side: f32| {
+        egui::Rect::from_center_size(
+            egui::pos2(c.x.round() + 0.5, c.y.round() + 0.5),
+            egui::vec2(side, side),
+        )
+    };
     for p in paths {
         for i in 0..p.path.vertices.len() {
-            let r =
-                egui::Rect::from_center_size(p.screen(view, i), egui::vec2(view.point, view.point));
+            let vs = p.screen(view, i);
             if sel.has(&p.prim, i) {
-                painter.rect_filled(r, 0.0, p.color);
+                painter.rect_filled(square(vs, view.point + 4.0), 0.0, p.color);
                 let v = p.path.vertices[i];
-                let vs = p.screen(view, i);
                 for t in [p.path.in_tangents[i], p.path.out_tangents[i]] {
                     if t[0].hypot(t[1]) < 1e-9 {
                         continue;
                     }
                     let h = overlay::to_screen(view, &p.to_comp, [v[0] + t[0], v[1] + t[1]]);
                     painter.line_segment([vs, h], Stroke::new(1.0, p.color));
-                    painter.circle_filled(h, view.point / 2.0, p.color);
+                    painter.circle_filled(h, view.point / 2.0 + 0.5, p.color);
                 }
             } else {
-                painter.rect_filled(r, 0.0, egui::Color32::from_black_alpha(160));
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0, p.color), egui::StrokeKind::Middle);
+                painter.rect_stroke(
+                    square(vs, view.point + 2.0),
+                    0.0,
+                    Stroke::new(1.0, p.color),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if i == 0 {
+                painter.rect_stroke(
+                    square(vs, view.point + 6.0),
+                    0.0,
+                    Stroke::new(1.0, p.color),
+                    egui::StrokeKind::Inside,
+                );
             }
         }
     }

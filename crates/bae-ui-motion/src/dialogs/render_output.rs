@@ -10,10 +10,10 @@ use bae_model::{PrimPath, Stage};
 use bae_motion::query::{self, CompInfo};
 use bae_render::ExportFormat;
 use bae_ui::dialog::{self, Outcome};
-use bae_ui::{PanelContext, tr};
+use bae_ui::{Accessible as _, PanelContext, tr};
 use egui::{Id, Ui};
 
-use crate::render_queue::{self, Channels, FORMATS, SharedRenderQueue};
+use crate::render_queue::{self, Channels, FORMATS, QueueResolution, SharedRenderQueue};
 
 /// Render Settings ▸ Time Span.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +42,8 @@ pub struct RenderSettings {
     comp: PrimPath,
     title: String,
     span: Span,
+    resolution: QueueResolution,
+    proxy_use: bae_render::ProxyUse,
     start: f64,
     end: f64,
 }
@@ -64,6 +66,8 @@ impl RenderSettings {
             item,
             comp: it.comp.clone(),
             title: it.comp_name.clone(),
+            resolution: it.resolution,
+            proxy_use: it.proxy_use,
             span,
             start: it.start as f64,
             end: it.end as f64,
@@ -75,8 +79,9 @@ impl RenderSettings {
             return false;
         };
         let id = Id::new("bae-ui-motion.render-settings");
+        let comp_factor = crate::viewer::comp_resolution(cx.stage, &self.comp);
         let shown = dialog::window(ctx, id, tr("Render Settings"), |ui| {
-            self.body(ui, id, &info)
+            self.body(ui, id, &info, comp_factor)
         });
         match shown {
             Some(Outcome::Ok) => {
@@ -85,6 +90,8 @@ impl RenderSettings {
                 if let Some(it) = queue.lock().item_mut(self.item) {
                     it.start = start;
                     it.end = end;
+                    it.resolution = self.resolution;
+                    it.proxy_use = self.proxy_use;
                 }
                 false
             }
@@ -107,17 +114,47 @@ impl RenderSettings {
         }
     }
 
-    fn body(&mut self, ui: &mut Ui, id: Id, info: &CompInfo) -> Outcome {
+    fn body(&mut self, ui: &mut Ui, id: Id, info: &CompInfo, comp_factor: u32) -> Outcome {
         ui.set_width(520.0);
         ui.label(egui::RichText::new(format!("{} “{}”", tr("Composition"), self.title)).strong());
         ui.indent(id.with("comp"), |ui| {
             fixed(ui, "Quality:", "Best");
-            fixed(ui, "Resolution:", "Full");
+            dialog::row(ui, LW, tr("Resolution:"), |ui| {
+                let names = QueueResolution::ALL.map(|r| tr(r.label()));
+                let mut selected = self.resolution as usize;
+                if bae_ui::widgets::dropdown(ui, "rq-resolution", &mut selected, &names, 170.0)
+                    .labeled_value(
+                        egui::WidgetType::ComboBox,
+                        tr("Resolution:"),
+                        names[selected],
+                    )
+                    .changed()
+                {
+                    self.resolution = QueueResolution::ALL[selected];
+                }
+            });
+            let [w, h] = self
+                .resolution
+                .resolve(comp_factor)
+                .scaled_size(info.width, info.height);
             dialog::row(ui, LW, "", |ui| {
-                ui.label(format!("{} {} × {}", tr("Size:"), info.width, info.height));
+                ui.label(format!("{} {w} × {h}", tr("Size:")));
             });
             fixed(ui, "Disk Cache:", "Read Only");
-            fixed(ui, "Proxy Use:", "Use No Proxies");
+            dialog::row(ui, LW, tr("Proxy Use:"), |ui| {
+                let uses = render_queue::PROXY_USES;
+                let names = uses.map(|(_, label)| tr(label));
+                let mut i = uses
+                    .iter()
+                    .position(|(p, _)| *p == self.proxy_use)
+                    .unwrap_or(3);
+                if bae_ui::widgets::dropdown(ui, "rq-proxy-use", &mut i, &names, 170.0)
+                    .labeled_value(egui::WidgetType::ComboBox, tr("Proxy Use:"), names[i])
+                    .changed()
+                {
+                    self.proxy_use = uses[i].0;
+                }
+            });
             fixed(ui, "Effects:", "Current Settings");
             fixed(ui, "Solo Switches:", "Current Settings");
             fixed(ui, "Guide Layers:", "All Off");
@@ -192,24 +229,38 @@ fn work_area(info: &CompInfo) -> (i64, i64) {
     )
 }
 
+/// QuickTime is a container; the video codec is a separate output setting.
+const QT_CODECS: [(ExportFormat, &str); 5] = [
+    (ExportFormat::ProRes422, "Apple ProRes 422"),
+    (ExportFormat::ProRes, "Apple ProRes 422 HQ"),
+    (ExportFormat::ProRes4444, "Apple ProRes 4444"),
+    (ExportFormat::QuickTimeH264, "H.264"),
+    (ExportFormat::QuickTimeHevc, "HEVC"),
+];
+
 /// The open Output Module Settings dialog.
 #[derive(Clone, Debug)]
 pub struct OutputModule {
     item: u64,
+    module: usize,
     format: ExportFormat,
     channels: Channels,
     bit_rate: f64,
+    pcm_audio: bool,
 }
 
 impl OutputModule {
-    pub(crate) fn new(queue: &SharedRenderQueue, item: u64) -> Option<Self> {
+    pub(crate) fn new(queue: &SharedRenderQueue, item: u64, module: usize) -> Option<Self> {
         let q = queue.lock();
         let it = q.items().iter().find(|i| i.id == item)?;
+        let it = it.outputs.get(module)?;
         Some(OutputModule {
             item,
+            module,
             format: it.format,
             channels: it.channels,
             bit_rate: it.bit_rate_mbps,
+            pcm_audio: it.pcm_audio,
         })
     }
 
@@ -221,7 +272,11 @@ impl OutputModule {
         match shown {
             Some(Outcome::Ok) => {
                 let queue = render_queue::shared(cx.resources);
-                if let Some(it) = queue.lock().item_mut(self.item) {
+                if let Some(it) = queue
+                    .lock()
+                    .item_mut(self.item)
+                    .and_then(|i| i.outputs.get_mut(self.module))
+                {
                     if it.format != self.format {
                         it.set_format(self.format);
                     }
@@ -230,6 +285,7 @@ impl OutputModule {
                     } else {
                         Channels::Rgb
                     };
+                    it.pcm_audio = self.pcm_audio;
                     it.bit_rate_mbps = self.bit_rate;
                 }
                 false
@@ -244,25 +300,50 @@ impl OutputModule {
         ui.set_width(520.0);
         dialog::row(ui, LW, tr("Format:"), |ui| {
             let available: Vec<ExportFormat> = FORMATS
-                .into_iter()
-                .filter(|f| render_queue::format_available(*f))
+                .iter()
+                .copied()
+                .filter(|f| {
+                    render_queue::ui_format_available(*f)
+                        && (!f.is_quicktime() || *f == ExportFormat::ProRes)
+                })
                 .collect();
             let names: Vec<&str> = available
                 .iter()
-                .map(|f| tr(render_queue::format_label(*f)))
+                .map(|f| {
+                    if f.is_quicktime() {
+                        "QuickTime"
+                    } else {
+                        tr(render_queue::format_label(*f))
+                    }
+                })
                 .collect();
             let mut i = available
                 .iter()
-                .position(|f| *f == self.format)
+                .position(|f| *f == self.format || (f.is_quicktime() && self.format.is_quicktime()))
                 .unwrap_or(0);
             if bae_ui::widgets::dropdown(ui, "om-format", &mut i, &names, 220.0).changed() {
                 self.format = available[i];
+                self.channels = render_queue::default_channels(self.format);
             }
         });
         fixed(ui, "Post-Render Action:", "None");
         ui.add_space(4.0);
         ui.label(egui::RichText::new(tr("Video Output")).strong());
         ui.indent(id.with("video"), |ui| {
+            if self.format.is_quicktime() {
+                dialog::row(ui, LW, tr("Video Codec"), |ui| {
+                    let names = QT_CODECS.map(|(_, name)| name);
+                    let mut i = QT_CODECS
+                        .iter()
+                        .position(|(f, _)| *f == self.format)
+                        .unwrap_or(1);
+                    if bae_ui::widgets::dropdown(ui, "om-qt-codec", &mut i, &names, 220.0).changed()
+                    {
+                        self.format = QT_CODECS[i].0;
+                        self.channels = render_queue::default_channels(self.format);
+                    }
+                });
+            }
             dialog::row(ui, LW, tr("Channels:"), |ui| {
                 let alpha = render_queue::supports_alpha(self.format);
                 let options = if alpha {
@@ -301,8 +382,28 @@ impl OutputModule {
             let mut off = false;
             bae_ui::widgets::checkbox(ui, &mut off, tr("Resize"));
             bae_ui::widgets::checkbox(ui, &mut off, tr("Crop"));
-            fixed(ui, "Audio Output", "Audio Output Auto");
         });
+        if self.format.is_quicktime() {
+            dialog::row(ui, LW, tr("Audio Output"), |ui| {
+                let mut i = usize::from(!self.pcm_audio);
+                if bae_ui::widgets::dropdown(
+                    ui,
+                    "om-audio-codec",
+                    &mut i,
+                    &[tr("24-bit PCM"), "AAC"],
+                    170.0,
+                )
+                .changed()
+                {
+                    self.pcm_audio = i == 0;
+                }
+            });
+        } else if self.format.is_image() {
+            fixed(ui, "Audio Output", "Off");
+            ui.label(tr("Image sequences do not contain audio."));
+        } else {
+            fixed(ui, "Audio Output", "Audio Output Auto");
+        }
         ui.add_space(6.0);
         dialog::buttons(ui, true)
     }
@@ -320,6 +421,8 @@ pub(crate) const STRINGS: &[&str] = &[
     "Disk Cache:",
     "Read Only",
     "Proxy Use:",
+    "Use All Proxies",
+    "Use Comp Proxies Only",
     "Use No Proxies",
     "Effects:",
     "Current Settings",

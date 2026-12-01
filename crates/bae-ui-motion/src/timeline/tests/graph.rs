@@ -17,7 +17,7 @@ fn shift_f3_and_the_switch_toggle_the_graph_editor() {
         |x| x.action == crate::actions::ids::GRAPH_EDITOR && x.chord.to_string().contains("F3")
     ));
     // The comp switch in the timeline header (right end of the outline).
-    let sw = pos2(tl.last_axis.unwrap().left - 2.0 - 14.0, 22.0 + 17.0);
+    let sw = pos2(tl.last_axis.unwrap().left - 2.0 - 14.0, 17.0);
     h.click(&mut tl, sw, Modifiers::NONE);
     assert!(h.session().lock().graph_editor);
     // The graph and its button bar are visible on the release frame.
@@ -492,7 +492,7 @@ fn clicking_a_property_name_selects_it_and_its_keys() {
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     // Row 2 (the revealed Rotation); the name starts after the stopwatch and
     // the Graph Editor Set switch.
-    let row_y = 22.0 + 34.0 + 20.0 + 19.0 + 9.5;
+    let row_y = 34.0 + 20.0 + 19.0 + 9.5;
     h.click(&mut tl, pos2(124.0 + 14.0 + 50.0, row_y), Modifiers::NONE);
     let s = h.session();
     let s = s.lock();
@@ -521,7 +521,7 @@ fn graph_editor_set_and_show_properties() {
         .reveal
         .insert(h.layer.clone(), crate::session::Reveal::Animated);
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
-    let row_y = 22.0 + 34.0 + 20.0 + 19.0 + 9.5;
+    let row_y = 34.0 + 20.0 + 19.0 + 9.5;
     h.click(&mut tl, pos2(124.0 + 14.0 - 8.0, row_y), Modifiers::NONE);
     assert_eq!(
         h.session().lock().graph_set,
@@ -643,4 +643,189 @@ fn graph_editor_shows_layer_markers() {
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     assert!(tl.graph_editor().last.markers.is_empty());
     assert!(crate::graph::GraphSettings::default().show_waveforms);
+}
+
+/// #593: a keyframe drag in the Graph Editor, or of layer-bar keyframes, is
+/// evaluated live everywhere (the viewer's evaluator sees the value at the
+/// CTI change during the drag), and the preview stays until the edit lands.
+#[test]
+fn keyframe_drags_are_evaluated_live() {
+    use crate::common::EvalCache;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let layer = h.layer.clone();
+    h.keys(ROT, &[(0.0, float(0.0)), (1.0, float(90.0))]);
+    let mut eval = EvalCache::default();
+    // Rotation as the viewer evaluates it at `secs`.
+    let rot_at = |h: &H, eval: &mut EvalCache, secs: f64| {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("composition");
+        let cx = PanelContext::new(
+            &id,
+            "composition",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        crate::viewer::live_evaluator(eval, &cx, &h.session())
+            .evaluate_attribute(&h.stage, &layer, ROT, Time::from_seconds(secs))
+            .ok()
+            .and_then(|v| v.as_f64())
+            .unwrap()
+    };
+    assert_eq!(rot_at(&h, &mut eval, 1.0), 90.0);
+    // Graph Editor: drag the 1 s key up to about 150°, check mid-drag.
+    let mut tl = h.graph();
+    let k = h.key(ROT, 1.0);
+    let from = key_pos(&mut tl, &k, 0);
+    let va = vaxis(&mut tl, ROT);
+    let to = pos2(from.x, va.y(150.0));
+    h.frame(&mut tl, vec![Event::PointerMoved(from)], Modifiers::NONE);
+    h.frame(
+        &mut tl,
+        vec![button(from, true, Modifiers::NONE)],
+        Modifiers::NONE,
+    );
+    for i in 1..=4 {
+        let p = from + (to - from) * (i as f32 / 4.0);
+        h.frame(&mut tl, vec![Event::PointerMoved(p)], Modifiers::NONE);
+    }
+    let live = rot_at(&h, &mut eval, 1.0);
+    assert!((live - 150.0).abs() < 5.0, "live {live}");
+    let r = h.frame(
+        &mut tl,
+        vec![button(to, false, Modifiers::NONE)],
+        Modifiers::NONE,
+    );
+    assert_eq!(r.invocations.len(), 1);
+    // Sent, not run yet: still shown.
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!((rot_at(&h, &mut eval, 1.0) - live).abs() < 1e-6);
+    h.apply(&r);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(h.session().lock().key_preview.is_none());
+    assert!((rot_at(&h, &mut eval, 1.0) - live).abs() < 1e-6);
+
+    // Layer bars: drag the 1 s key to 2 s; at 1 s the value is then halfway.
+    h.session().lock().graph_editor = false;
+    let mut tl = h.bars();
+    let k = h.key(ROT, 1.0);
+    h.session().lock().selected_keys = vec![k.clone()];
+    let from = bar_key(&tl, &k);
+    let to = pos2(x_of(&tl, 2.0), from.y);
+    h.frame(&mut tl, vec![Event::PointerMoved(from)], Modifiers::NONE);
+    h.frame(
+        &mut tl,
+        vec![button(from, true, Modifiers::NONE)],
+        Modifiers::NONE,
+    );
+    for i in 1..=4 {
+        let p = from + (to - from) * (i as f32 / 4.0);
+        h.frame(&mut tl, vec![Event::PointerMoved(p)], Modifiers::NONE);
+    }
+    let mid = rot_at(&h, &mut eval, 1.0);
+    assert!(
+        (mid - live / 2.0).abs() < live * 0.1,
+        "{mid} vs {}",
+        live / 2.0
+    );
+    let _ = comp;
+}
+
+/// #466: the Timeline's empty-space menu runs Reveal Composition in Project
+/// and Composition Flowchart (AE enables both).
+#[test]
+fn reveal_comp_in_project_and_flowchart() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let mut tl = TimelinePanel::default();
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let r = h.action(&mut tl, Invocation::new(ids::REVEAL_COMP_IN_PROJECT));
+    assert!(r.open.iter().any(|p| p.kind() == "project"), "{:?}", r.open);
+    assert_eq!(h.session().lock().selected_items, vec![comp]);
+    let r = h.action(&mut tl, Invocation::new(ids::COMP_FLOWCHART));
+    assert!(
+        r.open.iter().any(|p| p.kind() == "flowchart"),
+        "{:?}",
+        r.open
+    );
+}
+
+/// AE's transform box modifiers on a corner: Alt moves that corner alone,
+/// Ctrl+Alt tapers the values, Ctrl+Alt+Shift moves that side up or down; the
+/// anchor point can be dragged and Ctrl scales about it.
+#[test]
+fn transform_box_corner_modifiers_and_anchor() {
+    let mut h = H::new();
+    // Top-left key (1 s, 90°) and bottom-right key (2 s, 0°).
+    h.keys(
+        ROT,
+        &[(0.0, float(45.0)), (1.0, float(90.0)), (2.0, float(0.0))],
+    );
+    let (k1, k2) = (h.key(ROT, 1.0), h.key(ROT, 2.0));
+    h.session().lock().selected_keys = vec![k1.clone(), k2.clone()];
+    let mut tl = h.graph();
+    let b = tl.graph_editor().last.selection_box.expect("box");
+    let corner = pos2(b.right() + 4.0, b.bottom() + 4.0);
+    let val = |h: &H, secs: f64| {
+        h.spec(ROT).keyframes[&Time::from_seconds(secs)]
+            .value
+            .as_f64()
+            .unwrap()
+    };
+    let with = |a: Modifiers, b: Modifiers| Modifiers {
+        alt: a.alt || b.alt,
+        shift: a.shift || b.shift,
+        command: a.command || b.command,
+        mac_cmd: a.mac_cmd || b.mac_cmd,
+        ctrl: a.ctrl || b.ctrl,
+    };
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::NONE
+    };
+    let run = |h: &mut H, tl: &mut TimelinePanel, from: Pos2, to: Pos2, m: Modifiers| {
+        let r = h.drag(tl, from, to, m);
+        h.apply(&r);
+        let out = (val(h, 1.0), val(h, 2.0));
+        h.undo();
+        h.frame(tl, Vec::new(), Modifiers::NONE);
+        out
+    };
+    // Alt: only the dragged (bottom-right) key moves.
+    let (v1, v2) = run(&mut h, &mut tl, corner, corner - vec2(0.0, 30.0), alt());
+    assert!((v1 - 90.0).abs() < 1e-3, "{v1}");
+    assert!(v2 > 1.0, "{v2}");
+    // Ctrl+Alt: taper — the right side's distance from the middle grows.
+    let (v1, v2) = run(
+        &mut h,
+        &mut tl,
+        corner,
+        corner + vec2(0.0, 30.0),
+        with(cmd(), alt()),
+    );
+    assert!((v1 - 90.0).abs() < 1e-3, "{v1}");
+    assert!(v2 < -1.0, "{v2}");
+    // Ctrl+Alt+Shift: the right side moves up.
+    let (v1, v2) = run(
+        &mut h,
+        &mut tl,
+        corner,
+        corner - vec2(0.0, 30.0),
+        with(with(cmd(), alt()), shift),
+    );
+    assert!((v1 - 90.0).abs() < 1e-3, "{v1}");
+    assert!(v2 > 1.0, "{v2}");
+    // The anchor point to the top-left key, then Ctrl-scale: that key stays.
+    let anchor = tl.graph_editor().last.box_anchor.expect("anchor");
+    let r = h.drag(&mut tl, anchor, b.left_top(), Modifiers::NONE);
+    assert!(r.invocations.is_empty(), "moving the anchor edits nothing");
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let moved = tl.graph_editor().last.box_anchor.unwrap();
+    assert!(moved.distance(b.left_top()) < 1.0, "{moved:?}");
+    let (v1, v2) = run(&mut h, &mut tl, corner, corner + vec2(0.0, 30.0), cmd());
+    assert!((v1 - 90.0).abs() < 1e-3, "{v1}");
+    assert!(v2 < -1.0, "{v2}");
 }

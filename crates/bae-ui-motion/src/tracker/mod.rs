@@ -1,7 +1,11 @@
 //! Motion source selection, tracker controls and non-blocking analysis progress.
+pub(crate) mod camera;
 mod dialogs;
+mod features;
 mod gpu;
+mod menu;
 pub(crate) mod overlay;
+pub(crate) mod stabilizer;
 #[cfg(test)]
 #[path = "tests/analysis.rs"]
 mod tests;
@@ -29,6 +33,8 @@ struct State {
     job: Option<worker::Job>,
     live: Vec<Frame>,
     message: String,
+    display: menu::DisplayOptions,
+    choose_source: Option<menu::SourceDialog>,
 }
 type Shared = Arc<Mutex<State>>;
 fn shared(resources: &Resources) -> Shared {
@@ -40,6 +46,14 @@ fn shared(resources: &Resources) -> Shared {
 
 struct TrackerPanel;
 pub(crate) fn register(app: &mut AppBuilder) {
+    app.insert_resource(stabilizer::Shared::default());
+    bae_ui::i18n::register(&[
+        ("Analyzing", "正在分析"),
+        ("Analyzing in background", "正在后台分析"),
+        ("Analysis cancelled", "分析已取消"),
+        ("Analyze", "分析"),
+    ]);
+    camera::register(app);
     app.insert_resource(Shared::default());
     let gpu = Arc::new(gpu::TrackingGpu::default());
     app.insert_resource(gpu.clone());
@@ -51,6 +65,7 @@ pub(crate) fn register(app: &mut AppBuilder) {
         PanelKind::new("Tracker", |_| Box::new(TrackerPanel)),
     );
     bae_ui::i18n::register(dialogs::ZH);
+    bae_ui::i18n::register(menu::ZH);
 }
 fn configure(cx: &mut PanelContext<'_>, tracker: &PrimPath, values: BTreeMap<String, Value>) {
     cx.invoke_with(
@@ -121,6 +136,14 @@ fn source_layers(stage: &Stage, comp: &PrimPath) -> Vec<PrimPath> {
         .collect()
 }
 pub(crate) fn create(cx: &mut PanelContext<'_>, layer: &PrimPath, stabilize: bool) {
+    create_for(cx, layer, stabilize, None);
+}
+fn create_for(
+    cx: &mut PanelContext<'_>,
+    layer: &PrimPath,
+    stabilize: bool,
+    target: Option<(PrimPath, String)>,
+) {
     let session = common::session(cx.resources);
     let Some(comp) = query::owning_comp(cx.stage, layer) else {
         return;
@@ -134,9 +157,9 @@ pub(crate) fn create(cx: &mut PanelContext<'_>, layer: &PrimPath, stabilize: boo
     };
     cx.invoke_with(
         "tracker.create",
-        json!({"layer":layer,"center":((min+max)*0.5).to_array(),"stabilize":stabilize}),
+        json!({"layer":layer,"center":((min+max)*0.5).to_array(),"stabilize":stabilize,"property_target":target}),
     );
-    let folder = layer.child("trackers").expect("folder");
+    let folder = layer.child(model::FOLDER).expect("folder");
     let pending = (1..).find_map(|i| {
         let p = folder.child(&format!("tracker_{i}")).ok()?;
         (!cx.stage.has_prim(&p)).then_some(p)
@@ -151,6 +174,9 @@ pub(crate) fn create(cx: &mut PanelContext<'_>, layer: &PrimPath, stabilize: boo
     cx.open_panel("tracker");
 }
 impl Panel for TrackerPanel {
+    fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        menu::show(ui, cx);
+    }
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let session = common::session(cx.resources);
         let info = common::active_comp(cx.stage, &session);
@@ -172,8 +198,35 @@ impl Panel for TrackerPanel {
                 .cloned()
         });
         ui.horizontal_wrapped(|ui| {
-            ui.add_enabled(false, egui::Button::new(tr("Track Camera")));
-            ui.add_enabled(false, egui::Button::new(tr("Warp Stabilizer")));
+            if ui
+                .add_enabled(
+                    src.as_ref().is_some_and(|l| !query::is_locked(cx.stage, l)),
+                    egui::Button::new(tr("Track Camera")),
+                )
+                .clicked()
+                && let Some(l) = &src
+            {
+                crate::effects::apply(
+                    cx,
+                    std::slice::from_ref(l),
+                    bae_motion::camera_track::MATCH_NAME,
+                );
+            }
+            if ui
+                .add_enabled(
+                    src.as_ref().is_some_and(|l| !query::is_locked(cx.stage, l)),
+                    egui::Button::new(tr("Warp Stabilizer")),
+                )
+                .clicked()
+                && let Some(layer) = &src
+            {
+                crate::effects::apply(
+                    cx,
+                    std::slice::from_ref(layer),
+                    bae_model::effect::stabilizer::MATCH_NAME,
+                );
+                cx.open_panel("effect_controls");
+            }
         });
         let created = ui
             .horizontal_wrapped(|ui| {
@@ -358,9 +411,12 @@ impl Panel for TrackerPanel {
 struct Host;
 impl bae_ui::DialogHost for Host {
     fn is_open(&self, r: &Resources) -> bool {
-        shared(r).lock().unwrap().dialog.is_some()
+        let state = shared(r);
+        let s = state.lock().unwrap();
+        s.dialog.is_some() || s.choose_source.is_some()
     }
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        stabilizer::tick(ctx, cx);
         let shared = shared(cx.resources);
         let mut s = shared.lock().unwrap();
         if let Some(job) = s.job.take() {
@@ -404,6 +460,13 @@ impl bae_ui::DialogHost for Host {
                     s.job = Some(job);
                 }
             }
+        }
+        if let Some(mut source) = s.choose_source.take() {
+            drop(s);
+            if source.show(ctx, cx) {
+                shared.lock().unwrap().choose_source = Some(source);
+            }
+            return;
         }
         if let Some((track, mut dialog)) = s.dialog.take()
             && cx.stage.has_prim(&track)

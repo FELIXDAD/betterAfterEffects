@@ -1,8 +1,8 @@
 //! Compact title bar drawn by the app, like AE on macOS.
 //!
 //! The window keeps its native frame (rounded corners, shadow, edge resizing)
-//! but hides the system title and traffic lights; we draw a 19pt bar with
-//! small traffic lights and the document title instead. Window actions go
+//! but hides the system title and traffic lights; we draw AE 26's 24pt bar
+//! (23pt plus a 1pt line) with its traffic lights and the document title. Window actions go
 //! through `ViewportCommand`s. On other platforms the native title bar stays
 //! and [`show`] draws nothing.
 
@@ -14,15 +14,17 @@ use egui::{
 use crate::a11y::Accessible as _;
 use crate::theme::{self, color, metrics};
 
-/// Measured from AE 2026 (points).
+/// Measured from AE 26.2 on macOS 26 at 1x (points).
 mod geom {
-    pub const LIGHT_RADIUS: f32 = 4.5;
-    pub const LIGHT_Y: f32 = 9.25;
-    pub const LIGHT_X0: f32 = 9.25;
-    pub const LIGHT_STEP: f32 = 15.0;
-    /// Slightly above 12pt so SF matches the width of AE's title.
-    pub const TITLE_FONT: f32 = 12.6;
-    pub const TITLE_BASELINE: f32 = 13.5;
+    pub const LIGHT_RADIUS: f32 = 5.0;
+    pub const LIGHT_Y: f32 = 13.0;
+    pub const LIGHT_X0: f32 = 13.0;
+    pub const LIGHT_STEP: f32 = 17.0;
+    /// Cap height 8pt on the baseline 16pt below the top, like AE's title.
+    pub const TITLE_FONT: f32 = 11.4;
+    pub const TITLE_BASELINE: f32 = 16.0;
+    /// The 1pt line between the title bar and the toolbar.
+    pub const LINE: f32 = 1.0;
 }
 
 /// Height reserved for the title bar on this platform.
@@ -69,16 +71,16 @@ pub fn show(ui: &mut Ui, title: &str, dirty: bool) -> Response {
         .allocate_rect(rect, Sense::click_and_drag())
         .labeled(egui::WidgetType::Other, title);
     let p = ui.painter();
-    p.rect_filled(rect, 0.0, color::TITLE_BAR);
+    crate::theme::bar_fill(p, rect, color::TITLE_BAR);
     p.hline(
         rect.x_range(),
         rect.top() + 0.25,
         Stroke::new(0.5, color::TITLE_HIGHLIGHT),
     );
-    p.hline(
-        rect.x_range(),
-        rect.bottom() + 0.25,
-        Stroke::new(0.5, Color32::BLACK),
+    p.rect_filled(
+        Rect::from_min_max(pos2(rect.left(), rect.bottom() - geom::LINE), rect.max),
+        0.0,
+        color::TITLE_LINE,
     );
 
     let galley = p.layout_no_wrap(
@@ -180,17 +182,17 @@ fn paint_light(
     let (fill, rim, glyph) = match light {
         Light::Close => (
             color::TRAFFIC_CLOSE,
-            Color32::from_rgb(0xd0, 0x55, 0x4b),
-            Color32::from_rgb(0x8e, 0x1b, 0x12),
+            Color32::from_rgb(0xf7, 0x1f, 0x23),
+            Color32::from_rgb(0x80, 0x2e, 0x30),
         ),
         Light::Minimize => (
             color::TRAFFIC_MIN,
-            Color32::from_rgb(0xce, 0xa4, 0x4b),
+            Color32::from_rgb(0xf0, 0xae, 0x00),
             Color32::from_rgb(0x98, 0x57, 0x12),
         ),
         Light::Zoom => (
             color::TRAFFIC_ZOOM,
-            Color32::from_rgb(0x50, 0xa8, 0x45),
+            Color32::from_rgb(0x00, 0xad, 0x1b),
             Color32::from_rgb(0x0b, 0x65, 0x0d),
         ),
     };
@@ -206,7 +208,7 @@ fn paint_light(
     };
     let r = geom::LIGHT_RADIUS;
     p.circle_filled(c, r, rim);
-    p.circle_filled(c, r - 0.5, fill);
+    p.circle_filled(c, r - 1.0, fill);
     let s = Stroke::new(1.0, glyph);
     if glyphs {
         let d = 2.0;
@@ -232,6 +234,6 @@ fn paint_light(
             }
         }
     } else if dirty && light == Light::Close && active {
-        p.circle_filled(c, 1.5, glyph);
+        p.circle_filled(c, 2.0, glyph);
     }
 }

@@ -92,6 +92,8 @@ impl TimelinePanel {
         let stage = cx.stage;
         let p = ui.painter().with_clip_rect(strip);
         let locked = query::locked_layer_of(stage, owner).is_some();
+        // Lock Markers: still a menu (to unlock), no drag or dialog.
+        let pinned = bae_motion::markers::markers_locked(stage, owner);
         for m in shown(stage, owner) {
             let t = self.marker_preview(&m.path, m.time);
             let x = axis.x(t);
@@ -128,6 +130,8 @@ impl TimelinePanel {
             self.last_markers.push((m.path.clone(), hit.center()));
             let sense = if locked {
                 Sense::hover()
+            } else if pinned {
+                Sense::click()
             } else {
                 Sense::click_and_drag()
             };
@@ -151,7 +155,7 @@ impl TimelinePanel {
                     marker: m.path.clone(),
                 });
             }
-            if resp.double_clicked() {
+            if resp.double_clicked() && !pinned {
                 session.lock().key_dialog = MarkerDialog::edit(stage, info, &m.path)
                     .map(|d| KeyDialog::Marker(Box::new(d)));
             }
@@ -174,6 +178,7 @@ impl TimelinePanel {
         axis: &TimeAxis,
         strip: Rect,
     ) {
+        let default_label = crate::prefs::marker_label(&crate::prefs::current(cx.resources), false);
         let bin = Rect::from_min_max(pos2(strip.right() - 18.0, strip.top()), strip.max);
         #[cfg(test)]
         {
@@ -183,7 +188,12 @@ impl TimelinePanel {
         self.markers_ui(ui, cx, session, info, axis, &info.path, marks);
         let p = ui.painter();
         p.rect_filled(bin, 2.0, color::PANEL);
-        paint_marker(p, bin.center().x, bin.bottom() - 1.0, color::TEXT_DIM);
+        paint_marker(
+            p,
+            bin.center().x,
+            bin.bottom() - 1.0,
+            marker_fill(default_label),
+        );
         let resp = ui
             .interact(bin, ui.id().with("marker_bin"), Sense::drag())
             .labeled(egui::WidgetType::Button, tr("Comp Marker Bin"))
@@ -198,7 +208,7 @@ impl TimelinePanel {
                 &ui.painter().with_clip_rect(marks),
                 pos.x,
                 strip.bottom(),
-                color::TEXT,
+                marker_fill(default_label),
             );
             if ui.input(|i| i.pointer.any_released()) {
                 self.drag = None;
@@ -208,7 +218,7 @@ impl TimelinePanel {
                         .snap(axis.t(pos.x) + Time(info.frame_duration().0 / 2));
                     cx.invoke_with(
                         "marker.add",
-                        json!({"owner": info.path, "time": t.clamp(Time::ZERO, info.duration)}),
+                        json!({"owner": info.path, "time": t.clamp(Time::ZERO, info.duration), "label": default_label}),
                     );
                 }
             }
@@ -318,7 +328,12 @@ fn marker_menu(
     marker: &PrimPath,
 ) {
     let stage = cx.stage;
-    if ui.button(tr("Settings...")).clicked() {
+    // Locked markers (Lock Markers) cannot be edited, moved or deleted.
+    let free = !bae_motion::markers::markers_locked(stage, owner);
+    if ui
+        .add_enabled(free, egui::Button::new(tr("Settings...")))
+        .clicked()
+    {
         session.lock().key_dialog =
             MarkerDialog::edit(stage, info, marker).map(|d| KeyDialog::Marker(Box::new(d)));
         ui.close();
@@ -330,11 +345,17 @@ fn marker_menu(
         session.lock().set_time(info, t);
         ui.close();
     }
-    if ui.button(tr("Delete This Marker")).clicked() {
+    if ui
+        .add_enabled(free, egui::Button::new(tr("Delete This Marker")))
+        .clicked()
+    {
         cx.invoke_with("marker.delete", json!({"markers": [marker]}));
         ui.close();
     }
-    if ui.button(tr("Delete All Markers")).clicked() {
+    if ui
+        .add_enabled(free, egui::Button::new(tr("Delete All Markers")))
+        .clicked()
+    {
         let all: Vec<PrimPath> = markers_of(stage, owner)
             .into_iter()
             .map(|(p, _)| p)
@@ -343,7 +364,11 @@ fn marker_menu(
         ui.close();
     }
     ui.separator();
-    ui.add_enabled(false, egui::Button::new(tr("Lock Markers")));
+    let mut lock = !free;
+    if widgets::checkbox(ui, &mut lock, tr("Lock Markers")).clicked() {
+        cx.invoke_with("marker.lock", json!({"owners": [owner], "locked": lock}));
+        ui.close();
+    }
     if *owner == info.path {
         ui.separator();
         let mut on = stage
@@ -351,7 +376,13 @@ fn marker_menu(
             .and_then(|v| query::static_value(&v, "protected_region"))
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        if widgets::checkbox(ui, &mut on, tr("Enable Protected Region")).clicked() {
+        if ui
+            .add_enabled_ui(free, |ui| {
+                widgets::checkbox(ui, &mut on, tr("Enable Protected Region"))
+            })
+            .inner
+            .clicked()
+        {
             cx.invoke_with(
                 "marker.edit",
                 json!({"path": marker, "protected_region": on}),
@@ -377,6 +408,8 @@ pub struct MarkerDialog {
     pub comment: String,
     pub label: usize,
     pub protected_region: bool,
+    /// Layer markers: Segmentation Marker (else Comment Marker).
+    pub segment: bool,
 }
 
 impl MarkerDialog {
@@ -406,11 +439,12 @@ impl MarkerDialog {
             protected_region: get("protected_region")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
+            segment: get("segment").and_then(|v| v.as_bool()).unwrap_or(false),
         })
     }
 
     /// The dialog for a new marker on `owner` at comp time `time`.
-    pub fn new_marker(info: &CompInfo, owner: PrimPath, time: Time) -> Self {
+    pub fn new_marker(info: &CompInfo, owner: PrimPath, time: Time, label: usize) -> Self {
         Self {
             marker: None,
             owner,
@@ -418,8 +452,9 @@ impl MarkerDialog {
             time,
             duration: Time::ZERO,
             comment: String::new(),
-            label: 0,
+            label,
             protected_region: false,
+            segment: false,
         }
     }
 
@@ -437,6 +472,8 @@ impl MarkerDialog {
         });
         if self.owner == self.info.path {
             fields["protected_region"] = json!(self.protected_region);
+        } else {
+            fields["segment"] = json!(self.segment);
         }
         match &self.marker {
             Some(m) => {
@@ -500,7 +537,7 @@ pub(crate) fn parse_timecode(info: &CompInfo, s: &str) -> Option<i64> {
     Some(((hour * 60 + min) * 60 + sec) * fps + f)
 }
 
-pub(super) fn marker_body(ui: &mut Ui, d: &mut MarkerDialog) {
+pub(super) fn marker_body(ui: &mut Ui, d: &mut MarkerDialog, prefs: &bae_prefs::Preferences) {
     let info = d.info.clone();
     let label_w = vec2(90.0, 18.0);
     ui.horizontal(|ui| {
@@ -520,19 +557,23 @@ pub(super) fn marker_body(ui: &mut Ui, d: &mut MarkerDialog) {
     .labeled(egui::WidgetType::TextEdit, tr("Comment:"));
     ui.horizontal(|ui| {
         ui.add_sized(label_w, egui::Label::new(tr("Label:")));
-        let names: Vec<&str> = theme::LABELS.iter().map(|(n, _)| tr(n)).collect();
+        let names: Vec<_> = (0..theme::LABELS.len())
+            .map(|i| bae_ui::settings::label_name(prefs, i))
+            .collect();
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
         widgets::dropdown(ui, "marker_label", &mut d.label, &names, 140.0);
     });
     if d.owner == d.info.path {
         widgets::checkbox(ui, &mut d.protected_region, tr("Protected Region"));
     } else {
-        // Layer markers: Comment Marker / Segment Marker (AE 26). The model has no
-        // marker type yet, so only the default is shown.
-        ui.add_enabled_ui(false, |ui| {
-            ui.horizontal(|ui| {
-                let _ = ui.radio(true, tr("Comment Marker"));
-                let _ = ui.radio(false, tr("Segment Marker"));
-            });
+        // Layer markers: Comment Marker / Segmentation Marker (AE 26).
+        ui.horizontal(|ui| {
+            let before = d.segment;
+            ui.radio_value(&mut d.segment, false, tr("Comment Marker"));
+            ui.radio_value(&mut d.segment, true, tr("Segment Marker"));
+            if before != d.segment && d.label == crate::prefs::marker_label(prefs, before) {
+                d.label = crate::prefs::marker_label(prefs, d.segment);
+            }
         });
     }
 }

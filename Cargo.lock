@@ -532,7 +532,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "bae"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "bae-agent",
@@ -540,6 +540,7 @@ dependencies = [
  "bae-app",
  "bae-effects",
  "bae-gpu",
+ "bae-media",
  "bae-model",
  "bae-motion",
  "bae-package",
@@ -552,6 +553,7 @@ dependencies = [
  "bae-ui",
  "bae-ui-motion",
  "bae-vector",
+ "cc",
  "clap",
  "egui",
  "egui-wgpu",
@@ -560,6 +562,7 @@ dependencies = [
  "muda",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "png",
  "rfd",
  "serde",
  "serde_json",
@@ -573,14 +576,14 @@ dependencies = [
 
 [[package]]
 name = "bae-aex-host"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-model",
 ]
 
 [[package]]
 name = "bae-agent"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-model",
  "bae-package",
@@ -599,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "bae-anim"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-model",
  "glam",
@@ -612,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "bae-app"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "arc-swap",
  "indexmap",
@@ -622,7 +625,7 @@ dependencies = [
 
 [[package]]
 name = "bae-color"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-gpu",
  "bae-media",
@@ -635,7 +638,7 @@ dependencies = [
 
 [[package]]
 name = "bae-dep-probe"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -650,17 +653,21 @@ dependencies = [
 
 [[package]]
 name = "bae-effects"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-app",
  "bae-color",
  "bae-gpu",
+ "bae-media",
  "bae-model",
  "bae-motion",
  "bae-plugin",
  "bae-render",
+ "bae-text",
+ "bae-vision",
  "chrono",
+ "exr",
  "glam",
  "half",
  "kurbo",
@@ -679,7 +686,7 @@ dependencies = [
 
 [[package]]
 name = "bae-gpu"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-app",
  "bae-platform",
@@ -698,7 +705,7 @@ dependencies = [
 
 [[package]]
 name = "bae-hub"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "bae-model",
@@ -718,7 +725,7 @@ dependencies = [
 
 [[package]]
 name = "bae-interop-ai"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-model",
@@ -732,12 +739,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-interop-psd"
+version = "0.1.0"
+dependencies = [
+ "bae-model",
+ "effectcraft-psd",
+ "rust-motion-psd",
+ "schemars",
+ "serde",
+]
+
+[[package]]
 name = "bae-media"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-app",
  "bae-gpu",
+ "bae-interop-psd",
  "bae-model",
  "bytemuck",
  "cpal",
@@ -770,7 +789,7 @@ dependencies = [
 
 [[package]]
 name = "bae-model"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "blake3",
  "indexmap",
@@ -786,12 +805,14 @@ dependencies = [
 
 [[package]]
 name = "bae-motion"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-app",
+ "bae-interop-psd",
  "bae-model",
  "bae-vector",
+ "bae-vision",
  "schemars",
  "serde",
  "serde_json",
@@ -799,7 +820,7 @@ dependencies = [
 
 [[package]]
 name = "bae-package"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-model",
  "schemars",
@@ -812,12 +833,13 @@ dependencies = [
 
 [[package]]
 name = "bae-platform"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "bae-app",
  "clap",
  "directories",
+ "libc",
  "serde",
  "serde_json",
  "tempfile",
@@ -829,7 +851,7 @@ dependencies = [
 
 [[package]]
 name = "bae-plugin"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "bae-app",
@@ -864,11 +886,11 @@ dependencies = [
 
 [[package]]
 name = "bae-plugin-sdk"
-version = "0.0.2"
+version = "0.1.0"
 
 [[package]]
 name = "bae-prefs"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-platform",
  "serde",
@@ -879,11 +901,12 @@ dependencies = [
 
 [[package]]
 name = "bae-render"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "bae-anim",
  "bae-app",
+ "bae-color",
  "bae-gpu",
  "bae-media",
  "bae-model",
@@ -893,6 +916,7 @@ dependencies = [
  "clap",
  "glam",
  "half",
+ "image",
  "kurbo",
  "parking_lot",
  "png",
@@ -905,7 +929,7 @@ dependencies = [
 
 [[package]]
 name = "bae-script"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-app",
@@ -920,7 +944,7 @@ dependencies = [
 
 [[package]]
 name = "bae-sync"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-model",
  "blake3",
@@ -937,7 +961,7 @@ dependencies = [
 
 [[package]]
 name = "bae-text"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-gpu",
@@ -946,6 +970,8 @@ dependencies = [
  "bae-text",
  "bae-vector",
  "fontique",
+ "icu_properties",
+ "icu_segmenter",
  "kurbo",
  "parking_lot",
  "parley",
@@ -959,7 +985,7 @@ dependencies = [
 
 [[package]]
 name = "bae-ui"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-app",
  "bae-model",
@@ -978,13 +1004,14 @@ dependencies = [
 
 [[package]]
 name = "bae-ui-motion"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-app",
  "bae-color",
  "bae-effects",
  "bae-gpu",
+ "bae-interop-psd",
  "bae-media",
  "bae-model",
  "bae-motion",
@@ -992,11 +1019,16 @@ dependencies = [
  "bae-prefs",
  "bae-render",
  "bae-script",
+ "bae-text",
  "bae-ui",
  "bae-vector",
+ "bae-vision",
+ "chrono",
  "egui",
  "egui-wgpu",
  "flate2",
+ "png",
+ "roxmltree",
  "serde",
  "serde_json",
  "tempfile",
@@ -1005,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "bae-vector"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-effects",
@@ -1023,6 +1055,13 @@ dependencies = [
  "tracing",
  "vello",
  "vello_cpu",
+]
+
+[[package]]
+name = "bae-vision"
+version = "0.1.0"
+dependencies = [
+ "bae-model",
 ]
 
 [[package]]
@@ -1709,6 +1748,15 @@ checksum = "0656a7530b9e2841ee7a5f983965bdd9840c32f4012f759cfd44b912cced6b34"
 dependencies = [
  "bytemuck",
  "emath",
+]
+
+[[package]]
+name = "effectcraft-psd"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5462caf20ff5952afee5a3f0c7bfb54d90f03722f91dc427788953a3e30f009"
+dependencies = [
+ "miniz_oxide 0.8.9",
 ]
 
 [[package]]
@@ -4026,7 +4074,9 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05bf9a3c14831a7d9641b0d81d87dd913ee238a012b2fde27db5a84b56f5df3e"
 dependencies = [
+ "bitflags 2.13.2",
  "objc2-core-foundation",
+ "objc2-core-media",
 ]
 
 [[package]]
@@ -4780,6 +4830,36 @@ name = "rtrb"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5974e397833d890f2f74963408e0d4a6cd8eda2f6a445ae06750291b5d7a997e"
+
+[[package]]
+name = "rust-motion-cms"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5268635906922f787496d5e15a2c8aeb7a49f88814d099af0c327093af2f1ba1"
+dependencies = [
+ "rayon",
+]
+
+[[package]]
+name = "rust-motion-color"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8408c53b5b96dfd2f73cefcd578c1515e651c6312e21914783f8736ab5e14d4"
+dependencies = [
+ "rust-motion-cms",
+ "serde",
+]
+
+[[package]]
+name = "rust-motion-psd"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8417ab40fc83c1d4f71722573da5abd40bfba0a5be31feebf1427cd41c2c60a"
+dependencies = [
+ "flate2",
+ "rust-motion-color",
+ "thiserror 1.0.69",
+]
 
 [[package]]
 name = "rustc-hash"
@@ -6689,7 +6769,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "xtask"
-version = "0.0.2"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "png",

@@ -104,7 +104,8 @@ impl Toolbar for AeToolbar {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
 
-        ui.spacing_mut().item_spacing.x = 2.0;
+        // AE 26: 25 pt per tool, a divider between the groups of tools.
+        ui.spacing_mut().item_spacing.x = 1.0;
         // Home (AE's Home screen): not available yet.
         ui.add_enabled_ui(false, |ui| {
             icons::button(ui, Icon::Home, BUTTON, false)
@@ -112,16 +113,38 @@ impl Toolbar for AeToolbar {
                 .on_disabled_hover_text(tr("Home"));
         });
         ui.add_space(6.0);
+        let divider = |ui: &mut Ui, gap: f32| {
+            ui.add_space(gap);
+            let x = ui.cursor().left() - gap / 2.0 - 0.5;
+            ui.painter().vline(
+                x.round() + 0.5,
+                ui.max_rect().shrink2(vec2(0.0, 9.0)).y_range(),
+                Stroke::new(1.0, color::DIVIDER),
+            );
+        };
         for group in Group::ALL {
+            if matches!(
+                group,
+                Group::Orbit
+                    | Group::Rotation
+                    | Group::Shape
+                    | Group::Brush
+                    | Group::Roto
+                    | Group::Puppet
+            ) {
+                divider(ui, 6.0);
+            }
             self.group_button(ui, cx, keymap, group);
         }
-        ui.add_space(10.0);
-        let sep = ui.cursor().left();
+        // The tool options after a wide gap with its divider.
+        ui.add_space(22.0);
+        let sep = ui.cursor().left() - 11.0;
         ui.painter().vline(
-            sep - 5.0,
-            ui.max_rect().shrink2(vec2(0.0, 6.0)).y_range(),
-            Stroke::new(1.0, color::DIVIDER),
+            sep.round() + 0.5,
+            ui.max_rect().y_range(),
+            Stroke::new(1.0, color::APP_BG),
         );
+        ui.add_space(22.0);
         self.options(ui, cx);
     }
 
@@ -140,7 +163,7 @@ impl AeToolbar {
             let t = self.tools.lock();
             (t.shown(group), t.current().group() == group)
         };
-        let resp = icons::button(ui, shown.icon(), BUTTON, selected).labeled_toggle(
+        let resp = icons::tool_button(ui, shown.icon(), BUTTON, selected).labeled_toggle(
             egui::WidgetType::RadioButton,
             tr(shown.name()),
             selected,
@@ -302,17 +325,43 @@ impl AeToolbar {
             | Group::Orbit
             | Group::Pan
             | Group::Dolly => {
-                axis_modes(ui, &mut o);
-                if tool == Tool::Selection {
-                    let items = [tr("Position"), tr("Scale"), tr("Rotation")];
-                    let mut i = o.gizmo as usize;
-                    if widgets::dropdown(ui, "gizmo", &mut i, &items, 74.0)
-                        .on_hover_text(tr("Toggle 3D Gizmo Mode"))
-                        .changed()
-                    {
-                        o.gizmo = [GizmoMode::Position, GizmoMode::Scale, GizmoMode::Rotation][i];
+                // AE 26 dims the axis modes and hides the 3D gizmo modes
+                // unless a 3D layer is selected.
+                let any_3d = selected.iter().any(|l| common::is_3d(cx.stage, l));
+                ui.add_enabled_ui(any_3d, |ui| axis_modes(ui, &mut o));
+                if tool == Tool::Selection && any_3d {
+                    ui.add_space(4.0);
+                    divider_line(ui);
+                    ui.add_space(4.0);
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.add_enabled_ui(false, |ui| {
+                        icons::button(ui, Icon::Selection, BUTTON, false)
+                            .labeled(egui::WidgetType::Button, tr("Universal"))
+                            .on_disabled_hover_text(tr("Universal"));
+                    });
+                    for (mode, icon, name) in [
+                        (GizmoMode::Position, Icon::Selection, "Position"),
+                        (GizmoMode::Scale, Icon::Rectangle, "Scale"),
+                        (GizmoMode::Rotation, Icon::Rotate, "Rotation"),
+                    ] {
+                        let on = o.gizmo == mode;
+                        if icons::button(ui, icon, BUTTON, on)
+                            .labeled_toggle(egui::WidgetType::RadioButton, tr(name), on)
+                            .on_hover_text(tr("Toggle 3D Gizmo Mode"))
+                            .clicked()
+                        {
+                            o.gizmo = mode;
+                        }
                     }
+                    ui.label(small(tr(match o.gizmo {
+                        GizmoMode::Position => "Position",
+                        GizmoMode::Scale => "Scale",
+                        GizmoMode::Rotation => "Rotation",
+                    })));
                 }
+                ui.add_space(4.0);
+                divider_line(ui);
+                ui.add_space(4.0);
                 if tool == Tool::Rotation {
                     let items = [tr("Orientation"), tr("Rotation")];
                     let mut i = usize::from(!o.rotation_sets_orientation);
@@ -346,15 +395,38 @@ impl AeToolbar {
                 widgets::checkbox(ui, &mut o.auto_open_panels, tr("Auto-Open Panels"));
             }
             Group::Puppet => {
-                ui.add_enabled_ui(false, |ui| {
-                    ui.label(small(tr("Mesh:")));
-                    widgets::checkbox(ui, &mut o.puppet_show_mesh, tr("Show"));
-                    ui.label(small(tr("Expansion")));
-                    ui.label(small(&format!("{}", o.puppet_expansion)));
-                    ui.label(small(tr("Density")));
-                    ui.label(small(&format!("{}", o.puppet_density)));
-                    widgets::link(ui, tr("Record Options..."));
-                });
+                // Mesh: Show draws the selected layers' meshes; Expansion and
+                // Density are the new Puppet effect's.
+                ui.label(small(tr("Mesh:")));
+                widgets::checkbox(ui, &mut o.puppet_show_mesh, tr("Show"));
+                for (value, label, range) in [
+                    (&mut o.puppet_expansion, "Expansion", 0.0..=100.0),
+                    (&mut o.puppet_density, "Density", 1.0..=100.0),
+                ] {
+                    ui.label(small(tr(label)));
+                    ui.add(
+                        egui::DragValue::new(value)
+                            .range(range)
+                            .speed(0.25)
+                            .max_decimals(0),
+                    )
+                    .labeled(egui::WidgetType::DragValue, tr(label))
+                    .on_hover_text(tr(label));
+                }
+                let tip = if cfg!(target_os = "macos") {
+                    "To record pin motion, Command-click and drag pins"
+                } else {
+                    "To record pin motion, Ctrl-click and drag pins"
+                };
+                if widgets::link(ui, tr("Record Options..."))
+                    .on_hover_text(tr(tip))
+                    .clicked()
+                {
+                    crate::dialogs::open(
+                        cx.resources,
+                        crate::dialogs::Dialog::PuppetRecordOptions(o.puppet_record),
+                    );
+                }
             }
             Group::Hand | Group::Zoom | Group::Mesh | Group::Roto => {}
         }
@@ -415,7 +487,7 @@ fn add_targets(stage: &bae_model::Stage, session: &crate::session::SharedSession
 }
 
 /// The Add link and its menu (AE): one `shape.add_item` per pick.
-fn add_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, o: &ToolOptions) {
+pub(crate) fn add_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, o: &ToolOptions) {
     let session = common::session(cx.resources);
     let targets = add_targets(cx.stage, &session);
     let mut picked = None;
@@ -496,14 +568,26 @@ fn flyout_row(ui: &mut Ui, tool: Tool, current: bool, key: &str) -> Response {
     resp
 }
 
+/// A divider between groups of tool options (AE).
+fn divider_line(ui: &mut Ui) {
+    let x = ui.cursor().left();
+    ui.painter().vline(
+        x.round() + 0.5,
+        ui.max_rect().shrink2(vec2(0.0, 9.0)).y_range(),
+        Stroke::new(1.0, color::DIVIDER),
+    );
+    ui.add_space(1.0);
+}
+
 fn axis_modes(ui: &mut Ui, o: &mut ToolOptions) {
+    ui.spacing_mut().item_spacing.x = 2.0;
     for (mode, icon, name) in [
         (AxisMode::Local, Icon::AxisLocal, "Local Axis Mode"),
         (AxisMode::World, Icon::AxisWorld, "World Axis Mode"),
         (AxisMode::View, Icon::AxisView, "View Axis Mode"),
     ] {
         let on = o.axis_mode == mode;
-        if icons::button(ui, icon, 20.0, on)
+        if icons::button(ui, icon, BUTTON, on)
             .labeled_toggle(egui::WidgetType::RadioButton, tr(name), on)
             .on_hover_text(tr(name))
             .clicked()
@@ -518,9 +602,29 @@ fn axis_modes(ui: &mut Ui, o: &mut ToolOptions) {
 /// snap to features of collapsed and text layers) are not available yet.
 fn snapping(ui: &mut Ui, o: &mut ToolOptions) {
     widgets::checkbox(ui, &mut o.snapping, tr("Snapping"));
-    ui.add_enabled_ui(false, |ui| {
-        icons::button(ui, Icon::SnapEdges, 20.0, false);
-        icons::button(ui, Icon::SnapFeatures, 20.0, false);
+    // AE's two snapping options, usable while Snapping is on.
+    ui.add_enabled_ui(o.snapping, |ui| {
+        for (flag, icon, name) in [
+            (
+                &mut o.snap_edges,
+                Icon::SnapEdges,
+                "Snap to edges extended beyond layer bounds",
+            ),
+            (
+                &mut o.snap_features,
+                Icon::SnapFeatures,
+                "Snap to features inside collapsed compositions and text layers",
+            ),
+        ] {
+            let on = *flag;
+            if icons::button(ui, icon, 20.0, on)
+                .labeled_toggle(egui::WidgetType::Checkbox, tr(name), on)
+                .on_hover_text(tr(name))
+                .clicked()
+            {
+                *flag = !on;
+            }
+        }
     });
 }
 
@@ -676,7 +780,7 @@ fn paint_swatch(ui: &Ui, rect: Rect, paint: &Paint, stroke: bool, hovered: bool)
     let border = if hovered {
         color::TEXT_STRONG
     } else {
-        color::FIELD_BORDER
+        theme::field_border()
     };
     p.rect_stroke(
         rect,

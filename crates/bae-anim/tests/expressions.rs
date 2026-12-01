@@ -89,6 +89,56 @@ fn eval(s: &Stage, t: f64) -> bae_anim::EvaluatedComp {
 }
 
 #[test]
+fn localized_pick_whip_lookups_read_the_same_property() {
+    let s = stage(|b| {
+        let target = b.layer(MAIN, "target", "null");
+        b.set(&target, "transform:rotation", 31.0);
+        let source = b.layer(MAIN, "source", "null");
+        b.expr(&source, "transform:rotation", 0.0,
+            r#"var peer = thisComp.layer("target");
+               peer("Transform")("Rotation") + peer("变换")("旋转") + (peer.name === "target" ? 1 : 0)"#);
+    });
+    let comp = eval(&s, 0.0);
+    assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+    assert!(comp.layers.iter().any(|l| l.transform.rotation.z == 63.0));
+}
+
+#[test]
+fn vector_and_interpolation_examples() {
+    let samples = [
+        ("add([4,5],[1,2,3])[2]", 3.0),
+        ("sub(5,[2,3])[1]", -3.0),
+        ("mul([2,3],4)[1]", 12.0),
+        ("div([2,3],4)[1]", 0.75),
+        ("clamp([1,2],[0],[3,4])[1]", 2.0),
+        ("dot([1,2],[3,4,5])", 11.0),
+        ("cross([1,2],[3,4])[0]", 0.0),
+        ("length([1,2],[4,6])", 5.0),
+        ("normalize([3,4])[0]", 0.6),
+        ("lookAt([0,0,0],[1,1,1])[2]", 30.0),
+        ("linear(0.4,1,0,10,20)", 14.0),
+        ("ease(.25,0,1)", 0.15625),
+        ("easeIn(.25,0,1)", 0.109375),
+        ("easeOut(.25,0,1)", 0.296875),
+    ];
+    let s = stage(|b| {
+        for (i, (source, _)) in samples.iter().enumerate() {
+            let layer = b.layer(MAIN, &format!("case{i}"), "null");
+            b.expr(&layer, "transform:rotation", 0.0, source);
+        }
+    });
+    let comp = eval(&s, 0.0);
+    assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+    for (layer, (source, want)) in comp.layers.iter().zip(samples) {
+        assert!(
+            (layer.transform.rotation.z - want).abs() < 1e-8,
+            "{source}: {}",
+            layer.transform.rotation.z
+        );
+    }
+}
+
+#[test]
 fn vector_arithmetic_on_2d_position() {
     let s = stage(|b| {
         let l = b.layer(MAIN, "a", "null");
@@ -224,6 +274,74 @@ fn cycles_terminate() {
     // a = (c's expression reading a's pre value 1) + 1 = 3; c reads a's post value.
     assert_eq!(ec.layers[0].transform.rotation.z, 3.0);
     assert!(ec.layers[1].transform.rotation.z.is_finite());
+}
+
+#[test]
+fn keys_groups_and_loop_segments_use_composition_time() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "Source", "null");
+        b.set(&l, "out_point", Value::Time(secs(5.0)));
+        let mut pos = AttrSpec::default();
+        for (t, x) in [(1.0, 0.0), (3.0, 100.0)] {
+            pos.keyframes
+                .insert(secs(t), Keyframe::linear(Value::Vec3([x, 10.0, 0.0])));
+        }
+        b.spec(&l, "transform:position", pos);
+        let text = b.layer(MAIN, "Info", "text");
+        b.expr(
+            &text,
+            "text:source",
+            doc(""),
+            r#"var p=thisComp.layer("Source").position;
+            [p.key(1).value.length,p.nearestKey(2.9).index,p.propertyIndex,
+             propertyGroup(1).name,p.valueAtTime(2)[0],Math.round(p.velocityAtTime(2)[0]),
+             Math.round(p.speedAtTime(2)),Math.round(p.smooth(1,3,2)[0]),
+             p.loopInDuration()[0],p.loopOutDuration()[0]].join("|")"#,
+        );
+    });
+    for (t, suffix) in [(0.5, "100|0"), (3.5, "100|0")] {
+        let comp = eval(&s, t);
+        assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+        assert_eq!(
+            comp.layers[1].text.as_ref().unwrap().text,
+            format!("2|2|2|Text|50|50|50|50|{suffix}")
+        );
+    }
+}
+
+#[test]
+fn loops_cover_each_mode_in_both_directions() {
+    let modes = [
+        ("cycle", 75.0, 25.0),
+        ("pingpong", 25.0, 75.0),
+        ("offset", -25.0, 125.0),
+        ("continue", -25.0, 125.0),
+    ];
+    for (mode, before, after) in modes {
+        for (method, arg, time, expected) in [
+            ("loopIn", 1, 0.5, before),
+            ("loopInDuration", 2, 0.5, before),
+            ("loopOut", 1, 3.5, after),
+            ("loopOutDuration", 2, 3.5, after),
+        ] {
+            let s = stage(|b| {
+                let l = b.layer(MAIN, "Animated", "null");
+                let mut rotation = AttrSpec::default();
+                rotation.keyframes.insert(secs(1.0), Keyframe::linear(0.0));
+                rotation
+                    .keyframes
+                    .insert(secs(3.0), Keyframe::linear(100.0));
+                rotation.expression = Some(Expression::new(format!("{method}('{mode}',{arg})")));
+                b.spec(&l, "transform:rotation", rotation);
+            });
+            let comp = eval(&s, time);
+            assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+            assert!(
+                (comp.layers[0].transform.rotation.z - expected).abs() < 0.01,
+                "{method} {mode}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -645,6 +763,37 @@ fn long_dependency_chains_in_both_directions() {
 }
 
 #[test]
+fn camera_space_and_world_space_round_trip_property_values() {
+    let s = stage(|b| {
+        let cam = b.layer(MAIN, "Camera", "camera");
+        b.set(&cam, "three_d", true)
+            .set(&cam, "transform:position", [960.0, 540.0, -1500.0])
+            .set(&cam, "transform:rotation", 35.0);
+        let l = b.layer(MAIN, "Card", "null");
+        b.set(&l, "three_d", true)
+            .set(&l, "transform:position", [800.0, 400.0, 300.0])
+            .set(&l, "transform:anchor_point", [20.0, 10.0, 0.0]);
+        let t = b.layer(MAIN, "Read", "text");
+        b.expr(
+            &t,
+            "text:source",
+            doc(""),
+            r#"var s=thisComp.layer("Card"), p=s.anchorPoint;
+           var cp=s.toComp(p), wp=s.toWorld(p), cv=s.toCompVec([1,0,0]), wv=s.toWorldVec([1,0,0]);
+           [length(s.fromComp(cp),p)<0.00001,length(s.fromWorld(wp),p)<0.00001,
+            length(s.fromCompVec(cv),[1,0,0])<0.00001,length(s.fromWorldVec(wv),[1,0,0])<0.00001,
+            length(wv,cv)>0.01,s.toWorld([0,0]).length,s.fromCompToSurface(cp).length].join("|")"#,
+        );
+    });
+    let comp = eval(&s, 0.0);
+    assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+    assert_eq!(
+        comp.layers[2].text.as_ref().unwrap().text,
+        "true|true|true|true|true|3|2"
+    );
+}
+
+#[test]
 fn to_comp_projects_3d_layers_through_the_default_camera() {
     let s = stage(|b| {
         let l = b.layer(MAIN, "a", "null");
@@ -658,6 +807,43 @@ fn to_comp_projects_3d_layers_through_the_default_camera() {
     let want = 960.0 + (800.0 - 960.0) * zoom / (300.0 + zoom);
     assert!((ec.layers[0].transform.rotation.z - want).abs() < 1e-9);
     assert_eq!(ec.layers[0].transform.opacity, 30.0);
+}
+
+/// fromComp on a 3D layer: a point given at depth 0 (or behind the camera)
+/// is taken at the comp plane, like a 2D point (no projection from the eye).
+#[test]
+fn from_comp_with_no_depth_uses_the_comp_plane() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "a", "null");
+        b.set(&l, "three_d", true)
+            .set(&l, "transform:position", [800.0, 400.0, 300.0])
+            .expr(
+                &l,
+                "transform:rotation",
+                0.0,
+                "fromComp([10, 20, 0])[0] - fromComp([10, 20])[0]",
+            );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(ec.layers[0].transform.rotation.z, 0.0);
+}
+
+/// key(index) takes a property for its index (e.g. a slider), as AE.
+#[test]
+fn key_takes_a_property_for_its_index() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "animated", "null");
+        b.set(&l, "transform:opacity", 2.0);
+        let mut spec = AttrSpec::default();
+        spec.keyframes.insert(secs(0.0), Keyframe::linear(0.0));
+        spec.keyframes.insert(secs(3.0), Keyframe::linear(300.0));
+        spec.expression = Some(Expression::new("thisProperty.key(transform.opacity).time"));
+        b.spec(&l, "transform:rotation", spec);
+    });
+    let ec = eval(&s, 1.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(ec.layers[0].transform.rotation.z, 3.0);
 }
 
 #[test]
@@ -774,7 +960,7 @@ fn source_style_copies_formatting_and_sets_text_explicitly() {
         let mut spec = AttrSpec::default();
         for (t, size) in [(0.0, 20.0), (1.0, 64.0)] {
             let mut d = TextDocument::new("other", "MasterFont", size);
-            d.fill_color = [0.1, 0.2, 0.3, 0.4];
+            d.style.fill_color = [0.1, 0.2, 0.3, 0.4];
             spec.keyframes
                 .insert(secs(t), Keyframe::linear(Value::TextDocument(Box::new(d))));
         }
@@ -801,16 +987,16 @@ fn source_style_copies_formatting_and_sets_text_explicitly() {
     assert_eq!(
         (
             &*copy.text,
-            &*copy.font,
-            copy.font_size,
-            &*copy.justification
+            &*copy.style.font,
+            copy.style.font_size,
+            &*copy.paragraph_at(0).justification
         ),
         ("target", "MasterFont", 20.0, "center")
     );
-    assert_eq!(copy.fill_color, [0.1, 0.2, 0.3, 0.4]);
+    assert_eq!(copy.style.fill_color, [0.1, 0.2, 0.3, 0.4]);
     let now = comp.layers[2].text.as_ref().unwrap();
     assert_eq!(
-        (&*now.text, &*now.font, now.font_size),
+        (&*now.text, &*now.style.font, now.style.font_size),
         ("other", "Current", 64.0)
     );
 }
@@ -849,7 +1035,7 @@ fn source_text_strings_and_styles() {
             &st,
             "text:source",
             doc("Styled"),
-            "text.sourceText.style.setFontSize(80).setFillColor([1, 0, 0]).setText(\"New\").setFauxBold(true)",
+            "text.sourceText.style.setLineOrientation(\"vertical\").setFontSize(80).setFillColor([1, 0, 0]).setText(\"New\").setFauxBold(true)",
         );
         let n = b.layer(MAIN, "N", "null");
         b.expr(
@@ -866,11 +1052,70 @@ fn source_text_strings_and_styles() {
     assert_eq!(text(2).text, "Hi there");
     let styled = text(3);
     assert_eq!(styled.text, "New");
-    assert_eq!(styled.font_size, 80.0);
-    assert_eq!(styled.fill_color[..3], [1.0, 0.0, 0.0]);
-    assert!(styled.faux_bold);
+    assert_eq!(
+        styled.line_orientation,
+        bae_model::LineOrientation::Vertical
+    );
+    assert_eq!(styled.style.font_size, 80.0);
+    assert_eq!(styled.style.fill_color[..3], [1.0, 0.0, 0.0]);
+    assert!(styled.style.faux_bold);
     // 11 characters, 2 words, 50 pt.
     assert_eq!(ec.layers[4].transform.rotation.z, 1100.0 + 20.0 + 5.0);
+}
+
+#[test]
+fn vertical_styles_follow_the_utf16_selection() {
+    let s = stage(|b| {
+        let a = b.layer(MAIN, "A", "text");
+        let mut document = TextDocument::new("中🙂12A", "Arial", 36.);
+        document.line_orientation = bae_model::LineOrientation::Vertical;
+        document.edit_styles(2..4, |style| {
+            style.baseline_direction = bae_model::BaselineDirection::TateChuYoko
+        });
+        b.set(&a, "text:source", Value::TextDocument(Box::new(document)));
+        let r = b.layer(MAIN, "R", "text");
+        b.expr(&r,"text:source",doc("中🙂12A"),r#"
+            var s = thisComp.layer("A").text.sourceText;
+            if (s.style.lineOrientation !== "vertical" || s.getStyleAt(5).baselineDirection !== "default")
+                throw Error("wrong source style");
+            text.sourceText.style.setLineOrientation(s.style.lineOrientation)
+                .setBaselineDirection(s.getStyleAt(3).baselineDirection,3,2)
+        "#);
+    });
+    let ec = eval(&s, 0.);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let d = ec.layers[1].text.as_ref().unwrap();
+    assert_eq!(d.line_orientation, bae_model::LineOrientation::Vertical);
+    assert_eq!(
+        d.style_at(2).baseline_direction,
+        bae_model::BaselineDirection::TateChuYoko
+    );
+    assert_eq!(
+        d.style_at(4).baseline_direction,
+        bae_model::BaselineDirection::Default
+    );
+}
+
+#[test]
+fn source_text_ranges_read_utf16_offsets_and_preserve_ordered_changes() {
+    let s = stage(|b| {
+        let a = b.layer(MAIN, "A", "text");
+        let mut text = TextDocument::new("A🙂bc", "Arial", 12.);
+        text.edit_styles(2..3, |s| s.font_size = 30.);
+        b.set(&a, "text:source", Value::TextDocument(Box::new(text)));
+        let target = b.layer(MAIN, "B", "text");
+        b.expr(&target,"text:source",doc("X🙂yz"),
+            r#"var a=thisComp.layer("A").text.sourceText; text.sourceText.style.setFontSize(a.getStyleAt(3).fontSize,1,3).setFontSize(18,3,1)"#);
+    });
+    let ec = eval(&s, 0.);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let text = ec.layers[1].text.as_ref().unwrap();
+    assert_eq!(
+        (0..4)
+            .map(|i| text.style_at(i).font_size)
+            .collect::<Vec<_>>(),
+        [50., 30., 18., 50.]
+    );
 }
 
 /// `sourceRectAtTime`: the measured text through the registered measurer, a
@@ -1098,7 +1343,7 @@ fn camera_light_material_and_property_names() {
             "text:source",
             Value::TextDocument(Box::new(TextDocument::new("x", "ArialMT", 50.0))),
             r#"var c = thisComp.layer("Cam"), k = thisComp.layer("Key"), p = thisComp.layer("Plate");
-               [c.zoom.value, c.cameraOption.zoom.value, c.depthOfField.value, c.irisShape,
+               [c.zoom.value, c.cameraOption.zoom.value, c.depthOfField.value, c.irisShape.value,
                 k.intensity.value, k.castsShadows.value, p.castsShadows.value, p.acceptsLights.value,
                 p.transform.position.name, p.transform.rotation.name, p.mask(1).maskPath.name,
                 p.transform.position.propertyGroup(1).name, p.transform.position.propertyGroup(2).name,

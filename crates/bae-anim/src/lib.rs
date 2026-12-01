@@ -41,10 +41,11 @@ pub use error::EvalError;
 pub use eval::{AttrOverride, Evaluator, layer_timing};
 pub use evaluated::{
     AssetInfo, AttrError, CameraState, EvaluatedComp, EvaluatedEffect, EvaluatedLayer,
-    EvaluatedMask, EvaluatedPrim, FrameBlending, LayerSource, LayerSwitches, LightFalloff,
-    LightState, LightType, TextPathOptions, TrackMatte,
+    EvaluatedMask, EvaluatedPrim, FrameBlending, GeometryState, Iris, LayerQuality, LayerSource,
+    LayerSwitches, LightFalloff, LightState, LightType, MaterialState, TextPathOptions, TrackMatte,
 };
 pub use expr::prewarm as prewarm_expressions;
+pub use expr::rewrite::{ExpressionToken, expression_tokens};
 pub use reads::{ExprRead, ReadKind, reads_touched};
 pub use samples::{ImageSamples, SampleKey, SampleRequests};
 pub use time::{LayerTiming, MotionBlur};
@@ -54,6 +55,11 @@ pub use transform::{AutoOrientRotation, Transform};
 pub use glam;
 
 use bae_model::PrimPath;
+
+/// Parse an editor draft using the expression compiler, without executing it.
+pub fn expression_syntax_error(source: &str) -> Option<String> {
+    expr::rewrite::rewrite(source).err().map(|e| e.to_string())
+}
 
 /// Evaluate `comp` at comp time `time`.
 ///

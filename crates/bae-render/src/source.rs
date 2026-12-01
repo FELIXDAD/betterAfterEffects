@@ -44,6 +44,10 @@ pub enum ImageAlpha {
 /// bucketed); only those texels are defined.
 #[derive(Clone, Debug)]
 pub struct GpuImage {
+    /// Content identity of the producing render node, independent of the texture pool.
+    pub(crate) content_key: Option<u64>,
+    /// Original channel planes of a decoded footage source.
+    pub channels: Option<Arc<bae_gpu::channels::FootageChannels>>,
     /// The texture (needs `TEXTURE_BINDING`).
     pub texture: wgpu::Texture,
     /// A view of the texture.
@@ -76,11 +80,13 @@ impl GpuImage {
     ) -> Self {
         Self {
             texture,
+            content_key: None,
             view,
             rect,
             alpha,
             pixel_scale,
             lease: None,
+            channels: None,
         }
     }
 
@@ -101,6 +107,23 @@ impl GpuImage {
     /// True when the texture belongs to the renderer's pool.
     pub fn is_pooled(&self) -> bool {
         self.lease.is_some()
+    }
+
+    /// Stable identity for derived surfaces. Untracked external textures have no key.
+    pub fn content_key(&self) -> Option<u64> {
+        use std::hash::BuildHasher;
+        Some(rustc_hash::FxBuildHasher.hash_one((
+            self.content_key?,
+            self.rect,
+            self.pixel_scale.to_bits(),
+            self.alpha,
+        )))
+    }
+
+    /// Identify a derived image by the operation, its input content and all parameters.
+    pub fn with_content_key(mut self, key: u64) -> Self {
+        self.content_key = Some(key);
+        self
     }
 
     /// Texels that hold the image: `rect` divided by `pixel_scale`, rounded up.
@@ -156,11 +179,23 @@ pub struct EncodeContext<'a> {
     /// Working texture format.
     pub format: wgpu::TextureFormat,
     pub(crate) allocator: &'a mut dyn ImageAllocator,
+    pub(crate) intermediates: Option<crate::cache::IntermediateImages<'a>>,
     pub(crate) effect_inputs: &'a [(LayerDependency, GpuImage)],
     pub(crate) effect_masks: &'a [(MaskSelect, GpuImage)],
 }
 
 impl EncodeContext<'_> {
+    /// Reads a derived GPU surface previously encoded for these inputs.
+    pub fn cached_image(&mut self, key: crate::FrameKey) -> Option<GpuImage> {
+        self.intermediates.as_mut()?.get(key)
+    }
+
+    /// Publishes the surface only if this frame is complete and submitted.
+    pub fn remember_image(&mut self, key: crate::FrameKey, image: GpuImage) {
+        if let Some(cache) = &mut self.intermediates {
+            cache.store(key, image);
+        }
+    }
     /// The first image of `layer` the current effect requested
     /// ([`crate::Effect::layer_dependencies`]). `None` when the layer has no
     /// pixels then (outside its in / out points, missing footage).
@@ -259,6 +294,47 @@ pub trait LayerSource: Send + Sync {
     ) -> Result<GpuImage, RenderError>;
 }
 
+/// A proxy's frames drawn at the size of the item it stands in for (AE File ▸
+/// Set Proxy): the layer keeps its size, the texels cover more layer pixels.
+pub(crate) struct ScaledSource {
+    pub inner: Arc<dyn LayerSource>,
+    /// The item's size, layer pixels.
+    pub size: [u32; 2],
+}
+
+impl LayerSource for ScaledSource {
+    fn size(&self) -> [u32; 2] {
+        self.size
+    }
+
+    fn content_hash(&self, time: Time) -> u64 {
+        let mut h = rustc_hash::FxHasher::default();
+        std::hash::Hash::hash(&(self.inner.content_hash(time), self.size), &mut h);
+        std::hash::Hasher::finish(&h)
+    }
+
+    fn frame_rate(&self) -> Option<bae_model::FrameRate> {
+        self.inner.frame_rate()
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        request: &SourceRequest,
+    ) -> Result<GpuImage, RenderError> {
+        let [w, h] = self.inner.size();
+        let full = SourceRequest {
+            roi: IRect::from_size(w, h),
+            ..*request
+        };
+        let mut image = self.inner.render(ctx, &full)?;
+        let scale = f64::from(self.size[0].max(1)) / f64::from(image.texture.width().max(1));
+        image.pixel_scale = scale;
+        image.rect = IRect::from_size(self.size[0], self.size[1]);
+        Ok(image)
+    }
+}
+
 impl fmt::Debug for dyn LayerSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LayerSource")
@@ -274,6 +350,28 @@ pub trait SourceProvider: Send + Sync {
 
     /// The source for `content`. Providers may cache by `content.hash`.
     fn source(&self, content: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError>;
+
+    /// The filled outlines of `content` in layer pixels, for 3D extrusion
+    /// (AE's Advanced 3D Geometry Options); `None` when the provider has
+    /// none. Read-only: drawing does not depend on it.
+    fn outlines(&self, _content: &CustomContent) -> Option<Arc<Outlines>> {
+        None
+    }
+}
+
+/// The filled outlines of a source (layer pixels), by fill.
+#[derive(Clone, Debug, Default)]
+pub struct Outlines {
+    pub fills: Vec<OutlineFill>,
+}
+
+/// One fill's outlines.
+#[derive(Clone, Debug)]
+pub struct OutlineFill {
+    /// Straight RGBA (display-encoded, like solid colours).
+    pub color: [f32; 4],
+    /// Closed polylines (the last point joins the first), nonzero winding.
+    pub contours: Vec<Vec<[f64; 2]>>,
 }
 
 /// Source providers by ID (built-in and plugin providers alike).

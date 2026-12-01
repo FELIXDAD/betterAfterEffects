@@ -17,7 +17,7 @@
 mod shortcuts;
 mod workspaces;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use bae_app::{App, Registry, RegistrySnapshot, Resources};
@@ -43,9 +43,10 @@ pub(crate) use shortcuts::ZH as SHORTCUTS_ZH;
 pub use shortcuts::presets::FOLDER as SHORTCUT_PRESETS_FOLDER;
 
 /// Height of the status strip at the bottom of the window.
-pub const STATUS_H: f32 = 20.0;
-/// Width of the workspace bar at the right of the toolbar (AE 2026 default window).
-const WORKSPACE_BAR_W: f32 = 525.5;
+pub const STATUS_H: f32 = 0.0;
+/// Width of the workspace bar at the right of the toolbar (AE 26 at 1920 pt:
+/// its divider at x 1353, Default … Libraries and » fit).
+const WORKSPACE_BAR_W: f32 = 567.0;
 
 /// What the workbench remembers between sessions.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -65,6 +66,9 @@ pub struct WorkbenchState {
     /// as "Custom.txt"; the built-in preset when absent).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub shortcut_presets: BTreeMap<String, String>,
+    /// Panels whose first-use instruction the user dismissed.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub dismissed_coachmarks: BTreeSet<String>,
     /// Workspace bar order chosen in Edit Workspaces (ids; others follow).
     pub order: Vec<String>,
     /// Workspaces not shown in the bar (still in Window > Workspace).
@@ -139,6 +143,8 @@ pub struct Workbench {
     /// Workspaces sorted by order, rebuilt when the registry changes.
     workspaces: Vec<(String, Arc<WorkspacePreset>)>,
     presets_gen: u64,
+    #[cfg(target_os = "macos")]
+    standard_system_shortcuts: bool,
     keymaps_gen: u64,
     extensions_gen: u64,
     active: String,
@@ -186,6 +192,9 @@ impl Workbench {
     /// Menu items (`Registry<MenuItemSpec>`), for the Keyboard Shortcuts tree.
     pub fn with_menus(mut self, menus: Arc<Registry<crate::menu::MenuItemSpec>>) -> Self {
         self.menus = menus;
+        for (id, custom) in &self.state.custom {
+            self.register_workspace_menu(id, &custom.title);
+        }
         self
     }
 
@@ -223,6 +232,7 @@ impl Workbench {
     /// dialog. Hosts use it to disable the native menu bar, like AE.
     pub fn modal_open(&self, resources: &bae_app::Resources) -> bool {
         self.role_picker_open()
+            || self.dialogs.naming_workspace()
             || self.external_modal
             || self.editor.open
             || self
@@ -327,6 +337,8 @@ impl Workbench {
             dialogs: workspaces::Dialogs::default(),
             workspaces: Vec::new(),
             presets_gen: u64::MAX,
+            #[cfg(target_os = "macos")]
+            standard_system_shortcuts: true,
             keymaps_gen: u64::MAX,
             extensions_gen: u64::MAX,
             active: String::new(),
@@ -407,6 +419,12 @@ impl Workbench {
     pub fn state(&mut self) -> WorkbenchState {
         self.capture();
         self.state.clone()
+    }
+
+    /// Show previously dismissed panel instructions again.
+    pub fn reset_coachmarks(&mut self) {
+        self.state.dismissed_coachmarks.clear();
+        self.save_requested = true;
     }
 
     /// Model commands `(id, English title)` the shortcut editor lists in addition
@@ -575,6 +593,42 @@ impl Workbench {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn set_standard_system_shortcuts(&mut self, standard: bool) {
+        if self.standard_system_shortcuts != standard {
+            self.standard_system_shortcuts = standard;
+            self.rebuild_keymap();
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn apply_system_shortcuts(&self, base: &mut Keymap) {
+        if !self.standard_system_shortcuts {
+            for b in &mut base.bindings {
+                let c = &mut b.chord;
+                if matches!(
+                    b.action.as_str(),
+                    crate::action::ids::MINIMIZE | "app.hide" | "app.hide_others"
+                ) {
+                    c.mac_ctrl = true;
+                    continue;
+                }
+                if c.mac_ctrl
+                    && c.command
+                    && !c.shift
+                    && matches!(
+                        (b.action.as_str(), c.key, c.alt),
+                        ("motion.file.replace_footage_file", egui::Key::H, false)
+                            | ("motion.toggle_hold", egui::Key::H, true)
+                            | ("motion.add_to_render_queue", egui::Key::M, false)
+                    )
+                {
+                    c.mac_ctrl = false;
+                }
+            }
+        }
+    }
+
     fn rebuild_keymap(&mut self) {
         let id = self.keymap_id();
         let base = self.extended_keymap_logged(&id);
@@ -594,6 +648,8 @@ impl Workbench {
         for (_, _, k) in self.keymap_extensions_for(id) {
             base.bindings.extend(k.bindings.iter().cloned());
         }
+        #[cfg(target_os = "macos")]
+        self.apply_system_shortcuts(&mut base);
         base
     }
 
@@ -642,6 +698,8 @@ impl Workbench {
         for (_, _, k) in &ext {
             base.bindings.extend(k.bindings.iter().cloned());
         }
+        #[cfg(target_os = "macos")]
+        self.apply_system_shortcuts(&mut base);
         base
     }
 
@@ -657,6 +715,7 @@ impl Workbench {
     ) -> Vec<Invocation> {
         self.refresh_registries();
         crate::a11y::install(ui.ctx());
+        crate::theme::sync_contrast(ui);
         ime_undo_before(ui.ctx());
         // A modal dialog (the welcome / role picker, an external window such as
         // Preferences, a module dialog) owns the keyboard: no shortcuts and no
@@ -672,10 +731,12 @@ impl Workbench {
         titlebar::show(ui, cx.title, cx.dirty);
 
         // Toolbar strip: tools on the left, workspaces on the right.
-        let top = full.top() + titlebar::height() + 0.5;
+        // AE 26: the toolbar right under the title bar's line, 40 pt, then a
+        // 2 pt black gap above the panels.
+        let top = full.top() + titlebar::height();
         let toolbar = Rect::from_min_max(
             pos2(full.left(), top),
-            pos2(full.right(), top + metrics::TOOLBAR_H - 0.5),
+            pos2(full.right(), top + metrics::TOOLBAR_H),
         );
         ui.painter().rect_filled(toolbar, 0.0, color::PANEL);
         let bar_w = WORKSPACE_BAR_W.min(toolbar.width() * 0.5);
@@ -693,28 +754,46 @@ impl Workbench {
         }
         self.workspace_bar(ui, ws_rect);
 
-        // Status strip.
+        // AE has no status strip: the panels reach the window's bottom edge.
+        // The status line (GPU, frame time) is drawn only while
+        // STATUS_H is non-zero.
         let status_rect = Rect::from_min_max(pos2(full.left(), full.bottom() - STATUS_H), full.max);
-        ui.painter().rect_filled(status_rect, 0.0, color::PANEL);
-        let mut status_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(status_rect.shrink2(vec2(8.0, 0.0)))
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        status(&mut status_ui);
+        if STATUS_H > 0.0 {
+            ui.painter().rect_filled(status_rect, 0.0, color::PANEL);
+            let mut status_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(status_rect.shrink2(vec2(8.0, 0.0)))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            status(&mut status_ui);
+        } else {
+            // Without a strip, what the host shows (a notice) floats at the
+            // lower left above the panels.
+            egui::Area::new(egui::Id::new("bae-status-notice"))
+                .order(egui::Order::Foreground)
+                .interactable(false)
+                .pivot(egui::Align2::LEFT_BOTTOM)
+                .fixed_pos(pos2(full.left() + 8.0, full.bottom() - 28.0))
+                .show(ui.ctx(), status);
+        }
 
         // Dock.
         let dock_rect = Rect::from_min_max(
-            pos2(
-                full.left() + 1.0,
-                toolbar.bottom() + metrics::TOOLBAR_GAP - 0.5,
-            ),
+            pos2(full.left() + 1.0, toolbar.bottom() + metrics::TOOLBAR_GAP),
+            // AE leaves a 1 pt black edge under the panels.
             pos2(full.right() - 1.0, status_rect.top() - 1.0),
         );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(dock_rect));
         let kinds = self.kinds.snapshot();
         let focused = self.dock.focused_panel().cloned();
+        let show_coachmarks = cx
+            .resources
+            .get::<Arc<bae_prefs::PrefsStore>>()
+            .is_some_and(|p| p.current().bool("appearance.show_coachmarks"))
+            && !self.modal_open(cx.resources);
         let mut host = Host {
+            dismissed_coachmarks: show_coachmarks.then_some(&mut self.state.dismissed_coachmarks),
+            save_requested: &mut self.save_requested,
             panels: &mut self.panels,
             kinds: &kinds,
             saved: &mut self.state.panels,
@@ -730,6 +809,31 @@ impl Workbench {
         ime_follows_caret(ui.ctx());
         ime_undo_after(ui.ctx());
         self.focus_before = KeyFocus::of(ui.ctx());
+        std::mem::take(&mut self.requests.invocations)
+    }
+
+    /// Draw an existing panel across the window without changing the dock.
+    /// The ordinary shortcuts still reach the workbench during presentation.
+    pub fn present_panel(
+        &mut self,
+        ui: &mut Ui,
+        cx: &WorkbenchContext<'_>,
+        panel: PanelId,
+    ) -> Vec<Invocation> {
+        self.collect_shortcuts(ui.ctx());
+        let kinds = self.kinds.snapshot();
+        let mut host = Host {
+            dismissed_coachmarks: None,
+            save_requested: &mut self.save_requested,
+            panels: &mut self.panels,
+            kinds: &kinds,
+            saved: &mut self.state.panels,
+            cx,
+            requests: &mut self.requests,
+            focused: Some(panel.clone()),
+        };
+        host.ui(ui, &panel);
+        self.apply_panel_requests(cx);
         std::mem::take(&mut self.requests.invocations)
     }
 
@@ -749,8 +853,19 @@ impl Workbench {
             }
             self.toolbars_loaded.push(keymap_id.to_owned());
         }
+        // AE 26: a grip at the far left, the first tool centered 24 pt in.
+        let grip_x = toolbar.left() + 6.0;
+        let mut y = toolbar.top() + 12.0;
+        while y < toolbar.bottom() - 12.0 {
+            ui.painter().rect_filled(
+                Rect::from_min_size(pos2(grip_x, y), vec2(1.0, 1.0)),
+                0.0,
+                color::DIVIDER,
+            );
+            y += 2.0;
+        }
         let area = Rect::from_min_max(
-            toolbar.min + vec2(20.0, 4.0),
+            toolbar.min + vec2(12.0, 4.0),
             pos2(right - 8.0, toolbar.bottom() - 4.0),
         );
         let mut row = ui.new_child(
@@ -785,7 +900,7 @@ impl Workbench {
         for (i, (icon, name)) in AE_TOOLS.into_iter().enumerate() {
             let selected = i == self.tool;
             // One tool is active at a time: radio buttons.
-            let resp = icons::button(&mut tools, icon, 24.0, selected).labeled_toggle(
+            let resp = icons::tool_button(&mut tools, icon, 24.0, selected).labeled_toggle(
                 egui::WidgetType::RadioButton,
                 tr(name),
                 selected,
@@ -918,6 +1033,15 @@ impl Workbench {
         }
         for id in std::mem::take(&mut self.requests.open) {
             self.open_panel(id);
+        }
+        for (id, beside) in std::mem::take(&mut self.requests.split) {
+            self.dock
+                .open_near(id.clone(), std::slice::from_ref(&beside));
+            if let Some(frame) = self.dock.frame_of(&beside) {
+                self.dock
+                    .move_panel(&id, frame, crate::dock::DropZone::Right, None);
+            }
+            self.dock.focus_panel(&id);
         }
     }
 
@@ -1085,7 +1209,24 @@ impl Workbench {
                 if let Some(title) = inv.params.get("title").and_then(|v| v.as_str()) {
                     self.save_as_new_workspace(title);
                 } else {
-                    self.dialogs.edit_open = true;
+                    self.dialogs.start_naming();
+                }
+                true
+            }
+            ids::ASSIGN_WORKSPACE_SHORTCUT => {
+                if let Some(key) = inv.params["slot"]
+                    .as_u64()
+                    .and_then(|slot| usize::try_from(slot).ok())
+                    .and_then(|slot| crate::presets::WORKSPACE_KEYS.get(slot))
+                {
+                    let id = self.keymap_id();
+                    let mut overrides = self.keymap_overrides(&id);
+                    overrides.bind(
+                        crate::keymap::Binding::new(key, ids::SWITCH_WORKSPACE)
+                            .params(serde_json::json!({"id":self.active})),
+                    );
+                    self.set_keymap_overrides(&id, overrides);
+                    self.save_requested = true;
                 }
                 true
             }
@@ -1258,6 +1399,8 @@ fn reserved_while_typing(chord: &Chord) -> bool {
 
 /// Adapts registered panels to the dock.
 struct Host<'a, 'c> {
+    dismissed_coachmarks: Option<&'a mut BTreeSet<String>>,
+    save_requested: &'a mut bool,
     panels: &'a mut HashMap<PanelId, Box<dyn Panel>>,
     kinds: &'a RegistrySnapshot<PanelKind>,
     saved: &'a mut BTreeMap<String, serde_json::Value>,
@@ -1305,6 +1448,7 @@ impl Host<'_, '_> {
             self.requests,
         );
         cx.focused = focused;
+        cx.focused_panel = self.focused.as_ref();
         f(panel.as_mut(), &mut cx)
     }
 }
@@ -1318,7 +1462,34 @@ impl PanelHost for Host<'_, '_> {
     }
 
     fn ui(&mut self, ui: &mut Ui, panel: &PanelId) {
+        let anchor = ui.max_rect().left_top() + vec2(8.0, 8.0);
         self.with_panel(panel, |p, cx| p.ui(ui, cx));
+        let Some(dismissed) = self.dismissed_coachmarks.as_deref_mut() else {
+            return;
+        };
+        if self.focused.as_ref() != Some(panel) || dismissed.contains(panel.kind()) {
+            return;
+        }
+        let tip = match panel.kind() {
+            "project" => "Drop files here to import footage.",
+            "composition" => "Hold Space and drag to pan the composition.",
+            "timeline" => "Drag the time indicator to preview a frame.",
+            _ => return,
+        };
+        egui::Area::new(egui::Id::new(("panel-coachmark", panel)))
+            .fixed_pos(anchor)
+            .movable(false)
+            .order(egui::Order::Foreground)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_max_width(220.0);
+                    ui.label(tr(tip));
+                    if ui.button(tr("Got it")).clicked() {
+                        dismissed.insert(panel.kind().to_owned());
+                        *self.save_requested = true;
+                    }
+                });
+            });
     }
 
     fn menu(&mut self, ui: &mut Ui, panel: &PanelId) {

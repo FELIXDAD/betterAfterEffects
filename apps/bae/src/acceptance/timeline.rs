@@ -259,10 +259,12 @@ fn space_with_nothing_focused_plays_and_stops() {
 #[test]
 fn space_on_a_focused_button_presses_it_and_does_not_play() {
     let mut h = comp_with_solid();
-    // The Render Queue's "Remove" button gets keyboard focus (Tab), then Space.
+    // The Render Queue's + (Add Output Module) gets keyboard focus, then Space.
     key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);
     assert_eq!(h.state().render_queue().lock().items().len(), 1);
-    queue_control(&h, 1, "Remove").expect("Remove").focus();
+    queue_control(&h, 1, "Add Output Module")
+        .expect("Add Output Module")
+        .focus();
     settle(&mut h);
     press(&mut h, Modifiers::NONE, Key::Space);
     settle(&mut h);
@@ -270,8 +272,9 @@ fn space_on_a_focused_button_presses_it_and_does_not_play() {
         !h.state().is_playing(),
         "Space on a focused button started playback"
     );
-    assert!(
-        h.state().render_queue().lock().items().is_empty(),
+    assert_eq!(
+        h.state().render_queue().lock().items()[0].outputs.len(),
+        2,
         "Space did not press the focused button"
     );
 }
@@ -492,11 +495,14 @@ fn enter_on_a_focused_button_does_not_start_a_rename() {
     key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);
     assert_eq!(h.state().render_queue().lock().items().len(), 1);
     h.state().session().lock().selected_layers = h.state().layers();
-    queue_control(&h, 1, "Remove").expect("Remove").focus();
+    queue_control(&h, 1, "Add Output Module")
+        .expect("Add Output Module")
+        .focus();
     settle(&mut h);
     key(&mut h, Modifiers::NONE, Key::Enter);
-    assert!(
-        h.state().render_queue().lock().items().is_empty(),
+    assert_eq!(
+        h.state().render_queue().lock().items()[0].outputs.len(),
+        2,
         "Enter did not press the button"
     );
     to_front(&mut h, "timeline");
@@ -636,6 +642,33 @@ fn locked_layers_are_skipped_by_clicks_ranges_select_all_and_delete() {
     assert!(wrong.is_empty(), "locked layer: {wrong:?}");
 }
 
+/// F4 swaps the Switches and Modes columns and Shift+F4 shows or hides Parent
+/// & Link, whichever panel is in front (#459): keys through the app's keymap.
+#[test]
+fn f4_and_shift_f4_toggle_timeline_columns_from_any_panel() {
+    let mut h = comp_with_solid();
+    let has = |h: &Ui, t: &str| find_text(h, t).is_some();
+    assert!(!has(&h, "Mode"), "AE starts with Switches");
+    assert!(has(&h, "Parent & Link"));
+    key(&mut h, Modifiers::NONE, Key::F4);
+    settle(&mut h);
+    assert!(has(&h, "Mode"), "F4 shows Modes");
+    key(&mut h, Modifiers::SHIFT, Key::F4);
+    settle(&mut h);
+    assert!(!has(&h, "Parent & Link"), "Shift+F4 hides Parent & Link");
+    // With the Composition viewer in front.
+    h.state_mut().dispatch(Invocation::with_params(
+        bae_ui::action::ids::OPEN_PANEL,
+        serde_json::json!({ "id": "composition" }),
+    ));
+    settle(&mut h);
+    key(&mut h, Modifiers::NONE, Key::F4);
+    key(&mut h, Modifiers::SHIFT, Key::F4);
+    settle(&mut h);
+    assert!(!has(&h, "Mode"), "F4 from the viewer");
+    assert!(has(&h, "Parent & Link"), "Shift+F4 from the viewer");
+}
+
 /// Home / End / PageUp / PageDown / Shift+PageDown with a timeline layer just
 /// clicked (the timeline focused) move the current time, as in AE (#468) —
 /// also when Windows reports them with the numpad's scan codes (NumLock off,
@@ -646,7 +679,7 @@ fn transport_keys_move_the_playhead_after_clicking_a_layer() {
     let mut h = comp_with_solid();
     // As the report: click the time ruler first, then a layer.
     let head = header(&h);
-    let tick = find_texts(&h, |t| t == "2s")
+    let tick = find_texts(&h, |t| t == "02s" || t == "02:00f")
         .into_iter()
         .find(|r| r.left() > head.right())
         .unwrap_or_else(|| panic!("no ruler label in {:?}", painted_texts(&h)));
@@ -766,4 +799,59 @@ fn timeline_right_click_menus() {
         texts.iter().any(|t| t == "Pre-compose..."),
         "layer menu on #: {texts:?}"
     );
+}
+
+/// #750: in a small window (down to 640×360 points, a 1000×700 window at
+/// 150 % on Windows) the timeline's layer rows can be seen: directly, or by
+/// scrolling a panel too short for its header.
+#[test]
+fn small_windows_show_and_scroll_the_timeline_rows() {
+    for size in [
+        egui::vec2(1280.0, 800.0),
+        egui::vec2(1000.0, 700.0),
+        egui::vec2(853.0, 500.0),
+        egui::vec2(640.0, 360.0),
+    ] {
+        let mut h = gui_sized(Gui::new(), size);
+        comp_with(&mut h, &["motion.layer.new.null"; 6]);
+        settle(&mut h);
+        let tab = h
+            .query_all_by_label("Timeline Comp 1")
+            .next()
+            .expect("timeline tab")
+            .rect();
+        let names = h.state().layer_names();
+        let in_timeline = |h: &Ui| {
+            names
+                .iter()
+                .filter(|n| {
+                    find_texts(h, |t| t == n.as_str())
+                        .iter()
+                        .any(|r| r.top() > tab.bottom())
+                })
+                .count()
+        };
+        // Wheel down over the panel (a short one scrolls as a whole).
+        let over = tab.center() + egui::vec2(0.0, 30.0);
+        send(&mut h, Event::PointerMoved(over));
+        for _ in 0..6 {
+            send(
+                &mut h,
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -40.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                },
+            );
+            settle(&mut h);
+        }
+        let shown = in_timeline(&h);
+        eprintln!("{size:?}: {shown} of {} rows", names.len());
+        assert!(
+            shown > 0,
+            "{size:?}: no layer row in {:?}",
+            painted_texts(&h)
+        );
+    }
 }

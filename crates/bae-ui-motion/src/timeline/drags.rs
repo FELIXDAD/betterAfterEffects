@@ -63,13 +63,13 @@ impl TimelinePanel {
                     }
                 }
             }
-            Some(Drag::Marquee { origin, additive }) => {
+            Some(Drag::Marquee { origin, mode, base }) => {
                 if let Some(p) = pointer {
                     let r = Rect::from_two_pos(origin, p).intersect(graph_body);
                     ui.painter().rect(
                         r,
                         0.0,
-                        Color32::from_rgba_unmultiplied(88, 149, 237, 30),
+                        Color32::from_rgba_unmultiplied(0x40, 0x96, 0xf3, 30),
                         Stroke::new(1.0, color::ACCENT),
                         egui::StrokeKind::Inside,
                     );
@@ -78,16 +78,36 @@ impl TimelinePanel {
                         .filter(|(kr, _)| r.intersects(*kr))
                         .map(|(_, k)| k.clone())
                         .collect();
+                    session.lock().selected_keys = mode.apply(&base, inside);
+                }
+                if released {
+                    self.drag = None;
+                }
+            }
+            Some(Drag::LayerMarquee { origin, mode, base }) => {
+                if let Some(p) = pointer {
+                    // The outline only: left of the time graph.
+                    let outline = Rect::from_min_max(
+                        pos2(ui.max_rect().left(), graph_body.top()),
+                        pos2(graph_body.left(), graph_body.bottom()),
+                    );
+                    let r = Rect::from_two_pos(origin, p).intersect(outline);
+                    ui.painter().rect(
+                        r,
+                        0.0,
+                        Color32::from_rgba_unmultiplied(0x40, 0x96, 0xf3, 30),
+                        Stroke::new(1.0, color::ACCENT),
+                        egui::StrokeKind::Inside,
+                    );
+                    let inside: Vec<PrimPath> = layer_rows
+                        .iter()
+                        .filter(|(row, _)| r.y_range().intersects(row.y_range()))
+                        .map(|(_, l)| l.clone())
+                        .filter(|l| !query::is_locked(cx.stage, l))
+                        .collect();
                     let mut s = session.lock();
-                    if additive {
-                        for k in inside {
-                            if !s.selected_keys.contains(&k) {
-                                s.selected_keys.push(k);
-                            }
-                        }
-                    } else {
-                        s.selected_keys = inside;
-                    }
+                    s.selected_layers = mode.apply(&base, inside);
+                    s.selected_keys.clear();
                 }
                 if released {
                     self.drag = None;
@@ -122,6 +142,12 @@ impl TimelinePanel {
                 if let Some(p) = pointer {
                     ui.painter()
                         .line_segment([origin, p], Stroke::new(1.5, color::ACCENT));
+                    // The layer it would parent to is outlined (AE).
+                    if let Some((r, target)) = layer_rows.iter().find(|(r, _)| r.contains(p))
+                        && !layers.contains(target)
+                    {
+                        outline(ui, *r);
+                    }
                 }
                 if released {
                     self.drag = None;
@@ -130,9 +156,10 @@ impl TimelinePanel {
                         && !layers.contains(target)
                     {
                         let now = session.lock().time(&info.path);
+                        let mods = ui.input(|i| i.modifiers);
                         cx.invoke_with(
                             "layer.set_parent",
-                            json!({"layers": layers, "parent": target, "time": now}),
+                            super::rows::parent_params(&layers, Some(target), now, mods),
                         );
                     }
                 }
@@ -141,16 +168,25 @@ impl TimelinePanel {
                 if let Some(p) = pointer {
                     ui.painter()
                         .line_segment([origin, p], Stroke::new(1.5, color::ACCENT));
+                    if let Some(r) = prop_rows
+                        .iter()
+                        .map(|(r, ..)| r)
+                        .chain(layer_rows.iter().map(|(r, _)| r))
+                        .find(|r| r.contains(p))
+                    {
+                        outline(ui, *r);
+                    }
                 }
                 if released {
                     self.drag = None;
                     let now = session.lock().time(&info.path);
-                    let eval = self.eval.get(cx.resources);
+                    let eval = self.eval.get(cx.stage);
                     if let Some(p) = pointer {
                         if let Some((_, path, attr)) =
                             prop_rows.iter().find(|(r, ..)| r.contains(p))
                         {
-                            crate::expr::link(cx, eval, &whip, path, Some(attr), now);
+                            let attr = (!attr.is_empty()).then_some(attr.as_str());
+                            crate::expr::link(cx, eval, &whip, path, attr, now);
                         } else if let Some((_, layer)) =
                             layer_rows.iter().find(|(r, _)| r.contains(p))
                         {
@@ -212,4 +248,14 @@ impl TimelinePanel {
             _ => {}
         }
     }
+}
+
+/// The row a pick whip is over.
+fn outline(ui: &Ui, r: Rect) {
+    ui.painter().rect_stroke(
+        r.shrink(1.0),
+        0.0,
+        Stroke::new(1.0, color::ACCENT),
+        egui::StrokeKind::Inside,
+    );
 }
