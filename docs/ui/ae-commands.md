@@ -175,7 +175,7 @@
 | Purge ▸ All 3D Cache... | 11403269 | `motion.edit.purge` | `{"what":"3d_cache"}` |  |  | B | ⏸ |
 | Purge ▸ Undo | 11403270 | `motion.edit.purge` | `{"what":"undo"}` |  |  | B | ✅ |
 | Purge ▸ Image Cache Memory | 11403271 | `motion.edit.purge` | `{"what":"image_cache_memory"}` |  |  | B | ✅ |
-| Purge ▸ Snapshot | 11403272 | `motion.edit.purge` | `{"what":"snapshot"}` |  |  | B | ⏸ |
+| Purge ▸ Snapshot | 11403272 | `motion.edit.purge` | `{"what":"snapshot"}` |  |  | B | ✅ |
 | Edit Original... | 196636 | `motion.edit.edit_original` |  | Ctrl+E | Cmd+E | B | ✅ |
 | Edit in Adobe Audition | 196637 | `motion.edit.edit_in_adobe_audition` |  |  |  | B | Ⓐ |
 | Templates ▸ Render Settings... | 16252929 | `motion.edit.templates_render_settings` |  |  |  | E | ⏸ |
@@ -572,8 +572,8 @@
 | Assign 3D View Shortcut ▸ B | 11993090 | `motion.view.assign_3d_view_shortcut` | `{"slot":"b"}` |  |  | A | ✅ |
 | Assign 3D View Shortcut ▸ C | 11993091 | `motion.view.assign_3d_view_shortcut` | `{"slot":"c"}` |  |  | A | ✅ |
 | Switch to Last 3D View | 589857 | `motion.view.switch_to_last_3d_view` |  | Esc | Esc | A | ✅ |
-| Look at Selected Layers | 589858 | `motion.view.look_at_selected_layers` |  | Ctrl+Alt+Shift+\\ / F | Cmd+Opt+Shift+\\ / F | A | ⏸ |
-| Look at All Layers | 589859 | `motion.view.look_at_all_layers` |  | Ctrl+Shift+F | Cmd+Shift+F | A | ⏸ |
+| Look at Selected Layers | 589858 | `motion.view.look_at_selected_layers` |  | Ctrl+Alt+Shift+\\ / F | Cmd+Opt+Shift+\\ / F | A | ✅ |
+| Look at All Layers | 589859 | `motion.view.look_at_all_layers` |  | Ctrl+Shift+F | Cmd+Shift+F | A | ✅ |
 | Go to Time... | 589861 | `motion.view.go_to_time` |  | Alt+Shift+J | Opt+Shift+J | B | ✅ |
 
 ### Window
@@ -995,10 +995,10 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `FastPreviewsCalderRTEDraft3DKeyboard` | `motion.viewer.fast_previews` | `{"mode":"draft_3d"}` | Ctrl+Alt+4 | Cmd+Opt+4 | composition | B | ✅ |
 | `FastPreviewsOffKeyboard` | `motion.viewer.fast_previews` | `{"mode":"off"}` | Ctrl+Alt+1 | Cmd+Opt+1 | composition | B | ✅ |
 | `FastPreviewsWireframeKeyboard` | `motion.viewer.fast_previews` | `{"mode":"wireframe"}` | Ctrl+Alt+5 | Cmd+Opt+5 | composition | B | ✅ |
-| `PurgeSnapshot1` | `motion.viewer.purge_snapshot` | `{"slot":1}` | Ctrl+Shift+F5 | Cmd+Shift+F5 | composition | B | ⏸ |
-| `PurgeSnapshot2` | `motion.viewer.purge_snapshot` | `{"slot":2}` | Ctrl+Shift+F6 | Cmd+Shift+F6 | composition | B | ⏸ |
-| `PurgeSnapshot3` | `motion.viewer.purge_snapshot` | `{"slot":3}` | Ctrl+Shift+F7 | Cmd+Shift+F7 | composition | B | ⏸ |
-| `PurgeSnapshot4` | `motion.viewer.purge_snapshot` | `{"slot":4}` | Ctrl+Shift+F8 | Cmd+Shift+F8 | composition | B | ⏸ |
+| `PurgeSnapshot1` | `motion.viewer.purge_snapshot` | `{"slot":1}` | Ctrl+Shift+F5 | Cmd+Shift+F5 | composition | B | ✅ |
+| `PurgeSnapshot2` | `motion.viewer.purge_snapshot` | `{"slot":2}` | Ctrl+Shift+F6 | Cmd+Shift+F6 | composition | B | ✅ |
+| `PurgeSnapshot3` | `motion.viewer.purge_snapshot` | `{"slot":3}` | Ctrl+Shift+F7 | Cmd+Shift+F7 | composition | B | ✅ |
+| `PurgeSnapshot4` | `motion.viewer.purge_snapshot` | `{"slot":4}` | Ctrl+Shift+F8 | Cmd+Shift+F8 | composition | B | ✅ |
 | `ShowAlphaChannel` | `motion.viewer.show_channel` | `{"channel":"alpha","colorize":false}` | Alt+4 | Opt+4 | composition | B | ✅ |
 | `ShowAlphaChannelAlt` | `motion.viewer.show_channel` | `{"channel":"alpha","colorize":true}` | Alt+Shift+4 | Opt+Shift+4 | composition | B | ✅ |
 | `ShowAlphaOutline` | `motion.viewer.show_channel` | `{"channel":"alpha_boundary","colorize":false}` | Alt+5 | Opt+5 | composition | B | ✅ |
@@ -1009,15 +1009,15 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `ShowGreenChannelAlt` | `motion.viewer.show_channel` | `{"channel":"green","colorize":true}` | Alt+Shift+2 | Opt+Shift+2 | composition | B | ✅ |
 | `ShowRedChannel` | `motion.viewer.show_channel` | `{"channel":"red","colorize":false}` | Alt+1 | Opt+1 | composition | B | ✅ |
 | `ShowRedChannelAlt` | `motion.viewer.show_channel` | `{"channel":"red","colorize":true}` | Alt+Shift+1 | Opt+Shift+1 | composition | B | ✅ |
-| `ShowSnapshot1` | `motion.viewer.show_snapshot` | `{"slot":1}` | F5 | F5 | composition | B | ⏸ |
-| `ShowSnapshot2` | `motion.viewer.show_snapshot` | `{"slot":2}` | F6 | F6 | composition | B | ⏸ |
-| `ShowSnapshot3` | `motion.viewer.show_snapshot` | `{"slot":3}` | F7 | F7 | composition | B | ⏸ |
-| `ShowSnapshot4` | `motion.viewer.show_snapshot` | `{"slot":4}` | F8 | F8 | composition | B | ⏸ |
+| `ShowSnapshot1` | `motion.viewer.show_snapshot` | `{"slot":1}` | F5 | F5 | composition | B | ✅ |
+| `ShowSnapshot2` | `motion.viewer.show_snapshot` | `{"slot":2}` | F6 | F6 | composition | B | ✅ |
+| `ShowSnapshot3` | `motion.viewer.show_snapshot` | `{"slot":3}` | F7 | F7 | composition | B | ✅ |
+| `ShowSnapshot4` | `motion.viewer.show_snapshot` | `{"slot":4}` | F8 | F8 | composition | B | ✅ |
 | `ShowXray` | `motion.viewer.xray` |  | Alt+X | Opt+X | composition | A | ✅ |
-| `TakeSnapshot1` | `motion.viewer.take_snapshot` | `{"slot":1}` | Shift+F5 | Shift+F5 | composition | B | ⏸ |
-| `TakeSnapshot2` | `motion.viewer.take_snapshot` | `{"slot":2}` | Shift+F6 | Shift+F6 | composition | B | ⏸ |
-| `TakeSnapshot3` | `motion.viewer.take_snapshot` | `{"slot":3}` | Shift+F7 | Shift+F7 | composition | B | ⏸ |
-| `TakeSnapshot4` | `motion.viewer.take_snapshot` | `{"slot":4}` | Shift+F8 | Shift+F8 | composition | B | ⏸ |
+| `TakeSnapshot1` | `motion.viewer.take_snapshot` | `{"slot":1}` | Shift+F5 | Shift+F5 | composition | B | ✅ |
+| `TakeSnapshot2` | `motion.viewer.take_snapshot` | `{"slot":2}` | Shift+F6 | Shift+F6 | composition | B | ✅ |
+| `TakeSnapshot3` | `motion.viewer.take_snapshot` | `{"slot":3}` | Shift+F7 | Shift+F7 | composition | B | ✅ |
+| `TakeSnapshot4` | `motion.viewer.take_snapshot` | `{"slot":4}` | Shift+F8 | Shift+F8 | composition | B | ✅ |
 | `TitleActionGridAnim` | `motion.view.proportional_grid` |  | Alt+' | Opt+' | composition | B | ✅ |
 | `TitleActionGridRotate` | `motion.view.title_action_safe` |  | ' | ' | composition | B | ✅ |
 | `TitleActionSafeToggle` | `motion.view.show_grid` | `{"key":"shift_quote"}` | Shift+' | Shift+' | composition | B | ✅ |
@@ -1141,15 +1141,15 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `NewDebugComp` | `motion.comp.new_debug_comp` |  | Alt+Shift+D | Opt+Shift+D |  | B | Ⓐ |
 | `SavePreviewShiftNumpad0` | `motion.comp.save_current_preview` | `{"shift":true}` | Ctrl+Shift+Pad0 / Ctrl+Shift+PadInsert | Cmd+Shift+Pad0 / Cmd+Shift+PadInsert |  | B | ✅ |
 | `ScanForChangedFootage` | `motion.file.scan_for_changed_footage` |  | Ctrl+Alt+Shift+Q | Control+Cmd+Opt+Shift+Q |  | E | ⏸ |
-| `SelectNextViewerContext` | `motion.panel.select_next_viewer` |  | Shift+. | Shift+. |  | B | ⏸ |
-| `SelectPrevViewerContext` | `motion.panel.select_previous_viewer` |  | Shift+, | Shift+, |  | B | ⏸ |
+| `SelectNextViewerContext` | `motion.panel.select_next_viewer` |  | Shift+. | Shift+. |  | B | ✅ |
+| `SelectPrevViewerContext` | `motion.panel.select_previous_viewer` |  | Shift+, | Shift+, |  | B | ✅ |
 | `ShowFrameFileName` | `motion.file.reveal_frame_source` |  | Ctrl+Alt+E | Cmd+Opt+E |  | E | ⏸ |
 | `ShowProjectTree` | `motion.file.project_flowchart` |  | Ctrl+F11 | Cmd+F11 |  | E | ⏸ |
 | `SwitchTo3DViewA` | `motion.view.switch_3d_view_shortcut` | `{"slot":"a"}` | F10 | F10 |  | A | ✅ |
 | `SwitchTo3DViewB` | `motion.view.switch_3d_view_shortcut` | `{"slot":"b"}` | F11 | F11 |  | A | ✅ |
 | `SwitchTo3DViewC` | `motion.view.switch_3d_view_shortcut` | `{"slot":"c"}` | F12 | F12 |  | A | ✅ |
 | `SwitchTo3DViewFirst`（同一快捷键 AE 先给了别的命令） | `motion.view.switch_3d_view_shortcut` | `{"slot":"first"}` | F10 | F10 |  | A | ⏸ |
-| `ToggleCastsShadows` | `motion.layer.casts_shadows` |  | Alt+Shift+C | Opt+Shift+C |  | B | ⏸ |
+| `ToggleCastsShadows` | `motion.layer.casts_shadows` |  | Alt+Shift+C | Opt+Shift+C |  | B | ✅ |
 | `ToggleSwitchesModes` | `motion.timeline.toggle_switches_modes` |  | F4 | F4 |  | C | ✅ |
 | `WireframeQualityRecurse` | `motion.layer.quality` | `{"quality":"wireframe","nested":true}` |  | Control+Cmd+Opt+Shift+U |  | B | ⏸ |
 

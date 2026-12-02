@@ -4541,6 +4541,53 @@ fn stereo_3d_rig_builds_eye_comps_following_the_camera() {
     assert_eq!(query::comps(&h.stage).len(), 1);
 }
 
+/// Shift+. / Shift+, switch the viewer to the next / previous open comp
+/// (wrapping); Alt+Shift+C toggles Casts Shadows of the selected 3D layers
+/// only; Edit ▸ Purge ▸ Snapshot tells the viewers to drop their snapshots.
+#[test]
+fn viewer_items_casts_shadows_and_purge_snapshot() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, solid, shape) = h.comp_with_layers();
+    let other = PrimPath::new(
+        h.run("comp.create", json!({"width": 320, "height": 180}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    h.session().lock().open_comp(&comp);
+    h.session().lock().open_comp(&other);
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let active = |h: &Harness| h.session().lock().active_comp.clone();
+    h.action(&mut viewer, Invocation::new(ids::NEXT_VIEWER_ITEM));
+    assert_eq!(active(&h), Some(comp.clone()), "wraps to the first");
+    h.action(&mut viewer, Invocation::new(ids::PREVIOUS_VIEWER_ITEM));
+    assert_eq!(active(&h), Some(other.clone()));
+    h.session().lock().open_comp(&comp);
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+    );
+    h.session().lock().selected_layers = vec![solid.clone(), shape.clone()];
+    let casts = |h: &Harness, l: &PrimPath| {
+        h.stage
+            .prim(l)
+            .and_then(|v| query::static_value(&v, "material:casts_shadows"))
+            .and_then(|v| v.as_f64())
+    };
+    for want in [1.0, 0.0] {
+        let r = h.action(&mut viewer, Invocation::new(ids::TOGGLE_CASTS_SHADOWS));
+        h.apply(r);
+        assert_eq!(casts(&h, &solid), Some(want));
+        assert_eq!(casts(&h, &shape), Some(0.0), "2D layers are left alone");
+    }
+    let mut purge = Invocation::new(ids::PURGE);
+    purge.params = json!({"what": "snapshot"});
+    h.action(&mut viewer, purge);
+    assert_eq!(h.session().lock().snapshot_purge, 1);
+}
+
 /// Layer ▸ Create ▸ Create 3D Layer Instance (AE 26's script): cameras,
 /// lights and 2D layers get its alerts; each 3D layer gets a white
 /// comp-size solid "Instance: <name>" on top with CC Composite showing it

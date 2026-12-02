@@ -345,6 +345,12 @@ pub mod ids {
     pub const ENV_BACKGROUND: &str = "motion.layer.create_environment_light_background_layer";
     pub const VR_ENVIRONMENT: &str = "motion.comp.create_vr_environment";
     pub const EXTRACT_CUBEMAP: &str = "motion.comp.extract_cubemap";
+    /// Switch to Next / Previous Item in Viewer (Shift+. / Shift+,): the
+    /// comps open in the viewer, in turn.
+    pub const NEXT_VIEWER_ITEM: &str = "motion.panel.select_next_viewer";
+    pub const PREVIOUS_VIEWER_ITEM: &str = "motion.panel.select_previous_viewer";
+    /// Toggle Casts Shadows for Selected 3D Layers (Alt+Shift+C).
+    pub const TOGGLE_CASTS_SHADOWS: &str = "motion.layer.casts_shadows";
     /// Layer > Create > Create 3D Layer Instance.
     pub const LAYER_INSTANCE: &str = "motion.layer.create_3d_layer_instance";
     /// Layer > Scene Edit Detection… (its dialog).
@@ -839,6 +845,15 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::EXTRACT_CUBEMAP, "Extract Cubemap..."),
     (ids::SCENE_EDIT, "Scene Edit Detection..."),
     (ids::LAYER_INSTANCE, "Create 3D Layer Instance"),
+    (ids::NEXT_VIEWER_ITEM, "Switch to Next Item in Viewer"),
+    (
+        ids::PREVIOUS_VIEWER_ITEM,
+        "Switch to Previous Item in Viewer",
+    ),
+    (
+        ids::TOGGLE_CASTS_SHADOWS,
+        "Toggle Casts Shadows for Selected 3D Layers",
+    ),
     (
         ids::ENV_BACKGROUND,
         "Create Environment Light Background Layer",
@@ -2005,6 +2020,46 @@ pub(crate) fn stereo_rig_camera(
 /// Layer ▸ Light ▸ Create Environment Light Background Layer on the one
 /// selected environment light with a Source; otherwise AE's script alerts.
 /// The new layer becomes the selection.
+/// Toggle Casts Shadows for Selected 3D Layers (Alt+Shift+C): Off when
+/// every selected 3D layer casts shadows (On or Only), else On.
+fn toggle_casts_shadows(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    const ATTR: &str = "material:casts_shadows";
+    let stage = cx.stage;
+    let layers: Vec<PrimPath> = session
+        .lock()
+        .selected_layers
+        .iter()
+        .filter(|l| {
+            switch_on(stage, l, "three_d")
+                && !query::is_locked(stage, l)
+                && query::layer_kind(stage, l)
+                    .is_some_and(|k| !matches!(k.as_str(), "camera" | "light" | "null" | "audio"))
+        })
+        .cloned()
+        .collect();
+    if layers.is_empty() {
+        return;
+    }
+    let casts = |l: &PrimPath| {
+        stage
+            .prim(l)
+            .and_then(|v| query::static_value(&v, ATTR))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0)
+            != 0.0
+    };
+    let value = i64::from(!layers.iter().all(casts));
+    let now = common::active_comp(stage, session).map(|info| session.lock().time(&info.path));
+    let edits: Vec<_> = layers
+        .iter()
+        .map(|l| {
+            let time = now.map_or(Time::ZERO, |t| query::to_key_time(stage, l, t));
+            json!({"path": l, "attr": ATTR, "time": time, "value": bae_model::Value::Int(value)})
+        })
+        .collect();
+    cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+}
+
 /// Layer ▸ Create ▸ Create 3D Layer Instance: AE's script alerts, else an
 /// instance solid on top for each selected 3D layer.
 fn layer_instance(cx: &mut PanelContext<'_>, session: &SharedSession) {
@@ -2626,6 +2681,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 }
                 session.lock().purge += 1;
             }
+            if what == Some("snapshot") {
+                session.lock().snapshot_purge += 1;
+                return true;
+            }
             // Undo steps and the disk cache: the shell's.
             return what == Some("image_cache_memory");
         }
@@ -2761,6 +2820,29 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::LAYER_INSTANCE => {
             layer_instance(cx, session);
+            return true;
+        }
+        ids::NEXT_VIEWER_ITEM | ids::PREVIOUS_VIEWER_ITEM => {
+            let mut s = session.lock();
+            let n = s.open_comps.len();
+            if n > 1 {
+                let at = s
+                    .active_comp
+                    .as_ref()
+                    .and_then(|c| s.open_comps.iter().position(|p| p == c))
+                    .unwrap_or(0);
+                let next = if id == ids::NEXT_VIEWER_ITEM {
+                    (at + 1) % n
+                } else {
+                    (at + n - 1) % n
+                };
+                let comp = s.open_comps[next].clone();
+                s.open_comp(&comp);
+            }
+            return true;
+        }
+        ids::TOGGLE_CASTS_SHADOWS => {
+            toggle_casts_shadows(cx, session);
             return true;
         }
         ids::SAVE_PREVIEW => {
@@ -4830,6 +4912,16 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // $$$/AE/Script/EffectInstance3D/…
     ("Create 3D Layer Instance", "创建 3D 图层实例"),
     ("Error: No composition selected.", "错误 - 未选择合成。"),
+    // $$$/AE/KB/S/General/…
+    ("Switch to Next Item in Viewer", "切换到查看器中的下一项"),
+    (
+        "Switch to Previous Item in Viewer",
+        "切换到查看器中的上一项",
+    ),
+    (
+        "Toggle Casts Shadows for Selected 3D Layers",
+        "切换投射所选 3D 图层的阴影",
+    ),
     ("Error: No layers selected.", "错误 - 未选择图层。"),
     (
         "Error: Please select a 3D layer to copy.",

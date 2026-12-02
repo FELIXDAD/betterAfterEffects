@@ -467,6 +467,9 @@ pub struct Session {
     /// Edit ▸ Purge generation: viewers drop their rendered frames when it
     /// changes.
     pub(crate) purge: u64,
+    /// Edit ▸ Purge ▸ Snapshot generation: viewers drop their snapshots
+    /// when it changes.
+    pub(crate) snapshot_purge: u64,
     /// The Graph Editor Set: properties whose graph switch is on (`path`, `attr`).
     pub graph_set: Vec<(PrimPath, String)>,
     /// The Timeline shows the Graph Editor instead of layer bars (Shift+F3).

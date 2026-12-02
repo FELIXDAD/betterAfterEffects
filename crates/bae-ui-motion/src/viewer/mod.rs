@@ -1228,6 +1228,7 @@ impl Panel for CompositionViewer {
                 gpu.reload_solid(*generation, item);
             }
             gpu.purge(session.lock().purge);
+            gpu.purge_snapshots(session.lock().snapshot_purge);
             if editing {
                 self.idle = None;
                 gpu.playback.stop();
