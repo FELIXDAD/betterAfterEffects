@@ -36,6 +36,8 @@ fn path(v: &serde_json::Value) -> PrimPath {
 impl H {
     /// A 640×360 comp, open in the viewer; nothing selected.
     fn new() -> Self {
+        // No test opens the browser, Finder or Explorer.
+        bae_platform::record_launches();
         let mut reg = CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut reg);
         let mut resources = Resources::new();

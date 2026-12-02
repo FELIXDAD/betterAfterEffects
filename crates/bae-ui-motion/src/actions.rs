@@ -2218,13 +2218,13 @@ fn toggle_casts_shadows(cx: &mut PanelContext<'_>, session: &SharedSession) {
 /// Layer ▸ Create ▸ Create 3D Layer Instance: AE's script alerts, else an
 /// instance solid on top for each selected 3D layer.
 /// Where Help ▸ Provide Feedback… goes: a new issue on the project's tracker.
-const FEEDBACK_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/issues/new";
+pub(crate) const FEEDBACK_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/issues/new";
 
 /// Help menu docs on GitHub (`blob/dev/docs/…`), same pattern as Provide Feedback…
-const DOCS_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/blob/dev/docs/";
+pub(crate) const DOCS_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/blob/dev/docs/";
 
 /// Help ▸ … items that open a `docs/` page in the system browser.
-const HELP_DOC_PAGES: &[(&str, &str)] = &[
+pub(crate) const HELP_DOC_PAGES: &[(&str, &str)] = &[
     (ids::IN_APP_TUTORIALS, "user/in-app-tutorials.md"),
     (ids::ONLINE_TUTORIALS, "user/online-tutorials.md"),
     (ids::SCRIPTING_HELP, "plugins/scripting.md"),

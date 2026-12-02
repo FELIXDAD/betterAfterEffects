@@ -25,6 +25,8 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
+        // No test opens the browser, Finder or Explorer.
+        bae_platform::record_launches();
         let mut reg = CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut reg);
         let mut resources = Resources::new();
@@ -5248,6 +5250,31 @@ fn lottie_export_bakes_expressions_and_draws_text_as_shapes() {
         "the project keeps it"
     );
     assert_eq!(query::comp_layers(&h.stage, &comp).len(), 3);
+}
+
+/// Help ▸ the docs pages and Provide Feedback… open their GitHub URL in the
+/// browser. Tests record the launch instead (no browser tabs from tests).
+#[test]
+fn help_items_open_their_pages_without_launching_in_tests() {
+    use bae_platform::Launch;
+    let h = Harness::new();
+    let mut viewer = CompositionViewer::new(None);
+    let mut items: Vec<(&str, String)> = crate::actions::HELP_DOC_PAGES
+        .iter()
+        .map(|(id, page)| (*id, format!("{}{page}", crate::actions::DOCS_URL)))
+        .collect();
+    items.push((
+        crate::actions::ids::FEEDBACK,
+        crate::actions::FEEDBACK_URL.to_owned(),
+    ));
+    for (id, url) in items {
+        h.action(&mut viewer, Invocation::new(id));
+        let launched = bae_platform::take_launches();
+        assert!(
+            launched.contains(&Launch::Open(url.clone().into())),
+            "{id} should open {url}: {launched:?}"
+        );
+    }
 }
 
 /// File ▸ Interpret Footage ▸ Proxy…: the dialog for the selected item's

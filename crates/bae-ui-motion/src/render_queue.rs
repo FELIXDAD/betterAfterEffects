@@ -1435,38 +1435,6 @@ pub(crate) fn run_worker(
     }
 }
 
-/// Shows `path` selected in Finder / Explorer (its folder elsewhere).
-pub fn reveal(path: &Path) {
-    #[cfg(target_os = "macos")]
-    let result = std::process::Command::new("open")
-        .arg("-R")
-        .arg(path)
-        .spawn();
-    #[cfg(windows)]
-    let result = {
-        use std::os::windows::process::CommandExt;
-        // explorer parses its own command line: a quoted "/select,…" argument
-        // (what `arg` makes of a path with spaces) is not recognised and it
-        // opens Documents instead. Quote only the path.
-        std::process::Command::new("explorer")
-            .raw_arg(explorer_select_arg(path))
-            .spawn()
-    };
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let result = std::process::Command::new("xdg-open")
-        .arg(path.parent().unwrap_or(path))
-        .spawn();
-    if let Err(error) = result {
-        tracing::warn!("cannot show {}: {error}", path.display());
-    }
-}
-
-/// explorer.exe's argument selecting `path`: `/select,"<path>"`.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn explorer_select_arg(path: &Path) -> String {
-    format!("/select,\"{}\"", path.display())
-}
-
 /// "Show in Finder" in the platform's words.
 fn reveal_label() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -1923,7 +1891,7 @@ impl RenderQueuePanel {
                             if let Some(file) =
                                 q.items.iter().find(|i| i.id == id).and_then(rendered_file)
                             {
-                                reveal(file);
+                                bae_platform::reveal(file);
                             }
                         }
                         ItemAction::AddOutput | ItemAction::Reveal => cx.invoke_with(
@@ -2379,7 +2347,7 @@ fn item_ui(
         let link = ui.link(path.display().to_string());
         bae_ui::a11y::value_source(&link, bae_ui::a11y::VERBATIM_VALUE);
         if link.clicked() {
-            reveal(path);
+            bae_platform::reveal(path);
         }
     }
 
@@ -3160,15 +3128,6 @@ mod tests {
             None
         );
         assert_eq!(extension_follows_format("/r/a", ExportFormat::Tiff), None);
-    }
-
-    #[test]
-    fn explorer_selects_paths_with_spaces() {
-        // The whole argument must not be quoted, only the path.
-        assert_eq!(
-            explorer_select_arg(Path::new(r"E:\bae-test\rq final\png\Comp1_0000.png")),
-            r#"/select,"E:\bae-test\rq final\png\Comp1_0000.png""#
-        );
     }
 
     /// Stop keeps the frames rendered before it (AE): the item shows

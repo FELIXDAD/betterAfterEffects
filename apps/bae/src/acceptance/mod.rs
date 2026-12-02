@@ -217,6 +217,8 @@ pub(crate) struct Gui {
 
 impl Gui {
     pub fn new() -> Self {
+        // No test opens the browser, Finder or Explorer.
+        bae_platform::record_launches();
         Self::with_app(build_app())
     }
 
