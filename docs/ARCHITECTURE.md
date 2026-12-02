@@ -265,7 +265,11 @@ Stage ──► bae-anim 在时间 t 求值 ──► EvaluatedComp（这一帧�
 | 0.0.1 之后应用本体（可执行文件） | Windows 50 MB，macOS 38 MB（2026-11-23 用户放宽，见下面的说明） |
 
 - release 配置：`lto = "fat"`、`codegen-units = 1`、`strip = true`；性能热点 crate 用 `opt-level = 3`，界面等冷 crate 可以单独设成 `opt-level = "s"`。
-- 不打包：Chromium/WebView、Qt、FFmpeg、OpenColorIO、OpenUSD、中文字体。
+- 不打包：Chromium/CEF、Node.js、Qt、FFmpeg、OpenColorIO、OpenUSD、中文字体。
+- **2026-12-02 用户决定支持 AE 的 CEP 扩展面板**（“CEP 也要支持吧……让 bae 能用上很多 ae 用户常用的 ae 插件和脚本”）。CEP 面板用操作系统自带的 WebView：macOS 用 WKWebView，Windows 用 WebView2（Win10/11 自带的 Evergreen 运行时）。可以用 `wry` 这一层封装，但不打包任何浏览器内核。WebView 只在用户打开 CEP 面板时创建，启动和不用 CEP 的用户不受影响。视口、时间轴等主体界面仍然是 egui。
+  - `evalScript` 走 `bae-script` 的 ExtendScript 引擎。
+  - 面板常用的 Node 内置模块（fs、path、os、child_process、events、buffer、stream、zlib 等）由一层小的兼容脚本提供，文件和进程操作经 IPC 交给 Rust，不带 Node.js 运行时。
+  - 体积增量照上面 0.3 MiB 的规矩写明。
 - CI 在每个 PR 上输出体积报告，超出预算直接失败。提高预算需要单独的 PR 并说明理由。
 - **单个 PR 让可执行文件增加超过 0.3 MiB 时**（任一平台，以 CI 的体积报告为准，和目标分支比），PR 描述里要写明为什么需要这么多，以及已经做过哪些去浪费的措施（去掉重复依赖和没用到的 feature、冷路径 crate 用 `opt-level = "s"`、数据压缩后嵌入、用系统已有的库代替新依赖等）。
 - **2026-11-21 的临时放宽（30 → 32 MB）**：体积清理（#89）、改用系统字体（#149）都已做完，这一轮的 PR 也都用了冷路径 `opt-level = "s"`、压缩嵌入数据、不加依赖。剩下的增长来自真实的新功能：AE 一致性 P0（首选项、工具、图表编辑器、菜单、对话框、蒙版）和效果库接入，预计合完约 30.3–31 MB。当时计划只在 M1 和 0.0.1 期间有效，0.0.1 之后做 `panic = "abort"` 回到 30 MB 以下；这个计划已被下面 2026-11-23 的决定取代。
