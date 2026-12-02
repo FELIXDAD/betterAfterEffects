@@ -14,12 +14,12 @@
 //! paragraph styles and runs, box text, keys; Path and More Options;
 //! animators with their range, wiggly and expression selectors), shape
 //! layer contents (groups, paths, rectangles, ellipses, stars, fills,
-//! strokes, gradients, operators), markers, time remapping, camera, light,
+//! strokes, gradients with their colors, operators), markers, time remapping, camera, light,
 //! audio and material options, masks
 //! (paths, modes, settings, feather,
 //! opacity, expansion, keys), and effects (instances, names, switches,
 //! parameter values and keyframes, layer parameters, expressions). What is
-//! not read yet (gradient colors, custom effect data, essential
+//! not read yet (gradient midpoints, custom effect data, essential
 //! properties…)
 //! is listed in the report, never guessed.
 
@@ -1406,8 +1406,17 @@ fn shape_contents(
                         spec.attrs.insert(names::encode_names(&[&m]), a);
                     }
                 }
-                // Gradient colors are kept in their own format: not read yet.
-                "ADBE Vector Grad Colors" => unsupported(report, &path, Some(&m), NOT_READ_YET),
+                "ADBE Vector Grad Colors" if p.is_list(b"GCst") => {
+                    if let Some((a, stops)) = gradient_colors(p, cx.clock, cx.layer, &path, report)
+                    {
+                        spec.attrs.insert(names::encode_names(&[&m]), a);
+                        set(
+                            &mut spec,
+                            crate::export::GRAD_STOPS,
+                            Value::Int(stops as i64),
+                        );
+                    }
+                }
                 _ if p.is_list(b"tdbs") => {
                     if let Some(a) = at.plain(&m, p, report) {
                         spec.attrs.insert(names::encode_names(&[&m]), a);
@@ -1566,17 +1575,40 @@ fn shape_property(
     mn: &str,
     report: &mut Vec<ReportItem>,
 ) -> Option<AttrSpec> {
-    let tdbs = oms.list_child(b"tdbs")?;
-    let paths: Vec<Option<BezierPath>> = oms
+    let paths: Vec<Option<Value>> = oms
         .list_child(b"omks")
         .map(|o| {
             o.children
                 .iter()
                 .filter(|c| c.is_list(b"shap"))
-                .map(|c| bezier(c, units))
+                .map(|c| bezier(c, units).map(Value::Bezier))
                 .collect()
         })
         .unwrap_or_default();
+    split_property(
+        oms.list_child(b"tdbs")?,
+        &paths,
+        clock,
+        layer,
+        path,
+        mn,
+        report,
+    )
+}
+
+/// A property whose values are kept apart from its keys (paths, gradient
+/// colors): key times and eases in the `tdbs` (keys of 64 bytes, laid out
+/// as one-dimensional keys 8 bytes further on), one value per key or the
+/// static one in `values` (`None`: unreadable).
+fn split_property(
+    tdbs: &Chunk<'_>,
+    values: &[Option<Value>],
+    clock: &Clock,
+    layer: &LayerInfo,
+    path: &str,
+    mn: &str,
+    report: &mut Vec<ReportItem>,
+) -> Option<AttrSpec> {
     let raw = raw_prop(tdbs);
     let mut spec = AttrSpec::default();
     if let Some(e) = &raw.expression {
@@ -1594,8 +1626,8 @@ fn shape_property(
         );
     };
     if count == 0 {
-        match paths.first() {
-            Some(Some(p)) => spec.value = Some(Value::Bezier(p.clone())),
+        match values.first() {
+            Some(Some(v)) => spec.value = Some(v.clone()),
             _ => {
                 unread(report);
                 return None;
@@ -1605,23 +1637,22 @@ fn shape_property(
     }
     let (header, data) = raw.keys?;
     let size = Fields(header).u32(16).unwrap_or(0) as usize;
-    if size < 56 || data.len() < size * count || paths.len() < count {
+    if size < 56 || data.len() < size * count || values.len() < count {
         unread(report);
         return None;
     }
-    for (k, value) in paths.iter().take(count).enumerate() {
+    for (k, value) in values.iter().take(count).enumerate() {
         let Some(value) = value else {
             unread(report);
             return None;
         };
         let item = Fields(&data[k * size..(k + 1) * size]);
         let (interp_in, interp_out, flags, label) = key_header(&item);
-        // As a one-dimensional key, 8 bytes further on.
         let at = |o: usize| item.f64(o).unwrap_or(0.0);
         spec.keyframes.insert(
             key_time(item.i32(0).unwrap_or(0), flags.roving, clock, layer),
             Keyframe {
-                value: Value::Bezier(value.clone()),
+                value: value.clone(),
                 interp_in,
                 interp_out,
                 ease_in: vec![ease(at(24), at(32), 1.0)],
@@ -1634,6 +1665,108 @@ fn shape_property(
         );
     }
     Some(spec)
+}
+
+/// Gradient colors (`GCst`): per key (or the static one) an XML property
+/// map in `GCky` with color stops `[position, midpoint, r, g, b, 1]` and
+/// opacity stops `[position, midpoint, alpha]`. They come in AE's flat
+/// layout (`[position, r, g, b]` per color stop, then `[position, alpha]`
+/// per opacity stop), with the number of color stops.
+fn gradient_colors(
+    gcst: &Chunk<'_>,
+    clock: &Clock,
+    layer: &LayerInfo,
+    path: &str,
+    report: &mut Vec<ReportItem>,
+) -> Option<(AttrSpec, usize)> {
+    const MN: &str = "ADBE Vector Grad Colors";
+    let parsed: Vec<Option<(Vec<f64>, usize, bool)>> = gcst
+        .list_child(b"GCky")
+        .map(|k| {
+            k.children
+                .iter()
+                .filter(|c| c.is(b"Utf8"))
+                .map(|c| gradient(&String::from_utf8_lossy(c.data)))
+                .collect()
+        })
+        .unwrap_or_default();
+    if parsed.iter().flatten().any(|(_, _, midpoint)| *midpoint) {
+        unsupported(
+            report,
+            path,
+            Some(MN),
+            "gradient midpoints other than 50% are not kept: BAE blends the stops evenly",
+        );
+    }
+    let stops = parsed
+        .iter()
+        .flatten()
+        .map(|(_, n, _)| *n)
+        .next()
+        .unwrap_or(0);
+    let values: Vec<Option<Value>> = parsed
+        .into_iter()
+        .map(|g| g.map(|(flat, _, _)| Value::FloatList(flat)))
+        .collect();
+    let attr = split_property(
+        gcst.list_child(b"tdbs")?,
+        &values,
+        clock,
+        layer,
+        path,
+        MN,
+        report,
+    )?;
+    Some((attr, stops))
+}
+
+/// One gradient's XML: AE's flat layout, the number of color stops, and
+/// whether a midpoint is not 50 %.
+fn gradient(xml: &str) -> Option<(Vec<f64>, usize, bool)> {
+    // The float arrays after each `<key>name</key>`.
+    let arrays = |key: &str| -> Vec<Vec<f64>> {
+        let tag = format!("<key>{key}</key>");
+        let mut out = Vec::new();
+        let mut rest = xml;
+        while let Some(i) = rest.find(&tag) {
+            rest = &rest[i + tag.len()..];
+            let end = rest.find("</array>").unwrap_or(rest.len());
+            let values: Vec<f64> = rest[..end]
+                .split("<float>")
+                .skip(1)
+                .filter_map(|v| v.split("</float>").next()?.trim().parse().ok())
+                .collect();
+            out.push(values);
+            rest = &rest[end..];
+        }
+        out
+    };
+    if !xml.contains("<key>Gradient Color Data</key>") {
+        return None;
+    }
+    let mut colors: Vec<Vec<f64>> = arrays("Stops Color")
+        .into_iter()
+        .filter(|c| c.len() >= 5)
+        .collect();
+    let mut alphas: Vec<Vec<f64>> = arrays("Stops Alpha")
+        .into_iter()
+        .filter(|a| a.len() >= 3)
+        .collect();
+    colors.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    alphas.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let midpoint = colors
+        .iter()
+        .map(|c| c[1])
+        .chain(alphas.iter().map(|a| a[1]))
+        .any(|m| (m - 0.5).abs() > 1e-6);
+    let mut flat = Vec::with_capacity(colors.len() * 4 + alphas.len() * 2);
+    for c in &colors {
+        flat.extend([c[0], c[2], c[3], c[4]]);
+    }
+    for a in &alphas {
+        flat.extend([a[0], a[2]]);
+    }
+    Some((flat, colors.len(), midpoint))
 }
 
 /// One path (`shap`): a header with the closed flag and the bounding box

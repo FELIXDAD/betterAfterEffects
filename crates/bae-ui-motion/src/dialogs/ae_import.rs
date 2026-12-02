@@ -227,6 +227,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("a blend mode BAE does not know", "BAE 不认识的混合模式"),
     (
+        "gradient midpoints other than 50% are not kept: BAE blends the stops evenly",
+        "不是 50% 的渐变中点没有保留：BAE 在色标之间均匀过渡",
+    ),
+    (
         "keyframes stored in a way BAE cannot read yet",
         "关键帧的存储方式 BAE 暂时读不了",
     ),

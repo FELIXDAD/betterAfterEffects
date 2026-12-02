@@ -217,7 +217,12 @@ fn compare_list(
         for (attr, a) in &ea.spec.attrs {
             // Cue point parameters: the export script cannot read them back
             // (markers_keep_their_cue_point_parameters checks them).
-            if attr.starts_with("ae:param:") {
+            // Gradient colors: AE scripts cannot read them
+            // (gradient_colors_are_read checks them).
+            if attr.starts_with("ae:param:")
+                || attr == "ae:ADBE_Vector_Grad_Colors"
+                || attr == "ae:gradientColorStops"
+            {
                 continue;
             }
             compare_attr(errors, &at, attr, a, eb.spec.attrs.get(attr));
@@ -322,7 +327,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
 #[test]
 fn aep_files_read_like_ae_exports_them() {
     let mut all = Vec::new();
-    for name in ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"] {
+    for name in ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"] {
         let (read, truth) = load(name);
         all.extend(
             compare(&read, &truth)
@@ -623,4 +628,64 @@ fn markers_keep_their_cue_point_parameters() {
         Some(&Value::String("2".into()))
     );
     assert_eq!(value(layer, "time_remap_enabled"), Some(&Value::Bool(true)));
+}
+
+#[test]
+fn gradient_colors_are_read() {
+    let (read, _) = load("t10");
+    assert!(
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
+    );
+    let layer = &children(&root(&read, "comps")[0], "layers")[0];
+    let mut gradients = Vec::new();
+    fn walk<'a>(t: &'a PrimTree, out: &mut Vec<&'a PrimTree>) {
+        for c in children(t, "contents") {
+            if c.spec
+                .prim_type
+                .as_ref()
+                .is_some_and(|p| p.as_str().starts_with("Gradient"))
+            {
+                out.push(c);
+            }
+            walk(c, out);
+        }
+    }
+    walk(layer, &mut gradients);
+    let colors = |g: &PrimTree| -> Vec<Vec<f64>> {
+        let a = &g.spec.attrs["ae:ADBE_Vector_Grad_Colors"];
+        let list = |v: &Value| match v {
+            Value::FloatList(l) => l.iter().map(|x| (x * 1000.0).round() / 1000.0).collect(),
+            other => panic!("{other:?}"),
+        };
+        match &a.value {
+            Some(v) => vec![list(v)],
+            None => a.keyframes.values().map(|k| list(&k.value)).collect(),
+        }
+    };
+    // build_t10.jsx: a stroke black to cyan (two keys), a radial fill yellow,
+    // orange at 0.3, magenta, a linear fill red, green at 0.4, blue; opaque.
+    let stroke = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0];
+    assert_eq!(colors(gradients[0]), [stroke.to_vec(), stroke.to_vec()]);
+    let radial = [
+        0.0, 1.0, 1.0, 0.0, 0.3, 1.0, 0.502, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.3, 1.0, 1.0, 1.0,
+    ];
+    assert_eq!(colors(gradients[1]), [radial.to_vec()]);
+    let linear = [
+        0.0, 1.0, 0.0, 0.0, 0.4, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.4, 1.0, 1.0, 1.0,
+    ];
+    assert_eq!(colors(gradients[2]), [linear.to_vec()]);
+    let stops: Vec<_> = gradients
+        .iter()
+        .map(|g| value(g, "ae:gradientColorStops"))
+        .collect();
+    assert_eq!(
+        stops,
+        [
+            Some(&Value::Int(2)),
+            Some(&Value::Int(3)),
+            Some(&Value::Int(3))
+        ]
+    );
 }

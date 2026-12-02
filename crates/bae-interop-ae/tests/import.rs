@@ -487,6 +487,27 @@ fn aep_markers_and_time_remapping_import() {
 }
 
 #[test]
+fn aep_gradient_colors_import_as_bae_colors() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t10");
+    // The linear fill (build_t10.jsx): red, green at 0.4, blue.
+    let fill = "/t10_aep/Gradients/layers/gradients/contents/Group_3/contents/Gradient_Fill_1";
+    assert_eq!(
+        r.value(fill, "color_stops"),
+        Some(Value::Int(3)),
+        "{report:#?}"
+    );
+    let Some(Value::FloatList(colors)) = r.value(fill, "colors") else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(colors.len(), 18);
+    assert!(
+        (colors[4] - 0.4).abs() < 1e-6 && colors[6] == 1.0,
+        "{colors:?}"
+    );
+}
+
+#[test]
 fn aep_files_import_directly() {
     let mut r = Run::new();
     let report = import_aep(&mut r, "t1");
