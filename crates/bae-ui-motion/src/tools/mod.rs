@@ -608,6 +608,7 @@ pub fn actions() -> impl Iterator<Item = (&'static str, &'static str)> {
         ])
         .chain(GIZMOS.iter().map(|(id, title, ..)| (*id, *title)))
         .chain(crate::viewer::look_at_actions())
+        .chain(crate::paint_panels::ACTIONS.iter().copied())
 }
 
 /// AE's resolution shortcuts: `(params, English title)` (AE's names).
@@ -686,6 +687,7 @@ pub fn variants() -> Vec<(String, bae_ui::CommandVariant)> {
         .chain(fast)
         .map(|(id, params, title)| (id, params, title.to_owned()))
         .chain(crate::viewer::display::snapshot_names())
+        .chain(crate::paint_panels::variants())
         .map(|(id, params, title)| {
             (
                 format!("{id}/{params}"),
@@ -1371,6 +1373,9 @@ impl ActionHandler for ToolActions {
             let nested = inv.params.get("nested").and_then(|v| v.as_bool()) == Some(true);
             let f = factor.max(1) as u32;
             crate::viewer::set_resolution(cx, &session, [f, f], nested);
+            return true;
+        }
+        if crate::paint_panels::handle(inv, cx) {
             return true;
         }
         if inv.id == ids::NUDGE {

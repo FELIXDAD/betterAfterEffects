@@ -707,11 +707,11 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `CloneSelectPreset1` | `motion.tool.clone_preset` | `{"preset":1}` | 3 | 3 | clone_tool | A | ⏸ |
-| `CloneSelectPreset2` | `motion.tool.clone_preset` | `{"preset":2}` | 4 | 4 | clone_tool | A | ⏸ |
-| `CloneSelectPreset3` | `motion.tool.clone_preset` | `{"preset":3}` | 5 | 5 | clone_tool | A | ⏸ |
-| `CloneSelectPreset4` | `motion.tool.clone_preset` | `{"preset":4}` | 6 | 6 | clone_tool | A | ⏸ |
-| `CloneSelectPreset5` | `motion.tool.clone_preset` | `{"preset":5}` | 7 | 7 | clone_tool | A | ⏸ |
+| `CloneSelectPreset1` | `motion.tool.clone_preset` | `{"preset":1}` | 3 | 3 | clone_tool | A | ✅ |
+| `CloneSelectPreset2` | `motion.tool.clone_preset` | `{"preset":2}` | 4 | 4 | clone_tool | A | ✅ |
+| `CloneSelectPreset3` | `motion.tool.clone_preset` | `{"preset":3}` | 5 | 5 | clone_tool | A | ✅ |
+| `CloneSelectPreset4` | `motion.tool.clone_preset` | `{"preset":4}` | 6 | 6 | clone_tool | A | ✅ |
+| `CloneSelectPreset5` | `motion.tool.clone_preset` | `{"preset":5}` | 7 | 7 | clone_tool | A | ✅ |
 
 ### `CCompCmd`
 
@@ -796,8 +796,8 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `CompTwirlScaleNewKF` | `motion.toggle_key` | `{"attr":"transform:scale","only":true}` |  | Opt+S |  | B | ✅ |
 | `NextKeyframe` | `motion.next_key` |  | K | K |  | B | ✅ |
 | `NextKeyframeInSelection` | `motion.timeline.next_keyframe_in_selection` |  | Shift+K | Shift+K |  | C | ✅ |
-| `NudgeDown` | `motion.layer.nudge_position` | `{"dx":0,"dy":1}` | Down | Down |  | A | ☐ |
-| `NudgeDownMore` | `motion.layer.nudge_position` | `{"dx":0,"dy":10}` | Shift+Down | Shift+Down |  | A | ☐ |
+| `NudgeDown`（由负责的 agent 绑定） | `motion.layer.nudge_position` | `{"dx":0,"dy":1}` | Down | Down |  | A | ✅ |
+| `NudgeDownMore`（由负责的 agent 绑定） | `motion.layer.nudge_position` | `{"dx":0,"dy":10}` | Shift+Down | Shift+Down |  | A | ✅ |
 | `NudgeEarlier` | `motion.layer.nudge_time` | `{"frames":-1}` | Alt+PageUp | Opt+PageUp |  | B | ✅ |
 | `NudgeEarlierMore` | `motion.layer.nudge_time` | `{"frames":-10}` | Alt+Shift+PageUp | Opt+Shift+PageUp |  | B | ✅ |
 | `NudgeKeyframesEarlier` | `motion.timeline.nudge_keyframes` | `{"frames":-1}` | Alt+Left | Opt+Left |  | C | ✅ |
@@ -806,14 +806,14 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `NudgeKeyframesLaterMore` | `motion.timeline.nudge_keyframes` | `{"frames":10}` | Alt+Shift+Right | Opt+Shift+Right |  | C | ✅ |
 | `NudgeLater` | `motion.layer.nudge_time` | `{"frames":1}` | Alt+PageDown | Opt+PageDown |  | B | ✅ |
 | `NudgeLaterMore` | `motion.layer.nudge_time` | `{"frames":10}` | Alt+Shift+PageDown | Opt+Shift+PageDown |  | B | ✅ |
-| `NudgeLeft` | `motion.layer.nudge_position` | `{"dx":-1,"dy":0}` | Left | Left |  | A | ☐ |
-| `NudgeLeftMore` | `motion.layer.nudge_position` | `{"dx":-10,"dy":0}` | Shift+Left | Shift+Left |  | A | ☐ |
+| `NudgeLeft`（由负责的 agent 绑定） | `motion.layer.nudge_position` | `{"dx":-1,"dy":0}` | Left | Left |  | A | ✅ |
+| `NudgeLeftMore`（由负责的 agent 绑定） | `motion.layer.nudge_position` | `{"dx":-10,"dy":0}` | Shift+Left | Shift+Left |  | A | ✅ |
 | `NudgeOpacityDown` | `motion.layer.nudge_opacity` | `{"delta":-1}` | Ctrl+Alt+PadMinus | Control+Opt+PadMinus |  | B | ✅ |
 | `NudgeOpacityDownMore` | `motion.layer.nudge_opacity` | `{"delta":-10}` | Ctrl+Alt+Shift+PadMinus | Control+Opt+Shift+PadMinus |  | B | ✅ |
 | `NudgeOpacityUp` | `motion.layer.nudge_opacity` | `{"delta":1}` | Ctrl+Alt+PadPlus | Control+Opt+PadPlus |  | B | ✅ |
 | `NudgeOpacityUpMore` | `motion.layer.nudge_opacity` | `{"delta":10}` | Ctrl+Alt+Shift+PadPlus | Control+Opt+Shift+PadPlus |  | B | ✅ |
-| `NudgeRight` | `motion.layer.nudge_position` | `{"dx":1,"dy":0}` | Right | Right |  | A | ☐ |
-| `NudgeRightMore` | `motion.layer.nudge_position` | `{"dx":10,"dy":0}` | Shift+Right | Shift+Right |  | A | ☐ |
+| `NudgeRight`（由负责的 agent 绑定） | `motion.layer.nudge_position` | `{"dx":1,"dy":0}` | Right | Right |  | A | ✅ |
+| `NudgeRightMore`（由负责的 agent 绑定） | `motion.layer.nudge_position` | `{"dx":10,"dy":0}` | Shift+Right | Shift+Right |  | A | ✅ |
 | `NudgeRotCCW` | `motion.layer.nudge_rotation` | `{"delta":-1}` | PadMinus | PadMinus |  | B | ✅ |
 | `NudgeRotCCWMore` | `motion.layer.nudge_rotation` | `{"delta":-10}` | Shift+PadMinus | Shift+PadMinus |  | B | ✅ |
 | `NudgeRotCW` | `motion.layer.nudge_rotation` | `{"delta":1}` | PadPlus | PadPlus |  | B | ✅ |
@@ -822,8 +822,8 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `NudgeScaleLargerMore` | `motion.layer.nudge_scale` | `{"delta":10}` | Alt+Shift+PadPlus / Ctrl+Shift+PadPlus | Opt+Shift+PadPlus / Cmd+Shift+PadPlus |  | B | ✅ |
 | `NudgeScaleSmaller` | `motion.layer.nudge_scale` | `{"delta":-1}` | Alt+PadMinus / Ctrl+PadMinus | Opt+PadMinus / Cmd+PadMinus |  | B | ✅ |
 | `NudgeScaleSmallerMore` | `motion.layer.nudge_scale` | `{"delta":-10}` | Alt+Shift+PadMinus / Ctrl+Shift+PadMinus | Opt+Shift+PadMinus / Cmd+Shift+PadMinus |  | B | ✅ |
-| `NudgeUp` | `motion.layer.nudge_position` | `{"dx":0,"dy":-1}` | Up | Up |  | A | ☐ |
-| `NudgeUpMore` | `motion.layer.nudge_position` | `{"dx":0,"dy":-10}` | Shift+Up | Shift+Up |  | A | ☐ |
+| `NudgeUp`（由负责的 agent 绑定） | `motion.layer.nudge_position` | `{"dx":0,"dy":-1}` | Up | Up |  | A | ✅ |
+| `NudgeUpMore`（由负责的 agent 绑定） | `motion.layer.nudge_position` | `{"dx":0,"dy":-10}` | Shift+Up | Shift+Up |  | A | ✅ |
 | `PrevKeyframe` | `motion.prev_key` |  | J | J |  | B | ✅ |
 | `PrevKeyframeInSelection` | `motion.timeline.previous_keyframe_in_selection` |  | Shift+J | Shift+J |  | C | ✅ |
 | `SelectAllVisibleKeyframes` | `motion.timeline.select_all_visible_keyframes` |  | Ctrl+Alt+A | Cmd+Opt+A |  | C | ✅ |
@@ -866,30 +866,30 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `PaintColorResetBW` | `motion.tool.paint_reset_colors` |  | D | D | paint_tool | A | ⏸ |
-| `PaintColorSwapFgBg` | `motion.tool.paint_swap_colors` |  | X | X | paint_tool | A | ⏸ |
-| `PaintSetFlow10` | `motion.tool.paint_flow` | `{"percent":10}` | Shift+Pad1 | Shift+Pad1 | paint_tool | A | ⏸ |
-| `PaintSetFlow100` | `motion.tool.paint_flow` | `{"percent":100}` | Shift+PadDecimal / Shift+PadComma / Shift+PadDelete | Shift+PadDecimal / Shift+PadComma / Shift+PadDelete | paint_tool | A | ⏸ |
-| `PaintSetFlow20` | `motion.tool.paint_flow` | `{"percent":20}` | Shift+Pad2 | Shift+Pad2 | paint_tool | A | ⏸ |
-| `PaintSetFlow30` | `motion.tool.paint_flow` | `{"percent":30}` | Shift+Pad3 | Shift+Pad3 | paint_tool | A | ⏸ |
-| `PaintSetFlow40` | `motion.tool.paint_flow` | `{"percent":40}` | Shift+Pad4 | Shift+Pad4 | paint_tool | A | ⏸ |
-| `PaintSetFlow50` | `motion.tool.paint_flow` | `{"percent":50}` | Shift+Pad5 | Shift+Pad5 | paint_tool | A | ⏸ |
-| `PaintSetFlow60` | `motion.tool.paint_flow` | `{"percent":60}` | Shift+Pad6 | Shift+Pad6 | paint_tool | A | ⏸ |
-| `PaintSetFlow70` | `motion.tool.paint_flow` | `{"percent":70}` | Shift+Pad7 | Shift+Pad7 | paint_tool | A | ⏸ |
-| `PaintSetFlow80` | `motion.tool.paint_flow` | `{"percent":80}` | Shift+Pad8 | Shift+Pad8 | paint_tool | A | ⏸ |
-| `PaintSetFlow90` | `motion.tool.paint_flow` | `{"percent":90}` | Shift+Pad9 | Shift+Pad9 | paint_tool | A | ⏸ |
-| `PaintSetOpacity10` | `motion.tool.paint_opacity` | `{"percent":10}` | Pad1 | Pad1 | paint_tool | A | ⏸ |
-| `PaintSetOpacity100` | `motion.tool.paint_opacity` | `{"percent":100}` | PadDecimal / PadComma / PadDelete | PadDecimal / PadComma / PadDelete | paint_tool | A | ⏸ |
-| `PaintSetOpacity20` | `motion.tool.paint_opacity` | `{"percent":20}` | Pad2 | Pad2 | paint_tool | A | ⏸ |
-| `PaintSetOpacity30` | `motion.tool.paint_opacity` | `{"percent":30}` | Pad3 | Pad3 | paint_tool | A | ⏸ |
-| `PaintSetOpacity40` | `motion.tool.paint_opacity` | `{"percent":40}` | Pad4 | Pad4 | paint_tool | A | ⏸ |
-| `PaintSetOpacity50` | `motion.tool.paint_opacity` | `{"percent":50}` | Pad5 | Pad5 | paint_tool | A | ⏸ |
-| `PaintSetOpacity60` | `motion.tool.paint_opacity` | `{"percent":60}` | Pad6 | Pad6 | paint_tool | A | ⏸ |
-| `PaintSetOpacity70` | `motion.tool.paint_opacity` | `{"percent":70}` | Pad7 | Pad7 | paint_tool | A | ⏸ |
-| `PaintSetOpacity80` | `motion.tool.paint_opacity` | `{"percent":80}` | Pad8 | Pad8 | paint_tool | A | ⏸ |
-| `PaintSetOpacity90` | `motion.tool.paint_opacity` | `{"percent":90}` | Pad9 | Pad9 | paint_tool | A | ⏸ |
-| `PaintTimeStepBack` | `motion.tool.paint_step` | `{"frames":-1}` | 1 / Ctrl+PageUp | 1 / Cmd+PageUp | paint_tool | A | ⏸ |
-| `PaintTimeStepForward` | `motion.tool.paint_step` | `{"frames":1}` | 2 / Ctrl+PageDown | 2 / Cmd+PageDown | paint_tool | A | ⏸ |
+| `PaintColorResetBW` | `motion.tool.paint_reset_colors` |  | D | D | paint_tool | A | ✅ |
+| `PaintColorSwapFgBg` | `motion.tool.paint_swap_colors` |  | X | X | paint_tool | A | ✅ |
+| `PaintSetFlow10` | `motion.tool.paint_flow` | `{"percent":10}` | Shift+Pad1 | Shift+Pad1 | paint_tool | A | ✅ |
+| `PaintSetFlow100` | `motion.tool.paint_flow` | `{"percent":100}` | Shift+PadDecimal / Shift+PadComma / Shift+PadDelete | Shift+PadDecimal / Shift+PadComma / Shift+PadDelete | paint_tool | A | ✅ |
+| `PaintSetFlow20` | `motion.tool.paint_flow` | `{"percent":20}` | Shift+Pad2 | Shift+Pad2 | paint_tool | A | ✅ |
+| `PaintSetFlow30` | `motion.tool.paint_flow` | `{"percent":30}` | Shift+Pad3 | Shift+Pad3 | paint_tool | A | ✅ |
+| `PaintSetFlow40` | `motion.tool.paint_flow` | `{"percent":40}` | Shift+Pad4 | Shift+Pad4 | paint_tool | A | ✅ |
+| `PaintSetFlow50` | `motion.tool.paint_flow` | `{"percent":50}` | Shift+Pad5 | Shift+Pad5 | paint_tool | A | ✅ |
+| `PaintSetFlow60` | `motion.tool.paint_flow` | `{"percent":60}` | Shift+Pad6 | Shift+Pad6 | paint_tool | A | ✅ |
+| `PaintSetFlow70` | `motion.tool.paint_flow` | `{"percent":70}` | Shift+Pad7 | Shift+Pad7 | paint_tool | A | ✅ |
+| `PaintSetFlow80` | `motion.tool.paint_flow` | `{"percent":80}` | Shift+Pad8 | Shift+Pad8 | paint_tool | A | ✅ |
+| `PaintSetFlow90` | `motion.tool.paint_flow` | `{"percent":90}` | Shift+Pad9 | Shift+Pad9 | paint_tool | A | ✅ |
+| `PaintSetOpacity10` | `motion.tool.paint_opacity` | `{"percent":10}` | Pad1 | Pad1 | paint_tool | A | ✅ |
+| `PaintSetOpacity100` | `motion.tool.paint_opacity` | `{"percent":100}` | PadDecimal / PadComma / PadDelete | PadDecimal / PadComma / PadDelete | paint_tool | A | ✅ |
+| `PaintSetOpacity20` | `motion.tool.paint_opacity` | `{"percent":20}` | Pad2 | Pad2 | paint_tool | A | ✅ |
+| `PaintSetOpacity30` | `motion.tool.paint_opacity` | `{"percent":30}` | Pad3 | Pad3 | paint_tool | A | ✅ |
+| `PaintSetOpacity40` | `motion.tool.paint_opacity` | `{"percent":40}` | Pad4 | Pad4 | paint_tool | A | ✅ |
+| `PaintSetOpacity50` | `motion.tool.paint_opacity` | `{"percent":50}` | Pad5 | Pad5 | paint_tool | A | ✅ |
+| `PaintSetOpacity60` | `motion.tool.paint_opacity` | `{"percent":60}` | Pad6 | Pad6 | paint_tool | A | ✅ |
+| `PaintSetOpacity70` | `motion.tool.paint_opacity` | `{"percent":70}` | Pad7 | Pad7 | paint_tool | A | ✅ |
+| `PaintSetOpacity80` | `motion.tool.paint_opacity` | `{"percent":80}` | Pad8 | Pad8 | paint_tool | A | ✅ |
+| `PaintSetOpacity90` | `motion.tool.paint_opacity` | `{"percent":90}` | Pad9 | Pad9 | paint_tool | A | ✅ |
+| `PaintTimeStepBack` | `motion.tool.paint_step` | `{"frames":-1}` | 1 / Ctrl+PageUp | 1 / Cmd+PageUp | paint_tool | A | ✅ |
+| `PaintTimeStepForward` | `motion.tool.paint_step` | `{"frames":1}` | 2 / Ctrl+PageDown | 2 / Cmd+PageDown | paint_tool | A | ✅ |
 
 ### `CCompTime`
 
@@ -1089,16 +1089,16 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `NudgeDown` | `motion.layer.nudge_position` | `{"dx":0,"dy":1}` | Down / Alt+Down | Down / Opt+Down | layer | A | ☐ |
-| `NudgeDownMore` | `motion.layer.nudge_position` | `{"dx":0,"dy":10}` | Shift+Down / Alt+Shift+Down | Shift+Down / Opt+Shift+Down | layer | A | ☐ |
-| `NudgeLeft` | `motion.layer.nudge_position` | `{"dx":-1,"dy":0}` | Left | Left | layer | A | ☐ |
-| `NudgeLeftMore` | `motion.layer.nudge_position` | `{"dx":-10,"dy":0}` | Shift+Left | Shift+Left | layer | A | ☐ |
+| `NudgeDown` | `motion.layer.nudge_position` | `{"dx":0,"dy":1}` | Down / Alt+Down | Down / Opt+Down | layer | A | ✅ |
+| `NudgeDownMore` | `motion.layer.nudge_position` | `{"dx":0,"dy":10}` | Shift+Down / Alt+Shift+Down | Shift+Down / Opt+Shift+Down | layer | A | ✅ |
+| `NudgeLeft` | `motion.layer.nudge_position` | `{"dx":-1,"dy":0}` | Left | Left | layer | A | ✅ |
+| `NudgeLeftMore` | `motion.layer.nudge_position` | `{"dx":-10,"dy":0}` | Shift+Left | Shift+Left | layer | A | ✅ |
 | `NudgeOpacityDown` | `motion.layer.nudge_opacity` | `{"delta":-1}` | Ctrl+Alt+PadMinus | Control+Opt+PadMinus | layer | B | ✅ |
 | `NudgeOpacityDownMore` | `motion.layer.nudge_opacity` | `{"delta":-10}` | Ctrl+Alt+Shift+PadMinus | Control+Opt+Shift+PadMinus | layer | B | ✅ |
 | `NudgeOpacityUp` | `motion.layer.nudge_opacity` | `{"delta":1}` | Ctrl+Alt+PadPlus | Control+Opt+PadPlus | layer | B | ✅ |
 | `NudgeOpacityUpMore` | `motion.layer.nudge_opacity` | `{"delta":10}` | Ctrl+Alt+Shift+PadPlus | Control+Opt+Shift+PadPlus | layer | B | ✅ |
-| `NudgeRight` | `motion.layer.nudge_position` | `{"dx":1,"dy":0}` | Right | Right | layer | A | ☐ |
-| `NudgeRightMore` | `motion.layer.nudge_position` | `{"dx":10,"dy":0}` | Shift+Right | Shift+Right | layer | A | ☐ |
+| `NudgeRight` | `motion.layer.nudge_position` | `{"dx":1,"dy":0}` | Right | Right | layer | A | ✅ |
+| `NudgeRightMore` | `motion.layer.nudge_position` | `{"dx":10,"dy":0}` | Shift+Right | Shift+Right | layer | A | ✅ |
 | `NudgeRotCCW` | `motion.layer.nudge_rotation` | `{"delta":-1}` | PadMinus | PadMinus | layer | B | ✅ |
 | `NudgeRotCCWMore` | `motion.layer.nudge_rotation` | `{"delta":-10}` | Shift+PadMinus | Shift+PadMinus | layer | B | ✅ |
 | `NudgeRotCW` | `motion.layer.nudge_rotation` | `{"delta":1}` | PadPlus | PadPlus | layer | B | ✅ |
@@ -1107,8 +1107,8 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `NudgeScaleLargerMore` | `motion.layer.nudge_scale` | `{"delta":10}` | Alt+Shift+PadPlus / Ctrl+Shift+PadPlus | Opt+Shift+PadPlus / Cmd+Shift+PadPlus | layer | B | ✅ |
 | `NudgeScaleSmaller` | `motion.layer.nudge_scale` | `{"delta":-1}` | Alt+PadMinus / Ctrl+PadMinus | Opt+PadMinus / Cmd+PadMinus | layer | B | ✅ |
 | `NudgeScaleSmallerMore` | `motion.layer.nudge_scale` | `{"delta":-10}` | Alt+Shift+PadMinus / Ctrl+Shift+PadMinus | Opt+Shift+PadMinus / Cmd+Shift+PadMinus | layer | B | ✅ |
-| `NudgeUp` | `motion.layer.nudge_position` | `{"dx":0,"dy":-1}` | Up / Alt+Up | Up / Opt+Up | layer | A | ☐ |
-| `NudgeUpMore` | `motion.layer.nudge_position` | `{"dx":0,"dy":-10}` | Shift+Up / Alt+Shift+Up | Shift+Up / Opt+Shift+Up | layer | A | ☐ |
+| `NudgeUp` | `motion.layer.nudge_position` | `{"dx":0,"dy":-1}` | Up / Alt+Up | Up / Opt+Up | layer | A | ✅ |
+| `NudgeUpMore` | `motion.layer.nudge_position` | `{"dx":0,"dy":-10}` | Shift+Up / Alt+Shift+Up | Shift+Up / Opt+Shift+Up | layer | A | ✅ |
 
 ### `CPanoProjLayerPanoMask`
 

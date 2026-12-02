@@ -5620,3 +5620,86 @@ fn enter_opens_the_layer_source_and_esc_cancels_only_a_preview() {
     let (handled, _) = run(&h, ids::CANCEL_PREVIEW);
     assert!(!handled, "nothing playing: Esc goes on");
 }
+
+/// AE's paint shortcuts (D, X, numpad opacity and flow, 1/2 by the stroke
+/// duration, Clone presets 3–7) are scoped to the paint tools: the Layer
+/// panel and the viewer offer the paint scopes only while one is the tool.
+#[test]
+fn paint_shortcuts_follow_the_paint_tools() {
+    use crate::paint_panels::ids;
+    use crate::tools::{SharedTools, Tool};
+    let mut h = Harness::new();
+    let tools = SharedTools::default();
+    h.resources.insert(tools.clone());
+    let (comp, _, _) = h.comp_with_layers();
+    let scopes = |h: &Harness| crate::paint_panels::tool_scopes(&h.resources);
+    assert!(scopes(&h).is_empty(), "Selection tool");
+    tools.lock().set(Tool::Brush);
+    assert_eq!(scopes(&h), ["paint_tool"]);
+    tools.lock().set(Tool::CloneStamp);
+    assert_eq!(scopes(&h), ["clone_tool", "paint_tool"]);
+    // The keys, in their scopes.
+    let keys = crate::actions::bindings().bindings;
+    let bound = |chord: &str, scope: &str| {
+        let chord = bae_ui::Chord::parse(chord).unwrap();
+        keys.iter()
+            .find(|b| b.chord == chord && b.when.as_deref() == Some(scope))
+            .map(|b| (b.action.clone(), b.params.clone()))
+    };
+    assert_eq!(bound("D", "paint_tool").unwrap().0, ids::RESET_COLORS);
+    assert_eq!(
+        bound("Pad3", "paint_tool"),
+        Some((ids::OPACITY.into(), json!({"percent": 30})))
+    );
+    assert_eq!(
+        bound("Shift+Pad5", "paint_tool"),
+        Some((ids::FLOW.into(), json!({"percent": 50})))
+    );
+    assert_eq!(
+        bound("2", "paint_tool"),
+        Some((ids::STEP.into(), json!({"frames": 1})))
+    );
+    assert_eq!(
+        bound("4", "clone_tool"),
+        Some((ids::CLONE_PRESET.into(), json!({"preset": 2})))
+    );
+    // They run whichever panel has focus.
+    let run = |h: &Harness, id: &str, params: serde_json::Value| {
+        let mut requests = PanelRequests::default();
+        let pid = PanelId::new("layer");
+        let mut cx = PanelContext::new(&pid, "", &h.stage, &h.author, &h.resources, &mut requests);
+        assert!(bae_ui::ActionHandler::handle(
+            &crate::tools::ToolActions,
+            &Invocation::with_params(id, params),
+            &mut cx
+        ));
+    };
+    tools.lock().options.paint.foreground = [1.0, 0.0, 0.0];
+    run(&h, ids::SWAP_COLORS, json!(null));
+    assert_eq!(tools.lock().options.paint.background, [1.0, 0.0, 0.0]);
+    run(&h, ids::RESET_COLORS, json!(null));
+    let p = tools.lock().options.paint.clone();
+    assert_eq!((p.foreground, p.background), ([0.0; 3], [1.0; 3]));
+    run(&h, ids::OPACITY, json!({"percent": 30}));
+    run(&h, ids::FLOW, json!({"percent": 50}));
+    tools.lock().options.paint.aligned = false;
+    run(&h, ids::CLONE_PRESET, json!({"preset": 2}));
+    let p = tools.lock().options.paint.clone();
+    assert_eq!((p.opacity, p.flow, p.clone_preset), (30.0, 50.0, 1));
+    assert!(p.aligned, "preset 2 recalls its own options");
+    assert!(!p.clone_presets[0].aligned, "preset 1 kept the changes");
+    // 1 and 2 move by the stroke duration: Custom's frames.
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    {
+        let p = &mut tools.lock().options.paint;
+        p.duration = "custom".into();
+        p.frames = 3;
+    }
+    run(&h, ids::STEP, json!({"frames": 1}));
+    run(&h, ids::STEP, json!({"frames": 1}));
+    run(&h, ids::STEP, json!({"frames": -1}));
+    assert_eq!(
+        h.session().lock().time(&comp),
+        info.frame_rate.frame_to_time(3)
+    );
+}

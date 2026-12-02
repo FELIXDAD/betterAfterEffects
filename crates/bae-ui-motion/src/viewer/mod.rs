@@ -756,6 +756,10 @@ impl Panel for CompositionViewer {
         self.type_tool.is_editing().then_some("text_editing")
     }
 
+    fn tool_scopes(&self, resources: &bae_app::Resources) -> &'static [&'static str] {
+        crate::paint_panels::tool_scopes(resources)
+    }
+
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         if type_tool::TEXT_ACTIONS.contains(&action.id.as_str()) {
             let session = crate::common::session(cx.resources);

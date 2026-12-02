@@ -256,6 +256,10 @@ impl Panel for LayerPanel {
     }
 
     /// / (AE: Zoom to 100%): the layer at 100%, centred.
+    fn tool_scopes(&self, resources: &bae_app::Resources) -> &'static [&'static str] {
+        crate::paint_panels::tool_scopes(resources)
+    }
+
     fn on_action(&mut self, action: &bae_ui::Invocation, cx: &mut PanelContext<'_>) -> bool {
         if action.id == crate::viewer::ZOOM_100 {
             self.zoom = Some(1.0);

@@ -85,6 +85,14 @@ pub trait Panel: 'static {
         None
     }
 
+    /// Scopes layered over the panel's own while a tool is active (the Layer
+    /// panel with a paint tool: AE's paint shortcuts), the first one bound
+    /// wins; the panel's own bindings still apply to the other keys.
+    fn tool_scopes(&self, resources: &Resources) -> &'static [&'static str] {
+        let _ = resources;
+        &[]
+    }
+
     /// The tab's lock toggle was clicked (viewers; see [`TabInfo::locked`]).
     fn set_locked(&mut self, locked: bool) {
         let _ = locked;
