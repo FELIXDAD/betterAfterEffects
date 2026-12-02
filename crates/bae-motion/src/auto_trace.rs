@@ -3,9 +3,11 @@
 //! options produced: one mask per outline ("Mask 1" …, largest first, mode
 //! Difference so holes stay open), on the layer or, with Apply to New Layer, on
 //! a white comp-size solid "Auto-traced <name>" (zh_CN "自动追踪的 <name>")
-//! directly above it with the masks in comp space. Tracing a work area gives
-//! the masks a Mask Path keyframe on every traced frame. One undo step named
-//! "Auto-trace".
+//! at the top of the comp with the masks in comp space (the source layer
+//! stays as it is). Every traced frame gets a Mask Path keyframe, the current
+//! frame too. One undo step named "Auto-trace". Checked in AE 26.2.1
+//! (aectl, 2026-12-02): mode Difference, not inverted, "Mask 1" …, the new
+//! solid on top, one key at the current time.
 
 use std::collections::BTreeMap;
 
@@ -36,11 +38,11 @@ pub struct AutoTrace;
 pub struct AutoTraceParams {
     /// The traced layer.
     pub layer: PrimPath,
-    /// One frame (Time Span: Current Frame: static masks) or every frame of the
-    /// work area (Mask Path keyframes).
+    /// One frame (Time Span: Current Frame) or every frame of the work area;
+    /// each gets a Mask Path keyframe.
     pub frames: Vec<TracedFrame>,
-    /// Apply to New Layer: the masks go on a new comp-size solid above the
-    /// layer (paths in comp space).
+    /// Apply to New Layer: the masks go on a new comp-size solid at the top
+    /// of the comp (paths in comp space).
     #[serde(default)]
     pub new_layer: bool,
     /// Label of the new solid (the UI passes Preferences > Labels).
@@ -85,10 +87,6 @@ impl Command for AutoTrace {
         let target = if p.new_layer {
             let comp = query::owning_comp(tx.stage(), &p.layer)
                 .ok_or_else(|| fail(format!("{} is not in a composition", p.layer)))?;
-            let index = query::comp_layers(tx.stage(), &comp)
-                .iter()
-                .position(|l| *l == p.layer)
-                .unwrap_or(0);
             let name = traced_name(&query::display_name_of(tx.stage(), &p.layer));
             CreateLayer
                 .run(
@@ -98,7 +96,8 @@ impl Command for AutoTrace {
                         kind: LayerKind::Solid,
                         name: Some(name),
                         source: None,
-                        index: Some(index),
+                        // AE puts it at the top of the comp.
+                        index: Some(0),
                         color: Some([1.0; 4]),
                         size: None,
                         solids_folder_name: None,
@@ -137,7 +136,6 @@ impl Command for AutoTrace {
             })?;
         }
         let existing = tx.stage().children(&folder).len();
-        let animated = p.frames.len() > 1;
         let mut masks = Vec::new();
         for i in 0..count {
             let n = existing + i;
@@ -147,17 +145,13 @@ impl Command for AutoTrace {
                 &query::unique_child_name(tx.stage(), &folder, &name),
             )?;
             let mut shape = AttrSpec::default();
-            if animated {
-                for f in &p.frames {
-                    if let Some(b) = f.paths.get(i) {
-                        let t = query::to_key_time(tx.stage(), &target, f.time);
-                        shape
-                            .keyframes
-                            .insert(t, Keyframe::linear(Value::Bezier(b.clone())));
-                    }
+            for f in &p.frames {
+                if let Some(b) = f.paths.get(i) {
+                    let t = query::to_key_time(tx.stage(), &target, f.time);
+                    shape
+                        .keyframes
+                        .insert(t, Keyframe::linear(Value::Bezier(b.clone())));
                 }
-            } else {
-                shape.value = p.frames[0].paths.get(i).cloned().map(Value::Bezier);
             }
             let attrs: BTreeMap<String, AttrSpec> = [
                 ("name", AttrSpec::with_value(Value::String(name))),
@@ -215,7 +209,7 @@ mod tests {
     }
 
     /// Work area: a mask per outline with a key on every traced frame; on a
-    /// new layer, an "Auto-traced" solid above the source.
+    /// new layer, an "Auto-traced" solid at the top of the comp.
     #[test]
     fn traced_frames_become_keyed_difference_masks() {
         let mut reg = CommandRegistry::with_builtins();
@@ -267,10 +261,13 @@ mod tests {
         assert_eq!(query::display_name_of(&stage, &solid), "Auto-traced Ink");
         let comp = PrimPath::new(comp["path"].as_str().unwrap()).unwrap();
         assert_eq!(query::comp_layers(&stage, &comp)[0], solid);
+        // One frame: one key at its time (AE keys the current frame too).
         let mask = &stage.children(&solid.child("masks").unwrap())[0];
+        let keys = &query::attr_spec(&stage, mask, "path").unwrap().keyframes;
+        assert_eq!(keys.len(), 1);
         assert_eq!(
-            query::static_value(&stage.prim(mask).unwrap(), "path"),
-            Some(Value::Bezier(square(0.0)))
+            keys.values().next().unwrap().value,
+            Value::Bezier(square(0.0))
         );
     }
 }

@@ -117,7 +117,8 @@ impl AutoTraceDialog {
             threshold: 50.0,
             min_area: 10.0,
             roundness: 50.0,
-            new_layer: false,
+            // AE 26.2.1 opens with Apply to New Layer on (checked with aectl).
+            new_layer: true,
             label: Some(label),
             job: None,
         }
