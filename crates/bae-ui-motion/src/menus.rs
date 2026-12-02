@@ -502,6 +502,11 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 actions::model_rig_enabled(cx.stage, &session, cameras)
             })
         }
+        actions::ids::UPDATE_MARKERS => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let layers = session.lock().selected_layers.clone();
+            !actions::marker_source_layers(cx.stage, &layers).is_empty()
+        }),
         actions::ids::REVEAL_IN_FLOWCHART => spec.enabled_when(|cx| {
             let session = common::session(cx.resources);
             !session.lock().selected_layers.is_empty()
@@ -686,6 +691,11 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 })
             })
         }
+        crate::masks::ids::HIDE_LOCKED_MASKS => spec.checked_when(|cx| {
+            let session = common::session(cx.resources);
+            let layers = session.lock().selected_layers.clone();
+            crate::masks::hiding_locked(cx.stage, &layers)
+        }),
         actions::ids::LOCK_MARKERS => spec.checked_when(|cx| {
             let session = common::session(cx.resources);
             let layers = session.lock().selected_layers.clone();

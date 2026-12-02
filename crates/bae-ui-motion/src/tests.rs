@@ -1216,8 +1216,8 @@ fn menu_items_grey_and_check_like_ae() {
             "shell.file.save"
         ]
     );
-    // A selected layer: layer commands too (Lock Markers among them); Update
-    // Markers From Source once a module handles it.
+    // A selected layer: layer commands too (Lock Markers among them; Update
+    // Markers From Source, the solid has a source).
     h.session().lock().selected_layers = vec![solid.clone()];
     let layer_cmds = [
         "motion.composition.new",
@@ -1227,13 +1227,12 @@ fn menu_items_grey_and_check_like_ae() {
         "motion.layer.arrange.front",
         "menu.edit.copy",
         "menu.layer.markers.lock_markers",
+        "menu.layer.markers.update_markers_from_source",
         "menu.view.show_grid",
         "shell.file.save",
     ];
     assert_eq!(enabled(&h, None), layer_cmds);
-    let mut with_fit = layer_cmds.to_vec();
-    with_fit.insert(7, "menu.layer.markers.update_markers_from_source");
-    assert_eq!(enabled(&h, Some(&handled)), with_fit);
+    assert_eq!(enabled(&h, Some(&handled)), layer_cmds);
     // Selected keyframes: the keyframe assistants.
     h.session().lock().selected_layers.clear();
     h.session().lock().selected_keys = vec![bae_motion::KeyRef {
@@ -4497,6 +4496,77 @@ fn environment_light_background_layer() {
         let r = h.action(&mut viewer, Invocation::new(id));
         assert_eq!(r.open, [bae_ui::PanelId::from("vr_comp_editor")]);
     }
+}
+
+/// Layer ▸ Mask ▸ Hide Locked Masks: a switch of the selected layers (checked
+/// in the menu) that leaves their locked masks out of the viewer's outlines;
+/// Layer ▸ Markers ▸ Update Markers From Source on layers with a source;
+/// Composition ▸ Set Poster Time.
+#[test]
+fn hide_locked_masks_and_update_markers_from_source() {
+    use crate::actions::ids;
+    use crate::masks::ids as masks;
+    let mut h = Harness::new();
+    let (comp, solid, shape) = h.comp_with_layers();
+    let path = crate::masks::rect_path([0.0, 0.0, 50.0, 50.0]);
+    let add_mask = |h: &mut Harness| {
+        PrimPath::new(
+            h.run(
+                "mask.create",
+                json!({"layer": solid, "kind": "path", "path": path}),
+            )["mask"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let (open, locked) = (add_mask(&mut h), add_mask(&mut h));
+    h.run(
+        "attr.set",
+        json!({"path": locked, "attr": "locked", "value": {"type": "bool", "value": true}}),
+    );
+    let mut tl = TimelinePanel::default();
+    h.session().lock().selected_layers = vec![solid.clone()];
+    assert!(crate::masks::shown(&h.stage, &solid, &locked));
+    let r = h.action(&mut tl, Invocation::new(masks::HIDE_LOCKED_MASKS));
+    h.apply(r);
+    assert!(!crate::masks::shown(&h.stage, &solid, &locked));
+    assert!(crate::masks::shown(&h.stage, &solid, &open));
+    let tree = motion_menu_tree();
+    let item = |suffix: &str| {
+        tree.items()
+            .into_iter()
+            .find(|(i, _)| i.ends_with(suffix))
+            .unwrap_or_else(|| panic!("no menu item {suffix}"))
+            .1
+            .clone()
+    };
+    let cx = bae_ui::menu::MenuContext::new(&h.stage, &h.resources, "motion");
+    assert!(item("hide_locked_masks").is_checked(&cx));
+    // Once more shows them again.
+    let r = h.action(&mut tl, Invocation::new(masks::HIDE_LOCKED_MASKS));
+    h.apply(r);
+    assert!(crate::masks::shown(&h.stage, &solid, &locked));
+    // Update Markers From Source: only layers with a source (the solid).
+    h.session().lock().selected_layers = vec![solid.clone(), shape.clone()];
+    let cx = bae_ui::menu::MenuContext::new(&h.stage, &h.resources, "motion");
+    assert!(item("update_markers_from_source").is_enabled(&cx));
+    let r = h.action(&mut tl, Invocation::new(ids::UPDATE_MARKERS));
+    assert_eq!(r.invocations[0].id, "marker.update_from_source");
+    assert_eq!(r.invocations[0].params["layers"], json!([solid]));
+    h.session().lock().selected_layers = vec![shape.clone()];
+    let cx = bae_ui::menu::MenuContext::new(&h.stage, &h.resources, "motion");
+    assert!(!item("update_markers_from_source").is_enabled(&cx));
+    // Composition ▸ Set Poster Time: the current frame.
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let t = Time::from_seconds(2.0);
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    h.session().lock().set_time(&info, t);
+    let r = h.action(&mut viewer, Invocation::new(ids::SET_POSTER_TIME));
+    h.apply(r);
+    let poster = h.stage.prim(&comp).unwrap().value("poster_time").cloned();
+    assert_eq!(poster, Some(Value::Time(t)));
 }
 
 /// File ▸ Replace Footage ▸ Solid… / Placeholder…: the dialog opens for the

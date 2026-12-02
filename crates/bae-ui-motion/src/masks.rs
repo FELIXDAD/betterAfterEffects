@@ -87,6 +87,7 @@ pub(crate) mod ids {
     pub const MASK_LOCKED: &str = "motion.layer.mask_locked";
     pub const UNLOCK_ALL_MASKS: &str = "motion.layer.unlock_all_masks";
     pub const LOCK_OTHER_MASKS: &str = "motion.layer.lock_other_masks";
+    pub const HIDE_LOCKED_MASKS: &str = "motion.layer.hide_locked_masks";
 }
 
 /// Whether `id` is one of this module's actions.
@@ -105,6 +106,7 @@ pub(crate) fn is_mask_action(id: &str) -> bool {
         ids::MASK_LOCKED,
         ids::UNLOCK_ALL_MASKS,
         ids::LOCK_OTHER_MASKS,
+        ids::HIDE_LOCKED_MASKS,
     ]
     .contains(&id)
 }
@@ -180,6 +182,17 @@ pub(crate) fn inverted(stage: &Stage, mask: &PrimPath) -> bool {
 
 pub(crate) fn locked(stage: &Stage, mask: &PrimPath) -> bool {
     flag(stage, mask, "locked")
+}
+
+/// Whether the viewer shows `mask`'s outline: not when it is locked and its
+/// layer hides locked masks (Layer ▸ Mask ▸ Hide Locked Masks).
+pub(crate) fn shown(stage: &Stage, layer: &PrimPath, mask: &PrimPath) -> bool {
+    !(flag(stage, layer, "hide_locked_masks") && locked(stage, mask))
+}
+
+/// Whether every selected layer hides its locked masks.
+pub(crate) fn hiding_locked(stage: &Stage, layers: &[PrimPath]) -> bool {
+    !layers.is_empty() && layers.iter().all(|l| flag(stage, l, "hide_locked_masks"))
 }
 
 /// A closed rectangle path through the box `[left, top, right, bottom]`,
@@ -356,6 +369,12 @@ pub(crate) fn handle(
             // AE: on unless every target already has it.
             let on = !masks.iter().all(|m| flag(stage, m, attr));
             let e = edits(stage, &masks, now, attr, |_| Value::Bool(on));
+            set_many(cx, e);
+        }
+        ids::HIDE_LOCKED_MASKS => {
+            // A switch of the selected layers: on unless all have it.
+            let on = !hiding_locked(stage, layers);
+            let e = edits(stage, layers, now, "hide_locked_masks", |_| Value::Bool(on));
             set_many(cx, e);
         }
         ids::UNLOCK_ALL_MASKS | ids::LOCK_OTHER_MASKS => {

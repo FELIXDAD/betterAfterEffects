@@ -1974,6 +1974,64 @@ fn markers_add_edit_move_delete() {
     );
 }
 
+/// Layer > Markers > Update Markers From Source (AE 26.2): the layer's own
+/// markers are replaced by copies of the pre-comp's comp markers, at the same
+/// source time (layer time), comment, duration, chapter, URL and label kept.
+#[test]
+fn update_markers_from_source_replaces_layer_markers() {
+    let mut fx = Fx::new();
+    let main = fx.comp();
+    let inner = fx.comp();
+    let layer = fx.layer(
+        &main,
+        "pre_comp",
+        json!({"source": inner, "start": 2 * SEC}),
+    );
+    fx.run(
+        "marker.add",
+        json!({"owner": inner, "time": SEC, "comment": "Inner A", "duration": SEC / 2,
+               "chapter": "ch", "url": "http://x", "label": 3}),
+    );
+    fx.run(
+        "marker.add",
+        json!({"owner": inner, "time": 3 * SEC, "comment": "Inner B", "protected_region": true}),
+    );
+    fx.run(
+        "marker.add",
+        json!({"owner": layer, "time": SEC / 2, "comment": "Own"}),
+    );
+    fx.run("marker.update_from_source", json!({"layers": [layer]}));
+    let markers = bae_motion::markers::markers_of(&fx.stage, &layer);
+    let comments: Vec<_> = markers
+        .iter()
+        .map(|(m, t)| (fx.value(m, "comment"), *t))
+        .collect();
+    assert_eq!(
+        comments,
+        [
+            (Some(Value::String("Inner A".into())), Time(SEC)),
+            (Some(Value::String("Inner B".into())), Time(3 * SEC)),
+        ]
+    );
+    let a = &markers[0].0;
+    assert_eq!(fx.value(a, "duration"), Some(Value::Time(Time(SEC / 2))));
+    assert_eq!(fx.value(a, "url"), Some(Value::String("http://x".into())));
+    assert_eq!(fx.value(a, "label"), Some(Value::Int(3)));
+    assert_eq!(
+        fx.value(&markers[1].0, "protected_region"),
+        Some(Value::Bool(false))
+    );
+    // One undo step brings the layer's own marker back.
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(bae_motion::markers::markers_of(&fx.stage, &layer).len(), 1);
+    // Layers without a source are refused.
+    let camera = fx.layer(&main, "camera", json!({}));
+    assert!(
+        fx.try_run("marker.update_from_source", json!({"layers": [camera]}))
+            .is_err()
+    );
+}
+
 #[test]
 fn slip_edit_moves_the_source_inside_fixed_in_and_out_points() {
     let mut fx = Fx::new();

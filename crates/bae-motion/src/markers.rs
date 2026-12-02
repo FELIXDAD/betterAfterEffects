@@ -340,3 +340,87 @@ pub fn markers_of(stage: &bae_model::Stage, owner: &PrimPath) -> Vec<(PrimPath, 
     out.sort_by_key(|(_, t)| *t);
     out
 }
+
+// ---------------------------------------------------------------------------
+
+pub struct UpdateMarkersFromSource;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct UpdateMarkersFromSourceParams {
+    /// Layers with a source (a pre-comp's comp markers, a footage item's markers).
+    pub layers: Vec<PrimPath>,
+}
+
+/// The source of `layer` when it has markers to copy.
+pub fn marker_source(stage: &bae_model::Stage, layer: &PrimPath) -> Option<PrimPath> {
+    let source = stage
+        .prim(layer)?
+        .value("source")
+        .and_then(|v| v.as_prim_ref())
+        .cloned()?;
+    stage.has_prim(&source).then_some(source)
+}
+
+impl Command for UpdateMarkersFromSource {
+    type Params = UpdateMarkersFromSourceParams;
+    type Output = MarkerOutput;
+    const ID: &'static str = "marker.update_from_source";
+    const TITLE: &'static str = "Update Markers From Source";
+    const DESCRIPTION: &'static str = "AE Layer > Markers > Update Markers From Source: each layer's markers become copies of its source's markers (a pre-comp's comp markers), at the same source time (layer time); the layer's own markers are replaced, as in AE 26.2.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<MarkerOutput, CommandError> {
+        let layers: Vec<(PrimPath, PrimPath)> = p
+            .layers
+            .iter()
+            .filter_map(|l| marker_source(tx.stage(), l).map(|s| (l.clone(), s)))
+            .collect();
+        if layers.is_empty() {
+            return Err(fail("select a layer with a source"));
+        }
+        ensure_unlocked(tx.stage(), layers.iter().map(|(l, _)| l))?;
+        if let Some((l, _)) = layers.iter().find(|(l, _)| markers_locked(tx.stage(), l)) {
+            return Err(fail(format!("{l}: its markers are locked")));
+        }
+        let mut paths = Vec::new();
+        for (layer, source) in &layers {
+            let own: Vec<PrimPath> = markers_of(tx.stage(), layer)
+                .into_iter()
+                .map(|(m, _)| m)
+                .collect();
+            crate::layer::delete_prims(tx, &own, Time::ZERO)?;
+            let copies: Vec<Vec<(String, Value)>> = markers_of(tx.stage(), source)
+                .iter()
+                .filter_map(|(m, _)| {
+                    let view = tx.stage().prim(m)?;
+                    Some(
+                        view.attr_names()
+                            .into_iter()
+                            // Protected regions are comp markers only.
+                            .filter(|a| *a != "protected_region")
+                            .filter_map(|a| Some((a.to_owned(), view.value(a)?.clone())))
+                            .collect(),
+                    )
+                })
+                .collect();
+            if copies.is_empty() {
+                continue;
+            }
+            let folder = child(layer, MARKERS)?;
+            ensure_folder(tx, &folder)?;
+            for attrs in copies {
+                let name = query::unique_child_name(tx.stage(), &folder, "Marker");
+                let path = child(&folder, &name)?;
+                create(tx, &path, PrimType::MARKER, None)?;
+                for (attr, value) in attrs {
+                    set(tx, &path, &attr, value)?;
+                }
+                paths.push(path);
+            }
+        }
+        let path = paths
+            .first()
+            .cloned()
+            .unwrap_or_else(|| layers[0].0.clone());
+        Ok(MarkerOutput { path, paths })
+    }
+}

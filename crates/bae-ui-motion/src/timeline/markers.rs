@@ -339,7 +339,20 @@ fn marker_menu(
         ui.close();
     }
     ui.separator();
-    ui.add_enabled(false, egui::Button::new(tr("Update Markers From Source")));
+    // Layer markers of a layer with a source: replaced by the source's markers.
+    let from_source = free
+        && !query::is_locked(stage, owner)
+        && bae_motion::markers::marker_source(stage, owner).is_some();
+    if ui
+        .add_enabled(
+            from_source,
+            egui::Button::new(tr("Update Markers From Source")),
+        )
+        .clicked()
+    {
+        cx.invoke_with("marker.update_from_source", json!({"layers": [owner]}));
+        ui.close();
+    }
     if ui.button(tr("Go To Marker Time")).clicked() {
         let t = query::to_comp_time(stage, marker, marker_time(stage, marker));
         session.lock().set_time(info, t);

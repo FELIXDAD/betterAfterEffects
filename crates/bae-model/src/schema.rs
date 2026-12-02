@@ -272,6 +272,9 @@ const LAYER: &[AttrDef] = &[
     // Layer ▸ Markers ▸ Lock Markers: the layer's markers cannot be moved,
     // edited or deleted.
     boolean("markers_locked", false),
+    // Layer ▸ Mask ▸ Hide Locked Masks: the viewer leaves out the outlines of
+    // the layer's locked masks.
+    boolean("hide_locked_masks", false),
     prim_ref("parent"),
     choice("blend_mode", "normal", BLEND_MODES),
     choice(
@@ -525,6 +528,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
             time("work_area_start", 0),
             time_none("work_area_duration").doc("None = to the end."),
             time("display_start_time", 0),
+            time("poster_time", 0)
+                .doc("Composition ▸ Set Poster Time: the frame (comp time) the comp's thumbnail shows."),
             AttrDef::new("guides", ValueType::FloatList, DefaultValue::None, false)
                 .doc("Viewer guides: pairs of (0 horizontal / 1 vertical, comp pixels)."),
             boolean("motion_blur", false),

@@ -464,7 +464,7 @@ const COMPOSITION: &[Node] = &[
     it(327681, "New Composition...", "motion.new_comp", "", B, Partial),
     SEP,
     it(327683, "Composition Settings...", "motion.comp.composition_settings", "", E, Done),
-    it(327684, "Set Poster Time", "motion.comp.set_poster_time", "", B, Todo),
+    it(327684, "Set Poster Time", "motion.comp.set_poster_time", "", B, Done),
     it(327685, "Trim Comp to Work Area", "motion.trim_comp", "", B, Done),
     it(327686, "Crop Comp to Region of Interest", "motion.comp.crop_comp_to_region_of_interest", "", B, Done),
     it(327687, "Crop Comp to Selected Layer(s) Bounds", "motion.comp.crop_comp_to_selected_layer_bounds", "", B, Done),
@@ -594,7 +594,7 @@ const LAYER: &[Node] = &[
             SEP,
             it(8519698, "Unlock All Masks", "motion.layer.unlock_all_masks", "", B, Done),
             it(8519699, "Lock Other Masks", "motion.layer.lock_other_masks", "", B, Done),
-            it(8519700, "Hide Locked Masks", "motion.layer.hide_locked_masks", "", B, Later),
+            it(8519700, "Hide Locked Masks", "motion.layer.hide_locked_masks", "", B, Done),
         ],
     ),
     sub(
@@ -695,7 +695,7 @@ const LAYER: &[Node] = &[
         "Markers",
         &[
             it(23265281, "Add Marker", "motion.layer.add_marker", "", C, Done),
-            it(23265282, "Update Markers From Source", "motion.layer.update_markers_from_source", "", C, Later),
+            it(23265282, "Update Markers From Source", "motion.layer.update_markers_from_source", "", C, Done),
             it(23265283, "Lock Markers", "motion.layer.lock_markers", "", C, Done),
             it(23265284, "Delete All Markers", "motion.layer.delete_all_markers", "", C, Done),
         ],

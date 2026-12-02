@@ -131,7 +131,7 @@ use bae_model::{CommandRegistry, DynCommand};
 pub use camera::{CameraSettings, LightSettings, SetCameraSettings, SetLightSettings};
 pub use comp::{
     CompOutput, CreateComp, CreateFolder, CropComp, MoveItems, ResizeAnchor, SetCompSettings,
-    SetWorkArea, TrimCompToWorkArea,
+    SetPosterTime, SetWorkArea, TrimCompToWorkArea,
 };
 pub use content::{
     CopiedContent, DeleteContent, DuplicateContent, GroupShapes, PasteContent, UngroupShapes,
@@ -157,6 +157,7 @@ pub use layer::{
 };
 pub use markers::{
     AddMarker, DeleteMarkers, EditMarker, LockMarkers, MarkerFields, MarkerOutput, MoveMarkers,
+    UpdateMarkersFromSource,
 };
 pub use matte::SetTrackMatte;
 pub use orient::AutoOrient;
@@ -206,6 +207,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(proxy::SetProxy),
         r.register(proxy::SetProxyEnabled),
         r.register(SetWorkArea),
+        r.register(SetPosterTime),
         r.register(TrimCompToWorkArea),
         r.register(CreateFolder),
         r.register(MoveItems),
@@ -255,6 +257,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(MoveMarkers),
         r.register(DeleteMarkers),
         r.register(LockMarkers),
+        r.register(UpdateMarkersFromSource),
         r.register(AddShape),
         r.register(AddShapeItem),
         r.register(CreateMask),

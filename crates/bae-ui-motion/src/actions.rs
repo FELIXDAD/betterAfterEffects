@@ -52,6 +52,7 @@ pub mod ids {
     /// Composition ▸ Composition Flowchart (Ctrl+Shift+F11): the Flowchart
     /// panel for the active comp.
     pub const COMP_FLOWCHART: &str = "motion.comp.composition_flowchart";
+    pub const SET_POSTER_TIME: &str = "motion.comp.set_poster_time";
     /// Layer ▸ Reveal ▸ Reveal Composition in Project (and the Timeline's
     /// empty-space menu): the comp selected in the Project panel.
     pub const REVEAL_COMP_IN_PROJECT: &str = "motion.layer.reveal_composition_in_project";
@@ -201,6 +202,7 @@ pub mod ids {
     pub const DELETE_ALL_MARKERS: &str = "motion.layer.delete_all_markers";
     /// Layer > Markers > Lock Markers (of the selected layers, a toggle).
     pub const LOCK_MARKERS: &str = "motion.layer.lock_markers";
+    pub const UPDATE_MARKERS: &str = "motion.layer.update_markers_from_source";
     /// Composition > Responsive Design — Time: a protected-region comp marker
     /// from the comp start to the CTI, from the CTI to the end, over the work area.
     pub const CREATE_INTRO: &str = "motion.comp.create_intro";
@@ -665,6 +667,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::COMP_SETTINGS, "Composition Settings"),
     (ids::MINI_FLOW, "Composition Mini-Flowchart"),
     (ids::COMP_FLOWCHART, "Composition Flowchart"),
+    (ids::SET_POSTER_TIME, "Set Poster Time"),
     (ids::REVEAL_COMP_IN_PROJECT, "Reveal Composition in Project"),
     (
         ids::REVEAL_IN_FLOWCHART,
@@ -768,6 +771,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::masks::ids::MASK_LOCKED, "Mask Locked"),
     (crate::masks::ids::UNLOCK_ALL_MASKS, "Unlock All Masks"),
     (crate::masks::ids::LOCK_OTHER_MASKS, "Lock Other Masks"),
+    (crate::masks::ids::HIDE_LOCKED_MASKS, "Hide Locked Masks"),
     (ids::RESET_TRANSFORM, "Reset"),
     (ids::TIME_REMAP, "Enable Time Remapping"),
     (ids::TIME_REVERSE, "Time-Reverse Layer"),
@@ -840,6 +844,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::ADD_MARKER_DIALOG, "Add Marker with Dialog"),
     (ids::DELETE_ALL_MARKERS, "Delete All Markers"),
     (ids::LOCK_MARKERS, "Lock Markers"),
+    (ids::UPDATE_MARKERS, "Update Markers From Source"),
     (ids::CREATE_INTRO, "Create Intro"),
     (ids::CREATE_OUTRO, "Create Outro"),
     (
@@ -1880,6 +1885,18 @@ pub(crate) fn rig_targets(
                 bae_motion::camera_rig::can_control_light(stage, l)
             }
         })
+        .collect()
+}
+
+/// The selected unlocked layers Layer ▸ Markers ▸ Update Markers From Source
+/// applies to: those with a source.
+pub(crate) fn marker_source_layers(stage: &bae_model::Stage, layers: &[PrimPath]) -> Vec<PrimPath> {
+    layers
+        .iter()
+        .filter(|l| {
+            !query::is_locked(stage, l) && bae_motion::markers::marker_source(stage, l).is_some()
+        })
+        .cloned()
         .collect()
 }
 
@@ -3051,6 +3068,12 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::GRAPH_EDITOR => s.graph_editor = !s.graph_editor,
         ids::COMP_FLOWCHART => cx.open_panel("flowchart"),
+        ids::SET_POSTER_TIME => {
+            cx.invoke_with(
+                "comp.set_poster_time",
+                json!({"comp": info.path, "time": now}),
+            );
+        }
         ids::MINI_FLOW => {
             s.mini_flow = Some(crate::timeline::navigation::MiniFlow::new(
                 stage, &info.path,
@@ -3570,6 +3593,12 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                     crate::prefs::marker_label(&crate::prefs::current(cx.resources), false),
                 ),
             )));
+        }
+        ids::UPDATE_MARKERS => {
+            let layers = marker_source_layers(stage, &layers);
+            if !layers.is_empty() {
+                cx.invoke_with("marker.update_from_source", json!({ "layers": layers }));
+            }
         }
         ids::LOCK_MARKERS if !layers.is_empty() => {
             let all = layers
@@ -4557,6 +4586,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Set Focus Distance to Layer", "将焦距设置为图层"),
     ("Create Orbit Null", "创建空轨道"),
     ("Create Stereo 3D Rig", "创建立体 3D 设备"),
+    ("Set Poster Time", "设置海报时间"),
+    ("Hide Locked Masks", "隐藏锁定的蒙版"),
     ("Create VR Environment...", "创建 VR 环境..."),
     ("Extract Cubemap...", "提取立方图…"),
     (
