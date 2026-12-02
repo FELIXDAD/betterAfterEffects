@@ -286,6 +286,9 @@ fn content_aware_fill_generates_a_masked_sequence_and_undo_removes_it() {
         "attr.set",
         json!({"path": layer, "attr": "transform:opacity", "value": {"type": "float", "value": 50.0}}),
     );
+    // With its kernels compiled (by other tests on the shared GPU) the fill
+    // can end before the edit: the edit is then the last undo step.
+    let fill_first = h.state().layers().len() == 2;
     let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
     loop {
         settle(&mut h);
@@ -343,6 +346,9 @@ fn content_aware_fill_generates_a_masked_sequence_and_undo_removes_it() {
         assert_eq!(buf[3], 0, "original outside the mask stays clear");
     }
     let (modifiers, z) = cmd(Key::Z);
+    if fill_first {
+        key(&mut h, modifiers, z);
+    }
     key(&mut h, modifiers, z);
     assert_eq!(h.state().layers(), vec![layer]);
     assert!(!h.state().stage().has_prim(&asset));
