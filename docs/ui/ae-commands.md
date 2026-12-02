@@ -216,7 +216,7 @@
 | Preview ▸ Cache Frames When Idle | 10682370 | `motion.comp.cache_frames_when_idle` |  | Alt+Shift+I | Opt+Shift+I | B | ✅ |
 | Preview ▸ Audio | 10682372 | `motion.comp.preview_audio` |  |  |  | B | ✅ |
 | Save Frame As ▸ File... | 15335425 | `motion.comp.save_frame_as_file` |  | Ctrl+Alt+S | Cmd+Opt+S | B | ✅ |
-| Save Frame As ▸ Photoshop Layers... | 15335427 | `motion.comp.save_frame_as_photoshop_layers` |  |  |  | B | ⏸ |
+| Save Frame As ▸ Photoshop Layers... | 15335427 | `motion.comp.save_frame_as_photoshop_layers` |  |  |  | B | ✅ |
 | Save Frame As ▸ ProEXR... | 15335428 | `motion.comp.save_frame_as_proexr` |  |  |  | B | Ⓐ |
 | Pre-render... | 327695 | `motion.comp.pre_render` |  |  |  | B | ⏸ |
 | Save Current Preview... | 327696 | `motion.comp.save_current_preview` |  | Ctrl+Pad0 / Ctrl+PadInsert | Control+Shift+C / Cmd+Pad0 / Cmd+PadInsert | B | ✅ |

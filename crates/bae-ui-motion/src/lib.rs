@@ -169,6 +169,7 @@ impl AppModule for MotionUiModule {
         effects::register_i18n();
         bae_ui::i18n::register(text_outlines::ZH);
         bae_ui::i18n::register(dialogs::auto_trace::ZH);
+        bae_ui::i18n::register(dialogs::photoshop_layers::ZH);
         bae_ui::i18n::register(data_layers::ZH);
         layer_styles::register_i18n();
         if app.resource::<SharedSession>().is_none() {

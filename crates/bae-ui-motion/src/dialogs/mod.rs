@@ -19,6 +19,7 @@ mod light_settings;
 mod mask_value;
 pub mod memory;
 pub(crate) mod photoshop;
+pub(crate) mod photoshop_layers;
 mod placeholder;
 mod precompose;
 pub(crate) mod project_fonts;
@@ -114,6 +115,8 @@ pub enum Dialog {
     SceneEdit(Box<scene_edit::SceneEditDialog>),
     /// File ▸ Dependencies ▸ Collect Files… (its options, then its progress).
     CollectFiles(Box<collect_files::CollectFilesDialog>),
+    /// Composition ▸ Save Frame As ▸ Photoshop Layers… (its progress).
+    PhotoshopLayers(photoshop_layers::PhotoshopLayersDialog),
 }
 
 /// Open dialog and remembered values.
@@ -660,6 +663,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::AutoTrace(d) => d.ui(ctx, cx),
             Dialog::SceneEdit(d) => d.ui(ctx, cx),
             Dialog::CollectFiles(d) => d.ui(ctx, cx),
+            Dialog::PhotoshopLayers(d) => d.ui(ctx, cx),
         };
         let mut lock = dialogs.lock();
         if keep && lock.open.is_none() {
