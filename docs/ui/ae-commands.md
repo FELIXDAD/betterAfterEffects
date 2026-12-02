@@ -941,7 +941,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `CancelAllPreviews` | `motion.comp.cancel_all_previews` |  | Esc | Esc |  | B | ☐ |
+| `CancelAllPreviews` | `motion.comp.cancel_all_previews` |  | Esc | Esc |  | B | ⋯ |
 | `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ |  | B | ✅ |
 | `OpenMRUContext` | `motion.panel.activate_most_recent_viewer` |  | Shift+Esc | Shift+Esc |  | B | ⏸ |
 | `PreviewAudio` | `motion.comp.preview_audio` | `{"work_area":false}` | PadDecimal / PadComma / PadDelete | PadDecimal / PadComma / PadDelete / Control+. |  | B | ⏸ |
@@ -999,21 +999,21 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `PurgeSnapshot2` | `motion.viewer.purge_snapshot` | `{"slot":2}` | Ctrl+Shift+F6 | Cmd+Shift+F6 | composition | B | ⏸ |
 | `PurgeSnapshot3` | `motion.viewer.purge_snapshot` | `{"slot":3}` | Ctrl+Shift+F7 | Cmd+Shift+F7 | composition | B | ⏸ |
 | `PurgeSnapshot4` | `motion.viewer.purge_snapshot` | `{"slot":4}` | Ctrl+Shift+F8 | Cmd+Shift+F8 | composition | B | ⏸ |
-| `ShowAlphaChannel` | `motion.viewer.show_channel` | `{"channel":"alpha","colorize":false}` | Alt+4 | Opt+4 | composition | B | ⏸ |
-| `ShowAlphaChannelAlt` | `motion.viewer.show_channel` | `{"channel":"alpha","colorize":true}` | Alt+Shift+4 | Opt+Shift+4 | composition | B | ⏸ |
-| `ShowAlphaOutline` | `motion.viewer.show_channel` | `{"channel":"alpha_boundary","colorize":false}` | Alt+5 | Opt+5 | composition | B | ⏸ |
-| `ShowAlphaOverlay` | `motion.viewer.show_channel` | `{"channel":"alpha_overlay","colorize":false}` | Alt+6 | Opt+6 | composition | B | ⏸ |
-| `ShowBlueChannel` | `motion.viewer.show_channel` | `{"channel":"blue","colorize":false}` | Alt+3 | Opt+3 | composition | B | ⏸ |
-| `ShowBlueChannelAlt` | `motion.viewer.show_channel` | `{"channel":"blue","colorize":true}` | Alt+Shift+3 | Opt+Shift+3 | composition | B | ⏸ |
-| `ShowGreenChannel` | `motion.viewer.show_channel` | `{"channel":"green","colorize":false}` | Alt+2 | Opt+2 | composition | B | ⏸ |
-| `ShowGreenChannelAlt` | `motion.viewer.show_channel` | `{"channel":"green","colorize":true}` | Alt+Shift+2 | Opt+Shift+2 | composition | B | ⏸ |
-| `ShowRedChannel` | `motion.viewer.show_channel` | `{"channel":"red","colorize":false}` | Alt+1 | Opt+1 | composition | B | ⏸ |
-| `ShowRedChannelAlt` | `motion.viewer.show_channel` | `{"channel":"red","colorize":true}` | Alt+Shift+1 | Opt+Shift+1 | composition | B | ⏸ |
+| `ShowAlphaChannel` | `motion.viewer.show_channel` | `{"channel":"alpha","colorize":false}` | Alt+4 | Opt+4 | composition | B | ✅ |
+| `ShowAlphaChannelAlt` | `motion.viewer.show_channel` | `{"channel":"alpha","colorize":true}` | Alt+Shift+4 | Opt+Shift+4 | composition | B | ✅ |
+| `ShowAlphaOutline` | `motion.viewer.show_channel` | `{"channel":"alpha_boundary","colorize":false}` | Alt+5 | Opt+5 | composition | B | ✅ |
+| `ShowAlphaOverlay` | `motion.viewer.show_channel` | `{"channel":"alpha_overlay","colorize":false}` | Alt+6 | Opt+6 | composition | B | ✅ |
+| `ShowBlueChannel` | `motion.viewer.show_channel` | `{"channel":"blue","colorize":false}` | Alt+3 | Opt+3 | composition | B | ✅ |
+| `ShowBlueChannelAlt` | `motion.viewer.show_channel` | `{"channel":"blue","colorize":true}` | Alt+Shift+3 | Opt+Shift+3 | composition | B | ✅ |
+| `ShowGreenChannel` | `motion.viewer.show_channel` | `{"channel":"green","colorize":false}` | Alt+2 | Opt+2 | composition | B | ✅ |
+| `ShowGreenChannelAlt` | `motion.viewer.show_channel` | `{"channel":"green","colorize":true}` | Alt+Shift+2 | Opt+Shift+2 | composition | B | ✅ |
+| `ShowRedChannel` | `motion.viewer.show_channel` | `{"channel":"red","colorize":false}` | Alt+1 | Opt+1 | composition | B | ✅ |
+| `ShowRedChannelAlt` | `motion.viewer.show_channel` | `{"channel":"red","colorize":true}` | Alt+Shift+1 | Opt+Shift+1 | composition | B | ✅ |
 | `ShowSnapshot1` | `motion.viewer.show_snapshot` | `{"slot":1}` | F5 | F5 | composition | B | ⏸ |
 | `ShowSnapshot2` | `motion.viewer.show_snapshot` | `{"slot":2}` | F6 | F6 | composition | B | ⏸ |
 | `ShowSnapshot3` | `motion.viewer.show_snapshot` | `{"slot":3}` | F7 | F7 | composition | B | ⏸ |
 | `ShowSnapshot4` | `motion.viewer.show_snapshot` | `{"slot":4}` | F8 | F8 | composition | B | ⏸ |
-| `ShowXray` | `motion.viewer.xray` |  | Alt+X | Opt+X | composition | A | ⏸ |
+| `ShowXray` | `motion.viewer.xray` |  | Alt+X | Opt+X | composition | A | ✅ |
 | `TakeSnapshot1` | `motion.viewer.take_snapshot` | `{"slot":1}` | Shift+F5 | Shift+F5 | composition | B | ⏸ |
 | `TakeSnapshot2` | `motion.viewer.take_snapshot` | `{"slot":2}` | Shift+F6 | Shift+F6 | composition | B | ⏸ |
 | `TakeSnapshot3` | `motion.viewer.take_snapshot` | `{"slot":3}` | Shift+F7 | Shift+F7 | composition | B | ⏸ |

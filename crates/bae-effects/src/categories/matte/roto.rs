@@ -19,7 +19,7 @@ use crate::{
 };
 
 const LABEL: &str = "bae.vision.roto";
-const SEGMENTS: usize = 208;
+const SEGMENTS: usize = 240;
 const BYTES: u32 = SEGMENTS as u32 + 32 * 32;
 
 pub(super) fn builtin() -> Builtin {
@@ -351,6 +351,21 @@ impl TargetEffect for Roto {
         u.f32(136, width as f32)
             .f32(140, if v.b(13) { v.f(17) as f32 * 0.003 } else { 0. })
             .u32(124, u32::from(v.b(12)));
+        // The Layer panel's Alpha Boundary / Overlay and X-ray (preview only).
+        let mode = match p.value(bae_vision::VIEW) {
+            Some(bae_model::Value::Int(m)) => *m as f32,
+            _ => 0.,
+        };
+        let xray = p
+            .value(bae_vision::XRAY)
+            .and_then(bae_model::Value::as_bool)
+            == Some(true);
+        let color = match p.value(bae_vision::VIEW_COLOR) {
+            Some(bae_model::Value::Color(c)) => c.map(|v| v as f32),
+            _ => [1., 0., 1., 0.5],
+        };
+        u.f32s(208, &[mode, f32::from(u8::from(xray)), 0., 0.])
+            .f32s(224, &color);
         dispatch(
             target,
             "resolve",

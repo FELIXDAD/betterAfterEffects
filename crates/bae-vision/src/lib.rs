@@ -15,6 +15,16 @@ pub const FROZEN_TIMING: u32 = 50_004;
 /// for mattes frozen before, which store the confidence in alpha.
 pub const FROZEN_FORMAT: u32 = 50_006;
 pub const FROZEN_RGB: i64 = 2;
+/// Layer panel view of the matte, set on the previewed effect only (never
+/// stored): [`VIEW_BOUNDARY`] or [`VIEW_OVERLAY`]; absent or 0 renders the
+/// matte.
+pub const VIEW: u32 = 50_007;
+pub const VIEW_BOUNDARY: i64 = 1;
+pub const VIEW_OVERLAY: i64 = 2;
+/// Alpha Boundary / Overlay colour and the overlay's opacity (`Color`).
+pub const VIEW_COLOR: u32 = 50_008;
+/// Refine Edge X-ray: the refined region shows its matte in grey (`Bool`).
+pub const XRAY: u32 = 50_009;
 pub const SEGMENT_SHADER: &str = include_str!("segment.wgsl");
 
 /// Consecutive segments preserve pen order and the source time of each seed.

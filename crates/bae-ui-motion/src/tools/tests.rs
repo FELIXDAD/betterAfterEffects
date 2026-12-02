@@ -208,10 +208,11 @@ fn every_tool_is_in_one_group_and_named_in_chinese() {
 #[test]
 fn shortcuts_parse_and_do_not_clash() {
     let b = bindings();
-    // + Esc (Switch to Last 3D View).
+    // + Esc (Switch to Last 3D View) + the Layer panel's Alt+4/5/6 and
+    // Alt+X Object Matte views.
     assert_eq!(
         b.len(),
-        SHORTCUTS.len() + NUDGES.len() + 1 + GIZMOS.len() + FREE_TRANSFORM_PANELS.len()
+        SHORTCUTS.len() + NUDGES.len() + 1 + GIZMOS.len() + FREE_TRANSFORM_PANELS.len() + 4
     );
     // One action per chord in each scope.
     let mut chords: Vec<(String, Option<String>)> = b

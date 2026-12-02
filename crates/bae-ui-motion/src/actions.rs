@@ -1617,6 +1617,18 @@ fn jump_to_key(
     info: &CompInfo,
     next: bool,
 ) {
+    jump_to_key_with(stage, s, info, next, &[]);
+}
+
+/// J / K with more stops (comp times): the Layer panel adds the Object Matte
+/// span's start, end and base frames (AE).
+pub(crate) fn jump_to_key_with(
+    stage: &bae_model::Stage,
+    s: &mut crate::session::Session,
+    info: &CompInfo,
+    next: bool,
+    extra: &[Time],
+) {
     let layers = {
         let t = target_layers(stage, s);
         if t.is_empty() {
@@ -1633,6 +1645,7 @@ fn jump_to_key(
         times.push(timing.in_point);
         times.push(timing.out_point - info.frame_duration());
     }
+    times.extend_from_slice(extra);
     let snapped: Vec<Time> = times.into_iter().map(|t| info.frame_rate.snap(t)).collect();
     let pick = if next {
         snapped.into_iter().filter(|t| *t > now).min()

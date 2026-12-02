@@ -600,6 +600,7 @@ pub fn actions() -> impl Iterator<Item = (&'static str, &'static str)> {
         .chain(crate::viewer::guides::ACTIONS.iter().copied())
         .chain([
             (crate::viewer::display::SHOW_CHANNEL, "Show Channel"),
+            (crate::viewer::display::XRAY, "Toggle Refine Edge X-ray"),
             (crate::viewer::display::FAST_PREVIEWS, "Fast Previews"),
             (crate::viewer::display::TAKE_SNAPSHOT, "Take Snapshot"),
             (crate::viewer::display::SHOW_SNAPSHOT, "Show Snapshot"),
@@ -706,6 +707,18 @@ pub fn bindings() -> Vec<Binding> {
         // fields and open menus keep their Esc (the workbench); the viewer
         // passes it on to a drag or text it is editing.
         .chain([Binding::new("Esc", crate::viewer::view3d::ids::LAST)])
+        // AE's item-viewer views in the Layer panel too (Object Matte):
+        // Toggle Alpha, Alpha Boundary, Alpha Overlay, Refine Edge X-ray.
+        .chain(
+            [("Alt+4", "alpha"), ("Alt+5", "alpha_boundary"), ("Alt+6", "alpha_overlay")].map(
+                |(chord, channel)| {
+                    Binding::new(chord, crate::viewer::display::SHOW_CHANNEL)
+                        .params(serde_json::json!({"channel": channel, "colorize": false}))
+                        .when("layer")
+                },
+            ),
+        )
+        .chain([Binding::new("Alt+X", crate::viewer::display::XRAY).when("layer")])
         .chain(GIZMOS.iter().map(|(id, _, chord, _)| Binding::new(chord, id)))
         // Cmd/Ctrl+T in the Composition and Timeline panels: Free Transform
         // Points with a path selected, else the Type tools (AE; the Layer menu

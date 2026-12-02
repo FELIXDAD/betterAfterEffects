@@ -123,6 +123,8 @@ pub(crate) const SAME_IN_CHINESE: &[&str] = &[
     // AE: 显示/隐藏 Alpha 通道, RGB 直接.
     "Alpha",
     "RGB",
+    // AE: 切换优化边缘 X 射线 (Roto Brush, Refine Edge X-ray).
+    "X 射线",
     // AE: 3D 位置 Gizmo, 三维旋转 Gizmo …
     "Gizmo",
     // AE: 预览（Shift+数字小键盘 0）.
