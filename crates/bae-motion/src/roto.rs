@@ -29,7 +29,7 @@ impl Command for Stroke {
     type Params = Params;
     type Output = PrimPath;
     const ID: &'static str = "roto.stroke";
-    const TITLE: &'static str = "Roto Brush Stroke";
+    const TITLE: &'static str = "Object Matte Stroke Foreground";
     const DESCRIPTION: &'static str = "Mark foreground or background on a source frame.";
     fn run(&self, tx: &mut Transaction<'_>, p: Params) -> Result<PrimPath, CommandError> {
         if !query::is_layer(tx.stage(), &p.layer)
@@ -57,7 +57,7 @@ impl Command for Stroke {
                     return Err(fail("Mark foreground first"));
                 }
                 let def = effect::find_def(&self.0, ROTO)
-                    .ok_or_else(|| fail("Roto Brush is unavailable"))?;
+                    .ok_or_else(|| fail("Object Matte is unavailable"))?;
                 let path = effect::add_instance(tx, &p.layer, &def, None)?;
                 let timing = query::layer_timing(tx.stage(), &p.layer);
                 let a = timing.layer_time(timing.in_point);
@@ -95,6 +95,15 @@ impl Command for Stroke {
             &p.points,
         );
         set(tx, &path, &attr, Value::FloatList(data))?;
+        // AE 26's undo strings (BEE LStr/0795, 0796); a Refine Edge stroke
+        // has none of its own there.
+        tx.set_undo_label(if p.refine {
+            "Refine Edge Stroke"
+        } else if p.background {
+            "Object Matte Stroke Background"
+        } else {
+            "Object Matte Stroke Foreground"
+        });
         Ok(path)
     }
 }
@@ -114,13 +123,14 @@ impl Command for Freeze {
     type Params = FreezeParams;
     type Output = ();
     const ID: &'static str = "roto.freeze";
-    const TITLE: &'static str = "Freeze Roto Brush";
+    // AE 26 names freezing and unfreezing alike (BEE LStr/0927).
+    const TITLE: &'static str = "Object Matte Freeze Change";
     const FILESYSTEM: bool = true;
     const DESCRIPTION: &'static str = "Use a baked matte sequence for the propagation span.";
     fn run(&self, tx: &mut Transaction<'_>, p: FreezeParams) -> Result<(), CommandError> {
         let prim = tx.stage().require_prim(&p.effect)?;
         if prim.value("match_name").and_then(Value::as_str) != Some(ROTO) {
-            return Err(fail("Select a Roto Brush effect"));
+            return Err(fail("Select an Object Matte effect"));
         }
         let layer =
             effect::layer_of_effect(&p.effect).ok_or_else(|| fail("Missing source layer"))?;
@@ -194,8 +204,6 @@ impl Command for Freeze {
             )?;
             set(tx, &p.effect, &attr, Value::PrimRef(footage.clone()))?;
         } else if let Some(old) = old {
-            // Edit > Undo says what this step did.
-            tx.set_undo_label("Unfreeze Roto Brush");
             if tx.stage().prim(&old).is_some_and(|p2| {
                 p2.value("roto:owner").and_then(Value::as_prim_ref) == Some(&p.effect)
             }) {

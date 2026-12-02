@@ -1185,7 +1185,12 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
 /// Chinese (AE's zh_CN dictionary).
 pub(crate) const ZH: &[(&str, &str)] = &[
     ("Refine Edge Canvas", "调整边缘画布"),
-    ("Roto Brush Canvas", "Roto 笔刷画布"),
+    ("Object Matte Canvas", "对象遮罩画布"),
+    // AE 26 (LayerItemButtonBar/Tooltip/FreezeRotoBrush).
+    (
+        "Cache and lock Object Matte propagation",
+        "缓存和锁定对象遮罩传播",
+    ),
     ("Freeze", "冻结"),
     // AE's verb (LayerWindow/WarningBanner/RotoBrushIsFrozen: “请解冻以更新”).
     ("Unfreeze", "解冻"),

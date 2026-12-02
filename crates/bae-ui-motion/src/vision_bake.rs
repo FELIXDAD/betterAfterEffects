@@ -118,7 +118,7 @@ struct JobsInner {
 }
 
 impl Jobs {
-    /// The job for `target` (the Roto Brush effect, the layer to fill); a
+    /// The job for `target` (the Object Matte effect, the layer to fill); a
     /// failure is reported once.
     pub(super) fn status(&self, target: &PrimPath) -> Option<Status> {
         let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -174,7 +174,7 @@ impl Drop for Job {
     }
 }
 impl Job {
-    /// The Roto Brush effect to freeze, the layer to fill.
+    /// The Object Matte effect to freeze, the layer to fill.
     fn target(&self) -> &PrimPath {
         match &self.mode {
             Mode::Freeze(effect) => effect,
@@ -329,7 +329,7 @@ pub(super) fn start(
                                 src.effects
                                     .iter()
                                     .position(|e| &e.path == effect)
-                                    .ok_or("Missing Roto Brush")?,
+                                    .ok_or("Missing Object Matte")?,
                             ),
                             Mode::Fill(..) => None,
                         };

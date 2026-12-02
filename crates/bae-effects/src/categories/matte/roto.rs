@@ -27,7 +27,7 @@ pub(super) fn builtin() -> Builtin {
     rust_builtin(
         (Arc::new(Roto(def)), names),
         "roto-brush",
-        "Roto 笔刷和调整边缘",
+        "对象遮罩",
         &["rotoscope", "前景", "分割"],
     )
 }

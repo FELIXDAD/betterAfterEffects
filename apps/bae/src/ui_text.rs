@@ -113,7 +113,7 @@ pub(crate) const SAME_IN_CHINESE: &[&str] = &[
     "Agent",
     "3D",
     "CPU",
-    // AE's Chinese UI keeps these: RotoBezier, Roto 笔刷工具.
+    // AE's Chinese UI keeps these: RotoBezier.
     "RotoBezier",
     "Roto",
     // AE's 3D view shortcuts: 切换到三维视图 A / B / C.

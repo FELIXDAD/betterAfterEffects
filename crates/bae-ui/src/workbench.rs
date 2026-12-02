@@ -115,7 +115,7 @@ const AE_TOOLS: [(Icon, &str); 18] = [
     (Icon::Brush, "Brush Tool"),
     (Icon::CloneStamp, "Clone Stamp Tool"),
     (Icon::Eraser, "Eraser Tool"),
-    (Icon::RotoBrush, "Roto Brush Tool"),
+    (Icon::RotoBrush, "Object Matte Tool"),
     (Icon::Puppet, "Puppet Position Pin Tool"),
 ];
 

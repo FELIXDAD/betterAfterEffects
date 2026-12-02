@@ -12,7 +12,7 @@ fn roto_brush_layer_strokes_and_undo() {
         serde_json::json!({"id":"layer"}),
     ));
     settle(&mut h);
-    let center = h.root().get_by_label("Roto Brush Canvas").rect().center();
+    let center = h.root().get_by_label("Object Matte Canvas").rect().center();
     drag(
         &mut h,
         center,
@@ -29,7 +29,7 @@ fn roto_brush_layer_strokes_and_undo() {
             _ => None,
         }
     };
-    let fg = read(&h).expect("foreground stroke on a new Roto Brush effect");
+    let fg = read(&h).expect("foreground stroke on a new Object Matte effect");
     drag(
         &mut h,
         center + egui::vec2(0., 22.),
@@ -159,7 +159,7 @@ fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
     h.get_by_label("Unfreeze").click();
     settle(&mut h);
     let (undo, _) = h.state().doc.undo_state();
-    assert_eq!(undo.as_deref(), Some("Unfreeze Roto Brush"));
+    assert_eq!(undo.as_deref(), Some("Object Matte Freeze Change"));
     assert!(!h.state().stage().has_prim(&matte));
     assert!(
         h.state()

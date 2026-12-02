@@ -18,10 +18,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Project Settings", "项目设置"),
     // Titles of bae-motion's commands: Edit > Undo / Redo, History, Keyboard Shortcuts
     // (#136). The command crate stays UI-free; its titles are translated here.
-    ("Roto Brush Stroke", "Roto 笔刷笔触"),
-    ("Freeze Roto Brush", "冻结 Roto 笔刷"),
-    // AE: “请解冻以更新” (LayerWindow/WarningBanner/RotoBrushIsFrozen).
-    ("Unfreeze Roto Brush", "解冻 Roto 笔刷"),
+    // AE 26 (BEE LStr/0795, 0796, 0927).
+    ("Object Matte Stroke Foreground", "对象遮罩描边前景"),
+    ("Object Matte Stroke Background", "对象遮罩描边背景"),
+    ("Refine Edge Stroke", "调整边缘描边"),
+    ("Object Matte Freeze Change", "对象遮罩冻结变化"),
     ("Waveform Audio (WAV)", "波形音频（WAV）"),
     ("Stereo, 48 kHz, 24-bit PCM", "立体声，48 kHz，24 位 PCM"),
     ("Convert Audio to Keyframes", "将音频转换为关键帧"),

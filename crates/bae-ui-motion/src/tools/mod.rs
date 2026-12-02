@@ -204,7 +204,7 @@ impl Tool {
             Brush => "Brush Tool",
             CloneStamp => "Clone Stamp Tool",
             Eraser => "Eraser Tool",
-            RotoBrush => "Roto Brush Tool",
+            RotoBrush => "Object Matte Tool",
             RefineEdge => "Refine Edge Tool",
             PuppetPosition => "Puppet Position Pin Tool",
             PuppetStarch => "Puppet Starch Pin Tool",
@@ -425,7 +425,8 @@ const SHORTCUTS: &[(&str, &str, &str, Shortcut)] = &[
     ),
     (
         ids::ROTO_BRUSH,
-        "Roto Brush and Refine Edge Tools",
+        // AE 26's shortcut name for Alt+W (KB/S/Tools/ToolRotoBrush).
+        "Object Matte",
         "Alt+W",
         Shortcut::Group {
             group: Group::Roto,
@@ -1497,10 +1498,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "画笔、仿制图章和橡皮擦工具",
     ),
     ("Puppet Tools", "人偶工具"),
-    (
-        "Roto Brush and Refine Edge Tools",
-        "Roto 笔刷和调整边缘工具",
-    ),
+    ("Object Matte", "对象遮罩"),
     ("Camera Tools", "摄像机工具"),
     ("Cycle Camera Tools", "循环切换摄像机工具"),
     ("Orbit Camera Tools", "环绕摄像机工具"),

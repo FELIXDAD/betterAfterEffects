@@ -74,7 +74,7 @@ impl Brush {
                 tr(if refine {
                     "Refine Edge Canvas"
                 } else {
-                    "Roto Brush Canvas"
+                    "Object Matte Canvas"
                 }),
             );
         let bg = ui.input(|i| i.modifiers.alt);
@@ -207,6 +207,7 @@ impl Brush {
                 frozen || strokes,
                 egui::Button::new(tr(if frozen { "Unfreeze" } else { "Freeze" })),
             )
+            .on_hover_text(tr("Cache and lock Object Matte propagation"))
             .clicked()
         {
             self.message.clear();

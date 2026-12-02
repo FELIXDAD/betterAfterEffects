@@ -324,7 +324,8 @@ const ZH: &[(&str, &str)] = &[
     ("Brush Tool", "画笔工具"),
     ("Clone Stamp Tool", "仿制图章工具"),
     ("Eraser Tool", "橡皮擦工具"),
-    ("Roto Brush Tool", "Roto 笔刷工具"),
+    // AE 26 (Tool_Palette/LStr/0072).
+    ("Object Matte Tool", "对象遮罩工具"),
     ("Puppet Position Pin Tool", "人偶位置控点工具"),
     ("Minimize", "最小化"),
     ("Zoom", "缩放"),
