@@ -174,6 +174,13 @@ pub enum Icon {
     GpuAccelerated,
     /// The tick of a checked checkbox.
     Checkmark,
+    // The empty Composition panel
+    /// A triangle, a square and a circle: the art of New Composition.
+    Graphic,
+    /// A film strip: the footage of New Composition From Footage.
+    FilmStrip,
+    /// A light bulb: Tip of the Day.
+    Tip,
 }
 
 impl Icon {
@@ -320,6 +327,9 @@ impl Icon {
         Icon::TextIndentIncrease,
         Icon::GpuAccelerated,
         Icon::Checkmark,
+        Icon::Graphic,
+        Icon::FilmStrip,
+        Icon::Tip,
     ];
 }
 

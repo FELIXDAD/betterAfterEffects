@@ -294,7 +294,8 @@ impl Panel for LayerPanel {
             Some(l) if cx.stage.prim(&l).is_some() => {
                 common::related_tab(cx, "Layer", &l, &query::display_name_of(cx.stage, &l))
             }
-            _ => TabInfo::new(tr("Layer")),
+            // AE: "Layer (none)" when empty.
+            _ => TabInfo::new(format!("{} {}", tr("Layer"), tr("(none)"))),
         }
     }
 

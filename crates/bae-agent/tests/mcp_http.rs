@@ -16,13 +16,17 @@ use serde_json::{Value as Json, json};
 
 /// One raw HTTP exchange: (status, headers, body).
 fn exchange(port: u16, request: &str) -> (u16, String, String) {
-    let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    s.write_all(request.as_bytes()).unwrap();
+    try_exchange(port, request).unwrap()
+}
+
+fn try_exchange(port: u16, request: &str) -> std::io::Result<(u16, String, String)> {
+    let mut s = TcpStream::connect(("127.0.0.1", port))?;
+    s.write_all(request.as_bytes())?;
     let mut r = BufReader::new(s);
     let mut head = String::new();
     loop {
         let mut line = String::new();
-        r.read_line(&mut line).unwrap();
+        r.read_line(&mut line)?;
         if line.trim().is_empty() {
             break;
         }
@@ -38,13 +42,23 @@ fn exchange(port: u16, request: &str) -> (u16, String, String) {
         })
         .unwrap_or(0);
     let mut body = vec![0; len];
-    r.read_exact(&mut body).unwrap();
-    (status, head, String::from_utf8(body).unwrap())
+    r.read_exact(&mut body)?;
+    Ok((status, head, String::from_utf8(body).unwrap()))
 }
 
 fn post(port: u16, token: &str, host: &str, extra: &str, body: &Json) -> (u16, String, String) {
+    try_post(port, token, host, extra, body).unwrap()
+}
+
+fn try_post(
+    port: u16,
+    token: &str,
+    host: &str,
+    extra: &str,
+    body: &Json,
+) -> std::io::Result<(u16, String, String)> {
     let body = body.to_string();
-    exchange(
+    try_exchange(
         port,
         &format!(
             "POST /mcp HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -282,11 +296,21 @@ fn connections_are_capped() {
     let idle: Vec<TcpStream> = (0..http::MAX_CONNECTIONS)
         .map(|_| TcpStream::connect(("127.0.0.1", port)).unwrap())
         .collect();
-    assert_eq!(post(port, &token, &host, "", &initialize()).0, 503);
+    // Refused: 503, or (should a system still reset the connection) an error.
+    match try_post(port, &token, &host, "", &initialize()) {
+        Ok((status, ..)) => assert_eq!(status, 503),
+        Err(e) => assert!(
+            matches!(
+                e.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+            ),
+            "{e}"
+        ),
+    }
     drop(idle);
     let served = (0..200).any(|_| {
         std::thread::sleep(std::time::Duration::from_millis(10));
-        post(port, &token, &host, "", &initialize()).0 == 200
+        try_post(port, &token, &host, "", &initialize()).is_ok_and(|r| r.0 == 200)
     });
     assert!(served, "slots are given back");
     endpoint.stop();

@@ -33,9 +33,9 @@ fn keys_unique_and_defaults_valid() {
     let defaults = Preferences::default();
     // 214 controls in R1's data: 205 stored values (label entries hold a color and
     // a name; buttons, notes, the device table and the preview hold none) + 4 hidden
-    // (one is BAE's MCP endpoint switch), Language, GPU preview cache, and the two
-    // conformed-media folder paths.
-    assert_eq!(schema::all().len(), 213);
+    // (one is BAE's MCP endpoint switch), Language, GPU preview cache, the two
+    // conformed-media folder paths, and AE 26.2's Show Tip of the Day.
+    assert_eq!(schema::all().len(), 214);
     for p in schema::all() {
         assert!(seen.insert(p.key), "duplicate key {}", p.key);
         let v = defaults.get(p.key).unwrap();

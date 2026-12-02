@@ -8,7 +8,6 @@ use bae_anim::{EvaluatedComp, Transform};
 use bae_model::{LayerKind, PrimPath, Time, Value};
 use bae_motion::query::{self, CompInfo};
 use bae_ui::Accessible as _;
-use bae_ui::icons::{self, Icon};
 use bae_ui::theme::{self, color};
 use bae_ui::{Invocation, Panel, PanelContext, TabInfo, tr};
 use egui::{Align2, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
@@ -49,6 +48,7 @@ pub(crate) mod puppet_tool;
 mod scene_icons;
 mod select_tool;
 mod shape_tool;
+mod start;
 #[cfg(test)]
 mod tests;
 pub(crate) mod transform;
@@ -918,7 +918,7 @@ impl Panel for CompositionViewer {
             session.lock().open_comp(&p);
         }
         let Some(info) = self.shown_comp(cx.stage, &session) else {
-            empty_viewer(ui, cx, &session);
+            start::ui(ui, cx, &session);
             return;
         };
         // The shell ticks the clock; this keeps the audio mix current.
@@ -1702,13 +1702,9 @@ impl Panel for CompositionViewer {
         let hidden = painter.with_clip_rect(Rect::NOTHING);
         let painter = if opts.layer_controls { painter } else { hidden };
         for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
-            let label = cx
-                .stage
-                .prim(&l.path)
-                .and_then(|v| query::static_value(&v, "label"))
-                .and_then(|v| v.as_f64())
-                .map_or(8, |v| v as usize);
-            let c = self.prefs.handle_color(theme::label_color(label));
+            let c = self
+                .prefs
+                .handle_color(layer_label_color(cx.stage, &l.path));
             if self.prefs.show_precomp_bounds {
                 overlay::precomp_bounds(&painter, l, &view, &outer, false, c);
             }
@@ -1747,15 +1743,7 @@ impl Panel for CompositionViewer {
             let Some(ap) = view.project(a, render::is_3d(l)) else {
                 continue;
             };
-            painter.circle_stroke(ap, 4.0, Stroke::new(1.0, c));
-            painter.line_segment(
-                [ap - vec2(7.0, 0.0), ap + vec2(7.0, 0.0)],
-                Stroke::new(1.0, c),
-            );
-            painter.line_segment(
-                [ap - vec2(0.0, 7.0), ap + vec2(0.0, 7.0)],
-                Stroke::new(1.0, c),
-            );
+            paint_anchor_point(&painter, ap, c);
         }
 
         // View Options' masks and the bar's Toggle Mask and Shape Path Visibility.
@@ -2067,10 +2055,13 @@ impl Panel for CompositionViewer {
             );
         }
 
+        // While something is dragged in from another panel the viewer is not
+        // "hovered" (egui), so drops read the pointer from the context.
+        let dnd_pointer = ui.ctx().pointer_latest_pos();
         // Items dragged from the project panel: their box where they land
         // (centred on the pointer, AE); a drop makes them layers.
         if let Some(item) = resp.dnd_hover_payload::<ItemDrag>()
-            && let Some(p) = pointer
+            && let Some(p) = dnd_pointer
         {
             let items = item.layer_items(cx.stage, &info.path);
             if !items.is_empty() {
@@ -2097,20 +2088,29 @@ impl Panel for CompositionViewer {
             }
         }
         // An effect or preset dragged onto a layer (Effects & Presets): the
-        // layer's box lights up; a drop applies it.
+        // layer is outlined in its label color (AE 26: its box, two lines
+        // from the bottom corners to the middle of the top edge, its anchor
+        // point); a drop applies it.
         if let Some(fx) = resp.dnd_hover_payload::<crate::effects::EffectDrag>()
-            && let Some(p) = pointer
+            && let Some(p) = dnd_pointer
             && let Some(layer) = select_tool::hit_layer(cx.stage, &comp, &view, p)
         {
             crate::drag_feedback::accept(ui.ctx());
-            if let Some(q) = comp
-                .layer(&layer)
-                .and_then(|l| render::bounds_quad(l, &view, &render::Affine::new(DMat4::IDENTITY)))
-            {
-                ui.painter_at(area).add(egui::Shape::closed_line(
-                    q.to_vec(),
-                    Stroke::new(2.0, color::ACCENT),
-                ));
+            if let Some(l) = comp.layer(&layer) {
+                let c = self.prefs.handle_color(layer_label_color(cx.stage, &layer));
+                let painter = ui.painter_at(area);
+                if let Some(q) =
+                    render::bounds_quad(l, &view, &render::Affine::new(DMat4::IDENTITY))
+                {
+                    let stroke = Stroke::new(2.0, c);
+                    painter.add(egui::Shape::closed_line(q.to_vec(), stroke));
+                    let top = q[0] + (q[1] - q[0]) / 2.0;
+                    painter.add(egui::Shape::line(vec![q[3], top, q[2]], stroke));
+                }
+                let a = l.world_matrix.transform_point3(l.transform.anchor_point);
+                if let Some(ap) = view.project(a, render::is_3d(l)) {
+                    paint_anchor_point(&painter, ap, c);
+                }
             }
             if resp
                 .dnd_release_payload::<crate::effects::EffectDrag>()
@@ -2312,23 +2312,28 @@ pub(crate) fn set_resolution(
     }
 }
 
-fn empty_viewer(ui: &mut Ui, cx: &PanelContext<'_>, session: &SharedSession) {
-    ui.add_space((ui.available_height() / 2.0 - 40.0).max(8.0));
-    ui.vertical_centered(|ui| {
-        icons::show(ui, Icon::Composition, 32.0, color::ICON_DIM);
-        ui.add_space(8.0);
-        if common::text_button(ui, tr("New Composition")).clicked() {
-            common::new_comp(cx, session, None);
-        }
-        ui.add_space(6.0);
-        ui.label(
-            egui::RichText::new(tr(
-                "Open a composition from the Project panel, or create one.",
-            ))
-            .color(color::TEXT_DIM)
-            .font(theme::small()),
-        );
-    });
+/// A layer's anchor point as AE draws it on a selected layer: a 4 pt ring
+/// and a cross.
+fn paint_anchor_point(painter: &egui::Painter, ap: Pos2, c: egui::Color32) {
+    painter.circle_stroke(ap, 4.0, Stroke::new(1.0, c));
+    painter.line_segment(
+        [ap - vec2(7.0, 0.0), ap + vec2(7.0, 0.0)],
+        Stroke::new(1.0, c),
+    );
+    painter.line_segment(
+        [ap - vec2(0.0, 7.0), ap + vec2(0.0, 7.0)],
+        Stroke::new(1.0, c),
+    );
+}
+
+/// A layer's label color (Label 8 when it has none).
+fn layer_label_color(stage: &bae_model::Stage, layer: &PrimPath) -> egui::Color32 {
+    let label = stage
+        .prim(layer)
+        .and_then(|v| query::static_value(&v, "label"))
+        .and_then(|v| v.as_f64())
+        .map_or(8, |v| v as usize);
+    theme::label_color(label)
 }
 
 mod zh;
@@ -2338,6 +2343,7 @@ pub(crate) use zh::ZH;
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
     bae_ui::i18n::register(view_options::ZH);
+    bae_ui::i18n::register(start::ZH);
     bae_ui::i18n::register(display::ZH);
     bae_ui::i18n::register(navigator::ZH);
     crate::register_panel(

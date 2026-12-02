@@ -261,6 +261,8 @@ impl Workspace {
                     MEMORY_DETAILS,
                     GPU_INFORMATION,
                     "disk.empty_disk_cache",
+                    "3d.empty_3d_cache",
+                    "startup_repair.empty_all_caches",
                     "choose",
                     "disk.clean_database_and_cache",
                 ]),

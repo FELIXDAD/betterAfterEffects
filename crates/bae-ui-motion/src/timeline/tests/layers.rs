@@ -777,3 +777,51 @@ fn return_renames_and_zoom_to_work_area_fits_it() {
         "{start:?} {span:?}"
     );
 }
+
+/// An effect dragged in from Effects & Presets (its row holds egui's drag)
+/// over a layer's bar or its columns: the layer takes it, its name lit like a
+/// selected one (AE 26); empty Timeline space does not; a release applies it
+/// to that layer.
+#[test]
+fn an_effect_dragged_onto_a_layer_row_is_applied_to_it() {
+    let mut h = H::new();
+    let mut tl = TimelinePanel::default();
+    h.session().lock().graph_editor = false;
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    crate::drag_feedback::install(&h.ctx);
+    let bar = bar_rect(&tl, &h.layer);
+    h.ctx.set_dragged_id(egui::Id::new("effects & presets row"));
+    egui::DragAndDrop::set_payload(
+        &h.ctx,
+        crate::effects::EffectDrag::Effect("ADBE Gaussian Blur 2".into()),
+    );
+    let over = |h: &mut H, tl: &mut TimelinePanel, at: Pos2| {
+        h.frame(tl, vec![Event::PointerMoved(at)], Modifiers::NONE);
+        crate::drag_feedback::accepted(&h.ctx)
+    };
+    assert!(over(&mut h, &mut tl, bar.center()), "its bar");
+    assert!(
+        over(&mut h, &mut tl, pos2(40.0, bar.center().y)),
+        "its switches"
+    );
+    assert!(
+        !over(&mut h, &mut tl, pos2(bar.center().x, bar.bottom() + 200.0)),
+        "below the layers"
+    );
+    over(&mut h, &mut tl, bar.center());
+    let r = h.frame(
+        &mut tl,
+        vec![
+            Event::PointerMoved(bar.center()),
+            button(bar.center(), false, Modifiers::NONE),
+        ],
+        Modifiers::NONE,
+    );
+    let apply = r
+        .invocations
+        .iter()
+        .find(|i| i.id == "effect.apply")
+        .expect("the drop applies it");
+    assert_eq!(apply.params["layers"], json!([h.layer]));
+}

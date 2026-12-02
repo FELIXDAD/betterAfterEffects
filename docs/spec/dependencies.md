@@ -283,7 +283,7 @@ ARCHITECTURE 里提到但还没有 pin 的：`psd`（08）。bae-hub 不用 axum
 
 按 AGENTS.md 和 ARCHITECTURE §11，下列运行时一律不加，也不能通过某个依赖的默认 feature 间接带进来：
 
-- Chromium / WebView（包括 CEF、wry / Tauri 一类封装）
+- 打包的浏览器内核：Chromium、CEF、Electron、Node.js 运行时。CEP 扩展面板例外地用系统自带的 WebView（WKWebView / WebView2），可以经 `wry` 调用，但不能打包内核，见 ARCHITECTURE §11 的 2026-12-02 条。
 - Qt
 - 静态链接的 FFmpeg（FFmpeg 只作为可选的、按需下载的插件）
 - OpenColorIO（`bae-color` 自己实现常用子集）

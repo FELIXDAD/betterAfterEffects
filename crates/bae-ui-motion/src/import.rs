@@ -589,13 +589,31 @@ fn request() -> OpenRequest {
 /// File > Import > File (Cmd/Ctrl+I): one open panel.
 pub(crate) fn import_file(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let folder = import_folder(cx, session);
-    choose_import(cx, &request(), folder);
+    choose_import(cx, &request(), folder, false);
 }
 
+/// The empty Composition panel's New Composition From Footage (AE 26): the
+/// Import File panel, then a composition matching the first file, with the
+/// files as its layers, opens.
+pub(crate) fn new_comp_from_footage(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    let before = query::comps(cx.stage);
+    if choose_import(cx, &request(), None, true) {
+        session.lock().expect(crate::session::Pending::NewComps {
+            before,
+            queue: false,
+        });
+        cx.open_panel("timeline");
+        cx.open_panel("composition");
+    }
+}
+
+/// The open panel, then the chosen files come in; `create_comp` makes a
+/// composition of them whatever the panel's Create Composition says.
 fn choose_import(
     cx: &mut PanelContext<'_>,
     request: &OpenRequest,
     folder: Option<PrimPath>,
+    create_comp: bool,
 ) -> bool {
     let Some(picker) = cx.resources.get::<SharedFilePicker>() else {
         return false;
@@ -616,7 +634,7 @@ fn choose_import(
         } else {
             SequenceMode::Sequence
         },
-        selection.create_comp,
+        create_comp || selection.create_comp,
         selection.photoshop_kind,
     );
     true
@@ -867,7 +885,7 @@ pub(crate) fn import_multiple(cx: &mut PanelContext<'_>, session: &SharedSession
     request.title = tr("Import Multiple Files").to_owned();
     // A guard against a picker that never cancels (a script).
     for _ in 0..1000 {
-        if !choose_import(cx, &request, folder.clone()) {
+        if !choose_import(cx, &request, folder.clone(), false) {
             break;
         }
     }

@@ -1268,14 +1268,8 @@ impl TimelinePanel {
             comp_tabs(ui, tabs, stage, &session);
         }
 
+        // Without a composition AE 26 leaves the panel blank.
         let Some(info) = common::active_comp(stage, &session) else {
-            let rest = Rect::from_min_max(pos2(full.left(), tabs.bottom()), full.max);
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rest));
-            common::empty_hint(
-                &mut child,
-                tr("No composition"),
-                tr("Open a composition from the Project panel, or create one."),
-            );
             return;
         };
         session.lock().update_preview(cx, &info);

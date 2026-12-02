@@ -48,14 +48,24 @@ pub fn extrude(outlines: &Outlines, depth: f64, bevel: Option<Bevel>) -> Option<
     })
 }
 
+type Kept = std::sync::Mutex<Vec<(u64, Arc<Model>)>>;
+
+fn solids() -> &'static Kept {
+    static CACHE: std::sync::OnceLock<Kept> = std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// Empties the shared solids (Edit > Purge > All 3D Cache); returns how many
+/// there were.
+pub(super) fn purge() -> usize {
+    std::mem::take(&mut *solids().lock().unwrap()).len()
+}
+
 /// Shared extruded solids, by the content they come from (text animates;
 /// the newest few are kept).
 pub fn cached(key: u64, make: impl FnOnce() -> Option<Model>) -> Option<Arc<Model>> {
-    use std::sync::{Mutex, OnceLock};
     const KEPT: usize = 32;
-    type Kept = Mutex<Vec<(u64, Arc<Model>)>>;
-    static CACHE: OnceLock<Kept> = OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
+    let cache = solids();
     if let Some(hit) = cache
         .lock()
         .unwrap()
