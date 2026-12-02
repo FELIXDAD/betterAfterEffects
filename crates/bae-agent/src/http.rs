@@ -9,7 +9,10 @@
 //!
 //! Security: it listens on loopback only, every request needs the per-launch
 //! bearer token, and `Host` / `Origin` must name the loopback address (DNS
-//! rebinding: a web page must not reach it through a hostile domain).
+//! rebinding: a web page must not reach it through a hostile domain). At most
+//! [`MAX_CONNECTIONS`] connections are served at once (more get 503), and a
+//! connection that has not sent an authorized request waits only
+//! [`FIRST_REQUEST`] for each read.
 //!
 //! [`relay`] is the other end for clients that only start stdio servers
 //! (`bae mcp --attach`).
@@ -18,7 +21,7 @@ use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -33,6 +36,10 @@ const MAX_HEADERS: usize = 64 * 1024;
 const MAX_BODY: usize = 16 * 1024 * 1024;
 /// An idle keep-alive connection is closed after this long.
 const IDLE: Duration = Duration::from_secs(600);
+/// Read timeout until a connection sends an authorized request.
+pub const FIRST_REQUEST: Duration = Duration::from_secs(10);
+/// Connections served at once; more are answered 503 and closed.
+pub const MAX_CONNECTIONS: usize = 16;
 /// Sessions nobody used for this long are dropped.
 const SESSION_TTL: Duration = Duration::from_secs(6 * 3600);
 
@@ -67,6 +74,16 @@ struct Shared {
     make: Box<dyn Fn() -> BaeMcpServer + Send + Sync>,
     sessions: Mutex<HashMap<String, Session>>,
     stop: AtomicBool,
+    connections: AtomicUsize,
+}
+
+/// Counts a connection while it is served.
+struct Counted<'a>(&'a AtomicUsize);
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// A running endpoint; dropping it does not stop it (see [`Endpoint::stop`]).
@@ -98,6 +115,7 @@ impl Endpoint {
             make: Box::new(make),
             sessions: Mutex::new(HashMap::new()),
             stop: AtomicBool::new(false),
+            connections: AtomicUsize::new(0),
         });
         let accept = shared.clone();
         std::thread::Builder::new()
@@ -107,15 +125,27 @@ impl Endpoint {
                     if accept.stop.load(Ordering::Relaxed) {
                         break;
                     }
-                    let Ok(stream) = stream else { continue };
+                    let Ok(mut stream) = stream else { continue };
+                    if accept.connections.fetch_add(1, Ordering::Relaxed) >= MAX_CONNECTIONS {
+                        accept.connections.fetch_sub(1, Ordering::Relaxed);
+                        let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+                        let busy = Response::text(503, "too many connections to BAE");
+                        let _ = write_response(&mut stream, &busy, true);
+                        let _ = stream.shutdown(Shutdown::Both);
+                        continue;
+                    }
                     let shared = accept.clone();
-                    let _ = std::thread::Builder::new()
+                    let spawned = std::thread::Builder::new()
                         .name("mcp-http-conn".into())
                         .spawn(move || {
+                            let _count = Counted(&shared.connections);
                             if let Err(e) = serve_connection(&shared, stream) {
                                 tracing::debug!("MCP connection: {e}");
                             }
                         });
+                    if spawned.is_err() {
+                        accept.connections.fetch_sub(1, Ordering::Relaxed);
+                    }
                 }
             })?;
         tracing::info!("MCP endpoint on http://127.0.0.1:{}{PATH}", shared.port);
@@ -216,13 +246,15 @@ fn reason(status: u16) -> &'static str {
         404 => "Not Found",
         405 => "Method Not Allowed",
         413 => "Payload Too Large",
+        503 => "Service Unavailable",
         _ => "Error",
     }
 }
 
 fn serve_connection(shared: &Shared, stream: TcpStream) -> io::Result<()> {
-    stream.set_read_timeout(Some(IDLE))?;
+    stream.set_read_timeout(Some(FIRST_REQUEST))?;
     stream.set_nodelay(true)?;
+    let mut trusted = false;
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut writer = stream;
     loop {
@@ -241,6 +273,11 @@ fn serve_connection(shared: &Shared, stream: TcpStream) -> io::Result<()> {
         let close = request
             .header("connection")
             .is_some_and(|c| c.eq_ignore_ascii_case("close"));
+        if !trusted && authorized(shared, &request) {
+            // A client with the token may keep its connection open while idle.
+            trusted = true;
+            writer.set_read_timeout(Some(IDLE))?;
+        }
         let response = handle(shared, &request);
         write_response(&mut writer, &response, close)?;
         if close {
@@ -371,6 +408,16 @@ fn same(a: &str, b: &str) -> bool {
             == 0
 }
 
+/// The request carries the endpoint's bearer token.
+fn authorized(shared: &Shared, req: &Request) -> bool {
+    req.header("authorization")
+        .and_then(|a| {
+            a.strip_prefix("Bearer ")
+                .or_else(|| a.strip_prefix("bearer "))
+        })
+        .is_some_and(|t| same(t.trim(), &shared.token))
+}
+
 fn handle(shared: &Shared, req: &Request) -> Response {
     if !req.header("host").is_some_and(|h| loopback(h, shared.port)) {
         return Response::text(403, "Host must be the loopback address");
@@ -382,11 +429,7 @@ fn handle(shared: &Shared, req: &Request) -> Response {
     {
         return Response::text(403, "cross-origin requests are not allowed");
     }
-    let token = req.header("authorization").and_then(|a| {
-        a.strip_prefix("Bearer ")
-            .or_else(|| a.strip_prefix("bearer "))
-    });
-    if !token.is_some_and(|t| same(t.trim(), &shared.token)) {
+    if !authorized(shared, req) {
         let mut r = Response::text(
             401,
             "missing or wrong bearer token (see the BAE endpoint file)",

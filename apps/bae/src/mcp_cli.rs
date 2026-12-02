@@ -146,8 +146,11 @@ impl AppModule for McpCliModule {
                 .iter()
                 .map(|e| e.item().clone())
                 .collect();
+            // Real frames for render_frame (a headless GPU made on first use).
+            let frames = Arc::new(crate::agent_render::GpuFrames::headless(ctx.app, &project));
             let workspace = Workspace::with_commands(project, module_commands);
             let server = BaeMcpServer::new(workspace.shared(), options)
+                .with_renderer(frames)
                 .with_audit_log(Arc::new(audit))
                 // Autosave failures in the app's words (issue #111).
                 .with_save_error_text(Arc::new(|path, error| {

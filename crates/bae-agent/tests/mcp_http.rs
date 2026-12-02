@@ -6,8 +6,11 @@ use std::net::TcpStream;
 use std::sync::Arc;
 
 use bae_agent::http::{self, Endpoint};
-use bae_agent::{BaeMcpServer, Host, HostError, Job, McpOptions, Permission, UserSide, Workspace};
-use bae_model::{AuthorId, PrimPath, Project};
+use bae_agent::{
+    BaeMcpServer, FrameRenderer, FrameRequest, Host, HostError, Job, McpOptions, Permission,
+    RenderError, RgbaImage, UserSide, Workspace,
+};
+use bae_model::{AuthorId, PrimPath, Project, Stage};
 use parking_lot::Mutex;
 use serde_json::{Value as Json, json};
 
@@ -219,6 +222,8 @@ fn agents_act_as_the_user_in_the_app() {
         ..McpOptions::default()
     };
     let server = BaeMcpServer::with_host(host.clone(), options);
+    // The instructions say there is no proposal layer here.
+    assert!(server.instructions().contains("In the BAE app"));
     let r = server.call("prim_create", json!({"path": "/c", "prim_type": "Comp"}));
     assert!(!r.is_error, "{}", r.joined_text());
     {
@@ -261,4 +266,61 @@ fn agents_act_as_the_user_in_the_app() {
             .stage
             .has_prim(&PrimPath::new("/mine").unwrap())
     );
+}
+
+#[test]
+fn connections_are_capped() {
+    let workspace = Workspace::new(Project::new()).shared();
+    let token = http::new_token();
+    let endpoint = Endpoint::start(0, token.clone(), move || {
+        BaeMcpServer::new(workspace.clone(), McpOptions::default())
+    })
+    .unwrap();
+    let port = endpoint.port();
+    let host = format!("127.0.0.1:{port}");
+    // Connections that send nothing hold their slots (until FIRST_REQUEST).
+    let idle: Vec<TcpStream> = (0..http::MAX_CONNECTIONS)
+        .map(|_| TcpStream::connect(("127.0.0.1", port)).unwrap())
+        .collect();
+    assert_eq!(post(port, &token, &host, "", &initialize()).0, 503);
+    drop(idle);
+    let served = (0..200).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        post(port, &token, &host, "", &initialize()).0 == 200
+    });
+    assert!(served, "slots are given back");
+    endpoint.stop();
+}
+
+/// Draws only when the workspace is not locked: off-thread renders happen
+/// after the host job, not inside it.
+struct OutsideTheHost(Arc<Mutex<Workspace>>);
+
+impl FrameRenderer for OutsideTheHost {
+    fn render(&self, _stage: &Stage, req: &FrameRequest) -> Result<RgbaImage, RenderError> {
+        if self.0.try_lock().is_none() {
+            return Err(RenderError::Failed("rendered inside the host job".into()));
+        }
+        Ok(RgbaImage::new(req.width, req.height, [10, 20, 30, 255]))
+    }
+
+    fn off_thread(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn frames_are_drawn_after_the_host_job() {
+    let workspace = Workspace::new(Project::new()).shared();
+    let server = BaeMcpServer::new(workspace.clone(), McpOptions::default())
+        .with_renderer(Arc::new(OutsideTheHost(workspace.clone())));
+    let r = server.call("prim_create", json!({"path": "/c", "prim_type": "Comp"}));
+    assert!(!r.is_error, "{}", r.joined_text());
+    let r = server.call("render_frame", json!({"comp": "/c", "frame": 0}));
+    assert!(!r.is_error, "{}", r.joined_text());
+    let r = server.call(
+        "render_contact_sheet",
+        json!({"comp": "/c", "frames": [0, 1]}),
+    );
+    assert!(!r.is_error, "{}", r.joined_text());
 }

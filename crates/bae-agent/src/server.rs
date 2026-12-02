@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use bae_model::{Change, PrimPath, StageEvent, SublayerId, Time};
+use bae_model::{Change, PrimPath, Stage, StageEvent, SublayerId, Time};
 use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
 use serde_json::{Value as Json, json};
@@ -14,7 +14,9 @@ use crate::describe::{
     self, AgentContext, DescribeContext, DescribeParams, FindParams, PrimGetParams,
 };
 use crate::identity::{AgentIdentity, Permission};
-use crate::render::{self, FrameRenderer, FrameRequest, PlaceholderRenderer, RgbaImage};
+use crate::render::{
+    self, FrameRenderer, FrameRequest, PlaceholderRenderer, RenderError, RgbaImage,
+};
 use crate::session::{AgentError, AgentSession, Step};
 use crate::tools::{self, ToolEntry, ToolKind};
 use crate::workspace::{Host, SharedWorkspace, WorkspaceMut};
@@ -52,6 +54,10 @@ impl std::str::FromStr for InstructionsLang {
 }
 
 /// The built-in `instructions` text: the guide's rules plus server notes.
+/// Appended in the desktop app, where agents act as the user (no proposal layer).
+const APP_NOTE_EN: &str = "\n\nIn the BAE app\n- You edit the project open in BAE as the user: your changes go to the user's current edit target and onto the user's undo stack, labelled \"<you>: <command>\" in History and Edit > Undo. There is no proposal sublayer here, so rule 2 does not apply and sublayer_diff does not show your work (check with render_frame and prim_get).\n- The user sees each change at once and may keep working meanwhile. history_undo undoes only your own last step; when the user's step is on top, ask them.\n- Nothing is saved for you: the user saves the project.\n";
+const APP_NOTE_ZH: &str = "\n\n在 BAE 应用里\n- 你以用户身份修改 BAE 里打开的工程：修改写入用户当前的编辑目标和用户的撤销栈，历史面板和 编辑 > 撤消 里显示为 \"<你>: 命令名\"。这里没有提案子层，所以第 2 条不适用，sublayer_diff 也看不到你的修改（用 render_frame 和 prim_get 检查）。\n- 用户实时看到每个修改，也可能同时在操作。history_undo 只撤销你自己的最后一步；最上面是用户的步骤时，请让用户处理。\n- 不会替你保存：工程由用户保存。\n";
+
 pub fn instructions(lang: InstructionsLang) -> String {
     match lang {
         InstructionsLang::En => format!("{}{SERVER_NOTE_EN}", GUIDE_INSTRUCTIONS_EN.trim_end()),
@@ -203,7 +209,13 @@ impl ToolResult {
 enum Reply {
     Text(String),
     Json(Json),
-    Image { png: Vec<u8>, meta: Json },
+    Image {
+        png: Vec<u8>,
+        meta: Json,
+    },
+    /// Work to finish after the host job, on the calling thread (rendering from
+    /// a stage snapshot: the app's UI thread does not wait for the GPU).
+    Later(Box<dyn FnOnce() -> Result<Reply, AgentError> + Send>),
 }
 
 struct Done {
@@ -363,10 +375,17 @@ impl BaeMcpServer {
 
     /// The `instructions` text sent on `initialize`.
     pub fn instructions(&self) -> String {
-        self.options
-            .instructions
-            .clone()
-            .unwrap_or_else(|| instructions(self.options.lang))
+        if let Some(text) = &self.options.instructions {
+            return text.clone();
+        }
+        let mut text = instructions(self.options.lang);
+        if self.options.as_user && self.options.permission == Permission::AnyLayer {
+            text.push_str(match self.options.lang {
+                InstructionsLang::En => APP_NOTE_EN,
+                InstructionsLang::Zh => APP_NOTE_ZH,
+            });
+        }
+        text
     }
 
     /// Handle one tool call (transport independent). Every call is audited.
@@ -395,6 +414,13 @@ impl BaeMcpServer {
                 (tool, result)
             })
             .unwrap_or_else(|e| (None, Err(e)));
+        let result = result.and_then(|done| match done.reply {
+            Reply::Later(finish) => finish().map(|reply| Done {
+                reply,
+                event: done.event,
+            }),
+            _ => Ok(done),
+        });
 
         let (author, agent) = {
             let s = self.session.lock();
@@ -458,6 +484,7 @@ impl BaeMcpServer {
                     structured: None,
                     is_error: false,
                 },
+                Reply::Later(_) => unreachable!("finished above"),
             },
             Err(e) => ToolResult::error(e.to_string()),
         }
@@ -806,13 +833,6 @@ impl BaeMcpServer {
             height: h,
             frame_count: settings.frame_count(),
         };
-        let img = self
-            .renderer
-            .render(stage, &req)
-            .map_err(|e| AgentError::Invalid(e.to_string()))?;
-        let png = img
-            .to_png()
-            .map_err(|e| AgentError::Invalid(e.to_string()))?;
         let meta = self.render_meta(
             &p.comp,
             json!({
@@ -823,7 +843,32 @@ impl BaeMcpServer {
                 "comp_frames": settings.frame_count(),
             }),
         );
-        Ok(Reply::Image { png, meta })
+        let renderer = self.renderer.clone();
+        self.draw(stage, move |stage| {
+            let png = renderer
+                .render(stage, &req)
+                .and_then(|img| img.to_png())
+                .map_err(|e| AgentError::Invalid(e.to_string()))?;
+            Ok(Reply::Image { png, meta })
+        })
+    }
+
+    /// Run `finish` on the stage now, or (renderers that draw on another
+    /// thread) on a snapshot of it after the host job.
+    fn draw(
+        &self,
+        stage: &Stage,
+        finish: impl FnOnce(&Stage) -> Result<Reply, AgentError> + Send + 'static,
+    ) -> Result<Reply, AgentError> {
+        if !self.renderer.off_thread() {
+            return finish(stage);
+        }
+        let read = stage.snapshot_reader();
+        Ok(Reply::Later(Box::new(move || {
+            let stage =
+                read().map_err(|e| AgentError::Invalid(format!("cannot read the project: {e}")))?;
+            finish(&stage)
+        })))
     }
 
     fn render_contact_sheet(
@@ -857,27 +902,18 @@ impl BaeMcpServer {
         let thumb_w = p.thumb_width.unwrap_or(320).clamp(32, 1024);
         let scale = (f64::from(thumb_w) / f64::from(settings.width)).min(1.0);
         let (w, h) = fit(settings.width, settings.height, scale, 1024);
-        let mut tiles: Vec<(i64, RgbaImage)> = Vec::with_capacity(frames.len());
-        for &frame in &frames {
-            let req = FrameRequest {
+        let requests: Vec<FrameRequest> = frames
+            .iter()
+            .map(|&frame| FrameRequest {
                 comp: p.comp.clone(),
                 frame,
                 time: settings.frame_rate.frame_to_time(frame),
                 width: w,
                 height: h,
                 frame_count: settings.frame_count(),
-            };
-            let img = self
-                .renderer
-                .render(stage, &req)
-                .map_err(|e| AgentError::Invalid(e.to_string()))?;
-            tiles.push((frame, img));
-        }
+            })
+            .collect();
         let columns = p.columns.unwrap_or(4);
-        let sheet = render::contact_sheet(&tiles, columns);
-        let png = sheet
-            .to_png()
-            .map_err(|e| AgentError::Invalid(e.to_string()))?;
         let meta = self.render_meta(
             &p.comp,
             json!({
@@ -889,7 +925,18 @@ impl BaeMcpServer {
                 "seconds_per_frame": Time::from_flicks(settings.frame_rate.frame_duration().flicks()).as_seconds(),
             }),
         );
-        Ok(Reply::Image { png, meta })
+        let renderer = self.renderer.clone();
+        self.draw(stage, move |stage| {
+            let tiles = requests
+                .iter()
+                .map(|req| Ok((req.frame, renderer.render(stage, req)?)))
+                .collect::<Result<Vec<(i64, RgbaImage)>, RenderError>>()
+                .map_err(|e| AgentError::Invalid(e.to_string()))?;
+            let png = render::contact_sheet(&tiles, columns)
+                .to_png()
+                .map_err(|e| AgentError::Invalid(e.to_string()))?;
+            Ok(Reply::Image { png, meta })
+        })
     }
 }
 

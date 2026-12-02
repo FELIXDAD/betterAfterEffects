@@ -619,6 +619,9 @@ impl Shell {
             })
         };
         self.app.insert_resource(gpu.clone());
+        if let Some(frames) = self.app.resource::<Arc<crate::agent_render::GpuFrames>>() {
+            frames.set_gpu(gpu.clone());
+        }
         // The UI thread never waits for the warm-up (see `warm_up`).
         bae_render::set_interactive_thread(true);
         {
@@ -638,6 +641,9 @@ impl Shell {
                 .resource::<Arc<bae_ui_motion::disk_frames::DiskFrames>>()
             {
                 tasks.push(disk.clone());
+            }
+            if let Some(frames) = self.app.resource::<Arc<crate::agent_render::GpuFrames>>() {
+                tasks.push(frames.clone());
             }
             // Frames drawn without something still warming up are incomplete
             // (not remembered by the viewers): repaint when work finishes.
@@ -883,6 +889,13 @@ impl Shell {
         else {
             return;
         };
+        // Frames for agents: the compositor, its GPU given by the warm-up.
+        let frames = Arc::new(crate::agent_render::GpuFrames::for_app(
+            &self.app,
+            self.prefs.clone(),
+        ));
+        service.set_renderer(frames.clone());
+        self.app.insert_resource(frames);
         let proxy = std::sync::Mutex::new(self.proxy.clone());
         service.set_wake(move || {
             let proxy = proxy

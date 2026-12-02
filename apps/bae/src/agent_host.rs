@@ -17,7 +17,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bae_agent::http::{self, Endpoint};
 use bae_agent::{
-    AuditLog, BaeMcpServer, Host, HostError, InstructionsLang, Job, McpOptions, Permission,
+    AuditLog, BaeMcpServer, FrameRenderer, Host, HostError, InstructionsLang, Job, McpOptions,
+    Permission,
 };
 use serde::{Deserialize, Serialize};
 
@@ -86,6 +87,8 @@ impl Mailbox {
 pub struct AgentService {
     audit: Arc<AuditLog>,
     mailbox: Arc<Mailbox>,
+    /// Draws `render_frame` images (the compositor; a placeholder without one).
+    renderer: Mutex<Option<Arc<dyn FrameRenderer>>>,
     state: Mutex<State>,
 }
 
@@ -103,6 +106,7 @@ impl AgentService {
         AgentService {
             audit,
             mailbox: Arc::new(Mailbox::new()),
+            renderer: Mutex::new(None),
             state: Mutex::new(State::default()),
         }
     }
@@ -110,6 +114,11 @@ impl AgentService {
     /// How a posted call wakes the UI thread.
     pub fn set_wake(&self, wake: impl Fn() + Send + Sync + 'static) {
         *lock(&self.mailbox.wake) = Some(Arc::new(wake));
+    }
+
+    /// What draws frames for agents connecting from now on.
+    pub fn set_renderer(&self, renderer: Arc<dyn FrameRenderer>) {
+        *lock(&self.renderer) = Some(renderer);
     }
 
     pub fn mailbox(&self) -> &Arc<Mailbox> {
@@ -130,8 +139,14 @@ impl AgentService {
         }
         let mailbox = self.mailbox.clone();
         let audit = self.audit.clone();
+        let renderer = lock(&self.renderer).clone();
         let started = Endpoint::start(0, http::new_token(), move || {
-            BaeMcpServer::with_host(mailbox.clone(), app_options()).with_audit_log(audit.clone())
+            let server = BaeMcpServer::with_host(mailbox.clone(), app_options())
+                .with_audit_log(audit.clone());
+            match &renderer {
+                Some(renderer) => server.with_renderer(renderer.clone()),
+                None => server,
+            }
         });
         match started {
             Ok(endpoint) => {
