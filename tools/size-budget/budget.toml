@@ -18,8 +18,9 @@
 # 2026-11-23 用户再放宽：Windows 50 MiB（用户原话：“可以进一步放宽，放进 50M 先，但是也不代表
 # 你们可以浪费体积”）。macOS 的可执行文件一直约是 Windows 的 0.75 倍（MSVC 的 unwind 表更大；
 # 0.0.1：23.31 / 31.07 MiB），按这个比例给 38 MiB，免得 macOS 先卡住；仍在 macOS 应用包 40 MiB 以内。
-# 这是上限，不是目标：单个 PR 增加超过 0.3 MiB 要写理由和去掉了哪些浪费；panic = "abort" 和
-# cargo bloat 清理仍在队列里。详见 docs/ARCHITECTURE.md 第 11 节、docs/spec/dependencies.md 第 9 节。
+# 这是上限，不是目标：单个 PR 增加超过 0.3 MiB 要写理由和去掉了哪些浪费。2026-12-02 已改成
+# panic = "abort"（Windows 约 52.5 → 35.5 MiB，macOS 约 37.1 → 30.4 MiB）；cargo bloat 清理仍在队列里。
+# 详见 docs/ARCHITECTURE.md 第 11 节、docs/spec/dependencies.md 第 9 节。
 # 检查方：cargo xtask size
 [app]
 description = "bae executable (release, stripped)"

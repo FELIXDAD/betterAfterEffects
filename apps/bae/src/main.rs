@@ -17,6 +17,7 @@ mod acceptance;
 mod agent_feed;
 mod autosave;
 mod document;
+mod emergency;
 mod file_error;
 mod files;
 mod headless;

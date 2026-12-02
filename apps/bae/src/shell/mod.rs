@@ -416,7 +416,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: bae_prefs::PrefsStore) -
         menu_lang: bae_ui::i18n::lang(),
         menu_registry_generation: 0,
         autosave: crate::autosave::AutoSave::default(),
+        emergency: None,
     };
+    if global.smoke_test.is_none() {
+        shell.emergency = Some(crate::emergency::Emergency::install(
+            crate::headless::recovery_dir(&shell.app),
+        ));
+    }
     if let Err(error) = event_loop.run_app(&mut shell) {
         tracing::error!("event loop error: {error}");
         return ExitCode::FAILURE;
@@ -470,6 +476,8 @@ struct Shell {
     prefs: Arc<bae_prefs::PrefsStore>,
     prefs_generation: u64,
     autosave: crate::autosave::AutoSave,
+    /// The crash recovery copy of the open project (not for smoke tests).
+    emergency: Option<crate::emergency::Emergency>,
     app: App,
     proxy: EventLoopProxy<UserEvent>,
     smoke: Option<SmokeTest>,
@@ -1898,6 +1906,9 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.save_window_state();
         }
         let autosave_at = self.run_autosave();
+        if let Some(emergency) = self.emergency.as_mut() {
+            emergency.track(&self.document, &self.prefs.current());
+        }
         // Every project change goes through the dispatch above.
         self.sync_window_title();
         if let Some(smoke) = &self.smoke {

@@ -410,6 +410,16 @@ impl Document {
         Ok(())
     }
 
+    /// What the panic hook needs to write a recovery copy of the project
+    /// ([`crate::emergency`]): no export now, only the document handles and
+    /// versions, so it can be taken after every change.
+    pub fn crash_snapshot(&self) -> CrashSnapshot {
+        CrashSnapshot {
+            read: self.project.stage.snapshot_reader(),
+            manifest: self.project.manifest.clone(),
+        }
+    }
+
     /// Auto-save: a copy of the project's own files, written next to the
     /// previous one and then swapped in. Files embedded in a `.baez` stay in
     /// the package (AE's auto-save never copies footage): extracting them into
@@ -547,6 +557,29 @@ impl Document {
         if let Some(log) = self.history.clone() {
             self.project.stage.subscribe(move |event| log.record(event));
         }
+    }
+}
+
+/// The project as of a [`Document::crash_snapshot`], to be written on any
+/// thread.
+pub struct CrashSnapshot {
+    read: Box<dyn FnOnce() -> bae_model::Result<Stage> + Send>,
+    manifest: bae_model::ProjectManifest,
+}
+
+impl CrashSnapshot {
+    /// Writes the project to `target` (a `.bae` folder; one already there is
+    /// replaced).
+    pub fn save(self, target: &Path) -> anyhow::Result<()> {
+        let context = || target.display().to_string();
+        let mut project = Project::from_stage((self.read)()?);
+        project.manifest = self.manifest;
+        if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+            fs::create_dir_all(dir).with_context(context)?;
+        }
+        let _ = fs::remove_dir_all(target);
+        project.save_as(target).with_context(context)?;
+        Ok(())
     }
 }
 

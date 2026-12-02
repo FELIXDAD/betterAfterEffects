@@ -270,6 +270,7 @@ Stage ──► bae-anim 在时间 t 求值 ──► EvaluatedComp（这一帧�
 - **单个 PR 让可执行文件增加超过 0.3 MiB 时**（任一平台，以 CI 的体积报告为准，和目标分支比），PR 描述里要写明为什么需要这么多，以及已经做过哪些去浪费的措施（去掉重复依赖和没用到的 feature、冷路径 crate 用 `opt-level = "s"`、数据压缩后嵌入、用系统已有的库代替新依赖等）。
 - **2026-11-21 的临时放宽（30 → 32 MB）**：体积清理（#89）、改用系统字体（#149）都已做完，这一轮的 PR 也都用了冷路径 `opt-level = "s"`、压缩嵌入数据、不加依赖。剩下的增长来自真实的新功能：AE 一致性 P0（首选项、工具、图表编辑器、菜单、对话框、蒙版）和效果库接入，预计合完约 30.3–31 MB。当时计划只在 M1 和 0.0.1 期间有效，0.0.1 之后做 `panic = "abort"` 回到 30 MB 以下；这个计划已被下面 2026-11-23 的决定取代。
 - **2026-11-23 的放宽（Windows 32 → 50 MB，macOS 32 → 38 MB）**：用户原话：“可以进一步放宽，放进 50M 先，但是也不代表你们可以浪费体积”。macOS 的可执行文件一直约是 Windows 的 0.75 倍（MSVC 的 unwind 表更大；0.0.1：macOS 23.31 MB，Windows 31.07 MB），按这个比例给 38 MB，免得 macOS 先于 Windows 卡住，同时仍在 macOS 应用包 40 MB 以内。这是上限，不是目标，不浪费的规矩照旧：单个 PR 增加超过 0.3 MiB 要写明理由和去掉了哪些浪费（上一条）；PR 照常报 `cargo xtask size` 的结果；`panic = "abort"`（Windows 约 -7.1 MB，macOS 约 -3.2 MB，前提见 `docs/spec/dependencies.md` 第 9 节）和按 `cargo bloat` 清理大块仍在 0.0.1 之后的队列里，做完后按实测重新评估预算。
+- **2026-12-02 做完 `panic = "abort"`**（加上 bae-interop-ae、bae-package、bae-sync 改用 `opt-level = "s"`）：Windows `bae.exe` 约 52.5 → 35.5 MiB（本机 cargo-xwin 前后对比，期间 dev 还合进了新功能；CI 用 MSVC 链接，通常再小约 1.3 MiB），macOS 约 37.1 → 30.4 MiB。panic hook 在进程结束前先写崩溃报告，再把打开的工程另存一份恢复副本（`apps/bae/src/emergency.rs`，放在自动保存文件夹，名为“<工程名> crash recovery.bae”）；处理外部数据的线程启动、网络长度等改成返回错误；原生插件仍是单独的二进制，用自己的 `panic = "unwind"`。CI 用 `BAE_DEBUG_PANIC` 在两个平台的 release 程序上各验证一次。预算上限（Windows 50 MB、macOS 38 MB）不变。
 
 ### 性能基准（由 `render/compositor` 建立，CI 记录趋势）
 

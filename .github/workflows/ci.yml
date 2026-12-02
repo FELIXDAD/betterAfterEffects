@@ -165,6 +165,42 @@ jobs:
           if command -v cygpath >/dev/null 2>&1; then bin="$(cygpath -u "$bin")"; fi
           "$bin" --headless --smoke-test 30
 
+      - name: Crash report and recovery copy (release, panic = abort)
+        if: ${{ !inputs.packages_only }}
+        # BAE_DEBUG_PANIC makes the release binary panic once a project is open
+        # (headless, no GPU). The panic hook must write the crash report (message,
+        # backtrace) and a recovery copy of the project before the process aborts,
+        # and the copy must open again: first a UI-thread panic on a new project,
+        # then a worker-thread panic with that copy open.
+        timeout-minutes: 5
+        run: |
+          bin="$(jq -r .binary size-report.json)"
+          tmp="$RUNNER_TEMP"
+          # D:/a/_temp style on Windows: both bash and bae.exe read it.
+          if command -v cygpath >/dev/null 2>&1; then bin="$(cygpath -u "$bin")"; tmp="$(cygpath -m "$tmp")"; fi
+          export BAE_HOME="$tmp/bae-crash-home"
+          rm -rf "$BAE_HOME"
+          # Explicit && chains: `set -e` does not reach into $(...) (bash 3.2 on macOS).
+          crash() { # <mode> [project]; prints the copy named in the newest report
+            local code=0 report
+            BAE_DEBUG_PANIC="$1" "$bin" --headless "${@:2}" >&2 || code=$?
+            [ "$code" -ne 0 ] || { echo "no crash with BAE_DEBUG_PANIC=$1" >&2; return 1; }
+            report="$(ls -t "$BAE_HOME"/logs/crashes/crash-*.txt | head -1)" &&
+              cat "$report" >&2 &&
+              grep -q "BAE_DEBUG_PANIC=$1: a deliberate panic" "$report" &&
+              grep -q '^backtrace:' "$report" &&
+              sed -n 's/^  ok    project: //p' "$report" | tr -d '\r' | grep .
+          }
+          opens() {
+            "$bin" export-json --prim /comps/Crash_Check -o "$tmp/copy.json" "$1" &&
+              grep -q Crash_Check "$tmp/copy.json"
+          }
+          copy="$(crash ui)"
+          opens "$copy"
+          again="$(crash thread "$copy")"
+          case "$again" in *"BAE Auto-Save"*"crash recovery.bae") ;; *) echo "copy at $again" >&2; exit 1 ;; esac
+          opens "$again"
+
       - name: Package
         id: package
         run: |

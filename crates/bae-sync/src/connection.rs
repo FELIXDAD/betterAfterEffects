@@ -599,7 +599,8 @@ impl Worker {
                 };
                 let tick = self.io_tick.unwrap_or(FOLDER_TICK);
                 Ok(Link {
-                    transport: ThreadedTransport::spawn(dir, tick, wake),
+                    transport: ThreadedTransport::try_spawn(dir, tick, wake)
+                        .map_err(SyncError::io(path))?,
                     access,
                     _releasing: Releasing::new(target, &self.client),
                 })
@@ -621,7 +622,8 @@ impl Worker {
                 }
                 let tick = self.io_tick.unwrap_or(HUB_TICK);
                 Ok(Link {
-                    transport: ThreadedTransport::spawn(hub, tick, wake),
+                    transport: ThreadedTransport::try_spawn(hub, tick, wake)
+                        .map_err(SyncError::io(std::path::Path::new(url)))?,
                     access,
                     _releasing: Releasing(None),
                 })

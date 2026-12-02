@@ -2,17 +2,20 @@
 //!
 //! [`install`] replaces the panic hook. On a panic (any thread) it:
 //!
-//! 1. writes a crash report (version, OS, thread, message, location, backtrace,
+//! 1. logs the panic and flushes the session log,
+//! 2. writes a crash report (version, OS, thread, message, location, backtrace,
 //!    context such as the GPU name, log file path) to the crash report directory,
-//! 2. logs the panic and flushes the session log,
 //! 3. runs every registered emergency-save callback (at most once per
-//!    [`EMERGENCY_SAVE_INTERVAL`]), most recently registered first,
+//!    [`EMERGENCY_SAVE_INTERVAL`]), most recently registered first, and adds
+//!    their outcomes to the report — written first, so a save that brings the
+//!    process down still leaves the report,
 //! 4. records the report path so the next launch can tell the user
 //!    ([`take_previous_crash`]),
 //! 5. chains to the previous hook (which prints the usual message to stderr).
 //!
-//! Release builds use `panic = "unwind"`, so the hook always runs before the
-//! process exits.
+//! The hook always runs before the process ends: release builds use
+//! `panic = "abort"`, which calls the hook first and then aborts (debug builds
+//! and tests unwind).
 //!
 //! # Emergency-save callbacks
 //!
@@ -246,25 +249,40 @@ fn handle_panic(info: &PanicHookInfo<'_>) {
         None => (None, Vec::new(), Vec::new()),
     };
 
-    let outcomes = run_saves(saves);
     crate::logging::flush();
 
-    let Some(config) = config else { return };
-    let report = format_report(&ReportInput {
-        version: &config.version,
-        thread: &thread_name,
-        message: &message,
-        location: &location,
-        context: &context,
-        outcomes: &outcomes,
-        log_file: crate::logging::current_log_file(),
-        backtrace: std::backtrace::Backtrace::force_capture().to_string(),
-    });
-    if let Some(path) = write_report(&config, &report) {
-        eprintln!("BAE crashed. Crash report: {}", path.display());
-        if let Some(mut state) = try_state() {
-            state.last_report = Some(path);
-        }
+    let Some(config) = config else {
+        run_saves(saves);
+        crate::logging::flush();
+        return;
+    };
+    let backtrace = std::backtrace::Backtrace::force_capture().to_string();
+    let log_file = crate::logging::current_log_file();
+    let report = |outcomes: &[EmergencyOutcome], saves_running: usize| {
+        format_report(&ReportInput {
+            version: &config.version,
+            thread: &thread_name,
+            message: &message,
+            location: &location,
+            context: &context,
+            outcomes,
+            saves_running,
+            log_file: log_file.clone(),
+            backtrace: backtrace.clone(),
+        })
+    };
+    // The report goes to disk before the saves run: with `panic = "abort"` a
+    // save that panics (or hangs past the OS's patience) ends the process.
+    let path = write_report(&config, &report(&[], saves.len()));
+    let outcomes = run_saves(saves);
+    crate::logging::flush();
+    let Some(path) = path else { return };
+    if !outcomes.is_empty() {
+        let _ = std::fs::write(&path, report(&outcomes, 0));
+    }
+    eprintln!("BAE crashed. Crash report: {}", path.display());
+    if let Some(mut state) = try_state() {
+        state.last_report = Some(path);
     }
 }
 
@@ -275,6 +293,9 @@ struct ReportInput<'a> {
     location: &'a str,
     context: &'a [(String, String)],
     outcomes: &'a [EmergencyOutcome],
+    /// Saves still running when the report is written (shown until the
+    /// report is rewritten with their outcomes).
+    saves_running: usize,
     log_file: Option<PathBuf>,
     backtrace: String,
 }
@@ -314,6 +335,12 @@ fn format_report(input: &ReportInput<'_>) -> String {
             }
         }
         out.push('\n');
+    } else if input.saves_running > 0 {
+        let _ = writeln!(
+            out,
+            "emergency saves: {} did not finish (the process ended first)\n",
+            input.saves_running
+        );
     }
     let _ = writeln!(out, "backtrace:\n{}", input.backtrace);
     out

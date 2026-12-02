@@ -250,16 +250,20 @@ debug = "line-tables-only"
 opt-level = 2
 debug = false
 
-# Release: maximum performance and minimum size. `panic = "unwind"` is deliberate:
-# the panic hook (bae-platform) and winit need unwinding so crash recovery can
-# save the project before the process exits.
+# Release: maximum performance and minimum size. `panic = "abort"` (Windows
+# -16 MiB of landing pads and unwind tables, macOS about -7 MiB): the panic hook
+# (bae-platform) still runs first, writes the crash report and the project's
+# recovery copy (apps/bae `emergency`), then the process ends. Code that reads
+# outside data returns errors instead of panicking; native plugins are
+# separate binaries built with `panic = "unwind"`, so their own isolation
+# stays. Tests always unwind.
 [profile.release]
 opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = true
 debug = false
-panic = "unwind"
+panic = "abort"
 incremental = false
 
 # Cold-path dependencies are optimized for size (ARCHITECTURE §11): CLI, MCP/async
@@ -284,6 +288,15 @@ opt-level = "s"
 opt-level = "s"
 # Preferences: schema, validation and storage, read once per change.
 [profile.release.package.bae-prefs]
+opt-level = "s"
+# AE project/JSX import and export, packaging, sync: file and network I/O
+# bound, never per frame. (bae-plugin stays at 3: it converts native effects'
+# pixels every frame.)
+[profile.release.package.bae-interop-ae]
+opt-level = "s"
+[profile.release.package.bae-package]
+opt-level = "s"
+[profile.release.package.bae-sync]
 opt-level = "s"
 [profile.release.package.rmcp]
 opt-level = "s"
