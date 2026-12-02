@@ -86,7 +86,7 @@ pub(crate) fn install(app: &mut bae_app::AppBuilder, desktop: Desktop) {
     app.insert_resource(reqs.clone());
     let menus = Menus {
         items: app.registry::<MenuItemSpec>(),
-        handlers: app.registry::<dyn ActionHandler>(),
+        handlers: Arc::downgrade(&app.registry::<dyn ActionHandler>()),
         infos: app.registry::<ActionInfo>(),
         panels: app.registry::<PanelKind>(),
     };
@@ -107,14 +107,19 @@ struct Actions {
 /// the user could click.
 struct Menus {
     items: Arc<Registry<MenuItemSpec>>,
-    handlers: Arc<Registry<dyn ActionHandler>>,
+    /// Weak: this handler is in that registry (a strong one would keep the
+    /// app's handlers, the script desktop and the session alive for ever).
+    handlers: std::sync::Weak<Registry<dyn ActionHandler>>,
     infos: Arc<Registry<ActionInfo>>,
     panels: Arc<Registry<PanelKind>>,
 }
 impl Menus {
     fn enabled(&self, cx: &PanelContext<'_>, item: &crate::catalog::Item, params: &Value) -> bool {
+        let Some(handlers) = self.handlers.upgrade() else {
+            return false;
+        };
         let actions = bae_ui::menu::handled_actions(
-            &self.handlers.snapshot(),
+            &handlers.snapshot(),
             &self.infos.snapshot(),
             &self.panels.snapshot(),
         );
