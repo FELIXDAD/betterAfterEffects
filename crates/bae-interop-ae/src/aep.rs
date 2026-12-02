@@ -14,11 +14,13 @@
 //! paragraph styles and runs, box text, keys; Path and More Options;
 //! animators with their range, wiggly and expression selectors), shape
 //! layer contents (groups, paths, rectangles, ellipses, stars, fills,
-//! strokes, gradients, operators), masks
+//! strokes, gradients, operators), markers, time remapping, camera, light,
+//! audio and material options, masks
 //! (paths, modes, settings, feather,
 //! opacity, expansion, keys), and effects (instances, names, switches,
 //! parameter values and keyframes, layer parameters, expressions). What is
-//! not read yet (markers, gradient colors, custom effect data…)
+//! not read yet (gradient colors, custom effect data, essential
+//! properties…)
 //! is listed in the report, never guessed.
 
 use std::collections::HashMap;
@@ -97,15 +99,19 @@ const TRANSFORM: &[&str] = &[
     "ADBE Point of Interest",
 ];
 
-/// Groups of a layer that are not read yet, by matchName, for the report.
-const NOT_READ: &[&str] = &[
+/// Layer property groups read the way the export script names them (only
+/// what differs from AE's defaults is in the file).
+const OPTION_GROUPS: &[&str] = &[
     "ADBE Camera Options Group",
     "ADBE Light Options Group",
-    "ADBE Marker",
-    "ADBE Time Remapping",
+    "ADBE Audio Group",
+    "ADBE Material Options Group",
+    "ADBE Extrsn Options Group",
+    "ADBE Plane Options Group",
+    "ADBE Layer Styles",
 ];
 
-/// The report's words for a group in [`NOT_READ`] (translated by the UI).
+/// The report's words for what is not read yet (translated by the UI).
 const NOT_READ_YET: &str =
     "not read from .aep files yet: export the project with the BAE script to bring it over";
 
@@ -703,6 +709,19 @@ impl<'a> Reader<'a> {
                 &mut report,
             ));
         }
+        // Comp markers: on the comp's marker layer (`SecL`).
+        if let Some(secl) = chunk.children.iter().find(|c| c.is_list(b"SecL")) {
+            let info = LayerInfo::read(secl, self);
+            if let Some(mrst) = secl
+                .list_child(b"tdgp")
+                .and_then(|root| root.group_item("ADBE Marker"))
+            {
+                let markers = read_markers(mrst, &clock, &info, &path, &mut report);
+                if !markers.is_empty() {
+                    t.children.push(container("markers", markers));
+                }
+            }
+        }
         self.report = report;
         if !layers.is_empty() {
             t.children.push(container("layers", layers));
@@ -752,6 +771,13 @@ impl<'a> Reader<'a> {
         set(s, "out_point", time(to_comp(info.out_point)));
         set(s, "stretch", Value::Float(info.stretch));
         let av = !matches!(info.kind, "camera" | "light");
+        // Time Remapping is kept (hidden) on every layer; shown when it is on.
+        let remap_on = list
+            .list_child(b"tdgp")
+            .and_then(|root| root.group_item("ADBE Time Remapping"))
+            .and_then(|c| c.child(b"tdsb"))
+            .and_then(|sb| Fields(sb.data).u32(0))
+            .is_some_and(|f| f & 2 == 0);
         for (attr, on) in [
             ("enabled", info.flags.enabled),
             ("audio_enabled", info.flags.audio),
@@ -763,6 +789,7 @@ impl<'a> Reader<'a> {
             ("adjustment_layer", info.flags.adjustment),
             ("collapse_transformation", info.flags.collapse),
             ("motion_blur", info.flags.motion_blur),
+            ("time_remap_enabled", remap_on),
             ("ae:effectsActive", info.flags.effects),
         ] {
             // Cameras and lights have only the video, solo, shy and lock switches.
@@ -804,23 +831,38 @@ impl<'a> Reader<'a> {
         }
 
         // Properties.
-        let mut props = Props::default();
-        if let Some(root) = list.list_child(b"tdgp") {
-            walk_group(root, &mut Vec::new(), &mut props);
-        }
-        for mn in NOT_READ {
-            if props.groups.iter().any(|g| g == mn) {
-                let used = match *mn {
-                    "ADBE Time Remapping" => {
-                        props.values.contains_key("ADBE Time Remapping")
-                            && props.keyed.iter().any(|k| k == "ADBE Time Remapping")
-                    }
-                    "ADBE Marker" => props.keyed.iter().any(|k| k == "ADBE Marker"),
-                    _ => true,
-                };
-                if used {
-                    unsupported(report, layer_path, Some(mn), NOT_READ_YET);
+        let mut props = list
+            .list_child(b"tdgp")
+            .map(transform_props)
+            .unwrap_or_default();
+        let cx = PropContext {
+            clock: &clock,
+            layer: info,
+            path: layer_path,
+        };
+        let mut markers = Vec::new();
+        for (mn, c) in list.list_child(b"tdgp").map(items).unwrap_or_default() {
+            match mn.as_str() {
+                // Read below.
+                "ADBE Transform Group"
+                | "ADBE Effect Parade"
+                | "ADBE Mask Parade"
+                | "ADBE Root Vectors Group"
+                | "ADBE Text Properties" => {}
+                "ADBE Marker" if c.is_list(b"mrst") => {
+                    markers = read_markers(c, &clock, info, layer_path, report);
                 }
+                "ADBE Time Remapping" if c.is_list(b"tdbs") => {
+                    if remap_on && let Some(a) = cx.plain(&mn, c, report) {
+                        s.attrs.insert(names::encode_names(&[&mn]), a);
+                    }
+                }
+                _ if OPTION_GROUPS.contains(&mn.as_str()) && c.is_list(b"tdgp") => {
+                    cx.group(c, &[&mn], s, report);
+                }
+                // Anything else, when it holds a value.
+                _ if !holds_values(c) => {}
+                _ => unsupported(report, layer_path, Some(&mn), NOT_READ_YET),
             }
         }
         let separated = props.separated;
@@ -876,16 +918,14 @@ impl<'a> Reader<'a> {
             );
         }
         let mut children = Vec::new();
+        if !markers.is_empty() {
+            children.push(container("markers", markers));
+        }
         // Shape layers: their contents.
         if let Some(root) = list
             .list_child(b"tdgp")
             .and_then(|root| root.group_item("ADBE Root Vectors Group"))
         {
-            let cx = PropContext {
-                clock: &clock,
-                layer: info,
-                path: layer_path,
-            };
             let contents = shape_contents(root, &cx, report);
             if !contents.is_empty() {
                 children.push(container("contents", contents));
@@ -954,12 +994,28 @@ fn items<'c>(group: &'c Chunk<'c>) -> Vec<(String, &'c Chunk<'c>)> {
             let mn = Fields(c.data).cstr(0, c.data.len());
             current = (mn != "ADBE Group End").then_some(mn);
         } else if c.list.is_some()
+            // The Essential Properties header comes before their group.
+            && !c.is_list(b"OvG2")
             && let Some(mn) = current.take()
         {
             out.push((mn, c));
         }
     }
     out
+}
+
+/// Whether a property or group holds a value: keys, an expression, or a
+/// stored number (placeholders keep 4 empty bytes).
+fn holds_values(c: &Chunk<'_>) -> bool {
+    if c.is_list(b"tdbs") {
+        let raw = raw_prop(c);
+        return raw.expression.is_some()
+            || raw
+                .keys
+                .is_some_and(|(h, _)| Fields(h).u32(8).unwrap_or(0) > 0)
+            || raw.cdat.is_some_and(|d| d.len() >= 8);
+    }
+    items(c).iter().any(|(_, k)| holds_values(k))
 }
 
 /// A group's name (`tdsn`), unless it is AE's default ("-_0_/-").
@@ -1185,6 +1241,89 @@ fn source_text(
         );
     }
     Some(spec)
+}
+
+// ---------------------------------------------------------------- markers
+
+/// Markers (`mrst`): key times in the `tdbs`, per marker an `Nmrd` with a
+/// header (`NmHd`: flags, parameter count, duration, label) and its strings
+/// (comment, chapter, URL, frame target, cue point name, then parameter
+/// names and values).
+fn read_markers(
+    mrst: &Chunk<'_>,
+    clock: &Clock,
+    layer: &LayerInfo,
+    path: &str,
+    report: &mut Vec<ReportItem>,
+) -> Vec<PrimTree> {
+    let keys = mrst.list_child(b"tdbs").and_then(|t| raw_prop(t).keys);
+    let count = keys.map_or(0, |(h, _)| Fields(h).u32(8).unwrap_or(0) as usize);
+    let size = keys.map_or(0, |(h, _)| Fields(h).u32(16).unwrap_or(0) as usize);
+    let records: Vec<&Chunk<'_>> = mrst
+        .list_child(b"mrky")
+        .map(|m| m.children.iter().filter(|c| c.is_list(b"Nmrd")).collect())
+        .unwrap_or_default();
+    let data = keys.map_or(&[][..], |(_, d)| d);
+    if count == 0 {
+        return Vec::new();
+    }
+    if size < 4 || data.len() < size * count || records.len() < count {
+        unsupported(report, path, Some("ADBE Marker"), NOT_READ_YET);
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (k, record) in records.iter().take(count).enumerate() {
+        let ticks = Fields(&data[k * size..]).i32(0).unwrap_or(0);
+        let head = Fields(record.child(b"NmHd").map_or(&[][..], |h| h.data));
+        let strings: Vec<String> = record
+            .children
+            .iter()
+            .filter(|c| c.is(b"Utf8"))
+            .map(|c| String::from_utf8_lossy(c.data).into_owned())
+            .collect();
+        let mut spec = PrimSpec::def(PrimType::MARKER);
+        let s = &mut spec;
+        set(s, "time", Value::Time(key_time(ticks, false, clock, layer)));
+        set(s, "duration", time(head.ratio(8, 12).unwrap_or(0.0)));
+        for (attr, text) in [
+            "comment",
+            "chapter",
+            "url",
+            "frame_target",
+            "cue_point_name",
+        ]
+        .iter()
+        .zip(&strings)
+        {
+            if !text.is_empty() {
+                set(s, attr, Value::String(text.clone()));
+            }
+        }
+        // Flags: 1 a navigation (not event) cue point, 2 a protected region.
+        let flags = head.u8(3).unwrap_or(0);
+        if flags & 1 == 0 {
+            set(s, "ae:eventCuePoint", Value::Bool(true));
+        }
+        if flags & 2 != 0 {
+            set(s, "protected_region", Value::Bool(true));
+        }
+        if let Some(label) = head.u8(16).filter(|l| *l != 0) {
+            set(s, "label", Value::Int(i64::from(label)));
+        }
+        let params = head.u32(4).unwrap_or(0) as usize;
+        for pair in strings.get(5..).unwrap_or(&[]).chunks(2).take(params) {
+            if let [key, value] = pair {
+                let attr = format!("ae:param:{}", names::encode_segment(key));
+                set(s, &attr, Value::String(value.clone()));
+            }
+        }
+        out.push(PrimTree {
+            name: format!("marker_{}", k + 1),
+            spec,
+            children: Vec::new(),
+        });
+    }
+    out
 }
 
 // ---------------------------------------------------------------- shapes
@@ -1952,13 +2091,6 @@ impl LayerInfo {
 struct Props<'a> {
     /// Transform properties by matchName.
     transform: HashMap<String, RawProp<'a>>,
-    /// Named groups present (matchNames).
-    groups: Vec<String>,
-    /// Indexed groups with something in them.
-    non_empty: Vec<String>,
-    /// Properties with keyframes (matchNames).
-    keyed: Vec<String>,
-    values: HashMap<String, ()>,
     /// Position's dimensions are separated.
     separated: bool,
 }
@@ -1973,62 +2105,26 @@ struct RawProp<'a> {
     expression: Option<String>,
 }
 
-fn walk_group<'a>(group: &'a Chunk<'a>, path: &mut Vec<String>, props: &mut Props<'a>) {
-    let mut current: Option<String> = None;
-    for c in &group.children {
-        if c.is(b"tdmn") {
-            let mn = Fields(c.data).cstr(0, c.data.len());
-            current = (mn != "ADBE Group End").then_some(mn);
+/// The layer's Transform properties (from its root property group).
+fn transform_props<'a>(root: &'a Chunk<'a>) -> Props<'a> {
+    let mut props = Props::default();
+    let Some(group) = root.group_item("ADBE Transform Group") else {
+        return props;
+    };
+    for (mn, c) in items(group) {
+        if !(c.is_list(b"tdbs") || c.is_list(b"otst")) {
             continue;
         }
-        let Some(mn) = current.clone() else {
-            continue;
-        };
-        if c.is_list(b"tdgp") {
-            if path.is_empty() {
-                props.groups.push(mn.clone());
-            }
-            let has_items = c
-                .children
-                .iter()
-                .any(|k| k.is(b"tdmn") && Fields(k.data).cstr(0, k.data.len()) != "ADBE Group End");
-            if has_items {
-                props.non_empty.push(mn.clone());
-            }
-            path.push(mn);
-            walk_group(c, path, props);
-            path.pop();
-            current = None;
-        } else if c.is_list(b"tdbs") || c.is_list(b"otst") {
-            let raw = raw_prop(c);
-            if path.is_empty() {
-                props.groups.push(mn.clone());
-            }
-            if raw
-                .keys
-                .is_some_and(|(h, _)| Fields(h).u32(8).unwrap_or(0) > 0)
-            {
-                props.keyed.push(mn.clone());
-            }
-            props.values.insert(mn.clone(), ());
-            if path.len() == 1 && path[0] == "ADBE Transform Group" {
-                if mn == "ADBE Position"
-                    && let Some(sb) = c
-                        .child(b"tdsb")
-                        .or_else(|| c.list_child(b"tdbs").and_then(|t| t.child(b"tdsb")))
-                {
-                    props.separated = Fields(sb.data).u32(0).unwrap_or(0) & 0x800 != 0;
-                }
-                props.transform.insert(mn, raw);
-            }
-            current = None;
-        } else if c.is_list(b"mrst") || c.is_list(b"LIST") {
-            // Markers and other lists: noted by name only.
-            if path.is_empty() {
-                props.groups.push(mn.clone());
-            }
+        if mn == "ADBE Position"
+            && let Some(sb) = c
+                .child(b"tdsb")
+                .or_else(|| c.list_child(b"tdbs").and_then(|t| t.child(b"tdsb")))
+        {
+            props.separated = Fields(sb.data).u32(0).unwrap_or(0) & 0x800 != 0;
         }
+        props.transform.insert(mn, raw_prop(c));
     }
+    props
 }
 
 fn raw_prop<'a>(c: &'a Chunk<'a>) -> RawProp<'a> {

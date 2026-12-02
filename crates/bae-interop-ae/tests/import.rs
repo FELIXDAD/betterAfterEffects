@@ -471,6 +471,22 @@ fn aep_shape_layers_import_with_their_contents() {
 }
 
 #[test]
+fn aep_markers_and_time_remapping_import() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t9");
+    let layer = "/t9_aep/Main/layers/remapped";
+    assert_eq!(r.keys(layer, "time_remap").len(), 4, "{report:#?}");
+    assert_eq!(
+        r.value(&format!("{layer}/markers/marker_1"), "comment"),
+        Some(Value::String("Hit".into()))
+    );
+    assert_eq!(
+        r.value("/t9_aep/Main/markers/marker_1", "comment"),
+        Some(Value::String("Intro".into()))
+    );
+}
+
+#[test]
 fn aep_files_import_directly() {
     let mut r = Run::new();
     let report = import_aep(&mut r, "t1");
@@ -482,13 +498,8 @@ fn aep_files_import_directly() {
     );
     assert_eq!(report.comps.len(), 3, "{report:#?}");
     assert!(report.counts.keyframes >= 10, "{report:#?}");
-    // Camera options are listed as not read, not guessed.
-    assert!(
-        report
-            .of(EntryKind::Export)
-            .any(|e| e.what == "ADBE Camera Options Group"),
-        "{report:#?}"
-    );
+    // Everything in T1 is read from the file.
+    assert_eq!(report.of(EntryKind::Export).count(), 0, "{report:#?}");
     // The title's text came in as BAE's Source Text.
     let Some(Value::TextDocument(title)) =
         r.value("/t1_aep/Top_Folder/Main_Comp/layers/Title", "text:source")

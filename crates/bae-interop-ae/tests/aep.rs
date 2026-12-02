@@ -215,6 +215,11 @@ fn compare_list(
     for (ea, eb) in fa.iter().zip(fb) {
         let at = format!("{place} ▸ {}", name(ea));
         for (attr, a) in &ea.spec.attrs {
+            // Cue point parameters: the export script cannot read them back
+            // (markers_keep_their_cue_point_parameters checks them).
+            if attr.starts_with("ae:param:") {
+                continue;
+            }
             compare_attr(errors, &at, attr, a, eb.spec.attrs.get(attr));
         }
         compare_list(errors, &at, "selectors", ea, eb);
@@ -271,6 +276,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
         ] {
             check(&mut errors, &name(c), attr, value(c, attr), value(tc, attr));
         }
+        compare_list(&mut errors, &name(c), "markers", c, tc);
         let (ls, ts) = (children(c, "layers"), children(tc, "layers"));
         if ls.len() != ts.len() {
             errors.push(format!(
@@ -305,7 +311,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
             }
             // Masks, effects, text animators and their selectors, in order:
             // every attribute the reader writes.
-            for list in ["masks", "effects", "animators", "contents"] {
+            for list in ["markers", "masks", "effects", "animators", "contents"] {
                 compare_list(&mut errors, &place, list, l, t);
             }
         }
@@ -316,7 +322,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
 #[test]
 fn aep_files_read_like_ae_exports_them() {
     let mut all = Vec::new();
-    for name in ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"] {
+    for name in ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"] {
         let (read, truth) = load(name);
         all.extend(
             compare(&read, &truth)
@@ -328,18 +334,13 @@ fn aep_files_read_like_ae_exports_them() {
 }
 
 #[test]
-fn aep_files_import_and_report_what_is_not_read() {
+fn aep_files_keep_footage_and_solids() {
     let (read, _) = load("t1");
-    // Camera and light options are in the project: listed, not guessed.
-    let not_read: Vec<_> = read
-        .report
-        .unsupported
-        .iter()
-        .filter_map(|r| r.match_name.as_deref())
-        .collect();
+    // Everything in T1 is read: nothing is listed as not read.
     assert!(
-        not_read.contains(&"ADBE Camera Options Group"),
-        "{not_read:?}"
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
     );
     // Footage keeps its file; solids their color.
     let assets = root(&read, "assets");
@@ -592,4 +593,34 @@ fn shape_contents_are_read() {
         Some(&Value::Enum("repeater".into()))
     );
     assert_eq!(value(&groups[2], "enabled"), Some(&Value::Bool(false)));
+}
+
+#[test]
+fn markers_keep_their_cue_point_parameters() {
+    let (read, _) = load("t9");
+    assert!(
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
+    );
+    let comp = root(&read, "comps")
+        .iter()
+        .find(|c| name(c) == "Main")
+        .unwrap();
+    assert_eq!(children(comp, "markers").len(), 3);
+    let layer = children(comp, "layers")
+        .iter()
+        .find(|l| l.name == "remapped")
+        .unwrap();
+    let marker = &children(layer, "markers")[2];
+    // build_t9.jsx: setParameters({speed: "fast", n: "2"}).
+    assert_eq!(
+        value(marker, "ae:param:speed"),
+        Some(&Value::String("fast".into()))
+    );
+    assert_eq!(
+        value(marker, "ae:param:n"),
+        Some(&Value::String("2".into()))
+    );
+    assert_eq!(value(layer, "time_remap_enabled"), Some(&Value::Bool(true)));
 }
