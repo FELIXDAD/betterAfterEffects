@@ -399,6 +399,9 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             children: vec![prop(stage, layer, "audio:levels", false)],
         });
     }
+    // A data layer (JSON, CSV, TSV, mgJSON footage): its values (AE: after
+    // Audio).
+    out.extend(data_node(stage, layer));
     out.push(Node::Group {
         id: format!("{layer}#transform"),
         label: tr("Transform").to_owned(),
@@ -1057,6 +1060,48 @@ pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<
             }
         })
         .collect()
+}
+
+/// A data layer's Data group: Number of Rows (CSV / TSV), then Outline with
+/// the file's values as AE names them (`bae_model::data`).
+pub(crate) fn data_node(stage: &Stage, layer: &PrimPath) -> Option<Node> {
+    use bae_model::data::{NodeKind, OutlineNode};
+    let (_, data) = bae_motion::data::layer_data(stage, layer)?;
+    fn walk(layer: &PrimPath, nodes: &[OutlineNode]) -> Vec<Node> {
+        nodes
+            .iter()
+            .map(|n| match &n.kind {
+                NodeKind::Group(children) => Node::Group {
+                    id: format!("{layer}#{}", bae_motion::data::stream_attr(&n.path)),
+                    label: n.name.clone(),
+                    children: walk(layer, children),
+                },
+                _ => Node::Prop {
+                    path: layer.clone(),
+                    attr: bae_motion::data::stream_attr(&n.path),
+                    label: n.name.clone(),
+                },
+            })
+            .collect()
+    }
+    let mut children = Vec::new();
+    if data.rows().is_some() {
+        children.push(Node::Prop {
+            path: layer.clone(),
+            attr: bae_motion::data::ROWS.into(),
+            label: tr("Number of Rows").into(),
+        });
+    }
+    children.push(Node::Group {
+        id: format!("{layer}#data/outline"),
+        label: "Outline".into(),
+        children: walk(layer, &data.outline()),
+    });
+    Some(Node::Group {
+        id: format!("{layer}#data"),
+        label: tr("Data").into(),
+        children,
+    })
 }
 
 /// A pre-comp layer's Essential Properties: one row per property its comp

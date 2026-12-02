@@ -81,6 +81,8 @@ const ATTRS: &[&str] = &[
     "psd:layer_name",
     crate::text_convert::PSD_TEXT,
     crate::text_convert::PSD_TEXT_ORIGIN,
+    bae_model::data::SOURCE,
+    bae_model::data::FORMAT,
     "kind",
     "width",
     "height",

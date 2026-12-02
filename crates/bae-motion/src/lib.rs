@@ -54,6 +54,7 @@
 //! | `layer.convert_to_editable_text` | Layer > Create > Convert to Editable Text (Photoshop type) |
 //! | `layer.create_shapes_from_vector` | Layer > Create > Create Shapes from Vector Layer (Illustrator / PDF footage) |
 //! | `mask.auto_trace` | Layer > Auto-trace (masks from outlines the UI traced) |
+//! | `data.create_keyframes` | Animation > Keyframe Assistant > Create Keyframes from Data |
 //! | `effect.apply` | Effect menu; double-click or drag in Effects & Presets |
 //! | `effect.remove`, `effect.remove_all` | Delete with effects selected; Effect > Remove All |
 //! | `effect.reorder` | dragging effects in Effect Controls or the timeline |
@@ -83,6 +84,7 @@ pub mod cleanup;
 pub mod comp;
 pub mod comp_from_items;
 pub mod content;
+pub mod data;
 pub mod dimensions;
 pub mod effect;
 pub mod essential;
@@ -293,6 +295,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(text_convert::ConvertToEditableText),
         r.register(vector_outlines::CreateShapesFromVectorLayer),
         r.register(auto_trace::AutoTrace),
+        r.register(data::CreateKeyframesFromData),
         r.register(SetTimeRemap),
         r.register(TimeStretch),
         r.register(TimeReverse),

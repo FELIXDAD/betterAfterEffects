@@ -1036,7 +1036,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             choice(
                 "kind",
                 "footage",
-                &["footage", "solid", "placeholder", "sequence", "model", "vector"],
+                &["footage", "solid", "placeholder", "sequence", "model", "vector", "data"],
             ),
             string("file:relative"),
             string("file:original"),

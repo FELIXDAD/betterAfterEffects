@@ -3302,13 +3302,13 @@ Conventions used in this file (apply to every item unless an item says otherwise
   ```
   JSON: sourceData = JSON.parse(sourceText)   // AE 15.1+ uses a strict JSON parser (functions/comments rejected at import)
         e.g. footage("sample.json").sourceData[0].Color ; eval(footage("sample.json").sourceText) also works
-  CSV/TSV: dataValue([row, column])           // help: "Rows and columns are zero-indexed", footage("sample.tsv").dataValue([15,1]) = row 16, column 2
-        UNVERIFIED: whether index 0 is the header row and the argument order ([row, col] in the help text vs
-        [column, row] reported by users); values are Numbers when numeric, else Strings
+  CSV/TSV: dataValue([column, row])           // checked in AE 26.2.1 (aectl, 2026-12-02): [0,0] = first column of the
+        first row after the header; numeric cells are Numbers (typeof "number"), others Strings
   MGJSON: dataValue(path) where path indexes the dataOutline hierarchy, e.g. [0] first child, [1, 0] first child of the second group
         dynamic stream: value at the current time (sample interpolation UNVERIFIED: nearest previous sample)
   ```
   - Adding a data footage item to a comp creates a layer whose only group is "Data" (数据), with one property per data stream, each carrying an auto-generated expression that reads the file (see project-comp-layers.md, layer types). JSON, CSV and TSV hold static values only; only MGJSON holds dynamic (time-varying) streams.
+  - Checked in AE 26.2.1: the layer is an AV layer with its Video switch off. Data (`ADBE Data Group`) holds, for CSV/TSV, Number of Rows (行数, `ADBE DataLayer Num Rows`) then Outline; Outline lists JSON array elements as "dataOutline 0" … (object members by key in file order, array members "Color 0" …), CSV/TSV columns as groups named by their header with "<Header> 0" … per row, mgJSON nodes by displayName. Every value property has the expression `footage("<item>").dataValue([path])`, mgJSON number streams `.toFixed(digitsDecimal)`; text values are text properties. mgJSON items last their samples plus one frame at 30 fps; dynamic numbers interpolate linearly; `dataKeyTimes` counts seconds from the first sample. AE's mgJSON reader requires `matchName` on every outline node. Create Keyframes from Data keys the selected (or all) dynamic streams at their samples, linear, and keeps the expression; static values get none. BAE: `bae_model::data`, layer attributes `data:<i>_<j>`, `data.create_keyframes`.
   - Changing the file on disk and reloading updates all dependents.
 - **Priority:** P2
 - **Owner:** bae-anim (+ bae-media)

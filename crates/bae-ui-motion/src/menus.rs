@@ -522,6 +522,11 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 !actions::rig_targets(cx.stage, &session, id).is_empty()
             })
         }
+        crate::data_layers::CREATE_KEYFRAMES => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::data_layers::data_layers(cx.stage, &s.selected_layers).is_empty()
+        }),
         crate::dialogs::auto_trace::ACTION => spec.enabled_when(|cx| {
             let session = common::session(cx.resources);
             let s = session.lock();

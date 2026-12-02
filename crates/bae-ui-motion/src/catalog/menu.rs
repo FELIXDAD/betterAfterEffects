@@ -817,7 +817,7 @@ const LAYER: &[Node] = &[
             it(23068674, "Create Shapes from Text", "motion.layer.create_shapes_from_text", "", A, Done),
             it(23068675, "Create Masks from Text", "motion.layer.create_masks_from_text", "", A, Done),
             it(23068676, "Create Shapes from Vector Layer", "motion.layer.create_shapes_from_vector_layer", "", A, Done),
-            it(23068677, "Create Keyframes from Data", "motion.anim.create_keyframes_from_data", "", B, Later),
+            it(23068677, "Create Keyframes from Data", "motion.anim.create_keyframes_from_data", "", B, Done),
             it(23068678, "Null Controllers for Positional Points", "motion.anim.null_controllers_for_positional_points", "", B, Done),
             it(23068679, "Null Controllers for Path Points", "motion.anim.null_controllers_for_path_points", "", B, Done),
             it(23068680, "Nulls Following Path Points", "motion.anim.nulls_following_path_points", "", B, Done),
@@ -889,7 +889,7 @@ const ANIMATION: &[Node] = &[
         "Keyframe Assistant",
         &[
             s(it(11075585, "RPF Camera Import", "motion.anim.rpf_camera_import", "", B, Adobe)),
-            s(it(11075586, "Create Keyframes from Data", "motion.anim.create_keyframes_from_data", "", B, Later)),
+            s(it(11075586, "Create Keyframes from Data", "motion.anim.create_keyframes_from_data", "", B, Done)),
             s(it(11075587, "Null Controllers for Positional Points", "motion.anim.null_controllers_for_positional_points", "", B, Done)),
             s(it(11075588, "Convert Expression to Keyframes", "motion.anim.convert_expression_to_keyframes", "", C, Done)),
             s(it(11075589, "Convert Audio to Keyframes", "motion.anim.convert_audio_to_keyframes", "", B, Done)),

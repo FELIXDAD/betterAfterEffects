@@ -869,6 +869,7 @@ fn compile_layer(
                     solid_color: None,
                     has_video: true,
                     has_audio: false,
+                    data: None,
                 },
             ),
         },
@@ -1250,6 +1251,13 @@ fn asset_info(av: &PrimView<'_>) -> AssetInfo {
         }),
         has_video: kind == "solid" || setting_bool(av, at, asset::HAS_VIDEO),
         has_audio: kind != "solid" && setting_bool(av, at, asset::HAS_AUDIO),
+        data: (kind == "data")
+            .then(|| {
+                let text: std::sync::Arc<str> = av.value(bae_model::data::SOURCE)?.as_str()?.into();
+                let source = bae_model::data::of_asset(av)?;
+                Some(crate::evaluated::DataRef { text, source })
+            })
+            .flatten(),
         kind,
     }
 }

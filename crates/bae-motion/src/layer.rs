@@ -378,6 +378,8 @@ impl Command for CreateLayer {
                     Some(Value::Enum(k)) if k == "model"
                 );
                 set(tx, &path, "source", Value::PrimRef(src.clone()))?;
+                // Data footage: a data layer with the file's values (AE).
+                crate::data::add_streams(tx, &path, src)?;
                 anchor = if model {
                     [0.0, 0.0]
                 } else {

@@ -167,6 +167,54 @@ fn probe_file(
         });
         return;
     }
+    // Data files (JSON, CSV, TSV, mgJSON): footage without pictures whose
+    // text expressions and data layers read (AE's data-driven animation).
+    if let Some(format) = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .and_then(bae_model::data::DataFormat::from_extension)
+    {
+        if !seen.insert(path.to_path_buf()) {
+            return;
+        }
+        let text = std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let parsed = text
+            .as_ref()
+            .ok()
+            .and_then(|t| bae_model::data::DataSource::parse(format, t).ok());
+        let (Ok(text), Some(parsed)) = (text, parsed) else {
+            out.failed.push(file_name(path));
+            return;
+        };
+        let mut attrs = std::collections::BTreeMap::new();
+        attrs.insert("kind".to_owned(), bae_model::Value::Enum("data".into()));
+        attrs.insert(
+            bae_model::data::FORMAT.to_owned(),
+            bae_model::Value::String(format.token().into()),
+        );
+        attrs.insert(
+            bae_model::data::SOURCE.to_owned(),
+            bae_model::Value::String(text),
+        );
+        attrs.insert("has_video".to_owned(), bae_model::Value::Bool(false));
+        attrs.insert("has_audio".to_owned(), bae_model::Value::Bool(false));
+        // mgJSON has time: its samples plus one frame at 30 fps (AE 26.2.1).
+        if let Some(d) = parsed.duration() {
+            let fps = bae_model::FrameRate::from_fps(30.0);
+            attrs.insert("frame_rate".to_owned(), bae_model::Value::FrameRate(fps));
+            attrs.insert(
+                "duration".to_owned(),
+                bae_model::Value::Time(bae_model::Time::from_seconds(d) + fps.frame_duration()),
+            );
+        }
+        out.files.push(ImportFile {
+            path: path.to_string_lossy().into_owned(),
+            name: Some(file_name(path)),
+            attrs,
+            folder: folder.map(str::to_owned),
+        });
+        return;
+    }
     // Illustrator and PDF files: vector footage of their first artboard
     // (AE's Import As Footage), drawn as vectors.
     if is_vector(path) {

@@ -30,6 +30,7 @@ pub mod catalog;
 mod common;
 mod content_aware_fill;
 mod context_menu;
+mod data_layers;
 pub mod demo;
 pub mod dialogs;
 pub mod disk_frames;
@@ -168,6 +169,7 @@ impl AppModule for MotionUiModule {
         effects::register_i18n();
         bae_ui::i18n::register(text_outlines::ZH);
         bae_ui::i18n::register(dialogs::auto_trace::ZH);
+        bae_ui::i18n::register(data_layers::ZH);
         layer_styles::register_i18n();
         if app.resource::<SharedSession>().is_none() {
             app.insert_resource(SharedSession::default());
@@ -254,6 +256,10 @@ impl AppModule for MotionUiModule {
         let _ = app.register_arc::<dyn ActionHandler>(
             "bae-ui-motion.text-outlines",
             std::sync::Arc::new(text_outlines::Actions),
+        );
+        let _ = app.register_arc::<dyn ActionHandler>(
+            "bae-ui-motion.data-layers",
+            std::sync::Arc::new(data_layers::Actions),
         );
         let effect_actions: std::sync::Arc<dyn ActionHandler> =
             std::sync::Arc::new(effects::EffectActions);

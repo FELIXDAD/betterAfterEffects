@@ -225,6 +225,22 @@ pub struct AssetInfo {
     pub has_video: bool,
     /// The footage has sound (AE's `hasAudio`).
     pub has_audio: bool,
+    /// Data footage (JSON, CSV, TSV, mgJSON): its text and parsed data.
+    #[serde(skip)]
+    pub data: Option<DataRef>,
+}
+
+/// The data of a data footage item, parsed once (`bae_model::data`).
+#[derive(Clone, Debug)]
+pub struct DataRef {
+    pub text: std::sync::Arc<str>,
+    pub source: std::sync::Arc<bae_model::data::DataSource>,
+}
+
+impl PartialEq for DataRef {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.source, &other.source) || self.text == other.text
+    }
 }
 
 /// Track matte mode.
