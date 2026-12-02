@@ -43,6 +43,12 @@ const ZH: &[(&str, &str)] = &[
     ("Mesh Layer", "网格图层"),
     // Layer > Camera > Create Orbit Null (AE: Layer/Camera/OrbitNode).
     ("Orbit Null", "空轨道"),
+    // Layer > Camera > Create Stereo 3D Rig (AE: Layer/Camera/Stereo3D).
+    ("Stereo 3D Controls", "立体 3D 控件"),
+    ("Left Cam", "左摄像机"),
+    ("Right Cam", "右摄像机"),
+    ("Left Preview Cam", "左预览摄像机"),
+    ("Right Preview Cam", "右预览摄像机"),
     ("Light", "灯光"),
     ("Adjustment Layer", "调整图层"),
     ("Pre-comp", "预合成"),

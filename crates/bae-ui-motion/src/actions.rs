@@ -333,6 +333,7 @@ pub mod ids {
     /// Camera.
     pub const ORBIT_NULL: &str = "motion.layer.create_orbit_null";
     pub const CONTROL_LIGHT: &str = "motion.layer.control_light_with_camera";
+    pub const STEREO_RIG: &str = "motion.layer.create_stereo_3d_rig";
     /// Layer ▸ Camera ▸ Create Cameras from 3D Model, Layer ▸ Light ▸ Create
     /// Lights from 3D Model.
     pub const MODEL_CAMERAS: &str = "motion.layer.create_cameras_from_3d_model";
@@ -787,6 +788,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::LINK_FOCUS_TO_LAYER, "Link Focus Distance to Layer"),
     (ids::SET_FOCUS_TO_LAYER, "Set Focus Distance to Layer"),
     (ids::ORBIT_NULL, "Create Orbit Null"),
+    (ids::STEREO_RIG, "Create Stereo 3D Rig"),
     (ids::CONTROL_LIGHT, "Control Light with Camera"),
     (ids::MODEL_CAMERAS, "Create Cameras from 3D Model"),
     (ids::MODEL_LIGHTS, "Create Lights from 3D Model"),
@@ -1847,6 +1849,23 @@ pub(crate) fn rig_targets(
         .collect()
 }
 
+/// The camera Layer ▸ Camera ▸ Create Stereo 3D Rig builds on: the one
+/// selected unlocked camera (AE needs exactly one).
+pub(crate) fn stereo_rig_camera(
+    stage: &bae_model::Stage,
+    session: &SharedSession,
+) -> Option<PrimPath> {
+    let selected = session.lock().selected_layers.clone();
+    match selected.as_slice() {
+        [l] if query::layer_kind(stage, l).as_deref() == Some("camera")
+            && !query::is_locked(stage, l) =>
+        {
+            Some(l.clone())
+        }
+        _ => None,
+    }
+}
+
 /// Layer ▸ New ▸ 3D Shape (AE 26): a parametric mesh layer above the
 /// selected layers (the top without a selection), with the Labels page's
 /// Other 3D label; it becomes the selection.
@@ -2447,6 +2466,12 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::ORBIT_NULL | ids::CONTROL_LIGHT => {
             camera_rig(cx, session, id);
+            return true;
+        }
+        ids::STEREO_RIG => {
+            if let Some(camera) = stereo_rig_camera(cx.stage, session) {
+                cx.invoke_with("camera.create_stereo_rig", json!({ "camera": camera }));
+            }
             return true;
         }
         ids::MODEL_CAMERAS | ids::MODEL_LIGHTS => {
@@ -4428,6 +4453,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Link Focus Distance to Layer", "将焦距链接到图层"),
     ("Set Focus Distance to Layer", "将焦距设置为图层"),
     ("Create Orbit Null", "创建空轨道"),
+    ("Create Stereo 3D Rig", "创建立体 3D 设备"),
     ("Control Light with Camera", "使用摄像机控制光线"),
     ("Create Cameras from 3D Model", "基于 3D 模型生成摄像机"),
     ("Create Lights from 3D Model", "从 3D 模型创建光线"),

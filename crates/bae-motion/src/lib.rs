@@ -106,6 +106,7 @@ pub mod query;
 mod roto;
 pub mod shape;
 pub mod solid;
+pub mod stereo_rig;
 pub mod text;
 pub mod text_animators;
 pub mod text_convert;

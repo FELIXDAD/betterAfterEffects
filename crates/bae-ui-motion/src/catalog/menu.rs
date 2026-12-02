@@ -830,7 +830,7 @@ const LAYER: &[Node] = &[
         "Camera",
         &[
             it(21954561, "Create Camera from 3D View", "motion.view.create_camera_from_3d_view", "", A, Done),
-            it(21954562, "Create Stereo 3D Rig", "motion.layer.create_stereo_3d_rig", "", B, Later),
+            it(21954562, "Create Stereo 3D Rig", "motion.layer.create_stereo_3d_rig", "", B, Done),
             it(21954563, "Create Orbit Null", "motion.layer.create_orbit_null", "", B, Done),
             it(21954564, "Create Cameras from 3D Model", "motion.layer.create_cameras_from_3d_model", "", B, Done),
             SEP,

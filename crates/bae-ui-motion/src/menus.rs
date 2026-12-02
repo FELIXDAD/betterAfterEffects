@@ -502,6 +502,10 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 actions::model_rig_enabled(cx.stage, &session, cameras)
             })
         }
+        actions::ids::STEREO_RIG => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            actions::stereo_rig_camera(cx.stage, &session).is_some()
+        }),
         actions::ids::ORBIT_NULL | actions::ids::CONTROL_LIGHT => {
             let id = item.action;
             spec.enabled_when(move |cx| {

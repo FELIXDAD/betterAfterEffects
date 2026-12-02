@@ -4271,6 +4271,134 @@ fn crop_comp_and_camera_focus() {
     assert!(crate::actions::rig_targets(&h.stage, &h.session(), ids::CONTROL_LIGHT).is_empty());
 }
 
+/// Layer ▸ Camera ▸ Create Stereo 3D Rig on the selected camera: AE 26.2's
+/// comps and cameras; the eyes sit 3 % of the comp width apart along the
+/// master camera's x axis (AE's Left Preview Cam point of interest for this
+/// camera), and follow Configuration and the convergence options; one undo.
+#[test]
+fn stereo_3d_rig_builds_eye_comps_following_the_camera() {
+    use crate::actions::ids;
+    use bae_anim::glam::DVec3;
+    let mut h = Harness::new();
+    let mut builder = AppBuilder::new();
+    builder.add_module(bae_effects::EffectsModule);
+    let defs = builder.build().registry::<bae_model::EffectDef>();
+    bae_motion::effect::register_effect_commands(&mut h.reg, defs);
+    let comp = PrimPath::new(
+        h.run(
+            "comp.create",
+            json!({"name": "Main", "width": 1920, "height": 1080}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let camera = PrimPath::new(
+        h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "camera", "position_3d": [0.0, 0.0, -8000.0 / 3.0],
+                   "point_of_interest": [960.0, 540.0, 0.0]}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    h.session().lock().open_comp(&comp);
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    assert!(crate::actions::stereo_rig_camera(&h.stage, &h.session()).is_none());
+    h.session().lock().selected_layers = vec![camera.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::STEREO_RIG));
+    assert_eq!(r.invocations[0].id, "camera.create_stereo_rig");
+    h.apply(r);
+    let names = |h: &Harness, c: &PrimPath| -> Vec<String> {
+        query::comp_layers(&h.stage, c)
+            .iter()
+            .map(|l| query::display_name_of(&h.stage, l))
+            .collect()
+    };
+    let by_name = |h: &Harness, name: &str| {
+        query::comps(&h.stage)
+            .into_iter()
+            .find(|c| query::display_name_of(&h.stage, c) == name)
+            .unwrap_or_else(|| panic!("{name}"))
+    };
+    assert_eq!(
+        names(&h, &comp),
+        ["Camera 1", "Left Preview Cam", "Right Preview Cam"]
+    );
+    let left = by_name(&h, "Main Left Eye");
+    assert_eq!(names(&h, &left), ["Left Cam", "Main"]);
+    let stereo = by_name(&h, "Main Stereo 3D");
+    assert_eq!(
+        names(&h, &stereo),
+        ["Stereo 3D Controls", "Main Left Eye", "Main Right Eye"]
+    );
+    let layers = query::comp_layers(&h.stage, &comp);
+    let v3 = |h: &Harness, l: &PrimPath, attr: &str| match bae_anim::evaluate_attribute(
+        &h.stage,
+        l,
+        attr,
+        Time::ZERO,
+    )
+    .unwrap()
+    {
+        Value::Vec3(v) => DVec3::from_array(v),
+        v => panic!("{attr}: {v:?}"),
+    };
+    let near = |a: DVec3, b: DVec3| (a - b).length() < 1e-3;
+    const POI: &str = "transform:point_of_interest";
+    let poi = v3(&h, &layers[1], POI);
+    assert!(
+        near(poi, DVec3::new(932.902442538258, 540.0, 9.75512068647086)),
+        "{poi}"
+    );
+    let right = v3(&h, &layers[2], POI);
+    assert!(
+        near(right, DVec3::new(2.0 * 960.0, 1080.0, 0.0) - poi),
+        "{right}"
+    );
+    let left_cam = query::comp_layers(&h.stage, &left)[0].clone();
+    let master = DVec3::new(0.0, 0.0, -8000.0 / 3.0);
+    let eye = v3(&h, &left_cam, "transform:position");
+    assert!(
+        near(eye - master, poi - DVec3::new(960.0, 540.0, 0.0)),
+        "{eye}"
+    );
+    // Left Hero keeps the left eye on the master camera; converged cameras
+    // look at its point of interest.
+    let controls = query::comp_layers(&h.stage, &stereo)[0].clone();
+    let fx = bae_motion::effect::effects_of(&h.stage, &controls);
+    assert_eq!(fx.len(), 2);
+    h.run(
+        "attr.set",
+        json!({"path": fx[0], "attr": "param:0002", "value": {"type": "int", "value": 2}}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path": fx[0], "attr": "param:0006", "value": {"type": "bool", "value": true}}),
+    );
+    assert!(near(v3(&h, &left_cam, "transform:position"), master));
+    assert!(near(v3(&h, &layers[2], POI), DVec3::new(960.0, 540.0, 0.0)));
+    // 3D Glasses shows the two eye comps.
+    let glasses = h.stage.prim(&fx[1]).unwrap();
+    let eyes = query::comp_layers(&h.stage, &stereo);
+    assert_eq!(
+        glasses.value("param:0001").and_then(|v| v.as_prim_ref()),
+        Some(&eyes[1])
+    );
+    assert_eq!(
+        glasses.value("param:0002").and_then(|v| v.as_prim_ref()),
+        Some(&eyes[2])
+    );
+    // One undo step for the rig.
+    for _ in 0..3 {
+        h.stage.undo(&h.author).unwrap();
+    }
+    assert_eq!(names(&h, &comp), ["Camera 1"]);
+    assert_eq!(query::comps(&h.stage).len(), 1);
+}
+
 /// File ▸ Replace Footage ▸ Solid… / Placeholder…: the dialog opens for the
 /// selected footage and OK makes the new item replace it in one step.
 #[test]
