@@ -185,3 +185,55 @@ fn camera_points_render_the_selected_observations_into_the_image() {
     assert!(source.get(8, 8)[1] > 0.8 && solved.get(20, 14)[1] > 0.8);
     assert_eq!(source.get(20, 14), plate.get(20, 14));
 }
+
+/// 3D Glasses with this layer as both views: Red Blue LR puts the views'
+/// luminance in red and blue; Stereo Pair (Side by Side) squeezes the left
+/// view into the left half; Scene Convergence moves the views apart.
+#[test]
+fn glasses_combine_the_views() {
+    use bae_effects::Standalone;
+    use bae_render::EffectParams;
+    let Some(gpu) = context() else {
+        return;
+    };
+    let r = IRect::from_size(64, 32);
+    let image = Pixels::new(r, |x, _| {
+        [x as f32 / 64., x as f32 / 64., x as f32 / 64., 1.]
+    })
+    .upload(&gpu, F32);
+    let run = |params: Vec<(u32, Value)>| {
+        let inst = instance("ADBE 3D Glasses2", params);
+        let p = EffectParams::new(&inst);
+        let fx = builtin("ADBE 3D Glasses2");
+        let deps = fx.effect().layer_dependencies(&p);
+        let mut target = Standalone::new(gpu.clone(), F32);
+        target.set_effect_inputs(
+            deps.into_iter().map(|d| (d, image.clone())).collect(),
+            vec![],
+        );
+        let out = fx.render(&mut target, &p, &image, r).unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    // 3D View 7: Red Blue LR.
+    let anaglyph = run(vec![(5, Value::Int(7))]);
+    let px = anaglyph.get(32, 16);
+    assert!(
+        (px[0] - 0.5).abs() < 0.03 && px[1].abs() < 1e-3 && (px[2] - 0.5).abs() < 0.03,
+        "{px:?}"
+    );
+    // 3D View 1: the left half shows the whole view squeezed.
+    let pair = run(vec![(5, Value::Int(1))]);
+    assert!(
+        (pair.get(16, 16)[0] - 0.5).abs() < 0.05,
+        "{:?}",
+        pair.get(16, 16)
+    );
+    // Scene Convergence 20 px: the left view moves 10 px.
+    let moved = run(vec![(5, Value::Int(6)), (3, Value::Float(20.0))]);
+    assert!(
+        (moved.get(32, 16)[0] - 42.0 / 64.0).abs() < 0.03,
+        "{:?}",
+        moved.get(32, 16)
+    );
+}
