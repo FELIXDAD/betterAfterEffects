@@ -42,7 +42,7 @@
 - [x] 素材收集与引用解析（用到/没用到、嵌套合成递归、字体、跨工程引用；包内 → 相对 → 原始 → 路径映射 → 按名称+指纹搜索；批量重新链接）
 - [x] .baez 打包、直接打开（`open_project` + `PackageReader`，素材按字节范围在包内读取）、解包
 - [x] 收集文件到文件夹
-- [x] 视频裁片（`TrimOptions`：用到的时间段 + 余量帧；影片走 08 的 `bae_media` 裁片器，macOS AVFoundation / Windows Media Foundation；图片序列只打包用到的帧；`file:trim_start` 重新链接）；「收集文件」对话框（AE 选项 + 整合并修剪）
+- [x] 视频裁片（`TrimOptions`：用到的时间段 + 余量帧；影片走 08 的 `bae_media` 裁片器，macOS AVFoundation / Windows Media Foundation；图片序列只打包用到的帧；`file:trim_start` 重新链接）；「收集文件」对话框和 AE 26 一样（加进度和取消），AE 没有的选项（整合并修剪、`.baez`）在 BAE 自己的「文件 > 依赖项 > 打包项目...」
 - [x] 报告与命令（`package.scan/pack/collect/unpack`、`asset.relink`、`asset.set_files`）
 - [ ] 字体打包（现在只记录字体名，`FontPolicy::Embed` 已预留）
 

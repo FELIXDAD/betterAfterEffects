@@ -6,13 +6,11 @@
 //! `bae_package::collect_files`) and AE's `<name> Report.txt`. The open
 //! project and its files are only read; the unsaved state is collected as it
 //! is (AE asks to save first). Scanning and copying run on worker threads;
-//! the progress window has Cancel.
+//! the progress window has Cancel. Reduce Project keeps only the comps
+//! collected for (and what they use) in the collected copy.
 //!
-//! Beyond AE: Reduce Project (AE's File ▸ Dependencies ▸ Reduce Project, for
-//! the collected copy only), Consolidate and Trim (only the times the comps
-//! use of each movie and image sequence, with handle frames: Premiere's
-//! *Consolidate and Transcode*; `bae_package` video trimming) and one `.baez`
-//! package instead of the `.bae` folder.
+//! What AE's dialog does not have (trimming footage, one `.baez`, fonts) is in
+//! File ▸ Dependencies ▸ Package Project… (`package_project`).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,10 +18,7 @@ use std::sync::{Arc, Mutex, mpsc};
 
 use bae_model::{PrimPath, PrimType, Project, ProjectManifest, Stage};
 use bae_motion::query;
-use bae_package::{
-    AssetStatus, PackOptions, PackSource, PackageError, PackageReport, TrimMode, TrimOptions,
-    WriteOptions,
-};
+use bae_package::{AssetStatus, PackOptions, PackSource, PackageError, PackageReport};
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::{PanelContext, tr};
 use egui::Id;
@@ -108,27 +103,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // "None" (无) is the Timeline's.
     ("Comments:  ", "注释: "),
     ("Fonts:  ", "字体: "),
-    // Premiere's Project Manager (`$$$/Premiere/DLG/ProjectManagerDialog/…`)
-    // for the trimming options.
-    ("Consolidate and Trim", "整合并修剪"),
+    // $$$/AE/CollectFiles/CopyingFile
     (
-        "Collect only the parts of movies and image sequences the comps use.",
-        "只收集合成用到的影片和图像序列片段。",
+        "Copying file “{file}” ({n})...",
+        "正在复制文件“{file}”({n})...",
     ),
-    ("Include Handles:", "包含过渡帧:"),
-    ("frames", "帧"),
-    ("Transcode Exact Frames", "转码（精确到帧）"),
-    (
-        "Off: whole keyframe groups are copied, without loss.",
-        "关闭时按关键帧组原样复制，无损。",
-    ),
-    ("Save as a Single Package (.baez)", "存为单个包 (.baez)"),
-    ("Copying file “{file}”...", "正在复制文件“{file}”..."),
-    (
-        "Trimmed:  {n}, {from} → {to}",
-        "已修剪: {n} 个，{from} → {to}",
-    ),
-    ("trimmed to {start}–{end} s", "修剪为 {start}–{end} 秒"),
     ("Collected with warnings:", "已收集，但有警告:"),
 ];
 
@@ -161,7 +140,7 @@ struct Progress {
     stop: AtomicBool,
 }
 
-/// What a collection wrote: the folder, `.baez` or report to reveal, and the
+/// What a collection wrote: the folder or report to reveal, and the
 /// packer's warnings.
 type Collected = (PathBuf, Vec<String>);
 
@@ -174,11 +153,6 @@ pub struct CollectFilesDialog {
     sources: Sources,
     report_only: bool,
     reduce: bool,
-    /// Consolidate and Trim, its handle frames and exact-frame re-encoding.
-    trim: bool,
-    handles: f64,
-    reencode: bool,
-    single_file: bool,
     reveal: bool,
     comments: String,
     /// The Comments… window's text while it is open.
@@ -186,9 +160,8 @@ pub struct CollectFilesDialog {
     selected_comps: Vec<PrimPath>,
     queued_comps: Vec<PrimPath>,
     source: Source,
-    /// The last scan and the options it was for.
-    summary: Option<(PackOptions, Summary)>,
-    scanning: Option<(PackOptions, Pending<Result<Summary, String>>)>,
+    summary: Option<(Sources, Summary)>,
+    scanning: Option<(Sources, Pending<Result<Summary, String>>)>,
     collecting: Option<Collecting>,
 }
 
@@ -196,21 +169,12 @@ impl CollectFilesDialog {
     /// "N file(s) (size) will be collected." once the scan of the chosen
     /// sources is in.
     pub(crate) fn summary_text(&self) -> Option<String> {
-        let s = self.current_summary()?;
+        let (_, s) = self.summary.filter(|(s, _)| *s == self.sources)?;
         Some(
             tr("{n} file(s) ({size}) will be collected.")
                 .replace("{n}", &s.files.to_string())
                 .replace("{size}", &crate::project::format_bytes(s.bytes)),
         )
-    }
-
-    /// The scan of the options as they are now.
-    fn current_summary(&self) -> Option<Summary> {
-        let options = self.options(self.sources);
-        self.summary
-            .as_ref()
-            .filter(|(o, _)| *o == options)
-            .map(|(_, s)| *s)
     }
 
     fn options(&self, sources: Sources) -> PackOptions {
@@ -222,17 +186,7 @@ impl CollectFilesDialog {
         PackOptions {
             roots,
             include_unused: sources == Sources::All,
-            project_only: sources == Sources::None,
             reduce: self.reduce && reducible(sources),
-            trim: (self.trim && sources != Sources::None).then(|| TrimOptions {
-                handle_frames: self.handles.clamp(0.0, 100_000.0).round() as u32,
-                mode: if self.reencode {
-                    TrimMode::Reencode
-                } else {
-                    TrimMode::PreferPassthrough
-                },
-                ..TrimOptions::default()
-            }),
             ..PackOptions::default()
         }
     }
@@ -301,39 +255,6 @@ impl CollectFilesDialog {
                     self.reduce = reduce;
                 }
             });
-            ui.add_enabled_ui(sources != Sources::None, |ui| {
-                bae_ui::widgets::checkbox(ui, &mut self.trim, tr("Consolidate and Trim"))
-                    .on_hover_text(tr(
-                        "Collect only the parts of movies and image sequences the comps use.",
-                    ));
-                ui.indent(id.with("trim"), |ui| {
-                    ui.add_enabled_ui(self.trim, |ui| {
-                        ui.horizontal(|ui| {
-                            super::fields::number(
-                                ui,
-                                &mut self.handles,
-                                0.0..=100_000.0,
-                                0,
-                                tr("frames"),
-                                tr("Include Handles:"),
-                            );
-                        });
-                        bae_ui::widgets::checkbox(
-                            ui,
-                            &mut self.reencode,
-                            tr("Transcode Exact Frames"),
-                        )
-                        .on_hover_text(tr("Off: whole keyframe groups are copied, without loss."));
-                    });
-                });
-            });
-            ui.add_enabled_ui(!self.report_only && sources != Sources::None, |ui| {
-                bae_ui::widgets::checkbox(
-                    ui,
-                    &mut self.single_file,
-                    tr("Save as a Single Package (.baez)"),
-                );
-            });
             let reveal = match (self.report_only, cfg!(windows)) {
                 (false, false) => "Reveal collected project in Finder when finished",
                 (false, true) => "Reveal collected project in Explorer when finished",
@@ -342,8 +263,8 @@ impl CollectFilesDialog {
             };
             bae_ui::widgets::checkbox(ui, &mut self.reveal, tr(reveal));
             ui.add_space(6.0);
-            match self.current_summary() {
-                Some(s) => {
+            match self.summary.filter(|(s, _)| *s == self.sources) {
+                Some((_, s)) => {
                     ui.label(self.summary_text().unwrap_or_default());
                     if s.missing > 0 {
                         ui.label(
@@ -384,7 +305,7 @@ impl CollectFilesDialog {
 
     /// Starts scanning for the chosen sources, unless done or under way.
     fn poll_scan(&mut self, ctx: &egui::Context, stage: &Stage) {
-        if let Some((options, rx)) = &self.scanning {
+        if let Some((sources, rx)) = &self.scanning {
             let got = rx
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -392,13 +313,13 @@ impl CollectFilesDialog {
                 .and_then(|rx| rx.try_recv().ok());
             match got {
                 Some(Ok(summary)) => {
-                    self.summary = Some((options.clone(), summary));
+                    self.summary = Some((*sources, summary));
                     self.scanning = None;
                 }
                 Some(Err(e)) => {
                     tracing::warn!("collect files scan: {e}");
                     self.summary = Some((
-                        options.clone(),
+                        *sources,
                         Summary {
                             files: 0,
                             bytes: 0,
@@ -410,13 +331,12 @@ impl CollectFilesDialog {
                 None => return,
             }
         }
-        if self.current_summary().is_some() {
+        if self.summary.is_some_and(|(s, _)| s == self.sources) {
             return;
         }
         let sources = self.sources;
         let (tx, rx) = mpsc::channel();
         let (source, options) = (self.source.clone(), self.options(sources));
-        let key = options.clone();
         let read: StageReader = stage.snapshot_reader();
         let ui = ctx.clone();
         let spawned = std::thread::Builder::new()
@@ -446,7 +366,7 @@ impl CollectFilesDialog {
                 ui.request_repaint();
             });
         if spawned.is_ok() {
-            self.scanning = Some((key, Arc::new(Mutex::new(Some(rx)))));
+            self.scanning = Some((sources, Arc::new(Mutex::new(Some(rx)))));
         }
     }
 
@@ -471,7 +391,6 @@ impl CollectFilesDialog {
         let job = Job {
             sources: self.sources,
             report_only: self.report_only,
-            single_file: self.single_file && !self.report_only,
             options: self.options(self.sources),
             comments: self.comments.clone(),
             folder,
@@ -538,7 +457,11 @@ impl CollectFilesDialog {
             if file.is_empty() {
                 ui.label(tr("Determining what to collect..."));
             } else {
-                ui.label(tr("Copying file “{file}”...").replace("{file}", &file));
+                ui.label(
+                    tr("Copying file “{file}” ({n})...")
+                        .replace("{file}", &file)
+                        .replace("{n}", &format!("{}/{total}", done + 1)),
+                );
             }
             ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32));
             ui.add_space(4.0);
@@ -592,8 +515,6 @@ fn summary(report: &PackageReport) -> Summary {
 struct Job {
     sources: Sources,
     report_only: bool,
-    /// `<name>.baez` instead of the `<name>.bae` folder.
-    single_file: bool,
     options: PackOptions,
     comments: String,
     folder: PathBuf,
@@ -617,8 +538,7 @@ impl Job {
         };
         let from = pack_source(stage, manifest.as_ref(), source)
             .with_progress(&report_progress, &self.progress.stop);
-        let ext = if self.single_file { "baez" } else { "bae" };
-        let project_dir = self.folder.join(format!("{}.{ext}", source.name));
+        let project_dir = self.folder.join(format!("{}.bae", source.name));
         let report = match (self.report_only, self.sources) {
             (true, Sources::None) => None,
             (true, _) => Some(bae_package::scan(&from, &self.options).map_err(|e| err(&e))?),
@@ -634,10 +554,6 @@ impl Job {
                 project.save_as(&project_dir).map_err(|e| err(&e))?;
                 None
             }
-            (false, _) if self.single_file => Some(
-                bae_package::pack(&from, &project_dir, &self.options, WriteOptions::default())
-                    .map_err(|e| cancelled_or(&e))?,
-            ),
             (false, _) => Some(
                 bae_package::collect_files(&from, &project_dir, &self.options)
                     .map_err(|e| cancelled_or(&e))?,
@@ -719,17 +635,6 @@ fn report_text(
         tr("Size of collected files:  {size}")
             .replace("{size}", &crate::project::format_bytes(bytes)),
     );
-    if let Some(stats) = report.map(|r| &r.stats).filter(|s| s.trimmed > 0) {
-        lines.push(
-            tr("Trimmed:  {n}, {from} → {to}")
-                .replace("{n}", &stats.trimmed.to_string())
-                .replace(
-                    "{from}",
-                    &crate::project::format_bytes(stats.untrimmed_bytes),
-                )
-                .replace("{to}", &crate::project::format_bytes(stats.asset_bytes)),
-        );
-    }
     if !job.report_only {
         lines.push(format!(
             "{}{}",
@@ -744,15 +649,7 @@ fn report_text(
             .filter(|a| a.status == AssetStatus::Packed)
         {
             if let Some(src) = &a.source {
-                match &a.trim {
-                    Some(t) => lines.push(format!(
-                        "    {src}  ({})",
-                        tr("trimmed to {start}–{end} s")
-                            .replace("{start}", &format!("{:.3}", t.start.as_seconds()))
-                            .replace("{end}", &format!("{:.3}", t.end.as_seconds()))
-                    )),
-                    None => lines.push(format!("    {src}")),
-                }
+                lines.push(format!("    {src}"));
             }
         }
     }
@@ -845,10 +742,6 @@ pub(crate) fn open(cx: &PanelContext<'_>) {
             sources: Sources::All,
             report_only: false,
             reduce: false,
-            trim: false,
-            handles: 30.0,
-            reencode: false,
-            single_file: false,
             reveal: false,
             comments: String::new(),
             editing: None,
@@ -905,7 +798,6 @@ mod tests {
         let job = Job {
             sources: Sources::All,
             report_only: false,
-            single_file: false,
             options: PackOptions::default(),
             comments: "for the grade".into(),
             folder: out.clone(),
@@ -931,56 +823,6 @@ mod tests {
             only.join("Shot Report.txt")
         );
         assert!(!only.join("Shot.bae").exists());
-        // One .baez instead of the folder.
-        let single = dir.path().join("Single");
-        let job = Job {
-            report_only: false,
-            single_file: true,
-            folder: single.clone(),
-            ..job
-        };
-        let (written, _) = job.run(&stage, &source).unwrap();
-        assert_eq!(written, single.join("Shot.baez"));
-        assert!(written.is_file());
-    }
-
-    /// The choices map to the packing options: Reduce Project only for the
-    /// comp choices, trimming with its handle frames.
-    #[test]
-    fn choices_map_to_pack_options() {
-        let comp = PrimPath::new("/comps/A").unwrap();
-        let mut d = CollectFilesDialog {
-            sources: Sources::All,
-            report_only: false,
-            reduce: true,
-            trim: true,
-            handles: 12.0,
-            reencode: true,
-            single_file: false,
-            reveal: false,
-            comments: String::new(),
-            editing: None,
-            selected_comps: vec![comp.clone()],
-            queued_comps: Vec::new(),
-            source: Source {
-                location: None,
-                name: "Shot".into(),
-            },
-            summary: None,
-            scanning: None,
-            collecting: None,
-        };
-        let all = d.options(Sources::All);
-        assert!(all.include_unused && !all.reduce && !all.project_only);
-        let trim = all.trim.unwrap();
-        assert_eq!((trim.handle_frames, trim.mode), (12, TrimMode::Reencode));
-        let selected = d.options(Sources::SelectedComps);
-        assert!(selected.reduce && !selected.include_unused);
-        assert_eq!(selected.roots, [comp]);
-        let none = d.options(Sources::None);
-        assert!(none.project_only && none.trim.is_none() && !none.reduce);
-        d.trim = false;
-        assert!(d.options(Sources::AllComps).trim.is_none());
     }
 
     fn walk(dir: &Path) -> Vec<PathBuf> {

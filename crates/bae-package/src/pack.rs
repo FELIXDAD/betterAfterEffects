@@ -622,6 +622,7 @@ impl Plan {
         let total = movies.len();
         let mut unsupported = Vec::new();
         let mut failed = Vec::new();
+        let mut not_smaller = Vec::new();
         for (done, job) in movies.into_iter().enumerate() {
             source.check()?;
             source.report(done, total, &self.files[job.file].name);
@@ -671,6 +672,7 @@ impl Plan {
                 .unwrap_or(u64::MAX);
             if size >= self.files[job.file].size {
                 let _ = fs::remove_file(&clip.output);
+                not_smaller.push(name(self));
                 self.untrim(&job);
                 continue;
             }
@@ -733,6 +735,15 @@ impl Plan {
                 format!(
                     "trimming failed, the whole files were packed: {}",
                     failed.join("; ")
+                ),
+            ));
+        }
+        if !not_smaller.is_empty() {
+            self.warnings.push(Warning::new(
+                WarningCode::TrimNotSmaller,
+                format!(
+                    "the trimmed copies were not smaller, the whole files were packed: {}",
+                    not_smaller.join(", ")
                 ),
             ));
         }

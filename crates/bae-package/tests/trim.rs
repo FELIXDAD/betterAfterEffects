@@ -517,3 +517,50 @@ fn the_pack_command_trims_with_the_installed_trimmer() {
     let (_, start, _) = trimmer.requests.lock().unwrap()[0].clone();
     assert_eq!(start, t(3.0) - f30(2) - t(0.2));
 }
+
+/// A re-encode that came out bigger than the whole movie: the movie is packed
+/// whole and the report says why (a short or lightly compressed movie).
+#[test]
+fn a_cut_that_is_not_smaller_packs_the_whole_movie_and_says_so() {
+    #[derive(Debug)]
+    struct Bloating;
+    impl ClipTrimmer for Bloating {
+        fn trim(&self, r: &ClipTrimRequest<'_>) -> Result<Option<TrimmedClip>, String> {
+            fs::write(r.output, vec![0u8; 200_000]).map_err(|e| e.to_string())?;
+            Ok(Some(TrimmedClip {
+                output: r.output.to_owned(),
+                start: r.start,
+                end: r.end,
+                passthrough: false,
+            }))
+        }
+    }
+    let mut fx = Fx::new();
+    let movie = fx.file("plate.mov", 100_000);
+    fx.asset("/assets/plate", "footage", &movie);
+    fx.comp("/comps/main", t(10.0), 30);
+    fx.layer("/comps/main/layers/a", "/assets/plate", (t(2.0), t(4.0)));
+    fx.project.save().unwrap();
+
+    let source = PackSource::project(&fx.project).with_trimmer(&Bloating);
+    let out = fx.root.join("Film.baez");
+    let report = pack(&source, &out, &Fx::options(0), WriteOptions::default()).unwrap();
+    assert!(report.asset(&p("/assets/plate")).unwrap().trim.is_none());
+    assert_eq!(report.stats.trimmed, 0);
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.code == WarningCode::TrimNotSmaller && w.message.contains("plate")),
+        "{:?}",
+        report.warnings
+    );
+    let pkg = PackageReader::open(&out).unwrap();
+    let packed = report
+        .asset(&p("/assets/plate"))
+        .unwrap()
+        .packaged_as
+        .clone()
+        .unwrap();
+    assert_eq!(pkg.read_entry(&packed).unwrap().len(), 100_000);
+}

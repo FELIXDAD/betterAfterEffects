@@ -180,6 +180,10 @@ pub enum WarningCode {
     TrimNotAvailable,
     /// Trimming a movie failed; it was packed whole.
     TrimFailed,
+    /// The trimmed copy of a movie was not smaller than the file (a short
+    /// or lightly compressed movie re-encoded, or keyframes far apart); the
+    /// file was packed whole.
+    TrimNotSmaller,
 }
 
 impl Warning {

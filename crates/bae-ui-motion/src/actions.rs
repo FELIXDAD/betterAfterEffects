@@ -374,6 +374,8 @@ pub mod ids {
     pub const LAST_COMP: &str = "motion.panel.activate_most_recent_viewer";
     /// File ▸ Dependencies ▸ Collect Files… (its dialog).
     pub const COLLECT_FILES: &str = crate::dialogs::collect_files::ACTION;
+    /// File ▸ Dependencies ▸ Package Project… (BAE's; its dialog).
+    pub const PACKAGE_PROJECT: &str = crate::dialogs::package_project::ACTION;
     /// Project panel / Flowchart: Delete without AE's question (Cmd/Ctrl+Delete).
     pub const CLEAR_WITHOUT_WARNING: &str = crate::dialogs::delete_items::CLEAR_WITHOUT_WARNING;
     /// Help ▸ Keyboard Shortcuts… (the shortcut editor) and Help ▸ Provide
@@ -931,6 +933,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ),
     (ids::PROJECT_FLOWCHART, "Show Flowchart for Project"),
     (ids::COLLECT_FILES, "Collect Files..."),
+    (ids::PACKAGE_PROJECT, "Package Project..."),
     (ids::CLEAR_WITHOUT_WARNING, "Delete Without Confirmation"),
     (ids::HELP_SHORTCUTS, "Keyboard Shortcuts..."),
     (ids::FEEDBACK, "Provide Feedback..."),
@@ -3058,6 +3061,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::COLLECT_FILES => {
             crate::dialogs::collect_files::open(cx);
+            return true;
+        }
+        ids::PACKAGE_PROJECT => {
+            crate::dialogs::package_project::open(cx);
             return true;
         }
         ids::CLEAR_WITHOUT_WARNING => {

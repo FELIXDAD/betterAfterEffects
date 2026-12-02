@@ -19,6 +19,7 @@ mod layer_time;
 mod light_settings;
 mod mask_value;
 pub mod memory;
+pub(crate) mod package_project;
 pub(crate) mod photoshop;
 pub(crate) mod photoshop_layers;
 mod placeholder;
@@ -116,6 +117,8 @@ pub enum Dialog {
     SceneEdit(Box<scene_edit::SceneEditDialog>),
     /// File ▸ Dependencies ▸ Collect Files… (its options, then its progress).
     CollectFiles(Box<collect_files::CollectFilesDialog>),
+    /// File ▸ Dependencies ▸ Package Project… (its options, then its progress).
+    PackageProject(Box<package_project::PackageProjectDialog>),
     /// Composition ▸ Save Frame As ▸ Photoshop Layers… (its progress).
     PhotoshopLayers(photoshop_layers::PhotoshopLayersDialog),
     /// Delete's question for project items in use (Project panel, Flowchart).
@@ -666,6 +669,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::AutoTrace(d) => d.ui(ctx, cx),
             Dialog::SceneEdit(d) => d.ui(ctx, cx),
             Dialog::CollectFiles(d) => d.ui(ctx, cx),
+            Dialog::PackageProject(d) => d.ui(ctx, cx),
             Dialog::PhotoshopLayers(d) => d.ui(ctx, cx),
             Dialog::DeleteItems(d) => d.ui(ctx, cx),
         };
@@ -686,5 +690,6 @@ pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ae_import::ZH);
     bae_ui::i18n::register(scene_edit::ZH);
     bae_ui::i18n::register(collect_files::ZH);
+    bae_ui::i18n::register(package_project::ZH);
     bae_ui::i18n::register(delete_items::ZH);
 }

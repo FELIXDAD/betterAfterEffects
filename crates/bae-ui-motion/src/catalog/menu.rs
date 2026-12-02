@@ -247,6 +247,7 @@ const FILE: &[Node] = &[
         "Dependencies",
         &[
             it(22806529, "Collect Files...", "motion.file.collect_files", "", B, Done),
+            it(super::BAE_ONLY, "Package Project...", "motion.file.package_project", "", B, Done),
             SEP,
             it(22806531, "Consolidate All Footage", "motion.file.consolidate_all_footage", "", B, Done),
             it(22806532, "Remove Unused Footage", "motion.file.remove_unused_footage", "", B, Done),

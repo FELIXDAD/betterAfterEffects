@@ -11,7 +11,7 @@
 //! ```
 //!
 //! [`MediaClipTrimmer`] cuts movies for every packing path of the app (this
-//! command, File > Dependencies > Collect Files, the `package.*` commands of
+//! command, File > Dependencies > Collect Files and Package Project, the `package.*` commands of
 //! agents): workstream 08's platform trimmers, installed when the module builds.
 //!
 //! Errors name the file and say what is wrong, in the UI language
