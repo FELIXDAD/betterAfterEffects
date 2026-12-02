@@ -5922,3 +5922,45 @@ fn replace_source_project_flowchart_and_last_comp() {
     run(&mut h, ids::CLOSE_TIMELINES_LEFT);
     assert_eq!(h.session().lock().open_comps, vec![other]);
 }
+
+/// File ▸ Dependencies ▸ Collect Files… opens AE's dialog, which counts the
+/// files to collect on a worker; Escape closes it.
+#[test]
+fn collect_files_dialog_counts_the_files() {
+    let mut h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("still.png");
+    std::fs::write(&file, b"1234").unwrap();
+    h.run(
+        "item.import",
+        json!({"files": [{"path": file, "name": "still.png"}]}),
+    );
+    let mut requests = PanelRequests::default();
+    let pid = PanelId::new("project");
+    let mut cx = PanelContext::new(&pid, "", &h.stage, &h.author, &h.resources, &mut requests);
+    assert!(crate::actions::handle(
+        &Invocation::new(crate::actions::ids::COLLECT_FILES),
+        &mut cx,
+        &h.session()
+    ));
+    let summary = || match &h.dialogs().lock().open {
+        Some(crate::dialogs::Dialog::CollectFiles(d)) => d.summary_text(),
+        other => panic!("expected Collect Files, got {other:?}"),
+    };
+    let mut text = None;
+    for _ in 0..200 {
+        h.dialog_frame(Vec::new());
+        text = summary();
+        if text.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        text.as_deref(),
+        Some("1 file(s) (4 bytes) will be collected.")
+    );
+    h.dialog_frame(vec![key(egui::Key::Escape)]);
+    h.dialog_frame(Vec::new());
+    assert!(!h.dialogs().is_open());
+}

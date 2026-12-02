@@ -149,6 +149,7 @@ pub(crate) fn all() -> Vec<(&'static str, &'static str)> {
         crate::dialogs::auto_trace::ZH,
         crate::data_layers::ZH,
         crate::dialogs::scene_edit::ZH,
+        crate::dialogs::collect_files::ZH,
     ]
     .concat()
 }

@@ -246,7 +246,7 @@ const FILE: &[Node] = &[
     sub(
         "Dependencies",
         &[
-            it(22806529, "Collect Files...", "motion.file.collect_files", "", B, Later),
+            it(22806529, "Collect Files...", "motion.file.collect_files", "", B, Done),
             SEP,
             it(22806531, "Consolidate All Footage", "motion.file.consolidate_all_footage", "", B, Done),
             it(22806532, "Remove Unused Footage", "motion.file.remove_unused_footage", "", B, Done),
@@ -1204,12 +1204,12 @@ const HELP: &[Node] = &[
     it(720903, "Expression Reference...", "motion.help.expression_reference", "", B, Later),
     it(720904, "Effect Reference...", "motion.help.effect_reference", "", B, Later),
     it(720905, "Animation Presets...", "motion.help.animation_presets", "", B, Later),
-    it(720906, "Keyboard Shortcuts...", "motion.help.keyboard_shortcuts", "", B, Todo),
+    it(720906, "Keyboard Shortcuts...", "motion.help.keyboard_shortcuts", "", B, Done),
     SEP,
     it(720908, "System Compatibility Report...", "motion.help.system_compatibility_report", "", B, Done),
     it(720909, "Enable Logging", "motion.help.enable_logging", "", B, Done),
     it(720910, "Reveal Logging File", "motion.help.reveal_logging_file", "", B, Done),
     SEP,
     it(720912, "Online User Forums...", "motion.help.online_user_forums", "", B, Later),
-    it(720913, "Provide Feedback...", "motion.help.provide_feedback", "", B, Todo),
+    it(720913, "Provide Feedback...", "motion.help.provide_feedback", "", B, Done),
 ];

@@ -364,6 +364,12 @@ pub mod ids {
     pub const PROJECT_FLOWCHART: &str = "motion.file.project_flowchart";
     /// Switch Between Current and Last Accessed Composition (Shift+Esc).
     pub const LAST_COMP: &str = "motion.panel.activate_most_recent_viewer";
+    /// File ▸ Dependencies ▸ Collect Files… (its dialog).
+    pub const COLLECT_FILES: &str = crate::dialogs::collect_files::ACTION;
+    /// Help ▸ Keyboard Shortcuts… (the shortcut editor) and Help ▸ Provide
+    /// Feedback… (the project's issue tracker).
+    pub const HELP_SHORTCUTS: &str = "motion.help.keyboard_shortcuts";
+    pub const FEEDBACK: &str = "motion.help.provide_feedback";
     /// Close Timeline Panels to the Left / Right (no default shortcut).
     pub const CLOSE_TIMELINES_LEFT: &str = "motion.timeline.close_timeline_panels_to_left";
     pub const CLOSE_TIMELINES_RIGHT: &str = "motion.timeline.close_timeline_panels_to_right";
@@ -896,6 +902,9 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "Replace Selected Layers with Selected Project Item",
     ),
     (ids::PROJECT_FLOWCHART, "Show Flowchart for Project"),
+    (ids::COLLECT_FILES, "Collect Files..."),
+    (ids::HELP_SHORTCUTS, "Keyboard Shortcuts..."),
+    (ids::FEEDBACK, "Provide Feedback..."),
     (
         ids::LAST_COMP,
         "Switch Between Current and Last Accessed Composition",
@@ -2167,6 +2176,9 @@ fn toggle_casts_shadows(cx: &mut PanelContext<'_>, session: &SharedSession) {
 
 /// Layer ▸ Create ▸ Create 3D Layer Instance: AE's script alerts, else an
 /// instance solid on top for each selected 3D layer.
+/// Where Help ▸ Provide Feedback… goes: a new issue on the project's tracker.
+const FEEDBACK_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/issues/new";
+
 /// Replace Selected Layers with Selected Project Item (and AE's Alt-drag of
 /// project items onto a layer): the first comp, footage or solid of `items`
 /// becomes the source of the `layers` that have one.
@@ -2975,6 +2987,18 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             }
             drop(s);
             cx.open_panel("flowchart");
+            return true;
+        }
+        ids::COLLECT_FILES => {
+            crate::dialogs::collect_files::open(cx);
+            return true;
+        }
+        ids::HELP_SHORTCUTS => {
+            cx.invoke(bae_ui::action::ids::KEYBOARD_SHORTCUTS);
+            return true;
+        }
+        ids::FEEDBACK => {
+            bae_platform::open(std::path::Path::new(FEEDBACK_URL));
             return true;
         }
         ids::CLOSE_TIMELINES_LEFT | ids::CLOSE_TIMELINES_RIGHT => {
@@ -5252,6 +5276,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "将所选图层取代为所选项目项",
     ),
     ("Show Flowchart for Project", "显示项目的流程图"),
+    ("Keyboard Shortcuts...", "键盘快捷键..."),
+    ("Provide Feedback...", "提供反馈..."),
     // The undo name of `layer.replace_source`.
     ("Replace Layer Source", "替换图层源"),
     (

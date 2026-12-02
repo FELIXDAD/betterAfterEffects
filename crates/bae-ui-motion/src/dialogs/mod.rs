@@ -8,6 +8,7 @@
 pub(crate) mod ae_import;
 pub(crate) mod auto_trace;
 mod camera_settings;
+pub(crate) mod collect_files;
 mod comp_from_selection;
 mod comp_settings;
 pub(crate) mod fields;
@@ -111,6 +112,8 @@ pub enum Dialog {
     AutoTrace(Box<auto_trace::AutoTraceDialog>),
     /// Layer ▸ Scene Edit Detection… (its options, then its progress).
     SceneEdit(Box<scene_edit::SceneEditDialog>),
+    /// File ▸ Dependencies ▸ Collect Files… (its options, then its progress).
+    CollectFiles(Box<collect_files::CollectFilesDialog>),
 }
 
 /// Open dialog and remembered values.
@@ -656,6 +659,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::PuppetRecordOptions(r) => crate::viewer::puppet_record_options_ui(ctx, cx, r),
             Dialog::AutoTrace(d) => d.ui(ctx, cx),
             Dialog::SceneEdit(d) => d.ui(ctx, cx),
+            Dialog::CollectFiles(d) => d.ui(ctx, cx),
         };
         let mut lock = dialogs.lock();
         if keep && lock.open.is_none() {
@@ -673,4 +677,5 @@ pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(photoshop::ZH);
     bae_ui::i18n::register(ae_import::ZH);
     bae_ui::i18n::register(scene_edit::ZH);
+    bae_ui::i18n::register(collect_files::ZH);
 }
