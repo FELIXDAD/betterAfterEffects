@@ -545,3 +545,39 @@ fn camera_and_light_rows_show_only_their_switches_and_open_their_settings() {
         }
     }
 }
+
+/// AE: text and shape layers are always continuously rasterized; their
+/// Collapse switch shows on but cannot be clicked (`canSetCollapseTransformation`
+/// is false), a solid's toggles.
+#[test]
+fn text_and_shape_collapse_switches_are_fixed() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let solid = h.layer.clone();
+    let text = path(
+        &h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "text", "text": "Hello"}),
+        )["path"],
+    );
+    let shape = path(
+        &h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "shape", "shape": "rect"}),
+        )["path"],
+    );
+    let mut tl = h.bars();
+    let switches = tl.last_axis.unwrap().left - 2.0 - 15.0 - 117.0 - 137.0;
+    for (layer, fixed) in [(&text, true), (&shape, true), (&solid, false)] {
+        let at = pos2(switches + 2.0 + 15.0 * 1.5, bar_rect(&tl, layer).center().y);
+        h.time += 1.0;
+        let r = h.click(&mut tl, at, Modifiers::NONE);
+        assert_eq!(
+            r.invocations.is_empty(),
+            fixed,
+            "{layer}: {:?}",
+            r.invocations
+        );
+        h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    }
+}

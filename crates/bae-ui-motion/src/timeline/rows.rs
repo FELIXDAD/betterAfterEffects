@@ -343,10 +343,14 @@ impl TimelinePanel {
                     }
                 }
                 if cols.visible(Column::Switches) {
-                    // Switches.
+                    // Switches (AE: their boxes sit 2 pt further right than the
+                    // A/V ones, centered under the header icons).
                     let sw = |i: usize| {
                         Rect::from_min_size(
-                            pos2(l + cols.x(Column::Switches) + SW * i as f32, rect.top()),
+                            pos2(
+                                l + cols.x(Column::Switches) + 2.0 + SW * i as f32,
+                                rect.top(),
+                            ),
                             vec2(SW, ROW_H),
                         )
                     };
@@ -380,9 +384,26 @@ impl TimelinePanel {
                         (6, "adjustment_layer", Icon::Adjustment),
                         (7, "three_d", three_d),
                     ] {
-                        if switches::has_switch(stage, layer, attr) {
-                            cell(sw(i), attr, icon, bool_attr(stage, layer, attr).into());
+                        if !switches::has_switch(stage, layer, attr) {
+                            continue;
                         }
+                        if switches::fixed_switch(kind.as_deref(), attr) {
+                            let r = sw(i);
+                            ui.interact(r, rid(attr), Sense::hover()).labeled(
+                                egui::WidgetType::Label,
+                                &bae_ui::a11y::context(&[&layer_ctx, tr(switch_name(icon))]),
+                            );
+                            let cell = switches::cell(r);
+                            switches::paint_cell(ui.painter(), cell, false);
+                            icons::paint(
+                                ui.painter(),
+                                Rect::from_center_size(cell.center(), vec2(15.0, 15.0)),
+                                icon,
+                                switches::FIXED_INK,
+                            );
+                            continue;
+                        }
+                        cell(sw(i), attr, icon, bool_attr(stage, layer, attr).into());
                     }
                     // Cameras and lights are always 3D: a fixed axis icon, no switch.
                     if switches::is_camera_or_light(kind.as_deref()) {
@@ -391,12 +412,13 @@ impl TimelinePanel {
                             egui::WidgetType::Label,
                             &bae_ui::a11y::context(&[&layer_ctx, tr("3D Layer")]),
                         );
-                        widgets::paint_switch(
+                        let cell = switches::cell(r);
+                        switches::paint_cell(ui.painter(), cell, true);
+                        icons::paint(
                             ui.painter(),
-                            r.shrink2(vec2(1.0, 2.0)),
-                            true,
+                            Rect::from_center_size(cell.center(), vec2(12.0, 12.0)),
                             Icon::AxisLocal,
-                            false,
+                            color::ICON,
                         );
                     }
                     if let Some(mode) = footage_frame_blending(stage, layer) {

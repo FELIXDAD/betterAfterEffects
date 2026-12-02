@@ -127,6 +127,16 @@ pub(crate) fn effect_name(match_name: &str, def: Option<&EffectDef>) -> String {
     }
 }
 
+/// Whether AE marks `match_name` as GPU accelerated (the badge after the fx
+/// switch in Effect Controls): AE's published flag for its own effects, the
+/// definition's for plugin effects.
+pub(crate) fn gpu_accelerated(match_name: &str, def: Option<&EffectDef>) -> bool {
+    match directory().iter().find(|e| e.match_name == match_name) {
+        Some(e) => e.capabilities & 8 != 0,
+        None => def.is_some_and(|d| d.gpu),
+    }
+}
+
 /// The name an applied effect shows: its own, or — while it still has the
 /// effect's English default name ("Gaussian Blur", "Gaussian Blur 2") — the
 /// effect's name in the UI language (AE names effects in the language they
@@ -480,6 +490,26 @@ mod directory_tests {
                 "雾 3D",
             ]
         );
+    }
+
+    #[test]
+    fn gpu_badge_follows_ae_effect_list() {
+        assert!(gpu_accelerated("ADBE Gaussian Blur 2", None));
+        assert!(!gpu_accelerated("ADBE Gaussian Blur", None));
+        assert!(!gpu_accelerated("ADBE Echo", None));
+        // Plugin effects: their definition says.
+        let mut def = bae_model::EffectDef {
+            match_name: "com.example.glow".into(),
+            name: "Glow".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: true,
+        };
+        assert!(gpu_accelerated("com.example.glow", Some(&def)));
+        def.gpu = false;
+        assert!(!gpu_accelerated("com.example.glow", Some(&def)));
     }
 
     #[test]

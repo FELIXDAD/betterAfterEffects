@@ -169,6 +169,9 @@ pub enum Icon {
     TextSpaceBefore,
     TextSpaceAfter,
     TextIndentIncrease,
+    // Effect Controls
+    /// The effect renders on the GPU (AE's badge after the fx switch).
+    GpuAccelerated,
 }
 
 impl Icon {
@@ -313,6 +316,7 @@ impl Icon {
         Icon::TextSpaceBefore,
         Icon::TextSpaceAfter,
         Icon::TextIndentIncrease,
+        Icon::GpuAccelerated,
     ];
 }
 
