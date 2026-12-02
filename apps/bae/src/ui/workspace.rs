@@ -207,6 +207,8 @@ pub struct Workspace {
     start_after_crash_repair: bool,
     /// Home's Recent list, read when Home opens.
     home_rows: Option<Vec<super::home::Row>>,
+    /// A project is open or being opened / imported: Home no longer shows.
+    project_requested: bool,
     /// AE's Clear Disk Cache / Clear 3D Cache question before a purge.
     clear_cache: Option<super::clear_cache::ClearCache>,
     /// Requests for the shell from the workspace's own dialogs (answered with
@@ -252,6 +254,7 @@ impl Workspace {
             crash_repair: None,
             start_after_crash_repair: false,
             home_rows: None,
+            project_requested: false,
             clear_cache: None,
             host_requests: Vec::new(),
             prefs,
@@ -349,6 +352,32 @@ impl Workspace {
         self.crash_repair = Some(super::crash_repair::CrashRepair::new(copy));
     }
 
+    /// A project starts opening or importing (File > Open / New / Import, a
+    /// recent project, a file from Finder or Explorer, a drop, the command
+    /// line, a background .aep read): Home closes now and does not come back,
+    /// also not after Crash Repair Options. Every open and import path calls
+    /// this first.
+    pub fn project_opening(&mut self) {
+        self.project_requested = true;
+        self.start_after_crash_repair = false;
+        self.dismiss_home();
+    }
+
+    /// Whether `id` opens, starts or imports a project ([`Self::project_opening`]).
+    fn opens_project(id: &str) -> bool {
+        use bae_ui_motion::actions::ids as motion;
+        matches!(
+            id,
+            bae_ui::action::ids::OPEN_PROJECT
+                | bae_ui::action::ids::NEW_PROJECT
+                | motion::IMPORT_FILE
+                | motion::IMPORT_MULTIPLE
+                | motion::IMPORT_AE_PROJECT
+                | "ae.import"
+                | "item.import"
+        )
+    }
+
     /// Close the startup Home screen as soon as a command or project takes its place.
     pub fn dismiss_home(&mut self) {
         if self.home {
@@ -365,6 +394,11 @@ impl Workspace {
     /// No project at startup: AE's Home screen (Preferences ▸ Startup &
     /// Repair ▸ Enable Home Screen), after Crash Repair Options when those show.
     pub fn start_without_project(&mut self) {
+        // An open or import already started (a project double-clicked in
+        // Finder arrives just after launch): no Home over it.
+        if self.project_requested {
+            return;
+        }
         if self.crash_repair.is_some() {
             self.start_after_crash_repair = true;
             return;
@@ -642,6 +676,9 @@ impl Workspace {
         doc: &Document,
         resources: &Resources,
     ) -> Option<Invocation> {
+        if Self::opens_project(&inv.id) {
+            self.project_opening();
+        }
         let title = String::new();
         let cx = WorkbenchContext {
             stage: doc.stage(),

@@ -1943,6 +1943,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::OpenFiles(paths) => {
                 // A file command like File > Open: `dispatch` runs it through
                 // `view_state::run_file_command`, so the project's comps are restored.
+                // Home goes now, not a frame later.
+                if !paths.is_empty() {
+                    self.workspace.project_opening();
+                }
                 if let Some(inv) = open_documents::invocation(&paths) {
                     self.pending.push(inv);
                 }

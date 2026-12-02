@@ -172,6 +172,8 @@ const ZH: &[(&str, &str)] = &[
     ("Panel Group Settings", "面板组设置"),
     ("Close Panel Group", "关闭面板组"),
     ("Undock Panel Group", "浮动面板组"),
+    // AE 26: $$$/AE/KB/S/GeneralPanel/Window/ToggleTabPanelMaximize.
+    ("Maximize Panel", "最大化面板"),
     ("Maximize Panel Group", "最大化面板组"),
     // $$$/AE/KB/S/GeneralPanel/Window/*, General/CloseWindow.
     ("Select Next Panel in Frame", "选择帧中的下一个面板"),

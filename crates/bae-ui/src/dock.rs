@@ -11,8 +11,8 @@
 //! [`Layout`], which is what workspaces save and restore.
 
 use egui::{
-    Color32, CursorIcon, Id, Key, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder,
-    Vec2, ViewportBuilder, ViewportClass, ViewportId, pos2, vec2,
+    Color32, CursorIcon, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+    ViewportBuilder, ViewportClass, ViewportId, pos2, vec2,
 };
 use serde::{Deserialize, Serialize};
 
@@ -637,6 +637,10 @@ pub struct Dock {
     /// Where closed panels were (frame, tab index, the tabs beside them): AE
     /// puts a reopened panel back in its place.
     closed: std::collections::HashMap<PanelId, (FrameId, usize, Vec<PanelId>)>,
+    /// The frames drawn last and where the pointer was over the window: AE's
+    /// ` maximizes the panel under the pointer.
+    last_frames: Vec<(FrameId, Rect)>,
+    pointer: Option<Pos2>,
 }
 
 impl Dock {
@@ -672,6 +676,8 @@ impl Dock {
             next_id: next,
             id: Id::new("bae-dock"),
             closed: std::collections::HashMap::new(),
+            last_frames: Vec::new(),
+            pointer: None,
         }
     }
 
@@ -822,14 +828,26 @@ impl Dock {
         }
     }
 
-    /// Maximize `frame` (default: the focused frame) to fill the dock, or restore
-    /// it if it is already maximized (AE: `~`).
+    /// Maximize `frame` to fill the dock, or restore it if it is already
+    /// maximized. Default: the panel under the pointer, else the focused one
+    /// (AE 26: ` maximizes or restores the panel under the pointer).
     pub fn toggle_maximize(&mut self, frame: Option<FrameId>) {
         if self.maximized.is_some() {
             self.maximized = None;
         } else {
-            self.maximized = frame.or(self.focused);
+            self.maximized = frame
+                .or_else(|| self.frame_under_pointer())
+                .or(self.focused);
         }
+    }
+
+    /// The frame under the pointer when it was last over the dock.
+    fn frame_under_pointer(&self) -> Option<FrameId> {
+        let p = self.pointer?;
+        self.last_frames
+            .iter()
+            .find(|(_, r)| r.contains(p))
+            .map(|(f, _)| *f)
     }
 
     pub fn close(&mut self, panel: &PanelId) {
@@ -981,21 +999,10 @@ impl Dock {
 
         self.drag_and_drop(ui, &frames);
         self.floating_windows(ui, host);
-        self.handle_keys(ui, &frames);
+        // ` (window.maximize_frame in the keymap) uses these.
+        self.pointer = ui.input(|i| i.pointer.hover_pos());
+        self.last_frames = frames;
         self.apply(host);
-    }
-
-    fn handle_keys(&mut self, ui: &Ui, frames: &[(FrameId, Rect)]) {
-        if ui.ctx().text_edit_focused() || crate::panel::modal_open(ui.ctx()) {
-            return;
-        }
-        // AE: the ` (tilde) key maximizes the panel group under the pointer.
-        if ui.input(|i| i.key_pressed(Key::Backtick)) {
-            let hover = ui.input(|i| i.pointer.hover_pos());
-            if let Some((fid, _)) = hover.and_then(|p| frames.iter().find(|(_, r)| r.contains(p))) {
-                self.actions.push(Action::ToggleMaximize(*fid));
-            }
-        }
     }
 
     fn drag_splitters(&mut self, ui: &Ui, splitters: &[Splitter], names: &[String]) -> bool {
@@ -2436,6 +2443,26 @@ pub fn frame_rects(root: &Node, rect: Rect) -> Vec<(FrameId, Rect)> {
 mod tests {
     use super::*;
     use egui::{Event, Modifiers, PointerButton, RawInput};
+
+    /// AE 26: ` maximizes the panel under the pointer, not the focused one;
+    /// with the pointer outside the panels, the focused one; again restores.
+    #[test]
+    fn maximize_takes_the_panel_under_the_pointer() {
+        let mut dock = Dock::new(ae_default());
+        let screen = Rect::from_min_size(Pos2::ZERO, egui::vec2(1600.0, 900.0));
+        dock.last_frames = frame_rects(&dock.layout.root, screen);
+        let (a, _) = dock.last_frames[0];
+        let (b, rb) = dock.last_frames[1];
+        dock.focused = Some(a);
+        dock.pointer = Some(rb.center());
+        dock.toggle_maximize(None);
+        assert_eq!(dock.maximized, Some(b));
+        dock.toggle_maximize(None);
+        assert_eq!(dock.maximized, None);
+        dock.pointer = None;
+        dock.toggle_maximize(None);
+        assert_eq!(dock.maximized, Some(a));
+    }
 
     /// AE's Select Next / Previous Panel in Frame (Alt+Shift+. / ,): the
     /// focused group's tabs in turn, wrapping around.

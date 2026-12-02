@@ -1018,6 +1018,32 @@ fn crash_repair_options_in_chinese() {
     }
 }
 
+/// User report (12-02): opening or importing a project fast enough left
+/// Home's New project behind it. An import (File > Import, a .aep from
+/// Finder) closes Home at once, and Home never comes back once a project
+/// started opening, also when the open request arrives before Home.
+#[test]
+fn opening_or_importing_closes_home_for_good() {
+    let mut h = first_launch();
+    h.state_mut().dispatch(Invocation::with_params(
+        bae_ui_motion::actions::ids::IMPORT_FILE,
+        serde_json::json!({ "paths": [] }),
+    ));
+    settle(&mut h);
+    assert!(!welcome_open(&h), "Home stayed over the import");
+    h.state_mut().workspace.start_without_project();
+    settle(&mut h);
+    assert!(!welcome_open(&h), "Home came back after an import");
+
+    // A project double-clicked in Finder: the open request is first.
+    let mut g = Gui::new();
+    g.workspace.project_opening();
+    g.workspace.start_without_project();
+    let mut h = gui_with(g);
+    settle(&mut h);
+    assert!(!welcome_open(&h), "Home over a project being opened");
+}
+
 /// AE: Crash Repair Options first; Home only once it closes.
 #[test]
 fn crash_repair_options_come_before_home() {

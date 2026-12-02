@@ -245,7 +245,7 @@ pub(crate) const SHELL_ACTIONS: &[(&str, &str)] = &[
     (ids::EDIT_WORKSPACES, "Edit Workspaces..."),
     (ids::OPEN_PANEL, "Open Panel"),
     (ids::CLOSE_PANEL, "Close Panel"),
-    (ids::MAXIMIZE_FRAME, "Maximize Panel Group"),
+    (ids::MAXIMIZE_FRAME, "Maximize Panel"),
     (ids::NEXT_TAB, "Select Next Panel in Frame"),
     (ids::PREVIOUS_TAB, "Select Previous Panel in Frame"),
     (
