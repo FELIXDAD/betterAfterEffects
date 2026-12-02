@@ -73,7 +73,7 @@ impl PanelProgram {
 
     fn compile(&self) -> Result<Vec<u8>, String> {
         let source = std::fs::read_to_string(&self.path).map_err(|e| e.to_string())?;
-        let mut source = super::engine::panel_source(&source);
+        let mut source = super::engine::panel_source(&source)?;
         source.push('\0');
         let rt = Runtime::new().map_err(|e| e.to_string())?;
         rt.set_memory_limit(super::engine::MEMORY_LIMIT);

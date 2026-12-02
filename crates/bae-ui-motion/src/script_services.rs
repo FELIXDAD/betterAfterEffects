@@ -3,11 +3,10 @@ mod actions;
 pub use actions::Requests;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bae_model::{PrimPath, Stage};
-use cap_std::fs::{Dir, OpenOptions};
 use serde_json::{Value, json};
 
 type Result<T> = std::result::Result<T, String>;
@@ -59,193 +58,117 @@ fn load_settings(file: Option<&Path>) -> Settings {
     Settings::default()
 }
 
-struct Grant {
-    root: PathBuf,
-    dir: Dir,
+/// AE's Preferences > Scripting & Expressions > "Allow Scripts to Write Files
+/// and Access Network". Off by default, as in AE: scripts read any file, and
+/// writing, deleting, renaming, `system.callSystem` and the network need it.
+pub const WRITE_FILES_PREF: &str = "scripting_expressions.allow_scripts_to_write_files";
+
+/// AE's error (`$$$/AE/BEE/LStr/0740`) for a write while the preference is off.
+pub const PERMISSION_DENIED: &str = "Permission denied (is Preferences > Scripting & Expressions > Allow Scripts to Write Files and Access Network enabled?)";
+
+/// Text a script reads in one go; bounds memory before it is copied into QuickJS.
+const READ_LIMIT: usize = 16 << 20;
+
+/// `a/./b/../c` as `a/c`, without following links (ExtendScript names files
+/// this way; `..` above the root stays at the root).
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if out.parent().is_some() {
+                    out.pop();
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    out
 }
 
-impl Grant {
-    fn relative<'a>(&self, path: &'a Path) -> Result<&'a Path> {
-        let path = if path.is_absolute() {
-            path.strip_prefix(&self.root)
-                .map_err(|_| "path is outside the selected script folder")?
-        } else {
-            path
-        };
-        if path.components().any(|c| {
-            !matches!(
-                c,
-                std::path::Component::Normal(_) | std::path::Component::CurDir
-            )
-        }) {
-            return Err("expected a path inside the selected script folder".into());
+/// `Folder.current` before a script sets it: in AE, the folder that holds the
+/// application (`/Applications/Adobe After Effects 2026`).
+fn app_folder() -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let bundle = exe
+        .ancestors()
+        .find(|p| p.extension().is_some_and(|x| x == "app"));
+    bundle
+        .unwrap_or(&exe)
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
+}
+
+/// ExtendScript's `Folder.desktop`, `Folder.userData` … as AE 26 names them.
+fn known_folder(name: &str) -> Option<PathBuf> {
+    use bae_platform::dirs;
+    let env = |key: &str| std::env::var_os(key).map(PathBuf::from);
+    let exe = std::env::current_exe().ok();
+    Some(match name {
+        "home" => dirs::home_dir()?,
+        "desktop" => dirs::desktop_dir()?,
+        "myDocuments" => dirs::documents_dir()?,
+        "userData" => dirs::user_config_dir()?,
+        // macOS: `$TMPDIR/TemporaryItems`, as AE reports it.
+        "temp" if cfg!(target_os = "macos") => std::env::temp_dir().join("TemporaryItems"),
+        "temp" => std::env::temp_dir(),
+        "trash" if cfg!(target_os = "macos") => dirs::home_dir()?.join(".Trash"),
+        "appData" | "commonFiles" if cfg!(target_os = "macos") => {
+            PathBuf::from("/Library/Application Support")
         }
-        Ok(if path.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            path
-        })
-    }
-
-    fn external(&self, path: &Path, new_file: bool) -> Result<PathBuf> {
-        let rel = self.relative(path)?;
-        let resolved = match self.dir.canonicalize(rel) {
-            Ok(path) => path,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && new_file => {
-                if self.dir.symlink_metadata(rel).is_ok() {
-                    return Err("invalid output link".into());
-                }
-                let parent = rel
-                    .parent()
-                    .filter(|p| !p.as_os_str().is_empty())
-                    .unwrap_or(Path::new("."));
-                self.dir
-                    .canonicalize(parent)
-                    .map_err(|e| e.to_string())?
-                    .join(rel.file_name().ok_or("expected a file name")?)
-            }
-            Err(e) => return Err(e.to_string()),
-        };
-        Ok(self.root.join(resolved))
-    }
-
-    /// Rendering frames and importing a sequence open the files next to `path`
-    /// through `std`, which follows links: refuse when one named like them (or
-    /// inside a folder named like them) leads outside the selected folder.
-    fn siblings_stay_inside(&self, path: &Path) -> Result<()> {
-        let rel = self.relative(path)?;
-        let dir = rel
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let name = rel.file_name().unwrap_or_default().to_string_lossy();
-        let prefix: String = name
-            .chars()
-            .take_while(|c| !matches!(c, '[' | '#') && !c.is_ascii_digit())
-            .collect();
-        self.links_stay_inside(dir, &prefix, 1)
-    }
-
-    fn links_stay_inside(&self, dir: &Path, prefix: &str, depth: u8) -> Result<()> {
-        let Ok(entries) = self.dir.read_dir(dir) else {
-            return Ok(());
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            if !name.to_string_lossy().starts_with(prefix) {
-                continue;
-            }
-            let rel = dir.join(&name);
-            let Ok(meta) = self.dir.symlink_metadata(&rel) else {
-                continue;
-            };
-            if meta.file_type().is_symlink() {
-                if self.dir.canonicalize(&rel).is_err() {
-                    return Err(format!(
-                        "{} links outside the selected script folder",
-                        rel.display()
-                    ));
-                }
-            } else if meta.is_dir() && depth > 0 {
-                self.links_stay_inside(&rel, "", depth - 1)?;
-            }
+        "appData" => env("ProgramData")?,
+        "commonFiles" => env("CommonProgramFiles")?,
+        "system" if cfg!(target_os = "macos") => PathBuf::from("/System"),
+        "system" => env("SystemRoot")?,
+        "startup" => exe?.parent()?.to_path_buf(),
+        "appPackage" => {
+            let exe = exe?;
+            exe.ancestors()
+                .find(|p| p.extension().is_some_and(|x| x == "app"))
+                .map_or_else(
+                    || exe.parent().map(Path::to_path_buf),
+                    |p| Some(p.to_path_buf()),
+                )?
         }
-        Ok(())
-    }
+        _ => return None,
+    })
+}
 
-    fn file(&self, op: &str, args: &Value) -> Result<Value> {
-        let path = Path::new(args["path"].as_str().unwrap_or("."));
-        let rel = self.relative(path)?;
-        let io = |e: std::io::Error| e.to_string();
-        match op {
-            "root" => Ok(json!(self.root)),
-            "absolute" => Ok(json!(self.root.join(rel))),
-            "parent" => Ok(if rel == Path::new(".") {
-                Value::Null
-            } else {
-                json!(self.root.join(rel.parent().unwrap_or(Path::new(""))))
-            }),
-            "exists" => Ok(json!(if args["folder"] == true {
-                self.dir.is_dir(rel)
-            } else {
-                self.dir.is_file(rel)
-            })),
-            "mkdir" => self
-                .dir
-                .create_dir_all(rel)
-                .map(|()| json!(true))
-                .map_err(io),
-            "list" => {
-                let mut list = Vec::new();
-                for entry in self.dir.read_dir(rel).map_err(io)? {
-                    let entry = entry.map_err(io)?;
-                    let name = entry.file_name();
-                    let p = rel.join(&name);
-                    if let Ok(meta) = self.dir.metadata(&p) {
-                        list.push((name.to_string_lossy().into_owned(), meta.is_dir()));
-                    }
-                }
-                list.sort();
-                Ok(Value::Array(
-                    list.into_iter()
-                        .map(|(name, folder)| json!({"name":name,"folder":folder}))
-                        .collect(),
-                ))
-            }
-            "open" => match args["mode"].as_str() {
-                Some("r") => {
-                    let file = match self.dir.open(rel) {
-                        Ok(f) => f,
-                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                            return Ok(Value::Null);
-                        }
-                        Err(e) => return Err(io(e)),
-                    };
-                    // Bound memory before the text is copied into QuickJS.
-                    const LIMIT: usize = 16 << 20;
-                    let mut bytes = Vec::new();
-                    file.take(LIMIT as u64 + 1)
-                        .read_to_end(&mut bytes)
-                        .map_err(io)?;
-                    if bytes.len() > LIMIT {
-                        return Err("script text file exceeds 16 MiB".into());
-                    }
-                    let text = std::str::from_utf8(&bytes)
-                        .map_err(|e| e.to_string())?
-                        .trim_start_matches('\u{feff}');
-                    Ok(json!(text))
-                }
-                Some("w" | "a") => {
-                    let mut opts = OpenOptions::new();
-                    opts.write(true)
-                        .create(true)
-                        .truncate(args["mode"] == "w")
-                        .append(args["mode"] == "a");
-                    self.dir
-                        .open_with(rel, &opts)
-                        .map(|_| json!(true))
-                        .map_err(io)
-                }
-                _ => Err("invalid file mode".into()),
-            },
-            "append" => {
-                let mut opts = OpenOptions::new();
-                opts.append(true);
-                let mut f = self.dir.open_with(rel, &opts).map_err(io)?;
-                f.write_all(args["text"].as_str().ok_or("expected text")?.as_bytes())
-                    .map(|()| json!(true))
-                    .map_err(io)
-            }
-            _ => Err(format!("unknown script file operation {op}")),
-        }
-    }
+fn system_time_ms(t: std::io::Result<std::time::SystemTime>) -> Value {
+    t.ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(Value::Null, |d| json!(d.as_millis() as f64))
+}
+
+/// Runs `command` with the system shell and returns what it printed, as
+/// ExtendScript's `system.callSystem`.
+fn call_system(command: &str) -> Result<Value> {
+    let mut cmd = if cfg!(windows) {
+        let mut c = std::process::Command::new("cmd");
+        c.arg("/C").arg(command);
+        c
+    } else {
+        let mut c = std::process::Command::new("/bin/sh");
+        c.arg("-c").arg(command);
+        c
+    };
+    let out = cmd
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    Ok(json!(String::from_utf8_lossy(&out.stdout)))
 }
 
 #[derive(Clone)]
 pub struct Desktop(Arc<State>);
 
 struct State {
-    grant: Mutex<Option<Grant>>,
+    /// The app's preferences (none until the app attaches them: writes refused).
+    prefs: Mutex<Option<Arc<bae_prefs::PrefsStore>>>,
+    /// `Folder.current`, once a script sets it.
+    current: Mutex<Option<PathBuf>>,
     settings: Mutex<Settings>,
     settings_file: Option<PathBuf>,
     queue: crate::SharedRenderQueue,
@@ -267,6 +190,8 @@ pub(crate) fn install(app: &mut bae_app::AppBuilder) {
             .map(|d| d.config_file("jsx-settings.json")),
     );
     app.insert_resource::<Arc<dyn bae_script::ScriptApplication>>(Arc::new(desktop.clone()));
+    // The app attaches its preferences (`Desktop::use_preferences`) once loaded.
+    app.insert_resource(desktop.clone());
     actions::install(app, desktop);
 }
 
@@ -278,7 +203,8 @@ impl Desktop {
     ) -> Self {
         let settings = load_settings(file.as_deref());
         Self(Arc::new(State {
-            grant: Mutex::default(),
+            prefs: Mutex::default(),
+            current: Mutex::default(),
             settings: Mutex::new(settings),
             settings_file: file,
             queue,
@@ -286,21 +212,213 @@ impl Desktop {
         }))
     }
 
-    pub fn select_folder(&self, path: &Path) -> Result<()> {
-        let root = std::path::absolute(path).map_err(|e| e.to_string())?;
-        let dir = Dir::open_ambient_dir(&root, cap_std::ambient_authority())
-            .map_err(|e| e.to_string())?;
-        *self.0.grant.lock().unwrap() = Some(Grant { root, dir });
-        Ok(())
+    /// The preferences [`WRITE_FILES_PREF`] is read from, live: a change in
+    /// Preferences applies to the next file a script writes.
+    pub fn use_preferences(&self, prefs: Arc<bae_prefs::PrefsStore>) {
+        *self.0.prefs.lock().unwrap() = Some(prefs);
     }
 
-    pub fn output(&self, path: &Path) -> Result<PathBuf> {
-        let guard = self.0.grant.lock().unwrap();
-        let grant = guard.as_ref().ok_or("choose a script folder first")?;
-        let out = grant.external(path, true)?;
-        grant.siblings_stay_inside(path)?;
-        Ok(out)
+    /// Whether scripts may write files, run commands and use the network.
+    pub fn may_write(&self) -> bool {
+        self.0
+            .prefs
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|p| p.current().bool(WRITE_FILES_PREF))
     }
+
+    fn check_write(&self) -> Result<()> {
+        if self.may_write() {
+            Ok(())
+        } else {
+            Err(bae_ui::tr(PERMISSION_DENIED).to_owned())
+        }
+    }
+
+    fn current_folder(&self) -> PathBuf {
+        self.0
+            .current
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(app_folder)
+    }
+
+    /// A script's path as the file system names it: `~` is the home folder
+    /// and a relative path starts at `Folder.current`.
+    pub fn resolve(&self, path: &str) -> PathBuf {
+        let home = match path.strip_prefix('~') {
+            Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+                bae_platform::dirs::home_dir().map(|h| h.join(rest.trim_start_matches(['/', '\\'])))
+            }
+            _ => None,
+        };
+        let path = home.unwrap_or_else(|| PathBuf::from(path));
+        lexical(&if path.is_absolute() {
+            path
+        } else {
+            self.current_folder().join(path)
+        })
+    }
+
+    /// Where a render or a project save goes: AE does not ask for the
+    /// preference for these.
+    pub fn output(&self, path: &Path) -> PathBuf {
+        self.resolve(&path.to_string_lossy())
+    }
+
+    fn path(&self, args: &Value) -> Result<PathBuf> {
+        Ok(self.resolve(args["path"].as_str().ok_or("expected a path")?))
+    }
+
+    fn file(&self, op: &str, args: &Value) -> Result<Value> {
+        let io = |e: std::io::Error| e.to_string();
+        match op {
+            "current" => Ok(json!(self.current_folder())),
+            "setCurrent" => {
+                let path = self.path(args)?;
+                if !path.is_dir() {
+                    return Ok(json!(false));
+                }
+                *self.0.current.lock().unwrap() = Some(path);
+                Ok(json!(true))
+            }
+            "mayWrite" => Ok(json!(self.may_write())),
+            "knownFolder" if args["name"] == "fs" => Ok(json!(if cfg!(windows) {
+                "Windows"
+            } else if cfg!(target_os = "macos") {
+                "Macintosh"
+            } else {
+                "Unix"
+            })),
+            "knownFolder" => Ok(json!(known_folder(
+                args["name"].as_str().ok_or("expected a folder name")?
+            ))),
+            "absolute" => Ok(json!(self.path(args)?)),
+            "parent" => Ok(json!(self.path(args)?.parent())),
+            "exists" => {
+                let path = self.path(args)?;
+                Ok(json!(if args["folder"] == true {
+                    path.is_dir()
+                } else {
+                    path.is_file()
+                }))
+            }
+            "info" => {
+                let meta = std::fs::metadata(self.path(args)?);
+                Ok(match meta {
+                    Ok(m) => json!({
+                        "length": m.len(),
+                        "modified": system_time_ms(m.modified()),
+                        "created": system_time_ms(m.created()),
+                        "readonly": m.permissions().readonly(),
+                    }),
+                    Err(_) => Value::Null,
+                })
+            }
+            "list" => {
+                let dir = self.path(args)?;
+                let mut list = Vec::new();
+                for entry in std::fs::read_dir(&dir).map_err(io)?.flatten() {
+                    let name = entry.file_name();
+                    // Follows links, as the folder and file objects do.
+                    if let Ok(meta) = std::fs::metadata(dir.join(&name)) {
+                        list.push((name.to_string_lossy().into_owned(), meta.is_dir()));
+                    }
+                }
+                list.sort();
+                Ok(Value::Array(
+                    list.into_iter()
+                        .map(|(name, folder)| json!({"name":name,"folder":folder}))
+                        .collect(),
+                ))
+            }
+            "open" => {
+                let path = self.path(args)?;
+                match args["mode"].as_str() {
+                    Some("r") => {
+                        let file = match std::fs::File::open(&path) {
+                            Ok(f) => f,
+                            Err(_) => return Ok(Value::Null),
+                        };
+                        let mut bytes = Vec::new();
+                        file.take(READ_LIMIT as u64 + 1)
+                            .read_to_end(&mut bytes)
+                            .map_err(io)?;
+                        if bytes.len() > READ_LIMIT {
+                            return Err("script text file exceeds 16 MiB".into());
+                        }
+                        let text = String::from_utf8_lossy(&bytes);
+                        Ok(json!(text.trim_start_matches('\u{feff}')))
+                    }
+                    // Like AE, opening succeeds without the preference; the
+                    // first write is refused.
+                    Some("w" | "a") if !self.may_write() => Ok(json!(true)),
+                    Some(mode @ ("w" | "a")) => std::fs::OpenOptions::new()
+                        .write(true)
+                        .create(true)
+                        .truncate(mode == "w")
+                        .append(mode == "a")
+                        .open(&path)
+                        .map(|_| json!(true))
+                        .map_err(io),
+                    _ => Err("invalid file mode".into()),
+                }
+            }
+            "append" => {
+                self.check_write()?;
+                let text = args["text"].as_str().ok_or("expected text")?;
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(self.path(args)?)
+                    .and_then(|mut f| f.write_all(text.as_bytes()))
+                    .map(|()| json!(true))
+                    .map_err(io)
+            }
+            "mkdir" => {
+                self.check_write()?;
+                Ok(json!(std::fs::create_dir_all(self.path(args)?).is_ok()))
+            }
+            "remove" => {
+                self.check_write()?;
+                let path = self.path(args)?;
+                // Folder.remove deletes empty folders only.
+                let done = if path.is_dir() {
+                    std::fs::remove_dir(&path)
+                } else {
+                    std::fs::remove_file(&path)
+                };
+                Ok(json!(done.is_ok()))
+            }
+            "rename" | "copy" => {
+                self.check_write()?;
+                let from = self.path(args)?;
+                let to = args["to"].as_str().ok_or("expected a target")?;
+                let to = if op == "rename" && !to.contains(['/', '\\']) {
+                    from.with_file_name(to)
+                } else {
+                    self.resolve(to)
+                };
+                let done = if op == "rename" {
+                    std::fs::rename(&from, &to)
+                } else {
+                    std::fs::copy(&from, &to).map(|_| ())
+                };
+                Ok(match done {
+                    Ok(()) => json!(to),
+                    Err(e) => json!({"error": e.to_string()}),
+                })
+            }
+            "callSystem" => {
+                self.check_write()?;
+                call_system(args["command"].as_str().ok_or("expected a command")?)
+            }
+            _ => Err(format!("unknown script file operation {op}")),
+        }
+    }
+
     fn setting(&self, op: &str, args: &Value) -> Result<Value> {
         let section = args["section"]
             .as_str()
@@ -447,64 +565,20 @@ impl bae_script::ScriptApplication for Desktop {
                         .outputs
                         .get_mut(index)
                         .ok_or("invalid output module index")?;
-                    output.output = self.output(Path::new(path))?.to_string_lossy().into_owned();
+                    output.output = self.output(Path::new(path)).to_string_lossy().into_owned();
                 }
                 if let Some(render) = args["render"].as_bool() {
                     item.render = render;
                 }
                 Ok(Value::Null)
             }
-            "absolute"
-                if args["path"]
-                    .as_str()
-                    .is_some_and(|s| Path::new(s).is_absolute()) =>
-            {
-                Ok(args["path"].clone())
+            "import" => {
+                let path = self.path(args)?;
+                let file = crate::import::script_footage(&path, args["sequence"] == true)?;
+                Ok(json!(file))
             }
-            _ => {
-                let guard = self.0.grant.lock().unwrap();
-                let grant = guard.as_ref().ok_or("choose a script folder first")?;
-                if op == "import" {
-                    let requested = Path::new(args["path"].as_str().ok_or("expected file")?);
-                    let path = grant.external(requested, false)?;
-                    if args["sequence"] == true {
-                        grant.siblings_stay_inside(requested)?;
-                    }
-                    let file = crate::import::script_footage(&path, args["sequence"] == true)?;
-                    Ok(json!(file))
-                } else {
-                    grant.file(op, args)
-                }
-            }
+            _ => self.file(op, args),
         }
-    }
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn frames_next_to_a_link_out_of_the_folder_are_refused() {
-        let root = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        let secret = outside.path().join("notes.txt");
-        std::fs::write(&secret, "keep").unwrap();
-        let granted = root.path().join("granted");
-        std::fs::create_dir(&granted).unwrap();
-        let grant = Grant {
-            root: granted.clone(),
-            dir: Dir::open_ambient_dir(&granted, cap_std::ambient_authority()).unwrap(),
-        };
-        let frames = Path::new("shot_[####].png");
-        assert!(grant.siblings_stay_inside(frames).is_ok());
-        std::os::unix::fs::symlink(&secret, granted.join("shot_0000.png")).unwrap();
-        assert!(grant.siblings_stay_inside(frames).is_err());
-        assert!(grant.siblings_stay_inside(Path::new("other.png")).is_ok());
-        std::fs::remove_file(granted.join("shot_0000.png")).unwrap();
-        std::fs::create_dir(granted.join("shot_0001")).unwrap();
-        std::os::unix::fs::symlink(&secret, granted.join("shot_0001/a.png")).unwrap();
-        assert!(grant.siblings_stay_inside(frames).is_err());
     }
 }
 
@@ -562,5 +636,85 @@ mod settings_tests {
         assert!(save(&d, "c3", &chunk).unwrap_err().contains("full"));
         assert_eq!(get(&d, "k"), json!("v"));
         assert_eq!(get(&d, "c3"), Value::Null);
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+
+    fn desktop(write_files: bool) -> Desktop {
+        let d = Desktop::new(
+            crate::SharedRenderQueue::default(),
+            bae_ui::files::ProjectFile::default(),
+            None,
+        );
+        let prefs = Arc::new(bae_prefs::PrefsStore::default());
+        let mut p = (*prefs.current()).clone();
+        p.set(WRITE_FILES_PREF, write_files);
+        prefs.set(p).unwrap();
+        d.use_preferences(prefs);
+        d
+    }
+
+    #[test]
+    fn paths_resolve_as_extendscript_names_them() {
+        let d = desktop(false);
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(d.resolve("x"), app_folder().join("x"));
+        assert_eq!(
+            d.file("setCurrent", &json!({"path": dir.path()})).unwrap(),
+            json!(true)
+        );
+        assert_eq!(d.resolve("a/./../b.txt"), dir.path().join("b.txt"));
+        let home = bae_platform::dirs::home_dir().unwrap();
+        assert_eq!(d.resolve("~/x y.txt"), home.join("x y.txt"));
+        assert_eq!(d.resolve("~"), home);
+        assert!(known_folder("userData").is_some_and(|p| p.is_absolute()));
+    }
+
+    #[test]
+    fn writing_needs_the_preference() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("out.txt");
+        let text = json!({"path": file, "text": "x"});
+        let d = desktop(false);
+        // As in AE: open succeeds, the write is refused.
+        assert_eq!(
+            d.file("open", &json!({"path": file, "mode": "w"})).unwrap(),
+            json!(true)
+        );
+        assert!(!file.exists());
+        assert_eq!(d.file("append", &text).unwrap_err(), PERMISSION_DENIED);
+        assert!(
+            d.file("mkdir", &json!({"path": dir.path().join("sub")}))
+                .is_err()
+        );
+        assert!(
+            d.file("callSystem", &json!({"command": "echo hi"}))
+                .is_err()
+        );
+        std::fs::write(&file, "kept").unwrap();
+        assert_eq!(
+            d.file("open", &json!({"path": file, "mode": "r"})).unwrap(),
+            json!("kept")
+        );
+        assert!(d.file("remove", &json!({"path": file})).is_err());
+        assert!(file.exists());
+
+        let d = desktop(true);
+        d.file("open", &json!({"path": file, "mode": "w"})).unwrap();
+        d.file("append", &text).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "x");
+        assert_eq!(
+            d.file("rename", &json!({"path": file, "to": "renamed.txt"}))
+                .unwrap(),
+            json!(dir.path().join("renamed.txt"))
+        );
+        assert_eq!(
+            d.file("mkdir", &json!({"path": dir.path().join("a/b")}))
+                .unwrap(),
+            json!(true)
+        );
     }
 }

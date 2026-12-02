@@ -30,6 +30,8 @@ pub(crate) struct RunState<'a, 'e, 't> {
     /// `app.beginUndoGroup` / `endUndoGroup` state, kept across the parts of
     /// an interactive run.
     pub undo: UndoRun,
+    /// The script file (`$.fileName`), when it runs from one.
+    pub file: Option<String>,
 }
 
 /// A run's undo groups.
@@ -741,7 +743,11 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             "activeComp": s.env.active_comp.as_ref().map(PrimPath::as_str),
             "selected": s.selected.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
             "version": env!("CARGO_PKG_VERSION"),
+            "file": s.file,
         })),
+        // `$.evalFile` / `#include`: a script file's text as JavaScript
+        // (JSXBIN decoded in memory).
+        "scriptText" => Ok(json!(crate::engine::script_text(&string(args, "source")?)?)),
         "log" | "alert" => {
             const MAX_ENTRIES: usize = 256;
             const MAX_BYTES: usize = 64 * 1024;

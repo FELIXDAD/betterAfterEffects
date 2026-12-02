@@ -1476,4 +1476,4 @@
 
 - **Priority:** P0 (pick-whip format, error banner), P1 (editor options), P2 (script security flags until BAE scripting exists)
 - **Owner:** bae-ui-motion (+ bae-anim, bae-plugin)
-- **Notes:** The expression engine choice (JavaScript vs Legacy ExtendScript) is a project setting, not a preference (project-comp-layers.md [prj-a], Project settings; [ani-b]). BAE decision: BAE scripting runs sandboxed; "write files / network" maps to an explicit capability grant per script.
+- **Notes:** The expression engine choice (JavaScript vs Legacy ExtendScript) is a project setting, not a preference (project-comp-layers.md [prj-a], Project settings; [ani-b]). BAE decision (2026-12-02): as in AE, scripts read any file; writing files, `system.callSystem` and network access need "Allow Scripts to Write Files and Access Network" (off by default), with AE's permission error. There is no per-script folder grant.

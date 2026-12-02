@@ -81,12 +81,38 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Run Script", "运行脚本"),
     ("Scripts", "脚本"),
     ("Script error", "脚本错误"),
+    // AE's alert for an error that stopped a script ($$$/AE/Scripting/LStr/0001).
+    (
+        "Unable to execute script at line %1. %2",
+        "在行 %1 无法执行脚本。%2",
+    ),
+    // $$$/AE/BEE/LStr/0740: writing a file without the preference.
+    (
+        crate::script_services::PERMISSION_DENIED,
+        "权限被拒绝（是否启用了“首选项”>“脚本和表达式”>“允许脚本写入文件和访问网络”？）",
+    ),
+    ("Select a folder", "选择文件夹"),
     ("The script could not be read:", "无法读取脚本："),
     ("The script could not be installed:", "无法安装脚本："),
 ];
 
-/// Script files AE runs (`.jsx`) and plain JavaScript.
-const EXTENSIONS: &[&str] = &["jsx", "js"];
+/// How AE words an error that stopped a script: "Unable to execute script at
+/// line 3. <message>" (the engine reports `TypeError at line 3: <message>`).
+fn error_text(error: &str) -> String {
+    let at_line = error.split_once(": ").and_then(|(head, message)| {
+        let (_, line) = head.rsplit_once(" at line ")?;
+        line.parse::<u32>().ok().map(|line| (line, message))
+    });
+    match at_line {
+        Some((line, message)) => tr("Unable to execute script at line %1. %2")
+            .replace("%1", &line.to_string())
+            .replace("%2", message),
+        None => format!("{}: {error}", tr("Script error")),
+    }
+}
+
+/// Script files AE runs (`.jsx`, compiled `.jsxbin`) and plain JavaScript.
+const EXTENSIONS: &[&str] = &["jsx", "jsxbin", "js"];
 
 fn is_script(path: &Path) -> bool {
     path.extension()
@@ -258,7 +284,7 @@ impl bae_ui::Panel for ScriptEditor {
             )
             .clicked()
         {
-            run_source(cx, &self.0, tr("Script Editor"));
+            run_source(cx, &self.0, tr("Script Editor"), None);
         }
         egui::ScrollArea::both().show(ui, |ui| {
             ui.add(
@@ -289,10 +315,10 @@ pub(crate) fn editor_panel() -> bae_ui::PanelKind {
     .hidden_from_window_menu()
 }
 
-fn run_source(cx: &mut PanelContext<'_>, source: &str, name: &str) {
+fn run_source(cx: &mut PanelContext<'_>, source: &str, name: &str, file: Option<&Path>) {
     let session = common::session(cx.resources);
     let s = session.lock();
-    let params = json!({"source": source, "interactive": true, "name": name, "active_comp": s.active_comp,
+    let params = json!({"source": source, "interactive": true, "name": name, "file": file, "active_comp": s.active_comp,
         "selected_layers": s.selected_layers, "time": s.active_time().as_seconds()});
     drop(s);
     if let Some(console) = cx.resources.get::<ScriptConsole>() {
@@ -336,6 +362,7 @@ impl ScriptActions {
             cx,
             &source,
             &path.file_name().unwrap_or_default().to_string_lossy(),
+            Some(path),
         );
     }
 
@@ -455,7 +482,7 @@ impl ActionHandler for ScriptActions {
                 };
                 let mut lines = report.alerts;
                 if let Some(error) = report.error {
-                    lines.push(format!("{}: {error}", tr("Script error")));
+                    lines.push(error_text(&error));
                 }
                 if !lines.is_empty() {
                     crate::dialogs::alert(cx, &report.name, lines.join("\n\n"));
@@ -586,8 +613,10 @@ mod tests {
         match &dialogs.open {
             Some(Dialog::Alert { title, message }) => {
                 assert_eq!(title, "hello.jsx");
-                assert!(message.starts_with("Comp 1\n\nScript error: "), "{message}");
-                assert!(message.contains("line 3"), "{message}");
+                assert!(
+                    message.starts_with("Comp 1\n\nUnable to execute script at line 3. "),
+                    "{message}"
+                );
             }
             other => panic!("expected an alert, got {other:?}"),
         }

@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-const CHOOSE: &str = "motion.file.choose_script_directory";
 const APPLY: &str = "motion.file.jsx_application";
 enum Phase {
     Issued,
@@ -97,14 +96,6 @@ pub(crate) fn install(app: &mut bae_app::AppBuilder, desktop: Desktop) {
         menus,
     });
     let _ = app.register_arc("bae.script.application", actions);
-    let item = MenuItemSpec::new(&["File", "Scripts"], "Choose Script Folder...", CHOOSE)
-        .workspace(crate::menus::WORKSPACE)
-        .at(vec![
-            bae_ui::menu::MenuPos::new(i32::MAX, i32::MAX),
-            bae_ui::menu::MenuPos::new(0, 4),
-        ]);
-    let _ = app.register(CHOOSE, item);
-    bae_ui::i18n::register(&[("Choose Script Folder...", "选择脚本可访问的目录...")]);
 }
 
 struct Actions {
@@ -139,40 +130,26 @@ impl Menus {
     }
 }
 impl Actions {
-    fn choose(&self, cx: &PanelContext<'_>, title: Option<&str>) -> Result<Value> {
-        let title = title.unwrap_or(tr("Choose Script Folder..."));
-        let picker = cx
-            .resources
-            .get::<SharedFilePicker>()
-            .ok_or("file picker unavailable")?;
-        let Some(path) = picker.0.pick_folder(title) else {
-            return Ok(Value::Null);
-        };
-        self.desktop.select_folder(&path)?;
-        Ok(json!(path))
-    }
-
     fn perform(&self, cx: &mut PanelContext<'_>, w: &ScriptWindow) -> Result<Option<Value>> {
         let args = &w.tree["args"];
         match w.tree["op"].as_str() {
-            Some("folder") => self.choose(cx, args["title"].as_str()).map(Some),
+            Some("folder") => {
+                let picker = cx
+                    .resources
+                    .get::<SharedFilePicker>()
+                    .ok_or("file picker unavailable")?;
+                let title = args["title"].as_str().unwrap_or(tr("Select a folder"));
+                Ok(Some(json!(picker.0.pick_folder(title))))
+            }
             Some("pickFile") => {
                 let request = OpenRequest {
                     title: args["title"].as_str().unwrap_or(tr("Open")).into(),
                     ..Default::default()
                 };
-                let Some(path) = SharedFilePicker::open(cx.resources, &request)
-                    .into_iter()
-                    .next()
-                else {
-                    return Ok(Some(Value::Null));
-                };
-                let grant = self.desktop.0.grant.lock().unwrap();
                 Ok(Some(json!(
-                    grant
-                        .as_ref()
-                        .ok_or("choose a script folder first")?
-                        .external(&path, false)?
+                    SharedFilePicker::open(cx.resources, &request)
+                        .into_iter()
+                        .next()
                 )))
             }
             Some("menu") => {
@@ -193,8 +170,7 @@ impl Actions {
             Some("save") => {
                 let path = args["path"]
                     .as_str()
-                    .map(|s| self.desktop.output(Path::new(s)))
-                    .transpose()?;
+                    .map(|s| self.desktop.output(Path::new(s)));
                 if let Some(p) = &path
                     && !p.extension().and_then(|x| x.to_str()).is_some_and(|s| {
                         s.eq_ignore_ascii_case("bae") || s.eq_ignore_ascii_case("baez")
@@ -214,16 +190,15 @@ impl Actions {
                     if queue.is_running() {
                         return Err("render queue is running".into());
                     }
-                    for item in queue
-                        .items()
-                        .iter()
-                        .filter(|i| i.render && i.status == crate::render_queue::ItemStatus::Queued)
-                    {
-                        for module in &item.outputs {
-                            self.desktop.output(Path::new(&module.output))?;
-                        }
-                        batch.push(item.id);
-                    }
+                    batch.extend(
+                        queue
+                            .items()
+                            .iter()
+                            .filter(|i| {
+                                i.render && i.status == crate::render_queue::ItemStatus::Queued
+                            })
+                            .map(|i| i.id),
+                    );
                 }
                 if batch.is_empty() {
                     return Ok(Some(Value::Null));
@@ -243,18 +218,12 @@ impl Actions {
 
 impl ActionHandler for Actions {
     fn actions(&self) -> Vec<String> {
-        vec![CHOOSE.into(), APPLY.into()]
+        vec![APPLY.into()]
     }
     fn workspace(&self) -> Option<&str> {
         Some(crate::menus::WORKSPACE)
     }
     fn handle(&self, inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
-        if inv.id == CHOOSE {
-            if let Err(e) = self.choose(cx, None) {
-                crate::dialogs::alert(cx, tr("Choose Script Folder..."), e);
-            }
-            return true;
-        }
         if inv.id != APPLY {
             return false;
         }

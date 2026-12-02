@@ -76,11 +76,16 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     if !is_subcommand {
         bae_ui_motion::register_preset_index(&mut app, dirs.data.join("Presets"));
     }
-    let prefs = if global.smoke_test.is_some() {
+    let prefs = std::sync::Arc::new(if global.smoke_test.is_some() {
         bae_prefs::PrefsStore::default()
     } else {
         bae_prefs::PrefsStore::open(dirs.config_file(bae_prefs::FILE_NAME)).0
-    };
+    });
+    // Scripts run from the menus, `bae --headless` and MCP all write files
+    // only with "Allow Scripts to Write Files and Access Network".
+    if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
+        desktop.use_preferences(prefs.clone());
+    }
     #[cfg(windows)]
     bae_media::media_foundation::set_hardware_decoding(
         prefs

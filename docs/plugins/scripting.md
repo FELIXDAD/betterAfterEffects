@@ -12,14 +12,13 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 
 | 方式 | 说明 |
 |---|---|
-| 文件 ▸ 脚本 ▸ 运行脚本文件… | 选一个 `.jsx` 或 `.js` 文件运行 |
-| 文件 ▸ 脚本 ▸ 选择脚本可访问的目录… | 授予桌面脚本读写该目录及子目录的权限，直到重新选择目录或退出应用 |
+| 文件 ▸ 脚本 ▸ 运行脚本文件… | 选一个 `.jsx`、`.jsxbin` 或 `.js` 文件运行 |
 | 窗口 ▸ *面板脚本名* | 将 `.jsx` 放入脚本目录的 `ScriptUI Panels` 子目录。重启 BAE 后，应用在后台编译面板脚本，从「窗口」菜单即可打开面板。 |
 | 文件 ▸ 脚本 ▸ *脚本名* | 运行脚本文件夹里的脚本（和 AE 的 Scripts 文件夹一样，启动时列出） |
 | 文件 ▸ 脚本 ▸ 安装脚本文件… | 把选中的脚本复制到脚本文件夹，立即出现在菜单里（AE 要重启，BAE 不用） |
 | MCP 工具 `script.run` | Agent 直接运行一段脚本，见下文 |
 | `bae.commands.invoke("script.run", …)` | 不允许：脚本不能再运行脚本 |
-| `bae.commands.invoke` 调用直接读写文件路径的命令，或用 `attr.set` 等通用命令改素材的 `file:` 属性 | 不允许：脚本只能通过授权目录里的文件对象访问文件 |
+| `bae.commands.invoke` 调用直接读写文件路径的命令，或用 `attr.set` 等通用命令改素材的 `file:` 属性 | 不允许：脚本通过 `File`、`Folder` 对象读写文件 |
 
 脚本文件夹：
 
@@ -34,7 +33,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 ## 撤销、错误和提示
 
 - 整个脚本是一个撤销步骤，“编辑 ▸ 撤销”里显示为“撤销 运行脚本”；脚本调用了 `app.beginUndoGroup(name)` 时显示为“撤销 name”（用第一个撤销组的名字）。一次运行里写了多个撤销组，也仍然只是一个撤销步骤。
-- 脚本出错时停止运行，**出错之前的修改保留**（和 AE 一样），弹窗显示错误类型、行号和信息，例如 `TypeError at line 12: cannot read property 'name' of null`。一次撤销就能撤回这次运行的全部修改。
+- 脚本出错时停止运行，**出错之前的修改保留**（和 AE 一样），弹窗照 AE 显示行号和信息，例如“在行 12 无法执行脚本。cannot read property 'name' of null”（英文界面：`Unable to execute script at line 12. …`）。MCP 和 `bae --headless` 的结果里是 `TypeError at line 12: …`。一次撤销就能撤回这次运行的全部修改。
 - `alert(msg)` 不会中途打断脚本：所有提示在脚本结束后合并到一个弹窗里显示。
 - `confirm(msg)` 总是返回 `false`（脚本运行中不弹出需要回答的对话框，避免意外执行破坏性操作），`prompt(msg, 默认值)` 返回默认值。
 - 从「文件 ▸ 脚本」运行的 JSX 文件和 ScriptUI 面板例外：`confirm`、`prompt` 和对话框的 `show()` 会停下来等用户回答，保存、渲染、选择文件时也会等应用完成。等待前后的修改仍是同一个撤销步骤（中间没有做别的操作时）。浮动窗口和面板里每次点击是一个撤销步骤；回调里 `app.beginUndoGroup` 之后还没有 `app.endUndoGroup` 时，之后的点击并入同一步。回调出错时弹窗显示错误，面板继续可用。
@@ -70,7 +69,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `selection` | 目前总是空数组 |
 | `items.addComp(name, width, height, pixelAspect, duration, frameRate)` | 新建合成（`comp.create`） |
 | `items.addFolder(name)` | 新建文件夹（`folder.create`） |
-| `importFile(new ImportOptions(file))` | 从已授权目录导入素材，返回 `FootageItem`，支持 `sequence` |
+| `importFile(new ImportOptions(file))` | 导入素材，返回 `FootageItem`，支持 `sequence` |
 | `file`、`save([file])` | 读取当前工程路径，保存当前工程或另存为 `.bae` / `.baez` |
 | `renderQueue` | 用 `items.add(comp)` 把合成加入队列。`item(i).render` 控制勾选状态，`item(i).numOutputModules` 给出输出模块数。用 `outputModule(j).file` 设置第 j 个输出路径（从 1 开始）。`render()` 等待本批所有输出完成后返回。 |
 
@@ -161,10 +160,18 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `bae.commands.invoke(id, params)` | 直接执行任意 BAE 命令（和 MCP 工具同名同参数），返回命令的输出，例如 `bae.commands.invoke("key.ease", {...})` |
 | `TextDocument`、`KeyframeInterpolationType` | 同 AE |
 
+## 文件和网络
+
+和 AE 一样：
+
+- 脚本可以读任何文件（`File.open("r")`、`read`、`readln`、`Folder.getFiles()`、`exists`、`length`、`modified`）。文本按 UTF-8 读，单次读取上限为 16 MiB。
+- 写文件、建文件夹、删除、改名、复制、`system.callSystem()` 和联网要先在「首选项 ▸ 脚本和表达式」里勾选“允许脚本写入文件和访问网络”，默认不勾选。没勾选时 `open("w")` 仍返回 `true`，第一次写入抛出 AE 的错误“权限被拒绝（是否启用了“首选项”>“脚本和表达式”>“允许脚本写入文件和访问网络”？）”；脚本没有捕获时弹出“在行 N 无法执行脚本。权限被拒绝……”。`app.preferences.getPrefAsLong("Main Pref Section v2", "Pref_SCRIPTING_FILE_NETWORK_SECURITY")` 读到的就是这个选项，脚本改不了它。
+- 从菜单、ScriptUI 面板、MCP 的 `script.run` 和 `bae --headless` 运行的脚本都看同一个选项。保存工程（`app.project.save(file)`）和渲染输出不受它限制，AE 也不限制。
+- 路径的写法同 AE：`fsName` 是系统路径；`fullName` 用 `~` 表示主目录；`absoluteURI`、`toString()`、`name`、`path` 是 URI 编码（空格写成 `%20`）。相对路径从 `Folder.current` 算起，`Folder.current` 默认是应用所在的文件夹，可以赋值。`Folder.desktop`、`myDocuments`、`userData`、`temp`、`trash`、`appData`、`commonFiles`、`system`、`startup`、`appPackage` 指向的位置和 AE 26 相同。
+
 ## 和 AE 的差别
 
 - `item.id`、`layer.id` 是工程里的路径字符串（例如 `/comps/Comp_1`），不是数字；`app.project.itemByID()` 接受它。
-- 桌面脚本通过 `Folder.selectDialog()` 或文件菜单选定一个目录。`Folder.current`、`getFiles()`、`create()`、`File.openDialog()` 和文本读写使用该目录。文本采用 UTF-8，单次读取上限为 16 MiB。
 - ScriptUI 支持窗口、面板、分组、按钮、静态和可编辑文本、复选框、单选按钮、下拉框、列表、滑块和进度条。布局使用 `orientation`、`alignChildren`、`margins` 和 `spacing`；控件可绑定 `onClick` 和 `onChange`。
 - ExtendScript 的预处理行（`#target aftereffects`、`#include`、`#targetengine`）会被忽略；可以使用现代 JavaScript 语法（`let`、箭头函数、模板字符串……）。
 - 脚本等待用户输入或应用操作时会结束当前事务；恢复执行后的修改并入同一个撤销步骤（见“撤销、错误和提示”）。

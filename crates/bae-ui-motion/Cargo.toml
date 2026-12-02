@@ -12,7 +12,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-cap-std.workspace = true
 bae-vision.workspace = true
 half.workspace = true
 png.workspace = true

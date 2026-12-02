@@ -88,14 +88,26 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
 
 /// ExtendScript preprocessor lines (`#target aftereffects`, `#include`,
 /// `#targetengine`, `#strict`) are blanked, keeping line numbers.
+/// `#include "file"` (and `//@include`) runs that file there, through
+/// `$._include`, on the same line.
 fn strip_directives(source: &str) -> String {
     source
         .lines()
         .map(|l| {
-            if l.trim_start().starts_with('#') {
-                ""
-            } else {
-                l
+            let t = l.trim_start();
+            let include = t
+                .strip_prefix("#include")
+                .or_else(|| t.strip_prefix("//@include"))
+                .map(str::trim)
+                .and_then(|rest| {
+                    let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+                    let rest = &rest[1..];
+                    Some(&rest[..rest.find(quote)?])
+                });
+            match include {
+                Some(path) => format!("$._include({});", serde_json::Value::from(path)),
+                None if t.starts_with('#') => String::new(),
+                None => l.to_owned(),
             }
         })
         .collect::<Vec<_>>()
@@ -245,7 +257,8 @@ impl Program<'_> {
                 opts.global = true;
                 opts.strict = false;
                 opts.filename = Some(SCRIPT_FILE.into());
-                ctx.eval_with_options(strip_directives(source), opts)
+                let text = script_text(source).or_else(|e| throw(ctx, &e))?;
+                ctx.eval_with_options(text, opts)
             }
             Self::Module(entry) => {
                 entry.module.load(ctx)?;
@@ -260,11 +273,21 @@ impl Program<'_> {
     }
 }
 
-pub(crate) fn panel_source(source: &str) -> String {
-    format!(
+pub(crate) fn panel_source(source: &str) -> Result<String, String> {
+    Ok(format!(
         "var __dock = new Panel(); (function(){{{}\n}}).call(__dock);",
-        strip_directives(source)
-    )
+        script_text(source)?
+    ))
+}
+
+/// What runs for a script file: JSXBIN decoded (in memory only), the
+/// `eval("@JSXBIN@…")` calls of a `.jsx` expanded, preprocessor lines blanked.
+pub(crate) fn script_text(source: &str) -> Result<String, String> {
+    if crate::jsxbin::is_jsxbin(source) {
+        return crate::jsxbin::decode(source);
+    }
+    let expanded = crate::jsxbin::expand_embedded(source);
+    Ok(strip_directives(expanded.as_deref().unwrap_or(source)))
 }
 
 pub(crate) fn interactive_file(
@@ -368,4 +391,17 @@ pub(crate) fn execute(
             .map_err(|e| describe(e, (Instant::now() >= deadline).then_some(limit)))?;
         serde_json::from_str(text.as_deref().unwrap_or("null")).map_err(|e| e.to_string())
     })
+}
+
+#[cfg(test)]
+mod directive_tests {
+    #[test]
+    fn include_lines_run_the_file_and_other_directives_are_blank() {
+        assert_eq!(
+            super::strip_directives(
+                "#target aftereffects\n  #include \"lib/a b.jsx\"\n//@include 'c.jsx'\nx();"
+            ),
+            "\n$._include(\"lib/a b.jsx\");\n$._include(\"c.jsx\");\nx();"
+        );
+    }
 }

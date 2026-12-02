@@ -8,37 +8,97 @@
     if (result.error) throw new Error(result.error);
     return result.value;
   }
+  // Paths as ExtendScript names them (checked against After Effects 26):
+  // `fsName` is the platform path; `fullName` uses "~" for the home folder;
+  // `absoluteURI`, `toString()`, `name` and `path` are URI-encoded.
+  var home = null;
+  function homeDir() { if (home === null) home = host("knownFolder",{name:"home"}) || ""; return home; }
+  function decode(s) { try { return decodeURI(s); } catch (e) { return s; } }
+  function absolute(path) {
+    var s = decode(String(path));
+    return /^(?:[A-Za-z]:[\\/]|[\\/])/.test(s) && !/(^|[\\/])\.\.?([\\/]|$)/.test(s) ? s : host("absolute", {path:s});
+  }
+  function tilde(p) {
+    var h = homeDir().replace(/\\/g,"/");
+    return h && (p === h || p.indexOf(h + "/") === 0) ? "~" + p.slice(h.length) : p;
+  }
+  function encode(s) { return encodeURI(s).replace(/%5B/g,"[").replace(/%5D/g,"]"); }
+  function join(base, name) {return base.replace(/[\\/]$/, "") + "/" + name;}
+  function fileOp(self, op, args) {
+    args = args || {}; args.path = self.fsName;
+    var v = host(op, args);
+    self.error = v && v.error ? v.error : "";
+    return v;
+  }
   function File(path) {
     if (!(this instanceof File)) return new File(path);
-    this.fsName = absolute(path);
+    this.fsName = absolute(path === undefined ? "" : path);
     this.encoding = "UTF-8";
     this.lineFeed = "Unix";
+    this.error = "";
     this._mode = null;
     this._pos = 0;
   }
   function Folder(path) {
     if (!(this instanceof Folder)) return new Folder(path);
-    this.fsName = absolute(path);
+    this.fsName = absolute(path === undefined ? "" : path);
+    this.error = "";
   }
-  function absolute(path) {
-    var s = String(path);
-    return /^(?:[A-Za-z]:[\\/]|[\\/])/.test(s) ? s : host("absolute", {path:s});
-  }
-  function join(base, name) {return base.replace(/[\\/]$/, "") + "/" + name;}
   [File, Folder].forEach(function (ctor) {
     var proto = ctor.prototype;
-    proto.toString = function () {return this.fsName;};
+    proto.toString = function () {return this.absoluteURI;};
     Object.defineProperties(proto, {
-      fullName: {get:function () {return this.fsName.replace(/\\/g,"/");}},
-      name: {get:function () {return this.fullName.split("/").pop();}},
+      fullName: {get:function () {return tilde(this.fsName.replace(/\\/g,"/"));}},
+      absoluteURI: {get:function () {return encode(this.fullName);}},
+      name: {get:function () {return encode(this.displayName);}},
+      displayName: {get:function () {return this.fsName.replace(/\\/g,"/").split("/").pop();}},
+      path: {get:function () {var p = this.parent;return p ? p.absoluteURI : "";}},
       parent: {get:function () {var p = host("parent",{path:this.fsName}); return p ? new Folder(p) : null;}},
-      exists: {get:function () {return host("exists",{path:this.fsName,folder:ctor === Folder});}}
+      exists: {get:function () {return host("exists",{path:this.fsName,folder:ctor === Folder});}},
+      hidden: {get:function () {return this.displayName.charAt(0) === ".";}},
+      readonly: {get:function () {var i = host("info",{path:this.fsName});return !!(i && i.readonly);}},
+      modified: {get:function () {var i = host("info",{path:this.fsName});return i && i.modified !== null ? new Date(i.modified) : null;}},
+      created: {get:function () {var i = host("info",{path:this.fsName});return i && i.created !== null ? new Date(i.created) : null;}},
+      alias: {get:function () {return false;}}
     });
+    proto.remove = function () {return fileOp(this,"remove");};
+    proto.rename = function (name) {
+      var v = fileOp(this,"rename",{to:String(name)});
+      if (typeof v !== "string") return false;
+      this.fsName = v; return true;
+    };
+    proto.resolve = function () {return null;};
+    proto.getRelativeURI = function () {return this.absoluteURI;};
+    ctor.encode = function (s) {return encodeURIComponent(String(s));};
+    ctor.decode = function (s) {return decode(String(s)).replace(/%2F/gi,"/");};
+    ctor.isEncodingAvailable = function (name) {return /^(utf-?8|binary|ascii|iso-8859-1|latin1)$/i.test(String(name));};
   });
-  Object.defineProperty(Folder,"current",{get:function () {return new Folder(host("root"));}});
+  var fs = null;
+  [File, Folder].forEach(function (ctor) {
+    Object.defineProperty(ctor, "fs", {get:function () {
+      if (fs === null) fs = host("knownFolder",{name:"fs"});
+      return fs;
+    }});
+  });
+  ["desktop","myDocuments","userData","temp","trash","appData","commonFiles","system","startup","appPackage"].forEach(function (name) {
+    Object.defineProperty(Folder, name, {get:function () {var p = host("knownFolder",{name:name});return p ? new Folder(p) : null;}});
+  });
+  Object.defineProperty(Folder,"current",{
+    get:function () {return new Folder(host("current"));},
+    set:function (f) {host("setCurrent",{path:f instanceof Folder ? f.fsName : absolute(f)});}
+  });
+  Object.defineProperty(File.prototype,"length",{get:function () {
+    var i = host("info",{path:this.fsName});return i ? i.length : 0;
+  }});
   Folder.selectDialog = function (title) {var p = desktop("folder",{title:title});return p ? new Folder(p) : null;};
   File.openDialog = function (title) {var p = desktop("pickFile",{title:title});return p ? new File(p) : null;};
-  Folder.prototype.create = function () {return host("mkdir",{path:this.fsName});};
+  Folder.prototype.selectDlg = function (title) {return Folder.selectDialog(title);};
+  File.prototype.openDlg = function (title) {return File.openDialog(title);};
+  Folder.prototype.create = function () {return fileOp(this,"mkdir");};
+  File.prototype.copy = function (target) {
+    var to = target instanceof File ? target.fsName : absolute(target);
+    return typeof fileOp(this,"copy",{to:to}) === "string";
+  };
   Folder.prototype.getFiles = function (filter) {
     var files = host("list",{path:this.fsName}).map(function (r) {
       return r.folder ? new Folder(join(this.fsName,r.name)) : new File(join(this.fsName,r.name));
@@ -49,29 +109,40 @@
       return Array.from(s).map(function (c) {return c === "?" ? "." : "\\u" + c.charCodeAt(0).toString(16).padStart(4,"0");}).join("");
     }).join(".*");
     var matcher = new RegExp("^" + pattern + "$","i");
-    return files.filter(function (f) {return matcher.test(f.name);});
+    return files.filter(function (f) {return matcher.test(f.displayName);});
   };
   File.prototype.open = function (mode) {
     this.close();
+    mode = String(mode || "r").toLowerCase();
+    if (mode === "e") mode = "a";
     if (!/^[rwa]$/.test(mode)) throw new Error("unknown file mode");
     var value = host("open",{path:this.fsName,mode:mode});
-    if (value === null) return false;
+    if (value === null) {this.error = "File or folder does not exist"; return false;}
+    this.error = "";
     this._mode = mode;
     this._text = mode === "r" ? value : "";
     this._pos = 0;
     return true;
   };
-  File.prototype.close = function () { this._mode = null; this._text = ""; return true; };
+  File.prototype.close = function () { var was = this._mode !== null; this._mode = null; this._text = ""; return was; };
   File.prototype.read = function (n) {
     if (this._mode !== "r") throw new Error("file is not open for reading");
     var text = this._text.slice(this._pos,n === undefined ? undefined : this._pos + Math.max(0,n));
     this._pos += text.length; return text;
   };
+  File.prototype.readch = function () {return this.read(1);};
   File.prototype.readln = function () {
     if (this._mode !== "r") throw new Error("file is not open for reading");
     var m = /^[^\r\n]*(?:\r\n|\r|\n)?/.exec(this._text.slice(this._pos))[0];
     this._pos += m.length;return m.replace(/[\r\n]+$/,"");
   };
+  File.prototype.seek = function (pos, mode) {
+    if (this._mode !== "r") return false;
+    var base = mode === 1 ? this._pos : mode === 2 ? this._text.length : 0;
+    this._pos = Math.max(0, Math.min(this._text.length, base + Number(pos)));
+    return true;
+  };
+  File.prototype.tell = function () {return this._pos;};
   Object.defineProperty(File.prototype,"eof",{get:function () {return this._mode !== "r" || this._pos >= this._text.length;}});
   File.prototype.write = function () {
     if (this._mode !== "w" && this._mode !== "a") throw new Error("file is not open for writing");
@@ -80,6 +151,10 @@
   File.prototype.writeln = function () {
     return this.write(Array.prototype.join.call(arguments,""),this.lineFeed === "Windows" ? "\r\n" : this.lineFeed === "Macintosh" ? "\r" : "\n");
   };
+  // system.callSystem: runs a shell command and returns its output; needs the
+  // same preference as writing files.
+  g.system = g.system || {};
+  g.system.callSystem = function (command) {return host("callSystem",{command:String(command)});};
   function ImportOptions(file) {this.file = file || null; this.sequence = false;}
   g.File = File; g.Folder = Folder; g.ImportOptions = ImportOptions;
   var project = g.app.project;
@@ -95,6 +170,38 @@
     haveSetting:function(s,k) {return host("setting",{section:String(s),key:String(k)}) !== null;},
     getSetting:function(s,k) {var v=host("setting",{section:String(s),key:String(k)});if(v === null) throw Error("unknown setting");return v;},
     saveSetting:function(s,k,v) {host("saveSetting",{section:String(s),key:String(k),value:String(v)});}
+  };
+  // app.preferences: what scripts check in After Effects' preferences. "Allow
+  // Scripts to Write Files and Access Network" reads BAE's own preference, and
+  // a script cannot change it. Other preferences a script saves are kept with
+  // app.settings.
+  var SECURITY = "Pref_SCRIPTING_FILE_NETWORK_SECURITY";
+  function pref(s,k) {
+    if (String(k) === SECURITY) return host("mayWrite") ? "1" : "0";
+    var v=host("setting",{section:"Preferences/"+String(s),key:String(k)});
+    if (v === null) throw Error("After Effects error: preference " + s + "/" + k + " is not set");
+    return v;
+  }
+  function savePref(s,k,v) {
+    if (String(k) === SECURITY) return;
+    host("saveSetting",{section:"Preferences/"+String(s),key:String(k),value:String(v)});
+  }
+  g.PREFType = Object.freeze({PREF_Type_MACHINE_SPECIFIC:0,PREF_Type_MACHINE_INDEPENDENT:1,
+    PREF_Type_MACHINE_INDEPENDENT_RENDER:2,PREF_Type_MACHINE_INDEPENDENT_OUTPUT:3,
+    PREF_Type_MACHINE_INDEPENDENT_COMPOSITION:4,PREF_Type_MACHINE_SPECIFIC_TEXT:5,PREF_Type_MACHINE_SPECIFIC_PAINT:6});
+  g.app.preferences = {
+    havePref:function(s,k) {try {pref(s,k);return true;} catch (e) {return false;}},
+    getPrefAsLong:function(s,k) {return parseInt(pref(s,k),10);},
+    getPrefAsFloat:function(s,k) {return parseFloat(pref(s,k));},
+    getPrefAsBool:function(s,k) {var v=pref(s,k);return v === "true" || v === "1";},
+    getPrefAsString:function(s,k) {return String(pref(s,k));},
+    savePrefAsLong:function(s,k,v) {savePref(s,k,Math.round(v));},
+    savePrefAsFloat:function(s,k,v) {savePref(s,k,Number(v));},
+    savePrefAsBool:function(s,k,v) {savePref(s,k,v ? "true" : "false");},
+    savePrefAsString:function(s,k,v) {savePref(s,k,v);},
+    deletePref:function(s,k) {savePref(s,k,"");},
+    reload:function() {},
+    saveToDisk:function() {}
   };
   g.app.findMenuCommandId = function (name) {return host("menuId",{name:String(name)});};
   g.app.executeCommand = function (id) { desktop("menu",{id:Number(id)}); };

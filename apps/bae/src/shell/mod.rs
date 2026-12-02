@@ -220,8 +220,7 @@ const COMMIT_WAIT: Duration = Duration::from_millis(300);
 const MAX_DEVICE_RECOVERIES: u32 = 3;
 
 /// Runs the GUI until the window closes. Returns the process exit code.
-pub fn run(mut app: App, global: &GlobalOptions, prefs: bae_prefs::PrefsStore) -> ExitCode {
-    let prefs = Arc::new(prefs);
+pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStore>) -> ExitCode {
     // The UI's system fonts load while the window and GPU are being set up.
     bae_ui::theme::prefetch_system_ui_fonts();
     crate::i18n::init_from_env();
