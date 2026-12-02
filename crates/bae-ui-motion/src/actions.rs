@@ -436,6 +436,27 @@ pub(crate) fn quality_of(stage: &bae_model::Stage, layer: &PrimPath) -> String {
         .unwrap_or_else(|| "best".to_owned())
 }
 
+/// Every layer of `comp` and of the comps nested in it (each comp once).
+fn layers_with_nested(stage: &bae_model::Stage, comp: &PrimPath) -> Vec<PrimPath> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![comp.clone()];
+    while let Some(c) = stack.pop() {
+        if !seen.insert(c.clone()) {
+            continue;
+        }
+        for layer in query::comp_layers(stage, &c) {
+            if query::layer_kind(stage, &layer).as_deref() == Some("pre_comp")
+                && let Some(source) = bae_motion::markers::marker_source(stage, &layer)
+            {
+                stack.push(source);
+            }
+            out.push(layer);
+        }
+    }
+    out
+}
+
 /// A layer's label (0 = none, 1–16).
 /// A layer's Sampling (`bilinear`, AE's default, or `bicubic`).
 pub(crate) fn sampling_of(stage: &bae_model::Stage, layer: &PrimPath) -> String {
@@ -1349,6 +1370,27 @@ pub fn variants() -> Vec<(String, CommandVariant)> {
         ("wireframe", "Wireframe Quality"),
     ] {
         add(ids::QUALITY, json!({ "quality": quality }), name.to_owned());
+    }
+    // AE's names of the recursing quality shortcuts.
+    for (quality, name) in [
+        (
+            "best",
+            "Set Layer Quality to Best for Focused Comp and Precomps Nested Within it",
+        ),
+        (
+            "draft",
+            "Set Layer Quality to Draft for Focused Comp and Precomps Nested Within it",
+        ),
+        (
+            "wireframe",
+            "Set Layer Quality to Wireframe for All Layers in a Comp",
+        ),
+    ] {
+        add(
+            ids::QUALITY,
+            json!({ "quality": quality, "nested": true }),
+            name.to_owned(),
+        );
     }
     // AE 26's Keyboard Shortcuts names (KB/S/General/SetSamplingQuality…).
     for (sampling, name) in [
@@ -4355,9 +4397,22 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 .get("quality")
                 .and_then(|v| v.as_str())
                 .unwrap_or("best");
-            let targets: Vec<PrimPath> = layers
+            // The recursing shortcuts: every layer of the comp and of the
+            // comps nested in it.
+            let nested = inv.params.get("nested").and_then(|v| v.as_bool()) == Some(true);
+            let pool = if nested {
+                layers_with_nested(stage, &info.path)
+            } else {
+                layers.clone()
+            };
+            let targets: Vec<PrimPath> = pool
                 .iter()
-                .filter(|l| quality_of(stage, l) != quality)
+                .filter(|l| {
+                    quality_of(stage, l) != quality
+                        && !query::is_locked(stage, l)
+                        && query::layer_kind(stage, l)
+                            .is_some_and(|k| !matches!(k.as_str(), "camera" | "light" | "audio"))
+                })
                 .cloned()
                 .collect();
             if !targets.is_empty() {
@@ -4963,6 +5018,19 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // $$$/AE/Script/EffectInstance3D/…
     ("Create 3D Layer Instance", "创建 3D 图层实例"),
     ("Error: No composition selected.", "错误 - 未选择合成。"),
+    // $$$/AE/KB/S/General/…Quality…
+    (
+        "Set Layer Quality to Best for Focused Comp and Precomps Nested Within it",
+        "将“图层质量”设置为“最佳”，以便对嵌套在其中的焦点合成和预合成进行处理",
+    ),
+    (
+        "Set Layer Quality to Draft for Focused Comp and Precomps Nested Within it",
+        "将“图层质量”设置为“草稿”，以便对嵌套在其中的焦点合成和预合成进行处理",
+    ),
+    (
+        "Set Layer Quality to Wireframe for All Layers in a Comp",
+        "将合成中所有图层的“图层质量”设置为“线框”",
+    ),
     // $$$/AE/KB/S/General/…
     ("Switch to Next Item in Viewer", "切换到查看器中的下一项"),
     (

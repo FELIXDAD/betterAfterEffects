@@ -1607,8 +1607,8 @@ pub(crate) fn delete_prims(
     Ok(())
 }
 
-/// Attributes [`SetLayerAttr`] writes: the layer switches, quality, label and
-/// blending mode.
+/// Attributes [`SetLayerAttr`] writes: the layer switches, quality,
+/// sampling, label and blending mode.
 pub const LAYER_SWITCH_ATTRS: &[&str] = &[
     "shy",
     "locked",
@@ -1622,6 +1622,7 @@ pub const LAYER_SWITCH_ATTRS: &[&str] = &[
     "adjustment_layer",
     "three_d",
     "quality",
+    "sampling",
     "label",
     "blend_mode",
     "preserve_transparency",
@@ -1637,7 +1638,7 @@ pub struct SetLayerAttrParams {
     /// `effects_enabled` = Effect (fx), `audio_enabled`, `solo`, `collapse_transformation`, `motion_blur`,
     /// `adjustment_layer`, `three_d`), `frame_blending` (`off` / `frame_mix` /
     /// `pixel_motion`; the comp's `frame_blending` switch is set with `attr.set`), `quality` (`best` / `draft` /
-    /// `wireframe`), `label` (0 = none, 1–16 = AE's label colours) or `blend_mode`
+    /// `wireframe`), `sampling` (`bilinear` / `bicubic`), `label` (0 = none, 1–16 = AE's label colours) or `blend_mode`
     /// (AE's 38 modes, `multiply` …).
     pub attr: String,
     pub value: Value,
@@ -1657,7 +1658,7 @@ impl Command for SetLayerAttr {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         if !LAYER_SWITCH_ATTRS.contains(&p.attr.as_str()) {
             return Err(fail(format!(
-                "layer.set_attr sets switches, quality, label and blending mode, not `{}`",
+                "layer.set_attr sets switches, quality, sampling, label and blending mode, not `{}`",
                 p.attr
             )));
         }

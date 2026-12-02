@@ -4541,6 +4541,48 @@ fn stereo_3d_rig_builds_eye_comps_following_the_camera() {
     assert_eq!(query::comps(&h.stage).len(), 1);
 }
 
+/// The recursing quality shortcuts (Cmd+Ctrl+U …) set every layer of the
+/// comp and of the comps nested in it, selected or not; Layer ▸ Quality ▸
+/// Bicubic / Bilinear (Alt+Shift+B / Alt+B) set the selected layers'
+/// sampling and are checked for it.
+#[test]
+fn quality_recursing_and_sampling() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, solid, shape) = h.comp_with_layers();
+    let out = h.run(
+        "layer.precompose",
+        json!({"layers": [shape], "mode": "move", "name": "Inner"}),
+    );
+    let inner = PrimPath::new(out["comp"].as_str().unwrap()).unwrap();
+    h.session().lock().open_comp(&comp);
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let mut draft = Invocation::new(ids::QUALITY);
+    draft.params = json!({"quality": "draft", "nested": true});
+    let r = h.action(&mut viewer, draft);
+    h.apply(r);
+    let all: Vec<PrimPath> = query::comp_layers(&h.stage, &comp)
+        .into_iter()
+        .chain(query::comp_layers(&h.stage, &inner))
+        .collect();
+    assert_eq!(all.len(), 3);
+    for l in &all {
+        assert_eq!(crate::actions::quality_of(&h.stage, l), "draft");
+    }
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let mut bicubic = Invocation::new(ids::SAMPLING);
+    bicubic.params = json!({"sampling": "bicubic"});
+    let r = h.action(&mut viewer, bicubic);
+    h.apply(r);
+    assert_eq!(crate::actions::sampling_of(&h.stage, &solid), "bicubic");
+    let inner_layer = query::comp_layers(&h.stage, &inner)[0].clone();
+    assert_eq!(
+        crate::actions::sampling_of(&h.stage, &inner_layer),
+        "bilinear"
+    );
+}
+
 /// Shift+. / Shift+, switch the viewer to the next / previous open comp
 /// (wrapping); Alt+Shift+C toggles Casts Shadows of the selected 3D layers
 /// only; Edit ▸ Purge ▸ Snapshot tells the viewers to drop their snapshots.
