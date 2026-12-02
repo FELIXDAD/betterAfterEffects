@@ -198,6 +198,9 @@ jobs:
         # with the collected symbols: first a UI-thread panic on a new project, then
         # a worker-thread panic with that copy open.
         timeout-minutes: 5
+        env:
+          # Windows runners print Python output as cp1252.
+          PYTHONIOENCODING: utf-8
         run: |
           bin="$(jq -r .binary size-report.json)"
           tmp="$RUNNER_TEMP"

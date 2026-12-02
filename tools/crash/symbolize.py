@@ -141,6 +141,8 @@ def symbolize(obj: Path, target: str, offsets):
 
 
 def main():
+    # Paths and names may still hold non-ASCII characters; never fail on them.
+    sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("report", type=Path)
     ap.add_argument("--symbols", type=Path, help="folder with bae.dSYM, or bae.exe and bae.pdb")
@@ -167,8 +169,9 @@ def main():
             print(f"{i:4}  {place}")
             continue
         print(f"{i:4}  {place}  {resolved[0]}")
+        # ASCII only: a Windows console (cp1252) cannot print arrows.
         for inlined_into in resolved[1:]:
-            print(f"{'':6}{'':{len(place)}}  ↳ {inlined_into}")
+            print(f"{'':6}{'':{len(place)}}  inlined into {inlined_into}")
 
 
 if __name__ == "__main__":
