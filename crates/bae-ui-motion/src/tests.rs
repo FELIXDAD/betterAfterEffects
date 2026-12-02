@@ -4541,6 +4541,51 @@ fn stereo_3d_rig_builds_eye_comps_following_the_camera() {
     assert_eq!(query::comps(&h.stage).len(), 1);
 }
 
+/// Composition ▸ Preview ▸ Audio (Numpad .): the sound alone, once, from
+/// the current time to the end; again stops it; Alt+Numpad . plays the
+/// work area from its start. The shortcut's own options are left alone.
+#[test]
+fn audio_preview_plays_sound_only() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, _, _) = h.comp_with_layers();
+    h.session().lock().open_comp(&comp);
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let rate = info.frame_rate;
+    h.run(
+        "comp.set_work_area",
+        json!({"comp": comp, "start": rate.frame_to_time(10), "end": rate.frame_to_time(20)}),
+    );
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    h.session().lock().set_time(&info, rate.frame_to_time(30));
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    h.action(&mut viewer, Invocation::new(ids::PREVIEW_AUDIO));
+    {
+        let s = h.session();
+        let s = s.lock();
+        assert!(s.is_playing());
+        assert!(!s.preview_options().video && !s.preview_options().repeat);
+        assert_eq!(s.time(&comp), rate.frame_to_time(30));
+        let pb = s.playback.as_ref().unwrap();
+        assert_eq!((pb.range.start, pb.range.end), (Time::ZERO, info.duration));
+    }
+    h.action(&mut viewer, Invocation::new(ids::PREVIEW_AUDIO));
+    assert!(!h.session().lock().is_playing());
+    assert!(h.session().lock().preview_options().video);
+    let mut work_area = Invocation::new(ids::PREVIEW_AUDIO);
+    work_area.params = json!({"work_area": true});
+    h.action(&mut viewer, work_area);
+    let s = h.session();
+    let s = s.lock();
+    let pb = s.playback.as_ref().unwrap();
+    assert_eq!(
+        (pb.range.start, pb.range.end),
+        (info.work_area.start, info.work_area.end)
+    );
+    assert_eq!(s.time(&comp), info.work_area.start);
+}
+
 /// The recursing quality shortcuts (Cmd+Ctrl+U …) set every layer of the
 /// comp and of the comps nested in it, selected or not; Layer ▸ Quality ▸
 /// Bicubic / Bilinear (Alt+Shift+B / Alt+B) set the selected layers'

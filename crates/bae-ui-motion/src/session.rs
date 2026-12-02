@@ -93,6 +93,9 @@ pub struct Playback {
     before: Time,
     /// When playback was asked for: the pre-roll waits a little at most.
     requested: Instant,
+    /// Options of this run instead of its shortcut's (Composition ▸ Preview
+    /// ▸ Audio).
+    options: Option<Box<PreviewOptions>>,
 }
 
 /// Longest the clock waits for playback's first frame (a cold start).
@@ -497,6 +500,9 @@ pub struct Session {
     footage_sound: bool,
     /// Preview panel options (range, play from, frame rate, skip …).
     pub preview: PreviewProfiles,
+    /// Options the next playback runs with instead of the shortcut's (taken
+    /// when it starts).
+    next_options: Option<PreviewOptions>,
     /// The viewer's resolution was chosen (Full, Half …): off, it is on Auto
     /// and follows the magnification, AE's default ("(Half)" at 50 %). The
     /// chosen resolution itself is the comp's (`resolution`, as in
@@ -1321,6 +1327,14 @@ impl Session {
     }
 
     pub fn preview_options(&self) -> &PreviewOptions {
+        if let Some(options) = self
+            .playback
+            .as_ref()
+            .and_then(|p| p.options.as_deref())
+            .or(self.next_options.as_ref())
+        {
+            return options;
+        }
         let shortcut = self
             .playback
             .as_ref()
@@ -1375,6 +1389,12 @@ impl Session {
     pub fn play(&mut self, info: &CompInfo) {
         let now = self.time(&info.path);
         let (from, range) = self.play_start(info);
+        let fps = self
+            .preview_options()
+            .fps
+            .unwrap_or_else(|| info.frame_rate.as_f64())
+            .max(1e-3);
+        let options = self.next_options.take().map(Box::new);
         let started = Instant::now();
         self.times.insert(info.path.clone(), from);
         let frame = info.frame_rate.time_to_frame(from);
@@ -1386,17 +1406,14 @@ impl Session {
             frame,
             start: frame,
             rate: info.frame_rate,
-            fps: self
-                .preview_options()
-                .fps
-                .unwrap_or_else(|| info.frame_rate.as_f64())
-                .max(1e-3),
+            fps,
             ordinal: 0,
             work_area: info.work_area,
             revision: None,
             range,
             before: now,
             requested: started,
+            options,
         });
         self.playback_stats = PlaybackStats {
             sample: Some(started),
@@ -1456,6 +1473,34 @@ impl Session {
             output.stop();
             false
         }
+    }
+
+    /// Composition ▸ Preview ▸ Audio: the comp's sound alone (the viewer
+    /// stays dark), once, from the current time to the end (Numpad .) or
+    /// over the work area (Alt+Numpad .).
+    pub(crate) fn preview_audio(
+        &mut self,
+        cx: &bae_ui::PanelContext<'_>,
+        info: &CompInfo,
+        work_area: bool,
+    ) {
+        let mut options = self.preview_options().clone();
+        options.video = false;
+        options.audio = true;
+        options.cache_before = false;
+        options.fullscreen = false;
+        options.repeat = false;
+        options.fps = None;
+        options.skip = 0;
+        options.from_current = !work_area;
+        options.range = if work_area {
+            PreviewRange::WorkArea
+        } else {
+            PreviewRange::EntireDuration
+        };
+        self.next_options = Some(options);
+        self.preview(cx, info);
+        self.next_options = None;
     }
 
     pub(crate) fn preview(&mut self, cx: &bae_ui::PanelContext<'_>, info: &CompInfo) {

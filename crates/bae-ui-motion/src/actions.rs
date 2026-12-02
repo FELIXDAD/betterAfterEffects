@@ -56,6 +56,9 @@ pub mod ids {
     /// Composition > Save Current Preview… (Cmd/Ctrl+Numpad 0; with Shift:
     /// the Shift+Numpad 0 preview settings).
     pub const SAVE_PREVIEW: &str = "motion.comp.save_current_preview";
+    /// Composition > Preview > Audio (Numpad .; `{"work_area": true}`:
+    /// Alt+Numpad .).
+    pub const PREVIEW_AUDIO: &str = "motion.comp.preview_audio";
     /// Layer ▸ Reveal ▸ Reveal Composition in Project (and the Timeline's
     /// empty-space menu): the comp selected in the Project panel.
     pub const REVEAL_COMP_IN_PROJECT: &str = "motion.layer.reveal_composition_in_project";
@@ -737,6 +740,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::COMP_FLOWCHART, "Composition Flowchart"),
     (ids::SET_POSTER_TIME, "Set Poster Time"),
     (ids::SAVE_PREVIEW, "Save Current Preview..."),
+    (ids::PREVIEW_AUDIO, "Audio"),
     (ids::REVEAL_COMP_IN_PROJECT, "Reveal Composition in Project"),
     (
         ids::REVEAL_IN_FLOWCHART,
@@ -998,6 +1002,16 @@ const VARIANTS: &[(&str, &str, &str)] = &[
         ids::SAVE_PREVIEW,
         r#"{"shift":true}"#,
         "Save Current Preview (Shift + Numpad 0)",
+    ),
+    (
+        ids::PREVIEW_AUDIO,
+        r#"{"work_area":false}"#,
+        "Audio Preview (Here Forward)",
+    ),
+    (
+        ids::PREVIEW_AUDIO,
+        r#"{"work_area":true}"#,
+        "Audio Preview (Work Area)",
     ),
     (ids::STEP, r#"{"frames":-1}"#, "Previous Frame"),
     (ids::STEP, r#"{"frames":1}"#, "Next Frame"),
@@ -3402,6 +3416,14 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 // tabs (the timeline's [ ] Delete and marker keys keep working).
             }
         }
+        ids::PREVIEW_AUDIO => {
+            if s.is_playing() {
+                s.stop_preview(&info);
+            } else {
+                let work_area = inv.params.get("work_area").and_then(|v| v.as_bool()) == Some(true);
+                s.preview_audio(cx, &info, work_area);
+            }
+        }
         ids::GRAPH_EDITOR => s.graph_editor = !s.graph_editor,
         ids::COMP_FLOWCHART => cx.open_panel("flowchart"),
         ids::SET_POSTER_TIME => {
@@ -5051,6 +5073,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "错误 - 不支持相机和灯光。",
     ),
     ("Save Current Preview...", "保存当前预览..."),
+    ("Audio", "音频"),
+    // $$$/AE/KB/S/Previewing/PreviewAudio…
+    ("Audio Preview (Here Forward)", "音频预览（从当前处开始）"),
+    ("Audio Preview (Work Area)", "音频预览（工作区域）"),
     (
         "Save Current Preview (Shift + Numpad 0)",
         "保存当前预览（Shift + 数字小键盘 0）",
