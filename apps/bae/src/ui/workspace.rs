@@ -214,6 +214,8 @@ pub struct Workspace {
     /// Requests for the shell from the workspace's own dialogs (answered with
     /// the Preferences buttons' requests).
     host_requests: Vec<String>,
+    /// Preferences opened: the default app for `.aep` files is read again.
+    aep_query: bool,
     /// AE-style alerts in turn (the first shows), over everything else.
     alerts: std::collections::VecDeque<PendingAlert>,
 }
@@ -275,6 +277,7 @@ impl Workspace {
             project_requested: false,
             clear_cache: None,
             host_requests: Vec::new(),
+            aep_query: false,
             alerts: std::collections::VecDeque::new(),
             prefs,
             settings: bae_ui::settings::SettingsDialog::default()
@@ -294,14 +297,40 @@ impl Workspace {
                     "startup_repair.empty_all_caches",
                     "choose",
                     "disk.clean_database_and_cache",
+                    crate::file_association::SET_BAE,
+                    crate::file_association::RESTORE_AE,
                 ]),
         }
+        .with_file_association_unknown()
+    }
+
+    /// File Association's buttons wait for the system's answer.
+    fn with_file_association_unknown(mut self) -> Self {
+        self.settings
+            .set_button_enabled(crate::file_association::SET_BAE, false);
+        self.settings
+            .set_button_enabled(crate::file_association::RESTORE_AE, false);
+        self
+    }
+
+    /// The default app for After Effects projects, read by the shell
+    /// (Preferences ▸ Startup & Repair ▸ File Association).
+    pub fn set_aep_default(&mut self, state: &crate::file_association::AepDefault) {
+        state.show(&mut self.settings);
     }
 
     /// Opens Preferences (macOS: Settings) on `page` (`general`, …).
     pub fn show_settings(&mut self, page: Option<&str>) {
         let current = self.prefs.current();
         self.settings.open(page, &current);
+        // The default app for .aep files may have changed meanwhile.
+        self.aep_query = true;
+    }
+
+    /// Whether Preferences opened since the last call: the shell reads the
+    /// default app for After Effects projects again.
+    pub fn take_aep_query(&mut self) -> bool {
+        std::mem::take(&mut self.aep_query)
     }
 
     pub fn settings_draft(&self) -> &bae_prefs::Preferences {

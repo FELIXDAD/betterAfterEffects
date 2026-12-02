@@ -40,6 +40,24 @@ BAE_ITEMS = {
     ),
 }
 
+# BAE's own groups (not in AE), last on their page. File Association: which
+# app opens After Effects projects by default (the host fills
+# <AepDefaultApp> and runs the buttons; docs/ui/settings.md).
+BAE_GROUPS = {
+    "startup_repair": (
+        'Item::Group("File Association", &['
+        'Item::Info("Opens After Effects Projects (.aep):", "<AepDefaultApp>"), '
+        'Item::Row(&[Item::Button("startup_repair.aep_set_bae", "Set to BAE"), '
+        'Item::Button("startup_repair.aep_restore_ae", "Restore to After Effects")])])',
+        {
+            "File Association": "文件关联",
+            "Opens After Effects Projects (.aep):": "打开 After Effects 项目 (.aep) 的应用:",
+            "Set to BAE": "设为 BAE",
+            "Restore to After Effects": "恢复为 After Effects",
+        },
+    ),
+}
+
 # Controls AE 26.2 (macOS) has that R1's 26.0 data lacks, each after the control
 # it follows: (page, control id) -> (item, {English: Chinese}).
 AFTER = {
@@ -96,6 +114,9 @@ def opts(options):
     return "&[" + ", ".join(out) + "]"
 
 
+# BAE's defaults where they differ from R1's data: macOS shortcuts the system
+# owns (Cmd+H, Cmd+Q, ...) stay the system's unless the user turns it off.
+DEFAULTS = {"composition.use_system_shortcut_keys": True}
 # Settings BAE shows but does not do yet: the dialog draws them greyed.
 UNSUPPORTED = {"project.dynamic_link_highest_number", "export.preview_output_during_render_queue"}
 UNSUPPORTED_GROUPS = {"Mercury Transmit"}
@@ -111,7 +132,8 @@ def pref(page, c):
     label = c.get("labelEn", "")
     tr(label, c.get("labelZh", ""))
     if t == "checkbox":
-        e = f"b({s(key)}, {s(label)}, {str(bool(c.get('default'))).lower()})"
+        on = DEFAULTS.get(key, bool(c.get("default")))
+        e = f"b({s(key)}, {s(label)}, {str(on).lower()})"
     elif t in ("number_input",):
         r = c.get("range", {})
         lo, hi, dv = r.get("min", 0), r.get("max", DYNAMIC_MAX), c.get("default")
@@ -300,6 +322,11 @@ def main():
             for c in sub:
                 tr(c["subgroupEn"], c.get("subgroupZh", ""))
             items.append(f"Item::Group({s(g['titleEn'])}, &[{', '.join(inner)}])")
+        if pid in BAE_GROUPS:
+            extra, strings = BAE_GROUPS[pid]
+            items.append(extra)
+            for en, cn in strings.items():
+                tr(en, cn)
         for c in p.get("footerControls") or []:
             tr(c.get("labelEn", ""), c.get("labelZh", ""))
             items.append(f"Item::Info({s(c['labelEn'])}, \"\")")

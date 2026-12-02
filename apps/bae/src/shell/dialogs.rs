@@ -112,7 +112,7 @@ impl FileDialogs for Native {
 
 /// The window's Win32 handle, to own the save dialog.
 #[cfg(windows)]
-fn hwnd(window: &Window) -> Option<windows::Win32::Foundation::HWND> {
+pub(super) fn hwnd(window: &Window) -> Option<windows::Win32::Foundation::HWND> {
     use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
     match window.window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(windows::Win32::Foundation::HWND(

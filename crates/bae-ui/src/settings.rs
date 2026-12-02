@@ -342,6 +342,10 @@ pub struct SettingsDialog {
     /// Buttons the host implements (others are drawn disabled); `choose` stands
     /// for every Choose… button.
     host_buttons: Vec<String>,
+    /// Host buttons the host greys for now ([`Self::set_button_enabled`]).
+    greyed_buttons: Vec<String>,
+    /// Values the host fills in for `<…>` placeholders ([`Self::set_info`]).
+    infos: Vec<(String, String)>,
     /// The UI language when the window opened and the Language value shown: a
     /// new choice switches the UI at once, Cancel switches it back.
     lang_at_open: Option<(crate::i18n::Lang, String)>,
@@ -377,6 +381,24 @@ impl SettingsDialog {
     pub fn with_host_buttons(mut self, ids: &[&str]) -> Self {
         self.host_buttons = ids.iter().map(|s| (*s).to_owned()).collect();
         self
+    }
+
+    /// Greys a host button (`false`) or enables it again (`true`).
+    pub fn set_button_enabled(&mut self, id: &str, enabled: bool) {
+        self.greyed_buttons.retain(|b| b != id);
+        if !enabled {
+            self.greyed_buttons.push(id.to_owned());
+        }
+    }
+
+    /// The text shown for an [`Item::Info`]'s `placeholder` (like
+    /// `<AepDefaultApp>`); placeholders not set show "—".
+    pub fn set_info(&mut self, placeholder: &str, value: impl Into<String>) {
+        let value = value.into();
+        match self.infos.iter_mut().find(|(p, _)| p == placeholder) {
+            Some((_, v)) => *v = value,
+            None => self.infos.push((placeholder.to_owned(), value)),
+        }
     }
 
     pub fn with_cache_root(mut self, root: Option<std::path::PathBuf>) -> Self {
@@ -738,7 +760,10 @@ impl SettingsDialog {
                         _ => None,
                     };
                     let formatted;
-                    let shown: &str = if let Some(n) = bytes {
+                    let host = self.infos.iter().find(|(p, _)| p == value);
+                    let shown: &str = if let Some((_, text)) = host {
+                        text
+                    } else if let Some(n) = bytes {
                         formatted = format!("{:.1} GB", n as f64 / (1_u64 << 30) as f64);
                         &formatted
                     } else if value.contains('<') {
@@ -787,7 +812,7 @@ impl SettingsDialog {
         } else {
             id
         };
-        self.host_buttons.iter().any(|h| h == id)
+        self.host_buttons.iter().any(|h| h == id) && !self.greyed_buttons.iter().any(|g| g == id)
     }
 
     fn pref(&mut self, ui: &mut Ui, p: &'static Pref) {

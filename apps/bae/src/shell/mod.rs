@@ -178,6 +178,9 @@ enum UserEvent {
     Render(bae_ui_motion::render_queue::RenderEvent),
     /// An agent's tool calls wait in the MCP mailbox (`agent_host`).
     Agent,
+    /// The default app for After Effects projects was read (Preferences ▸
+    /// File Association).
+    AepDefault(crate::file_association::AepDefault),
 }
 
 impl From<egui_winit::accesskit_winit::Event> for UserEvent {
@@ -1096,7 +1099,25 @@ impl Shell {
 
     /// Buttons of the Preferences window that need the system.
     fn run_settings_requests(&mut self, event_loop: &ActiveEventLoop) {
-        for request in self.workspace.take_settings_requests() {
+        let mut requests = self.workspace.take_settings_requests();
+        if self.workspace.take_aep_query() {
+            requests.push(crate::file_association::QUERY.to_owned());
+        }
+        for request in requests {
+            #[cfg(windows)]
+            let parent = self
+                .view
+                .as_ref()
+                .and_then(|v| dialogs::hwnd(&v.window))
+                .map(|h| h.0 as isize);
+            #[cfg(not(windows))]
+            let parent = None;
+            let proxy = self.proxy.clone();
+            if crate::file_association::run(&request, parent, move |state| {
+                let _ = proxy.send_event(UserEvent::AepDefault(state));
+            }) {
+                continue;
+            }
             if request == "disk.clean_database_and_cache" {
                 if let (Some(cache), Some(dirs)) = (
                     self.app
@@ -2038,6 +2059,10 @@ impl ApplicationHandler<UserEvent> for Shell {
         match event {
             UserEvent::Repaint { delay } => self.schedule_repaint(delay),
             UserEvent::Agent => self.run_agent_calls(),
+            UserEvent::AepDefault(state) => {
+                self.workspace.set_aep_default(&state);
+                self.request_redraw();
+            }
             UserEvent::CacheVolume { dir, free } => {
                 if self
                     .app
