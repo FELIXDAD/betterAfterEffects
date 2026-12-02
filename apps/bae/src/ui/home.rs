@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use bae_ui::icons::{self, Icon};
 use bae_ui::tr;
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2,
+    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, Vec2,
     epaint::CubicBezierShape, pos2, vec2,
 };
 
@@ -94,7 +94,7 @@ pub(super) fn show(ctx: &egui::Context, area: Rect, recent: &[Row], now: u64) ->
     choice
 }
 
-fn contents(ui: &mut egui::Ui, r: Rect, recent: &[Row], now: u64) -> Option<Choice> {
+fn contents(ui: &egui::Ui, r: Rect, recent: &[Row], now: u64) -> Option<Choice> {
     let mut choice = None;
     let p = ui.painter().clone();
     p.rect_filled(r, 0.0, BG);
@@ -127,17 +127,18 @@ fn contents(ui: &mut egui::Ui, r: Rect, recent: &[Row], now: u64) -> Option<Choi
         Icon::Home,
         TEXT,
     );
-    p.text(
+    bold(
+        &p,
         pos2(x0 + 42.0, home),
         Align2::LEFT_CENTER,
         home_label(),
-        FontId::proportional(13.0),
+        13.0,
         TEXT,
     );
     // AE's team projects (Creative Cloud): none in BAE yet.
     for (label, from_bottom) in [("New Team Project", 104.0), ("Open Team Project", 62.0)] {
         text_button(ui, pos2(x0, r.bottom() - from_bottom), tr(label), false)
-            .on_disabled_hover_text(tr("BAE has no team projects yet."));
+            .on_hover_text(tr("BAE has no team projects yet."));
     }
 
     // Right: the title, the card, the recent projects.
@@ -205,37 +206,65 @@ fn home_label() -> &'static str {
 
 /// A blue pill button (31 pt high) at `at` (its top left).
 fn cta(ui: &egui::Ui, at: Pos2, label: &str) -> egui::Response {
-    let size = vec2(text_width(ui, label, 14.0) + 32.0, 31.0);
+    let size = vec2(text_width(ui, label, 14.0) + 33.0, 31.0);
     let rect = Rect::from_min_size(at, size);
     let response = ui.interact(rect, ui.id().with(label), Sense::click());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
     let fill = if response.hovered() { CTA_HOVER } else { CTA };
     ui.painter().rect_filled(rect, CornerRadius::same(16), fill);
-    ui.painter().text(
+    bold(
+        ui.painter(),
         rect.center(),
         Align2::CENTER_CENTER,
         label,
-        FontId::proportional(14.0),
+        14.0,
         Color32::WHITE,
     );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A frameless button with its text 16 pt in from `at` (AE's Open project);
-/// a rounded highlight under the pointer.
-fn text_button(ui: &mut egui::Ui, at: Pos2, label: &str, enabled: bool) -> egui::Response {
+/// A frameless button with its bold text 16 pt in from `at` (AE's Open
+/// project); a rounded highlight under the pointer.
+fn text_button(ui: &egui::Ui, at: Pos2, label: &str, enabled: bool) -> egui::Response {
     let size = vec2(text_width(ui, label, 14.0) + 32.0, 31.0);
     let rect = Rect::from_min_size(at, size);
-    let color = if enabled { TEXT } else { TEXT_DIM };
-    let button = egui::Button::new(RichText::new(label).size(14.0).color(color))
-        .frame_when_inactive(false)
-        .fill(ROW_HOVER)
-        .corner_radius(CornerRadius::same(16));
-    let response = ui.add_enabled_ui(enabled, |ui| ui.put(rect, button)).inner;
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let response = ui.interact(rect, ui.id().with(label), sense);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    if enabled && response.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(16), ROW_HOVER);
+    }
+    bold(
+        ui.painter(),
+        pos2(rect.left() + 16.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        14.0,
+        if enabled { TEXT } else { TEXT_DIM },
+    );
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
         response
+    }
+}
+
+/// AE's bold labels (Adobe Clean Bold): the UI font drawn twice, half a
+/// point apart.
+fn bold(p: &egui::Painter, pos: Pos2, align: Align2, text: &str, size: f32, color: Color32) {
+    for dx in [0.0, 0.5] {
+        p.text(
+            pos + vec2(dx, 0.0),
+            align,
+            text,
+            FontId::proportional(size),
+            color,
+        );
     }
 }
 
@@ -286,33 +315,29 @@ fn logo(p: &egui::Painter, rect: Rect) {
     }
 }
 
-/// The card's picture: a path, a 3D shape, a comp and a played result,
-/// joined by a dashed arrow (AE's motion design line art, in Spectrum icons).
+/// The card's picture, AE's motion design line art (about 255 × 95 pt): a
+/// pen path, a 3D box, a camera and a screen playing the result, joined by an
+/// arrow; Spectrum icons drawn as thin outlines.
 fn illustration(p: &egui::Painter, centre: Pos2) {
-    let items = [
-        (Icon::Pen, -96.0, 44.0),
-        (Icon::Cube, -30.0, 64.0),
-        (Icon::GraphEditor, 30.0, 34.0),
-        (Icon::PlayCircle, 98.0, 56.0),
-    ];
-    for (icon, dx, size) in items {
-        icons::paint(
-            p,
-            Rect::from_center_size(centre + vec2(dx, 0.0), Vec2::splat(size)),
-            icon,
-            ART,
-        );
-    }
-    let a = centre + vec2(-10.0, 44.0);
-    let b = centre + vec2(88.0, 40.0);
+    let line = Stroke::new(1.2, ART);
+    let at = |dx: f32, dy: f32, size: f32| {
+        Rect::from_center_size(centre + vec2(dx, dy), Vec2::splat(size))
+    };
+    icons::outline(p, at(-108.0, 8.0, 64.0), Icon::LinePen, line);
+    icons::outline(p, at(-32.0, 0.0, 84.0), Icon::LineBox, line);
+    icons::outline(p, at(32.0, 4.0, 32.0), Icon::LineCamera, line);
+    icons::outline(p, at(94.0, -12.0, 70.0), Icon::LineMonitor, line);
+    icons::outline(p, at(94.0, -18.0, 22.0), Icon::LinePlay, line);
+    let a = centre + vec2(30.0, 30.0);
+    let b = centre + vec2(98.0, 30.0);
     p.add(CubicBezierShape::from_points_stroke(
-        [a, a + vec2(20.0, 20.0), b + vec2(-30.0, 22.0), b],
+        [a, a + vec2(14.0, 18.0), b + vec2(-24.0, 18.0), b],
         false,
         Color32::TRANSPARENT,
-        Stroke::new(1.5, ART),
+        line,
     ));
-    p.line_segment([b, b + vec2(-7.0, -4.0)], Stroke::new(1.5, ART));
-    p.line_segment([b, b + vec2(-6.0, 5.0)], Stroke::new(1.5, ART));
+    p.line_segment([b, b + vec2(-7.0, 2.0)], line);
+    p.line_segment([b, b + vec2(-2.0, 7.0)], line);
 }
 
 /// The Recent table (AE: Name, Recent, Size, Type); returns the project

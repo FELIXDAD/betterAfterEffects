@@ -181,6 +181,12 @@ pub enum Icon {
     FilmStrip,
     /// A light bulb: Tip of the Day.
     Tip,
+    // The Home screen's line art (drawn with [`outline`]).
+    LinePen,
+    LineBox,
+    LineCamera,
+    LineMonitor,
+    LinePlay,
 }
 
 impl Icon {
@@ -330,12 +336,23 @@ impl Icon {
         Icon::Graphic,
         Icon::FilmStrip,
         Icon::Tip,
+        Icon::LinePen,
+        Icon::LineBox,
+        Icon::LineCamera,
+        Icon::LineMonitor,
+        Icon::LinePlay,
     ];
 }
 
 /// Paint `icon` centered in `rect`, scaled to fit.
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     vector::paint(painter, rect, icon, color);
+}
+
+/// Stroke the contours of `icon`'s shapes in `rect` instead of filling
+/// them: the glyph as line art (the Home screen's illustration).
+pub fn outline(painter: &Painter, rect: Rect, icon: Icon, stroke: Stroke) {
+    vector::outline(painter, rect, icon, stroke);
 }
 
 /// Paint an arbitrary path (used for custom glyphs outside the icon set).

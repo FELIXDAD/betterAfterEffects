@@ -144,6 +144,11 @@
     "Checkmark": "spectrum/ui/CheckmarkMedium.svg",
     "Graphic": "spectrum/workflow24/Graphic.svg",
     "FilmStrip": "spectrum/workflow24/VideoOutline.svg",
-    "Tip": "spectrum/workflow/Tips.svg"
+    "Tip": "spectrum/workflow/Tips.svg",
+    "LinePen": "spectrum/workflow24/VectorDraw.svg",
+    "LineBox": "spectrum/workflow24/Box.svg",
+    "LineCamera": "spectrum/workflow24/MovieCamera.svg",
+    "LineMonitor": "spectrum/workflow24/DeviceDesktop.svg",
+    "LinePlay": "spectrum/workflow24/Play.svg"
   }
 }
