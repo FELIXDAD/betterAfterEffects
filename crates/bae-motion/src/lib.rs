@@ -82,6 +82,7 @@ pub mod comp_from_items;
 pub mod content;
 pub mod dimensions;
 pub mod effect;
+pub mod essential;
 pub mod expressions;
 mod fill;
 pub mod import;
@@ -169,6 +170,12 @@ pub use time::{
 pub fn register_commands(r: &mut CommandRegistry) {
     let results = [
         r.register(CreateComp),
+        r.register(essential::AddProperty),
+        r.register(essential::AddGroup),
+        r.register(essential::AddComment),
+        r.register(essential::Rename),
+        r.register(essential::Move),
+        r.register(essential::Remove),
         r.register(comp_from_items::CompFromItems),
         r.register(paint::AddStroke),
         r.register(roto::Freeze),

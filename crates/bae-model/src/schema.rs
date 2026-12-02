@@ -509,6 +509,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
         doc: "Composition. Layers live under its `layers` child, topmost first.",
         attrs: &[
             string("name"),
+            // Essential Graphics: the template's name (AE motionGraphicsTemplateName).
+            string("essential_name"),
             int("width", 1920),
             int("height", 1080),
             AttrDef::new(
@@ -888,6 +890,25 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("extent", 15.0).doc("Starch and Overlap: reach in pixels."),
             float("in_front", 0.0).doc("Overlap: higher draws in front."),
         ],
+    },
+    PrimSchema {
+        prim_type: PrimType::ESSENTIAL_PROPERTY,
+        doc: "A property of a prim inside the comp, published in its Essential Graphics list under `name` (a pre-comp layer showing the comp overrides it with `essential:<this prim's name>`).",
+        attrs: &[
+            prim_ref("target"),
+            string("target_attr"),
+            string("name"),
+        ],
+    },
+    PrimSchema {
+        prim_type: PrimType::ESSENTIAL_GROUP,
+        doc: "A named group of essential properties and comments.",
+        attrs: &[string("name")],
+    },
+    PrimSchema {
+        prim_type: PrimType::ESSENTIAL_COMMENT,
+        doc: "A comment in the Essential Graphics list (`name` is its text).",
+        attrs: &[string("name")],
     },
     PrimSchema {
         prim_type: PrimType::MARKER,

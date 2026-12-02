@@ -2497,3 +2497,94 @@ fn set_proxy_toggle_and_remove() {
     assert!(bae_motion::proxy::proxy_of(&fx.stage, &item).is_none());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Essential Graphics: publish a property, group it, comment, rename, give
+/// one pre-comp layer its own value; removing the group takes the layer's
+/// value with it, and one undo brings both back.
+#[test]
+fn essential_graphics_list_and_overrides() {
+    use bae_anim::LayerSource;
+    use bae_model::essential;
+    let mut f = Fx::new();
+    let inner = f.comp();
+    let card = f.layer(&inner, "solid", json!({}));
+    let main = f.comp();
+    let a = f.layer(&main, "pre_comp", json!({"source": inner}));
+    let b = f.layer(&main, "pre_comp", json!({"source": inner}));
+    let out = f.run(
+        "essential.add",
+        json!({"path": card, "attr": "transform:opacity"}),
+    );
+    let prop = p(out["path"].as_str().unwrap());
+    assert_eq!(prop.parent().unwrap(), essential::folder(&inner).unwrap());
+    let listed = essential::properties(&f.stage, &inner);
+    assert!(listed[0].name.ends_with("Opacity"), "{}", listed[0].name);
+    // Once only; only properties of the comp's own layers.
+    assert!(
+        f.try_run(
+            "essential.add",
+            json!({"path": card, "attr": "transform:opacity"})
+        )
+        .is_err()
+    );
+    assert!(
+        f.try_run(
+            "essential.add",
+            json!({"path": a, "attr": "transform:opacity", "comp": inner})
+        )
+        .is_err()
+    );
+    let group = f.run(
+        "essential.add_group",
+        json!({"comp": inner, "name": "Card"}),
+    );
+    let group = p(group["path"].as_str().unwrap());
+    let moved = f.run(
+        "essential.move",
+        json!({"path": prop, "parent": group, "index": 0}),
+    );
+    let moved = p(moved["path"].as_str().unwrap());
+    f.run(
+        "essential.add_comment",
+        json!({"comp": inner, "text": "Edit the card"}),
+    );
+    f.run(
+        "essential.rename",
+        json!({"path": moved, "name": "Card Opacity"}),
+    );
+    let listed = essential::properties(&f.stage, &inner);
+    assert_eq!((listed.len(), listed[0].name.as_str()), (1, "Card Opacity"));
+    assert_eq!(listed[0].path, moved);
+    // Layer a's own value; b shows the comp's.
+    let attr = listed[0].override_attr();
+    f.run(
+        "attr.set_at",
+        json!({"path": a, "attr": attr, "time": 0, "value": {"type": "float", "value": 25.0}}),
+    );
+    let nested = |f: &Fx, i: usize| {
+        let e = bae_anim::evaluate_comp(&f.stage, &main, Time::ZERO).unwrap();
+        let LayerSource::Comp { nested, .. } = &e.layers[i].source else {
+            panic!()
+        };
+        nested.as_ref().unwrap().layers[0].opacity
+    };
+    let (ia, ib) = (
+        query::comp_layers(&f.stage, &main)
+            .iter()
+            .position(|l| *l == a)
+            .unwrap(),
+        query::comp_layers(&f.stage, &main)
+            .iter()
+            .position(|l| *l == b)
+            .unwrap(),
+    );
+    assert!((nested(&f, ia) - 0.25).abs() < 1e-9);
+    assert!((nested(&f, ib) - 1.0).abs() < 1e-9);
+    f.run("essential.remove", json!({"paths": [group]}));
+    assert!(essential::properties(&f.stage, &inner).is_empty());
+    assert!(f.value(&a, &attr).is_none());
+    assert!((nested(&f, ia) - 1.0).abs() < 1e-9);
+    f.stage.undo(&f.author).unwrap();
+    assert_eq!(essential::properties(&f.stage, &inner).len(), 1);
+    assert!((nested(&f, ia) - 0.25).abs() < 1e-9);
+}

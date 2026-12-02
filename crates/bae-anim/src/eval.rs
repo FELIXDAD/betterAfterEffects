@@ -2107,6 +2107,10 @@ pub struct Evaluator {
     samples: Option<Arc<crate::ImageSamples>>,
     /// Values shown before they are committed ([`Evaluator::set_overrides`]).
     overrides: Arc<[AttrOverride]>,
+    /// Pre-comps compiled for one pre-comp layer that gives some of their
+    /// essential properties other values (keyed by comp and layer), with
+    /// what they depend on (the comp's dependencies and the layer).
+    instances: HashMap<(PrimPath, PrimPath), (Arc<CompiledComp>, Vec<PrimPath>)>,
 }
 
 impl Evaluator {
@@ -2150,6 +2154,11 @@ impl Evaluator {
     /// Moves the compiled comps `changes` touch to [`Self::stale`] (when they
     /// stay inside some of their layers) or drops them.
     fn mark_stale(&mut self, changes: &[bae_model::Change]) {
+        self.instances.retain(|_, (_, deps)| {
+            !deps
+                .iter()
+                .any(|d| changes.iter().any(|ch| change_touches(ch, d)))
+        });
         let touched: Vec<PrimPath> = self
             .comps
             .iter()
@@ -2187,19 +2196,25 @@ impl Evaluator {
         comp: &PrimPath,
         time: Time,
     ) -> Result<EvaluatedComp, EvalError> {
-        self.evaluate_nested(stage, comp, time, &mut Vec::new())
+        self.evaluate_nested(stage, comp, time, &mut Vec::new(), None)
     }
 
     /// Evaluate `comp` and, recursively, the pre-comps its layers show (each at its
     /// mapped time). `stack` holds the comps being evaluated, to cut cycles.
+    /// `instance`: the pre-comp layer showing `comp`, whose Essential
+    /// Properties override the comp's values.
     fn evaluate_nested(
         &mut self,
         stage: &Stage,
         comp: &PrimPath,
         time: Time,
         stack: &mut Vec<PrimPath>,
+        instance: Option<&PrimPath>,
     ) -> Result<EvaluatedComp, EvalError> {
-        let compiled = self.compiled(stage, comp)?;
+        let compiled = match instance {
+            Some(layer) => self.instance(stage, comp, layer)?,
+            None => self.compiled(stage, comp)?,
+        };
         let mut out = if compiled.has_expressions {
             self.evaluate_with_expressions(stage, &compiled, time)
         } else {
@@ -2207,18 +2222,70 @@ impl Evaluator {
         };
         stack.push(comp.clone());
         for layer in &mut out.layers {
+            let path = layer.path.clone();
             if let LayerSource::Comp { comp, time, nested } = &mut layer.source
                 && !stack.contains(comp)
                 && stack.len() < MAX_NESTING
             {
                 *nested = self
-                    .evaluate_nested(stage, comp, *time, stack)
+                    .evaluate_nested(stage, comp, *time, stack, Some(&path))
                     .ok()
                     .map(Box::new);
             }
         }
         stack.pop();
         Ok(out)
+    }
+
+    /// `comp` as the pre-comp layer `layer` shows it: compiled again with the
+    /// layer's Essential Properties in place of the properties they publish
+    /// (their keys are in the layer's time, which is the pre-comp's time
+    /// without time remapping), or the shared compiled comp when the layer
+    /// overrides nothing.
+    fn instance(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        layer: &PrimPath,
+    ) -> Result<Arc<CompiledComp>, EvalError> {
+        let key = (comp.clone(), layer.clone());
+        if let Some((c, _)) = self.instances.get(&key) {
+            return Ok(c.clone());
+        }
+        let view = stage.prim(layer);
+        let mut overrides: Vec<AttrOverride> = self.overrides.iter().cloned().collect();
+        let mut any = false;
+        for p in bae_model::essential::properties(stage, comp) {
+            let attr = p.override_attr();
+            // A value being dragged, else the layer's own.
+            let spec = self
+                .overrides
+                .iter()
+                .find(|o| o.prim == *layer && o.attr == attr)
+                .map(|o| o.spec.clone())
+                .or_else(|| view.as_ref().and_then(|v| v.attr(&attr)).cloned());
+            if let Some(spec) = spec {
+                overrides.retain(|o| !(o.prim == p.target && o.attr == p.attr));
+                overrides.push(AttrOverride {
+                    prim: p.target,
+                    attr: p.attr,
+                    spec,
+                });
+                any = true;
+            }
+        }
+        if !any {
+            return self.compiled(stage, comp);
+        }
+        let overrides: Arc<[AttrOverride]> = overrides.into();
+        let c = Arc::new(with_overrides(&overrides, || compile_comp(stage, comp))?);
+        let mut deps = c.deps.clone();
+        deps.push(layer.clone());
+        if let Some(folder) = bae_model::essential::folder(comp) {
+            deps.push(folder);
+        }
+        self.instances.insert(key, (c.clone(), deps));
+        Ok(c)
     }
 
     fn compiled(&mut self, stage: &Stage, comp: &PrimPath) -> Result<Arc<CompiledComp>, EvalError> {
@@ -2468,6 +2535,7 @@ impl Evaluator {
     pub fn clear(&mut self) {
         self.comps.clear();
         self.stale.clear();
+        self.instances.clear();
         self.comp_list = None;
         self.project = None;
         if let Some(s) = &self.samples {

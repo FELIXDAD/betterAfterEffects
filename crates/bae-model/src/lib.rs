@@ -17,6 +17,7 @@ pub mod commands;
 pub mod compose;
 pub mod effect;
 mod error;
+pub mod essential;
 mod event;
 mod ids;
 pub mod layer_styles;
