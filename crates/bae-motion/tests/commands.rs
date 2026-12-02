@@ -2210,6 +2210,57 @@ fn text_animators_animate_add_selector_and_remove() {
 }
 
 #[test]
+fn text_animators_animate_font_axes_up_to_eight_per_layer() {
+    use bae_motion::text_animators::animators_of;
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let text = fx.layer(&comp, "text", json!({"text": "Hello"}));
+    // Animate Text > Variable Font Axes > Weight: Font Axis wght at 0.
+    let out = fx.run(
+        "text.animate",
+        json!({"layers": [text], "property": "font_axes", "axes": ["wght"]}),
+    );
+    let a = p(out["animators"][0].as_str().unwrap());
+    assert_eq!(fx.value(&a, "animator:axis:wght"), Some(Value::Float(0.0)));
+    // Line Anchor comes in at 50 % (AE).
+    fx.run(
+        "text.animate",
+        json!({"animator": a, "property": "line_anchor"}),
+    );
+    assert_eq!(
+        fx.value(&a, "animator:line_anchor"),
+        Some(Value::Float(50.0))
+    );
+    // Not a tag; no axes.
+    for axes in [json!(["weight"]), json!([])] {
+        assert!(
+            fx.try_run(
+                "text.animate",
+                json!({"layers": [text], "property": "font_axes", "axes": axes}),
+            )
+            .is_err()
+        );
+    }
+    // Seven more distinct axes fit (wght again is not a new one); a ninth
+    // does not, on this layer, whichever animator it goes to.
+    let seven = [
+        "wdth", "slnt", "ital", "opsz", "GRAD", "XOPQ", "wght", "YTUC",
+    ];
+    fx.run(
+        "text.animate",
+        json!({"layers": [text], "property": "font_axes", "axes": seven}),
+    );
+    assert_eq!(animators_of(&fx.stage, &text).len(), 2);
+    for target in [json!({"layers": [text]}), json!({"animator": a})] {
+        let mut params = target.clone();
+        params["property"] = json!("font_axes");
+        params["axes"] = json!(["YOPQ"]);
+        assert!(fx.try_run("text.animate", params).is_err());
+    }
+    assert_eq!(animators_of(&fx.stage, &text).len(), 2, "nothing added");
+}
+
+#[test]
 fn set_track_matte_sets_type_source_and_hides_the_matte() {
     let mut fx = Fx::new();
     let comp = fx.comp();

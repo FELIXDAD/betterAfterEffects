@@ -385,6 +385,13 @@ pub(crate) const MENU_ZH: &[(&str, &str)] = &[
     ("Brightness", "亮度"),
     ("Tracking", "字符间距"),
     ("Line Anchor", "行锚点"),
+    ("Variable Font Axes", "可变字体轴"),
+    ("All Font Axes", "所有字体轴"),
+    // The registered axes (AE takes the names from the font).
+    ("Weight", "粗细"),
+    ("Slant", "倾斜"),
+    ("Italic", "斜体"),
+    ("Optical Size", "视觉大小"),
     ("Line Spacing", "行距"),
     ("Character Offset", "字符位移"),
     ("Character Value", "字符值"),

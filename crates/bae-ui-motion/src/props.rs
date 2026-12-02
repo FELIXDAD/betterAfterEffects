@@ -719,6 +719,15 @@ fn animator_node(stage: &Stage, animator: &PrimPath, n: usize) -> Node {
             .filter(|a| query::attr_spec(stage, animator, a).is_some())
             .map(|a| prop(stage, animator, a, per_char_3d)),
     );
+    // Variable Font Axes come last (AE's Font Axis properties).
+    if let Some(view) = stage.prim(animator) {
+        children.extend(
+            view.attr_names()
+                .into_iter()
+                .filter(|a| a.starts_with(bae_model::schema::TEXT_AXIS_PREFIX))
+                .map(|a| prop(stage, animator, a, false)),
+        );
+    }
     let name = stage
         .prim(animator)
         .and_then(|v| query::static_value(&v, "name"))

@@ -223,10 +223,64 @@ pub fn layout_animated(
         })
     });
     let replaced = replace_characters(doc, groups);
-    let mut layout =
-        crate::layout::shape_text(fonts, replaced.as_ref().unwrap_or(doc), individual_chars);
+    let doc = replaced.as_ref().unwrap_or(doc);
+    let mut layout = crate::layout::shape_text(fonts, doc, individual_chars);
+    // Variable Font Axes: shaped again with each character's axes moved,
+    // so its advance follows (AE: 0 leaves the axis as the font has it).
+    let offsets = axis_offsets(doc, groups);
+    if !offsets.is_empty() {
+        let chars = doc.text.chars().count();
+        let targets = crate::layout::axis_targets(&layout, chars, &offsets);
+        if targets.iter().any(|t| !t.is_empty()) {
+            layout = crate::layout::shape_text_varied(fonts, doc, individual_chars, &targets);
+        }
+    }
     apply_animators(&mut layout, groups);
     layout
+}
+
+/// Each animated axis and its offset per source character, by the animators'
+/// selection.
+fn axis_offsets(
+    doc: &bae_model::TextDocument,
+    groups: &[EvaluatedPrim],
+) -> Vec<([u8; 4], Vec<f64>)> {
+    let mut out: Vec<([u8; 4], Vec<f64>)> = Vec::new();
+    for g in groups
+        .iter()
+        .filter(|g| g.prim_type == Some(PrimType::TEXT_ANIMATOR))
+    {
+        let axes: Vec<([u8; 4], f64)> = g
+            .attrs
+            .iter()
+            .filter_map(|(k, v)| {
+                let tag: [u8; 4] = k
+                    .strip_prefix(bae_model::schema::TEXT_AXIS_PREFIX)?
+                    .as_bytes()
+                    .try_into()
+                    .ok()?;
+                Some((tag, v.as_f64()?))
+            })
+            .filter(|(_, v)| *v != 0.0)
+            .collect();
+        if axes.is_empty() {
+            continue;
+        }
+        let weights = text_weights(g, &doc.text);
+        for (tag, value) in axes {
+            let at = match out.iter().position(|(t, _)| *t == tag) {
+                Some(at) => at,
+                None => {
+                    out.push((tag, vec![0.0; weights.len()]));
+                    out.len() - 1
+                }
+            };
+            for (o, w) in out[at].1.iter_mut().zip(&weights) {
+                *o += value * w;
+            }
+        }
+    }
+    out
 }
 
 /// Each character's selection by an animator's selectors, counted in the

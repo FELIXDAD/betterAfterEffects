@@ -487,6 +487,12 @@
 | Animate Text ▸ Character Offset | 1179667 | `motion.anim.animate_text` | `{"property":"character_offset"}` |  |  | A | ✅ |
 | Animate Text ▸ Character Value | 1179668 | `motion.anim.animate_text` | `{"property":"character_value"}` |  |  | A | ✅ |
 | Animate Text ▸ Blur | 1179670 | `motion.anim.animate_text` | `{"property":"blur"}` |  |  | A | ✅ |
+| Animate Text ▸ Variable Font Axes ▸ All Font Axes |  | `motion.anim.animate_text` | `{"property":"font_axes"}` |  |  | A | ✅ |
+| Animate Text ▸ Variable Font Axes ▸ Weight |  | `motion.anim.animate_text` | `{"property":"font_axes","axis":"wght"}` |  |  | A | ✅ |
+| Animate Text ▸ Variable Font Axes ▸ Width |  | `motion.anim.animate_text` | `{"property":"font_axes","axis":"wdth"}` |  |  | A | ✅ |
+| Animate Text ▸ Variable Font Axes ▸ Slant |  | `motion.anim.animate_text` | `{"property":"font_axes","axis":"slnt"}` |  |  | A | ✅ |
+| Animate Text ▸ Variable Font Axes ▸ Italic |  | `motion.anim.animate_text` | `{"property":"font_axes","axis":"ital"}` |  |  | A | ✅ |
+| Animate Text ▸ Variable Font Axes ▸ Optical Size |  | `motion.anim.animate_text` | `{"property":"font_axes","axis":"opsz"}` |  |  | A | ✅ |
 | Add Text Selector ▸ Range | 1245185 | `motion.anim.add_text_selector` | `{"selector":"range"}` |  |  | A | ✅ |
 | Add Text Selector ▸ Wiggly | 1245186 | `motion.anim.add_text_selector` | `{"selector":"wiggly"}` |  |  | A | ✅ |
 | Add Text Selector ▸ Expression | 1245187 | `motion.anim.add_text_selector` | `{"selector":"expression"}` |  |  | A | ✅ |

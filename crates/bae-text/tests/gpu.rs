@@ -366,3 +366,89 @@ fn animated_blur_softens_the_selected_characters() {
     let (l0, l1) = (soft(&sharp, false), soft(&blurred, false));
     assert!(l1 < l0 * 2, "the left half stays sharp: {l1} vs {l0}");
 }
+
+/// Animate Text > Variable Font Axes: Font Axis Weight +300 on the second
+/// half (STIX Two Text, Regular 400 → Bold 700) makes those characters
+/// heavier; the first half keeps its ink. With `BAE_SHOTS=<dir>` the two
+/// frames are saved as PNGs.
+#[test]
+fn font_axis_weight_thickens_the_selected_characters() {
+    use bae_model::{FrameRate, Value};
+    use bae_render::fixture::SceneBuilder;
+    use bae_render::{AnimEvaluator, CompEvaluator as _, OutputAlpha, RenderRequest, Renderer};
+    let Some(gpu) = gpu() else { return };
+    if FontSystem::new().axes("STIX Two Text").is_empty() {
+        eprintln!("skipping: no variable STIX Two Text");
+        return;
+    }
+    let mut r = Renderer::new(gpu);
+    r.providers_mut().register(Arc::new(TextProvider::new()));
+    let mut frame = |weight: f64| {
+        let mut b = SceneBuilder::new();
+        let comp = b
+            .comp("main", 480, 200, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        let layer = b.layer(&comp, "title", "text", None).unwrap();
+        let mut text = TextDocument::new("Weight", "STIX Two Text", 110.0);
+        text.style.fill_color = [1., 0.6, 0.1, 1.];
+        b.set(&layer, "text:source", Value::TextDocument(Box::new(text)))
+            .unwrap();
+        b.set(&layer, "transform:position", Value::Vec3([40., 135., 0.]))
+            .unwrap();
+        b.solid_layer(&comp, "bg", [0.1, 0.1, 0.12, 1.], [480, 200], [0., 0.])
+            .unwrap();
+        let mut stage = b.into_stage();
+        let registry = bae_model::CommandRegistry::with_builtins();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let mut run = |id: &str, params: serde_json::Value| {
+            registry
+                .execute(&mut stage, &author, id, params)
+                .unwrap()
+                .output
+        };
+        let animator = run(
+            "text.create_animator",
+            serde_json::json!({"layer": layer, "name": "weigh"}),
+        )["path"]
+            .clone();
+        let selector = format!("{}/range", animator.as_str().unwrap());
+        run(
+            "attr.set",
+            serde_json::json!({"path": selector, "attr": "start", "value": Value::Float(50.0)}),
+        );
+        run(
+            "attr.set",
+            serde_json::json!({"path": animator, "attr": "animator:axis:wght",
+                "value": Value::Float(weight)}),
+        );
+        let rc = AnimEvaluator::new(None)
+            .evaluate(&stage, &comp, Time::ZERO)
+            .unwrap();
+        let frame = r.render_frame(&rc, &RenderRequest::full()).unwrap();
+        r.read_rgba8(&frame, OutputAlpha::Straight).unwrap()
+    };
+    let regular = frame(0.0);
+    let bold = frame(300.0);
+    if let Some(dir) = std::env::var_os("BAE_SHOTS") {
+        let dir = std::path::Path::new(&dir);
+        bae_render::png_out::write_rgba8(&dir.join("font-axis-before.png"), &regular).unwrap();
+        bae_render::png_out::write_rgba8(&dir.join("font-axis-after.png"), &bold).unwrap();
+    }
+    // Ink over "Wei" (x < 200) and over "ght" (x ≥ 240).
+    let ink = |img: &bae_gpu::transfer::ImageData, right: bool| {
+        img.data
+            .chunks(4)
+            .enumerate()
+            .filter(|(i, _)| if right { i % 480 >= 240 } else { i % 480 < 200 })
+            .filter(|(_, p)| p[0] > 128)
+            .count()
+    };
+    let (r0, r1) = (ink(&regular, true), ink(&bold, true));
+    assert!(r0 > 1000, "the text draws: {r0}");
+    assert!(r1 * 10 > r0 * 13, "the second half is bolder: {r1} vs {r0}");
+    let (l0, l1) = (ink(&regular, false), ink(&bold, false));
+    assert!(
+        l1.abs_diff(l0) * 20 < l0,
+        "the first half keeps its weight: {l1} vs {l0}"
+    );
+}

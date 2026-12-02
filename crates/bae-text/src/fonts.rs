@@ -28,6 +28,18 @@ pub struct FontFace {
     pub width: f32,
 }
 
+/// A variation axis of a variable font (in the font's own units).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FontAxis {
+    /// OpenType tag, e.g. `wght`.
+    pub tag: String,
+    /// The font's name for it, e.g. `Weight`.
+    pub name: String,
+    pub min: f32,
+    pub default: f32,
+    pub max: f32,
+}
+
 /// How a stored font name resolved.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FontMatch {
@@ -323,6 +335,51 @@ impl FontSystem {
         }
     }
 
+    /// The variation axes of the face `name` resolves to (Animate Text >
+    /// Variable Font Axes); empty for a static or missing font.
+    pub fn axes(&mut self, name: &str) -> Vec<FontAxis> {
+        let FontMatch::Found(face) = self.resolve(name) else {
+            return Vec::new();
+        };
+        let Some(info) = self.fcx.collection.family_by_name(&face.family) else {
+            return Vec::new();
+        };
+        for font in info.fonts() {
+            let Some(data) = font.load(Some(&mut self.fcx.source_cache)) else {
+                continue;
+            };
+            if postscript_name(data.as_ref(), font.index()).as_deref()
+                != Some(face.postscript_name.as_str())
+            {
+                continue;
+            }
+            let Ok(f) = skrifa::FontRef::from_index(data.as_ref(), font.index()) else {
+                return Vec::new();
+            };
+            return f
+                .axes()
+                .iter()
+                .map(|a| {
+                    let tag = a.tag().to_string();
+                    let name = f
+                        .localized_strings(a.name_id())
+                        .english_or_first()
+                        .map(|s| s.chars().collect::<String>())
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| tag.clone());
+                    FontAxis {
+                        tag,
+                        name,
+                        min: a.min_value(),
+                        default: a.default_value(),
+                        max: a.max_value(),
+                    }
+                })
+                .collect();
+        }
+        Vec::new()
+    }
+
     fn build_postscript_index(&mut self) -> FxHashMap<String, FontFace> {
         let mut index = FxHashMap::default();
         let families: Vec<String> = self
@@ -375,6 +432,21 @@ mod tests {
         if families.iter().any(|f| f == "Arial") {
             assert_eq!(fs.chinese_family_name("Arial"), None);
         }
+    }
+
+    /// Skia (macOS) is a variable font: Weight and Width; Arial has none.
+    #[test]
+    fn variable_fonts_list_their_axes() {
+        let mut fs = FontSystem::new();
+        if fs.resolve("Skia-Regular") == FontMatch::Missing {
+            return;
+        }
+        let axes = fs.axes("Skia-Regular");
+        let tags: Vec<&str> = axes.iter().map(|a| a.tag.as_str()).collect();
+        assert_eq!(tags, ["wght", "wdth"]);
+        assert_eq!(axes[0].name, "Weight");
+        assert!(axes[0].min < 1.0 && axes[0].default == 1.0 && axes[0].max > 3.0);
+        assert!(fs.axes("ArialMT").is_empty());
     }
 
     #[test]

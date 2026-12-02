@@ -1140,6 +1140,11 @@ pub static SCHEMAS: &[PrimSchema] = &[
     },
 ];
 
+/// Text animator attributes of variable font axes: `animator:axis:<tag>`
+/// (`animator:axis:wght`), each an offset in the axis's units (AE's Font
+/// Axis properties, at most 8 axes per layer).
+pub const TEXT_AXIS_PREFIX: &str = "animator:axis:";
+
 /// Schema of a built-in prim type.
 pub fn prim_schema(prim_type: &PrimType) -> Option<&'static PrimSchema> {
     SCHEMAS.iter().find(|s| &s.prim_type == prim_type)

@@ -737,6 +737,21 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
             let workspace = id_param();
             spec.checked_when(move |cx| cx.workspace == workspace)
         }
+        // Variable Font Axes: a selected text layer's font has the axis (any
+        // axis for All Font Axes).
+        actions::ids::ANIMATE_TEXT if spec_param(item.params, "property") == Some("font_axes") => {
+            let axis = spec_param(item.params, "axis");
+            spec.enabled_when(move |cx| {
+                let session = common::session(cx.resources);
+                let layers = session.lock().selected_layers.clone();
+                layers.iter().any(|l| {
+                    bae_motion::query::layer_kind(cx.stage, l).as_deref() == Some("text")
+                        && actions::text_font_axes(cx.stage, l)
+                            .iter()
+                            .any(|a| axis.is_none_or(|t| t == a.tag))
+                })
+            })
+        }
         _ => spec,
     }
 }

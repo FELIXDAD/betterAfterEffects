@@ -418,6 +418,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Randomize Order", "随机排序"),
     ("Random Seed", "随机植入"),
     ("Tracking Amount", "字符间距大小"),
+    ("Font Axis @0", "字体轴 @0"),
     ("Offset", "偏移"),
     ("Set Composition Marker", "设置合成标记"),
     ("Go to Composition Marker", "转到合成标记"),

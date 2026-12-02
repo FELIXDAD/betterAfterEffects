@@ -69,6 +69,24 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     Some(layout)
 }
 
+/// The variation axes of font `name` (Animate Text > Variable Font Axes),
+/// remembered per font; empty for a static font or while the fonts are
+/// still being scanned.
+pub(crate) fn font_axes(name: &str) -> Vec<bae_text::FontAxis> {
+    static KNOWN: std::sync::Mutex<Vec<(String, Vec<bae_text::FontAxis>)>> =
+        std::sync::Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, axes)) = known.iter().find(|(n, _)| n == name) {
+        return axes.clone();
+    }
+    let Some(Ok(mut fonts)) = FONTS.get().map(|f| f.try_lock()) else {
+        return Vec::new();
+    };
+    let axes = fonts.axes(name);
+    known.push((name.to_owned(), axes.clone()));
+    axes
+}
+
 /// AE's size and leading presets (px).
 const SIZES: [f64; 14] = [
     6.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 18.0, 24.0, 30.0, 36.0, 48.0, 60.0, 72.0,

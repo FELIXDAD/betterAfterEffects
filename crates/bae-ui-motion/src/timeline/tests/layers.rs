@@ -161,6 +161,16 @@ fn animate_text_adds_an_animator_that_the_timeline_shows() {
     for want in ["X Rotation", "Y Rotation", "Z Rotation"] {
         assert!(got.iter().any(|g| g == want), "{want} in {got:?}");
     }
+    // Variable Font Axes: AE's "Font Axis @0", named after the axis.
+    h.run(
+        "text.animate",
+        json!({"layers": [text], "property": "font_axes", "axes": ["wght", "XOPQ"]}),
+    );
+    let mut got = Vec::new();
+    labels(&crate::props::layer_tree(&h.stage, &text), &mut got);
+    for want in ["Font Axis Weight", "Font Axis XOPQ"] {
+        assert!(got.iter().any(|g| g == want), "{want} in {got:?}");
+    }
 }
 
 #[test]

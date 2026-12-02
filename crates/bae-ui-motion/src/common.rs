@@ -162,7 +162,24 @@ pub(crate) fn int_choices(attr: &str) -> Option<&'static [(i64, &'static str)]> 
     }
 }
 
+/// The registered name of OpenType variation axis `tag` (Weight for
+/// `wght`); other axes go by their tag.
+pub(crate) fn font_axis_name(tag: &str) -> &str {
+    match tag {
+        "wght" => "Weight",
+        "wdth" => "Width",
+        "slnt" => "Slant",
+        "ital" => "Italic",
+        "opsz" => "Optical Size",
+        _ => tag,
+    }
+}
+
 pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool) -> String {
+    // A variable font axis: AE's "Font Axis @0" with the axis's name.
+    if let Some(tag) = attr.strip_prefix(bae_model::schema::TEXT_AXIS_PREFIX) {
+        return bae_ui::tr("Font Axis @0").replace("@0", bae_ui::tr(font_axis_name(tag)));
+    }
     let fixed = match attr {
         "audio:levels" => "Audio Levels",
         "time_remap" => "Time Remap",

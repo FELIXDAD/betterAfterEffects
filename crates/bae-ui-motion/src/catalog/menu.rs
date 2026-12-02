@@ -950,9 +950,18 @@ const ANIMATION: &[Node] = &[
             SEP,
             it(1179670, "Blur", "motion.anim.animate_text", r#"{"property":"blur"}"#, A, Done),
             SEP,
+            // AE fills this from the font when it opens; here the registered
+            // axes stay listed, greyed when the layer's font lacks them.
             sub(
                 "Variable Font Axes",
                 &[
+                    it(0, "All Font Axes", "motion.anim.animate_text", r#"{"property":"font_axes"}"#, A, Done),
+                    SEP,
+                    it(0, "Weight", "motion.anim.animate_text", r#"{"property":"font_axes","axis":"wght"}"#, A, Done),
+                    it(0, "Width", "motion.anim.animate_text", r#"{"property":"font_axes","axis":"wdth"}"#, A, Done),
+                    it(0, "Slant", "motion.anim.animate_text", r#"{"property":"font_axes","axis":"slnt"}"#, A, Done),
+                    it(0, "Italic", "motion.anim.animate_text", r#"{"property":"font_axes","axis":"ital"}"#, A, Done),
+                    it(0, "Optical Size", "motion.anim.animate_text", r#"{"property":"font_axes","axis":"opsz"}"#, A, Done),
                 ],
             ),
         ],

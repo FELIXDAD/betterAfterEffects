@@ -489,6 +489,65 @@ impl TextLayout {
     }
 }
 
+/// Per source character (`chars` of them): variation settings moving its
+/// font's axes by `offsets` (`(tag, offset per source character)`) from where
+/// `layout` has them, within each axis's range. Characters without an offset,
+/// and axes their font does not have, get none.
+pub(crate) fn axis_targets(
+    layout: &TextLayout,
+    chars: usize,
+    offsets: &[([u8; 4], Vec<f64>)],
+) -> Vec<Vec<parley::FontVariation>> {
+    let mut out = vec![Vec::new(); chars];
+    let mut seen = vec![false; chars];
+    for run in &layout.runs {
+        let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index) else {
+            continue;
+        };
+        let axes = font.axes();
+        for g in &run.glyphs {
+            for i in layout.chars[g.char_index].source.clone() {
+                if i >= chars || std::mem::replace(&mut seen[i], true) {
+                    continue;
+                }
+                for (tag, offs) in offsets {
+                    let d = offs.get(i).copied().unwrap_or(0.0);
+                    let Some(axis) = axes.iter().find(|a| a.tag().to_be_bytes() == *tag) else {
+                        continue;
+                    };
+                    if d == 0.0 {
+                        continue;
+                    }
+                    let n = run
+                        .normalized_coords
+                        .get(axis.index())
+                        .map_or(NormalizedCoord::ZERO, |b| NormalizedCoord::from_bits(*b));
+                    // The axis value the run has: its normalized coordinate
+                    // mapped back (avar included), by bisection.
+                    let skrifa_tag = axis.tag();
+                    let (mut lo, mut hi) = (axis.min_value(), axis.max_value());
+                    for _ in 0..24 {
+                        let mid = (lo + hi) / 2.0;
+                        let at = axes.location([(skrifa_tag, mid)]);
+                        if at.coords().get(axis.index()).copied().unwrap_or_default() < n {
+                            lo = mid;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    let value =
+                        ((lo + hi) / 2.0 + d as f32).clamp(axis.min_value(), axis.max_value());
+                    out[i].push(parley::FontVariation::new(
+                        parley::setting::Tag::new(tag),
+                        value,
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
 fn hash_paint(p: &TextPaint, h: &mut FxHasher) {
     p.fill.map(|c| c.map(f32::to_bits)).hash(h);
     if let Some(s) = p.stroke {
@@ -615,6 +674,17 @@ pub(crate) fn shape_text(
     doc: &TextDocument,
     individual_chars: bool,
 ) -> TextLayout {
+    shape_text_varied(fonts, doc, individual_chars, &[])
+}
+
+/// [`shape_text`] with font variation settings per source character (an
+/// empty list leaves the character's instance as its face makes it).
+pub(crate) fn shape_text_varied(
+    fonts: &mut FontSystem,
+    doc: &TextDocument,
+    individual_chars: bool,
+    variations: &[Vec<parley::FontVariation>],
+) -> TextLayout {
     let mut out = TextLayout::empty(document_paint(&doc.style));
     out.orientation = doc.line_orientation;
     out.box_rect = box_rect(doc);
@@ -643,6 +713,7 @@ pub(crate) fn shape_text(
             &display,
             start..start + count,
             individual_chars,
+            variations,
             &mut out,
         );
         if out.overset {
@@ -682,6 +753,7 @@ fn shape_paragraph(
     display: &DisplayText,
     source: Range<usize>,
     individual_chars: bool,
+    variations: &[Vec<parley::FontVariation>],
     out: &mut TextLayout,
 ) {
     let doc_len = source.end;
@@ -782,6 +854,28 @@ fn shape_paragraph(
         } else if let Some(f) = features {
             builder.push(StyleProperty::FontFeatures(f.into()), range);
         }
+    }
+    // Variable font axes animated per character (Animate Text > Variable
+    // Font Axes): runs of characters with the same settings.
+    let byte = |index| {
+        display
+            .map
+            .get(display.map.partition_point(|(_, c)| *c < index))
+            .map_or(display.text.len(), |(b, _)| *b)
+    };
+    let mut i = source.start;
+    while i < source.end && !variations.is_empty() {
+        let mut j = i + 1;
+        while j < source.end && variations.get(j) == variations.get(i) {
+            j += 1;
+        }
+        if let Some(v) = variations.get(i).filter(|v| !v.is_empty()) {
+            builder.push(
+                StyleProperty::FontVariations(parley::FontVariations::List(v.clone().into())),
+                byte(i)..byte(j),
+            );
+        }
+        i = j;
     }
     let mut layout = builder.build(&display.text);
     layout.set_text_indent(p.first_line_indent as f32, Default::default());

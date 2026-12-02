@@ -1426,6 +1426,32 @@ pub(crate) fn settings_target(cx: &PanelContext<'_>, session: &SharedSession) ->
         .filter(|c| query::comp_info(cx.stage, c).is_some())
 }
 
+/// The variation axes of the fonts text `layer`'s Source Text uses
+/// (Animate Text > Variable Font Axes), each tag once.
+pub(crate) fn text_font_axes(
+    stage: &bae_model::Stage,
+    layer: &PrimPath,
+) -> Vec<bae_text::FontAxis> {
+    let Some(doc) = bae_motion::text_paste::document_at(stage, layer, Time::ZERO) else {
+        return Vec::new();
+    };
+    let mut fonts: Vec<&str> = vec![doc.style.font.as_str()];
+    for run in &doc.runs {
+        if !fonts.contains(&run.style.font.as_str()) {
+            fonts.push(&run.style.font);
+        }
+    }
+    let mut axes: Vec<bae_text::FontAxis> = Vec::new();
+    for font in fonts {
+        for axis in crate::ae_panels::character::font_axes(font) {
+            if !axes.iter().any(|a| a.tag == axis.tag) {
+                axes.push(axis);
+            }
+        }
+    }
+    axes
+}
+
 /// What Layer Settings edits: the solid item selected in the Project panel
 /// when that panel has focus, otherwise the one selected layer when it has
 /// settings (solid and adjustment layers, cameras, lights).
@@ -3522,6 +3548,29 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 return true;
             }
             match id {
+                // Variable Font Axes: the named axes (or all of them) of the
+                // fonts each layer uses, one undo step per layer.
+                ids::ANIMATE_TEXT if inv.params.get("property") == Some(&json!("font_axes")) => {
+                    let wanted = inv.params.get("axis").and_then(|v| v.as_str());
+                    let jobs: Vec<(PrimPath, Vec<String>)> = texts
+                        .iter()
+                        .map(|l| {
+                            let tags = text_font_axes(stage, l)
+                                .into_iter()
+                                .map(|a| a.tag)
+                                .filter(|t| wanted.is_none_or(|w| w == t))
+                                .collect();
+                            (l.clone(), tags)
+                        })
+                        .filter(|(_, tags): &(PrimPath, Vec<String>)| !tags.is_empty())
+                        .collect();
+                    for (layer, axes) in jobs {
+                        cx.invoke_with(
+                            "text.animate",
+                            json!({"layers": [layer], "property": "font_axes", "axes": axes}),
+                        );
+                    }
+                }
                 ids::ANIMATE_TEXT => {
                     let property = inv
                         .params
