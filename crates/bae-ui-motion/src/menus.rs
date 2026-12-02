@@ -595,7 +595,7 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 let layers = session.lock().selected_layers.clone();
                 layers
                     .iter()
-                    .filter_map(|l| crate::timeline::footage_frame_blending(cx.stage, l))
+                    .filter_map(|l| crate::timeline::frame_blending_switch(cx.stage, l))
                     .collect()
             };
             spec.enabled_when(move |cx| !modes(cx).is_empty())

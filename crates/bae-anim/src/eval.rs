@@ -1532,8 +1532,9 @@ impl CompiledComp {
                     } else {
                         Vec::new()
                     },
-                    frame_blend_span: (self.frame_blending
-                        && layer.switches.frame_blending != FrameBlending::Off
+                    // The comp switches decide in the renderer: nested, the
+                    // comps and pre-comp layers above count (AE).
+                    frame_blend_span: (layer.switches.frame_blending != FrameBlending::Off
                         && matches!(layer.source, CompiledSource::Asset(..)))
                     .then(|| source_span(layer, &cx, self.frame_rate.frame_duration())),
                     parent: layer.parent,

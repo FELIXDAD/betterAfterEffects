@@ -486,7 +486,7 @@ pub(crate) fn frame_blending_targets(
 ) -> Vec<PrimPath> {
     layers
         .iter()
-        .filter(|l| crate::timeline::footage_frame_blending(stage, l).is_some())
+        .filter(|l| crate::timeline::frame_blending_switch(stage, l).is_some())
         .cloned()
         .collect()
 }

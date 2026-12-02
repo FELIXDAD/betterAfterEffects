@@ -83,8 +83,10 @@ pub struct EvaluatedLayer {
     /// shutter order. Empty when motion blur is off for the comp or the layer.
     pub motion_blur_times: Vec<Time>,
     /// Frame blending (AE-CMP-065): the source time one comp frame spans around
-    /// now (remapped or stretched speed × frame duration) when the comp and layer
-    /// switches are on and the layer shows footage; `None` otherwise.
+    /// now (remapped or stretched speed × frame duration) when the layer switch
+    /// is on and the layer shows footage; `None` otherwise. It blends when its
+    /// comp enables frame blending: [`EvaluatedComp::frame_blending`] for the
+    /// comp drawn; nested, the comps and pre-comp layers above (the renderer).
     pub frame_blend_span: Option<Time>,
     /// Index of the parent layer in [`EvaluatedComp::layers`].
     pub parent: Option<usize>,

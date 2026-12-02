@@ -421,7 +421,7 @@ impl TimelinePanel {
                             color::ICON,
                         );
                     }
-                    if let Some(mode) = footage_frame_blending(stage, layer) {
+                    if let Some(mode) = frame_blending_switch(stage, layer) {
                         cell(
                             sw(4),
                             "frame_blending",
@@ -1505,26 +1505,27 @@ fn option_label(token: &str) -> &'static str {
         .map_or("", |(_, en, z)| if zh { z } else { en })
 }
 
-/// The media importer writes a frame rate only for moving footage. Still and audio layers
-/// have no temporal video samples to mix.
-pub(crate) fn footage_frame_blending(stage: &Stage, layer: &PrimPath) -> Option<FrameBlending> {
+/// The Frame Blending switch of a layer that has one (AE): pre-comps and
+/// moving footage. The media importer writes a frame rate only for moving
+/// footage; still and audio layers have no frames to mix.
+pub(crate) fn frame_blending_switch(stage: &Stage, layer: &PrimPath) -> Option<FrameBlending> {
     let view = stage.prim(layer)?;
-    if view.value("kind")?.as_str()? != "footage" {
-        return None;
-    }
-    let asset = stage.prim(view.value("source")?.as_prim_ref()?)?;
-    let kind = asset.value("kind")?.as_str()?;
-    if kind == "sequence" || (kind == "footage" && asset.value("frame_rate").is_some()) {
-        Some(
-            match view.value("frame_blending").and_then(|v| v.as_str()) {
-                Some("frame_mix") => FrameBlending::FrameMix,
-                Some("pixel_motion") => FrameBlending::PixelMotion,
-                _ => FrameBlending::Off,
-            },
-        )
-    } else {
-        None
-    }
+    let has_frames = match view.value("kind")?.as_str()? {
+        "pre_comp" => true,
+        "footage" => {
+            let asset = stage.prim(view.value("source")?.as_prim_ref()?)?;
+            let kind = asset.value("kind")?.as_str()?;
+            kind == "sequence" || (kind == "footage" && asset.value("frame_rate").is_some())
+        }
+        _ => false,
+    };
+    has_frames.then(
+        || match view.value("frame_blending").and_then(|v| v.as_str()) {
+            Some("frame_mix") => FrameBlending::FrameMix,
+            Some("pixel_motion") => FrameBlending::PixelMotion,
+            _ => FrameBlending::Off,
+        },
+    )
 }
 
 /// `layer.set_parent` for a pick whip or Parent & Link choice with `mods`

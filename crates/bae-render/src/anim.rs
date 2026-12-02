@@ -48,7 +48,9 @@ pub fn prewarm_audio_analysis() {
 struct NestedSwitches {
     quality: bae_anim::LayerQuality,
     effects_off: bool,
-    frame_blending_off: bool,
+    /// Frame blending for a nested comp's footage, set by the comps and
+    /// pre-comp layers above; `None`: the comp's own Enable Frame Blending.
+    frame_blending: Option<bool>,
     motion_blur_off: bool,
 }
 
@@ -57,11 +59,22 @@ impl NestedSwitches {
         Self {
             quality: self.quality.min(layer.switches.quality),
             effects_off: self.effects_off || !layer.switches.effects,
-            frame_blending_off: self.frame_blending_off || !comp.frame_blending,
+            // Measured in AE 26.2: nested footage blends when the comp above
+            // enables frame blending or the pre-comp layer's switch is on
+            // (also with that comp's switch off); the nested comp's own
+            // switch does not count. A pre-comp's frames are never mixed.
+            frame_blending: Some(
+                self.frame_blending(comp) || layer.switches.frame_blending != FrameBlending::Off,
+            ),
             motion_blur_off: self.motion_blur_off
                 || !comp.motion_blur.enabled
                 || !layer.switches.motion_blur,
         }
+    }
+
+    /// Whether `comp`'s footage layers with the switch on blend.
+    fn frame_blending(self, comp: &EvaluatedComp) -> bool {
+        self.frame_blending.unwrap_or(comp.frame_blending)
     }
 }
 
@@ -907,7 +920,7 @@ impl AnimEvaluator {
                         .then(|| info.frame_rate.unwrap_or(bae_model::FrameRate::FPS_30)),
                     blend: l
                         .frame_blend_span
-                        .filter(|_| !inherited.frame_blending_off)
+                        .filter(|_| inherited.frame_blending(ec))
                         .map(|span| FrameBlend {
                             span,
                             pixel_motion: l.switches.frame_blending == FrameBlending::PixelMotion,
