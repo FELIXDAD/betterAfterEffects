@@ -118,6 +118,8 @@ pub mod ids {
     pub const TRIM_COMP: &str = "motion.trim_comp";
     /// Queue the active comp in the Render Queue (AE Cmd/Ctrl+M).
     pub const ADD_TO_RENDER_QUEUE: &str = "motion.add_to_render_queue";
+    /// Composition > Add Output Module: on the selected render items.
+    pub const ADD_OUTPUT_MODULE: &str = "motion.comp.add_output_module";
     /// Composition > Save Frame As > File... (Cmd/Ctrl+Alt+S).
     pub const SAVE_FRAME_AS: &str = "motion.comp.save_frame_as_file";
     /// Toggle the Timeline between layer bars and the Graph Editor (AE Shift+F3).
@@ -796,6 +798,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::ORDER, "Bring Layer Forward"),
     (ids::TRIM_COMP, "Trim Comp to Work Area"),
     (ids::ADD_TO_RENDER_QUEUE, "Add to Render Queue"),
+    (ids::ADD_OUTPUT_MODULE, "Add Output Module"),
     (ids::SAVE_FRAME_AS, "Save Frame As File"),
     // Edit > Copy / Paste (Cmd+C / Cmd+V): selected keyframes.
     (ids::COPY, "Copy"),
@@ -2847,11 +2850,17 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             }
             return true;
         }
+        ids::ADD_OUTPUT_MODULE => {
+            crate::render_queue::shared(cx.resources)
+                .lock()
+                .add_output_to_selected();
+            return true;
+        }
         ids::PURGE => {
             let what = inv.params.get("what").and_then(|w| w.as_str());
             if matches!(
                 what,
-                Some("image_cache_memory" | "all_memory" | "memory_and_disk_cache")
+                Some("image_cache_memory" | "all_memory" | "memory_and_disk_cache" | "all_caches")
             ) {
                 if let Some(media) = cx.resources.get::<std::sync::Arc<bae_media::FrameCache>>() {
                     media.clear();
@@ -2862,7 +2871,8 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 session.lock().snapshot_purge += 1;
                 return true;
             }
-            // Undo steps and the disk cache: the shell's.
+            // Undo steps, the disk cache and the 3D cache (All Cache... and All
+            // 3D Cache... ask first): the shell's.
             return what == Some("image_cache_memory");
         }
         ids::FIND_MISSING_EFFECTS | ids::FIND_MISSING_FONTS => {

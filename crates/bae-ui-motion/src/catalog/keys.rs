@@ -721,7 +721,7 @@ pub const KEYS: &[Key] = &[
     k("CSwitchboard", "PasteReversedKeyframes", "", "motion.edit.paste_reversed_keyframes", "", C, Done, MAC_ONLY),
     k("TLOutlinePano", "CompTimeZoomWorkArea", "", "motion.timeline.zoom_to_work_area", "", C, Done, MAC_ONLY),
     // Shown in AE 26's Edit ▸ Purge menu but not in its shortcut file.
-    k("Menu", "PurgeAllCaches", "Alt+Z", "motion.edit.purge", r#"{"what":"all_caches"}"#, B, Later, 0),
+    k("Menu", "PurgeAllCaches", "Alt+Z", "motion.edit.purge", r#"{"what":"all_caches"}"#, B, Done, 0),
 ];
 
 /// AE 26.2.1 macOS defaults that are not the Windows chord with Ctrl → Cmd and
