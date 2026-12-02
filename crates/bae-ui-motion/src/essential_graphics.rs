@@ -241,7 +241,7 @@ impl Panel for EssentialGraphicsPanel {
         ui.separator();
         // Add Formatting: a group or a comment.
         ui.horizontal(|ui| {
-            ui.menu_button(tr("Add Formatting"), |ui| {
+            bae_ui::widgets::menu_button(ui, tr("Add Formatting"), |ui| {
                 if ui.button(tr("Add Group")).clicked() {
                     cx.invoke_with(
                         "essential.add_group",
