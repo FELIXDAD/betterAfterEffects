@@ -740,6 +740,8 @@ impl AnimEvaluator {
                         serde_json::to_vec(doc).unwrap_or_default().hash(h);
                     }
                     hash_prims(&l.text_animators, h);
+                    // Per-character 3D draws the characters as planes.
+                    l.switches.per_char_3d.hash(h);
                     // Text on a path: its options and the mask's shape.
                     if let Some(tp) = &l.text_path {
                         serde_json::to_vec(tp).unwrap_or_default().hash(h);
@@ -1017,6 +1019,7 @@ fn same_drawing(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
             }
             LayerKind::Text => {
                 a.text == b.text
+                    && a.switches.per_char_3d == b.switches.per_char_3d
                     && a.text_animators == b.text_animators
                     && a.text_path == b.text_path
                     && (b.text_path.is_none() || a.masks == b.masks)

@@ -23,6 +23,7 @@
 //! dependency; fonts come from the OS through fontique.
 
 pub mod animator;
+pub mod blur;
 pub mod fonts;
 pub mod layout;
 pub mod outline;

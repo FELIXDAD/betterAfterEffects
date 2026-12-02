@@ -607,12 +607,14 @@ fn light_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
 }
 
 /// Animator properties in AE's order.
-const ANIMATOR_ATTRS: [&str; 25] = [
+const ANIMATOR_ATTRS: [&str; 27] = [
     "animator:anchor_point",
     "animator:position",
     "animator:scale",
     "animator:skew",
     "animator:skew_axis",
+    "animator:rotation_x",
+    "animator:rotation_y",
     "animator:rotation",
     "animator:opacity",
     "animator:fill_color",
@@ -705,11 +707,14 @@ fn animator_node(stage: &Stage, animator: &PrimPath, n: usize) -> Node {
             }
         })
         .collect();
+    // Per-character 3D: Rotation is Z Rotation (AE).
+    let per_char_3d = query::owning_layer(stage, animator)
+        .is_some_and(|l| bae_motion::text_outlines::per_character_3d(stage, &l));
     children.extend(
         ANIMATOR_ATTRS
             .iter()
             .filter(|a| query::attr_spec(stage, animator, a).is_some())
-            .map(|a| prop(stage, animator, a, false)),
+            .map(|a| prop(stage, animator, a, per_char_3d)),
     );
     let name = stage
         .prim(animator)

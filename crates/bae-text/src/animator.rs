@@ -1,5 +1,6 @@
 //! Apply sampled AE animator groups after shaping and line breaking (AE-TXT-053..072).
 
+use bae_anim::glam::{DMat4, DVec3};
 use bae_anim::{EvaluatedPrim, text_select};
 use bae_model::{PrimType, Value};
 use bae_vector::paint::{Rgba, paint_color};
@@ -14,12 +15,30 @@ pub struct CharacterStyle {
     pub paint: TextPaint,
     /// Applied to the composited character, including its stroke.
     pub opacity: f32,
+    /// Per-character 3D: the character's whole transform in 3D (layer
+    /// space, z away from the viewer) when it leaves the layer's plane
+    /// (a z, X or Y Rotation); `None` when [`Self::transform`] is all of it.
+    pub matrix_3d: Option<DMat4>,
+    /// Animate Text > Blur: horizontal and vertical Gaussian blur, in
+    /// Gaussian Blur's Blurriness (layer pixels).
+    pub blur: [f32; 2],
 }
+
+/// σ per unit of Blur: Gaussian Blur's Blurriness → standard deviation (AE
+/// documents the text Blur as a Gaussian blur amount).
+pub const BLUR_TO_SIGMA: f64 = 0.288;
 
 struct Adjustment {
     anchor: Vec2,
     position: Vec2,
     scale: Vec2,
+    /// Per-character 3D: the z of Anchor Point, Position and Scale, and X
+    /// and Y Rotation (radians).
+    anchor_z: f64,
+    position_z: f64,
+    scale_z: f64,
+    rotation_x: f64,
+    rotation_y: f64,
     skew: f64,
     skew_axis: f64,
     rotation: f64,
@@ -32,6 +51,7 @@ struct Adjustment {
     stroke: Option<crate::TextStroke>,
     /// Line Spacing selected on this character (averaged per line).
     line_spacing: Vec2,
+    blur: Vec2,
 }
 
 /// The colour changes of one animator: RGB (interpolative), then Hue,
@@ -118,6 +138,20 @@ fn hsv_to_rgb(h: f64, s: f64, v: f64) -> [f32; 3] {
 
 fn token<'a>(p: &'a EvaluatedPrim, attr: &str, default: &'a str) -> &'a str {
     p.get(attr).and_then(Value::as_str).unwrap_or(default)
+}
+
+/// A 2D affine of layer space as a 4×4 matrix (z untouched).
+pub(crate) fn affine_3d(a: Affine) -> DMat4 {
+    let [a, b, c, d, e, f] = a.as_coeffs();
+    DMat4::from_cols_array(&[a, b, 0., 0., c, d, 0., 0., 0., 0., 1., 0., e, f, 0., 1.])
+}
+
+/// The z of a 3D animator property.
+fn z(p: &EvaluatedPrim, attr: &str, default: f64) -> f64 {
+    match p.get(attr) {
+        Some(Value::Vec3([_, _, z])) => *z,
+        _ => default,
+    }
 }
 
 fn vec2(p: &EvaluatedPrim, attr: &str, default: f64) -> Vec2 {
@@ -317,6 +351,11 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
             anchor: Vec2::ZERO,
             position: Vec2::ZERO,
             scale: Vec2::new(1.0, 1.0),
+            anchor_z: 0.0,
+            position_z: 0.0,
+            scale_z: 1.0,
+            rotation_x: 0.0,
+            rotation_y: 0.0,
             skew: 0.0,
             skew_axis: 0.0,
             rotation: 0.0,
@@ -326,6 +365,7 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
             fill: c.paint.fill,
             stroke: c.paint.stroke,
             line_spacing: Vec2::ZERO,
+            blur: Vec2::ZERO,
         })
         .collect();
     for group in groups
@@ -351,6 +391,11 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
         let skew = group.f64("animator:skew").unwrap_or(0.0);
         let skew_axis = group.f64("animator:skew_axis").unwrap_or(0.0);
         let rotation = group.f64("animator:rotation").unwrap_or(0.0).to_radians();
+        let anchor_z = z(group, "animator:anchor_point", 0.0);
+        let position_z = z(group, "animator:position", 0.0);
+        let scale_z = z(group, "animator:scale", 100.0) / 100.0;
+        let rotation_x = group.f64("animator:rotation_x").unwrap_or(0.0).to_radians();
+        let rotation_y = group.f64("animator:rotation_y").unwrap_or(0.0).to_radians();
         let tracking = group.f64("animator:tracking").unwrap_or(0.0);
         let line_anchor = group.f64("animator:line_anchor").unwrap_or(0.0) / 100.0;
         let opacity = group.f64("animator:opacity").map(|v| v / 100.0);
@@ -358,6 +403,10 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
         let stroke = ColorOps::of(group, "stroke");
         let stroke_width = group.f64("animator:stroke_width");
         let line_spacing = vec2(group, "animator:line_spacing", 0.0);
+        let blur = match group.get("animator:blur") {
+            Some(Value::Float(v)) => Vec2::new(*v, *v),
+            _ => vec2(group, "animator:blur", 0.0),
+        };
         // Vector properties take the selection's x and y; one-value ones its
         // first value, Rotation its z and Skew Axis its y (AE-TXT-053; a
         // Wiggly Selector without Lock Dimensions differs per component).
@@ -369,9 +418,15 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
             adj.skew += skew * w;
             adj.skew_axis += skew_axis * wy;
             adj.rotation += rotation * wz;
+            adj.anchor_z += anchor_z * wz;
+            adj.position_z += position_z * wz;
+            adj.scale_z *= 1.0 + (scale_z - 1.0) * wz;
+            adj.rotation_x += rotation_x * w;
+            adj.rotation_y += rotation_y * wy;
             adj.tracking += tracking * w;
             adj.anchored_tracking += tracking * w * line_anchor;
             adj.line_spacing += Vec2::new(line_spacing.x * w, line_spacing.y * wy);
+            adj.blur += Vec2::new(blur.x * w, blur.y * wy);
             if let Some(o) = opacity {
                 adj.opacity += (o - adj.opacity) * w.max(0.0);
             }
@@ -449,12 +504,33 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
         let skew = Affine::rotate(axis_angle)
             * Affine::skew((-adj.skew.to_radians()).tan(), 0.0)
             * Affine::rotate(-axis_angle);
-        let transform = Affine::translate(adj.position + axis * tracking + offset + pivot)
+        let to = adj.position + axis * tracking + offset + pivot;
+        let transform = Affine::translate(to)
             * Affine::rotate(adj.rotation)
             * skew
             * Affine::scale_non_uniform(adj.scale.x, adj.scale.y)
             * Affine::translate(-adj.anchor)
             * Affine::translate(-pivot);
+        // Per-character 3D: the same, with AE's layer rotation order (X, Y,
+        // then Z) and the z parts.
+        let three_d = adj.anchor_z != 0.0
+            || adj.position_z != 0.0
+            || adj.scale_z != 1.0
+            || adj.rotation_x != 0.0
+            || adj.rotation_y != 0.0;
+        let matrix_3d = three_d.then(|| {
+            DMat4::from_translation(DVec3::new(to.x, to.y, adj.position_z))
+                * DMat4::from_rotation_x(adj.rotation_x)
+                * DMat4::from_rotation_y(adj.rotation_y)
+                * DMat4::from_rotation_z(adj.rotation)
+                * affine_3d(skew)
+                * DMat4::from_scale(DVec3::new(adj.scale.x, adj.scale.y, adj.scale_z))
+                * DMat4::from_translation(DVec3::new(
+                    -adj.anchor.x - pivot.x,
+                    -adj.anchor.y - pivot.y,
+                    -adj.anchor_z,
+                ))
+        });
         let mut paint = c.paint;
         paint.fill = adj.fill;
         paint.stroke = adj.stroke;
@@ -463,6 +539,8 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
             transform,
             paint,
             opacity,
+            matrix_3d,
+            blur: [adj.blur.x.max(0.0) as f32, adj.blur.y.max(0.0) as f32],
         });
     }
 }

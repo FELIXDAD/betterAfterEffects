@@ -948,7 +948,7 @@ const ANIMATION: &[Node] = &[
             it(1179667, "Character Offset", "motion.anim.animate_text", r#"{"property":"character_offset"}"#, A, Done),
             it(1179668, "Character Value", "motion.anim.animate_text", r#"{"property":"character_value"}"#, A, Done),
             SEP,
-            it(1179670, "Blur", "motion.anim.animate_text", r#"{"property":"blur"}"#, A, Later),
+            it(1179670, "Blur", "motion.anim.animate_text", r#"{"property":"blur"}"#, A, Done),
             SEP,
             sub(
                 "Variable Font Axes",

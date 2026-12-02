@@ -75,7 +75,7 @@ pub fn animator_properties(property: &str) -> Option<Vec<(&'static str, Value)>>
                 ("animator:character_value", Value::Float(0.0))
             },
         ]),
-        "blur" => one("animator:blur", Value::Float(0.0)),
+        "blur" => one("animator:blur", Value::Vec2([0.0; 2])),
         _ => None,
     }
 }
@@ -174,6 +174,19 @@ impl Command for AnimateText {
         };
         for a in &animators {
             crate::util::ensure_unlocked(tx.stage(), [a])?;
+            // Per-character 3D: Rotation comes as X, Y and Z Rotation (AE).
+            let mut props = props.clone();
+            if props.iter().any(|(attr, _)| *attr == "animator:rotation")
+                && query::owning_layer(tx.stage(), a)
+                    .is_some_and(|l| crate::text_outlines::per_character_3d(tx.stage(), &l))
+            {
+                let at = props
+                    .iter()
+                    .position(|(attr, _)| *attr == "animator:rotation")
+                    .expect("has rotation");
+                props.insert(at, ("animator:rotation_y", Value::Float(0.0)));
+                props.insert(at, ("animator:rotation_x", Value::Float(0.0)));
+            }
             for (attr, value) in &props {
                 // The animator's Add menu keeps a property it already has.
                 if crate::query::attr_spec(tx.stage(), a, attr).is_none() {

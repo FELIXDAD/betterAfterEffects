@@ -317,6 +317,10 @@ impl SourceResolver for Resolver<'_> {
     fn outlines(&mut self, content: &CustomContent) -> Option<Arc<crate::source::Outlines>> {
         self.providers.get(&content.provider)?.outlines(content)
     }
+
+    fn planes(&mut self, content: &CustomContent) -> Option<Arc<[crate::source::ContentPlane]>> {
+        self.providers.get(&content.provider)?.planes(content)
+    }
 }
 
 impl Renderer {

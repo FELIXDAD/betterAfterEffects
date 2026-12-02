@@ -545,6 +545,12 @@ impl Command for PerCharacter3d {
             }
             write_attr(tx, layer, PER_CHAR_3D, AttrSpec::default())?;
             for animator in crate::text_animators::animators_of(tx.stage(), layer) {
+                // X and Y Rotation go too (AE).
+                for attr in ["animator:rotation_x", "animator:rotation_y"] {
+                    if query::attr_spec(tx.stage(), &animator, attr).is_some() {
+                        write_attr(tx, &animator, attr, AttrSpec::default())?;
+                    }
+                }
                 for &(attr, z) in ANIMATOR_3D {
                     let Some(mut spec) = query::attr_spec(tx.stage(), &animator, attr).cloned()
                     else {

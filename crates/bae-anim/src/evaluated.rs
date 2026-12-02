@@ -139,6 +139,9 @@ pub struct LayerSwitches {
     pub guide: bool,
     pub adjustment: bool,
     pub three_d: bool,
+    /// A 3D text layer with Per-character 3D (AE threeDPerChar): each
+    /// character is its own 3D plane.
+    pub per_char_3d: bool,
     pub motion_blur: bool,
     pub collapse_transformation: bool,
     /// AE "Preserve Underlying Transparency" (T switch).

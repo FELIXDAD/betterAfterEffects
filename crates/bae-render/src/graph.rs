@@ -641,6 +641,12 @@ pub trait SourceResolver {
     fn outlines(&mut self, _content: &CustomContent) -> Option<Arc<crate::source::Outlines>> {
         None
     }
+
+    /// Custom content drawn as several 3D planes (Per-character 3D); `None`
+    /// when its provider draws it as one.
+    fn planes(&mut self, _content: &CustomContent) -> Option<Arc<[crate::source::ContentPlane]>> {
+        None
+    }
 }
 
 /// A resolver without footage or providers (solids and nested comps only).
@@ -1030,6 +1036,78 @@ impl Builder<'_, '_> {
         out
     }
 
+    /// `comp` with each plain 3D layer whose content its provider draws as
+    /// several planes (Per-character 3D text) replaced by one layer per plane,
+    /// in place; layers above `first_layer` stay where they are. `None` when
+    /// nothing splits. Layers with effects, masks, a track matte or layer
+    /// styles, mattes and extruded layers stay one flat plane.
+    fn split_planes(&mut self, comp: &RenderComp, first_layer: usize) -> Option<RenderComp> {
+        let mattes: Vec<usize> = comp
+            .layers
+            .iter()
+            .filter_map(|l| l.track_matte.as_ref().map(|m| m.layer))
+            .collect();
+        let mut planes: Vec<(usize, Arc<[crate::source::ContentPlane]>)> = Vec::new();
+        for (index, layer) in comp.layers.iter().enumerate().skip(first_layer) {
+            let LayerContent::Custom(content) = &layer.content else {
+                continue;
+            };
+            if layer.matrix_3d.is_none()
+                || layer.adjustment
+                || layer.extrusion > 0.0
+                || layer.track_matte.is_some()
+                || layer.layer_styles.is_some()
+                || layer.effects.iter().any(|e| e.enabled)
+                || layer
+                    .masks
+                    .iter()
+                    .any(|m| m.mode != crate::blend::MaskMode::None)
+                || mattes.contains(&index)
+            {
+                continue;
+            }
+            if let Some(p) = self.sources.planes(content).filter(|p| !p.is_empty()) {
+                planes.push((index, p));
+            }
+        }
+        if planes.is_empty() {
+            return None;
+        }
+        let mut out = comp.clone();
+        let mut layers = Vec::with_capacity(comp.layers.len());
+        let mut moved = vec![0; comp.layers.len()];
+        let mut split = planes.into_iter().peekable();
+        for (index, layer) in comp.layers.iter().enumerate() {
+            moved[index] = layers.len();
+            let Some((_, parts)) = split.next_if(|(i, _)| *i == index) else {
+                layers.push(layer.clone());
+                continue;
+            };
+            let matrix = layer.matrix_3d.expect("3D layer");
+            for part in parts.iter() {
+                let mut l = layer.clone();
+                l.content = LayerContent::Custom(part.content.clone());
+                l.matrix_3d = Some(matrix * part.matrix);
+                l.motion_samples = layer
+                    .motion_samples
+                    .iter()
+                    .map(|s| crate::motion::LayerSample {
+                        transform: s.transform,
+                        matrix_3d: s.matrix_3d.map(|m| m * part.matrix),
+                    })
+                    .collect();
+                layers.push(l);
+            }
+        }
+        for l in &mut layers {
+            if let Some(m) = &mut l.track_matte {
+                m.layer = moved[m.layer];
+            }
+        }
+        out.layers = layers;
+        Some(out)
+    }
+
     fn warn(&mut self, message: String) {
         if !self.warnings.contains(&message) {
             self.warnings.push(message);
@@ -1062,6 +1140,15 @@ impl Builder<'_, '_> {
                 max: MAX_DEPTH,
             });
         }
+        // Per-character 3D text: its characters are planes of the 3D group.
+        let split;
+        let comp = match self.split_planes(comp, first_layer) {
+            Some(c) => {
+                split = c;
+                &split
+            }
+            None => comp,
+        };
         let mut ops = Vec::new();
         if let Some(sky) = self.sky_op(comp, rect, scale, depth)? {
             ops.push(sky);

@@ -357,6 +357,22 @@ pub trait SourceProvider: Send + Sync {
     fn outlines(&self, _content: &CustomContent) -> Option<Arc<Outlines>> {
         None
     }
+
+    /// `content` drawn as several 3D planes instead of one (a text layer's
+    /// Per-character 3D); `None` when it is one plane.
+    fn planes(&self, _content: &CustomContent) -> Option<Arc<[ContentPlane]>> {
+        None
+    }
+}
+
+/// One of the 3D planes a layer's content is drawn as (Per-character 3D: a
+/// character).
+#[derive(Clone, Debug)]
+pub struct ContentPlane {
+    /// The plane in the layer's space: applied before the layer's matrix.
+    pub matrix: glam::DMat4,
+    /// What the plane draws, in layer space.
+    pub content: CustomContent,
 }
 
 /// The filled outlines of a source (layer pixels), by fill.

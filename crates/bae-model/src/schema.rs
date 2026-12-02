@@ -942,6 +942,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             vec3("animator:scale", [100.0, 100.0, 100.0]),
             float("animator:skew", 0.0),
             float("animator:skew_axis", 0.0),
+            // Per-character 3D: X and Y Rotation; Rotation is then Z (AE).
+            float("animator:rotation_x", 0.0),
+            float("animator:rotation_y", 0.0),
             float("animator:rotation", 0.0),
             float("animator:opacity", 100.0),
             color("animator:fill_color", WHITE),
@@ -969,7 +972,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
             ),
             float("animator:character_value", 0.0),
             float("animator:character_offset", 0.0),
-            float("animator:blur", 0.0),
+            // Horizontal and vertical blur radius, pixels (AE: Blur).
+            vec2("animator:blur", [0.0, 0.0]),
         ],
     },
     PrimSchema {

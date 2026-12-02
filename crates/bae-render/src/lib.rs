@@ -100,8 +100,8 @@ pub use request::{
     BitDepth, BlendSpace, ColorContext, RenderPurpose, RenderRequest, Resolution, WorkFormat,
 };
 pub use source::{
-    EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceProvider, SourceProviders,
-    SourceRequest,
+    ContentPlane, EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceProvider,
+    SourceProviders, SourceRequest,
 };
 
 thread_local! {

@@ -401,9 +401,91 @@ impl TextLayout {
         for style in &self.styles {
             style.opacity.to_bits().hash(&mut h);
             style.transform.as_coeffs().map(f64::to_bits).hash(&mut h);
+            if let Some(m) = style.matrix_3d {
+                m.to_cols_array().map(f64::to_bits).hash(&mut h);
+            }
+            style.blur.map(f32::to_bits).hash(&mut h);
             hash_paint(&style.paint, &mut h);
         }
         h.finish()
+    }
+
+    /// The layout with only the glyphs of the characters `keep` takes.
+    pub fn subset(&self, keep: impl Fn(usize) -> bool) -> TextLayout {
+        let mut out = self.clone();
+        for run in &mut out.runs {
+            run.glyphs.retain(|g| keep(g.char_index));
+        }
+        out.runs.retain(|r| !r.glyphs.is_empty());
+        out
+    }
+
+    /// The characters' Blur (Animate Text > Blur), per character; empty when
+    /// none is blurred.
+    pub fn blurs(&self) -> Vec<[f32; 2]> {
+        if self.styles.iter().all(|s| s.blur == [0.0; 2]) {
+            return Vec::new();
+        }
+        self.styles.iter().map(|s| s.blur).collect()
+    }
+
+    /// Per-character 3D: the layout as 3D planes, `(plane → layer space,
+    /// what it draws)`: each character that leaves the layer's plane on its
+    /// own (drawn untransformed, its matrix doing all of it), the others
+    /// together in the layer's plane. `None` when every character stays in
+    /// the layer's plane.
+    pub fn planes_3d(&self) -> Option<Vec<(bae_anim::glam::DMat4, TextLayout)>> {
+        let three_d = |i: usize| self.styles.get(i).and_then(|s| s.matrix_3d);
+        if !(0..self.chars.len()).any(|i| three_d(i).is_some()) {
+            return None;
+        }
+        let mut out = Vec::new();
+        // The characters in the layer's plane, behind the others in stacking
+        // order (depth sorts them anyway).
+        let flat = self.subset(|i| three_d(i).is_none());
+        if !flat.runs.is_empty() {
+            out.push((bae_anim::glam::DMat4::IDENTITY, flat));
+        }
+        for (index, c) in self.chars.iter().enumerate() {
+            let Some(matrix) = three_d(index) else {
+                continue;
+            };
+            let runs: Vec<GlyphRun> = self
+                .runs
+                .iter()
+                .filter_map(|run| {
+                    let glyphs: Vec<PositionedGlyph> = run
+                        .glyphs
+                        .iter()
+                        .filter(|g| g.char_index == index)
+                        .map(|g| PositionedGlyph {
+                            char_index: 0,
+                            ..*g
+                        })
+                        .collect();
+                    (!glyphs.is_empty()).then(|| GlyphRun {
+                        glyphs,
+                        ..run.clone()
+                    })
+                })
+                .collect();
+            if runs.is_empty() {
+                continue;
+            }
+            let mut style = self.styles[index];
+            style.transform = Affine::IDENTITY;
+            style.matrix_3d = None;
+            out.push((
+                matrix,
+                TextLayout {
+                    runs,
+                    chars: vec![c.clone()],
+                    styles: vec![style],
+                    ..TextLayout::empty(self.paint)
+                },
+            ));
+        }
+        Some(out)
     }
 }
 

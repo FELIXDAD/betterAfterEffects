@@ -830,6 +830,7 @@ fn compile_layer(
         guide: setting_bool(v, lt, l::GUIDE),
         adjustment: setting_bool(v, lt, l::ADJUSTMENT_LAYER) || kind == LayerKind::Adjustment,
         three_d: three_d || matches!(kind, LayerKind::Camera | LayerKind::Light | LayerKind::Mesh),
+        per_char_3d: three_d && kind == LayerKind::Text && setting_bool(v, lt, "text:per_char_3d"),
         motion_blur: setting_bool(v, lt, l::MOTION_BLUR),
         collapse_transformation: setting_bool(v, lt, l::COLLAPSE_TRANSFORMATION),
         preserve_transparency: setting_bool(v, lt, l::PRESERVE_TRANSPARENCY),

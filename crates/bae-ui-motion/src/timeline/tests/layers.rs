@@ -126,7 +126,7 @@ fn animate_text_adds_an_animator_that_the_timeline_shows() {
     };
     assert_eq!(animate("\"position\""), Some(true));
     assert_eq!(animate("\"skew\""), Some(true));
-    assert_eq!(animate("\"blur\""), Some(false));
+    assert_eq!(animate("\"blur\""), Some(true));
     // All Transform Properties: AE's seven in one new animator.
     h.session().lock().selected_layers = vec![text.clone()];
     h.apply(&h.action(
@@ -147,6 +147,20 @@ fn animate_text_adds_an_animator_that_the_timeline_shows() {
     .filter(|attr| query::attr_spec(&h.stage, &a[0], attr).is_some())
     .collect();
     assert_eq!(set.len(), 7, "{set:?}");
+    // Per-character 3D: Rotation comes as X, Y and Z Rotation (AE).
+    h.run(
+        "text.per_character_3d",
+        json!({"layers": [text], "enabled": true}),
+    );
+    h.apply(&h.action(
+        &mut tl,
+        Invocation::with_params(ids::ANIMATE_TEXT, json!({"property": "rotation"})),
+    ));
+    let mut got = Vec::new();
+    labels(&crate::props::layer_tree(&h.stage, &text), &mut got);
+    for want in ["X Rotation", "Y Rotation", "Z Rotation"] {
+        assert!(got.iter().any(|g| g == want), "{want} in {got:?}");
+    }
 }
 
 #[test]
