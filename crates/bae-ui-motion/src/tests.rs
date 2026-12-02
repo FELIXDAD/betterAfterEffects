@@ -4399,6 +4399,106 @@ fn stereo_3d_rig_builds_eye_comps_following_the_camera() {
     assert_eq!(query::comps(&h.stage).len(), 1);
 }
 
+/// Layer ▸ Light ▸ Create Environment Light Background Layer (AE 26.2's
+/// script): a white comp-size solid at the bottom with CC Environment on the
+/// light's Source (pan following the light's Y Rotation) and a 5 px Fast Box
+/// Blur; without one environment light with a Source, AE's alert. Then the
+/// light revealed in the Flowchart, and the Composition ▸ VR commands.
+#[test]
+fn environment_light_background_layer() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let mut builder = AppBuilder::new();
+    builder.add_module(bae_effects::EffectsModule);
+    let defs = builder.build().registry::<bae_model::EffectDef>();
+    bae_motion::effect::register_effect_commands(&mut h.reg, defs);
+    let (comp, solid, shape) = h.comp_with_layers();
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "name", "value": {"type": "string", "value": "Sky"}}),
+    );
+    let light = PrimPath::new(
+        h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "light", "name": "Env Light", "light": {"light_type": "environment"}}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    // AE's default map (no Source): an alert, nothing made.
+    h.session().lock().selected_layers = vec![light.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::ENV_BACKGROUND));
+    assert!(r.invocations.is_empty());
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert!(r.invocations.is_empty());
+    h.run(
+        "attr.set",
+        json!({"path": light, "attr": "light:source", "value": {"type": "prim_ref", "value": solid}}),
+    );
+    h.session().lock().selected_layers = vec![light.clone(), shape.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::ENV_BACKGROUND));
+    assert!(r.invocations.is_empty(), "one environment light only");
+    h.answer_dialog(egui::Key::Enter);
+    h.session().lock().selected_layers = vec![light.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::ENV_BACKGROUND));
+    assert_eq!(r.invocations[0].id, "light.create_environment_background");
+    h.apply(r);
+    h.frame("composition", &mut viewer, Vec::new());
+    let layers = query::comp_layers(&h.stage, &comp);
+    let bg = layers.last().unwrap().clone();
+    assert_eq!(
+        query::display_name_of(&h.stage, &bg),
+        "3D Environment Background: Sky"
+    );
+    assert_eq!(h.session().lock().selected_layers, vec![bg.clone()]);
+    let item = bae_motion::solid::layer_solid(&h.stage, &bg).unwrap();
+    let item = h.stage.prim(&item).unwrap();
+    assert_eq!(item.value("solid_color"), Some(&Value::Color([1.0; 4])));
+    assert_eq!(item.value("width").and_then(|v| v.as_f64()), Some(640.0));
+    let fx = bae_motion::effect::effects_of(&h.stage, &bg);
+    let env = h.stage.prim(&fx[0]).unwrap();
+    assert_eq!(
+        env.value("param:0001").and_then(|v| v.as_prim_ref()),
+        Some(&solid)
+    );
+    assert_eq!(
+        env.value("param:0005").and_then(|v| v.as_f64()),
+        Some(250.0)
+    );
+    let pan = |h: &Harness| {
+        bae_anim::evaluate_attribute(&h.stage, &fx[0], "param:0002", Time::ZERO)
+            .unwrap()
+            .as_f64()
+            .unwrap()
+    };
+    assert!((pan(&h) - 25.0).abs() < 1e-9);
+    h.run(
+        "attr.set",
+        json!({"path": light, "attr": "transform:rotation_y", "value": {"type": "float", "value": 45.0}}),
+    );
+    assert!((pan(&h) - 12.5).abs() < 1e-9);
+    let blur = h.stage.prim(&fx[1]).unwrap();
+    assert_eq!(blur.value("param:0001").and_then(|v| v.as_f64()), Some(5.0));
+    // Layer ▸ Reveal ▸ Reveal Layer in Project Flowchart: the Flowchart opens
+    // on the layer's comp and takes the layer.
+    h.session().lock().selected_layers = vec![light.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::REVEAL_IN_FLOWCHART));
+    assert_eq!(r.open, [bae_ui::PanelId::from("flowchart")]);
+    assert_eq!(h.session().lock().flowchart_root, Some(comp.clone()));
+    let mut flowchart = crate::flowchart::FlowchartPanel::default();
+    h.frame("flowchart", &mut flowchart, Vec::new());
+    assert_eq!(h.session().lock().flowchart_reveal, None);
+    // Composition ▸ VR ▸ Create VR Environment… / Extract Cubemap… open the
+    // VR Comp Editor on that form.
+    for id in [ids::VR_ENVIRONMENT, ids::EXTRACT_CUBEMAP] {
+        let r = h.action(&mut viewer, Invocation::new(id));
+        assert_eq!(r.open, [bae_ui::PanelId::from("vr_comp_editor")]);
+    }
+}
+
 /// File ▸ Replace Footage ▸ Solid… / Placeholder…: the dialog opens for the
 /// selected footage and OK makes the new item replace it in one step.
 #[test]

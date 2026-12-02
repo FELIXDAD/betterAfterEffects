@@ -510,8 +510,8 @@ const COMPOSITION: &[Node] = &[
     sub(
         "VR",
         &[
-            it(328466433, "Create VR Environment...", "motion.comp.create_vr_environment", "", B, Later),
-            it(328466434, "Extract Cubemap...", "motion.comp.extract_cubemap", "", B, Later),
+            it(328466433, "Create VR Environment...", "motion.comp.create_vr_environment", "", B, Done),
+            it(328466434, "Extract Cubemap...", "motion.comp.extract_cubemap", "", B, Done),
         ],
     ),
 ];
@@ -805,7 +805,7 @@ const LAYER: &[Node] = &[
         &[
             it(23003137, "Reveal in Explorer", "motion.file.reveal_in_explorer", "", B, Done),
             it(23003138, "Reveal Layer Source in Project", "motion.layer.reveal_layer_source_in_project", "", B, Done),
-            it(23003139, "Reveal Layer in Project Flowchart", "motion.layer.reveal_layer_in_project_flowchart", "", E, Later),
+            it(23003139, "Reveal Layer in Project Flowchart", "motion.layer.reveal_layer_in_project_flowchart", "", E, Done),
             it(23003140, "Reveal Composition in Project", "motion.layer.reveal_composition_in_project", "", B, Done),
             it(23003141, "Reveal Expression Errors", "motion.layer.reveal_expression_errors", "", C, Done),
         ],
@@ -847,7 +847,7 @@ const LAYER: &[Node] = &[
         &[
             it(328990721, "Create Lights from 3D Model", "motion.layer.create_lights_from_3d_model", "", B, Done),
             it(328990722, "Control Light with Camera", "motion.layer.control_light_with_camera", "", B, Done),
-            it(328990723, "Create Environment Light Background Layer", "motion.layer.create_environment_light_background_layer", "", B, Later),
+            it(328990723, "Create Environment Light Background Layer", "motion.layer.create_environment_light_background_layer", "", B, Done),
         ],
     ),
     it(393250, "Auto-trace...", "motion.layer.auto_trace", "", B, Later),

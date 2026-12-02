@@ -90,6 +90,7 @@ pub mod interpret;
 pub mod keys;
 pub mod layer;
 pub mod layer_styles;
+pub mod light_background;
 pub mod markers;
 pub mod matte;
 pub mod names;

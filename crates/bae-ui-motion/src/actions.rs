@@ -316,6 +316,7 @@ pub mod ids {
     /// Layer ▸ Reveal ▸ Reveal Layer Source in Project / Reveal Composition in
     /// Project: the Project panel selects and scrolls to the item.
     pub const REVEAL_SOURCE_IN_PROJECT: &str = "motion.layer.reveal_layer_source_in_project";
+    pub const REVEAL_IN_FLOWCHART: &str = "motion.layer.reveal_layer_in_project_flowchart";
     /// File ▸ Interpret Footage ▸ Remember Interpretation (Cmd/Ctrl+Alt+C) /
     /// Apply Interpretation (Cmd/Ctrl+Alt+V).
     pub const REMEMBER_INTERPRETATION: &str = "motion.file.remember_interpretation";
@@ -334,6 +335,9 @@ pub mod ids {
     pub const ORBIT_NULL: &str = "motion.layer.create_orbit_null";
     pub const CONTROL_LIGHT: &str = "motion.layer.control_light_with_camera";
     pub const STEREO_RIG: &str = "motion.layer.create_stereo_3d_rig";
+    pub const ENV_BACKGROUND: &str = "motion.layer.create_environment_light_background_layer";
+    pub const VR_ENVIRONMENT: &str = "motion.comp.create_vr_environment";
+    pub const EXTRACT_CUBEMAP: &str = "motion.comp.extract_cubemap";
     /// Layer ▸ Camera ▸ Create Cameras from 3D Model, Layer ▸ Light ▸ Create
     /// Lights from 3D Model.
     pub const MODEL_CAMERAS: &str = "motion.layer.create_cameras_from_3d_model";
@@ -662,6 +666,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::MINI_FLOW, "Composition Mini-Flowchart"),
     (ids::COMP_FLOWCHART, "Composition Flowchart"),
     (ids::REVEAL_COMP_IN_PROJECT, "Reveal Composition in Project"),
+    (
+        ids::REVEAL_IN_FLOWCHART,
+        "Reveal Layer in Project Flowchart",
+    ),
     (ids::NEW_LAYER, "New"),
     (ids::TEXT_ORIENTATION, "Text Orientation"),
     (ids::LAYER_SETTINGS, "Layer Settings"),
@@ -789,6 +797,12 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::SET_FOCUS_TO_LAYER, "Set Focus Distance to Layer"),
     (ids::ORBIT_NULL, "Create Orbit Null"),
     (ids::STEREO_RIG, "Create Stereo 3D Rig"),
+    (ids::VR_ENVIRONMENT, "Create VR Environment..."),
+    (ids::EXTRACT_CUBEMAP, "Extract Cubemap..."),
+    (
+        ids::ENV_BACKGROUND,
+        "Create Environment Light Background Layer",
+    ),
     (ids::CONTROL_LIGHT, "Control Light with Camera"),
     (ids::MODEL_CAMERAS, "Create Cameras from 3D Model"),
     (ids::MODEL_LIGHTS, "Create Lights from 3D Model"),
@@ -1881,6 +1895,41 @@ pub(crate) fn stereo_rig_camera(
     }
 }
 
+/// Layer ▸ Light ▸ Create Environment Light Background Layer on the one
+/// selected environment light with a Source; otherwise AE's script alerts.
+/// The new layer becomes the selection.
+fn environment_background(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    use bae_motion::light_background::environment_source;
+    use bae_ui::tr;
+    let title = tr("Create Environment Light Background Layer");
+    let (comp, selected) = {
+        let s = session.lock();
+        (s.active_comp.clone(), s.selected_layers.clone())
+    };
+    let Some(comp) = comp else {
+        let message = tr("Error: Please select a composition.").to_owned();
+        crate::dialogs::alert(cx, title, message);
+        return;
+    };
+    let [light] = selected.as_slice() else {
+        let message = tr("Error: Please select one Environment light.").to_owned();
+        crate::dialogs::alert(cx, title, message);
+        return;
+    };
+    if let Err(e) = environment_source(cx.stage, light) {
+        crate::dialogs::alert(cx, title, tr(e.message()).to_owned());
+        return;
+    }
+    cx.invoke_with(
+        "light.create_environment_background",
+        json!({ "light": light }),
+    );
+    session.lock().expect(Pending::NewLayers {
+        before: query::comp_layers(cx.stage, &comp),
+        comp,
+    });
+}
+
 /// Layer ▸ New ▸ 3D Shape (AE 26): a parametric mesh layer above the
 /// selected layers (the top without a selection), with the Labels page's
 /// Other 3D label; it becomes the selection.
@@ -2417,6 +2466,18 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             }
             return true;
         }
+        ids::REVEAL_IN_FLOWCHART => {
+            let layer = session.lock().selected_layers.first().cloned();
+            if let Some(layer) = layer {
+                let comp = query::owning_comp(stage, &layer);
+                let mut s = session.lock();
+                s.flowchart_root = comp;
+                s.flowchart_reveal = Some(layer);
+                drop(s);
+                cx.open_panel("flowchart");
+            }
+            return true;
+        }
         ids::REVEAL_SOURCE_IN_PROJECT | ids::REVEAL_COMP_IN_PROJECT => {
             let item = {
                 let s = session.lock();
@@ -2481,6 +2542,19 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::ORBIT_NULL | ids::CONTROL_LIGHT => {
             camera_rig(cx, session, id);
+            return true;
+        }
+        ids::VR_ENVIRONMENT | ids::EXTRACT_CUBEMAP => {
+            let form = if id == ids::VR_ENVIRONMENT {
+                "master"
+            } else {
+                "cube"
+            };
+            crate::vr_editor::request(cx, form);
+            return true;
+        }
+        ids::ENV_BACKGROUND => {
+            environment_background(cx, session);
             return true;
         }
         ids::STEREO_RIG => {
@@ -4458,6 +4532,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Set Proxy", "设置代理"),
     ("Use Proxy", "使用代理"),
     ("Reveal Layer Source in Project", "在项目中显示图层源"),
+    (
+        "Reveal Layer in Project Flowchart",
+        "在项目流程图中显示图层",
+    ),
     ("Remember Interpretation", "记住解释"),
     ("Apply Interpretation", "应用解释"),
     // AE 2026 zh_CN menus.
@@ -4474,6 +4552,26 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Set Focus Distance to Layer", "将焦距设置为图层"),
     ("Create Orbit Null", "创建空轨道"),
     ("Create Stereo 3D Rig", "创建立体 3D 设备"),
+    ("Create VR Environment...", "创建 VR 环境..."),
+    ("Extract Cubemap...", "提取立方图…"),
+    (
+        "Create Environment Light Background Layer",
+        "创建环境光背景图层",
+    ),
+    // AE's Create 3D Environment Layer script alerts.
+    ("Error: Please select a composition.", "错误: 请选择合成。"),
+    (
+        "Error: Please select one Environment light.",
+        "错误 - 请选择一种环境光。",
+    ),
+    (
+        "Error: Please select an Environment light.",
+        "错误 - 请选择环境光。",
+    ),
+    (
+        "Error: Environment light set to Default. Please choose a light source to create a background layer.",
+        "错误 - 环境光被设置为默认。请选择光源以创建背景图层。",
+    ),
     ("Control Light with Camera", "使用摄像机控制光线"),
     ("Create Cameras from 3D Model", "基于 3D 模型生成摄像机"),
     ("Create Lights from 3D Model", "从 3D 模型创建光线"),

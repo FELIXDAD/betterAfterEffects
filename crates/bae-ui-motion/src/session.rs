@@ -605,6 +605,9 @@ pub struct Session {
     pub footage_view: Option<PrimPath>,
     /// Composition displayed at the root of the Flowchart panel.
     pub flowchart_root: Option<PrimPath>,
+    /// Layer the Flowchart panel shows selected and centred once (Layer ▸
+    /// Reveal ▸ Reveal Layer in Project Flowchart).
+    pub flowchart_reveal: Option<PrimPath>,
     /// Expression errors of the active comp at the current time (the viewer's
     /// evaluation): the error banner and the timeline's warning icons.
     pub expr_errors: Vec<bae_anim::AttrError>,

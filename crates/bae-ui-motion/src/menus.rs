@@ -502,6 +502,10 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 actions::model_rig_enabled(cx.stage, &session, cameras)
             })
         }
+        actions::ids::REVEAL_IN_FLOWCHART => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            !session.lock().selected_layers.is_empty()
+        }),
         actions::ids::STEREO_RIG => spec.enabled_when(|cx| {
             let session = common::session(cx.resources);
             actions::stereo_rig_camera(cx.stage, &session).is_some()

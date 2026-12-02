@@ -129,6 +129,8 @@ pub(crate) const SAME_IN_CHINESE: &[&str] = &[
     "Shift",
     // AE: 变形稳定器 VFX.
     "VFX",
+    // AE: 创建 VR 环境..., VR 合成编辑器.
+    "VR",
     // BAE's own AE interchange: 导入 AE 工程, AE 脚本 (.jsx)…, Lottie (.json)….
     "AE",
     ".jsx",
