@@ -167,6 +167,7 @@ impl AppModule for MotionUiModule {
         ae_panels::character::prewarm();
         effects::register_i18n();
         bae_ui::i18n::register(text_outlines::ZH);
+        bae_ui::i18n::register(dialogs::auto_trace::ZH);
         layer_styles::register_i18n();
         if app.resource::<SharedSession>().is_none() {
             app.insert_resource(SharedSession::default());

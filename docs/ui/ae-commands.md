@@ -420,7 +420,7 @@
 | Light ▸ Create Lights from 3D Model | 328990721 | `motion.layer.create_lights_from_3d_model` |  |  |  | B | ✅ |
 | Light ▸ Control Light with Camera | 328990722 | `motion.layer.control_light_with_camera` |  |  |  | B | ✅ |
 | Light ▸ Create Environment Light Background Layer | 328990723 | `motion.layer.create_environment_light_background_layer` |  |  |  | B | ✅ |
-| Auto-trace... | 393250 | `motion.layer.auto_trace` |  |  |  | B | ⏸ |
+| Auto-trace... | 393250 | `motion.layer.auto_trace` |  |  |  | B | ✅ |
 | Pre-compose... | 393251 | `motion.layer.pre_compose` |  | Ctrl+Shift+C | Cmd+Shift+C | E | ✅ |
 | Scene Edit Detection... | 393252 | `motion.layer.scene_edit_detection` |  |  |  | B | ⏸ |
 

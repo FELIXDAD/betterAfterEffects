@@ -27,7 +27,7 @@ pub(crate) const PASTE_MATCH: &str = "motion.edit.paste_text_and_match_formattin
 pub(crate) const PASTE_FORMATTING: &str = "motion.edit.paste_text_formatting_only";
 pub(crate) const CONVERT_TO_TEXT: &str = "motion.layer.convert_to_editable_text";
 pub(crate) const SHAPES_FROM_VECTOR: &str = "motion.layer.create_shapes_from_vector_layer";
-const ACTIONS: [&str; 7] = [
+const ACTIONS: [&str; 8] = [
     CREATE_SHAPES,
     CREATE_MASKS,
     PER_CHAR_3D,
@@ -35,6 +35,7 @@ const ACTIONS: [&str; 7] = [
     PASTE_FORMATTING,
     CONVERT_TO_TEXT,
     SHAPES_FROM_VECTOR,
+    crate::dialogs::auto_trace::ACTION,
 ];
 
 /// Titles of the actions that have AE shortcuts, for the Keyboard Shortcuts
@@ -180,6 +181,10 @@ impl ActionHandler for Actions {
             return false;
         }
         let session = common::session(cx.resources);
+        if id == crate::dialogs::auto_trace::ACTION {
+            crate::dialogs::auto_trace::open(cx);
+            return true;
+        }
         if id == PASTE_MATCH {
             if typing(cx)
                 && let Some(text) = clipboard_text()

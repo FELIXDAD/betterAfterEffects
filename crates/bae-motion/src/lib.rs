@@ -53,6 +53,7 @@
 //! | `text.paste_formatting` | Edit > Paste Text Formatting Only |
 //! | `layer.convert_to_editable_text` | Layer > Create > Convert to Editable Text (Photoshop type) |
 //! | `layer.create_shapes_from_vector` | Layer > Create > Create Shapes from Vector Layer (Illustrator / PDF footage) |
+//! | `mask.auto_trace` | Layer > Auto-trace (masks from outlines the UI traced) |
 //! | `effect.apply` | Effect menu; double-click or drag in Effects & Presets |
 //! | `effect.remove`, `effect.remove_all` | Delete with effects selected; Effect > Remove All |
 //! | `effect.reorder` | dragging effects in Effect Controls or the timeline |
@@ -74,6 +75,7 @@
 //! [`MotionModule`] to the app: it publishes them in `bae_app::Registry<dyn DynCommand>`
 //! (id = command id), from which the application builds its command registry.
 
+pub mod auto_trace;
 pub mod camera;
 pub mod camera_rig;
 pub mod camera_track;
@@ -287,6 +289,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(text_paste::PasteTextFormatting),
         r.register(text_convert::ConvertToEditableText),
         r.register(vector_outlines::CreateShapesFromVectorLayer),
+        r.register(auto_trace::AutoTrace),
         r.register(SetTimeRemap),
         r.register(TimeStretch),
         r.register(TimeReverse),

@@ -6,6 +6,7 @@
 //! values; OK runs one `bae-motion` command (one undo step), Cancel runs none.
 
 pub(crate) mod ae_import;
+pub(crate) mod auto_trace;
 mod camera_settings;
 mod comp_from_selection;
 mod comp_settings;
@@ -105,6 +106,8 @@ pub enum Dialog {
     },
     /// Tools ▸ Puppet ▸ Record Options…
     PuppetRecordOptions(crate::tools::PuppetRecord),
+    /// Layer ▸ Auto-trace… (its options, then its progress).
+    AutoTrace(Box<auto_trace::AutoTraceDialog>),
 }
 
 /// Open dialog and remembered values.
@@ -648,6 +651,7 @@ impl bae_ui::DialogHost for MotionDialogs {
                 crate::viewer::view_options::custom_resolution_ui(ctx, cx, steps, *nested)
             }
             Dialog::PuppetRecordOptions(r) => crate::viewer::puppet_record_options_ui(ctx, cx, r),
+            Dialog::AutoTrace(d) => d.ui(ctx, cx),
         };
         let mut lock = dialogs.lock();
         if keep && lock.open.is_none() {

@@ -517,6 +517,11 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 !actions::rig_targets(cx.stage, &session, id).is_empty()
             })
         }
+        crate::dialogs::auto_trace::ACTION => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::dialogs::auto_trace::traceable(cx.stage, &s.selected_layers).is_empty()
+        }),
         crate::text_outlines::SHAPES_FROM_VECTOR => spec.enabled_when(|cx| {
             let session = common::session(cx.resources);
             let s = session.lock();

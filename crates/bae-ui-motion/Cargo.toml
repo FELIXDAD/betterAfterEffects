@@ -44,6 +44,8 @@ bae-text = { workspace = true, features = ["render"] }
 egui.workspace = true
 # Illustrator / PDF files imported as vector footage (their artboard size).
 bae-interop-ai.workspace = true
+# Layer > Auto-trace's outline tracer (geometry only).
+bae-vector.workspace = true
 # Reads the system clipboard's text for Edit ▸ Paste Text and Match Formatting
 # (the same arboard egui-winit links, no new code in the app).
 arboard = { version = "3.7", default-features = false }

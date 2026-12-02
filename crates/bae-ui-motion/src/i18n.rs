@@ -146,6 +146,7 @@ pub(crate) fn all() -> Vec<(&'static str, &'static str)> {
         crate::assist::ZH,
         crate::expr_menu::assist::ZH,
         crate::text_outlines::ZH,
+        crate::dialogs::auto_trace::ZH,
     ]
     .concat()
 }

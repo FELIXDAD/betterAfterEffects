@@ -850,7 +850,7 @@ const LAYER: &[Node] = &[
             it(328990723, "Create Environment Light Background Layer", "motion.layer.create_environment_light_background_layer", "", B, Done),
         ],
     ),
-    it(393250, "Auto-trace...", "motion.layer.auto_trace", "", B, Later),
+    it(393250, "Auto-trace...", "motion.layer.auto_trace", "", B, Done),
     it(393251, "Pre-compose...", "motion.layer.pre_compose", "", E, Done),
     it(393252, "Scene Edit Detection...", "motion.layer.scene_edit_detection", "", B, Later),
 ];

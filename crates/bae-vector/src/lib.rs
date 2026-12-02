@@ -38,6 +38,7 @@ pub mod primitive;
 #[cfg(feature = "render")]
 pub mod render;
 pub mod scene;
+pub mod trace;
 
 pub use content::{
     GroupTransform, MergeMode, Operator, PathItem, PathSource, ShapeGroup, ShapeItem, TrimMode,
