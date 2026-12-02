@@ -92,6 +92,7 @@ pub fn plan_import(
         report: ImportReport::new(folder.clone()),
         moved: Vec::new(),
         def_cache: HashMap::new(),
+        fraction_text_scale: ae_script_before(&doc.generator, "0.2.1"),
     };
     let mut top = PrimTree {
         name: folder_name,
@@ -307,6 +308,37 @@ struct Importer<'a> {
     /// Old item path → new path.
     moved: Vec<(PrimPath, PrimPath)>,
     def_cache: HashMap<String, Option<EffectDef>>,
+    /// The file is from an AE export script before 0.2.1, which wrote text
+    /// scales as AE's fractions.
+    fraction_text_scale: bool,
+}
+
+/// Whether `g` is the AE export script before `version` ("a.b.c").
+fn ae_script_before(g: &crate::format::Generator, version: &str) -> bool {
+    let parts = |v: &str| -> Vec<u32> { v.split('.').map(|p| p.parse().unwrap_or(0)).collect() };
+    g.name == "bae-ae-export" && parts(&g.version) < parts(version)
+}
+
+/// Text scales in AE's fractions → percent (files from old export scripts;
+/// a scale the file leaves out is BAE's default 100 already).
+fn percent_text_scale(a: &mut AttrSpec) {
+    let values = a
+        .value
+        .iter_mut()
+        .chain(a.keyframes.values_mut().map(|k| &mut k.value));
+    for v in values {
+        if let Value::TextDocument(d) = v {
+            let styles =
+                std::iter::once(&mut d.style).chain(d.runs.iter_mut().map(|r| &mut r.style));
+            for s in styles {
+                for v in [&mut s.horizontal_scale, &mut s.vertical_scale] {
+                    if *v != 100.0 {
+                        *v *= 100.0;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Comp settings that are comp times.
@@ -492,6 +524,9 @@ impl Importer<'_> {
             }
             // References follow the items.
             self.remap_refs(&mut a);
+            if self.fraction_text_scale {
+                percent_text_scale(&mut a);
+            }
             if let Some(clock) = clock {
                 retime(&mut a, clock);
             }

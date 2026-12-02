@@ -13,7 +13,8 @@
 
 (function (global) {
     var BAE = {};
-    BAE.VERSION = "0.2.0";
+    // 0.2.1: text horizontal / vertical scale in percent (were AE's fractions).
+    BAE.VERSION = "0.2.1";
     BAE.FORMAT_VERSION = "0.2.0";
     var FLICKS_PER_SECOND = 705600000;
     var MAX_ATTR_NAME = 256;
@@ -1234,8 +1235,9 @@
         ["applyFill", "apply_fill", "bool"],
         ["applyStroke", "apply_stroke", "bool"],
         ["autoLeading", "auto_leading", "bool"],
-        ["horizontalScale", "horizontal_scale", "number"],
-        ["verticalScale", "vertical_scale", "number"],
+        // AE's fractions; bae-model has percent.
+        ["horizontalScale", "horizontal_scale", "percent"],
+        ["verticalScale", "vertical_scale", "percent"],
         ["superscript", "superscript", "bool"],
         ["subscript", "subscript", "bool"],
         ["tsume", "tsume", "number"],
@@ -1318,7 +1320,7 @@
             if (v === undefined) {
                 continue;
             }
-            o[e[1]] = e[2] === "string" ? String(v) : (e[2] === "bool" ? !!v : n(v));
+            o[e[1]] = e[2] === "string" ? String(v) : (e[2] === "bool" ? !!v : (e[2] === "percent" ? n(v) * 100 : n(v)));
         }
         return {type: "text_document", value: o};
     };

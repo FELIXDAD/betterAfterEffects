@@ -1206,7 +1206,6 @@
         ["font_size", "fontSize"], ["stroke_width", "strokeWidth"], ["stroke_over_fill", "strokeOverFill"],
         ["tracking", "tracking"], ["baseline_shift", "baselineShift"], ["faux_bold", "fauxBold"],
         ["faux_italic", "fauxItalic"], ["all_caps", "allCaps"], ["small_caps", "smallCaps"],
-        ["horizontal_scale", "horizontalScale"], ["vertical_scale", "verticalScale"],
         ["superscript", "superscript"], ["subscript", "subscript"], ["tsume", "tsume"],
         // Paragraph (AE 24.3+).
         ["first_line_indent", "firstLineIndent"], ["left_indent", "startIndent"], ["right_indent", "endIndent"],
@@ -1284,6 +1283,17 @@
                 try {
                     td[TEXT_FIELDS[i][1]] = o[key];
                 } catch (e2) {
+                    // Older AE: the field is read-only.
+                }
+            }
+        }
+        // bae-model's percent; AE takes fractions.
+        var scales = [["horizontal_scale", "horizontalScale"], ["vertical_scale", "verticalScale"]];
+        for (var si = 0; si < scales.length; si++) {
+            if (o[scales[si][0]] !== undefined) {
+                try {
+                    td[scales[si][1]] = o[scales[si][0]] / 100;
+                } catch (e5) {
                     // Older AE: the field is read-only.
                 }
             }

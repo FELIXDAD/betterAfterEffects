@@ -376,6 +376,9 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
     s.faux_bold = flag("2");
     s.faux_italic = flag("3");
     s.leading = (!l.flag("4").unwrap_or(true)).then(|| num("5")).flatten();
+    // Fractions in the file, percent in BAE.
+    s.horizontal_scale = num("6").map_or(100.0, |v| v * 100.0);
+    s.vertical_scale = num("7").map_or(100.0, |v| v * 100.0);
     s.tracking = num("8").unwrap_or(0.0);
     s.baseline_shift = num("9").unwrap_or(0.0);
     match num("12") {

@@ -443,6 +443,8 @@ fn in_export_words(d: &TextDocument) -> Json {
         "fill_color": s.fill_color, "stroke_width": s.stroke_width,
         "stroke_over_fill": s.stroke_over_fill, "tracking": s.tracking,
         "baseline_shift": s.baseline_shift, "faux_bold": s.faux_bold,
+        // The fixtures' exports (script 0.2.0) have AE's fractions.
+        "horizontal_scale": s.horizontal_scale / 100.0, "vertical_scale": s.vertical_scale / 100.0,
         "faux_italic": s.faux_italic, "all_caps": s.all_caps, "small_caps": s.small_caps,
         "apply_stroke": s.stroke_color.is_some(), "auto_leading": s.leading.is_none(),
         "superscript": s.baseline_option == BaselineOption::Superscript,

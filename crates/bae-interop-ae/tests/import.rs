@@ -655,3 +655,46 @@ fn aep_files_import_directly() {
     };
     assert_eq!(title.text, "Hello BAE");
 }
+
+/// Files from AE export scripts before 0.2.1 have AE's fractions for text
+/// scales (T6 was exported by 0.2.0); the .aep reader gives percent too
+/// (BAE_TEXT_JSX=<file> writes the .aep's script back to AE, to run in AE).
+#[test]
+fn text_scales_import_in_percent() {
+    use std::io::Read as _;
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t6.bae-interchange.json.gz");
+    let mut json = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
+        .read_to_end(&mut json)
+        .unwrap();
+    let dir = tempdir();
+    let file = dir.join("t6.bae-interchange.json");
+    std::fs::write(&file, json).unwrap();
+    let mut from_script = Run::new();
+    let script_top = from_script.import(&file).folder;
+    std::fs::remove_dir_all(&dir).ok();
+    let mut from_aep = Run::new();
+    let aep_top = import_aep(&mut from_aep, "t6").folder;
+    if let Ok(out) = std::env::var("BAE_TEXT_JSX") {
+        let doc = bae_interop_ae::export::export(&from_aep.stage, &Default::default());
+        std::fs::write(out, bae_interop_ae::jsx::to_jsx(&doc)).unwrap();
+    }
+    let scales = |r: &Run, layer: &str| {
+        let Some(Value::TextDocument(d)) = r.value(layer, "text:source") else {
+            panic!("{layer}")
+        };
+        (d.style.horizontal_scale, d.style.vertical_scale)
+    };
+    // build_t6.jsx: 1.5 and 0.75 on "scale", AE's defaults elsewhere.
+    for (r, top) in [(&from_script, script_top), (&from_aep, aep_top)] {
+        assert_eq!(
+            scales(r, &format!("{top}/Text/layers/scale")),
+            (150.0, 75.0)
+        );
+        assert_eq!(
+            scales(r, &format!("{top}/Text/layers/base")),
+            (100.0, 100.0)
+        );
+    }
+}

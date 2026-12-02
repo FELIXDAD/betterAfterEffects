@@ -4,7 +4,7 @@
   "profile": "ae",
   "generator": {
     "name": "bae-ae-export",
-    "version": "0.2.0"
+    "version": "0.2.1"
   },
   "host": {
     "app": "After Effects",
@@ -1212,6 +1212,8 @@
                               "font_style": "Bold",
                               "apply_fill": true,
                               "apply_stroke": false,
+                              "horizontal_scale": 150,
+                              "vertical_scale": 75,
                               "point_text": true
                             }
                           },
