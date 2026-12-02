@@ -51,6 +51,7 @@ const FORMATS: [&str; 2] = ["Single Package (.baez)", "Project Folder (.bae)"];
 /// The trimming options in Premiere's Project Manager words
 /// (`$$$/Premiere/DLG/ProjectManagerDialog/…`).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Package Project...", "打包项目..."),
     (TITLE, "打包项目"),
     ("Consolidate and Trim", "整合并修剪"),
     (
