@@ -23,6 +23,7 @@ pub mod logging;
 pub mod memory;
 pub mod settings;
 pub mod single_instance;
+mod stack;
 mod time;
 pub use time::utc_label;
 

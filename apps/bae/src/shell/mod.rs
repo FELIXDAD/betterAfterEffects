@@ -417,11 +417,16 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: bae_prefs::PrefsStore) -
         menu_registry_generation: 0,
         autosave: crate::autosave::AutoSave::default(),
         emergency: None,
+        crash_recovery: None,
     };
     if global.smoke_test.is_none() {
         shell.emergency = Some(crate::emergency::Emergency::install(
             crate::headless::recovery_dir(&shell.app),
         ));
+        shell.crash_recovery = shell
+            .app
+            .remove_resource::<crate::emergency::PreviousCrash>()
+            .map(|crash| crash.0);
     }
     if let Err(error) = event_loop.run_app(&mut shell) {
         tracing::error!("event loop error: {error}");
@@ -478,6 +483,8 @@ struct Shell {
     autosave: crate::autosave::AutoSave,
     /// The crash recovery copy of the open project (not for smoke tests).
     emergency: Option<crate::emergency::Emergency>,
+    /// The copy the last session's crash wrote, offered once the window is up.
+    crash_recovery: Option<std::path::PathBuf>,
     app: App,
     proxy: EventLoopProxy<UserEvent>,
     smoke: Option<SmokeTest>,
@@ -1673,6 +1680,17 @@ impl ApplicationHandler<UserEvent> for Shell {
                 }
                 if let Some(message) = self.startup_error.take() {
                     self.dialogs().error(&message);
+                }
+                if let Some(copy) = self.crash_recovery.take()
+                    && self.dialogs().offer_crash_recovery(&copy)
+                {
+                    self.dispatch(
+                        event_loop,
+                        Invocation::with_params(
+                            ids::OPEN_PROJECT,
+                            serde_json::json!({ "path": copy }),
+                        ),
+                    );
                 }
             }
             Err(error) => self.fail(event_loop, &error),

@@ -154,6 +154,30 @@ jobs:
         # Release build of bae + check against tools/size-budget/budget.toml; fails when over.
         run: cargo xtask size --json size-report.json
 
+      - name: Collect the symbols (not shipped)
+        # The release binary is stripped; bae.dSYM / bae.pdb of this exact build let
+        # tools/crash/symbolize.py name a crash report's frames (the report's `build:`
+        # line is this commit). Kept before the later steps can fail.
+        run: |
+          bin="$(jq -r .binary size-report.json)"
+          if command -v cygpath >/dev/null 2>&1; then bin="$(cygpath -u "$bin")"; fi
+          dir="$(dirname "$bin")"
+          rm -rf target/symbols && mkdir -p target/symbols
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            cp -RL "$dir/bae.dSYM" target/symbols/
+          else
+            cp "$dir/bae.pdb" "$bin" target/symbols/
+          fi
+          du -sh target/symbols/*
+
+      - name: Upload the symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: bae-symbols-${{ matrix.target }}
+          path: target/symbols
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Headless smoke run
         if: ${{ !inputs.packages_only }}
         # Allowed to fail: hosted runners have no reliable GPU (paravirtualized Metal, WARP).
@@ -169,9 +193,10 @@ jobs:
         if: ${{ !inputs.packages_only }}
         # BAE_DEBUG_PANIC makes the release binary panic once a project is open
         # (headless, no GPU). The panic hook must write the crash report (message,
-        # backtrace) and a recovery copy of the project before the process aborts,
-        # and the copy must open again: first a UI-thread panic on a new project,
-        # then a worker-thread panic with that copy open.
+        # frames, backtrace) and a recovery copy of the project before the process
+        # aborts, the copy must open again and the frames must name the panic site
+        # with the collected symbols: first a UI-thread panic on a new project, then
+        # a worker-thread panic with that copy open.
         timeout-minutes: 5
         run: |
           bin="$(jq -r .binary size-report.json)"
@@ -197,6 +222,12 @@ jobs:
           }
           copy="$(crash ui)"
           opens "$copy"
+          # The report's frames name the panic site with this build's symbols.
+          py="$(command -v python3 || command -v python)"
+          "$py" tools/crash/symbolize.py "$(ls -t "$BAE_HOME"/logs/crashes/crash-*.txt | head -1)" \
+            --symbols target/symbols > "$tmp/symbolized.txt"
+          cat "$tmp/symbolized.txt"
+          grep -qE 'emergency\.rs|debug_panic' "$tmp/symbolized.txt"
           again="$(crash thread "$copy")"
           case "$again" in *"BAE Auto-Save"*"crash recovery.bae") ;; *) echo "copy at $again" >&2; exit 1 ;; esac
           opens "$again"

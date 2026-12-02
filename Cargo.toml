@@ -257,12 +257,18 @@ debug = false
 # outside data returns errors instead of panicking; native plugins are
 # separate binaries built with `panic = "unwind"`, so their own isolation
 # stays. Tests always unwind.
+# Symbols live beside the binary, never in it: line tables go to `bae.dSYM`
+# (macOS, written before the strip) and `bae.pdb` (Windows; .cargo/config.toml
+# turns `strip` off there, it would drop the PDB and MSVC executables carry no
+# symbols anyway). CI keeps them as the `bae-symbols-*` artifact;
+# tools/crash/symbolize.py turns a crash report's frames back into functions.
 [profile.release]
 opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = true
-debug = false
+debug = "line-tables-only"
+split-debuginfo = "packed"
 panic = "abort"
 incremental = false
 

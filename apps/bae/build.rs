@@ -5,9 +5,11 @@
 //! regenerated independently and the version always follows Cargo.
 
 use std::path::PathBuf;
+use std::process::Command;
 use std::{env, fs};
 
 fn main() {
+    build_sha();
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("set by cargo"));
     let res = manifest.join("../../assets/icons/app/bae.res");
     println!("cargo:rerun-if-changed={}", res.display());
@@ -38,6 +40,44 @@ fn main() {
         fs::write(&output, resources).expect("write application resources");
         println!("cargo:rustc-link-arg-bins={}", output.display());
     }
+}
+
+/// `BAE_BUILD_SHA`: the commit a release build comes from, written into crash
+/// reports so their frames are symbolized with that commit's symbols
+/// (tools/crash/symbolize.py). Set explicitly, else CI's `GITHUB_SHA`, else
+/// `git rev-parse HEAD`; empty in debug and test builds, which then do not
+/// rebuild on every commit.
+fn build_sha() {
+    println!("cargo:rerun-if-env-changed=BAE_BUILD_SHA");
+    println!("cargo:rerun-if-env-changed=GITHUB_SHA");
+    let set = |name: &str| env::var(name).ok().filter(|v| !v.is_empty());
+    let release = env::var("PROFILE").is_ok_and(|p| p == "release");
+    let sha = set("BAE_BUILD_SHA")
+        .or_else(|| set("GITHUB_SHA"))
+        .or_else(|| if release { git_head() } else { None })
+        .unwrap_or_default();
+    println!("cargo:rustc-env=BAE_BUILD_SHA={sha}");
+}
+
+/// The checked-out commit; reruns the build script when HEAD or its branch moves.
+fn git_head() -> Option<String> {
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    if let Some(head) = git(&["rev-parse", "--git-path", "HEAD"]) {
+        println!("cargo:rerun-if-changed={head}");
+    }
+    if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"])
+        && let Some(path) = git(&["rev-parse", "--git-path", &branch])
+    {
+        println!("cargo:rerun-if-changed={path}");
+    }
+    git(&["rev-parse", "HEAD"])
 }
 
 fn append_version(resources: &mut Vec<u8>, major: u16, minor: u16, patch: u16) {

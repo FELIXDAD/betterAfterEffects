@@ -62,6 +62,18 @@ const ZH: &[(&str, &str)] = &[
     ("English", "English"),
     // File commands and their dialogs
     ("Open Project", "打开项目"),
+    // Crash Repair Options at the launch after a crash (AE 26's words).
+    ("Crash Repair Options", "崩溃修复选项"),
+    (
+        "We detected a crash in your last session.",
+        "我们检测到您的上次会话发生崩溃。",
+    ),
+    (
+        "A copy of your project was saved at: {path}.",
+        "您项目的副本保存在以下位置: {path}。",
+    ),
+    ("Continue", "继续"),
+    ("Open the copy of your project?", "是否打开项目的副本？"),
     ("Save As", "另存为"),
     ("BAE Project", "BAE 项目"),
     ("BAE Package", "BAE 打包项目"),
@@ -304,6 +316,11 @@ mod tests {
                 "Could not open the project.",
                 "Revert the project to the last saved version? All changes will be lost.",
                 "Revert",
+                "Crash Repair Options",
+                "We detected a crash in your last session.",
+                "A copy of your project was saved at: {path}.",
+                "Continue",
+                "Open the copy of your project?",
                 "Could not save the project.",
                 "Untitled Project",
                 "Layer “{name}” is locked. Unlock it first.",

@@ -3,8 +3,10 @@
 //! [`install`] replaces the panic hook. On a panic (any thread) it:
 //!
 //! 1. logs the panic and flushes the session log,
-//! 2. writes a crash report (version, OS, thread, message, location, backtrace,
-//!    context such as the GPU name, log file path) to the crash report directory,
+//! 2. writes a crash report (version, build commit, OS, thread, message,
+//!    location, the stack as `module+offset` frames for symbolizing with the
+//!    build's PDB / dSYM, the standard backtrace, context such as the GPU name,
+//!    log file path) to the crash report directory,
 //! 3. runs every registered emergency-save callback (at most once per
 //!    [`EMERGENCY_SAVE_INTERVAL`]), most recently registered first, and adds
 //!    their outcomes to the report — written first, so a save that brings the
@@ -52,6 +54,9 @@ pub struct CrashConfig {
     pub reports_dir: PathBuf,
     /// Version line included in reports (see [`crate::version_line`]).
     pub version: String,
+    /// Commit the binary was built from (empty when unknown): the symbols of
+    /// that build turn the report's frames into functions.
+    pub build: String,
     /// Number of reports to keep (older ones are deleted when a new one is written).
     pub keep_reports: usize,
 }
@@ -62,6 +67,7 @@ impl CrashConfig {
         Self {
             reports_dir: reports_dir.into(),
             version: crate::version_line(),
+            build: String::new(),
             keep_reports: 20,
         }
     }
@@ -213,6 +219,32 @@ pub fn take_previous_crash(reports_dir: &Path) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
+/// The emergency saves a crash report records (its `emergency saves:`
+/// section), e.g. the recovery copy to offer at the next launch.
+pub fn report_outcomes(report: &str) -> Vec<EmergencyOutcome> {
+    report
+        .lines()
+        .skip_while(|line| *line != "emergency saves:")
+        .skip(1)
+        .take_while(|line| !line.is_empty())
+        .filter_map(|line| {
+            let (ok, rest) = match line.strip_prefix("  ok    ") {
+                Some(rest) => (true, rest),
+                None => (false, line.strip_prefix("  FAIL  ")?),
+            };
+            let (name, detail) = rest.split_once(": ")?;
+            Some(EmergencyOutcome {
+                name: name.to_owned(),
+                result: if ok {
+                    Ok(detail.to_owned())
+                } else {
+                    Err(detail.to_owned())
+                },
+            })
+        })
+        .collect()
+}
+
 fn handle_panic(info: &PanicHookInfo<'_>) {
     let message = payload_str(info.payload()).to_owned();
     let location = info
@@ -221,6 +253,7 @@ fn handle_panic(info: &PanicHookInfo<'_>) {
         .unwrap_or_else(|| "<unknown>".into());
     let thread = std::thread::current();
     let thread_name = thread.name().unwrap_or("<unnamed>").to_owned();
+    let frames = crate::stack::frames();
 
     tracing::error!(target: "bae::crash", thread = %thread_name, %location, "panic: {message}");
 
@@ -261,6 +294,7 @@ fn handle_panic(info: &PanicHookInfo<'_>) {
     let report = |outcomes: &[EmergencyOutcome], saves_running: usize| {
         format_report(&ReportInput {
             version: &config.version,
+            build: &config.build,
             thread: &thread_name,
             message: &message,
             location: &location,
@@ -268,6 +302,7 @@ fn handle_panic(info: &PanicHookInfo<'_>) {
             outcomes,
             saves_running,
             log_file: log_file.clone(),
+            frames: &frames,
             backtrace: backtrace.clone(),
         })
     };
@@ -288,6 +323,7 @@ fn handle_panic(info: &PanicHookInfo<'_>) {
 
 struct ReportInput<'a> {
     version: &'a str,
+    build: &'a str,
     thread: &'a str,
     message: &'a str,
     location: &'a str,
@@ -297,6 +333,7 @@ struct ReportInput<'a> {
     /// report is rewritten with their outcomes).
     saves_running: usize,
     log_file: Option<PathBuf>,
+    frames: &'a [String],
     backtrace: String,
 }
 
@@ -305,6 +342,9 @@ fn format_report(input: &ReportInput<'_>) -> String {
     let _ = writeln!(out, "BAE crash report");
     let _ = writeln!(out, "time:     {}", UtcTime::now().rfc3339());
     let _ = writeln!(out, "version:  {}", input.version);
+    if !input.build.is_empty() {
+        let _ = writeln!(out, "build:    {}", input.build);
+    }
     let _ = writeln!(
         out,
         "os:       {} {} (family {})",
@@ -341,6 +381,16 @@ fn format_report(input: &ReportInput<'_>) -> String {
             "emergency saves: {} did not finish (the process ended first)\n",
             input.saves_running
         );
+    }
+    if !input.frames.is_empty() {
+        let _ = writeln!(
+            out,
+            "frames (module+offset; tools/crash/symbolize.py <report> names them):"
+        );
+        for (i, frame) in input.frames.iter().enumerate() {
+            let _ = writeln!(out, "  {i:3}  {frame}");
+        }
+        out.push('\n');
     }
     let _ = writeln!(out, "backtrace:\n{}", input.backtrace);
     out
@@ -434,6 +484,20 @@ mod tests {
         assert!(report.contains("ok    test-project: recovery/test.bae"));
         assert!(report.contains("FAIL  failing: disk full"));
         assert!(report.contains("backtrace:"));
+        assert!(report.contains("frames (module+offset"), "{report}");
+        assert_eq!(
+            report_outcomes(&report),
+            [
+                EmergencyOutcome {
+                    name: "failing".into(),
+                    result: Err("disk full".into())
+                },
+                EmergencyOutcome {
+                    name: "test-project".into(),
+                    result: Ok("recovery/test.bae".into())
+                },
+            ]
+        );
 
         // The next launch sees the report exactly once.
         assert_eq!(take_previous_crash(dir.path()), Some(report_path));

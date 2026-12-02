@@ -22,6 +22,25 @@ use crate::document::{CrashSnapshot, Document};
 /// How long the panic hook waits for the recovery copy.
 const WAIT: Duration = Duration::from_secs(10);
 
+/// The recovery copy the last session's crash wrote, still on disk: the next
+/// launch offers it (AE's Crash Repair Options). An App resource from startup
+/// to the shell.
+pub struct PreviousCrash(pub PathBuf);
+
+/// The recovery copy a crash report names, when it still exists.
+pub fn recovery_copy(report: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(report).ok()?;
+    crash::report_outcomes(&text)
+        .into_iter()
+        .find(|outcome| outcome.name == SAVE_NAME)
+        .and_then(|outcome| outcome.result.ok())
+        .map(PathBuf::from)
+        .filter(|copy| copy.exists())
+}
+
+/// The emergency save's name in crash reports.
+const SAVE_NAME: &str = "project";
+
 /// `BAE_DEBUG_PANIC=ui|thread`: panic on the UI thread, or on another
 /// thread, once a project is tracked, to check crash handling in a release
 /// build (`bae --headless` with it saves and crashes without a GPU).
@@ -46,7 +65,7 @@ impl Emergency {
     pub fn install(untitled_dir: PathBuf) -> Self {
         let slot: Arc<Mutex<Option<Pending>>> = Arc::default();
         let hook = slot.clone();
-        let guard = crash::register_emergency_save("project", move || {
+        let guard = crash::register_emergency_save(SAVE_NAME, move || {
             let pending = hook
                 .try_lock()
                 .ok()
@@ -186,5 +205,16 @@ mod tests {
         copy.open(Path::new(&path)).unwrap();
         let kept = bae_model::PrimPath::new("/comps/Kept").unwrap();
         assert!(copy.stage().has_prim(&kept));
+
+        // The next launch finds the copy through the crash report.
+        let report = dir.path().join("crash.txt");
+        std::fs::write(
+            &report,
+            format!("message:\nboom\n\nemergency saves:\n  ok    project: {path}\n\nbacktrace:\n"),
+        )
+        .unwrap();
+        assert_eq!(recovery_copy(&report), Some(PathBuf::from(&path)));
+        std::fs::remove_dir_all(&path).unwrap();
+        assert_eq!(recovery_copy(&report), None);
     }
 }
