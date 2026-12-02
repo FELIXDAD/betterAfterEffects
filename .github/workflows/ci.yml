@@ -216,8 +216,8 @@ jobs:
               grep -q '^backtrace:' "$report" &&
               sed -n 's/^  ok    project: //p' "$report" | tr -d '\r' | grep .
           }
-          opens() {
-            "$bin" export-json --prim /comps/Crash_Check -o "$tmp/copy.json" "$1" &&
+          opens() { # Git Bash would turn the prim path into C:/Program Files/Git/comps/…
+            MSYS_NO_PATHCONV=1 "$bin" export-json --prim /comps/Crash_Check -o "$tmp/copy.json" "$1" &&
               grep -q Crash_Check "$tmp/copy.json"
           }
           copy="$(crash ui)"
