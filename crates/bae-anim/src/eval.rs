@@ -983,6 +983,12 @@ fn compile_layer(
             ("mesh:pipe_sides", Value::Float(48.0)),
             ("mesh:top_radius", Value::Float(0.0)),
             ("mesh:bottom_radius", Value::Float(100.0)),
+            ("mesh:slice_start", Value::Float(0.0)),
+            ("mesh:slice_end", Value::Float(360.0)),
+            ("mesh:invert_slice", Value::Bool(false)),
+            ("mesh:smoothing_angle", Value::Float(40.0)),
+            ("mesh:corner_radius", Value::Float(1.0)),
+            ("mesh:corner_sides", Value::Float(20.0)),
             ("mesh:top_cap", Value::Bool(true)),
             ("mesh:bottom_cap", Value::Bool(true)),
             ("mesh:base_color", Value::Color([0.8, 0.8, 0.8, 1.0])),
@@ -1660,6 +1666,14 @@ impl CompiledComp {
                         bottom_radius: num("mesh:bottom_radius", 100.0),
                         top_cap: on("mesh:top_cap"),
                         bottom_cap: on("mesh:bottom_cap"),
+                        slice_start: percent("mesh:slice_start", 0.0),
+                        slice_end: percent("mesh:slice_end", 360.0),
+                        invert_slice: opt("mesh:invert_slice")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false),
+                        smoothing_angle: num("mesh:smoothing_angle", 40.0),
+                        corner_radius: num("mesh:corner_radius", 1.0),
+                        corner_sides: num("mesh:corner_sides", 20.0),
                         base_color: match opt("mesh:base_color") {
                             Some(Value::Color(c)) => c,
                             _ => [0.8, 0.8, 0.8, 1.0],

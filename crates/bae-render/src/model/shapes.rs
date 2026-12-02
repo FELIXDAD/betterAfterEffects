@@ -3,9 +3,11 @@
 //! layer's space (comp pixels, AE's axes: x right, y down, z away from the
 //! viewer), centred on the layer's origin. As AE 26.2 draws them: the plane
 //! faces the camera (Width across, Length down); the other round shapes turn
-//! about the y axis, the cone's apex (Top Radius) up.
+//! about the y axis, the cone's apex (Top Radius) up. Slice Start / End cut
+//! the round shapes around that axis; faces meeting at more than the
+//! Smoothing Angle are shaded flat.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
@@ -29,10 +31,15 @@ pub fn hash_shape(m: &MeshState, h: &mut impl Hasher) {
         m.pipe_sides,
         m.top_radius,
         m.bottom_radius,
+        m.slice_start,
+        m.slice_end,
+        m.smoothing_angle,
+        m.corner_radius,
+        m.corner_sides,
     ] {
         v.to_bits().hash(h);
     }
-    (m.top_cap, m.bottom_cap).hash(h);
+    (m.top_cap, m.bottom_cap, m.invert_slice).hash(h);
     m.base_color.map(f64::to_bits).hash(h);
 }
 
@@ -50,35 +57,71 @@ fn sides(v: f64) -> usize {
     (v.round() as usize).clamp(3, 512)
 }
 
+/// The part of the turn a round shape covers: its start and span (radians),
+/// from Slice Start / Slice End (Invert Slice: the rest of the turn).
+fn arc(m: &MeshState) -> Option<(f64, f64)> {
+    let (s, e) = (m.slice_start, m.slice_end);
+    let (start, end) = if m.invert_slice {
+        (e, s + 360.0)
+    } else {
+        (s, e)
+    };
+    let span = (end - start).clamp(0.0, 360.0);
+    (span > 1e-6).then(|| (start.to_radians(), span.to_radians()))
+}
+
+/// Segments of `span` (radians) for `sides` around a whole turn, at least 1.
+fn segments(sides: usize, span: f64) -> usize {
+    ((sides as f64 * span / TAU).round() as usize).max(1)
+}
+
 /// The solid of `m` (`None` when it has no size).
 pub fn mesh(m: &MeshState) -> Option<Model> {
     let mut part = Part::default();
-    match m.shape.as_str() {
-        "sphere" => sphere(&mut part, m.radius, sides(m.sides)),
-        "plane" => plane(&mut part, m.width, m.length),
-        "torus" => torus(
+    // Faces `step` radians apart meet at a hard edge (Smoothing Angle).
+    let hard = |step: f64| step.to_degrees() > m.smoothing_angle;
+    match (m.shape.as_str(), arc(m)) {
+        ("sphere", Some(turn)) => {
+            let n = sides(m.sides);
+            let (around, down) = (segments(n, turn.1), (n / 2).max(2));
+            let flat = hard(turn.1 / around as f64) || hard(PI / down as f64);
+            sphere(&mut part, m.radius, turn, (around, down), flat);
+        }
+        ("plane", _) => plane(
             &mut part,
-            m.ring_radius,
-            m.pipe_radius,
-            sides(m.ring_sides),
-            sides(m.pipe_sides),
+            (m.width, m.length),
+            m.corner_radius,
+            m.corner_sides.round().clamp(0.0, 256.0) as usize,
         ),
-        "cone" => cone(
-            &mut part,
-            m.top_radius,
-            m.bottom_radius,
-            m.height,
-            sides(m.sides),
-            (m.top_cap, m.bottom_cap),
-        ),
-        "cylinder" => cone(
-            &mut part,
-            m.radius,
-            m.radius,
-            m.height,
-            sides(m.sides),
-            (m.top_cap, m.bottom_cap),
-        ),
+        ("torus", Some(turn)) => {
+            let pipe = sides(m.pipe_sides);
+            let around = segments(sides(m.ring_sides), turn.1);
+            let flat = hard(turn.1 / around as f64) || hard(TAU / pipe as f64);
+            torus(
+                &mut part,
+                (m.ring_radius, m.pipe_radius),
+                turn,
+                (around, pipe),
+                flat,
+            );
+        }
+        ("cone" | "cylinder", Some(turn)) => {
+            let (top, bottom) = if m.shape == "cone" {
+                (m.top_radius, m.bottom_radius)
+            } else {
+                (m.radius, m.radius)
+            };
+            let around = segments(sides(m.sides), turn.1);
+            cone(
+                &mut part,
+                (top, bottom, m.height),
+                turn,
+                around,
+                (m.top_cap, m.bottom_cap),
+                hard(turn.1 / around as f64),
+            );
+        }
+        ("sphere" | "torus" | "cone" | "cylinder", None) => {}
         _ => cube(&mut part, m.width, m.height, m.depth),
     }
     if part.indices.is_empty() {
@@ -119,6 +162,42 @@ fn vertex(part: &mut Part, p: [f64; 3], n: [f64; 3], uv: [f64; 2]) -> u32 {
     (part.positions.len() - 1) as u32
 }
 
+/// Adds `piece` to `part`; `flat`: every triangle gets its own vertices and
+/// its face's normal (hard edges).
+fn append(part: &mut Part, piece: Part, flat: bool) {
+    if !flat {
+        let base = part.positions.len() as u32;
+        part.positions.extend(piece.positions);
+        part.normals.extend(piece.normals);
+        part.uvs.extend(piece.uvs);
+        part.indices.extend(piece.indices.iter().map(|i| i + base));
+        return;
+    }
+    for t in piece.indices.as_chunks::<3>().0 {
+        let p = [t[0], t[1], t[2]].map(|i| piece.positions[i as usize].map(f64::from));
+        let a = [0, 1, 2].map(|k| p[1][k] - p[0][k]);
+        let b = [0, 1, 2].map(|k| p[2][k] - p[0][k]);
+        let n = [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ];
+        let len = n.iter().map(|c| c * c).sum::<f64>().sqrt();
+        if len < 1e-12 {
+            continue;
+        }
+        // Outwards, as the smooth normals point.
+        let smooth = piece.normals[t[0] as usize].map(f64::from);
+        let out = n.iter().zip(smooth).map(|(x, y)| x * y).sum::<f64>() >= 0.0;
+        let n = n.map(|c| c / len * if out { 1.0 } else { -1.0 });
+        for (k, &i) in t.iter().enumerate() {
+            let uv = piece.uvs[i as usize].map(f64::from);
+            let v = vertex(part, p[k], n, uv);
+            part.indices.push(v);
+        }
+    }
+}
+
 /// A flat quad `a b c d` (in order around it) with normal `n`.
 fn quad(part: &mut Part, corners: [[f64; 3]; 4], n: [f64; 3]) {
     let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
@@ -134,148 +213,200 @@ fn cube(part: &mut Part, w: f64, h: f64, d: f64) {
     let (x, y, z) = (w / 2.0, h / 2.0, d / 2.0);
     let c = |sx: f64, sy: f64, sz: f64| [sx * x, sy * y, sz * z];
     // Front (towards the viewer, −z), back, left, right, top (−y), bottom.
-    quad(
-        part,
-        [
-            c(-1., -1., -1.),
-            c(1., -1., -1.),
-            c(1., 1., -1.),
-            c(-1., 1., -1.),
-        ],
-        [0.0, 0.0, -1.0],
-    );
-    quad(
-        part,
-        [
-            c(1., -1., 1.),
-            c(-1., -1., 1.),
-            c(-1., 1., 1.),
-            c(1., 1., 1.),
-        ],
-        [0.0, 0.0, 1.0],
-    );
-    quad(
-        part,
-        [
-            c(-1., -1., 1.),
-            c(-1., -1., -1.),
-            c(-1., 1., -1.),
-            c(-1., 1., 1.),
-        ],
-        [-1.0, 0.0, 0.0],
-    );
-    quad(
-        part,
-        [
-            c(1., -1., -1.),
-            c(1., -1., 1.),
-            c(1., 1., 1.),
-            c(1., 1., -1.),
-        ],
-        [1.0, 0.0, 0.0],
-    );
-    quad(
-        part,
-        [
-            c(-1., -1., 1.),
-            c(1., -1., 1.),
-            c(1., -1., -1.),
-            c(-1., -1., -1.),
-        ],
-        [0.0, -1.0, 0.0],
-    );
-    quad(
-        part,
-        [
-            c(-1., 1., -1.),
-            c(1., 1., -1.),
-            c(1., 1., 1.),
-            c(-1., 1., 1.),
-        ],
-        [0.0, 1.0, 0.0],
-    );
+    let faces = [
+        (
+            [
+                c(-1., -1., -1.),
+                c(1., -1., -1.),
+                c(1., 1., -1.),
+                c(-1., 1., -1.),
+            ],
+            [0.0, 0.0, -1.0],
+        ),
+        (
+            [
+                c(1., -1., 1.),
+                c(-1., -1., 1.),
+                c(-1., 1., 1.),
+                c(1., 1., 1.),
+            ],
+            [0.0, 0.0, 1.0],
+        ),
+        (
+            [
+                c(-1., -1., 1.),
+                c(-1., -1., -1.),
+                c(-1., 1., -1.),
+                c(-1., 1., 1.),
+            ],
+            [-1.0, 0.0, 0.0],
+        ),
+        (
+            [
+                c(1., -1., -1.),
+                c(1., -1., 1.),
+                c(1., 1., 1.),
+                c(1., 1., -1.),
+            ],
+            [1.0, 0.0, 0.0],
+        ),
+        (
+            [
+                c(-1., -1., 1.),
+                c(1., -1., 1.),
+                c(1., -1., -1.),
+                c(-1., -1., -1.),
+            ],
+            [0.0, -1.0, 0.0],
+        ),
+        (
+            [
+                c(-1., 1., -1.),
+                c(1., 1., -1.),
+                c(1., 1., 1.),
+                c(-1., 1., 1.),
+            ],
+            [0.0, 1.0, 0.0],
+        ),
+    ];
+    for (corners, n) in faces {
+        quad(part, corners, n);
+    }
 }
 
-fn plane(part: &mut Part, w: f64, l: f64) {
+/// The plane facing the camera, its corners rounded by `radius` in `corner`
+/// segments each (AE's Corner Radius / Corner Sides).
+fn plane(part: &mut Part, (w, l): (f64, f64), radius: f64, corner: usize) {
     if w <= 0.0 || l <= 0.0 {
         return;
     }
     let (x, y) = (w / 2.0, l / 2.0);
-    quad(
-        part,
-        [[-x, -y, 0.0], [x, -y, 0.0], [x, y, 0.0], [-x, y, 0.0]],
-        [0.0, 0.0, -1.0],
-    );
+    let r = radius.clamp(0.0, x.min(y));
+    let n = [0.0, 0.0, -1.0];
+    if r <= 0.0 || corner == 0 {
+        quad(
+            part,
+            [[-x, -y, 0.0], [x, -y, 0.0], [x, y, 0.0], [-x, y, 0.0]],
+            n,
+        );
+        return;
+    }
+    // The outline, corner by corner (top-left, top-right, bottom-right,
+    // bottom-left), each a quarter turn.
+    let mut outline = Vec::new();
+    for (cx, cy, from) in [
+        (-x + r, -y + r, PI),
+        (x - r, -y + r, 1.5 * PI),
+        (x - r, y - r, 0.0),
+        (-x + r, y - r, 0.5 * PI),
+    ] {
+        for k in 0..=corner {
+            let a = from + k as f64 / corner as f64 * PI / 2.0;
+            outline.push([cx + r * a.cos(), cy + r * a.sin()]);
+        }
+    }
+    let centre = vertex(part, [0.0; 3], n, [0.5, 0.5]);
+    let ring: Vec<u32> = outline
+        .iter()
+        .map(|&p| vertex(part, [p[0], p[1], 0.0], n, [(p[0] + x) / w, (p[1] + y) / l]))
+        .collect();
+    for k in 0..ring.len() {
+        part.indices
+            .extend_from_slice(&[centre, ring[k], ring[(k + 1) % ring.len()]]);
+    }
 }
 
 /// A grid of `rows + 1` × `cols + 1` vertices from `at(u, v)` → (position,
 /// normal), triangulated (u around, v along).
-fn grid(part: &mut Part, cols: usize, rows: usize, at: impl Fn(f64, f64) -> ([f64; 3], [f64; 3])) {
-    let first = part.positions.len() as u32;
+fn grid(cols: usize, rows: usize, at: impl Fn(f64, f64) -> ([f64; 3], [f64; 3])) -> Part {
+    let mut part = Part::default();
     for r in 0..=rows {
         for c in 0..=cols {
             let (u, v) = (c as f64 / cols as f64, r as f64 / rows as f64);
             let (p, n) = at(u, v);
-            vertex(part, p, n, [u, v]);
+            vertex(&mut part, p, n, [u, v]);
         }
     }
     let w = (cols + 1) as u32;
     for r in 0..rows as u32 {
         for c in 0..cols as u32 {
-            let a = first + r * w + c;
+            let a = r * w + c;
             part.indices
                 .extend_from_slice(&[a, a + 1, a + w + 1, a, a + w + 1, a + w]);
         }
     }
+    part
 }
 
-fn sphere(part: &mut Part, r: f64, sides: usize) {
+fn sphere(
+    part: &mut Part,
+    r: f64,
+    (start, span): (f64, f64),
+    (around, down): (usize, usize),
+    flat: bool,
+) {
     if r <= 0.0 {
         return;
     }
-    grid(part, sides, (sides / 2).max(2), |u, v| {
-        let (theta, phi) = (u * TAU, v * std::f64::consts::PI);
+    let piece = grid(around, down, |u, v| {
+        let (theta, phi) = (start + u * span, v * PI);
         // From the top pole (−y) down.
         let n = [phi.sin() * theta.cos(), -phi.cos(), phi.sin() * theta.sin()];
         (n.map(|c| c * r), n)
     });
+    append(part, piece, flat);
 }
 
-fn torus(part: &mut Part, ring: f64, pipe: f64, ring_sides: usize, pipe_sides: usize) {
+fn torus(
+    part: &mut Part,
+    (ring, pipe): (f64, f64),
+    (start, span): (f64, f64),
+    (around, pipe_sides): (usize, usize),
+    flat: bool,
+) {
     if ring <= 0.0 || pipe <= 0.0 {
         return;
     }
-    grid(part, ring_sides, pipe_sides, |u, v| {
-        let (a, b) = (u * TAU, v * TAU);
+    let piece = grid(around, pipe_sides, |u, v| {
+        let (a, b) = (start + u * span, v * TAU);
         let n = [b.cos() * a.cos(), b.sin(), b.cos() * a.sin()];
         let centre = [ring * a.cos(), 0.0, ring * a.sin()];
         ([0, 1, 2].map(|k| centre[k] + pipe * n[k]), n)
     });
+    append(part, piece, flat);
 }
 
 /// A cone (or cylinder): `top` radius at y = −height/2, `bottom` at +height/2.
-fn cone(part: &mut Part, top: f64, bottom: f64, height: f64, sides: usize, caps: (bool, bool)) {
+fn cone(
+    part: &mut Part,
+    (top, bottom, height): (f64, f64, f64),
+    (start, span): (f64, f64),
+    around: usize,
+    caps: (bool, bool),
+    flat: bool,
+) {
     if height <= 0.0 || (top <= 0.0 && bottom <= 0.0) {
         return;
     }
     let half = height / 2.0;
     // The side's normal leans out by the slope.
     let slope = (bottom - top) / height;
-    grid(part, sides, 1, |u, v| {
-        let a = u * TAU;
+    let side = grid(around, 1, |u, v| {
+        let a = start + u * span;
         let r = top + (bottom - top) * v;
         let len = (1.0 + slope * slope).sqrt();
         let n = [a.cos() / len, -slope / len, a.sin() / len];
         ([r * a.cos(), -half + height * v, r * a.sin()], n)
     });
+    append(part, side, flat);
     for (on, r, y, ny) in [(caps.0, top, -half, -1.0), (caps.1, bottom, half, 1.0)] {
         if !on || r <= 0.0 {
             continue;
         }
         let centre = vertex(part, [0.0, y, 0.0], [0.0, ny, 0.0], [0.5, 0.5]);
-        let ring: Vec<u32> = (0..=sides)
+        let ring: Vec<u32> = (0..=around)
             .map(|k| {
-                let a = k as f64 / sides as f64 * TAU;
+                let a = start + k as f64 / around as f64 * span;
                 vertex(
                     part,
                     [r * a.cos(), y, r * a.sin()],
@@ -284,7 +415,7 @@ fn cone(part: &mut Part, top: f64, bottom: f64, height: f64, sides: usize, caps:
                 )
             })
             .collect();
-        for k in 0..sides {
+        for k in 0..around {
             part.indices
                 .extend_from_slice(&[centre, ring[k], ring[k + 1]]);
         }
@@ -312,6 +443,12 @@ mod tests {
             bottom_radius: 100.0,
             top_cap: true,
             bottom_cap: true,
+            slice_start: 0.0,
+            slice_end: 360.0,
+            invert_slice: false,
+            smoothing_angle: 40.0,
+            corner_radius: 1.0,
+            corner_sides: 20.0,
             base_color: [0.8, 0.8, 0.8, 1.0],
         }
     }
@@ -346,6 +483,53 @@ mod tests {
                 ..shape("cube")
             })
             .is_none()
+        );
+    }
+
+    /// Slice Start / End keep part of the turn (Invert Slice the rest);
+    /// fewer sides than the Smoothing Angle allows shade flat; the plane's
+    /// corners round.
+    #[test]
+    fn slices_smoothing_and_corners() {
+        let half = mesh(&MeshState {
+            slice_end: 180.0,
+            ..shape("cylinder")
+        })
+        .unwrap()
+        .bounds();
+        // 0°–180° from +x through +z: nothing on the near (−z) side.
+        assert!(half[0][2] > -1e-3, "{half:?}");
+        let rest = mesh(&MeshState {
+            slice_end: 180.0,
+            invert_slice: true,
+            ..shape("cylinder")
+        })
+        .unwrap()
+        .bounds();
+        assert!(rest[1][2] < 1e-3, "{rest:?}");
+        // Six sides (60° apart) are past 40°: flat, each face its own normals.
+        let hex = mesh(&MeshState {
+            sides: 6.0,
+            top_cap: false,
+            bottom_cap: false,
+            ..shape("cylinder")
+        })
+        .unwrap();
+        let p = &hex.parts[0];
+        assert_eq!(p.positions.len(), p.indices.len(), "unshared vertices");
+        let round = mesh(&shape("cylinder")).unwrap();
+        assert!(round.parts[0].positions.len() < round.parts[0].indices.len());
+        // A 40-pixel corner radius: the plane's corner point is cut off.
+        let plane = mesh(&MeshState {
+            corner_radius: 40.0,
+            ..shape("plane")
+        })
+        .unwrap();
+        assert!(
+            !plane.parts[0]
+                .positions
+                .iter()
+                .any(|q| (q[0] - 100.0).abs() < 1e-3 && (q[1] - 100.0).abs() < 1e-3)
         );
     }
 }

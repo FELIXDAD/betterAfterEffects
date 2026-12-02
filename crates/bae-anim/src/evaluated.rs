@@ -391,6 +391,15 @@ pub struct MeshState {
     pub bottom_radius: f64,
     pub top_cap: bool,
     pub bottom_cap: bool,
+    /// Degrees around the axis (sphere, torus, cone, cylinder).
+    pub slice_start: f64,
+    pub slice_end: f64,
+    pub invert_slice: bool,
+    /// Degrees: faces meeting at a sharper angle are not smoothed.
+    pub smoothing_angle: f64,
+    /// The plane's rounded corners.
+    pub corner_radius: f64,
+    pub corner_sides: f64,
     /// Straight RGBA.
     pub base_color: [f64; 4],
 }

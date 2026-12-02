@@ -4766,7 +4766,16 @@ fn new_3d_shapes_are_parametric_mesh_layers() {
         .expect("Mesh Options");
     assert_eq!(
         mesh.1,
-        ["Ring Radius", "Pipe Radius", "Ring Sides", "Pipe Sides"]
+        [
+            "Ring Radius",
+            "Pipe Radius",
+            "Ring Sides",
+            "Pipe Sides",
+            "Slice Start",
+            "Slice End",
+            "Invert Slice",
+            "Smoothing Angle"
+        ]
     );
     // The render converter hands the cube's shape to the mesh path.
     let ec = bae_anim::evaluate_comp(&h.stage, &comp, Time::ZERO).unwrap();

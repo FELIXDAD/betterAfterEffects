@@ -32,24 +32,47 @@ fn mesh_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
         .and_then(|v| bae_motion::query::static_value(&v, "mesh:shape"))
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default();
-    match shape.as_str() {
-        "sphere" => vec!["mesh:radius", "mesh:sides"],
-        "plane" => vec!["mesh:width", "mesh:length"],
-        "torus" => vec![
+    // Slice Start / Slice End / Invert Slice and Smoothing Angle follow the
+    // round shapes' sizes (AE's order; the caps are not listed yet).
+    const SLICE: [&str; 4] = [
+        "mesh:slice_start",
+        "mesh:slice_end",
+        "mesh:invert_slice",
+        "mesh:smoothing_angle",
+    ];
+    let sizes: &[&'static str] = match shape.as_str() {
+        "sphere" => &["mesh:radius", "mesh:sides"],
+        "plane" => {
+            return vec![
+                "mesh:width",
+                "mesh:length",
+                "mesh:corner_radius",
+                "mesh:corner_sides",
+            ];
+        }
+        "torus" => &[
             "mesh:ring_radius",
             "mesh:pipe_radius",
             "mesh:ring_sides",
             "mesh:pipe_sides",
         ],
-        "cone" => vec![
+        "cone" => &[
             "mesh:top_radius",
             "mesh:bottom_radius",
             "mesh:height",
             "mesh:sides",
         ],
-        "cylinder" => vec!["mesh:radius", "mesh:height", "mesh:sides"],
-        _ => vec!["mesh:width", "mesh:height", "mesh:depth"],
-    }
+        "cylinder" => &["mesh:radius", "mesh:height", "mesh:sides"],
+        _ => {
+            return vec![
+                "mesh:width",
+                "mesh:height",
+                "mesh:depth",
+                "mesh:smoothing_angle",
+            ];
+        }
+    };
+    sizes.iter().copied().chain(SLICE).collect()
 }
 
 fn prop(stage: &Stage, path: &PrimPath, attr: &str, three_d: bool) -> Node {

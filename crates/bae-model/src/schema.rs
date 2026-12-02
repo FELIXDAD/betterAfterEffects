@@ -397,6 +397,16 @@ const LAYER: &[AttrDef] = &[
     float("mesh:pipe_sides", 48.0).kinds(&["mesh"]),
     float("mesh:top_radius", 0.0).kinds(&["mesh"]),
     float("mesh:bottom_radius", 100.0).kinds(&["mesh"]),
+    float("mesh:slice_start", 0.0)
+        .kinds(&["mesh"])
+        .doc("Degrees around the shape's axis."),
+    float("mesh:slice_end", 360.0).kinds(&["mesh"]),
+    boolean("mesh:invert_slice", false).kinds(&["mesh"]),
+    float("mesh:smoothing_angle", 40.0)
+        .kinds(&["mesh"])
+        .doc("Degrees: edges sharper than this are drawn hard."),
+    float("mesh:corner_radius", 1.0).kinds(&["mesh"]),
+    float("mesh:corner_sides", 20.0).kinds(&["mesh"]),
     boolean("mesh:top_cap", true).kinds(&["mesh"]),
     boolean("mesh:bottom_cap", true).kinds(&["mesh"]),
     color("mesh:base_color", [0.8, 0.8, 0.8, 1.0])

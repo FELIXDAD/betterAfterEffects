@@ -1249,6 +1249,12 @@ fn parametric_mesh_layers_draw() {
             bottom_radius: 100.0,
             top_cap: true,
             bottom_cap: true,
+            slice_start: 0.0,
+            slice_end: 360.0,
+            invert_slice: false,
+            smoothing_angle: 40.0,
+            corner_radius: 1.0,
+            corner_sides: 20.0,
             base_color: [0.8, 0.8, 0.8, 1.0],
         })),
     );
