@@ -219,7 +219,7 @@
 | Save Frame As ▸ Photoshop Layers... | 15335427 | `motion.comp.save_frame_as_photoshop_layers` |  |  |  | B | ⏸ |
 | Save Frame As ▸ ProEXR... | 15335428 | `motion.comp.save_frame_as_proexr` |  |  |  | B | Ⓐ |
 | Pre-render... | 327695 | `motion.comp.pre_render` |  |  |  | B | ⏸ |
-| Save Current Preview... | 327696 | `motion.comp.save_current_preview` |  | Ctrl+Pad0 / Ctrl+PadInsert | Control+Shift+C / Cmd+Pad0 / Cmd+PadInsert | B | ⏸ |
+| Save Current Preview... | 327696 | `motion.comp.save_current_preview` |  | Ctrl+Pad0 / Ctrl+PadInsert | Control+Shift+C / Cmd+Pad0 / Cmd+PadInsert | B | ✅ |
 | Open in Essential Graphics | 327698 | `motion.comp.open_in_essential_graphics` |  |  |  | E | ✅ |
 | Responsive Design — Time ▸ Create Intro | 2097153 | `motion.comp.create_intro` |  |  |  | B | ✅ |
 | Responsive Design — Time ▸ Create Outro | 2097154 | `motion.comp.create_outro` |  |  |  | B | ✅ |
@@ -1139,7 +1139,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `LowResolutionRecurse` | `motion.view.resolution` | `{"factor":4,"nested":true}` |  | Control+Cmd+Opt+Shift+J |  | B | ✅ |
 | `MedResolutionRecurse` | `motion.view.resolution` | `{"factor":2,"nested":true}` |  | Control+Cmd+Shift+J |  | B | ✅ |
 | `NewDebugComp` | `motion.comp.new_debug_comp` |  | Alt+Shift+D | Opt+Shift+D |  | B | Ⓐ |
-| `SavePreviewShiftNumpad0` | `motion.comp.save_current_preview` | `{"shift":true}` | Ctrl+Shift+Pad0 / Ctrl+Shift+PadInsert | Cmd+Shift+Pad0 / Cmd+Shift+PadInsert |  | B | ⏸ |
+| `SavePreviewShiftNumpad0` | `motion.comp.save_current_preview` | `{"shift":true}` | Ctrl+Shift+Pad0 / Ctrl+Shift+PadInsert | Cmd+Shift+Pad0 / Cmd+Shift+PadInsert |  | B | ✅ |
 | `ScanForChangedFootage` | `motion.file.scan_for_changed_footage` |  | Ctrl+Alt+Shift+Q | Control+Cmd+Opt+Shift+Q |  | E | ⏸ |
 | `SelectNextViewerContext` | `motion.panel.select_next_viewer` |  | Shift+. | Shift+. |  | B | ⏸ |
 | `SelectPrevViewerContext` | `motion.panel.select_previous_viewer` |  | Shift+, | Shift+, |  | B | ⏸ |

@@ -53,6 +53,9 @@ pub mod ids {
     /// panel for the active comp.
     pub const COMP_FLOWCHART: &str = "motion.comp.composition_flowchart";
     pub const SET_POSTER_TIME: &str = "motion.comp.set_poster_time";
+    /// Composition > Save Current Preview… (Cmd/Ctrl+Numpad 0; with Shift:
+    /// the Shift+Numpad 0 preview settings).
+    pub const SAVE_PREVIEW: &str = "motion.comp.save_current_preview";
     /// Layer ▸ Reveal ▸ Reveal Composition in Project (and the Timeline's
     /// empty-space menu): the comp selected in the Project panel.
     pub const REVEAL_COMP_IN_PROJECT: &str = "motion.layer.reveal_composition_in_project";
@@ -670,6 +673,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::MINI_FLOW, "Composition Mini-Flowchart"),
     (ids::COMP_FLOWCHART, "Composition Flowchart"),
     (ids::SET_POSTER_TIME, "Set Poster Time"),
+    (ids::SAVE_PREVIEW, "Save Current Preview..."),
     (ids::REVEAL_COMP_IN_PROJECT, "Reveal Composition in Project"),
     (
         ids::REVEAL_IN_FLOWCHART,
@@ -913,6 +917,11 @@ const VARIANTS: &[(&str, &str, &str)] = &[
         ids::BLENDING_MODE_STEP,
         r#"{"step":-1}"#,
         "Previous Blending Mode",
+    ),
+    (
+        ids::SAVE_PREVIEW,
+        r#"{"shift":true}"#,
+        "Save Current Preview (Shift + Numpad 0)",
     ),
     (ids::STEP, r#"{"frames":-1}"#, "Previous Frame"),
     (ids::STEP, r#"{"frames":1}"#, "Next Frame"),
@@ -2323,6 +2332,72 @@ fn open_layer(cx: &mut PanelContext<'_>, session: &SharedSession, layer: &PrimPa
     cx.open_panel("layer");
 }
 
+/// Composition ▸ Save Current Preview…: asks where (AE's "Output Movie
+/// To"), queues the active comp over the preview range at the preview
+/// resolution (the Preview panel's current shortcut settings, or Shift +
+/// Numpad 0's with `shift`), renders it at once and shows the Render Queue.
+fn save_current_preview(cx: &mut PanelContext<'_>, session: &SharedSession, shift: bool) {
+    use crate::render_queue::QueueResolution;
+    let Some(info) = common::active_comp(cx.stage, session) else {
+        return;
+    };
+    let (range, resolution) = {
+        let s = session.lock();
+        let options = if shift {
+            &s.preview.profiles[crate::session::PreviewShortcut::ShiftNumpad as usize]
+        } else {
+            s.preview_options()
+        };
+        (
+            options.range.bounds(&info, s.time(&info.path)),
+            options.resolution,
+        )
+    };
+    let resolution = match resolution {
+        None => QueueResolution::Current,
+        Some(1) => QueueResolution::Full,
+        Some(2) => QueueResolution::Half,
+        Some(3) => QueueResolution::Third,
+        Some(_) => QueueResolution::Quarter,
+    };
+    let rate = info.frame_rate;
+    let start = rate.time_to_frame(range.start);
+    // The range's end is exclusive.
+    let end = rate.time_to_frame(range.end - Time(1)).max(start);
+    let queue = crate::render_queue::shared(cx.resources);
+    let format = if cfg!(target_os = "macos") {
+        bae_render::ExportFormat::H264
+    } else {
+        bae_render::ExportFormat::Png
+    };
+    let name = info.name.replace(['/', '\\', ':'], "_");
+    let request = bae_ui::files::SaveRequest {
+        title: bae_ui::tr("Output Movie To").to_owned(),
+        filters: vec![(
+            bae_ui::tr(crate::render_queue::format_label(format)).to_owned(),
+            vec![format.extension().to_owned()],
+        )],
+        directory: Some(crate::render_queue::default_output_dir()),
+        file_name: format!("{name}.{}", format.extension()),
+    };
+    let Some(path) = cx
+        .resources
+        .get::<bae_ui::files::SharedFilePicker>()
+        .and_then(|picker| picker.0.save(&request))
+    else {
+        return;
+    };
+    queue
+        .lock()
+        .add_preview(&info, &path, (start, end), resolution);
+    if !queue.lock().is_running()
+        && let Err(e) = crate::render_queue::start(&queue, cx.stage, cx.resources)
+    {
+        tracing::warn!("save current preview: {e}");
+    }
+    cx.open_panel("render_queue");
+}
+
 pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
     let stage = cx.stage;
     let id = inv.id.as_str();
@@ -2611,6 +2686,11 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::SCENE_EDIT => {
             crate::dialogs::scene_edit::open(cx);
+            return true;
+        }
+        ids::SAVE_PREVIEW => {
+            let shift = inv.params.get("shift").and_then(|v| v.as_bool()) == Some(true);
+            save_current_preview(cx, session, shift);
             return true;
         }
         ids::STEREO_RIG => {
@@ -4649,6 +4729,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Create VR Environment...", "创建 VR 环境..."),
     ("Extract Cubemap...", "提取立方图…"),
     ("Scene Edit Detection...", "场景编辑检测..."),
+    ("Save Current Preview...", "保存当前预览..."),
+    (
+        "Save Current Preview (Shift + Numpad 0)",
+        "保存当前预览（Shift + 数字小键盘 0）",
+    ),
     (
         "Create Environment Light Background Layer",
         "创建环境光背景图层",

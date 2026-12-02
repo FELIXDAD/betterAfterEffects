@@ -1654,6 +1654,74 @@ fn create_proxy_queues_a_draft_png_and_sets_it_when_rendered() {
     assert!(r.invocations.iter().all(|i| i.id != "item.set_proxy"));
 }
 
+/// Composition ▸ Save Current Preview… (Cmd/Ctrl+Numpad 0): asks where, then
+/// queues the active comp over the preview range at the preview resolution
+/// (the Preview panel's current settings) and shows the Render Queue; with
+/// Shift, the Shift + Numpad 0 settings (the work area, the viewer's
+/// resolution).
+#[test]
+fn save_current_preview_queues_the_preview_range() {
+    use crate::actions::ids;
+    use crate::render_queue::QueueResolution;
+    use crate::session::{PreviewRange, PreviewShortcut};
+    struct Save(std::path::PathBuf);
+    impl bae_ui::files::FilePicker for Save {
+        fn open(&self, _: &bae_ui::files::OpenRequest) -> Vec<std::path::PathBuf> {
+            Vec::new()
+        }
+        fn save(&self, _: &bae_ui::files::SaveRequest) -> Option<std::path::PathBuf> {
+            Some(self.0.clone())
+        }
+    }
+    let mut h = Harness::new();
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    h.resources.insert(queue.clone());
+    let (comp, _, _) = h.comp_with_layers();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Preview.mp4");
+    h.resources
+        .insert(bae_ui::files::SharedFilePicker::new(Save(file.clone())));
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let rate = info.frame_rate;
+    h.run(
+        "comp.set_work_area",
+        json!({"comp": comp, "start": rate.frame_to_time(10), "end": rate.frame_to_time(20)}),
+    );
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        let options = &mut s.preview.profiles[PreviewShortcut::Space as usize];
+        options.range = PreviewRange::EntireDuration;
+        options.resolution = Some(2);
+    }
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let r = h.action(&mut viewer, Invocation::new(ids::SAVE_PREVIEW));
+    assert!(r.open.iter().any(|p| p.as_str() == "render_queue"));
+    let mut shift = Invocation::new(ids::SAVE_PREVIEW);
+    shift.params = json!({"shift": true});
+    h.action(&mut viewer, shift);
+    let q = queue.lock();
+    let got: Vec<_> = q
+        .items()
+        .iter()
+        .map(|i| (i.start, i.end, i.resolution))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (0, info.frame_count() - 1, QueueResolution::Half),
+            (10, 19, QueueResolution::Current),
+        ]
+    );
+    let output = &q.items()[0].outputs[0].output;
+    if q.items()[0].outputs[0].format.is_image() {
+        assert!(output.ends_with("Preview_[####].png"), "{output}");
+    } else {
+        assert_eq!(std::path::Path::new(output), file);
+    }
+}
+
 /// The 5090 keyboard run: Enter on a focused button (Render Queue ▸ Stop) is
 /// that button's; the Project panel holding the dock focus must not also start
 /// renaming its selected item. Without a focused widget, Enter renames (AE).

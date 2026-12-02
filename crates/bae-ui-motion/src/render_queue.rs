@@ -674,6 +674,35 @@ impl RenderQueue {
         id
     }
 
+    /// Composition ▸ Save Current Preview…: `comp`'s frames `start..=end`
+    /// at `resolution` into `output`, in the default movie format (AE's
+    /// Save Current Preview Default output module); a sequence numbers its
+    /// files.
+    pub(crate) fn add_preview(
+        &mut self,
+        comp: &CompInfo,
+        output: &Path,
+        (start, end): (i64, i64),
+        resolution: QueueResolution,
+    ) -> u64 {
+        let id = self.add(comp, output.parent().unwrap_or(Path::new("")));
+        if let Some(item) = self.item_mut(id) {
+            item.start = start;
+            item.end = end.max(start);
+            item.resolution = resolution;
+            let module = &mut item.outputs[0];
+            let output = if module.format.is_image() && !output.to_string_lossy().contains("[#") {
+                let stem = output.file_stem().unwrap_or_default().to_string_lossy();
+                output.with_file_name(format!("{stem}_[####].{}", module.format.extension()))
+            } else {
+                output.to_owned()
+            };
+            module.output = output.to_string_lossy().into_owned();
+            module.naming.pattern = None;
+        }
+        id
+    }
+
     /// Removes an item that is not rendering.
     pub fn remove(&mut self, id: u64) -> bool {
         let before = self.items.len();

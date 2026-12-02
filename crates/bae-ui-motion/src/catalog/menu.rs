@@ -492,7 +492,7 @@ const COMPOSITION: &[Node] = &[
         ],
     ),
     it(327695, "Pre-render...", "motion.comp.pre_render", "", B, Later),
-    it(327696, "Save Current Preview...", "motion.comp.save_current_preview", "", B, Later),
+    it(327696, "Save Current Preview...", "motion.comp.save_current_preview", "", B, Done),
     SEP,
     it(327698, "Open in Essential Graphics", "motion.comp.open_in_essential_graphics", "", E, Done),
     sub(
