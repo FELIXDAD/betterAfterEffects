@@ -459,8 +459,37 @@ impl Importer<'_> {
                 );
             }
         }
+        // Essential Graphics: what a published property and a pre-comp
+        // layer's values for it name, in the file's words.
+        let source = attrs
+            .get("source")
+            .and_then(|s| s.value.as_ref())
+            .and_then(|v| match v {
+                Value::PrimRef(p) => Some(p.as_str().to_owned()),
+                _ => None,
+            });
+        let published_target = (ty == "EssentialProperty")
+            .then(|| self.essential_target(&attrs))
+            .flatten();
         let mut out: BTreeMap<String, AttrSpec> = BTreeMap::new();
         for (name, mut a) in attrs {
+            // A published property's attribute: BAE's name for it.
+            if name == "target_attr"
+                && let Some((target_ty, target_def)) = &published_target
+                && let Some(Value::String(ae)) = &a.value
+            {
+                let target_type = PrimType::new(target_ty.clone());
+                let (bae, _) = self.map_attr(
+                    ae.clone(),
+                    AttrSpec::default(),
+                    target_ty,
+                    &target_type,
+                    target_def.as_ref(),
+                    crumbs,
+                );
+                out.insert(name, AttrSpec::with_value(Value::String(bae)));
+                continue;
+            }
             // References follow the items.
             self.remap_refs(&mut a);
             if let Some(clock) = clock {
@@ -470,10 +499,73 @@ impl Importer<'_> {
             if a.expression.is_some() {
                 self.report.counts.expressions += 1;
             }
+            // A pre-comp layer's value for a published property: converted
+            // as that property is.
+            if let Some(entry) = name.strip_prefix(bae_model::essential::OVERRIDE_PREFIX)
+                && let Some((target_ty, ae, target_def)) = source
+                    .as_deref()
+                    .and_then(|comp| self.essential_entry(comp, entry))
+            {
+                let target_type = PrimType::new(target_ty.clone());
+                let (_, a) =
+                    self.map_attr(ae, a, &target_ty, &target_type, target_def.as_ref(), crumbs);
+                out.insert(name, a);
+                continue;
+            }
             let (name, a) = self.map_attr(name, a, ty, &prim_type, def.as_ref(), crumbs);
             out.insert(name, a);
         }
         spec.attrs = out;
+    }
+
+    /// A published property's target prim type and (for an effect) its
+    /// definition, from the file.
+    fn essential_target(
+        &mut self,
+        attrs: &BTreeMap<String, AttrSpec>,
+    ) -> Option<(String, Option<EffectDef>)> {
+        let Some(Value::PrimRef(target)) = attrs.get("target").and_then(|a| a.value.as_ref())
+        else {
+            return None;
+        };
+        let doc = self.doc;
+        let t = find_prim(&doc.prims, target.as_str())?;
+        let ty = t.spec.prim_type.as_ref()?.as_str().to_owned();
+        let def = t
+            .spec
+            .attrs
+            .get("match_name")
+            .and_then(|a| a.value.as_ref())
+            .and_then(Value::as_str)
+            .filter(|_| ty == "Effect")
+            .map(str::to_owned)
+            .and_then(|m| self.effect_def(&m));
+        Some((ty, def))
+    }
+
+    /// The published property `entry` of the comp at `comp` (file paths):
+    /// its target's prim type, the attribute in the file's words, the
+    /// effect definition.
+    fn essential_entry(
+        &mut self,
+        comp: &str,
+        entry: &str,
+    ) -> Option<(String, String, Option<EffectDef>)> {
+        let doc = self.doc;
+        let e = find_prim(&doc.prims, &format!("{comp}/essential"))?
+            .children
+            .iter()
+            .find(|e| e.name == entry)?;
+        let Some(Value::String(ae)) = e
+            .spec
+            .attrs
+            .get("target_attr")
+            .and_then(|a| a.value.as_ref())
+        else {
+            return None;
+        };
+        let (ty, def) = self.essential_target(&e.spec.attrs)?;
+        Some((ty, ae.clone(), def))
     }
 
     /// One attribute's BAE name and value.
@@ -684,6 +776,18 @@ impl Importer<'_> {
 }
 
 /// AE's "None" working space is BAE's empty one.
+/// The prim at `path` in the file's tree.
+fn find_prim<'d>(prims: &'d [PrimTree], path: &str) -> Option<&'d PrimTree> {
+    let mut level = prims;
+    let mut found = None;
+    for segment in path.split('/').filter(|s| !s.is_empty()) {
+        let t = level.iter().find(|t| t.name == segment)?;
+        level = &t.children;
+        found = Some(t);
+    }
+    found
+}
+
 fn is_empty_str(v: &Value) -> bool {
     v.as_str().is_some_and(|s| s.is_empty() || s == "None")
 }

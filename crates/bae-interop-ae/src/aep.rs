@@ -439,6 +439,9 @@ struct Reader<'a> {
     /// Effect parameter types by matchName (AE writes an effect's
     /// definitions once per project, not with every instance).
     param_types: HashMap<String, u8>,
+    /// Each comp's Essential Graphics controllers (by comp item id), read
+    /// first: pre-comp layers name their values after them.
+    controllers: HashMap<u32, Vec<Controller>>,
 }
 
 /// Every effect parameter definition (`parT`: `tdmn` + `pard`) in the file.
@@ -483,11 +486,17 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     let by_id = items.iter().enumerate().map(|(i, it)| (it.id, i)).collect();
     let mut types = HashMap::new();
     param_types(&root, &mut types);
+    let controllers = items
+        .iter()
+        .filter(|it| it.kind == ItemKind::Comp)
+        .map(|it| (it.id, controllers(it.chunk)))
+        .collect();
     let mut reader = Reader {
         items,
         by_id,
         report: Vec::new(),
         param_types: types,
+        controllers,
     };
     reader.assign_paths();
 
@@ -617,6 +626,7 @@ impl<'a> Reader<'a> {
     fn comp(&mut self, index: usize) -> PrimTree {
         let it = &self.items[index];
         let chunk = it.chunk;
+        let it_id = it.id;
         let path = it.path.clone();
         let mut t = self.base(it, PrimType::COMP);
         let cd = Fields(chunk.child(b"cdta").map_or(&[][..], |c| c.data));
@@ -722,6 +732,42 @@ impl<'a> Reader<'a> {
                     t.children.push(container("markers", markers));
                 }
             }
+        }
+        // Essential Graphics: the published properties, as prims of the
+        // interchange (their targets resolved now that the layers are read).
+        let controllers = self.controllers.get(&it_id).cloned().unwrap_or_default();
+        if !controllers.is_empty() {
+            let mut entries = Vec::new();
+            for c in &controllers {
+                match c.resolve(&ids, &layers, &path) {
+                    Some((target, attr)) => {
+                        let mut spec = PrimSpec::def(PrimType::ESSENTIAL_PROPERTY);
+                        set(&mut spec, "name", Value::String(c.name.clone()));
+                        if let Ok(target) = bae_model::PrimPath::new(&target) {
+                            set(&mut spec, "target", Value::PrimRef(target));
+                        }
+                        set(&mut spec, "target_attr", Value::String(attr));
+                        entries.push(PrimTree {
+                            name: c.entry.clone(),
+                            spec,
+                            children: Vec::new(),
+                        });
+                    }
+                    None => unsupported(&mut report, &path, Some(&c.name), NOT_READ_YET),
+                }
+            }
+            if let Some(name) = template_name(chunk) {
+                set(&mut t.spec, "essential_name", Value::String(name));
+            }
+            t.children.push(container("essential", entries));
+        }
+        if essential_extras(chunk) > 0 {
+            unsupported(
+                &mut report,
+                &path,
+                Some("Essential Graphics groups and comments"),
+                NOT_READ_YET,
+            );
         }
         self.report = report;
         if !layers.is_empty() {
@@ -849,7 +895,9 @@ impl<'a> Reader<'a> {
                 | "ADBE Effect Parade"
                 | "ADBE Mask Parade"
                 | "ADBE Root Vectors Group"
-                | "ADBE Text Properties" => {}
+                | "ADBE Text Properties"
+                // Essential Properties (`Reader::overrides`).
+                | "ADBE Layer Overrides" => {}
                 "ADBE Marker" if c.is_list(b"mrst") => {
                     markers = read_markers(c, &clock, info, layer_path, report);
                 }
@@ -917,6 +965,14 @@ impl<'a> Reader<'a> {
                 names::encode_names(&["ADBE Transform Group", "ADBE Position"]),
                 AttrSpec::with_value(combined),
             );
+        }
+        // A pre-comp layer's Essential Properties (its values for what the
+        // comp publishes).
+        if let Some(src) = source
+            && let Some(controllers) = self.controllers.get(&src.id)
+            && let Some(root) = list.list_child(b"tdgp")
+        {
+            self.overrides(root, src.id, controllers, &cx, s, report);
         }
         let mut children = Vec::new();
         if !markers.is_empty() {
@@ -1277,6 +1333,254 @@ fn source_text(
         );
     }
     Some(spec)
+}
+
+// ---------------------------------------------------------------- essential graphics
+
+/// One property a comp publishes: a controller of its Essential Graphics
+/// list (`CCtl` in `CIF3`).
+#[derive(Debug, Clone)]
+struct Controller {
+    uuid: String,
+    name: String,
+    /// Its entry's prim name in the interchange list.
+    entry: String,
+    /// The property: its layer's id and the matchNames down to it (with the
+    /// index into indexed groups such as the Effect Parade).
+    layer: Option<u32>,
+    path: Vec<(Option<u32>, String)>,
+}
+
+/// AE's "no index" in a property path.
+const NO_INDEX: u64 = 0xFFFF_FFFF;
+
+/// A comp's Essential Graphics list: `CIF3` (AE 26; `CIF2` before).
+fn essential_list<'c>(comp: &'c Chunk<'c>) -> Option<&'c Chunk<'c>> {
+    comp.list_child(b"CIF3")
+        .or_else(|| comp.list_child(b"CIF2"))
+}
+
+/// Its controllers, in order. Each names its property by a layer id and a
+/// JSON path: `{"0":{"index":4294967295,"matchName":"ADBE Effect Parade"},
+/// "1":{"index":0,"matchName":"ADBE Fill"},…}`.
+fn controllers(comp: &Chunk<'_>) -> Vec<Controller> {
+    let mut out = Vec::new();
+    for c in essential_list(comp)
+        .map_or(&[][..], |l| &l.children[..])
+        .iter()
+        .filter(|c| c.is_list(b"CCtl"))
+    {
+        let Some(prp) = c.list_child(b"CPrp") else {
+            continue;
+        };
+        let name = c
+            .list_child(b"CpS2")
+            .and_then(|n| n.utf8())
+            .unwrap_or_default();
+        let uuid = c
+            .children
+            .iter()
+            .filter(|k| k.is(b"Utf8"))
+            .map(|k| String::from_utf8_lossy(k.data).into_owned())
+            .find(|u| u.len() == 36 && u.matches('-').count() == 4)
+            .unwrap_or_default();
+        let json: serde_json::Value = prp
+            .utf8()
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
+        let mut steps: Vec<(usize, Option<u32>, String)> = json
+            .as_object()
+            .map(|o| {
+                o.iter()
+                    .filter_map(|(k, v)| {
+                        let index = v["index"].as_u64()?;
+                        Some((
+                            k.parse().ok()?,
+                            (index != NO_INDEX).then_some(index as u32),
+                            v["matchName"].as_str()?.to_owned(),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        steps.sort_by_key(|(k, _, _)| *k);
+        out.push(Controller {
+            uuid,
+            name,
+            entry: format!("Property_{}", out.len() + 1),
+            layer: prp.child(b"CLId").and_then(|k| Fields(k.data).u32(0)),
+            path: steps.into_iter().map(|(_, i, m)| (i, m)).collect(),
+        });
+    }
+    out
+}
+
+/// What else the list holds (groups and comments: not read yet).
+fn essential_extras(comp: &Chunk<'_>) -> usize {
+    essential_list(comp).map_or(0, |l| {
+        l.children
+            .iter()
+            .filter(|c| c.is_list(b"CCtl") && c.list_child(b"CPrp").is_none())
+            .count()
+    })
+}
+
+/// The template's name, when the comp publishes anything.
+fn template_name(comp: &Chunk<'_>) -> Option<String> {
+    let list = essential_list(comp)?;
+    if !list.children.iter().any(|c| c.is_list(b"CCtl")) {
+        return None;
+    }
+    list.list_child(b"CpS2").and_then(|n| n.utf8())
+}
+
+impl Controller {
+    /// The interchange prim and attribute it publishes, from its comp's
+    /// layers as read.
+    fn resolve(
+        &self,
+        ids: &HashMap<u32, String>,
+        layers: &[PrimTree],
+        comp_path: &str,
+    ) -> Option<(String, String)> {
+        let name = ids.get(&self.layer?)?;
+        let layer_path = format!("{comp_path}/layers/{name}");
+        let tree = layers.iter().find(|l| l.name == *name)?;
+        let child = |list: &str, i: u32| {
+            tree.children
+                .iter()
+                .find(|c| c.name == list)
+                .and_then(|c| c.children.get(i as usize))
+                .map(|c| c.name.clone())
+        };
+        let mns = |from: usize| -> Vec<&str> {
+            self.path[from..].iter().map(|(_, m)| m.as_str()).collect()
+        };
+        match self.path.first()?.1.as_str() {
+            "ADBE Effect Parade" => {
+                let fx = child("effects", self.path.get(1)?.0?)?;
+                let id = self.path.get(2)?.1.rsplit_once('-')?.1.to_owned();
+                Some((format!("{layer_path}/effects/{fx}"), format!("param:{id}")))
+            }
+            "ADBE Mask Parade" => {
+                let mask = child("masks", self.path.get(1)?.0?)?;
+                Some((
+                    format!("{layer_path}/masks/{mask}"),
+                    names::encode_names(&mns(2)),
+                ))
+            }
+            _ if self.path.iter().all(|(i, _)| i.is_none()) => {
+                Some((layer_path, names::encode_names(&mns(0))))
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Reader<'_> {
+    /// The size the points of a layer of comp `comp` are fractions of: its
+    /// source's, or the comp's.
+    fn layer_size(&self, comp: u32, layer: u32) -> Option<(u32, u32)> {
+        let it = self.item(comp)?;
+        let list = it
+            .chunk
+            .children
+            .iter()
+            .filter(|c| c.is_list(b"Layr"))
+            .find(|l| l.child(b"ldta").and_then(|d| Fields(d.data).u32(0)) == Some(layer))?;
+        let info = LayerInfo::read(list, self);
+        info.source
+            .and_then(|id| self.item(id))
+            .and_then(|src| {
+                src.footage
+                    .as_ref()
+                    .map(|f| (f.width, f.height))
+                    .or(src.size)
+            })
+            .or(it.size)
+    }
+
+    /// A pre-comp layer's values for its comp's published properties
+    /// (`ADBE Layer Overrides`: the controllers' ids, then their properties
+    /// in the same order, each flagged when it has a value of its own).
+    fn overrides(
+        &self,
+        root: &Chunk<'_>,
+        comp: u32,
+        controllers: &[Controller],
+        cx: &PropContext<'_>,
+        spec: &mut PrimSpec,
+        report: &mut Vec<ReportItem>,
+    ) {
+        let Some(at) = root.children.iter().position(|c| {
+            c.is(b"tdmn") && Fields(c.data).cstr(0, c.data.len()) == "ADBE Layer Overrides"
+        }) else {
+            return;
+        };
+        let ids: Vec<String> = root
+            .children
+            .get(at + 1)
+            .filter(|c| c.is_list(b"OvG2"))
+            .map(|o| {
+                o.children
+                    .iter()
+                    .filter(|p| p.is_list(b"CPrp"))
+                    .filter_map(|p| p.utf8())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let Some(group) = root.children.get(at + 2).filter(|c| c.is_list(b"tdgp")) else {
+            return;
+        };
+        for (k, (mn, c)) in items(group).into_iter().enumerate() {
+            let Some(ctrl) = ids
+                .get(k)
+                .and_then(|id| controllers.iter().find(|c| c.uuid == *id))
+            else {
+                continue;
+            };
+            let flags = c
+                .child(b"tdsb")
+                .or_else(|| c.list_child(b"tdbs").and_then(|t| t.child(b"tdsb")))
+                .and_then(|f| Fields(f.data).u32(0))
+                .unwrap_or(0);
+            if flags & 1 == 0 {
+                continue;
+            }
+            let attr = format!("{}{}", bae_model::essential::OVERRIDE_PREFIX, ctrl.entry);
+            let size = ctrl.layer.and_then(|l| self.layer_size(comp, l));
+            let size = size.map_or([1.0; 3], |(w, h)| {
+                [f64::from(w), f64::from(h), f64::from(h)]
+            });
+            let value = if c.is_list(b"btds") {
+                source_text(c, cx.clock, cx.layer, cx.path, report)
+            } else if let Some(t) = self.param_types.get(&mn) {
+                // An effect parameter.
+                let units = match *t {
+                    PARAM_COLOR => [1.0 / 255.0; 3],
+                    PARAM_POINT | PARAM_POINT_3D => size,
+                    _ => [1.0; 3],
+                };
+                raw_prop(c)
+                    .into_attr(&mn, units, cx.clock, cx.layer, report, cx.path)
+                    .map(|a| reshape(a, *t))
+            } else if mn == "ADBE Anchor Point" {
+                raw_prop(c).into_attr(&mn, size, cx.clock, cx.layer, report, cx.path)
+            } else if PERCENT_AS_FRACTION.contains(&mn.as_str()) {
+                raw_prop(c).into_attr(&mn, [100.0; 3], cx.clock, cx.layer, report, cx.path)
+            } else if TRANSFORM.contains(&mn.as_str()) {
+                raw_prop(c).into_attr(&mn, [1.0; 3], cx.clock, cx.layer, report, cx.path)
+            } else {
+                cx.plain(&mn, c, report)
+            };
+            match value {
+                Some(a) => {
+                    spec.attrs.insert(attr, a);
+                }
+                None => unsupported(report, cx.path, Some(&ctrl.name), NOT_READ_YET),
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- markers
@@ -2527,7 +2831,11 @@ impl RawProp<'_> {
         }
         let (header, data) = self.keys?;
         let size = Fields(header).u32(16).unwrap_or(0) as usize;
+        // Keys share one ease (spatial properties, colors) or have one per
+        // dimension; the size tells them apart except at three dimensions,
+        // where the spatial flag does.
         let spatial = self.spatial(mn);
+        let shared = spatial || (size != 8 + 40 * dims && size == 56 + 24 * dims);
         if size == 0 || data.len() < size * count {
             unsupported(
                 report,
@@ -2556,22 +2864,26 @@ impl RawProp<'_> {
                     None,
                     None,
                 )
-            } else if spatial {
-                let n = if size >= 128 { 3 } else { 2 };
+            } else if shared {
+                let n = (size.saturating_sub(56) / 24).clamp(1, 4);
                 let at = |i: usize| item.f64(16 + i * 8).unwrap_or(0.0);
                 flags.spatial_continuous = item.bit(11, 0);
                 flags.spatial_auto_bezier = item.bit(11, 1);
                 let v: Vec<f64> = (0..n).map(|i| at(5 + i)).collect();
                 let tan = |o: usize| {
-                    let t: Vec<f64> = (0..n).map(|i| at(5 + o + i) * units[i]).collect();
-                    [t[0], t[1], if n == 3 { t[2] } else { 0.0 }]
+                    let t: Vec<f64> = (0..n.min(3)).map(|i| at(5 + o + i) * units[i]).collect();
+                    [
+                        t[0],
+                        t.get(1).copied().unwrap_or(0.0),
+                        t.get(2).copied().unwrap_or(0.0),
+                    ]
                 };
                 (
                     v,
                     vec![ease(at(1), at(2))],
                     vec![ease(at(3), at(4))],
-                    Some(tan(n)),
-                    Some(tan(2 * n)),
+                    spatial.then(|| tan(n)),
+                    spatial.then(|| tan(2 * n)),
                 )
             } else {
                 let n = dims;

@@ -545,6 +545,43 @@ fn aep_text_paths_import_as_mask_references() {
 }
 
 #[test]
+fn aep_essential_graphics_import_and_render_per_layer() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t13");
+    let template = PrimPath::new("/t13_aep/Template").unwrap();
+    let listed = bae_model::essential::properties(&r.stage, &template);
+    let attrs: Vec<&str> = listed.iter().map(|p| p.attr.as_str()).collect();
+    assert_eq!(
+        attrs,
+        [
+            "transform:position",
+            "param:0002",
+            "transform:opacity",
+            "text:source"
+        ],
+        "{report:#?}"
+    );
+    // instance A: opacity 40 %; instance B: 50 + 10 * time.
+    let main = PrimPath::new("/t13_aep/Main").unwrap();
+    let e = bae_anim::evaluate_comp(&r.stage, &main, Time::ZERO).unwrap();
+    let opacity = |name: &str| {
+        let l = e.layers.iter().find(|l| l.path.name() == name).unwrap();
+        let bae_anim::LayerSource::Comp { nested, .. } = &l.source else {
+            panic!()
+        };
+        let nested = nested.as_ref().unwrap();
+        nested
+            .layers
+            .iter()
+            .find(|l| l.path.name() == "bg")
+            .unwrap()
+            .opacity
+    };
+    assert!((opacity("instance_A") - 0.4).abs() < 1e-6);
+    assert!((opacity("instance_B") - 0.5).abs() < 1e-6);
+}
+
+#[test]
 fn aep_files_import_directly() {
     let mut r = Run::new();
     let report = import_aep(&mut r, "t1");

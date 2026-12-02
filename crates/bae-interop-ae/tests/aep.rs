@@ -307,7 +307,11 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
                     || attr.starts_with("ae:ADBE_Text_Properties")
                 {
                     compare_attr(&mut errors, &place, attr, a, b);
-                } else if !attr.starts_with("ae:") || attr == "ae:effectsActive" {
+                } else if (!attr.starts_with("ae:") || attr == "ae:effectsActive")
+                    // Essential Properties: the export script cannot read them
+                    // (essential_graphics_are_read checks them).
+                    && !attr.starts_with("essential:")
+                {
                     check(
                         &mut errors,
                         &place,
@@ -759,4 +763,110 @@ fn text_paths_name_their_mask() {
     assert_eq!(path("on_line").as_deref(), Some("Mask_1"));
     assert_eq!(path("after_removal").as_deref(), Some("Third"));
     assert_eq!(path("no_path"), None);
+}
+
+#[test]
+fn essential_graphics_are_read() {
+    let (read, _) = load("t13");
+    assert!(
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
+    );
+    let comps = root(&read, "comps");
+    let template = comps.iter().find(|c| name(c) == "Template").unwrap();
+    assert_eq!(
+        value(template, "essential_name"),
+        Some(&Value::String("Lower Third".into()))
+    );
+    // build_t13.jsx: AE lists the last added first.
+    let list: Vec<(String, String, String)> = children(template, "essential")
+        .iter()
+        .map(|e| {
+            let target = match value(e, "target") {
+                Some(Value::PrimRef(p)) => p.as_str().to_owned(),
+                other => panic!("{other:?}"),
+            };
+            let attr = value(e, "target_attr")
+                .and_then(Value::as_str)
+                .unwrap()
+                .to_owned();
+            (name(e), target, attr)
+        })
+        .collect();
+    let layers = "/comps/Template/layers";
+    assert_eq!(
+        list,
+        [
+            (
+                "title Position".into(),
+                format!("{layers}/title"),
+                "ae:ADBE_Transform_Group:ADBE_Position".into()
+            ),
+            (
+                "BG Color".into(),
+                format!("{layers}/bg/effects/Fill"),
+                "param:0002".into()
+            ),
+            (
+                "BG Opacity".into(),
+                format!("{layers}/bg"),
+                "ae:ADBE_Transform_Group:ADBE_Opacity".into()
+            ),
+            (
+                "Title Text".into(),
+                format!("{layers}/title"),
+                "ae:ADBE_Text_Properties:ADBE_Text_Document".into()
+            ),
+        ]
+    );
+    let main = comps.iter().find(|c| name(c) == "Main").unwrap();
+    let layer = |n: &str| {
+        children(main, "layers")
+            .iter()
+            .find(|l| name(l) == n)
+            .unwrap()
+            .clone()
+    };
+    let a = layer("instance A");
+    let attr = |l: &PrimTree, i: usize| {
+        l.spec
+            .attrs
+            .get(&format!("essential:Property_{i}"))
+            .cloned()
+    };
+    assert_eq!(
+        attr(&a, 1).unwrap().value,
+        Some(Value::Vec3([100.0, 200.0, 0.0]))
+    );
+    let color = attr(&a, 2).unwrap();
+    let keys: Vec<&Value> = color.keyframes.values().map(|k| &k.value).collect();
+    assert_eq!(
+        keys,
+        [
+            &Value::Color([1.0, 0.0, 0.0, 1.0]),
+            &Value::Color([0.0, 1.0, 0.0, 1.0])
+        ]
+    );
+    assert!(close(
+        attr(&a, 3).unwrap().value.as_ref().unwrap(),
+        &Value::Float(40.0)
+    ));
+    let Some(Value::TextDocument(text)) = attr(&a, 4).unwrap().value else {
+        panic!()
+    };
+    assert_eq!(text.text, "Override A");
+    // B: only the opacity, by an expression.
+    let b = layer("instance B");
+    let names: Vec<&String> = b
+        .spec
+        .attrs
+        .keys()
+        .filter(|k| k.starts_with("essential:"))
+        .collect();
+    assert_eq!(names, ["essential:Property_3"]);
+    assert_eq!(
+        attr(&b, 3).unwrap().expression.map(|e| e.source),
+        Some("50 + 10 * time".into())
+    );
 }
