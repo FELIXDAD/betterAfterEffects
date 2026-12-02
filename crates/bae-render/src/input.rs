@@ -294,6 +294,8 @@ pub struct RenderLayer {
     pub blend_mode: BlendMode,
     /// Layer sampling quality after any nested quality limit.
     pub quality: bae_anim::LayerQuality,
+    /// Layer > Quality > Sampling > Bicubic (`false`: Bilinear, AE's default).
+    pub bicubic: bool,
     /// Advanced 3D Extrusion Depth of a 3D text or shape layer, in layer
     /// pixels (0: flat): drawn as a solid ([`crate::model::extrude`]).
     pub extrusion: f64,
@@ -470,6 +472,7 @@ impl RenderLayer {
             opacity: 1.0,
             blend_mode: BlendMode::Normal,
             quality: bae_anim::LayerQuality::Best,
+            bicubic: false,
             extrusion: 0.0,
             bevel: None,
             preserve_transparency: false,
@@ -524,6 +527,7 @@ impl RenderLayer {
         self.opacity.to_bits().hash(h);
         self.blend_mode.hash(h);
         self.quality.hash(h);
+        self.bicubic.hash(h);
         self.extrusion.to_bits().hash(h);
         if let Some(b) = &self.bevel {
             (b.style, b.inward).hash(h);

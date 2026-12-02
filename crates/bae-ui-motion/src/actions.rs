@@ -287,6 +287,8 @@ pub mod ids {
     pub const QUALITY: &str = "motion.layer.quality";
     /// Layer ▸ Frame Blending: params `{"mode": "off" | "frame_mix" | "pixel_motion"}`.
     pub const FRAME_BLENDING: &str = "motion.layer.frame_blending";
+    /// Layer ▸ Quality ▸ Sampling: params `{"sampling": "bilinear" | "bicubic"}`.
+    pub const SAMPLING: &str = "motion.layer.sampling";
     /// Edit ▸ Label ▸ colour: params `{"label": 0..=16}`.
     pub const LABEL: &str = "motion.edit.label";
     pub const SELECT_LABEL_GROUP: &str = "motion.edit.select_label_group";
@@ -435,6 +437,15 @@ pub(crate) fn quality_of(stage: &bae_model::Stage, layer: &PrimPath) -> String {
 }
 
 /// A layer's label (0 = none, 1–16).
+/// A layer's Sampling (`bilinear`, AE's default, or `bicubic`).
+pub(crate) fn sampling_of(stage: &bae_model::Stage, layer: &PrimPath) -> String {
+    stage
+        .prim(layer)
+        .and_then(|v| query::static_value(&v, "sampling"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "bilinear".to_owned())
+}
+
 pub(crate) fn label_of(stage: &bae_model::Stage, layer: &PrimPath) -> i64 {
     stage
         .prim(layer)
@@ -793,6 +804,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::HIDE_OTHER_VIDEO, "Hide Other Video"),
     (ids::QUALITY, "Quality"),
     (ids::FRAME_BLENDING, "Frame Blending"),
+    (ids::SAMPLING, "Sampling"),
     (ids::LABEL, "Label"),
     (ids::FLIP_HORIZONTAL, "Flip Horizontal"),
     (ids::TRANSFORM_DIALOG, "Transform"),
@@ -1337,6 +1349,17 @@ pub fn variants() -> Vec<(String, CommandVariant)> {
         ("wireframe", "Wireframe Quality"),
     ] {
         add(ids::QUALITY, json!({ "quality": quality }), name.to_owned());
+    }
+    // AE 26's Keyboard Shortcuts names (KB/S/General/SetSamplingQuality…).
+    for (sampling, name) in [
+        ("bilinear", "Set Layer Sampling Quality to Bilinear"),
+        ("bicubic", "Set Layer Sampling Quality to Bicubic"),
+    ] {
+        add(
+            ids::SAMPLING,
+            json!({ "sampling": sampling }),
+            name.to_owned(),
+        );
     }
     add(
         "layer.set_attr",
@@ -4344,6 +4367,25 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 );
             }
         }
+        // Layer ▸ Quality ▸ Bilinear / Bicubic (Alt+B / Alt+Shift+B).
+        ids::SAMPLING => {
+            let sampling = inv
+                .params
+                .get("sampling")
+                .and_then(|v| v.as_str())
+                .unwrap_or("bilinear");
+            let targets: Vec<PrimPath> = layers
+                .iter()
+                .filter(|l| sampling_of(stage, l) != sampling)
+                .cloned()
+                .collect();
+            if !targets.is_empty() {
+                cx.invoke_with(
+                    "layer.set_attr",
+                    json!({"layers": targets, "attr": "sampling", "value": {"type": "enum", "value": sampling}}),
+                );
+            }
+        }
         ids::LABEL => {
             let label = inv
                 .params
@@ -4756,6 +4798,15 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Best Quality", "最佳品质"),
     ("Draft Quality", "草图品质"),
     ("Wireframe Quality", "线框品质"),
+    ("Sampling", "采样"),
+    (
+        "Set Layer Sampling Quality to Bilinear",
+        "将图层采样质量设为双线性",
+    ),
+    (
+        "Set Layer Sampling Quality to Bicubic",
+        "将图层采样质量设为双三次",
+    ),
     ("Show Position", "显示位置"),
     ("Show Effects", "显示效果"),
     ("Add Effects to Shown Properties", "将效果添加到显示的属性"),

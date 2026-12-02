@@ -1031,6 +1031,7 @@ impl ExecCtx<'_> {
                 fl |= flags::DST;
             }
             fl |= match op.quality {
+                bae_anim::LayerQuality::Best if op.bicubic => flags::BICUBIC,
                 bae_anim::LayerQuality::Best => 0,
                 bae_anim::LayerQuality::Draft => flags::DRAFT,
                 bae_anim::LayerQuality::Wireframe => flags::WIREFRAME,

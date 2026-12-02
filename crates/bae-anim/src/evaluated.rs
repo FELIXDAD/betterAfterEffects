@@ -132,6 +132,8 @@ pub struct LayerSwitches {
     pub enabled: bool,
     /// Sampling quality of this layer.
     pub quality: LayerQuality,
+    /// Layer > Quality > Sampling > Bicubic (`false`: Bilinear).
+    pub bicubic: bool,
     /// Effect switch (fx): the layer's effects render (AE default on).
     pub effects: bool,
     pub solo: bool,

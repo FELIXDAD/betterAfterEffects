@@ -120,6 +120,8 @@ pub(crate) mod flags {
     /// 3D plane over 3D models: the matte slot holds the models' camera
     /// depth, `occlusion` the plane's.
     pub const OCCLUDE: u32 = 16384;
+    /// Magnified texture sampling with AE's bicubic (Keys, a = −0.75).
+    pub const BICUBIC: u32 = 32768;
 }
 
 /// Which fragment entry point a composite pipeline uses: plain draws never pay

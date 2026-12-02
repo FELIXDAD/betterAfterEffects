@@ -604,6 +604,18 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                     !m.is_empty() && m.iter().all(|x| *x == mode)
                 })
         }
+        actions::ids::SAMPLING => {
+            let sampling = spec_param(item.params, "sampling")
+                .unwrap_or_default()
+                .to_owned();
+            spec.checked_when(move |cx| {
+                let session = common::session(cx.resources);
+                let s = session.lock();
+                s.selected_layers
+                    .first()
+                    .is_some_and(|l| actions::sampling_of(cx.stage, l) == sampling)
+            })
+        }
         actions::ids::QUALITY => {
             let q = spec_param(item.params, "quality").unwrap_or_default();
             let code = QUALITIES

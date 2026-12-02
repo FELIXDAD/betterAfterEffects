@@ -821,6 +821,7 @@ fn compile_layer(
     let three_d = setting_bool(v, lt, l::THREE_D);
     let switches = LayerSwitches {
         quality: crate::LayerQuality::from_token(setting_str(v, lt, "quality").as_deref()),
+        bicubic: setting_str(v, lt, "sampling").as_deref() == Some("bicubic"),
         enabled: setting(v, lt, l::ENABLED)
             .and_then(|v| v.as_bool())
             .unwrap_or(true),

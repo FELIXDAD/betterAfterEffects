@@ -288,8 +288,8 @@
 | Quality ▸ Best | 8585217 | `motion.layer.quality` | `{"quality":"best"}` | Ctrl+U | Cmd+U | B | ✅ |
 | Quality ▸ Draft | 8585218 | `motion.layer.quality` | `{"quality":"draft"}` | Ctrl+Shift+U | Cmd+Shift+U | B | ✅ |
 | Quality ▸ Wireframe | 8585219 | `motion.layer.quality` | `{"quality":"wireframe"}` | Ctrl+Alt+Shift+U | Cmd+Opt+Shift+U | B | ✅ |
-| Quality ▸ Bilinear | 8585221 | `motion.layer.sampling` | `{"sampling":"bilinear"}` | Alt+B | Opt+B | B | ☐ |
-| Quality ▸ Bicubic | 8585222 | `motion.layer.sampling` | `{"sampling":"bicubic"}` | Alt+Shift+B | Opt+Shift+B | B | ☐ |
+| Quality ▸ Bilinear | 8585221 | `motion.layer.sampling` | `{"sampling":"bilinear"}` | Alt+B | Opt+B | B | ✅ |
+| Quality ▸ Bicubic | 8585222 | `motion.layer.sampling` | `{"sampling":"bicubic"}` | Alt+Shift+B | Opt+Shift+B | B | ✅ |
 | Switches ▸ Hide Other Video | 8847361 | `motion.layer.hide_other_video` |  |  |  | B | ✅ |
 | Switches ▸ Show All Video | 8847362 | `motion.layer.show_all_video` |  |  |  | B | ✅ |
 | Switches ▸ Unlock All Layers | 8847363 | `motion.layer.unlock_all_layers` |  | Ctrl+Shift+L | Cmd+Shift+L | B | ✅ |

@@ -550,6 +550,7 @@ impl AnimEvaluator {
             RenderPurpose::Final => bae_anim::LayerQuality::Best,
             _ => inherited.quality.min(l.switches.quality),
         };
+        out.bicubic = l.switches.bicubic;
         out.time = l.layer_time;
         out.start_time = l.timing.start_time;
         out.time_scale = l.timing.stretch_percent() / 100.;

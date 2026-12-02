@@ -620,8 +620,8 @@ const LAYER: &[Node] = &[
             it(8585218, "Draft", "motion.layer.quality", r#"{"quality":"draft"}"#, B, Done),
             it(8585219, "Wireframe", "motion.layer.quality", r#"{"quality":"wireframe"}"#, B, Done),
             SEP,
-            it(8585221, "Bilinear", "motion.layer.sampling", r#"{"sampling":"bilinear"}"#, B, Todo),
-            it(8585222, "Bicubic", "motion.layer.sampling", r#"{"sampling":"bicubic"}"#, B, Todo),
+            it(8585221, "Bilinear", "motion.layer.sampling", r#"{"sampling":"bilinear"}"#, B, Done),
+            it(8585222, "Bicubic", "motion.layer.sampling", r#"{"sampling":"bicubic"}"#, B, Done),
         ],
     ),
     sub(

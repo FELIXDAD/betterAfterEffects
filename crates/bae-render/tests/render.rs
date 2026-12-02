@@ -833,3 +833,83 @@ fn viewers_apply_the_display_transform() {
     renderer.set_display_transform(None);
     assert_eq!(shown(&mut renderer), raw);
 }
+
+/// Layer > Quality > Sampling against AE 26.2.1: an 8×4 step image (0 0 0 255
+/// 255 0 0 0) at 1000 %; row 20 across the rising edge. Bilinear ramps
+/// linearly; Bicubic is Keys' cubic with a = −0.75 (AE's values exactly).
+#[cfg(feature = "media")]
+#[test]
+fn bicubic_sampling_matches_ae() {
+    let Some(gpu) = gpu() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("step.png");
+    let mut data = Vec::new();
+    for _ in 0..4 {
+        for v in [0u8, 0, 0, 255, 255, 0, 0, 0] {
+            data.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    bae_render::png_out::write_rgba8(
+        &path,
+        &bae_gpu::transfer::ImageData {
+            width: 8,
+            height: 4,
+            format: bae_gpu::wgpu::TextureFormat::Rgba8Unorm,
+            bytes_per_row: 32,
+            data,
+        },
+    )
+    .unwrap();
+    const AE_BILINEAR: [i32; 10] = [13, 38, 64, 89, 115, 140, 166, 191, 217, 242];
+    const AE_BICUBIC: [i32; 10] = [10, 33, 58, 85, 113, 142, 170, 197, 222, 245];
+    let mut r = Renderer::new(gpu);
+    for (bicubic, ae) in [(false, AE_BILINEAR), (true, AE_BICUBIC)] {
+        let mut comp = RenderComp::new(p("/comps/main"), 80, 40);
+        comp.background = [0.0, 0.0, 0.0, 1.0];
+        let mut l = RenderLayer::new(
+            p("/comps/main/layers/img"),
+            LayerContent::Footage(bae_render::FootageRef {
+                asset: p("/assets/img"),
+                psd_layer: None,
+                file_revision: 0,
+                file: Some(path.clone()),
+                size: None,
+                alphabetical: false,
+                source_time: Time::ZERO,
+                sequence: None,
+                blend: None,
+                proxy_of: None,
+            }),
+        );
+        l.transform = DAffine2::from_scale(DVec2::splat(10.0));
+        l.bicubic = bicubic;
+        comp.layers.push(l);
+        let frame = r.render_frame(&comp, &RenderRequest::full()).unwrap();
+        let img = r.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        let img = Image {
+            w: img.width,
+            data: img.data,
+        };
+        if let Some(dir) = std::env::var_os("BAE_SHOTS") {
+            let name = if bicubic {
+                "bae_bicubic.png"
+            } else {
+                "bae_bilinear.png"
+            };
+            let f = std::fs::File::create(std::path::Path::new(&dir).join(name)).unwrap();
+            let mut e = png::Encoder::new(f, 80, 40);
+            e.set_color(png::ColorType::Rgba);
+            e.write_header()
+                .unwrap()
+                .write_image_data(&img.data)
+                .unwrap();
+        }
+        let got: Vec<i32> = (25..35).map(|x| i32::from(img.px(x, 20)[0])).collect();
+        for (g, a) in got.iter().zip(ae) {
+            assert!(
+                (g - a).abs() <= 2,
+                "bicubic={bicubic}: {got:?} vs AE {ae:?}"
+            );
+        }
+    }
+}
