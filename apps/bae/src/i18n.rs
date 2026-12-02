@@ -62,6 +62,8 @@ const ZH: &[(&str, &str)] = &[
     ("English", "English"),
     // File commands and their dialogs
     ("Open Project", "打开项目"),
+    ("Opening project...", "正在打开项目..."),
+    ("After Effects Project (.aep)", "After Effects 项目 (.aep)"),
     // Home screen (AE 26's com.adobe.ccx.start strings, zh_CN).
     ("New project", "新建项目"),
     ("Open project", "打开项目"),
@@ -335,6 +337,9 @@ mod tests {
                 "BAE Project",
                 "BAE Package",
                 "BAE Project (.baez, project.json)",
+                "All Acceptable Files",
+                "After Effects Project (.aep)",
+                "Opening project...",
                 "Format:",
                 "Save changes to “{}” before closing?",
                 "Save",

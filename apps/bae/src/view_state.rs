@@ -71,7 +71,7 @@ pub fn restore(app: &mut App, doc: &Document) {
     #[cfg(windows)]
     prepare_project_effects(app, doc);
     if let Some(dialogs) = app.resource::<bae_ui_motion::SharedDialogs>() {
-        let warn = doc.location().is_some()
+        let warn = (doc.location().is_some() || doc.origin().is_some())
             && !app
                 .resource::<std::sync::Arc<bae_prefs::PrefsStore>>()
                 .is_some_and(|prefs| prefs.current().bool("type.do_not_warn_missing_fonts"));
@@ -179,7 +179,7 @@ pub fn run_file_command(
     if let Some((id, requests, _)) = script {
         requests.finish(
             id,
-            match outcome {
+            match &outcome {
                 Some(FileOutcome::Saved) => Ok(serde_json::Value::Null),
                 Some(FileOutcome::Cancelled) => Err("save cancelled".into()),
                 _ => Err("could not save the project".into()),
@@ -190,15 +190,41 @@ pub fn run_file_command(
         location.set(doc.location().map(std::path::Path::to_owned));
     }
     if outcome == Some(FileOutcome::Replaced) {
-        workspace.dismiss_home();
-        restore(app, doc);
-        workspace.restore_project_workspace(doc);
-        // The render queue belongs to the project (AE, #231).
-        if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
-            queue.lock().clear();
-        }
+        project_opened(app, doc, workspace);
     }
     outcome
+}
+
+/// Another project is open now: Home goes away, the project's view and
+/// workspace come back, and the render queue empties (it belongs to the
+/// project, AE #231).
+pub fn project_opened(app: &mut App, doc: &Document, workspace: &mut crate::ui::Workspace) {
+    workspace.dismiss_home();
+    restore(app, doc);
+    workspace.restore_project_workspace(doc);
+    if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
+        queue.lock().clear();
+    }
+}
+
+/// Open Project on an After Effects project, once it was read
+/// ([`Document::load_ae`]; the unsaved-changes question came before the
+/// read): it becomes the open project.
+pub fn open_ae_project(
+    app: &mut App,
+    doc: &mut Document,
+    workspace: &mut crate::ui::Workspace,
+    origin: &std::path::Path,
+    opened: bae_package::OpenedProject,
+) {
+    remember(app, doc);
+    workspace.remember_project_workspace(doc);
+    doc.replace_from_ae(opened, origin);
+    if let Some(location) = app.resource::<bae_ui::files::ProjectFile>() {
+        location.set(None);
+    }
+    project_opened(app, doc, workspace);
+    tracing::info!("opened {}", origin.display());
 }
 
 /// The unsaved-changes question before quitting (a Save there keeps the view).

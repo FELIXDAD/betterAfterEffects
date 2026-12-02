@@ -1146,6 +1146,8 @@ impl Panel for ProjectPanel {
                     .find(|(r, _)| r.contains(p))
                     .map(|(_, f)| f.clone())
             });
+            // AE projects dropped here are imported, as in AE.
+            crate::import::take_drop(ui.ctx());
             crate::import::drop_paths(cx, &dropped, folder, None);
         }
         // Footage and comps dragged onto New Composition: New Comp from

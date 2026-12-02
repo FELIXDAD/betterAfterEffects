@@ -2854,6 +2854,77 @@ fn project_render_settings_button_opens_project_settings() {
     assert_eq!(ids, ["motion.file.project_settings"]);
 }
 
+/// An After Effects project dropped on the Project panel is imported, as in
+/// AE; dropped on a comp or the timeline, or anywhere else in the window
+/// (no panel takes it), it opens (#866).
+#[test]
+fn dropped_aep_imports_into_the_project_panel_and_opens_elsewhere() {
+    let h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    let aep = dir.path().join("Film.aep");
+    std::fs::write(&aep, b"RIFX").unwrap();
+    let raw = |pointer: Option<Pos2>| RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0))),
+        dropped_files: vec![std::sync::Arc::new(Dropped(aep.clone()))],
+        events: pointer
+            .map(|p| vec![egui::Event::PointerMoved(p)])
+            .unwrap_or_default(),
+        ..Default::default()
+    };
+    let id = PanelId::new("project");
+    let mut untaken = None;
+    // The Project panel: imported.
+    let mut project = ProjectPanel::default();
+    let mut requests = PanelRequests::default();
+    let mut out = h.ctx.run_ui(raw(None), |ui| {
+        let mut cx = PanelContext::new(
+            &id,
+            "project",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        project.ui(ui, &mut cx);
+        untaken = crate::import::untaken_aep_drop(ui.ctx());
+    });
+    out.textures_delta.clear();
+    assert_eq!(untaken, None);
+    let ids: Vec<&str> = requests.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, ["ae.import"]);
+    // A comp or the timeline: opened.
+    let mut requests = PanelRequests::default();
+    let mut out = h.ctx.run_ui(raw(Some(pos2(200.0, 200.0))), |ui| {
+        let mut cx = PanelContext::new(
+            &id,
+            "composition",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        crate::import::drop_on_panel(ui, &mut cx);
+        untaken = crate::import::untaken_aep_drop(ui.ctx());
+    });
+    out.textures_delta.clear();
+    assert_eq!(untaken, None);
+    assert_eq!(requests.invocations.len(), 1, "{:?}", requests.invocations);
+    assert_eq!(
+        requests.invocations[0].id,
+        bae_ui::action::ids::OPEN_PROJECT
+    );
+    assert_eq!(
+        requests.invocations[0].params["path"].as_str(),
+        Some(aep.to_string_lossy().as_ref())
+    );
+    // Elsewhere: no panel takes it, so the window opens it.
+    let mut out = h.ctx.run_ui(raw(None), |ui| {
+        untaken = crate::import::untaken_aep_drop(ui.ctx());
+    });
+    out.textures_delta.clear();
+    assert_eq!(untaken, Some(aep));
+}
+
 /// AE: double-clicking the empty part of the Project panel opens Import File
 /// (the same command as File > Import > File); a click there deselects.
 #[test]

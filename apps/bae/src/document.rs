@@ -54,6 +54,10 @@ pub struct Document {
     agent_commands: Option<(u64, Arc<CommandRegistry>)>,
     /// The open project's named versions (loaded when an agent first asks).
     versions: Option<bae_agent::NamedVersions>,
+    /// The After Effects project this untitled project was opened from: the
+    /// title shows it and Save asks where to save `<name>.bae` next to it. The
+    /// `.aep` itself is never written.
+    origin: Option<PathBuf>,
 }
 
 /// What [`Document::run`] did with an invocation.
@@ -107,6 +111,7 @@ impl Document {
             undo_limit: bae_model::DEFAULT_UNDO_LIMIT,
             agent_commands: None,
             versions: None,
+            origin: None,
         };
         doc.watch_history();
         doc
@@ -172,12 +177,19 @@ impl Document {
         SavePoint::of(&self.project.stage) != self.saved
     }
 
-    /// Project name: the file name, or "Untitled Project".
+    /// Project name: the file name (the `.aep` it was opened from until it is
+    /// saved), or "Untitled Project".
     pub fn display_name(&self) -> String {
         self.location()
+            .or(self.origin.as_deref())
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr("Untitled Project").to_owned())
+    }
+
+    /// The After Effects project this untitled project was opened from.
+    pub fn origin(&self) -> Option<&Path> {
+        self.origin.as_deref().filter(|_| self.location().is_none())
     }
 
     /// Window title: project name, with AE's `*` after it while there are unsaved
@@ -339,9 +351,37 @@ impl Document {
         })
     }
 
+    /// Read an After Effects project as a new, untitled project (File ▸ Open
+    /// Project on an `.aep`; slow for big projects: the shell runs it on a
+    /// worker). `effects` finds BAE's effect definitions by matchName. The
+    /// report lists what is missing and what did not map.
+    pub fn load_ae(
+        path: &Path,
+        effects: bae_interop_ae::EffectLookup<'_>,
+    ) -> anyhow::Result<(OpenedProject, bae_interop_ae::ImportReport)> {
+        let mut project = Project::new();
+        let report = bae_interop_ae::open_project_into(path, &mut project.stage, effects)
+            .with_context(|| path.display().to_string())?;
+        Ok((
+            OpenedProject {
+                project,
+                assets: AssetLocator::default(),
+            },
+            report,
+        ))
+    }
+
+    /// Replace the open project with one read from the After Effects project
+    /// at `origin` ([`Document::load_ae`]).
+    pub fn replace_from_ae(&mut self, opened: OpenedProject, origin: &Path) {
+        self.replace(opened);
+        self.origin = Some(origin.to_owned());
+    }
+
     /// Replace the open project with a loaded one (unsaved changes are dropped:
     /// ask first).
     pub fn replace(&mut self, opened: OpenedProject) {
+        self.origin = None;
         self.project = opened.project;
         self.project.stage.set_undo_limit(self.undo_limit);
         self.assets = opened.assets;
@@ -372,6 +412,14 @@ impl Document {
     /// Open a project in place of the current one ([`Document::load`] +
     /// [`Document::replace`]).
     pub fn open(&mut self, path: &Path) -> anyhow::Result<()> {
+        if crate::files::is_ae_project(path) {
+            // Headless: effects BAE has are matched by the registries the
+            // effect crates published.
+            let (opened, _) =
+                Self::load_ae(path, &bae_ui_motion::ae_effect_lookup(&Default::default()))?;
+            self.replace_from_ae(opened, path);
+            return Ok(());
+        }
         let opened = Self::load(path)?;
         self.replace(opened);
         Ok(())

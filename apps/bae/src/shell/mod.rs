@@ -16,6 +16,7 @@
 //!
 //! See `docs/spec/app-shell.md`.
 
+mod ae_open;
 pub(crate) mod builtin_scripts;
 mod dialogs;
 #[cfg(any(target_os = "macos", windows, test))]
@@ -325,7 +326,14 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             files::template_path(&settings)
         }
     });
-    if let Some(path) = startup {
+    // `bae Film.aep` (and double-clicking one): read like File > Open
+    // Project, on a worker once the window is up.
+    let startup_ae = global
+        .open
+        .first()
+        .filter(|p| files::is_ae_project(p))
+        .map(|p| open_files_invocation(std::slice::from_ref(p)));
+    if let Some(path) = startup.filter(|_| startup_ae.is_none()) {
         if global.open.len() > 1 {
             tracing::warn!("only the first project is opened: {}", path.display());
         }
@@ -453,8 +461,11 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         autosave: crate::autosave::AutoSave::default(),
         emergency: None,
         agents: None,
+        ae_open: None,
     };
+    shell.pending.extend(startup_ae.flatten());
     if global.smoke_test.is_none() {
+        crate::file_association::register_open_with();
         shell.start_agent_endpoint();
         shell.emergency = Some(crate::emergency::Emergency::install(
             crate::headless::recovery_dir(&shell.app),
@@ -553,6 +564,8 @@ struct Shell {
     restart_safe: bool,
     /// The MCP endpoint agents connect to (not for smoke tests).
     agents: Option<Arc<crate::agent_host::AgentService>>,
+    /// An After Effects project Open Project is reading (#866).
+    ae_open: Option<ae_open::AeOpen>,
 }
 
 /// Everything tied to the window and the current GPU device.
@@ -836,6 +849,9 @@ impl Shell {
                         &inv,
                     )
                 });
+                if let Some(files::FileOutcome::ReadAe(path)) = &outcome {
+                    self.start_ae_open(path.clone());
+                }
                 if self.smoke.is_none()
                     && inv.id != ids::SAVE_A_COPY
                     && matches!(
@@ -1248,6 +1264,72 @@ impl Shell {
         }
     }
 
+    /// Open Project on an After Effects project: read it on a worker (the
+    /// progress window shows meanwhile), [`Shell::finish_ae_open`] opens it.
+    fn start_ae_open(&mut self, path: std::path::PathBuf) {
+        self.workspace.project_opening();
+        let proxy = self.proxy.clone();
+        self.ae_open = Some(ae_open::AeOpen::start(
+            path,
+            self.app.resources(),
+            move || {
+                let _ = proxy.send_event(UserEvent::Repaint {
+                    delay: Duration::ZERO,
+                });
+            },
+        ));
+        self.request_redraw();
+    }
+
+    /// The After Effects project is read: it becomes the open project (an
+    /// untitled one named after the `.aep`; the unsaved-changes question was
+    /// answered before the read, and the progress window blocks the UI while
+    /// it runs), with AE's warnings about what is missing; or the error is
+    /// reported.
+    fn finish_ae_open(&mut self) {
+        let Some(read) = self.ae_open.as_ref().and_then(ae_open::AeOpen::poll) else {
+            return;
+        };
+        let Some(job) = self.ae_open.take() else {
+            return;
+        };
+        match read {
+            Ok((opened, report)) => {
+                crate::view_state::open_ae_project(
+                    &mut self.app,
+                    &mut self.document,
+                    &mut self.workspace,
+                    &job.path,
+                    opened,
+                );
+                if self.smoke.is_none() {
+                    if let Some(dirs) = self.app.resource::<AppDirs>() {
+                        crate::recent::note(dirs, &job.path);
+                    }
+                    #[cfg(target_os = "macos")]
+                    open_documents::note_recent(&job.path);
+                }
+                self.autosave.reset();
+                if let Some(shared) = self.app.resource::<bae_ui_motion::SharedDialogs>() {
+                    shared.ae_project_opened(report);
+                }
+            }
+            Err(error) => {
+                let message = format!(
+                    "{}\n\n{}",
+                    tr("Could not open the project."),
+                    crate::file_error::describe_open(&job.path, &error)
+                );
+                self.workspace
+                    .alert(crate::ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
+                        bae_ui::dialog::AlertKind::Error,
+                        message,
+                    )));
+            }
+        }
+        self.request_redraw();
+    }
+
     /// The file pickers outside the file commands (Preferences' Choose…
     /// buttons): native ones owned by the window, none in smoke tests.
     fn dialogs(&self) -> Box<dyn FileDialogs> {
@@ -1420,8 +1502,16 @@ impl Shell {
         let document = &self.document;
         let resources = self.app.resources();
         let mut invocations = Vec::new();
+        let opening = self.ae_open.as_ref().map(|job| job.path.as_path());
         let output = view.egui_ctx.run_ui(input, |ui| {
             invocations = workspace.ui(ui, status, document, resources);
+            // An .aep dropped where no panel took it opens (#866).
+            if let Some(path) = bae_ui_motion::import::untaken_aep_drop(ui.ctx()) {
+                invocations.extend(open_files_invocation(&[path]));
+            }
+            if let Some(path) = opening {
+                ae_open::progress(ui.ctx(), path);
+            }
         });
         self.ui_passes += 1;
         if let Some(menu) = &mut self.menu {
@@ -2050,6 +2140,7 @@ impl ApplicationHandler<UserEvent> for Shell {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.run_pending(event_loop);
+        self.finish_ae_open();
         self.sync_prefs();
         self.sync_language();
         self.run_settings_requests(event_loop);

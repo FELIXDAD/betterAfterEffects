@@ -698,3 +698,116 @@ fn text_scales_import_in_percent() {
         );
     }
 }
+
+/// The mock project's clip with `path` as the absolute path AE recorded and
+/// no relative paths, written next to `interchange`.
+fn clip_recorded_at(interchange: &Path, path: &str, relative: Option<&str>) {
+    let mut doc: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(golden("mock-project.bae-interchange.json")).unwrap(),
+    )
+    .unwrap();
+    fn walk(v: &mut serde_json::Value, path: &str) {
+        match v {
+            serde_json::Value::String(s) if s == "/Users/test/footage/clip.mov" => {
+                *s = path.to_owned();
+            }
+            serde_json::Value::Object(m) => {
+                m.remove("file:relative");
+                for v in m.values_mut() {
+                    walk(v, path);
+                }
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(|v| walk(v, path)),
+            _ => {}
+        }
+    }
+    walk(&mut doc, path);
+    let clip = &mut doc["assets"][0];
+    clip["path_relative"] = relative.into();
+    clip["aep_relative"] = serde_json::Value::Null;
+    clip["size"] = 16.into();
+    std::fs::create_dir_all(interchange.parent().unwrap()).unwrap();
+    std::fs::write(interchange, serde_json::to_vec(&doc).unwrap()).unwrap();
+}
+
+fn imported_original(r: &Run) -> Option<String> {
+    r.value("/demo_aep/Footage/clip_mov", "file:original")
+        .and_then(|v| v.as_str().map(str::to_owned))
+}
+
+/// AE's order: the absolute path first (even when a relative copy exists),
+/// then the project's folder; a project moved together with its footage
+/// (from a Windows share, #868) finds the footage by the recorded path's last
+/// folders under the folders above the project.
+#[test]
+fn footage_is_found_in_ae_order() {
+    let dir = std::fs::canonicalize(tempdir()).unwrap();
+    // Absolute path present: it wins over the relative copy.
+    let absolute = dir.join("abs/clip.mov");
+    std::fs::create_dir_all(absolute.parent().unwrap()).unwrap();
+    std::fs::write(&absolute, vec![1u8; 16]).unwrap();
+    let doc_path = dir.join("one/demo.bae-interchange.json");
+    clip_recorded_at(
+        &doc_path,
+        &absolute.to_string_lossy(),
+        Some("footage/clip.mov"),
+    );
+    let copy = dir.join("one/footage/clip.mov");
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::write(&copy, vec![2u8; 16]).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&doc_path);
+    assert_eq!(report.counts.footage_found, 1, "{report:#?}");
+    assert_eq!(
+        imported_original(&r),
+        Some(bae_model::asset::to_slash(&absolute))
+    );
+
+    // Recorded on a Windows share; the project folder now sits elsewhere
+    // with its footage folder next to the AE project's folder.
+    let doc_path = dir.join("Film/ae/demo.bae-interchange.json");
+    clip_recorded_at(&doc_path, r"\\nas\projects\Film\footage\clip.mov", None);
+    let moved = dir.join("Film/footage/clip.mov");
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    std::fs::write(&moved, vec![3u8; 16]).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&doc_path);
+    assert_eq!(report.counts.footage_found, 1, "{report:#?}");
+    assert_eq!(
+        imported_original(&r),
+        Some(bae_model::asset::to_slash(&moved))
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// File ▸ Open Project on an `.aep`: AE's items at the root (no folder named
+/// after the file), AE's project settings taken, nothing to undo.
+#[test]
+fn aep_files_open_at_the_root() {
+    use std::io::Read as _;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t1.aep.gz");
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let dir = tempdir();
+    let file = dir.join("t1.aep");
+    std::fs::write(&file, bytes).unwrap();
+    let mut stage = Stage::new();
+    let report = bae_interop_ae::open_project_into(&file, &mut stage, &effects).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(report.comps.len(), 3, "{report:#?}");
+    let at = |p: &str| stage.has_prim(&PrimPath::new(p).unwrap());
+    assert!(at("/Top_Folder/Main_Comp/layers/Title"), "{report:#?}");
+    assert!(!at("/t1_aep"));
+    // Taken, not compared.
+    assert_eq!(report.of(EntryKind::Setting).count(), 0, "{report:#?}");
+    assert!(!stage.can_undo(&AuthorId::system()));
+    let Some(Value::TextDocument(title)) = stage
+        .prim(&PrimPath::new("/Top_Folder/Main_Comp/layers/Title").unwrap())
+        .and_then(|v| v.value("text:source").cloned())
+    else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(title.text, "Hello BAE");
+}

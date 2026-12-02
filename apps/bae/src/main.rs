@@ -20,6 +20,7 @@ mod agent_render;
 mod autosave;
 mod document;
 mod emergency;
+mod file_association;
 mod file_error;
 mod files;
 mod headless;

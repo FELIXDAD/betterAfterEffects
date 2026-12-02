@@ -45,14 +45,17 @@ impl Native {
 #[cfg(any(target_os = "macos", windows))]
 impl FileDialogs for Native {
     fn pick_project(&mut self) -> Option<PathBuf> {
+        // After Effects projects open too (#866).
         let dialog = self.files().set_title(tr("Open Project"));
         #[cfg(target_os = "macos")]
         return dialog
-            .add_filter(tr("BAE Project"), &["bae", "baez"])
+            .add_filter(tr("All Acceptable Files"), &["bae", "baez", "aep"])
             .pick_file_or_folder();
         #[cfg(windows)]
         return dialog
+            .add_filter(tr("All Acceptable Files"), &["baez", "json", "aep"])
             .add_filter(tr("BAE Project (.baez, project.json)"), &["baez", "json"])
+            .add_filter(tr("After Effects Project (.aep)"), &["aep"])
             .pick_file();
     }
 

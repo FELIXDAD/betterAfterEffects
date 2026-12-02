@@ -432,6 +432,15 @@ pub fn info_plist(version: &str) -> String {
             Array(vec![
                 document_type("BAE Project", PROJECT_UTI, true),
                 document_type("BAE Project Package", PACKAGE_UTI, false),
+                // After Effects projects open in BAE (#866), only from "Open With" and
+                // Dock drops: never the default over After Effects. By extension, as
+                // AE's own bundle declares it (there is no public UTI for `.aep`).
+                Plist::Dict(vec![
+                    ("CFBundleTypeName", Str("After Effects Project")),
+                    ("CFBundleTypeRole", Str("Viewer")),
+                    ("LSHandlerRank", Str("Alternate")),
+                    ("CFBundleTypeExtensions", strings(&["aep"])),
+                ]),
                 // Accept footage drops on the Dock without becoming the default viewer.
                 Plist::Dict(vec![
                     ("CFBundleTypeName", Str("Footage")),
@@ -701,9 +710,16 @@ mod tests {
         plutil(&["-lint"]);
         let get = |key: &str| plutil(&["-extract", key, "raw", "-o", "-"]);
         assert_eq!(get("CFBundleIconFile"), "bae");
+        // .aep: "Open With" only, never the default over After Effects (#866).
         assert_eq!(get("CFBundleDocumentTypes.2.LSHandlerRank"), "Alternate");
         assert_eq!(
-            get("CFBundleDocumentTypes.2.LSItemContentTypes.0"),
+            get("CFBundleDocumentTypes.2.CFBundleTypeExtensions.0"),
+            "aep"
+        );
+        assert_eq!(get("CFBundleDocumentTypes.2.CFBundleTypeRole"), "Viewer");
+        assert_eq!(get("CFBundleDocumentTypes.3.LSHandlerRank"), "Alternate");
+        assert_eq!(
+            get("CFBundleDocumentTypes.3.LSItemContentTypes.0"),
             "public.png"
         );
         assert_eq!(

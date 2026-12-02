@@ -221,7 +221,7 @@ impl AssetResolver {
         }
         // A trimmed copy's `original` is the untrimmed source: its times differ,
         // so only the copy itself (relative path, or its name and size) will do.
-        let original = PathBuf::from(from_slash(&file.original));
+        let original = original_path(&file.original);
         if file.trim_start.is_none() && original.is_file() {
             return Resolution::Original(original);
         }
@@ -324,11 +324,26 @@ pub fn hash_file(path: &Path) -> std::io::Result<String> {
     Ok(hasher.finalize().to_hex().to_string())
 }
 
-/// A path as stored: `/`-separated.
+/// A path as stored: `/`-separated. Windows' extended-length prefix is
+/// dropped: `\\?\C:\a` is `C:/a`, and a network share's `\\?\UNC\server\share\a`
+/// (what `canonicalize` gives for shares and mapped drives) is
+/// `//server/share/a` (#868).
 pub fn to_slash(path: &Path) -> String {
     let s = path.to_string_lossy();
+    if let Some(share) = s.strip_prefix(r"\\?\UNC\") {
+        return format!("//{}", share.replace('\\', "/"));
+    }
     let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
     s.replace('\\', "/")
+}
+
+/// The stored `original` path as a path of this system. Projects saved before
+/// #868 stored a share as `UNC/server/share/a`; on Windows that is the share.
+fn original_path(s: &str) -> PathBuf {
+    match s.strip_prefix("UNC/") {
+        Some(share) if cfg!(windows) => PathBuf::from(from_slash(&format!("//{share}"))),
+        _ => PathBuf::from(from_slash(s)),
+    }
 }
 
 fn from_slash(s: &str) -> String {
@@ -418,6 +433,31 @@ pub fn proxy_in_use(stage: &crate::Stage, item: &PrimPath) -> Option<PrimPath> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #868: a share (or a mapped drive, which `canonicalize` turns into its
+    /// share) stays an absolute `//server/share/...` path; local drives lose
+    /// only the extended-length prefix.
+    #[test]
+    fn windows_shares_stay_absolute() {
+        let share = Path::new(r"\\?\UNC\nas\footage\shots\red.png");
+        assert_eq!(to_slash(share), "//nas/footage/shots/red.png");
+        assert_eq!(to_slash(Path::new(r"\\?\C:\proj\a.mov")), "C:/proj/a.mov");
+        assert_eq!(
+            to_slash(Path::new(r"\\nas\footage\a.mov")),
+            "//nas/footage/a.mov"
+        );
+        assert_eq!(
+            to_slash(Path::new("/Volumes/footage/a.mov")),
+            "/Volumes/footage/a.mov"
+        );
+        // Stored before the fix.
+        let legacy = original_path("UNC/nas/footage/red.png");
+        if cfg!(windows) {
+            assert_eq!(legacy, PathBuf::from(r"\\nas\footage\red.png"));
+        } else {
+            assert_eq!(legacy, PathBuf::from("UNC/nas/footage/red.png"));
+        }
+    }
 
     #[test]
     fn mapping_apply_and_infer() {

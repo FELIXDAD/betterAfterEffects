@@ -26,7 +26,8 @@ pub enum UnsavedChoice {
 /// The dialogs the file commands need.
 pub trait FileDialogs {
     /// Choose a project to open: a `.bae` folder or a `.baez` file (or the
-    /// `project.json` inside a `.bae` folder). `None` = cancelled.
+    /// `project.json` inside a `.bae` folder), or an After Effects project
+    /// (`.aep`). `None` = cancelled.
     fn pick_project(&mut self) -> Option<PathBuf>;
     /// Choose where to save; `name` is the suggested file name, `dir` the folder
     /// to start in. `None` = cancelled.
@@ -280,11 +281,15 @@ impl FileDialogs for Asking<'_> {
 }
 
 /// What a file command did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileOutcome {
     /// Another project is open now (new, open, close): the shell resets the
     /// session state that belonged to the old one.
     Replaced,
+    /// Open Project on an After Effects project: the unsaved changes were
+    /// dealt with; the shell reads it on a worker and opens it when ready
+    /// ([`crate::document::Document::load_ae`]).
+    ReadAe(PathBuf),
     /// The project was written.
     Saved,
     /// The user cancelled a dialog or the unsaved-changes question.
@@ -464,7 +469,22 @@ pub fn open(
     let Some(path) = path.or_else(|| dialogs.pick_project()) else {
         return FileOutcome::Cancelled;
     };
+    if is_ae_project(&path) {
+        // AE asks about the unsaved changes before it reads the project.
+        if !confirm_discard(doc, dialogs) {
+            return FileOutcome::Cancelled;
+        }
+        return FileOutcome::ReadAe(path);
+    }
     replace_from_disk(doc, dialogs, &path, Document::load)
+}
+
+/// An After Effects project (`.aep`), which Open Project reads as a new,
+/// untitled project.
+pub fn is_ae_project(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
+        && !path.is_dir()
 }
 
 pub fn template_path(prefs: &bae_prefs::Preferences) -> Option<&Path> {
@@ -515,14 +535,23 @@ pub fn save(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
 /// Ask for a location and save there (`.bae` folder, or `.baez` when chosen).
 pub fn save_as(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
     let location = doc.location().map(Path::to_owned);
-    let name = match &location {
-        Some(path) => path
+    let origin = doc.origin().map(Path::to_owned);
+    let name = match (&location, &origin) {
+        (Some(path), _) => path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        None => format!("{}.bae", tr("Untitled Project")),
+        // Opened from an .aep: <name>.bae next to it (never the .aep).
+        (None, Some(aep)) => format!(
+            "{}.bae",
+            aep.file_stem().unwrap_or_default().to_string_lossy()
+        ),
+        (None, None) => format!("{}.bae", tr("Untitled Project")),
     };
-    let dir = location.as_deref().and_then(Path::parent);
+    let dir = location
+        .as_deref()
+        .or(origin.as_deref())
+        .and_then(Path::parent);
     let Some(picked) = dialogs.pick_save_path(&name, dir) else {
         return FileOutcome::Cancelled;
     };
@@ -762,6 +791,8 @@ mod tests {
         answers: VecDeque<UnsavedChoice>,
         asked: Vec<String>,
         suggested: Vec<String>,
+        /// The folders the save dialog started in.
+        save_dirs: Vec<Option<PathBuf>>,
         errors: Vec<String>,
         /// Answers to "replace the existing project?" and who was asked.
         replace: VecDeque<bool>,
@@ -774,8 +805,9 @@ mod tests {
         fn pick_project(&mut self) -> Option<PathBuf> {
             self.open.pop_front().expect("unexpected open dialog")
         }
-        fn pick_save_path(&mut self, name: &str, _dir: Option<&Path>) -> Option<PathBuf> {
+        fn pick_save_path(&mut self, name: &str, dir: Option<&Path>) -> Option<PathBuf> {
             self.suggested.push(name.to_owned());
+            self.save_dirs.push(dir.map(Path::to_owned));
             self.save.pop_front().expect("unexpected save dialog")
         }
         fn ask_unsaved(&mut self, name: &str) -> UnsavedChoice {
@@ -812,6 +844,101 @@ mod tests {
 
     fn cmd(doc: &mut Document, d: &mut Script, id: &str) -> FileOutcome {
         run(doc, d, &Invocation::new(id), None).expect("file command")
+    }
+
+    /// bae-interop-ae's `.aep` fixture `name` written to `path`.
+    fn aep_fixture(name: &str, path: &Path) {
+        use std::io::Read as _;
+        let gz = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/bae-interop-ae/tests/aep")
+            .join(format!("{name}.aep.gz"));
+        let mut bytes = Vec::new();
+        flate2::read::GzDecoder::new(fs::File::open(gz).unwrap())
+            .read_to_end(&mut bytes)
+            .unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+
+    /// Open Project on an After Effects project (#866): the unsaved-changes
+    /// question comes first (Cancel keeps the project); it is read as an
+    /// untitled project named after the `.aep`, its items at the root; Save
+    /// asks where, suggesting `<name>.bae` next to the `.aep`, which is never
+    /// written. Opened again from the recent list, it is read again.
+    #[test]
+    fn after_effects_projects_open_untitled_and_save_as_bae() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Film.aep");
+        aep_fixture("t1", &aep);
+        let original = fs::read(&aep).unwrap();
+        let mut doc = Document::new(None);
+        let mut d = Script::default();
+        edit(&mut doc, "/Comp1");
+
+        d.open.push_back(Some(aep.clone()));
+        d.answers.push_back(UnsavedChoice::Cancel);
+        assert_eq!(
+            cmd(&mut doc, &mut d, ids::OPEN_PROJECT),
+            FileOutcome::Cancelled
+        );
+        assert_eq!(d.asked, ["Untitled Project"]);
+        assert!(has(&doc, "/Comp1"));
+
+        d.open.push_back(Some(aep.clone()));
+        d.answers.push_back(UnsavedChoice::DontSave);
+        assert_eq!(
+            cmd(&mut doc, &mut d, ids::OPEN_PROJECT),
+            FileOutcome::ReadAe(aep.clone())
+        );
+        // The shell reads it on a worker, then opens it.
+        let (opened, report) = Document::load_ae(&aep, &|_| None).unwrap();
+        assert_eq!(report.comps.len(), 3);
+        doc.replace_from_ae(opened, &aep);
+        assert!(has(&doc, "/Top_Folder/Main_Comp") && !has(&doc, "/Comp1"));
+        assert_eq!(doc.display_name(), "Film.aep");
+        assert!(doc.title().ends_with("Film.aep"), "{}", doc.title());
+        assert!(!doc.is_dirty() && doc.location().is_none());
+        assert_eq!(doc.origin(), Some(aep.as_path()));
+
+        d.save.push_back(Some(dir.path().join("Film.bae")));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE), FileOutcome::Saved);
+        assert_eq!(d.suggested.last().map(String::as_str), Some("Film.bae"));
+        assert_eq!(d.save_dirs.last(), Some(&Some(dir.path().to_owned())));
+        assert_eq!(doc.location(), Some(dir.path().join("Film.bae").as_path()));
+        assert_eq!(doc.display_name(), "Film.bae");
+        assert_eq!(
+            fs::read(&aep).unwrap(),
+            original,
+            "the .aep is never written"
+        );
+        // Saving onto the .aep's name writes a .bae beside it.
+        d.save.push_back(Some(aep.clone()));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Saved);
+        assert_eq!(fs::read(&aep).unwrap(), original);
+        assert!(is_bae_project_dir(&dir.path().join("Film.aep.bae")));
+
+        // From the recent list (a path, no dialog): read again.
+        let inv = Invocation::with_params(
+            ids::OPEN_PROJECT,
+            serde_json::json!({ "path": aep.to_string_lossy() }),
+        );
+        assert_eq!(
+            run(&mut doc, &mut d, &inv, None),
+            Some(FileOutcome::ReadAe(aep.clone()))
+        );
+        assert!(d.errors.is_empty(), "{:?}", d.errors);
+
+        // In the app the question is an alert: Don't Save runs Open Project
+        // again with the .aep already picked, and it is read.
+        edit(&mut doc, "/Comp2");
+        d.open.push_back(Some(aep.clone()));
+        let (outcome, alerts) = ask(&mut doc, &mut d, &Invocation::new(ids::OPEN_PROJECT));
+        assert_eq!(outcome, FileOutcome::Cancelled);
+        let dont = alerts[0].then[1].clone().expect("Don't Save");
+        assert_eq!(
+            ask(&mut doc, &mut d, &dont).0,
+            FileOutcome::ReadAe(aep.clone())
+        );
+        assert!(d.open.is_empty(), "the .aep is picked once");
     }
 
     /// Increment and Save goes on in “Film 2.bae”, then “Film 3.bae”; Revert

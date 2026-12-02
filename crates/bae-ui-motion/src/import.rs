@@ -449,12 +449,59 @@ pub(crate) fn drop_on_panel(ui: &egui::Ui, cx: &mut PanelContext<'_>) {
         if paths.is_empty() {
             return;
         }
+        take_drop(ui.ctx());
+        // An After Effects project dropped anywhere but the Project panel
+        // opens (AE); the other files are imported.
+        let (aep, paths): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| is_aep(p));
+        if let Some(project) = aep.first() {
+            cx.invoke_with(
+                bae_ui::action::ids::OPEN_PROJECT,
+                serde_json::json!({ "path": project }),
+            );
+        }
+        if paths.is_empty() {
+            return;
+        }
         let comp = cx
             .resources
             .get::<crate::SharedSession>()
             .and_then(|s| s.lock().active_comp.clone());
         drop_paths(cx, &paths, None, comp);
     }
+}
+
+/// An After Effects project file (`.aep`), which a drop outside the Project
+/// panel opens.
+pub fn is_aep(path: &std::path::Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
+}
+
+const DROP_TAKEN: &str = "bae-ui-motion.drop-taken";
+
+/// A panel took this frame's dropped files (the Project panel imports them,
+/// a comp or the timeline imports or opens them).
+pub(crate) fn take_drop(ctx: &egui::Context) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(DROP_TAKEN), pass));
+}
+
+/// An After Effects project dropped this frame where no panel took it (the
+/// window's other parts): the window opens it (`file.open_project`).
+pub fn untaken_aep_drop(ctx: &egui::Context) -> Option<PathBuf> {
+    let pass = ctx.cumulative_pass_nr();
+    if ctx.data(|d| d.get_temp::<u64>(egui::Id::new(DROP_TAKEN))) == Some(pass) {
+        return None;
+    }
+    ctx.input(|i| {
+        i.raw
+            .dropped_files
+            .iter()
+            .map(|f| f.path().to_owned())
+            .find(|p| is_aep(p))
+    })
 }
 
 /// Import `paths` into `parent` (default the assets folder): one

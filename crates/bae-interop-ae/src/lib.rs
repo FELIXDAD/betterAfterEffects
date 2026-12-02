@@ -40,7 +40,8 @@ pub use command::{Effects, ImportAe, ImportAeParams, register_commands};
 pub use error::Error;
 pub use format::{AssetEntry, ExportReport, Interchange, ReportItem};
 pub use import::{
-    COMPARED_SETTINGS, EffectLookup, ImportOptions, ImportPlan, plan_import, preview_import,
+    COMPARED_SETTINGS, EffectLookup, ImportOptions, ImportPlan, open_project_into, plan_import,
+    preview_import,
 };
 pub use report::{Counts, EntryKind, ImportReport, ReportEntry};
 
