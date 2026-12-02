@@ -330,7 +330,7 @@
 | Frame Blending ▸ Pixel Motion | 10616835 | `motion.layer.frame_blending` | `{"mode":"pixel_motion"}` |  |  | B | ✅ |
 | 3D Layer | 393231 | `motion.layer.switch` | `{"switch":"three_d"}` |  |  | B | ✅ |
 | Guide Layer | 393232 | `motion.layer.switch` | `{"switch":"guide"}` |  |  | B | ✅ |
-| Environment Layer | 393233 | `motion.layer.switch` | `{"switch":"environment"}` |  |  | B | ⏸ |
+| Environment Layer | 393233 | `motion.layer.switch` | `{"switch":"environment_layer"}` |  |  | B | ✅ |
 | Markers ▸ Add Marker | 23265281 | `motion.layer.add_marker` |  | PadMultiply | PadMultiply / Control+8 | C | ✅ |
 | Markers ▸ Update Markers From Source | 23265282 | `motion.layer.update_markers_from_source` |  |  |  | C | ✅ |
 | Markers ▸ Lock Markers | 23265283 | `motion.layer.lock_markers` |  |  |  | C | ✅ |
@@ -701,7 +701,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `SelectPrevTab` | `window.previous_tab` |  | Alt+Shift+, | Opt+Shift+, |  | B | ✅ |
 | `ToggleTabPanelMaximize` | `window.maximize_frame` |  | \` | \` |  | B | ✅ |
 | `ZoomWindowMega` | `window.maximize_window` |  | Ctrl+\\ | Cmd+\\ |  | B | ✅ |
-| `ZoomWindowMegaMainMonitor` | `motion.panel.fit_application_window_to_main_monitor` |  | Ctrl+Alt+\\ | Cmd+Opt+\\ |  | B | ⏸ |
+| `ZoomWindowMegaMainMonitor` | `window.maximize_on_main_monitor` |  | Ctrl+Alt+\\ | Cmd+Opt+\\ |  | B | ✅ |
 
 ### `CCompCloneCmd`
 
@@ -947,7 +947,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `PreviewAudio` | `motion.comp.preview_audio` | `{"work_area":false}` | PadDecimal / PadComma / PadDelete | PadDecimal / PadComma / PadDelete / Control+. |  | B | ✅ |
 | `PreviewAudioWorkArea` | `motion.comp.preview_audio` | `{"work_area":true}` | Alt+PadDecimal / Alt+PadComma / Alt+PadDelete | Opt+PadDecimal / Opt+PadComma / Opt+PadDelete / Control+Opt+. |  | B | ✅ |
 | `PreviewNumpad0` | `motion.play` | `{"preview":"numpad0"}` | Pad0 / PadInsert | Pad0 / PadInsert / Control+0 |  | B | ✅ |
-| `PreviewNumpad0NFrames` | `motion.play` | `{"preview":"numpad0_n_frames"}` | Alt+Pad0 / Alt+PadInsert | Opt+Pad0 / Opt+PadInsert / Control+Opt+0 |  | B | ⏸ |
+| `PreviewNumpad0NFrames` | `motion.play` | `{"preview":"numpad0_n_frames"}` | Alt+Pad0 / Alt+PadInsert | Opt+Pad0 / Opt+PadInsert / Control+Opt+0 |  | B | ✅ |
 | `PreviewShiftNumpad0` | `motion.play` | `{"preview":"shift_numpad0"}` | Shift+Pad0 / Shift+PadInsert | Shift+Pad0 / Shift+PadInsert / Control+Shift+0 |  | B | ✅ |
 | `ShowConsole` | `motion.window.console` |  | Ctrl+F12 | Cmd+F12 |  | B | ⏸ |
 | `ShowDebugMonitor` | `motion.window.debug_monitor` |  | Ctrl+Shift+9 | Cmd+Shift+9 |  | B | Ⓐ |
@@ -1021,7 +1021,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `TitleActionGridAnim` | `motion.view.proportional_grid` |  | Alt+' | Opt+' | composition | B | ✅ |
 | `TitleActionGridRotate` | `motion.view.title_action_safe` |  | ' | ' | composition | B | ✅ |
 | `TitleActionSafeToggle` | `motion.view.show_grid` | `{"key":"shift_quote"}` | Shift+' | Shift+' | composition | B | ✅ |
-| `CopyFrameToClipboard`（只在 macOS 26.2 的快捷键文件里） | `motion.viewer.copy_frame_to_clipboard` |  |  | Cmd+Opt+Shift+F5 | composition | B | ⏸ |
+| `CopyFrameToClipboard`（只在 macOS 26.2 的快捷键文件里） | `motion.viewer.copy_frame_to_clipboard` |  |  | Cmd+Opt+Shift+F5 | composition | B | ✅ |
 
 ### `COutline`
 
@@ -1044,9 +1044,9 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `TwirlClosed` | `motion.panel.twirl_closed` |  | Left | Left | effect_controls | B | ✅ |
 | `TwirlOpen` | `motion.panel.twirl_open` |  | Right | Right | effect_controls | B | ✅ |
 | `Zoom100Percent` | `motion.viewer.zoom_100` |  | / | / | effect_controls | A | ✅ |
-| `ZoomInResize` | `motion.viewer.zoom_in_resize` |  | Alt+. / Ctrl+= | Opt+. / Cmd+= | effect_controls | A | ⏸ |
-| `ZoomNoScroll` | `motion.viewer.zoom_100_resize` |  | Ctrl+Alt+/ | Cmd+Opt+/ | effect_controls | A | ⏸ |
-| `ZoomOutResize` | `motion.viewer.zoom_out_resize` |  | Alt+, / Ctrl+- | Opt+, / Cmd+- | effect_controls | A | ⏸ |
+| `ZoomInResize` | `motion.viewer.zoom_in_resize` |  | Alt+. / Ctrl+= | Opt+. / Cmd+= | effect_controls | A | ✅ |
+| `ZoomNoScroll` | `motion.viewer.zoom_100_resize` |  | Ctrl+Alt+/ | Cmd+Opt+/ | effect_controls | A | ✅ |
+| `ZoomOutResize` | `motion.viewer.zoom_out_resize` |  | Alt+, / Ctrl+- | Opt+, / Cmd+- | effect_controls | A | ✅ |
 
 ### `CPanoProjFootage`
 
@@ -1068,9 +1068,9 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `SelectNextMask` | `motion.layer.select_next_mask` |  | Alt+\` | Opt+\` | composition | A | ⏸ |
 | `SelectPreviousMask` | `motion.layer.select_previous_mask` |  | Alt+Shift+\` | Opt+Shift+\` | composition | A | ⏸ |
 | `Zoom100Percent` | `motion.viewer.zoom_100` |  | / | / | composition | A | ✅ |
-| `ZoomInResize` | `motion.viewer.zoom_in_resize` |  | Alt+. / Ctrl+= | Opt+. / Cmd+= | composition | A | ⏸ |
-| `ZoomNoScroll` | `motion.viewer.zoom_100_resize` |  | Ctrl+Alt+/ | Cmd+Opt+/ | composition | A | ⏸ |
-| `ZoomOutResize` | `motion.viewer.zoom_out_resize` |  | Alt+, / Ctrl+- | Opt+, / Cmd+- | composition | A | ⏸ |
+| `ZoomInResize` | `motion.viewer.zoom_in_resize` |  | Alt+. / Ctrl+= | Opt+. / Cmd+= | composition | A | ✅ |
+| `ZoomNoScroll` | `motion.viewer.zoom_100_resize` |  | Ctrl+Alt+/ | Cmd+Opt+/ | composition | A | ✅ |
+| `ZoomOutResize` | `motion.viewer.zoom_out_resize` |  | Alt+, / Ctrl+- | Opt+, / Cmd+- | composition | A | ✅ |
 
 ### `CPanoProjLayer`
 
@@ -1140,10 +1140,10 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `MedResolutionRecurse` | `motion.view.resolution` | `{"factor":2,"nested":true}` |  | Control+Cmd+Shift+J |  | B | ✅ |
 | `NewDebugComp` | `motion.comp.new_debug_comp` |  | Alt+Shift+D | Opt+Shift+D |  | B | Ⓐ |
 | `SavePreviewShiftNumpad0` | `motion.comp.save_current_preview` | `{"shift":true}` | Ctrl+Shift+Pad0 / Ctrl+Shift+PadInsert | Cmd+Shift+Pad0 / Cmd+Shift+PadInsert |  | B | ✅ |
-| `ScanForChangedFootage` | `motion.file.scan_for_changed_footage` |  | Ctrl+Alt+Shift+Q | Control+Cmd+Opt+Shift+Q |  | E | ⏸ |
+| `ScanForChangedFootage` | `motion.file.scan_for_changed_footage` |  | Ctrl+Alt+Shift+Q | Control+Cmd+Opt+Shift+Q |  | E | ✅ |
 | `SelectNextViewerContext` | `motion.panel.select_next_viewer` |  | Shift+. | Shift+. |  | B | ✅ |
 | `SelectPrevViewerContext` | `motion.panel.select_previous_viewer` |  | Shift+, | Shift+, |  | B | ✅ |
-| `ShowFrameFileName` | `motion.file.reveal_frame_source` |  | Ctrl+Alt+E | Cmd+Opt+E |  | E | ⏸ |
+| `ShowFrameFileName` | `motion.file.show_frame_file_name` |  | Ctrl+Alt+E | Cmd+Opt+E |  | E | ✅ |
 | `ShowProjectTree` | `motion.file.project_flowchart` |  | Ctrl+F11 | Cmd+F11 |  | E | ✅ |
 | `SwitchTo3DViewA` | `motion.view.switch_3d_view_shortcut` | `{"slot":"a"}` | F10 | F10 |  | A | ✅ |
 | `SwitchTo3DViewB` | `motion.view.switch_3d_view_shortcut` | `{"slot":"b"}` | F11 | F11 |  | A | ✅ |

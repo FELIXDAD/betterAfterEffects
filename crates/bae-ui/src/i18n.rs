@@ -183,6 +183,10 @@ const ZH: &[(&str, &str)] = &[
         "关闭当前查看器或相同类型的所有查看器",
     ),
     ("Maximize App Window", "最大化应用窗口"),
+    (
+        "Maximize App Window on Main Monitor",
+        "最大化主要监视器上的应用窗口",
+    ),
     ("Restore Panel Group Size", "恢复面板组大小"),
     ("Stacked Panel Group", "堆叠的面板组"),
     ("Solo Panels in Stack", "堆栈中的单独面板"),

@@ -911,6 +911,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Import", "导入"),
     ("Replace Footage File", "替换素材文件"),
     ("Reload Footage", "重新加载素材"),
+    ("Scan for Changed Footage", "扫描更改的素材"),
+    (
+        "Show Frame File Name in Info Panel",
+        "在信息面板中显示帧素材的文件名",
+    ),
     ("Reveal in Explorer", "在资源管理器中显示"),
     (
         "These files could not be imported because their format is not supported:",

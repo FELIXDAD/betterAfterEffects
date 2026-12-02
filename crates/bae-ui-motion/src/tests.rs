@@ -3026,7 +3026,7 @@ fn ae_shortcuts_follow_other_modules_handlers() {
     struct Center;
     impl bae_ui::ActionHandler for Center {
         fn actions(&self) -> Vec<String> {
-            vec!["motion.file.scan_for_changed_footage".into()]
+            vec!["motion.window.console".into()]
         }
         fn handle(&self, _: &Invocation, _: &mut PanelContext<'_>) -> bool {
             true
@@ -3060,13 +3060,13 @@ fn ae_shortcuts_follow_other_modules_handlers() {
     };
     let center = |v: &[(String, String, serde_json::Value)]| {
         v.iter()
-            .filter(|(_, a, _)| a == "motion.file.scan_for_changed_footage")
+            .filter(|(_, a, _)| a == "motion.window.console")
             .map(|(c, ..)| c.clone())
             .collect::<Vec<_>>()
     };
     assert!(center(&bound(false)).is_empty());
     let with = bound(true);
-    // AE's Scan for Changed Footage shortcut.
+    // AE's Show Console shortcut.
     assert!(!center(&with).is_empty());
     // motion.reveal runs ("animated"); its unimplemented variants stay unbound.
     assert!(
@@ -6040,4 +6040,95 @@ fn project_delete_asks_for_items_in_use() {
     h.apply(r);
     assert!(!h.stage.has_prim(&inner));
     assert_eq!(question(&h.stage, std::slice::from_ref(&other)), None);
+}
+
+/// Cmd/Ctrl+Alt+E puts the file of the selected footage layer's current frame
+/// in the Info panel: an image sequence's own file (AE 26: "shot_0012.png" at
+/// frame 12). Layer ▸ Environment Layer: not in a Classic 3D comp (AE refuses
+/// it there), a toggle in an Advanced 3D one, never for a shape layer.
+/// Alt+Numpad 0 previews the 5 frames up to the current one.
+#[test]
+fn frame_file_name_environment_layer_and_five_frame_preview() {
+    let mut h = Harness::new();
+    let (comp, _, shape) = h.comp_with_layers();
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("shot_0000.png");
+    std::fs::write(&first, b"png").unwrap();
+    let out = h.run(
+        "item.import",
+        json!({"files": [{"path": first, "name": "shot_[0000-0029].png", "attrs": {
+            "kind": {"type": "enum", "value": "sequence"},
+            "frame_rate": {"type": "frame_rate", "value": [30, 1]},
+            "duration": {"type": "time", "value": Time::from_seconds(1.0).0},
+            "sequence:first_frame": {"type": "int", "value": 0},
+            "sequence:pattern": {"type": "string", "value": "shot_####.png"}}}]}),
+    );
+    let item = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+    let layer = PrimPath::new(
+        h.run(
+            "layer.create",
+            json!({"kind": "footage", "comp": comp, "source": item}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let session = h.session();
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![layer.clone()];
+        s.set_time(&info, info.frame_rate.frame_to_time(12));
+    }
+    let mut tl = TimelinePanel::default();
+    h.action(
+        &mut tl,
+        Invocation::new(crate::actions::ids::SHOW_FRAME_FILE_NAME),
+    );
+    assert_eq!(
+        crate::ae_panels::info::message_lines(&h.stage, &session.lock()),
+        ["shot_0012.png"]
+    );
+
+    let env =
+        |h: &Harness, l: &PrimPath| crate::timeline::has_switch(&h.stage, l, "environment_layer");
+    assert!(!env(&h, &layer), "Classic 3D");
+    h.run(
+        "attr.set",
+        json!({"path": comp, "attr": "renderer", "value": Value::Enum("advanced_3d".into())}),
+    );
+    assert!(env(&h, &layer) && !env(&h, &shape));
+    let switch = Invocation::with_params(
+        crate::actions::ids::LAYER_SWITCH,
+        json!({"switch": "environment_layer"}),
+    );
+    let r = h.action(&mut tl, switch.clone());
+    h.apply(r);
+    assert!(crate::actions::switch_on(
+        &h.stage,
+        &layer,
+        "environment_layer"
+    ));
+    let r = h.action(&mut tl, switch);
+    h.apply(r);
+    assert!(!crate::actions::switch_on(
+        &h.stage,
+        &layer,
+        "environment_layer"
+    ));
+
+    let range =
+        crate::session::PreviewRange::Before(5).bounds(&info, info.frame_rate.frame_to_time(12));
+    assert_eq!(
+        (
+            info.frame_rate.time_to_frame(range.start),
+            info.frame_rate.time_to_frame(range.end)
+        ),
+        (8, 13)
+    );
+    let range = crate::session::PreviewRange::Before(5).bounds(&info, Time::ZERO);
+    assert_eq!(
+        (range.start, info.frame_rate.time_to_frame(range.end)),
+        (Time::ZERO, 1)
+    );
 }

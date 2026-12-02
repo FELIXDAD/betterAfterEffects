@@ -109,6 +109,12 @@ pub mod ids {
     pub const REPLACE_FOOTAGE: &str = "motion.file.replace_footage_file";
     /// File > Reload Footage (Cmd/Ctrl+Alt+L).
     pub const RELOAD_FOOTAGE: &str = "motion.file.reload_footage";
+    /// Every footage item whose file changed on disk is read again (AE's
+    /// Cmd/Ctrl+Alt+Shift+Q, no menu item).
+    pub const SCAN_CHANGED_FOOTAGE: &str = "motion.file.scan_for_changed_footage";
+    /// The Info panel shows the file of the selected footage layer's current
+    /// frame (AE's Cmd/Ctrl+Alt+E, no menu item).
+    pub const SHOW_FRAME_FILE_NAME: &str = "motion.file.show_frame_file_name";
     /// File / Layer > Reveal in Explorer (Finder on macOS).
     pub const REVEAL_IN_EXPLORER: &str = "motion.file.reveal_in_explorer";
     /// File > Import > Multiple Files (Cmd/Ctrl+Alt+I).
@@ -446,7 +452,11 @@ pub const SWITCHES: &[(&str, &str)] = &[
     ("three_d", "3D Layer"),
     ("preserve_transparency", "Preserve Transparency"),
     ("guide", "Guide Layer"),
+    ("environment_layer", "Environment Layer"),
 ];
+
+/// Frames Alt+Numpad 0 previews, up to the current one (AE's default 5).
+const NUMPAD0_N_FRAMES: u32 = 5;
 
 /// Whether a switch is on for a layer.
 pub(crate) fn switch_on(stage: &bae_model::Stage, layer: &PrimPath, attr: &str) -> bool {
@@ -795,6 +805,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::NEW_COMP_FROM_SELECTION, "New Comp from Selection..."),
     (ids::REPLACE_FOOTAGE, "Replace Footage File"),
     (ids::RELOAD_FOOTAGE, "Reload Footage"),
+    (ids::SCAN_CHANGED_FOOTAGE, "Scan for Changed Footage"),
+    (
+        ids::SHOW_FRAME_FILE_NAME,
+        "Show Frame File Name in Info Panel",
+    ),
     (ids::REVEAL_IN_EXPLORER, "Reveal in Explorer"),
     (ids::IMPORT_MULTIPLE, "Import Multiple Files"),
     (ids::ORDER, "Bring Layer Forward"),
@@ -1043,6 +1058,11 @@ const VARIANTS: &[(&str, &str, &str)] = &[
         ids::PLAY,
         r#"{"preview":"shift_numpad0"}"#,
         "Play/Stop (Shift + Numpad 0)",
+    ),
+    (
+        ids::PLAY,
+        r#"{"preview":"numpad0_n_frames"}"#,
+        "Preview Number of Frames (Alt + Numpad 0)",
     ),
     (
         ids::BLENDING_MODE_STEP,
@@ -3258,6 +3278,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             crate::import::reload_footage(cx, session);
             return true;
         }
+        ids::SCAN_CHANGED_FOOTAGE => {
+            crate::import::auto_reload::scan_now(cx.resources);
+            return true;
+        }
         ids::REVEAL_IN_EXPLORER => {
             crate::import::reveal_footage(cx, session);
             return true;
@@ -3480,6 +3504,13 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 s.expression_clipboard.clear();
             }
         }
+        ids::SHOW_FRAME_FILE_NAME => {
+            if let [layer] = s.selected_layers.as_slice()
+                && let Some(name) = crate::ae_panels::info::frame_file_name(stage, layer, now)
+            {
+                s.info.note = Some((s.selected_layers.clone(), name));
+            }
+        }
         ids::COPY_EXPRESSION_ONLY => {
             let props = s.selected_props.clone();
             let clip = crate::expr::copy_expressions(stage, &props, &s.selected_layers);
@@ -3582,6 +3613,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 s.stop_preview(&info);
             } else {
                 use crate::session::PreviewShortcut;
+                if inv.params["preview"].as_str() == Some("numpad0_n_frames") {
+                    s.preview_frames_before(cx, &info, NUMPAD0_N_FRAMES);
+                    return true;
+                }
                 let editing = s.preview.selected;
                 s.preview.selected = match inv.params["preview"].as_str() {
                     Some("numpad0") => PreviewShortcut::Numpad,

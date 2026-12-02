@@ -209,6 +209,9 @@ pub mod ids {
     pub const CLOSE_SAME_KIND: &str = "window.close_same_kind";
     /// Maximize / restore the application window (AE: Cmd/Ctrl+\).
     pub const MAXIMIZE_WINDOW: &str = "window.maximize_window";
+    /// Move the application window to the main monitor and maximize it there
+    /// (AE: Cmd/Ctrl+Alt+Backslash).
+    pub const MAXIMIZE_ON_MAIN_MONITOR: &str = "window.maximize_on_main_monitor";
     /// Minimize the main window (macOS ⌘M, a system shortcut AE keeps without a
     /// menu item).
     pub const MINIMIZE: &str = "window.minimize";
@@ -253,6 +256,10 @@ pub(crate) const SHELL_ACTIONS: &[(&str, &str)] = &[
         "Close Current Viewer or All Viewers of Same Type",
     ),
     (ids::MAXIMIZE_WINDOW, "Maximize App Window"),
+    (
+        ids::MAXIMIZE_ON_MAIN_MONITOR,
+        "Maximize App Window on Main Monitor",
+    ),
     (ids::MINIMIZE, "Minimize"),
     (ids::SET_LANGUAGE, "Language"),
     (ids::HELP, "BAE Help"),

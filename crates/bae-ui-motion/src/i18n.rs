@@ -42,6 +42,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Cache Frames When Idle", "空闲时缓存帧"),
     ("Play/Stop (Numpad 0)", "播放/停止（数字小键盘 0）"),
+    (
+        "Preview Number of Frames (Alt + Numpad 0)",
+        "预览指定帧数（数字小键盘 0）",
+    ),
     ("Set Frame", "设置帧"),
     ("3D Camera Tracker", "3D 摄像机跟踪器"),
     ("Solve Camera", "解算摄像机"),

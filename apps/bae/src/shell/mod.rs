@@ -854,6 +854,21 @@ impl Shell {
                     view.window.set_maximized(!view.window.is_maximized());
                 }
             }
+            ids::MAXIMIZE_ON_MAIN_MONITOR => {
+                if let Some(view) = &self.view {
+                    let window = &view.window;
+                    if let Some(main) = window
+                        .primary_monitor()
+                        .or_else(|| window.available_monitors().next())
+                    {
+                        // Restored first: a window maximized on another
+                        // monitor moves only as its normal size.
+                        window.set_maximized(false);
+                        window.set_outer_position(main.position());
+                        window.set_maximized(true);
+                    }
+                }
+            }
             ids::HELP => tracing::info!("`{}` is not implemented yet", inv.id),
             // Edit ▸ Purge: the motion module empties the memory caches; the
             // undo steps and the disk cache belong to the shell.

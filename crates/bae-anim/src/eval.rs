@@ -691,6 +691,19 @@ fn compile_layer_at(
         .prim(&paths[i])
         .ok_or_else(|| EvalError::NoSuchPrim(paths[i].clone()))?;
     let mut layer = compile_layer(stage, &lv, duration)?;
+    // AE's Cinema 4D renderer shows an environment layer only in
+    // reflections, which BAE does not draw: it is not seen.
+    if setting_bool(&lv, &PrimType::LAYER, l::ENVIRONMENT_LAYER)
+        && paths[i]
+            .parent()
+            .and_then(|layers| layers.parent())
+            .and_then(|c| stage.prim(&c))
+            .and_then(|c| setting_str(&c, &PrimType::COMP, "renderer"))
+            .as_deref()
+            == Some("cinema_4d")
+    {
+        layer.switches.enabled = false;
+    }
     layer.parent = setting_ref(&lv, l::PARENT)
         .and_then(|p| index_of(&p))
         .filter(|&p| p != i);

@@ -138,6 +138,10 @@ pub enum PreviewRange {
     #[default]
     WorkAreaExtended,
     EntireDuration,
+    /// The `n` frames up to and including the current time (AE's Alt+Numpad
+    /// 0, 5 frames); not a Preview panel choice.
+    #[serde(skip)]
+    Before(u32),
 }
 
 impl PreviewRange {
@@ -157,6 +161,12 @@ impl PreviewRange {
                 TimeRange::new(start, stop)
             }
             PreviewRange::EntireDuration => TimeRange::new(Time::ZERO, info.duration),
+            PreviewRange::Before(n) => {
+                let frame = info.frame_duration();
+                let end = (now + frame).min(info.duration.max(frame));
+                let start = Time((end.0 - frame.0 * i64::from(n.max(1))).max(0));
+                TimeRange::new(start, end)
+            }
         }
     }
 }
@@ -1494,6 +1504,23 @@ impl Session {
             output.stop();
             false
         }
+    }
+
+    /// Alt+Numpad 0: the `frames` frames up to and including the current time,
+    /// with the Numpad 0 shortcut's other settings (AE's "Preview number of
+    /// frames", 5 by default).
+    pub(crate) fn preview_frames_before(
+        &mut self,
+        cx: &bae_ui::PanelContext<'_>,
+        info: &CompInfo,
+        frames: u32,
+    ) {
+        let mut options = self.preview.profiles[PreviewShortcut::Numpad as usize].clone();
+        options.range = PreviewRange::Before(frames);
+        options.from_current = false;
+        self.next_options = Some(options);
+        self.preview(cx, info);
+        self.next_options = None;
     }
 
     /// Composition ▸ Preview ▸ Audio: the comp's sound alone (the viewer

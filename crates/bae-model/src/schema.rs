@@ -295,6 +295,9 @@ const LAYER: &[AttrDef] = &[
     choice("quality", "best", &["best", "draft", "wireframe"]),
     choice("sampling", "bilinear", &["bilinear", "bicubic"]),
     boolean("guide", false),
+    boolean("environment_layer", false).doc(
+        "AE Layer > Environment Layer: with the Cinema 4D renderer the layer shows only in reflections; Advanced 3D leaves it as it is.",
+    ),
     choice(
         "auto_orient",
         "off",

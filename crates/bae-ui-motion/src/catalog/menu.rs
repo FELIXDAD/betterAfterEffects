@@ -690,7 +690,7 @@ const LAYER: &[Node] = &[
     ),
     it(393231, "3D Layer", "motion.layer.switch", r#"{"switch":"three_d"}"#, B, Done),
     it(393232, "Guide Layer", "motion.layer.switch", r#"{"switch":"guide"}"#, B, Done),
-    it(393233, "Environment Layer", "motion.layer.switch", r#"{"switch":"environment"}"#, B, Later),
+    it(393233, "Environment Layer", "motion.layer.switch", r#"{"switch":"environment_layer"}"#, B, Done),
     sub(
         "Markers",
         &[

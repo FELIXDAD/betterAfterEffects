@@ -1067,6 +1067,9 @@ impl Workbench {
             }
             self.dock.focus_panel(&id);
         }
+        for (id, [dx, dy]) in std::mem::take(&mut self.requests.grow) {
+            self.dock.grow_floating(&id, egui::vec2(dx, dy));
+        }
     }
 
     /// Open (or bring to front) a panel: back where it was, else where the

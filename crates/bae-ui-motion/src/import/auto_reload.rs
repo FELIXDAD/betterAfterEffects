@@ -1,4 +1,5 @@
-//! Scan linked footage when the application regains focus. All filesystem work runs on one worker.
+//! Scan linked footage when the application regains focus, and on File ▸
+//! Scan for Changed Footage. All filesystem work runs on one worker.
 use super::{ImportDefaults, Probed};
 use bae_app::Resources;
 use bae_model::{AssetFile, PrimPath};
@@ -22,6 +23,8 @@ struct Scan {
     sources: Vec<Source>,
     defaults: ImportDefaults,
     focused: bool,
+    /// Scan for Changed Footage: every item, whatever the preference.
+    forced: bool,
     ctx: egui::Context,
 }
 
@@ -29,6 +32,7 @@ struct Updated {
     source: Source,
     revision: u64,
     probed: Probed,
+    forced: bool,
 }
 
 struct Worker {
@@ -41,6 +45,8 @@ struct Worker {
 pub(super) struct FocusReload {
     worker: OnceLock<Result<Worker, String>>,
     focused: AtomicBool,
+    /// File ▸ Scan for Changed Footage was chosen: scan at the next frame.
+    requested: AtomicBool,
 }
 
 impl FocusReload {
@@ -150,6 +156,7 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
                 source,
                 revision: scan.revision,
                 probed,
+                forced: scan.forced,
             });
         }
         sequences = next;
@@ -179,16 +186,28 @@ pub(super) fn invalidate(resources: &Resources, path: &str) {
     }
 }
 
+/// File ▸ Scan for Changed Footage (Cmd/Ctrl+Alt+Shift+Q): every footage
+/// item whose file changed on disk is read again at the next frame, whatever
+/// Preferences ▸ Import says about reloading on focus.
+pub(crate) fn scan_now(resources: &Resources) {
+    if let Some(w) = resources.get::<Arc<FocusReload>>() {
+        w.requested.store(true, Ordering::Relaxed);
+    }
+}
+
 pub(crate) fn on_focus(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
     let Some(w) = cx.resources.get::<Arc<FocusReload>>() else {
         return;
     };
+    let forced = w.requested.swap(false, Ordering::Relaxed);
     let focused = ctx.input(|i| i.focused);
     let transition = w.focused.swap(focused, Ordering::Relaxed) != focused;
     let prefs = crate::prefs::current(cx.resources);
     let mode = prefs.str("import.auto_reload_mode");
     let all = mode == "all_footage_types";
-    if transition && mode != "off" && (focused || all) {
+    if forced || transition && mode != "off" && (focused || all) {
+        // A forced scan reads every file now, as on focus with all types.
+        let (focused, all) = (focused || forced, all || forced);
         let sources = cx
             .stage
             .traverse()
@@ -220,6 +239,7 @@ pub(crate) fn on_focus(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
                 revision,
                 sources,
                 focused,
+                forced,
                 project: cx
                     .resources
                     .get::<bae_ui::files::ProjectFile>()
@@ -233,10 +253,9 @@ pub(crate) fn on_focus(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         let batches: Vec<_> = worker.results.lock().unwrap().try_iter().collect();
         let mut reloads = Vec::new();
         for mut result in batches.into_iter().flatten() {
-            if mode == "off"
-                || result.source.sequence && !all
-                || cx.stage.changes_since(result.revision).is_none()
-            {
+            let wanted = result.forced
+                || mode != "off" && (!result.source.sequence || mode == "all_footage_types");
+            if !wanted || cx.stage.changes_since(result.revision).is_none() {
                 continue;
             }
             let current = cx

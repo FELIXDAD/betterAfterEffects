@@ -593,6 +593,10 @@ pub fn actions() -> impl Iterator<Item = (&'static str, &'static str)> {
             (ids::NEW_VIEWER, "New Viewer"),
             (crate::viewer::ZOOM_100, "Zoom to 100%"),
             (crate::viewer::FIT_UP_TO_100, "Fit up to 100%"),
+            (crate::viewer::ZOOM_IN_RESIZE, "Zoom In and Resize"),
+            (crate::viewer::ZOOM_OUT_RESIZE, "Zoom Out and Resize"),
+            (crate::viewer::ZOOM_100_RESIZE, "Zoom without Scrolling"),
+            (crate::viewer::COPY_FRAME, "Copy Frame to Clipboard"),
         ])
         .chain(crate::path_menu::ACTIONS.iter().copied())
         .chain(crate::viewer::view3d::ACTIONS.iter().copied())
@@ -1118,6 +1122,9 @@ pub enum ViewRequest {
     Actual,
     /// View ▸ Fit up to 100% (Alt/Option+/).
     FitUpTo100,
+    /// Zoom in (true) or out by one step (Zoom In and Resize from another
+    /// panel).
+    Step(bool),
 }
 
 /// A double-click on a shape tool button (AE-SHP-054), applied by the viewer.
@@ -1403,8 +1410,13 @@ impl ActionHandler for ToolActions {
         if crate::viewer::look_at(inv, cx) {
             return true;
         }
-        if inv.id == crate::viewer::ZOOM_100 {
+        if inv.id == crate::viewer::ZOOM_100 || inv.id == crate::viewer::ZOOM_100_RESIZE {
             shared(cx.resources).lock().view_request = Some(ViewRequest::Actual);
+            return true;
+        }
+        if inv.id == crate::viewer::ZOOM_IN_RESIZE || inv.id == crate::viewer::ZOOM_OUT_RESIZE {
+            shared(cx.resources).lock().view_request =
+                Some(ViewRequest::Step(inv.id == crate::viewer::ZOOM_IN_RESIZE));
             return true;
         }
         if inv.id == crate::viewer::FIT_UP_TO_100 {

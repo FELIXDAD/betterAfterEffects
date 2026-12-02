@@ -641,6 +641,9 @@ pub struct Dock {
     /// ` maximizes the panel under the pointer.
     last_frames: Vec<(FrameId, Rect)>,
     pointer: Option<Pos2>,
+    /// Floating windows to grow by this much at their next frame (a viewer's
+    /// Zoom In and Resize).
+    grow: Vec<(FrameId, Vec2)>,
 }
 
 impl Dock {
@@ -678,7 +681,26 @@ impl Dock {
             closed: std::collections::HashMap::new(),
             last_frames: Vec::new(),
             pointer: None,
+            grow: Vec::new(),
         }
+    }
+
+    /// Grow (or shrink) the floating window that holds `panel` by `delta`
+    /// points, so the panel gets that much more room (AE's Zoom In and
+    /// Resize). A docked panel keeps its size: false.
+    pub fn grow_floating(&mut self, panel: &PanelId, delta: Vec2) -> bool {
+        let Some(fid) = self
+            .layout
+            .floating
+            .iter()
+            .find(|f| f.frame.tabs.contains(panel))
+            .map(|f| f.frame.id)
+        else {
+            return false;
+        };
+        self.grow.retain(|(f, _)| *f != fid);
+        self.grow.push((fid, delta));
+        true
     }
 
     /// Replace the layout (switching or resetting a workspace).
@@ -1720,24 +1742,40 @@ impl Dock {
                 .active_panel()
                 .map(|p| tr(host.tab(p).spoken()).to_owned())
                 .unwrap_or_default();
+            let vid = ViewportId::from_hash_of(self.id.with(("float", fid)));
+            // Embedded, the window is an egui area of the viewport's id.
+            let window = Id::new(vid);
             let mut builder = ViewportBuilder::default()
                 .with_title(title)
                 .with_inner_size(fl.size)
                 .with_min_inner_size([120.0, 80.0]);
+            if let Some(i) = self.grow.iter().position(|(f, _)| *f == fid) {
+                let (_, delta) = self.grow.remove(i);
+                let now = ui
+                    .ctx()
+                    .memory(|m| m.area_rect(window))
+                    .map_or(vec2(fl.size[0], fl.size[1]), |r| r.size());
+                // One frame at exactly this size: egui keeps it afterwards.
+                let size = (now + delta).max(vec2(120.0, 80.0));
+                builder = builder.with_min_inner_size(size).with_max_inner_size(size);
+            }
             if let Some(pos) = fl.pos {
                 builder = builder.with_position(pos);
             }
-            let vid = ViewportId::from_hash_of(self.id.with(("float", fid)));
             ui.ctx().show_viewport_immediate(vid, builder, |ui, class| {
-                if class == ViewportClass::EmbeddedWindow {
-                    // Backend without multi-window support: egui draws a window for us.
-                }
                 let rect = ui.available_rect_before_wrap();
                 ui.allocate_rect(rect, Sense::hover());
                 if ui.input(|i| i.viewport().close_requested()) {
                     closed.push(fid);
                 }
-                if let Some(size) = ui.input(|i| i.viewport().inner_rect.map(|r| r.size()))
+                // Embedded (no multi-window backend), the input is the main
+                // window's: the size is the egui window's.
+                let size = if class == ViewportClass::EmbeddedWindow {
+                    ui.ctx().memory(|m| m.area_rect(window)).map(|r| r.size())
+                } else {
+                    ui.input(|i| i.viewport().inner_rect.map(|r| r.size()))
+                };
+                if let Some(size) = size
                     && let Some(f) = self.layout.floating.iter_mut().find(|f| f.frame.id == fid)
                 {
                     f.size = [size.x, size.y];
@@ -2770,6 +2808,30 @@ mod tests {
             dock.show(ui, &mut Host);
         });
         out.textures_delta.clear();
+    }
+
+    /// Zoom In and Resize: a floating panel's window grows by what the panel
+    /// asks and keeps that size; a docked panel's frame is left alone.
+    #[test]
+    fn floating_windows_grow_for_their_panel() {
+        let ctx = egui::Context::default();
+        let mut dock = Dock::new(ae_default());
+        assert!(!dock.grow_floating(&"timeline".into(), vec2(100.0, 50.0)));
+        dock.undock(&["align".into()], Some(pos2(200.0, 200.0)));
+        let size = |d: &Dock| d.layout.floating[0].size;
+        for _ in 0..3 {
+            run(&ctx, &mut dock, Vec::new());
+        }
+        let before = size(&dock);
+        assert!(dock.grow_floating(&"align".into(), vec2(100.0, 50.0)));
+        for _ in 0..3 {
+            run(&ctx, &mut dock, Vec::new());
+        }
+        let after = size(&dock);
+        assert!(
+            (after[0] - before[0] - 100.0).abs() < 1.0 && (after[1] - before[1] - 50.0).abs() < 1.0,
+            "{before:?} → {after:?}"
+        );
     }
 
     fn press(pos: Pos2, pressed: bool) -> Event {

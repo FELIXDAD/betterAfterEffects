@@ -228,6 +228,8 @@ pub struct PanelRequests {
     pub close: Vec<PanelId>,
     /// New panels to dock to the right of another one's frame (new, beside).
     pub split: Vec<(PanelId, PanelId)>,
+    /// Floating panels whose window should grow by (dx, dy) points.
+    pub grow: Vec<(PanelId, [f32; 2])>,
 }
 
 impl PanelRequests {
@@ -236,6 +238,7 @@ impl PanelRequests {
             && self.open.is_empty()
             && self.close.is_empty()
             && self.split.is_empty()
+            && self.grow.is_empty()
     }
 }
 
@@ -301,6 +304,14 @@ impl<'a> PanelContext<'a> {
     /// this frame (AE's View > Split with New Locked Viewer).
     pub fn split_open(&mut self, id: impl Into<PanelId>, beside: impl Into<PanelId>) {
         self.requests.split.push((id.into(), beside.into()));
+    }
+
+    /// Give this panel `delta` more room (points) by resizing its window, if
+    /// it floats; docked, nothing changes (AE's Zoom In and Resize).
+    pub fn grow_window(&mut self, delta: egui::Vec2) {
+        self.requests
+            .grow
+            .push((self.panel.clone(), [delta.x, delta.y]));
     }
 
     /// Close this panel after this frame.

@@ -689,6 +689,38 @@ impl GpuPreview {
         Some((self.target.as_ref()?.view().texture().clone(), key))
     }
 
+    /// Read the frame the viewer shows back whole (Copy Frame to Clipboard):
+    /// premultiplied RGBA8 at the resolution shown. Finish it with
+    /// [`Self::poll`] and `try_finish`.
+    pub fn read_frame(&self) -> Option<bae_gpu::transfer::PendingReadback> {
+        let (texture, _) = self.output()?;
+        let region = bae_gpu::transfer::TextureRegion {
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            size: wgpu::Extent3d {
+                width: texture.width(),
+                height: texture.height(),
+                depth_or_array_layers: 1,
+            },
+        };
+        let mut encoder =
+            self.gpu
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("bae-ui-motion.copy-frame"),
+                });
+        let readback =
+            bae_gpu::transfer::TextureReadback::record(&self.gpu, &mut encoder, &texture, region)
+                .ok()?;
+        self.gpu.queue().submit([encoder.finish()]);
+        Some(readback.map())
+    }
+
+    /// Let read-backs started earlier complete.
+    pub fn poll(&self) {
+        self.gpu.poll();
+    }
+
     /// Keep the pool lease alive while Lumetri samples the working buffer.
     pub(super) fn scope_source(&self) -> Option<bae_render::GpuImage> {
         if self.cached.is_some() {

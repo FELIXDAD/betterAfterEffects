@@ -45,6 +45,7 @@ pub mod layer {
     pub const SOLO: &str = "solo";
     pub const SHY: &str = "shy";
     pub const GUIDE: &str = "guide";
+    pub const ENVIRONMENT_LAYER: &str = "environment_layer";
     pub const ADJUSTMENT_LAYER: &str = "adjustment_layer";
     pub const THREE_D: &str = "three_d";
     pub const AUTO_ORIENT: &str = "auto_orient";
@@ -250,6 +251,7 @@ mod tests {
                 l::SOLO,
                 l::SHY,
                 l::GUIDE,
+                l::ENVIRONMENT_LAYER,
                 l::ADJUSTMENT_LAYER,
                 l::THREE_D,
                 l::AUTO_ORIENT,

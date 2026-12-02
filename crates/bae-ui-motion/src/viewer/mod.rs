@@ -87,6 +87,51 @@ const ZOOM_STEPS: [f32; 13] = [
 pub(crate) const ZOOM_100: &str = "motion.viewer.zoom_100";
 /// View ▸ Fit up to 100% (Alt/Option+/).
 pub(crate) const FIT_UP_TO_100: &str = "motion.viewer.fit_up_to_100";
+/// Zoom In / Out and Resize (Alt/Option+. and ,): the zoom steps and a
+/// floating viewer's window grows or shrinks to show the whole comp (AE);
+/// docked, only the zoom changes.
+pub(crate) const ZOOM_IN_RESIZE: &str = "motion.viewer.zoom_in_resize";
+pub(crate) const ZOOM_OUT_RESIZE: &str = "motion.viewer.zoom_out_resize";
+/// Zoom without Scrolling (Cmd/Ctrl+Alt+/): 100 %, and a floating viewer's
+/// window fits the comp.
+pub(crate) const ZOOM_100_RESIZE: &str = "motion.viewer.zoom_100_resize";
+/// Copy Frame to Clipboard (AE 26 on macOS: Cmd+Opt+Shift+F5): the frame the
+/// viewer shows, as an image other applications paste.
+pub(crate) const COPY_FRAME: &str = "motion.viewer.copy_frame_to_clipboard";
+
+/// Put a read-back frame (premultiplied RGBA8) on the system clipboard as an
+/// image, on a thread of its own: the clipboard encodes it (PNG/TIFF).
+fn clipboard_image(image: bae_gpu::transfer::ImageData) {
+    let (width, height) = (image.width as usize, image.height as usize);
+    let mut pixels = Vec::with_capacity(width * height * 4);
+    for y in 0..image.height {
+        for px in image.row(y)[..width * 4].as_chunks::<4>().0 {
+            let a = u32::from(px[3]);
+            let straight = |c: u8| {
+                (u32::from(c) * 255 + a / 2)
+                    .checked_div(a)
+                    .unwrap_or(0)
+                    .min(255) as u8
+            };
+            pixels.extend_from_slice(&[straight(px[0]), straight(px[1]), straight(px[2]), px[3]]);
+        }
+    }
+    let copied = std::thread::Builder::new()
+        .name("bae-copy-frame".into())
+        .spawn(move || {
+            let image = arboard::ImageData {
+                width,
+                height,
+                bytes: pixels.into(),
+            };
+            if let Err(e) = arboard::Clipboard::new().and_then(|mut c| c.set_image(image)) {
+                tracing::warn!("Copy Frame to Clipboard: {e}");
+            }
+        });
+    if let Err(e) = copied {
+        tracing::warn!("Copy Frame to Clipboard: {e}");
+    }
+}
 
 /// The next zoom step above (`up`) or below `mag`.
 pub(crate) fn next_step(mag: f32, up: bool) -> Option<f32> {
@@ -269,6 +314,10 @@ pub struct CompositionViewer {
     pending_zoom: Option<bool>,
     /// View ▸ Zoom to 100 % (/) waits for the frame's area.
     pending_100: bool,
+    /// After the pending zoom, fit a floating viewer's window to the comp.
+    pending_resize: bool,
+    /// Copy Frame to Clipboard: the frame read back from the GPU.
+    copy_frame: Option<bae_gpu::transfer::PendingReadback>,
     gpu: Option<GpuPreview>,
     gpu_tried: bool,
     /// GPU previews of the other views of the layout (by view index).
@@ -876,6 +925,22 @@ impl Panel for CompositionViewer {
                 self.pending_100 = true;
                 true
             }
+            ZOOM_IN_RESIZE | ZOOM_OUT_RESIZE => {
+                self.pending_zoom = Some(action.id == ZOOM_IN_RESIZE);
+                self.pending_resize = true;
+                true
+            }
+            ZOOM_100_RESIZE => {
+                self.pending_100 = true;
+                self.pending_resize = true;
+                true
+            }
+            COPY_FRAME => {
+                if let Some(g) = &self.gpu {
+                    self.copy_frame = g.read_frame();
+                }
+                true
+            }
             FIT_UP_TO_100 => {
                 self.zoom = None;
                 self.fit_all = false;
@@ -998,6 +1063,13 @@ impl Panel for CompositionViewer {
         if let Some(up) = self.pending_zoom.take() {
             self.step_zoom(up, area, &info, ppp);
         }
+        if std::mem::take(&mut self.pending_resize) {
+            // The whole comp with the 4 pt AE leaves around a fitted one.
+            let (view, _) = self.view(area, &info, ppp);
+            let want = vec2(info.width as f32, info.height as f32) * view.scale + vec2(8.0, 8.0);
+            self.pan = Vec2::ZERO;
+            cx.grow_window(want - area.size());
+        }
         // Double-clicking the Hand / Zoom tool buttons.
         let request = crate::tools::shared(cx.resources)
             .lock()
@@ -1009,6 +1081,7 @@ impl Panel for CompositionViewer {
                 self.zoom = Some(1.0);
                 self.pan = Vec2::ZERO;
             }
+            Some(ViewRequest::Step(up)) => self.step_zoom(up, area, &info, ppp),
             Some(ViewRequest::FitUpTo100) => {
                 self.zoom = None;
                 self.fit_all = false;
@@ -1098,6 +1171,21 @@ impl Panel for CompositionViewer {
         if self.gpu.is_none() && !self.gpu_tried {
             self.gpu_tried = true;
             self.gpu = GpuPreview::new(cx.resources, ui.ctx());
+        }
+        if let Some(pending) = &self.copy_frame {
+            if let Some(g) = &self.gpu {
+                g.poll();
+            }
+            match pending.try_finish() {
+                Some(result) => {
+                    self.copy_frame = None;
+                    match result {
+                        Ok(image) => clipboard_image(image),
+                        Err(e) => tracing::warn!("Copy Frame to Clipboard: {e}"),
+                    }
+                }
+                None => ui.ctx().request_repaint(),
+            }
         }
         let mut resolution = {
             let s = session.lock();

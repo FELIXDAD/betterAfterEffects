@@ -133,8 +133,44 @@ pub(crate) fn has_switch(stage: &Stage, layer: &PrimPath, attr: &str) -> bool {
         "audio_enabled" => matches!(kind.as_deref(), Some("footage" | "audio" | "pre_comp")),
         _ if is_camera_or_light(kind.as_deref()) => false,
         "effects_enabled" => !bae_motion::effect::effects_of(stage, layer).is_empty(),
+        "environment_layer" => can_be_environment(stage, layer, kind.as_deref()),
         _ => true,
     }
+}
+
+/// AE's rule for Layer ▸ Environment Layer: in a comp that does not render
+/// with Classic 3D, footage (a picture or video) or a pre-comp that is not a
+/// track matte.
+fn can_be_environment(stage: &Stage, layer: &PrimPath, kind: Option<&str>) -> bool {
+    if !matches!(kind, Some("footage" | "pre_comp")) {
+        return false;
+    }
+    let Some(comp) = query::owning_comp(stage, layer) else {
+        return false;
+    };
+    let classic = stage
+        .prim(&comp)
+        .and_then(|c| query::static_value(&c, "renderer"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .is_none_or(|r| r == "classic_3d");
+    if classic {
+        return false;
+    }
+    let layers = query::comp_layers(stage, &comp);
+    let matte = layers.iter().enumerate().any(|(i, l)| {
+        let Some(v) = stage.prim(l) else {
+            return false;
+        };
+        let uses_matte = query::static_value(&v, "track_matte")
+            .and_then(|m| m.as_str().map(|m| m != "none"))
+            .unwrap_or(false);
+        let source = match query::static_value(&v, "track_matte_layer") {
+            Some(bae_model::Value::PrimRef(p)) => Some(p),
+            _ => i.checked_sub(1).map(|above| layers[above].clone()),
+        };
+        uses_matte && source.as_ref() == Some(layer)
+    });
+    !matte
 }
 
 pub(super) fn is_camera_or_light(kind: Option<&str>) -> bool {
