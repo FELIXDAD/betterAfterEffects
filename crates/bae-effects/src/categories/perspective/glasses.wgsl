@@ -22,33 +22,54 @@ fn evaluate(p:vec2f)->vec4f {
     let mode=u32(round(value(5u)));
     let lo=vec2f(u.layer.xy);
     let size=vec2f(u.layer.zw-u.layer.xy);
-    let b=clamp(value(6u)*0.01,0.0,0.5);
+    // Where the views are read, and which: 1 the left, 2 the right, 3 both.
+    // Each view is sampled once at the end, not once per case: the compiler
+    // inlines every view() (four bilinear reads of five loads each), and the
+    // per-case version was about 300 inlined loads, which crashed WARP (the
+    // software D3D12 device) and made the kernel slow to build everywhere.
+    var at=p;
+    var which=1u;
     switch mode {
         // Stereo Pair (Side by Side): each view squeezed into its half.
         case 1u: {
             let x=(p.x-lo.x)/max(size.x,1.0);
-            if x<0.5 { return view(true,vec2f(lo.x+x*2.0*size.x,p.y)); }
-            return view(false,vec2f(lo.x+(x-0.5)*2.0*size.x,p.y));
+            if x<0.5 {
+                at=vec2f(lo.x+x*2.0*size.x,p.y);
+            } else {
+                at=vec2f(lo.x+(x-0.5)*2.0*size.x,p.y);
+                which=2u;
+            }
         }
         // Over Under: the left view on top.
         case 2u: {
             let y=(p.y-lo.y)/max(size.y,1.0);
-            if y<0.5 { return view(true,vec2f(p.x,lo.y+y*2.0*size.y)); }
-            return view(false,vec2f(p.x,lo.y+(y-0.5)*2.0*size.y));
+            if y<0.5 {
+                at=vec2f(p.x,lo.y+y*2.0*size.y);
+            } else {
+                at=vec2f(p.x,lo.y+(y-0.5)*2.0*size.y);
+                which=2u;
+            }
         }
         // Interlaced Upper L Lower R: even lines left, odd lines right.
         case 3u: {
             let line=u32(floor((p.y-lo.y)/max(u.scale,1e-3)));
-            return view(line%2u==0u,p);
+            if line%2u!=0u { which=2u; }
         }
+        case 4u, 6u, 7u, 9u, 10u, 12u: { which=3u; }
+        default: {}
+    }
+    var l=vec4f(0.0);
+    var r=vec4f(0.0);
+    if which!=2u { l=view(true,at); }
+    if which!=1u { r=view(false,at); }
+    if which==1u { return l; }
+    if which==2u { return r; }
+    let b=clamp(value(6u)*0.01,0.0,0.5);
+    switch mode {
         // Difference.
-        case 4u: {
-            let l=view(true,p); let r=view(false,p);
-            return output(abs(l.rgb-r.rgb),max(l.a,r.a));
-        }
+        case 4u: { return output(abs(l.rgb-r.rgb),max(l.a,r.a)); }
         // Red Green LR / Red Blue LR: each view's luminance in its colour.
         case 6u, 7u: {
-            let l=view(true,p); let r=view(false,p);
             let rl=luma(r);
             let c=select(vec3f(luma(l),0.0,rl),vec3f(luma(l),rl,0.0),mode==6u);
             return output(c,max(l.a,r.a));
@@ -56,19 +77,16 @@ fn evaluate(p:vec2f)->vec4f {
         // Balanced Red Green / Red Blue: Balance mixes some of each view's
         // other channels in, against ghosting.
         case 9u, 10u: {
-            let l=view(true,p); let r=view(false,p);
             let left=mix(luma(l),l.r,b);
             let right=select(mix(luma(r),r.b,b),mix(luma(r),r.g,b),mode==9u);
             let c=select(vec3f(left,0.0,right),vec3f(left,right,0.0),mode==9u);
             return output(c,max(l.a,r.a));
         }
-        // Balanced Colored Red Blue: the left view's red, the right view's
-        // green and blue.
-        case 12u: {
-            let l=view(true,p); let r=view(false,p);
+        // Balanced Colored Red Blue (12): the left view's red, the right
+        // view's green and blue.
+        default: {
             let red=mix(l.r,luma(l),b);
             return output(vec3f(red,r.g,r.b),max(l.a,r.a));
         }
-        default: { return view(true,p); }
     }
 }
