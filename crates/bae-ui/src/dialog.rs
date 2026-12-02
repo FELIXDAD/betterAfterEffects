@@ -140,8 +140,7 @@ pub fn window<R>(
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
     // Newly opened (not shown in the previous pass): center it again and put
-    // it above the blocker. Later passes leave the order to egui, so popups
-    // the dialog opens stay above it.
+    // it on top.
     let pass = ctx.cumulative_pass_nr();
     let last = ctx.data(|d| d.get_temp::<u64>(id.with("pass")));
     let opened = last.is_none_or(|p| p + 1 < pass);
@@ -188,9 +187,14 @@ pub fn window<R>(
         inner
     });
     ctx.data_mut(|d| d.insert_temp(center_id, center));
+    let layer = egui::LayerId::new(Order::Foreground, id);
     if opened {
-        ctx.move_to_top(egui::LayerId::new(Order::Foreground, id));
+        ctx.move_to_top(layer);
     }
+    // egui raises an area that is clicked, so a click outside the dialog
+    // raises the blocker; as its sublayer the dialog is always drawn (and hit)
+    // right above it. Popups the dialog opens stay above both.
+    ctx.set_sublayer(blocker_layer(id), layer);
     ctx.data_mut(|d| d.insert_temp(id.with("closed"), closed));
     if closed {
         return None;
@@ -260,11 +264,17 @@ pub fn closed_by_title_bar(ctx: &egui::Context, id: Id) -> bool {
         .unwrap_or(false)
 }
 
+/// The layer of [`block_background`] for the dialog `id`.
+fn blocker_layer(id: Id) -> egui::LayerId {
+    egui::LayerId::new(Order::Foreground, id.with("blocker"))
+}
+
 /// An invisible layer over the whole window, below the dialog, that eats
-/// clicks and drags meant for the panels behind it.
+/// clicks and drags meant for the panels behind it (the workspace bar, the
+/// panels, the title bar's controls: AE's dialogs are modal).
 fn block_background(ctx: &egui::Context, id: Id) {
     let rect = ctx.content_rect();
-    egui::Area::new(id.with("blocker"))
+    egui::Area::new(blocker_layer(id).id)
         .order(Order::Foreground)
         .fixed_pos(rect.min)
         .interactable(true)
@@ -928,6 +938,142 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    /// A click outside an open dialog (on the panels or the workspace bar
+    /// behind it) does nothing, and the dialog's buttons still work after it:
+    /// the blocker that took the click must not end up above the dialog.
+    #[test]
+    fn clicking_outside_keeps_the_dialog_clickable() {
+        let ctx = crate::testing::ctx_with_fonts();
+        let ok = std::cell::Cell::new(Rect::NOTHING);
+        let behind = std::cell::Cell::new(0);
+        let outcome = std::cell::Cell::new(Outcome::None);
+        let mut run = |events: Vec<egui::Event>| {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                // A panel behind the dialog.
+                if ui.button("Workspace").clicked() {
+                    behind.set(behind.get() + 1);
+                }
+                window(ui.ctx(), Id::new("modal"), "Modal", |ui| {
+                    ui.label("Body");
+                    let r = pill(ui, "OK", true, true);
+                    ok.set(r.rect);
+                    if r.clicked() {
+                        outcome.set(Outcome::Ok);
+                    }
+                });
+            });
+            out.textures_delta.clear();
+        };
+        let press = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let click = |pos: Pos2, run: &mut dyn FnMut(Vec<egui::Event>)| {
+            run(vec![egui::Event::PointerMoved(pos)]);
+            run(vec![press(pos, true)]);
+            run(vec![press(pos, false)]);
+            run(Vec::new());
+        };
+        for _ in 0..3 {
+            run(Vec::new());
+        }
+        // Twice outside: on the panel's button, then on empty space.
+        click(pos2(20.0, 10.0), &mut run);
+        click(pos2(780.0, 590.0), &mut run);
+        let target = ok.get().center();
+        click(target, &mut run);
+        assert_eq!(
+            behind.get(),
+            0,
+            "a click went through the dialog to the panel"
+        );
+        assert_eq!(
+            outcome.get(),
+            Outcome::Ok,
+            "OK at {target:?} did not get the click"
+        );
+    }
+
+    /// A dropdown's menu opens above its dialog, after a click outside too,
+    /// and picking an entry selects it (greyed entries count in the index,
+    /// separators do not).
+    #[test]
+    fn dropdown_menu_opens_above_the_dialog() {
+        let ctx = crate::testing::ctx_with_fonts();
+        ctx.enable_accesskit();
+        let selected = std::cell::Cell::new(0usize);
+        let mut run = |events: Vec<egui::Event>| {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                window(ui.ctx(), Id::new("modal"), "Modal", |ui| {
+                    let mut i = selected.get();
+                    dropdown(
+                        ui,
+                        "post",
+                        &mut i,
+                        &[
+                            Choice::Item("None"),
+                            Choice::Separator,
+                            Choice::Disabled("Import"),
+                            Choice::Item("Set Proxy"),
+                        ],
+                        200.0,
+                    );
+                    selected.set(i);
+                });
+            });
+            out.textures_delta.clear();
+            out
+        };
+        let press = |pos: Pos2, pressed: bool| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        // Where a widget labeled `label` was drawn in the last pass.
+        let find = |out: &egui::FullOutput, label: &str| -> Option<Pos2> {
+            let update = out.platform_output.accesskit_update.as_ref()?;
+            update.nodes.iter().find_map(|(_, n)| {
+                (n.label() == Some(label)).then(|| {
+                    let b = n.bounds()?;
+                    Some(pos2(
+                        ((b.x0 + b.x1) / 2.0) as f32,
+                        ((b.y0 + b.y1) / 2.0) as f32,
+                    ))
+                })?
+            })
+        };
+        let click = |pos: Pos2, run: &mut dyn FnMut(Vec<egui::Event>) -> egui::FullOutput| {
+            run(vec![egui::Event::PointerMoved(pos)]);
+            run(vec![press(pos, true)]);
+            run(vec![press(pos, false)]);
+            run(Vec::new())
+        };
+        for _ in 0..3 {
+            run(Vec::new());
+        }
+        click(pos2(780.0, 590.0), &mut run);
+        let out = run(Vec::new());
+        let field = find(&out, "None").expect("the dropdown");
+        click(field, &mut run);
+        let out = run(Vec::new());
+        let item = find(&out, "Set Proxy").expect("the menu is open");
+        click(item, &mut run);
+        assert_eq!(selected.get(), 2, "Set Proxy is the third entry");
     }
 
     /// Issue #205: Enter is OK whatever control has the focus (AE), except in
