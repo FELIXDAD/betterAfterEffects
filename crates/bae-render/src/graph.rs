@@ -350,9 +350,6 @@ impl NodeKind {
                     if let Some(o) = &op.occlusion {
                         f(o.mesh);
                     }
-                    if let Some(r) = op.lighting.as_ref().and_then(|l| l.reflection) {
-                        f(r.environment.input);
-                    }
                 }
             }
             NodeKind::Effect(e) => {
@@ -881,32 +878,6 @@ pub(crate) fn plane_depth(
             })
         }
     }
-}
-
-/// Advanced 3D's Transparency of a 3D layer: the share of it that stays
-/// (1 − transparency), Transparency Rolloff taking transparency away where
-/// the layer is seen at a glancing angle (from the camera, at the centre of
-/// `rect`, its drawn rectangle in layer pixels).
-fn transparency_keep(comp: &RenderComp, layer: &RenderLayer, rect: &Rect) -> f32 {
-    let m = &layer.material;
-    let Some(matrix) = layer.matrix_3d.filter(|_| m.transparency > 0.0) else {
-        return 1.0;
-    };
-    let centre = matrix.transform_point3(glam::DVec3::new(
-        (rect.x0 + rect.x1) / 2.0,
-        (rect.y0 + rect.y1) / 2.0,
-        0.0,
-    ));
-    let normal = matrix
-        .x_axis
-        .truncate()
-        .cross(matrix.y_axis.truncate())
-        .normalize_or_zero();
-    let facing = normal
-        .dot((comp.view_camera().eye() - centre).normalize_or_zero())
-        .abs() as f32;
-    let t = m.transparency / 100.0 * (1.0 - m.transparency_rolloff / 100.0 * (1.0 - facing));
-    (1.0 - t).clamp(0.0, 1.0)
 }
 
 /// Converts a rectangle in space pixels to texel units at `pixel_scale`.
@@ -2442,38 +2413,9 @@ impl Builder<'_, '_> {
                         rect: content_rect,
                         shadow_map: None,
                         models: Arc::new([]),
-                        reflection: None,
                     })
                 })
             });
-        // Advanced 3D reflections of the picture of an environment light
-        // that reaches the layer.
-        let lighting = match lighting {
-            Some(l) if l.material.reflection_intensity > 0.0 => {
-                let light = l.lights.iter().find(|x| x.environment.is_some()).copied();
-                let environment = match light {
-                    Some(light) => self.environment_input(comp, &light, depth)?,
-                    None => None,
-                };
-                Some(match environment {
-                    Some(environment) => {
-                        let m = &l.material;
-                        Arc::new(Lighting {
-                            reflection: Some(crate::light::Reflection {
-                                environment,
-                                intensity: (m.reflection_intensity / 100.0).clamp(0.0, 1.0),
-                                sharpness: (m.reflection_sharpness / 100.0).clamp(0.0, 1.0),
-                                rolloff: (m.reflection_rolloff / 100.0).clamp(0.0, 1.0),
-                                linear: self.linear,
-                            }),
-                            ..(*l).clone()
-                        })
-                    }
-                    None => l,
-                })
-            }
-            other => other,
-        };
         let (transform, projection, motion) = match placement {
             Placement::Affine(t) => (t, None, None),
             Placement::General {
@@ -2490,7 +2432,7 @@ impl Builder<'_, '_> {
             layer: layer.path.clone(),
             input,
             transform,
-            opacity: layer.opacity.clamp(0.0, 1.0) * transparency_keep(comp, layer, &content_rect),
+            opacity: layer.opacity.clamp(0.0, 1.0),
             blend: layer.blend_mode,
             dissolve_seed: layer.blend_mode.dissolve_seed(layer.path.as_str(), comp),
             quality: layer.quality,

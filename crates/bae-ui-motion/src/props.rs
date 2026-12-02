@@ -470,9 +470,12 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             }],
         });
     }
-    // Advanced 3D: text and shape layers' Geometry Options, before their
-    // Material Options.
-    if three_d && matches!(kind.as_str(), "text" | "shape") && advanced_3d(stage, layer) {
+    // Advanced 3D and Cinema 4D: text and shape layers' Geometry Options,
+    // before their Material Options.
+    if three_d
+        && matches!(kind.as_str(), "text" | "shape")
+        && matches!(renderer(stage, layer).as_str(), "advanced_3d" | "cinema_4d")
+    {
         out.push(Node::Group {
             id: format!("{layer}#geometry_options"),
             label: tr("Geometry Options").to_owned(),
@@ -525,14 +528,27 @@ const MATERIAL_OPTIONS: [&str; 9] = [
     "material:metal",
 ];
 
-/// The Advanced 3D renderer's Material Options, in AE's order (its comp
-/// renderer decides which a layer shows).
-const ADVANCED_3D_MATERIAL_OPTIONS: [&str; 17] = [
+/// The Advanced 3D renderer's Material Options, in AE 26's order: Shadow
+/// Color in place of Light Transmission. (AE hides the legacy transparency,
+/// refraction and reflection options with it; their values stay in the
+/// project.)
+const ADVANCED_3D_MATERIAL_OPTIONS: [&str; 9] = [
     "material:casts_shadows",
-    "material:light_transmission",
     "material:accepts_shadows",
     "material:accepts_lights",
     "material:shadow_color",
+    "material:ambient",
+    "material:diffuse",
+    "material:specular_intensity",
+    "material:specular_shininess",
+    "material:metal",
+];
+
+/// The Cinema 4D renderer's Material Options, in AE 26's order.
+const CINEMA_4D_MATERIAL_OPTIONS: [&str; 12] = [
+    "material:casts_shadows",
+    "material:accepts_shadows",
+    "material:accepts_lights",
     "material:appears_in_reflections",
     "material:ambient",
     "material:diffuse",
@@ -542,9 +558,6 @@ const ADVANCED_3D_MATERIAL_OPTIONS: [&str; 17] = [
     "material:reflection_intensity",
     "material:reflection_sharpness",
     "material:reflection_rolloff",
-    "material:transparency",
-    "material:transparency_rolloff",
-    "material:index_of_refraction",
 ];
 
 /// Advanced 3D Geometry Options of text and shape layers, in AE's order.
@@ -556,19 +569,20 @@ const GEOMETRY_OPTIONS: [&str; 5] = [
     "geometry:extrusion_depth",
 ];
 
-/// Whether `layer`'s comp renders 3D with Advanced 3D.
-fn advanced_3d(stage: &Stage, layer: &PrimPath) -> bool {
+/// `layer`'s comp's 3D renderer token (`classic_3d` when unset).
+fn renderer(stage: &Stage, layer: &PrimPath) -> String {
     query::owning_comp(stage, layer)
         .and_then(|c| stage.prim(&c))
         .and_then(|v| query::static_value(&v, "renderer"))
-        .is_some_and(|v| v.as_str() == Some("advanced_3d"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "classic_3d".into())
 }
 
 fn material_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
-    if advanced_3d(stage, layer) {
-        ADVANCED_3D_MATERIAL_OPTIONS.to_vec()
-    } else {
-        MATERIAL_OPTIONS.to_vec()
+    match renderer(stage, layer).as_str() {
+        "advanced_3d" => ADVANCED_3D_MATERIAL_OPTIONS.to_vec(),
+        "cinema_4d" => CINEMA_4D_MATERIAL_OPTIONS.to_vec(),
+        _ => MATERIAL_OPTIONS.to_vec(),
     }
 }
 

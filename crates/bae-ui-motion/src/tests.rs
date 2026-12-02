@@ -4077,15 +4077,51 @@ fn camera_light_and_material_options_groups() {
         groups(&h, &solid).last(),
         Some(&("Material Options".to_owned(), 9))
     );
-    // The Advanced 3D renderer adds reflections, transparency and more.
-    h.run(
-        "attr.set",
-        json!({"path": comp, "attr": "renderer", "value": Value::Enum("advanced_3d".into())}),
-    );
-    assert_eq!(
-        groups(&h, &solid).last(),
-        Some(&("Material Options".to_owned(), 17))
-    );
+    // AE 26: Advanced 3D swaps Light Transmission for Shadow Color (the
+    // legacy transparency and reflection options stay hidden); Cinema 4D
+    // shows its reflections.
+    let options = |h: &Harness| -> Vec<String> {
+        crate::props::layer_tree(&h.stage, &solid)
+            .into_iter()
+            .find_map(|n| match n {
+                crate::props::Node::Group {
+                    label, children, ..
+                } if label == "Material Options" => Some(
+                    children
+                        .into_iter()
+                        .filter_map(|c| match c {
+                            crate::props::Node::Prop { attr, .. } => Some(attr),
+                            _ => None,
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .unwrap_or_default()
+    };
+    for (renderer, count, has, lacks) in [
+        (
+            "advanced_3d",
+            9,
+            "material:shadow_color",
+            "material:light_transmission",
+        ),
+        (
+            "cinema_4d",
+            12,
+            "material:reflection_intensity",
+            "material:transparency",
+        ),
+    ] {
+        h.run(
+            "attr.set",
+            json!({"path": comp, "attr": "renderer", "value": Value::Enum(renderer.into())}),
+        );
+        let attrs = options(&h);
+        assert_eq!(attrs.len(), count, "{renderer}: {attrs:?}");
+        assert!(attrs.iter().any(|a| a == has), "{renderer}: {attrs:?}");
+        assert!(!attrs.iter().any(|a| a == lacks), "{renderer}: {attrs:?}");
+    }
 }
 
 /// File ▸ Add Footage to Comp, Animation ▸ Separate Dimensions, Edit ▸ Label

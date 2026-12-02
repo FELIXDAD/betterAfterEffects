@@ -499,7 +499,7 @@ impl AnimEvaluator {
         if out.matrix_3d.is_some()
             && let Some(m) = &l.material
         {
-            out.material = material(m);
+            out.material = material(m, ec.advanced_3d);
         }
         out.opacity = l.opacity.clamp(0.0, 1.0) as f32;
         out.blend_mode = BlendMode::from_token(&l.blend_mode).unwrap_or_else(|| {
@@ -1253,8 +1253,10 @@ fn light(ec: &EvaluatedComp, index: usize, l: &EvaluatedLayer, s: &LightState) -
     }
 }
 
-/// Material Options of a 3D layer, as 03 evaluated them.
-fn material(m: &bae_anim::MaterialState) -> Material {
+/// Material Options of a 3D layer, as 03 evaluated them: what its comp's
+/// renderer shows (AE 26: Advanced 3D has Shadow Color and no Light
+/// Transmission; the legacy transparency and reflections no renderer draws).
+fn material(m: &bae_anim::MaterialState, advanced_3d: bool) -> Material {
     let mode = |v: u8| match v {
         1 => ShadowMode::On,
         2 => ShadowMode::Only,
@@ -1263,7 +1265,11 @@ fn material(m: &bae_anim::MaterialState) -> Material {
     let percent = |v: f64| v.clamp(0.0, 100.0) as f32;
     Material {
         casts_shadows: mode(m.casts_shadows),
-        light_transmission: percent(m.light_transmission),
+        light_transmission: if advanced_3d {
+            0.0
+        } else {
+            percent(m.light_transmission)
+        },
         accepts_shadows: mode(m.accepts_shadows),
         accepts_lights: m.accepts_lights,
         ambient: percent(m.ambient),
@@ -1271,16 +1277,12 @@ fn material(m: &bae_anim::MaterialState) -> Material {
         specular_intensity: percent(m.specular_intensity),
         specular_shininess: percent(m.specular_shininess),
         metal: percent(m.metal),
-        transparency: percent(m.transparency),
-        transparency_rolloff: percent(m.transparency_rolloff),
-        reflection_intensity: percent(m.reflection_intensity),
-        reflection_sharpness: percent(m.reflection_sharpness),
-        reflection_rolloff: percent(m.reflection_rolloff),
-        shadow_color: [
-            m.shadow_color[0] as f32,
-            m.shadow_color[1] as f32,
-            m.shadow_color[2] as f32,
-        ],
+        shadow_color: if advanced_3d {
+            let [r, g, b, _] = m.shadow_color;
+            [r as f32, g as f32, b as f32]
+        } else {
+            [0.0; 3]
+        },
     }
 }
 
