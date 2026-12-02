@@ -219,9 +219,12 @@ fn compare_list(
             // (markers_keep_their_cue_point_parameters checks them).
             // Gradient colors: AE scripts cannot read them
             // (gradient_colors_are_read checks them).
+            // Curve points: likewise (curves_and_levels_are_read).
+            let curve = matches!(a.value, Some(Value::FloatList(_))) && attr.starts_with("param:");
             if attr.starts_with("ae:param:")
                 || attr == "ae:ADBE_Vector_Grad_Colors"
                 || attr == "ae:gradientColorStops"
+                || curve
             {
                 continue;
             }
@@ -327,7 +330,9 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
 #[test]
 fn aep_files_read_like_ae_exports_them() {
     let mut all = Vec::new();
-    for name in ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"] {
+    for name in [
+        "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", "t11",
+    ] {
         let (read, truth) = load(name);
         all.extend(
             compare(&read, &truth)
@@ -364,7 +369,7 @@ fn aep_files_keep_footage_and_solids() {
 }
 
 #[test]
-fn effects_are_read_and_only_custom_data_is_reported() {
+fn effects_are_read_completely() {
     let (read, _) = load("t4");
     // Everything else in T4's effects is read: a parameter the reader skips
     // would show up here.
@@ -375,7 +380,7 @@ fn effects_are_read_and_only_custom_data_is_reported() {
         .filter_map(|r| r.match_name.as_deref())
         .collect();
     not_read.sort_unstable();
-    assert_eq!(not_read, ["ADBE CurvesCustom-0001"]);
+    assert!(not_read.is_empty(), "{not_read:?}");
 }
 
 #[test]
@@ -686,6 +691,44 @@ fn gradient_colors_are_read() {
             Some(&Value::Int(2)),
             Some(&Value::Int(3)),
             Some(&Value::Int(3))
+        ]
+    );
+}
+
+#[test]
+fn curves_and_levels_are_read() {
+    let (read, _) = load("t11");
+    assert!(
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
+    );
+    let layers = children(&root(&read, "comps")[0], "layers");
+    let effect = |layer: &str, effect: &str| {
+        let l = layers.iter().find(|l| l.name == layer).unwrap();
+        children(l, "effects")
+            .iter()
+            .find(|e| e.name == effect)
+            .unwrap()
+            .clone()
+    };
+    let points = |e: &PrimTree| match value(e, "param:0001") {
+        Some(Value::FloatList(l)) => l.iter().map(|v| (v * 255.0).round()).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    };
+    // AE's presets: RGB curves (channel 0) through these points (0-255).
+    let contrast = effect("Contrast_-_luminance", "Curves");
+    assert_eq!(
+        points(&contrast),
+        [
+            0.0, 0.0, 0.0, 0.0, 41.0, 30.0, 0.0, 129.0, 149.0, 0.0, 191.0, 211.0, 0.0, 255.0, 255.0
+        ]
+    );
+    let gray = effect("Grayscale_4", "Curves");
+    assert_eq!(
+        points(&gray),
+        [
+            0.0, 0.0, 0.0, 0.0, 62.0, 18.0, 0.0, 193.0, 238.0, 0.0, 255.0, 255.0
         ]
     );
 }

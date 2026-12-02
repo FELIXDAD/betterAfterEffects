@@ -227,6 +227,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("a blend mode BAE does not know", "BAE 不认识的混合模式"),
     (
+        "levels of the other channels are not kept: BAE's Levels has one set of controls",
+        "其他通道的色阶没有保留：BAE 的色阶只有一组控制",
+    ),
+    (
         "gradient midpoints other than 50% are not kept: BAE blends the stops evenly",
         "不是 50% 的渐变中点没有保留：BAE 在色标之间均匀过渡",
     ),

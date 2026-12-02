@@ -1834,6 +1834,8 @@ const PARAM_POINT: u8 = 6;
 const PARAM_POINT_3D: u8 = 18;
 /// Slider, fixed slider, angle, checkbox, popup, float slider: one number.
 const PARAM_SCALARS: &[u8] = &[1, 2, 3, 4, 7, 10];
+/// Custom data (Curves, Levels), kept in an `aRbs` after the parameter.
+const PARAM_CUSTOM: u8 = 11;
 /// No value to read: group markers, buttons, the built-in group.
 const PARAM_NO_VALUE: &[u8] = &[9, 13, 14, 15];
 
@@ -1907,10 +1909,18 @@ impl Effects<'_> {
         report: &mut Vec<ReportItem>,
     ) {
         let mut current: Option<String> = None;
+        let mut last: Option<String> = None;
         for c in &group.children {
             if c.is(b"tdmn") {
                 let mn = Fields(c.data).cstr(0, c.data.len());
                 current = (mn != "ADBE Group End").then_some(mn);
+                continue;
+            }
+            // Custom data follows its parameter's `tdbs`.
+            if c.is_list(b"aRbs") {
+                if let (Some(mn), Some(data)) = (&last, c.child(b"aRbp")) {
+                    self.custom(mn, data.data, spec, path, report);
+                }
                 continue;
             }
             let Some(mn) = current.take() else {
@@ -1922,7 +1932,59 @@ impl Effects<'_> {
                 self.params(c, spec, path, report);
             } else if c.is_list(b"tdbs") {
                 self.param(&mn, c, self.types.get(&mn).copied(), spec, path, report);
+                last = Some(mn);
             }
+        }
+    }
+
+    /// A parameter's custom data (`aRbp`): Curves' points and Levels'
+    /// settings become BAE's parameters; anything else is listed.
+    fn custom(
+        &self,
+        mn: &str,
+        data: &[u8],
+        spec: &mut PrimSpec,
+        path: &str,
+        report: &mut Vec<ReportItem>,
+    ) {
+        match mn {
+            "ADBE CurvesCustom-0001" => match curve_points(data) {
+                Some(points) if points.is_empty() => {}
+                Some(points) => set(spec, "param:0001", Value::FloatList(points)),
+                None => unsupported(report, path, Some(mn), NOT_READ_YET),
+            },
+            "ADBE Easy Levels2-0002" => {
+                // The controls show the selected channel's settings.
+                let channel = match spec.attrs.get("param:0001").and_then(|a| a.value.as_ref()) {
+                    Some(v) => v.as_f64().unwrap_or(1.0) as usize,
+                    None => 1,
+                };
+                match levels(data) {
+                    Some(blocks) => {
+                        let selected = channel.clamp(1, blocks.len()) - 1;
+                        for (i, v) in blocks[selected].iter().enumerate() {
+                            set(spec, &format!("param:{:04}", i + 3), Value::Float(*v));
+                        }
+                        let others = blocks
+                            .iter()
+                            .enumerate()
+                            .any(|(c, b)| c != selected && *b != LEVELS_DEFAULT);
+                        if others {
+                            unsupported(
+                                report,
+                                path,
+                                Some(mn),
+                                "levels of the other channels are not kept: BAE's Levels has one set of controls",
+                            );
+                        }
+                    }
+                    None => unsupported(report, path, Some(mn), NOT_READ_YET),
+                }
+            }
+            // Levels (Individual Controls) keeps its settings as parameters;
+            // the data is only the histogram.
+            "ADBE Pro Levels2-0002" => {}
+            _ => unsupported(report, path, Some(mn), NOT_READ_YET),
         }
     }
 
@@ -1967,7 +2029,9 @@ impl Effects<'_> {
                 let a = raw_prop(tdbs).into_attr(mn, units, self.clock, self.layer, report, path);
                 a.map(|a| reshape(a, t))
             }
-            // Custom data (Curves, Levels…), mask references, unknown kinds.
+            // Custom data: read from the `aRbs` after it (`custom`).
+            Some(PARAM_CUSTOM) => None,
+            // Mask references, unknown kinds.
             _ => {
                 unsupported(report, path, Some(mn), NOT_READ_YET);
                 None
@@ -2014,6 +2078,56 @@ impl Effects<'_> {
             }
         }
     }
+}
+
+/// Curves' data: a header, five 256-entry tables (AE's computed curve for
+/// RGB, red, green, blue, alpha), then per channel up to 16 points as u16
+/// (x, y) in 0–255, the point count and the selected point. BAE's points:
+/// (channel, x, y) in 0–1, for the channels that are not straight.
+fn curve_points(data: &[u8]) -> Option<Vec<f64>> {
+    const POINTS: usize = 4 + 5 * 256;
+    const RECORD: usize = 72;
+    if data.len() < POINTS + 5 * RECORD {
+        return None;
+    }
+    let mut out = Vec::new();
+    for channel in 0..5 {
+        let r = Fields(&data[POINTS + channel * RECORD..POINTS + (channel + 1) * RECORD]);
+        let count = r.u32(64)? as usize;
+        if !(2..=16).contains(&count) {
+            return None;
+        }
+        let points: Vec<[f64; 2]> = (0..count)
+            .map(|i| {
+                let v = |o: usize| f64::from(r.u16(i * 4 + o).unwrap_or(0)) / 255.0;
+                [v(0), v(2)]
+            })
+            .collect();
+        if points == [[0.0, 0.0], [1.0, 1.0]] {
+            continue;
+        }
+        for [x, y] in points {
+            out.extend([channel as f64, x, y]);
+        }
+    }
+    Some(out)
+}
+
+/// Levels' default settings for a channel.
+const LEVELS_DEFAULT: [f64; 5] = [0.0, 1.0, 1.0, 0.0, 1.0];
+
+/// Levels' data: a header, then per channel (RGB, red, green, blue, alpha)
+/// input black, input white, gamma, output black, output white (f32).
+fn levels(data: &[u8]) -> Option<Vec<[f64; 5]>> {
+    if data.len() < 8 + 5 * 20 {
+        return None;
+    }
+    let f = Fields(data);
+    Some(
+        (0..5)
+            .map(|c| std::array::from_fn(|i| f.f32(8 + c * 20 + i * 4).map_or(0.0, f64::from)))
+            .collect(),
+    )
 }
 
 /// Effect values in the interchange's types: 2D points are `vec2`, colors
@@ -2505,6 +2619,46 @@ fn doubles(data: &[u8], n: usize) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every Curves block in T11 (AE's own presets): each point lies on the
+    /// curve AE computed and stored next to it.
+    #[test]
+    fn curve_points_lie_on_aes_own_curve() {
+        use std::io::Read as _;
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/aep/t11.aep.gz");
+        let mut bytes = Vec::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap())
+            .read_to_end(&mut bytes)
+            .unwrap();
+        fn blobs<'a>(chunks: &'a [Chunk<'a>], out: &mut Vec<&'a [u8]>) {
+            for c in chunks {
+                if c.is(b"aRbp") && c.data.len() == 1644 {
+                    out.push(c.data);
+                }
+                blobs(&c.children, out);
+            }
+        }
+        // The RIFX body (AE appends XMP metadata after it).
+        let len = u32::from_be_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        let root = parse_chunks(&bytes[12..8 + len], 0).unwrap();
+        let mut found = Vec::new();
+        blobs(&root, &mut found);
+        let mut points = 0;
+        for data in &found {
+            let flat = curve_points(data).unwrap();
+            for p in flat.as_chunks::<3>().0 {
+                let (ch, x, y) = (p[0] as usize, p[1] * 255.0, p[2] * 255.0);
+                let table = data[4 + ch * 256 + x.round() as usize];
+                assert!((f64::from(table) - y).abs() <= 1.0, "{p:?} vs {table}");
+                points += 1;
+            }
+        }
+        assert!(
+            found.len() >= 3 && points >= 9,
+            "{} blocks, {points} points",
+            found.len()
+        );
+    }
 
     #[test]
     fn garbage_is_an_error_not_a_panic() {

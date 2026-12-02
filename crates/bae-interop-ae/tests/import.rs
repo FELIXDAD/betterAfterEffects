@@ -508,6 +508,28 @@ fn aep_gradient_colors_import_as_bae_colors() {
 }
 
 #[test]
+fn aep_curves_and_levels_import_as_bae_parameters() {
+    // The test's registry lacks both effects: they come in as placeholders
+    // that keep their parameters.
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t11");
+    let layers = "/t11_aep/Curves/layers";
+    let Some(Value::FloatList(points)) = r.value(
+        &format!("{layers}/Grayscale_4/effects/Curves"),
+        "param:0001",
+    ) else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(points.len(), 12);
+    let Some(Value::Float(black)) =
+        r.value(&format!("{layers}/levels/effects/Levels"), "param:0003")
+    else {
+        panic!("{report:#?}");
+    };
+    assert!((black - 0.09).abs() < 1e-6);
+}
+
+#[test]
 fn aep_files_import_directly() {
     let mut r = Run::new();
     let report = import_aep(&mut r, "t1");
