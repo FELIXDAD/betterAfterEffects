@@ -42,6 +42,12 @@ use std::process::ExitCode;
 use bae_app::AppBuilder;
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
+        && flag == "--bake-fxc"
+    {
+        return bake_fxc(std::path::Path::new(directory));
+    }
     if std::env::args_os()
         .skip(1)
         .eq(["plugin", "runner"].map(std::ffi::OsString::from))
@@ -58,6 +64,31 @@ fn main() -> ExitCode {
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs.clone());
     startup::run(assemble_modules(builder).build(), dirs)
+}
+
+/// Packaging runs the same shader generators and FXC path as the desktop app.
+#[cfg(windows)]
+fn bake_fxc(directory: &std::path::Path) -> ExitCode {
+    use bae_gpu::WarmUp;
+    let build = || -> anyhow::Result<()> {
+        bae_gpu::set_fxc_cache_directory(directory.to_owned(), None);
+        let gpu = bae_gpu::GpuContext::new_headless(bae_gpu::GpuContextDescriptor::default())?;
+        bae_render::CompositorWarmUp::Full
+            .run(&gpu)
+            .map_err(anyhow::Error::msg)?;
+        bae_vector::render::VectorWarmUp
+            .run(&gpu)
+            .map_err(anyhow::Error::msg)?;
+        bae_effects::prepare_distribution(&gpu)?;
+        Ok(())
+    };
+    match build() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("Windows shader packaging: {err}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// The AE scripting prelude's bytecode, otherwise compiled by the first script

@@ -68,6 +68,8 @@ pub fn capture(app: &App) -> Option<ViewState> {
 /// project). The session object stays (with its open audio device).
 pub fn restore(app: &mut App, doc: &Document) {
     let stage = doc.stage();
+    #[cfg(windows)]
+    prepare_project_effects(app, doc);
     if let Some(dialogs) = app.resource::<bae_ui_motion::SharedDialogs>() {
         let warn = doc.location().is_some()
             && !app
@@ -107,6 +109,28 @@ pub fn restore(app: &mut App, doc: &Document) {
             }
         }
     }
+}
+
+#[cfg(windows)]
+pub(crate) fn prepare_project_effects(app: &App, doc: &Document) {
+    use bae_gpu::{GpuContext, wgpu};
+    let Some(gpu) = app.resource::<std::sync::Arc<GpuContext>>() else {
+        return;
+    };
+    let stage = doc.stage();
+    let path = PrimPath::new(bae_motion::project_settings::PROJECT).unwrap();
+    let high_precision = stage
+        .prim(&path)
+        .and_then(|prim| prim.value("bit_depth"))
+        .and_then(|value| value.as_str())
+        == Some("32");
+    let features = wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::FLOAT32_BLENDABLE;
+    let format = if high_precision && gpu.features().contains(features) {
+        wgpu::TextureFormat::Rgba32Float
+    } else {
+        wgpu::TextureFormat::Rgba16Float
+    };
+    bae_effects::prepare_project(gpu.clone(), stage, format);
 }
 
 fn first_comp(stage: &Stage) -> Option<PrimPath> {

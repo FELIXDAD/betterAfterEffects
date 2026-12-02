@@ -23,8 +23,7 @@ static SHADER: Shader = Shader {
 };
 
 pub(super) fn register(registry: &mut Registry) {
-    registry.prewarm.push(prewarm);
-    registry.effects.extend([color_link()]);
+    registry.native(prewarm, [color_link()]);
 }
 
 fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {

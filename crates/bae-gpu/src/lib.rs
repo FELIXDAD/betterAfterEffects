@@ -50,3 +50,5 @@ pub use surface::{
 pub use viewport::{ViewportTextureId, ViewportTextureRegistry};
 pub use warm_up::WarmUp;
 pub use wgpu;
+#[cfg(windows)]
+pub use wgpu_hal::dx12::set_fxc_cache_directory;

@@ -30,8 +30,7 @@ fn evaluate(p:vec2f)->vec4f {
 };
 
 pub(super) fn register(r: &mut Registry) {
-    r.effects.extend([builtin(false), builtin(true)]);
-    r.prewarm.push(prewarm);
+    r.native(prewarm, [builtin(false), builtin(true)]);
 }
 fn prewarm(rt: &gpu::Runtime, f: wgpu::TextureFormat) -> Result<(), RenderError> {
     COMPOSE.kernel(rt, f)?;

@@ -14,13 +14,13 @@ use windows::{
     core::PCWSTR,
 };
 
-static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
+static DIRECTORY: OnceLock<(PathBuf, Option<PathBuf>)> = OnceLock::new();
 const CAPACITY: u64 = 64 << 20;
 const MAX_ENTRY: usize = 4 << 20;
 
 /// Enables FXC disk caching under the application's per-user cache directory.
-pub fn set_fxc_cache_directory(path: PathBuf) {
-    let _ = DIRECTORY.set(path.join("v1"));
+pub fn set_fxc_cache_directory(path: PathBuf, packaged: Option<PathBuf>) {
+    let _ = DIRECTORY.set((path.join("v1"), packaged.map(|p| p.join("v1"))));
 }
 
 /// Identify the version resource of the module that actually supplied D3DCompile.
@@ -50,6 +50,7 @@ pub(super) fn compiler_version(address: *const ()) -> Option<blake3::Hash> {
 
 pub(super) struct Entry {
     dir: &'static Path,
+    packaged: Option<&'static Path>,
     path: PathBuf,
     key: blake3::Hash,
 }
@@ -63,7 +64,7 @@ impl Entry {
         target: &str,
         flags: u32,
     ) -> Option<Self> {
-        let dir = DIRECTORY.get()?;
+        let (dir, packaged) = DIRECTORY.get()?;
         let mut hash = blake3::Hasher::new();
         hash.update(version.as_bytes());
         hash.update(&flags.to_le_bytes());
@@ -79,13 +80,19 @@ impl Entry {
         let key = hash.finalize();
         Some(Self {
             dir,
+            packaged: packaged.as_deref(),
             path: dir.join(key.to_hex().as_str()).with_extension("dxbc"),
             key,
         })
     }
 
     pub(super) fn read(&self) -> Option<Vec<u8>> {
-        let mut file = File::open(&self.path).ok()?;
+        self.read_from(&self.path)
+            .or_else(|| self.read_from(&self.packaged?.join(self.path.file_name()?)))
+    }
+
+    fn read_from(&self, path: &Path) -> Option<Vec<u8>> {
+        let mut file = File::open(path).ok()?;
         let size = usize::try_from(file.metadata().ok()?.len()).ok()?;
         if !(36..=MAX_ENTRY + 32).contains(&size) {
             return None;

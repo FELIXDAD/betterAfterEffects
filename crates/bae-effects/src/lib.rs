@@ -42,6 +42,10 @@ mod gpu;
 mod module;
 mod obsolete;
 mod params;
+#[cfg(windows)]
+mod project_warmup;
+#[cfg(windows)]
+pub use project_warmup::{prepare_distribution, prepare_project};
 pub mod profile;
 mod target;
 
@@ -94,6 +98,7 @@ pub struct Builtin {
     pub info: EffectInfo,
     /// Implementation.
     pub implementation: Implementation,
+    prepare: Option<Prewarm>,
     alias: Option<Arc<obsolete::Alias>>,
 }
 
@@ -235,6 +240,22 @@ struct Registry {
     prewarm: Vec<Prewarm>,
 }
 
+impl Registry {
+    fn native(&mut self, prepare: Prewarm, effects: impl IntoIterator<Item = Builtin>) {
+        if !self
+            .prewarm
+            .iter()
+            .any(|&f| std::ptr::fn_addr_eq(f, prepare))
+        {
+            self.prewarm.push(prepare);
+        }
+        self.effects.extend(effects.into_iter().map(|mut effect| {
+            effect.prepare = Some(prepare);
+            effect
+        }));
+    }
+}
+
 fn registry() -> &'static Registry {
     static BUILTINS: OnceLock<Registry> = OnceLock::new();
     BUILTINS.get_or_init(|| {
@@ -365,6 +386,7 @@ fn rust_builtin(
             param_options_zh: rust_options_zh(def),
         },
         implementation: Implementation::Rust(fx),
+        prepare: None,
         alias: None,
     }
 }

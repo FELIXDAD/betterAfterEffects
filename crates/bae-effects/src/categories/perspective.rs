@@ -12,13 +12,10 @@ use crate::effects::spatial;
 pub(crate) fn register(registry: &mut Registry) {
     cc::register(registry);
     basic_3d::register(registry);
-    registry.effects.push(glasses::builtin());
+    registry.native(glasses::prewarm, [glasses::builtin()]);
     registry.effects.push(stereo::builtin());
-    registry.prewarm.push(glasses::prewarm);
-    registry.effects.push(camera_tracker::entry());
-    registry.prewarm.push(track_points::prewarm);
-    registry.effects.extend(filters::entries());
-    registry.prewarm.push(filters::prewarm);
+    registry.native(track_points::prewarm, [camera_tracker::entry()]);
+    registry.native(filters::prewarm, filters::entries());
     packages(
         registry,
         &[
@@ -26,8 +23,9 @@ pub(crate) fn register(registry: &mut Registry) {
             embedded!("bevel-alpha", ["shaders/bevel_alpha.wgsl"]),
         ],
     );
-    registry.effects.push(spatial::definitions::perspective());
-    registry
-        .effects
-        .push(spatial::stylize::radial_shadow_builtin());
+    registry.native(spatial::prewarm, [spatial::definitions::perspective()]);
+    registry.native(
+        spatial::prewarm,
+        [spatial::stylize::radial_shadow_builtin()],
+    );
 }

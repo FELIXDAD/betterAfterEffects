@@ -634,6 +634,8 @@ impl Shell {
             })
         };
         self.app.insert_resource(gpu.clone());
+        #[cfg(windows)]
+        crate::view_state::prepare_project_effects(&self.app, &self.document);
         if let Some(frames) = self.app.resource::<Arc<crate::agent_render::GpuFrames>>() {
             frames.set_gpu(gpu.clone());
         }

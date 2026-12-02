@@ -4,8 +4,7 @@ use crate::Registry;
 use super::packages;
 
 pub(crate) fn register(registry: &mut Registry) {
-    registry.prewarm.push(grain::prewarm);
-    registry.effects.extend(grain::builtins());
+    registry.native(grain::prewarm, grain::builtins());
     packages(
         registry,
         &[

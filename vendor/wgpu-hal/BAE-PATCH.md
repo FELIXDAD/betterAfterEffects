@@ -51,6 +51,8 @@ BAE 在创建 GPU 模块时将每用户缓存目录传给 `set_fxc_cache_directo
 
 缓存放在 `fxc/v1`。每条记录最多 4 MiB，总容量上限 64 MiB，超限时先清理最早写入的记录。读取时核对长度、DXBC 标识及与本条记录绑定的校验值。缺失、损坏、不可读的记录会重新编译。写入先落在同目录临时文件，再原子替换。只有发布和清理持有跨进程写锁。读取和 D3DCompile 可以并行。
 
+Windows 原生发布包还会在 `bae.exe` 同级的 `shaders/fxc/v1` 下携带合成、矢量绘制和常用效果的预编译记录。首次启动时，应用先查用户缓存，再按同一键和校验规则读取发布包。系统 FXC 版本、着色器或编译参数变化时，应用会在本机编译并写入用户缓存。发布包目录始终只读。
+
 ## 升级 wgpu 时
 
 wgpu 升级时，看上游的 `wgpu-hal/src/dx12/device.rs` 的 `load_shader` 和 `shader_compilation.rs` 的 `compile_fxc`：

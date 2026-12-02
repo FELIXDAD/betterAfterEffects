@@ -31,8 +31,10 @@ pub struct EffectsModule;
 /// the first effect is applied: RGBA16F (the default working format), then
 /// RGBA32F where the GPU supports 32 bpc. Anything the UI needs earlier is
 /// compiled on demand in the background (`gpu::Runtime::kernel`).
+#[cfg(not(windows))]
 struct WarmUp;
 
+#[cfg(not(windows))]
 impl bae_gpu::WarmUp for WarmUp {
     fn name(&self) -> &str {
         "effects"
@@ -94,6 +96,7 @@ impl AppModule for EffectsModule {
                 }
             }
         });
+        #[cfg(not(windows))]
         if let Err(e) = app.register_arc::<dyn bae_gpu::WarmUp>("bae.effects", Arc::new(WarmUp)) {
             tracing::warn!("effects warm-up not registered: {e}");
         }
