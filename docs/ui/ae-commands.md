@@ -130,11 +130,11 @@
 | Undo | 196609 | `edit.undo` |  | Ctrl+Z | Cmd+Z | B | ✅ |
 | Redo | 196610 | `edit.redo` |  | Ctrl+Shift+Z | Cmd+Shift+Z | B | ✅ |
 | Cut | 196613 | `edit.cut` |  | Ctrl+X | Cmd+X | B | ✅ |
-| Copy | 196614 | `edit.copy` |  | Ctrl+C | Cmd+C | B | ◐ |
+| Copy | 196614 | `edit.copy` |  | Ctrl+C | Cmd+C | B | ✅ |
 | Copy with Property Links | 196615 | `motion.edit.copy_with_property_links` |  | Ctrl+Alt+C | Cmd+Opt+C | B | ✅ |
 | Copy with Relative Property Links | 196616 | `motion.edit.copy_with_relative_property_links` |  |  |  | B | ✅ |
 | Copy Expression Only | 196617 | `motion.edit.copy_expression_only` |  |  |  | C | ✅ |
-| Paste | 196618 | `edit.paste` |  | Ctrl+V | Cmd+V | B | ◐ |
+| Paste | 196618 | `edit.paste` |  | Ctrl+V | Cmd+V | B | ✅ |
 | Paste Reversed Keyframes | 196619 | `motion.edit.paste_reversed_keyframes` |  |  | Cmd+Shift+V | C | ✅ |
 | Paste Text and Match Formatting | 196620 | `motion.edit.paste_text_and_match_formatting` |  | Ctrl+Shift+B | Cmd+Shift+B | E | ✅ |
 | Paste Text Formatting Only | 196621 | `motion.edit.paste_text_formatting_only` |  | Ctrl+Alt+Shift+B | Cmd+Opt+Shift+B | E | ✅ |
@@ -203,7 +203,7 @@
 
 | AE 菜单路径 | AE id | BAE 动作 id | 参数 | Windows | macOS | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| New Composition... | 327681 | `motion.new_comp` |  | Ctrl+N | Cmd+N | B | ◐ |
+| New Composition... | 327681 | `motion.new_comp` |  | Ctrl+N | Cmd+N | B | ✅ |
 | Composition Settings... | 327683 | `motion.comp.composition_settings` |  | Ctrl+K | Cmd+K | E | ✅ |
 | Set Poster Time | 327684 | `motion.comp.set_poster_time` |  |  |  | B | ✅ |
 | Trim Comp to Work Area | 327685 | `motion.trim_comp` |  | Ctrl+Shift+X | Cmd+Shift+X | B | ✅ |
@@ -442,7 +442,7 @@
 | Save Animation Preset... | 851970 | `motion.anim.save_animation_preset` |  |  |  | E | ✅ |
 | Apply Animation Preset... | 851971 | `motion.anim.apply_animation_preset` |  |  |  | E | ✅ |
 | Recent Animation Presets ▸ (recent presets) | 11599873 | `motion.anim.recent_animation_preset` |  | Ctrl+Alt+Shift+F | Cmd+Opt+Shift+F | E | ⋯ |
-| Browse Presets... | 851973 | `motion.anim.browse_presets` |  |  |  | E | ◐ |
+| Browse Presets... | 851973 | `motion.anim.browse_presets` |  |  |  | E | ✅ |
 | Set Keyframe | 851975 | `motion.anim.set_keyframe` |  |  |  | B | ✅ |
 | Toggle Hold Keyframe | 851976 | `motion.toggle_hold` |  | Ctrl+Alt+H | Control+Cmd+Opt+H | B | ✅ |
 | Keyframe Interpolation... | 851977 | `motion.anim.keyframe_interpolation` |  | Ctrl+Alt+K | Cmd+Opt+K | C | ✅ |

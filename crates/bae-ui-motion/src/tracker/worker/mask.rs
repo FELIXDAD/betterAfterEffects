@@ -7,6 +7,13 @@ use super::*;
 use bae_anim::glam::{DAffine2, DMat2, DMat3, DVec3};
 use bae_model::BezierPath;
 
+/// AE's two face-tracking Methods, after the others in its popup; BAE lists
+/// them greyed (they need a face landmark model).
+pub(crate) const FACE_METHODS: [&str; 2] = [
+    "Face Tracking (Outline Only)",
+    "Face Tracking (Detailed Features)",
+];
+
 /// The Tracker panel's Method for masks (AE's order; AE's two face-tracking
 /// methods are not offered).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

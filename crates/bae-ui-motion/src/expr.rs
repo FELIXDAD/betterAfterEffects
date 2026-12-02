@@ -349,7 +349,7 @@ pub(crate) struct CopiedExpression {
 }
 
 /// `path` relative to its layer (`""` for the layer).
-fn relative_to_layer(stage: &Stage, path: &PrimPath) -> Option<(PrimPath, String)> {
+pub(crate) fn relative_to_layer(stage: &Stage, path: &PrimPath) -> Option<(PrimPath, String)> {
     let layer = query::owning_layer(stage, path)?;
     let rel = path
         .as_str()

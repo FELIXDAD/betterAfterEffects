@@ -1967,6 +1967,20 @@ fn new_composition_dialog_ok_and_cancel() {
     }
     let r = h.answer_dialog(egui::Key::Escape);
     assert!(r.invocations.is_empty());
+    // With a folder selected in the Project panel the comp goes into it.
+    let folder = PrimPath::new(
+        h.run("folder.create", json!({"name": "Shots"}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    h.session().lock().selected_items = vec![folder.clone()];
+    h.action(&mut viewer, Invocation::new(crate::actions::ids::NEW_COMP));
+    let r = h.answer_dialog(egui::Key::Enter);
+    h.apply(r);
+    h.frame("composition", &mut viewer, Vec::new());
+    let comp = h.session().lock().active_comp.clone().expect("opened");
+    assert_eq!(comp.parent().as_ref(), Some(&folder));
 }
 
 #[test]
@@ -3339,6 +3353,144 @@ fn layer_copy_cut_and_paste() {
         query::layer_kind(&h.stage, &in_other[0]).as_deref(),
         Some("solid")
     );
+}
+
+/// Edit ▸ Copy / Paste of keyframes as AE: every selected property of the
+/// layer (an effect's too) goes onto the same properties of the target layer
+/// from the current time, in one undo step; one property pastes onto a
+/// selected property that takes its values; a property without keyframes
+/// copies its value, which sets the target's value or keys it when animated.
+#[test]
+fn keyframes_of_several_properties_copy_and_paste_as_ae() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    let (comp, solid, shape) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let mut tl = TimelinePanel::default();
+    let session = h.session();
+    let run = |h: &mut Harness, tl: &mut TimelinePanel, id: &str| {
+        let r = h.action(tl, Invocation::new(id));
+        h.apply(r);
+    };
+    let fx = |h: &mut Harness, layer: &PrimPath| {
+        PrimPath::new(
+            h.run(
+                "effect.apply",
+                json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+            )["effects"][0]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let (shape_fx, solid_fx) = (fx(&mut h, &shape), fx(&mut h, &solid));
+    let key = |h: &mut Harness, path: &PrimPath, attr: &str, t: f64, value: serde_json::Value| {
+        let time = Time::from_seconds(t);
+        h.run(
+            "attr.set_animated",
+            json!({"path": path, "attr": attr, "animated": true, "time": time}),
+        );
+        h.run(
+            "attr.set_at",
+            json!({"path": path, "attr": attr, "time": time, "value": value}),
+        );
+    };
+    let float = |v: f64| json!({"type": "float", "value": v});
+    key(&mut h, &shape, "transform:opacity", 1.0, float(20.0));
+    key(&mut h, &shape, "transform:opacity", 2.0, float(80.0));
+    key(&mut h, &shape_fx, "param:0001", 1.5, float(30.0));
+    let times = |h: &Harness, path: &PrimPath, attr: &str| -> Vec<f64> {
+        query::attr_spec(&h.stage, path, attr)
+            .map(|s| s.keyframes.keys().map(|t| t.as_seconds()).collect())
+            .unwrap_or_default()
+    };
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![shape.clone()];
+        s.selected_keys = [
+            (&shape, "transform:opacity", 1.0),
+            (&shape, "transform:opacity", 2.0),
+            (&shape_fx, "param:0001", 1.5),
+        ]
+        .into_iter()
+        .map(|(p, a, t)| bae_motion::KeyRef::new(p.clone(), a, Time::from_seconds(t)))
+        .collect();
+    }
+    run(&mut h, &mut tl, ids::COPY);
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![solid.clone()];
+        s.selected_keys.clear();
+        s.selected_props.clear();
+        s.set_time(&info, Time::from_seconds(3.0));
+    }
+    run(&mut h, &mut tl, ids::PASTE);
+    assert_eq!(times(&h, &solid, "transform:opacity"), [3.0, 4.0]);
+    assert_eq!(times(&h, &solid_fx, "param:0001"), [3.5]);
+    h.stage.undo(&h.author).unwrap();
+    assert!(
+        times(&h, &solid, "transform:opacity").is_empty(),
+        "one undo step"
+    );
+    assert!(times(&h, &solid_fx, "param:0001").is_empty());
+    // One property onto another selected one (Opacity keys onto the blur).
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![shape.clone()];
+        s.selected_keys = vec![bae_motion::KeyRef::new(
+            shape.clone(),
+            "transform:opacity",
+            Time::from_seconds(2.0),
+        )];
+    }
+    run(&mut h, &mut tl, ids::COPY);
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![solid.clone()];
+        s.selected_keys.clear();
+        s.selected_props = vec![(solid_fx.clone(), "param:0001".into())];
+        s.set_time(&info, Time::ONE_SECOND);
+    }
+    run(&mut h, &mut tl, ids::PASTE);
+    assert_eq!(times(&h, &solid_fx, "param:0001"), [1.0]);
+    assert!(times(&h, &solid, "transform:opacity").is_empty());
+    // A property without keyframes copies its value.
+    h.run(
+        "attr.set",
+        json!({"path": shape, "attr": "transform:rotation", "value": float(45.0)}),
+    );
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![shape.clone()];
+        s.selected_keys.clear();
+        s.selected_props = vec![(shape.clone(), "transform:rotation".into())];
+    }
+    run(&mut h, &mut tl, ids::COPY);
+    assert!(
+        h.session().lock().layer_clipboard.is_empty(),
+        "not the layer"
+    );
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![solid.clone()];
+        s.selected_props.clear();
+    }
+    run(&mut h, &mut tl, ids::PASTE);
+    let rotation = query::attr_spec(&h.stage, &solid, "transform:rotation").unwrap();
+    assert!(rotation.keyframes.is_empty());
+    assert_eq!(rotation.value.as_ref().and_then(|v| v.as_f64()), Some(45.0));
+    // Onto an animated property: a keyframe at the current time.
+    h.session().lock().set_time(&info, Time::from_seconds(2.0));
+    h.session().lock().selected_props = vec![(solid_fx.clone(), "param:0001".into())];
+    run(&mut h, &mut tl, ids::PASTE);
+    assert_eq!(times(&h, &solid_fx, "param:0001"), [1.0, 2.0]);
 }
 
 /// The viewer's GPU path with an effect (the user's case): a red solid with

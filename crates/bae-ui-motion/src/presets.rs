@@ -265,27 +265,11 @@ pub(crate) fn save(cx: &PanelContext<'_>, session: &SharedSession) {
     }
 }
 
-/// Opens the user preset library in the platform's file browser.
-pub(crate) fn browse(cx: &PanelContext<'_>) {
-    let Some(dir) = folder(cx.resources) else {
-        return;
-    };
-    let opener = if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    let result = std::fs::create_dir_all(&dir).and_then(|()| {
-        std::process::Command::new(opener)
-            .arg(&dir)
-            .spawn()
-            .map(|_| ())
-    });
-    if let Err(error) = result {
-        crate::dialogs::alert(cx, tr("Browse Presets..."), error.to_string());
-    }
+/// Browse Presets…: AE opens the presets in Bridge to browse and apply them;
+/// here the Effects & Presets panel opens on * Animation Presets.
+pub(crate) fn browse(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    session.lock().browse_presets = true;
+    cx.open_panel("effects");
 }
 
 /// Reads a preset file.

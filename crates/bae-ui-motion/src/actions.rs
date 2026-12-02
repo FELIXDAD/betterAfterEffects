@@ -11,7 +11,7 @@ use bae_ui::{Binding, CommandVariant, Invocation, KeymapBindings, PanelContext};
 use serde_json::json;
 
 use crate::common;
-use crate::session::{KeyClipboard, Pending, Reveal, SharedSession};
+use crate::session::{CopiedProp, KeyClipboard, Pending, Reveal, SharedSession};
 
 pub mod ids {
     pub const CACHE_WHEN_IDLE: &str = "motion.comp.cache_frames_when_idle";
@@ -2760,7 +2760,12 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
     }
     match id {
         ids::NEW_COMP => {
-            common::new_comp(cx, session, None);
+            // Into the folder selected in the Project panel, as New Folder
+            // and the panel's button (AE).
+            let folder = session.lock().selected_items.first().cloned().filter(|p| {
+                crate::project::item_kind(stage, p) == Some(crate::project::ItemKind::Folder)
+            });
+            common::new_comp(cx, session, folder.as_ref());
             return true;
         }
         ids::NEW_FOLDER => {
@@ -3222,7 +3227,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             return true;
         }
         ids::BROWSE_PRESETS => {
-            crate::presets::browse(cx);
+            crate::presets::browse(cx, session);
             return true;
         }
         // F4 / Shift+F4 with another panel in front: the Timeline toggles its
@@ -4575,6 +4580,20 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 s.selected_keys.clear();
             }
         }
+        // Properties without keyframes: their values (AE).
+        ids::COPY
+            if keys.is_empty()
+                && let props = copy_values(stage, &s.selected_props, now)
+                && !props.is_empty() =>
+        {
+            s.clipboard = Some(KeyClipboard {
+                props,
+                values: true,
+            });
+            s.layer_clipboard.clear();
+            s.content_clipboard.clear();
+            s.expression_clipboard.clear();
+        }
         ids::COPY if keys.is_empty() => {
             // Layers: everything they hold, so Paste works after a Cut and in
             // another comp.
@@ -4593,24 +4612,41 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             s.layer_clipboard.clear();
             s.content_clipboard.clear();
             s.expression_clipboard.clear();
-            let same: Vec<&KeyRef> = keys
+            // Every selected property of the first key's layer (AE copies
+            // from one layer at a time), relative to the earliest key.
+            let layer = query::owning_layer(stage, &first.path);
+            let ours: Vec<&KeyRef> = keys
                 .iter()
-                .filter(|k| k.path == first.path && k.attr == first.attr)
+                .filter(|k| query::owning_layer(stage, &k.path) == layer)
                 .collect();
-            let t0 = same.iter().map(|k| k.time).min().unwrap_or(first.time);
-            let spec = query::attr_spec(stage, &first.path, &first.attr);
-            let copied: Vec<CopiedKey> = same
-                .iter()
-                .filter_map(|k| {
-                    Some(CopiedKey {
-                        offset: k.time - t0,
-                        keyframe: spec?.keyframes.get(&k.time)?.clone(),
-                    })
-                })
-                .collect();
-            s.clipboard = Some(KeyClipboard {
-                attr: first.attr.clone(),
-                keys: copied,
+            let t0 = ours.iter().map(|k| k.time).min().unwrap_or(first.time);
+            let mut props: Vec<CopiedProp> = Vec::new();
+            for k in ours {
+                let Some(keyframe) = query::attr_spec(stage, &k.path, &k.attr)
+                    .and_then(|spec| spec.keyframes.get(&k.time))
+                    .cloned()
+                else {
+                    continue;
+                };
+                let Some((_, rel)) = crate::expr::relative_to_layer(stage, &k.path) else {
+                    continue;
+                };
+                let copied = CopiedKey {
+                    offset: k.time - t0,
+                    keyframe,
+                };
+                match props.iter_mut().find(|p| p.rel == rel && p.attr == k.attr) {
+                    Some(p) => p.keys.push(copied),
+                    None => props.push(CopiedProp {
+                        rel,
+                        attr: k.attr.clone(),
+                        keys: vec![copied],
+                    }),
+                }
+            }
+            s.clipboard = (!props.is_empty()).then_some(KeyClipboard {
+                props,
+                values: false,
             });
         }
         ids::ENABLE_EXPRESSIONS | ids::DISABLE_EXPRESSIONS => {
@@ -4747,11 +4783,11 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 return id == ids::PASTE_REVERSED;
             };
             let reversed = id == ids::PASTE_REVERSED;
-            for l in &layers {
-                let kt = query::to_key_time(stage, l, now);
+            let items = key_paste_items(stage, &clip, &s.selected_props, &layers, now);
+            if !items.is_empty() {
                 cx.invoke_with(
-                    "key.paste",
-                    json!({"path": l, "attr": clip.attr, "time": kt, "keys": clip.keys, "reversed": reversed}),
+                    "key.paste_many",
+                    json!({"items": items, "reversed": reversed && !clip.values, "values": clip.values}),
                 );
             }
         }
@@ -4760,6 +4796,92 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         id => return ACTIONS.iter().any(|(a, _)| *a == id),
     }
     true
+}
+
+/// Edit ▸ Copy on properties without selected keyframes: the values of the
+/// first one's layer's properties at `now` (comp time).
+fn copy_values(
+    stage: &bae_model::Stage,
+    props: &[(PrimPath, String)],
+    now: Time,
+) -> Vec<CopiedProp> {
+    let Some(layer) = props
+        .first()
+        .and_then(|(p, _)| query::owning_layer(stage, p))
+    else {
+        return Vec::new();
+    };
+    let mut eval = bae_anim::Evaluator::new();
+    props
+        .iter()
+        .filter(|(p, _)| query::owning_layer(stage, p).as_ref() == Some(&layer))
+        .filter_map(|(path, attr)| {
+            let (_, rel) = crate::expr::relative_to_layer(stage, path)?;
+            let value = common::current_value(&mut eval, stage, path, attr, now)?;
+            Some(CopiedProp {
+                rel,
+                attr: attr.clone(),
+                keys: vec![CopiedKey {
+                    offset: Time::ZERO,
+                    keyframe: bae_model::Keyframe::linear(value),
+                }],
+            })
+        })
+        .collect()
+}
+
+/// The `key.paste_many` items of Edit ▸ Paste (AE): one copied property goes
+/// onto the selected properties that take its values; otherwise every copied
+/// property goes onto the same property of each selected layer. Offset 0
+/// lands at `now`.
+fn key_paste_items(
+    stage: &bae_model::Stage,
+    clip: &KeyClipboard,
+    selected: &[(PrimPath, String)],
+    layers: &[PrimPath],
+    now: Time,
+) -> Vec<bae_motion::PasteKeysItem> {
+    let takes = |path: &PrimPath, attr: &str, prop: &CopiedProp| {
+        let Some(view) = stage.prim(path) else {
+            return false;
+        };
+        query::locked_layer_of(stage, path).is_none()
+            && bae_model::schema::is_animatable(view.prim_type(), attr)
+            && prop.keys.iter().all(|k| {
+                bae_model::schema::check_value(path, view.prim_type(), attr, &k.keyframe.value)
+                    .is_ok()
+            })
+    };
+    let item = |path: PrimPath, attr: &str, prop: &CopiedProp| bae_motion::PasteKeysItem {
+        time: query::to_key_time(stage, &path, now),
+        path,
+        attr: attr.to_owned(),
+        keys: prop.keys.clone(),
+    };
+    if let [prop] = clip.props.as_slice() {
+        let onto: Vec<_> = selected
+            .iter()
+            .filter(|(p, a)| takes(p, a, prop))
+            .map(|(p, a)| item(p.clone(), a, prop))
+            .collect();
+        if !onto.is_empty() {
+            return onto;
+        }
+    }
+    let mut items = Vec::new();
+    for layer in layers {
+        for prop in &clip.props {
+            let path = if prop.rel.is_empty() {
+                Some(layer.clone())
+            } else {
+                PrimPath::new(&format!("{layer}/{}", prop.rel)).ok()
+            };
+            if let Some(path) = path.filter(|p| takes(p, &prop.attr, prop)) {
+                items.push(item(path, &prop.attr, prop));
+            }
+        }
+    }
+    items
 }
 
 /// Where `copied` (a content prim of some layer) goes on `layer`: the same

@@ -358,10 +358,24 @@ pub struct KeyPreview {
     pub committed: Option<(u64, Instant)>,
 }
 
-/// Copied keyframes (one attribute at a time, like AE's paste target).
+/// Copied keyframes, or values of properties without keyframes, of one
+/// layer's properties (AE copies from one layer at a time).
 #[derive(Clone, Debug)]
 pub struct KeyClipboard {
+    pub props: Vec<CopiedProp>,
+    /// Values (one key at offset 0 each), not keyframes: Paste sets them, or
+    /// keys them at the current time on animated properties.
+    pub values: bool,
+}
+
+/// One property's part of a [`KeyClipboard`].
+#[derive(Clone, Debug)]
+pub struct CopiedProp {
+    /// The property's prim relative to its layer (`""`: the layer itself,
+    /// `effects/Blur`).
+    pub rel: String,
     pub attr: String,
+    /// Offsets from the earliest keyframe copied from any of the properties.
     pub keys: Vec<bae_motion::CopiedKey>,
 }
 
@@ -543,6 +557,9 @@ pub struct Session {
     /// Layer ▸ Reveal ▸ … in Project: the item the Project panel selects and
     /// scrolls to next frame.
     pub(crate) reveal_in_project: Option<PrimPath>,
+    /// Animation ▸ Browse Presets…: the Effects & Presets panel shows
+    /// * Animation Presets next frame (AE opens them in Bridge).
+    pub(crate) browse_presets: bool,
     /// Text the Project panel's search takes next frame (Find Missing Footage).
     pub(crate) project_search: Option<String>,
     /// File ▸ Interpret Footage ▸ Remember Interpretation: `footage.interpret`

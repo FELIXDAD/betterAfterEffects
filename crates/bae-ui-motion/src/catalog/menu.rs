@@ -344,11 +344,11 @@ const EDIT: &[Node] = &[
     ),
     SEP,
     it(196613, "Cut", "edit.cut", "", B, Done),
-    it(196614, "Copy", "edit.copy", "", B, Partial),
+    it(196614, "Copy", "edit.copy", "", B, Done),
     it(196615, "Copy with Property Links", "motion.edit.copy_with_property_links", "", B, Done),
     it(196616, "Copy with Relative Property Links", "motion.edit.copy_with_relative_property_links", "", B, Done),
     it(196617, "Copy Expression Only", "motion.edit.copy_expression_only", "", C, Done),
-    it(196618, "Paste", "edit.paste", "", B, Partial),
+    it(196618, "Paste", "edit.paste", "", B, Done),
     it(196619, "Paste Reversed Keyframes", "motion.edit.paste_reversed_keyframes", "", C, Done),
     it(196620, "Paste Text and Match Formatting", "motion.edit.paste_text_and_match_formatting", "", E, Done),
     it(196621, "Paste Text Formatting Only", "motion.edit.paste_text_formatting_only", "", E, Done),
@@ -461,7 +461,7 @@ const EDIT: &[Node] = &[
 /// Composition.
 #[rustfmt::skip]
 const COMPOSITION: &[Node] = &[
-    it(327681, "New Composition...", "motion.new_comp", "", B, Partial),
+    it(327681, "New Composition...", "motion.new_comp", "", B, Done),
     SEP,
     it(327683, "Composition Settings...", "motion.comp.composition_settings", "", E, Done),
     it(327684, "Set Poster Time", "motion.comp.set_poster_time", "", B, Done),
@@ -879,7 +879,7 @@ const ANIMATION: &[Node] = &[
             it(11599873, "(recent presets)", "motion.anim.recent_animation_preset", "", E, Dynamic),
         ],
     ),
-    it(851973, "Browse Presets...", "motion.anim.browse_presets", "", E, Partial),
+    it(851973, "Browse Presets...", "motion.anim.browse_presets", "", E, Done),
     SEP,
     it(851975, "Set Keyframe", "motion.anim.set_keyframe", "", B, Done),
     it(851976, "Toggle Hold Keyframe", "motion.toggle_hold", "", B, Done),
