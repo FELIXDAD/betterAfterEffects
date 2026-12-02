@@ -99,6 +99,11 @@ pub enum OutputAlpha {
     Premultiplied,
     /// Composited over a background colour (straight RGB), opaque.
     Over([f32; 3]),
+    /// Straight colour without alpha, opaque (AE's RGB output with Straight
+    /// (Unmatted) colour).
+    Unmatted,
+    /// The alpha channel as an opaque grey image (AE's Alpha output).
+    AlphaGray,
 }
 
 /// How a viewer shows a frame (AE's Show Channel and Exposure); display only,
@@ -132,6 +137,8 @@ fn output_params_display(
         OutputAlpha::Premultiplied => (0u32, [0.0f32; 3]),
         OutputAlpha::Straight => (1, [0.0; 3]),
         OutputAlpha::Over(bg) => (2, bg),
+        OutputAlpha::Unmatted => (3, [0.0; 3]),
+        OutputAlpha::AlphaGray => (4, [0.0; 3]),
     };
     let mut params = [0u8; OUTPUT_PARAMS_SIZE as usize];
     params[..12].copy_from_slice(bytemuck::cast_slice(&bg));

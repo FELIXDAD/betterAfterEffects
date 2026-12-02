@@ -642,14 +642,29 @@ const DEPTHS: [&str; 9] = [
     "Floating Point Gray",
 ];
 
-/// The depth BAE writes: 8 bits per channel ("+": with alpha), EXR float.
-fn depth_index(format: ExportFormat, channels: Channels) -> usize {
+/// The [`DEPTHS`] entry of `bits` per channel ("+": with alpha; OpenEXR is
+/// Floating Point whatever its 32-bit float option).
+fn depth_index(format: ExportFormat, channels: Channels, bits: u8) -> usize {
     let alpha = usize::from(channels == Channels::RgbAlpha);
-    if format == ExportFormat::Exr {
-        5 + alpha
-    } else {
-        1 + alpha
+    match (format, bits) {
+        (ExportFormat::Exr, _) | (_, 32) => 5 + alpha,
+        (_, 16) => 3 + alpha,
+        _ => 1 + alpha,
     }
+}
+
+/// The depths offered for `format` and `channels` ([`DEPTHS`] index, bits),
+/// as AE 26 enables them.
+fn depth_choices(format: ExportFormat, channels: Channels) -> Vec<(usize, u8)> {
+    let bits = render_queue::depths(format);
+    let mut out: Vec<(usize, u8)> = Vec::new();
+    for &b in bits {
+        let at = depth_index(format, channels, b);
+        if !out.iter().any(|(i, _)| *i == at) {
+            out.push((at, b));
+        }
+    }
+    out
 }
 
 /// Whether the output is sound only (its Video Output is off).
@@ -742,19 +757,54 @@ pub struct OutputModule {
     module: usize,
     comp: PrimPath,
     resolution: QueueResolution,
-    /// The first frame rendered (Starting #).
+    /// The first frame rendered (Starting # with Use Comp Frame Number).
     first: i64,
-    format: ExportFormat,
+    o: Opts,
     channels: Channels,
-    bit_rate: f64,
-    pcm_audio: bool,
+    /// Color: Straight (Unmatted).
+    straight: bool,
+    /// Starting # when Use Comp Frame Number is off.
+    start: Option<i64>,
     /// Post-Render Action.
     post: usize,
     /// Main Options / Color.
     tab: usize,
     /// The open Format Options dialog and what it edits, kept apart until
     /// its OK.
-    sub: Option<(SubDialog, ExportFormat, f64, bool)>,
+    sub: Option<(SubDialog, Opts)>,
+}
+
+/// What the Format Options dialogs edit.
+#[derive(Clone, Debug, PartialEq)]
+struct Opts {
+    format: ExportFormat,
+    bit_rate: f64,
+    pcm_audio: bool,
+    /// Bits per channel (OpenEXR: its 32-bit float option).
+    bits: u8,
+    /// TIFF LZW, the OpenEXR compression; `None`: the format's default.
+    compression: Option<String>,
+}
+
+impl Opts {
+    /// A new format: its default depth and compression.
+    fn set_format(&mut self, format: ExportFormat) {
+        self.format = format;
+        self.bits = render_queue::default_bits(format);
+        self.compression = None;
+    }
+
+    /// The OpenEXR compression (its index in [`render_queue::EXR_COMPRESSIONS`]).
+    fn exr_compression(&self) -> usize {
+        let name = self
+            .compression
+            .as_deref()
+            .unwrap_or(render_queue::DEFAULT_EXR_COMPRESSION);
+        render_queue::EXR_COMPRESSIONS
+            .iter()
+            .position(|(_, n)| *n == name)
+            .unwrap_or(4)
+    }
 }
 
 impl OutputModule {
@@ -768,10 +818,16 @@ impl OutputModule {
             comp: it.comp.clone(),
             resolution: it.resolution,
             first: it.start,
-            format: out.format,
+            o: Opts {
+                format: out.format,
+                bit_rate: out.bit_rate_mbps,
+                pcm_audio: out.pcm_audio,
+                bits: out.bits,
+                compression: out.compression.clone(),
+            },
             channels: out.channels,
-            bit_rate: out.bit_rate_mbps,
-            pcm_audio: out.pcm_audio,
+            straight: out.straight,
+            start: out.start_number,
             post: if it.set_proxy.is_some() {
                 POST_SET_PROXY
             } else {
@@ -795,13 +851,13 @@ impl OutputModule {
         // The Format Options dialog over this one is drawn first: it takes
         // Enter and Esc.
         let sub_open = self.sub.is_some();
-        if let Some((sub, format, rate, pcm)) = &mut self.sub {
-            let done = sub_dialog(ctx, sub, format, rate, pcm, size, fps);
-            let picked = (*format, *rate, *pcm);
+        if let Some((sub, opts)) = &mut self.sub {
+            let done = sub_dialog(ctx, sub, opts, size, fps);
+            let picked = opts.clone();
             match done {
                 Some(true) => {
-                    (self.format, self.bit_rate, self.pcm_audio) = picked;
-                    if !render_queue::supports_alpha(self.format) {
+                    self.o = picked;
+                    if !render_queue::supports_alpha(self.o.format) {
                         self.channels = Channels::Rgb;
                     }
                     self.sub = None;
@@ -823,16 +879,25 @@ impl OutputModule {
                 if let Some(item) = q.item_mut(self.item) {
                     item.set_proxy = (self.post == POST_SET_PROXY).then(|| item.comp.clone());
                     if let Some(it) = item.outputs.get_mut(self.module) {
-                        if it.format != self.format {
-                            it.set_format(self.format);
+                        let o = &self.o;
+                        if it.format != o.format {
+                            it.set_format(o.format);
                         }
-                        it.channels = if render_queue::supports_alpha(self.format) {
+                        it.channels = if render_queue::supports_alpha(o.format) {
                             self.channels
                         } else {
                             Channels::Rgb
                         };
-                        it.pcm_audio = self.pcm_audio;
-                        it.bit_rate_mbps = self.bit_rate;
+                        it.pcm_audio = o.pcm_audio;
+                        it.bit_rate_mbps = o.bit_rate;
+                        it.bits = if render_queue::depths(o.format).contains(&o.bits) {
+                            o.bits
+                        } else {
+                            render_queue::default_bits(o.format)
+                        };
+                        it.compression = o.compression.clone();
+                        it.straight = self.straight;
+                        it.start_number = self.start.filter(|_| o.format.is_image());
                     }
                 }
                 false
@@ -869,8 +934,8 @@ impl OutputModule {
     }
 
     fn main_options(&mut self, ui: &mut Ui, size: Option<[u32; 2]>) {
-        let menu = format_menu(self.format);
-        let movie = !self.format.is_image();
+        let menu = format_menu(self.o.format);
+        let movie = !self.o.format.is_image();
         dialog::group_box(ui, GroupTitle::None, |ui| {
             dialog::line(ui, 24.0, |ui| {
                 dialog::label_to(ui, 97.0, tr("Format:"));
@@ -885,13 +950,19 @@ impl OutputModule {
                         }
                     })
                     .collect();
-                let current = ae_format_label(self.format);
+                let current = ae_format_label(self.o.format);
                 let mut i = menu.iter().position(|(l, _)| *l == current).unwrap_or(0);
                 if dialog::dropdown(ui, "om-format", &mut i, &choices, 200.0).changed()
                     && let Some(Some(format)) = menu.get(i).map(|e| e.1)
                 {
-                    self.format = format;
-                    self.channels = render_queue::default_channels(format);
+                    self.o.set_format(format);
+                    if !render_queue::supports_alpha(format) {
+                        self.channels = Channels::Rgb;
+                    }
+                    // AE asks for the TIFF options as soon as TIFF is picked.
+                    if format == ExportFormat::Tiff {
+                        self.sub = Some((SubDialog::Tiff, self.o.clone()));
+                    }
                 }
                 dialog::at_x(ui, 315.0);
                 dialog::fixed_check(ui, movie, tr("Include Project Link"));
@@ -918,7 +989,7 @@ impl OutputModule {
             });
         });
         ui.add_space(13.0);
-        let video = !audio_only(self.format);
+        let video = !audio_only(self.o.format);
         dialog::group_box(
             ui,
             GroupTitle::FixedCheck(tr("Video Output"), video),
@@ -932,52 +1003,53 @@ impl OutputModule {
 
     fn video_output(&mut self, ui: &mut Ui, size: Option<[u32; 2]>) {
         let [w, h] = size.unwrap_or([0, 0]);
+        let format = self.o.format;
         dialog::line(ui, 24.0, |ui| {
             dialog::label_to(ui, 97.0, tr("Channels:"));
             dialog::at_x(ui, 105.0);
-            let alpha = render_queue::supports_alpha(self.format);
+            let alpha = render_queue::supports_alpha(format);
+            let item = |on: bool, label| {
+                if on {
+                    Choice::Item(label)
+                } else {
+                    Choice::Disabled(label)
+                }
+            };
             let choices = [
                 Choice::Item("RGB"),
-                Choice::Disabled("Alpha"),
-                if alpha {
-                    Choice::Item("RGB + Alpha")
-                } else {
-                    Choice::Disabled("RGB + Alpha")
-                },
+                item(alpha, "Alpha"),
+                item(alpha, "RGB + Alpha"),
             ];
-            let mut i = if self.channels == Channels::RgbAlpha {
-                2
-            } else {
-                0
+            let mut i = match self.channels {
+                Channels::Rgb => 0,
+                Channels::Alpha => 1,
+                Channels::RgbAlpha => 2,
             };
             if dialog::dropdown(ui, "om-channels", &mut i, &choices, 180.0).changed() {
-                self.channels = if i == 2 {
-                    Channels::RgbAlpha
-                } else {
-                    Channels::Rgb
-                };
+                self.channels = [Channels::Rgb, Channels::Alpha, Channels::RgbAlpha][i];
             }
             dialog::at_x(ui, 373.0);
-            let options = video_options(self.format);
+            let options = video_options(format);
             if dialog::enabled_ui(ui, options.is_some(), |ui| {
                 dialog::button(ui, tr("Format Options..."), 119.0)
             })
             .clicked()
                 && let Some(sub) = options
             {
-                self.sub = Some((sub, self.format, self.bit_rate, self.pcm_audio));
+                self.sub = Some((sub, self.o.clone()));
             }
         });
         ui.add_space(5.0);
         dialog::line(ui, 24.0, |ui| {
             dialog::label_to(ui, 97.0, tr("Depth:"));
             dialog::at_x(ui, 105.0);
-            let current = depth_index(self.format, self.channels);
+            let offered = depth_choices(format, self.channels);
+            let current = depth_index(format, self.channels, self.o.bits);
             let mut choices: Vec<Choice<'_>> = DEPTHS
                 .iter()
                 .enumerate()
                 .map(|(i, d)| {
-                    if i == current {
+                    if offered.iter().any(|(at, _)| *at == i) {
                         Choice::Item(tr(d))
                     } else {
                         Choice::Disabled(tr(d))
@@ -985,38 +1057,80 @@ impl OutputModule {
                 })
                 .collect();
             choices.insert(7, Choice::Separator);
-            dialog::dropdown(ui, "om-depth", &mut { current }, &choices, 180.0);
+            // The separator shifts the later entries by one.
+            let shown = |i: usize| if i >= 7 { i + 1 } else { i };
+            let mut picked = shown(current);
+            if dialog::dropdown(ui, "om-depth", &mut picked, &choices, 180.0).changed() {
+                let index = if picked > 7 { picked - 1 } else { picked };
+                if let Some((_, bits)) = offered.iter().find(|(at, _)| *at == index) {
+                    // OpenEXR's Floating Point keeps its 32-bit float option.
+                    if format != ExportFormat::Exr {
+                        self.o.bits = *bits;
+                    }
+                }
+            }
             dialog::at_x(ui, 372.0);
-            ui.label(format_summary(self.format, self.bit_rate));
+            ui.label(format_summary(format, self.o.bit_rate));
         });
         ui.add_space(5.0);
         dialog::line(ui, 24.0, |ui| {
             dialog::label_to(ui, 97.0, tr("Color:"));
             dialog::at_x(ui, 105.0);
-            // BAE writes straight alpha (EXR premultiplied, as EXR wants);
-            // without alpha the color is matted over the background.
-            let straight = self.channels == Channels::RgbAlpha && self.format != ExportFormat::Exr;
-            let (a, b) = (tr("Straight (Unmatted)"), tr("Premultiplied (Matted)"));
-            let choices = if straight {
-                [Choice::Item(a), Choice::Disabled(b)]
-            } else {
-                [Choice::Disabled(a), Choice::Item(b)]
-            };
-            dialog::dropdown(ui, "om-color", &mut usize::from(!straight), &choices, 180.0);
+            let fixed = render_queue::fixed_straight(format, self.channels);
+            let straight = fixed.unwrap_or(self.straight);
+            let choices = [
+                Choice::Item(tr("Straight (Unmatted)")),
+                Choice::Item(tr("Premultiplied (Matted)")),
+            ];
+            let mut i = usize::from(!straight);
+            if dialog::enabled_ui(ui, fixed.is_none(), |ui| {
+                dialog::dropdown(ui, "om-color", &mut i, &choices, 180.0)
+            })
+            .changed()
+            {
+                self.straight = i == 0;
+            }
         });
         ui.add_space(5.0);
-        dialog::enabled_ui(ui, false, |ui| {
-            dialog::line(ui, 24.0, |ui| {
+        let sequence = format.is_image();
+        dialog::line(ui, 24.0, |ui| {
+            let numbering = sequence && self.start.is_some();
+            dialog::enabled_ui(ui, numbering, |ui| {
                 dialog::label_to(ui, 97.0, tr("Starting #:"));
-                dialog::at_x(ui, 106.0);
-                ui.label(if self.format.is_image() {
-                    self.first.to_string()
-                } else {
-                    "0".to_owned()
-                });
-                dialog::at_x(ui, 172.0);
-                dialog::fixed_check(ui, true, tr("Use Comp Frame Number"));
             });
+            dialog::at_x(ui, 106.0);
+            if numbering {
+                let mut n = self.start.unwrap_or(self.first) as f64;
+                if fields::number(
+                    ui,
+                    &mut n,
+                    -9_999_999.0..=99_999_999.0,
+                    0,
+                    "",
+                    tr("Starting #:"),
+                )
+                .changed()
+                {
+                    self.start = Some(n.round() as i64);
+                }
+            } else {
+                dialog::enabled_ui(ui, false, |ui| {
+                    ui.label(if sequence {
+                        self.first.to_string()
+                    } else {
+                        "0".to_owned()
+                    })
+                });
+            }
+            dialog::at_x(ui, 172.0);
+            let mut comp_numbers = self.start.is_none();
+            if dialog::enabled_ui(ui, sequence, |ui| {
+                bae_ui::widgets::checkbox(ui, &mut comp_numbers, tr("Use Comp Frame Number"))
+            })
+            .changed()
+            {
+                self.start = (!comp_numbers).then_some(self.first);
+            }
         });
         ui.add_space(12.0);
         let ratio = aspect_text(w, h);
@@ -1087,10 +1201,10 @@ impl OutputModule {
     }
 
     fn audio_output(&mut self, ui: &mut Ui) {
-        let audio = has_audio(self.format);
+        let audio = has_audio(self.o.format);
         // What BAE writes: sound when the comp has some (WAV always); PCM is
         // 24-bit, AAC 16-bit.
-        let (labels, mut mode) = if audio_only(self.format) {
+        let (labels, mut mode) = if audio_only(self.o.format) {
             (
                 [
                     Choice::Item(tr("Audio Output On")),
@@ -1123,8 +1237,8 @@ impl OutputModule {
             1 => tr("Audio will be output only if the composition has audio."),
             _ => "",
         };
-        let pcm =
-            self.format == ExportFormat::Wav || (self.format.is_quicktime() && self.pcm_audio);
+        let pcm = self.o.format == ExportFormat::Wav
+            || (self.o.format.is_quicktime() && self.o.pcm_audio);
         dialog::enabled_ui(ui, audio, |ui| {
             dialog::group_box(
                 ui,
@@ -1153,14 +1267,14 @@ impl OutputModule {
                         dialog::at_x(ui, 190.0);
                         dialog::fixed_dropdown(ui, "om-stereo", channels, 90.0);
                         dialog::at_x(ui, 393.0);
-                        let sub = audio_options(self.format);
+                        let sub = audio_options(self.o.format);
                         if dialog::enabled_ui(ui, sub.is_some(), |ui| {
                             dialog::button(ui, tr("Format Options..."), 119.0)
                         })
                         .clicked()
                             && let Some(sub) = sub
                         {
-                            self.sub = Some((sub, self.format, self.bit_rate, self.pcm_audio));
+                            self.sub = Some((sub, self.o.clone()));
                         }
                     });
                 },
@@ -1202,8 +1316,8 @@ impl OutputModule {
             });
         });
         ui.add_space(13.0);
-        let embeds = matches!(self.format, ExportFormat::Png | ExportFormat::Tiff)
-            || self.format.is_quicktime();
+        let embeds = matches!(self.o.format, ExportFormat::Png | ExportFormat::Tiff)
+            || self.o.format.is_quicktime();
         dialog::group_box(ui, GroupTitle::Text(tr("Description")), |ui| {
             ui.set_min_height(374.0);
             for (i, text) in [
@@ -1263,9 +1377,7 @@ fn aspect_text(w: u32, h: u32) -> String {
 fn sub_dialog(
     ctx: &egui::Context,
     sub: &mut SubDialog,
-    format: &mut ExportFormat,
-    rate: &mut f64,
-    pcm: &mut bool,
+    opts: &mut Opts,
     size: Option<[u32; 2]>,
     fps: Option<f64>,
 ) -> Option<bool> {
@@ -1286,7 +1398,10 @@ fn sub_dialog(
             SubDialog::Tiff => {
                 ui.set_width(120.0);
                 dialog::line(ui, 24.0, |ui| {
-                    dialog::fixed_check(ui, false, tr("LZW Compression"))
+                    let mut lzw = opts.compression.as_deref() == Some("lzw");
+                    if bae_ui::widgets::checkbox(ui, &mut lzw, tr("LZW Compression")).changed() {
+                        opts.compression = lzw.then(|| "lzw".to_owned());
+                    }
                 });
                 ui.add_space(15.0);
                 dialog::line(ui, 24.0, |ui| {
@@ -1294,7 +1409,7 @@ fn sub_dialog(
                 });
             }
             SubDialog::Png => png_options(ui),
-            SubDialog::Exr => exr_options(ui),
+            SubDialog::Exr => exr_options(ui, opts),
             SubDialog::Wav => {
                 // Media Encoder's WAV exporter: one Audio tab.
                 ui.set_width(430.0);
@@ -1310,6 +1425,12 @@ fn sub_dialog(
                 });
             }
             SubDialog::H264 { tab } | SubDialog::QuickTime { tab } => {
+                let Opts {
+                    format,
+                    bit_rate: rate,
+                    pcm_audio: pcm,
+                    ..
+                } = opts;
                 let h264 = !format.is_quicktime();
                 ui.set_width(430.0);
                 let video = if h264 {
@@ -1515,13 +1636,21 @@ fn png_options(ui: &mut Ui) {
     });
 }
 
-/// The OpenEXR exporter's options: BAE writes 16-line Zip, half float, RGB.
-fn exr_options(ui: &mut Ui) {
+/// The OpenEXR exporter's options: AE's compressions (Piz by default) and
+/// half or 32-bit float; BAE writes RGB, not luminance/chroma.
+fn exr_options(ui: &mut Ui, opts: &mut Opts) {
     ui.set_width(250.0);
     dialog::line(ui, 24.0, |ui| {
         dialog::label_to(ui, 115.0, tr("Compression:"));
         dialog::at_x(ui, 121.0);
-        dialog::fixed_dropdown(ui, "exr-compression", "Zip16", 100.0);
+        let names: Vec<Choice<'_>> = render_queue::EXR_COMPRESSIONS
+            .iter()
+            .map(|(n, _)| Choice::Item(n))
+            .collect();
+        let mut i = opts.exr_compression();
+        if dialog::dropdown(ui, "exr-compression", &mut i, &names, 100.0).changed() {
+            opts.compression = Some(render_queue::EXR_COMPRESSIONS[i].1.to_owned());
+        }
     });
     ui.add_space(14.0);
     dialog::line(ui, 24.0, |ui| {
@@ -1531,7 +1660,10 @@ fn exr_options(ui: &mut Ui) {
     ui.add_space(4.0);
     dialog::line(ui, 24.0, |ui| {
         dialog::at_x(ui, 52.0);
-        dialog::fixed_check(ui, false, "32-bit float");
+        let mut float = opts.bits == 32;
+        if bae_ui::widgets::checkbox(ui, &mut float, "32-bit float").changed() {
+            opts.bits = if float { 32 } else { 16 };
+        }
     });
     dialog::line(ui, 14.0, |ui| {
         dialog::at_x(ui, 73.0);

@@ -104,6 +104,17 @@ pub(super) struct Output {
     /// Templates saved before it was stored wrote PCM, like new modules.
     #[serde(default = "pcm_by_default")]
     pub pcm_audio: bool,
+    /// Channels: Alpha (with `alpha`).
+    #[serde(default)]
+    alpha_only: bool,
+    /// Bits per channel; older templates: the format's default.
+    #[serde(default)]
+    bits: Option<u8>,
+    /// Color: Straight (Unmatted).
+    #[serde(default)]
+    straight: bool,
+    #[serde(default)]
+    compression: Option<String>,
 }
 
 fn pcm_by_default() -> bool {
@@ -114,20 +125,55 @@ impl Output {
     pub fn capture(module: &QueueOutput) -> Self {
         Self {
             format: module.format.name().into(),
-            alpha: module.channels == Channels::RgbAlpha,
+            alpha: module.channels != Channels::Rgb,
             mbps: module.bit_rate_mbps,
             pcm_audio: module.pcm_audio,
+            alpha_only: module.channels == Channels::Alpha,
+            bits: Some(module.bits),
+            straight: module.straight,
+            compression: module.compression.clone(),
         }
     }
 
     pub fn settings(&self) -> Option<OmSettings> {
         let format = ExportFormat::parse(&self.format)?;
-        let channels = if self.alpha && supports_alpha(format) {
-            Channels::RgbAlpha
-        } else {
-            Channels::Rgb
+        let channels = match (self.alpha && supports_alpha(format), self.alpha_only) {
+            (false, _) => Channels::Rgb,
+            (true, true) => Channels::Alpha,
+            (true, false) => Channels::RgbAlpha,
         };
         Some((format, channels, self.mbps))
+    }
+
+    /// The template's settings on `module` (its file name stays).
+    pub fn apply(&self, module: &mut QueueOutput) {
+        let Some((format, channels, rate)) = self.settings() else {
+            return;
+        };
+        module.set_format(format);
+        module.channels = channels;
+        module.bit_rate_mbps = rate;
+        module.pcm_audio = self.pcm_audio;
+        module.bits = self
+            .bits
+            .filter(|b| depths(format).contains(b))
+            .unwrap_or_else(|| default_bits(format));
+        module.straight = self.straight;
+        module.compression = self.compression.clone();
+    }
+
+    /// `module` has exactly these settings.
+    pub fn matches(&self, module: &QueueOutput) -> bool {
+        let mut copy = module.clone();
+        self.apply(&mut copy);
+        copy.format == module.format
+            && copy.channels == module.channels
+            && (!has_bit_rate(module.format)
+                || (copy.bit_rate_mbps - module.bit_rate_mbps).abs() < 1e-6)
+            && (!module.format.is_quicktime() || copy.pcm_audio == module.pcm_audio)
+            && copy.bits == module.bits
+            && copy.straight == module.straight
+            && copy.compression == module.compression
     }
 }
 

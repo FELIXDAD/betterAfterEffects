@@ -6,7 +6,8 @@
 struct Params {
     // Background (straight RGB) for mode 2; w: a viewer's exposure in stops.
     bg: vec4<f32>,
-    // x: 0 premultiplied, 1 straight alpha, 2 over the background (opaque).
+    // x: 0 premultiplied, 1 straight alpha, 2 over the background (opaque),
+    // 3 straight colour without alpha (opaque), 4 alpha as grey (opaque).
     // y: 1 = float target: keep colour outside [0, alpha] (32-bpc super-whites).
     // z: a viewer's channel (0 RGB, 1 red, 2 green, 3 blue, 4 alpha, 5 RGB
     // straight); w: 1 = colorize the channel.
@@ -66,6 +67,16 @@ fn fs_out(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
         }
         case 2u: {
             c = vec4<f32>(c.rgb + (1.0 - c.a) * params.bg.rgb, 1.0);
+        }
+        case 3u: {
+            if c.a > 0.0 {
+                c = vec4<f32>(c.rgb / c.a, 1.0);
+            } else {
+                c = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+            }
+        }
+        case 4u: {
+            c = vec4<f32>(vec3<f32>(c.a), 1.0);
         }
         default: {}
     }

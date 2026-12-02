@@ -785,6 +785,11 @@ pub enum ExportAlpha {
     /// RGB over the comp background, no alpha (always for codecs without
     /// alpha, like AE's "RGB" output).
     Background,
+    /// Straight colour, no alpha (AE's RGB output with Straight (Unmatted)
+    /// colour): edges keep their full colour.
+    Unmatted,
+    /// The alpha channel as an opaque grey image (AE's "Alpha" channels).
+    AlphaOnly,
 }
 
 impl ExportAlpha {
@@ -796,6 +801,8 @@ impl ExportAlpha {
             ExportAlpha::Background => {
                 OutputAlpha::Over([background[0], background[1], background[2]])
             }
+            ExportAlpha::Unmatted => OutputAlpha::Unmatted,
+            ExportAlpha::AlphaOnly => OutputAlpha::AlphaGray,
         }
     }
 }
@@ -811,11 +818,16 @@ pub struct ExportSettings {
     pub path: PathBuf,
     /// Format-specific compression: png `none | fastest | fast | balanced |
     /// high | 0-9`, tiff `none | lzw | deflate`, exr `none | rle | zips | zip |
-    /// piz`. `None`: [`ExportFormat::default_compression`].
+    /// piz | pxr24 | b44 | b44a | dwaa | dwab`. `None`:
+    /// [`ExportFormat::default_compression`].
     pub compression: Option<String>,
-    /// Bits per channel: png / tiff 8 or 16, exr 16 or 32. `None`: 8, EXR 16
-    /// (32 for 32-bpc projects).
+    /// Bits per channel: png 8 or 16, tiff 8, 16 or 32 (float), exr 16 or
+    /// 32. `None`: 8, EXR 16 (32 for 32-bpc projects).
     pub bits: Option<u8>,
+    /// Number of the first file of an image sequence, the next ones counting
+    /// up from it; `None`: the comp frame number (AE's Use Comp Frame
+    /// Number).
+    pub start_number: Option<i64>,
     /// Encoder threads for image sequences; `None`: one per core.
     pub threads: Option<usize>,
     /// Maximum number of GPU frames awaiting readback.
@@ -839,6 +851,7 @@ impl ExportSettings {
             path: path.into(),
             compression: None,
             bits: None,
+            start_number: None,
             threads: None,
             frames_in_flight: READBACK_DEPTH,
             alpha: ExportAlpha::default(),
@@ -1004,7 +1017,16 @@ fn encode_settings(
             Some("zips") => ExrCompression::Zips,
             Some("zip") => ExrCompression::Zip,
             Some("piz") => ExrCompression::Piz,
-            Some(_) => return Err(bad("exr (none | rle | zips | zip | piz)")),
+            Some("pxr24") => ExrCompression::Pxr24,
+            Some("b44") => ExrCompression::B44,
+            Some("b44a") => ExrCompression::B44a,
+            Some("dwaa") => ExrCompression::Dwaa,
+            Some("dwab") => ExrCompression::Dwab,
+            Some(_) => {
+                return Err(bad(
+                    "exr (none | rle | zips | zip | piz | pxr24 | b44 | b44a | dwaa | dwab)",
+                ));
+            }
         }),
         ExportFormat::H264 | ExportFormat::QuickTimeH264 => VideoCodec::H264,
         ExportFormat::Hevc | ExportFormat::QuickTimeHevc => VideoCodec::Hevc,
@@ -1043,7 +1065,9 @@ fn encode_settings(
     encode.alpha = match settings.alpha {
         ExportAlpha::Straight => AlphaMode::Straight,
         ExportAlpha::Premultiplied => AlphaMode::Premultiplied,
-        ExportAlpha::Background => AlphaMode::Opaque,
+        ExportAlpha::Background | ExportAlpha::Unmatted | ExportAlpha::AlphaOnly => {
+            AlphaMode::Opaque
+        }
     };
     if encode.has_alpha() && !codec.supports_alpha() {
         // RGB output shows the comp background, like AE.
@@ -1111,7 +1135,8 @@ struct SinkReport {
 }
 
 impl Sink {
-    /// The sink for frames of `size` (texels) whose first frame is `first`.
+    /// The sink for frames of `size` (texels) whose first file is numbered
+    /// `first`.
     fn create(
         job: &ExportJob<'_>,
         sequence: bool,
@@ -1136,11 +1161,15 @@ impl Sink {
                 }
             };
             // The output pass writes the alpha the encoder wants (EXR is
-            // premultiplied, codecs without alpha get the background).
+            // premultiplied, codecs without alpha get the background unless
+            // asked for unmatted colour or the alpha itself).
             let alpha_for = |encode: &bae_media::EncodeSettings| match encode.alpha {
                 bae_media::AlphaMode::Straight => ExportAlpha::Straight,
                 bae_media::AlphaMode::Premultiplied => ExportAlpha::Premultiplied,
-                _ => ExportAlpha::Background,
+                _ => match settings.alpha {
+                    a @ (ExportAlpha::Unmatted | ExportAlpha::AlphaOnly) => a,
+                    _ => ExportAlpha::Background,
+                },
             };
             if settings.format.is_image() && !sequence {
                 let encode = encode_settings(
@@ -1404,7 +1433,7 @@ impl From<OutputAlpha> for bae_media::AlphaMode {
         match value {
             OutputAlpha::Straight => Self::Straight,
             OutputAlpha::Premultiplied => Self::Premultiplied,
-            OutputAlpha::Over(_) => Self::Opaque,
+            OutputAlpha::Over(_) | OutputAlpha::Unmatted | OutputAlpha::AlphaGray => Self::Opaque,
         }
     }
 }
@@ -1529,6 +1558,8 @@ struct Pending {
 }
 
 struct Run<'f> {
+    /// [`ExportSettings::start_number`].
+    start_number: Option<i64>,
     readback: ExportReadback,
     sink: Option<Sink>,
     pending: VecDeque<Pending>,
@@ -1546,7 +1577,12 @@ impl Run<'_> {
             .ok_or_else(|| RenderError::Other("readback returned an unexpected frame".into()))?;
         self.stats.readback_wait += done.wait;
         let sink = self.sink.as_mut().expect("created with the first frame");
-        let file = sink.file(pending.frame);
+        // A set Starting # counts the written frames up from it.
+        let number = match self.start_number {
+            Some(start) => Some(start + pending.index as i64),
+            None => pending.frame,
+        };
+        let file = sink.file(number);
         let (width, height) = (done.width, done.height);
         let (stall, copy) = sink.push(done, &file)?;
         self.stats.encoder_stall += stall;
@@ -1619,6 +1655,7 @@ pub fn export_frames(
     let float_work = renderer.work_format(job.request) == wgpu::TextureFormat::Rgba32Float;
     let depth = job.settings.frames_in_flight.clamp(1, READBACK_DEPTH);
     let mut run = Run {
+        start_number: job.settings.start_number,
         readback: ExportReadback::new(renderer.gpu().clone(), depth),
         sink: None,
         pending: VecDeque::with_capacity(depth + 1),
@@ -1686,7 +1723,9 @@ pub fn export_frames(
                     job,
                     sequence,
                     rendered.image.texel_size(),
-                    frame.unwrap_or_default(),
+                    job.settings
+                        .start_number
+                        .unwrap_or_else(|| frame.unwrap_or_default()),
                     float_work,
                 )?);
             }

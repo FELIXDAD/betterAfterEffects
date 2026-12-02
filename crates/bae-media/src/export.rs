@@ -78,11 +78,21 @@ pub enum ExrCompression {
     Rle,
     /// Zlib, one scan line per block.
     Zips,
-    /// Zlib, 16 scan lines per block (AE's default).
+    /// Zlib, 16 scan lines per block.
     #[default]
     Zip,
-    /// Wavelet (good for grainy images).
+    /// Wavelet (good for grainy images; AE's default).
     Piz,
+    /// Lossy for 32-bit float (rounded to 24 bits), then zlib.
+    Pxr24,
+    /// Lossy, fixed rate, half-float channels in 4×4 blocks.
+    B44,
+    /// B44 with flat areas stored smaller.
+    B44a,
+    /// Lossy DCT, 32 scan lines per block.
+    Dwaa,
+    /// Lossy DCT, 256 scan lines per block.
+    Dwab,
 }
 
 /// TIFF compression.
@@ -136,7 +146,7 @@ pub enum VideoCodec {
     Animation,
     /// OpenEXR image sequence (half or float).
     Exr(ExrCompression),
-    /// TIFF image sequence (8 or 16 bit).
+    /// TIFF image sequence (8 or 16 bit, or 32-bit float).
     Tiff(TiffCompression),
 }
 
@@ -339,7 +349,8 @@ impl EncodeSettings {
             return bad(format!("{:?} cannot carry alpha", self.codec));
         }
         let depth_ok = match self.codec {
-            VideoCodec::Png | VideoCodec::Tiff(_) => matches!(self.bit_depth, 8 | 16),
+            VideoCodec::Png => matches!(self.bit_depth, 8 | 16),
+            VideoCodec::Tiff(_) => matches!(self.bit_depth, 8 | 16 | 32),
             VideoCodec::Animation => self.bit_depth == 8,
             VideoCodec::Exr(_) => matches!(self.bit_depth, 16 | 32),
             VideoCodec::Hevc => matches!(self.bit_depth, 8 | 10),
@@ -808,6 +819,7 @@ pub(crate) fn sequence_threads(requested: Option<usize>, frame_bytes: u64) -> us
 pub fn sequence_input_format(s: &EncodeSettings) -> (PixelFormat, AlphaMode) {
     let format = match (s.codec, s.bit_depth) {
         (VideoCodec::Png | VideoCodec::Tiff(_), 16) => PixelFormat::Rgba16,
+        (VideoCodec::Tiff(_), 32) => PixelFormat::Rgba32Float,
         (VideoCodec::Png | VideoCodec::Tiff(_), _) => PixelFormat::Rgba8,
         (VideoCodec::Exr(_), 16) => PixelFormat::Rgba16Float,
         _ => PixelFormat::Rgba32Float,
@@ -1088,9 +1100,12 @@ impl SequenceWriter {
         use tiff::tags::Tag;
         let s = &self.settings;
         let sixteen = s.bit_depth == 16;
+        let float = s.bit_depth == 32;
         let frame = convert_frame_cow(
             frame,
-            if sixteen {
+            if float {
+                PixelFormat::Rgba32Float
+            } else if sixteen {
                 PixelFormat::Rgba16
             } else {
                 PixelFormat::Rgba8
@@ -1115,7 +1130,25 @@ impl SequenceWriter {
         } else {
             2
         };
-        if sixteen {
+        if float {
+            let samples: std::borrow::Cow<'_, [f32]> = match bytemuck::try_cast_slice(&frame.data) {
+                Ok(slice) => std::borrow::Cow::Borrowed(slice),
+                Err(_) => std::borrow::Cow::Owned(bytemuck::pod_collect_to_vec(&frame.data)),
+            };
+            if s.has_alpha() {
+                let mut image = tiff
+                    .new_image::<colortype::RGBA32Float>(w, h)
+                    .map_err(err)?;
+                image
+                    .encoder()
+                    .write_tag(Tag::ExtraSamples, extra)
+                    .map_err(err)?;
+                image.write_data(&samples).map_err(err)?;
+            } else {
+                tiff.write_image::<colortype::RGB32Float>(w, h, &drop_alpha(&samples))
+                    .map_err(err)?;
+            }
+        } else if sixteen {
             // Native-endian samples; the encoder writes the matching byte order.
             let samples: std::borrow::Cow<'_, [u16]> = match bytemuck::try_cast_slice(&frame.data) {
                 Ok(slice) => std::borrow::Cow::Borrowed(slice),
@@ -1202,6 +1235,11 @@ impl SequenceWriter {
                 ExrCompression::Zips => exr::compression::Compression::ZIP1,
                 ExrCompression::Zip => exr::compression::Compression::ZIP16,
                 ExrCompression::Piz => exr::compression::Compression::PIZ,
+                ExrCompression::Pxr24 => exr::compression::Compression::PXR24,
+                ExrCompression::B44 => exr::compression::Compression::B44,
+                ExrCompression::B44a => exr::compression::Compression::B44A,
+                ExrCompression::Dwaa => exr::compression::Compression::DWAA(None),
+                ExrCompression::Dwab => exr::compression::Compression::DWAB(None),
             },
             blocks: Blocks::ScanLines,
             line_order: LineOrder::Increasing,
