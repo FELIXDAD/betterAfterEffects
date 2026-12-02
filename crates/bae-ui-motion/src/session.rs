@@ -430,6 +430,9 @@ pub struct Session {
     pub(crate) frame_render_time: Option<std::time::Duration>,
     /// Comp shown in the viewer and timeline.
     pub active_comp: Option<PrimPath>,
+    /// The comp active before it (AE's Switch Between Current and Last
+    /// Accessed Composition, Shift+Esc).
+    pub(crate) last_comp: Option<PrimPath>,
     /// Comps opened in the timeline (tabs), in opening order.
     pub open_comps: Vec<PrimPath>,
     /// The Composition Navigator's path: the active comp and the comps it was
@@ -999,6 +1002,7 @@ impl Session {
     /// Make `comp` the active comp (opening a timeline tab for it).
     pub fn open_comp(&mut self, comp: &PrimPath) {
         if self.active_comp.as_ref() != Some(comp) {
+            self.last_comp = self.active_comp.clone();
             self.mini_flow = None;
             self.selected_layers.clear();
             self.selected_keys.clear();

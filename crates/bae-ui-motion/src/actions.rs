@@ -358,6 +358,12 @@ pub mod ids {
     pub const TOGGLE_CASTS_SHADOWS: &str = "motion.layer.casts_shadows";
     /// Layer > Create > Create 3D Layer Instance.
     pub const LAYER_INSTANCE: &str = "motion.layer.create_3d_layer_instance";
+    /// Replace Selected Layers with Selected Project Item (Cmd/Ctrl+Alt+/).
+    pub const REPLACE_SOURCE: &str = "motion.file.replace_layer_with_footage";
+    /// Show Flowchart for Project (Cmd/Ctrl+F11).
+    pub const PROJECT_FLOWCHART: &str = "motion.file.project_flowchart";
+    /// Switch Between Current and Last Accessed Composition (Shift+Esc).
+    pub const LAST_COMP: &str = "motion.panel.activate_most_recent_viewer";
     /// Layer > Scene Edit Detection… (its dialog).
     pub const SCENE_EDIT: &str = crate::dialogs::scene_edit::ACTION;
     /// Layer ▸ Camera ▸ Create Cameras from 3D Model, Layer ▸ Light ▸ Create
@@ -882,6 +888,15 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::EXTRACT_CUBEMAP, "Extract Cubemap..."),
     (ids::SCENE_EDIT, "Scene Edit Detection..."),
     (ids::LAYER_INSTANCE, "Create 3D Layer Instance"),
+    (
+        ids::REPLACE_SOURCE,
+        "Replace Selected Layers with Selected Project Item",
+    ),
+    (ids::PROJECT_FLOWCHART, "Show Flowchart for Project"),
+    (
+        ids::LAST_COMP,
+        "Switch Between Current and Last Accessed Composition",
+    ),
     (ids::NEXT_VIEWER_ITEM, "Switch to Next Item in Viewer"),
     (
         ids::PREVIOUS_VIEWER_ITEM,
@@ -2141,6 +2156,27 @@ fn toggle_casts_shadows(cx: &mut PanelContext<'_>, session: &SharedSession) {
 
 /// Layer ▸ Create ▸ Create 3D Layer Instance: AE's script alerts, else an
 /// instance solid on top for each selected 3D layer.
+/// Replace Selected Layers with Selected Project Item (and AE's Alt-drag of
+/// project items onto a layer): the first comp, footage or solid of `items`
+/// becomes the source of the `layers` that have one.
+pub(crate) fn replace_layer_sources(
+    cx: &mut PanelContext<'_>,
+    layers: &[PrimPath],
+    items: &[PrimPath],
+) {
+    use bae_motion::replace_source::{kind_for_item, replaceable};
+    let layers = replaceable(cx.stage, layers);
+    let Some(source) = items.iter().find(|i| kind_for_item(cx.stage, i).is_some()) else {
+        return;
+    };
+    if !layers.is_empty() {
+        cx.invoke_with(
+            "layer.replace_source",
+            json!({ "layers": layers, "source": source }),
+        );
+    }
+}
+
 fn layer_instance(cx: &mut PanelContext<'_>, session: &SharedSession) {
     use bae_ui::tr;
     let (comp, selected) = {
@@ -2899,6 +2935,41 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::LAYER_INSTANCE => {
             layer_instance(cx, session);
+            return true;
+        }
+        ids::REPLACE_SOURCE => {
+            let (layers, items) = {
+                let s = session.lock();
+                (s.selected_layers.clone(), s.selected_items.clone())
+            };
+            replace_layer_sources(cx, &layers, &items);
+            return true;
+        }
+        ids::PROJECT_FLOWCHART => {
+            // The comp selected in the Project panel, else the active one.
+            let mut s = session.lock();
+            let comp = s
+                .selected_items
+                .iter()
+                .find(|i| query::comp_info(stage, i).is_some())
+                .cloned()
+                .or_else(|| s.active_comp.clone());
+            if comp.is_some() {
+                s.flowchart_root = comp;
+            }
+            drop(s);
+            cx.open_panel("flowchart");
+            return true;
+        }
+        ids::LAST_COMP => {
+            let mut s = session.lock();
+            if let Some(last) = s
+                .last_comp
+                .clone()
+                .filter(|c| query::comp_info(stage, c).is_some())
+            {
+                s.open_comp(&last);
+            }
             return true;
         }
         ids::NEXT_VIEWER_ITEM | ids::PREVIOUS_VIEWER_ITEM => {
@@ -5039,6 +5110,17 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Scene Edit Detection...", "场景编辑检测..."),
     // $$$/AE/Script/EffectInstance3D/…
     ("Create 3D Layer Instance", "创建 3D 图层实例"),
+    (
+        "Replace Selected Layers with Selected Project Item",
+        "将所选图层取代为所选项目项",
+    ),
+    ("Show Flowchart for Project", "显示项目的流程图"),
+    // The undo name of `layer.replace_source`.
+    ("Replace Layer Source", "替换图层源"),
+    (
+        "Switch Between Current and Last Accessed Composition",
+        "在当前和上次访问的合成之间切换",
+    ),
     ("Error: No composition selected.", "错误 - 未选择合成。"),
     // $$$/AE/KB/S/General/…Quality…
     (

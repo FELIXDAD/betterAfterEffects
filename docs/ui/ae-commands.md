@@ -943,7 +943,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 |---|---|---|---|---|---|---|---|
 | `CancelAllPreviews` | `motion.comp.cancel_all_previews` |  | Esc | Esc |  | B | ⋯ |
 | `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ |  | B | ✅ |
-| `OpenMRUContext` | `motion.panel.activate_most_recent_viewer` |  | Shift+Esc | Shift+Esc |  | B | ⏸ |
+| `OpenMRUContext` | `motion.panel.activate_most_recent_viewer` |  | Shift+Esc | Shift+Esc |  | B | ✅ |
 | `PreviewAudio` | `motion.comp.preview_audio` | `{"work_area":false}` | PadDecimal / PadComma / PadDelete | PadDecimal / PadComma / PadDelete / Control+. |  | B | ✅ |
 | `PreviewAudioWorkArea` | `motion.comp.preview_audio` | `{"work_area":true}` | Alt+PadDecimal / Alt+PadComma / Alt+PadDelete | Opt+PadDecimal / Opt+PadComma / Opt+PadDelete / Control+Opt+. |  | B | ✅ |
 | `PreviewNumpad0` | `motion.play` | `{"preview":"numpad0"}` | Pad0 / PadInsert | Pad0 / PadInsert / Control+0 |  | B | ✅ |
@@ -1126,7 +1126,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `AddItemToCompReplaceLayer` | `motion.file.replace_layer_with_footage` |  | Ctrl+Alt+/ | Cmd+Opt+/ |  | E | ☐ |
+| `AddItemToCompReplaceLayer` | `motion.file.replace_layer_with_footage` |  | Ctrl+Alt+/ | Cmd+Opt+/ |  | E | ✅ |
 | `BestQualityRecurse` | `motion.layer.quality` | `{"quality":"best","nested":true}` |  | Control+Cmd+U |  | B | ✅ |
 | `CloseAll` | `motion.window.close_all` |  | Ctrl+Alt+W | Cmd+Opt+W |  | B | ✅ |
 | `CloseWindow` | `window.close_same_kind` |  | Ctrl+Shift+W | Cmd+Shift+W |  | B | ✅ |
@@ -1144,7 +1144,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `SelectNextViewerContext` | `motion.panel.select_next_viewer` |  | Shift+. | Shift+. |  | B | ✅ |
 | `SelectPrevViewerContext` | `motion.panel.select_previous_viewer` |  | Shift+, | Shift+, |  | B | ✅ |
 | `ShowFrameFileName` | `motion.file.reveal_frame_source` |  | Ctrl+Alt+E | Cmd+Opt+E |  | E | ⏸ |
-| `ShowProjectTree` | `motion.file.project_flowchart` |  | Ctrl+F11 | Cmd+F11 |  | E | ⏸ |
+| `ShowProjectTree` | `motion.file.project_flowchart` |  | Ctrl+F11 | Cmd+F11 |  | E | ✅ |
 | `SwitchTo3DViewA` | `motion.view.switch_3d_view_shortcut` | `{"slot":"a"}` | F10 | F10 |  | A | ✅ |
 | `SwitchTo3DViewB` | `motion.view.switch_3d_view_shortcut` | `{"slot":"b"}` | F11 | F11 |  | A | ✅ |
 | `SwitchTo3DViewC` | `motion.view.switch_3d_view_shortcut` | `{"slot":"c"}` | F12 | F12 |  | A | ✅ |
@@ -1193,7 +1193,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `AddItemToCompReplaceLayer` | `motion.file.replace_layer_with_footage` |  | Ctrl+Alt+/ | Cmd+Opt+/ | project | E | ☐ |
+| `AddItemToCompReplaceLayer` | `motion.file.replace_layer_with_footage` |  | Ctrl+Alt+/ | Cmd+Opt+/ | project | E | ✅ |
 | `ClearWithoutWarning` | `motion.edit.clear_without_warning` |  | Ctrl+Backspace | Cmd+Backspace | project | E | ☐ |
 | `OpenItemWindow` | `motion.project.open_item` |  | PadEnter | PadEnter | project | E | ✅ |
 | `SelectNext` | `motion.panel.select_next` | `{"add":false}` | Down | Down | project | B | ✅ |

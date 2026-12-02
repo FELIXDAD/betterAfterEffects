@@ -1631,7 +1631,30 @@ impl TimelinePanel {
 
         // Project items dragged into the Timeline: the insertion line between
         // layers and, over the time graph, where in time they start (AE).
-        if let Some((item, pointer)) = project_drop
+        // With Alt/Option held over a layer with a source, the item replaces
+        // that layer's source instead (AE).
+        let replace = project_drop
+            .as_ref()
+            .filter(|_| ui.input(|i| i.modifiers.alt))
+            .and_then(|(item, pointer)| {
+                let (rect, layer) = layer_rows.iter().find(|(r, _)| r.contains(*pointer))?;
+                let layers =
+                    bae_motion::replace_source::replaceable(cx.stage, std::slice::from_ref(layer));
+                let items = item.layer_items(cx.stage, &info.path);
+                (!layers.is_empty() && !items.is_empty()).then_some((*rect, layers, items))
+            });
+        if let Some((rect, layers, items)) = replace {
+            crate::drag_feedback::accept(ui.ctx());
+            ui.painter().with_clip_rect(body).rect_stroke(
+                rect,
+                0.0,
+                Stroke::new(2.0, color::ACCENT),
+                egui::StrokeKind::Inside,
+            );
+            if ui.input(|i| i.pointer.primary_released()) {
+                crate::actions::replace_layer_sources(cx, &layers, &items);
+            }
+        } else if let Some((item, pointer)) = project_drop
             && !item.layer_items(cx.stage, &info.path).is_empty()
         {
             crate::drag_feedback::accept(ui.ctx());

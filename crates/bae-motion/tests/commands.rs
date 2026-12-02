@@ -2849,3 +2849,58 @@ fn scene_edits_mark_split_and_precompose() {
             .all(|l| query::layer_kind(&fx.stage, l).as_deref() == Some("pre_comp"))
     );
 }
+
+/// Replace Selected Layers with Selected Project Item (AE's Alt-drag onto a
+/// layer): the source and kind change, timing and transform stay; a layer
+/// named after its source follows the new one, a renamed one does not; a
+/// comp cannot go into itself.
+#[test]
+fn replace_layer_source() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let other = fx.comp();
+    let a = fx.layer(&comp, "solid", json!({}));
+    let b = fx.layer(&comp, "solid", json!({}));
+    fx.run(
+        "attr.set",
+        json!({"path": b, "attr": "name", "value": {"type": "string", "value": "Mine"}}),
+    );
+    fx.run(
+        "attr.set",
+        json!({"path": a, "attr": "transform:opacity", "value": {"type": "float", "value": 40.0}}),
+    );
+    fx.run("layer.trim", json!({"layers": [a], "in_point": SEC}));
+    let before = query::layer_timing(&fx.stage, &a);
+    let out = fx.run(
+        "layer.replace_source",
+        json!({"layers": [a, b], "source": other}),
+    );
+    assert_eq!(out["paths"].as_array().unwrap().len(), 2);
+    for l in [&a, &b] {
+        assert_eq!(
+            fx.value(l, "source").as_ref().and_then(Value::as_prim_ref),
+            Some(&other)
+        );
+        assert_eq!(query::layer_kind(&fx.stage, l).as_deref(), Some("pre_comp"));
+    }
+    assert_eq!(
+        query::display_name_of(&fx.stage, &a),
+        query::display_name_of(&fx.stage, &other)
+    );
+    assert_eq!(query::display_name_of(&fx.stage, &b), "Mine");
+    assert_eq!(query::layer_timing(&fx.stage, &a), before);
+    assert_eq!(
+        fx.value(&a, "transform:opacity").and_then(|v| v.as_f64()),
+        Some(40.0)
+    );
+    // The comp that holds the layer cannot be its source.
+    let err = fx
+        .try_run(
+            "layer.replace_source",
+            json!({"layers": [a], "source": comp}),
+        )
+        .unwrap_err();
+    assert!(err.contains("itself"), "{err}");
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(query::layer_kind(&fx.stage, &a).as_deref(), Some("solid"));
+}

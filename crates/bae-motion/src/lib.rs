@@ -110,6 +110,7 @@ pub mod project_settings;
 pub mod proxy;
 pub mod puppet;
 pub mod query;
+pub mod replace_source;
 mod roto;
 pub mod scene_edit;
 pub mod shape;
@@ -265,6 +266,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(LockMarkers),
         r.register(UpdateMarkersFromSource),
         r.register(scene_edit::ApplySceneEdits),
+        r.register(replace_source::ReplaceSource),
         r.register(AddShape),
         r.register(AddShapeItem),
         r.register(CreateMask),

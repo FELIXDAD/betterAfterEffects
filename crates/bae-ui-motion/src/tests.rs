@@ -5703,3 +5703,58 @@ fn paint_shortcuts_follow_the_paint_tools() {
         info.frame_rate.frame_to_time(3)
     );
 }
+
+/// Cmd/Ctrl+Alt+/ replaces the selected layers' source with the item selected
+/// in the Project panel; Cmd/Ctrl+F11 shows the selected comp's flowchart;
+/// Shift+Esc switches back to the comp active before.
+#[test]
+fn replace_source_project_flowchart_and_last_comp() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, solid, shape) = h.comp_with_layers();
+    let other = PrimPath::new(
+        h.run("comp.create", json!({"width": 320, "height": 240}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let run = |h: &mut Harness, id: &str| {
+        let mut requests = PanelRequests::default();
+        let pid = PanelId::new("project");
+        let mut cx = PanelContext::new(&pid, "", &h.stage, &h.author, &h.resources, &mut requests);
+        assert!(crate::actions::handle(
+            &Invocation::new(id),
+            &mut cx,
+            &h.session()
+        ));
+        let open = requests.open.clone();
+        h.apply(requests);
+        open
+    };
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_layers = vec![solid.clone(), shape.clone()];
+        s.selected_items = vec![other.clone()];
+    }
+    run(&mut h, ids::REPLACE_SOURCE);
+    let source = |h: &Harness, l: &PrimPath| {
+        h.stage
+            .prim(l)
+            .and_then(|v| v.value("source").and_then(Value::as_prim_ref).cloned())
+    };
+    assert_eq!(source(&h, &solid), Some(other.clone()));
+    assert_eq!(source(&h, &shape), None, "a shape layer has no source");
+    // The flowchart of the comp selected in the Project panel.
+    assert_eq!(
+        run(&mut h, ids::PROJECT_FLOWCHART),
+        vec![PanelId::new("flowchart")]
+    );
+    assert_eq!(h.session().lock().flowchart_root, Some(other.clone()));
+    // Shift+Esc: back and forth between the last two comps.
+    h.session().lock().open_comp(&other);
+    run(&mut h, ids::LAST_COMP);
+    assert_eq!(h.session().lock().active_comp, Some(comp.clone()));
+    run(&mut h, ids::LAST_COMP);
+    assert_eq!(h.session().lock().active_comp, Some(other));
+}
