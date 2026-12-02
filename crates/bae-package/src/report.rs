@@ -3,7 +3,7 @@
 //! Reports are plain data (JSON for agents and logs); the UI formats and
 //! localizes them.
 
-use bae_model::PrimPath;
+use bae_model::{PrimPath, Time};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +59,26 @@ pub struct AssetReport {
     pub files: u64,
     /// Bytes of those files.
     pub bytes: u64,
+    /// Packed as the part the project uses (video trimming).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim: Option<TrimReport>,
+}
+
+/// A trimmed movie or image sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TrimReport {
+    /// Footage time of the packed clip's first frame (the asset's
+    /// `file:trim_start`). In a scan of a movie: the start of the range that
+    /// would be kept, before widening to keyframes.
+    pub start: Time,
+    /// Footage time where the packed clip ends.
+    pub end: Time,
+    /// Compressed samples were copied (`true`) or re-encoded; `None` in a scan
+    /// of a movie (the trimmer decides when it writes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passthrough: Option<bool>,
+    /// Bytes of the untrimmed file(s).
+    pub source_bytes: u64,
 }
 
 /// A font in a report.
@@ -90,6 +110,12 @@ pub struct PackageStats {
     /// Size of the written `.baez`, or of everything written into the folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_bytes: Option<u64>,
+    /// Assets packed trimmed.
+    #[serde(default)]
+    pub trimmed: usize,
+    /// What `asset_bytes` would be without trimming.
+    #[serde(default)]
+    pub untrimmed_bytes: u64,
 }
 
 /// The result of scanning, packing or collecting a project.
@@ -149,8 +175,11 @@ pub enum WarningCode {
     FontsNotEmbedded,
     /// Other projects are referenced and not packed.
     ExternalProjects,
-    /// Clip trimming was requested but is not available yet; full files were packed.
+    /// Some movies cannot be trimmed here (no trimmer for the format or
+    /// platform); they were packed whole.
     TrimNotAvailable,
+    /// Trimming a movie failed; it was packed whole.
+    TrimFailed,
 }
 
 impl Warning {

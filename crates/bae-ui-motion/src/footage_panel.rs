@@ -145,7 +145,9 @@ impl Gpu {
                     psd_layer: bae_model::psd::LayerImage::from_asset(&view),
                     file,
                     size: (w > 0 && h > 0).then_some([w, h]),
-                    source_time: time,
+                    // A packaged trimmed clip starts later in the item's time.
+                    source_time: bae_model::AssetFile::from_prim(&view)
+                        .map_or(time, |f| f.file_time(time)),
                     alphabetical: view
                         .value("sequence:pattern")
                         .and_then(|v| v.as_str())

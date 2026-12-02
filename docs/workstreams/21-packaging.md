@@ -42,11 +42,13 @@
 - [x] 素材收集与引用解析（用到/没用到、嵌套合成递归、字体、跨工程引用；包内 → 相对 → 原始 → 路径映射 → 按名称+指纹搜索；批量重新链接）
 - [x] .baez 打包、直接打开（`open_project` + `PackageReader`，素材按字节范围在包内读取）、解包
 - [x] 收集文件到文件夹
-- [ ] 视频裁片（参数已在 `TrimOptions` 里预留；M2 做，接 08 的 `bae_media::trim`）
+- [x] 视频裁片（`TrimOptions`：用到的时间段 + 余量帧；影片走 08 的 `bae_media` 裁片器，macOS AVFoundation / Windows Media Foundation；图片序列只打包用到的帧；`file:trim_start` 重新链接）；「收集文件」对话框（AE 选项 + 整合并修剪）
 - [x] 报告与命令（`package.scan/pack/collect/unpack`、`asset.relink`、`asset.set_files`）
 - [ ] 字体打包（现在只记录字体名，`FontPolicy::Embed` 已预留）
 
 2026-11-20：第一阶段（M1，不裁片）实现完毕，见 `crates/bae-package/README.md`。
+
+2026-12-02：视频裁片和「收集文件」对话框完成（M2 第一项）。Windows 的 Media Foundation 裁片器只在 Mac 上交叉检查过，需要在 Windows 上实测（直拷 B 帧影片、重编码）。已知限制（原有，非本次引入）：音频混音（`bae-media` mix）直接读 `file:original`，不走 `AssetLocator`；在打包的机器上声音正确，换机器打开包时要等 mix 接上素材定位（届时同时用 `file_time` 换算裁片偏移）。
 
 受阻 / 对其他工作流的请求：
 

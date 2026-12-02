@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::compose::PrimView;
 use crate::op::Op;
 use crate::path::PrimPath;
+use crate::time::Time;
 use crate::value::Value;
 
 /// Attribute names on `Asset` prims.
@@ -28,6 +29,8 @@ pub mod attrs {
     pub const SIZE: &str = "file:size";
     pub const MTIME: &str = "file:mtime";
     pub const HASH: &str = "file:hash";
+    /// Packaged trimmed clip: time of the footage item at the file's first frame.
+    pub const TRIM_START: &str = "file:trim_start";
 }
 
 /// Incremented by Replace Footage, including a reload of the same path.
@@ -56,6 +59,13 @@ pub struct AssetFile {
     /// BLAKE3 of the content, hex (optional; expensive for large media).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hash: Option<String>,
+    /// The file is a trimmed copy of the footage (a packaged project with video
+    /// trimming, workstream 21): its first frame is this time of the footage
+    /// item. Readers decode the file at `item time - trim_start`
+    /// ([`AssetFile::file_time`]). `original` still names the untrimmed source
+    /// for provenance, so the resolver never falls back to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim_start: Option<Time>,
 }
 
 impl AssetFile {
@@ -80,6 +90,7 @@ impl AssetFile {
             } else {
                 None
             },
+            trim_start: None,
         })
     }
 
@@ -96,6 +107,7 @@ impl AssetFile {
             size: i(attrs::SIZE).unwrap_or(0).max(0) as u64,
             mtime_ms: i(attrs::MTIME),
             hash: s(attrs::HASH),
+            trim_start: prim.value(attrs::TRIM_START).and_then(Value::as_time),
         })
     }
 
@@ -112,7 +124,17 @@ impl AssetFile {
             set(attrs::SIZE, Some(Value::Int(self.size as i64))),
             set(attrs::MTIME, self.mtime_ms.map(Value::Int)),
             set(attrs::HASH, self.hash.clone().map(Value::String)),
+            set(attrs::TRIM_START, self.trim_start.map(Value::Time)),
         ]
+    }
+
+    /// The time in the file that shows footage item time `item_time`: the same
+    /// time, or earlier by [`trim_start`](Self::trim_start) for a trimmed copy.
+    pub fn file_time(&self, item_time: Time) -> Time {
+        match self.trim_start {
+            Some(start) => item_time - start,
+            None => item_time,
+        }
     }
 
     pub fn file_name(&self) -> &str {
@@ -197,11 +219,13 @@ impl AssetResolver {
                 return Resolution::Relative(p);
             }
         }
+        // A trimmed copy's `original` is the untrimmed source: its times differ,
+        // so only the copy itself (relative path, or its name and size) will do.
         let original = PathBuf::from(from_slash(&file.original));
-        if original.is_file() {
+        if file.trim_start.is_none() && original.is_file() {
             return Resolution::Original(original);
         }
-        for m in &self.mappings {
+        for m in self.mappings.iter().filter(|_| file.trim_start.is_none()) {
             if let Some(mapped) = m.apply(&file.original) {
                 let p = PathBuf::from(from_slash(&mapped));
                 if p.is_file() {

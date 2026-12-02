@@ -1,5 +1,8 @@
 use super::*;
-use crate::{EncodeSettings, MediaEncoders, MediaFormats, MediaGpu, OpenOptions, VideoCodec};
+use crate::trim::{TrimMode, TrimRequest, Trimmer, gop_start, next_gop_start};
+use crate::{
+    EncodeSettings, MediaEncoders, MediaFormats, MediaGpu, OpenOptions, Time, TimeRange, VideoCodec,
+};
 use std::time::Instant;
 
 fn hardware() -> bool {
@@ -169,6 +172,156 @@ fn encode_then_reopen_mp4() {
             );
         }
     }
+}
+
+fn media_foundation() -> bool {
+    match Platform::new() {
+        Ok(_) => true,
+        Err(MediaError::Unsupported(reason)) => {
+            eprintln!("SKIP: {reason}");
+            false
+        }
+        Err(e) => panic!("{e}"),
+    }
+}
+
+fn trim_request(source: &Path, output: &Path, rate: FrameRate, mode: TrimMode) -> TrimRequest {
+    TrimRequest {
+        source: source.to_owned(),
+        output: output.to_owned(),
+        range: TimeRange::new(rate.frame_to_time(13), rate.frame_to_time(27)),
+        handles: Time::from_flicks(0),
+        mode,
+        reencode_codec: None,
+    }
+}
+
+/// Output frame `i` of a trimmed clip shows source frame `first + i`.
+fn check_clip(path: &Path, first: i64, count: u64) {
+    let mut clip = Source::open_with_hardware(path, false).unwrap();
+    let video = clip.info.video.as_ref().unwrap();
+    assert_eq!(video.frame_count, Some(count), "{}", path.display());
+    for i in [0, 1, count as i64 / 2, count as i64 - 1] {
+        let frame = clip.decode_cpu(&FrameRequest::new(i)).unwrap();
+        assert_picture(&frame, first + i);
+    }
+}
+
+#[test]
+fn trim_encoded_movie_on_gops_or_exactly() {
+    if !media_foundation() || !encoder_available(VideoCodec::H264) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("src.mp4");
+    let rate = FrameRate::FPS_25;
+    let mut settings = EncodeSettings::new(&source, VideoCodec::H264, 320, 240, rate);
+    settings.keyframe_interval = Some(10);
+    let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
+    for index in 0..40 {
+        let top = (24 + index * 41 % 208) as u8;
+        let half = 320 * 120;
+        let mut data = [top, top, top, 255].repeat(half);
+        data.extend([255 - top, 255 - top, 255 - top, 255].repeat(half));
+        writer
+            .push_frame(&CpuFrame {
+                width: 320,
+                height: 240,
+                format: PixelFormat::Bgra8,
+                data,
+                alpha: AlphaMode::Opaque,
+                color: ColorInfo::srgb(),
+                pixel_aspect: PixelAspect::SQUARE,
+            })
+            .unwrap();
+    }
+    writer.finish().unwrap();
+    let original = std::fs::read(&source).unwrap();
+    let sync = Source::open_with_hardware(&source, false)
+        .unwrap()
+        .sync_frames()
+        .unwrap();
+    assert_eq!(sync[0], 0);
+    assert!(
+        sync.len() >= 4 && sync.windows(2).all(|w| w[1] > w[0] && w[1] - w[0] <= 10),
+        "{sync:?}"
+    );
+
+    let clip = dir.path().join("clip.mp4");
+    let result = MfTrimmer
+        .trim(&trim_request(&source, &clip, rate, TrimMode::Passthrough))
+        .unwrap();
+    let first = gop_start(&sync, 13).unwrap();
+    let end = next_gop_start(&sync, 26).unwrap_or(40);
+    assert!(result.passthrough);
+    assert_eq!(
+        (result.first_frame, result.frame_count),
+        (first, (end - first) as u64)
+    );
+    assert_eq!(
+        result.source_range,
+        TimeRange::new(rate.frame_to_time(first), rate.frame_to_time(end))
+    );
+    check_clip(&clip, first, (end - first) as u64);
+    let clip_sync = Source::open_with_hardware(&clip, false)
+        .unwrap()
+        .sync_frames()
+        .unwrap();
+    let expected: Vec<i64> = sync
+        .iter()
+        .filter(|&&k| k >= first && k < end)
+        .map(|k| k - first)
+        .collect();
+    assert_eq!(clip_sync, expected);
+
+    // Exact frames, into a new folder, over an existing file.
+    let exact = dir.path().join("exact/clip.mov");
+    std::fs::create_dir_all(exact.parent().unwrap()).unwrap();
+    std::fs::write(&exact, b"old").unwrap();
+    let result = MfTrimmer
+        .trim(&trim_request(&source, &exact, rate, TrimMode::Reencode))
+        .unwrap();
+    assert!(!result.passthrough);
+    assert_eq!((result.first_frame, result.frame_count), (13, 14));
+    check_clip(&exact, 13, 14);
+
+    // The source is never written, not even when named as the output.
+    assert!(
+        MfTrimmer
+            .trim(&trim_request(&source, &source, rate, TrimMode::Reencode))
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&source).unwrap(), original);
+}
+
+#[test]
+fn trim_b_frames_and_audio_by_passthrough() {
+    if !media_foundation() {
+        return;
+    }
+    // Two B-frames, GOP 12, AAC, picture starting 0.5 s into the movie.
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+    let original = std::fs::read(&fixture).unwrap();
+    let mut source = Source::open_with_hardware(&fixture, false).unwrap();
+    assert_eq!(source.sync_frames(), Some(vec![0, 12, 24, 36]));
+    let dir = tempfile::tempdir().unwrap();
+    let clip = dir.path().join("clip.mov");
+    let rate = FrameRate::FPS_29_97;
+    let result = MfTrimmer
+        .trim(&trim_request(
+            &fixture,
+            &clip,
+            rate,
+            TrimMode::PreferPassthrough,
+        ))
+        .unwrap();
+    assert!(result.passthrough);
+    assert_eq!((result.first_frame, result.frame_count), (12, 24));
+    check_clip(&clip, 12, 24);
+    let mut copy = Source::open_with_hardware(&clip, false).unwrap();
+    assert_eq!(copy.info.audio[0].codec, "aac");
+    assert_eq!(copy.sync_frames(), Some(vec![0, 12]));
+    assert_eq!(std::fs::read(&fixture).unwrap(), original);
 }
 
 #[test]

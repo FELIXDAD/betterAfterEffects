@@ -1,14 +1,17 @@
 //! Windows movie I/O through Media Foundation. The Source Reader optionally uses DXVA
 //! to decode video on D3D11 and otherwise uses the system's software decoder.
+//! [`MfTrimmer`] cuts clips out of movies for packaging.
 
 mod color;
 mod encode;
 mod platform;
 #[cfg(test)]
 mod tests;
+mod trim;
 
 pub use encode::{MfWriterFormat, encoder_available};
 use platform::{Platform, frame_index, timestamp};
+pub use trim::MfTrimmer;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -82,7 +85,7 @@ struct Source {
     rate: FrameRate,
     start: i64,
     next: Option<i64>,
-    _platform: Platform,
+    platform: Platform,
 }
 
 // SAFETY: the synchronous MF reader is free-threaded; MediaSource serializes reads.
@@ -226,7 +229,7 @@ impl Source {
                 rate,
                 start,
                 next: Some(0),
-                _platform: platform,
+                platform,
             })
         }
     }
@@ -329,6 +332,21 @@ fn audio_streams(reader: &IMFSourceReader, path: &Path) -> windows::core::Result
 impl MediaSource for Source {
     fn info(&self) -> &MediaInfo {
         &self.info
+    }
+
+    /// From the video track's sample table, mapped to frames like the
+    /// reader's timestamps.
+    fn sync_frames(&mut self) -> Option<Vec<i64>> {
+        let count = self.info.video.as_ref()?.frame_count? as i64;
+        let moov = crate::mp4::read_moov(&self.info.path)?;
+        let mut sync: Vec<i64> = crate::mp4::video_samples(&moov)?
+            .filter(|s| s.sync)
+            .map(|s| frame_index(s.presentation, self.rate))
+            .filter(|index| (0..count).contains(index))
+            .collect();
+        sync.sort_unstable();
+        sync.dedup();
+        Some(sync)
     }
 
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {

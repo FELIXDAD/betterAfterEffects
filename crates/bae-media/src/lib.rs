@@ -42,7 +42,8 @@
 //! Export: [`export`] (encoders, async GPU readback, render loop, render
 //! queue); PNG / TIFF / OpenEXR sequence encoders built in. Audio: [`audio`]
 //! (sample access, waveforms). Packaging: [`trim`] (time-range clips on GOP
-//! boundaries, keyframe lookup). Proxies are reserved
+//! boundaries, keyframe lookup; AVFoundation / Media Foundation passthrough or
+//! re-encode for movies). Proxies are reserved
 //! ([`FrameRequest::downscale`]).
 
 #[cfg(target_vendor = "apple")]
@@ -133,5 +134,7 @@ pub fn builtin_trimmers() -> Vec<Arc<dyn Trimmer>> {
     ))];
     #[cfg(target_vendor = "apple")]
     trimmers.push(Arc::new(apple::AvTrimmer));
+    #[cfg(windows)]
+    trimmers.push(Arc::new(media_foundation::MfTrimmer));
     trimmers
 }

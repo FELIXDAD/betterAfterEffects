@@ -1049,6 +1049,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             int("file:size", 0),
             int("file:mtime", 0),
             string("file:hash"),
+            time_none("file:trim_start").doc(
+                "Packaged trimmed clip: time of the item at the file's first frame (bae-package video trimming).",
+            ),
             int("width", 0),
             int("height", 0),
             rate("frame_rate", 30, 1),

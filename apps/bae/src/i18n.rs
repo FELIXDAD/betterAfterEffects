@@ -208,6 +208,7 @@ const ZH: &[(&str, &str)] = &[
     // bae pack
     ("packed", "已打包"),
     ("asset file(s)", "个素材文件"),
+    ("trimmed", "已裁片"),
     ("warning", "警告"),
     (
         "“{file}” already exists; use --overwrite to replace it.",

@@ -128,6 +128,18 @@ impl Platform {
         }
     }
 
+    /// A copy of `ty` with all of its attributes.
+    pub fn copy_type(&self, ty: &IMFMediaType) -> windows::core::Result<IMFMediaType> {
+        // SAFETY: valid out parameter; both media types are live.
+        unsafe {
+            let mut copy = None;
+            (self.media_type)(&mut copy).ok()?;
+            let copy = copy.unwrap();
+            ty.CopyAllItems(&copy)?;
+            Ok(copy)
+        }
+    }
+
     pub fn device_manager(&self) -> windows::core::Result<IMFDXGIDeviceManager> {
         // SAFETY: hardware device on the default adapter, retained by the DXGI manager.
         unsafe {

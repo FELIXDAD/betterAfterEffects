@@ -11,6 +11,12 @@
 //! of the project whose asset references point into the package
 //! (`file:relative = assets/…`, through the `asset.set_files` command); the
 //! original path, size, modification time and hash stay as provenance.
+//!
+//! With [`PackOptions::trim`], movies and image sequences are packed as the part
+//! the project uses (`crate::usage`): sequences keep only those frame files,
+//! movies are cut by a [`ClipTrimmer`]. A trimmed asset's reference gets the
+//! clip's fingerprint and `trim_start`, the footage time of its first frame, so
+//! layers show the same frames without any change to their timing.
 
 use std::collections::HashMap;
 use std::fs;
@@ -29,17 +35,23 @@ use crate::commands::SetAssetFiles;
 use crate::container::ASSETS_DIR;
 use crate::error::{PackageError, io_err};
 use crate::report::{
-    AssetReport, AssetStatus, FontReport, PackageReport, PackageStats, ReportKind, Warning,
-    WarningCode,
+    AssetReport, AssetStatus, FontReport, PackageReport, PackageStats, ReportKind, TrimReport,
+    Warning, WarningCode,
 };
 use crate::resolve::{AssetLocation, AssetLocator, FileSource, Relink, is_baez};
 use crate::sequence;
+use crate::trim::{ClipTrimRequest, ClipTrimmer, installed_clip_trimmer};
+use crate::usage::{Usage, asset_usage};
 
 /// Key of the packaging note in a packaged project's `project.json`.
 pub const MANIFEST_KEY: &str = "package";
 
+/// Progress while packing: files done, files in all, the file at hand
+/// (`assets/…`).
+pub type ProgressFn<'a> = &'a (dyn Fn(usize, usize, &str) + Sync);
+
 /// The project to pack.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct PackSource<'a> {
     pub stage: &'a Stage,
     /// Manifest to carry over (path mappings, unknown fields); `None`: a default one.
@@ -48,6 +60,23 @@ pub struct PackSource<'a> {
     /// paths resolve against it, embedded assets of a `.baez` are read from it.
     /// `None` for an unsaved project.
     pub location: Option<&'a Path>,
+    /// Cuts movies when [`PackOptions::trim`] is set; `None`: the installed one
+    /// ([`crate::install_clip_trimmer`]).
+    pub trimmer: Option<&'a dyn ClipTrimmer>,
+    /// Called as files are cut and copied.
+    pub progress: Option<ProgressFn<'a>>,
+    /// Set to stop: the output is removed and [`PackageError::Cancelled`]
+    /// returned.
+    pub cancel: Option<&'a std::sync::atomic::AtomicBool>,
+}
+
+impl std::fmt::Debug for PackSource<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PackSource")
+            .field("location", &self.location)
+            .field("trimmer", &self.trimmer)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a> PackSource<'a> {
@@ -56,6 +85,9 @@ impl<'a> PackSource<'a> {
             stage: &project.stage,
             manifest: Some(&project.manifest),
             location: project.location(),
+            trimmer: None,
+            progress: None,
+            cancel: None,
         }
     }
 
@@ -64,6 +96,41 @@ impl<'a> PackSource<'a> {
             stage,
             manifest: None,
             location,
+            trimmer: None,
+            progress: None,
+            cancel: None,
+        }
+    }
+
+    /// Cut movies with `trimmer` instead of the installed one.
+    #[must_use]
+    pub fn with_trimmer(mut self, trimmer: &'a dyn ClipTrimmer) -> Self {
+        self.trimmer = Some(trimmer);
+        self
+    }
+
+    /// Report progress to `progress` and stop when `cancel` is set.
+    #[must_use]
+    pub fn with_progress(
+        mut self,
+        progress: ProgressFn<'a>,
+        cancel: &'a std::sync::atomic::AtomicBool,
+    ) -> Self {
+        self.progress = Some(progress);
+        self.cancel = Some(cancel);
+        self
+    }
+
+    fn check(&self) -> Result<(), PackageError> {
+        match self.cancel {
+            Some(c) if c.load(std::sync::atomic::Ordering::Acquire) => Err(PackageError::Cancelled),
+            _ => Ok(()),
+        }
+    }
+
+    fn report(&self, done: usize, total: usize, file: &str) {
+        if let Some(progress) = self.progress {
+            progress(done, total, file);
         }
     }
 }
@@ -112,14 +179,18 @@ pub enum TrimMode {
     Reencode,
 }
 
-/// Video trimming: pack only the source ranges the timeline uses. Reserved —
-/// the parameters are fixed here, their defaults may still change; this version
-/// packs whole files and reports that trimming was not done.
+/// Video trimming: pack only the part of each movie and image sequence the
+/// project uses (Premiere's *Consolidate and Transcode* with handles). Footage
+/// the usage cannot be followed for (see `crate::usage`) is packed whole.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct TrimOptions {
-    /// Extra source time kept before and after each used range.
+    /// Extra source time kept before and after the used range.
     #[serde(default)]
     pub handles: Time,
+    /// Extra frames (of each footage item's own frame rate) kept before and
+    /// after the used range, on top of `handles` (Premiere's *Include Handles*).
+    #[serde(default)]
+    pub handle_frames: u32,
     #[serde(default)]
     pub mode: TrimMode,
     /// Codec when re-encoding (e.g. `prores_422_hq`); `None`: an intermediate
@@ -139,6 +210,15 @@ pub struct PackOptions {
     /// their outside reference.
     #[serde(default = "yes")]
     pub include_unused: bool,
+    /// Pack no asset files at all, only the project (AE *Collect Source Files:
+    /// None (Project Only)*); every reference keeps pointing outside.
+    #[serde(default)]
+    pub project_only: bool,
+    /// AE *Reduce Project*: the packaged project keeps only the comps in scope
+    /// (with `roots`: those and the comps they nest) and the footage they use;
+    /// folders stay. Unused assets are not packed.
+    #[serde(default)]
+    pub reduce: bool,
     /// Fail instead of packing without missing assets.
     #[serde(default)]
     pub fail_on_missing: bool,
@@ -150,7 +230,7 @@ pub struct PackOptions {
     pub path_mappings: Vec<bae_model::PathMapping>,
     #[serde(default)]
     pub fonts: FontPolicy,
-    /// Video trimming (reserved, see [`TrimOptions`]). `None`: whole files.
+    /// Video trimming (see [`TrimOptions`]). `None`: whole files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trim: Option<TrimOptions>,
 }
@@ -164,6 +244,8 @@ impl Default for PackOptions {
         PackOptions {
             roots: Vec::new(),
             include_unused: true,
+            project_only: false,
+            reduce: false,
             fail_on_missing: false,
             search_dirs: Vec::new(),
             path_mappings: Vec::new(),
@@ -180,6 +262,28 @@ struct PlannedFile {
     name: String,
     source: FileSource,
     size: u64,
+    /// Size before trimming.
+    untrimmed: u64,
+    /// A frame trimming left out.
+    skip: bool,
+    /// Already written at its place in the output folder (a clip cut there).
+    in_place: bool,
+}
+
+/// How an asset was (or, for a scan, would be) trimmed.
+#[derive(Clone, Copy, Debug)]
+struct ItemTrim {
+    start: Time,
+    end: Time,
+    /// `None`: planned only (a movie in a scan).
+    passthrough: Option<bool>,
+    source_bytes: u64,
+}
+
+impl ItemTrim {
+    fn done(&self) -> bool {
+        self.passthrough.is_some()
+    }
 }
 
 #[derive(Debug)]
@@ -189,6 +293,16 @@ struct PlanItem {
     location: AssetLocation,
     packaged_as: Option<String>,
     files: Vec<usize>,
+    trim: Option<ItemTrim>,
+}
+
+/// A movie to cut when the package is written.
+#[derive(Debug)]
+struct MovieTrim {
+    file: usize,
+    items: Vec<usize>,
+    start: Time,
+    end: Time,
 }
 
 #[derive(Debug)]
@@ -197,6 +311,8 @@ struct Plan {
     inventory: Inventory,
     items: Vec<PlanItem>,
     files: Vec<PlannedFile>,
+    names: Names,
+    movies: Vec<MovieTrim>,
     warnings: Vec<Warning>,
 }
 
@@ -227,12 +343,15 @@ impl Plan {
                 location: AssetLocation::Missing,
                 packaged_as: None,
                 files: Vec::new(),
+                trim: None,
             };
             let Some(file) = &entry.file else {
                 items.push(item);
                 continue;
             };
-            if !entry.is_used() && !options.include_unused {
+            if options.project_only
+                || (!entry.is_used() && (!options.include_unused || options.reduce))
+            {
                 item.status = AssetStatus::Excluded;
                 items.push(item);
                 continue;
@@ -259,10 +378,14 @@ impl Plan {
             };
             for (src, (name, fresh)) in sources.iter().zip(&placed) {
                 let index = if *fresh {
+                    let size = locator.size(src);
                     files.push(PlannedFile {
                         name: name.clone(),
                         source: src.clone(),
-                        size: locator.size(src),
+                        size,
+                        untrimmed: size,
+                        skip: false,
+                        in_place: false,
                     });
                     file_index.insert(name.clone(), files.len() - 1);
                     files.len() - 1
@@ -286,9 +409,14 @@ impl Plan {
             inventory,
             items,
             files,
+            names,
+            movies: Vec::new(),
             warnings: Vec::new(),
         };
         plan.warn(options);
+        if let Some(trim) = &options.trim {
+            plan.plan_trims(source.stage, trim);
+        }
         let missing: Vec<PrimPath> = plan
             .items
             .iter()
@@ -334,12 +462,296 @@ impl Plan {
                 ),
             ));
         }
-        if options.trim.is_some() {
+    }
+
+    /// Decide what to trim: image sequences lose their unused frames now, movies
+    /// are cut when the package is written ([`Plan::cut_movies`]).
+    fn plan_trims(&mut self, stage: &Stage, options: &TrimOptions) {
+        let usage = asset_usage(stage, &self.inventory.assets);
+        // Assets sharing files are trimmed together, to the hull of their uses.
+        let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+        for (i, item) in self.items.iter().enumerate() {
+            if item.status == AssetStatus::Packed
+                && matches!(item.entry.kind, AssetKind::Footage | AssetKind::Sequence)
+                && let Some(&first) = item.files.first()
+            {
+                groups.entry(first).or_default().push(i);
+            }
+        }
+        for (first, members) in groups {
+            let kind = self.items[members[0]].entry.kind;
+            let mut hull: Option<(Time, Time)> = None;
+            let mut whole = false;
+            for &m in &members {
+                let item = &self.items[m];
+                match usage.get(&item.entry.path) {
+                    Some(Usage::Range(a, b)) if item.entry.kind == kind => {
+                        hull = Some(hull.map_or((*a, *b), |(x, y)| (x.min(*a), y.max(*b))));
+                    }
+                    _ => whole = true,
+                }
+            }
+            let Some((start, end)) = hull.filter(|_| !whole) else {
+                continue;
+            };
+            let asset = stage.prim(&self.items[members[0]].entry.path);
+            let rate = asset
+                .as_ref()
+                .and_then(|v| match v.value("frame_rate") {
+                    Some(bae_model::Value::FrameRate(r)) if r.num > 0 && r.den > 0 => Some(*r),
+                    _ => None,
+                })
+                .unwrap_or(bae_model::FrameRate::FPS_30);
+            let handles = options.handles
+                + Time(
+                    rate.frame_duration()
+                        .0
+                        .saturating_mul(i64::from(options.handle_frames)),
+                );
+            let start = (start - handles).max(Time::ZERO);
+            let mut end = end + handles;
+            if let Some(duration) = asset
+                .as_ref()
+                .and_then(|v| v.value("duration").and_then(bae_model::Value::as_time))
+                .filter(|d| *d > Time::ZERO)
+            {
+                end = end.min(duration);
+            }
+            if start >= end {
+                continue;
+            }
+            match kind {
+                AssetKind::Sequence => self.trim_sequence(&members, rate, start, end),
+                _ => {
+                    let source_bytes = self.files[first].size;
+                    for &m in &members {
+                        self.items[m].trim = Some(ItemTrim {
+                            start,
+                            end,
+                            passthrough: None,
+                            source_bytes,
+                        });
+                    }
+                    self.movies.push(MovieTrim {
+                        file: first,
+                        items: members,
+                        start,
+                        end,
+                    });
+                }
+            }
+        }
+    }
+
+    /// Keep the frame files of `[start, end)` (frame `i` shows from `i / rate`,
+    /// counted from the first frame on disk, gaps included, as the decoder does).
+    fn trim_sequence(
+        &mut self,
+        members: &[usize],
+        rate: bae_model::FrameRate,
+        start: Time,
+        end: Time,
+    ) {
+        let item = &self.items[members[0]];
+        let alphabetical = item
+            .entry
+            .sequence
+            .as_ref()
+            .and_then(|s| s.pattern.as_deref())
+            .is_some_and(|p| p.starts_with("*."));
+        let files = item.files.clone();
+        let positions: Option<Vec<i64>> = if alphabetical {
+            Some((0..files.len() as i64).collect())
+        } else {
+            let numbers: Option<Vec<i64>> = files
+                .iter()
+                .map(|&f| sequence::parse(&self.files[f].source.file_name()).map(|n| n.number))
+                .collect();
+            numbers.map(|n| n.iter().map(|x| x - n[0]).collect())
+        };
+        let Some(positions) = positions else {
+            return;
+        };
+        let first = rate.time_to_frame(start);
+        let last = rate.time_to_frame(end - Time(1));
+        let keep: Vec<(usize, i64)> = files
+            .iter()
+            .zip(&positions)
+            .filter(|(_, p)| (first..=last).contains(*p))
+            .map(|(&f, &p)| (f, p))
+            .collect();
+        let (Some(&(head, p0)), Some(&(_, p1))) = (keep.first(), keep.last()) else {
+            return;
+        };
+        if keep.len() == files.len() {
+            return;
+        }
+        let source_bytes = files.iter().map(|&f| self.files[f].size).sum();
+        for &f in &files {
+            self.files[f].skip = !keep.iter().any(|(k, _)| *k == f);
+        }
+        let kept: Vec<usize> = keep.iter().map(|(f, _)| *f).collect();
+        let head_name = self.files[head].name.clone();
+        for &m in members {
+            let item = &mut self.items[m];
+            item.files = kept.clone();
+            item.packaged_as = Some(head_name.clone());
+            item.trim = Some(ItemTrim {
+                start: rate.frame_to_time(p0),
+                end: rate.frame_to_time(p1 + 1),
+                passthrough: Some(true),
+                source_bytes,
+            });
+        }
+    }
+
+    /// Cut the planned movies into `dir` (the output folder: `in_place`, or a
+    /// staging folder for a `.baez`), at their package names. A movie that
+    /// cannot be cut, or whose clip would not be smaller, is packed whole.
+    fn cut_movies(
+        &mut self,
+        source: &PackSource<'_>,
+        trimmer: Option<&dyn ClipTrimmer>,
+        options: &TrimOptions,
+        staging: &StagingDir,
+        dir: &Path,
+        in_place: bool,
+    ) -> Result<(), PackageError> {
+        let place = |name: &str| name.split('/').fold(dir.to_owned(), |p, s| p.join(s));
+        let movies = std::mem::take(&mut self.movies);
+        let total = movies.len();
+        let mut unsupported = Vec::new();
+        let mut failed = Vec::new();
+        for (done, job) in movies.into_iter().enumerate() {
+            source.check()?;
+            source.report(done, total, &self.files[job.file].name);
+            let name = |plan: &Plan| {
+                let e = &plan.items[job.items[0]].entry;
+                e.name.clone().unwrap_or_else(|| e.path.to_string())
+            };
+            let Some(trimmer) = trimmer else {
+                unsupported.push(name(self));
+                self.untrim(&job);
+                continue;
+            };
+            let from = match &self.files[job.file].source {
+                FileSource::Disk(p) => p.clone(),
+                FileSource::Packaged(entry) => {
+                    let pkg = self.locator.package().expect("packaged source");
+                    pkg.materialize(entry, staging.path()?)?
+                }
+            };
+            let output = place(&self.files[job.file].name);
+            if let Some(parent) = output.parent() {
+                fs::create_dir_all(parent).map_err(io_err(parent))?;
+            }
+            let result = trimmer.trim(&ClipTrimRequest {
+                source: &from,
+                output: &output,
+                start: job.start,
+                end: job.end,
+                options,
+            });
+            let clip = match result {
+                Ok(Some(clip)) => clip,
+                Ok(None) => {
+                    unsupported.push(name(self));
+                    self.untrim(&job);
+                    continue;
+                }
+                Err(message) => {
+                    let _ = fs::remove_file(&output);
+                    failed.push(format!("{}: {message}", name(self)));
+                    self.untrim(&job);
+                    continue;
+                }
+            };
+            let size = fs::metadata(&clip.output)
+                .map(|m| m.len())
+                .unwrap_or(u64::MAX);
+            if size >= self.files[job.file].size {
+                let _ = fs::remove_file(&clip.output);
+                self.untrim(&job);
+                continue;
+            }
+            let file = &mut self.files[job.file];
+            if clip.output.extension() != output.extension() {
+                let ext = clip
+                    .output
+                    .extension()
+                    .map(|e| format!(".{}", e.to_string_lossy()))
+                    .unwrap_or_default();
+                let stem = file
+                    .name
+                    .rsplit_once('.')
+                    .map_or(file.name.as_str(), |(s, _)| s)
+                    .to_owned();
+                let key = format!("trim:{}", file.name);
+                file.name = self.names.claim(&key, |n| {
+                    if n == 1 {
+                        format!("{stem}{ext}")
+                    } else {
+                        format!("{stem}_{n}{ext}")
+                    }
+                });
+                if in_place {
+                    let dest = place(&file.name);
+                    fs::rename(&clip.output, &dest).map_err(io_err(&dest))?;
+                    file.source = FileSource::Disk(dest);
+                } else {
+                    file.source = FileSource::Disk(clip.output.clone());
+                }
+            } else {
+                file.source = FileSource::Disk(clip.output.clone());
+            }
+            file.size = size;
+            file.in_place = in_place;
+            let entry_name = file.name.clone();
+            for &m in &job.items {
+                let item = &mut self.items[m];
+                item.packaged_as = Some(entry_name.clone());
+                item.trim = Some(ItemTrim {
+                    start: clip.start,
+                    end: clip.end,
+                    passthrough: Some(clip.passthrough),
+                    source_bytes: file.untrimmed,
+                });
+            }
+        }
+        if !unsupported.is_empty() {
             self.warnings.push(Warning::new(
                 WarningCode::TrimNotAvailable,
-                "clip trimming is not available yet; whole files were packed",
+                format!(
+                    "these movies could not be trimmed and were packed whole: {}",
+                    unsupported.join(", ")
+                ),
             ));
         }
+        if !failed.is_empty() {
+            self.warnings.push(Warning::new(
+                WarningCode::TrimFailed,
+                format!(
+                    "trimming failed, the whole files were packed: {}",
+                    failed.join("; ")
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn untrim(&mut self, job: &MovieTrim) {
+        for &m in &job.items {
+            self.items[m].trim = None;
+        }
+    }
+
+    fn trimmed_any(&self) -> bool {
+        self.items.iter().any(|i| i.trim.is_some_and(|t| t.done()))
+    }
+
+    /// The files written into the package.
+    fn packed_files(&self) -> impl Iterator<Item = &PlannedFile> {
+        self.files.iter().filter(|f| !f.skip)
     }
 
     /// The new references of packed assets.
@@ -349,12 +761,24 @@ impl Plan {
             .filter_map(|i| {
                 let relative = i.packaged_as.clone()?;
                 let file = i.entry.file.clone()?;
-                Some(Relink {
-                    path: i.entry.path.clone(),
-                    file: AssetFile {
+                let file = match i.trim.filter(ItemTrim::done) {
+                    // A new file: its own fingerprint, and where it starts.
+                    Some(trim) => AssetFile {
+                        relative: Some(relative),
+                        size: i.files.first().map_or(0, |&f| self.files[f].size),
+                        mtime_ms: None,
+                        hash: None,
+                        trim_start: Some(trim.start),
+                        ..file
+                    },
+                    None => AssetFile {
                         relative: Some(relative),
                         ..file
                     },
+                };
+                Some(Relink {
+                    path: i.entry.path.clone(),
+                    file,
                 })
             })
             .collect()
@@ -362,7 +786,7 @@ impl Plan {
 
     /// Files on disk that must not be overwritten by the output.
     fn disk_sources(&self) -> impl Iterator<Item = &Path> {
-        self.files.iter().filter_map(|f| match &f.source {
+        self.packed_files().filter_map(|f| match &f.source {
             FileSource::Disk(p) => Some(p.as_path()),
             FileSource::Packaged(_) => None,
         })
@@ -384,6 +808,12 @@ impl Plan {
                 packaged_as: i.packaged_as.clone(),
                 files: i.files.len() as u64,
                 bytes: i.files.iter().map(|&f| self.files[f].size).sum(),
+                trim: i.trim.map(|t| TrimReport {
+                    start: t.start,
+                    end: t.end,
+                    passthrough: t.passthrough,
+                    source_bytes: t.source_bytes,
+                }),
             })
             .collect();
         let count = |s: AssetStatus| assets.iter().filter(|a| a.status == s).count();
@@ -392,10 +822,16 @@ impl Plan {
             packed: count(AssetStatus::Packed),
             missing: count(AssetStatus::Missing),
             excluded: count(AssetStatus::Excluded),
-            files: self.files.len() as u64,
-            asset_bytes: self.files.iter().map(|f| f.size).sum(),
+            files: self.packed_files().count() as u64,
+            asset_bytes: self.packed_files().map(|f| f.size).sum(),
             project_bytes,
             output_bytes: None,
+            trimmed: self
+                .items
+                .iter()
+                .filter(|i| i.trim.is_some_and(|t| t.done()))
+                .count(),
+            untrimmed_bytes: self.files.iter().map(|f| f.untrimmed).sum(),
         };
         PackageReport {
             kind,
@@ -424,17 +860,43 @@ impl Plan {
         options: &PackOptions,
     ) -> Result<Project, PackageError> {
         let mut stage = copy_stage(source.stage)?;
+        let mut registry = CommandRegistry::with_builtins();
+        registry.register(SetAssetFiles)?;
+        let author = AuthorId::new("system:package").expect("valid author");
         let relinks = self.relinks();
         if !relinks.is_empty() {
-            let mut registry = CommandRegistry::new();
-            registry.register(SetAssetFiles)?;
-            let author = AuthorId::new("system:package").expect("valid author");
             registry.execute(
                 &mut stage,
                 &author,
                 SetAssetFiles::ID,
                 serde_json::json!({ "assets": relinks }),
             )?;
+        }
+        if options.reduce && !options.project_only {
+            let unused_assets = self
+                .inventory
+                .assets
+                .iter()
+                .filter(|a| !a.is_used())
+                .map(|a| a.path.clone());
+            let other_comps = source.stage.traverse().into_iter().filter(|p| {
+                !options.roots.is_empty()
+                    && !self.inventory.comps.contains(p)
+                    && stage
+                        .prim(p)
+                        .is_some_and(|v| v.is_a(&bae_model::PrimType::COMP))
+            });
+            let doomed: Vec<PrimPath> = unused_assets.chain(other_comps).collect();
+            for path in doomed {
+                if stage.has_prim(&path) {
+                    registry.execute(
+                        &mut stage,
+                        &author,
+                        "prim.delete",
+                        serde_json::json!({ "path": path }),
+                    )?;
+                }
+            }
         }
         let mut project = Project::from_stage(stage);
         if let Some(m) = source.manifest {
@@ -448,7 +910,7 @@ impl Plan {
                 .iter()
                 .map(|f| f.name.clone())
                 .collect(),
-            trimmed: false,
+            trimmed: self.trimmed_any(),
             external_projects: self.inventory.external_projects.clone(),
             roots: options.roots.clone(),
         };
@@ -635,7 +1097,7 @@ pub fn pack(
     options: &PackOptions,
     write: WriteOptions,
 ) -> Result<PackageReport, PackageError> {
-    let plan = Plan::build(source, options)?;
+    let mut plan = Plan::build(source, options)?;
     if output.is_dir() {
         return Err(PackageError::OutputExists(output.to_owned()));
     }
@@ -643,14 +1105,20 @@ pub fn pack(
         return Err(PackageError::OutputExists(output.to_owned()));
     }
     guard_output(output, source.location, plan.disk_sources())?;
+    // Clips and embedded assets of a source `.baez` are written next to the
+    // output first (the container writer reads files).
+    let staging = StagingDir::new(output)?;
+    if let Some(trim) = &options.trim {
+        let installed = installed_clip_trimmer();
+        let trimmer = source.trimmer.or(installed.as_deref());
+        let dir = staging.path()?.join("trimmed");
+        plan.cut_movies(source, trimmer, trim, &staging, &dir, false)?;
+    }
     let mut project = plan.packaged_project(source, options)?;
     let bytes = project_bytes(&project)?;
 
-    // Embedded assets of a source `.baez` are copied out next to the output
-    // first (the container writer reads files).
-    let staging = StagingDir::new(output)?;
     let mut assets = Vec::with_capacity(plan.files.len());
-    for f in &plan.files {
+    for f in plan.packed_files() {
         let source = match &f.source {
             FileSource::Disk(p) => p.clone(),
             FileSource::Packaged(entry) => {
@@ -663,6 +1131,8 @@ pub fn pack(
             source,
         });
     }
+    source.check()?;
+    source.report(assets.len(), assets.len(), "");
     project.write_baez(output, &assets)?;
     drop(staging);
 
@@ -678,14 +1148,23 @@ pub fn collect_files(
     out_dir: &Path,
     options: &PackOptions,
 ) -> Result<PackageReport, PackageError> {
-    let plan = Plan::build(source, options)?;
+    let mut plan = Plan::build(source, options)?;
     guard_output(out_dir, source.location, plan.disk_sources())?;
     let created = prepare_empty_dir(out_dir)?;
     let result = (|| {
+        if let Some(trim) = &options.trim {
+            let installed = installed_clip_trimmer();
+            let trimmer = source.trimmer.or(installed.as_deref());
+            let staging = StagingDir::new(out_dir)?;
+            plan.cut_movies(source, trimmer, trim, &staging, out_dir, true)?;
+        }
         let mut project = plan.packaged_project(source, options)?;
         let bytes = project_bytes(&project)?;
         project.save_as(out_dir)?;
-        for f in &plan.files {
+        let total = plan.packed_files().filter(|f| !f.in_place).count();
+        for (done, f) in plan.packed_files().filter(|f| !f.in_place).enumerate() {
+            source.check()?;
+            source.report(done, total, &f.name);
             let dest = f.name.split('/').fold(out_dir.to_owned(), |p, s| p.join(s));
             if let Some(parent) = dest.parent() {
                 fs::create_dir_all(parent).map_err(io_err(parent))?;
@@ -703,8 +1182,20 @@ pub fn collect_files(
         report.stats.output_bytes = Some(dir_size(out_dir));
         Ok(report)
     })();
-    if result.is_err() && created {
-        let _ = fs::remove_dir_all(out_dir);
+    if result.is_err() {
+        // It was empty: leave nothing behind.
+        if created {
+            let _ = fs::remove_dir_all(out_dir);
+        } else {
+            for entry in fs::read_dir(out_dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                let _ = if path.is_dir() {
+                    fs::remove_dir_all(&path)
+                } else {
+                    fs::remove_file(&path)
+                };
+            }
+        }
     }
     result
 }

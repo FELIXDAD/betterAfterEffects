@@ -716,7 +716,11 @@ impl AnimEvaluator {
             .and_then(|v| v.value("duration"))
             .and_then(Value::as_time)
             .unwrap_or(Time::MAX);
-        let timing = bae_anim::layer_timing(&view, comp_duration);
+        let mut timing = bae_anim::layer_timing(&view, comp_duration);
+        // A packaged trimmed clip: layer time `trim_start` is the file's start.
+        if let Some(start) = bae_model::AssetFile::from_prim(&asset).and_then(|f| f.trim_start) {
+            timing.start_time = timing.comp_time(start);
+        }
         let count = (duration * f64::from(RATE)).round().max(1.0) as usize;
         let samples = if let Some(preview) = &mut self.preview_audio {
             match preview.source(&asset, timing.layer_time(ec.time), &mut self.spectrum_plans) {
@@ -910,7 +914,11 @@ impl AnimEvaluator {
                         None => None,
                     },
                     size: (info.width > 0 && info.height > 0).then_some([info.width, info.height]),
-                    source_time: *time,
+                    // A packaged trimmed clip starts later in the item's time.
+                    source_time: stage
+                        .prim(asset)
+                        .and_then(|v| bae_model::AssetFile::from_prim(&v))
+                        .map_or(*time, |f| f.file_time(*time)),
                     alphabetical: stage.prim(asset).is_some_and(|view| {
                         view.value("sequence:pattern")
                             .and_then(|v| v.as_str())

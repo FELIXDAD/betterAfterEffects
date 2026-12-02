@@ -82,7 +82,7 @@ impl EncoderFormat for MfWriterFormat {
     }
 }
 
-struct Writer {
+pub(super) struct Writer {
     writer: IMFSinkWriter,
     stream: u32,
     audio_stream: Option<u32>,
@@ -100,7 +100,7 @@ fn pack(a: u32, b: u32) -> u64 {
 }
 
 impl Writer {
-    fn new(settings: &EncodeSettings) -> Result<Self, MediaError> {
+    pub(super) fn new(settings: &EncodeSettings) -> Result<Self, MediaError> {
         settings.validate()?;
         let subtype = subtype(settings.codec)
             .ok_or_else(|| MediaError::Unsupported(format!("{:?}", settings.codec)))?;

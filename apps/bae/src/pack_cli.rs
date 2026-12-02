@@ -7,7 +7,12 @@
 //! ```text
 //! bae pack Film.bae                  → Film.baez next to it
 //! bae pack Film.bae -o out.baez --overwrite --used-only --json
+//! bae pack Film.bae --trim --handles 30   → only the used part of each movie
 //! ```
+//!
+//! [`MediaClipTrimmer`] cuts movies for every packing path of the app (this
+//! command, File > Dependencies > Collect Files, the `package.*` commands of
+//! agents): workstream 08's platform trimmers, installed when the module builds.
 //!
 //! Errors name the file and say what is wrong, in the UI language
 //! (`file_error`), like `bae export-json` and `bae render`.
@@ -16,7 +21,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bae_app::{AppBuilder, AppModule};
-use bae_package::{PackOptions, PackSource, PackageError, WriteOptions};
+use bae_media::{MediaKind, ProResProfile, TrimMode, TrimRequest, VideoCodec};
+use bae_package::{
+    ClipTrimRequest, ClipTrimmer, PackOptions, PackSource, PackageError, TrimOptions, TrimmedClip,
+    WriteOptions,
+};
 use bae_platform::cli::{self, CliSubcommand};
 use clap::{Arg, ArgAction};
 
@@ -33,6 +42,7 @@ impl AppModule for PackCliModule {
     }
 
     fn build(&self, app: &mut AppBuilder) {
+        bae_package::install_clip_trimmer(std::sync::Arc::new(MediaClipTrimmer));
         let registry = app.registry::<CliSubcommand>();
         let pack = CliSubcommand::new("pack", "Pack a project and its assets into a .baez file")
             .with_args(|cmd| {
@@ -70,6 +80,26 @@ impl AppModule for PackCliModule {
                         .help("Fail instead of packing when asset files are missing"),
                 )
                 .arg(
+                    Arg::new("trim")
+                        .long("trim")
+                        .action(ArgAction::SetTrue)
+                        .help("Pack only the part of each movie and image sequence the project uses"),
+                )
+                .arg(
+                    Arg::new("handles")
+                        .long("handles")
+                        .value_name("FRAMES")
+                        .value_parser(clap::value_parser!(u32))
+                        .default_value("30")
+                        .help("With --trim: extra frames kept before and after the used part"),
+                )
+                .arg(
+                    Arg::new("reencode")
+                        .long("reencode")
+                        .action(ArgAction::SetTrue)
+                        .help("With --trim: re-encode exactly the used frames instead of copying whole keyframe groups"),
+                )
+                .arg(
                     Arg::new("json")
                         .long("json")
                         .action(ArgAction::SetTrue)
@@ -86,6 +116,15 @@ impl AppModule for PackCliModule {
                 let options = PackOptions {
                     include_unused: !m.get_flag("used-only"),
                     fail_on_missing: m.get_flag("fail-on-missing"),
+                    trim: m.get_flag("trim").then(|| TrimOptions {
+                        handle_frames: m.get_one::<u32>("handles").copied().unwrap_or(30),
+                        mode: if m.get_flag("reencode") {
+                            bae_package::TrimMode::Reencode
+                        } else {
+                            bae_package::TrimMode::PreferPassthrough
+                        },
+                        ..TrimOptions::default()
+                    }),
                     ..PackOptions::default()
                 };
                 let write = WriteOptions {
@@ -104,6 +143,15 @@ impl AppModule for PackCliModule {
                         tr("asset file(s)"),
                         s.output_bytes.unwrap_or(0) as f64 / (1024.0 * 1024.0)
                     );
+                    if s.trimmed > 0 {
+                        println!(
+                            "{}: {}, {:.1} → {:.1} MiB",
+                            tr("trimmed"),
+                            s.trimmed,
+                            s.untrimmed_bytes as f64 / (1024.0 * 1024.0),
+                            s.asset_bytes as f64 / (1024.0 * 1024.0)
+                        );
+                    }
                     for w in &report.warnings {
                         eprintln!("{}: {}", tr("warning"), w.message);
                     }
@@ -127,6 +175,78 @@ pub fn pack(
         .map_err(|error| anyhow::anyhow!(crate::file_error::describe_open(project, &error)))?;
     bae_package::pack(&PackSource::project(&opened.project), out, options, write)
         .map_err(|error| anyhow::anyhow!(describe_pack_error(out, error)))
+}
+
+/// Cuts movies for packaging with `bae_media`'s trimmers (AVFoundation on
+/// macOS, Media Foundation on Windows): whole keyframe groups copied, or the
+/// exact frames re-encoded (ProRes on macOS, in a QuickTime file).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct MediaClipTrimmer;
+
+impl ClipTrimmer for MediaClipTrimmer {
+    fn trim(&self, r: &ClipTrimRequest<'_>) -> Result<Option<TrimmedClip>, String> {
+        let formats = bae_media::MediaFormats::builtin();
+        let Ok(mut source) = formats.open(r.source, &bae_media::OpenOptions::default()) else {
+            return Ok(None);
+        };
+        let info = source.info().clone();
+        if info.kind != MediaKind::Movie || info.video.is_none() {
+            return Ok(None);
+        }
+        let trimmers = bae_media::builtin_trimmers();
+        let Some(trimmer) = trimmers.iter().find(|t| t.supports(&info)) else {
+            return Ok(None);
+        };
+        let codec = r.options.codec.as_deref().map(parse_codec).transpose()?;
+        let mut request = TrimRequest {
+            source: r.source.to_owned(),
+            output: r.output.to_owned(),
+            range: bae_media::TimeRange::new(r.start, r.end),
+            handles: bae_model::Time::ZERO,
+            mode: match r.options.mode {
+                bae_package::TrimMode::PreferPassthrough => TrimMode::PreferPassthrough,
+                bae_package::TrimMode::Passthrough => TrimMode::Passthrough,
+                bae_package::TrimMode::Reencode => TrimMode::Reencode,
+            },
+            reencode_codec: codec,
+        };
+        // ProRes and Animation only go into QuickTime files.
+        let sync = source.sync_frames();
+        drop(source);
+        let plan =
+            bae_media::plan_trim(&info, sync.as_deref(), &request).map_err(|e| e.to_string())?;
+        let quicktime_codec = match codec {
+            Some(c) => matches!(c, VideoCodec::ProRes(_) | VideoCodec::Animation),
+            None => cfg!(target_vendor = "apple"),
+        };
+        if !plan.passthrough && quicktime_codec {
+            request.output.set_extension("mov");
+        }
+        let result = trimmer.trim(&request).map_err(|e| e.to_string())?;
+        Ok(Some(TrimmedClip {
+            output: request.output,
+            start: result.source_range.start,
+            end: result.source_range.end,
+            passthrough: result.passthrough,
+        }))
+    }
+}
+
+/// `TrimOptions::codec` names: `h264`, `hevc`, `prores_proxy`, `prores_lt`,
+/// `prores_422`, `prores_422_hq`, `prores_4444`, `prores_4444_xq`, `animation`.
+fn parse_codec(name: &str) -> Result<VideoCodec, String> {
+    Ok(match name.to_ascii_lowercase().as_str() {
+        "h264" | "h.264" | "avc" => VideoCodec::H264,
+        "hevc" | "h265" | "h.265" => VideoCodec::Hevc,
+        "prores_proxy" => VideoCodec::ProRes(ProResProfile::Proxy),
+        "prores_lt" => VideoCodec::ProRes(ProResProfile::Lt),
+        "prores" | "prores_422" => VideoCodec::ProRes(ProResProfile::Standard),
+        "prores_422_hq" | "prores_hq" => VideoCodec::ProRes(ProResProfile::Hq),
+        "prores_4444" => VideoCodec::ProRes(ProResProfile::P4444),
+        "prores_4444_xq" => VideoCodec::ProRes(ProResProfile::P4444Xq),
+        "animation" => VideoCodec::Animation,
+        other => return Err(format!("unknown codec {other}")),
+    })
 }
 
 /// `Film.bae` → `Film.baez` next to it (`Film-packed.baez` when the input is
