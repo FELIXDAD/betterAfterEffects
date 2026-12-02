@@ -342,7 +342,7 @@ impl Command for Rename {
     type Params = RenameParams;
     type Output = ();
     const ID: &'static str = "essential.rename";
-    const TITLE: &'static str = "Rename";
+    const TITLE: &'static str = "Rename Essential Property";
     const DESCRIPTION: &'static str =
         "Rename a property or group of an Essential Graphics list, or change a comment's text.";
 
@@ -368,7 +368,7 @@ impl Command for Move {
     type Params = MoveParams;
     type Output = EntryOutput;
     const ID: &'static str = "essential.move";
-    const TITLE: &'static str = "Move";
+    const TITLE: &'static str = "Reorder Essential Properties";
     const DESCRIPTION: &'static str = "Reorder an Essential Graphics entry, or move a property or comment into or out of a group.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<EntryOutput, CommandError> {
@@ -405,7 +405,7 @@ impl Command for Remove {
     type Params = RemoveParams;
     type Output = ();
     const ID: &'static str = "essential.remove";
-    const TITLE: &'static str = "Remove from Essential Graphics";
+    const TITLE: &'static str = "Remove Essential Property";
     const DESCRIPTION: &'static str = "Remove entries from an Essential Graphics list; the pre-comp layers showing the comp lose their values for the removed properties.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {

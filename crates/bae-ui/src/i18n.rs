@@ -279,6 +279,12 @@ const ZH: &[(&str, &str)] = &[
     ("Replace", "替换"),
     ("Remove", "移除"),
     ("After Effects", "After Effects"),
+    // Essential Graphics command titles (AE 26's undo names)
+    ("Add Group", "添加组"),
+    ("Add Comment", "添加注释"),
+    ("Rename Essential Property", "重命名基本属性"),
+    ("Reorder Essential Properties", "将基本属性重新排序"),
+    ("Remove Essential Property", "移除基本属性"),
     // bae-model built-in command titles
     ("Create Prim", "创建节点"),
     ("Create Text Animator", "创建文字动画器"),
