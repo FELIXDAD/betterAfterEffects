@@ -867,7 +867,9 @@ fn value_control(
         ParamKind::Checkbox => {
             let on = value.and_then(Value::as_bool).unwrap_or(false);
             let mut now_on = on;
-            if widgets::checkbox(ui, &mut now_on, label).changed() {
+            // AE: the box 1 pt into the value column, the name 4 pt after it.
+            ui.add_space(1.0);
+            if widgets::checkbox_spaced(ui, &mut now_on, label, 4.0).changed() {
                 Edit::Commit(Value::Bool(now_on))
             } else {
                 Edit::None

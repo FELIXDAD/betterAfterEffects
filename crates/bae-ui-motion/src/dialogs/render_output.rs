@@ -193,15 +193,16 @@ impl RenderSettings {
                 ));
             });
             ui.add_enabled_ui(false, |ui| {
-                let _ = ui.radio(
+                let _ = bae_ui::widgets::radio(
+                    ui,
                     true,
-                    format!(
+                    &format!(
                         "{} ({:.2})",
                         tr("Use comp's frame rate"),
                         info.frame_rate.as_f64()
                     ),
                 );
-                let _ = ui.radio(false, tr("Use this frame rate:"));
+                let _ = bae_ui::widgets::radio(ui, false, tr("Use this frame rate:"));
             });
         });
         ui.add_space(4.0);

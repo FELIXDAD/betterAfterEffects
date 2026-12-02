@@ -318,9 +318,13 @@ impl Panel for Editor {
                     "master" => {
                         field(ui, "Frame Rate", &mut f.fps);
                         field(ui, "Duration", &mut f.duration);
-                        ui.checkbox(&mut f.two_node, tr("Use 2-node camera"));
-                        ui.checkbox(&mut f.null_control, tr("Use 3D Null camera control"));
-                        ui.checkbox(&mut f.center, tr("Center camera"));
+                        bae_ui::widgets::checkbox(ui, &mut f.two_node, tr("Use 2-node camera"));
+                        bae_ui::widgets::checkbox(
+                            ui,
+                            &mut f.null_control,
+                            tr("Use 3D Null camera control"),
+                        );
+                        bae_ui::widgets::checkbox(ui, &mut f.center, tr("Center camera"));
                     }
                     "output" => choices(ui, "Output Format", &mut f.format, FORMATS),
                     "cube" => {}

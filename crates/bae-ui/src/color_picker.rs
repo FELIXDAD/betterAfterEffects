@@ -472,7 +472,7 @@ fn numeric_fields(ui: &mut Ui, st: &mut PickerState, channel: &mut Channel) {
                 for ch in [Channel::ALL[row], Channel::ALL[row + 3]] {
                     ui.horizontal(|ui| {
                         let selected = *channel == ch;
-                        let r = ui.radio(selected, ch.letter()).labeled_toggle(
+                        let r = crate::widgets::radio(ui, selected, ch.letter()).labeled_toggle(
                             egui::WidgetType::RadioButton,
                             tr(ch.name()),
                             selected,

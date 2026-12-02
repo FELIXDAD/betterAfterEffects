@@ -229,12 +229,12 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                 }
                 "checkbox" => {
                     let mut value = node["value"] == true;
-                    if ui.checkbox(&mut value, text).changed() {
+                    if bae_ui::widgets::checkbox(ui, &mut value, text).changed() {
                         event(cx, "onClick", json!(value));
                     }
                 }
                 "radiobutton" => {
-                    if ui.radio(node["value"] == true, text).clicked() {
+                    if bae_ui::widgets::radio(ui, node["value"] == true, text).clicked() {
                         event(cx, "onClick", json!(true));
                     }
                 }

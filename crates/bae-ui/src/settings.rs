@@ -345,6 +345,9 @@ pub struct SettingsDialog {
     /// The UI language when the window opened and the Language value shown: a
     /// new choice switches the UI at once, Cancel switches it back.
     lang_at_open: Option<(crate::i18n::Lang, String)>,
+    /// Inside a line of several dropdowns: each fits its options instead of
+    /// the usual 220 pt, so the line stays inside its box.
+    fit_dropdowns: bool,
 }
 
 impl SettingsDialog {
@@ -631,12 +634,29 @@ impl SettingsDialog {
         match item {
             Item::P(p) => self.pref(ui, p),
             Item::Row(list) => {
+                let dropdowns = list
+                    .iter()
+                    .filter(|item| {
+                        matches!(
+                            item,
+                            Item::P(Pref {
+                                kind: Kind::Choice {
+                                    style: Style::Dropdown,
+                                    ..
+                                },
+                                ..
+                            })
+                        )
+                    })
+                    .count();
+                let outer = std::mem::replace(&mut self.fit_dropdowns, dropdowns > 1);
                 ui.horizontal(|ui| {
                     for item in *list {
                         self.item(ui, item);
                         ui.add_space(10.0);
                     }
                 });
+                self.fit_dropdowns = outer;
             }
             Item::Cols(cols) => {
                 ui.columns(cols.len(), |uis| {
@@ -955,7 +975,12 @@ impl SettingsDialog {
                         }
                         let names: Vec<&str> = options.iter().map(|o| tr(o.label)).collect();
                         let mut i = options.iter().position(|o| o.value == current).unwrap_or(0);
-                        let response = widgets::dropdown(ui, p.key, &mut i, &names, 220.0);
+                        let width = if self.fit_dropdowns {
+                            widgets::dropdown_fit_width(ui, &names)
+                        } else {
+                            220.0
+                        };
+                        let response = widgets::dropdown(ui, p.key, &mut i, &names, width);
                         if p.key == "audio.audio_latency_ms"
                             && let Some(ms) = self.audio_buffer_ms
                         {
@@ -972,7 +997,9 @@ impl SettingsDialog {
                         ui.vertical(|ui| {
                             field_label(ui, shown);
                             for o in options {
-                                if ui.radio(current == o.value, tr(o.label)).clicked() {
+                                if crate::widgets::radio(ui, current == o.value, tr(o.label))
+                                    .clicked()
+                                {
                                     self.set(p.key, o.value);
                                 }
                             }

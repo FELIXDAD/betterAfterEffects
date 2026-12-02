@@ -181,8 +181,8 @@ impl AutoTraceDialog {
         const LW: f32 = 120.0;
         dialog::group(ui, tr("Time Span"), |ui| {
             ui.horizontal(|ui| {
-                ui.radio_value(&mut self.work_area, false, tr("Current Frame"));
-                ui.radio_value(&mut self.work_area, true, tr("Work Area"));
+                bae_ui::widgets::radio_value(ui, &mut self.work_area, false, tr("Current Frame"));
+                bae_ui::widgets::radio_value(ui, &mut self.work_area, true, tr("Work Area"));
             });
             ui.add_enabled_ui(self.work_area, |ui| {
                 let wa = self.info.work_area;

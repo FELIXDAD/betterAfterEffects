@@ -582,8 +582,8 @@ pub(super) fn marker_body(ui: &mut Ui, d: &mut MarkerDialog, prefs: &bae_prefs::
         // Layer markers: Comment Marker / Segmentation Marker (AE 26).
         ui.horizontal(|ui| {
             let before = d.segment;
-            ui.radio_value(&mut d.segment, false, tr("Comment Marker"));
-            ui.radio_value(&mut d.segment, true, tr("Segment Marker"));
+            bae_ui::widgets::radio_value(ui, &mut d.segment, false, tr("Comment Marker"));
+            bae_ui::widgets::radio_value(ui, &mut d.segment, true, tr("Segment Marker"));
             if before != d.segment && d.label == crate::prefs::marker_label(prefs, before) {
                 d.label = crate::prefs::marker_label(prefs, d.segment);
             }

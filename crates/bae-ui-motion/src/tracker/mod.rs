@@ -472,7 +472,7 @@ impl Panel for TrackerPanel {
                         ("scale", "Scale"),
                     ] {
                         let mut on = flag(cx.stage, &track, key);
-                        if ui.checkbox(&mut on, tr(label)).changed() {
+                        if bae_ui::widgets::checkbox(ui, &mut on, tr(label)).changed() {
                             set(cx, &track, key, Value::Bool(on));
                         }
                     }
