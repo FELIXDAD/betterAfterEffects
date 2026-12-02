@@ -431,6 +431,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Y:", "Y:"),
     ("Z:", "Z:"),
     ("% of source", "源的 %"),
+    // AE 26: $$$/AE/Dialogs/Scale/Percent/Scale/ofsource, EGG/LStr/2006.
+    ("of source", "源"),
+    ("Constrain Proportions", "约束比例"),
     ("Depth", "深度"),
     ("Preserve:", "保留:"),
     ("Preserve", "保留"),
