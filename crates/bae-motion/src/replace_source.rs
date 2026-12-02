@@ -106,3 +106,60 @@ impl Command for ReplaceSource {
         Ok(LayersOutput { paths: changed })
     }
 }
+
+/// `item.import_replace_usage`: AE's Post-Render Action ▸ Import & Replace
+/// Usage (Composition ▸ Pre-render…): the rendered file becomes a footage
+/// item and every layer that used `comp` shows it instead, one undo step.
+pub struct ImportReplaceUsage;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ImportReplaceUsageParams {
+    /// The rendered file, as `item.import` takes it.
+    pub file: crate::import::ImportFile,
+    /// The comp that was rendered.
+    pub comp: PrimPath,
+}
+
+impl Command for ImportReplaceUsage {
+    type Params = ImportReplaceUsageParams;
+    type Output = crate::import::ImportOutput;
+    const ID: &'static str = "item.import_replace_usage";
+    const TITLE: &'static str = "Import & Replace Usage";
+    const DESCRIPTION: &'static str = "Post-Render Action Import & Replace Usage (Composition > Pre-render): import the rendered `file` and make every layer whose source is `comp` use the new footage item instead, in one step. Returns the new item.";
+
+    fn run(
+        &self,
+        tx: &mut Transaction<'_>,
+        p: Self::Params,
+    ) -> Result<crate::import::ImportOutput, CommandError> {
+        let users: Vec<PrimPath> = query::comps(tx.stage())
+            .iter()
+            .flat_map(|c| query::comp_layers(tx.stage(), c))
+            .filter(|l| source_of(tx.stage(), l).as_ref() == Some(&p.comp))
+            .filter(|l| !query::is_locked(tx.stage(), l))
+            .collect();
+        let imported = crate::import::ImportItems.run(
+            tx,
+            crate::import::ImportParams {
+                files: vec![p.file],
+                folder_label: None,
+                parent: None,
+                comp: None,
+                precompose: false,
+                create_comp: false,
+            },
+        )?;
+        if let Some(item) = imported.items.first()
+            && !users.is_empty()
+        {
+            ReplaceSource.run(
+                tx,
+                ReplaceSourceParams {
+                    layers: users,
+                    source: item.clone(),
+                },
+            )?;
+        }
+        Ok(imported)
+    }
+}
