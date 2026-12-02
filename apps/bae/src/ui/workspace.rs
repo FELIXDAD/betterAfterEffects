@@ -368,8 +368,8 @@ impl Workspace {
         }
     }
 
-    /// The alert showing, if any.
-    #[cfg(test)]
+    /// The alert showing, if any (the macOS acceptance tests).
+    #[cfg(all(test, target_os = "macos"))]
     pub fn current_alert(&self) -> Option<&bae_ui::dialog::Alert> {
         self.alerts.front().map(|a| &a.alert)
     }
