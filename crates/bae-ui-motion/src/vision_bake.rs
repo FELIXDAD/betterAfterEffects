@@ -343,7 +343,8 @@ pub(super) fn start(
                         .map_err(|e| e.to_string())?;
                         target.submit();
                     }
-                    let (width, height, format, data) = match readback.as_mut() {
+                    // 16-bit samples are big-endian in PNG.
+                    let (width, height, depth, data) = match readback.as_mut() {
                         Some(readback) => {
                             readback
                                 .submit(
@@ -358,15 +359,19 @@ pub(super) fn start(
                                 .wait_next()
                                 .ok_or("Frame readback failed")?
                                 .map_err(|e| e.to_string())?;
-                            let format = bae_media::PixelFormat::Rgba16Float;
-                            (read.width, read.height, format, read.data)
+                            let data = half_to_png16(&read.data);
+                            (read.width, read.height, png::BitDepth::Sixteen, data)
                         }
                         None => {
                             let pixels = renderer
                                 .read_rgba8(&frame, OutputAlpha::Straight)
                                 .map_err(|e| e.to_string())?;
-                            let format = bae_media::PixelFormat::Rgba8;
-                            (pixels.width, pixels.height, format, pixels.data)
+                            (
+                                pixels.width,
+                                pixels.height,
+                                png::BitDepth::Eight,
+                                pixels.data,
+                            )
                         }
                     };
                     if size
@@ -376,26 +381,14 @@ pub(super) fn start(
                         return Err(tr(BOUNDS_CHANGED).to_owned());
                     }
                     let file = dir.path().join(format!("frame_{:08}.png", n - first));
-                    let mut settings = bae_media::EncodeSettings::new(
-                        &file,
-                        bae_media::VideoCodec::Png,
-                        width,
-                        height,
-                        info.frame_rate,
-                    )
-                    .with_alpha(bae_media::AlphaMode::Straight);
-                    settings.bit_depth = if sixteen { 16 } else { 8 };
-                    let image = bae_media::CpuFrame {
-                        width,
-                        height,
-                        format,
-                        data,
-                        alpha: bae_media::AlphaMode::Straight,
-                        color: settings.color.clone(),
-                        pixel_aspect: settings.pixel_aspect,
-                    };
-                    bae_media::export::write_image_file(&settings, &file, &image)
-                        .map_err(|e| e.to_string())?;
+                    let stream =
+                        std::io::BufWriter::new(fs::File::create(file).map_err(|e| e.to_string())?);
+                    let mut enc = png::Encoder::new(stream, width, height);
+                    enc.set_color(png::ColorType::Rgba);
+                    enc.set_depth(depth);
+                    let mut writer = enc.write_header().map_err(|e| e.to_string())?;
+                    writer.write_image_data(&data).map_err(|e| e.to_string())?;
+                    writer.finish().map_err(|e| e.to_string())?;
                     tx.send(Update::Frame((n - first + 1) as u64))
                         .map_err(|e| e.to_string())?;
                     ui.request_repaint();
@@ -426,4 +419,17 @@ pub(super) fn start(
         })
         .map_err(|e| e.to_string())?;
     Ok(job)
+}
+
+/// Half-float RGBA samples (native endian) as 16-bit PNG samples: clamped to
+/// 0–1, big-endian. A plain loop: the generic per-pixel conversion took
+/// seconds per HD frame in debug builds.
+fn half_to_png16(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    for sample in data.as_chunks::<2>().0 {
+        let value = half::f16::from_ne_bytes(*sample).to_f32();
+        let v = (value.clamp(0., 1.) * 65535. + 0.5) as u16;
+        out.extend_from_slice(&v.to_be_bytes());
+    }
+    out
 }

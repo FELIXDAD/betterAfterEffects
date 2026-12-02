@@ -1051,6 +1051,8 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "flate2",
+ "half",
+ "png",
  "roxmltree",
  "serde",
  "serde_json",
