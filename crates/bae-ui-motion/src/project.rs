@@ -133,8 +133,20 @@ pub struct ProjectPanel {
     /// Where the New Composition button was drawn (tests drop items on it).
     #[cfg(test)]
     pub(crate) new_comp_button: Option<Rect>,
+    /// The last rows and what they were built from: the panel draws every
+    /// frame, and walking every item (a heavy project has hundreds) took a
+    /// tenth of the UI thread while scrubbing.
+    rows_cache: std::cell::RefCell<Option<RowsCache>>,
 }
 
+struct RowsCache {
+    revision: u64,
+    search: String,
+    collapsed: HashSet<PrimPath>,
+    rows: Vec<Row>,
+}
+
+#[derive(Clone)]
 struct Row {
     path: PrimPath,
     depth: usize,
@@ -283,9 +295,21 @@ impl ProjectPanel {
         base: Option<std::path::PathBuf>,
         effects: Option<&crate::effects::EffectRegistries>,
     ) -> Vec<Row> {
-        let mut out = Vec::new();
         let needle = self.search.trim().to_lowercase();
         let missing_footage = is_search(&needle, MISSING_FOOTAGE);
+        // The Find Missing searches look at files and effects: never cached.
+        let cacheable = !missing_footage
+            && !is_search(&needle, MISSING_EFFECTS)
+            && !is_search(&needle, MISSING_FONTS);
+        if cacheable
+            && let Some(c) = self.rows_cache.borrow().as_ref()
+            && c.revision == stage.revision()
+            && c.search == self.search
+            && c.collapsed == self.collapsed
+        {
+            return c.rows.clone();
+        }
+        let mut out = Vec::new();
         // Find Missing Effects / Fonts: the comps that use them.
         let missing_comps = if is_search(&needle, MISSING_EFFECTS) {
             Some(comps_missing_effects(stage, effects))
@@ -366,6 +390,14 @@ impl ProjectPanel {
             &matches,
             &mut out,
         );
+        if cacheable {
+            *self.rows_cache.borrow_mut() = Some(RowsCache {
+                revision: stage.revision(),
+                search: self.search.clone(),
+                collapsed: self.collapsed.clone(),
+                rows: out.clone(),
+            });
+        }
         out
     }
 

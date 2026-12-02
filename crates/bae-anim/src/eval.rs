@@ -2597,7 +2597,18 @@ impl Evaluator {
         if structural {
             self.comp_list = None;
         }
-        self.project = None;
+        // The project facts expressions read (settings, footage) change only
+        // with their own prims or the stage's structure. Rebuilding them walks
+        // every prim, which a layer edit (each nudge, each drag frame) need not.
+        let touches_project = |path: &PrimPath| {
+            self.project.as_ref().is_some_and(|p| {
+                p.path.as_ref().is_some_and(|pp| pp.is_prefix_of(path))
+                    || p.assets.iter().any(|(_, a, _)| a.is_prefix_of(path))
+            })
+        };
+        if structural || event.changes.iter().any(|c| touches_project(c.path())) {
+            self.project = None;
+        }
         if let Some(s) = &self.samples {
             s.clear();
         }
