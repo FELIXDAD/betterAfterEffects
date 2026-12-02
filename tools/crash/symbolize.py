@@ -103,6 +103,10 @@ def llvm_symbolizer():
         path = shutil.which(candidate)
         if path:
             return path
+    # `rustup component add llvm-tools` (demangles Rust's v0 names, atos does not).
+    rustup = Path.home() / ".rustup" / "toolchains"
+    for path in sorted(rustup.glob("*/lib/rustlib/*/bin/llvm-symbolizer*")):
+        return str(path)
     return None
 
 
