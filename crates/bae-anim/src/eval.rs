@@ -2090,16 +2090,26 @@ fn sample_generic(p: &CompiledPrim, cx: &Cx<'_, '_>) -> EvaluatedPrim {
 // Public entry points
 // ---------------------------------------------------------------------------
 
+/// A pre-comp compiled for one pre-comp layer ([`Evaluator::instance`]).
+#[derive(Debug)]
+struct Instance {
+    compiled: Arc<CompiledComp>,
+    /// The comp's dependencies, the layer and the comp's list.
+    deps: Vec<PrimPath>,
+    /// A time-remapped layer's keyed values: the layer time they were taken at.
+    held: Option<Time>,
+}
+
+/// Pre-comp nesting deeper than this is not evaluated (deeper nesting in practice
+/// means a reference loop through several comps).
+const MAX_NESTING: usize = 64;
+
 /// Evaluates comps and attributes, caching compiled comps between calls.
 ///
 /// Keep one per thread (or per render job) and call [`Evaluator::invalidate`] with
 /// every [`StageEvent`]; compiled comps that the event may affect are dropped and
 /// recompiled on next use. The free functions [`crate::evaluate_comp`] and
 /// [`crate::evaluate_attribute`] use a throwaway evaluator.
-/// Pre-comp nesting deeper than this is not evaluated (deeper nesting in practice
-/// means a reference loop through several comps).
-const MAX_NESTING: usize = 64;
-
 #[derive(Debug, Default)]
 pub struct Evaluator {
     comps: HashMap<PrimPath, Arc<CompiledComp>>,
@@ -2118,8 +2128,9 @@ pub struct Evaluator {
     overrides: Arc<[AttrOverride]>,
     /// Pre-comps compiled for one pre-comp layer that gives some of their
     /// essential properties other values (keyed by comp and layer), with
-    /// what they depend on (the comp's dependencies and the layer).
-    instances: HashMap<(PrimPath, PrimPath), (Arc<CompiledComp>, Vec<PrimPath>)>,
+    /// what they depend on (the comp's dependencies and the layer) and, for a
+    /// time-remapped layer with keyed values, the layer time they hold.
+    instances: HashMap<(PrimPath, PrimPath), Instance>,
 }
 
 impl Evaluator {
@@ -2163,8 +2174,8 @@ impl Evaluator {
     /// Moves the compiled comps `changes` touch to [`Self::stale`] (when they
     /// stay inside some of their layers) or drops them.
     fn mark_stale(&mut self, changes: &[bae_model::Change]) {
-        self.instances.retain(|_, (_, deps)| {
-            !deps
+        self.instances.retain(|_, i| {
+            !i.deps
                 .iter()
                 .any(|d| changes.iter().any(|ch| change_touches(ch, d)))
         });
@@ -2208,6 +2219,19 @@ impl Evaluator {
         self.evaluate_nested(stage, comp, time, &mut Vec::new(), None)
     }
 
+    /// [`Evaluator::evaluate_comp`] as the pre-comp layer `instance` (at its
+    /// layer time) shows it: with that layer's Essential Properties (the
+    /// renderer's motion-blur samples of a nested comp).
+    pub fn evaluate_comp_as(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+        instance: Option<(&PrimPath, Time)>,
+    ) -> Result<EvaluatedComp, EvalError> {
+        self.evaluate_nested(stage, comp, time, &mut Vec::new(), instance)
+    }
+
     /// Evaluate `comp` and, recursively, the pre-comps its layers show (each at its
     /// mapped time). `stack` holds the comps being evaluated, to cut cycles.
     /// `instance`: the pre-comp layer showing `comp`, whose Essential
@@ -2218,10 +2242,10 @@ impl Evaluator {
         comp: &PrimPath,
         time: Time,
         stack: &mut Vec<PrimPath>,
-        instance: Option<&PrimPath>,
+        instance: Option<(&PrimPath, Time)>,
     ) -> Result<EvaluatedComp, EvalError> {
         let compiled = match instance {
-            Some(layer) => self.instance(stage, comp, layer)?,
+            Some((layer, layer_time)) => self.instance(stage, comp, layer, layer_time)?,
             None => self.compiled(stage, comp)?,
         };
         let mut out = if compiled.has_expressions {
@@ -2231,13 +2255,13 @@ impl Evaluator {
         };
         stack.push(comp.clone());
         for layer in &mut out.layers {
-            let path = layer.path.clone();
+            let (path, layer_time) = (layer.path.clone(), layer.layer_time);
             if let LayerSource::Comp { comp, time, nested } = &mut layer.source
                 && !stack.contains(comp)
                 && stack.len() < MAX_NESTING
             {
                 *nested = self
-                    .evaluate_nested(stage, comp, *time, stack, Some(&path))
+                    .evaluate_nested(stage, comp, *time, stack, Some((&path, layer_time)))
                     .ok()
                     .map(Box::new);
             }
@@ -2247,23 +2271,33 @@ impl Evaluator {
     }
 
     /// `comp` as the pre-comp layer `layer` shows it: compiled again with the
-    /// layer's Essential Properties in place of the properties they publish
-    /// (their keys are in the layer's time, which is the pre-comp's time
-    /// without time remapping), or the shared compiled comp when the layer
-    /// overrides nothing.
+    /// layer's Essential Properties in place of the properties they publish,
+    /// or the shared compiled comp when the layer overrides nothing. Their
+    /// keys are in the layer's time, which is the pre-comp's time unless the
+    /// layer remaps time: then the values hold at `layer_time` (AE samples
+    /// them at the layer's time), compiled again when it changes.
     fn instance(
         &mut self,
         stage: &Stage,
         comp: &PrimPath,
         layer: &PrimPath,
+        layer_time: Time,
     ) -> Result<Arc<CompiledComp>, EvalError> {
         let key = (comp.clone(), layer.clone());
-        if let Some((c, _)) = self.instances.get(&key) {
-            return Ok(c.clone());
+        if let Some(i) = self.instances.get(&key)
+            && i.held.is_none_or(|t| t == layer_time)
+        {
+            return Ok(i.compiled.clone());
         }
         let view = stage.prim(layer);
+        let remapped = view
+            .as_ref()
+            .and_then(|v| v.value("time_remap_enabled"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let mut overrides: Vec<AttrOverride> = self.overrides.iter().cloned().collect();
         let mut any = false;
+        let mut held = None;
         for p in bae_model::essential::properties(stage, comp) {
             let attr = p.override_attr();
             // A value being dragged, else the layer's own.
@@ -2273,15 +2307,25 @@ impl Evaluator {
                 .find(|o| o.prim == *layer && o.attr == attr)
                 .map(|o| o.spec.clone())
                 .or_else(|| view.as_ref().and_then(|v| v.attr(&attr)).cloned());
-            if let Some(spec) = spec {
-                overrides.retain(|o| !(o.prim == p.target && o.attr == p.attr));
-                overrides.push(AttrOverride {
-                    prim: p.target,
-                    attr: p.attr,
-                    spec,
-                });
-                any = true;
+            let Some(mut spec) = spec else {
+                continue;
+            };
+            if remapped && spec.is_animated() {
+                // The value at the layer's time, whatever pre-comp time shows.
+                let kind = crate::schema::curve_kind(&p.attr, &spec);
+                if let Some(curve) = Curve::new(&spec.keyframes, kind) {
+                    spec.value = Some(curve.sample(layer_time));
+                    spec.keyframes.clear();
+                    held = Some(layer_time);
+                }
             }
+            overrides.retain(|o| !(o.prim == p.target && o.attr == p.attr));
+            overrides.push(AttrOverride {
+                prim: p.target,
+                attr: p.attr,
+                spec,
+            });
+            any = true;
         }
         if !any {
             return self.compiled(stage, comp);
@@ -2293,7 +2337,14 @@ impl Evaluator {
         if let Some(folder) = bae_model::essential::folder(comp) {
             deps.push(folder);
         }
-        self.instances.insert(key, (c.clone(), deps));
+        self.instances.insert(
+            key,
+            Instance {
+                compiled: c.clone(),
+                deps,
+                held,
+            },
+        );
         Ok(c)
     }
 

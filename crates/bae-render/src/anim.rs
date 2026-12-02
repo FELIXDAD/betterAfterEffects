@@ -295,15 +295,18 @@ impl AnimEvaluator {
         ec: &EvaluatedComp,
         depth: usize,
     ) -> Result<RenderComp, RenderError> {
-        self.convert_nested(stage, ec, depth, NestedSwitches::default())
+        self.convert_nested(stage, ec, depth, NestedSwitches::default(), None)
     }
 
+    /// `instance`: the pre-comp layer showing `ec` and its layer time (its
+    /// Essential Properties apply to the motion-blur samples too).
     fn convert_nested(
         &mut self,
         stage: &Stage,
         ec: &EvaluatedComp,
         depth: usize,
         inherited: NestedSwitches,
+        instance: Option<(&PrimPath, Time)>,
     ) -> Result<RenderComp, RenderError> {
         #[cfg(feature = "media")]
         if depth == 0
@@ -340,7 +343,7 @@ impl AnimEvaluator {
         let mut samples = match if inherited.motion_blur_off {
             None
         } else {
-            self.motion_samples(stage, ec)?
+            self.motion_samples(stage, ec, instance)?
         } {
             Some((mb, samples)) => {
                 rc.motion_blur = Some(Arc::new(mb));
@@ -387,6 +390,7 @@ impl AnimEvaluator {
         &mut self,
         stage: &Stage,
         ec: &EvaluatedComp,
+        instance: Option<(&PrimPath, Time)>,
     ) -> Result<Option<(CompMotionBlur, Vec<Vec<LayerSample>>)>, RenderError> {
         let blurred = |l: &EvaluatedLayer| {
             l.active
@@ -411,7 +415,7 @@ impl AnimEvaluator {
             // Transform-only sampling would be cheaper; 03 evaluates whole comps.
             let at = self
                 .inner
-                .evaluate_comp(stage, &ec.path, t)
+                .evaluate_comp_as(stage, &ec.path, t, instance)
                 .map_err(|e| RenderError::Other(format!("{}: {e}", ec.path)))?;
             if at.layers.len() != ec.layers.len() {
                 self.warn(format!(
@@ -775,7 +779,13 @@ impl AnimEvaluator {
                     } else {
                         NestedSwitches::default()
                     };
-                    let rc = self.convert_nested(stage, nested, depth + 1, switches)?;
+                    let rc = self.convert_nested(
+                        stage,
+                        nested,
+                        depth + 1,
+                        switches,
+                        Some((&l.path, l.layer_time)),
+                    )?;
                     Ok(LayerContent::Comp(Arc::new(rc)))
                 }
                 None => {

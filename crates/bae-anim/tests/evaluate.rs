@@ -702,3 +702,57 @@ fn essential_properties_change_one_instance_only() {
     };
     assert!((nested.as_ref().unwrap().layers[0].opacity - 0.55).abs() < 1e-9);
 }
+
+#[test]
+fn essential_keys_follow_layer_time_under_time_remap() {
+    let s = stage(|b| {
+        b.prim("/comps/inner", PrimType::COMP)
+            .set("/comps/inner", "duration", Value::Time(secs(10.0)))
+            .folder("/comps/inner/layers");
+        let inner = b.layer("/comps/inner", "card", "solid");
+        b.set(&inner, "transform:opacity", 80.0);
+        b.folder("/comps/inner/essential")
+            .prim(
+                "/comps/inner/essential/Property_1",
+                PrimType::ESSENTIAL_PROPERTY,
+            )
+            .set(
+                "/comps/inner/essential/Property_1",
+                "target",
+                Value::PrimRef(p(&inner)),
+            )
+            .set(
+                "/comps/inner/essential/Property_1",
+                "target_attr",
+                Value::String("transform:opacity".into()),
+            );
+        let l = b.layer("/comps/main", "a", "pre_comp");
+        // The pre-comp plays backwards from 4 s.
+        b.set(&l, "source", Value::PrimRef(p("/comps/inner")))
+            .set(&l, "time_remap_enabled", true)
+            .keys(
+                &l,
+                "time_remap",
+                vec![
+                    (0.0, Keyframe::linear(Value::Time(secs(4.0)))),
+                    (2.0, Keyframe::linear(Value::Time(secs(0.0)))),
+                ],
+            )
+            .keys(
+                &l,
+                "essential:Property_1",
+                vec![(0.0, Keyframe::linear(0.0)), (2.0, Keyframe::linear(40.0))],
+            );
+    });
+    // One evaluator across frames: the held value follows the layer time.
+    let mut ev = Evaluator::new();
+    for (t, want) in [(0.5, 0.1), (1.5, 0.3), (0.5, 0.1)] {
+        let ec = ev.evaluate_comp(&s, &p("/comps/main"), secs(t)).unwrap();
+        let LayerSource::Comp { nested, time, .. } = &ec.layers[0].source else {
+            panic!()
+        };
+        assert_eq!(*time, secs(4.0 - 2.0 * t));
+        let opacity = nested.as_ref().unwrap().layers[0].opacity;
+        assert!((opacity - want).abs() < 1e-9, "{t}: {opacity}");
+    }
+}
