@@ -370,6 +370,14 @@ pub mod ids {
     /// Feedback… (the project's issue tracker).
     pub const HELP_SHORTCUTS: &str = "motion.help.keyboard_shortcuts";
     pub const FEEDBACK: &str = "motion.help.provide_feedback";
+    /// Help ▸ docs pages on the project's GitHub (`docs/` under `dev`).
+    pub const IN_APP_TUTORIALS: &str = "motion.help.in_app_tutorials";
+    pub const ONLINE_TUTORIALS: &str = "motion.help.online_tutorials";
+    pub const SCRIPTING_HELP: &str = "motion.help.scripting_help";
+    pub const EXPRESSION_REFERENCE: &str = "motion.help.expression_reference";
+    pub const EFFECT_REFERENCE: &str = "motion.help.effect_reference";
+    pub const ANIMATION_PRESETS_HELP: &str = "motion.help.animation_presets";
+    pub const ONLINE_USER_FORUMS: &str = "motion.help.online_user_forums";
     /// Close Timeline Panels to the Left / Right (no default shortcut).
     pub const CLOSE_TIMELINES_LEFT: &str = "motion.timeline.close_timeline_panels_to_left";
     pub const CLOSE_TIMELINES_RIGHT: &str = "motion.timeline.close_timeline_panels_to_right";
@@ -905,6 +913,13 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::COLLECT_FILES, "Collect Files..."),
     (ids::HELP_SHORTCUTS, "Keyboard Shortcuts..."),
     (ids::FEEDBACK, "Provide Feedback..."),
+    (ids::IN_APP_TUTORIALS, "BAE In-App Tutorials..."),
+    (ids::ONLINE_TUTORIALS, "BAE Online Tutorials..."),
+    (ids::SCRIPTING_HELP, "Scripting Help..."),
+    (ids::EXPRESSION_REFERENCE, "Expression Reference..."),
+    (ids::EFFECT_REFERENCE, "Effect Reference..."),
+    (ids::ANIMATION_PRESETS_HELP, "Animation Presets..."),
+    (ids::ONLINE_USER_FORUMS, "Online User Forums..."),
     (
         ids::LAST_COMP,
         "Switch Between Current and Last Accessed Composition",
@@ -2179,6 +2194,25 @@ fn toggle_casts_shadows(cx: &mut PanelContext<'_>, session: &SharedSession) {
 /// Where Help ▸ Provide Feedback… goes: a new issue on the project's tracker.
 const FEEDBACK_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/issues/new";
 
+/// Help menu docs on GitHub (`blob/dev/docs/…`), same pattern as Provide Feedback…
+const DOCS_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/blob/dev/docs/";
+
+/// Help ▸ … items that open a `docs/` page in the system browser.
+const HELP_DOC_PAGES: &[(&str, &str)] = &[
+    (ids::IN_APP_TUTORIALS, "user/in-app-tutorials.md"),
+    (ids::ONLINE_TUTORIALS, "user/online-tutorials.md"),
+    (ids::SCRIPTING_HELP, "plugins/scripting.md"),
+    (ids::EXPRESSION_REFERENCE, "user/expression-reference.md"),
+    (ids::EFFECT_REFERENCE, "user/effect-reference.md"),
+    (ids::ANIMATION_PRESETS_HELP, "user/animation-presets.md"),
+    (ids::ONLINE_USER_FORUMS, "user/forums.md"),
+];
+
+fn open_docs_page(path: &str) {
+    let url = format!("{DOCS_URL}{path}");
+    bae_platform::open(std::path::Path::new(&url));
+}
+
 /// Replace Selected Layers with Selected Project Item (and AE's Alt-drag of
 /// project items onto a layer): the first comp, footage or solid of `items`
 /// becomes the source of the `layers` that have one.
@@ -2999,6 +3033,18 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::FEEDBACK => {
             bae_platform::open(std::path::Path::new(FEEDBACK_URL));
+            return true;
+        }
+        ids::IN_APP_TUTORIALS
+        | ids::ONLINE_TUTORIALS
+        | ids::SCRIPTING_HELP
+        | ids::EXPRESSION_REFERENCE
+        | ids::EFFECT_REFERENCE
+        | ids::ANIMATION_PRESETS_HELP
+        | ids::ONLINE_USER_FORUMS => {
+            if let Some((_, path)) = HELP_DOC_PAGES.iter().find(|(a, _)| *a == id) {
+                open_docs_page(path);
+            }
             return true;
         }
         ids::CLOSE_TIMELINES_LEFT | ids::CLOSE_TIMELINES_RIGHT => {
@@ -5278,6 +5324,13 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Show Flowchart for Project", "显示项目的流程图"),
     ("Keyboard Shortcuts...", "键盘快捷键..."),
     ("Provide Feedback...", "提供反馈..."),
+    ("BAE In-App Tutorials...", "BAE 应用内教程..."),
+    ("BAE Online Tutorials...", "BAE 在线教程..."),
+    ("Scripting Help...", "脚本帮助..."),
+    ("Expression Reference...", "表达式引用..."),
+    ("Effect Reference...", "效果参考..."),
+    ("Animation Presets...", "动画预设..."),
+    ("Online User Forums...", "联机用户论坛..."),
     // The undo name of `layer.replace_source`.
     ("Replace Layer Source", "替换图层源"),
     (

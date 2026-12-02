@@ -647,17 +647,17 @@
 |---|---|---|---|---|---|---|---|
 | About BAE...（仅 Windows） | 720897 | `app.about` |  |  |  | B | ✅ |
 | BAE Help... | 720899 | `help.docs` |  | F1 | F1 | B | ✅ |
-| BAE In-App Tutorials... | 720900 | `motion.help.in_app_tutorials` |  |  |  | B | ⏸ |
-| BAE Online Tutorials... | 720901 | `motion.help.online_tutorials` |  |  |  | B | ⏸ |
-| Scripting Help... | 720902 | `motion.help.scripting_help` |  |  |  | B | ⏸ |
-| Expression Reference... | 720903 | `motion.help.expression_reference` |  |  |  | B | ⏸ |
-| Effect Reference... | 720904 | `motion.help.effect_reference` |  |  |  | B | ⏸ |
-| Animation Presets... | 720905 | `motion.help.animation_presets` |  |  |  | B | ⏸ |
+| BAE In-App Tutorials... | 720900 | `motion.help.in_app_tutorials` |  |  |  | B | ✅ |
+| BAE Online Tutorials... | 720901 | `motion.help.online_tutorials` |  |  |  | B | ✅ |
+| Scripting Help... | 720902 | `motion.help.scripting_help` |  |  |  | B | ✅ |
+| Expression Reference... | 720903 | `motion.help.expression_reference` |  |  |  | B | ✅ |
+| Effect Reference... | 720904 | `motion.help.effect_reference` |  |  |  | B | ✅ |
+| Animation Presets... | 720905 | `motion.help.animation_presets` |  |  |  | B | ✅ |
 | Keyboard Shortcuts... | 720906 | `motion.help.keyboard_shortcuts` |  |  |  | B | ✅ |
 | System Compatibility Report... | 720908 | `motion.help.system_compatibility_report` |  |  |  | B | ✅ |
 | Enable Logging | 720909 | `motion.help.enable_logging` |  |  |  | B | ✅ |
 | Reveal Logging File | 720910 | `motion.help.reveal_logging_file` |  |  |  | B | ✅ |
-| Online User Forums... | 720912 | `motion.help.online_user_forums` |  |  |  | B | ⏸ |
+| Online User Forums... | 720912 | `motion.help.online_user_forums` |  |  |  | B | ✅ |
 | Provide Feedback... | 720913 | `motion.help.provide_feedback` |  |  |  | B | ✅ |
 
 ### macOS 应用菜单（BAE）
