@@ -296,7 +296,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("% of composition", "合成的 %"),
     ("in", "英寸"),
     ("mm", "毫米"),
-    ("{pct}% of comp", "合成的 {pct}%"),
+    ("{pct} % of comp", "合成的 {pct} %"),
     (
         "Lock Aspect Ratio to {w}:{h} ({ratio})",
         "将长宽比锁定为 {w}:{h} ({ratio})",
@@ -332,11 +332,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("New composition name:", "新合成名称:"),
     ("New composition name", "新合成名称"),
     (
-        "Leave all attributes in \"{comp}\"",
+        "Leave all attributes in '{comp}'",
         "保留“{comp}”中的所有属性",
     ),
     (
-        "Use this option to create a new intermediate composition with only \"{layer}\" in it. The new composition will become the source to the current layer.",
+        "Use this option to create a new intermediate composition with only '{layer}' in it. The new composition will become the source to the current layer.",
         "使用此选项来创建其中只有“{layer}”的新中间合成。新合成将成为当前图层的源。",
     ),
     (
@@ -374,10 +374,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Blur Level:", "模糊层次:"),
     ("Blur Level", "模糊层次"),
     ("Comp Size", "合成大小"),
-    (
-        "Create Camera Based on Current View",
-        "基于当前视图创建摄像机",
-    ),
+    ("Create Camera From Current View", "基于当前视图创建摄像机"),
     ("Film Size:", "胶片大小:"),
     ("Film Size", "胶片大小"),
     ("Focal Length:", "焦距:"),
@@ -423,6 +420,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Shadow Darkness", "阴影深度"),
     ("Shadow Diffusion:", "阴影扩散:"),
     ("Shadow Diffusion", "阴影扩散"),
+    // AE 26: $$$/AE/Dialogs/Light/note.
+    (
+        "Note: Shadows are only cast from layers with 'Cast Shadows' enabled to layers with 'Accepts Shadows' enabled.",
+        "注意: 阴影仅从启用了“投影”的图层投射到启用了“接受阴影”的图层。",
+    ),
     ("Light {hue}", "浅{hue}"),
     ("Orange", "橙色"),
     ("Yellow", "黄色"),

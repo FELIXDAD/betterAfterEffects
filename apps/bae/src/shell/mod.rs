@@ -453,6 +453,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         ui_passes: 0,
         accesskit_active: false,
         exit_code: ExitCode::SUCCESS,
+        restart: false,
         restart_safe: false,
         prefs_generation: prefs.generation(),
         prefs,
@@ -477,19 +478,26 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     }
     muda::MenuEvent::set_event_handler(None::<fn(muda::MenuEvent)>);
     let exit_code = shell.exit_code;
-    if shell.restart_safe {
+    if shell.restart || shell.restart_safe {
+        let safe = shell.restart_safe;
         let project = shell.document.location().map(std::path::Path::to_owned);
         drop(shell);
         drop(_instance);
         let launched = std::env::current_exe().and_then(|exe| {
-            std::process::Command::new(exe)
-                .arg("--safe-mode")
-                .args(project)
-                .spawn()
+            let mut command = std::process::Command::new(exe);
+            if safe {
+                command.arg("--safe-mode");
+            }
+            command.args(project).spawn()
         });
+        // The window is gone: the system's message box says why.
         if let Err(error) = launched {
             rfd::MessageDialog::new()
-                .set_title(tr("Start in Safe Mode..."))
+                .set_title(if safe {
+                    tr("Start in Safe Mode...")
+                } else {
+                    bae_platform::APP_NAME
+                })
                 .set_description(error.to_string())
                 .show();
             return ExitCode::FAILURE;
@@ -561,6 +569,8 @@ struct Shell {
     /// A screen reader / automation client is reading the accesskit tree.
     accesskit_active: bool,
     exit_code: ExitCode,
+    /// Start again after the window closes (Effect Manager's Restart).
+    restart: bool,
     restart_safe: bool,
     /// The MCP endpoint agents connect to (not for smoke tests).
     agents: Option<Arc<crate::agent_host::AgentService>>,
@@ -1365,8 +1375,8 @@ impl Shell {
     }
 
     /// Quit (menu, Cmd/Ctrl+Q, closing the window) unless the user keeps the
-    /// project open at the unsaved-changes question. `{"restart_safe": true}`:
-    /// then restart in Safe Mode.
+    /// project open at the unsaved-changes question. `{"restart": true}`: then
+    /// start again; `{"restart_safe": true}`: again in Safe Mode.
     fn quit(&mut self, event_loop: &ActiveEventLoop, inv: &Invocation) {
         if self.smoke.is_none() {
             let go = self.with_dialogs(inv, |shell, dialogs| {
@@ -1383,7 +1393,9 @@ impl Shell {
         }
         self.save_window_state();
         event_loop.exit();
-        if inv.params.get("restart_safe").and_then(|v| v.as_bool()) == Some(true) {
+        let flag = |key: &str| inv.params.get(key).and_then(|v| v.as_bool()) == Some(true);
+        self.restart = flag("restart") && event_loop.exiting();
+        if flag("restart_safe") {
             self.restart_safe = event_loop.exiting();
         }
     }

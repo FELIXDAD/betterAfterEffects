@@ -100,7 +100,7 @@ pub enum Dialog {
     },
     MissingFonts(String),
     /// View ▸ View Options (Cmd/Ctrl+Alt+U).
-    ViewOptions(Box<crate::viewer::view_options::LayerControls>),
+    ViewOptions(Box<(crate::viewer::view_options::LayerControls, bool)>),
     /// View ▸ Panel Background Color ▸ Select Custom Background Color…
     BackgroundColor([u8; 3]),
     /// View ▸ Resolution ▸ Custom…: pixel steps (horizontal, vertical);

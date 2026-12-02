@@ -248,6 +248,21 @@ pub(crate) fn value(
     label: &str,
     first: &mut bool,
 ) -> Response {
+    value_sized(ui, value, range, decimals, unit, label, first, 72.0)
+}
+
+/// [`value`] with a field `width` pt wide (short values: Auto-trace's).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn value_sized(
+    ui: &mut Ui,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    decimals: usize,
+    unit: &str,
+    label: &str,
+    first: &mut bool,
+    width: f32,
+) -> Response {
     let display = move |v: f64| trimmed(v, decimals);
     let parse = |t: &str| bae_ui::widgets::eval(t);
     let r = ui.add(
@@ -255,7 +270,7 @@ pub(crate) fn value(
             .range(range)
             .decimals(decimals)
             .text(&display, &parse)
-            .field_width(72.0)
+            .field_width(width)
             .label(label)
             .edit_now(std::mem::take(first)),
     );

@@ -34,10 +34,18 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Category", "类别"),
     ("Version", "版本"),
     ("Effect Manager", "效果管理器"),
+    // AE 26 zh_CN (`$$$/MediaCore/PluginManager/…`, `$$$/AE/PluginManager/…`).
+    ("Only Show Third-Party Effects", "仅显示第三方效果"),
+    ("Enable All", "全部启用"),
+    ("Disable All", "全部禁用"),
+    ("Last Crashed", "上一次崩溃"),
+    ("Support URL", "支持 URL"),
     (
-        "Changes take effect when BAE restarts.",
-        "更改将在重新启动 BAE 后生效。",
+        "You need to restart BAE for the changes to take effect.",
+        "您需要重新启动 BAE 才能使更改生效。",
     ),
+    ("Restart BAE", "重新启动 BAE"),
+    ("Restart Later", "稍后重启"),
     ("Built-in Effects", "内置效果"),
     // Effect commands (bae-motion `effect.*`).
     ("Apply Effect", "应用效果"),

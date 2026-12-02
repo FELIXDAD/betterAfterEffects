@@ -83,14 +83,16 @@ pub mod lens {
         v * dim / film
     }
 
-    /// F-stop of an aperture (px) at a focal length (mm).
-    pub fn f_stop(focal_mm: f64, aperture_px: f64, film: f64, dim: f64) -> f64 {
-        focal_mm / to_film(aperture_px, film, dim)
+    /// F-stop of an aperture (px) at a focal length (mm). AE measures the
+    /// aperture in millimeters at 72 pixels per inch, not on the film: its
+    /// default 25.31 px aperture is 8.93 mm, f/5.6 at 50 mm.
+    pub fn f_stop(focal_mm: f64, aperture_px: f64) -> f64 {
+        focal_mm / (aperture_px * 25.4 / 72.0)
     }
 
     /// Aperture (px) of an f-stop at a focal length (mm).
-    pub fn aperture(focal_mm: f64, f_stop: f64, film: f64, dim: f64) -> f64 {
-        from_film(focal_mm / f_stop, film, dim)
+    pub fn aperture(focal_mm: f64, f_stop: f64) -> f64 {
+        focal_mm / f_stop * 72.0 / 25.4
     }
 }
 
@@ -411,8 +413,10 @@ mod tests {
             ));
             assert!(close(focal(zoom, FILM_SIZE, w), mm, 1e-9));
         }
-        // F-stop and aperture are inverses.
-        let a = aperture(50.0, 2.8, FILM_SIZE, w);
-        assert!(close(f_stop(50.0, a, FILM_SIZE, w), 2.8, 1e-9));
+        // F-stop and aperture are inverses; AE: the default aperture is f/5.6
+        // at 50 mm.
+        let a = aperture(50.0, 2.8);
+        assert!(close(f_stop(50.0, a), 2.8, 1e-9));
+        assert!(close(f_stop(50.0, DEFAULT_APERTURE), 5.6, 0.01));
     }
 }
