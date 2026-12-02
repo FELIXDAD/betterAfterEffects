@@ -75,6 +75,8 @@ skrifa.workspace = true
 tempfile.workspace = true
 # Acceptance tests drive the real workbench through accesskit (labels, not coordinates).
 egui_kittest.workspace = true
+# The responsiveness benchmark reads the UI thread's CPU time (already linked).
+libc.workspace = true
 
 [lints]
 workspace = true

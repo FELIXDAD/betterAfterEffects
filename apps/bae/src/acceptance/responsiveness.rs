@@ -137,10 +137,23 @@ fn heavy_project(h: &mut Ui) {
     assert!(failed.is_empty(), "{failed:?}");
 }
 
-/// Frame times of one interaction.
+/// Frame times of one interaction: wall time, and the UI thread's CPU time,
+/// which other processes' load hardly changes (compare runs with that).
 struct Times {
     name: &'static str,
     frames: Vec<Duration>,
+    cpu: Vec<Duration>,
+}
+
+/// CPU time this thread has used.
+fn thread_cpu() -> Duration {
+    let mut t = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `t` is a valid out-pointer for the call.
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
+    Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
 }
 
 impl Times {
@@ -148,28 +161,37 @@ impl Times {
         Times {
             name,
             frames: Vec::new(),
+            cpu: Vec::new(),
         }
     }
 
     /// One frame with `events` as its input.
     fn frame(&mut self, h: &mut Ui, events: impl IntoIterator<Item = Event>) {
         h.input_mut().events.extend(events);
-        let t = Instant::now();
+        let (t, c) = (Instant::now(), thread_cpu());
         frame(h);
         self.frames.push(t.elapsed());
+        self.cpu.push(thread_cpu() - c);
     }
 
     fn report(&self) -> String {
-        let mut ms: Vec<f64> = self.frames.iter().map(|d| d.as_secs_f64() * 1e3).collect();
-        ms.sort_by(f64::total_cmp);
-        let at = |q: f64| ms[((ms.len() - 1) as f64 * q).round() as usize];
+        let sorted = |d: &[Duration]| {
+            let mut ms: Vec<f64> = d.iter().map(|d| d.as_secs_f64() * 1e3).collect();
+            ms.sort_by(f64::total_cmp);
+            ms
+        };
+        let (ms, cpu) = (sorted(&self.frames), sorted(&self.cpu));
+        let at = |v: &[f64], q: f64| v[((v.len() - 1) as f64 * q).round() as usize];
         format!(
-            "{:<10} {:>4} frames  p50 {:>7.2} ms  p99 {:>7.2} ms  max {:>7.2} ms",
+            "{:<10} {:>4} frames  p50 {:>7.2} ms  p99 {:>7.2} ms  max {:>7.2} ms  | CPU p50 {:>6.2}  p99 {:>6.2}  max {:>6.2}",
             self.name,
             ms.len(),
-            at(0.5),
-            at(0.99),
-            ms[ms.len() - 1]
+            at(&ms, 0.5),
+            at(&ms, 0.99),
+            ms[ms.len() - 1],
+            at(&cpu, 0.5),
+            at(&cpu, 0.99),
+            cpu[cpu.len() - 1]
         )
     }
 }
@@ -356,6 +378,68 @@ fn ui_frame_times_on_a_heavy_project() {
         undo.frame(&mut h, []);
     }
     report.push(undo.report());
+    pause(&mut h);
+
+    // Drag a property value: the first layer's Opacity (T) in the timeline.
+    let first = h.state().layers()[0].clone();
+    h.state().session().lock().selected_layers = vec![first];
+    settle(&mut h);
+    key(&mut h, Modifiers::NONE, Key::T);
+    settle(&mut h);
+    let label = find_texts(&h, |t| t == "Opacity")
+        .into_iter()
+        .next()
+        .expect("Opacity row");
+    let value = find_texts(&h, |t| t.ends_with('%'))
+        .into_iter()
+        .filter(|r| (r.center().y - label.center().y).abs() < 4.0 && r.left() > label.right())
+        .min_by(|a, b| a.left().total_cmp(&b.left()))
+        .expect("Opacity value");
+    let mut value_drag = Times::new("value drag");
+    let from = value.center();
+    value_drag.frame(&mut h, [Event::PointerMoved(from)]);
+    value_drag.frame(&mut h, [button(from, true, PointerButton::Primary)]);
+    for i in 1..=90 {
+        let d = egui::vec2(-((i % 45) as f32) * 2.0, 0.0);
+        value_drag.frame(&mut h, [Event::PointerMoved(from + d)]);
+    }
+    value_drag.frame(&mut h, [button(from, false, PointerButton::Primary)]);
+    report.push(value_drag.report());
+    pause(&mut h);
+
+    // Switch between the heavy comp and a small one (their timeline tabs).
+    let heavy = h.state().active_comp().expect("comp");
+    new_comp(&mut h);
+    let small = h.state().active_comp().expect("second comp");
+    let mut switch = Times::new("switch");
+    for i in 0..20 {
+        let to = if i % 2 == 0 { &heavy } else { &small };
+        h.state().session().lock().open_comp(to);
+        for _ in 0..3 {
+            switch.frame(&mut h, []);
+        }
+    }
+    h.state().session().lock().open_comp(&heavy);
+    settle(&mut h);
+    report.push(switch.report());
+
+    // Open and close a panel.
+    let mut panels = Times::new("panels");
+    for _ in 0..10 {
+        h.state_mut().invoke(Invocation::with_params(
+            "window.panel",
+            json!({"id": "brushes"}),
+        ));
+        for _ in 0..3 {
+            panels.frame(&mut h, []);
+        }
+        h.state_mut().invoke(Invocation::new("window.close_panel"));
+        for _ in 0..3 {
+            panels.frame(&mut h, []);
+        }
+    }
+    report.push(panels.report());
+    pause(&mut h);
 
     // Every layer selected with its effects revealed (E), then scroll.
     key(&mut h, Modifiers::COMMAND, Key::A);
