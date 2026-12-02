@@ -138,8 +138,21 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
             }
         };
         if scene.as_ref().is_none_or(|(s, _)| s.key != job.scene.key) {
-            let Ok(stage) = job.scene.snapshot.restore_with(&mut replicas) else {
-                continue;
+            // An edit since: import its operations into the project already
+            // restored (milliseconds), rather than restoring it again
+            // (seconds on a large one).
+            let updated = scene.as_mut().and_then(|(old, stage)| {
+                let stage = Arc::get_mut(stage)?;
+                job.scene.snapshot.update(&old.snapshot, stage).ok()?
+            });
+            let stage = match (updated, scene.take()) {
+                (Some(_), Some((_, stage))) => stage,
+                _ => {
+                    let Ok(stage) = job.scene.snapshot.restore_with(&mut replicas) else {
+                        continue;
+                    };
+                    Arc::new(stage)
+                }
             };
             if let Some(sources) = &job.scene.sources {
                 for entry in sources.0.snapshot().iter() {
@@ -154,7 +167,7 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
             }
             engine.anim.clear_compiled();
             engine.anim.set_nested_switches(job.scene.nested_switches);
-            scene = Some((job.scene.clone(), Arc::new(stage)));
+            scene = Some((job.scene.clone(), stage));
         }
         let stage = scene.as_ref().unwrap().1.clone();
         engine.anim.set_overrides(job.overrides);

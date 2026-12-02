@@ -114,6 +114,72 @@ impl PreviewSnapshot {
                 .all(|(a, b)| a.0 == b.0 && a.1.same_version(&b.1))
     }
 
+    /// Brings `stage`, restored from `base`, to this snapshot's version by
+    /// importing only the operations in between: on a large project a
+    /// restore takes seconds, an edit's operations milliseconds. `Ok(None)`
+    /// when that cannot be done (other documents, or not a later version);
+    /// after an error `stage` must be restored again.
+    pub(crate) fn update(
+        &self,
+        base: &Self,
+        stage: &mut Stage,
+    ) -> Result<Option<Vec<bae_model::StageEvent>>, String> {
+        use bae_model::loro::IdSpan;
+        let same_docs = self.layers.len() == base.layers.len()
+            && self.external.len() == base.external.len()
+            && self
+                .layers
+                .iter()
+                .zip(&base.layers)
+                .all(|(a, b)| a.0 == b.0 && a.1.peer_id() == b.1.peer_id())
+            && self
+                .external
+                .iter()
+                .zip(&base.external)
+                .all(|(a, b)| a.0 == b.0 && a.1.same_version(&b.1));
+        if !same_docs {
+            return Ok(None);
+        }
+        let mut updates = Vec::new();
+        for ((id, live, to), (_, _, from)) in self.layers.iter().zip(&base.layers) {
+            if to == from {
+                continue;
+            }
+            let (Some(to_vv), Some(from_vv)) =
+                (live.frontiers_to_vv(to), live.frontiers_to_vv(from))
+            else {
+                return Ok(None);
+            };
+            if !matches!(from_vv.partial_cmp(&to_vv), Some(std::cmp::Ordering::Less)) {
+                return Ok(None);
+            }
+            let spans: Vec<IdSpan> = to_vv
+                .iter()
+                .filter_map(|(peer, end)| {
+                    let start = from_vv.get(peer).copied().unwrap_or(0);
+                    (*end > start).then(|| IdSpan::new(*peer, start, *end))
+                })
+                .collect();
+            let bytes = live
+                .export(ExportMode::updates_in_range(spans))
+                .map_err(|e| e.to_string())?;
+            updates.push((id, to, bytes));
+        }
+        let mut events = Vec::with_capacity(updates.len());
+        for (id, to, bytes) in updates {
+            events.push(
+                stage
+                    .import_updates(id, &bytes)
+                    .map_err(|e| e.to_string())?,
+            );
+            let reached = stage.sublayer(id).map(|l| l.doc().state_frontiers());
+            if reached.as_ref() != Some(to) {
+                return Err(format!("{id:?} did not reach the snapshot's version"));
+            }
+        }
+        Ok(Some(events))
+    }
+
     pub(crate) fn restore(&self) -> Result<Stage, String> {
         self.restore_with(&mut Replicas::default())
     }
@@ -198,5 +264,14 @@ mod tests {
         assert_eq!(name(&third.restore().unwrap()), "C");
         assert!(third.same_version(&PreviewSnapshot::take(&stage)));
         assert!(!second.same_version(&third));
+        // From the first version to the third by importing what was added.
+        let mut restored = first.restore().unwrap();
+        let events = third.update(&first, &mut restored).unwrap().unwrap();
+        assert_eq!(name(&restored), "C");
+        assert!(events.iter().any(|e| e.touches(&comp)));
+        assert!(
+            first.update(&third, &mut restored).unwrap().is_none(),
+            "not a later version"
+        );
     }
 }

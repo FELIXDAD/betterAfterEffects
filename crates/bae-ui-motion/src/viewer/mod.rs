@@ -1771,7 +1771,12 @@ impl Panel for CompositionViewer {
         // Something is still warming up (an effect pipeline, the text
         // renderer): the last complete frame stays (none yet: nothing, not the
         // simplified drawing) with a small hint, like AE's render progress.
-        let preparing = self.gpu.as_ref().is_some_and(|g| g.preparing);
+        // The project being prepared for the viewer (seconds when a large one
+        // opens) shows the same.
+        let preparing = self
+            .gpu
+            .as_ref()
+            .is_some_and(|g| g.preparing || g.playback.preparing());
         if !(preparing && !self.on_gpu) {
             let mut shapes = Vec::new();
             let to_screen = |p: DVec2| view.to_screen(p);
@@ -1789,7 +1794,10 @@ impl Panel for CompositionViewer {
         }
         crate::tracker::stabilizer::points(cx, ui, &clip, &comp, &view);
         crate::tracker::stabilizer::banner(cx, &info.path, &painter, comp_rect.intersect(area));
-        if preparing {
+        if preparing && !self.on_gpu {
+            // Nothing to show yet: in the middle, with a spinner.
+            paint_preparing(ui, &painter, comp_rect.intersect(area));
+        } else if preparing {
             painter.text(
                 area.right_bottom() + vec2(-8.0, -8.0),
                 Align2::RIGHT_BOTTOM,
@@ -2309,6 +2317,29 @@ pub(crate) fn look_at_actions() -> impl Iterator<Item = (&'static str, &'static 
 
 pub(crate) fn look_at_enabled(resources: &bae_app::Resources, all: bool) -> bool {
     look_at::enabled(resources, all)
+}
+
+/// A turning arc over "Preparing…" in the middle of `rect`.
+fn paint_preparing(ui: &Ui, painter: &egui::Painter, rect: Rect) {
+    let center = rect.center();
+    let radius = 10.0;
+    let start = ui.input(|i| i.time) as f32 * 6.0;
+    let arc: Vec<Pos2> = (0..=24)
+        .map(|i| {
+            let a = start + i as f32 / 24.0 * std::f32::consts::TAU * 0.75;
+            center + vec2(a.cos(), a.sin()) * radius
+        })
+        .collect();
+    painter.add(egui::Shape::line(arc, Stroke::new(2.0, color::TEXT_STRONG)));
+    painter.text(
+        center + vec2(0.0, radius + 8.0),
+        Align2::CENTER_TOP,
+        tr("Preparing…"),
+        theme::body(),
+        color::TEXT_STRONG,
+    );
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(33));
 }
 
 /// The picture last drawn, its comp and what keeps a background frame alive.

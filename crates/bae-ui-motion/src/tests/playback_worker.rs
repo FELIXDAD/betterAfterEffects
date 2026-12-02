@@ -67,17 +67,18 @@ fn playhead_has_priority_after_preview_stops() {
     get(&mut worker, &h, 5, short, true);
 }
 
-/// Changing the resolution renders from the project already restored: on a
-/// large project restoring it again took seconds, with nothing shown.
+/// Changing the resolution renders from the project already restored, and
+/// an edit imports only its operations: on a large project restoring it
+/// again took seconds, with nothing new shown.
 #[test]
-fn a_resolution_change_keeps_the_restored_project() {
+fn view_changes_and_edits_keep_the_restored_project() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
     let mut h = super::Harness::new();
-    let (path, _, _) = h.comp_with_layers();
+    let (path, solid, _) = h.comp_with_layers();
     let registry = Arc::new(ViewportTextureRegistry::new());
-    let mut worker = PlaybackPreview::new(gpu, registry.clone());
+    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
     let rate = FrameRate::FPS_30;
     let range = TimeRange::new(Time::ZERO, rate.frame_to_time(30));
     let get = |worker: &mut PlaybackPreview, h: &super::Harness, resolution: u32| {
@@ -115,17 +116,27 @@ fn a_resolution_change_keeps_the_restored_project() {
             std::thread::sleep(Duration::from_millis(1));
         }
     };
+    let center = |worker: &PlaybackPreview| {
+        let shown = worker.shown_texture().unwrap();
+        let image = bae_gpu::transfer::read_texture(&gpu, &shown.texture).unwrap();
+        let bpp = (image.bytes_per_row / image.width) as usize;
+        let at =
+            (image.height / 2 * image.bytes_per_row) as usize + (image.width / 2) as usize * bpp;
+        image.data[at..at + bpp].to_vec()
+    };
     get(&mut worker, &h, 1);
     assert_eq!(worker.projects_restored(), 1);
     get(&mut worker, &h, 2);
     get(&mut worker, &h, 4);
     assert_eq!(worker.projects_restored(), 1);
+    let before = center(&worker);
     h.run(
         "attr.set",
-        serde_json::json!({"path":path,"attr":"bg_color","value":bae_model::Value::Color([0.1,0.2,0.3,1.0])}),
+        serde_json::json!({"path": solid, "attr": "transform:opacity", "value": bae_model::Value::Float(0.0)}),
     );
     get(&mut worker, &h, 4);
-    assert_eq!(worker.projects_restored(), 2);
+    assert_ne!(center(&worker), before, "the edit is shown");
+    assert_eq!(worker.projects_restored(), 1);
 }
 
 #[test]

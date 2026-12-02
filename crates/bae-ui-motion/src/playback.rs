@@ -265,6 +265,8 @@ struct Mailbox {
     failed: Vec<Time>,
     epoch: u64,
     shutdown: bool,
+    /// The worker is restoring the project (seconds on a large one).
+    preparing: bool,
 }
 
 enum Work {
@@ -460,6 +462,11 @@ impl PlaybackPreview {
             state.cache.frames.invalidate(event);
         }
         state.cache.revision += 1;
+    }
+
+    /// Whether the worker is restoring the project for the frames asked for.
+    pub(super) fn preparing(&self) -> bool {
+        self.shared.state.lock().unwrap().preparing
     }
 
     /// How many project versions the worker has restored.
@@ -756,6 +763,26 @@ struct Evaluate {
     dynamic: bool,
 }
 
+/// Whether frames of `stage` can depend on more than their own time. Pure
+/// arithmetic over time has no project reads; general JavaScript can look up
+/// other compositions or sample outside this frame.
+fn dynamic(stage: &Stage) -> bool {
+    stage
+        .sublayers()
+        .any(|l| l.paths().any(|p| dynamic_spec(l.spec(p))))
+        || stage.attached_projects().next().is_some()
+}
+
+fn dynamic_spec(spec: Option<&bae_model::PrimSpec>) -> bool {
+    spec.is_some_and(|s| {
+        s.attrs.values().any(|a| {
+            a.expression
+                .as_ref()
+                .is_some_and(|e| e.enabled && !time_arithmetic(&e.source))
+        })
+    })
+}
+
 /// Rounds of `sampleImage` read-backs per frame (a sampled layer whose own
 /// pixels come from samples needs one more).
 const SAMPLE_ROUNDS: usize = 4;
@@ -767,19 +794,7 @@ impl Evaluate {
         replicas: &mut crate::preview_snapshot::Replicas,
     ) -> Result<Self, String> {
         let stage = scene.snapshot.restore_with(replicas)?;
-        // Pure arithmetic over time has no project reads. General JavaScript
-        // can look up other compositions or sample outside this frame.
-        let dynamic = stage.sublayers().any(|l| {
-            l.paths().any(|p| {
-                l.spec(p).is_some_and(|s| {
-                    s.attrs.values().any(|a| {
-                        a.expression
-                            .as_ref()
-                            .is_some_and(|e| e.enabled && !time_arithmetic(&e.source))
-                    })
-                })
-            })
-        }) || stage.attached_projects().next().is_some();
+        let dynamic = dynamic(&stage);
         let samples = Arc::new(bae_anim::ImageSamples::new());
         let mut eval = Evaluator::new();
         eval.set_image_samples(Some(samples.clone()));
@@ -796,6 +811,54 @@ impl Evaluate {
             sampler: None,
             scene,
         })
+    }
+
+    /// Evaluates `scene`, a later version of the current project, by
+    /// importing only the operations in between (an edit's: milliseconds)
+    /// instead of restoring the whole project (seconds on a large one).
+    /// False when that cannot be done.
+    fn update(&mut self, scene: &Arc<Scene>) -> bool {
+        // The render thread holds the last job's stage until it finishes
+        // or drops that frame.
+        let deadline = Instant::now() + std::time::Duration::from_secs(2);
+        while Arc::strong_count(&self.stage) > 1 {
+            if Instant::now() > deadline {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let Some(stage) = Arc::get_mut(&mut self.stage) else {
+            return false;
+        };
+        let events = match scene.snapshot.update(&self.scene.snapshot, stage) {
+            Ok(Some(events)) => events,
+            Ok(None) => return false,
+            Err(error) => {
+                tracing::warn!("playback: {error}; restoring the project again");
+                return false;
+            }
+        };
+        for event in &events {
+            self.eval.invalidate(event);
+            bae_render::CompEvaluator::invalidate(&mut self.anim, event);
+        }
+        // A scan of every prim takes tens of milliseconds on a large
+        // project: while there is no dynamic expression, only the edited
+        // prims can have brought one.
+        self.dynamic = if self.dynamic {
+            dynamic(stage)
+        } else {
+            events
+                .iter()
+                .flat_map(|e| &e.changes)
+                .any(|c| stage.sublayers().any(|l| dynamic_spec(l.spec(c.path()))))
+        };
+        self.disk_revision = scene.snapshot.disk_revision();
+        self.sampler = None;
+        self.samples = Arc::new(bae_anim::ImageSamples::new());
+        self.eval.set_image_samples(Some(self.samples.clone()));
+        self.retarget(scene.clone());
+        true
     }
 
     /// Evaluates `scene` with the project restored for the current one: it
@@ -925,23 +988,42 @@ fn worker(
         };
         let started = Instant::now();
         let result = (|| {
-            match &mut current {
-                Some(c) if Arc::ptr_eq(&c.scene, &scene) => {}
+            let reused = match &mut current {
+                Some(c) if Arc::ptr_eq(&c.scene, &scene) => true,
                 // A view change: restoring the same project again takes
                 // seconds on a large one.
                 Some(c) if c.scene.snapshot.same_version(&scene.snapshot) => {
                     c.retarget(scene.clone());
+                    true
                 }
-                _ => {
-                    current = Some(Evaluate::new(scene.clone(), gpu.clone(), &mut replicas)?);
-                    shared
-                        .restored
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    tracing::debug!(
-                        "playback: scene prepared in {:.0} ms",
-                        started.elapsed().as_secs_f64() * 1e3
-                    );
+                // An edit: only its operations are imported.
+                Some(c) => {
+                    let updated = c.update(&scene);
+                    if updated {
+                        tracing::debug!(
+                            "playback: scene updated in {:.0} ms",
+                            started.elapsed().as_secs_f64() * 1e3
+                        );
+                    }
+                    updated
                 }
+                None => false,
+            };
+            if !reused {
+                // Drop the old project first: two large ones at once can be
+                // more memory than there is.
+                current = None;
+                shared.state.lock().unwrap().preparing = true;
+                let made = Evaluate::new(scene.clone(), gpu.clone(), &mut replicas);
+                shared.state.lock().unwrap().preparing = false;
+                current = Some(made?);
+                shared
+                    .restored
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                tracing::debug!(
+                    "playback: scene prepared in {:.0} ms",
+                    started.elapsed().as_secs_f64() * 1e3
+                );
             }
             current.as_mut().unwrap().frame(epoch, time)
         })();
