@@ -867,6 +867,8 @@ pub(crate) const TEXT_ACTIONS: &[&str] = &[
     "motion.tool.text_decrease_kerning",
     "motion.tool.text_decrease_kerning_a_lot",
     "motion.tool.text_reset_tracking",
+    "motion.tool.text_reset_horizontal_scale",
+    "motion.tool.text_reset_vertical_scale",
     "motion.tool.text_super_script",
     "motion.tool.text_sub_script",
     "motion.tool.text_toggle_composer",
@@ -978,6 +980,8 @@ impl TypeState {
                 (json!({"tracking": style.tracking + d}), false)
             }
             "reset_tracking" => (json!({"tracking": 0.0}), false),
+            "reset_horizontal_scale" => (json!({"horizontal_scale": 100.0}), false),
+            "reset_vertical_scale" => (json!({"vertical_scale": 100.0}), false),
             "super_script" | "sub_script" => {
                 let want = if base == "super_script" {
                     bae_model::BaselineOption::Superscript

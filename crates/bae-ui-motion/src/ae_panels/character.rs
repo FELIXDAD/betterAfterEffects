@@ -470,15 +470,41 @@ impl Panel for CharacterPanel {
         });
         ui.add_space(4.0);
         divider(ui);
-        // Scales, baseline shift, tsume (scales and tsume: not drawn by the text
-        // engine yet, shown like AE greyed).
+        // Scales, baseline shift, tsume (tsume: not drawn by the text engine
+        // yet, greyed).
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            glyph_icon(ui, "\u{2195}T", tr("Vertical Scale"));
-            disabled_value(ui, "100 %");
-            ui.add_space(30.0);
-            glyph_icon(ui, "\u{2194}T", tr("Horizontal Scale"));
-            disabled_value(ui, "100 %");
+            for (key, glyph, label, value) in [
+                (
+                    "vertical_scale",
+                    "\u{2195}T",
+                    tr("Vertical Scale"),
+                    selected.character(|s| s.vertical_scale),
+                ),
+                (
+                    "horizontal_scale",
+                    "\u{2194}T",
+                    tr("Horizontal Scale"),
+                    selected.character(|s| s.horizontal_scale),
+                ),
+            ] {
+                glyph_icon(ui, glyph, label);
+                if let Some(v) = number(
+                    ui,
+                    &mut gesture,
+                    id.with(key),
+                    value,
+                    "%",
+                    1.0..=10000.0,
+                    0,
+                    label,
+                ) {
+                    change[key] = json!(v);
+                }
+                if key == "vertical_scale" {
+                    ui.add_space(30.0);
+                }
+            }
         });
         ui.horizontal(|ui| {
             ui.add_space(4.0);

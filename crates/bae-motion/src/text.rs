@@ -320,6 +320,9 @@ pub struct TextStyleChange {
     /// Tracking in 1/1000 em.
     pub tracking: Option<f64>,
     pub baseline_shift: Option<f64>,
+    /// Vertical / horizontal scale in percent.
+    pub vertical_scale: Option<f64>,
+    pub horizontal_scale: Option<f64>,
     pub fill_color: Option<[f64; 4]>,
     pub stroke_color: Option<[f64; 4]>,
     /// `false`: no stroke color (AE: the swatch with the red slash).
@@ -383,6 +386,12 @@ impl TextStyleChange {
             }
             if let Some(v) = self.baseline_shift {
                 doc.baseline_shift = v;
+            }
+            if let Some(v) = self.vertical_scale {
+                doc.vertical_scale = v.clamp(1.0, 10000.0);
+            }
+            if let Some(v) = self.horizontal_scale {
+                doc.horizontal_scale = v.clamp(1.0, 10000.0);
             }
             if let Some(c) = self.fill_color {
                 doc.fill_color = c;

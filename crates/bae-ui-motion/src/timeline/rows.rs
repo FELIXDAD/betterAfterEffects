@@ -1508,7 +1508,7 @@ fn option_label(token: &str) -> &'static str {
 
 /// The media importer writes a frame rate only for moving footage. Still and audio layers
 /// have no temporal video samples to mix.
-fn footage_frame_blending(stage: &Stage, layer: &PrimPath) -> Option<FrameBlending> {
+pub(crate) fn footage_frame_blending(stage: &Stage, layer: &PrimPath) -> Option<FrameBlending> {
     let view = stage.prim(layer)?;
     if view.value("kind")?.as_str()? != "footage" {
         return None;

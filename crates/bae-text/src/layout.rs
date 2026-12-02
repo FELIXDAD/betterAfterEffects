@@ -737,6 +737,18 @@ fn size(style: &TextStyle) -> f64 {
         }
 }
 
+/// Horizontal scale as a factor.
+fn h_scale(style: &TextStyle) -> f64 {
+    (style.horizontal_scale / 100.).clamp(0.01, 100.)
+}
+
+/// The glyph basis of a run shaped at `h_scale` × the size: back to the
+/// vertical scale.
+fn scale_basis(style: &TextStyle) -> Affine {
+    let v = (style.vertical_scale / 100.).clamp(0.01, 100.);
+    Affine::scale_non_uniform(1., v / h_scale(style))
+}
+
 fn spacing(style: &TextStyle) -> f64 {
     size(style)
         * (style.tracking / 1000.
@@ -811,7 +823,13 @@ fn shape_paragraph(
                 range.clone(),
             );
         }
-        builder.push(StyleProperty::FontSize(size(style) as f32), range.clone());
+        // Horizontal scale: shaped at that much larger a size (advances,
+        // line breaks and alignment follow); the glyphs are then drawn
+        // squeezed back vertically (`scale_basis`).
+        builder.push(
+            StyleProperty::FontSize((size(style) * h_scale(style)) as f32),
+            range.clone(),
+        );
         builder.push(
             StyleProperty::LetterSpacing(spacing(style) as f32),
             range.clone(),
@@ -939,8 +957,11 @@ fn shape_paragraph(
             .next_back()
             .map_or(0., |(i, _)| spacing(line_style(bytes.start + i)));
         let m = line.metrics();
-        let ascent = f64::from(m.baseline - m.content_block_min_coord).max(0.0);
-        let descent = f64::from(m.content_block_max_coord - m.baseline).max(0.0);
+        // Metrics of fonts shaped at the horizontal scale, back to the
+        // vertical one.
+        let k = scale_basis(line_style(bytes.start)).as_coeffs()[3];
+        let ascent = f64::from(m.baseline - m.content_block_min_coord).max(0.0) * k;
+        let descent = f64::from(m.content_block_max_coord - m.baseline).max(0.0) * k;
         let baseline = match (line_index, paragraph) {
             (0, Some(b)) => b.y0 + ascent,
             (0, None) => 0.0,
@@ -1033,7 +1054,7 @@ fn shape_paragraph(
                         BaselineOption::Subscript => -style.font_size * 0.2,
                     };
                 let mut out_run = GlyphRun {
-                    basis: Affine::IDENTITY,
+                    basis: scale_basis(style),
                     paint,
                     font: run.font().clone(),
                     font_size: run.font_size(),

@@ -73,6 +73,12 @@ pub struct TextStyle {
     pub leading: Option<f64>,
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub baseline_shift: f64,
+    /// Vertical and horizontal scale of the glyphs in percent (Character
+    /// panel); 100 = as designed. Horizontal scale also widens the advances.
+    #[serde(default = "hundred", skip_serializing_if = "is_hundred")]
+    pub vertical_scale: f64,
+    #[serde(default = "hundred", skip_serializing_if = "is_hundred")]
+    pub horizontal_scale: f64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub faux_bold: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -163,6 +169,12 @@ fn white() -> [f64; 4] {
 fn is_zero_f64(v: &f64) -> bool {
     *v == 0.
 }
+fn hundred() -> f64 {
+    100.
+}
+fn is_hundred(v: &f64) -> bool {
+    *v == 100.
+}
 
 fn at<'a, T>(first: &'a T, runs: &'a [StyleRun<T>], i: usize) -> &'a T {
     runs[..runs.partition_point(|r| r.start <= i)]
@@ -236,6 +248,8 @@ impl TextDocument {
                 tracking: 0.,
                 leading: None,
                 baseline_shift: 0.,
+                vertical_scale: 100.,
+                horizontal_scale: 100.,
                 faux_bold: false,
                 faux_italic: false,
                 all_caps: false,

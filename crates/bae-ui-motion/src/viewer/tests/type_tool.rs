@@ -348,6 +348,24 @@ fn text_shortcuts_format_the_selection_while_editing() {
         one(&r, "text.set_style")["style"]["justification"],
         "center"
     );
+    // Shift+Ctrl+X / Shift+Ctrl+Alt+X: the scales back to 100 %.
+    h.run(
+        "text.set_style",
+        json!({"layers": [layer], "style": {"horizontal_scale": 150.0, "vertical_scale": 80.0},
+            "range": selected}),
+    );
+    for id in [
+        "motion.tool.text_reset_horizontal_scale",
+        "motion.tool.text_reset_vertical_scale",
+    ] {
+        let r = run(&mut h, id);
+        h.apply(&r);
+    }
+    let style = h.doc(&layer).style_at(selected.start).clone();
+    assert_eq!(
+        (style.horizontal_scale, style.vertical_scale),
+        (100.0, 100.0)
+    );
     h.escape();
     assert_eq!(bae_ui::Panel::key_scope(&h.viewer), None);
 }

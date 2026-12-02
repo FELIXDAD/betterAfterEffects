@@ -21,6 +21,7 @@ mod modes;
 pub(crate) mod navigation;
 mod panel_menu;
 mod rows;
+pub(crate) use rows::footage_frame_blending;
 mod search;
 mod switches;
 #[cfg(test)]

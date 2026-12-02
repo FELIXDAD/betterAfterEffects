@@ -581,3 +581,72 @@ fn text_and_shape_collapse_switches_are_fixed() {
         h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     }
 }
+
+/// Layer ▸ Frame Blending ▸ Off / Frame Mix / Pixel Motion: the selected
+/// moving footage takes the mode in one step (with the comp's Enable Frame
+/// Blending, the Previews preference); a solid is left alone; the menu checks
+/// the mode and is greyed without footage.
+#[test]
+fn layer_frame_blending_menu_sets_the_selected_footage() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let imported = h.run(
+        "item.import",
+        json!({"files": [{
+            "path": file.path(),
+            "attrs": {
+                "kind": Value::Enum("sequence".into()),
+                "frame_rate": Value::FrameRate(bae_model::FrameRate::FPS_30),
+                "duration": Value::Time(Time::from_seconds(2.0))
+            }
+        }]}),
+    );
+    let asset = path(&imported["items"][0]);
+    let footage = path(
+        &h.run(
+            "layer.create",
+            json!({"comp": comp,"kind":"footage","source":asset}),
+        )["path"],
+    );
+    let solid = h.layer.clone();
+    let mut tl = h.bars();
+    let menu = |id: &str| {
+        crate::menus::items()
+            .into_iter()
+            .find(|(i, _)| i == id)
+            .map(|(_, spec)| spec)
+            .unwrap()
+    };
+    let cx = bae_ui::menu::MenuContext::new(&h.stage, &h.resources, "motion");
+    h.session().lock().selected_layers = vec![solid.clone()];
+    assert!(!menu("menu.layer.frame_blending.frame_mix").is_enabled(&cx));
+    h.session().lock().selected_layers = vec![solid.clone(), footage.clone()];
+    let r = h.action(
+        &mut tl,
+        Invocation::with_params(ids::FRAME_BLENDING, json!({"mode": "frame_mix"})),
+    );
+    h.apply(&r);
+    let value = |stage: &bae_model::Stage, p: &PrimPath| {
+        query::static_value(&stage.prim(p).unwrap(), "frame_blending")
+    };
+    assert_eq!(
+        value(&h.stage, &footage),
+        Some(Value::Enum("frame_mix".into()))
+    );
+    assert_ne!(
+        value(&h.stage, &solid),
+        Some(Value::Enum("frame_mix".into()))
+    );
+    assert_eq!(value(&h.stage, &comp), Some(Value::Bool(true)));
+    let cx = bae_ui::menu::MenuContext::new(&h.stage, &h.resources, "motion");
+    assert!(menu("menu.layer.frame_blending.frame_mix").is_checked(&cx));
+    assert!(!menu("menu.layer.frame_blending.off").is_checked(&cx));
+    h.stage.undo(&h.author).unwrap();
+    assert_ne!(
+        value(&h.stage, &footage),
+        Some(Value::Enum("frame_mix".into())),
+        "one step"
+    );
+}

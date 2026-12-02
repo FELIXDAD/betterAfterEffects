@@ -325,9 +325,9 @@
 | Time ▸ Freeze Frame | 1966084 | `motion.layer.freeze_frame` |  |  |  | B | ✅ |
 | Time ▸ Freeze On Last Frame | 1966085 | `motion.layer.freeze_on_last_frame` |  |  |  | B | ✅ |
 | Time ▸ Align Video to Data | 1966086 | `motion.layer.align_video_to_data` |  |  |  | B | ⏸ |
-| Frame Blending ▸ Off | 10616833 | `motion.layer.frame_blending` | `{"mode":"off"}` |  |  | B | ⏸ |
-| Frame Blending ▸ Frame Mix | 10616834 | `motion.layer.frame_blending` | `{"mode":"frame_mix"}` |  |  | B | ⏸ |
-| Frame Blending ▸ Pixel Motion | 10616835 | `motion.layer.frame_blending` | `{"mode":"pixel_motion"}` |  |  | B | ⏸ |
+| Frame Blending ▸ Off | 10616833 | `motion.layer.frame_blending` | `{"mode":"off"}` |  |  | B | ✅ |
+| Frame Blending ▸ Frame Mix | 10616834 | `motion.layer.frame_blending` | `{"mode":"frame_mix"}` |  |  | B | ✅ |
+| Frame Blending ▸ Pixel Motion | 10616835 | `motion.layer.frame_blending` | `{"mode":"pixel_motion"}` |  |  | B | ✅ |
 | 3D Layer | 393231 | `motion.layer.switch` | `{"switch":"three_d"}` |  |  | B | ✅ |
 | Guide Layer | 393232 | `motion.layer.switch` | `{"switch":"guide"}` |  |  | B | ✅ |
 | Environment Layer | 393233 | `motion.layer.switch` | `{"switch":"environment"}` |  |  | B | ⏸ |
@@ -1282,9 +1282,9 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `TextJustifyAll` | `motion.tool.text_justify_all` |  | Ctrl+Shift+F | Cmd+Shift+F | text_editing | A | ✅ |
 | `TextJustifyLeft` | `motion.tool.text_justify_left` |  | Ctrl+Shift+J | Cmd+Shift+J | text_editing | A | ✅ |
 | `TextJustifyRight` | `motion.tool.text_justify_right` |  | Ctrl+Alt+Shift+J | Cmd+Opt+Shift+J | text_editing | A | ✅ |
-| `TextResetHorizontalScale` | `motion.tool.text_reset_horizontal_scale` |  | Ctrl+Shift+X | Cmd+Shift+X | text_editing | A | ☐ |
+| `TextResetHorizontalScale` | `motion.tool.text_reset_horizontal_scale` |  | Ctrl+Shift+X | Cmd+Shift+X | text_editing | A | ✅ |
 | `TextResetTracking` | `motion.tool.text_reset_tracking` |  | Ctrl+Shift+Q | Control+Cmd+Shift+Q | text_editing | A | ✅ |
-| `TextResetVerticalScale` | `motion.tool.text_reset_vertical_scale` |  | Ctrl+Alt+Shift+X | Cmd+Opt+Shift+X | text_editing | A | ☐ |
+| `TextResetVerticalScale` | `motion.tool.text_reset_vertical_scale` |  | Ctrl+Alt+Shift+X | Cmd+Opt+Shift+X | text_editing | A | ✅ |
 | `TextSelectToDocumentEnd`（文本框自带） | `motion.tool.text_select_to_document_end` |  |  |  | text_editing | A | ✅ |
 | `TextSelectToDocumentStart`（文本框自带） | `motion.tool.text_select_to_document_start` |  |  |  | text_editing | A | ✅ |
 | `TextSelectToDown`（文本框自带） | `motion.tool.text_select_to_down` |  |  |  | text_editing | A | ✅ |

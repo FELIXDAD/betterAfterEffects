@@ -582,6 +582,28 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 .map_or(0, |i| 1u16 << i);
             spec.checked_when(move |cx| Facts::of(cx).switches & bit != 0)
         }
+        // Enabled with moving footage selected; checked when all of it has the
+        // mode.
+        actions::ids::FRAME_BLENDING => {
+            let mode = match spec_param(item.params, "mode") {
+                Some("frame_mix") => bae_anim::FrameBlending::FrameMix,
+                Some("pixel_motion") => bae_anim::FrameBlending::PixelMotion,
+                _ => bae_anim::FrameBlending::Off,
+            };
+            let modes = |cx: &MenuContext<'_>| -> Vec<bae_anim::FrameBlending> {
+                let session = common::session(cx.resources);
+                let layers = session.lock().selected_layers.clone();
+                layers
+                    .iter()
+                    .filter_map(|l| crate::timeline::footage_frame_blending(cx.stage, l))
+                    .collect()
+            };
+            spec.enabled_when(move |cx| !modes(cx).is_empty())
+                .checked_when(move |cx| {
+                    let m = modes(cx);
+                    !m.is_empty() && m.iter().all(|x| *x == mode)
+                })
+        }
         actions::ids::QUALITY => {
             let q = spec_param(item.params, "quality").unwrap_or_default();
             let code = QUALITIES

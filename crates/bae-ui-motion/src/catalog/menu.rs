@@ -683,9 +683,9 @@ const LAYER: &[Node] = &[
     sub(
         "Frame Blending",
         &[
-            it(10616833, "Off", "motion.layer.frame_blending", r#"{"mode":"off"}"#, B, Later),
-            it(10616834, "Frame Mix", "motion.layer.frame_blending", r#"{"mode":"frame_mix"}"#, B, Later),
-            it(10616835, "Pixel Motion", "motion.layer.frame_blending", r#"{"mode":"pixel_motion"}"#, B, Later),
+            it(10616833, "Off", "motion.layer.frame_blending", r#"{"mode":"off"}"#, B, Done),
+            it(10616834, "Frame Mix", "motion.layer.frame_blending", r#"{"mode":"frame_mix"}"#, B, Done),
+            it(10616835, "Pixel Motion", "motion.layer.frame_blending", r#"{"mode":"pixel_motion"}"#, B, Done),
         ],
     ),
     it(393231, "3D Layer", "motion.layer.switch", r#"{"switch":"three_d"}"#, B, Done),

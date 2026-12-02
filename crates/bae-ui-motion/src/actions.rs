@@ -285,6 +285,8 @@ pub mod ids {
     pub const HIDE_OTHER_VIDEO: &str = "motion.layer.hide_other_video";
     /// Layer ▸ Quality: params `{"quality": "best" | "draft"}`.
     pub const QUALITY: &str = "motion.layer.quality";
+    /// Layer ▸ Frame Blending: params `{"mode": "off" | "frame_mix" | "pixel_motion"}`.
+    pub const FRAME_BLENDING: &str = "motion.layer.frame_blending";
     /// Edit ▸ Label ▸ colour: params `{"label": 0..=16}`.
     pub const LABEL: &str = "motion.edit.label";
     pub const SELECT_LABEL_GROUP: &str = "motion.edit.select_label_group";
@@ -431,6 +433,19 @@ pub(crate) fn label_of(stage: &bae_model::Stage, layer: &PrimPath) -> i64 {
         .and_then(|v| query::static_value(&v, "label"))
         .and_then(|v| v.as_f64())
         .map_or(0, |v| v as i64)
+}
+
+/// The layers of `layers` Frame Blending applies to (moving footage), with
+/// their modes.
+pub(crate) fn frame_blending_targets(
+    stage: &bae_model::Stage,
+    layers: &[PrimPath],
+) -> Vec<PrimPath> {
+    layers
+        .iter()
+        .filter(|l| crate::timeline::footage_frame_blending(stage, l).is_some())
+        .cloned()
+        .collect()
 }
 
 /// Timeline switch painting and menu toggles share the single undoable edit.
@@ -606,6 +621,14 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "Reset Tracking of Selected Text",
     ),
     (
+        "motion.tool.text_reset_horizontal_scale",
+        "Reset Horizontal Scale of Selected Text",
+    ),
+    (
+        "motion.tool.text_reset_vertical_scale",
+        "Reset Vertical Scale of Selected Text",
+    ),
+    (
         "motion.tool.text_super_script",
         "Toggle Superscript for Selected Text",
     ),
@@ -761,6 +784,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::SHOW_ALL_VIDEO, "Show All Video"),
     (ids::HIDE_OTHER_VIDEO, "Hide Other Video"),
     (ids::QUALITY, "Quality"),
+    (ids::FRAME_BLENDING, "Frame Blending"),
     (ids::LABEL, "Label"),
     (ids::FLIP_HORIZONTAL, "Flip Horizontal"),
     (ids::TRANSFORM_DIALOG, "Transform"),
@@ -4156,6 +4180,20 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 cx.invoke_with("attr.set_many", json!({ "edits": edits }));
             }
         }
+        // Layer ▸ Frame Blending: the selected layers with moving footage (the
+        // ones the Timeline shows the switch for), one undo step.
+        ids::FRAME_BLENDING => {
+            let mode = inv
+                .params
+                .get("mode")
+                .and_then(|v| v.as_str())
+                .unwrap_or("off")
+                .to_owned();
+            let targets = frame_blending_targets(stage, &layers);
+            if !targets.is_empty() {
+                set_layer_switch(cx, targets, "frame_blending", bae_model::Value::Enum(mode));
+            }
+        }
         ids::QUALITY => {
             let quality = inv
                 .params
@@ -4511,6 +4549,14 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "将字偶距或字间距缩小 100 个单位",
     ),
     ("Reset Tracking of Selected Text", "重置所选文本的字间距"),
+    (
+        "Reset Horizontal Scale of Selected Text",
+        "重置所选文本的水平大小",
+    ),
+    (
+        "Reset Vertical Scale of Selected Text",
+        "重置所选文本的垂直比例",
+    ),
     ("Toggle Superscript for Selected Text", "切换所选文本的上标"),
     ("Toggle Subscript for Selected Text", "切换所选文本的下标"),
     (
