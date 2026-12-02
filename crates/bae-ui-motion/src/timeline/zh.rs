@@ -193,6 +193,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "合成“{comp}”中图层 {index}（“{layer}”）的属性“{prop}”中出现错误。",
     ),
     (
+        "Error at line {line} in property \u{2018}{prop}\u{2019} of layer {index} (\u{2018}{layer}\u{2019}) in comp \u{2018}{comp}\u{2019}.",
+        "合成“{comp}”中图层 {index}（“{layer}”）的属性“{prop}”中，第 {line} 行出现错误。",
+    ),
+    (
         "This project contains expression errors: error {n} of {count}",
         "此项目包含表达式错误: 错误“{n}”，共“{count}”个",
     ),

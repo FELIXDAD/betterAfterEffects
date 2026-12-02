@@ -12,7 +12,8 @@
 //!   function that returns `__c`.
 //!
 //! The parser covers the JavaScript AE users write (ES5 plus `let`/`const`, arrow
-//! functions, template literals, spread), including automatic semicolon insertion.
+//! functions, template literals, spread, destructuring, classes and generators),
+//! including automatic semicolon insertion.
 //! Template literal contents are copied verbatim.
 
 use std::collections::HashSet;
@@ -55,6 +56,7 @@ pub fn rewrite(source: &str) -> Result<Rewritten, SyntaxError> {
         idents: HashSet::new(),
         declared: HashSet::new(),
         assigned: Vec::new(),
+        in_generator: false,
     };
     let mut stmts = Vec::new();
     while !p.at_end() {
@@ -463,9 +465,20 @@ enum Expr {
     Function {
         is_arrow: bool,
         is_async: bool,
+        is_generator: bool,
         name: Option<String>,
         params: Vec<Expr>,
         body: FnBody,
+    },
+    /// `yield` / `yield*` in a generator.
+    Yield {
+        delegate: bool,
+        arg: Option<Box<Expr>>,
+    },
+    Class {
+        name: Option<String>,
+        extends: Option<Box<Expr>>,
+        members: Vec<ClassMember>,
     },
     Unary(&'static str, Box<Expr>),
     /// `typeof`, `delete`, `void`, `await`.
@@ -516,6 +529,24 @@ enum PropDef {
 }
 
 #[derive(Clone, Debug)]
+enum ClassMember {
+    Method {
+        is_static: bool,
+        /// `get`, `set` or `async`.
+        kind: Option<String>,
+        is_generator: bool,
+        key: PropKey,
+        params: Vec<Expr>,
+        body: Vec<Stmt>,
+    },
+    Field {
+        is_static: bool,
+        key: PropKey,
+        value: Option<Expr>,
+    },
+}
+
+#[derive(Clone, Debug)]
 enum PropKey {
     Atom(String),
     Computed(Expr),
@@ -530,6 +561,8 @@ enum FnBody {
 #[derive(Clone, Debug)]
 enum Stmt {
     Var(String, Vec<(Expr, Option<Expr>)>),
+    /// A class declaration (an `Expr::Class` with a name).
+    Class(Expr),
     Expr(Expr),
     Block(Vec<Stmt>),
     If(Expr, Box<Stmt>, Option<Box<Stmt>>),
@@ -574,6 +607,8 @@ struct Parser {
     idents: HashSet<String>,
     declared: HashSet<String>,
     assigned: Vec<String>,
+    /// Parsing a generator's body: `yield` is an operator.
+    in_generator: bool,
 }
 
 type PResult<T> = Result<T, SyntaxError>;
@@ -706,10 +741,7 @@ impl Parser {
         if let Tok::Ident(w) = self.peek().clone() {
             match w.as_str() {
                 "var" | "let" | "const"
-                    if !matches!(
-                        self.peek_at(1),
-                        Tok::Punct("=" | "." | "(" | "[" | ";" | ",")
-                    ) =>
+                    if !matches!(self.peek_at(1), Tok::Punct("=" | "." | "(" | ";" | ",")) =>
                 {
                     let s = self.var_decl()?;
                     self.semicolon()?;
@@ -719,6 +751,7 @@ impl Parser {
                     let f = self.function(false, false)?;
                     return Ok(Stmt::Function(f));
                 }
+                "class" => return Ok(Stmt::Class(self.class(false)?)),
                 "async" if matches!(self.peek_at(1), Tok::Ident(s) if s == "function") => {
                     self.bump();
                     let f = self.function(false, true)?;
@@ -991,7 +1024,7 @@ impl Parser {
         if !self.eat_word("function") {
             return self.error("expected 'function'");
         }
-        self.eat_punct("*");
+        let is_generator = self.eat_punct("*");
         let name = match self.peek() {
             Tok::Ident(n) => {
                 let n = n.clone();
@@ -1002,14 +1035,107 @@ impl Parser {
             _ if is_expr => None,
             _ => return self.error("expected function name"),
         };
-        let params = self.params()?;
-        let body = self.block()?;
+        let (params, body) = self.function_rest(is_generator)?;
         Ok(Expr::Function {
             is_arrow: false,
             is_async,
+            is_generator,
             name,
             params,
             body: FnBody::Block(body),
+        })
+    }
+
+    /// Parameters and body of a function or method.
+    fn function_rest(&mut self, is_generator: bool) -> PResult<(Vec<Expr>, Vec<Stmt>)> {
+        let outer = std::mem::replace(&mut self.in_generator, is_generator);
+        let rest = self.params().and_then(|params| Ok((params, self.block()?)));
+        self.in_generator = outer;
+        rest
+    }
+
+    /// `class Name extends Base { members }`.
+    fn class(&mut self, is_expr: bool) -> PResult<Expr> {
+        self.bump();
+        let name = match self.peek() {
+            Tok::Ident(n) if n != "extends" => {
+                let n = n.clone();
+                self.bump();
+                self.declared.insert(n.clone());
+                Some(n)
+            }
+            _ if is_expr => None,
+            _ => return self.error("expected class name"),
+        };
+        let extends = if self.eat_word("extends") {
+            Some(Box::new(self.unary_postfix()?))
+        } else {
+            None
+        };
+        self.expect_punct("{")?;
+        let mut members = Vec::new();
+        while !self.eat_punct("}") {
+            if self.eat_punct(";") {
+                continue;
+            }
+            if self.at_end() {
+                return self.error("missing '}'");
+            }
+            let modifier = |p: &Parser, w: &str| {
+                p.is_word(w) && !matches!(p.peek_at(1), Tok::Punct("(" | "=" | ";" | "}"))
+            };
+            let is_static = modifier(self, "static");
+            if is_static {
+                self.bump();
+            }
+            let kind = ["get", "set", "async"]
+                .into_iter()
+                .find(|w| modifier(self, w))
+                .map(str::to_owned);
+            if kind.is_some() {
+                self.bump();
+            }
+            let is_generator = self.eat_punct("*");
+            let key = match self.bump() {
+                Tok::Ident(s) | Tok::Str(s) | Tok::Num(s) => PropKey::Atom(s),
+                Tok::Punct("[") => {
+                    let e = self.assignment()?;
+                    self.expect_punct("]")?;
+                    PropKey::Computed(e)
+                }
+                other => {
+                    self.i -= 1;
+                    return self.error(format!("unexpected {} in class body", describe(&other)));
+                }
+            };
+            if self.is_punct("(") {
+                let (params, body) = self.function_rest(is_generator)?;
+                members.push(ClassMember::Method {
+                    is_static,
+                    kind,
+                    is_generator,
+                    key,
+                    params,
+                    body,
+                });
+            } else {
+                let value = if self.eat_punct("=") {
+                    Some(self.assignment()?)
+                } else {
+                    None
+                };
+                self.semicolon()?;
+                members.push(ClassMember::Field {
+                    is_static,
+                    key,
+                    value,
+                });
+            }
+        }
+        Ok(Expr::Class {
+            name,
+            extends,
+            members,
         })
     }
 
@@ -1082,6 +1208,19 @@ impl Parser {
     }
 
     fn assignment(&mut self) -> PResult<Expr> {
+        if self.in_generator && self.is_word("yield") {
+            self.bump();
+            let delegate = !self.nl_before() && self.eat_punct("*");
+            let bare = self.nl_before()
+                || self.at_end()
+                || matches!(self.peek(), Tok::Punct(")" | "]" | "}" | "," | ";" | ":"));
+            let arg = if bare {
+                None
+            } else {
+                Some(Box::new(self.assignment()?))
+            };
+            return Ok(Expr::Yield { delegate, arg });
+        }
         let is_async = self.is_word("async")
             && matches!(self.peek_at(1), Tok::Ident(_) | Tok::Punct("("))
             && !self.t[self.i + 1].nl;
@@ -1144,6 +1283,7 @@ impl Parser {
         Ok(Expr::Function {
             is_arrow: true,
             is_async,
+            is_generator: false,
             name: None,
             params,
             body,
@@ -1406,7 +1546,7 @@ impl Parser {
                     return self.function(true, true);
                 }
                 if w == "class" {
-                    return self.error("classes are not supported in expressions");
+                    return self.class(true);
                 }
                 self.bump();
                 self.idents.insert(w.clone());
@@ -1753,6 +1893,7 @@ impl Printer<'_> {
                 self.w("}");
             }
             Stmt::Function(f) => self.function_decl(f),
+            Stmt::Class(c) => self.class(c),
             Stmt::Labeled(l, body) => {
                 self.w(l);
                 self.w(":");
@@ -1766,6 +1907,7 @@ impl Printer<'_> {
     fn function_decl(&mut self, f: &Expr) {
         let Expr::Function {
             is_async,
+            is_generator,
             name,
             params,
             body: FnBody::Block(body),
@@ -1779,7 +1921,11 @@ impl Printer<'_> {
         if *is_async {
             self.w("async ");
         }
-        self.w("function ");
+        self.w(if *is_generator {
+            "function* "
+        } else {
+            "function "
+        });
         self.w(name.as_deref().unwrap_or(""));
         self.w("(");
         self.patterns(params);
@@ -1917,6 +2063,7 @@ impl Printer<'_> {
             Expr::Function {
                 is_arrow,
                 is_async,
+                is_generator,
                 name,
                 params,
                 body,
@@ -1938,7 +2085,11 @@ impl Printer<'_> {
                         }
                     }
                 } else {
-                    self.w("function");
+                    self.w(if *is_generator {
+                        "function*"
+                    } else {
+                        "function"
+                    });
                     if let Some(n) = name {
                         self.w(" ");
                         self.w(n);
@@ -1971,6 +2122,19 @@ impl Printer<'_> {
                 self.w(w);
                 self.w(" ");
                 self.expr(arg);
+                self.w(")");
+            }
+            Expr::Yield { delegate, arg } => {
+                self.w(if *delegate { "(yield*" } else { "(yield" });
+                if let Some(a) = arg {
+                    self.w(" ");
+                    self.expr(a);
+                }
+                self.w(")");
+            }
+            Expr::Class { .. } => {
+                self.w("(");
+                self.class(e);
                 self.w(")");
             }
             Expr::Update { op, prefix, arg } => {
@@ -2117,6 +2281,72 @@ impl Printer<'_> {
                 self.w(")");
             }
         }
+    }
+
+    /// A class (declaration or, wrapped in parentheses, expression).
+    fn class(&mut self, c: &Expr) {
+        let Expr::Class {
+            name,
+            extends,
+            members,
+        } = c
+        else {
+            return;
+        };
+        self.w("class");
+        if let Some(n) = name {
+            self.w(" ");
+            self.w(n);
+        }
+        if let Some(base) = extends {
+            self.w(" extends ");
+            self.expr(base);
+        }
+        self.w("{");
+        for m in members {
+            match m {
+                ClassMember::Method {
+                    is_static,
+                    kind,
+                    is_generator,
+                    key,
+                    params,
+                    body,
+                } => {
+                    if *is_static {
+                        self.w("static ");
+                    }
+                    if let Some(k) = kind {
+                        self.w(k);
+                        self.w(" ");
+                    }
+                    if *is_generator {
+                        self.w("*");
+                    }
+                    self.key(key);
+                    self.w("(");
+                    self.patterns(params);
+                    self.w(")");
+                    self.body(body);
+                }
+                ClassMember::Field {
+                    is_static,
+                    key,
+                    value,
+                } => {
+                    if *is_static {
+                        self.w("static ");
+                    }
+                    self.key(key);
+                    if let Some(v) = value {
+                        self.w("=");
+                        self.expr(v);
+                    }
+                    self.w(";");
+                }
+            }
+        }
+        self.w("}");
     }
 
     fn key(&mut self, k: &PropKey) {

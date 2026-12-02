@@ -3626,7 +3626,8 @@ fn expression_errors_reach_the_session_banner_and_timeline() {
     let comp_name = query::display_name_of(&h.stage, &comp);
     assert!(
         text.starts_with(&format!(
-            "Error in property 'Rotation' of layer {index} ('{layer}') in comp '{comp_name}'.\n"
+            "Error at line 1 in property \u{2018}Rotation\u{2019} of layer {index} \
+             (\u{2018}{layer}\u{2019}) in comp \u{2018}{comp_name}\u{2019}.\n"
         )),
         "{text}"
     );

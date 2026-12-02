@@ -265,8 +265,9 @@ fn runtime_error_reports_the_line() {
         b.expr(&l, "transform:rotation", 0.0, "var x = 1;\nx = y + 1;\nx");
     });
     let ec = eval(&s, 0.0);
+    assert_eq!(ec.errors[0].line, Some(2));
     assert!(
-        ec.errors[0].message.contains("line 2"),
+        ec.errors[0].message.starts_with("ReferenceError: "),
         "{}",
         ec.errors[0].message
     );
@@ -586,7 +587,9 @@ fn time_conversions_follow_the_display_settings_and_rounding_mode() {
     assert!(comp.errors.is_empty(), "{:?}", comp.errors);
     assert_eq!(
         comp.layers[0].text.as_ref().unwrap().text,
-        "0|48|0.25|1|-00:00:00:01|-0000+03|00;01;00;02|3|true"
+        // Feet + frames is C's "%04d+%02d" of a truncated division (AE 26: -1 s at
+        // 30 fps is "-001+-14", tests/expr_compat).
+        "0|48|0.25|1|-00:00:00:01|0000+-3|00;01;00;02|3|true"
     );
 }
 
@@ -600,7 +603,7 @@ fn project_timecode_and_signed_footage_display() {
     assert!(comp.errors.is_empty(), "{:?}", comp.errors);
     assert_eq!(
         comp.layers[0].text.as_ref().unwrap().text,
-        "0:01:00:00|00:01:00:00|-0001+14"
+        "0:01:00:00|00:01:00:00|-001+-14"
     );
 }
 
@@ -1096,9 +1099,10 @@ fn vertical_styles_follow_the_utf16_selection() {
         let r = b.layer(MAIN, "R", "text");
         b.expr(&r,"text:source",doc("中🙂12A"),r#"
             var s = thisComp.layer("A").text.sourceText;
-            if (s.style.lineOrientation !== "vertical" || s.getStyleAt(5).baselineDirection !== "default")
+            // AE 26's styles have no lineOrientation to read, only to set.
+            if (s.style.lineOrientation !== undefined || s.getStyleAt(5).baselineDirection !== "default")
                 throw Error("wrong source style");
-            text.sourceText.style.setLineOrientation(s.style.lineOrientation)
+            text.sourceText.style.setLineOrientation("vertical")
                 .setBaselineDirection(s.getStyleAt(3).baselineDirection,3,2)
         "#);
     });
@@ -1442,8 +1446,8 @@ fn audio_levels_and_has_audio() {
             "text:source",
             Value::TextDocument(Box::new(TextDocument::new("x", "ArialMT", 50.0))),
             r#"var m = thisComp.layer("Music"), c = thisComp.layer("Clip"), p = thisComp.layer("Pre");
-               var e = "";
-               try { c.audioLevels; } catch (err) { e = err.message.split(".")[0]; }
+               // Every layer has Audio Levels; without audio they read [0, 0] (AE 26).
+               var e = c.audioLevels.value.join(",");
                [m.audioLevels.value.join(","), m.hasAudio, m.hasVideo, m.audioActive, c.hasAudio,
                 c.hasVideo, p.hasAudio, p.audioLevels.value.join(","), e].join("|")"#,
         );
@@ -1452,8 +1456,7 @@ fn audio_levels_and_has_audio() {
     assert!(ec.errors.is_empty(), "{:?}", ec.errors);
     assert_eq!(
         ec.layers[3].text.as_ref().unwrap().text,
-        "-6,-3|true|false|true|false|true|true|0,0|\
-         property or method named 'audioLevels' in Class 'Layer' is missing or does not exist"
+        "-6,-3|true|false|true|false|true|true|0,0|0,0"
     );
 }
 

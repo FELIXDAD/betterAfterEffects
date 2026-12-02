@@ -574,5 +574,9 @@ pub enum LightFalloff {
 pub struct AttrError {
     pub prim: PrimPath,
     pub attr: String,
+    /// AE's message, e.g. "ReferenceError: x is not defined".
     pub message: String,
+    /// The expression line it happened on (AE names it in the error banner).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
 }

@@ -99,7 +99,35 @@ impl EffectRegistries {
 static GLOBAL: RwLock<Option<EffectRegistries>> = RwLock::new(None);
 
 pub(crate) fn set_global(registries: EffectRegistries) {
+    bae_anim::set_effect_params(Arc::new(ParamNames(registries.defs.clone())));
     *GLOBAL.write().unwrap_or_else(|e| e.into_inner()) = Some(registries);
+}
+
+/// Parameter names for expressions (`effect("Gaussian Blur")("Blurriness")`,
+/// `("模糊度")` as zh AE writes it) from the effect definitions.
+struct ParamNames(Arc<Registry<EffectDef>>);
+
+impl bae_anim::EffectParams for ParamNames {
+    fn id(&self, match_name: &str, name: &str) -> Option<u32> {
+        let def = self.0.get(&registry_id(match_name))?;
+        def.params
+            .iter()
+            .find(|p| {
+                p.name == name
+                    || i18n::translation(&p.name) == Some(name)
+                    || p.match_name.as_deref() == Some(name)
+            })
+            .map(|p| p.id)
+    }
+
+    fn name(&self, match_name: &str, id: u32) -> Option<String> {
+        let def = self.0.get(&registry_id(match_name))?;
+        def.param(id).map(|p| p.name.clone())
+    }
+
+    fn count(&self, match_name: &str) -> Option<usize> {
+        Some(self.0.get(&registry_id(match_name))?.params.len())
+    }
 }
 
 /// The effect registries of `resources`, or the process-wide ones.
