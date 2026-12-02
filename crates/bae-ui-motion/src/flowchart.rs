@@ -789,7 +789,10 @@ impl Panel for FlowchartPanel {
             {
                 self.select(cx, n);
             }
-            if (title.double_clicked() || icon_resp.double_clicked()) && n.kind == Kind::Comp {
+            if (bae_ui::clicks::double_clicked(&title)
+                || bae_ui::clicks::double_clicked(&icon_resp))
+                && n.kind == Kind::Comp
+            {
                 session.lock().flowchart_root = Some(n.item.clone());
                 if self.locked {
                     self.pinned = Some(n.item.clone());

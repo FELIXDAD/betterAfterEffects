@@ -236,7 +236,7 @@ impl AeToolbar {
                 t.set(tool);
             }
         }
-        if resp.double_clicked() {
+        if bae_ui::clicks::double_clicked(&resp) {
             let modifiers = ui.input(|i| i.modifiers);
             self.double_click(cx, shown, modifiers);
         }

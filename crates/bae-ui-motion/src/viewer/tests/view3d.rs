@@ -69,6 +69,8 @@ fn three_d_views_switch_and_3d_layers_are_seen_through_their_camera() {
     };
     let pick = |h: &mut H, x: f64| {
         h.session().lock().selected_layers.clear();
+        // A second apart: two picks at one point are not a double-click.
+        h.time += 1.0;
         h.click(x, 180.0, Modifiers::NONE);
         !h.session().lock().selected_layers.is_empty()
     };

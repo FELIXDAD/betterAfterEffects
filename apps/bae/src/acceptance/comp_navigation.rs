@@ -291,6 +291,51 @@ fn double_clicking_project_footage_opens_the_footage_panel() {
     assert_eq!(shown, Some(solid));
 }
 
+/// Clicking a comp to select it, then double-clicking it opens it, though the
+/// clicks are 450 ms apart (inside Windows' 500 ms) with a slow frame between
+/// them. egui called the second click of such a double-click a triple-click
+/// (it counts from the click before last), so nothing opened (user report,
+/// Windows).
+#[test]
+fn select_then_slow_double_click_opens_the_comp() {
+    let mut h = fixture();
+    h.ctx
+        .options_mut(|o| o.input_options.max_double_click_delay = 0.5);
+    let other = project_row(&h, "Other");
+    // A frame of `secs` (the UI thread busy for that long).
+    let slow_frame = |h: &mut Ui, secs: f64| {
+        let now = h.ctx.input(|i| i.time);
+        h.input_mut().time = Some(now + secs);
+        frame(h);
+        // kittest keeps `time` in its input: back to its fixed steps.
+        h.input_mut().time = None;
+    };
+    let press_release = |h: &mut Ui| {
+        for pressed in [true, false] {
+            send(
+                h,
+                Event::PointerButton {
+                    pos: other,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            );
+        }
+    };
+    pause(&mut h);
+    send(&mut h, Event::PointerMoved(other));
+    // Select, wait just over the double-click time, then double-click with
+    // a slow frame between the two clicks.
+    press_release(&mut h);
+    slow_frame(&mut h, 0.5);
+    press_release(&mut h);
+    slow_frame(&mut h, 0.4);
+    press_release(&mut h);
+    settle(&mut h);
+    assert_eq!(h.state().name(&h.state().active_comp().unwrap()), "Other");
+}
+
 /// A movie used in the open comp: double-clicking it in the Project panel
 /// shows it in the Footage panel, not its layer in the comp (0.2.0).
 #[test]

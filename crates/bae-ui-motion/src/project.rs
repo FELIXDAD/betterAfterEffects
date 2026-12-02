@@ -809,7 +809,11 @@ impl Panel for ProjectPanel {
                 // Rows touch: each is 18 pt plus its line (AE).
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (i, row) in rows.iter().enumerate() {
-                    let (id, rect) = ui.allocate_space(vec2(width, ROW_H));
+                    let (_, rect) = ui.allocate_space(vec2(width, ROW_H));
+                    // Keyed by the item, so a press and its release (and the
+                    // clicks of a double-click) land on the same row whatever
+                    // selecting it changes above.
+                    let id = ui.make_persistent_id(("project_row", row.path.as_str()));
                     if self.scroll_to.as_ref() == Some(&row.path) {
                         ui.scroll_to_rect(rect, Some(egui::Align::Center));
                         self.scroll_to = None;
@@ -947,7 +951,7 @@ impl Panel for ProjectPanel {
                             s.selected_items = vec![row.path.clone()];
                         }
                     }
-                    if resp.double_clicked() {
+                    if bae_ui::clicks::double_clicked(&resp) {
                         match row.kind {
                             ItemKind::Comp => open_comp = Some(row.path.clone()),
                             // AE: footage and solids open in the Footage panel.
@@ -1008,7 +1012,7 @@ impl Panel for ProjectPanel {
                     if resp.clicked() {
                         session.lock().selected_items.clear();
                     }
-                    if resp.double_clicked() {
+                    if bae_ui::clicks::double_clicked(&resp) {
                         cx.invoke(crate::actions::ids::IMPORT_FILE);
                     }
                     common::context_menu(&resp, &mut |ui| {

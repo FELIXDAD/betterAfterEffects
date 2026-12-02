@@ -157,7 +157,7 @@ pub fn show(ui: &mut Ui, title: &str, dirty: bool) -> Response {
         None => {}
     }
 
-    if bar.double_clicked() {
+    if crate::clicks::double_clicked(&bar) {
         ui.ctx()
             .send_viewport_cmd(ViewportCommand::Maximized(!maximized));
     } else if bar.drag_started_by(PointerButton::Primary) {

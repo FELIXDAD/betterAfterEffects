@@ -680,6 +680,9 @@ impl Shell {
         // Double-clicks follow the system setting, as in AE (egui's 0.3 s,
         // measured between frames, missed ordinary double-clicks, #735).
         egui_ctx.options_mut(|o| o.input_options.max_double_click_delay = double_click_time());
+        // Clicks are counted as the system counts them, across the whole app
+        // (egui called select-then-double-click a triple-click).
+        bae_ui::clicks::configure(&egui_ctx, double_click_distance());
         // Extra egui viewports (floating panels) render embedded in the main
         // window until native multi-window support lands.
         egui_ctx.set_embed_viewports(true);
@@ -1701,6 +1704,29 @@ fn double_click_time() -> f64 {
         }
     }
     0.5
+}
+
+/// How far apart (physical pixels, either way) the clicks of a double-click
+/// may be: half of Windows' double-click rectangle (4 px by default). macOS
+/// has no such setting; egui's click distance applies.
+fn double_click_distance() -> Option<f32> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, SM_CXDOUBLECLK, SM_CYDOUBLECLK,
+        };
+        // SAFETY: reads system metrics; no preconditions.
+        let (w, h) = unsafe {
+            (
+                GetSystemMetrics(SM_CXDOUBLECLK),
+                GetSystemMetrics(SM_CYDOUBLECLK),
+            )
+        };
+        if w > 0 && h > 0 {
+            return Some(w.max(h) as f32 / 2.0);
+        }
+    }
+    None
 }
 
 /// The command for projects Finder asked to open: one project at a time, like AE and

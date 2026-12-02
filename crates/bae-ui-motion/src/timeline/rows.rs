@@ -312,7 +312,7 @@ impl TimelinePanel {
                     if resp.clicked() {
                         select_layer(session, stage, layer, ui.input(|i| i.modifiers));
                     }
-                    if resp.double_clicked() {
+                    if bae_ui::clicks::double_clicked(&resp) {
                         crate::layer_panel::open_clicked(
                             cx,
                             session,
@@ -579,11 +579,10 @@ impl TimelinePanel {
                             color::TEXT,
                             r.width(),
                         );
-                        if ui
+                        let resp = ui
                             .interact(r, rid("comment"), Sense::click())
-                            .labeled_value(egui::WidgetType::Label, tr("Comment"), &comment)
-                            .double_clicked()
-                            && !query::is_locked(stage, layer)
+                            .labeled_value(egui::WidgetType::Label, tr("Comment"), &comment);
+                        if bae_ui::clicks::double_clicked(&resp) && !query::is_locked(stage, layer)
                         {
                             self.comment_edit = Some((layer.clone(), comment));
                         }

@@ -1902,7 +1902,7 @@ impl Panel for CompositionViewer {
         } else {
             tool
         };
-        if resp.double_clicked()
+        if bae_ui::clicks::double_clicked(&resp)
             && effective.is_layer_paint()
             && crate::prefs::current(cx.resources)
                 .bool("composition.double_click_paint_roto_opens_layer")

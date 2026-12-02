@@ -512,7 +512,7 @@ pub(super) fn frame(
         state.free = None;
     }
     if tool == Tool::Selection
-        && resp.double_clicked()
+        && bae_ui::clicks::double_clicked(resp)
         && let Some(pos) = hover
         && let Some(hit) = overlay::hit(&paths, view, pos)
     {
@@ -532,7 +532,7 @@ pub(super) fn frame(
         state.free = FreeTransform::new(&paths[pi], &sel);
         state.path_drag = None;
     } else if tool == Tool::Selection
-        && resp.double_clicked()
+        && bae_ui::clicks::double_clicked(resp)
         && let Some(pos) = hover
     {
         // AE: double-clicking a text layer edits its text (Type tool); a shape
@@ -736,7 +736,7 @@ pub(super) fn frame(
     // The second click of a double-click is the double-click's (AE: it
     // selects a group, edits text …), not a click of its own.
     if resp.clicked_by(PointerButton::Primary)
-        && !resp.double_clicked()
+        && !bae_ui::clicks::double_clicked(resp)
         && let Some((press, at_press)) = state.press.clone()
     {
         let mut s = session.lock();

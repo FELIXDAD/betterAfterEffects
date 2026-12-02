@@ -269,7 +269,7 @@ impl TimelinePanel {
                     }
                 }
             }
-            if resp.double_clicked() {
+            if bae_ui::clicks::double_clicked(&resp) {
                 session.lock().set_time(info, ct);
             }
             // The drag starts where the button went down (egui reports it a few

@@ -618,6 +618,7 @@ pub fn ui_font_definitions() -> FontDefinitions {
 /// Apply the AE dark look to egui's built-in widgets.
 pub fn apply(ctx: &Context) {
     install_fonts(ctx);
+    crate::clicks::configure(ctx, None);
     ctx.all_styles_mut(|style| {
         style.text_styles = [
             (TextStyle::Small, small()),
