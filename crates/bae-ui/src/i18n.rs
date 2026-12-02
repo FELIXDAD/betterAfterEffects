@@ -171,6 +171,14 @@ const ZH: &[(&str, &str)] = &[
     ("Close Panel Group", "关闭面板组"),
     ("Undock Panel Group", "浮动面板组"),
     ("Maximize Panel Group", "最大化面板组"),
+    // $$$/AE/KB/S/GeneralPanel/Window/*, General/CloseWindow.
+    ("Select Next Panel in Frame", "选择帧中的下一个面板"),
+    ("Select Previous Panel in Frame", "选择帧中的上一个面板"),
+    (
+        "Close Current Viewer or All Viewers of Same Type",
+        "关闭当前查看器或相同类型的所有查看器",
+    ),
+    ("Maximize App Window", "最大化应用窗口"),
     ("Restore Panel Group Size", "恢复面板组大小"),
     ("Stacked Panel Group", "堆叠的面板组"),
     ("Solo Panels in Stack", "堆栈中的单独面板"),

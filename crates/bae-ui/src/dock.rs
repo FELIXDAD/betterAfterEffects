@@ -746,6 +746,21 @@ impl Dock {
         }
     }
 
+    /// Brings the focused frame's next (`step` 1) or previous (−1) panel to
+    /// the front, wrapping around.
+    pub fn cycle_tab(&mut self, step: isize) {
+        let Some(fid) = self.focused else {
+            return;
+        };
+        if let Some(f) = self.frame_mut(fid)
+            && !f.tabs.is_empty()
+        {
+            let n = f.tabs.len() as isize;
+            let i = (f.active as isize + step).rem_euclid(n) as usize;
+            f.activate(i);
+        }
+    }
+
     /// Bring a panel to front, or add it to the focused frame if it is closed.
     pub fn open(&mut self, panel: PanelId) {
         self.open_near(panel, &[]);
@@ -2391,6 +2406,21 @@ pub fn frame_rects(root: &Node, rect: Rect) -> Vec<(FrameId, Rect)> {
 mod tests {
     use super::*;
     use egui::{Event, Modifiers, PointerButton, RawInput};
+
+    /// AE's Select Next / Previous Panel in Frame (Alt+Shift+. / ,): the
+    /// focused group's tabs in turn, wrapping around.
+    #[test]
+    fn cycle_tab_walks_the_focused_frame() {
+        let mut dock = Dock::new(ae_default());
+        let project = PanelId::new("project");
+        dock.focus_panel(&project);
+        dock.cycle_tab(1);
+        assert_eq!(dock.focused_panel(), Some(&PanelId::new("effect_controls")));
+        dock.cycle_tab(1);
+        assert_eq!(dock.focused_panel(), Some(&project));
+        dock.cycle_tab(-1);
+        assert_eq!(dock.focused_panel(), Some(&PanelId::new("effect_controls")));
+    }
 
     /// AE 2026 "Default" workspace below the toolbar (1728×1000 window).
     fn ae_default() -> Node {

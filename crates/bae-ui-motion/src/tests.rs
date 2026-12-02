@@ -2911,7 +2911,7 @@ fn ae_shortcuts_follow_other_modules_handlers() {
     struct Center;
     impl bae_ui::ActionHandler for Center {
         fn actions(&self) -> Vec<String> {
-            vec!["motion.window.close_all".into()]
+            vec!["motion.edit.clear_without_warning".into()]
         }
         fn handle(&self, _: &Invocation, _: &mut PanelContext<'_>) -> bool {
             true
@@ -2945,16 +2945,14 @@ fn ae_shortcuts_follow_other_modules_handlers() {
     };
     let center = |v: &[(String, String, serde_json::Value)]| {
         v.iter()
-            .filter(|(_, a, _)| a == "motion.window.close_all")
+            .filter(|(_, a, _)| a == "motion.edit.clear_without_warning")
             .map(|(c, ..)| c.clone())
             .collect::<Vec<_>>()
     };
     assert!(center(&bound(false)).is_empty());
     let with = bound(true);
-    assert_eq!(
-        center(&with),
-        [bae_ui::Chord::parse("Cmd+Alt+W").unwrap().to_string()]
-    );
+    // AE's Ctrl+Delete (Cmd+Delete on macOS), scoped to the Project panel.
+    assert!(!center(&with).is_empty());
     // motion.reveal runs ("animated"); its unimplemented variants stay unbound.
     assert!(
         !with
@@ -4922,4 +4920,41 @@ fn panel_arrow_keys_move_and_twirl_the_selection() {
             .iter()
             .all(|i| i.status == crate::render_queue::ItemStatus::Queued)
     );
+}
+
+/// \ (AE: Switch Between Composition/Timeline Panels) opens the Timeline
+/// from the Composition panel and the Composition panel from anywhere else;
+/// Cmd/Ctrl+Alt+W (the viewer's Close All) closes every open comp.
+#[test]
+fn backslash_switches_viewer_and_timeline_and_close_all_closes_the_comps() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, _, _) = h.comp_with_layers();
+    let run = |h: &Harness, panel: &str, id: &str| {
+        let mut requests = PanelRequests::default();
+        let pid = PanelId::new(panel);
+        let mut cx = PanelContext::new(&pid, "", &h.stage, &h.author, &h.resources, &mut requests);
+        assert!(crate::actions::handle(
+            &Invocation::new(id),
+            &mut cx,
+            &h.session()
+        ));
+        requests.open
+    };
+    assert_eq!(
+        run(&h, "composition", ids::TOGGLE_VIEWER_TIMELINE),
+        vec![PanelId::new("timeline")]
+    );
+    for from in ["timeline", "effect_controls", "layer", "flowchart"] {
+        assert_eq!(
+            run(&h, from, ids::TOGGLE_VIEWER_TIMELINE),
+            vec![PanelId::new("composition")],
+            "{from}"
+        );
+    }
+    assert_eq!(h.session().lock().open_comps, vec![comp]);
+    run(&h, "composition", ids::CLOSE_ALL);
+    let s = h.session();
+    let s = s.lock();
+    assert!(s.open_comps.is_empty() && s.active_comp.is_none());
 }

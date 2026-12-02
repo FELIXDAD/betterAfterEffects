@@ -1201,6 +1201,27 @@ impl Workbench {
                 self.dock.toggle_maximize(None);
                 true
             }
+            ids::NEXT_TAB | ids::PREVIOUS_TAB => {
+                self.dock
+                    .cycle_tab(if inv.id == ids::NEXT_TAB { 1 } else { -1 });
+                true
+            }
+            ids::CLOSE_SAME_KIND => {
+                if let Some(focused) = self.dock.focused_panel().cloned() {
+                    let same: Vec<PanelId> = self
+                        .dock
+                        .frame_ids()
+                        .into_iter()
+                        .filter_map(|f| self.dock.frame(f))
+                        .flat_map(|f| f.tabs.clone())
+                        .filter(|p| p.kind() == focused.kind())
+                        .collect();
+                    for p in same {
+                        self.close_panel(&p, cx);
+                    }
+                }
+                true
+            }
             ids::EDIT_WORKSPACES => {
                 self.dialogs.edit_open = true;
                 true

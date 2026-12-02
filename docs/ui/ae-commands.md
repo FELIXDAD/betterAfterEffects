@@ -691,10 +691,10 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 |---|---|---|---|---|---|---|---|
 | `CloseTimelinePanelsToLeft` | `motion.timeline.close_timeline_panels_to_left` |  |  |  |  | C | ⏸ |
 | `CloseTimelinePanelsToRight` | `motion.timeline.close_timeline_panels_to_right` |  |  |  |  | C | ⏸ |
-| `SelectNextTab` | `motion.panel.select_next_tab` |  | Alt+Shift+. | Opt+Shift+. |  | B | ☐ |
-| `SelectPrevTab` | `motion.panel.select_previous_tab` |  | Alt+Shift+, | Opt+Shift+, |  | B | ☐ |
+| `SelectNextTab` | `window.next_tab` |  | Alt+Shift+. | Opt+Shift+. |  | B | ✅ |
+| `SelectPrevTab` | `window.previous_tab` |  | Alt+Shift+, | Opt+Shift+, |  | B | ✅ |
 | `ToggleTabPanelMaximize` | `window.maximize_frame` |  | \` | \` |  | B | ✅ |
-| `ZoomWindowMega` | `motion.panel.maximize_application_window` |  | Ctrl+\\ | Cmd+\\ |  | B | ☐ |
+| `ZoomWindowMega` | `window.maximize_window` |  | Ctrl+\\ | Cmd+\\ |  | B | ✅ |
 | `ZoomWindowMegaMainMonitor` | `motion.panel.fit_application_window_to_main_monitor` |  | Ctrl+Alt+\\ | Cmd+Opt+\\ |  | B | ⏸ |
 
 ### `CCompCloneCmd`
@@ -727,7 +727,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `CompOpenCompStuff` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ |  | B | ☐ |
+| `CompOpenCompStuff` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ |  | B | ✅ |
 | `CompScollSelectedLayerToTop` | `motion.timeline.scroll_selected_layer_to_top` |  | X | X |  | C | ✅ |
 | `CompScrollToCurrentTime` | `motion.timeline.scroll_to_current_time` |  | D | D |  | C | ✅ |
 | `CompSelectLayer1` | `motion.timeline.select_layer` | `{"index":1}` | Pad1 | Pad1 |  | B | ✅ |
@@ -936,7 +936,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
 | `CancelAllPreviews` | `motion.comp.cancel_all_previews` |  | Esc | Esc |  | B | ☐ |
-| `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ |  | B | ☐ |
+| `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ |  | B | ✅ |
 | `OpenMRUContext` | `motion.panel.activate_most_recent_viewer` |  | Shift+Esc | Shift+Esc |  | B | ⏸ |
 | `PreviewAudio` | `motion.comp.preview_audio` | `{"work_area":false}` | PadDecimal / PadComma / PadDelete | PadDecimal / PadComma / PadDelete / Control+. |  | B | ⏸ |
 | `PreviewAudioWorkArea` | `motion.comp.preview_audio` | `{"work_area":true}` | Alt+PadDecimal / Alt+PadComma / Alt+PadDelete | Opt+PadDecimal / Opt+PadComma / Opt+PadDelete / Control+Opt+. |  | B | ⏸ |
@@ -1030,14 +1030,14 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `FitItemView` | `viewer.fit` |  | Shift+/ | Shift+/ | effect_controls | A | ✅ |
 | `FitItemViewUpTo100` | `motion.viewer.fit_up_to_100` |  | Alt+/ | Opt+/ | effect_controls | A | ✅ |
 | `NOP` | `motion.panel.nop` |  |  |  | effect_controls | B | Ⓐ |
-| `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ | effect_controls | B | ☐ |
+| `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ | effect_controls | B | ✅ |
 | `SelectNext` | `motion.panel.select_next` | `{"add":false}` | Down | Down | effect_controls | B | ✅ |
 | `SelectNextAdd` | `motion.panel.select_next` | `{"add":true}` | Shift+Down | Shift+Down | effect_controls | B | ✅ |
 | `SelectPrevious` | `motion.panel.select_previous` | `{"add":false}` | Up | Up | effect_controls | B | ✅ |
 | `SelectPreviousAdd` | `motion.panel.select_previous` | `{"add":true}` | Shift+Up | Shift+Up | effect_controls | B | ✅ |
 | `TwirlClosed` | `motion.panel.twirl_closed` |  | Left | Left | effect_controls | B | ✅ |
 | `TwirlOpen` | `motion.panel.twirl_open` |  | Right | Right | effect_controls | B | ✅ |
-| `Zoom100Percent` | `motion.viewer.zoom_100` |  | / | / | effect_controls | A | ☐ |
+| `Zoom100Percent` | `motion.viewer.zoom_100` |  | / | / | effect_controls | A | ✅ |
 | `ZoomInResize` | `motion.viewer.zoom_in_resize` |  | Alt+. / Ctrl+= | Opt+. / Cmd+= | effect_controls | A | ⏸ |
 | `ZoomNoScroll` | `motion.viewer.zoom_100_resize` |  | Ctrl+Alt+/ | Cmd+Opt+/ | effect_controls | A | ⏸ |
 | `ZoomOutResize` | `motion.viewer.zoom_out_resize` |  | Alt+, / Ctrl+- | Opt+, / Cmd+- | effect_controls | A | ⏸ |
@@ -1061,7 +1061,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | `FitItemViewUpTo100` | `motion.viewer.fit_up_to_100` |  | Alt+/ | Opt+/ | composition | A | ✅ |
 | `SelectNextMask` | `motion.layer.select_next_mask` |  | Alt+\` | Opt+\` | composition | A | ⏸ |
 | `SelectPreviousMask` | `motion.layer.select_previous_mask` |  | Alt+Shift+\` | Opt+Shift+\` | composition | A | ⏸ |
-| `Zoom100Percent` | `motion.viewer.zoom_100` |  | / | / | composition | A | ☐ |
+| `Zoom100Percent` | `motion.viewer.zoom_100` |  | / | / | composition | A | ✅ |
 | `ZoomInResize` | `motion.viewer.zoom_in_resize` |  | Alt+. / Ctrl+= | Opt+. / Cmd+= | composition | A | ⏸ |
 | `ZoomNoScroll` | `motion.viewer.zoom_100_resize` |  | Ctrl+Alt+/ | Cmd+Opt+/ | composition | A | ⏸ |
 | `ZoomOutResize` | `motion.viewer.zoom_out_resize` |  | Alt+, / Ctrl+- | Opt+, / Cmd+- | composition | A | ⏸ |
@@ -1071,7 +1071,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
 | `ClearMask` | `motion.layer.delete_mask_or_vertices` |  | Alt+Backspace / Alt+Delete | Opt+Backspace / Opt+Delete | layer | A | ⏸ |
-| `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ | layer | B | ☐ |
+| `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ | layer | B | ✅ |
 | `TimeSetIn` | `motion.move_in` |  | [ | [ | layer | B | ✅ |
 | `TimeSetOut` | `motion.move_out` |  | ] | ] | layer | B | ✅ |
 | `TimeStretchIn` | `motion.timeline.stretch_in_point_to_current_time` |  | Ctrl+Shift+, | Cmd+Shift+, | layer | C | ✅ |
@@ -1122,8 +1122,8 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 |---|---|---|---|---|---|---|---|
 | `AddItemToCompReplaceLayer` | `motion.file.replace_layer_with_footage` |  | Ctrl+Alt+/ | Cmd+Opt+/ |  | E | ☐ |
 | `BestQualityRecurse` | `motion.layer.quality` | `{"quality":"best","nested":true}` |  | Control+Cmd+U |  | B | ⏸ |
-| `CloseAll` | `motion.window.close_all` |  | Ctrl+Alt+W | Cmd+Opt+W |  | B | ☐ |
-| `CloseWindow` | `motion.window.close_panel_group` |  | Ctrl+Shift+W | Cmd+Shift+W |  | B | ☐ |
+| `CloseAll` | `motion.window.close_all` |  | Ctrl+Alt+W | Cmd+Opt+W |  | B | ✅ |
+| `CloseWindow` | `window.close_same_kind` |  | Ctrl+Shift+W | Cmd+Shift+W |  | B | ✅ |
 | `CompToggleUberAnimatingKeyframesAddState` | `motion.reveal` | `{"what":"animated","add":true}` | Shift+U | Shift+U |  | B | ✅ |
 | `CompToggleUberAnimatingKeyframesAndExpressionsAddState` | `motion.reveal` | `{"what":"animation","add":true}` |  |  |  | B | ✅ |
 | `CustResNoDialogRecurse` | `motion.view.resolution_custom` | `{"nested":true}` |  | Control+Cmd+Opt+J |  | E | ✅ |
@@ -1168,7 +1168,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
 | `ClearWithoutWarning` | `motion.edit.clear_without_warning` |  | Ctrl+Backspace | Cmd+Backspace | flowchart | E | ⏸ |
-| `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ | flowchart | B | ☐ |
+| `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ | flowchart | B | ✅ |
 | `Zoom100Percent` | `motion.viewer.zoom_100` |  | / | / | flowchart | A | ☐ |
 
 ### `MacSysShortcutsAlt`

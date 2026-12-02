@@ -167,6 +167,11 @@ pub mod ids {
     /// Animation > Track this Property: a track whose motion target is the
     /// selected property (its motion source asked for first).
     pub const TRACK_THIS_PROPERTY: &str = "motion.anim.track_this_property";
+    /// \: from the Composition panel to the Timeline, from anywhere else to
+    /// the Composition panel (AE: Switch Between Composition/Timeline Panels).
+    pub const TOGGLE_VIEWER_TIMELINE: &str = "motion.panel.toggle_viewer_timeline";
+    /// Cmd/Ctrl+Alt+W: the viewer's Close All (every open comp).
+    pub const CLOSE_ALL: &str = "motion.window.close_all";
     /// Animation > Track Mask: the Tracker panel's mask tracking for the
     /// selected masks.
     pub const TRACK_MASK: &str = "motion.anim.track_mask";
@@ -472,6 +477,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "Collapse Selected Item",
     ),
     (crate::render_queue::keys::START, "Start Render"),
+    (
+        ids::TOGGLE_VIEWER_TIMELINE,
+        "Switch Between Composition/Timeline Panels",
+    ),
+    (ids::CLOSE_ALL, "Close All"),
     (crate::render_queue::keys::STOP, "Stop Render"),
     (ids::TRACK_MASK, "Track Mask"),
     (ids::LIFT_WORK_AREA, "Lift Work Area"),
@@ -2093,6 +2103,23 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             if let Err(error) = store.set(prefs) {
                 tracing::warn!(%error, "could not save idle cache setting");
             }
+        }
+        return true;
+    }
+    if id == ids::TOGGLE_VIEWER_TIMELINE {
+        let to = if cx.panel.kind() == "composition" {
+            "timeline"
+        } else {
+            "composition"
+        };
+        cx.open_panel(to);
+        return true;
+    }
+    if id == ids::CLOSE_ALL {
+        let comps = session.lock().open_comps.clone();
+        let mut s = session.lock();
+        for c in &comps {
+            s.close_comp(c);
         }
         return true;
     }
@@ -3974,6 +4001,12 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Collapse Selected Item", "折叠所选项"),
     // $$$/AE/KB/S/RenderQueuePanel/StartRenderQueue, StopRenderQueue.
     ("Start Render", "开始渲染"),
+    // $$$/AE/KB/S/Previewing/OpenComp, ViewerTabMenu/CloseAll.
+    (
+        "Switch Between Composition/Timeline Panels",
+        "在合成/时间轴面板之间切换",
+    ),
+    ("Close All", "全部关闭"),
     ("Stop Render", "停止渲染"),
     ("Track Mask", "跟踪蒙版"),
     ("Lift Work Area", "提升工作区域"),

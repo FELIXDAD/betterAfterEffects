@@ -800,6 +800,11 @@ impl Shell {
                     view.window.set_minimized(true);
                 }
             }
+            ids::MAXIMIZE_WINDOW => {
+                if let Some(view) = &self.view {
+                    view.window.set_maximized(!view.window.is_maximized());
+                }
+            }
             ids::HELP => tracing::info!("`{}` is not implemented yet", inv.id),
             // Edit ▸ Purge: the motion module empties the memory caches; the
             // undo steps and the disk cache belong to the shell.
