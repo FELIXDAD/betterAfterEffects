@@ -1173,7 +1173,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `ClearWithoutWarning` | `motion.edit.clear_without_warning` |  | Ctrl+Backspace | Cmd+Backspace | flowchart | E | ⏸ |
+| `ClearWithoutWarning` | `motion.edit.clear_without_warning` |  | Ctrl+Backspace | Cmd+Backspace | flowchart | E | ✅ |
 | `OpenComp` | `motion.panel.toggle_viewer_timeline` |  | \\ | \\ | flowchart | B | ✅ |
 | `Zoom100Percent` | `motion.viewer.zoom_100` |  | / | / | flowchart | A | ✅ |
 
@@ -1194,7 +1194,7 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
 | `AddItemToCompReplaceLayer` | `motion.file.replace_layer_with_footage` |  | Ctrl+Alt+/ | Cmd+Opt+/ | project | E | ✅ |
-| `ClearWithoutWarning` | `motion.edit.clear_without_warning` |  | Ctrl+Backspace | Cmd+Backspace | project | E | ☐ |
+| `ClearWithoutWarning` | `motion.edit.clear_without_warning` |  | Ctrl+Backspace | Cmd+Backspace | project | E | ✅ |
 | `OpenItemWindow` | `motion.project.open_item` |  | PadEnter | PadEnter | project | E | ✅ |
 | `SelectNext` | `motion.panel.select_next` | `{"add":false}` | Down | Down | project | B | ✅ |
 | `SelectNextAdd` | `motion.panel.select_next` | `{"add":true}` | Shift+Down | Shift+Down | project | B | ✅ |

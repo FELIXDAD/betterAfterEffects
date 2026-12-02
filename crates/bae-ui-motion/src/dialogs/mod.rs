@@ -11,6 +11,7 @@ mod camera_settings;
 pub(crate) mod collect_files;
 mod comp_from_selection;
 mod comp_settings;
+pub(crate) mod delete_items;
 pub(crate) mod fields;
 mod go_to_time;
 pub(crate) mod interpret_footage;
@@ -117,6 +118,8 @@ pub enum Dialog {
     CollectFiles(Box<collect_files::CollectFilesDialog>),
     /// Composition ▸ Save Frame As ▸ Photoshop Layers… (its progress).
     PhotoshopLayers(photoshop_layers::PhotoshopLayersDialog),
+    /// Delete's question for project items in use (Project panel, Flowchart).
+    DeleteItems(Box<delete_items::DeleteItems>),
 }
 
 /// Open dialog and remembered values.
@@ -664,6 +667,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::SceneEdit(d) => d.ui(ctx, cx),
             Dialog::CollectFiles(d) => d.ui(ctx, cx),
             Dialog::PhotoshopLayers(d) => d.ui(ctx, cx),
+            Dialog::DeleteItems(d) => d.ui(ctx, cx),
         };
         let mut lock = dialogs.lock();
         if keep && lock.open.is_none() {
@@ -682,4 +686,5 @@ pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ae_import::ZH);
     bae_ui::i18n::register(scene_edit::ZH);
     bae_ui::i18n::register(collect_files::ZH);
+    bae_ui::i18n::register(delete_items::ZH);
 }

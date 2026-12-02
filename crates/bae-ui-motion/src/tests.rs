@@ -3031,7 +3031,7 @@ fn ae_shortcuts_follow_other_modules_handlers() {
     struct Center;
     impl bae_ui::ActionHandler for Center {
         fn actions(&self) -> Vec<String> {
-            vec!["motion.edit.clear_without_warning".into()]
+            vec!["motion.file.scan_for_changed_footage".into()]
         }
         fn handle(&self, _: &Invocation, _: &mut PanelContext<'_>) -> bool {
             true
@@ -3065,13 +3065,13 @@ fn ae_shortcuts_follow_other_modules_handlers() {
     };
     let center = |v: &[(String, String, serde_json::Value)]| {
         v.iter()
-            .filter(|(_, a, _)| a == "motion.edit.clear_without_warning")
+            .filter(|(_, a, _)| a == "motion.file.scan_for_changed_footage")
             .map(|(c, ..)| c.clone())
             .collect::<Vec<_>>()
     };
     assert!(center(&bound(false)).is_empty());
     let with = bound(true);
-    // AE's Ctrl+Delete (Cmd+Delete on macOS), scoped to the Project panel.
+    // AE's Scan for Changed Footage shortcut.
     assert!(!center(&with).is_empty());
     // motion.reveal runs ("animated"); its unimplemented variants stay unbound.
     assert!(
@@ -5963,4 +5963,86 @@ fn collect_files_dialog_counts_the_files() {
     h.dialog_frame(vec![key(egui::Key::Escape)]);
     h.dialog_frame(Vec::new());
     assert!(!h.dialogs().is_open());
+}
+
+/// Delete in the Project panel asks AE's question for an item layers use
+/// (Escape keeps it, Enter deletes), Cmd/Ctrl+Delete (Delete Without
+/// Confirmation) deletes at once, an unused item goes without the question.
+#[test]
+fn project_delete_asks_for_items_in_use() {
+    use crate::actions::ids;
+    use crate::dialogs::delete_items::question;
+    let mut h = Harness::new();
+    let (comp, solid, _shape) = h.comp_with_layers();
+    let source = |h: &Harness, l: &PrimPath| {
+        h.stage
+            .prim(l)
+            .and_then(|v| v.value("source"))
+            .and_then(Value::as_prim_ref)
+            .cloned()
+            .unwrap()
+    };
+    let red = source(&h, &solid);
+    let name = query::display_name_of(&h.stage, &red);
+    assert_eq!(
+        question(&h.stage, std::slice::from_ref(&red)),
+        Some(format!(
+            "Are you sure you want to remove Solid “{name}”, which is used in 1 composition?"
+        ))
+    );
+    // A comp nested twice in one comp and once in another.
+    let new_comp = |h: &mut Harness| {
+        PrimPath::new(
+            h.run("comp.create", json!({"width": 64, "height": 64}))["path"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let (inner, other) = (new_comp(&mut h), new_comp(&mut h));
+    for outer in [&comp, &comp] {
+        h.run(
+            "layer.create",
+            json!({"comp": outer, "kind": "pre_comp", "source": inner}),
+        );
+    }
+    let inner_name = query::display_name_of(&h.stage, &inner);
+    assert_eq!(
+        question(&h.stage, std::slice::from_ref(&inner)).unwrap(),
+        format!(
+            "Are you sure you want to delete Composition “{inner_name}”, which is used 2 times in 1 composition?"
+        )
+    );
+    h.run(
+        "layer.create",
+        json!({"comp": other, "kind": "pre_comp", "source": inner}),
+    );
+    assert!(
+        question(&h.stage, std::slice::from_ref(&inner))
+            .unwrap()
+            .ends_with("used a total of 3 times in 2 compositions?")
+    );
+    assert_eq!(
+        question(&h.stage, &[red.clone(), inner.clone()]).unwrap(),
+        "Are you sure you want to delete the 2 selected project item(s), including folders and their contents?"
+    );
+    // Delete asks; Escape keeps the solid, Enter deletes it.
+    let mut project = ProjectPanel::default();
+    h.session().lock().selected_items = vec![red.clone()];
+    let r = h.action(&mut project, Invocation::new(ids::DELETE));
+    assert!(r.invocations.is_empty(), "the question comes first");
+    assert!(h.answer_dialog(egui::Key::Escape).invocations.is_empty());
+    h.action(&mut project, Invocation::new(ids::DELETE));
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(r.invocations[0].id, "item.delete");
+    h.apply(r);
+    assert!(!h.stage.has_prim(&red));
+    assert!(h.session().lock().selected_items.is_empty());
+    // Cmd/Ctrl+Delete: no question; an unused comp: none either.
+    h.session().lock().selected_items = vec![inner.clone()];
+    let r = h.action(&mut project, Invocation::new(ids::CLEAR_WITHOUT_WARNING));
+    assert_eq!(r.invocations[0].id, "item.delete");
+    h.apply(r);
+    assert!(!h.stage.has_prim(&inner));
+    assert_eq!(question(&h.stage, std::slice::from_ref(&other)), None);
 }

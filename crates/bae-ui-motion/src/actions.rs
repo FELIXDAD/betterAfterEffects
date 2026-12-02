@@ -368,6 +368,8 @@ pub mod ids {
     pub const LAST_COMP: &str = "motion.panel.activate_most_recent_viewer";
     /// File ▸ Dependencies ▸ Collect Files… (its dialog).
     pub const COLLECT_FILES: &str = crate::dialogs::collect_files::ACTION;
+    /// Project panel / Flowchart: Delete without AE's question (Cmd/Ctrl+Delete).
+    pub const CLEAR_WITHOUT_WARNING: &str = crate::dialogs::delete_items::CLEAR_WITHOUT_WARNING;
     /// Help ▸ Keyboard Shortcuts… (the shortcut editor) and Help ▸ Provide
     /// Feedback… (the project's issue tracker).
     pub const HELP_SHORTCUTS: &str = "motion.help.keyboard_shortcuts";
@@ -914,6 +916,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ),
     (ids::PROJECT_FLOWCHART, "Show Flowchart for Project"),
     (ids::COLLECT_FILES, "Collect Files..."),
+    (ids::CLEAR_WITHOUT_WARNING, "Delete Without Confirmation"),
     (ids::HELP_SHORTCUTS, "Keyboard Shortcuts..."),
     (ids::FEEDBACK, "Provide Feedback..."),
     (ids::IN_APP_TUTORIALS, "BAE In-App Tutorials..."),
@@ -3035,6 +3038,11 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::COLLECT_FILES => {
             crate::dialogs::collect_files::open(cx);
+            return true;
+        }
+        ids::CLEAR_WITHOUT_WARNING => {
+            let items = session.lock().selected_items.clone();
+            crate::dialogs::delete_items::delete(cx, items, false);
             return true;
         }
         ids::HELP_SHORTCUTS => {
@@ -5341,6 +5349,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Effect Reference...", "效果参考..."),
     ("Animation Presets...", "动画预设..."),
     ("Online User Forums...", "联机用户论坛..."),
+    ("Delete Without Confirmation", "删除而没有确认"),
     // The undo name of `layer.replace_source`.
     ("Replace Layer Source", "替换图层源"),
     (

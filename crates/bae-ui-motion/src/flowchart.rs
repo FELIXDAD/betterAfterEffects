@@ -518,8 +518,9 @@ impl Panel for FlowchartPanel {
             .as_ref()
             .filter(|p| item_kind(cx.stage, p).is_some())
         {
-            if action.id == crate::actions::ids::DELETE {
-                cx.invoke_with("item.delete", serde_json::json!({"paths":[item]}));
+            let clear = action.id == crate::actions::ids::CLEAR_WITHOUT_WARNING;
+            if clear || action.id == crate::actions::ids::DELETE {
+                crate::dialogs::delete_items::delete(cx, vec![item.clone()], !clear);
                 return true;
             }
             if action.id == crate::actions::ids::LAYER_SETTINGS {

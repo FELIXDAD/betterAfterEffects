@@ -1092,10 +1092,8 @@ impl Panel for ProjectPanel {
         if menu_new_folder {
             crate::actions::new_folder(cx, &session);
         }
-        if !delete.is_empty() {
-            cx.invoke_with("item.delete", json!({"paths": delete}));
-            session.lock().selected_items.clear();
-        }
+        // AE asks first when the items are in use.
+        crate::dialogs::delete_items::delete(cx, delete, true);
         if let Some(asset) = open_footage {
             session.lock().footage_view = Some(asset);
             cx.invoke_with(
@@ -1288,12 +1286,10 @@ impl Panel for ProjectPanel {
             }
             return true;
         }
-        if action.id == crate::actions::ids::DELETE {
+        let clear = action.id == crate::actions::ids::CLEAR_WITHOUT_WARNING;
+        if clear || action.id == crate::actions::ids::DELETE {
             let items = session.lock().selected_items.clone();
-            if !items.is_empty() {
-                cx.invoke_with("item.delete", json!({"paths": items}));
-                session.lock().selected_items.clear();
-            }
+            crate::dialogs::delete_items::delete(cx, items, !clear);
             return true;
         }
         crate::actions::handle(action, cx, &session)
@@ -1322,18 +1318,31 @@ fn describe(stage: &Stage, path: &PrimPath, kind: ItemKind) -> (String, String, 
                 (Some(w), Some(h)) => format!("{w} × {h}"),
                 _ => String::new(),
             };
-            let placeholder = v
-                .as_ref()
-                .and_then(|v| query::static_value(v, "kind"))
+            (
+                tr(type_name(stage, path, kind)).to_owned(),
+                size,
+                String::new(),
+            )
+        }
+    }
+}
+
+/// The Type column's text for an item (English, for `tr`).
+pub(crate) fn type_name(stage: &Stage, path: &PrimPath, kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Folder => "Folder",
+        ItemKind::Comp => "Composition",
+        ItemKind::Solid => "Solid",
+        ItemKind::Footage => {
+            let placeholder = stage
+                .prim(path)
+                .and_then(|v| query::static_value(&v, "kind"))
                 .is_some_and(|k| matches!(k, Value::Enum(k) if k == "placeholder"));
-            let ty = if kind == ItemKind::Solid {
-                "Solid"
-            } else if placeholder {
+            if placeholder {
                 "Placeholder"
             } else {
                 "Footage"
-            };
-            (tr(ty).to_owned(), size, String::new())
+            }
         }
     }
 }
