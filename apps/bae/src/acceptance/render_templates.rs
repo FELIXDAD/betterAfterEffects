@@ -72,7 +72,7 @@ fn draft_and_lossless_alpha_render_a_half_size_transparent_animation_movie() {
     assert_eq!(frame.data[3], 0);
     // File > Import brings the movie back as footage with its alpha (BAE
     // decodes Animation itself on every system).
-    let picker = super::dialogs::PickOnce(std::sync::Mutex::new(vec![first.clone()]));
+    let picker = PickOnce(std::sync::Mutex::new(vec![first.clone()]));
     h.state_mut()
         .app
         .insert_resource(bae_ui::files::SharedFilePicker::new(picker));

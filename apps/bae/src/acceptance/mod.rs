@@ -485,6 +485,15 @@ pub(crate) struct MenuItemView {
 
 pub(crate) type Ui = Harness<'static, Gui>;
 
+/// An open panel that answers once.
+pub(crate) struct PickOnce(pub(crate) std::sync::Mutex<Vec<std::path::PathBuf>>);
+
+impl bae_ui::files::FilePicker for PickOnce {
+    fn open(&self, _: &bae_ui::files::OpenRequest) -> Vec<std::path::PathBuf> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
 #[derive(Debug)]
 struct DroppedFile(std::path::PathBuf);
 
