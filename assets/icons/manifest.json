@@ -40,6 +40,7 @@
     "InterpretFootage": "bae/InterpretFootage.svg",
     "Send": "spectrum/workflow/Send.svg",
     "Trash": "spectrum/workflow/Delete.svg",
+    "Launch": "spectrum/workflow/Launch.svg",
     "Save": "spectrum/workflow/SaveFloppy.svg",
     "Home": "spectrum/workflow/Home.svg",
     "Selection": "spectrum/workflow/Select.svg",

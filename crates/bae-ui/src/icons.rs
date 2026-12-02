@@ -60,6 +60,8 @@ pub enum Icon {
     InterpretFootage,
     Send,
     Trash,
+    /// A rocket: the Project panel's project render settings button.
+    Launch,
     /// Save (a floppy disk), e.g. Save Preset in Composition Settings.
     Save,
     // Tools
@@ -231,6 +233,7 @@ impl Icon {
         Icon::InterpretFootage,
         Icon::Send,
         Icon::Trash,
+        Icon::Launch,
         Icon::Save,
         Icon::Home,
         Icon::Selection,

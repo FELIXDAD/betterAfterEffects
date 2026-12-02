@@ -77,6 +77,10 @@ pub(crate) const MENU_ZH: &[(&str, &str)] = &[
     ("Movie...", "影片..."),
     ("Set Proxy", "设置代理"),
     ("Interpret Footage", "解释素材"),
+    (
+        "Click to open Project Settings and adjust project render settings.",
+        "单击以打开“项目设置”并调整项目渲染设置。",
+    ),
     ("Main...", "主要..."),
     ("Proxy...", "代理..."),
     ("Remember Interpretation", "记住解释"),

@@ -2815,6 +2815,24 @@ fn import_file_and_files_dropped_on_the_project_panel() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// AE 26: the rocket after New Composition opens Project Settings (its
+/// renderer); its tooltip is AE's.
+#[test]
+fn project_render_settings_button_opens_project_settings() {
+    let h = Harness::new();
+    let mut project = ProjectPanel::default();
+    h.frame("project", &mut project, Vec::new());
+    let rocket = project.new_comp_button.expect("drawn").center() + egui::vec2(23.0, 0.0);
+    let mut events = Vec::new();
+    pointer(&mut events, rocket, Some(true));
+    h.frame("project", &mut project, events);
+    let mut events = Vec::new();
+    pointer(&mut events, rocket, Some(false));
+    let r = h.frame("project", &mut project, events);
+    let ids: Vec<_> = r.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, ["motion.file.project_settings"]);
+}
+
 /// AE: double-clicking the empty part of the Project panel opens Import File
 /// (the same command as File > Import > File); a click there deselects.
 #[test]

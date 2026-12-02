@@ -1029,8 +1029,8 @@ impl Panel for ProjectPanel {
         }
 
         // Footer (AE 26): a black line, then at the left Interpret Footage,
-        // New Folder, New Composition, the project's color depth in a field
-        // and Delete.
+        // New Folder, New Composition, project render settings, the project's
+        // color depth in a field and Delete.
         let (foot, _) = ui.allocate_exact_size(vec2(width, footer_h), Sense::hover());
         ui.painter().hline(
             foot.x_range(),
@@ -1060,6 +1060,12 @@ impl Panel for ProjectPanel {
         }
         if new_comp_button.clicked() {
             menu_new_comp = true;
+        }
+        // AE 26: a rocket (the project's renderer) opens Project Settings.
+        const RENDER_TIP: &str =
+            "Click to open Project Settings and adjust project render settings.";
+        if button(ui, 82.0, Icon::Launch, RENDER_TIP).clicked() {
+            cx.invoke("motion.file.project_settings");
         }
         // AE: the project's color depth; a click opens Project Settings.
         let depth = project_depth(stage);
