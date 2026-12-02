@@ -5,7 +5,7 @@ use crate::{
     query,
     util::{fail, set},
 };
-use bae_model::{Command, CommandError, LayerKind, PrimPath, Time, Transaction, Value};
+use bae_model::{Command, CommandError, LayerKind, PrimPath, Stage, Time, Transaction, Value};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -47,6 +47,48 @@ impl Command for AddReferenceFrame {
     }
 }
 
+/// Marks the footage items Content-Aware Fill made (fills and reference
+/// frames), which Delete Unused Fill Footage may remove with their files.
+pub const FILL_FOOTAGE: &str = "vision:fill_footage";
+
+/// The fill footage no layer uses.
+pub fn unused_fills(stage: &Stage) -> Vec<PrimPath> {
+    crate::cleanup::unused_footage(stage)
+        .into_iter()
+        .filter(|item| {
+            stage.prim(item).is_some_and(|v| {
+                query::static_value(&v, FILL_FOOTAGE).and_then(|v| v.as_bool()) == Some(true)
+            })
+        })
+        .collect()
+}
+
+/// Content-Aware Fill panel menu > Delete Unused Fill Footage: the fill
+/// footage items no layer uses leave the project (the panel then deletes
+/// their files, as AE does).
+pub struct DeleteUnusedFills;
+impl Command for DeleteUnusedFills {
+    type Params = crate::cleanup::NoParams;
+    type Output = crate::cleanup::CleanUpOutput;
+    const ID: &'static str = "vision.delete_unused_fills";
+    const TITLE: &'static str = "Delete Unused Fill Footage";
+    const DESCRIPTION: &'static str =
+        "Remove the Content-Aware Fill footage (fills and reference frames) no layer uses.";
+    fn run(
+        &self,
+        tx: &mut Transaction<'_>,
+        _: crate::cleanup::NoParams,
+    ) -> Result<crate::cleanup::CleanUpOutput, CommandError> {
+        let unused = unused_fills(tx.stage());
+        if unused.is_empty() {
+            return Err(fail("No unused fill footage"));
+        }
+        Ok(crate::cleanup::CleanUpOutput {
+            removed: crate::cleanup::delete(tx, unused)?,
+        })
+    }
+}
+
 fn add(tx: &mut Transaction<'_>, p: Params, reference: bool) -> Result<LayerOutput, CommandError> {
     let comp =
         query::owning_comp(tx.stage(), &p.layer).ok_or_else(|| fail("Select a source layer"))?;
@@ -68,6 +110,7 @@ fn add(tx: &mut Transaction<'_>, p: Params, reference: bool) -> Result<LayerOutp
             comp: None,
         },
     )?;
+    set(tx, &result.items[0], FILL_FOOTAGE, Value::Bool(true))?;
     let mut create =
         CreateLayerParams::with_source(&comp, LayerKind::Footage, &result.items[0], p.start);
     create.index = Some(index);

@@ -89,7 +89,7 @@ pub mod dimensions;
 pub mod effect;
 pub mod essential;
 pub mod expressions;
-mod fill;
+pub mod fill;
 pub mod import;
 pub mod interpret;
 pub mod keys;
@@ -192,6 +192,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(roto::Freeze),
         r.register(fill::AddFillLayer),
         r.register(fill::AddReferenceFrame),
+        r.register(fill::DeleteUnusedFills),
         r.register(puppet::AddPin),
         r.register(puppet::DeletePins),
         r.register(puppet::SetMesh),

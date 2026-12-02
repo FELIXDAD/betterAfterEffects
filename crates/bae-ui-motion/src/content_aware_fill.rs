@@ -52,8 +52,21 @@ pub(super) fn register(app: &mut bae_app::AppBuilder) {
         ("Select a layer to fill.", "选择要填充的图层。"),
         // AE: the reference frame layer and its undo step (创建参照帧).
         ("Reference Frame", "引用帧"),
+        ("Delete Unused Fill Footage...", "删除未使用的填充素材..."),
+        ("Delete Unused Fill Footage", "删除未使用的填充素材"),
+        (
+            UNUSED_FILLS,
+            "已将 @0 的未使用内容识别填充素材删除。\n\n是否将这 @1 个未使用的填充文件从项目和硬盘上永久删除以释放硬盘空间？\n\n警告: 无法撤销此操作！",
+        ),
     ]);
 }
+/// AE's question before Delete Unused Fill Footage (@0 the size, @1 the
+/// number of files).
+const UNUSED_FILLS: &str = "Detected @0 of unused Content-Aware Fill footage.\n\nTo reclaim the hard disk space, would you like to permanently delete @1 unused fill files from both the project and the hard drive?\n\nWARNING: This cannot be undone!";
+
+/// Fill footage items no layer uses and the files of each.
+type UnusedFills = Vec<(PrimPath, Vec<std::path::PathBuf>)>;
+
 #[derive(Default)]
 struct FillPanel {
     eval: common::EvalCache,
@@ -61,6 +74,105 @@ struct FillPanel {
     lighting: usize,
     range: usize,
     message: String,
+    /// Delete Unused Fill Footage asks first.
+    confirm: Option<UnusedFills>,
+    /// Their files go once the items have left the project.
+    deleting: Option<UnusedFills>,
+}
+
+/// The unused fill footage and its files: every frame of a generated
+/// sequence (its own folder).
+fn unused_fills(stage: &bae_model::Stage) -> UnusedFills {
+    bae_motion::fill::unused_fills(stage)
+        .into_iter()
+        .map(|item| {
+            let file = stage
+                .prim(&item)
+                .and_then(|v| bae_model::asset::AssetFile::from_prim(&v))
+                .map(|f| std::path::PathBuf::from(f.original));
+            let files = file
+                .and_then(|f| {
+                    let dir = f.parent()?.to_owned();
+                    let stem = |p: &std::path::Path| {
+                        p.file_stem()?
+                            .to_str()
+                            .map(|s| s.trim_end_matches(|c: char| c.is_ascii_digit()).to_owned())
+                    };
+                    let prefix = stem(&f)?;
+                    let entries = std::fs::read_dir(&dir).ok()?;
+                    Some(
+                        entries
+                            .filter_map(|e| Some(e.ok()?.path()))
+                            .filter(|p| stem(p).as_deref() == Some(prefix.as_str()))
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .unwrap_or_default();
+            (item, files)
+        })
+        .collect()
+}
+
+impl FillPanel {
+    /// AE's Delete Unused Fill Footage question; Delete removes the items
+    /// (one undo step) and then their files.
+    fn confirm_ui(&mut self, ui: &egui::Ui, cx: &mut PanelContext<'_>) {
+        use bae_ui::dialog::{self, Outcome};
+        let Some(unused) = &self.confirm else { return };
+        let files: Vec<_> = unused.iter().flat_map(|(_, f)| f).collect();
+        let bytes: u64 = files
+            .iter()
+            .filter_map(|f| std::fs::metadata(f).ok())
+            .map(|m| m.len())
+            .sum();
+        let message = tr(UNUSED_FILLS)
+            .replace("@0", &crate::project::format_bytes(bytes))
+            .replace("@1", &files.len().to_string());
+        let id = egui::Id::new("bae-ui-motion.delete-unused-fills");
+        let title = tr("Delete Unused Fill Footage");
+        let outcome = dialog::window(ui.ctx(), id, title, |ui| {
+            ui.set_max_width(420.0);
+            ui.label(message);
+            ui.add_space(8.0);
+            match dialog::buttons_labeled(ui, true, tr("Delete"), tr("Ignore")) {
+                Outcome::None => dialog::keys(ui.ctx(), true),
+                done => done,
+            }
+        });
+        let outcome = match outcome {
+            Some(outcome) => outcome,
+            None if dialog::closed_by_title_bar(ui.ctx(), id) => Outcome::Cancel,
+            None => Outcome::None,
+        };
+        match outcome {
+            Outcome::None => {}
+            Outcome::Cancel => self.confirm = None,
+            Outcome::Ok => {
+                cx.invoke_with("vision.delete_unused_fills", serde_json::json!({}));
+                self.deleting = self.confirm.take();
+            }
+        }
+    }
+
+    /// Deletes the files of fill footage that has left the project (not when
+    /// the command failed and the items are still there).
+    fn delete_files(&mut self, cx: &PanelContext<'_>) {
+        let Some(unused) = self.deleting.take() else {
+            return;
+        };
+        for (item, files) in unused {
+            if cx.stage.has_prim(&item) {
+                continue;
+            }
+            for file in &files {
+                let _ = std::fs::remove_file(file);
+            }
+            // The sequence's folder, when nothing else is in it.
+            if let Some(dir) = files.first().and_then(|f| f.parent()) {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+    }
 }
 fn choice(ui: &mut egui::Ui, label: &str, value: &mut usize, options: &[&str]) {
     ui.horizontal(|ui| {
@@ -140,7 +252,20 @@ impl FillPanel {
     }
 }
 impl Panel for FillPanel {
+    fn menu(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+        let any = !bae_motion::fill::unused_fills(cx.stage).is_empty();
+        if ui
+            .add_enabled(any, egui::Button::new(tr("Delete Unused Fill Footage...")))
+            .clicked()
+        {
+            self.confirm = Some(unused_fills(cx.stage));
+            ui.close();
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+        self.delete_files(cx);
+        self.confirm_ui(ui, cx);
         let session = common::session(cx.resources);
         let source = common::active_comp(cx.stage, &session).and_then(|comp| {
             let layer = session.lock().selected_layers.first()?.clone();

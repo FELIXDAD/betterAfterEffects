@@ -1799,12 +1799,25 @@ fn reference_frame_is_a_marked_one_frame_layer_above_its_source() {
         json!({"layer": plate, "origin": [0.0, 0.0],
                "start": Time::ZERO, "duration": frame, "file": {"path": still}}),
     );
+    let fill = p(out["path"].as_str().unwrap());
+    assert_eq!(fx.value(&fill, bae_vision::REFERENCE_FRAME), None);
+    // Delete Unused Fill Footage: only fill footage no layer uses.
+    let item = match fx.value(&fill, "source") {
+        Some(Value::PrimRef(item)) => item,
+        other => panic!("{other:?}"),
+    };
+    assert!(bae_motion::fill::unused_fills(&fx.stage).is_empty());
+    assert!(fx.try_run("vision.delete_unused_fills", json!({})).is_err());
+    fx.run("item.delete", json!({"paths": [fill]}));
     assert_eq!(
-        fx.value(
-            &p(out["path"].as_str().unwrap()),
-            bae_vision::REFERENCE_FRAME
-        ),
-        None
+        bae_motion::fill::unused_fills(&fx.stage),
+        std::slice::from_ref(&item)
+    );
+    fx.run("vision.delete_unused_fills", json!({}));
+    assert!(!fx.stage.has_prim(&item));
+    assert_eq!(
+        fx.stage.undo_label(&fx.author),
+        Some("Delete Unused Fill Footage")
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

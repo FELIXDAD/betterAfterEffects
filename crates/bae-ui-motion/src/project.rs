@@ -500,7 +500,7 @@ fn file_size(path: &str) -> Option<u64> {
 }
 
 /// "834 KB", "2.3 MB" (AE's Size column).
-fn format_bytes(n: u64) -> String {
+pub(crate) fn format_bytes(n: u64) -> String {
     const KB: f64 = 1024.0;
     let b = n as f64;
     if b < KB {

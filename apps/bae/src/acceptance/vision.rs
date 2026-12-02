@@ -478,4 +478,47 @@ fn reference_frame_is_a_whole_filled_still_that_the_fill_follows() {
         let p = &buf[centre..centre + 4];
         assert!(p[1] > 245 && p[0] < 10 && p[3] > 245, "{name}: {p:?}");
     }
+
+    // Panel menu > Delete Unused Fill Footage: once the fill layer is gone,
+    // its footage leaves the project and its files the disk (AE asks first).
+    let frames = png_of(&h, &fill, "frame_00000000.png");
+    let source = h
+        .state()
+        .stage()
+        .prim(&fill)
+        .and_then(|p| p.value("source").and_then(Value::as_prim_ref).cloned())
+        .unwrap();
+    run(&mut h, "item.delete", json!({"paths": [fill]}));
+    settle(&mut h);
+    let panel_menu = bae_ui::a11y::context(&["Content-Aware Fill", "Panel Menu"]);
+    let button = h.root().get_by_label(&panel_menu).rect().center();
+    click_at(&mut h, button);
+    let item = h
+        .root()
+        .get_by_label("Delete Unused Fill Footage...")
+        .rect()
+        .center();
+    click_at(&mut h, item);
+    settle(&mut h);
+    assert!(
+        painted_texts(&h)
+            .iter()
+            .any(|t| t.contains("2 unused fill files")),
+        "{:?}",
+        painted_texts(&h)
+    );
+    // The dialog's button (drawn over the panels).
+    let delete = h
+        .query_all_by_label("Delete")
+        .last()
+        .expect("Delete button")
+        .rect()
+        .center();
+    click_at(&mut h, delete);
+    settle(&mut h);
+    settle(&mut h);
+    assert!(!h.state().stage().has_prim(&source));
+    assert!(!frames.exists() && !frames.parent().unwrap().exists());
+    // The reference frame is still used: it stays.
+    assert!(png_of(&h, &reference, "frame_00000000.png").exists());
 }

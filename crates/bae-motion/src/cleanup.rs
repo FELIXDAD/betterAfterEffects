@@ -63,7 +63,10 @@ fn layer_sources(stage: &Stage) -> Vec<(PrimPath, PrimPath)> {
 }
 
 /// Delete `paths` (never one inside another that goes too) in one step.
-fn delete(tx: &mut Transaction<'_>, mut paths: Vec<PrimPath>) -> Result<usize, CommandError> {
+pub(crate) fn delete(
+    tx: &mut Transaction<'_>,
+    mut paths: Vec<PrimPath>,
+) -> Result<usize, CommandError> {
     paths.sort_by_key(|p| p.as_str().len());
     let mut top: Vec<PrimPath> = Vec::new();
     for p in paths {
