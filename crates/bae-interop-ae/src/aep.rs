@@ -11,7 +11,8 @@
 //! switches, blend mode, track matte, quality, label) and the Transform
 //! properties with their keyframes (values, interpolation, eases, spatial
 //! tangents, roving, labels), text (Source Text with character and
-//! paragraph styles and runs, box text, keys; Path and More Options;
+//! paragraph styles and runs, box text, keys; the text path and its
+//! options, More Options;
 //! animators with their range, wiggly and expression selectors), shape
 //! layer contents (groups, paths, rectangles, ellipses, stars, fills,
 //! strokes, gradients with their colors, operators), markers, time remapping, camera, light,
@@ -19,7 +20,7 @@
 //! (paths, modes, settings, feather,
 //! opacity, expansion, keys), and effects (instances, names, switches,
 //! parameter values and keyframes, layer parameters, expressions). What is
-//! not read yet (gradient midpoints, custom effect data, essential
+//! not read yet (gradient midpoints, other effects' custom data, essential
 //! properties…)
 //! is listed in the report, never guessed.
 
@@ -931,28 +932,31 @@ impl<'a> Reader<'a> {
                 children.push(container("contents", contents));
             }
         }
+        // Masks: a sourced layer's are a fraction of the source's size, text
+        // and shape layers' in pixels. Their ids name them for text paths.
+        let (masks, mask_ids) = match list
+            .list_child(b"tdgp")
+            .and_then(|root| root.group_item("ADBE Mask Parade"))
+        {
+            Some(parade) => {
+                let units = source_size.map_or((1.0, 1.0), |(w, h)| (f64::from(w), f64::from(h)));
+                masks(parade, units, &clock, info, layer_path, report)
+            }
+            None => (Vec::new(), Vec::new()),
+        };
         // Text: Source Text, Path Options, More Options, animators.
         if info.kind == "text"
             && let Some(text) = list
                 .list_child(b"tdgp")
                 .and_then(|root| root.group_item("ADBE Text Properties"))
         {
-            let animators = read_text(text, &clock, info, layer_path, s, report);
+            let animators = read_text(text, &clock, info, layer_path, &mask_ids, s, report);
             if !animators.is_empty() {
                 children.push(container("animators", animators));
             }
         }
-        // Masks: a sourced layer's are a fraction of the source's size, text
-        // and shape layers' in pixels.
-        if let Some(parade) = list
-            .list_child(b"tdgp")
-            .and_then(|root| root.group_item("ADBE Mask Parade"))
-        {
-            let units = source_size.map_or((1.0, 1.0), |(w, h)| (f64::from(w), f64::from(h)));
-            let masks = masks(parade, units, &clock, info, layer_path, report);
-            if !masks.is_empty() {
-                children.push(container("masks", masks));
-            }
+        if !masks.is_empty() {
+            children.push(container("masks", masks));
         }
         // Effects: points are a fraction of the layer's size (its source's,
         // or the comp's for text and shape layers).
@@ -1065,10 +1069,7 @@ impl PropContext<'_> {
         for (mn, c) in items(group) {
             let mut at = prefix.to_vec();
             at.push(&mn);
-            // The text path is a mask of the layer: not read yet.
-            if mn == "ADBE Text Path" {
-                unsupported(report, self.path, Some(&mn), NOT_READ_YET);
-            } else if c.is_list(b"tdbs") {
+            if c.is_list(b"tdbs") {
                 if let Some(a) = self.plain(&mn, c, report) {
                     spec.attrs.insert(names::encode_names(&at), a);
                 }
@@ -1081,12 +1082,14 @@ impl PropContext<'_> {
     }
 }
 
-/// A text layer's `ADBE Text Properties`; returns its animators.
+/// A text layer's `ADBE Text Properties`; returns its animators. `masks`:
+/// the layer's mask ids and prim names (the text path is one of them).
 fn read_text(
     group: &Chunk<'_>,
     clock: &Clock,
     layer: &LayerInfo,
     path: &str,
+    masks: &[(u32, String)],
     spec: &mut PrimSpec,
     report: &mut Vec<ReportItem>,
 ) -> Vec<PrimTree> {
@@ -1100,7 +1103,40 @@ fn read_text(
                     spec.attrs.insert(key, a);
                 }
             }
-            "ADBE Text Path Options" | "ADBE Text More Options" if c.is_list(b"tdgp") => {
+            "ADBE Text Path Options" if c.is_list(b"tdgp") => {
+                for (m, p) in items(c) {
+                    let key = names::encode_names(&["ADBE Text Properties", &mn, &m]);
+                    if m != "ADBE Text Path" {
+                        if let Some(a) = p
+                            .is_list(b"tdbs")
+                            .then(|| cx.plain(&m, p, report))
+                            .flatten()
+                        {
+                            spec.attrs.insert(key, a);
+                        }
+                        continue;
+                    }
+                    // The path: a mask, by its id (0: none).
+                    let id = p
+                        .child(b"tdli")
+                        .and_then(|t| Fields(t.data).u32(0))
+                        .unwrap_or(0);
+                    if id == 0 {
+                        continue;
+                    }
+                    let mask = masks.iter().find(|(i, _)| *i == id).and_then(|(_, name)| {
+                        bae_model::PrimPath::new(&format!("{path}/masks/{name}")).ok()
+                    });
+                    match mask {
+                        Some(m) => {
+                            spec.attrs
+                                .insert(key, AttrSpec::with_value(Value::PrimRef(m)));
+                        }
+                        None => unsupported(report, path, Some(&m), NOT_READ_YET),
+                    }
+                }
+            }
+            "ADBE Text More Options" if c.is_list(b"tdgp") => {
                 cx.group(c, &["ADBE Text Properties", &mn], spec, report);
             }
             "ADBE Text Animators" if c.is_list(b"tdgp") => {
@@ -1452,6 +1488,7 @@ const MASK_FALLOFF: &[&str] = &["smooth", "linear"];
 
 /// The masks in a layer's `ADBE Mask Parade`: `tdmn` "ADBE Mask Atom", the
 /// mask's settings (`mkif`), then its property group.
+/// The masks, and each one's id (`mkif`) with its prim name.
 fn masks(
     parade: &Chunk<'_>,
     units: (f64, f64),
@@ -1459,8 +1496,9 @@ fn masks(
     layer: &LayerInfo,
     layer_path: &str,
     report: &mut Vec<ReportItem>,
-) -> Vec<PrimTree> {
+) -> (Vec<PrimTree>, Vec<(u32, String)>) {
     let mut out: Vec<PrimTree> = Vec::new();
+    let mut ids = Vec::new();
     let mut info: Option<&[u8]> = None;
     for c in &parade.children {
         if c.is(b"mkif") {
@@ -1500,6 +1538,9 @@ fn masks(
                 set(s, "color", Value::Color([c(r), c(g), c(b), 1.0]));
             }
             mask_properties(c, s, units, clock, layer, &path, report);
+            if let Some(id) = mkif.u32(8) {
+                ids.push((id, name.clone()));
+            }
             out.push(PrimTree {
                 name,
                 spec,
@@ -1507,7 +1548,7 @@ fn masks(
             });
         }
     }
-    out
+    (out, ids)
 }
 
 /// A mask's Shape, Feather, Opacity and Expansion.

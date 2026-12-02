@@ -530,6 +530,21 @@ fn aep_curves_and_levels_import_as_bae_parameters() {
 }
 
 #[test]
+fn aep_text_paths_import_as_mask_references() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t12");
+    let layer = "/t12_aep/Path_text/layers/on_arc";
+    assert_eq!(
+        r.value(layer, "text:path"),
+        Some(Value::PrimRef(
+            PrimPath::new(&format!("{layer}/masks/Arc")).unwrap()
+        )),
+        "{report:#?}"
+    );
+    assert_eq!(r.value(layer, "text:reverse_path"), Some(Value::Bool(true)));
+}
+
+#[test]
 fn aep_files_import_directly() {
     let mut r = Run::new();
     let report = import_aep(&mut r, "t1");

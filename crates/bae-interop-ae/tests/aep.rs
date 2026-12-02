@@ -732,3 +732,31 @@ fn curves_and_levels_are_read() {
         ]
     );
 }
+
+#[test]
+fn text_paths_name_their_mask() {
+    let (read, _) = load("t12");
+    assert!(
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
+    );
+    let layers = children(&root(&read, "comps")[0], "layers");
+    let path = |layer: &str| {
+        let l = layers.iter().find(|l| l.name == layer).unwrap();
+        match value(
+            l,
+            "ae:ADBE_Text_Properties:ADBE_Text_Path_Options:ADBE_Text_Path",
+        ) {
+            Some(Value::PrimRef(p)) => Some(p.name().to_owned()),
+            None => None,
+            other => panic!("{other:?}"),
+        }
+    };
+    // build_t12.jsx: the path is a mask's id, which stays when an earlier
+    // mask is removed.
+    assert_eq!(path("on_arc").as_deref(), Some("Arc"));
+    assert_eq!(path("on_line").as_deref(), Some("Mask_1"));
+    assert_eq!(path("after_removal").as_deref(), Some("Third"));
+    assert_eq!(path("no_path"), None);
+}
