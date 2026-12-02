@@ -17,7 +17,7 @@ use crate::identity::{AgentIdentity, Permission};
 use crate::render::{self, FrameRenderer, FrameRequest, PlaceholderRenderer, RgbaImage};
 use crate::session::{AgentError, AgentSession, Step};
 use crate::tools::{self, ToolEntry, ToolKind};
-use crate::workspace::SharedWorkspace;
+use crate::workspace::{Host, SharedWorkspace, WorkspaceMut};
 
 /// Operating rules from the agent guide (workstream 18), English (default).
 pub const GUIDE_INSTRUCTIONS_EN: &str =
@@ -72,6 +72,9 @@ pub struct McpOptions {
     pub lang: InstructionsLang,
     /// Replace the built-in instructions entirely.
     pub instructions: Option<String>,
+    /// In the desktop app: agents with [`Permission::AnyLayer`] write as the user
+    /// (their undo stack, steps labelled "<agent>: …") instead of a proposal.
+    pub as_user: bool,
 }
 
 impl Default for McpOptions {
@@ -82,6 +85,7 @@ impl Default for McpOptions {
             autosave: true,
             lang: InstructionsLang::En,
             instructions: None,
+            as_user: false,
         }
     }
 }
@@ -89,11 +93,13 @@ impl Default for McpOptions {
 const MAX_RENDER_SIDE: u32 = 2048;
 const MAX_SHEET_FRAMES: usize = 48;
 const MAX_CHANGED_PATHS: usize = 50;
+/// How long a tool call waits for the host (the app's UI thread) to run it.
+const HOST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// The BAE MCP server. Cheap to clone; clones share the session.
 #[derive(Clone)]
 pub struct BaeMcpServer {
-    workspace: SharedWorkspace,
+    host: Arc<dyn Host>,
     session: Arc<Mutex<Option<AgentSession>>>,
     options: Arc<McpOptions>,
     audit: Arc<AuditLog>,
@@ -239,8 +245,13 @@ impl BaeMcpServer {
     /// A server over `workspace` with an in-memory audit log and the placeholder
     /// renderer.
     pub fn new(workspace: SharedWorkspace, options: McpOptions) -> Self {
+        Self::with_host(workspace, options)
+    }
+
+    /// A server whose tool calls run on `host` (the desktop app's UI thread).
+    pub fn with_host(host: Arc<dyn Host>, options: McpOptions) -> Self {
         BaeMcpServer {
-            workspace,
+            host,
             session: Arc::new(Mutex::new(None)),
             options: Arc::new(options),
             audit: Arc::new(AuditLog::new()),
@@ -266,16 +277,20 @@ impl BaeMcpServer {
         self
     }
 
-    pub fn workspace(&self) -> &SharedWorkspace {
-        &self.workspace
-    }
-
     pub fn audit_log(&self) -> &Arc<AuditLog> {
         &self.audit
     }
 
     pub fn options(&self) -> &McpOptions {
         &self.options
+    }
+
+    /// The connected agent's name, once it has introduced itself.
+    pub fn agent_name(&self) -> Option<String> {
+        self.session
+            .lock()
+            .as_ref()
+            .map(|s| s.identity().name().to_owned())
     }
 
     /// Bind the session to an agent (on `initialize`; later calls keep the first).
@@ -294,8 +309,29 @@ impl BaeMcpServer {
             identity.name(),
             self.options.permission
         );
-        *slot = Some(AgentSession::new(identity.clone(), self.options.permission));
+        *slot = Some(
+            AgentSession::new(identity.clone(), self.options.permission)
+                .with_as_user(self.options.as_user),
+        );
         Ok(identity)
+    }
+
+    /// Run `f` with the workspace on the host and wait for its result.
+    fn with_ws<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut WorkspaceMut<'_>) -> R + Send + 'static,
+    ) -> Result<R, AgentError> {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        self.host
+            .run(Box::new(move |ws| {
+                let _ = tx.send(f(ws));
+            }))
+            .map_err(|e| AgentError::Invalid(e.to_string()))?;
+        rx.recv_timeout(HOST_TIMEOUT).map_err(|_| {
+            AgentError::Invalid(
+                "BAE did not run the call (busy for too long, or closing); try again".into(),
+            )
+        })
     }
 
     /// The tools this session offers.
@@ -305,8 +341,12 @@ impl BaeMcpServer {
             .lock()
             .as_ref()
             .map_or(self.options.permission, AgentSession::permission);
-        let ws = self.workspace.lock();
-        let mut entries = tools::catalog(&ws.registry, permission);
+        self.with_ws(move |ws| Self::entries(ws, permission))
+            .unwrap_or_default()
+    }
+
+    fn entries(ws: &WorkspaceMut<'_>, permission: Permission) -> Vec<ToolEntry> {
+        let mut entries = tools::catalog(ws.registry, permission);
         if ws.project.location().is_some() {
             for t in &mut entries {
                 if t.kind == ToolKind::Command
@@ -341,13 +381,20 @@ impl BaeMcpServer {
         } else {
             args
         };
-        let tool = tools::resolve(&self.workspace.lock().registry, name);
-        let result = match &tool {
-            Some(t) => self.dispatch(t, &args),
-            None => Err(AgentError::Invalid(format!(
-                "unknown tool {name}; call tools/list for the available tools"
-            ))),
-        };
+        let server = self.clone();
+        let (wanted, call_args) = (name.to_owned(), args.clone());
+        let (tool, result) = self
+            .with_ws(move |ws| {
+                let tool = tools::resolve(ws.registry, &wanted);
+                let result = match &tool {
+                    Some(t) => server.dispatch(ws, t, &call_args),
+                    None => Err(AgentError::Invalid(format!(
+                        "unknown tool {wanted}; call tools/list for the available tools"
+                    ))),
+                };
+                (tool, result)
+            })
+            .unwrap_or_else(|e| (None, Err(e)));
 
         let (author, agent) = {
             let s = self.session.lock();
@@ -416,19 +463,23 @@ impl BaeMcpServer {
         }
     }
 
-    fn dispatch(&self, tool: &ToolEntry, args: &Json) -> Result<Done, AgentError> {
+    fn dispatch(
+        &self,
+        ws: &mut WorkspaceMut<'_>,
+        tool: &ToolEntry,
+        args: &Json,
+    ) -> Result<Done, AgentError> {
         if tool.kind == ToolKind::Command {
             let step = Step {
                 command: tool.id.clone(),
                 params: args.clone(),
             };
-            return self.run_steps(None, vec![step]);
+            return self.run_steps(ws, None, vec![step]);
         }
         match tool.id.as_str() {
             tools::STAGE_DESCRIBE => {
                 let p: DescribeParams = parse(tool, args)?;
                 let session = self.session.lock();
-                let ws = self.workspace.lock();
                 let ctx = DescribeContext {
                     location: ws.project.location().map(|l| l.display().to_string()),
                     agent: session.as_ref().map(AgentContext::of),
@@ -438,7 +489,7 @@ impl BaeMcpServer {
                         Reply::Text(describe::describe_stage(&ws.project.stage, &p, &ctx)?).into(),
                     );
                 };
-                let (cp, view) = checkpoint_view(&ws, id)?;
+                let (cp, view) = checkpoint_view(ws, id)?;
                 let what = if cp.is_auto() {
                     format!("Automatic snapshot (created_ms {})", cp.created_ms)
                 } else {
@@ -459,11 +510,10 @@ impl BaeMcpServer {
             }
             tools::PRIM_GET => {
                 let p: PrimGetParams = parse(tool, args)?;
-                let ws = self.workspace.lock();
                 match &p.checkpoint {
                     None => Ok(Reply::Json(describe::prim_json(&ws.project.stage, &p)?).into()),
                     Some(id) => {
-                        let (cp, view) = checkpoint_view(&ws, id)?;
+                        let (cp, view) = checkpoint_view(ws, id)?;
                         let mut j = describe::prim_json(view.stage(), &p)?;
                         j["checkpoint"] = json!({ "id": cp.id.0, "name": cp.name });
                         Ok(Reply::Json(j).into())
@@ -472,7 +522,6 @@ impl BaeMcpServer {
             }
             tools::HISTORY_LIST => {
                 let p: tools::HistoryListParams = parse(tool, args)?;
-                let ws = self.workspace.lock();
                 let list: Vec<Json> = ws
                     .history
                     .checkpoints_where(|c| match p.kind {
@@ -487,7 +536,6 @@ impl BaeMcpServer {
             }
             tools::HISTORY_DIFF => {
                 let p: tools::HistoryDiffParams = parse(tool, args)?;
-                let ws = self.workspace.lock();
                 let from = bae_sync::CheckpointId(p.from);
                 let to = p.to.map(bae_sync::CheckpointId);
                 let diffs = ws.history.diff(&ws.project.stage, &from, to.as_ref())?;
@@ -510,8 +558,6 @@ impl BaeMcpServer {
                         session.identity().name()
                     )));
                 }
-                let mut ws = self.workspace.lock();
-                let ws = &mut *ws;
                 let cp = ws.history.create_checkpoint(
                     &ws.project.stage,
                     session.identity().author(),
@@ -531,7 +577,6 @@ impl BaeMcpServer {
             tools::HISTORY_REVERT => {
                 let p: tools::HistoryRevertParams = parse(tool, args)?;
                 let (label, version) = {
-                    let ws = self.workspace.lock();
                     let cp = ws
                         .history
                         .checkpoint(&bae_sync::CheckpointId(p.checkpoint.clone()))
@@ -551,6 +596,7 @@ impl BaeMcpServer {
                     params["prim"] = json!(prim);
                 }
                 self.run_steps(
+                    ws,
                     Some(&label),
                     vec![Step {
                         command: "version.revert".into(),
@@ -560,12 +606,10 @@ impl BaeMcpServer {
             }
             tools::PRIM_FIND => {
                 let p: FindParams = parse(tool, args)?;
-                let ws = self.workspace.lock();
                 Ok(Reply::Json(describe::find_prims(&ws.project.stage, &p)?).into())
             }
             tools::SUBLAYER_LIST => {
                 let session = self.session.lock();
-                let ws = self.workspace.lock();
                 Ok(
                     Reply::Json(describe::sublayer_list(&ws.project.stage, session.as_ref()))
                         .into(),
@@ -574,7 +618,6 @@ impl BaeMcpServer {
             tools::SUBLAYER_DIFF => {
                 let p: tools::SublayerDiffParams = parse(tool, args)?;
                 let session = self.session.lock();
-                let ws = self.workspace.lock();
                 let id: SublayerId = match p.sublayer {
                     Some(id) => id,
                     None => session
@@ -617,20 +660,19 @@ impl BaeMcpServer {
             }
             tools::RENDER_FRAME => {
                 let p: tools::RenderFrameParams = parse(tool, args)?;
-                self.render_frame(&p).map(Done::from)
+                self.render_frame(ws, &p).map(Done::from)
             }
             tools::RENDER_CONTACT_SHEET => {
                 let p: tools::ContactSheetParams = parse(tool, args)?;
-                self.render_contact_sheet(&p).map(Done::from)
+                self.render_contact_sheet(ws, &p).map(Done::from)
             }
             tools::COMMAND_BATCH => {
                 let p: tools::BatchParams = parse(tool, args)?;
                 let steps = {
-                    let ws = self.workspace.lock();
                     p.commands
                         .into_iter()
                         .map(|s| {
-                            let command = tools::resolve_command(&ws.registry, &s.command)
+                            let command = tools::resolve_command(ws.registry, &s.command)
                                 .ok_or_else(|| {
                                     AgentError::Invalid(format!(
                                         "unknown command {} in batch (use a command ID like attr.set)",
@@ -644,24 +686,23 @@ impl BaeMcpServer {
                         })
                         .collect::<Result<Vec<_>, AgentError>>()?
                 };
-                self.run_steps(p.label.as_deref(), steps)
+                self.run_steps(ws, p.label.as_deref(), steps)
             }
             tools::HISTORY_UNDO | tools::HISTORY_REDO => {
                 let undo = tool.id == tools::HISTORY_UNDO;
                 let mut session = self.session.lock();
                 let session = session.as_mut().expect("bound");
-                let mut ws = self.workspace.lock();
                 let event = if undo {
-                    session.undo(&mut ws)?
+                    session.undo(ws)?
                 } else {
-                    session.redo(&mut ws)?
+                    session.redo(ws)?
                 };
                 let reply = match &event {
                     Some(e) => json!({
                         "ok": true,
                         "sublayers": e.sublayers,
                         "changed": changed_paths(e).into_iter().take(MAX_CHANGED_PATHS).collect::<Vec<_>>(),
-                        "saved": self.autosave(&mut ws),
+                        "saved": self.autosave(ws),
                     }),
                     None => {
                         json!({ "ok": false, "note": format!("nothing to {}", if undo { "undo" } else { "redo" }) })
@@ -678,11 +719,15 @@ impl BaeMcpServer {
         }
     }
 
-    fn run_steps(&self, label: Option<&str>, steps: Vec<Step>) -> Result<Done, AgentError> {
+    fn run_steps(
+        &self,
+        ws: &mut WorkspaceMut<'_>,
+        label: Option<&str>,
+        steps: Vec<Step>,
+    ) -> Result<Done, AgentError> {
         let mut session = self.session.lock();
         let session = session.as_mut().expect("bound");
-        let mut ws = self.workspace.lock();
-        let outcome = session.execute(&mut ws, label, &steps)?;
+        let outcome = session.execute(ws, label, &steps)?;
         let changed: Vec<&PrimPath> = changed_paths(&outcome.event);
         let truncated = changed.len() > MAX_CHANGED_PATHS;
         let mut reply = json!({
@@ -701,7 +746,7 @@ impl BaeMcpServer {
         } else {
             reply["outputs"] = json!(outcome.outputs);
         }
-        if let Some(saved) = self.autosave(&mut ws) {
+        if let Some(saved) = self.autosave(ws) {
             reply["saved"] = saved;
         }
         Ok(Done {
@@ -711,7 +756,7 @@ impl BaeMcpServer {
     }
 
     /// Save after an edit if configured; returns a status for the reply.
-    fn autosave(&self, ws: &mut crate::Workspace) -> Option<Json> {
+    fn autosave(&self, ws: &mut WorkspaceMut<'_>) -> Option<Json> {
         if !self.options.autosave || ws.project.location().is_none() {
             return None;
         }
@@ -743,8 +788,11 @@ impl BaeMcpServer {
         meta
     }
 
-    fn render_frame(&self, p: &tools::RenderFrameParams) -> Result<Reply, AgentError> {
-        let ws = self.workspace.lock();
+    fn render_frame(
+        &self,
+        ws: &WorkspaceMut<'_>,
+        p: &tools::RenderFrameParams,
+    ) -> Result<Reply, AgentError> {
         let stage = &ws.project.stage;
         let settings = describe::comp_settings(stage, &p.comp)
             .ok_or_else(|| AgentError::Invalid(format!("{} is not a Comp", p.comp)))?;
@@ -778,8 +826,11 @@ impl BaeMcpServer {
         Ok(Reply::Image { png, meta })
     }
 
-    fn render_contact_sheet(&self, p: &tools::ContactSheetParams) -> Result<Reply, AgentError> {
-        let ws = self.workspace.lock();
+    fn render_contact_sheet(
+        &self,
+        ws: &WorkspaceMut<'_>,
+        p: &tools::ContactSheetParams,
+    ) -> Result<Reply, AgentError> {
         let stage = &ws.project.stage;
         let settings = describe::comp_settings(stage, &p.comp)
             .ok_or_else(|| AgentError::Invalid(format!("{} is not a Comp", p.comp)))?;
@@ -843,7 +894,7 @@ impl BaeMcpServer {
 }
 
 fn checkpoint_view(
-    ws: &crate::Workspace,
+    ws: &WorkspaceMut<'_>,
     id: &str,
 ) -> Result<(bae_sync::Checkpoint, bae_sync::VersionView), AgentError> {
     let id = bae_sync::CheckpointId(id.to_owned());

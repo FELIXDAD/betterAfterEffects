@@ -15,6 +15,7 @@
 #[cfg(test)]
 mod acceptance;
 mod agent_feed;
+mod agent_host;
 mod autosave;
 mod document;
 mod emergency;

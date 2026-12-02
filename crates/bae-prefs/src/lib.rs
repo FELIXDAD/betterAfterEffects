@@ -367,6 +367,9 @@ pub mod keys {
     /// Character panel menu ▸ Show Font Names in English (AE keeps it with
     /// its preferences; off: localized family names in the Chinese UI).
     pub const SHOW_ENGLISH_FONT_NAMES: &str = "type.show_english_font_names";
+    /// BAE: agents may connect to the running app over MCP (the Agent
+    /// Activity panel switches it; AE has no such preference).
+    pub const AGENT_MCP_ENDPOINT: &str = "agent.mcp_endpoint";
     // Appearance
     /// BAE: the UI language (`system`, `zh-CN`, `en`).
     pub const LANGUAGE: &str = "appearance.language";

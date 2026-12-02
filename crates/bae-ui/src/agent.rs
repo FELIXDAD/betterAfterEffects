@@ -58,12 +58,64 @@ pub struct Proposal {
     pub prims: Vec<ProposedPrim>,
 }
 
+/// The app's MCP endpoint for agents (Agent Activity's header).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EndpointStatus {
+    /// Listening on `127.0.0.1:port`; `None` while it is off.
+    pub port: Option<u16>,
+    /// Names of the connected agents, most recent first.
+    pub clients: Vec<String>,
+    /// Why it could not start.
+    pub error: Option<String>,
+}
+
 /// Where the agent panels get their data (an app resource, `Arc<dyn AgentFeed>`).
 pub trait AgentFeed: Send + Sync + 'static {
     /// Tool calls with `seq > after`, oldest first.
     fn activity_since(&self, after: u64) -> Vec<AgentActivity>;
     /// Proposal sublayers in the stage, strongest first.
     fn proposals(&self, stage: &Stage) -> Vec<Proposal>;
+    /// The MCP endpoint of the running app (`None`: the app has none).
+    fn endpoint(&self) -> Option<EndpointStatus> {
+        None
+    }
+}
+
+/// "MCP On · Port 49152 · Connected: claude-code" and the switch
+/// ([`bae_prefs::keys::AGENT_MCP_ENDPOINT`]).
+fn endpoint_header(ui: &mut Ui, cx: &PanelContext<'_>, status: &EndpointStatus) {
+    ui.horizontal_wrapped(|ui| {
+        if let Some(store) = cx.resources.get::<Arc<bae_prefs::PrefsStore>>() {
+            let key = bae_prefs::keys::AGENT_MCP_ENDPOINT;
+            let mut on = store.current().bool(key);
+            if crate::widgets::checkbox(ui, &mut on, tr("Allow Agents to Connect (MCP)")).changed()
+            {
+                let mut prefs = (*store.current()).clone();
+                prefs.set(key, on);
+                if let Err(error) = store.set(prefs) {
+                    tracing::warn!(%error, "could not save the MCP switch");
+                }
+            }
+        }
+    });
+    let text = match (status.port, &status.error) {
+        (Some(port), _) => {
+            let mut text = format!("{} · {} {port}", tr("MCP On"), tr("Port"));
+            if status.clients.is_empty() {
+                text.push_str(&format!(" · {}", tr("No agent is connected.")));
+            } else {
+                text.push_str(&format!(
+                    " · {}: {}",
+                    tr("Connected"),
+                    status.clients.join(", ")
+                ));
+            }
+            text
+        }
+        (None, Some(error)) => format!("{}: {error}", tr("MCP could not start")),
+        (None, None) => tr("MCP Off").to_owned(),
+    };
+    ui.label(RichText::new(text).size(10.5).color(color::TEXT_DIM));
 }
 
 fn feed(cx: &PanelContext<'_>) -> Option<Arc<dyn AgentFeed>> {
@@ -86,6 +138,7 @@ impl Panel for ActivityPanel {
             empty(ui, tr("No agent is connected."));
             return;
         };
+        let endpoint = feed.endpoint();
         let after = self.entries.last().map_or(0, |e| e.seq);
         self.entries.extend(feed.activity_since(after));
         if self.entries.len() > MAX_ACTIVITY {
@@ -95,6 +148,10 @@ impl Panel for ActivityPanel {
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
+                if let Some(status) = &endpoint {
+                    endpoint_header(ui, cx, status);
+                    ui.add_space(4.0);
+                }
                 crate::widgets::checkbox(ui, &mut self.errors_only, tr("Only Errors"));
                 ui.add_space(4.0);
                 if self.entries.is_empty() {

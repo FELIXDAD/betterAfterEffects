@@ -1,8 +1,8 @@
 //! Feeds `bae-ui`'s agent panels from `bae-agent`: the audit log of tool calls and
 //! the proposal sublayers of the open stage.
 //!
-//! The shell inserts one `Arc<AuditLog>` resource; the in-app MCP server (workstream
-//! 17, HTTP transport) is expected to record into the same log.
+//! The shell inserts one `Arc<AuditLog>` resource; the in-app MCP endpoint
+//! (`agent_host`) records into the same log, and its state heads the Agent panel.
 
 use std::sync::Arc;
 
@@ -13,11 +13,21 @@ use bae_ui::agent::{AgentActivity, AgentFeed, Proposal, ProposedPrim};
 /// `AgentFeed` over `bae-agent`.
 pub struct BaeAgentFeed {
     audit: Arc<AuditLog>,
+    service: Option<Arc<crate::agent_host::AgentService>>,
 }
 
 impl BaeAgentFeed {
     pub fn new(audit: Arc<AuditLog>) -> Self {
-        BaeAgentFeed { audit }
+        BaeAgentFeed {
+            audit,
+            service: None,
+        }
+    }
+
+    /// Show the endpoint's state (port, connected clients) in the Agent panel.
+    pub fn with_endpoint(mut self, service: Arc<crate::agent_host::AgentService>) -> Self {
+        self.service = Some(service);
+        self
     }
 }
 
@@ -41,6 +51,10 @@ impl AgentFeed for BaeAgentFeed {
                 duration_us: e.duration_us,
             })
             .collect()
+    }
+
+    fn endpoint(&self) -> Option<bae_ui::agent::EndpointStatus> {
+        self.service.as_ref().map(|s| s.status())
     }
 
     fn proposals(&self, stage: &Stage) -> Vec<Proposal> {

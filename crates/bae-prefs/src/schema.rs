@@ -341,6 +341,12 @@ pub static HIDDEN: &[Pref] = &[
         false,
     )
     .ae("Text and Fonts/Show English Font Names"),
+    // BAE: the MCP endpoint for agents (Agent Activity panel).
+    b(
+        crate::keys::AGENT_MCP_ENDPOINT,
+        "Allow Agents to Connect (MCP)",
+        true,
+    ),
 ];
 
 /// Label names in label order (index 0 is None).
