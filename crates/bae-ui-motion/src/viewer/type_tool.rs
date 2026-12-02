@@ -3,10 +3,10 @@
 //! Click: new point text at the click (the first baseline starts there); drag: a
 //! paragraph text box; click a text layer: edit its text. Typing goes into an
 //! egui `TextEdit` laid over the viewer, so input methods work (the candidate
-//! window follows the caret through the workbench, see 11's IME report). Esc,
-//! switching tools, or clicking away commits: one `text.create` for new text or
-//! one `text.set_text` for an edit (one undo step). Empty new text creates
-//! nothing. Layer > New > Text (E) starts editing through
+//! window follows the caret through the workbench, see 11's IME report).
+//! Cmd/Ctrl+Return, the numpad Enter, switching tools, or clicking away
+//! commits: one `text.create` for new text or one `text.set_text` for an edit
+//! (one undo step); Esc cancels (AE). Empty new text creates nothing. Layer > New > Text (E) starts editing through
 //! [`crate::tools::ToolState::edit_text_request`].
 
 use crate::render::vertical_text::Preview;

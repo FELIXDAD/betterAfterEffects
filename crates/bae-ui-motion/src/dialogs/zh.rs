@@ -205,7 +205,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     (
         "Use this option to create a new intermediate composition with only \"{layer}\" in it. The new composition will become the source to the current layer.",
-        "使用此选项可创建一个只包含“{layer}”的新中间合成，新合成将成为当前图层的源。",
+        "使用此选项来创建其中只有“{layer}”的新中间合成。新合成将成为当前图层的源。",
     ),
     (
         "Move all attributes into the new composition",
@@ -213,7 +213,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     (
         "Use this option to place the currently selected layers together into a new intermediate composition.",
-        "使用此选项可将当前选中的图层一起放入新的中间合成中。",
+        "使用此选项将当前所选图层一起置于新的中间合成中。",
     ),
     (
         "Adjust composition duration to the time span of the selected layers",

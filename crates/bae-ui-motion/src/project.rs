@@ -1369,7 +1369,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("New Folder", "新建文件夹"),
     // Items dragged onto a folder (`item.move`).
     ("Move Items", "移动项目"),
-    ("Open in Timeline", "在时间轴中打开"),
+    ("Open in Timeline", "在时间轴内打开"),
     ("Rename", "重命名"),
     ("Delete", "删除"),
     ("Add to Composition", "添加到合成"),

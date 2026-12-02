@@ -36,7 +36,7 @@ pub(crate) fn register(app: &mut AppBuilder) {
         ("Aspect Ratio", "长宽比"),
         ("Conversion Resolution", "转换分辨率"),
         ("Output Format", "输出格式"),
-        ("Use 2-node camera", "使用双节点摄像机"),
+        ("Use 2-node camera", "使用 2 节点摄像机"),
         ("Use 3D Null camera control", "使用 3D 空对象控制摄像机"),
         ("Center camera", "居中摄像机"),
         ("Cube-map 4:3", "立方图 4:3"),
