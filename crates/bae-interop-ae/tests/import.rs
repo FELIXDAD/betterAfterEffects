@@ -581,6 +581,58 @@ fn aep_essential_graphics_import_and_render_per_layer() {
     assert!((opacity("instance_B") - 0.5).abs() < 1e-6);
 }
 
+/// .aep → BAE → AE script: the list in AE's words, the layers' values in
+/// AE's units (BAE_ESSENTIAL_JSX=<file> also writes the script, to run in AE).
+#[test]
+fn essential_graphics_export_back_to_ae() {
+    let mut r = Run::new();
+    import_aep(&mut r, "t13");
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    if let Ok(out) = std::env::var("BAE_ESSENTIAL_JSX") {
+        std::fs::write(out, bae_interop_ae::jsx::to_jsx(&doc)).unwrap();
+    }
+    fn find<'a>(trees: &'a [bae_model::PrimTree], name: &str) -> Option<&'a bae_model::PrimTree> {
+        trees.iter().find_map(|t| {
+            if t.name == name {
+                Some(t)
+            } else {
+                find(&t.children, name)
+            }
+        })
+    }
+    let template = find(&doc.prims, "Template").unwrap();
+    let list = template
+        .children
+        .iter()
+        .find(|c| c.name == "essential")
+        .unwrap();
+    let attrs: Vec<&str> = list
+        .children
+        .iter()
+        .map(|e| {
+            e.spec.attrs["target_attr"]
+                .value
+                .as_ref()
+                .unwrap()
+                .as_str()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(
+        attrs,
+        [
+            "ae:ADBE_Transform_Group:ADBE_Position",
+            "param:0002",
+            "ae:ADBE_Transform_Group:ADBE_Opacity",
+            "ae:ADBE_Text_Properties:ADBE_Text_Document"
+        ]
+    );
+    let a = find(&doc.prims, "instance_A").unwrap();
+    let opacity = &a.spec.attrs["essential:Property_3"];
+    assert_eq!(opacity.value, Some(Value::Float(40.0)));
+    assert_eq!(a.spec.attrs["essential:Property_2"].keyframes.len(), 2);
+}
+
 #[test]
 fn aep_files_import_directly() {
     let mut r = Run::new();

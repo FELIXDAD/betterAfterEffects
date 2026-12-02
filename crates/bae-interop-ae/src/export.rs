@@ -13,7 +13,7 @@
 //!   decimal frames ([`crate::time`]).
 //! - What AE has no place for is left out and listed in the report.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use bae_model::{
@@ -57,6 +57,35 @@ pub fn export_mapped(
         options: options.clone(),
         ..Exporter::default()
     };
+    // Essential Graphics: what the published properties are, for their
+    // attributes in AE's words and the pre-comp layers' values.
+    fn index(trees: &[PrimTree], parent: &str, ex: &mut Exporter) {
+        for t in trees {
+            let path = format!("{parent}/{}", t.name);
+            if let Some(ty) = &t.spec.prim_type {
+                ex.types.insert(path.clone(), ty.as_str().to_owned());
+            }
+            index(&t.children, &path, ex);
+        }
+    }
+    index(&trees, "", &mut ex);
+    for comp in stage.traverse() {
+        if stage.prim(&comp).is_some_and(|v| v.is_a(&PrimType::COMP)) {
+            let props: HashMap<String, (String, String)> =
+                bae_model::essential::properties(stage, &comp)
+                    .into_iter()
+                    .map(|p| {
+                        (
+                            p.path.name().to_owned(),
+                            (p.target.as_str().to_owned(), p.attr),
+                        )
+                    })
+                    .collect();
+            if !props.is_empty() {
+                ex.essential.insert(comp.as_str().to_owned(), props);
+            }
+        }
+    }
     ex.assign(&trees, "", None);
     ex.links.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
 
@@ -152,6 +181,11 @@ struct Exporter {
     warnings: Vec<ReportItem>,
     /// comps, layers, keyframes, properties.
     stats: [u64; 4],
+    /// BAE path → prim type.
+    types: HashMap<String, String>,
+    /// Comp (BAE path) → its published properties by entry name: target
+    /// (BAE path) and attribute.
+    essential: HashMap<String, HashMap<String, (String, String)>>,
 }
 
 /// What a prim's times are relative to.
@@ -388,6 +422,9 @@ fn exportable(prim_type: &str) -> bool {
             | "ShapeOperator"
             | "TextAnimator"
             | "TextSelector"
+            | "EssentialProperty"
+            | "EssentialGroup"
+            | "EssentialComment"
     )
 }
 
@@ -481,6 +518,46 @@ impl Exporter {
         }
         let mut attrs = BTreeMap::new();
         for (name, spec) in &tree.spec.attrs {
+            // A pre-comp layer's value for a published property: in AE's
+            // units of that property.
+            if let Some(entry) = name.strip_prefix(bae_model::essential::OVERRIDE_PREFIX) {
+                match self.essential_override(tree, entry, spec, &ctx) {
+                    Some(out) => {
+                        attrs.insert(name.clone(), out);
+                    }
+                    None => self.unsupported(
+                        "no_ae_equivalent",
+                        path,
+                        Some(name),
+                        "the comp no longer publishes this property",
+                    ),
+                }
+                continue;
+            }
+            // A published property's attribute, in AE's words.
+            if prim_type == "EssentialProperty" && name == "target_attr" {
+                let target = match static_value(tree, "target") {
+                    Some(Value::PrimRef(t)) => t.as_str().to_owned(),
+                    _ => String::new(),
+                };
+                let attr = spec
+                    .value
+                    .as_ref()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                match self.ae_attr(&target, attr) {
+                    Some(ae) => {
+                        attrs.insert(name.clone(), AttrSpec::with_value(Value::String(ae)));
+                    }
+                    None => self.unsupported(
+                        "no_ae_equivalent",
+                        path,
+                        Some(attr),
+                        "AE has no property for this Essential Graphics entry",
+                    ),
+                }
+                continue;
+            }
             if let Some((name, spec)) = self.attr(prim_type, name, spec, path, &ctx) {
                 attrs.insert(name, spec);
             }
@@ -537,6 +614,36 @@ impl Exporter {
         }
     }
 
+    /// `attr` of the prim at `target` (BAE path) in AE's words.
+    fn ae_attr(&self, target: &str, attr: &str) -> Option<String> {
+        let ty = self.types.get(target)?;
+        if attr.starts_with(names::PREFIX) || (ty == "Effect" && attr.starts_with("param:")) {
+            return Some(attr.to_owned());
+        }
+        let m = mapping::property_of_attr(ty, attr)?;
+        let segments: Vec<Segment> = m.ae.iter().map(|s| Segment::new(*s)).collect();
+        Some(names::encode(&segments))
+    }
+
+    /// A pre-comp layer's value for its comp's published property `entry`,
+    /// converted as that property is.
+    fn essential_override(
+        &mut self,
+        layer: &PrimTree,
+        entry: &str,
+        spec: &AttrSpec,
+        ctx: &Ctx,
+    ) -> Option<AttrSpec> {
+        let Some(Value::PrimRef(comp)) = static_value(layer, "source") else {
+            return None;
+        };
+        let (target, attr) = self.essential.get(comp.as_str())?.get(entry)?.clone();
+        let ty = self.types.get(&target)?.clone();
+        // Stand-in names give the target's conversion.
+        self.attr(&ty, &attr, spec, &target, ctx)
+            .map(|(_, out)| out)
+    }
+
     /// One attribute in the file's words, or `None` when AE has no place for it.
     fn attr(
         &mut self,
@@ -546,6 +653,18 @@ impl Exporter {
         path: &str,
         ctx: &Ctx,
     ) -> Option<(String, AttrSpec)> {
+        // Essential Graphics: names and the template's name as they are.
+        if (matches!(
+            prim_type,
+            "EssentialProperty" | "EssentialGroup" | "EssentialComment"
+        ) && name == "name")
+            || (prim_type == "Comp" && name == "essential_name")
+        {
+            return Some((name.to_owned(), spec.clone()));
+        }
+        if prim_type == "EssentialProperty" && name == "target" {
+            return Some((name.to_owned(), self.property(spec, Conv::Same, ctx)));
+        }
         // Kept from an AE import, or an effect parameter (param:NNNN is AE's number).
         if name.starts_with(names::PREFIX) {
             return Some((name.to_owned(), self.property(spec, Conv::Same, ctx)));
