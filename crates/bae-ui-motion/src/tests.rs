@@ -5756,5 +5756,17 @@ fn replace_source_project_flowchart_and_last_comp() {
     run(&mut h, ids::LAST_COMP);
     assert_eq!(h.session().lock().active_comp, Some(comp.clone()));
     run(&mut h, ids::LAST_COMP);
-    assert_eq!(h.session().lock().active_comp, Some(other));
+    assert_eq!(h.session().lock().active_comp, Some(other.clone()));
+    // Close Timeline Panels to the Left / Right of the active tab.
+    let third = PrimPath::new(h.run("comp.create", json!({}))["path"].as_str().unwrap()).unwrap();
+    h.session().lock().open_comp(&third);
+    h.session().lock().open_comp(&other);
+    assert_eq!(
+        h.session().lock().open_comps,
+        vec![comp.clone(), other.clone(), third.clone()]
+    );
+    run(&mut h, ids::CLOSE_TIMELINES_RIGHT);
+    assert_eq!(h.session().lock().open_comps, vec![comp, other.clone()]);
+    run(&mut h, ids::CLOSE_TIMELINES_LEFT);
+    assert_eq!(h.session().lock().open_comps, vec![other]);
 }

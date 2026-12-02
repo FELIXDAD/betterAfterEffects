@@ -364,6 +364,9 @@ pub mod ids {
     pub const PROJECT_FLOWCHART: &str = "motion.file.project_flowchart";
     /// Switch Between Current and Last Accessed Composition (Shift+Esc).
     pub const LAST_COMP: &str = "motion.panel.activate_most_recent_viewer";
+    /// Close Timeline Panels to the Left / Right (no default shortcut).
+    pub const CLOSE_TIMELINES_LEFT: &str = "motion.timeline.close_timeline_panels_to_left";
+    pub const CLOSE_TIMELINES_RIGHT: &str = "motion.timeline.close_timeline_panels_to_right";
     /// Layer > Scene Edit Detection… (its dialog).
     pub const SCENE_EDIT: &str = crate::dialogs::scene_edit::ACTION;
     /// Layer ▸ Camera ▸ Create Cameras from 3D Model, Layer ▸ Light ▸ Create
@@ -896,6 +899,14 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (
         ids::LAST_COMP,
         "Switch Between Current and Last Accessed Composition",
+    ),
+    (
+        ids::CLOSE_TIMELINES_LEFT,
+        "Close Timeline Panels to the Left",
+    ),
+    (
+        ids::CLOSE_TIMELINES_RIGHT,
+        "Close Timeline Panels to the Right",
     ),
     (ids::NEXT_VIEWER_ITEM, "Switch to Next Item in Viewer"),
     (
@@ -2959,6 +2970,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             }
             drop(s);
             cx.open_panel("flowchart");
+            return true;
+        }
+        ids::CLOSE_TIMELINES_LEFT | ids::CLOSE_TIMELINES_RIGHT => {
+            crate::timeline::close_timelines(&mut session.lock(), id == ids::CLOSE_TIMELINES_LEFT);
             return true;
         }
         ids::LAST_COMP => {

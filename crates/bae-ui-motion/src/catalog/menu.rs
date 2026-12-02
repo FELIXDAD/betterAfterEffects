@@ -264,7 +264,7 @@ const FILE: &[Node] = &[
         &[
             it(917505, "Run Script File...", "motion.file.run_script_file", "", B, Done),
             it(917506, "Install Script File...", "motion.file.install_script_file", "", B, Done),
-            it(917507, "Install ScriptUI Panel...", "motion.file.install_scriptui_panel", "", B, Later),
+            it(917507, "Install ScriptUI Panel...", "motion.file.install_scriptui_panel", "", B, Done),
             sub(
                 "Recent Script Files",
                 &[

@@ -298,6 +298,11 @@ impl AppModule for MotionUiModule {
                 dir: scripts_dir,
                 menu,
                 owner: owner.clone(),
+                panels: app.registry::<PanelKind>(),
+                windows: app
+                    .resource::<bae_script::ScriptWindows>()
+                    .cloned()
+                    .unwrap_or_default(),
             });
         let _ = app.register_arc::<dyn ActionHandler>("bae-ui-motion.scripts", script_actions);
         let menu = app.registry::<MenuItemSpec>();

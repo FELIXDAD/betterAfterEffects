@@ -42,8 +42,8 @@ const fn k(
 /// BAE menu shows the same one.
 #[rustfmt::skip]
 pub const KEYS: &[Key] = &[
-    k("AE_TopLevelWindow", "CloseTimelinePanelsToLeft", "", "motion.timeline.close_timeline_panels_to_left", "", C, Later, 0),
-    k("AE_TopLevelWindow", "CloseTimelinePanelsToRight", "", "motion.timeline.close_timeline_panels_to_right", "", C, Later, 0),
+    k("AE_TopLevelWindow", "CloseTimelinePanelsToLeft", "", "motion.timeline.close_timeline_panels_to_left", "", C, Done, 0),
+    k("AE_TopLevelWindow", "CloseTimelinePanelsToRight", "", "motion.timeline.close_timeline_panels_to_right", "", C, Done, 0),
     k("AE_TopLevelWindow", "SelectNextTab", "Alt+Shift+.", "window.next_tab", "", B, Done, 0),
     k("AE_TopLevelWindow", "SelectPrevTab", "Alt+Shift+Comma", "window.previous_tab", "", B, Done, 0),
     k("AE_TopLevelWindow", "ToggleTabPanelMaximize", "`", "window.maximize_frame", "", B, Done, 0),

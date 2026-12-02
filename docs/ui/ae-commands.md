@@ -90,7 +90,7 @@
 | Watch Folder... | 131099 | `motion.file.watch_folder` |  |  |  | B | Ⓐ |
 | Scripts ▸ Run Script File... | 917505 | `motion.file.run_script_file` |  |  |  | B | ✅ |
 | Scripts ▸ Install Script File... | 917506 | `motion.file.install_script_file` |  |  |  | B | ✅ |
-| Scripts ▸ Install ScriptUI Panel... | 917507 | `motion.file.install_scriptui_panel` |  |  |  | B | ⏸ |
+| Scripts ▸ Install ScriptUI Panel... | 917507 | `motion.file.install_scriptui_panel` |  |  |  | B | ✅ |
 | Scripts ▸ Recent Script Files ▸ (recent scripts) |  | `motion.file.recent_script` |  | Ctrl+Alt+Shift+D | Cmd+Opt+Shift+D | B | ⋯ |
 | Scripts ▸ (installed script) | 917510 | `motion.file.run_script` |  |  |  | B | ⋯ |
 | Scripts ▸ (installed script) | 917511 | `motion.file.run_script` |  |  |  | B | ⋯ |
@@ -695,8 +695,8 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `CloseTimelinePanelsToLeft` | `motion.timeline.close_timeline_panels_to_left` |  |  |  |  | C | ⏸ |
-| `CloseTimelinePanelsToRight` | `motion.timeline.close_timeline_panels_to_right` |  |  |  |  | C | ⏸ |
+| `CloseTimelinePanelsToLeft` | `motion.timeline.close_timeline_panels_to_left` |  |  |  |  | C | ✅ |
+| `CloseTimelinePanelsToRight` | `motion.timeline.close_timeline_panels_to_right` |  |  |  |  | C | ✅ |
 | `SelectNextTab` | `window.next_tab` |  | Alt+Shift+. | Opt+Shift+. |  | B | ✅ |
 | `SelectPrevTab` | `window.previous_tab` |  | Alt+Shift+, | Opt+Shift+, |  | B | ✅ |
 | `ToggleTabPanelMaximize` | `window.maximize_frame` |  | \` | \` |  | B | ✅ |

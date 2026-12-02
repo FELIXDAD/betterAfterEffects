@@ -1037,6 +1037,34 @@ impl OtherTimelines {
             Self::Right => index > active,
         }
     }
+
+    /// The Timeline tabs (open comps) this closes.
+    fn targets(self, session: &crate::session::Session) -> Vec<PrimPath> {
+        let active = session
+            .active_comp
+            .as_ref()
+            .and_then(|c| session.open_comps.iter().position(|p| p == c));
+        session
+            .open_comps
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| active.is_some_and(|at| self.matches(*i, at)))
+            .map(|(_, c)| c.clone())
+            .collect()
+    }
+}
+
+/// Close Timeline Panels to the Left / Right (AE 26's tab menu, also as
+/// commands for a shortcut): the tabs on that side of the active one.
+pub(crate) fn close_timelines(session: &mut crate::session::Session, left: bool) {
+    let side = if left {
+        OtherTimelines::Left
+    } else {
+        OtherTimelines::Right
+    };
+    for target in side.targets(session) {
+        session.close_comp(&target);
+    }
 }
 /// Timeline actions another panel queues for the Timeline
 /// ([`crate::session::Session::timeline_toggles`]).
@@ -1100,21 +1128,11 @@ impl Panel for TimelinePanel {
     fn related_tabs_menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) -> bool {
         let session = common::session(cx.resources);
         let mut session = session.lock();
-        let active = session
-            .active_comp
-            .as_ref()
-            .and_then(|c| session.open_comps.iter().position(|p| p == c));
         for (action, label) in OTHER_TIMELINES {
             if matches!(action, OtherTimelines::Right) {
                 ui.separator();
             }
-            let targets: Vec<_> = session
-                .open_comps
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| active.is_some_and(|at| action.matches(*i, at)))
-                .map(|(_, c)| c.clone())
-                .collect();
+            let targets = action.targets(&session);
             if ui
                 .add_enabled(!targets.is_empty(), egui::Button::new(tr(label)))
                 .clicked()
