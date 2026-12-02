@@ -4502,6 +4502,69 @@ fn stereo_3d_rig_builds_eye_comps_following_the_camera() {
     assert_eq!(query::comps(&h.stage).len(), 1);
 }
 
+/// Layer ▸ Create ▸ Create 3D Layer Instance (AE 26's script): cameras,
+/// lights and 2D layers get its alerts; each 3D layer gets a white
+/// comp-size solid "Instance: <name>" on top with CC Composite showing it
+/// (Copy, RGB Only off) and its own video switched off; one undo step.
+#[test]
+fn create_3d_layer_instance() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let mut builder = AppBuilder::new();
+    builder.add_module(bae_effects::EffectsModule);
+    let defs = builder.build().registry::<bae_model::EffectDef>();
+    bae_motion::effect::register_effect_commands(&mut h.reg, defs);
+    let (comp, solid, shape) = h.comp_with_layers();
+    let camera = PrimPath::new(
+        h.run("layer.create", json!({"comp": comp, "kind": "camera"}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    for selected in [vec![solid.clone()], vec![camera.clone()]] {
+        h.session().lock().selected_layers = selected;
+        let r = h.action(&mut viewer, Invocation::new(ids::LAYER_INSTANCE));
+        assert!(r.invocations.is_empty());
+        h.answer_dialog(egui::Key::Enter);
+    }
+    for l in [&solid, &shape] {
+        h.run(
+            "attr.set",
+            json!({"path": l, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+        );
+    }
+    let before = query::comp_layers(&h.stage, &comp);
+    h.session().lock().selected_layers = vec![solid.clone(), shape.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::LAYER_INSTANCE));
+    assert_eq!(r.invocations[0].id, "layer.create_3d_instance");
+    h.apply(r);
+    let layers = query::comp_layers(&h.stage, &comp);
+    assert_eq!(layers.len(), before.len() + 2);
+    let names: Vec<String> = layers[..2]
+        .iter()
+        .map(|l| query::display_name_of(&h.stage, l))
+        .collect();
+    let source = |l: &PrimPath| format!("Instance: {}", query::display_name_of(&h.stage, l));
+    assert_eq!(names, [source(&shape), source(&solid)]);
+    let fx = bae_motion::effect::effects_of(&h.stage, &layers[1]);
+    let composite = h.stage.prim(&fx[0]).unwrap();
+    assert_eq!(
+        composite.value("param:0004").and_then(|v| v.as_prim_ref()),
+        Some(&solid)
+    );
+    assert_eq!(composite.value("param:0002"), Some(&Value::Int(1)));
+    assert_eq!(composite.value("param:0003"), Some(&Value::Bool(false)));
+    assert!(!crate::actions::switch_on(&h.stage, &solid, "enabled"));
+    let item = bae_motion::solid::layer_solid(&h.stage, &layers[1]).unwrap();
+    let item = h.stage.prim(&item).unwrap();
+    assert_eq!(item.value("solid_color"), Some(&Value::Color([1.0; 4])));
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(query::comp_layers(&h.stage, &comp), before);
+    assert!(crate::actions::switch_on(&h.stage, &solid, "enabled"));
+}
+
 /// Layer ▸ Light ▸ Create Environment Light Background Layer (AE 26.2's
 /// script): a white comp-size solid at the bottom with CC Environment on the
 /// light's Source (pan following the light's Y Rotation) and a 5 px Fast Box

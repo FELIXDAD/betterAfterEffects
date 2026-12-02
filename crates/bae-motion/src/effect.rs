@@ -693,6 +693,7 @@ pub fn register_effect_commands(r: &mut CommandRegistry, defs: Arc<Registry<Effe
         r.register(ResetEffects::new(defs.clone())),
         r.register(crate::stereo_rig::CreateStereoRig { defs: defs.clone() }),
         r.register(crate::light_background::CreateEnvironmentBackground { defs: defs.clone() }),
+        r.register(crate::layer_instance::Create3dInstance { defs: defs.clone() }),
         r.register(DuplicateEffects),
         // File ▸ Import ▸ AE Project: effects BAE has get their parameter
         // types; the others import as placeholders.

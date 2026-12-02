@@ -94,6 +94,7 @@ pub mod import;
 pub mod interpret;
 pub mod keys;
 pub mod layer;
+pub mod layer_instance;
 pub mod layer_styles;
 pub mod light_background;
 pub mod markers;

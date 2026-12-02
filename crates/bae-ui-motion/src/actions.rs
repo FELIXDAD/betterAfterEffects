@@ -345,6 +345,8 @@ pub mod ids {
     pub const ENV_BACKGROUND: &str = "motion.layer.create_environment_light_background_layer";
     pub const VR_ENVIRONMENT: &str = "motion.comp.create_vr_environment";
     pub const EXTRACT_CUBEMAP: &str = "motion.comp.extract_cubemap";
+    /// Layer > Create > Create 3D Layer Instance.
+    pub const LAYER_INSTANCE: &str = "motion.layer.create_3d_layer_instance";
     /// Layer > Scene Edit Detection… (its dialog).
     pub const SCENE_EDIT: &str = crate::dialogs::scene_edit::ACTION;
     /// Layer ▸ Camera ▸ Create Cameras from 3D Model, Layer ▸ Light ▸ Create
@@ -836,6 +838,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::VR_ENVIRONMENT, "Create VR Environment..."),
     (ids::EXTRACT_CUBEMAP, "Extract Cubemap..."),
     (ids::SCENE_EDIT, "Scene Edit Detection..."),
+    (ids::LAYER_INSTANCE, "Create 3D Layer Instance"),
     (
         ids::ENV_BACKGROUND,
         "Create Environment Light Background Layer",
@@ -1984,6 +1987,31 @@ pub(crate) fn stereo_rig_camera(
 /// Layer ▸ Light ▸ Create Environment Light Background Layer on the one
 /// selected environment light with a Source; otherwise AE's script alerts.
 /// The new layer becomes the selection.
+/// Layer ▸ Create ▸ Create 3D Layer Instance: AE's script alerts, else an
+/// instance solid on top for each selected 3D layer.
+fn layer_instance(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    use bae_ui::tr;
+    let (comp, selected) = {
+        let s = session.lock();
+        (s.active_comp.clone(), s.selected_layers.clone())
+    };
+    let title = tr("Create 3D Layer Instance");
+    let Some(comp) = comp else {
+        let message = tr("Error: No composition selected.").to_owned();
+        crate::dialogs::alert(cx, title, message);
+        return;
+    };
+    if let Err(e) = bae_motion::layer_instance::check(cx.stage, &selected) {
+        crate::dialogs::alert(cx, title, tr(e.message()).to_owned());
+        return;
+    }
+    cx.invoke_with("layer.create_3d_instance", json!({ "layers": selected }));
+    session.lock().expect(Pending::NewLayers {
+        before: query::comp_layers(cx.stage, &comp),
+        comp,
+    });
+}
+
 fn environment_background(cx: &mut PanelContext<'_>, session: &SharedSession) {
     use bae_motion::light_background::environment_source;
     use bae_ui::tr;
@@ -2711,6 +2739,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::SCENE_EDIT => {
             crate::dialogs::scene_edit::open(cx);
+            return true;
+        }
+        ids::LAYER_INSTANCE => {
+            layer_instance(cx, session);
             return true;
         }
         ids::SAVE_PREVIEW => {
@@ -4777,6 +4809,18 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Create VR Environment...", "创建 VR 环境..."),
     ("Extract Cubemap...", "提取立方图…"),
     ("Scene Edit Detection...", "场景编辑检测..."),
+    // $$$/AE/Script/EffectInstance3D/…
+    ("Create 3D Layer Instance", "创建 3D 图层实例"),
+    ("Error: No composition selected.", "错误 - 未选择合成。"),
+    ("Error: No layers selected.", "错误 - 未选择图层。"),
+    (
+        "Error: Please select a 3D layer to copy.",
+        "错误 - 请选择要复制的 3D 图层。",
+    ),
+    (
+        "Error: Cameras and Lights are not supported.",
+        "错误 - 不支持相机和灯光。",
+    ),
     ("Save Current Preview...", "保存当前预览..."),
     (
         "Save Current Preview (Shift + Numpad 0)",

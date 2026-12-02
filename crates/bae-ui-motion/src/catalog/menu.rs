@@ -822,7 +822,7 @@ const LAYER: &[Node] = &[
             it(23068679, "Null Controllers for Path Points", "motion.anim.null_controllers_for_path_points", "", B, Done),
             it(23068680, "Nulls Following Path Points", "motion.anim.nulls_following_path_points", "", B, Done),
             it(23068681, "Null Tracing Along Path", "motion.anim.null_tracing_along_path", "", B, Done),
-            it(23068682, "Create 3D Layer Instance", "motion.layer.create_3d_layer_instance", "", B, Later),
+            it(23068682, "Create 3D Layer Instance", "motion.layer.create_3d_layer_instance", "", B, Done),
         ],
     ),
     SEP,
