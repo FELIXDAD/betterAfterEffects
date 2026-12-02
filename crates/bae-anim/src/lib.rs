@@ -42,8 +42,8 @@ pub use eval::{AttrOverride, Evaluator, layer_timing};
 pub use evaluated::{
     AssetInfo, AttrError, CameraState, DataRef, EvaluatedComp, EvaluatedEffect, EvaluatedLayer,
     EvaluatedMask, EvaluatedPrim, FrameBlending, GeometryState, Iris, LayerQuality, LayerSource,
-    LayerSwitches, LightFalloff, LightState, LightType, MaterialState, MeshState, TextPathOptions,
-    TrackMatte,
+    LayerSwitches, LightFalloff, LightState, LightType, MaskMotionBlur, MaterialState, MeshState,
+    TextPathOptions, TrackMatte,
 };
 pub use expr::prewarm as prewarm_expressions;
 pub use expr::rewrite::{ExpressionToken, expression_tokens};

@@ -167,6 +167,7 @@ fn left_half(layer: &str) -> RenderMask {
         feather: [0.0, 0.0],
         expansion: 0.0,
         linear_falloff: false,
+        motion: Vec::new(),
     }
 }
 

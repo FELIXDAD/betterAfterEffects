@@ -688,6 +688,14 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                     .is_some_and(|m| crate::masks::mode(cx.stage, &m) == mode)
             })
         }
+        crate::masks::ids::MASK_MOTION_BLUR => {
+            let mode = spec_param(item.params, "mode").unwrap_or_default();
+            spec.checked_when(move |cx| {
+                let session = common::session(cx.resources);
+                crate::masks::first_target(cx.stage, &session)
+                    .is_some_and(|m| crate::masks::motion_blur(cx.stage, &m) == mode)
+            })
+        }
         crate::masks::ids::MASK_FEATHER_FALLOFF => {
             let falloff = spec_param(item.params, "falloff").unwrap_or_default();
             spec.checked_when(move |cx| {

@@ -223,6 +223,20 @@ pub fn feather_offsets(path: &BezierPath, fractions: &[f64]) -> Vec<Vec<Point>> 
 /// spaces them by the inverse of smoothstep, so the ramp is `3t² − 2t³` (both
 /// measured in AE 26.2.1 across a 30 px feather point, 2026-12-02).
 pub fn feather_contours(m: &RenderMask) -> Vec<Vec<Point>> {
+    feather_contours_of(m, &m.shape)
+}
+
+/// The paths a mask's coverage averages: its motion-blur samples, or its path.
+fn shapes(m: &RenderMask) -> Vec<&BezierPath> {
+    if m.motion.is_empty() {
+        vec![&m.shape]
+    } else {
+        m.motion.iter().collect()
+    }
+}
+
+/// [`feather_contours`] of one of the mask's paths (a motion-blur sample).
+fn feather_contours_of(m: &RenderMask, shape: &BezierPath) -> Vec<Vec<Point>> {
     let fractions: Vec<f64> = (1..=FEATHER_STEPS)
         .map(|k| {
             let y = (k as f64 - 0.5) / FEATHER_STEPS as f64;
@@ -234,7 +248,7 @@ pub fn feather_contours(m: &RenderMask) -> Vec<Vec<Point>> {
             }
         })
         .collect();
-    feather_offsets(&m.shape, &fractions)
+    feather_offsets(shape, &fractions)
 }
 
 /// How a mask's expansion outline modifies its coverage.
@@ -439,7 +453,10 @@ fn mask_support(m: &RenderMask) -> Option<Rect> {
 /// Bounds of a mask's (expanded, feathered) coverage, ignoring inversion and
 /// opacity; `None` for an empty path.
 fn geometry_support(m: &RenderMask) -> Option<Rect> {
-    let b = path_bounds(&m.shape)?;
+    let b = shapes(m)
+        .into_iter()
+        .filter_map(path_bounds)
+        .reduce(|a, b| union(&a, &b))?;
     let s = sigma_px(m);
     let grow = f64::from(m.expansion).max(0.0) + feather_reach(m).0 + 1.0;
     Some(Rect::new(
@@ -584,89 +601,98 @@ fn plan_raster(m: &RenderMask, region: IRect, pixel_scale: f64, frame: Option<Re
 
     let mut edges = Vec::new();
     let mut xmax = f32::NEG_INFINITY;
-    let contours = if empty {
-        Vec::new()
-    } else {
-        feather_contours(m)
-    };
-    if !empty {
-        let path = to_bez_path(&m.shape);
-        // Flatten to within 1/20 texel of the raster.
-        let tolerance = (0.05 * ps[0].min(ps[1])).max(1e-4);
-        let mut push = |el_path: &BezPath, stroke: bool| {
-            let mut start = Point::ZERO;
-            let mut last = Point::ZERO;
-            let mut edge = |a: Point, b: Point| {
-                let (p0, p1) = (to_texel(a), to_texel(b));
-                if p0[1] == p1[1] {
-                    return;
-                }
-                // Every edge counts for the right bound (edges right of the raster
-                // still close the winding of the texels left of them).
-                xmax = xmax.max(p0[0].max(p1[0]));
-                let (ylo, yhi) = (p0[1].min(p1[1]), p0[1].max(p1[1]));
-                if yhi <= 0.0 || ylo >= th as f32 || p0[0].min(p1[0]) >= tw as f32 {
-                    return;
-                }
-                edges.push(MaskEdge {
-                    p0,
-                    p1,
-                    stroke,
-                    weight: if stroke || contours.is_empty() {
-                        1.0
-                    } else {
-                        1.0 / FEATHER_STEPS as f32
-                    },
-                });
-            };
-            kurbo::flatten(el_path.iter(), tolerance, |el| match el {
-                PathEl::MoveTo(p) => {
-                    if last != start {
-                        edge(last, start);
-                    }
-                    start = p;
-                    last = p;
-                }
-                PathEl::LineTo(p) => {
-                    edge(last, p);
-                    last = p;
-                }
-                PathEl::ClosePath => {
-                    if last != start {
-                        edge(last, start);
-                    }
-                    last = start;
-                }
-                // flatten only emits lines.
-                PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
-            });
-            // Unclosed sub-paths are closed implicitly (fill semantics).
-            if last != start {
-                edge(last, start);
-            }
-        };
-        if contours.is_empty() {
-            push(&path, false);
+    // Motion blur: every sample's path at 1/N of the winding, so the coverage
+    // is their average.
+    let samples = shapes(m);
+    let share = 1.0 / samples.len().max(1) as f32;
+    for (k, shape) in samples.into_iter().enumerate() {
+        let contours = if empty {
+            Vec::new()
         } else {
-            for c in &contours {
-                let mut bez = BezPath::new();
-                bez.move_to(c[0]);
-                for p in &c[1..] {
-                    bez.line_to(*p);
+            feather_contours_of(m, shape)
+        };
+        if !empty {
+            let path = to_bez_path(shape);
+            // Flatten to within 1/20 texel of the raster.
+            let tolerance = (0.05 * ps[0].min(ps[1])).max(1e-4);
+            let mut push = |el_path: &BezPath, stroke: bool| {
+                let mut start = Point::ZERO;
+                let mut last = Point::ZERO;
+                let mut edge = |a: Point, b: Point| {
+                    let (p0, p1) = (to_texel(a), to_texel(b));
+                    if p0[1] == p1[1] {
+                        return;
+                    }
+                    // Every edge counts for the right bound (edges right of the raster
+                    // still close the winding of the texels left of them).
+                    xmax = xmax.max(p0[0].max(p1[0]));
+                    let (ylo, yhi) = (p0[1].min(p1[1]), p0[1].max(p1[1]));
+                    if yhi <= 0.0 || ylo >= th as f32 || p0[0].min(p1[0]) >= tw as f32 {
+                        return;
+                    }
+                    edges.push(MaskEdge {
+                        p0,
+                        p1,
+                        stroke,
+                        weight: if stroke {
+                            1.0
+                        } else if contours.is_empty() {
+                            share
+                        } else {
+                            share / FEATHER_STEPS as f32
+                        },
+                    });
+                };
+                kurbo::flatten(el_path.iter(), tolerance, |el| match el {
+                    PathEl::MoveTo(p) => {
+                        if last != start {
+                            edge(last, start);
+                        }
+                        start = p;
+                        last = p;
+                    }
+                    PathEl::LineTo(p) => {
+                        edge(last, p);
+                        last = p;
+                    }
+                    PathEl::ClosePath => {
+                        if last != start {
+                            edge(last, start);
+                        }
+                        last = start;
+                    }
+                    // flatten only emits lines.
+                    PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
+                });
+                // Unclosed sub-paths are closed implicitly (fill semantics).
+                if last != start {
+                    edge(last, start);
                 }
-                bez.close_path();
-                push(&bez, false);
+            };
+            if contours.is_empty() {
+                push(&path, false);
+            } else {
+                for c in &contours {
+                    let mut bez = BezPath::new();
+                    bez.move_to(c[0]);
+                    for p in &c[1..] {
+                        bez.line_to(*p);
+                    }
+                    bez.close_path();
+                    push(&bez, false);
+                }
             }
-        }
-        let e = f64::from(m.expansion);
-        if e.abs() > 1e-6 {
-            let outline = kurbo::stroke(
-                path.iter(),
-                &Stroke::new(2.0 * e.abs()),
-                &StrokeOpts::default(),
-                tolerance,
-            );
-            push(&outline, true);
+            let e = f64::from(m.expansion);
+            // The expansion outline: of the frame's path only (one at full weight).
+            if e.abs() > 1e-6 && k == 0 {
+                let outline = kurbo::stroke(
+                    path.iter(),
+                    &Stroke::new(2.0 * e.abs()),
+                    &StrokeOpts::default(),
+                    tolerance,
+                );
+                push(&outline, true);
+            }
         }
     }
     let expansion = if empty || m.expansion.abs() <= 1e-6 {
@@ -750,6 +776,7 @@ mod tests {
             feather: [0.0, 0.0],
             expansion: 0.0,
             linear_falloff: false,
+            motion: Vec::new(),
         }
     }
 

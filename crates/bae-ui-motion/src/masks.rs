@@ -90,6 +90,8 @@ pub(crate) mod ids {
     pub const HIDE_LOCKED_MASKS: &str = "motion.layer.hide_locked_masks";
     /// Params `{"falloff": "smooth" | "linear"}`.
     pub const MASK_FEATHER_FALLOFF: &str = "motion.layer.mask_feather_falloff";
+    /// Params `{"mode": "same_as_layer" | "on" | "off"}`.
+    pub const MASK_MOTION_BLUR: &str = "motion.layer.mask_motion_blur";
 }
 
 /// Whether `id` is one of this module's actions.
@@ -110,6 +112,7 @@ pub(crate) fn is_mask_action(id: &str) -> bool {
         ids::LOCK_OTHER_MASKS,
         ids::HIDE_LOCKED_MASKS,
         ids::MASK_FEATHER_FALLOFF,
+        ids::MASK_MOTION_BLUR,
     ]
     .contains(&id)
 }
@@ -168,6 +171,15 @@ pub(crate) fn targets(
 pub(crate) fn first_target(stage: &Stage, session: &SharedSession) -> Option<PrimPath> {
     let layers = session.lock().selected_layers.clone();
     targets(stage, session, &layers).into_iter().next()
+}
+
+/// The Motion Blur of `mask` (`same_as_layer` by default).
+pub(crate) fn motion_blur(stage: &Stage, mask: &PrimPath) -> String {
+    stage
+        .prim(mask)
+        .and_then(|v| query::static_value(&v, "motion_blur"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "same_as_layer".to_owned())
 }
 
 /// The Feather Falloff of `mask` (`smooth` by default).
@@ -369,6 +381,16 @@ pub(crate) fn handle(
                 return true;
             };
             let e = edits(stage, &masks(), now, "mode", |_| Value::Enum(mode.into()));
+            set_many(cx, e);
+        }
+        // Layer ▸ Mask ▸ Motion Blur ▸ Same As Layer / On / Off.
+        ids::MASK_MOTION_BLUR => {
+            let Some(mode) = params.get("mode").and_then(|v| v.as_str()) else {
+                return true;
+            };
+            let e = edits(stage, &masks(), now, "motion_blur", |_| {
+                Value::Enum(mode.into())
+            });
             set_many(cx, e);
         }
         // Layer ▸ Mask ▸ Feather Falloff ▸ Smooth / Linear.

@@ -283,6 +283,20 @@ pub struct EvaluatedMask {
     pub expansion: f64,
     /// Feather Falloff Linear (AE-CMP-042); `false`: Smooth.
     pub linear_falloff: bool,
+    /// Layer > Mask > Motion Blur (AE-CMP-046).
+    pub motion_blur: MaskMotionBlur,
+}
+
+/// Whether a mask's own animation is motion-blurred (AE-CMP-046).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum MaskMotionBlur {
+    /// With the layer's Motion Blur switch (AE's default).
+    #[default]
+    SameAsLayer,
+    /// Whenever the comp's Enable Motion Blur is on, whatever the layer's switch.
+    On,
+    /// Never: the mask at the frame time.
+    Off,
 }
 
 /// AE's Path Options of a text layer at one time: the mask the text runs along

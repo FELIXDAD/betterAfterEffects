@@ -340,11 +340,12 @@ impl AnimEvaluator {
                 camera.depth_of_field = false;
             }
         }
-        let mut samples = match if inherited.motion_blur_off {
-            None
+        let (blur, mut mask_motion) = if inherited.motion_blur_off {
+            (None, Vec::new())
         } else {
             self.motion_samples(stage, ec, instance)?
-        } {
+        };
+        let mut samples = match blur {
             Some((mb, samples)) => {
                 rc.motion_blur = Some(Arc::new(mb));
                 samples
@@ -355,6 +356,14 @@ impl AnimEvaluator {
             let mut out = self.layer(stage, ec, layer, depth, inherited)?;
             if let Some(s) = samples.get_mut(i) {
                 out.motion_samples = std::mem::take(s).into();
+            }
+            // Layer > Mask > Motion Blur: the mask paths across the shutter.
+            if let Some(masks) = mask_motion.get_mut(i) {
+                for (path, shapes) in masks.drain(..) {
+                    if let Some(m) = out.masks.iter_mut().find(|m| m.path == path) {
+                        m.motion = shapes;
+                    }
+                }
             }
             rc.layers.push(out);
         }
@@ -384,14 +393,23 @@ impl AnimEvaluator {
     /// The comp evaluated at its motion-blur sample times (AE-ANI-103): 03 puts
     /// the times on every blurred layer (both switches on); all layers of a comp
     /// share them. Returns the comp's samples and, per layer, its placement at
-    /// each time (empty for layers that are not blurred).
+    /// each time (empty for layers that are not blurred); and, per layer, the
+    /// paths of its masks whose own animation is blurred (Layer > Mask >
+    /// Motion Blur, AE-CMP-046: Same As Layer with the layer's switch, On with
+    /// the comp's alone) at those times, for masks that move in the shutter.
     #[allow(clippy::type_complexity)]
     fn motion_samples(
         &mut self,
         stage: &Stage,
         ec: &EvaluatedComp,
         instance: Option<(&PrimPath, Time)>,
-    ) -> Result<Option<(CompMotionBlur, Vec<Vec<LayerSample>>)>, RenderError> {
+    ) -> Result<
+        (
+            Option<(CompMotionBlur, Vec<Vec<LayerSample>>)>,
+            Vec<Vec<(PrimPath, Vec<bae_model::BezierPath>)>>,
+        ),
+        RenderError,
+    > {
         let blurred = |l: &EvaluatedLayer| {
             l.active
                 && !l.motion_blur_times.is_empty()
@@ -400,14 +418,47 @@ impl AnimEvaluator {
                     LayerKind::Camera | LayerKind::Light | LayerKind::Audio
                 )
         };
-        let Some(times) = ec
+        let blurs_mask = |l: &EvaluatedLayer, m: &bae_anim::EvaluatedMask| match m.motion_blur {
+            bae_anim::MaskMotionBlur::SameAsLayer => blurred(l),
+            bae_anim::MaskMotionBlur::On => {
+                ec.motion_blur.enabled
+                    && l.active
+                    && !matches!(
+                        l.kind,
+                        LayerKind::Camera | LayerKind::Light | LayerKind::Audio
+                    )
+            }
+            bae_anim::MaskMotionBlur::Off => false,
+        };
+        let layer_times = ec
             .layers
             .iter()
             .find(|l| blurred(l))
-            .map(|l| l.motion_blur_times.clone())
-        else {
-            return Ok(None);
+            .map(|l| l.motion_blur_times.clone());
+        let any_layer = layer_times.is_some();
+        let masks_wanted = ec
+            .layers
+            .iter()
+            .any(|l| l.masks.iter().any(|m| blurs_mask(l, m)));
+        let Some(times) = layer_times.or_else(|| {
+            masks_wanted.then(|| {
+                ec.motion_blur
+                    .sample_times(ec.time, ec.frame_rate, ec.motion_blur.samples.max(1))
+            })
+        }) else {
+            return Ok((None, Vec::new()));
         };
+        let mut mask_paths: Vec<Vec<(PrimPath, Vec<bae_model::BezierPath>)>> = ec
+            .layers
+            .iter()
+            .map(|l| {
+                l.masks
+                    .iter()
+                    .filter(|m| blurs_mask(l, m))
+                    .map(|m| (m.path.clone(), Vec::with_capacity(times.len())))
+                    .collect()
+            })
+            .collect();
         let mut layers: Vec<Vec<LayerSample>> = vec![Vec::new(); ec.layers.len()];
         let mut cameras = Vec::with_capacity(times.len());
         let mut lights = Vec::with_capacity(times.len());
@@ -422,7 +473,14 @@ impl AnimEvaluator {
                     "{}: layers changed between motion-blur samples",
                     ec.path
                 ));
-                return Ok(None);
+                return Ok((None, Vec::new()));
+            }
+            for (i, wanted) in mask_paths.iter_mut().enumerate() {
+                for (path, shapes) in wanted.iter_mut() {
+                    if let Some(m) = at.layers[i].masks.iter().find(|m| &m.path == path) {
+                        shapes.push(m.shape.clone());
+                    }
+                }
             }
             cameras.push(active_camera(&at));
             lights.push(comp_lights(&at));
@@ -436,7 +494,11 @@ impl AnimEvaluator {
                 }
             }
         }
-        Ok(Some((
+        // Masks that do not move within the shutter draw once.
+        for wanted in &mut mask_paths {
+            wanted.retain(|(_, shapes)| shapes.len() > 1 && shapes.iter().any(|p| p != &shapes[0]));
+        }
+        let blur = any_layer.then_some((
             CompMotionBlur {
                 times,
                 cameras,
@@ -444,7 +506,8 @@ impl AnimEvaluator {
                 adaptive_limit: ec.motion_blur.adaptive_limit,
             },
             layers,
-        )))
+        ));
+        Ok((blur, mask_paths))
     }
 
     fn layer(
@@ -526,6 +589,7 @@ impl AnimEvaluator {
                     feather: m.feather.map(|v| v as f32),
                     expansion: m.expansion as f32,
                     linear_falloff: m.linear_falloff,
+                    motion: Vec::new(),
                 })
                 .collect();
             out.layer_styles =

@@ -545,6 +545,7 @@ impl<'a> MockPass<'a> {
                     expansion: float(&m, "expansion", local).unwrap_or(0.0) as f32,
                     linear_falloff: string(&m, "feather_falloff", local).as_deref()
                         == Some("linear"),
+                    motion: Vec::new(),
                     path,
                 })
             })

@@ -579,9 +579,9 @@ const LAYER: &[Node] = &[
             sub(
                 "Motion Blur",
                 &[
-                    it(14352385, "Same As Layer", "motion.layer.mask_motion_blur", r#"{"mode":"same_as_layer"}"#, B, Later),
-                    it(14352386, "On", "motion.layer.mask_motion_blur", r#"{"mode":"on"}"#, B, Later),
-                    it(14352387, "Off", "motion.layer.mask_motion_blur", r#"{"mode":"off"}"#, B, Later),
+                    it(14352385, "Same As Layer", "motion.layer.mask_motion_blur", r#"{"mode":"same_as_layer"}"#, B, Done),
+                    it(14352386, "On", "motion.layer.mask_motion_blur", r#"{"mode":"on"}"#, B, Done),
+                    it(14352387, "Off", "motion.layer.mask_motion_blur", r#"{"mode":"off"}"#, B, Done),
                 ],
             ),
             sub(

@@ -369,6 +369,7 @@ pub(crate) struct CompiledMask {
     pub(crate) opacity: Prop,
     pub(crate) expansion: Prop,
     pub(crate) linear_falloff: bool,
+    pub(crate) motion_blur: crate::evaluated::MaskMotionBlur,
 }
 
 #[derive(Debug)]
@@ -1087,6 +1088,11 @@ fn compile_layer(
                 expansion: Prop::read(&mv, mty, mk::EXPANSION, Value::Float(0.0)),
                 linear_falloff: setting_str(&mv, mt, "feather_falloff").as_deref()
                     == Some("linear"),
+                motion_blur: match setting_str(&mv, mt, "motion_blur").as_deref() {
+                    Some("on") => crate::evaluated::MaskMotionBlur::On,
+                    Some("off") => crate::evaluated::MaskMotionBlur::Off,
+                    _ => crate::evaluated::MaskMotionBlur::SameAsLayer,
+                },
                 path: mp,
             })
         })
@@ -2055,6 +2061,7 @@ fn sample_mask(m: &CompiledMask, cx: &Cx<'_, '_>) -> EvaluatedMask {
         opacity: (m.opacity.f64(cx) / 100.0).clamp(0.0, 1.0),
         expansion: m.expansion.f64(cx),
         linear_falloff: m.linear_falloff,
+        motion_blur: m.motion_blur,
     }
 }
 
