@@ -50,6 +50,27 @@ pub(super) fn register(app: &mut bae_app::AppBuilder) {
         ("Moderate", "中等"),
         ("Strong", "强"),
         ("Select a layer to fill.", "选择要填充的图层。"),
+        // AE's (dvaui) confirm button of the unused fills alert.
+        ("Delete Files", "删除文件"),
+        // AE's tooltips for the panel's controls.
+        (
+            FILL_TARGET_TIP,
+            "将根据选择的“填充方法”，填充素材的透明区域。",
+        ),
+        (ALPHA_EXPANSION_TIP, "增大或减小要填充的区域。"),
+        (
+            FILL_METHOD_TIP,
+            "对象: 将对象从素材中移除 \n表面: 替换对象的表面 \n边缘混合: 混合周围边缘的像素。",
+        ),
+        (
+            RANGE_TIP,
+            "指定生成的填充涂层是仅用于工作区还是用于整个合成。",
+        ),
+        (
+            REFERENCE_TIP,
+            "打开用于内容识别填充的可编辑静止图像，以便参考何时创建内容。",
+        ),
+        (GENERATE_TIP, "生成一个用于替换目标的图像序列。"),
         // AE: the reference frame layer and its undo step (创建参照帧).
         ("Reference Frame", "引用帧"),
         ("Delete Unused Fill Footage...", "删除未使用的填充素材..."),
@@ -134,7 +155,7 @@ impl FillPanel {
             ui.set_max_width(420.0);
             ui.label(message);
             ui.add_space(8.0);
-            match dialog::buttons_labeled(ui, true, tr("Delete"), tr("Ignore")) {
+            match dialog::buttons_labeled(ui, true, tr("Delete Files"), tr("Ignore")) {
                 Outcome::None => dialog::keys(ui.ctx(), true),
                 done => done,
             }
@@ -174,8 +195,17 @@ impl FillPanel {
         }
     }
 }
-fn choice(ui: &mut egui::Ui, label: &str, value: &mut usize, options: &[&str]) {
-    ui.horizontal(|ui| {
+const FILL_TARGET_TIP: &str =
+    "Transparent areas of the footage will be filled based on Fill Method selection.";
+const ALPHA_EXPANSION_TIP: &str = "Increase or decrease the area to be filled.";
+const FILL_METHOD_TIP: &str = "Object: Removes an object from the footage \nSurface: Replaces the surface of an object \nEdge Blend: Blends surrounding edge pixels.";
+const RANGE_TIP: &str =
+    "Specify whether to generate the fill layer for just the work area or the entire composition.";
+const REFERENCE_TIP: &str =
+    "Open an editable still image for Content-Aware Fill to refer to when creating content.";
+const GENERATE_TIP: &str = "Generate an image sequence to replace the fill target.";
+fn choice(ui: &mut egui::Ui, label: &str, tip: Option<&str>, value: &mut usize, options: &[&str]) {
+    let row = ui.horizontal(|ui| {
         ui.label(tr(label));
         egui::ComboBox::from_id_salt(label)
             .selected_text(tr(options[*value]))
@@ -185,6 +215,9 @@ fn choice(ui: &mut egui::Ui, label: &str, value: &mut usize, options: &[&str]) {
                 }
             });
     });
+    if let Some(tip) = tip {
+        row.response.on_hover_text(tr(tip));
+    }
 }
 impl FillPanel {
     fn preview(
@@ -291,7 +324,8 @@ impl Panel for FillPanel {
                 .as_f64()
             })
             .unwrap_or_default();
-        ui.label(tr("Fill Target"));
+        ui.label(tr("Fill Target"))
+            .on_hover_text(tr(FILL_TARGET_TIP));
         if let Some((layer, comp)) = &source {
             self.preview(ui, cx, layer, comp, expansion as u32);
         } else {
@@ -310,16 +344,19 @@ impl Panel for FillPanel {
         };
         ui.add_enabled_ui(running.is_none(), |ui| {
             ui.horizontal(|ui| {
-                ui.label(tr("Alpha Expansion"));
-                let response = ui.add_enabled(
-                    source.is_some(),
-                    bae_ui::widgets::HotNumber::new(&mut expansion)
-                        .range(0.0..=64.0)
-                        .decimals(0)
-                        .speed(1.0)
-                        .suffix(" px")
-                        .label(tr("Alpha Expansion")),
-                );
+                ui.label(tr("Alpha Expansion"))
+                    .on_hover_text(tr(ALPHA_EXPANSION_TIP));
+                let response = ui
+                    .add_enabled(
+                        source.is_some(),
+                        bae_ui::widgets::HotNumber::new(&mut expansion)
+                            .range(0.0..=64.0)
+                            .decimals(0)
+                            .speed(1.0)
+                            .suffix(" px")
+                            .label(tr("Alpha Expansion")),
+                    )
+                    .on_hover_text(tr(ALPHA_EXPANSION_TIP));
                 if let Some((layer, comp)) = &source {
                     let time = session.lock().time(&comp.path);
                     let v = Value::Int(expansion.round() as i64);
@@ -343,6 +380,7 @@ impl Panel for FillPanel {
             choice(
                 ui,
                 "Fill Method",
+                Some(FILL_METHOD_TIP),
                 &mut self.method,
                 &["Object", "Surface", "Edge Blend"],
             );
@@ -350,6 +388,7 @@ impl Panel for FillPanel {
                 choice(
                     ui,
                     "Lighting Correction",
+                    None,
                     &mut self.lighting,
                     &["None", "Subtle", "Moderate", "Strong"],
                 )
@@ -360,6 +399,7 @@ impl Panel for FillPanel {
             choice(
                 ui,
                 "Range",
+                Some(RANGE_TIP),
                 &mut self.range,
                 if zh {
                     &["工作区", "整体持续时间"]
@@ -385,6 +425,7 @@ impl Panel for FillPanel {
                     source.is_some(),
                     egui::Button::new(tr("Create Reference Frame")),
                 )
+                .on_hover_text(tr(REFERENCE_TIP))
                 .clicked()
                 && let Some((layer, comp)) = source.clone()
             {
@@ -413,6 +454,7 @@ impl Panel for FillPanel {
                     source.is_some(),
                     egui::Button::new(tr("Generate Fill Layer")),
                 )
+                .on_hover_text(tr(GENERATE_TIP))
                 .clicked()
                 && let Some((layer, comp)) = source.clone()
             {

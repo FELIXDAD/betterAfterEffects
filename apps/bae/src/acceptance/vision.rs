@@ -515,9 +515,8 @@ fn reference_frame_is_a_whole_filled_still_that_the_fill_follows() {
     );
     // The dialog's button (drawn over the panels).
     let delete = h
-        .query_all_by_label("Delete")
-        .last()
-        .expect("Delete button")
+        .query_by_label("Delete Files")
+        .expect("Delete Files button")
         .rect()
         .center();
     click_at(&mut h, delete);
