@@ -397,6 +397,18 @@ pub struct MeshState {
     pub invert_slice: bool,
     /// Degrees: faces meeting at a sharper angle are not smoothed.
     pub smoothing_angle: f64,
+    /// Fill the cut faces of a sliced sphere, cone or cylinder (Slice Caps)
+    /// and a sliced torus' ends (Caps).
+    pub slice_caps: bool,
+    pub caps: bool,
+    /// Bevel Options: the cube's edges and the cylinder's rims (radius,
+    /// sides), the cone's top and bottom rims.
+    pub bevel_radius: f64,
+    pub bevel_sides: f64,
+    pub bevel_top_radius: f64,
+    pub bevel_top_sides: f64,
+    pub bevel_bottom_radius: f64,
+    pub bevel_bottom_sides: f64,
     /// The plane's rounded corners.
     pub corner_radius: f64,
     pub corner_sides: f64,

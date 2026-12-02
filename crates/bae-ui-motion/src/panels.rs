@@ -1090,6 +1090,16 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Smoothing Angle", "平滑角度"),
     ("Corner Radius", "角半径"),
     ("Corner Sides", "角边"),
+    // BEE/LStr/0969, ParametricLayer/Parameter/ConeBevelTopSides …
+    ("Bevel Options", "斜面选项"),
+    ("Top Sides", "顶边"),
+    ("Bottom Sides", "底边"),
+    // AE 26's zh_CN dictionary has no names for the caps: literal
+    // translations of AE's English.
+    ("Top Cap", "顶部端盖"),
+    ("Bottom Cap", "底部端盖"),
+    ("Slice Caps", "切片端盖"),
+    ("Caps", "端盖"),
     // AE 26 zh_CN BEE/LStr/0971, 0952, 0953, 0988, 0989, 0975, 0976.
     ("Material Assignment", "素材分配"),
     ("Material", "素材"),

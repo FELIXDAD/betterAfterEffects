@@ -405,6 +405,17 @@ const LAYER: &[AttrDef] = &[
     float("mesh:smoothing_angle", 40.0)
         .kinds(&["mesh"])
         .doc("Degrees: edges sharper than this are drawn hard."),
+    boolean("mesh:slice_caps", true).kinds(&["mesh"]),
+    boolean("mesh:caps", true)
+        .kinds(&["mesh"])
+        .doc("The torus' ends when it is sliced."),
+    // Bevel Options: the cube's edges, the cylinder's and cone's rims.
+    float("mesh:bevel_radius", 0.0).kinds(&["mesh"]),
+    float("mesh:bevel_sides", 20.0).kinds(&["mesh"]),
+    float("mesh:bevel_top_radius", 0.0).kinds(&["mesh"]),
+    float("mesh:bevel_top_sides", 20.0).kinds(&["mesh"]),
+    float("mesh:bevel_bottom_radius", 0.0).kinds(&["mesh"]),
+    float("mesh:bevel_bottom_sides", 20.0).kinds(&["mesh"]),
     float("mesh:corner_radius", 1.0).kinds(&["mesh"]),
     float("mesh:corner_sides", 20.0).kinds(&["mesh"]),
     boolean("mesh:top_cap", true).kinds(&["mesh"]),

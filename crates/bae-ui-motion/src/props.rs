@@ -26,22 +26,24 @@ pub(crate) enum Node {
 }
 
 /// A mesh layer's Mesh Options, by its shape (AE 26's order).
-fn mesh_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
-    let shape = stage
+fn mesh_shape(stage: &Stage, layer: &PrimPath) -> String {
+    stage
         .prim(layer)
         .and_then(|v| bae_motion::query::static_value(&v, "mesh:shape"))
         .and_then(|v| v.as_str().map(str::to_owned))
-        .unwrap_or_default();
-    // Slice Start / Slice End / Invert Slice and Smoothing Angle follow the
-    // round shapes' sizes (AE's order; the caps are not listed yet).
+        .unwrap_or_default()
+}
+
+/// A mesh layer's Mesh Options, by its shape (AE 26's order).
+fn mesh_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
     const SLICE: [&str; 4] = [
         "mesh:slice_start",
         "mesh:slice_end",
         "mesh:invert_slice",
         "mesh:smoothing_angle",
     ];
-    let sizes: &[&'static str] = match shape.as_str() {
-        "sphere" => &["mesh:radius", "mesh:sides"],
+    let sizes: &[&'static str] = match mesh_shape(stage, layer).as_str() {
+        "sphere" => &["mesh:radius", "mesh:sides", "mesh:slice_caps"],
         "plane" => {
             return vec![
                 "mesh:width",
@@ -55,14 +57,25 @@ fn mesh_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
             "mesh:pipe_radius",
             "mesh:ring_sides",
             "mesh:pipe_sides",
+            "mesh:caps",
         ],
         "cone" => &[
             "mesh:top_radius",
             "mesh:bottom_radius",
             "mesh:height",
             "mesh:sides",
+            "mesh:top_cap",
+            "mesh:bottom_cap",
+            "mesh:slice_caps",
         ],
-        "cylinder" => &["mesh:radius", "mesh:height", "mesh:sides"],
+        "cylinder" => &[
+            "mesh:radius",
+            "mesh:height",
+            "mesh:sides",
+            "mesh:top_cap",
+            "mesh:bottom_cap",
+            "mesh:slice_caps",
+        ],
         _ => {
             return vec![
                 "mesh:width",
@@ -73,6 +86,20 @@ fn mesh_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
         }
     };
     sizes.iter().copied().chain(SLICE).collect()
+}
+
+/// A mesh layer's Bevel Options (cube, cone, cylinder; AE 26's order).
+fn mesh_bevel_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
+    match mesh_shape(stage, layer).as_str() {
+        "cube" | "cylinder" | "" => vec!["mesh:bevel_radius", "mesh:bevel_sides"],
+        "cone" => vec![
+            "mesh:bevel_top_radius",
+            "mesh:bevel_top_sides",
+            "mesh:bevel_bottom_radius",
+            "mesh:bevel_bottom_sides",
+        ],
+        _ => Vec::new(),
+    }
 }
 
 fn prop(stage: &Stage, path: &PrimPath, attr: &str, three_d: bool) -> Node {
@@ -398,6 +425,17 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
                 .map(|a| prop(stage, layer, a, three_d))
                 .collect(),
         });
+        let bevel = mesh_bevel_options(stage, layer);
+        if !bevel.is_empty() {
+            out.push(Node::Group {
+                id: format!("{layer}#bevel_options"),
+                label: tr("Bevel Options").to_owned(),
+                children: bevel
+                    .into_iter()
+                    .map(|a| prop(stage, layer, a, three_d))
+                    .collect(),
+            });
+        }
         // Material Assignment > Material (AE 26's order).
         let material = [
             "mesh:base_color",

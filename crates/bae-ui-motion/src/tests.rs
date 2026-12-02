@@ -4771,6 +4771,7 @@ fn new_3d_shapes_are_parametric_mesh_layers() {
             "Pipe Radius",
             "Ring Sides",
             "Pipe Sides",
+            "Caps",
             "Slice Start",
             "Slice End",
             "Invert Slice",
