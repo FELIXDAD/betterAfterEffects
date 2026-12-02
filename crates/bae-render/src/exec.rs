@@ -314,6 +314,12 @@ pub(crate) fn execute(
         label: Some("bae-render.frame"),
     });
     let needed = needed_nodes(graph, &pipelines.mesh());
+    // Footage of several layers decodes in parallel while the first is drawn.
+    for (node, _) in graph.nodes.iter().zip(&needed).filter(|(_, n)| **n) {
+        if let NodeKind::Source(src) = &node.kind {
+            src.source.prefetch(&src.request);
+        }
+    }
     let tainted = feedback_taint(graph);
     let mut uses = graph.use_counts();
     let mut outputs: Vec<Option<GpuImage>> = vec![None; graph.nodes.len()];

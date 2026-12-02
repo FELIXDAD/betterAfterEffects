@@ -141,12 +141,10 @@ pub trait MediaSource: Send {
     }
 
     /// The frame index shown at `time` (measured from the start of the source).
-    /// Stills always return 0.
+    /// Stills always return 0. Follows from [`Self::info`] alone
+    /// ([`frame_at`]), which [`crate::MediaLibrary`] relies on.
     fn frame_at(&self, time: Time) -> i64 {
-        match self.info().video.as_ref().and_then(|v| v.frame_rate) {
-            Some(rate) if self.info().kind != MediaKind::Still => rate.time_to_frame(time),
-            _ => 0,
-        }
+        frame_at(self.info(), time)
     }
 
     /// Frame indices that can be decoded without earlier frames (keyframes /
@@ -154,6 +152,15 @@ pub trait MediaSource: Send {
     /// unknown; every frame of an image source is a sync frame.
     fn sync_frames(&mut self) -> Option<Vec<i64>> {
         None
+    }
+}
+
+/// The frame index of a source described by `info` shown at `time`
+/// (measured from the start of the source); 0 for stills.
+pub(crate) fn frame_at(info: &MediaInfo, time: Time) -> i64 {
+    match info.video.as_ref().and_then(|v| v.frame_rate) {
+        Some(rate) if info.kind != MediaKind::Still => rate.time_to_frame(time),
+        _ => 0,
     }
 }
 

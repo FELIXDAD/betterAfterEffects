@@ -240,6 +240,40 @@ fn movie_frames_by_time() {
     }
 }
 
+/// Two layers showing one movie a second apart: each gets its own frame and
+/// its own decoder (reading on), instead of one decoder seeking between them.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn staggered_playheads_get_their_own_decoders() {
+    use common::movie::{Codec, frame_of, write_movie};
+
+    let Some(ctx) = common::gpu() else { return };
+    let media = Arc::new(MediaGpu::new(ctx));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("staggered.mov");
+    let rate = FrameRate::FPS_30;
+    write_movie(&path, Codec::H264 { gop: 30 }, 64, 16, rate, 60);
+    let library = library();
+    let open = OpenOptions::default();
+    for frame in 30..40_i64 {
+        for start in [0, 30] {
+            let index = frame - start;
+            let got = library
+                .frame_at_ahead(
+                    &path,
+                    &open,
+                    &FrameRequest::new(0),
+                    rate.frame_to_time(index),
+                    &media,
+                )
+                .unwrap();
+            let pixels = media.read_back(&got).unwrap();
+            assert_eq!(i64::from(frame_of(64, |x| pixels.pixel_f32(x, 8))), index);
+        }
+    }
+    assert_eq!(library.decoder_count(&path, &open), 2);
+}
+
 /// Builds a container: junk, then each file stored as-is; returns locations.
 fn pack(
     container: &std::path::Path,

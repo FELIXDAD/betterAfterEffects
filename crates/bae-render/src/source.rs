@@ -292,6 +292,14 @@ pub trait LayerSource: Send + Sync {
         ctx: &mut EncodeContext<'_>,
         request: &SourceRequest,
     ) -> Result<GpuImage, RenderError>;
+
+    /// `request` will be rendered shortly: a source that waits for something
+    /// (a video decoder) may start on it in the background, so the sources
+    /// of one frame wait in parallel. Called for every source of a frame
+    /// before the first is rendered; must return at once.
+    fn prefetch(&self, request: &SourceRequest) {
+        let _ = request;
+    }
 }
 
 /// A proxy's frames drawn at the size of the item it stands in for (AE File ▸
@@ -315,6 +323,10 @@ impl LayerSource for ScaledSource {
 
     fn frame_rate(&self) -> Option<bae_model::FrameRate> {
         self.inner.frame_rate()
+    }
+
+    fn prefetch(&self, request: &SourceRequest) {
+        self.inner.prefetch(request);
     }
 
     fn render(
