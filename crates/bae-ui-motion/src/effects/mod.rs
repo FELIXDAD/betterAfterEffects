@@ -416,8 +416,29 @@ fn menu_sort_key(title: &str) -> String {
     zh_sort_key(title)
 }
 
+/// Effect ▸ Immersive Video in Chinese, top to bottom as AE 26 lists it (read
+/// on zh AE 26 for Windows, #731): neither pinyin nor the English order, so it
+/// is fixed here. English AE sorts the group alphabetically like every other.
+const ZH_IMMERSIVE_VIDEO: [&str; 12] = [
+    "VR 球面到平面",
+    "VR 分形杂色",
+    "VR 锐化",
+    "VR 模糊",
+    "VR 转换器",
+    "VR 降噪",
+    "VR 数字故障",
+    "VR 色差",
+    "VR 平面到球面",
+    "VR 发光",
+    "VR 旋转球面",
+    "VR 颜色渐变",
+];
+
 /// [`menu_sort_key`] in Chinese.
 fn zh_sort_key(title: &str) -> String {
+    if let Some(i) = ZH_IMMERSIVE_VIDEO.iter().position(|n| *n == title) {
+        return format!("vr\u{1}{i:02}");
+    }
     let mut out = String::with_capacity(title.len() * 2);
     for c in title.chars() {
         match pinyin::PINYIN.binary_search_by_key(&c, |(k, _)| *k) {
@@ -490,6 +511,18 @@ mod directory_tests {
                 "雾 3D",
             ]
         );
+    }
+
+    /// #731: Effect ▸ Immersive Video in Chinese keeps AE 26's own order.
+    #[test]
+    fn chinese_immersive_video_keeps_aes_order() {
+        let mut names: Vec<&str> = directory()
+            .iter()
+            .filter(|e| e.category == "Immersive Video")
+            .map(|e| e.name_zh)
+            .collect();
+        names.sort_by_key(|n| zh_sort_key(n));
+        assert_eq!(names, ZH_IMMERSIVE_VIDEO);
     }
 
     #[test]
