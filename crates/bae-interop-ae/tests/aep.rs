@@ -870,3 +870,26 @@ fn essential_graphics_are_read() {
         Some("50 + 10 * time".into())
     );
 }
+
+#[test]
+fn comp_renderers_are_read() {
+    let bytes = gunzip(&fixtures().join("t14.aep.gz"));
+    let read = aep::read_aep(&bytes, "t14.aep").unwrap();
+    // build_t14.jsx; Classic 3D (the default) is not in the file.
+    let renderers: Vec<(String, Option<&Value>)> = root(&read, "comps")
+        .iter()
+        .map(|c| (name(c), value(c, "renderer")))
+        .collect();
+    let advanced = Value::Enum("advanced_3d".into());
+    let cinema = Value::Enum("cinema_4d".into());
+    for (comp, want) in [
+        ("Classic", None),
+        ("Advanced", Some(&advanced)),
+        ("Cinema", Some(&cinema)),
+    ] {
+        assert!(
+            renderers.contains(&(comp.to_owned(), want)),
+            "{comp}: {renderers:?}"
+        );
+    }
+}

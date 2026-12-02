@@ -1633,8 +1633,9 @@
         }
     };
 
-    /** AE renderer matchNames -> bae-model Comp.renderer tokens. */
-    var RENDERERS = {"ADBE Standard 3D": "classic_3d", "ADBE Ernst": "cinema_4d", "ADBE Advanced 3d": "advanced_3d"};
+    /** AE renderer matchNames -> bae-model Comp.renderer tokens (Classic 3D keeps
+     *  its pre-CS6 match name "ADBE Advanced 3d"; Advanced 3D is "ADBE Calder"). */
+    var RENDERERS = {"ADBE Advanced 3d": "classic_3d", "ADBE Calder": "advanced_3d", "ADBE Ernst": "cinema_4d"};
 
     /** Precompute layer paths so parents, track mattes and layer parameters can refer to any layer. */
     Exporter.prototype.compCtx = function (comp, compPath) {

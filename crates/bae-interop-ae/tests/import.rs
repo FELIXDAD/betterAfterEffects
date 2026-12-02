@@ -378,8 +378,8 @@ fn import_aep(r: &mut Run, name: &str) -> ImportReport {
     flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
         .read_to_end(&mut bytes)
         .unwrap();
-    let dir = std::env::temp_dir().join(format!("bae-aep-import-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    // Its own folder: tests importing the same fixture run in parallel.
+    let dir = tempdir();
     let file = dir.join(format!("{name}.aep"));
     std::fs::write(&file, bytes).unwrap();
     let report = r.import(&file);

@@ -259,7 +259,7 @@ AE 的属性树由三种节点组成（`PropertyBase.propertyType`）：`PROPERT
 | `motion_blur` | bool | |
 | `shutter_angle`、`shutter_phase` | float | |
 | `motion_blur_samples` | int | `motionBlurSamplesPerFrame` |
-| `renderer` | enum `classic_3d` / `cinema_4d` / `advanced_3d` | `renderer`（`ADBE Standard 3D` / `ADBE Ernst` / `ADBE Advanced 3d`；不认识的写原文） |
+| `renderer` | enum `classic_3d` / `cinema_4d` / `advanced_3d` | `renderer`（`ADBE Advanced 3d`（经典 3D）/ `ADBE Ernst` / `ADBE Calder`（高级 3D）；不认识的写原文） |
 | `preserve_frame_rate`、`preserve_resolution` | bool | `preserveNestedFrameRate`、`preserveNestedResolution` |
 | `ae:motionBlurAdaptiveSampleLimit`、`ae:frameBlending`、`ae:draft3d`、`ae:hideShyLayers`、`ae:dropFrame`、`ae:resolutionFactor` | | 同名脚本属性 |
 

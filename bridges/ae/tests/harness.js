@@ -216,7 +216,7 @@ eq(attr("/project", "expression_engine").value, {type: "enum", value: "javascrip
 eq(attr(MAIN, "frame_rate").value, {type: "frame_rate", value: {num: 2997, den: 100}},
     "AE's 29.97 is the decimal rate (AE 26 counts frames at n / 29.97)");
 eq(attr(MAIN, "duration").value, {type: "time", value: 7063056000}, "comp duration in flicks");
-eq(attr(MAIN, "renderer").value, {type: "enum", value: "advanced_3d"}, "renderer token");
+eq(attr(MAIN, "renderer").value, {type: "enum", value: "classic_3d"}, "renderer token (\"ADBE Advanced 3d\" is Classic 3D)");
 eq(attr(MAIN, "bg_color").value, {type: "color", value: [0.1, 0.2, 0.3, 1]}, "comp bg color gets alpha");
 check(prims[MAIN].attrs["ae:parentFolder"] === undefined, "root-level comp has no folder attr");
 eq(attr("/assets/clip_mov", "ae:parentFolder").value, {type: "prim_ref", value: "/folders/Footage"}, "asset folder");

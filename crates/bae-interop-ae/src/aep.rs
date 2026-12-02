@@ -682,6 +682,17 @@ impl<'a> Reader<'a> {
                 Value::Int(i64::from(n)),
             );
         }
+        // The 3D renderer: a `PRin` list with its match name (none: Classic
+        // 3D, whose match name is "ADBE Advanced 3d").
+        let renderer = chunk
+            .list_child(b"PRin")
+            .and_then(|l| l.child(b"prin"))
+            .map(|p| Fields(p.data).cstr(4, 48));
+        match renderer.as_deref() {
+            Some("ADBE Calder") => set(s, "renderer", Value::Enum("advanced_3d".into())),
+            Some("ADBE Ernst") => set(s, "renderer", Value::Enum("cinema_4d".into())),
+            _ => {}
+        }
         let comp_size = it.size.unwrap_or((0, 0));
 
         // Layers, topmost first; ids to prim names for parents and mattes.
