@@ -525,6 +525,7 @@ impl AnimEvaluator {
                     opacity: m.opacity.clamp(0.0, 1.0) as f32,
                     feather: m.feather.map(|v| v as f32),
                     expansion: m.expansion as f32,
+                    linear_falloff: m.linear_falloff,
                 })
                 .collect();
             out.layer_styles =

@@ -281,6 +281,8 @@ pub struct EvaluatedMask {
     pub opacity: f64,
     /// Pixels.
     pub expansion: f64,
+    /// Feather Falloff Linear (AE-CMP-042); `false`: Smooth.
+    pub linear_falloff: bool,
 }
 
 /// AE's Path Options of a text layer at one time: the mask the text runs along

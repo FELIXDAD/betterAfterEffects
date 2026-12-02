@@ -368,6 +368,7 @@ pub(crate) struct CompiledMask {
     pub(crate) feather: Prop,
     pub(crate) opacity: Prop,
     pub(crate) expansion: Prop,
+    pub(crate) linear_falloff: bool,
 }
 
 #[derive(Debug)]
@@ -1084,6 +1085,8 @@ fn compile_layer(
                 feather: Prop::read(&mv, mty, mk::FEATHER, Value::Vec2([0.0; 2])),
                 opacity: Prop::read(&mv, mty, mk::OPACITY, Value::Float(100.0)),
                 expansion: Prop::read(&mv, mty, mk::EXPANSION, Value::Float(0.0)),
+                linear_falloff: setting_str(&mv, mt, "feather_falloff").as_deref()
+                    == Some("linear"),
                 path: mp,
             })
         })
@@ -2051,6 +2054,7 @@ fn sample_mask(m: &CompiledMask, cx: &Cx<'_, '_>) -> EvaluatedMask {
         },
         opacity: (m.opacity.f64(cx) / 100.0).clamp(0.0, 1.0),
         expansion: m.expansion.f64(cx),
+        linear_falloff: m.linear_falloff,
     }
 }
 

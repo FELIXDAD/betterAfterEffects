@@ -217,10 +217,22 @@ pub fn feather_offsets(path: &BezierPath, fractions: &[f64]) -> Vec<Vec<Point>> 
         .collect()
 }
 
-/// The feather contours of a closed mask path, in layer pixels.
+/// The feather contours of a closed mask path, in layer pixels. Coverage
+/// across the band is the share of contours around a point: evenly spaced
+/// contours give Feather Falloff Linear's straight ramp; Smooth (AE's default)
+/// spaces them by the inverse of smoothstep, so the ramp is `3t² − 2t³` (both
+/// measured in AE 26.2.1 across a 30 px feather point, 2026-12-02).
 pub fn feather_contours(m: &RenderMask) -> Vec<Vec<Point>> {
     let fractions: Vec<f64> = (1..=FEATHER_STEPS)
-        .map(|k| (k as f64 - 0.5) / FEATHER_STEPS as f64)
+        .map(|k| {
+            let y = (k as f64 - 0.5) / FEATHER_STEPS as f64;
+            if m.linear_falloff {
+                y
+            } else {
+                // t with 3t² − 2t³ = y.
+                0.5 - ((1.0 - 2.0 * y).asin() / 3.0).sin()
+            }
+        })
         .collect();
     feather_offsets(&m.shape, &fractions)
 }
@@ -737,6 +749,7 @@ mod tests {
             opacity: 1.0,
             feather: [0.0, 0.0],
             expansion: 0.0,
+            linear_falloff: false,
         }
     }
 
@@ -749,6 +762,10 @@ mod tests {
             radius: 20.0,
             ..Default::default()
         }];
+        // Smooth (the default) spaces the contours closer in the middle of the
+        // band (smoothstep's steep part), sparser at both ends.
+        let smooth = feather_contours(&m);
+        m.linear_falloff = true;
         let contours = feather_contours(&m);
         assert_eq!(contours.len(), FEATHER_STEPS);
         // One outward point: a constant radius; the outermost contour sits just
@@ -761,6 +778,8 @@ mod tests {
         let step = 20.0 / FEATHER_STEPS as f64;
         assert!((reach(&contours[FEATHER_STEPS - 1]) - (20.0 - step / 2.0)).abs() < 0.5);
         assert!((reach(&contours[0]) - step / 2.0).abs() < 0.5);
+        assert!(reach(&smooth[0]) > reach(&contours[0]));
+        assert!(reach(&smooth[FEATHER_STEPS - 1]) < reach(&contours[FEATHER_STEPS - 1]));
         // The raster draws them at 1/N winding each.
         let r = plan_raster(&m, IRect::new(-40, -40, 140, 140), 1.0, None);
         assert!(

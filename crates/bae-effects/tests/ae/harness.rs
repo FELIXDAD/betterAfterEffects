@@ -353,6 +353,7 @@ pub fn render_with_maps(
             opacity: 1.,
             feather: [0.; 2],
             expansion: 0.,
+            linear_falloff: false,
         })
         .collect();
     let sample = |time: Time| {

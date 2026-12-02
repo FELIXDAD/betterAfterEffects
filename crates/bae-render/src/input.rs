@@ -428,6 +428,7 @@ impl RenderLayer {
                     opacity: 1.,
                     feather: [0.; 2],
                     expansion: 0.,
+                    linear_falloff: false,
                 });
             }
         }
@@ -821,6 +822,9 @@ pub struct RenderMask {
     pub feather: [f32; 2],
     /// Expansion in pixels (negative contracts).
     pub expansion: f32,
+    /// Feather Falloff Linear (AE-CMP-042); `false`: Smooth, AE's default. Only
+    /// variable-width feather points use it (checked in AE 26.2.1).
+    pub linear_falloff: bool,
 }
 
 impl RenderMask {
@@ -832,6 +836,7 @@ impl RenderMask {
         self.opacity.to_bits().hash(h);
         self.feather.map(f32::to_bits).hash(h);
         self.expansion.to_bits().hash(h);
+        self.linear_falloff.hash(h);
     }
 }
 

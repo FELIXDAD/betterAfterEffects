@@ -88,6 +88,8 @@ pub(crate) mod ids {
     pub const UNLOCK_ALL_MASKS: &str = "motion.layer.unlock_all_masks";
     pub const LOCK_OTHER_MASKS: &str = "motion.layer.lock_other_masks";
     pub const HIDE_LOCKED_MASKS: &str = "motion.layer.hide_locked_masks";
+    /// Params `{"falloff": "smooth" | "linear"}`.
+    pub const MASK_FEATHER_FALLOFF: &str = "motion.layer.mask_feather_falloff";
 }
 
 /// Whether `id` is one of this module's actions.
@@ -107,6 +109,7 @@ pub(crate) fn is_mask_action(id: &str) -> bool {
         ids::UNLOCK_ALL_MASKS,
         ids::LOCK_OTHER_MASKS,
         ids::HIDE_LOCKED_MASKS,
+        ids::MASK_FEATHER_FALLOFF,
     ]
     .contains(&id)
 }
@@ -165,6 +168,15 @@ pub(crate) fn targets(
 pub(crate) fn first_target(stage: &Stage, session: &SharedSession) -> Option<PrimPath> {
     let layers = session.lock().selected_layers.clone();
     targets(stage, session, &layers).into_iter().next()
+}
+
+/// The Feather Falloff of `mask` (`smooth` by default).
+pub(crate) fn feather_falloff(stage: &Stage, mask: &PrimPath) -> String {
+    stage
+        .prim(mask)
+        .and_then(|v| query::static_value(&v, "feather_falloff"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "smooth".to_owned())
 }
 
 /// The mode of `mask` (`add` by default).
@@ -357,6 +369,16 @@ pub(crate) fn handle(
                 return true;
             };
             let e = edits(stage, &masks(), now, "mode", |_| Value::Enum(mode.into()));
+            set_many(cx, e);
+        }
+        // Layer ▸ Mask ▸ Feather Falloff ▸ Smooth / Linear.
+        ids::MASK_FEATHER_FALLOFF => {
+            let Some(falloff) = params.get("falloff").and_then(|v| v.as_str()) else {
+                return true;
+            };
+            let e = edits(stage, &masks(), now, "feather_falloff", |_| {
+                Value::Enum(falloff.into())
+            });
             set_many(cx, e);
         }
         ids::MASK_INVERTED | ids::MASK_LOCKED => {

@@ -767,6 +767,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             ),
             boolean("inverted", false),
             vec2("feather", [0.0, 0.0]),
+            choice("feather_falloff", "smooth", &["smooth", "linear"])
+                .fixed()
+                .doc("Layer > Mask > Feather Falloff: the ramp of variable-width feather points."),
             float("opacity", 100.0),
             float("expansion", 0.0),
             color("color", [1.0, 1.0, 0.0, 1.0]).fixed(),

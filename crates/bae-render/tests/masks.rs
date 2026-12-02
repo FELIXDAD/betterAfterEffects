@@ -45,6 +45,7 @@ fn mask(mode: MaskMode, shape: BezierPath) -> RenderMask {
         opacity: 1.0,
         feather: [0.0, 0.0],
         expansion: 0.0,
+        linear_falloff: false,
     }
 }
 
@@ -676,6 +677,71 @@ fn many_masked_layers_share_atlases_without_crosstalk() {
                     "layer {i} at ({x}, {y}): alone {a}, together {b}"
                 );
             }
+        }
+    }
+}
+
+/// Feather Falloff on a variable-width feather point (AE-CMP-042/043): the
+/// alpha across the 30 px band of AE 26.2.1's render (row 50, x 120–150) —
+/// Smooth is smoothstep, Linear a straight ramp; a uniform Mask Feather is
+/// the same for both (AE renders it identically).
+#[test]
+fn feather_falloff_matches_ae_on_a_feather_point() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    const AE_SMOOTH: [i32; 31] = [
+        254, 252, 248, 243, 237, 229, 220, 210, 200, 189, 177, 166, 154, 141, 128, 115, 102, 90,
+        78, 66, 56, 45, 36, 27, 19, 12, 7, 3, 1, 0, 0,
+    ];
+    const AE_LINEAR: [i32; 31] = [
+        247, 238, 230, 222, 213, 205, 196, 187, 179, 170, 162, 154, 145, 137, 128, 119, 111, 102,
+        94, 85, 77, 69, 60, 52, 43, 34, 26, 17, 9, 1, 0,
+    ];
+    let shape = BezierPath {
+        vertices: vec![[50.0, 0.0], [150.0, 0.0], [150.0, 100.0], [50.0, 100.0]],
+        in_tangents: vec![[0.0; 2]; 4],
+        out_tangents: vec![[0.0; 2]; 4],
+        closed: true,
+        feather: vec![bae_model::FeatherPoint {
+            segment: 1,
+            t: 0.5,
+            radius: 30.0,
+            tension: 0.0,
+            hold: false,
+            inner: true,
+            corner_angle: 0.0,
+        }],
+    };
+    let shots = std::env::var_os("BAE_SHOTS").map(std::path::PathBuf::from);
+    for (linear, ae) in [(false, AE_SMOOTH), (true, AE_LINEAR)] {
+        let mut m = mask(MaskMode::Add, shape.clone());
+        m.linear_falloff = linear;
+        let img = render(
+            &mut r,
+            &masked_comp(200, 100, vec![m]),
+            &RenderRequest::full(),
+        );
+        let got: Vec<i32> = (120..151).map(|x| i32::from(img.alpha(x, 50))).collect();
+        if let Some(dir) = &shots {
+            let f = std::fs::File::create(dir.join(if linear {
+                "bae_linear.png"
+            } else {
+                "bae_smooth.png"
+            }))
+            .unwrap();
+            let mut e = png::Encoder::new(f, 200, 100);
+            e.set_color(png::ColorType::Rgba);
+            e.write_header()
+                .unwrap()
+                .write_image_data(&img.data)
+                .unwrap();
+        }
+        for (i, (g, a)) in got.iter().zip(ae).enumerate() {
+            assert!(
+                (g - a).abs() <= 10,
+                "linear={linear} x={}: {got:?} vs AE {ae:?}",
+                120 + i
+            );
         }
     }
 }

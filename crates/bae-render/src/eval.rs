@@ -543,6 +543,8 @@ impl<'a> MockPass<'a> {
                     opacity: (float(&m, "opacity", local).unwrap_or(100.0) / 100.0) as f32,
                     feather: [feather.x as f32, feather.y as f32],
                     expansion: float(&m, "expansion", local).unwrap_or(0.0) as f32,
+                    linear_falloff: string(&m, "feather_falloff", local).as_deref()
+                        == Some("linear"),
                     path,
                 })
             })

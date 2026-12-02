@@ -587,8 +587,8 @@ const LAYER: &[Node] = &[
             sub(
                 "Feather Falloff",
                 &[
-                    it(22544385, "Smooth", "motion.layer.mask_feather_falloff", r#"{"falloff":"smooth"}"#, B, Later),
-                    it(22544386, "Linear", "motion.layer.mask_feather_falloff", r#"{"falloff":"linear"}"#, B, Later),
+                    it(22544385, "Smooth", "motion.layer.mask_feather_falloff", r#"{"falloff":"smooth"}"#, B, Done),
+                    it(22544386, "Linear", "motion.layer.mask_feather_falloff", r#"{"falloff":"linear"}"#, B, Done),
                 ],
             ),
             SEP,
