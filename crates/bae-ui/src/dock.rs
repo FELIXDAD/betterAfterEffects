@@ -1075,13 +1075,22 @@ impl Dock {
         let bar = Rect::from_min_size(rect.min, vec2(rect.width(), metrics::TAB_BAR_H - compact));
         theme::bar_fill(ui.painter(), bar, color::PANEL);
         let font = theme::body();
-        // AE starts the first tab 13 pt in, 3 pt less while another tab is
-        // the active one.
-        let mut x = bar.left() + if frame.active == 0 { 13.0 } else { 10.0 };
         let baseline = bar.top() + geom::BASELINE - compact * 0.5;
         let mut tab_rects = Vec::new();
 
         let infos: Vec<TabInfo> = frame.tabs.iter().map(|p| host.tab(p)).collect();
+        // AE starts the first tab 13 pt in, 3 pt less while another tab is
+        // the active one, unless it keeps a × slot (viewers, lockable
+        // panels): that stays put (AE 26).
+        let slot = infos
+            .first()
+            .is_some_and(|i| i.viewer || i.locked.is_some());
+        let mut x = bar.left()
+            + if frame.active == 0 || slot {
+                13.0
+            } else {
+                10.0
+            };
         let titles: Vec<f32> = infos
             .iter()
             .map(|info| {
@@ -1093,9 +1102,7 @@ impl Dock {
             .collect();
         let extras: Vec<f32> = infos
             .iter()
-            .enumerate()
-            .map(|(i, info)| {
-                let active = i == frame.active;
+            .map(|info| {
                 let mut w = 0.0;
                 // AE keeps a × slot only on viewers and lockable panels; the
                 // others show their × in the padding on hover.
@@ -1105,12 +1112,12 @@ impl Dock {
                 if info.label.is_some() {
                     w += geom::SWATCH + geom::SWATCH_GAP;
                 }
-                // AE shows the lock on the active tab only.
-                if active && info.locked.is_some() {
+                // AE shows the lock on the active tab only, but inactive tabs
+                // keep its room (after the title) like the ☰'s: tabs do not
+                // move when another one is activated (AE 26).
+                if info.locked.is_some() {
                     w += geom::LOCK_W + geom::LOCK_GAP;
                 }
-                // Inactive tabs keep the ☰'s room: tabs do not move when
-                // another one is activated (AE).
                 w + geom::MENU_GAP + geom::MENU_W
             })
             .collect();

@@ -36,7 +36,15 @@ pub fn motion() -> WorkspacePreset {
                         640.0,
                         Node::row(vec![
                             (320.0, Node::tabs(&["project", "effect_controls"])),
-                            (1082.0, Node::tabs(&["composition"])),
+                            // The viewers as the user's AE keeps them: the
+                            // Composition viewer in front.
+                            (
+                                1082.0,
+                                Node::frame(Frame {
+                                    active: 2,
+                                    ..Frame::new(&["footage", "layer", "composition", "flowchart"])
+                                }),
+                            ),
                         ]),
                     ),
                     // AE 26 opens the Render Queue here when it is used.

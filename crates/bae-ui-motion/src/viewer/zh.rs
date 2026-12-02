@@ -28,10 +28,6 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // The viewer's resolution menu.
     ("Auto", "自动"),
     ("View:", "视图:"),
-    (
-        "Double-click a layer in the Timeline to open it here.",
-        "在时间轴里双击图层，在这里打开它。",
-    ),
     ("Active Camera", "活动摄像机"),
     ("3D View Popup", "3D 视图弹出式菜单"),
     ("Select view layout", "选择视图布局"),

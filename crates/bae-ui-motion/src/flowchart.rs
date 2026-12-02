@@ -275,6 +275,9 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
 /// The Flowchart panel.
 #[derive(Default)]
 pub struct FlowchartPanel {
+    /// AE's viewer lock: the comp a locked panel keeps charting.
+    locked: bool,
+    pinned: Option<PrimPath>,
     offset: egui::Vec2,
     options: Options,
     expanded: std::collections::HashSet<PrimPath>,
@@ -497,12 +500,23 @@ impl Panel for FlowchartPanel {
         // AE: "Flowchart <comp>".
         let session = common::session(cx.resources);
         let s = session.lock();
-        let comp = s.flowchart_root.clone().or_else(|| s.active_comp.clone());
+        let comp = self
+            .pinned
+            .clone()
+            .filter(|_| self.locked)
+            .or_else(|| s.flowchart_root.clone())
+            .or_else(|| s.active_comp.clone());
         let name = comp.map_or_else(
             || tr("(none)").to_owned(),
             |c| bae_motion::query::display_name_of(cx.stage, &c),
         );
         TabInfo::new(format!("{} {name}", tr("Flowchart")))
+            .viewer()
+            .locked(self.locked)
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
     }
 
     fn on_action(&mut self, action: &bae_ui::Invocation, cx: &mut PanelContext<'_>) -> bool {
@@ -558,7 +572,16 @@ impl Panel for FlowchartPanel {
             let s = session.lock();
             (s.active_comp.clone(), s.flowchart_root.clone())
         };
-        if active != self.last_active || root.as_ref().is_some_and(|r| !cx.stage.has_prim(r)) {
+        // Locked: the chart keeps its comp while another becomes active.
+        if !self.locked {
+            self.pinned = None;
+        } else if self.pinned.is_none() {
+            self.pinned = root.clone().or_else(|| active.clone());
+        }
+        if let Some(pinned) = self.pinned.clone().filter(|p| cx.stage.has_prim(p)) {
+            root = Some(pinned);
+        } else if active != self.last_active || root.as_ref().is_some_and(|r| !cx.stage.has_prim(r))
+        {
             root.clone_from(&active);
             session.lock().flowchart_root.clone_from(&root);
             self.last_active = active;
@@ -768,6 +791,9 @@ impl Panel for FlowchartPanel {
             }
             if (title.double_clicked() || icon_resp.double_clicked()) && n.kind == Kind::Comp {
                 session.lock().flowchart_root = Some(n.item.clone());
+                if self.locked {
+                    self.pinned = Some(n.item.clone());
+                }
                 self.offset = egui::Vec2::ZERO;
                 self.positions.clear();
             }

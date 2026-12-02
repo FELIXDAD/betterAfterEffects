@@ -48,7 +48,7 @@ pub(crate) mod puppet_tool;
 mod scene_icons;
 mod select_tool;
 mod shape_tool;
-mod start;
+pub(crate) mod start;
 #[cfg(test)]
 mod tests;
 pub(crate) mod transform;
