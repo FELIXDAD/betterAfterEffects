@@ -969,8 +969,10 @@ impl Shell {
         self.request_redraw();
     }
 
-    /// Edit ▸ Purge ▸ Undo, All Memory (undo steps too) and the disk cache items
-    /// (asking first, like Preferences ▸ Media & Disk Cache ▸ Empty Disk Cache).
+    /// Edit ▸ Purge ▸ Undo, All Memory (undo steps too), the disk cache items
+    /// and All 3D Cache / All Cache (asking first, like Preferences ▸ Media &
+    /// Disk Cache ▸ Empty Disk Cache and AE's Empty 3D Cache / Empty All
+    /// Caches).
     fn purge(&mut self, what: Option<&str>) {
         if matches!(what, Some("undo" | "all_memory" | "memory_and_disk_cache")) {
             self.document.clear_undo();
@@ -978,26 +980,44 @@ impl Shell {
                 menu.set_undo_state(self.document.undo_state());
             }
         }
-        if !matches!(what, Some("disk_cache" | "memory_and_disk_cache")) {
-            return;
-        }
-        let Some(cache) = self
+        let three_d = matches!(what, Some("3d_cache" | "all_caches"));
+        let disk = matches!(
+            what,
+            Some("disk_cache" | "memory_and_disk_cache" | "all_caches")
+        );
+        let cache = self
             .app
             .resource::<Arc<bae_ui_motion::disk_frames::DiskFrames>>()
             .cloned()
-        else {
+            .filter(|_| disk);
+        if !three_d && cache.is_none() {
             return;
+        }
+        let (title, question) = match what {
+            Some("3d_cache") => ("Empty 3D Cache", "Delete everything in the 3D cache?"),
+            Some("all_caches") => (
+                "Empty All Caches",
+                "Delete cached preview frames and everything in the 3D cache?",
+            ),
+            _ => (
+                "Empty Disk Cache",
+                "Delete cached preview frames from this folder?",
+            ),
         };
         let mut dialog = rfd::MessageDialog::new()
-            .set_title(crate::i18n::tr("Empty Disk Cache"))
-            .set_description(crate::i18n::tr(
-                "Delete cached preview frames from this folder?",
-            ))
+            .set_title(crate::i18n::tr(title))
+            .set_description(crate::i18n::tr(question))
             .set_buttons(rfd::MessageButtons::YesNo);
         if let Some(view) = &self.view {
             dialog = dialog.set_parent(&*view.window);
         }
-        if dialog.show() == rfd::MessageDialogResult::Yes {
+        if dialog.show() != rfd::MessageDialogResult::Yes {
+            return;
+        }
+        if three_d {
+            bae_render::model::purge();
+        }
+        if let Some(cache) = cache {
             let prefs = self
                 .app
                 .resource::<Arc<bae_prefs::PrefsStore>>()
@@ -1041,6 +1061,23 @@ impl Shell {
     /// Buttons of the Preferences window that need the system.
     fn run_settings_requests(&mut self, event_loop: &ActiveEventLoop) {
         for request in self.workspace.take_settings_requests() {
+            // 3D ▸ Empty 3D Cache... and Startup & Repair ▸ Empty All Caches...:
+            // Edit ▸ Purge's All 3D Cache... and All Cache....
+            let purge = match request.as_str() {
+                "3d.empty_3d_cache" => Some("3d_cache"),
+                "startup_repair.empty_all_caches" => Some("all_caches"),
+                _ => None,
+            };
+            if let Some(what) = purge {
+                self.dispatch(
+                    event_loop,
+                    Invocation::with_params(
+                        "motion.edit.purge",
+                        serde_json::json!({ "what": what }),
+                    ),
+                );
+                continue;
+            }
             if request == "disk.clean_database_and_cache" {
                 if let (Some(cache), Some(dirs)) = (
                     self.app

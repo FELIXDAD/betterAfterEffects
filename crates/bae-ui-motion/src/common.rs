@@ -11,7 +11,7 @@ use bae_ui::Accessible as _;
 use bae_ui::theme::{self, color};
 use bae_ui::widgets::{self, HotNumber};
 use bae_ui::{PanelContext, tr};
-use egui::{Color32, Id, Ui, vec2};
+use egui::{Color32, Id, Ui};
 use serde_json::json;
 
 use crate::session::{Pending, Scrub, SharedSession};
@@ -1285,14 +1285,6 @@ pub(crate) fn empty_hint(ui: &mut Ui, title: &str, body: &str) {
                 .font(theme::small()),
         );
     });
-}
-
-/// A small text button in AE style (dark field).
-pub(crate) fn text_button(ui: &mut Ui, text: &str) -> egui::Response {
-    ui.add(
-        egui::Button::new(egui::RichText::new(text).color(color::TEXT_STRONG))
-            .min_size(vec2(0.0, 20.0)),
-    )
 }
 
 // Menus through non-generic entry points: egui's popup and menu code is generic over

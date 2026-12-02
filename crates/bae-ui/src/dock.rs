@@ -21,6 +21,9 @@ use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::theme::{self, color, metrics};
 
+/// How long a drag rests on a tab in the back before its panel comes forward.
+const SPRING_LOAD_SECS: f64 = 0.5;
+
 /// Stable panel identifier, e.g. `"project"` or `"timeline:main"`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -1165,6 +1168,26 @@ impl Dock {
             if resp.clicked() || resp.secondary_clicked() {
                 self.actions.push(Action::Activate(frame.id, i));
                 self.actions.push(Action::Focus(frame.id));
+            }
+            // Something dragged from a panel (an effect, project items) held
+            // over a tab in the back brings that panel to the front (AE).
+            let spring = tab_id.with("spring");
+            if !active && egui::DragAndDrop::has_any_payload(ui.ctx()) && resp.contains_pointer() {
+                let now = ui.input(|i| i.time);
+                let since = ui
+                    .ctx()
+                    .data_mut(|d| *d.get_temp_mut_or_insert_with(spring, || now));
+                if now - since >= SPRING_LOAD_SECS {
+                    self.actions.push(Action::Activate(frame.id, i));
+                    self.actions.push(Action::Focus(frame.id));
+                } else {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_secs_f64(
+                            SPRING_LOAD_SECS - (now - since),
+                        ));
+                }
+            } else {
+                ui.ctx().data_mut(|d| d.remove::<f64>(spring));
             }
             if resp.drag_started() {
                 self.drag = Some(TabDrag {

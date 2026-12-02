@@ -53,6 +53,8 @@ bae-vector.workspace = true
 arboard = { version = "3.7", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
+# Tip of the Day (assets/tips/tips.toml); the app links toml through bae-effects.
+toml.workspace = true
 tracing.workspace = true
 tempfile.workspace = true
 

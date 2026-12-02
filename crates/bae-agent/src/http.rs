@@ -40,6 +40,10 @@ const IDLE: Duration = Duration::from_secs(600);
 pub const FIRST_REQUEST: Duration = Duration::from_secs(10);
 /// Connections served at once; more are answered 503 and closed.
 pub const MAX_CONNECTIONS: usize = 16;
+/// Refused connections waiting for their 503 (more are closed at once).
+const BUSY_QUEUE: usize = 32;
+/// How long a refused connection may take to send its request.
+const BUSY_DEADLINE: Duration = Duration::from_secs(2);
 /// Sessions nobody used for this long are dropped.
 const SESSION_TTL: Duration = Duration::from_secs(6 * 3600);
 
@@ -117,6 +121,12 @@ impl Endpoint {
             stop: AtomicBool::new(false),
             connections: AtomicUsize::new(0),
         });
+        // Refusals are answered on a thread of their own so a slow client
+        // cannot hold the accept loop.
+        let (busy, refused) = std::sync::mpsc::sync_channel::<TcpStream>(BUSY_QUEUE);
+        std::thread::Builder::new()
+            .name("mcp-http-busy".into())
+            .spawn(move || refused.into_iter().for_each(refuse))?;
         let accept = shared.clone();
         std::thread::Builder::new()
             .name("mcp-http".into())
@@ -125,13 +135,11 @@ impl Endpoint {
                     if accept.stop.load(Ordering::Relaxed) {
                         break;
                     }
-                    let Ok(mut stream) = stream else { continue };
+                    let Ok(stream) = stream else { continue };
                     if accept.connections.fetch_add(1, Ordering::Relaxed) >= MAX_CONNECTIONS {
                         accept.connections.fetch_sub(1, Ordering::Relaxed);
-                        let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
-                        let busy = Response::text(503, "too many connections to BAE");
-                        let _ = write_response(&mut stream, &busy, true);
-                        let _ = stream.shutdown(Shutdown::Both);
+                        // Queue full: closed without an answer.
+                        let _ = busy.try_send(stream);
                         continue;
                     }
                     let shared = accept.clone();
@@ -248,6 +256,42 @@ fn reason(status: u16) -> &'static str {
         413 => "Payload Too Large",
         503 => "Service Unavailable",
         _ => "Error",
+    }
+}
+
+/// Answer a connection over [`MAX_CONNECTIONS`] with 503. The request is read
+/// first and the rest drained after a half-close: closing a socket with unread
+/// data resets the connection (Windows does so at once), and the client would
+/// get an error instead of the answer.
+fn refuse(mut stream: TcpStream) {
+    let started = Instant::now();
+    let left = || {
+        BUSY_DEADLINE
+            .saturating_sub(started.elapsed())
+            .max(Duration::from_millis(1))
+    };
+    let _ = stream.set_write_timeout(Some(BUSY_DEADLINE));
+    let mut head: Vec<u8> = Vec::new();
+    let mut buf = [0u8; 4096];
+    while started.elapsed() < BUSY_DEADLINE
+        && head.len() < MAX_HEADERS
+        && !head.windows(4).any(|w| w == b"\r\n\r\n")
+    {
+        let _ = stream.set_read_timeout(Some(left()));
+        match stream.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => head.extend_from_slice(&buf[..n]),
+        }
+    }
+    let busy = Response::text(503, "too many connections to BAE");
+    let _ = write_response(&mut stream, &busy, true);
+    let _ = stream.shutdown(Shutdown::Write);
+    while started.elapsed() < BUSY_DEADLINE {
+        let _ = stream.set_read_timeout(Some(left()));
+        match stream.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
     }
 }
 

@@ -523,11 +523,6 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Zoom In", "放大"),
     ("Zoom Out", "缩小"),
     ("Layer", "图层"),
-    ("No composition", "没有合成"),
-    (
-        "Open a composition from the Project panel, or create one.",
-        "从项目面板打开合成，或新建一个合成。",
-    ),
     ("Composition Mini-Flowchart", "合成微型流程图"),
     ("Select", "选择"),
     ("Frame Mix", "帧混合"),

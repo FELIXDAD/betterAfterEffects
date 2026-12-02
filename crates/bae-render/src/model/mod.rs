@@ -354,6 +354,20 @@ pub fn get(path: &Path, wait: bool) -> State {
     }
 }
 
+/// Edit > Purge > All 3D Cache: forgets the models read from files and the
+/// generated solids (extruded text and shapes, 3D shape layers); they are
+/// made again when next drawn. Models still loading are kept. Returns how
+/// many were dropped.
+pub fn purge() -> usize {
+    let mut models = cache().models.lock().unwrap();
+    let before = models.len();
+    models.retain(|_, state| matches!(state, State::Loading));
+    let dropped = before - models.len();
+    drop(models);
+    bae_gpu::warm_up::request_redraw();
+    dropped + extrude::purge()
+}
+
 fn read(path: &Path) -> State {
     match load(path) {
         Ok(model) => State::Ready(Arc::new(model)),

@@ -40,6 +40,16 @@ BAE_ITEMS = {
     ),
 }
 
+# Controls AE 26.2 (macOS) has that R1's 26.0 data lacks, each after the control
+# it follows: (page, control id) -> (item, {English: Chinese}).
+AFTER = {
+    ("startup_repair", "enable_home_screen"): (
+        'Item::P(b("startup_repair.show_tip_of_the_day", "Show Tip of the Day", true)'
+        '.ae("General Section/Show Tip of the Day"))',
+        {"Show Tip of the Day": "显示每日提示"},
+    ),
+}
+
 zh = {}
 same = set()
 conflicts = []
@@ -245,6 +255,11 @@ def group_items(page, g):
             cols.setdefault(str(col), []).append(e)
         else:
             out.append(e)
+            if (page, cid) in AFTER:
+                extra, strings = AFTER[(page, cid)]
+                out.append(extra)
+                for en, cn in strings.items():
+                    tr(en, cn)
     if cols:
         order = sorted(cols, key=lambda k: {"left": "0", "right": "1"}.get(k, k))
         cols_item = "Item::Cols(&[" + ", ".join("&[" + ", ".join(cols[k]) + "]" for k in order) + "])"

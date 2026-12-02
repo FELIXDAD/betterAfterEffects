@@ -416,6 +416,16 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
     if need != Need::Nothing {
         spec = spec.enabled_when(move |cx| Facts::of(cx).meets(need));
     }
+    // Add Output Module works on the render items selected in the Render
+    // Queue panel (AE greys it without one).
+    if item.action == actions::ids::ADD_OUTPUT_MODULE {
+        spec = spec.enabled_when(|cx| {
+            !crate::render_queue::shared(cx.resources)
+                .lock()
+                .selected()
+                .is_empty()
+        });
+    }
     // Layer Settings needs a layer that has settings (solid, adjustment,
     // camera, light) or a solid item in the Project panel.
     if item.action == actions::ids::LAYER_SETTINGS {

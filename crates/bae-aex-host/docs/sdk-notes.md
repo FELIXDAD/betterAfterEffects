@@ -2914,7 +2914,7 @@ AEGPs (After Effects General Plug-ins) look to the user like part of AE.
     window handles (R01-01).
   - Cross-process child views are not portable. On macOS an NSView cannot be parented across
     processes (inference), so panels would need in-process AEGPs.
-  - HTML5 (CEP) panels are out of scope: `AGENTS.md` bans Chromium and WebView.
+  - HTML5 (CEP) panels are handled by a separate CEP host on the system WebView (WKWebView / WebView2), not by the AEX host (user decision 2026-12-02, ARCHITECTURE §11).
 - **Dialogs.** On Windows, AEGPs and effects open modal dialogs parented to
   `AEGP_GetMainHWND`. If they don't, their dialog does not block the windows behind it
   ([SDK: AEGPs › AEGP Suites](https://ae-plugins.docsforadobe.dev/aegps/aegp-suites/#aegp_utilitysuite6)). Effects get the same window through `PF_PlatData_MAIN_WND`, and their

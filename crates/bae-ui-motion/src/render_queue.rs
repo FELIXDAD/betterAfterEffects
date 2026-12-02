@@ -478,9 +478,25 @@ pub struct RenderQueue {
     audio_block: Option<[u32; 4]>,
     render_threads: Option<usize>,
     repaint: Option<egui::Context>,
+    /// The render items selected in the Render Queue panel (Composition >
+    /// Add Output Module works on them).
+    selected: Vec<u64>,
 }
 
 impl RenderQueue {
+    /// The render items selected in the Render Queue panel.
+    pub fn selected(&self) -> &[u64] {
+        &self.selected
+    }
+
+    /// Composition > Add Output Module: a module more on each selected item
+    /// that is not rendering (a copy of its first, AE).
+    pub fn add_output_to_selected(&mut self) {
+        for id in self.selected.clone() {
+            self.add_output(id);
+        }
+    }
+
     /// The items in order.
     pub fn items(&self) -> &[QueueItem] {
         &self.items
@@ -1717,6 +1733,12 @@ impl RenderQueuePanel {
         let (running, queued) = {
             let mut q = queue.lock();
             q.repaint = Some(ui.ctx().clone());
+            q.selected = q
+                .items
+                .iter()
+                .map(|i| i.id)
+                .filter(|id| self.views.get(id).is_some_and(|v| v.selected))
+                .collect();
             (q.running, q.queued())
         };
         // Post-Render Action ▸ Set Proxy (File ▸ Create Proxy).
@@ -2696,6 +2718,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Window", "窗口"),
     ("Render Queue", "渲染队列"),
     ("Add to Render Queue", "添加到渲染队列"),
+    ("Add Output Module", "添加输出模块"),
     ("Render", "渲染"),
     ("Rendering", "正在渲染"),
     ("Queued", "已加入队列"),
@@ -2784,6 +2807,21 @@ mod tests {
     use bae_model::{Project, TimeRange, Value};
 
     use super::*;
+
+    /// Composition ▸ Add Output Module: one module more on each render item
+    /// selected in the panel, none on the others.
+    #[test]
+    fn add_output_module_on_the_selected_items() {
+        let mut q = RenderQueue::default();
+        let dir = Path::new("/tmp");
+        let a = q.add(&comp_info("/comps/a", "A"), dir);
+        let b = q.add(&comp_info("/comps/b", "B"), dir);
+        q.selected = vec![b];
+        q.add_output_to_selected();
+        let outputs =
+            |q: &RenderQueue, id| q.items.iter().find(|i| i.id == id).unwrap().outputs.len();
+        assert_eq!((outputs(&q, a), outputs(&q, b)), (1, 2));
+    }
 
     fn comp_info(path: &str, name: &str) -> CompInfo {
         CompInfo {
