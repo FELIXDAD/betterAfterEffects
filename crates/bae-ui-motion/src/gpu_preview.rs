@@ -645,6 +645,12 @@ impl GpuPreview {
         self.image()
     }
 
+    /// Whether `image` is this preview's own picture (rendered here, live or
+    /// a snapshot), not a frame of the background renderer.
+    pub(crate) fn owns(&self, image: &PreviewImage) -> bool {
+        image.viewport == self.id
+    }
+
     /// The frame to draw; back from a snapshot, the frame is shown again.
     fn image(&mut self) -> Option<PreviewImage> {
         if !self.target_shown

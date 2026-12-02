@@ -14,7 +14,7 @@ use egui::{Align2, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
 use crate::common::{self, EvalCache};
-use crate::gpu_preview::GpuPreview;
+use crate::gpu_preview::{GpuPreview, PreviewImage};
 use crate::project::{DropPlacement, ItemDrag};
 use crate::render::{self, Affine, View};
 use crate::session::SharedSession;
@@ -324,6 +324,11 @@ pub struct CompositionViewer {
     extra_gpu: Vec<Option<GpuPreview>>,
     /// The last frame came from the GPU compositor.
     on_gpu: bool,
+    /// The picture last drawn, its comp and what keeps a background frame's
+    /// texture alive: drawn again while the next picture of the same comp
+    /// renders (playback starting or looping back, a seek, a resolution
+    /// change, an edit), so the viewer never flashes its background.
+    last_picture: LastPicture,
     /// Space is held over the viewer (temporary Hand tool): whether the comp was
     /// playing and its time when Space went down, so a Space-drag that pans does
     /// not leave the playback Space started behind.
@@ -1167,6 +1172,7 @@ impl Panel for CompositionViewer {
         {
             self.gpu = None;
             self.gpu_tried = false;
+            self.last_picture = None;
         }
         if self.gpu.is_none() && !self.gpu_tried {
             self.gpu_tried = true;
@@ -1436,6 +1442,13 @@ impl Panel for CompositionViewer {
             session.lock().finish_cache(&info, false);
         }
         if playback.is_some() && self.gpu.is_some() && !editing {
+            let completed = keep_picture(
+                &mut self.last_picture,
+                self.gpu.as_ref(),
+                cx.resources,
+                &info.path,
+                completed,
+            );
             self.on_gpu = completed.is_some();
             if let Some(image) = completed {
                 paint_image(&clip, &view, image, cx.resources, true);
@@ -1621,6 +1634,17 @@ impl Panel for CompositionViewer {
                 g.show_cached(frame);
             }
             completed
+        };
+        let image = if wireframe {
+            None
+        } else {
+            keep_picture(
+                &mut self.last_picture,
+                self.gpu.as_ref(),
+                cx.resources,
+                &info.path,
+                image,
+            )
         };
         // Show Snapshot while F5–F8 (or the bar button) is held.
         let keys = [egui::Key::F5, egui::Key::F6, egui::Key::F7, egui::Key::F8];
@@ -2287,10 +2311,47 @@ pub(crate) fn look_at_enabled(resources: &bae_app::Resources, all: bool) -> bool
     look_at::enabled(resources, all)
 }
 
+/// The picture last drawn, its comp and what keeps a background frame alive.
+type LastPicture = Option<(
+    PrimPath,
+    PreviewImage,
+    Option<std::sync::Arc<dyn Send + Sync>>,
+)>;
+
+/// `image` (remembered as the last picture of `comp`), or while there is none
+/// yet, the last picture of `comp`.
+fn keep_picture(
+    last: &mut LastPicture,
+    gpu: Option<&GpuPreview>,
+    resources: &bae_app::Resources,
+    comp: &PrimPath,
+    image: Option<PreviewImage>,
+) -> Option<PreviewImage> {
+    if let Some(image) = image {
+        // A background frame lives as long as something holds it.
+        let hold = gpu
+            .filter(|g| !g.owns(&image))
+            .and_then(|g| g.playback.shown_texture())
+            .map(|frame| frame.hold);
+        *last = Some((comp.clone(), image, hold));
+        return Some(image);
+    }
+    let (shown, image, _) = last.as_ref()?;
+    if shown != comp {
+        return None;
+    }
+    // The handle of a texture published again may have changed.
+    let registry = resources.get::<std::sync::Arc<bae_gpu::viewport::ViewportTextureRegistry>>()?;
+    Some(PreviewImage {
+        handle: registry.display_handle(image.viewport)?,
+        ..*image
+    })
+}
+
 fn paint_image(
     clip: &egui::Painter,
     view: &View,
-    img: crate::gpu_preview::PreviewImage,
+    img: PreviewImage,
     resources: &bae_app::Resources,
     playing: bool,
 ) {

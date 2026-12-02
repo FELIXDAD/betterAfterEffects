@@ -50,6 +50,36 @@ impl SceneKey {
         }
     }
 
+    /// What differs from `old` (the debug log of a replaced scene).
+    fn changes_from(&self, old: &Self) -> String {
+        let mut what = Vec::new();
+        if self.revision != old.revision {
+            what.push("project");
+        }
+        if self.path != old.path {
+            what.push("comp");
+        }
+        if self.resolution != old.resolution {
+            what.push("resolution");
+        }
+        if self.nested_switches != old.nested_switches {
+            what.push("nested switches");
+        }
+        if self.display != old.display {
+            what.push("display transform");
+        }
+        if self.scope_source != old.scope_source {
+            what.push("scopes");
+        }
+        if self.sources != old.sources {
+            what.push("layer sources");
+        }
+        if self.effects != old.effects {
+            what.push("effects");
+        }
+        what.join(", ")
+    }
+
     fn same_view(&self, other: &Self) -> bool {
         self.path == other.path
             && self.resolution == other.resolution
@@ -309,6 +339,8 @@ pub(super) struct PlaybackPreview {
     registry: Arc<ViewportTextureRegistry>,
     running: bool,
     ranges_revision: u64,
+    /// Nothing was shown on the last poll (logged once per gap).
+    missing: bool,
 }
 
 impl PlaybackPreview {
@@ -320,6 +352,7 @@ impl PlaybackPreview {
             registry,
             running: false,
             ranges_revision: 0,
+            missing: false,
         }
     }
 
@@ -497,6 +530,14 @@ impl PlaybackPreview {
         let frame_key = key.frame(time);
         let replaced = state.demand.as_ref().is_none_or(|d| d.scene.key != key);
         if replaced {
+            tracing::debug!(
+                "playback: new scene at {:.3} s ({})",
+                time.as_seconds(),
+                state
+                    .demand
+                    .as_ref()
+                    .map_or_else(|| "started".to_owned(), |d| key.changes_from(&d.scene.key))
+            );
             state.epoch += 1;
             state.queued.clear();
             state.ready.clear();
@@ -550,6 +591,12 @@ impl PlaybackPreview {
             }
             let times = d.times.clone();
             if discontinuity {
+                tracing::debug!(
+                    "playback: jump to {:.3} s (range {:.3}–{:.3} s, looping {looping})",
+                    time.as_seconds(),
+                    range.start.as_seconds(),
+                    range.end.as_seconds()
+                );
                 // Jobs already encoded can finish, but cannot publish into the
                 // new epoch. Completed frames inside the new horizon are reusable.
                 d.idle = None;
@@ -586,6 +633,24 @@ impl PlaybackPreview {
             .ready
             .iter()
             .any(|s| s.time == time && s.image().is_none());
+        if self.shown.is_none() && !self.missing {
+            tracing::debug!(
+                "playback: no frame to show at {:.3} s (queued {:?}, ready {:?}, failed {})",
+                time.as_seconds(),
+                state
+                    .queued
+                    .iter()
+                    .map(|t| t.as_seconds())
+                    .collect::<Vec<_>>(),
+                state
+                    .ready
+                    .iter()
+                    .map(|s| s.time.as_seconds())
+                    .collect::<Vec<_>>(),
+                state.failed.len()
+            );
+        }
+        self.missing = self.shown.is_none();
         drop(state);
         if registering {
             repaint.request_repaint();
@@ -831,15 +896,25 @@ fn worker(
                 state = shared.changed.wait(state).unwrap();
             }
         };
+        let started = Instant::now();
         let result = (|| {
             if current
                 .as_ref()
                 .is_none_or(|c| !Arc::ptr_eq(&c.scene, &scene))
             {
                 current = Some(Evaluate::new(scene.clone(), gpu.clone(), &mut replicas)?);
+                tracing::debug!(
+                    "playback: scene prepared in {:.0} ms",
+                    started.elapsed().as_secs_f64() * 1e3
+                );
             }
             current.as_mut().unwrap().frame(epoch, time)
         })();
+        tracing::debug!(
+            "playback: {:.3} s evaluated in {:.0} ms",
+            time.as_seconds(),
+            started.elapsed().as_secs_f64() * 1e3
+        );
         match result {
             Ok(job) => {
                 if tx.send(job).is_err() {
@@ -981,6 +1056,10 @@ fn render_worker(
         };
         // Superseded by a seek, an edit or a stop while it waited.
         if shared.state.lock().unwrap().epoch != job.epoch {
+            tracing::debug!(
+                "playback: {:.3} s dropped unrendered",
+                job.time.as_seconds()
+            );
             continue;
         }
         let generations = (job.scene.key.sources, job.scene.key.effects);
@@ -1123,6 +1202,11 @@ fn render_worker(
                         *last = now;
                         cost
                     };
+                    tracing::debug!(
+                        "playback: {:.3} s rendered in {:.0} ms",
+                        time.as_seconds(),
+                        (now - started).as_secs_f64() * 1e3
+                    );
                     if let Some((disk, key)) = store {
                         disk.save(
                             key,
@@ -1153,6 +1237,7 @@ fn deliver(
 ) {
     let mut state = shared.state.lock().unwrap();
     if state.epoch != epoch || state.shutdown {
+        tracing::debug!("playback: {:.3} s superseded", time.as_seconds());
         return;
     }
     state.queued.retain(|t| *t != time);

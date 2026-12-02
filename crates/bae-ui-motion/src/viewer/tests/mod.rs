@@ -474,6 +474,7 @@ fn tool_action(h: &H, id: &str, params: serde_json::Value) -> PanelRequests {
 }
 
 mod context_menu;
+mod continuity;
 mod display;
 mod drag;
 mod effect_points;
