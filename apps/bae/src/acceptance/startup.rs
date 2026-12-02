@@ -1040,3 +1040,25 @@ fn crash_repair_options_in_chinese() {
         );
     }
 }
+
+/// AE: Crash Repair Options first; Home (or the first-run role picker)
+/// only once it closes.
+#[test]
+fn crash_repair_options_come_before_home() {
+    for first_run in [false, true] {
+        let mut g = Gui::new();
+        g.workspace.offer_crash_repair(None);
+        g.workspace.start_without_project(first_run);
+        let mut h = gui_with(g);
+        settle(&mut h);
+        assert!(crash_repair_open(&h));
+        assert!(!welcome_open(&h), "Home drawn with Crash Repair Options");
+        key(&mut h, Modifiers::NONE, Key::Enter);
+        settle(&mut h);
+        assert!(!crash_repair_open(&h));
+        assert!(
+            welcome_open(&h),
+            "Home after Continue (first run {first_run})"
+        );
+    }
+}

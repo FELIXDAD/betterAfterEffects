@@ -382,6 +382,12 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: bae_prefs::PrefsStore) -
         prefs.current().bool("composition.use_system_shortcut_keys"),
     );
     workspace.set_extra_commands(document.command_titles());
+    // The last session crashed: Crash Repair Options come first (Home after).
+    if global.smoke_test.is_none()
+        && let Some(crash) = app.remove_resource::<crate::emergency::PreviousCrash>()
+    {
+        workspace.offer_crash_repair(crash.copy);
+    }
     if startup.is_none() && global.smoke_test.is_none() && !global.safe_mode {
         workspace.start_without_project(first_run);
     }
@@ -422,12 +428,6 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: bae_prefs::PrefsStore) -
         shell.emergency = Some(crate::emergency::Emergency::install(
             crate::headless::recovery_dir(&shell.app),
         ));
-        if let Some(crash) = shell
-            .app
-            .remove_resource::<crate::emergency::PreviousCrash>()
-        {
-            shell.workspace.offer_crash_repair(crash.copy);
-        }
     }
     if let Err(error) = event_loop.run_app(&mut shell) {
         tracing::error!("event loop error: {error}");

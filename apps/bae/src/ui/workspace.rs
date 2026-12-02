@@ -202,6 +202,8 @@ pub struct Workspace {
     audio_page_visible: bool,
     /// AE's Crash Repair Options at the launch after a crash.
     crash_repair: Option<super::crash_repair::CrashRepair>,
+    /// Home (or the first-run role picker) waits for Crash Repair Options.
+    start_after_crash_repair: Option<bool>,
     /// Requests for the shell from the workspace's own dialogs (answered with
     /// the Preferences buttons' requests).
     host_requests: Vec<String>,
@@ -243,6 +245,7 @@ impl Workspace {
             home: false,
             audio_page_visible: false,
             crash_repair: None,
+            start_after_crash_repair: None,
             host_requests: Vec::new(),
             prefs,
             settings: bae_ui::settings::SettingsDialog::default()
@@ -335,6 +338,10 @@ impl Workspace {
     }
 
     pub fn start_without_project(&mut self, first_run: bool) {
+        if self.crash_repair.is_some() {
+            self.start_after_crash_repair = Some(first_run);
+            return;
+        }
         if self
             .prefs
             .current()
@@ -486,10 +493,18 @@ impl Workspace {
             use super::crash_repair::Choice;
             match dialog.show(ui.ctx()) {
                 None => {}
-                Some(Choice::Continue) => self.crash_repair = None,
+                Some(Choice::Continue) => {
+                    self.crash_repair = None;
+                    if let Some(first_run) = self.start_after_crash_repair.take() {
+                        self.start_without_project(first_run);
+                    }
+                }
                 Some(Choice::OpenCopy(path)) => {
                     self.crash_repair = None;
-                    self.dismiss_home();
+                    // A project opens: no Home (the first run still asks the role).
+                    if self.start_after_crash_repair.take() == Some(true) {
+                        self.start_without_project(true);
+                    }
                     out.push(Invocation::with_params(
                         bae_ui::action::ids::OPEN_PROJECT,
                         serde_json::json!({ "path": path }),
