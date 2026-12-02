@@ -930,6 +930,21 @@ const VARIANTS: &[(&str, &str, &str)] = &[
         r#"{"explode":true,"preserve_solo":false}"#,
         "Show or Hide All Properties of Selected Layers",
     ),
+    (
+        ids::TWIRL,
+        r#"{"explode":false,"preserve_solo":false}"#,
+        "Twirl",
+    ),
+    (
+        ids::TWIRL,
+        r#"{"explode":false,"preserve_solo":true}"#,
+        "Twirl and Preserve Visibility",
+    ),
+    (
+        ids::TWIRL,
+        r#"{"explode":true,"preserve_solo":true}"#,
+        "Twirl and Expand Groups",
+    ),
     (ids::PLAY, r#"{"alternate":true}"#, "Preview (Shift)"),
     (
         ids::MOVE_IN,
@@ -2689,6 +2704,11 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         | ids::SCROLL_LAYER_TOP
         | ids::ZOOM_WORK_AREA
         | ids::TWIRL => {
+            if id == ids::TWIRL {
+                let key = crate::timeline::twirl_key(&inv.params);
+                session.lock().timeline_toggles.push(key);
+                return true;
+            }
             let id = crate::timeline::QUEUED
                 .into_iter()
                 .find(|i| *i == id)

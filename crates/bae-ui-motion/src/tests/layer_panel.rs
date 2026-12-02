@@ -80,6 +80,21 @@ fn the_wheel_zooms_the_layer_picture() {
     // The 640 × 360 solid fits at 100 % (the window is larger).
     let zoom = panel.zoom.expect("zoomed");
     assert!((zoom - 9.0 / 8.0).abs() < 1e-3, "{zoom}");
+    // / (Zoom to 100%): back to 100 %.
+    use bae_ui::Panel as _;
+    let pid = bae_ui::PanelId::new("layer");
+    let mut requests = bae_ui::PanelRequests::default();
+    let mut cx = bae_ui::PanelContext::new(
+        &pid,
+        "Layer",
+        &h.stage,
+        &h.author,
+        &h.resources,
+        &mut requests,
+    );
+    let zoom_100 = bae_ui::Invocation::new(crate::viewer::ZOOM_100);
+    assert!(panel.on_action(&zoom_100, &mut cx));
+    assert_eq!(panel.zoom, Some(1.0));
 }
 
 /// Choose Grid and Guide Options in the Layer viewer: View ▸ Show Rulers acts

@@ -196,8 +196,10 @@ impl TimelinePanel {
                     pos2(l + cols.right(Column::Av) + 7.0, cy),
                     vec2(12.0, 12.0),
                 );
-                let open = self.expanded.contains(layer.as_str())
-                    || session.lock().reveal.contains_key(layer);
+                let folded = self.is_folded(layer, &session.lock());
+                let open = !folded
+                    && (self.expanded.contains(layer.as_str())
+                        || session.lock().reveal.contains_key(layer));
                 icons::paint(
                     ui.painter(),
                     tw,
@@ -219,9 +221,15 @@ impl TimelinePanel {
                         open,
                     )
                     .clicked()
-                    && session.lock().reveal.remove(layer).is_none()
                 {
-                    self.toggle(layer.as_str());
+                    // A folded layer opens showing all its properties.
+                    if folded {
+                        session.lock().reveal.remove(layer);
+                        self.folded.remove(layer);
+                        self.expanded.insert(layer.to_string());
+                    } else if session.lock().reveal.remove(layer).is_none() {
+                        self.toggle(layer.as_str());
+                    }
                 }
                 // AE 26: the layer's type before its name (T, a star, the
                 // solid's color …).

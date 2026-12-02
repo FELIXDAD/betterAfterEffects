@@ -255,6 +255,16 @@ impl Panel for LayerPanel {
         self.display.menu(ui);
     }
 
+    /// / (AE: Zoom to 100%): the layer at 100%, centred.
+    fn on_action(&mut self, action: &bae_ui::Invocation, _: &mut PanelContext<'_>) -> bool {
+        if action.id == crate::viewer::ZOOM_100 {
+            self.zoom = Some(1.0);
+            self.pan = egui::Vec2::ZERO;
+            return true;
+        }
+        false
+    }
+
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
         let session = common::session(cx.resources);
         match shown_layer(&session) {

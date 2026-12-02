@@ -612,6 +612,32 @@ fn zoom_twirl_and_paste_at_time_shortcuts() {
     );
     run(&mut h, &mut tl, ids::TWIRL);
     assert!(tl.expanded.is_empty(), "{:?}", tl.expanded);
+    // Shift+` (Twirl and Preserve Visibility): P's Position folds away and
+    // comes back; plain Twirl then shows the whole layer, the reveal gone.
+    let twirl = |h: &mut H, tl: &mut TimelinePanel, explode: bool, preserve: bool| {
+        let params = json!({"explode": explode, "preserve_solo": preserve});
+        let r = h.action(tl, Invocation::with_params(ids::TWIRL, params));
+        h.apply(&r);
+    };
+    let shown = |h: &H, tl: &mut TimelinePanel| {
+        let s = h.session();
+        let s = s.lock();
+        tl.prop_rows(&h.stage, &h.comp, &s)
+    };
+    let position = vec![(solid.clone(), "transform:position".to_owned())];
+    let reveal = json!({"what": "transform:position", "add": false});
+    h.action(&mut tl, Invocation::with_params(ids::REVEAL, reveal));
+    assert_eq!(shown(&h, &mut tl), position);
+    twirl(&mut h, &mut tl, false, true);
+    assert!(shown(&h, &mut tl).is_empty());
+    twirl(&mut h, &mut tl, false, true);
+    assert_eq!(shown(&h, &mut tl), position);
+    twirl(&mut h, &mut tl, false, false);
+    assert!(h.session().lock().reveal.is_empty());
+    assert_eq!(
+        tl.expanded,
+        std::collections::HashSet::from([solid.to_string()])
+    );
     // Copy, then Ctrl+Alt+V at 2 s: the copy starts at 2 s.
     run(&mut h, &mut tl, ids::COPY);
     let info = query::comp_info(&h.stage, &comp).unwrap();

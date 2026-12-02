@@ -112,6 +112,12 @@ fn three_d_views_switch_and_3d_layers_are_seen_through_their_camera() {
     );
     assert!(h.action(ids::LAST));
     assert_eq!(view(&h), View3d::Active);
+    // During a preview Esc cancels it (AE) and leaves the view alone.
+    let info = bae_motion::query::comp_info(&h.stage, &h.comp).unwrap();
+    h.session().lock().play(&info);
+    assert!(h.action(ids::LAST));
+    assert!(!h.session().lock().is_playing());
+    assert_eq!(view(&h), View3d::Active);
     // Assign 3D View Shortcut ▸ A: F10 goes to the current view from now on.
     tool_action(&h, ids::SWITCH, json!({"view": "custom_2"}));
     tool_action(&h, ids::ASSIGN, json!({"slot": "a"}));
