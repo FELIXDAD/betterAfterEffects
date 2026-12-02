@@ -34,6 +34,7 @@ mod classic_effects;
 mod comp_navigation;
 #[cfg(target_os = "macos")]
 mod dialogs;
+mod essential_graphics;
 mod export_preferences;
 mod expression_preferences;
 #[cfg(target_os = "macos")]

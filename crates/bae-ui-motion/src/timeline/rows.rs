@@ -938,8 +938,22 @@ impl TimelinePanel {
         );
         let selected_prop = session.lock().selected_props.contains(&id_pair);
         let nresp = ui
-            .interact(name_rect, id.with("name"), Sense::click())
+            .interact(name_rect, id.with("name"), Sense::click_and_drag())
             .labeled_toggle(egui::WidgetType::SelectableLabel, &prop_name, selected_prop);
+        // Dragged to the Essential Graphics panel, it is published there.
+        if !attr.starts_with(bae_model::essential::OVERRIDE_PREFIX)
+            && bae_motion::essential::can_publish(stage, path, attr)
+        {
+            crate::drag_feedback::source(
+                &nresp,
+                || crate::drag_feedback::Ghost::of(&nresp, 1),
+                || crate::essential_graphics::PropDrag {
+                    path: path.clone(),
+                    attr: attr.to_owned(),
+                    label: prop_name.clone(),
+                },
+            );
+        }
         if nresp.clicked() && query::locked_layer_of(stage, path).is_none() {
             let mods = ui.input(|i| i.modifiers);
             let keys: Vec<KeyRef> = spec

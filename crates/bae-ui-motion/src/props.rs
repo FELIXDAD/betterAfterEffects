@@ -382,6 +382,16 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             children: effects,
         });
     }
+    // A pre-comp layer: the properties its comp publishes (AE 26: after
+    // Effects), in the Essential Graphics list's order and groups.
+    let essential = essential_nodes(stage, layer);
+    if !essential.is_empty() {
+        out.push(Node::Group {
+            id: format!("{layer}#essential"),
+            label: tr("Essential Properties").to_owned(),
+            children: essential,
+        });
+    }
     if bae_media::audio::layer_file(stage, layer).is_some() {
         out.push(Node::Group {
             id: format!("{layer}#audio"),
@@ -1042,4 +1052,45 @@ pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<
             }
         })
         .collect()
+}
+
+/// A pre-comp layer's Essential Properties: one row per property its comp
+/// publishes (the layer's `essential:` attribute), groups as groups.
+pub(crate) fn essential_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
+    use bae_model::essential;
+    let Some(comp) = essential::layer_comp(stage, layer) else {
+        return Vec::new();
+    };
+    let Some(folder) = essential::folder(&comp) else {
+        return Vec::new();
+    };
+    fn walk(stage: &Stage, layer: &PrimPath, parent: &PrimPath) -> Vec<Node> {
+        let mut out = Vec::new();
+        for entry in stage.children(parent) {
+            let Some(view) = stage.prim(&entry) else {
+                continue;
+            };
+            let name = bae_motion::query::static_value(&view, "name")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_else(|| entry.name().to_owned());
+            if view.is_a(&PrimType::ESSENTIAL_GROUP) {
+                let children = walk(stage, layer, &entry);
+                if !children.is_empty() {
+                    out.push(Node::Group {
+                        id: format!("{layer}#essential/{}", entry.name()),
+                        label: name,
+                        children,
+                    });
+                }
+            } else if view.is_a(&PrimType::ESSENTIAL_PROPERTY) {
+                out.push(Node::Prop {
+                    path: layer.clone(),
+                    attr: essential::override_attr(&entry),
+                    label: name,
+                });
+            }
+        }
+        out
+    }
+    walk(stage, layer, &folder)
 }

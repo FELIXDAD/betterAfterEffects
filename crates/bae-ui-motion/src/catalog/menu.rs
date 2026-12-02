@@ -494,7 +494,7 @@ const COMPOSITION: &[Node] = &[
     it(327695, "Pre-render...", "motion.comp.pre_render", "", B, Later),
     it(327696, "Save Current Preview...", "motion.comp.save_current_preview", "", B, Later),
     SEP,
-    it(327698, "Open in Essential Graphics", "motion.comp.open_in_essential_graphics", "", E, Later),
+    it(327698, "Open in Essential Graphics", "motion.comp.open_in_essential_graphics", "", E, Done),
     sub(
         "Responsive Design — Time",
         &[
@@ -904,7 +904,7 @@ const ANIMATION: &[Node] = &[
             s(it(11075598, "Null Controllers for Path Points", "motion.anim.null_controllers_for_path_points", "", B, Done)),
         ],
     ),
-    it(851980, "Add Property to Essential Graphics", "motion.anim.add_property_to_essential_graphics", "", E, Later),
+    it(851980, "Add Property to Essential Graphics", "motion.anim.add_property_to_essential_graphics", "", E, Done),
     SEP,
     sub(
         "Animate Text",
@@ -1150,7 +1150,7 @@ const WINDOW: &[Node] = &[
     s(it(524299, "Metadata", "window.panel", r#"{"id":"metadata","toggle":true}"#, E, Done)),
     s(it(524300, "Content-Aware Fill", "window.panel", r#"{"id":"content_aware_fill","toggle":true}"#, E, Done)),
     s(it(524301, "Motion Sketch", "window.panel", r#"{"id":"motion_sketch","toggle":true}"#, E, Done)),
-    s(it(524302, "Essential Graphics", "window.panel", r#"{"id":"essential_graphics","toggle":true}"#, E, Later)),
+    s(it(524302, "Essential Graphics", "window.panel", r#"{"id":"essential_graphics","toggle":true}"#, E, Done)),
     s(it(524303, "Media Browser", "window.panel", r#"{"id":"media_browser","toggle":true}"#, E, Done)),
     s(it(524304, "Character", "window.panel", r#"{"id":"character","toggle":true}"#, E, Done)),
     s(it(524305, "Learn", "window.panel", r#"{"id":"learn","toggle":true}"#, E, Later)),

@@ -36,6 +36,7 @@ pub mod disk_frames;
 mod display_color;
 mod drag_feedback;
 pub mod effects;
+mod essential_graphics;
 mod expr;
 mod expr_menu;
 mod flowchart;
@@ -105,6 +106,7 @@ const MODULES: &[fn(&mut AppBuilder)] = &[
     timeline::register,
     panels::register,
     effects::register,
+    essential_graphics::register,
     render_queue::register,
     layer_panel::register,
     content_aware_fill::register,

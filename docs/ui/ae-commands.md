@@ -220,7 +220,7 @@
 | Save Frame As ▸ ProEXR... | 15335428 | `motion.comp.save_frame_as_proexr` |  |  |  | B | Ⓐ |
 | Pre-render... | 327695 | `motion.comp.pre_render` |  |  |  | B | ⏸ |
 | Save Current Preview... | 327696 | `motion.comp.save_current_preview` |  | Ctrl+Pad0 / Ctrl+PadInsert | Control+Shift+C / Cmd+Pad0 / Cmd+PadInsert | B | ⏸ |
-| Open in Essential Graphics | 327698 | `motion.comp.open_in_essential_graphics` |  |  |  | E | ⏸ |
+| Open in Essential Graphics | 327698 | `motion.comp.open_in_essential_graphics` |  |  |  | E | ✅ |
 | Responsive Design — Time ▸ Create Intro | 2097153 | `motion.comp.create_intro` |  |  |  | B | ✅ |
 | Responsive Design — Time ▸ Create Outro | 2097154 | `motion.comp.create_outro` |  |  |  | B | ✅ |
 | Responsive Design — Time ▸ Create Protected Region from Work Area | 2097155 | `motion.comp.create_protected_region_from_work_area` |  |  |  | B | ✅ |
@@ -461,7 +461,7 @@
 | Keyframe Assistant ▸ Easy Ease Out | 11075596 | `motion.ease` | `{"mode":"ease_out"}` | Ctrl+Shift+F9 | Cmd+Shift+F9 | B | ✅ |
 | Keyframe Assistant ▸ Easy Ease | 11075597 | `motion.ease` | `{"mode":"easy_ease"}` | F9 | F9 | B | ✅ |
 | Keyframe Assistant ▸ Null Controllers for Path Points | 11075598 | `motion.anim.null_controllers_for_path_points` |  |  |  | B | ✅ |
-| Add Property to Essential Graphics | 851980 | `motion.anim.add_property_to_essential_graphics` |  |  |  | E | ⏸ |
+| Add Property to Essential Graphics | 851980 | `motion.anim.add_property_to_essential_graphics` |  |  |  | E | ✅ |
 | Animate Text ▸ Enable Per-character 3D | 1179649 | `motion.anim.enable_per_character_3d` |  |  |  | A | ✅ |
 | Animate Text ▸ Anchor Point | 1179651 | `motion.anim.animate_text` | `{"property":"anchor_point"}` |  |  | A | ✅ |
 | Animate Text ▸ Position | 1179652 | `motion.anim.animate_text` | `{"property":"position"}` |  |  | A | ✅ |
@@ -605,7 +605,7 @@
 | Metadata | 524299 | `window.panel` | `{"id":"metadata","toggle":true}` |  |  | E | ✅ |
 | Content-Aware Fill | 524300 | `window.panel` | `{"id":"content_aware_fill","toggle":true}` |  |  | E | ✅ |
 | Motion Sketch | 524301 | `window.panel` | `{"id":"motion_sketch","toggle":true}` |  |  | E | ✅ |
-| Essential Graphics | 524302 | `window.panel` | `{"id":"essential_graphics","toggle":true}` |  |  | E | ⏸ |
+| Essential Graphics | 524302 | `window.panel` | `{"id":"essential_graphics","toggle":true}` |  |  | E | ✅ |
 | Media Browser | 524303 | `window.panel` | `{"id":"media_browser","toggle":true}` |  |  | E | ✅ |
 | Character | 524304 | `window.panel` | `{"id":"character","toggle":true}` | Ctrl+6 | Cmd+6 | E | ✅ |
 | Learn | 524305 | `window.panel` | `{"id":"learn","toggle":true}` |  |  | E | ⏸ |

@@ -43,6 +43,8 @@ pub(crate) fn property_menu_entries(
                 | "transform:anchor_point"
         );
     let effect = crate::effects::layer_of(path).is_some();
+    let publishable = bae_motion::essential::comp_of(stage, path)
+        .is_some_and(|comp| crate::essential_graphics::can_add(stage, &comp, path, attr));
     vec![
         (Some("Edit Value..."), edit_value),
         // Essential Graphics properties (not built): greyed, as AE greys it here.
@@ -59,8 +61,7 @@ pub(crate) fn property_menu_entries(
         (Some("Copy Expression Only"), true),
         (Some("Reveal in Effect Controls"), effect),
         (Some("Keyframe Assistant"), true),
-        // The Essential Graphics panel is not built yet.
-        (Some("Add Property to Essential Graphics"), false),
+        (Some("Add Property to Essential Graphics"), publishable),
     ]
 }
 
@@ -183,6 +184,15 @@ pub(crate) fn property_menu(
                         .lock()
                         .set_time(&info, query::to_comp_time(stage, path, t));
                 }
+            }
+            // An Essential Property: back to the pre-comp's own value.
+            "Reset" if attr.starts_with(bae_model::essential::OVERRIDE_PREFIX) => {
+                cx.invoke_with("attr.clear", json!({"path": path, "attr": attr}));
+            }
+            "Add Property to Essential Graphics" => {
+                let ty = stage.prim(path).and_then(|v| v.prim_type().cloned());
+                let label = common::attr_label(ty.as_ref(), attr, false);
+                crate::essential_graphics::add_from_timeline(cx, session, path, attr, &label);
             }
             "Reset" => {
                 let default = stage

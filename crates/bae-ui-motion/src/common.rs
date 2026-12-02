@@ -1036,6 +1036,29 @@ pub(crate) fn current_value(
     eval.evaluate_attribute(stage, path, attr, t)
         .ok()
         .or_else(|| query::static_value(&stage.prim(path)?, attr))
+        .or_else(|| essential_value(eval, stage, path, attr, t))
+}
+
+/// A pre-comp layer's Essential Property without a value of its own: the
+/// published property's value at the matching time in the pre-comp.
+fn essential_value(
+    eval: &mut Evaluator,
+    stage: &Stage,
+    layer: &PrimPath,
+    attr: &str,
+    t: Time,
+) -> Option<Value> {
+    use bae_model::essential;
+    if !attr.starts_with(essential::OVERRIDE_PREFIX) {
+        return None;
+    }
+    let comp = essential::layer_comp(stage, layer)?;
+    let p = essential::properties(stage, &comp)
+        .into_iter()
+        .find(|p| p.override_attr() == attr)?;
+    // The layer's time is the pre-comp's time.
+    let inner = query::to_key_time(stage, layer, t);
+    current_value(eval, stage, &p.target, &p.attr, inner)
 }
 
 /// Localized AE-style default name for a new item: `"<base> N"`, one more than
