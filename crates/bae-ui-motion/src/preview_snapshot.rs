@@ -97,6 +97,23 @@ impl PreviewSnapshot {
         state.finish()
     }
 
+    /// Whether `other` holds the same versions of the same documents: a
+    /// stage restored from one is the other's too.
+    pub(crate) fn same_version(&self, other: &Self) -> bool {
+        self.layers.len() == other.layers.len()
+            && self.external.len() == other.external.len()
+            && self
+                .layers
+                .iter()
+                .zip(&other.layers)
+                .all(|(a, b)| a.0 == b.0 && a.1.peer_id() == b.1.peer_id() && a.2 == b.2)
+            && self
+                .external
+                .iter()
+                .zip(&other.external)
+                .all(|(a, b)| a.0 == b.0 && a.1.same_version(&b.1))
+    }
+
     pub(crate) fn restore(&self) -> Result<Stage, String> {
         self.restore_with(&mut Replicas::default())
     }
@@ -179,5 +196,7 @@ mod tests {
         let third = PreviewSnapshot::take(&stage);
         assert_eq!(name(&third.restore_with(&mut replicas).unwrap()), "C");
         assert_eq!(name(&third.restore().unwrap()), "C");
+        assert!(third.same_version(&PreviewSnapshot::take(&stage)));
+        assert!(!second.same_version(&third));
     }
 }

@@ -67,6 +67,67 @@ fn playhead_has_priority_after_preview_stops() {
     get(&mut worker, &h, 5, short, true);
 }
 
+/// Changing the resolution renders from the project already restored: on a
+/// large project restoring it again took seconds, with nothing shown.
+#[test]
+fn a_resolution_change_keeps_the_restored_project() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let (path, _, _) = h.comp_with_layers();
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu, registry.clone());
+    let rate = FrameRate::FPS_30;
+    let range = TimeRange::new(Time::ZERO, rate.frame_to_time(30));
+    let get = |worker: &mut PlaybackPreview, h: &super::Harness, resolution: u32| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            for e in registry.snapshot() {
+                if e.texture.is_some() {
+                    registry.set_display_handle(e.id, Some(e.id.raw()));
+                }
+            }
+            let shown = worker.poll(
+                &h.stage,
+                &h.resources,
+                &path,
+                Time::ZERO,
+                rate,
+                range,
+                false,
+                0,
+                resolution,
+                &h.ctx,
+            );
+            // The 640 × 360 comp at this resolution.
+            let width = shown.and_then(|(image, _, _)| {
+                let entry = registry
+                    .snapshot()
+                    .into_iter()
+                    .find(|e| e.id == image.viewport);
+                entry.and_then(|e| e.texture).map(|t| t.size[0])
+            });
+            if width == Some(640 / resolution) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "no frame at 1/{resolution}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    get(&mut worker, &h, 1);
+    assert_eq!(worker.projects_restored(), 1);
+    get(&mut worker, &h, 2);
+    get(&mut worker, &h, 4);
+    assert_eq!(worker.projects_restored(), 1);
+    h.run(
+        "attr.set",
+        serde_json::json!({"path":path,"attr":"bg_color","value":bae_model::Value::Color([0.1,0.2,0.3,1.0])}),
+    );
+    get(&mut worker, &h, 4);
+    assert_eq!(worker.projects_restored(), 2);
+}
+
 #[test]
 fn cache_before_playback_renders_the_skipped_range_from_current_time() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {

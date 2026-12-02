@@ -330,6 +330,8 @@ impl Mailbox {
 struct Shared {
     state: Mutex<Mailbox>,
     changed: Condvar,
+    /// Project versions restored for evaluation (tests count them).
+    restored: std::sync::atomic::AtomicU64,
 }
 
 pub(super) struct PlaybackPreview {
@@ -458,6 +460,14 @@ impl PlaybackPreview {
             state.cache.frames.invalidate(event);
         }
         state.cache.revision += 1;
+    }
+
+    /// How many project versions the worker has restored.
+    #[cfg(test)]
+    pub(crate) fn projects_restored(&self) -> u64 {
+        self.shared
+            .restored
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub(super) fn stop(&mut self) {
@@ -788,6 +798,23 @@ impl Evaluate {
         })
     }
 
+    /// Evaluates `scene` with the project restored for the current one: it
+    /// holds the same project version, and only the view differs (the
+    /// resolution, the display transform, the comp or the switches).
+    fn retarget(&mut self, scene: Arc<Scene>) {
+        let (old, new) = (&self.scene.key, &scene.key);
+        if old.sources != new.sources
+            || old.effects != new.effects
+            || old.nested_switches != new.nested_switches
+        {
+            self.sampler = None;
+            self.samples = Arc::new(bae_anim::ImageSamples::new());
+            self.eval.set_image_samples(Some(self.samples.clone()));
+        }
+        self.anim.set_nested_switches(new.nested_switches);
+        self.scene = scene;
+    }
+
     fn evaluate(
         &mut self,
         time: Time,
@@ -898,15 +925,23 @@ fn worker(
         };
         let started = Instant::now();
         let result = (|| {
-            if current
-                .as_ref()
-                .is_none_or(|c| !Arc::ptr_eq(&c.scene, &scene))
-            {
-                current = Some(Evaluate::new(scene.clone(), gpu.clone(), &mut replicas)?);
-                tracing::debug!(
-                    "playback: scene prepared in {:.0} ms",
-                    started.elapsed().as_secs_f64() * 1e3
-                );
+            match &mut current {
+                Some(c) if Arc::ptr_eq(&c.scene, &scene) => {}
+                // A view change: restoring the same project again takes
+                // seconds on a large one.
+                Some(c) if c.scene.snapshot.same_version(&scene.snapshot) => {
+                    c.retarget(scene.clone());
+                }
+                _ => {
+                    current = Some(Evaluate::new(scene.clone(), gpu.clone(), &mut replicas)?);
+                    shared
+                        .restored
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    tracing::debug!(
+                        "playback: scene prepared in {:.0} ms",
+                        started.elapsed().as_secs_f64() * 1e3
+                    );
+                }
             }
             current.as_mut().unwrap().frame(epoch, time)
         })();
