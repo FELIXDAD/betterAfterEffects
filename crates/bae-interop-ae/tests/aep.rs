@@ -895,3 +895,41 @@ fn comp_renderers_are_read() {
         );
     }
 }
+
+/// Footage AE draws as colour bars keeps what BAE needs to draw them the
+/// same: a placeholder's name, size, rate and length (kind `placeholder`),
+/// and a missing file's size and path.
+#[test]
+fn placeholders_and_missing_footage_keep_their_settings() {
+    let dir = fixtures();
+    let read = aep::read_aep(&gunzip(&dir.join("t15.aep.gz")), "t15.aep").unwrap();
+    let assets = root(&read, "assets");
+    let placeholder = assets
+        .iter()
+        .find(|a| name(a) == "Placeholder Clip")
+        .unwrap();
+    assert_eq!(
+        value(placeholder, "kind"),
+        Some(&Value::Enum("placeholder".into()))
+    );
+    assert_eq!(value(placeholder, "width"), Some(&Value::Int(640)));
+    assert_eq!(value(placeholder, "height"), Some(&Value::Int(360)));
+    assert!(matches!(
+        value(placeholder, "frame_rate"),
+        Some(Value::FrameRate(r)) if (r.as_f64() - 30.0).abs() < 1e-6
+    ));
+    assert!(matches!(
+        value(placeholder, "duration"),
+        Some(Value::Time(t)) if (t.as_seconds() - 10.0).abs() < 1e-6
+    ));
+    let missing = assets.iter().find(|a| name(a) == "src.png").unwrap();
+    assert_eq!(value(missing, "kind"), Some(&Value::Enum("footage".into())));
+    assert_eq!(value(missing, "width"), Some(&Value::Int(320)));
+    assert_eq!(value(missing, "height"), Some(&Value::Int(180)));
+    assert!(
+        value(missing, "file:original")
+            .and_then(Value::as_str)
+            .unwrap()
+            .ends_with("/src.png")
+    );
+}

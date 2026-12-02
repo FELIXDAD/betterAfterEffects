@@ -188,6 +188,8 @@ pub struct MediaLibrary {
     created: Instant,
     /// When idle decoders were last closed ([`Self::now`]).
     swept: AtomicU64,
+    /// Files that failed to open, with why ([`Self::open_error`]).
+    failed: Mutex<HashMap<PathBuf, String>>,
 }
 
 impl std::fmt::Debug for MediaLibrary {
@@ -215,7 +217,21 @@ impl MediaLibrary {
             extract_lock: Mutex::new(()),
             created: Instant::now(),
             swept: AtomicU64::new(0),
+            failed: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Why `path` could not be opened or a frame of it decoded the last time
+    /// it was tried (a codec the system lacks, a damaged file); `None` once
+    /// it opens, or after [`Self::invalidate`].
+    pub fn open_error(&self, path: &Path) -> Option<String> {
+        self.failed.lock().get(path).cloned()
+    }
+
+    fn failed(&self, path: &Path, error: &MediaError) {
+        self.failed
+            .lock()
+            .insert(path.to_owned(), error.to_string());
     }
 
     /// Extracts embedded media under `dir` (e.g. the project's `cache/`
@@ -289,7 +305,19 @@ impl MediaLibrary {
             }
         }
         // Open outside the lock: probing a movie can take milliseconds.
-        let source = self.formats.open(path, options)?;
+        let source = match self.formats.open(path, options) {
+            Ok(source) => source,
+            Err(error) => {
+                self.failed(path, &error);
+                return Err(error);
+            }
+        };
+        {
+            let mut failed = self.failed.lock();
+            if !failed.is_empty() {
+                failed.remove(path);
+            }
+        }
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         source_id_for(path).hash(&mut hasher);
         options.hash(&mut hasher);
@@ -441,7 +469,7 @@ impl MediaLibrary {
         let (session, _) = self
             .session(&file, path, options, index, Pick::Open)?
             .expect("opens a decoder");
-        decode(&session, &self.cache, key, &request, gpu)
+        decode(&session, &self.cache, key, &request, gpu).inspect_err(|e| self.failed(path, e))
     }
 
     /// [`Self::frame_at`] for playback: when the frames are asked for in
@@ -474,7 +502,8 @@ impl MediaLibrary {
         };
         let frame = match cached {
             Some(frame) => frame,
-            None => decode(&session, &self.cache, key, &request, gpu)?,
+            None => decode(&session, &self.cache, key, &request, gpu)
+                .inspect_err(|e| self.failed(path, e))?,
         };
         // Forward playback, also when it skips frames to keep up with the
         // clock (the decoder reads on through those).
@@ -592,6 +621,7 @@ impl MediaLibrary {
     /// their cached frames. The next request reopens them with new content
     /// hashes.
     pub fn invalidate(&self, path: &Path) {
+        self.failed.lock().remove(path);
         self.generation
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let removed: Vec<Slot> = {

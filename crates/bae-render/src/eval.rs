@@ -466,7 +466,7 @@ impl<'a> MockPass<'a> {
                 width: w,
                 height: h,
             }),
-            "footage" | "sequence" => {
+            "footage" | "sequence" | "placeholder" => {
                 let file = match self.assets.file(&src) {
                     Ok(file) => file,
                     Err(message) => {
@@ -475,6 +475,7 @@ impl<'a> MockPass<'a> {
                     }
                 };
                 Ok(LayerContent::Footage(FootageRef {
+                    name: crate::input::item_name(&src),
                     asset: source,
                     file_revision: bae_model::asset::file_revision(&src),
                     psd_layer: bae_model::psd::LayerImage::from_asset(&src),

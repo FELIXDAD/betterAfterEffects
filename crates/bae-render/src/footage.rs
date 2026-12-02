@@ -83,6 +83,8 @@ mod imp {
         request: FrameRequest,
         size: [u32; 2],
         rate: Option<FrameRate>,
+        /// Drawn for frames the decoder cannot read (AE's colour bars).
+        bars: std::sync::OnceLock<crate::bars::ColorBars>,
     }
 
     impl std::fmt::Debug for FootageSource {
@@ -133,6 +135,7 @@ mod imp {
                 path: path.to_path_buf(),
                 open,
                 request: FrameRequest::new(0),
+                bars: std::sync::OnceLock::new(),
             })
         }
     }
@@ -164,22 +167,29 @@ mod imp {
 
         fn render(
             &self,
-            _ctx: &mut EncodeContext<'_>,
+            ctx: &mut EncodeContext<'_>,
             request: &SourceRequest,
         ) -> Result<GpuImage, RenderError> {
-            let frame = self
-                .library
-                .frame_at_ahead(
-                    &self.path,
-                    &self.open,
-                    &self.request,
-                    request.time,
-                    &self.gpu,
-                )
-                .map_err(|e| RenderError::Footage {
-                    path: self.path.clone(),
-                    message: e.to_string(),
-                })?;
+            let frame = match self.library.frame_at_ahead(
+                &self.path,
+                &self.open,
+                &self.request,
+                request.time,
+                &self.gpu,
+            ) {
+                Ok(frame) => frame,
+                // Not a failed frame: colour bars (the library remembers why,
+                // and the Project panel shows the item as unreadable).
+                Err(error) => {
+                    if self.bars.get().is_none() {
+                        tracing::warn!("{}: {error}; colour bars are drawn", self.path.display());
+                    }
+                    return self
+                        .bars
+                        .get_or_init(|| crate::bars::ColorBars::new(self.size, None))
+                        .render(ctx, request);
+                }
+            };
             let alpha = match frame.alpha {
                 AlphaMode::Straight => ImageAlpha::Straight,
                 AlphaMode::Ignore => ImageAlpha::Opaque,

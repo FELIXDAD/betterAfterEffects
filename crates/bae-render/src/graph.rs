@@ -3426,7 +3426,15 @@ impl Builder<'_, '_> {
                     }
                 })
             }
-            LayerContent::Footage(footage) => match self.sources.footage(footage)?.map(|source| {
+            LayerContent::Footage(footage) => match match self.sources.footage(footage) {
+                // The bars' name waits for the fonts: drawn again when ready.
+                Err(error) if error.is_warming_up() => {
+                    self.incomplete = true;
+                    return Ok(None);
+                }
+                result => result?,
+            }
+            .map(|source| {
                 // A proxy is drawn at the item's size.
                 match footage.size.filter(|_| footage.proxy_of.is_some()) {
                     Some(size) => std::sync::Arc::new(crate::source::ScaledSource {

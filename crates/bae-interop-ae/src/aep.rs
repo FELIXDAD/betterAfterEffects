@@ -315,6 +315,8 @@ struct Item<'a> {
 #[derive(Debug, Clone)]
 struct Footage {
     solid: Option<[f64; 4]>,
+    /// AE File ▸ Import ▸ Placeholder: no file, drawn as colour bars.
+    placeholder: bool,
     width: u32,
     height: u32,
     file: Option<String>,
@@ -336,6 +338,7 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
         let (a, r, g, b) = (o.f32(10)?, o.f32(14)?, o.f32(18)?, o.f32(22)?);
         return Some(Footage {
             solid: Some([f64::from(r), f64::from(g), f64::from(b), f64::from(a)]),
+            placeholder: false,
             width,
             height,
             file: None,
@@ -356,6 +359,8 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
         .filter(|f| *f > 0.0 && duration.is_some());
     Some(Footage {
         solid: None,
+        // No source tag and no file: a placeholder (its name is in `opti`).
+        placeholder: kind.iter().all(|b| *b == 0) && file.is_none(),
         width,
         height,
         file,
@@ -364,16 +369,20 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
     })
 }
 
-/// The name AE shows for an unnamed footage item: the solid's name, or the
-/// file name.
+/// The name AE shows for an unnamed footage item: the solid's or the
+/// placeholder's name, or the file name.
 fn footage_name(item: &Chunk<'_>, f: &Footage) -> String {
-    if f.solid.is_some()
-        && let Some(o) = item
-            .list_child(b"Pin ")
-            .and_then(|p| p.child(b"opti"))
-            .map(|c| Fields(c.data))
-    {
-        return o.cstr(26, 256);
+    let opti = item
+        .list_child(b"Pin ")
+        .and_then(|p| p.child(b"opti"))
+        .map(|c| Fields(c.data));
+    if let Some(o) = opti {
+        if f.solid.is_some() {
+            return o.cstr(26, 256);
+        }
+        if f.placeholder {
+            return o.cstr(10, 256);
+        }
     }
     f.file
         .as_deref()
@@ -583,7 +592,12 @@ impl<'a> Reader<'a> {
                         set(&mut t.spec, "kind", Value::Enum("solid".into()));
                         set(&mut t.spec, "solid_color", Value::Color(c));
                     } else {
-                        set(&mut t.spec, "kind", Value::Enum("footage".into()));
+                        let kind = if f.placeholder {
+                            "placeholder"
+                        } else {
+                            "footage"
+                        };
+                        set(&mut t.spec, "kind", Value::Enum(kind.into()));
                         if let Some(file) = &f.file {
                             set(&mut t.spec, "file:original", Value::String(file.clone()));
                         }

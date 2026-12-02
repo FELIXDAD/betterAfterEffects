@@ -211,6 +211,7 @@ impl AnimEvaluator {
             .as_ref()
             .and_then(|v| v.value("kind").and_then(|k| k.as_str().map(str::to_owned)));
         FootageRef {
+            name: crate::input::item_name_of(stage, item),
             file_revision: view.as_ref().map_or(0, bae_model::asset::file_revision),
             psd_layer: None,
             file,
@@ -885,7 +886,7 @@ impl AnimEvaluator {
                     width: info.width,
                     height: info.height,
                 },
-                "footage" | "sequence"
+                "footage" | "sequence" | "placeholder"
                     if let Some((proxy, file)) = self.proxy_for(stage, asset, false) =>
                 {
                     LayerContent::Footage(Self::proxy_footage(
@@ -897,8 +898,11 @@ impl AnimEvaluator {
                         *time,
                     ))
                 }
-                "footage" | "sequence" => LayerContent::Footage(FootageRef {
+                // A placeholder (AE File ▸ Import ▸ Placeholder) has no file:
+                // AE's colour bars.
+                "footage" | "sequence" | "placeholder" => LayerContent::Footage(FootageRef {
                     asset: asset.clone(),
+                    name: crate::input::item_name_of(stage, asset),
                     file_revision: stage
                         .prim(asset)
                         .map_or(0, |v| bae_model::asset::file_revision(&v)),

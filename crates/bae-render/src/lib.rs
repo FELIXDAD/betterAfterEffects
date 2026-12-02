@@ -34,6 +34,7 @@
 
 pub mod anim;
 mod assets;
+pub mod bars;
 pub mod blend;
 pub mod cache;
 pub mod camera;
@@ -70,6 +71,9 @@ pub mod three_d;
 
 pub use anim::{AnimEvaluator, ProxyUse};
 pub use assets::AssetFiles;
+pub use bars::{
+    ColorBars, Label, LabelMetrics, PLACEHOLDER_PROVIDER, PLACEHOLDER_SIZE, PlaceholderRef,
+};
 pub use blend::{BlendMode, MaskMode, TrackMatteMode};
 pub use cache::{CacheStats, FrameCache, FrameKey};
 pub use camera::Camera;

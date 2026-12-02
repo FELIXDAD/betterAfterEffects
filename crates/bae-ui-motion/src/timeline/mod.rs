@@ -258,6 +258,9 @@ impl MarqueeMode {
 #[derive(Default)]
 pub struct TimelinePanel {
     eval: EvalCache,
+    /// Footage whose file is missing or cannot be read (AE's colour-bars
+    /// icon before the layer's name).
+    footage_status: crate::footage_status::FootageStatus,
     pub(crate) expanded: HashSet<String>,
     /// Layers Shift+` twirled closed with their revealed properties kept:
     /// the reveal they keep (a new P, S … shows the layer again).

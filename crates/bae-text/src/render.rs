@@ -608,6 +608,101 @@ impl TextProvider {
     }
 }
 
+/// AE's colour bars for footage it cannot show, with the item's name
+/// ([`bae_render::PLACEHOLDER_PROVIDER`]).
+pub struct PlaceholderProvider {
+    fonts: SharedFonts,
+}
+
+impl PlaceholderProvider {
+    /// The provider with the system fonts (shared with [`TextProvider::shared`]).
+    pub fn shared() -> Arc<Self> {
+        Arc::new(Self {
+            fonts: crate::fonts::system_fonts(),
+        })
+    }
+
+    /// A provider using `fonts`.
+    pub fn with_fonts(fonts: FontSystem) -> Self {
+        Self {
+            fonts: Arc::new(Mutex::new(Some(fonts))),
+        }
+    }
+}
+
+/// AE writes the name in its interface font.
+const LABEL_FONT: &str = if cfg!(target_os = "windows") {
+    "Tahoma"
+} else {
+    "Lucida Grande"
+};
+
+/// The black box with `name` in white for bars `height` pixels tall.
+pub fn placeholder_label(fonts: &mut FontSystem, name: &str, height: u32) -> bae_render::Label {
+    let m = bae_render::LabelMetrics::new(height);
+    let doc = TextDocument::new(name, LABEL_FONT, f64::from(m.font_size));
+    let layout = layout_text(fonts, &doc);
+    let advance = layout.lines.first().map_or(0.0, |l| l.x + l.width);
+    let margin = f64::from(m.margin);
+    let width = (advance + 2.0 * margin)
+        .ceil()
+        .clamp(1.0, f64::from(u16::MAX)) as u16;
+    let box_height = m.height.min(u32::from(u16::MAX)) as u16;
+    let mut ctx = vello_cpu::RenderContext::new(width, box_height);
+    draw_cpu(
+        &mut ctx,
+        &layout,
+        Affine::translate((margin, f64::from(m.baseline))),
+    );
+    ctx.flush();
+    let mut pixmap = vello_cpu::Pixmap::new(width, box_height);
+    ctx.render(&mut pixmap, &mut vello_cpu::Resources::new());
+    bae_render::Label {
+        size: [u32::from(width), u32::from(box_height)],
+        coverage: pixmap
+            .data_as_u8_slice()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| pixel[3])
+            .collect(),
+    }
+}
+
+impl SourceProvider for PlaceholderProvider {
+    fn id(&self) -> &str {
+        bae_render::PLACEHOLDER_PROVIDER
+    }
+
+    fn source(&self, content: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
+        let placeholder = content
+            .data
+            .downcast_ref::<bae_render::PlaceholderRef>()
+            .ok_or_else(|| {
+                RenderError::Other(format!(
+                    "{}: `{}` content must be a PlaceholderRef",
+                    content.prim, content.provider
+                ))
+            })?;
+        // On an interactive thread it never waits for the warm-up still
+        // scanning the fonts (the bars are drawn again with the name later).
+        let mut fonts = if bae_render::is_interactive_thread() && bae_gpu::warm_up::is_running() {
+            match self.fonts.try_lock() {
+                Some(fonts) if fonts.is_some() => fonts,
+                _ => return Err(bae_render::warming_up("text layout")),
+            }
+        } else {
+            self.fonts.lock()
+        };
+        let fonts = fonts.get_or_insert_with(FontSystem::new);
+        let label = placeholder_label(fonts, &placeholder.name, placeholder.size[1]);
+        Ok(Arc::new(bae_render::ColorBars::new(
+            placeholder.size,
+            Some(label),
+        )))
+    }
+}
+
 impl SourceProvider for TextProvider {
     fn id(&self) -> &str {
         crate::TEXT_PROVIDER
@@ -812,5 +907,40 @@ mod outline_tests {
             hi - lo > 20.0 && hi - lo < 40.0,
             "an O 40 px high: {lo} … {hi}"
         );
+    }
+}
+
+#[cfg(test)]
+mod placeholder_tests {
+    use super::*;
+
+    /// AE writes the item's name in white on a black box at the top left of
+    /// its colour bars: 50 pixels tall on 360-pixel bars, 36-pixel type with
+    /// its baseline 41.5 pixels down (AE 26: "Placeholder Clip" inks x 7 to
+    /// 282 and y 14 to 48 in a 288-pixel box).
+    #[test]
+    fn the_name_is_written_in_the_box() {
+        let mut fonts = crate::FontSystem::new();
+        let label = placeholder_label(&mut fonts, "Placeholder Clip", 360);
+        assert_eq!(label.size[1], 50);
+        let [w, h] = label.size;
+        let ink: Vec<(u32, u32)> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| label.coverage[(y * w + x) as usize] > 128)
+            .collect();
+        if ink.is_empty() {
+            return; // no font here
+        }
+        // The text spans the box, a margin on each side.
+        let left = ink.iter().map(|p| p.0).min().unwrap();
+        let right = ink.iter().map(|p| p.0).max().unwrap();
+        assert!((3..=10).contains(&left), "left {left}");
+        assert!(w - right <= 10 && right > w / 2, "right {right} of {w}");
+        // Capitals and ascenders rise about 28 pixels above the baseline.
+        let top = ink.iter().map(|p| p.1).min().unwrap();
+        assert!((10..=18).contains(&top), "top {top}");
+        // Bars without a provider have no name; with it, the box is black.
+        let bars = bae_render::bars::color_bars([640, 360], Some(&label));
+        assert_eq!(bars[(45 * 640 + (w - 1)) as usize], [0, 0, 0, 255]);
     }
 }

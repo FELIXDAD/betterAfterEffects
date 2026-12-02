@@ -9,6 +9,7 @@ use bae_gpu::transfer::ImageData;
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::{PrimPath, StageEvent, Time};
 
+use crate::bars::{ColorBars, PLACEHOLDER_PROVIDER, PLACEHOLDER_SIZE, PlaceholderRef};
 use crate::cache::{FrameCache, FrameKey};
 use crate::effect::EffectLibrary;
 use crate::error::RenderError;
@@ -255,6 +256,8 @@ pub struct Renderer {
     mask_buffers: MaskBuffers,
     frames: FrameCache<GpuImage>,
     footage: FootageCache,
+    /// AE's colour bars for footage that is missing or cannot be read.
+    placeholders: Placeholders,
     providers: SourceProviders,
     effects: EffectLibrary,
     /// Measure per-layer render times ([`RenderedFrame::layer_times`]).
@@ -280,10 +283,55 @@ impl std::fmt::Debug for Renderer {
     }
 }
 
+/// Colour bars by item, with or without the name.
+type Placeholders = rustc_hash::FxHashMap<PlaceholderRef, Arc<dyn LayerSource>>;
+
 struct Resolver<'a> {
     footage: &'a mut FootageCache,
+    placeholders: &'a mut Placeholders,
     providers: &'a SourceProviders,
     warnings: Vec<String>,
+}
+
+impl Resolver<'_> {
+    /// AE's colour bars for `footage`, at the item's size with its name.
+    fn placeholder(&mut self, footage: &FootageRef) -> Result<Arc<dyn LayerSource>, RenderError> {
+        let placeholder = PlaceholderRef {
+            name: footage.name.clone(),
+            size: footage.size.unwrap_or(PLACEHOLDER_SIZE),
+        };
+        if let Some(source) = self.placeholders.get(&placeholder) {
+            return Ok(source.clone());
+        }
+        let source = match self.providers.get(PLACEHOLDER_PROVIDER) {
+            None => ColorBars::unlabeled(&placeholder),
+            Some(provider) => {
+                let content = CustomContent {
+                    provider: PLACEHOLDER_PROVIDER.into(),
+                    prim: footage.asset.clone(),
+                    size: Some(placeholder.size),
+                    hash: {
+                        use std::hash::{Hash, Hasher};
+                        let mut hasher = rustc_hash::FxHasher::default();
+                        placeholder.hash(&mut hasher);
+                        hasher.finish()
+                    },
+                    data: Arc::new(placeholder.clone()),
+                };
+                match provider.source(&content) {
+                    Ok(source) => source,
+                    // The fonts are still loading: drawn with the name later.
+                    Err(error) if error.is_warming_up() => return Err(error),
+                    Err(error) => {
+                        self.warnings.push(format!("{}: {error}", footage.asset));
+                        ColorBars::unlabeled(&placeholder)
+                    }
+                }
+            }
+        };
+        self.placeholders.insert(placeholder, source.clone());
+        Ok(source)
+    }
 }
 
 impl SourceResolver for Resolver<'_> {
@@ -292,7 +340,11 @@ impl SourceResolver for Resolver<'_> {
         footage: &FootageRef,
     ) -> Result<Option<Arc<dyn LayerSource>>, RenderError> {
         let Some(file) = &footage.file else {
-            return Ok(None);
+            self.warnings.push(format!(
+                "{}: the file of {} is missing; colour bars are drawn",
+                footage.asset, footage.name
+            ));
+            return self.placeholder(footage).map(Some);
         };
         match self.footage.get(
             file,
@@ -303,9 +355,13 @@ impl SourceResolver for Resolver<'_> {
             footage.psd_layer,
         ) {
             Ok(source) => Ok(Some(source)),
+            // Not silently transparent (a codec the system lacks): AE's bars.
             Err(message) => {
-                self.warnings.push(message);
-                Ok(None)
+                self.warnings.push(format!(
+                    "{message}; colour bars are drawn for {}",
+                    footage.name
+                ));
+                self.placeholder(footage).map(Some)
             }
         }
     }
@@ -343,6 +399,7 @@ impl Renderer {
             mask_buffers: MaskBuffers::default(),
             frames: FrameCache::new(config.frame_cache_bytes),
             footage: FootageCache::new(gpu.clone()),
+            placeholders: Placeholders::default(),
             providers: SourceProviders::new(),
             effects: EffectLibrary::new(),
             layer_times: false,
@@ -407,6 +464,8 @@ impl Renderer {
 
     /// Layer source providers (05's vectors and text, plugin generators).
     pub fn providers_mut(&mut self) -> &mut SourceProviders {
+        // Colour bars drawn without a name provider get one.
+        self.placeholders.clear();
         &mut self.providers
     }
 
@@ -549,6 +608,7 @@ impl Renderer {
         let started = Instant::now();
         let mut resolver = Resolver {
             footage: &mut self.footage,
+            placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
         };
@@ -759,6 +819,7 @@ impl Renderer {
                 Some(at) => {
                     let mut resolver = Resolver {
                         footage: &mut self.footage,
+                        placeholders: &mut self.placeholders,
                         providers: &self.providers,
                         warnings: Vec::new(),
                     };

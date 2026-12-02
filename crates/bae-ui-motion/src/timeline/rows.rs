@@ -249,7 +249,19 @@ impl TimelinePanel {
                 // AE 26: the layer's type before its name (T, a star, the
                 // solid's color …).
                 let icon_c = pos2(l + cols.x(Column::Name) + 9.0, cy);
-                paint_layer_type(ui.painter(), stage, layer, icon_c);
+                let missing = stage
+                    .prim(layer)
+                    .and_then(|p| {
+                        p.value("source")
+                            .and_then(bae_model::Value::as_prim_ref)
+                            .cloned()
+                    })
+                    .is_some_and(|source| {
+                        self.footage_status
+                            .items(stage, cx.resources, ui.ctx())
+                            .contains_key(&source)
+                    });
+                paint_layer_type(ui.painter(), stage, layer, icon_c, missing);
                 // Double-click opens a precomp or renames an ordinary layer.
                 let name_rect = Rect::from_min_max(
                     pos2(l + cols.x(Column::Name) + 19.0, rect.top()),
@@ -1546,12 +1558,14 @@ pub(super) fn parent_params(
 
 /// The layer's type as AE 26 shows it before the name: T for text, a star for
 /// shapes, the color of a solid (a white one for adjustment layers), a hollow
-/// square for nulls, the comp or footage icon.
+/// square for nulls, the comp or footage icon (colour bars for footage whose
+/// file is `missing` or cannot be read).
 fn paint_layer_type(
     painter: &egui::Painter,
     stage: &bae_model::Stage,
     layer: &PrimPath,
     c: egui::Pos2,
+    missing: bool,
 ) {
     let kind = query::layer_kind(stage, layer).unwrap_or_default();
     let square = Rect::from_center_size(c, egui::vec2(12.0, 12.0));
@@ -1591,6 +1605,7 @@ fn paint_layer_type(
             painter.rect_filled(square.shrink(1.0), 0.0, fill);
         }
         "pre_comp" => icons::paint(painter, square.expand(2.0), Icon::Composition, color::ICON),
+        "footage" if missing => crate::footage_status::paint_icon(painter, square.expand(1.0)),
         "footage" | "audio" => {
             icons::paint(painter, square.expand(2.0), Icon::Footage, color::ICON)
         }

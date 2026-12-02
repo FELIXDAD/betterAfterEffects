@@ -484,6 +484,7 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
         p("/comps/main/layers/img"),
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/img"),
+            name: "img".into(),
             psd_layer: None,
             file_revision: 0,
             file: Some(path),
@@ -526,6 +527,7 @@ fn photoshop_masks_reach_the_frame_cache_and_gpu() {
     let footage = |id, mask| {
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/art"),
+            name: "art".into(),
             file: Some(path.clone()),
             size: Some([3, 2]),
             source_time: Time::ZERO,
@@ -611,6 +613,7 @@ fn frame_mix_blends_neighbouring_sequence_frames() {
     let footage = |blend| {
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/seq"),
+            name: "seq".into(),
             psd_layer: None,
             file_revision: 0,
             file: Some(dir.path().join("seq_0000.png")),
@@ -870,6 +873,7 @@ fn bicubic_sampling_matches_ae() {
             p("/comps/main/layers/img"),
             LayerContent::Footage(bae_render::FootageRef {
                 asset: p("/assets/img"),
+                name: "img".into(),
                 psd_layer: None,
                 file_revision: 0,
                 file: Some(path.clone()),
@@ -911,5 +915,57 @@ fn bicubic_sampling_matches_ae() {
                 "bicubic={bicubic}: {got:?} vs AE {ae:?}"
             );
         }
+    }
+}
+
+/// AE draws colour bars at the item's size for footage whose file is
+/// missing; BAE draws them too for a file it cannot read (#869), never
+/// nothing, and says why.
+#[test]
+fn missing_and_unreadable_footage_draws_colour_bars() {
+    let Some(gpu) = gpu() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let unreadable = dir.path().join("clip.mov");
+    std::fs::write(&unreadable, b"not a movie").unwrap();
+    let size = [70, 36];
+    let bars = bae_render::bars::color_bars(size, None);
+    for file in [None, Some(unreadable)] {
+        let mut r = Renderer::new(gpu.clone());
+        let mut comp = RenderComp::new(p("/comps/main"), 80, 40);
+        comp.layers.push(RenderLayer::new(
+            p("/comps/main/layers/clip"),
+            LayerContent::Footage(bae_render::FootageRef {
+                asset: p("/assets/clip"),
+                name: "clip.mov".into(),
+                psd_layer: None,
+                file_revision: 0,
+                file: file.clone(),
+                size: Some(size),
+                alphabetical: false,
+                source_time: Time::ZERO,
+                sequence: None,
+                blend: None,
+                proxy_of: None,
+            }),
+        ));
+        let frame = r.render_frame(&comp, &RenderRequest::full()).unwrap();
+        assert!(
+            frame.warnings.iter().any(|w| w.contains("colour bars")),
+            "{file:?}: {:?}",
+            frame.warnings
+        );
+        let img = render(&mut r, &comp, &RenderRequest::full(), OutputAlpha::Straight);
+        for (x, y) in [(3, 3), (15, 10), (69, 20), (5, 26), (30, 30), (66, 33)] {
+            let [r, g, b, a] = bars[(y * size[0] + x) as usize];
+            assert!(
+                close(img.px(x, y), [r, g, b, a], 1),
+                "{file:?} at {x},{y}: {:?} not {:?}",
+                img.px(x, y),
+                [r, g, b, a]
+            );
+        }
+        // The item's size, not the comp's.
+        assert_eq!(img.px(75, 10)[3], 0);
+        assert_eq!(img.px(10, 38)[3], 0);
     }
 }

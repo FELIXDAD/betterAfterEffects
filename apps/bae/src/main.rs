@@ -156,6 +156,13 @@ fn assemble_modules(mut builder: AppBuilder) -> AppBuilder {
     {
         tracing::warn!("text layer source not registered: {error}");
     }
+    // AE's colour bars, with the item's name, for footage that cannot be shown.
+    if let Err(error) = builder.register_arc::<dyn bae_render::SourceProvider>(
+        bae_render::PLACEHOLDER_PROVIDER,
+        bae_text::render::PlaceholderProvider::shared(),
+    ) {
+        tracing::warn!("missing footage source not registered: {error}");
+    }
     // First-use work done in the background at startup (shell `warm_up`).
     for (id, task) in [
         (

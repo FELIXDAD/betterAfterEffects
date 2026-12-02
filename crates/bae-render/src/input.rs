@@ -376,6 +376,7 @@ impl RenderLayer {
         };
         let footage = FootageRef {
             asset: mask.path.clone(),
+            name: mask.path.name().to_owned(),
             file: assets.file(&view).ok().flatten(),
             size: Some(size),
             source_time: Time::ZERO,
@@ -673,7 +674,7 @@ pub enum LayerContent {
 pub struct ModelRef {
     /// The `Asset` prim.
     pub asset: PrimPath,
-    /// The resolved file (`None` when missing; renders nothing and warns).
+    /// The resolved file (`None` when missing: colour bars are drawn).
     pub file: Option<PathBuf>,
 }
 
@@ -740,11 +741,29 @@ impl LayerContent {
     }
 }
 
+/// An item's name: its `name` attribute, else its prim name.
+pub fn item_name(view: &bae_model::PrimView<'_>) -> String {
+    match view.value("name") {
+        Some(bae_model::Value::String(s)) if !s.is_empty() => s.clone(),
+        _ => view.name().to_owned(),
+    }
+}
+
+/// The name of the item at `path` (its prim name when it does not exist).
+pub fn item_name_of(stage: &bae_model::Stage, path: &PrimPath) -> String {
+    stage
+        .prim(path)
+        .map_or_else(|| path.name().to_owned(), |v| item_name(&v))
+}
+
 /// A footage frame (image file, image sequence or video frame).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FootageRef {
     /// The `Asset` prim.
     pub asset: PrimPath,
+    /// The item's name (AE writes it on the colour bars drawn when the file
+    /// is missing or cannot be read).
+    pub name: String,
     /// The resolved file (`None` when missing; renders nothing and warns).
     pub file: Option<PathBuf>,
     /// Pixel size if the evaluator knows it (from asset metadata); otherwise the
@@ -989,6 +1008,7 @@ mod tests {
             p("/comps/main/layers/img"),
             LayerContent::Footage(FootageRef {
                 asset: p("/assets/img"),
+                name: "img".into(),
                 file: None,
                 size: None,
                 source_time: Time::ZERO,

@@ -137,6 +137,9 @@ pub struct ProjectPanel {
     /// frame, and walking every item (a heavy project has hundreds) took a
     /// tenth of the UI thread while scrubbing.
     rows_cache: std::cell::RefCell<Option<RowsCache>>,
+    /// Footage whose file is missing or cannot be read (AE's colour-bars
+    /// icon and italic name).
+    footage_status: crate::footage_status::FootageStatus,
 }
 
 struct RowsCache {
@@ -276,6 +279,35 @@ pub(crate) fn item_kind(stage: &Stage, path: &PrimPath) -> Option<ItemKind> {
     } else {
         None
     }
+}
+
+/// An item's name in its row, clipped with an ellipsis; italic for footage
+/// that cannot be shown (AE).
+fn name_text(
+    p: &egui::Painter,
+    pos: egui::Pos2,
+    name: &str,
+    color: egui::Color32,
+    max_w: f32,
+    italic: bool,
+) {
+    if !italic {
+        widgets::clipped_text(p, pos, name, theme::body(), color, max_w);
+        return;
+    }
+    let mut job = egui::text::LayoutJob::single_section(
+        name.to_owned(),
+        egui::TextFormat {
+            italics: true,
+            ..egui::TextFormat::simple(theme::body(), color)
+        },
+    );
+    job.wrap.max_width = max_w;
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('…');
+    let galley = p.layout_job(job);
+    p.galley(pos - vec2(0.0, galley.size().y / 2.0), galley, color);
 }
 
 /// AE 26: 18 pt rows, each above a 1 pt line.
@@ -426,12 +458,21 @@ impl ProjectPanel {
                 Some(ItemKind::Folder) => Icon::Folder,
                 _ => Icon::Footage,
             };
-            icons::paint(
-                p,
-                Rect::from_center_size(thumb.center(), vec2(20.0, 20.0)),
-                icon,
-                color::ICON_DIM,
-            );
+            // AE: a missing item's thumbnail is its colour bars.
+            if self
+                .footage_status
+                .items(stage, cx.resources, ui.ctx())
+                .contains_key(path)
+            {
+                crate::footage_status::paint_icon(p, thumb.shrink(1.0));
+            } else {
+                icons::paint(
+                    p,
+                    Rect::from_center_size(thumb.center(), vec2(20.0, 20.0)),
+                    icon,
+                    color::ICON_DIM,
+                );
+            }
             thumb.right() + 5.0
         };
         let mut y = rect.top() + 7.5;
@@ -738,6 +779,7 @@ impl Panel for ProjectPanel {
                 .is_some_and(|f| proxy_files.resolve(&f).is_missing())
         };
         let rows = self.rows(stage, base, effects.as_ref());
+        let unavailable = self.footage_status.items(stage, cx.resources, ui.ctx());
         let footer_h = 25.0;
         // The 20 pt header (with its lines) above the list, the column
         // scroll bar and the footer below it.
@@ -896,7 +938,14 @@ impl Panel for ProjectPanel {
                     };
                     let p = ui.painter();
                     let icon_rect = Rect::from_center_size(pos2(x + 9.5, rect.center().y), vec2(15.0, 15.0));
-                    icons::paint(p, icon_rect, icon, color::ICON);
+                    // AE: footage that cannot be shown has the colour-bars
+                    // icon and an italic name.
+                    let unavailable = unavailable.get(&row.path);
+                    if unavailable.is_some() {
+                        crate::footage_status::paint_icon(p, icon_rect);
+                    } else {
+                        icons::paint(p, icon_rect, icon, color::ICON);
+                    }
                     x += 21.0;
                     // The outline a drag carries (AE): the icon and the name column.
                     let name_rect = Rect::from_min_max(
@@ -925,9 +974,14 @@ impl Panel for ProjectPanel {
                     } else if selected {
                         let field = Rect::from_min_max(pos2(x - 2.0, rect.top()), pos2(rect.left() + name_right - 2.0, rect.bottom() - 1.0));
                         p.rect_filled(field, 0.0, color::TEXT);
-                        widgets::clipped_text(p, pos2(x, rect.center().y), &name, theme::body(), color::PANEL_DARK_TEXT, rect.left() + name_right - x - 4.0);
+                        name_text(p, pos2(x, rect.center().y), &name, color::PANEL_DARK_TEXT, rect.left() + name_right - x - 4.0, unavailable.is_some());
                     } else {
-                        widgets::clipped_text(p, pos2(x, rect.center().y), &name, theme::body(), color::TEXT, rect.left() + name_right - x - 4.0);
+                        name_text(p, pos2(x, rect.center().y), &name, color::TEXT, rect.left() + name_right - x - 4.0, unavailable.is_some());
+                    }
+                    if let Some(why) = unavailable
+                        && resp.hovered()
+                    {
+                        resp.clone().on_hover_text(why.describe());
                     }
                     for &(col, x) in &cells {
                         if col.title == "Name" || col.title == "Label" { continue; }
@@ -1362,6 +1416,14 @@ pub(crate) fn type_name(stage: &Stage, path: &PrimPath, kind: ItemKind) -> &'sta
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    (
+        "The file is missing. Colour bars are shown instead.",
+        "文件缺失，显示为彩条。",
+    ),
+    (
+        "BAE cannot read this file. Colour bars are shown instead.",
+        "BAE 无法读取此文件，显示为彩条。",
+    ),
     // Footer: the project color depth button opens Project Settings.
     // Project panel
     ("Name", "名称"),
