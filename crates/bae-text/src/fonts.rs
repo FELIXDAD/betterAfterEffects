@@ -103,6 +103,41 @@ pub fn postscript_name(data: &[u8], index: u32) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// Whether a name-table language (BCP 47, as skrifa reports it) is Chinese:
+/// 2 for Simplified (`zh-Hans`, `zh-CN`, `zh-SG`), 1 for other Chinese.
+fn chinese_rank(language: &str) -> u8 {
+    let lower = language.to_ascii_lowercase();
+    if !(lower == "zh" || lower.starts_with("zh-")) {
+        0
+    } else if matches!(lower.as_str(), "zh-hans" | "zh-cn" | "zh-sg")
+        || lower.starts_with("zh-hans-")
+    {
+        2
+    } else {
+        1
+    }
+}
+
+/// The Chinese family name of face `index` in `data` (typographic family,
+/// name ID 16, else family, ID 1), Simplified Chinese first; `None` when the
+/// font has no Chinese name. The Character panel shows it unless Show Font
+/// Names in English is on (AE).
+pub fn chinese_family_name(data: &[u8], index: u32) -> Option<String> {
+    let font = skrifa::FontRef::from_index(data, index).ok()?;
+    [StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME]
+        .into_iter()
+        .find_map(|id| {
+            font.localized_strings(id)
+                .filter_map(|s| {
+                    let rank = chinese_rank(s.language()?);
+                    let name: String = s.chars().collect();
+                    (rank > 0 && !name.trim().is_empty()).then_some((rank, name))
+                })
+                .max_by_key(|(rank, _)| *rank)
+                .map(|(_, name)| name)
+        })
+}
+
 /// `unitsPerEm` of face `index` in `data`.
 pub fn units_per_em(data: &[u8], index: u32) -> Option<u16> {
     let font = skrifa::FontRef::from_index(data, index).ok()?;
@@ -182,17 +217,28 @@ impl FontSystem {
         out
     }
 
-    /// Every family name, sorted, without duplicates (Character panel list).
+    /// Every family's name, sorted, without duplicates (Character panel
+    /// list): one per family, the English name, without its localized
+    /// aliases.
     pub fn families(&mut self) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .fcx
-            .collection
-            .family_names()
-            .map(str::to_owned)
+        let collection = &mut self.fcx.collection;
+        let ids: Vec<_> = collection.family_ids().collect();
+        let mut names: Vec<String> = ids
+            .into_iter()
+            .filter_map(|id| collection.family_name(id).map(str::to_owned))
             .collect();
         names.sort_by_key(|n| n.to_lowercase());
         names.dedup();
         names
+    }
+
+    /// The Chinese name of a family ([`chinese_family_name`] of its default
+    /// face; reads the font file).
+    pub fn chinese_family_name(&mut self, family: &str) -> Option<String> {
+        let info = self.fcx.collection.family_by_name(family)?;
+        let font = info.default_font()?;
+        let data = font.load(Some(&mut self.fcx.source_cache))?;
+        chinese_family_name(data.as_ref(), font.index())
     }
 
     /// The faces of one family with their PostScript names (reads the font files).
@@ -304,6 +350,31 @@ mod tests {
     fn squash_ignores_case_spaces_and_dashes() {
         assert_eq!(squash("PingFang SC"), "pingfangsc");
         assert_eq!(squash("Helvetica-Neue"), "helveticaneue");
+    }
+
+    #[test]
+    fn chinese_names_prefer_simplified() {
+        assert_eq!(chinese_rank("zh-Hans"), 2);
+        assert_eq!(chinese_rank("zh-CN"), 2);
+        assert_eq!(chinese_rank("zh-Hant"), 1);
+        assert_eq!(chinese_rank("zh-TW"), 1);
+        assert_eq!(chinese_rank("ja"), 0);
+        assert_eq!(chinese_rank("en-US"), 0);
+        assert_eq!(chinese_rank("zhx"), 0);
+        // A system Chinese font is listed once, under its English name, with
+        // its Simplified Chinese name read from the name table.
+        let mut fs = FontSystem::new();
+        let families = fs.families();
+        for (family, chinese) in [("Songti SC", "宋体-简"), ("Microsoft YaHei", "微软雅黑")]
+        {
+            if families.iter().any(|f| f == family) {
+                assert_eq!(fs.chinese_family_name(family).as_deref(), Some(chinese));
+                assert!(!families.iter().any(|f| f == chinese), "{chinese} listed");
+            }
+        }
+        if families.iter().any(|f| f == "Arial") {
+            assert_eq!(fs.chinese_family_name("Arial"), None);
+        }
     }
 
     #[test]

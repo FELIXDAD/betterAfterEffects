@@ -17,9 +17,12 @@ const MIN_PX: u32 = 8;
 const MAX_PX: u32 = 140;
 
 pub(crate) struct Family {
+    /// The English family name (what lookups and the font use).
     pub name: String,
     faces: OnceLock<Vec<FontFace>>,
     regular: OnceLock<String>,
+    /// The Chinese family name, if the font has one (read with the faces).
+    chinese: OnceLock<Option<String>>,
 }
 
 impl Family {
@@ -31,6 +34,26 @@ impl Family {
         self.regular
             .get()
             .map_or(self.name.as_str(), String::as_str)
+    }
+
+    /// The name the font menu and field show: the Chinese name in the
+    /// Chinese UI unless `english` (Show Font Names in English, AE), else the
+    /// English one.
+    pub fn shown(&self, english: bool) -> &str {
+        let chinese = self.chinese.get().and_then(Option::as_deref);
+        shown_name(&self.name, chinese, english, bae_ui::i18n::lang())
+    }
+}
+
+fn shown_name<'a>(
+    name: &'a str,
+    chinese: Option<&'a str>,
+    english: bool,
+    lang: bae_ui::i18n::Lang,
+) -> &'a str {
+    match chinese {
+        Some(chinese) if !english && lang == bae_ui::i18n::Lang::Zh => chinese,
+        _ => name,
     }
 }
 
@@ -59,6 +82,7 @@ impl Catalog {
                 name,
                 faces: OnceLock::new(),
                 regular: OnceLock::new(),
+                chinese: OnceLock::new(),
             })
             .collect();
         let by_family = families
@@ -99,14 +123,18 @@ impl Catalog {
     fn load_faces(&self, fonts: &Mutex<FontSystem>) {
         let mut by_face = HashMap::new();
         for (i, family) in self.families.iter().enumerate() {
-            let (faces, regular) = {
+            let (faces, regular, chinese) = {
                 let mut fonts = lock(fonts);
                 let regular = match fonts.resolve(&family.name) {
                     FontMatch::Found(face) => Some(face.postscript_name),
                     FontMatch::Missing => None,
                 };
-                (fonts.faces(&family.name), regular)
+                let chinese = fonts
+                    .chinese_family_name(&family.name)
+                    .filter(|c| *c != family.name);
+                (fonts.faces(&family.name), regular, chinese)
             };
+            let _ = family.chinese.set(chinese);
             if let Some(regular) = regular {
                 let _ = family.regular.set(regular);
             }
@@ -247,4 +275,19 @@ pub(super) fn row(
         ui.painter().image(texture, rect, uv, color);
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_ui::i18n::Lang;
+
+    #[test]
+    fn chinese_names_show_in_the_chinese_ui_unless_english_is_on() {
+        let zh = Some("宋体-简");
+        assert_eq!(shown_name("Songti SC", zh, false, Lang::Zh), "宋体-简");
+        assert_eq!(shown_name("Songti SC", zh, true, Lang::Zh), "Songti SC");
+        assert_eq!(shown_name("Songti SC", zh, false, Lang::En), "Songti SC");
+        assert_eq!(shown_name("Arial", None, false, Lang::Zh), "Arial");
+    }
 }

@@ -334,6 +334,13 @@ pub static HIDDEN: &[Pref] = &[
     // keeps its deep undo stack by default (bae_model::DEFAULT_UNDO_LIMIT).
     int("general.levels_of_undo", "Levels of Undo", 1000, 1, 100_000)
         .ae("General Section/Levels of Undo v2"),
+    // The Character panel menu's check mark (unchecked in #591's AE 26 zh_CN).
+    b(
+        crate::keys::SHOW_ENGLISH_FONT_NAMES,
+        "Show Font Names in English",
+        false,
+    )
+    .ae("Text and Fonts/Show English Font Names"),
 ];
 
 /// Label names in label order (index 0 is None).

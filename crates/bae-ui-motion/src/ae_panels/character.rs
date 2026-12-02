@@ -162,6 +162,9 @@ impl Panel for CharacterPanel {
         let catalog = font_menu::CATALOG.get();
         let active = catalog.and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
         let family = active.map_or(font.as_str(), |(f, _)| f.name.as_str());
+        let english =
+            crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);
+        let family_shown = active.map_or(font.as_str(), |(f, _)| f.shown(english));
         let face_style = active
             .and_then(|(_, face)| face)
             .map(style_name)
@@ -173,7 +176,7 @@ impl Panel for CharacterPanel {
         let top = ui.cursor().min;
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            let resp = combo(ui, family, 122.0, tr("Set the font family"));
+            let resp = combo(ui, family_shown, 122.0, tr("Set the font family"));
             bae_ui::a11y::value_source(&resp, bae_ui::a11y::VERBATIM_VALUE);
             egui::Popup::menu(&resp).id(id.with("family")).show(|ui| {
                 let Some(catalog) = catalog else {
@@ -220,7 +223,8 @@ impl Panel for CharacterPanel {
                                 row - first
                             };
                             let f = &catalog.families[i];
-                            let row = font_menu::row(ui, &f.name, f.name == family, i, height);
+                            let row =
+                                font_menu::row(ui, f.shown(english), f.name == family, i, height);
                             bae_ui::a11y::value_source(&row, bae_ui::a11y::VERBATIM_VALUE);
                             if row.clicked() {
                                 change["font"] = json!(f.default_face());
