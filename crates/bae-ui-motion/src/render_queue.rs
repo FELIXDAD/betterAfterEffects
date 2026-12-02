@@ -229,15 +229,36 @@ pub fn format_available(format: ExportFormat) -> bool {
 }
 
 #[cfg(windows)]
-static MOVIE_ENCODERS: std::sync::OnceLock<[bool; 2]> = std::sync::OnceLock::new();
+fn probe_movie_formats() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        if let Err(err) = std::thread::Builder::new()
+            .name("bae-output-formats".into())
+            .spawn(|| {
+                for format in [ExportFormat::H264, ExportFormat::Hevc] {
+                    format_available(format);
+                    bae_gpu::warm_up::request_redraw();
+                }
+            })
+        {
+            tracing::warn!("could not start output format detection: {err}");
+        }
+    });
+}
 
 /// The menu never waits for Media Foundation enumeration on the UI thread.
 pub(crate) fn ui_format_available(format: ExportFormat) -> bool {
     #[cfg(windows)]
-    if matches!(format, ExportFormat::H264 | ExportFormat::Hevc) {
-        return MOVIE_ENCODERS
-            .get()
-            .is_some_and(|m| m[usize::from(format == ExportFormat::Hevc)]);
+    match format {
+        ExportFormat::H264 | ExportFormat::Hevc => {
+            let codec = if format == ExportFormat::H264 {
+                bae_media::VideoCodec::H264
+            } else {
+                bae_media::VideoCodec::Hevc
+            };
+            return bae_media::media_foundation::cached_encoder_availability(codec) == Some(true);
+        }
+        _ => {}
     }
     format_available(format)
 }
@@ -2782,6 +2803,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 
 /// Registers this module's Chinese strings and panel (`MotionUiModule::build`).
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
+    #[cfg(windows)]
+    probe_movie_formats();
     bae_ui::i18n::register(ZH);
     templates::register(app);
     crate::register_panel(

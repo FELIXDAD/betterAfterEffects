@@ -9,7 +9,7 @@ mod platform;
 mod tests;
 mod trim;
 
-pub use encode::{MfWriterFormat, encoder_available};
+pub use encode::{MfWriterFormat, cached_encoder_availability, encoder_available};
 use platform::{Platform, frame_index, timestamp};
 pub use trim::MfTrimmer;
 

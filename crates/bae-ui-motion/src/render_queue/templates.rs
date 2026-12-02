@@ -218,7 +218,7 @@ impl Store {
 
 impl bae_gpu::WarmUp for Store {
     fn name(&self) -> &str {
-        "render queue templates and output formats"
+        "render queue templates"
     }
     fn run(&self, _: &Arc<GpuContext>) -> Result<(), String> {
         if self.snapshot().is_none()
@@ -230,9 +230,6 @@ impl bae_gpu::WarmUp for Store {
                 .unwrap_or_else(|e| e.into_inner())
                 .get_or_insert_with(|| Arc::new(saved));
         }
-        #[cfg(windows)]
-        MOVIE_ENCODERS
-            .get_or_init(|| [ExportFormat::H264, ExportFormat::Hevc].map(format_available));
         Ok(())
     }
 }

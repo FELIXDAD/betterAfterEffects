@@ -51,16 +51,25 @@ fn has_encoder(codec: VideoCodec) -> Result<bool, MediaError> {
     Ok(count != 0)
 }
 
-/// System H.264 encoder or hardware HEVC encoder, cached for the format menu.
-pub fn encoder_available(codec: VideoCodec) -> bool {
+fn availability(codec: VideoCodec) -> Option<&'static OnceLock<bool>> {
     static H264: OnceLock<bool> = OnceLock::new();
     static HEVC: OnceLock<bool> = OnceLock::new();
-    let cache = match codec {
-        VideoCodec::H264 => &H264,
-        VideoCodec::Hevc => &HEVC,
-        _ => return false,
-    };
-    *cache.get_or_init(|| has_encoder(codec).unwrap_or(false))
+    match codec {
+        VideoCodec::H264 => Some(&H264),
+        VideoCodec::Hevc => Some(&HEVC),
+        _ => None,
+    }
+}
+
+/// Last enumeration result. UI readers never wait for Media Foundation.
+pub fn cached_encoder_availability(codec: VideoCodec) -> Option<bool> {
+    availability(codec)?.get().copied()
+}
+
+/// System H.264 encoder or hardware HEVC encoder, cached for the format menu.
+pub fn encoder_available(codec: VideoCodec) -> bool {
+    availability(codec)
+        .is_some_and(|cache| *cache.get_or_init(|| has_encoder(codec).unwrap_or(false)))
 }
 
 /// MP4 encoder using the Media Foundation Sink Writer.
