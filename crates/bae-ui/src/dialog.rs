@@ -115,7 +115,8 @@ const GROUP_RADIUS: f32 = 4.0;
 const MENU_BORDER: Color32 = Color32::from_rgb(0x4b, 0x4b, 0x4b);
 const MENU_TEXT: Color32 = Color32::from_rgb(0xeb, 0xeb, 0xeb);
 const MENU_DISABLED: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
-const MENU_HOVER: Color32 = Color32::from_rgb(0x3a, 0x3a, 0x3a);
+const MENU_HOVER: Color32 = Color32::from_rgb(0x34, 0x34, 0x34);
+const MENU_HOVER_TEXT: Color32 = Color32::WHITE;
 const MENU_CHECK: Color32 = Color32::from_rgb(0x5e, 0xaa, 0xf7);
 const MENU_ROW_H: f32 = 24.0;
 const MENU_SEPARATOR_H: f32 = 8.0;
@@ -168,6 +169,11 @@ pub fn window<R>(
         .pivot(Align2::CENTER_CENTER)
         .current_pos(center);
     take_enter(ctx);
+    // Esc with a menu open closes only the menu (AE): egui closes the popup
+    // itself when its contents run, after which [`keys`] must not cancel.
+    if egui::Popup::is_any_open(ctx) && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        ctx.data_mut(|d| d.insert_temp(menu_escape_id(), pass));
+    }
     let mut closed = false;
     let shown = w.show(ctx, |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
@@ -426,6 +432,11 @@ fn well(p: &egui::Painter, rect: Rect, enabled: bool, hovered: bool, open: bool)
     }
 }
 
+/// The pass in which Esc closed an open menu of a dialog (see [`keys`]).
+fn menu_escape_id() -> Id {
+    Id::new("bae_ui.dialog.menu_escape")
+}
+
 fn enter_id() -> Id {
     Id::new("bae_ui.dialog.enter")
 }
@@ -487,7 +498,11 @@ pub fn keys(ctx: &egui::Context, ok_enabled: bool) -> Outcome {
     // Settings) does not see it too.
     if escape {
         ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        return Outcome::Cancel;
+        let pass = ctx.cumulative_pass_nr();
+        let closed_menu = ctx.data(|d| d.get_temp::<u64>(menu_escape_id())) == Some(pass);
+        if !closed_menu {
+            return Outcome::Cancel;
+        }
     }
     // A single-line field gives up focus on Enter; a multi-line one keeps it
     // (Enter is a new line there). Call this after drawing the fields.
@@ -518,6 +533,71 @@ pub fn row<R>(ui: &mut Ui, label_width: f32, label: &str, add: impl FnOnce(&mut 
     .inner
 }
 
+/// One row `height` pt high of controls placed left to right with no gaps
+/// between them: AE lays its dialogs out at fixed positions, so place each
+/// control with [`at_x`] (and labels with [`label_to`]).
+pub fn line<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.allocate_ui_with_layout(
+        vec2(ui.available_width(), height),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.set_min_height(height);
+            add(ui)
+        },
+    )
+    .inner
+}
+
+/// Moves a [`line`]'s cursor to `x` pt from the line's left edge (no-op when
+/// it is already past it).
+pub fn at_x(ui: &mut Ui, x: f32) {
+    let dx = ui.max_rect().left() + x - ui.cursor().left();
+    if dx > 0.0 {
+        ui.add_space(dx);
+    }
+}
+
+/// A label in a [`line`] ending `right` pt from the line's left edge (AE's
+/// right-aligned "Format:" column), greyed in a disabled `ui`.
+pub fn label_to(ui: &mut Ui, right: f32, text: &str) -> egui::Response {
+    let w = (ui.max_rect().left() + right - ui.cursor().left()).max(0.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 18.0), Sense::hover());
+    ui.painter().text(
+        rect.right_center(),
+        Align2::RIGHT_CENTER,
+        text,
+        theme::body(),
+        color::TEXT,
+    );
+    resp.labeled(egui::WidgetType::Label, text)
+}
+
+/// A dropdown that only shows `value`, greyed (a setting BAE does not have).
+pub fn fixed_dropdown(ui: &mut Ui, id_salt: &str, value: &str, width: f32) -> egui::Response {
+    enabled_ui(ui, false, |ui| {
+        dropdown(ui, id_salt, &mut 0, &[Choice::Item(value)], width)
+    })
+}
+
+/// A greyed checkbox showing `on` (a setting BAE does not have).
+pub fn fixed_check(ui: &mut Ui, on: bool, label: &str) -> egui::Response {
+    enabled_ui(ui, false, |ui| widgets::checkbox(ui, &mut { on }, label))
+}
+
+/// `add` in a scope that is greyed and inert unless `enabled`. Unlike
+/// `Ui::add_enabled_ui`, a scope inside one already greyed is not faded a
+/// second time (AE greys a box's nested controls once).
+pub fn enabled_ui<R>(ui: &mut Ui, enabled: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.scope(|ui| {
+        if !enabled && ui.is_enabled() {
+            ui.disable();
+        }
+        add(ui)
+    })
+    .inner
+}
+
 /// A group box titled with text (AE: "Advanced: Motion Blur", "Color Space"):
 /// [`group_box`] with [`GroupTitle::Text`].
 pub fn group<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
@@ -533,6 +613,9 @@ pub enum GroupTitle<'a> {
     /// A checkbox ("Video Output", "Resize"); the box's controls are disabled
     /// while it is off.
     Check(&'a str, &'a mut bool),
+    /// A checkbox the user cannot change (no setting behind it in BAE),
+    /// greyed; the box's controls are enabled while it is on.
+    FixedCheck(&'a str, bool),
     /// A [`dropdown`] ("Audio Output Auto"), `width` pt wide.
     Dropdown {
         id_salt: Id,
@@ -580,6 +663,15 @@ pub fn group_box<R>(ui: &mut Ui, title: GroupTitle<'_>, add: impl FnOnce(&mut Ui
             let r = widgets::checkbox(&mut title_ui, on, text).rect;
             ((left + 6.0, r.right() + 12.0), *on)
         }
+        GroupTitle::FixedCheck(text, on) => {
+            title_ui.add_space(1.0);
+            if title_ui.is_enabled() {
+                title_ui.disable();
+            }
+            let mut value = on;
+            let r = widgets::checkbox(&mut title_ui, &mut value, text).rect;
+            ((left + 6.0, r.right() + 12.0), on)
+        }
         GroupTitle::Dropdown {
             id_salt,
             selected,
@@ -600,11 +692,11 @@ pub fn group_box<R>(ui: &mut Ui, title: GroupTitle<'_>, add: impl FnOnce(&mut Ui
             .max_rect(content)
             .layout(Layout::top_down(Align::Min)),
     );
-    if !on {
+    if !on && content_ui.is_enabled() {
         content_ui.disable();
     }
     let inner = add(&mut content_ui);
-    let bottom = (content_ui.min_rect().bottom() + 8.0).max(line_y + 19.0);
+    let bottom = (content_ui.min_rect().bottom() + 9.0).max(line_y + 19.0);
     let frame = Rect::from_min_max(pos2(left, line_y), pos2(right, bottom));
     ui.painter()
         .set(border, group_border(ui.painter(), frame, gap));
@@ -810,7 +902,8 @@ pub fn dropdown(
                     row
                 };
                 let p = ui.painter();
-                if enabled && row.hovered() {
+                let hovered = enabled && row.hovered();
+                if hovered {
                     p.rect_filled(r, 0.0, MENU_HOVER);
                 }
                 if on {
@@ -825,7 +918,13 @@ pub fn dropdown(
                     Align2::LEFT_CENTER,
                     label,
                     theme::body(),
-                    if enabled { MENU_TEXT } else { MENU_DISABLED },
+                    if hovered {
+                        MENU_HOVER_TEXT
+                    } else if enabled {
+                        MENU_TEXT
+                    } else {
+                        MENU_DISABLED
+                    },
                 );
                 if enabled && row.clicked() {
                     picked = Some(i);
@@ -1074,6 +1173,62 @@ mod tests {
         let item = find(&out, "Set Proxy").expect("the menu is open");
         click(item, &mut run);
         assert_eq!(selected.get(), 2, "Set Proxy is the third entry");
+    }
+
+    /// Esc with a dropdown's menu open closes the menu, not the dialog (AE);
+    /// the next Esc cancels.
+    #[test]
+    fn escape_closes_an_open_menu_first() {
+        let ctx = crate::testing::ctx_with_fonts();
+        ctx.enable_accesskit();
+        let outcome = std::cell::Cell::new(Outcome::None);
+        let run = |events: Vec<egui::Event>| {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                window(ui.ctx(), Id::new("modal"), "Modal", |ui| {
+                    dropdown(ui, "fmt", &mut 0, &[Choice::Item("H.264")], 200.0);
+                    let got = buttons(ui, true);
+                    if got != Outcome::None {
+                        outcome.set(got);
+                    }
+                });
+            });
+            out.textures_delta.clear();
+            out
+        };
+        for _ in 0..3 {
+            run(Vec::new());
+        }
+        let out = run(Vec::new());
+        let update = out.platform_output.accesskit_update.expect("accesskit");
+        let b = update
+            .nodes
+            .iter()
+            .find_map(|(_, n)| (n.label() == Some("H.264")).then(|| n.bounds()))
+            .flatten()
+            .expect("the dropdown");
+        let field = pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+        let press = |pressed| egui::Event::PointerButton {
+            pos: field,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(vec![egui::Event::PointerMoved(field)]);
+        run(vec![press(true)]);
+        run(vec![press(false)]);
+        run(Vec::new());
+        assert!(egui::Popup::is_any_open(&ctx), "the menu opened");
+        run(vec![key(egui::Key::Escape)]);
+        run(Vec::new());
+        assert!(!egui::Popup::is_any_open(&ctx), "Esc closed the menu");
+        assert_eq!(outcome.get(), Outcome::None, "the dialog stays open");
+        run(vec![key(egui::Key::Escape)]);
+        assert_eq!(outcome.get(), Outcome::Cancel);
     }
 
     /// Issue #205: Enter is OK whatever control has the focus (AE), except in

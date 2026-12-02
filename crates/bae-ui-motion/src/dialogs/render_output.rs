@@ -1,19 +1,20 @@
-//! The Render Queue's two settings dialogs, laid out as AE 26's
-//! (docs/reference/ae/ui/dialogs/render-settings.json,
-//! output-module-settings.json): Render Settings (the item's Best Settings
-//! link) and Output Module Settings (its output module link). What BAE's
-//! renderer follows is editable — Time Span (Work Area Only / Length of Comp /
-//! Custom), Format, Channels and the video bit rate; AE's other settings show
-//! their defaults, greyed. OK changes the queue item.
+//! The Render Queue's settings dialogs, laid out as AE 26's: Render Settings
+//! (the item's Best Settings link) with Custom Time Span, and Output Module
+//! Settings (its output module link) with each format's Format Options. What
+//! BAE's renderer follows is editable — Resolution, Proxy Use, Time Span,
+//! Format, Channels, Post-Render Action ▸ Set Proxy, the H.264 bit rate, the
+//! QuickTime codec and sound; AE's other settings show what BAE does,
+//! greyed. OK changes the queue item.
 
 use bae_model::{PrimPath, Stage};
 use bae_motion::query::{self, CompInfo};
 use bae_render::ExportFormat;
-use bae_ui::dialog::{self, Outcome};
-use bae_ui::{Accessible as _, PanelContext, tr};
+use bae_ui::dialog::{self, Choice, GroupTitle, Outcome};
+use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 
-use crate::render_queue::{self, Channels, FORMATS, QueueResolution, SharedRenderQueue};
+use super::fields;
+use crate::render_queue::{self, Channels, QueueResolution, SharedRenderQueue};
 
 /// Render Settings ▸ Time Span.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,16 +24,47 @@ enum Span {
     Custom,
 }
 
-const LW: f32 = 150.0;
+/// An AE Render Settings menu: its entries and which one BAE uses. BAE has
+/// one setting for most of them (the selected entry); the others are greyed.
+fn fixed_menu(ui: &mut Ui, id: &str, entries: &[&'static str], selected: usize, width: f32) {
+    let choices: Vec<Choice<'_>> = entries
+        .iter()
+        .enumerate()
+        .map(|(i, &e)| match e {
+            "---" => Choice::Separator,
+            _ if i == selected => Choice::Item(tr(e)),
+            _ => Choice::Disabled(tr(e)),
+        })
+        .collect();
+    let mut index = entries[..selected].iter().filter(|e| **e != "---").count();
+    dialog::dropdown(ui, id, &mut index, &choices, width);
+}
 
-/// A greyed dropdown showing AE's default.
-fn fixed(ui: &mut Ui, label: &str, value: &str) {
-    dialog::row(ui, LW, tr(label), |ui| {
-        ui.add_enabled_ui(false, |ui| {
-            let mut i = 0;
-            bae_ui::widgets::dropdown(ui, label, &mut i, &[tr(value)], 170.0);
-        });
+/// A "Label: [menu]" row of Render Settings, the label ending at `label_x`
+/// and the menu 8 pt after it.
+fn settings_row(ui: &mut Ui, label_x: f32, label: &str, add: impl FnOnce(&mut Ui)) {
+    dialog::line(ui, dialog::CONTROL_H, |ui| {
+        dialog::label_to(ui, label_x, label);
+        dialog::at_x(ui, label_x + 8.0);
+        add(ui);
     });
+}
+
+/// Draws `add` in a column `x` pt right of `ui`'s left edge, from the
+/// cursor down; returns its bottom.
+fn column(ui: &mut Ui, x: f32, width: f32, add: impl FnOnce(&mut Ui)) -> f32 {
+    let rect = egui::Rect::from_min_size(
+        egui::pos2(ui.max_rect().left() + x, ui.cursor().top()),
+        egui::vec2(width, f32::INFINITY),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    child.spacing_mut().item_spacing = egui::Vec2::ZERO;
+    add(&mut child);
+    child.min_rect().bottom()
 }
 
 /// The open Render Settings dialog.
@@ -44,8 +76,12 @@ pub struct RenderSettings {
     span: Span,
     resolution: QueueResolution,
     proxy_use: bae_render::ProxyUse,
-    start: f64,
-    end: f64,
+    /// The custom time span (comp frames, inclusive).
+    start: i64,
+    end: i64,
+    /// The open Custom Time Span dialog and the span to go back to on its
+    /// Cancel.
+    custom: Option<(CustomSpan, Span)>,
 }
 
 impl RenderSettings {
@@ -69,8 +105,9 @@ impl RenderSettings {
             resolution: it.resolution,
             proxy_use: it.proxy_use,
             span,
-            start: it.start as f64,
-            end: it.end as f64,
+            start: it.start,
+            end: it.end,
+            custom: None,
         })
     }
 
@@ -80,9 +117,27 @@ impl RenderSettings {
         };
         let id = Id::new("bae-ui-motion.render-settings");
         let comp_factor = crate::viewer::comp_resolution(cx.stage, &self.comp);
+        // Custom Time Span over this dialog: drawn first, it takes Enter/Esc.
+        let custom_open = self.custom.is_some();
+        if let Some((custom, back)) = &mut self.custom {
+            match custom.ui(ctx, &info) {
+                Some(Some((s, e))) => {
+                    (self.start, self.end, self.span) = (s, e, Span::Custom);
+                    self.custom = None;
+                }
+                Some(None) => {
+                    self.span = *back;
+                    self.custom = None;
+                }
+                None => {}
+            }
+        }
         let shown = dialog::window(ctx, id, tr("Render Settings"), |ui| {
-            self.body(ui, id, &info, comp_factor)
+            self.body(ui, &info, comp_factor)
         });
+        if custom_open {
+            return true;
+        }
         match shown {
             Some(Outcome::Ok) => {
                 let (start, end) = self.range(&info);
@@ -108,115 +163,371 @@ impl RenderSettings {
             Span::Comp => (0, last),
             Span::WorkArea => work_area(info),
             Span::Custom => {
-                let s = (self.start.round() as i64).clamp(0, last);
-                (s, (self.end.round() as i64).clamp(s, last))
+                let s = self.start.clamp(0, last);
+                (s, self.end.clamp(s, last))
             }
         }
     }
 
-    fn body(&mut self, ui: &mut Ui, id: Id, info: &CompInfo, comp_factor: u32) -> Outcome {
-        ui.set_width(520.0);
-        ui.label(egui::RichText::new(format!("{} “{}”", tr("Composition"), self.title)).strong());
-        ui.indent(id.with("comp"), |ui| {
-            fixed(ui, "Quality:", "Best");
-            dialog::row(ui, LW, tr("Resolution:"), |ui| {
-                let names = QueueResolution::ALL.map(|r| tr(r.label()));
-                let mut selected = self.resolution as usize;
-                if bae_ui::widgets::dropdown(ui, "rq-resolution", &mut selected, &names, 170.0)
-                    .labeled_value(
-                        egui::WidgetType::ComboBox,
-                        tr("Resolution:"),
-                        names[selected],
-                    )
-                    .changed()
-                {
-                    self.resolution = QueueResolution::ALL[selected];
-                }
-            });
+    /// Opens Custom Time Span on the current span.
+    fn open_custom(&mut self, info: &CompInfo, back: Span) {
+        let (s, e) = self.range(info);
+        self.custom = Some((CustomSpan::new(info, s, e), back));
+    }
+
+    /// AE 26's layout (window 641 × 606 pt): two columns of menus in the
+    /// Composition group, Time Sampling with the Frame Rate box, Options.
+    fn body(&mut self, ui: &mut Ui, info: &CompInfo, comp_factor: u32) -> Outcome {
+        ui.set_width(601.0);
+        ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+        let title = tr("Composition \"{name}\"").replace("{name}", &self.title);
+        dialog::group_box(ui, GroupTitle::Text(&title), |ui| {
             let [w, h] = self
                 .resolution
                 .resolve(comp_factor)
                 .scaled_size(info.width, info.height);
-            dialog::row(ui, LW, "", |ui| {
-                ui.label(format!("{} {w} × {h}", tr("Size:")));
-            });
-            fixed(ui, "Disk Cache:", "Read Only");
-            dialog::row(ui, LW, tr("Proxy Use:"), |ui| {
-                let uses = render_queue::PROXY_USES;
-                let names = uses.map(|(_, label)| tr(label));
-                let mut i = uses
-                    .iter()
-                    .position(|(p, _)| *p == self.proxy_use)
-                    .unwrap_or(3);
-                if bae_ui::widgets::dropdown(ui, "rq-proxy-use", &mut i, &names, 170.0)
-                    .labeled_value(egui::WidgetType::ComboBox, tr("Proxy Use:"), names[i])
-                    .changed()
-                {
-                    self.proxy_use = uses[i].0;
-                }
-            });
-            fixed(ui, "Effects:", "Current Settings");
-            fixed(ui, "Solo Switches:", "Current Settings");
-            fixed(ui, "Guide Layers:", "All Off");
-            fixed(ui, "Color Depth:", "Current Settings");
-        });
-        ui.add_space(4.0);
-        ui.label(egui::RichText::new(tr("Time Sampling")).strong());
-        ui.indent(id.with("time"), |ui| {
-            fixed(ui, "Frame Blending:", "On for Checked Layers");
-            fixed(ui, "Field Render:", "Off");
-            fixed(ui, "Motion Blur:", "On for Checked Layers");
-            dialog::row(ui, LW, tr("Time Span:"), |ui| {
-                let spans = [Span::Comp, Span::WorkArea, Span::Custom];
-                let names = [tr("Length of Comp"), tr("Work Area Only"), tr("Custom...")];
-                let mut i = spans.iter().position(|s| *s == self.span).unwrap_or(1);
-                if bae_ui::widgets::dropdown(ui, "time-span", &mut i, &names, 170.0).changed() {
-                    self.span = spans[i];
-                    let (s, e) = self.range(info);
-                    self.start = s as f64;
-                    self.end = e as f64;
-                }
-            });
-            let (s, e) = self.range(info);
-            let last = (info.frame_count() - 1) as f64;
-            dialog::row(ui, LW, "", |ui| {
-                ui.add_enabled_ui(self.span == Span::Custom, |ui| {
-                    ui.label(tr("Start:"));
-                    super::fields::number(ui, &mut self.start, 0.0..=last, 0, "", tr("Start"));
-                    ui.label(tr("End:"));
-                    super::fields::number(ui, &mut self.end, 0.0..=last, 0, "", tr("End"));
+            let left = column(ui, 0.0, 300.0, |ui| {
+                settings_row(ui, 80.0, tr("Quality:"), |ui| {
+                    fixed_menu(ui, "rs-quality", QUALITY, 2, 200.0);
                 });
-                ui.label(format!(
-                    "{} {}",
-                    tr("Duration:"),
-                    crate::common::duration_code(info, info.frame_rate.frame_to_time(e - s + 1))
-                ));
+                ui.add_space(12.0);
+                settings_row(ui, 80.0, tr("Resolution:"), |ui| {
+                    let mut choices = vec![Choice::Item(tr("Current Settings")), Choice::Separator];
+                    choices.extend(
+                        QueueResolution::ALL[1..]
+                            .iter()
+                            .map(|r| Choice::Item(tr(r.label()))),
+                    );
+                    choices.push(Choice::Separator);
+                    choices.push(Choice::Disabled(tr("Custom...")));
+                    let mut i = self.resolution as usize;
+                    if dialog::dropdown(ui, "rs-resolution", &mut i, &choices, 200.0).changed()
+                        && let Some(r) = QueueResolution::ALL.get(i)
+                    {
+                        self.resolution = *r;
+                    }
+                });
+                ui.add_space(12.0);
+                dialog::line(ui, 18.0, |ui| {
+                    dialog::label_to(ui, 80.0, tr("Size:"));
+                    dialog::at_x(ui, 88.0);
+                    ui.label(format!("{w} x {h}"));
+                });
+                ui.add_space(11.0);
+                settings_row(ui, 80.0, tr("Disk Cache:"), |ui| {
+                    fixed_menu(ui, "rs-disk-cache", DISK_CACHE, 2, 200.0);
+                });
             });
-            ui.add_enabled_ui(false, |ui| {
-                let _ = bae_ui::widgets::radio(
-                    ui,
-                    true,
-                    &format!(
-                        "{} ({:.2})",
-                        tr("Use comp's frame rate"),
-                        info.frame_rate.as_f64()
+            let right = column(ui, 300.0, 281.0, |ui| {
+                settings_row(ui, 99.0, tr("Proxy Use:"), |ui| {
+                    let uses = render_queue::PROXY_USES;
+                    let mut choices: Vec<Choice<'_>> =
+                        vec![Choice::Item(tr(uses[0].1)), Choice::Separator];
+                    choices.extend(uses[1..].iter().map(|(_, l)| Choice::Item(tr(l))));
+                    let mut i = uses
+                        .iter()
+                        .position(|(p, _)| *p == self.proxy_use)
+                        .unwrap_or(3);
+                    if dialog::dropdown(ui, "rs-proxy-use", &mut i, &choices, 173.0).changed() {
+                        self.proxy_use = uses[i].0;
+                    }
+                });
+                for (label, id, entries, selected) in [
+                    ("Effects:", "rs-effects", EFFECTS, 0),
+                    ("Solo Switches:", "rs-solo", SOLO, 0),
+                    ("Guide Layers:", "rs-guides", GUIDES, 2),
+                    ("Color Depth:", "rs-depth", DEPTH, 0),
+                ] {
+                    ui.add_space(12.0);
+                    settings_row(ui, 99.0, tr(label), |ui| {
+                        fixed_menu(ui, id, entries, selected, 173.0);
+                    });
+                }
+            });
+            ui.advance_cursor_after_rect(egui::Rect::from_min_max(
+                ui.cursor().min,
+                egui::pos2(ui.max_rect().right(), left.max(right)),
+            ));
+        });
+        ui.add_space(13.0);
+        let (s, e) = self.range(info);
+        dialog::group_box(ui, GroupTitle::Text(tr("Time Sampling")), |ui| {
+            let left = column(ui, 0.0, 310.0, |ui| {
+                for (i, (label, id, entries, selected)) in [
+                    ("Frame Blending:", "rs-blending", BLENDING, 2),
+                    ("Field Render:", "rs-field", FIELD_RENDER, 0),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    if i > 0 {
+                        ui.add_space(12.0);
+                    }
+                    settings_row(ui, 80.0, tr(label), |ui| {
+                        fixed_menu(ui, id, entries, selected, 219.0);
+                    });
+                }
+                ui.add_space(12.0);
+                // AE greys it while Field Render is off.
+                dialog::enabled_ui(ui, false, |ui| {
+                    settings_row(ui, 80.0, tr("3:2 Pulldown:"), |ui| {
+                        dialog::fixed_dropdown(ui, "rs-pulldown", tr("Off"), 219.0);
+                    });
+                });
+                ui.add_space(12.0);
+                settings_row(ui, 80.0, tr("Motion Blur:"), |ui| {
+                    fixed_menu(ui, "rs-motion-blur", BLENDING, 2, 219.0);
+                });
+                ui.add_space(12.0);
+                settings_row(ui, 80.0, tr("Time Span:"), |ui| {
+                    let spans = [Span::Comp, Span::WorkArea, Span::Custom];
+                    let choices = [
+                        Choice::Item(tr("Length of Comp")),
+                        Choice::Item(tr("Work Area Only")),
+                        Choice::Separator,
+                        Choice::Item(tr("Custom...")),
+                    ];
+                    let mut i = spans.iter().position(|s| *s == self.span).unwrap_or(1);
+                    if dialog::dropdown(ui, "rs-time-span", &mut i, &choices, 219.0).changed() {
+                        let back = self.span;
+                        self.span = spans[i];
+                        if self.span == Span::Custom {
+                            self.open_custom(info, back);
+                        }
+                    }
+                });
+            });
+            let right = column(ui, 319.0, 262.0, |ui| {
+                let rate = info.frame_rate.as_f64();
+                dialog::group_box(ui, GroupTitle::Text(tr("Frame Rate")), |ui| {
+                    dialog::line(ui, dialog::CONTROL_H, |ui| {
+                        dialog::at_x(ui, 3.0);
+                        let _ = bae_ui::widgets::radio(ui, true, tr("Use comp's frame rate"));
+                        dialog::at_x(ui, 141.0);
+                        ui.label(format!("{rate:.2}"));
+                    });
+                    dialog::enabled_ui(ui, false, |ui| {
+                        dialog::line(ui, dialog::CONTROL_H, |ui| {
+                            dialog::at_x(ui, 3.0);
+                            let _ = bae_ui::widgets::radio(ui, false, tr("Use this frame rate:"));
+                            dialog::at_x(ui, 129.0);
+                            ui.label(mbps(rate));
+                        });
+                    });
+                });
+                ui.add_space(14.0);
+                let lines = [
+                    tr("Start: {time}").replace("{time}", &shown(info, s)),
+                    tr("End: {time}").replace("{time}", &shown(info, e)),
+                    tr("Duration: {time}").replace(
+                        "{time}",
+                        &crate::common::duration_code(
+                            info,
+                            info.frame_rate.frame_to_time(e - s + 1),
+                        ),
                     ),
+                ];
+                // Three lines 16 pt apart, right-aligned (AE).
+                let top = ui.cursor().top();
+                let (rect, resp) =
+                    ui.allocate_exact_size(egui::vec2(154.0, 48.0), egui::Sense::hover());
+                let ink = ui.visuals().text_color();
+                for (i, text) in lines.iter().enumerate() {
+                    ui.painter().text(
+                        egui::pos2(rect.right(), rect.top() + 8.0 + 16.0 * i as f32),
+                        egui::Align2::RIGHT_CENTER,
+                        text,
+                        bae_ui::theme::body(),
+                        ink,
+                    );
+                }
+                let text = lines.join("\n");
+                resp.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &text)
+                });
+                let button = egui::Rect::from_min_size(
+                    egui::pos2(ui.max_rect().left() + 166.0, top + 11.0),
+                    egui::vec2(62.0, dialog::CONTROL_H),
                 );
-                let _ = bae_ui::widgets::radio(ui, false, tr("Use this frame rate:"));
+                let clicked = ui
+                    .scope_builder(egui::UiBuilder::new().max_rect(button), |ui| {
+                        dialog::button(ui, tr("Custom..."), 62.0)
+                    })
+                    .inner
+                    .clicked();
+                if clicked {
+                    let back = self.span;
+                    self.open_custom(info, back);
+                }
+            });
+            ui.advance_cursor_after_rect(egui::Rect::from_min_max(
+                ui.cursor().min,
+                egui::pos2(ui.max_rect().right(), left.max(right)),
+            ));
+        });
+        ui.add_space(13.0);
+        dialog::group_box(ui, GroupTitle::Text(tr("Options")), |ui| {
+            dialog::line(ui, dialog::CONTROL_H, |ui| {
+                dialog::at_x(ui, 91.0);
+                dialog::fixed_check(
+                    ui,
+                    false,
+                    tr("Skip existing files (allows multi-machine rendering)"),
+                );
             });
         });
         ui.add_space(4.0);
-        ui.label(egui::RichText::new(tr("Options")).strong());
-        ui.add_enabled_ui(false, |ui| {
-            let mut skip = false;
-            bae_ui::widgets::checkbox(
-                ui,
-                &mut skip,
-                tr("Skip existing files (allows multi-machine rendering)"),
-            );
-        });
-        ui.add_space(6.0);
         dialog::buttons(ui, true)
+    }
+}
+
+/// AE's Render Settings menus ("---": a separator) and, in `fixed_menu`
+/// calls, the entry BAE renders with.
+const QUALITY: &[&str] = &["Current Settings", "---", "Best", "Draft", "Wireframe"];
+const DISK_CACHE: &[&str] = &["Current Settings", "---", "Read Only"];
+const EFFECTS: &[&str] = &["Current Settings", "---", "All On", "All Off"];
+const SOLO: &[&str] = &["Current Settings", "---", "All Off"];
+const GUIDES: &[&str] = &["Current Settings", "---", "All Off"];
+const DEPTH: &[&str] = &[
+    "Current Settings",
+    "---",
+    "8 bits per channel",
+    "16 bits per channel",
+    "32 bits per channel",
+];
+const BLENDING: &[&str] = &[
+    "Current Settings",
+    "---",
+    "On for Checked Layers",
+    "Off for All Layers",
+];
+const FIELD_RENDER: &[&str] = &["Off", "Upper Field First", "Lower Field First"];
+
+/// `frame` as AE shows it in the comp (its start timecode applied).
+fn shown(info: &CompInfo, frame: i64) -> String {
+    let start = info.frame_rate.time_to_frame(info.display_start);
+    bae_ui::widgets::timecode(frame + start, info.frame_rate.as_f64())
+}
+
+/// The open Custom Time Span dialog: Start, End and Duration as timecode.
+#[derive(Clone, Debug)]
+struct CustomSpan {
+    start: String,
+    end: String,
+    duration: String,
+    focused: bool,
+}
+
+impl CustomSpan {
+    fn new(info: &CompInfo, start: i64, end: i64) -> Self {
+        CustomSpan {
+            start: shown(info, start),
+            end: shown(info, end),
+            duration: crate::common::duration_code(
+                info,
+                info.frame_rate.frame_to_time(end - start + 1),
+            ),
+            focused: false,
+        }
+    }
+
+    /// The comp frame a typed timecode names (`None` when it does not parse).
+    fn frame(info: &CompInfo, text: &str) -> Option<i64> {
+        let start = info.frame_rate.time_to_frame(info.display_start);
+        fields::parse_timecode(text.trim(), info.frame_rate.as_f64(), false).map(|f| f - start)
+    }
+
+    /// The span typed: Start and End, or Start and Duration when only the
+    /// duration was edited.
+    fn span(&self, info: &CompInfo) -> Option<(i64, i64)> {
+        let last = info.frame_count() - 1;
+        let s = Self::frame(info, &self.start)?.clamp(0, last);
+        let e = Self::frame(info, &self.end)?.clamp(s, last);
+        Some((s, e))
+    }
+
+    /// Draws it; `Some(Some(span))` on OK, `Some(None)` on Cancel.
+    fn ui(&mut self, ctx: &egui::Context, info: &CompInfo) -> Option<Option<(i64, i64)>> {
+        let id = Id::new("bae-ui-motion.custom-time-span");
+        let fps = info.frame_rate.as_f64();
+        let base = fields::timecode_base(fps);
+        let shown = dialog::window(ctx, id, tr("Custom Time Span"), |ui| {
+            ui.set_width(326.0);
+            ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+            let mut edited = None;
+            for (i, title) in [tr("Start"), tr("End"), tr("Duration")]
+                .into_iter()
+                .enumerate()
+            {
+                if i > 0 {
+                    ui.add_space(13.0);
+                }
+                dialog::group_box(ui, GroupTitle::Text(title), |ui| {
+                    dialog::line(ui, 19.0, |ui| {
+                        let text = match i {
+                            0 => &mut self.start,
+                            1 => &mut self.end,
+                            _ => &mut self.duration,
+                        };
+                        let mut focused = i > 0 || self.focused;
+                        dialog::at_x(ui, 1.0);
+                        let r = fields::name_field(ui, id.with(i), text, 78.0, title, &mut focused);
+                        if i == 0 {
+                            self.focused = focused;
+                        }
+                        if r.changed() {
+                            edited = Some(i);
+                        }
+                        dialog::at_x(ui, 86.0);
+                        let frames = if i == 2 {
+                            fields::parse_timecode(text.trim(), fps, false)
+                        } else {
+                            Self::frame(info, text)
+                        };
+                        let is = frames.map_or_else(String::new, |f| {
+                            if i == 2 {
+                                crate::common::duration_code(info, info.frame_rate.frame_to_time(f))
+                            } else {
+                                shown(info, f)
+                            }
+                        });
+                        ui.label(
+                            tr("is {time}  Base {base}")
+                                .replace("{time}", &is)
+                                .replace("{base}", &base.to_string()),
+                        );
+                    });
+                });
+            }
+            // Start or End typed: Duration follows; Duration typed: End.
+            match edited {
+                Some(2) => {
+                    if let (Some(s), Some(d)) = (
+                        Self::frame(info, &self.start),
+                        fields::parse_timecode(self.duration.trim(), fps, false),
+                    ) {
+                        self.end = shown(info, s + d.max(1) - 1);
+                    }
+                }
+                Some(_) => {
+                    if let Some((s, e)) = self.span(info) {
+                        self.duration = crate::common::duration_code(
+                            info,
+                            info.frame_rate.frame_to_time(e - s + 1),
+                        );
+                    }
+                }
+                None => {}
+            }
+            ui.add_space(5.0);
+            dialog::buttons(ui, self.span(info).is_some())
+        });
+        match shown {
+            Some(Outcome::Ok) => Some(self.span(info)),
+            Some(Outcome::Cancel) => Some(None),
+            Some(Outcome::None) => None,
+            None => dialog::closed_by_title_bar(ctx, id).then_some(None),
+        }
     }
 }
 
@@ -249,55 +560,280 @@ fn qt_codecs() -> Vec<(ExportFormat, &'static str)> {
         .collect()
 }
 
+/// What BAE writes for an entry of AE 26's Output Module ▸ Format menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AeFormat {
+    /// A format BAE does not write (greyed).
+    Missing,
+    /// One BAE format.
+    Is(ExportFormat),
+    /// QuickTime: the codec is chosen in its Format Options.
+    QuickTime,
+}
+
+/// AE 26's Format menu (macOS; Windows adds AVI after AIFF).
+const AE_FORMATS: &[(&str, AeFormat)] = &[
+    ("AIFF", AeFormat::Missing),
+    #[cfg(windows)]
+    ("AVI", AeFormat::Missing),
+    ("DPX/Cineon Sequence", AeFormat::Missing),
+    ("H.264", AeFormat::Is(ExportFormat::H264)),
+    ("IFF Sequence", AeFormat::Missing),
+    ("JPEG Sequence", AeFormat::Missing),
+    ("MP3", AeFormat::Missing),
+    ("OpenEXR Sequence", AeFormat::Is(ExportFormat::Exr)),
+    ("PNG Sequence", AeFormat::Is(ExportFormat::Png)),
+    ("Photoshop Sequence", AeFormat::Missing),
+    ("QuickTime", AeFormat::QuickTime),
+    ("Radiance Sequence", AeFormat::Missing),
+    ("SGI Sequence", AeFormat::Missing),
+    ("TIFF Sequence", AeFormat::Is(ExportFormat::Tiff)),
+    ("Targa Sequence", AeFormat::Missing),
+    ("WAV", AeFormat::Is(ExportFormat::Wav)),
+];
+
+/// The Format menu entry of `format`.
+fn ae_format_label(format: ExportFormat) -> &'static str {
+    match format {
+        ExportFormat::Png => "PNG Sequence",
+        ExportFormat::Tiff => "TIFF Sequence",
+        ExportFormat::Exr => "OpenEXR Sequence",
+        ExportFormat::Wav => "WAV",
+        ExportFormat::H264 => "H.264",
+        ExportFormat::Hevc => "HEVC",
+        _ => "QuickTime",
+    }
+}
+
+/// The Format menu for an output now in `current`: each entry's label and
+/// the format picking it switches to (`None`: greyed). BAE's own HEVC movie,
+/// not in AE's menu, is listed after H.264 while the output uses it.
+fn format_menu(current: ExportFormat) -> Vec<(&'static str, Option<ExportFormat>)> {
+    let quicktime = if current.is_quicktime() {
+        Some(current)
+    } else {
+        qt_codecs().first().map(|(f, _)| *f)
+    };
+    let mut out = Vec::new();
+    for &(label, format) in AE_FORMATS {
+        let target = match format {
+            AeFormat::Missing => None,
+            AeFormat::Is(f) => Some(f).filter(|f| render_queue::ui_format_available(*f)),
+            AeFormat::QuickTime => quicktime,
+        };
+        out.push((label, target));
+        if label == "H.264" && current == ExportFormat::Hevc {
+            out.push(("HEVC", Some(ExportFormat::Hevc)));
+        }
+    }
+    out
+}
+
+/// AE's Depth menu (a separator after Floating Point+).
+const DEPTHS: [&str; 9] = [
+    "256 Colors",
+    "Millions of Colors",
+    "Millions of Colors+",
+    "Trillions of Colors",
+    "Trillions of Colors+",
+    "Floating Point",
+    "Floating Point+",
+    "256 Grays",
+    "Floating Point Gray",
+];
+
+/// The depth BAE writes: 8 bits per channel ("+": with alpha), EXR float.
+fn depth_index(format: ExportFormat, channels: Channels) -> usize {
+    let alpha = usize::from(channels == Channels::RgbAlpha);
+    if format == ExportFormat::Exr {
+        5 + alpha
+    } else {
+        1 + alpha
+    }
+}
+
+/// Whether the output is sound only (its Video Output is off).
+fn audio_only(format: ExportFormat) -> bool {
+    format == ExportFormat::Wav
+}
+
+/// Whether the output can carry sound.
+fn has_audio(format: ExportFormat) -> bool {
+    !format.is_image()
+}
+
+/// Which Format Options dialog a format has.
+fn video_options(format: ExportFormat) -> Option<SubDialog> {
+    match format {
+        ExportFormat::H264 | ExportFormat::Hevc => Some(SubDialog::H264 { tab: 0 }),
+        ExportFormat::Tiff => Some(SubDialog::Tiff),
+        ExportFormat::Png => Some(SubDialog::Png),
+        ExportFormat::Exr => Some(SubDialog::Exr),
+        f if f.is_quicktime() => Some(SubDialog::QuickTime { tab: 0 }),
+        _ => None,
+    }
+}
+
+/// Which Format Options dialog the Audio Output group's button opens.
+fn audio_options(format: ExportFormat) -> Option<SubDialog> {
+    match format {
+        ExportFormat::H264 | ExportFormat::Hevc => Some(SubDialog::H264 { tab: 1 }),
+        ExportFormat::Wav => Some(SubDialog::Wav),
+        f if f.is_quicktime() => Some(SubDialog::QuickTime { tab: 1 }),
+        _ => None,
+    }
+}
+
+/// A bit rate as AE prints it ("15", "2.5").
+fn mbps(rate: f64) -> String {
+    let s = format!("{rate:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+/// The line under Format Options... (AE: "VBR, Target 15 Mbps", the
+/// QuickTime codec).
+fn format_summary(format: ExportFormat, bit_rate: f64) -> String {
+    if format.is_quicktime() {
+        qt_codecs()
+            .into_iter()
+            .chain(QT_CODECS)
+            .find(|(f, _)| *f == format)
+            .map(|(_, name)| tr(name).to_owned())
+            .unwrap_or_default()
+    } else if render_queue::has_bit_rate(format) {
+        tr("VBR, Target {rate} Mbps").replace("{rate}", &mbps(bit_rate))
+    } else {
+        String::new()
+    }
+}
+
+/// `tr` for a string whose Chinese differs from the same English elsewhere
+/// (keys start with "om:", which English drops).
+fn tr_om(key: &'static str) -> &'static str {
+    let t = tr(key);
+    t.strip_prefix("om:").unwrap_or(t)
+}
+
+/// A Format Options dialog over Output Module Settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SubDialog {
+    /// H.264 Options (tabs Video, Audio, Multiplexer).
+    H264 { tab: usize },
+    /// QuickTime Options (tabs Video, Audio).
+    QuickTime { tab: usize },
+    /// TIFF Options.
+    Tiff,
+    /// PNG Options.
+    Png,
+    /// OpenEXR Options.
+    Exr,
+    /// WAV Options (one tab, Audio).
+    Wav,
+}
+
+/// Post-Render Action ▸ Set Proxy (after None, a separator, Import and
+/// Import & Replace Usage).
+const POST_SET_PROXY: usize = 3;
+
 /// The open Output Module Settings dialog.
 #[derive(Clone, Debug)]
 pub struct OutputModule {
     item: u64,
     module: usize,
+    comp: PrimPath,
+    resolution: QueueResolution,
+    /// The first frame rendered (Starting #).
+    first: i64,
     format: ExportFormat,
     channels: Channels,
     bit_rate: f64,
     pcm_audio: bool,
+    /// Post-Render Action.
+    post: usize,
+    /// Main Options / Color.
+    tab: usize,
+    /// The open Format Options dialog and what it edits, kept apart until
+    /// its OK.
+    sub: Option<(SubDialog, ExportFormat, f64, bool)>,
 }
 
 impl OutputModule {
     pub(crate) fn new(queue: &SharedRenderQueue, item: u64, module: usize) -> Option<Self> {
         let q = queue.lock();
         let it = q.items().iter().find(|i| i.id == item)?;
-        let it = it.outputs.get(module)?;
+        let out = it.outputs.get(module)?;
         Some(OutputModule {
             item,
             module,
-            format: it.format,
-            channels: it.channels,
-            bit_rate: it.bit_rate_mbps,
-            pcm_audio: it.pcm_audio,
+            comp: it.comp.clone(),
+            resolution: it.resolution,
+            first: it.start,
+            format: out.format,
+            channels: out.channels,
+            bit_rate: out.bit_rate_mbps,
+            pcm_audio: out.pcm_audio,
+            post: if it.set_proxy.is_some() {
+                POST_SET_PROXY
+            } else {
+                0
+            },
+            tab: 0,
+            sub: None,
         })
     }
 
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &PanelContext<'_>) -> bool {
         let id = Id::new("bae-ui-motion.output-module");
-        let shown = dialog::window(ctx, id, tr("Output Module Settings"), |ui| {
-            self.body(ui, id)
+        let info = query::comp_info(cx.stage, &self.comp);
+        let size = info.as_ref().map(|info| {
+            let factor = crate::viewer::comp_resolution(cx.stage, &self.comp);
+            self.resolution
+                .resolve(factor)
+                .scaled_size(info.width, info.height)
         });
+        let fps = info.as_ref().map(|i| i.frame_rate.as_f64());
+        // The Format Options dialog over this one is drawn first: it takes
+        // Enter and Esc.
+        let sub_open = self.sub.is_some();
+        if let Some((sub, format, rate, pcm)) = &mut self.sub {
+            let done = sub_dialog(ctx, sub, format, rate, pcm, size, fps);
+            let picked = (*format, *rate, *pcm);
+            match done {
+                Some(true) => {
+                    (self.format, self.bit_rate, self.pcm_audio) = picked;
+                    if !render_queue::supports_alpha(self.format) {
+                        self.channels = Channels::Rgb;
+                    }
+                    self.sub = None;
+                }
+                Some(false) => self.sub = None,
+                None => {}
+            }
+        }
+        let shown = dialog::window(ctx, id, tr("Output Module Settings"), |ui| {
+            self.body(ui, size)
+        });
+        if sub_open {
+            return true;
+        }
         match shown {
             Some(Outcome::Ok) => {
                 let queue = render_queue::shared(cx.resources);
-                if let Some(it) = queue
-                    .lock()
-                    .item_mut(self.item)
-                    .and_then(|i| i.outputs.get_mut(self.module))
-                {
-                    if it.format != self.format {
-                        it.set_format(self.format);
+                let mut q = queue.lock();
+                if let Some(item) = q.item_mut(self.item) {
+                    item.set_proxy = (self.post == POST_SET_PROXY).then(|| item.comp.clone());
+                    if let Some(it) = item.outputs.get_mut(self.module) {
+                        if it.format != self.format {
+                            it.set_format(self.format);
+                        }
+                        it.channels = if render_queue::supports_alpha(self.format) {
+                            self.channels
+                        } else {
+                            Channels::Rgb
+                        };
+                        it.pcm_audio = self.pcm_audio;
+                        it.bit_rate_mbps = self.bit_rate;
                     }
-                    it.channels = if render_queue::supports_alpha(self.format) {
-                        self.channels
-                    } else {
-                        Channels::Rgb
-                    };
-                    it.pcm_audio = self.pcm_audio;
-                    it.bit_rate_mbps = self.bit_rate;
                 }
                 false
             }
@@ -307,117 +843,767 @@ impl OutputModule {
         }
     }
 
-    fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        ui.set_width(520.0);
-        dialog::row(ui, LW, tr("Format:"), |ui| {
-            // One QuickTime entry: the codec is chosen below.
-            let quicktime = qt_codecs().first().map(|(f, _)| *f);
-            let available: Vec<ExportFormat> = FORMATS
-                .iter()
-                .copied()
-                .filter(|f| {
-                    render_queue::ui_format_available(*f)
-                        && (!f.is_quicktime() || Some(*f) == quicktime)
-                })
-                .collect();
-            let names: Vec<&str> = available
-                .iter()
-                .map(|f| {
-                    if f.is_quicktime() {
-                        "QuickTime"
-                    } else {
-                        tr(render_queue::format_label(*f))
-                    }
-                })
-                .collect();
-            let mut i = available
-                .iter()
-                .position(|f| *f == self.format || (f.is_quicktime() && self.format.is_quicktime()))
-                .unwrap_or(0);
-            if bae_ui::widgets::dropdown(ui, "om-format", &mut i, &names, 220.0).changed() {
-                self.format = available[i];
-                self.channels = render_queue::default_channels(self.format);
-            }
-        });
-        fixed(ui, "Post-Render Action:", "None");
-        ui.add_space(4.0);
-        ui.label(egui::RichText::new(tr("Video Output")).strong());
-        ui.indent(id.with("video"), |ui| {
-            if self.format.is_quicktime() {
-                dialog::row(ui, LW, tr("Video Codec"), |ui| {
-                    let codecs = qt_codecs();
-                    let names: Vec<&str> = codecs.iter().map(|&(_, name)| tr(name)).collect();
-                    let mut i = codecs
-                        .iter()
-                        .position(|(f, _)| *f == self.format)
-                        .unwrap_or(0);
-                    if bae_ui::widgets::dropdown(ui, "om-qt-codec", &mut i, &names, 220.0).changed()
-                    {
-                        self.format = codecs[i].0;
-                        self.channels = render_queue::default_channels(self.format);
-                    }
-                });
-            }
-            dialog::row(ui, LW, tr("Channels:"), |ui| {
-                let alpha = render_queue::supports_alpha(self.format);
-                let options = if alpha {
-                    vec![Channels::Rgb, Channels::RgbAlpha]
+    /// Main Options / Color, laid out at AE 26's positions (window 625 ×
+    /// 749 pt, group boxes 40 pt in).
+    fn body(&mut self, ui: &mut Ui, size: Option<[u32; 2]>) -> Outcome {
+        ui.set_width(585.0);
+        dialog::tabs(ui, &mut self.tab, &[tr("Main Options"), tr("Color")]);
+        ui.add_space(12.0);
+        egui::Frame::new()
+            .inner_margin(egui::Margin {
+                left: 20,
+                right: 10,
+                top: 0,
+                bottom: 0,
+            })
+            .show(ui, |ui| {
+                ui.set_min_height(594.0);
+                ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+                if self.tab == 0 {
+                    self.main_options(ui, size);
                 } else {
-                    vec![Channels::Rgb]
-                };
-                let names: Vec<&str> = options
-                    .iter()
-                    .map(|c| render_queue::channels_label(*c))
-                    .collect();
-                let mut i = options
-                    .iter()
-                    .position(|c| *c == self.channels)
-                    .unwrap_or(0);
-                if bae_ui::widgets::dropdown(ui, "om-channels", &mut i, &names, 160.0).changed() {
-                    self.channels = options[i];
+                    self.color_tab(ui);
                 }
             });
-            fixed(ui, "Depth:", "Millions of Colors");
-            fixed(ui, "Color:", "Premultiplied (Matted)");
-            if render_queue::has_bit_rate(self.format) {
-                dialog::row(ui, LW, tr("Bitrate:"), |ui| {
-                    super::fields::number(
-                        ui,
-                        &mut self.bit_rate,
-                        0.1..=800.0,
-                        1,
-                        "Mbps",
-                        tr("Bitrate"),
-                    );
-                });
-            }
-        });
-        ui.add_enabled_ui(false, |ui| {
-            let mut off = false;
-            bae_ui::widgets::checkbox(ui, &mut off, tr("Resize"));
-            bae_ui::widgets::checkbox(ui, &mut off, tr("Crop"));
-        });
-        if self.format.is_quicktime() {
-            // Animation movies are written by BAE: PCM only.
-            let pcm_only = self.format == ExportFormat::QuickTimeAnimation;
-            dialog::row(ui, LW, tr("Audio Output"), |ui| {
-                let mut i = usize::from(!self.pcm_audio && !pcm_only);
-                let codecs = [tr("24-bit PCM"), "AAC"];
-                let codecs = if pcm_only { &codecs[..1] } else { &codecs[..] };
-                if bae_ui::widgets::dropdown(ui, "om-audio-codec", &mut i, codecs, 170.0).changed()
-                {
-                    self.pcm_audio = i == 0;
-                }
-            });
-        } else if self.format.is_image() {
-            fixed(ui, "Audio Output", "Off");
-            ui.label(tr("Image sequences do not contain audio."));
-        } else {
-            fixed(ui, "Audio Output", "Audio Output Auto");
-        }
-        ui.add_space(6.0);
         dialog::buttons(ui, true)
     }
+
+    fn main_options(&mut self, ui: &mut Ui, size: Option<[u32; 2]>) {
+        let menu = format_menu(self.format);
+        let movie = !self.format.is_image();
+        dialog::group_box(ui, GroupTitle::None, |ui| {
+            dialog::line(ui, 24.0, |ui| {
+                dialog::label_to(ui, 97.0, tr("Format:"));
+                dialog::at_x(ui, 105.0);
+                let choices: Vec<Choice<'_>> = menu
+                    .iter()
+                    .map(|(label, target)| {
+                        if target.is_some() {
+                            Choice::Item(tr(label))
+                        } else {
+                            Choice::Disabled(tr(label))
+                        }
+                    })
+                    .collect();
+                let current = ae_format_label(self.format);
+                let mut i = menu.iter().position(|(l, _)| *l == current).unwrap_or(0);
+                if dialog::dropdown(ui, "om-format", &mut i, &choices, 200.0).changed()
+                    && let Some(Some(format)) = menu.get(i).map(|e| e.1)
+                {
+                    self.format = format;
+                    self.channels = render_queue::default_channels(format);
+                }
+                dialog::at_x(ui, 315.0);
+                dialog::fixed_check(ui, movie, tr("Include Project Link"));
+            });
+            ui.add_space(5.0);
+            dialog::line(ui, 24.0, |ui| {
+                dialog::label_to(ui, 97.0, tr("Post-Render Action:"));
+                dialog::at_x(ui, 105.0);
+                dialog::dropdown(
+                    ui,
+                    "om-post",
+                    &mut self.post,
+                    &[
+                        Choice::Item(tr("None")),
+                        Choice::Separator,
+                        Choice::Disabled(tr("Import")),
+                        Choice::Disabled(tr("Import & Replace Usage")),
+                        Choice::Item(tr("Set Proxy")),
+                    ],
+                    200.0,
+                );
+                dialog::at_x(ui, 315.0);
+                dialog::fixed_check(ui, false, tr("Include Source XMP Metadata"));
+            });
+        });
+        ui.add_space(13.0);
+        let video = !audio_only(self.format);
+        dialog::group_box(
+            ui,
+            GroupTitle::FixedCheck(tr("Video Output"), video),
+            |ui| {
+                self.video_output(ui, size);
+            },
+        );
+        ui.add_space(10.0);
+        self.audio_output(ui);
+    }
+
+    fn video_output(&mut self, ui: &mut Ui, size: Option<[u32; 2]>) {
+        let [w, h] = size.unwrap_or([0, 0]);
+        dialog::line(ui, 24.0, |ui| {
+            dialog::label_to(ui, 97.0, tr("Channels:"));
+            dialog::at_x(ui, 105.0);
+            let alpha = render_queue::supports_alpha(self.format);
+            let choices = [
+                Choice::Item("RGB"),
+                Choice::Disabled("Alpha"),
+                if alpha {
+                    Choice::Item("RGB + Alpha")
+                } else {
+                    Choice::Disabled("RGB + Alpha")
+                },
+            ];
+            let mut i = if self.channels == Channels::RgbAlpha {
+                2
+            } else {
+                0
+            };
+            if dialog::dropdown(ui, "om-channels", &mut i, &choices, 180.0).changed() {
+                self.channels = if i == 2 {
+                    Channels::RgbAlpha
+                } else {
+                    Channels::Rgb
+                };
+            }
+            dialog::at_x(ui, 373.0);
+            let options = video_options(self.format);
+            if dialog::enabled_ui(ui, options.is_some(), |ui| {
+                dialog::button(ui, tr("Format Options..."), 119.0)
+            })
+            .clicked()
+                && let Some(sub) = options
+            {
+                self.sub = Some((sub, self.format, self.bit_rate, self.pcm_audio));
+            }
+        });
+        ui.add_space(5.0);
+        dialog::line(ui, 24.0, |ui| {
+            dialog::label_to(ui, 97.0, tr("Depth:"));
+            dialog::at_x(ui, 105.0);
+            let current = depth_index(self.format, self.channels);
+            let mut choices: Vec<Choice<'_>> = DEPTHS
+                .iter()
+                .enumerate()
+                .map(|(i, d)| {
+                    if i == current {
+                        Choice::Item(tr(d))
+                    } else {
+                        Choice::Disabled(tr(d))
+                    }
+                })
+                .collect();
+            choices.insert(7, Choice::Separator);
+            dialog::dropdown(ui, "om-depth", &mut { current }, &choices, 180.0);
+            dialog::at_x(ui, 372.0);
+            ui.label(format_summary(self.format, self.bit_rate));
+        });
+        ui.add_space(5.0);
+        dialog::line(ui, 24.0, |ui| {
+            dialog::label_to(ui, 97.0, tr("Color:"));
+            dialog::at_x(ui, 105.0);
+            // BAE writes straight alpha (EXR premultiplied, as EXR wants);
+            // without alpha the color is matted over the background.
+            let straight = self.channels == Channels::RgbAlpha && self.format != ExportFormat::Exr;
+            let (a, b) = (tr("Straight (Unmatted)"), tr("Premultiplied (Matted)"));
+            let choices = if straight {
+                [Choice::Item(a), Choice::Disabled(b)]
+            } else {
+                [Choice::Disabled(a), Choice::Item(b)]
+            };
+            dialog::dropdown(ui, "om-color", &mut usize::from(!straight), &choices, 180.0);
+        });
+        ui.add_space(5.0);
+        dialog::enabled_ui(ui, false, |ui| {
+            dialog::line(ui, 24.0, |ui| {
+                dialog::label_to(ui, 97.0, tr("Starting #:"));
+                dialog::at_x(ui, 106.0);
+                ui.label(if self.format.is_image() {
+                    self.first.to_string()
+                } else {
+                    "0".to_owned()
+                });
+                dialog::at_x(ui, 172.0);
+                dialog::fixed_check(ui, true, tr("Use Comp Frame Number"));
+            });
+        });
+        ui.add_space(12.0);
+        let ratio = aspect_text(w, h);
+        dialog::group_box(ui, GroupTitle::FixedCheck(tr("Resize"), false), |ui| {
+            dialog::line(ui, 18.0, |ui| {
+                column_title(ui, 95.0, tr("Width"));
+                column_title(ui, 179.0, tr("Height"));
+                dialog::at_x(ui, 235.0);
+                dialog::fixed_check(ui, true, &ratio);
+            });
+            ui.add_space(10.0);
+            let sizes = |ui: &mut Ui| {
+                dialog::at_x(ui, 96.0);
+                ui.label(w.to_string());
+                dialog::at_x(ui, 162.0);
+                ui.label("x");
+                dialog::at_x(ui, 179.0);
+                ui.label(h.to_string());
+            };
+            dialog::line(ui, 18.0, |ui| {
+                dialog::label_to(ui, 85.0, tr("Rendering at:"));
+                sizes(ui);
+            });
+            ui.add_space(1.0);
+            dialog::line(ui, 24.0, |ui| {
+                dialog::label_to(ui, 85.0, tr("Resize to:"));
+                sizes(ui);
+                dialog::at_x(ui, 245.0);
+                dialog::fixed_dropdown(ui, "om-resize-preset", tr("Custom"), 270.0);
+            });
+            ui.add_space(3.0);
+            dialog::line(ui, 24.0, |ui| {
+                dialog::label_to(ui, 85.0, tr("Resize %:"));
+                dialog::at_x(ui, 162.0);
+                ui.label("x");
+                dialog::label_to(ui, 406.0, tr("Resize Quality:"));
+                dialog::at_x(ui, 415.0);
+                dialog::fixed_dropdown(ui, "om-resize-quality", tr("High"), 100.0);
+            });
+        });
+        ui.add_space(13.0);
+        dialog::group_box(ui, GroupTitle::FixedCheck(tr("Crop"), false), |ui| {
+            dialog::line(ui, 24.0, |ui| {
+                dialog::at_x(ui, 22.0);
+                dialog::fixed_check(ui, false, tr("Use Region of Interest"));
+                dialog::at_x(ui, 223.0);
+                ui.label(
+                    tr("Final Size: {w} x {h}")
+                        .replace("{w}", &w.to_string())
+                        .replace("{h}", &h.to_string()),
+                );
+            });
+            ui.add_space(9.0);
+            dialog::line(ui, 18.0, |ui| {
+                for (label, x, value_x) in [
+                    ("Top:", 0.0, 31.0),
+                    ("Left:", 119.0, 150.0),
+                    ("Bottom:", 239.0, 287.0),
+                    ("Right:", 375.0, 413.0),
+                ] {
+                    dialog::at_x(ui, x);
+                    ui.label(tr(label));
+                    dialog::at_x(ui, value_x);
+                    ui.label("0");
+                }
+            });
+        });
+    }
+
+    fn audio_output(&mut self, ui: &mut Ui) {
+        let audio = has_audio(self.format);
+        // What BAE writes: sound when the comp has some (WAV always); PCM is
+        // 24-bit, AAC 16-bit.
+        let (labels, mut mode) = if audio_only(self.format) {
+            (
+                [
+                    Choice::Item(tr("Audio Output On")),
+                    Choice::Disabled(tr("Audio Output Auto")),
+                    Choice::Disabled(tr("Audio Output Off")),
+                ],
+                0,
+            )
+        } else if audio {
+            (
+                [
+                    Choice::Disabled(tr("Audio Output On")),
+                    Choice::Item(tr("Audio Output Auto")),
+                    Choice::Disabled(tr("Audio Output Off")),
+                ],
+                1,
+            )
+        } else {
+            (
+                [
+                    Choice::Disabled(tr("Audio Output On")),
+                    Choice::Disabled(tr("Audio Output Auto")),
+                    Choice::Item(tr("Audio Output Off")),
+                ],
+                2,
+            )
+        };
+        let note = match mode {
+            0 => tr("A silent audio track will be output if the composition has no audio."),
+            1 => tr("Audio will be output only if the composition has audio."),
+            _ => "",
+        };
+        let pcm =
+            self.format == ExportFormat::Wav || (self.format.is_quicktime() && self.pcm_audio);
+        dialog::enabled_ui(ui, audio, |ui| {
+            dialog::group_box(
+                ui,
+                GroupTitle::Dropdown {
+                    id_salt: Id::new("om-audio"),
+                    selected: &mut mode,
+                    choices: &labels,
+                    width: 160.0,
+                },
+                |ui| {
+                    dialog::line(ui, 18.0, |ui| ui.label(note));
+                    ui.add_space(3.0);
+                    dialog::line(ui, 24.0, |ui| {
+                        let (rate, bits, channels) = if audio {
+                            (
+                                "48.000 kHz",
+                                if pcm { tr("24 Bit") } else { tr("16 Bit") },
+                                tr("Stereo"),
+                            )
+                        } else {
+                            ("", "", "")
+                        };
+                        dialog::fixed_dropdown(ui, "om-rate", rate, 90.0);
+                        dialog::at_x(ui, 95.0);
+                        dialog::fixed_dropdown(ui, "om-bits", bits, 90.0);
+                        dialog::at_x(ui, 190.0);
+                        dialog::fixed_dropdown(ui, "om-stereo", channels, 90.0);
+                        dialog::at_x(ui, 393.0);
+                        let sub = audio_options(self.format);
+                        if dialog::enabled_ui(ui, sub.is_some(), |ui| {
+                            dialog::button(ui, tr("Format Options..."), 119.0)
+                        })
+                        .clicked()
+                            && let Some(sub) = sub
+                        {
+                            self.sub = Some((sub, self.format, self.bit_rate, self.pcm_audio));
+                        }
+                    });
+                },
+            );
+        });
+    }
+
+    fn color_tab(&self, ui: &mut Ui) {
+        // BAE has no color management: AE's text for a project with it off.
+        dialog::group_box(ui, GroupTitle::Text(tr("Color Space")), |ui| {
+            dialog::enabled_ui(ui, false, |ui| {
+                dialog::line(ui, 24.0, |ui| {
+                    dialog::at_x(ui, 131.0);
+                    dialog::fixed_check(
+                        ui,
+                        false,
+                        tr("Preserve RGB (disable color management conversions for this item)"),
+                    );
+                });
+                ui.add_space(12.0);
+                dialog::line(ui, 24.0, |ui| {
+                    dialog::label_to(ui, 118.0, tr("Output Color Space:"));
+                    dialog::at_x(ui, 128.0);
+                    dialog::fixed_dropdown(ui, "om-ocs", tr("Working Color Space - None"), 200.0);
+                    dialog::at_x(ui, 333.0);
+                    dialog::fixed_check(ui, false, tr("Show all"));
+                });
+                ui.add_space(13.0);
+                dialog::line(ui, 24.0, |ui| {
+                    dialog::label_to(ui, 118.0, tr("Convert To Linear Light:"));
+                    dialog::at_x(ui, 128.0);
+                    dialog::fixed_dropdown(ui, "om-linear", tr("On for 32 bpc"), 200.0);
+                });
+                ui.add_space(12.0);
+                dialog::line(ui, 24.0, |ui| {
+                    dialog::at_x(ui, 131.0);
+                    dialog::fixed_check(ui, false, tr("Embed color space"));
+                });
+            });
+        });
+        ui.add_space(13.0);
+        let embeds = matches!(self.format, ExportFormat::Png | ExportFormat::Tiff)
+            || self.format.is_quicktime();
+        dialog::group_box(ui, GroupTitle::Text(tr("Description")), |ui| {
+            ui.set_min_height(374.0);
+            for (i, text) in [
+                tr("Color management is off. To turn color management on, go to Project Settings."),
+                tr("Color values will not be converted because color management is off."),
+                if embeds {
+                    tr("The output color space will not be embedded.")
+                } else {
+                    tr("This format does not support embedded profiles.")
+                },
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if i > 0 {
+                    ui.add_space(12.0);
+                }
+                dialog::line(ui, 18.0, |ui| ui.label(text));
+            }
+        });
+    }
+}
+
+/// A column title of Resize's header row at `x`: AE sets it 4 pt lower than
+/// the row's Lock checkbox.
+fn column_title(ui: &mut Ui, x: f32, text: &str) {
+    dialog::at_x(ui, x);
+    let ink = ui.visuals().text_color();
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), bae_ui::theme::body(), ink);
+    let (rect, resp) =
+        ui.allocate_exact_size(egui::vec2(galley.size().x, 18.0), egui::Sense::hover());
+    let top = rect.top() + 4.0 + (18.0 - galley.size().y) / 2.0;
+    ui.painter()
+        .galley(egui::pos2(rect.left(), top), galley, ink);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
+}
+
+/// "Lock Aspect Ratio to 16:9 (1.78)" for a `w` × `h` frame.
+fn aspect_text(w: u32, h: u32) -> String {
+    fn gcd(a: u32, b: u32) -> u32 {
+        if b == 0 { a.max(1) } else { gcd(b, a % b) }
+    }
+    let g = gcd(w, h);
+    let ratio = if h > 0 { w as f64 / h as f64 } else { 1.0 };
+    tr_om("om:Lock Aspect Ratio to {w}:{h} ({ratio})")
+        .replace("{w}", &(w / g).to_string())
+        .replace("{h}", &(h / g).to_string())
+        .replace("{ratio}", &format!("{ratio:.2}"))
+}
+
+/// Draws the open Format Options dialog; `Some(true)` on OK, `Some(false)`
+/// on Cancel. AE's H.264 and QuickTime options are Media Encoder's: export
+/// settings with a summary, then tabbed sections; what BAE writes is
+/// editable (H.264 bit rate, QuickTime codec and sound), the rest greyed.
+fn sub_dialog(
+    ctx: &egui::Context,
+    sub: &mut SubDialog,
+    format: &mut ExportFormat,
+    rate: &mut f64,
+    pcm: &mut bool,
+    size: Option<[u32; 2]>,
+    fps: Option<f64>,
+) -> Option<bool> {
+    let id = Id::new("bae-ui-motion.output-module.options");
+    let title = match sub {
+        SubDialog::H264 { .. } => tr("H.264 Options"),
+        SubDialog::QuickTime { .. } => tr("QuickTime Options"),
+        SubDialog::Tiff => tr("TIFF Options"),
+        SubDialog::Png => tr("PNG Options"),
+        SubDialog::Exr => "OpenEXR Options",
+        SubDialog::Wav => "WAV Options",
+    };
+    let [w, h] = size.unwrap_or([0, 0]);
+    let fps = mbps(fps.unwrap_or(30.0));
+    let shown = dialog::window(ctx, id, title, |ui| {
+        ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+        match sub {
+            SubDialog::Tiff => {
+                ui.set_width(120.0);
+                dialog::line(ui, 24.0, |ui| {
+                    dialog::fixed_check(ui, false, tr("LZW Compression"))
+                });
+                ui.add_space(15.0);
+                dialog::line(ui, 24.0, |ui| {
+                    dialog::fixed_check(ui, false, tr("IBM PC Byte Order"))
+                });
+            }
+            SubDialog::Png => png_options(ui),
+            SubDialog::Exr => exr_options(ui),
+            SubDialog::Wav => {
+                // Media Encoder's WAV exporter: one Audio tab.
+                ui.set_width(430.0);
+                dialog::tabs(ui, &mut 0, &[tr("Audio")]);
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    ui.set_min_height(PAGE_H + 176.0);
+                    dialog::group_box(ui, GroupTitle::Text(tr("Basic Audio Settings")), |ui| {
+                        option_row(ui, 70.0, tr("Audio Codec:"), |ui| {
+                            ui.label(tr("Uncompressed"));
+                        });
+                    });
+                });
+            }
+            SubDialog::H264 { tab } | SubDialog::QuickTime { tab } => {
+                let h264 = !format.is_quicktime();
+                ui.set_width(430.0);
+                let video = if h264 {
+                    tr("VBR, 1 pass, Target {rate} Mbps").replace("{rate}", &format!("{rate:.2}"))
+                } else {
+                    format_summary(*format, *rate)
+                };
+                let audio = if h264 {
+                    "AAC, 192 kbps, 48 kHz, Stereo".to_owned()
+                } else if *pcm {
+                    tr("Uncompressed, 48000 Hz, Stereo, 24 bit").to_owned()
+                } else {
+                    "AAC, 48000 Hz, Stereo".to_owned()
+                };
+                dialog::group_box(ui, GroupTitle::Text(tr("Export Settings")), |ui| {
+                    dialog::line(ui, 24.0, |ui| {
+                        dialog::fixed_check(ui, true, tr("Export Captions"))
+                    });
+                    ui.add_space(8.0);
+                    dialog::group_box(ui, GroupTitle::Text(tr("Summary")), |ui| {
+                        let output = format!("{w}x{h} (1.0), {fps} fps, {}", tr("Progressive"));
+                        for (i, text) in [output, video, audio].into_iter().enumerate() {
+                            dialog::line(ui, 15.0, |ui| {
+                                dialog::label_to(ui, 40.0, if i == 0 { tr("Output:") } else { "" });
+                                dialog::at_x(ui, 44.0);
+                                ui.label(text);
+                            });
+                        }
+                    });
+                });
+                ui.add_space(16.0);
+                let names: &[&str] = if h264 {
+                    &[tr("Video"), tr("Audio"), tr("Multiplexer")]
+                } else {
+                    &[tr("Video"), tr("Audio")]
+                };
+                dialog::tabs(ui, tab, names);
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    ui.set_min_height(PAGE_H);
+                    match (h264, *tab) {
+                        (true, 0) => h264_video(ui, rate),
+                        (true, 1) => h264_audio(ui),
+                        (true, _) => h264_multiplexer(ui),
+                        (false, 0) => quicktime_video(ui, format),
+                        (false, _) => quicktime_audio(ui, format, pcm),
+                    }
+                });
+            }
+        }
+        dialog::buttons(ui, true)
+    });
+    match shown {
+        Some(Outcome::Ok) => Some(true),
+        Some(Outcome::Cancel) => Some(false),
+        Some(Outcome::None) => None,
+        None => dialog::closed_by_title_bar(ctx, id).then_some(false),
+    }
+}
+
+/// One "Label: control" row of the exporter options, the label ending at
+/// `label_w`.
+fn option_row(ui: &mut Ui, label_w: f32, label: &str, add: impl FnOnce(&mut Ui)) {
+    dialog::line(ui, 24.0, |ui| {
+        dialog::label_to(ui, label_w, label);
+        dialog::at_x(ui, label_w + 8.0);
+        add(ui);
+    });
+}
+
+fn h264_video(ui: &mut Ui, rate: &mut f64) {
+    dialog::group_box(ui, GroupTitle::Text(tr("Encoding Settings")), |ui| {
+        dialog::enabled_ui(ui, false, |ui| {
+            for (i, (label, value)) in [
+                (tr("Performance:"), tr("Hardware Encoding")),
+                (tr("Profile:"), "Main"),
+                (tr("Level:"), "4.1"),
+                (tr("HDR Graphics White (Nits):"), "100 (63% HLG, 51% PQ)"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if i > 0 {
+                    ui.add_space(16.0);
+                }
+                option_row(ui, 140.0, label, |ui| {
+                    dialog::fixed_dropdown(ui, label, value, 230.0);
+                });
+            }
+        });
+    });
+    ui.add_space(12.0);
+    dialog::group_box(ui, GroupTitle::Text(tr("Bitrate Settings")), |ui| {
+        dialog::enabled_ui(ui, false, |ui| {
+            option_row(ui, 140.0, tr("Bitrate Encoding:"), |ui| {
+                let _ = bae_ui::widgets::radio(ui, false, "CBR");
+                dialog::at_x(ui, 270.0);
+                let _ = bae_ui::widgets::radio(ui, true, tr("VBR, 1 pass"));
+            });
+        });
+        ui.add_space(14.0);
+        option_row(ui, 140.0, tr("Target Bitrate [Mbps]:"), |ui| {
+            ui.add(egui::Slider::new(rate, 1.0..=80.0).show_value(false));
+            ui.add_space(8.0);
+            super::fields::number(ui, rate, 0.1..=800.0, 2, "", tr("Target Bitrate [Mbps]:"));
+        });
+    });
+    ui.add_space(12.0);
+    dialog::group_box(ui, GroupTitle::Text(tr("Advanced Settings")), |ui| {
+        dialog::line(ui, 24.0, |ui| {
+            dialog::fixed_check(ui, false, tr("Key Frame Distance:"));
+        });
+    });
+    ui.add_space(12.0);
+    dialog::group_box(ui, GroupTitle::Text(tr("VR Video")), |ui| {
+        dialog::line(ui, 24.0, |ui| {
+            dialog::fixed_check(ui, false, tr("Video Is VR"));
+        });
+    });
+}
+
+fn h264_audio(ui: &mut Ui) {
+    fixed_group(ui, tr("Audio Format Settings"), |ui| {
+        option_row(ui, 70.0, tr("Audio Format:"), |ui| {
+            let _ = bae_ui::widgets::radio(ui, true, "AAC");
+            dialog::at_x(ui, 240.0);
+            let _ = bae_ui::widgets::radio(ui, false, "MPEG");
+        });
+    });
+    ui.add_space(12.0);
+    fixed_group(ui, tr("Basic Audio Settings"), |ui| {
+        option_row(ui, 70.0, tr("Audio Codec:"), |ui| {
+            dialog::fixed_dropdown(ui, "h264-audio-codec", "AAC", 320.0);
+        });
+    });
+    ui.add_space(12.0);
+    fixed_group(ui, tr("Bitrate Settings"), |ui| {
+        option_row(ui, 70.0, tr("Bitrate [kbps]:"), |ui| {
+            dialog::fixed_dropdown(ui, "h264-audio-rate", "192", 320.0);
+        });
+    });
+}
+
+fn h264_multiplexer(ui: &mut Ui) {
+    fixed_group(ui, tr("Basic Settings"), |ui| {
+        option_row(ui, 120.0, tr("Multiplexer:"), |ui| {
+            dialog::fixed_dropdown(ui, "h264-mux", "MP4", 276.0);
+        });
+        ui.add_space(16.0);
+        option_row(ui, 120.0, tr("Stream Compatibility:"), |ui| {
+            dialog::fixed_dropdown(ui, "h264-stream", tr("Standard"), 276.0);
+        });
+    });
+}
+
+/// The tab page height of the exporter options (AE's window: 857 pt).
+const PAGE_H: f32 = 540.0;
+
+/// AE's PNG Options: what BAE writes (no interlacing, no HDR10 metadata).
+fn png_options(ui: &mut Ui) {
+    ui.set_width(311.0);
+    dialog::line(ui, 24.0, |ui| {
+        dialog::label_to(ui, 98.0, tr("Compression:"));
+        dialog::at_x(ui, 116.0);
+        dialog::dropdown(
+            ui,
+            "png-compression",
+            &mut 0,
+            &[Choice::Item(tr("None")), Choice::Disabled(tr("Interlaced"))],
+            160.0,
+        );
+    });
+    ui.add_space(8.0);
+    dialog::line(ui, 18.0, |ui| {
+        dialog::at_x(ui, 34.0);
+        dialog::fixed_check(ui, false, "Include HDR10 metadata");
+    });
+    ui.add_space(10.0);
+    fixed_group(ui, "Mastering Display Color Volume", |ui| {
+        option_row(ui, 123.0, "Color Primaries:", |ui| {
+            dialog::fixed_dropdown(ui, "png-primaries", "P3D65", 160.0);
+        });
+        ui.add_space(4.0);
+        for (label, value) in [
+            ("Luminance Min (cd/m^2):", "0"),
+            ("Luminance Max (cd/m^2):", "1000"),
+        ] {
+            ui.add_space(4.0);
+            option_row(ui, 123.0, label, |ui| {
+                ui.add_space(3.0);
+                ui.label(value);
+            });
+        }
+    });
+    ui.add_space(9.0);
+    fixed_group(ui, "Content Light Levels", |ui| {
+        for (label, value) in [("Maximum (cd/m^2):", "1000"), ("Average (cd/m^2):", "200")] {
+            option_row(ui, 123.0, label, |ui| {
+                ui.add_space(3.0);
+                ui.label(value);
+            });
+        }
+    });
+}
+
+/// The OpenEXR exporter's options: BAE writes 16-line Zip, half float, RGB.
+fn exr_options(ui: &mut Ui) {
+    ui.set_width(250.0);
+    dialog::line(ui, 24.0, |ui| {
+        dialog::label_to(ui, 115.0, tr("Compression:"));
+        dialog::at_x(ui, 121.0);
+        dialog::fixed_dropdown(ui, "exr-compression", "Zip16", 100.0);
+    });
+    ui.add_space(14.0);
+    dialog::line(ui, 24.0, |ui| {
+        dialog::at_x(ui, 52.0);
+        dialog::fixed_check(ui, false, "Luminance/Chroma");
+    });
+    ui.add_space(4.0);
+    dialog::line(ui, 24.0, |ui| {
+        dialog::at_x(ui, 52.0);
+        dialog::fixed_check(ui, false, "32-bit float");
+    });
+    dialog::line(ui, 14.0, |ui| {
+        dialog::at_x(ui, 73.0);
+        ui.label("(not recommended)");
+    });
+}
+
+fn quicktime_video(ui: &mut Ui, format: &mut ExportFormat) {
+    dialog::group_box(ui, GroupTitle::Text(tr("Video Codec")), |ui| {
+        option_row(ui, 90.0, tr("Video Codec:"), |ui| {
+            let codecs = qt_codecs();
+            let names: Vec<Choice<'_>> = codecs.iter().map(|&(_, n)| Choice::Item(tr(n))).collect();
+            let mut i = codecs.iter().position(|(f, _)| f == format).unwrap_or(0);
+            if dialog::dropdown(ui, "qt-codec", &mut i, &names, 300.0).changed() {
+                *format = codecs[i].0;
+            }
+        });
+    });
+    ui.add_space(12.0);
+    fixed_group(ui, tr("Basic Video Settings"), |ui| {
+        option_row(ui, 90.0, tr("Quality:"), |ui| {
+            ui.add(egui::Slider::new(&mut 100.0, 0.0..=100.0).show_value(false));
+            ui.add_space(8.0);
+            ui.label("100");
+        });
+    });
+    ui.add_space(12.0);
+    fixed_group(ui, tr("Bitrate Settings"), |ui| {
+        dialog::line(ui, 24.0, |ui| {
+            dialog::fixed_check(ui, false, tr("Limit data rate to 1,000 kbps"));
+        });
+    });
+    ui.add_space(12.0);
+    fixed_group(ui, tr("Advanced Settings"), |ui| {
+        dialog::line(ui, 24.0, |ui| {
+            dialog::fixed_check(ui, false, tr("Key frame every 1 frames"));
+        });
+        ui.add_space(8.0);
+        dialog::line(ui, 24.0, |ui| {
+            dialog::fixed_check(ui, false, tr("Frame Reordering"));
+        });
+    });
+}
+
+/// A titled section whose settings BAE does not have: greyed, its title not
+/// (AE).
+fn fixed_group(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    dialog::group_box(ui, GroupTitle::Text(title), |ui| {
+        dialog::enabled_ui(ui, false, add)
+    });
+}
+
+fn quicktime_audio(ui: &mut Ui, format: &ExportFormat, pcm: &mut bool) {
+    dialog::group_box(ui, GroupTitle::Text(tr("Basic Audio Settings")), |ui| {
+        option_row(ui, 70.0, tr("Audio Codec:"), |ui| {
+            // Animation movies are written by BAE: uncompressed sound only.
+            // AAC is BAE's (AE's QuickTime writes uncompressed sound).
+            let aac = *format != ExportFormat::QuickTimeAnimation;
+            let choices = [
+                Choice::Item(tr("Uncompressed")),
+                if aac {
+                    Choice::Item("AAC")
+                } else {
+                    Choice::Disabled("AAC")
+                },
+            ];
+            let mut i = usize::from(!*pcm && aac);
+            if dialog::dropdown(ui, "qt-audio-codec", &mut i, &choices, 200.0).changed() {
+                *pcm = i == 0;
+            }
+        });
+    });
 }
 
 /// English strings of these dialogs (i18n completeness test).
@@ -458,19 +1644,138 @@ pub(crate) const STRINGS: &[&str] = &[
     "Use this frame rate:",
     "Options",
     "Skip existing files (allows multi-machine rendering)",
+    "Composition \"{name}\"",
+    "Draft",
+    "Wireframe",
+    "Current Settings",
+    "Full",
+    "Half",
+    "Third",
+    "Quarter",
+    "All On",
+    "8 bits per channel",
+    "16 bits per channel",
+    "32 bits per channel",
+    "Off for All Layers",
+    "Upper Field First",
+    "Lower Field First",
+    "3:2 Pulldown:",
+    "Frame Rate",
+    "Start: {time}",
+    "End: {time}",
+    "Duration: {time}",
+    "Custom Time Span",
+    "Start",
+    "End",
+    "Duration",
+    "is {time}  Base {base}",
     "Output Module Settings",
     "Format:",
     "Post-Render Action:",
-    "None",
+    "Include Project Link",
+    "Include Source XMP Metadata",
+    "Import & Replace Usage",
+    "DPX/Cineon Sequence",
+    "IFF Sequence",
+    "JPEG Sequence",
+    "OpenEXR Sequence",
+    "PNG Sequence",
+    "Photoshop Sequence",
+    "Radiance Sequence",
+    "SGI Sequence",
+    "TIFF Sequence",
+    "Targa Sequence",
     "Video Output",
-    "Channels:",
-    "Depth:",
-    "Millions of Colors",
-    "Color:",
-    "Premultiplied (Matted)",
-    "Bitrate:",
     "Resize",
     "Crop",
-    "Audio Output",
+    "Channels:",
+    "Depth:",
+    "256 Colors",
+    "Millions of Colors",
+    "Millions of Colors+",
+    "Trillions of Colors",
+    "Trillions of Colors+",
+    "Floating Point",
+    "Floating Point+",
+    "256 Grays",
+    "Floating Point Gray",
+    "Straight (Unmatted)",
+    "Premultiplied (Matted)",
+    "Starting #:",
+    "Use Comp Frame Number",
+    "Format Options...",
+    "VBR, Target {rate} Mbps",
+    "om:Lock Aspect Ratio to {w}:{h} ({ratio})",
+    "Rendering at:",
+    "Resize to:",
+    "Resize %:",
+    "Resize Quality:",
+    "High",
+    "Use Region of Interest",
+    "Final Size: {w} x {h}",
+    "Audio Output On",
     "Audio Output Auto",
+    "Audio Output Off",
+    "Audio will be output only if the composition has audio.",
+    "A silent audio track will be output if the composition has no audio.",
+    "16 Bit",
+    "24 Bit",
+    "Stereo",
+    "Color Space",
+    "Preserve RGB (disable color management conversions for this item)",
+    "Output Color Space:",
+    "Working Color Space - None",
+    "Show all",
+    "Convert To Linear Light:",
+    "On for 32 bpc",
+    "Embed color space",
+    "Color management is off. To turn color management on, go to Project Settings.",
+    "Color values will not be converted because color management is off.",
+    "This format does not support embedded profiles.",
+    "The output color space will not be embedded.",
+    "TIFF Options",
+    "LZW Compression",
+    "IBM PC Byte Order",
+    "H.264 Options",
+    "QuickTime Options",
+    "Export Settings",
+    "Export Captions",
+    "Summary",
+    "Output:",
+    "Progressive",
+    "Multiplexer",
+    "Encoding Settings",
+    "Performance:",
+    "Hardware Encoding",
+    "Profile:",
+    "Level:",
+    "HDR Graphics White (Nits):",
+    "Bitrate Settings",
+    "Bitrate Encoding:",
+    "VBR, 1 pass",
+    "VBR, 1 pass, Target {rate} Mbps",
+    "Target Bitrate [Mbps]:",
+    "Advanced Settings",
+    "Key Frame Distance:",
+    "VR Video",
+    "Video Is VR",
+    "Audio Format Settings",
+    "Audio Format:",
+    "Basic Audio Settings",
+    "Audio Codec:",
+    "Bitrate [kbps]:",
+    "Basic Settings",
+    "Multiplexer:",
+    "Stream Compatibility:",
+    "PNG Options",
+    "Compression:",
+    "Interlaced",
+    "Video Codec:",
+    "Basic Video Settings",
+    "Limit data rate to 1,000 kbps",
+    "Key frame every 1 frames",
+    "Frame Reordering",
+    "Uncompressed",
+    "Uncompressed, 48000 Hz, Stereo, 24 bit",
+    "Video Codec",
 ];

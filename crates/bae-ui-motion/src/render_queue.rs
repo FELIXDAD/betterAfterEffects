@@ -2633,8 +2633,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Output modules must use different files.",
         "每个输出模块需要使用不同的文件。",
     ),
-    ("Video Codec", "视频编码器"),
-    ("24-bit PCM", "24 位 PCM"),
+    ("Video Codec", "视频编解码器"),
     ("Save Frame As File", "帧另存为文件"),
     // AE 26's Render Queue (渲染队列) terms.
     ("Needs Output", "需要输出"),
