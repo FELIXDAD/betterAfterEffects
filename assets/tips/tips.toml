@@ -1,0 +1,252 @@
+# Daily tips shown in an empty Composition panel (zh / en).
+# Shortcuts use AE Windows notation; on macOS Ctrl is ⌘ and Alt is Option
+# (see Help > Keyboard Shortcuts...). Only tips for features BAE already supports.
+
+[[tips]]
+zh = "空格键播放或暂停当前合成预览（与 AE 相同）。数字键盘 0 也可以。"
+en = "Press Space to play or pause the active composition (same as AE). Numpad 0 works too."
+author = "BAE"
+
+[[tips]]
+zh = "按 U 只展开已设置关键帧的属性；再按 U 收起。Shift+U 是在已展开内容上追加显示。"
+en = "Press U to twirl down only properties with keyframes; U again collapses them. Shift+U adds to what is already revealed."
+author = "BAE"
+
+[[tips]]
+zh = "P / S / R / T / A 分别展开位置、缩放、旋转、不透明度和锚点。加 Shift 可叠加展开多项。"
+en = "P, S, R, T, and A reveal Position, Scale, Rotation, Opacity, and Anchor Point. Hold Shift to reveal more than one at once."
+author = "BAE"
+
+[[tips]]
+zh = "按 E 展开效果，按 M 展开遮罩路径，按 F 展开遮罩羽化——和 AE 时间轴快捷键一致。"
+en = "Press E for Effects, M for Mask Path, and F for Mask Feather—same Timeline shortcuts as AE."
+author = "BAE"
+
+[[tips]]
+zh = "Alt+Shift 再加 P/S/R/T/A 等字母，可在当前时间切换该属性的关键帧开/关。"
+en = "Alt+Shift plus P, S, R, T, or A toggles a keyframe for that property at the current time."
+author = "BAE"
+
+[[tips]]
+zh = "J / K 跳到上一个 / 下一个关键帧。Shift+J / Shift+K 只在当前选中的关键帧之间跳。"
+en = "J and K jump to the previous and next keyframe. Shift+J / Shift+K stay within the current keyframe selection."
+author = "BAE"
+
+[[tips]]
+zh = "选中关键帧后按 F9 应用「轻松缓动」；Shift+F9 为缓动切入，Ctrl+Shift+F9 为缓动切出。"
+en = "With keyframes selected, F9 applies Easy Ease; Shift+F9 is Easy Ease In, Ctrl+Shift+F9 is Easy Ease Out."
+author = "BAE"
+
+[[tips]]
+zh = "Shift+F3 打开或关闭图表编辑器，方便微调速度曲线。"
+en = "Shift+F3 opens or closes the Graph Editor so you can refine speed curves."
+author = "BAE"
+
+[[tips]]
+zh = "B / N 把工作区域起点 / 终点设到当前时间；Ctrl+Alt+B 把工作区域设为图层选区范围。"
+en = "B and N set the work-area start and end to the current time. Ctrl+Alt+B sets the work area to the layer selection."
+author = "BAE"
+
+[[tips]]
+zh = "I / O 跳到选中图层的入点 / 出点；Alt+[ / Alt+] 把入点 / 出点修剪到当前时间。"
+en = "I and O go to the selected layer’s In and Out points. Alt+[ and Alt+] trim In / Out to the current time."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+Shift+D 分割图层（在当前时间切开）。Ctrl+D 复制图层或项目项。"
+en = "Ctrl+Shift+D splits a layer at the current time. Ctrl+D duplicates layers or Project items."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+Shift+C 打开「预合成…」，把选中图层收到嵌套合成里。"
+en = "Ctrl+Shift+C opens Pre-compose… and moves the selected layers into a nested composition."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+Alt+F 让图层适合合成；Ctrl+Alt+Shift+H / G 分别适合合成宽度 / 高度。"
+en = "Ctrl+Alt+F fits a layer to the composition; Ctrl+Alt+Shift+H / G fit to width or height."
+author = "BAE"
+
+[[tips]]
+zh = "时间轴上 = / - 放大或缩小时间显示；分号 (;) 缩放到帧级别；Shift+; 在全长与自定义缩放间切换。"
+en = "In the Timeline, = and - zoom time in or out; ; zooms to frames; Shift+; toggles full vs custom zoom."
+author = "BAE"
+
+[[tips]]
+zh = "D 把时间轴滚动到当前时间；X 把选中图层滚到时间轴顶部。"
+en = "D scrolls the Timeline to the current time. X scrolls the selected layer to the top of the Timeline."
+author = "BAE"
+
+[[tips]]
+zh = "小键盘 *（或 macOS 上 Control+8）给选中图层加标记；Alt+* 打开带对话框的标记。"
+en = "Numpad * (or Control+8 on macOS) adds a layer marker. Alt+* opens the marker dialog."
+author = "BAE"
+
+[[tips]]
+zh = "Shift+0…9 设置合成标记；再按 0…9 跳到对应标记。"
+en = "Shift+0…9 sets composition markers; 0…9 jumps to those markers."
+author = "BAE"
+
+[[tips]]
+zh = "Shift+F4 显示或隐藏时间轴的「父级」列，方便建立父子关系。"
+en = "Shift+F4 shows or hides the Timeline Parent column so you can wire parenting quickly."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+` 展开选中图层下的全部属性；Shift+` 展开时保留单独（Solo）状态。"
+en = "Ctrl+` twirls open all properties under the selected layers. Shift+` keeps Solo state while twirling."
+author = "BAE"
+
+[[tips]]
+zh = "Alt+← / Alt+→ 把选中关键帧微调一帧；再加 Shift 一次移十帧。"
+en = "Alt+← / Alt+→ nudge selected keyframes by one frame; add Shift to move ten frames."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+Alt+A 选中时间轴上所有可见的关键帧，便于一起做轻松缓动或位移。"
+en = "Ctrl+Alt+A selects every visible keyframe in the Timeline—handy before Easy Ease or a nudge."
+author = "BAE"
+
+[[tips]]
+zh = "Page Up / Page Down（或 Ctrl+← / Ctrl+→）按帧步进；加 Shift 一次十帧。"
+en = "Page Up / Page Down (or Ctrl+← / Ctrl+→) step one frame; hold Shift to step ten frames."
+author = "BAE"
+
+[[tips]]
+zh = "Home / End（或 Ctrl+Alt+← / →）跳到合成起点 / 终点；Shift+Home / Shift+End 跳到工作区域两端。"
+en = "Home / End (or Ctrl+Alt+← / →) jump to the composition start or end. Shift+Home / Shift+End jump to the work-area ends."
+author = "BAE"
+
+[[tips]]
+zh = "H 是手形工具，Z 是缩放工具；在合成查看器里拖动即可平移或缩放画面。"
+en = "H is the Hand tool and Z is the Zoom tool—drag in the Composition viewer to pan or zoom."
+author = "BAE"
+
+[[tips]]
+zh = "按 `（反引号）最大化当前面板组；再按一次恢复。Ctrl+\\ 最大化应用窗口。"
+en = "Press ` (backtick) to maximize the current panel group; press again to restore. Ctrl+\\ maximizes the application window."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+S 保存项目；Ctrl+Shift+S 另存为。养成常按保存的习惯。"
+en = "Ctrl+S saves the project; Ctrl+Shift+S is Save As. Save often."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+Z 撤消，Ctrl+Shift+Z 重做。多数编辑命令都占一步历史记录。"
+en = "Ctrl+Z undoes; Ctrl+Shift+Z redoes. Most edits take one History step."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+N 新建合成；Ctrl+I 导入素材；Ctrl+Alt+I 一次导入多个文件。"
+en = "Ctrl+N creates a composition. Ctrl+I imports footage; Ctrl+Alt+I imports multiple files."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+M 把当前合成加入渲染队列，然后在「渲染队列」面板里改输出与模板。"
+en = "Ctrl+M adds the active composition to the Render Queue—then set outputs and templates there."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+Alt+P 打开「设置代理 ▸ 文件…」，给选中的素材或合成指定代理文件。"
+en = "Ctrl+Alt+P opens Set Proxy > File… so you can assign a proxy to selected footage or comps."
+author = "BAE"
+
+[[tips]]
+zh = "项目面板里条目左侧的小方块是代理开关：实心表示正在使用代理，空心表示关闭。点击即可切换。"
+en = "The small square beside a Project item is the proxy switch: filled means the proxy is on, hollow means off. Click to toggle."
+author = "BAE"
+
+[[tips]]
+zh = "文件 ▸ 创建代理 ▸ 静止图像… / 影片… 会按草稿设置渲染代理，并在完成后自动设为该合成的代理。"
+en = "File > Create Proxy > Still… / Movie… queues a draft-resolution proxy and sets it on the composition when rendering finishes."
+author = "BAE"
+
+[[tips]]
+zh = "渲染设置里的「代理使用」可选择：当前设置、使用所有代理、仅使用合成代理、或不使用代理。"
+en = "Render Settings > Proxy Use can follow Current Settings, use all proxies, comps only, or no proxies."
+author = "BAE"
+
+[[tips]]
+zh = "窗口 ▸ 基本图形 打开基本图形面板。从时间轴把属性拖进去，或用动画 ▸ 向基本图形添加属性。"
+en = "Window > Essential Graphics opens the panel. Drag properties from the Timeline, or use Animation > Add Property to Essential Graphics."
+author = "BAE"
+
+[[tips]]
+zh = "嵌套合成图层在时间轴上会显示「基本属性」：每个实例可覆盖主合成在基本图形里发布的属性。"
+en = "Nested composition layers show Essential Properties in the Timeline—each instance can override values published in Essential Graphics."
+author = "BAE"
+
+[[tips]]
+zh = "Alt+Shift+= 为选中属性添加或切换表达式。需要烘焙时用动画 ▸ 关键帧辅助 ▸ 将表达式转换为关键帧。"
+en = "Alt+Shift+= adds or toggles an expression on the selected properties. To bake them, use Animation > Keyframe Assistant > Convert Expression to Keyframes."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+Shift+K 打开「关键帧速度…」，精确设置进出速度与影响。"
+en = "Ctrl+Shift+K opens Keyframe Velocity… for precise incoming and outgoing speed and influence."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+Alt+Shift+E 重新应用「上次效果」，快速把同一效果加到其他图层。"
+en = "Ctrl+Alt+Shift+E reapplies the last effect—handy for stacking the same effect on other layers."
+author = "BAE"
+
+[[tips]]
+zh = "文件 ▸ 导入 ▸ After Effects 项目… 可直接打开 .aep，或导入用 bridges/ae/bae-export.jsx 导出的交换 JSON。"
+en = "File > Import > After Effects Project… opens a .aep directly, or an interchange JSON written by bridges/ae/bae-export.jsx."
+author = "BAE"
+[[tips]]
+zh = "导入 AE 工程后会弹出导入报告：列出找不到的素材、占位效果、未映射属性和未应用的工程设置。"
+en = "After importing an AE project, the import report lists missing footage, placeholder effects, unmapped properties, and settings that were not applied."
+author = "BAE"
+
+[[tips]]
+zh = "文件 ▸ 导出 ▸ AE 脚本 (.jsx)… 生成可在 AE 里运行的重建脚本，方便把工程交回 After Effects。"
+en = "File > Export > AE Script (.jsx)… writes a rebuild script you can run in After Effects to recreate the project."
+author = "BAE"
+
+[[tips]]
+zh = "文件 ▸ 导出 ▸ Lottie (.json)… 导出当前合成（含预合成）。默认会把文字转成形状并把表达式烘焙成逐帧关键帧。"
+en = "File > Export > Lottie (.json)… exports the active composition (with precomps). By default text becomes shapes and expressions bake to per-frame keys."
+author = "BAE"
+
+[[tips]]
+zh = "小键盘 + / - 微调旋转；Alt（或 Ctrl）+ 小键盘 + / - 微调缩放；Ctrl+Alt+小键盘 + / - 微调不透明度。"
+en = "Numpad + / - nudge rotation; Alt (or Ctrl) + numpad + / - nudge scale; Ctrl+Alt + numpad + / - nudge opacity."
+author = "BAE"
+
+[[tips]]
+zh = "方向键微调图层位置一像素；加 Shift 一次十像素。"
+en = "Arrow keys nudge a layer by one pixel; hold Shift to nudge by ten."
+author = "BAE"
+
+[[tips]]
+zh = "Alt+Page Up / Alt+Page Down 把图层时间整体前移或后移一帧；加 Shift 一次十帧。"
+en = "Alt+Page Up / Alt+Page Down slip a layer earlier or later by one frame; add Shift for ten frames."
+author = "BAE"
+
+[[tips]]
+zh = "Ctrl+Home 把图层在查看器中居中；Ctrl+Alt+Home 把锚点移到图层内容中心。"
+en = "Ctrl+Home centers the layer in the view. Ctrl+Alt+Home centers the anchor point in the layer content."
+author = "BAE"
+
+[[tips]]
+zh = "F2 或 Ctrl+Shift+A 取消全选。时间轴很乱时先取消选择再重新点选更安全。"
+en = "F2 or Ctrl+Shift+A deselects all—useful before a careful re-selection in a busy Timeline."
+author = "BAE"
+
+[[tips]]
+zh = "图层开关里的「锁定」「隐藏」（Shy）和「单独」与 AE 相同：单独可只预览关注的图层。"
+en = "Layer Lock, Shy, and Solo switches work like AE: Solo lets you preview just the layers you care about."
+author = "BAE"
+
+[[tips]]
+zh = "帮助 ▸ 键盘快捷键… 可查看并对照完整快捷键表（与 AE 默认布局对齐的部分会标明）。"
+en = "Help > Keyboard Shortcuts… shows the full shortcut map, including which AE defaults BAE already matches."
+author = "BAE"
+
+[[tips]]
+zh = "找不到素材时用文件 ▸ 替换素材 ▸ 文件…（Ctrl+H）重新链接；导入报告里也会提示这条路径。"
+en = "If footage is missing, File > Replace Footage > File… (Ctrl+H) relinks it—the AE import report mentions this path too."
+author = "BAE"
