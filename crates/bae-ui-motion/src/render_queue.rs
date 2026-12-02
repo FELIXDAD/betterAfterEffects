@@ -3372,7 +3372,10 @@ mod tests {
             }
             assert_eq!(
                 format_available(f),
-                f == ExportFormat::Wav || f.is_image() || cfg!(target_os = "macos"),
+                f == ExportFormat::Wav
+                    || f == ExportFormat::QuickTimeAnimation
+                    || f.is_image()
+                    || cfg!(target_os = "macos"),
                 "{f:?}"
             );
         }
