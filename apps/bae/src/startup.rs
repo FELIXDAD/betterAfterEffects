@@ -69,9 +69,9 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     });
     if !is_subcommand && let Some(report) = crash::take_previous_crash(&dirs.crash_reports) {
         tracing::warn!("the previous session crashed; report: {}", report.display());
-        if let Some(copy) = crate::emergency::recovery_copy(&report) {
-            app.insert_resource(crate::emergency::PreviousCrash(copy));
-        }
+        app.insert_resource(crate::emergency::PreviousCrash {
+            copy: crate::emergency::recovery_copy(&report),
+        });
     }
     if !is_subcommand {
         bae_ui_motion::register_preset_index(&mut app, dirs.data.join("Presets"));

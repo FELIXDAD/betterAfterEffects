@@ -48,11 +48,6 @@ pub trait FileDialogs {
     fn confirm_revert(&mut self) -> bool {
         false
     }
-    /// After a crash, AE's Crash Repair Options with the recovery copy the
-    /// crash wrote: `true` = Open Project, `false` = Continue without it.
-    fn offer_crash_recovery(&mut self, _copy: &Path) -> bool {
-        false
-    }
     /// Tell the user something failed.
     fn error(&mut self, message: &str);
 }

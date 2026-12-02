@@ -417,16 +417,17 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: bae_prefs::PrefsStore) -
         menu_registry_generation: 0,
         autosave: crate::autosave::AutoSave::default(),
         emergency: None,
-        crash_recovery: None,
     };
     if global.smoke_test.is_none() {
         shell.emergency = Some(crate::emergency::Emergency::install(
             crate::headless::recovery_dir(&shell.app),
         ));
-        shell.crash_recovery = shell
+        if let Some(crash) = shell
             .app
             .remove_resource::<crate::emergency::PreviousCrash>()
-            .map(|crash| crash.0);
+        {
+            shell.workspace.offer_crash_repair(crash.copy);
+        }
     }
     if let Err(error) = event_loop.run_app(&mut shell) {
         tracing::error!("event loop error: {error}");
@@ -483,8 +484,6 @@ struct Shell {
     autosave: crate::autosave::AutoSave,
     /// The crash recovery copy of the open project (not for smoke tests).
     emergency: Option<crate::emergency::Emergency>,
-    /// The copy the last session's crash wrote, offered once the window is up.
-    crash_recovery: Option<std::path::PathBuf>,
     app: App,
     proxy: EventLoopProxy<UserEvent>,
     smoke: Option<SmokeTest>,
@@ -1002,6 +1001,10 @@ impl Shell {
                     dialog = dialog.set_parent(&*view.window);
                 }
                 dialog.show();
+            } else if request == crate::ui::crash_repair::START_IN_SAFE_MODE {
+                // Crash Repair Options: the user chose it, no second question.
+                self.quit(event_loop);
+                self.restart_safe = event_loop.exiting();
             } else if request == "startup_repair.start_in_safe_mode" {
                 let mut dialog = rfd::MessageDialog::new()
                     .set_title(tr("Start in Safe Mode..."))
@@ -1680,17 +1683,6 @@ impl ApplicationHandler<UserEvent> for Shell {
                 }
                 if let Some(message) = self.startup_error.take() {
                     self.dialogs().error(&message);
-                }
-                if let Some(copy) = self.crash_recovery.take()
-                    && self.dialogs().offer_crash_recovery(&copy)
-                {
-                    self.dispatch(
-                        event_loop,
-                        Invocation::with_params(
-                            ids::OPEN_PROJECT,
-                            serde_json::json!({ "path": copy }),
-                        ),
-                    );
                 }
             }
             Err(error) => self.fail(event_loop, &error),

@@ -141,41 +141,6 @@ impl FileDialogs for Native {
         }
     }
 
-    fn offer_crash_recovery(&mut self, copy: &Path) -> bool {
-        // AE's words: Crash Repair Options, its first sentence, and where the
-        // copy was saved.
-        let detected = tr("We detected a crash in your last session.");
-        let saved = tr("A copy of your project was saved at: {path}.")
-            .replace("{path}", &copy.display().to_string());
-        let dialog = self.message(rfd::MessageLevel::Warning);
-        #[cfg(target_os = "macos")]
-        {
-            let open = tr("Open Project").to_owned();
-            let result = dialog
-                .set_title(detected)
-                .set_description(saved)
-                .set_buttons(rfd::MessageButtons::OkCancelCustom(
-                    open.clone(),
-                    tr("Continue").to_owned(),
-                ))
-                .show();
-            matches!(result, rfd::MessageDialogResult::Custom(c) if c == open)
-        }
-        #[cfg(windows)]
-        {
-            // MessageBoxW has no custom buttons: ask, Yes opens.
-            let result = dialog
-                .set_title(tr("Crash Repair Options"))
-                .set_description(format!(
-                    "{detected}\n\n{saved}\n\n{}",
-                    tr("Open the copy of your project?")
-                ))
-                .set_buttons(rfd::MessageButtons::YesNo)
-                .show();
-            result == rfd::MessageDialogResult::Yes
-        }
-    }
-
     fn confirm_revert(&mut self) -> bool {
         let question =
             tr("Revert the project to the last saved version? All changes will be lost.");

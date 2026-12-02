@@ -22,10 +22,12 @@ use crate::document::{CrashSnapshot, Document};
 /// How long the panic hook waits for the recovery copy.
 const WAIT: Duration = Duration::from_secs(10);
 
-/// The recovery copy the last session's crash wrote, still on disk: the next
-/// launch offers it (AE's Crash Repair Options). An App resource from startup
-/// to the shell.
-pub struct PreviousCrash(pub PathBuf);
+/// The last session crashed: the next launch shows AE's Crash Repair Options,
+/// offering the recovery copy the crash wrote when it is still on disk. An App
+/// resource from startup to the shell.
+pub struct PreviousCrash {
+    pub copy: Option<PathBuf>,
+}
 
 /// The recovery copy a crash report names, when it still exists.
 pub fn recovery_copy(report: &Path) -> Option<PathBuf> {

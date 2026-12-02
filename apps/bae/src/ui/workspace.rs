@@ -200,6 +200,11 @@ pub struct Workspace {
     prefs: Arc<bae_prefs::PrefsStore>,
     settings: bae_ui::settings::SettingsDialog,
     audio_page_visible: bool,
+    /// AE's Crash Repair Options at the launch after a crash.
+    crash_repair: Option<super::crash_repair::CrashRepair>,
+    /// Requests for the shell from the workspace's own dialogs (answered with
+    /// the Preferences buttons' requests).
+    host_requests: Vec<String>,
 }
 
 impl Workspace {
@@ -237,6 +242,8 @@ impl Workspace {
             show_about: false,
             home: false,
             audio_page_visible: false,
+            crash_repair: None,
+            host_requests: Vec::new(),
             prefs,
             settings: bae_ui::settings::SettingsDialog::default()
                 .with_cache_root(
@@ -276,7 +283,8 @@ impl Workspace {
     /// Buttons of the Preferences window the shell runs ([`REVEAL_PREFERENCES`],
     /// `choose:<key>`).
     pub fn take_settings_requests(&mut self) -> Vec<String> {
-        let mut requests = self.settings.take_requests();
+        let mut requests = std::mem::take(&mut self.host_requests);
+        requests.extend(self.settings.take_requests());
         requests.retain(|id| {
             if id == "appearance.reset_coachmarks" {
                 self.workbench.reset_coachmarks();
@@ -298,7 +306,10 @@ impl Workspace {
 
     /// Whether Home or another dialog currently owns keyboard input.
     pub fn modal_open(&self, resources: &Resources) -> bool {
-        self.home || self.workbench.modal_open(resources) || self.settings.is_open()
+        self.home
+            || self.crash_repair.is_some()
+            || self.workbench.modal_open(resources)
+            || self.settings.is_open()
     }
 
     /// Home gives way to native menu commands. Other dialogs retain their modal guard.
@@ -307,12 +318,19 @@ impl Workspace {
         inv.id == bae_ui::action::ids::QUIT || !self.modal_open(resources)
     }
 
+    /// The last session crashed: show Crash Repair Options (`copy`: the
+    /// recovery copy it wrote, when still on disk).
+    pub fn offer_crash_repair(&mut self, copy: Option<std::path::PathBuf>) {
+        self.crash_repair = Some(super::crash_repair::CrashRepair::new(copy));
+    }
+
     /// Close the startup Home screen as soon as a command or project takes its place.
     pub fn dismiss_home(&mut self) {
         if self.home {
             self.home = false;
             // Native events can arrive before another frame refreshes the workbench.
-            self.workbench.set_external_modal(self.settings.is_open());
+            self.workbench
+                .set_external_modal(self.settings.is_open() || self.crash_repair.is_some());
         }
     }
 
@@ -460,10 +478,30 @@ impl Workspace {
                 .workbench
                 .present_panel(ui, &cx, bae_ui::PanelId::new("composition"));
         }
-        self.workbench
-            .set_external_modal(self.settings.is_open() || self.home);
+        self.workbench.set_external_modal(
+            self.settings.is_open() || self.home || self.crash_repair.is_some(),
+        );
         let mut out = self.workbench.ui(ui, &cx, |ui| status_bar(ui, status));
-        if self.home {
+        if let Some(dialog) = &self.crash_repair {
+            use super::crash_repair::Choice;
+            match dialog.show(ui.ctx()) {
+                None => {}
+                Some(Choice::Continue) => self.crash_repair = None,
+                Some(Choice::OpenCopy(path)) => {
+                    self.crash_repair = None;
+                    self.dismiss_home();
+                    out.push(Invocation::with_params(
+                        bae_ui::action::ids::OPEN_PROJECT,
+                        serde_json::json!({ "path": path }),
+                    ));
+                }
+                Some(Choice::StartInSafeMode) => {
+                    self.crash_repair = None;
+                    self.host_requests
+                        .push(super::crash_repair::START_IN_SAFE_MODE.to_owned());
+                }
+            }
+        } else if self.home {
             let modal = egui::Modal::new(egui::Id::new("bae-home")).show(ui.ctx(), |ui| {
                 ui.heading(tr("Welcome to BAE"));
                 ui.horizontal(|ui| {
