@@ -91,6 +91,22 @@ impl Model {
 }
 
 impl Model {
+    /// Memory its triangles and textures take.
+    pub fn byte_size(&self) -> u64 {
+        let parts: usize = self
+            .parts
+            .iter()
+            .map(|p| {
+                size_of_val(p.positions.as_slice())
+                    + size_of_val(p.normals.as_slice())
+                    + size_of_val(p.uvs.as_slice())
+                    + size_of_val(p.indices.as_slice())
+            })
+            .sum();
+        let textures: usize = self.textures.iter().map(|t| t.rgba.len()).sum();
+        (parts + textures) as u64
+    }
+
     /// The box around its triangles (model space): min and max corners.
     pub fn bounds(&self) -> [[f32; 3]; 2] {
         *self.bounds_cache.get_or_init(|| self.compute_bounds())
@@ -368,9 +384,49 @@ pub fn purge() -> usize {
     dropped + extrude::purge()
 }
 
+/// AE's 3D cache: the size in bytes of the models read so far and of the
+/// generated solids ([`purge`] empties it).
+pub fn cache_bytes() -> u64 {
+    let models: u64 = cache()
+        .models
+        .lock()
+        .unwrap()
+        .values()
+        .map(|s| match s {
+            State::Ready(m) => m.byte_size(),
+            _ => 0,
+        })
+        .sum();
+    models + extrude::bytes()
+}
+
 fn read(path: &Path) -> State {
     match load(path) {
         Ok(model) => State::Ready(Arc::new(model)),
         Err(e) => State::Failed(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn purging_the_3d_cache_reads_models_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tri.obj");
+        std::fs::write(&path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+        let State::Ready(first) = get(&path, true) else {
+            panic!("the model did not load");
+        };
+        let size = first.byte_size();
+        assert!(size >= 3 * 12 + 3 * 4, "{size}");
+        assert!(cache_bytes() >= size);
+        // Other tests share the cache: at least this model is dropped.
+        assert!(purge() >= 1);
+        let State::Ready(again) = get(&path, true) else {
+            panic!("the model did not load again");
+        };
+        assert!(!Arc::ptr_eq(&first, &again), "read again from the file");
     }
 }

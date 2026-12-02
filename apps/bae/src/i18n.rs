@@ -117,21 +117,25 @@ const ZH: &[(&str, &str)] = &[
         "“{file}” is a folder but not a BAE project. Choose another name.",
         "“{file}”是一个文件夹，但不是 BAE 项目。请换一个名字。",
     ),
-    ("Empty Disk Cache", "清空磁盘缓存"),
-    // AE 26: $$$/AE/Egg/Dialog/DiskCache/Emptying3DCache/Title, EmptyingAllCache/Title.
-    ("Empty 3D Cache", "清空 3D 缓存"),
-    ("Empty All Caches", "清空所有缓存"),
+    // Edit > Purge > All Cache... / All 3D Cache... (AE 26's Clear Disk Cache
+    // and Clear 3D Cache dialogs).
+    ("Clear Disk Cache", "清除磁盘缓存"),
+    ("Clear 3D Cache", "清除 3D 缓存"),
     (
-        "Delete everything in the 3D cache?",
-        "是否确实要删除 3D 缓存中的所有内容？",
+        "Are you sure you want to delete all files ({size}) from your disk cache?",
+        "是否确实要将磁盘缓存中的所有文件 ({size}) 删除？",
     ),
     (
-        "Delete cached preview frames and everything in the 3D cache?",
-        "是否确实要删除缓存的预览帧和 3D 缓存中的所有内容？",
+        "Are you sure you want to delete all files ({size}) from your 3D cache?",
+        "是否确实要将所有文件 ({size}) 从 3D 缓存中删除？",
     ),
     (
-        "Delete cached preview frames from this folder?",
-        "清除此文件夹中的预览帧缓存？",
+        "Clear disk cache for all versions.",
+        "清除所有版本的磁盘缓存。",
+    ),
+    (
+        "Clear 3D cache for all versions.",
+        "清除所有版本的 3D 缓存。",
     ),
     ("Could not open the project.", "无法打开项目。"),
     ("RAM Available for BAE:", "BAE 可用内存："),

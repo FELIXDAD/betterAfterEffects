@@ -61,6 +61,16 @@ pub(super) fn purge() -> usize {
     std::mem::take(&mut *solids().lock().unwrap()).len()
 }
 
+/// The size of the shared solids in bytes (AE's 3D cache size).
+pub(super) fn bytes() -> u64 {
+    solids()
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, m)| m.byte_size())
+        .sum()
+}
+
 /// Shared extruded solids, by the content they come from (text animates;
 /// the newest few are kept).
 pub fn cached(key: u64, make: impl FnOnce() -> Option<Model>) -> Option<Arc<Model>> {

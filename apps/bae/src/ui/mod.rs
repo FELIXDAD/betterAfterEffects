@@ -1,6 +1,7 @@
 //! The UI layer shared by the window and the headless smoke test: the egui
 //! renderer on the shared device and the `bae-ui` workbench.
 
+pub(crate) mod clear_cache;
 pub(crate) mod crash_repair;
 mod home;
 mod renderer;

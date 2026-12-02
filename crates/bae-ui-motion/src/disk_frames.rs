@@ -278,6 +278,12 @@ impl DiskFrames {
         state.ready = false;
         let _ = self.tx.send(Task::Clear(dir));
     }
+    /// The size of the frames stored in the cache folder (0 while it is being
+    /// indexed or when the disk cache is off).
+    pub fn stored_bytes(&self) -> u64 {
+        let state = self.state.lock().unwrap();
+        state.index.as_ref().map_or(0, |i| i.bytes)
+    }
     pub(crate) fn binary_stamp(&self) -> u64 {
         self.binary_stamp.get().copied().unwrap_or_default()
     }

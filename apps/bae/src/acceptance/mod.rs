@@ -329,11 +329,14 @@ impl Gui {
                 );
             }
             ids::HELP => {}
-            // As `Shell::purge`, without the disk cache's question.
+            // As `Shell::purge`.
             "motion.edit.purge" => {
                 let what = inv.params.get("what").and_then(|w| w.as_str());
                 if matches!(what, Some("undo" | "all_memory" | "memory_and_disk_cache")) {
                     self.doc.clear_undo();
+                }
+                if let Some(purge) = what.and_then(crate::ui::clear_cache::Purge::of) {
+                    self.workspace.ask_clear_cache(purge);
                 }
             }
             _ => {

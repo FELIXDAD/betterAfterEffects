@@ -207,6 +207,8 @@ pub struct Workspace {
     start_after_crash_repair: bool,
     /// Home's Recent list, read when Home opens.
     home_rows: Option<Vec<super::home::Row>>,
+    /// AE's Clear Disk Cache / Clear 3D Cache question before a purge.
+    clear_cache: Option<super::clear_cache::ClearCache>,
     /// Requests for the shell from the workspace's own dialogs (answered with
     /// the Preferences buttons' requests).
     host_requests: Vec<String>,
@@ -250,6 +252,7 @@ impl Workspace {
             crash_repair: None,
             start_after_crash_repair: false,
             home_rows: None,
+            clear_cache: None,
             host_requests: Vec::new(),
             prefs,
             settings: bae_ui::settings::SettingsDialog::default()
@@ -299,6 +302,12 @@ impl Workspace {
                 self.workbench.reset_coachmarks();
                 return false;
             }
+            if super::clear_cache::SETTINGS_BUTTONS.contains(&id.as_str())
+                && let Some(purge) = super::clear_cache::Purge::of(id)
+            {
+                self.clear_cache = Some(super::clear_cache::ClearCache::new(purge, true));
+                return false;
+            }
             true
         });
         requests
@@ -317,6 +326,7 @@ impl Workspace {
     pub fn modal_open(&self, resources: &Resources) -> bool {
         self.home
             || self.crash_repair.is_some()
+            || self.clear_cache.is_some()
             || self.workbench.modal_open(resources)
             || self.settings.is_open()
     }
@@ -325,6 +335,12 @@ impl Workspace {
     pub fn accepts_native_menu(&mut self, resources: &Resources, inv: &Invocation) -> bool {
         self.dismiss_home();
         inv.id == bae_ui::action::ids::QUIT || !self.modal_open(resources)
+    }
+
+    /// Edit ▸ Purge's cache items: AE's Clear Disk Cache / Clear 3D Cache
+    /// question first ([`super::clear_cache`]).
+    pub fn ask_clear_cache(&mut self, purge: super::clear_cache::Purge) {
+        self.clear_cache = Some(super::clear_cache::ClearCache::new(purge, false));
     }
 
     /// The last session crashed: show Crash Repair Options (`copy`: the
@@ -338,8 +354,11 @@ impl Workspace {
         if self.home {
             self.home = false;
             // Native events can arrive before another frame refreshes the workbench.
-            self.workbench
-                .set_external_modal(self.settings.is_open() || self.crash_repair.is_some());
+            self.workbench.set_external_modal(
+                self.settings.is_open()
+                    || self.crash_repair.is_some()
+                    || self.clear_cache.is_some(),
+            );
         }
     }
 
@@ -487,7 +506,10 @@ impl Workspace {
                 .present_panel(ui, &cx, bae_ui::PanelId::new("composition"));
         }
         self.workbench.set_external_modal(
-            self.settings.is_open() || self.home || self.crash_repair.is_some(),
+            self.settings.is_open()
+                || self.home
+                || self.crash_repair.is_some()
+                || self.clear_cache.is_some(),
         );
         let mut out = self.workbench.ui(ui, &cx, |ui| status_bar(ui, status));
         if let Some(dialog) = &self.crash_repair {
@@ -548,6 +570,32 @@ impl Workspace {
                     Choice::Close => {}
                 }
                 self.dismiss_home();
+            }
+        }
+        // Over Preferences when a button there opened it: drawn first, it
+        // takes Enter and Esc before the Preferences window sees them.
+        if let Some(dialog) = &mut self.clear_cache
+            && let Some(ok) = dialog.show(ui.ctx(), resources)
+        {
+            let (purge, from_settings) = (dialog.purge(), dialog.in_settings());
+            self.clear_cache = None;
+            if ok {
+                let current = self.prefs.current();
+                let prefs = if from_settings {
+                    self.settings.draft()
+                } else {
+                    &current
+                };
+                let root = resources
+                    .get::<bae_platform::AppDirs>()
+                    .map(|d| d.cache.clone());
+                super::clear_cache::clear(purge, resources, prefs, root.as_deref());
+                if purge == super::clear_cache::Purge::All {
+                    out.push(Invocation::with_params(
+                        bae_ui_motion::actions::ids::PURGE,
+                        serde_json::json!({"what": "image_cache_memory"}),
+                    ));
+                }
             }
         }
         if self.settings.is_open() {
