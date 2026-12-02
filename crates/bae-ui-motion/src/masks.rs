@@ -87,6 +87,11 @@ pub(crate) mod ids {
     pub const MASK_LOCKED: &str = "motion.layer.mask_locked";
     pub const UNLOCK_ALL_MASKS: &str = "motion.layer.unlock_all_masks";
     pub const LOCK_OTHER_MASKS: &str = "motion.layer.lock_other_masks";
+    pub const HIDE_LOCKED_MASKS: &str = "motion.layer.hide_locked_masks";
+    /// Params `{"falloff": "smooth" | "linear"}`.
+    pub const MASK_FEATHER_FALLOFF: &str = "motion.layer.mask_feather_falloff";
+    /// Params `{"mode": "same_as_layer" | "on" | "off"}`.
+    pub const MASK_MOTION_BLUR: &str = "motion.layer.mask_motion_blur";
 }
 
 /// Whether `id` is one of this module's actions.
@@ -105,6 +110,9 @@ pub(crate) fn is_mask_action(id: &str) -> bool {
         ids::MASK_LOCKED,
         ids::UNLOCK_ALL_MASKS,
         ids::LOCK_OTHER_MASKS,
+        ids::HIDE_LOCKED_MASKS,
+        ids::MASK_FEATHER_FALLOFF,
+        ids::MASK_MOTION_BLUR,
     ]
     .contains(&id)
 }
@@ -165,6 +173,24 @@ pub(crate) fn first_target(stage: &Stage, session: &SharedSession) -> Option<Pri
     targets(stage, session, &layers).into_iter().next()
 }
 
+/// The Motion Blur of `mask` (`same_as_layer` by default).
+pub(crate) fn motion_blur(stage: &Stage, mask: &PrimPath) -> String {
+    stage
+        .prim(mask)
+        .and_then(|v| query::static_value(&v, "motion_blur"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "same_as_layer".to_owned())
+}
+
+/// The Feather Falloff of `mask` (`smooth` by default).
+pub(crate) fn feather_falloff(stage: &Stage, mask: &PrimPath) -> String {
+    stage
+        .prim(mask)
+        .and_then(|v| query::static_value(&v, "feather_falloff"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "smooth".to_owned())
+}
+
 /// The mode of `mask` (`add` by default).
 pub(crate) fn mode(stage: &Stage, mask: &PrimPath) -> String {
     stage
@@ -180,6 +206,17 @@ pub(crate) fn inverted(stage: &Stage, mask: &PrimPath) -> bool {
 
 pub(crate) fn locked(stage: &Stage, mask: &PrimPath) -> bool {
     flag(stage, mask, "locked")
+}
+
+/// Whether the viewer shows `mask`'s outline: not when it is locked and its
+/// layer hides locked masks (Layer ▸ Mask ▸ Hide Locked Masks).
+pub(crate) fn shown(stage: &Stage, layer: &PrimPath, mask: &PrimPath) -> bool {
+    !(flag(stage, layer, "hide_locked_masks") && locked(stage, mask))
+}
+
+/// Whether every selected layer hides its locked masks.
+pub(crate) fn hiding_locked(stage: &Stage, layers: &[PrimPath]) -> bool {
+    !layers.is_empty() && layers.iter().all(|l| flag(stage, l, "hide_locked_masks"))
 }
 
 /// A closed rectangle path through the box `[left, top, right, bottom]`,
@@ -346,6 +383,26 @@ pub(crate) fn handle(
             let e = edits(stage, &masks(), now, "mode", |_| Value::Enum(mode.into()));
             set_many(cx, e);
         }
+        // Layer ▸ Mask ▸ Motion Blur ▸ Same As Layer / On / Off.
+        ids::MASK_MOTION_BLUR => {
+            let Some(mode) = params.get("mode").and_then(|v| v.as_str()) else {
+                return true;
+            };
+            let e = edits(stage, &masks(), now, "motion_blur", |_| {
+                Value::Enum(mode.into())
+            });
+            set_many(cx, e);
+        }
+        // Layer ▸ Mask ▸ Feather Falloff ▸ Smooth / Linear.
+        ids::MASK_FEATHER_FALLOFF => {
+            let Some(falloff) = params.get("falloff").and_then(|v| v.as_str()) else {
+                return true;
+            };
+            let e = edits(stage, &masks(), now, "feather_falloff", |_| {
+                Value::Enum(falloff.into())
+            });
+            set_many(cx, e);
+        }
         ids::MASK_INVERTED | ids::MASK_LOCKED => {
             let attr = if id == ids::MASK_INVERTED {
                 "inverted"
@@ -356,6 +413,12 @@ pub(crate) fn handle(
             // AE: on unless every target already has it.
             let on = !masks.iter().all(|m| flag(stage, m, attr));
             let e = edits(stage, &masks, now, attr, |_| Value::Bool(on));
+            set_many(cx, e);
+        }
+        ids::HIDE_LOCKED_MASKS => {
+            // A switch of the selected layers: on unless all have it.
+            let on = !hiding_locked(stage, layers);
+            let e = edits(stage, layers, now, "hide_locked_masks", |_| Value::Bool(on));
             set_many(cx, e);
         }
         ids::UNLOCK_ALL_MASKS | ids::LOCK_OTHER_MASKS => {

@@ -47,6 +47,8 @@ fn default_label(kind: LayerKind) -> i64 {
         LayerKind::PreComp => 15,
         LayerKind::Footage => 3,
         LayerKind::Audio => 7,
+        // AE 26.2: new 3D shape layers get label 9.
+        LayerKind::Mesh => 9,
     }
 }
 
@@ -62,6 +64,7 @@ fn default_base_name(kind: LayerKind) -> &'static str {
         LayerKind::PreComp => "Pre-comp",
         LayerKind::Footage => "Footage",
         LayerKind::Audio => "Audio",
+        LayerKind::Mesh => "Mesh Layer",
     }
 }
 
@@ -302,6 +305,11 @@ impl Command for CreateLayer {
         let mut position = [pos[0], pos[1], 0.0];
 
         match kind {
+            // AE 26's parametric meshes are always 3D (the shape is set by
+            // `layer.create_mesh`).
+            LayerKind::Mesh => {
+                set(tx, &path, "three_d", Value::Bool(true))?;
+            }
             LayerKind::Solid | LayerKind::Adjustment if p.source.is_some() => {
                 // An existing solid item (dragged from the project panel).
                 let (size, _) = source_info.expect("checked above");
@@ -363,12 +371,15 @@ impl Command for CreateLayer {
             LayerKind::PreComp | LayerKind::Footage | LayerKind::Audio => {
                 let src = p.source.as_ref().expect("checked above");
                 let (size, duration) = source_info.expect("checked above");
-                // A 3D model (AE's model layers): 3D, centred on its origin.
+                // A 3D model (AE's model layers): 3D, the model's origin at the
+                // comp centre and the Anchor Point on its box centre (AE 26).
                 let model = matches!(
                     tx.stage().prim(src).and_then(|v| query::static_value(&v, "kind")),
                     Some(Value::Enum(k)) if k == "model"
                 );
                 set(tx, &path, "source", Value::PrimRef(src.clone()))?;
+                // Data footage: a data layer with the file's values (AE).
+                crate::data::add_streams(tx, &path, src)?;
                 anchor = if model {
                     [0.0, 0.0]
                 } else {
@@ -376,6 +387,14 @@ impl Command for CreateLayer {
                 };
                 if model {
                     set(tx, &path, "three_d", Value::Bool(true))?;
+                    if let Some(Value::Vec3(a)) = tx
+                        .stage()
+                        .prim(src)
+                        .and_then(|v| query::static_value(&v, "model:anchor"))
+                    {
+                        set(tx, &path, "transform:anchor_point", Value::Vec3(a))?;
+                        position = [pos[0] + a[0], pos[1] + a[1], a[2]];
+                    }
                 }
                 if let Some(d) = duration {
                     let (first, end) = if matches!(kind, LayerKind::Footage | LayerKind::Audio) {
@@ -467,6 +486,80 @@ impl Command for CreateLayer {
         }
         p.defaults.split_position(tx, &path)?;
         Ok(LayerOutput { path })
+    }
+}
+
+/// `layer.create_mesh`: AE 26's Layer > New > 3D Shape (Cube, Sphere, Plane,
+/// Torus, Cone, Cylinder): a parametric mesh layer named "<Shape> Mesh Layer
+/// N", centred in the comp, with AE's default Mesh Options.
+pub struct CreateMesh;
+
+/// AE 26's 3D shapes and their layer names.
+pub const MESH_SHAPES: [(&str, &str); 6] = [
+    ("cube", "Cube Mesh Layer"),
+    ("sphere", "Sphere Mesh Layer"),
+    ("plane", "Plane Mesh Layer"),
+    ("torus", "Torus Mesh Layer"),
+    ("cone", "Cone Mesh Layer"),
+    ("cylinder", "Cylinder Mesh Layer"),
+];
+
+#[derive(Deserialize, JsonSchema)]
+pub struct CreateMeshParams {
+    pub comp: PrimPath,
+    /// cube, sphere, plane, torus, cone or cylinder.
+    pub shape: String,
+    /// Position in the layer stack, 0 = top (default 0).
+    #[serde(default)]
+    pub index: Option<usize>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(flatten)]
+    pub defaults: NewLayerDefaults,
+}
+
+impl Command for CreateMesh {
+    type Params = CreateMeshParams;
+    type Output = LayerOutput;
+    const ID: &'static str = "layer.create_mesh";
+    const TITLE: &'static str = "New 3D Shape";
+    const DESCRIPTION: &'static str = "AE 26 Layer > New > 3D Shape: a parametric mesh layer (cube, sphere, plane, torus, cone or cylinder) at the comp centre with AE's default Mesh Options (mesh:width, mesh:radius … attributes); the comp switches to the Advanced 3D renderer, as in AE.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayerOutput, CommandError> {
+        let Some((shape, base)) = MESH_SHAPES.iter().find(|(s, _)| *s == p.shape) else {
+            return Err(fail(format!("{}: not a 3D shape", p.shape)));
+        };
+        let name = match p.name.filter(|n| !n.trim().is_empty()) {
+            Some(n) => n,
+            None => query::next_numbered_name(
+                tx.stage(),
+                &query::layers_folder(&p.comp),
+                crate::names::localized(base),
+            ),
+        };
+        let mut params: CreateLayerParams = serde_json::from_value(serde_json::json!({
+            "comp": p.comp, "kind": "mesh", "name": name, "index": p.index,
+        }))
+        .map_err(|e| fail(e.to_string()))?;
+        params.defaults = p.defaults;
+        let out = CreateLayer.run(tx, params)?;
+        set(
+            tx,
+            &out.path,
+            "mesh:shape",
+            Value::Enum((*shape).to_owned()),
+        )?;
+        // AE switches the comp to the Advanced 3D renderer: only it draws
+        // 3D shapes.
+        let advanced = tx
+            .stage()
+            .prim(&p.comp)
+            .and_then(|v| query::static_value(&v, "renderer"))
+            .is_some_and(|v| v.as_str() == Some("advanced_3d"));
+        if !advanced {
+            set(tx, &p.comp, "renderer", Value::Enum("advanced_3d".into()))?;
+        }
+        Ok(out)
     }
 }
 
@@ -1514,8 +1607,8 @@ pub(crate) fn delete_prims(
     Ok(())
 }
 
-/// Attributes [`SetLayerAttr`] writes: the layer switches, quality, label and
-/// blending mode.
+/// Attributes [`SetLayerAttr`] writes: the layer switches, quality,
+/// sampling, label and blending mode.
 pub const LAYER_SWITCH_ATTRS: &[&str] = &[
     "shy",
     "locked",
@@ -1529,6 +1622,7 @@ pub const LAYER_SWITCH_ATTRS: &[&str] = &[
     "adjustment_layer",
     "three_d",
     "quality",
+    "sampling",
     "label",
     "blend_mode",
     "preserve_transparency",
@@ -1544,7 +1638,7 @@ pub struct SetLayerAttrParams {
     /// `effects_enabled` = Effect (fx), `audio_enabled`, `solo`, `collapse_transformation`, `motion_blur`,
     /// `adjustment_layer`, `three_d`), `frame_blending` (`off` / `frame_mix` /
     /// `pixel_motion`; the comp's `frame_blending` switch is set with `attr.set`), `quality` (`best` / `draft` /
-    /// `wireframe`), `label` (0 = none, 1–16 = AE's label colours) or `blend_mode`
+    /// `wireframe`), `sampling` (`bilinear` / `bicubic`), `label` (0 = none, 1–16 = AE's label colours) or `blend_mode`
     /// (AE's 38 modes, `multiply` …).
     pub attr: String,
     pub value: Value,
@@ -1564,7 +1658,7 @@ impl Command for SetLayerAttr {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         if !LAYER_SWITCH_ATTRS.contains(&p.attr.as_str()) {
             return Err(fail(format!(
-                "layer.set_attr sets switches, quality, label and blending mode, not `{}`",
+                "layer.set_attr sets switches, quality, sampling, label and blending mode, not `{}`",
                 p.attr
             )));
         }

@@ -81,6 +81,8 @@ const ATTRS: &[&str] = &[
     "psd:layer_name",
     crate::text_convert::PSD_TEXT,
     crate::text_convert::PSD_TEXT_ORIGIN,
+    bae_model::data::SOURCE,
+    bae_model::data::FORMAT,
     "kind",
     "width",
     "height",
@@ -97,6 +99,7 @@ const ATTRS: &[&str] = &[
     "color_space",
     "timecode:start_frame",
     "timecode:drop_frame",
+    "model:anchor",
 ];
 
 /// Whether an importer (or File ▸ Set Proxy) may set `attr` on a footage item.

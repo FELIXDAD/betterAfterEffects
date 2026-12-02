@@ -9,7 +9,6 @@ use bae_model::{Command, CommandError, CommandRegistry, Op, Transaction};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::format::Interchange;
 use crate::import::{ImportOptions, plan_import};
 use crate::report::ImportReport;
 
@@ -35,8 +34,10 @@ impl ImportAe {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ImportAeParams {
-    /// The interchange file `bridges/ae/bae-export.jsx` wrote in After Effects
-    /// (`<project>.bae-interchange.json`).
+    /// An After Effects project (`.aep`, read directly: comps, layers and
+    /// their transforms so far) or the interchange file
+    /// `bridges/ae/bae-export.jsx` wrote in After Effects
+    /// (`<project>.bae-interchange.json`, everything it exports).
     pub file: String,
     #[serde(flatten)]
     pub options: ImportOptions,
@@ -52,7 +53,7 @@ impl Command for ImportAe {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<ImportReport, CommandError> {
         let path = Path::new(&p.file);
-        let doc = Interchange::read(path)?;
+        let doc = crate::read_project(path)?;
         let effects = self.effects.clone();
         let lookup = move |m: &str| effects(m);
         let plan = plan_import(&doc, path, tx.stage(), &lookup, &p.options)?;

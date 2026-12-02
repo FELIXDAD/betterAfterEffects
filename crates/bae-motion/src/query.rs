@@ -402,8 +402,21 @@ pub fn sample_attr(stage: &Stage, path: &PrimPath, attr: &str, t: Time) -> Optio
                 bae_anim::Curve::new(&spec.keyframes, bae_anim::schema::curve_kind(attr, spec))?;
             Some(curve.sample(t))
         }
+        None if attr.starts_with(bae_model::essential::OVERRIDE_PREFIX) => {
+            essential_default(stage, path, attr, t)
+        }
         _ => static_value(&view, attr),
     }
+}
+
+/// A pre-comp layer's Essential Property without a value of its own: the
+/// published property's value at layer time `t` (the pre-comp's time).
+pub fn essential_default(stage: &Stage, layer: &PrimPath, attr: &str, t: Time) -> Option<Value> {
+    let comp = bae_model::essential::layer_comp(stage, layer)?;
+    let p = bae_model::essential::properties(stage, &comp)
+        .into_iter()
+        .find(|p| p.override_attr() == attr)?;
+    sample_attr(stage, &p.target, &p.attr, to_key_time(stage, &p.target, t))
 }
 
 #[cfg(test)]

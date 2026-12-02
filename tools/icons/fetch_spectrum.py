@@ -61,7 +61,7 @@ WORKFLOW = [
     "TextAlignJustify", "TextSpaceBefore", "TextSpaceAfter", "TextIndentIncrease",
 ]
 # Spectrum 1 UI icons (React components in src/), medium scale.
-UI = ["ChevronDownMedium", "ChevronLeftMedium", "ChevronRightMedium", "CrossMedium"]
+UI = ["CheckmarkMedium", "ChevronDownMedium", "ChevronLeftMedium", "ChevronRightMedium", "CrossMedium"]
 UI_BOX = 18
 
 

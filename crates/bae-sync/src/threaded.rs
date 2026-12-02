@@ -173,7 +173,21 @@ impl std::fmt::Debug for ThreadedTransport {
 }
 
 impl ThreadedTransport {
+    /// [`Self::try_spawn`], panicking when the thread cannot be started.
     pub fn spawn<T>(inner: T, tick: Duration, on_receive: impl Fn() + Send + 'static) -> Self
+    where
+        T: Transport + Send + 'static,
+    {
+        Self::try_spawn(inner, tick, on_receive).expect("spawn sync I/O thread")
+    }
+
+    /// Starts the worker thread; an error when the system has no thread to
+    /// give (release builds abort on a panic, so a connection reports it).
+    pub fn try_spawn<T>(
+        inner: T,
+        tick: Duration,
+        on_receive: impl Fn() + Send + 'static,
+    ) -> std::io::Result<Self>
     where
         T: Transport + Send + 'static,
     {
@@ -185,15 +199,14 @@ impl ThreadedTransport {
         let shared = backlog.clone();
         let worker = std::thread::Builder::new()
             .name("bae-sync-io".into())
-            .spawn(move || run(inner, tick, out_rx, in_tx, on_receive, &shared))
-            .expect("spawn sync I/O thread");
-        ThreadedTransport {
+            .spawn(move || run(inner, tick, out_rx, in_tx, on_receive, &shared))?;
+        Ok(ThreadedTransport {
             tx: Some(out_tx),
             rx: in_rx,
             worker: Some(worker),
             backlog,
             max_message,
-        }
+        })
     }
 
     /// How long messages queued by `send` have been waiting without the

@@ -539,6 +539,36 @@ impl Command for SetWorkArea {
 
 // ---------------------------------------------------------------------------
 
+pub struct SetPosterTime;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SetPosterTimeParams {
+    pub comp: PrimPath,
+    /// Comp time (flicks); snapped to a frame inside the comp.
+    pub time: Time,
+}
+
+impl Command for SetPosterTime {
+    type Params = SetPosterTimeParams;
+    type Output = ();
+    const ID: &'static str = "comp.set_poster_time";
+    const TITLE: &'static str = "Set Poster Time";
+    const DESCRIPTION: &'static str = "AE Composition > Set Poster Time: the frame at `time` becomes the comp's poster frame, the one its thumbnail shows.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        let info = query::comp_info(tx.stage(), &p.comp)
+            .ok_or_else(|| fail(format!("{} is not a comp", p.comp)))?;
+        set(
+            tx,
+            &p.comp,
+            "poster_time",
+            Value::Time(info.playhead_time(p.time)),
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+
 pub struct CropComp;
 
 #[derive(Deserialize, JsonSchema)]

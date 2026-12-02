@@ -48,7 +48,9 @@ pub fn prewarm_audio_analysis() {
 struct NestedSwitches {
     quality: bae_anim::LayerQuality,
     effects_off: bool,
-    frame_blending_off: bool,
+    /// Frame blending for a nested comp's footage, set by the comps and
+    /// pre-comp layers above; `None`: the comp's own Enable Frame Blending.
+    frame_blending: Option<bool>,
     motion_blur_off: bool,
 }
 
@@ -57,11 +59,22 @@ impl NestedSwitches {
         Self {
             quality: self.quality.min(layer.switches.quality),
             effects_off: self.effects_off || !layer.switches.effects,
-            frame_blending_off: self.frame_blending_off || !comp.frame_blending,
+            // Measured in AE 26.2: nested footage blends when the comp above
+            // enables frame blending or the pre-comp layer's switch is on
+            // (also with that comp's switch off); the nested comp's own
+            // switch does not count. A pre-comp's frames are never mixed.
+            frame_blending: Some(
+                self.frame_blending(comp) || layer.switches.frame_blending != FrameBlending::Off,
+            ),
             motion_blur_off: self.motion_blur_off
                 || !comp.motion_blur.enabled
                 || !layer.switches.motion_blur,
         }
+    }
+
+    /// Whether `comp`'s footage layers with the switch on blend.
+    fn frame_blending(self, comp: &EvaluatedComp) -> bool {
+        self.frame_blending.unwrap_or(comp.frame_blending)
     }
 }
 
@@ -295,15 +308,18 @@ impl AnimEvaluator {
         ec: &EvaluatedComp,
         depth: usize,
     ) -> Result<RenderComp, RenderError> {
-        self.convert_nested(stage, ec, depth, NestedSwitches::default())
+        self.convert_nested(stage, ec, depth, NestedSwitches::default(), None)
     }
 
+    /// `instance`: the pre-comp layer showing `ec` and its layer time (its
+    /// Essential Properties apply to the motion-blur samples too).
     fn convert_nested(
         &mut self,
         stage: &Stage,
         ec: &EvaluatedComp,
         depth: usize,
         inherited: NestedSwitches,
+        instance: Option<(&PrimPath, Time)>,
     ) -> Result<RenderComp, RenderError> {
         #[cfg(feature = "media")]
         if depth == 0
@@ -337,11 +353,12 @@ impl AnimEvaluator {
                 camera.depth_of_field = false;
             }
         }
-        let mut samples = match if inherited.motion_blur_off {
-            None
+        let (blur, mut mask_motion) = if inherited.motion_blur_off {
+            (None, Vec::new())
         } else {
-            self.motion_samples(stage, ec)?
-        } {
+            self.motion_samples(stage, ec, instance)?
+        };
+        let mut samples = match blur {
             Some((mb, samples)) => {
                 rc.motion_blur = Some(Arc::new(mb));
                 samples
@@ -352,6 +369,14 @@ impl AnimEvaluator {
             let mut out = self.layer(stage, ec, layer, depth, inherited)?;
             if let Some(s) = samples.get_mut(i) {
                 out.motion_samples = std::mem::take(s).into();
+            }
+            // Layer > Mask > Motion Blur: the mask paths across the shutter.
+            if let Some(masks) = mask_motion.get_mut(i) {
+                for (path, shapes) in masks.drain(..) {
+                    if let Some(m) = out.masks.iter_mut().find(|m| m.path == path) {
+                        m.motion = shapes;
+                    }
+                }
             }
             rc.layers.push(out);
         }
@@ -381,13 +406,23 @@ impl AnimEvaluator {
     /// The comp evaluated at its motion-blur sample times (AE-ANI-103): 03 puts
     /// the times on every blurred layer (both switches on); all layers of a comp
     /// share them. Returns the comp's samples and, per layer, its placement at
-    /// each time (empty for layers that are not blurred).
+    /// each time (empty for layers that are not blurred); and, per layer, the
+    /// paths of its masks whose own animation is blurred (Layer > Mask >
+    /// Motion Blur, AE-CMP-046: Same As Layer with the layer's switch, On with
+    /// the comp's alone) at those times, for masks that move in the shutter.
     #[allow(clippy::type_complexity)]
     fn motion_samples(
         &mut self,
         stage: &Stage,
         ec: &EvaluatedComp,
-    ) -> Result<Option<(CompMotionBlur, Vec<Vec<LayerSample>>)>, RenderError> {
+        instance: Option<(&PrimPath, Time)>,
+    ) -> Result<
+        (
+            Option<(CompMotionBlur, Vec<Vec<LayerSample>>)>,
+            Vec<Vec<(PrimPath, Vec<bae_model::BezierPath>)>>,
+        ),
+        RenderError,
+    > {
         let blurred = |l: &EvaluatedLayer| {
             l.active
                 && !l.motion_blur_times.is_empty()
@@ -396,14 +431,47 @@ impl AnimEvaluator {
                     LayerKind::Camera | LayerKind::Light | LayerKind::Audio
                 )
         };
-        let Some(times) = ec
+        let blurs_mask = |l: &EvaluatedLayer, m: &bae_anim::EvaluatedMask| match m.motion_blur {
+            bae_anim::MaskMotionBlur::SameAsLayer => blurred(l),
+            bae_anim::MaskMotionBlur::On => {
+                ec.motion_blur.enabled
+                    && l.active
+                    && !matches!(
+                        l.kind,
+                        LayerKind::Camera | LayerKind::Light | LayerKind::Audio
+                    )
+            }
+            bae_anim::MaskMotionBlur::Off => false,
+        };
+        let layer_times = ec
             .layers
             .iter()
             .find(|l| blurred(l))
-            .map(|l| l.motion_blur_times.clone())
-        else {
-            return Ok(None);
+            .map(|l| l.motion_blur_times.clone());
+        let any_layer = layer_times.is_some();
+        let masks_wanted = ec
+            .layers
+            .iter()
+            .any(|l| l.masks.iter().any(|m| blurs_mask(l, m)));
+        let Some(times) = layer_times.or_else(|| {
+            masks_wanted.then(|| {
+                ec.motion_blur
+                    .sample_times(ec.time, ec.frame_rate, ec.motion_blur.samples.max(1))
+            })
+        }) else {
+            return Ok((None, Vec::new()));
         };
+        let mut mask_paths: Vec<Vec<(PrimPath, Vec<bae_model::BezierPath>)>> = ec
+            .layers
+            .iter()
+            .map(|l| {
+                l.masks
+                    .iter()
+                    .filter(|m| blurs_mask(l, m))
+                    .map(|m| (m.path.clone(), Vec::with_capacity(times.len())))
+                    .collect()
+            })
+            .collect();
         let mut layers: Vec<Vec<LayerSample>> = vec![Vec::new(); ec.layers.len()];
         let mut cameras = Vec::with_capacity(times.len());
         let mut lights = Vec::with_capacity(times.len());
@@ -411,14 +479,21 @@ impl AnimEvaluator {
             // Transform-only sampling would be cheaper; 03 evaluates whole comps.
             let at = self
                 .inner
-                .evaluate_comp(stage, &ec.path, t)
+                .evaluate_comp_as(stage, &ec.path, t, instance)
                 .map_err(|e| RenderError::Other(format!("{}: {e}", ec.path)))?;
             if at.layers.len() != ec.layers.len() {
                 self.warn(format!(
                     "{}: layers changed between motion-blur samples",
                     ec.path
                 ));
-                return Ok(None);
+                return Ok((None, Vec::new()));
+            }
+            for (i, wanted) in mask_paths.iter_mut().enumerate() {
+                for (path, shapes) in wanted.iter_mut() {
+                    if let Some(m) = at.layers[i].masks.iter().find(|m| &m.path == path) {
+                        shapes.push(m.shape.clone());
+                    }
+                }
             }
             cameras.push(active_camera(&at));
             lights.push(comp_lights(&at));
@@ -432,7 +507,11 @@ impl AnimEvaluator {
                 }
             }
         }
-        Ok(Some((
+        // Masks that do not move within the shutter draw once.
+        for wanted in &mut mask_paths {
+            wanted.retain(|(_, shapes)| shapes.len() > 1 && shapes.iter().any(|p| p != &shapes[0]));
+        }
+        let blur = any_layer.then_some((
             CompMotionBlur {
                 times,
                 cameras,
@@ -440,7 +519,8 @@ impl AnimEvaluator {
                 adaptive_limit: ec.motion_blur.adaptive_limit,
             },
             layers,
-        )))
+        ));
+        Ok((blur, mask_paths))
     }
 
     fn layer(
@@ -483,6 +563,7 @@ impl AnimEvaluator {
             RenderPurpose::Final => bae_anim::LayerQuality::Best,
             _ => inherited.quality.min(l.switches.quality),
         };
+        out.bicubic = l.switches.bicubic;
         out.time = l.layer_time;
         out.start_time = l.timing.start_time;
         out.time_scale = l.timing.stretch_percent() / 100.;
@@ -495,7 +576,7 @@ impl AnimEvaluator {
         if out.matrix_3d.is_some()
             && let Some(m) = &l.material
         {
-            out.material = material(m);
+            out.material = material(m, ec.advanced_3d);
         }
         out.opacity = l.opacity.clamp(0.0, 1.0) as f32;
         out.blend_mode = BlendMode::from_token(&l.blend_mode).unwrap_or_else(|| {
@@ -521,6 +602,8 @@ impl AnimEvaluator {
                     opacity: m.opacity.clamp(0.0, 1.0) as f32,
                     feather: m.feather.map(|v| v as f32),
                     expansion: m.expansion as f32,
+                    linear_falloff: m.linear_falloff,
+                    motion: Vec::new(),
                 })
                 .collect();
             out.layer_styles =
@@ -719,6 +802,9 @@ impl AnimEvaluator {
         ) {
             return Ok(LayerContent::None);
         }
+        if let Some(mesh) = &l.mesh {
+            return Ok(LayerContent::Mesh(Box::new(mesh.clone())));
+        }
         match &l.source {
             // Shape and text layers are drawn by 05's providers from the
             // evaluated layer (contents, source text, animators).
@@ -737,6 +823,8 @@ impl AnimEvaluator {
                         serde_json::to_vec(doc).unwrap_or_default().hash(h);
                     }
                     hash_prims(&l.text_animators, h);
+                    // Per-character 3D draws the characters as planes.
+                    l.switches.per_char_3d.hash(h);
                     // Text on a path: its options and the mask's shape.
                     if let Some(tp) = &l.text_path {
                         serde_json::to_vec(tp).unwrap_or_default().hash(h);
@@ -770,7 +858,13 @@ impl AnimEvaluator {
                     } else {
                         NestedSwitches::default()
                     };
-                    let rc = self.convert_nested(stage, nested, depth + 1, switches)?;
+                    let rc = self.convert_nested(
+                        stage,
+                        nested,
+                        depth + 1,
+                        switches,
+                        Some((&l.path, l.layer_time)),
+                    )?;
                     Ok(LayerContent::Comp(Arc::new(rc)))
                 }
                 None => {
@@ -826,13 +920,42 @@ impl AnimEvaluator {
                         .then(|| info.frame_rate.unwrap_or(bae_model::FrameRate::FPS_30)),
                     blend: l
                         .frame_blend_span
-                        .filter(|_| !inherited.frame_blending_off)
+                        .filter(|_| inherited.frame_blending(ec))
                         .map(|span| FrameBlend {
                             span,
                             pixel_motion: l.switches.frame_blending == FrameBlending::PixelMotion,
                         }),
                     proxy_of: None,
                 }),
+                // Illustrator / PDF footage: vectors drawn by its provider.
+                "vector" => {
+                    let file = match stage.prim(asset).map(|view| self.assets.file(&view)) {
+                        Some(Ok(file)) => file,
+                        Some(Err(message)) => {
+                            self.warn(format!("{}: {message}", l.path));
+                            None
+                        }
+                        None => None,
+                    };
+                    let mut h = FxHasher::default();
+                    crate::input::VECTOR_FOOTAGE_PROVIDER.hash(&mut h);
+                    file.hash(&mut h);
+                    stage
+                        .prim(asset)
+                        .map_or(0, |v| bae_model::asset::file_revision(&v))
+                        .hash(&mut h);
+                    LayerContent::Custom(CustomContent {
+                        provider: crate::input::VECTOR_FOOTAGE_PROVIDER.to_owned(),
+                        prim: l.path.clone(),
+                        size: (info.width > 0 && info.height > 0)
+                            .then_some([info.width, info.height]),
+                        hash: h.finish(),
+                        data: Arc::new(crate::input::VectorFootageRef {
+                            asset: asset.clone(),
+                            file,
+                        }),
+                    })
+                }
                 "model" => LayerContent::Model(crate::input::ModelRef {
                     asset: asset.clone(),
                     file: match stage.prim(asset).map(|view| self.assets.file(&view)) {
@@ -985,6 +1108,7 @@ fn same_drawing(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
             }
             LayerKind::Text => {
                 a.text == b.text
+                    && a.switches.per_char_3d == b.switches.per_char_3d
                     && a.text_animators == b.text_animators
                     && a.text_path == b.text_path
                     && (b.text_path.is_none() || a.masks == b.masks)
@@ -1207,8 +1331,10 @@ fn light(ec: &EvaluatedComp, index: usize, l: &EvaluatedLayer, s: &LightState) -
     }
 }
 
-/// Material Options of a 3D layer, as 03 evaluated them.
-fn material(m: &bae_anim::MaterialState) -> Material {
+/// Material Options of a 3D layer, as 03 evaluated them: what its comp's
+/// renderer shows (AE 26: Advanced 3D has Shadow Color and no Light
+/// Transmission; the legacy transparency and reflections no renderer draws).
+fn material(m: &bae_anim::MaterialState, advanced_3d: bool) -> Material {
     let mode = |v: u8| match v {
         1 => ShadowMode::On,
         2 => ShadowMode::Only,
@@ -1217,7 +1343,11 @@ fn material(m: &bae_anim::MaterialState) -> Material {
     let percent = |v: f64| v.clamp(0.0, 100.0) as f32;
     Material {
         casts_shadows: mode(m.casts_shadows),
-        light_transmission: percent(m.light_transmission),
+        light_transmission: if advanced_3d {
+            0.0
+        } else {
+            percent(m.light_transmission)
+        },
         accepts_shadows: mode(m.accepts_shadows),
         accepts_lights: m.accepts_lights,
         ambient: percent(m.ambient),
@@ -1225,16 +1355,12 @@ fn material(m: &bae_anim::MaterialState) -> Material {
         specular_intensity: percent(m.specular_intensity),
         specular_shininess: percent(m.specular_shininess),
         metal: percent(m.metal),
-        transparency: percent(m.transparency),
-        transparency_rolloff: percent(m.transparency_rolloff),
-        reflection_intensity: percent(m.reflection_intensity),
-        reflection_sharpness: percent(m.reflection_sharpness),
-        reflection_rolloff: percent(m.reflection_rolloff),
-        shadow_color: [
-            m.shadow_color[0] as f32,
-            m.shadow_color[1] as f32,
-            m.shadow_color[2] as f32,
-        ],
+        shadow_color: if advanced_3d {
+            let [r, g, b, _] = m.shadow_color;
+            [r as f32, g as f32, b as f32]
+        } else {
+            [0.0; 3]
+        },
     }
 }
 

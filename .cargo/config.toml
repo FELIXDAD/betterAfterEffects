@@ -4,3 +4,9 @@
 [alias]
 # `cargo xtask <task>`: size budget, packaging, benchmarks (see xtask/src/main.rs).
 xtask = "run --quiet --package xtask --"
+
+# Windows release builds keep their PDB: rustc's `strip` links with /DEBUG:NONE
+# (no PDB), and an MSVC executable never holds symbols, so it saves nothing.
+# Crash reports are symbolized from the PDB (Cargo.toml, tools/crash/).
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "strip=none"]

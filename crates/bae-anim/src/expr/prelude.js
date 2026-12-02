@@ -344,15 +344,33 @@ function __project() {
 function Footage(f) {
   this.name = f.name; this.width = f.width; this.height = f.height; this.duration = f.duration;
   this.frameDuration = f.frameDuration; this.pixelAspect = f.pixelAspect; this.ntscDropFrame = f.ntscDropFrame;
+  if (f.dataFormat) { this.__fmt = f.dataFormat; this.__dataId = f.dataId; }
+}
+// Parsed `sourceData` per data item, kept while the item's data is unchanged.
+var __dataCache = {};
+function __dataPath(p) {
+  if (typeof p === "number") return [p];
+  if (!(p instanceof Array)) throw new Error("dataValue: the data path must be an array of indices");
+  return p.map(function (i) { return Number(i); });
 }
 Footage.prototype = {
-  // Data-driven footage (JSON / CSV) is not imported yet.
-  get sourceText() { throw new Error("Footage is not a text or data file"); },
-  get sourceData() { throw new Error("Footage is not a data file"); },
-  dataValue: function () { throw new Error("Footage is not a data file"); },
-  dataKeyCount: function () { throw new Error("Footage is not a data file"); },
-  dataKeyTimes: function () { throw new Error("Footage is not a data file"); },
-  dataKeyValues: function () { throw new Error("Footage is not a data file"); },
+  // Data-driven footage: JSON, CSV, TSV, mgJSON (AE 15+).
+  __data: function () { if (!this.__fmt) throw new Error("Footage is not a data file"); },
+  get sourceText() { this.__data(); return __h.dataText(this.name); },
+  get sourceData() {
+    this.__data();
+    var c = __dataCache[this.name];
+    if (!c || c.id !== this.__dataId) {
+      var text = __h.dataText(this.name);
+      var v = (this.__fmt === "json" || this.__fmt === "mgjson") ? JSON.parse(text) : undefined;
+      c = __dataCache[this.name] = { id: this.__dataId, v: v };
+    }
+    return c.v;
+  },
+  dataValue: function (p) { this.__data(); return __h.dataValue(this.name, __dataPath(p), __now); },
+  dataKeyCount: function (p) { this.__data(); return __h.dataKeys(this.name, __dataPath(p), undefined, undefined, "count"); },
+  dataKeyTimes: function (p, t0, t1) { this.__data(); return __h.dataKeys(this.name, __dataPath(p), t0, t1, "times"); },
+  dataKeyValues: function (p, t0, t1) { this.__data(); return __h.dataKeys(this.name, __dataPath(p), t0, t1, "values"); },
 };
 function footage(name) {
   var f = __h.footage(String(name));

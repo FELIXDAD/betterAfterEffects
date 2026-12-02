@@ -82,10 +82,14 @@ impl AppModule for ShellModule {
         app.add_module(bae_ui::UiModule);
         script_bindings::install(app);
         // Agent panels: tool-call log and proposals (bae-agent, workstream 17).
+        // The MCP endpoint agents connect to (started by the shell).
         let audit = Arc::new(bae_agent::AuditLog::new());
-        let feed: Arc<dyn bae_ui::agent::AgentFeed> =
-            Arc::new(crate::agent_feed::BaeAgentFeed::new(audit.clone()));
+        let service = Arc::new(crate::agent_host::AgentService::new(audit.clone()));
+        let feed: Arc<dyn bae_ui::agent::AgentFeed> = Arc::new(
+            crate::agent_feed::BaeAgentFeed::new(audit.clone()).with_endpoint(service.clone()),
+        );
         app.insert_resource(audit);
+        app.insert_resource(service);
         app.insert_resource(feed);
     }
 
@@ -151,6 +155,8 @@ enum UserEvent {
     OpenFiles(Vec<std::path::PathBuf>),
     #[cfg(target_os = "macos")]
     Render(bae_ui_motion::render_queue::RenderEvent),
+    /// An agent's tool calls wait in the MCP mailbox (`agent_host`).
+    Agent,
 }
 
 impl From<egui_winit::accesskit_winit::Event> for UserEvent {
@@ -382,6 +388,12 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: bae_prefs::PrefsStore) -
         prefs.current().bool("composition.use_system_shortcut_keys"),
     );
     workspace.set_extra_commands(document.command_titles());
+    // The last session crashed: Crash Repair Options come first (Home after).
+    if global.smoke_test.is_none()
+        && let Some(crash) = app.remove_resource::<crate::emergency::PreviousCrash>()
+    {
+        workspace.offer_crash_repair(crash.copy);
+    }
     if startup.is_none() && global.smoke_test.is_none() && !global.safe_mode {
         workspace.start_without_project(first_run);
     }
@@ -416,7 +428,15 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: bae_prefs::PrefsStore) -
         menu_lang: bae_ui::i18n::lang(),
         menu_registry_generation: 0,
         autosave: crate::autosave::AutoSave::default(),
+        emergency: None,
+        agents: None,
     };
+    if global.smoke_test.is_none() {
+        shell.start_agent_endpoint();
+        shell.emergency = Some(crate::emergency::Emergency::install(
+            crate::headless::recovery_dir(&shell.app),
+        ));
+    }
     if let Err(error) = event_loop.run_app(&mut shell) {
         tracing::error!("event loop error: {error}");
         return ExitCode::FAILURE;
@@ -470,6 +490,8 @@ struct Shell {
     prefs: Arc<bae_prefs::PrefsStore>,
     prefs_generation: u64,
     autosave: crate::autosave::AutoSave,
+    /// The crash recovery copy of the open project (not for smoke tests).
+    emergency: Option<crate::emergency::Emergency>,
     app: App,
     proxy: EventLoopProxy<UserEvent>,
     smoke: Option<SmokeTest>,
@@ -506,6 +528,8 @@ struct Shell {
     accesskit_active: bool,
     exit_code: ExitCode,
     restart_safe: bool,
+    /// The MCP endpoint agents connect to (not for smoke tests).
+    agents: Option<Arc<crate::agent_host::AgentService>>,
 }
 
 /// Everything tied to the window and the current GPU device.
@@ -595,6 +619,9 @@ impl Shell {
             })
         };
         self.app.insert_resource(gpu.clone());
+        if let Some(frames) = self.app.resource::<Arc<crate::agent_render::GpuFrames>>() {
+            frames.set_gpu(gpu.clone());
+        }
         // The UI thread never waits for the warm-up (see `warm_up`).
         bae_render::set_interactive_thread(true);
         {
@@ -614,6 +641,9 @@ impl Shell {
                 .resource::<Arc<bae_ui_motion::disk_frames::DiskFrames>>()
             {
                 tasks.push(disk.clone());
+            }
+            if let Some(frames) = self.app.resource::<Arc<crate::agent_render::GpuFrames>>() {
+                tasks.push(frames.clone());
             }
             // Frames drawn without something still warming up are incomplete
             // (not remembered by the viewers): repaint when work finishes.
@@ -800,6 +830,11 @@ impl Shell {
                     view.window.set_minimized(true);
                 }
             }
+            ids::MAXIMIZE_WINDOW => {
+                if let Some(view) = &self.view {
+                    view.window.set_maximized(!view.window.is_maximized());
+                }
+            }
             ids::HELP => tracing::info!("`{}` is not implemented yet", inv.id),
             // Edit ▸ Purge: the motion module empties the memory caches; the
             // undo steps and the disk cache belong to the shell.
@@ -837,6 +872,77 @@ impl Shell {
             mac_panels::system_shortcuts(standard);
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
+        if let Some(menu) = &mut self.menu {
+            menu.set_undo_state(self.document.undo_state());
+        }
+        self.apply_agent_endpoint();
+        self.request_redraw();
+    }
+
+    /// Start the MCP endpoint (if Preferences allow it) and let agents' calls
+    /// wake the event loop.
+    fn start_agent_endpoint(&mut self) {
+        let Some(service) = self
+            .app
+            .resource::<Arc<crate::agent_host::AgentService>>()
+            .cloned()
+        else {
+            return;
+        };
+        // Frames for agents: the compositor, its GPU given by the warm-up.
+        let frames = Arc::new(crate::agent_render::GpuFrames::for_app(
+            &self.app,
+            self.prefs.clone(),
+        ));
+        service.set_renderer(frames.clone());
+        self.app.insert_resource(frames);
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        service.set_wake(move || {
+            let proxy = proxy
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = proxy.send_event(UserEvent::Agent);
+        });
+        self.agents = Some(service);
+        self.apply_agent_endpoint();
+    }
+
+    /// Preferences > Allow Agents to Connect (MCP): start or stop the endpoint.
+    fn apply_agent_endpoint(&self) {
+        if let Some(service) = &self.agents {
+            let state = self.app.resource::<AppDirs>().map(|d| d.state.clone());
+            service.apply(
+                self.prefs
+                    .current()
+                    .bool(bae_prefs::keys::AGENT_MCP_ENDPOINT),
+                state.as_deref(),
+            );
+        }
+    }
+
+    /// Run the tool calls agents posted, on the open project as the user would
+    /// (one undo step each, "<agent>: <command>" in History and Edit > Undo).
+    /// The last change shows as a notice while an agent edits.
+    fn run_agent_calls(&mut self) {
+        let Some(service) = self.agents.clone() else {
+            return;
+        };
+        let jobs = service.mailbox().take();
+        if jobs.is_empty() {
+            return;
+        }
+        let ((), labels) = self.document.with_agent_workspace(|ws| {
+            for job in jobs {
+                job(ws);
+            }
+        });
+        if let Some(label) = labels.last() {
+            let text = match label.split_once(": ") {
+                Some((agent, title)) => format!("{agent}: {}", crate::i18n::tr(title)),
+                None => label.clone(),
+            };
+            self.set_notice(text);
+        }
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
         }
@@ -982,6 +1088,10 @@ impl Shell {
                     dialog = dialog.set_parent(&*view.window);
                 }
                 dialog.show();
+            } else if request == crate::ui::crash_repair::START_IN_SAFE_MODE {
+                // Crash Repair Options: the user chose it, no second question.
+                self.quit(event_loop);
+                self.restart_safe = event_loop.exiting();
             } else if request == "startup_repair.start_in_safe_mode" {
                 let mut dialog = rfd::MessageDialog::new()
                     .set_title(tr("Start in Safe Mode..."))
@@ -1676,15 +1786,6 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.redraw(event_loop);
             return;
         }
-        // egui reports keypad Enter as Enter; AE tells them apart.
-        if let WindowEvent::KeyboardInput { event: key, .. } = &event
-            && key.state.is_pressed()
-            && let winit::keyboard::PhysicalKey::Code(
-                code @ (winit::keyboard::KeyCode::Enter | winit::keyboard::KeyCode::NumpadEnter),
-            ) = key.physical_key
-        {
-            bae_ui::set_keypad_enter(code == winit::keyboard::KeyCode::NumpadEnter);
-        }
         #[cfg(target_os = "macos")]
         if matches!(
             event,
@@ -1706,10 +1807,12 @@ impl ApplicationHandler<UserEvent> for Shell {
         }
         let before = view.egui_state.egui_input().events.len();
         let response = view.egui_state.on_window_event(&view.window, &event);
-        // Shift+numpad navigation keys (Windows drops Shift around them, #468).
+        // Shift+numpad navigation keys (Windows drops Shift around them, #468);
+        // the numpad Enter is its own key for shortcuts.
         if let WindowEvent::KeyboardInput { event: key, .. } = &event
             && let winit::keyboard::PhysicalKey::Code(code) = key.physical_key
         {
+            numpad::mark_pad_enter(&mut view.egui_state.egui_input_mut().events, before, code);
             numpad::restore_shift(
                 &mut view.egui_state.egui_input_mut().events,
                 before,
@@ -1775,6 +1878,7 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::Repaint { delay } => self.schedule_repaint(delay),
+            UserEvent::Agent => self.run_agent_calls(),
             UserEvent::CacheVolume { dir, free } => {
                 if self
                     .app
@@ -1893,6 +1997,9 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.save_window_state();
         }
         let autosave_at = self.run_autosave();
+        if let Some(emergency) = self.emergency.as_mut() {
+            emergency.track(&self.document, &self.prefs.current());
+        }
         // Every project change goes through the dispatch above.
         self.sync_window_title();
         if let Some(smoke) = &self.smoke {
@@ -1956,6 +2063,9 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(service) = &self.agents {
+            service.shutdown();
+        }
         self.save_window_state();
         // Drop GPU objects while the window still exists.
         self.view = None;

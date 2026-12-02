@@ -1684,3 +1684,63 @@ fn expression_selectors_run_per_text_unit() {
     });
     assert!(!eval(&s2, 0.0).errors.is_empty());
 }
+
+/// The project facts expressions read follow edits of the project and its
+/// footage after `invalidate`; a layer edit keeps them (they are not rebuilt
+/// for every nudge).
+#[test]
+fn project_facts_follow_their_own_edits() {
+    let mut s = stage(|b| {
+        b.prim("/project", PrimType::PROJECT)
+            .set("/project", "bit_depth", Value::Enum("8".into()))
+            .prim("/assets", PrimType::FOLDER)
+            .prim("/assets/clip", PrimType::ASSET)
+            .set("/assets/clip", "name", "Clip")
+            .set("/assets/clip", "width", 640.0);
+        let t = b.layer(MAIN, "Info", "text");
+        b.expr(
+            &t,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("x", "ArialMT", 50.0))),
+            r#"[thisProject.bitsPerChannel, footage("Clip").width].join("|")"#,
+        );
+        b.layer(MAIN, "Other", "null");
+    });
+    let comp = p(MAIN);
+    let mut ev = bae_anim::Evaluator::new();
+    let text = |ev: &mut bae_anim::Evaluator, s: &Stage| {
+        ev.evaluate_comp(s, &comp, Time::ZERO).unwrap().layers[0]
+            .text
+            .as_ref()
+            .unwrap()
+            .text
+            .clone()
+    };
+    assert_eq!(text(&mut ev, &s), "8|640");
+    let author = AuthorId::new("user:test").unwrap();
+    let edit = |s: &mut Stage, path: &str, attr: &str, value: Value| {
+        s.transact(&author, "edit", |tx| {
+            tx.apply(bae_model::Op::SetValue {
+                path: p(path),
+                attr: attr.into(),
+                value: Some(value),
+            })
+        })
+        .unwrap()
+        .1
+    };
+    let e = edit(
+        &mut s,
+        "/comps/main/layers/Other",
+        "transform:rotation",
+        Value::Float(9.0),
+    );
+    ev.invalidate(&e);
+    assert_eq!(text(&mut ev, &s), "8|640");
+    let e = edit(&mut s, "/project", "bit_depth", Value::Enum("32".into()));
+    ev.invalidate(&e);
+    assert_eq!(text(&mut ev, &s), "32|640");
+    let e = edit(&mut s, "/assets/clip", "width", Value::Float(1280.0));
+    ev.invalidate(&e);
+    assert_eq!(text(&mut ev, &s), "32|1280");
+}

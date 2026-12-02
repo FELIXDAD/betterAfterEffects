@@ -292,6 +292,14 @@ pub trait LayerSource: Send + Sync {
         ctx: &mut EncodeContext<'_>,
         request: &SourceRequest,
     ) -> Result<GpuImage, RenderError>;
+
+    /// `request` will be rendered shortly: a source that waits for something
+    /// (a video decoder) may start on it in the background, so the sources
+    /// of one frame wait in parallel. Called for every source of a frame
+    /// before the first is rendered; must return at once.
+    fn prefetch(&self, request: &SourceRequest) {
+        let _ = request;
+    }
 }
 
 /// A proxy's frames drawn at the size of the item it stands in for (AE File ▸
@@ -315,6 +323,10 @@ impl LayerSource for ScaledSource {
 
     fn frame_rate(&self) -> Option<bae_model::FrameRate> {
         self.inner.frame_rate()
+    }
+
+    fn prefetch(&self, request: &SourceRequest) {
+        self.inner.prefetch(request);
     }
 
     fn render(
@@ -357,6 +369,22 @@ pub trait SourceProvider: Send + Sync {
     fn outlines(&self, _content: &CustomContent) -> Option<Arc<Outlines>> {
         None
     }
+
+    /// `content` drawn as several 3D planes instead of one (a text layer's
+    /// Per-character 3D); `None` when it is one plane.
+    fn planes(&self, _content: &CustomContent) -> Option<Arc<[ContentPlane]>> {
+        None
+    }
+}
+
+/// One of the 3D planes a layer's content is drawn as (Per-character 3D: a
+/// character).
+#[derive(Clone, Debug)]
+pub struct ContentPlane {
+    /// The plane in the layer's space: applied before the layer's matrix.
+    pub matrix: glam::DMat4,
+    /// What the plane draws, in layer space.
+    pub content: CustomContent,
 }
 
 /// The filled outlines of a source (layer pixels), by fill.

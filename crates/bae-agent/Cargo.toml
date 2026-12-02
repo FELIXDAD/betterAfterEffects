@@ -24,6 +24,8 @@ thiserror.workspace = true
 tracing.workspace = true
 parking_lot.workspace = true
 png.workspace = true
+# Endpoint tokens and session ids (OS randomness; already linked through bae-sync).
+uuid.workspace = true
 
 [dev-dependencies]
 # The official SDK's client checks interoperability (tests only, not linked into bae).

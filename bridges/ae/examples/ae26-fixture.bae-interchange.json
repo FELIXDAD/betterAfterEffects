@@ -865,7 +865,7 @@
             "renderer": {
               "value": {
                 "type": "enum",
-                "value": "advanced_3d"
+                "value": "classic_3d"
               }
             },
             "ae:resolutionFactor": {
@@ -7022,7 +7022,7 @@
             "renderer": {
               "value": {
                 "type": "enum",
-                "value": "advanced_3d"
+                "value": "classic_3d"
               }
             },
             "ae:resolutionFactor": {
@@ -9246,7 +9246,7 @@
             "renderer": {
               "value": {
                 "type": "enum",
-                "value": "advanced_3d"
+                "value": "classic_3d"
               }
             },
             "ae:resolutionFactor": {
@@ -10417,7 +10417,7 @@
             "renderer": {
               "value": {
                 "type": "enum",
-                "value": "advanced_3d"
+                "value": "classic_3d"
               }
             },
             "ae:resolutionFactor": {

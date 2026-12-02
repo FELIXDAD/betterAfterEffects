@@ -30,12 +30,14 @@ pub mod catalog;
 mod common;
 mod content_aware_fill;
 mod context_menu;
+mod data_layers;
 pub mod demo;
 pub mod dialogs;
 pub mod disk_frames;
 mod display_color;
 mod drag_feedback;
 pub mod effects;
+mod essential_graphics;
 mod expr;
 mod expr_menu;
 mod flowchart;
@@ -105,6 +107,7 @@ const MODULES: &[fn(&mut AppBuilder)] = &[
     timeline::register,
     panels::register,
     effects::register,
+    essential_graphics::register,
     render_queue::register,
     layer_panel::register,
     content_aware_fill::register,
@@ -165,6 +168,9 @@ impl AppModule for MotionUiModule {
         ae_panels::character::prewarm();
         effects::register_i18n();
         bae_ui::i18n::register(text_outlines::ZH);
+        bae_ui::i18n::register(dialogs::auto_trace::ZH);
+        bae_ui::i18n::register(dialogs::photoshop_layers::ZH);
+        bae_ui::i18n::register(data_layers::ZH);
         layer_styles::register_i18n();
         if app.resource::<SharedSession>().is_none() {
             app.insert_resource(SharedSession::default());
@@ -173,8 +179,9 @@ impl AppModule for MotionUiModule {
             .resource::<SharedSession>()
             .expect("motion session")
             .clone();
+        // Weak: `script.run` keeps it, and the session owns the audio output.
         app.insert_resource::<std::sync::Arc<dyn bae_script::ScriptView>>(std::sync::Arc::new(
-            session.clone(),
+            session.downgrade(),
         ));
         // Space should play sound as soon as the window is up, GPU or not.
         session.start_audio();
@@ -251,6 +258,10 @@ impl AppModule for MotionUiModule {
             "bae-ui-motion.text-outlines",
             std::sync::Arc::new(text_outlines::Actions),
         );
+        let _ = app.register_arc::<dyn ActionHandler>(
+            "bae-ui-motion.data-layers",
+            std::sync::Arc::new(data_layers::Actions),
+        );
         let effect_actions: std::sync::Arc<dyn ActionHandler> =
             std::sync::Arc::new(effects::EffectActions);
         let _ = app.register_arc::<dyn ActionHandler>("bae-ui-motion.effects", effect_actions);
@@ -288,6 +299,11 @@ impl AppModule for MotionUiModule {
                 dir: scripts_dir,
                 menu,
                 owner: owner.clone(),
+                panels: app.registry::<PanelKind>(),
+                windows: app
+                    .resource::<bae_script::ScriptWindows>()
+                    .cloned()
+                    .unwrap_or_default(),
             });
         let _ = app.register_arc::<dyn ActionHandler>("bae-ui-motion.scripts", script_actions);
         let menu = app.registry::<MenuItemSpec>();

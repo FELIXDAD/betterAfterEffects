@@ -18,8 +18,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Project Settings", "项目设置"),
     // Titles of bae-motion's commands: Edit > Undo / Redo, History, Keyboard Shortcuts
     // (#136). The command crate stays UI-free; its titles are translated here.
-    ("Roto Brush Stroke", "Roto 笔刷笔触"),
-    ("Freeze Roto Brush", "冻结 Roto 笔刷"),
+    // AE 26 (BEE LStr/0795, 0796, 0927).
+    ("Object Matte Stroke Foreground", "对象遮罩描边前景"),
+    ("Object Matte Stroke Background", "对象遮罩描边背景"),
+    ("Refine Edge Stroke", "调整边缘描边"),
+    ("Object Matte Freeze Change", "对象遮罩冻结变化"),
     ("Waveform Audio (WAV)", "波形音频（WAV）"),
     ("Stereo, 48 kHz, 24-bit PCM", "立体声，48 kHz，24 位 PCM"),
     ("Convert Audio to Keyframes", "将音频转换为关键帧"),
@@ -60,6 +63,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Dropped frames", "丢帧"),
     ("New Layer", "新建图层"),
     ("New Layers", "新建多个图层"),
+    // AE 26 zh_CN BEE/LStr/0970.
+    ("New 3D Shape", "新建 3D 参数网格图层"),
     ("Delete Layers", "删除图层"),
     ("Reorder Layers", "排列图层"),
     ("Set Parent", "设置父级"),
@@ -141,6 +146,11 @@ pub(crate) fn all() -> Vec<(&'static str, &'static str)> {
         crate::assist::ZH,
         crate::expr_menu::assist::ZH,
         crate::text_outlines::ZH,
+        crate::dialogs::auto_trace::ZH,
+        crate::dialogs::photoshop_layers::ZH,
+        crate::data_layers::ZH,
+        crate::dialogs::scene_edit::ZH,
+        crate::dialogs::collect_files::ZH,
     ]
     .concat()
 }

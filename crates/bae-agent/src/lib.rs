@@ -11,6 +11,8 @@
 //!   summaries for the Agent panel (workstream 11).
 //! - [`render`]: the [`FrameRenderer`] seam for `render.frame` and
 //!   `render.contact_sheet` (a placeholder until the compositor lands).
+//! - [`Host`]: where tool calls run (a locked [`Workspace`] for `bae mcp`, the
+//!   desktop app's UI thread for [`http`], the Streamable HTTP endpoint).
 //! - [`BaeMcpServer`]: the MCP server. Tools are generated from the command
 //!   registry (tool name = command ID with `.` replaced by `_`), plus query, render,
 //!   batch and history tools ([`tools`]). [`protocol`] is a small synchronous
@@ -22,6 +24,7 @@
 
 pub mod audit;
 pub mod describe;
+pub mod http;
 mod identity;
 pub mod proposal;
 pub mod protocol;
@@ -33,6 +36,8 @@ pub mod tools;
 mod workspace;
 
 pub use audit::{AuditEntry, AuditLog, AuditOutcome};
+/// Named versions (`bae-sync`'s history of checkpoints) as tool calls see them.
+pub use bae_sync::History as NamedVersions;
 pub use identity::{AgentIdentity, InvalidAgentName, Permission};
 pub use render::{FrameRenderer, FrameRequest, PlaceholderRenderer, RenderError, RgbaImage};
 pub use server::{
@@ -40,7 +45,10 @@ pub use server::{
     McpOptions, SaveErrorText, ServeError, ToolResult, instructions, run_stdio,
 };
 pub use session::{AgentError, AgentSession, ExecOutcome, Step};
-pub use workspace::{SharedWorkspace, Workspace};
+pub use workspace::{
+    Host, HostError, Job, SharedWorkspace, UserSide, Workspace, WorkspaceMut, agent_registry,
+    named_versions,
+};
 
 /// Register this crate's commands (`proposal.accept`, `proposal.reject`).
 pub fn register_commands(registry: &mut bae_model::CommandRegistry) {

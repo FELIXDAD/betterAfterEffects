@@ -86,6 +86,41 @@ fn switch_applies(stage: &Stage, layer: &PrimPath, attr: &str) -> bool {
         return false;
     }
     has_switch(stage, layer, attr)
+        && !fixed_switch(query::layer_kind(stage, layer).as_deref(), attr)
+}
+
+/// Whether a layer of `kind` shows `attr` always on (AE:
+/// `canSetCollapseTransformation` is false and the switch is on for text and
+/// shape layers, which are always continuously rasterized).
+pub(super) fn fixed_switch(kind: Option<&str>, attr: &str) -> bool {
+    attr == "collapse_transformation" && matches!(kind, Some("text" | "shape"))
+}
+
+/// AE's ink for a switch the layer cannot change.
+pub(super) const FIXED_INK: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
+
+/// AE's switch box in a column slot: 13 pt, one point below the row's top.
+pub(super) fn cell(slot: Rect) -> Rect {
+    Rect::from_min_size(
+        pos2(slot.left().round(), slot.top().round() + 1.0),
+        vec2(13.0, 13.0),
+    )
+}
+
+/// Paints AE's switch box: a dark ring around a dark well, or around the row's
+/// own color (`well` false) for a switch the layer cannot change.
+pub(super) fn paint_cell(p: &egui::Painter, cell: Rect, well: bool) {
+    p.rect(
+        cell,
+        1.5,
+        if well {
+            color::SWITCH_BG
+        } else {
+            Color32::TRANSPARENT
+        },
+        Stroke::new(1.0, color::PANEL),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// Whether `layer`'s row shows the switch `attr` (AE leaves the cell empty
@@ -179,43 +214,36 @@ impl TimelinePanel {
                 on,
             )
         };
+        let cell = cell(rect);
+        let ink = if resp.hovered() {
+            color::TEXT_STRONG
+        } else {
+            color::ICON
+        };
+        let p = ui.painter();
+        paint_cell(p, cell, true);
         if matches!(icon, Icon::Shy) {
             icons::paint(
-                ui.painter(),
-                Rect::from_center_size(rect.center(), vec2(13.0, 13.0)),
+                p,
+                Rect::from_center_size(cell.center(), vec2(13.0, 13.0)),
                 if on { Icon::ShyOn } else { Icon::Shy },
-                if resp.hovered() {
-                    color::TEXT_STRONG
-                } else {
-                    color::ICON
-                },
+                ink,
             );
         } else if value == SwitchValue::Frames(FrameBlending::PixelMotion) {
-            let p = ui.painter();
-            let rect = rect.shrink2(vec2(1.0, 2.0));
-            p.rect_filled(rect.shrink(0.5), 1.0, color::SWITCH_BG);
-            let stroke = Stroke::new(
-                1.2,
-                if resp.hovered() {
-                    color::TEXT_STRONG
-                } else {
-                    color::ICON
-                },
-            );
+            let stroke = Stroke::new(1.2, ink);
             for dy in [-2.0, 2.0] {
                 p.arrow(
-                    rect.center() + vec2(-4.0, dy + 1.0),
+                    cell.center() + vec2(-4.0, dy + 1.0),
                     vec2(8.0, -2.0),
                     stroke,
                 );
             }
-        } else {
-            widgets::paint_switch(
-                ui.painter(),
-                rect.shrink2(vec2(1.0, 2.0)),
-                on,
+        } else if on {
+            icons::paint(
+                p,
+                Rect::from_center_size(cell.center(), vec2(12.0, 12.0)),
                 icon,
-                resp.hovered(),
+                ink,
             );
         }
         resp

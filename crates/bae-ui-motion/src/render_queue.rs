@@ -674,6 +674,35 @@ impl RenderQueue {
         id
     }
 
+    /// Composition ▸ Save Current Preview…: `comp`'s frames `start..=end`
+    /// at `resolution` into `output`, in the default movie format (AE's
+    /// Save Current Preview Default output module); a sequence numbers its
+    /// files.
+    pub(crate) fn add_preview(
+        &mut self,
+        comp: &CompInfo,
+        output: &Path,
+        (start, end): (i64, i64),
+        resolution: QueueResolution,
+    ) -> u64 {
+        let id = self.add(comp, output.parent().unwrap_or(Path::new("")));
+        if let Some(item) = self.item_mut(id) {
+            item.start = start;
+            item.end = end.max(start);
+            item.resolution = resolution;
+            let module = &mut item.outputs[0];
+            let output = if module.format.is_image() && !output.to_string_lossy().contains("[#") {
+                let stem = output.file_stem().unwrap_or_default().to_string_lossy();
+                output.with_file_name(format!("{stem}_[####].{}", module.format.extension()))
+            } else {
+                output.to_owned()
+            };
+            module.output = output.to_string_lossy().into_owned();
+            module.naming.pattern = None;
+        }
+        id
+    }
+
     /// Removes an item that is not rendering.
     pub fn remove(&mut self, id: u64) -> bool {
         let before = self.items.len();
@@ -1470,6 +1499,83 @@ pub(crate) fn create_proxy(cx: &mut PanelContext<'_>, session: &crate::SharedSes
 }
 
 /// The Render Queue panel.
+/// The Render Queue panel's own AE shortcuts (`RQOutlinePano`, `CPanoRender`).
+pub(crate) mod keys {
+    /// Enter / Return: Render.
+    pub const START: &str = "motion.comp.start_rendering";
+    /// Cmd/Ctrl+. or Esc: Stop.
+    pub const STOP: &str = "motion.comp.stop_rendering";
+    /// Down / Up (Shift adds): the next / previous render item.
+    pub const SELECT_NEXT: &str = "motion.panel.select_next";
+    pub const SELECT_PREVIOUS: &str = "motion.panel.select_previous";
+    /// Right / Left: twirl the selected items open / closed.
+    pub const TWIRL_OPEN: &str = "motion.panel.twirl_open";
+    pub const TWIRL_CLOSED: &str = "motion.panel.twirl_closed";
+}
+
+impl RenderQueuePanel {
+    /// (selected, twirled closed) of a render item's row.
+    #[cfg(test)]
+    pub(crate) fn view_state(&self, id: u64) -> (bool, bool) {
+        self.views
+            .get(&id)
+            .map_or((false, false), |v| (v.selected, v.collapsed))
+    }
+
+    /// Render, Stop, and moving and twirling the selection with the arrow keys.
+    fn panel_key(&mut self, inv: &bae_ui::Invocation, cx: &PanelContext<'_>) -> bool {
+        let queue = shared(cx.resources);
+        match inv.id.as_str() {
+            keys::START => {
+                if !queue.lock().is_running() {
+                    self.error = start(&queue, cx.stage, cx.resources).err();
+                }
+            }
+            keys::STOP => {
+                let mut q = queue.lock();
+                let rendering: Vec<u64> = q
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i.status, ItemStatus::Rendering { .. }))
+                    .map(|i| i.id)
+                    .collect();
+                for id in rendering {
+                    q.cancel(id);
+                }
+            }
+            keys::SELECT_NEXT | keys::SELECT_PREVIOUS => {
+                let order: Vec<u64> = queue.lock().items.iter().map(|i| i.id).collect();
+                let at = order
+                    .iter()
+                    .rposition(|id| self.views.get(id).is_some_and(|v| v.selected));
+                let next = match (at, inv.id == keys::SELECT_NEXT) {
+                    (Some(i), true) => (i + 1).min(order.len().saturating_sub(1)),
+                    (Some(i), false) => i.saturating_sub(1),
+                    (None, true) => 0,
+                    (None, false) => order.len().saturating_sub(1),
+                };
+                let Some(&target) = order.get(next) else {
+                    return true;
+                };
+                if inv.params["add"].as_bool() != Some(true) {
+                    for v in self.views.values_mut() {
+                        v.selected = false;
+                    }
+                }
+                self.views.entry(target).or_default().selected = true;
+            }
+            keys::TWIRL_OPEN | keys::TWIRL_CLOSED => {
+                let open = inv.id == keys::TWIRL_OPEN;
+                for v in self.views.values_mut().filter(|v| v.selected) {
+                    v.collapsed = !open;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct RenderQueuePanel {
     columns: Columns,
@@ -1529,6 +1635,9 @@ impl Panel for RenderQueuePanel {
             for (&id, _) in self.views.iter().filter(|(_, v)| v.selected) {
                 queue.remove(id);
             }
+            return true;
+        }
+        if self.panel_key(inv, cx) {
             return true;
         }
         if inv.id != CHOOSE_OUTPUT {
@@ -3292,7 +3401,10 @@ mod tests {
             }
             assert_eq!(
                 format_available(f),
-                f == ExportFormat::Wav || f.is_image() || cfg!(target_os = "macos"),
+                f == ExportFormat::Wav
+                    || f == ExportFormat::QuickTimeAnimation
+                    || f.is_image()
+                    || cfg!(target_os = "macos"),
                 "{f:?}"
             );
         }

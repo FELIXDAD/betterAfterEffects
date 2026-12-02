@@ -28,8 +28,8 @@ pub struct NullControllers {
 /// One point of [`NullControllers`].
 #[derive(Deserialize, JsonSchema)]
 pub struct PointNull {
-    /// The point: a layer (`transform:position`) or an effect (a 2D point
-    /// parameter `param:NNNN`).
+    /// The point: a layer (`transform:position`), an effect (a 2D point
+    /// parameter `param:NNNN`) or a shape layer point ([`point_kind`]).
     pub path: PrimPath,
     pub attr: String,
     /// The null's name (AE: "<layer>: <group> > <property>").
@@ -55,18 +55,152 @@ pub struct NullControllersOutput {
     pub nulls: Vec<PrimPath>,
 }
 
+/// What kind of positional point a property is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PointKind {
+    /// The layer's Position.
+    Transform,
+    /// An effect's point parameter, or a Puppet pin's Position (both in
+    /// layer pixels).
+    Effect,
+    /// A text animator's Position or Anchor Point: AE's generic point, whose
+    /// value is the null's position as it is (no layer space).
+    Generic,
+    /// A shape layer point: a group's Position, a rectangle / ellipse / star
+    /// Position, a gradient's Start / End Point. `groups`: the shape groups
+    /// it sits in, outermost first.
+    Shape { groups: Vec<PrimPath> },
+}
+
+/// The kind of `attr` of `path` as Null Controllers for Positional Points
+/// takes it, if it is one.
+pub fn point_kind(stage: &bae_model::Stage, path: &PrimPath, attr: &str) -> Option<PointKind> {
+    let layer = query::owning_layer(stage, path)?;
+    if *path == layer {
+        return (attr == "transform:position").then_some(PointKind::Transform);
+    }
+    let ty = stage.prim(path)?.prim_type()?.clone();
+    if ty == PrimType::EFFECT {
+        return attr.starts_with("param:").then_some(PointKind::Effect);
+    }
+    if ty == PrimType::PUPPET_PIN {
+        return (attr == "position").then_some(PointKind::Effect);
+    }
+    if ty == PrimType::TEXT_ANIMATOR {
+        return matches!(attr, "animator:position" | "animator:anchor_point")
+            .then_some(PointKind::Generic);
+    }
+    let shape_point = match ty.as_str() {
+        "ShapeGroup" => attr == "transform:position",
+        "Rect" | "Ellipse" | "Star" => attr == "position",
+        "GradientFill" | "GradientStroke" => matches!(attr, "start_point" | "end_point"),
+        _ => false,
+    };
+    if !shape_point {
+        return None;
+    }
+    let mut groups = Vec::new();
+    let mut at = path.parent();
+    while let Some(p) = at.filter(|p| *p != layer) {
+        if stage
+            .prim(&p)
+            .is_some_and(|v| v.is_a(&PrimType::SHAPE_GROUP))
+        {
+            groups.push(p.clone());
+        }
+        at = p.parent();
+    }
+    groups.reverse();
+    Some(PointKind::Shape { groups })
+}
+
+/// Where the point `attr` of `path` (not the layer's own Position) is in its
+/// layer's space: its value, through the shape groups it sits in. `value`
+/// gives evaluated values at the time wanted.
+pub fn point_in_layer(
+    stage: &bae_model::Stage,
+    path: &PrimPath,
+    attr: &str,
+    value: &mut dyn FnMut(&PrimPath, &str) -> Option<Value>,
+) -> Option<[f64; 2]> {
+    let mut xy = |p: &PrimPath, a: &str, d: [f64; 2]| match value(p, a) {
+        Some(Value::Vec2(v)) => v,
+        Some(Value::Vec3([x, y, _])) => [x, y],
+        Some(Value::Float(v)) => [v, v],
+        _ => d,
+    };
+    let kind = point_kind(stage, path, attr)?;
+    let [x, y] = xy(path, attr, [f64::NAN; 2]);
+    if x.is_nan() {
+        return None;
+    }
+    let mut m = bae_vector::kurbo::Affine::IDENTITY;
+    if let PointKind::Shape { groups } = kind {
+        for g in &groups {
+            let t = bae_vector::content::GroupTransform {
+                anchor_point: xy(g, "transform:anchor_point", [0.0; 2]),
+                position: xy(g, "transform:position", [0.0; 2]),
+                scale: xy(g, "transform:scale", [100.0; 2]),
+                skew: xy(g, "transform:skew", [0.0; 2])[0],
+                skew_axis: xy(g, "transform:skew_axis", [0.0; 2])[0],
+                rotation: xy(g, "transform:rotation", [0.0; 2])[0],
+                opacity: 100.0,
+            };
+            m *= t.matrix();
+        }
+    }
+    let p = m * bae_vector::kurbo::Point::new(x, y);
+    Some([p.x, p.y])
+}
+
+/// Maps a layer-space point into a shape group's space: the inverse of
+/// `T(position) · R(rotation) · K(skew, axis) · S(scale) · T(−anchor)`, with
+/// the skew as BAE draws group transforms (`bae_vector::GroupTransform`).
+const TO_GROUP: &str = "function __rot(p, a) {
+  var r = a * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  return [c * p[0] - s * p[1], s * p[0] + c * p[1]];
+}
+function __toGroup(t, q) {
+  var pos = t.position.value, an = t.anchorPoint.value, sc = t.scale.value;
+  var p = __rot([q[0] - pos[0], q[1] - pos[1]], -t.rotation.value);
+  var ax = t.skewAxis.value, k = Math.tan(-t.skew.value * Math.PI / 180);
+  p = __rot(p, ax);
+  p = __rot([p[0] - k * p[1], p[1]], -ax);
+  return [p[0] * 100 / sc[0] + an[0], p[1] * 100 / sc[1] + an[1]];
+}
+";
+
 /// The expression that makes the point follow the null its layer's
 /// `control` Layer Control points at.
-pub fn link_expression(transform: bool, control: &str) -> String {
+pub fn link_expression(stage: &bae_model::Stage, kind: &PointKind, control: &str) -> String {
     let control = serde_json::to_string(control).unwrap_or_default();
-    if transform {
-        format!(
+    match kind {
+        PointKind::Transform => format!(
             "var n = effect({control})(1);\nvar p = n.toWorld(n.anchorPoint);\nhasParent ? parent.fromWorld(p) : p"
-        )
-    } else {
-        format!(
+        ),
+        PointKind::Generic => {
+            format!("var n = effect({control})(1);\nn.toWorld(n.anchorPoint)")
+        }
+        PointKind::Effect => format!(
             "var n = effect({control})(1);\nvar p = fromComp(n.toComp(n.anchorPoint));\n[p[0], p[1]]"
-        )
+        ),
+        PointKind::Shape { groups } => {
+            let mut out = format!(
+                "{TO_GROUP}var n = effect({control})(1);\nvar p = fromComp(n.toComp(n.anchorPoint));\n"
+            );
+            let mut chain = String::new();
+            for g in groups {
+                let name =
+                    serde_json::to_string(&query::display_name_of(stage, g)).unwrap_or_default();
+                if !chain.is_empty() {
+                    chain.push('.');
+                }
+                chain.push_str(&format!("content({name})"));
+                out.push_str(&format!("p = __toGroup({chain}.transform, p);\n"));
+            }
+            out.push_str("[p[0], p[1]]");
+            out
+        }
     }
 }
 
@@ -75,7 +209,7 @@ impl Command for NullControllers {
     type Output = NullControllersOutput;
     const ID: &'static str = "layer.null_controllers";
     const TITLE: &'static str = "Create Control Nulls For Position Points";
-    const DESCRIPTION: &'static str = "Null Controllers for Positional Points: a null per point (layer Position or effect point) where the point is, a Layer Control on the point's layer pointing at it, and an expression making the point follow the null.";
+    const DESCRIPTION: &'static str = "Null Controllers for Positional Points: a null per point (layer Position, effect point, shape group / rectangle / ellipse / star Position, gradient Start / End Point) where the point is, a Layer Control on the point's layer pointing at it, and an expression making the point follow the null.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<Self::Output, CommandError> {
         if p.points.is_empty() {
@@ -88,20 +222,13 @@ impl Command for NullControllers {
             let layer = query::owning_layer(tx.stage(), &point.path)
                 .ok_or_else(|| fail(format!("{} is not in a layer", point.path)))?;
             ensure_unlocked(tx.stage(), [&layer])?;
-            let transform = point.path == layer;
-            if transform && point.attr != "transform:position"
-                || !transform
-                    && !(point.attr.starts_with("param:")
-                        && tx
-                            .stage()
-                            .prim(&point.path)
-                            .is_some_and(|v| v.is_a(&PrimType::EFFECT)))
-            {
-                return Err(fail(format!(
+            let kind = point_kind(tx.stage(), &point.path, &point.attr).ok_or_else(|| {
+                fail(format!(
                     "{}.{} is not a positional point",
                     point.path, point.attr
-                )));
-            }
+                ))
+            })?;
+            let source = link_expression(tx.stage(), &kind, &point.control_name);
             let comp = query::owning_comp(tx.stage(), &layer)
                 .ok_or_else(|| fail("the layer is not in a comp"))?;
             let layers = query::comp_layers(tx.stage(), &comp);
@@ -186,7 +313,7 @@ impl Command for NullControllers {
                 bae_model::commands::SetExpressionParams {
                     path: point.path,
                     attr: point.attr,
-                    source: Some(link_expression(transform, &point.control_name)),
+                    source: Some(source),
                     enabled: true,
                 },
             )?;

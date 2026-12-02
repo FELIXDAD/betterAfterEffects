@@ -752,7 +752,19 @@ impl Panel for CompositionViewer {
         Some(json!({"safe": safe, "grid": grid, "checker": self.checker, "pinned": pinned}))
     }
 
+    fn key_scope(&self) -> Option<&'static str> {
+        self.type_tool.is_editing().then_some("text_editing")
+    }
+
+    fn tool_scopes(&self, resources: &bae_app::Resources) -> &'static [&'static str] {
+        crate::paint_panels::tool_scopes(resources)
+    }
+
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        if type_tool::TEXT_ACTIONS.contains(&action.id.as_str()) {
+            let session = crate::common::session(cx.resources);
+            return self.type_tool.format(&action.id, cx, &session);
+        }
         if action.id == view3d::ids::LAST && self.esc_taken {
             self.escape = true;
             return true;
@@ -760,17 +772,26 @@ impl Panel for CompositionViewer {
         if view3d::handle(action, cx) {
             return true;
         }
-        // With a camera tool, F is Look at Selected Layers (AE's camera tool
-        // shortcut; elsewhere F reveals Mask Feather).
-        if action.id == "motion.reveal"
-            && action.params.get("what").and_then(|v| v.as_str()) == Some("mask_feather")
-            && matches!(
+        // With a camera tool, F is Look at Selected Layers and Cmd/Ctrl+Shift+F
+        // Look at All Layers (AE's camera tool shortcuts; elsewhere they reveal
+        // Mask Feather and open Mask Feather).
+        let camera_tool = || {
+            matches!(
                 crate::tools::shared(cx.resources).lock().current().group(),
                 crate::tools::Group::Orbit | crate::tools::Group::Pan | crate::tools::Group::Dolly
             )
+        };
+        let look = if action.id == "motion.reveal"
+            && action.params.get("what").and_then(|v| v.as_str()) == Some("mask_feather")
         {
-            let look = Invocation::new(look_at::ids::SELECTED);
-            return look_at::handle(&look, cx);
+            Some(look_at::ids::SELECTED)
+        } else if action.id == crate::masks::ids::MASK_FEATHER {
+            Some(look_at::ids::ALL)
+        } else {
+            None
+        };
+        if let Some(look) = look.filter(|_| camera_tool()) {
+            return look_at::handle(&Invocation::new(look), cx);
         }
         // While a shape is being drawn the keys belong to the drag: Space moves
         // the shape (not playback), arrows and Page Up / Down change it.
@@ -1211,6 +1232,7 @@ impl Panel for CompositionViewer {
                 gpu.reload_solid(*generation, item);
             }
             gpu.purge(session.lock().purge);
+            gpu.purge_snapshots(session.lock().snapshot_purge);
             if editing {
                 self.idle = None;
                 gpu.playback.stop();

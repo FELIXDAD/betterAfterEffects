@@ -16,7 +16,7 @@
 //! and Brushes panels' settings; Alt/Option-click sets the Clone Stamp source.
 
 mod liquify;
-mod roto;
+pub(crate) mod roto;
 
 use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2};
@@ -44,7 +44,7 @@ pub(crate) enum Show {
 
 #[derive(Default)]
 pub struct LayerPanel {
-    roto: roto::Brush,
+    pub(crate) roto: roto::Brush,
     display: crate::source_view_menu::SourceView,
     tracks: crate::tracker::overlay::Overlay,
     eval: EvalCache,
@@ -255,6 +255,39 @@ impl Panel for LayerPanel {
         self.display.menu(ui);
     }
 
+    /// / (AE: Zoom to 100%): the layer at 100%, centred.
+    fn tool_scopes(&self, resources: &bae_app::Resources) -> &'static [&'static str] {
+        crate::paint_panels::tool_scopes(resources)
+    }
+
+    fn on_action(&mut self, action: &bae_ui::Invocation, cx: &mut PanelContext<'_>) -> bool {
+        if action.id == crate::viewer::ZOOM_100 {
+            self.zoom = Some(1.0);
+            self.pan = egui::Vec2::ZERO;
+            return true;
+        }
+        // Object Matte views: Alt/Option+4, 5, 6 and X (AE's CItem shortcuts).
+        if action.id == crate::viewer::display::SHOW_CHANNEL {
+            let channel = action.params.get("channel").and_then(|v| v.as_str());
+            return channel.is_some_and(|c| self.roto.view.shortcut(c));
+        }
+        if action.id == crate::viewer::display::XRAY {
+            self.roto.view.xray = !self.roto.view.xray;
+            return true;
+        }
+        // J / K also stop at the Object Matte span's ends and base frames.
+        let next = action.id == crate::actions::ids::NEXT_KEY;
+        if (next || action.id == crate::actions::ids::PREV_KEY) && !self.roto.stops.is_empty() {
+            let session = common::session(cx.resources);
+            if let Some(info) = common::active_comp(cx.stage, &session) {
+                let mut s = session.lock();
+                crate::actions::jump_to_key_with(cx.stage, &mut s, &info, next, &self.roto.stops);
+                return true;
+            }
+        }
+        false
+    }
+
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
         let session = common::session(cx.resources);
         match shown_layer(&session) {
@@ -349,6 +382,22 @@ impl Panel for LayerPanel {
             {
                 liquify::Editor::preview_overlay(e);
             }
+            // Object Matte shown: the panel's matte view (Alpha shows the
+            // alpha channel).
+            let matte_shown = matches!((self.show, self.render), (Show::Effect(i), true) if Some(i) == roto_index);
+            if matte_shown
+                && let Some(e) = roto_index.and_then(|i| one.layers[0].effects.get_mut(i))
+            {
+                self.roto.view.apply(e);
+            }
+            if let Some(g) = self.gpu.as_mut() {
+                g.display.channel = if matte_shown && self.roto.view.mode == roto::MatteMode::Alpha
+                {
+                    4
+                } else {
+                    0
+                };
+            }
             let source = cx
                 .stage
                 .prim(&evaluated.path)
@@ -414,7 +463,7 @@ impl Panel for LayerPanel {
             }
         }
         self.liquify.update(ui, cx, &session);
-        self.roto.poll(cx);
+        self.roto.stops.clear();
         if roto_tool && let Some(i) = roto_index {
             self.roto.span(
                 ui,
@@ -1186,10 +1235,26 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
 /// Chinese (AE's zh_CN dictionary).
 pub(crate) const ZH: &[(&str, &str)] = &[
     ("Refine Edge Canvas", "调整边缘画布"),
-    ("Roto Brush Canvas", "Roto 笔刷画布"),
+    ("Object Matte Canvas", "对象遮罩画布"),
+    // AE 26 (LayerItemButtonBar/Tooltip/FreezeRotoBrush).
+    (
+        "Cache and lock Object Matte propagation",
+        "缓存和锁定对象遮罩传播",
+    ),
     ("Freeze", "冻结"),
-    ("Unfreeze", "解除冻结"),
+    // AE's verb (LayerWindow/WarningBanner/RotoBrushIsFrozen: “请解冻以更新”).
+    ("Unfreeze", "解冻"),
     ("Propagation Span", "传播范围"),
+    // AE 26: ItemButtonBar/ChannelPopup and LayerItemButtonBar/Tooltip.
+    ("Alpha Boundary", "Alpha 边界"),
+    ("Alpha Overlay", "Alpha 叠加"),
+    ("Refine Edge X-ray", "调整边缘 X 射线"),
+    ("Toggle Alpha @0", "切换 Alpha @0"),
+    ("Toggle Alpha Boundary @0", "切换 Alpha 边界 @0"),
+    ("Toggle Alpha Overlay @0", "切换 Alpha 叠加 @0"),
+    ("Toggle Refine Edge X-ray @0", "切换调整边缘 X 射线“@0”"),
+    ("Alpha Boundary/Overlay Color", "Alpha 边界/叠加颜色"),
+    ("Alpha Boundary/Overlay Opacity", "Alpha 边界/叠加不透明度"),
     ("Frozen Matte", "冻结遮罩"),
     ("Set In Point to Current Time", "将入点设置为当前时间"),
     ("Set Out Point to Current Time", "将出点设置为当前时间"),

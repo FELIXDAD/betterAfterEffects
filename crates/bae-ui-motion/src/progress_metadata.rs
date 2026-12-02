@@ -332,7 +332,7 @@ impl MetadataPanel {
             ui.heading(tr(DISPLAY[*side]).trim_end_matches("..."));
             for &(_, field, label) in FIELDS {
                 let mut show = !hidden.contains(field);
-                if ui.checkbox(&mut show, tr(label)).changed() {
+                if bae_ui::widgets::checkbox(ui, &mut show, tr(label)).changed() {
                     if show {
                         hidden.remove(field);
                     } else {

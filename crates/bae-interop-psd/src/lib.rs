@@ -3,6 +3,7 @@ use bae_model::psd::{LayerImage, LayerKey, PixelMask};
 use format::{ColorMode, LayerRecord, PsdError, PsdFile, Rect, Result};
 pub use rust_motion_psd as format;
 use std::borrow::Cow;
+pub mod export;
 pub mod import;
 mod styles;
 

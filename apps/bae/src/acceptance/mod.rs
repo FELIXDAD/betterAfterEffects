@@ -34,6 +34,7 @@ mod classic_effects;
 mod comp_navigation;
 #[cfg(target_os = "macos")]
 mod dialogs;
+mod essential_graphics;
 mod export_preferences;
 mod expression_preferences;
 #[cfg(target_os = "macos")]
@@ -127,6 +128,10 @@ pub(crate) fn build_app() -> App {
     let _ = builder.register_arc::<dyn bae_render::SourceProvider>(
         bae_text::TEXT_PROVIDER,
         bae_text::render::TextProvider::shared(),
+    );
+    let _ = builder.register_arc::<dyn bae_render::SourceProvider>(
+        bae_render::VECTOR_FOOTAGE_PROVIDER,
+        Arc::new(bae_interop_ai::render::VectorFootageProvider::new()),
     );
     builder.build()
 }
@@ -483,6 +488,15 @@ pub(crate) struct MenuItemView {
 }
 
 pub(crate) type Ui = Harness<'static, Gui>;
+
+/// An open panel that answers once.
+pub(crate) struct PickOnce(pub(crate) std::sync::Mutex<Vec<std::path::PathBuf>>);
+
+impl bae_ui::files::FilePicker for PickOnce {
+    fn open(&self, _: &bae_ui::files::OpenRequest) -> Vec<std::path::PathBuf> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
 
 #[derive(Debug)]
 struct DroppedFile(std::path::PathBuf);

@@ -139,6 +139,8 @@
     "TextAlignJustify": "spectrum/workflow/TextAlignJustify.svg",
     "TextSpaceBefore": "spectrum/workflow/TextSpaceBefore.svg",
     "TextSpaceAfter": "spectrum/workflow/TextSpaceAfter.svg",
-    "TextIndentIncrease": "spectrum/workflow/TextIndentIncrease.svg"
+    "TextIndentIncrease": "spectrum/workflow/TextIndentIncrease.svg",
+    "GpuAccelerated": "spectrum/workflow/FlashOn.svg",
+    "Checkmark": "spectrum/ui/CheckmarkMedium.svg"
   }
 }

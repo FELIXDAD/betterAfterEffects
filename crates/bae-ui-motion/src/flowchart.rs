@@ -506,6 +506,12 @@ impl Panel for FlowchartPanel {
     }
 
     fn on_action(&mut self, action: &bae_ui::Invocation, cx: &mut PanelContext<'_>) -> bool {
+        // / (AE: Zoom to 100%): the chart is drawn at 100%; back to its
+        // starting view.
+        if action.id == crate::viewer::ZOOM_100 {
+            self.offset = egui::Vec2::ZERO;
+            return true;
+        }
         let session = common::session(cx.resources);
         if let Some(item) = self
             .selected
@@ -563,6 +569,14 @@ impl Panel for FlowchartPanel {
         let Some(root) = root else {
             return;
         };
+        // Reveal Layer in Project Flowchart: layers shown, the comp open, the
+        // layer selected and centred.
+        let reveal = session.lock().flowchart_reveal.take();
+        if let Some(layer) = &reveal {
+            self.options.layers = true;
+            self.expanded.insert(root.clone());
+            self.selected = Some(layer.clone());
+        }
         let nodes = chart(cx.stage, &root, &self.options, &|p| {
             self.expanded.contains(p)
         });
@@ -581,7 +595,7 @@ impl Panel for FlowchartPanel {
         }
         let key_of = |n: &Node| (n.item.clone(), n.parent.map(|i| nodes[i].item.clone()));
         let origin = full.min + vec2(16.0, 16.0) + self.offset;
-        let rects: Vec<_> = nodes
+        let mut rects: Vec<_> = nodes
             .iter()
             .enumerate()
             .map(|(i, n)| {
@@ -604,6 +618,13 @@ impl Panel for FlowchartPanel {
                 )
             })
             .collect();
+        if let Some(i) = reveal.and_then(|l| nodes.iter().position(|n| n.item == l)) {
+            let delta = full.center() - rects[i].center();
+            self.offset += delta;
+            for r in &mut rects {
+                *r = r.translate(delta);
+            }
+        }
         let line = Stroke::new(1.0, color::TEXT_DIM);
         for (i, n) in nodes.iter().enumerate() {
             if let Some(parent) = n.parent {

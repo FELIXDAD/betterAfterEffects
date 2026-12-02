@@ -59,26 +59,41 @@ pub fn combine(mode: &str, v: [f64; 3], s: [f64; 3]) -> [f64; 3] {
     out
 }
 
-/// The selector's value for unit `i` of `count`, Amount applied, in [-1, 1]
-/// per component; `None` for what is not supported yet (Range shapes other
-/// than Square).
-pub fn unit_value(s: &EvaluatedPrim, i: usize, count: usize) -> Option<[f64; 3]> {
+/// The selector's value for each of `count` units, Amount applied, in
+/// [-1, 1] per component; `None` for what BAE does not evaluate (an unknown
+/// Range shape).
+pub fn unit_values(s: &EvaluatedPrim, count: usize) -> Option<Vec<[f64; 3]>> {
     match selector_type(s) {
-        "wiggly" => Some(wiggly(s, i)),
+        "wiggly" => Some((0..count).map(|i| wiggly(s, i)).collect()),
         "expression" => {
             let Some(Value::FloatList(v)) = s.get("values") else {
-                return Some([1.0; 3]);
+                return Some(vec![[1.0; 3]; count]);
             };
-            let last = (v.len() / 3).checked_sub(1)?;
-            let k = i.min(last) * 3;
-            Some([v[k], v[k + 1], v[k + 2]])
+            let Some(last) = (v.len() / 3).checked_sub(1) else {
+                return Some(vec![[1.0; 3]; count]);
+            };
+            Some(
+                (0..count)
+                    .map(|i| {
+                        let k = i.min(last) * 3;
+                        [v[k], v[k + 1], v[k + 2]]
+                    })
+                    .collect(),
+            )
         }
-        _ => range(s, i, count).map(|w| [w; 3]),
+        _ => range(s, count).map(|w| w.into_iter().map(|w| [w; 3]).collect()),
     }
 }
 
-fn range(s: &EvaluatedPrim, i: usize, count: usize) -> Option<f64> {
-    if token(s, "shape", "square") != "square" {
+/// Range Selector (AE-TXT-070, 072–074): Start / End / Offset over the units,
+/// the Shape, Ease High / Low, Smoothness (Square), Amount, in a random unit
+/// order with Randomize Order.
+fn range(s: &EvaluatedPrim, count: usize) -> Option<Vec<f64>> {
+    let shape = token(s, "shape", "square");
+    if !matches!(
+        shape,
+        "square" | "ramp_up" | "ramp_down" | "triangle" | "round" | "smooth"
+    ) {
         return None;
     }
     let factor = if token(s, "units", "percentage") == "index" {
@@ -87,18 +102,127 @@ fn range(s: &EvaluatedPrim, i: usize, count: usize) -> Option<f64> {
         count as f64 / 100.0
     };
     let offset = s.f64("offset").unwrap_or(0.0);
-    let a = (s.f64("start").unwrap_or(0.0) + offset) * factor;
-    let b = (s.f64("end").unwrap_or(100.0) + offset) * factor;
+    let start = (s.f64("start").unwrap_or(0.0) + offset) * factor;
+    let end = (s.f64("end").unwrap_or(100.0) + offset) * factor;
+    let (a, b) = (start.min(end), start.max(end));
     let amount = s.f64("amount").unwrap_or(100.0) / 100.0;
     let smooth = (s.f64("smoothness").unwrap_or(100.0) / 100.0).clamp(0.0, 1.0);
-    let i = i as f64;
-    let coverage = ((i + 1.0).min(a.max(b)) - i.max(a.min(b))).clamp(0.0, 1.0);
-    let weight = if smooth == 0.0 {
-        f64::from(coverage >= 0.5)
-    } else {
-        ((coverage - (1.0 - smooth) / 2.0) / smooth).clamp(0.0, 1.0)
+    let ease = Ease::new(
+        s.f64("ease_low").unwrap_or(0.0) / 100.0,
+        s.f64("ease_high").unwrap_or(0.0) / 100.0,
+    );
+    let span = b - a;
+    let at = |i: f64| -> f64 {
+        let c = i + 0.5;
+        let u = if span > 0.0 {
+            ((c - a) / span).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let raw = match shape {
+            "ramp_up" if span == 0.0 => f64::from(i >= b),
+            "ramp_down" if span == 0.0 => f64::from(i < b),
+            _ if span == 0.0 && shape != "square" => 0.0,
+            "ramp_up" => u,
+            "ramp_down" => 1.0 - u,
+            "triangle" => {
+                if u < 0.5 {
+                    2.0 * u
+                } else {
+                    2.0 - 2.0 * u
+                }
+            }
+            "round" => {
+                let h = span / 2.0;
+                let x = (c - a).clamp(0.0, span) - h;
+                (1.0 - x * x / (h * h)).max(0.0).sqrt()
+            }
+            "smooth" => (1.0 + (std::f64::consts::PI + std::f64::consts::TAU * u).cos()) / 2.0,
+            _ => ((i + 1.0).min(b) - i.max(a)).clamp(0.0, 1.0),
+        };
+        let v = ease.apply(raw);
+        let v = if shape != "square" || smooth >= 1.0 {
+            v
+        } else {
+            let threshold = 0.5 - smooth / 2.0;
+            if v < threshold {
+                0.0
+            } else {
+                ((v - threshold) / smooth.max(1e-8)).min(1.0)
+            }
+        };
+        v * amount
     };
-    Some(weight * amount)
+    let order = randomized_order(s, count);
+    Some(
+        (0..count)
+            .map(|i| at(order.as_ref().map_or(i, |o| o[i]) as f64))
+            .collect(),
+    )
+}
+
+/// Randomize Order (AE-TXT-074): a permutation of the units fixed by the
+/// Random Seed (0: the selector's own) and their count; AE's own order is not
+/// published.
+fn randomized_order(s: &EvaluatedPrim, count: usize) -> Option<Vec<usize>> {
+    if s.get("randomize_order").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let seed = match s.get("random_seed").and_then(Value::as_f64) {
+        Some(v) if v != 0.0 => v as i64 as u32,
+        _ => s.path.as_str().bytes().fold(0x811c_9dc5u32, |h, b| {
+            (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
+        }),
+    };
+    let mut order: Vec<usize> = (0..count).collect();
+    let mut state = hash(seed, count as u32);
+    for i in (1..count).rev() {
+        state = hash(state, i as u32);
+        order.swap(i, state as usize % (i + 1));
+    }
+    Some(order)
+}
+
+/// Ease High / Low (AE-TXT-073): the cubic Bézier (0,0) P1 P2 (1,1) read as
+/// y at x = v.
+struct Ease {
+    p1: (f64, f64),
+    p2: (f64, f64),
+}
+
+impl Ease {
+    fn new(low: f64, high: f64) -> Self {
+        let (low, high) = (low.clamp(-1.0, 1.0), high.clamp(-1.0, 1.0));
+        Ease {
+            p1: if low > 0.0 { (low, 0.0) } else { (0.0, -low) },
+            p2: if high > 0.0 {
+                (1.0 - high, 1.0)
+            } else {
+                (1.0, 1.0 + high)
+            },
+        }
+    }
+
+    fn apply(&self, v: f64) -> f64 {
+        if self.p1 == (0.0, 0.0) && self.p2 == (1.0, 1.0) {
+            return v;
+        }
+        let bez = |t: f64, a: f64, b: f64| {
+            let m = 1.0 - t;
+            3.0 * m * m * t * a + 3.0 * m * t * t * b + t * t * t
+        };
+        // x(t) is monotonic on [0, 1]: bisection.
+        let (mut lo, mut hi) = (0.0, 1.0);
+        for _ in 0..40 {
+            let mid = (lo + hi) / 2.0;
+            if bez(mid, self.p1.0, self.p2.0) < v {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        bez((lo + hi) / 2.0, self.p1.1, self.p2.1)
+    }
 }
 
 /// Wiggly Selector (AE-TXT-075): smooth noise over time (the `wiggle()`
@@ -132,29 +256,48 @@ fn is_line_break(c: char) -> bool {
     matches!(c, '\r' | '\n' | '\u{3}' | '\u{2028}' | '\u{2029}')
 }
 
+/// The unit of every character (Unicode scalar) of `text` when counted by
+/// `based_on` (`None`: not counted, e.g. a line break), and how many units
+/// there are. Lines are hard lines.
+pub fn char_units(text: &str, based_on: &str) -> (Vec<Option<usize>>, usize) {
+    let mut units = Vec::with_capacity(text.len());
+    let mut count = 0usize;
+    let mut line = 0usize;
+    let mut in_word = false;
+    for c in text.chars() {
+        let brk = is_line_break(c);
+        let space = !brk && c.is_whitespace();
+        let unit = match based_on {
+            "lines" => Some(line),
+            "words" => {
+                if !brk && !space && !in_word {
+                    count += 1;
+                }
+                count.checked_sub(1).filter(|_| !brk)
+            }
+            "characters_excluding_spaces" if brk || space => None,
+            _ if brk => None,
+            _ => {
+                count += 1;
+                Some(count - 1)
+            }
+        };
+        in_word = !brk && !space;
+        if brk {
+            line += 1;
+        }
+        units.push(unit);
+    }
+    if based_on == "lines" {
+        count = line + 1;
+    }
+    (units, count)
+}
+
 /// How many units `text` has when counted by `based_on` (characters by
 /// Unicode scalar, lines by hard line breaks).
 pub fn unit_count(text: &str, based_on: &str) -> usize {
-    match based_on {
-        "lines" => text.split(is_line_break).count().max(1),
-        "words" => {
-            let mut count = 0;
-            let mut in_word = false;
-            for c in text.chars() {
-                let glyph = !is_line_break(c) && !c.is_whitespace();
-                if glyph && !in_word {
-                    count += 1;
-                }
-                in_word = glyph;
-            }
-            count
-        }
-        "characters_excluding_spaces" => text
-            .chars()
-            .filter(|c| !is_line_break(*c) && !c.is_whitespace())
-            .count(),
-        _ => text.chars().filter(|c| !is_line_break(*c)).count(),
-    }
+    char_units(text, based_on).1
 }
 
 #[cfg(test)]
@@ -202,14 +345,58 @@ mod tests {
         let mut moved = false;
         for k in 0..40 {
             for i in 0..5 {
-                let v = unit_value(&at(k as f64 * 0.1, false), i, 5).unwrap();
+                let v = unit_values(&at(k as f64 * 0.1, false), 5).unwrap()[i];
                 assert!(v.iter().all(|c| (-0.2..=0.8).contains(c)), "{v:?}");
-                moved |= v != unit_value(&at(0.0, false), i, 5).unwrap();
+                moved |= v != unit_values(&at(0.0, false), 5).unwrap()[i];
             }
         }
         assert!(moved);
-        let locked = unit_value(&at(0.37, true), 2, 5).unwrap();
+        let locked = unit_values(&at(0.37, true), 5).unwrap()[2];
         assert!(locked[0] == locked[1] && locked[1] == locked[2]);
+    }
+
+    #[test]
+    fn range_shapes_ease_and_random_order() {
+        let shape = |name: &str, extra: &[(&str, Value)]| {
+            let mut attrs = vec![("shape", Value::Enum(name.into()))];
+            attrs.extend(extra.iter().cloned());
+            range(&selector(&attrs), 4)
+                .unwrap()
+                .into_iter()
+                .map(|v| (v * 1000.0).round() / 1000.0)
+                .collect::<Vec<f64>>()
+        };
+        assert_eq!(shape("square", &[]), [1.0; 4]);
+        assert_eq!(shape("ramp_up", &[]), [0.125, 0.375, 0.625, 0.875]);
+        assert_eq!(shape("ramp_down", &[]), [0.875, 0.625, 0.375, 0.125]);
+        assert_eq!(shape("triangle", &[]), [0.25, 0.75, 0.75, 0.25]);
+        assert_eq!(shape("smooth", &[]), [0.146, 0.854, 0.854, 0.146]);
+        assert_eq!(shape("round", &[]), [0.661, 0.968, 0.968, 0.661]);
+        // Ease Low 100% changes slowly near unselected: below the linear
+        // ramp, still rising; Ease High 100% slowly near selected: above it.
+        let linear = shape("ramp_up", &[]);
+        let eased = shape("ramp_up", &[("ease_low", Value::Float(100.0))]);
+        assert!(eased.iter().zip(&linear).all(|(e, l)| e < l), "{eased:?}");
+        assert!(eased.windows(2).all(|w| w[0] < w[1]), "{eased:?}");
+        let high = shape("ramp_up", &[("ease_high", Value::Float(100.0))]);
+        assert!(high.iter().zip(&linear).all(|(h, l)| h > l), "{high:?}");
+        // Randomize Order: the same values, another order, the same every time.
+        let random = |seed: f64| {
+            shape(
+                "ramp_up",
+                &[
+                    ("randomize_order", Value::Bool(true)),
+                    ("random_seed", Value::Float(seed)),
+                ],
+            )
+        };
+        let r = random(3.0);
+        let mut sorted = r.clone();
+        sorted.sort_by(f64::total_cmp);
+        assert_eq!(sorted, [0.125, 0.375, 0.625, 0.875]);
+        assert_eq!(r, random(3.0));
+        assert!((1..20).any(|s| random(f64::from(s)) != shape("ramp_up", &[])));
+        assert!(range(&selector(&[("shape", Value::Enum("spiral".into()))]), 4).is_none());
     }
 
     #[test]
@@ -218,5 +405,11 @@ mod tests {
         assert_eq!(unit_count("ab c\rde", "characters_excluding_spaces"), 5);
         assert_eq!(unit_count("ab c\rde", "words"), 3);
         assert_eq!(unit_count("ab c\rde", "lines"), 2);
+        let (units, n) = char_units("ab c\rde", "words");
+        assert_eq!(n, 3);
+        assert_eq!(
+            units,
+            [Some(0), Some(0), Some(0), Some(1), None, Some(2), Some(2)]
+        );
     }
 }

@@ -12,8 +12,8 @@ use bae_anim::EvaluatedLayer;
 use bae_gpu::GpuContext;
 use bae_model::{TextDocument, Time};
 use bae_render::{
-    CustomContent, EncodeContext, GpuImage, IRect, LayerSource, RenderError, SourceProvider,
-    SourceRequest,
+    ContentPlane, CustomContent, EncodeContext, GpuImage, IRect, LayerSource, RenderError,
+    SourceProvider, SourceRequest,
 };
 use bae_vector::render::{RenderMemo, SourceCache, VectorDraw, VelloRenderer, cpu_paint};
 use kurbo::{Affine, BezPath, Diagonal2, Rect};
@@ -210,7 +210,18 @@ fn draw(
 /// Integer layer-pixel bounds of a layout (stroke and one pixel of
 /// anti-aliasing included); empty when nothing is drawn.
 pub fn pixel_bounds(text: &TextLayout) -> IRect {
-    match text.bounds(true) {
+    // Blurred characters spread 3σ.
+    let pad = text
+        .styles
+        .iter()
+        .fold([0.0f64; 2], |m, s| {
+            [
+                m[0].max(f64::from(s.blur[0])),
+                m[1].max(f64::from(s.blur[1])),
+            ]
+        })
+        .map(|b| (3.0 * b * crate::animator::BLUR_TO_SIGMA).ceil());
+    match text.bounds(true).map(|r| r.inflate(pad[0], pad[1])) {
         Some(r) if r.is_finite() => {
             let clamp = |v: f64| v.clamp(-f64::from(1 << 24), f64::from(1 << 24));
             IRect::new(
@@ -231,6 +242,8 @@ pub struct TextSource {
     bounds: IRect,
     hash: u64,
     memo: RenderMemo,
+    /// Per-character 3D: the characters as planes, made once.
+    planes: std::sync::OnceLock<Option<Arc<[ContentPlane]>>>,
 }
 
 impl TextSource {
@@ -241,6 +254,7 @@ impl TextSource {
             hash: layout.content_hash(),
             layout,
             memo: RenderMemo::default(),
+            planes: std::sync::OnceLock::new(),
         }
     }
 
@@ -258,6 +272,10 @@ impl TextSource {
     ) -> Result<GpuImage, RenderError> {
         let roi = roi.intersect(&self.bounds);
         self.memo.get_or_render(gpu, roi, scale, || {
+            let blurs = self.layout.blurs();
+            if !blurs.is_empty() {
+                return render_blurred(gpu, &self.layout, &blurs, roi, scale);
+            }
             VelloRenderer::shared(gpu)?.render_region(gpu, roi, scale, self.layout.as_ref())
         })
     }
@@ -270,13 +288,107 @@ impl TextSource {
         roi: IRect,
         scale: f64,
     ) -> Result<GpuImage, RenderError> {
-        renderer.render_region(
-            gpu,
-            roi.intersect(&self.bounds),
-            scale,
-            self.layout.as_ref(),
-        )
+        let roi = roi.intersect(&self.bounds);
+        let blurs = self.layout.blurs();
+        if !blurs.is_empty() {
+            return render_blurred(gpu, &self.layout, &blurs, roi, scale);
+        }
+        renderer.render_region(gpu, roi, scale, self.layout.as_ref())
     }
+}
+
+/// Text with blurred characters (Animate Text > Blur), drawn with `vello_cpu`:
+/// the sharp characters, then the characters of each Blur value blurred over
+/// them, uploaded as one premultiplied texture covering `roi`.
+fn render_blurred(
+    gpu: &GpuContext,
+    text: &TextLayout,
+    blurs: &[[f32; 2]],
+    roi: IRect,
+    scale: f64,
+) -> Result<GpuImage, RenderError> {
+    use bae_gpu::wgpu;
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let width = (f64::from(roi.width()) * scale).ceil() as u32;
+    let height = (f64::from(roi.height()) * scale).ceil() as u32;
+    let limit = gpu
+        .limits()
+        .max_texture_dimension_2d
+        .min(u32::from(u16::MAX));
+    if width > limit || height > limit {
+        return Err(RenderError::TooLarge {
+            width,
+            height,
+            limit,
+        });
+    }
+    let (w, h) = (width.max(1) as usize, height.max(1) as usize);
+    let base = Affine::scale(scale) * Affine::translate((-f64::from(roi.x0), -f64::from(roi.y0)));
+    let raster = |layout: &TextLayout, w: usize, h: usize, transform: Affine| {
+        let mut ctx = vello_cpu::RenderContext::new(w as u16, h as u16);
+        draw_cpu(&mut ctx, layout, transform);
+        ctx.flush();
+        let mut pixmap = vello_cpu::Pixmap::new(w as u16, h as u16);
+        ctx.render(&mut pixmap, &mut vello_cpu::Resources::new());
+        pixmap.data_as_u8_slice().to_vec()
+    };
+    let sharp = |i: usize| blurs.get(i).is_none_or(|b| *b == [0.0; 2]);
+    let mut out = raster(&text.subset(sharp), w, h, base);
+    let mut values: Vec<[f32; 2]> = blurs.iter().copied().filter(|b| *b != [0.0; 2]).collect();
+    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    values.dedup();
+    for value in values {
+        let part = text.subset(|i| blurs.get(i) == Some(&value));
+        let Some(ink) = part.bounds(true) else {
+            continue;
+        };
+        let sigma = value.map(|b| f64::from(b) * crate::animator::BLUR_TO_SIGMA * scale);
+        let (gx, gy) = ((3.0 * sigma[0]).ceil() + 1.0, (3.0 * sigma[1]).ceil() + 1.0);
+        // The characters and their spread, as far as it can reach the target.
+        let region = base
+            .transform_rect_bbox(ink)
+            .inflate(gx, gy)
+            .intersect(Rect::new(-gx, -gy, w as f64 + gx, h as f64 + gy));
+        let (x0, y0) = (region.x0.floor(), region.y0.floor());
+        let pw = (region.x1.ceil() - x0).clamp(0.0, f64::from(u16::MAX)) as usize;
+        let ph = (region.y1.ceil() - y0).clamp(0.0, f64::from(u16::MAX)) as usize;
+        if pw == 0 || ph == 0 {
+            continue;
+        }
+        let mut px = raster(&part, pw, ph, Affine::translate((-x0, -y0)) * base);
+        crate::blur::gaussian(&mut px, pw, ph, sigma);
+        crate::blur::over(&mut out, [w, h], &px, [pw, ph], [x0 as i64, y0 as i64]);
+    }
+    let texture = bae_gpu::transfer::create_texture_with_data(
+        gpu,
+        &wgpu::TextureDescriptor {
+            label: Some("bae-text.blur"),
+            size: wgpu::Extent3d {
+                width: w as u32,
+                height: h as u32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: bae_vector::render::VELLO_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        },
+        &out,
+    )?;
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    Ok(GpuImage::new(
+        texture,
+        view,
+        roi,
+        bae_render::ImageAlpha::Premultiplied,
+        1.0 / scale,
+    ))
 }
 
 impl VectorDraw for TextLayout {
@@ -509,6 +621,49 @@ impl SourceProvider for TextProvider {
     }
 
     fn source(&self, content: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
+        Ok(self.text_source(content)?)
+    }
+
+    /// Per-character 3D (AE): the characters that leave the layer's plane
+    /// are planes of their own, seen through the camera and lit like layers.
+    fn planes(&self, content: &CustomContent) -> Option<Arc<[ContentPlane]>> {
+        let layer = content.data.downcast_ref::<EvaluatedLayer>()?;
+        if !layer.switches.per_char_3d {
+            return None;
+        }
+        let source = self.text_source(content).ok()?;
+        source
+            .planes
+            .get_or_init(|| {
+                let planes = source.layout.planes_3d()?;
+                Some(
+                    planes
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (matrix, layout))| ContentPlane {
+                            matrix,
+                            content: CustomContent {
+                                provider: content.provider.clone(),
+                                prim: content.prim.clone(),
+                                size: None,
+                                hash: {
+                                    use std::hash::{Hash, Hasher};
+                                    let mut h = rustc_hash::FxHasher::default();
+                                    (content.hash, i).hash(&mut h);
+                                    h.finish()
+                                },
+                                data: Arc::new(layout),
+                            },
+                        })
+                        .collect(),
+                )
+            })
+            .clone()
+    }
+}
+
+impl TextProvider {
+    fn text_source(&self, content: &CustomContent) -> Result<Arc<TextSource>, RenderError> {
         if let Some(hit) = self.cache.lock().get(content.hash) {
             return Ok(hit);
         }

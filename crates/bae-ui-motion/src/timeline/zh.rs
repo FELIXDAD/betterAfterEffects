@@ -39,6 +39,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Show or Hide All Properties of Selected Layers",
         "显示/隐藏所有所选图层的属性",
     ),
+    ("Twirl", "旋转扭曲"),
+    ("Twirl and Preserve Visibility", "旋转并保持可见性"),
+    ("Twirl and Expand Groups", "旋转并展开组"),
     ("Preview (Shift)", "预览 (时移)"),
     ("Select Next Layer", "选择下一个图层"),
     ("Extend Selection to Next Layer", "扩展选区到下一图层"),
@@ -372,6 +375,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Range Selector", "范围选择器"),
     // Wiggly and Expression Selectors ($$$/AE/BEE/LStr/0681–0692, 0743).
     // Animator properties ($$$/AE/BEE/LStr/0641–0672).
+    ("Character Range", "字符范围"),
     ("Fill Hue", "填充色相"),
     ("Fill Saturation", "填充饱和度"),
     ("Fill Brightness", "填充亮度"),
@@ -414,6 +418,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Randomize Order", "随机排序"),
     ("Random Seed", "随机植入"),
     ("Tracking Amount", "字符间距大小"),
+    ("Font Axis @0", "字体轴 @0"),
     ("Offset", "偏移"),
     ("Set Composition Marker", "设置合成标记"),
     ("Go to Composition Marker", "转到合成标记"),

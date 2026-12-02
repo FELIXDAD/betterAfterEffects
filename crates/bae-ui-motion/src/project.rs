@@ -133,8 +133,20 @@ pub struct ProjectPanel {
     /// Where the New Composition button was drawn (tests drop items on it).
     #[cfg(test)]
     pub(crate) new_comp_button: Option<Rect>,
+    /// The last rows and what they were built from: the panel draws every
+    /// frame, and walking every item (a heavy project has hundreds) took a
+    /// tenth of the UI thread while scrubbing.
+    rows_cache: std::cell::RefCell<Option<RowsCache>>,
 }
 
+struct RowsCache {
+    revision: u64,
+    search: String,
+    collapsed: HashSet<PrimPath>,
+    rows: Vec<Row>,
+}
+
+#[derive(Clone)]
 struct Row {
     path: PrimPath,
     depth: usize,
@@ -283,9 +295,21 @@ impl ProjectPanel {
         base: Option<std::path::PathBuf>,
         effects: Option<&crate::effects::EffectRegistries>,
     ) -> Vec<Row> {
-        let mut out = Vec::new();
         let needle = self.search.trim().to_lowercase();
         let missing_footage = is_search(&needle, MISSING_FOOTAGE);
+        // The Find Missing searches look at files and effects: never cached.
+        let cacheable = !missing_footage
+            && !is_search(&needle, MISSING_EFFECTS)
+            && !is_search(&needle, MISSING_FONTS);
+        if cacheable
+            && let Some(c) = self.rows_cache.borrow().as_ref()
+            && c.revision == stage.revision()
+            && c.search == self.search
+            && c.collapsed == self.collapsed
+        {
+            return c.rows.clone();
+        }
+        let mut out = Vec::new();
         // Find Missing Effects / Fonts: the comps that use them.
         let missing_comps = if is_search(&needle, MISSING_EFFECTS) {
             Some(comps_missing_effects(stage, effects))
@@ -366,6 +390,14 @@ impl ProjectPanel {
             &matches,
             &mut out,
         );
+        if cacheable {
+            *self.rows_cache.borrow_mut() = Some(RowsCache {
+                revision: stage.revision(),
+                search: self.search.clone(),
+                collapsed: self.collapsed.clone(),
+                rows: out.clone(),
+            });
+        }
         out
     }
 
@@ -468,7 +500,7 @@ fn file_size(path: &str) -> Option<u64> {
 }
 
 /// "834 KB", "2.3 MB" (AE's Size column).
-fn format_bytes(n: u64) -> String {
+pub(crate) fn format_bytes(n: u64) -> String {
     const KB: f64 = 1024.0;
     let b = n as f64;
     if b < KB {
@@ -578,7 +610,7 @@ fn column_value(stage: &Stage, row: &Row, title: &str) -> String {
 }
 
 /// The project's color depth in bits per channel (Project Settings).
-fn project_depth(stage: &bae_model::Stage) -> String {
+pub(crate) fn project_depth(stage: &bae_model::Stage) -> String {
     PrimPath::new("/project")
         .ok()
         .and_then(|p| stage.prim(&p))
@@ -1178,6 +1210,82 @@ impl Panel for ProjectPanel {
         // Edit ▸ Find (Ctrl+F): the search field.
         if action.id == "motion.file.find" {
             self.focus_search = true;
+            return true;
+        }
+        // Down / Up (Shift adds): the next / previous row; Right / Left: open
+        // / close the selected folders (AE's Project panel).
+        if matches!(
+            action.id.as_str(),
+            crate::render_queue::keys::SELECT_NEXT | crate::render_queue::keys::SELECT_PREVIOUS
+        ) {
+            let effects = crate::effects::registries(cx.resources);
+            let rows: Vec<PrimPath> = self
+                .rows(cx.stage, None, effects.as_ref())
+                .into_iter()
+                .map(|r| r.path)
+                .collect();
+            let mut s = session.lock();
+            let at = rows.iter().rposition(|r| s.selected_items.contains(r));
+            let next = match (at, action.id == crate::render_queue::keys::SELECT_NEXT) {
+                (Some(i), true) => (i + 1).min(rows.len().saturating_sub(1)),
+                (Some(i), false) => i.saturating_sub(1),
+                (None, true) => 0,
+                (None, false) => rows.len().saturating_sub(1),
+            };
+            if let Some(target) = rows.get(next).cloned() {
+                if action.params["add"].as_bool() == Some(true) {
+                    if !s.selected_items.contains(&target) {
+                        s.selected_items.push(target.clone());
+                    }
+                } else {
+                    s.selected_items = vec![target.clone()];
+                }
+                self.scroll_to = Some(target);
+            }
+            return true;
+        }
+        if matches!(
+            action.id.as_str(),
+            crate::render_queue::keys::TWIRL_OPEN | crate::render_queue::keys::TWIRL_CLOSED
+        ) {
+            let open = action.id == crate::render_queue::keys::TWIRL_OPEN;
+            for item in session.lock().selected_items.clone() {
+                if item_kind(cx.stage, &item) == Some(ItemKind::Folder) {
+                    if open {
+                        self.collapsed.remove(&item);
+                    } else {
+                        self.collapsed.insert(item);
+                    }
+                }
+            }
+            return true;
+        }
+        // Numpad Enter (AE: Open Footage Item in Footage Panel): the selected
+        // composition, footage or solid opens as a double-click opens it.
+        if action.id == crate::actions::ids::OPEN_ITEM {
+            let item =
+                session
+                    .lock()
+                    .selected_items
+                    .iter()
+                    .find_map(|i| match item_kind(cx.stage, i) {
+                        Some(k @ (ItemKind::Comp | ItemKind::Footage | ItemKind::Solid)) => {
+                            Some((i.clone(), k))
+                        }
+                        _ => None,
+                    });
+            match item {
+                Some((comp, ItemKind::Comp)) => {
+                    session.lock().open_comp(&comp);
+                    cx.open_panel("timeline");
+                    cx.open_panel("composition");
+                }
+                Some((footage, _)) => {
+                    session.lock().footage_view = Some(footage);
+                    cx.open_panel("footage");
+                }
+                None => {}
+            }
             return true;
         }
         if action.id == crate::actions::ids::DELETE {

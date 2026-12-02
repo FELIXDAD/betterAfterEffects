@@ -15,8 +15,11 @@
 #[cfg(test)]
 mod acceptance;
 mod agent_feed;
+mod agent_host;
+mod agent_render;
 mod autosave;
 mod document;
+mod emergency;
 mod file_error;
 mod files;
 mod headless;
@@ -105,6 +108,12 @@ fn assemble_modules(mut builder: AppBuilder) -> AppBuilder {
         std::sync::Arc::new(bae_vector::render::ShapeProvider::new()),
     ) {
         tracing::warn!("shape layer source not registered: {error}");
+    }
+    if let Err(error) = builder.register_arc::<dyn bae_render::SourceProvider>(
+        bae_render::VECTOR_FOOTAGE_PROVIDER,
+        std::sync::Arc::new(bae_interop_ai::render::VectorFootageProvider::new()),
+    ) {
+        tracing::warn!("vector footage source not registered: {error}");
     }
     let text = bae_text::render::TextProvider::shared();
     // Expressions' `sourceRectAtTime` measures text and shapes with it.

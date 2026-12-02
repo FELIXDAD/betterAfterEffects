@@ -916,6 +916,8 @@ fn mac_compare_skip(line: &str) -> bool {
         "Dark Green",
     ];
     line == "Animation > Track in Boris FX Mocha"
+        // AE fills it from the font when it opens.
+        || line.starts_with("Animation > Animate Text > Variable Font Axes > ")
         || line
             .strip_prefix("Edit > Label > ")
             .is_some_and(|c| COLORS.contains(&c))

@@ -915,3 +915,150 @@ fn render_queue_items_of_one_comp_stay_distinct_after_removing_one() {
     );
     assert!(duplicate_names(&h).is_empty(), "{:#?}", duplicate_names(&h));
 }
+
+/// A dropped app lets go of its session, and with it the audio output and its
+/// threads: an acceptance run builds hundreds of apps, and macOS allows 4096
+/// threads per process (the `script.run` view held the session in a cycle).
+#[test]
+fn a_dropped_app_releases_its_session() {
+    let weak = {
+        let h = gui();
+        h.state().session().downgrade()
+    };
+    // The audio worker holds it until the device is open, which can take
+    // long while other tests open theirs: the bound only reports a leak.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while weak.upgrade().is_some() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the session outlived its app"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// The launch after a crash: Crash Repair Options, drawn by BAE on every
+/// platform.
+fn after_crash(copy: Option<&str>) -> Ui {
+    let mut g = Gui::new();
+    g.workspace
+        .offer_crash_repair(copy.map(std::path::PathBuf::from));
+    let mut h = gui_with(g);
+    settle(&mut h);
+    assert!(
+        crash_repair_open(&h),
+        "Crash Repair Options not shown: {:?}",
+        painted_texts(&h)
+    );
+    h
+}
+
+fn crash_repair_open(h: &Ui) -> bool {
+    find_text(h, crate::i18n::tr("Crash Repair Options")).is_some()
+}
+
+fn button(h: &Ui, label: &str) -> Option<Rect> {
+    h.root()
+        .query_all_by_role(egui::accesskit::Role::Button)
+        .find(|n| n.accesskit_node().label().is_some_and(|l| l == label))
+        .map(|n| n.rect())
+}
+
+#[test]
+fn crash_repair_options_open_the_recovery_copy() {
+    let copy = "/tmp/Shots crash recovery.bae";
+    let mut h = after_crash(Some(copy));
+    assert!(
+        find_texts(&h, |t| t
+            .contains("We detected a crash in your last session."))
+        .len()
+            == 1,
+        "{:?}",
+        painted_texts(&h)
+    );
+    assert!(find_texts(&h, |t| t.contains(copy)).len() == 1);
+    // AE's order, the default (Continue) at the right.
+    let [safe, open, cont] = ["Start in Safe Mode", "Open Project", "Continue"]
+        .map(|l| button(&h, l).unwrap_or_else(|| panic!("no {l} button")));
+    assert!(safe.center().x < open.center().x && open.center().x < cont.center().x);
+    // The dialog is modal: Cmd+N behind it does nothing.
+    key(&mut h, Modifiers::COMMAND, Key::N);
+    assert!(h.state().active_comp().is_none() && crash_repair_open(&h));
+    click_at(&mut h, open.center());
+    assert!(!crash_repair_open(&h));
+    let opened = h
+        .state()
+        .dispatched
+        .iter()
+        .find(|inv| inv.id == bae_ui::action::ids::OPEN_PROJECT)
+        .map(|inv| inv.params["path"].clone());
+    assert_eq!(opened, Some(serde_json::json!(copy)));
+}
+
+#[test]
+fn crash_repair_options_start_in_safe_mode() {
+    let mut h = after_crash(None);
+    assert!(
+        button(&h, "Open Project").is_none(),
+        "no copy, no Open Project"
+    );
+    let safe = button(&h, "Start in Safe Mode").expect("Start in Safe Mode");
+    click_at(&mut h, safe.center());
+    assert!(!crash_repair_open(&h));
+    assert_eq!(
+        h.state_mut().workspace.take_settings_requests(),
+        [crate::ui::crash_repair::START_IN_SAFE_MODE]
+    );
+}
+
+#[test]
+fn crash_repair_options_continue_with_enter_or_escape() {
+    for k in [Key::Enter, Key::Escape] {
+        let mut h = after_crash(None);
+        key(&mut h, Modifiers::NONE, k);
+        assert!(!crash_repair_open(&h), "{k:?} did not continue");
+        assert!(h.state_mut().workspace.take_settings_requests().is_empty());
+        app_works(&mut h);
+    }
+}
+
+#[test]
+fn crash_repair_options_in_chinese() {
+    if !in_child(
+        "acceptance::startup::crash_repair_options_in_chinese",
+        &[("BAE_LANG", "zh")],
+    ) {
+        return;
+    }
+    crate::i18n::init_from_env();
+    let h = after_crash(Some("/tmp/a.bae"));
+    for text in ["崩溃修复选项", "以安全模式启动", "打开项目", "继续"] {
+        assert!(
+            find_texts(&h, |t| t.contains(text)).len() == 1,
+            "{text}: {:?}",
+            painted_texts(&h)
+        );
+    }
+}
+
+/// AE: Crash Repair Options first; Home (or the first-run role picker)
+/// only once it closes.
+#[test]
+fn crash_repair_options_come_before_home() {
+    for first_run in [false, true] {
+        let mut g = Gui::new();
+        g.workspace.offer_crash_repair(None);
+        g.workspace.start_without_project(first_run);
+        let mut h = gui_with(g);
+        settle(&mut h);
+        assert!(crash_repair_open(&h));
+        assert!(!welcome_open(&h), "Home drawn with Crash Repair Options");
+        key(&mut h, Modifiers::NONE, Key::Enter);
+        settle(&mut h);
+        assert!(!crash_repair_open(&h));
+        assert!(
+            welcome_open(&h),
+            "Home after Continue (first run {first_run})"
+        );
+    }
+}

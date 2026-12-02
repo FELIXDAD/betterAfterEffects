@@ -52,7 +52,9 @@ pub fn connect(
     project: &str,
     token: Option<&str>,
 ) -> Result<ThreadedTransport, SyncError> {
-    let hub = HubTransport::connect(&url(addr, project), token, Duration::from_secs(5))?;
+    // The first client's handshake waits for the hub to open the project;
+    // a busy CI runner (Windows, debug build, tests in parallel) took over 5 s.
+    let hub = HubTransport::connect(&url(addr, project), token, Duration::from_secs(30))?;
     Ok(ThreadedTransport::spawn(
         hub,
         Duration::from_millis(1),

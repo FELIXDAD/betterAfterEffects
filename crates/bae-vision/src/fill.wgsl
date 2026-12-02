@@ -1,15 +1,18 @@
 // Jump flooding carries the nearest unmasked texel in two byte pairs.
 // Zero encodes a missing donor. Integer bytes are exact in both working formats.
+// `reference`: a reference frame (Create Reference Frame) is bound;
+// `whole`: return the whole frame with the fill in place, not the patch.
 struct Control {
     size: vec2i, jump: i32, method: u32,
-    expansion: i32, lighting: f32, pad: vec2u,
+    expansion: i32, lighting: f32, reference: u32, whole: u32,
 }
 @group(0) @binding(0) var<uniform> u: Control;
 @group(0) @binding(1) var src: texture_2d<f32>;
 @group(0) @binding(2) var field: texture_2d<f32>;
 @group(0) @binding(3) var previous: texture_2d<f32>;
 @group(0) @binding(4) var following: texture_2d<f32>;
-@group(0) @binding(5) var dst: texture_storage_2d<WORKING_FORMAT, write>;
+@group(0) @binding(5) var reference: texture_2d<f32>;
+@group(0) @binding(6) var dst: texture_storage_2d<WORKING_FORMAT, write>;
 
 fn bounded(p: vec2i) -> vec2i {
     return clamp(p, vec2i(0), u.size - 1);
@@ -143,13 +146,19 @@ fn fill(@builtin(global_invocation_id) id: vec3u) {
     let p = vec2i(id.xy);
     if any(p >= u.size) { return; }
     let boundary = nearest_seed(p);
+    let outside = select(vec4f(0), textureLoad(src, p, 0), u.whole != 0u);
     if all(boundary == p) {
-        textureStore(dst, p, vec4f(0));
+        textureStore(dst, p, outside);
         return;
     }
+    // Reference frames guide the Object and Surface fills, not Edge Blend.
+    let guided = u.reference != 0u && u.method != 2u;
     if boundary.x < 0 {
-        var color = vec4f(0);
-        if u.method == 0u {
+        var color = outside;
+        let r = textureLoad(reference, p, 0);
+        if guided && r.a >= 0.999 {
+            color = r;
+        } else if u.method == 0u {
             let a = textureLoad(previous, p, 0);
             let b = textureLoad(following, p, 0);
             if a.a >= 0.999 { color = a; } else if b.a >= 0.999 { color = b; }
@@ -169,6 +178,12 @@ fn fill(@builtin(global_invocation_id) id: vec3u) {
             let after = temporal(following, p, boundary);
             let best = select(after, before, before.a <= after.a);
             if best.a < 0.3 { rgb = best.rgb; }
+        }
+        // The reference frame is how the user wants the fill to look: it wins
+        // wherever it lines up with the frame around the hole.
+        if guided {
+            let r = temporal(reference, p, boundary);
+            if r.a < 0.3 { rgb = r.rgb; }
         }
     }
     let retain = select(textureLoad(src, p, 0).a, 0., u.expansion > 0);

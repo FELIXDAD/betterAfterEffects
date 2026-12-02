@@ -92,6 +92,7 @@ pub fn plan_import(
         report: ImportReport::new(folder.clone()),
         moved: Vec::new(),
         def_cache: HashMap::new(),
+        fraction_text_scale: ae_script_before(&doc.generator, "0.2.1"),
     };
     let mut top = PrimTree {
         name: folder_name,
@@ -307,6 +308,37 @@ struct Importer<'a> {
     /// Old item path → new path.
     moved: Vec<(PrimPath, PrimPath)>,
     def_cache: HashMap<String, Option<EffectDef>>,
+    /// The file is from an AE export script before 0.2.1, which wrote text
+    /// scales as AE's fractions.
+    fraction_text_scale: bool,
+}
+
+/// Whether `g` is the AE export script before `version` ("a.b.c").
+fn ae_script_before(g: &crate::format::Generator, version: &str) -> bool {
+    let parts = |v: &str| -> Vec<u32> { v.split('.').map(|p| p.parse().unwrap_or(0)).collect() };
+    g.name == "bae-ae-export" && parts(&g.version) < parts(version)
+}
+
+/// Text scales in AE's fractions → percent (files from old export scripts;
+/// a scale the file leaves out is BAE's default 100 already).
+fn percent_text_scale(a: &mut AttrSpec) {
+    let values = a
+        .value
+        .iter_mut()
+        .chain(a.keyframes.values_mut().map(|k| &mut k.value));
+    for v in values {
+        if let Value::TextDocument(d) = v {
+            let styles =
+                std::iter::once(&mut d.style).chain(d.runs.iter_mut().map(|r| &mut r.style));
+            for s in styles {
+                for v in [&mut s.horizontal_scale, &mut s.vertical_scale] {
+                    if *v != 100.0 {
+                        *v *= 100.0;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Comp settings that are comp times.
@@ -459,10 +491,42 @@ impl Importer<'_> {
                 );
             }
         }
+        // Essential Graphics: what a published property and a pre-comp
+        // layer's values for it name, in the file's words.
+        let source = attrs
+            .get("source")
+            .and_then(|s| s.value.as_ref())
+            .and_then(|v| match v {
+                Value::PrimRef(p) => Some(p.as_str().to_owned()),
+                _ => None,
+            });
+        let published_target = (ty == "EssentialProperty")
+            .then(|| self.essential_target(&attrs))
+            .flatten();
         let mut out: BTreeMap<String, AttrSpec> = BTreeMap::new();
         for (name, mut a) in attrs {
+            // A published property's attribute: BAE's name for it.
+            if name == "target_attr"
+                && let Some((target_ty, target_def)) = &published_target
+                && let Some(Value::String(ae)) = &a.value
+            {
+                let target_type = PrimType::new(target_ty.clone());
+                let (bae, _) = self.map_attr(
+                    ae.clone(),
+                    AttrSpec::default(),
+                    target_ty,
+                    &target_type,
+                    target_def.as_ref(),
+                    crumbs,
+                );
+                out.insert(name, AttrSpec::with_value(Value::String(bae)));
+                continue;
+            }
             // References follow the items.
             self.remap_refs(&mut a);
+            if self.fraction_text_scale {
+                percent_text_scale(&mut a);
+            }
             if let Some(clock) = clock {
                 retime(&mut a, clock);
             }
@@ -470,10 +534,73 @@ impl Importer<'_> {
             if a.expression.is_some() {
                 self.report.counts.expressions += 1;
             }
+            // A pre-comp layer's value for a published property: converted
+            // as that property is.
+            if let Some(entry) = name.strip_prefix(bae_model::essential::OVERRIDE_PREFIX)
+                && let Some((target_ty, ae, target_def)) = source
+                    .as_deref()
+                    .and_then(|comp| self.essential_entry(comp, entry))
+            {
+                let target_type = PrimType::new(target_ty.clone());
+                let (_, a) =
+                    self.map_attr(ae, a, &target_ty, &target_type, target_def.as_ref(), crumbs);
+                out.insert(name, a);
+                continue;
+            }
             let (name, a) = self.map_attr(name, a, ty, &prim_type, def.as_ref(), crumbs);
             out.insert(name, a);
         }
         spec.attrs = out;
+    }
+
+    /// A published property's target prim type and (for an effect) its
+    /// definition, from the file.
+    fn essential_target(
+        &mut self,
+        attrs: &BTreeMap<String, AttrSpec>,
+    ) -> Option<(String, Option<EffectDef>)> {
+        let Some(Value::PrimRef(target)) = attrs.get("target").and_then(|a| a.value.as_ref())
+        else {
+            return None;
+        };
+        let doc = self.doc;
+        let t = find_prim(&doc.prims, target.as_str())?;
+        let ty = t.spec.prim_type.as_ref()?.as_str().to_owned();
+        let def = t
+            .spec
+            .attrs
+            .get("match_name")
+            .and_then(|a| a.value.as_ref())
+            .and_then(Value::as_str)
+            .filter(|_| ty == "Effect")
+            .map(str::to_owned)
+            .and_then(|m| self.effect_def(&m));
+        Some((ty, def))
+    }
+
+    /// The published property `entry` of the comp at `comp` (file paths):
+    /// its target's prim type, the attribute in the file's words, the
+    /// effect definition.
+    fn essential_entry(
+        &mut self,
+        comp: &str,
+        entry: &str,
+    ) -> Option<(String, String, Option<EffectDef>)> {
+        let doc = self.doc;
+        let e = find_prim(&doc.prims, &format!("{comp}/essential"))?
+            .children
+            .iter()
+            .find(|e| e.name == entry)?;
+        let Some(Value::String(ae)) = e
+            .spec
+            .attrs
+            .get("target_attr")
+            .and_then(|a| a.value.as_ref())
+        else {
+            return None;
+        };
+        let (ty, def) = self.essential_target(&e.spec.attrs)?;
+        Some((ty, ae.clone(), def))
     }
 
     /// One attribute's BAE name and value.
@@ -684,6 +811,18 @@ impl Importer<'_> {
 }
 
 /// AE's "None" working space is BAE's empty one.
+/// The prim at `path` in the file's tree.
+fn find_prim<'d>(prims: &'d [PrimTree], path: &str) -> Option<&'d PrimTree> {
+    let mut level = prims;
+    let mut found = None;
+    for segment in path.split('/').filter(|s| !s.is_empty()) {
+        let t = level.iter().find(|t| t.name == segment)?;
+        level = &t.children;
+        found = Some(t);
+    }
+    found
+}
+
 fn is_empty_str(v: &Value) -> bool {
     v.as_str().is_some_and(|s| s.is_empty() || s == "None")
 }
@@ -718,6 +857,10 @@ fn show(v: &Value) -> String {
 }
 
 fn export_message(code: &str, unsupported: bool, message: Option<&str>) -> String {
+    // What the .aep reader could not read says so itself.
+    if code == "aep_not_read" {
+        return message.unwrap_or("not read from the .aep file").to_owned();
+    }
     let what = match code {
         "gradient_colors" => "gradient colors could not be read in AE (BAE uses its default)",
         "custom_value" => "AE does not let scripts read this value (curves, levels…)",
@@ -923,7 +1066,7 @@ pub fn preview_import(
     effects: EffectLookup<'_>,
     project: &[(String, Value)],
 ) -> Result<ImportReport, crate::Error> {
-    let doc = Interchange::read(file)?;
+    let doc = crate::read_project(file)?;
     let mut stage = Stage::new();
     if !project.is_empty() {
         let mut spec = PrimSpec::def(PrimType::PROJECT);

@@ -33,11 +33,11 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 
 ## 撤销、错误和提示
 
-- 整个脚本是一个撤销步骤，“编辑 ▸ 撤销”里显示为“撤销 运行脚本”。`app.beginUndoGroup(name)` / `app.endUndoGroup()` 照常可以写：直接调用 `bae_script::run` 的地方（测试、插件）用这个名字作为撤销名称；一次运行里写了多个撤销组，也仍然只是一个撤销步骤。
+- 整个脚本是一个撤销步骤，“编辑 ▸ 撤销”里显示为“撤销 运行脚本”；脚本调用了 `app.beginUndoGroup(name)` 时显示为“撤销 name”（用第一个撤销组的名字）。一次运行里写了多个撤销组，也仍然只是一个撤销步骤。
 - 脚本出错时停止运行，**出错之前的修改保留**（和 AE 一样），弹窗显示错误类型、行号和信息，例如 `TypeError at line 12: cannot read property 'name' of null`。一次撤销就能撤回这次运行的全部修改。
 - `alert(msg)` 不会中途打断脚本：所有提示在脚本结束后合并到一个弹窗里显示。
 - `confirm(msg)` 总是返回 `false`（脚本运行中不弹出需要回答的对话框，避免意外执行破坏性操作），`prompt(msg, 默认值)` 返回默认值。
-- 从「文件 ▸ 脚本」运行的 JSX 文件和 ScriptUI 面板例外：`confirm`、`prompt` 和对话框的 `show()` 会停下来等用户回答。等待前后的修改各算一个撤销步骤；面板里每次点击也是一个撤销步骤。回调出错时弹窗显示错误，面板继续可用。
+- 从「文件 ▸ 脚本」运行的 JSX 文件和 ScriptUI 面板例外：`confirm`、`prompt` 和对话框的 `show()` 会停下来等用户回答，保存、渲染、选择文件时也会等应用完成。等待前后的修改仍是同一个撤销步骤（中间没有做别的操作时）。浮动窗口和面板里每次点击是一个撤销步骤；回调里 `app.beginUndoGroup` 之后还没有 `app.endUndoGroup` 时，之后的点击并入同一步。回调出错时弹窗显示错误，面板继续可用。
 - ScriptUI 的编辑框输入时触发 `onChanging`，按回车或失去焦点时才触发 `onChange`；滑块拖动时触发 `onChanging`，松手时触发 `onChange`。
 - `$.writeln()`、`$.write()`、`console.log()` 写入日志（日志文件里的 `script` 目标），MCP 的返回结果里也有。
 - 限制：每次运行最多 30 秒（死循环会被停下，之前的修改保留）、128 MiB 内存。脚本不参与逐帧渲染。
@@ -167,7 +167,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 - 桌面脚本通过 `Folder.selectDialog()` 或文件菜单选定一个目录。`Folder.current`、`getFiles()`、`create()`、`File.openDialog()` 和文本读写使用该目录。文本采用 UTF-8，单次读取上限为 16 MiB。
 - ScriptUI 支持窗口、面板、分组、按钮、静态和可编辑文本、复选框、单选按钮、下拉框、列表、滑块和进度条。布局使用 `orientation`、`alignChildren`、`margins` 和 `spacing`；控件可绑定 `onClick` 和 `onChange`。
 - ExtendScript 的预处理行（`#target aftereffects`、`#include`、`#targetengine`）会被忽略；可以使用现代 JavaScript 语法（`let`、箭头函数、模板字符串……）。
-- 脚本等待用户输入或应用操作时会结束当前事务。恢复执行后的修改可单独撤销。
+- 脚本等待用户输入或应用操作时会结束当前事务；恢复执行后的修改并入同一个撤销步骤（见“撤销、错误和提示”）。
 
 ## MCP：`script.run`
 

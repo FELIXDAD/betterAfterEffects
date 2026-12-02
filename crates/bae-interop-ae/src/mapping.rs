@@ -725,6 +725,15 @@ pub static PROPERTIES: &[PropertyMap] = &[
         "gradient_type",
         Menu(GRADIENT),
     ),
+    // AE's flat layout, as BAE keeps it (AE scripts cannot read it; .aep
+    // files and Lottie have it).
+    p("GradientFill", &["ADBE Vector Grad Colors"], "colors", Same),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Grad Colors"],
+        "colors",
+        Same,
+    ),
     p(
         "GradientFill",
         &["ADBE Vector Grad Start Pt"],
@@ -1195,6 +1204,9 @@ const fn s(prim: &'static str, ae: &'static str, attr: &'static str) -> SettingM
 
 /// AE-only settings → BAE attributes.
 pub static SETTINGS: &[SettingMap] = &[
+    // How many of the gradient colors are color stops (`crate::export::GRAD_STOPS`).
+    s("GradientFill", "ae:gradientColorStops", "color_stops"),
+    s("GradientStroke", "ae:gradientColorStops", "color_stops"),
     s("Comp", "ae:frameBlending", "frame_blending"),
     s("Comp", "ae:draft3d", "draft_3d"),
     s("Comp", "ae:hideShyLayers", "hide_shy_layers"),

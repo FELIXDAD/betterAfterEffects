@@ -263,6 +263,8 @@ pub(crate) struct GpuPreview {
     solid_reload: u64,
     /// Edit ▸ Purge generation last applied (`Session::purge`).
     purged: u64,
+    /// The Edit ▸ Purge ▸ Snapshot generation last applied.
+    snapshots_purged: u64,
     /// `(content hash, time, resolution)` of the published frame.
     last: Option<(u64, Time, u32)>,
     rect: Option<IRect>,
@@ -358,6 +360,7 @@ impl GpuPreview {
             sources_gen: None,
             solid_reload: 0,
             purged: 0,
+            snapshots_purged: 0,
             last: None,
             rect: None,
             target: None,
@@ -430,6 +433,14 @@ impl GpuPreview {
 
     /// Edit ▸ Purge ▸ Image Cache Memory / All Memory: drop the rendered frames
     /// (and reopen the footage) once per purge `generation`.
+    /// Edit ▸ Purge ▸ Snapshot: every snapshot goes when `generation` changes.
+    pub(super) fn purge_snapshots(&mut self, generation: u64) {
+        if self.snapshots_purged != generation {
+            self.snapshots = Default::default();
+            self.snapshots_purged = generation;
+        }
+    }
+
     pub(super) fn purge(&mut self, generation: u64) {
         if self.purged == generation {
             return;

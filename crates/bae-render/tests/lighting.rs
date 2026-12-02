@@ -624,3 +624,43 @@ fn final_renders_ignore_the_quality_switch() {
         bae_anim::LayerQuality::Draft
     );
 }
+
+/// AE 26 shows Shadow Color only with Advanced 3D and Light Transmission
+/// only without it: a layer gets what its comp's renderer shows.
+#[test]
+fn material_options_follow_the_renderer() {
+    use bae_model::FrameRate;
+    for (renderer, transmission, shadow) in [
+        ("classic_3d", 40.0, [0.0, 0.0, 0.0]),
+        ("advanced_3d", 0.0, [1.0, 0.0, 0.0]),
+    ] {
+        let mut b = SceneBuilder::new();
+        let comp = b
+            .comp("main", 100, 100, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        b.set(&comp, "renderer", Value::Enum(renderer.into()))
+            .unwrap();
+        let solid = b
+            .solid_layer(&comp, "s", [1.0; 4], [50, 50], [25.0, 25.0])
+            .unwrap();
+        b.set(&solid, "three_d", Value::Bool(true)).unwrap();
+        b.set(&solid, "material:light_transmission", Value::Float(40.0))
+            .unwrap();
+        b.set(
+            &solid,
+            "material:shadow_color",
+            Value::Color([1.0, 0.0, 0.0, 1.0]),
+        )
+        .unwrap();
+        let stage = b.into_stage();
+        let rc = AnimEvaluator::new(None)
+            .evaluate(&stage, &comp, Time::ZERO)
+            .unwrap();
+        let m = &rc.layers[0].material;
+        assert_eq!(
+            (m.light_transmission, m.shadow_color),
+            (transmission, shadow),
+            "{renderer}"
+        );
+    }
+}

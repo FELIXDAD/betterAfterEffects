@@ -320,7 +320,32 @@ fn footage_to_js<'js>(
             .map_or(0.0, |r| r.frame_duration().as_seconds()),
     )?;
     o.set("ntscDropFrame", false)?;
+    if let Some(d) = &a.data {
+        o.set("dataFormat", d.source.format.token())?;
+        // Identity of the parsed data: `sourceData` is parsed again only when it changes.
+        o.set("dataId", std::sync::Arc::as_ptr(&d.source) as usize as f64)?;
+    }
     Ok(o)
+}
+
+/// The data of the footage item called `name` (data footage only).
+fn scope_data(name: &str) -> Option<crate::evaluated::DataRef> {
+    let p = scope_project();
+    let (_, path, a) = p.assets.iter().find(|(n, ..)| n == name)?;
+    note_read(|| ExprRead::prim(path.clone(), ReadKind::Prim, None));
+    a.data.clone()
+}
+
+fn data_to_js<'js>(
+    ctx: &Ctx<'js>,
+    v: &bae_model::data::DataValue,
+) -> rquickjs::Result<rquickjs::Value<'js>> {
+    use bae_model::data::DataValue;
+    match v {
+        DataValue::Number(n) => n.into_js(ctx),
+        DataValue::String(s) => s.as_str().into_js(ctx),
+        DataValue::Array(a) => a.clone().into_js(ctx),
+    }
 }
 
 fn scope_comp(c: usize) -> Option<Arc<CompiledComp>> {
@@ -988,6 +1013,11 @@ fn to_value(js: rquickjs::Value<'_>, template: &Value) -> Result<Value, String> 
                 Ok(Value::TextDocument(doc))
             }
             Value::String(_) => Ok(Value::String(s)),
+            // A number written as text ("10.00", what toFixed gives) on a
+            // one-dimensional property, as AE reads it.
+            Value::Float(_) if s.trim().parse::<f64>().is_ok() => {
+                Ok(Value::Float(s.trim().parse().unwrap_or(0.0)))
+            }
             _ => Err(format!(
                 "Expression result must be a number, not the string {s:?}"
             )),
@@ -2484,6 +2514,61 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 None => Ok(None),
             }
         })?,
+    )?;
+
+    // Data footage (AE's data-driven animation): sourceText, dataValue, dataKey*.
+    h.set(
+        "dataText",
+        Function::new(ctx.clone(), |name: String| {
+            scope_data(&name).map(|d| d.text.to_string())
+        })?,
+    )?;
+    h.set(
+        "dataValue",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, name: String, path: Vec<f64>, t: f64| {
+                let path: Vec<usize> = path.iter().map(|i| i.max(0.0) as usize).collect();
+                match scope_data(&name).and_then(|d| d.source.value(&path, t)) {
+                    Some(v) => data_to_js(&ctx, &v),
+                    None => Err(rquickjs::Exception::throw_range(
+                        &ctx,
+                        "dataValue: no data at this path",
+                    )),
+                }
+            },
+        )?,
+    )?;
+    h.set(
+        "dataKeys",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>,
+             name: String,
+             path: Vec<f64>,
+             t0: Option<f64>,
+             t1: Option<f64>,
+             what: String| {
+                let path: Vec<usize> = path.iter().map(|i| i.max(0.0) as usize).collect();
+                let Some(d) = scope_data(&name) else {
+                    return Err(rquickjs::Exception::throw_type(
+                        &ctx,
+                        "Footage is not a data file",
+                    ));
+                };
+                match what.as_str() {
+                    "count" => (d.source.key_count(&path).unwrap_or(0) as f64).into_js(&ctx),
+                    "times" => d.source.key_times(&path, t0, t1).into_js(&ctx),
+                    _ => {
+                        let arr = Array::new(ctx.clone())?;
+                        for (i, v) in d.source.key_values(&path, t0, t1).iter().enumerate() {
+                            arr.set(i, data_to_js(&ctx, v)?)?;
+                        }
+                        Ok(arr.into_value())
+                    }
+                }
+            },
+        )?,
     )?;
 
     h.set(

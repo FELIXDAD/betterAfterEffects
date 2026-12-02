@@ -37,7 +37,7 @@ pub(crate) fn audio_trim(path: &Path, sample_rate: u32) -> Option<AudioTrim> {
     itunsmpb(&moov)
 }
 
-fn read_moov(path: &Path) -> Option<Vec<u8>> {
+pub(crate) fn read_moov(path: &Path) -> Option<Vec<u8>> {
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     let mut offset = 0_u64;
@@ -70,7 +70,7 @@ fn read_moov(path: &Path) -> Option<Vec<u8>> {
 }
 
 /// Iterates the child boxes of a container body: (type, body).
-fn children(body: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> + '_ {
+pub(crate) fn children(body: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> + '_ {
     let mut offset = 0_usize;
     std::iter::from_fn(move || {
         if offset + 8 > body.len() {
@@ -99,25 +99,25 @@ fn children(body: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> + '_ {
 }
 
 /// The first box of `kind` among the children of `body`.
-fn find<'a>(body: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
+pub(crate) fn find<'a>(body: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     children(body).find(|(k, _)| k == kind).map(|(_, b)| b)
 }
 
 /// Follows a path of box types.
-fn find_path<'a>(body: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
+pub(crate) fn find_path<'a>(body: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
     path.iter().try_fold(body, |body, kind| find(body, kind))
 }
 
-fn be_u32(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn be_u32(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
 
-fn be_u64(bytes: &[u8], at: usize) -> Option<u64> {
+pub(crate) fn be_u64(bytes: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_be_bytes(bytes.get(at..at + 8)?.try_into().ok()?))
 }
 
 /// `mvhd` / `mdhd` timescale (full box: version byte + flags first).
-fn mvhd_timescale(body: &[u8]) -> Option<u32> {
+pub(crate) fn mvhd_timescale(body: &[u8]) -> Option<u32> {
     let version = *body.first()?;
     be_u32(body, if version == 1 { 20 } else { 12 })
 }

@@ -126,6 +126,41 @@ const FLAG_LIT_SAMPLES: u32 = 2048u;
 // halves) and alpha (exec/mesh.rs); the plane goes under them where it is
 // farther.
 const FLAG_OCCLUDE: u32 = 16384u;
+const FLAG_BICUBIC: u32 = 32768u;
+
+// AE's bicubic layer sampling: Keys' cubic convolution with a = -0.75
+// (matched to AE 26.2.1 renders of a magnified step).
+fn keys_weight(x: f32) -> f32 {
+    let a = -0.75;
+    let t = abs(x);
+    if t < 1.0 {
+        return ((a + 2.0) * t - (a + 3.0)) * t * t + 1.0;
+    }
+    if t < 2.0 {
+        return ((a * t - 5.0 * a) * t + 8.0 * a) * t - 4.0 * a;
+    }
+    return 0.0;
+}
+
+// The 4x4 texels around `u` (texel units of the bound source page), clamped
+// to the content `rect` (x0, y0, x1, y1).
+fn bicubic(u: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
+    let c = u - 0.5;
+    let i0 = floor(c);
+    let f = c - i0;
+    let lo = vec2<i32>(rect.xy);
+    let hi = max(vec2<i32>(rect.zw) - vec2<i32>(1), lo);
+    var acc = vec4<f32>(0.0);
+    for (var j = -1; j <= 2; j++) {
+        let wy = keys_weight(f.y - f32(j));
+        for (var i = -1; i <= 2; i++) {
+            let wx = keys_weight(f.x - f32(i));
+            let p = clamp(vec2<i32>(i0) + vec2<i32>(i, j), lo, hi);
+            acc += wx * wy * textureLoad(t_src, p, 0);
+        }
+    }
+    return acc;
+}
 
 @group(0) @binding(0) var<storage, read> draws: array<Draw>;
 @group(0) @binding(1) var<storage, read> samples: array<Sample>;
@@ -146,10 +181,6 @@ const FLAG_OCCLUDE: u32 = 16384u;
 @group(1) @binding(4) var t_mask: texture_2d<f32>;
 // Image shadow casters of the composite (exec/shadow.rs).
 @group(1) @binding(5) var t_shadow: texture_2d<f32>;
-// Advanced 3D reflections: the environment light's picture (equirectangular
-// mip chain, linear light; exec/env.rs) and its sampler.
-@group(1) @binding(6) var t_env: texture_2d<f32>;
-@group(1) @binding(7) var s_env: sampler;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -384,28 +415,6 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
     let spec_color = mix(vec3<f32>(1.0), c, lighting[o + 6u].x);
     var out: Shaded;
     out.color = max(c * (mat.x * amb + mat.y * diff) + mat.z * spec_color * spec, vec3<f32>(0.0));
-    // Advanced 3D reflections of the environment picture (light.rs: the
-    // block's offset in the first row's w, the rolloff in the second's).
-    let at = u32(lighting[o].w);
-    if at > 0u {
-        let e = o + at;
-        let r0 = lighting[e];
-        let r = reflect(-v, n);
-        let d = vec3<f32>(dot(r0.xyz, r), dot(lighting[e + 1u].xyz, r), dot(lighting[e + 2u].xyz, r));
-        let dn = normalize(d);
-        let uv = vec2<f32>(0.5 + atan2(dn.x, dn.z) / 6.2831853, 0.5 + asin(clamp(dn.y, -1.0, 1.0)) / 3.14159265);
-        let tint = lighting[e + 3u];
-        let lod = (1.0 - tint.w) * (r0.w - 1.0);
-        var seen = textureSampleLevel(t_env, s_env, uv, lod).rgb * tint.rgb;
-        if lighting[e + 1u].w > 0.5 {
-            // Display-encode for a non-linear working space.
-            let x = max(seen, vec3<f32>(0.0));
-            seen = select(1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3<f32>(0.0031308));
-        }
-        let rolloff = lighting[o + 1u].w;
-        let f = lighting[e + 2u].w * ((1.0 - rolloff) + rolloff * pow(1.0 - abs(dot(n, v)), 5.0));
-        out.color = mix(out.color, seen, clamp(f, 0.0, 1.0));
-    }
     out.shadow = select(0.0, clamp(1.0 - kept / free, 0.0, 1.0), free > 0.0);
     return out;
 }
@@ -470,6 +479,8 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
         let n = u32(clamp(ceil(max(length(du_dx), length(du_dy))), 1.0, 4.0));
         if (flags & FLAG_DRAFT) != 0u {
             src = textureLoad(t_src, vec2<i32>(floor(clamp(u, lo, hi))), 0);
+        } else if n == 1u && (flags & FLAG_BICUBIC) != 0u {
+            src = max(bicubic(clamp(u, lo, hi), d.rect), vec4<f32>(0.0));
         } else if n == 1u {
             src = textureSampleLevel(t_src, s_linear, clamp(u, lo, hi) * d.src.xy, 0.0);
         } else {

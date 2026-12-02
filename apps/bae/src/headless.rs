@@ -26,6 +26,11 @@ const SCREENSHOT_ENV: &str = "BAE_SMOKE_SCREENSHOT";
 
 /// Runs headless mode.
 pub fn run(app: &mut App, global: &GlobalOptions) -> ExitCode {
+    // A deliberate crash with an emergency save, before any GPU work (CI).
+    if std::env::var_os(crate::emergency::DEBUG_PANIC).is_some() {
+        let untitled = recovery_dir(app);
+        return crate::emergency::debug_crash(global.open.first().map(|p| p.as_path()), untitled);
+    }
     if global.smoke_test.is_some() {
         // The smoke test draws the UI: load its system fonts during GPU setup.
         bae_ui::theme::prefetch_system_ui_fonts();
@@ -287,4 +292,11 @@ fn write_bmp(path: &std::path::Path, image: &transfer::ImageData) -> anyhow::Res
     }
     std::fs::write(path, out)?;
     Ok(())
+}
+
+/// Where an untitled project's recovery copy goes after a crash.
+pub fn recovery_dir(app: &App) -> std::path::PathBuf {
+    app.resource::<bae_platform::AppDirs>()
+        .map(|d| d.data.join("Crash Recovery"))
+        .unwrap_or_else(std::env::temp_dir)
 }

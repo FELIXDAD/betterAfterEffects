@@ -401,10 +401,151 @@ impl TextLayout {
         for style in &self.styles {
             style.opacity.to_bits().hash(&mut h);
             style.transform.as_coeffs().map(f64::to_bits).hash(&mut h);
+            if let Some(m) = style.matrix_3d {
+                m.to_cols_array().map(f64::to_bits).hash(&mut h);
+            }
+            style.blur.map(f32::to_bits).hash(&mut h);
             hash_paint(&style.paint, &mut h);
         }
         h.finish()
     }
+
+    /// The layout with only the glyphs of the characters `keep` takes.
+    pub fn subset(&self, keep: impl Fn(usize) -> bool) -> TextLayout {
+        let mut out = self.clone();
+        for run in &mut out.runs {
+            run.glyphs.retain(|g| keep(g.char_index));
+        }
+        out.runs.retain(|r| !r.glyphs.is_empty());
+        out
+    }
+
+    /// The characters' Blur (Animate Text > Blur), per character; empty when
+    /// none is blurred.
+    pub fn blurs(&self) -> Vec<[f32; 2]> {
+        if self.styles.iter().all(|s| s.blur == [0.0; 2]) {
+            return Vec::new();
+        }
+        self.styles.iter().map(|s| s.blur).collect()
+    }
+
+    /// Per-character 3D: the layout as 3D planes, `(plane → layer space,
+    /// what it draws)`: each character that leaves the layer's plane on its
+    /// own (drawn untransformed, its matrix doing all of it), the others
+    /// together in the layer's plane. `None` when every character stays in
+    /// the layer's plane.
+    pub fn planes_3d(&self) -> Option<Vec<(bae_anim::glam::DMat4, TextLayout)>> {
+        let three_d = |i: usize| self.styles.get(i).and_then(|s| s.matrix_3d);
+        if !(0..self.chars.len()).any(|i| three_d(i).is_some()) {
+            return None;
+        }
+        let mut out = Vec::new();
+        // The characters in the layer's plane, behind the others in stacking
+        // order (depth sorts them anyway).
+        let flat = self.subset(|i| three_d(i).is_none());
+        if !flat.runs.is_empty() {
+            out.push((bae_anim::glam::DMat4::IDENTITY, flat));
+        }
+        for (index, c) in self.chars.iter().enumerate() {
+            let Some(matrix) = three_d(index) else {
+                continue;
+            };
+            let runs: Vec<GlyphRun> = self
+                .runs
+                .iter()
+                .filter_map(|run| {
+                    let glyphs: Vec<PositionedGlyph> = run
+                        .glyphs
+                        .iter()
+                        .filter(|g| g.char_index == index)
+                        .map(|g| PositionedGlyph {
+                            char_index: 0,
+                            ..*g
+                        })
+                        .collect();
+                    (!glyphs.is_empty()).then(|| GlyphRun {
+                        glyphs,
+                        ..run.clone()
+                    })
+                })
+                .collect();
+            if runs.is_empty() {
+                continue;
+            }
+            let mut style = self.styles[index];
+            style.transform = Affine::IDENTITY;
+            style.matrix_3d = None;
+            out.push((
+                matrix,
+                TextLayout {
+                    runs,
+                    chars: vec![c.clone()],
+                    styles: vec![style],
+                    ..TextLayout::empty(self.paint)
+                },
+            ));
+        }
+        Some(out)
+    }
+}
+
+/// Per source character (`chars` of them): variation settings moving its
+/// font's axes by `offsets` (`(tag, offset per source character)`) from where
+/// `layout` has them, within each axis's range. Characters without an offset,
+/// and axes their font does not have, get none.
+pub(crate) fn axis_targets(
+    layout: &TextLayout,
+    chars: usize,
+    offsets: &[([u8; 4], Vec<f64>)],
+) -> Vec<Vec<parley::FontVariation>> {
+    let mut out = vec![Vec::new(); chars];
+    let mut seen = vec![false; chars];
+    for run in &layout.runs {
+        let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index) else {
+            continue;
+        };
+        let axes = font.axes();
+        for g in &run.glyphs {
+            for i in layout.chars[g.char_index].source.clone() {
+                if i >= chars || std::mem::replace(&mut seen[i], true) {
+                    continue;
+                }
+                for (tag, offs) in offsets {
+                    let d = offs.get(i).copied().unwrap_or(0.0);
+                    let Some(axis) = axes.iter().find(|a| a.tag().to_be_bytes() == *tag) else {
+                        continue;
+                    };
+                    if d == 0.0 {
+                        continue;
+                    }
+                    let n = run
+                        .normalized_coords
+                        .get(axis.index())
+                        .map_or(NormalizedCoord::ZERO, |b| NormalizedCoord::from_bits(*b));
+                    // The axis value the run has: its normalized coordinate
+                    // mapped back (avar included), by bisection.
+                    let skrifa_tag = axis.tag();
+                    let (mut lo, mut hi) = (axis.min_value(), axis.max_value());
+                    for _ in 0..24 {
+                        let mid = (lo + hi) / 2.0;
+                        let at = axes.location([(skrifa_tag, mid)]);
+                        if at.coords().get(axis.index()).copied().unwrap_or_default() < n {
+                            lo = mid;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    let value =
+                        ((lo + hi) / 2.0 + d as f32).clamp(axis.min_value(), axis.max_value());
+                    out[i].push(parley::FontVariation::new(
+                        parley::setting::Tag::new(tag),
+                        value,
+                    ));
+                }
+            }
+        }
+    }
+    out
 }
 
 fn hash_paint(p: &TextPaint, h: &mut FxHasher) {
@@ -533,6 +674,17 @@ pub(crate) fn shape_text(
     doc: &TextDocument,
     individual_chars: bool,
 ) -> TextLayout {
+    shape_text_varied(fonts, doc, individual_chars, &[])
+}
+
+/// [`shape_text`] with font variation settings per source character (an
+/// empty list leaves the character's instance as its face makes it).
+pub(crate) fn shape_text_varied(
+    fonts: &mut FontSystem,
+    doc: &TextDocument,
+    individual_chars: bool,
+    variations: &[Vec<parley::FontVariation>],
+) -> TextLayout {
     let mut out = TextLayout::empty(document_paint(&doc.style));
     out.orientation = doc.line_orientation;
     out.box_rect = box_rect(doc);
@@ -561,6 +713,7 @@ pub(crate) fn shape_text(
             &display,
             start..start + count,
             individual_chars,
+            variations,
             &mut out,
         );
         if out.overset {
@@ -584,6 +737,18 @@ fn size(style: &TextStyle) -> f64 {
         }
 }
 
+/// Horizontal scale as a factor.
+fn h_scale(style: &TextStyle) -> f64 {
+    (style.horizontal_scale / 100.).clamp(0.01, 100.)
+}
+
+/// The glyph basis of a run shaped at `h_scale` × the size: back to the
+/// vertical scale.
+fn scale_basis(style: &TextStyle) -> Affine {
+    let v = (style.vertical_scale / 100.).clamp(0.01, 100.);
+    Affine::scale_non_uniform(1., v / h_scale(style))
+}
+
 fn spacing(style: &TextStyle) -> f64 {
     size(style)
         * (style.tracking / 1000.
@@ -600,6 +765,7 @@ fn shape_paragraph(
     display: &DisplayText,
     source: Range<usize>,
     individual_chars: bool,
+    variations: &[Vec<parley::FontVariation>],
     out: &mut TextLayout,
 ) {
     let doc_len = source.end;
@@ -657,7 +823,13 @@ fn shape_paragraph(
                 range.clone(),
             );
         }
-        builder.push(StyleProperty::FontSize(size(style) as f32), range.clone());
+        // Horizontal scale: shaped at that much larger a size (advances,
+        // line breaks and alignment follow); the glyphs are then drawn
+        // squeezed back vertically (`scale_basis`).
+        builder.push(
+            StyleProperty::FontSize((size(style) * h_scale(style)) as f32),
+            range.clone(),
+        );
         builder.push(
             StyleProperty::LetterSpacing(spacing(style) as f32),
             range.clone(),
@@ -700,6 +872,28 @@ fn shape_paragraph(
         } else if let Some(f) = features {
             builder.push(StyleProperty::FontFeatures(f.into()), range);
         }
+    }
+    // Variable font axes animated per character (Animate Text > Variable
+    // Font Axes): runs of characters with the same settings.
+    let byte = |index| {
+        display
+            .map
+            .get(display.map.partition_point(|(_, c)| *c < index))
+            .map_or(display.text.len(), |(b, _)| *b)
+    };
+    let mut i = source.start;
+    while i < source.end && !variations.is_empty() {
+        let mut j = i + 1;
+        while j < source.end && variations.get(j) == variations.get(i) {
+            j += 1;
+        }
+        if let Some(v) = variations.get(i).filter(|v| !v.is_empty()) {
+            builder.push(
+                StyleProperty::FontVariations(parley::FontVariations::List(v.clone().into())),
+                byte(i)..byte(j),
+            );
+        }
+        i = j;
     }
     let mut layout = builder.build(&display.text);
     layout.set_text_indent(p.first_line_indent as f32, Default::default());
@@ -763,8 +957,11 @@ fn shape_paragraph(
             .next_back()
             .map_or(0., |(i, _)| spacing(line_style(bytes.start + i)));
         let m = line.metrics();
-        let ascent = f64::from(m.baseline - m.content_block_min_coord).max(0.0);
-        let descent = f64::from(m.content_block_max_coord - m.baseline).max(0.0);
+        // Metrics of fonts shaped at the horizontal scale, back to the
+        // vertical one.
+        let k = scale_basis(line_style(bytes.start)).as_coeffs()[3];
+        let ascent = f64::from(m.baseline - m.content_block_min_coord).max(0.0) * k;
+        let descent = f64::from(m.content_block_max_coord - m.baseline).max(0.0) * k;
         let baseline = match (line_index, paragraph) {
             (0, Some(b)) => b.y0 + ascent,
             (0, None) => 0.0,
@@ -857,7 +1054,7 @@ fn shape_paragraph(
                         BaselineOption::Subscript => -style.font_size * 0.2,
                     };
                 let mut out_run = GlyphRun {
-                    basis: Affine::IDENTITY,
+                    basis: scale_basis(style),
                     paint,
                     font: run.font().clone(),
                     font_size: run.font_size(),

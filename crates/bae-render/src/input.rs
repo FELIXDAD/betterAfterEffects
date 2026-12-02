@@ -294,6 +294,8 @@ pub struct RenderLayer {
     pub blend_mode: BlendMode,
     /// Layer sampling quality after any nested quality limit.
     pub quality: bae_anim::LayerQuality,
+    /// Layer > Quality > Sampling > Bicubic (`false`: Bilinear, AE's default).
+    pub bicubic: bool,
     /// Advanced 3D Extrusion Depth of a 3D text or shape layer, in layer
     /// pixels (0: flat): drawn as a solid ([`crate::model::extrude`]).
     pub extrusion: f64,
@@ -428,6 +430,8 @@ impl RenderLayer {
                     opacity: 1.,
                     feather: [0.; 2],
                     expansion: 0.,
+                    linear_falloff: false,
+                    motion: Vec::new(),
                 });
             }
         }
@@ -468,6 +472,7 @@ impl RenderLayer {
             opacity: 1.0,
             blend_mode: BlendMode::Normal,
             quality: bae_anim::LayerQuality::Best,
+            bicubic: false,
             extrusion: 0.0,
             bevel: None,
             preserve_transparency: false,
@@ -522,6 +527,7 @@ impl RenderLayer {
         self.opacity.to_bits().hash(h);
         self.blend_mode.hash(h);
         self.quality.hash(h);
+        self.bicubic.hash(h);
         self.extrusion.to_bits().hash(h);
         if let Some(b) = &self.bevel {
             (b.style, b.inward).hash(h);
@@ -546,11 +552,6 @@ impl RenderLayer {
                     mat.specular_intensity,
                     mat.specular_shininess,
                     mat.metal,
-                    mat.transparency,
-                    mat.transparency_rolloff,
-                    mat.reflection_intensity,
-                    mat.reflection_sharpness,
-                    mat.reflection_rolloff,
                 ]
                 .map(f32::to_bits),
                 mat.shadow_color.map(f32::to_bits),
@@ -662,6 +663,9 @@ pub enum LayerContent {
     /// A 3D model (glTF / GLB / OBJ, [`crate::model`]), drawn through the
     /// camera with a depth buffer.
     Model(ModelRef),
+    /// A parametric mesh (AE 26's 3D shapes, [`crate::model::shapes`]), drawn
+    /// like a model.
+    Mesh(Box<bae_anim::MeshState>),
 }
 
 /// A 3D model layer's source.
@@ -670,6 +674,19 @@ pub struct ModelRef {
     /// The `Asset` prim.
     pub asset: PrimPath,
     /// The resolved file (`None` when missing; renders nothing and warns).
+    pub file: Option<PathBuf>,
+}
+
+/// Provider ID of vector footage: Illustrator and PDF files imported as
+/// footage (their first artboard, drawn as vectors at any scale).
+pub const VECTOR_FOOTAGE_PROVIDER: &str = "bae.vector-footage";
+
+/// What [`VECTOR_FOOTAGE_PROVIDER`] draws (`CustomContent::data`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct VectorFootageRef {
+    /// The `Asset` prim.
+    pub asset: PrimPath,
+    /// The resolved file (`None` when missing; draws nothing).
     pub file: Option<PathBuf>,
 }
 
@@ -682,7 +699,7 @@ impl LayerContent {
             LayerContent::Footage(f) => f.size,
             LayerContent::Comp(c) => Some([c.width, c.height]),
             LayerContent::Custom(c) => c.size,
-            LayerContent::Model(_) => None,
+            LayerContent::Model(_) | LayerContent::Mesh(_) => None,
         }
     }
 
@@ -718,6 +735,7 @@ impl LayerContent {
                 c.hash.hash(h);
             }
             LayerContent::Model(m) => m.hash(h),
+            LayerContent::Mesh(m) => crate::model::shapes::hash_shape(m, h),
         }
     }
 }
@@ -804,6 +822,13 @@ pub struct RenderMask {
     pub feather: [f32; 2],
     /// Expansion in pixels (negative contracts).
     pub expansion: f32,
+    /// Feather Falloff Linear (AE-CMP-042); `false`: Smooth, AE's default. Only
+    /// variable-width feather points use it (checked in AE 26.2.1).
+    pub linear_falloff: bool,
+    /// The path at each motion-blur sample time (Layer > Mask > Motion Blur,
+    /// AE-CMP-046): the coverage is their average. Empty: the path at the
+    /// frame time.
+    pub motion: Vec<BezierPath>,
 }
 
 impl RenderMask {
@@ -815,6 +840,11 @@ impl RenderMask {
         self.opacity.to_bits().hash(h);
         self.feather.map(f32::to_bits).hash(h);
         self.expansion.to_bits().hash(h);
+        self.linear_falloff.hash(h);
+        self.motion.len().hash(h);
+        for p in &self.motion {
+            hash_bezier(p, h);
+        }
     }
 }
 

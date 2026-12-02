@@ -130,3 +130,23 @@ class ParityTest(unittest.TestCase):
             self.assertEqual(sync()["status"], "done")
             server.report(dict(item="no-pr",agent="worker",status="doing"))
             self.assertEqual(next(x for x in server.snapshot()["items"] if x["id"]=="no-pr")["status"], "doing")
+            server.report(dict(item="no-pr", agent="worker", status="done",
+                               note="pushed to dev without a PR"))
+            self.assertEqual(next(x for x in server.snapshot()["items"] if x["id"] == "no-pr")["status"],
+                             "done")
+
+    def test_report_done_without_pr_stays_done(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(server, "DB", Path(tmp) / "board.db"), patch.object(server, "effects", return_value=[]):
+            server.initialize()
+            server.report(dict(item="help-menu-docs", agent="bae-cursor-help", status="done",
+                               note="direct push a7333a22"))
+            item = next(x for x in server.snapshot()["items"] if x["id"] == "help-menu-docs")
+            self.assertEqual(item["status"], "done")
+            self.assertEqual(item["prs"], [])
+            # A later GitHub sync with unrelated PRs must not wipe report-only done.
+            server.apply_github(dict(pulls=[dict(number=900, status="doing", updated_at="1",
+                                                 committed_at=None, commit_author=None, queued=False)],
+                                     issues=[]))
+            item = next(x for x in server.snapshot()["items"] if x["id"] == "help-menu-docs")
+            self.assertEqual(item["status"], "done")
+            self.assertEqual(item["prs"], [])

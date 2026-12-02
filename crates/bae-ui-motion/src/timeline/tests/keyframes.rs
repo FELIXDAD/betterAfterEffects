@@ -736,3 +736,39 @@ fn paste_reversed_keyframes_reverses_the_copied_keys() {
     assert_eq!(keys[&Time::from_seconds(3.0)].value, Value::Float(90.0));
     assert_eq!(keys[&Time::from_seconds(4.0)].value, Value::Float(10.0));
 }
+
+/// AE's "Add and Reveal a New Position Keyframe" (Mac Option+P): a key at the
+/// current time, never removed when one is there, and only Position shown.
+#[test]
+fn add_and_reveal_a_new_keyframe_only_adds() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    let mut tl = h.bars();
+    {
+        let session = h.session();
+        let mut s = session.lock();
+        s.selected_layers = vec![layer.clone()];
+        s.reveal.insert(
+            layer.clone(),
+            crate::session::Reveal::Attrs(vec![ROT.to_owned()]),
+        );
+    }
+    let only = Invocation::with_params(ids::TOGGLE_KEY, json!({"attr": POS, "only": true}));
+    for _ in 0..2 {
+        let r = h.action(&mut tl, only.clone());
+        h.apply(&r);
+        assert_eq!(h.spec(POS).keyframes.len(), 1, "added once, then kept");
+    }
+    assert!(matches!(
+        h.session().lock().reveal.get(&layer),
+        Some(crate::session::Reveal::Attrs(a)) if a == &[POS.to_owned()]
+    ));
+    // The toggle (Alt+Shift+P) still removes it.
+    let r = h.action(
+        &mut tl,
+        Invocation::with_params(ids::TOGGLE_KEY, json!({"attr": POS})),
+    );
+    h.apply(&r);
+    assert!(h.spec(POS).keyframes.is_empty());
+}

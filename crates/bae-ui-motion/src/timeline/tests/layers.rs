@@ -126,7 +126,7 @@ fn animate_text_adds_an_animator_that_the_timeline_shows() {
     };
     assert_eq!(animate("\"position\""), Some(true));
     assert_eq!(animate("\"skew\""), Some(true));
-    assert_eq!(animate("\"blur\""), Some(false));
+    assert_eq!(animate("\"blur\""), Some(true));
     // All Transform Properties: AE's seven in one new animator.
     h.session().lock().selected_layers = vec![text.clone()];
     h.apply(&h.action(
@@ -147,6 +147,30 @@ fn animate_text_adds_an_animator_that_the_timeline_shows() {
     .filter(|attr| query::attr_spec(&h.stage, &a[0], attr).is_some())
     .collect();
     assert_eq!(set.len(), 7, "{set:?}");
+    // Per-character 3D: Rotation comes as X, Y and Z Rotation (AE).
+    h.run(
+        "text.per_character_3d",
+        json!({"layers": [text], "enabled": true}),
+    );
+    h.apply(&h.action(
+        &mut tl,
+        Invocation::with_params(ids::ANIMATE_TEXT, json!({"property": "rotation"})),
+    ));
+    let mut got = Vec::new();
+    labels(&crate::props::layer_tree(&h.stage, &text), &mut got);
+    for want in ["X Rotation", "Y Rotation", "Z Rotation"] {
+        assert!(got.iter().any(|g| g == want), "{want} in {got:?}");
+    }
+    // Variable Font Axes: AE's "Font Axis @0", named after the axis.
+    h.run(
+        "text.animate",
+        json!({"layers": [text], "property": "font_axes", "axes": ["wght", "XOPQ"]}),
+    );
+    let mut got = Vec::new();
+    labels(&crate::props::layer_tree(&h.stage, &text), &mut got);
+    for want in ["Font Axis Weight", "Font Axis XOPQ"] {
+        assert!(got.iter().any(|g| g == want), "{want} in {got:?}");
+    }
 }
 
 #[test]
@@ -612,6 +636,32 @@ fn zoom_twirl_and_paste_at_time_shortcuts() {
     );
     run(&mut h, &mut tl, ids::TWIRL);
     assert!(tl.expanded.is_empty(), "{:?}", tl.expanded);
+    // Shift+` (Twirl and Preserve Visibility): P's Position folds away and
+    // comes back; plain Twirl then shows the whole layer, the reveal gone.
+    let twirl = |h: &mut H, tl: &mut TimelinePanel, explode: bool, preserve: bool| {
+        let params = json!({"explode": explode, "preserve_solo": preserve});
+        let r = h.action(tl, Invocation::with_params(ids::TWIRL, params));
+        h.apply(&r);
+    };
+    let shown = |h: &H, tl: &mut TimelinePanel| {
+        let s = h.session();
+        let s = s.lock();
+        tl.prop_rows(&h.stage, &h.comp, &s)
+    };
+    let position = vec![(solid.clone(), "transform:position".to_owned())];
+    let reveal = json!({"what": "transform:position", "add": false});
+    h.action(&mut tl, Invocation::with_params(ids::REVEAL, reveal));
+    assert_eq!(shown(&h, &mut tl), position);
+    twirl(&mut h, &mut tl, false, true);
+    assert!(shown(&h, &mut tl).is_empty());
+    twirl(&mut h, &mut tl, false, true);
+    assert_eq!(shown(&h, &mut tl), position);
+    twirl(&mut h, &mut tl, false, false);
+    assert!(h.session().lock().reveal.is_empty());
+    assert_eq!(
+        tl.expanded,
+        std::collections::HashSet::from([solid.to_string()])
+    );
     // Copy, then Ctrl+Alt+V at 2 s: the copy starts at 2 s.
     run(&mut h, &mut tl, ids::COPY);
     let info = query::comp_info(&h.stage, &comp).unwrap();
@@ -694,4 +744,36 @@ fn parent_pick_whip_shift_and_cmd_click() {
     let r = h.click(&mut tl, whip(rows[1]), cmd());
     h.apply(&r);
     assert_eq!(parent(&h), None);
+}
+
+/// Return renames the topmost selected layer, the numpad Enter opens it (AE:
+/// Open Layer Source); Zoom to Work Area (Mac Option+;) fits the work area
+/// into the time graph.
+#[test]
+fn return_renames_and_zoom_to_work_area_fits_it() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    let comp = h.comp.clone();
+    h.run(
+        "comp.set_work_area",
+        json!({"comp": comp, "start": Time::from_seconds(2.0), "end": Time::from_seconds(4.0)}),
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_layers = vec![layer.clone()];
+    // The numpad Enter: its Open Layer Source opens the Layer panel, and as a
+    // key it is not the Timeline's Return.
+    let r = h.action(&mut tl, Invocation::new(ids::OPEN_SOURCE));
+    assert!(r.open.iter().any(|p| p.kind() == "layer"), "{:?}", r.open);
+    h.frame(&mut tl, vec![pad_enter()], Modifiers::NONE);
+    assert_eq!(tl.renaming(), None);
+    h.frame(&mut tl, vec![press(egui::Key::Enter)], Modifiers::NONE);
+    assert_eq!(tl.renaming(), Some(&layer));
+    h.action(&mut tl, Invocation::new(ids::ZOOM_WORK_AREA));
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let (start, span) = tl.shown_span(&info);
+    assert!(
+        (start.as_seconds() - 2.0).abs() < 0.05 && (span.as_seconds() - 2.0).abs() < 0.05,
+        "{start:?} {span:?}"
+    );
 }

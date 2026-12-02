@@ -502,6 +502,19 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 actions::model_rig_enabled(cx.stage, &session, cameras)
             })
         }
+        actions::ids::UPDATE_MARKERS => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let layers = session.lock().selected_layers.clone();
+            !actions::marker_source_layers(cx.stage, &layers).is_empty()
+        }),
+        actions::ids::REVEAL_IN_FLOWCHART => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            !session.lock().selected_layers.is_empty()
+        }),
+        actions::ids::STEREO_RIG => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            actions::stereo_rig_camera(cx.stage, &session).is_some()
+        }),
         actions::ids::ORBIT_NULL | actions::ids::CONTROL_LIGHT => {
             let id = item.action;
             spec.enabled_when(move |cx| {
@@ -509,6 +522,26 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 !actions::rig_targets(cx.stage, &session, id).is_empty()
             })
         }
+        crate::data_layers::CREATE_KEYFRAMES => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::data_layers::data_layers(cx.stage, &s.selected_layers).is_empty()
+        }),
+        crate::dialogs::scene_edit::ACTION => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::dialogs::scene_edit::video_layers(cx.stage, &s.selected_layers).is_empty()
+        }),
+        crate::dialogs::auto_trace::ACTION => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::dialogs::auto_trace::traceable(cx.stage, &s.selected_layers).is_empty()
+        }),
+        crate::text_outlines::SHAPES_FROM_VECTOR => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::text_outlines::vector_layers(cx.stage, &s.selected_layers).is_empty()
+        }),
         crate::text_outlines::CONVERT_TO_TEXT => spec.enabled_when(|cx| {
             let session = common::session(cx.resources);
             let s = session.lock();
@@ -548,6 +581,40 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 .position(|(a, _)| *a == attr)
                 .map_or(0, |i| 1u16 << i);
             spec.checked_when(move |cx| Facts::of(cx).switches & bit != 0)
+        }
+        // Enabled with moving footage selected; checked when all of it has the
+        // mode.
+        actions::ids::FRAME_BLENDING => {
+            let mode = match spec_param(item.params, "mode") {
+                Some("frame_mix") => bae_anim::FrameBlending::FrameMix,
+                Some("pixel_motion") => bae_anim::FrameBlending::PixelMotion,
+                _ => bae_anim::FrameBlending::Off,
+            };
+            let modes = |cx: &MenuContext<'_>| -> Vec<bae_anim::FrameBlending> {
+                let session = common::session(cx.resources);
+                let layers = session.lock().selected_layers.clone();
+                layers
+                    .iter()
+                    .filter_map(|l| crate::timeline::frame_blending_switch(cx.stage, l))
+                    .collect()
+            };
+            spec.enabled_when(move |cx| !modes(cx).is_empty())
+                .checked_when(move |cx| {
+                    let m = modes(cx);
+                    !m.is_empty() && m.iter().all(|x| *x == mode)
+                })
+        }
+        actions::ids::SAMPLING => {
+            let sampling = spec_param(item.params, "sampling")
+                .unwrap_or_default()
+                .to_owned();
+            spec.checked_when(move |cx| {
+                let session = common::session(cx.resources);
+                let s = session.lock();
+                s.selected_layers
+                    .first()
+                    .is_some_and(|l| actions::sampling_of(cx.stage, l) == sampling)
+            })
         }
         actions::ids::QUALITY => {
             let q = spec_param(item.params, "quality").unwrap_or_default();
@@ -655,6 +722,22 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                     .is_some_and(|m| crate::masks::mode(cx.stage, &m) == mode)
             })
         }
+        crate::masks::ids::MASK_MOTION_BLUR => {
+            let mode = spec_param(item.params, "mode").unwrap_or_default();
+            spec.checked_when(move |cx| {
+                let session = common::session(cx.resources);
+                crate::masks::first_target(cx.stage, &session)
+                    .is_some_and(|m| crate::masks::motion_blur(cx.stage, &m) == mode)
+            })
+        }
+        crate::masks::ids::MASK_FEATHER_FALLOFF => {
+            let falloff = spec_param(item.params, "falloff").unwrap_or_default();
+            spec.checked_when(move |cx| {
+                let session = common::session(cx.resources);
+                crate::masks::first_target(cx.stage, &session)
+                    .is_some_and(|m| crate::masks::feather_falloff(cx.stage, &m) == falloff)
+            })
+        }
         crate::masks::ids::MASK_INVERTED | crate::masks::ids::MASK_LOCKED => {
             let locked = item.action == crate::masks::ids::MASK_LOCKED;
             spec.checked_when(move |cx| {
@@ -668,6 +751,11 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 })
             })
         }
+        crate::masks::ids::HIDE_LOCKED_MASKS => spec.checked_when(|cx| {
+            let session = common::session(cx.resources);
+            let layers = session.lock().selected_layers.clone();
+            crate::masks::hiding_locked(cx.stage, &layers)
+        }),
         actions::ids::LOCK_MARKERS => spec.checked_when(|cx| {
             let session = common::session(cx.resources);
             let layers = session.lock().selected_layers.clone();
@@ -698,6 +786,21 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
         bae_ui::action::ids::SWITCH_WORKSPACE => {
             let workspace = id_param();
             spec.checked_when(move |cx| cx.workspace == workspace)
+        }
+        // Variable Font Axes: a selected text layer's font has the axis (any
+        // axis for All Font Axes).
+        actions::ids::ANIMATE_TEXT if spec_param(item.params, "property") == Some("font_axes") => {
+            let axis = spec_param(item.params, "axis");
+            spec.enabled_when(move |cx| {
+                let session = common::session(cx.resources);
+                let layers = session.lock().selected_layers.clone();
+                layers.iter().any(|l| {
+                    bae_motion::query::layer_kind(cx.stage, l).as_deref() == Some("text")
+                        && actions::text_font_axes(cx.stage, l)
+                            .iter()
+                            .any(|a| axis.is_none_or(|t| t == a.tag))
+                })
+            })
         }
         _ => spec,
     }

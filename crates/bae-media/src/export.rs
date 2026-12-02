@@ -816,7 +816,9 @@ pub fn sequence_input_format(s: &EncodeSettings) -> (PixelFormat, AlphaMode) {
 }
 
 impl WriterPool {
-    fn new(writer: &Arc<SequenceWriter>, threads: usize) -> Self {
+    /// Fewer writers when the system gives fewer threads; an error when it
+    /// gives none (release builds abort on a panic).
+    fn new(writer: &Arc<SequenceWriter>, threads: usize) -> Result<Self, MediaError> {
         let (sender, receiver) = std::sync::mpsc::sync_channel::<WriteJob>(threads);
         let receiver = Arc::new(parking_lot::Mutex::new(receiver));
         let error: Arc<parking_lot::Mutex<Option<MediaError>>> = Arc::default();
@@ -825,7 +827,7 @@ impl WriterPool {
         // earlier ones are still written (complete files are kept).
         let failed_at = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
         let workers = (0..threads)
-            .map(|i| {
+            .filter_map(|i| {
                 let (writer, receiver, error, stats, failed_at) = (
                     writer.clone(),
                     receiver.clone(),
@@ -853,16 +855,22 @@ impl WriterPool {
                             }
                         }
                     })
-                    .expect("spawn image writer thread")
+                    .ok()
             })
-            .collect();
-        WriterPool {
+            .collect::<Vec<_>>();
+        if workers.is_empty() {
+            return Err(MediaError::Write {
+                path: writer.settings.path.clone(),
+                source: std::io::Error::other("no thread to write the images on"),
+            });
+        }
+        Ok(WriterPool {
             sender: Some(sender),
             workers,
             error,
             stats,
             threads,
-        }
+        })
     }
 
     /// Waits for every queued frame; returns the first error, or what the
@@ -908,7 +916,7 @@ impl ImageSequenceEncoder {
             settings: settings.clone(),
             pattern,
             files: Vec::new(),
-            pool: Some(WriterPool::new(&writer, threads)),
+            pool: Some(WriterPool::new(&writer, threads)?),
             writer,
             stats: EncodeStats::default(),
         })

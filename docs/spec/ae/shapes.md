@@ -985,15 +985,16 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
   - Works on one layer at a time; for an AI imported as Composition, each layer must be converted individually (Adobe). SVG import/paste as shape layers: AE-SHP-064.
 - **Priority:** P1
 - **Owner:** bae-motion (+ bae-media, bae-vector)
-- **Notes:** Requires a PDF/AI vector parser (bae-media) producing BAE path/paint data; the command itself is bae-motion. Introduced in AE CS6 (11.0). BAE decision: also accept SVG layers as input (BAE-native SVG import), which is the main Lottie/Figma path.
+- **Notes:** Introduced in AE CS6 (11.0). BAE decision: also accept SVG layers as input (BAE-native SVG import), which is the main Lottie/Figma path.
+- **BAE (2026-12-01):** File > Import of `.ai` / `.pdf` makes vector footage (asset `kind` `vector`, the first artboard's size rounded up), drawn as vectors by `bae_interop_ai::render::VectorFootageProvider` (sharp at any scale; text and clipping not drawn yet). `layer.create_shapes_from_vector` (bae-motion `vector_outlines`) makes "<layer name without .ai/.pdf> Outlines" directly above the layer with its timing, parent, 3D switch, transform, masks and effects, contents in the footage's pixel coordinates written by `bae_interop_ai::write_vector_contents` ("Group 1" per path/group, "Path 1" per sub-path, "Fill 1" / "Stroke 1", gradients); the source's Video switch goes off. Several selected layers are converted one by one.
 
 ### AE-SHP-049 · Create Shapes from Text (从文字创建形状)
 
 - **What it does:** Creates a shape layer with the outlines of a text layer's characters.
 - **Exact semantics:** (shape-side only)
-  - Result shape layer is created at the top of the stack (above all layers), named "<text layer name> Outlines"; the text layer's Video switch is turned off.
+  - Result shape layer is created directly above the text layer (checked in AE 26.2.1; text.md AE-TXT-077), named "<text layer name> Outlines"; the text layer's Video switch is turned off.
   - One group per selected character (named by the character), containing one Path per contour; multi-contour glyphs (e.g. "e", "i") get a Merge Paths in Merge mode; Fill and Stroke matching the text fill/stroke colours and stroke width; effects, masks, layer styles and Transform keyframes/expressions of the text layer are copied.
-  - Text animators are not baked; the outlines reflect the text at the current time (UNVERIFIED).
+  - The outlines are the text as drawn at the current time, animators included (an animator Position offset is baked into the vertices; checked in AE 26.2.1).
   - Create Masks from Text (从文字创建蒙版) is the mask variant on a new solid.
 - **Priority:** P1
 - **Owner:** bae-motion (+ bae-text, bae-vector)

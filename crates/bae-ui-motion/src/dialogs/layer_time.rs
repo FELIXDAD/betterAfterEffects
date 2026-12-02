@@ -152,7 +152,7 @@ impl TimeStretch {
                 (Hold::CurrentFrame, "Current Frame"),
                 (Hold::OutPoint, "Layer Out-point"),
             ] {
-                if ui.radio(self.hold == hold, tr(label)).clicked() {
+                if bae_ui::widgets::radio(ui, self.hold == hold, tr(label)).clicked() {
                     self.hold = hold;
                 }
             }
@@ -221,7 +221,7 @@ impl AutoOrient {
     fn body(&mut self, ui: &mut Ui) -> Outcome {
         ui.set_width(300.0);
         let mut radio = |ui: &mut Ui, value: &str, label: &str| {
-            if ui.radio(self.mode == value, tr(label)).clicked() {
+            if bae_ui::widgets::radio(ui, self.mode == value, tr(label)).clicked() {
                 self.mode = value.to_owned();
             }
         };
@@ -236,7 +236,7 @@ impl AutoOrient {
         } else if self.three_d {
             // AE's 3D layers can face the camera (not in BAE yet).
             ui.add_enabled_ui(false, |ui| {
-                let _ = ui.radio(false, tr("Orient Towards Camera"));
+                let _ = bae_ui::widgets::radio(ui, false, tr("Orient Towards Camera"));
                 let mut each = false;
                 bae_ui::widgets::checkbox(
                     ui,

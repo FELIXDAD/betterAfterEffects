@@ -58,6 +58,19 @@ pub(crate) fn register(app: &mut AppBuilder) {
     ]);
 }
 
+thread_local! {
+    /// The form a Composition ▸ VR menu command asked the editor to show.
+    static REQUESTED: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+/// Composition ▸ VR ▸ Create VR Environment… (`master`) and Extract
+/// Cubemap… (`cube`): the editor opens on that form (AE's Create VR
+/// Environment and VR Extract Cubemap dialogs).
+pub(crate) fn request(cx: &mut PanelContext<'_>, action: &'static str) {
+    REQUESTED.set(Some(action));
+    cx.open_panel("vr_comp_editor");
+}
+
 fn value(stage: &Stage, path: &PrimPath, key: &str) -> Option<Value> {
     query::static_value(&stage.prim(path)?, key)
 }
@@ -264,6 +277,15 @@ impl Panel for Editor {
                 .map(|c| &c.path)
         };
         let output = member("output");
+        if let Some(action) = REQUESTED.take() {
+            let source = root
+                .as_ref()
+                .or_else(|| comps.iter().find(|c| c.is_source()).map(|c| &c.path));
+            self.form = Some(Form::new(
+                action,
+                source.filter(|_| action != "master").cloned(),
+            ));
+        }
         ui.add_enabled_ui(self.commands.get(COMMAND).is_some(), |ui| {
             if let Some(f) = &mut self.form {
                 ui.label(tr(f.title()));
@@ -296,9 +318,13 @@ impl Panel for Editor {
                     "master" => {
                         field(ui, "Frame Rate", &mut f.fps);
                         field(ui, "Duration", &mut f.duration);
-                        ui.checkbox(&mut f.two_node, tr("Use 2-node camera"));
-                        ui.checkbox(&mut f.null_control, tr("Use 3D Null camera control"));
-                        ui.checkbox(&mut f.center, tr("Center camera"));
+                        bae_ui::widgets::checkbox(ui, &mut f.two_node, tr("Use 2-node camera"));
+                        bae_ui::widgets::checkbox(
+                            ui,
+                            &mut f.null_control,
+                            tr("Use 3D Null camera control"),
+                        );
+                        bae_ui::widgets::checkbox(ui, &mut f.center, tr("Center camera"));
                     }
                     "output" => choices(ui, "Output Format", &mut f.format, FORMATS),
                     "cube" => {}

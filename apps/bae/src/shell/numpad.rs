@@ -48,6 +48,26 @@ pub fn key(code: KeyCode, logical: &winit::keyboard::Key) -> Option<egui::Key> {
         .map(|(_, k, _)| *k)
 }
 
+/// Gives the Enter key events egui-winit added for a numpad Enter press
+/// (`events[from..]`) the physical key `PAD_ENTER`: text fields and dialogs
+/// still take the press as Enter, shortcuts as AE's numpad Enter (Fn+Return on
+/// a Mac laptop, which macOS reports as the keypad Enter).
+pub fn mark_pad_enter(events: &mut [egui::Event], from: usize, code: KeyCode) {
+    if code != KeyCode::NumpadEnter {
+        return;
+    }
+    for e in events.iter_mut().skip(from) {
+        if let egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key,
+            ..
+        } = e
+        {
+            *physical_key = Some(bae_ui::keymap::PAD_ENTER);
+        }
+    }
+}
+
 /// The modifiers held now: the latest change egui-winit queued since the last
 /// frame (`pending`), else the last frame's (`last_frame`). A change can come
 /// in with the press itself before any frame ran (Alt held, then numpad `*`,
@@ -178,6 +198,40 @@ mod tests {
         let mut events = vec![page_down()];
         restore_shift(&mut events, 0, KeyCode::PageDown, &logical, Some(now));
         assert!(!shifted(&events[0]));
+    }
+
+    /// The numpad Enter keeps Enter as its key (text fields, dialogs) and gets
+    /// the PadEnter physical key; the main Enter stays as it is.
+    #[test]
+    fn numpad_enter_is_marked() {
+        let enter = || egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: Some(egui::Key::Enter),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::ALT,
+        };
+        let mut events = vec![enter()];
+        mark_pad_enter(&mut events, 0, KeyCode::NumpadEnter);
+        assert!(matches!(
+            events[0],
+            egui::Event::Key { key: egui::Key::Enter, physical_key: Some(p), .. }
+                if p == bae_ui::keymap::PAD_ENTER
+        ));
+        let pad = bae_ui::Chord::parse("Alt+PadEnter").unwrap();
+        let egui::Event::Key {
+            key,
+            physical_key,
+            modifiers,
+            ..
+        } = events[0]
+        else {
+            unreachable!()
+        };
+        assert!(pad.matches(key, physical_key, modifiers));
+        let mut events = vec![enter()];
+        mark_pad_enter(&mut events, 0, KeyCode::Enter);
+        assert!(!bae_ui::keymap::is_pad_enter(&events[0]));
     }
 
     /// Alt pressed after the last frame still counts for numpad `*` (#537).

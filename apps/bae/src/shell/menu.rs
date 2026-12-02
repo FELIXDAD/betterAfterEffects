@@ -676,7 +676,9 @@ fn accelerator(chord: &Chord) -> Option<Accelerator> {
     Some(Accelerator::new(mods, code))
 }
 
-/// NumericPad is part of an AppKit key equivalent, so the main digits stay distinct.
+/// NumericPad is part of an AppKit key equivalent, so the main digits stay
+/// distinct. Windows has no numpad accelerators (its accelerator tables take
+/// the numpad Enter for Enter): those menu items show no shortcut there.
 #[cfg(target_os = "macos")]
 fn mac_extended_key(key: egui::Key) -> Option<Code> {
     use egui::Key as K;
@@ -704,6 +706,8 @@ fn mac_extended_key(key: egui::Key) -> Option<Code> {
         K::F33 => Code::Numpad7,
         K::F34 => Code::Numpad8,
         K::F35 => Code::Numpad9,
+        // ⌤, not ↩: AppKit's key equivalent for the keypad Enter.
+        bae_ui::keymap::PAD_ENTER => Code::NumpadEnter,
         _ => return None,
     })
 }
@@ -975,6 +979,15 @@ mod tests {
         assert_eq!(
             a("Cmd+CloseBracket"),
             Some(Accelerator::new(cmd, Code::BracketRight))
+        );
+        // AE's Open Layer Source: ⌥⌤ on macOS; none on Windows, where the
+        // accelerator would also take the main Enter.
+        let pad =
+            cfg!(target_os = "macos").then(|| Accelerator::new(Modifiers::ALT, Code::NumpadEnter));
+        assert_eq!(a("Alt+PadEnter"), pad);
+        assert_eq!(
+            a("Alt+Enter"),
+            Some(Accelerator::new(Modifiers::ALT, Code::Enter))
         );
     }
 

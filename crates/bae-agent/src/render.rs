@@ -75,6 +75,48 @@ impl RgbaImage {
         }
     }
 
+    /// Scaled to `width`×`height` (area average with premultiplied colours, so
+    /// transparent pixels do not darken edges; a one-pixel box when enlarging).
+    pub fn resized(&self, width: u32, height: u32) -> RgbaImage {
+        let (width, height) = (width.max(1), height.max(1));
+        if (width, height) == (self.width, self.height) || self.width == 0 || self.height == 0 {
+            return self.clone();
+        }
+        let mut out = RgbaImage::new(width, height, [0; 4]);
+        let sx = f64::from(self.width) / f64::from(width);
+        let sy = f64::from(self.height) / f64::from(height);
+        for y in 0..height {
+            let (y0, y1) = span(y, sy, self.height);
+            for x in 0..width {
+                let (x0, x1) = span(x, sx, self.width);
+                let mut sum = [0f64; 4];
+                let mut weight = 0.0;
+                for (yy, wy) in coverage(y0, y1) {
+                    for (xx, wx) in coverage(x0, x1) {
+                        let w = wx * wy;
+                        let p = self.pixel(xx, yy);
+                        let a = f64::from(p[3]) * w;
+                        sum[0] += f64::from(p[0]) * a;
+                        sum[1] += f64::from(p[1]) * a;
+                        sum[2] += f64::from(p[2]) * a;
+                        sum[3] += a;
+                        weight += w;
+                    }
+                }
+                let i = out.index(x, y);
+                if sum[3] > 0.0 {
+                    for c in 0..3 {
+                        out.pixels[i + c] = (sum[c] / sum[3]).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+                out.pixels[i + 3] = (sum[3] / weight.max(f64::EPSILON))
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+            }
+        }
+        out
+    }
+
     /// Encode as PNG.
     pub fn to_png(&self) -> Result<Vec<u8>, RenderError> {
         let mut buf = Vec::new();
@@ -91,6 +133,26 @@ impl RgbaImage {
         }
         Ok(buf)
     }
+}
+
+/// The source interval covered by output pixel `i` at `scale` source pixels per
+/// output pixel (at least one source pixel wide).
+fn span(i: u32, scale: f64, len: u32) -> (f64, f64) {
+    let a = f64::from(i) * scale;
+    let b = (a + scale.max(1.0)).min(f64::from(len));
+    let a = if scale < 1.0 { (b - 1.0).max(0.0) } else { a };
+    (a, b)
+}
+
+/// Source pixels in `[a, b)` with how much of each is covered.
+fn coverage(a: f64, b: f64) -> impl Iterator<Item = (u32, f64)> {
+    let first = a.floor() as u32;
+    let last = (b.ceil() as u32).max(first + 1);
+    (first..last).map(move |p| {
+        let lo = f64::from(p).max(a);
+        let hi = f64::from(p + 1).min(b);
+        (p, (hi - lo).max(0.0))
+    })
 }
 
 /// One frame to render.
@@ -123,6 +185,12 @@ pub trait FrameRenderer: Send + Sync {
     /// True for [`PlaceholderRenderer`]: tool results then tell the agent the image
     /// is not a real render.
     fn is_placeholder(&self) -> bool {
+        false
+    }
+
+    /// Render from a snapshot of the stage on the caller's thread, after the
+    /// host job (the GPU renderer: the app's UI thread only takes the snapshot).
+    fn off_thread(&self) -> bool {
         false
     }
 }
@@ -305,6 +373,24 @@ pub fn base64(data: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resizing_averages_without_darkening_transparent_edges() {
+        let mut img = RgbaImage::new(4, 4, [0, 0, 0, 0]);
+        img.fill_rect(0, 0, 2, 2, [200, 100, 0, 255]);
+        img.fill_rect(2, 0, 1, 2, [0, 0, 200, 255]);
+        let small = img.resized(2, 2);
+        assert_eq!((small.width, small.height), (2, 2));
+        // A full block keeps its colour.
+        assert_eq!(small.pixel(0, 0), [200, 100, 0, 255]);
+        // Half covered: the colour of what is there, half the alpha.
+        assert_eq!(small.pixel(1, 0), [0, 0, 200, 128]);
+        assert_eq!(small.pixel(1, 1), [0, 0, 0, 0]);
+        // Same size: unchanged; 3 → 2 averages fractional coverage.
+        assert_eq!(img.resized(4, 4), img);
+        let third = RgbaImage::new(3, 1, [90, 90, 90, 255]).resized(2, 1);
+        assert_eq!(third.pixel(1, 0), [90, 90, 90, 255]);
+    }
 
     fn request(frame: i64, w: u32, h: u32) -> FrameRequest {
         FrameRequest {

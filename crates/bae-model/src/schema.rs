@@ -209,6 +209,7 @@ pub const LAYER_KINDS: &[&str] = &[
     "adjustment",
     "pre_comp",
     "audio",
+    "mesh",
 ];
 const VISUAL: &[&str] = &[
     "shape",
@@ -217,6 +218,7 @@ const VISUAL: &[&str] = &[
     "footage",
     "adjustment",
     "pre_comp",
+    "mesh",
 ];
 const DIRECTION: &[&str] = &["normal", "reversed"];
 const SHAPE_BLEND: &[&str] = BLEND_MODES;
@@ -270,6 +272,9 @@ const LAYER: &[AttrDef] = &[
     // Layer ▸ Markers ▸ Lock Markers: the layer's markers cannot be moved,
     // edited or deleted.
     boolean("markers_locked", false),
+    // Layer ▸ Mask ▸ Hide Locked Masks: the viewer leaves out the outlines of
+    // the layer's locked masks.
+    boolean("hide_locked_masks", false),
     prim_ref("parent"),
     choice("blend_mode", "normal", BLEND_MODES),
     choice(
@@ -375,6 +380,63 @@ const LAYER: &[AttrDef] = &[
     boolean("light:background_visible", false).kinds(&["light"]),
     float("light:background_opacity", 100.0).kinds(&["light"]),
     float("light:background_blur", 0.0).kinds(&["light"]),
+    // AE 26 parametric mesh layers' Mesh Options (defaults as AE 26.2 creates
+    // them; comp pixels, the shape centred on the layer's origin).
+    choice(
+        "mesh:shape",
+        "cube",
+        &["cube", "sphere", "plane", "torus", "cone", "cylinder"],
+    )
+    .kinds(&["mesh"]),
+    float("mesh:width", 200.0).kinds(&["mesh"]),
+    float("mesh:height", 200.0).kinds(&["mesh"]),
+    float("mesh:depth", 200.0).kinds(&["mesh"]),
+    float("mesh:length", 200.0).kinds(&["mesh"]),
+    float("mesh:radius", 100.0).kinds(&["mesh"]),
+    float("mesh:sides", 48.0).kinds(&["mesh"]),
+    float("mesh:ring_radius", 100.0).kinds(&["mesh"]),
+    float("mesh:pipe_radius", 20.0).kinds(&["mesh"]),
+    float("mesh:ring_sides", 48.0).kinds(&["mesh"]),
+    float("mesh:pipe_sides", 48.0).kinds(&["mesh"]),
+    float("mesh:top_radius", 0.0).kinds(&["mesh"]),
+    float("mesh:bottom_radius", 100.0).kinds(&["mesh"]),
+    float("mesh:slice_start", 0.0)
+        .kinds(&["mesh"])
+        .doc("Degrees around the shape's axis."),
+    float("mesh:slice_end", 360.0).kinds(&["mesh"]),
+    boolean("mesh:invert_slice", false).kinds(&["mesh"]),
+    float("mesh:smoothing_angle", 40.0)
+        .kinds(&["mesh"])
+        .doc("Degrees: edges sharper than this are drawn hard."),
+    boolean("mesh:slice_caps", true).kinds(&["mesh"]),
+    boolean("mesh:caps", true)
+        .kinds(&["mesh"])
+        .doc("The torus' ends when it is sliced."),
+    // Bevel Options: the cube's edges, the cylinder's and cone's rims.
+    float("mesh:bevel_radius", 0.0).kinds(&["mesh"]),
+    float("mesh:bevel_sides", 20.0).kinds(&["mesh"]),
+    float("mesh:bevel_top_radius", 0.0).kinds(&["mesh"]),
+    float("mesh:bevel_top_sides", 20.0).kinds(&["mesh"]),
+    float("mesh:bevel_bottom_radius", 0.0).kinds(&["mesh"]),
+    float("mesh:bevel_bottom_sides", 20.0).kinds(&["mesh"]),
+    float("mesh:corner_radius", 1.0).kinds(&["mesh"]),
+    float("mesh:corner_sides", 20.0).kinds(&["mesh"]),
+    boolean("mesh:top_cap", true).kinds(&["mesh"]),
+    boolean("mesh:bottom_cap", true).kinds(&["mesh"]),
+    color("mesh:base_color", [0.8, 0.8, 0.8, 1.0])
+        .kinds(&["mesh"])
+        .doc("Material Assignment > Base Color."),
+    float("mesh:roughness", 30.0)
+        .kinds(&["mesh"])
+        .doc("Material Assignment > Roughness, percent."),
+    float("mesh:metallic", 30.0)
+        .kinds(&["mesh"])
+        .doc("Material Assignment > Metallic, percent."),
+    color("mesh:emission_color", [0.996_078_431_372_55, 0.996_078_431_372_55, 0.996_078_431_372_55, 1.0])
+        .kinds(&["mesh"]),
+    float("mesh:emission_intensity", 0.0)
+        .kinds(&["mesh"])
+        .doc("Material Assignment > Emission Intensity, percent."),
     int("material:casts_shadows", 0)
         .kinds(VISUAL)
         .doc("AE's Casts Shadows: 0 Off, 1 On, 2 Only (casts, not drawn)."),
@@ -450,6 +512,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
         doc: "Composition. Layers live under its `layers` child, topmost first.",
         attrs: &[
             string("name"),
+            // Essential Graphics: the template's name (AE motionGraphicsTemplateName).
+            string("essential_name"),
             int("width", 1920),
             int("height", 1080),
             AttrDef::new(
@@ -464,6 +528,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
             time("work_area_start", 0),
             time_none("work_area_duration").doc("None = to the end."),
             time("display_start_time", 0),
+            time("poster_time", 0)
+                .doc("Composition ▸ Set Poster Time: the frame (comp time) the comp's thumbnail shows."),
             AttrDef::new("guides", ValueType::FloatList, DefaultValue::None, false)
                 .doc("Viewer guides: pairs of (0 horizontal / 1 vertical, comp pixels)."),
             boolean("motion_blur", false),
@@ -701,6 +767,12 @@ pub static SCHEMAS: &[PrimSchema] = &[
             ),
             boolean("inverted", false),
             vec2("feather", [0.0, 0.0]),
+            choice("motion_blur", "same_as_layer", &["same_as_layer", "on", "off"])
+                .fixed()
+                .doc("Layer > Mask > Motion Blur: blur the mask's own animation with the layer's switch, always (with the comp's), or never."),
+            choice("feather_falloff", "smooth", &["smooth", "linear"])
+                .fixed()
+                .doc("Layer > Mask > Feather Falloff: the ramp of variable-width feather points."),
             float("opacity", 100.0),
             float("expansion", 0.0),
             color("color", [1.0, 1.0, 0.0, 1.0]).fixed(),
@@ -831,6 +903,25 @@ pub static SCHEMAS: &[PrimSchema] = &[
         ],
     },
     PrimSchema {
+        prim_type: PrimType::ESSENTIAL_PROPERTY,
+        doc: "A property of a prim inside the comp, published in its Essential Graphics list under `name` (a pre-comp layer showing the comp overrides it with `essential:<this prim's name>`).",
+        attrs: &[
+            prim_ref("target"),
+            string("target_attr"),
+            string("name"),
+        ],
+    },
+    PrimSchema {
+        prim_type: PrimType::ESSENTIAL_GROUP,
+        doc: "A named group of essential properties and comments.",
+        attrs: &[string("name")],
+    },
+    PrimSchema {
+        prim_type: PrimType::ESSENTIAL_COMMENT,
+        doc: "A comment in the Essential Graphics list (`name` is its text).",
+        attrs: &[string("name")],
+    },
+    PrimSchema {
         prim_type: PrimType::MARKER,
         doc: "Comp or layer marker (layer markers use layer time).",
         attrs: &[
@@ -857,6 +948,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             vec3("animator:scale", [100.0, 100.0, 100.0]),
             float("animator:skew", 0.0),
             float("animator:skew_axis", 0.0),
+            // Per-character 3D: X and Y Rotation; Rotation is then Z (AE).
+            float("animator:rotation_x", 0.0),
+            float("animator:rotation_y", 0.0),
             float("animator:rotation", 0.0),
             float("animator:opacity", 100.0),
             color("animator:fill_color", WHITE),
@@ -872,9 +966,20 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("animator:stroke_opacity", 100.0),
             float("animator:stroke_width", 0.0),
             float("animator:tracking", 0.0),
+            // Percent of the line kept in place as tracking grows (AE-TXT-064).
+            float("animator:line_anchor", 0.0),
             // Pixels in x and y (AE-TXT-065).
             vec2("animator:line_spacing", [0.0, 0.0]),
-            float("animator:blur", 0.0),
+            // AE-TXT-066: wrap within letters / digits, or across Unicode.
+            choice(
+                "animator:character_range",
+                "preserve_case_digits",
+                &["preserve_case_digits", "full_unicode"],
+            ),
+            float("animator:character_value", 0.0),
+            float("animator:character_offset", 0.0),
+            // Horizontal and vertical blur radius, pixels (AE: Blur).
+            vec2("animator:blur", [0.0, 0.0]),
         ],
     },
     PrimSchema {
@@ -937,7 +1042,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             choice(
                 "kind",
                 "footage",
-                &["footage", "solid", "placeholder", "sequence", "model"],
+                &["footage", "solid", "placeholder", "sequence", "model", "vector", "data"],
             ),
             string("file:relative"),
             string("file:original"),
@@ -970,6 +1075,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             int("label", 4),
             AttrDef::new("guides", ValueType::FloatList, DefaultValue::None, false).doc(
                 "Footage and Layer viewer guides: pairs of (0 horizontal / 1 vertical, item pixels).",
+            ),
+            AttrDef::new("model:anchor", ValueType::Vec3, DefaultValue::None, false).doc(
+                "3D model items: the Anchor Point AE gives a new layer of the model, the centre of its box (512 comp pixels per model unit).",
             ),
         ],
     },
@@ -1037,6 +1145,11 @@ pub static SCHEMAS: &[PrimSchema] = &[
         ],
     },
 ];
+
+/// Text animator attributes of variable font axes: `animator:axis:<tag>`
+/// (`animator:axis:wght`), each an offset in the axis's units (AE's Font
+/// Axis properties, at most 8 axes per layer).
+pub const TEXT_AXIS_PREFIX: &str = "animator:axis:";
 
 /// Schema of a built-in prim type.
 pub fn prim_schema(prim_type: &PrimType) -> Option<&'static PrimSchema> {

@@ -77,7 +77,16 @@ fn catalog_rows() -> Vec<Row> {
 /// The scope AE gives `chord` for `action` when all its catalog rows with that
 /// chord share one (F: Look at Selected Layers only in the Camera tool's
 /// state, `camera_tool`).
-fn chord_scope(action: &str, chord: &bae_ui::keymap::Chord) -> Option<&'static str> {
+fn chord_scope(action: &str, chord: &bae_ui::keymap::Chord) -> Option<String> {
+    // A module's own binding for a row it binds itself (BOUND_ELSEWHERE): Return
+    // opens the layer source in the Composition panel only.
+    if let Some(b) = bae_ui_motion::actions::bindings()
+        .bindings
+        .iter()
+        .find(|b| b.action == action && b.chord == *chord)
+    {
+        return b.when.clone();
+    }
     let mut scopes = bae_ui_motion::catalog::keys()
         .iter()
         .filter(|k| {
@@ -88,7 +97,7 @@ fn chord_scope(action: &str, chord: &bae_ui::keymap::Chord) -> Option<&'static s
         })
         .map(|k| k.scope());
     let first = scopes.next()??;
-    scopes.all(|s| s == Some(first)).then_some(first)
+    scopes.all(|s| s == Some(first)).then(|| first.to_owned())
 }
 
 fn params_match(want: &serde_json::Value, got: &serde_json::Value) -> bool {
@@ -199,12 +208,15 @@ fn every_implemented_ae_shortcut_runs_its_command_once() {
             };
             // A chord AE binds only in a context the harness cannot focus
             // (a tool state): in the Timeline it is another command's.
-            if let Some(other) = chord_scope(&row.action, &chord)
-                .filter(|s| !matches!(*s, "timeline" | "composition"))
-            {
-                skipped.push(format!("{} “{alt}” ({other})", row.action));
-                continue;
-            }
+            let target = match chord_scope(&row.action, &chord).as_deref() {
+                None => target,
+                Some("timeline") => TIMELINE,
+                Some("composition") => VIEWER,
+                Some(other) => {
+                    skipped.push(format!("{} “{alt}” ({other})", row.action));
+                    continue;
+                }
+            };
             tried += 1;
             let mut h = rich();
             focus(&mut h, target.0, target.1);

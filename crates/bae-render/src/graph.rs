@@ -350,9 +350,6 @@ impl NodeKind {
                     if let Some(o) = &op.occlusion {
                         f(o.mesh);
                     }
-                    if let Some(r) = op.lighting.as_ref().and_then(|l| l.reflection) {
-                        f(r.environment.input);
-                    }
                 }
             }
             NodeKind::Effect(e) => {
@@ -438,6 +435,9 @@ pub struct LayerOp {
     pub dissolve_seed: u32,
     /// Sampling quality of the source layer.
     pub quality: bae_anim::LayerQuality,
+    /// Layer > Quality > Sampling > Bicubic (AE's Keys cubic, a = −0.75) when
+    /// the layer is magnified at Best quality; `false`: bilinear.
+    pub bicubic: bool,
     /// Only draw where the backdrop has alpha.
     pub preserve_transparency: bool,
     /// Track matte image (composite space, same units as the composite).
@@ -641,6 +641,12 @@ pub trait SourceResolver {
     fn outlines(&mut self, _content: &CustomContent) -> Option<Arc<crate::source::Outlines>> {
         None
     }
+
+    /// Custom content drawn as several 3D planes (Per-character 3D); `None`
+    /// when its provider draws it as one.
+    fn planes(&mut self, _content: &CustomContent) -> Option<Arc<[crate::source::ContentPlane]>> {
+        None
+    }
 }
 
 /// A resolver without footage or providers (solids and nested comps only).
@@ -787,6 +793,7 @@ pub fn build_layer_image(
                 blend: BlendMode::Normal,
                 dissolve_seed: 0,
                 quality: bae_anim::LayerQuality::Best,
+                bicubic: false,
                 preserve_transparency: false,
                 matte: None,
                 mask: None,
@@ -814,8 +821,8 @@ pub fn build_layer_image(
 }
 
 /// A 3D model layer's model space (centred, a largest side of 1) → comp
-/// space: AE draws a model unit as [`crate::model::UNIT_PIXELS`] pixels,
-/// placed by the layer's transform.
+/// space: AE draws a model unit as [`crate::model::UNIT_PIXELS`] pixels with
+/// the model's origin at the layer's origin, placed by the layer's transform.
 fn model_matrix(layer: &RenderLayer, model: &crate::model::Model) -> DMat4 {
     let place = layer.matrix_3d.unwrap_or_else(|| {
         let t = layer.transform;
@@ -826,8 +833,7 @@ fn model_matrix(layer: &RenderLayer, model: &crate::model::Model) -> DMat4 {
             glam::DVec4::new(t.translation.x, t.translation.y, 0.0, 1.0),
         )
     });
-    let size = crate::model::UNIT_PIXELS * f64::from(model.size);
-    place * DMat4::from_scale(glam::DVec3::splat(size))
+    place * model.layer_matrix()
 }
 
 /// Largest depth-of-field blur radius (space pixels).
@@ -876,32 +882,6 @@ pub(crate) fn plane_depth(
             })
         }
     }
-}
-
-/// Advanced 3D's Transparency of a 3D layer: the share of it that stays
-/// (1 − transparency), Transparency Rolloff taking transparency away where
-/// the layer is seen at a glancing angle (from the camera, at the centre of
-/// `rect`, its drawn rectangle in layer pixels).
-fn transparency_keep(comp: &RenderComp, layer: &RenderLayer, rect: &Rect) -> f32 {
-    let m = &layer.material;
-    let Some(matrix) = layer.matrix_3d.filter(|_| m.transparency > 0.0) else {
-        return 1.0;
-    };
-    let centre = matrix.transform_point3(glam::DVec3::new(
-        (rect.x0 + rect.x1) / 2.0,
-        (rect.y0 + rect.y1) / 2.0,
-        0.0,
-    ));
-    let normal = matrix
-        .x_axis
-        .truncate()
-        .cross(matrix.y_axis.truncate())
-        .normalize_or_zero();
-    let facing = normal
-        .dot((comp.view_camera().eye() - centre).normalize_or_zero())
-        .abs() as f32;
-    let t = m.transparency / 100.0 * (1.0 - m.transparency_rolloff / 100.0 * (1.0 - facing));
-    (1.0 - t).clamp(0.0, 1.0)
 }
 
 /// Converts a rectangle in space pixels to texel units at `pixel_scale`.
@@ -1031,6 +1011,78 @@ impl Builder<'_, '_> {
         out
     }
 
+    /// `comp` with each plain 3D layer whose content its provider draws as
+    /// several planes (Per-character 3D text) replaced by one layer per plane,
+    /// in place; layers above `first_layer` stay where they are. `None` when
+    /// nothing splits. Layers with effects, masks, a track matte or layer
+    /// styles, mattes and extruded layers stay one flat plane.
+    fn split_planes(&mut self, comp: &RenderComp, first_layer: usize) -> Option<RenderComp> {
+        let mattes: Vec<usize> = comp
+            .layers
+            .iter()
+            .filter_map(|l| l.track_matte.as_ref().map(|m| m.layer))
+            .collect();
+        let mut planes: Vec<(usize, Arc<[crate::source::ContentPlane]>)> = Vec::new();
+        for (index, layer) in comp.layers.iter().enumerate().skip(first_layer) {
+            let LayerContent::Custom(content) = &layer.content else {
+                continue;
+            };
+            if layer.matrix_3d.is_none()
+                || layer.adjustment
+                || layer.extrusion > 0.0
+                || layer.track_matte.is_some()
+                || layer.layer_styles.is_some()
+                || layer.effects.iter().any(|e| e.enabled)
+                || layer
+                    .masks
+                    .iter()
+                    .any(|m| m.mode != crate::blend::MaskMode::None)
+                || mattes.contains(&index)
+            {
+                continue;
+            }
+            if let Some(p) = self.sources.planes(content).filter(|p| !p.is_empty()) {
+                planes.push((index, p));
+            }
+        }
+        if planes.is_empty() {
+            return None;
+        }
+        let mut out = comp.clone();
+        let mut layers = Vec::with_capacity(comp.layers.len());
+        let mut moved = vec![0; comp.layers.len()];
+        let mut split = planes.into_iter().peekable();
+        for (index, layer) in comp.layers.iter().enumerate() {
+            moved[index] = layers.len();
+            let Some((_, parts)) = split.next_if(|(i, _)| *i == index) else {
+                layers.push(layer.clone());
+                continue;
+            };
+            let matrix = layer.matrix_3d.expect("3D layer");
+            for part in parts.iter() {
+                let mut l = layer.clone();
+                l.content = LayerContent::Custom(part.content.clone());
+                l.matrix_3d = Some(matrix * part.matrix);
+                l.motion_samples = layer
+                    .motion_samples
+                    .iter()
+                    .map(|s| crate::motion::LayerSample {
+                        transform: s.transform,
+                        matrix_3d: s.matrix_3d.map(|m| m * part.matrix),
+                    })
+                    .collect();
+                layers.push(l);
+            }
+        }
+        for l in &mut layers {
+            if let Some(m) = &mut l.track_matte {
+                m.layer = moved[m.layer];
+            }
+        }
+        out.layers = layers;
+        Some(out)
+    }
+
     fn warn(&mut self, message: String) {
         if !self.warnings.contains(&message) {
             self.warnings.push(message);
@@ -1063,6 +1115,15 @@ impl Builder<'_, '_> {
                 max: MAX_DEPTH,
             });
         }
+        // Per-character 3D text: its characters are planes of the 3D group.
+        let split;
+        let comp = match self.split_planes(comp, first_layer) {
+            Some(c) => {
+                split = c;
+                &split
+            }
+            None => comp,
+        };
         let mut ops = Vec::new();
         if let Some(sky) = self.sky_op(comp, rect, scale, depth)? {
             ops.push(sky);
@@ -1581,10 +1642,12 @@ impl Builder<'_, '_> {
         depth: usize,
     ) -> LayerOp {
         let camera = comp.view_camera();
-        let Some(matrix) = comp.layers[index]
-            .matrix_3d
-            .filter(|_| !matches!(comp.layers[index].content, LayerContent::Model(_)))
-        else {
+        let Some(matrix) = comp.layers[index].matrix_3d.filter(|_| {
+            !matches!(
+                comp.layers[index].content,
+                LayerContent::Model(_) | LayerContent::Mesh(_)
+            )
+        }) else {
             return op;
         };
         if !camera.depth_of_field
@@ -1689,6 +1752,7 @@ impl Builder<'_, '_> {
             blend,
             dissolve_seed,
             quality: bae_anim::LayerQuality::Best,
+            bicubic: false,
             preserve_transparency: false,
             matte: None,
             mask: None,
@@ -1878,6 +1942,7 @@ impl Builder<'_, '_> {
             dissolve_seed: layer.blend_mode.dissolve_seed(layer.path.as_str(), comp),
             // Best in final renders; previews follow the layer's switch.
             quality: layer.quality,
+            bicubic: layer.bicubic,
             preserve_transparency: layer.preserve_transparency,
             matte: None,
             mask: None,
@@ -1993,6 +2058,7 @@ impl Builder<'_, '_> {
             blend: BlendMode::Normal,
             dissolve_seed: 0,
             quality: bae_anim::LayerQuality::Best,
+            bicubic: false,
             preserve_transparency: false,
             matte: None,
             mask: None,
@@ -2025,6 +2091,16 @@ impl Builder<'_, '_> {
         let layer = &comp.layers[index];
         if let LayerContent::Model(model) = &layer.content {
             return self.plan_model(comp, index, model, canvas, scale, depth);
+        }
+        // AE 26's parametric 3D shapes: a generated solid in the layer's space.
+        if let (LayerContent::Mesh(shape), Some(matrix)) = (&layer.content, layer.matrix_3d) {
+            if layer.opacity <= 0.0 {
+                return Ok(None);
+            }
+            return match crate::model::shapes::cached(shape) {
+                Some(mesh) => self.plan_mesh(comp, index, mesh, matrix, canvas, scale, depth),
+                None => Ok(None),
+            };
         }
         // Advanced 3D: an extruded text or shape layer is a solid.
         if layer.extrusion > 0.0
@@ -2344,38 +2420,9 @@ impl Builder<'_, '_> {
                         rect: content_rect,
                         shadow_map: None,
                         models: Arc::new([]),
-                        reflection: None,
                     })
                 })
             });
-        // Advanced 3D reflections of the picture of an environment light
-        // that reaches the layer.
-        let lighting = match lighting {
-            Some(l) if l.material.reflection_intensity > 0.0 => {
-                let light = l.lights.iter().find(|x| x.environment.is_some()).copied();
-                let environment = match light {
-                    Some(light) => self.environment_input(comp, &light, depth)?,
-                    None => None,
-                };
-                Some(match environment {
-                    Some(environment) => {
-                        let m = &l.material;
-                        Arc::new(Lighting {
-                            reflection: Some(crate::light::Reflection {
-                                environment,
-                                intensity: (m.reflection_intensity / 100.0).clamp(0.0, 1.0),
-                                sharpness: (m.reflection_sharpness / 100.0).clamp(0.0, 1.0),
-                                rolloff: (m.reflection_rolloff / 100.0).clamp(0.0, 1.0),
-                                linear: self.linear,
-                            }),
-                            ..(*l).clone()
-                        })
-                    }
-                    None => l,
-                })
-            }
-            other => other,
-        };
         let (transform, projection, motion) = match placement {
             Placement::Affine(t) => (t, None, None),
             Placement::General {
@@ -2392,10 +2439,11 @@ impl Builder<'_, '_> {
             layer: layer.path.clone(),
             input,
             transform,
-            opacity: layer.opacity.clamp(0.0, 1.0) * transparency_keep(comp, layer, &content_rect),
+            opacity: layer.opacity.clamp(0.0, 1.0),
             blend: layer.blend_mode,
             dissolve_seed: layer.blend_mode.dissolve_seed(layer.path.as_str(), comp),
             quality: layer.quality,
+            bicubic: layer.bicubic,
             preserve_transparency: layer.preserve_transparency,
             matte,
             mask: op_mask,
@@ -2578,6 +2626,7 @@ impl Builder<'_, '_> {
                 blend: BlendMode::AlphaAdd,
                 dissolve_seed: 0,
                 quality: bae_anim::LayerQuality::Best,
+                bicubic: false,
                 preserve_transparency: false,
                 matte: None,
                 mask: None,
@@ -2638,6 +2687,7 @@ impl Builder<'_, '_> {
             blend: BlendMode::Normal,
             dissolve_seed: 0,
             quality: bae_anim::LayerQuality::Best,
+            bicubic: false,
             preserve_transparency: false,
             matte: None,
             mask: Some(mask),
@@ -2908,6 +2958,7 @@ impl Builder<'_, '_> {
             blend: BlendMode::Normal,
             dissolve_seed: 0,
             quality: bae_anim::LayerQuality::Best,
+            bicubic: false,
             preserve_transparency: false,
             matte: None,
             mask: None,
@@ -3353,7 +3404,7 @@ impl Builder<'_, '_> {
                         .is_some_and(|fx| fx.renders_pixels())
             });
         Ok(match &layer.content {
-            LayerContent::None | LayerContent::Model(_) => None,
+            LayerContent::None | LayerContent::Model(_) | LayerContent::Mesh(_) => None,
             LayerContent::Solid {
                 color,
                 width,

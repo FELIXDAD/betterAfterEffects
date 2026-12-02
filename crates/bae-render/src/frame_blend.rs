@@ -71,6 +71,12 @@ impl LayerSource for MotionFrame {
         self.key
     }
 
+    fn prefetch(&self, request: &SourceRequest) {
+        let at = |time| SourceRequest { time, ..*request };
+        self.source.prefetch(&at(self.first));
+        self.source.prefetch(&at(self.next.time));
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,

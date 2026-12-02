@@ -2,7 +2,10 @@ use crate::catalog::DefBuilder;
 use bae_model::ParamKind;
 
 pub(super) fn definition() -> DefBuilder {
-    let mut b = DefBuilder::new(bae_vision::ROTO, "Roto Brush & Refine Edge", "Matte");
+    // AE 26 names the effect its tool applies "Object Matte" (BEE
+    // ObjectMatteEffectName; zh 对象遮罩) and lists ADBE Samurai only under
+    // _Obsolete, out of the Effects menu.
+    let mut b = DefBuilder::new(bae_vision::ROTO, "Object Matte", "Obsolete");
     b = b
         .popup(1, "Version", "版本", 3, &["1.0 (Classic)", "2.0", "3.0"])
         .ae_match_name("/propagation_method")
@@ -82,16 +85,10 @@ pub(super) fn definition() -> DefBuilder {
         .ae_match_name("/invertforegroundbackground")
         .static_param();
     b = b
-        .checkbox(13, "Fine-tune Roto Brush Matte", "微调 Roto 笔刷遮罩", true)
+        .checkbox(13, "Fine-tune Object Matte", "微调对象遮罩", true)
         .ae_match_name("/rmrefinematteenable")
         .static_param();
-    b.push(
-        14,
-        "Roto Brush Matte",
-        "Roto 笔刷遮罩",
-        ParamKind::GroupStart,
-        None,
-    );
+    b.push(14, "Object Matte", "对象遮罩", ParamKind::GroupStart, None);
     b = b.ae_match_name("/refine_rb_groupstart");
     b = b
         .slider(

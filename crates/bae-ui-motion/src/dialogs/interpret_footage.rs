@@ -22,7 +22,7 @@ const ALPHA: [(&str, &str); 3] = [
 /// The open Interpret Footage dialog.
 #[derive(Clone, Debug)]
 pub struct InterpretFootage {
-    items: Vec<PrimPath>,
+    pub(crate) items: Vec<PrimPath>,
     name: String,
     tab: usize,
     alpha: String,
@@ -163,7 +163,7 @@ impl InterpretFootage {
         ui.indent(id.with("alpha"), |ui| {
             for (value, label) in ALPHA {
                 ui.horizontal(|ui| {
-                    if ui.radio(self.alpha == value, tr(label)).clicked() {
+                    if bae_ui::widgets::radio(ui, self.alpha == value, tr(label)).clicked() {
                         self.alpha = value.to_owned();
                     }
                     if value == "premultiplied" {
@@ -188,13 +188,11 @@ impl InterpretFootage {
         ui.indent(id.with("rate"), |ui| {
             let file = tr("Use frame rate from file:").to_owned()
                 + &format!(" ({:.3} fps)", self.file_fps);
-            if ui.radio(!self.assume, file).clicked() {
+            if bae_ui::widgets::radio(ui, !self.assume, &file).clicked() {
                 self.assume = false;
             }
             ui.horizontal(|ui| {
-                if ui
-                    .radio(self.assume, tr("Assume this frame rate:"))
-                    .clicked()
+                if bae_ui::widgets::radio(ui, self.assume, tr("Assume this frame rate:")).clicked()
                 {
                     self.assume = true;
                 }
@@ -206,8 +204,8 @@ impl InterpretFootage {
         ui.add_enabled_ui(false, |ui| {
             group(ui, "Start Timecode");
             ui.indent(id.with("tc"), |ui| {
-                let _ = ui.radio(true, tr("Use Source Timecode from File:"));
-                let _ = ui.radio(false, tr("Override Start Timecode:"));
+                let _ = bae_ui::widgets::radio(ui, true, tr("Use Source Timecode from File:"));
+                let _ = bae_ui::widgets::radio(ui, false, tr("Override Start Timecode:"));
             });
             group(ui, "Fields and Pulldown");
             ui.indent(id.with("fields"), |ui| {

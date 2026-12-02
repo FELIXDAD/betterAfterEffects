@@ -115,7 +115,7 @@ const AE_TOOLS: [(Icon, &str); 18] = [
     (Icon::Brush, "Brush Tool"),
     (Icon::CloneStamp, "Clone Stamp Tool"),
     (Icon::Eraser, "Eraser Tool"),
-    (Icon::RotoBrush, "Roto Brush Tool"),
+    (Icon::RotoBrush, "Object Matte Tool"),
     (Icon::Puppet, "Puppet Position Pin Tool"),
 ];
 
@@ -723,7 +723,7 @@ impl Workbench {
         let modal = self.modal_open(cx.resources) || crate::color_picker::open_last_pass(ui.ctx());
         crate::panel::set_modal_open(ui.ctx(), modal);
         if !modal {
-            self.collect_shortcuts(ui.ctx());
+            self.collect_shortcuts(ui.ctx(), cx.resources);
         }
 
         let full = ui.max_rect();
@@ -820,7 +820,7 @@ impl Workbench {
         cx: &WorkbenchContext<'_>,
         panel: PanelId,
     ) -> Vec<Invocation> {
-        self.collect_shortcuts(ui.ctx());
+        self.collect_shortcuts(ui.ctx(), cx.resources);
         let kinds = self.kinds.snapshot();
         let mut host = Host {
             dismissed_coachmarks: None,
@@ -942,7 +942,7 @@ impl Workbench {
     /// Turn key presses (and copy/cut/paste) into invocations through the keymap,
     /// consuming the events they trigger. Keys the focused widget uses stay with
     /// it ([`KeyFocus`]); with nothing focused every bound key is a shortcut.
-    fn collect_shortcuts(&mut self, ctx: &Context) {
+    fn collect_shortcuts(&mut self, ctx: &Context, resources: &Resources) {
         let focus = KeyFocus::of(ctx);
         let typing = focus == KeyFocus::Text;
         // An open menu or popup closes on Esc before Esc is a shortcut; so
@@ -950,8 +950,35 @@ impl Workbench {
         // frame began).
         let popup = egui::Popup::is_any_open(ctx);
         let esc_focus = self.focus_before;
-        let focused = self.dock.focused_panel().map(|p| p.kind().to_owned());
+        // A panel can be in a narrower scope than its kind (a viewer editing
+        // text): its own bindings win even over keys the text field keeps.
+        let own_scope = self
+            .dock
+            .focused_panel()
+            .and_then(|p| self.panels.get(p))
+            .and_then(|panel| panel.key_scope());
+        let focused = own_scope
+            .map(str::to_owned)
+            .or_else(|| self.dock.focused_panel().map(|p| p.kind().to_owned()));
+        let own =
+            |b: &crate::keymap::Binding| own_scope.is_some() && b.when.as_deref() == own_scope;
+        let tool_scopes = self
+            .dock
+            .focused_panel()
+            .and_then(|p| self.panels.get(p))
+            .map_or(&[][..], |panel| panel.tool_scopes(resources));
         let keymap = &self.keymap;
+        // A tool's scope first (its own bindings only), then the panel's.
+        let lookup = |key: Key, physical: Option<Key>, mods: egui::Modifiers| {
+            tool_scopes
+                .iter()
+                .find_map(|scope| {
+                    keymap
+                        .match_event(key, physical, mods, Some(scope))
+                        .filter(|b| b.when.as_deref() == Some(*scope))
+                })
+                .or_else(|| keymap.match_event(key, physical, mods, focused.as_deref()))
+        };
         let mut hits = Vec::new();
         let held = ctx.input_mut(|input| {
             // egui-winit turns every Cmd/Ctrl+C / X / V into Copy / Cut / Paste,
@@ -967,19 +994,19 @@ impl Workbench {
                     true
                 }
                 Event::Copy | Event::Cut | Event::Paste(_)
-                    if mods.command && (mods.shift || mods.alt) && !typing =>
+                    if mods.command && (mods.shift || mods.alt) =>
                 {
                     let key = match event {
                         Event::Copy => Key::C,
                         Event::Cut => Key::X,
                         _ => Key::V,
                     };
-                    match keymap.match_event(key, Some(key), mods, focused.as_deref()) {
-                        Some(binding) => {
+                    match lookup(key, Some(key), mods) {
+                        Some(binding) if !typing || own(binding) => {
                             hits.push(binding.invocation());
                             false
                         }
-                        None => true,
+                        _ => true,
                     }
                 }
                 Event::Key {
@@ -989,13 +1016,11 @@ impl Workbench {
                     modifiers,
                     ..
                 } => {
-                    let Some(binding) =
-                        keymap.match_event(*key, *physical_key, *modifiers, focused.as_deref())
-                    else {
+                    let Some(binding) = lookup(*key, *physical_key, *modifiers) else {
                         return true;
                     };
                     let esc = *key == Key::Escape && modifiers.is_none();
-                    if focus.reserves(&binding.chord)
+                    if (focus.reserves(&binding.chord) && !own(binding))
                         || (esc && (popup || esc_focus.reserves(&binding.chord)))
                     {
                         return true;
@@ -1201,6 +1226,27 @@ impl Workbench {
                 self.dock.toggle_maximize(None);
                 true
             }
+            ids::NEXT_TAB | ids::PREVIOUS_TAB => {
+                self.dock
+                    .cycle_tab(if inv.id == ids::NEXT_TAB { 1 } else { -1 });
+                true
+            }
+            ids::CLOSE_SAME_KIND => {
+                if let Some(focused) = self.dock.focused_panel().cloned() {
+                    let same: Vec<PanelId> = self
+                        .dock
+                        .frame_ids()
+                        .into_iter()
+                        .filter_map(|f| self.dock.frame(f))
+                        .flat_map(|f| f.tabs.clone())
+                        .filter(|p| p.kind() == focused.kind())
+                        .collect();
+                    for p in same {
+                        self.close_panel(&p, cx);
+                    }
+                }
+                true
+            }
             ids::EDIT_WORKSPACES => {
                 self.dialogs.edit_open = true;
                 true
@@ -1360,18 +1406,19 @@ impl KeyFocus {
     }
 }
 
-/// Keys egui widgets use while focused: Space / Enter press buttons and toggle
-/// checkboxes, Tab / Shift+Tab move focus, arrows change sliders and drag
-/// values, Esc leaves.
+/// Keys egui widgets use while focused: Space / Enter (either Enter key) press
+/// buttons and toggle checkboxes, Tab / Shift+Tab move focus, arrows change
+/// sliders and drag values, Esc leaves.
 fn reserved_by_focused_widget(chord: &Chord) -> bool {
     use Key::*;
     !chord.command
         && !chord.alt
         && !chord.mac_ctrl
-        && matches!(
-            chord.key,
-            Space | Enter | Tab | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
-        )
+        && (chord.key == crate::keymap::PAD_ENTER
+            || matches!(
+                chord.key,
+                Space | Enter | Tab | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
+            ))
 }
 
 fn reserved_while_typing(chord: &Chord) -> bool {
@@ -1394,7 +1441,7 @@ fn reserved_while_typing(chord: &Chord) -> bool {
             | Escape
     );
     let text_command = chord.command && !chord.alt && matches!(chord.key, Z | Y | A | C | V | X);
-    editing || text_command
+    editing || chord.key == crate::keymap::PAD_ENTER || text_command
 }
 
 /// Adapts registered panels to the dock.

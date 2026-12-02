@@ -858,3 +858,35 @@ fn delete_removes_the_effect_selected_in_effect_controls() {
         [effects[1].clone()]
     );
 }
+
+/// Animation ▸ Browse Presets… (AE opens Bridge on the presets): the Effects
+/// & Presets panel comes up with * Animation Presets open and unfiltered.
+#[test]
+fn browse_presets_opens_the_animation_presets() {
+    let fx = Fx::new();
+    let mut panel = browser::EffectsPanel::default();
+    let user_presets = |fx: &Fx, panel: &mut browser::EffectsPanel| {
+        drawn_texts(fx, panel)
+            .iter()
+            .any(|t| t == bae_ui::tr("User Presets"))
+    };
+    assert!(!user_presets(&fx, &mut panel), "closed at first");
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("timeline");
+    let mut cx = PanelContext::new(
+        &id,
+        "Timeline",
+        &fx.stage,
+        &fx.author,
+        &fx.resources,
+        &mut requests,
+    );
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    assert!(crate::actions::handle(
+        &Invocation::new(crate::actions::ids::BROWSE_PRESETS),
+        &mut cx,
+        &session,
+    ));
+    assert_eq!(requests.open, vec![PanelId::new("effects")]);
+    assert!(user_presets(&fx, &mut panel));
+}

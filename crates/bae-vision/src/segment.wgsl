@@ -5,6 +5,9 @@ struct Control {
     current: FxImage, base: FxImage, flow: FxImage,
     roi: vec4i, flags: vec4u, tuning: vec4f,
     edge: vec4f, soften: vec4f, cleaning: vec4f, padding: vec4f,
+    // Layer panel view: (mode 1 boundary / 2 overlay, X-ray, 0, 0) and the
+    // boundary / overlay colour with the overlay's opacity.
+    view: vec4f, view_color: vec4f,
     segments: array<Segment, 32>
 }
 @group(0) @binding(0) var<uniform> u: Control;
@@ -120,5 +123,25 @@ fn resolve(@builtin(global_invocation_id) id:vec3u) {
     }
     if u.cleaning.w>0.0 && u.cleaning.x>0.0 {textureStore(output,id.xy,vec4f(vec3f(cleaned),1.0));return;}
     if u.flags.w!=0u {a=1.0-a;}
+    let mode=u32(u.view.x+0.5);
+    if mode!=0u || u.view.y!=0.0 {
+        // The whole layer stays visible; the matte is drawn over it.
+        var rgb=src.rgb;
+        if mode==2u { rgb=mix(rgb,u.view_color.rgb,u.view_color.a*(1.0-a)); }
+        if mode==1u {
+            // The outline: neighbours on both sides of the matte's half level.
+            var lo=a; var hi=a;
+            for(var k=0;k<4;k++){
+                let d=select(vec2f(0.0,1.5),vec2f(1.5,0.0),k<2)*select(-1.0,1.0,k%2==0);
+                var v=smoothstep(-u.tuning.z,u.tuning.z,matte_at(p+d).x+u.tuning.w);
+                if u.flags.w!=0u {v=1.0-v;}
+                lo=min(lo,v); hi=max(hi,v);
+            }
+            if lo<0.5 && hi>=0.5 { rgb=u.view_color.rgb; }
+        }
+        if u.view.y!=0.0 && region>0.0 { rgb=mix(rgb,vec3f(a),region); }
+        textureStore(output,id.xy,vec4f(rgb*src.a,src.a));
+        return;
+    }
     textureStore(output,id.xy,vec4f(color*src.a*a,src.a*a));
 }

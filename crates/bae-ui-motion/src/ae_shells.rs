@@ -74,16 +74,6 @@ const SHELLS: &[(&str, &str, &[Row])] = &[
         ],
     ),
     (
-        "essential_graphics",
-        "Essential Graphics",
-        &[
-            Pair("Primary:", Dropdown("Select a Composition")),
-            Line(&[Button("Solo Supported Properties")]),
-            Area("Drag properties from the Timeline panel here."),
-            Line(&[Button("Export Motion Graphics Template...")]),
-        ],
-    ),
-    (
         "media_browser",
         "Media Browser",
         &[Search("Search"), Area("")],
@@ -457,6 +447,7 @@ mod tests {
                     | "vr_comp_editor"
                     | "paragraph"
                     | "properties"
+                    | "essential_graphics"
                     | "effects"
                     | "preview"
                     | "tools"

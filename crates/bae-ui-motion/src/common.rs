@@ -162,7 +162,24 @@ pub(crate) fn int_choices(attr: &str) -> Option<&'static [(i64, &'static str)]> 
     }
 }
 
+/// The registered name of OpenType variation axis `tag` (Weight for
+/// `wght`); other axes go by their tag.
+pub(crate) fn font_axis_name(tag: &str) -> &str {
+    match tag {
+        "wght" => "Weight",
+        "wdth" => "Width",
+        "slnt" => "Slant",
+        "ital" => "Italic",
+        "opsz" => "Optical Size",
+        _ => tag,
+    }
+}
+
 pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool) -> String {
+    // A variable font axis: AE's "Font Axis @0" with the axis's name.
+    if let Some(tag) = attr.strip_prefix(bae_model::schema::TEXT_AXIS_PREFIX) {
+        return bae_ui::tr("Font Axis @0").replace("@0", bae_ui::tr(font_axis_name(tag)));
+    }
     let fixed = match attr {
         "audio:levels" => "Audio Levels",
         "time_remap" => "Time Remap",
@@ -194,7 +211,10 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "animator:scale" => "Scale",
         "animator:skew" => "Skew",
         "animator:skew_axis" => "Skew Axis",
+        "animator:rotation" if three_d => "Z Rotation",
         "animator:rotation" => "Rotation",
+        "animator:rotation_x" => "X Rotation",
+        "animator:rotation_y" => "Y Rotation",
         "animator:opacity" => "Opacity",
         "animator:fill_color" => "Fill Color",
         "animator:fill_hue" => "Fill Hue",
@@ -208,7 +228,11 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "animator:stroke_opacity" => "Stroke Opacity",
         "animator:stroke_width" => "Stroke Width",
         "animator:tracking" => "Tracking Amount",
+        "animator:line_anchor" => "Line Anchor",
         "animator:line_spacing" => "Line Spacing",
+        "animator:character_range" => "Character Range",
+        "animator:character_value" => "Character Value",
+        "animator:character_offset" => "Character Offset",
         "animator:blur" => "Blur",
         // AE's Chinese UI says 起始 here but 开始 for Trim Paths.
         "start" if prim_type == Some(&PrimType::TEXT_SELECTOR) => {
@@ -266,6 +290,40 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "camera:highlight_gain" => "Highlight Gain",
         "camera:highlight_threshold" => "Highlight Threshold",
         "camera:highlight_saturation" => "Highlight Saturation",
+        // AE 26 parametric meshes' Mesh Options.
+        "mesh:width" => "Width",
+        "mesh:height" => "Height",
+        "mesh:depth" => "Depth",
+        "mesh:length" => "Length",
+        "mesh:radius" => "Radius",
+        "mesh:sides" => "Sides",
+        "mesh:ring_radius" => "Ring Radius",
+        "mesh:pipe_radius" => "Pipe Radius",
+        "mesh:ring_sides" => "Ring Sides",
+        "mesh:pipe_sides" => "Pipe Sides",
+        "mesh:top_radius" => "Top Radius",
+        "mesh:bottom_radius" => "Bottom Radius",
+        "mesh:slice_start" => "Slice Start",
+        "mesh:slice_end" => "Slice End",
+        "mesh:invert_slice" => "Invert Slice",
+        "mesh:smoothing_angle" => "Smoothing Angle",
+        "mesh:corner_radius" => "Corner Radius",
+        "mesh:corner_sides" => "Corner Sides",
+        "mesh:top_cap" => "Top Cap",
+        "mesh:bottom_cap" => "Bottom Cap",
+        "mesh:slice_caps" => "Slice Caps",
+        "mesh:caps" => "Caps",
+        "mesh:bevel_radius" => "Radius",
+        "mesh:bevel_sides" => "Sides",
+        "mesh:bevel_top_radius" => "Top Radius",
+        "mesh:bevel_top_sides" => "Top Sides",
+        "mesh:bevel_bottom_radius" => "Bottom Radius",
+        "mesh:bevel_bottom_sides" => "Bottom Sides",
+        "mesh:base_color" => "Base Color",
+        "mesh:roughness" => "Roughness",
+        "mesh:metallic" => "Metallic",
+        "mesh:emission_color" => "Emission Color",
+        "mesh:emission_intensity" => "Emission Intensity",
         "light:intensity" => "Intensity",
         "light:color" => "Color",
         "light:cone_angle" => "Cone Angle",
@@ -998,6 +1056,29 @@ pub(crate) fn current_value(
     eval.evaluate_attribute(stage, path, attr, t)
         .ok()
         .or_else(|| query::static_value(&stage.prim(path)?, attr))
+        .or_else(|| essential_value(eval, stage, path, attr, t))
+}
+
+/// A pre-comp layer's Essential Property without a value of its own: the
+/// published property's value at the matching time in the pre-comp.
+fn essential_value(
+    eval: &mut Evaluator,
+    stage: &Stage,
+    layer: &PrimPath,
+    attr: &str,
+    t: Time,
+) -> Option<Value> {
+    use bae_model::essential;
+    if !attr.starts_with(essential::OVERRIDE_PREFIX) {
+        return None;
+    }
+    let comp = essential::layer_comp(stage, layer)?;
+    let p = essential::properties(stage, &comp)
+        .into_iter()
+        .find(|p| p.override_attr() == attr)?;
+    // The layer's time is the pre-comp's time.
+    let inner = query::to_key_time(stage, layer, t);
+    current_value(eval, stage, &p.target, &p.attr, inner)
 }
 
 /// Localized AE-style default name for a new item: `"<base> N"`, one more than

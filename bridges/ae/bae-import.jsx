@@ -185,6 +185,12 @@
             this.trace("layers of " + comps[c].name);
             this.compLayers(comps[c], "/comps/" + comps[c].name);
         }
+        // Essential Graphics once every comp has its layers and effects.
+        this.essential = {};
+        for (c = 0; c < comps.length; c++) {
+            this.essentialGraphics(comps[c], "/comps/" + comps[c].name);
+        }
+        this.essentialProperties();
         this.unusedSolids(root.assets);
         this.placeInFolders(root);
         return {warnings: this.warnings, stats: this.stats};
@@ -823,6 +829,136 @@
         }
     };
 
+    // ------------------------------------------------------------------ essential graphics
+
+    /** The layer entry, AE address and effect matchName of the prim at `target`. */
+    Importer.prototype.essentialTarget = function (target) {
+        if (this.layers[target]) {
+            return {entry: this.layers[target], address: [], effect: null};
+        }
+        for (var lpath in this.layers) {
+            if (!hasOwn(this.layers, lpath) || target.indexOf(lpath + "/") !== 0) {
+                continue;
+            }
+            var entry = this.layers[lpath];
+            var steps = target.substr(lpath.length + 1).split("/");
+            var prim = entry.prim;
+            for (var i = 0; i < steps.length && prim; i++) {
+                prim = kid(prim, steps[i]);
+            }
+            if (!prim || !prim.__address) {
+                return null;
+            }
+            var effect = prim.prim_type === "Effect" ? setting(prim, "match_name") : null;
+            return {entry: entry, address: prim.__address, effect: effect};
+        }
+        return null;
+    };
+
+    /**
+     * A comp's Essential Graphics list: its template name and published properties (AE lists the
+     * last one added first, so they are added from the end). AE scripts cannot add groups or comments.
+     */
+    Importer.prototype.essentialGraphics = function (prim, path) {
+        var list = kid(prim, "essential");
+        var comp = this.items[path];
+        if (!list || !comp) {
+            return;
+        }
+        var props = [];
+        var walk = function (group, self) {
+            var entries = kids(group);
+            for (var i = 0; i < entries.length; i++) {
+                if (entries[i].prim_type === "EssentialProperty") {
+                    props.push(entries[i]);
+                } else {
+                    if (entries[i].prim_type === "EssentialGroup") {
+                        walk(entries[i], self);
+                    }
+                    if (!hasOwn(self.once, "essential_formatting")) {
+                        self.once.essential_formatting = true;
+                        self.warn("essential_formatting", path,
+                            "AE scripts cannot add Essential Graphics groups or comments; add them in AE");
+                    }
+                }
+            }
+        };
+        walk(list, this);
+        var name = setting(prim, "essential_name");
+        if (name) {
+            try {
+                comp.motionGraphicsTemplateName = name;
+            } catch (e) {
+                this.warn("setting_failed", path, "Essential Graphics name: " + errText(e));
+            }
+        }
+        var added = [];
+        for (var k = props.length - 1; k >= 0; k--) {
+            var e = props[k];
+            var epath = path + "/essential/" + e.name;
+            var found = this.essentialTarget(setting(e, "target") || "");
+            var attr = setting(e, "target_attr") || "";
+            var prop = null;
+            if (found) {
+                var segments = found.effect && attr.substr(0, 6) === "param:"
+                    ? [{name: found.effect + "-" + attr.substr(6), occurrence: 1}]
+                    : (isPropertyPath(attr) ? decodePath(attr) : null);
+                try {
+                    prop = segments ? this.findProperty(found.entry, found.address, segments) : null;
+                } catch (e1) {
+                    prop = null;
+                }
+            }
+            if (!prop) {
+                this.warn("property_not_found", epath, attr);
+                continue;
+            }
+            try {
+                prop.addToMotionGraphicsTemplateAs(comp, setting(e, "name") || e.name);
+                added.unshift(e.name);
+            } catch (e2) {
+                this.warn("property_failed", epath, "Essential Graphics: " + errText(e2));
+            }
+        }
+        this.essential[path] = added;
+    };
+
+    /** The pre-comp layers' values for their comps' published properties. */
+    Importer.prototype.essentialProperties = function () {
+        for (var lpath in this.layers) {
+            if (!hasOwn(this.layers, lpath)) {
+                continue;
+            }
+            var entry = this.layers[lpath];
+            var list = this.essential[setting(entry.prim, "source") || ""];
+            var a = attrs(entry.prim);
+            if (!list) {
+                continue;
+            }
+            for (var name in a) {
+                if (!hasOwn(a, name) || name.indexOf("essential:") !== 0) {
+                    continue;
+                }
+                var index = -1;
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i] === name.substr(10)) {
+                        index = i;
+                    }
+                }
+                try {
+                    var prop = index >= 0 ? entry.layer.essentialProperty.property(index + 1) : null;
+                    if (!prop) {
+                        this.warn("property_not_found", lpath, name);
+                        continue;
+                    }
+                    this.applyAttr(prop, a[name], entry);
+                } catch (e) {
+                    this.warn("property_failed", lpath, name + ": " + errText(e));
+                }
+            }
+        }
+    };
+
     // ------------------------------------------------------------------ properties
 
     /** Walk `address` (matchNames and 1-based indices) down from the layer. */
@@ -913,6 +1049,11 @@
                 continue;
             }
             var last = segments[segments.length - 1].name;
+            // AE scripts cannot set gradient colors: the gradient keeps AE's default.
+            if (last === "ADBE Vector Grad Colors") {
+                this.warn("gradient_colors", path, "AE scripts cannot set gradient colors; set them in AE");
+                continue;
+            }
             // Position or its separated dimensions, as the layer has them.
             if (address.length === 0 && (SEPARATED[last] ? !separated : (last === "ADBE Position" && separated))) {
                 continue;
@@ -1065,7 +1206,6 @@
         ["font_size", "fontSize"], ["stroke_width", "strokeWidth"], ["stroke_over_fill", "strokeOverFill"],
         ["tracking", "tracking"], ["baseline_shift", "baselineShift"], ["faux_bold", "fauxBold"],
         ["faux_italic", "fauxItalic"], ["all_caps", "allCaps"], ["small_caps", "smallCaps"],
-        ["horizontal_scale", "horizontalScale"], ["vertical_scale", "verticalScale"],
         ["superscript", "superscript"], ["subscript", "subscript"], ["tsume", "tsume"],
         // Paragraph (AE 24.3+).
         ["first_line_indent", "firstLineIndent"], ["left_indent", "startIndent"], ["right_indent", "endIndent"],
@@ -1143,6 +1283,17 @@
                 try {
                     td[TEXT_FIELDS[i][1]] = o[key];
                 } catch (e2) {
+                    // Older AE: the field is read-only.
+                }
+            }
+        }
+        // bae-model's percent; AE takes fractions.
+        var scales = [["horizontal_scale", "horizontalScale"], ["vertical_scale", "verticalScale"]];
+        for (var si = 0; si < scales.length; si++) {
+            if (o[scales[si][0]] !== undefined) {
+                try {
+                    td[scales[si][1]] = o[scales[si][0]] / 100;
+                } catch (e5) {
                     // Older AE: the field is read-only.
                 }
             }

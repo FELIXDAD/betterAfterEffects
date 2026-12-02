@@ -130,6 +130,41 @@ fn tracking_widens_lines_but_not_their_trailing_edge() {
     assert!((delta - 15.0).abs() < 0.01, "3 gaps × 5 px, got {delta}");
 }
 
+/// Character panel Horizontal / Vertical Scale: 200 % horizontal doubles the
+/// advances and the ink's width, not its height; 50 % vertical halves the
+/// ink's height and leaves the advances and the baseline alone.
+#[test]
+fn horizontal_and_vertical_scale_stretch_the_glyphs() {
+    let mut fonts = FontSystem::new();
+    let Some(font) = latin(&mut fonts) else {
+        return;
+    };
+    let plain = layout_text(&mut fonts, &doc("HH", &font));
+    let mut d = doc("HH", &font);
+    d.style.horizontal_scale = 200.0;
+    let wide = layout_text(&mut fonts, &d);
+    let mut d = doc("HH", &font);
+    d.style.vertical_scale = 50.0;
+    let short = layout_text(&mut fonts, &d);
+    let ink = |l: &bae_text::TextLayout| l.bounds(false).unwrap();
+    let close = |a: f64, b: f64| (a - b).abs() < 0.5;
+    assert!(close(wide.chars[0].advance, 2.0 * plain.chars[0].advance));
+    assert!(
+        close(ink(&wide).width(), 2.0 * ink(&plain).width()),
+        "{:?} {:?}",
+        ink(&wide),
+        ink(&plain)
+    );
+    assert!(close(ink(&wide).height(), ink(&plain).height()));
+    assert!(close(short.chars[0].advance, plain.chars[0].advance));
+    assert!(close(ink(&short).height(), ink(&plain).height() / 2.0));
+    assert!(
+        close(ink(&short).y1, ink(&plain).y1),
+        "sits on the baseline"
+    );
+    assert_eq!(short.lines[0].baseline, plain.lines[0].baseline);
+}
+
 #[test]
 fn chinese_falls_back_to_a_system_cjk_font() {
     let mut fonts = FontSystem::new();

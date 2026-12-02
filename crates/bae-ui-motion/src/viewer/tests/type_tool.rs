@@ -68,6 +68,19 @@ fn type_tool_click_and_type_makes_point_text() {
     let r = h.frame(vec![enter(true)], Modifiers::COMMAND);
     h.frame(vec![enter(false)], Modifiers::COMMAND);
     assert_eq!(one(&r, "text.create")["text"], "AB");
+    // So does the numpad Enter alone (AE: TextCommit = Enter / Cmd+Return).
+    h.click(150.0, 250.0, Modifiers::NONE);
+    h.type_text(vec![Event::Text("C".into())]);
+    let pad = |pressed| Event::Key {
+        key: Key::Enter,
+        physical_key: Some(bae_ui::keymap::PAD_ENTER),
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    let r = h.frame(vec![pad(true)], Modifiers::NONE);
+    h.frame(vec![pad(false)], Modifiers::NONE);
+    assert_eq!(one(&r, "text.create")["text"], "C");
 }
 
 #[test]
@@ -297,4 +310,75 @@ fn the_text_menu_sets_the_writing_direction() {
             .all(|(id, _)| !id.contains("convert_to_vertical")),
         "not in the Layer menu"
     );
+}
+
+/// AE's text shortcuts while editing (TextLayerUI): the viewer's shortcut
+/// scope is text editing, and All Caps, font size and alignment change the
+/// selected characters (alignment: their paragraph) in one step each.
+#[test]
+fn text_shortcuts_format_the_selection_while_editing() {
+    let mut h = H::new();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp":h.comp,"text":"Hello","position":[100.0,200.0]}),
+        )["path"],
+    );
+    assert_eq!(bae_ui::Panel::key_scope(&h.viewer), None);
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.drag((101., 180.), (150., 180.), Modifiers::NONE);
+    let selected = h.session().lock().text_range(Some(&layer)).unwrap();
+    assert_eq!(bae_ui::Panel::key_scope(&h.viewer), Some("text_editing"));
+    let run = |h: &mut H, id: &str| {
+        let mut requests = PanelRequests::default();
+        let pid = PanelId::new("composition");
+        let mut cx = PanelContext::new(
+            &pid,
+            "Composition",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        cx.focused = true;
+        assert!(h.viewer.on_action(&Invocation::new(id), &mut cx), "{id}");
+        requests
+    };
+    let r = run(&mut h, "motion.tool.text_all_caps");
+    let p = one(&r, "text.set_style");
+    assert_eq!(p["style"]["all_caps"], true);
+    assert_eq!(p["range"], json!(selected));
+    h.apply(&r);
+    assert!(h.doc(&layer).style_at(selected.start).all_caps);
+    assert!(
+        !h.doc(&layer).style_at(selected.end).all_caps,
+        "only the selection"
+    );
+    let r = run(&mut h, "motion.tool.text_increase_font_size_a_lot");
+    assert_eq!(one(&r, "text.set_style")["style"]["font_size"], 82.0);
+    let r = run(&mut h, "motion.tool.text_align_center");
+    assert_eq!(
+        one(&r, "text.set_style")["style"]["justification"],
+        "center"
+    );
+    // Shift+Ctrl+X / Shift+Ctrl+Alt+X: the scales back to 100 %.
+    h.run(
+        "text.set_style",
+        json!({"layers": [layer], "style": {"horizontal_scale": 150.0, "vertical_scale": 80.0},
+            "range": selected}),
+    );
+    for id in [
+        "motion.tool.text_reset_horizontal_scale",
+        "motion.tool.text_reset_vertical_scale",
+    ] {
+        let r = run(&mut h, id);
+        h.apply(&r);
+    }
+    let style = h.doc(&layer).style_at(selected.start).clone();
+    assert_eq!(
+        (style.horizontal_scale, style.vertical_scale),
+        (100.0, 100.0)
+    );
+    h.escape();
+    assert_eq!(bae_ui::Panel::key_scope(&h.viewer), None);
 }
