@@ -2,7 +2,10 @@
 //! and the files it uses in one `.baez` (or a `.bae` folder), with what AE's
 //! Collect Files does not offer — Consolidate and Trim (only the times the
 //! comps use of each movie and image sequence, plus handle frames:
-//! Premiere's *Consolidate and Transcode*; `bae_package` video trimming).
+//! Premiere's *Consolidate and Transcode*; `bae_package` video trimming) and
+//! Collect Fonts (the font files whose license allows it, into `fonts/`; the
+//! package's fonts are used when it is opened). Missing fonts are reported as
+//! AE does.
 //!
 //! A worker thread with a copy of the project counts what will be packaged
 //! as the options change, then packages it behind a progress window with
@@ -15,7 +18,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use bae_model::{PrimPath, Stage};
 use bae_motion::query;
 use bae_package::{
-    PackOptions, PackSource, PackageError, PackageReport, TrimMode, TrimOptions, WriteOptions,
+    FontPolicy, FontStatus, PackOptions, PackSource, PackageError, PackageReport, TrimMode,
+    TrimOptions, WarningCode, WriteOptions,
 };
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::files::{ProjectFile, SaveRequest, SharedFilePicker};
@@ -27,6 +31,8 @@ pub(crate) const ACTION: &str = "motion.file.package_project";
 const TITLE: &str = "Package Project";
 const FAILED: &str = "Package Project failed.";
 const DETERMINING: &str = "Determining what to package...";
+const FONTS_NOTE: &str =
+    "Font files whose license allows it; the operating system's fonts are not collected.";
 const REENCODE_NOTE: &str = "Re-encodes the picture at a high bit rate to keep exactly the used frames. Off: whole keyframe groups are copied without loss.";
 
 /// Which files go with the project (Collect Files' choices, without None).
@@ -83,6 +89,21 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Packaged with warnings:", "已打包，但有警告:"),
     (FAILED, "打包项目失败。"),
+    ("Collect Fonts", "收集字体"),
+    (
+        FONTS_NOTE,
+        "只收集许可允许嵌入的字体文件；操作系统自带的字体不收集。",
+    ),
+    // AE's missing-fonts alert.
+    ("Project has missing fonts.", "项目具有缺失字体。"),
+    (
+        "Fonts not packaged (their license does not allow it, or fonts of the system):",
+        "未打包的字体（许可不允许嵌入，或是系统字体）:",
+    ),
+    (
+        "Fonts recorded by name only; the receiver needs them installed:",
+        "只记录了字体名称，对方需要安装这些字体:",
+    ),
 ];
 
 /// What a scan found.
@@ -91,6 +112,7 @@ struct Summary {
     files: u64,
     bytes: u64,
     missing: usize,
+    missing_fonts: usize,
 }
 
 enum Request {
@@ -134,6 +156,8 @@ pub struct PackageProjectDialog {
     trim: bool,
     handles: f64,
     reencode: bool,
+    /// Collect Fonts.
+    fonts: bool,
     /// Index into [`FORMATS`]: 0 `.baez`, 1 `.bae` folder.
     format: usize,
     reveal: bool,
@@ -193,6 +217,7 @@ impl PackageProjectDialog {
             trim: true,
             handles: 30.0,
             reencode: false,
+            fonts: true,
             format: 0,
             reveal: true,
             location,
@@ -229,6 +254,11 @@ impl PackageProjectDialog {
                 },
                 ..TrimOptions::default()
             }),
+            fonts: if self.fonts {
+                FontPolicy::Embed
+            } else {
+                FontPolicy::Record
+            },
             ..PackOptions::default()
         })
     }
@@ -312,6 +342,8 @@ impl PackageProjectDialog {
                     });
                 });
             });
+            bae_ui::widgets::checkbox(ui, &mut self.fonts, tr("Collect Fonts"))
+                .on_hover_text(tr(FONTS_NOTE));
             ui.horizontal(|ui| {
                 ui.label(tr("Save As:"));
                 let labels: Vec<&str> = FORMATS.iter().map(|l| tr(l)).collect();
@@ -331,6 +363,9 @@ impl PackageProjectDialog {
                             tr("Warning: {n} item(s) are missing.")
                                 .replace("{n}", &s.missing.to_string()),
                         );
+                    }
+                    if s.missing_fonts > 0 {
+                        ui.label(tr("Project has missing fonts."));
                     }
                 }
                 Some(Err(e)) => {
@@ -556,11 +591,48 @@ fn summary(report: &PackageReport) -> Summary {
         files: report.stats.files,
         bytes: report.stats.asset_bytes,
         missing: report.stats.missing,
+        missing_fonts: report.missing_fonts().count(),
     }
 }
 
+/// The report's warnings; the fonts' in the UI's language, naming them.
 fn warnings(report: &PackageReport) -> Vec<String> {
-    report.warnings.iter().map(|w| w.message.clone()).collect()
+    let fonts = |keep: &dyn Fn(FontStatus) -> bool| -> String {
+        report
+            .fonts
+            .iter()
+            .filter(|f| keep(f.status))
+            .map(|f| f.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    report
+        .warnings
+        .iter()
+        .map(|w| match w.code {
+            WarningCode::MissingFonts => format!(
+                "{} {}",
+                tr("Project has missing fonts."),
+                fonts(&|s| s == FontStatus::Missing)
+            ),
+            WarningCode::FontsNotEmbedded => {
+                let recorded = fonts(&|s| s == FontStatus::Recorded);
+                let refused = fonts(&|s| matches!(s, FontStatus::NotEmbeddable | FontStatus::System));
+                if refused.is_empty() {
+                    format!(
+                        "{} {recorded}",
+                        tr("Fonts recorded by name only; the receiver needs them installed:")
+                    )
+                } else {
+                    format!(
+                        "{} {refused}",
+                        tr("Fonts not packaged (their license does not allow it, or fonts of the system):")
+                    )
+                }
+            }
+            _ => w.message.clone(),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -590,6 +662,10 @@ mod tests {
         d.sources = Sources::AllComps;
         d.trim = false;
         assert!(d.options().unwrap().trim.is_none());
+        // Collect Fonts, on by default.
+        assert_eq!(d.options().unwrap().fonts, FontPolicy::Embed);
+        d.fonts = false;
+        assert_eq!(d.options().unwrap().fonts, FontPolicy::Record);
     }
 
     /// Packages a project with a footage file into one `.baez` on the worker.

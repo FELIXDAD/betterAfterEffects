@@ -162,7 +162,8 @@ impl Default for OpenOptions {
 /// An asset file to embed in a `.baez`.
 #[derive(Clone, Debug)]
 pub struct BaezAsset {
-    /// Path inside the container, under `assets/` (e.g. `assets/footage/a.mov`).
+    /// Path inside the container, under `assets/` (e.g. `assets/footage/a.mov`)
+    /// or `fonts/`.
     pub name: String,
     pub source: PathBuf,
 }
@@ -443,6 +444,10 @@ fn read_entry<R: Read + Seek>(
     }
 }
 
+/// The folders of a `.baez` that hold copied files: footage (`assets/`) and
+/// fonts (`fonts/`, font packaging).
+const BAEZ_FILE_DIRS: [&str; 2] = ["assets/", "fonts/"];
+
 fn write_baez(
     path: &Path,
     manifest: &ProjectManifest,
@@ -466,7 +471,7 @@ fn write_baez(
             .map_err(io_err(&tmp))?;
     }
     for asset in assets {
-        if !asset.name.starts_with("assets/")
+        if !BAEZ_FILE_DIRS.iter().any(|d| asset.name.starts_with(d))
             || asset.name.split('/').any(|s| s == ".." || s.is_empty())
         {
             return Err(ProjectError::Zip(format!(

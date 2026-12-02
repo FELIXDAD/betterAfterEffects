@@ -381,6 +381,8 @@ impl Document {
     /// Replace the open project with a loaded one (unsaved changes are dropped:
     /// ask first).
     pub fn replace(&mut self, opened: OpenedProject) {
+        // A package's own fonts win over installed ones (workstream 21).
+        bae_text::add_project_fonts(opened.font_data());
         self.origin = None;
         self.project = opened.project;
         self.project.stage.set_undo_limit(self.undo_limit);

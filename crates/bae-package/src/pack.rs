@@ -34,9 +34,10 @@ use crate::collect::{AssetEntry, AssetKind, CollectOptions, Inventory, collect};
 use crate::commands::SetAssetFiles;
 use crate::container::ASSETS_DIR;
 use crate::error::{PackageError, io_err};
+use crate::fonts::{self, Embedding, FONTS_DIR, FontFinder, installed_font_finder};
 use crate::report::{
-    AssetReport, AssetStatus, FontReport, PackageReport, PackageStats, ReportKind, TrimReport,
-    Warning, WarningCode,
+    AssetReport, AssetStatus, FontReport, FontStatus, PackageReport, PackageStats, ReportKind,
+    TrimReport, Warning, WarningCode,
 };
 use crate::resolve::{AssetLocation, AssetLocator, FileSource, Relink, is_baez};
 use crate::sequence;
@@ -63,6 +64,9 @@ pub struct PackSource<'a> {
     /// Cuts movies when [`PackOptions::trim`] is set; `None`: the installed one
     /// ([`crate::install_clip_trimmer`]).
     pub trimmer: Option<&'a dyn ClipTrimmer>,
+    /// Finds installed fonts' files; `None`: the installed one
+    /// ([`crate::install_font_finder`]).
+    pub font_finder: Option<&'a dyn FontFinder>,
     /// Called as files are cut and copied.
     pub progress: Option<ProgressFn<'a>>,
     /// Set to stop: the output is removed and [`PackageError::Cancelled`]
@@ -86,6 +90,7 @@ impl<'a> PackSource<'a> {
             manifest: Some(&project.manifest),
             location: project.location(),
             trimmer: None,
+            font_finder: None,
             progress: None,
             cancel: None,
         }
@@ -97,6 +102,7 @@ impl<'a> PackSource<'a> {
             manifest: None,
             location,
             trimmer: None,
+            font_finder: None,
             progress: None,
             cancel: None,
         }
@@ -106,6 +112,13 @@ impl<'a> PackSource<'a> {
     #[must_use]
     pub fn with_trimmer(mut self, trimmer: &'a dyn ClipTrimmer) -> Self {
         self.trimmer = Some(trimmer);
+        self
+    }
+
+    /// Find fonts with `finder` instead of the installed one.
+    #[must_use]
+    pub fn with_font_finder(mut self, finder: &'a dyn FontFinder) -> Self {
+        self.font_finder = Some(finder);
         self
     }
 
@@ -161,8 +174,9 @@ pub enum FontPolicy {
     /// fallback font).
     #[default]
     Record,
-    /// Pack the font files too (mind the font licenses). Reserved: not available
-    /// yet, fonts are recorded.
+    /// Also pack the font files, into `fonts/`, when their license allows it
+    /// (`OS/2.fsType` installable or editable) and they are not the operating
+    /// system's (see [`crate::fonts`]).
     Embed,
 }
 
@@ -313,7 +327,17 @@ struct Plan {
     files: Vec<PlannedFile>,
     names: Names,
     movies: Vec<MovieTrim>,
+    /// One per `inventory.fonts`.
+    fonts: Vec<PlannedFont>,
     warnings: Vec<Warning>,
+}
+
+/// What happens to a font.
+#[derive(Clone, Debug)]
+struct PlannedFont {
+    status: FontStatus,
+    embedding: Option<Embedding>,
+    packaged_as: Option<String>,
 }
 
 impl Plan {
@@ -411,8 +435,10 @@ impl Plan {
             files,
             names,
             movies: Vec::new(),
+            fonts: Vec::new(),
             warnings: Vec::new(),
         };
+        plan.plan_fonts(source, options);
         plan.warn(options);
         if let Some(trim) = &options.trim {
             plan.plan_trims(source.stage, trim);
@@ -441,17 +467,36 @@ impl Plan {
                 format!("{missing} asset file(s) could not be found and are not in the package"),
             ));
         }
-        if !self.inventory.fonts.is_empty() {
-            let message = match options.fonts {
-                FontPolicy::Record => {
-                    "fonts are recorded by name only; the receiver needs them installed"
-                }
-                FontPolicy::Embed => {
-                    "embedding fonts is not available yet; fonts are recorded by name only"
-                }
-            };
+        let names = |keep: &dyn Fn(FontStatus) -> bool| -> Vec<&str> {
+            self.inventory
+                .fonts
+                .iter()
+                .zip(&self.fonts)
+                .filter(|(_, p)| keep(p.status))
+                .map(|(f, _)| f.name.as_str())
+                .collect()
+        };
+        let missing = names(&|s| s == FontStatus::Missing).join(", ");
+        let not_packed = names(&|s| s != FontStatus::Embedded && s != FontStatus::Missing);
+        let message = match options.fonts {
+            FontPolicy::Record if !self.inventory.fonts.is_empty() => Some(
+                "fonts are recorded by name only; the receiver needs them installed".to_owned(),
+            ),
+            FontPolicy::Embed if !not_packed.is_empty() => Some(format!(
+                "fonts not packed (their license does not allow it, system fonts, or not found by file): {}",
+                not_packed.join(", ")
+            )),
+            _ => None,
+        };
+        if let Some(message) = message {
             self.warnings
                 .push(Warning::new(WarningCode::FontsNotEmbedded, message));
+        }
+        if !missing.is_empty() {
+            self.warnings.push(Warning::new(
+                WarningCode::MissingFonts,
+                format!("fonts not installed here: {missing}"),
+            ));
         }
         if !self.inventory.external_projects.is_empty() {
             self.warnings.push(Warning::new(
@@ -462,6 +507,129 @@ impl Plan {
                 ),
             ));
         }
+    }
+
+    /// Find each used font's file (the source package's own fonts first, then
+    /// installed ones) and, with [`FontPolicy::Embed`], plan the ones the
+    /// license allows into `fonts/`.
+    fn plan_fonts(&mut self, source: &PackSource<'_>, options: &PackOptions) {
+        let installed = installed_font_finder();
+        let finder = source.font_finder.or(installed.as_deref());
+        let embed = options.fonts == FontPolicy::Embed && !options.project_only;
+        let packaged = self.package_fonts(source.location);
+        let wanted: Vec<String> = self
+            .inventory
+            .fonts
+            .iter()
+            .map(|f| f.name.clone())
+            .collect();
+        for name in wanted {
+            let mut planned = PlannedFont {
+                status: FontStatus::Recorded,
+                embedding: None,
+                packaged_as: None,
+            };
+            let found = packaged
+                .get(&name.to_lowercase())
+                .map(|(src, index)| (src.clone(), *index, false))
+                .or_else(|| {
+                    let file = finder?.find(&name)?;
+                    let system = fonts::is_system_font(&file.path);
+                    Some((FileSource::Disk(file.path), file.index, system))
+                });
+            match found {
+                None if finder.is_some() => planned.status = FontStatus::Missing,
+                None => {}
+                Some(_) if !embed => {}
+                Some((_, _, true)) => planned.status = FontStatus::System,
+                Some((src, index, false)) => {
+                    planned.embedding = self.font_embedding(&src, index);
+                    if planned.embedding.is_some_and(Embedding::allows_packing) {
+                        planned.packaged_as = Some(self.place_font(src));
+                        planned.status = FontStatus::Embedded;
+                    } else {
+                        planned.status = FontStatus::NotEmbeddable;
+                    }
+                }
+            }
+            self.fonts.push(planned);
+        }
+    }
+
+    /// The fonts packed with the project being packed (a `.baez`'s or a
+    /// collected folder's `fonts/`): lowercase PostScript name → file and face.
+    fn package_fonts(&self, location: Option<&Path>) -> HashMap<String, (FileSource, u32)> {
+        let mut out = HashMap::new();
+        let mut add = |names: Vec<String>, src: FileSource| {
+            for (i, name) in names.into_iter().enumerate() {
+                out.entry(name.to_lowercase())
+                    .or_insert_with(|| (src.clone(), i as u32));
+            }
+        };
+        if let Some(pkg) = self.locator.package() {
+            for e in pkg.entries().filter(|e| e.name.starts_with(FONTS_DIR)) {
+                if let Ok(mut r) = pkg.open_entry(&e.name) {
+                    add(
+                        fonts::postscript_names(&mut r),
+                        FileSource::Packaged(e.name.clone()),
+                    );
+                }
+            }
+        } else if let Some(dir) = location.filter(|l| l.is_dir()) {
+            for entry in fs::read_dir(dir.join(FONTS_DIR))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
+                let path = entry.path();
+                if let Ok(mut f) = fs::File::open(&path) {
+                    add(fonts::postscript_names(&mut f), FileSource::Disk(path));
+                }
+            }
+        }
+        out
+    }
+
+    fn font_embedding(&self, src: &FileSource, index: u32) -> Option<Embedding> {
+        match src {
+            FileSource::Disk(path) => fonts::embedding(&mut fs::File::open(path).ok()?, index),
+            FileSource::Packaged(entry) => {
+                let pkg = self.locator.package()?;
+                fonts::embedding(&mut pkg.open_entry(entry).ok()?, index)
+            }
+        }
+    }
+
+    /// The font file's name in the package (`fonts/…`); a file holding several
+    /// used faces goes in once.
+    fn place_font(&mut self, src: FileSource) -> String {
+        let key = format!("font:{}", source_key(&src));
+        if let Some(name) = self.names.placed.get(&key) {
+            return name.clone();
+        }
+        let file_name = sanitize(&src.file_name());
+        let (stem, ext) = match file_name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() => (s.to_owned(), format!(".{e}")),
+            _ => (file_name.clone(), String::new()),
+        };
+        let name = self.names.claim(&key, |n| {
+            if n == 1 {
+                format!("{FONTS_DIR}{stem}{ext}")
+            } else {
+                format!("{FONTS_DIR}{stem}_{n}{ext}")
+            }
+        });
+        self.names.placed.insert(key, name.clone());
+        let size = self.locator.size(&src);
+        self.files.push(PlannedFile {
+            name: name.clone(),
+            source: src,
+            size,
+            untrimmed: size,
+            skip: false,
+            in_place: false,
+        });
+        name
     }
 
     /// Decide what to trim: image sequences lose their unused frames now, movies
@@ -852,10 +1020,14 @@ impl Plan {
                 .inventory
                 .fonts
                 .iter()
-                .map(|f| FontReport {
+                .zip(&self.fonts)
+                .map(|(f, p)| FontReport {
                     name: f.name.clone(),
                     users: f.users.clone(),
-                    embedded: false,
+                    embedded: p.status == FontStatus::Embedded,
+                    status: p.status,
+                    embedding: p.embedding,
+                    packaged_as: p.packaged_as.clone(),
                 })
                 .collect(),
             external_projects: self.inventory.external_projects.clone(),
@@ -938,7 +1110,8 @@ impl Plan {
 pub struct PackageNote {
     /// What wrote the package.
     pub tool: String,
-    /// Fonts the project uses (PostScript names); not embedded.
+    /// Fonts the project uses (PostScript names); the packed ones are in
+    /// `fonts/`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fonts: Vec<String>,
     /// Whether clips were trimmed.
@@ -1269,6 +1442,35 @@ impl OpenedProject {
             })
             .map(|a| a.path)
             .collect()
+    }
+
+    /// The font files packed with the project (its `fonts/` folder): register
+    /// them before its text is laid out, so they win over installed fonts
+    /// (`bae_text::add_project_fonts`).
+    pub fn font_data(&self) -> Vec<Vec<u8>> {
+        if let Some(pkg) = self.assets.package() {
+            let names: Vec<String> = pkg
+                .entries()
+                .filter(|e| e.name.starts_with(FONTS_DIR))
+                .map(|e| e.name.clone())
+                .collect();
+            return names
+                .iter()
+                .filter_map(|n| pkg.read_entry(n).ok())
+                .collect();
+        }
+        let Some(dir) = self.project.location().filter(|l| l.is_dir()) else {
+            return Vec::new();
+        };
+        let mut files: Vec<PathBuf> = fs::read_dir(dir.join(FONTS_DIR))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect();
+        files.sort();
+        files.iter().filter_map(|p| fs::read(p).ok()).collect()
     }
 
     /// Where an asset prim's file is.

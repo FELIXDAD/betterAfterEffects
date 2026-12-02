@@ -81,6 +81,24 @@ pub struct TrimReport {
     pub source_bytes: u64,
 }
 
+/// What happened to a font.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FontStatus {
+    /// Its file is in the package's `fonts/` folder.
+    Embedded,
+    /// Recorded by name only (fonts are not packed, or there is no way to
+    /// find font files here); the receiver needs it installed.
+    #[default]
+    Recorded,
+    /// Its license does not allow embedding (or it has no `OS/2` table).
+    NotEmbeddable,
+    /// A font of the operating system: not packed.
+    System,
+    /// Not installed here: text using it shows in a substitute font.
+    Missing,
+}
+
 /// A font in a report.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FontReport {
@@ -88,9 +106,16 @@ pub struct FontReport {
     pub name: String,
     /// Text layers using it.
     pub users: Vec<PrimPath>,
-    /// Font file packed (reserved; fonts are only recorded for now — the
-    /// receiver needs the font installed or gets a fallback).
+    /// Font file packed (`status` is [`FontStatus::Embedded`]).
     pub embedded: bool,
+    #[serde(default)]
+    pub status: FontStatus,
+    /// The license, when the file was looked at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embedding: Option<crate::fonts::Embedding>,
+    /// The font file in the package (`fonts/…`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packaged_as: Option<String>,
 }
 
 /// Totals.
@@ -148,6 +173,13 @@ impl PackageReport {
             .filter(|a| a.status == AssetStatus::Missing)
     }
 
+    /// Fonts not installed here.
+    pub fn missing_fonts(&self) -> impl Iterator<Item = &FontReport> {
+        self.fonts
+            .iter()
+            .filter(|f| f.status == FontStatus::Missing)
+    }
+
     pub fn asset(&self, path: &PrimPath) -> Option<&AssetReport> {
         self.assets.iter().find(|a| &a.path == path)
     }
@@ -171,8 +203,11 @@ pub struct Warning {
 pub enum WarningCode {
     /// Some asset files are missing.
     MissingAssets,
-    /// Fonts are recorded by name only; mind font licenses before embedding.
+    /// Fonts are recorded by name only, or some could not be packed (license,
+    /// system fonts).
     FontsNotEmbedded,
+    /// Fonts the project uses are not installed here.
+    MissingFonts,
     /// Other projects are referenced and not packed.
     ExternalProjects,
     /// Some movies cannot be trimmed here (no trimmer for the format or

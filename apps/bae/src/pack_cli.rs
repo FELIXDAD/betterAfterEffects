@@ -10,9 +10,11 @@
 //! bae pack Film.bae --trim --handles 30   → only the used part of each movie
 //! ```
 //!
-//! [`MediaClipTrimmer`] cuts movies for every packing path of the app (this
-//! command, File > Dependencies > Collect Files and Package Project, the `package.*` commands of
-//! agents): workstream 08's platform trimmers, installed when the module builds.
+//! [`MediaClipTrimmer`] cuts movies and [`SystemFontFinder`] finds font files
+//! for every packing path of the app (this command, File > Dependencies >
+//! Collect Files and Package Project, the `package.*` commands of agents): workstream 08's
+//! platform trimmers and the text engine's font list, installed when the
+//! module builds.
 //!
 //! Errors name the file and say what is wrong, in the UI language
 //! (`file_error`), like `bae export-json` and `bae render`.
@@ -43,6 +45,7 @@ impl AppModule for PackCliModule {
 
     fn build(&self, app: &mut AppBuilder) {
         bae_package::install_clip_trimmer(std::sync::Arc::new(MediaClipTrimmer));
+        bae_package::install_font_finder(std::sync::Arc::new(SystemFontFinder));
         let registry = app.registry::<CliSubcommand>();
         let pack = CliSubcommand::new("pack", "Pack a project and its assets into a .baez file")
             .with_args(|cmd| {
@@ -100,6 +103,12 @@ impl AppModule for PackCliModule {
                         .help("With --trim: re-encode exactly the used frames instead of copying whole keyframe groups"),
                 )
                 .arg(
+                    Arg::new("embed-fonts")
+                        .long("embed-fonts")
+                        .action(ArgAction::SetTrue)
+                        .help("Also pack the font files the text uses, when their license allows it"),
+                )
+                .arg(
                     Arg::new("json")
                         .long("json")
                         .action(ArgAction::SetTrue)
@@ -116,6 +125,11 @@ impl AppModule for PackCliModule {
                 let options = PackOptions {
                     include_unused: !m.get_flag("used-only"),
                     fail_on_missing: m.get_flag("fail-on-missing"),
+                    fonts: if m.get_flag("embed-fonts") {
+                        bae_package::FontPolicy::Embed
+                    } else {
+                        bae_package::FontPolicy::Record
+                    },
                     trim: m.get_flag("trim").then(|| TrimOptions {
                         handle_frames: m.get_one::<u32>("handles").copied().unwrap_or(30),
                         mode: if m.get_flag("reencode") {
@@ -229,6 +243,22 @@ impl ClipTrimmer for MediaClipTrimmer {
             end: result.source_range.end,
             passthrough: result.passthrough,
         }))
+    }
+}
+
+/// Finds installed fonts' files through the text engine's font list (the
+/// one text layers render with).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SystemFontFinder;
+
+impl bae_package::FontFinder for SystemFontFinder {
+    fn find(&self, name: &str) -> Option<bae_package::FontFile> {
+        let fonts = bae_text::system_fonts();
+        let mut fonts = fonts.lock();
+        let (path, index) = fonts
+            .get_or_insert_with(bae_text::FontSystem::new)
+            .font_file(name)?;
+        Some(bae_package::FontFile { path, index })
     }
 }
 

@@ -38,8 +38,8 @@ pub struct PackageReader {
 }
 
 impl PackageReader {
-    /// Index the assets embedded in a `.baez` (project data is read by
-    /// `bae_model::Project::open`).
+    /// Index the assets and fonts embedded in a `.baez` (project data is read
+    /// by `bae_model::Project::open`).
     pub fn open(path: impl AsRef<Path>) -> Result<Self, PackageError> {
         let path = path.as_ref().to_owned();
         let file = fs::File::open(&path).map_err(io_err(&path))?;
@@ -51,7 +51,8 @@ impl PackageReader {
                 continue;
             }
             let name = entry.name()?.into_owned();
-            if !name.starts_with(ASSETS_DIR) || !is_safe_name(&name) {
+            let packed = name.starts_with(ASSETS_DIR) || name.starts_with(crate::fonts::FONTS_DIR);
+            if !packed || !is_safe_name(&name) {
                 continue;
             }
             let offset = entry
@@ -75,7 +76,7 @@ impl PackageReader {
         &self.path
     }
 
-    /// Embedded assets, by name.
+    /// Embedded assets and fonts, by name.
     pub fn entries(&self) -> impl ExactSizeIterator<Item = &PackagedEntry> {
         self.entries.values()
     }

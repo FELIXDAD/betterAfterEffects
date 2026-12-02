@@ -12,6 +12,9 @@
 //! - [`container`]: [`PackageReader`] — byte ranges and readers of embedded
 //!   assets (stored uncompressed, so decoders can read them in place).
 //! - [`report`]: [`PackageReport`] — missing assets, sizes, fonts, warnings.
+//! - [`fonts`]: font packaging ([`FontPolicy::Embed`]): the used fonts' files
+//!   into `fonts/` when their license allows, found through the application's
+//!   [`FontFinder`]; [`OpenedProject::font_data`] gives them back on open.
 //! - [`commands`]: `package.scan`, `package.pack`, `package.collect`,
 //!   `package.unpack`, `asset.relink`, `asset.set_files`
 //!   ([`register_commands`]).
@@ -31,6 +34,7 @@ pub mod collect;
 pub mod commands;
 pub mod container;
 mod error;
+pub mod fonts;
 pub mod pack;
 pub mod report;
 pub mod resolve;
@@ -41,13 +45,14 @@ mod usage;
 pub use collect::{AssetEntry, AssetKind, CollectOptions, FontUse, Inventory, SequencePattern};
 pub use container::{EntryReader, PackageReader, PackagedEntry};
 pub use error::PackageError;
+pub use fonts::{Embedding, FontFile, FontFinder, install_font_finder, installed_font_finder};
 pub use pack::{
     FontPolicy, OpenedProject, PackOptions, PackSource, TrimMode, TrimOptions, UnpackReport,
     WriteOptions, collect_files, open_project, pack, read_manifest, scan, unpack,
 };
 pub use report::{
-    AssetReport, AssetStatus, FontReport, PackageReport, PackageStats, ReportKind, TrimReport,
-    Warning, WarningCode,
+    AssetReport, AssetStatus, FontReport, FontStatus, PackageReport, PackageStats, ReportKind,
+    TrimReport, Warning, WarningCode,
 };
 pub use resolve::{
     AssetLocation, AssetLocator, FileSource, FoundVia, Relink, RelinkPlan, plan_relink,

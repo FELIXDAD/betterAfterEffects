@@ -3,12 +3,16 @@
 //! the locale used for CJK fallback (AE-TXT-045/093).
 //!
 //! Fonts come from the operating system through fontique (no bundled fonts,
-//! ARCHITECTURE §8). Project fonts and test fonts can be added with
-//! [`FontSystem::register_font_data`].
+//! ARCHITECTURE §8). Test fonts can be added with
+//! [`FontSystem::register_font_data`]; the fonts a project package brings
+//! ([`add_project_fonts`]) go into every font system and win over installed
+//! fonts of the same family.
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use fontique::{Blob, Collection, CollectionOptions, FontStyle, SourceCache};
+use fontique::{Blob, Collection, CollectionOptions, FontStyle, SourceCache, SourceKind};
 use parley::{FontContext, LayoutContext};
 use rustc_hash::FxHashMap;
 use skrifa::raw::TableProvider;
@@ -58,6 +62,25 @@ pub const DEFAULT_LOCALE: &str = "zh-Hans";
 /// A [`FontSystem`] shared between threads; `None` until first used.
 pub type SharedFonts = Arc<parking_lot::Mutex<Option<FontSystem>>>;
 
+/// Font files a project brought (its package's `fonts/` folder), in the order
+/// added; each font system registers the ones it has not seen.
+static PROJECT_FONTS: parking_lot::Mutex<Vec<Blob<u8>>> = parking_lot::Mutex::new(Vec::new());
+static PROJECT_FONT_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+/// Adds the font files of an opened project package (TTF/OTF/TTC data): text
+/// uses them before installed fonts with the same family name. They stay
+/// for the rest of the session; adding the same file again does nothing.
+/// Cheap: font systems register them the next time they resolve a font.
+pub fn add_project_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) {
+    let mut list = PROJECT_FONTS.lock();
+    for data in fonts {
+        if !list.iter().any(|f| f.data() == data.as_slice()) {
+            list.push(Blob::new(Arc::new(data)));
+        }
+    }
+    PROJECT_FONT_COUNT.store(list.len(), Ordering::Release);
+}
+
 /// The process-wide system fonts, scanned once: the renderer's text provider
 /// (`render::TextProvider::shared`) and commands that lay text out without
 /// a renderer (Create Shapes from Text) share them.
@@ -79,6 +102,8 @@ pub struct FontSystem {
     /// Lowercase PostScript name → face, built on the first miss of the
     /// family-name heuristic.
     postscript_index: Option<FxHashMap<String, FontFace>>,
+    /// How many of the project fonts are registered.
+    project_fonts: usize,
 }
 
 impl std::fmt::Debug for FontSystem {
@@ -191,7 +216,22 @@ impl FontSystem {
             locale: DEFAULT_LOCALE.to_owned(),
             resolved: FxHashMap::default(),
             postscript_index: None,
+            project_fonts: 0,
         }
+    }
+
+    /// Registers the project fonts added since the last call.
+    fn sync_project_fonts(&mut self) {
+        if PROJECT_FONT_COUNT.load(Ordering::Acquire) == self.project_fonts {
+            return;
+        }
+        let fonts: Vec<_> = PROJECT_FONTS.lock()[self.project_fonts..].to_vec();
+        self.project_fonts += fonts.len();
+        for data in fonts {
+            self.fcx.collection.register_fonts(data, None);
+        }
+        self.resolved.clear();
+        self.postscript_index = None;
     }
 
     /// The locale used to pick fallback fonts (BCP 47, e.g. `zh-Hans`, `zh-Hant`, `ja`).
@@ -233,6 +273,7 @@ impl FontSystem {
     /// list): one per family, the English name, without its localized
     /// aliases.
     pub fn families(&mut self) -> Vec<String> {
+        self.sync_project_fonts();
         let collection = &mut self.fcx.collection;
         let ids: Vec<_> = collection.family_ids().collect();
         let mut names: Vec<String> = ids
@@ -255,6 +296,7 @@ impl FontSystem {
 
     /// The faces of one family with their PostScript names (reads the font files).
     pub fn faces(&mut self, family: &str) -> Vec<FontFace> {
+        self.sync_project_fonts();
         let Some(info) = self.fcx.collection.family_by_name(family) else {
             return Vec::new();
         };
@@ -272,6 +314,7 @@ impl FontSystem {
     /// Resolves a stored font name (PostScript name, as AE stores it, or a family
     /// name) to an installed face. Results are cached.
     pub fn resolve(&mut self, name: &str) -> FontMatch {
+        self.sync_project_fonts();
         let key = name.to_lowercase();
         if let Some(hit) = self.resolved.get(&key) {
             return hit.clone();
@@ -333,6 +376,30 @@ impl FontSystem {
             Some(face) => FontMatch::Found(face.clone()),
             None => FontMatch::Missing,
         }
+    }
+
+    /// The file of the installed face `name` resolves to and its index in a
+    /// collection (packaging embeds it); `None` when it is missing or not
+    /// from a file (registered data).
+    pub fn font_file(&mut self, name: &str) -> Option<(PathBuf, u32)> {
+        let FontMatch::Found(face) = self.resolve(name) else {
+            return None;
+        };
+        let info = self.fcx.collection.family_by_name(&face.family)?;
+        for font in info.fonts() {
+            let SourceKind::Path(path) = &font.source().kind else {
+                continue;
+            };
+            let Some(data) = font.load(Some(&mut self.fcx.source_cache)) else {
+                continue;
+            };
+            if postscript_name(data.as_ref(), font.index()).as_deref()
+                == Some(face.postscript_name.as_str())
+            {
+                return Some((path.to_path_buf(), font.index()));
+            }
+        }
+        None
     }
 
     /// The variation axes of the face `name` resolves to (Animate Text >
