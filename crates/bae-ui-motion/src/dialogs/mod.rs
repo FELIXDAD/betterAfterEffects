@@ -23,6 +23,7 @@ mod precompose;
 pub(crate) mod project_fonts;
 mod project_settings;
 mod render_output;
+pub(crate) mod scene_edit;
 mod solid_settings;
 mod transform_value;
 
@@ -108,6 +109,8 @@ pub enum Dialog {
     PuppetRecordOptions(crate::tools::PuppetRecord),
     /// Layer ▸ Auto-trace… (its options, then its progress).
     AutoTrace(Box<auto_trace::AutoTraceDialog>),
+    /// Layer ▸ Scene Edit Detection… (its options, then its progress).
+    SceneEdit(Box<scene_edit::SceneEditDialog>),
 }
 
 /// Open dialog and remembered values.
@@ -652,6 +655,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             }
             Dialog::PuppetRecordOptions(r) => crate::viewer::puppet_record_options_ui(ctx, cx, r),
             Dialog::AutoTrace(d) => d.ui(ctx, cx),
+            Dialog::SceneEdit(d) => d.ui(ctx, cx),
         };
         let mut lock = dialogs.lock();
         if keep && lock.open.is_none() {
@@ -668,4 +672,5 @@ pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
     bae_ui::i18n::register(photoshop::ZH);
     bae_ui::i18n::register(ae_import::ZH);
+    bae_ui::i18n::register(scene_edit::ZH);
 }

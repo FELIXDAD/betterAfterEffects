@@ -340,6 +340,8 @@ pub mod ids {
     pub const ENV_BACKGROUND: &str = "motion.layer.create_environment_light_background_layer";
     pub const VR_ENVIRONMENT: &str = "motion.comp.create_vr_environment";
     pub const EXTRACT_CUBEMAP: &str = "motion.comp.extract_cubemap";
+    /// Layer > Scene Edit Detection… (its dialog).
+    pub const SCENE_EDIT: &str = crate::dialogs::scene_edit::ACTION;
     /// Layer ▸ Camera ▸ Create Cameras from 3D Model, Layer ▸ Light ▸ Create
     /// Lights from 3D Model.
     pub const MODEL_CAMERAS: &str = "motion.layer.create_cameras_from_3d_model";
@@ -803,6 +805,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::STEREO_RIG, "Create Stereo 3D Rig"),
     (ids::VR_ENVIRONMENT, "Create VR Environment..."),
     (ids::EXTRACT_CUBEMAP, "Extract Cubemap..."),
+    (ids::SCENE_EDIT, "Scene Edit Detection..."),
     (
         ids::ENV_BACKGROUND,
         "Create Environment Light Background Layer",
@@ -2577,6 +2580,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::ENV_BACKGROUND => {
             environment_background(cx, session);
+            return true;
+        }
+        ids::SCENE_EDIT => {
+            crate::dialogs::scene_edit::open(cx);
             return true;
         }
         ids::STEREO_RIG => {
@@ -4590,6 +4597,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Hide Locked Masks", "隐藏锁定的蒙版"),
     ("Create VR Environment...", "创建 VR 环境..."),
     ("Extract Cubemap...", "提取立方图…"),
+    ("Scene Edit Detection...", "场景编辑检测..."),
     (
         "Create Environment Light Background Layer",
         "创建环境光背景图层",

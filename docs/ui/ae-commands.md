@@ -422,7 +422,7 @@
 | Light ▸ Create Environment Light Background Layer | 328990723 | `motion.layer.create_environment_light_background_layer` |  |  |  | B | ✅ |
 | Auto-trace... | 393250 | `motion.layer.auto_trace` |  |  |  | B | ✅ |
 | Pre-compose... | 393251 | `motion.layer.pre_compose` |  | Ctrl+Shift+C | Cmd+Shift+C | E | ✅ |
-| Scene Edit Detection... | 393252 | `motion.layer.scene_edit_detection` |  |  |  | B | ⏸ |
+| Scene Edit Detection... | 393252 | `motion.layer.scene_edit_detection` |  |  |  | B | ✅ |
 
 ### Effect
 

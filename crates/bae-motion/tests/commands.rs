@@ -2646,3 +2646,72 @@ fn essential_graphics_list_and_overrides() {
     assert_eq!(essential::properties(&f.stage, &inner).len(), 1);
     assert!((nested(&f, ia) - 0.25).abs() < 1e-9);
 }
+
+/// Layer > Scene Edit Detection's "Apply Detections": markers at the cuts,
+/// the layer split there (each piece marked at its start), the pieces
+/// pre-composed into a "Scene Edit Detection" folder; one undo step.
+#[test]
+fn scene_edits_mark_split_and_precompose() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({}));
+    let cuts = json!([2 * SEC, 5 * SEC, 30 * SEC]);
+    fx.run(
+        "layer.apply_scene_edits",
+        json!({"layer": solid, "times": cuts, "markers": true}),
+    );
+    let times: Vec<Time> = bae_motion::markers::markers_of(&fx.stage, &solid)
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect();
+    assert_eq!(
+        times,
+        [Time(2 * SEC), Time(5 * SEC)],
+        "the cut past the out point is ignored"
+    );
+    fx.stage.undo(&fx.author).unwrap();
+    let out = fx.run(
+        "layer.apply_scene_edits",
+        json!({"layer": solid, "times": cuts, "markers": true, "split": true}),
+    );
+    let pieces: Vec<PrimPath> = out["paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| p(v.as_str().unwrap()))
+        .collect();
+    let spans: Vec<(Time, Time)> = pieces
+        .iter()
+        .map(|l| {
+            let t = query::layer_timing(&fx.stage, l);
+            (t.in_point, t.out_point)
+        })
+        .collect();
+    assert_eq!(
+        spans,
+        [
+            (Time(0), Time(2 * SEC)),
+            (Time(2 * SEC), Time(5 * SEC)),
+            (Time(5 * SEC), Time(10 * SEC)),
+        ]
+    );
+    assert!(bae_motion::markers::markers_of(&fx.stage, &pieces[0]).is_empty());
+    assert_eq!(
+        bae_motion::markers::markers_of(&fx.stage, &pieces[1]).len(),
+        1
+    );
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(query::comp_layers(&fx.stage, &comp), vec![solid.clone()]);
+    let out = fx.run(
+        "layer.apply_scene_edits",
+        json!({"layer": solid, "times": cuts, "split": true, "precomps": true}),
+    );
+    assert_eq!(out["paths"].as_array().unwrap().len(), 3);
+    assert_eq!(query::comps(&fx.stage).len(), 4);
+    let layers = query::comp_layers(&fx.stage, &comp);
+    assert!(
+        layers
+            .iter()
+            .all(|l| query::layer_kind(&fx.stage, l).as_deref() == Some("pre_comp"))
+    );
+}

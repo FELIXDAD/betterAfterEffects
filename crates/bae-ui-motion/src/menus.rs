@@ -527,6 +527,11 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
             let s = session.lock();
             !crate::data_layers::data_layers(cx.stage, &s.selected_layers).is_empty()
         }),
+        crate::dialogs::scene_edit::ACTION => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::dialogs::scene_edit::video_layers(cx.stage, &s.selected_layers).is_empty()
+        }),
         crate::dialogs::auto_trace::ACTION => spec.enabled_when(|cx| {
             let session = common::session(cx.resources);
             let s = session.lock();

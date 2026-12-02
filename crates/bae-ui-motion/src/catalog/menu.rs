@@ -852,7 +852,7 @@ const LAYER: &[Node] = &[
     ),
     it(393250, "Auto-trace...", "motion.layer.auto_trace", "", B, Done),
     it(393251, "Pre-compose...", "motion.layer.pre_compose", "", E, Done),
-    it(393252, "Scene Edit Detection...", "motion.layer.scene_edit_detection", "", B, Later),
+    it(393252, "Scene Edit Detection...", "motion.layer.scene_edit_detection", "", B, Done),
 ];
 
 /// Effect.
