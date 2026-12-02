@@ -4958,3 +4958,27 @@ fn backslash_switches_viewer_and_timeline_and_close_all_closes_the_comps() {
     let s = s.lock();
     assert!(s.open_comps.is_empty() && s.active_comp.is_none());
 }
+
+/// Enter in the Composition panel opens a layer in the Layer panel and a
+/// pre-comp's composition (AE's Open Layer Source in Layer Panel); Esc only
+/// acts while a preview plays.
+#[test]
+fn enter_opens_the_layer_source_and_esc_cancels_only_a_preview() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (_comp, solid, _) = h.comp_with_layers();
+    let run = |h: &Harness, id: &str| {
+        let mut requests = PanelRequests::default();
+        let pid = PanelId::new("composition");
+        let mut cx = PanelContext::new(&pid, "", &h.stage, &h.author, &h.resources, &mut requests);
+        let handled = crate::actions::handle(&Invocation::new(id), &mut cx, &h.session());
+        (handled, requests.open)
+    };
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let (handled, open) = run(&h, ids::OPEN_SOURCE);
+    assert!(handled);
+    assert_eq!(open, vec![PanelId::new("layer")]);
+    assert_eq!(h.session().lock().layer_panel, Some(solid));
+    let (handled, _) = run(&h, ids::CANCEL_PREVIEW);
+    assert!(!handled, "nothing playing: Esc goes on");
+}

@@ -529,6 +529,9 @@ impl TimelinePanel {
                 }
             },
             actions::ids::SCROLL_TO_NOW => self.zoom_step(0.0, &info, now),
+            actions::ids::ZOOM_WORK_AREA => {
+                self.fit_span(&info, info.work_area.start, info.work_area.end, 1.0);
+            }
             actions::ids::SCROLL_LAYER_TOP => self.scroll_to_selected = true,
             actions::ids::TWIRL => self.twirl_selected(stage, session),
             _ => self.toggle_columns(id),
@@ -900,9 +903,16 @@ impl TimelinePanel {
 
     /// Zoom and scroll so `[a, b]` (comp time) fills the time graph with a margin.
     fn fit_time(&mut self, info: &CompInfo, a: Time, b: Time) {
+        self.fit_span(info, a, b, 1.2);
+    }
+
+    /// Zoom and scroll so `[a, b]` times `margin` fills the time graph.
+    fn fit_span(&mut self, info: &CompInfo, a: Time, b: Time, margin: f64) {
         let full = info.duration;
         let min = Time(info.frame_duration().0 * 10).min(full);
-        let want = Time((((b - a).0 as f64) * 1.2) as i64).max(min).min(full);
+        let want = Time((((b - a).0 as f64) * margin) as i64)
+            .max(min)
+            .min(full);
         let f = if full.0 > min.0 {
             ((want.0 - min.0) as f64 / (full.0 - min.0) as f64).cbrt()
         } else {
@@ -923,6 +933,19 @@ impl TimelinePanel {
     #[cfg(test)]
     pub(crate) fn start_rename(&mut self, layer: PrimPath, text: &str) {
         self.rename = Some((layer, text.to_owned()));
+    }
+
+    /// The layer being renamed.
+    #[cfg(test)]
+    pub(crate) fn renaming(&self) -> Option<&PrimPath> {
+        self.rename.as_ref().map(|(l, _)| l)
+    }
+
+    /// The comp time span the time graph shows (start, length).
+    #[cfg(test)]
+    pub(crate) fn shown_span(&self, info: &CompInfo) -> (Time, Time) {
+        let a = self.axis(info, 0.0, 1000.0);
+        (a.start, a.span)
     }
 
     #[cfg(test)]
@@ -962,12 +985,13 @@ impl OtherTimelines {
 }
 /// Timeline actions another panel queues for the Timeline
 /// ([`crate::session::Session::timeline_toggles`]).
-pub(crate) const QUEUED: [&str; 8] = [
+pub(crate) const QUEUED: [&str; 9] = [
     actions::ids::TOGGLE_SWITCHES_MODES,
     actions::ids::TOGGLE_PARENT_COLUMN,
     actions::ids::SELECT_VISIBLE_KEYS,
     actions::ids::ZOOM_FRAMES,
     actions::ids::ZOOM_TOGGLE,
+    actions::ids::ZOOM_WORK_AREA,
     actions::ids::SCROLL_TO_NOW,
     actions::ids::SCROLL_LAYER_TOP,
     actions::ids::TWIRL,
@@ -1053,8 +1077,25 @@ impl Panel for TimelinePanel {
                 self.toggle_columns(id);
                 true
             }
+            // Return: rename the selected layer (the topmost of several). In
+            // the Timeline AE's Return renames; Open Layer Source shares the
+            // key elsewhere (BAE binds Return once).
+            actions::ids::RENAME_LAYER | actions::ids::OPEN_SOURCE => {
+                if let Some(info) = common::active_comp(cx.stage, &session) {
+                    let selected = session.lock().selected_layers.clone();
+                    if let Some(layer) = query::comp_layers(cx.stage, &info.path)
+                        .into_iter()
+                        .find(|l| selected.contains(l) && !query::is_locked(cx.stage, l))
+                    {
+                        let name = query::display_name_of(cx.stage, &layer);
+                        self.rename = Some((layer, name));
+                    }
+                }
+                true
+            }
             id @ (actions::ids::SELECT_VISIBLE_KEYS
             | actions::ids::ZOOM_FRAMES
+            | actions::ids::ZOOM_WORK_AREA
             | actions::ids::ZOOM_TOGGLE
             | actions::ids::SCROLL_TO_NOW
             | actions::ids::SCROLL_LAYER_TOP

@@ -695,3 +695,29 @@ fn parent_pick_whip_shift_and_cmd_click() {
     h.apply(&r);
     assert_eq!(parent(&h), None);
 }
+
+/// Return renames the topmost selected layer; Zoom to Work Area (Mac
+/// Option+;) fits the work area into the time graph.
+#[test]
+fn return_renames_and_zoom_to_work_area_fits_it() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    let comp = h.comp.clone();
+    h.run(
+        "comp.set_work_area",
+        json!({"comp": comp, "start": Time::from_seconds(2.0), "end": Time::from_seconds(4.0)}),
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_layers = vec![layer.clone()];
+    // Return comes as Open Layer Source (one binding); the Timeline renames.
+    h.action(&mut tl, Invocation::new(ids::OPEN_SOURCE));
+    assert_eq!(tl.renaming(), Some(&layer));
+    h.action(&mut tl, Invocation::new(ids::ZOOM_WORK_AREA));
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let (start, span) = tl.shown_span(&info);
+    assert!(
+        (start.as_seconds() - 2.0).abs() < 0.05 && (span.as_seconds() - 2.0).abs() < 0.05,
+        "{start:?} {span:?}"
+    );
+}

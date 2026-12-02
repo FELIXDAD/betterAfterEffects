@@ -62,7 +62,7 @@ pub const KEYS: &[Key] = &[
     k("CCompCmd", "ClearMask", "Alt+Delete|Alt+FwdDel", "motion.layer.delete_mask_or_vertices", "", A, Later, 0),
     k("CCompCmd", "FlipHorizontal", "", "motion.layer.flip_horizontal", "", B, Done, 0),
     k("CCompCmd", "FlipVertical", "", "motion.layer.flip_vertical", "", B, Done, 0),
-    k("CCompCmd", "OpenSource", "Enter|Return", "motion.layer.open_source", "", B, Todo, 0),
+    k("CCompCmd", "OpenSource", "Enter|Return", "motion.layer.open_source", "", B, Done, 0),
     k("CCompCmd", "PasteAlt", "Ctrl+Alt+V", "motion.edit.paste_at_current_time", "", B, Done, 0),
     k("CCompCmd", "ReverseLayer", "Ctrl+Alt+R", "motion.layer.time_reverse_layer", "", B, Done, 0),
     k("CCompCmd", "SelectNext", "Ctrl+DownArrow", "motion.layer.select_next", r#"{"add":false}"#, B, Done, 0),
@@ -602,7 +602,7 @@ pub const KEYS: &[Key] = &[
     k("POutlinePano", "ApplyInterpretation", "Ctrl+Alt+V", "motion.file.apply_interpretation", "", E, Done, 0),
     k("POutlinePano", "ClearWithoutWarning", "Ctrl+Delete", "motion.edit.clear_without_warning", "", E, Todo, 0),
     k("POutlinePano", "NewFolder", "Ctrl+Alt+Shift+N", "motion.file.new_folder", "", B, Done, 0),
-    k("POutlinePano", "OpenItemWindow", "Enter", "motion.project.open_item", "", E, Todo, 0),
+    k("POutlinePano", "OpenItemWindow", "Enter", "motion.project.open_item", "", E, Done, 0),
     k("POutlinePano", "RememberInterpretation", "Ctrl+Alt+C", "motion.file.remember_interpretation", "", E, Done, 0),
     k("POutlinePano", "SelectNext", "DownArrow", "motion.panel.select_next", r#"{"add":false}"#, B, Done, 0),
     k("POutlinePano", "SelectNextAdd", "Shift+DownArrow", "motion.panel.select_next", r#"{"add":true}"#, B, Done, 0),
@@ -713,11 +713,11 @@ pub const KEYS: &[Key] = &[
     k("Tracker", "MTSetStart", "Alt+[", "motion.tool.tracker_set_start", "", E, Later, 0),
     // Only in the macOS file (AE 26.2.1; the Windows table is 26.0): MAC_KEYS has
     // their shortcuts.
-    k("CCompCompCmd", "CompTimeZoomWorkArea", "", "motion.timeline.zoom_to_work_area", "", C, Todo, MAC_ONLY),
+    k("CCompCompCmd", "CompTimeZoomWorkArea", "", "motion.timeline.zoom_to_work_area", "", C, Done, MAC_ONLY),
     k("CItem", "CopyFrameToClipboard", "", "motion.viewer.copy_frame_to_clipboard", "", B, Later, MAC_ONLY),
     k("CSwitchboard", "Clear", "", "motion.delete", "", B, Done, MAC_ONLY),
     k("CSwitchboard", "PasteReversedKeyframes", "", "motion.edit.paste_reversed_keyframes", "", C, Done, MAC_ONLY),
-    k("TLOutlinePano", "CompTimeZoomWorkArea", "", "motion.timeline.zoom_to_work_area", "", C, Todo, MAC_ONLY),
+    k("TLOutlinePano", "CompTimeZoomWorkArea", "", "motion.timeline.zoom_to_work_area", "", C, Done, MAC_ONLY),
     // Shown in AE 26's Edit ▸ Purge menu but not in its shortcut file.
     k("Menu", "PurgeAllCaches", "Alt+Z", "motion.edit.purge", r#"{"what":"all_caches"}"#, B, Later, 0),
 ];

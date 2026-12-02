@@ -1228,6 +1228,20 @@ impl Panel for ProjectPanel {
             }
             return true;
         }
+        // Enter (AE: Open Footage Item in Footage Panel).
+        if action.id == crate::actions::ids::OPEN_ITEM {
+            let footage = session
+                .lock()
+                .selected_items
+                .iter()
+                .find(|i| item_kind(cx.stage, i) == Some(ItemKind::Footage))
+                .cloned();
+            if let Some(item) = footage {
+                session.lock().footage_view = Some(item);
+                cx.open_panel("footage");
+            }
+            return true;
+        }
         if action.id == crate::actions::ids::DELETE {
             let items = session.lock().selected_items.clone();
             if !items.is_empty() {

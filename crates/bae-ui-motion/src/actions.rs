@@ -172,6 +172,17 @@ pub mod ids {
     pub const TOGGLE_VIEWER_TIMELINE: &str = "motion.panel.toggle_viewer_timeline";
     /// Cmd/Ctrl+Alt+W: the viewer's Close All (every open comp).
     pub const CLOSE_ALL: &str = "motion.window.close_all";
+    /// Enter / Return in the Composition panel (AE: Open Layer Source in Layer
+    /// Panel): a pre-comp's composition, any other layer in the Layer panel.
+    pub const OPEN_SOURCE: &str = "motion.layer.open_source";
+    /// Esc (AE: Cancel Preview): stops a preview that is playing.
+    pub const CANCEL_PREVIEW: &str = "motion.comp.cancel_all_previews";
+    /// The work area fills the Timeline's time graph (AE: Zoom to Work Area).
+    pub const ZOOM_WORK_AREA: &str = "motion.timeline.zoom_to_work_area";
+    /// Return in the Timeline: rename the selected layer.
+    pub const RENAME_LAYER: &str = "motion.timeline.rename";
+    /// Enter in the Project panel (AE: Open Footage Item in Footage Panel).
+    pub const OPEN_ITEM: &str = "motion.project.open_item";
     /// Animation > Track Mask: the Tracker panel's mask tracking for the
     /// selected masks.
     pub const TRACK_MASK: &str = "motion.anim.track_mask";
@@ -482,6 +493,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "Switch Between Composition/Timeline Panels",
     ),
     (ids::CLOSE_ALL, "Close All"),
+    (ids::OPEN_SOURCE, "Open Layer Source in Layer Panel"),
+    (ids::CANCEL_PREVIEW, "Cancel Preview"),
+    (ids::ZOOM_WORK_AREA, "Zoom to Work Area"),
+    (ids::OPEN_ITEM, "Open Footage Item in Footage Panel"),
     (crate::render_queue::keys::STOP, "Stop Render"),
     (ids::TRACK_MASK, "Track Mask"),
     (ids::LIFT_WORK_AREA, "Lift Work Area"),
@@ -2115,6 +2130,23 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         cx.open_panel(to);
         return true;
     }
+    if id == ids::OPEN_SOURCE {
+        let layer = session.lock().selected_layers.first().cloned();
+        if let Some(layer) = layer {
+            let precomp = query::layer_kind(stage, &layer).as_deref() == Some("pre_comp");
+            open_layer(cx, session, &layer, precomp);
+        }
+        return true;
+    }
+    if id == ids::CANCEL_PREVIEW {
+        // Esc does something only while a preview plays.
+        let mut s = session.lock();
+        if !s.is_playing() {
+            return false;
+        }
+        s.stop();
+        return true;
+    }
     if id == ids::CLOSE_ALL {
         let comps = session.lock().open_comps.clone();
         let mut s = session.lock();
@@ -2513,6 +2545,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         | ids::ZOOM_TOGGLE
         | ids::SCROLL_TO_NOW
         | ids::SCROLL_LAYER_TOP
+        | ids::ZOOM_WORK_AREA
         | ids::TWIRL => {
             let id = crate::timeline::QUEUED
                 .into_iter()
@@ -4007,6 +4040,18 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "在合成/时间轴面板之间切换",
     ),
     ("Close All", "全部关闭"),
+    // $$$/AE/KB/S/TimelineLayers/OpenSource, Previewing/CancelAllPreviews,
+    // TimelineNavigation/CompTimeZoomWorkArea, ProjectPanel/OpenItemWindow.
+    (
+        "Open Layer Source in Layer Panel",
+        "在图层面板中打开图层来源",
+    ),
+    ("Cancel Preview", "取消预览"),
+    ("Zoom to Work Area", "缩放至工作区域"),
+    (
+        "Open Footage Item in Footage Panel",
+        "在素材面板中打开素材项",
+    ),
     ("Stop Render", "停止渲染"),
     ("Track Mask", "跟踪蒙版"),
     ("Lift Work Area", "提升工作区域"),
