@@ -72,3 +72,32 @@ fn moving_an_item_into_a_folder_keeps_its_layers() {
     let out = h.run("item.move", json!({"items": [moved]}));
     assert_eq!(path(&out["paths"][0]).parent(), Some(PrimPath::root()));
 }
+
+/// An effect dragged in from Effects & Presets: the row there holds egui's
+/// drag, so egui hovers nothing else; the layer under the pointer still takes
+/// it (the copy pointer, AE; it was Not Allowed) and a release applies it to
+/// that layer.
+#[test]
+fn an_effect_dragged_from_another_panel_is_taken_by_the_layer_under_it() {
+    let mut h = H::new();
+    let solid = h.solid([200.0, 100.0], [320.0, 180.0]);
+    crate::drag_feedback::install(&h.ctx);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let (on, off) = (h.screen(320.0, 180.0), h.screen(40.0, 300.0));
+    h.ctx.set_dragged_id(egui::Id::new("effects & presets row"));
+    egui::DragAndDrop::set_payload(
+        &h.ctx,
+        crate::effects::EffectDrag::Effect("ADBE Gaussian Blur 2".into()),
+    );
+    h.move_to(off, Modifiers::NONE, Vec::new());
+    assert!(!crate::drag_feedback::accepted(&h.ctx), "no layer there");
+    h.move_to(on, Modifiers::NONE, Vec::new());
+    assert!(crate::drag_feedback::accepted(&h.ctx), "the layer takes it");
+    let r = h.pointer_button(on, false, Modifiers::NONE);
+    let apply = r
+        .invocations
+        .iter()
+        .find(|i| i.id == "effect.apply")
+        .expect("the drop applies it");
+    assert_eq!(apply.params["layers"], json!([solid]));
+}

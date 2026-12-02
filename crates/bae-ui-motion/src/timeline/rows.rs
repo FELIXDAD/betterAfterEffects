@@ -54,6 +54,21 @@ impl TimelinePanel {
             pos2(axis.left, rect.top()),
             pos2(rect.right(), rect.bottom()),
         );
+        // An effect or preset dragged from Effects & Presets over a layer's
+        // row (its columns or its bar): AE 26 lights the layer's name like a
+        // selected one; a drop applies it.
+        let fx_target = matches!(row.kind, RowKind::Layer)
+            && egui::DragAndDrop::has_payload_of_type::<crate::effects::EffectDrag>(ui.ctx())
+            && (ui.rect_contains_pointer(outline) || graph_ui.rect_contains_pointer(graph));
+        if fx_target {
+            crate::drag_feedback::accept(ui.ctx());
+            if ui.input(|i| i.pointer.primary_released())
+                && let Some(fx) =
+                    egui::DragAndDrop::take_payload::<crate::effects::EffectDrag>(ui.ctx())
+            {
+                fx.apply(cx, std::slice::from_ref(layer));
+            }
+        }
         {
             let p = graph_ui.painter();
             let prop_selected = match &row.kind {
@@ -263,8 +278,9 @@ impl TimelinePanel {
                         self.rename = None;
                     }
                 } else {
-                    // A selected layer's name sits on a light field (AE 26).
-                    let ink = if layer_selected {
+                    // A selected layer's name sits on a light field (AE 26),
+                    // as does a drop target's.
+                    let ink = if layer_selected || fx_target {
                         ui.painter().rect_filled(
                             Rect::from_min_max(
                                 pos2(name_rect.left(), rect.top()),
@@ -295,23 +311,6 @@ impl TimelinePanel {
                         );
                     if resp.clicked() {
                         select_layer(session, stage, layer, ui.input(|i| i.modifiers));
-                    }
-                    // An effect or preset dragged from Effects & Presets onto
-                    // the layer: its row lights up; a drop applies it.
-                    if let Some(fx) = resp.dnd_hover_payload::<crate::effects::EffectDrag>() {
-                        crate::drag_feedback::accept(ui.ctx());
-                        ui.painter().rect_stroke(
-                            rect.shrink(0.5),
-                            0.0,
-                            egui::Stroke::new(2.0, color::ACCENT),
-                            egui::StrokeKind::Inside,
-                        );
-                        if resp
-                            .dnd_release_payload::<crate::effects::EffectDrag>()
-                            .is_some()
-                        {
-                            fx.apply(cx, std::slice::from_ref(layer));
-                        }
                     }
                     if resp.double_clicked() {
                         crate::layer_panel::open_clicked(

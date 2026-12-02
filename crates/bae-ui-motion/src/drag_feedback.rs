@@ -9,7 +9,6 @@
 
 use std::any::Any;
 
-use bae_ui::theme::color;
 use egui::{
     Color32, Context, CursorIcon, Id, LayerId, Order, Painter, Pos2, Rect, Response, Shape, Stroke,
     Ui, pos2, vec2,
@@ -138,13 +137,24 @@ impl egui::Plugin for Feedback {
     }
 }
 
+/// AE 26's drag outline: 2 pt edges of a translucent slate blue (#2b5482 at
+/// 35%), each edge drawn on its own so the corners come out darker.
+const GHOST: Color32 = Color32::from_rgba_premultiplied(15, 29, 45, 88);
+
 fn paint_outline(painter: &Painter, ghost: &Ghost, pos: Pos2) {
-    let stroke = Stroke::new(1.0, color::TEXT);
     let step = ghost.name.height() + 2.0;
     for k in 0..ghost.count.min(4) {
         let d = pos - ghost.grab + vec2(0.0, k as f32 * step);
         for r in [ghost.icon, ghost.name] {
-            painter.rect_stroke(r.translate(d), 0.0, stroke, egui::StrokeKind::Inside);
+            let r = r.translate(d);
+            for edge in [
+                Rect::from_min_max(r.min, pos2(r.max.x, r.min.y + 2.0)),
+                Rect::from_min_max(pos2(r.min.x, r.max.y - 2.0), r.max),
+                Rect::from_min_max(r.min, pos2(r.min.x + 2.0, r.max.y)),
+                Rect::from_min_max(pos2(r.max.x - 2.0, r.min.y), r.max),
+            ] {
+                painter.rect_filled(edge, 0.0, GHOST);
+            }
         }
     }
 }

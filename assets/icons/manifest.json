@@ -141,6 +141,9 @@
     "TextSpaceAfter": "spectrum/workflow/TextSpaceAfter.svg",
     "TextIndentIncrease": "spectrum/workflow/TextIndentIncrease.svg",
     "GpuAccelerated": "spectrum/workflow/FlashOn.svg",
-    "Checkmark": "spectrum/ui/CheckmarkMedium.svg"
+    "Checkmark": "spectrum/ui/CheckmarkMedium.svg",
+    "Graphic": "spectrum/workflow24/Graphic.svg",
+    "FilmStrip": "spectrum/workflow24/VideoOutline.svg",
+    "Tip": "spectrum/workflow/Tips.svg"
   }
 }
