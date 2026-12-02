@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bae-anim.workspace = true
 bae-model.workspace = true
 # Packaging commands (package.*, asset.relink …), exposed to agents.
 bae-package.workspace = true

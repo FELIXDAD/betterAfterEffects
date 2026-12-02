@@ -46,7 +46,7 @@
 - [x] MCP 服务器（stdio，`bae mcp`）：协议层自己实现（同步 JSON-RPC，`bae_agent::protocol`），应用不链接 rmcp / tokio（release 比用 rmcp 时小 1.37 MiB，见 #29 / #30），rmcp 的客户端只在测试里检查互通；一个连接 = 一个 Agent 会话；Agent 名默认取 MCP 客户端名（Claude Code → `claude-code`），`--name` 可指定。
 - [x] 从 CommandRegistry 生成工具：工具名 = 命令 ID 把 `.` 换成 `_`（Claude / OpenAI 的工具名只允许 `[a-zA-Z0-9_-]`）；描述、参数 Schema 都来自命令定义；新命令无需改 17 的代码。
 - [x] 查询工具：`stage_describe`（文字摘要，`root` / `detail` / `max_chars`）、`prim_get`（每个属性的来源层和被覆盖的层、关键帧帧号、所在合成的尺寸和帧速率）、`prim_find`、`sublayer_list`、`sublayer_diff`、`schema_get`。
-- [x] 视觉工具：`render_frame`、`render_contact_sheet`（帧号标在每格左上角）。渲染走 `FrameRenderer` trait，现在是占位图（结果里标 `placeholder: true`），04 合并后由 app 注入真正的渲染器。
+- [x] 视觉工具：`render_frame`、`render_contact_sheet`（帧号标在每格左上角）。渲染走 `FrameRenderer` trait；应用和 `bae mcp` 注入真正的合成器（`apps/bae/src/agent_render.rs`，2026-12-02）：宿主任务里只给舞台拍快照，求值、GPU 渲染、回读在调用线程上做（`FrameRenderer::off_thread`），画在合成背景色上；`bae mcp` 第一次渲染时建无头 GPU。没有注入时仍是占位图（结果里标 `placeholder: true`）。
 - [x] 修改：`command_batch`（多条命令 = 一个撤销单元，全部成功或全部不生效，代替 `transaction.*`）、`history_undo` / `history_redo`（只撤销自己的）。
 - [x] Agent 会话与提案层：默认写进 `agent/<name>`（第一次写入时创建在最强位置）；`proposal.accept` / `proposal.reject` 命令（整体、单个 Prim 子树或单个属性），`proposal::proposals()` 给 11 的 Agent 面板列出每个提案层的改动。
 - [x] 三级权限：只读（看不到也调不了修改类工具）/ 只写自己的层（默认）/ 可写任意层。用 bae-model 新增的 `Stage::transact_guarded` 在写入之前拦截，被拒的调用不会在别人的层里留下任何记录（连 CRDT 历史都没有）。有测试。
@@ -56,12 +56,19 @@
 - [x] 领域命令接入：`Workspace::new` 注册 bae-package 的命令（`package.*`、`asset.relink` …），带可选顶层 `project` 参数的命令由服务器自动填入当前工程位置；`Workspace::with_commands` 接收模块命令，`bae mcp` 从 `bae_app::Registry<dyn DynCommand>` 收集（bae-motion 的 `MotionModule` 发布在这里）。
 - [x] 帧号和时码：所有 `Time` 参数还接受 `{"frame": 12}`、`"12f"`、时码 `"0:00:00:12"`（`;` 表示丢帧），在事务里按合成帧速率换算成 flicks（帧速率取 `frame_rate` / `fps` 参数或它的默认值，否则取参数里第一个 Prim 路径所在的合成）。时间基准跟参数本身一致：合成时间；图层上的关键帧用图层时间，和 `prim_get` 的 `key_frames` 一致。
 - [x] 命名版本（09）：`Workspace` 持有 `bae_sync::History`（`.bae` 目录里的 `history.loro`，创建版本时保存），注册 `version.revert`；工具 `history_list`、`history_diff`、`history_checkpoint`、`history_revert`（经 `version.revert` 命令，受权限守卫约束）；`stage_describe` / `prim_get` 传 `checkpoint` 查看旧版本（只读）。
-- [ ] 在线状态与锁提示（09 第 3 条）：等 HTTP / 协同模式里 Agent 作为 `SyncSession` 客户端时再接（stdio 模式没有会话）
-- [ ] `attribute.evaluate`（等 03 的求值）、`selection.get`（等桌面应用接入）、`proposal.describe`、`comment.add`、`history.list`
+- [x] 连接正在运行的桌面应用（2026-12-02，M2）：
+  - **Streamable HTTP**（`bae_agent::http`，规范 2025-06-18）：只听 127.0.0.1，每次启动随机 token（Bearer，常数时间比较），Host / Origin 必须是回环地址（防 DNS 重绑定），`Mcp-Session-Id` 会话，POST 回 JSON，不开 SSE（GET 405），DELETE 结束会话；最多 16 个并发连接（多的回 503），没发出带 token 的请求前每次读只等 10 秒。
+  - **端点文件**：状态目录的 `mcp-endpoint.json`（url、端口、token、pid），macOS / Linux 权限 0600，Windows 用只给当前用户 SID 的受保护 DACL；退出时删除。首选项 `agent.mcp_endpoint`（默认开），Agent 面板顶部有开关和"MCP 已开启 · 端口 · 已连接"。
+  - **`bae mcp --attach`**：给只会启动 stdio 服务器的客户端用，读端点文件，把 stdin / stdout 转发到端点；BAE 没开或关了端点时直接报错退出。
+  - **在界面线程执行**：工具调用作为任务（`bae_agent::Host`）排进应用的邮箱，事件循环在两帧之间执行，面板下一帧就显示结果；`bae mcp` 仍用加锁的 `Workspace`。
+  - **作为用户写入**（默认，提案层仍可选）：写进当前编辑目标、用户的撤销栈，历史面板和 编辑 > 撤消 显示"<agent>: 命令名"，Agent 只能撤销自己的步骤；Agent 修改时左下角有提示。应用里的 instructions 附一段"在 BAE 应用里"的说明。
+- [x] `attribute.evaluate`：某几帧（最多 600 帧）属性的最终值，用 bae-anim 求值（关键帧插值、表达式、图层时间），在快照上、宿主任务之后执行（表达式不在界面线程跑）。
+- [x] `selection.get`（只在应用里）：当前合成和当前帧、选中的图层、时间轴属性、关键帧（图层时间的帧号）、效果、项目面板条目。
+- [ ] 在线状态与锁提示（09 第 3 条）：等协同模式里 Agent 作为 `SyncSession` 客户端时再接
+- [ ] `proposal.describe`、`comment.add`
 - [ ] 速率限制和渲染预算
-- [ ] HTTP 传输（连接正在运行的桌面应用或 Hub，本地 token 认证）
 - [ ] 把完整指南作为 MCP 资源暴露（18 的建议）
-- [ ] 用 Claude Code 和 Codex 实际连接跑"3 秒标题出场动画"示例
+- [ ] 用 Codex 实际连接跑"3 秒标题出场动画"示例（Claude Code 的步骤见 [用 Claude Code 连接 BAE](../agent-guide/connect-claude-code.md)）
 
 ## 请求（其他工作流在这里留言）
 

@@ -130,6 +130,23 @@ pub fn file_menu_titles() -> Vec<String> {
         .collect()
 }
 
+/// What the user has selected, for agents (`selection_get`).
+fn agent_selection(s: &bae_ui_motion::Session) -> bae_agent::Selection {
+    bae_agent::Selection {
+        comp: s.active_comp.clone(),
+        time: s.active_comp.as_ref().map(|c| s.time(c)),
+        layers: s.selected_layers.clone(),
+        properties: s.selected_props.clone(),
+        keyframes: s
+            .selected_keys
+            .iter()
+            .map(|k| (k.path.clone(), k.attr.clone(), k.time))
+            .collect(),
+        effects: s.selected_effects.clone(),
+        project_items: s.selected_items.clone(),
+    }
+}
+
 /// Events delivered to the event loop from other threads.
 #[derive(Debug)]
 enum UserEvent {
@@ -932,7 +949,13 @@ impl Shell {
         if jobs.is_empty() {
             return;
         }
-        let ((), labels) = self.document.with_agent_workspace(|ws| {
+        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let selection = || {
+            session
+                .map(|s| agent_selection(&s.lock()))
+                .unwrap_or_default()
+        };
+        let ((), labels) = self.document.with_agent_workspace(&selection, |ws| {
             for job in jobs {
                 job(ws);
             }

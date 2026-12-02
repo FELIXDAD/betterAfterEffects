@@ -27,8 +27,8 @@
 | `schema_get` | 内置节点类型的属性名、值类型、默认值、能否做动画、枚举选项。`attr_set` / `key_set` 之前先查 | `prim_type`（省略则列出全部） | 可用 |
 | `sublayer_list` | 工程层层叠（强 → 弱）、哪些是你的 / 可写 / 提案层、你的编辑目标和权限 | — | 可用 |
 | `sublayer_diff` | 一个工程层自己的全部意见（不是合成结果）。默认是你的提案层：这就是用户要审核的内容 | `sublayer` | 可用 |
-| `attribute_evaluate` | 某帧属性的最终值（含表达式、父级） | — | **未提供**（等 03 的求值）。替代：`prim_get` 读关键帧和静态值；表达式、父级的结果只能看渲染 |
-| `selection_get` | 用户当前选中的内容 | — | **未提供**（等桌面应用接入）。替代：请用户说明是哪个合成 / 图层 |
+| `attribute_evaluate` | 某几帧属性的最终值，和渲染时一样：关键帧插值、表达式、图层时间（入点、伸缩、时间重映射）。用数字检查动画；`prim_get` 看写入的内容 | `prim`、`attr`、`frame`（**合成帧号**，默认 0）或 `frames`（最多 600 个） | 可用。值是属性自己的值（例如父级下的位置仍是相对父级的） |
+| `selection_get` | 用户在 BAE 里选中了什么：合成面板里的合成和当前帧、选中的图层、时间轴里的属性和关键帧（图层时间的帧号）、效果控件里的效果、项目面板条目 | — | 只在连接正在运行的 BAE 时有（`bae mcp --attach`）；`bae mcp` 没有用户，不提供。用户说"这个图层""这里"时先调用 |
 
 ## 2. 视觉类（消耗渲染预算）
 
@@ -186,6 +186,6 @@
 
 ## 10. 还请 17 考虑
 
-- `attribute_evaluate`、`proposal_describe`、`comment_add`、`history_list`、`selection_get`。
+- `proposal_describe`、`comment_add`（`attribute_evaluate`、`selection_get`、`history_list` 已提供）。
 - 把本指南作为 MCP 资源暴露（如 `bae://agent-guide/03-animation`）。
 - 关键帧时间也能按"相对合成开始的帧号"写（需要 02 / 12 先在命令 Schema 里标明哪些参数是关键帧时间）；在那之前按图层帧写，见第 7 节。

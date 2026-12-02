@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bae_model::{AuthorId, CommandRegistry, DynCommand, Project};
+use bae_model::{AuthorId, CommandRegistry, DynCommand, PrimPath, Project, Time};
 use bae_sync::{History, SyncError};
 use parking_lot::Mutex;
 
@@ -89,6 +89,26 @@ pub struct UserSide<'a> {
     /// Called with an undo label just before the step is written (the app's
     /// History panel labels its next entry with it).
     pub label_next: &'a dyn Fn(&str),
+    /// What they have selected (`selection.get`).
+    pub selection: &'a dyn Fn() -> Selection,
+}
+
+/// What the user has selected in the desktop app.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Selection {
+    /// The comp shown in the Composition panel and the Timeline.
+    pub comp: Option<PrimPath>,
+    /// Its current time.
+    pub time: Option<Time>,
+    pub layers: Vec<PrimPath>,
+    /// Properties selected in the Timeline (`prim`, attribute).
+    pub properties: Vec<(PrimPath, String)>,
+    /// Keyframes (`prim`, attribute, time in the prim's time base).
+    pub keyframes: Vec<(PrimPath, String, Time)>,
+    /// Effects selected in Effect Controls.
+    pub effects: Vec<PrimPath>,
+    /// Items selected in the Project panel.
+    pub project_items: Vec<PrimPath>,
 }
 
 impl WorkspaceMut<'_> {

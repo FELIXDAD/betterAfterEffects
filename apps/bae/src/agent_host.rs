@@ -361,7 +361,9 @@ mod tests {
         let mut labels = Vec::new();
         while !relay.is_finished() {
             let jobs = service.mailbox().take();
-            let ((), written) = doc.with_agent_workspace(|ws| jobs.into_iter().for_each(|j| j(ws)));
+            let ((), written) = doc.with_agent_workspace(&bae_agent::Selection::default, |ws| {
+                jobs.into_iter().for_each(|j| j(ws))
+            });
             labels.extend(written);
             std::thread::sleep(std::time::Duration::from_millis(1));
         }

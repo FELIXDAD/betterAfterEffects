@@ -265,9 +265,11 @@ impl Document {
     /// Run `f` on the project as an agent connected over MCP sees it: every
     /// command the app has, the project's named versions, and the user's side
     /// (steps an agent writes as the user go on the user's undo stack and into
-    /// History). Returns `f`'s result and the undo labels written.
+    /// History; `selection` tells what they selected). Returns `f`'s result
+    /// and the undo labels written.
     pub fn with_agent_workspace<R>(
         &mut self,
+        selection: &dyn Fn() -> bae_agent::Selection,
         f: impl FnOnce(&mut bae_agent::WorkspaceMut<'_>) -> R,
     ) -> (R, Vec<String>) {
         let registry = self.agent_registry();
@@ -294,6 +296,7 @@ impl Document {
             user: Some(bae_agent::UserSide {
                 author: &self.author,
                 label_next: &label_next,
+                selection,
             }),
         });
         (result, written.into_inner())

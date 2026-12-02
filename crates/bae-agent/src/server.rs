@@ -30,8 +30,8 @@ pub const GUIDE_INSTRUCTIONS_ZH: &str =
 
 /// Server-specific notes appended to the guide text: the actual tool naming and the
 /// guide tools this server does not offer yet.
-const SERVER_NOTE_EN: &str = "\n\nServer notes (bae mcp)\n- Tool names use _ instead of . (stage.describe -> stage_describe, attr.set -> attr_set).\n- Instead of transaction.begin / transaction.commit, send the steps of one change in a single command_batch call: one undo step, all or nothing.\n- Not available yet: attribute.evaluate (read keyframes with prim_get), proposal.describe and comment.add (summarize your proposal in your reply instead).\n- schema_get lists attribute names, value types and defaults; sublayer_diff shows your whole proposal.\n- Times: wherever a command takes a time, you may pass a frame number {\"frame\": 12} or \"12f\", or timecode \"0:00:00:12\"; integers are flicks. Frames count at the comp's frame rate, in the parameter's own time base (layer time for keyframes on layers, the same frames prim_get reports).\n- Commands with a project parameter (package_*, asset_relink) get the open project filled in.\n- Named versions: history_checkpoint saves one, history_list / history_diff compare (history_list with kind auto or all also lists the automatic snapshots), stage_describe and prim_get take a checkpoint to look at an old version, history_revert goes back (with own-layer permission, give sublayer agent/<you>).\n";
-const SERVER_NOTE_ZH: &str = "\n\n本服务器说明（bae mcp）\n- 工具名用 _ 代替 .（stage.describe -> stage_describe，attr.set -> attr_set）。\n- 不用 transaction.begin / transaction.commit：一个修改的所有步骤放进一次 command_batch 调用，是一个撤销单元，要么全部生效，要么全部不生效。\n- 暂未提供：attribute.evaluate（用 prim_get 读关键帧）、proposal.describe 和 comment.add（在回复里写提案说明）。\n- schema_get 列出属性名、值类型和默认值；sublayer_diff 显示你的完整提案。\n- 时间参数可以直接写帧号 {\"frame\": 12} 或 \"12f\"，或者时码 \"0:00:00:12\"；整数仍是 flicks。帧号按合成帧速率计算，时间基准跟参数本身一致（图层上的关键帧用图层时间，和 prim_get 返回的帧号一致）。\n- 带 project 参数的命令（package_*、asset_relink）由服务器自动填入当前工程。\n- 命名版本：history_checkpoint 保存一个版本，history_list / history_diff 列出和比较（history_list 的 kind 为 auto 或 all 时也列出自动快照），stage_describe 和 prim_get 传 checkpoint 可以查看旧版本，history_revert 回到某个版本（只写自己层的权限下请指定 sublayer agent/<你>）。\n";
+const SERVER_NOTE_EN: &str = "\n\nServer notes (bae mcp)\n- Tool names use _ instead of . (stage.describe -> stage_describe, attr.set -> attr_set).\n- Instead of transaction.begin / transaction.commit, send the steps of one change in a single command_batch call: one undo step, all or nothing.\n- attribute_evaluate gives the final value at frames (expressions, layer time); prim_get shows what is authored.\n- Not available yet: proposal.describe and comment.add (summarize your proposal in your reply instead).\n- schema_get lists attribute names, value types and defaults; sublayer_diff shows your whole proposal.\n- Times: wherever a command takes a time, you may pass a frame number {\"frame\": 12} or \"12f\", or timecode \"0:00:00:12\"; integers are flicks. Frames count at the comp's frame rate, in the parameter's own time base (layer time for keyframes on layers, the same frames prim_get reports).\n- Commands with a project parameter (package_*, asset_relink) get the open project filled in.\n- Named versions: history_checkpoint saves one, history_list / history_diff compare (history_list with kind auto or all also lists the automatic snapshots), stage_describe and prim_get take a checkpoint to look at an old version, history_revert goes back (with own-layer permission, give sublayer agent/<you>).\n";
+const SERVER_NOTE_ZH: &str = "\n\n本服务器说明（bae mcp）\n- 工具名用 _ 代替 .（stage.describe -> stage_describe，attr.set -> attr_set）。\n- 不用 transaction.begin / transaction.commit：一个修改的所有步骤放进一次 command_batch 调用，是一个撤销单元，要么全部生效，要么全部不生效。\n- attribute_evaluate 给出某几帧的最终值（含表达式、图层时间）；prim_get 显示写入的内容。\n- 暂未提供：proposal.describe 和 comment.add（在回复里写提案说明）。\n- schema_get 列出属性名、值类型和默认值；sublayer_diff 显示你的完整提案。\n- 时间参数可以直接写帧号 {\"frame\": 12} 或 \"12f\"，或者时码 \"0:00:00:12\"；整数仍是 flicks。帧号按合成帧速率计算，时间基准跟参数本身一致（图层上的关键帧用图层时间，和 prim_get 返回的帧号一致）。\n- 带 project 参数的命令（package_*、asset_relink）由服务器自动填入当前工程。\n- 命名版本：history_checkpoint 保存一个版本，history_list / history_diff 列出和比较（history_list 的 kind 为 auto 或 all 时也列出自动快照），stage_describe 和 prim_get 传 checkpoint 可以查看旧版本，history_revert 回到某个版本（只写自己层的权限下请指定 sublayer agent/<你>）。\n";
 
 /// Language of the built-in instructions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -55,8 +55,8 @@ impl std::str::FromStr for InstructionsLang {
 
 /// The built-in `instructions` text: the guide's rules plus server notes.
 /// Appended in the desktop app, where agents act as the user (no proposal layer).
-const APP_NOTE_EN: &str = "\n\nIn the BAE app\n- You edit the project open in BAE as the user: your changes go to the user's current edit target and onto the user's undo stack, labelled \"<you>: <command>\" in History and Edit > Undo. There is no proposal sublayer here, so rule 2 does not apply and sublayer_diff does not show your work (check with render_frame and prim_get).\n- The user sees each change at once and may keep working meanwhile. history_undo undoes only your own last step; when the user's step is on top, ask them.\n- Nothing is saved for you: the user saves the project.\n";
-const APP_NOTE_ZH: &str = "\n\n在 BAE 应用里\n- 你以用户身份修改 BAE 里打开的工程：修改写入用户当前的编辑目标和用户的撤销栈，历史面板和 编辑 > 撤消 里显示为 \"<你>: 命令名\"。这里没有提案子层，所以第 2 条不适用，sublayer_diff 也看不到你的修改（用 render_frame 和 prim_get 检查）。\n- 用户实时看到每个修改，也可能同时在操作。history_undo 只撤销你自己的最后一步；最上面是用户的步骤时，请让用户处理。\n- 不会替你保存：工程由用户保存。\n";
+const APP_NOTE_EN: &str = "\n\nIn the BAE app\n- You edit the project open in BAE as the user: your changes go to the user's current edit target and onto the user's undo stack, labelled \"<you>: <command>\" in History and Edit > Undo. There is no proposal sublayer here, so rule 2 does not apply and sublayer_diff does not show your work (check with render_frame and prim_get).\n- The user sees each change at once and may keep working meanwhile. history_undo undoes only your own last step; when the user's step is on top, ask them.\n- selection_get tells what the user has selected (comp, current frame, layers, properties, keyframes): start there when they say \"this layer\" or \"here\".\n- Nothing is saved for you: the user saves the project.\n";
+const APP_NOTE_ZH: &str = "\n\n在 BAE 应用里\n- 你以用户身份修改 BAE 里打开的工程：修改写入用户当前的编辑目标和用户的撤销栈，历史面板和 编辑 > 撤消 里显示为 \"<你>: 命令名\"。这里没有提案子层，所以第 2 条不适用，sublayer_diff 也看不到你的修改（用 render_frame 和 prim_get 检查）。\n- 用户实时看到每个修改，也可能同时在操作。history_undo 只撤销你自己的最后一步；最上面是用户的步骤时，请让用户处理。\n- selection_get 告诉你用户选中了什么（合成、当前帧、图层、属性、关键帧）：用户说“这个图层”“这里”时先调用它。\n- 不会替你保存：工程由用户保存。\n";
 
 pub fn instructions(lang: InstructionsLang) -> String {
     match lang {
@@ -359,6 +359,10 @@ impl BaeMcpServer {
 
     fn entries(ws: &WorkspaceMut<'_>, permission: Permission) -> Vec<ToolEntry> {
         let mut entries = tools::catalog(ws.registry, permission);
+        if ws.user.is_none() {
+            // Only the desktop app has a user who selects things.
+            entries.retain(|t| t.id != tools::SELECTION_GET);
+        }
         if ws.project.location().is_some() {
             for t in &mut entries {
                 if t.kind == ToolKind::Command
@@ -509,7 +513,9 @@ impl BaeMcpServer {
                 let session = self.session.lock();
                 let ctx = DescribeContext {
                     location: ws.project.location().map(|l| l.display().to_string()),
-                    agent: session.as_ref().map(AgentContext::of),
+                    agent: session
+                        .as_ref()
+                        .map(|s| AgentContext::of(s, &ws.project.stage)),
                 };
                 let Some(id) = &p.checkpoint else {
                     return Ok(
@@ -684,6 +690,18 @@ impl BaeMcpServer {
                         "no schema for prim type {want}; omit prim_type to list all"
                     ))),
                 }
+            }
+            tools::ATTRIBUTE_EVALUATE => {
+                let p: tools::AttributeEvaluateParams = parse(tool, args)?;
+                attribute_evaluate(ws, p).map(Done::from)
+            }
+            tools::SELECTION_GET => {
+                let Some(user) = &ws.user else {
+                    return Err(AgentError::Invalid(
+                        "selection_get needs the BAE app (connect with bae mcp --attach)".into(),
+                    ));
+                };
+                Ok(Reply::Json(selection_json(&ws.project.stage, &(user.selection)())).into())
             }
             tools::RENDER_FRAME => {
                 let p: tools::RenderFrameParams = parse(tool, args)?;
@@ -992,6 +1010,81 @@ fn prim_diff_json(d: &bae_sync::PrimDiff) -> Json {
     j
 }
 
+/// Frames one `attribute.evaluate` call may ask for.
+const MAX_EVALUATED_FRAMES: usize = 600;
+
+/// `attribute.evaluate`: evaluated on a snapshot after the host job (expressions
+/// never run on the app's UI thread).
+fn attribute_evaluate(
+    ws: &WorkspaceMut<'_>,
+    p: tools::AttributeEvaluateParams,
+) -> Result<Reply, AgentError> {
+    let stage = &ws.project.stage;
+    if !stage.has_prim(&p.prim) {
+        return Err(AgentError::Invalid(format!("no prim {}", p.prim)));
+    }
+    let comp = describe::enclosing_comp(stage, &p.prim)
+        .ok_or_else(|| AgentError::Invalid(format!("{} is not in a comp", p.prim)))?;
+    let rate = describe::comp_settings(stage, &comp)
+        .map(|s| s.frame_rate)
+        .ok_or_else(|| AgentError::Invalid(format!("{comp} is not a Comp")))?;
+    let frames = match p.frames {
+        Some(frames) if !frames.is_empty() => frames,
+        _ => vec![p.frame],
+    };
+    if frames.len() > MAX_EVALUATED_FRAMES {
+        return Err(AgentError::Invalid(format!(
+            "{} frames asked for; at most {MAX_EVALUATED_FRAMES} per call",
+            frames.len()
+        )));
+    }
+    let read = stage.snapshot_reader();
+    Ok(Reply::Later(Box::new(move || {
+        let stage =
+            read().map_err(|e| AgentError::Invalid(format!("cannot read the project: {e}")))?;
+        let mut evaluator = bae_anim::Evaluator::new();
+        let values = frames
+            .iter()
+            .map(|&frame| {
+                let value = evaluator
+                    .evaluate_attribute(&stage, &p.prim, &p.attr, rate.frame_to_time(frame))
+                    .map_err(|e| AgentError::Invalid(format!("frame {frame}: {e}")))?;
+                Ok(json!({ "frame": frame, "value": value }))
+            })
+            .collect::<Result<Vec<Json>, AgentError>>()?;
+        Ok(Reply::Json(json!({
+            "prim": p.prim,
+            "attr": p.attr,
+            "comp": comp,
+            "values": values,
+        })))
+    })))
+}
+
+/// `selection.get`: times as frames of the selected comp.
+fn selection_json(stage: &Stage, s: &crate::workspace::Selection) -> Json {
+    let rate = s
+        .comp
+        .as_ref()
+        .and_then(|c| describe::comp_settings(stage, c))
+        .map(|c| c.frame_rate);
+    let frame = |t: Time| rate.map(|r| r.time_to_frame(t));
+    json!({
+        "comp": s.comp,
+        "frame": s.time.and_then(frame),
+        "time_seconds": s.time.map(Time::as_seconds),
+        "layers": s.layers,
+        "properties": s.properties.iter()
+            .map(|(prim, attr)| json!({ "prim": prim, "attr": attr }))
+            .collect::<Vec<_>>(),
+        "keyframes": s.keyframes.iter()
+            .map(|(prim, attr, t)| json!({ "prim": prim, "attr": attr, "frame": frame(*t) }))
+            .collect::<Vec<_>>(),
+        "effects": s.effects,
+        "project_items": s.project_items,
+    })
+}
+
 /// Scale `w`×`h` by `scale`, capping the longer side at `max_side`.
 fn fit(w: u32, h: u32, scale: f64, max_side: u32) -> (u32, u32) {
     let mut s = scale;
@@ -1031,7 +1124,6 @@ mod tests {
         "transaction.begin",
         "transaction.commit",
         "transaction.abort",
-        "attribute.evaluate",
         "proposal.describe",
         "comment.add",
         "selection.get",

@@ -46,8 +46,8 @@ pub use server::{
 };
 pub use session::{AgentError, AgentSession, ExecOutcome, Step};
 pub use workspace::{
-    Host, HostError, Job, SharedWorkspace, UserSide, Workspace, WorkspaceMut, agent_registry,
-    named_versions,
+    Host, HostError, Job, Selection, SharedWorkspace, UserSide, Workspace, WorkspaceMut,
+    agent_registry, named_versions,
 };
 
 /// Register this crate's commands (`proposal.accept`, `proposal.reject`).
