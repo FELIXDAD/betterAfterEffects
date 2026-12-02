@@ -457,6 +457,20 @@ fn aep_text_animators_import_as_bae_animators() {
 }
 
 #[test]
+fn aep_shape_layers_import_with_their_contents() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t8");
+    let boxed = "/t8_aep/Shapes/layers/shapes/contents/Box";
+    assert_eq!(
+        r.value(&format!("{boxed}/contents/Rectangle_Path_1"), "match_name"),
+        Some(Value::String("ADBE Vector Shape - Rect".into())),
+        "{report:#?}"
+    );
+    let path = "/t8_aep/Shapes/layers/shapes/contents/Group_1/contents/Path_1";
+    assert_eq!(r.keys(path, "path").len(), 2, "{report:#?}");
+}
+
+#[test]
 fn aep_files_import_directly() {
     let mut r = Run::new();
     let report = import_aep(&mut r, "t1");
@@ -468,11 +482,11 @@ fn aep_files_import_directly() {
     );
     assert_eq!(report.comps.len(), 3, "{report:#?}");
     assert!(report.counts.keyframes >= 10, "{report:#?}");
-    // Shape contents are listed as not read, not guessed.
+    // Camera options are listed as not read, not guessed.
     assert!(
         report
             .of(EntryKind::Export)
-            .any(|e| e.what == "ADBE Root Vectors Group"),
+            .any(|e| e.what == "ADBE Camera Options Group"),
         "{report:#?}"
     );
     // The title's text came in as BAE's Source Text.

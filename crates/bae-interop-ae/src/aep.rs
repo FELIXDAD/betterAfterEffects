@@ -12,11 +12,13 @@
 //! properties with their keyframes (values, interpolation, eases, spatial
 //! tangents, roving, labels), text (Source Text with character and
 //! paragraph styles and runs, box text, keys; Path and More Options;
-//! animators with their range, wiggly and expression selectors), masks
+//! animators with their range, wiggly and expression selectors), shape
+//! layer contents (groups, paths, rectangles, ellipses, stars, fills,
+//! strokes, gradients, operators), masks
 //! (paths, modes, settings, feather,
 //! opacity, expansion, keys), and effects (instances, names, switches,
 //! parameter values and keyframes, layer parameters, expressions). What is
-//! not read yet (shape contents, markers, custom effect data…)
+//! not read yet (markers, gradient colors, custom effect data…)
 //! is listed in the report, never guessed.
 
 use std::collections::HashMap;
@@ -97,7 +99,6 @@ const TRANSFORM: &[&str] = &[
 
 /// Groups of a layer that are not read yet, by matchName, for the report.
 const NOT_READ: &[&str] = &[
-    "ADBE Root Vectors Group",
     "ADBE Camera Options Group",
     "ADBE Light Options Group",
     "ADBE Marker",
@@ -810,8 +811,6 @@ impl<'a> Reader<'a> {
         for mn in NOT_READ {
             if props.groups.iter().any(|g| g == mn) {
                 let used = match *mn {
-                    // Lists every layer has: report only when there is something in them.
-                    "ADBE Root Vectors Group" => props.non_empty.iter().any(|g| g == mn),
                     "ADBE Time Remapping" => {
                         props.values.contains_key("ADBE Time Remapping")
                             && props.keyed.iter().any(|k| k == "ADBE Time Remapping")
@@ -877,6 +876,21 @@ impl<'a> Reader<'a> {
             );
         }
         let mut children = Vec::new();
+        // Shape layers: their contents.
+        if let Some(root) = list
+            .list_child(b"tdgp")
+            .and_then(|root| root.group_item("ADBE Root Vectors Group"))
+        {
+            let cx = PropContext {
+                clock: &clock,
+                layer: info,
+                path: layer_path,
+            };
+            let contents = shape_contents(root, &cx, report);
+            if !contents.is_empty() {
+                children.push(container("contents", contents));
+            }
+        }
         // Text: Source Text, Path Options, More Options, animators.
         if info.kind == "text"
             && let Some(text) = list
@@ -1171,6 +1185,106 @@ fn source_text(
         );
     }
     Some(spec)
+}
+
+// ---------------------------------------------------------------- shapes
+
+/// Shape operators' tokens (as the export script names them).
+const SHAPE_OPERATORS: &[(&str, &str)] = &[
+    ("Merge", "merge"),
+    ("Offset", "offset"),
+    ("PB", "pucker_bloat"),
+    ("Repeater", "repeater"),
+    ("RC", "round_corners"),
+    ("Trim", "trim"),
+    ("Twist", "twist"),
+    ("Roughen", "roughen"),
+    ("Wiggler", "wiggle_paths"),
+    ("Zigzag", "zig_zag"),
+    ("Wiggle Transform", "wiggle_transform"),
+];
+
+/// A shape layer's contents (`ADBE Root Vectors Group`, or a group's
+/// `ADBE Vectors Group`): groups, paths, fills, strokes, operators.
+fn shape_contents(
+    group: &Chunk<'_>,
+    cx: &PropContext<'_>,
+    report: &mut Vec<ReportItem>,
+) -> Vec<PrimTree> {
+    let mut out: Vec<PrimTree> = Vec::new();
+    for (mn, c) in items(group) {
+        let operator = mn.strip_prefix("ADBE Vector Filter - ");
+        let ty = match mn.as_str() {
+            "ADBE Vector Group" => PrimType::SHAPE_GROUP,
+            "ADBE Vector Shape - Group" => PrimType::PATH,
+            "ADBE Vector Shape - Rect" => PrimType::RECT,
+            "ADBE Vector Shape - Ellipse" => PrimType::ELLIPSE,
+            "ADBE Vector Shape - Star" => PrimType::STAR,
+            "ADBE Vector Graphic - Fill" => PrimType::FILL,
+            "ADBE Vector Graphic - Stroke" => PrimType::STROKE,
+            "ADBE Vector Graphic - G-Fill" => PrimType::GRADIENT_FILL,
+            "ADBE Vector Graphic - G-Stroke" => PrimType::GRADIENT_STROKE,
+            _ if operator.is_some() => PrimType::SHAPE_OPERATOR,
+            _ => {
+                unsupported(report, cx.path, Some(&mn), NOT_READ_YET);
+                continue;
+            }
+        };
+        if !c.is_list(b"tdgp") {
+            unsupported(report, cx.path, Some(&mn), NOT_READ_YET);
+            continue;
+        }
+        let display = group_name(c).unwrap_or_else(|| mn.clone());
+        let name = unique_name(&sanitize(&display, "item"), |n| {
+            out.iter().any(|t| t.name == n)
+        });
+        let path = format!("{}/contents/{name}", cx.path);
+        let at = PropContext { path: &path, ..*cx };
+        let mut spec = PrimSpec::def(ty);
+        set(&mut spec, "match_name", Value::String(mn.clone()));
+        set(&mut spec, "name", Value::String(display));
+        set(&mut spec, "enabled", Value::Bool(group_enabled(c)));
+        if let Some(op) = operator {
+            let token = SHAPE_OPERATORS
+                .iter()
+                .find(|(m, _)| *m == op)
+                .map_or(mn.as_str(), |(_, t)| t);
+            set(&mut spec, "operator", Value::Enum(token.into()));
+        }
+        let mut children = Vec::new();
+        for (m, p) in items(c) {
+            match m.as_str() {
+                "ADBE Vectors Group" if p.is_list(b"tdgp") => {
+                    let inner = shape_contents(p, &at, report);
+                    if !inner.is_empty() {
+                        children.push(container("contents", inner));
+                    }
+                }
+                // Paths in shape layers are in the layer's pixels.
+                "ADBE Vector Shape" if p.is_list(b"om-s") => {
+                    let a = shape_property(p, (1.0, 1.0), cx.clock, cx.layer, &path, &m, report);
+                    if let Some(a) = a {
+                        spec.attrs.insert(names::encode_names(&[&m]), a);
+                    }
+                }
+                // Gradient colors are kept in their own format: not read yet.
+                "ADBE Vector Grad Colors" => unsupported(report, &path, Some(&m), NOT_READ_YET),
+                _ if p.is_list(b"tdbs") => {
+                    if let Some(a) = at.plain(&m, p, report) {
+                        spec.attrs.insert(names::encode_names(&[&m]), a);
+                    }
+                }
+                _ if p.is_list(b"tdgp") => at.group(p, &[&m], &mut spec, report),
+                _ => unsupported(report, &path, Some(&m), NOT_READ_YET),
+            }
+        }
+        out.push(PrimTree {
+            name,
+            spec,
+            children,
+        });
+    }
+    out
 }
 
 // ---------------------------------------------------------------- masks

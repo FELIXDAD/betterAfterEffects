@@ -218,6 +218,7 @@ fn compare_list(
             compare_attr(errors, &at, attr, a, eb.spec.attrs.get(attr));
         }
         compare_list(errors, &at, "selectors", ea, eb);
+        compare_list(errors, &at, "contents", ea, eb);
     }
 }
 
@@ -304,7 +305,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
             }
             // Masks, effects, text animators and their selectors, in order:
             // every attribute the reader writes.
-            for list in ["masks", "effects", "animators"] {
+            for list in ["masks", "effects", "animators", "contents"] {
                 compare_list(&mut errors, &place, list, l, t);
             }
         }
@@ -315,7 +316,7 @@ fn compare(read: &Interchange, truth: &Interchange) -> Vec<String> {
 #[test]
 fn aep_files_read_like_ae_exports_them() {
     let mut all = Vec::new();
-    for name in ["t1", "t2", "t3", "t4", "t5", "t6", "t7"] {
+    for name in ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"] {
         let (read, truth) = load(name);
         all.extend(
             compare(&read, &truth)
@@ -329,7 +330,7 @@ fn aep_files_read_like_ae_exports_them() {
 #[test]
 fn aep_files_import_and_report_what_is_not_read() {
     let (read, _) = load("t1");
-    // Shape contents are in the project: listed, not guessed.
+    // Camera and light options are in the project: listed, not guessed.
     let not_read: Vec<_> = read
         .report
         .unsupported
@@ -337,7 +338,7 @@ fn aep_files_import_and_report_what_is_not_read() {
         .filter_map(|r| r.match_name.as_deref())
         .collect();
     assert!(
-        not_read.contains(&"ADBE Root Vectors Group"),
+        not_read.contains(&"ADBE Camera Options Group"),
         "{not_read:?}"
     );
     // Footage keeps its file; solids their color.
@@ -564,4 +565,31 @@ fn text_animators_are_read() {
             .expression
             .is_some()
     );
+}
+
+#[test]
+fn shape_contents_are_read() {
+    let (read, _) = load("t8");
+    assert!(
+        read.report.unsupported.is_empty(),
+        "{:?}",
+        read.report.unsupported
+    );
+    let layer = &children(&root(&read, "comps")[0], "layers")[0];
+    let groups = children(layer, "contents");
+    let names: Vec<_> = groups.iter().map(name).collect();
+    assert_eq!(names, ["Box", "Outer", "Group 1"]);
+    // Nested contents, a keyed path, operators by their token.
+    let inner = &children(&groups[1], "contents")[0];
+    assert_eq!(children(inner, "contents").len(), 4);
+    let third = children(&groups[2], "contents");
+    assert_eq!(
+        third[0].spec.attrs["ae:ADBE_Vector_Shape"].keyframes.len(),
+        2
+    );
+    assert_eq!(
+        value(&third[2], "operator"),
+        Some(&Value::Enum("repeater".into()))
+    );
+    assert_eq!(value(&groups[2], "enabled"), Some(&Value::Bool(false)));
 }
