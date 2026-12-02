@@ -63,6 +63,8 @@ const ZH: &[(&str, &str)] = &[
     // File commands and their dialogs
     ("Open Project", "打开项目"),
     // Home screen (AE 26's com.adobe.ccx.start strings, zh_CN).
+    ("New project", "新建项目"),
+    ("Open project", "打开项目"),
     ("Animate your compositions", "将合成内容制成动画"),
     ("New file", "新文件"),
     ("New Team Project", "新建团队项目"),

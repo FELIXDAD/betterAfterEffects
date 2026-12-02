@@ -1,5 +1,5 @@
 //! Startup: AE's Home screen (no role chooser) shows the welcome, New
-//! Project / Open Project and New file; Esc and New file close it, it keeps
+//! project / Open project and New file; Esc and New file close it, it keeps
 //! shortcuts away from the project behind it, and the app works afterwards.
 
 use egui::{Key, Modifiers, pos2};
@@ -35,8 +35,8 @@ fn app_works(h: &mut Ui) {
 fn home_has_ae_layout_and_no_role_chooser() {
     let h = first_launch();
     for text in [
-        "New Project",
-        "Open Project",
+        "New project",
+        "Open project",
         "New file",
         "Animate your compositions",
     ] {
@@ -52,10 +52,10 @@ fn home_has_ae_layout_and_no_role_chooser() {
         "{:?}",
         painted_texts(&h)
     );
-    // New Project is above Open Project in the left column, the card's New
+    // New project is above Open project in the left column, the card's New
     // file to their right.
-    let new = find_text(&h, "New Project").unwrap();
-    let open = find_text(&h, "Open Project").unwrap();
+    let new = find_text(&h, "New project").unwrap();
+    let open = find_text(&h, "Open project").unwrap();
     let file = find_text(&h, "New file").unwrap();
     assert!(new.bottom() < open.top() && (new.left() - open.left()).abs() < 20.0);
     assert!(file.left() > new.right() + 100.0);

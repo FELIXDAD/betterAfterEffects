@@ -127,7 +127,7 @@ fn home_preference_controls_startup_and_new_project_opens_the_editor() {
     h.state_mut().workspace.start_without_project();
     settle(&mut h);
     assert!(find_text(&h, "Welcome to BAE").is_some());
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "New Project")
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "New project")
         .click();
     settle(&mut h);
     assert!(!find_text(&h, "Welcome to BAE").is_some());

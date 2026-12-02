@@ -381,6 +381,8 @@ pub struct SystemFont {
     pub family: &'static str,
     pub data: &'static [u8],
     pub index: u32,
+    /// A variable font's `wght` for this face (`None`: the face as it is).
+    pub weight: Option<f32>,
 }
 
 /// The UI's fonts, in fallback order. Nothing is bundled (egui's own fonts are off):
@@ -514,9 +516,68 @@ fn find_system_ui_fonts_uncached() -> Vec<SystemFont> {
             family: Box::leak(family.name().to_owned().into_boxed_str()),
             data: blob.data(),
             index: font.index(),
+            weight: None,
+        });
+    }
+    // The semibold faces of the UI and Chinese fonts (AE's bold labels): a
+    // static Semibold / Bold face (Segoe UI Semibold, PingFang SC Semibold,
+    // Hiragino Sans GB W6, Microsoft YaHei UI Bold), or the variable font at
+    // wght 600 (SF Pro). The Chinese fallback may lack one (Heiti SC).
+    let bold_cjk = named(
+        &mut collection,
+        &[
+            "PingFang SC",
+            "Hiragino Sans GB",
+            "Microsoft YaHei UI",
+            "Microsoft YaHei",
+        ],
+    )
+    .or(cjk);
+    for (name, id) in [(BOLD_TEXT, ui), (BOLD_CJK, bold_cjk)] {
+        let Some(family) = id.and_then(|id| collection.family(id)) else {
+            continue;
+        };
+        let Some(font) = family.match_font(
+            fontique::FontWidth::NORMAL,
+            fontique::FontStyle::Normal,
+            fontique::FontWeight::SEMI_BOLD,
+            false,
+        ) else {
+            continue;
+        };
+        let weight = if font.weight().value() >= 550.0 {
+            None
+        } else if font.has_weight_axis() {
+            Some(600.0)
+        } else {
+            continue;
+        };
+        let Some(blob) = font.load(Some(&mut cache)) else {
+            continue;
+        };
+        let blob: &'static fontique::Blob<u8> = Box::leak(Box::new(blob));
+        out.push(SystemFont {
+            name,
+            family: Box::leak(family.name().to_owned().into_boxed_str()),
+            data: blob.data(),
+            index: font.index(),
+            weight,
         });
     }
     out
+}
+
+const BOLD_TEXT: &str = "ui-text-bold";
+const BOLD_CJK: &str = "ui-cjk-bold";
+/// The egui family of [`bold`].
+const BOLD_FAMILY: &str = "ui-bold";
+
+/// The UI font's semibold weight at `size` (AE's bold labels), when the
+/// system has one and `ctx` uses the UI fonts.
+pub fn bold(ctx: &Context, size: f32) -> Option<FontId> {
+    let family = FontFamily::Name(BOLD_FAMILY.into());
+    ctx.fonts(|f| f.definitions().families.contains_key(&family))
+        .then(|| FontId::new(size, family))
 }
 
 /// Installs [`ui_font_definitions`] in `ctx`.
@@ -529,14 +590,27 @@ pub fn install_fonts(ctx: &Context) {
 pub fn ui_font_definitions() -> FontDefinitions {
     let mut defs = FontDefinitions::empty();
     let mut names = Vec::new();
+    let mut bold = Vec::new();
     for font in system_ui_fonts() {
         let mut data = FontData::from_static(font.data);
         data.index = font.index;
+        if let Some(w) = font.weight {
+            data.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", w)]);
+        }
         defs.font_data.insert(font.name.to_owned(), data.into());
-        names.push(font.name.to_owned());
+        if matches!(font.name, BOLD_TEXT | BOLD_CJK) {
+            bold.push(font.name.to_owned());
+        } else {
+            names.push(font.name.to_owned());
+        }
     }
     for family in [FontFamily::Proportional, FontFamily::Monospace] {
         defs.families.insert(family, names.clone());
+    }
+    if bold.iter().any(|n| n == BOLD_TEXT) {
+        bold.extend(names.iter().cloned());
+        defs.families
+            .insert(FontFamily::Name(BOLD_FAMILY.into()), bold);
     }
     defs
 }

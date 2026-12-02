@@ -107,11 +107,11 @@ fn contents(ui: &egui::Ui, r: Rect, recent: &[Row], now: u64) -> Option<Choice> 
 
     // Left column.
     let x0 = r.left() + 23.0;
-    let new = cta(ui, pos2(x0, r.top() + 106.0), tr("New Project"));
+    let new = cta(ui, pos2(x0, r.top() + 106.0), tr("New project"));
     if new.clicked() {
         choice = Some(Choice::NewProject);
     }
-    if text_button(ui, pos2(x0, r.top() + 148.0), tr("Open Project"), true).clicked() {
+    if text_button(ui, pos2(x0, r.top() + 148.0), tr("Open project"), true).clicked() {
         choice = Some(Choice::OpenProject);
     }
     p.hline(x0..=x0 + 208.0, r.top() + 195.5, Stroke::new(1.0, DIVIDER));
@@ -190,8 +190,10 @@ fn contents(ui: &egui::Ui, r: Rect, recent: &[Row], now: u64) -> Option<Choice> 
 }
 
 fn text_width(ui: &egui::Ui, text: &str, size: f32) -> f32 {
+    // The labels are bold.
+    let font = bae_ui::theme::bold(ui.ctx(), size).unwrap_or(FontId::proportional(size));
     ui.painter()
-        .layout_no_wrap(text.to_owned(), FontId::proportional(size), TEXT)
+        .layout_no_wrap(text.to_owned(), font, TEXT)
         .size()
         .x
 }
@@ -254,17 +256,25 @@ fn text_button(ui: &egui::Ui, at: Pos2, label: &str, enabled: bool) -> egui::Res
     }
 }
 
-/// AE's bold labels (Adobe Clean Bold): the UI font drawn twice, half a
+/// AE's bold labels (Adobe Clean Bold): the system UI font's semibold
+/// (SF Pro, Segoe UI); without one, the regular font drawn twice, half a
 /// point apart.
 fn bold(p: &egui::Painter, pos: Pos2, align: Align2, text: &str, size: f32, color: Color32) {
-    for dx in [0.0, 0.5] {
-        p.text(
-            pos + vec2(dx, 0.0),
-            align,
-            text,
-            FontId::proportional(size),
-            color,
-        );
+    match bae_ui::theme::bold(p.ctx(), size) {
+        Some(font) => {
+            p.text(pos, align, text, font, color);
+        }
+        None => {
+            for dx in [0.0, 0.5] {
+                p.text(
+                    pos + vec2(dx, 0.0),
+                    align,
+                    text,
+                    FontId::proportional(size),
+                    color,
+                );
+            }
+        }
     }
 }
 
