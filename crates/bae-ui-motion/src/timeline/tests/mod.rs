@@ -342,6 +342,18 @@ fn press(key: egui::Key) -> Event {
     }
 }
 
+/// A numpad Enter press as the shell sends it: Enter with the PadEnter
+/// physical key.
+fn pad_enter() -> Event {
+    Event::Key {
+        key: egui::Key::Enter,
+        physical_key: Some(bae_ui::keymap::PAD_ENTER),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }
+}
+
 fn marker_pos(tl: &TimelinePanel, m: &PrimPath) -> Pos2 {
     tl.last_markers
         .iter()

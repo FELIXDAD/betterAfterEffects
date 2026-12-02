@@ -1151,10 +1151,9 @@ impl Panel for TimelinePanel {
                 self.toggle_columns(id);
                 true
             }
-            // Return: rename the selected layer (the topmost of several). In
-            // the Timeline AE's Return renames; Open Layer Source shares the
-            // key elsewhere (BAE binds Return once).
-            actions::ids::RENAME_LAYER | actions::ids::OPEN_SOURCE => {
+            // Return: rename the selected layer (the topmost of several). The
+            // numpad Enter's Open Layer Source goes on to the shared handler.
+            actions::ids::RENAME_LAYER => {
                 if let Some(info) = common::active_comp(cx.stage, &session) {
                     let selected = session.lock().selected_layers.clone();
                     if let Some(layer) = query::comp_layers(cx.stage, &info.path)

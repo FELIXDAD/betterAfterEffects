@@ -746,8 +746,9 @@ fn parent_pick_whip_shift_and_cmd_click() {
     assert_eq!(parent(&h), None);
 }
 
-/// Return renames the topmost selected layer; Zoom to Work Area (Mac
-/// Option+;) fits the work area into the time graph.
+/// Return renames the topmost selected layer, the numpad Enter opens it (AE:
+/// Open Layer Source); Zoom to Work Area (Mac Option+;) fits the work area
+/// into the time graph.
 #[test]
 fn return_renames_and_zoom_to_work_area_fits_it() {
     use crate::actions::ids;
@@ -760,8 +761,13 @@ fn return_renames_and_zoom_to_work_area_fits_it() {
     );
     let mut tl = h.bars();
     h.session().lock().selected_layers = vec![layer.clone()];
-    // Return comes as Open Layer Source (one binding); the Timeline renames.
-    h.action(&mut tl, Invocation::new(ids::OPEN_SOURCE));
+    // The numpad Enter: its Open Layer Source opens the Layer panel, and as a
+    // key it is not the Timeline's Return.
+    let r = h.action(&mut tl, Invocation::new(ids::OPEN_SOURCE));
+    assert!(r.open.iter().any(|p| p.kind() == "layer"), "{:?}", r.open);
+    h.frame(&mut tl, vec![pad_enter()], Modifiers::NONE);
+    assert_eq!(tl.renaming(), None);
+    h.frame(&mut tl, vec![press(egui::Key::Enter)], Modifiers::NONE);
     assert_eq!(tl.renaming(), Some(&layer));
     h.action(&mut tl, Invocation::new(ids::ZOOM_WORK_AREA));
     let info = query::comp_info(&h.stage, &comp).unwrap();

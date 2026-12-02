@@ -1425,6 +1425,45 @@ fn add_to_render_queue_action() {
     );
 }
 
+/// AE's numpad Enter shortcuts (its `Enter`; `Return` is the main Enter) are
+/// bound: Open Layer Source in the Composition panel and the Timeline, Alt+ the
+/// key's Open Layer Source anywhere, Open Item in the Project panel and Start
+/// Render in the Render Queue. The main Enter keeps its own commands.
+#[test]
+fn numpad_enter_shortcuts_are_bound() {
+    use crate::actions::ids;
+    let keymap = bae_ui::Keymap::new("t", crate::actions::bindings().bindings);
+    let pad = Some(bae_ui::keymap::PAD_ENTER);
+    let run = |physical, modifiers, panel| {
+        keymap
+            .match_event(egui::Key::Enter, physical, modifiers, Some(panel))
+            .map(|b| b.action.as_str())
+    };
+    let none = egui::Modifiers::NONE;
+    assert_eq!(run(pad, none, "composition"), Some(ids::OPEN_SOURCE));
+    assert_eq!(run(pad, none, "timeline"), Some(ids::OPEN_SOURCE));
+    assert_eq!(run(pad, none, "project"), Some(ids::OPEN_ITEM));
+    assert_eq!(
+        run(pad, none, "render_queue"),
+        Some("motion.comp.start_rendering")
+    );
+    assert_eq!(
+        run(pad, egui::Modifiers::ALT, "timeline"),
+        Some(ids::OPEN_LAYER_SOURCE)
+    );
+    // Return: Open Layer Source in the Composition panel only (the Timeline and
+    // the Project panel rename with it), Start Render in the Render Queue.
+    let enter = Some(egui::Key::Enter);
+    assert_eq!(run(enter, none, "composition"), Some(ids::OPEN_SOURCE));
+    assert_eq!(run(enter, none, "timeline"), None);
+    assert_eq!(run(enter, none, "project"), None);
+    assert_eq!(
+        run(enter, none, "render_queue"),
+        Some("motion.comp.start_rendering")
+    );
+    assert_eq!(run(enter, egui::Modifiers::ALT, "timeline"), None);
+}
+
 /// A render item is selected with a click (Cmd/Ctrl adds) and removed with
 /// Delete; a queued item's right-click menu has AE 26's four items.
 #[test]

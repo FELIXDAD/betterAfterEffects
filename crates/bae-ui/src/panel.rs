@@ -109,7 +109,13 @@ pub trait Panel: 'static {
 pub fn panel_key_pressed(ui: &Ui, key: egui::Key) -> bool {
     !modal_open(ui.ctx())
         && ui.memory(|m| m.focused().is_none())
-        && ui.input(|i| i.key_pressed(key))
+        && ui.input(|i| {
+            i.events.iter().any(|e| {
+                // Enter is the main Enter key (AE's Return), not the numpad's.
+                matches!(e, egui::Event::Key { key: k, pressed: true, .. } if *k == key)
+                    && !(key == egui::Key::Enter && crate::keymap::is_pad_enter(e))
+            })
+        })
 }
 
 fn modal_id() -> egui::Id {

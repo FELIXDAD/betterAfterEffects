@@ -572,10 +572,12 @@ pub(super) fn frame(
         ui.input_mut(|i| i.events.push(egui::Event::Paste(text)));
     }
     // Read before the field sees the keys (it would type the Enter).
-    let (escape, command_enter) = ui.input_mut(|i| {
+    // Cmd/Ctrl+Return or the numpad Enter commits (AE: TextCommit).
+    let (escape, commit_key) = ui.input_mut(|i| {
         (
             i.key_pressed(Key::Escape),
-            i.consume_key(egui::Modifiers::COMMAND, Key::Enter),
+            i.consume_key(egui::Modifiers::COMMAND, Key::Enter)
+                || bae_ui::keymap::consume_pad_enter(i, egui::Modifiers::NONE),
         )
     });
     // Character panel menu ▸ Use Smart Quotes (on by default, as in AE):
@@ -756,7 +758,7 @@ pub(super) fn frame(
         }
         e.paint_vertical(ui, painter, view, cursor);
     }
-    if e.refocus && !escape && !command_enter && !out.has_focus() {
+    if e.refocus && !escape && !commit_key && !out.has_focus() {
         // Clicked elsewhere in the viewer: keep typing.
         out.request_focus();
         if !ui.input(|i| i.pointer.any_down()) {
@@ -766,9 +768,9 @@ pub(super) fn frame(
         session.lock().text_selection = None;
         // Esc cancels (AE): new text is not created, edits are dropped (#573).
         state.editing = None;
-    } else if command_enter || (out.lost_focus() && !out.has_focus()) {
+    } else if commit_key || (out.lost_focus() && !out.has_focus()) {
         let mut e = state.editing.take().expect("editing");
-        if command_enter && e.buffer.ends_with('\n') {
+        if commit_key && e.buffer.ends_with('\n') {
             // The Enter of Cmd/Ctrl+Enter is not part of the text.
             let n = e.buffer.chars().count();
             e.buffer.pop();
@@ -777,7 +779,7 @@ pub(super) fn frame(
                 text: String::new(),
             });
         }
-        if command_enter {
+        if commit_key {
             session.lock().text_selection = None;
             e.selection = None;
         }

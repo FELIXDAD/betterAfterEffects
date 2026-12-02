@@ -161,6 +161,8 @@ const ZH: &[(&str, &str)] = &[
     ("Num 7", "数字小键盘 7"),
     ("Num 8", "数字小键盘 8"),
     ("Num 9", "数字小键盘 9"),
+    // AE zh leaves it in English ($$$/AE/EGG/LStr/1990).
+    ("Numpad Enter", "Numpad Enter"),
     // Dock and panel menu
     ("Close Panel", "关闭面板"),
     ("Undock Panel", "浮动面板"),

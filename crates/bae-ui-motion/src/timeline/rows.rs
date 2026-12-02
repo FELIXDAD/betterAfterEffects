@@ -1383,8 +1383,7 @@ impl TimelinePanel {
         }
         // Keypad Enter ends editing (Return adds a line).
         let keypad = ui.memory(|m| m.has_focus(field_id))
-            && bae_ui::keypad_enter()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+            && ui.input_mut(|i| bae_ui::keymap::consume_pad_enter(i, egui::Modifiers::NONE));
         let shown = crate::expr_menu::assist::show(
             ui,
             cx.resources,

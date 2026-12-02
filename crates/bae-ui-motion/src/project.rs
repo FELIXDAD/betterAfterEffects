@@ -1228,17 +1228,31 @@ impl Panel for ProjectPanel {
             }
             return true;
         }
-        // Enter (AE: Open Footage Item in Footage Panel).
+        // Numpad Enter (AE: Open Footage Item in Footage Panel): the selected
+        // composition, footage or solid opens as a double-click opens it.
         if action.id == crate::actions::ids::OPEN_ITEM {
-            let footage = session
-                .lock()
-                .selected_items
-                .iter()
-                .find(|i| item_kind(cx.stage, i) == Some(ItemKind::Footage))
-                .cloned();
-            if let Some(item) = footage {
-                session.lock().footage_view = Some(item);
-                cx.open_panel("footage");
+            let item =
+                session
+                    .lock()
+                    .selected_items
+                    .iter()
+                    .find_map(|i| match item_kind(cx.stage, i) {
+                        Some(k @ (ItemKind::Comp | ItemKind::Footage | ItemKind::Solid)) => {
+                            Some((i.clone(), k))
+                        }
+                        _ => None,
+                    });
+            match item {
+                Some((comp, ItemKind::Comp)) => {
+                    session.lock().open_comp(&comp);
+                    cx.open_panel("timeline");
+                    cx.open_panel("composition");
+                }
+                Some((footage, _)) => {
+                    session.lock().footage_view = Some(footage);
+                    cx.open_panel("footage");
+                }
+                None => {}
             }
             return true;
         }

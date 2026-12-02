@@ -1392,18 +1392,19 @@ impl KeyFocus {
     }
 }
 
-/// Keys egui widgets use while focused: Space / Enter press buttons and toggle
-/// checkboxes, Tab / Shift+Tab move focus, arrows change sliders and drag
-/// values, Esc leaves.
+/// Keys egui widgets use while focused: Space / Enter (either Enter key) press
+/// buttons and toggle checkboxes, Tab / Shift+Tab move focus, arrows change
+/// sliders and drag values, Esc leaves.
 fn reserved_by_focused_widget(chord: &Chord) -> bool {
     use Key::*;
     !chord.command
         && !chord.alt
         && !chord.mac_ctrl
-        && matches!(
-            chord.key,
-            Space | Enter | Tab | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
-        )
+        && (chord.key == crate::keymap::PAD_ENTER
+            || matches!(
+                chord.key,
+                Space | Enter | Tab | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
+            ))
 }
 
 fn reserved_while_typing(chord: &Chord) -> bool {
@@ -1426,7 +1427,7 @@ fn reserved_while_typing(chord: &Chord) -> bool {
             | Escape
     );
     let text_command = chord.command && !chord.alt && matches!(chord.key, Z | Y | A | C | V | X);
-    editing || text_command
+    editing || chord.key == crate::keymap::PAD_ENTER || text_command
 }
 
 /// Adapts registered panels to the dock.

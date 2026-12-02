@@ -68,6 +68,19 @@ fn type_tool_click_and_type_makes_point_text() {
     let r = h.frame(vec![enter(true)], Modifiers::COMMAND);
     h.frame(vec![enter(false)], Modifiers::COMMAND);
     assert_eq!(one(&r, "text.create")["text"], "AB");
+    // So does the numpad Enter alone (AE: TextCommit = Enter / Cmd+Return).
+    h.click(150.0, 250.0, Modifiers::NONE);
+    h.type_text(vec![Event::Text("C".into())]);
+    let pad = |pressed| Event::Key {
+        key: Key::Enter,
+        physical_key: Some(bae_ui::keymap::PAD_ENTER),
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    let r = h.frame(vec![pad(true)], Modifiers::NONE);
+    h.frame(vec![pad(false)], Modifiers::NONE);
+    assert_eq!(one(&r, "text.create")["text"], "C");
 }
 
 #[test]

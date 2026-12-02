@@ -103,15 +103,12 @@ fn expressions_add_pick_whip_switch_and_multiline_edit() {
         ],
         Modifiers::NONE,
     );
-    bae_ui::set_keypad_enter(false);
     h.frame(
         &mut tl,
         vec![press(egui::Key::Enter), Event::Text("+ 1".into())],
         Modifiers::NONE,
     );
-    bae_ui::set_keypad_enter(true);
-    let r = h.frame(&mut tl, vec![press(egui::Key::Enter)], Modifiers::NONE);
-    bae_ui::set_keypad_enter(false);
+    let r = h.frame(&mut tl, vec![pad_enter()], Modifiers::NONE);
     h.apply(&r);
     assert_eq!(expr(&h), Some(("time\n+ 1".into(), false)));
     // Alt+Shift+= again removes it; undo brings it back.
@@ -498,9 +495,7 @@ fn added_expression_is_focused_with_its_text_selected() {
         vec![Event::Text("wiggle(2, 50)".into())],
         Modifiers::NONE,
     );
-    bae_ui::set_keypad_enter(true);
-    let r = h.frame(&mut tl, vec![press(egui::Key::Enter)], Modifiers::NONE);
-    bae_ui::set_keypad_enter(false);
+    let r = h.frame(&mut tl, vec![pad_enter()], Modifiers::NONE);
     h.apply(&r);
     let source = query::attr_spec(&h.stage, &layer, POS)
         .and_then(|s| s.expression.clone())

@@ -1381,6 +1381,11 @@ pub fn bindings() -> KeymapBindings {
     // and the Project panel rename with Return (their own Enter, which yields
     // to an open dialog) and dialogs confirm with it.
     v.push(Binding::new("Enter", ids::OPEN_SOURCE).when("composition"));
+    // AE's numpad Enter opens it from the Timeline as well, where only Return
+    // renames.
+    for panel in ["composition", "timeline"] {
+        v.push(Binding::new("PadEnter", ids::OPEN_SOURCE).when(panel));
+    }
     KeymapBindings::new(bae_ui::presets::AE_KEYMAP, v).for_workspace(crate::menus::WORKSPACE)
 }
 

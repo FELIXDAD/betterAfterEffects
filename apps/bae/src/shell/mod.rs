@@ -1689,15 +1689,6 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.redraw(event_loop);
             return;
         }
-        // egui reports keypad Enter as Enter; AE tells them apart.
-        if let WindowEvent::KeyboardInput { event: key, .. } = &event
-            && key.state.is_pressed()
-            && let winit::keyboard::PhysicalKey::Code(
-                code @ (winit::keyboard::KeyCode::Enter | winit::keyboard::KeyCode::NumpadEnter),
-            ) = key.physical_key
-        {
-            bae_ui::set_keypad_enter(code == winit::keyboard::KeyCode::NumpadEnter);
-        }
         #[cfg(target_os = "macos")]
         if matches!(
             event,
@@ -1719,10 +1710,12 @@ impl ApplicationHandler<UserEvent> for Shell {
         }
         let before = view.egui_state.egui_input().events.len();
         let response = view.egui_state.on_window_event(&view.window, &event);
-        // Shift+numpad navigation keys (Windows drops Shift around them, #468).
+        // Shift+numpad navigation keys (Windows drops Shift around them, #468);
+        // the numpad Enter is its own key for shortcuts.
         if let WindowEvent::KeyboardInput { event: key, .. } = &event
             && let winit::keyboard::PhysicalKey::Code(code) = key.physical_key
         {
+            numpad::mark_pad_enter(&mut view.egui_state.egui_input_mut().events, before, code);
             numpad::restore_shift(
                 &mut view.egui_state.egui_input_mut().events,
                 before,
