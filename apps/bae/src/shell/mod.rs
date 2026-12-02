@@ -62,9 +62,12 @@ use winit::window::{Window, WindowId};
 
 use crate::document::{Document, Outcome};
 use crate::files::{self, CommitGate, FileDialogs, NoDialogs};
-use crate::ui::{self, PlaceholderViewer, StatusInfo, UiOutput, UiRenderer, Workspace};
+use crate::ui::{
+    self, PendingAlert, PlaceholderViewer, StatusInfo, UiOutput, UiRenderer, Workspace,
+};
 use bae_ui::Invocation;
 use bae_ui::action::ids;
+use bae_ui::dialog::{Alert, AlertButton, AlertKind};
 use bae_ui::history::HistoryLog;
 use window_state::{WindowState, WorkbenchSettings};
 
@@ -197,6 +200,11 @@ pub(crate) fn media_folders(
         &folder("disk.media_cache_database_folder"),
         &folder("disk.media_cache_folder"),
     )
+}
+
+/// Quit, then start again in Safe Mode (installed plugins off).
+fn restart_in_safe_mode() -> Invocation {
+    Invocation::with_params(ids::QUIT, serde_json::json!({ "restart_safe": true }))
 }
 
 fn measure_cache_volume(proxy: EventLoopProxy<UserEvent>, dir: std::path::PathBuf) {
@@ -805,7 +813,7 @@ impl Shell {
         };
         match inv.id.as_str() {
             ids::QUIT => {
-                self.quit(event_loop);
+                self.quit(event_loop, &inv);
                 return;
             }
             ids::ABOUT => self.workspace.show_about(),
@@ -819,14 +827,15 @@ impl Shell {
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
             id if files::is_file_command(id) => {
                 // Saves record the open comps; another project restores its own.
-                let mut dialogs = self.dialogs();
-                let outcome = crate::view_state::run_file_command(
-                    &mut self.app,
-                    &mut self.document,
-                    &mut self.workspace,
-                    &mut *dialogs,
-                    &inv,
-                );
+                let outcome = self.with_dialogs(&inv, |shell, dialogs| {
+                    crate::view_state::run_file_command(
+                        &mut shell.app,
+                        &mut shell.document,
+                        &mut shell.workspace,
+                        dialogs,
+                        &inv,
+                    )
+                });
                 if self.smoke.is_none()
                     && inv.id != ids::SAVE_A_COPY
                     && matches!(
@@ -1084,31 +1093,24 @@ impl Shell {
             } else if let Some((title, body)) =
                 crate::ui::hardware_information(&request, self.app.resources())
             {
-                let mut dialog = rfd::MessageDialog::new()
-                    .set_title(title)
-                    .set_description(body);
-                if let Some(view) = &self.view {
-                    dialog = dialog.set_parent(&*view.window);
-                }
-                dialog.show();
+                let mut alert = Alert::ok(AlertKind::Info, body);
+                alert.title = title.to_owned();
+                self.workspace.alert(PendingAlert::new(alert));
             } else if request == crate::ui::crash_repair::START_IN_SAFE_MODE {
                 // Crash Repair Options: the user chose it, no second question.
-                self.quit(event_loop);
-                self.restart_safe = event_loop.exiting();
+                self.quit(event_loop, &restart_in_safe_mode());
             } else if request == "startup_repair.start_in_safe_mode" {
-                let mut dialog = rfd::MessageDialog::new()
-                    .set_title(tr("Start in Safe Mode..."))
-                    .set_description(tr(
-                        "Restart BAE with installed plugins disabled for this session?",
-                    ))
-                    .set_buttons(rfd::MessageButtons::OkCancel);
-                if let Some(view) = &self.view {
-                    dialog = dialog.set_parent(&*view.window);
-                }
-                if dialog.show() == rfd::MessageDialogResult::Ok {
-                    self.quit(event_loop);
-                    self.restart_safe = event_loop.exiting();
-                }
+                self.workspace.alert(PendingAlert {
+                    alert: Alert::new(
+                        AlertKind::Warning,
+                        tr("Restart BAE with installed plugins disabled for this session?"),
+                        vec![
+                            AlertButton::new(tr("OK")).default(),
+                            AlertButton::new(tr("Cancel")).cancel(),
+                        ],
+                    ),
+                    then: vec![Some(restart_in_safe_mode()), None],
+                });
             } else if request == crate::ui::REVEAL_PREFERENCES {
                 if let Some(dirs) = self.app.resource::<AppDirs>() {
                     reveal(&dirs.config_file(bae_prefs::FILE_NAME));
@@ -1246,8 +1248,8 @@ impl Shell {
         }
     }
 
-    /// The dialogs file commands use: native ones owned by the window, none in
-    /// smoke tests (they must never block).
+    /// The file pickers outside the file commands (Preferences' Choose…
+    /// buttons): native ones owned by the window, none in smoke tests.
     fn dialogs(&self) -> Box<dyn FileDialogs> {
         if self.smoke.is_some() {
             Box::new(NoDialogs)
@@ -1258,23 +1260,50 @@ impl Shell {
         }
     }
 
+    /// Runs `run` with the file dialogs for `inv`: none in smoke tests (they
+    /// must never block), else the native pickers with AE-style alerts for the
+    /// questions and errors ([`files::Asking`]: an unanswered question stops
+    /// the run, and the alert's buttons run `inv` again with the answer).
+    fn with_dialogs<T>(
+        &mut self,
+        inv: &Invocation,
+        run: impl FnOnce(&mut Self, &mut dyn FileDialogs) -> T,
+    ) -> T {
+        if self.smoke.is_some() {
+            return run(self, &mut NoDialogs);
+        }
+        let mut pickers = dialogs::Native::new(self.view.as_ref().map(|v| v.window.clone()));
+        let mut asking = files::Asking::new(&mut pickers, inv);
+        let out = run(self, &mut asking);
+        for alert in asking.alerts(inv) {
+            self.workspace.alert(alert);
+        }
+        self.request_redraw();
+        out
+    }
+
     /// Quit (menu, Cmd/Ctrl+Q, closing the window) unless the user keeps the
-    /// project open at the unsaved-changes question.
-    fn quit(&mut self, event_loop: &ActiveEventLoop) {
+    /// project open at the unsaved-changes question. `{"restart_safe": true}`:
+    /// then restart in Safe Mode.
+    fn quit(&mut self, event_loop: &ActiveEventLoop, inv: &Invocation) {
         if self.smoke.is_none() {
-            let mut dialogs = self.dialogs();
-            if !crate::view_state::confirm_quit(
-                &self.app,
-                &mut self.document,
-                &self.workspace,
-                &mut *dialogs,
-            ) {
-                self.request_redraw();
+            let go = self.with_dialogs(inv, |shell, dialogs| {
+                crate::view_state::confirm_quit(
+                    &shell.app,
+                    &mut shell.document,
+                    &shell.workspace,
+                    dialogs,
+                )
+            });
+            if !go {
                 return;
             }
         }
         self.save_window_state();
         event_loop.exit();
+        if inv.params.get("restart_safe").and_then(|v| v.as_bool()) == Some(true) {
+            self.restart_safe = event_loop.exiting();
+        }
     }
 
     /// Keeps the native window title in step with the project name and the
@@ -1795,7 +1824,9 @@ impl ApplicationHandler<UserEvent> for Shell {
                     self.build_menu();
                 }
                 if let Some(message) = self.startup_error.take() {
-                    self.dialogs().error(&message);
+                    tracing::error!("{message}");
+                    self.workspace
+                        .alert(PendingAlert::new(Alert::ok(AlertKind::Error, message)));
                 }
             }
             Err(error) => self.fail(event_loop, &error),

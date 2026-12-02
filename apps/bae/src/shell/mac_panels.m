@@ -96,25 +96,6 @@ NSArray<NSURL *> *bae_import_panel(NSView *owner, NSArray<NSString *> *labels, N
     return panel.URLs;
 }
 
-NSInteger bae_confirm_close(NSView *owner, NSArray<NSString *> *labels) {
-    NSAlert *alert = [NSAlert new];
-    alert.messageText = labels[0];
-    alert.informativeText = labels[1];
-    [alert addButtonWithTitle:labels[2]].keyEquivalent = @"\r";
-    [alert addButtonWithTitle:labels[3]].keyEquivalent = @"\033";
-    NSButton *discard = [alert addButtonWithTitle:labels[4]];
-    discard.keyEquivalent = @"d";
-    discard.keyEquivalentModifierMask = NSEventModifierFlagCommand;
-    if (@available(macOS 11, *)) discard.hasDestructiveAction = YES;
-    if (owner.window) {
-        [alert beginSheetModalForWindow:owner.window completionHandler:^(NSModalResponse result) {
-            [NSApp stopModalWithCode:result];
-        }];
-        return [NSApp runModalForWindow:alert.window] - NSAlertFirstButtonReturn;
-    }
-    return [alert runModal] - NSAlertFirstButtonReturn;
-}
-
 void bae_dock_progress(int percent) {
     NSApp.dockTile.badgeLabel = percent < 0 ? nil : [NSString stringWithFormat:@"%d%%", percent];
 }

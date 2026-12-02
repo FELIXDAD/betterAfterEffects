@@ -246,10 +246,23 @@ fn render_offscreen(
                 }
                 continue;
             }
+            let Some(rest) = workspace.handle(inv, &document, resources) else {
+                continue;
+            };
+            // File commands as in the shell, without file dialogs: their
+            // questions and errors are alerts (screenshots of them).
+            if crate::files::is_file_command(&rest.id) {
+                let mut none = crate::files::NoDialogs;
+                let mut asking = crate::files::Asking::new(&mut none, &rest);
+                crate::files::run(&mut document, &mut asking, &rest, None);
+                for alert in asking.alerts(&rest) {
+                    workspace.alert(alert);
+                }
+                continue;
+            }
             // What no panel takes is a model command, as in the shell.
-            if let Some(rest) = workspace.handle(inv, &document, resources)
-                && let crate::document::Outcome::Unknown | crate::document::Outcome::Failed(_) =
-                    document.run(&rest)
+            if let crate::document::Outcome::Unknown | crate::document::Outcome::Failed(_) =
+                document.run(&rest)
             {
                 tracing::debug!("headless: unhandled `{}`", rest.id);
             }

@@ -1,8 +1,9 @@
-//! Native dialogs for the file commands (rfd): NSOpenPanel / NSSavePanel / NSAlert
-//! sheets on macOS, IFileOpenDialog / IFileSaveDialog / MessageBoxW on Windows,
-//! owned by the main window. Other platforms fall back to [`NoDialogs`]. Save As
-//! on Windows is our own IFileSaveDialog ([`super::win_save`]), which treats a
-//! `.bae` folder as the project it is instead of walking into it.
+//! Native file dialogs for the file commands (rfd): NSOpenPanel / NSSavePanel
+//! sheets on macOS, IFileOpenDialog / IFileSaveDialog on Windows, owned by the
+//! main window. Other platforms fall back to [`NoDialogs`]. Save As on Windows
+//! is our own IFileSaveDialog ([`super::win_save`]), which treats a `.bae`
+//! folder as the project it is instead of walking into it. Questions and errors
+//! are AE-style alerts, not native message boxes ([`crate::files::Asking`]).
 //!
 //! A `.bae` project is a folder. macOS panels can pick a file or a folder, so the
 //! open panel accepts `.bae` folders and `.baez` files directly; Windows dialogs
@@ -14,9 +15,7 @@ use std::sync::Arc;
 
 use winit::window::Window;
 
-#[cfg(not(any(target_os = "macos", windows)))]
-use crate::files::NoDialogs;
-use crate::files::{FileDialogs, UnsavedChoice};
+use crate::files::{FileDialogs, NoDialogs, UnsavedChoice};
 #[cfg(any(target_os = "macos", windows))]
 use crate::i18n::tr;
 
@@ -36,14 +35,6 @@ impl Native {
 impl Native {
     fn files(&self) -> rfd::FileDialog {
         let dialog = rfd::FileDialog::new();
-        match &self.parent {
-            Some(window) => dialog.set_parent(&**window),
-            None => dialog,
-        }
-    }
-
-    fn message(&self, level: rfd::MessageLevel) -> rfd::MessageDialog {
-        let dialog = rfd::MessageDialog::new().set_level(level);
         match &self.parent {
             Some(window) => dialog.set_parent(&**window),
             None => dialog,
@@ -93,81 +84,6 @@ impl FileDialogs for Native {
         }
     }
 
-    fn ask_unsaved(&mut self, name: &str) -> UnsavedChoice {
-        let question = tr("Save changes to “{}” before closing?").replace("{}", name);
-        #[cfg(target_os = "macos")]
-        return super::mac_panels::confirm(self.parent.as_deref(), &question);
-        #[cfg(windows)]
-        {
-            let dialog = self.message(rfd::MessageLevel::Warning);
-            let result = dialog
-                .set_title(bae_platform::APP_NAME)
-                .set_description(question.as_str())
-                .set_buttons(rfd::MessageButtons::YesNoCancel)
-                .show();
-            match result {
-                rfd::MessageDialogResult::Yes => UnsavedChoice::Save,
-                rfd::MessageDialogResult::No => UnsavedChoice::DontSave,
-                _ => UnsavedChoice::Cancel,
-            }
-        }
-    }
-
-    fn confirm_replace(&mut self, name: &str) -> bool {
-        let question = tr("“{}” already exists. Do you want to replace it?").replace("{}", name);
-        let detail = tr("The existing project is replaced. This cannot be undone.");
-        let dialog = self.message(rfd::MessageLevel::Warning);
-        #[cfg(target_os = "macos")]
-        {
-            let replace = tr("Replace").to_owned();
-            let result = dialog
-                .set_title(question.as_str())
-                .set_description(detail)
-                .set_buttons(rfd::MessageButtons::OkCancelCustom(
-                    replace.clone(),
-                    tr("Cancel").to_owned(),
-                ))
-                .show();
-            matches!(result, rfd::MessageDialogResult::Custom(c) if c == replace)
-        }
-        #[cfg(windows)]
-        {
-            let result = dialog
-                .set_title(bae_platform::APP_NAME)
-                .set_description(format!("{question}\n\n{detail}"))
-                .set_buttons(rfd::MessageButtons::YesNo)
-                .show();
-            result == rfd::MessageDialogResult::Yes
-        }
-    }
-
-    fn confirm_revert(&mut self) -> bool {
-        let question =
-            tr("Revert the project to the last saved version? All changes will be lost.");
-        let dialog = self.message(rfd::MessageLevel::Warning);
-        #[cfg(target_os = "macos")]
-        {
-            let revert = tr("Revert").to_owned();
-            let result = dialog
-                .set_title(question)
-                .set_buttons(rfd::MessageButtons::OkCancelCustom(
-                    revert.clone(),
-                    tr("Cancel").to_owned(),
-                ))
-                .show();
-            matches!(result, rfd::MessageDialogResult::Custom(c) if c == revert)
-        }
-        #[cfg(windows)]
-        {
-            let result = dialog
-                .set_title(bae_platform::APP_NAME)
-                .set_description(question)
-                .set_buttons(rfd::MessageButtons::OkCancel)
-                .show();
-            result == rfd::MessageDialogResult::Ok
-        }
-    }
-
     fn save_dialog_confirms_replace(&self) -> bool {
         // In BAE.app, `.bae` is a package (Info.plist), so the save panel treats
         // it as a file and asks before replacing; a bare binary does not.
@@ -176,21 +92,18 @@ impl FileDialogs for Native {
                 .is_ok_and(|exe| exe.to_string_lossy().contains(".app/Contents/MacOS/"))
     }
 
+    // The questions and errors are alerts ([`crate::files::Asking`]); a run
+    // without them asks nothing.
+    fn ask_unsaved(&mut self, name: &str) -> UnsavedChoice {
+        NoDialogs.ask_unsaved(name)
+    }
+
+    fn confirm_replace(&mut self, name: &str) -> bool {
+        NoDialogs.confirm_replace(name)
+    }
+
     fn error(&mut self, message: &str) {
-        tracing::error!("{message}");
-        let (title, detail) = message.split_once("\n\n").unwrap_or((message, ""));
-        // NSAlert shows the title bold with the detail below; a MessageBox has
-        // a caption and a body.
-        let (title, detail) = if cfg!(windows) {
-            (bae_platform::APP_NAME, message)
-        } else {
-            (title, detail)
-        };
-        self.message(rfd::MessageLevel::Error)
-            .set_title(title)
-            .set_description(detail)
-            .set_buttons(rfd::MessageButtons::Ok)
-            .show();
+        NoDialogs.error(message);
     }
 }
 

@@ -97,13 +97,10 @@ const ZH: &[(&str, &str)] = &[
         "BAE 项目（.baez、project.json）",
     ),
     ("Format:", "格式："),
+    // AE 2026 zh_CN: SaveAlert.
     (
         "Save changes to “{}” before closing?",
-        "关闭前是否保存对“{}”的更改？",
-    ),
-    (
-        "If you don't save, your changes will be lost.",
-        "如果不保存，你的更改将会丢失。",
+        "是否在关闭前保存对“{}”所做的更改？",
     ),
     ("Don't Save", "不保存"),
     (
@@ -340,7 +337,6 @@ mod tests {
                 "BAE Project (.baez, project.json)",
                 "Format:",
                 "Save changes to “{}” before closing?",
-                "If you don't save, your changes will be lost.",
                 "Save",
                 "Don't Save",
                 "Cancel",

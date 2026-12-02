@@ -84,6 +84,201 @@ impl FileDialogs for NoDialogs {
     }
 }
 
+/// One answer of a file command's run, kept in the command's `answers`
+/// parameter so the command runs again up to where it stopped.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    /// A file dialog's path (`None`: cancelled).
+    Picked(Option<PathBuf>),
+    Save,
+    DontSave,
+    Replace,
+    Revert,
+}
+
+/// The question a run stopped at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Question {
+    /// Save changes to the project before closing?
+    Unsaved(String),
+    /// Replace the existing project of that name?
+    Replace(String),
+    /// Revert to the last saved version?
+    Revert,
+}
+
+/// The parameter that carries a command's [`Answer`]s.
+pub const ANSWERS: &str = "answers";
+
+/// The app's file dialogs: the file pickers are `pickers`' (native), every
+/// question is an AE-style alert ([`bae_ui::dialog::alert`]). The UI cannot wait
+/// for an answer, so a run with no answer yet stops there as if cancelled (no
+/// flow changes anything before it asks) and [`Self::alerts`] gives the alert,
+/// whose buttons run the command again with the answers so far plus theirs:
+/// paths already picked are not asked for again. Errors become OK alerts.
+pub struct Asking<'a> {
+    pickers: &'a mut dyn FileDialogs,
+    replay: std::collections::VecDeque<Answer>,
+    answered: Vec<Answer>,
+    asked: Option<Question>,
+    errors: Vec<String>,
+}
+
+impl<'a> Asking<'a> {
+    /// The dialogs for a run of `inv` (with the answers it carries).
+    pub fn new(pickers: &'a mut dyn FileDialogs, inv: &Invocation) -> Self {
+        let replay = inv
+            .params
+            .get(ANSWERS)
+            .and_then(|a| serde_json::from_value::<Vec<Answer>>(a.clone()).ok())
+            .unwrap_or_default();
+        Asking {
+            pickers,
+            replay: replay.into(),
+            answered: Vec::new(),
+            asked: None,
+            errors: Vec::new(),
+        }
+    }
+
+    /// The next replayed answer when `matches` it; else the question is
+    /// asked (`None`). A replay that no longer fits is dropped.
+    fn answer(&mut self, question: Question, matches: impl Fn(&Answer) -> bool) -> Option<Answer> {
+        if self.asked.is_some() {
+            return None;
+        }
+        match self.replay.pop_front() {
+            Some(answer) if matches(&answer) => {
+                self.answered.push(answer.clone());
+                Some(answer)
+            }
+            _ => {
+                self.replay.clear();
+                self.asked = Some(question);
+                None
+            }
+        }
+    }
+
+    fn pick(
+        &mut self,
+        show: impl FnOnce(&mut dyn FileDialogs) -> Option<PathBuf>,
+    ) -> Option<PathBuf> {
+        if self.asked.is_some() {
+            return None;
+        }
+        let path = match self.replay.pop_front() {
+            Some(Answer::Picked(path)) => path,
+            _ => {
+                self.replay.clear();
+                show(&mut *self.pickers)
+            }
+        };
+        self.answered.push(Answer::Picked(path.clone()));
+        path
+    }
+
+    /// What to show after the run: an alert per error, then the question with
+    /// the command again for each button that goes on (Cancel: nothing).
+    pub fn alerts(self, inv: &Invocation) -> Vec<crate::ui::PendingAlert> {
+        use bae_ui::dialog::{Alert, AlertButton, AlertKind};
+        let mut out: Vec<crate::ui::PendingAlert> = self
+            .errors
+            .iter()
+            .map(|message| {
+                crate::ui::PendingAlert::new(Alert::ok(AlertKind::Error, message.as_str()))
+            })
+            .collect();
+        let Some(question) = self.asked else {
+            return out;
+        };
+        let cancel = || AlertButton::new(tr("Cancel")).cancel();
+        let (message, buttons, answers) = match &question {
+            Question::Unsaved(name) => (
+                tr("Save changes to “{}” before closing?").replace("{}", name),
+                vec![
+                    AlertButton::new(tr("Save")).key('S').default(),
+                    AlertButton::new(tr("Don't Save")).key('D'),
+                    cancel(),
+                ],
+                vec![Some(Answer::Save), Some(Answer::DontSave), None],
+            ),
+            Question::Replace(name) => (
+                format!(
+                    "{}\n\n{}",
+                    tr("“{}” already exists. Do you want to replace it?").replace("{}", name),
+                    tr("The existing project is replaced. This cannot be undone.")
+                ),
+                vec![AlertButton::new(tr("Replace")).key('R').default(), cancel()],
+                vec![Some(Answer::Replace), None],
+            ),
+            Question::Revert => (
+                tr("Revert the project to the last saved version? All changes will be lost.")
+                    .to_owned(),
+                vec![AlertButton::new(tr("Revert")).key('R').default(), cancel()],
+                vec![Some(Answer::Revert), None],
+            ),
+        };
+        let then = answers
+            .into_iter()
+            .map(|answer| {
+                let mut answered = self.answered.clone();
+                answered.push(answer?);
+                let mut again = inv.clone();
+                if !again.params.is_object() {
+                    again.params = serde_json::json!({});
+                }
+                again.params[ANSWERS] = serde_json::to_value(answered).ok()?;
+                Some(again)
+            })
+            .collect();
+        out.push(crate::ui::PendingAlert {
+            alert: Alert::new(AlertKind::Warning, message, buttons),
+            then,
+        });
+        out
+    }
+}
+
+impl FileDialogs for Asking<'_> {
+    fn pick_project(&mut self) -> Option<PathBuf> {
+        self.pick(|d| d.pick_project())
+    }
+
+    fn pick_save_path(&mut self, name: &str, dir: Option<&Path>) -> Option<PathBuf> {
+        self.pick(|d| d.pick_save_path(name, dir))
+    }
+
+    fn ask_unsaved(&mut self, name: &str) -> UnsavedChoice {
+        let question = Question::Unsaved(name.to_owned());
+        match self.answer(question, |a| matches!(a, Answer::Save | Answer::DontSave)) {
+            Some(Answer::Save) => UnsavedChoice::Save,
+            Some(_) => UnsavedChoice::DontSave,
+            None => UnsavedChoice::Cancel,
+        }
+    }
+
+    fn confirm_replace(&mut self, name: &str) -> bool {
+        let question = Question::Replace(name.to_owned());
+        self.answer(question, |a| *a == Answer::Replace).is_some()
+    }
+
+    fn save_dialog_confirms_replace(&self) -> bool {
+        self.pickers.save_dialog_confirms_replace()
+    }
+
+    fn confirm_revert(&mut self) -> bool {
+        self.answer(Question::Revert, |a| *a == Answer::Revert)
+            .is_some()
+    }
+
+    fn error(&mut self, message: &str) {
+        tracing::error!("{message}");
+        self.errors.push(message.to_owned());
+    }
+}
+
 /// What a file command did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileOutcome {
@@ -913,5 +1108,109 @@ mod tests {
             with_project_extension("a.v2".into()),
             PathBuf::from("a.v2.bae")
         );
+    }
+
+    /// One run of `inv` with the app's alert dialogs: the outcome and the
+    /// alerts it leaves.
+    fn ask(
+        doc: &mut Document,
+        d: &mut Script,
+        inv: &Invocation,
+    ) -> (FileOutcome, Vec<crate::ui::PendingAlert>) {
+        let mut asking = Asking::new(d, inv);
+        let outcome = run(doc, &mut asking, inv, None).expect("file command");
+        (outcome, asking.alerts(inv))
+    }
+
+    /// The app asks in an alert: the run stops at the question (nothing
+    /// closes), and the alert's Save / Don't Save run the command again with
+    /// the answer; Cancel runs nothing. The save dialog is not shown twice.
+    #[test]
+    fn alerts_ask_and_run_the_command_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = Document::new(None);
+        let mut d = Script::default();
+        edit(&mut doc, "/Keep");
+
+        let close = Invocation::new(ids::CLOSE_PROJECT);
+        let (outcome, alerts) = ask(&mut doc, &mut d, &close);
+        assert_eq!(outcome, FileOutcome::Cancelled);
+        assert!(has(&doc, "/Keep") && doc.is_dirty());
+        let [question] = alerts.as_slice() else {
+            panic!("one alert: {alerts:?}")
+        };
+        assert_eq!(
+            question.alert.message,
+            "Save changes to “Untitled Project” before closing?"
+        );
+        let labels: Vec<_> = question
+            .alert
+            .buttons
+            .iter()
+            .map(|b| b.label.as_str())
+            .collect();
+        assert_eq!(labels, ["Save", "Don't Save", "Cancel"]);
+        assert!(question.alert.buttons[0].default && question.alert.buttons[2].cancel);
+        assert!(question.then[2].is_none(), "Cancel runs nothing");
+
+        // Save: an untitled project asks where, once, then closes.
+        let save = question.then[0].clone().expect("Save runs the command");
+        d.save.push_back(Some(dir.path().join("Kept")));
+        let (outcome, alerts) = ask(&mut doc, &mut d, &save);
+        assert_eq!(outcome, FileOutcome::Replaced);
+        assert!(alerts.is_empty());
+        assert!(dir.path().join("Kept.bae").exists() && !has(&doc, "/Keep"));
+
+        // Save As onto it: the replace question, then the same path again
+        // without a second save dialog.
+        edit(&mut doc, "/Other");
+        d.save.push_back(Some(dir.path().join("Kept.bae")));
+        let save_as = Invocation::new(ids::SAVE_AS);
+        let (outcome, alerts) = ask(&mut doc, &mut d, &save_as);
+        assert_eq!(outcome, FileOutcome::Cancelled);
+        assert_eq!(alerts.len(), 1);
+        assert!(
+            alerts[0]
+                .alert
+                .message
+                .starts_with("“Kept.bae” already exists.")
+        );
+        let replace = alerts[0].then[0].clone().expect("Replace");
+        let (outcome, alerts) = ask(&mut doc, &mut d, &replace);
+        assert_eq!(outcome, FileOutcome::Saved);
+        assert!(alerts.is_empty() && d.save.is_empty());
+        assert_eq!(d.suggested.len(), 2, "one save dialog per Save As");
+
+        // Don't Save drops the changes.
+        edit(&mut doc, "/Dropped");
+        let (_, alerts) = ask(&mut doc, &mut d, &Invocation::new(ids::NEW_PROJECT));
+        let dont = alerts[0].then[1].clone().expect("Don't Save");
+        assert_eq!(ask(&mut doc, &mut d, &dont).0, FileOutcome::Replaced);
+        assert!(!has(&doc, "/Dropped"));
+    }
+
+    /// Errors are OK alerts (AE: "Could not open the project.").
+    #[test]
+    fn errors_are_alerts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = Document::new(None);
+        let mut d = Script::default();
+        let open = Invocation::with_params(
+            ids::OPEN_PROJECT,
+            serde_json::json!({ "path": dir.path().join("Missing.bae") }),
+        );
+        let (outcome, alerts) = ask(&mut doc, &mut d, &open);
+        assert_eq!(outcome, FileOutcome::Failed);
+        let [error] = alerts.as_slice() else {
+            panic!("one alert: {alerts:?}")
+        };
+        assert_eq!(error.alert.kind, bae_ui::dialog::AlertKind::Error);
+        assert!(
+            error.alert.message.contains("Missing.bae"),
+            "{}",
+            error.alert.message
+        );
+        assert_eq!(error.alert.buttons.len(), 1);
+        assert!(error.then.iter().all(Option::is_none));
     }
 }

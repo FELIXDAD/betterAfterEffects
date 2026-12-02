@@ -214,6 +214,24 @@ pub struct Workspace {
     /// Requests for the shell from the workspace's own dialogs (answered with
     /// the Preferences buttons' requests).
     host_requests: Vec<String>,
+    /// AE-style alerts in turn (the first shows), over everything else.
+    alerts: std::collections::VecDeque<PendingAlert>,
+}
+
+/// An AE-style alert ([`bae_ui::dialog::alert`]) waiting for its answer:
+/// `then[n]` is what button `n` runs (`None`: nothing, as Cancel).
+#[derive(Clone, Debug)]
+pub struct PendingAlert {
+    pub alert: bae_ui::dialog::Alert,
+    pub then: Vec<Option<Invocation>>,
+}
+
+impl PendingAlert {
+    /// An alert whose buttons only close it.
+    pub fn new(alert: bae_ui::dialog::Alert) -> Self {
+        let then = vec![None; alert.buttons.len()];
+        PendingAlert { alert, then }
+    }
 }
 
 impl Workspace {
@@ -257,6 +275,7 @@ impl Workspace {
             project_requested: false,
             clear_cache: None,
             host_requests: Vec::new(),
+            alerts: std::collections::VecDeque::new(),
             prefs,
             settings: bae_ui::settings::SettingsDialog::default()
                 .with_cache_root(
@@ -328,6 +347,7 @@ impl Workspace {
     /// Whether Home or another dialog currently owns keyboard input.
     pub fn modal_open(&self, resources: &Resources) -> bool {
         self.home
+            || !self.alerts.is_empty()
             || self.crash_repair.is_some()
             || self.clear_cache.is_some()
             || self.workbench.modal_open(resources)
@@ -337,7 +357,31 @@ impl Workspace {
     /// Home gives way to native menu commands. Other dialogs retain their modal guard.
     pub fn accepts_native_menu(&mut self, resources: &Resources, inv: &Invocation) -> bool {
         self.dismiss_home();
-        inv.id == bae_ui::action::ids::QUIT || !self.modal_open(resources)
+        (inv.id == bae_ui::action::ids::QUIT && self.alerts.is_empty())
+            || !self.modal_open(resources)
+    }
+
+    /// Shows `pending` after the alerts before it (the same alert once).
+    pub fn alert(&mut self, pending: PendingAlert) {
+        if !self.alerts.iter().any(|a| a.alert == pending.alert) {
+            self.alerts.push_back(pending);
+        }
+    }
+
+    /// The alert showing, if any.
+    #[cfg(test)]
+    pub fn current_alert(&self) -> Option<&bae_ui::dialog::Alert> {
+        self.alerts.front().map(|a| &a.alert)
+    }
+
+    /// The first alert, drawn before everything else so it takes Enter, Esc
+    /// and the mnemonics first; what its chosen button runs.
+    fn show_alert(&mut self, ctx: &egui::Context) -> Option<Invocation> {
+        let pending = self.alerts.front()?;
+        let chosen = bae_ui::dialog::alert(ctx, egui::Id::new("bae.alert"), &pending.alert)?;
+        let mut pending = self.alerts.pop_front()?;
+        ctx.request_repaint();
+        pending.then.get_mut(chosen).and_then(Option::take)
     }
 
     /// Edit ▸ Purge's cache items: AE's Clear Disk Cache / Clear 3D Cache
@@ -385,6 +429,7 @@ impl Workspace {
             // Native events can arrive before another frame refreshes the workbench.
             self.workbench.set_external_modal(
                 self.settings.is_open()
+                    || !self.alerts.is_empty()
                     || self.crash_repair.is_some()
                     || self.clear_cache.is_some(),
             );
@@ -469,6 +514,19 @@ impl Workspace {
         doc: &Document,
         resources: &Resources,
     ) -> Vec<Invocation> {
+        let answered = self.show_alert(ui.ctx());
+        let mut out = self.frame_ui(ui, status, doc, resources);
+        out.extend(answered);
+        out
+    }
+
+    fn frame_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        status: &StatusInfo,
+        doc: &Document,
+        resources: &Resources,
+    ) -> Vec<Invocation> {
         // egui uses these timings for hover tips on both enabled and disabled controls.
         let show_tips = self.prefs.current().bool("appearance.show_tool_tips");
         let interaction = &ui.ctx().global_style().interaction;
@@ -542,6 +600,7 @@ impl Workspace {
         self.workbench.set_external_modal(
             self.settings.is_open()
                 || self.home
+                || !self.alerts.is_empty()
                 || self.crash_repair.is_some()
                 || self.clear_cache.is_some(),
         );

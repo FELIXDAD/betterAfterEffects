@@ -164,7 +164,9 @@ pub fn run_file_command(
         if files::save_target(target) != *target {
             Some(FileOutcome::Failed)
         } else {
-            Some(files::save_picked(doc, dialogs, target.clone(), false))
+            // A script's save replaces an existing file without asking (AE's
+            // `Project.save(file)`): nobody is there to answer an alert.
+            Some(files::save_picked(doc, dialogs, target.clone(), true))
         }
     } else {
         files::run(

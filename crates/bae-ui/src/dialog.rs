@@ -1116,3 +1116,383 @@ mod tests {
         assert!(form.clicked, "Space did not press the focused button");
     }
 }
+
+// ---------------------------------------------------------------- alerts ----
+
+/// The icon at the right of an [`Alert`]'s title (AE 26: an orange warning
+/// triangle; errors red, information blue).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlertKind {
+    Warning,
+    Error,
+    Info,
+}
+
+/// One button of an [`Alert`]. `key`: the mnemonic (AE: S for Save, D for
+/// Don't Save), shown as "(S)" after a Chinese label on Windows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AlertButton {
+    pub label: String,
+    pub key: Option<char>,
+    /// Enter presses it; it has the focus ring.
+    pub default: bool,
+    /// Esc presses it.
+    pub cancel: bool,
+}
+
+impl AlertButton {
+    pub fn new(label: &str) -> Self {
+        AlertButton {
+            label: label.to_owned(),
+            key: None,
+            default: false,
+            cancel: false,
+        }
+    }
+
+    pub fn key(mut self, key: char) -> Self {
+        self.key = Some(key);
+        self
+    }
+
+    pub fn default(mut self) -> Self {
+        self.default = true;
+        self
+    }
+
+    pub fn cancel(mut self) -> Self {
+        self.cancel = true;
+        self
+    }
+}
+
+/// AE 26's alert (the Save changes? box): a dark box with the title (BAE) at
+/// the top left and the kind's icon at the right, a rule, the message, and
+/// round buttons at the bottom right. `buttons` are given default first and
+/// Cancel last (Windows' order: Save, Don't Save, Cancel); macOS shows them
+/// the other way round (Cancel, Don't Save, Save), as AE does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Alert {
+    pub kind: AlertKind,
+    pub title: String,
+    pub message: String,
+    pub buttons: Vec<AlertButton>,
+}
+
+impl Alert {
+    /// An alert titled with the app's name.
+    pub fn new(kind: AlertKind, message: impl Into<String>, buttons: Vec<AlertButton>) -> Self {
+        Alert {
+            kind,
+            title: "BAE".to_owned(),
+            message: message.into(),
+            buttons,
+        }
+    }
+
+    /// The common OK-only box for an error or a notice.
+    pub fn ok(kind: AlertKind, message: impl Into<String>) -> Self {
+        Alert::new(
+            kind,
+            message,
+            vec![AlertButton::new(tr("OK")).default().cancel()],
+        )
+    }
+
+    /// The buttons left to right on this platform.
+    fn order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.buttons.len()).collect();
+        if cfg!(target_os = "macos") {
+            order.reverse();
+        }
+        order
+    }
+
+    /// The button a key presses: Enter the default, Esc the cancel button, a
+    /// letter (alone, with Alt or with Cmd/Ctrl) its mnemonic.
+    fn pressed(&self, ctx: &egui::Context) -> Option<usize> {
+        ctx.input_mut(|i| {
+            if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
+                return self.buttons.iter().position(|b| b.default);
+            }
+            if i.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
+                return self.buttons.iter().position(|b| b.cancel);
+            }
+            for (n, b) in self.buttons.iter().enumerate() {
+                let Some(key) = b.key.and_then(|c| egui::Key::from_name(&c.to_string())) else {
+                    continue;
+                };
+                // NONE also matches Alt (egui ignores extra Alt and Shift).
+                if [egui::Modifiers::NONE, egui::Modifiers::COMMAND]
+                    .iter()
+                    .any(|m| i.consume_key(*m, key))
+                {
+                    return Some(n);
+                }
+            }
+            None
+        })
+    }
+}
+
+/// The message's width (AE fits the box to it): at least this, at most
+/// [`ALERT_MAX`] (wrapped beyond).
+const ALERT_MIN: f32 = 280.0;
+const ALERT_MAX: f32 = 440.0;
+const ALERT_PAD: f32 = 32.0;
+const ALERT_BUTTON_GAP: f32 = 10.0;
+const ALERT_RULE: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
+const ALERT_RING: Color32 = Color32::from_rgb(0x37, 0x8e, 0xf0);
+
+/// The label a button shows: Windows adds the mnemonic to a Chinese label
+/// ("保存(S)"), as AE does.
+fn alert_label(b: &AlertButton) -> String {
+    match b.key {
+        Some(k) if cfg!(windows) && !b.label.is_ascii() => format!("{}({k})", b.label),
+        _ => b.label.clone(),
+    }
+}
+
+/// Draws `alert` (modal, centred over the window); the index of the button
+/// chosen, by click or key, when one was.
+pub fn alert(ctx: &egui::Context, id: Id, alert: &Alert) -> Option<usize> {
+    block_background(ctx, id);
+    let mut chosen = alert.pressed(ctx);
+    let frame = egui::Frame::window(&ctx.global_style())
+        .fill(DIALOG_BG)
+        .stroke(Stroke::new(1.0, color::DIVIDER))
+        .corner_radius(CORNER)
+        .inner_margin(egui::Margin::symmetric(ALERT_PAD as i8, 28));
+    let shown = egui::Window::new(&alert.title)
+        .id(id)
+        .order(Order::Foreground)
+        .frame(frame)
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .movable(false)
+        .pivot(Align2::CENTER_CENTER)
+        .fixed_pos(ctx.content_rect().center())
+        .show(ctx, |ui| {
+            let body = egui::TextStyle::Body.resolve(ui.style());
+            let longest = alert
+                .message
+                .lines()
+                .map(|line| {
+                    ui.painter()
+                        .layout_no_wrap(line.to_owned(), body.clone(), Color32::WHITE)
+                        .size()
+                        .x
+                })
+                .fold(0.0, f32::max);
+            let buttons = alert
+                .buttons
+                .iter()
+                .map(|b| alert_button_galley(ui, &alert_label(b)).1)
+                .sum::<f32>()
+                + ALERT_BUTTON_GAP * alert.buttons.len().saturating_sub(1) as f32;
+            ui.set_width(longest.clamp(ALERT_MIN, ALERT_MAX).max(buttons).ceil());
+            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+            // The title and the icon on one line, the rule under them.
+            let title_font = theme::bold(ui.ctx(), 17.0).unwrap_or(FontId::proportional(17.0));
+            let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+            let p = ui.painter();
+            p.text(
+                row.left_center(),
+                Align2::LEFT_CENTER,
+                &alert.title,
+                title_font,
+                color::TEXT_STRONG,
+            );
+            let icon =
+                Rect::from_center_size(pos2(row.right() - 10.0, row.center().y), Vec2::splat(20.0));
+            match alert.kind {
+                AlertKind::Warning => crate::icons::paint(
+                    p,
+                    icon,
+                    crate::icons::Icon::Alert,
+                    Color32::from_rgb(0xf2, 0x8c, 0x1a),
+                ),
+                AlertKind::Error => crate::icons::paint(
+                    p,
+                    icon,
+                    crate::icons::Icon::Alert,
+                    Color32::from_rgb(0xe3, 0x4a, 0x3c),
+                ),
+                AlertKind::Info => {
+                    p.circle_filled(icon.center(), 9.0, Color32::from_rgb(0x37, 0x8e, 0xf0));
+                    p.text(
+                        icon.center(),
+                        Align2::CENTER_CENTER,
+                        "i",
+                        FontId::proportional(13.0),
+                        Color32::WHITE,
+                    );
+                }
+            }
+            ui.add_space(10.0);
+            let (rule, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+            ui.painter().rect_filled(rule, 0.0, ALERT_RULE);
+            ui.add_space(14.0);
+            ui.add(
+                egui::Label::new(egui::RichText::new(&alert.message).color(color::TEXT_STRONG))
+                    .wrap(),
+            );
+            ui.add_space(34.0);
+            ui.allocate_ui_with_layout(
+                vec2(ui.available_width(), CONTROL_H),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing = vec2(ALERT_BUTTON_GAP, 0.0);
+                    // Right to left: the last button of the platform order first.
+                    for n in alert.order().into_iter().rev() {
+                        let b = &alert.buttons[n];
+                        if alert_button(ui, &alert_label(b), b.default).clicked() {
+                            chosen = Some(n);
+                        }
+                    }
+                },
+            );
+        });
+    if let Some(shown) = shown {
+        let layer = shown.response.layer_id;
+        ctx.move_to_top(layer);
+        ctx.set_sublayer(blocker_layer(id), layer);
+    }
+    chosen
+}
+
+/// An alert's round button: outlined, the default one with AE's blue focus
+/// ring around it.
+fn alert_button(ui: &mut Ui, label: &str, default: bool) -> egui::Response {
+    let (galley, width) = alert_button_galley(ui, label);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::click());
+    let resp = resp.labeled(egui::WidgetType::Button, label);
+    let p = ui.painter();
+    let hovered = resp.hovered();
+    let border = if hovered {
+        BUTTON_BORDER_HOVER
+    } else {
+        BUTTON_BORDER
+    };
+    if default {
+        p.rect_filled(rect, CONTROL_H / 2.0, Color32::from_rgb(0x3a, 0x3a, 0x3a));
+        p.rect_stroke(
+            rect.expand(2.0),
+            CONTROL_H / 2.0 + 2.0,
+            Stroke::new(2.0, ALERT_RING),
+            egui::StrokeKind::Inside,
+        );
+        p.rect_stroke(
+            rect,
+            CONTROL_H / 2.0,
+            Stroke::new(1.5, Color32::WHITE),
+            egui::StrokeKind::Inside,
+        );
+    } else {
+        p.rect_stroke(
+            rect,
+            CONTROL_H / 2.0,
+            Stroke::new(2.0, border),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let ink = if hovered || default {
+        color::TEXT_STRONG
+    } else {
+        color::TEXT
+    };
+    p.galley_with_override_text_color(rect.center() - galley.size() / 2.0, galley, ink);
+    resp
+}
+
+/// An alert button's label laid out, and the button's width.
+fn alert_button_galley(ui: &Ui, label: &str) -> (std::sync::Arc<egui::Galley>, f32) {
+    let font = theme::bold(ui.ctx(), theme::metrics::FONT_SIZE).unwrap_or_else(theme::body);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, Color32::WHITE);
+    let width = (galley.size().x + 28.0).max(60.0).round();
+    (galley, width)
+}
+
+#[cfg(test)]
+mod alert_tests {
+    use super::*;
+
+    fn save_alert() -> Alert {
+        Alert::new(
+            AlertKind::Warning,
+            "Save changes to “Untitled” before closing?",
+            vec![
+                AlertButton::new("Save").key('S').default(),
+                AlertButton::new("Don't Save").key('D'),
+                AlertButton::new("Cancel").cancel(),
+            ],
+        )
+    }
+
+    fn run(events: Vec<egui::Event>, alert: &Alert) -> Option<usize> {
+        let ctx = crate::testing::ctx_with_fonts();
+        let mut got = None;
+        for e in [Vec::new(), events] {
+            let input = egui::RawInput {
+                events: e,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                got = got.or(super::alert(ui.ctx(), Id::new("alert-test"), alert));
+            });
+            out.textures_delta.clear();
+        }
+        got
+    }
+
+    fn key(k: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    /// Enter is the default button, Esc Cancel, the mnemonic its button
+    /// (alone, with Alt or with Cmd/Ctrl).
+    #[test]
+    fn keys_choose_like_ae() {
+        let a = save_alert();
+        assert_eq!(
+            run(vec![key(egui::Key::Enter, egui::Modifiers::NONE)], &a),
+            Some(0)
+        );
+        assert_eq!(
+            run(vec![key(egui::Key::Escape, egui::Modifiers::NONE)], &a),
+            Some(2)
+        );
+        for m in [
+            egui::Modifiers::NONE,
+            egui::Modifiers::ALT,
+            egui::Modifiers::COMMAND,
+        ] {
+            assert_eq!(run(vec![key(egui::Key::D, m)], &a), Some(1));
+        }
+        assert_eq!(
+            run(vec![key(egui::Key::X, egui::Modifiers::NONE)], &a),
+            None
+        );
+        assert_eq!(run(Vec::new(), &a), None);
+    }
+
+    /// macOS: Cancel, Don't Save, Save left to right; Windows the other way.
+    #[test]
+    fn button_order_follows_the_platform() {
+        let order = save_alert().order();
+        if cfg!(target_os = "macos") {
+            assert_eq!(order, vec![2, 1, 0]);
+        } else {
+            assert_eq!(order, vec![0, 1, 2]);
+        }
+    }
+}
