@@ -433,6 +433,10 @@ pub(crate) struct NumStyle {
     pub field: Option<(f32, f32)>,
     /// Whole values without decimals ("960", "100%", "0x+0°").
     pub trim: bool,
+    /// Components (bit 0 = X …) that differ across the edited properties:
+    /// shown as "–" (AE 26's Properties panel with several layers or
+    /// shapes selected).
+    pub mixed: u8,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -450,7 +454,14 @@ fn number(
     let mut v = ui.data(|d| d.get_temp::<f64>(key)).unwrap_or(model);
     let places = decimals(attr);
     // AE's Properties panel drops a whole value's decimals ("960", "100%").
-    let display = |x: f64| crate::ae_panels::character::trimmed(x, places);
+    let mixed = style.mixed & 1 != 0;
+    let display = |x: f64| {
+        if mixed {
+            "–".to_owned()
+        } else {
+            crate::ae_panels::character::trimmed(x, places)
+        }
+    };
     let parse = |t: &str| widgets::eval(t);
     let resp = ui
         .push_id(id, |ui| {
@@ -460,7 +471,7 @@ fn number(
                 .speed(if attr.ends_with("opacity") { 1.0 } else { 0.5 })
                 .suffix(suffix)
                 .label(name);
-            if style.trim {
+            if style.trim || mixed {
                 hot = hot.text(&display, &parse);
             }
             if let Some((width, _)) = style.field {
@@ -481,6 +492,14 @@ fn number(
         return Num::Commit(v);
     }
     Num::None
+}
+
+/// `style` for component `i` of a vector: its own mixed bit.
+fn component(style: NumStyle, i: usize) -> NumStyle {
+    NumStyle {
+        mixed: (style.mixed >> i) & 1,
+        ..style
+    }
 }
 
 /// Values an enabled expression drives are red (AE).
@@ -549,7 +568,9 @@ pub(crate) fn value_editor_styled(
     };
     ui.spacing_mut().item_spacing.x = 4.0;
     match value {
-        Value::Float(v) if attr.ends_with("rotation") || attr == "rotation" => {
+        Value::Float(v)
+            if attr.ends_with("rotation") || attr == "rotation" || attr.ends_with("skew_axis") =>
+        {
             // AE shows rotation as revolutions + degrees: 1x+30.0°.
             let revs = (v / 360.0).trunc();
             let deg = v - revs * 360.0;
@@ -557,6 +578,7 @@ pub(crate) fn value_editor_styled(
             let plain = NumStyle {
                 field: None,
                 trim: style.trim,
+                mixed: style.mixed & 1,
             };
             let x0 = ui.cursor().left();
             if fields {
@@ -626,7 +648,7 @@ pub(crate) fn value_editor_styled(
                     if i == 1 || fields { suffix(attr) } else { "" },
                     &axis(i),
                     tint,
-                    style,
+                    component(style, i),
                 );
                 apply(n, &|x| {
                     let mut w = v;
@@ -666,7 +688,7 @@ pub(crate) fn value_editor_styled(
                     if i == 2 || fields { suffix(attr) } else { "" },
                     &axis(i),
                     tint,
-                    style,
+                    component(style, i),
                 );
                 apply(n, &|x| {
                     let mut w = v;
@@ -755,10 +777,33 @@ pub(crate) fn apply_edit(
     t: Time,
     edit: Edit,
 ) {
+    apply_edit_with(cx, session, path, attr, t, edit, &[]);
+}
+
+/// [`apply_edit`] that also changes `attr` of `also` (the same property of
+/// the other shapes selected in the Properties panel), in the same step.
+pub(crate) fn apply_edit_with(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    path: &PrimPath,
+    attr: &str,
+    t: Time,
+    edit: Edit,
+    also: &[PrimPath],
+) {
+    let peers_of = |stage: &Stage| {
+        let mut peers = edit_peers(stage, session, path, attr);
+        for p in also {
+            if p != path && !peers.contains(p) {
+                peers.push(p.clone());
+            }
+        }
+        peers
+    };
     match edit {
         Edit::None => {}
         Edit::Live(value) => {
-            let peers = edit_peers(cx.stage, session, path, attr);
+            let peers = peers_of(cx.stage);
             let peers = peer_values(cx.stage, path, attr, t, &value, &peers, true);
             let auto_key = session.lock().auto_key;
             session.lock().scrub = Some(Scrub {
@@ -778,7 +823,7 @@ pub(crate) fn apply_edit(
                 .scrub
                 .as_ref()
                 .is_some_and(|s| s.path == *path && s.attr == attr && s.committed.is_none());
-            let peers = edit_peers(cx.stage, session, path, attr);
+            let peers = peers_of(cx.stage);
             let peers = peer_values(cx.stage, path, attr, t, &value, &peers, dragged);
             // Shown as committed until the command has run.
             let auto_key = session.lock().auto_key;

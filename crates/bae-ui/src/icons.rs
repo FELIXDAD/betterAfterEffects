@@ -189,6 +189,19 @@ pub enum Icon {
     LineCamera,
     LineMonitor,
     LinePlay,
+    // The Properties panel
+    /// An "i" in a circle: a note or a hint.
+    Info,
+    /// A gear: Camera Settings.
+    Settings,
+    /// A stroke's end cut square, round or projecting past the path's end.
+    LineCapButt,
+    LineCapRound,
+    LineCapProjecting,
+    /// A stroke's corner pointed, round or cut off.
+    LineJoinMiter,
+    LineJoinRound,
+    LineJoinBevel,
 }
 
 impl Icon {
@@ -344,6 +357,14 @@ impl Icon {
         Icon::LineCamera,
         Icon::LineMonitor,
         Icon::LinePlay,
+        Icon::Info,
+        Icon::Settings,
+        Icon::LineCapButt,
+        Icon::LineCapRound,
+        Icon::LineCapProjecting,
+        Icon::LineJoinMiter,
+        Icon::LineJoinRound,
+        Icon::LineJoinBevel,
     ];
 }
 

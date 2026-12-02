@@ -39,29 +39,21 @@ fn preview_shortcuts_use_their_profiles_and_restore_the_workspace() {
     assert!(session.lock().is_playing());
 }
 
+/// AE 26: a shape layer's groups in Layer Contents; picking one shows its
+/// Shape Properties (no "Quick Actions").
 #[test]
-fn shape_properties_offer_geometry_and_the_add_menu() {
+fn shape_properties_follow_the_group_picked_in_layer_contents() {
     let mut h = gui();
     comp_with(&mut h, &["shape:rect"]);
     to_front(&mut h, "properties");
-    assert!(find_text(&h, "Quick Actions").is_some());
+    assert!(find_text(&h, "Quick Actions").is_none());
+    assert!(find_text(&h, "Layer Contents").is_some());
+    assert!(find_texts(&h, |t| t.contains("Roundness")).is_empty());
+    let row = h.get_by_label("Rectangle 1").rect();
+    click_at(&mut h, row.center());
+    assert!(find_text(&h, "Shape Properties").is_some());
     assert!(!find_texts(&h, |t| t.contains("Roundness")).is_empty());
-    // The Properties panel's Add (the toolbar has one too with a shape layer selected).
-    let add = h
-        .query_all_by_label("Add")
-        .map(|n| n.rect())
-        .max_by(|a, b| a.top().total_cmp(&b.top()))
-        .expect("Add");
-    click_at(&mut h, add.center());
-    let ellipse = h.get_by_label("Ellipse").rect();
-    click_at(&mut h, ellipse.center());
-    assert!(h.state().stage().traverse().into_iter().any(|p| {
-        h.state()
-            .stage()
-            .prim(&p)
-            .and_then(|v| v.prim_type().cloned())
-            == Some(bae_model::PrimType::ELLIPSE)
-    }));
+    assert_eq!(h.state().session().lock().selected_groups.len(), 1);
 }
 
 #[test]

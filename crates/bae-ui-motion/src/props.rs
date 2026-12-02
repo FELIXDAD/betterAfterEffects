@@ -499,7 +499,7 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
 }
 
 /// A camera's Camera Options, in AE's order.
-const CAMERA_OPTIONS: [&str; 13] = [
+pub(crate) const CAMERA_OPTIONS: [&str; 13] = [
     "camera:zoom",
     "camera:depth_of_field",
     "camera:focus_distance",
@@ -588,7 +588,7 @@ fn material_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
 
 /// A light's Light Options for its type, in AE's order: ambient lights have
 /// only intensity and colour, parallel lights no falloff, spots a cone.
-fn light_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
+pub(crate) fn light_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
     let ty = stage
         .prim(layer)
         .and_then(|v| query::static_value(&v, "light:type"))

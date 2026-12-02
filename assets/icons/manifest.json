@@ -150,6 +150,14 @@
     "LineBox": "spectrum/workflow24/Box.svg",
     "LineCamera": "spectrum/workflow24/MovieCamera.svg",
     "LineMonitor": "spectrum/workflow24/DeviceDesktop.svg",
-    "LinePlay": "spectrum/workflow24/Play.svg"
+    "LinePlay": "spectrum/workflow24/Play.svg",
+    "Info": "spectrum/workflow/InfoOutline.svg",
+    "Settings": "spectrum/workflow/Settings.svg",
+    "LineCapButt": "bae/LineCapButt.svg",
+    "LineCapRound": "bae/LineCapRound.svg",
+    "LineCapProjecting": "bae/LineCapProjecting.svg",
+    "LineJoinMiter": "bae/LineJoinMiter.svg",
+    "LineJoinRound": "bae/LineJoinRound.svg",
+    "LineJoinBevel": "bae/LineJoinBevel.svg"
   }
 }

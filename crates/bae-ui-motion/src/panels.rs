@@ -12,6 +12,9 @@ use egui::{Align2, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
 
 pub(crate) mod audio;
+mod properties;
+
+pub use properties::PropertiesPanel;
 
 use crate::actions::{self, ids};
 use crate::common::{self, EvalCache};
@@ -88,6 +91,85 @@ const PROP_LINK: f32 = 129.0;
 const PROP_VALUE: f32 = 150.0;
 /// Field width and the step to the next field.
 const PROP_FIELD: (f32, f32) = (39.0, 51.0);
+/// Room right of a dropdown that runs to the panel's edge.
+const PROP_MARGIN: f32 = 6.0;
+
+/// A choice (Light Type, Falloff, Iris Shape, a star's Type) as a dropdown
+/// from the value column to the panel's edge; `None` for other values.
+#[allow(clippy::too_many_arguments)]
+fn choice(
+    ui: &mut Ui,
+    id: egui::Id,
+    stage: &Stage,
+    path: &PrimPath,
+    attr: &str,
+    value: &Value,
+    label: &str,
+    right: f32,
+) -> Option<common::Edit> {
+    let width = (right - ui.cursor().left()).max(60.0);
+    if let Some(choices) = common::int_choices(attr) {
+        let cur = match value {
+            Value::Bool(on) => i64::from(*on),
+            v => v.as_f64().map_or(0, |n| n.round() as i64),
+        };
+        let names: Vec<&str> = choices.iter().map(|(_, n)| tr(n)).collect();
+        let mut sel = choices.iter().position(|(v, _)| *v == cur).unwrap_or(0);
+        let before = sel;
+        widgets::dropdown(ui, id.with("int_choice"), &mut sel, &names, width).labeled_value(
+            egui::WidgetType::ComboBox,
+            tr(label),
+            names[sel],
+        );
+        return Some(if sel != before {
+            common::Edit::Commit(Value::Int(choices[sel].0))
+        } else {
+            common::Edit::None
+        });
+    }
+    let Value::Enum(cur) = value else {
+        return None;
+    };
+    let options = stage
+        .prim(path)
+        .and_then(|v| v.prim_type().cloned())
+        .and_then(|t| bae_model::schema::attr_def(&t, attr))
+        .map(|d| d.options)
+        .filter(|o| !o.is_empty())?;
+    let names: Vec<&str> = options.iter().map(|o| tr(choice_label(o))).collect();
+    let mut sel = options.iter().position(|o| o == cur).unwrap_or(0);
+    let before = sel;
+    widgets::dropdown(ui, id.with("choice"), &mut sel, &names, width).labeled_value(
+        egui::WidgetType::ComboBox,
+        tr(label),
+        names[sel],
+    );
+    Some(if sel != before {
+        common::Edit::Commit(Value::Enum(options[sel].into()))
+    } else {
+        common::Edit::None
+    })
+}
+
+/// AE's name for a choice token.
+fn choice_label(token: &str) -> &str {
+    const NAMES: [(&str, &str); 10] = [
+        ("parallel", "Parallel"),
+        ("spot", "Spot"),
+        ("point", "Point"),
+        ("ambient", "Ambient"),
+        ("environment", "Environment"),
+        ("none", "None"),
+        ("smooth", "Smooth"),
+        ("inverse_square_clamped", "Inverse Square Clamped"),
+        ("star", "Star"),
+        ("polygon", "Polygon"),
+    ];
+    NAMES
+        .iter()
+        .find(|(t, _)| *t == token)
+        .map_or(token, |(_, n)| n)
+}
 
 /// A Properties section title ("Layer Transform"), AE's semibold, with an
 /// optional blue action at the value column. Returns whether it was clicked.
@@ -141,7 +223,7 @@ fn prop_section_sized(ui: &mut Ui, title: &str, action: Option<&str>, height: f3
             let resp = ui
                 .interact(
                     Rect::from_min_size(at, link.size()),
-                    ui.id().with(("prop-action", a)),
+                    ui.id().with(("prop-action", title, a)),
                     Sense::click(),
                 )
                 .labeled(egui::WidgetType::Link, a);
@@ -158,7 +240,9 @@ fn prop_section_sized(ui: &mut Ui, title: &str, action: Option<&str>, height: f3
 }
 
 /// One Properties row (AE 26): stopwatch, name, the values in underlined
-/// fields at AE's columns.
+/// fields at AE's columns, a choice in a dropdown. `mixed` marks the
+/// components that differ across the selection ("–"); `also` are the same
+/// property of the other shapes selected, which an edit changes too.
 #[allow(clippy::too_many_arguments)]
 fn prop_row(
     ui: &mut Ui,
@@ -170,12 +254,13 @@ fn prop_row(
     label: &str,
     now: Time,
     dims: usize,
+    mixed: u8,
+    also: &[PrimPath],
 ) {
     let stage = cx.stage;
     let spec = query::attr_spec(stage, path, attr)
         .cloned()
         .unwrap_or_default();
-    let key_now = query::to_key_time(stage, path, now);
     let left = ui.max_rect().left();
     let size = vec2(ui.available_width(), PROP_ROW_H);
     let row = ui.allocate_ui_with_layout(
@@ -193,14 +278,18 @@ fn prop_row(
                 common::goto(ui, left + PROP_STOPWATCH);
                 let mut on = spec.is_animated();
                 if widgets::stopwatch_for(ui, &mut on, tr(label)).clicked() {
-                    cx.invoke_with(
-                        "attr.set_animated",
-                        json!({"path": path, "attr": attr, "animated": !spec.is_animated(), "time": key_now}),
-                    );
+                    for p in std::iter::once(path).chain(also) {
+                        cx.invoke_with(
+                            "attr.set_animated",
+                            json!({"path": p, "attr": attr, "animated": !spec.is_animated(),
+                                "time": query::to_key_time(stage, p, now)}),
+                        );
+                    }
                 }
             }
             common::goto(ui, left + PROP_NAME);
-            let linked = attr.ends_with("scale");
+            // Scale's and a rectangle's or ellipse's Size's link (AE).
+            let linked = attr.ends_with("scale") || attr == "size";
             let name_end = if linked { PROP_LINK } else { PROP_VALUE } - 4.0;
             let (r, _) = ui.allocate_exact_size(
                 vec2((left + name_end - ui.cursor().left()).max(0.0), PROP_ROW_H),
@@ -234,18 +323,23 @@ fn prop_row(
                 let style = common::NumStyle {
                     field: Some(PROP_FIELD),
                     trim: true,
+                    mixed,
                 };
-                let edit = common::value_editor_styled(
-                    ui,
-                    id,
-                    attr,
-                    &v,
-                    dims,
-                    tr(label),
-                    expression,
-                    style,
-                );
-                common::apply_edit(cx, session, path, attr, now, edit);
+                let right = left + size.x - PROP_MARGIN;
+                let edit = match choice(ui, id, stage, path, attr, &v, label, right) {
+                    Some(edit) => edit,
+                    None => common::value_editor_styled(
+                        ui,
+                        id,
+                        attr,
+                        &v,
+                        dims,
+                        tr(label),
+                        expression,
+                        style,
+                    ),
+                };
+                common::apply_edit_with(cx, session, path, attr, now, edit, also);
             }
         },
     );
@@ -313,253 +407,6 @@ impl EffectControlsPanel {
             0.0,
             color::SEPARATOR,
         );
-    }
-}
-
-// ---------------------------------------------------------------------------
-
-#[derive(Default)]
-pub struct PropertiesPanel {
-    eval: EvalCache,
-}
-
-impl Panel for PropertiesPanel {
-    /// "Properties: <layer>" for the layer selected now, even while the panel
-    /// is not drawn (a collapsed or background tab, #465).
-    /// AE 26: "Properties: No Selection", "Properties: 2 layers selected".
-    fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
-        let session = common::session(cx.resources);
-        let count = session.lock().selected_layers.len();
-        let what = match selected_layer(cx.stage, &session) {
-            Some(_) if count > 1 => tr("{n} layers selected").replace("{n}", &count.to_string()),
-            Some(layer) => query::display_name_of(cx.stage, &layer),
-            None => tr("No Selection").to_owned(),
-        };
-        TabInfo::new(format!("{}: {what}", tr("Properties"))).fit_height()
-    }
-
-    fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
-        let session = common::session(cx.resources);
-        actions::handle(action, cx, &session)
-    }
-
-    fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
-        let session = common::session(cx.resources);
-        session.lock().sync(cx.stage);
-        let stage = cx.stage;
-        // AE shows nothing below the title without a selection.
-        let Some(layer) = selected_layer(stage, &session) else {
-            // AE 26 leaves 19 pt below the title (measured).
-            ui.add_space(19.0);
-            return;
-        };
-        let now = session.lock().active_time();
-        let dims = if common::is_3d(stage, &layer) { 3 } else { 2 };
-        // As tall as its contents in the stack (the dock scrolls it when the
-        // column is too short).
-        egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            // AE: the first title right under the panel's title, 4 pt
-            // higher than a row would put it.
-            if prop_section_sized(ui, tr("Layer Transform"), Some(tr("Reset")), PROP_ROW_H - 4.0) {
-                for attr in props::transform_attrs(stage, &layer) {
-                    cx.invoke_with("attr.clear", json!({"path": layer, "attr": attr}));
-                }
-            }
-            let three_d = common::is_3d(stage, &layer);
-            for attr in props::transform_attrs(stage, &layer) {
-                let label = common::attr_label(None, attr, three_d);
-                prop_row(ui, cx, &session, &mut self.eval, &layer, attr, &label, now, dims);
-            }
-            // Text.
-            if query::layer_kind(stage, &layer).as_deref() == Some("text") {
-                prop_section(ui, tr("Text"), None);
-                ui.spacing_mut().item_spacing.y = 4.0;
-                let doc = common::current_value(self.eval.get(cx.stage), stage, &layer, "text:source", now);
-                if let Some(Value::TextDocument(doc)) = doc {
-                    let key = ui.id().with(("text_src", layer.as_str()));
-                    let mut text = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(|| doc.text.clone());
-                    let value = text.clone();
-                    let r = ui
-                        .add(egui::TextEdit::multiline(&mut text).desired_rows(2).desired_width(f32::INFINITY))
-                        .labeled_value(egui::WidgetType::TextEdit, tr("Source Text"), &value);
-                    if r.changed() {
-                        ui.data_mut(|d| d.insert_temp(key, text.clone()));
-                    }
-                    let range=session.lock().text_range(Some(&layer));
-                    let selected=common::SelectedStyles{doc:&doc,range:range.clone().unwrap_or(0..usize::MAX)};
-                    let mut change=json!({});
-                    if r.lost_focus() {
-                        ui.data_mut(|d| d.remove::<String>(key));
-                        if text != doc.text {
-                            cx.invoke_with("text.set_text",json!({"layer":layer,"text":text,"time":query::to_key_time(stage,&layer,now)}));
-                        }
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(tr("Font Size")).color(color::TEXT));
-                        let edit_range = range.clone().unwrap_or(0..usize::MAX);
-                        let size = selected.character(|s| s.font_size);
-                        let live = session.lock().scrub.as_ref().and_then(|scrub| {
-                            match scrub.value_for(&layer, "text:source")? {
-                                Value::TextDocument(doc) => Some(doc.style_at(edit_range.start).font_size),
-                                _ => None,
-                            }
-                        });
-                        let mut value = live.or(size).unwrap_or_default();
-                        // As the Character panel (AE): “72 px”, “86.4 px”.
-                        let display = |x: f64| crate::ae_panels::character::trimmed(x, 1);
-                        let parse = |t: &str| widgets::eval(t);
-                        let unit = format!(" {}", tr("px"));
-                        let response = ui.add(
-                            widgets::HotNumber::new(&mut value)
-                                .mixed(live.is_none() && size.is_none())
-                                .range(0.1..=1296.)
-                                .decimals(1)
-                                .text(&display, &parse)
-                                .suffix(&unit)
-                                .label(tr("Font Size")),
-                        );
-                        if response.changed() || response.drag_stopped() {
-                            // Only the size changes, on every selected text layer,
-                            // each keeping its own text and styles (one undo step).
-                            let mut layers = vec![layer.clone()];
-                            layers.extend(
-                                session
-                                    .lock()
-                                    .selected_layers
-                                    .iter()
-                                    .filter(|l| {
-                                        **l != layer
-                                            && query::layer_kind(stage, l).as_deref() == Some("text")
-                                    })
-                                    .cloned(),
-                            );
-                            let style = bae_motion::text::TextStyleChange {
-                                font_size: Some(value),
-                                ..Default::default()
-                            };
-                            let committed = (!response.dragged())
-                                .then(|| (stage.revision(), std::time::Instant::now()));
-                            let mut targets = layers.iter().filter_map(|l| {
-                                let t = query::to_key_time(stage, l, now);
-                                let Some(Value::TextDocument(mut d)) =
-                                    query::sample_attr(stage, l, "text:source", t)
-                                else {
-                                    return None;
-                                };
-                                let chars = if *l == layer {
-                                    edit_range.clone()
-                                } else {
-                                    0..usize::MAX
-                                };
-                                style.apply(&mut d, chars);
-                                Some((l.clone(), Value::TextDocument(d)))
-                            });
-                            if let Some((path, value)) = targets.next() {
-                                let mut s = session.lock();
-                                let auto_key = s.auto_key;
-                                s.scrub = Some(crate::session::Scrub {
-                                    auto_key,
-                                    path,
-                                    attr: "text:source".into(),
-                                    value,
-                                    peers: targets.collect(),
-                                    time: now,
-                                    committed,
-                                });
-                            }
-                            if committed.is_some() {
-                                cx.invoke_with(
-                                    "text.set_style",
-                                    json!({"layers": layers, "time": now, "range": range,
-                                        "style": {"font_size": value}}),
-                                );
-                            }
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(tr("Fill Color")).color(color::TEXT));
-                        let fill=selected.character(|s|s.fill_color);
-                        let mut c=fill.unwrap_or([0.;4]);
-                        let edit=ui.scope(|ui|bae_ui::color_picker::color_button(ui,key.with("fill"),&mut c,egui::vec2(30.,16.),tr("Fill Color"),tr("Fill Color")));
-                        if fill.is_none() {
-                            ui.painter().rect_filled(edit.response.rect.shrink(1.),0.,color::PANEL);
-                        }
-                        if let bae_ui::color_picker::ColorEdit::Commit(c)=edit.inner { change["fill_color"]=json!(c); }
-                    });
-                    // Paragraph alignment.
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(tr("Paragraph")).color(color::TEXT));
-                        for (icon, value, name) in [
-                            (Icon::TextAlignLeft, "left", "Left Align Text"),
-                            (Icon::TextAlignCenter, "center", "Center Text"),
-                            (Icon::TextAlignRight, "right", "Right Align Text"),
-                        ] {
-                            let on = selected.paragraph(|p|p.justification.clone()).as_deref()==Some(value);
-                            let r = icons::button(ui, icon, 20.0, on)
-                                .labeled_toggle(egui::WidgetType::Button, tr(name), on)
-                                .on_hover_text(tr(name));
-                            if r.clicked() && !on {
-                                change["justification"]=json!(value);
-                            }
-                        }
-                    });
-                    if change.as_object().is_some_and(|o|!o.is_empty()) {
-                        cx.invoke_with("text.set_style",json!({"layers":[layer],"time":now,"range":range,"style":change}));
-                    }
-                }
-            }
-            if query::layer_kind(stage, &layer).as_deref() == Some("shape") {
-                ui.horizontal(|ui| {
-                    section_title(ui, tr("Quick Actions"));
-                    let options = crate::tools::shared(cx.resources).lock().options.clone();
-                    crate::tools::toolbar::add_menu(ui, cx, &options);
-                });
-            }
-            // Show each shape's geometry, fill and stroke alongside the layer transform.
-            let tree = props::layer_tree(stage, &layer);
-            if let Some(Node::Group { children, .. }) = tree.iter().find(|n| matches!(n, Node::Group { id, .. } if id.ends_with("#contents"))) {
-                prop_section(ui, tr("Layer Contents"), None);
-                let mut flat = Vec::new();
-                collect_props(children, &mut flat);
-                for (path, attr, label) in flat.into_iter().filter(|(_, a, _)| !a.starts_with("transform:")) {
-                    let owner = query::display_name_of(stage, &path);
-                    if attr == "path" {
-                        ui.horizontal(|ui| {
-                            ui.label(&owner);
-                            if widgets::link(ui, tr("Path...")).clicked()
-                                && let Some(comp) = query::owning_comp(stage, &layer) {
-                                crate::dialogs::mask_value(cx, &comp, &[path], now, crate::dialogs::MaskKind::ShapePath);
-                            }
-                        });
-                    } else {
-                        prop_row(ui, cx, &session, &mut self.eval, &path, &attr, &format!("{owner} · {label}"), now, 2);
-                    }
-                }
-            }
-            // AE 26 lists no effects here: they are in Effect Controls.
-            // AE leaves 15 pt under the last row.
-            ui.add_space(15.0);
-        });
-    }
-}
-
-fn section_title(ui: &mut Ui, title: &str) {
-    ui.label(
-        egui::RichText::new(title)
-            .color(color::TEXT_STRONG)
-            .font(theme::body()),
-    );
-}
-
-fn collect_props(nodes: &[Node], out: &mut Vec<(PrimPath, String, String)>) {
-    for n in nodes {
-        match n {
-            Node::Group { children, .. } => collect_props(children, out),
-            Node::Prop { path, attr, label } => {
-                out.push((path.clone(), attr.clone(), label.clone()))
-            }
-        }
     }
 }
 
@@ -1018,7 +865,6 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Transform", "变换"),
     ("Layer Transform", "图层变换"),
     ("Layer Contents", "图层内容"),
-    ("Quick Actions", "快速操作"),
     ("Path...", "路径..."),
     ("Contents", "内容"),
     ("Masks", "蒙版"),
@@ -1190,6 +1036,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 /// Registers this module's Chinese strings and panels (`MotionUiModule::build`).
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
+    bae_ui::i18n::register(properties::ZH);
     crate::register_panel(
         app,
         "audio",

@@ -548,6 +548,27 @@ fn panels_render_a_project() {
                 .is_empty()
         );
     }
+    // The star's group picked in Layer Contents: Shape Properties and Shape
+    // Transform for it.
+    let group = h
+        .stage
+        .traverse()
+        .into_iter()
+        .find(|p| {
+            p.as_str().starts_with(shape.as_str())
+                && h.stage
+                    .prim(p)
+                    .is_some_and(|v| v.is_a(&bae_model::PrimType::SHAPE_GROUP))
+        })
+        .unwrap();
+    h.session().lock().selected_groups = vec![format!("{shape}#{group}")];
+    for _ in 0..2 {
+        assert!(
+            h.frame("properties", &mut props, Vec::new())
+                .invocations
+                .is_empty()
+        );
+    }
 }
 
 #[test]
