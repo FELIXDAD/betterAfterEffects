@@ -834,3 +834,179 @@ mod smart_quote_tests {
         assert_eq!(super::smart_quote(false, Some('t')), "\u{2019}");
     }
 }
+
+/// AE's text shortcuts while editing (`TextLayerUI`): the selected
+/// characters' formatting, or for alignment, justification and the
+/// composer every paragraph, of the text layer being edited, as one
+/// `text.set_style`. Typing so far is committed first so the change lands on
+/// the text as shown.
+pub(crate) const TEXT_ACTIONS: &[&str] = &[
+    "motion.tool.text_align_left",
+    "motion.tool.text_align_center",
+    "motion.tool.text_align_right",
+    "motion.tool.text_justify_left",
+    "motion.tool.text_justify_right",
+    "motion.tool.text_justify_all",
+    "motion.tool.text_all_caps",
+    "motion.tool.text_small_caps",
+    "motion.tool.text_auto_leading",
+    "motion.tool.text_increase_font_size",
+    "motion.tool.text_increase_font_size_a_lot",
+    "motion.tool.text_decrease_font_size",
+    "motion.tool.text_decrease_font_size_a_lot",
+    "motion.tool.text_increase_leading",
+    "motion.tool.text_increase_leading_a_lot",
+    "motion.tool.text_decrease_leading",
+    "motion.tool.text_decrease_leading_a_lot",
+    "motion.tool.text_increase_baseline_shift",
+    "motion.tool.text_increase_baseline_shift_a_lot",
+    "motion.tool.text_decrease_baseline_shift",
+    "motion.tool.text_decrease_baseline_shift_a_lot",
+    "motion.tool.text_increase_kerning",
+    "motion.tool.text_increase_kerning_a_lot",
+    "motion.tool.text_decrease_kerning",
+    "motion.tool.text_decrease_kerning_a_lot",
+    "motion.tool.text_reset_tracking",
+    "motion.tool.text_super_script",
+    "motion.tool.text_sub_script",
+    "motion.tool.text_toggle_composer",
+];
+
+impl TypeState {
+    /// Whether text is being typed or edited (the viewer's shortcut scope is
+    /// then AE's text editing one).
+    pub(crate) fn is_editing(&self) -> bool {
+        self.editing.is_some()
+    }
+
+    /// Runs one of [`TEXT_ACTIONS`] on the text being edited.
+    pub(crate) fn format(
+        &mut self,
+        action: &str,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+    ) -> bool {
+        let Some(e) = self.editing.as_mut() else {
+            return false;
+        };
+        // New text has no layer yet to format.
+        let Some(layer) = e.layer.clone() else {
+            return true;
+        };
+        let stage = cx.stage;
+        let time = session.lock().time(&e.comp);
+        let key_time = query::to_key_time(stage, &layer, time);
+        if (!e.edits.is_empty() || e.buffer != e.original) && stage.has_prim(&layer) {
+            cx.invoke_with(
+                "text.set_text",
+                json!({"layer": layer, "text": e.buffer, "edits": e.edits, "time": key_time}),
+            );
+            e.original = e.buffer.clone();
+            e.edits.clear();
+        }
+        let Some(bae_model::Value::TextDocument(doc)) =
+            query::sample_attr(stage, &layer, "text:source", key_time)
+        else {
+            return true;
+        };
+        let caret = e.selection.clone();
+        let selection = caret.clone().filter(|r| r.start < r.end);
+        let at = selection.as_ref().map_or(0, |r| r.start);
+        let style = doc.style_at(at);
+        let step = |small: f64, big: f64| {
+            if action.ends_with("_a_lot") {
+                big
+            } else {
+                small
+            }
+        };
+        let name = action.trim_start_matches("motion.tool.text_");
+        let base = name.trim_end_matches("_a_lot");
+        // Paragraph changes apply to every paragraph; character changes to the
+        // selected characters only.
+        let (change, paragraph) = match base {
+            "align_left" => (json!({"justification": "left"}), true),
+            "align_center" => (json!({"justification": "center"}), true),
+            "align_right" => (json!({"justification": "right"}), true),
+            "justify_left" => (json!({"justification": "justify_last_left"}), true),
+            "justify_right" => (json!({"justification": "justify_last_right"}), true),
+            "justify_all" => (json!({"justification": "justify_all"}), true),
+            "toggle_composer" => (
+                json!({"every_line": !doc.paragraph_at(at).every_line}),
+                true,
+            ),
+            "all_caps" => (json!({"all_caps": !style.all_caps}), false),
+            "small_caps" => (json!({"small_caps": !style.small_caps}), false),
+            "auto_leading" => (json!({"auto_leading": true}), false),
+            "increase_font_size" | "decrease_font_size" => {
+                let d = step(2.0, 10.0)
+                    * if base.starts_with("increase") {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                (json!({"font_size": (style.font_size + d).max(1.0)}), false)
+            }
+            // Alt+Down increases leading, Alt+Up decreases it (AE).
+            "increase_leading" | "decrease_leading" => {
+                let d = step(2.0, 10.0)
+                    * if base.starts_with("increase") {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                let leading = style.leading.unwrap_or(style.font_size * 1.2);
+                (json!({"leading": (leading + d).max(0.0)}), false)
+            }
+            "increase_baseline_shift" | "decrease_baseline_shift" => {
+                let d = step(2.0, 10.0)
+                    * if base.starts_with("increase") {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                (json!({"baseline_shift": style.baseline_shift + d}), false)
+            }
+            // With characters selected, Alt+Left / Right change their tracking.
+            "increase_kerning" | "decrease_kerning" => {
+                let d = step(20.0, 100.0)
+                    * if base.starts_with("increase") {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                (json!({"tracking": style.tracking + d}), false)
+            }
+            "reset_tracking" => (json!({"tracking": 0.0}), false),
+            "super_script" | "sub_script" => {
+                let want = if base == "super_script" {
+                    bae_model::BaselineOption::Superscript
+                } else {
+                    bae_model::BaselineOption::Subscript
+                };
+                let option = if style.baseline_option == want {
+                    bae_model::BaselineOption::Normal
+                } else {
+                    want
+                };
+                (json!({ "baseline_option": option }), false)
+            }
+            _ => return false,
+        };
+        // Paragraph changes: the paragraphs the selection or the insertion
+        // point touches; character changes: the selected characters.
+        let range = if paragraph {
+            caret.map(|r| r.start.min(r.end)..r.start.max(r.end).max(r.start.min(r.end) + 1))
+        } else {
+            match selection {
+                Some(r) => Some(r),
+                None => return true,
+            }
+        };
+        cx.invoke_with(
+            "text.set_style",
+            json!({"layers": [layer], "time": time, "style": change, "range": range}),
+        );
+        true
+    }
+}

@@ -298,3 +298,56 @@ fn the_text_menu_sets_the_writing_direction() {
         "not in the Layer menu"
     );
 }
+
+/// AE's text shortcuts while editing (TextLayerUI): the viewer's shortcut
+/// scope is text editing, and All Caps, font size and alignment change the
+/// selected characters (alignment: their paragraph) in one step each.
+#[test]
+fn text_shortcuts_format_the_selection_while_editing() {
+    let mut h = H::new();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp":h.comp,"text":"Hello","position":[100.0,200.0]}),
+        )["path"],
+    );
+    assert_eq!(bae_ui::Panel::key_scope(&h.viewer), None);
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.drag((101., 180.), (150., 180.), Modifiers::NONE);
+    let selected = h.session().lock().text_range(Some(&layer)).unwrap();
+    assert_eq!(bae_ui::Panel::key_scope(&h.viewer), Some("text_editing"));
+    let run = |h: &mut H, id: &str| {
+        let mut requests = PanelRequests::default();
+        let pid = PanelId::new("composition");
+        let mut cx = PanelContext::new(
+            &pid,
+            "Composition",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        cx.focused = true;
+        assert!(h.viewer.on_action(&Invocation::new(id), &mut cx), "{id}");
+        requests
+    };
+    let r = run(&mut h, "motion.tool.text_all_caps");
+    let p = one(&r, "text.set_style");
+    assert_eq!(p["style"]["all_caps"], true);
+    assert_eq!(p["range"], json!(selected));
+    h.apply(&r);
+    assert!(h.doc(&layer).style_at(selected.start).all_caps);
+    assert!(
+        !h.doc(&layer).style_at(selected.end).all_caps,
+        "only the selection"
+    );
+    let r = run(&mut h, "motion.tool.text_increase_font_size_a_lot");
+    assert_eq!(one(&r, "text.set_style")["style"]["font_size"], 82.0);
+    let r = run(&mut h, "motion.tool.text_align_center");
+    assert_eq!(
+        one(&r, "text.set_style")["style"]["justification"],
+        "center"
+    );
+    h.escape();
+    assert_eq!(bae_ui::Panel::key_scope(&h.viewer), None);
+}

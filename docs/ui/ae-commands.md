@@ -1235,66 +1235,66 @@ AE 快捷键文件里不在主菜单上的命令（菜单上的命令见上表�
 
 | AE 命令 | BAE 动作 id | 参数 | Windows | macOS | 作用范围 | 负责 | 状态 |
 |---|---|---|---|---|---|---|---|
-| `TextAlignCenter` | `motion.tool.text_align_center` |  | Ctrl+Shift+C | Cmd+Shift+C | text_editing | A | ☐ |
-| `TextAlignLeft` | `motion.tool.text_align_left` |  | Ctrl+Shift+L | Cmd+Shift+L | text_editing | A | ☐ |
-| `TextAlignRight` | `motion.tool.text_align_right` |  | Ctrl+Shift+R | Cmd+Shift+R | text_editing | A | ☐ |
-| `TextAllCaps` | `motion.tool.text_all_caps` |  | Ctrl+Shift+K | Cmd+Shift+K | text_editing | A | ☐ |
-| `TextAutoLeading` | `motion.tool.text_auto_leading` |  | Ctrl+Alt+Shift+A | Cmd+Opt+Shift+A | text_editing | A | ☐ |
-| `TextCancel` | `motion.tool.text_cancel` |  | Esc | Esc | text_editing | A | ☐ |
-| `TextCommit` | `motion.tool.text_commit` |  | PadEnter / Ctrl+Enter | PadEnter / Cmd+Enter | text_editing | A | ☐ |
-| `TextCursorToDocumentEnd` | `motion.tool.text_cursor_to_document_end` |  | Ctrl+End | Cmd+End | text_editing | A | ☐ |
-| `TextCursorToDocumentStart` | `motion.tool.text_cursor_to_document_start` |  | Ctrl+Home | Cmd+Home | text_editing | A | ☐ |
-| `TextCursorToDown` | `motion.tool.text_cursor_to_down` |  | Down | Down | text_editing | A | ☐ |
-| `TextCursorToLeft` | `motion.tool.text_cursor_to_left` |  | Left | Left | text_editing | A | ☐ |
-| `TextCursorToLineEnd` | `motion.tool.text_cursor_to_line_end` |  | End | End | text_editing | A | ☐ |
-| `TextCursorToLineStart` | `motion.tool.text_cursor_to_line_start` |  | Home | Home | text_editing | A | ☐ |
-| `TextCursorToRight` | `motion.tool.text_cursor_to_right` |  | Right | Right | text_editing | A | ☐ |
-| `TextCursorToUp` | `motion.tool.text_cursor_to_up` |  | Up | Up | text_editing | A | ☐ |
-| `TextCursorToWordDown` | `motion.tool.text_cursor_to_word_down` |  | Ctrl+Down | Cmd+Down | text_editing | A | ☐ |
-| `TextCursorToWordLeft` | `motion.tool.text_cursor_to_word_left` |  | Ctrl+Left | Cmd+Left | text_editing | A | ☐ |
-| `TextCursorToWordRight` | `motion.tool.text_cursor_to_word_right` |  | Ctrl+Right | Cmd+Right | text_editing | A | ☐ |
-| `TextCursorToWordUp` | `motion.tool.text_cursor_to_word_up` |  | Ctrl+Up | Cmd+Up | text_editing | A | ☐ |
-| `TextDecreaseBaselineShift` | `motion.tool.text_decrease_baseline_shift` |  | Alt+Shift+Down | Opt+Shift+Down | text_editing | A | ☐ |
-| `TextDecreaseBaselineShiftALot` | `motion.tool.text_decrease_baseline_shift_a_lot` |  | Ctrl+Alt+Shift+Down | Cmd+Opt+Shift+Down | text_editing | A | ☐ |
-| `TextDecreaseFontSize` | `motion.tool.text_decrease_font_size` |  | Ctrl+Shift+, | Cmd+Shift+, | text_editing | A | ☐ |
-| `TextDecreaseFontSizeALot` | `motion.tool.text_decrease_font_size_a_lot` |  | Ctrl+Alt+Shift+, | Cmd+Opt+Shift+, | text_editing | A | ☐ |
-| `TextDecreaseKerning` | `motion.tool.text_decrease_kerning` |  | Alt+Left | Opt+Left | text_editing | A | ☐ |
-| `TextDecreaseKerningALot` | `motion.tool.text_decrease_kerning_a_lot` |  | Ctrl+Alt+Left | Cmd+Opt+Left | text_editing | A | ☐ |
-| `TextDecreaseLeading` | `motion.tool.text_decrease_leading` |  | Alt+Up | Opt+Up | text_editing | A | ☐ |
-| `TextDecreaseLeadingALot` | `motion.tool.text_decrease_leading_a_lot` |  | Ctrl+Alt+Up | Cmd+Opt+Up | text_editing | A | ☐ |
-| `TextDeleteBackward` | `motion.tool.text_delete_backward` |  | Backspace | Backspace | text_editing | A | ☐ |
-| `TextDeleteForward` | `motion.tool.text_delete_forward` |  | Delete | Delete | text_editing | A | ☐ |
+| `TextAlignCenter` | `motion.tool.text_align_center` |  | Ctrl+Shift+C | Cmd+Shift+C | text_editing | A | ✅ |
+| `TextAlignLeft` | `motion.tool.text_align_left` |  | Ctrl+Shift+L | Cmd+Shift+L | text_editing | A | ✅ |
+| `TextAlignRight` | `motion.tool.text_align_right` |  | Ctrl+Shift+R | Cmd+Shift+R | text_editing | A | ✅ |
+| `TextAllCaps` | `motion.tool.text_all_caps` |  | Ctrl+Shift+K | Cmd+Shift+K | text_editing | A | ✅ |
+| `TextAutoLeading` | `motion.tool.text_auto_leading` |  | Ctrl+Alt+Shift+A | Cmd+Opt+Shift+A | text_editing | A | ✅ |
+| `TextCancel`（文本框自带） | `motion.tool.text_cancel` |  |  |  | text_editing | A | ✅ |
+| `TextCommit`（文本框自带） | `motion.tool.text_commit` |  |  |  | text_editing | A | ✅ |
+| `TextCursorToDocumentEnd`（文本框自带） | `motion.tool.text_cursor_to_document_end` |  |  |  | text_editing | A | ✅ |
+| `TextCursorToDocumentStart`（文本框自带） | `motion.tool.text_cursor_to_document_start` |  |  |  | text_editing | A | ✅ |
+| `TextCursorToDown`（文本框自带） | `motion.tool.text_cursor_to_down` |  |  |  | text_editing | A | ✅ |
+| `TextCursorToLeft`（文本框自带） | `motion.tool.text_cursor_to_left` |  |  |  | text_editing | A | ✅ |
+| `TextCursorToLineEnd`（文本框自带） | `motion.tool.text_cursor_to_line_end` |  |  |  | text_editing | A | ✅ |
+| `TextCursorToLineStart`（文本框自带） | `motion.tool.text_cursor_to_line_start` |  |  |  | text_editing | A | ✅ |
+| `TextCursorToRight`（文本框自带） | `motion.tool.text_cursor_to_right` |  |  |  | text_editing | A | ✅ |
+| `TextCursorToUp`（文本框自带） | `motion.tool.text_cursor_to_up` |  |  |  | text_editing | A | ✅ |
+| `TextCursorToWordDown`（文本框自带） | `motion.tool.text_cursor_to_word_down` |  |  |  | text_editing | A | ◐ |
+| `TextCursorToWordLeft`（文本框自带） | `motion.tool.text_cursor_to_word_left` |  |  |  | text_editing | A | ◐ |
+| `TextCursorToWordRight`（文本框自带） | `motion.tool.text_cursor_to_word_right` |  |  |  | text_editing | A | ◐ |
+| `TextCursorToWordUp`（文本框自带） | `motion.tool.text_cursor_to_word_up` |  |  |  | text_editing | A | ◐ |
+| `TextDecreaseBaselineShift` | `motion.tool.text_decrease_baseline_shift` |  | Alt+Shift+Down | Opt+Shift+Down | text_editing | A | ✅ |
+| `TextDecreaseBaselineShiftALot` | `motion.tool.text_decrease_baseline_shift_a_lot` |  | Ctrl+Alt+Shift+Down | Cmd+Opt+Shift+Down | text_editing | A | ✅ |
+| `TextDecreaseFontSize` | `motion.tool.text_decrease_font_size` |  | Ctrl+Shift+, | Cmd+Shift+, | text_editing | A | ✅ |
+| `TextDecreaseFontSizeALot` | `motion.tool.text_decrease_font_size_a_lot` |  | Ctrl+Alt+Shift+, | Cmd+Opt+Shift+, | text_editing | A | ✅ |
+| `TextDecreaseKerning` | `motion.tool.text_decrease_kerning` |  | Alt+Left | Opt+Left | text_editing | A | ✅ |
+| `TextDecreaseKerningALot` | `motion.tool.text_decrease_kerning_a_lot` |  | Ctrl+Alt+Left | Cmd+Opt+Left | text_editing | A | ✅ |
+| `TextDecreaseLeading` | `motion.tool.text_decrease_leading` |  | Alt+Up | Opt+Up | text_editing | A | ✅ |
+| `TextDecreaseLeadingALot` | `motion.tool.text_decrease_leading_a_lot` |  | Ctrl+Alt+Up | Cmd+Opt+Up | text_editing | A | ✅ |
+| `TextDeleteBackward`（文本框自带） | `motion.tool.text_delete_backward` |  |  |  | text_editing | A | ✅ |
+| `TextDeleteForward`（文本框自带） | `motion.tool.text_delete_forward` |  |  |  | text_editing | A | ✅ |
 | `TextIgnoreKey`（文本框自带） | `motion.tool.text_ignore_key` |  |  |  | text_editing | A | Ⓐ |
-| `TextIncreaseBaselineShift` | `motion.tool.text_increase_baseline_shift` |  | Alt+Shift+Up | Opt+Shift+Up | text_editing | A | ☐ |
-| `TextIncreaseBaselineShiftALot` | `motion.tool.text_increase_baseline_shift_a_lot` |  | Ctrl+Alt+Shift+Up | Cmd+Opt+Shift+Up | text_editing | A | ☐ |
-| `TextIncreaseFontSize` | `motion.tool.text_increase_font_size` |  | Ctrl+Shift+. | Cmd+Shift+. | text_editing | A | ☐ |
-| `TextIncreaseFontSizeALot` | `motion.tool.text_increase_font_size_a_lot` |  | Ctrl+Alt+Shift+. | Cmd+Opt+Shift+. | text_editing | A | ☐ |
-| `TextIncreaseKerning` | `motion.tool.text_increase_kerning` |  | Alt+Right | Opt+Right | text_editing | A | ☐ |
-| `TextIncreaseKerningALot` | `motion.tool.text_increase_kerning_a_lot` |  | Ctrl+Alt+Right | Cmd+Opt+Right | text_editing | A | ☐ |
-| `TextIncreaseLeading` | `motion.tool.text_increase_leading` |  | Alt+Down | Opt+Down | text_editing | A | ☐ |
-| `TextIncreaseLeadingALot` | `motion.tool.text_increase_leading_a_lot` |  | Ctrl+Alt+Down | Cmd+Opt+Down | text_editing | A | ☐ |
-| `TextJustifyAll` | `motion.tool.text_justify_all` |  | Ctrl+Shift+F | Cmd+Shift+F | text_editing | A | ☐ |
-| `TextJustifyLeft` | `motion.tool.text_justify_left` |  | Ctrl+Shift+J | Cmd+Shift+J | text_editing | A | ☐ |
-| `TextJustifyRight` | `motion.tool.text_justify_right` |  | Ctrl+Alt+Shift+J | Cmd+Opt+Shift+J | text_editing | A | ☐ |
+| `TextIncreaseBaselineShift` | `motion.tool.text_increase_baseline_shift` |  | Alt+Shift+Up | Opt+Shift+Up | text_editing | A | ✅ |
+| `TextIncreaseBaselineShiftALot` | `motion.tool.text_increase_baseline_shift_a_lot` |  | Ctrl+Alt+Shift+Up | Cmd+Opt+Shift+Up | text_editing | A | ✅ |
+| `TextIncreaseFontSize` | `motion.tool.text_increase_font_size` |  | Ctrl+Shift+. | Cmd+Shift+. | text_editing | A | ✅ |
+| `TextIncreaseFontSizeALot` | `motion.tool.text_increase_font_size_a_lot` |  | Ctrl+Alt+Shift+. | Cmd+Opt+Shift+. | text_editing | A | ✅ |
+| `TextIncreaseKerning` | `motion.tool.text_increase_kerning` |  | Alt+Right | Opt+Right | text_editing | A | ✅ |
+| `TextIncreaseKerningALot` | `motion.tool.text_increase_kerning_a_lot` |  | Ctrl+Alt+Right | Cmd+Opt+Right | text_editing | A | ✅ |
+| `TextIncreaseLeading` | `motion.tool.text_increase_leading` |  | Alt+Down | Opt+Down | text_editing | A | ✅ |
+| `TextIncreaseLeadingALot` | `motion.tool.text_increase_leading_a_lot` |  | Ctrl+Alt+Down | Cmd+Opt+Down | text_editing | A | ✅ |
+| `TextJustifyAll` | `motion.tool.text_justify_all` |  | Ctrl+Shift+F | Cmd+Shift+F | text_editing | A | ✅ |
+| `TextJustifyLeft` | `motion.tool.text_justify_left` |  | Ctrl+Shift+J | Cmd+Shift+J | text_editing | A | ✅ |
+| `TextJustifyRight` | `motion.tool.text_justify_right` |  | Ctrl+Alt+Shift+J | Cmd+Opt+Shift+J | text_editing | A | ✅ |
 | `TextResetHorizontalScale` | `motion.tool.text_reset_horizontal_scale` |  | Ctrl+Shift+X | Cmd+Shift+X | text_editing | A | ☐ |
-| `TextResetTracking` | `motion.tool.text_reset_tracking` |  | Ctrl+Shift+Q | Control+Cmd+Shift+Q | text_editing | A | ☐ |
+| `TextResetTracking` | `motion.tool.text_reset_tracking` |  | Ctrl+Shift+Q | Control+Cmd+Shift+Q | text_editing | A | ✅ |
 | `TextResetVerticalScale` | `motion.tool.text_reset_vertical_scale` |  | Ctrl+Alt+Shift+X | Cmd+Opt+Shift+X | text_editing | A | ☐ |
-| `TextSelectToDocumentEnd` | `motion.tool.text_select_to_document_end` |  | Ctrl+Shift+End | Cmd+Shift+End | text_editing | A | ☐ |
-| `TextSelectToDocumentStart` | `motion.tool.text_select_to_document_start` |  | Ctrl+Shift+Home | Cmd+Shift+Home | text_editing | A | ☐ |
-| `TextSelectToDown` | `motion.tool.text_select_to_down` |  | Shift+Down | Shift+Down | text_editing | A | ☐ |
-| `TextSelectToLeft` | `motion.tool.text_select_to_left` |  | Shift+Left | Shift+Left | text_editing | A | ☐ |
-| `TextSelectToLineEnd` | `motion.tool.text_select_to_line_end` |  | Shift+End | Shift+End | text_editing | A | ☐ |
-| `TextSelectToLineStart` | `motion.tool.text_select_to_line_start` |  | Shift+Home | Shift+Home | text_editing | A | ☐ |
-| `TextSelectToRight` | `motion.tool.text_select_to_right` |  | Shift+Right | Shift+Right | text_editing | A | ☐ |
-| `TextSelectToUp` | `motion.tool.text_select_to_up` |  | Shift+Up | Shift+Up | text_editing | A | ☐ |
-| `TextSelectToWordDown` | `motion.tool.text_select_to_word_down` |  | Ctrl+Shift+Down | Cmd+Shift+Down | text_editing | A | ☐ |
-| `TextSelectToWordLeft` | `motion.tool.text_select_to_word_left` |  | Ctrl+Shift+Left | Cmd+Shift+Left | text_editing | A | ☐ |
-| `TextSelectToWordRight` | `motion.tool.text_select_to_word_right` |  | Ctrl+Shift+Right | Cmd+Shift+Right | text_editing | A | ☐ |
-| `TextSelectToWordUp` | `motion.tool.text_select_to_word_up` |  | Ctrl+Shift+Up | Cmd+Shift+Up | text_editing | A | ☐ |
-| `TextSmallCaps` | `motion.tool.text_small_caps` |  | Ctrl+Alt+Shift+K | Cmd+Opt+Shift+K | text_editing | A | ☐ |
-| `TextSubScript` | `motion.tool.text_sub_script` |  | Ctrl+Alt+Shift+= | Cmd+Opt+Shift+= | text_editing | A | ☐ |
-| `TextSuperScript` | `motion.tool.text_super_script` |  | Ctrl+Shift+= | Cmd+Shift+= | text_editing | A | ☐ |
-| `TextToggleComposer` | `motion.tool.text_toggle_composer` |  | Ctrl+Alt+Shift+T | Cmd+Opt+Shift+T | text_editing | A | ☐ |
+| `TextSelectToDocumentEnd`（文本框自带） | `motion.tool.text_select_to_document_end` |  |  |  | text_editing | A | ✅ |
+| `TextSelectToDocumentStart`（文本框自带） | `motion.tool.text_select_to_document_start` |  |  |  | text_editing | A | ✅ |
+| `TextSelectToDown`（文本框自带） | `motion.tool.text_select_to_down` |  |  |  | text_editing | A | ✅ |
+| `TextSelectToLeft`（文本框自带） | `motion.tool.text_select_to_left` |  |  |  | text_editing | A | ✅ |
+| `TextSelectToLineEnd`（文本框自带） | `motion.tool.text_select_to_line_end` |  |  |  | text_editing | A | ✅ |
+| `TextSelectToLineStart`（文本框自带） | `motion.tool.text_select_to_line_start` |  |  |  | text_editing | A | ✅ |
+| `TextSelectToRight`（文本框自带） | `motion.tool.text_select_to_right` |  |  |  | text_editing | A | ✅ |
+| `TextSelectToUp`（文本框自带） | `motion.tool.text_select_to_up` |  |  |  | text_editing | A | ✅ |
+| `TextSelectToWordDown`（文本框自带） | `motion.tool.text_select_to_word_down` |  |  |  | text_editing | A | ◐ |
+| `TextSelectToWordLeft`（文本框自带） | `motion.tool.text_select_to_word_left` |  |  |  | text_editing | A | ◐ |
+| `TextSelectToWordRight`（文本框自带） | `motion.tool.text_select_to_word_right` |  |  |  | text_editing | A | ◐ |
+| `TextSelectToWordUp`（文本框自带） | `motion.tool.text_select_to_word_up` |  |  |  | text_editing | A | ◐ |
+| `TextSmallCaps` | `motion.tool.text_small_caps` |  | Ctrl+Alt+Shift+K | Cmd+Opt+Shift+K | text_editing | A | ✅ |
+| `TextSubScript` | `motion.tool.text_sub_script` |  | Ctrl+Alt+Shift+= | Cmd+Opt+Shift+= | text_editing | A | ✅ |
+| `TextSuperScript` | `motion.tool.text_super_script` |  | Ctrl+Shift+= | Cmd+Shift+= | text_editing | A | ✅ |
+| `TextToggleComposer` | `motion.tool.text_toggle_composer` |  | Ctrl+Alt+Shift+T | Cmd+Opt+Shift+T | text_editing | A | ✅ |
 
 ### `Tracker`
 

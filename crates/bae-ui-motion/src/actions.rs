@@ -488,6 +488,123 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "Collapse Selected Item",
     ),
     (crate::render_queue::keys::START, "Start Render"),
+    // AE's text shortcuts while editing text in the viewer (TextLayerUI).
+    (
+        "motion.tool.text_align_left",
+        "Align Selected Text Left (Horiz) or Top (Vert)",
+    ),
+    (
+        "motion.tool.text_align_center",
+        "Align Selected Text Center (Horiz or Vert)",
+    ),
+    (
+        "motion.tool.text_align_right",
+        "Align Selected Text Right (Horiz) or Bottom (Vert)",
+    ),
+    (
+        "motion.tool.text_justify_left",
+        "Justify Paragraph; Left Align Last Line",
+    ),
+    (
+        "motion.tool.text_justify_right",
+        "Justify Paragraph; Right Align Last Line",
+    ),
+    (
+        "motion.tool.text_justify_all",
+        "Justify Paragraph; Force Last Line",
+    ),
+    (
+        "motion.tool.text_all_caps",
+        "Toggle All Caps for Selected Text",
+    ),
+    (
+        "motion.tool.text_small_caps",
+        "Toggle Small Caps for Selected Text",
+    ),
+    (
+        "motion.tool.text_auto_leading",
+        "Auto Leading for Selected Text",
+    ),
+    (
+        "motion.tool.text_increase_font_size",
+        "Increase Font Size by 2 px",
+    ),
+    (
+        "motion.tool.text_increase_font_size_a_lot",
+        "Increase Font Size by 10 px",
+    ),
+    (
+        "motion.tool.text_decrease_font_size",
+        "Decrease Font Size by 2 px",
+    ),
+    (
+        "motion.tool.text_decrease_font_size_a_lot",
+        "Decrease Font Size by 10 px",
+    ),
+    (
+        "motion.tool.text_increase_leading",
+        "Increase Leading by 2 px",
+    ),
+    (
+        "motion.tool.text_increase_leading_a_lot",
+        "Increase Leading by 10 px",
+    ),
+    (
+        "motion.tool.text_decrease_leading",
+        "Decrease Leading by 2 px",
+    ),
+    (
+        "motion.tool.text_decrease_leading_a_lot",
+        "Decrease Leading by 10 px",
+    ),
+    (
+        "motion.tool.text_increase_baseline_shift",
+        "Increase Baseline Shift by 2 px",
+    ),
+    (
+        "motion.tool.text_increase_baseline_shift_a_lot",
+        "Increase Baseline Shift by 10 px",
+    ),
+    (
+        "motion.tool.text_decrease_baseline_shift",
+        "Decrease Baseline Shift by 2 px",
+    ),
+    (
+        "motion.tool.text_decrease_baseline_shift_a_lot",
+        "Decrease Baseline Shift by 10 px",
+    ),
+    (
+        "motion.tool.text_increase_kerning",
+        "Increase Kerning or Tracking by 20 px",
+    ),
+    (
+        "motion.tool.text_increase_kerning_a_lot",
+        "Increase Kerning or Tracking by 100 px",
+    ),
+    (
+        "motion.tool.text_decrease_kerning",
+        "Decrease Kerning or Tracking by 20 units",
+    ),
+    (
+        "motion.tool.text_decrease_kerning_a_lot",
+        "Decrease Kerning or Tracking by 100 units",
+    ),
+    (
+        "motion.tool.text_reset_tracking",
+        "Reset Tracking of Selected Text",
+    ),
+    (
+        "motion.tool.text_super_script",
+        "Toggle Superscript for Selected Text",
+    ),
+    (
+        "motion.tool.text_sub_script",
+        "Toggle Subscript for Selected Text",
+    ),
+    (
+        "motion.tool.text_toggle_composer",
+        "Toggle Composer for Selected Paragraphs",
+    ),
     (
         ids::TOGGLE_VIEWER_TIMELINE,
         "Switch Between Composition/Timeline Panels",
@@ -4034,6 +4151,81 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Collapse Selected Item", "折叠所选项"),
     // $$$/AE/KB/S/RenderQueuePanel/StartRenderQueue, StopRenderQueue.
     ("Start Render", "开始渲染"),
+    // $$$/AE/KB/S/*/Text* (the text editing shortcuts).
+    (
+        "Align Selected Text Left (Horiz) or Top (Vert)",
+        "向左对齐所选的文本（水平）或顶端对齐（垂直）",
+    ),
+    (
+        "Align Selected Text Center (Horiz or Vert)",
+        "将所选文本居中对齐（水平或垂直）",
+    ),
+    (
+        "Align Selected Text Right (Horiz) or Bottom (Vert)",
+        "向右对齐所选的文本（水平）或底端对齐（垂直）",
+    ),
+    (
+        "Justify Paragraph; Left Align Last Line",
+        "对齐段落；左对齐最后一行",
+    ),
+    (
+        "Justify Paragraph; Right Align Last Line",
+        "对齐段落；右对齐最后一行",
+    ),
+    (
+        "Justify Paragraph; Force Last Line",
+        "对齐段落；强制对齐最后一行",
+    ),
+    (
+        "Toggle All Caps for Selected Text",
+        "切换所选文本的所有大写形式",
+    ),
+    (
+        "Toggle Small Caps for Selected Text",
+        "切换所选文本的小写形式",
+    ),
+    ("Auto Leading for Selected Text", "所选文本的自动行距"),
+    ("Increase Font Size by 2 px", "将字体大小增加 2 个像素"),
+    ("Increase Font Size by 10 px", "将字体大小增加 10 个像素"),
+    ("Decrease Font Size by 2 px", "将字体大小缩小 2 个像素"),
+    ("Decrease Font Size by 10 px", "将字体大小缩小 10 个像素"),
+    ("Increase Leading by 2 px", "将行距增加 2 个像素"),
+    ("Increase Leading by 10 px", "将行距增加 10 个像素"),
+    ("Decrease Leading by 2 px", "将行距缩小 2 个像素"),
+    ("Decrease Leading by 10 px", "将行距缩小 10 个像素"),
+    ("Increase Baseline Shift by 2 px", "将基线偏移增加 2 个像素"),
+    (
+        "Increase Baseline Shift by 10 px",
+        "将基线偏移增加 10 个像素",
+    ),
+    ("Decrease Baseline Shift by 2 px", "将基线偏移缩小 2 个像素"),
+    (
+        "Decrease Baseline Shift by 10 px",
+        "将基线偏移缩小 10 个像素",
+    ),
+    (
+        "Increase Kerning or Tracking by 20 px",
+        "将字偶距或字间距增加 20 个像素",
+    ),
+    (
+        "Increase Kerning or Tracking by 100 px",
+        "将字偶距或字间距增加 100 个像素",
+    ),
+    (
+        "Decrease Kerning or Tracking by 20 units",
+        "将字偶距或字间距缩小 20 个单位",
+    ),
+    (
+        "Decrease Kerning or Tracking by 100 units",
+        "将字偶距或字间距缩小 100 个单位",
+    ),
+    ("Reset Tracking of Selected Text", "重置所选文本的字间距"),
+    ("Toggle Superscript for Selected Text", "切换所选文本的上标"),
+    ("Toggle Subscript for Selected Text", "切换所选文本的下标"),
+    (
+        "Toggle Composer for Selected Paragraphs",
+        "切换所选段落的合成器",
+    ),
     // $$$/AE/KB/S/Previewing/OpenComp, ViewerTabMenu/CloseAll.
     (
         "Switch Between Composition/Timeline Panels",

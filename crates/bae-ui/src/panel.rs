@@ -77,6 +77,14 @@ pub trait Panel: 'static {
         false
     }
 
+    /// The shortcut scope the panel is in now when it is not its kind: a
+    /// viewer editing text says `"text_editing"`, so AE's text shortcuts
+    /// (Cmd/Ctrl+Shift+C centres the text, not Pre-compose) win, even over
+    /// the keys the text field keeps.
+    fn key_scope(&self) -> Option<&'static str> {
+        None
+    }
+
     /// The tab's lock toggle was clicked (viewers; see [`TabInfo::locked`]).
     fn set_locked(&mut self, locked: bool) {
         let _ = locked;

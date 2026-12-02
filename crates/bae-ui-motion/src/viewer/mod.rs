@@ -752,7 +752,15 @@ impl Panel for CompositionViewer {
         Some(json!({"safe": safe, "grid": grid, "checker": self.checker, "pinned": pinned}))
     }
 
+    fn key_scope(&self) -> Option<&'static str> {
+        self.type_tool.is_editing().then_some("text_editing")
+    }
+
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        if type_tool::TEXT_ACTIONS.contains(&action.id.as_str()) {
+            let session = crate::common::session(cx.resources);
+            return self.type_tool.format(&action.id, cx, &session);
+        }
         if action.id == view3d::ids::LAST && self.esc_taken {
             self.escape = true;
             return true;

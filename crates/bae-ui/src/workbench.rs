@@ -950,7 +950,18 @@ impl Workbench {
         // frame began).
         let popup = egui::Popup::is_any_open(ctx);
         let esc_focus = self.focus_before;
-        let focused = self.dock.focused_panel().map(|p| p.kind().to_owned());
+        // A panel can be in a narrower scope than its kind (a viewer editing
+        // text): its own bindings win even over keys the text field keeps.
+        let own_scope = self
+            .dock
+            .focused_panel()
+            .and_then(|p| self.panels.get(p))
+            .and_then(|panel| panel.key_scope());
+        let focused = own_scope
+            .map(str::to_owned)
+            .or_else(|| self.dock.focused_panel().map(|p| p.kind().to_owned()));
+        let own =
+            |b: &crate::keymap::Binding| own_scope.is_some() && b.when.as_deref() == own_scope;
         let keymap = &self.keymap;
         let mut hits = Vec::new();
         let held = ctx.input_mut(|input| {
@@ -967,7 +978,7 @@ impl Workbench {
                     true
                 }
                 Event::Copy | Event::Cut | Event::Paste(_)
-                    if mods.command && (mods.shift || mods.alt) && !typing =>
+                    if mods.command && (mods.shift || mods.alt) =>
                 {
                     let key = match event {
                         Event::Copy => Key::C,
@@ -975,11 +986,11 @@ impl Workbench {
                         _ => Key::V,
                     };
                     match keymap.match_event(key, Some(key), mods, focused.as_deref()) {
-                        Some(binding) => {
+                        Some(binding) if !typing || own(binding) => {
                             hits.push(binding.invocation());
                             false
                         }
-                        None => true,
+                        _ => true,
                     }
                 }
                 Event::Key {
@@ -995,7 +1006,7 @@ impl Workbench {
                         return true;
                     };
                     let esc = *key == Key::Escape && modifiers.is_none();
-                    if focus.reserves(&binding.chord)
+                    if (focus.reserves(&binding.chord) && !own(binding))
                         || (esc && (popup || esc_focus.reserves(&binding.chord)))
                     {
                         return true;
