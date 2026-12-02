@@ -402,6 +402,12 @@ pub struct MeshState {
     pub corner_sides: f64,
     /// Straight RGBA.
     pub base_color: [f64; 4],
+    /// Percent.
+    pub roughness: f64,
+    pub metallic: f64,
+    /// Straight RGBA, and its strength in percent.
+    pub emission_color: [f64; 4],
+    pub emission_intensity: f64,
 }
 
 /// Camera layer state (AE-ANI-009/022).

@@ -4777,6 +4777,41 @@ fn new_3d_shapes_are_parametric_mesh_layers() {
             "Smoothing Angle"
         ]
     );
+    // Material Assignment ▸ Material (AE 26).
+    let tree = crate::props::layer_tree(&h.stage, cube);
+    let material = tree
+        .iter()
+        .find_map(|n| match n {
+            crate::props::Node::Group {
+                label, children, ..
+            } if label == "Material Assignment" => children.first(),
+            _ => None,
+        })
+        .expect("Material Assignment");
+    let crate::props::Node::Group {
+        label, children, ..
+    } = material
+    else {
+        panic!("Material");
+    };
+    assert_eq!(label, "Material");
+    let names: Vec<&str> = children
+        .iter()
+        .filter_map(|c| match c {
+            crate::props::Node::Prop { label, .. } => Some(label.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Base Color",
+            "Roughness",
+            "Metallic",
+            "Emission Color",
+            "Emission Intensity"
+        ]
+    );
     // The render converter hands the cube's shape to the mesh path.
     let ec = bae_anim::evaluate_comp(&h.stage, &comp, Time::ZERO).unwrap();
     let rc = bae_render::AnimEvaluator::new(None)

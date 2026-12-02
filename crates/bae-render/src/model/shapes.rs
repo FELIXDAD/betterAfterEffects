@@ -41,6 +41,10 @@ pub fn hash_shape(m: &MeshState, h: &mut impl Hasher) {
     }
     (m.top_cap, m.bottom_cap, m.invert_slice).hash(h);
     m.base_color.map(f64::to_bits).hash(h);
+    for v in [m.roughness, m.metallic, m.emission_intensity] {
+        v.to_bits().hash(h);
+    }
+    m.emission_color.map(f64::to_bits).hash(h);
 }
 
 /// The solid of `m`, shared while its parameters stay the same (the newest
@@ -128,13 +132,16 @@ pub fn mesh(m: &MeshState) -> Option<Model> {
         return None;
     }
     let [r, g, b, a] = m.base_color.map(|c| c as f32);
+    let glow = (m.emission_intensity / 100.0).max(0.0) as f32;
+    let [er, eg, eb, _] = m.emission_color.map(|c| c as f32);
     Some(Model {
         parts: vec![part],
-        // AE 26's default material: Roughness 30, Metallic 30.
+        // Material Assignment (AE 26 defaults: Roughness 30, Metallic 30).
         materials: vec![Material {
             base_color: [srgb(r), srgb(g), srgb(b), a],
-            metallic: 0.3,
-            roughness: 0.3,
+            metallic: (m.metallic / 100.0).clamp(0.0, 1.0) as f32,
+            roughness: (m.roughness / 100.0).clamp(0.0, 1.0) as f32,
+            emissive: [srgb(er) * glow, srgb(eg) * glow, srgb(eb) * glow],
             double_sided: true,
             ..Material::default()
         }],
@@ -450,6 +457,10 @@ mod tests {
             corner_radius: 1.0,
             corner_sides: 20.0,
             base_color: [0.8, 0.8, 0.8, 1.0],
+            roughness: 30.0,
+            metallic: 30.0,
+            emission_color: [1.0; 4],
+            emission_intensity: 0.0,
         }
     }
 
@@ -484,6 +495,26 @@ mod tests {
             })
             .is_none()
         );
+    }
+
+    /// Material Assignment: AE's defaults (Roughness 30, Metallic 30, no
+    /// emission) and an emitting red.
+    #[test]
+    fn material_assignment() {
+        let m = mesh(&shape("sphere")).unwrap();
+        let mat = &m.materials[0];
+        assert_eq!((mat.roughness, mat.metallic), (0.3, 0.3));
+        assert_eq!(mat.emissive, [0.0; 3]);
+        let red = mesh(&MeshState {
+            base_color: [1.0, 0.0, 0.0, 1.0],
+            emission_color: [1.0, 0.0, 0.0, 1.0],
+            emission_intensity: 100.0,
+            ..shape("sphere")
+        })
+        .unwrap();
+        let mat = &red.materials[0];
+        assert_eq!(mat.base_color, [1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(mat.emissive, [1.0, 0.0, 0.0]);
     }
 
     /// Slice Start / End keep part of the turn (Invert Slice the rest);

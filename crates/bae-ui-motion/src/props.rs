@@ -398,6 +398,26 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
                 .map(|a| prop(stage, layer, a, three_d))
                 .collect(),
         });
+        // Material Assignment > Material (AE 26's order).
+        let material = [
+            "mesh:base_color",
+            "mesh:roughness",
+            "mesh:metallic",
+            "mesh:emission_color",
+            "mesh:emission_intensity",
+        ];
+        out.push(Node::Group {
+            id: format!("{layer}#material_assignment"),
+            label: tr("Material Assignment").to_owned(),
+            children: vec![Node::Group {
+                id: format!("{layer}#material_assignment/material"),
+                label: tr("Material").to_owned(),
+                children: material
+                    .into_iter()
+                    .map(|a| prop(stage, layer, a, three_d))
+                    .collect(),
+            }],
+        });
     }
     // Advanced 3D: text and shape layers' Geometry Options, before their
     // Material Options.

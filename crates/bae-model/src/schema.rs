@@ -412,6 +412,17 @@ const LAYER: &[AttrDef] = &[
     color("mesh:base_color", [0.8, 0.8, 0.8, 1.0])
         .kinds(&["mesh"])
         .doc("Material Assignment > Base Color."),
+    float("mesh:roughness", 30.0)
+        .kinds(&["mesh"])
+        .doc("Material Assignment > Roughness, percent."),
+    float("mesh:metallic", 30.0)
+        .kinds(&["mesh"])
+        .doc("Material Assignment > Metallic, percent."),
+    color("mesh:emission_color", [0.996_078_431_372_55, 0.996_078_431_372_55, 0.996_078_431_372_55, 1.0])
+        .kinds(&["mesh"]),
+    float("mesh:emission_intensity", 0.0)
+        .kinds(&["mesh"])
+        .doc("Material Assignment > Emission Intensity, percent."),
     int("material:casts_shadows", 0)
         .kinds(VISUAL)
         .doc("AE's Casts Shadows: 0 Off, 1 On, 2 Only (casts, not drawn)."),

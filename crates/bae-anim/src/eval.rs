@@ -573,6 +573,14 @@ fn layer_kind(token: &str) -> LayerKind {
     }
 }
 
+/// AE 26's default Emission Color of a 3D shape's material.
+const EMISSION: [f64; 4] = [
+    0.996_078_431_372_55,
+    0.996_078_431_372_55,
+    0.996_078_431_372_55,
+    1.0,
+];
+
 /// Layers of a comp, top first: the children of its `layers` folder that are `Layer`s.
 fn comp_layers(stage: &Stage, comp: &PrimPath) -> Vec<PrimPath> {
     let Ok(folder) = comp.child(c::LAYERS) else {
@@ -992,6 +1000,10 @@ fn compile_layer(
             ("mesh:top_cap", Value::Bool(true)),
             ("mesh:bottom_cap", Value::Bool(true)),
             ("mesh:base_color", Value::Color([0.8, 0.8, 0.8, 1.0])),
+            ("mesh:roughness", Value::Float(30.0)),
+            ("mesh:metallic", Value::Float(30.0)),
+            ("mesh:emission_color", Value::Color(EMISSION)),
+            ("mesh:emission_intensity", Value::Float(0.0)),
         ] {
             options.push((a, p(a, d)));
         }
@@ -1678,6 +1690,13 @@ impl CompiledComp {
                             Some(Value::Color(c)) => c,
                             _ => [0.8, 0.8, 0.8, 1.0],
                         },
+                        roughness: num("mesh:roughness", 30.0),
+                        metallic: num("mesh:metallic", 30.0),
+                        emission_color: match opt("mesh:emission_color") {
+                            Some(Value::Color(c)) => c,
+                            _ => EMISSION,
+                        },
+                        emission_intensity: num("mesh:emission_intensity", 0.0),
                     });
                 }
             }

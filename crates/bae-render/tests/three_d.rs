@@ -1256,6 +1256,10 @@ fn parametric_mesh_layers_draw() {
             corner_radius: 1.0,
             corner_sides: 20.0,
             base_color: [0.8, 0.8, 0.8, 1.0],
+            roughness: 30.0,
+            metallic: 30.0,
+            emission_color: [1.0; 4],
+            emission_intensity: 0.0,
         })),
     );
     layer.matrix_3d = Some(
