@@ -64,7 +64,7 @@ WORKFLOW = [
     # The Project panel's project render settings button (AE: a rocket).
     "Launch",
     # The Properties panel.
-    "InfoOutline", "Settings",
+    "InfoOutline", "Settings", "Add",
 ]
 # Large art (the empty Composition panel's buttons, the Home screen's line art): the 24 px set (dist/24), whose
 # strokes are thinner for their size.

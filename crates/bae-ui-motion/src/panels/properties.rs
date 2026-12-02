@@ -30,9 +30,12 @@ use crate::common::{self, EvalCache};
 use crate::props;
 use crate::session::SharedSession;
 
+mod text;
+
 #[derive(Default)]
 pub struct PropertiesPanel {
     eval: EvalCache,
+    text: text::TextState,
 }
 
 impl Panel for PropertiesPanel {
@@ -86,9 +89,9 @@ impl Panel for PropertiesPanel {
                 let all = |kind: &str| kinds.iter().all(|k| k == kind);
                 if all("shape") {
                     self.shape_sections(ui, cx, &session, &layers, now);
-                } else if all("text") && layers.len() == 1 {
+                } else if all("text") {
                     rule(ui);
-                    self.text_section(ui, cx, &session, &layers[0], now);
+                    text::sections(ui, cx, &mut self.text);
                 } else if all("camera") {
                     rule(ui);
                     let attrs = props::CAMERA_OPTIONS.to_vec();
@@ -1330,181 +1333,11 @@ pub(super) const ZH: &[(&str, &str)] = &[
     ("Projecting Cap", "投影"),
     ("Polygon", "多边形"),
     ("Change Color Type", "更改颜色类型"),
+    // Text sections ($$$/AE/Selectron/Layer/...).
+    ("Text Animation", "文本动画"),
+    ("Add Animator", "添加 Animator"),
+    ("More", "更多"),
+    ("Less", "更少"),
+    ("Show more properties", "显示更多属性"),
+    ("Show fewer properties", "显示更少的属性"),
 ];
-
-// The text section (carried over; AE 26's Text / Paragraph / Text Animation
-// sections are next).
-impl PropertiesPanel {
-    fn text_section(
-        &mut self,
-        ui: &mut Ui,
-        cx: &mut PanelContext<'_>,
-        session: &SharedSession,
-        layer: &PrimPath,
-        now: Time,
-    ) {
-        let layer = layer.clone();
-        let stage = cx.stage;
-        prop_section(ui, tr("Text"), None);
-        ui.spacing_mut().item_spacing.y = 4.0;
-        let doc = common::current_value(self.eval.get(cx.stage), stage, &layer, "text:source", now);
-        if let Some(Value::TextDocument(doc)) = doc {
-            let key = ui.id().with(("text_src", layer.as_str()));
-            let mut text = ui
-                .data(|d| d.get_temp::<String>(key))
-                .unwrap_or_else(|| doc.text.clone());
-            let value = text.clone();
-            let r = ui
-                .add(
-                    egui::TextEdit::multiline(&mut text)
-                        .desired_rows(2)
-                        .desired_width(f32::INFINITY),
-                )
-                .labeled_value(egui::WidgetType::TextEdit, tr("Source Text"), &value);
-            if r.changed() {
-                ui.data_mut(|d| d.insert_temp(key, text.clone()));
-            }
-            let range = session.lock().text_range(Some(&layer));
-            let selected = common::SelectedStyles {
-                doc: &doc,
-                range: range.clone().unwrap_or(0..usize::MAX),
-            };
-            let mut change = json!({});
-            if r.lost_focus() {
-                ui.data_mut(|d| d.remove::<String>(key));
-                if text != doc.text {
-                    cx.invoke_with("text.set_text",json!({"layer":layer,"text":text,"time":query::to_key_time(stage,&layer,now)}));
-                }
-            }
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(tr("Font Size")).color(color::TEXT));
-                let edit_range = range.clone().unwrap_or(0..usize::MAX);
-                let size = selected.character(|s| s.font_size);
-                let live = session.lock().scrub.as_ref().and_then(|scrub| {
-                    match scrub.value_for(&layer, "text:source")? {
-                        Value::TextDocument(doc) => Some(doc.style_at(edit_range.start).font_size),
-                        _ => None,
-                    }
-                });
-                let mut value = live.or(size).unwrap_or_default();
-                // As the Character panel (AE): “72 px”, “86.4 px”.
-                let display = |x: f64| crate::ae_panels::character::trimmed(x, 1);
-                let parse = |t: &str| widgets::eval(t);
-                let unit = format!(" {}", tr("px"));
-                let response = ui.add(
-                    widgets::HotNumber::new(&mut value)
-                        .mixed(live.is_none() && size.is_none())
-                        .range(0.1..=1296.)
-                        .decimals(1)
-                        .text(&display, &parse)
-                        .suffix(&unit)
-                        .label(tr("Font Size")),
-                );
-                if response.changed() || response.drag_stopped() {
-                    // Only the size changes, on every selected text layer,
-                    // each keeping its own text and styles (one undo step).
-                    let mut layers = vec![layer.clone()];
-                    layers.extend(
-                        session
-                            .lock()
-                            .selected_layers
-                            .iter()
-                            .filter(|l| {
-                                **l != layer
-                                    && query::layer_kind(stage, l).as_deref() == Some("text")
-                            })
-                            .cloned(),
-                    );
-                    let style = bae_motion::text::TextStyleChange {
-                        font_size: Some(value),
-                        ..Default::default()
-                    };
-                    let committed = (!response.dragged())
-                        .then(|| (stage.revision(), std::time::Instant::now()));
-                    let mut targets = layers.iter().filter_map(|l| {
-                        let t = query::to_key_time(stage, l, now);
-                        let Some(Value::TextDocument(mut d)) =
-                            query::sample_attr(stage, l, "text:source", t)
-                        else {
-                            return None;
-                        };
-                        let chars = if *l == layer {
-                            edit_range.clone()
-                        } else {
-                            0..usize::MAX
-                        };
-                        style.apply(&mut d, chars);
-                        Some((l.clone(), Value::TextDocument(d)))
-                    });
-                    if let Some((path, value)) = targets.next() {
-                        let mut s = session.lock();
-                        let auto_key = s.auto_key;
-                        s.scrub = Some(crate::session::Scrub {
-                            auto_key,
-                            path,
-                            attr: "text:source".into(),
-                            value,
-                            peers: targets.collect(),
-                            time: now,
-                            committed,
-                        });
-                    }
-                    if committed.is_some() {
-                        cx.invoke_with(
-                            "text.set_style",
-                            json!({"layers": layers, "time": now, "range": range,
-                                "style": {"font_size": value}}),
-                        );
-                    }
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(tr("Fill Color")).color(color::TEXT));
-                let fill = selected.character(|s| s.fill_color);
-                let mut c = fill.unwrap_or([0.; 4]);
-                let edit = ui.scope(|ui| {
-                    bae_ui::color_picker::color_button(
-                        ui,
-                        key.with("fill"),
-                        &mut c,
-                        egui::vec2(30., 16.),
-                        tr("Fill Color"),
-                        tr("Fill Color"),
-                    )
-                });
-                if fill.is_none() {
-                    ui.painter()
-                        .rect_filled(edit.response.rect.shrink(1.), 0., color::PANEL);
-                }
-                if let bae_ui::color_picker::ColorEdit::Commit(c) = edit.inner {
-                    change["fill_color"] = json!(c);
-                }
-            });
-            // Paragraph alignment.
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(tr("Paragraph")).color(color::TEXT));
-                for (icon, value, name) in [
-                    (Icon::TextAlignLeft, "left", "Left Align Text"),
-                    (Icon::TextAlignCenter, "center", "Center Text"),
-                    (Icon::TextAlignRight, "right", "Right Align Text"),
-                ] {
-                    let on =
-                        selected.paragraph(|p| p.justification.clone()).as_deref() == Some(value);
-                    let r = icons::button(ui, icon, 20.0, on)
-                        .labeled_toggle(egui::WidgetType::Button, tr(name), on)
-                        .on_hover_text(tr(name));
-                    if r.clicked() && !on {
-                        change["justification"] = json!(value);
-                    }
-                }
-            });
-            if change.as_object().is_some_and(|o| !o.is_empty()) {
-                cx.invoke_with(
-                    "text.set_style",
-                    json!({"layers":[layer],"time":now,"range":range,"style":change}),
-                );
-            }
-        }
-        ui.spacing_mut().item_spacing.y = 0.0;
-    }
-}

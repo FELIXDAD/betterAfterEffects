@@ -194,6 +194,8 @@ pub enum Icon {
     Info,
     /// A gear: Camera Settings.
     Settings,
+    /// A plus: Add Animator.
+    Add,
     /// A stroke's end cut square, round or projecting past the path's end.
     LineCapButt,
     LineCapRound,
@@ -359,6 +361,7 @@ impl Icon {
         Icon::LinePlay,
         Icon::Info,
         Icon::Settings,
+        Icon::Add,
         Icon::LineCapButt,
         Icon::LineCapRound,
         Icon::LineCapProjecting,

@@ -16,7 +16,7 @@ mod header;
 mod keys;
 mod layer_bar;
 mod markers;
-mod menus;
+pub(crate) mod menus;
 mod modes;
 pub(crate) mod navigation;
 mod panel_menu;

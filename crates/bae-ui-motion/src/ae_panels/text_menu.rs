@@ -19,7 +19,7 @@ use egui::Ui;
 use serde_json::{Value, json};
 
 /// What the Character and Paragraph panels edit.
-pub(super) struct Selection {
+pub(crate) struct Selection {
     pub layers: Vec<PrimPath>,
     pub time: Time,
     /// The selected characters of the one layer being edited.
@@ -269,7 +269,7 @@ fn set_english_names(cx: &PanelContext<'_>, on: bool) {
 }
 
 /// The Character (`character`) or Paragraph panel menu.
-pub(super) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, character: bool) {
+pub(crate) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, character: bool) {
     let selection = Selection::read(cx);
     let styles = selection.styles();
     let session = common::session(cx.resources);

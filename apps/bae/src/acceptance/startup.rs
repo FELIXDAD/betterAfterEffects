@@ -672,7 +672,7 @@ fn inputs_are_named_apart_from_their_values() {
     for name in [
         "Render Item 1 “Comp 1” · Log",
         "Render Item 1 “Comp 1” · Output To",
-        "Source Text",
+        "Set the font size",
     ] {
         assert!(
             all.iter().any(|l| l == name),

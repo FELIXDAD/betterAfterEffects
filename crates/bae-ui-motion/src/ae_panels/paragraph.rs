@@ -15,7 +15,7 @@ use serde_json::json;
 use crate::common;
 
 /// AE's alignment buttons: (token, icon or line glyph, tooltip).
-const ALIGNMENTS: [(&str, Option<Icon>, &str); 7] = [
+pub(crate) const ALIGNMENTS: [(&str, Option<Icon>, &str); 7] = [
     ("left", Some(Icon::TextAlignLeft), "Left align text"),
     ("center", Some(Icon::TextAlignCenter), "Center text"),
     ("right", Some(Icon::TextAlignRight), "Right align text"),
@@ -195,7 +195,7 @@ impl Panel for ParagraphPanel {
 
 /// One alignment button: a Spectrum icon, or for the "justify last line"
 /// ones AE's four lines with the last one short on its side.
-fn align_button(
+pub(crate) fn align_button(
     ui: &mut Ui,
     on: bool,
     icon: Option<Icon>,

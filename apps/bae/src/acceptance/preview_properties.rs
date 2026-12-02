@@ -72,7 +72,7 @@ fn properties_font_size_previews_before_committing_the_drag() {
     let at = h
         .query_by(|n| {
             n.role() == egui::accesskit::Role::SpinButton
-                && n.label().as_deref() == Some("Font Size")
+                && n.label().as_deref() == Some("Set the font size")
         })
         .unwrap()
         .rect()
