@@ -169,16 +169,24 @@ fn solo_and_video_switch() {
     assert_eq!(vis, vec![true, false, false]);
 }
 
+/// AE 2023+ (#867): the matte is a layer reference; the type AE keeps after
+/// the matte was removed does nothing on its own (not the layer above).
 #[test]
-fn track_matte_defaults_to_layer_above() {
+fn a_track_matte_needs_its_matte_layer() {
     let s = stage(|b| {
-        b.layer("/comps/main", "matte", "shape");
+        let matte = b.layer("/comps/main", "matte", "solid");
+        b.set(&matte, "enabled", Value::Bool(false));
+        let removed = b.layer("/comps/main", "removed", "solid");
+        b.set(&removed, "track_matte", Value::Enum("luma_inverted".into()));
         let fill = b.layer("/comps/main", "fill", "solid");
         b.set(&fill, "track_matte", Value::Enum("luma_inverted".into()));
+        b.set(&fill, "track_matte_layer", Value::PrimRef(p(&matte)));
     });
     let ec = evaluate_comp(&s, &p("/comps/main"), Time::ZERO).unwrap();
-    assert_eq!(ec.layers[1].track_matte, TrackMatte::LumaInverted);
-    assert_eq!(ec.layers[1].track_matte_layer, Some(0));
+    assert_eq!(ec.layers[1].track_matte, TrackMatte::None);
+    assert_eq!(ec.layers[1].track_matte_layer, None);
+    assert_eq!(ec.layers[2].track_matte, TrackMatte::LumaInverted);
+    assert_eq!(ec.layers[2].track_matte_layer, Some(0));
     assert_eq!(ec.layers[0].track_matte_layer, None);
 }
 

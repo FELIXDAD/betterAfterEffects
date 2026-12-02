@@ -820,7 +820,9 @@
             try {
                 if (layer.setTrackMatte && matteLayer && this.layers[matteLayer]) {
                     layer.setTrackMatte(this.layers[matteLayer].layer, type);
-                } else {
+                } else if (!layer.setTrackMatte) {
+                    // Before AE 2023 the matte is the layer above. From 2023 a
+                    // type without a matte layer does nothing (as in BAE).
                     layer.trackMatteType = type;
                 }
             } catch (e2) {

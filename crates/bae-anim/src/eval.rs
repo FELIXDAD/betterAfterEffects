@@ -712,11 +712,15 @@ fn compile_layer_at(
             .and_then(|p| index_of(&p))
             .filter(|&p| p != i);
     }
+    // AE 2023+ track mattes: a layer of the comp is the matte. Without one
+    // the type (which AE keeps after the matte is removed) does nothing.
     if layer.track_matte != TrackMatte::None {
-        layer.track_matte_layer = match setting_ref(&lv, l::TRACK_MATTE_LAYER) {
-            Some(p) => index_of(&p),
-            None => i.checked_sub(1),
-        };
+        layer.track_matte_layer = setting_ref(&lv, l::TRACK_MATTE_LAYER)
+            .and_then(|p| index_of(&p))
+            .filter(|&m| m != i);
+        if layer.track_matte_layer.is_none() {
+            layer.track_matte = TrackMatte::None;
+        }
     }
     Ok(layer)
 }

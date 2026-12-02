@@ -338,9 +338,10 @@ impl<'a> MockPass<'a> {
             out.track_matte = string(layer, "track_matte", local)
                 .and_then(|t| TrackMatteMode::from_token(&t))
                 .and_then(|mode| {
+                    // Without a matte layer the type does nothing (AE 2023+).
                     let matte_index = match sample(layer, "track_matte_layer", local) {
                         Some(Value::PrimRef(p)) => layer_paths.iter().position(|lp| *lp == p),
-                        _ => index.checked_sub(1),
+                        _ => None,
                     };
                     matte_index.map(|layer| TrackMatte { layer, mode })
                 });

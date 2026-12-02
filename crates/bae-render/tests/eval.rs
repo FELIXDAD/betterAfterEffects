@@ -140,6 +140,8 @@ fn precomps_parents_mattes(eval: &mut dyn CompEvaluator) {
     b.set(&pre, "start_time", Value::Time(t(1.0))).unwrap();
     b.set(&pre, "track_matte", Value::Enum("luma_inverted".into()))
         .unwrap();
+    b.set(&pre, "track_matte_layer", Value::PrimRef(matte.clone()))
+        .unwrap();
     b.set(&pre, "transform:position", Value::Vec3([100.0, 50.0, 0.0]))
         .unwrap();
     let child = b
@@ -162,7 +164,7 @@ fn precomps_parents_mattes(eval: &mut dyn CompEvaluator) {
     assert_eq!(
         (tm.layer, tm.mode),
         (0, TrackMatteMode::LumaInverted),
-        "none = layer above"
+        "the matte layer"
     );
 
     let LayerContent::Comp(nested) = &rc.layers[1].content else {

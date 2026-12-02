@@ -157,7 +157,7 @@ fn can_be_environment(stage: &Stage, layer: &PrimPath, kind: Option<&str>) -> bo
         return false;
     }
     let layers = query::comp_layers(stage, &comp);
-    let matte = layers.iter().enumerate().any(|(i, l)| {
+    let matte = layers.iter().any(|l| {
         let Some(v) = stage.prim(l) else {
             return false;
         };
@@ -166,7 +166,7 @@ fn can_be_environment(stage: &Stage, layer: &PrimPath, kind: Option<&str>) -> bo
             .unwrap_or(false);
         let source = match query::static_value(&v, "track_matte_layer") {
             Some(bae_model::Value::PrimRef(p)) => Some(p),
-            _ => i.checked_sub(1).map(|above| layers[above].clone()),
+            _ => None,
         };
         uses_matte && source.as_ref() == Some(layer)
     });

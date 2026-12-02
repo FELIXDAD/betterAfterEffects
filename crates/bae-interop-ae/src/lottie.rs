@@ -454,11 +454,13 @@ impl<'a> Exporter<'a> {
             "luma_inverted" => Some(4),
             _ => None,
         };
-        if let Some(tt) = tt {
+        // Only with its matte layer: a type without one does nothing (AE
+        // 2023+), while Lottie would matte with the layer above.
+        if let Some(tt) = tt
+            && let Some(i) = prim_ref(layer, "track_matte_layer").and_then(|p| index.get(p))
+        {
             l.insert("tt".into(), json!(tt));
-            if let Some(i) = prim_ref(layer, "track_matte_layer").and_then(|p| index.get(p)) {
-                l.insert("tp".into(), json!(i));
-            }
+            l.insert("tp".into(), json!(i));
         }
         let masks = self.masks(layer, path, clock);
         if !masks.is_empty() {
