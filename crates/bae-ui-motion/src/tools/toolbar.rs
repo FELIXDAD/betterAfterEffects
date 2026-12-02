@@ -32,6 +32,10 @@ use crate::common;
 /// Press-and-hold time that opens a group's flyout.
 const FLYOUT_HOLD: f64 = 0.35;
 const BUTTON: f32 = 24.0;
+/// AE 26's toolbar separators: 2 pt wide, 22 pt tall, barely lighter than the bar.
+const SEPARATOR: Color32 = Color32::from_rgb(0x26, 0x26, 0x26);
+/// The line between the tools and the tool options (full height).
+const TOOLS_END: Color32 = Color32::from_rgb(0x30, 0x30, 0x30);
 
 /// The shortcut action shown for a group (tooltips and flyouts).
 fn group_action(group: Group) -> Option<&'static str> {
@@ -104,7 +108,8 @@ impl Toolbar for AeToolbar {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
 
-        // AE 26: 25 pt per tool, a divider between the groups of tools.
+        // AE 26: 25 pt per tool, 7 more around each separator (after Home
+        // and between the groups of tools).
         ui.spacing_mut().item_spacing.x = 1.0;
         // Home (AE's Home screen): not available yet.
         ui.add_enabled_ui(false, |ui| {
@@ -112,16 +117,11 @@ impl Toolbar for AeToolbar {
                 .labeled(egui::WidgetType::Button, tr("Home"))
                 .on_disabled_hover_text(tr("Home"));
         });
-        ui.add_space(6.0);
         let divider = |ui: &mut Ui, gap: f32| {
             ui.add_space(gap);
-            let x = ui.cursor().left() - gap / 2.0 - 0.5;
-            ui.painter().vline(
-                x.round() + 0.5,
-                ui.max_rect().shrink2(vec2(0.0, 9.0)).y_range(),
-                Stroke::new(1.0, color::DIVIDER),
-            );
+            separator(ui, ui.cursor().left() - gap / 2.0 - 1.5);
         };
+        divider(ui, 7.0);
         for group in Group::ALL {
             if matches!(
                 group,
@@ -132,18 +132,17 @@ impl Toolbar for AeToolbar {
                     | Group::Roto
                     | Group::Puppet
             ) {
-                divider(ui, 6.0);
+                divider(ui, 7.0);
             }
             self.group_button(ui, cx, keymap, group);
         }
-        // The tool options after a wide gap with its divider.
+        // The tool options after a wide gap, its line 24 pt after the last
+        // tool and 19 pt before the options (AE).
         ui.add_space(22.0);
-        let sep = ui.cursor().left() - 11.0;
-        ui.painter().vline(
-            sep.round() + 0.5,
-            ui.max_rect().y_range(),
-            Stroke::new(1.0, color::APP_BG),
-        );
+        let x = ui.cursor().left().round() + 1.0;
+        let band = ui.max_rect().expand2(vec2(0.0, 4.0)).y_range();
+        ui.painter()
+            .rect_filled(Rect::from_x_y_ranges(x..=x + 2.0, band), 0.0, TOOLS_END);
         ui.add_space(22.0);
         self.options(ui, cx);
     }
@@ -330,9 +329,7 @@ impl AeToolbar {
                 let any_3d = selected.iter().any(|l| common::is_3d(cx.stage, l));
                 ui.add_enabled_ui(any_3d, |ui| axis_modes(ui, &mut o));
                 if tool == Tool::Selection && any_3d {
-                    ui.add_space(4.0);
                     divider_line(ui);
-                    ui.add_space(4.0);
                     ui.spacing_mut().item_spacing.x = 2.0;
                     ui.add_enabled_ui(false, |ui| {
                         icons::button(ui, Icon::Selection, BUTTON, false)
@@ -359,9 +356,7 @@ impl AeToolbar {
                         GizmoMode::Rotation => "Rotation",
                     })));
                 }
-                ui.add_space(4.0);
                 divider_line(ui);
-                ui.add_space(4.0);
                 if tool == Tool::Rotation {
                     let items = [tr("Orientation"), tr("Rotation")];
                     let mut i = usize::from(!o.rotation_sets_orientation);
@@ -568,15 +563,23 @@ fn flyout_row(ui: &mut Ui, tool: Tool, current: bool, key: &str) -> Response {
     resp
 }
 
-/// A divider between groups of tool options (AE).
-fn divider_line(ui: &mut Ui) {
-    let x = ui.cursor().left();
-    ui.painter().vline(
-        x.round() + 0.5,
-        ui.max_rect().shrink2(vec2(0.0, 9.0)).y_range(),
-        Stroke::new(1.0, color::DIVIDER),
+/// A toolbar separator whose left edge is at `x`: 2 × 22 pt, centered on
+/// the bar (AE 26).
+fn separator(ui: &Ui, x: f32) {
+    let x = x.round();
+    let y = ui.max_rect().center().y;
+    ui.painter().rect_filled(
+        Rect::from_x_y_ranges(x..=x + 2.0, y - 11.0..=y + 11.0),
+        0.0,
+        SEPARATOR,
     );
-    ui.add_space(1.0);
+}
+
+/// A separator between groups of tool options: right after the previous
+/// item's spacing, 6 pt before the next item (AE).
+fn divider_line(ui: &mut Ui) {
+    separator(ui, ui.cursor().left());
+    ui.add_space(8.0);
 }
 
 fn axis_modes(ui: &mut Ui, o: &mut ToolOptions) {
@@ -602,8 +605,11 @@ fn axis_modes(ui: &mut Ui, o: &mut ToolOptions) {
 /// snap to features of collapsed and text layers) are not available yet.
 fn snapping(ui: &mut Ui, o: &mut ToolOptions) {
     widgets::checkbox(ui, &mut o.snapping, tr("Snapping"));
-    // AE's two snapping options, usable while Snapping is on.
+    // AE's two snapping options, usable while Snapping is on: 24 pt buttons
+    // 2 pt apart, 16 pt after the label.
+    ui.add_space(10.0);
     ui.add_enabled_ui(o.snapping, |ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
         for (flag, icon, name) in [
             (
                 &mut o.snap_edges,
@@ -617,7 +623,7 @@ fn snapping(ui: &mut Ui, o: &mut ToolOptions) {
             ),
         ] {
             let on = *flag;
-            if icons::button(ui, icon, 20.0, on)
+            if icons::button(ui, icon, BUTTON, on)
                 .labeled_toggle(egui::WidgetType::Checkbox, tr(name), on)
                 .on_hover_text(tr(name))
                 .clicked()

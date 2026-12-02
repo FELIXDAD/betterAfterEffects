@@ -27,6 +27,18 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub evaluator: bae_anim::Evaluator,
     pub output_bytes: usize,
     pub report: ScriptReport,
+    /// `app.beginUndoGroup` / `endUndoGroup` state, kept across the parts of
+    /// an interactive run.
+    pub undo: UndoRun,
+}
+
+/// A run's undo groups.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct UndoRun {
+    /// `beginUndoGroup` calls not ended yet.
+    pub depth: u32,
+    /// The step has its name: the first group's.
+    pub named: bool,
 }
 
 type R = Result<Json, String>;
@@ -702,7 +714,10 @@ impl RunState<'_, '_, '_> {
 /// Answers one `__host(method, args)` call.
 pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
     if s.access == crate::ProjectAccess::None
-        && !matches!(method, "log" | "alert" | "undoGroup" | "blendModes")
+        && !matches!(
+            method,
+            "log" | "alert" | "undoGroup" | "endUndoGroup" | "blendModes"
+        )
     {
         return Err("this plugin has no project access".into());
     }
@@ -744,9 +759,21 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             Ok(Json::Null)
         }
         "undoGroup" => {
+            let name = string(args, "name").unwrap_or_default();
             if s.report.undo_group.is_none() {
-                s.report.undo_group = Some(string(args, "name").unwrap_or_default());
+                s.report.undo_group = Some(name.clone());
             }
+            // The step is named after the first group, as AE's Edit menu
+            // names it ("Undo <group>").
+            if !s.undo.named && !name.is_empty() {
+                s.tx.set_undo_label(name);
+                s.undo.named = true;
+            }
+            s.undo.depth = s.undo.depth.saturating_add(1);
+            Ok(Json::Null)
+        }
+        "endUndoGroup" => {
+            s.undo.depth = s.undo.depth.saturating_sub(1);
             Ok(Json::Null)
         }
         "items" => Ok(Json::Array(items(s.stage()))),

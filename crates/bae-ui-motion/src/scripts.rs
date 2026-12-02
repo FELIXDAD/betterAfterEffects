@@ -39,10 +39,33 @@ impl bae_script::ScriptView for crate::SharedSession {
     }
 }
 
+/// The view `script.run` reads, without keeping the session (and its audio
+/// output) alive: a closed session has no selection and its playheads are 0.
+impl bae_script::ScriptView for crate::session::WeakSession {
+    fn time(&self, comp: &bae_model::PrimPath) -> bae_model::Time {
+        self.upgrade()
+            .map_or(bae_model::Time::ZERO, |s| s.time(comp))
+    }
+
+    fn set_time(&self, comp: &bae_motion::query::CompInfo, time: bae_model::Time) {
+        if let Some(s) = self.upgrade() {
+            s.set_time(comp, time);
+        }
+    }
+
+    fn selection(&self) -> bae_script::ScriptSelection {
+        self.upgrade()
+            .map(|s| bae_script::ScriptView::selection(&s))
+            .unwrap_or_default()
+    }
+}
+
 /// File ▸ Scripts ▸ Run Script File… (catalog action).
 pub const RUN_SCRIPT_FILE: &str = "motion.file.run_script_file";
 /// File ▸ Scripts ▸ Install Script File… (catalog action).
 pub const INSTALL_SCRIPT_FILE: &str = "motion.file.install_script_file";
+/// File ▸ Scripts ▸ Install ScriptUI Panel… (catalog action).
+pub const INSTALL_SCRIPTUI_PANEL: &str = "motion.file.install_scriptui_panel";
 /// An installed script, `{"path": …}` (catalog action of the Scripts list).
 pub const RUN_INSTALLED: &str = "motion.file.run_script";
 /// Shows the report of the script that just ran.
@@ -287,6 +310,9 @@ pub struct ScriptActions {
     /// For scripts installed while the app runs.
     pub menu: Arc<Registry<MenuItemSpec>>,
     pub owner: Owner,
+    /// For ScriptUI panels installed while the app runs.
+    pub(crate) panels: Arc<Registry<bae_ui::PanelKind>>,
+    pub(crate) windows: bae_script::ScriptWindows,
 }
 
 impl ScriptActions {
@@ -311,6 +337,31 @@ impl ScriptActions {
             &source,
             &path.file_name().unwrap_or_default().to_string_lossy(),
         );
+    }
+
+    /// Install ScriptUI Panel…: the script goes to the ScriptUI Panels folder
+    /// and its panel into the Window menu at once (AE: after a restart).
+    fn install_panel(&self, cx: &PanelContext<'_>, file: &Path) {
+        let Some(dir) = &self.dir else { return };
+        let dir = dir.join(crate::scriptui::PANELS_FOLDER);
+        let target = dir.join(file.file_name().unwrap_or_default());
+        match std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(file, &target)) {
+            Ok(_) => crate::scriptui::register_panel(
+                &self.panels,
+                &self.menu,
+                &self.owner,
+                &self.windows,
+                &target,
+            ),
+            Err(e) => {
+                let message = format!(
+                    "{}\n{}\n{e}",
+                    tr("The script could not be installed:"),
+                    file.display()
+                );
+                crate::dialogs::alert(cx, tr("Install ScriptUI Panel..."), message);
+            }
+        }
     }
 
     fn install(&self, cx: &PanelContext<'_>, file: &Path) {
@@ -358,16 +409,16 @@ fn pick(cx: &PanelContext<'_>, title: &str) -> Option<PathBuf> {
 
 impl ActionHandler for ScriptActions {
     fn actions(&self) -> Vec<String> {
-        let mut out = vec![
+        // Install Script File... is always there, as in AE (without an app
+        // data folder it installs nothing).
+        vec![
             EDITOR.to_owned(),
             RUN_SCRIPT_FILE.to_owned(),
             RUN_INSTALLED.to_owned(),
             REPORT.to_owned(),
-        ];
-        if self.dir.is_some() {
-            out.push(INSTALL_SCRIPT_FILE.to_owned());
-        }
-        out
+            INSTALL_SCRIPT_FILE.to_owned(),
+            INSTALL_SCRIPTUI_PANEL.to_owned(),
+        ]
     }
 
     fn workspace(&self) -> Option<&str> {
@@ -390,6 +441,11 @@ impl ActionHandler for ScriptActions {
             INSTALL_SCRIPT_FILE => {
                 if let Some(path) = pick(cx, "Install Script File...") {
                     self.install(cx, &path);
+                }
+            }
+            INSTALL_SCRIPTUI_PANEL => {
+                if let Some(path) = pick(cx, "Install ScriptUI Panel...") {
+                    self.install_panel(cx, &path);
                 }
             }
             REPORT => {
@@ -503,6 +559,8 @@ mod tests {
             dir: Some(dir.clone()),
             menu: Arc::new(Registry::new()),
             owner: Owner::Core,
+            panels: Arc::new(Registry::new()),
+            windows: Default::default(),
         };
         let handle = |stage: &Stage, inv: Invocation| {
             let mut requests = PanelRequests::default();
@@ -534,6 +592,23 @@ mod tests {
             other => panic!("expected an alert, got {other:?}"),
         }
         drop(dialogs);
+        // Install ScriptUI Panel…: copied to ScriptUI Panels, in the Window
+        // menu and openable at once.
+        {
+            let mut requests = PanelRequests::default();
+            let id = PanelId::new("timeline");
+            let cx = PanelContext::new(&id, "Timeline", &stage, &author, &resources, &mut requests);
+            actions.install_panel(&cx, &file);
+        }
+        let installed = dir.join(crate::scriptui::PANELS_FOLDER).join("hello.jsx");
+        assert!(installed.is_file());
+        let key = "scriptui.68656c6c6f2e6a7378";
+        assert!(actions.panels.get(key).is_some());
+        let item = actions.menu.get(&format!("menu.window.{key}")).unwrap();
+        assert_eq!(
+            (item.path.as_slice(), item.title.as_str()),
+            (&["Window".to_owned()][..], "hello.jsx")
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

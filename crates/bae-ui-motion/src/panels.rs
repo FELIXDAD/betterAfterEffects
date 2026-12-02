@@ -568,7 +568,7 @@ fn collect_props(nodes: &[Node], out: &mut Vec<(PrimPath, String, String)>) {
 #[derive(Default)]
 pub struct EffectControlsPanel {
     eval: EvalCache,
-    controls: crate::effects::controls::ControlsState,
+    pub(crate) controls: crate::effects::controls::ControlsState,
     /// The layer the panel is locked to (the tab's lock, AE): it stays on it
     /// whatever is selected.
     locked: Option<PrimPath>,
@@ -600,6 +600,47 @@ impl Panel for EffectControlsPanel {
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         let session = common::session(cx.resources);
+        use crate::render_queue::keys;
+        // Down / Up (Shift adds): the next / previous effect; Right / Left:
+        // twirl the selected effects open / closed (AE).
+        if matches!(
+            action.id.as_str(),
+            keys::SELECT_NEXT | keys::SELECT_PREVIOUS | keys::TWIRL_OPEN | keys::TWIRL_CLOSED
+        ) {
+            let Some(layer) = self.layer(cx.stage, &session) else {
+                return true;
+            };
+            let effects = bae_motion::effect::effects_of(cx.stage, &layer);
+            let selected = session.lock().selected_effects.clone();
+            match action.id.as_str() {
+                keys::TWIRL_OPEN | keys::TWIRL_CLOSED => {
+                    for e in effects.iter().filter(|e| selected.contains(e)) {
+                        self.controls.set_open(e, action.id == keys::TWIRL_OPEN);
+                    }
+                }
+                _ => {
+                    let at = effects.iter().rposition(|e| selected.contains(e));
+                    let next = match (at, action.id == keys::SELECT_NEXT) {
+                        (Some(i), true) => (i + 1).min(effects.len().saturating_sub(1)),
+                        (Some(i), false) => i.saturating_sub(1),
+                        (None, true) => 0,
+                        (None, false) => effects.len().saturating_sub(1),
+                    };
+                    if let Some(target) = effects.get(next).cloned() {
+                        let mut picked = if action.params["add"].as_bool() == Some(true) {
+                            selected
+                        } else {
+                            Vec::new()
+                        };
+                        if !picked.contains(&target) {
+                            picked.push(target);
+                        }
+                        session.lock().select_effects(picked);
+                    }
+                }
+            }
+            return true;
+        }
         if action.id == ids::DUPLICATE
             && let Some(layer) = self.layer(cx.stage, &session)
         {
@@ -1033,6 +1074,40 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Intensity", "强度"),
     ("Camera Options", "摄像机选项"),
     ("Light Options", "灯光选项"),
+    // AE 26 zh_CN: BEE/LStr/0968 and BEE/ParametricLayer/Parameter/*.
+    ("Mesh Options", "网格选项"),
+    ("Length", "长度"),
+    ("Sides", "边"),
+    ("Ring Radius", "圆环半径"),
+    ("Pipe Radius", "管道半径"),
+    ("Ring Sides", "环形边"),
+    ("Pipe Sides", "管道边"),
+    ("Top Radius", "顶部半径"),
+    ("Bottom Radius", "底部半径"),
+    ("Slice Start", "切片开始"),
+    ("Slice End", "切片结束"),
+    ("Invert Slice", "反转切片"),
+    ("Smoothing Angle", "平滑角度"),
+    ("Corner Radius", "角半径"),
+    ("Corner Sides", "角边"),
+    // BEE/LStr/0969, ParametricLayer/Parameter/ConeBevelTopSides …
+    ("Bevel Options", "斜面选项"),
+    ("Top Sides", "顶边"),
+    ("Bottom Sides", "底边"),
+    // AE 26's zh_CN dictionary has no names for the caps: literal
+    // translations of AE's English.
+    ("Top Cap", "顶部端盖"),
+    ("Bottom Cap", "底部端盖"),
+    ("Slice Caps", "切片端盖"),
+    ("Caps", "端盖"),
+    // AE 26 zh_CN BEE/LStr/0971, 0952, 0953, 0988, 0989, 0975, 0976.
+    ("Material Assignment", "素材分配"),
+    ("Material", "素材"),
+    ("Base Color", "基准颜色"),
+    ("Roughness", "粗糙度"),
+    ("Metallic", "金属质感"),
+    ("Emission Color", "散发颜色"),
+    ("Emission Intensity", "散发强度"),
     ("Material Options", "材质选项"),
     ("Depth of Field", "景深"),
     ("Iris Shape", "光圈形状"),

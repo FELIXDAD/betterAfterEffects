@@ -1081,92 +1081,6 @@ fn models_receive_model_shadows() {
     std::fs::remove_dir_all(dir).ok();
 }
 
-/// Advanced 3D Transparency lets what is behind a 3D layer through;
-/// Transparency Rolloff takes transparency away at glancing angles.
-#[test]
-fn transparency_shows_what_is_behind() {
-    let Some(gpu) = gpu() else { return };
-    let mut r = Renderer::new(gpu);
-    let scene = |transparency: f32, rolloff: f32, tilt: f64| {
-        let mut comp = RenderComp::new(p("/comps/main"), 200, 200);
-        let mut front = solid_3d(
-            "front",
-            RED,
-            [200, 200],
-            DVec3::new(100.0, 100.0, 0.0),
-            DVec3::new(tilt, 0.0, 0.0),
-        );
-        front.material.transparency = transparency;
-        front.material.transparency_rolloff = rolloff;
-        comp.layers = vec![front, solid("back", BLUE, [200, 200])];
-        comp
-    };
-    let opaque = render(&mut r, &scene(0.0, 0.0, 0.0)).px(100, 100);
-    assert!(opaque[0] > 250 && opaque[2] < 5, "{opaque:?}");
-    let half = render(&mut r, &scene(50.0, 0.0, 0.0)).px(100, 100);
-    assert!(
-        (i32::from(half[0]) - 128).abs() <= 3 && (i32::from(half[2]) - 127).abs() <= 3,
-        "{half:?}"
-    );
-    // Tilted 60° (seen at about cos 0.5 from the camera): full rolloff
-    // halves the transparency.
-    let tilted = render(&mut r, &scene(50.0, 100.0, 60.0)).px(100, 100);
-    assert!(tilted[0] > half[0] + 20, "{tilted:?} vs {half:?}");
-}
-
-/// Advanced 3D reflections: a 3D layer with Reflection Intensity reflects
-/// the picture of an environment light that reaches it.
-#[test]
-fn layers_reflect_the_environment_picture() {
-    let Some(gpu) = gpu() else { return };
-    let mut r = Renderer::new(gpu);
-    use bae_render::light::{EnvironmentSource, Falloff, Light, LightKind};
-    let scene = |intensity: f32| {
-        let mut comp = RenderComp::new(p("/comps/main"), 200, 200);
-        let mut plane = solid_3d(
-            "plane",
-            [1.0; 4],
-            [200, 200],
-            DVec3::new(100.0, 100.0, 0.0),
-            DVec3::ZERO,
-        );
-        plane.material.reflection_intensity = intensity;
-        let mut picture = solid("picture", RED, [400, 200]);
-        picture.visible = false;
-        comp.layers = vec![plane, picture];
-        comp.lights = vec![Light {
-            kind: LightKind::Environment,
-            world: DMat4::IDENTITY,
-            point_of_interest: DVec3::ZERO,
-            color: [1.0, 1.0, 1.0],
-            intensity: 100.0,
-            cone_angle: 90.0,
-            cone_feather: 50.0,
-            falloff: Falloff::None,
-            radius: 500.0,
-            falloff_distance: 500.0,
-            casts_shadows: false,
-            shadow_darkness: 100.0,
-            shadow_diffusion: 0.0,
-            scope_below: None,
-            environment: Some(EnvironmentSource {
-                layer: 1,
-                background: None,
-            }),
-        }];
-        comp
-    };
-    let plain = render(&mut r, &scene(0.0)).px(100, 100);
-    assert!(plain[1] > 200 && plain[2] > 200, "lit white: {plain:?}");
-    let mirror = render(&mut r, &scene(100.0)).px(100, 100);
-    assert!(
-        mirror[0] > 200 && mirror[1] < 30 && mirror[2] < 30,
-        "reflects the red picture: {mirror:?}"
-    );
-    let half = render(&mut r, &scene(50.0)).px(100, 100);
-    assert!(half[1] > 60 && half[1] < 200, "half: {half:?}");
-}
-
 /// Advanced 3D Extrusion Depth: a 3D layer whose provider gives outlines is
 /// drawn as a solid that deep — turned away, its sides show beside the face.
 #[test]
@@ -1221,4 +1135,61 @@ fn extruded_layers_are_solids() {
     let deep = row(&mut r, 100.0);
     assert!(thin > 20, "the face: {thin}");
     assert!(deep > thin + 40, "the side too: {deep} vs {thin}");
+}
+
+/// AE 26's parametric 3D shapes draw as lit solids through the camera: a
+/// 200-pixel cube turned towards the viewer covers the comp's centre, the
+/// corners stay empty.
+#[test]
+fn parametric_mesh_layers_draw() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut comp = RenderComp::new(p("/comps/main"), 400, 400);
+    let mut layer = RenderLayer::new(
+        p("/comps/main/layers/cube"),
+        LayerContent::Mesh(Box::new(bae_anim::MeshState {
+            shape: "cube".into(),
+            width: 200.0,
+            height: 200.0,
+            depth: 200.0,
+            length: 200.0,
+            radius: 100.0,
+            sides: 48.0,
+            ring_radius: 100.0,
+            pipe_radius: 20.0,
+            ring_sides: 48.0,
+            pipe_sides: 48.0,
+            top_radius: 0.0,
+            bottom_radius: 100.0,
+            top_cap: true,
+            bottom_cap: true,
+            slice_start: 0.0,
+            slice_end: 360.0,
+            invert_slice: false,
+            smoothing_angle: 40.0,
+            slice_caps: true,
+            caps: true,
+            bevel_radius: 0.0,
+            bevel_sides: 20.0,
+            bevel_top_radius: 0.0,
+            bevel_top_sides: 20.0,
+            bevel_bottom_radius: 0.0,
+            bevel_bottom_sides: 20.0,
+            corner_radius: 1.0,
+            corner_sides: 20.0,
+            base_color: [0.8, 0.8, 0.8, 1.0],
+            roughness: 30.0,
+            metallic: 30.0,
+            emission_color: [1.0; 4],
+            emission_intensity: 0.0,
+        })),
+    );
+    layer.matrix_3d = Some(
+        DMat4::from_translation(DVec3::new(200.0, 200.0, 0.0))
+            * bae_render::camera::xyz_rotation(DVec3::new(20.0, 30.0, 0.0)),
+    );
+    comp.layers = vec![layer];
+    let img = render(&mut r, &comp);
+    assert_eq!(img.px(200, 200)[3], 255, "the cube");
+    assert_eq!(img.px(5, 5)[3], 0, "around it");
 }

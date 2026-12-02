@@ -789,3 +789,65 @@ fn performance_budget() {
         assert!(per_edit.as_micros() < 1000, "edit→event took {per_edit:?}");
     }
 }
+
+/// Transactions of one undo group are one step while nothing else happens in
+/// between (a script run that waited for a dialog); the group can name it.
+#[test]
+fn an_undo_group_joins_transactions_into_one_step() {
+    use bae_model::UndoGroup;
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let a = author("user:a");
+    let title = p("/comps/main/layers/title");
+    let set = |stage: &mut Stage, group: Option<UndoGroup>, label: Option<&str>, v: f64| {
+        stage
+            .transact(&a, "Run Script", |tx| {
+                if let Some(g) = group {
+                    tx.join_undo_group(g);
+                }
+                if let Some(l) = label {
+                    tx.set_undo_label(l);
+                }
+                tx.apply(Op::SetValue {
+                    path: title.clone(),
+                    attr: "opacity".into(),
+                    value: Some(Value::Float(v)),
+                })
+            })
+            .unwrap();
+    };
+    let run = UndoGroup::new();
+    set(&mut stage, Some(run), None, 10.0);
+    set(&mut stage, Some(run), Some("Bounce"), 20.0);
+    set(&mut stage, Some(run), None, 30.0);
+    assert_eq!(stage.undo_label(&a), Some("Bounce"));
+    stage.undo(&a).unwrap();
+    assert_eq!(
+        float(&stage, "/comps/main/layers/title", "opacity"),
+        Some(100.0)
+    );
+    assert_eq!(
+        stage.undo_label(&a),
+        Some("Set Value"),
+        "one step for the run"
+    );
+    stage.redo(&a).unwrap();
+    assert_eq!(
+        float(&stage, "/comps/main/layers/title", "opacity"),
+        Some(30.0)
+    );
+
+    // Another step in between: the group's next transaction is a step of its own.
+    let other = UndoGroup::new();
+    set(&mut stage, Some(other), None, 40.0);
+    set(&mut stage, None, None, 50.0);
+    set(&mut stage, Some(other), None, 60.0);
+    stage.undo(&a).unwrap();
+    assert_eq!(
+        float(&stage, "/comps/main/layers/title", "opacity"),
+        Some(50.0)
+    );
+    // Without a group a label still names the step.
+    set(&mut stage, None, Some("Named"), 70.0);
+    assert_eq!(stage.undo_label(&a), Some("Named"));
+}

@@ -135,7 +135,7 @@ impl Target {
                 .and_then(|s| bae_motion::tracker::layer_above(stage, s));
         }
         ui.label(tr("Apply Motion To:"));
-        ui.radio_value(&mut self.effect, false, tr("Layer"));
+        bae_ui::widgets::radio_value(ui, &mut self.effect, false, tr("Layer"));
         choose_path(ui, stage, "Layer:", &mut self.layer, &layers);
         let mut choices = Vec::new();
         if let Some(layer) = &self.layer
@@ -165,7 +165,7 @@ impl Target {
             self.point = choices.first().map(|(v, _)| v.clone());
         }
         ui.add_enabled_ui(permitted, |ui| {
-            ui.radio_value(&mut self.effect, true, tr("Effect Point Control:"));
+            bae_ui::widgets::radio_value(ui, &mut self.effect, true, tr("Effect Point Control:"));
             let label = choices
                 .iter()
                 .find(|(v, _)| Some(v) == self.point.as_ref())
@@ -200,7 +200,7 @@ impl Options {
                 ("luminance", "Luminance"),
                 ("saturation", "Saturation"),
             ] {
-                ui.radio_value(&mut self.channel, k.into(), tr(l));
+                bae_ui::widgets::radio_value(ui, &mut self.channel, k.into(), tr(l));
             }
         });
         ui.horizontal(|ui| {
@@ -219,9 +219,9 @@ impl Options {
                     .suffix(tr("px")),
             );
         }
-        ui.checkbox(&mut self.fields, tr("Track Fields"));
-        ui.checkbox(&mut self.subpixel, tr("Subpixel Positioning"));
-        ui.checkbox(&mut self.adapt, tr("Adapt Feature On Every Frame"));
+        bae_ui::widgets::checkbox(ui, &mut self.fields, tr("Track Fields"));
+        bae_ui::widgets::checkbox(ui, &mut self.subpixel, tr("Subpixel Positioning"));
+        bae_ui::widgets::checkbox(ui, &mut self.adapt, tr("Adapt Feature On Every Frame"));
         if self.adapt && self.policy == "adapt" {
             self.policy = "continue".into();
         }

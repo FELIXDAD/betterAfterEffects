@@ -154,7 +154,7 @@ impl PrecomposeDialog {
         let dim = |s: String| egui::RichText::new(s).color(color::TEXT_DIM);
         ui.add_enabled_ui(self.can_leave, |ui| {
             let label = tr("Leave all attributes in \"{comp}\"").replace("{comp}", &self.comp_name);
-            if ui.radio(self.leave && self.can_leave, label).clicked() {
+            if bae_ui::widgets::radio(ui, self.leave && self.can_leave, &label).clicked() {
                 self.leave = true;
             }
             let layer = self.layer_name.clone().unwrap_or_default();
@@ -166,12 +166,12 @@ impl PrecomposeDialog {
             });
         });
         ui.add_space(4.0);
-        if ui
-            .radio(
-                !(self.leave && self.can_leave),
-                tr("Move all attributes into the new composition"),
-            )
-            .clicked()
+        if bae_ui::widgets::radio(
+            ui,
+            !(self.leave && self.can_leave),
+            tr("Move all attributes into the new composition"),
+        )
+        .clicked()
         {
             self.leave = false;
         }

@@ -11,8 +11,9 @@
 //! with equal weights, on the GPU, in the same draw that composites the layer:
 //! the composite shader loops over the samples per pixel, so a blurred layer
 //! costs one draw, no extra target and no readback. Like AE, raster content
-//! (source, masks, effects) is rendered once at the frame time and only the
-//! transform is sampled; 2D layers get AE's adaptive sample count
+//! (source, effects) is rendered once at the frame time and only the
+//! transform is sampled; masks whose own path moves are averaged over the
+//! shutter (Layer > Mask > Motion Blur, AE-CMP-046); 2D layers get AE's adaptive sample count
 //! ([`adaptive_samples`]), 3D layers the fixed samples per frame.
 //!
 //! Measured in AE 26.2.1 (`crates/bae-render/tests/ae/README.md`): samples sit at

@@ -353,6 +353,18 @@ pub(crate) fn layer_bounds(layer: &EvaluatedLayer) -> Option<(DVec2, DVec2)> {
         _ => {}
     }
     match layer.kind {
+        // A 3D shape seen from the front (its layer's x and y).
+        LayerKind::Mesh => layer.mesh.as_ref().and_then(|m| {
+            let (x, y) = match m.shape.as_str() {
+                "sphere" => (m.radius, m.radius),
+                "plane" => (m.width / 2.0, m.length / 2.0),
+                "torus" => (m.ring_radius + m.pipe_radius, m.pipe_radius),
+                "cone" => (m.top_radius.max(m.bottom_radius), m.height / 2.0),
+                "cylinder" => (m.radius, m.height / 2.0),
+                _ => (m.width / 2.0, m.height / 2.0),
+            };
+            (x > 0.0 && y > 0.0).then(|| (DVec2::new(-x, -y), DVec2::new(x, y)))
+        }),
         LayerKind::Shape => {
             let (paths, _) = shape_items(&layer.contents, &DMat4::IDENTITY, 1.0);
             let mut min = DVec2::splat(f64::INFINITY);

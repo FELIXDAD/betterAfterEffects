@@ -32,6 +32,22 @@ pub(crate) struct ControlsState {
     closed_groups: HashSet<String>,
 }
 
+impl ControlsState {
+    /// Twirls an effect open or closed (AE: Right / Left in Effect Controls).
+    pub(crate) fn set_open(&mut self, effect: &PrimPath, open: bool) {
+        if open {
+            self.collapsed.remove(effect.as_str());
+        } else {
+            self.collapsed.insert(effect.as_str().to_owned());
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_open(&self, effect: &PrimPath) -> bool {
+        !self.collapsed.contains(effect.as_str())
+    }
+}
+
 // AE 26's Effect Controls, measured at 100 % (from the panel's left edge).
 /// Row height; a 1 pt dark rule follows each parameter row (17 pt pitch).
 const ROW_H: f32 = 16.0;
@@ -218,15 +234,23 @@ fn header(
                     state.collapsed.insert(effect.as_str().to_owned());
                 }
             }
-            // The fx box is the effect's on/off switch (AE).
-            goto(ui, left + 17.0);
-            let (fx, resp) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::click());
+            // The fx box is the effect's on/off switch (AE: 14 pt, one point
+            // below the band's top, with a dark ring).
+            let fx = Rect::from_min_size(pos2(left + 18.0, top + 1.0), vec2(14.0, 14.0));
+            let resp = ui.interact(fx, ui.id().with(("fx", effect.as_str())), Sense::click());
+            ui.advance_cursor_after_rect(fx);
             let resp = resp.labeled_toggle(
                 egui::WidgetType::Checkbox,
                 &bae_ui::a11y::context(&[&name, tr("Effect")]),
                 enabled,
             );
-            ui.painter().rect_filled(fx, 2.0, color::FIELD);
+            ui.painter().rect(
+                fx,
+                2.0,
+                color::FIELD,
+                egui::Stroke::new(1.0, color::PANEL),
+                egui::StrokeKind::Inside,
+            );
             if enabled {
                 let ink = if resp.hovered() {
                     color::TEXT_STRONG
@@ -241,7 +265,26 @@ fn header(
                     json!({"effects": [effect], "enabled": !enabled}),
                 );
             }
-            goto(ui, left + 36.0);
+            // AE's GPU badge: 12 x 11 pt, two points below the fx box's top;
+            // the name moves past it.
+            if super::gpu_accelerated(match_name, def) {
+                let badge = Rect::from_min_size(pos2(left + 37.0, top + 3.0), vec2(12.0, 11.0));
+                ui.painter().rect_filled(badge, 2.0, color::ICON);
+                let band = if selected {
+                    color::ROW_SELECTED
+                } else {
+                    color::ROW
+                };
+                bae_ui::icons::paint(
+                    ui.painter(),
+                    badge.shrink(1.0),
+                    bae_ui::icons::Icon::GpuAccelerated,
+                    band,
+                );
+                goto(ui, left + 56.0);
+            } else {
+                goto(ui, left + 36.0);
+            }
             let name_w = (left + VALUE_X - 6.0 - ui.cursor().left()).max(40.0);
             if let Some((_, buffer)) = state.rename.as_mut().filter(|(path, _)| path == effect) {
                 let (rect, _) =
@@ -824,7 +867,9 @@ fn value_control(
         ParamKind::Checkbox => {
             let on = value.and_then(Value::as_bool).unwrap_or(false);
             let mut now_on = on;
-            if widgets::checkbox(ui, &mut now_on, label).changed() {
+            // AE: the box 1 pt into the value column, the name 4 pt after it.
+            ui.add_space(1.0);
+            if widgets::checkbox_spaced(ui, &mut now_on, label, 4.0).changed() {
                 Edit::Commit(Value::Bool(now_on))
             } else {
                 Edit::None

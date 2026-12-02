@@ -146,6 +146,12 @@ impl Sublayer {
 
     /// This sublayer's spec at `path`, if any.
     pub fn spec(&self, path: &PrimPath) -> Option<&PrimSpec> {
+        self.spec_at(path.as_str())
+    }
+
+    /// [`Self::spec`] by the path's string (an ancestor's, without building
+    /// a `PrimPath`).
+    pub(crate) fn spec_at(&self, path: &str) -> Option<&PrimSpec> {
         self.by_path.get(path).map(|id| &self.nodes[id].spec)
     }
 

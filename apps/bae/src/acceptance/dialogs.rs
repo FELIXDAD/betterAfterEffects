@@ -478,15 +478,6 @@ fn precompose_moves_the_selected_layers_in_one_undo_step() {
     assert_eq!(h.state().layers(), layers);
 }
 
-/// An open panel that answers once.
-struct PickOnce(std::sync::Mutex<Vec<std::path::PathBuf>>);
-
-impl bae_ui::files::FilePicker for PickOnce {
-    fn open(&self, _: &bae_ui::files::OpenRequest) -> Vec<std::path::PathBuf> {
-        std::mem::take(&mut *self.0.lock().unwrap())
-    }
-}
-
 #[test]
 fn import_with_cmd_i_and_by_dropping_files_on_the_project_panel() {
     const PNG: &[u8] = &[

@@ -453,7 +453,8 @@ fn example_scripts_run() {
     assert_eq!(keys.len(), 2);
     let last = keys.values().last().unwrap();
     assert_eq!(last.interp_in, bae_model::Interpolation::Bezier);
-    assert_eq!(fx.stage.undo_label(&fx.author), Some("Run Script"));
+    // The step is named after the script's undo group, as in AE.
+    assert_eq!(fx.stage.undo_label(&fx.author), Some("Create Lower Third"));
 
     let ctx =
         json!({ "active_comp": comp, "selected_layers": [layers[1], layers[2]], "time": 1.0 });

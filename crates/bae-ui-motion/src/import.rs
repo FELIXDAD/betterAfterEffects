@@ -68,6 +68,12 @@ fn is_photoshop(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("psd") || e.eq_ignore_ascii_case("psb"))
 }
 
+/// Illustrator and PDF files, imported as vector footage.
+fn is_vector(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ai") || e.eq_ignore_ascii_case("pdf"))
+}
+
 fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -142,6 +148,94 @@ fn probe_file(
         attrs.insert("kind".to_owned(), bae_model::Value::Enum("model".into()));
         attrs.insert("width".to_owned(), bae_model::Value::Int(1000));
         attrs.insert("height".to_owned(), bae_model::Value::Int(1000));
+        // AE gives a new layer of the model its box centre as Anchor Point
+        // (read from the file's bounds, not its meshes).
+        if let Some(a) = bae_render::model::anchor_of(path) {
+            attrs.insert("model:anchor".to_owned(), bae_model::Value::Vec3(a));
+        }
+        if let Some(d) = defaults.still_duration {
+            attrs.insert("duration".into(), bae_model::Value::Time(d));
+        }
+        if let Some([still, _, _]) = defaults.labels {
+            attrs.insert("label".into(), bae_model::Value::Int(still));
+        }
+        out.files.push(ImportFile {
+            path: path.to_string_lossy().into_owned(),
+            name: Some(file_name(path)),
+            attrs,
+            folder: folder.map(str::to_owned),
+        });
+        return;
+    }
+    // Data files (JSON, CSV, TSV, mgJSON): footage without pictures whose
+    // text expressions and data layers read (AE's data-driven animation).
+    if let Some(format) = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .and_then(bae_model::data::DataFormat::from_extension)
+    {
+        if !seen.insert(path.to_path_buf()) {
+            return;
+        }
+        let text = std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let parsed = text
+            .as_ref()
+            .ok()
+            .and_then(|t| bae_model::data::DataSource::parse(format, t).ok());
+        let (Ok(text), Some(parsed)) = (text, parsed) else {
+            out.failed.push(file_name(path));
+            return;
+        };
+        let mut attrs = std::collections::BTreeMap::new();
+        attrs.insert("kind".to_owned(), bae_model::Value::Enum("data".into()));
+        attrs.insert(
+            bae_model::data::FORMAT.to_owned(),
+            bae_model::Value::String(format.token().into()),
+        );
+        attrs.insert(
+            bae_model::data::SOURCE.to_owned(),
+            bae_model::Value::String(text),
+        );
+        attrs.insert("has_video".to_owned(), bae_model::Value::Bool(false));
+        attrs.insert("has_audio".to_owned(), bae_model::Value::Bool(false));
+        // mgJSON has time: its samples plus one frame at 30 fps (AE 26.2.1).
+        if let Some(d) = parsed.duration() {
+            let fps = bae_model::FrameRate::from_fps(30.0);
+            attrs.insert("frame_rate".to_owned(), bae_model::Value::FrameRate(fps));
+            attrs.insert(
+                "duration".to_owned(),
+                bae_model::Value::Time(bae_model::Time::from_seconds(d) + fps.frame_duration()),
+            );
+        }
+        out.files.push(ImportFile {
+            path: path.to_string_lossy().into_owned(),
+            name: Some(file_name(path)),
+            attrs,
+            folder: folder.map(str::to_owned),
+        });
+        return;
+    }
+    // Illustrator and PDF files: vector footage of their first artboard
+    // (AE's Import As Footage), drawn as vectors.
+    if is_vector(path) {
+        if !seen.insert(path.to_path_buf()) {
+            return;
+        }
+        let size = bae_interop_ai::read_document(path)
+            .ok()
+            .and_then(|doc| doc.artboards.first().map(|a| a.size));
+        let Some([w, h]) = size else {
+            out.failed.push(file_name(path));
+            return;
+        };
+        let mut attrs = std::collections::BTreeMap::new();
+        attrs.insert("kind".to_owned(), bae_model::Value::Enum("vector".into()));
+        // AE rounds the artboard up to whole pixels.
+        let px = |v: f64| bae_model::Value::Int(v.ceil().clamp(1.0, 30_000.0) as i64);
+        attrs.insert("width".to_owned(), px(w));
+        attrs.insert("height".to_owned(), px(h));
+        attrs.insert("has_video".to_owned(), bae_model::Value::Bool(true));
+        attrs.insert("has_audio".to_owned(), bae_model::Value::Bool(false));
         if let Some(d) = defaults.still_duration {
             attrs.insert("duration".into(), bae_model::Value::Time(d));
         }
@@ -405,11 +499,20 @@ fn import_into(
     create_comp: bool,
     photoshop_kind: bae_model::psd::ImportKind,
 ) {
+    // AE projects (.aep, or exported by the BAE script) come in through the
+    // AE importer, each into its own folder (AE).
+    let (projects, paths): (Vec<&PathBuf>, Vec<&PathBuf>) = paths
+        .iter()
+        .partition(|p| p.is_file() && bae_interop_ae::is_project_file(p));
+    for project in projects {
+        crate::dialogs::ae_import::import_path(cx, project);
+    }
+    let paths: Vec<PathBuf> = paths.into_iter().cloned().collect();
     if paths.is_empty() {
         return;
     }
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
-    let mut probed = probe_selected(paths, &defaults, sequence);
+    let mut probed = probe_selected(&paths, &defaults, sequence);
     if let Some(cache) = cx
         .resources
         .get::<Arc<bae_media::conform::ConformedAudio>>()
@@ -782,10 +885,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Create Composition", "创建合成"),
     ("Render Queue Complete", "渲染队列已完成"),
     ("Import File", "导入文件"),
-    (
-        "AE Project (via Export Script)...",
-        "AE 工程（经导出脚本）...",
-    ),
+    ("After Effects Project...", "After Effects 项目..."),
     ("Import Multiple Files", "导入多个文件"),
     ("File", "文件"),
     ("File...", "文件..."),

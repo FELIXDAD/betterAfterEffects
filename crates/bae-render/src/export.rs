@@ -559,7 +559,12 @@ impl EncoderThread {
     /// Frames that were written stay written when the export stops or fails
     /// (AE keeps the frames rendered before Stop): on an error the encoder is
     /// finished, not aborted, so complete files are kept.
-    fn spawn(mut encoder: Box<dyn bae_media::Encoder>, mut audio: Option<ExportAudio>) -> Self {
+    /// An error when the system has no thread to give (the export fails;
+    /// release builds abort on a panic).
+    fn spawn(
+        mut encoder: Box<dyn bae_media::Encoder>,
+        mut audio: Option<ExportAudio>,
+    ) -> Result<Self, RenderError> {
         let (sender, receiver) = std::sync::mpsc::sync_channel::<MappedFrame>(Self::QUEUE);
         let handle = std::thread::Builder::new()
             .name("bae-render.encode".into())
@@ -582,11 +587,11 @@ impl EncoderThread {
                 let output = encoder.finish().map_err(media_error)?;
                 Ok(EncoderOutput { output, copy })
             })
-            .expect("spawn encoder thread");
-        Self {
+            .map_err(|e| RenderError::Other(format!("cannot start the encoder thread: {e}")))?;
+        Ok(Self {
             sender: Some(sender),
             handle: Some(handle),
-        }
+        })
     }
 
     /// Queues a frame (blocks while the encoder is behind). After an encoder
@@ -1195,7 +1200,7 @@ impl Sink {
                     .format
                     .is_image()
                     .then(|| bae_media::export::SequencePattern::parse(&path)),
-                thread: EncoderThread::spawn(encoder, audio),
+                thread: EncoderThread::spawn(encoder, audio)?,
                 alpha: alpha_for(&encode),
                 settings: encode,
                 format,

@@ -133,7 +133,7 @@ AE 的枚举常量（`BlendingMode.MULTIPLY` 等）转成小写 snake_case token
   "faux_bold": false, "faux_italic": false, "all_caps": false, "small_caps": false,
   "box_size": [400, 200], "box_position": [0, 0],
   "font_family": "Source Han Sans SC", "font_style": "Bold", "apply_fill": true, "apply_stroke": true,
-  "auto_leading": false, "horizontal_scale": 1, "vertical_scale": 1, "superscript": false, "subscript": false,
+  "auto_leading": false, "horizontal_scale": 100, "vertical_scale": 100, "superscript": false, "subscript": false,
   "tsume": 0, "point_text": false
 }}
 ```
@@ -259,7 +259,7 @@ AE 的属性树由三种节点组成（`PropertyBase.propertyType`）：`PROPERT
 | `motion_blur` | bool | |
 | `shutter_angle`、`shutter_phase` | float | |
 | `motion_blur_samples` | int | `motionBlurSamplesPerFrame` |
-| `renderer` | enum `classic_3d` / `cinema_4d` / `advanced_3d` | `renderer`（`ADBE Standard 3D` / `ADBE Ernst` / `ADBE Advanced 3d`；不认识的写原文） |
+| `renderer` | enum `classic_3d` / `cinema_4d` / `advanced_3d` | `renderer`（`ADBE Advanced 3d`（经典 3D）/ `ADBE Ernst` / `ADBE Calder`（高级 3D）；不认识的写原文） |
 | `preserve_frame_rate`、`preserve_resolution` | bool | `preserveNestedFrameRate`、`preserveNestedResolution` |
 | `ae:motionBlurAdaptiveSampleLimit`、`ae:frameBlending`、`ae:draft3d`、`ae:hideShyLayers`、`ae:dropFrame`、`ae:resolutionFactor` | | 同名脚本属性 |
 
@@ -458,7 +458,7 @@ AE 的标记是 `ADBE Marker` 属性上的「关键帧」，值是 `MarkerValue`
 还没对上、已写进 02 任务书「请求」的：
 
 1. **NTSC 帧率**（AE 26.2.1 实测）：AE 按十进制的 29.97（2997/100）计帧，不是 30000/1001（4.2）。导入器会换成 `30000/1001` 并按帧号吸附；建议 02 在 `data-model.md` 写明这条约定。
-2. **`TextDocument` 缺 AE 字段**：`font_family`、`font_style`、`apply_fill`、`horizontal_scale`、`vertical_scale`、`superscript`、`subscript`、`tsume` 等（4.7）。目前 serde 读入时丢掉，导回 AE 会丢。
+2. **`TextDocument` 缺 AE 字段**：`font_family`、`font_style`、`apply_fill`、`superscript`、`subscript`、`tsume` 等（4.7）。目前 serde 读入时丢掉，导回 AE 会丢。`horizontal_scale` / `vertical_scale` 已进 bae-model，单位是百分比（AE 脚本给的是小数，1 = 100%）；导出脚本 0.2.1 起写百分比，更早的文件导入时自动换算。
 3. **形状内容的 `name` / `enabled`**：02 schema 里 `ShapeGroup`、`Fill` 等没有这两个属性，导出时照样写（schema 外的属性原样保存）。
 
 ## 12. 版本

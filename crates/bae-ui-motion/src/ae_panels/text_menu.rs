@@ -191,10 +191,14 @@ const PARAGRAPH: &[(&str, &str)] = &[
 
 /// Whether a menu item works and its check mark (`None`: a plain item or
 /// mixed over the selection).
-fn state(key: &str, sel: &common::SelectedStyles<'_>, smart: bool) -> (bool, Option<bool>) {
+fn state(
+    key: &str,
+    sel: &common::SelectedStyles<'_>,
+    smart: bool,
+    english_names: bool,
+) -> (bool, Option<bool>) {
     let checked = match key {
-        // Localized font names are not done yet.
-        "font_names" => return (false, None),
+        "font_names" => return (true, Some(english_names)),
         // Vertical text only (AE 26 greys them for horizontal type).
         "upright_roman" | "tate_chu_yoko"
             if sel.doc.line_orientation != LineOrientation::Vertical =>
@@ -253,12 +257,25 @@ fn change(key: &str, checked: bool) -> Value {
     }
 }
 
+/// Saves Show Font Names in English (an app preference in AE).
+fn set_english_names(cx: &PanelContext<'_>, on: bool) {
+    if let Some(store) = cx.resources.get::<std::sync::Arc<bae_prefs::PrefsStore>>() {
+        let mut prefs = (*store.current()).clone();
+        prefs.set(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES, on);
+        if let Err(error) = store.set(prefs) {
+            tracing::warn!(%error, "could not save Show Font Names in English");
+        }
+    }
+}
+
 /// The Character (`character`) or Paragraph panel menu.
 pub(super) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, character: bool) {
     let selection = Selection::read(cx);
     let styles = selection.styles();
     let session = common::session(cx.resources);
     let smart = !session.lock().straight_quotes;
+    let english_names =
+        crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);
     for &(key, title) in if character { CHARACTER } else { PARAGRAPH } {
         if key.is_empty() {
             ui.separator();
@@ -280,7 +297,7 @@ pub(super) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, character: bool) {
             });
             continue;
         }
-        let (enabled, checked) = state(key, &styles, smart);
+        let (enabled, checked) = state(key, &styles, smart, english_names);
         let clicked = match checked {
             Some(mut on) => ui
                 .add_enabled(enabled, egui::Checkbox::new(&mut on, tr(title)))
@@ -292,6 +309,8 @@ pub(super) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, character: bool) {
         if clicked {
             if key == "quotes" {
                 session.lock().straight_quotes = smart;
+            } else if key == "font_names" {
+                set_english_names(cx, !english_names);
             } else {
                 selection.apply(cx, change(key, checked.unwrap_or(false)));
             }
@@ -314,7 +333,7 @@ mod tests {
         };
         let rows: Vec<_> = CHARACTER
             .iter()
-            .map(|&(k, _)| state(k, &sel, true))
+            .map(|&(k, _)| state(k, &sel, true, false))
             .collect();
         assert_eq!(CHARACTER.len(), 22);
         // Vertical-only items: greyed for horizontal type (AE 26).
@@ -326,15 +345,28 @@ mod tests {
             doc: &vertical,
             range: 0..2,
         };
-        assert_eq!(state("tate_chu_yoko", &vsel, true), (true, Some(false)));
+        assert_eq!(
+            state("tate_chu_yoko", &vsel, true, false),
+            (true, Some(false))
+        );
         assert_eq!(
             change("tate_chu_yoko", false),
             json!({"baseline_direction": "tate_chu_yoko"})
         );
         assert_eq!(rows[8], (true, Some(true)), "Superscript checked");
         assert_eq!(rows[16], (true, Some(true)), "smart quotes on");
+        // Show Font Names in English: checked from the preference.
+        let names = CHARACTER
+            .iter()
+            .position(|&(k, _)| k == "font_names")
+            .unwrap();
+        assert_eq!(rows[names], (true, Some(false)));
+        assert_eq!(state("font_names", &sel, true, true), (true, Some(true)));
         assert_eq!(PARAGRAPH.len(), 9);
-        assert_eq!(state("bottom_leading", &sel, true), (true, Some(true)));
+        assert_eq!(
+            state("bottom_leading", &sel, true, false),
+            (true, Some(true))
+        );
         // Unchecking Superscript returns to Normal; Subscript replaces it.
         assert_eq!(
             change("superscript", true),

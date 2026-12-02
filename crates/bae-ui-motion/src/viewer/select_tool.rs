@@ -160,11 +160,13 @@ pub(super) fn layers_at<'a>(
         .filter(|l| {
             l.visible && !l.switches.guide || l.kind == bae_model::LayerKind::Null || eye_layer(l)
         })
-        .filter(|l| !query::is_locked(stage, &l.path))
         .filter(move |l| {
             render::bounds_quad(l, view, &outer).is_some_and(|q| render::quad_contains(&q, pos))
                 || eye_near(l, view, pos)
         })
+        // After the hit test: only the few layers under the pointer ask the
+        // stage (this runs on every frame the pointer is over the viewer).
+        .filter(|l| !query::is_locked(stage, &l.path))
         .map(|l| l.path.clone())
 }
 
@@ -654,17 +656,19 @@ pub(super) fn frame(
         }
         // AE: a selected layer under the pointer is the one edited, even below
         // others; Shift-click adds the topmost one.
-        let under: Vec<PrimPath> = layers_at(stage, comp, view, pos).collect();
-        let pick = if shift {
-            under.first()
-        } else {
-            under
-                .iter()
-                .find(|l| selected.contains(l))
-                .or(under.first())
-        };
-        match pick {
-            Some(l) => Press::Layer(l.clone()),
+        // Lazily: the hover asks this on every frame, and with comp-sized
+        // layers most of a heavy comp is under the pointer.
+        let mut first = None;
+        let mut pick = None;
+        for l in layers_at(stage, comp, view, pos) {
+            if shift || selected.contains(&l) {
+                pick = Some(l);
+                break;
+            }
+            first.get_or_insert(l);
+        }
+        match pick.or(first) {
+            Some(l) => Press::Layer(l),
             None => Press::Empty,
         }
     };

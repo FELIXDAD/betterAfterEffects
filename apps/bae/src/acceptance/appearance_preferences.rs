@@ -72,9 +72,16 @@ fn viewer_tab_swatches_and_hover_tips_follow_appearance() {
         set_pref(&mut h, "appearance.show_tool_tips", on);
         let button = h.get_by_label("Enable Motion Blur").rect();
         send(&mut h, Event::PointerMoved(button.center()));
-        for _ in 0..60 {
+        // The tip shows after egui's hover delay: wait for it (a slow runner
+        // takes more frames), or 60 frames for one that must not show.
+        let mut shown = false;
+        for n in 0..600 {
             frame(&mut h);
+            shown = find_text(&h, tip).is_some();
+            if shown || (!on && n >= 60) {
+                break;
+            }
         }
-        assert_eq!(find_text(&h, tip).is_some(), on, "hover tip");
+        assert_eq!(shown, on, "hover tip");
     }
 }

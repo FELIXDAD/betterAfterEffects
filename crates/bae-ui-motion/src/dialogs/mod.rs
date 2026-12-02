@@ -6,7 +6,9 @@
 //! values; OK runs one `bae-motion` command (one undo step), Cancel runs none.
 
 pub(crate) mod ae_import;
+pub(crate) mod auto_trace;
 mod camera_settings;
+pub(crate) mod collect_files;
 mod comp_from_selection;
 mod comp_settings;
 pub(crate) mod fields;
@@ -17,11 +19,13 @@ mod light_settings;
 mod mask_value;
 pub mod memory;
 pub(crate) mod photoshop;
+pub(crate) mod photoshop_layers;
 mod placeholder;
 mod precompose;
 pub(crate) mod project_fonts;
 mod project_settings;
 mod render_output;
+pub(crate) mod scene_edit;
 mod solid_settings;
 mod transform_value;
 
@@ -105,6 +109,14 @@ pub enum Dialog {
     },
     /// Tools ▸ Puppet ▸ Record Options…
     PuppetRecordOptions(crate::tools::PuppetRecord),
+    /// Layer ▸ Auto-trace… (its options, then its progress).
+    AutoTrace(Box<auto_trace::AutoTraceDialog>),
+    /// Layer ▸ Scene Edit Detection… (its options, then its progress).
+    SceneEdit(Box<scene_edit::SceneEditDialog>),
+    /// File ▸ Dependencies ▸ Collect Files… (its options, then its progress).
+    CollectFiles(Box<collect_files::CollectFilesDialog>),
+    /// Composition ▸ Save Frame As ▸ Photoshop Layers… (its progress).
+    PhotoshopLayers(photoshop_layers::PhotoshopLayersDialog),
 }
 
 /// Open dialog and remembered values.
@@ -357,11 +369,19 @@ pub(crate) fn precompose(cx: &PanelContext<'_>, layers: Vec<PrimPath>) {
     }
 }
 
-/// Open Interpret Footage for the footage selected in the Project panel.
-pub(crate) fn interpret_footage(cx: &PanelContext<'_>, session: &SharedSession) {
+/// Open Interpret Footage for the footage selected in the Project panel
+/// (`proxy`: for their proxies, File > Interpret Footage > Proxy...).
+pub(crate) fn interpret_footage(cx: &PanelContext<'_>, session: &SharedSession, proxy: bool) {
     let dialogs = shared(cx.resources);
     let mut d = dialogs.lock();
-    let selected = session.lock().selected_items.clone();
+    let mut selected = session.lock().selected_items.clone();
+    if proxy {
+        // Interpret Footage > Proxy...: the selected items' proxies.
+        selected = selected
+            .iter()
+            .filter_map(|item| bae_model::asset::proxy_of(cx.stage, item))
+            .collect();
+    }
     if d.open.is_none()
         && let Some(f) = interpret_footage::InterpretFootage::new(cx.stage, &selected)
     {
@@ -567,11 +587,11 @@ pub struct MotionDialogs;
 
 impl bae_ui::DialogHost for MotionDialogs {
     fn is_open(&self, resources: &Resources) -> bool {
-        shared(resources).is_open()
-            || crate::common::session(resources)
-                .lock()
-                .loading_lut
-                .is_some()
+        let session = crate::common::session(resources);
+        let s = session.lock();
+        // The Timeline's keyframe and marker dialogs are modal too: Return
+        // and Esc are theirs, never a shortcut of the panel under them.
+        shared(resources).is_open() || s.loading_lut.is_some() || s.key_dialog.is_some()
     }
 
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
@@ -640,6 +660,10 @@ impl bae_ui::DialogHost for MotionDialogs {
                 crate::viewer::view_options::custom_resolution_ui(ctx, cx, steps, *nested)
             }
             Dialog::PuppetRecordOptions(r) => crate::viewer::puppet_record_options_ui(ctx, cx, r),
+            Dialog::AutoTrace(d) => d.ui(ctx, cx),
+            Dialog::SceneEdit(d) => d.ui(ctx, cx),
+            Dialog::CollectFiles(d) => d.ui(ctx, cx),
+            Dialog::PhotoshopLayers(d) => d.ui(ctx, cx),
         };
         let mut lock = dialogs.lock();
         if keep && lock.open.is_none() {
@@ -656,4 +680,6 @@ pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
     bae_ui::i18n::register(photoshop::ZH);
     bae_ui::i18n::register(ae_import::ZH);
+    bae_ui::i18n::register(scene_edit::ZH);
+    bae_ui::i18n::register(collect_files::ZH);
 }

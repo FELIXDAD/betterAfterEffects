@@ -145,8 +145,8 @@ impl CompFromSelection {
         const LW: f32 = 140.0;
         ui.set_min_width(380.0);
         dialog::group(ui, tr("Create"), |ui| {
-            ui.radio_value(&mut self.multiple, false, tr("Single Composition"));
-            ui.radio_value(&mut self.multiple, true, tr("Multiple Compositions"));
+            bae_ui::widgets::radio_value(ui, &mut self.multiple, false, tr("Single Composition"));
+            bae_ui::widgets::radio_value(ui, &mut self.multiple, true, tr("Multiple Compositions"));
         });
         dialog::group(ui, tr("Options"), |ui| {
             ui.add_enabled_ui(!self.multiple, |ui| {

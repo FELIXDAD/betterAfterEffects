@@ -50,7 +50,7 @@ impl Footage {
             Some(Value::String(s) | Value::Enum(s)) => s,
             _ => "footage".into(),
         };
-        if !matches!(kind.as_str(), "footage" | "sequence" | "solid") {
+        if !matches!(kind.as_str(), "footage" | "sequence" | "solid" | "data") {
             return None;
         }
         let dim = |attr: &str| get(attr).and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0) as u32;
@@ -362,8 +362,13 @@ impl Panel for FootagePanel {
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let full = ui.max_rect();
-        ui.allocate_rect(full, Sense::hover());
         let footage = Self::footage(cx);
+        // Data footage (JSON, CSV, TSV, mgJSON): its contents, no picture.
+        if let Some(f) = footage.as_ref().filter(|f| f.kind == "data") {
+            data_view(ui, full, cx.stage, &f.asset);
+            return;
+        }
+        ui.allocate_rect(full, Sense::hover());
         let session = common::session(cx.resources);
         if footage.as_ref().map(|f| &f.asset) != self.shown.as_ref() {
             self.stop(&session);
@@ -621,4 +626,60 @@ impl FootagePanel {
             );
         }
     }
+}
+
+/// A data footage item in the Footage panel: CSV / TSV as a table (header
+/// first), JSON and mgJSON as their text.
+fn data_view(ui: &mut Ui, rect: Rect, stage: &Stage, asset: &PrimPath) {
+    /// Lines (or rows) shown; the rest is cut off.
+    const MAX: usize = 2000;
+    let Some(view) = stage.prim(asset) else {
+        return;
+    };
+    let text = view
+        .value(bae_model::data::SOURCE)
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let format = view
+        .value(bae_model::data::FORMAT)
+        .and_then(Value::as_str)
+        .and_then(bae_model::data::DataFormat::from_token);
+    ui.painter().rect_filled(rect, 0.0, color::PANEL);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(6.0)));
+    egui::ScrollArea::both()
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            let mono = egui::FontId::monospace(11.0);
+            match format {
+                Some(f @ (bae_model::data::DataFormat::Csv | bae_model::data::DataFormat::Tsv)) => {
+                    let sep = if f == bae_model::data::DataFormat::Csv {
+                        ','
+                    } else {
+                        '\t'
+                    };
+                    egui::Grid::new("data-table")
+                        .striped(true)
+                        .spacing(vec2(14.0, 2.0))
+                        .show(ui, |ui| {
+                            for (i, line) in text.lines().take(MAX).enumerate() {
+                                for cell in line.split(sep) {
+                                    let t = egui::RichText::new(cell.trim_matches('"'))
+                                        .font(mono.clone());
+                                    ui.label(if i == 0 { t.strong() } else { t });
+                                }
+                                ui.end_row();
+                            }
+                        });
+                }
+                _ => {
+                    for line in text.lines().take(MAX) {
+                        ui.label(
+                            egui::RichText::new(line)
+                                .font(mono.clone())
+                                .color(color::TEXT),
+                        );
+                    }
+                }
+            }
+        });
 }

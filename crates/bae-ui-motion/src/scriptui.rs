@@ -12,38 +12,54 @@ pub(crate) fn install(app: &mut AppBuilder, scripts_dir: Option<&Path>) {
     let dialogs: Arc<dyn bae_ui::DialogHost> = Arc::new(Host(windows.clone()));
     let _ = app.register_arc("bae.scriptui", dialogs);
     if let Some(dir) = scripts_dir {
-        for path in super::scripts::installed_scripts(&dir.join("ScriptUI Panels")) {
-            let name = path
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
-            let key = format!(
-                "scriptui.{}",
-                name.bytes().map(|v| format!("{v:02x}")).collect::<String>()
-            );
-            let panel = key.clone();
-            let windows = windows.clone();
-            let program = Arc::new(bae_script::PanelProgram::new(path));
-            windows.register_panel(key.clone(), program.clone());
-            let item =
-                bae_ui::MenuItemSpec::new(&["Window"], &name, bae_ui::action::ids::OPEN_PANEL)
-                    .params(json!({"id": key}))
-                    .workspace(crate::menus::WORKSPACE);
-            let _ = app.register(format!("menu.window.{key}"), item);
-            let _ = app.register(
-                key,
-                PanelKind::new(name, move |_| {
-                    Box::new(Dock {
-                        windows: windows.clone(),
-                        panel: panel.clone(),
-                        program: program.clone(),
-                        started: false,
-                    })
-                }),
-            );
+        let owner = app.current_owner();
+        let panels = app.registry::<PanelKind>();
+        let menu = app.registry::<bae_ui::MenuItemSpec>();
+        for path in super::scripts::installed_scripts(&dir.join(PANELS_FOLDER)) {
+            register_panel(&panels, &menu, &owner, &windows, &path);
         }
     }
+}
+
+/// AE's folder of ScriptUI panels in the Scripts folder.
+pub(crate) const PANELS_FOLDER: &str = "ScriptUI Panels";
+
+/// The ScriptUI panel of the script at `path`: its Window menu item and its
+/// panel (at startup, and when File ▸ Scripts ▸ Install ScriptUI Panel…
+/// installs one, at once where AE asks for a restart).
+pub(crate) fn register_panel(
+    panels: &bae_app::Registry<PanelKind>,
+    menu: &bae_app::Registry<bae_ui::MenuItemSpec>,
+    owner: &bae_app::Owner,
+    windows: &ScriptWindows,
+    path: &Path,
+) {
+    let name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let key = format!(
+        "scriptui.{}",
+        name.bytes().map(|v| format!("{v:02x}")).collect::<String>()
+    );
+    let panel = key.clone();
+    let program = Arc::new(bae_script::PanelProgram::new(path.to_owned()));
+    windows.register_panel(key.clone(), program.clone());
+    let item = bae_ui::MenuItemSpec::new(&["Window"], &name, bae_ui::action::ids::OPEN_PANEL)
+        .params(json!({"id": key}))
+        .workspace(crate::menus::WORKSPACE);
+    let _ = menu.replace(owner.clone(), format!("menu.window.{key}"), Arc::new(item));
+    let windows = windows.clone();
+    let kind = PanelKind::new(name, move |_| {
+        Box::new(Dock {
+            windows: windows.clone(),
+            panel: panel.clone(),
+            program: program.clone(),
+            started: false,
+        })
+    });
+    let _ = panels.replace(owner.clone(), key, Arc::new(kind));
 }
 
 pub(crate) const ZH: &[(&str, &str)] = &[("Confirm", "确认"), ("Prompt", "输入")];
@@ -229,12 +245,12 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                 }
                 "checkbox" => {
                     let mut value = node["value"] == true;
-                    if ui.checkbox(&mut value, text).changed() {
+                    if bae_ui::widgets::checkbox(ui, &mut value, text).changed() {
                         event(cx, "onClick", json!(value));
                     }
                 }
                 "radiobutton" => {
-                    if ui.radio(node["value"] == true, text).clicked() {
+                    if bae_ui::widgets::radio(ui, node["value"] == true, text).clicked() {
                         event(cx, "onClick", json!(true));
                     }
                 }

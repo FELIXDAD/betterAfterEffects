@@ -771,7 +771,7 @@
     get isWatchFolder() { return false; },
     get isRenderEngine() { return false; },
     beginUndoGroup: function (name) { H("undoGroup", { name: String(name) }); },
-    endUndoGroup: function () {},
+    endUndoGroup: function () { H("endUndoGroup", {}); },
     beginSuppressDialogs: function () {},
     endSuppressDialogs: function () {},
     newProject: function () { unsupported("app.newProject"); },

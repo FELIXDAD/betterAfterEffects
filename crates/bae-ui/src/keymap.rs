@@ -72,7 +72,12 @@ impl Chord {
     /// sent with the numpad scan code) as the numpad digits and point
     /// physically, and those are other shortcuts (the timeline's Go to Comp
     /// Marker 1–9, #468).
+    /// The numpad Enter (physical key [`PAD_ENTER`], logical key Enter) is only
+    /// `PadEnter`, and the main Enter (AE's Return) never `PadEnter`.
     pub fn matches(&self, key: Key, physical: Option<Key>, modifiers: Modifiers) -> bool {
+        if physical == Some(PAD_ENTER) {
+            return self.key == PAD_ENTER && self.matches_modifiers(modifiers);
+        }
         let physical = physical.filter(|_| !is_navigation(key));
         (key == self.key || physical == Some(self.key)) && self.matches_modifiers(modifiers)
     }
@@ -184,9 +189,36 @@ fn is_navigation_key(key: Key) -> bool {
     )
 }
 
+/// AE's numpad Enter (`PadEnter`; AE's `Enter`, while its `Return` is the main
+/// Enter key). The shell keeps Enter as the logical key of a numpad Enter press,
+/// so text fields and dialogs take it as Enter, and gives it this physical key
+/// for the keymap. egui-winit never sends a Copy key press as a key event (it
+/// becomes `Event::Copy`), so the key is free.
+pub const PAD_ENTER: Key = Key::Copy;
+
+/// Whether `event` is a numpad Enter key event.
+pub fn is_pad_enter(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::Key { key, physical_key, .. }
+            if *key == PAD_ENTER || *physical_key == Some(PAD_ENTER)
+    )
+}
+
+/// Takes a numpad Enter press with `modifiers` out of this frame's events
+/// (like `egui::InputState::consume_key`, which cannot tell it from Enter).
+pub fn consume_pad_enter(input: &mut egui::InputState, modifiers: Modifiers) -> bool {
+    let at = input.events.iter().position(|e| {
+        is_pad_enter(e)
+            && matches!(e, egui::Event::Key { pressed: true, modifiers: m, .. }
+                if m.matches_logically(modifiers))
+    });
+    at.map(|i| input.events.remove(i)).is_some()
+}
+
 /// AE's numpad keys (`PadMultiply`, `Pad0` …): egui has no numpad keys, so the
-/// shell turns numpad presses into these otherwise unused function keys. Name,
-/// key, label.
+/// shell turns numpad presses into these otherwise unused function keys (the
+/// numpad Enter: see [`PAD_ENTER`]). Name, key, label.
 pub const NUMPAD: &[(&str, Key, &str)] = &[
     // Apple maps the extended keypad Clear to NumLock. Winit's macOS backend
     // never emits BrowserBack, leaving all physical F1–F20 bindings distinct.
@@ -207,6 +239,8 @@ pub const NUMPAD: &[(&str, Key, &str)] = &[
     ("Pad7", Key::F33, "Num 7"),
     ("Pad8", Key::F34, "Num 8"),
     ("Pad9", Key::F35, "Num 9"),
+    // AE's menus: "Option+Numpad Enter" (zh too).
+    ("PadEnter", PAD_ENTER, "Numpad Enter"),
 ];
 
 fn numpad_key(name: &str) -> Option<Key> {
@@ -649,6 +683,37 @@ mod tests {
         assert!(Chord::parse("U").unwrap().is_typing_key());
         assert!(!undo.is_typing_key());
         assert!(!Chord::parse("F9").unwrap().is_typing_key());
+    }
+
+    /// The numpad Enter (logical Enter, physical PAD_ENTER) and the main Enter
+    /// are different shortcuts, as in AE (PadEnter / Enter = AE's Enter / Return).
+    #[test]
+    fn numpad_enter_is_its_own_key() {
+        let pad = Chord::parse("Alt+PadEnter").unwrap();
+        assert_eq!(pad.key, PAD_ENTER);
+        assert_eq!(pad.to_string(), "Alt+PadEnter");
+        let enter = Chord::parse("Alt+Enter").unwrap();
+        let alt = Modifiers::ALT;
+        assert!(pad.matches(Key::Enter, Some(PAD_ENTER), alt));
+        assert!(!enter.matches(Key::Enter, Some(PAD_ENTER), alt));
+        assert!(enter.matches(Key::Enter, Some(Key::Enter), alt));
+        assert!(!pad.matches(Key::Enter, Some(Key::Enter), alt));
+        assert!(!pad.matches(Key::Enter, Some(PAD_ENTER), Modifiers::NONE));
+        let press = |physical, modifiers| egui::Event::Key {
+            key: Key::Enter,
+            physical_key: Some(physical),
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        // Modifiers compare like egui's consume_key (logically).
+        let cmd = Modifiers::COMMAND;
+        let mut input = egui::InputState::default();
+        input.events = vec![press(Key::Enter, Modifiers::NONE), press(PAD_ENTER, cmd)];
+        assert!(!consume_pad_enter(&mut input, Modifiers::NONE));
+        assert!(consume_pad_enter(&mut input, cmd));
+        assert_eq!(input.events.len(), 1);
+        assert!(!is_pad_enter(&input.events[0]));
     }
 
     #[test]

@@ -204,7 +204,7 @@ impl Tool {
             Brush => "Brush Tool",
             CloneStamp => "Clone Stamp Tool",
             Eraser => "Eraser Tool",
-            RotoBrush => "Roto Brush Tool",
+            RotoBrush => "Object Matte Tool",
             RefineEdge => "Refine Edge Tool",
             PuppetPosition => "Puppet Position Pin Tool",
             PuppetStarch => "Puppet Starch Pin Tool",
@@ -425,7 +425,8 @@ const SHORTCUTS: &[(&str, &str, &str, Shortcut)] = &[
     ),
     (
         ids::ROTO_BRUSH,
-        "Roto Brush and Refine Edge Tools",
+        // AE 26's shortcut name for Alt+W (KB/S/Tools/ToolRotoBrush).
+        "Object Matte",
         "Alt+W",
         Shortcut::Group {
             group: Group::Roto,
@@ -599,6 +600,7 @@ pub fn actions() -> impl Iterator<Item = (&'static str, &'static str)> {
         .chain(crate::viewer::guides::ACTIONS.iter().copied())
         .chain([
             (crate::viewer::display::SHOW_CHANNEL, "Show Channel"),
+            (crate::viewer::display::XRAY, "Toggle Refine Edge X-ray"),
             (crate::viewer::display::FAST_PREVIEWS, "Fast Previews"),
             (crate::viewer::display::TAKE_SNAPSHOT, "Take Snapshot"),
             (crate::viewer::display::SHOW_SNAPSHOT, "Show Snapshot"),
@@ -606,6 +608,7 @@ pub fn actions() -> impl Iterator<Item = (&'static str, &'static str)> {
         ])
         .chain(GIZMOS.iter().map(|(id, title, ..)| (*id, *title)))
         .chain(crate::viewer::look_at_actions())
+        .chain(crate::paint_panels::ACTIONS.iter().copied())
 }
 
 /// AE's resolution shortcuts: `(params, English title)` (AE's names).
@@ -684,6 +687,7 @@ pub fn variants() -> Vec<(String, bae_ui::CommandVariant)> {
         .chain(fast)
         .map(|(id, params, title)| (id, params, title.to_owned()))
         .chain(crate::viewer::display::snapshot_names())
+        .chain(crate::paint_panels::variants())
         .map(|(id, params, title)| {
             (
                 format!("{id}/{params}"),
@@ -705,6 +709,18 @@ pub fn bindings() -> Vec<Binding> {
         // fields and open menus keep their Esc (the workbench); the viewer
         // passes it on to a drag or text it is editing.
         .chain([Binding::new("Esc", crate::viewer::view3d::ids::LAST)])
+        // AE's item-viewer views in the Layer panel too (Object Matte):
+        // Toggle Alpha, Alpha Boundary, Alpha Overlay, Refine Edge X-ray.
+        .chain(
+            [("Alt+4", "alpha"), ("Alt+5", "alpha_boundary"), ("Alt+6", "alpha_overlay")].map(
+                |(chord, channel)| {
+                    Binding::new(chord, crate::viewer::display::SHOW_CHANNEL)
+                        .params(serde_json::json!({"channel": channel, "colorize": false}))
+                        .when("layer")
+                },
+            ),
+        )
+        .chain([Binding::new("Alt+X", crate::viewer::display::XRAY).when("layer")])
         .chain(GIZMOS.iter().map(|(id, _, chord, _)| Binding::new(chord, id)))
         // Cmd/Ctrl+T in the Composition and Timeline panels: Free Transform
         // Points with a path selected, else the Type tools (AE; the Layer menu
@@ -1359,6 +1375,9 @@ impl ActionHandler for ToolActions {
             crate::viewer::set_resolution(cx, &session, [f, f], nested);
             return true;
         }
+        if crate::paint_panels::handle(inv, cx) {
+            return true;
+        }
         if inv.id == ids::NUDGE {
             // Another panel has focus (the viewer handles it itself).
             let p = |k: &str| inv.params.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -1497,10 +1516,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "画笔、仿制图章和橡皮擦工具",
     ),
     ("Puppet Tools", "人偶工具"),
-    (
-        "Roto Brush and Refine Edge Tools",
-        "Roto 笔刷和调整边缘工具",
-    ),
+    ("Object Matte", "对象遮罩"),
     ("Camera Tools", "摄像机工具"),
     ("Cycle Camera Tools", "循环切换摄像机工具"),
     ("Orbit Camera Tools", "环绕摄像机工具"),

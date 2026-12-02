@@ -344,7 +344,7 @@ fn place_glyphs(layout: &mut TextLayout, placements: &[(Affine, Vec2)]) {
             glyphs.chunk_by_mut(|a, b| placements[a.char_index].0 == placements[b.char_index].0)
         {
             let mut placed = run.clone();
-            placed.basis = placements[batch[0].char_index].0;
+            placed.basis = placements[batch[0].char_index].0 * run.basis;
             for glyph in batch.iter_mut() {
                 let (basis, offset) = placements[glyph.char_index];
                 let p = basis * Point::new(f64::from(glyph.x), f64::from(glyph.y)) + offset;

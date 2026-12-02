@@ -620,3 +620,139 @@ fn text_animator_samples_only_authored_properties_and_samples_nested_selector() 
     assert!(animator.get("animator:fill_color").is_none());
     assert_eq!(animator.children[0].f64("end"), Some(50.0));
 }
+
+/// Essential Graphics: two layers show one pre-comp; the first overrides the
+/// opacity the pre-comp publishes (statically, then with keys in its layer
+/// time), the second shows the pre-comp's own value.
+#[test]
+fn essential_properties_change_one_instance_only() {
+    let build = |keyed: bool| {
+        stage(|b| {
+            b.prim("/comps/inner", PrimType::COMP)
+                .set("/comps/inner", "duration", Value::Time(secs(10.0)))
+                .folder("/comps/inner/layers");
+            let inner = b.layer("/comps/inner", "card", "solid");
+            b.set(&inner, "transform:opacity", 80.0);
+            b.folder("/comps/inner/essential")
+                .prim(
+                    "/comps/inner/essential/Property_1",
+                    PrimType::ESSENTIAL_PROPERTY,
+                )
+                .set(
+                    "/comps/inner/essential/Property_1",
+                    "target",
+                    Value::PrimRef(p(&inner)),
+                )
+                .set(
+                    "/comps/inner/essential/Property_1",
+                    "target_attr",
+                    Value::String("transform:opacity".into()),
+                )
+                .set(
+                    "/comps/inner/essential/Property_1",
+                    "name",
+                    Value::String("Card Opacity".into()),
+                );
+            for name in ["a", "b"] {
+                let l = b.layer("/comps/main", name, "pre_comp");
+                b.set(&l, "source", Value::PrimRef(p("/comps/inner")));
+            }
+            if keyed {
+                b.keys(
+                    "/comps/main/layers/a",
+                    "essential:Property_1",
+                    vec![(0.0, Keyframe::linear(0.0)), (2.0, Keyframe::linear(40.0))],
+                );
+            } else {
+                b.set("/comps/main/layers/a", "essential:Property_1", 30.0);
+            }
+        })
+    };
+    let nested_opacity = |s: &Stage, layer: usize, t: f64| {
+        let ec = evaluate_comp(s, &p("/comps/main"), secs(t)).unwrap();
+        let LayerSource::Comp { nested, .. } = &ec.layers[layer].source else {
+            panic!()
+        };
+        nested.as_ref().unwrap().layers[0].opacity
+    };
+    let s = build(false);
+    assert!((nested_opacity(&s, 0, 0.0) - 0.3).abs() < 1e-9);
+    assert!((nested_opacity(&s, 1, 0.0) - 0.8).abs() < 1e-9);
+    let s = build(true);
+    assert!((nested_opacity(&s, 0, 1.0) - 0.2).abs() < 1e-9);
+    assert!((nested_opacity(&s, 1, 1.0) - 0.8).abs() < 1e-9);
+    // One evaluator, the override changed: the instance is compiled again.
+    let mut s = build(false);
+    let mut ev = Evaluator::new();
+    let first = ev.evaluate_comp(&s, &p("/comps/main"), Time::ZERO).unwrap();
+    let LayerSource::Comp { nested, .. } = &first.layers[0].source else {
+        panic!()
+    };
+    assert!((nested.as_ref().unwrap().layers[0].opacity - 0.3).abs() < 1e-9);
+    let ((), event) = s
+        .transact(&AuthorId::new("user:test").unwrap(), "edit", |tx| {
+            B(tx).set("/comps/main/layers/a", "essential:Property_1", 55.0);
+            Ok::<_, bae_model::ModelError>(())
+        })
+        .unwrap();
+    ev.invalidate(&event);
+    let second = ev.evaluate_comp(&s, &p("/comps/main"), Time::ZERO).unwrap();
+    let LayerSource::Comp { nested, .. } = &second.layers[0].source else {
+        panic!()
+    };
+    assert!((nested.as_ref().unwrap().layers[0].opacity - 0.55).abs() < 1e-9);
+}
+
+#[test]
+fn essential_keys_follow_layer_time_under_time_remap() {
+    let s = stage(|b| {
+        b.prim("/comps/inner", PrimType::COMP)
+            .set("/comps/inner", "duration", Value::Time(secs(10.0)))
+            .folder("/comps/inner/layers");
+        let inner = b.layer("/comps/inner", "card", "solid");
+        b.set(&inner, "transform:opacity", 80.0);
+        b.folder("/comps/inner/essential")
+            .prim(
+                "/comps/inner/essential/Property_1",
+                PrimType::ESSENTIAL_PROPERTY,
+            )
+            .set(
+                "/comps/inner/essential/Property_1",
+                "target",
+                Value::PrimRef(p(&inner)),
+            )
+            .set(
+                "/comps/inner/essential/Property_1",
+                "target_attr",
+                Value::String("transform:opacity".into()),
+            );
+        let l = b.layer("/comps/main", "a", "pre_comp");
+        // The pre-comp plays backwards from 4 s.
+        b.set(&l, "source", Value::PrimRef(p("/comps/inner")))
+            .set(&l, "time_remap_enabled", true)
+            .keys(
+                &l,
+                "time_remap",
+                vec![
+                    (0.0, Keyframe::linear(Value::Time(secs(4.0)))),
+                    (2.0, Keyframe::linear(Value::Time(secs(0.0)))),
+                ],
+            )
+            .keys(
+                &l,
+                "essential:Property_1",
+                vec![(0.0, Keyframe::linear(0.0)), (2.0, Keyframe::linear(40.0))],
+            );
+    });
+    // One evaluator across frames: the held value follows the layer time.
+    let mut ev = Evaluator::new();
+    for (t, want) in [(0.5, 0.1), (1.5, 0.3), (0.5, 0.1)] {
+        let ec = ev.evaluate_comp(&s, &p("/comps/main"), secs(t)).unwrap();
+        let LayerSource::Comp { nested, time, .. } = &ec.layers[0].source else {
+            panic!()
+        };
+        assert_eq!(*time, secs(4.0 - 2.0 * t));
+        let opacity = nested.as_ref().unwrap().layers[0].opacity;
+        assert!((opacity - want).abs() < 1e-9, "{t}: {opacity}");
+    }
+}

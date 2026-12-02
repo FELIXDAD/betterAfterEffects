@@ -284,3 +284,64 @@ fn transform_colour_stroke_and_line_spacing_properties() {
         .collect();
     assert_eq!(dy, [0.0, 30.0]);
 }
+
+/// Line Anchor 100% (AE-TXT-064): the line grows from its end, so the last
+/// character stays where it was and the first moves back.
+#[test]
+fn line_anchor_keeps_its_share_of_the_line_in_place() {
+    let mut fonts = FontSystem::new();
+    let mut layout = layout_text(&mut fonts, &TextDocument::new("AB", "ArialMT", 40.0));
+    let mut group = prim(
+        PrimType::TEXT_ANIMATOR,
+        &[
+            ("animator:tracking", 10.0.into()),
+            ("animator:line_anchor", 100.0.into()),
+        ],
+    );
+    group.children = vec![selector("characters", 0.0, 2.0, 0.0)].into();
+    apply_animators(&mut layout, std::slice::from_ref(&group));
+    let dx: Vec<f64> = layout
+        .styles
+        .iter()
+        .zip(&layout.chars)
+        .map(|(s, c)| (s.transform * c.origin).x - c.origin.x)
+        .collect();
+    assert_eq!(dx, [-10.0, 0.0]);
+}
+
+/// Variable Font Axes (AE: Font Axis, an offset from the font's own value):
+/// STIX Two Text's Weight moved by +200 on the second half (a Range Selector
+/// from 50 %) makes those characters heavier and wider; the first half keeps
+/// its advances, and 0 changes nothing.
+#[test]
+fn font_axis_offsets_reshape_the_selected_characters() {
+    let mut fonts = FontSystem::new();
+    if fonts.axes("STIX Two Text").is_empty() {
+        return;
+    }
+    let doc = TextDocument::new("HHHH", "STIX Two Text", 60.0);
+    let shape = |fonts: &mut FontSystem, weight: f64| {
+        let mut group = prim(
+            PrimType::TEXT_ANIMATOR,
+            &[("animator:axis:wght", weight.into())],
+        );
+        group.children = vec![prim(
+            PrimType::TEXT_SELECTOR,
+            &[("start", 50.0.into()), ("end", 100.0.into())],
+        )]
+        .into();
+        bae_text::animator::layout_animated(fonts, &doc, &[group])
+    };
+    let advances = |l: &TextLayout| l.chars.iter().map(|c| c.advance).collect::<Vec<_>>();
+    let plain = shape(&mut fonts, 0.0);
+    let bold = shape(&mut fonts, 200.0);
+    let (a, b) = (advances(&plain), advances(&bold));
+    assert!(
+        (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3,
+        "{a:?} {b:?}"
+    );
+    assert!(b[2] > a[2] + 1.0 && b[3] > a[3] + 1.0, "{a:?} {b:?}");
+    // The heavier glyphs come in a run with their own coordinates.
+    let coords: Vec<&Vec<i16>> = bold.runs.iter().map(|r| &r.normalized_coords).collect();
+    assert!(coords.windows(2).any(|w| w[0] != w[1]), "{coords:?}");
+}

@@ -62,6 +62,19 @@ const ZH: &[(&str, &str)] = &[
     ("English", "English"),
     // File commands and their dialogs
     ("Open Project", "打开项目"),
+    // Crash Repair Options at the launch after a crash (AE 26's words; BAE's
+    // Safe Mode only leaves out installed plugins).
+    ("Crash Repair Options", "崩溃修复选项"),
+    (
+        crate::ui::crash_repair::MESSAGE,
+        "我们检测到您的上次会话发生崩溃。崩溃可能是由存在缺陷的增效工具引起。我们建议启动安全模式会话以诊断问题。在安全模式会话期间，不会加载已安装的增效工具。",
+    ),
+    (
+        crate::ui::crash_repair::COPY_SAVED,
+        "您项目的副本保存在以下位置: {path}。",
+    ),
+    ("Start in Safe Mode", "以安全模式启动"),
+    ("Continue", "继续"),
     ("Save As", "另存为"),
     ("BAE Project", "BAE 项目"),
     ("BAE Package", "BAE 打包项目"),
@@ -304,6 +317,11 @@ mod tests {
                 "Could not open the project.",
                 "Revert the project to the last saved version? All changes will be lost.",
                 "Revert",
+                "Crash Repair Options",
+                crate::ui::crash_repair::MESSAGE,
+                crate::ui::crash_repair::COPY_SAVED,
+                "Start in Safe Mode",
+                "Continue",
                 "Could not save the project.",
                 "Untitled Project",
                 "Layer “{name}” is locked. Unlock it first.",

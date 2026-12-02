@@ -21,12 +21,15 @@
 //! The format: `docs/interop/bae-interchange.md`. No GPU, window or platform
 //! dependencies.
 
+pub mod aep;
+mod aep_text;
 mod command;
 mod error;
 pub mod export;
 pub mod format;
 mod import;
 pub mod jsx;
+pub mod lottie;
 pub mod mapping;
 pub mod names;
 mod relink;
@@ -40,6 +43,36 @@ pub use import::{
     COMPARED_SETTINGS, EffectLookup, ImportOptions, ImportPlan, plan_import, preview_import,
 };
 pub use report::{Counts, EntryKind, ImportReport, ReportEntry};
+
+/// Reads an After Effects project (`.aep`) or an interchange file the export
+/// script wrote, by content.
+pub fn read_project(path: &std::path::Path) -> Result<Interchange, Error> {
+    let bytes = std::fs::read(path).map_err(|source| Error::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    if aep::is_aep(&bytes) {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        return aep::read_aep(&bytes, &name);
+    }
+    Interchange::from_slice(&bytes)
+}
+
+/// Whether File ▸ Import should hand `path` to the AE importer: an `.aep`, or
+/// a file the export script wrote (`*.bae-interchange.json`).
+pub fn is_project_file(path: &std::path::Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    name.ends_with(".aep") || name.ends_with(FILE_SUFFIX)
+}
+
+/// File extension of AE project files, read directly.
+pub const AEP_EXTENSION: &str = "aep";
 
 /// File extension of interchange files (`<project>.bae-interchange.json`).
 pub const EXTENSION: &str = "json";

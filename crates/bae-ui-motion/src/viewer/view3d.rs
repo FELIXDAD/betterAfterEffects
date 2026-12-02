@@ -380,6 +380,11 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         s.key_dialog = None;
         return true;
     }
+    // While a preview plays, Esc cancels it (AE: Cancel Preview comes first).
+    if inv.id == ids::LAST && s.is_playing() {
+        s.stop();
+        return true;
+    }
     let shortcuts = s.view_shortcuts;
     let current = s.view_options;
     if inv.id == ids::SHARE {

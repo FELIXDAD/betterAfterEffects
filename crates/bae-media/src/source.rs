@@ -141,12 +141,10 @@ pub trait MediaSource: Send {
     }
 
     /// The frame index shown at `time` (measured from the start of the source).
-    /// Stills always return 0.
+    /// Stills always return 0. Follows from [`Self::info`] alone
+    /// ([`frame_at`]), which [`crate::MediaLibrary`] relies on.
     fn frame_at(&self, time: Time) -> i64 {
-        match self.info().video.as_ref().and_then(|v| v.frame_rate) {
-            Some(rate) if self.info().kind != MediaKind::Still => rate.time_to_frame(time),
-            _ => 0,
-        }
+        frame_at(self.info(), time)
     }
 
     /// Frame indices that can be decoded without earlier frames (keyframes /
@@ -154,6 +152,15 @@ pub trait MediaSource: Send {
     /// unknown; every frame of an image source is a sync frame.
     fn sync_frames(&mut self) -> Option<Vec<i64>> {
         None
+    }
+}
+
+/// The frame index of a source described by `info` shown at `time`
+/// (measured from the start of the source); 0 for stills.
+pub(crate) fn frame_at(info: &MediaInfo, time: Time) -> i64 {
+    match info.video.as_ref().and_then(|v| v.frame_rate) {
+        Some(rate) if info.kind != MediaKind::Still => rate.time_to_frame(time),
+        _ => 0,
     }
 }
 
@@ -237,6 +244,14 @@ pub trait MediaFormat: Send + Sync {
     /// `true` for single-image formats that can form image sequences.
     fn is_image(&self) -> bool;
 
+    /// Whether this format takes `path` once [`Self::sniff`] or the extension
+    /// matched: for containers whose codec only the file's tables tell
+    /// (QuickTime Animation movies). Formats that decline leave the file to
+    /// the next one.
+    fn accepts(&self, _path: &Path) -> bool {
+        true
+    }
+
     /// Opens `path` as a single file (the caller handles sequences).
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError>;
 
@@ -299,7 +314,11 @@ impl MediaFormats {
         let mut header = [0_u8; 64];
         let len = read_header(path, &mut header)?;
         let header = &header[..len];
-        if let Some(format) = self.formats.iter().find(|format| format.sniff(header)) {
+        if let Some(format) = self
+            .formats
+            .iter()
+            .find(|format| format.sniff(header) && format.accepts(path))
+        {
             return Ok(format.clone());
         }
         let ext = path
@@ -309,7 +328,7 @@ impl MediaFormats {
             .unwrap_or_default();
         self.formats
             .iter()
-            .find(|format| format.extensions().contains(&ext.as_str()))
+            .find(|format| format.extensions().contains(&ext.as_str()) && format.accepts(path))
             .cloned()
             .ok_or_else(|| MediaError::UnsupportedFormat(path.display().to_string()))
     }

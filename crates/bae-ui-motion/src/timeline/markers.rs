@@ -339,7 +339,20 @@ fn marker_menu(
         ui.close();
     }
     ui.separator();
-    ui.add_enabled(false, egui::Button::new(tr("Update Markers From Source")));
+    // Layer markers of a layer with a source: replaced by the source's markers.
+    let from_source = free
+        && !query::is_locked(stage, owner)
+        && bae_motion::markers::marker_source(stage, owner).is_some();
+    if ui
+        .add_enabled(
+            from_source,
+            egui::Button::new(tr("Update Markers From Source")),
+        )
+        .clicked()
+    {
+        cx.invoke_with("marker.update_from_source", json!({"layers": [owner]}));
+        ui.close();
+    }
     if ui.button(tr("Go To Marker Time")).clicked() {
         let t = query::to_comp_time(stage, marker, marker_time(stage, marker));
         session.lock().set_time(info, t);
@@ -569,8 +582,8 @@ pub(super) fn marker_body(ui: &mut Ui, d: &mut MarkerDialog, prefs: &bae_prefs::
         // Layer markers: Comment Marker / Segmentation Marker (AE 26).
         ui.horizontal(|ui| {
             let before = d.segment;
-            ui.radio_value(&mut d.segment, false, tr("Comment Marker"));
-            ui.radio_value(&mut d.segment, true, tr("Segment Marker"));
+            bae_ui::widgets::radio_value(ui, &mut d.segment, false, tr("Comment Marker"));
+            bae_ui::widgets::radio_value(ui, &mut d.segment, true, tr("Segment Marker"));
             if before != d.segment && d.label == crate::prefs::marker_label(prefs, before) {
                 d.label = crate::prefs::marker_label(prefs, d.segment);
             }

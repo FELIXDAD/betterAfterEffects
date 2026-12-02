@@ -331,7 +331,9 @@ fn status_reply(url: &str, token: Option<&str>, timeout: Duration) -> Option<ser
         let end = buf.windows(4).position(|w| w == b"\r\n\r\n");
         if let Some(at) = end {
             let len = content_length(&buf[..at]);
-            if len.is_some_and(|n| buf.len() >= at + 4 + n) {
+            // A peer's Content-Length: no overflow (a huge one never fits).
+            let whole = len.and_then(|n| n.checked_add(4)?.checked_add(at));
+            if whole.is_some_and(|whole| buf.len() >= whole) {
                 break (at, len);
             }
         }

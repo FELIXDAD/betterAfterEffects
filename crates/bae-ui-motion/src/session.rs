@@ -93,6 +93,9 @@ pub struct Playback {
     before: Time,
     /// When playback was asked for: the pre-roll waits a little at most.
     requested: Instant,
+    /// Options of this run instead of its shortcut's (Composition ▸ Preview
+    /// ▸ Audio).
+    options: Option<Box<PreviewOptions>>,
 }
 
 /// Longest the clock waits for playback's first frame (a cold start).
@@ -355,10 +358,24 @@ pub struct KeyPreview {
     pub committed: Option<(u64, Instant)>,
 }
 
-/// Copied keyframes (one attribute at a time, like AE's paste target).
+/// Copied keyframes, or values of properties without keyframes, of one
+/// layer's properties (AE copies from one layer at a time).
 #[derive(Clone, Debug)]
 pub struct KeyClipboard {
+    pub props: Vec<CopiedProp>,
+    /// Values (one key at offset 0 each), not keyframes: Paste sets them, or
+    /// keys them at the current time on animated properties.
+    pub values: bool,
+}
+
+/// One property's part of a [`KeyClipboard`].
+#[derive(Clone, Debug)]
+pub struct CopiedProp {
+    /// The property's prim relative to its layer (`""`: the layer itself,
+    /// `effects/Blur`).
+    pub rel: String,
     pub attr: String,
+    /// Offsets from the earliest keyframe copied from any of the properties.
     pub keys: Vec<bae_motion::CopiedKey>,
 }
 
@@ -427,6 +444,9 @@ pub struct Session {
     pub(crate) frame_render_time: Option<std::time::Duration>,
     /// Comp shown in the viewer and timeline.
     pub active_comp: Option<PrimPath>,
+    /// The comp active before it (AE's Switch Between Current and Last
+    /// Accessed Composition, Shift+Esc).
+    pub(crate) last_comp: Option<PrimPath>,
     /// Comps opened in the timeline (tabs), in opening order.
     pub open_comps: Vec<PrimPath>,
     /// The Composition Navigator's path: the active comp and the comps it was
@@ -439,6 +459,9 @@ pub struct Session {
     pub selected_keys: Vec<KeyRef>,
     /// Properties selected in the timeline outline (`path`, `attr`).
     pub selected_props: Vec<(PrimPath, String)>,
+    /// The Essential Graphics panel's primary comp (none chosen: the active
+    /// comp).
+    pub essential_comp: Option<PrimPath>,
     /// The mask or shape path whose vertices the Composition viewer has
     /// selected (Ctrl+T then runs Free Transform Points, AE).
     pub(crate) vertex_path: Option<PrimPath>,
@@ -464,6 +487,9 @@ pub struct Session {
     /// Edit ▸ Purge generation: viewers drop their rendered frames when it
     /// changes.
     pub(crate) purge: u64,
+    /// Edit ▸ Purge ▸ Snapshot generation: viewers drop their snapshots
+    /// when it changes.
+    pub(crate) snapshot_purge: u64,
     /// The Graph Editor Set: properties whose graph switch is on (`path`, `attr`).
     pub graph_set: Vec<(PrimPath, String)>,
     /// The Timeline shows the Graph Editor instead of layer bars (Shift+F3).
@@ -491,6 +517,9 @@ pub struct Session {
     footage_sound: bool,
     /// Preview panel options (range, play from, frame rate, skip …).
     pub preview: PreviewProfiles,
+    /// Options the next playback runs with instead of the shortcut's (taken
+    /// when it starts).
+    next_options: Option<PreviewOptions>,
     /// The viewer's resolution was chosen (Full, Half …): off, it is on Auto
     /// and follows the magnification, AE's default ("(Half)" at 50 %). The
     /// chosen resolution itself is the comp's (`resolution`, as in
@@ -528,6 +557,9 @@ pub struct Session {
     /// Layer ▸ Reveal ▸ … in Project: the item the Project panel selects and
     /// scrolls to next frame.
     pub(crate) reveal_in_project: Option<PrimPath>,
+    /// Animation ▸ Browse Presets…: the Effects & Presets panel shows
+    /// * Animation Presets next frame (AE opens them in Bridge).
+    pub(crate) browse_presets: bool,
     /// Text the Project panel's search takes next frame (Find Missing Footage).
     pub(crate) project_search: Option<String>,
     /// File ▸ Interpret Footage ▸ Remember Interpretation: `footage.interpret`
@@ -602,6 +634,9 @@ pub struct Session {
     pub footage_view: Option<PrimPath>,
     /// Composition displayed at the root of the Flowchart panel.
     pub flowchart_root: Option<PrimPath>,
+    /// Layer the Flowchart panel shows selected and centred once (Layer ▸
+    /// Reveal ▸ Reveal Layer in Project Flowchart).
+    pub flowchart_reveal: Option<PrimPath>,
     /// Expression errors of the active comp at the current time (the viewer's
     /// evaluation): the error banner and the timeline's warning icons.
     pub expr_errors: Vec<bae_anim::AttrError>,
@@ -611,7 +646,24 @@ pub struct Session {
 #[derive(Clone, Debug, Default)]
 pub struct SharedSession(Arc<Mutex<Session>>);
 
+/// A [`SharedSession`] that does not keep the session alive: for holders the
+/// session outlives, e.g. the `script.run` command (the session owns the audio
+/// output, and the command registry would otherwise keep both after the app
+/// is gone).
+#[derive(Clone, Debug)]
+pub struct WeakSession(std::sync::Weak<Mutex<Session>>);
+
+impl WeakSession {
+    pub fn upgrade(&self) -> Option<SharedSession> {
+        self.0.upgrade().map(SharedSession)
+    }
+}
+
 impl SharedSession {
+    pub fn downgrade(&self) -> WeakSession {
+        WeakSession(Arc::downgrade(&self.0))
+    }
+
     pub fn lock(&self) -> MutexGuard<'_, Session> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -967,6 +1019,7 @@ impl Session {
     /// Make `comp` the active comp (opening a timeline tab for it).
     pub fn open_comp(&mut self, comp: &PrimPath) {
         if self.active_comp.as_ref() != Some(comp) {
+            self.last_comp = self.active_comp.clone();
             self.mini_flow = None;
             self.selected_layers.clear();
             self.selected_keys.clear();
@@ -1295,6 +1348,14 @@ impl Session {
     }
 
     pub fn preview_options(&self) -> &PreviewOptions {
+        if let Some(options) = self
+            .playback
+            .as_ref()
+            .and_then(|p| p.options.as_deref())
+            .or(self.next_options.as_ref())
+        {
+            return options;
+        }
         let shortcut = self
             .playback
             .as_ref()
@@ -1349,6 +1410,12 @@ impl Session {
     pub fn play(&mut self, info: &CompInfo) {
         let now = self.time(&info.path);
         let (from, range) = self.play_start(info);
+        let fps = self
+            .preview_options()
+            .fps
+            .unwrap_or_else(|| info.frame_rate.as_f64())
+            .max(1e-3);
+        let options = self.next_options.take().map(Box::new);
         let started = Instant::now();
         self.times.insert(info.path.clone(), from);
         let frame = info.frame_rate.time_to_frame(from);
@@ -1360,17 +1427,14 @@ impl Session {
             frame,
             start: frame,
             rate: info.frame_rate,
-            fps: self
-                .preview_options()
-                .fps
-                .unwrap_or_else(|| info.frame_rate.as_f64())
-                .max(1e-3),
+            fps,
             ordinal: 0,
             work_area: info.work_area,
             revision: None,
             range,
             before: now,
             requested: started,
+            options,
         });
         self.playback_stats = PlaybackStats {
             sample: Some(started),
@@ -1430,6 +1494,34 @@ impl Session {
             output.stop();
             false
         }
+    }
+
+    /// Composition ▸ Preview ▸ Audio: the comp's sound alone (the viewer
+    /// stays dark), once, from the current time to the end (Numpad .) or
+    /// over the work area (Alt+Numpad .).
+    pub(crate) fn preview_audio(
+        &mut self,
+        cx: &bae_ui::PanelContext<'_>,
+        info: &CompInfo,
+        work_area: bool,
+    ) {
+        let mut options = self.preview_options().clone();
+        options.video = false;
+        options.audio = true;
+        options.cache_before = false;
+        options.fullscreen = false;
+        options.repeat = false;
+        options.fps = None;
+        options.skip = 0;
+        options.from_current = !work_area;
+        options.range = if work_area {
+            PreviewRange::WorkArea
+        } else {
+            PreviewRange::EntireDuration
+        };
+        self.next_options = Some(options);
+        self.preview(cx, info);
+        self.next_options = None;
     }
 
     pub(crate) fn preview(&mut self, cx: &bae_ui::PanelContext<'_>, info: &CompInfo) {
@@ -1877,9 +1969,17 @@ mod tests {
     }
 
     /// Waits for a device open started by `retry_audio` (no device in CI).
+    /// Waits until the audio worker is done. Opening the device can take
+    /// seconds while other tests open and close theirs (each dropped session
+    /// closes its output), so the wait is for the condition; the bound only
+    /// reports a worker that never ends.
     fn settle(shared: &SharedSession) {
         let start = Instant::now();
-        while shared.lock().opening_audio && start.elapsed() < std::time::Duration::from_secs(10) {
+        while shared.lock().opening_audio {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(120),
+                "the audio worker never finished"
+            );
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }

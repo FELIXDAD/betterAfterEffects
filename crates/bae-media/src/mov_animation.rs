@@ -8,6 +8,8 @@
 //! `mdat` in order, interleaved with the sound as it arrives, and appends
 //! `moov` (the sample tables) at the end. A `wide` atom before `mdat` leaves
 //! room for a 64-bit size, so movies over 4 GiB need no rewrite.
+//!
+//! Importing reads them here too ([`AnimationSource`]), on both systems.
 
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
@@ -21,7 +23,11 @@ use crate::export::{
     EncodeOutput, EncodeSettings, EncodeStats, Encoder, EncoderFormat, VideoCodec,
     check_frame_size, convert_frame_cow, sequence_threads,
 };
-use crate::{AlphaMode, AudioBuffer, CpuFrame, FrameRate, MediaError, PixelFormat};
+use crate::source::{check_index, sniff_iso_bmff};
+use crate::{
+    AlphaMode, AudioBuffer, ColorInfo, CpuFrame, FrameRate, FrameRequest, MediaError, MediaFormat,
+    MediaInfo, MediaKind, MediaSource, PixelAspect, PixelFormat, SampleType, VideoInfo, mp4,
+};
 
 /// The Animation movie writer ([`VideoCodec::Animation`]).
 #[derive(Debug, Default, Clone, Copy)]
@@ -851,182 +857,300 @@ impl Drop for AnimationEncoder {
 
 // ---- reading -----------------------------------------------------------------
 
-fn atoms(data: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
-    let mut at = 0usize;
-    std::iter::from_fn(move || {
-        let header = data.get(at..at + 8)?;
-        let mut size = u32::from_be_bytes(header[..4].try_into().ok()?) as usize;
-        let kind: [u8; 4] = header[4..8].try_into().ok()?;
-        let mut skip = 8;
-        if size == 1 {
-            size = usize::try_from(u64::from_be_bytes(
-                data.get(at + 8..at + 16)?.try_into().ok()?,
-            ))
-            .ok()?;
-            skip = 16;
-        }
-        let body = data.get(at + skip..at.checked_add(size)?)?;
-        at += size.max(skip);
-        Some((kind, body))
-    })
-}
-
-fn child<'a>(data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
-    atoms(data).find(|(k, _)| k == kind).map(|(_, body)| body)
-}
-
-fn be32(data: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?))
-}
-
-/// The movie atom of the file at `path`.
-fn read_moov(path: &Path) -> Result<Vec<u8>, MediaError> {
-    use std::io::Read;
-    let bad = |m: &str| MediaError::decode(path, m);
-    let mut file = File::open(path).map_err(|e| MediaError::io(path, e))?;
-    let len = file.metadata().map_err(|e| MediaError::io(path, e))?.len();
-    let mut at = 0u64;
-    while at + 8 <= len {
-        let mut header = [0u8; 16];
-        file.seek(SeekFrom::Start(at))
-            .and_then(|_| file.read_exact(&mut header[..8]))
-            .map_err(|e| MediaError::io(path, e))?;
-        let mut size = u64::from(u32::from_be_bytes(header[..4].try_into().unwrap()));
-        if size == 1 {
-            file.read_exact(&mut header[8..])
-                .map_err(|e| MediaError::io(path, e))?;
-            size = u64::from_be_bytes(header[8..].try_into().unwrap());
-        } else if size == 0 {
-            size = len - at;
-        }
-        if size < 8 {
-            return Err(bad("broken atom"));
-        }
-        if &header[4..8] == b"moov" {
-            let mut moov = vec![0; usize::try_from(size).map_err(|_| bad("huge moov"))?];
-            file.seek(SeekFrom::Start(at))
-                .and_then(|_| file.read_exact(&mut moov))
-                .map_err(|e| MediaError::io(path, e))?;
-            return Ok(moov[8..].to_vec());
-        }
-        at += size;
-    }
-    Err(bad("no movie atom"))
-}
-
-/// Decodes frame `index` of the first Animation (`rle `) track of the
-/// QuickTime file at `path` (earlier frames too when they are not key
-/// frames). RGBA 8 bit; straight alpha for depth 32, opaque otherwise.
-pub fn read_frame(path: &Path, index: usize) -> Result<CpuFrame, MediaError> {
-    use std::io::Read;
-    let bad = |m: &str| MediaError::decode(path, m);
-    let moov = read_moov(path)?;
-    let stbl = atoms(&moov)
+/// The first Animation (`rle `) video track of a movie atom body: the track
+/// and its image description (from the entry's size field on).
+fn animation_track(moov: &[u8]) -> Option<(&[u8], &[u8])> {
+    mp4::children(moov)
         .filter(|(k, _)| k == b"trak")
-        .filter_map(|(_, trak)| {
-            let stbl = child(child(child(trak, b"mdia")?, b"minf")?, b"stbl")?;
-            let entry = child(stbl, b"stsd")?.get(8..)?;
-            (entry.get(4..8)? == b"rle ").then_some((stbl, entry))
+        .find_map(|(_, trak)| {
+            let stsd = mp4::find_path(trak, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
+            let entry = stsd.get(8..)?;
+            (entry.get(4..8)? == b"rle ").then_some((trak, entry))
         })
-        .next();
-    let Some((stbl, entry)) = stbl else {
-        return Err(bad("no Animation track"));
-    };
-    let field = |at: usize| {
-        entry
-            .get(at..at + 2)
-            .map(|b| u16::from_be_bytes([b[0], b[1]]))
-    };
-    let (Some(width), Some(height), Some(depth)) = (field(32), field(34), field(82)) else {
-        return Err(bad("short image description"));
-    };
-    let (width, height) = (usize::from(width), usize::from(height));
-    if !matches!(depth, 24 | 32) {
-        return Err(MediaError::Unsupported(format!("Animation depth {depth}")));
+}
+
+impl MediaFormat for AnimationFormat {
+    fn id(&self) -> &str {
+        "quicktime-animation"
     }
-    let stsz = child(stbl, b"stsz").ok_or_else(|| bad("no sample sizes"))?;
-    let fixed = be32(stsz, 4).ok_or_else(|| bad("short stsz"))?;
-    let count = be32(stsz, 8).ok_or_else(|| bad("short stsz"))? as usize;
-    if index >= count {
-        return Err(MediaError::FrameOutOfRange {
-            index: index as i64,
-            count: count as u64,
-        });
+
+    fn extensions(&self) -> &[&str] {
+        &["mov", "qt"]
     }
-    let size_of = |i: usize| -> Option<u32> {
-        if fixed != 0 {
-            Some(fixed)
-        } else {
-            be32(stsz, 12 + 4 * i)
+
+    fn sniff(&self, header: &[u8]) -> bool {
+        sniff_iso_bmff(header)
+    }
+
+    /// Only movies with an Animation track; the system readers open the rest.
+    fn accepts(&self, path: &Path) -> bool {
+        mp4::read_moov(path).is_some_and(|moov| animation_track(&moov).is_some())
+    }
+
+    fn is_image(&self) -> bool {
+        false
+    }
+
+    fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
+        Ok(Box::new(AnimationSource::open(path)?))
+    }
+
+    /// Before AVFoundation / Media Foundation, which open the file but have
+    /// no Animation decoder.
+    fn priority(&self) -> i32 {
+        1
+    }
+}
+
+/// A QuickTime Animation movie opened for import (neither macOS nor Windows
+/// decodes `rle `): random access to any frame, decoding from its key frame
+/// (every frame of AE's and BAE's files), forward from the last frame when
+/// that is closer. RGBA 8 bit, straight alpha for depth 32. The sound is read
+/// by [`FileAudio`](crate::FileAudio) like any movie's.
+pub struct AnimationSource {
+    info: MediaInfo,
+    file: File,
+    /// (offset, size) of every frame's sample.
+    samples: Vec<(u64, u32)>,
+    /// Key frames (0-based, ascending); `None`: every frame.
+    sync: Option<Vec<usize>>,
+    depth: u16,
+    /// The picture of frame `decoded`.
+    image: Vec<[u8; 4]>,
+    decoded: Option<usize>,
+    sample: Vec<u8>,
+}
+
+impl AnimationSource {
+    pub fn open(path: &Path) -> Result<Self, MediaError> {
+        let bad = |m: &str| MediaError::decode(path, m);
+        let moov = mp4::read_moov(path).ok_or_else(|| bad("no movie atom"))?;
+        let (trak, entry) = animation_track(&moov).ok_or_else(|| bad("no Animation track"))?;
+        let field = |at: usize| {
+            entry
+                .get(at..at + 2)
+                .map(|b| u16::from_be_bytes([b[0], b[1]]))
+        };
+        let (Some(width), Some(height), Some(depth)) = (field(32), field(34), field(82)) else {
+            return Err(bad("short image description"));
+        };
+        if !matches!(depth, 24 | 32) {
+            return Err(MediaError::Unsupported(format!("Animation depth {depth}")));
         }
-    };
-    // Chunk offsets, and the first sample of each chunk (stsc).
-    let offsets: Vec<u64> = if let Some(co) = child(stbl, b"stco") {
-        (0..be32(co, 4).unwrap_or(0) as usize)
-            .filter_map(|i| be32(co, 8 + 4 * i).map(u64::from))
-            .collect()
-    } else {
-        let co = child(stbl, b"co64").ok_or_else(|| bad("no chunk offsets"))?;
-        (0..be32(co, 4).unwrap_or(0) as usize)
-            .filter_map(|i| {
-                Some(u64::from_be_bytes(
-                    co.get(8 + 8 * i..16 + 8 * i)?.try_into().ok()?,
+        let stbl = mp4::find_path(trak, &[b"mdia", b"minf", b"stbl"])
+            .ok_or_else(|| bad("no sample table"))?;
+        let table = |kind: &[u8; 4]| mp4::find(stbl, kind);
+        let be32 = mp4::be_u32;
+        let stsz = table(b"stsz").ok_or_else(|| bad("no sample sizes"))?;
+        let fixed = be32(stsz, 4).ok_or_else(|| bad("short stsz"))?;
+        let count = be32(stsz, 8).ok_or_else(|| bad("short stsz"))? as usize;
+        // Chunk offsets, and the samples per chunk (stsc runs).
+        let offsets: Vec<u64> = if let Some(co) = table(b"stco") {
+            (0..be32(co, 4).unwrap_or(0) as usize)
+                .map_while(|i| be32(co, 8 + 4 * i).map(u64::from))
+                .collect()
+        } else {
+            let co = table(b"co64").ok_or_else(|| bad("no chunk offsets"))?;
+            (0..be32(co, 4).unwrap_or(0) as usize)
+                .map_while(|i| mp4::be_u64(co, 8 + 8 * i))
+                .collect()
+        };
+        let stsc = table(b"stsc").ok_or_else(|| bad("no sample-to-chunk table"))?;
+        let runs: Vec<(usize, usize)> = (0..be32(stsc, 4).unwrap_or(0) as usize)
+            .map_while(|i| {
+                Some((
+                    be32(stsc, 8 + 12 * i)? as usize,
+                    be32(stsc, 12 + 12 * i)? as usize,
                 ))
             })
-            .collect()
-    };
-    let stsc = child(stbl, b"stsc").ok_or_else(|| bad("no sample-to-chunk table"))?;
-    let runs: Vec<(usize, usize)> = (0..be32(stsc, 4).unwrap_or(0) as usize)
-        .filter_map(|i| {
-            Some((
-                be32(stsc, 8 + 12 * i)? as usize,
-                be32(stsc, 12 + 12 * i)? as usize,
-            ))
-        })
-        .collect();
-    let mut sample_at = Vec::with_capacity(count);
-    for (chunk, &offset) in offsets.iter().enumerate() {
-        let per_chunk = runs
-            .iter()
-            .rev()
-            .find(|&&(first, _)| first <= chunk + 1)
-            .map_or(1, |&(_, n)| n);
-        let mut at = offset;
-        for _ in 0..per_chunk {
-            if sample_at.len() == count {
-                break;
+            .collect();
+        let mut samples = Vec::with_capacity(count.min(1 << 20));
+        'chunks: for (chunk, &offset) in offsets.iter().enumerate() {
+            let per_chunk = runs
+                .iter()
+                .rev()
+                .find(|&&(first, _)| first <= chunk + 1)
+                .map_or(1, |&(_, n)| n);
+            let mut at = offset;
+            for _ in 0..per_chunk {
+                if samples.len() == count {
+                    break 'chunks;
+                }
+                let size = if fixed != 0 {
+                    Some(fixed)
+                } else {
+                    be32(stsz, 12 + 4 * samples.len())
+                };
+                let size = size.ok_or_else(|| bad("short stsz"))?;
+                samples.push((at, size));
+                at += u64::from(size);
             }
-            let size = size_of(sample_at.len()).ok_or_else(|| bad("short stsz"))?;
-            sample_at.push((at, size));
-            at += u64::from(size);
         }
-    }
-    if sample_at.len() <= index {
-        return Err(bad("sample tables do not cover the frame"));
-    }
-    let mut file = File::open(path).map_err(|e| MediaError::io(path, e))?;
-    let mut image = vec![[0u8, 0, 0, 255]; width * height];
-    for &(at, size) in &sample_at[..=index] {
-        let mut sample = vec![0; size as usize];
-        file.seek(SeekFrom::Start(at))
-            .and_then(|_| file.read_exact(&mut sample))
-            .map_err(|e| MediaError::io(path, e))?;
-        decode_rle(&sample, width, height, depth, &mut image)
-            .ok_or_else(|| bad("broken Animation frame"))?;
-    }
-    Ok(CpuFrame {
-        width: width as u32,
-        height: height as u32,
-        format: PixelFormat::Rgba8,
-        data: image.concat(),
-        pixel_aspect: crate::PixelAspect::SQUARE,
-        alpha: if depth == 32 {
+        if samples.len() < count {
+            return Err(bad("sample tables do not cover every frame"));
+        }
+        let sync = table(b"stss").map(|stss| {
+            (0..be32(stss, 4).unwrap_or(0) as usize)
+                .map_while(|i| be32(stss, 8 + 4 * i))
+                .filter_map(|n| (n as usize).checked_sub(1))
+                .collect()
+        });
+        // The rate: the frame duration when the time scale can express it,
+        // else the average (29.97 fps in a 600 time scale).
+        let timescale = mp4::find_path(trak, &[b"mdia", b"mdhd"])
+            .and_then(mp4::mvhd_timescale)
+            .filter(|&t| t > 0)
+            .ok_or_else(|| bad("no media time scale"))?;
+        let stts = table(b"stts").ok_or_else(|| bad("no sample times"))?;
+        let deltas: Vec<(u64, u64)> = (0..be32(stts, 4).unwrap_or(0) as usize)
+            .map_while(|i| {
+                Some((
+                    u64::from(be32(stts, 8 + 8 * i)?),
+                    u64::from(be32(stts, 12 + 8 * i)?),
+                ))
+            })
+            .collect();
+        let (frames, ticks) = deltas
+            .iter()
+            .fold((0, 0), |(n, t), &(c, d)| (n + c, t + c * d));
+        let average = (ticks > 0)
+            .then(|| {
+                crate::time::frame_rate_from_f64(
+                    frames as f64 * f64::from(timescale) / ticks as f64,
+                )
+            })
+            .flatten();
+        let exact = deltas.first().filter(|&&(_, d)| d > 0).and_then(|&(_, d)| {
+            let g = gcd(u64::from(timescale), d);
+            Some(FrameRate::new(
+                u32::try_from(u64::from(timescale) / g).ok()?,
+                u32::try_from(d / g).ok()?,
+            ))
+        });
+        let rate = match (exact, average) {
+            (Some(e), Some(a)) if (e.as_f64() - a.as_f64()).abs() > 0.01 => a,
+            (e, a) => e.or(a).ok_or_else(|| bad("no frame rate"))?,
+        };
+        // Pixel aspect ('pasp' after the 86-byte image description).
+        let pixel_aspect = entry
+            .get(
+                86..usize::try_from(be32(entry, 0).unwrap_or(0))
+                    .unwrap_or(0)
+                    .min(entry.len()),
+            )
+            .and_then(|ext| mp4::find(ext, b"pasp"))
+            .and_then(|p| Some(PixelAspect::new(be32(p, 0)?, be32(p, 4)?)))
+            .unwrap_or(PixelAspect::SQUARE);
+        let alpha = if depth == 32 {
             AlphaMode::Straight
         } else {
             AlphaMode::Opaque
-        },
-        color: crate::ColorInfo::srgb(),
+        };
+        let video = VideoInfo {
+            width: u32::from(width),
+            height: u32::from(height),
+            pixel_aspect,
+            frame_rate: Some(rate),
+            frame_count: Some(count as u64),
+            bit_depth: 8,
+            sample_type: SampleType::UInt,
+            color: ColorInfo::srgb(),
+            alpha,
+            codec: "animation".into(),
+        };
+        let info = MediaInfo {
+            path: path.to_owned(),
+            kind: MediaKind::Movie,
+            format: "quicktime-animation".into(),
+            video: Some(video),
+            audio: crate::audio::probe(path),
+            timecode: None,
+            sequence: None,
+        };
+        Ok(AnimationSource {
+            info,
+            file: File::open(path).map_err(|e| MediaError::io(path, e))?,
+            samples,
+            sync,
+            depth,
+            image: Vec::new(),
+            decoded: None,
+            sample: Vec::new(),
+        })
+    }
+}
+
+/// The key frame to decode `index` from.
+fn key_frame(sync: Option<&[usize]>, index: usize) -> usize {
+    sync.map_or(index, |sync| {
+        sync.partition_point(|&k| k <= index)
+            .checked_sub(1)
+            .map_or(0, |i| sync[i])
     })
+}
+
+fn gcd(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+impl MediaSource for AnimationSource {
+    fn info(&self) -> &MediaInfo {
+        &self.info
+    }
+
+    fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
+        use std::io::Read;
+        check_index(&self.info, request.index)?;
+        let video = self
+            .info
+            .video
+            .as_ref()
+            .expect("Animation movies have a picture");
+        let (width, height) = (video.width as usize, video.height as usize);
+        let index = request.index as usize;
+        if self.decoded != Some(index) {
+            let key = key_frame(self.sync.as_deref(), index);
+            let from = match self.decoded {
+                Some(d) if (key..index).contains(&d) => d + 1,
+                _ => {
+                    self.image.clear();
+                    self.image.resize(width * height, [0, 0, 0, 255]);
+                    key
+                }
+            };
+            self.decoded = None;
+            let path = &self.info.path;
+            for &(at, size) in &self.samples[from..=index] {
+                self.sample.resize(size as usize, 0);
+                self.file
+                    .seek(SeekFrom::Start(at))
+                    .and_then(|_| self.file.read_exact(&mut self.sample))
+                    .map_err(|e| MediaError::io(path, e))?;
+                decode_rle(&self.sample, width, height, self.depth, &mut self.image)
+                    .ok_or_else(|| MediaError::decode(path, "broken Animation frame"))?;
+            }
+            self.decoded = Some(index);
+        }
+        Ok(CpuFrame {
+            width: width as u32,
+            height: height as u32,
+            format: PixelFormat::Rgba8,
+            data: self.image.as_flattened().to_vec(),
+            pixel_aspect: video.pixel_aspect,
+            alpha: video.alpha,
+            color: video.color.clone(),
+        })
+    }
+
+    fn sync_frames(&mut self) -> Option<Vec<i64>> {
+        Some(match &self.sync {
+            Some(sync) => sync.iter().map(|&k| k as i64).collect(),
+            None => (0..self.samples.len() as i64).collect(),
+        })
+    }
 }
 
 /// Applies one Animation sample to `image` (lines it does not change keep
@@ -1311,6 +1435,72 @@ mod tests {
         assert_eq!(&data[at..at + 3], &4_194_304i32.to_le_bytes()[..3]);
         let first = u32::from_be_bytes(offsets[8..12].try_into().unwrap());
         assert!(chunk < first);
+    }
+
+    #[test]
+    fn frames_decode_from_their_key_frame() {
+        assert_eq!(key_frame(None, 7), 7);
+        let sync = [0, 5, 10];
+        assert_eq!(key_frame(Some(&sync), 4), 0);
+        assert_eq!(key_frame(Some(&sync), 5), 5);
+        assert_eq!(key_frame(Some(&sync), 12), 10);
+        // Other writers' files: frame 1 only repaints two pixels of line 1
+        // (QuickTime's partial update); frames 0 and 2 are key frames.
+        let settings = EncodeSettings::new("a.mov", VideoCodec::Animation, 4, 3, FrameRate::FPS_24)
+            .with_alpha(AlphaMode::Straight);
+        let key = |p: [u8; 4]| encode_rle(&settings, &frame(4, 3, &[p; 12], AlphaMode::Straight));
+        let mut partial = vec![0, 0, 0, 0, 0, 8, 0, 1, 0, 0, 0, 1, 0, 0];
+        partial.extend_from_slice(&[1, 0xFE, 255, 9, 8, 7, 0xFF, 0]);
+        let samples = [key([1, 2, 3, 255]), partial, key([4, 5, 6, 0])];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("partial.mov");
+        std::fs::write(&path, samples.concat()).unwrap();
+        let mut at = 0;
+        let mut source = AnimationSource {
+            info: MediaInfo {
+                path: path.clone(),
+                kind: MediaKind::Movie,
+                format: "quicktime-animation".into(),
+                video: Some(VideoInfo {
+                    width: 4,
+                    height: 3,
+                    pixel_aspect: PixelAspect::SQUARE,
+                    frame_rate: Some(FrameRate::FPS_24),
+                    frame_count: Some(3),
+                    bit_depth: 8,
+                    sample_type: SampleType::UInt,
+                    color: ColorInfo::srgb(),
+                    alpha: AlphaMode::Straight,
+                    codec: "animation".into(),
+                }),
+                audio: Vec::new(),
+                timecode: None,
+                sequence: None,
+            },
+            file: File::open(&path).unwrap(),
+            samples: samples
+                .iter()
+                .map(|s| {
+                    at += s.len() as u64;
+                    (at - s.len() as u64, s.len() as u32)
+                })
+                .collect(),
+            sync: Some(vec![0, 2]),
+            depth: 32,
+            image: Vec::new(),
+            decoded: None,
+            sample: Vec::new(),
+        };
+        let mut pixels = |f: i64| {
+            let data = source.decode_cpu(&FrameRequest::new(f)).unwrap().data;
+            data.as_chunks::<4>().0.to_vec()
+        };
+        let mut one = vec![[1, 2, 3, 255]; 12];
+        one[4..6].fill([9, 8, 7, 255]);
+        assert_eq!(pixels(2), [[4, 5, 6, 0]; 12]);
+        assert_eq!(pixels(1), one, "decoded from frame 0");
+        assert_eq!(pixels(0), [[1, 2, 3, 255]; 12]);
+        assert_eq!(pixels(1), one, "continued from frame 0");
     }
 
     #[test]

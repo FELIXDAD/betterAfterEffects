@@ -26,13 +26,17 @@ pub(crate) const PER_CHAR_3D: &str = "motion.anim.enable_per_character_3d";
 pub(crate) const PASTE_MATCH: &str = "motion.edit.paste_text_and_match_formatting";
 pub(crate) const PASTE_FORMATTING: &str = "motion.edit.paste_text_formatting_only";
 pub(crate) const CONVERT_TO_TEXT: &str = "motion.layer.convert_to_editable_text";
-const ACTIONS: [&str; 6] = [
+pub(crate) const SHAPES_FROM_VECTOR: &str = "motion.layer.create_shapes_from_vector_layer";
+const ACTIONS: [&str; 9] = [
     CREATE_SHAPES,
     CREATE_MASKS,
     PER_CHAR_3D,
     PASTE_MATCH,
     PASTE_FORMATTING,
     CONVERT_TO_TEXT,
+    SHAPES_FROM_VECTOR,
+    crate::dialogs::auto_trace::ACTION,
+    crate::dialogs::photoshop_layers::ACTION,
 ];
 
 /// Titles of the actions that have AE shortcuts, for the Keyboard Shortcuts
@@ -54,6 +58,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Paste Text and Match Formatting", "粘贴文本并匹配格式"),
     // $$$/AE/BEE/LStr/0711
     ("Convert to Text Layer", "转换为文本图层"),
+    ("Create Shapes from Vector Layer", "从矢量图层创建形状"),
+    (
+        "Select a layer showing Illustrator or PDF footage.",
+        "请选择显示 Illustrator 或 PDF 素材的图层。",
+    ),
     // $$$/AE/BEE/LStr/0713
     (
         "Unable to create outlines from the selected characters.",
@@ -67,6 +76,19 @@ pub(crate) fn selected_texts(stage: &Stage, layers: &[PrimPath]) -> Vec<PrimPath
         .iter()
         .filter(|l| {
             query::layer_kind(stage, l).as_deref() == Some("text") && !query::is_locked(stage, l)
+        })
+        .cloned()
+        .collect()
+}
+
+/// The selected unlocked layers that show Illustrator / PDF footage (Layer ▸
+/// Create ▸ Create Shapes from Vector Layer).
+pub(crate) fn vector_layers(stage: &Stage, layers: &[PrimPath]) -> Vec<PrimPath> {
+    layers
+        .iter()
+        .filter(|l| {
+            !query::is_locked(stage, l)
+                && bae_motion::vector_outlines::vector_source(stage, l).is_some()
         })
         .cloned()
         .collect()
@@ -160,6 +182,14 @@ impl ActionHandler for Actions {
             return false;
         }
         let session = common::session(cx.resources);
+        if id == crate::dialogs::auto_trace::ACTION {
+            crate::dialogs::auto_trace::open(cx);
+            return true;
+        }
+        if id == crate::dialogs::photoshop_layers::ACTION {
+            crate::dialogs::photoshop_layers::run(cx);
+            return true;
+        }
         if id == PASTE_MATCH {
             if typing(cx)
                 && let Some(text) = clipboard_text()
@@ -170,6 +200,27 @@ impl ActionHandler for Actions {
         }
         if id == PASTE_FORMATTING {
             paste_formatting(cx, &session);
+            return true;
+        }
+        if id == SHAPES_FROM_VECTOR {
+            let Some(info) = common::active_comp(cx.stage, &session) else {
+                return true;
+            };
+            let layers = vector_layers(cx.stage, &session.lock().selected_layers);
+            if !layers.is_empty() {
+                let label = crate::prefs::layer_label(
+                    &crate::prefs::current(cx.resources),
+                    LayerKind::Shape,
+                );
+                cx.invoke_with(
+                    "layer.create_shapes_from_vector",
+                    json!({"layers": layers, "label": label}),
+                );
+                session.lock().expect(Pending::NewLayers {
+                    comp: info.path.clone(),
+                    before: query::comp_layers(cx.stage, &info.path),
+                });
+            }
             return true;
         }
         if id == CONVERT_TO_TEXT {

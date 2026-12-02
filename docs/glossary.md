@@ -110,7 +110,7 @@
 | Brush Tool | 画笔工具 |
 | Clone Stamp Tool | 仿制图章工具 |
 | Eraser Tool | 橡皮擦工具 |
-| Roto Brush Tool | Roto 笔刷工具 |
+| Object Matte Tool | 对象遮罩工具 |
 | Puppet Position Pin Tool | 人偶位置控点工具 |
 | Local Axis Mode / World Axis Mode / View Axis Mode | 本地轴模式 / 世界轴模式 / 视图轴模式 |
 | Snapping | 对齐 |

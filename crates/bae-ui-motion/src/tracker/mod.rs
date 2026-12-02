@@ -62,6 +62,8 @@ pub(crate) fn register(app: &mut AppBuilder) {
         ("Position, Scale & Rotation", "位置、缩放及旋转"),
         ("Position, Scale, Rotation & Skew", "位置、缩放、旋转及倾斜"),
         ("Perspective", "透视"),
+        ("Face Tracking (Outline Only)", "脸部跟踪（仅限轮廓）"),
+        ("Face Tracking (Detailed Features)", "脸部跟踪（详细五官）"),
         (
             "Track selected masks backward 1 frame",
             "向后跟踪所选蒙版 1 个帧",
@@ -383,6 +385,12 @@ impl Panel for TrackerPanel {
                             for (m, title) in worker::mask::MaskMethod::ALL {
                                 ui.selectable_value(&mut s.mask_method, m, tr(title));
                             }
+                            // AE's face tracking needs a face landmark model
+                            // BAE does not ship: listed, greyed.
+                            for title in worker::mask::FACE_METHODS {
+                                ui.add_enabled(false, egui::Button::selectable(false, tr(title)))
+                                    .on_disabled_hover_text(tr("Not available in BAE yet"));
+                            }
                         });
                 });
             });
@@ -472,7 +480,7 @@ impl Panel for TrackerPanel {
                         ("scale", "Scale"),
                     ] {
                         let mut on = flag(cx.stage, &track, key);
-                        if ui.checkbox(&mut on, tr(label)).changed() {
+                        if bae_ui::widgets::checkbox(ui, &mut on, tr(label)).changed() {
                             set(cx, &track, key, Value::Bool(on));
                         }
                     }

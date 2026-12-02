@@ -69,6 +69,127 @@ const TIPS: &[(f64, bool)] = &[
     (300.0, false),
 ];
 
+/// AE's paint shortcuts (`CCompPaintCmd`, `CCompCloneCmd`): keys that mean
+/// something else in other tools while the Brush, Clone Stamp or Eraser is
+/// the tool and the Layer panel or the Composition viewer has focus.
+pub(crate) mod ids {
+    pub const RESET_COLORS: &str = "motion.tool.paint_reset_colors";
+    pub const SWAP_COLORS: &str = "motion.tool.paint_swap_colors";
+    pub const OPACITY: &str = "motion.tool.paint_opacity";
+    pub const FLOW: &str = "motion.tool.paint_flow";
+    pub const STEP: &str = "motion.tool.paint_step";
+    pub const CLONE_PRESET: &str = "motion.tool.clone_preset";
+}
+
+/// `(id, English title)` of the paint shortcuts (AE's names).
+pub(crate) const ACTIONS: &[(&str, &str)] = &[
+    (
+        ids::RESET_COLORS,
+        "Reset Foreground/Background to Black/White",
+    ),
+    (ids::SWAP_COLORS, "Swap Foreground/Background Colors"),
+    (ids::OPACITY, "Set Paint Opacity"),
+    (ids::FLOW, "Set Paint Flow"),
+    (ids::STEP, "Paint Tools - Go by Stroke Duration"),
+    (ids::CLONE_PRESET, "Clone Preset"),
+];
+
+/// One shortcut-editor row per shortcut: `(id, params, AE's name)`.
+pub(crate) fn variants() -> Vec<(&'static str, serde_json::Value, String)> {
+    let mut v = Vec::new();
+    for n in 1..=10 {
+        let percent = n * 10;
+        v.push((
+            ids::OPACITY,
+            serde_json::json!({ "percent": percent }),
+            format!("Set Paint Opacity to {percent}%"),
+        ));
+        v.push((
+            ids::FLOW,
+            serde_json::json!({ "percent": percent }),
+            format!("Set Paint Flow to {percent}%"),
+        ));
+    }
+    v.push((
+        ids::STEP,
+        serde_json::json!({ "frames": -1 }),
+        "Paint Tools - Go Back by Stroke Duration".to_owned(),
+    ));
+    v.push((
+        ids::STEP,
+        serde_json::json!({ "frames": 1 }),
+        "Paint Tools - Go Forward by Stroke Duration".to_owned(),
+    ));
+    for n in 1..=5 {
+        v.push((
+            ids::CLONE_PRESET,
+            serde_json::json!({ "preset": n }),
+            format!("Clone Preset {n}"),
+        ));
+    }
+    v
+}
+
+/// The shortcut scopes of the current tool (the catalog's `paint_tool` and
+/// `clone_tool` for AE's paint contexts), for the panels paint is used in.
+pub(crate) fn tool_scopes(resources: &bae_app::Resources) -> &'static [&'static str] {
+    match tools::shared(resources).current() {
+        Tool::CloneStamp => &["clone_tool", "paint_tool"],
+        Tool::Brush | Tool::Eraser => &["paint_tool"],
+        _ => &[],
+    }
+}
+
+/// Runs a paint shortcut; `false` for other actions.
+pub(crate) fn handle(inv: &bae_ui::Invocation, cx: &PanelContext<'_>) -> bool {
+    let shared = tools::shared(cx.resources);
+    let num = |k: &str| inv.params.get(k).and_then(|v| v.as_f64());
+    match inv.id.as_str() {
+        ids::RESET_COLORS => {
+            let p = &mut shared.lock().options.paint;
+            p.foreground = [0.0; 3];
+            p.background = [1.0; 3];
+        }
+        ids::SWAP_COLORS => {
+            let p = &mut shared.lock().options.paint;
+            std::mem::swap(&mut p.foreground, &mut p.background);
+        }
+        ids::OPACITY => {
+            shared.lock().options.paint.opacity = num("percent").unwrap_or(100.0).clamp(0.0, 100.0);
+        }
+        ids::FLOW => {
+            shared.lock().options.paint.flow = num("percent").unwrap_or(100.0).clamp(0.0, 100.0);
+        }
+        ids::CLONE_PRESET => {
+            let n = num("preset").unwrap_or(1.0).clamp(1.0, 5.0) as usize;
+            shared.lock().options.paint.choose_clone_preset(n - 1);
+        }
+        ids::STEP => {
+            // The Paint panel's stroke duration: Custom's frames, else one.
+            let frames = {
+                let p = &shared.lock().options.paint;
+                if p.duration == "custom" {
+                    i64::from(p.frames.max(1))
+                } else {
+                    1
+                }
+            };
+            let back = num("frames").unwrap_or(1.0) < 0.0;
+            let session = common::session(cx.resources);
+            let Some(info) = common::active_comp(cx.stage, &session) else {
+                return true;
+            };
+            let mut s = session.lock();
+            let now = s.time(&info.path);
+            let step = info.frame_duration().0 * if back { -frames } else { frames };
+            s.stop();
+            s.set_time(&info, now + bae_model::Time(step));
+        }
+        _ => return false,
+    }
+    true
+}
+
 /// A dropdown over `(token, English label)` pairs editing `value`.
 fn choice(ui: &mut Ui, id: &str, value: &mut String, items: &[(&str, &str)], width: f32) {
     let labels: Vec<&str> = items.iter().map(|(_, l)| tr(l)).collect();
@@ -429,4 +550,50 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Paint on layers in the Layer panel with the Brush, Clone Stamp and Eraser.",
         "在图层面板里用画笔、仿制图章和橡皮擦在图层上绘画。",
     ),
+    // The paint shortcuts (AE's `KB/S/PaintPanel` and `CloneToolPresets`).
+    (
+        "Reset Foreground/Background to Black/White",
+        "将前景/背景重置为黑/白",
+    ),
+    ("Swap Foreground/Background Colors", "前景色/背景色互换"),
+    ("Set Paint Opacity", "设置绘画透明度"),
+    ("Set Paint Flow", "设置绘画流量"),
+    (
+        "Paint Tools - Go by Stroke Duration",
+        "绘图工具 - 按照描边持续时间移动",
+    ),
+    (
+        "Paint Tools - Go Back by Stroke Duration",
+        "绘图工具 - 按照描边持续时间后退",
+    ),
+    (
+        "Paint Tools - Go Forward by Stroke Duration",
+        "绘图工具 - 按照描边持续时间前进",
+    ),
+    ("Clone Preset", "克隆预设"),
+    ("Set Paint Opacity to 10%", "将绘画透明度设为 10%"),
+    ("Set Paint Opacity to 20%", "将绘画透明度设为 20%"),
+    ("Set Paint Opacity to 30%", "将绘画透明度设为 30%"),
+    ("Set Paint Opacity to 40%", "将绘画透明度设为 40%"),
+    ("Set Paint Opacity to 50%", "将绘画透明度设为 50%"),
+    ("Set Paint Opacity to 60%", "将绘画透明度设为 60%"),
+    ("Set Paint Opacity to 70%", "将绘画透明度设为 70%"),
+    ("Set Paint Opacity to 80%", "将绘画透明度设为 80%"),
+    ("Set Paint Opacity to 90%", "将绘画透明度设为 90%"),
+    ("Set Paint Opacity to 100%", "将绘画透明度设为 100%"),
+    ("Set Paint Flow to 10%", "将绘画流量设为 10%"),
+    ("Set Paint Flow to 20%", "将绘画流量设为 20%"),
+    ("Set Paint Flow to 30%", "将绘画流量设为 30%"),
+    ("Set Paint Flow to 40%", "将绘画流量设为 40%"),
+    ("Set Paint Flow to 50%", "将绘画流量设为 50%"),
+    ("Set Paint Flow to 60%", "将绘画流量设为 60%"),
+    ("Set Paint Flow to 70%", "将绘画流量设为 70%"),
+    ("Set Paint Flow to 80%", "将绘画流量设为 80%"),
+    ("Set Paint Flow to 90%", "将绘画流量设为 90%"),
+    ("Set Paint Flow to 100%", "将绘画流量设为 100%"),
+    ("Clone Preset 1", "克隆预设 1"),
+    ("Clone Preset 2", "克隆预设 2"),
+    ("Clone Preset 3", "克隆预设 3"),
+    ("Clone Preset 4", "克隆预设 4"),
+    ("Clone Preset 5", "克隆预设 5"),
 ];

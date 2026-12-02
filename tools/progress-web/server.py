@@ -432,8 +432,11 @@ def snapshot():
                 item["last_activity"] = dict(time=latest[1], agent=latest[2], source=latest[3]) if latest else None
                 item["pr_counts"] = {key: sum(states.get(n)==key for n in item["prs"])
                                      for key in ("done","ready","doing")}
-                item["status"] = milestone_status(item["prs"], states, recent)
-                item["updated"] = max([item["updated"]] + [updated[n] for n in item["prs"] if n in updated])
+                # Linked PRs still drive the badge; with none, keep the last
+                # authenticated report (direct pushes to `dev` report done here).
+                if item["prs"]:
+                    item["status"] = milestone_status(item["prs"], states, recent)
+                    item["updated"] = max([item["updated"]] + [updated[n] for n in item["prs"] if n in updated])
         agents = [dict(row) for row in db.execute(
             "select a.* from activity a join (select max(seq) seq from activity group by agent) b using(seq)")]
         feed = [dict(row) for row in db.execute("""

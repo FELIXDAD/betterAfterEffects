@@ -53,6 +53,8 @@ pub(crate) const CHANNEL_SHORTCUTS: &[(&str, &str)] = &[
 ];
 
 pub(crate) const SHOW_CHANNEL: &str = "motion.viewer.show_channel";
+/// Toggle Refine Edge X-ray (Alt/Option+X, the Layer panel's Object Matte view).
+pub(crate) const XRAY: &str = "motion.viewer.xray";
 /// `{"mode": "off" | "adaptive_resolution" | "wireframe" | "draft_3d"}`.
 pub(crate) const FAST_PREVIEWS: &str = "motion.viewer.fast_previews";
 
@@ -233,6 +235,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Enable Draft 3D", "启用草图 3D"),
     ("Show Layer Controls", "显示图层控件"),
     ("Toggle Alpha Boundary", "切换 Alpha 边界"),
+    ("Toggle Refine Edge X-ray", "切换优化边缘 X 射线"),
     ("Toggle Alpha Overlay", "切换 Alpha 叠加"),
 ];
 

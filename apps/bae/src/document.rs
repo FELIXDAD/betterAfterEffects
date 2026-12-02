@@ -49,6 +49,11 @@ pub struct Document {
     variants: Option<Arc<bae_app::Registry<bae_ui::CommandVariant>>>,
     /// Preferences > General > Levels of Undo, applied to every project opened.
     undo_limit: usize,
+    /// What agents connected over MCP may call (`agent_host`), built when first
+    /// needed for this generation of the module commands.
+    agent_commands: Option<(u64, Arc<CommandRegistry>)>,
+    /// The open project's named versions (loaded when an agent first asks).
+    versions: Option<bae_agent::NamedVersions>,
 }
 
 /// What [`Document::run`] did with an invocation.
@@ -100,6 +105,8 @@ impl Document {
             history,
             variants: None,
             undo_limit: bae_model::DEFAULT_UNDO_LIMIT,
+            agent_commands: None,
+            versions: None,
         };
         doc.watch_history();
         doc
@@ -255,6 +262,62 @@ impl Document {
         }
     }
 
+    /// Run `f` on the project as an agent connected over MCP sees it: every
+    /// command the app has, the project's named versions, and the user's side
+    /// (steps an agent writes as the user go on the user's undo stack and into
+    /// History). Returns `f`'s result and the undo labels written.
+    pub fn with_agent_workspace<R>(
+        &mut self,
+        f: impl FnOnce(&mut bae_agent::WorkspaceMut<'_>) -> R,
+    ) -> (R, Vec<String>) {
+        let registry = self.agent_registry();
+        let versions = self
+            .versions
+            .get_or_insert_with(|| bae_agent::named_versions(&self.project));
+        let written = std::cell::RefCell::new(Vec::new());
+        let log = self.history.clone();
+        let label_next = |label: &str| {
+            if let Some(log) = &log {
+                // "claude-code: Create Layer": History shows the command's name
+                // in the UI language.
+                log.label_next(match label.split_once(": ") {
+                    Some((agent, title)) => format!("{agent}: {}", tr(title)),
+                    None => tr(label).to_owned(),
+                });
+            }
+            written.borrow_mut().push(label.to_owned());
+        };
+        let result = f(&mut bae_agent::WorkspaceMut {
+            project: &mut self.project,
+            registry: &registry,
+            history: versions,
+            user: Some(bae_agent::UserSide {
+                author: &self.author,
+                label_next: &label_next,
+            }),
+        });
+        (result, written.into_inner())
+    }
+
+    /// The model, agent, packaging and version commands plus the module commands.
+    fn agent_registry(&mut self) -> Arc<CommandRegistry> {
+        let generation = self.module_commands.as_ref().map_or(0, |r| r.generation());
+        if let Some((built, registry)) = &self.agent_commands
+            && *built == generation
+        {
+            return registry.clone();
+        }
+        let modules = self.module_commands.as_ref().map(|r| r.snapshot());
+        let registry = Arc::new(bae_agent::agent_registry(
+            modules
+                .iter()
+                .flat_map(|s| s.iter())
+                .map(|e| e.item().clone()),
+        ));
+        self.agent_commands = Some((generation, registry.clone()));
+        registry
+    }
+
     // ---- files ----
 
     /// Read a project without replacing the open one (so a broken file is reported
@@ -280,6 +343,7 @@ impl Document {
         self.project.stage.set_undo_limit(self.undo_limit);
         self.assets = opened.assets;
         self.saved = SavePoint::of(&self.project.stage);
+        self.versions = None;
         if let Some(log) = &self.history {
             log.clear();
         }
@@ -408,6 +472,16 @@ impl Document {
         self.saved = SavePoint::of(&self.project.stage);
         self.assets = AssetLocator::for_project(&self.project).with_context(context)?;
         Ok(())
+    }
+
+    /// What the panic hook needs to write a recovery copy of the project
+    /// ([`crate::emergency`]): no export now, only the document handles and
+    /// versions, so it can be taken after every change.
+    pub fn crash_snapshot(&self) -> CrashSnapshot {
+        CrashSnapshot {
+            read: self.project.stage.snapshot_reader(),
+            manifest: self.project.manifest.clone(),
+        }
     }
 
     /// Auto-save: a copy of the project's own files, written next to the
@@ -547,6 +621,29 @@ impl Document {
         if let Some(log) = self.history.clone() {
             self.project.stage.subscribe(move |event| log.record(event));
         }
+    }
+}
+
+/// The project as of a [`Document::crash_snapshot`], to be written on any
+/// thread.
+pub struct CrashSnapshot {
+    read: Box<dyn FnOnce() -> bae_model::Result<Stage> + Send>,
+    manifest: bae_model::ProjectManifest,
+}
+
+impl CrashSnapshot {
+    /// Writes the project to `target` (a `.bae` folder; one already there is
+    /// replaced).
+    pub fn save(self, target: &Path) -> anyhow::Result<()> {
+        let context = || target.display().to_string();
+        let mut project = Project::from_stage((self.read)()?);
+        project.manifest = self.manifest;
+        if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+            fs::create_dir_all(dir).with_context(context)?;
+        }
+        let _ = fs::remove_dir_all(target);
+        project.save_as(target).with_context(context)?;
+        Ok(())
     }
 }
 

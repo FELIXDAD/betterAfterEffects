@@ -423,6 +423,35 @@ fn project_panel_enter_renames_the_selected_item() {
     assert_eq!(h.state().name(&comp), "片头 Intro");
 }
 
+/// The numpad Enter is not Return (AE: Enter / Return): on a selected layer it
+/// opens the Layer panel (Open Layer Source) instead of renaming it.
+#[test]
+fn numpad_enter_opens_the_layer_instead_of_renaming() {
+    let mut h = comp_with_solid();
+    let at = layer_row(&h, "Dark Gray Solid 1");
+    click_at(&mut h, at);
+    assert!(find_text(&h, "Layer Dark Gray Solid 1").is_none());
+    for pressed in [true, false] {
+        send(
+            &mut h,
+            Event::Key {
+                key: Key::Enter,
+                physical_key: Some(bae_ui::keymap::PAD_ENTER),
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            },
+        );
+    }
+    settle(&mut h);
+    assert!(rename_field_value(&h).is_none(), "numpad Enter renamed");
+    assert!(
+        find_text(&h, "Layer Dark Gray Solid 1").is_some(),
+        "{:?}",
+        painted_texts(&h)
+    );
+}
+
 // ---- Retest of #106 / #107 (dev 763eaad): edge cases from a user's side ----
 
 /// Click a layer row, then Enter: the rename field opens with the whole name

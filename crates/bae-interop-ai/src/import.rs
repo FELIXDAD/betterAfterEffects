@@ -237,6 +237,49 @@ pub(crate) fn plan_writes(
     Ok((p.writes, p.report))
 }
 
+/// Layer ▸ Create ▸ Create Shapes from Vector Layer: writes the visible
+/// artwork of `artboard` (every visible layer, topmost first) into the
+/// existing `contents` folder of a shape layer as AE does: a group per path
+/// and group ("Group 1" …), its sub-paths ("Path 1" …), fills and strokes.
+/// Coordinates stay in artboard space (the footage layer's pixels). Text and
+/// clipping are left out with a warning; returns the warnings.
+pub fn write_vector_contents(
+    tx: &mut Transaction<'_>,
+    artboard: &Artboard,
+    contents: &PrimPath,
+) -> Result<Vec<String>, Error> {
+    let options = ImportOptions::default();
+    let mut p = Planner {
+        names: Names {
+            stage: tx.stage(),
+            planned: HashSet::new(),
+        },
+        writes: Vec::new(),
+        options: &options,
+        report: ImportReport::default(),
+    };
+    let mut counters = Counters::default();
+    let mut text = false;
+    for layer in artboard.layers.iter().filter(|l| l.visible) {
+        for item in &layer.items {
+            text |= matches!(item, AiItem::Text(_));
+            p.item(contents, item, [0.0, 0.0], &mut counters)?;
+        }
+    }
+    let Planner {
+        writes, mut report, ..
+    } = p;
+    if text {
+        report
+            .warnings
+            .push("text is not converted (create outlines in Illustrator first)".into());
+    }
+    for w in writes {
+        w.apply(tx)?;
+    }
+    Ok(report.warnings)
+}
+
 fn source_token(s: crate::doc::SourceFormat) -> &'static str {
     use crate::doc::SourceFormat as S;
     match s {

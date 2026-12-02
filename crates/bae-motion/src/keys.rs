@@ -688,29 +688,111 @@ impl Command for PasteKeys {
         "Paste copied keyframes onto an attribute starting at a time (turns the stopwatch on).";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<KeysOutput, CommandError> {
-        ensure_unlocked(tx.stage(), [&p.path])?;
-        tx.stage().require_prim(&p.path)?;
-        check_animatable(tx.stage(), &p.path, &p.attr)?;
-        let mut spec = query::attr_spec(tx.stage(), &p.path, &p.attr)
-            .cloned()
-            .unwrap_or_default();
-        let mut out = KeysOutput::default();
-        let mut added: BTreeMap<Time, Keyframe> = BTreeMap::new();
-        let span = p.keys.iter().map(|c| c.offset).max().unwrap_or(Time::ZERO);
-        for mut c in p.keys {
-            check_value(tx, &p.path, &p.attr, &c.keyframe.value)?;
-            if p.reversed {
-                c.offset = span - c.offset;
-                swap_sides(&mut c.keyframe);
-            }
-            let t = p.time.saturating_add(c.offset);
-            added.insert(t, c.keyframe);
-            out.keys
-                .push(KeyRef::new(p.path.clone(), p.attr.clone(), t));
+        let span = p.reversed.then(|| span_of(&p.keys));
+        let keys = paste_into(tx, &p.path, &p.attr, p.time, p.keys, span, false)?;
+        Ok(KeysOutput { keys })
+    }
+}
+
+fn span_of(keys: &[CopiedKey]) -> Time {
+    keys.iter().map(|c| c.offset).max().unwrap_or(Time::ZERO)
+}
+
+/// Pastes `keys` onto `path.attr` from `time`; `reversed`: Paste Reversed
+/// over that span. `value_only`: a copied value (one key at offset 0) that
+/// becomes the static value when the attribute has no keyframes.
+fn paste_into(
+    tx: &mut Transaction<'_>,
+    path: &PrimPath,
+    attr: &str,
+    time: Time,
+    keys: Vec<CopiedKey>,
+    reversed: Option<Time>,
+    value_only: bool,
+) -> Result<Vec<KeyRef>, CommandError> {
+    ensure_unlocked(tx.stage(), [path])?;
+    tx.stage().require_prim(path)?;
+    check_animatable(tx.stage(), path, attr)?;
+    let mut spec = query::attr_spec(tx.stage(), path, attr)
+        .cloned()
+        .unwrap_or_default();
+    if value_only && spec.keyframes.is_empty() {
+        if let Some(c) = keys.into_iter().next() {
+            check_value(tx, path, attr, &c.keyframe.value)?;
+            spec.value = Some(c.keyframe.value);
+            write_attr(tx, path, attr, spec)?;
         }
-        spec.keyframes.extend(added);
-        refresh_auto(&p.attr, &mut spec);
-        write_attr(tx, &p.path, &p.attr, spec)?;
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    let mut added: BTreeMap<Time, Keyframe> = BTreeMap::new();
+    for mut c in keys {
+        check_value(tx, path, attr, &c.keyframe.value)?;
+        if value_only {
+            c.keyframe = new_key(attr, &spec, c.keyframe.value);
+        }
+        if let Some(span) = reversed {
+            c.offset = span - c.offset;
+            swap_sides(&mut c.keyframe);
+        }
+        let t = time.saturating_add(c.offset);
+        added.insert(t, c.keyframe);
+        out.push(KeyRef::new(path.clone(), attr, t));
+    }
+    spec.keyframes.extend(added);
+    refresh_auto(attr, &mut spec);
+    write_attr(tx, path, attr, spec)?;
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+
+pub struct PasteKeysMany;
+
+/// One property's paste of `key.paste_many`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct PasteKeysItem {
+    pub path: PrimPath,
+    pub attr: String,
+    /// Keyframe time (flicks) that offset 0 lands on.
+    pub time: Time,
+    pub keys: Vec<CopiedKey>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct PasteKeysManyParams {
+    pub items: Vec<PasteKeysItem>,
+    /// Edit > Paste Reversed Keyframes, over the span of all the items.
+    #[serde(default)]
+    pub reversed: bool,
+    /// The clipboard holds values, not keyframes (Copy on properties without
+    /// keyframes): each sets the static value, or adds a keyframe at `time`
+    /// when the property has keyframes (AE).
+    #[serde(default)]
+    pub values: bool,
+}
+
+impl Command for PasteKeysMany {
+    type Params = PasteKeysManyParams;
+    type Output = KeysOutput;
+    const ID: &'static str = "key.paste_many";
+    const TITLE: &'static str = "Paste Keyframes";
+    const DESCRIPTION: &'static str = "Paste copied keyframes (or values) onto several attributes at once, each from its own time; one undo step.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<KeysOutput, CommandError> {
+        let span = p.reversed.then(|| {
+            p.items
+                .iter()
+                .map(|i| span_of(&i.keys))
+                .max()
+                .unwrap_or(Time::ZERO)
+        });
+        let mut out = KeysOutput::default();
+        for i in p.items {
+            out.keys.extend(paste_into(
+                tx, &i.path, &i.attr, i.time, i.keys, span, p.values,
+            )?);
+        }
         Ok(out)
     }
 }

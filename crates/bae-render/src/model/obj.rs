@@ -8,6 +8,33 @@ use std::path::Path;
 
 use super::{Material, Model, Part};
 
+/// The box of the file's vertices (`v` lines), for files up to 64 MB.
+pub(super) fn quick_bounds(path: &Path) -> Option<[[f32; 3]; 2]> {
+    if std::fs::metadata(path).ok()?.len() > 64 << 20 {
+        return None;
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut lo = [f32::MAX; 3];
+    let mut hi = [f32::MIN; 3];
+    for line in text.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("v ") else {
+            continue;
+        };
+        let p: Vec<f32> = rest
+            .split_whitespace()
+            .take(3)
+            .filter_map(|s| s.parse().ok())
+            .collect();
+        if let [x, y, z] = p[..] {
+            for (k, c) in [x, y, z].into_iter().enumerate() {
+                lo[k] = lo[k].min(c);
+                hi[k] = hi[k].max(c);
+            }
+        }
+    }
+    (lo[0] <= hi[0]).then_some([lo, hi])
+}
+
 pub(super) fn load(path: &Path) -> Result<Model, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let dir = path.parent().unwrap_or(Path::new("."));

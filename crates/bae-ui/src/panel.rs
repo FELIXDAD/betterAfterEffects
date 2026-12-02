@@ -77,6 +77,22 @@ pub trait Panel: 'static {
         false
     }
 
+    /// The shortcut scope the panel is in now when it is not its kind: a
+    /// viewer editing text says `"text_editing"`, so AE's text shortcuts
+    /// (Cmd/Ctrl+Shift+C centres the text, not Pre-compose) win, even over
+    /// the keys the text field keeps.
+    fn key_scope(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Scopes layered over the panel's own while a tool is active (the Layer
+    /// panel with a paint tool: AE's paint shortcuts), the first one bound
+    /// wins; the panel's own bindings still apply to the other keys.
+    fn tool_scopes(&self, resources: &Resources) -> &'static [&'static str] {
+        let _ = resources;
+        &[]
+    }
+
     /// The tab's lock toggle was clicked (viewers; see [`TabInfo::locked`]).
     fn set_locked(&mut self, locked: bool) {
         let _ = locked;
@@ -101,7 +117,13 @@ pub trait Panel: 'static {
 pub fn panel_key_pressed(ui: &Ui, key: egui::Key) -> bool {
     !modal_open(ui.ctx())
         && ui.memory(|m| m.focused().is_none())
-        && ui.input(|i| i.key_pressed(key))
+        && ui.input(|i| {
+            i.events.iter().any(|e| {
+                // Enter is the main Enter key (AE's Return), not the numpad's.
+                matches!(e, egui::Event::Key { key: k, pressed: true, .. } if *k == key)
+                    && !(key == egui::Key::Enter && crate::keymap::is_pad_enter(e))
+            })
+        })
 }
 
 fn modal_id() -> egui::Id {

@@ -38,6 +38,8 @@ fn samples_a_layer_with_and_without_its_masks() {
         opacity: 1.0,
         feather: [0.0, 0.0],
         expansion: 0.0,
+        linear_falloff: false,
+        motion: Vec::new(),
     }];
     comp.layers = vec![a];
 

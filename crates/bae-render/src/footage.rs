@@ -152,6 +152,16 @@ mod imp {
             self.rate
         }
 
+        fn prefetch(&self, request: &SourceRequest) {
+            self.library.prefetch(
+                &self.path,
+                &self.open,
+                &self.request,
+                request.time,
+                &self.gpu,
+            );
+        }
+
         fn render(
             &self,
             _ctx: &mut EncodeContext<'_>,

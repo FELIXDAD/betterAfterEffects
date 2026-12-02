@@ -21,6 +21,7 @@ mod modes;
 pub(crate) mod navigation;
 mod panel_menu;
 mod rows;
+pub(crate) use rows::frame_blending_switch;
 mod search;
 mod switches;
 #[cfg(test)]
@@ -127,6 +128,7 @@ struct RowsCache {
     comp: PrimPath,
     reveal: HashMap<PrimPath, Reveal>,
     expanded: HashSet<String>,
+    folded: HashMap<PrimPath, Reveal>,
     search: String,
     rows: Vec<Row>,
 }
@@ -257,6 +259,9 @@ impl MarqueeMode {
 pub struct TimelinePanel {
     eval: EvalCache,
     pub(crate) expanded: HashSet<String>,
+    /// Layers Shift+` twirled closed with their revealed properties kept:
+    /// the reveal they keep (a new P, S … shows the layer again).
+    folded: HashMap<PrimPath, Reveal>,
     waveforms: waveform::Waveforms,
     /// 0 = whole comp, 1 = a few frames.
     zoom: f32,
@@ -529,21 +534,61 @@ impl TimelinePanel {
                 }
             },
             actions::ids::SCROLL_TO_NOW => self.zoom_step(0.0, &info, now),
+            actions::ids::ZOOM_WORK_AREA => {
+                self.fit_span(&info, info.work_area.start, info.work_area.end, 1.0);
+            }
             actions::ids::SCROLL_LAYER_TOP => self.scroll_to_selected = true,
-            actions::ids::TWIRL => self.twirl_selected(stage, session),
-            _ => self.toggle_columns(id),
+            _ => match TWIRLS.iter().find(|(k, ..)| *k == id) {
+                Some(&(_, explode, preserve)) => {
+                    self.twirl_selected(stage, session, explode, preserve)
+                }
+                None => self.toggle_columns(id),
+            },
         }
     }
 
-    /// Ctrl+`: every property group of the selected layers opened, or all of
-    /// them closed when they are all open already (AE: Show / Hide All
-    /// Properties of Selected Layers).
-    fn twirl_selected(&mut self, stage: &Stage, session: &SharedSession) {
-        let layers = session.lock().selected_layers.clone();
+    /// The Twirl commands on the selected layers. Ctrl+` (`explode`): every
+    /// property group opened, or all of them closed when they are all open
+    /// already (AE: Show / Hide All Properties of Selected Layers); plain
+    /// Twirl: just the layers. Both forget revealed properties. Shift+` and
+    /// Ctrl+Shift+` (`preserve`, AE: Twirl and Preserve Visibility / Expand
+    /// Groups) fold and unfold layers with revealed properties keeping them,
+    /// and twirl the others as Twirl / Ctrl+` do.
+    fn twirl_selected(
+        &mut self,
+        stage: &Stage,
+        session: &SharedSession,
+        explode: bool,
+        preserve: bool,
+    ) {
+        let mut layers = session.lock().selected_layers.clone();
+        if preserve {
+            let s = session.lock();
+            let revealed: Vec<PrimPath> = layers
+                .iter()
+                .filter(|l| s.reveal.contains_key(*l))
+                .cloned()
+                .collect();
+            // All folded: unfold them; otherwise fold them all.
+            let unfold = revealed.iter().all(|l| self.is_folded(l, &s));
+            for l in &revealed {
+                if unfold {
+                    self.folded.remove(l);
+                } else if let Some(r) = s.reveal.get(l) {
+                    self.folded.insert(l.clone(), r.clone());
+                }
+            }
+            layers.retain(|l| !revealed.contains(l));
+            if layers.is_empty() {
+                return;
+            }
+        }
         let mut ids: HashSet<String> = HashSet::new();
         for l in &layers {
             ids.insert(l.to_string());
-            search::group_ids(&props::layer_tree(stage, l), &mut ids);
+            if explode {
+                search::group_ids(&props::layer_tree(stage, l), &mut ids);
+            }
         }
         if ids.iter().all(|id| self.expanded.contains(id)) {
             self.expanded.retain(|id| !ids.contains(id));
@@ -553,7 +598,15 @@ impl TimelinePanel {
         let mut s = session.lock();
         for l in &layers {
             s.reveal.remove(l);
+            self.folded.remove(l);
         }
+    }
+
+    /// `layer` is twirled closed keeping its revealed properties (Shift+`).
+    fn is_folded(&self, layer: &PrimPath, s: &Session) -> bool {
+        s.reveal
+            .get(layer)
+            .is_some_and(|r| self.folded.get(layer) == Some(r))
     }
 
     /// Ctrl+Alt+A: every keyframe and property shown in the Timeline.
@@ -683,6 +736,7 @@ impl TimelinePanel {
                 && c.comp == layers.comp
                 && c.reveal == s.reveal
                 && c.expanded == self.expanded
+                && c.folded == self.folded
                 && c.search == self.search
         });
         if !fresh {
@@ -691,6 +745,7 @@ impl TimelinePanel {
                 comp: layers.comp.clone(),
                 reveal: s.reveal.clone(),
                 expanded: self.expanded.clone(),
+                folded: self.folded.clone(),
                 search: self.search.clone(),
                 rows: self.build_rows(stage, layers, s),
             });
@@ -730,6 +785,9 @@ impl TimelinePanel {
                 let mut open = HashSet::new();
                 search::group_ids(&nodes, &mut open);
                 flatten_tree(&nodes, layer_index, 1, &open, stage, &mut out);
+                continue;
+            }
+            if self.is_folded(layer, s) {
                 continue;
             }
             if let Some(r) = s.reveal.get(layer) {
@@ -900,9 +958,16 @@ impl TimelinePanel {
 
     /// Zoom and scroll so `[a, b]` (comp time) fills the time graph with a margin.
     fn fit_time(&mut self, info: &CompInfo, a: Time, b: Time) {
+        self.fit_span(info, a, b, 1.2);
+    }
+
+    /// Zoom and scroll so `[a, b]` times `margin` fills the time graph.
+    fn fit_span(&mut self, info: &CompInfo, a: Time, b: Time, margin: f64) {
         let full = info.duration;
         let min = Time(info.frame_duration().0 * 10).min(full);
-        let want = Time((((b - a).0 as f64) * 1.2) as i64).max(min).min(full);
+        let want = Time((((b - a).0 as f64) * margin) as i64)
+            .max(min)
+            .min(full);
         let f = if full.0 > min.0 {
             ((want.0 - min.0) as f64 / (full.0 - min.0) as f64).cbrt()
         } else {
@@ -923,6 +988,19 @@ impl TimelinePanel {
     #[cfg(test)]
     pub(crate) fn start_rename(&mut self, layer: PrimPath, text: &str) {
         self.rename = Some((layer, text.to_owned()));
+    }
+
+    /// The layer being renamed.
+    #[cfg(test)]
+    pub(crate) fn renaming(&self) -> Option<&PrimPath> {
+        self.rename.as_ref().map(|(l, _)| l)
+    }
+
+    /// The comp time span the time graph shows (start, length).
+    #[cfg(test)]
+    pub(crate) fn shown_span(&self, info: &CompInfo) -> (Time, Time) {
+        let a = self.axis(info, 0.0, 1000.0);
+        (a.start, a.span)
     }
 
     #[cfg(test)]
@@ -959,15 +1037,63 @@ impl OtherTimelines {
             Self::Right => index > active,
         }
     }
+
+    /// The Timeline tabs (open comps) this closes.
+    fn targets(self, session: &crate::session::Session) -> Vec<PrimPath> {
+        let active = session
+            .active_comp
+            .as_ref()
+            .and_then(|c| session.open_comps.iter().position(|p| p == c));
+        session
+            .open_comps
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| active.is_some_and(|at| self.matches(*i, at)))
+            .map(|(_, c)| c.clone())
+            .collect()
+    }
+}
+
+/// Close Timeline Panels to the Left / Right (AE 26's tab menu, also as
+/// commands for a shortcut): the tabs on that side of the active one.
+pub(crate) fn close_timelines(session: &mut crate::session::Session, left: bool) {
+    let side = if left {
+        OtherTimelines::Left
+    } else {
+        OtherTimelines::Right
+    };
+    for target in side.targets(session) {
+        session.close_comp(&target);
+    }
 }
 /// Timeline actions another panel queues for the Timeline
 /// ([`crate::session::Session::timeline_toggles`]).
-pub(crate) const QUEUED: [&str; 8] = [
+/// The Twirl variants the Timeline's queue carries: `(key, explode,
+/// preserve visibility)`. The action without parameters is Ctrl+`.
+const TWIRLS: [(&str, bool, bool); 4] = [
+    (actions::ids::TWIRL, true, false),
+    ("motion.timeline.twirl#plain", false, false),
+    ("motion.timeline.twirl#preserve", false, true),
+    ("motion.timeline.twirl#preserve_explode", true, true),
+];
+
+/// The queue key of a Twirl invocation's parameters.
+pub(crate) fn twirl_key(params: &serde_json::Value) -> &'static str {
+    let flag = |k: &str, default: bool| params.get(k).and_then(|v| v.as_bool()).unwrap_or(default);
+    let (explode, preserve) = (flag("explode", true), flag("preserve_solo", false));
+    TWIRLS
+        .iter()
+        .find(|(_, e, p)| *e == explode && *p == preserve)
+        .map_or(actions::ids::TWIRL, |(k, ..)| k)
+}
+
+pub(crate) const QUEUED: [&str; 9] = [
     actions::ids::TOGGLE_SWITCHES_MODES,
     actions::ids::TOGGLE_PARENT_COLUMN,
     actions::ids::SELECT_VISIBLE_KEYS,
     actions::ids::ZOOM_FRAMES,
     actions::ids::ZOOM_TOGGLE,
+    actions::ids::ZOOM_WORK_AREA,
     actions::ids::SCROLL_TO_NOW,
     actions::ids::SCROLL_LAYER_TOP,
     actions::ids::TWIRL,
@@ -1002,21 +1128,11 @@ impl Panel for TimelinePanel {
     fn related_tabs_menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) -> bool {
         let session = common::session(cx.resources);
         let mut session = session.lock();
-        let active = session
-            .active_comp
-            .as_ref()
-            .and_then(|c| session.open_comps.iter().position(|p| p == c));
         for (action, label) in OTHER_TIMELINES {
             if matches!(action, OtherTimelines::Right) {
                 ui.separator();
             }
-            let targets: Vec<_> = session
-                .open_comps
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| active.is_some_and(|at| action.matches(*i, at)))
-                .map(|(_, c)| c.clone())
-                .collect();
+            let targets = action.targets(&session);
             if ui
                 .add_enabled(!targets.is_empty(), egui::Button::new(tr(label)))
                 .clicked()
@@ -1053,13 +1169,32 @@ impl Panel for TimelinePanel {
                 self.toggle_columns(id);
                 true
             }
+            // Return: rename the selected layer (the topmost of several). The
+            // numpad Enter's Open Layer Source goes on to the shared handler.
+            actions::ids::RENAME_LAYER => {
+                if let Some(info) = common::active_comp(cx.stage, &session) {
+                    let selected = session.lock().selected_layers.clone();
+                    if let Some(layer) = query::comp_layers(cx.stage, &info.path)
+                        .into_iter()
+                        .find(|l| selected.contains(l) && !query::is_locked(cx.stage, l))
+                    {
+                        let name = query::display_name_of(cx.stage, &layer);
+                        self.rename = Some((layer, name));
+                    }
+                }
+                true
+            }
             id @ (actions::ids::SELECT_VISIBLE_KEYS
             | actions::ids::ZOOM_FRAMES
+            | actions::ids::ZOOM_WORK_AREA
             | actions::ids::ZOOM_TOGGLE
             | actions::ids::SCROLL_TO_NOW
-            | actions::ids::SCROLL_LAYER_TOP
-            | actions::ids::TWIRL) => {
+            | actions::ids::SCROLL_LAYER_TOP) => {
                 self.run_queued(id, cx.stage, &session);
+                true
+            }
+            actions::ids::TWIRL => {
+                self.run_queued(twirl_key(&action.params), cx.stage, &session);
                 true
             }
             // Edit ▸ Find (Ctrl+F): the search field.
@@ -1514,7 +1649,30 @@ impl TimelinePanel {
 
         // Project items dragged into the Timeline: the insertion line between
         // layers and, over the time graph, where in time they start (AE).
-        if let Some((item, pointer)) = project_drop
+        // With Alt/Option held over a layer with a source, the item replaces
+        // that layer's source instead (AE).
+        let replace = project_drop
+            .as_ref()
+            .filter(|_| ui.input(|i| i.modifiers.alt))
+            .and_then(|(item, pointer)| {
+                let (rect, layer) = layer_rows.iter().find(|(r, _)| r.contains(*pointer))?;
+                let layers =
+                    bae_motion::replace_source::replaceable(cx.stage, std::slice::from_ref(layer));
+                let items = item.layer_items(cx.stage, &info.path);
+                (!layers.is_empty() && !items.is_empty()).then_some((*rect, layers, items))
+            });
+        if let Some((rect, layers, items)) = replace {
+            crate::drag_feedback::accept(ui.ctx());
+            ui.painter().with_clip_rect(body).rect_stroke(
+                rect,
+                0.0,
+                Stroke::new(2.0, color::ACCENT),
+                egui::StrokeKind::Inside,
+            );
+            if ui.input(|i| i.pointer.primary_released()) {
+                crate::actions::replace_layer_sources(cx, &layers, &items);
+            }
+        } else if let Some((item, pointer)) = project_drop
             && !item.layer_items(cx.stage, &info.path).is_empty()
         {
             crate::drag_feedback::accept(ui.ctx());

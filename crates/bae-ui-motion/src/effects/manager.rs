@@ -139,7 +139,7 @@ impl EffectManager {
                                 continue;
                             }
                             let mut enabled = !self.next.0.contains(&def.match_name);
-                            if ui.checkbox(&mut enabled, "").changed() {
+                            if bae_ui::widgets::checkbox(ui, &mut enabled, "").changed() {
                                 if enabled {
                                     self.next.0.remove(&def.match_name);
                                 } else {

@@ -69,6 +69,24 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     Some(layout)
 }
 
+/// The variation axes of font `name` (Animate Text > Variable Font Axes),
+/// remembered per font; empty for a static font or while the fonts are
+/// still being scanned.
+pub(crate) fn font_axes(name: &str) -> Vec<bae_text::FontAxis> {
+    static KNOWN: std::sync::Mutex<Vec<(String, Vec<bae_text::FontAxis>)>> =
+        std::sync::Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, axes)) = known.iter().find(|(n, _)| n == name) {
+        return axes.clone();
+    }
+    let Some(Ok(mut fonts)) = FONTS.get().map(|f| f.try_lock()) else {
+        return Vec::new();
+    };
+    let axes = fonts.axes(name);
+    known.push((name.to_owned(), axes.clone()));
+    axes
+}
+
 /// AE's size and leading presets (px).
 const SIZES: [f64; 14] = [
     6.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 18.0, 24.0, 30.0, 36.0, 48.0, 60.0, 72.0,
@@ -162,6 +180,9 @@ impl Panel for CharacterPanel {
         let catalog = font_menu::CATALOG.get();
         let active = catalog.and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
         let family = active.map_or(font.as_str(), |(f, _)| f.name.as_str());
+        let english =
+            crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);
+        let family_shown = active.map_or(font.as_str(), |(f, _)| f.shown(english));
         let face_style = active
             .and_then(|(_, face)| face)
             .map(style_name)
@@ -173,7 +194,7 @@ impl Panel for CharacterPanel {
         let top = ui.cursor().min;
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            let resp = combo(ui, family, 122.0, tr("Set the font family"));
+            let resp = combo(ui, family_shown, 122.0, tr("Set the font family"));
             bae_ui::a11y::value_source(&resp, bae_ui::a11y::VERBATIM_VALUE);
             egui::Popup::menu(&resp).id(id.with("family")).show(|ui| {
                 let Some(catalog) = catalog else {
@@ -220,7 +241,8 @@ impl Panel for CharacterPanel {
                                 row - first
                             };
                             let f = &catalog.families[i];
-                            let row = font_menu::row(ui, &f.name, f.name == family, i, height);
+                            let row =
+                                font_menu::row(ui, f.shown(english), f.name == family, i, height);
                             bae_ui::a11y::value_source(&row, bae_ui::a11y::VERBATIM_VALUE);
                             if row.clicked() {
                                 change["font"] = json!(f.default_face());
@@ -448,15 +470,41 @@ impl Panel for CharacterPanel {
         });
         ui.add_space(4.0);
         divider(ui);
-        // Scales, baseline shift, tsume (scales and tsume: not drawn by the text
-        // engine yet, shown like AE greyed).
+        // Scales, baseline shift, tsume (tsume: not drawn by the text engine
+        // yet, greyed).
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            glyph_icon(ui, "\u{2195}T", tr("Vertical Scale"));
-            disabled_value(ui, "100 %");
-            ui.add_space(30.0);
-            glyph_icon(ui, "\u{2194}T", tr("Horizontal Scale"));
-            disabled_value(ui, "100 %");
+            for (key, glyph, label, value) in [
+                (
+                    "vertical_scale",
+                    "\u{2195}T",
+                    tr("Vertical Scale"),
+                    selected.character(|s| s.vertical_scale),
+                ),
+                (
+                    "horizontal_scale",
+                    "\u{2194}T",
+                    tr("Horizontal Scale"),
+                    selected.character(|s| s.horizontal_scale),
+                ),
+            ] {
+                glyph_icon(ui, glyph, label);
+                if let Some(v) = number(
+                    ui,
+                    &mut gesture,
+                    id.with(key),
+                    value,
+                    "%",
+                    1.0..=10000.0,
+                    0,
+                    label,
+                ) {
+                    change[key] = json!(v);
+                }
+                if key == "vertical_scale" {
+                    ui.add_space(30.0);
+                }
+            }
         });
         ui.horizontal(|ui| {
             ui.add_space(4.0);

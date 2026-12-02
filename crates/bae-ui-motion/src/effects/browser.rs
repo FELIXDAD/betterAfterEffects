@@ -306,7 +306,7 @@ impl Panel for EffectsPanel {
         }
         if ui.button(tr("Browse Presets...")).clicked() {
             ui.close();
-            crate::presets::browse(cx);
+            crate::presets::browse(cx, &session);
         }
         ui.separator();
         for (value, label) in [
@@ -367,6 +367,13 @@ impl Panel for EffectsPanel {
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         self.navigate();
+        // Browse Presets…: the presets folder open, on top, unfiltered.
+        let browse = std::mem::take(&mut common::session(cx.resources).lock().browse_presets);
+        if browse {
+            self.search.clear();
+            self.options.show_presets = true;
+            self.open.insert(PRESETS.to_owned());
+        }
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.search)
@@ -449,8 +456,11 @@ impl Panel for EffectsPanel {
         let mut apply: Option<String> = None;
         let mut apply_preset = None;
         let mut list: Rows = Vec::new();
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
+        let mut scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        if browse {
+            scroll = scroll.vertical_scroll_offset(0.0);
+        }
+        scroll
             .show(ui, |ui| {
                 // * Animation Presets first, as in AE.
                 if self.options.show_presets && self.preset_folder(ui, PRESETS, PRESETS, searching) {

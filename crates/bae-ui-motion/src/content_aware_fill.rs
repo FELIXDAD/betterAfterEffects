@@ -2,11 +2,11 @@
 use crate::{
     common,
     gpu_preview::GpuPreview,
-    vision_bake::{self, Job, Mode},
+    vision_bake::{self, Jobs, Mode, Status},
 };
 use bae_anim::EvaluatedEffect;
 use bae_gpu::{GpuContext, ViewportTextureRegistry, WarmUp};
-use bae_model::{PrimPath, Value};
+use bae_model::{PrimPath, Time, Value};
 use bae_motion::query;
 use bae_ui::{Panel, PanelContext, PanelKind, tr};
 use bae_vision::{FillMethod, FillSettings};
@@ -50,19 +50,162 @@ pub(super) fn register(app: &mut bae_app::AppBuilder) {
         ("Moderate", "中等"),
         ("Strong", "强"),
         ("Select a layer to fill.", "选择要填充的图层。"),
+        // AE's (dvaui) confirm button of the unused fills alert.
+        ("Delete Files", "删除文件"),
+        // AE's tooltips for the panel's controls.
+        (
+            FILL_TARGET_TIP,
+            "将根据选择的“填充方法”，填充素材的透明区域。",
+        ),
+        (ALPHA_EXPANSION_TIP, "增大或减小要填充的区域。"),
+        (
+            FILL_METHOD_TIP,
+            "对象: 将对象从素材中移除 \n表面: 替换对象的表面 \n边缘混合: 混合周围边缘的像素。",
+        ),
+        (
+            RANGE_TIP,
+            "指定生成的填充涂层是仅用于工作区还是用于整个合成。",
+        ),
+        (
+            REFERENCE_TIP,
+            "打开用于内容识别填充的可编辑静止图像，以便参考何时创建内容。",
+        ),
+        (GENERATE_TIP, "生成一个用于替换目标的图像序列。"),
+        // AE: the reference frame layer and its undo step (创建参照帧).
+        ("Reference Frame", "引用帧"),
+        ("Delete Unused Fill Footage...", "删除未使用的填充素材..."),
+        ("Delete Unused Fill Footage", "删除未使用的填充素材"),
+        (
+            UNUSED_FILLS,
+            "已将 @0 的未使用内容识别填充素材删除。\n\n是否将这 @1 个未使用的填充文件从项目和硬盘上永久删除以释放硬盘空间？\n\n警告: 无法撤销此操作！",
+        ),
     ]);
 }
+/// AE's question before Delete Unused Fill Footage (@0 the size, @1 the
+/// number of files).
+const UNUSED_FILLS: &str = "Detected @0 of unused Content-Aware Fill footage.\n\nTo reclaim the hard disk space, would you like to permanently delete @1 unused fill files from both the project and the hard drive?\n\nWARNING: This cannot be undone!";
+
+/// Fill footage items no layer uses and the files of each.
+type UnusedFills = Vec<(PrimPath, Vec<std::path::PathBuf>)>;
+
 #[derive(Default)]
 struct FillPanel {
     eval: common::EvalCache,
     method: usize,
     lighting: usize,
     range: usize,
-    job: Option<Job>,
     message: String,
+    /// Delete Unused Fill Footage asks first.
+    confirm: Option<UnusedFills>,
+    /// Their files go once the items have left the project.
+    deleting: Option<UnusedFills>,
 }
-fn choice(ui: &mut egui::Ui, label: &str, value: &mut usize, options: &[&str]) {
-    ui.horizontal(|ui| {
+
+/// The unused fill footage and its files: every frame of a generated
+/// sequence (its own folder).
+fn unused_fills(stage: &bae_model::Stage) -> UnusedFills {
+    bae_motion::fill::unused_fills(stage)
+        .into_iter()
+        .map(|item| {
+            let file = stage
+                .prim(&item)
+                .and_then(|v| bae_model::asset::AssetFile::from_prim(&v))
+                .map(|f| std::path::PathBuf::from(f.original));
+            let files = file
+                .and_then(|f| {
+                    let dir = f.parent()?.to_owned();
+                    let stem = |p: &std::path::Path| {
+                        p.file_stem()?
+                            .to_str()
+                            .map(|s| s.trim_end_matches(|c: char| c.is_ascii_digit()).to_owned())
+                    };
+                    let prefix = stem(&f)?;
+                    let entries = std::fs::read_dir(&dir).ok()?;
+                    Some(
+                        entries
+                            .filter_map(|e| Some(e.ok()?.path()))
+                            .filter(|p| stem(p).as_deref() == Some(prefix.as_str()))
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .unwrap_or_default();
+            (item, files)
+        })
+        .collect()
+}
+
+impl FillPanel {
+    /// AE's Delete Unused Fill Footage question; Delete removes the items
+    /// (one undo step) and then their files.
+    fn confirm_ui(&mut self, ui: &egui::Ui, cx: &mut PanelContext<'_>) {
+        use bae_ui::dialog::{self, Outcome};
+        let Some(unused) = &self.confirm else { return };
+        let files: Vec<_> = unused.iter().flat_map(|(_, f)| f).collect();
+        let bytes: u64 = files
+            .iter()
+            .filter_map(|f| std::fs::metadata(f).ok())
+            .map(|m| m.len())
+            .sum();
+        let message = tr(UNUSED_FILLS)
+            .replace("@0", &crate::project::format_bytes(bytes))
+            .replace("@1", &files.len().to_string());
+        let id = egui::Id::new("bae-ui-motion.delete-unused-fills");
+        let title = tr("Delete Unused Fill Footage");
+        let outcome = dialog::window(ui.ctx(), id, title, |ui| {
+            ui.set_max_width(420.0);
+            ui.label(message);
+            ui.add_space(8.0);
+            match dialog::buttons_labeled(ui, true, tr("Delete Files"), tr("Ignore")) {
+                Outcome::None => dialog::keys(ui.ctx(), true),
+                done => done,
+            }
+        });
+        let outcome = match outcome {
+            Some(outcome) => outcome,
+            None if dialog::closed_by_title_bar(ui.ctx(), id) => Outcome::Cancel,
+            None => Outcome::None,
+        };
+        match outcome {
+            Outcome::None => {}
+            Outcome::Cancel => self.confirm = None,
+            Outcome::Ok => {
+                cx.invoke_with("vision.delete_unused_fills", serde_json::json!({}));
+                self.deleting = self.confirm.take();
+            }
+        }
+    }
+
+    /// Deletes the files of fill footage that has left the project (not when
+    /// the command failed and the items are still there).
+    fn delete_files(&mut self, cx: &PanelContext<'_>) {
+        let Some(unused) = self.deleting.take() else {
+            return;
+        };
+        for (item, files) in unused {
+            if cx.stage.has_prim(&item) {
+                continue;
+            }
+            for file in &files {
+                let _ = std::fs::remove_file(file);
+            }
+            // The sequence's folder, when nothing else is in it.
+            if let Some(dir) = files.first().and_then(|f| f.parent()) {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+    }
+}
+const FILL_TARGET_TIP: &str =
+    "Transparent areas of the footage will be filled based on Fill Method selection.";
+const ALPHA_EXPANSION_TIP: &str = "Increase or decrease the area to be filled.";
+const FILL_METHOD_TIP: &str = "Object: Removes an object from the footage \nSurface: Replaces the surface of an object \nEdge Blend: Blends surrounding edge pixels.";
+const RANGE_TIP: &str =
+    "Specify whether to generate the fill layer for just the work area or the entire composition.";
+const REFERENCE_TIP: &str =
+    "Open an editable still image for Content-Aware Fill to refer to when creating content.";
+const GENERATE_TIP: &str = "Generate an image sequence to replace the fill target.";
+fn choice(ui: &mut egui::Ui, label: &str, tip: Option<&str>, value: &mut usize, options: &[&str]) {
+    let row = ui.horizontal(|ui| {
         ui.label(tr(label));
         egui::ComboBox::from_id_salt(label)
             .selected_text(tr(options[*value]))
@@ -72,6 +215,9 @@ fn choice(ui: &mut egui::Ui, label: &str, value: &mut usize, options: &[&str]) {
                 }
             });
     });
+    if let Some(tip) = tip {
+        row.response.on_hover_text(tr(tip));
+    }
 }
 impl FillPanel {
     fn preview(
@@ -139,13 +285,20 @@ impl FillPanel {
     }
 }
 impl Panel for FillPanel {
-    fn ui(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
-        if let Some(job) = &mut self.job
-            && let Some(result) = job.poll(cx)
+    fn menu(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+        let any = !bae_motion::fill::unused_fills(cx.stage).is_empty();
+        if ui
+            .add_enabled(any, egui::Button::new(tr("Delete Unused Fill Footage...")))
+            .clicked()
         {
-            self.message = result.err().unwrap_or_default();
-            self.job = None;
+            self.confirm = Some(unused_fills(cx.stage));
+            ui.close();
         }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, cx: &mut PanelContext<'_>) {
+        self.delete_files(cx);
+        self.confirm_ui(ui, cx);
         let session = common::session(cx.resources);
         let source = common::active_comp(cx.stage, &session).and_then(|comp| {
             let layer = session.lock().selected_layers.first()?.clone();
@@ -171,24 +324,39 @@ impl Panel for FillPanel {
                 .as_f64()
             })
             .unwrap_or_default();
-        ui.label(tr("Fill Target"));
+        ui.label(tr("Fill Target"))
+            .on_hover_text(tr(FILL_TARGET_TIP));
         if let Some((layer, comp)) = &source {
             self.preview(ui, cx, layer, comp, expansion as u32);
         } else {
             ui.label(tr("Select a layer to fill."));
         }
-        ui.add_enabled_ui(self.job.is_none(), |ui| {
+        // The fill runs on whether this panel is shown or not; its layer is
+        // added when it ends.
+        let jobs = cx.resources.get::<Jobs>().cloned().unwrap_or_default();
+        let status = source.as_ref().and_then(|(layer, _)| jobs.status(layer));
+        if let Some(Status::Failed(e)) = &status {
+            self.message.clone_from(e);
+        }
+        let running = match status {
+            Some(Status::Running { done, frames }) => Some((done, frames)),
+            _ => None,
+        };
+        ui.add_enabled_ui(running.is_none(), |ui| {
             ui.horizontal(|ui| {
-                ui.label(tr("Alpha Expansion"));
-                let response = ui.add_enabled(
-                    source.is_some(),
-                    bae_ui::widgets::HotNumber::new(&mut expansion)
-                        .range(0.0..=64.0)
-                        .decimals(0)
-                        .speed(1.0)
-                        .suffix(" px")
-                        .label(tr("Alpha Expansion")),
-                );
+                ui.label(tr("Alpha Expansion"))
+                    .on_hover_text(tr(ALPHA_EXPANSION_TIP));
+                let response = ui
+                    .add_enabled(
+                        source.is_some(),
+                        bae_ui::widgets::HotNumber::new(&mut expansion)
+                            .range(0.0..=64.0)
+                            .decimals(0)
+                            .speed(1.0)
+                            .suffix(" px")
+                            .label(tr("Alpha Expansion")),
+                    )
+                    .on_hover_text(tr(ALPHA_EXPANSION_TIP));
                 if let Some((layer, comp)) = &source {
                     let time = session.lock().time(&comp.path);
                     let v = Value::Int(expansion.round() as i64);
@@ -212,6 +380,7 @@ impl Panel for FillPanel {
             choice(
                 ui,
                 "Fill Method",
+                Some(FILL_METHOD_TIP),
                 &mut self.method,
                 &["Object", "Surface", "Edge Blend"],
             );
@@ -219,6 +388,7 @@ impl Panel for FillPanel {
                 choice(
                     ui,
                     "Lighting Correction",
+                    None,
                     &mut self.lighting,
                     &["None", "Subtle", "Moderate", "Strong"],
                 )
@@ -229,6 +399,7 @@ impl Panel for FillPanel {
             choice(
                 ui,
                 "Range",
+                Some(RANGE_TIP),
                 &mut self.range,
                 if zh {
                     &["工作区", "整体持续时间"]
@@ -236,14 +407,56 @@ impl Panel for FillPanel {
                     &["Work Area", "Entire Duration"]
                 },
             );
-            ui.add_enabled(false, egui::Button::new(tr("Create Reference Frame")));
+            let settings = FillSettings {
+                method: [
+                    FillMethod::Object,
+                    FillMethod::Surface,
+                    FillMethod::EdgeBlend,
+                ][self.method],
+                expansion: expansion.round() as u32,
+                lighting: [0., 0.33, 0.66, 1.][self.lighting],
+                whole_frame: false,
+            };
+            // The current frame filled, as a still layer above the target
+            // that later fills follow (AE opens it in Photoshop to touch up;
+            // here it is painted on in the Layer panel).
+            if ui
+                .add_enabled(
+                    source.is_some(),
+                    egui::Button::new(tr("Create Reference Frame")),
+                )
+                .on_hover_text(tr(REFERENCE_TIP))
+                .clicked()
+                && let Some((layer, comp)) = source.clone()
+            {
+                let frame = comp.frame_duration();
+                let time = session.lock().time(&comp.path);
+                let start = Time(time.0.div_euclid(frame.0.max(1)) * frame.0);
+                let timing = query::layer_timing(cx.stage, &layer);
+                self.message.clear();
+                let started = if timing.in_point <= start && start < timing.out_point {
+                    vision_bake::start(
+                        cx,
+                        ui.ctx(),
+                        layer.clone(),
+                        Mode::Reference(layer, settings),
+                        [start, start + frame],
+                    )
+                } else {
+                    Err(tr("There are no frames to generate in this range.").to_owned())
+                };
+                if let Err(e) = started {
+                    self.message = e;
+                }
+            }
             if ui
                 .add_enabled(
                     source.is_some(),
                     egui::Button::new(tr("Generate Fill Layer")),
                 )
+                .on_hover_text(tr(GENERATE_TIP))
                 .clicked()
-                && let Some((layer, comp)) = source
+                && let Some((layer, comp)) = source.clone()
             {
                 let timing = query::layer_timing(cx.stage, &layer);
                 let range = if self.range == 0 {
@@ -254,35 +467,25 @@ impl Panel for FillPanel {
                 } else {
                     [timing.in_point, timing.out_point]
                 };
-                let settings = FillSettings {
-                    method: [
-                        FillMethod::Object,
-                        FillMethod::Surface,
-                        FillMethod::EdgeBlend,
-                    ][self.method],
-                    expansion: expansion.round() as u32,
-                    lighting: [0., 0.33, 0.66, 1.][self.lighting],
-                };
                 self.message.clear();
-                match vision_bake::start(
+                if let Err(e) = vision_bake::start(
                     cx,
                     ui.ctx(),
                     layer.clone(),
                     Mode::Fill(layer, settings),
                     range,
                 ) {
-                    Ok(job) => self.job = Some(job),
-                    Err(e) => self.message = e,
+                    self.message = e;
                 }
             }
         });
-        if let Some(job) = &self.job {
+        if let (Some((done, frames)), Some((layer, _))) = (running, &source) {
             ui.add(
-                egui::ProgressBar::new(job.done as f32 / job.frames as f32)
-                    .text(format!("{} / {}", job.done, job.frames)),
+                egui::ProgressBar::new(done as f32 / frames as f32)
+                    .text(format!("{done} / {frames}")),
             );
             if ui.button(tr("Cancel")).clicked() {
-                self.job = None;
+                jobs.cancel(layer);
             }
         }
         if !self.message.is_empty() {

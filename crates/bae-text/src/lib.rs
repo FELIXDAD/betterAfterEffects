@@ -23,6 +23,7 @@
 //! dependency; fonts come from the OS through fontique.
 
 pub mod animator;
+pub mod blur;
 pub mod fonts;
 pub mod layout;
 pub mod outline;
@@ -30,7 +31,9 @@ pub mod path;
 #[cfg(feature = "render")]
 pub mod render;
 
-pub use fonts::{DEFAULT_LOCALE, FontFace, FontMatch, FontSystem, SharedFonts, system_fonts};
+pub use fonts::{
+    DEFAULT_LOCALE, FontAxis, FontFace, FontMatch, FontSystem, SharedFonts, system_fonts,
+};
 pub use layout::{
     CharKind, GlyphRun, Justification, PositionedGlyph, TextChar, TextLayout, TextLine, TextPaint,
     TextStroke, layout_text,

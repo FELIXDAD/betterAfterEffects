@@ -369,3 +369,332 @@ fn tempdir() -> PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
+
+/// Imports `tests/aep/<name>.aep.gz` as a `.aep` file.
+fn import_aep(r: &mut Run, name: &str) -> ImportReport {
+    use std::io::Read as _;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/aep/{name}.aep.gz"));
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    // Its own folder: tests importing the same fixture run in parallel.
+    let dir = tempdir();
+    let file = dir.join(format!("{name}.aep"));
+    std::fs::write(&file, bytes).unwrap();
+    let report = r.import(&file);
+    std::fs::remove_dir_all(&dir).ok();
+    report
+}
+
+#[test]
+fn aep_effects_import_as_bae_effects() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t4");
+    let layers = "/t4_aep/Effects/layers";
+    // Gaussian Blur: its keyed Blurriness, its popup as BAE's integer.
+    let blur = format!("{layers}/blurred/effects/Gaussian_Blur");
+    assert_eq!(r.keys(&blur, "param:0001").len(), 2, "{report:#?}");
+    assert_eq!(r.value(&blur, "param:0002"), Some(Value::Int(2)));
+    // Set Matte's layer follows the layer into the import folder.
+    assert_eq!(
+        r.value(&format!("{layers}/matted/effects/Set_Matte"), "param:0001"),
+        Some(Value::PrimRef(
+            PrimPath::new(&format!("{layers}/matte")).unwrap()
+        ))
+    );
+    // A disabled effect stays off; effects BAE lacks are placeholders.
+    assert_eq!(
+        r.value(&format!("{layers}/blurred/effects/Glow"), "enabled"),
+        Some(Value::Bool(false))
+    );
+    assert!(
+        report
+            .of(EntryKind::Effect)
+            .any(|e| e.what == "ADBE CurvesCustom"),
+        "{report:#?}"
+    );
+}
+
+#[test]
+fn aep_masks_import_as_bae_masks() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t5");
+    let masks = "/t5_aep/Masks/layers/masked/masks";
+    assert_eq!(
+        r.keys(&format!("{masks}/keyed"), "path").len(),
+        3,
+        "{report:#?}"
+    );
+    assert_eq!(r.keys(&format!("{masks}/keyed"), "feather").len(), 2);
+    let curved = format!("{masks}/curved");
+    assert_eq!(r.value(&curved, "inverted"), Some(Value::Bool(true)));
+    assert_eq!(r.value(&curved, "expansion"), Some(Value::Float(-5.0)));
+    assert_eq!(
+        r.value(&format!("{masks}/m_SUBTRACT"), "mode"),
+        Some(Value::Enum("subtract".into()))
+    );
+}
+
+#[test]
+fn aep_text_animators_import_as_bae_animators() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t7");
+    let fly = "/t7_aep/Animators/layers/animated/animators/Fly_in";
+    assert_eq!(
+        r.value(fly, "name"),
+        Some(Value::String("Fly in".into())),
+        "{report:#?}"
+    );
+    assert_eq!(
+        r.value(fly, "animator:position"),
+        Some(Value::Vec3([0.0, -50.0, 0.0]))
+    );
+    assert_eq!(
+        r.value(&format!("{fly}/selectors/Range_Selector_1"), "match_name"),
+        Some(Value::String("ADBE Text Selector".into()))
+    );
+}
+
+#[test]
+fn aep_shape_layers_import_with_their_contents() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t8");
+    let boxed = "/t8_aep/Shapes/layers/shapes/contents/Box";
+    assert_eq!(
+        r.value(&format!("{boxed}/contents/Rectangle_Path_1"), "match_name"),
+        Some(Value::String("ADBE Vector Shape - Rect".into())),
+        "{report:#?}"
+    );
+    let path = "/t8_aep/Shapes/layers/shapes/contents/Group_1/contents/Path_1";
+    assert_eq!(r.keys(path, "path").len(), 2, "{report:#?}");
+}
+
+#[test]
+fn aep_markers_and_time_remapping_import() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t9");
+    let layer = "/t9_aep/Main/layers/remapped";
+    assert_eq!(r.keys(layer, "time_remap").len(), 4, "{report:#?}");
+    assert_eq!(
+        r.value(&format!("{layer}/markers/marker_1"), "comment"),
+        Some(Value::String("Hit".into()))
+    );
+    assert_eq!(
+        r.value("/t9_aep/Main/markers/marker_1", "comment"),
+        Some(Value::String("Intro".into()))
+    );
+}
+
+#[test]
+fn aep_gradient_colors_import_as_bae_colors() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t10");
+    // The linear fill (build_t10.jsx): red, green at 0.4, blue.
+    let fill = "/t10_aep/Gradients/layers/gradients/contents/Group_3/contents/Gradient_Fill_1";
+    assert_eq!(
+        r.value(fill, "color_stops"),
+        Some(Value::Int(3)),
+        "{report:#?}"
+    );
+    let Some(Value::FloatList(colors)) = r.value(fill, "colors") else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(colors.len(), 18);
+    assert!(
+        (colors[4] - 0.4).abs() < 1e-6 && colors[6] == 1.0,
+        "{colors:?}"
+    );
+}
+
+#[test]
+fn aep_curves_and_levels_import_as_bae_parameters() {
+    // The test's registry lacks both effects: they come in as placeholders
+    // that keep their parameters.
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t11");
+    let layers = "/t11_aep/Curves/layers";
+    let Some(Value::FloatList(points)) = r.value(
+        &format!("{layers}/Grayscale_4/effects/Curves"),
+        "param:0001",
+    ) else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(points.len(), 12);
+    let Some(Value::Float(black)) =
+        r.value(&format!("{layers}/levels/effects/Levels"), "param:0003")
+    else {
+        panic!("{report:#?}");
+    };
+    assert!((black - 0.09).abs() < 1e-6);
+}
+
+#[test]
+fn aep_text_paths_import_as_mask_references() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t12");
+    let layer = "/t12_aep/Path_text/layers/on_arc";
+    assert_eq!(
+        r.value(layer, "text:path"),
+        Some(Value::PrimRef(
+            PrimPath::new(&format!("{layer}/masks/Arc")).unwrap()
+        )),
+        "{report:#?}"
+    );
+    assert_eq!(r.value(layer, "text:reverse_path"), Some(Value::Bool(true)));
+}
+
+#[test]
+fn aep_essential_graphics_import_and_render_per_layer() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t13");
+    let template = PrimPath::new("/t13_aep/Template").unwrap();
+    let listed = bae_model::essential::properties(&r.stage, &template);
+    let attrs: Vec<&str> = listed.iter().map(|p| p.attr.as_str()).collect();
+    assert_eq!(
+        attrs,
+        [
+            "transform:position",
+            "param:0002",
+            "transform:opacity",
+            "text:source"
+        ],
+        "{report:#?}"
+    );
+    // instance A: opacity 40 %; instance B: 50 + 10 * time.
+    let main = PrimPath::new("/t13_aep/Main").unwrap();
+    let e = bae_anim::evaluate_comp(&r.stage, &main, Time::ZERO).unwrap();
+    let opacity = |name: &str| {
+        let l = e.layers.iter().find(|l| l.path.name() == name).unwrap();
+        let bae_anim::LayerSource::Comp { nested, .. } = &l.source else {
+            panic!()
+        };
+        let nested = nested.as_ref().unwrap();
+        nested
+            .layers
+            .iter()
+            .find(|l| l.path.name() == "bg")
+            .unwrap()
+            .opacity
+    };
+    assert!((opacity("instance_A") - 0.4).abs() < 1e-6);
+    assert!((opacity("instance_B") - 0.5).abs() < 1e-6);
+}
+
+/// .aep → BAE → AE script: the list in AE's words, the layers' values in
+/// AE's units (BAE_ESSENTIAL_JSX=<file> also writes the script, to run in AE).
+#[test]
+fn essential_graphics_export_back_to_ae() {
+    let mut r = Run::new();
+    import_aep(&mut r, "t13");
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    if let Ok(out) = std::env::var("BAE_ESSENTIAL_JSX") {
+        std::fs::write(out, bae_interop_ae::jsx::to_jsx(&doc)).unwrap();
+    }
+    fn find<'a>(trees: &'a [bae_model::PrimTree], name: &str) -> Option<&'a bae_model::PrimTree> {
+        trees.iter().find_map(|t| {
+            if t.name == name {
+                Some(t)
+            } else {
+                find(&t.children, name)
+            }
+        })
+    }
+    let template = find(&doc.prims, "Template").unwrap();
+    let list = template
+        .children
+        .iter()
+        .find(|c| c.name == "essential")
+        .unwrap();
+    let attrs: Vec<&str> = list
+        .children
+        .iter()
+        .map(|e| {
+            e.spec.attrs["target_attr"]
+                .value
+                .as_ref()
+                .unwrap()
+                .as_str()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(
+        attrs,
+        [
+            "ae:ADBE_Transform_Group:ADBE_Position",
+            "param:0002",
+            "ae:ADBE_Transform_Group:ADBE_Opacity",
+            "ae:ADBE_Text_Properties:ADBE_Text_Document"
+        ]
+    );
+    let a = find(&doc.prims, "instance_A").unwrap();
+    let opacity = &a.spec.attrs["essential:Property_3"];
+    assert_eq!(opacity.value, Some(Value::Float(40.0)));
+    assert_eq!(a.spec.attrs["essential:Property_2"].keyframes.len(), 2);
+}
+
+#[test]
+fn aep_files_import_directly() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t1");
+    // AE names the folder of an imported project after the file ("t1.aep").
+    assert_eq!(report.folder.as_str(), "/t1_aep");
+    assert_eq!(
+        r.value("/t1_aep", "name"),
+        Some(Value::String("t1.aep".into()))
+    );
+    assert_eq!(report.comps.len(), 3, "{report:#?}");
+    assert!(report.counts.keyframes >= 10, "{report:#?}");
+    // Everything in T1 is read from the file.
+    assert_eq!(report.of(EntryKind::Export).count(), 0, "{report:#?}");
+    // The title's text came in as BAE's Source Text.
+    let Some(Value::TextDocument(title)) =
+        r.value("/t1_aep/Top_Folder/Main_Comp/layers/Title", "text:source")
+    else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(title.text, "Hello BAE");
+}
+
+/// Files from AE export scripts before 0.2.1 have AE's fractions for text
+/// scales (T6 was exported by 0.2.0); the .aep reader gives percent too
+/// (BAE_TEXT_JSX=<file> writes the .aep's script back to AE, to run in AE).
+#[test]
+fn text_scales_import_in_percent() {
+    use std::io::Read as _;
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t6.bae-interchange.json.gz");
+    let mut json = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
+        .read_to_end(&mut json)
+        .unwrap();
+    let dir = tempdir();
+    let file = dir.join("t6.bae-interchange.json");
+    std::fs::write(&file, json).unwrap();
+    let mut from_script = Run::new();
+    let script_top = from_script.import(&file).folder;
+    std::fs::remove_dir_all(&dir).ok();
+    let mut from_aep = Run::new();
+    let aep_top = import_aep(&mut from_aep, "t6").folder;
+    if let Ok(out) = std::env::var("BAE_TEXT_JSX") {
+        let doc = bae_interop_ae::export::export(&from_aep.stage, &Default::default());
+        std::fs::write(out, bae_interop_ae::jsx::to_jsx(&doc)).unwrap();
+    }
+    let scales = |r: &Run, layer: &str| {
+        let Some(Value::TextDocument(d)) = r.value(layer, "text:source") else {
+            panic!("{layer}")
+        };
+        (d.style.horizontal_scale, d.style.vertical_scale)
+    };
+    // build_t6.jsx: 1.5 and 0.75 on "scale", AE's defaults elsewhere.
+    for (r, top) in [(&from_script, script_top), (&from_aep, aep_top)] {
+        assert_eq!(
+            scales(r, &format!("{top}/Text/layers/scale")),
+            (150.0, 75.0)
+        );
+        assert_eq!(
+            scales(r, &format!("{top}/Text/layers/base")),
+            (100.0, 100.0)
+        );
+    }
+}

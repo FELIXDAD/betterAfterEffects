@@ -136,14 +136,14 @@ impl ProjectSettings {
                     greyed(ui, "Use:", gpu);
                 }
                 1 => {
-                    if ui.radio(!self.frames, tr("Timecode")).clicked() {
+                    if bae_ui::widgets::radio(ui, !self.frames, tr("Timecode")).clicked() {
                         self.frames = false;
                     }
                     ui.indent(id.with("tc"), |ui| {
                         greyed(ui, "Footage Start Time:", "Use Media Source");
                         greyed(ui, "Default Base:", "30");
                     });
-                    if ui.radio(self.frames, tr("Frames")).clicked() {
+                    if bae_ui::widgets::radio(ui, self.frames, tr("Frames")).clicked() {
                         self.frames = true;
                     }
                     ui.indent(id.with("frames"), |ui| {

@@ -609,57 +609,138 @@ pub fn paint_cross(p: &egui::Painter, rect: Rect, color: Color32) {
 
 /// AE-style checkbox: outlined when off, filled with a dark check when on.
 pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> Response {
-    let font = theme::body();
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font, color::TEXT);
-    let box_side = 11.0;
-    let gap = if label.is_empty() { 0.0 } else { 7.0 };
-    let size = vec2(
-        box_side + gap + galley.size().x,
-        ui.spacing().interact_size.y,
-    );
-    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
+    checkbox_spaced(ui, checked, label, Toggle::GAP)
+}
+
+/// [`checkbox`] with its label `gap` pt after the box (AE's Effect Controls
+/// puts a checkbox parameter's name 4 pt after it).
+pub fn checkbox_spaced(ui: &mut Ui, checked: &mut bool, label: &str, gap: f32) -> Response {
+    let (layout, mut resp) = Toggle::allocate(ui, label, gap);
     if resp.clicked() {
         *checked = !*checked;
         resp.mark_changed();
     }
     let resp = resp.labeled_toggle(egui::WidgetType::Checkbox, label, *checked);
-    if ui.is_rect_visible(rect) {
-        let p = ui.painter();
-        let b = Rect::from_min_size(
-            pos2(rect.left(), rect.center().y - box_side / 2.0),
-            Vec2::splat(box_side),
-        );
-        let fg = if resp.hovered() {
-            color::TEXT_STRONG
+    let on = *checked;
+    layout.paint(ui, &resp, |p, b, ink| {
+        if on {
+            p.rect_filled(b, Toggle::RADIUS, ink);
+            icons::paint(
+                p,
+                Rect::from_center_size(b.center(), Vec2::splat(14.0)),
+                Icon::Checkmark,
+                color::FIELD,
+            );
         } else {
-            color::TEXT
-        };
-        if *checked {
-            p.rect_filled(b, 2.0, fg);
-            let pts = vec![
-                b.lerp_inside(vec2(0.22, 0.52)),
-                b.lerp_inside(vec2(0.42, 0.72)),
-                b.lerp_inside(vec2(0.78, 0.3)),
-            ];
-            icons::path(p, pts, false, Stroke::new(1.6, color::PANEL));
-        } else {
-            p.rect_stroke(
-                b.shrink(0.75),
-                2.0,
-                Stroke::new(1.5, fg),
-                egui::StrokeKind::Middle,
+            p.rect(
+                b,
+                Toggle::RADIUS,
+                color::FIELD,
+                Stroke::new(2.0, ink),
+                egui::StrokeKind::Inside,
             );
         }
-        p.galley_with_override_text_color(
-            pos2(b.right() + gap, rect.center().y - galley.size().y / 2.0),
-            galley,
-            fg,
-        );
+    });
+    resp
+}
+
+/// Radio button with a label, laid out like [`checkbox`]: a 12 pt circle with
+/// a 2 pt ring, a thick ring around a dark center while selected (Spectrum).
+pub fn radio(ui: &mut Ui, selected: bool, label: &str) -> Response {
+    let (layout, resp) = Toggle::allocate(ui, label, Toggle::GAP);
+    let resp = resp.labeled_toggle(egui::WidgetType::RadioButton, label, selected);
+    layout.paint(ui, &resp, |p, b, ink| {
+        // Two discs rather than a stroked circle: egui strokes a circle
+        // outside its radius, which would grow the control past 12 pt.
+        let ring = if selected { 3.5 } else { 2.0 };
+        let radius = b.width() / 2.0;
+        p.circle_filled(b.center(), radius, ink);
+        p.circle_filled(b.center(), radius - ring, color::FIELD);
+    });
+    resp
+}
+
+/// [`radio`] that sets `current` to `value` when clicked.
+pub fn radio_value<T: PartialEq>(ui: &mut Ui, current: &mut T, value: T, label: &str) -> Response {
+    let mut resp = radio(ui, *current == value, label);
+    if resp.clicked() && *current != value {
+        *current = value;
+        resp.mark_changed();
     }
     resp
 }
+
+/// The box and label of a checkbox or radio button (AE 26: a 12 pt control,
+/// the label's ink 10 pt after it).
+struct Toggle {
+    rect: Rect,
+    galley: std::sync::Arc<egui::Galley>,
+    gap: f32,
+}
+
+impl Toggle {
+    const BOX: f32 = 12.0;
+    const GAP: f32 = 10.0;
+    const RADIUS: f32 = 1.0;
+
+    fn allocate(ui: &mut Ui, label: &str, gap: f32) -> (Self, Response) {
+        let galley = ui
+            .painter()
+            .layout_no_wrap(label.to_owned(), theme::body(), color::TEXT);
+        let gap = if label.is_empty() { 0.0 } else { gap };
+        let size = vec2(
+            Self::BOX + gap + galley.size().x,
+            ui.spacing().interact_size.y.max(Self::BOX),
+        );
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+        (Self { rect, galley, gap }, resp)
+    }
+
+    /// Paints the control with `paint(painter, box, ink)` and the label.
+    fn paint(self, ui: &Ui, resp: &Response, paint: impl FnOnce(&egui::Painter, Rect, Color32)) {
+        if !ui.is_rect_visible(self.rect) {
+            return;
+        }
+        let enabled = ui.is_enabled();
+        // AE keeps the dark well of a disabled control and dims only its ring
+        // and label, so draw those colors as they are instead of faded.
+        let mut p = ui.painter().clone();
+        if !enabled {
+            p.set_opacity(1.0);
+        }
+        let b = Rect::from_min_size(
+            pos2(
+                self.rect.left(),
+                (self.rect.center().y - Self::BOX / 2.0).round(),
+            ),
+            Vec2::splat(Self::BOX),
+        );
+        let ink = if !enabled {
+            TOGGLE_DISABLED
+        } else if resp.hovered() {
+            TOGGLE_HOVER
+        } else {
+            color::TEXT
+        };
+        paint(&p, b, ink);
+        p.galley_with_override_text_color(
+            pos2(
+                b.right() + self.gap,
+                self.rect.center().y - self.galley.size().y / 2.0,
+            ),
+            self.galley,
+            if enabled {
+                color::TEXT
+            } else {
+                TOGGLE_DISABLED
+            },
+        );
+    }
+}
+
+/// AE 26's checkbox ring and label while disabled, and its ring while hovered.
+const TOGGLE_DISABLED: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
+const TOGGLE_HOVER: Color32 = Color32::from_rgb(0xd0, 0xd0, 0xd0);
 
 /// On/off switch with a label (AE 26's Preferences > Appearance >
 /// Accessibility Color Contrast): a gray track with the knob on the left when
@@ -736,6 +817,21 @@ pub fn dropdown(
     width: f32,
 ) -> Response {
     dropdown_with_source(ui, id_salt, selected, items, width, |_| None)
+}
+
+/// The width of a [`dropdown`] that just fits its longest item and the
+/// arrow.
+pub fn dropdown_fit_width(ui: &Ui, items: &[&str]) -> f32 {
+    let text = items
+        .iter()
+        .map(|item| {
+            ui.painter()
+                .layout_no_wrap((*item).to_owned(), theme::body(), color::TEXT)
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max);
+    (7.0 + text + 6.0 + 20.0).ceil()
 }
 
 /// A dropdown whose selected value and popup rows can carry their data source.

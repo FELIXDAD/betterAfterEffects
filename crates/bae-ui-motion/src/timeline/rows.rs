@@ -196,8 +196,10 @@ impl TimelinePanel {
                     pos2(l + cols.right(Column::Av) + 7.0, cy),
                     vec2(12.0, 12.0),
                 );
-                let open = self.expanded.contains(layer.as_str())
-                    || session.lock().reveal.contains_key(layer);
+                let folded = self.is_folded(layer, &session.lock());
+                let open = !folded
+                    && (self.expanded.contains(layer.as_str())
+                        || session.lock().reveal.contains_key(layer));
                 icons::paint(
                     ui.painter(),
                     tw,
@@ -219,9 +221,15 @@ impl TimelinePanel {
                         open,
                     )
                     .clicked()
-                    && session.lock().reveal.remove(layer).is_none()
                 {
-                    self.toggle(layer.as_str());
+                    // A folded layer opens showing all its properties.
+                    if folded {
+                        session.lock().reveal.remove(layer);
+                        self.folded.remove(layer);
+                        self.expanded.insert(layer.to_string());
+                    } else if session.lock().reveal.remove(layer).is_none() {
+                        self.toggle(layer.as_str());
+                    }
                 }
                 // AE 26: the layer's type before its name (T, a star, the
                 // solid's color …).
@@ -335,10 +343,14 @@ impl TimelinePanel {
                     }
                 }
                 if cols.visible(Column::Switches) {
-                    // Switches.
+                    // Switches (AE: their boxes sit 2 pt further right than the
+                    // A/V ones, centered under the header icons).
                     let sw = |i: usize| {
                         Rect::from_min_size(
-                            pos2(l + cols.x(Column::Switches) + SW * i as f32, rect.top()),
+                            pos2(
+                                l + cols.x(Column::Switches) + 2.0 + SW * i as f32,
+                                rect.top(),
+                            ),
                             vec2(SW, ROW_H),
                         )
                     };
@@ -372,9 +384,26 @@ impl TimelinePanel {
                         (6, "adjustment_layer", Icon::Adjustment),
                         (7, "three_d", three_d),
                     ] {
-                        if switches::has_switch(stage, layer, attr) {
-                            cell(sw(i), attr, icon, bool_attr(stage, layer, attr).into());
+                        if !switches::has_switch(stage, layer, attr) {
+                            continue;
                         }
+                        if switches::fixed_switch(kind.as_deref(), attr) {
+                            let r = sw(i);
+                            ui.interact(r, rid(attr), Sense::hover()).labeled(
+                                egui::WidgetType::Label,
+                                &bae_ui::a11y::context(&[&layer_ctx, tr(switch_name(icon))]),
+                            );
+                            let cell = switches::cell(r);
+                            switches::paint_cell(ui.painter(), cell, false);
+                            icons::paint(
+                                ui.painter(),
+                                Rect::from_center_size(cell.center(), vec2(15.0, 15.0)),
+                                icon,
+                                switches::FIXED_INK,
+                            );
+                            continue;
+                        }
+                        cell(sw(i), attr, icon, bool_attr(stage, layer, attr).into());
                     }
                     // Cameras and lights are always 3D: a fixed axis icon, no switch.
                     if switches::is_camera_or_light(kind.as_deref()) {
@@ -383,15 +412,16 @@ impl TimelinePanel {
                             egui::WidgetType::Label,
                             &bae_ui::a11y::context(&[&layer_ctx, tr("3D Layer")]),
                         );
-                        widgets::paint_switch(
+                        let cell = switches::cell(r);
+                        switches::paint_cell(ui.painter(), cell, true);
+                        icons::paint(
                             ui.painter(),
-                            r.shrink2(vec2(1.0, 2.0)),
-                            true,
+                            Rect::from_center_size(cell.center(), vec2(12.0, 12.0)),
                             Icon::AxisLocal,
-                            false,
+                            color::ICON,
                         );
                     }
-                    if let Some(mode) = footage_frame_blending(stage, layer) {
+                    if let Some(mode) = frame_blending_switch(stage, layer) {
                         cell(
                             sw(4),
                             "frame_blending",
@@ -930,8 +960,22 @@ impl TimelinePanel {
         );
         let selected_prop = session.lock().selected_props.contains(&id_pair);
         let nresp = ui
-            .interact(name_rect, id.with("name"), Sense::click())
+            .interact(name_rect, id.with("name"), Sense::click_and_drag())
             .labeled_toggle(egui::WidgetType::SelectableLabel, &prop_name, selected_prop);
+        // Dragged to the Essential Graphics panel, it is published there.
+        if !attr.starts_with(bae_model::essential::OVERRIDE_PREFIX)
+            && bae_motion::essential::can_publish(stage, path, attr)
+        {
+            crate::drag_feedback::source(
+                &nresp,
+                || crate::drag_feedback::Ghost::of(&nresp, 1),
+                || crate::essential_graphics::PropDrag {
+                    path: path.clone(),
+                    attr: attr.to_owned(),
+                    label: prop_name.clone(),
+                },
+            );
+        }
         if nresp.clicked() && query::locked_layer_of(stage, path).is_none() {
             let mods = ui.input(|i| i.modifiers);
             let keys: Vec<KeyRef> = spec
@@ -1339,8 +1383,7 @@ impl TimelinePanel {
         }
         // Keypad Enter ends editing (Return adds a line).
         let keypad = ui.memory(|m| m.has_focus(field_id))
-            && bae_ui::keypad_enter()
-            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+            && ui.input_mut(|i| bae_ui::keymap::consume_pad_enter(i, egui::Modifiers::NONE));
         let shown = crate::expr_menu::assist::show(
             ui,
             cx.resources,
@@ -1418,7 +1461,7 @@ fn insert_expression(
 /// these words read differently elsewhere in AE's Chinese UI (a text selector's
 /// Intersect is 相交, a mask's 交集; its Add is 相加, the shape tools' 添加).
 fn option_label(token: &str) -> &'static str {
-    const NAMES: [(&str, &str, &str); 20] = [
+    const NAMES: [(&str, &str, &str); 22] = [
         ("percentage", "Percentage", "百分比"),
         ("index", "Index", "索引"),
         ("characters", "Characters", "字符"),
@@ -1442,6 +1485,13 @@ fn option_label(token: &str) -> &'static str {
         ("round", "Round", "圆形"),
         ("smooth", "Smooth", "平滑"),
         ("none", "None", "无"),
+        // Character Range ($$$/AE/BEE/LStr/0728).
+        (
+            "preserve_case_digits",
+            "Preserve Case & Digits",
+            "保留大小写及数位",
+        ),
+        ("full_unicode", "Full Unicode", "完整的 Unicode"),
         (
             "inverse_square_clamped",
             "Inverse Square Clamped",
@@ -1455,26 +1505,27 @@ fn option_label(token: &str) -> &'static str {
         .map_or("", |(_, en, z)| if zh { z } else { en })
 }
 
-/// The media importer writes a frame rate only for moving footage. Still and audio layers
-/// have no temporal video samples to mix.
-fn footage_frame_blending(stage: &Stage, layer: &PrimPath) -> Option<FrameBlending> {
+/// The Frame Blending switch of a layer that has one (AE): pre-comps and
+/// moving footage. The media importer writes a frame rate only for moving
+/// footage; still and audio layers have no frames to mix.
+pub(crate) fn frame_blending_switch(stage: &Stage, layer: &PrimPath) -> Option<FrameBlending> {
     let view = stage.prim(layer)?;
-    if view.value("kind")?.as_str()? != "footage" {
-        return None;
-    }
-    let asset = stage.prim(view.value("source")?.as_prim_ref()?)?;
-    let kind = asset.value("kind")?.as_str()?;
-    if kind == "sequence" || (kind == "footage" && asset.value("frame_rate").is_some()) {
-        Some(
-            match view.value("frame_blending").and_then(|v| v.as_str()) {
-                Some("frame_mix") => FrameBlending::FrameMix,
-                Some("pixel_motion") => FrameBlending::PixelMotion,
-                _ => FrameBlending::Off,
-            },
-        )
-    } else {
-        None
-    }
+    let has_frames = match view.value("kind")?.as_str()? {
+        "pre_comp" => true,
+        "footage" => {
+            let asset = stage.prim(view.value("source")?.as_prim_ref()?)?;
+            let kind = asset.value("kind")?.as_str()?;
+            kind == "sequence" || (kind == "footage" && asset.value("frame_rate").is_some())
+        }
+        _ => false,
+    };
+    has_frames.then(
+        || match view.value("frame_blending").and_then(|v| v.as_str()) {
+            Some("frame_mix") => FrameBlending::FrameMix,
+            Some("pixel_motion") => FrameBlending::PixelMotion,
+            _ => FrameBlending::Off,
+        },
+    )
 }
 
 /// `layer.set_parent` for a pick whip or Parent & Link choice with `mods`

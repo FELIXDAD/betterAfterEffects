@@ -11,7 +11,7 @@ use bae_ui::{Binding, CommandVariant, Invocation, KeymapBindings, PanelContext};
 use serde_json::json;
 
 use crate::common;
-use crate::session::{KeyClipboard, Pending, Reveal, SharedSession};
+use crate::session::{CopiedProp, KeyClipboard, Pending, Reveal, SharedSession};
 
 pub mod ids {
     pub const CACHE_WHEN_IDLE: &str = "motion.comp.cache_frames_when_idle";
@@ -52,6 +52,13 @@ pub mod ids {
     /// Composition ▸ Composition Flowchart (Ctrl+Shift+F11): the Flowchart
     /// panel for the active comp.
     pub const COMP_FLOWCHART: &str = "motion.comp.composition_flowchart";
+    pub const SET_POSTER_TIME: &str = "motion.comp.set_poster_time";
+    /// Composition > Save Current Preview… (Cmd/Ctrl+Numpad 0; with Shift:
+    /// the Shift+Numpad 0 preview settings).
+    pub const SAVE_PREVIEW: &str = "motion.comp.save_current_preview";
+    /// Composition > Preview > Audio (Numpad .; `{"work_area": true}`:
+    /// Alt+Numpad .).
+    pub const PREVIEW_AUDIO: &str = "motion.comp.preview_audio";
     /// Layer ▸ Reveal ▸ Reveal Composition in Project (and the Timeline's
     /// empty-space menu): the comp selected in the Project panel.
     pub const REVEAL_COMP_IN_PROJECT: &str = "motion.layer.reveal_composition_in_project";
@@ -66,6 +73,8 @@ pub mod ids {
     /// Layer > Pre-compose (Cmd/Ctrl+Shift+C): the selected layers.
     pub const PRE_COMPOSE: &str = "motion.layer.pre_compose";
     pub const INTERPRET_FOOTAGE: &str = "motion.file.interpret_footage_main";
+    /// File > Interpret Footage > Proxy...: the dialog for the selected items' proxies.
+    pub const INTERPRET_FOOTAGE_PROXY: &str = "motion.file.interpret_footage_proxy";
     pub const MANAGE_EFFECTS: &str = "motion.effect.manage_effects";
     pub const BROWSE_PRESETS: &str = "motion.anim.browse_presets";
     pub const SAVE_PRESET: &str = "motion.anim.save_animation_preset";
@@ -79,7 +88,7 @@ pub mod ids {
     /// File > Import > Solid... / Placeholder...: a new solid or placeholder item.
     pub const IMPORT_SOLID: &str = "motion.file.import_solid";
     pub const IMPORT_PLACEHOLDER: &str = "motion.file.import_placeholder";
-    /// File ▸ Import ▸ AE Project (via Export Script)… (BAE).
+    /// File ▸ Import ▸ After Effects Project… (.aep or exported, BAE).
     pub const IMPORT_AE_PROJECT: &str = "motion.file.import_ae_project";
     /// File ▸ Replace Footage ▸ Solid… / Placeholder…: a new solid or
     /// placeholder takes the selected footage item's place.
@@ -89,6 +98,8 @@ pub mod ids {
     /// items' or comps' proxy.
     pub const SET_PROXY_FILE: &str = "motion.file.set_proxy_file";
     pub const EXPORT_AE_SCRIPT: &str = "motion.file.export_ae_script";
+    /// File > Export > Lottie (.json)...: the active comp as bodymovin JSON.
+    pub const EXPORT_LOTTIE: &str = "motion.file.export_lottie";
     pub const SET_PROXY_NONE: &str = "motion.file.set_proxy_none";
     pub const CREATE_PROXY_STILL: &str = "motion.file.create_proxy_still";
     pub const CREATE_PROXY_MOVIE: &str = "motion.file.create_proxy_movie";
@@ -163,6 +174,22 @@ pub mod ids {
     /// Animation > Track this Property: a track whose motion target is the
     /// selected property (its motion source asked for first).
     pub const TRACK_THIS_PROPERTY: &str = "motion.anim.track_this_property";
+    /// \: from the Composition panel to the Timeline, from anywhere else to
+    /// the Composition panel (AE: Switch Between Composition/Timeline Panels).
+    pub const TOGGLE_VIEWER_TIMELINE: &str = "motion.panel.toggle_viewer_timeline";
+    /// Cmd/Ctrl+Alt+W: the viewer's Close All (every open comp).
+    pub const CLOSE_ALL: &str = "motion.window.close_all";
+    /// Enter / Return in the Composition panel (AE: Open Layer Source in Layer
+    /// Panel): a pre-comp's composition, any other layer in the Layer panel.
+    pub const OPEN_SOURCE: &str = "motion.layer.open_source";
+    /// Esc (AE: Cancel Preview): stops a preview that is playing.
+    pub const CANCEL_PREVIEW: &str = "motion.comp.cancel_all_previews";
+    /// The work area fills the Timeline's time graph (AE: Zoom to Work Area).
+    pub const ZOOM_WORK_AREA: &str = "motion.timeline.zoom_to_work_area";
+    /// Return in the Timeline: rename the selected layer.
+    pub const RENAME_LAYER: &str = "motion.timeline.rename";
+    /// Enter in the Project panel (AE: Open Footage Item in Footage Panel).
+    pub const OPEN_ITEM: &str = "motion.project.open_item";
     /// Animation > Track Mask: the Tracker panel's mask tracking for the
     /// selected masks.
     pub const TRACK_MASK: &str = "motion.anim.track_mask";
@@ -181,6 +208,7 @@ pub mod ids {
     pub const DELETE_ALL_MARKERS: &str = "motion.layer.delete_all_markers";
     /// Layer > Markers > Lock Markers (of the selected layers, a toggle).
     pub const LOCK_MARKERS: &str = "motion.layer.lock_markers";
+    pub const UPDATE_MARKERS: &str = "motion.layer.update_markers_from_source";
     /// Composition > Responsive Design — Time: a protected-region comp marker
     /// from the comp start to the CTI, from the CTI to the end, over the work area.
     pub const CREATE_INTRO: &str = "motion.comp.create_intro";
@@ -260,6 +288,10 @@ pub mod ids {
     pub const HIDE_OTHER_VIDEO: &str = "motion.layer.hide_other_video";
     /// Layer ▸ Quality: params `{"quality": "best" | "draft"}`.
     pub const QUALITY: &str = "motion.layer.quality";
+    /// Layer ▸ Frame Blending: params `{"mode": "off" | "frame_mix" | "pixel_motion"}`.
+    pub const FRAME_BLENDING: &str = "motion.layer.frame_blending";
+    /// Layer ▸ Quality ▸ Sampling: params `{"sampling": "bilinear" | "bicubic"}`.
+    pub const SAMPLING: &str = "motion.layer.sampling";
     /// Edit ▸ Label ▸ colour: params `{"label": 0..=16}`.
     pub const LABEL: &str = "motion.edit.label";
     pub const SELECT_LABEL_GROUP: &str = "motion.edit.select_label_group";
@@ -296,6 +328,7 @@ pub mod ids {
     /// Layer ▸ Reveal ▸ Reveal Layer Source in Project / Reveal Composition in
     /// Project: the Project panel selects and scrolls to the item.
     pub const REVEAL_SOURCE_IN_PROJECT: &str = "motion.layer.reveal_layer_source_in_project";
+    pub const REVEAL_IN_FLOWCHART: &str = "motion.layer.reveal_layer_in_project_flowchart";
     /// File ▸ Interpret Footage ▸ Remember Interpretation (Cmd/Ctrl+Alt+C) /
     /// Apply Interpretation (Cmd/Ctrl+Alt+V).
     pub const REMEMBER_INTERPRETATION: &str = "motion.file.remember_interpretation";
@@ -313,10 +346,49 @@ pub mod ids {
     /// Camera.
     pub const ORBIT_NULL: &str = "motion.layer.create_orbit_null";
     pub const CONTROL_LIGHT: &str = "motion.layer.control_light_with_camera";
+    pub const STEREO_RIG: &str = "motion.layer.create_stereo_3d_rig";
+    pub const ENV_BACKGROUND: &str = "motion.layer.create_environment_light_background_layer";
+    pub const VR_ENVIRONMENT: &str = "motion.comp.create_vr_environment";
+    pub const EXTRACT_CUBEMAP: &str = "motion.comp.extract_cubemap";
+    /// Switch to Next / Previous Item in Viewer (Shift+. / Shift+,): the
+    /// comps open in the viewer, in turn.
+    pub const NEXT_VIEWER_ITEM: &str = "motion.panel.select_next_viewer";
+    pub const PREVIOUS_VIEWER_ITEM: &str = "motion.panel.select_previous_viewer";
+    /// Toggle Casts Shadows for Selected 3D Layers (Alt+Shift+C).
+    pub const TOGGLE_CASTS_SHADOWS: &str = "motion.layer.casts_shadows";
+    /// Layer > Create > Create 3D Layer Instance.
+    pub const LAYER_INSTANCE: &str = "motion.layer.create_3d_layer_instance";
+    /// Replace Selected Layers with Selected Project Item (Cmd/Ctrl+Alt+/).
+    pub const REPLACE_SOURCE: &str = "motion.file.replace_layer_with_footage";
+    /// Show Flowchart for Project (Cmd/Ctrl+F11).
+    pub const PROJECT_FLOWCHART: &str = "motion.file.project_flowchart";
+    /// Switch Between Current and Last Accessed Composition (Shift+Esc).
+    pub const LAST_COMP: &str = "motion.panel.activate_most_recent_viewer";
+    /// File ▸ Dependencies ▸ Collect Files… (its dialog).
+    pub const COLLECT_FILES: &str = crate::dialogs::collect_files::ACTION;
+    /// Help ▸ Keyboard Shortcuts… (the shortcut editor) and Help ▸ Provide
+    /// Feedback… (the project's issue tracker).
+    pub const HELP_SHORTCUTS: &str = "motion.help.keyboard_shortcuts";
+    pub const FEEDBACK: &str = "motion.help.provide_feedback";
+    /// Help ▸ docs pages on the project's GitHub (`docs/` under `dev`).
+    pub const IN_APP_TUTORIALS: &str = "motion.help.in_app_tutorials";
+    pub const ONLINE_TUTORIALS: &str = "motion.help.online_tutorials";
+    pub const SCRIPTING_HELP: &str = "motion.help.scripting_help";
+    pub const EXPRESSION_REFERENCE: &str = "motion.help.expression_reference";
+    pub const EFFECT_REFERENCE: &str = "motion.help.effect_reference";
+    pub const ANIMATION_PRESETS_HELP: &str = "motion.help.animation_presets";
+    pub const ONLINE_USER_FORUMS: &str = "motion.help.online_user_forums";
+    /// Close Timeline Panels to the Left / Right (no default shortcut).
+    pub const CLOSE_TIMELINES_LEFT: &str = "motion.timeline.close_timeline_panels_to_left";
+    pub const CLOSE_TIMELINES_RIGHT: &str = "motion.timeline.close_timeline_panels_to_right";
+    /// Layer > Scene Edit Detection… (its dialog).
+    pub const SCENE_EDIT: &str = crate::dialogs::scene_edit::ACTION;
     /// Layer ▸ Camera ▸ Create Cameras from 3D Model, Layer ▸ Light ▸ Create
     /// Lights from 3D Model.
     pub const MODEL_CAMERAS: &str = "motion.layer.create_cameras_from_3d_model";
     pub const MODEL_LIGHTS: &str = "motion.layer.create_lights_from_3d_model";
+    /// Layer ▸ New ▸ 3D Shape ▸ Cube … Cylinder (`{"shape": "cube"}`).
+    pub const NEW_3D_SHAPE: &str = "motion.layer.new_3d_shape";
     /// Help ▸ Enable Logging (a toggle: debug-level lines in the session log)
     /// and Reveal Logging File.
     pub const ENABLE_LOGGING: &str = "motion.help.enable_logging";
@@ -390,13 +462,56 @@ pub(crate) fn quality_of(stage: &bae_model::Stage, layer: &PrimPath) -> String {
         .unwrap_or_else(|| "best".to_owned())
 }
 
+/// Every layer of `comp` and of the comps nested in it (each comp once).
+fn layers_with_nested(stage: &bae_model::Stage, comp: &PrimPath) -> Vec<PrimPath> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![comp.clone()];
+    while let Some(c) = stack.pop() {
+        if !seen.insert(c.clone()) {
+            continue;
+        }
+        for layer in query::comp_layers(stage, &c) {
+            if query::layer_kind(stage, &layer).as_deref() == Some("pre_comp")
+                && let Some(source) = bae_motion::markers::marker_source(stage, &layer)
+            {
+                stack.push(source);
+            }
+            out.push(layer);
+        }
+    }
+    out
+}
+
 /// A layer's label (0 = none, 1–16).
+/// A layer's Sampling (`bilinear`, AE's default, or `bicubic`).
+pub(crate) fn sampling_of(stage: &bae_model::Stage, layer: &PrimPath) -> String {
+    stage
+        .prim(layer)
+        .and_then(|v| query::static_value(&v, "sampling"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "bilinear".to_owned())
+}
+
 pub(crate) fn label_of(stage: &bae_model::Stage, layer: &PrimPath) -> i64 {
     stage
         .prim(layer)
         .and_then(|v| query::static_value(&v, "label"))
         .and_then(|v| v.as_f64())
         .map_or(0, |v| v as i64)
+}
+
+/// The layers of `layers` Frame Blending applies to (moving footage), with
+/// their modes.
+pub(crate) fn frame_blending_targets(
+    stage: &bae_model::Stage,
+    layers: &[PrimPath],
+) -> Vec<PrimPath> {
+    layers
+        .iter()
+        .filter(|l| crate::timeline::frame_blending_switch(stage, l).is_some())
+        .cloned()
+        .collect()
 }
 
 /// Timeline switch painting and menu toggles share the single undoable edit.
@@ -419,6 +534,7 @@ pub(crate) fn set_layer_switch(
 /// `(id, English title)` of every motion action, for the shortcut editor.
 pub const ACTIONS: &[(&str, &str)] = &[
     (ids::INTERPRET_FOOTAGE, "Interpret Footage: Main..."),
+    (ids::INTERPRET_FOOTAGE_PROXY, "Interpret Footage: Proxy..."),
     (ids::MANAGE_EFFECTS, "Manage Effects..."),
     (ids::BROWSE_PRESETS, "Browse Presets..."),
     (ids::SAVE_PRESET, "Save Animation Preset..."),
@@ -450,6 +566,156 @@ pub const ACTIONS: &[(&str, &str)] = &[
         "Null Controllers for Positional Points",
     ),
     (ids::TRACK_THIS_PROPERTY, "Track this Property"),
+    // Panel keys (Project panel, Effect Controls, Render Queue).
+    (crate::render_queue::keys::SELECT_NEXT, "Select Next Item"),
+    (
+        crate::render_queue::keys::SELECT_PREVIOUS,
+        "Select Previous Item",
+    ),
+    (
+        crate::render_queue::keys::TWIRL_OPEN,
+        "Expand Selected Item",
+    ),
+    (
+        crate::render_queue::keys::TWIRL_CLOSED,
+        "Collapse Selected Item",
+    ),
+    (crate::render_queue::keys::START, "Start Render"),
+    // AE's text shortcuts while editing text in the viewer (TextLayerUI).
+    (
+        "motion.tool.text_align_left",
+        "Align Selected Text Left (Horiz) or Top (Vert)",
+    ),
+    (
+        "motion.tool.text_align_center",
+        "Align Selected Text Center (Horiz or Vert)",
+    ),
+    (
+        "motion.tool.text_align_right",
+        "Align Selected Text Right (Horiz) or Bottom (Vert)",
+    ),
+    (
+        "motion.tool.text_justify_left",
+        "Justify Paragraph; Left Align Last Line",
+    ),
+    (
+        "motion.tool.text_justify_right",
+        "Justify Paragraph; Right Align Last Line",
+    ),
+    (
+        "motion.tool.text_justify_all",
+        "Justify Paragraph; Force Last Line",
+    ),
+    (
+        "motion.tool.text_all_caps",
+        "Toggle All Caps for Selected Text",
+    ),
+    (
+        "motion.tool.text_small_caps",
+        "Toggle Small Caps for Selected Text",
+    ),
+    (
+        "motion.tool.text_auto_leading",
+        "Auto Leading for Selected Text",
+    ),
+    (
+        "motion.tool.text_increase_font_size",
+        "Increase Font Size by 2 px",
+    ),
+    (
+        "motion.tool.text_increase_font_size_a_lot",
+        "Increase Font Size by 10 px",
+    ),
+    (
+        "motion.tool.text_decrease_font_size",
+        "Decrease Font Size by 2 px",
+    ),
+    (
+        "motion.tool.text_decrease_font_size_a_lot",
+        "Decrease Font Size by 10 px",
+    ),
+    (
+        "motion.tool.text_increase_leading",
+        "Increase Leading by 2 px",
+    ),
+    (
+        "motion.tool.text_increase_leading_a_lot",
+        "Increase Leading by 10 px",
+    ),
+    (
+        "motion.tool.text_decrease_leading",
+        "Decrease Leading by 2 px",
+    ),
+    (
+        "motion.tool.text_decrease_leading_a_lot",
+        "Decrease Leading by 10 px",
+    ),
+    (
+        "motion.tool.text_increase_baseline_shift",
+        "Increase Baseline Shift by 2 px",
+    ),
+    (
+        "motion.tool.text_increase_baseline_shift_a_lot",
+        "Increase Baseline Shift by 10 px",
+    ),
+    (
+        "motion.tool.text_decrease_baseline_shift",
+        "Decrease Baseline Shift by 2 px",
+    ),
+    (
+        "motion.tool.text_decrease_baseline_shift_a_lot",
+        "Decrease Baseline Shift by 10 px",
+    ),
+    (
+        "motion.tool.text_increase_kerning",
+        "Increase Kerning or Tracking by 20 px",
+    ),
+    (
+        "motion.tool.text_increase_kerning_a_lot",
+        "Increase Kerning or Tracking by 100 px",
+    ),
+    (
+        "motion.tool.text_decrease_kerning",
+        "Decrease Kerning or Tracking by 20 units",
+    ),
+    (
+        "motion.tool.text_decrease_kerning_a_lot",
+        "Decrease Kerning or Tracking by 100 units",
+    ),
+    (
+        "motion.tool.text_reset_tracking",
+        "Reset Tracking of Selected Text",
+    ),
+    (
+        "motion.tool.text_reset_horizontal_scale",
+        "Reset Horizontal Scale of Selected Text",
+    ),
+    (
+        "motion.tool.text_reset_vertical_scale",
+        "Reset Vertical Scale of Selected Text",
+    ),
+    (
+        "motion.tool.text_super_script",
+        "Toggle Superscript for Selected Text",
+    ),
+    (
+        "motion.tool.text_sub_script",
+        "Toggle Subscript for Selected Text",
+    ),
+    (
+        "motion.tool.text_toggle_composer",
+        "Toggle Composer for Selected Paragraphs",
+    ),
+    (
+        ids::TOGGLE_VIEWER_TIMELINE,
+        "Switch Between Composition/Timeline Panels",
+    ),
+    (ids::CLOSE_ALL, "Close All"),
+    (ids::OPEN_SOURCE, "Open Layer Source in Layer Panel"),
+    (ids::CANCEL_PREVIEW, "Cancel Preview"),
+    (ids::ZOOM_WORK_AREA, "Zoom to Work Area"),
+    (ids::OPEN_ITEM, "Open Footage Item in Footage Panel"),
+    (crate::render_queue::keys::STOP, "Stop Render"),
     (ids::TRACK_MASK, "Track Mask"),
     (ids::LIFT_WORK_AREA, "Lift Work Area"),
     (ids::EXTRACT_WORK_AREA, "Extract Work Area"),
@@ -495,7 +761,14 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::COMP_SETTINGS, "Composition Settings"),
     (ids::MINI_FLOW, "Composition Mini-Flowchart"),
     (ids::COMP_FLOWCHART, "Composition Flowchart"),
+    (ids::SET_POSTER_TIME, "Set Poster Time"),
+    (ids::SAVE_PREVIEW, "Save Current Preview..."),
+    (ids::PREVIEW_AUDIO, "Audio"),
     (ids::REVEAL_COMP_IN_PROJECT, "Reveal Composition in Project"),
+    (
+        ids::REVEAL_IN_FLOWCHART,
+        "Reveal Layer in Project Flowchart",
+    ),
     (ids::NEW_LAYER, "New"),
     (ids::TEXT_ORIENTATION, "Text Orientation"),
     (ids::LAYER_SETTINGS, "Layer Settings"),
@@ -503,7 +776,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::IMPORT_FILE, "Import File"),
     (ids::IMPORT_SOLID, "Solid..."),
     (ids::IMPORT_PLACEHOLDER, "Placeholder..."),
-    (ids::IMPORT_AE_PROJECT, "AE Project (via Export Script)..."),
+    (ids::IMPORT_AE_PROJECT, "After Effects Project..."),
     (ids::REPLACE_WITH_SOLID, "Replace Footage: Solid..."),
     (
         ids::REPLACE_WITH_PLACEHOLDER,
@@ -512,6 +785,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::SET_PROXY_FILE, "Set Proxy: File..."),
     (ids::SET_PROXY_NONE, "Set Proxy: None"),
     (ids::EXPORT_AE_SCRIPT, "AE Script (.jsx)..."),
+    (ids::EXPORT_LOTTIE, "Lottie (.json)..."),
     (ids::CREATE_PROXY_STILL, "Create Proxy: Still..."),
     (ids::CREATE_PROXY_MOVIE, "Create Proxy: Movie..."),
     (ids::NEW_COMP_FROM_SELECTION, "New Comp from Selection..."),
@@ -577,6 +851,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::SHOW_ALL_VIDEO, "Show All Video"),
     (ids::HIDE_OTHER_VIDEO, "Hide Other Video"),
     (ids::QUALITY, "Quality"),
+    (ids::FRAME_BLENDING, "Frame Blending"),
+    (ids::SAMPLING, "Sampling"),
     (ids::LABEL, "Label"),
     (ids::FLIP_HORIZONTAL, "Flip Horizontal"),
     (ids::TRANSFORM_DIALOG, "Transform"),
@@ -593,6 +869,9 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (crate::masks::ids::MASK_LOCKED, "Mask Locked"),
     (crate::masks::ids::UNLOCK_ALL_MASKS, "Unlock All Masks"),
     (crate::masks::ids::LOCK_OTHER_MASKS, "Lock Other Masks"),
+    (crate::masks::ids::HIDE_LOCKED_MASKS, "Hide Locked Masks"),
+    (crate::masks::ids::MASK_FEATHER_FALLOFF, "Feather Falloff"),
+    (crate::masks::ids::MASK_MOTION_BLUR, "Mask Motion Blur"),
     (ids::RESET_TRANSFORM, "Reset"),
     (ids::TIME_REMAP, "Enable Time Remapping"),
     (ids::TIME_REVERSE, "Time-Reverse Layer"),
@@ -621,9 +900,55 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::LINK_FOCUS_TO_LAYER, "Link Focus Distance to Layer"),
     (ids::SET_FOCUS_TO_LAYER, "Set Focus Distance to Layer"),
     (ids::ORBIT_NULL, "Create Orbit Null"),
+    (ids::STEREO_RIG, "Create Stereo 3D Rig"),
+    (ids::VR_ENVIRONMENT, "Create VR Environment..."),
+    (ids::EXTRACT_CUBEMAP, "Extract Cubemap..."),
+    (ids::SCENE_EDIT, "Scene Edit Detection..."),
+    (ids::LAYER_INSTANCE, "Create 3D Layer Instance"),
+    (
+        ids::REPLACE_SOURCE,
+        "Replace Selected Layers with Selected Project Item",
+    ),
+    (ids::PROJECT_FLOWCHART, "Show Flowchart for Project"),
+    (ids::COLLECT_FILES, "Collect Files..."),
+    (ids::HELP_SHORTCUTS, "Keyboard Shortcuts..."),
+    (ids::FEEDBACK, "Provide Feedback..."),
+    (ids::IN_APP_TUTORIALS, "BAE In-App Tutorials..."),
+    (ids::ONLINE_TUTORIALS, "BAE Online Tutorials..."),
+    (ids::SCRIPTING_HELP, "Scripting Help..."),
+    (ids::EXPRESSION_REFERENCE, "Expression Reference..."),
+    (ids::EFFECT_REFERENCE, "Effect Reference..."),
+    (ids::ANIMATION_PRESETS_HELP, "Animation Presets..."),
+    (ids::ONLINE_USER_FORUMS, "Online User Forums..."),
+    (
+        ids::LAST_COMP,
+        "Switch Between Current and Last Accessed Composition",
+    ),
+    (
+        ids::CLOSE_TIMELINES_LEFT,
+        "Close Timeline Panels to the Left",
+    ),
+    (
+        ids::CLOSE_TIMELINES_RIGHT,
+        "Close Timeline Panels to the Right",
+    ),
+    (ids::NEXT_VIEWER_ITEM, "Switch to Next Item in Viewer"),
+    (
+        ids::PREVIOUS_VIEWER_ITEM,
+        "Switch to Previous Item in Viewer",
+    ),
+    (
+        ids::TOGGLE_CASTS_SHADOWS,
+        "Toggle Casts Shadows for Selected 3D Layers",
+    ),
+    (
+        ids::ENV_BACKGROUND,
+        "Create Environment Light Background Layer",
+    ),
     (ids::CONTROL_LIGHT, "Control Light with Camera"),
     (ids::MODEL_CAMERAS, "Create Cameras from 3D Model"),
     (ids::MODEL_LIGHTS, "Create Lights from 3D Model"),
+    (ids::NEW_3D_SHAPE, "3D Shape"),
     (ids::ENABLE_LOGGING, "Enable Logging"),
     (ids::REMOVE_UNUSED, "Remove Unused Footage"),
     (ids::FIND_MISSING_FOOTAGE, "Find Missing Footage"),
@@ -657,6 +982,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::ADD_MARKER_DIALOG, "Add Marker with Dialog"),
     (ids::DELETE_ALL_MARKERS, "Delete All Markers"),
     (ids::LOCK_MARKERS, "Lock Markers"),
+    (ids::UPDATE_MARKERS, "Update Markers From Source"),
     (ids::CREATE_INTRO, "Create Intro"),
     (ids::CREATE_OUTRO, "Create Outro"),
     (
@@ -722,6 +1048,21 @@ const VARIANTS: &[(&str, &str, &str)] = &[
         r#"{"step":-1}"#,
         "Previous Blending Mode",
     ),
+    (
+        ids::SAVE_PREVIEW,
+        r#"{"shift":true}"#,
+        "Save Current Preview (Shift + Numpad 0)",
+    ),
+    (
+        ids::PREVIEW_AUDIO,
+        r#"{"work_area":false}"#,
+        "Audio Preview (Here Forward)",
+    ),
+    (
+        ids::PREVIEW_AUDIO,
+        r#"{"work_area":true}"#,
+        "Audio Preview (Work Area)",
+    ),
     (ids::STEP, r#"{"frames":-1}"#, "Previous Frame"),
     (ids::STEP, r#"{"frames":1}"#, "Next Frame"),
     (ids::STEP, r#"{"frames":-10}"#, "Back 10 Frames"),
@@ -760,6 +1101,21 @@ const VARIANTS: &[(&str, &str, &str)] = &[
         ids::TWIRL,
         r#"{"explode":true,"preserve_solo":false}"#,
         "Show or Hide All Properties of Selected Layers",
+    ),
+    (
+        ids::TWIRL,
+        r#"{"explode":false,"preserve_solo":false}"#,
+        "Twirl",
+    ),
+    (
+        ids::TWIRL,
+        r#"{"explode":false,"preserve_solo":true}"#,
+        "Twirl and Preserve Visibility",
+    ),
+    (
+        ids::TWIRL,
+        r#"{"explode":true,"preserve_solo":true}"#,
+        "Twirl and Expand Groups",
     ),
     (ids::PLAY, r#"{"alternate":true}"#, "Preview (Shift)"),
     (
@@ -921,6 +1277,70 @@ const VARIANTS: &[(&str, &str, &str)] = &[
         r#"{"attr":"audio:levels"}"#,
         "Audio Levels: Add or Remove Keyframe",
     ),
+    // Down / Up and Shift+Down / Up in the Project panel, Effect Controls and
+    // the Render Queue.
+    (
+        crate::render_queue::keys::SELECT_NEXT,
+        r#"{"add":false}"#,
+        "Select Next Item",
+    ),
+    (
+        crate::render_queue::keys::SELECT_NEXT,
+        r#"{"add":true}"#,
+        "Extend Selection to Next Item",
+    ),
+    (
+        crate::render_queue::keys::SELECT_PREVIOUS,
+        r#"{"add":false}"#,
+        "Select Previous Item",
+    ),
+    (
+        crate::render_queue::keys::SELECT_PREVIOUS,
+        r#"{"add":true}"#,
+        "Extend Selection to Previous Item",
+    ),
+    // AE's names of the "only" variants ($$$/AE/KB/S/TimelineLayerProperties/
+    // Comp…NewKF; Mac Option+P, A, S, R, T, L, M, F).
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"transform:position","only":true}"#,
+        "Add and Reveal a New Position Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"transform:anchor_point","only":true}"#,
+        "Add and Reveal a New Anchor Point Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"transform:scale","only":true}"#,
+        "Add and Reveal a New Scale Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"transform:rotation","only":true}"#,
+        "Add and Reveal a New Rotation Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"transform:opacity","only":true}"#,
+        "Add and Reveal a New Opacity Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"audio:levels","only":true}"#,
+        "Add and Reveal a New Audio Levels Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"mask_path","only":true}"#,
+        "Add and Reveal a New Mask Shape Keyframe",
+    ),
+    (
+        ids::TOGGLE_KEY,
+        r#"{"attr":"mask_feather","only":true}"#,
+        "Add and Reveal a New Mask Feather Keyframe",
+    ),
 ];
 
 /// Layer kinds by name, for both the UI action and the model command it runs.
@@ -1015,6 +1435,38 @@ pub fn variants() -> Vec<(String, CommandVariant)> {
     ] {
         add(ids::QUALITY, json!({ "quality": quality }), name.to_owned());
     }
+    // AE's names of the recursing quality shortcuts.
+    for (quality, name) in [
+        (
+            "best",
+            "Set Layer Quality to Best for Focused Comp and Precomps Nested Within it",
+        ),
+        (
+            "draft",
+            "Set Layer Quality to Draft for Focused Comp and Precomps Nested Within it",
+        ),
+        (
+            "wireframe",
+            "Set Layer Quality to Wireframe for All Layers in a Comp",
+        ),
+    ] {
+        add(
+            ids::QUALITY,
+            json!({ "quality": quality, "nested": true }),
+            name.to_owned(),
+        );
+    }
+    // AE 26's Keyboard Shortcuts names (KB/S/General/SetSamplingQuality…).
+    for (sampling, name) in [
+        ("bilinear", "Set Layer Sampling Quality to Bilinear"),
+        ("bicubic", "Set Layer Sampling Quality to Bicubic"),
+    ] {
+        add(
+            ids::SAMPLING,
+            json!({ "sampling": sampling }),
+            name.to_owned(),
+        );
+    }
     add(
         "layer.set_attr",
         json!({ "attr": "quality" }),
@@ -1068,6 +1520,16 @@ pub fn bindings() -> KeymapBindings {
         k.status.works()
     }));
     v.push(Binding::new("Tab", ids::MINI_FLOW).when("timeline"));
+    // Return opens the layer source in the Composition panel only. AE's
+    // context for it is application-wide in BAE's mapping, but the Timeline
+    // and the Project panel rename with Return (their own Enter, which yields
+    // to an open dialog) and dialogs confirm with it.
+    v.push(Binding::new("Enter", ids::OPEN_SOURCE).when("composition"));
+    // AE's numpad Enter opens it from the Timeline as well, where only Return
+    // renames.
+    for panel in ["composition", "timeline"] {
+        v.push(Binding::new("PadEnter", ids::OPEN_SOURCE).when(panel));
+    }
     KeymapBindings::new(bae_ui::presets::AE_KEYMAP, v).for_workspace(crate::menus::WORKSPACE)
 }
 
@@ -1149,6 +1611,32 @@ pub(crate) fn settings_target(cx: &PanelContext<'_>, session: &SharedSession) ->
     s.active_comp
         .clone()
         .filter(|c| query::comp_info(cx.stage, c).is_some())
+}
+
+/// The variation axes of the fonts text `layer`'s Source Text uses
+/// (Animate Text > Variable Font Axes), each tag once.
+pub(crate) fn text_font_axes(
+    stage: &bae_model::Stage,
+    layer: &PrimPath,
+) -> Vec<bae_text::FontAxis> {
+    let Some(doc) = bae_motion::text_paste::document_at(stage, layer, Time::ZERO) else {
+        return Vec::new();
+    };
+    let mut fonts: Vec<&str> = vec![doc.style.font.as_str()];
+    for run in &doc.runs {
+        if !fonts.contains(&run.style.font.as_str()) {
+            fonts.push(&run.style.font);
+        }
+    }
+    let mut axes: Vec<bae_text::FontAxis> = Vec::new();
+    for font in fonts {
+        for axis in crate::ae_panels::character::font_axes(font) {
+            if !axes.iter().any(|a| a.tag == axis.tag) {
+                axes.push(axis);
+            }
+        }
+    }
+    axes
 }
 
 /// What Layer Settings edits: the solid item selected in the Project panel
@@ -1273,6 +1761,18 @@ fn jump_to_key(
     info: &CompInfo,
     next: bool,
 ) {
+    jump_to_key_with(stage, s, info, next, &[]);
+}
+
+/// J / K with more stops (comp times): the Layer panel adds the Object Matte
+/// span's start, end and base frames (AE).
+pub(crate) fn jump_to_key_with(
+    stage: &bae_model::Stage,
+    s: &mut crate::session::Session,
+    info: &CompInfo,
+    next: bool,
+    extra: &[Time],
+) {
     let layers = {
         let t = target_layers(stage, s);
         if t.is_empty() {
@@ -1289,6 +1789,7 @@ fn jump_to_key(
         times.push(timing.in_point);
         times.push(timing.out_point - info.frame_duration());
     }
+    times.extend_from_slice(extra);
     let snapped: Vec<Time> = times.into_iter().map(|t| info.frame_rate.snap(t)).collect();
     let pick = if next {
         snapped.into_iter().filter(|t| *t > now).min()
@@ -1616,6 +2117,214 @@ pub(crate) fn rig_targets(
         .collect()
 }
 
+/// The selected unlocked layers Layer ▸ Markers ▸ Update Markers From Source
+/// applies to: those with a source.
+pub(crate) fn marker_source_layers(stage: &bae_model::Stage, layers: &[PrimPath]) -> Vec<PrimPath> {
+    layers
+        .iter()
+        .filter(|l| {
+            !query::is_locked(stage, l) && bae_motion::markers::marker_source(stage, l).is_some()
+        })
+        .cloned()
+        .collect()
+}
+
+/// The camera Layer ▸ Camera ▸ Create Stereo 3D Rig builds on: the one
+/// selected unlocked camera (AE needs exactly one).
+pub(crate) fn stereo_rig_camera(
+    stage: &bae_model::Stage,
+    session: &SharedSession,
+) -> Option<PrimPath> {
+    let selected = session.lock().selected_layers.clone();
+    match selected.as_slice() {
+        [l] if query::layer_kind(stage, l).as_deref() == Some("camera")
+            && !query::is_locked(stage, l) =>
+        {
+            Some(l.clone())
+        }
+        _ => None,
+    }
+}
+
+/// Layer ▸ Light ▸ Create Environment Light Background Layer on the one
+/// selected environment light with a Source; otherwise AE's script alerts.
+/// The new layer becomes the selection.
+/// Toggle Casts Shadows for Selected 3D Layers (Alt+Shift+C): Off when
+/// every selected 3D layer casts shadows (On or Only), else On.
+fn toggle_casts_shadows(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    const ATTR: &str = "material:casts_shadows";
+    let stage = cx.stage;
+    let layers: Vec<PrimPath> = session
+        .lock()
+        .selected_layers
+        .iter()
+        .filter(|l| {
+            switch_on(stage, l, "three_d")
+                && !query::is_locked(stage, l)
+                && query::layer_kind(stage, l)
+                    .is_some_and(|k| !matches!(k.as_str(), "camera" | "light" | "null" | "audio"))
+        })
+        .cloned()
+        .collect();
+    if layers.is_empty() {
+        return;
+    }
+    let casts = |l: &PrimPath| {
+        stage
+            .prim(l)
+            .and_then(|v| query::static_value(&v, ATTR))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0)
+            != 0.0
+    };
+    let value = i64::from(!layers.iter().all(casts));
+    let now = common::active_comp(stage, session).map(|info| session.lock().time(&info.path));
+    let edits: Vec<_> = layers
+        .iter()
+        .map(|l| {
+            let time = now.map_or(Time::ZERO, |t| query::to_key_time(stage, l, t));
+            json!({"path": l, "attr": ATTR, "time": time, "value": bae_model::Value::Int(value)})
+        })
+        .collect();
+    cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+}
+
+/// Layer ▸ Create ▸ Create 3D Layer Instance: AE's script alerts, else an
+/// instance solid on top for each selected 3D layer.
+/// Where Help ▸ Provide Feedback… goes: a new issue on the project's tracker.
+const FEEDBACK_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/issues/new";
+
+/// Help menu docs on GitHub (`blob/dev/docs/…`), same pattern as Provide Feedback…
+const DOCS_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/blob/dev/docs/";
+
+/// Help ▸ … items that open a `docs/` page in the system browser.
+const HELP_DOC_PAGES: &[(&str, &str)] = &[
+    (ids::IN_APP_TUTORIALS, "user/in-app-tutorials.md"),
+    (ids::ONLINE_TUTORIALS, "user/online-tutorials.md"),
+    (ids::SCRIPTING_HELP, "plugins/scripting.md"),
+    (ids::EXPRESSION_REFERENCE, "user/expression-reference.md"),
+    (ids::EFFECT_REFERENCE, "user/effect-reference.md"),
+    (ids::ANIMATION_PRESETS_HELP, "user/animation-presets.md"),
+    (ids::ONLINE_USER_FORUMS, "user/forums.md"),
+];
+
+fn open_docs_page(path: &str) {
+    let url = format!("{DOCS_URL}{path}");
+    bae_platform::open(std::path::Path::new(&url));
+}
+
+/// Replace Selected Layers with Selected Project Item (and AE's Alt-drag of
+/// project items onto a layer): the first comp, footage or solid of `items`
+/// becomes the source of the `layers` that have one.
+pub(crate) fn replace_layer_sources(
+    cx: &mut PanelContext<'_>,
+    layers: &[PrimPath],
+    items: &[PrimPath],
+) {
+    use bae_motion::replace_source::{kind_for_item, replaceable};
+    let layers = replaceable(cx.stage, layers);
+    let Some(source) = items.iter().find(|i| kind_for_item(cx.stage, i).is_some()) else {
+        return;
+    };
+    if !layers.is_empty() {
+        cx.invoke_with(
+            "layer.replace_source",
+            json!({ "layers": layers, "source": source }),
+        );
+    }
+}
+
+fn layer_instance(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    use bae_ui::tr;
+    let (comp, selected) = {
+        let s = session.lock();
+        (s.active_comp.clone(), s.selected_layers.clone())
+    };
+    let title = tr("Create 3D Layer Instance");
+    let Some(comp) = comp else {
+        let message = tr("Error: No composition selected.").to_owned();
+        crate::dialogs::alert(cx, title, message);
+        return;
+    };
+    if let Err(e) = bae_motion::layer_instance::check(cx.stage, &selected) {
+        crate::dialogs::alert(cx, title, tr(e.message()).to_owned());
+        return;
+    }
+    cx.invoke_with("layer.create_3d_instance", json!({ "layers": selected }));
+    session.lock().expect(Pending::NewLayers {
+        before: query::comp_layers(cx.stage, &comp),
+        comp,
+    });
+}
+
+fn environment_background(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    use bae_motion::light_background::environment_source;
+    use bae_ui::tr;
+    let title = tr("Create Environment Light Background Layer");
+    let (comp, selected) = {
+        let s = session.lock();
+        (s.active_comp.clone(), s.selected_layers.clone())
+    };
+    let Some(comp) = comp else {
+        let message = tr("Error: Please select a composition.").to_owned();
+        crate::dialogs::alert(cx, title, message);
+        return;
+    };
+    let [light] = selected.as_slice() else {
+        let message = tr("Error: Please select one Environment light.").to_owned();
+        crate::dialogs::alert(cx, title, message);
+        return;
+    };
+    if let Err(e) = environment_source(cx.stage, light) {
+        crate::dialogs::alert(cx, title, tr(e.message()).to_owned());
+        return;
+    }
+    cx.invoke_with(
+        "light.create_environment_background",
+        json!({ "light": light }),
+    );
+    session.lock().expect(Pending::NewLayers {
+        before: query::comp_layers(cx.stage, &comp),
+        comp,
+    });
+}
+
+/// Layer ▸ New ▸ 3D Shape (AE 26): a parametric mesh layer above the
+/// selected layers (the top without a selection), with the Labels page's
+/// Other 3D label; it becomes the selection.
+fn new_mesh(cx: &mut PanelContext<'_>, session: &SharedSession, shape: &str) {
+    let stage = cx.stage;
+    let (comp, index) = {
+        let s = session.lock();
+        let Some(comp) = s.active_comp.clone() else {
+            return;
+        };
+        let layers = query::comp_layers(stage, &comp);
+        let index = s
+            .selected_layers
+            .iter()
+            .filter_map(|l| layers.iter().position(|x| x == l))
+            .min()
+            .unwrap_or(0);
+        (comp, index)
+    };
+    let mut params = json!({"comp": comp, "shape": shape, "index": index});
+    if let Some(info) = query::comp_info(stage, &comp) {
+        crate::prefs::apply_layer_defaults(
+            cx.resources,
+            session,
+            &info,
+            LayerKind::Mesh,
+            &mut params,
+        );
+    }
+    cx.invoke_with("layer.create_mesh", params);
+    session.lock().expect(Pending::NewLayers {
+        before: query::comp_layers(stage, &comp),
+        comp,
+    });
+}
+
 /// The selected 3D model layers (glTF / GLB / OBJ) and their model, when
 /// it has loaded.
 pub(crate) fn model_layers(
@@ -1921,6 +2630,72 @@ fn open_layer(cx: &mut PanelContext<'_>, session: &SharedSession, layer: &PrimPa
     cx.open_panel("layer");
 }
 
+/// Composition ▸ Save Current Preview…: asks where (AE's "Output Movie
+/// To"), queues the active comp over the preview range at the preview
+/// resolution (the Preview panel's current shortcut settings, or Shift +
+/// Numpad 0's with `shift`), renders it at once and shows the Render Queue.
+fn save_current_preview(cx: &mut PanelContext<'_>, session: &SharedSession, shift: bool) {
+    use crate::render_queue::QueueResolution;
+    let Some(info) = common::active_comp(cx.stage, session) else {
+        return;
+    };
+    let (range, resolution) = {
+        let s = session.lock();
+        let options = if shift {
+            &s.preview.profiles[crate::session::PreviewShortcut::ShiftNumpad as usize]
+        } else {
+            s.preview_options()
+        };
+        (
+            options.range.bounds(&info, s.time(&info.path)),
+            options.resolution,
+        )
+    };
+    let resolution = match resolution {
+        None => QueueResolution::Current,
+        Some(1) => QueueResolution::Full,
+        Some(2) => QueueResolution::Half,
+        Some(3) => QueueResolution::Third,
+        Some(_) => QueueResolution::Quarter,
+    };
+    let rate = info.frame_rate;
+    let start = rate.time_to_frame(range.start);
+    // The range's end is exclusive.
+    let end = rate.time_to_frame(range.end - Time(1)).max(start);
+    let queue = crate::render_queue::shared(cx.resources);
+    let format = if cfg!(target_os = "macos") {
+        bae_render::ExportFormat::H264
+    } else {
+        bae_render::ExportFormat::Png
+    };
+    let name = info.name.replace(['/', '\\', ':'], "_");
+    let request = bae_ui::files::SaveRequest {
+        title: bae_ui::tr("Output Movie To").to_owned(),
+        filters: vec![(
+            bae_ui::tr(crate::render_queue::format_label(format)).to_owned(),
+            vec![format.extension().to_owned()],
+        )],
+        directory: Some(crate::render_queue::default_output_dir()),
+        file_name: format!("{name}.{}", format.extension()),
+    };
+    let Some(path) = cx
+        .resources
+        .get::<bae_ui::files::SharedFilePicker>()
+        .and_then(|picker| picker.0.save(&request))
+    else {
+        return;
+    };
+    queue
+        .lock()
+        .add_preview(&info, &path, (start, end), resolution);
+    if !queue.lock().is_running()
+        && let Err(e) = crate::render_queue::start(&queue, cx.stage, cx.resources)
+    {
+        tracing::warn!("save current preview: {e}");
+    }
+    cx.open_panel("render_queue");
+}
+
 pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedSession) -> bool {
     let stage = cx.stage;
     let id = inv.id.as_str();
@@ -1971,6 +2746,40 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         return true;
     }
+    if id == ids::TOGGLE_VIEWER_TIMELINE {
+        let to = if cx.panel.kind() == "composition" {
+            "timeline"
+        } else {
+            "composition"
+        };
+        cx.open_panel(to);
+        return true;
+    }
+    if id == ids::OPEN_SOURCE {
+        let layer = session.lock().selected_layers.first().cloned();
+        if let Some(layer) = layer {
+            let precomp = query::layer_kind(stage, &layer).as_deref() == Some("pre_comp");
+            open_layer(cx, session, &layer, precomp);
+        }
+        return true;
+    }
+    if id == ids::CANCEL_PREVIEW {
+        // Esc does something only while a preview plays.
+        let mut s = session.lock();
+        if !s.is_playing() {
+            return false;
+        }
+        s.stop();
+        return true;
+    }
+    if id == ids::CLOSE_ALL {
+        let comps = session.lock().open_comps.clone();
+        let mut s = session.lock();
+        for c in &comps {
+            s.close_comp(c);
+        }
+        return true;
+    }
     if id == ids::TRACK_MASK {
         crate::tracker::track_mask(cx);
         return true;
@@ -1997,7 +2806,12 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
     }
     match id {
         ids::NEW_COMP => {
-            common::new_comp(cx, session, None);
+            // Into the folder selected in the Project panel, as New Folder
+            // and the panel's button (AE).
+            let folder = session.lock().selected_items.first().cloned().filter(|p| {
+                crate::project::item_kind(stage, p) == Some(crate::project::ItemKind::Folder)
+            });
+            common::new_comp(cx, session, folder.as_ref());
             return true;
         }
         ids::NEW_FOLDER => {
@@ -2044,6 +2858,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 }
                 session.lock().purge += 1;
             }
+            if what == Some("snapshot") {
+                session.lock().snapshot_purge += 1;
+                return true;
+            }
             // Undo steps and the disk cache: the shell's.
             return what == Some("image_cache_memory");
         }
@@ -2079,6 +2897,18 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             if let Some(file) = bae_platform::logging::current_log_file() {
                 bae_platform::logging::flush();
                 bae_platform::reveal(&file);
+            }
+            return true;
+        }
+        ids::REVEAL_IN_FLOWCHART => {
+            let layer = session.lock().selected_layers.first().cloned();
+            if let Some(layer) = layer {
+                let comp = query::owning_comp(stage, &layer);
+                let mut s = session.lock();
+                s.flowchart_root = comp;
+                s.flowchart_reveal = Some(layer);
+                drop(s);
+                cx.open_panel("flowchart");
             }
             return true;
         }
@@ -2148,6 +2978,124 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             camera_rig(cx, session, id);
             return true;
         }
+        ids::VR_ENVIRONMENT | ids::EXTRACT_CUBEMAP => {
+            let form = if id == ids::VR_ENVIRONMENT {
+                "master"
+            } else {
+                "cube"
+            };
+            crate::vr_editor::request(cx, form);
+            return true;
+        }
+        ids::ENV_BACKGROUND => {
+            environment_background(cx, session);
+            return true;
+        }
+        ids::SCENE_EDIT => {
+            crate::dialogs::scene_edit::open(cx);
+            return true;
+        }
+        ids::LAYER_INSTANCE => {
+            layer_instance(cx, session);
+            return true;
+        }
+        ids::REPLACE_SOURCE => {
+            let (layers, items) = {
+                let s = session.lock();
+                (s.selected_layers.clone(), s.selected_items.clone())
+            };
+            replace_layer_sources(cx, &layers, &items);
+            return true;
+        }
+        ids::PROJECT_FLOWCHART => {
+            // The comp selected in the Project panel, else the active one.
+            let mut s = session.lock();
+            let comp = s
+                .selected_items
+                .iter()
+                .find(|i| query::comp_info(stage, i).is_some())
+                .cloned()
+                .or_else(|| s.active_comp.clone());
+            if comp.is_some() {
+                s.flowchart_root = comp;
+            }
+            drop(s);
+            cx.open_panel("flowchart");
+            return true;
+        }
+        ids::COLLECT_FILES => {
+            crate::dialogs::collect_files::open(cx);
+            return true;
+        }
+        ids::HELP_SHORTCUTS => {
+            cx.invoke(bae_ui::action::ids::KEYBOARD_SHORTCUTS);
+            return true;
+        }
+        ids::FEEDBACK => {
+            bae_platform::open(std::path::Path::new(FEEDBACK_URL));
+            return true;
+        }
+        ids::IN_APP_TUTORIALS
+        | ids::ONLINE_TUTORIALS
+        | ids::SCRIPTING_HELP
+        | ids::EXPRESSION_REFERENCE
+        | ids::EFFECT_REFERENCE
+        | ids::ANIMATION_PRESETS_HELP
+        | ids::ONLINE_USER_FORUMS => {
+            if let Some((_, path)) = HELP_DOC_PAGES.iter().find(|(a, _)| *a == id) {
+                open_docs_page(path);
+            }
+            return true;
+        }
+        ids::CLOSE_TIMELINES_LEFT | ids::CLOSE_TIMELINES_RIGHT => {
+            crate::timeline::close_timelines(&mut session.lock(), id == ids::CLOSE_TIMELINES_LEFT);
+            return true;
+        }
+        ids::LAST_COMP => {
+            let mut s = session.lock();
+            if let Some(last) = s
+                .last_comp
+                .clone()
+                .filter(|c| query::comp_info(stage, c).is_some())
+            {
+                s.open_comp(&last);
+            }
+            return true;
+        }
+        ids::NEXT_VIEWER_ITEM | ids::PREVIOUS_VIEWER_ITEM => {
+            let mut s = session.lock();
+            let n = s.open_comps.len();
+            if n > 1 {
+                let at = s
+                    .active_comp
+                    .as_ref()
+                    .and_then(|c| s.open_comps.iter().position(|p| p == c))
+                    .unwrap_or(0);
+                let next = if id == ids::NEXT_VIEWER_ITEM {
+                    (at + 1) % n
+                } else {
+                    (at + n - 1) % n
+                };
+                let comp = s.open_comps[next].clone();
+                s.open_comp(&comp);
+            }
+            return true;
+        }
+        ids::TOGGLE_CASTS_SHADOWS => {
+            toggle_casts_shadows(cx, session);
+            return true;
+        }
+        ids::SAVE_PREVIEW => {
+            let shift = inv.params.get("shift").and_then(|v| v.as_bool()) == Some(true);
+            save_current_preview(cx, session, shift);
+            return true;
+        }
+        ids::STEREO_RIG => {
+            if let Some(camera) = stereo_rig_camera(cx.stage, session) {
+                cx.invoke_with("camera.create_stereo_rig", json!({ "camera": camera }));
+            }
+            return true;
+        }
         ids::MODEL_CAMERAS | ids::MODEL_LIGHTS => {
             model_rig(cx, session, id == ids::MODEL_CAMERAS);
             return true;
@@ -2163,6 +3111,11 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             if let Some(comp) = settings_target(cx, session) {
                 crate::dialogs::comp_settings(cx, &comp);
             }
+            return true;
+        }
+        ids::NEW_3D_SHAPE => {
+            let shape = inv.params.get("shape").and_then(|s| s.as_str());
+            new_mesh(cx, session, shape.unwrap_or("cube"));
             return true;
         }
         ids::NEW_LAYER => {
@@ -2239,6 +3192,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::EXPORT_AE_SCRIPT => {
             crate::interop::export_ae_script(cx, &inv.params);
+            return true;
+        }
+        ids::EXPORT_LOTTIE => {
+            crate::interop::export_lottie(cx, session, &inv.params);
             return true;
         }
         ids::CREATE_PROXY_STILL | ids::CREATE_PROXY_MOVIE => {
@@ -2328,7 +3285,11 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             return true;
         }
         ids::INTERPRET_FOOTAGE => {
-            crate::dialogs::interpret_footage(cx, session);
+            crate::dialogs::interpret_footage(cx, session, false);
+            return true;
+        }
+        ids::INTERPRET_FOOTAGE_PROXY => {
+            crate::dialogs::interpret_footage(cx, session, true);
             return true;
         }
         ids::MANAGE_EFFECTS => {
@@ -2336,7 +3297,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             return true;
         }
         ids::BROWSE_PRESETS => {
-            crate::presets::browse(cx);
+            crate::presets::browse(cx, session);
             return true;
         }
         // F4 / Shift+F4 with another panel in front: the Timeline toggles its
@@ -2348,7 +3309,13 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         | ids::ZOOM_TOGGLE
         | ids::SCROLL_TO_NOW
         | ids::SCROLL_LAYER_TOP
+        | ids::ZOOM_WORK_AREA
         | ids::TWIRL => {
+            if id == ids::TWIRL {
+                let key = crate::timeline::twirl_key(&inv.params);
+                session.lock().timeline_toggles.push(key);
+                return true;
+            }
             let id = crate::timeline::QUEUED
                 .into_iter()
                 .find(|i| *i == id)
@@ -2610,8 +3577,22 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 // tabs (the timeline's [ ] Delete and marker keys keep working).
             }
         }
+        ids::PREVIEW_AUDIO => {
+            if s.is_playing() {
+                s.stop_preview(&info);
+            } else {
+                let work_area = inv.params.get("work_area").and_then(|v| v.as_bool()) == Some(true);
+                s.preview_audio(cx, &info, work_area);
+            }
+        }
         ids::GRAPH_EDITOR => s.graph_editor = !s.graph_editor,
         ids::COMP_FLOWCHART => cx.open_panel("flowchart"),
+        ids::SET_POSTER_TIME => {
+            cx.invoke_with(
+                "comp.set_poster_time",
+                json!({"comp": info.path, "time": now}),
+            );
+        }
         ids::MINI_FLOW => {
             s.mini_flow = Some(crate::timeline::navigation::MiniFlow::new(
                 stage, &info.path,
@@ -3053,6 +4034,29 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 return true;
             }
             match id {
+                // Variable Font Axes: the named axes (or all of them) of the
+                // fonts each layer uses, one undo step per layer.
+                ids::ANIMATE_TEXT if inv.params.get("property") == Some(&json!("font_axes")) => {
+                    let wanted = inv.params.get("axis").and_then(|v| v.as_str());
+                    let jobs: Vec<(PrimPath, Vec<String>)> = texts
+                        .iter()
+                        .map(|l| {
+                            let tags = text_font_axes(stage, l)
+                                .into_iter()
+                                .map(|a| a.tag)
+                                .filter(|t| wanted.is_none_or(|w| w == t))
+                                .collect();
+                            (l.clone(), tags)
+                        })
+                        .filter(|(_, tags): &(PrimPath, Vec<String>)| !tags.is_empty())
+                        .collect();
+                    for (layer, axes) in jobs {
+                        cx.invoke_with(
+                            "text.animate",
+                            json!({"layers": [layer], "property": "font_axes", "axes": axes}),
+                        );
+                    }
+                }
                 ids::ANIMATE_TEXT => {
                     let property = inv
                         .params
@@ -3131,6 +4135,12 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                     crate::prefs::marker_label(&crate::prefs::current(cx.resources), false),
                 ),
             )));
+        }
+        ids::UPDATE_MARKERS => {
+            let layers = marker_source_layers(stage, &layers);
+            if !layers.is_empty() {
+                cx.invoke_with("marker.update_from_source", json!({ "layers": layers }));
+            }
         }
         ids::LOCK_MARKERS if !layers.is_empty() => {
             let all = layers
@@ -3322,10 +4332,14 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 })
                 .collect();
             let attr = mask_attr.unwrap_or(reveal_as);
+            // AE's "Add and Reveal a New … Keyframe" (`only`): a key is added,
+            // never removed, and only that property is shown.
+            let only = inv.params.get("only").and_then(|v| v.as_bool()) == Some(true);
             for (l, path) in &targets {
                 let kt = query::to_key_time(stage, path, now);
                 let spec = query::attr_spec(stage, path, attr);
                 match spec {
+                    Some(a) if a.keyframes.contains_key(&kt) && only => {}
                     Some(a) if a.keyframes.contains_key(&kt) => {
                         cx.invoke_with(
                             "key.delete",
@@ -3346,7 +4360,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                     ),
                 }
                 let mut r = match s.reveal.get(l) {
-                    Some(Reveal::Attrs(v)) => v.clone(),
+                    Some(Reveal::Attrs(v)) if !only => v.clone(),
                     _ => Vec::new(),
                 };
                 if !r.iter().any(|a| a == reveal_as) {
@@ -3546,21 +4560,67 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 cx.invoke_with("attr.set_many", json!({ "edits": edits }));
             }
         }
+        // Layer ▸ Frame Blending: the selected layers with moving footage (the
+        // ones the Timeline shows the switch for), one undo step.
+        ids::FRAME_BLENDING => {
+            let mode = inv
+                .params
+                .get("mode")
+                .and_then(|v| v.as_str())
+                .unwrap_or("off")
+                .to_owned();
+            let targets = frame_blending_targets(stage, &layers);
+            if !targets.is_empty() {
+                set_layer_switch(cx, targets, "frame_blending", bae_model::Value::Enum(mode));
+            }
+        }
         ids::QUALITY => {
             let quality = inv
                 .params
                 .get("quality")
                 .and_then(|v| v.as_str())
                 .unwrap_or("best");
-            let targets: Vec<PrimPath> = layers
+            // The recursing shortcuts: every layer of the comp and of the
+            // comps nested in it.
+            let nested = inv.params.get("nested").and_then(|v| v.as_bool()) == Some(true);
+            let pool = if nested {
+                layers_with_nested(stage, &info.path)
+            } else {
+                layers.clone()
+            };
+            let targets: Vec<PrimPath> = pool
                 .iter()
-                .filter(|l| quality_of(stage, l) != quality)
+                .filter(|l| {
+                    quality_of(stage, l) != quality
+                        && !query::is_locked(stage, l)
+                        && query::layer_kind(stage, l)
+                            .is_some_and(|k| !matches!(k.as_str(), "camera" | "light" | "audio"))
+                })
                 .cloned()
                 .collect();
             if !targets.is_empty() {
                 cx.invoke_with(
                     "layer.set_attr",
                     json!({"layers": targets, "attr": "quality", "value": {"type": "enum", "value": quality}}),
+                );
+            }
+        }
+        // Layer ▸ Quality ▸ Bilinear / Bicubic (Alt+B / Alt+Shift+B).
+        ids::SAMPLING => {
+            let sampling = inv
+                .params
+                .get("sampling")
+                .and_then(|v| v.as_str())
+                .unwrap_or("bilinear");
+            let targets: Vec<PrimPath> = layers
+                .iter()
+                .filter(|l| sampling_of(stage, l) != sampling)
+                .cloned()
+                .collect();
+            if !targets.is_empty() {
+                cx.invoke_with(
+                    "layer.set_attr",
+                    json!({"layers": targets, "attr": "sampling", "value": {"type": "enum", "value": sampling}}),
                 );
             }
         }
@@ -3590,6 +4650,20 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 s.selected_keys.clear();
             }
         }
+        // Properties without keyframes: their values (AE).
+        ids::COPY
+            if keys.is_empty()
+                && let props = copy_values(stage, &s.selected_props, now)
+                && !props.is_empty() =>
+        {
+            s.clipboard = Some(KeyClipboard {
+                props,
+                values: true,
+            });
+            s.layer_clipboard.clear();
+            s.content_clipboard.clear();
+            s.expression_clipboard.clear();
+        }
         ids::COPY if keys.is_empty() => {
             // Layers: everything they hold, so Paste works after a Cut and in
             // another comp.
@@ -3608,24 +4682,41 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             s.layer_clipboard.clear();
             s.content_clipboard.clear();
             s.expression_clipboard.clear();
-            let same: Vec<&KeyRef> = keys
+            // Every selected property of the first key's layer (AE copies
+            // from one layer at a time), relative to the earliest key.
+            let layer = query::owning_layer(stage, &first.path);
+            let ours: Vec<&KeyRef> = keys
                 .iter()
-                .filter(|k| k.path == first.path && k.attr == first.attr)
+                .filter(|k| query::owning_layer(stage, &k.path) == layer)
                 .collect();
-            let t0 = same.iter().map(|k| k.time).min().unwrap_or(first.time);
-            let spec = query::attr_spec(stage, &first.path, &first.attr);
-            let copied: Vec<CopiedKey> = same
-                .iter()
-                .filter_map(|k| {
-                    Some(CopiedKey {
-                        offset: k.time - t0,
-                        keyframe: spec?.keyframes.get(&k.time)?.clone(),
-                    })
-                })
-                .collect();
-            s.clipboard = Some(KeyClipboard {
-                attr: first.attr.clone(),
-                keys: copied,
+            let t0 = ours.iter().map(|k| k.time).min().unwrap_or(first.time);
+            let mut props: Vec<CopiedProp> = Vec::new();
+            for k in ours {
+                let Some(keyframe) = query::attr_spec(stage, &k.path, &k.attr)
+                    .and_then(|spec| spec.keyframes.get(&k.time))
+                    .cloned()
+                else {
+                    continue;
+                };
+                let Some((_, rel)) = crate::expr::relative_to_layer(stage, &k.path) else {
+                    continue;
+                };
+                let copied = CopiedKey {
+                    offset: k.time - t0,
+                    keyframe,
+                };
+                match props.iter_mut().find(|p| p.rel == rel && p.attr == k.attr) {
+                    Some(p) => p.keys.push(copied),
+                    None => props.push(CopiedProp {
+                        rel,
+                        attr: k.attr.clone(),
+                        keys: vec![copied],
+                    }),
+                }
+            }
+            s.clipboard = (!props.is_empty()).then_some(KeyClipboard {
+                props,
+                values: false,
             });
         }
         ids::ENABLE_EXPRESSIONS | ids::DISABLE_EXPRESSIONS => {
@@ -3762,11 +4853,11 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 return id == ids::PASTE_REVERSED;
             };
             let reversed = id == ids::PASTE_REVERSED;
-            for l in &layers {
-                let kt = query::to_key_time(stage, l, now);
+            let items = key_paste_items(stage, &clip, &s.selected_props, &layers, now);
+            if !items.is_empty() {
                 cx.invoke_with(
-                    "key.paste",
-                    json!({"path": l, "attr": clip.attr, "time": kt, "keys": clip.keys, "reversed": reversed}),
+                    "key.paste_many",
+                    json!({"items": items, "reversed": reversed && !clip.values, "values": clip.values}),
                 );
             }
         }
@@ -3775,6 +4866,92 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         id => return ACTIONS.iter().any(|(a, _)| *a == id),
     }
     true
+}
+
+/// Edit ▸ Copy on properties without selected keyframes: the values of the
+/// first one's layer's properties at `now` (comp time).
+fn copy_values(
+    stage: &bae_model::Stage,
+    props: &[(PrimPath, String)],
+    now: Time,
+) -> Vec<CopiedProp> {
+    let Some(layer) = props
+        .first()
+        .and_then(|(p, _)| query::owning_layer(stage, p))
+    else {
+        return Vec::new();
+    };
+    let mut eval = bae_anim::Evaluator::new();
+    props
+        .iter()
+        .filter(|(p, _)| query::owning_layer(stage, p).as_ref() == Some(&layer))
+        .filter_map(|(path, attr)| {
+            let (_, rel) = crate::expr::relative_to_layer(stage, path)?;
+            let value = common::current_value(&mut eval, stage, path, attr, now)?;
+            Some(CopiedProp {
+                rel,
+                attr: attr.clone(),
+                keys: vec![CopiedKey {
+                    offset: Time::ZERO,
+                    keyframe: bae_model::Keyframe::linear(value),
+                }],
+            })
+        })
+        .collect()
+}
+
+/// The `key.paste_many` items of Edit ▸ Paste (AE): one copied property goes
+/// onto the selected properties that take its values; otherwise every copied
+/// property goes onto the same property of each selected layer. Offset 0
+/// lands at `now`.
+fn key_paste_items(
+    stage: &bae_model::Stage,
+    clip: &KeyClipboard,
+    selected: &[(PrimPath, String)],
+    layers: &[PrimPath],
+    now: Time,
+) -> Vec<bae_motion::PasteKeysItem> {
+    let takes = |path: &PrimPath, attr: &str, prop: &CopiedProp| {
+        let Some(view) = stage.prim(path) else {
+            return false;
+        };
+        query::locked_layer_of(stage, path).is_none()
+            && bae_model::schema::is_animatable(view.prim_type(), attr)
+            && prop.keys.iter().all(|k| {
+                bae_model::schema::check_value(path, view.prim_type(), attr, &k.keyframe.value)
+                    .is_ok()
+            })
+    };
+    let item = |path: PrimPath, attr: &str, prop: &CopiedProp| bae_motion::PasteKeysItem {
+        time: query::to_key_time(stage, &path, now),
+        path,
+        attr: attr.to_owned(),
+        keys: prop.keys.clone(),
+    };
+    if let [prop] = clip.props.as_slice() {
+        let onto: Vec<_> = selected
+            .iter()
+            .filter(|(p, a)| takes(p, a, prop))
+            .map(|(p, a)| item(p.clone(), a, prop))
+            .collect();
+        if !onto.is_empty() {
+            return onto;
+        }
+    }
+    let mut items = Vec::new();
+    for layer in layers {
+        for prop in &clip.props {
+            let path = if prop.rel.is_empty() {
+                Some(layer.clone())
+            } else {
+                PrimPath::new(&format!("{layer}/{}", prop.rel)).ok()
+            };
+            if let Some(path) = path.filter(|p| takes(p, &prop.attr, prop)) {
+                items.push(item(path, &prop.attr, prop));
+            }
+        }
+    }
+    items
 }
 
 /// Where `copied` (a content prim of some layer) goes on `layer`: the same
@@ -3811,6 +4988,7 @@ fn content_container(
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
     ("Interpret Footage: Main...", "解释素材：主要..."),
+    ("Interpret Footage: Proxy...", "解释素材：代理..."),
     // Expression and keyframe commands (AE 26's Chinese menus).
     ("Set Keyframe", "设置关键帧"),
     ("Null Controllers for Path Points", "路径点的空控制器"),
@@ -3823,6 +5001,116 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "创建位置点的控件空白",
     ),
     ("Track this Property", "跟踪此属性"),
+    ("Select Next Item", "选择下一项"),
+    ("Select Previous Item", "选择上一项"),
+    ("Extend Selection to Next Item", "扩展选区到下一项"),
+    ("Extend Selection to Previous Item", "扩展选区到上一项"),
+    ("Expand Selected Item", "展开所选项"),
+    ("Collapse Selected Item", "折叠所选项"),
+    // $$$/AE/KB/S/RenderQueuePanel/StartRenderQueue, StopRenderQueue.
+    ("Start Render", "开始渲染"),
+    // $$$/AE/KB/S/*/Text* (the text editing shortcuts).
+    (
+        "Align Selected Text Left (Horiz) or Top (Vert)",
+        "向左对齐所选的文本（水平）或顶端对齐（垂直）",
+    ),
+    (
+        "Align Selected Text Center (Horiz or Vert)",
+        "将所选文本居中对齐（水平或垂直）",
+    ),
+    (
+        "Align Selected Text Right (Horiz) or Bottom (Vert)",
+        "向右对齐所选的文本（水平）或底端对齐（垂直）",
+    ),
+    (
+        "Justify Paragraph; Left Align Last Line",
+        "对齐段落；左对齐最后一行",
+    ),
+    (
+        "Justify Paragraph; Right Align Last Line",
+        "对齐段落；右对齐最后一行",
+    ),
+    (
+        "Justify Paragraph; Force Last Line",
+        "对齐段落；强制对齐最后一行",
+    ),
+    (
+        "Toggle All Caps for Selected Text",
+        "切换所选文本的所有大写形式",
+    ),
+    (
+        "Toggle Small Caps for Selected Text",
+        "切换所选文本的小写形式",
+    ),
+    ("Auto Leading for Selected Text", "所选文本的自动行距"),
+    ("Increase Font Size by 2 px", "将字体大小增加 2 个像素"),
+    ("Increase Font Size by 10 px", "将字体大小增加 10 个像素"),
+    ("Decrease Font Size by 2 px", "将字体大小缩小 2 个像素"),
+    ("Decrease Font Size by 10 px", "将字体大小缩小 10 个像素"),
+    ("Increase Leading by 2 px", "将行距增加 2 个像素"),
+    ("Increase Leading by 10 px", "将行距增加 10 个像素"),
+    ("Decrease Leading by 2 px", "将行距缩小 2 个像素"),
+    ("Decrease Leading by 10 px", "将行距缩小 10 个像素"),
+    ("Increase Baseline Shift by 2 px", "将基线偏移增加 2 个像素"),
+    (
+        "Increase Baseline Shift by 10 px",
+        "将基线偏移增加 10 个像素",
+    ),
+    ("Decrease Baseline Shift by 2 px", "将基线偏移缩小 2 个像素"),
+    (
+        "Decrease Baseline Shift by 10 px",
+        "将基线偏移缩小 10 个像素",
+    ),
+    (
+        "Increase Kerning or Tracking by 20 px",
+        "将字偶距或字间距增加 20 个像素",
+    ),
+    (
+        "Increase Kerning or Tracking by 100 px",
+        "将字偶距或字间距增加 100 个像素",
+    ),
+    (
+        "Decrease Kerning or Tracking by 20 units",
+        "将字偶距或字间距缩小 20 个单位",
+    ),
+    (
+        "Decrease Kerning or Tracking by 100 units",
+        "将字偶距或字间距缩小 100 个单位",
+    ),
+    ("Reset Tracking of Selected Text", "重置所选文本的字间距"),
+    (
+        "Reset Horizontal Scale of Selected Text",
+        "重置所选文本的水平大小",
+    ),
+    (
+        "Reset Vertical Scale of Selected Text",
+        "重置所选文本的垂直比例",
+    ),
+    ("Toggle Superscript for Selected Text", "切换所选文本的上标"),
+    ("Toggle Subscript for Selected Text", "切换所选文本的下标"),
+    (
+        "Toggle Composer for Selected Paragraphs",
+        "切换所选段落的合成器",
+    ),
+    // $$$/AE/KB/S/Previewing/OpenComp, ViewerTabMenu/CloseAll.
+    (
+        "Switch Between Composition/Timeline Panels",
+        "在合成/时间轴面板之间切换",
+    ),
+    ("Close All", "全部关闭"),
+    // $$$/AE/KB/S/TimelineLayers/OpenSource, Previewing/CancelAllPreviews,
+    // TimelineNavigation/CompTimeZoomWorkArea, ProjectPanel/OpenItemWindow.
+    (
+        "Open Layer Source in Layer Panel",
+        "在图层面板中打开图层来源",
+    ),
+    ("Cancel Preview", "取消预览"),
+    ("Zoom to Work Area", "缩放至工作区域"),
+    (
+        "Open Footage Item in Footage Panel",
+        "在素材面板中打开素材项",
+    ),
+    ("Stop Render", "停止渲染"),
     ("Track Mask", "跟踪蒙版"),
     ("Lift Work Area", "提升工作区域"),
     ("Extract Work Area", "提取工作区域"),
@@ -3865,11 +5153,52 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Best Quality", "最佳品质"),
     ("Draft Quality", "草图品质"),
     ("Wireframe Quality", "线框品质"),
+    ("Sampling", "采样"),
+    (
+        "Set Layer Sampling Quality to Bilinear",
+        "将图层采样质量设为双线性",
+    ),
+    (
+        "Set Layer Sampling Quality to Bicubic",
+        "将图层采样质量设为双三次",
+    ),
     ("Show Position", "显示位置"),
     ("Show Effects", "显示效果"),
     ("Add Effects to Shown Properties", "将效果添加到显示的属性"),
     ("Add Position to Shown Properties", "将位置添加到显示的属性"),
     ("Position: Add or Remove Keyframe", "位置：添加或移除关键帧"),
+    (
+        "Add and Reveal a New Position Keyframe",
+        "添加并显示新的位置关键帧",
+    ),
+    (
+        "Add and Reveal a New Anchor Point Keyframe",
+        "添加并显示新的锚点关键帧",
+    ),
+    (
+        "Add and Reveal a New Scale Keyframe",
+        "添加并显示新的缩放关键帧",
+    ),
+    (
+        "Add and Reveal a New Rotation Keyframe",
+        "添加并显示新的旋转关键帧",
+    ),
+    (
+        "Add and Reveal a New Opacity Keyframe",
+        "添加并显示新的不透明度关键帧",
+    ),
+    (
+        "Add and Reveal a New Audio Levels Keyframe",
+        "添加并显示新的音频级别关键帧",
+    ),
+    (
+        "Add and Reveal a New Mask Shape Keyframe",
+        "添加并显示新的蒙版形状关键帧",
+    ),
+    (
+        "Add and Reveal a New Mask Feather Keyframe",
+        "添加并显示新的蒙版羽化关键帧",
+    ),
     ("Show Scale", "显示缩放"),
     ("Add Scale to Shown Properties", "将缩放添加到显示的属性"),
     ("Scale: Add or Remove Keyframe", "缩放：添加或移除关键帧"),
@@ -3932,6 +5261,14 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("AE Script (.jsx)...", "AE 脚本 (.jsx)..."),
     ("Export AE Script", "导出 AE 脚本"),
     ("AE Script", "AE 脚本"),
+    ("Lottie (.json)...", "Lottie 动画 (.json)..."),
+    ("Export Lottie", "导出 Lottie"),
+    ("Lottie", "Lottie"),
+    ("The project has no composition.", "项目中没有合成。"),
+    (
+        "{n} items have no place in Lottie and were left out:",
+        "{n} 项在 Lottie 中没有对应，已略去：",
+    ),
     (
         "Could not write {path}: {error}",
         "无法写入 {path}：{error}",
@@ -3951,6 +5288,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Set Proxy", "设置代理"),
     ("Use Proxy", "使用代理"),
     ("Reveal Layer Source in Project", "在项目中显示图层源"),
+    (
+        "Reveal Layer in Project Flowchart",
+        "在项目流程图中显示图层",
+    ),
     ("Remember Interpretation", "记住解释"),
     ("Apply Interpretation", "应用解释"),
     // AE 2026 zh_CN menus.
@@ -3966,9 +5307,100 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Link Focus Distance to Layer", "将焦距链接到图层"),
     ("Set Focus Distance to Layer", "将焦距设置为图层"),
     ("Create Orbit Null", "创建空轨道"),
+    ("Create Stereo 3D Rig", "创建立体 3D 设备"),
+    ("Set Poster Time", "设置海报时间"),
+    ("Hide Locked Masks", "隐藏锁定的蒙版"),
+    ("Feather Falloff", "羽化衰减"),
+    ("Mask Motion Blur", "蒙版运动模糊"),
+    ("Create VR Environment...", "创建 VR 环境..."),
+    ("Extract Cubemap...", "提取立方图…"),
+    ("Scene Edit Detection...", "场景编辑检测..."),
+    // $$$/AE/Script/EffectInstance3D/…
+    ("Create 3D Layer Instance", "创建 3D 图层实例"),
+    (
+        "Replace Selected Layers with Selected Project Item",
+        "将所选图层取代为所选项目项",
+    ),
+    ("Show Flowchart for Project", "显示项目的流程图"),
+    ("Keyboard Shortcuts...", "键盘快捷键..."),
+    ("Provide Feedback...", "提供反馈..."),
+    ("BAE In-App Tutorials...", "BAE 应用内教程..."),
+    ("BAE Online Tutorials...", "BAE 在线教程..."),
+    ("Scripting Help...", "脚本帮助..."),
+    ("Expression Reference...", "表达式引用..."),
+    ("Effect Reference...", "效果参考..."),
+    ("Animation Presets...", "动画预设..."),
+    ("Online User Forums...", "联机用户论坛..."),
+    // The undo name of `layer.replace_source`.
+    ("Replace Layer Source", "替换图层源"),
+    (
+        "Switch Between Current and Last Accessed Composition",
+        "在当前和上次访问的合成之间切换",
+    ),
+    ("Error: No composition selected.", "错误 - 未选择合成。"),
+    // $$$/AE/KB/S/General/…Quality…
+    (
+        "Set Layer Quality to Best for Focused Comp and Precomps Nested Within it",
+        "将“图层质量”设置为“最佳”，以便对嵌套在其中的焦点合成和预合成进行处理",
+    ),
+    (
+        "Set Layer Quality to Draft for Focused Comp and Precomps Nested Within it",
+        "将“图层质量”设置为“草稿”，以便对嵌套在其中的焦点合成和预合成进行处理",
+    ),
+    (
+        "Set Layer Quality to Wireframe for All Layers in a Comp",
+        "将合成中所有图层的“图层质量”设置为“线框”",
+    ),
+    // $$$/AE/KB/S/General/…
+    ("Switch to Next Item in Viewer", "切换到查看器中的下一项"),
+    (
+        "Switch to Previous Item in Viewer",
+        "切换到查看器中的上一项",
+    ),
+    (
+        "Toggle Casts Shadows for Selected 3D Layers",
+        "切换投射所选 3D 图层的阴影",
+    ),
+    ("Error: No layers selected.", "错误 - 未选择图层。"),
+    (
+        "Error: Please select a 3D layer to copy.",
+        "错误 - 请选择要复制的 3D 图层。",
+    ),
+    (
+        "Error: Cameras and Lights are not supported.",
+        "错误 - 不支持相机和灯光。",
+    ),
+    ("Save Current Preview...", "保存当前预览..."),
+    ("Audio", "音频"),
+    // $$$/AE/KB/S/Previewing/PreviewAudio…
+    ("Audio Preview (Here Forward)", "音频预览（从当前处开始）"),
+    ("Audio Preview (Work Area)", "音频预览（工作区域）"),
+    (
+        "Save Current Preview (Shift + Numpad 0)",
+        "保存当前预览（Shift + 数字小键盘 0）",
+    ),
+    (
+        "Create Environment Light Background Layer",
+        "创建环境光背景图层",
+    ),
+    // AE's Create 3D Environment Layer script alerts.
+    ("Error: Please select a composition.", "错误: 请选择合成。"),
+    (
+        "Error: Please select one Environment light.",
+        "错误 - 请选择一种环境光。",
+    ),
+    (
+        "Error: Please select an Environment light.",
+        "错误 - 请选择环境光。",
+    ),
+    (
+        "Error: Environment light set to Default. Please choose a light source to create a background layer.",
+        "错误 - 环境光被设置为默认。请选择光源以创建背景图层。",
+    ),
     ("Control Light with Camera", "使用摄像机控制光线"),
     ("Create Cameras from 3D Model", "基于 3D 模型生成摄像机"),
     ("Create Lights from 3D Model", "从 3D 模型创建光线"),
+    ("3D Shape", "3D 形状"),
     ("Enable Logging", "启用日志记录"),
     // File ▸ Dependencies (AE 2026 zh_CN: menu items and their alerts).
     ("Remove Unused Footage", "删除未用过的素材"),
