@@ -4,7 +4,7 @@ pub use actions::Requests;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use bae_model::{PrimPath, Stage};
 use serde_json::{Value, json};
@@ -165,8 +165,11 @@ fn call_system(command: &str) -> Result<Value> {
 pub struct Desktop(Arc<State>);
 
 struct State {
-    /// The app's preferences (none until the app attaches them: writes refused).
-    prefs: Mutex<Option<Arc<bae_prefs::PrefsStore>>>,
+    /// The app's preferences (none until the app attaches them: writes
+    /// refused). Held weakly: the app owns the store, whose subscribers hold
+    /// the session, and a strong reference here kept both alive after the app
+    /// was dropped.
+    prefs: Mutex<Weak<bae_prefs::PrefsStore>>,
     /// `Folder.current`, once a script sets it.
     current: Mutex<Option<PathBuf>>,
     settings: Mutex<Settings>,
@@ -214,8 +217,8 @@ impl Desktop {
 
     /// The preferences [`WRITE_FILES_PREF`] is read from, live: a change in
     /// Preferences applies to the next file a script writes.
-    pub fn use_preferences(&self, prefs: Arc<bae_prefs::PrefsStore>) {
-        *self.0.prefs.lock().unwrap() = Some(prefs);
+    pub fn use_preferences(&self, prefs: &Arc<bae_prefs::PrefsStore>) {
+        *self.0.prefs.lock().unwrap() = Arc::downgrade(prefs);
     }
 
     /// Whether scripts may write files, run commands and use the network.
@@ -224,7 +227,7 @@ impl Desktop {
             .prefs
             .lock()
             .unwrap()
-            .as_ref()
+            .upgrade()
             .is_some_and(|p| p.current().bool(WRITE_FILES_PREF))
     }
 
@@ -643,7 +646,8 @@ mod settings_tests {
 mod file_tests {
     use super::*;
 
-    fn desktop(write_files: bool) -> Desktop {
+    /// A desktop and the preferences it reads (kept alive by the caller).
+    fn desktop(write_files: bool) -> (Desktop, Arc<bae_prefs::PrefsStore>) {
         let d = Desktop::new(
             crate::SharedRenderQueue::default(),
             bae_ui::files::ProjectFile::default(),
@@ -653,13 +657,13 @@ mod file_tests {
         let mut p = (*prefs.current()).clone();
         p.set(WRITE_FILES_PREF, write_files);
         prefs.set(p).unwrap();
-        d.use_preferences(prefs);
-        d
+        d.use_preferences(&prefs);
+        (d, prefs)
     }
 
     #[test]
     fn paths_resolve_as_extendscript_names_them() {
-        let d = desktop(false);
+        let (d, _prefs) = desktop(false);
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(d.resolve("x"), app_folder().join("x"));
         assert_eq!(
@@ -678,7 +682,7 @@ mod file_tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("out.txt");
         let text = json!({"path": file, "text": "x"});
-        let d = desktop(false);
+        let (d, _prefs) = desktop(false);
         // As in AE: open succeeds, the write is refused.
         assert_eq!(
             d.file("open", &json!({"path": file, "mode": "w"})).unwrap(),
@@ -702,7 +706,7 @@ mod file_tests {
         assert!(d.file("remove", &json!({"path": file})).is_err());
         assert!(file.exists());
 
-        let d = desktop(true);
+        let (d, _prefs) = desktop(true);
         d.file("open", &json!({"path": file, "mode": "w"})).unwrap();
         d.file("append", &text).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "x");

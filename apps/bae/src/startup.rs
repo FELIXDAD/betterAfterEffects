@@ -84,7 +84,7 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     // Scripts run from the menus, `bae --headless` and MCP all write files
     // only with "Allow Scripts to Write Files and Access Network".
     if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
-        desktop.use_preferences(prefs.clone());
+        desktop.use_preferences(&prefs);
     }
     #[cfg(windows)]
     bae_media::media_foundation::set_hardware_decoding(

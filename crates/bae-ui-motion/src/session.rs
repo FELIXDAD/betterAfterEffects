@@ -962,6 +962,11 @@ impl Session {
         self.times.get(comp).copied().unwrap_or(Time::ZERO)
     }
 
+    /// The layer opened in the Layer panel (from the Timeline), if any.
+    pub fn opened_layer(&self) -> Option<&PrimPath> {
+        self.layer_panel.as_ref()
+    }
+
     /// Current time of the active comp.
     pub fn active_time(&self) -> Time {
         self.active_comp

@@ -428,9 +428,13 @@ fn project_panel_enter_renames_the_selected_item() {
 #[test]
 fn numpad_enter_opens_the_layer_instead_of_renaming() {
     let mut h = comp_with_solid();
+    let layer = h.state().layers()[0].clone();
     let at = layer_row(&h, "Dark Gray Solid 1");
     click_at(&mut h, at);
-    assert!(find_text(&h, "Layer Dark Gray Solid 1").is_none());
+    // The Layer tab names the selected layer until one is opened: what was
+    // opened is the session's.
+    let opened = |h: &Ui| h.state().session().lock().opened_layer().cloned();
+    assert_eq!(opened(&h), None);
     for pressed in [true, false] {
         send(
             &mut h,
@@ -445,6 +449,7 @@ fn numpad_enter_opens_the_layer_instead_of_renaming() {
     }
     settle(&mut h);
     assert!(rename_field_value(&h).is_none(), "numpad Enter renamed");
+    assert_eq!(opened(&h), Some(layer));
     assert!(
         find_text(&h, "Layer Dark Gray Solid 1").is_some(),
         "{:?}",

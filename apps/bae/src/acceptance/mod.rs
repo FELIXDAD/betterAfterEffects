@@ -238,7 +238,7 @@ impl Gui {
         let prefs = Arc::new(bae_prefs::PrefsStore::default());
         app.insert_resource(prefs.clone());
         if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
-            desktop.use_preferences(prefs.clone());
+            desktop.use_preferences(&prefs);
         }
         let mut workspace = Workspace::new(&mut app, WorkbenchState::default());
         workspace.set_extra_commands(doc.command_titles());
