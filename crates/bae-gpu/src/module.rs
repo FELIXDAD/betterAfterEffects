@@ -31,6 +31,10 @@ impl AppModule for GpuModule {
     fn build(&self, app: &mut AppBuilder) {
         // The placeholder (with the `--json` argument) must exist first.
         app.add_module(bae_platform::PlatformModule);
+        #[cfg(windows)]
+        if let Some(dirs) = app.resource::<bae_platform::AppDirs>() {
+            wgpu_hal::dx12::set_fxc_cache_directory(dirs.cache.join("fxc"));
+        }
         if app.resource::<GpuContextDescriptor>().is_none() {
             app.insert_resource(GpuContextDescriptor::default().with_env());
         }

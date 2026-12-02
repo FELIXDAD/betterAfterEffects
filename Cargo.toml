@@ -233,8 +233,8 @@ cc = "1.11.2"
 epaint = { path = "vendor/epaint" }
 # wgpu-hal 30.0.2 with FXC shader blobs copied out before wgpu-hal's per-device shader
 # cache shares them between threads: FXC's ID3DBlob reference count is not atomic, and
-# concurrent pipeline creation on one device corrupted the heap (#154). Delete when
-# upstream stops sharing FXC blobs across threads. Details: vendor/wgpu-hal/BAE-PATCH.md.
+# concurrent pipeline creation on one device corrupted the heap (#154). BAE also caches
+# compiled FXC bytecode on disk. Upgrade criteria: vendor/wgpu-hal/BAE-PATCH.md.
 wgpu-hal = { path = "vendor/wgpu-hal" }
 
 # ---------------------------------------------------------------------------
