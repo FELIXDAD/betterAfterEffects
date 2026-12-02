@@ -523,6 +523,45 @@ pub struct QueueOutput {
     pub compression: Option<String>,
     /// Starting # of an image sequence; `None`: Use Comp Frame Number.
     pub start_number: Option<i64>,
+    /// Resize and Crop.
+    pub geometry: OutputGeometry,
+}
+
+/// An output module's Resize and Crop (AE keeps their values while they are
+/// off).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct OutputGeometry {
+    /// Resize on.
+    pub resize: bool,
+    /// Resize to, pixels; `None`: the rendered size.
+    pub size: Option<[u32; 2]>,
+    /// The Composition Settings preset picked in Resize to (`None`: Custom).
+    pub preset: Option<usize>,
+    pub lock_aspect: bool,
+    /// Resize Quality High (else Low).
+    pub high_quality: bool,
+    /// Crop on.
+    pub crop: bool,
+    /// Use Region of Interest (the edges come from the viewer's).
+    pub roi: bool,
+    /// Pixels taken off the top, left, bottom and right; negative ones add.
+    pub edges: [i32; 4],
+}
+
+impl Default for OutputGeometry {
+    fn default() -> Self {
+        Self {
+            resize: false,
+            size: None,
+            preset: None,
+            lock_aspect: true,
+            high_quality: true,
+            crop: false,
+            roi: false,
+            edges: [0; 4],
+        }
+    }
 }
 
 impl QueueOutput {
@@ -540,6 +579,7 @@ impl QueueOutput {
             straight: false,
             compression: None,
             start_number: None,
+            geometry: OutputGeometry::default(),
         }
     }
 
@@ -555,6 +595,8 @@ impl QueueOutput {
             && !self.straight
             && self.compression.is_none()
             && self.start_number.is_none()
+            && !self.geometry.resize
+            && !self.geometry.crop
     }
     /// Switches the format, the output's extension and its frame numbering
     /// with it (a movie is one file, a sequence numbers its files), and the
@@ -1192,6 +1234,18 @@ fn export_settings(
     };
     if job.format.is_image() {
         settings.start_number = job.start_number;
+    }
+    let g = &job.geometry;
+    if g.resize
+        && let Some(size) = g.size
+    {
+        settings.resize = Some(bae_render::export::ExportResize {
+            size,
+            high_quality: g.high_quality,
+        });
+    }
+    if g.crop {
+        settings.crop = g.edges;
     }
     if has_bit_rate(job.format) {
         settings.bit_rate = Some((job.bit_rate_mbps.clamp(0.1, 800.0) * 1e6) as u64);
@@ -3925,6 +3979,132 @@ mod tests {
             [0.5, 0.5, 0.5, 1.0],
             "alpha movie",
         );
+    }
+
+    /// Output Module Resize (High and Low) and Crop (taking pixels off and
+    /// adding transparent ones), rendered and read back.
+    #[test]
+    fn output_module_resize_and_crop_are_written() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut b = bae_render::fixture::SceneBuilder::new();
+        let comp = b
+            .comp("main", 40, 24, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        // Red on the left half, blue on the right.
+        b.solid_layer(&comp, "red", [1.0, 0.0, 0.0, 1.0], [20, 24], [0.0, 0.0])
+            .unwrap();
+        b.solid_layer(&comp, "blue", [0.0, 0.0, 1.0, 1.0], [20, 24], [20.0, 0.0])
+            .unwrap();
+        let stage = Project::from_stage(b.into_stage()).stage;
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        let mut add = |name: &str, geometry: OutputGeometry| {
+            let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+            let item = q.item_mut(id).unwrap();
+            let m = &mut item.outputs[0];
+            m.output = dir.path().join(name).to_string_lossy().into_owned();
+            m.channels = Channels::RgbAlpha;
+            m.geometry = geometry;
+            (item.start, item.end) = (0, 0);
+        };
+        let resize = |high_quality| OutputGeometry {
+            resize: true,
+            size: Some([20, 12]),
+            high_quality,
+            ..OutputGeometry::default()
+        };
+        let crop = |edges| OutputGeometry {
+            crop: true,
+            edges,
+            ..OutputGeometry::default()
+        };
+        add("high.png", resize(true));
+        add("low.png", resize(false));
+        add("crop.png", crop([4, 20, 0, 0]));
+        add("grow.png", crop([-2, -3, 0, 0]));
+        add(
+            "both.png",
+            OutputGeometry {
+                crop: true,
+                edges: [0, 10, 0, 0],
+                ..resize(true)
+            },
+        );
+        // Off: the values stay but nothing changes.
+        add(
+            "off.png",
+            OutputGeometry {
+                resize: false,
+                crop: false,
+                edges: [5; 4],
+                ..resize(true)
+            },
+        );
+        assert!(q.begin());
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        while let Some(job) = q.take_next(&frames) {
+            let status =
+                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
+        }
+        let decode = |name: &str| {
+            let formats = bae_media::MediaFormats::from_formats(bae_media::builtin_formats());
+            let mut source = formats
+                .open(&dir.path().join(name), &bae_media::OpenOptions::default())
+                .unwrap();
+            source.decode_cpu(&bae_media::FrameRequest::new(0)).unwrap()
+        };
+        let near = |got: [f32; 4], want: [f32; 4], what: &str| {
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.02),
+                "{what}: {got:?}, want {want:?}"
+            );
+        };
+        const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+        const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+        for name in ["high.png", "low.png"] {
+            let f = decode(name);
+            assert_eq!((f.width, f.height), (20, 12), "{name}");
+            near(f.pixel_f32(2, 6), RED, name);
+            near(f.pixel_f32(17, 6), BLUE, name);
+            // The halves meet half way, softened by the filter.
+            let [r, _, b, _] = f.pixel_f32(9, 6);
+            assert!(r > 0.5 && b < 0.5, "{name}: {r} {b}");
+        }
+        let f = decode("crop.png");
+        assert_eq!((f.width, f.height), (20, 20));
+        near(f.pixel_f32(0, 0), BLUE, "crop");
+        near(f.pixel_f32(19, 19), BLUE, "crop");
+        let f = decode("grow.png");
+        assert_eq!((f.width, f.height), (43, 26));
+        assert_eq!(f.pixel_f32(1, 1)[3], 0.0, "added pixels are transparent");
+        near(f.pixel_f32(3, 2), RED, "grow");
+        near(f.pixel_f32(42, 25), BLUE, "grow");
+        let f = decode("both.png");
+        assert_eq!((f.width, f.height), (10, 12));
+        near(f.pixel_f32(3, 6), BLUE, "resized, then cropped");
+        let f = decode("off.png");
+        assert_eq!((f.width, f.height), (40, 24));
+    }
+
+    #[test]
+    fn final_size_is_resized_then_cropped() {
+        let mut s = bae_render::export::ExportSettings::new(ExportFormat::Png, "a.png");
+        assert_eq!(s.final_size([1920, 1080]), Some([1920, 1080]));
+        s.resize = Some(bae_render::export::ExportResize {
+            size: [960, 540],
+            high_quality: true,
+        });
+        s.crop = [100, 0, 0, -10];
+        assert_eq!(s.final_size([1920, 1080]), Some([970, 440]));
+        s.crop = [540, 0, 0, 0];
+        assert_eq!(s.final_size([1920, 1080]), None);
     }
 
     /// A TIFF tag's first value.

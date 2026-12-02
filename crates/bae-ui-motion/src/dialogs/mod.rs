@@ -653,7 +653,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::TransformValue(d) => d.ui(ctx, cx),
             Dialog::MaskValue(d) => d.ui(ctx, cx),
             Dialog::RenderSettings(d) => d.ui(ctx, cx),
-            Dialog::OutputModule(d) => d.ui(ctx, cx),
+            Dialog::OutputModule(d) => d.ui(ctx, cx, &session),
             Dialog::CompFromSelection(d) => d.ui(ctx, cx, &session),
             Dialog::Alert { title, message } => alert_ui(ctx, title, message),
             Dialog::AeImportReport(r) => ae_import::ui(ctx, r),

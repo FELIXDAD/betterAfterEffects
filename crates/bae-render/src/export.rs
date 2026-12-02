@@ -29,10 +29,13 @@ use parking_lot::Mutex;
 
 use crate::error::RenderError;
 use crate::eval::CompEvaluator;
-use crate::renderer::{OUTPUT_PARAMS_SIZE, OutputAlpha, RenderedFrame, Renderer, output_params};
+use crate::renderer::{
+    OUTPUT_PARAMS_SIZE, OutputAlpha, RenderedFrame, Renderer, output_params_cropped,
+};
 #[cfg(feature = "media")]
 use crate::request::BitDepth;
 use crate::request::RenderRequest;
+use crate::source::GpuImage;
 
 /// Rounds of `sampleImage` read-backs per exported frame (samples of layers
 /// whose own pixels come from samples need one more each).
@@ -304,6 +307,10 @@ pub struct ExportReadback {
     target: Option<Target>,
     uniform: wgpu::Buffer,
     params: Option<[u8; OUTPUT_PARAMS_SIZE as usize]>,
+    /// Output Module Resize and Crop ([`Self::set_geometry`]).
+    resize: Option<ExportResize>,
+    crop: [i32; 4],
+    resampler: Option<Resampler>,
 }
 
 impl std::fmt::Debug for ExportReadback {
@@ -336,7 +343,18 @@ impl ExportReadback {
             target: None,
             uniform,
             params: None,
+            resize: None,
+            crop: [0; 4],
+            resampler: None,
         }
+    }
+
+    /// Frames are scaled to `resize` (when set), then `crop` ([top, left,
+    /// bottom, right] pixels; negative values add transparent ones) is taken
+    /// off, as AE's Output Module Resize and Crop.
+    pub fn set_geometry(&mut self, resize: Option<ExportResize>, crop: [i32; 4]) {
+        self.resize = resize;
+        self.crop = crop;
     }
 
     /// Frames submitted and not yet collected.
@@ -368,8 +386,14 @@ impl ExportReadback {
         tag: u64,
     ) -> Result<(), RenderError> {
         let device = self.gpu.device();
-        let [w, h] = frame.image.texel_size();
-        let (w, h) = (w.max(1), h.max(1));
+        let rendered = frame.image.texel_size();
+        let resize = self
+            .resize
+            .filter(|r| r.size != rendered && r.size[0] > 0 && r.size[1] > 0);
+        let [sw, sh] = resize.map_or(rendered, |r| r.size);
+        let [top, left, bottom, right] = self.crop.map(i64::from);
+        let w = (i64::from(sw) - left - right).clamp(1, 1 << 15) as u32;
+        let h = (i64::from(sh) - top - bottom).clamp(1, 1 << 15) as u32;
         if !self
             .target
             .as_ref()
@@ -397,9 +421,13 @@ impl ExportReadback {
                 size: [w, h],
             });
         }
-        let target = self.target.as_ref().expect("just ensured");
         // Ordered before this submission, after the earlier ones that read it.
-        let params = output_params(alpha, format.is_float());
+        let params = output_params_cropped(
+            alpha,
+            format.is_float(),
+            [self.crop[1], self.crop[0]],
+            [sw, sh],
+        );
         if self.params != Some(params) {
             self.gpu.queue().write_buffer(&self.uniform, 0, &params);
             self.params = Some(params);
@@ -426,9 +454,21 @@ impl ExportReadback {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("bae-render.export"),
         });
+        let image = match resize {
+            Some(r) => {
+                let key = (frame.image.texture.format(), rendered, r);
+                if self.resampler.as_ref().is_none_or(|s| s.key != key) {
+                    self.resampler = Some(Resampler::new(&self.gpu, key));
+                }
+                let resampler = self.resampler.as_ref().expect("just made");
+                resampler.record(device, &mut encoder, &frame.image)
+            }
+            None => frame.image.clone(),
+        };
+        let target = self.target.as_ref().expect("just ensured");
         renderer.record_output(
             &mut encoder,
-            frame,
+            &image,
             &target.view,
             format.texture_format(),
             &self.uniform,
@@ -774,6 +814,197 @@ impl ExportFormat {
     }
 }
 
+/// Output Module Resize: frames scaled to `size` before Crop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ExportResize {
+    /// Output size in pixels.
+    pub size: [u32; 2],
+    /// Resize Quality High (AE's bicubic, filtered when shrinking) or Low
+    /// (bilinear).
+    pub high_quality: bool,
+}
+
+/// One axis at a time, scales a premultiplied working image on the GPU
+/// (`gpu/resample.wgsl`) into two reused textures.
+struct Resampler {
+    /// Texture format, rendered size, resize.
+    key: (wgpu::TextureFormat, [u32; 2], ExportResize),
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    across: wgpu::Buffer,
+    down: wgpu::Buffer,
+    /// Scaled across: new width, rendered height.
+    mid: GpuImage,
+    out: GpuImage,
+}
+
+impl Resampler {
+    fn new(gpu: &GpuContext, key: (wgpu::TextureFormat, [u32; 2], ExportResize)) -> Self {
+        let device = gpu.device();
+        let (format, [sw, sh], resize) = key;
+        let [dw, dh] = resize.size;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("bae-render.export.resample"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("gpu/resample.wgsl").into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("bae-render.export.resample"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("bae-render.export.resample"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("bae-render.export.resample"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_full"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_resample"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let params = |src: [u32; 2], axis: u32, scale: f32| {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("bae-render.export.resample"),
+                size: 32,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let mut bytes = [0u8; 32];
+            bytes[0..4].copy_from_slice(&(src[0] as i32).to_ne_bytes());
+            bytes[4..8].copy_from_slice(&(src[1] as i32).to_ne_bytes());
+            bytes[8..12].copy_from_slice(&axis.to_ne_bytes());
+            bytes[12..16].copy_from_slice(&u32::from(resize.high_quality).to_ne_bytes());
+            bytes[16..20].copy_from_slice(&scale.to_ne_bytes());
+            gpu.queue().write_buffer(&buffer, 0, &bytes);
+            buffer
+        };
+        let across = params([sw, sh], 0, sw as f32 / dw.max(1) as f32);
+        let down = params([dw, sh], 1, sh as f32 / dh.max(1) as f32);
+        let texture = |size: [u32; 2]| {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("bae-render.export.resample"),
+                size: wgpu::Extent3d {
+                    width: size[0].max(1),
+                    height: size[1].max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            GpuImage::from_texture(texture, crate::source::ImageAlpha::Premultiplied)
+        };
+        Self {
+            key,
+            pipeline,
+            layout,
+            across,
+            down,
+            mid: texture([dw, sh]),
+            out: texture([dw, dh]),
+        }
+    }
+
+    /// Records the two passes scaling `source`; returns the scaled image.
+    fn record(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &GpuImage,
+    ) -> GpuImage {
+        self.pass(device, encoder, &source.view, &self.mid, &self.across);
+        self.pass(device, encoder, &self.mid.view, &self.out, &self.down);
+        self.out.clone()
+    }
+
+    fn pass(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        input: &wgpu::TextureView,
+        target: &GpuImage,
+        params: &wgpu::Buffer,
+    ) {
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bae-render.export.resample"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(input),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: params.as_entire_binding(),
+                },
+            ],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("bae-render.export.resample"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
 /// How an export writes alpha.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ExportAlpha {
@@ -839,6 +1070,11 @@ pub struct ExportSettings {
     pub bit_rate: Option<u64>,
     /// Write uncompressed 24-bit audio to QuickTime instead of AAC.
     pub pcm_audio: bool,
+    /// Output Module Resize.
+    pub resize: Option<ExportResize>,
+    /// Output Module Crop: pixels taken off the top, left, bottom and right
+    /// of the (resized) frame; negative values add transparent pixels.
+    pub crop: [i32; 4],
     /// Duration mixed at a time for movie sound and standalone WAV.
     pub audio_block: Time,
 }
@@ -857,8 +1093,21 @@ impl ExportSettings {
             alpha: ExportAlpha::default(),
             bit_rate: None,
             pcm_audio: format.is_quicktime(),
+            resize: None,
+            crop: [0; 4],
             audio_block: Time::ONE_SECOND,
         }
+    }
+
+    /// The size written for frames rendered at `rendered` pixels: resized,
+    /// then cropped (AE's Final Size); `None` when the crop leaves nothing.
+    pub fn final_size(&self, rendered: [u32; 2]) -> Option<[u32; 2]> {
+        let [w, h] = self.resize.map_or(rendered, |r| r.size);
+        let [top, left, bottom, right] = self.crop.map(i64::from);
+        let w = i64::from(w) - left - right;
+        let h = i64::from(h) - top - bottom;
+        let ok = |v: i64| (1..=1 << 15).contains(&v);
+        (ok(w) && ok(h)).then_some([w as u32, h as u32])
     }
 
     /// Checks the options (before any rendering).
@@ -1654,9 +1903,11 @@ pub fn export_frames(
             && job.times.first().is_some_and(|(frame, _)| frame.is_some()));
     let float_work = renderer.work_format(job.request) == wgpu::TextureFormat::Rgba32Float;
     let depth = job.settings.frames_in_flight.clamp(1, READBACK_DEPTH);
+    let mut readback = ExportReadback::new(renderer.gpu().clone(), depth);
+    readback.set_geometry(job.settings.resize, job.settings.crop);
     let mut run = Run {
         start_number: job.settings.start_number,
-        readback: ExportReadback::new(renderer.gpu().clone(), depth),
+        readback,
         sink: None,
         pending: VecDeque::with_capacity(depth + 1),
         stats: ExportStats::default(),
@@ -1719,10 +1970,16 @@ pub fn export_frames(
                 }
             }
             if run.sink.is_none() {
+                let size = job
+                    .settings
+                    .final_size(rendered.image.texel_size())
+                    .ok_or_else(|| {
+                        RenderError::Other("the output module's crop leaves no pixels".into())
+                    })?;
                 run.sink = Some(Sink::create(
                     job,
                     sequence,
-                    rendered.image.texel_size(),
+                    size,
                     job.settings
                         .start_number
                         .unwrap_or_else(|| frame.unwrap_or_default()),

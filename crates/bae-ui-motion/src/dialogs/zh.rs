@@ -170,6 +170,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Resize %:", "调整大小 %:"),
     ("Resize Quality:", "调整大小后的品质:"),
     ("High", "高"),
+    ("Low", "低"),
     ("Use Region of Interest", "使用目标区域"),
     ("Final Size: {w} x {h}", "最后大小: {w} x {h}"),
     ("Audio Output On", "打开音频输出"),

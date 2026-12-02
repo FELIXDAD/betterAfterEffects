@@ -12,6 +12,9 @@ struct Params {
     // z: a viewer's channel (0 RGB, 1 red, 2 green, 3 blue, 4 alpha, 5 RGB
     // straight); w: 1 = colorize the channel.
     mode: vec4<u32>,
+    // Export Crop: xy is added to the output pixel to find the source pixel;
+    // zw > 0: the source size, pixels outside it are transparent.
+    src: vec4<i32>,
 }
 
 @group(0) @binding(0) var t_in: texture_2d<f32>;
@@ -26,7 +29,15 @@ fn vs_full(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn fs_out(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    var c = textureLoad(t_in, vec2<i32>(floor(pos.xy)), 0);
+    let p = vec2<i32>(floor(pos.xy)) + params.src.xy;
+    var size = vec2<i32>(textureDimensions(t_in));
+    if params.src.z > 0 {
+        size = min(size, params.src.zw);
+    }
+    var c = vec4<f32>(0.0);
+    if all(p >= vec2<i32>(0)) && all(p < size) {
+        c = textureLoad(t_in, p, 0);
+    }
     c.a = clamp(c.a, 0.0, 1.0);
     // Viewer display (AE Exposure, Show Channel): never in exports.
     if params.bg.w != 0.0 {

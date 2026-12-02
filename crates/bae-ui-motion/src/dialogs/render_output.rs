@@ -765,6 +765,12 @@ pub struct OutputModule {
     straight: bool,
     /// Starting # when Use Comp Frame Number is off.
     start: Option<i64>,
+    /// Resize and Crop.
+    geo: render_queue::OutputGeometry,
+    /// The comp's size and its viewer's region of interest ([left, top,
+    /// right, bottom], comp pixels), for Use Region of Interest.
+    comp_size: [u32; 2],
+    roi: Option<[f64; 4]>,
     /// Post-Render Action.
     post: usize,
     /// Main Options / Color.
@@ -828,6 +834,9 @@ impl OutputModule {
             channels: out.channels,
             straight: out.straight,
             start: out.start_number,
+            geo: out.geometry.clone(),
+            comp_size: [0; 2],
+            roi: None,
             post: if it.set_proxy.is_some() {
                 POST_SET_PROXY
             } else {
@@ -838,9 +847,21 @@ impl OutputModule {
         })
     }
 
-    pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &PanelContext<'_>) -> bool {
+    pub(crate) fn ui(
+        &mut self,
+        ctx: &egui::Context,
+        cx: &PanelContext<'_>,
+        session: &crate::session::SharedSession,
+    ) -> bool {
         let id = Id::new("bae-ui-motion.output-module");
         let info = query::comp_info(cx.stage, &self.comp);
+        self.comp_size = info.as_ref().map_or([0; 2], |i| [i.width, i.height]);
+        self.roi = session
+            .lock()
+            .roi
+            .clone()
+            .filter(|(comp, _)| *comp == self.comp)
+            .map(|(_, r)| r);
         let size = info.as_ref().map(|info| {
             let factor = crate::viewer::comp_resolution(cx.stage, &self.comp);
             self.resolution
@@ -898,6 +919,7 @@ impl OutputModule {
                         it.compression = o.compression.clone();
                         it.straight = self.straight;
                         it.start_number = self.start.filter(|_| o.format.is_image());
+                        it.geometry = self.geo.clone();
                     }
                 }
                 false
@@ -1101,16 +1123,7 @@ impl OutputModule {
             dialog::at_x(ui, 106.0);
             if numbering {
                 let mut n = self.start.unwrap_or(self.first) as f64;
-                if fields::number(
-                    ui,
-                    &mut n,
-                    -9_999_999.0..=99_999_999.0,
-                    0,
-                    "",
-                    tr("Starting #:"),
-                )
-                .changed()
-                {
+                if hot(ui, &mut n, -9_999_999.0..=99_999_999.0, tr("Starting #:")).changed() {
                     self.start = Some(n.round() as i64);
                 }
             } else {
@@ -1134,70 +1147,157 @@ impl OutputModule {
         });
         ui.add_space(12.0);
         let ratio = aspect_text(w, h);
-        dialog::group_box(ui, GroupTitle::FixedCheck(tr("Resize"), false), |ui| {
-            dialog::line(ui, 18.0, |ui| {
-                column_title(ui, 95.0, tr("Width"));
-                column_title(ui, 179.0, tr("Height"));
-                dialog::at_x(ui, 235.0);
-                dialog::fixed_check(ui, true, &ratio);
-            });
-            ui.add_space(10.0);
-            let sizes = |ui: &mut Ui| {
-                dialog::at_x(ui, 96.0);
-                ui.label(w.to_string());
-                dialog::at_x(ui, 162.0);
-                ui.label("x");
-                dialog::at_x(ui, 179.0);
-                ui.label(h.to_string());
-            };
-            dialog::line(ui, 18.0, |ui| {
-                dialog::label_to(ui, 85.0, tr("Rendering at:"));
-                sizes(ui);
-            });
-            ui.add_space(1.0);
-            dialog::line(ui, 24.0, |ui| {
-                dialog::label_to(ui, 85.0, tr("Resize to:"));
-                sizes(ui);
-                dialog::at_x(ui, 245.0);
-                dialog::fixed_dropdown(ui, "om-resize-preset", tr("Custom"), 270.0);
-            });
-            ui.add_space(3.0);
-            dialog::line(ui, 24.0, |ui| {
-                dialog::label_to(ui, 85.0, tr("Resize %:"));
-                dialog::at_x(ui, 162.0);
-                ui.label("x");
-                dialog::label_to(ui, 406.0, tr("Resize Quality:"));
-                dialog::at_x(ui, 415.0);
-                dialog::fixed_dropdown(ui, "om-resize-quality", tr("High"), 100.0);
+        let roi = self.roi_edges();
+        let comp_size = self.comp_size;
+        let g = &mut self.geo;
+        let size = g.size.unwrap_or([w, h]);
+        // AE greys a group while it is off and keeps its values.
+        let (resize_on, crop_on) = (g.resize, g.crop);
+        let mut resize = g.resize;
+        dialog::group_box(ui, GroupTitle::Check(tr("Resize"), &mut resize), |ui| {
+            dialog::enabled_ui(ui, resize_on, |ui| {
+                dialog::line(ui, 18.0, |ui| {
+                    column_title(ui, 95.0, tr("Width"));
+                    column_title(ui, 179.0, tr("Height"));
+                    dialog::at_x(ui, 235.0);
+                    bae_ui::widgets::checkbox(ui, &mut g.lock_aspect, &ratio);
+                });
+                ui.add_space(10.0);
+                dialog::line(ui, 18.0, |ui| {
+                    dialog::label_to(ui, 85.0, tr("Rendering at:"));
+                    dialog::at_x(ui, 96.0);
+                    ui.label(w.to_string());
+                    dialog::at_x(ui, 162.0);
+                    ui.label("x");
+                    dialog::at_x(ui, 179.0);
+                    ui.label(h.to_string());
+                });
+                ui.add_space(1.0);
+                dialog::line(ui, 24.0, |ui| {
+                    dialog::label_to(ui, 85.0, tr("Resize to:"));
+                    dialog::at_x(ui, 96.0);
+                    let [mut rw, mut rh] = size.map(f64::from);
+                    let across = hot(ui, &mut rw, 1.0..=30_000.0, tr("Width")).changed();
+                    dialog::at_x(ui, 162.0);
+                    ui.label("x");
+                    dialog::at_x(ui, 179.0);
+                    let down = hot(ui, &mut rh, 1.0..=30_000.0, tr("Height")).changed();
+                    if across || down {
+                        g.size = Some(locked_size(
+                            [rw, rh],
+                            [w, h],
+                            g.lock_aspect.then_some(across),
+                        ));
+                        g.preset = None;
+                    }
+                    dialog::at_x(ui, 245.0);
+                    // Custom, then the Composition Settings presets.
+                    let menu = super::comp_settings::preset_menu();
+                    let mut choices = vec![Choice::Item(tr("Custom")), Choice::Separator];
+                    choices.extend(menu.iter().map(|e| match e {
+                        Some((label, _)) => Choice::Item(label.as_str()),
+                        None => Choice::Separator,
+                    }));
+                    let mut i = g.preset.map_or(0, |p| p + 2);
+                    if dialog::dropdown(ui, "om-resize-preset", &mut i, &choices, 270.0).changed() {
+                        g.preset = i.checked_sub(2);
+                        if let Some(Some((_, size))) = g.preset.and_then(|p| menu.get(p)) {
+                            g.size = Some(*size);
+                        }
+                    }
+                });
+                ui.add_space(3.0);
+                dialog::line(ui, 24.0, |ui| {
+                    dialog::label_to(ui, 85.0, tr("Resize %:"));
+                    let percent = |part: u32, whole: u32| {
+                        format!("{:.2}", f64::from(part) * 100.0 / f64::from(whole.max(1)))
+                    };
+                    if resize_on {
+                        dialog::at_x(ui, 96.0);
+                        ui.label(percent(size[0], w));
+                    }
+                    dialog::at_x(ui, 162.0);
+                    ui.label("x");
+                    if resize_on {
+                        dialog::at_x(ui, 179.0);
+                        ui.label(percent(size[1], h));
+                    }
+                    dialog::label_to(ui, 406.0, tr("Resize Quality:"));
+                    dialog::at_x(ui, 415.0);
+                    let mut q = usize::from(g.high_quality);
+                    if dialog::dropdown(
+                        ui,
+                        "om-resize-quality",
+                        &mut q,
+                        &[Choice::Item(tr("Low")), Choice::Item(tr("High"))],
+                        100.0,
+                    )
+                    .changed()
+                    {
+                        g.high_quality = q == 1;
+                    }
+                });
             });
         });
+        g.resize = resize;
         ui.add_space(13.0);
-        dialog::group_box(ui, GroupTitle::FixedCheck(tr("Crop"), false), |ui| {
-            dialog::line(ui, 24.0, |ui| {
-                dialog::at_x(ui, 22.0);
-                dialog::fixed_check(ui, false, tr("Use Region of Interest"));
-                dialog::at_x(ui, 223.0);
-                ui.label(
-                    tr("Final Size: {w} x {h}")
-                        .replace("{w}", &w.to_string())
-                        .replace("{h}", &h.to_string()),
-                );
-            });
-            ui.add_space(9.0);
-            dialog::line(ui, 18.0, |ui| {
-                for (label, x, value_x) in [
-                    ("Top:", 0.0, 31.0),
-                    ("Left:", 119.0, 150.0),
-                    ("Bottom:", 239.0, 287.0),
-                    ("Right:", 375.0, 413.0),
-                ] {
-                    dialog::at_x(ui, x);
-                    ui.label(tr(label));
-                    dialog::at_x(ui, value_x);
-                    ui.label("0");
-                }
+        let resized = if resize_on { size } else { [w, h] };
+        let mut crop = g.crop;
+        dialog::group_box(ui, GroupTitle::Check(tr("Crop"), &mut crop), |ui| {
+            dialog::enabled_ui(ui, crop_on, |ui| {
+                dialog::line(ui, 24.0, |ui| {
+                    dialog::at_x(ui, 22.0);
+                    if bae_ui::widgets::checkbox(ui, &mut g.roi, tr("Use Region of Interest"))
+                        .changed()
+                        && g.roi
+                    {
+                        g.edges = roi.map_or([0; 4], |r| scaled_edges(r, comp_size, resized));
+                    }
+                    let [top, left, bottom, right] = if crop_on { g.edges } else { [0; 4] };
+                    let fw = i64::from(resized[0]) - i64::from(left) - i64::from(right);
+                    let fh = i64::from(resized[1]) - i64::from(top) - i64::from(bottom);
+                    dialog::at_x(ui, 223.0);
+                    ui.label(
+                        tr("Final Size: {w} x {h}")
+                            .replace("{w}", &fw.max(0).to_string())
+                            .replace("{h}", &fh.max(0).to_string()),
+                    );
+                });
+                ui.add_space(9.0);
+                dialog::line(ui, 18.0, |ui| {
+                    // Use Region of Interest sets the edges.
+                    if g.roi && ui.is_enabled() {
+                        ui.disable();
+                    }
+                    for (i, (label, x, value_x)) in [
+                        ("Top:", 0.0, 31.0),
+                        ("Left:", 119.0, 150.0),
+                        ("Bottom:", 239.0, 287.0),
+                        ("Right:", 375.0, 413.0),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        dialog::at_x(ui, x);
+                        ui.label(tr(label));
+                        dialog::at_x(ui, value_x);
+                        let mut v = f64::from(g.edges[i]);
+                        if hot(ui, &mut v, -30_000.0..=30_000.0, tr(label)).changed() {
+                            g.edges[i] = v.round() as i32;
+                        }
+                    }
+                });
             });
         });
+        g.crop = crop;
+    }
+
+    /// The comp viewer's region of interest as Crop edges ([top, left,
+    /// bottom, right], comp pixels), when it has one.
+    fn roi_edges(&self) -> Option<[f64; 4]> {
+        let [l, t, r, b] = self.roi?;
+        let [cw, ch] = self.comp_size.map(f64::from);
+        Some([t, l, ch - b, cw - r])
     }
 
     fn audio_output(&mut self, ui: &mut Ui) {
@@ -1355,6 +1455,44 @@ fn column_title(ui: &mut Ui, x: f32, text: &str) {
     ui.painter()
         .galley(egui::pos2(rect.left(), top), galley, ink);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
+}
+
+/// AE's whole-number hot text in a dialog: blue, no field underline; grey
+/// text in a greyed group.
+fn hot(
+    ui: &mut Ui,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    label: &str,
+) -> egui::Response {
+    if !ui.is_enabled() {
+        return ui.label(format!("{value:.0}"));
+    }
+    ui.add(
+        bae_ui::widgets::HotNumber::new(value)
+            .range(range)
+            .label(label),
+    )
+}
+
+/// The Resize to size typed: with Lock Aspect Ratio (`Some(true)`: the width
+/// was typed) the other side follows the rendered frame's ratio.
+fn locked_size([w, h]: [f64; 2], [rw, rh]: [u32; 2], lock: Option<bool>) -> [u32; 2] {
+    let round = |v: f64| (v.round().max(1.0) as u32).min(30_000);
+    match lock {
+        Some(true) if rw > 0 => [round(w), round(w * f64::from(rh) / f64::from(rw))],
+        Some(false) if rh > 0 => [round(h * f64::from(rw) / f64::from(rh)), round(h)],
+        _ => [round(w), round(h)],
+    }
+}
+
+/// Crop edges ([top, left, bottom, right]) in pixels of a `comp`-sized comp,
+/// for its frames written at `frame` pixels.
+fn scaled_edges(edges: [f64; 4], comp: [u32; 2], frame: [u32; 2]) -> [i32; 4] {
+    let sx = f64::from(frame[0]) / f64::from(comp[0].max(1));
+    let sy = f64::from(frame[1]) / f64::from(comp[1].max(1));
+    let [t, l, b, r] = edges;
+    [t * sy, l * sx, b * sy, r * sx].map(|v| v.round() as i32)
 }
 
 /// "Lock Aspect Ratio to 16:9 (1.78)" for a `w` × `h` frame.
@@ -1911,3 +2049,27 @@ pub(crate) const STRINGS: &[&str] = &[
     "Uncompressed, 48000 Hz, Stereo, 24 bit",
     "Video Codec",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resize_lock_and_roi_edges() {
+        // Lock Aspect Ratio: the typed side leads.
+        assert_eq!(
+            locked_size([960.0, 1.0], [1920, 1080], Some(true)),
+            [960, 540]
+        );
+        assert_eq!(
+            locked_size([1.0, 720.0], [1920, 1080], Some(false)),
+            [1280, 720]
+        );
+        assert_eq!(locked_size([100.0, 50.0], [1920, 1080], None), [100, 50]);
+        // A region of interest in comp pixels, written at half size.
+        assert_eq!(
+            scaled_edges([100.0, 200.0, 50.0, 20.0], [1920, 1080], [960, 540]),
+            [50, 100, 25, 10]
+        );
+    }
+}

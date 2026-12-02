@@ -119,12 +119,31 @@ pub struct Display {
 }
 
 /// Size of the output pass's uniform block.
-pub(crate) const OUTPUT_PARAMS_SIZE: u64 = 32;
+pub(crate) const OUTPUT_PARAMS_SIZE: u64 = 48;
 
 /// The output pass's uniform block (`output.wgsl` `Params`). `float`: the
 /// target is a float format, so colour outside `[0, alpha]` is kept.
 pub(crate) fn output_params(alpha: OutputAlpha, float: bool) -> [u8; OUTPUT_PARAMS_SIZE as usize] {
     output_params_display(alpha, float, Display::default())
+}
+
+/// [`output_params`] reading the source at `offset` from each output pixel,
+/// transparent outside `[0, size)` (export Crop).
+pub(crate) fn output_params_cropped(
+    alpha: OutputAlpha,
+    float: bool,
+    offset: [i32; 2],
+    size: [u32; 2],
+) -> [u8; OUTPUT_PARAMS_SIZE as usize] {
+    let mut params = output_params(alpha, float);
+    let src = [
+        offset[0],
+        offset[1],
+        size[0].min(i32::MAX as u32) as i32,
+        size[1].min(i32::MAX as u32) as i32,
+    ];
+    params[32..48].copy_from_slice(bytemuck::cast_slice(&src));
+    params
 }
 
 /// [`output_params`] with a viewer's [`Display`].
@@ -1032,7 +1051,7 @@ impl Renderer {
     pub(crate) fn record_output(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
-        frame: &RenderedFrame,
+        image: &GpuImage,
         target: &wgpu::TextureView,
         format: wgpu::TextureFormat,
         uniform: &wgpu::Buffer,
@@ -1041,7 +1060,7 @@ impl Renderer {
             self.gpu.device(),
             &mut self.pipelines,
             encoder,
-            &frame.image,
+            image,
             target,
             format,
             uniform,

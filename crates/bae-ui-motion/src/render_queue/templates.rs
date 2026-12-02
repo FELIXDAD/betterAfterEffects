@@ -115,6 +115,9 @@ pub(super) struct Output {
     straight: bool,
     #[serde(default)]
     compression: Option<String>,
+    /// Resize and Crop.
+    #[serde(default)]
+    geometry: OutputGeometry,
 }
 
 fn pcm_by_default() -> bool {
@@ -132,6 +135,7 @@ impl Output {
             bits: Some(module.bits),
             straight: module.straight,
             compression: module.compression.clone(),
+            geometry: module.geometry.clone(),
         }
     }
 
@@ -160,6 +164,7 @@ impl Output {
             .unwrap_or_else(|| default_bits(format));
         module.straight = self.straight;
         module.compression = self.compression.clone();
+        module.geometry = self.geometry.clone();
     }
 
     /// `module` has exactly these settings.
@@ -174,6 +179,7 @@ impl Output {
             && copy.bits == module.bits
             && copy.straight == module.straight
             && copy.compression == module.compression
+            && copy.geometry == module.geometry
     }
 }
 
