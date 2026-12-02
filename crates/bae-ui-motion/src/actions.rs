@@ -1330,6 +1330,11 @@ pub fn bindings() -> KeymapBindings {
         k.status.works()
     }));
     v.push(Binding::new("Tab", ids::MINI_FLOW).when("timeline"));
+    // Return opens the layer source in the Composition panel only. AE's
+    // context for it is application-wide in BAE's mapping, but the Timeline
+    // and the Project panel rename with Return (their own Enter, which yields
+    // to an open dialog) and dialogs confirm with it.
+    v.push(Binding::new("Enter", ids::OPEN_SOURCE).when("composition"));
     KeymapBindings::new(bae_ui::presets::AE_KEYMAP, v).for_workspace(crate::menus::WORKSPACE)
 }
 

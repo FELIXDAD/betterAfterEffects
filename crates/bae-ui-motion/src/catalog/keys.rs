@@ -62,7 +62,7 @@ pub const KEYS: &[Key] = &[
     k("CCompCmd", "ClearMask", "Alt+Delete|Alt+FwdDel", "motion.layer.delete_mask_or_vertices", "", A, Later, 0),
     k("CCompCmd", "FlipHorizontal", "", "motion.layer.flip_horizontal", "", B, Done, 0),
     k("CCompCmd", "FlipVertical", "", "motion.layer.flip_vertical", "", B, Done, 0),
-    k("CCompCmd", "OpenSource", "Enter|Return", "motion.layer.open_source", "", B, Done, 0),
+    k("CCompCmd", "OpenSource", "Enter|Return", "motion.layer.open_source", "", B, Done, BOUND_ELSEWHERE),
     k("CCompCmd", "PasteAlt", "Ctrl+Alt+V", "motion.edit.paste_at_current_time", "", B, Done, 0),
     k("CCompCmd", "ReverseLayer", "Ctrl+Alt+R", "motion.layer.time_reverse_layer", "", B, Done, 0),
     k("CCompCmd", "SelectNext", "Ctrl+DownArrow", "motion.layer.select_next", r#"{"add":false}"#, B, Done, 0),
