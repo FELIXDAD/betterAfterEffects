@@ -237,6 +237,14 @@ pub trait MediaFormat: Send + Sync {
     /// `true` for single-image formats that can form image sequences.
     fn is_image(&self) -> bool;
 
+    /// Whether this format takes `path` once [`Self::sniff`] or the extension
+    /// matched: for containers whose codec only the file's tables tell
+    /// (QuickTime Animation movies). Formats that decline leave the file to
+    /// the next one.
+    fn accepts(&self, _path: &Path) -> bool {
+        true
+    }
+
     /// Opens `path` as a single file (the caller handles sequences).
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError>;
 
@@ -299,7 +307,11 @@ impl MediaFormats {
         let mut header = [0_u8; 64];
         let len = read_header(path, &mut header)?;
         let header = &header[..len];
-        if let Some(format) = self.formats.iter().find(|format| format.sniff(header)) {
+        if let Some(format) = self
+            .formats
+            .iter()
+            .find(|format| format.sniff(header) && format.accepts(path))
+        {
             return Ok(format.clone());
         }
         let ext = path
@@ -309,7 +321,7 @@ impl MediaFormats {
             .unwrap_or_default();
         self.formats
             .iter()
-            .find(|format| format.extensions().contains(&ext.as_str()))
+            .find(|format| format.extensions().contains(&ext.as_str()) && format.accepts(path))
             .cloned()
             .ok_or_else(|| MediaError::UnsupportedFormat(path.display().to_string()))
     }

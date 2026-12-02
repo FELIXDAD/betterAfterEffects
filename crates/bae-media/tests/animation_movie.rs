@@ -1,12 +1,13 @@
 //! Animation movies (AE's Lossless output modules) read back: every sound
-//! frame with the normal audio source, the pictures with
-//! `mov_animation::read_frame`, and on macOS AVFoundation's view of the video
-//! track (size, frame count, rate, alpha; macOS has no Animation decoder).
+//! frame with the normal audio source, the pictures through footage import
+//! (BAE's own Animation decoder on every system), and on macOS AVFoundation's
+//! view of the video track (size, frame count, rate, alpha; macOS has no
+//! Animation decoder).
 use bae_media::audio::time_to_sample;
 use bae_media::export::AudioEncodeSettings;
 use bae_media::{
     AlphaMode, AudioBuffer, AudioSource, CpuFrame, EncodeSettings, FileAudio, FrameRate,
-    MediaEncoders, PixelFormat, VideoCodec,
+    FrameRequest, MediaEncoders, MediaFormats, MediaKind, OpenOptions, PixelFormat, VideoCodec,
 };
 
 const W: u32 = 160;
@@ -104,21 +105,52 @@ fn animation_movie_reads_back_with_its_track_and_sound() {
             energy[0] > 100.0 && (20.0..30.0).contains(&(energy[0] / energy[1])),
             "{energy:?}"
         );
-        let last = bae_media::mov_animation::read_frame(&path, 29).unwrap();
-        assert_eq!((last.width, last.height), (W, H));
+        // Imported like any footage: BAE's Animation decoder takes the file.
+        let mut source = MediaFormats::builtin()
+            .open(&path, &OpenOptions::default())
+            .unwrap();
+        let info = source.info().clone();
+        assert_eq!(
+            (info.format.as_str(), info.kind),
+            ("quicktime-animation", MediaKind::Movie)
+        );
+        assert_eq!(info.audio.len(), 1, "the sound is found too");
+        let video = info.video.clone().unwrap();
+        assert_eq!((video.width, video.height), (W, H));
+        assert_eq!(video.frame_count, Some(30));
+        assert_eq!(video.frame_rate, Some(FrameRate::FPS_29_97));
+        assert_eq!(video.alpha.has_alpha(), alpha.has_alpha(), "{alpha:?}");
+        // Any frame on demand: the last, back to an early one, then the next.
         let at = |x: u32| ((H / 2 * W + x) * 4) as usize;
-        assert_eq!(last.data[at(10)..at(10) + 4], [29 * 8, 64, 200, 255]);
-        let clear = last.data[at(W - 10) + 3];
-        assert_eq!(clear, if alpha.has_alpha() { 0 } else { 255 }, "{alpha:?}");
+        for f in [29u8, 3, 4] {
+            let frame = source.decode_cpu(&FrameRequest::new(i64::from(f))).unwrap();
+            assert_eq!((frame.width, frame.height), (W, H));
+            assert_eq!(frame.data[at(10)..at(10) + 4], [f * 8, 64, 200, 255]);
+            let clear = frame.data[at(W - 10) + 3];
+            assert_eq!(clear, if alpha.has_alpha() { 0 } else { 255 }, "{alpha:?}");
+        }
+        assert!(source.decode_cpu(&FrameRequest::new(30)).is_err());
+        assert_eq!(source.sync_frames().map(|s| s.len()), Some(30));
         #[cfg(target_os = "macos")]
         {
             use bae_media::MediaSource;
             let source = bae_media::apple::AvSource::open(&path).unwrap();
-            let video = source.info().video.clone().unwrap();
-            assert_eq!((video.width, video.height), (W, H));
-            assert_eq!(video.frame_count, Some(30));
-            assert_eq!(video.frame_rate, Some(FrameRate::FPS_29_97));
-            assert_eq!(video.alpha.has_alpha(), alpha.has_alpha(), "{alpha:?}");
+            let system = source.info().video.clone().unwrap();
+            assert_eq!(
+                (
+                    system.width,
+                    system.height,
+                    system.frame_count,
+                    system.frame_rate
+                ),
+                (
+                    video.width,
+                    video.height,
+                    video.frame_count,
+                    video.frame_rate
+                )
+            );
+            assert_eq!(system.alpha.has_alpha(), alpha.has_alpha(), "{alpha:?}");
         }
     }
 }

@@ -61,10 +61,44 @@ fn draft_and_lossless_alpha_render_a_half_size_transparent_animation_movie() {
     else {
         panic!("unexpected queue status: {status:?}");
     };
-    let frame = bae_media::mov_animation::read_frame(&first, 0).unwrap();
+    let mut source = bae_media::MediaFormats::builtin()
+        .open(&first, &Default::default())
+        .unwrap();
+    let frame = source.decode_cpu(&bae_media::FrameRequest::new(0)).unwrap();
     assert_eq!(
         (frame.width, frame.height),
         (info.width.div_ceil(2), info.height.div_ceil(2))
     );
     assert_eq!(frame.data[3], 0);
+    // File > Import brings the movie back as footage with its alpha (BAE
+    // decodes Animation itself on every system).
+    let picker = super::dialogs::PickOnce(std::sync::Mutex::new(vec![first.clone()]));
+    h.state_mut()
+        .app
+        .insert_resource(bae_ui::files::SharedFilePicker::new(picker));
+    key(&mut h, Modifiers::COMMAND, Key::I);
+    let stage = h.state().stage();
+    let assets = bae_model::PrimPath::new(bae_motion::query::ASSETS_FOLDER).unwrap();
+    let footage = stage
+        .children(&assets)
+        .into_iter()
+        .find(|c| bae_motion::query::display_name_of(stage, c) == "draft.mov")
+        .expect("the movie is imported");
+    let prim = stage.prim(&footage).unwrap();
+    assert_eq!(
+        prim.value("has_video").and_then(|v| v.as_bool()),
+        Some(true)
+    );
+    assert_eq!(
+        prim.value("width").and_then(|v| v.as_f64()),
+        Some(f64::from(info.width.div_ceil(2)))
+    );
+    assert_eq!(
+        prim.value("alpha_mode").and_then(|v| v.as_str()),
+        Some("straight")
+    );
+    assert_eq!(
+        prim.value("duration").and_then(|v| v.as_time()),
+        Some(info.frame_rate.frame_duration())
+    );
 }

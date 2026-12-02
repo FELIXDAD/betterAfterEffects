@@ -479,7 +479,7 @@ fn precompose_moves_the_selected_layers_in_one_undo_step() {
 }
 
 /// An open panel that answers once.
-struct PickOnce(std::sync::Mutex<Vec<std::path::PathBuf>>);
+pub(super) struct PickOnce(pub(super) std::sync::Mutex<Vec<std::path::PathBuf>>);
 
 impl bae_ui::files::FilePicker for PickOnce {
     fn open(&self, _: &bae_ui::files::OpenRequest) -> Vec<std::path::PathBuf> {
