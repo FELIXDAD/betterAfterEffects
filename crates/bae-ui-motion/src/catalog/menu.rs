@@ -402,11 +402,11 @@ const EDIT: &[Node] = &[
     sub(
         "Purge",
         &[
-            it(11403265, "All Cache...", "motion.edit.purge", r#"{"what":"all_caches"}"#, B, Later),
+            it(11403265, "All Cache...", "motion.edit.purge", r#"{"what":"all_caches"}"#, B, Done),
             it(11403266, "All Memory & Disk Cache...", "motion.edit.purge", r#"{"what":"memory_and_disk_cache"}"#, B, Done),
             it(11403267, "All Memory", "motion.edit.purge", r#"{"what":"all_memory"}"#, B, Done),
             it(11403268, "All Disk Cache...", "motion.edit.purge", r#"{"what":"disk_cache"}"#, B, Done),
-            it(11403269, "All 3D Cache...", "motion.edit.purge", r#"{"what":"3d_cache"}"#, B, Later),
+            it(11403269, "All 3D Cache...", "motion.edit.purge", r#"{"what":"3d_cache"}"#, B, Done),
             it(11403270, "Undo", "motion.edit.purge", r#"{"what":"undo"}"#, B, Done),
             it(11403271, "Image Cache Memory", "motion.edit.purge", r#"{"what":"image_cache_memory"}"#, B, Done),
             it(11403272, "Snapshot", "motion.edit.purge", r#"{"what":"snapshot"}"#, B, Done),
@@ -471,7 +471,7 @@ const COMPOSITION: &[Node] = &[
     SEP,
     it(327689, "Add to Adobe Media Encoder Queue...", "motion.comp.add_to_adobe_media_encoder_queue", "", B, Adobe),
     it(327690, "Add to Render Queue", "motion.add_to_render_queue", "", B, Done),
-    it(327691, "Add Output Module", "motion.comp.add_output_module", "", B, Later),
+    it(327691, "Add Output Module", "motion.comp.add_output_module", "", B, Done),
     SEP,
     sub(
         "Preview",

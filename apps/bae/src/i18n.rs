@@ -106,6 +106,17 @@ const ZH: &[(&str, &str)] = &[
         "“{file}”是一个文件夹，但不是 BAE 项目。请换一个名字。",
     ),
     ("Empty Disk Cache", "清空磁盘缓存"),
+    // AE 26: $$$/AE/Egg/Dialog/DiskCache/Emptying3DCache/Title, EmptyingAllCache/Title.
+    ("Empty 3D Cache", "清空 3D 缓存"),
+    ("Empty All Caches", "清空所有缓存"),
+    (
+        "Delete everything in the 3D cache?",
+        "是否确实要删除 3D 缓存中的所有内容？",
+    ),
+    (
+        "Delete cached preview frames and everything in the 3D cache?",
+        "是否确实要删除缓存的预览帧和 3D 缓存中的所有内容？",
+    ),
     (
         "Delete cached preview frames from this folder?",
         "清除此文件夹中的预览帧缓存？",
