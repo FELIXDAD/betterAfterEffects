@@ -191,6 +191,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(paint::AddStroke),
         r.register(roto::Freeze),
         r.register(fill::AddFillLayer),
+        r.register(fill::AddReferenceFrame),
         r.register(puppet::AddPin),
         r.register(puppet::DeletePins),
         r.register(puppet::SetMesh),

@@ -347,3 +347,135 @@ fn content_aware_fill_generates_a_masked_sequence_and_undo_removes_it() {
     assert_eq!(h.state().layers(), vec![layer]);
     assert!(!h.state().stage().has_prim(&asset));
 }
+
+/// Content-Aware Fill > Create Reference Frame: the current frame filled, as a
+/// one-frame still above the target. Touched up (here the file is rewritten
+/// green in the hole, as after editing it in an image editor), the next fill
+/// follows it.
+#[test]
+fn reference_frame_is_a_whole_filled_still_that_the_fill_follows() {
+    use bae_model::Value;
+    use serde_json::json;
+    let Some(gpu) = gpu() else { return };
+    let mut app = crate::app_builder().build();
+    let dir = tempfile::tempdir().unwrap();
+    let project = bae_ui::files::ProjectFile::default();
+    project.set(Some(dir.path().join("reference.bae")));
+    app.insert_resource(project);
+    app.get_registry::<dyn bae_gpu::WarmUp>()
+        .unwrap()
+        .get("vision.sequence")
+        .unwrap()
+        .run(&gpu)
+        .unwrap();
+    let mut h = gui_with(Gui::with_app(app));
+    let run =
+        |h: &mut Ui, id: &str, args| h.state_mut().dispatch(Invocation::with_params(id, args));
+    run(
+        &mut h,
+        "comp.create",
+        json!({"name":"Fill","width":64,"height":32,"fps":25.,"duration":56448000}),
+    );
+    run(&mut h, "project.set_settings", json!({"bit_depth": "8"}));
+    let comp = bae_motion::query::comps(h.state().stage())[0].clone();
+    h.state().session().lock().open_comp(&comp);
+    run(
+        &mut h,
+        "layer.create",
+        json!({"comp":comp,"kind":"solid","color":[1.,0.,0.,1.]}),
+    );
+    let layer = h.state().layers()[0].clone();
+    run(
+        &mut h,
+        "mask.create",
+        json!({"layer":layer,"kind":"rect","mode":"subtract","position":[32,16],"size":[14,10]}),
+    );
+    h.state().session().lock().selected_layers = vec![layer.clone()];
+    h.state_mut().invoke(Invocation::with_params(
+        "window.panel",
+        json!({"id":"content_aware_fill"}),
+    ));
+    settle(&mut h);
+    let wait_for = |h: &mut Ui, layers: usize| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while h.state().layers().len() < layers {
+            settle(h);
+            assert!(std::time::Instant::now() < until, "{:?}", painted_texts(h));
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    };
+    let png_of = |h: &Ui, layer: &bae_model::PrimPath, name: &str| {
+        let stage = h.state().stage();
+        let asset = stage
+            .prim(layer)
+            .and_then(|p| p.value("source").and_then(Value::as_prim_ref).cloned())
+            .unwrap();
+        let file = stage
+            .prim(&asset)
+            .and_then(|p| {
+                p.value("file:original")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .unwrap();
+        std::path::Path::new(&file).with_file_name(name)
+    };
+    let read = |path: &std::path::Path| {
+        let mut png = png::Decoder::new(std::io::BufReader::new(
+            std::fs::File::open(path).expect("png"),
+        ))
+        .read_info()
+        .unwrap();
+        let mut buf = vec![0; png.output_buffer_size().unwrap()];
+        let f = png.next_frame(&mut buf).unwrap();
+        assert_eq!((f.width, f.height), (64, 32));
+        buf
+    };
+    let centre = (16 * 64 + 32) * 4;
+
+    h.get_by_label("Create Reference Frame").click();
+    wait_for(&mut h, 2);
+    let reference = h.state().layers()[0].clone();
+    let stage = h.state().stage();
+    assert_eq!(
+        stage
+            .prim(&reference)
+            .and_then(|p| p.value("vision:reference_frame").and_then(Value::as_bool)),
+        Some(true)
+    );
+    assert_eq!(
+        bae_motion::query::display_name_of(stage, &reference),
+        "Reference Frame"
+    );
+    let timing = bae_motion::query::layer_timing(stage, &reference);
+    assert_eq!(
+        [timing.in_point, timing.out_point],
+        [bae_model::Time::ZERO, bae_model::Time::from_seconds(0.04)]
+    );
+    let file = png_of(&h, &reference, "frame_00000000.png");
+    let mut buf = read(&file);
+    assert_eq!(&buf[centre..centre + 4], [255, 0, 0, 255], "hole filled");
+    assert_eq!(&buf[..4], [255, 0, 0, 255], "the whole layer, not a patch");
+    // The touch-up: green where the mask cuts the hole.
+    for y in 11..21 {
+        for x in 25..39 {
+            let i = (y * 64 + x) * 4;
+            buf[i..i + 4].copy_from_slice(&[0, 255, 0, 255]);
+        }
+    }
+    let mut enc = png::Encoder::new(std::fs::File::create(&file).unwrap(), 64, 32);
+    enc.set_color(png::ColorType::Rgba);
+    enc.write_header().unwrap().write_image_data(&buf).unwrap();
+
+    h.get_by_label("Generate Fill Layer").click();
+    wait_for(&mut h, 3);
+    // Fills go right above the target, under the reference.
+    let layers = h.state().layers();
+    assert_eq!([&layers[0], &layers[2]], [&reference, &layer]);
+    let fill = layers[1].clone();
+    for name in ["frame_00000000.png", "frame_00000001.png"] {
+        let buf = read(&png_of(&h, &fill, name));
+        let p = &buf[centre..centre + 4];
+        assert!(p[1] > 245 && p[0] < 10 && p[3] > 245, "{name}: {p:?}");
+    }
+}

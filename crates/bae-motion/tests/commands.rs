@@ -1739,6 +1739,76 @@ fn import_creates_footage_items_in_one_step() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Content-Aware Fill > Create Reference Frame: a one-frame still above the
+/// filled layer, parented to it at the fill's origin and marked as a
+/// reference; one undo step ("Create Reference Frame").
+#[test]
+fn reference_frame_is_a_marked_one_frame_layer_above_its_source() {
+    let dir = std::env::temp_dir().join(format!("bae-reference-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let still = dir.join("frame_00000000.png");
+    std::fs::write(&still, b"still").unwrap();
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let plate = fx.layer(&comp, "solid", json!({}));
+    let frame = Time::from_seconds(1.0 / 30.0);
+    let out = fx.run(
+        "vision.reference_frame",
+        json!({"layer": plate, "origin": [4.0, -2.0],
+               "start": Time::from_seconds(1.0), "duration": frame,
+               "file": {"path": still, "name": "Reference Frame", "folder": "Fills"}}),
+    );
+    let reference = p(out["path"].as_str().unwrap());
+    assert_eq!(
+        query::comp_layers(&fx.stage, &comp),
+        [reference.clone(), plate.clone()]
+    );
+    assert_eq!(
+        query::display_name_of(&fx.stage, &reference),
+        "Reference Frame"
+    );
+    assert_eq!(
+        fx.value(&reference, bae_vision::REFERENCE_FRAME),
+        Some(Value::Bool(true))
+    );
+    assert_eq!(
+        fx.value(&reference, "parent"),
+        Some(Value::PrimRef(plate.clone()))
+    );
+    assert_eq!(
+        fx.value(&reference, "transform:position"),
+        Some(Value::Vec3([4.0, -2.0, 0.0]))
+    );
+    let timing = query::layer_timing(&fx.stage, &reference);
+    assert_eq!(
+        [timing.in_point, timing.out_point],
+        [Time::from_seconds(1.0), Time::from_seconds(1.0) + frame]
+    );
+    assert_eq!(
+        fx.stage.undo_label(&fx.author),
+        Some("Create Reference Frame")
+    );
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(
+        query::comp_layers(&fx.stage, &comp),
+        std::slice::from_ref(&plate)
+    );
+    // A generated fill is not a reference.
+    let out = fx.run(
+        "vision.fill_layer",
+        json!({"layer": plate, "origin": [0.0, 0.0],
+               "start": Time::ZERO, "duration": frame, "file": {"path": still}}),
+    );
+    assert_eq!(
+        fx.value(
+            &p(out["path"].as_str().unwrap()),
+            bae_vision::REFERENCE_FRAME
+        ),
+        None
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Files dropped on the Composition or Timeline panel (AE): imported and added
 /// to the comp as layers, the first on top, in the same undo step.
 #[test]

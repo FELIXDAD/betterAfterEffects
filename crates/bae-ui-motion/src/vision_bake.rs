@@ -1,7 +1,10 @@
 //! Bake layer-space frames on a low-priority worker. Only finished sequences
 //! reach the document. Dropping a job cancels it and removes partial output.
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
-use bae_anim::Evaluator;
+use bae_anim::{
+    EvaluatedComp, Evaluator,
+    glam::{DMat4, DVec2},
+};
 use bae_gpu::{GpuContext, WarmUp};
 use bae_model::{PrimPath, Time, Value};
 use bae_motion::{import::ImportFile, query};
@@ -86,6 +89,8 @@ const EMPTY_FRAME: &str =
 pub(super) enum Mode {
     Freeze(PrimPath),
     Fill(PrimPath, bae_vision::FillSettings),
+    /// Create Reference Frame: one whole filled frame, added as a still.
+    Reference(PrimPath, bae_vision::FillSettings),
 }
 
 struct Sequence {
@@ -187,7 +192,7 @@ impl Job {
     fn target(&self) -> &PrimPath {
         match &self.mode {
             Mode::Freeze(effect) => effect,
-            Mode::Fill(layer, _) => layer,
+            Mode::Fill(layer, _) | Mode::Reference(layer, _) => layer,
         }
     }
 
@@ -215,8 +220,12 @@ impl Job {
                                     "start": self.start, "duration": self.duration
                                 }),
                             ),
-                            Mode::Fill(layer, _) => cx.invoke_with(
-                                "vision.fill_layer",
+                            Mode::Fill(layer, _) | Mode::Reference(layer, _) => cx.invoke_with(
+                                if matches!(self.mode, Mode::Reference(..)) {
+                                    "vision.reference_frame"
+                                } else {
+                                    "vision.fill_layer"
+                                },
                                 serde_json::json!({
                                     "layer": layer, "file": seq.file, "origin": seq.origin,
                                     "start": self.start, "duration": self.duration
@@ -243,14 +252,14 @@ pub(super) fn start(
     let comp = query::owning_comp(cx.stage, &layer).ok_or("Missing composition")?;
     let info = query::comp_info(cx.stage, &comp).ok_or("Missing composition settings")?;
     let step = info.frame_duration().0;
-    let frame_at_or_after = |t: Time| (t.0.max(0) as u64).div_ceil(step as u64) as i64;
+    let frame_at_or_after = move |t: Time| (t.0.max(0) as u64).div_ceil(step as u64) as i64;
     let first = frame_at_or_after(range[0]);
     let end = match mode {
         // The propagation span includes its end frame, as the live effect
         // does (`p.time <= end`); a one-frame span freezes that frame.
         Mode::Freeze(_) => (range[1].0.max(0) / step + 1).min(frame_at_or_after(info.duration)),
         // A fill covers [in, out) of the layer or the work area.
-        Mode::Fill(..) => frame_at_or_after(range[1].min(info.duration)),
+        Mode::Fill(..) | Mode::Reference(..) => frame_at_or_after(range[1].min(info.duration)),
     };
     if end <= first {
         return Err(tr("There are no frames to generate in this range.").to_owned());
@@ -301,6 +310,11 @@ pub(super) fn start(
             query::next_numbered_name(cx.stage, &query::layers_folder(&comp), tr("Fill")),
             Some(tr("Fills").to_owned()),
         ),
+        // AE: "Reference Frame" (zh 引用帧), not numbered.
+        Mode::Reference(..) => (
+            tr("Reference Frame").to_owned(),
+            Some(tr("Fills").to_owned()),
+        ),
     };
     std::thread::Builder::new()
         .name("vision-bake".into())
@@ -324,36 +338,46 @@ pub(super) fn start(
                     .map_err(|e| e.to_string())?;
                 let mut eval = Evaluator::new();
                 let mut anim = AnimEvaluator::new(None).with_purpose(RenderPurpose::Final);
+                // The layer on frame `n`, or a reference frame layer on its
+                // frame, framed as the layer is (origin, size).
                 let mut read_source =
                     |renderer: &mut Renderer,
-                     n: i64|
+                     n: i64,
+                     reference: Option<(&PrimPath, DVec2, [u32; 2])>|
                      -> Result<(bae_render::RenderedFrame, [f64; 2]), String> {
                         let t = Time(n * step);
                         let evaluated = eval
                             .evaluate_comp(&stage, &comp, t)
                             .map_err(|e| e.to_string())?;
-                        let src = evaluated.layer(&layer).ok_or("Missing source layer")?;
-                        let freeze = match &mode {
-                            Mode::Freeze(effect) => Some(
-                                src.effects
-                                    .iter()
-                                    .position(|e| &e.path == effect)
-                                    .ok_or("Missing Object Matte")?,
-                            ),
-                            Mode::Fill(..) => None,
+                        let (one, min) = if let Some((path, min, size)) = reference {
+                            let one = aligned(&evaluated, &layer, path, min, size)
+                                .ok_or("Missing reference frame")?;
+                            (one, min)
+                        } else {
+                            let src = evaluated.layer(&layer).ok_or("Missing source layer")?;
+                            let freeze = match &mode {
+                                Mode::Freeze(effect) => Some(
+                                    src.effects
+                                        .iter()
+                                        .position(|e| &e.path == effect)
+                                        .ok_or("Missing Object Matte")?,
+                                ),
+                                Mode::Fill(..) | Mode::Reference(..) => None,
+                            };
+                            let (mut one, min) = crate::layer_panel::alone(
+                                &evaluated,
+                                &layer,
+                                freeze.map_or(src.effects.len(), |i| i + 1),
+                            )
+                            .ok_or_else(|| tr(EMPTY_FRAME).to_owned())?;
+                            if let Some(i) = freeze {
+                                one.layers[0].effects[i]
+                                    .params
+                                    .insert(format!("{:04}", bae_vision::BAKE), Value::Bool(true));
+                            }
+                            one.layers[0].masks = src.masks.clone();
+                            (one, min)
                         };
-                        let (mut one, min) = crate::layer_panel::alone(
-                            &evaluated,
-                            &layer,
-                            freeze.map_or(src.effects.len(), |i| i + 1),
-                        )
-                        .ok_or_else(|| tr(EMPTY_FRAME).to_owned())?;
-                        if let Some(i) = freeze {
-                            one.layers[0].effects[i]
-                                .params
-                                .insert(format!("{:04}", bae_vision::BAKE), Value::Bool(true));
-                        }
-                        one.layers[0].masks = src.masks.clone();
                         let rc = anim.convert(&stage, &one, 0).map_err(|e| e.to_string())?;
                         let mut samples = bae_render::eval::EvaluatorFrames {
                             stage: &stage,
@@ -382,8 +406,32 @@ pub(super) fn start(
                 let mut cached = std::collections::BTreeMap::new();
                 let settings = match &mode {
                     Mode::Fill(_, s) => Some(*s),
+                    Mode::Reference(_, s) => Some(bae_vision::FillSettings {
+                        whole_frame: true,
+                        ..*s
+                    }),
                     Mode::Freeze(_) => None,
                 };
+                // Reference frame layers above the layer, by their frame; each
+                // is drawn once, when a frame first needs it.
+                let layers = query::comp_layers(&stage, &comp);
+                let above = layers.iter().position(|l| l == &layer).unwrap_or(0);
+                let references: Vec<(i64, PrimPath)> = layers[..above]
+                    .iter()
+                    .filter(|_| settings.is_some())
+                    .filter(|l| {
+                        stage
+                            .prim(l)
+                            .and_then(|p| query::static_value(&p, bae_vision::REFERENCE_FRAME))
+                            .and_then(|v| v.as_bool())
+                            == Some(true)
+                    })
+                    .map(|l| {
+                        let start = query::layer_timing(&stage, l).in_point;
+                        (frame_at_or_after(start), l.clone())
+                    })
+                    .collect();
+                let mut guides = std::collections::HashMap::new();
                 let mut target = settings.map(|_| {
                     bae_effects::Standalone::new(
                         renderer.gpu().clone(),
@@ -412,7 +460,7 @@ pub(super) fn start(
                     cached.retain(|&t, _| t >= left);
                     for t in left..=right {
                         if let std::collections::btree_map::Entry::Vacant(slot) = cached.entry(t) {
-                            slot.insert(read_source(&mut renderer, t)?);
+                            slot.insert(read_source(&mut renderer, t, None)?);
                         }
                     }
                     let (mut frame, min) = cached[&n].clone();
@@ -420,6 +468,20 @@ pub(super) fn start(
                         return Err(tr(BOUNDS_CHANGED).to_owned());
                     }
                     if let (Some(s), Some(target)) = (settings, target.as_mut()) {
+                        let nearest =
+                            (0..references.len()).min_by_key(|&i| (references[i].0 - n).abs());
+                        if let Some(i) = nearest
+                            && !guides.contains_key(&i)
+                        {
+                            let (at, path) = &references[i];
+                            let framing = Some((path, DVec2::from(min), frame.image.texel_size()));
+                            let guide = read_source(&mut renderer, *at, framing).ok();
+                            guides.insert(i, guide.map(|(f, _)| f));
+                        }
+                        let reference = nearest
+                            .and_then(|i| guides[&i].as_ref())
+                            .map(|f| &f.image)
+                            .filter(|image| image.rect == frame.image.rect);
                         let neighbor = |t| {
                             let (f, pos) = &cached[&t];
                             if *pos == min && f.image.rect == frame.image.rect {
@@ -433,6 +495,7 @@ pub(super) fn start(
                             &frame.image,
                             neighbor(left),
                             neighbor(right),
+                            reference,
                             s,
                         )
                         .map_err(|e| e.to_string())?;
@@ -489,8 +552,13 @@ pub(super) fn start(
                     ui.request_repaint();
                 }
                 let first = dir.path().join("frame_00000000.png");
+                // A reference frame is a still, as AE's.
+                let options = match &mode {
+                    Mode::Reference(..) => bae_media::OpenOptions::default(),
+                    _ => bae_media::OpenOptions::sequence(info.frame_rate),
+                };
                 let media = bae_media::MediaFormats::builtin()
-                    .open(&first, &bae_media::OpenOptions::sequence(info.frame_rate))
+                    .open(&first, &options)
                     .map_err(|e| e.to_string())?;
                 let file = ImportFile {
                     path: first.to_string_lossy().into_owned(),
@@ -518,6 +586,30 @@ pub(super) fn start(
         .ok_or("Missing generation jobs")?
         .add(job);
     Ok(())
+}
+
+/// `reference` drawn in `layer`'s space, framed as `layer` is drawn alone
+/// (origin `min`, `size`): a reference frame follows the layer it was made from.
+fn aligned(
+    comp: &EvaluatedComp,
+    layer: &PrimPath,
+    reference: &PrimPath,
+    min: DVec2,
+    size: [u32; 2],
+) -> Option<EvaluatedComp> {
+    let to_layer = comp.layer(layer)?.world_matrix.inverse();
+    let src = comp.layer(reference)?;
+    let m = DMat4::from_translation((-min).extend(0.0)) * to_layer * src.world_matrix;
+    if !m.is_finite() {
+        return None;
+    }
+    let (mut one, _) = crate::layer_panel::alone(comp, reference, usize::MAX)?;
+    let l = &mut one.layers[0];
+    l.local_matrix = m;
+    l.world_matrix = m;
+    l.masks = src.masks.clone();
+    [one.width, one.height] = size;
+    Some(one)
 }
 
 /// Half-float RGBA samples (native endian) as 16-bit PNG samples: clamped to

@@ -6,7 +6,7 @@ use crate::{
 };
 use bae_anim::EvaluatedEffect;
 use bae_gpu::{GpuContext, ViewportTextureRegistry, WarmUp};
-use bae_model::{PrimPath, Value};
+use bae_model::{PrimPath, Time, Value};
 use bae_motion::query;
 use bae_ui::{Panel, PanelContext, PanelKind, tr};
 use bae_vision::{FillMethod, FillSettings};
@@ -50,6 +50,8 @@ pub(super) fn register(app: &mut bae_app::AppBuilder) {
         ("Moderate", "中等"),
         ("Strong", "强"),
         ("Select a layer to fill.", "选择要填充的图层。"),
+        // AE: the reference frame layer and its undo step (创建参照帧).
+        ("Reference Frame", "引用帧"),
     ]);
 }
 #[derive(Default)]
@@ -240,7 +242,47 @@ impl Panel for FillPanel {
                     &["Work Area", "Entire Duration"]
                 },
             );
-            ui.add_enabled(false, egui::Button::new(tr("Create Reference Frame")));
+            let settings = FillSettings {
+                method: [
+                    FillMethod::Object,
+                    FillMethod::Surface,
+                    FillMethod::EdgeBlend,
+                ][self.method],
+                expansion: expansion.round() as u32,
+                lighting: [0., 0.33, 0.66, 1.][self.lighting],
+                whole_frame: false,
+            };
+            // The current frame filled, as a still layer above the target
+            // that later fills follow (AE opens it in Photoshop to touch up;
+            // here it is painted on in the Layer panel).
+            if ui
+                .add_enabled(
+                    source.is_some(),
+                    egui::Button::new(tr("Create Reference Frame")),
+                )
+                .clicked()
+                && let Some((layer, comp)) = source.clone()
+            {
+                let frame = comp.frame_duration();
+                let time = session.lock().time(&comp.path);
+                let start = Time(time.0.div_euclid(frame.0.max(1)) * frame.0);
+                let timing = query::layer_timing(cx.stage, &layer);
+                self.message.clear();
+                let started = if timing.in_point <= start && start < timing.out_point {
+                    vision_bake::start(
+                        cx,
+                        ui.ctx(),
+                        layer.clone(),
+                        Mode::Reference(layer, settings),
+                        [start, start + frame],
+                    )
+                } else {
+                    Err(tr("There are no frames to generate in this range.").to_owned())
+                };
+                if let Err(e) = started {
+                    self.message = e;
+                }
+            }
             if ui
                 .add_enabled(
                     source.is_some(),
@@ -258,25 +300,15 @@ impl Panel for FillPanel {
                 } else {
                     [timing.in_point, timing.out_point]
                 };
-                let settings = FillSettings {
-                    method: [
-                        FillMethod::Object,
-                        FillMethod::Surface,
-                        FillMethod::EdgeBlend,
-                    ][self.method],
-                    expansion: expansion.round() as u32,
-                    lighting: [0., 0.33, 0.66, 1.][self.lighting],
-                };
                 self.message.clear();
-                match vision_bake::start(
+                if let Err(e) = vision_bake::start(
                     cx,
                     ui.ctx(),
                     layer.clone(),
                     Mode::Fill(layer, settings),
                     range,
                 ) {
-                    Ok(()) => {}
-                    Err(e) => self.message = e,
+                    self.message = e;
                 }
             }
         });

@@ -65,5 +65,11 @@ pub struct FillSettings {
     pub expansion: u32,
     /// Fraction of the local exposure difference to compensate on temporal samples.
     pub lighting: f32,
+    /// Return the whole frame with the fill in place (Create Reference
+    /// Frame), not the patch alone.
+    pub whole_frame: bool,
 }
+/// Layer attribute (`Bool`) marking a reference frame layer: Content-Aware
+/// Fill follows the reference frames above the layer it fills.
+pub const REFERENCE_FRAME: &str = "vision:reference_frame";
 pub const FILL_SHADER: &str = include_str!("fill.wgsl");

@@ -15,7 +15,7 @@ fn kernel(
     format: wgpu::TextureFormat,
     entry: &'static str,
 ) -> Result<Arc<gpu::Kernel>, RenderError> {
-    image_grid::kernel_at(rt, format, LABEL, bae_vision::FILL_SHADER, entry, 32, 4)
+    image_grid::kernel_at(rt, format, LABEL, bae_vision::FILL_SHADER, entry, 32, 5)
 }
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     for entry in ["horizontal", "seed", "propagate", "fill"] {
@@ -24,13 +24,16 @@ pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<
     Ok(())
 }
 
-/// Return a premultiplied patch, transparent outside the fill region.
+/// Return a premultiplied patch, transparent outside the fill region (with
+/// [`FillSettings::whole_frame`], `src` there). A `reference` frame (the whole
+/// layer as the fill should look) guides the Object and Surface methods.
 /// All inputs cover the same layer-space rectangle at full resolution.
 pub fn content_aware_fill(
     target: &mut dyn EffectTarget,
     src: &GpuImage,
     previous: &GpuImage,
     next: &GpuImage,
+    reference: Option<&GpuImage>,
     settings: FillSettings,
 ) -> Result<GpuImage, RenderError> {
     let rt = gpu::runtime(target.gpu());
@@ -48,7 +51,10 @@ pub fn content_aware_fill(
             },
         )
         .i32(16, settings.expansion.min(64) as i32)
-        .f32(20, settings.lighting);
+        .f32(20, settings.lighting)
+        .u32(24, u32::from(reference.is_some()))
+        .u32(28, u32::from(settings.whole_frame));
+    let reference = reference.unwrap_or(src);
     let mut pass = |entry: &'static str,
                     uniform: &UniformWriter,
                     field: &GpuImage,
@@ -63,6 +69,7 @@ pub fn content_aware_fill(
                 Resource::View(&field.view),
                 Resource::View(&previous.view),
                 Resource::View(&next.view),
+                Resource::View(&reference.view),
                 Resource::View(&dst.view),
             ],
         );

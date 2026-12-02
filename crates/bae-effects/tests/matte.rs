@@ -81,10 +81,12 @@ fn fill_uses_visible_temporal_samples_or_spatial_boundaries_and_keeps_the_exteri
             &src,
             &other,
             &other,
+            None,
             FillSettings {
                 method,
                 expansion: 1,
                 lighting: 0.,
+                whole_frame: false,
             },
         )
         .unwrap();
@@ -98,6 +100,162 @@ fn fill_uses_visible_temporal_samples_or_spatial_boundaries_and_keeps_the_exteri
             FillMethod::Object => assert!(p[1] > 0.9, "temporal donor: {p:?}"),
             FillMethod::Surface => assert!(p[0] > 0.9 || p[2] > 0.9, "intact patch: {p:?}"),
             FillMethod::EdgeBlend => assert!(p[0] > 0.02 && p[2] > 0.02, "boundary blend: {p:?}"),
+        }
+    }
+}
+
+/// Create Reference Frame: the whole frame with the fill in place; a fill
+/// given that frame follows it where the neighbouring frames have the same
+/// hole (a static occluder), except with Edge Blend.
+#[test]
+fn reference_frames_are_whole_and_guide_the_fill() {
+    use bae_vision::{FillMethod, FillSettings};
+    use common::{F16, Pixels};
+    let Some(gpu) = common::context() else {
+        return;
+    };
+    let rect = bae_render::IRect::new(0, 0, 32, 16);
+    let hole = |x: i32| (11..21).contains(&x);
+    let src = Pixels::new(
+        rect,
+        |x, _| {
+            if hole(x) { [0.; 4] } else { [1., 0., 0., 1.] }
+        },
+    )
+    .upload(&gpu, F16);
+    let mut target = bae_effects::Standalone::new(gpu.clone(), F16);
+    let mut fill = |reference: Option<&bae_render::GpuImage>, method, whole_frame| {
+        let patch = bae_effects::content_aware_fill(
+            &mut target,
+            &src,
+            &src,
+            &src,
+            reference,
+            FillSettings {
+                method,
+                expansion: 0,
+                lighting: 0.,
+                whole_frame,
+            },
+        )
+        .unwrap();
+        target.submit();
+        Pixels::download(&gpu, &patch)
+    };
+    let frame = fill(None, FillMethod::Object, true);
+    assert_eq!(
+        frame.get(3, 8),
+        [1., 0., 0., 1.],
+        "the layer around the fill"
+    );
+    assert_eq!(
+        frame.get(15, 8),
+        [1., 0., 0., 1.],
+        "filled from the boundary"
+    );
+    // The reference as the user painted it: green where the hole is.
+    let painted = Pixels::new(rect, |x, _| {
+        if hole(x) {
+            [0., 1., 0., 1.]
+        } else {
+            [1., 0., 0., 1.]
+        }
+    })
+    .upload(&gpu, F16);
+    for method in [
+        FillMethod::Object,
+        FillMethod::Surface,
+        FillMethod::EdgeBlend,
+    ] {
+        let patch = fill(Some(&painted), method, false);
+        assert_eq!(patch.get(3, 8), [0.; 4], "a patch only");
+        let p = patch.get(15, 8);
+        if method == FillMethod::EdgeBlend {
+            assert!(p[1] < 0.1, "edge blend ignores the reference: {p:?}");
+        } else {
+            assert!(p[1] > 0.9 && p[0] < 0.1, "follows the reference: {p:?}");
+        }
+    }
+}
+
+/// Before/after shots for Create Reference Frame (`BAE_SHOTS=dir`): a post
+/// cut out of a striped wall, filled without and with a reference frame in
+/// which the wall continues and a white sign was painted.
+#[test]
+fn reference_frame_screenshots() {
+    use bae_vision::{FillMethod, FillSettings};
+    use common::{F16, Pixels};
+    let Some(gpu) = common::context() else {
+        return;
+    };
+    let rect = bae_render::IRect::new(0, 0, 160, 96);
+    let wall = |x: i32, y: i32| {
+        let band = ((x + y) / 12) % 2 == 0;
+        if y > 70 {
+            [0.25, 0.45, 0.2, 1.]
+        } else if band {
+            [0.85, 0.55, 0.3, 1.]
+        } else {
+            [0.6, 0.3, 0.2, 1.]
+        }
+    };
+    let hole = |x: i32, y: i32| (64..96).contains(&x) && (16..84).contains(&y);
+    let sign = |x: i32, y: i32| (70..90).contains(&x) && (34..54).contains(&y);
+    let src = Pixels::new(rect, |x, y| if hole(x, y) { [0.; 4] } else { wall(x, y) });
+    let reference = Pixels::new(rect, |x, y| if sign(x, y) { [1.; 4] } else { wall(x, y) });
+    let (src_gpu, reference_gpu) = (src.upload(&gpu, F16), reference.upload(&gpu, F16));
+    let mut target = bae_effects::Standalone::new(gpu.clone(), F16);
+    let mut fill = |reference: Option<&bae_render::GpuImage>| {
+        let out = bae_effects::content_aware_fill(
+            &mut target,
+            &src_gpu,
+            &src_gpu,
+            &src_gpu,
+            reference,
+            FillSettings {
+                method: FillMethod::Object,
+                expansion: 0,
+                lighting: 0.,
+                whole_frame: true,
+            },
+        )
+        .unwrap();
+        target.submit();
+        Pixels::download(&gpu, &out)
+    };
+    let shots = [
+        ("caf-reference-target.png", src.clone()),
+        ("caf-reference-before.png", fill(None)),
+        ("caf-reference-frame.png", reference.clone()),
+        ("caf-reference-after.png", fill(Some(&reference_gpu))),
+    ];
+    let white = |px: &Pixels| (70..90).all(|x| px.get(x, 44).iter().all(|&c| c > 0.95));
+    assert!(!white(&shots[1].1) && white(&shots[3].1));
+    if let Some(dir) = std::env::var_os("BAE_SHOTS") {
+        for (name, px) in shots {
+            let data = px
+                .data
+                .iter()
+                .flat_map(|p| {
+                    let a = p[3].max(1e-6);
+                    let straight = |c: f32| ((c / a).clamp(0., 1.) * 255. + 0.5) as u8;
+                    [
+                        straight(p[0]),
+                        straight(p[1]),
+                        straight(p[2]),
+                        (p[3] * 255. + 0.5) as u8,
+                    ]
+                })
+                .collect();
+            let image = bae_gpu::transfer::ImageData {
+                width: 160,
+                height: 96,
+                format: bae_gpu::wgpu::TextureFormat::Rgba8Unorm,
+                bytes_per_row: 160 * 4,
+                data,
+            };
+            bae_render::png_out::write_rgba8(&std::path::Path::new(&dir).join(name), &image)
+                .unwrap();
         }
     }
 }
