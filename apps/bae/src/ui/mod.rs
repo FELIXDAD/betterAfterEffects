@@ -2,6 +2,7 @@
 //! renderer on the shared device and the `bae-ui` workbench.
 
 pub(crate) mod crash_repair;
+mod home;
 mod renderer;
 mod workspace;
 

@@ -62,6 +62,18 @@ const ZH: &[(&str, &str)] = &[
     ("English", "English"),
     // File commands and their dialogs
     ("Open Project", "打开项目"),
+    // Home screen (AE 26's com.adobe.ccx.start strings, zh_CN).
+    ("Animate your compositions", "将合成内容制成动画"),
+    ("New file", "新文件"),
+    ("New Team Project", "新建团队项目"),
+    ("Open Team Project", "打开团队项目"),
+    ("BAE has no team projects yet.", "BAE 目前还没有团队项目。"),
+    ("Recent", "最近使用项"),
+    ("Just now", "刚刚"),
+    ("{n} min ago", "{n} 分钟前"),
+    ("{n} hr ago", "{n} 小时前"),
+    ("Yesterday", "昨天"),
+    ("{n} days ago", "{n} 天前"),
     // Crash Repair Options at the launch after a crash (AE 26's words; BAE's
     // Safe Mode only leaves out installed plugins).
     ("Crash Repair Options", "崩溃修复选项"),

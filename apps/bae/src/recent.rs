@@ -1,0 +1,87 @@
+//! Recent projects, newest first: the Home screen's Recent list. Kept in
+//! `<state>/recent-projects.json` on every platform (macOS also tells
+//! NSDocumentController, for the Dock menu).
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+/// How many projects the list keeps.
+const KEPT: usize = 20;
+const FILE_NAME: &str = "recent-projects.json";
+
+/// One project of the list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RecentProject {
+    pub path: PathBuf,
+    /// When it was last opened or saved (seconds since 1970).
+    pub opened: u64,
+}
+
+fn file(dirs: &bae_platform::AppDirs) -> PathBuf {
+    dirs.state_file(FILE_NAME)
+}
+
+/// The list as saved (projects that no longer exist left out).
+pub fn load(dirs: &bae_platform::AppDirs) -> Vec<RecentProject> {
+    read(&file(dirs))
+        .into_iter()
+        .filter(|r| r.path.exists())
+        .collect()
+}
+
+fn read(file: &Path) -> Vec<RecentProject> {
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// `path` was opened or saved: it moves to the top.
+pub fn note(dirs: &bae_platform::AppDirs, path: &Path) {
+    let file = file(dirs);
+    let opened = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let list = noted(read(&file), path, opened);
+    let written = std::fs::create_dir_all(dirs.state.as_path())
+        .and_then(|()| std::fs::write(&file, serde_json::to_string(&list).unwrap_or_default()));
+    if let Err(error) = written {
+        tracing::debug!("recent projects: {error}");
+    }
+}
+
+fn noted(mut list: Vec<RecentProject>, path: &Path, opened: u64) -> Vec<RecentProject> {
+    list.retain(|r| r.path != path);
+    list.insert(
+        0,
+        RecentProject {
+            path: path.to_owned(),
+            opened,
+        },
+    );
+    list.truncate(KEPT);
+    list
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn newest_first_once_each_at_most_kept() {
+        let mut list = Vec::new();
+        for i in 0..25 {
+            list = noted(list, Path::new(&format!("/p/{i}.bae")), i);
+        }
+        list = noted(list, Path::new("/p/10.bae"), 99);
+        assert_eq!(list.len(), KEPT);
+        assert_eq!(list[0].path, Path::new("/p/10.bae"));
+        assert_eq!(list[1].path, Path::new("/p/24.bae"));
+        assert_eq!(
+            list.iter().filter(|r| r.path.ends_with("10.bae")).count(),
+            1
+        );
+    }
+}

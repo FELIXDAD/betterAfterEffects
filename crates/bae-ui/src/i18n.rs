@@ -216,13 +216,6 @@ const ZH: &[(&str, &str)] = &[
     ("Close", "关闭"),
     ("Close Window", "关闭窗口"),
     (
-        "What do you do? BAE opens the matching workspace; you can switch any time in the workspace bar.",
-        "你主要做什么？BAE 会打开对应的工作区，之后随时可以在工作区栏切换。",
-    ),
-    ("Storyboard", "分镜"),
-    ("Editing", "剪辑"),
-    ("coming later", "以后提供"),
-    (
         "Compositions, layers, keyframes, expressions and effects, laid out like After Effects.",
         "合成、图层、关键帧、表达式和效果，界面与 After Effects 一致。",
     ),

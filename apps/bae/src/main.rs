@@ -27,6 +27,7 @@ mod i18n;
 mod mcp_cli;
 mod model_cli;
 mod pack_cli;
+mod recent;
 #[cfg(test)]
 mod save_roundtrip;
 mod shell;

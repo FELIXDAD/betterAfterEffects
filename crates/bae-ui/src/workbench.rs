@@ -228,11 +228,10 @@ impl Workbench {
         self
     }
 
-    /// Whether a modal dialog is open: the welcome / role picker or a module
-    /// dialog. Hosts use it to disable the native menu bar, like AE.
+    /// Whether a modal dialog is open (naming a workspace, a module dialog, or
+    /// one of the host's). Hosts use it to disable the native menu bar, like AE.
     pub fn modal_open(&self, resources: &bae_app::Resources) -> bool {
-        self.role_picker_open()
-            || self.dialogs.naming_workspace()
+        self.dialogs.naming_workspace()
             || self.external_modal
             || self.editor.open
             || self
@@ -2295,71 +2294,28 @@ mod tests {
         assert_eq!(wb.workspaces().count(), 3);
         assert!(wb.handle(&Invocation::new(ids::EDIT_WORKSPACES), &cx));
         frame(&mut wb, vec![]);
-        wb.show_role_picker();
-        frame(&mut wb, vec![]);
     }
 
-    /// Issue #112: while the modal welcome / role picker is open, shortcuts
-    /// and panel keys do not reach the project behind it.
+    /// Issue #112: while a modal dialog (here: naming a new workspace) is
+    /// open, shortcuts and panel keys do not reach the project behind it.
     #[test]
     fn no_shortcuts_behind_a_modal() {
         let (kinds, presets, keymaps, actions) = registries();
         let mut wb =
             Workbench::with_registries(kinds, presets, keymaps, actions, WorkbenchState::default());
         let ctx = crate::testing::ctx_with_fonts();
-        wb.show_role_picker();
+        wb.dialogs.start_naming();
         frame_in(&ctx, &mut wb, vec![]);
         assert!(frame_in(&ctx, &mut wb, vec![key(Key::U, Modifiers::NONE)]).is_empty());
         assert!(crate::panel::modal_open(&ctx));
         frame_in(&ctx, &mut wb, vec![key(Key::Escape, Modifiers::NONE)]);
-        assert!(!wb.role_picker_open());
+        assert!(!wb.dialogs.naming_workspace());
         frame_in(&ctx, &mut wb, vec![]);
         assert!(!crate::panel::modal_open(&ctx));
         assert_eq!(
             frame_in(&ctx, &mut wb, vec![key(Key::U, Modifiers::NONE)]),
             vec![Invocation::new("layer.reveal_keyframes")]
         );
-    }
-
-    #[test]
-    fn role_picker_closes_on_escape_and_outside_click() {
-        let (kinds, presets, keymaps, actions) = registries();
-        let mut wb =
-            Workbench::with_registries(kinds, presets, keymaps, actions, WorkbenchState::default());
-        let ctx = crate::testing::ctx_with_fonts();
-        let pointer = |pos: egui::Pos2, pressed: bool| {
-            vec![
-                Event::PointerMoved(pos),
-                Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: Modifiers::NONE,
-                },
-            ]
-        };
-        wb.show_role_picker();
-        for _ in 0..3 {
-            frame_in(&ctx, &mut wb, vec![]);
-        }
-        assert!(wb.role_picker_open());
-        // A click inside the dialog keeps it open.
-        let inside = egui::pos2(700.0, 450.0);
-        frame_in(&ctx, &mut wb, pointer(inside, true));
-        frame_in(&ctx, &mut wb, pointer(inside, false));
-        assert!(wb.role_picker_open());
-        frame_in(&ctx, &mut wb, vec![key(Key::Escape, Modifiers::NONE)]);
-        assert!(!wb.role_picker_open());
-        assert_eq!(wb.active_workspace(), "one", "closing keeps the workspace");
-
-        wb.show_role_picker();
-        for _ in 0..3 {
-            frame_in(&ctx, &mut wb, vec![]);
-        }
-        let outside = egui::pos2(20.0, 880.0);
-        frame_in(&ctx, &mut wb, pointer(outside, true));
-        frame_in(&ctx, &mut wb, pointer(outside, false));
-        assert!(!wb.role_picker_open());
     }
 
     #[test]

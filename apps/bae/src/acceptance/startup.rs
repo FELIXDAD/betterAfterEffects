@@ -1,6 +1,6 @@
-//! Startup: the first-launch welcome dialog closes with its close button, Esc
-//! and a click outside, and the app works afterwards; choosing a role switches
-//! the workspace.
+//! Startup: AE's Home screen (no role chooser) shows the welcome, New
+//! Project / Open Project and New file; Esc and New file close it, it keeps
+//! shortcuts away from the project behind it, and the app works afterwards.
 
 use egui::{Key, Modifiers, pos2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -11,14 +11,10 @@ const WELCOME: &str = "Welcome to BAE";
 
 fn first_launch() -> Ui {
     let mut g = Gui::new();
-    g.workspace.show_role_picker();
+    g.workspace.start_without_project();
     let mut h = gui_with(g);
     settle(&mut h);
-    assert!(
-        welcome_open(&h),
-        "welcome dialog not shown: {:?}",
-        painted_texts(&h)
-    );
+    assert!(welcome_open(&h), "Home not shown: {:?}", painted_texts(&h));
     h
 }
 
@@ -26,97 +22,78 @@ fn welcome_open(h: &Ui) -> bool {
     find_text(h, WELCOME).is_some()
 }
 
-/// The dialog still works as an app afterwards: Cmd+N makes a comp.
+/// The app works after Home: Cmd+N makes a comp.
 fn app_works(h: &mut Ui) {
     new_comp(h);
     assert!(
         h.state().active_comp().is_some(),
-        "Cmd+N after closing the welcome dialog"
+        "Cmd+N after closing Home"
     );
 }
 
 #[test]
-fn welcome_dialog_close_button() {
-    let mut h = first_launch();
-    let title = find_text(&h, WELCOME).unwrap();
-    // The close icon: the small widget on the title's row, at the dialog's right.
-    let close = h
-        .root()
-        .children_recursive()
-        .filter_map(|n| {
-            let b = n.accesskit_node().bounding_box()?;
-            Some(Rect::from_min_max(
-                pos2(b.x0 as f32, b.y0 as f32),
-                pos2(b.x1 as f32, b.y1 as f32),
-            ))
-        })
-        .filter(|r| {
-            (r.center().y - title.center().y).abs() < 6.0
-                && r.left() > title.right() + 100.0
-                && r.width() <= 24.0
-                && r.height() <= 24.0
-        })
-        .max_by(|a, b| a.left().total_cmp(&b.left()))
-        .expect("no close button next to the title");
-    click_at(&mut h, close.center());
-    assert!(!welcome_open(&h), "close button did not close the dialog");
+fn home_has_ae_layout_and_no_role_chooser() {
+    let h = first_launch();
+    for text in [
+        "New Project",
+        "Open Project",
+        "New file",
+        "Animate your compositions",
+    ] {
+        assert!(
+            find_text(&h, text).is_some(),
+            "{text}: {:?}",
+            painted_texts(&h)
+        );
+    }
+    // AE's Home, not BAE's old role chooser (its role descriptions).
+    assert!(
+        find_texts(&h, |t| t.contains("Play back, annotate")).is_empty(),
+        "{:?}",
+        painted_texts(&h)
+    );
+    // New Project is above Open Project in the left column, the card's New
+    // file to their right.
+    let new = find_text(&h, "New Project").unwrap();
+    let open = find_text(&h, "Open Project").unwrap();
+    let file = find_text(&h, "New file").unwrap();
+    assert!(new.bottom() < open.top() && (new.left() - open.left()).abs() < 20.0);
+    assert!(file.left() > new.right() + 100.0);
     assert_eq!(h.state().workspace.active_workspace(), "motion");
-    app_works(&mut h);
 }
 
 #[test]
-fn welcome_dialog_escape() {
+fn home_escape() {
     let mut h = first_launch();
     key(&mut h, Modifiers::NONE, Key::Escape);
-    assert!(!welcome_open(&h), "Esc did not close the dialog");
-    assert_eq!(h.state().workspace.active_workspace(), "motion");
+    assert!(!welcome_open(&h), "Esc did not close Home");
     app_works(&mut h);
 }
 
 #[test]
-fn welcome_dialog_click_outside() {
+fn home_new_file_starts_a_project() {
     let mut h = first_launch();
-    let title = find_text(&h, WELCOME).unwrap();
-    // Far left of the window, well outside the centred dialog.
-    click_at(&mut h, pos2(20.0, title.center().y + 200.0));
-    assert!(!welcome_open(&h), "click outside did not close the dialog");
+    let file = find_text(&h, "New file").unwrap();
+    click_at(&mut h, file.center());
+    assert!(!welcome_open(&h), "New file did not close Home");
     app_works(&mut h);
 }
 
 #[test]
-fn welcome_dialog_role_choice_switches_workspace() {
+fn home_takes_clicks_and_shortcuts() {
+    // Home covers the panels: a click on it reaches nothing behind, and
+    // AE-style shortcuts do not change the project.
     let mut h = first_launch();
-    let review = h
-        .root()
-        .query_all_by_role(egui::accesskit::Role::Button)
-        .find(|n| {
-            n.accesskit_node()
-                .label()
-                .is_some_and(|l| l.starts_with("Review"))
-        })
-        .map(|n| n.rect());
-    let Some(review) = review else {
-        panic!("no Review role button: {:?}", painted_texts(&h));
-    };
-    click_at(&mut h, review.center());
-    assert!(!welcome_open(&h));
-    assert_eq!(h.state().workspace.active_workspace(), "review");
-}
-
-#[test]
-fn shortcuts_behind_the_welcome_dialog() {
-    // The dialog is modal: AE-style shortcuts should not change the project
-    // behind it while it is open.
-    let mut h = first_launch();
+    click_at(&mut h, pos2(600.0, 650.0));
+    assert!(welcome_open(&h));
     key(&mut h, Modifiers::COMMAND, Key::N);
     assert!(
         !dialog_open(&h),
-        "Cmd+N behind the welcome dialog opened Composition Settings"
+        "Cmd+N behind Home opened Composition Settings"
     );
-    let leaked = h.state().active_comp().is_some();
     assert!(
-        !leaked,
-        "Cmd+N behind the open welcome dialog created a comp"
+        h.state().active_comp().is_none(),
+        "Cmd+N behind Home created a comp"
     );
 }
 
@@ -1041,24 +1018,18 @@ fn crash_repair_options_in_chinese() {
     }
 }
 
-/// AE: Crash Repair Options first; Home (or the first-run role picker)
-/// only once it closes.
+/// AE: Crash Repair Options first; Home only once it closes.
 #[test]
 fn crash_repair_options_come_before_home() {
-    for first_run in [false, true] {
-        let mut g = Gui::new();
-        g.workspace.offer_crash_repair(None);
-        g.workspace.start_without_project(first_run);
-        let mut h = gui_with(g);
-        settle(&mut h);
-        assert!(crash_repair_open(&h));
-        assert!(!welcome_open(&h), "Home drawn with Crash Repair Options");
-        key(&mut h, Modifiers::NONE, Key::Enter);
-        settle(&mut h);
-        assert!(!crash_repair_open(&h));
-        assert!(
-            welcome_open(&h),
-            "Home after Continue (first run {first_run})"
-        );
-    }
+    let mut g = Gui::new();
+    g.workspace.offer_crash_repair(None);
+    g.workspace.start_without_project();
+    let mut h = gui_with(g);
+    settle(&mut h);
+    assert!(crash_repair_open(&h));
+    assert!(!welcome_open(&h), "Home drawn with Crash Repair Options");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    settle(&mut h);
+    assert!(!crash_repair_open(&h));
+    assert!(welcome_open(&h), "Home after Continue");
 }

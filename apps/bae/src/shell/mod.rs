@@ -288,10 +288,6 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: bae_prefs::PrefsStore) -
             )
         });
     let loaded = workbench_file.as_ref().map(|file| file.load());
-    // First launch: no saved workspaces yet, so ask for the user's role.
-    let first_run = loaded
-        .as_ref()
-        .is_some_and(|l| l.status == bae_platform::settings::LoadStatus::Missing);
     let workbench_state = loaded.map(|l| l.value.0).unwrap_or_default();
     let mut document = Document::new(app.resource::<Arc<HistoryLog>>().cloned());
     document.add_module_commands(&app);
@@ -316,10 +312,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: bae_prefs::PrefsStore) -
         };
         match result {
             Ok(()) => {
-                #[cfg(target_os = "macos")]
                 if global.smoke_test.is_none()
                     && let Some(path) = document.location()
                 {
+                    if let Some(dirs) = app.resource::<AppDirs>() {
+                        crate::recent::note(dirs, path);
+                    }
+                    #[cfg(target_os = "macos")]
                     open_documents::note_recent(path);
                 }
                 tracing::info!("opened {}", path.display());
@@ -395,7 +394,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: bae_prefs::PrefsStore) -
         workspace.offer_crash_repair(crash.copy);
     }
     if startup.is_none() && global.smoke_test.is_none() && !global.safe_mode {
-        workspace.start_without_project(first_run);
+        workspace.start_without_project();
     }
 
     let mut shell = Shell {
@@ -807,17 +806,19 @@ impl Shell {
                     &mut *dialogs,
                     &inv,
                 );
-                if cfg!(target_os = "macos")
-                    && self.smoke.is_none()
+                if self.smoke.is_none()
                     && inv.id != ids::SAVE_A_COPY
                     && matches!(
                         outcome,
                         Some(files::FileOutcome::Saved | files::FileOutcome::Replaced)
                     )
-                    && let Some(_path) = self.document.location()
+                    && let Some(path) = self.document.location()
                 {
+                    if let Some(dirs) = self.app.resource::<AppDirs>() {
+                        crate::recent::note(dirs, path);
+                    }
                     #[cfg(target_os = "macos")]
-                    open_documents::note_recent(_path);
+                    open_documents::note_recent(path);
                 }
                 // A save or another project restarts the auto-save interval.
                 self.autosave.reset();

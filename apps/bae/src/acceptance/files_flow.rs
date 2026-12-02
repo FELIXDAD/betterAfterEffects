@@ -349,7 +349,7 @@ fn finder_open_goes_through_the_open_flow() {
 
     // Finder delivers OpenFiles after startup may already have drawn Home.
     let mut home = gui();
-    home.state_mut().workspace.start_without_project(false);
+    home.state_mut().workspace.start_without_project();
     settle(&mut home);
     assert!(find_text(&home, "Welcome to BAE").is_some());
     home.state_mut()

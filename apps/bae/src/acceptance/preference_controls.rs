@@ -118,13 +118,13 @@ fn home_preference_controls_startup_and_new_project_opens_the_editor() {
     let mut prefs = (*g.prefs.current()).clone();
     prefs.set("startup_repair.enable_home_screen", false);
     g.prefs.set(prefs.clone()).unwrap();
-    g.workspace.start_without_project(false);
+    g.workspace.start_without_project();
     let mut h = gui_with(g);
     settle(&mut h);
     assert!(!find_text(&h, "Welcome to BAE").is_some());
     prefs.set("startup_repair.enable_home_screen", true);
     h.state().prefs.set(prefs).unwrap();
-    h.state_mut().workspace.start_without_project(false);
+    h.state_mut().workspace.start_without_project();
     settle(&mut h);
     assert!(find_text(&h, "Welcome to BAE").is_some());
     h.get_by_role_and_label(egui::accesskit::Role::Button, "New Project")
@@ -138,7 +138,7 @@ fn home_preference_controls_startup_and_new_project_opens_the_editor() {
 #[test]
 fn a_native_menu_command_dismisses_home_and_runs_once() {
     let mut h = gui();
-    h.state_mut().workspace.start_without_project(false);
+    h.state_mut().workspace.start_without_project();
     settle(&mut h);
     assert!(find_text(&h, "Welcome to BAE").is_some());
     assert!(h.state_mut().menu("motion.composition.new"));

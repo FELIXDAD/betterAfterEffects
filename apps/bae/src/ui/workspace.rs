@@ -203,7 +203,10 @@ pub struct Workspace {
     /// AE's Crash Repair Options at the launch after a crash.
     crash_repair: Option<super::crash_repair::CrashRepair>,
     /// Home (or the first-run role picker) waits for Crash Repair Options.
-    start_after_crash_repair: Option<bool>,
+    /// Home waits for Crash Repair Options.
+    start_after_crash_repair: bool,
+    /// Home's Recent list, read when Home opens.
+    home_rows: Option<Vec<super::home::Row>>,
     /// Requests for the shell from the workspace's own dialogs (answered with
     /// the Preferences buttons' requests).
     host_requests: Vec<String>,
@@ -245,7 +248,8 @@ impl Workspace {
             home: false,
             audio_page_visible: false,
             crash_repair: None,
-            start_after_crash_repair: None,
+            start_after_crash_repair: false,
+            home_rows: None,
             host_requests: Vec::new(),
             prefs,
             settings: bae_ui::settings::SettingsDialog::default()
@@ -339,9 +343,11 @@ impl Workspace {
         }
     }
 
-    pub fn start_without_project(&mut self, first_run: bool) {
+    /// No project at startup: AE's Home screen (Preferences ▸ Startup &
+    /// Repair ▸ Enable Home Screen), after Crash Repair Options when those show.
+    pub fn start_without_project(&mut self) {
         if self.crash_repair.is_some() {
-            self.start_after_crash_repair = Some(first_run);
+            self.start_after_crash_repair = true;
             return;
         }
         if self
@@ -349,16 +355,9 @@ impl Workspace {
             .current()
             .bool("startup_repair.enable_home_screen")
         {
-            if first_run {
-                self.show_role_picker();
-            } else {
-                self.home = true;
-            }
+            self.home = true;
+            self.home_rows = None;
         }
-    }
-
-    pub fn show_role_picker(&mut self) {
-        self.workbench.show_role_picker();
     }
 
     /// Model commands listed in the shortcut editor.
@@ -497,16 +496,14 @@ impl Workspace {
                 None => {}
                 Some(Choice::Continue) => {
                     self.crash_repair = None;
-                    if let Some(first_run) = self.start_after_crash_repair.take() {
-                        self.start_without_project(first_run);
+                    if std::mem::take(&mut self.start_after_crash_repair) {
+                        self.start_without_project();
                     }
                 }
                 Some(Choice::OpenCopy(path)) => {
                     self.crash_repair = None;
-                    // A project opens: no Home (the first run still asks the role).
-                    if self.start_after_crash_repair.take() == Some(true) {
-                        self.start_without_project(true);
-                    }
+                    // A project opens: no Home.
+                    self.start_after_crash_repair = false;
                     out.push(Invocation::with_params(
                         bae_ui::action::ids::OPEN_PROJECT,
                         serde_json::json!({ "path": path }),
@@ -519,21 +516,37 @@ impl Workspace {
                 }
             }
         } else if self.home {
-            let modal = egui::Modal::new(egui::Id::new("bae-home")).show(ui.ctx(), |ui| {
-                ui.heading(tr("Welcome to BAE"));
-                ui.horizontal(|ui| {
-                    for (label, id) in [
-                        ("New Project", bae_ui::action::ids::NEW_PROJECT),
-                        ("Open Project", bae_ui::action::ids::OPEN_PROJECT),
-                    ] {
-                        if ui.button(tr(label)).clicked() {
-                            out.push(Invocation::new(id));
-                            self.dismiss_home();
-                        }
-                    }
-                });
+            use super::home::{self, Choice};
+            let rows = self.home_rows.get_or_insert_with(|| {
+                home::rows(
+                    resources
+                        .get::<bae_platform::AppDirs>()
+                        .map(crate::recent::load)
+                        .unwrap_or_default(),
+                )
             });
-            if modal.should_close() {
+            let screen = ui.ctx().content_rect();
+            let area = egui::Rect::from_min_max(
+                egui::pos2(screen.left(), screen.top() + bae_ui::titlebar::height()),
+                screen.max,
+            );
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            if let Some(choice) = home::show(ui.ctx(), area, rows, now) {
+                match choice {
+                    Choice::NewProject => {
+                        out.push(Invocation::new(bae_ui::action::ids::NEW_PROJECT))
+                    }
+                    Choice::OpenProject => {
+                        out.push(Invocation::new(bae_ui::action::ids::OPEN_PROJECT))
+                    }
+                    Choice::Open(path) => out.push(Invocation::with_params(
+                        bae_ui::action::ids::OPEN_PROJECT,
+                        serde_json::json!({ "path": path }),
+                    )),
+                    Choice::Close => {}
+                }
                 self.dismiss_home();
             }
         }
