@@ -46,7 +46,12 @@ fn shape_properties_offer_geometry_and_the_add_menu() {
     to_front(&mut h, "properties");
     assert!(find_text(&h, "Quick Actions").is_some());
     assert!(!find_texts(&h, |t| t.contains("Roundness")).is_empty());
-    let add = h.get_by_label("Add").rect();
+    // The Properties panel's Add (the toolbar has one too with a shape layer selected).
+    let add = h
+        .query_all_by_label("Add")
+        .map(|n| n.rect())
+        .max_by(|a, b| a.top().total_cmp(&b.top()))
+        .expect("Add");
     click_at(&mut h, add.center());
     let ellipse = h.get_by_label("Ellipse").rect();
     click_at(&mut h, ellipse.center());

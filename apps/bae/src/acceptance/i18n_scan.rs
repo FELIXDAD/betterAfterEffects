@@ -122,6 +122,13 @@ pub(super) const ALLOWED: &[&str] = &[
 fn english(h: &Ui, allowed: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     for text in super::i18n_retest::a11y_texts(h) {
+        // Color values (`#ffffff`) are not words.
+        if text.len() == 7
+            && text.starts_with('#')
+            && text[1..].chars().all(|c| c.is_ascii_hexdigit())
+        {
+            continue;
+        }
         let words: Vec<&str> = text
             .split(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '_')
             .filter(|w| !w.is_empty())
