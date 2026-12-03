@@ -268,6 +268,13 @@ pub fn adjust(c: Color32, a: Appearance) -> Color32 {
     map_gray(c, |v| theme_gray(v, a))
 }
 
+/// A text token as displayed in the workbench, including accessible contrast.
+pub fn adjust_text(c: Color32, a: Appearance, accessible: bool) -> Color32 {
+    map_gray(c, |g| {
+        theme_gray(if accessible { contrast_text_gray(g) } else { g }, a)
+    })
+}
+
 /// A Darkest gray as drawn with appearance `a`.
 fn theme_gray(v: f32, a: Appearance) -> f32 {
     match a {
@@ -325,9 +332,7 @@ pub fn apply_appearance(prims: &mut [egui::ClippedPrimitive]) {
             for v in &mut mesh.vertices {
                 // Glyphs sample the font atlas; shapes use its white texel.
                 let text = accessible && v.uv != egui::epaint::WHITE_UV;
-                v.color = map_gray(v.color, |g| {
-                    theme_gray(if text { contrast_text_gray(g) } else { g }, a)
-                });
+                v.color = adjust_text(v.color, a, text);
             }
         }
     }
