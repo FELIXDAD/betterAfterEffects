@@ -1,8 +1,9 @@
 //! The pointer-anchored composition mini-flowchart.
 use super::*;
-use egui::{Context, Key, Modifiers, StrokeKind};
+use egui::emath::RectAlign;
+use egui::{Context, Event, Key, Modifiers, StrokeKind};
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(crate) struct FlowOptions {
     alphabetical: bool,
     pub(crate) left_to_right: bool,
@@ -161,50 +162,116 @@ fn branch(ui: &Ui, nodes: &[&Node], width: f32, center: Rect, left: bool) -> Opt
     target
 }
 
-fn options_menu(ui: &mut Ui, options: &mut FlowOptions) {
-    ui.set_min_width(155.0);
-    let row = |ui: &mut Ui, text: &str, checked: bool| {
-        let title = tr(text);
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::click());
-        let response = response.labeled(egui::WidgetType::Button, title);
-        if response.hovered() {
-            ui.painter().rect_filled(rect, 3, color::BUTTON_ON);
-        }
-        if checked {
-            widgets::paint_check(
-                ui.painter(),
-                Rect::from_center_size(rect.left_center() + vec2(9.0, 0.0), vec2(12.0, 12.0)),
-                color::TEXT_STRONG,
-            );
-        }
-        ui.painter().text(
-            rect.left_center() + vec2(20.0, 0.0),
-            Align2::LEFT_CENTER,
-            title,
-            theme::font(12.5),
-            color::TEXT_STRONG,
-        );
-        response.clicked()
+/// Measure the same galleys we paint, including the check column and separators,
+/// before choosing a side of the button. The popup Area has no intrinsic width
+/// on its first pass.
+fn options_menu(
+    ui: &Ui,
+    button: &egui::Response,
+    id: Id,
+    open: &mut bool,
+    options: &mut FlowOptions,
+) -> Option<Rect> {
+    if !*open {
+        return None;
+    }
+    let sort = |alphabetical| FlowOptions {
+        alphabetical,
+        ..*options
     };
-    for (label, value) in [("Layer Order", false), ("Alphabetical", true)] {
-        if row(ui, label, options.alphabetical == value) {
-            options.alphabetical = value;
-            ui.close();
-        }
-    }
-    ui.separator();
-    if row(ui, "Toggle Sort Mode  (S)", false) {
-        options.alphabetical = !options.alphabetical;
-        ui.close();
-    }
-    ui.separator();
-    for (label, value) in [("Flow Right to Left", false), ("Flow Left to Right", true)] {
-        if row(ui, label, options.left_to_right == value) {
-            options.left_to_right = value;
-            ui.close();
-        }
-    }
+    let flow = |left_to_right| FlowOptions {
+        left_to_right,
+        ..*options
+    };
+    let mut font = egui::TextStyle::Button.resolve(ui.style());
+    font.size *= 1.25;
+    let rows = [
+        ("Layer Order", sort(false), false),
+        ("Alphabetical", sort(true), true),
+        ("Toggle Sort Mode  (S)", sort(!options.alphabetical), true),
+        ("Flow Right to Left", flow(false), false),
+        ("Flow Left to Right", flow(true), false),
+    ]
+    .map(|(label, next, separator)| {
+        let text =
+            ui.painter()
+                .layout_no_wrap(tr(label).to_owned(), font.clone(), color::TEXT_STRONG);
+        (text, next, separator)
+    });
+    let text_size = rows
+        .iter()
+        .fold(egui::Vec2::ZERO, |max, (text, _, _)| max.max(text.size()));
+    let gutter = font.size * 1.35;
+    let row_size = vec2(gutter + text_size.x + font.size * 0.75, text_size.y + 7.0);
+    let separator_height = 11.0;
+    let frame = egui::Frame::popup(ui.style())
+        .corner_radius(12)
+        .stroke(Stroke::new(1.0, color::TAB_SEPARATOR))
+        .inner_margin(egui::Margin::symmetric(5, 4));
+    let rules = rows.iter().filter(|(_, _, separator)| *separator).count();
+    let height = rows.len() as f32 * row_size.y + rules as f32 * separator_height;
+    let outer = vec2(row_size.x, height) + frame.total_margin().sum();
+    let anchor = Rect::from_two_pos(button.rect.left_center(), button.rect.right_center());
+    let align = RectAlign::find_best_align(
+        [
+            RectAlign::BOTTOM_START,
+            RectAlign::BOTTOM_END,
+            RectAlign::TOP_START,
+            RectAlign::TOP_END,
+        ]
+        .into_iter(),
+        ui.ctx().content_rect(),
+        anchor,
+        0.0,
+        outer,
+    )
+    .unwrap_or_default();
+    egui::Popup::from_response(button)
+        .id(id)
+        .anchor(anchor)
+        .align(align)
+        .align_alternatives(&[])
+        .width(outer.x)
+        .frame(frame)
+        .open_bool(open)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(row_size.x);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (text, next, separator) in rows {
+                let (rect, response) = ui.allocate_exact_size(row_size, Sense::click());
+                let response = response.labeled(egui::WidgetType::Button, text.text());
+                if response.hovered() {
+                    ui.painter().rect_filled(rect, 4, color::BUTTON_ON);
+                }
+                if next == *options {
+                    widgets::paint_check(
+                        ui.painter(),
+                        Rect::from_center_size(
+                            rect.left_center() + vec2(gutter * 0.5, 0.0),
+                            egui::Vec2::splat(font.size),
+                        ),
+                        color::TEXT_STRONG,
+                    );
+                }
+                let pos = rect.left_center() + vec2(gutter, -text.size().y * 0.5);
+                ui.painter().galley(pos, text, color::TEXT_STRONG);
+                if response.clicked() {
+                    *options = next;
+                    ui.close();
+                }
+                if separator {
+                    let (rule, _) =
+                        ui.allocate_exact_size(vec2(row_size.x, separator_height), Sense::hover());
+                    ui.painter().hline(
+                        rule.shrink(gutter * 0.5).x_range(),
+                        rule.center().y,
+                        Stroke::new(1.0, color::TAB_SEPARATOR),
+                    );
+                }
+            }
+        })
+        .map(|popup| popup.response.rect)
 }
 
 pub(crate) fn show(ctx: &Context, session: &SharedSession) {
@@ -214,7 +281,26 @@ pub(crate) fn show(ctx: &Context, session: &SharedSession) {
     };
     let options = &mut s.mini_flow_options;
     let esc = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-    if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab)) || (esc && !flow.options_open) {
+    let tab = ctx.input_mut(|i| {
+        let mut pressed = false;
+        i.events.retain(|event| {
+            if let Event::Key {
+                key: Key::Tab,
+                pressed: true,
+                repeat,
+                modifiers,
+                ..
+            } = event
+                && modifiers.is_none()
+            {
+                pressed |= !repeat;
+                return false;
+            }
+            true
+        });
+        pressed
+    });
+    if tab || (esc && !flow.options_open) {
         return;
     }
     if esc {
@@ -269,6 +355,8 @@ pub(crate) fn show(ctx: &Context, session: &SharedSession) {
         .fixed_pos(pos)
         .default_size(visible)
         .show(ctx, |ui| {
+            // Keep the closing Tab from moving focus into the dock behind this graph.
+            ui.memory_mut(|m| m.set_modal_layer(ui.layer_id()));
             let (outer, _) = ui.allocate_exact_size(visible, Sense::hover());
             ui.painter().rect_filled(outer, 0, color::PANEL);
             ui.painter().rect_stroke(
@@ -314,18 +402,13 @@ pub(crate) fn show(ctx: &Context, session: &SharedSession) {
             if button.clicked() {
                 flow.options_open = !flow.options_open;
             }
-            let frame = egui::Frame::popup(ui.style())
-                .corner_radius(10)
-                .inner_margin(5);
-            if let Some(popup) = egui::Popup::from_response(&button)
-                .id(id.with("menu"))
-                .frame(frame)
-                .open_bool(&mut flow.options_open)
-                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-                .show(|ui| options_menu(ui, options))
-            {
-                menu_rect = Some(popup.response.rect);
-            }
+            menu_rect = options_menu(
+                ui,
+                &button,
+                id.with("menu"),
+                &mut flow.options_open,
+                options,
+            );
         });
     let outside = ctx.input(|i| {
         i.pointer.any_pressed()
