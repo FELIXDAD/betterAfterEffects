@@ -47,7 +47,15 @@ pub(crate) struct LiveJob {
     /// Render the frame; `false` only reads the samples it needs (the viewer
     /// evaluates again with them and sends the frame then).
     pub render: bool,
+    /// A frame rendered ahead of the first drag and not shown: the attempts
+    /// so far (it renders again while something is still warming up).
+    pub warm: Option<u32>,
 }
+
+/// How many times a warm-up frame renders again while incomplete (video
+/// still opening), [`WARM_RETRY`] apart.
+const WARM_TRIES: u32 = 100;
+const WARM_RETRY: Duration = Duration::from_millis(20);
 
 /// A finished live frame.
 pub(crate) struct LiveFrame {
@@ -64,8 +72,8 @@ pub(crate) struct LiveFrame {
 #[derive(Default)]
 struct State {
     pending: Option<LiveJob>,
-    /// A project version to restore ahead of the first drag.
-    warm: Option<Arc<LiveScene>>,
+    /// A frame to prepare ahead of the first drag ([`LiveJob::warm`]).
+    warm: Option<LiveJob>,
     done: Option<LiveFrame>,
     shutdown: bool,
 }
@@ -106,16 +114,18 @@ impl LivePreview {
         self.shared.wake.notify_one();
     }
 
-    /// Restore `scene`'s project version in the background, so the first
-    /// drag renders at once instead of waiting seconds for it (a later one
-    /// imports only the operations added since).
-    pub(crate) fn warm(&mut self, scene: Arc<LiveScene>) {
+    /// Restore `job`'s project version in the background (a later one
+    /// imports only the operations added since), convert its comp and, with
+    /// [`LiveJob::render`], render it unseen: the first drag renders at once
+    /// instead of waiting for the project, shaders, video decoders and the
+    /// target.
+    pub(crate) fn warm(&mut self, job: LiveJob) {
         if !self.start() {
             return;
         }
         let mut state = self.shared.state.lock().unwrap();
         if state.pending.is_none() {
-            state.warm = Some(scene);
+            state.warm = Some(job);
         }
         drop(state);
         self.shared.wake.notify_one();
@@ -177,18 +187,16 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
                 state = shared.wake.wait(state).unwrap();
             }
         };
-        let job = match job {
-            Ok(job) => job,
-            Err(warm) => {
-                prepare(&mut engine, &mut scene, &warm, &shared);
-                continue;
-            }
+        let mut job = match job {
+            Ok(job) | Err(job) => job,
         };
         if !prepare(&mut engine, &mut scene, &job.scene, &shared) {
             continue;
         }
         let stage = scene.as_ref().unwrap().1.clone();
-        engine.anim.set_overrides(job.overrides);
+        engine
+            .anim
+            .set_overrides(std::mem::take(&mut job.overrides));
         bae_render::CompEvaluator::set_image_samples(&mut engine.anim, job.samples.clone());
         let rc = match engine.anim.convert(&stage, &job.comp, 0) {
             Ok(rc) => with_camera(rc, job.camera),
@@ -226,6 +234,19 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         let Ok((out, source, _)) = rendered else {
             continue;
         };
+        if let Some(tries) = job.warm {
+            // Not shown; the first drag renders into the same target.
+            target = Some(out);
+            if source.is_none() && tries < WARM_TRIES {
+                std::thread::sleep(WARM_RETRY);
+                let mut state = shared.state.lock().unwrap();
+                if state.pending.is_none() && state.warm.is_none() {
+                    job.warm = Some(tries + 1);
+                    state.warm = Some(job);
+                }
+            }
+            continue;
+        }
         let frame = LiveFrame {
             view: out.view().clone(),
             size: out.size(),
@@ -251,9 +272,17 @@ fn prepare(
     new: &Arc<LiveScene>,
     shared: &Shared,
 ) -> bool {
-    if scene.as_ref().is_some_and(|(s, _)| s.key == new.key) {
+    if scene
+        .as_ref()
+        .is_some_and(|(s, _)| s.key == new.key && s.nested_switches == new.nested_switches)
+    {
         return true;
     }
+    // The same sources and effects: compiled comps stay but what the edit
+    // touched.
+    let same_inputs = scene.as_ref().is_some_and(|(s, _)| {
+        s.key.1 == new.key.1 && s.key.2 == new.key.2 && s.nested_switches == new.nested_switches
+    });
     // An edit since: import its operations into the project already
     // restored (milliseconds), rather than restoring it again (seconds on a
     // large one).
@@ -262,14 +291,14 @@ fn prepare(
         let stage = Arc::get_mut(stage)?;
         new.snapshot.update(&old.snapshot, stage).ok()?
     });
-    let stage = match (updated, scene.take()) {
-        (Some(_), Some((_, stage))) => {
+    let (stage, events) = match (updated, scene.take()) {
+        (Some(events), Some((_, stage))) => {
             tracing::debug!(
                 "live preview: project updated in {:.0} ms",
                 started.elapsed().as_secs_f64() * 1e3
             );
             shared.updated.fetch_add(1, Ordering::Relaxed);
-            stage
+            (stage, Some(events))
         }
         _ => {
             let Ok(stage) = new.snapshot.restore() else {
@@ -280,7 +309,7 @@ fn prepare(
                 started.elapsed().as_secs_f64() * 1e3
             );
             shared.restored.fetch_add(1, Ordering::Relaxed);
-            Arc::new(stage)
+            (Arc::new(stage), None)
         }
     };
     if let Some(sources) = &new.sources {
@@ -294,7 +323,14 @@ fn prepare(
     if let Some(effects) = &new.effects {
         engine.renderer.sync_effects(&effects.0);
     }
-    engine.anim.clear_compiled();
+    match events {
+        Some(events) if same_inputs => {
+            for event in &events {
+                bae_render::CompEvaluator::invalidate(&mut engine.anim, event);
+            }
+        }
+        _ => engine.anim.clear_compiled(),
+    }
     engine.anim.set_nested_switches(new.nested_switches);
     *scene = Some((new.clone(), stage));
     true

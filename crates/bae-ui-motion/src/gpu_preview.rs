@@ -300,6 +300,8 @@ pub(crate) struct GpuPreview {
     /// The project version the live renderer was last asked to restore
     /// ahead of a drag.
     live_warmed: Option<Arc<crate::live_preview::LiveScene>>,
+    /// The comp and resolution it last rendered a frame of ahead of a drag.
+    live_warm_frame: Option<(bae_model::PrimPath, u32)>,
     /// What the last live request was made from.
     live_sent: Option<LiveRequest>,
     /// The viewer is editing (a drag, a nudge, text being typed): frames
@@ -381,6 +383,7 @@ impl GpuPreview {
             live,
             live_scene: None,
             live_warmed: None,
+            live_warm_frame: None,
             live_sent: None,
             live_edit: None,
             live_texture: None,
@@ -843,9 +846,17 @@ impl GpuPreview {
     }
 
     /// Once the background renderer has restored the project, the live
-    /// renderer restores it too (on its thread) and follows later edits, so
-    /// the first drag renders at once instead of seconds later.
-    pub(crate) fn warm_live(&mut self, resources: &Resources, stage: &Stage) {
+    /// renderer restores it too (on its thread) and follows later edits,
+    /// and renders a frame of each comp unseen: the first drag renders at
+    /// once instead of waiting for the project, shaders, video decoders and
+    /// the target.
+    pub(crate) fn warm_live(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: &EvaluatedComp,
+        resolution: u32,
+    ) {
         if self.playback.projects_restored() == 0 || self.playback.preparing() {
             return;
         }
@@ -857,8 +868,29 @@ impl GpuPreview {
         {
             return;
         }
-        self.live.warm(scene.clone());
+        let frame = Some((comp.path.clone(), resolution));
+        let render = self.live_warm_frame != frame;
+        self.live.warm(crate::live_preview::LiveJob {
+            scene: scene.clone(),
+            comp: Box::new(comp.clone()),
+            camera: None,
+            overrides: Vec::new(),
+            resolution,
+            display: self.display,
+            roi: self.roi,
+            measure: false,
+            samples: None,
+            render,
+            warm: Some(0),
+        });
         self.live_warmed = Some(scene);
+        self.live_warm_frame = frame;
+    }
+
+    /// Live frames shown so far.
+    #[cfg(test)]
+    pub(crate) fn live_frames(&self) -> u64 {
+        self.live_generation
     }
 
     /// [`GpuPreview::frame`] during a value drag: submits the newest value to
@@ -895,6 +927,7 @@ impl GpuPreview {
                     measure: false,
                     samples: Some(self.samples.clone()),
                     render: false,
+                    warm: None,
                 });
             }
             return Some(PreviewImage {
@@ -916,6 +949,7 @@ impl GpuPreview {
                 measure: measure_layer_times,
                 samples: Some(self.samples.clone()),
                 render: true,
+                warm: None,
             });
             self.live_sent = Some(request);
         }

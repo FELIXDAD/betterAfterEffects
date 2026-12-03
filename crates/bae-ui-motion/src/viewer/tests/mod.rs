@@ -478,6 +478,7 @@ mod continuity;
 mod display;
 mod drag;
 mod effect_points;
+mod first_drag;
 mod free_transform;
 mod guides;
 mod masks;

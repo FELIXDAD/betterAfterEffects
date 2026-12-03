@@ -1634,7 +1634,7 @@ impl Panel for CompositionViewer {
                 g.show_cached(frame);
             }
             if let Some(g) = self.gpu.as_mut() {
-                g.warm_live(cx.resources, cx.stage);
+                g.warm_live(cx.resources, cx.stage, &comp, resolution);
             }
             completed
         };

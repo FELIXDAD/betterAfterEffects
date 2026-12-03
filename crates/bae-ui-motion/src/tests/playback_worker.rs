@@ -139,25 +139,41 @@ fn view_changes_and_edits_keep_the_restored_project() {
     assert_eq!(worker.projects_restored(), 1);
 }
 
-/// The live renderer restores the project before the first drag asks for a
-/// frame, and imports later edits instead of restoring again.
+/// The live renderer restores the project and renders a frame unseen
+/// before the first drag asks for one, and imports later edits instead of
+/// restoring again.
 #[test]
-fn live_preview_restores_the_project_ahead_of_the_first_drag() {
-    use crate::live_preview::{LivePreview, LiveScene};
+fn live_preview_prepares_ahead_of_the_first_drag() {
+    use crate::live_preview::{LiveJob, LivePreview, LiveScene};
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
     let mut h = super::Harness::new();
-    let (_, solid, _) = h.comp_with_layers();
+    let (path, solid, _) = h.comp_with_layers();
     let mut live = LivePreview::new(gpu);
-    let scene = |h: &super::Harness| {
-        Arc::new(LiveScene {
-            key: (h.stage.revision(), None, None),
-            nested_switches: false,
-            snapshot: crate::preview_snapshot::PreviewSnapshot::take(&h.stage),
-            sources: None,
-            effects: None,
-        })
+    let warm = |h: &super::Harness| {
+        let comp = bae_anim::Evaluator::new()
+            .evaluate_comp(&h.stage, &path, Time::ZERO)
+            .unwrap();
+        LiveJob {
+            scene: Arc::new(LiveScene {
+                key: (h.stage.revision(), None, None),
+                nested_switches: false,
+                snapshot: crate::preview_snapshot::PreviewSnapshot::take(&h.stage),
+                sources: None,
+                effects: None,
+            }),
+            comp: Box::new(comp),
+            camera: None,
+            overrides: Vec::new(),
+            resolution: 1,
+            display: bae_render::Display::default(),
+            roi: None,
+            measure: false,
+            samples: None,
+            render: true,
+            warm: Some(0),
+        }
     };
     let wait = |live: &LivePreview, counts: (u64, u64)| {
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -166,14 +182,16 @@ fn live_preview_restores_the_project_ahead_of_the_first_drag() {
             std::thread::sleep(Duration::from_millis(1));
         }
     };
-    live.warm(scene(&h));
+    live.warm(warm(&h));
     wait(&live, (1, 0));
     h.run(
         "attr.set",
         serde_json::json!({"path": solid, "attr": "transform:opacity", "value": bae_model::Value::Float(0.0)}),
     );
-    live.warm(scene(&h));
+    live.warm(warm(&h));
     wait(&live, (1, 1));
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(live.take().is_none(), "warm-up frames are not shown");
 }
 
 #[test]
