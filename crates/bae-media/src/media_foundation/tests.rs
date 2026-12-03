@@ -220,7 +220,8 @@ fn trim_encoded_movie_on_gops_or_exactly() {
         (320, 240)
     };
     if let Some(external) = std::env::var_os("BAE_TEST_EXTERNAL_SOURCE") {
-        std::fs::copy(external, &source).unwrap();
+        let root = std::env::var_os("GITHUB_WORKSPACE").unwrap();
+        std::fs::copy(Path::new(&root).join(external), &source).unwrap();
     } else {
         let mut settings = EncodeSettings::new(&source, VideoCodec::H264, width, height, rate);
         settings.keyframe_interval = Some(10);
@@ -346,7 +347,8 @@ fn trim_encoded_movie_on_gops_or_exactly() {
     assert_eq!((result.first_frame, result.frame_count), (13, 14));
     eprintln!("PROBE exact initial frame {:?}", raw(&exact, 0));
     if let Some(dest) = std::env::var_os("BAE_TEST_EXTERNAL_OUTPUT") {
-        std::fs::copy(&exact, dest).unwrap();
+        let root = std::env::var_os("GITHUB_WORKSPACE").unwrap();
+        std::fs::copy(&exact, Path::new(&root).join(dest)).unwrap();
     }
     let mut previous = None;
     for trial in 0..3 {
