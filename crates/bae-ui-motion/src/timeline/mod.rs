@@ -1383,7 +1383,7 @@ impl TimelinePanel {
         // The ruler, column titles and footer are outside the row ScrollArea.
         // In a short dock the outer ScrollArea needs these surfaces to reach the footer.
         if full.height() > MIN_PANEL_H
-            && ui.rect_contains_pointer(Rect::from_min_max(tabs.left_bottom(), full.max))
+            && ui.rect_contains_pointer(full)
             && !ui.rect_contains_pointer(body)
             && ui.ctx().dragged_id().is_none()
         {

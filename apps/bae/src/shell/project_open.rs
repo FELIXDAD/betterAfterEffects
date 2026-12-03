@@ -368,6 +368,112 @@ mod tests {
     }
 
     #[test]
+    fn replacing_a_ready_read_discards_its_fonts_and_refreshes_the_current_frame() {
+        use crate::acceptance::{Gui, find_texts, gui, settle};
+        use bae_agent::{FrameRenderer, FrameRequest};
+        use bae_text::{FontMatch, FontSystem};
+        use bae_ui::Invocation;
+
+        const OLD: &str = "Absent-In-Superseded-Document";
+        const EXACT: &str = "BAEFixtureExact-Bold";
+        let dir = tempfile::tempdir().unwrap();
+        let make_project = |name: &str, font: &str| {
+            let mut source = Gui::new();
+            source.dispatch(Invocation::with_params(
+                "comp.create",
+                serde_json::json!({"name": name, "width": 256, "height": 128}),
+            ));
+            let comp = bae_motion::query::comps(source.stage()).pop().unwrap();
+            source.dispatch(Invocation::with_params(
+                "text.create",
+                serde_json::json!({"comp": comp, "text": "AAA", "font": font, "position": [30, 85]}),
+            ));
+            let path = dir.path().join(format!("{name}.bae"));
+            source.doc.save_as(&path).unwrap();
+            path
+        };
+        let stale = make_project("Old", OLD);
+        std::fs::create_dir_all(stale.join("fonts")).unwrap();
+        std::fs::write(
+            stale.join("fonts/mixed.ttc"),
+            include_bytes!("../../../../crates/bae-text/tests/fonts/mixed.ttc"),
+        )
+        .unwrap();
+        let selected = make_project("Current", EXACT);
+        let mut ui = gui();
+        let ready = |path| {
+            let (done, wait) = mpsc::channel();
+            let mut job =
+                ProjectOpen::start(path, ReadKind::Project, &ui.state().app, 0, move || {
+                    done.send(()).unwrap();
+                });
+            wait.recv_timeout(Duration::from_secs(30)).unwrap();
+            job.ready = Some(job.poll().unwrap().unwrap());
+            job
+        };
+        let old = ready(stale);
+        let mut current = ready(selected);
+        assert!(!current.accepts(Some(old.id)));
+        drop(old);
+        assert!(current.accepts(Some(current.id)));
+        let p = current.ready.take().unwrap();
+        let g = ui.state_mut();
+        view_state::install_project(
+            &mut g.app,
+            &mut g.doc,
+            &mut g.workspace,
+            p.opened,
+            None,
+            p.view,
+            p.fonts,
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(45);
+        while find_texts(&ui, |label| label.contains(EXACT)).is_empty() {
+            assert!(
+                Instant::now() < deadline,
+                "current document warning missing"
+            );
+            settle(&mut ui);
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        assert!(find_texts(&ui, |label| label.contains(OLD)).is_empty());
+        let mut fonts = FontSystem::without_system_fonts();
+        assert_eq!(fonts.resolve("BAEFixtureLatin-Regular"), FontMatch::Missing);
+        assert_eq!(fonts.resolve(EXACT), FontMatch::Missing);
+
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let g = ui.state();
+        let renderer = crate::agent_render::GpuFrames::for_app(&g.app, g.prefs.clone());
+        renderer.set_gpu(gpu);
+        let request = FrameRequest {
+            comp: g.active_comp().unwrap(),
+            frame: 0,
+            time: bae_model::Time::ZERO,
+            width: 256,
+            height: 128,
+            frame_count: 1,
+        };
+        let before = renderer.render(g.stage(), &request).unwrap();
+        bae_text::add_project_fonts([include_bytes!(
+            "../../../../crates/bae-text/tests/fonts/exact.ttf"
+        )
+        .to_vec()]);
+        let after = renderer.render(g.stage(), &request).unwrap();
+        assert!(matches!(fonts.resolve(EXACT), FontMatch::Found(_)));
+        assert!(
+            before.pixels != after.pixels,
+            "frame zero still shows the substitute"
+        );
+        assert_eq!(
+            renderer.render(g.stage(), &request).unwrap().pixels,
+            after.pixels
+        );
+    }
+
+    #[test]
     fn progress_dialog_cancels_by_button_and_escape() {
         use egui_kittest::{Harness, kittest::Queryable as _};
 
