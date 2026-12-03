@@ -317,6 +317,9 @@ impl TargetEffect for Roto {
                     roi,
                     grid,
                 )?);
+                // Each pass over the layer its own submission (see
+                // `EffectTarget::flush`).
+                target.flush();
             }
         }
         // Nothing could be propagated: the layer as it is.

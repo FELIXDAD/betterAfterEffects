@@ -31,13 +31,16 @@ impl WarmUp for BakeRenderer {
         "vision sequence renderer"
     }
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
-        let renderer = Renderer::with_config(
+        let mut renderer = Renderer::with_config(
             gpu.clone(),
             RendererConfig {
                 frame_cache_bytes: 0,
                 pool_idle_bytes: 64 << 20,
             },
         );
+        // Only worker threads render with it (freeze, fill, Auto-trace,
+        // Photoshop layers): short submissions, the UI's frames in between.
+        renderer.yield_to_ui(true);
         *self.0.lock().map_err(|e| e.to_string())? = Some(Arc::new(Mutex::new(renderer)));
         Ok(())
     }
@@ -102,7 +105,13 @@ const READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 /// (a failed buffer mapping is then only its consequence).
 fn gpu_failure(gpu: Option<&GpuContext>, error: String) -> String {
     match gpu.and_then(|g| Some((g, g.lost_info()?))) {
-        Some((gpu, info)) => format!("{} ({}): {info}", tr(GPU_LOST), gpu.summary()),
+        Some((gpu, info)) => {
+            let reason = gpu
+                .removed_reason()
+                .map(|r| format!(", {r}"))
+                .unwrap_or_default();
+            format!("{} ({}): {info}{reason}", tr(GPU_LOST), gpu.summary())
+        }
         None => error,
     }
 }
