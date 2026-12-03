@@ -262,7 +262,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     #[cfg(windows)]
     {
         use winit::platform::windows::EventLoopBuilderExtWindows as _;
-        builder.with_msg_hook(win_keys::hook);
+        builder.with_msg_hook(win_keys::hook());
     }
     let event_loop = match builder.build() {
         Ok(event_loop) => event_loop,
