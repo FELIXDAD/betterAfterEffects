@@ -97,9 +97,15 @@ impl SharedBudget {
         self.bytes().saturating_add(more) <= scaled(self.budget())
     }
 
-    /// Bytes a cache added.
-    pub fn add(&self, bytes: u64) {
-        self.bytes.fetch_add(bytes, Ordering::Relaxed);
+    /// Claims bytes in one operation so concurrent cache inserts cannot
+    /// both spend the last available space.
+    pub fn try_add(&self, bytes: u64) -> bool {
+        let limit = scaled(self.budget());
+        self.bytes
+            .try_update(Ordering::AcqRel, Ordering::Relaxed, |used| {
+                used.checked_add(bytes).filter(|total| *total <= limit)
+            })
+            .is_ok()
     }
 
     /// Bytes a cache gave back.

@@ -632,11 +632,48 @@ impl<T> SourceCache<T> {
 /// same: layers that only move, turn or fade are rasterized once, not every
 /// frame (the image is only ever read).
 #[derive(Debug, Default)]
-pub struct RenderMemo(Mutex<Option<MemoEntry>>);
+pub struct RenderMemo(Mutex<Weak<MemoEntry>>);
+
+// Hundreds of content versions can survive a source-cache sweep. Keep the
+// rasters separately so an animated shape or text layer cannot pin a full
+// texture for every version. A lookup needs only its source's weak handle.
+#[derive(Default)]
+struct Rasters {
+    entries: std::collections::VecDeque<Arc<MemoEntry>>,
+    bytes: u64,
+}
+
+static RASTERS: std::sync::LazyLock<Mutex<Rasters>> =
+    std::sync::LazyLock::new(|| Mutex::new(Rasters::default()));
+
+impl Rasters {
+    fn remove(&mut self, i: usize) {
+        if let Some(entry) = self.entries.remove(i) {
+            self.bytes -= entry.image.byte_size();
+        }
+    }
+    fn forget(&mut self, weak: &Weak<MemoEntry>) {
+        if weak.strong_count() > 0
+            && let Some(i) = self
+                .entries
+                .iter()
+                .position(|e| std::ptr::eq(Arc::as_ptr(e), weak.as_ptr()))
+        {
+            self.remove(i);
+        }
+    }
+}
+
+impl Drop for RenderMemo {
+    fn drop(&mut self) {
+        RASTERS.lock().forget(self.0.get_mut());
+    }
+}
 
 #[derive(Debug)]
 struct MemoEntry {
-    gpu: usize,
+    gpu: Weak<GpuContext>,
+    _charge: bae_render::cache::RetainedGpuBytes,
     roi: IRect,
     scale: u64,
     image: GpuImage,
@@ -651,21 +688,46 @@ impl RenderMemo {
         scale: f64,
         render: impl FnOnce() -> Result<GpuImage, RenderError>,
     ) -> Result<GpuImage, RenderError> {
-        let gpu = Arc::as_ptr(gpu) as usize;
-        if let Some(e) = &*self.0.lock()
-            && e.gpu == gpu
+        use bae_render::cache::RetainedGpuBytes;
+        let gpu = Arc::downgrade(gpu);
+        if let Some(e) = self.0.lock().upgrade()
+            && e.gpu.ptr_eq(&gpu)
             && e.roi == roi
             && e.scale == scale.to_bits()
+            && RetainedGpuBytes::within_budget()
         {
             return Ok(e.image.clone());
         }
         let image = render()?;
-        *self.0.lock() = Some(MemoEntry {
-            gpu,
-            roi,
-            scale: scale.to_bits(),
-            image: image.clone(),
-        });
+        let bytes = image.byte_size();
+        const RASTER_LIMIT: u64 = 128 << 20;
+        if bytes <= RASTER_LIMIT {
+            let mut rasters = RASTERS.lock();
+            let mut remembered = self.0.lock();
+            rasters.forget(&remembered);
+            while rasters.bytes + bytes > RASTER_LIMIT {
+                rasters.remove(0);
+            }
+            loop {
+                if let Some(charge) = RetainedGpuBytes::claim(bytes) {
+                    let entry = Arc::new(MemoEntry {
+                        gpu,
+                        roi,
+                        scale: scale.to_bits(),
+                        image: image.clone(),
+                        _charge: charge,
+                    });
+                    *remembered = Arc::downgrade(&entry);
+                    rasters.bytes += bytes;
+                    rasters.entries.push_back(entry);
+                    break;
+                }
+                if rasters.entries.is_empty() {
+                    break;
+                }
+                rasters.remove(0);
+            }
+        }
         Ok(image)
     }
 }

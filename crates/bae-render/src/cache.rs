@@ -102,6 +102,50 @@ pub struct CacheStats {
     pub evicted: u64,
 }
 
+/// GPU memory retained for reuse outside a renderer's frame cache (rasterized
+/// layer images, idle textures and viewer display targets).
+#[derive(Debug)]
+pub struct RetainedGpuBytes {
+    #[cfg(feature = "media")]
+    bytes: u64,
+}
+
+impl RetainedGpuBytes {
+    /// Reserve from the same process-wide budget as rendered frames.
+    pub fn claim(bytes: u64) -> Option<Self> {
+        #[cfg(feature = "media")]
+        {
+            bae_media::memory::rendered()
+                .try_add(bytes)
+                .then(|| Self { bytes })
+        }
+        #[cfg(not(feature = "media"))]
+        {
+            let _ = bytes;
+            Some(Self {})
+        }
+    }
+
+    /// Existing allocations must be trimmed after the limit shrinks.
+    pub fn within_budget() -> bool {
+        #[cfg(feature = "media")]
+        {
+            bae_media::memory::rendered().fits(0)
+        }
+        #[cfg(not(feature = "media"))]
+        {
+            true
+        }
+    }
+}
+
+impl Drop for RetainedGpuBytes {
+    fn drop(&mut self) {
+        #[cfg(feature = "media")]
+        bae_media::memory::rendered().remove(self.bytes);
+    }
+}
+
 /// An LRU frame cache bounded by bytes.
 #[derive(Debug)]
 pub struct FrameCache<T> {
@@ -170,10 +214,16 @@ impl<T> FrameCache<T> {
     }
 
     /// Whether `bytes` more fit in the shared budget.
-    fn shared_fits(&self, bytes: u64) -> bool {
+    fn reserve(&mut self, bytes: u64) -> bool {
         #[cfg(feature = "media")]
         {
-            self.shared.is_none_or(|shared| shared.fits(bytes))
+            if let Some(shared) = self.shared {
+                if !shared.try_add(bytes) {
+                    return false;
+                }
+                self.counted += bytes;
+            }
+            true
         }
         #[cfg(not(feature = "media"))]
         {
@@ -189,11 +239,8 @@ impl<T> FrameCache<T> {
         if let Some(shared) = self.shared
             && self.counted != self.stats.bytes
         {
-            if self.stats.bytes > self.counted {
-                shared.add(self.stats.bytes - self.counted);
-            } else {
-                shared.remove(self.counted - self.stats.bytes);
-            }
+            debug_assert!(self.stats.bytes <= self.counted);
+            shared.remove(self.counted - self.stats.bytes);
             self.counted = self.stats.bytes;
         }
     }
@@ -283,11 +330,11 @@ impl<T> FrameCache<T> {
         self.account();
         // Room in the budget every viewer shares: older frames of this cache
         // go first; when the others hold the rest, the frame is not kept.
-        while !self.shared_fits(bytes) && self.evict_oldest() {
+        while !self.reserve(bytes) {
+            if !self.evict_oldest() {
+                return;
+            }
             self.account();
-        }
-        if !self.shared_fits(bytes) {
-            return;
         }
         self.stats.bytes += bytes;
         self.entries.insert(
@@ -493,6 +540,26 @@ mod tests {
         drop(a);
         drop(b);
         assert_eq!(SHARED.bytes(), 0);
+    }
+
+    #[cfg(feature = "media")]
+    #[test]
+    fn concurrent_viewers_cannot_spend_the_same_bytes() {
+        static BUDGET: bae_media::memory::SharedBudget = bae_media::memory::SharedBudget::new(100);
+        let barrier = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    let mut frames = FrameCache::shared_in(100, &BUDGET);
+                    barrier.wait();
+                    frames.insert(key(0), (), 60, vec![], 0);
+                    barrier.wait();
+                    assert_eq!(BUDGET.bytes(), 60);
+                    barrier.wait();
+                });
+            }
+        });
+        assert_eq!(BUDGET.bytes(), 0);
     }
 
     fn p(s: &str) -> PrimPath {
