@@ -291,12 +291,13 @@ fn name_text(
     max_w: f32,
     italic: bool,
 ) {
+    let name = theme::readable_name(name);
     if !italic {
-        widgets::clipped_text(p, pos, name, theme::body(), color, max_w);
+        widgets::clipped_text(p, pos, &name, theme::body(), color, max_w);
         return;
     }
     let mut job = egui::text::LayoutJob::single_section(
-        name.to_owned(),
+        name.into_owned(),
         egui::TextFormat {
             italics: true,
             ..egui::TextFormat::simple(theme::body(), color)

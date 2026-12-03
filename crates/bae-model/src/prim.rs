@@ -243,6 +243,16 @@ pub struct PrimSpec {
 }
 
 impl PrimSpec {
+    /// Authored display name, including punctuation that cannot occur in a prim path.
+    pub fn display_name(&self) -> Option<&str> {
+        self.attrs
+            .get("name")?
+            .value
+            .as_ref()?
+            .as_str()
+            .filter(|name| !name.is_empty())
+    }
+
     pub fn def(prim_type: PrimType) -> Self {
         PrimSpec {
             specifier: Specifier::Def,

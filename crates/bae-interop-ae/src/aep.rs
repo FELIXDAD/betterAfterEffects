@@ -735,7 +735,7 @@ impl<'a> Reader<'a> {
             .collect();
         progress(
             "Reading composition layers",
-            &path,
+            &it.name,
             Some((0, lists.len() as u64)),
         )?;
         let mut names: Vec<String> = Vec::new();
@@ -769,7 +769,7 @@ impl<'a> Reader<'a> {
             ));
             progress(
                 "Reading composition layers",
-                &layer_path,
+                &info.name,
                 Some((layers.len() as u64, lists.len() as u64)),
             )?;
         }

@@ -208,10 +208,12 @@ impl ProjectOpen {
         let p = self.progress.lock().unwrap().clone();
         let cancel = bae_ui::dialog::window(ctx, id, tr("Open Project"), |ui| {
             ui.set_width(360.);
-            ui.label(self.path.file_name().unwrap_or_default().to_string_lossy());
+            let file = self.path.file_name().unwrap_or_default().to_string_lossy();
+            ui.label(bae_ui::theme::readable_name(&file).as_ref());
             ui.label(tr(p.stage));
             if !p.detail.is_empty() {
-                ui.label(egui::RichText::new(&p.detail).color(bae_ui::theme::color::TEXT_DIM));
+                let label = bae_ui::theme::readable_name(&p.detail);
+                ui.label(egui::RichText::new(label.as_ref()).color(bae_ui::theme::color::TEXT_DIM));
             }
             if let Some((done, total)) = p.count.filter(|(_, total)| *total > 0) {
                 ui.add(
@@ -281,6 +283,14 @@ mod tests {
                 serde_json::json!({"path":"/Shot","prim_type":"Comp"}),
             )
             .unwrap();
+        registry
+            .execute(
+                &mut project.stage,
+                &bae_model::AuthorId::system(),
+                "attr.set",
+                serde_json::json!({"path":"/Shot","attr":"name","value":{"type":"string","value":"镜头（A 02）"}}),
+            )
+            .unwrap();
         project.save_as(&file).unwrap();
         file
     }
@@ -310,6 +320,11 @@ mod tests {
                     .has_prim(&"/Shot".parse().unwrap())
             );
             let events = events.into_inner();
+            for step in ["Restoring project items", "Indexing project items"] {
+                assert!(events.iter().any(|(s, label, count)| {
+                    *s == step && label == "镜头（A 02）" && *count == Some((0, 1))
+                }));
+            }
             assert!(events.iter().any(|(s, d, c)| *s == "Reading bytes"
                 && d.ends_with(".loro")
                 && c.is_some_and(|(n, total)| n == total && n > 0)));

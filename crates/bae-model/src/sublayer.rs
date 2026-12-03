@@ -755,13 +755,13 @@ impl Sublayer {
                 }
                 _ => continue,
             };
-            if i % 64 == 0 {
-                notify(i, total, parent_path.as_str())?;
-            }
             let Ok(meta) = self.tree.get_meta(id) else {
                 continue;
             };
             let (name, spec) = read_spec(&meta);
+            if i % 64 == 0 {
+                notify(i, total, spec.display_name().unwrap_or(&name))?;
+            }
             let path = match parent_path.child(&name) {
                 Ok(p) if !self.by_path.contains_key(&p) => p,
                 // Concurrent creation of the same name (or a corrupt name): keep a

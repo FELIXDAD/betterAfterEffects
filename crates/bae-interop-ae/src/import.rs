@@ -114,7 +114,7 @@ fn plan_with_progress(
     let mut ctx = Importer {
         doc,
         effects,
-        report: ImportReport::new(folder.clone()),
+        report: ImportReport::new(folder.clone(), project_name.clone()),
         moved: Vec::new(),
         def_cache: HashMap::new(),
         fraction_text_scale: ae_script_before(&doc.generator, "0.2.1"),
@@ -208,7 +208,8 @@ fn plan_with_progress(
         } else {
             (n as u64 - assets_done, items.len() as u64 - asset_count)
         };
-        progress(step, old.as_str(), Some((done, total)))?;
+        let label = tree.spec.display_name().unwrap_or(&tree.name);
+        progress(step, label, Some((done, total)))?;
         let new = &placed[old];
         let mut t = (*tree).clone();
         t.name = new.name().to_owned();
@@ -230,7 +231,7 @@ fn plan_with_progress(
             ctx.report.comps.push(new.clone());
         }
         built.insert(new.clone(), t);
-        progress(step, old.as_str(), Some((done + 1, total)))?;
+        progress(step, label, Some((done + 1, total)))?;
     }
     // Deepest first: children are complete before their folder is attached.
     let mut paths: Vec<PrimPath> = built.keys().cloned().collect();
@@ -318,7 +319,8 @@ pub fn open_project_into_with_progress(
                     continue;
                 };
                 let path = parent.child(&item.name)?;
-                progress("Applying project items", path.as_str(), Some((done, total)))?;
+                let label = display_name(&item);
+                progress("Applying project items", &label, Some((done, total)))?;
                 if item.spec.prim_type.as_ref() == Some(&PrimType::FOLDER)
                     && !item.children.is_empty()
                 {
@@ -330,7 +332,7 @@ pub fn open_project_into_with_progress(
                     index: None,
                 })?;
                 done += 1;
-                progress("Applying project items", path.as_str(), Some((done, total)))?;
+                progress("Applying project items", &label, Some((done, total)))?;
             }
             if !settings.is_empty() && !tx.stage().has_prim(&project) {
                 tx.apply(Op::CreatePrim {
@@ -356,15 +358,7 @@ pub fn open_project_into_with_progress(
 
 fn sort_items(t: &mut PrimTree) {
     let is_folder = |c: &PrimTree| c.spec.prim_type.as_ref() == Some(&PrimType::FOLDER);
-    let label = |c: &PrimTree| {
-        c.spec
-            .attrs
-            .get("name")
-            .and_then(|s| s.value.as_ref())
-            .and_then(Value::as_str)
-            .unwrap_or(&c.name)
-            .to_lowercase()
-    };
+    let label = |c: &PrimTree| c.spec.display_name().unwrap_or(&c.name).to_lowercase();
     t.children.sort_by_key(|c| (!is_folder(c), label(c)));
     for c in &mut t.children {
         if is_folder(c) {
@@ -1193,12 +1187,7 @@ fn convert_time(spec: &mut PrimSpec, attr: &str, f: impl Fn(Time) -> Time) {
 }
 
 fn display_name(t: &PrimTree) -> String {
-    t.spec
-        .attrs
-        .get("name")
-        .and_then(|s| s.value.as_ref())
-        .and_then(Value::as_str)
-        .map_or_else(|| t.name.clone(), str::to_owned)
+    t.spec.display_name().unwrap_or(&t.name).to_owned()
 }
 
 /// Sibling names made unique again after sanitizing.

@@ -5,6 +5,8 @@
 //! Metrics are in egui points (1 pt = 2 px on a Retina display).
 
 use egui::{Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Galley, TextStyle};
+use std::borrow::Cow;
+use std::fmt::Write as _;
 
 const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
@@ -381,6 +383,7 @@ pub struct SystemFont {
     pub family: &'static str,
     pub data: &'static [u8],
     pub index: u32,
+    charmap: fontique::CharmapIndex,
     /// A variable font's `wght` for this face (`None`: the face as it is).
     pub weight: Option<f32>,
 }
@@ -516,6 +519,7 @@ fn find_system_ui_fonts_uncached() -> Vec<SystemFont> {
             family: Box::leak(family.name().to_owned().into_boxed_str()),
             data: blob.data(),
             index: font.index(),
+            charmap: font.charmap_index(),
             weight: None,
         });
     }
@@ -561,6 +565,7 @@ fn find_system_ui_fonts_uncached() -> Vec<SystemFont> {
             family: Box::leak(family.name().to_owned().into_boxed_str()),
             data: blob.data(),
             index: font.index(),
+            charmap: font.charmap_index(),
             weight,
         });
     }
@@ -583,6 +588,52 @@ pub fn bold(ctx: &Context, size: f32) -> Option<FontId> {
 /// Installs [`ui_font_definitions`] in `ctx`.
 pub fn install_fonts(ctx: &Context) {
     ctx.set_fonts(ui_font_definitions());
+}
+
+/// Show the code point of a private-use character when the UI font cannot draw it.
+/// Imported names may contain these literally. Editing, copying and file I/O use the original.
+pub fn readable_name(text: &str) -> Cow<'_, str> {
+    show_private_glyphs(text, |c| {
+        system_ui_fonts().iter().any(|font| {
+            !matches!(font.name, BOLD_TEXT | BOLD_CJK)
+                && font
+                    .charmap
+                    .charmap(font.data)
+                    .and_then(|map| map.map(c))
+                    .is_some_and(|id| id != 0)
+        })
+    })
+}
+
+fn show_private_glyphs(text: &str, has_glyph: impl Fn(char) -> bool) -> Cow<'_, str> {
+    let mut output = String::new();
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        if matches!(c as u32, 0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD)
+            && !has_glyph(c)
+        {
+            output.push_str(&text[start..i]);
+            write!(output, "[U+{:04X}]", c as u32).expect("writing to String");
+            start = i + c.len_utf8();
+        }
+    }
+    if start == 0 {
+        return Cow::Borrowed(text);
+    }
+    output.push_str(&text[start..]);
+    Cow::Owned(output)
+}
+
+#[cfg(test)]
+#[test]
+fn imported_names_keep_unicode_and_expose_missing_private_glyphs() {
+    let ordinary = "红白 A（02）@2x.png";
+    assert!(matches!(readable_name(ordinary), Cow::Borrowed(s) if s == ordinary));
+    let source = "镜头\u{f022}素材\u{10fffd}.mov";
+    assert_eq!(
+        show_private_glyphs(source, |c| c == '\u{10fffd}'),
+        "镜头[U+F022]素材\u{10fffd}.mov"
+    );
 }
 
 /// [`system_ui_fonts`] as egui's proportional and monospace families (the UI's

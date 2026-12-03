@@ -107,14 +107,15 @@ impl PreparedView {
         let mut comps = Vec::new();
         let count = saved.comps.len() as u64;
         for (n, c) in saved.comps.into_iter().enumerate() {
-            if let Some(info) = query::comp_info(stage, &c.path) {
-                comps.push((info, c.time));
-            }
+            let info = query::comp_info(stage, &c.path);
             progress(
                 "Restoring composition tabs",
-                c.path.as_str(),
+                info.as_ref().map_or("", |comp| &comp.name),
                 Some((n as u64 + 1, count)),
             )?;
+            if let Some(info) = info {
+                comps.push((info, c.time));
+            }
         }
         if comps.is_empty()
             && let Some(info) = index

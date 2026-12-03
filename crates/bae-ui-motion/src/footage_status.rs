@@ -70,14 +70,14 @@ impl OpenedProjectIndex {
         #[cfg(windows)]
         let mut effects = std::collections::BTreeSet::new();
         for (i, path) in paths.into_iter().enumerate() {
-            if i % 64 == 0 {
-                progress(
-                    "Indexing project items",
-                    path.as_str(),
-                    Some((i as u64, total)),
-                )?;
-            }
             if let Some(prim) = stage.prim(&path) {
+                if i % 64 == 0 {
+                    progress(
+                        "Indexing project items",
+                        &bae_motion::query::display_name(&prim),
+                        Some((i as u64, total)),
+                    )?;
+                }
                 #[cfg(windows)]
                 if let Some(name) = bae_effects::enabled_project_effect(&prim) {
                     effects.insert(name.to_owned());
