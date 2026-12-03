@@ -209,7 +209,7 @@ enum Task {
 /// Makes the texture a stored frame of this size is uploaded into.
 pub(crate) type TargetFn = Box<dyn FnOnce([u32; 2]) -> OutputTarget + Send>;
 /// Gets the uploaded frame, or `None` when it has to be rendered after all.
-pub(crate) type ReadDone = Box<dyn FnOnce(Option<(OutputTarget, IRect)>) + Send>;
+pub(crate) type ReadDone = Box<dyn FnOnce(Option<(OutputTarget, IRect, Vec<u8>)>) + Send>;
 
 struct ReadTask {
     key: u64,
@@ -428,7 +428,7 @@ fn load(
     key: u64,
     target: impl FnOnce([u32; 2]) -> OutputTarget,
     buf: &mut Vec<u8>,
-) -> Option<(OutputTarget, IRect)> {
+) -> Option<(OutputTarget, IRect, Vec<u8>)> {
     let (path, epoch) = {
         let s = state.lock().unwrap();
         if !s.ready || !s.index.as_ref()?.files.contains_key(&key) {
@@ -455,7 +455,7 @@ fn load(
             if current && let Some(index) = s.index.as_mut() {
                 index.touch(key);
             }
-            Some((frame, header.rect))
+            Some((frame, header.rect, std::mem::take(buf)))
         }
         Err(e) => {
             if current && let Some(index) = s.index.as_mut() {
@@ -668,7 +668,7 @@ impl DiskFrames {
     /// Reads `key` on this thread.
     pub(crate) fn read(&self, key: u64, gpu: &GpuContext) -> Option<(OutputTarget, IRect)> {
         let target = |size| OutputTarget::new(gpu.device(), size);
-        load(&self.state, gpu, key, target, &mut Vec::new())
+        load(&self.state, gpu, key, target, &mut Vec::new()).map(|(target, rect, _)| (target, rect))
     }
     /// Reads cost nothing, so every frame that renders slower than it lasts is stored.
     pub(crate) fn assume_free_reads(&self) {

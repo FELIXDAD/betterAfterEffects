@@ -1371,7 +1371,7 @@ impl Panel for CompositionViewer {
                     shown_now = actual == time;
                     if actual == time || playback.is_some() {
                         let mut s = session.lock();
-                        if playback.is_some() {
+                        if playback.is_some() && caching.is_none() {
                             s.drew_preview(actual);
                         }
                         if s.expr_errors != errors {
@@ -1394,6 +1394,8 @@ impl Panel for CompositionViewer {
                     }
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_millis(25));
+                } else if playback.is_some() && !shown_now && gpu.playback.failed_at(time) {
+                    session.lock().stop();
                 } else if playback.is_some() {
                     // A cold start: wait until the first playback frame is ready.
                     session.lock().hold_first_frame(shown_now);
@@ -1462,7 +1464,16 @@ impl Panel for CompositionViewer {
                 let s = session.lock();
                 (s.playback_stats.fps, s.playback_stats.dropped)
             };
-            let label = format!("{fps:.1} fps   {} {dropped}", tr("Dropped frames"));
+            let label = if let Some(pass) = playback.as_ref().and_then(|p| p.caching.as_ref()) {
+                format!(
+                    "{}  {} / {}",
+                    tr("Caching frames"),
+                    (pass.next - pass.first).div_euclid(pass.step),
+                    pass.frames.div_euclid(pass.step)
+                )
+            } else {
+                format!("{fps:.1} fps   {} {dropped}", tr("Dropped frames"))
+            };
             painter.text(
                 area.right_top() + vec2(-8., 8.),
                 Align2::RIGHT_TOP,
@@ -1804,6 +1815,9 @@ impl Panel for CompositionViewer {
                 &mut shapes,
             );
             clip.extend(shapes);
+            if self.gpu.is_none() && playback.is_some() {
+                session.lock().drew_preview(time);
+            }
         }
         crate::tracker::stabilizer::points(cx, ui, &clip, &comp, &view);
         crate::tracker::stabilizer::banner(cx, &info.path, &painter, comp_rect.intersect(area));

@@ -83,6 +83,8 @@ pub struct Playback {
     /// Frames per second of the clock: Preview ▸ Frame Rate (the comp's on Auto).
     fps: f64,
     ordinal: u64,
+    /// A deadline passed before its requested video frame reached the surface.
+    waiting_for_picture: bool,
     /// The work area this run was started for: editing it restarts playback.
     work_area: TimeRange,
     revision: Option<u64>,
@@ -1016,7 +1018,7 @@ impl Session {
     /// clock waits for it ([`PREROLL_MAX`] at most) instead of skipping it.
     /// Sound drives its own clock and is not held.
     pub(crate) fn hold_first_frame(&mut self, ready: bool) {
-        if self.audio_clock {
+        if self.audio_clock || self.preview_options().skip == 0 {
             return;
         }
         if let Some(pb) = &mut self.playback
@@ -1034,6 +1036,7 @@ impl Session {
             pb.start = pb.frame;
             pb.started = Instant::now();
             pb.ordinal = 0;
+            pb.waiting_for_picture = false;
             self.playback_stats = PlaybackStats {
                 sample: Some(pb.started),
                 ..Default::default()
@@ -1361,7 +1364,12 @@ impl Session {
             {
                 pb.caching = Some(CachePass::new(pb, &options));
             }
-        } else if range_changed || old.audio != options.audio || old.fps != options.fps {
+        } else if range_changed
+            || old.audio != options.audio
+            || old.fps != options.fps
+            || old.video != options.video
+            || old.skip != options.skip
+        {
             let range = pb.range;
             let at = if range.contains(now) {
                 now
@@ -1460,6 +1468,7 @@ impl Session {
             rate: info.frame_rate,
             fps,
             ordinal: 0,
+            waiting_for_picture: false,
             work_area: info.work_area,
             revision: None,
             range,
@@ -1785,7 +1794,7 @@ impl Session {
     pub fn playback_deadline(&self) -> Option<Instant> {
         self.playback
             .as_ref()
-            .filter(|p| p.caching.is_none())
+            .filter(|p| p.caching.is_none() && !p.waiting_for_picture)
             .map(Playback::deadline)
     }
 
@@ -1796,22 +1805,47 @@ impl Session {
     pub fn tick(&mut self, now: Instant) {
         let repeat = self.preview_options().repeat;
         let skip = self.preview_options().skip;
+        let each_picture = self.preview_options().video && skip == 0;
         let Some(pb) = self.playback.as_mut() else {
             return;
         };
         if pb.caching.is_some() {
             return;
         }
-        let mut finished = false;
-        if let Some(output) = self.output.as_ref().filter(|_| self.audio_clock) {
-            output.set_loop(repeat);
-            finished = output.finished();
-            let elapsed = Duration::from_secs_f64(output.elapsed().as_seconds().max(0.));
-            pb.started = now.checked_sub(elapsed).unwrap_or(now);
-        }
-        let ordinal = pb.ordinal_at(now).max(pb.ordinal);
         let stats = &mut self.playback_stats;
         stats.drawn = None;
+        let mut finished = false;
+        let output = self.output.as_ref().filter(|_| self.audio_clock);
+        if let Some(output) = output {
+            output.set_loop(repeat);
+        }
+        let ordinal = if each_picture {
+            let due = pb.deadline();
+            if now < due {
+                return;
+            }
+            if stats.next_source <= pb.ordinal {
+                pb.waiting_for_picture = true;
+                if let Some(output) = output {
+                    output.hold_for_video(true);
+                }
+                return;
+            }
+            // Once late, start a fresh cadence at this picture. Keep the
+            // fractional deadline on ordinary refresh jitter.
+            let period = Duration::from_secs_f64(1.0 / pb.fps);
+            if now - due >= period {
+                pb.started += now - due;
+            }
+            pb.ordinal + 1
+        } else {
+            if let Some(output) = output {
+                finished = output.finished();
+                let elapsed = Duration::from_secs_f64(output.elapsed().as_seconds().max(0.));
+                pb.started = now.checked_sub(elapsed).unwrap_or(now);
+            }
+            pb.ordinal_at(now).max(pb.ordinal)
+        };
         if ordinal == pb.ordinal && !finished {
             return;
         }
@@ -1840,13 +1874,21 @@ impl Session {
 
     /// Called by the viewer for the actual texture used in this UI pass.
     pub(crate) fn drew_preview(&mut self, actual: Time) {
-        self.playback_stats.drawn = Some(actual);
+        // Multiple viewers can paint the same comp in one UI pass.
+        // A late viewer must not overwrite an exact presentation.
+        if self
+            .playback
+            .as_ref()
+            .is_some_and(|pb| self.playback_stats.drawn != Some(pb.rate.frame_to_time(pb.frame)))
+        {
+            self.playback_stats.drawn = Some(actual);
+        }
     }
 
     /// Count only frames submitted to the native presentation surface.
     pub fn frame_presented(&mut self, now: Instant) {
-        let Some(pb) = &self.playback else { return };
         let skip = self.preview_options().skip;
+        let Some(pb) = &mut self.playback else { return };
         let stats = &mut self.playback_stats;
         if let Some(time) = stats.drawn.take() {
             let (first, last) = pb.frame_range();
@@ -1859,6 +1901,17 @@ impl Session {
                 stats.dropped += source - stats.next_source;
                 stats.next_source = source + 1;
                 stats.frames += 1;
+                if pb.waiting_for_picture && source == pb.ordinal {
+                    pb.waiting_for_picture = false;
+                    if let Some(output) = &self.output {
+                        output.hold_for_video(false);
+                    }
+                }
+                tracing::trace!(
+                    ordinal = source,
+                    frame = pb.rate.time_to_frame(time),
+                    "preview frame presented"
+                );
             }
         }
         let elapsed = now.duration_since(*stats.sample.get_or_insert(now));
@@ -1992,28 +2045,35 @@ mod tests {
         let next = s.playback_deadline().unwrap();
         s.tick(next - Duration::from_nanos(1));
         assert_eq!(s.time(&i.path), time(0));
-        s.tick(next);
-        // The first texture arrives after its deadline, then is presented twice.
-        for _ in 0..2 {
-            s.drew_preview(time(0));
-            s.frame_presented(next);
-        }
-        assert_eq!((s.playback_stats.frames, s.playback_stats.dropped), (1, 0));
-        s.tick(start + Duration::from_millis(51));
+        // A late producer holds even the first frame, across many deadlines.
+        let mut now = start + Duration::from_millis(500);
+        s.tick(now);
         assert_eq!(s.time(&i.path), time(0));
-        s.drew_preview(time(0));
-        s.frame_presented(start + Duration::from_millis(51));
-        assert_eq!((s.playback_stats.frames, s.playback_stats.dropped), (2, 2));
+        assert!(s.playback_deadline().is_none());
+        for frame in [0, 1, 2, 0, 1, 2] {
+            assert_eq!(s.time(&i.path), time(frame));
+            s.drew_preview(time(frame));
+            s.frame_presented(now);
+            assert!(s.playback_deadline().is_some());
+            now += Duration::from_millis(75);
+            s.tick(now);
+            s.tick(now + Duration::from_millis(70));
+        }
+        assert_eq!(s.playback_stats.dropped, 0);
+        assert!(s.playback_stats.fps < 59.94);
         s.set_time(&i, time(1));
-        let seek = s.playback.as_ref().unwrap().started;
-        s.drew_preview(time(1));
-        s.frame_presented(seek);
-        assert_eq!((s.playback_stats.frames, s.playback_stats.dropped), (1, 0));
         s.preview.profiles[0].repeat = false;
-        s.tick(seek + Duration::from_secs(1));
+        now = s.playback.as_ref().unwrap().started + Duration::from_secs(1);
+        for frame in [1, 2] {
+            assert_eq!(s.time(&i.path), time(frame));
+            s.drew_preview(time(frame));
+            s.frame_presented(now);
+            now += Duration::from_secs(1);
+            s.tick(now);
+        }
         assert!(!s.is_playing());
         assert_eq!(s.time(&i.path), time(2));
-        assert_eq!(s.playback_stats.dropped, 1);
+        assert_eq!(s.playback_stats.dropped, 0);
     }
 
     /// Waits for a device open started by `retry_audio` (no device in CI).

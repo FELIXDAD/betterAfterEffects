@@ -64,6 +64,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Delete Keyframes", "删除关键帧"),
     ("Move Keyframes", "移动关键帧"),
     ("Paste Keyframes", "粘贴关键帧"),
+    ("Caching frames", "正在缓存帧"),
     ("Dropped frames", "丢帧"),
     ("New Layer", "新建图层"),
     ("New Layers", "新建多个图层"),

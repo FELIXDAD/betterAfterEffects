@@ -17,7 +17,7 @@ fn playhead_has_priority_after_preview_stops() {
         serde_json::json!({"path":shape, "attr":"transform:rotation", "source":"time*1000"}),
     );
     let registry = Arc::new(ViewportTextureRegistry::new());
-    let mut worker = PlaybackPreview::new(gpu, registry.clone());
+    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
     let rate = FrameRate::FPS_60;
     let range = TimeRange::new(Time::ZERO, rate.frame_to_time(60));
     let get = |worker: &mut PlaybackPreview, h: &super::Harness, frame, range, looping| {
@@ -65,6 +65,24 @@ fn playhead_has_priority_after_preview_stops() {
     let short = TimeRange::new(rate.frame_to_time(5), rate.frame_to_time(8));
     get(&mut worker, &h, 7, short, true);
     get(&mut worker, &h, 5, short, true);
+    let read = |worker: &PlaybackPreview| {
+        bae_gpu::transfer::read_texture(&gpu, &worker.shown_texture().unwrap().texture)
+            .unwrap()
+            .data
+    };
+    let original = read(&worker);
+    worker.evict_display();
+    let restored = get(&mut worker, &h, 5, short, true);
+    assert!(
+        registry
+            .snapshot()
+            .iter()
+            .any(|e| e.display_handle == Some(restored) && &*e.label == "RAM preview frame")
+    );
+    assert_eq!(read(&worker), original);
+    worker.purge();
+    get(&mut worker, &h, 5, short, true);
+    assert_eq!(read(&worker), original);
 }
 
 /// Changing the resolution renders from the project already restored, and

@@ -205,7 +205,10 @@ impl<T> FrameCache<T> {
     fn limit(&self) -> u64 {
         #[cfg(feature = "media")]
         {
-            bae_media::memory::scaled(self.stats.budget)
+            self.shared.map_or_else(
+                || bae_media::memory::scaled(self.stats.budget),
+                |s| s.limit(self.stats.budget),
+            )
         }
         #[cfg(not(feature = "media"))]
         {
@@ -247,8 +250,22 @@ impl<T> FrameCache<T> {
 
     /// Evicts down to the current limit (after the GPU memory scale changed).
     pub fn fit(&mut self) {
-        self.evict_to(self.limit());
+        self.evict_to(self.capacity());
         self.account();
+    }
+
+    /// How many bytes this cache can hold given the other caches' usage.
+    pub fn capacity(&self) -> u64 {
+        let limit = self.limit();
+        #[cfg(feature = "media")]
+        if let Some(shared) = self.shared {
+            return limit.min(
+                shared
+                    .limit(shared.budget())
+                    .saturating_sub(shared.bytes().saturating_sub(self.counted)),
+            );
+        }
+        limit
     }
 
     /// Current statistics.
@@ -262,7 +279,7 @@ impl<T> FrameCache<T> {
     /// Changes the budget, evicting if needed.
     pub fn set_budget(&mut self, budget: u64) {
         self.stats.budget = budget;
-        self.evict_to(self.limit());
+        self.evict_to(self.capacity());
         self.account();
     }
 

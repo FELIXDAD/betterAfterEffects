@@ -24,6 +24,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub(crate) mod idle;
+mod ram;
+use ram::RamFrame;
 
 const DEPTH: usize = 3;
 
@@ -143,10 +145,10 @@ impl Slot {
 }
 
 /// Spare output targets kept at most (a 4K target is 33 MB).
-const MAX_SPARES: usize = 6;
+const MAX_SPARES: usize = 3;
 /// Spare targets allocated while the viewer is idle, so live playback renders
 /// into them instead of allocating.
-const PREALLOC_SPARES: usize = 4;
+const PREALLOC_SPARES: usize = 2;
 /// A dropped frame's target is reused after this: the viewer no longer
 /// draws it.
 const REUSE_AFTER: Duration = Duration::from_millis(100);
@@ -157,48 +159,64 @@ const REUSE_AFTER: Duration = Duration::from_millis(100);
 /// prefetched ones by 18–20 ms (the driver growing its heap).
 #[derive(Default)]
 struct Spares {
-    targets: VecDeque<(Instant, OutputTarget)>,
+    targets: VecDeque<(Instant, OutputTarget, bae_render::cache::RetainedGpuBytes)>,
     /// The frame size spares are made in (the last frame rendered).
     size: Option<[u32; 2]>,
 }
 
 impl Spares {
     fn give(&mut self, target: OutputTarget) {
-        if self.targets.len() < MAX_SPARES && Some(target.size()) == self.size {
-            self.targets.push_back((Instant::now(), target));
+        let [w, h] = target.size();
+        if self.targets.len() < MAX_SPARES
+            && Some([w, h]) == self.size
+            && let Some(charge) =
+                bae_render::cache::RetainedGpuBytes::claim(u64::from(w) * u64::from(h) * 4)
+        {
+            self.targets.push_back((Instant::now(), target, charge));
         }
     }
 
     /// A spare the viewer no longer draws.
     fn take(&mut self) -> Option<OutputTarget> {
         let size = self.size?;
-        self.targets.retain(|(_, t)| t.size() == size);
+        self.targets.retain(|(_, t, _)| {
+            t.size() == size && bae_render::cache::RetainedGpuBytes::within_budget()
+        });
         if self.targets.front()?.0.elapsed() < REUSE_AFTER {
             return None;
         }
-        self.targets.pop_front().map(|(_, t)| t)
+        self.targets.pop_front().map(|(_, t, _)| t)
     }
 
     /// The size to allocate another spare in, while fewer than
     /// [`PREALLOC_SPARES`] are ready.
-    fn wanted(&self) -> Option<[u32; 2]> {
-        (self.targets.len() < PREALLOC_SPARES)
-            .then_some(self.size)
-            .flatten()
+    fn wanted(&self) -> Option<([u32; 2], bae_render::cache::RetainedGpuBytes)> {
+        let size = self.size?;
+        if self.targets.len() >= PREALLOC_SPARES {
+            return None;
+        }
+        let charge = bae_render::cache::RetainedGpuBytes::claim(
+            u64::from(size[0]) * u64::from(size[1]) * 4,
+        )?;
+        Some((size, charge))
     }
 
     /// A target allocated ahead (usable at once).
-    fn add(&mut self, target: OutputTarget) {
+    fn add(&mut self, target: OutputTarget, charge: bae_render::cache::RetainedGpuBytes) {
         let ready = Instant::now()
             .checked_sub(REUSE_AFTER)
             .unwrap_or_else(Instant::now);
-        self.targets.push_back((ready, target));
+        if self.targets.len() < MAX_SPARES && Some(target.size()) == self.size {
+            self.targets.push_back((ready, target, charge));
+        }
     }
 }
 
 struct Demand {
     scene: Arc<Scene>,
     times: Vec<Time>,
+    /// The initial entries are needed for display; the remainder only for caching.
+    display_times: usize,
     /// Background range and ordering, used after visible frames are ready.
     idle: Option<idle::Plan>,
     idle_index: i64,
@@ -213,6 +231,9 @@ struct Demand {
 
 struct DisplayCache {
     frames: FrameCache<Arc<Slot>>,
+    ram: FrameCache<Arc<RamFrame>>,
+    /// Requested frames that could be displayed but could not be cached in RAM.
+    uncached: Vec<Time>,
     scene: Option<SceneKey>,
     revision: u64,
     dynamic: bool,
@@ -224,7 +245,9 @@ impl Default for DisplayCache {
     fn default() -> Self {
         Self {
             // Counts against the budget every viewer's frames share.
-            frames: FrameCache::shared(512 << 20),
+            frames: FrameCache::shared(64 << 20),
+            ram: FrameCache::shared_in(0, bae_media::memory::preview_ram()),
+            uncached: Vec::new(),
             scene: None,
             revision: 1,
             dynamic: false,
@@ -234,9 +257,16 @@ impl Default for DisplayCache {
 }
 
 impl DisplayCache {
-    fn sync(&mut self, stage: &Stage, key: &SceneKey, budget: u64) {
+    fn sync(&mut self, stage: &Stage, key: &SceneKey, gpu_budget: u64, ram_budget: u64) {
         // GPU Preview Cache is what all viewers' frames share together.
-        bae_media::memory::rendered().set_budget(budget);
+        bae_media::memory::rendered().set_budget(gpu_budget);
+        bae_media::memory::preview_ram().set_budget(ram_budget);
+        if self.ram.stats().budget != ram_budget {
+            self.ram.set_budget(ram_budget);
+            self.uncached.clear();
+            self.revision += 1;
+        }
+        let budget = gpu_budget.min(64 << 20);
         if self.frames.stats().budget != budget {
             self.frames.set_budget(budget);
             self.revision += 1;
@@ -250,6 +280,7 @@ impl DisplayCache {
         if self.scene.as_ref() == Some(key) {
             return;
         }
+        self.uncached.clear();
         let previous = self.scene.replace(key.clone());
         if !self.dynamic
             && let Some(old) = previous
@@ -258,9 +289,11 @@ impl DisplayCache {
         {
             for event in changes {
                 self.frames.invalidate(event);
+                self.ram.invalidate(event);
             }
         } else {
             self.frames.clear();
+            self.ram.clear();
         }
         self.dynamic = false;
         let _ = stage.changes_since(stage.revision());
@@ -295,13 +328,21 @@ impl Mailbox {
         if self.queued.len() >= DEPTH {
             return Work::Wait;
         }
-        let needed = |t: Time| {
-            !self.cache.frames.contains(&d.scene.key.frame(t))
-                && !self.ready.iter().any(|s| s.time == t)
-                && !self.queued.contains(&t)
-                && !self.failed.contains(&t)
+        let needed = |t: Time, display: bool| {
+            let key = d.scene.key.frame(t);
+            let available = if display {
+                self.cache.frames.contains(&key) || self.ready.iter().any(|s| s.time == t)
+            } else {
+                self.cache.ram.contains(&key) || self.cache.uncached.contains(&t)
+            };
+            !available && !self.queued.contains(&t) && !self.failed.contains(&t)
         };
-        if let Some(&time) = d.times.iter().find(|&&t| needed(t)) {
+        if let Some((_, &time)) = d
+            .times
+            .iter()
+            .enumerate()
+            .find(|&(i, &t)| needed(t, i < d.display_times))
+        {
             return Work::Render(d.scene.clone(), time);
         }
         let Some(plan) = d.idle else {
@@ -310,7 +351,7 @@ impl Mailbox {
         if d.idle_allowance == 0 {
             return Work::Wait;
         }
-        let stats = self.cache.frames.stats();
+        let stats = self.cache.ram.stats();
         let bytes = self
             .ready
             .back()
@@ -319,7 +360,7 @@ impl Mailbox {
         let Some(bytes) = bytes.filter(|b| *b > 0) else {
             return Work::Wait;
         };
-        let capacity = stats.budget / bytes;
+        let capacity = self.cache.ram.capacity() / bytes;
         // Check long runs of already-cached frames in batches. The UI shares
         // this lock to post immediate requests, which always take precedence.
         for _ in 0..64 {
@@ -331,7 +372,7 @@ impl Mailbox {
             };
             d.idle_index += 1;
             let time = d.rate.frame_to_time(frame);
-            if needed(time) {
+            if needed(time, false) {
                 d.idle_allowance -= 1;
                 return Work::Render(d.scene.clone(), time);
             }
@@ -386,7 +427,7 @@ impl PlaybackPreview {
             return;
         };
         let mut spans: Vec<TimeRange> = Vec::new();
-        for time in state.cache.frames.cached_times(&scene.path) {
+        for time in state.cache.ram.cached_times(&scene.path) {
             let end = rate.frame_to_time(rate.time_to_frame(time) + 1);
             if let Some(last) = spans.last_mut()
                 && last.end == time
@@ -429,7 +470,7 @@ impl PlaybackPreview {
             return false;
         };
         let capacity =
-            (state.cache.frames.stats().budget / frame_bytes.max(1)).min(i64::MAX as u64) as i64;
+            (state.cache.ram.capacity() / frame_bytes.max(1)).min(i64::MAX as u64) as i64;
         let limit = pass
             .first
             .saturating_add(capacity.saturating_mul(pass.step).min(pass.frames));
@@ -438,10 +479,10 @@ impl PlaybackPreview {
                 return true;
             }
             let t = rate.frame_to_time(pass.frame(pass.next));
-            if state.failed.contains(&t) {
+            if state.failed.contains(&t) || state.cache.uncached.contains(&t) {
                 return true;
             }
-            if !state.cache.frames.contains(&scene.frame(t)) {
+            if !state.cache.ram.contains(&scene.frame(t)) {
                 break;
             }
             pass.next += pass.step;
@@ -453,6 +494,7 @@ impl PlaybackPreview {
             // Keep the displayed frame first while the worker fills this batch.
             let displayed = demand.times.first().copied();
             demand.times.truncate(1);
+            demand.display_times = demand.times.len();
             demand.times.extend(
                 (pass.next..limit)
                     .step_by(pass.step as usize)
@@ -465,13 +507,35 @@ impl PlaybackPreview {
         false
     }
 
+    pub(super) fn purge(&mut self) {
+        self.stop();
+        let mut state = self.shared.state.lock().unwrap();
+        state.cache.frames.clear();
+        state.cache.ram.clear();
+        state.cache.uncached.clear();
+        state.cache.revision += 1;
+    }
+
+    /// Evict every display texture while retaining the RAM preview.
+    #[cfg(test)]
+    pub(crate) fn evict_display(&mut self) {
+        self.stop();
+        self.shared.state.lock().unwrap().cache.frames.clear();
+    }
+
+    pub(super) fn failed_at(&self, time: Time) -> bool {
+        self.shared.state.lock().unwrap().failed.contains(&time)
+    }
+
     pub(super) fn invalidate_source(&mut self, event: &bae_model::StageEvent) {
         self.stop();
         let mut state = self.shared.state.lock().unwrap();
         if state.cache.dynamic {
             state.cache.frames.clear();
+            state.cache.ram.clear();
         } else {
             state.cache.frames.invalidate(event);
+            state.cache.ram.invalidate(event);
         }
         state.cache.revision += 1;
     }
@@ -553,7 +617,8 @@ impl PlaybackPreview {
         state.cache.sync(
             stage,
             &key,
-            cache_budget(budget_mib, reserved_gb, bae_platform::memory::total_bytes()),
+            (budget_mib.max(0) as u64) << 20,
+            ram_budget(reserved_gb, bae_platform::memory::total_bytes()),
         );
         let frame_key = key.frame(time);
         let replaced = state.demand.as_ref().is_none_or(|d| d.scene.key != key);
@@ -579,6 +644,7 @@ impl PlaybackPreview {
                     effects: effects.cloned(),
                 }),
                 times: Vec::with_capacity(DEPTH),
+                display_times: 0,
                 idle: None,
                 idle_index: 0,
                 idle_allowance: 0,
@@ -617,6 +683,7 @@ impl PlaybackPreview {
                 d.times.push(t);
                 frame += i64::from(skip) + 1;
             }
+            d.display_times = d.times.len();
             let times = d.times.clone();
             if discontinuity {
                 tracing::debug!(
@@ -635,6 +702,7 @@ impl PlaybackPreview {
                 self.shown = None;
             }
             state.failed.retain(|t| times.contains(t));
+            state.cache.uncached.retain(|t| times.contains(t));
             self.shared.changed.notify_one();
         }
         if let Some(slot) = state
@@ -960,16 +1028,18 @@ fn worker(
     disk: Option<Arc<DiskFrames>>,
 ) {
     let (tx, rx) = std::sync::mpsc::sync_channel::<Job>(1);
+    let spares: Arc<Mutex<Spares>> = Arc::default();
     {
+        let (registry, spares) = (registry.clone(), spares.clone());
         let (gpu, shared) = (gpu.clone(), shared.clone());
         std::thread::Builder::new()
             .name("bae-playback-render".into())
-            .spawn(move || render_worker(gpu, registry, shared, rx, disk))
+            .spawn(move || render_worker(gpu, registry, shared, rx, disk, spares))
             .expect("spawn playback render thread");
     }
     let mut current: Option<Evaluate> = None;
     loop {
-        let (epoch, scene, time) = {
+        let (epoch, scene, time, cached) = {
             let mut state = shared.state.lock().unwrap();
             loop {
                 if state.shutdown || gpu.is_lost() {
@@ -978,7 +1048,8 @@ fn worker(
                 match state.next_frame() {
                     Work::Render(scene, time) => {
                         state.queued.push(time);
-                        break (state.epoch, scene, time);
+                        let cached = state.cache.ram.get(&scene.key.frame(time)).cloned();
+                        break (state.epoch, scene, time, cached);
                     }
                     Work::CheckMore => {
                         drop(state);
@@ -992,6 +1063,14 @@ fn worker(
                 state = shared.changed.wait(state).unwrap();
             }
         };
+        if let Some(cached) = cached {
+            tracing::trace!(frame_time = time.0, "RAM preview hit");
+            match cached.upload(&gpu, &registry, &spares, time) {
+                Ok(slot) => ready(&shared, epoch, slot),
+                Err(error) => failed(&shared, epoch, time, &error),
+            }
+            continue;
+        }
         let started = Instant::now();
         let result = (|| {
             let reused = match &mut current {
@@ -1055,6 +1134,12 @@ fn failed(shared: &Shared, epoch: u64, time: Time, error: &str) {
     if state.epoch == epoch {
         state.failed.push(time);
         state.queued.retain(|t| *t != time);
+        let repaint = state.demand.as_ref().map(|d| d.repaint.clone());
+        drop(state);
+        if let Some(ctx) = repaint {
+            ctx.request_repaint();
+        }
+        shared.changed.notify_all();
     }
 }
 
@@ -1135,6 +1220,7 @@ fn render_worker(
     shared: Arc<Shared>,
     rx: std::sync::mpsc::Receiver<Job>,
     disk: Option<Arc<DiskFrames>>,
+    spares: Arc<Mutex<Spares>>,
 ) {
     use std::sync::mpsc::TryRecvError;
     // One renderer for the whole playback (its pipelines, texture pool and
@@ -1145,7 +1231,7 @@ fn render_worker(
     engine.renderer.yield_to_ui(true);
     let mut synced: Option<(Option<u64>, Option<u64>)> = None;
     let mut in_flight = false;
-    let spares: Arc<Mutex<Spares>> = Arc::default();
+    let mut readback = ram::Readback::default();
     let last_done = Arc::new(Mutex::new(Instant::now()));
     loop {
         let job = match rx.try_recv() {
@@ -1164,11 +1250,11 @@ fn render_worker(
                 if idle(&shared) {
                     loop {
                         let wanted = spares.lock().unwrap().wanted();
-                        let Some(size) = wanted else {
+                        let Some((size, charge)) = wanted else {
                             break;
                         };
                         let target = OutputTarget::new(gpu.device(), size);
-                        spares.lock().unwrap().add(target);
+                        spares.lock().unwrap().add(target, charge);
                     }
                 }
                 match rx.recv() {
@@ -1225,7 +1311,7 @@ fn render_worker(
                 key,
                 target,
                 Box::new(move |frame| {
-                    let Some((target, rect)) = frame else {
+                    let Some((target, rect, pixels)) = frame else {
                         // Unreadable: render it after all.
                         shared.state.lock().unwrap().queued.retain(|t| *t != time);
                         shared.changed.notify_all();
@@ -1247,7 +1333,10 @@ fn render_worker(
                         spares,
                     });
                     match registry.publish(slot.id, &slot.texture, wgpu::FilterMode::Linear) {
-                        Ok(()) => deliver(&shared, epoch, &scene, time, slot, deps, true),
+                        Ok(()) => {
+                            let ram = Some(Arc::new(RamFrame::from_disk(&slot, pixels)));
+                            deliver(&shared, epoch, &scene, slot, deps, true, ram);
+                        }
                         Err(e) => failed(&shared, epoch, time, &e.to_string()),
                     }
                 }),
@@ -1272,7 +1361,7 @@ fn render_worker(
                 // Not an interactive thread: it waits for the warm-up instead.
                 let Some(source) = source else {
                     spares_now.give(target);
-                    return Err("incomplete frame".to_owned());
+                    return Ok(None);
                 };
                 drop(spares_now);
                 let rect = source.rect;
@@ -1300,10 +1389,20 @@ fn render_worker(
                 registry
                     .publish(slot.id, &slot.texture, wgpu::FilterMode::Linear)
                     .map_err(|e| e.to_string())?;
-                Ok((slot, temporal))
+                Ok(Some((slot, temporal)))
             });
         match result {
-            Ok((slot, temporal)) => {
+            Ok(None) => {
+                // A background pipeline or source is warming up. Keep this
+                // frame outstanding and retry instead of ending a Skip 0 run.
+                std::thread::sleep(Duration::from_millis(10));
+                let mut state = shared.state.lock().unwrap();
+                if state.epoch == epoch {
+                    state.queued.retain(|t| *t != time);
+                }
+                shared.changed.notify_one();
+            }
+            Ok(Some((slot, temporal))) => {
                 let dynamic = job.dynamic || temporal || dynamic_rc;
                 in_flight = true;
                 let shared = shared.clone();
@@ -1315,6 +1414,7 @@ fn render_worker(
                 let frame =
                     Duration::try_from_secs_f64(job.rc.frame_rate.frame_duration().as_seconds())
                         .unwrap_or_default();
+                let ram = capture(&gpu, &shared, &slot, &mut readback);
                 gpu.queue().on_submitted_work_done(move || {
                     // How long the frame held the pipeline: from its encoding (or
                     // the previous frame finishing, if later) until now.
@@ -1340,7 +1440,7 @@ fn render_worker(
                             frame,
                         );
                     }
-                    deliver(&shared, epoch, &scene, time, slot, deps, dynamic);
+                    deliver(&shared, epoch, &scene, slot, deps, dynamic, ram);
                 });
             }
             Err(error) => failed(&shared, epoch, time, &error),
@@ -1348,30 +1448,67 @@ fn render_worker(
     }
 }
 
-/// A finished frame goes into the preview cache and the queue the viewer shows from.
+fn capture(
+    gpu: &GpuContext,
+    shared: &Shared,
+    slot: &Slot,
+    readback: &mut ram::Readback,
+) -> Option<Arc<RamFrame>> {
+    if slot.bytes > shared.state.lock().unwrap().cache.ram.capacity() {
+        return None;
+    }
+    match RamFrame::capture(gpu, slot, readback) {
+        Ok(frame) => Some(Arc::new(frame)),
+        Err(error) => {
+            tracing::warn!(%error, "RAM preview readback failed");
+            None
+        }
+    }
+}
+
+/// A rendered or disk-loaded frame becomes reusable after its transfer to RAM.
 fn deliver(
     shared: &Shared,
     epoch: u64,
     scene: &Scene,
-    time: Time,
     slot: Arc<Slot>,
     deps: Vec<bae_render::Dependency>,
     dynamic: bool,
+    ram: Option<Arc<RamFrame>>,
 ) {
     let mut state = shared.state.lock().unwrap();
     if state.epoch != epoch || state.shutdown {
-        tracing::debug!("playback: {:.3} s superseded", time.as_seconds());
         return;
     }
-    state.queued.retain(|t| *t != time);
+    let time = slot.time;
+    let key = scene.key.frame(time);
+    let requested = state
+        .demand
+        .as_ref()
+        .is_some_and(|d| d.times.contains(&time));
     let cache = &mut state.cache;
-    if slot.bytes <= cache.frames.stats().budget {
-        cache
-            .frames
-            .insert(scene.key.frame(time), slot.clone(), slot.bytes, deps, 0);
-        cache.dynamic |= dynamic;
-        cache.revision += 1;
+    if let Some(frame) = ram {
+        let bytes = frame.bytes();
+        cache.ram.insert(key.clone(), frame, bytes, deps.clone(), 0);
     }
+    if requested && !cache.ram.contains(&key) && !cache.uncached.contains(&time) {
+        cache.uncached.push(time);
+    }
+    cache.frames.insert(key, slot.clone(), slot.bytes, deps, 0);
+    cache.dynamic |= dynamic;
+    cache.revision += 1;
+    publish(shared, state, slot);
+}
+
+fn ready(shared: &Shared, epoch: u64, slot: Arc<Slot>) {
+    let state = shared.state.lock().unwrap();
+    if state.epoch == epoch && !state.shutdown {
+        publish(shared, state, slot);
+    }
+}
+
+fn publish(shared: &Shared, mut state: std::sync::MutexGuard<'_, Mailbox>, slot: Arc<Slot>) {
+    state.queued.retain(|t| *t != slot.time);
     state.ready.push_back(slot);
     while state.ready.len() > DEPTH {
         state.ready.pop_front();
@@ -1384,12 +1521,11 @@ fn deliver(
     shared.changed.notify_all();
 }
 
-/// The preview cache's byte budget: the GPU Preview Cache setting, never more
-/// than the RAM left after Memory & CPU ▸ RAM Reserved for Other Applications.
-fn cache_budget(cache_mib: i64, reserved_gb: i64, installed: Option<u64>) -> u64 {
-    let budget = (cache_mib.max(0) as u64) << 20;
-    installed.map_or(budget, |total| {
-        budget.min(total.saturating_sub((reserved_gb.max(0) as u64) << 30))
+/// Keep half the application's RAM allowance for the project, undo, media,
+/// rendering and other application state. The other half is shared by previews.
+fn ram_budget(reserved_gb: i64, installed: Option<u64>) -> u64 {
+    installed.map_or(512 << 20, |total| {
+        total.saturating_sub((reserved_gb.max(0) as u64) << 30) / 2
     })
 }
 
@@ -1398,10 +1534,9 @@ mod tests {
     #[test]
     fn the_cache_leaves_the_reserved_ram_alone() {
         let gib = 1u64 << 30;
-        assert_eq!(super::cache_budget(1024, 6, Some(16 * gib)), 1 << 30);
-        assert_eq!(super::cache_budget(32768, 6, Some(16 * gib)), 10 * gib);
-        assert_eq!(super::cache_budget(512, 64, Some(16 * gib)), 0);
-        assert_eq!(super::cache_budget(512, 6, None), 512 << 20);
+        assert_eq!(super::ram_budget(24, Some(128 * gib)), 52 * gib);
+        assert_eq!(super::ram_budget(64, Some(16 * gib)), 0);
+        assert_eq!(super::ram_budget(6, None), 512 << 20);
     }
 
     use super::*;
@@ -1415,8 +1550,8 @@ mod tests {
         assert!(spares.wanted().is_none(), "no frame size yet");
         spares.size = Some([64, 32]);
         // Allocated ahead: usable at once.
-        while let Some(size) = spares.wanted() {
-            spares.add(OutputTarget::new(gpu.device(), size));
+        while let Some((size, charge)) = spares.wanted() {
+            spares.add(OutputTarget::new(gpu.device(), size), charge);
         }
         assert_eq!(spares.targets.len(), PREALLOC_SPARES);
         let first = spares.take().expect("a spare");

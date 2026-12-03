@@ -64,6 +64,7 @@ pub fn gpu_memory() -> Option<GpuMemory> {
 /// of viewers.
 #[derive(Debug)]
 pub struct SharedBudget {
+    system_ram: bool,
     bytes: AtomicU64,
     budget: AtomicU64,
 }
@@ -72,6 +73,7 @@ impl SharedBudget {
     /// An empty budget of `budget` bytes ([`rendered`] is the app's).
     pub const fn new(budget: u64) -> Self {
         SharedBudget {
+            system_ram: false,
             bytes: AtomicU64::new(0),
             budget: AtomicU64::new(budget),
         }
@@ -92,15 +94,24 @@ impl SharedBudget {
         self.budget.store(budget, Ordering::Relaxed);
     }
 
+    /// Effective budget for a cache in this memory domain.
+    pub fn limit(&self, budget: u64) -> u64 {
+        if self.system_ram {
+            budget
+        } else {
+            scaled(budget)
+        }
+    }
+
     /// Whether `more` bytes fit in the budget times [`cache_scale`].
     pub fn fits(&self, more: u64) -> bool {
-        self.bytes().saturating_add(more) <= scaled(self.budget())
+        self.bytes().saturating_add(more) <= self.limit(self.budget())
     }
 
     /// Claims bytes in one operation so concurrent cache inserts cannot
     /// both spend the last available space.
     pub fn try_add(&self, bytes: u64) -> bool {
-        let limit = scaled(self.budget());
+        let limit = self.limit(self.budget());
         self.bytes
             .try_update(Ordering::AcqRel, Ordering::Relaxed, |used| {
                 used.checked_add(bytes).filter(|total| *total <= limit)
@@ -126,6 +137,16 @@ static RENDERED: SharedBudget = SharedBudget::new(DEFAULT_RENDERED_BUDGET);
 /// The budget every cache of rendered frames shares.
 pub fn rendered() -> &'static SharedBudget {
     &RENDERED
+}
+
+/// Process-wide system RAM retained for display-ready preview frames.
+pub fn preview_ram() -> &'static SharedBudget {
+    static RAM: SharedBudget = SharedBudget {
+        system_ram: true,
+        bytes: AtomicU64::new(0),
+        budget: AtomicU64::new(0),
+    };
+    &RAM
 }
 
 /// Default of [`max_percent`].
@@ -321,21 +342,23 @@ impl Watcher {
     fn report(&mut self, memory: GpuMemory, now: Instant) {
         let due = self.reported.is_none_or(|(at, used)| {
             let grown = memory.used.saturating_sub(used) >= REPORT_GROWTH;
-            let changed = memory.used.abs_diff(used) >= 64 << 20;
-            grown || (changed && now - at >= REPORT_EVERY)
+            grown || now - at >= REPORT_EVERY
         });
         if !due {
             return;
         }
         self.reported = Some((now, memory.used));
-        if let Some(allocations) = allocations() {
-            tracing::info!(
-                "GPU memory {} of {} MiB (BAE's limit {} MiB): {allocations}",
-                memory.used >> 20,
-                memory.budget >> 20,
-                memory.limit() >> 20
-            );
-        }
+        let ram = preview_ram();
+        let allocations = allocations().unwrap_or_default();
+        tracing::info!(
+            "GPU memory {} of {} MiB (BAE's limit {} MiB), rendered cache {} MiB, RAM preview {} of {} MiB: {allocations}",
+            memory.used >> 20,
+            memory.budget >> 20,
+            memory.limit() >> 20,
+            rendered().bytes() >> 20,
+            ram.bytes() >> 20,
+            ram.budget() >> 20,
+        );
     }
 
     fn look(&mut self, memory: GpuMemory, now: Instant) {

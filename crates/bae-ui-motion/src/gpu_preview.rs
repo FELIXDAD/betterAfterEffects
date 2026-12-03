@@ -452,6 +452,7 @@ impl GpuPreview {
         if self.purged == generation {
             return;
         }
+        self.playback.purge();
         self.engine.renderer.reload_footage();
         self.engine.anim.clear_compiled();
         self.last = None;
