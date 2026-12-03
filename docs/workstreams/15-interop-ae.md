@@ -46,6 +46,8 @@ AE 工程能进来，也能回去。让团队里只用 AE 的人照常工作，�
 
 ## 进度
 
+- 2026-12-03，在 Windows AE 26 与 BAE 的 GPU 渲染路径上验证了 Mocha 源 Alpha 的交接。两段共 197 帧，10 个采样帧的源 Alpha 及白色底层上的反相结果均逐像素一致。文字与形状保留可编辑状态。见[动态遮罩交接步骤](../interop/ae-bake-alpha.md)。
+
 - 2026-11-24，`tools/aectl-multi-instance` 实测 AE 26.2.1。macOS 能创建额外 PID，但测试进程在共用首选项时卡在启动模态框，临时 HOME 也未能进入启动脚本。工具保留单实例，新增 `aectl lock` 供 worker 对整组 golden 操作排队，详见 [aectl 调研记录](../../tools/ae/README.md#macos-多实例实测2026-11-24)。
 
 - [x] 导出脚本 v0（`bridges/ae/bae-export.jsx`）：合成、图层、变换关键帧（时间缓动、空间切线、连续/自动贝塞尔/漂浮、标签）、表达式、遮罩、形状内容、文字（源文本、动画器、选择器）、效果（matchName + 参数，含图层/遮罩参数）、标记、素材清单与收集、导出报告。模拟 DOM 测试（`bridges/ae/tests/`，约 1.8 万项检查 + 金样）；已在 AE 26.2.1 上实测（见下）。
