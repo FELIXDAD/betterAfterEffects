@@ -1064,8 +1064,14 @@ fn worker(
             }
         };
         if let Some(cached) = cached {
-            tracing::trace!(frame_time = time.0, "RAM preview hit");
-            match cached.upload(&gpu, &registry, &spares, time) {
+            let start = Instant::now();
+            let upload = cached.upload(&gpu, &registry, &spares, time);
+            tracing::debug!(
+                frame_time = time.0,
+                ram_upload_us = start.elapsed().as_micros() as u64,
+                "RAM preview hit"
+            );
+            match upload {
                 Ok(slot) => ready(&shared, epoch, slot),
                 Err(error) => failed(&shared, epoch, time, &error),
             }
@@ -1345,6 +1351,7 @@ fn render_worker(
         }
         let started = Instant::now();
         let spare = spares.lock().unwrap().take();
+        let before = bae_media::timing::thread_requests();
         let result = engine
             .render(
                 &job.stage,
@@ -1391,6 +1398,18 @@ fn render_worker(
                     .map_err(|e| e.to_string())?;
                 Ok(Some((slot, temporal)))
             });
+        let after = bae_media::timing::thread_requests();
+        tracing::debug!(
+            frame = job.rc.frame_rate.time_to_frame(time),
+            frame_time = time.0,
+            render_submit_us = started.elapsed().as_micros() as u64,
+            media_wait_us = (after.wait - before.wait).as_micros() as u64,
+            hits = after.hits - before.hits,
+            misses = after.misses - before.misses,
+            seeks = after.seeks - before.seeks,
+            passed = after.passed - before.passed,
+            "cold preview frame"
+        );
         match result {
             Ok(None) => {
                 // A background pipeline or source is warming up. Keep this
@@ -1414,7 +1433,13 @@ fn render_worker(
                 let frame =
                     Duration::try_from_secs_f64(job.rc.frame_rate.frame_duration().as_seconds())
                         .unwrap_or_default();
+                let transfer = Instant::now();
                 let ram = capture(&gpu, &shared, &slot, &mut readback);
+                tracing::debug!(
+                    frame_time = time.0,
+                    readback_us = transfer.elapsed().as_micros() as u64,
+                    "preview RAM capture"
+                );
                 gpu.queue().on_submitted_work_done(move || {
                     // How long the frame held the pipeline: from its encoding (or
                     // the previous frame finishing, if later) until now.

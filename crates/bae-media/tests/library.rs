@@ -240,6 +240,43 @@ fn movie_frames_by_time() {
     }
 }
 
+/// Graph prefetch can overlap a consecutive read, but speculative visits to
+/// distant playheads or different movies cannot acquire a decoder or seek.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn prefetch_only_continues_an_admitted_movie() {
+    use common::movie::{Codec, write_movie};
+    use std::time::{Duration, Instant};
+
+    let Some(ctx) = common::gpu() else { return };
+    let gpu = Arc::new(MediaGpu::new(ctx));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("active.mov");
+    let other = dir.path().join("other.mov");
+    let rate = FrameRate::FPS_30;
+    write_movie(&path, Codec::H264 { gop: 30 }, 64, 16, rate, 60);
+    std::fs::copy(&path, &other).unwrap();
+    let lib = Arc::new(library());
+    let open = OpenOptions::default();
+    let req = FrameRequest::new(0);
+    lib.frame_at(&path, &open, &req, rate.frame_to_time(20), &gpu)
+        .unwrap();
+    for (file, index) in [(&other, 0), (&path, 0), (&path, 21)] {
+        lib.prefetch(file, &open, &req, rate.frame_to_time(index), &gpu);
+    }
+    let started = Instant::now();
+    while lib.cache().stats().frames < 2 {
+        assert!(started.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(lib.decoder_count(&other, &open), 0);
+    assert_eq!(lib.decoder_count(&path, &open), 1);
+    let misses = lib.cache().stats().misses;
+    lib.frame_at(&path, &open, &req, rate.frame_to_time(21), &gpu)
+        .unwrap();
+    assert_eq!(lib.cache().stats().misses, misses);
+}
+
 /// Two layers showing one movie a second apart: each gets its own frame and
 /// its own decoder (reading on), instead of one decoder seeking between them.
 #[cfg(target_vendor = "apple")]

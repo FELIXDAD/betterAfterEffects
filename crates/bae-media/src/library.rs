@@ -107,6 +107,9 @@ struct Session {
     /// outside the decoder's lock so choosing a decoder never waits for a
     /// decode.
     asked: AtomicI64,
+    /// Physical cursor of the last successful read, including speculative reads.
+    decoded: AtomicI64,
+    prefetching: AtomicBool,
     /// Last use, milliseconds after the library was created.
     used: AtomicU64,
     /// A read-ahead job runs on it.
@@ -134,6 +137,8 @@ impl Session {
         }
         Arc::new(Session {
             asked: AtomicI64::new(NOT_ASKED),
+            decoded: AtomicI64::new(NOT_ASKED),
+            prefetching: AtomicBool::new(false),
             used: AtomicU64::new(now),
             reading_ahead: AtomicBool::new(false),
             decoder: Mutex::new(decoder),
@@ -738,11 +743,13 @@ impl MediaLibrary {
         time: Time,
         gpu: &Arc<MediaGpu>,
     ) -> Result<GpuFrame, MediaError> {
+        let started = Instant::now();
         let file = self.file(path, options)?;
         let index = clamp_index(&file.info, frame_at(&file.info, time));
         let request = FrameRequest { index, ..*request };
         let key = FrameKey::new(file.id, &request);
         let cached = self.cache.get(&key);
+        crate::timing::requested(cached.is_some());
         // A cached frame no decoder continues to (another playhead's) needs
         // no decoder of its own.
         let pick = if cached.is_some() {
@@ -756,7 +763,6 @@ impl MediaLibrary {
         let frame = match cached {
             Some(frame) => frame,
             None => {
-                let started = Instant::now();
                 let frame = decode(&session, &self.cache, key, &request, gpu)
                     .inspect_err(|e| self.failed(path, e))?;
                 crate::timing::waited(started.elapsed());
@@ -777,16 +783,24 @@ impl MediaLibrary {
                 u64::from(v.width.div_ceil(d)) * u64::from(v.height.div_ceil(d)) * 8
             });
             // The playheads' jobs share part of the cache.
-            let playheads = file.sessions.lock().len() as u64;
+            // Weight by the global decoder quota, including other movies.
             let share = self.cache.stats().budget / READ_AHEAD_SHARE;
-            let count = (share / (bytes * playheads).max(1)).clamp(1, READ_AHEAD_FRAMES) as i64;
+            let allowance = share.saturating_mul(session.cost) / self.limits.budget.max(1);
+            let count = (allowance / bytes.max(1)).min(READ_AHEAD_FRAMES) as i64;
+            if count == 0 {
+                session.reading_ahead.store(false, Ordering::Relaxed);
+                return Ok(frame);
+            }
             let last = video
                 .and_then(|v| v.frame_count)
                 .map_or(i64::MAX, |n| n as i64 - 1);
             let (job, cache, gpu, id) = (session.clone(), self.cache.clone(), gpu.clone(), file.id);
             let spawned = std::thread::Builder::new()
                 .name("bae-media-read-ahead".into())
-                .spawn(move || read_ahead(&job, &cache, &gpu, id, request, index, count, last));
+                .spawn(move || {
+                    crate::timing::set_role(crate::timing::Role::Ahead);
+                    read_ahead(&job, &cache, &gpu, id, request, index, count, last);
+                });
             if spawned.is_err() {
                 session.reading_ahead.store(false, Ordering::Relaxed);
             }
@@ -813,24 +827,31 @@ impl MediaLibrary {
             return;
         }
         let index = clamp_index(&file.info, frame_at(&file.info, time));
-        if self
-            .cache
-            .contains(&FrameKey::new(file.id, &FrameRequest { index, ..*request }))
-        {
+        let request = FrameRequest { index, ..*request };
+        let key = FrameKey::new(file.id, &request);
+        if self.cache.contains(&key) {
             return;
         }
-        let (library, path, options, request, gpu) = (
-            self.clone(),
-            path.to_owned(),
-            *options,
-            *request,
-            gpu.clone(),
-        );
-        let _ = std::thread::Builder::new()
+        // A speculative graph visit may already be obsolete by the time it
+        // runs. Only overlap the next physical read of an existing decoder.
+        // Opening, evicting and seeking require an actual render request.
+        let session = file.sessions.lock().iter().find_map(|s| {
+            (s.decoded.load(Ordering::Relaxed).checked_add(1) == Some(index)
+                && !s.prefetching.swap(true, Ordering::Relaxed))
+            .then(|| s.clone())
+        });
+        let Some(session) = session else { return };
+        let (cache, gpu, job) = (self.cache.clone(), gpu.clone(), session.clone());
+        let spawned = std::thread::Builder::new()
             .name("bae-media-prefetch".into())
             .spawn(move || {
-                let _ = library.frame_at_ahead(&path, &options, &request, time, &gpu);
+                crate::timing::set_role(crate::timing::Role::Graph);
+                try_next(&job, &cache, key, &request, &gpu);
+                job.prefetching.store(false, Ordering::Relaxed);
             });
+        if spawned.is_err() {
+            session.prefetching.store(false, Ordering::Relaxed);
+        }
     }
 
     /// Look up the already decoded channel metadata for exactly this source frame.
@@ -865,7 +886,17 @@ impl MediaLibrary {
         let (session, _) = self
             .session(&file, path, options, request.index, Pick::Any)?
             .expect("a file has a decoder");
-        session.decoder.lock().decode_cpu(request)
+        let mut decoder = session.decoder.lock();
+        let result = decoder.decode_cpu(request);
+        session.decoded.store(
+            if result.is_ok() {
+                request.index
+            } else {
+                NOT_ASKED
+            },
+            Ordering::Relaxed,
+        );
+        result
     }
 
     /// Decoders open for `path` (one per playhead of a movie).
@@ -1129,6 +1160,7 @@ impl Janitor {
         let mut reported = (0, false);
         // Decoding counters and cache hits / misses at the last sweep.
         let mut last = (crate::timing::totals(), (0, 0));
+        let mut last_roles = crate::timing::role_counts();
         loop {
             std::thread::sleep(Duration::from_millis(SWEEP_MS));
             let Some(sources) = self.sources.upgrade() else {
@@ -1156,6 +1188,7 @@ impl Janitor {
             drop(files);
             let totals = crate::timing::totals();
             let stats = self.cache.stats();
+            let roles = crate::timing::role_counts();
             let period = totals.since(&last.0);
             // Decoding is counted for the process; reported by the library
             // whose cache saw requests.
@@ -1165,6 +1198,11 @@ impl Janitor {
             {
                 let ms = |t: crate::timing::StageTime| t.mean().as_secs_f64() * 1e3;
                 let [decode, readback, upload, convert] = period.stages;
+                let delta = |r: usize| -> [u64; 3] {
+                    std::array::from_fn(|i| roles[r][i] - last_roles[r][i])
+                };
+                tracing::debug!(demand = ?delta(0), graph_prefetch = ?delta(1), read_ahead = ?delta(2),
+                    "movie work by caller [decoded, seeks, passed]");
                 tracing::debug!(
                     "media, last {SWEEP_MS} ms: {} frames decoded ({} more passed on the way, {} seeks, {} decoders opened); per frame decode {:.1} ms, readback {:.1} ms, upload {:.1} ms, convert {:.1} ms; {} frames waited for, {:.1} ms each; cache {} hits, {} misses; {count} movie decoders open",
                     decode.count,
@@ -1181,6 +1219,7 @@ impl Janitor {
                     stats.misses.saturating_sub(last.1.1),
                 );
             }
+            last_roles = roles;
             last = (totals, (stats.hits, stats.misses));
             if (count, low) != reported {
                 reported = (count, low);
@@ -1222,7 +1261,39 @@ fn decode(
     {
         return Ok(frame);
     }
+    decode_locked(session, decoder.as_mut(), cache, key, request, gpu)
+}
+
+/// Background reads never queue on a busy decoder or reposition it. Recheck
+/// the cursor under the lock after a demand may have moved it.
+fn try_next(
+    session: &Session,
+    cache: &FrameCache,
+    key: FrameKey,
+    request: &FrameRequest,
+    gpu: &MediaGpu,
+) -> bool {
+    let Some(mut decoder) = session.decoder.try_lock() else {
+        return false;
+    };
+    if session.decoded.load(Ordering::Relaxed).checked_add(1) != Some(request.index) {
+        return false;
+    }
+    cache.contains(&key)
+        || decode_locked(session, decoder.as_mut(), cache, key, request, gpu).is_ok()
+}
+
+fn decode_locked(
+    session: &Session,
+    decoder: &mut dyn MediaSource,
+    cache: &FrameCache,
+    key: FrameKey,
+    request: &FrameRequest,
+    gpu: &MediaGpu,
+) -> Result<GpuFrame, MediaError> {
+    session.decoded.store(NOT_ASKED, Ordering::Relaxed);
     let frame = decoder.decode_gpu(request, gpu)?;
+    session.decoded.store(request.index, Ordering::Relaxed);
     cache.insert(key, frame.clone());
     Ok(frame)
 }
@@ -1251,7 +1322,7 @@ fn read_ahead(
         if cache.contains(&key) {
             continue;
         }
-        if decode(session, cache, key, &request, gpu).is_err() {
+        if !try_next(session, cache, key, &request, gpu) {
             break;
         }
     }
