@@ -7,9 +7,9 @@ use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_MEMORY_SEGMENT_GROUP_LOCAL,
-    DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter, IDXGIAdapter1, IDXGIAdapter3, IDXGIDevice,
-    IDXGIFactory1,
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_UNSUPPORTED,
+    DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter, IDXGIAdapter1,
+    IDXGIAdapter3, IDXGIDevice, IDXGIFactory1,
 };
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::*;
@@ -145,15 +145,17 @@ impl Platform {
         }
     }
 
-    pub fn device_manager(&self) -> windows::core::Result<IMFDXGIDeviceManager> {
+    pub fn device_manager(
+        &self,
+        device: &ID3D11Device,
+    ) -> windows::core::Result<IMFDXGIDeviceManager> {
         // SAFETY: hardware device on the default adapter, retained by the DXGI manager.
         unsafe {
-            let device = video_device()?;
             let mut token = 0;
             let mut manager = None;
             (self.manager)(&mut token, &mut manager).ok()?;
             let manager = manager.unwrap();
-            manager.ResetDevice(&device, token)?;
+            manager.ResetDevice(device, token)?;
             Ok(manager)
         }
     }
@@ -318,6 +320,18 @@ pub(crate) fn video_memory() -> Option<crate::GpuMemory> {
             budget: info.Budget,
             total: total.max(info.Budget),
         })
+    }
+}
+
+/// A reader can use the system decoder when the machine has no D3D11 video device.
+pub(super) fn decoder_device(hardware: bool) -> windows::core::Result<Option<ID3D11Device>> {
+    if !hardware {
+        return Ok(None);
+    }
+    match video_device() {
+        Ok(device) => Ok(Some(device)),
+        Err(error) if error.code() == DXGI_ERROR_UNSUPPORTED => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
