@@ -211,6 +211,7 @@ struct PathStyle {
     last: f64,
 }
 struct Entry {
+    fonts: u64,
     doc: TextDocument,
     path: Option<PathStyle>,
     source: Arc<TextSource>,
@@ -312,11 +313,12 @@ impl TextFx {
         doc.style.stroke_width = v.f(7);
         doc.style.stroke_over_fill = v.popup(9) == 4;
         let path = self.path.then(|| path_style(v, layer));
+        let fonts = bae_render::anim::font_revision();
         if let Some(entry) = self
             .cache
             .lock()
             .iter()
-            .find(|e| e.doc == doc && e.path == path)
+            .find(|e| e.fonts == fonts && e.doc == doc && e.path == path)
         {
             return Ok(entry.source.clone());
         }
@@ -343,6 +345,7 @@ impl TextFx {
             cache.pop_front();
         }
         cache.push_back(Entry {
+            fonts,
             doc,
             path,
             source: source.clone(),

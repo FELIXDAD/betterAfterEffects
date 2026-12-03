@@ -1096,6 +1096,23 @@ pub const SHAPE_PROVIDER: &str = "bae.shape";
 /// Provider ID of text layers (05's text provider).
 pub const TEXT_PROVIDER: &str = "bae.text";
 
+/// Until the native catalog is indexed, text frames may only be reused within this process.
+static FONT_REVISION: std::sync::LazyLock<std::sync::atomic::AtomicU64> =
+    std::sync::LazyLock::new(|| {
+        let mut h = FxHasher::default();
+        std::time::SystemTime::now().hash(&mut h);
+        std::sync::atomic::AtomicU64::new(h.finish())
+    });
+
+/// Changes when the files used for shaping change, independently of the project.
+pub fn font_revision() -> u64 {
+    FONT_REVISION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+pub fn set_font_revision(revision: u64) {
+    FONT_REVISION.store(revision, std::sync::atomic::Ordering::Release);
+}
+
 fn custom(provider: &str, l: &EvaluatedLayer, hash: impl FnOnce(&mut FxHasher)) -> LayerContent {
     let mut h = FxHasher::default();
     provider.hash(&mut h);

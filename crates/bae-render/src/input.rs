@@ -733,7 +733,7 @@ impl LayerContent {
             LayerContent::Custom(c) => {
                 c.provider.hash(h);
                 c.prim.hash(h);
-                c.hash.hash(h);
+                c.cache_hash().hash(h);
             }
             LayerContent::Model(m) => m.hash(h),
             LayerContent::Mesh(m) => crate::model::shapes::hash_shape(m, h),
@@ -813,6 +813,17 @@ pub struct CustomContent {
     pub data: Arc<dyn Any + Send + Sync>,
 }
 
+impl CustomContent {
+    /// Text also depends on the current font registry, including inside nested comps.
+    pub fn cache_hash(&self) -> u64 {
+        if self.provider == crate::anim::TEXT_PROVIDER {
+            self.hash ^ crate::anim::font_revision().rotate_left(17)
+        } else {
+            self.hash
+        }
+    }
+}
+
 impl fmt::Debug for CustomContent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CustomContent")
@@ -890,6 +901,9 @@ impl RenderEffect {
     pub(crate) fn hash_into(&self, h: &mut impl Hasher) {
         self.path.hash(h);
         self.effect.hash(h);
+        if matches!(self.effect.as_str(), "ADBE Basic Text2" | "ADBE Path Text") {
+            crate::anim::font_revision().hash(h);
+        }
         self.enabled.hash(h);
         for (id, value) in &self.params {
             id.hash(h);

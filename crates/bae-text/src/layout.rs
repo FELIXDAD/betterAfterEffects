@@ -779,6 +779,32 @@ fn shape_paragraph(
         .chain(doc.runs[relevant].iter().map(|r| (r.start, &r.style)))
         .map(|(start, style)| (start, style, fonts.resolve(&style.font)))
         .collect();
+    let byte = |index| {
+        display
+            .map
+            .get(display.map.partition_point(|(_, c)| *c < index))
+            .map_or(display.text.len(), |(b, _)| *b)
+    };
+    let mut substitutes = Vec::with_capacity(faces.len());
+    for (i, (start, _, face)) in faces.iter().enumerate() {
+        let mut names = Vec::new();
+        if *face == FontMatch::Missing {
+            let end = faces
+                .get(i + 1)
+                .map_or(display.text.len(), |(s, _, _)| byte(*s));
+            for ch in display.text[byte(*start)..end]
+                .chars()
+                .filter(|c| !c.is_control())
+            {
+                if let Some(name) = fonts.substitute(ch)
+                    && !names.iter().any(|n| n == name)
+                {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+        substitutes.push(names);
+    }
     let locale = fonts.locale().to_owned();
     let FontSystem { fcx, lcx, .. } = fonts;
     let mut builder = lcx.ranged_builder(fcx, &display.text, 1.0, false);
@@ -787,12 +813,6 @@ fn shape_paragraph(
     }
     builder.push_default(StyleProperty::FontSize(size(base) as f32));
     for (i, (start, style, face)) in faces.iter().enumerate() {
-        let byte = |index| {
-            display
-                .map
-                .get(display.map.partition_point(|(_, c)| *c < index))
-                .map_or(display.text.len(), |(b, _)| *b)
-        };
         let range = byte(*start)
             ..faces
                 .get(i + 1)
@@ -822,6 +842,48 @@ fn shape_paragraph(
                 StyleProperty::FontFamily(FontFamily::List(families.into())),
                 range.clone(),
             );
+        } else {
+            let mut stack = vec![FontFamilyName::Generic(GenericFamily::SansSerif)];
+            stack.extend(
+                substitutes[i]
+                    .iter()
+                    .map(|n| FontFamilyName::Named(n.as_str().into())),
+            );
+            builder.push(
+                StyleProperty::FontFamily(FontFamily::List(stack.into())),
+                range.clone(),
+            );
+            // AE stores a face's weight/style in its PostScript suffix. The
+            // substitute reflects it without touching the source text or faux flags.
+            let suffix = style
+                .font
+                .rsplit_once('-')
+                .map_or("", |(_, s)| s)
+                .to_ascii_lowercase();
+            let weight = if suffix.contains("semibold") || suffix.contains("demibold") {
+                600.
+            } else if suffix.contains("black") || suffix.contains("heavy") {
+                900.
+            } else if suffix.contains("extrabold") {
+                800.
+            } else if suffix.contains("bold") {
+                700.
+            } else if suffix.contains("medium") {
+                500.
+            } else if suffix.contains("light") {
+                300.
+            } else if suffix.contains("thin") {
+                100.
+            } else {
+                400.
+            };
+            builder.push(
+                StyleProperty::FontWeight(FontWeight::new(weight)),
+                range.clone(),
+            );
+            if suffix.contains("italic") || suffix.contains("oblique") {
+                builder.push(StyleProperty::FontStyle(FontStyle::Italic), range.clone());
+            }
         }
         // Horizontal scale: shaped at that much larger a size (advances,
         // line breaks and alignment follow); the glyphs are then drawn

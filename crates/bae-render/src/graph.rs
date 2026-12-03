@@ -2109,7 +2109,7 @@ impl Builder<'_, '_> {
             let depth_px = layer.extrusion;
             let bevel = layer.bevel;
             let key = hash_of(&(
-                content.hash,
+                content.cache_hash(),
                 &content.provider,
                 depth_px.to_bits(),
                 bevel.map(|b| (b.style, b.inward, b.depth.to_bits(), b.hole_scale.to_bits())),
@@ -2992,12 +2992,7 @@ impl Builder<'_, '_> {
         self.nodes[input.index()].key.hash(&mut h);
         // Effects may vary with time on their own (noise evolution, wiggle).
         layer.time.hash(&mut h);
-        instance.path.hash(&mut h);
-        crate::input::hash_value(&bae_model::Value::String(instance.effect.clone()), &mut h);
-        for (id, value) in &instance.params {
-            id.hash(&mut h);
-            crate::input::hash_value(value, &mut h);
-        }
+        instance.hash_into(&mut h);
         rect.hash(&mut h);
         let params = frame.params(&instance);
         let feedback = effect.feedback_source(&params, &layer.effects);

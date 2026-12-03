@@ -17,9 +17,10 @@ use egui::{Align2, Color32, Id, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value as Json, json};
 
 use crate::common;
+mod font_changes;
 pub(crate) mod font_menu;
 
-/// The installed fonts, scanned once in the background ([`prewarm`]) so the
+/// The installed fonts, indexed in the background ([`prewarm`]) so the
 /// panel never waits for the scan.
 static FONTS: std::sync::OnceLock<std::sync::Mutex<bae_text::FontSystem>> =
     std::sync::OnceLock::new();
@@ -29,17 +30,12 @@ static FONTS: std::sync::OnceLock<std::sync::Mutex<bae_text::FontSystem>> =
 /// the families on the same font system.
 pub(crate) fn prewarm() {
     crate::render::vertical_text::start_worker(|| {
-        let fonts = FONTS.get_or_init(|| {
-            let mut fonts = bae_text::FontSystem::new();
-            bae_text::layout_text(&mut fonts, &bae_text::layout::vertical_warmup_document());
-            std::sync::Mutex::new(fonts)
-        });
         // Its own thread: it goes on drawing sample pages on request.
         let spawned = std::thread::Builder::new()
             .name("bae-font-menu".into())
             .spawn(move || {
                 bae_gpu::warm_up::lower_priority();
-                font_menu::index(fonts);
+                font_menu::index();
             });
         if let Err(error) = spawned {
             tracing::warn!(%error, "could not start the font menu index");
@@ -51,12 +47,16 @@ pub(crate) fn prewarm() {
 pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     // The viewer asks every frame (bounds, hit tests, the vertical preview):
     // the last few layouts are kept.
-    static RECENT: std::sync::Mutex<Vec<(TextDocument, bae_text::TextLayout)>> =
+    static RECENT: std::sync::Mutex<Vec<(u64, TextDocument, bae_text::TextLayout)>> =
         std::sync::Mutex::new(Vec::new());
     let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(i) = recent.iter().position(|(d, _)| d == doc) {
+    let revision = bae_render::anim::font_revision();
+    if let Some(i) = recent
+        .iter()
+        .position(|(r, d, _)| *r == revision && d == doc)
+    {
         let hit = recent.remove(i);
-        let layout = hit.1.clone();
+        let layout = hit.2.clone();
         recent.push(hit);
         return Some(layout);
     }
@@ -65,7 +65,7 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     if recent.len() >= 16 {
         recent.remove(0);
     }
-    recent.push((doc.clone(), layout.clone()));
+    recent.push((revision, doc.clone(), layout.clone()));
     Some(layout)
 }
 
@@ -73,17 +73,19 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
 /// remembered per font; empty for a static font or while the fonts are
 /// still being scanned.
 pub(crate) fn font_axes(name: &str) -> Vec<bae_text::FontAxis> {
-    static KNOWN: std::sync::Mutex<Vec<(String, Vec<bae_text::FontAxis>)>> =
+    static KNOWN: std::sync::Mutex<Vec<(u64, String, Vec<bae_text::FontAxis>)>> =
         std::sync::Mutex::new(Vec::new());
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, axes)) = known.iter().find(|(n, _)| n == name) {
+    let revision = bae_render::anim::font_revision();
+    known.retain(|(r, _, _)| *r == revision);
+    if let Some((_, _, axes)) = known.iter().find(|(_, n, _)| n == name) {
         return axes.clone();
     }
     let Some(Ok(mut fonts)) = FONTS.get().map(|f| f.try_lock()) else {
         return Vec::new();
     };
     let axes = fonts.axes(name);
-    known.push((name.to_owned(), axes.clone()));
+    known.push((revision, name.to_owned(), axes.clone()));
     axes
 }
 
@@ -177,12 +179,18 @@ impl Panel for CharacterPanel {
         let mut change = json!({});
         let mut gesture = Gesture::None;
         let id = ui.id().with("character");
-        let catalog = font_menu::CATALOG.get();
-        let active = catalog.and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
+        let catalog = font_menu::catalog();
+        let active = catalog
+            .as_deref()
+            .and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
         let family = active.map_or(font.as_str(), |(f, _)| f.name.as_str());
         let english =
             crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);
-        let family_shown = active.map_or(font.as_str(), |(f, _)| f.shown(english));
+        let family_shown = font_menu::family_label(
+            catalog.as_deref(),
+            &font,
+            active.map(|(f, _)| f.shown(english)),
+        );
         let face_style = active
             .and_then(|(_, face)| face)
             .map(style_name)
@@ -194,7 +202,7 @@ impl Panel for CharacterPanel {
         let top = ui.cursor().min;
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            let resp = combo(ui, family_shown, 122.0, tr("Set the font family"));
+            let resp = combo(ui, &family_shown, 122.0, tr("Set the font family"));
             bae_ui::a11y::value_source(&resp, bae_ui::a11y::VERBATIM_VALUE);
             family_menu(&resp, id.with("family"), cx, family, english, &mut change);
             if let Some(rgb) = color_picker::eyedropper_button(ui, id.with("eyedropper")) {
@@ -709,7 +717,7 @@ pub(crate) fn family_menu(
     english: bool,
     change: &mut Json,
 ) {
-    let catalog = font_menu::CATALOG.get();
+    let catalog = font_menu::catalog();
     egui::Popup::menu(resp).id(id).show(|ui| {
         let Some(catalog) = catalog else {
             ui.spinner();
@@ -752,7 +760,8 @@ pub(crate) fn family_menu(
                         row - first
                     };
                     let f = &catalog.families[i];
-                    let row = font_menu::row(ui, f.shown(english), f.name == family, i, height);
+                    let row =
+                        font_menu::row(&catalog, ui, f.shown(english), f.name == family, i, height);
                     bae_ui::a11y::value_source(&row, bae_ui::a11y::VERBATIM_VALUE);
                     if row.clicked() {
                         change["font"] = json!(f.default_face());
