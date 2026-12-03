@@ -22,3 +22,7 @@ jobs:
           save-if: false
       - name: Compare the same source and repeated trims
         run: cargo test --locked -p bae-media --lib media_foundation::tests::trim_encoded_movie_on_gops_or_exactly -- --exact --nocapture
+      - name: Verify an input with unaligned display dimensions
+        env:
+          BAE_PROBE_PADDED: "1"
+        run: cargo test --locked -p bae-media --lib media_foundation::tests::trim_encoded_movie_on_gops_or_exactly -- --exact --nocapture

@@ -214,18 +214,23 @@ fn trim_encoded_movie_on_gops_or_exactly() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("src.mp4");
     let rate = FrameRate::FPS_25;
-    let mut settings = EncodeSettings::new(&source, VideoCodec::H264, 320, 240, rate);
+    let (width, height) = if std::env::var_os("BAE_PROBE_PADDED").is_some() {
+        (322, 242)
+    } else {
+        (320, 240)
+    };
+    let mut settings = EncodeSettings::new(&source, VideoCodec::H264, width, height, rate);
     settings.keyframe_interval = Some(10);
     let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
     for index in 0..40 {
         let top = (24 + index * 41 % 208) as u8;
-        let half = 320 * 120;
+        let half = (width * height / 2) as usize;
         let mut data = [top, top, top, 255].repeat(half);
         data.extend([255 - top, 255 - top, 255 - top, 255].repeat(half));
         writer
             .push_frame(&CpuFrame {
-                width: 320,
-                height: 240,
+                width,
+                height,
                 format: PixelFormat::Bgra8,
                 data,
                 alpha: AlphaMode::Opaque,
@@ -275,26 +280,53 @@ fn trim_encoded_movie_on_gops_or_exactly() {
 
     fn read(path: &Path, count: i64) -> Vec<CpuFrame> {
         let mut source = Source::open_with_hardware(path, false).unwrap();
-        eprintln!("PROBE {:?}: {:?}", path.file_name().unwrap(), source.info.video.as_ref().unwrap().color);
-        (0..count).map(|i| source.decode_cpu(&FrameRequest::new(i)).unwrap()).collect()
+        eprintln!(
+            "PROBE {:?}: {:?}",
+            path.file_name().unwrap(),
+            source.info.video.as_ref().unwrap().color
+        );
+        (0..count)
+            .map(|i| source.decode_cpu(&FrameRequest::new(i)).unwrap())
+            .collect()
     }
     fn probes(frame: &CpuFrame) -> [[u8; 4]; 4] {
-        [(0,0), (0,239), (100,60), (100,180)].map(|(x,y)| frame.pixel_f32(x,y).map(|v|(255.0*v).round() as u8))
+        [(0, 0), (0, frame.height - 1), (100, 60), (100, 180)]
+            .map(|(x, y)| frame.pixel_f32(x, y).map(|v| (255.0 * v).round() as u8))
     }
-    fn raw(path: &Path, index: i64) -> [[u8;3]; 4] {
+    fn raw(path: &Path, index: i64) -> [[u8; 3]; 4] {
         let mut src = Source::open_with_hardware(path, false).unwrap();
         let sample = src.sample(index).unwrap();
         let pixels = src.pixels(&sample).unwrap();
         let ly = src.layout;
         assert_eq!(ly.bits, 8);
-        [(0,0), (0,239), (100,60), (100,180)].map(|(x,y): (usize,usize)| {
+        let video = src.info.video.as_ref().unwrap();
+        eprintln!(
+            "PROBE display={}x{} coded={}x{}",
+            video.width, video.height, ly.width, ly.height
+        );
+        [
+            (0, 0),
+            (0, video.height as usize - 1),
+            (100, 60),
+            (100, 180),
+        ]
+        .map(|(x, y): (usize, usize)| {
             let uv = ly.luma_len() + (y / 2 * ly.chroma_size().0 as usize + x / 2) * 2;
-            [pixels[y*ly.width as usize + x], pixels[uv], pixels[uv+1]]
+            [
+                pixels[y * ly.width as usize + x],
+                pixels[uv],
+                pixels[uv + 1],
+            ]
         })
     }
     let input_frames = read(&source, 40);
-    let passthrough_frames = read(&clip, (end-first) as i64);
-    assert!(passthrough_frames.iter().enumerate().all(|(i,f)| f.data == input_frames[first as usize+i].data));
+    let passthrough_frames = read(&clip, (end - first) as i64);
+    assert!(
+        passthrough_frames
+            .iter()
+            .enumerate()
+            .all(|(i, f)| f.data == input_frames[first as usize + i].data)
+    );
     eprintln!("PROBE passthrough frames {first}..{end} identical to decoded source");
 
     // Exact frames, into a new folder, over an existing file.
@@ -309,31 +341,61 @@ fn trim_encoded_movie_on_gops_or_exactly() {
     let mut previous = None;
     for trial in 0..3 {
         if trial > 0 {
-            MfTrimmer.trim(&trim_request(&source, &exact, rate, TrimMode::Reencode)).unwrap();
+            MfTrimmer
+                .trim(&trim_request(&source, &exact, rate, TrimMode::Reencode))
+                .unwrap();
         }
         let outputs = read(&exact, 14);
         let mut max_to_input = 0;
         let mut max_to_ideal = 0;
         let mut min_to_neighbor = u8::MAX;
         for (i, output) in outputs.iter().enumerate() {
-            let n = 13+i;
+            let n = 13 + i;
+            assert_picture(output, n as i64);
             let input = &input_frames[n];
-            let ideal_top = (24+n*41%208) as u8;
-            let ideal_bottom = 255-ideal_top;
-            let worst = input.data.iter().zip(&output.data).map(|(&a,&b)|a.abs_diff(b)).max().unwrap();
-            let errors = probes(output).into_iter().zip([ideal_top,ideal_bottom,ideal_top,ideal_bottom]).flat_map(|(rgba, ideal)| [rgba[0],rgba[1],rgba[2]].map(|v|v.abs_diff(ideal))).max().unwrap();
+            let ideal_top = (24 + n * 41 % 208) as u8;
+            let ideal_bottom = 255 - ideal_top;
+            let worst = input
+                .data
+                .iter()
+                .zip(&output.data)
+                .map(|(&a, &b)| a.abs_diff(b))
+                .max()
+                .unwrap();
+            let errors = probes(output)
+                .into_iter()
+                .zip([ideal_top, ideal_bottom, ideal_top, ideal_bottom])
+                .flat_map(|(rgba, ideal)| [rgba[0], rgba[1], rgba[2]].map(|v| v.abs_diff(ideal)))
+                .max()
+                .unwrap();
             max_to_input = max_to_input.max(worst);
             max_to_ideal = max_to_ideal.max(errors);
-            for neighbor in [n-1,n+1] {
-                min_to_neighbor = min_to_neighbor.min(probes(output)[0][1].abs_diff(probes(&input_frames[neighbor])[0][1]));
+            for neighbor in [n - 1, n + 1] {
+                min_to_neighbor = min_to_neighbor
+                    .min(probes(output)[0][1].abs_diff(probes(&input_frames[neighbor])[0][1]));
             }
             if trial == 0 || i == 0 {
-                eprintln!("PROBE trial={trial} output={i} source={n} ideal={ideal_top}/{ideal_bottom} input={:?} output={:?} max_input_delta={worst}", probes(input), probes(output));
+                eprintln!(
+                    "PROBE trial={trial} output={i} source={n} ideal={ideal_top}/{ideal_bottom} input={:?} output={:?} max_input_delta={worst}",
+                    probes(input),
+                    probes(output)
+                );
             }
         }
-        let same = previous.as_ref().is_none_or(|prev: &Vec<CpuFrame>| prev.iter().zip(&outputs).all(|(a,b)| a.data==b.data));
-        eprintln!("PROBE trial={trial} frames=14 same_as_previous={same} max_input_delta={max_to_input} max_ideal_delta={max_to_ideal} min_adjacent_frame_green_delta={min_to_neighbor}");
-        eprintln!("PROBE trial={trial} nv12 source13={:?} exact0={:?}", raw(&source,13), raw(&exact,0));
+        let same = previous.as_ref().is_none_or(|prev: &Vec<CpuFrame>| {
+            prev.iter().zip(&outputs).all(|(a, b)| a.data == b.data)
+        });
+        eprintln!(
+            "PROBE trial={trial} frames=14 same_as_previous={same} max_input_delta={max_to_input} max_ideal_delta={max_to_ideal} min_adjacent_frame_green_delta={min_to_neighbor}"
+        );
+        eprintln!(
+            "PROBE trial={trial} nv12 source13={:?} exact0={:?}",
+            raw(&source, 13),
+            raw(&exact, 0)
+        );
+        assert!(same, "different decoded frames on trial {trial}");
+        assert!(min_to_neighbor >= 30);
+        check_clip(&exact, 13, 14);
         previous = Some(outputs);
     }
 
