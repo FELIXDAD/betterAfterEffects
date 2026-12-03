@@ -33,8 +33,8 @@ flate2.workspace = true
 bae-gpu.workspace = true
 bae-color.workspace = true
 bae-platform.workspace = true
-# The app enables `media`; the viewer itself does not need it.
-bae-render = { workspace = true, default-features = false }
+# The viewer shares its GPU and system RAM budgets with the media renderer.
+bae-render = { workspace = true, features = ["media"] }
 # Probing files for File > Import (the app links bae-media through bae-render's
 # `media` feature already).
 bae-media.workspace = true
@@ -66,5 +66,3 @@ flate2.workspace = true
 [dev-dependencies]
 egui-wgpu.workspace = true
 bae-vector = { workspace = true, features = ["render"] }
-# Render queue tests write TIFF too (bae-media encoders).
-bae-render = { workspace = true, features = ["media"] }

@@ -1389,8 +1389,13 @@ impl Panel for CompositionViewer {
                     if let Some(pb) = s.playback.as_mut() {
                         pb.caching = Some(pass);
                     }
-                    if done {
-                        s.finish_cache(&info, true);
+                    if let Some(report) = done {
+                        // An automatic RAM limit leaves the work area intact:
+                        // uncached frames still play in sequence on demand.
+                        s.finish_cache(&info, false);
+                        if let Some(pb) = s.playback.as_mut() {
+                            pb.cache_report = Some(report);
+                        }
                     }
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_millis(25));
@@ -1472,7 +1477,20 @@ impl Panel for CompositionViewer {
                     pass.frames.div_euclid(pass.step)
                 )
             } else {
-                format!("{fps:.1} fps   {} {dropped}", tr("Dropped frames"))
+                let mut label = format!("{fps:.1} fps   {} {dropped}", tr("Dropped frames"));
+                if let Some(report) = playback.as_ref().and_then(|p| p.cache_report) {
+                    use crate::session::CacheEnd;
+                    let result = match report.reason {
+                        CacheEnd::Complete => tr("Range cached"),
+                        CacheEnd::Capacity => tr("RAM cache full"),
+                        CacheEnd::Unavailable => tr("Frame unavailable"),
+                    };
+                    label.push_str(&format!(
+                        "   {result}  {} / {}",
+                        report.retained, report.requested
+                    ));
+                }
+                label
             };
             painter.text(
                 area.right_top() + vec2(-8., 8.),

@@ -71,6 +71,11 @@ fn playhead_has_priority_after_preview_stops() {
             .data
     };
     let original = read(&worker);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !worker.saved_in_ram(rate.frame_to_time(5)) {
+        assert!(Instant::now() < deadline, "frame 5 never reached RAM");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     worker.evict_display();
     let restored = get(&mut worker, &h, 5, short, true);
     assert!(
@@ -245,7 +250,9 @@ fn cache_before_playback_renders_the_skipped_range_from_current_time() {
             4,
             &h.ctx,
         );
-        if worker.fill_cache(&mut pass, rate, 1920 * 1080 * 4 / 16) {
+        if let Some(report) = worker.fill_cache(&mut pass, rate, 1920 * 1080 * 4 / 16) {
+            assert_eq!(report.reason, crate::session::CacheEnd::Complete);
+            assert_eq!((report.retained, report.requested), (4, 4));
             break;
         }
         assert!(
@@ -256,6 +263,13 @@ fn cache_before_playback_renders_the_skipped_range_from_current_time() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(pass.next, 12);
+    let mut longer = crate::session::CachePass {
+        frames: 16,
+        ..pass.clone()
+    };
+    let limited = worker.fill_cache(&mut longer, rate, u64::MAX).unwrap();
+    assert_eq!(limited.reason, crate::session::CacheEnd::Capacity);
+    assert_eq!((limited.retained, limited.requested), (4, 8));
     worker.publish_ranges(&h.session(), rate);
     let session = h.session();
     let s = session.lock();

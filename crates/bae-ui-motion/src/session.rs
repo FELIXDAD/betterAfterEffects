@@ -75,6 +75,7 @@ pub struct Playback {
     pub comp: PrimPath,
     pub(crate) shortcut: PreviewShortcut,
     pub(crate) caching: Option<CachePass>,
+    pub(crate) cache_report: Option<CacheReport>,
     started: Instant,
     /// The frame shown and the frame this run started from (comp frames).
     frame: i64,
@@ -205,6 +206,20 @@ impl PreviewShortcut {
         }
         options
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CacheEnd {
+    Complete,
+    Capacity,
+    Unavailable,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CacheReport {
+    pub reason: CacheEnd,
+    pub retained: i64,
+    pub requested: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -1347,6 +1362,9 @@ impl Session {
             return;
         };
         let range_changed = old.range != options.range;
+        if range_changed || old.skip != options.skip || old.resolution != options.resolution {
+            pb.cache_report = None;
+        }
         if range_changed {
             pb.range = range;
         }
@@ -1461,6 +1479,7 @@ impl Session {
         self.playback = Some(Playback {
             shortcut: self.preview.selected,
             caching: None,
+            cache_report: None,
             comp: info.path.clone(),
             started,
             frame,
@@ -1768,6 +1787,9 @@ impl Session {
             && let Some(pass) = &mut pb.caching
         {
             pass.next = pass.first;
+        }
+        if pb.revision.is_some() {
+            pb.cache_report = None;
         }
         pb.revision = Some(stage.revision());
         let Some(info) = query::comp_info(stage, &pb.comp) else {

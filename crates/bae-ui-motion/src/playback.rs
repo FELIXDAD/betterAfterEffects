@@ -464,31 +464,71 @@ impl PlaybackPreview {
         pass: &mut crate::session::CachePass,
         rate: FrameRate,
         frame_bytes: u64,
-    ) -> bool {
+    ) -> Option<crate::session::CacheReport> {
+        use crate::session::{CacheEnd, CacheReport};
         let mut state = self.shared.state.lock().unwrap();
-        let Some(scene) = state.cache.scene.as_ref() else {
-            return false;
-        };
-        let capacity =
-            (state.cache.ram.capacity() / frame_bytes.max(1)).min(i64::MAX as u64) as i64;
+        let scene = state.cache.scene.as_ref()?;
+        let ram = &state.cache.ram;
+        let capacity = (ram.capacity() / frame_bytes.max(1)).min(i64::MAX as u64) as i64;
         let limit = pass
             .first
             .saturating_add(capacity.saturating_mul(pass.step).min(pass.frames));
+        let mut unavailable = false;
         for _ in 0..32 {
             if pass.next >= limit {
-                return true;
+                break;
             }
             let t = rate.frame_to_time(pass.frame(pass.next));
             if state.failed.contains(&t) || state.cache.uncached.contains(&t) {
-                return true;
+                unavailable = true;
+                break;
             }
-            if !state.cache.ram.contains(&scene.frame(t)) {
+            if !ram.contains(&scene.frame(t)) {
                 break;
             }
             pass.next += pass.step;
         }
-        if pass.next >= limit {
-            return true;
+        // A frame may exceed the RGBA estimate (scopes/EXR) or another
+        // viewer may occupy RAM during preparation. Check actual residency.
+        let lost_start =
+            pass.next > pass.first && !ram.contains(&scene.frame(rate.frame_to_time(pass.first)));
+        if pass.next >= limit || unavailable || lost_start {
+            let requested = pass.frames / pass.step;
+            let retained = ram
+                .cached_times(&scene.path)
+                .into_iter()
+                .filter(|&t| {
+                    let offset = rate.time_to_frame(t) - pass.base;
+                    (0..pass.frames).contains(&offset)
+                        && offset % pass.step == 0
+                        && ram.contains(&scene.frame(t))
+                })
+                .count() as i64;
+            let reason = if retained == requested {
+                CacheEnd::Complete
+            } else if unavailable
+                && state
+                    .failed
+                    .contains(&rate.frame_to_time(pass.frame(pass.next)))
+            {
+                CacheEnd::Unavailable
+            } else {
+                CacheEnd::Capacity
+            };
+            let global = bae_media::memory::preview_ram();
+            tracing::info!(
+                ?reason,
+                retained,
+                requested,
+                ram_bytes = global.bytes(),
+                ram_budget_bytes = global.budget(),
+                "preview cache preparation finished"
+            );
+            return Some(CacheReport {
+                reason,
+                retained,
+                requested,
+            });
         }
         if let Some(demand) = state.demand.as_mut() {
             // Keep the displayed frame first while the worker fills this batch.
@@ -504,7 +544,7 @@ impl PlaybackPreview {
             );
             self.shared.changed.notify_one();
         }
-        false
+        None
     }
 
     pub(super) fn purge(&mut self) {
@@ -514,6 +554,16 @@ impl PlaybackPreview {
         state.cache.ram.clear();
         state.cache.uncached.clear();
         state.cache.revision += 1;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn saved_in_ram(&self, time: Time) -> bool {
+        let state = self.shared.state.lock().unwrap();
+        state
+            .cache
+            .scene
+            .as_ref()
+            .is_some_and(|s| state.cache.ram.contains(&s.frame(time)))
     }
 
     /// Evict every display texture while retaining the RAM preview.
@@ -618,7 +668,11 @@ impl PlaybackPreview {
             stage,
             &key,
             (budget_mib.max(0) as u64) << 20,
-            ram_budget(reserved_gb, bae_platform::memory::total_bytes()),
+            ram_budget(
+                reserved_gb,
+                bae_platform::memory::total_bytes(),
+                other_resident_bytes(),
+            ),
         );
         let frame_key = key.frame(time);
         let replaced = state.demand.as_ref().is_none_or(|d| d.scene.key != key);
@@ -1436,6 +1490,7 @@ fn render_worker(
                 {
                     let (cost, last_done) = (cost.clone(), last_done.clone());
                     let (shared, slot) = (shared.clone(), slot.clone());
+                    let (key, deps) = (scene.key.frame(time), deps.clone());
                     gpu.queue().on_submitted_work_done(move || {
                         let now = Instant::now();
                         let mut last = last_done.lock().unwrap();
@@ -1450,8 +1505,13 @@ fn render_worker(
                         // The UI may show this texture while the cache worker
                         // maps and copies it. Keep the request queued until
                         // its RAM entry exists so a cache pass cannot repeat it.
-                        let state = shared.state.lock().unwrap();
+                        let mut state = shared.state.lock().unwrap();
                         if state.epoch == epoch && state.queued.contains(&time) && !state.shutdown {
+                            state
+                                .cache
+                                .frames
+                                .insert(key, slot.clone(), slot.bytes, deps, 0);
+                            state.cache.dynamic |= dynamic;
                             publish(&shared, state, slot, false);
                         }
                     });
@@ -1589,7 +1649,9 @@ fn deliver(
     if requested && !cache.ram.contains(&key) && !cache.uncached.contains(&time) {
         cache.uncached.push(time);
     }
-    cache.frames.insert(key, slot.clone(), slot.bytes, deps, 0);
+    if !cache.frames.contains(&key) {
+        cache.frames.insert(key, slot.clone(), slot.bytes, deps, 0);
+    }
     cache.dynamic |= dynamic;
     cache.revision += 1;
     publish(shared, state, slot, true);
@@ -1624,11 +1686,33 @@ fn publish(
     shared.changed.notify_all();
 }
 
-/// Keep half the application's RAM allowance for the project, undo, media,
-/// rendering and other application state. The other half is shared by previews.
-fn ram_budget(reserved_gb: i64, installed: Option<u64>) -> u64 {
+/// Sample once per second across viewers. RAM already charged to the
+/// preview must not be subtracted again from the application's allowance.
+fn other_resident_bytes() -> Option<u64> {
+    static SAMPLE: Mutex<Option<(Instant, Option<u64>)>> = Mutex::new(None);
+    let mut sample = SAMPLE.lock().unwrap();
+    if let Some((at, bytes)) = *sample
+        && at.elapsed() < Duration::from_secs(1)
+    {
+        return bytes;
+    }
+    let bytes = bae_platform::memory::resident_bytes()
+        .map(|rss| rss.saturating_sub(bae_media::memory::preview_ram().bytes()));
+    *sample = Some((Instant::now(), bytes));
+    bytes
+}
+
+fn ram_budget(reserved_gb: i64, installed: Option<u64>, other_resident: Option<u64>) -> u64 {
+    // Leave room for in-flight transfers and round up non-cache residency
+    // so small fluctuations do not cause repeated eviction.
+    const BLOCK: u64 = 256 << 20;
     installed.map_or(512 << 20, |total| {
-        total.saturating_sub((reserved_gb.max(0) as u64) << 30) / 2
+        let available = total.saturating_sub((reserved_gb.max(0) as u64).saturating_mul(1 << 30));
+        other_resident.map_or(available / 2, |other| {
+            available
+                .saturating_sub(other.div_ceil(BLOCK).saturating_mul(BLOCK))
+                .saturating_sub(BLOCK)
+        })
     })
 }
 
@@ -1637,9 +1721,12 @@ mod tests {
     #[test]
     fn the_cache_leaves_the_reserved_ram_alone() {
         let gib = 1u64 << 30;
-        assert_eq!(super::ram_budget(24, Some(128 * gib)), 52 * gib);
-        assert_eq!(super::ram_budget(64, Some(16 * gib)), 0);
-        assert_eq!(super::ram_budget(6, None), 512 << 20);
+        assert_eq!(
+            super::ram_budget(24, Some(128 * gib), Some(4 * gib)),
+            100 * gib - (256 << 20)
+        );
+        assert_eq!(super::ram_budget(64, Some(16 * gib), Some(gib)), 0);
+        assert_eq!(super::ram_budget(6, None, None), 512 << 20);
     }
 
     use super::*;
