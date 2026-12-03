@@ -91,6 +91,10 @@ pub fn restore(app: &mut App, doc: &Document) {
     session.replace_project();
     {
         let mut s = session.lock();
+        s.footage_project_dir = doc
+            .origin()
+            .and_then(std::path::Path::parent)
+            .map(std::path::Path::to_owned);
         let mut opened = false;
         for comp in saved.iter().flat_map(|v| &v.comps) {
             if let Some(info) = query::comp_info(stage, &comp.path) {
