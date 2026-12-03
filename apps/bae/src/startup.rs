@@ -86,6 +86,13 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
         desktop.use_preferences(&prefs);
     }
+    // Preferences ▸ Memory & CPU ▸ Maximum GPU Memory Usage, also when it
+    // changes.
+    let gpu_percent = |p: &bae_prefs::Preferences| {
+        p.int(bae_prefs::keys::MAX_GPU_MEMORY_PERCENT).clamp(0, 100) as u32
+    };
+    bae_media::memory::set_max_percent(gpu_percent(&prefs.current()));
+    prefs.subscribe(move |p| bae_media::memory::set_max_percent(gpu_percent(p)));
     #[cfg(windows)]
     bae_media::media_foundation::set_hardware_decoding(
         prefs

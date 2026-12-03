@@ -310,9 +310,13 @@ pub(crate) fn video_memory() -> Option<crate::GpuMemory> {
             .ok()?
             .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
             .ok()?;
+        let total = adapter
+            .GetDesc()
+            .map_or(info.Budget, |desc| desc.DedicatedVideoMemory as u64);
         (info.Budget > 0).then_some(crate::GpuMemory {
             used: info.CurrentUsage,
             budget: info.Budget,
+            total: total.max(info.Budget),
         })
     }
 }

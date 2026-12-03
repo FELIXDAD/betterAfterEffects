@@ -266,6 +266,14 @@ impl LostState {
     }
 }
 
+static OUT_OF_MEMORY: AtomicU64 = AtomicU64::new(0);
+
+/// GPU allocations that failed for lack of memory (wgpu's out-of-memory
+/// errors no error scope caught), on every device of the process.
+pub fn out_of_memory_errors() -> u64 {
+    OUT_OF_MEMORY.load(Ordering::Relaxed)
+}
+
 /// Handle returned by [`GpuContext::on_device_lost`]; pass it to
 /// [`GpuContext::remove_device_lost_callback`] to unsubscribe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -511,6 +519,13 @@ impl GpuContext {
             let panic = desc.panic_on_uncaptured_error;
             device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
                 counter.fetch_add(1, Ordering::Relaxed);
+                if matches!(error, wgpu::Error::OutOfMemory { .. }) {
+                    // Not a bug: caches give memory back and BAE goes on
+                    // (bae_media::memory watches the count).
+                    OUT_OF_MEMORY.fetch_add(1, Ordering::Relaxed);
+                    tracing::error!("GPU out of memory: {error}");
+                    return;
+                }
                 if panic {
                     panic!("uncaptured wgpu error: {error}");
                 }

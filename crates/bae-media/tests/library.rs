@@ -338,7 +338,8 @@ fn movie_decoders_stay_within_their_budget_and_close_when_idle() {
     // Left alone: the janitor closes them all (the extra ones after 0.3 s,
     // each movie's last after 0.6 s).
     let started = Instant::now();
-    while library.decoders().0 > 0 && started.elapsed() < Duration::from_secs(10) {
+    // (A read-ahead job may still hold a closed decoder for a moment.)
+    while library.decoders() != (0, 0) && started.elapsed() < Duration::from_secs(10) {
         std::thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(library.decoders(), (0, 0));

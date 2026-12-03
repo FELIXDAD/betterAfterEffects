@@ -31,6 +31,10 @@ const ZH: &[(&str, &str)] = &[
         "BAE is using software rendering. Check that a hardware GPU driver is available.",
         "BAE 正在使用软件渲染。请检查显卡驱动是否可用。",
     ),
+    (
+        "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.",
+        "BAE 的显存已用完。已丢弃缓存的帧，以便继续工作。如果再次出现，请在“首选项 > 内存和 CPU”中调低“最大显存占用”，或退出其他使用显卡的应用程序。",
+    ),
     ("Window", "窗口"),
     // File > Import > File: the options of the import dialog (AE 26's terms).
     ("{} Sequence", "{} 序列"),

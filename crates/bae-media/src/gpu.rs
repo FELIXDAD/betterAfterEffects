@@ -372,6 +372,8 @@ impl MediaGpu {
     pub fn new(ctx: Arc<GpuContext>) -> Self {
         #[cfg(windows)]
         crate::media_foundation::use_adapter(ctx.adapter_info().vendor, ctx.adapter_info().device);
+        #[cfg(target_vendor = "apple")]
+        crate::apple::use_gpu(&ctx);
         let device = ctx.device();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae.media.convert"),

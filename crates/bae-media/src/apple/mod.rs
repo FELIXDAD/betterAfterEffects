@@ -85,6 +85,40 @@ fn platform_error(message: impl Into<String>) -> MediaError {
     }
 }
 
+/// The Metal device the renderer draws on, for [`metal_memory`].
+struct MetalDevice(Retained<ProtocolObject<dyn MTLDevice>>);
+
+// SAFETY: Metal devices are thread safe; only their memory figures are read.
+unsafe impl Send for MetalDevice {}
+// SAFETY: as above.
+unsafe impl Sync for MetalDevice {}
+
+static METAL: std::sync::Mutex<Option<MetalDevice>> = std::sync::Mutex::new(None);
+
+/// Remembers `ctx`'s Metal device for [`metal_memory`].
+pub(crate) fn use_gpu(ctx: &bae_gpu::GpuContext) {
+    // SAFETY: only the device handle is cloned out of the closure.
+    let device =
+        unsafe { ctx.with_hal_device::<wgpu::hal::api::Metal, _>(|d| d.raw_device().clone()) };
+    if let Some(device) = device {
+        *METAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(MetalDevice(device));
+    }
+}
+
+/// Metal's allocations of this process against the device's recommended
+/// working set (memory is shared with the CPU: the working set is also the
+/// total).
+pub(crate) fn metal_memory() -> Option<crate::GpuMemory> {
+    let metal = METAL.lock().unwrap_or_else(|e| e.into_inner());
+    let device = &metal.as_ref()?.0;
+    let budget = device.recommendedMaxWorkingSetSize();
+    (budget > 0).then(|| crate::GpuMemory {
+        used: device.currentAllocatedSize() as u64,
+        budget,
+        total: budget,
+    })
+}
+
 /// QuickTime / MPEG-4 movies through AVFoundation (H.264, HEVC, ProRes …).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct AvFoundationFormat;

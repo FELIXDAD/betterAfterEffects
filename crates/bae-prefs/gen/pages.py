@@ -45,6 +45,23 @@ BAE_ITEMS = {
 # <AepDefaultApp> and runs the buttons; docs/ui/settings.md). Windows lets
 # only the user change it, in Settings, which the buttons open.
 BAE_GROUPS = {
+    "memory_cpu": (
+        'Item::Group("GPU Memory", &['
+        'Item::P(int("memory_cpu.max_gpu_memory_percent", "Maximum GPU Memory Usage:", 80, 20, 95)'
+        '.unit("%")), '
+        'Item::Info("GPU Memory Available for BAE:", "<GpuMemoryForBAE> GB"), '
+        'Item::Info("GPU Memory on This Graphics Card:", "<GpuMemoryTotal> GB"), '
+        'Item::Info("When BAE nears this limit, cached frames are dropped and idle movie '
+        'decoders are closed.", "")])',
+        {
+            "GPU Memory": "显存",
+            "Maximum GPU Memory Usage:": "最大显存占用:",
+            "GPU Memory Available for BAE:": "BAE 可用的显存:",
+            "GPU Memory on This Graphics Card:": "此显卡的显存:",
+            "When BAE nears this limit, cached frames are dropped and idle movie decoders are closed.":
+                "BAE 接近此上限时，会丢弃缓存的帧并关闭闲置的影片解码器。",
+        },
+    ),
     "startup_repair": (
         'Item::Group("File Association", &['
         'Item::Info("Opens After Effects Projects (.aep):", "<AepDefaultApp>"), '

@@ -69,6 +69,9 @@ use crate::ui::{
 use bae_ui::Invocation;
 use bae_ui::action::ids;
 use bae_ui::dialog::{Alert, AlertButton, AlertKind};
+
+/// The alert after a failed GPU allocation.
+pub(crate) const GPU_MEMORY_NOTICE: &str = "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.";
 use bae_ui::history::HistoryLog;
 use window_state::{WindowState, WorkbenchSettings};
 
@@ -1225,6 +1228,17 @@ impl Shell {
         }
     }
 
+    /// A GPU allocation failed (once per run): caches already gave memory
+    /// back, BAE goes on; the user learns why frames may have gone missing.
+    fn show_gpu_memory_notice(&mut self) {
+        if bae_media::memory::take_notice() {
+            self.workspace.alert(PendingAlert::new(Alert::ok(
+                AlertKind::Warning,
+                tr(GPU_MEMORY_NOTICE),
+            )));
+        }
+    }
+
     /// Show `text` as a notice for a few seconds (empty clears it).
     fn set_notice(&mut self, text: String) {
         if let Some(view) = &mut self.view {
@@ -1481,6 +1495,7 @@ impl Shell {
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
         self.show_plugin_notices();
+        self.show_gpu_memory_notice();
         let Some(view) = self.view.as_mut() else {
             return;
         };

@@ -322,6 +322,8 @@ impl Workspace {
     /// Opens Preferences (macOS: Settings) on `page` (`general`, …).
     pub fn show_settings(&mut self, page: Option<&str>) {
         let current = self.prefs.current();
+        self.settings
+            .set_gpu_memory(bae_media::gpu_memory().map(|m| (m.budget, m.total)));
         self.settings.open(page, &current);
         // The default app for .aep files may have changed meanwhile.
         self.aep_query = true;

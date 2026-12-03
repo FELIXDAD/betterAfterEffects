@@ -21,6 +21,9 @@ pub struct GpuMemory {
     /// What the system lets it use before it starts moving memory out of
     /// the GPU (and everything slows down).
     pub budget: u64,
+    /// The graphics card's own memory (Windows: dedicated video memory;
+    /// macOS, memory shared with the CPU: the budget).
+    pub total: u64,
 }
 
 impl GpuMemory {
@@ -36,15 +39,20 @@ impl GpuMemory {
 }
 
 /// This process's GPU memory use and budget on the GPU it renders and
-/// decodes on, where the platform tells (Windows: DXGI's video memory
-/// budget, which covers the renderer's D3D12 and the decoders' D3D11
-/// allocations); `None` elsewhere.
+/// decodes on, where the platform tells: Windows, DXGI's video memory budget
+/// (covers the renderer's D3D12 and the decoders' D3D11 allocations); macOS,
+/// Metal's allocations against the device's recommended working set (once a
+/// [`crate::MediaGpu`] exists). `None` elsewhere.
 pub fn gpu_memory() -> Option<GpuMemory> {
     #[cfg(windows)]
     {
         crate::media_foundation::video_memory()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_vendor = "apple")]
+    {
+        crate::apple::metal_memory()
+    }
+    #[cfg(not(any(windows, target_vendor = "apple")))]
     {
         None
     }
@@ -125,6 +133,7 @@ static SCALE: AtomicU32 = AtomicU32::new(FULL);
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 static OUT_OF_MEMORY: AtomicU64 = AtomicU64::new(0);
 static NOTICE: AtomicBool = AtomicBool::new(false);
+static NOTICED: AtomicBool = AtomicBool::new(false);
 static WATCHING: AtomicBool = AtomicBool::new(false);
 
 const FULL: u32 = 1000;
@@ -183,9 +192,10 @@ pub fn out_of_memory() {
     cut();
 }
 
-/// Whether a GPU allocation failed since the last call (show it once).
+/// Whether the UI should say that GPU memory ran out: `true` once per run,
+/// after the first failed allocation.
 pub fn take_notice() -> bool {
-    NOTICE.swap(false, Ordering::Relaxed)
+    NOTICE.swap(false, Ordering::Relaxed) && !NOTICED.swap(true, Ordering::Relaxed)
 }
 
 /// Halves the scale (down to 1/16).
@@ -222,8 +232,19 @@ pub fn watch() {
         .name("bae-gpu-memory".into())
         .spawn(|| {
             let mut watcher = Watcher::default();
+            let mut failed = bae_gpu::out_of_memory_errors();
             loop {
                 std::thread::sleep(TICK);
+                let now_failed = bae_gpu::out_of_memory_errors();
+                if now_failed != failed {
+                    failed = now_failed;
+                    out_of_memory();
+                    watcher.changed = Some(Instant::now());
+                    tracing::warn!(
+                        scale = cache_scale(),
+                        "GPU memory ran out: frame caches made smaller, idle decoders closed"
+                    );
+                }
                 if let Some(memory) = gpu_memory() {
                     watcher.look(memory, Instant::now());
                 }
@@ -298,10 +319,12 @@ mod tests {
         let over = GpuMemory {
             used: 26 * gib,
             budget: 30 * gib,
+            total: 32 * gib,
         };
         let calm = GpuMemory {
             used: 10 * gib,
             budget: 30 * gib,
+            total: 32 * gib,
         };
         assert!(over.low() && !calm.low());
         let epoch0 = epoch();
@@ -324,12 +347,29 @@ mod tests {
         w.look(calm, at(24.0));
         assert_eq!(cache_scale(), 1.0);
         assert!(!under_pressure());
-        // A failed allocation cuts at once and leaves a notice.
+        // A failed allocation cuts at once and leaves a notice, shown once.
         out_of_memory();
         assert_eq!(cache_scale(), 0.5);
         assert!(take_notice());
         assert!(!take_notice());
+        out_of_memory();
+        assert!(!take_notice());
+        grow();
         grow();
         assert_eq!(cache_scale(), 1.0);
+        // A lower limit: the same use is now over it.
+        let used = GpuMemory {
+            used: 16 * gib,
+            budget: 30 * gib,
+            total: 32 * gib,
+        };
+        assert!(!used.low());
+        set_max_percent(50);
+        assert!(used.low());
+        let mut w = Watcher::default();
+        w.look(used, at(30.0));
+        assert_eq!(cache_scale(), 0.5);
+        set_max_percent(80);
+        grow();
     }
 }

@@ -325,6 +325,9 @@ pub type Request = String;
 #[derive(Default)]
 pub struct SettingsDialog {
     installed_ram: Option<u64>,
+    /// The GPU memory budget the system gives BAE and the card's own memory
+    /// (Memory & CPU ▸ GPU Memory).
+    gpu_memory: Option<(u64, u64)>,
     cache_root: Option<std::path::PathBuf>,
     open: bool,
     confirm_reset: bool,
@@ -409,6 +412,13 @@ impl SettingsDialog {
     pub fn with_installed_ram(mut self, bytes: Option<u64>) -> Self {
         self.installed_ram = bytes;
         self
+    }
+
+    /// The GPU memory budget the system gives BAE and the graphics card's
+    /// own memory, in bytes (known once the GPU is in use; set before
+    /// [`Self::open`]).
+    pub fn set_gpu_memory(&mut self, budget_and_total: Option<(u64, u64)>) {
+        self.gpu_memory = budget_and_total;
     }
 
     /// Opens on `page` (an id like `grids_guides`; unknown or `None`: the first
@@ -757,6 +767,11 @@ impl SettingsDialog {
                                     << 30,
                             )
                         }),
+                        "<GpuMemoryForBAE> GB" => self.gpu_memory.map(|(budget, _)| {
+                            budget / 100
+                                * self.draft.int("memory_cpu.max_gpu_memory_percent").max(0) as u64
+                        }),
+                        "<GpuMemoryTotal> GB" => self.gpu_memory.map(|(_, total)| total),
                         _ => None,
                     };
                     let formatted;
