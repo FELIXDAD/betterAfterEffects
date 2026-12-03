@@ -909,6 +909,17 @@ impl MediaGpu {
         source: &YuvTextures<'_>,
         request: &FrameRequest,
     ) -> Result<GpuFrame, MediaError> {
+        self.convert_yuv_submitted(source, request)
+            .map(|(frame, _)| frame)
+    }
+
+    /// [`Self::convert_yuv`], and the submission to wait for before `source`
+    /// may change.
+    pub(crate) fn convert_yuv_submitted(
+        &self,
+        source: &YuvTextures<'_>,
+        request: &FrameRequest,
+    ) -> Result<(GpuFrame, wgpu::SubmissionIndex), MediaError> {
         let _timed = timing::Timed::new(Stage::Convert);
         let container =
             |bits: u32| f32::from(1u16 << (bits - u32::from(source.bits.clamp(8, bits as u8))));
@@ -985,8 +996,8 @@ impl MediaGpu {
             pass.set_bind_group(0, &bind_group, &[]);
             pass.dispatch_workgroups(texture.width().div_ceil(8), texture.height().div_ceil(8), 1);
         }
-        self.ctx.queue().submit([encoder.finish()]);
-        Ok(GpuFrame {
+        let submitted = self.ctx.queue().submit([encoder.finish()]);
+        let frame = GpuFrame {
             channels: None,
             texture,
             alpha,
@@ -996,7 +1007,8 @@ impl MediaGpu {
                 ..source.color.clone()
             },
             pixel_aspect: source.pixel_aspect,
-        })
+        };
+        Ok((frame, submitted))
     }
 
     /// Records the conversion of the `picture` (width, height, downscale) at

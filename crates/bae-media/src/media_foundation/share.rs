@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bae_gpu::wgpu;
+use parking_lot::Mutex;
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Direct3D12::{ID3D12Device, ID3D12Resource};
@@ -29,14 +30,19 @@ use crate::yuv::YuvLayout;
 
 /// Shared textures per decoder. A frame's texture is written again
 /// `SLOTS` frames later, long after its conversion ran; a conversion still
-/// in flight is waited for.
+/// in flight is waited for (at most [`WAIT`]).
 const SLOTS: usize = 3;
+/// Longest wait for the GPU (a conversion still reading a texture, the copy
+/// into it) before the frame fails instead of hanging the decoder.
+const WAIT: Duration = Duration::from_secs(2);
 
 struct Slot {
     d3d11: ID3D11Texture2D,
     texture: wgpu::Texture,
     /// Set while a conversion reading the texture may still run.
     busy: Arc<AtomicBool>,
+    /// That conversion's submission.
+    submitted: Arc<Mutex<Option<wgpu::SubmissionIndex>>>,
 }
 
 /// A decoder's textures shared with wgpu.
@@ -49,12 +55,24 @@ pub(super) struct SharedFrames {
 }
 
 /// A decoded frame in a shared texture, ready for [`MediaGpu::convert_yuv`].
-pub(super) struct SharedFrame<'a> {
+pub(super) struct SharedFrame {
     pub luma: wgpu::TextureView,
     pub chroma: wgpu::TextureView,
     pub format: wgpu::TextureFormat,
-    /// Mark it free once the conversion's GPU work is done.
-    pub busy: &'a Arc<AtomicBool>,
+    busy: Arc<AtomicBool>,
+    submitted: Arc<Mutex<Option<wgpu::SubmissionIndex>>>,
+}
+
+impl SharedFrame {
+    /// Its conversion was submitted as `index`: the texture is free again
+    /// once that is done.
+    pub fn converted(&self, gpu: &MediaGpu, index: wgpu::SubmissionIndex) {
+        *self.submitted.lock() = Some(index);
+        let busy = self.busy.clone();
+        gpu.context()
+            .queue()
+            .on_submitted_work_done(move || busy.store(false, Ordering::Release));
+    }
 }
 
 impl SharedFrames {
@@ -121,17 +139,29 @@ impl SharedFrames {
         gpu: &MediaGpu,
         texture: &ID3D11Texture2D,
         index: u32,
-    ) -> Result<SharedFrame<'_>, MediaError> {
+    ) -> Result<SharedFrame, MediaError> {
         let slot = &self.slots[self.next];
         self.next = (self.next + 1) % self.slots.len();
         // Its last conversion usually finished long ago (the flag clears
-        // when the device is polled); wait for the GPU only when it has not.
+        // when the device is polled); wait for the GPU only when it has not,
+        // and only for that conversion.
         let device = gpu.context().device();
         if slot.busy.load(Ordering::Acquire) {
             let _ = device.poll(wgpu::PollType::Poll);
         }
         if slot.busy.load(Ordering::Acquire) {
-            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+            let submission_index = slot.submitted.lock().clone();
+            device
+                .poll(wgpu::PollType::Wait {
+                    submission_index,
+                    timeout: Some(WAIT),
+                })
+                .map_err(|e| {
+                    MediaError::Unsupported(format!(
+                        "the GPU did not finish converting a decoded frame: {e}"
+                    ))
+                })?;
+            slot.busy.store(false, Ordering::Release);
         }
         let area = D3D11_BOX {
             left: 0,
@@ -169,7 +199,7 @@ impl SharedFrames {
                 if done.as_bool() {
                     break;
                 }
-                if started.elapsed() > Duration::from_secs(2) {
+                if started.elapsed() > WAIT {
                     return Err(MediaError::Unsupported(
                         "the GPU did not finish copying a decoded frame".into(),
                     ));
@@ -199,7 +229,8 @@ impl SharedFrames {
             luma: view(luma, wgpu::TextureAspect::Plane0),
             chroma: view(chroma, wgpu::TextureAspect::Plane1),
             format: luma,
-            busy: &slot.busy,
+            busy: slot.busy.clone(),
+            submitted: slot.submitted.clone(),
         })
     }
 }
@@ -252,6 +283,7 @@ fn slot(
         texture: wrap(gpu, resource, layout),
         d3d11,
         busy: Arc::new(AtomicBool::new(false)),
+        submitted: Arc::default(),
     })
 }
 

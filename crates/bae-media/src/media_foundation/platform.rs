@@ -212,12 +212,20 @@ impl Platform {
     }
 
     /// Friendly name and class of each decoder registered for `subtype`,
-    /// best first.
+    /// best first. Enumerated once per codec (every new decoder reports its
+    /// setup on its first frame, during playback).
     pub fn decoder_names(&self, subtype: GUID, hardware: bool) -> Vec<(String, Option<GUID>)> {
+        type Names = Vec<((u128, bool), Vec<(String, Option<GUID>)>)>;
+        static NAMES: std::sync::Mutex<Names> = std::sync::Mutex::new(Vec::new());
+        let key = (subtype.to_u128(), hardware);
+        let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, found)) = names.iter().find(|(k, _)| *k == key) {
+            return found.clone();
+        }
         let activates = self
             .decoder_activates(subtype, hardware)
             .unwrap_or_default();
-        activates
+        let found: Vec<_> = activates
             .iter()
             .map(|activate| {
                 // SAFETY: attribute reads on live activation objects.
@@ -227,7 +235,9 @@ impl Platform {
                     (name, activate.GetGUID(&MFT_TRANSFORM_CLSID_Attribute).ok())
                 }
             })
-            .collect()
+            .collect();
+        names.push((key, found.clone()));
+        found
     }
 
     pub fn open_url<T: Interface>(

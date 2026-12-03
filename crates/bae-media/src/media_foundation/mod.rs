@@ -354,7 +354,7 @@ impl Source {
         let frame = shared.copy(gpu, &texture, index)?;
         drop(upload);
         let video = self.info.video.as_ref().unwrap();
-        let converted = gpu.convert_yuv(
+        let converted = gpu.convert_yuv_submitted(
             &YuvTextures {
                 luma: &frame.luma,
                 chroma: &frame.chroma,
@@ -367,11 +367,11 @@ impl Source {
             },
             request,
         );
-        let busy = frame.busy.clone();
-        gpu.context().queue().on_submitted_work_done(move || {
-            busy.store(false, std::sync::atomic::Ordering::Release)
-        });
-        converted.map(Some)
+        // On failure nothing was submitted: the texture stays marked busy
+        // and the next use waits (briefly) for the device.
+        let (converted, index) = converted?;
+        frame.converted(gpu, index);
+        Ok(Some(converted))
     }
 
     /// Logs (once) how the reader decodes: its transforms and whether the
