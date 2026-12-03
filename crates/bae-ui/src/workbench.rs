@@ -801,6 +801,7 @@ impl Workbench {
             focused,
         };
         self.dock.show(&mut child, &mut host);
+        host.finish_double_click(ui);
         self.apply_panel_requests(cx);
         self.module_dialogs(ui.ctx(), cx);
         self.shortcut_window(ui.ctx());
@@ -834,6 +835,7 @@ impl Workbench {
             focused: Some(panel.clone()),
         };
         host.ui(ui, &panel);
+        host.finish_double_click(ui);
         self.apply_panel_requests(cx);
         self.module_dialogs(ui.ctx(), cx);
         std::mem::take(&mut self.requests.invocations)
@@ -945,7 +947,11 @@ impl Workbench {
     /// consuming the events they trigger. Keys the focused widget uses stay with
     /// it ([`KeyFocus`]); with nothing focused every bound key is a shortcut.
     fn collect_shortcuts(&mut self, ctx: &Context, resources: &Resources) {
-        let focus = KeyFocus::of(ctx);
+        let focus = if crate::panel::text_input_pending(ctx) {
+            KeyFocus::Text
+        } else {
+            KeyFocus::of(ctx)
+        };
         let typing = focus == KeyFocus::Text;
         // An open menu or popup closes on Esc before Esc is a shortcut; so
         // does a field or widget that had the focus (egui let go of it as this
@@ -1071,6 +1077,10 @@ impl Workbench {
         }
         for id in std::mem::take(&mut self.requests.open) {
             self.open_panel(id);
+        }
+        if let Some(id) = self.requests.input_panel.take() {
+            self.open_panel(id);
+            self.dock.reveal_focused_panel();
         }
         for (id, beside) in std::mem::take(&mut self.requests.split) {
             self.dock
@@ -1474,6 +1484,18 @@ struct Host<'a, 'c> {
 }
 
 impl Host<'_, '_> {
+    fn finish_double_click(&mut self, ui: &Ui) {
+        if crate::clicks::primary_double_click(ui.ctx())
+            .is_some_and(|(_, pos)| ui.clip_rect().contains(pos))
+        {
+            // Normally only the clicked widget runs. An existing editor also
+            // needs to finish when the click was in a different dock frame.
+            for id in self.panels.keys().cloned().collect::<Vec<_>>() {
+                self.with_panel(&id, |p, cx| p.on_double_click(ui.ctx(), cx));
+            }
+        }
+    }
+
     fn ensure(&mut self, id: &PanelId) {
         if self.panels.contains_key(id) {
             return;

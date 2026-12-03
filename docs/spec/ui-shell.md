@@ -83,6 +83,8 @@ app.register("timeline", PanelKind::new("Timeline", |spawn| Box::new(Timeline::n
 
 `Workbench` 每帧把 `PlatformOutput::ime` 的锚点换成光标矩形（`workbench::ime_follows_caret`），拼音候选框出现在光标下方。自己画文字编辑的面板（例如合成查看器里的文字工具）设置 `PlatformOutput::ime` 时同样会被处理。文本框有焦点时，不带修饰键的快捷键和文本编辑键不会触发命令。验证报告见 `docs/workstreams/11-ui-shell.md`。
 
+工作台在控件处理完主键双击后调用已打开面板的 `Panel::on_double_click`，包括被其他标签页或最大化面板遮住的面板。`clicks::primary_double_click` 提供第一次按下前的键盘焦点和第二次释放的位置，供文字编辑器识别发起双击的会话。一个面板要在另一个面板里启动文字输入时，可用 `PanelContext::open_panel_for_input` 显示目标面板；若源面板最大化遮住目标，工作台会恢复停靠布局。
+
 ## 8. 模块对话框与拾色器
 
 AE 的模态对话框（合成设置、纯色设置、预合成、首选项……）由各模块自己画，外壳负责挂点和模态规则。代码在 `bae_ui::dialog` 和 `bae_ui::color_picker`，模块文档里有可运行的示例。

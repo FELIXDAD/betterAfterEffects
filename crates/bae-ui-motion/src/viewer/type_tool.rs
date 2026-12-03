@@ -4,9 +4,9 @@
 //! paragraph text box; click a text layer: edit its text. Typing goes into an
 //! egui `TextEdit` laid over the viewer, so input methods work (the candidate
 //! window follows the caret through the workbench, see 11's IME report).
-//! Cmd/Ctrl+Return, the numpad Enter, switching tools, or clicking away
+//! Cmd/Ctrl+Return, the numpad Enter, switching tools, or double-clicking away
 //! commits: one `text.create` for new text or one `text.set_text` for an edit
-//! (one undo step); Esc cancels (AE). Empty new text creates nothing. Layer > New > Text (E) starts editing through
+//! (one undo step); Esc cancels (AE). Layer > New > Text (E) starts editing through
 //! [`crate::tools::ToolState::edit_text_request`].
 
 use crate::render::vertical_text::Preview;
@@ -56,6 +56,8 @@ pub(crate) struct Editing {
     caret_at: Option<Pos2>,
     /// The viewer was clicked outside the field: take the focus back.
     refocus: bool,
+    /// The input method's marked text still occupies its replacement range.
+    composing: bool,
 }
 
 /// Type tool state of the viewer.
@@ -67,6 +69,9 @@ pub(crate) struct TypeState {
     /// paragraph box. Editing starts on release so the field keeps its focus.
     press: Option<(Pos2, Option<PrimPath>)>,
     hit_layout: Option<bae_text::TextLayout>,
+    /// A double-click inside the editor, or the gesture which just opened it.
+    keep_editing_pass: Option<u64>,
+    last_field: Option<Id>,
 }
 
 impl TypeState {
@@ -76,8 +81,19 @@ impl TypeState {
     }
 }
 
-fn text_id() -> Id {
-    Id::new("bae.viewer.type_tool")
+pub(crate) fn text_id(layer: Option<&PrimPath>) -> Id {
+    Id::new(("bae.viewer.type_tool", layer))
+}
+
+pub(crate) fn request_layer_edit(
+    ctx: &egui::Context,
+    tools: &crate::tools::SharedTools,
+    layer: &PrimPath,
+) {
+    tools.lock().edit_text_request = Some(layer.clone());
+    // The viewer may already have drawn this pass, or be behind a maximized
+    // panel. Reserve typing keys until its TextEdit is drawn on the next pass.
+    bae_ui::panel::expect_text_input(ctx);
 }
 
 fn color32(c: [f64; 4]) -> Color32 {
@@ -127,6 +143,7 @@ fn edit_layer(
         focused_once: false,
         caret_at,
         refocus: false,
+        composing: false,
     })
 }
 
@@ -171,10 +188,87 @@ fn new_text(
         focused_once: false,
         caret_at: None,
         refocus: false,
+        composing: false,
     }
 }
 
 impl Editing {
+    fn id(&self) -> Id {
+        text_id(self.layer.as_ref())
+    }
+
+    fn finish_blurred_ime(&mut self, ui: &Ui) {
+        if !self.composing
+            || !ui.memory(|m| m.had_focus_last_frame(self.id()) && !m.has_focus(self.id()))
+        {
+            return;
+        }
+        // A control drawn earlier in the dock took focus on this click.
+        // TextEdit now ignores IME events, even a final Commit that arrived
+        // with the click and belongs to our still-marked character range.
+        let Some(mut range) = self.selection.clone() else {
+            return;
+        };
+        use egui::TextBuffer as _;
+        let mut buffer = EditBuffer {
+            text: &mut self.buffer,
+            edits: &mut self.edits,
+            deleted: false,
+        };
+        ui.input_mut(|input| {
+            input.events.retain(|event| {
+                let (text, marked) = match event {
+                    egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => (text, true),
+                    egui::Event::Ime(egui::ImeEvent::Commit(text)) => (text, false),
+                    _ => return true,
+                };
+                let start = egui::text::CharIndex(range.start);
+                buffer.delete_char_range(start..egui::text::CharIndex(range.end));
+                let end = start.0 + buffer.insert_text(text, start);
+                self.composing = marked && end > start.0;
+                range = if self.composing {
+                    start.0..end
+                } else {
+                    end..end
+                };
+                self.selection = self.composing.then(|| range.clone());
+                false
+            })
+        });
+    }
+
+    fn contains(&self, view: &View, pos: Pos2, shown: &egui::text_edit::TextEditOutput) -> bool {
+        if let Some((corner, size)) = self.text_box {
+            let p = self
+                .to_comp
+                .inverse()
+                .transform_point3(view.to_comp(pos).extend(0.));
+            return (corner[0]..=corner[0] + size[0]).contains(&p.x)
+                && (corner[1]..=corner[1] + size[1]).contains(&p.y);
+        }
+        if self.orientation == LineOrientation::Vertical {
+            if let Some(preview) = &self.preview {
+                let p = self
+                    .to_comp
+                    .inverse()
+                    .transform_point3(view.to_comp(pos).extend(0.));
+                let pad = 2. / f64::from(self.scale(view).max(0.01));
+                return preview.layout.lines.iter().any(|line| {
+                    preview
+                        .layout
+                        .line_rect(line)
+                        .inflate(0., pad)
+                        .contains((p.x, p.y))
+                });
+            }
+            return self.vertical_field(view).contains(pos);
+        }
+        // The input widget has room for the *next* character up to the edge
+        // of the viewer. The displayed galley, including its empty rows, is
+        // the point text box. Leave a caret-width target for an empty string.
+        point_text_rect(shown).contains(pos)
+    }
+
     /// Points per layer pixel on screen.
     fn scale(&self, view: &View) -> f32 {
         let x = self.to_comp.transform_vector3(DVec3::X);
@@ -224,6 +318,9 @@ impl Editing {
 
     fn commit(self, cx: &mut PanelContext<'_>, session: &SharedSession) {
         let stage = cx.stage;
+        if !stage.has_prim(&self.comp) {
+            return;
+        }
         match &self.layer {
             Some(layer) => {
                 if (!self.edits.is_empty() || self.buffer != self.original) && stage.has_prim(layer)
@@ -295,6 +392,10 @@ impl Editing {
             }
         }
     }
+}
+
+fn point_text_rect(shown: &egui::text_edit::TextEditOutput) -> Rect {
+    Rect::from_min_size(shown.galley_pos, shown.galley.size()).expand(2.)
 }
 
 /// The text layer under `pos`.
@@ -419,6 +520,9 @@ pub(super) fn frame(
     painter: &Painter,
 ) {
     let tools = crate::tools::shared(cx.resources);
+    if let Some(edit) = &mut state.editing {
+        edit.finish_blurred_ime(ui);
+    }
     // Layer > New > Text and the like: edit this layer now.
     let request = tools.lock().edit_text_request.take();
     let request_started = request.is_some();
@@ -455,9 +559,8 @@ pub(super) fn frame(
         .is_some_and(|e| current != e.tool || e.comp != info.path)
     {
         let e = state.editing.take().expect("checked above");
-        if e.comp == info.path {
-            e.commit(cx, session);
-        }
+        ui.memory_mut(|m| m.surrender_focus(e.id()));
+        e.commit(cx, session);
     }
     if let Some(e) = &state.editing
         && let Some(layer) = &e.layer
@@ -466,20 +569,27 @@ pub(super) fn frame(
         state.editing = None;
     }
 
-    let field = state.editing.as_ref().map(|e| e.rect(view, area));
     let pressed = ui.input(|i| i.pointer.primary_pressed());
-    let press_pos = ui.input(|i| i.pointer.press_origin());
+    let press_pos = ui.input(|i| {
+        i.events.iter().find_map(|event| match event {
+            egui::Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed: true,
+                ..
+            } => Some(*pos),
+            _ => None,
+        })
+    });
     if tool.is_type()
         && pressed
-        && resp.hovered()
+        && (resp.hovered() || resp.clicked_by(PointerButton::Primary))
         && let Some(pos) = press_pos
     {
-        let inside = field.is_some_and(|r| r.contains(pos));
-        // While editing, a click elsewhere in the viewer keeps editing (AE 26:
-        // Esc, switching tools or Cmd/Ctrl+Enter commit).
+        // A single click on the canvas keeps the existing editor. TextEdit
+        // itself handles presses on its text, including word selection.
         match state.editing.as_mut() {
-            Some(e) if !inside => e.refocus = true,
-            Some(_) => {}
+            Some(e) => e.refocus = true,
             None => {
                 session.lock().text_selection = None;
                 state.press = Some((
@@ -508,6 +618,13 @@ pub(super) fn frame(
         if !down || resp.clicked_by(PointerButton::Primary) || resp.drag_stopped() {
             state.press = None;
             let hit_layout = state.hit_layout.take();
+            if bae_ui::clicks::primary_double_click(ui.ctx())
+                .is_some_and(|(focus, _)| focus.is_some() && focus == state.last_field)
+            {
+                // The first click closed this editor and exposed canvas under
+                // the pointer. Its second release must not start another edit.
+                return;
+            }
             let a = view.to_comp(origin);
             state.editing = match hit {
                 Some(layer) => {
@@ -550,6 +667,13 @@ pub(super) fn frame(
     let Some(e) = state.editing.as_mut() else {
         return;
     };
+    let opening = !e.focused_once;
+    let id = e.id();
+    if opening {
+        state.last_field = Some(id);
+        egui::text_edit::TextEditState::default().store(ui.ctx(), id);
+        ui.memory_mut(|m| m.request_focus(id));
+    }
     let rect = e.rect(view, area);
     if let Some((pos, b)) = e.text_box {
         let corners = [
@@ -567,7 +691,7 @@ pub(super) fn frame(
     // at the insertion point takes the formatting there (AE 25+).
     let paste = session.lock().text_paste.take();
     if let Some(text) = paste
-        && ui.memory(|m| m.has_focus(text_id()))
+        && ui.memory(|m| m.has_focus(id))
     {
         ui.input_mut(|i| i.events.push(egui::Event::Paste(text)));
     }
@@ -582,8 +706,8 @@ pub(super) fn frame(
     });
     // Character panel menu ▸ Use Smart Quotes (on by default, as in AE):
     // typed straight quotes become curly ones.
-    if !session.lock().straight_quotes && ui.memory(|m| m.has_focus(text_id())) {
-        let caret = egui::text_edit::TextEditState::load(ui.ctx(), text_id())
+    if !session.lock().straight_quotes && ui.memory(|m| m.has_focus(id)) {
+        let caret = egui::text_edit::TextEditState::load(ui.ctx(), id)
             .and_then(|s| s.cursor.char_range())
             .map_or_else(
                 || e.buffer.chars().count(),
@@ -660,7 +784,7 @@ pub(super) fn frame(
         deleted: false,
     };
     let edit = egui::TextEdit::multiline(&mut buffer)
-        .id(text_id())
+        .id(id)
         .frame(egui::Frame::NONE)
         .horizontal_align(e.align)
         .layouter(&mut layouter)
@@ -682,10 +806,41 @@ pub(super) fn frame(
             edit.show(ui)
         })
         .inner;
-    let out = shown.response.response.clone();
-    if !e.focused_once {
+    let mut out = shown.response.response.clone();
+    if let Some(composing) = ui.input(|i| {
+        i.events.iter().rev().find_map(|event| match event {
+            egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => Some(!text.is_empty()),
+            egui::Event::Ime(egui::ImeEvent::Commit(_)) => Some(false),
+            _ => None,
+        })
+    }) {
+        e.composing = composing;
+    }
+    if e.composing && !vertical && e.text_box.is_none() {
+        // While composing, the unused width must not take an outside click
+        // and move the marked range before the final IME commit. Ordinary
+        // single clicks retain TextEdit's native caret placement.
+        out.interact_rect = out.interact_rect.intersect(point_text_rect(&shown));
+        out = out.interact(egui::Sense::hover());
+    }
+    if opening {
+        state.keep_editing_pass = Some(ui.ctx().cumulative_pass_nr());
         out.request_focus();
         e.focused_once = true;
+    } else if let Some((_, pos)) = bae_ui::clicks::primary_double_click(ui.ctx())
+        && (out.contains_pointer() || resp.contains_pointer())
+        && area.intersect(ui.clip_rect()).contains(pos)
+    {
+        if e.contains(view, pos, &shown) {
+            state.keep_editing_pass = Some(ui.ctx().cumulative_pass_nr());
+        } else if let Some(layer) = &e.layer {
+            let mut s = session.lock();
+            if s.selected_layers.as_slice() == std::slice::from_ref(layer) {
+                s.selected_layers = super::select_tool::hit_layer(cx.stage, comp, view, pos)
+                    .into_iter()
+                    .collect();
+            }
+        }
     }
     // AE puts the insertion point where the text was clicked (otherwise at
     // the end).
@@ -729,7 +884,11 @@ pub(super) fn frame(
         None
     };
     let initial = pointer_cursors.or(initial);
-    let cursor = initial.or(shown.cursor_range);
+    // TextEdit applies pointer selection after it has processed the keyboard.
+    // Its stored cursor already contains the word selected on this release.
+    let cursor = initial
+        .or_else(|| shown.state.cursor.char_range())
+        .or(shown.cursor_range);
     if initial.is_some() || (cursor.is_none() && out.has_focus()) {
         let mut state = shown.state;
         state.cursor.set_char_range(cursor.or_else(|| {
@@ -737,7 +896,7 @@ pub(super) fn frame(
                 e.buffer.chars().count(),
             )))
         }));
-        state.store(ui.ctx(), text_id());
+        state.store(ui.ctx(), id);
     }
     if (out.has_focus() || initial.is_some())
         && let Some(cursor) = cursor
@@ -758,16 +917,17 @@ pub(super) fn frame(
         }
         e.paint_vertical(ui, painter, view, cursor);
     }
-    if e.refocus && !escape && !commit_key && !out.has_focus() {
-        // Clicked elsewhere in the viewer: keep typing.
-        out.request_focus();
-        if !ui.input(|i| i.pointer.any_down()) {
-            e.refocus = false;
+    if e.refocus && !escape && !commit_key {
+        if !out.has_focus() {
+            out.request_focus();
         }
-    } else if escape {
+        e.refocus = ui.input(|i| i.pointer.primary_down());
+    }
+    if escape {
         session.lock().text_selection = None;
         // Esc cancels (AE): new text is not created, edits are dropped (#573).
         state.editing = None;
+        ui.memory_mut(|m| m.surrender_focus(id));
     } else if commit_key || (out.lost_focus() && !out.has_focus()) {
         let mut e = state.editing.take().expect("editing");
         if commit_key && e.buffer.ends_with('\n') {
@@ -784,6 +944,7 @@ pub(super) fn frame(
             e.selection = None;
         }
         e.commit(cx, session);
+        ui.memory_mut(|m| m.surrender_focus(id));
     }
 }
 
@@ -877,6 +1038,40 @@ pub(crate) const TEXT_ACTIONS: &[&str] = &[
 ];
 
 impl TypeState {
+    pub(super) fn finish(&mut self, cx: &mut PanelContext<'_>) {
+        if let Some(mut edit) = self.editing.take() {
+            let session = crate::common::session(cx.resources);
+            session.lock().text_selection = None;
+            edit.selection = None;
+            edit.commit(cx, &session);
+        }
+    }
+
+    pub(super) fn finish_double_click(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        if self.keep_editing_pass == Some(ctx.cumulative_pass_nr()) {
+            return;
+        }
+        if let Some(edit) = &self.editing {
+            // Surrender only our widget: the clicked control may already have focus.
+            ctx.memory_mut(|m| m.surrender_focus(edit.id()));
+            self.finish(cx);
+            ctx.request_repaint();
+        } else if let Some((Some(focus), _)) = bae_ui::clicks::primary_double_click(ctx)
+            && self.last_field == Some(focus)
+            && !ctx.memory(|m| m.has_focus(focus))
+        {
+            // A Character panel single click keeps the character range for its
+            // controls. Click two ends the selection belonging to that gesture.
+            let session = crate::common::session(cx.resources);
+            let mut s = session.lock();
+            if s.text_selection.as_ref().is_some_and(|(layer, _, _)| {
+                text_id(Some(layer)) == focus || text_id(None) == focus
+            }) {
+                s.text_selection = None;
+            }
+        }
+    }
+
     /// Whether text is being typed or edited (the viewer's shortcut scope is
     /// then AE's text editing one).
     pub(crate) fn is_editing(&self) -> bool {

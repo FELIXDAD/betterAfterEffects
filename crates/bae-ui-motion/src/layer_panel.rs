@@ -111,6 +111,38 @@ fn last_stroke(
     (made.as_deref() == tool.as_str()).then_some(last)
 }
 
+/// The layer name and its duration bar have the same double-click action.
+pub(crate) fn timeline_double_click(
+    resp: &egui::Response,
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    layer: &PrimPath,
+    eval: &mut EvalCache,
+) {
+    if !bae_ui::clicks::double_clicked(resp) {
+        return;
+    }
+    let alt = resp.ctx.input(|i| i.modifiers.alt);
+    let tools = crate::tools::shared(cx.resources);
+    let tool = tools.current();
+    if !alt
+        && !tool.is_layer_paint()
+        && !query::is_locked(cx.stage, layer)
+        && query::layer_kind(cx.stage, layer).as_deref() == Some("text")
+    {
+        // The first click may already have committed this same field on blur.
+        let field = crate::viewer::text_id(Some(layer));
+        if !bae_ui::clicks::primary_double_click(&resp.ctx)
+            .is_some_and(|(focus, _)| focus == Some(field))
+        {
+            crate::viewer::request_layer_edit(&resp.ctx, &tools, layer);
+            cx.open_panel_for_input("composition");
+        }
+        return;
+    }
+    open_clicked(cx, session, layer, alt, tool, eval);
+}
+
 /// Resolve a timeline or Composition viewer double-click with AE's Composition preferences.
 pub(crate) fn open_clicked(
     cx: &mut PanelContext<'_>,
