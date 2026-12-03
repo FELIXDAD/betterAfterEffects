@@ -204,18 +204,24 @@ impl ProjectOpen {
         if self.ready.is_some() {
             return false;
         }
-        let id = egui::Id::new("bae.open-project");
         let p = self.progress.lock().unwrap().clone();
+        p.show_dialog(ctx, &self.path)
+    }
+}
+
+impl Progress {
+    fn show_dialog(&self, ctx: &egui::Context, path: &Path) -> bool {
+        let id = egui::Id::new("bae.open-project");
         let cancel = bae_ui::dialog::window(ctx, id, tr("Open Project"), |ui| {
             ui.set_width(360.);
-            let file = self.path.file_name().unwrap_or_default().to_string_lossy();
+            let file = path.file_name().unwrap_or_default().to_string_lossy();
             ui.label(bae_ui::theme::readable_name(&file).as_ref());
-            ui.label(tr(p.stage));
-            if !p.detail.is_empty() {
-                let label = bae_ui::theme::readable_name(&p.detail);
-                ui.label(egui::RichText::new(label.as_ref()).color(bae_ui::theme::color::TEXT_DIM));
-            }
-            if let Some((done, total)) = p.count.filter(|(_, total)| *total > 0) {
+            ui.add(egui::Label::new(tr(self.stage)).truncate());
+            // Keep one detail row even between stages so Cancel keeps its position and widget ID.
+            let detail = bae_ui::theme::readable_name(&self.detail);
+            let text = egui::RichText::new(detail.as_ref()).color(bae_ui::theme::color::TEXT_DIM);
+            ui.add(egui::Label::new(text).truncate());
+            if let Some((done, total)) = self.count.filter(|(_, total)| *total > 0) {
                 ui.add(
                     egui::ProgressBar::new(done as f32 / total as f32)
                         .text(format!("{done} / {total}")),
@@ -477,27 +483,40 @@ mod tests {
     fn progress_dialog_cancels_by_button_and_escape() {
         use egui_kittest::{Harness, kittest::Queryable as _};
 
-        let dir = tempfile::tempdir().unwrap();
-        let path = fixture(dir.path(), "Shot.baez");
-        let app = bae_app::AppBuilder::new().build();
-        // The worker never publishes until the shell polls, so the test can
-        // exercise the pending dialog independently of disk and CPU speed.
-        for keyboard in [false, true] {
-            let job = ProjectOpen::start(path.clone(), ReadKind::Project, &app, 0, || {});
-            let mut harness = Harness::builder()
-                .build_ui_state(|ui, cancelled| *cancelled |= job.show(ui.ctx()), false);
-            for _ in 0..3 {
-                harness.step();
-            }
-            if keyboard {
-                harness.key_press(egui::Key::Escape);
-            } else {
-                harness.get_by_label(tr("Cancel")).click();
-            }
-            harness.step();
-            harness.step();
-            assert!(*harness.state());
-        }
+        let progress = Progress {
+            stage: "Opening project",
+            detail: String::new(),
+            count: None,
+        };
+        let mut harness = Harness::builder().build_ui_state(
+            |ui, (progress, cancelled)| {
+                *cancelled |= progress.show_dialog(ui.ctx(), Path::new("Shot.baez"));
+            },
+            (progress, false),
+        );
+        bae_ui::theme::install_fonts(&harness.ctx);
+        harness.run_steps(3);
+        let button = harness.get_by_label(tr("Cancel")).rect();
+        harness.hover_at(button.center());
+        harness.drag_at(button.center());
+        harness.step();
+        // The worker publishes a new stage between pointer down and pointer up.
+        harness.state_mut().0 = Progress {
+            stage: "Reading bytes",
+            detail: "Long footage folder name/".repeat(12),
+            count: Some((1, 10)),
+        };
+        harness.run_steps(2);
+        let updated_button = harness.get_by_label(tr("Cancel")).rect();
+        harness.drop_at(button.center());
+        harness.step();
+        assert!(harness.state().1, "releasing Cancel must cancel the load");
+        assert_eq!(updated_button, button);
+
+        harness.state_mut().1 = false;
+        harness.key_press(egui::Key::Escape);
+        harness.step();
+        assert!(harness.state().1, "Escape must cancel the load");
     }
 
     #[test]
