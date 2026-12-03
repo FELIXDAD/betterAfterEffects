@@ -461,6 +461,9 @@ pub enum Pending {
 
 #[derive(Debug, Default)]
 pub struct Session {
+    /// Directory of the AEP opened as this untitled project.
+    pub footage_project_dir: Option<std::path::PathBuf>,
+    pub(crate) locating: Option<crate::import::locate::Pending>,
     pub(crate) loading_lut: Option<crate::effects::lut::Load>,
     /// Automatically key animatable UI value edits.
     pub auto_key: bool,

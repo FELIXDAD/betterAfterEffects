@@ -1158,7 +1158,14 @@ impl Panel for ProjectPanel {
         }
         // AE asks first when the items are in use.
         crate::dialogs::delete_items::delete(cx, delete, true);
-        if let Some(asset) = open_footage {
+        if let Some(asset) = &open_footage
+            && matches!(
+                unavailable.get(asset),
+                Some(crate::footage_status::Unavailable::Missing)
+            )
+        {
+            crate::import::choose_replacement(cx, asset.clone());
+        } else if let Some(asset) = open_footage {
             session.lock().footage_view = Some(asset);
             cx.invoke_with(
                 bae_ui::action::ids::OPEN_PANEL,

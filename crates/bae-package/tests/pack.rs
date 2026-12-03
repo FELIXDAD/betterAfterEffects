@@ -623,6 +623,181 @@ fn relink_finds_the_other_moved_assets() {
 }
 
 #[test]
+fn nearby_project_and_share_paths_require_one_unambiguous_source() {
+    for share in [r"Z:\来源", r"\\localhost\bae-missing-fixture\来源"] {
+        let (mut fx, _) = Fixture::new();
+        let found_dir = fx.root.join("定位");
+        let project_dir = fx.root.join("work");
+        let location = fx.project.location().unwrap().to_owned();
+        fx.create("/moved", "Folder");
+        for (id, name) in [
+            ("anchor", "key.png"),
+            ("sibling", "next.png"),
+            ("child", "子/sub.png"),
+            ("project", "附件/note.png"),
+            ("first", "甲/dup.png"),
+            ("second", "乙/dup.png"),
+            ("ambiguous", "选项/two.png"),
+            ("isolated", "序列/x1001.png"),
+            ("wrong", "changed.png"),
+            ("online", "live.png"),
+            ("searched", "found.png"),
+        ] {
+            let item = format!("/moved/{id}");
+            fx.asset(
+                &item,
+                if id == "isolated" {
+                    "sequence"
+                } else {
+                    "footage"
+                },
+                None,
+            );
+            let original = if id == "online" {
+                write(&fx.root.join("live.png"), b"old");
+                bae_model::asset::to_slash(&fx.root.join("live.png"))
+            } else {
+                format!(r"{share}\{}", name.replace('/', r"\"))
+            };
+            fx.set(
+                &item,
+                "file:original",
+                json!({"type":"string", "value":original}),
+            );
+        }
+        fx.set(
+            "/moved/wrong",
+            "file:size",
+            json!({"type":"int","value":99}),
+        );
+        fx.set(
+            "/moved/searched",
+            "file:size",
+            json!({"type":"int","value":3}),
+        );
+        for name in [
+            "key.png",
+            "next.png",
+            "子/sub.png",
+            "dup.png",
+            "序列/x1001.png",
+            "changed.png",
+            "live.png",
+            "found.png",
+        ] {
+            write(&found_dir.join(name), b"new");
+        }
+        for dir in [&found_dir, &project_dir] {
+            write(&dir.join("选项/two.png"), b"two");
+        }
+        write(&project_dir.join("附件/note.png"), b"near");
+        write(&location.join("inside/found.png"), b"old");
+        let locator = AssetLocator::for_project(&fx.project).unwrap();
+        let plan = bae_package::plan_relink(
+            &fx.project.stage,
+            &locator,
+            &p("/moved/anchor"),
+            &found_dir.join("key.png"),
+            true,
+        )
+        .unwrap();
+        let ids = |paths: Vec<&PrimPath>| {
+            paths
+                .iter()
+                .filter(|p| p.as_str().starts_with("/moved/"))
+                .map(|p| p.name().to_owned())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        let expected = |v: &[&str]| {
+            v.iter()
+                .map(|s| s.to_string())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(
+            ids(plan.relinks.iter().map(|r| &r.path).collect()),
+            expected(&["anchor", "sibling", "child", "project", "ambiguous"])
+        );
+        // two.png was found at its exact mapped address; only fallback matches require uniqueness.
+        assert_eq!(
+            ids(plan.still_missing.iter().collect()),
+            expected(&["first", "second", "isolated", "wrong"])
+        );
+
+        // A copied project may have two fallback candidates, neither at the mapped address.
+        fx.set(
+            "/moved/ambiguous",
+            "file:original",
+            json!({"type":"string","value": format!(r"{share}\别处\选项\two.png")}),
+        );
+        let plan = bae_package::plan_relink(
+            &fx.project.stage,
+            &locator,
+            &p("/moved/anchor"),
+            &found_dir.join("key.png"),
+            true,
+        )
+        .unwrap();
+        assert!(plan.still_missing.contains(&p("/moved/ambiguous")));
+        assert!(matches!(
+            bae_package::plan_relink(
+                &fx.project.stage,
+                &locator,
+                &p("/moved/isolated"),
+                &found_dir.join("序列/x1001.png"),
+                true
+            ),
+            Err(PackageError::Unsupported(_))
+        ));
+        let checks = std::cell::Cell::new(0);
+        assert!(matches!(
+            bae_package::resolve::plan_relink_nearby(
+                &fx.project.stage,
+                &locator,
+                &p("/moved/anchor"),
+                &found_dir.join("key.png"),
+                true,
+                None,
+                || {
+                    checks.set(checks.get() + 1);
+                    checks.get() > 4
+                }
+            ),
+            Err(PackageError::Cancelled)
+        ));
+        let revision = fx.project.stage.revision();
+        fx.create("/concurrent", "Folder");
+        assert!(
+            fx.registry
+                .execute(
+                    &mut fx.project.stage,
+                    &who(),
+                    "asset.set_files",
+                    json!({"assets":plan.relinks,"revision":revision})
+                )
+                .is_err()
+        );
+        let anchor =
+            AssetFile::from_prim(&fx.project.stage.prim(&p("/moved/anchor")).unwrap()).unwrap();
+        assert!(anchor.original.starts_with(share));
+        fx.set(
+            "/moved/anchor",
+            "file:size",
+            json!({"type":"int","value":150}),
+        );
+        let replacement = bae_package::plan_relink(
+            &fx.project.stage,
+            &locator,
+            &p("/moved/anchor"),
+            &found_dir.join("key.png"),
+            true,
+        )
+        .unwrap();
+        assert_eq!(replacement.relinks.len(), 1);
+        assert!(replacement.mapping.is_none());
+    }
+}
+
+#[test]
 fn set_files_writes_where_the_winning_opinion_is() {
     let (mut fx, _) = Fixture::new();
     // A stronger sublayer overrides the relative path; the edit target is root.
