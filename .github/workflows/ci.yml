@@ -47,9 +47,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS arm64
-            os: macos-latest  # arm64; macos-14 images are retired
-            target: aarch64-apple-darwin
           - name: Windows x64
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -91,11 +88,23 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Clippy
-        if: ${{ !inputs.packages_only }}
+        if: false
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      - name: Freeze experiment (branch only)
+        if: runner.os == 'Windows'
+        run: |
+          echo "=== 16 bpc, D3D12 debug layer"
+          BAE_GPU_VALIDATION=1 cargo test -p bae --bin bae --locked -- acceptance::vision::freeze --nocapture || true
+          echo "=== 8 bpc, no debug layer"
+          BAE_GPU_VALIDATION=0 BAE_TEST_FREEZE_DEPTH=8 cargo test -p bae --bin bae --locked -- acceptance::vision::freeze --nocapture || true
+          echo "=== 16 bpc, no debug layer"
+          BAE_GPU_VALIDATION=0 cargo test -p bae --bin bae --locked -- acceptance::vision::freeze --nocapture || true
+          echo "=== bae-effects flow on WARP"
+          BAE_GPU_VALIDATION=1 cargo test -p bae-effects --locked -- flow timewarp pixel_motion roto --nocapture 2>&1 | tail -80 || true
+
       - name: Test
-        if: ${{ !inputs.packages_only }}
+        if: false
         # GPU tests skip themselves when no adapter is available (Windows runners have WARP).
         # Windows runners have the D3D12 debug layer installed; debug builds would turn it
         # on (GpuContextDescriptor::validation), so this pass runs without it, like user
@@ -108,15 +117,15 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Test with the D3D12 debug layer
+        if: false
         # Same test binaries (no rebuild) with D3D12 validation on, so debug-layer errors
         # still fail CI. GPU tests share one context per test process (bae_gpu::testing).
-        if: (!inputs.packages_only && runner.os == 'Windows')
         env:
           BAE_GPU_VALIDATION: "1"
         run: cargo test --workspace --locked
 
       - name: Test the UI crates one by one
-        if: ${{ !inputs.packages_only }}
+        if: false
         # `--workspace` unifies features across all crates, so a test that only passes
         # with a feature some other crate enables (e.g. egui's bundled fonts, through a
         # dev-dependency) still passes there and fails when the crate is tested alone.
@@ -127,13 +136,13 @@ jobs:
           done
 
       - name: One wgpu in the dependency graph
-        if: ${{ !inputs.packages_only }}
+        if: false
         # Errors ("specification `wgpu` is ambiguous") when two wgpu versions are resolved:
         # renderer, UI and plugins must share one wgpu::Device (docs/spec/dependencies.md).
         run: cargo tree --locked -p bae-dep-probe -i wgpu --edges normal
 
       - name: One font stack in the app
-        if: ${{ !inputs.packages_only }}
+        if: false
         # egui (vendored epaint, vendor/epaint/BAE-PATCH.md), vello and parley must share one
         # skrifa / read-fonts / harfrust; a second set adds ~0.9 MiB to bae.
         run: |
@@ -145,16 +154,18 @@ jobs:
           fi
 
       - name: Match release tag to the application version
-        if: github.ref_type == 'tag'
+        if: false
         run: |
           version="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "bae").version')"
           test "$GITHUB_REF_NAME" = "v$version"
 
       - name: Release size budget
+        if: false
         # Release build of bae + check against tools/size-budget/budget.toml; fails when over.
         run: cargo xtask size --json size-report.json
 
       - name: Collect the symbols (not shipped)
+        if: false
         # The release binary is stripped; bae.dSYM / bae.pdb of this exact build let
         # tools/crash/symbolize.py name a crash report's frames (the report's `build:`
         # line is this commit). Kept before the later steps can fail.
@@ -171,6 +182,7 @@ jobs:
           du -sh target/symbols/*
 
       - name: Upload the symbols
+        if: false
         uses: actions/upload-artifact@v4
         with:
           name: bae-symbols-${{ matrix.target }}
@@ -179,7 +191,7 @@ jobs:
           retention-days: 90
 
       - name: Headless smoke run
-        if: ${{ !inputs.packages_only }}
+        if: false
         # Allowed to fail: hosted runners have no reliable GPU (paravirtualized Metal, WARP).
         # The binary path comes from the size report, so it follows the real target dir.
         continue-on-error: true
@@ -190,7 +202,7 @@ jobs:
           "$bin" --headless --smoke-test 30
 
       - name: Crash report and recovery copy (release, panic = abort)
-        if: ${{ !inputs.packages_only }}
+        if: false
         # BAE_DEBUG_PANIC makes the release binary panic once a project is open
         # (headless, no GPU). The panic hook must write the crash report (message,
         # frames, backtrace) and a recovery copy of the project before the process
@@ -236,6 +248,7 @@ jobs:
           opens "$again"
 
       - name: Package
+        if: false
         id: package
         run: |
           cargo xtask dist --no-build
@@ -249,7 +262,7 @@ jobs:
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
 
       - name: Windows executable version
-        if: runner.os == 'Windows'
+        if: false
         shell: pwsh
         run: |
           $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
@@ -269,8 +282,8 @@ jobs:
           }
 
       - name: macOS bundle version and signature
+        if: false
         # Verify the copy a user installs from the disk image (#105).
-        if: runner.os == 'macOS'
         env:
           DMG: ${{ steps.package.outputs.archive }}
         run: |
@@ -297,7 +310,7 @@ jobs:
           fi
 
       - name: Upload package and size report
-        if: ${{ !cancelled() && (github.ref_type != 'tag' || success()) }}
+        if: false
         uses: actions/upload-artifact@v4
         with:
           name: bae-${{ matrix.target }}

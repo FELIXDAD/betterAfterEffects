@@ -69,7 +69,14 @@ fn roto_brush_layer_strokes_and_undo() {
 
 #[test]
 fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
+    // EXPERIMENT (branch only): wgpu-hal / D3D12 debug-layer messages to stderr.
+    let _log = bae_platform::logging::init(&bae_platform::logging::LogOptions {
+        filter: Some("warn".into()),
+        ..Default::default()
+    });
+    let depth = std::env::var("BAE_TEST_FREEZE_DEPTH").unwrap_or_else(|_| "16".into());
     let Some(gpu) = gpu() else { return };
+    eprintln!("freeze experiment: depth {depth} on {}", gpu.summary());
     let mut app = crate::app_builder().build();
     let directory = tempfile::tempdir().unwrap();
     let project = bae_ui::files::ProjectFile::default();
@@ -103,7 +110,7 @@ fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
     settle(&mut h);
     h.state_mut().dispatch(Invocation::with_params(
         "project.set_settings",
-        serde_json::json!({"bit_depth": "16"}),
+        serde_json::json!({"bit_depth": depth}),
     ));
     settle(&mut h);
     h.get_by_label("Freeze").click();
@@ -137,7 +144,8 @@ fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
     assert_eq!(pngs.len(), 3);
     // At the project's depth (set to 16 bpc above): 16-bit PNGs.
     for png in &pngs {
-        assert_eq!(std::fs::read(png).unwrap()[24], 16, "{}", png.display());
+        let bits = if depth == "16" { 16 } else { 8 };
+        assert_eq!(std::fs::read(png).unwrap()[24], bits, "{}", png.display());
     }
 
     let matte = h
