@@ -7,6 +7,10 @@ use egui_kittest::kittest::Queryable as _;
 fn preview_shortcuts_use_their_profiles_and_restore_the_workspace() {
     let mut h = gui();
     new_comp(&mut h);
+    h.state_mut().dispatch(Invocation::with_params(
+        "motion.view.view_layout",
+        serde_json::json!({ "views": 4 }),
+    ));
     to_front(&mut h, "preview");
     h.state_mut().dispatch(Invocation::new(ids::MAXIMIZE_FRAME));
     settle(&mut h);
@@ -15,6 +19,11 @@ fn preview_shortcuts_use_their_profiles_and_restore_the_workspace() {
     key(&mut h, Modifiers::NONE, Key::Space);
     let session = h.state().session();
     assert!(session.lock().fullscreen_preview());
+    let picture = h
+        .get_by_role_and_label(egui::accesskit::Role::Image, "Composition")
+        .rect();
+    assert!((picture.width() - SIZE[0]).abs() <= 1.0, "{picture:?}");
+    assert!((picture.height() - SIZE[1]).abs() <= 1.0, "{picture:?}");
     assert!(find_text(&h, "Full Screen").is_none());
     key(&mut h, Modifiers::NONE, Key::Escape);
     assert!(!session.lock().is_playing());

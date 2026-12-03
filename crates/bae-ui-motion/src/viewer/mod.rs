@@ -1040,7 +1040,11 @@ impl Panel for CompositionViewer {
                 })
         };
         let pane_rects = layout::rects(area, panes.len());
-        let area = pane_rects[active.min(pane_rects.len() - 1)];
+        let area = if fullscreen {
+            area
+        } else {
+            pane_rects[active.min(pane_rects.len() - 1)]
+        };
         // View ▸ Show Rulers: along the top and left of the viewer.
         let (rulers, area) = guides::layout(area, opts.rulers && !fullscreen);
         let resp = ui
@@ -1836,6 +1840,9 @@ impl Panel for CompositionViewer {
             if self.gpu.is_none() && playback.is_some() {
                 session.lock().drew_preview(time);
             }
+        }
+        if fullscreen {
+            return;
         }
         crate::tracker::stabilizer::points(cx, ui, &clip, &comp, &view);
         crate::tracker::stabilizer::banner(cx, &info.path, &painter, comp_rect.intersect(area));

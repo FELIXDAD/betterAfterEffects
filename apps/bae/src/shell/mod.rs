@@ -1090,6 +1090,8 @@ impl Shell {
             Ok(mut menu) => {
                 menu.set_undo_state(self.document.undo_state());
                 menu.attach(&view.window);
+                #[cfg(windows)]
+                menu.sync_preview_visibility(&view.window, self.app.resources());
                 #[cfg(target_os = "macos")]
                 mac_panels::system_shortcuts(
                     self.prefs
@@ -1607,6 +1609,8 @@ impl Shell {
             .with_open_panels(&open);
             menu.sync(workspace.keymap(), &cx, view.egui_ctx.text_edit_focused());
             menu.sync_workspace_titles(workspace);
+            #[cfg(windows)]
+            menu.sync_preview_visibility(&view.window, resources);
         }
         view.egui_state.handle_platform_output_with_event_loop(
             &view.window,
