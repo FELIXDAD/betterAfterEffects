@@ -38,7 +38,7 @@ fn playhead_has_priority_after_preview_stops() {
                 range,
                 looping,
                 0,
-                1,
+                [1; 2],
                 true,
                 &h.ctx,
             ) {
@@ -105,7 +105,7 @@ fn view_changes_and_edits_keep_the_restored_project() {
     let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
     let rate = FrameRate::FPS_30;
     let range = TimeRange::new(Time::ZERO, rate.frame_to_time(30));
-    let get = |worker: &mut PlaybackPreview, h: &super::Harness, resolution: u32| {
+    let get = |worker: &mut PlaybackPreview, h: &super::Harness, resolution: [u32; 2]| {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             for e in registry.snapshot() {
@@ -127,17 +127,22 @@ fn view_changes_and_edits_keep_the_restored_project() {
                 &h.ctx,
             );
             // The 640 × 360 comp at this resolution.
-            let width = shown.and_then(|(image, _, _)| {
+            let size = shown.and_then(|(image, _, _)| {
                 let entry = registry
                     .snapshot()
                     .into_iter()
                     .find(|e| e.id == image.viewport);
-                entry.and_then(|e| e.texture).map(|t| t.size[0])
+                entry.and_then(|e| e.texture).map(|t| t.size)
             });
-            if width == Some(640 / resolution) {
+            if size
+                == Some([
+                    640u32.div_ceil(resolution[0]),
+                    360u32.div_ceil(resolution[1]),
+                ])
+            {
                 return;
             }
-            assert!(Instant::now() < deadline, "no frame at 1/{resolution}");
+            assert!(Instant::now() < deadline, "no frame at {resolution:?}");
             std::thread::sleep(Duration::from_millis(1));
         }
     };
@@ -149,17 +154,29 @@ fn view_changes_and_edits_keep_the_restored_project() {
             (image.height / 2 * image.bytes_per_row) as usize + (image.width / 2) as usize * bpp;
         image.data[at..at + bpp].to_vec()
     };
-    get(&mut worker, &h, 1);
+    get(&mut worker, &h, [1; 2]);
     assert_eq!(worker.projects_restored(), 1);
-    get(&mut worker, &h, 2);
-    get(&mut worker, &h, 4);
+    for steps in [
+        [2, 2],
+        [2, 3],
+        [3, 2],
+        [3, 3],
+        [4, 4],
+        [5, 5],
+        [1, 99],
+        [99, 1],
+        [1, 1],
+        [2, 3],
+    ] {
+        get(&mut worker, &h, steps);
+    }
     assert_eq!(worker.projects_restored(), 1);
     let before = center(&worker);
     h.run(
         "attr.set",
         serde_json::json!({"path": solid, "attr": "transform:opacity", "value": bae_model::Value::Float(0.0)}),
     );
-    get(&mut worker, &h, 4);
+    get(&mut worker, &h, [2, 3]);
     assert_ne!(center(&worker), before, "the edit is shown");
     assert_eq!(worker.projects_restored(), 1);
 }
@@ -191,7 +208,7 @@ fn live_preview_prepares_ahead_of_the_first_drag() {
             comp: Box::new(comp),
             camera: None,
             overrides: Vec::new(),
-            resolution: 1,
+            resolution: [1; 2],
             display: bae_render::Display::default(),
             roi: None,
             measure: false,
@@ -249,7 +266,7 @@ fn cache_before_playback_renders_the_skipped_range_from_current_time() {
             range,
             false,
             1,
-            4,
+            [4; 2],
             false,
             &h.ctx,
         );
@@ -332,7 +349,7 @@ fn playback_worker_4k() {
                         range,
                         false,
                         0,
-                        1,
+                        [1; 2],
                         true,
                         &h.ctx,
                     )
@@ -367,7 +384,7 @@ fn playback_worker_4k() {
                     cached,
                     true,
                     0,
-                    1,
+                    [1; 2],
                     true,
                     &h.ctx,
                 )
@@ -573,7 +590,7 @@ fn measure_cadence(
             info.work_area,
             true,
             0,
-            1,
+            [1; 2],
             true,
             &h.ctx,
         );

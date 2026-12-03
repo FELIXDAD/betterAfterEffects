@@ -131,7 +131,7 @@ fn playback_4k() {
             });
             let encode = Instant::now();
             preview
-                .frame(&h.resources, &h.stage, &comp, 1, None, false)
+                .frame(&h.resources, &h.stage, &comp, [1; 2], None, false)
                 .expect("published preview");
             if timed {
                 cpu_ms += (evaluation + encode.elapsed()).as_secs_f64() * 1000.0;

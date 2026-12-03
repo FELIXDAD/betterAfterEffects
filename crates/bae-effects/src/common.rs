@@ -44,7 +44,8 @@ pub(crate) fn premultiplied(
     })?;
     let out = target.allocate(input.rect, input.pixel_scale)?;
     let mut w = UniformWriter::with_size(32);
-    let r = input.rect;
+    let [width, height] = input.texel_size();
+    let r = IRect::from_size(width, height);
     w.i32s(0, &[r.x0, r.y0, r.x1, r.y1]).u32(16, mode);
     let offset = gpu::push_uniform(&rt, &w);
     let group = rt.bind_group(

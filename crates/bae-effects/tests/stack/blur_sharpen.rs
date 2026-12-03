@@ -101,3 +101,176 @@ fn gaussian_blur_keeps_layer_bounds_at_reduced_preview_resolutions() {
         assert!(off <= 2 * s, "{res:?}: {got:?}, full {full:?}");
     }
 }
+
+#[test]
+fn box_blur_of_a_mask_stays_on_the_layer_across_preview_steps() {
+    use bae_render::Resolution::{Custom, Full, Half, Quarter, Third};
+    let mut fx = Fx::new();
+    let out = fx.run(
+        "comp.create",
+        json!({"width": 641, "height": 359, "fps": 24}),
+    );
+    let comp = p(out["path"].as_str().unwrap());
+    let layer = fx.solid(&comp, [1.; 3], [169, 111]);
+    fx.run("attr.set", json!({"path":layer,"attr":"transform:position","value":{"type":"vec3","value":[451.75,241.25,0.]}}));
+    fx.run(
+        "mask.create",
+        json!({"layer":layer,"kind":"rect","position":[84.,54.],"size":[96.,64.]}),
+    );
+    let blur = fx.apply(&layer, "ADBE Box Blur2");
+    fx.param(&blur, 1, json!({"type":"float","value":24.}));
+    fx.param(&blur, 4, json!({"type":"bool","value":false}));
+    let Some(renderer) = fx.renderer.as_mut() else {
+        return;
+    };
+    let rc = fx.eval.evaluate(&fx.stage, &comp, Time::ZERO).unwrap();
+    for resolution in [Full, Half, Third, Quarter, Custom(5), Full, Third] {
+        let frame = renderer
+            .render_frame(
+                &rc,
+                &RenderRequest {
+                    resolution,
+                    ..RenderRequest::full()
+                },
+            )
+            .unwrap();
+        let image = renderer
+            .read_rgba8(&frame, OutputAlpha::Premultiplied)
+            .unwrap();
+        let step = f64::from(resolution.factor());
+        let (mut mass, mut mx, mut my) = (0., 0., 0.);
+        let mut edge = [f64::MAX, f64::MIN];
+        for y in 0..image.height {
+            for x in 0..image.width {
+                let c = image.pixel(x, y);
+                assert!(c[0].abs_diff(c[3]) <= 1, "white stays premultiplied");
+                let a = f64::from(c[3]) / 255.;
+                let px = (f64::from(x) + 0.5) * step;
+                mass += a * step * step;
+                mx += px * a * step * step;
+                my += (f64::from(y) + 0.5) * step * a * step * step;
+                if a > 0.1 {
+                    edge[0] = edge[0].min(px);
+                    edge[1] = edge[1].max(px);
+                }
+            }
+        }
+        // AE 26.2.1: the masked 96 x 64 rectangle stays centred at
+        // (451.25, 239.75), with the 10% contour about 77 pixels on either side.
+        assert!(
+            (mx / mass - 451.25).abs() < 1. && (my / mass - 239.75).abs() < 1.,
+            "{resolution:?}: centre {:?}",
+            [mx / mass, my / mass]
+        );
+        assert!(
+            (mass - 6144.).abs() < 180.,
+            "{resolution:?}: alpha area {mass}"
+        );
+        assert!(
+            (edge[0] - 374.5).abs() <= step + 1. && (edge[1] - 527.5).abs() <= step + 1.,
+            "{resolution:?}: contour {edge:?}"
+        );
+    }
+}
+
+#[test]
+fn transformed_glyph_blur_and_shadow_follow_the_composition_grid() {
+    use bae_render::Resolution::{Custom, Full, Half, Quarter, Third};
+    let mut fx = Fx::new();
+    let Some(renderer) = fx.renderer.as_mut() else {
+        return;
+    };
+    if renderer.gpu().adapter_info().device_type == bae_gpu::wgpu::DeviceType::Cpu {
+        return; // Vello requires a hardware adapter on Windows.
+    }
+    renderer
+        .providers_mut()
+        .register(bae_text::render::TextProvider::shared());
+    let out = fx.run("comp.create", json!({"width":641, "height":359, "fps":24}));
+    let comp = p(out["path"].as_str().unwrap());
+    for (index, position) in [[70.25, 96.5], [279.6, 244.8]].into_iter().enumerate() {
+        let text = fx.run(
+            "text.create",
+            json!({
+                "comp":comp, "text":"HM 07", "font":"ArialMT", "font_size":57.,
+                "position":position, "fill_color":[1.,1.,1.,1.]
+            }),
+        );
+        let layer = p(text["path"].as_str().unwrap());
+        for (attr, value) in [
+            ("transform:anchor_point", [24.75, -11.25, 0.]),
+            ("transform:scale", [132., 117., 100.]),
+        ] {
+            fx.run(
+                "attr.set",
+                json!({"path":layer, "attr":attr, "value": {
+                    "type":"vec3", "value":value
+                }}),
+            );
+        }
+        if index == 0 {
+            let blur = fx.apply(&layer, "ADBE Box Blur2");
+            fx.param(&blur, 1, json!({"type":"float","value":10.}));
+            fx.param(&blur, 3, json!({"type":"int","value":2}));
+            fx.param(&blur, 4, json!({"type":"bool","value":false}));
+        } else {
+            let shadow = fx.apply(&layer, "ADBE Drop Shadow");
+            for (id, value) in [(2, 255.), (3, 135.), (4, 38.), (5, 32.)] {
+                fx.param(&shadow, id, json!({"type":"float", "value":value}));
+            }
+            fx.param(&shadow, 6, json!({"type":"bool","value":true}));
+        }
+    }
+    let rc = fx.eval.evaluate(&fx.stage, &comp, Time::ZERO).unwrap();
+    let renderer = fx.renderer.as_mut().unwrap();
+    let mut full_mass = 0.;
+    for resolution in [Full, Third, Half, Quarter, Custom(5), Third] {
+        let frame = renderer
+            .render_frame(
+                &rc,
+                &RenderRequest {
+                    resolution,
+                    purpose: bae_render::RenderPurpose::Preview,
+                    ..RenderRequest::full()
+                },
+            )
+            .unwrap();
+        let data = renderer
+            .read_rgba8(&frame, OutputAlpha::Premultiplied)
+            .unwrap();
+        let step = f64::from(resolution.factor());
+        let mut sums = [[0.; 3]; 2];
+        for y in 0..data.height {
+            for x in 0..data.width {
+                let alpha = f64::from(data.pixel(x, y)[3]) / 255. * step * step;
+                let px = (f64::from(x) + 0.5) * step;
+                let py = (f64::from(y) + 0.5) * step;
+                let sum = &mut sums[usize::from(py > 155.)];
+                sum[0] += alpha;
+                sum[1] += px * alpha;
+                sum[2] += py * alpha;
+            }
+        }
+        let [blur, shadow] = sums;
+        if resolution == Full {
+            full_mass = blur[0];
+        }
+        assert!(full_mass > 1000.);
+        for [mass, _, _] in sums {
+            assert!(
+                (mass / full_mass - 1.).abs() < 0.15,
+                "{resolution:?} coverage {sums:?}"
+            );
+        }
+        // Both layers use the same glyphs and transform. AE snaps each shadow
+        // component to a render texel (26, 26 in Full, 24, 24 in Third).
+        let offset = (38. / 2f64.sqrt() / step).trunc() * step;
+        for (axis, delta) in [(1, 279.6 - 70.25), (2, 244.8 - 96.5)] {
+            let measured = shadow[axis] / shadow[0] - blur[axis] / blur[0];
+            assert!(
+                (measured - delta - offset).abs() < 2.,
+                "{resolution:?} axis {axis} delta {measured}"
+            );
+        }
+    }
+}

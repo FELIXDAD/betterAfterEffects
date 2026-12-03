@@ -36,7 +36,7 @@ pub(crate) struct LiveJob {
     /// The dragged values (effects reading other frames and motion-blur
     /// samples evaluate them too).
     pub overrides: Vec<bae_anim::AttrOverride>,
-    pub resolution: u32,
+    pub resolution: [u32; 2],
     pub display: bae_render::Display,
     pub roi: Option<IRect>,
     pub measure: bool,
@@ -59,6 +59,7 @@ const WARM_RETRY: Duration = Duration::from_millis(20);
 
 /// A finished live frame.
 pub(crate) struct LiveFrame {
+    pub rect: IRect,
     /// The target it is in. The next live frame renders into the same
     /// texture: only complete frames ever land in it, in GPU order.
     pub view: wgpu::TextureView,
@@ -248,6 +249,7 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
             continue;
         }
         let frame = LiveFrame {
+            rect: out.rect(),
             view: out.view().clone(),
             size: out.size(),
             source,
