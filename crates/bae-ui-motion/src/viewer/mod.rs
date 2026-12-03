@@ -1634,7 +1634,16 @@ impl Panel for CompositionViewer {
                 session.lock().channel_frame = g.playback.shown_channels();
                 g.show_cached(frame);
             }
-            if let Some(g) = self.gpu.as_mut() {
+            // Once the comp is on screen: the warm-up never delays the first
+            // picture.
+            let shown = completed.is_some()
+                || self
+                    .last_picture
+                    .as_ref()
+                    .is_some_and(|(comp, ..)| *comp == info.path);
+            if let Some(g) = self.gpu.as_mut()
+                && shown
+            {
                 g.warm_live(cx.resources, cx.stage, &comp, resolution);
             }
             completed
