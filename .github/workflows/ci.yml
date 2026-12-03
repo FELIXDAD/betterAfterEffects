@@ -60,6 +60,7 @@ jobs:
         env:
           BAE_GPU_VALIDATION: "0"
         run: |
+          set +e +o pipefail
           run() {
             echo "=================== $1 (started $(date -u +%T))"
             shift
@@ -90,4 +91,7 @@ jobs:
           Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$since} -ErrorAction SilentlyContinue |
             Where-Object { $_.Message -match 'LiveKernelEvent|TDR|dxgkrnl|BasicRender|141|117' } |
             Format-List TimeCreated,ProviderName,Id,Message
+          "--- last System errors/warnings:"
+          Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=$since; Level=1,2,3} -ErrorAction SilentlyContinue |
+            Select-Object -First 30 | Format-Table -Wrap TimeCreated,ProviderName,Id,Message
           Get-ChildItem C:\Windows\LiveKernelReports -Recurse -ErrorAction SilentlyContinue | Format-Table FullName,Length,LastWriteTime
