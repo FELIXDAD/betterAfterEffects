@@ -454,6 +454,17 @@ fn aep_text_animators_import_as_bae_animators() {
         r.value(&format!("{fly}/selectors/Range_Selector_1"), "match_name"),
         Some(Value::String("ADBE Text Selector".into()))
     );
+    // The render evaluator must see the selector itself, with its sampled
+    // properties, when the animator came from an AEP.
+    let comp = PrimPath::new("/t7_aep/Animators").unwrap();
+    let frame = bae_anim::evaluate_comp(&r.stage, &comp, Time::ZERO).unwrap();
+    let group = &frame.layers[0].text_animators[0];
+    assert_eq!(group.children.len(), 1);
+    assert_eq!(
+        group.children[0].prim_type,
+        Some(bae_model::PrimType::TEXT_SELECTOR)
+    );
+    assert_eq!(group.children[0].f64("amount"), Some(80.0));
 }
 
 #[test]
