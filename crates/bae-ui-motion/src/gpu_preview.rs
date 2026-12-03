@@ -327,6 +327,7 @@ type PixelKey = (u32, u32, u64);
 /// the viewer edits).
 #[derive(PartialEq)]
 struct LiveRequest {
+    fonts: u64,
     revision: u64,
     time: Time,
     resolution: u32,
@@ -520,6 +521,7 @@ impl GpuPreview {
             let arrived = self.engine.renderer.poll_samples(&self.samples);
             self.waiting = arrived || self.samples.is_waiting();
             let request = LiveRequest {
+                fonts: bae_render::anim::font_revision(),
                 revision: stage.revision(),
                 time: comp.time,
                 resolution,

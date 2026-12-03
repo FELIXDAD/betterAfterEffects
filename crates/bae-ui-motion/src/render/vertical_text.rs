@@ -13,6 +13,7 @@ type Image = (TextureHandle, [f64; 4]);
 
 pub(crate) struct Preview {
     doc: TextDocument,
+    fonts: u64,
     pub layout: TextLayout,
     /// Raster pixels per layer pixel.
     scale: f32,
@@ -67,8 +68,10 @@ impl Preview {
     /// The preview of `doc` drawn at `scale` screen pixels per layer pixel.
     pub fn get(painter: &Painter, id: Id, doc: &TextDocument, scale: f32) -> Option<Arc<Self>> {
         let scale = bucket(scale);
+        let fonts = bae_render::anim::font_revision();
         let previous = painter.ctx().data(|d| d.get_temp::<Arc<Self>>(id));
         if let Some(p) = &previous
+            && p.fonts == fonts
             && p.doc == *doc
             && p.scale == scale
         {
@@ -76,7 +79,7 @@ impl Preview {
         }
         // Only the scale changed: the same layout.
         let layout = match &previous {
-            Some(p) if p.doc == *doc => p.layout.clone(),
+            Some(p) if p.fonts == fonts && p.doc == *doc => p.layout.clone(),
             _ => {
                 let Some(layout) = crate::ae_panels::character::hit_layout(doc) else {
                     painter
@@ -90,6 +93,7 @@ impl Preview {
         let fallback = previous.and_then(|p| p.image.get().cloned().or_else(|| p.fallback.clone()));
         let preview = Arc::new(Self {
             doc: doc.clone(),
+            fonts,
             layout,
             scale,
             image: OnceLock::new(),

@@ -31,6 +31,7 @@ const DEPTH: usize = 3;
 
 #[derive(Clone, PartialEq, Eq)]
 struct SceneKey {
+    fonts: u64,
     revision: u64,
     path: PrimPath,
     resolution: u32,
@@ -70,6 +71,9 @@ impl SceneKey {
         if self.display != old.display {
             what.push("display transform");
         }
+        if self.fonts != old.fonts {
+            what.push("fonts");
+        }
         if self.scope_source != old.scope_source {
             what.push("scopes");
         }
@@ -86,6 +90,7 @@ impl SceneKey {
         self.path == other.path
             && self.resolution == other.resolution
             && self.nested_switches == other.nested_switches
+            && self.fonts == other.fonts
             && self.display == other.display
             && self.scope_source == other.scope_source
             && self.sources == other.sources
@@ -643,6 +648,7 @@ impl PlaybackPreview {
         let sources = resources.get::<PreviewSources>();
         let effects = resources.get::<PreviewEffects>();
         let key = SceneKey {
+            fonts: bae_render::anim::font_revision(),
             revision: stage.revision(),
             path: path.clone(),
             resolution,
@@ -1001,7 +1007,8 @@ impl Evaluate {
     /// resolution, the display transform, the comp or the switches).
     fn retarget(&mut self, scene: Arc<Scene>) {
         let (old, new) = (&self.scene.key, &scene.key);
-        if old.sources != new.sources
+        if old.fonts != new.fonts
+            || old.sources != new.sources
             || old.effects != new.effects
             || old.nested_switches != new.nested_switches
         {
