@@ -659,9 +659,14 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("highlight_length", 0.0),
             float("highlight_angle", 0.0),
             AttrDef::new("colors", ValueType::FloatList, DefaultValue::None, true).doc(
-                "AE layout: [pos, r, g, b] per color stop, then [pos, alpha] per opacity stop.",
+                "AE layout: [pos, r, g, b] per color stop, then [pos, alpha] per opacity stop; \
+                 with opacity_stops set, then the midpoint (0–1 of the gap, 0.5 even) of each \
+                 pair of neighbouring color stops and opacity stops (bae_model::gradient).",
             ),
             int("color_stops", 2),
+            int("opacity_stops", 0).doc(
+                "Opacity stops in colors when midpoints follow them; 0: all the rest, no midpoints.",
+            ),
             float("opacity", 100.0),
             choice("fill_rule", "non_zero", &["non_zero", "even_odd"]),
             choice("blend_mode", "normal", SHAPE_BLEND),
@@ -678,6 +683,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("highlight_angle", 0.0),
             AttrDef::new("colors", ValueType::FloatList, DefaultValue::None, true),
             int("color_stops", 2),
+            int("opacity_stops", 0),
             float("opacity", 100.0),
             float("width", 2.0),
             choice("line_cap", "butt", &["butt", "round", "projecting"]),

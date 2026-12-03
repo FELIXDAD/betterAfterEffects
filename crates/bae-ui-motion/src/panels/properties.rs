@@ -9,6 +9,7 @@
 //!
 //! Effects stay in Effect Controls (AE).
 
+use bae_model::gradient::GradientColors;
 use bae_model::{PrimPath, PrimType, Stage, Time, Value};
 use bae_motion::query;
 use bae_motion::shape_paint::{Paint, paint_of};
@@ -470,9 +471,14 @@ impl PropertiesPanel {
                         // A new gradient: white to black (AE).
                         let stops = match stops {
                             Some(Value::FloatList(s)) => s,
-                            _ => vec![0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0],
+                            _ => Vec::new(),
                         };
-                        paint_gradient(ui.painter(), r, &stops, gradient_stops(stage, first));
+                        let g = GradientColors::parse(
+                            &stops,
+                            count(stage, first, "color_stops", 2),
+                            count(stage, first, "opacity_stops", 0),
+                        );
+                        paint_gradient(ui.painter(), r, &g);
                         common::Edit::None
                     }
                     _ => {
@@ -701,49 +707,35 @@ fn paint_mixed(p: &egui::Painter, r: Rect) {
     );
 }
 
-/// The number of color stops of a gradient item.
-fn gradient_stops(stage: &Stage, item: &PrimPath) -> usize {
+/// A gradient item's number of color or opacity stops (`attr`).
+fn count(stage: &Stage, item: &PrimPath, attr: &str, default: usize) -> usize {
     stage
         .prim(item)
-        .and_then(|v| query::static_value(&v, "color_stops"))
+        .and_then(|v| query::static_value(&v, attr))
         .and_then(|v| v.as_f64())
-        .map_or(2, |n| n.max(1.0) as usize)
+        .map_or(default, |n| n.max(0.0) as usize)
 }
 
-/// A gradient's colors left to right (AE's layout: position, r, g, b per
-/// color stop, then the opacity stops).
-fn paint_gradient(p: &egui::Painter, r: Rect, stops: &[f64], count: usize) {
-    let colors: Vec<(f32, Color32)> = stops
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .take(count)
-        .map(|s| {
-            let c = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
-            (s[0] as f32, Color32::from_rgb(c(s[1]), c(s[2]), c(s[3])))
-        })
-        .collect();
-    if colors.is_empty() {
-        p.rect_filled(r, 0.0, Color32::WHITE);
-    } else {
-        let mut mesh = egui::Mesh::default();
-        let mut add = |t: f32, c: Color32| {
-            let x = r.left() + r.width() * t.clamp(0.0, 1.0);
-            let i = mesh.vertices.len() as u32;
-            mesh.colored_vertex(pos2(x, r.top()), c);
-            mesh.colored_vertex(pos2(x, r.bottom()), c);
-            if i >= 2 {
-                mesh.add_triangle(i - 2, i - 1, i);
-                mesh.add_triangle(i - 1, i, i + 1);
-            }
-        };
-        add(0.0, colors[0].1);
-        for (t, c) in &colors {
-            add(*t, *c);
+/// A gradient's colors left to right, along its midpoints' curves.
+fn paint_gradient(p: &egui::Painter, r: Rect, g: &GradientColors) {
+    let mut mesh = egui::Mesh::default();
+    let mut ts = g.ramp_positions(15);
+    ts.insert(0, 0.0);
+    ts.push(1.0);
+    ts.dedup();
+    for t in ts {
+        let [cr, cg, cb] = color_picker::to_8bit(g.color_at(t));
+        let c = Color32::from_rgb(cr, cg, cb);
+        let x = r.left() + r.width() * t as f32;
+        let i = mesh.vertices.len() as u32;
+        mesh.colored_vertex(pos2(x, r.top()), c);
+        mesh.colored_vertex(pos2(x, r.bottom()), c);
+        if i >= 2 {
+            mesh.add_triangle(i - 2, i - 1, i);
+            mesh.add_triangle(i - 1, i, i + 1);
         }
-        add(1.0, colors[colors.len() - 1].1);
-        p.add(mesh);
     }
+    p.add(mesh);
     p.rect_stroke(
         r,
         0.0,

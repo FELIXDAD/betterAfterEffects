@@ -1207,6 +1207,9 @@ pub static SETTINGS: &[SettingMap] = &[
     // How many of the gradient colors are color stops (`crate::export::GRAD_STOPS`).
     s("GradientFill", "ae:gradientColorStops", "color_stops"),
     s("GradientStroke", "ae:gradientColorStops", "color_stops"),
+    // How many opacity stops come before the midpoints (`GRAD_OPACITY_STOPS`).
+    s("GradientFill", "ae:gradientOpacityStops", "opacity_stops"),
+    s("GradientStroke", "ae:gradientOpacityStops", "opacity_stops"),
     s("Comp", "ae:frameBlending", "frame_blending"),
     s("Comp", "ae:draft3d", "draft_3d"),
     s("Comp", "ae:hideShyLayers", "hide_shy_layers"),

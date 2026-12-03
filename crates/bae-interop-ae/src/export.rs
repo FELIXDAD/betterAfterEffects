@@ -30,6 +30,10 @@ use crate::time;
 pub const GRAD_COLORS: &str = "ADBE Vector Grad Colors";
 /// How many of [`GRAD_COLORS`]' stops are color stops (BAE's `color_stops`).
 pub const GRAD_STOPS: &str = "ae:gradientColorStops";
+/// How many opacity stops follow them when the gaps' midpoints come after
+/// (BAE's `opacity_stops`, see `bae_model::gradient`); 0 or missing: all
+/// the rest, no midpoints.
+pub const GRAD_OPACITY_STOPS: &str = "ae:gradientOpacityStops";
 
 /// Where the exported file goes and where the project's relative paths start.
 #[derive(Clone, Debug, Default)]

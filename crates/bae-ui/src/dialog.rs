@@ -140,6 +140,24 @@ pub fn window<R>(
     title: &str,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
+    window_inset(
+        ctx,
+        id,
+        title,
+        egui::Margin::same(MARGIN as i8),
+        add_contents,
+    )
+}
+
+/// [`window`] with the controls `inset` from its edges instead of
+/// [`MARGIN`] (a dialog whose AE margins differ, the Gradient Editor's).
+pub fn window_inset<R>(
+    ctx: &egui::Context,
+    id: Id,
+    title: &str,
+    inset: egui::Margin,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
     // Newly opened (not shown in the previous pass): center it again and put
     // it on top.
     let pass = ctx.cumulative_pass_nr();
@@ -180,7 +198,7 @@ pub fn window<R>(
         let top = ui.cursor().min;
         ui.add_space(TITLE_BAR_H);
         let inner = egui::Frame::new()
-            .inner_margin(MARGIN)
+            .inner_margin(inset)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
                 add_contents(ui)
@@ -326,11 +344,22 @@ pub fn buttons_labeled(ui: &mut Ui, ok_enabled: bool, ok: &str, cancel: &str) ->
 /// AE 26's round dialog button: the default one (OK) solid blue with white
 /// text, the others outlined. 24 pt high, at least 53 wide.
 pub fn pill(ui: &mut Ui, label: &str, default: bool, enabled: bool) -> egui::Response {
+    pill_width(ui, label, default, enabled, 53.0)
+}
+
+/// [`pill`] at least `min_width` wide (AE stacks OK / Cancel of one width).
+pub fn pill_width(
+    ui: &mut Ui,
+    label: &str,
+    default: bool,
+    enabled: bool,
+    min_width: f32,
+) -> egui::Response {
     let font = theme::bold(ui.ctx(), theme::metrics::FONT_SIZE).unwrap_or_else(theme::body);
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_owned(), font, Color32::WHITE);
-    let width = (galley.size().x + 26.0).max(53.0).round();
+    let width = (galley.size().x + 26.0).max(min_width).round();
     let sense = if enabled {
         Sense::click()
     } else {

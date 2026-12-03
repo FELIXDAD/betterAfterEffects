@@ -2118,9 +2118,12 @@ fn gradient_editor_previews_and_commits_in_one_step() {
     let open = |h: &Harness| {
         let mut ed = GradientEditor::new(&h.stage, std::slice::from_ref(&grad), Time::ZERO)
             .expect("a gradient");
-        // White to black; a red stop in the middle; radial.
+        // White to black; a red stop in the middle, its first gap's
+        // midpoint at 25 %; radial.
         ed.add(true, 0.5);
-        ed.colors[2].1 = [1.0, 0.0, 0.0];
+        ed.g.colors[1].1 = [1.0, 0.0, 0.0];
+        ed.sel = crate::dialogs::gradient_editor::Sel::ColorMid(0);
+        ed.set_location(0.25);
         ed.radial = true;
         h.dialogs().lock().open = Some(Dialog::GradientEditor(Box::new(ed)));
     };
@@ -2147,17 +2150,21 @@ fn gradient_editor_previews_and_commits_in_one_step() {
     h.apply(r);
     assert_eq!(
         value(&h, "colors"),
+        // AE's layout, then the midpoints (two color gaps, one opacity gap).
         Some(Value::FloatList(vec![
-            0.0, 1.0, 1.0, 1.0, 0.5, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0
+            0.0, 1.0, 1.0, 1.0, 0.5, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.25,
+            0.5, 0.5
         ]))
     );
     assert_eq!(value(&h, "color_stops"), Some(Value::Int(3)));
+    assert_eq!(value(&h, "opacity_stops"), Some(Value::Int(2)));
     assert_eq!(
         value(&h, "gradient_type"),
         Some(Value::Enum("radial".into()))
     );
     h.stage.undo(&h.author).unwrap();
     assert_eq!(value(&h, "color_stops"), Some(Value::Int(2)));
+    assert_eq!(value(&h, "opacity_stops"), Some(Value::Int(0)));
     assert_eq!(
         value(&h, "gradient_type"),
         Some(Value::Enum("linear".into()))

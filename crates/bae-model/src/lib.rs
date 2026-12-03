@@ -20,6 +20,7 @@ pub mod effect;
 mod error;
 pub mod essential;
 mod event;
+pub mod gradient;
 mod ids;
 pub mod layer_styles;
 mod op;

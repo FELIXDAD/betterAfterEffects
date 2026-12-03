@@ -508,6 +508,64 @@ fn aep_gradient_colors_import_as_bae_colors() {
 }
 
 #[test]
+fn aep_gradient_midpoints_import_and_draw_as_in_ae() {
+    use bae_model::gradient::GradientColors;
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t16");
+    // build_t16.jsx: black / white at 0.5 / black, midpoints 25 % and 75 %;
+    // opacity 100 % to 50 %, midpoint 30 %.
+    let stroke = "/t16_aep/Midpoints/layers/stroke/contents/Group_1/contents/Gradient_Stroke_1";
+    let Some(Value::FloatList(colors)) = r.value(stroke, "colors") else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(r.value(stroke, "color_stops"), Some(Value::Int(3)));
+    assert_eq!(r.value(stroke, "opacity_stops"), Some(Value::Int(2)));
+    let g = GradientColors::parse(&colors, 3, 2);
+    // AE stores them as 32-bit floats.
+    let mids: Vec<f32> = g
+        .color_mids
+        .iter()
+        .chain(&g.alpha_mids)
+        .map(|m| *m as f32)
+        .collect();
+    assert_eq!(mids, [0.25, 0.75, 0.3]);
+    // What AE 26.2 draws (t16.png from the build script, 8-bit): color 207
+    // a quarter of the way, opacity 200 there and 160 half way.
+    assert!((g.color_at(0.25)[0] * 255.0 - 207.0).abs() < 1.5);
+    assert!((g.alpha_at(0.25) * 255.0 - 200.0).abs() < 1.5);
+    assert!((g.alpha_at(0.5) * 255.0 - 160.0).abs() < 1.5);
+    assert!(
+        !report.entries.iter().any(|e| e.detail.contains("midpoint")),
+        "{report:#?}"
+    );
+    // Lottie has no midpoints: the curved gaps get stops on AE's curve.
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    let gz = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t16.aep.gz");
+    flate2::read::GzDecoder::new(std::fs::File::open(gz).unwrap())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let doc = bae_interop_ae::aep::read_aep(&bytes, "t16.aep").unwrap();
+    let lottie = bae_interop_ae::lottie::to_lottie(&doc, None).unwrap();
+    fn find<'a>(j: &'a serde_json::Value, ty: &str) -> Option<&'a serde_json::Value> {
+        match j {
+            serde_json::Value::Object(m) if m.get("ty").is_some_and(|t| t == ty) => Some(j),
+            serde_json::Value::Object(m) => m.values().find_map(|v| find(v, ty)),
+            serde_json::Value::Array(a) => a.iter().find_map(|v| find(v, ty)),
+            _ => None,
+        }
+    }
+    let gs = find(&lottie.json, "gs").expect("gradient stroke");
+    let n = gs["g"]["p"].as_u64().unwrap() as usize;
+    let k: Vec<f64> = serde_json::from_value(gs["g"]["k"]["k"].clone()).unwrap();
+    let flat = GradientColors::parse(&k, n, 0);
+    for t in [0.1, 0.25, 0.4, 0.6, 0.9] {
+        assert!((flat.color_at(t)[0] - g.color_at(t)[0]).abs() < 0.02, "{t}");
+        assert!((flat.alpha_at(t) - g.alpha_at(t)).abs() < 0.02, "{t}");
+    }
+}
+
+#[test]
 fn aep_curves_and_levels_import_as_bae_parameters() {
     // The test's registry lacks both effects: they come in as placeholders
     // that keep their parameters.

@@ -4,11 +4,14 @@
 //!
 //! Opacity stops sit over the ramp, color stops under it. Click over or under
 //! the ramp to add one, drag one to move it, drag it away from the ramp or
-//! press Delete to remove it (two of each kind stay). The picker under the
+//! press Delete to remove it (two of each kind stay). The diamonds beside the
+//! selected stop are the midpoints of its gaps, where the blend is half way:
+//! drag one, or type its Location (5 %–95 % of the gap). The picker under the
 //! ramp edits the selected color stop. While Preview is on the comp shows the
 //! edit; OK sets every target in one undo step (a keyframe where Colors is
 //! animated), Cancel drops it.
 
+use bae_model::gradient::{GradientColors, MIDPOINT_RANGE};
 use bae_model::{PrimPath, PrimType, Stage, Time, Value};
 use bae_motion::query;
 use bae_ui::color_picker;
@@ -18,20 +21,25 @@ use bae_ui::{Accessible as _, PanelContext, tr};
 use egui::{Color32, Id, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::json;
 
-/// A color stop: location 0–1, RGB 0–1.
-pub(crate) type ColorStop = (f64, [f64; 3]);
-/// An opacity stop: location 0–1, opacity 0–1.
-pub(crate) type OpacityStop = (f64, f64);
-
-/// The selected stop.
+/// What is selected: a stop or the midpoint of a gap (between stop `i` and
+/// `i + 1`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sel {
     Color(usize),
     Opacity(usize),
+    ColorMid(usize),
+    OpacityMid(usize),
 }
 
-/// A stop being dragged; `off`: pulled away from the ramp (removed on
-/// release).
+impl Sel {
+    /// On the color row (under the ramp).
+    fn color(self) -> bool {
+        matches!(self, Sel::Color(_) | Sel::ColorMid(_))
+    }
+}
+
+/// A stop or midpoint being dragged; `off`: a stop pulled away from the
+/// ramp (removed on release).
 #[derive(Clone, Copy, Debug)]
 struct Drag {
     off: bool,
@@ -42,25 +50,35 @@ struct Drag {
 pub struct GradientEditor {
     /// Target gradient items and their key times.
     targets: Vec<(PrimPath, Time)>,
-    /// Color stops: location 0–1, RGB 0–1 (in the order they were made).
-    pub(crate) colors: Vec<(f64, [f64; 3])>,
-    /// Opacity stops: location 0–1, opacity 0–1.
-    pub(crate) alphas: Vec<(f64, f64)>,
+    /// The gradient, stops in location order.
+    pub(crate) g: GradientColors,
     pub(crate) radial: bool,
     pub(crate) sel: Sel,
+    /// The first target stores midpoints (its keyframes are in that layout).
+    with_midpoints: bool,
     preview: bool,
     drag: Option<Drag>,
     /// What the comp shows (Preview).
     previewed: Option<(Vec<f64>, bool)>,
 }
 
-/// Size of the controls under the title bar.
+/// Size of the controls under the title bar, and their insets (AE's).
 const W: f32 = 490.0;
 const H: f32 = 424.0;
+const INSET: egui::Margin = egui::Margin {
+    left: 13,
+    right: 13,
+    top: 14,
+    bottom: 20,
+};
 /// The ramp, from the top left of the controls.
 const RAMP: Rect = Rect::from_min_max(pos2(6.0, 51.0), pos2(406.0, 77.0));
 /// Half the width of a stop.
 const STOP_HALF: f32 = 6.0;
+/// Half the size of a midpoint's diamond, and its center's distance from
+/// the ramp.
+const DIAMOND: f32 = 3.5;
+const DIAMOND_GAP: f32 = 7.0;
 /// How far a stop is pulled off the ramp to remove it.
 const PULL_OFF: f32 = 40.0;
 
@@ -78,61 +96,78 @@ pub(crate) fn gradients(stage: &Stage, items: &[PrimPath]) -> Vec<PrimPath> {
         .collect()
 }
 
-/// Color and opacity stops of an AE colors list (`[pos, r, g, b]` per color
-/// stop, then `[pos, alpha]` per opacity stop); white to black, opaque, when
-/// there are none (a new gradient).
-pub(crate) fn parse(list: &[f64], color_stops: usize) -> (Vec<ColorStop>, Vec<OpacityStop>) {
-    let n = color_stops.min(list.len() / 4);
-    let mut colors: Vec<(f64, [f64; 3])> = list[..n * 4]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| (c[0], [c[1], c[2], c[3]]))
-        .collect();
-    let mut alphas: Vec<(f64, f64)> = list[n * 4..]
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| (c[0], c[1]))
-        .collect();
-    match colors.len() {
-        0 => colors = vec![(0.0, [1.0; 3]), (1.0, [0.0; 3])],
-        1 => colors.push((1.0, colors[0].1)),
-        _ => {}
-    }
-    match alphas.len() {
-        0 => alphas = vec![(0.0, 1.0), (1.0, 1.0)],
-        1 => alphas.push((1.0, alphas[0].1)),
-        _ => {}
-    }
-    (colors, alphas)
-}
-
-/// The value of `stops` at `t` (linear between neighbours, the end value
-/// past the ends).
-fn at<T: Copy>(stops: &[(f64, T)], t: f64, lerp: impl Fn(T, T, f64) -> T) -> T {
-    let mut sorted = stops.to_vec();
-    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
-    if t <= sorted[0].0 {
-        return sorted[0].1;
-    }
-    for w in sorted.windows(2) {
-        let ((p0, v0), (p1, v1)) = (w[0], w[1]);
-        if t <= p1 {
-            let u = if p1 > p0 { (t - p0) / (p1 - p0) } else { 1.0 };
-            return lerp(v0, v1, u);
-        }
-    }
-    sorted[sorted.len() - 1].1
-}
-
-fn mix3(a: [f64; 3], b: [f64; 3], u: f64) -> [f64; 3] {
-    [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * u)
+/// A gradient item's colors at key time `t`.
+pub(crate) fn colors_of(stage: &Stage, item: &PrimPath, t: Time) -> GradientColors {
+    let list = match query::sample_attr(stage, item, "colors", t) {
+        Some(Value::FloatList(l)) => l,
+        _ => Vec::new(),
+    };
+    let count = |attr: &str, d: f64| {
+        stage
+            .prim(item)
+            .and_then(|v| query::static_value(&v, attr))
+            .and_then(|v| v.as_f64())
+            .unwrap_or(d)
+            .max(0.0) as usize
+    };
+    GradientColors::parse(
+        &list,
+        count("color_stops", 2.0),
+        count("opacity_stops", 0.0),
+    )
 }
 
 fn rgba(rgb: [f64; 3], a: f64) -> Color32 {
     let [r, g, b] = color_picker::to_8bit(rgb);
     Color32::from_rgba_unmultiplied(r, g, b, (a.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// Locations of `stops`.
+fn locations<T>(stops: &[(f64, T)]) -> Vec<f64> {
+    stops.iter().map(|s| s.0).collect()
+}
+
+/// Sort `stops` by location; returns where the stop at `i` went.
+fn resort<T: Copy>(stops: &mut [(f64, T)], i: usize) -> usize {
+    let mut order: Vec<usize> = (0..stops.len()).collect();
+    order.sort_by(|a, b| stops[*a].0.total_cmp(&stops[*b].0));
+    let copy = stops.to_vec();
+    for (k, o) in order.iter().enumerate() {
+        stops[k] = copy[*o];
+    }
+    order.iter().position(|o| *o == i).unwrap_or(i)
+}
+
+/// Insert a stop at `t` with `value` into sorted `stops`, splitting its gap
+/// into two even ones; returns its index.
+fn insert<T: Copy>(stops: &mut Vec<(f64, T)>, mids: &mut Vec<f64>, t: f64, value: T) -> usize {
+    let k = stops.iter().position(|s| s.0 > t).unwrap_or(stops.len());
+    stops.insert(k, (t, value));
+    if k == 0 {
+        mids.insert(0, 0.5);
+    } else if k == stops.len() - 1 {
+        mids.push(0.5);
+    } else {
+        mids[k - 1] = 0.5;
+        mids.insert(k, 0.5);
+    }
+    k
+}
+
+/// Remove stop `i` from `stops`, joining its gaps into one even one.
+fn remove<T>(stops: &mut Vec<(f64, T)>, mids: &mut Vec<f64>, i: usize) {
+    stops.remove(i);
+    if mids.is_empty() {
+        return;
+    }
+    if i == 0 {
+        mids.remove(0);
+    } else if i >= mids.len() {
+        mids.pop();
+    } else {
+        mids.remove(i);
+        mids[i - 1] = 0.5;
+    }
 }
 
 impl GradientEditor {
@@ -148,69 +183,75 @@ impl GradientEditor {
             .collect();
         let (first, t) = targets.first()?;
         let view = stage.prim(first)?;
-        let list = match query::sample_attr(stage, first, "colors", *t) {
-            Some(Value::FloatList(l)) => l,
-            _ => Vec::new(),
-        };
-        let n = query::static_value(&view, "color_stops")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(2.0)
-            .max(0.0) as usize;
         let radial = query::static_value(&view, "gradient_type")
             .is_some_and(|v| v.as_str() == Some("radial"));
-        let (colors, alphas) = parse(&list, n);
+        let with_midpoints = query::static_value(&view, "opacity_stops")
+            .and_then(|v| v.as_f64())
+            .is_some_and(|n| n > 0.0);
+        let mut g = colors_of(stage, first, *t);
+        // AE keeps two stops of each kind at least.
+        let defaults = GradientColors::default();
+        if g.colors.len() < 2 {
+            let c = g.colors.first().map_or([1.0; 3], |c| c.1);
+            g.colors = vec![(0.0, c), (1.0, c)];
+            g.color_mids = vec![0.5];
+        }
+        if g.alphas.len() < 2 {
+            let a = g.alphas.first().map_or(1.0, |a| a.1);
+            g.alphas = vec![(0.0, a), (1.0, a)];
+            g.alpha_mids = defaults.alpha_mids;
+        }
         Some(GradientEditor {
             targets,
-            colors,
-            alphas,
+            g,
             radial,
             sel: Sel::Color(0),
+            with_midpoints,
             preview: true,
             drag: None,
             previewed: None,
         })
     }
 
-    /// The colors list in AE's layout, stops in location order.
-    pub(crate) fn list(&self) -> Vec<f64> {
-        let mut colors = self.colors.clone();
-        colors.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut alphas = self.alphas.clone();
-        alphas.sort_by(|a, b| a.0.total_cmp(&b.0));
-        colors
-            .iter()
-            .flat_map(|(p, c)| [*p, c[0], c[1], c[2]])
-            .chain(alphas.iter().flat_map(|(p, a)| [*p, *a]))
-            .collect()
+    /// The colors list to store and its number of opacity stops (0: AE's
+    /// flat layout, kept while there are no midpoints to store).
+    pub(crate) fn list(&self) -> (Vec<f64>, usize) {
+        if self.with_midpoints || self.g.has_midpoints() {
+            self.g.to_list()
+        } else {
+            (self.g.flat(), 0)
+        }
     }
 
     fn kind(&self) -> &'static str {
         if self.radial { "radial" } else { "linear" }
     }
 
+    /// The values OK sets on every target.
+    fn values(&self) -> [(&'static str, Value); 4] {
+        let (list, opacity_stops) = self.list();
+        [
+            ("colors", Value::FloatList(list)),
+            ("color_stops", Value::Int(self.g.colors.len() as i64)),
+            ("opacity_stops", Value::Int(opacity_stops as i64)),
+            ("gradient_type", Value::Enum(self.kind().into())),
+        ]
+    }
+
     /// Edits OK makes: what differs from each target's gradient.
     pub(crate) fn edits(&self, stage: &Stage) -> Vec<serde_json::Value> {
-        let list = Value::FloatList(self.list());
-        let n = Value::Int(self.colors.len() as i64);
-        let kind = Value::Enum(self.kind().into());
+        let values = self.values();
         let mut out = Vec::new();
         for (path, time) in &self.targets {
             let Some(view) = stage.prim(path) else {
                 continue;
             };
-            let old = [
-                query::sample_attr(stage, path, "colors", *time),
-                query::static_value(&view, "color_stops"),
-                query::static_value(&view, "gradient_type"),
-            ];
-            for ((attr, value), old) in [
-                ("colors", &list),
-                ("color_stops", &n),
-                ("gradient_type", &kind),
-            ]
-            .into_iter()
-            .zip(old)
-            {
+            for (attr, value) in &values {
+                let old = if *attr == "colors" {
+                    query::sample_attr(stage, path, attr, *time)
+                } else {
+                    query::static_value(&view, attr)
+                };
                 if old.as_ref() != Some(value) {
                     out.push(json!({"path": path, "attr": attr, "time": time, "value": value}));
                 }
@@ -222,7 +263,7 @@ impl GradientEditor {
     /// The comp shows the edit (Preview on) or the project (off).
     fn update_preview(&mut self, cx: &PanelContext<'_>) {
         let session = crate::common::session(cx.resources);
-        let shown = (self.list(), self.radial);
+        let shown = (self.list().0, self.radial);
         if !self.preview {
             if self.previewed.take().is_some() {
                 clear_preview(&session);
@@ -233,18 +274,20 @@ impl GradientEditor {
             return;
         }
         let stage = cx.stage;
+        let values = self.values();
         let mut specs = Vec::new();
         for (path, time) in &self.targets {
-            for (attr, value) in [
-                ("colors", Value::FloatList(shown.0.clone())),
-                ("color_stops", Value::Int(self.colors.len() as i64)),
-                ("gradient_type", Value::Enum(self.kind().into())),
-            ] {
+            for (attr, value) in &values {
                 specs.push(bae_anim::AttrOverride {
                     prim: path.clone(),
-                    attr: attr.into(),
+                    attr: (*attr).into(),
                     spec: bae_motion::keys::spec_with_value_at(
-                        stage, path, attr, *time, value, false,
+                        stage,
+                        path,
+                        attr,
+                        *time,
+                        value.clone(),
+                        false,
                     ),
                 });
             }
@@ -259,7 +302,9 @@ impl GradientEditor {
 
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         let id = Id::new("bae-ui-motion.gradient-editor");
-        let shown = dialog::window(ctx, id, tr("Gradient Editor"), |ui| self.body(ui, id));
+        let shown = dialog::window_inset(ctx, id, tr("Gradient Editor"), INSET, |ui| {
+            self.body(ui, id)
+        });
         let session = crate::common::session(cx.resources);
         match shown {
             Some(Outcome::Ok) => {
@@ -344,10 +389,10 @@ impl GradientEditor {
             |ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;
                 ui.vertical(|ui| {
-                    if dialog::pill(ui, tr("OK"), true, true).clicked() {
+                    if dialog::pill_width(ui, tr("OK"), true, true, 64.0).clicked() {
                         out = Outcome::Ok;
                     }
-                    if dialog::pill(ui, tr("Cancel"), false, true).clicked() {
+                    if dialog::pill_width(ui, tr("Cancel"), false, true, 64.0).clicked() {
                         out = Outcome::Cancel;
                     }
                 });
@@ -372,7 +417,7 @@ impl GradientEditor {
         // Eyedropper and Preview to the right of the picker.
         let color_sel = match self.sel {
             Sel::Color(i) => Some(i),
-            Sel::Opacity(_) => None,
+            _ => None,
         };
         ui.scope_builder(
             egui::UiBuilder::new().max_rect(place(426.0, 134.0, 24.0, 24.0)),
@@ -381,7 +426,7 @@ impl GradientEditor {
                     if let Some(rgb) = color_picker::eyedropper_button(ui, id.with("dropper"))
                         && let Some(i) = color_sel
                     {
-                        self.colors[i].1 = rgb;
+                        self.g.colors[i].1 = rgb;
                     }
                 });
             },
@@ -398,12 +443,12 @@ impl GradientEditor {
             egui::UiBuilder::new().max_rect(place(6.0, 163.0, 412.0, 262.0)),
             |ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 2.0);
-                let i = color_sel.unwrap_or(0).min(self.colors.len() - 1);
-                let mut rgb = self.colors[i].1;
+                let i = color_sel.unwrap_or(0).min(self.g.colors.len() - 1);
+                let mut rgb = self.g.colors[i].1;
                 let changed =
                     color_picker::embedded(ui, id.with("picker"), &mut rgb, color_sel.is_some());
                 if changed && color_sel.is_some() {
-                    self.colors[i].1 = rgb;
+                    self.g.colors[i].1 = rgb;
                 }
             },
         );
@@ -411,14 +456,14 @@ impl GradientEditor {
         let keys = dialog::keys(ui.ctx(), true);
         if out == Outcome::None { keys } else { out }
     }
-
     /// Opacity: [ ] %   Location: [ ] %   Delete
     fn stop_fields(&mut self, ui: &mut Ui) {
-        // AE: blue hot numbers ("0 %"), the opacity greyed for a color stop.
-        let hot = |ui: &mut Ui, v: &mut f64, name: &str| {
+        // AE: blue hot numbers ("0 %"), the opacity greyed unless an opacity
+        // stop is selected.
+        let hot = |ui: &mut Ui, v: &mut f64, range: std::ops::RangeInclusive<f64>, name: &str| {
             ui.add(
                 bae_ui::widgets::HotNumber::new(v)
-                    .range(0.0..=100.0)
+                    .range(range)
                     .suffix(" %")
                     .label(name),
             )
@@ -426,61 +471,85 @@ impl GradientEditor {
         };
         dialog::label_to(ui, 40.0, tr("Opacity:"));
         ui.add_space(10.0);
-        match self.sel {
-            Sel::Opacity(i) => {
-                let mut v = (self.alphas[i].1 * 100.0).round();
-                if hot(ui, &mut v, tr("Opacity")) {
-                    self.alphas[i].1 = (v / 100.0).clamp(0.0, 1.0);
-                }
+        if let Sel::Opacity(i) = self.sel {
+            let mut v = (self.g.alphas[i].1 * 100.0).round();
+            if hot(ui, &mut v, 0.0..=100.0, tr("Opacity")) {
+                self.g.alphas[i].1 = (v / 100.0).clamp(0.0, 1.0);
             }
-            Sel::Color(_) => {
-                dialog::enabled_ui(ui, false, |ui| ui.label("– %"));
-            }
+        } else {
+            dialog::enabled_ui(ui, false, |ui| ui.label("– %"));
         }
         dialog::at_x(ui, 110.0);
         dialog::label_to(ui, 167.0, tr("Location:"));
         ui.add_space(10.0);
+        let range = match self.sel {
+            Sel::ColorMid(_) | Sel::OpacityMid(_) => {
+                MIDPOINT_RANGE.0 * 100.0..=MIDPOINT_RANGE.1 * 100.0
+            }
+            _ => 0.0..=100.0,
+        };
         let mut loc = (self.location() * 100.0).round();
-        if hot(ui, &mut loc, tr("Location")) {
+        if hot(ui, &mut loc, range, tr("Location")) {
             self.set_location(loc / 100.0);
         }
         dialog::at_x(ui, 250.0);
-        let can_delete = match self.sel {
-            Sel::Color(_) => self.colors.len() > 2,
-            Sel::Opacity(_) => self.alphas.len() > 2,
-        };
-        dialog::enabled_ui(ui, can_delete, |ui| {
+        dialog::enabled_ui(ui, self.can_delete(), |ui| {
             if dialog::button(ui, tr("Delete"), 0.0).clicked() {
                 self.delete();
             }
         });
     }
 
-    fn location(&self) -> f64 {
+    /// The selected stop's location or the selected midpoint (0–1 of its
+    /// gap).
+    pub(crate) fn location(&self) -> f64 {
         match self.sel {
-            Sel::Color(i) => self.colors[i].0,
-            Sel::Opacity(i) => self.alphas[i].0,
+            Sel::Color(i) => self.g.colors[i].0,
+            Sel::Opacity(i) => self.g.alphas[i].0,
+            Sel::ColorMid(i) => self.g.color_mids[i],
+            Sel::OpacityMid(i) => self.g.alpha_mids[i],
         }
     }
 
-    fn set_location(&mut self, t: f64) {
+    /// Move the selected stop or midpoint (stops stay in location order).
+    pub(crate) fn set_location(&mut self, t: f64) {
+        let mid = t.clamp(MIDPOINT_RANGE.0, MIDPOINT_RANGE.1);
         let t = t.clamp(0.0, 1.0);
         match self.sel {
-            Sel::Color(i) => self.colors[i].0 = t,
-            Sel::Opacity(i) => self.alphas[i].0 = t,
+            Sel::Color(i) => {
+                self.g.colors[i].0 = t;
+                self.sel = Sel::Color(resort(&mut self.g.colors, i));
+            }
+            Sel::Opacity(i) => {
+                self.g.alphas[i].0 = t;
+                self.sel = Sel::Opacity(resort(&mut self.g.alphas, i));
+            }
+            Sel::ColorMid(i) => self.g.color_mids[i] = mid,
+            Sel::OpacityMid(i) => self.g.alpha_mids[i] = mid,
+        }
+    }
+
+    fn can_delete(&self) -> bool {
+        match self.sel {
+            Sel::Color(_) => self.g.colors.len() > 2,
+            Sel::Opacity(_) => self.g.alphas.len() > 2,
+            Sel::ColorMid(_) | Sel::OpacityMid(_) => false,
         }
     }
 
     /// Remove the selected stop (two of each kind stay) and select its
     /// neighbour.
     pub(crate) fn delete(&mut self) {
+        if !self.can_delete() {
+            return;
+        }
         match self.sel {
-            Sel::Color(i) if self.colors.len() > 2 => {
-                self.colors.remove(i);
+            Sel::Color(i) => {
+                remove(&mut self.g.colors, &mut self.g.color_mids, i);
                 self.sel = Sel::Color(i.saturating_sub(1));
             }
-            Sel::Opacity(i) if self.alphas.len() > 2 => {
-                self.alphas.remove(i);
+            Sel::Opacity(i) => {
+                remove(&mut self.g.alphas, &mut self.g.alpha_mids, i);
                 self.sel = Sel::Opacity(i.saturating_sub(1));
             }
             _ => {}
@@ -492,17 +561,46 @@ impl GradientEditor {
     pub(crate) fn add(&mut self, color: bool, t: f64) {
         let t = t.clamp(0.0, 1.0);
         if color {
-            let c = at(&self.colors, t, mix3);
-            self.colors.push((t, c));
-            self.sel = Sel::Color(self.colors.len() - 1);
+            let c = self.g.color_at(t);
+            let k = insert(&mut self.g.colors, &mut self.g.color_mids, t, c);
+            self.sel = Sel::Color(k);
         } else {
-            let a = at(&self.alphas, t, |a, b, u| a + (b - a) * u);
-            self.alphas.push((t, a));
-            self.sel = Sel::Opacity(self.alphas.len() - 1);
+            let a = self.g.alpha_at(t);
+            let k = insert(&mut self.g.alphas, &mut self.g.alpha_mids, t, a);
+            self.sel = Sel::Opacity(k);
         }
     }
 
-    /// The ramp with its stops: pick, add, drag and pull off stops.
+    /// The gaps whose midpoints show: those beside the selected stop, or the
+    /// selected midpoint's; on the color row or not.
+    fn shown_mids(&self) -> (bool, Vec<usize>) {
+        let beside = |i: usize, n: usize| -> Vec<usize> {
+            [i.checked_sub(1), (i + 1 < n).then_some(i)]
+                .into_iter()
+                .flatten()
+                .collect()
+        };
+        match self.sel {
+            Sel::Color(i) => (true, beside(i, self.g.colors.len())),
+            Sel::Opacity(i) => (false, beside(i, self.g.alphas.len())),
+            Sel::ColorMid(i) => (true, vec![i]),
+            Sel::OpacityMid(i) => (false, vec![i]),
+        }
+    }
+
+    /// Where gap `i`'s midpoint is, as a location.
+    fn mid_location(&self, color: bool, i: usize) -> f64 {
+        let (ts, mids) = if color {
+            (locations(&self.g.colors), &self.g.color_mids)
+        } else {
+            (locations(&self.g.alphas), &self.g.alpha_mids)
+        };
+        let m = mids.get(i).copied().unwrap_or(0.5);
+        ts[i] + (ts[i + 1] - ts[i]) * m
+    }
+
+    /// The ramp with its stops: pick, add, drag and pull off stops, drag
+    /// midpoints.
     fn stops(&mut self, ui: &Ui, id: Id, origin: Pos2) {
         let ramp = RAMP.translate(origin.to_vec2());
         let x_of = |t: f64| ramp.left() + t as f32 * ramp.width();
@@ -525,42 +623,76 @@ impl GradientEditor {
             && !ramp.y_range().contains(p.y)
         {
             let color = p.y > ramp.bottom();
-            let near = |stops: &mut dyn Iterator<Item = f64>| {
-                stops
+            let nearest = |ts: &[f64], within: f32| {
+                ts.iter()
                     .enumerate()
-                    .map(|(i, t)| (i, (x_of(t) - p.x).abs()))
-                    .filter(|(_, d)| *d <= STOP_HALF + 1.0)
+                    .map(|(i, t)| (i, (x_of(*t) - p.x).abs()))
+                    .filter(|(_, d)| *d <= within)
                     .min_by(|a, b| a.1.total_cmp(&b.1))
                     .map(|(i, _)| i)
             };
-            let found = if color {
-                near(&mut self.colors.iter().map(|c| c.0)).map(Sel::Color)
+            let stops = if color {
+                locations(&self.g.colors)
             } else {
-                near(&mut self.alphas.iter().map(|a| a.0)).map(Sel::Opacity)
+                locations(&self.g.alphas)
             };
+            let (mid_row, gaps) = self.shown_mids();
+            let mids: Vec<f64> = gaps
+                .iter()
+                .map(|g| self.mid_location(mid_row, *g))
+                .collect();
+            let found = nearest(&stops, STOP_HALF + 1.0)
+                .map(|i| {
+                    if color {
+                        Sel::Color(i)
+                    } else {
+                        Sel::Opacity(i)
+                    }
+                })
+                .or_else(|| {
+                    (mid_row == color)
+                        .then(|| nearest(&mids, DIAMOND + 2.0))
+                        .flatten()
+                        .map(|k| {
+                            if color {
+                                Sel::ColorMid(gaps[k])
+                            } else {
+                                Sel::OpacityMid(gaps[k])
+                            }
+                        })
+                });
             match found {
                 Some(sel) => self.sel = sel,
                 None => self.add(color, t_of(p.x)),
             }
             self.drag = Some(Drag { off: false });
         }
-        if let (Some(drag), Some(p)) = (self.drag.as_mut(), pointer)
+        if let (Some(mut drag), Some(p)) = (self.drag, pointer)
             && resp.dragged()
         {
-            let away = match self.sel {
-                Sel::Color(_) => p.y - ramp.bottom(),
-                Sel::Opacity(_) => ramp.top() - p.y,
-            };
-            let can_go = match self.sel {
-                Sel::Color(_) => self.colors.len() > 2,
-                Sel::Opacity(_) => self.alphas.len() > 2,
-            };
-            drag.off = can_go && away > PULL_OFF;
-            let t = t_of(p.x);
             match self.sel {
-                Sel::Color(i) => self.colors[i].0 = t,
-                Sel::Opacity(i) => self.alphas[i].0 = t,
+                Sel::Color(_) | Sel::Opacity(_) => {
+                    let away = if self.sel.color() {
+                        p.y - ramp.bottom()
+                    } else {
+                        ramp.top() - p.y
+                    };
+                    drag.off = self.can_delete() && away > PULL_OFF;
+                    self.set_location(t_of(p.x));
+                }
+                Sel::ColorMid(i) | Sel::OpacityMid(i) => {
+                    let ts = if self.sel.color() {
+                        locations(&self.g.colors)
+                    } else {
+                        locations(&self.g.alphas)
+                    };
+                    let (x0, x1) = (x_of(ts[i]), x_of(ts[i + 1]));
+                    if x1 - x0 > 1.0 {
+                        self.set_location(((p.x - x0) / (x1 - x0)) as f64);
+                    }
+                }
             }
+            self.drag = Some(drag);
         }
         if released
             && let Some(drag) = self.drag.take()
@@ -575,7 +707,7 @@ impl GradientEditor {
         self.paint_ramp(ui, ramp);
         let pulled = self.drag.is_some_and(|d| d.off);
         let p = ui.painter();
-        for (i, (t, a)) in self.alphas.iter().enumerate() {
+        for (i, (t, a)) in self.g.alphas.iter().enumerate() {
             let sel = self.sel == Sel::Opacity(i);
             if sel && pulled {
                 continue;
@@ -583,12 +715,27 @@ impl GradientEditor {
             let g = ((1.0 - a) * 255.0).round().clamp(0.0, 255.0) as u8;
             stop_marker(p, x_of(*t), ramp.top(), false, Color32::from_gray(g), sel);
         }
-        for (i, (t, c)) in self.colors.iter().enumerate() {
+        for (i, (t, c)) in self.g.colors.iter().enumerate() {
             let sel = self.sel == Sel::Color(i);
             if sel && pulled {
                 continue;
             }
             stop_marker(p, x_of(*t), ramp.bottom(), true, rgba(*c, 1.0), sel);
+        }
+        if !pulled {
+            let (color, gaps) = self.shown_mids();
+            let y = if color {
+                ramp.bottom() + DIAMOND_GAP
+            } else {
+                ramp.top() - DIAMOND_GAP
+            };
+            for g in gaps {
+                let selected = matches!(
+                    (self.sel, color),
+                    (Sel::ColorMid(i), true) | (Sel::OpacityMid(i), false) if i == g
+                );
+                diamond(p, pos2(x_of(self.mid_location(color, g)), y), selected);
+            }
         }
     }
 
@@ -611,20 +758,13 @@ impl GradientEditor {
                 p.rect_filled(cell, 0.0, Color32::from_gray(0xcc));
             }
         }
-        let mut ts: Vec<f64> = [0.0, 1.0]
-            .into_iter()
-            .chain(self.colors.iter().map(|c| c.0))
-            .chain(self.alphas.iter().map(|a| a.0))
-            .map(|t| t.clamp(0.0, 1.0))
-            .collect();
-        ts.sort_by(f64::total_cmp);
+        let mut ts = self.g.ramp_positions(31);
+        ts.insert(0, 0.0);
+        ts.push(1.0);
         ts.dedup();
         let mut mesh = egui::Mesh::default();
         for t in ts {
-            let c = rgba(
-                at(&self.colors, t, mix3),
-                at(&self.alphas, t, |a, b, u| a + (b - a) * u),
-            );
+            let c = rgba(self.g.color_at(t), self.g.alpha_at(t));
             let x = ramp.left() + t as f32 * ramp.width();
             let base = mesh.vertices.len() as u32;
             mesh.colored_vertex(pos2(x, ramp.top()), c);
@@ -681,6 +821,23 @@ fn stop_marker(p: &egui::Painter, x: f32, edge: f32, below: bool, fill: Color32,
     ];
     p.add(egui::Shape::convex_polygon(shape, outline, Stroke::NONE));
     p.rect_filled(body.shrink(2.0), 0.0, fill);
+}
+
+/// A midpoint: AE's hollow diamond, filled when selected.
+fn diamond(p: &egui::Painter, c: Pos2, selected: bool) {
+    let pts = vec![
+        c + vec2(0.0, -DIAMOND),
+        c + vec2(DIAMOND, 0.0),
+        c + vec2(0.0, DIAMOND),
+        c + vec2(-DIAMOND, 0.0),
+    ];
+    let ink = Color32::from_gray(0xd0);
+    let fill = if selected { ink } else { Color32::TRANSPARENT };
+    p.add(egui::Shape::convex_polygon(
+        pts,
+        fill,
+        Stroke::new(1.0, ink),
+    ));
 }
 
 /// The Linear / Radial Gradient button: a small ramp of its kind.
@@ -746,46 +903,54 @@ pub(crate) const STRINGS: &[&str] = &[
 mod tests {
     use super::*;
 
-    #[test]
-    fn stops_read_and_write_in_aes_layout() {
-        // Two color stops (white, red), three opacity stops.
-        let list = [
-            0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.25, 1.0, 1.0,
-        ];
-        let (colors, alphas) = parse(&list, 2);
-        assert_eq!(colors, [(0.0, [1.0; 3]), (1.0, [1.0, 0.0, 0.0])]);
-        assert_eq!(alphas, [(0.0, 1.0), (0.5, 0.25), (1.0, 1.0)]);
-        // A new gradient: white to black, opaque.
-        let (colors, alphas) = parse(&[], 2);
-        assert_eq!(colors, [(0.0, [1.0; 3]), (1.0, [0.0; 3])]);
-        assert_eq!(alphas, [(0.0, 1.0), (1.0, 1.0)]);
-        let mut ed = GradientEditor {
+    fn editor(g: GradientColors) -> GradientEditor {
+        GradientEditor {
             targets: Vec::new(),
-            colors,
-            alphas,
+            g,
             radial: false,
             sel: Sel::Color(0),
+            with_midpoints: false,
             preview: true,
             drag: None,
             previewed: None,
-        };
-        // A stop added in the middle takes the gradient's color there and is
-        // written in location order.
+        }
+    }
+
+    #[test]
+    fn stops_and_midpoints_edit_like_ae() {
+        let mut ed = editor(GradientColors::default());
+        // No midpoint moved: AE's flat layout.
+        assert_eq!(ed.list(), (GradientColors::default().flat(), 0));
+        // A stop added in the middle takes the gradient's color there; its
+        // two gaps are even.
         ed.add(true, 0.5);
-        assert_eq!(ed.colors[2], (0.5, [0.5; 3]));
-        assert_eq!(ed.sel, Sel::Color(2));
-        assert_eq!(
-            ed.list(),
-            [
-                0.0, 1.0, 1.0, 1.0, 0.5, 0.5, 0.5, 0.5, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0
-            ]
-        );
-        // Delete keeps two of each kind.
+        assert_eq!(ed.g.colors[1], (0.5, [0.5; 3]));
+        assert_eq!(ed.sel, Sel::Color(1));
+        assert_eq!(ed.g.color_mids, [0.5, 0.5]);
+        // Its midpoints show beside it; one moved to 25 % is stored after
+        // the opacity stops.
+        assert_eq!(ed.shown_mids(), (true, vec![0, 1]));
+        ed.sel = Sel::ColorMid(1);
+        ed.set_location(0.25);
+        assert_eq!(ed.location(), 0.25);
+        let (list, opacity) = ed.list();
+        assert_eq!(opacity, 2);
+        assert_eq!(&list[list.len() - 3..], [0.5, 0.25, 0.5]);
+        // Midpoints stay in 5 %–95 %.
+        ed.set_location(1.0);
+        assert_eq!(ed.location(), MIDPOINT_RANGE.1);
+        // A stop dragged past another stays selected; stops stay in order.
+        ed.sel = Sel::Color(0);
+        ed.set_location(0.75);
+        assert_eq!(ed.sel, Sel::Color(1));
+        assert_eq!(locations(&ed.g.colors), [0.5, 0.75, 1.0]);
+        // Delete joins the gaps into an even one and keeps two of each kind.
         ed.delete();
+        assert_eq!((ed.g.colors.len(), ed.g.color_mids.len()), (2, 1));
         ed.delete();
-        assert_eq!(ed.colors.len(), 2);
+        assert_eq!(ed.g.colors.len(), 2);
         ed.sel = Sel::Opacity(0);
         ed.delete();
-        assert_eq!(ed.alphas.len(), 2);
+        assert_eq!(ed.g.alphas.len(), 2);
     }
 }

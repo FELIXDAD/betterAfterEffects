@@ -26,6 +26,7 @@
 
 use std::collections::HashMap;
 
+use bae_model::gradient::{GradientColors, MIDPOINT_RANGE};
 use bae_model::{
     AttrSpec, BezierPath, Ease, Expression, FrameRate, Interpolation, Keyframe, KeyframeFlags,
     PrimSpec, PrimTree, PrimType, Specifier, Time, Value,
@@ -1772,7 +1773,8 @@ fn shape_contents(
                     }
                 }
                 "ADBE Vector Grad Colors" if p.is_list(b"GCst") => {
-                    if let Some((a, stops)) = gradient_colors(p, cx.clock, cx.layer, &path, report)
+                    if let Some((a, stops, opacity)) =
+                        gradient_colors(p, cx.clock, cx.layer, &path, report)
                     {
                         spec.attrs.insert(names::encode_names(&[&m]), a);
                         set(
@@ -1780,6 +1782,13 @@ fn shape_contents(
                             crate::export::GRAD_STOPS,
                             Value::Int(stops as i64),
                         );
+                        if opacity > 0 {
+                            set(
+                                &mut spec,
+                                crate::export::GRAD_OPACITY_STOPS,
+                                Value::Int(opacity as i64),
+                            );
+                        }
                     }
                 }
                 _ if p.is_list(b"tdbs") => {
@@ -2041,16 +2050,18 @@ fn split_property(
 /// map in `GCky` with color stops `[position, midpoint, r, g, b, 1]` and
 /// opacity stops `[position, midpoint, alpha]`. They come in AE's flat
 /// layout (`[position, r, g, b]` per color stop, then `[position, alpha]`
-/// per opacity stop), with the number of color stops.
+/// per opacity stop), with the midpoints after them when some is not 50 %
+/// (`bae_model::gradient`); and the numbers of color stops and of opacity
+/// stops before the midpoints (0: no midpoints).
 fn gradient_colors(
     gcst: &Chunk<'_>,
     clock: &Clock,
     layer: &LayerInfo,
     path: &str,
     report: &mut Vec<ReportItem>,
-) -> Option<(AttrSpec, usize)> {
+) -> Option<(AttrSpec, usize, usize)> {
     const MN: &str = "ADBE Vector Grad Colors";
-    let parsed: Vec<Option<(Vec<f64>, usize, bool)>> = gcst
+    let parsed: Vec<Option<GradientColors>> = gcst
         .list_child(b"GCky")
         .map(|k| {
             k.children
@@ -2060,23 +2071,30 @@ fn gradient_colors(
                 .collect()
         })
         .unwrap_or_default();
-    if parsed.iter().flatten().any(|(_, _, midpoint)| *midpoint) {
+    let mut all = parsed.iter().flatten();
+    let first = all.next();
+    let stops = first.map_or(0, |g| g.colors.len());
+    let counts = |g: &GradientColors| (g.colors.len(), g.alphas.len());
+    // Midpoints are kept when every key has as many stops of each kind as
+    // the first (they share `color_stops` and `opacity_stops`).
+    let midpoints = parsed.iter().flatten().any(GradientColors::has_midpoints);
+    let keep = midpoints && first.is_some_and(|f| all.all(|g| counts(g) == counts(f)));
+    if midpoints && !keep {
         unsupported(
             report,
             path,
             Some(MN),
-            "gradient midpoints other than 50% are not kept: BAE blends the stops evenly",
+            "gradient midpoints other than 50% are not kept when the keys have different numbers of stops",
         );
     }
-    let stops = parsed
-        .iter()
-        .flatten()
-        .map(|(_, n, _)| *n)
-        .next()
-        .unwrap_or(0);
+    let opacity = if keep {
+        first.map_or(0, |g| g.alphas.len())
+    } else {
+        0
+    };
     let values: Vec<Option<Value>> = parsed
         .into_iter()
-        .map(|g| g.map(|(flat, _, _)| Value::FloatList(flat)))
+        .map(|g| g.map(|g| Value::FloatList(if keep { g.to_list().0 } else { g.flat() })))
         .collect();
     let attr = split_property(
         gcst.list_child(b"tdbs")?,
@@ -2087,12 +2105,11 @@ fn gradient_colors(
         MN,
         report,
     )?;
-    Some((attr, stops))
+    Some((attr, stops, opacity))
 }
 
-/// One gradient's XML: AE's flat layout, the number of color stops, and
-/// whether a midpoint is not 50 %.
-fn gradient(xml: &str) -> Option<(Vec<f64>, usize, bool)> {
+/// One gradient's XML. A stop's midpoint is the one of the gap after it.
+fn gradient(xml: &str) -> Option<GradientColors> {
     // The float arrays after each `<key>name</key>`.
     let arrays = |key: &str| -> Vec<Vec<f64>> {
         let tag = format!("<key>{key}</key>");
@@ -2124,19 +2141,22 @@ fn gradient(xml: &str) -> Option<(Vec<f64>, usize, bool)> {
         .collect();
     colors.sort_by(|a, b| a[0].total_cmp(&b[0]));
     alphas.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    let midpoint = colors
-        .iter()
-        .map(|c| c[1])
-        .chain(alphas.iter().map(|a| a[1]))
-        .any(|m| (m - 0.5).abs() > 1e-6);
-    let mut flat = Vec::with_capacity(colors.len() * 4 + alphas.len() * 2);
-    for c in &colors {
-        flat.extend([c[0], c[2], c[3], c[4]]);
-    }
-    for a in &alphas {
-        flat.extend([a[0], a[2]]);
-    }
-    Some((flat, colors.len(), midpoint))
+    let mid = |m: f64| m.clamp(MIDPOINT_RANGE.0, MIDPOINT_RANGE.1);
+    let gaps = |n: usize| n.saturating_sub(1);
+    Some(GradientColors {
+        color_mids: colors
+            .iter()
+            .take(gaps(colors.len()))
+            .map(|c| mid(c[1]))
+            .collect(),
+        alpha_mids: alphas
+            .iter()
+            .take(gaps(alphas.len()))
+            .map(|a| mid(a[1]))
+            .collect(),
+        colors: colors.iter().map(|c| (c[0], [c[2], c[3], c[4]])).collect(),
+        alphas: alphas.iter().map(|a| (a[0], a[2])).collect(),
+    })
 }
 
 /// One path (`shap`): a header with the closed flag and the bounding box
