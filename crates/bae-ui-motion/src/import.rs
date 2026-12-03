@@ -953,6 +953,7 @@ pub(crate) fn import_multiple(cx: &mut PanelContext<'_>, session: &SharedSession
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Relink Assets", "批量重新链接素材"),
     ("Finding missing footage…", "正在查找缺失素材…"),
     ("Additional footage items found:", "自动找回的其他素材："),
     ("Still missing:", "仍缺失的素材："),
