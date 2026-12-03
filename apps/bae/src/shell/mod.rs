@@ -1676,7 +1676,7 @@ impl Shell {
         match view.surface.acquire() {
             Ok(Some(frame)) => {
                 let acquired = Instant::now();
-                view.renderer.render(
+                let draw = view.renderer.render(
                     &view.gpu,
                     &view.egui_ctx,
                     ui_output,
@@ -1688,12 +1688,26 @@ impl Shell {
                 let suboptimal = frame.is_suboptimal();
                 let submitting = Instant::now();
                 frame.present();
+                let presented_at = Instant::now();
                 tracing::debug!(target: "bae_frame", ui_frame = self.ui_passes, ui_us = (acquiring-frame_start).as_micros() as u64,
                     acquire_us = (acquired-acquiring).as_micros() as u64,
-                    draw_us = (submitting-acquired).as_micros() as u64, present_us = submitting.elapsed().as_micros() as u64,
+                    draw_us = (submitting-acquired).as_micros() as u64, present_us = (presented_at-submitting).as_micros() as u64,
                     mode = ?view.surface.config().present_mode, "native presentation");
-                if let Some(session) = session {
-                    session.lock().frame_presented(Instant::now());
+                let picture = session.and_then(|s| s.lock().record_presentation(presented_at));
+                let ack = presented_at.elapsed();
+                if let Some((ordinal, frame, interval)) = picture
+                    && interval.max(ack) >= Duration::from_millis(12)
+                {
+                    tracing::debug!(target: "bae_preview_sample", ui_frame = self.ui_passes, ordinal, frame,
+                        interval_us = interval.as_micros() as u64, acknowledge_us = ack.as_micros() as u64,
+                        before_redraw_us = interval.saturating_sub(presented_at - frame_start).as_micros() as u64,
+                        ui_us = (acquiring-frame_start).as_micros() as u64,
+                        acquire_us = (acquired-acquiring).as_micros() as u64,
+                        draw_us = (submitting-acquired).as_micros() as u64,
+                        textures_us = draw.textures, tessellate_us = draw.tessellate,
+                        buffers_us = draw.buffers, encode_us = draw.encode,
+                        queue_submit_us = draw.submit, free_us = draw.free,
+                        present_us = (presented_at-submitting).as_micros() as u64, "slow preview presentation");
                 }
                 if suboptimal {
                     view.surface.handle_suboptimal();

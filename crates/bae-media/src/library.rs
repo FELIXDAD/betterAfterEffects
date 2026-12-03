@@ -147,11 +147,17 @@ struct Session {
     used: AtomicU64,
     /// A read-ahead job runs on it.
     reading_ahead: AtomicBool,
-    decoder: Mutex<Box<dyn MediaSource>>,
+    decoder: Mutex<Decoder>,
     /// Its share of [`DecoderLimits::budget`] ([`decoder_cost`]), given back
     /// to `load` when the decoder closes.
     cost: u64,
     _charge: DecoderCharge,
+}
+
+struct Decoder {
+    source: Box<dyn MediaSource>,
+    /// Last successful reader of this picture, including delivery at a second size.
+    last_reader: Option<crate::timing::Role>,
 }
 
 struct DecoderCharge {
@@ -176,7 +182,10 @@ impl Session {
             prefetching: AtomicBool::new(false),
             used: AtomicU64::new(now),
             reading_ahead: AtomicBool::new(false),
-            decoder: Mutex::new(decoder),
+            decoder: Mutex::new(Decoder {
+                source: decoder,
+                last_reader: None,
+            }),
             cost,
             _charge: DecoderCharge {
                 cost,
@@ -761,10 +770,11 @@ impl MediaLibrary {
         if let Some(frame) = self.cache.get(&key) {
             return Ok(frame);
         }
-        let (session, _) = self
+        let (session, asked) = self
             .session(&file, path, options, index, Pick::Open)?
             .expect("opens a decoder");
-        decode(&session, &self.cache, key, &request, gpu).inspect_err(|e| self.failed(path, e))
+        decode(&session, asked, &self.cache, key, &request, gpu)
+            .inspect_err(|e| self.failed(path, e))
     }
 
     /// [`Self::frame_at`] for playback: when the frames are asked for in
@@ -825,7 +835,7 @@ impl MediaLibrary {
         let frame = match cached {
             Some(frame) => frame,
             None => {
-                let frame = decode(&session, &self.cache, key, &request, gpu)
+                let frame = decode(&session, asked, &self.cache, key, &request, gpu)
                     .inspect_err(|e| self.failed(path, e))?;
                 crate::timing::waited(started.elapsed());
                 frame
@@ -848,7 +858,18 @@ impl MediaLibrary {
             // Weight by the global decoder quota, including other movies.
             let share = self.cache.stats().budget / READ_AHEAD_SHARE;
             let allowance = share.saturating_mul(session.cost) / self.limits.budget.max(1);
-            let count = (allowance / bytes.max(1)).min(READ_AHEAD_FRAMES) as i64;
+            // A/B the speculative horizon without changing graph prefetch,
+            // the decoder quota, or the work needed by a foreground request.
+            static AHEAD: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| {
+                let frames = std::env::var("BAE_MOVIE_READ_AHEAD_FRAMES")
+                    .ok()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .unwrap_or(READ_AHEAD_FRAMES)
+                    .min(READ_AHEAD_FRAMES);
+                tracing::debug!(target: "bae_preview_sample", frames, "movie read-ahead limit");
+                frames
+            });
+            let count = (allowance / bytes.max(1)).min(*AHEAD) as i64;
             if count == 0 {
                 session.reading_ahead.store(false, Ordering::Relaxed);
                 return Ok(frame);
@@ -950,7 +971,8 @@ impl MediaLibrary {
             .session(&file, path, options, request.index, Pick::Any)?
             .expect("a file has a decoder");
         let mut decoder = session.decoder.lock();
-        let result = decoder.decode_cpu(request);
+        let result = decoder.source.decode_cpu(request);
+        decoder.last_reader = result.as_ref().ok().map(|_| crate::timing::role());
         session.decoded.store(
             if result.is_ok() {
                 request.index
@@ -1311,31 +1333,45 @@ impl Janitor {
 /// Frame `request` of `key` from the cache, else decoded by `session`.
 fn decode(
     session: &Session,
+    previous_demand: i64,
     cache: &FrameCache,
     key: FrameKey,
     request: &FrameRequest,
     gpu: &MediaGpu,
 ) -> Result<GpuFrame, MediaError> {
     let trace = tracing::enabled!(target: "bae_movie_request", tracing::Level::TRACE);
-    let started = trace.then(Instant::now);
+    let measure = trace || tracing::enabled!(target: "bae_preview_sample", tracing::Level::DEBUG);
+    let started = measure.then(Instant::now);
     let mut decoder = session.decoder.lock();
-    let locked = trace.then(Instant::now);
+    let locked = measure.then(Instant::now);
+    let last_reader = decoder.last_reader;
     let cursor = session.decoded.load(Ordering::Relaxed);
     // Recheck after locking: a concurrent read might already have delivered it.
     let cached = cache.contains(&key).then(|| cache.get(&key)).flatten();
     let coalesced = cached.is_some();
-    let before = trace.then(crate::timing::thread_requests);
+    let before = measure.then(crate::timing::thread_requests);
     let result = match cached {
         Some(frame) => Ok(frame),
-        None => decode_locked(session, decoder.as_mut(), cache, key, request, gpu),
+        None => decode_locked(session, &mut decoder, cache, key, request, gpu),
     };
     drop(decoder);
     if let (Some(started), Some(locked), Some(before)) = (started, locked, before) {
         let after = crate::timing::thread_requests();
+        let read = locked.elapsed();
+        let lock = locked - started;
+        let seeks = after.seeks - before.seeks;
+        let passed = after.passed - before.passed;
+        if session.cost > 0 && lock + read >= Duration::from_millis(12) {
+            tracing::debug!(target: "bae_preview_sample", source = key.source, source_frame = key.index,
+                downscale = request.downscale, variant = key.variant, decoder = session.serial,
+                cursor = ?(cursor != NOT_ASKED).then_some(cursor), ?last_reader, coalesced,
+                previous_demand = ?(previous_demand != NOT_ASKED).then_some(previous_demand),
+                lock_us = lock.as_micros() as u64, read_us = read.as_micros() as u64,
+                seeks, passed, "slow movie request");
+        }
         tracing::trace!(target: "bae_movie_request", decoder = session.serial,
             cursor = ?(cursor != NOT_ASKED).then_some(cursor), coalesced,
-            lock_us = (locked - started).as_micros() as u64, read_us = locked.elapsed().as_micros() as u64,
-            seeks = after.seeks - before.seeks, passed = after.passed - before.passed, "demand read");
+            lock_us = lock.as_micros() as u64, read_us = read.as_micros() as u64, seeks, passed, "demand read");
     }
     result
 }
@@ -1357,20 +1393,21 @@ fn try_next(
     if cursor.checked_add(1) != Some(request.index) || !file.can_read_past(cursor, cache) {
         return false;
     }
-    cache.contains(&key)
-        || decode_locked(session, decoder.as_mut(), cache, key, request, gpu).is_ok()
+    cache.contains(&key) || decode_locked(session, &mut decoder, cache, key, request, gpu).is_ok()
 }
 
 fn decode_locked(
     session: &Session,
-    decoder: &mut dyn MediaSource,
+    decoder: &mut Decoder,
     cache: &FrameCache,
     key: FrameKey,
     request: &FrameRequest,
     gpu: &MediaGpu,
 ) -> Result<GpuFrame, MediaError> {
     session.decoded.store(NOT_ASKED, Ordering::Relaxed);
-    let frame = decoder.decode_gpu(request, gpu)?;
+    decoder.last_reader = None;
+    let frame = decoder.source.decode_gpu(request, gpu)?;
+    decoder.last_reader = Some(crate::timing::role());
     session.decoded.store(request.index, Ordering::Relaxed);
     cache.insert(key, frame.clone());
     Ok(frame)

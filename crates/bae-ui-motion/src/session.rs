@@ -131,6 +131,7 @@ pub(crate) struct PlaybackStats {
     pub dropped: u64,
     drawn: Option<Time>,
     next_source: u64,
+    last_presentation: Option<Instant>,
     sample: Option<Instant>,
     frames: u32,
     slow: bool,
@@ -1947,8 +1948,15 @@ impl Session {
 
     /// Count only frames submitted to the native presentation surface.
     pub fn frame_presented(&mut self, now: Instant) {
+        let _ = self.record_presentation(now);
+    }
+
+    /// For a newly displayed picture, returns its ordinal, composition frame and
+    /// interval since the previous distinct picture in this preview.
+    pub fn record_presentation(&mut self, now: Instant) -> Option<(u64, i64, Duration)> {
         let skip = self.preview_options().skip;
-        let Some(pb) = &mut self.playback else { return };
+        let pb = self.playback.as_mut()?;
+        let mut presented = None;
         let stats = &mut self.playback_stats;
         if let Some(time) = stats.drawn.take() {
             let (first, last) = pb.frame_range();
@@ -1967,9 +1975,18 @@ impl Session {
                         output.hold_for_video(false);
                     }
                 }
+                let frame = pb.rate.time_to_frame(time);
+                let interval = stats
+                    .last_presentation
+                    .replace(now)
+                    .map_or(Duration::ZERO, |previous| {
+                        now.saturating_duration_since(previous)
+                    });
+                presented = Some((source, frame, interval));
                 tracing::trace!(
                     ordinal = source,
-                    frame = pb.rate.time_to_frame(time),
+                    frame,
+                    interval_us = interval.as_micros() as u64,
                     "preview frame presented"
                 );
             }
@@ -1990,6 +2007,7 @@ impl Session {
             stats.frames = 0;
             stats.sample = Some(now);
         }
+        presented
     }
 }
 
@@ -2152,10 +2170,20 @@ mod tests {
         s.tick(now);
         assert_eq!(s.time(&i.path), time(0));
         assert!(s.playback_deadline().is_none());
-        for frame in [0, 1, 2, 0, 1, 2] {
+        for (ordinal, frame) in [0, 1, 2, 0, 1, 2].into_iter().enumerate() {
             assert_eq!(s.time(&i.path), time(frame));
             s.drew_preview(time(frame));
-            s.frame_presented(now);
+            let gap = if ordinal == 0 {
+                Duration::ZERO
+            } else {
+                Duration::from_millis(75)
+            };
+            assert_eq!(
+                s.record_presentation(now),
+                Some((ordinal as u64, frame, gap))
+            );
+            s.drew_preview(time(frame));
+            assert_eq!(s.record_presentation(now + Duration::from_millis(1)), None);
             assert!(s.playback_deadline().is_some());
             now += Duration::from_millis(75);
             s.tick(now);

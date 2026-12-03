@@ -52,7 +52,7 @@ static WAIT_NANOS: AtomicU64 = AtomicU64::new(0);
 static WAIT_COUNT: AtomicU64 = AtomicU64::new(0);
 
 /// Work on the requesting thread, a parallel graph visit, or sequential read-ahead.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Role {
     Demand,
     Graph,
@@ -62,6 +62,10 @@ pub(crate) enum Role {
 thread_local! {
     static ROLE: Cell<Role> = const { Cell::new(Role::Demand) };
     static LOCAL: Cell<RequestTime> = Cell::default();
+}
+
+pub(crate) fn role() -> Role {
+    ROLE.get()
 }
 
 pub(crate) fn set_role(role: Role) {

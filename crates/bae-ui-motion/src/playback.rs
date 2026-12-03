@@ -1427,6 +1427,9 @@ fn render_worker(
         let _composition = tracing::trace_span!(target: "bae_movie_request", "composition",
             frame = job.rc.frame_rate.time_to_frame(time), comp = %job.rc.path)
         .entered();
+        let _sample = tracing::debug_span!(target: "bae_preview_sample", "cold",
+            frame = job.rc.frame_rate.time_to_frame(time))
+        .entered();
         let before = bae_media::timing::thread_requests();
         let result = engine
             .render(
@@ -1512,8 +1515,18 @@ fn render_worker(
                     let (shared, slot) = (shared.clone(), slot.clone());
                     let (key, deps) = (scene.key.frame(time), deps.clone());
                     let eager = {
+                        // Compare publication policies on the same binary and driver.
+                        static WAIT_FOR_GPU: std::sync::LazyLock<bool> = std::sync::LazyLock::new(
+                            || {
+                                let wait =
+                                    std::env::var("BAE_PREVIEW_WAIT_FOR_GPU").as_deref() == Ok("1");
+                                tracing::debug!(target: "bae_preview_sample", wait_for_gpu = wait, "full-screen cold frame policy");
+                                wait
+                            },
+                        );
                         let state = shared.state.lock().unwrap();
-                        state.epoch == epoch
+                        !*WAIT_FOR_GPU
+                            && state.epoch == epoch
                             && state.demand.as_ref().is_some_and(|d| d.present_on_submit)
                     };
                     let publish_frame = move || {
