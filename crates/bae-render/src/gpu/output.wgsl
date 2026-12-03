@@ -38,7 +38,9 @@ fn fs_out(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if all(p >= vec2<i32>(0)) && all(p < size) {
         c = textureLoad(t_in, p, 0);
     }
-    c.a = clamp(c.a, 0.0, 1.0);
+    if params.mode.y == 0u {
+        c.a = clamp(c.a, 0.0, 1.0);
+    }
     // Viewer display (AE Exposure, Show Channel): never in exports.
     if params.bg.w != 0.0 {
         c = vec4<f32>(c.rgb * exp2(params.bg.w), c.a);
