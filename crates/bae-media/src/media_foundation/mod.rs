@@ -21,8 +21,8 @@ mod tests;
 mod trim;
 
 pub use encode::{MfWriterFormat, cached_encoder_availability, encoder_available};
-pub(crate) use platform::{use_adapter, video_memory};
 use platform::{Platform, frame_index, timestamp};
+pub(crate) use platform::{use_adapter, video_memory};
 pub use trim::MfTrimmer;
 
 use std::path::Path;
@@ -113,6 +113,8 @@ struct Source {
     shared: Option<share::SharedFrames>,
     /// Sharing failed once: frames are read back instead.
     share_failed: bool,
+    /// Opened with hardware decoding allowed.
+    hardware: bool,
     platform: Platform,
 }
 
@@ -257,6 +259,7 @@ impl Source {
                 reported: false,
                 shared: None,
                 share_failed: false,
+                hardware,
                 platform,
             })
         }
@@ -371,6 +374,12 @@ impl Source {
             return;
         }
         let video = self.info.video.as_ref().unwrap();
+        let subtype = if video.codec == "hevc" {
+            MFVideoFormat_HEVC
+        } else {
+            MFVideoFormat_H264
+        };
+        let registered = self.platform.decoder_names(subtype, self.hardware);
         // SAFETY: queries on live COM objects; strings are freed by `string`.
         let (chain, on_gpu) = unsafe {
             let on_gpu = sample
@@ -387,7 +396,11 @@ impl Source {
                     {
                         break;
                     }
-                    chain.push(describe_transform(category, transform.as_ref()));
+                    chain.push(describe_transform(
+                        category,
+                        transform.as_ref(),
+                        &registered,
+                    ));
                 }
             }
             (chain, on_gpu)
@@ -492,10 +505,17 @@ fn output_layout(reader: &IMFSourceReader) -> windows::core::Result<YuvLayout> {
 }
 
 /// "name (decoder, hardware MFT, D3D11-aware)" for a transform of the reader.
+/// Decoders that do not carry their name are looked up among the
+/// `registered` decoders by class; failing that, the best registered one is
+/// named (the one the reader tries first), marked as such.
 ///
 /// # Safety
 /// `transform` must be a live MFT.
-unsafe fn describe_transform(category: GUID, transform: Option<&IMFTransform>) -> String {
+unsafe fn describe_transform(
+    category: GUID,
+    transform: Option<&IMFTransform>,
+    registered: &[(String, Option<GUID>)],
+) -> String {
     let kind = if category == MFT_CATEGORY_VIDEO_DECODER {
         "decoder"
     } else if category == MFT_CATEGORY_VIDEO_PROCESSOR {
@@ -517,14 +537,32 @@ unsafe fn describe_transform(category: GUID, transform: Option<&IMFTransform>) -
         if attrs.GetUINT32(&MF_SA_D3D11_AWARE).unwrap_or(0) != 0 {
             notes.push("D3D11-aware".into());
         }
-        let name = string(&attrs, &MFT_FRIENDLY_NAME_Attribute)
+        let class = attrs
+            .GetGUID(&MFT_TRANSFORM_CLSID_Attribute)
+            .ok()
             .or_else(|| {
-                attrs
-                    .GetGUID(&MFT_TRANSFORM_CLSID_Attribute)
-                    .ok()
-                    .map(|g| format!("{g:?}"))
-            })
-            .unwrap_or_else(|| "unnamed".into());
+                transform
+                    .and_then(|t| t.cast::<windows::Win32::System::Com::IPersist>().ok())
+                    .and_then(|p| p.GetClassID().ok())
+            });
+        let decoder = category == MFT_CATEGORY_VIDEO_DECODER;
+        let known = string(&attrs, &MFT_FRIENDLY_NAME_Attribute).or_else(|| {
+            let class = class?;
+            registered
+                .iter()
+                .find(|(_, c)| *c == Some(class))
+                .map(|(name, _)| name.clone())
+        });
+        let name = match known {
+            Some(name) => name,
+            None => match registered.first().filter(|_| decoder) {
+                Some((name, _)) => {
+                    notes.push("best registered match".into());
+                    name.clone()
+                }
+                None => class.map_or_else(|| "unnamed".into(), |g| format!("{g:?}")),
+            },
+        };
         format!("{name} ({})", notes.join(", "))
     }
 }

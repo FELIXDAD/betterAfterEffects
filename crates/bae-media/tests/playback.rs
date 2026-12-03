@@ -10,7 +10,10 @@
 //!
 //! `BAE_PLAYBACK_CASES=h264-1080,hevc-2160` limits the cases (also
 //! `hevc10-2160`, 10-bit). The movies are written by the platform encoders
-//! (`MediaEncoders`: AVFoundation, Media Foundation). Each line ends with the
+//! (`MediaEncoders`: AVFoundation, Media Foundation); a case whose movie the
+//! platform cannot write (Media Foundation writes 8-bit only) is skipped
+//! unless `BAE_PLAYBACK_<NAME>` names a movie to play for its 4K case
+//! (`BAE_PLAYBACK_HEVC10=D:\clip10.mp4`, at least 6 s long). Each line ends with the
 //! decoders' time per frame in each stage (`bae_media::timing`): decode,
 //! readback to the CPU, upload (or wrapping the decoder's surface), and the
 //! conversion to the working format. 4K also plays at Half resolution
@@ -137,6 +140,8 @@ fn play(
 
 /// Writes a benchmark movie: textured frames (the encoder spends bits like
 /// on camera footage) at a camera-like bit rate, a keyframe every 2 s.
+/// Fails when the platform's encoder cannot write it (Media Foundation
+/// writes 8-bit only).
 fn write_movie(
     path: &Path,
     codec: VideoCodec,
@@ -144,7 +149,7 @@ fn write_movie(
     width: u32,
     height: u32,
     frames: u32,
-) {
+) -> Result<(), bae_media::MediaError> {
     let mut settings = EncodeSettings::new(path, codec, width, height, RATE);
     settings.keyframe_interval = Some(60);
     settings.bit_depth = bit_depth;
@@ -153,7 +158,7 @@ fn write_movie(
     } else {
         15_000_000
     });
-    let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
+    let mut writer = MediaEncoders::builtin().create(&settings)?;
     for i in 0..frames {
         let mut data = Vec::with_capacity(width as usize * height as usize * 4);
         for y in 0..height {
@@ -175,6 +180,7 @@ fn write_movie(
             .unwrap();
     }
     writer.finish().unwrap();
+    Ok(())
 }
 
 /// The decoders' time per frame in each stage since the last call.
@@ -238,10 +244,45 @@ fn staggered_layers_of_one_movie() {
                 continue;
             }
             let ext = if cfg!(windows) { "mp4" } else { "mov" };
-            let path = dir.path().join(format!("{case}.{ext}"));
-            write_movie(&path, codec, bit_depth, width, height, frames);
+            // A movie of the user's (`BAE_PLAYBACK_HEVC10` for hevc10-2160,
+            // say) instead of a written one: no frame check, played as far as
+            // it goes.
+            let given = std::env::var_os(format!("BAE_PLAYBACK_{}", name.to_uppercase()))
+                .filter(|_| height > 1080)
+                .map(std::path::PathBuf::from);
+            let (path, end) = match given {
+                Some(path) => {
+                    let info = library().info(&path, &OpenOptions::default());
+                    let count = info
+                        .as_ref()
+                        .ok()
+                        .and_then(|i| i.video.as_ref()?.frame_count)
+                        .unwrap_or(0) as i64;
+                    if count <= first + 30 {
+                        let why = info.err().map_or_else(
+                            || format!("{count} frames, needs more than {}", first + 30),
+                            |e| e.to_string(),
+                        );
+                        println!("{case:<12} skipped: {}: {why}", path.display());
+                        continue;
+                    }
+                    (path, count.min(end))
+                }
+                None => {
+                    let path = dir.path().join(format!("{case}.{ext}"));
+                    if let Err(error) = write_movie(&path, codec, bit_depth, width, height, frames)
+                    {
+                        println!(
+                            "{case:<12} skipped: cannot write the movie ({error}); set BAE_PLAYBACK_{} to a {bit_depth}-bit {name} movie of at least 6 s",
+                            name.to_uppercase()
+                        );
+                        continue;
+                    }
+                    check_frames(&library(), &gpu, &path, width, first + 10);
+                    (path, end)
+                }
+            };
             let mb = std::fs::metadata(&path).unwrap().len() as f64 / 1e6;
-            check_frames(&library(), &gpu, &path, width, first + 10);
             // (layers, downscale): Half resolution asks for half-size frames.
             let counts: &[(i64, u8)] = if height > 1080 {
                 &[(1, 1), (2, 1), (4, 1), (4, 2)]
@@ -270,7 +311,9 @@ fn staggered_layers_of_one_movie() {
                 report.push(format!("    decoder: {decoder}"));
                 println!("{}", report.last().unwrap());
             }
-            std::fs::remove_file(&path).unwrap();
+            if path.starts_with(dir.path()) {
+                std::fs::remove_file(&path).unwrap();
+            }
         }
     }
     println!(

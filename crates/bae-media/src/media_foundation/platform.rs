@@ -158,7 +158,13 @@ impl Platform {
         }
     }
 
-    pub fn warm_decoder(&self, subtype: GUID, hardware: bool) -> windows::core::Result<()> {
+    /// The registered decoders for `subtype`, best first (the order the
+    /// Source Reader tries them in).
+    fn decoder_activates(
+        &self,
+        subtype: GUID,
+        hardware: bool,
+    ) -> windows::core::Result<Vec<IMFActivate>> {
         let input = MFT_REGISTER_TYPE_INFO {
             guidMajorType: MFMediaType_Video,
             guidSubtype: subtype,
@@ -170,8 +176,8 @@ impl Platform {
         }
         let mut list = std::ptr::null_mut();
         let mut count = 0;
-        // SAFETY: MFTEnumEx gives us an array of owned activation objects. The
-        // preferred available decoder is activated on the warm-up MTA thread.
+        // SAFETY: MFTEnumEx gives us an array of owned activation objects;
+        // they are moved out and the array is freed.
         unsafe {
             (self.enumerate)(
                 MFT_CATEGORY_VIDEO_DECODER,
@@ -182,19 +188,46 @@ impl Platform {
                 &mut count,
             )
             .ok()?;
-            if !list.is_null() {
-                let items = std::ptr::slice_from_raw_parts_mut(list, count as usize);
-                let result = (&*items).first().and_then(Option::as_ref).map(|decoder| {
-                    let transform: IMFTransform = decoder.ActivateObject()?;
-                    let _ = transform.GetInputAvailableType(0, 0);
-                    decoder.ShutdownObject()
-                });
-                std::ptr::drop_in_place(items);
-                CoTaskMemFree(Some(list.cast()));
-                result.transpose()?;
+            if list.is_null() {
+                return Ok(Vec::new());
+            }
+            let items = std::slice::from_raw_parts_mut(list, count as usize);
+            let activates = items.iter_mut().filter_map(Option::take).collect();
+            CoTaskMemFree(Some(list.cast()));
+            Ok(activates)
+        }
+    }
+
+    pub fn warm_decoder(&self, subtype: GUID, hardware: bool) -> windows::core::Result<()> {
+        // SAFETY: the preferred available decoder is activated on the warm-up
+        // MTA thread and shut down again.
+        unsafe {
+            if let Some(decoder) = self.decoder_activates(subtype, hardware)?.first() {
+                let transform: IMFTransform = decoder.ActivateObject()?;
+                let _ = transform.GetInputAvailableType(0, 0);
+                decoder.ShutdownObject()?;
             }
         }
         Ok(())
+    }
+
+    /// Friendly name and class of each decoder registered for `subtype`,
+    /// best first.
+    pub fn decoder_names(&self, subtype: GUID, hardware: bool) -> Vec<(String, Option<GUID>)> {
+        let activates = self
+            .decoder_activates(subtype, hardware)
+            .unwrap_or_default();
+        activates
+            .iter()
+            .map(|activate| {
+                // SAFETY: attribute reads on live activation objects.
+                unsafe {
+                    let name = super::string(activate, &MFT_FRIENDLY_NAME_Attribute)
+                        .unwrap_or_else(|| "unnamed decoder".into());
+                    (name, activate.GetGUID(&MFT_TRANSFORM_CLSID_Attribute).ok())
+                }
+            })
+            .collect()
     }
 
     pub fn open_url<T: Interface>(
