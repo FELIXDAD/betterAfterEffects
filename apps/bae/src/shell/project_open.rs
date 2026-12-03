@@ -18,7 +18,7 @@ use crate::view_state::{self, PreparedView};
 pub(super) struct Prepared {
     pub opened: OpenedProject,
     pub report: Option<ImportReport>,
-    pub fonts: Vec<Vec<u8>>,
+    pub fonts: bae_text::PreparedProjectFonts,
     pub view: PreparedView,
 }
 
@@ -33,7 +33,7 @@ impl Prepared {
                 assets: Default::default(),
             },
             report: None,
-            fonts: Vec::new(),
+            fonts: Default::default(),
             view,
         }
     }
@@ -56,7 +56,19 @@ impl Progress {
     }
 }
 
-type Read = Result<Prepared, String>;
+#[derive(Debug)]
+pub(super) struct ReadError {
+    pub summary: String,
+    detail: String,
+}
+
+impl std::fmt::Display for ReadError {
+    fn fmt(&self, fmt: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(fmt, "{}\n{}", self.summary, self.detail)
+    }
+}
+
+type Read = Result<Prepared, ReadError>;
 
 pub(super) struct ProjectOpen {
     pub path: PathBuf,
@@ -118,7 +130,8 @@ impl ProjectOpen {
                         return Err(io::Error::other("project open cancelled"));
                     }
                     let mut p = state.lock().unwrap();
-                    if stage != p.stage || log_at.get().elapsed() >= Duration::from_millis(250) {
+                    let finished = count.is_some_and(|(done, total)| total > 0 && done == total && p.count != count);
+                    if stage != p.stage || finished || log_at.get().elapsed() >= Duration::from_millis(250) {
                         log_at.set(Instant::now());
                         tracing::debug!(target: "bae_open", ms = started.elapsed().as_millis() as u64, stage, detail, ?count);
                     }
@@ -136,17 +149,19 @@ impl ProjectOpen {
                     // Classification can access a slow volume. Release the progress lock first.
                     let step = state.lock().unwrap().label();
                     let summary = crate::file_error::describe_open(&file, &err);
-                    format!("{}\n{step}\n{summary}\n{err:#}", tr("Could not open the project."))
+                    ReadError {
+                        summary: format!("{}\n{step}\n{summary}", tr("Could not open the project.")),
+                        detail: format!("{err:#}"),
+                    }
                 });
                 let _ = tx.send(read);
                 wake();
             });
         if let Err(error) = spawned {
-            let _ = failed.send(Err(format!(
-                "{} · {}\n{error}",
-                tr("Opening project"),
-                path.display()
-            )));
+            let _ = failed.send(Err(ReadError {
+                summary: format!("{} · {}", tr("Opening project"), path.display()),
+                detail: error.to_string(),
+            }));
         }
         Self {
             path,
@@ -168,12 +183,14 @@ impl ProjectOpen {
         match self.rx.try_recv() {
             Ok(read) => Some(read),
             Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => Some(Err(format!(
-                "{}\n{}\n{}",
-                self.path.display(),
-                self.progress.lock().unwrap().label(),
-                tr("The project reader stopped.")
-            ))),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(ReadError {
+                summary: format!(
+                    "{}\n{}",
+                    self.path.display(),
+                    tr("The project reader stopped.")
+                ),
+                detail: self.progress.lock().unwrap().label(),
+            })),
         }
     }
 
@@ -225,8 +242,7 @@ fn prepare(
     } else {
         (Document::load_with_progress(file, progress)?, None)
     };
-    progress("Reading packaged fonts", "", None)?;
-    let fonts = opened.font_data();
+    let fonts = bae_text::PreparedProjectFonts::new(opened.font_data_with_progress(progress)?);
     let opened = if kind == ReadKind::Template {
         progress("Resolving template footage", "", None)?;
         Document::template_from(opened)?
@@ -337,6 +353,33 @@ mod tests {
     }
 
     #[test]
+    fn progress_dialog_cancels_by_button_and_escape() {
+        use egui_kittest::{Harness, kittest::Queryable as _};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = fixture(dir.path(), "Shot.baez");
+        let app = bae_app::AppBuilder::new().build();
+        // The worker never publishes until the shell polls, so the test can
+        // exercise the pending dialog independently of disk and CPU speed.
+        for keyboard in [false, true] {
+            let job = ProjectOpen::start(path.clone(), ReadKind::Project, &app, 0, || {});
+            let mut harness = Harness::builder()
+                .build_ui_state(|ui, cancelled| *cancelled |= job.show(ui.ctx()), false);
+            for _ in 0..3 {
+                harness.step();
+            }
+            if keyboard {
+                harness.key_press(egui::Key::Escape);
+            } else {
+                harness.get_by_label(tr("Cancel")).click();
+            }
+            harness.step();
+            harness.step();
+            assert!(*harness.state());
+        }
+    }
+
+    #[test]
     fn invalid_project_reports_failed_stage_file_and_cause() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("Bad.bae");
@@ -348,7 +391,7 @@ mod tests {
             let _ = done.send(());
         });
         wait.recv_timeout(Duration::from_secs(20)).unwrap();
-        let error = job.poll().unwrap().err().unwrap();
+        let error = job.poll().unwrap().err().unwrap().to_string();
         assert!(
             error.contains(tr("Reading project manifest"))
                 && error.contains("Bad.bae")

@@ -1308,11 +1308,13 @@ impl Shell {
             Err(message) => {
                 self.project_open = None;
                 if self.smoke.is_some() {
-                    self.fail(event_loop, &anyhow::anyhow!("{message}"));
+                    self.fail(event_loop, &anyhow::anyhow!("{}", message.summary));
                 } else {
                     tracing::error!(target: "bae_open", "{message}");
-                    self.workspace
-                        .alert(PendingAlert::new(Alert::ok(AlertKind::Error, message)));
+                    self.workspace.alert(PendingAlert::new(Alert::ok(
+                        AlertKind::Error,
+                        message.to_string(),
+                    )));
                     self.request_redraw();
                 }
                 return;
@@ -1629,16 +1631,21 @@ impl Shell {
         let opening = self.project_open.as_ref();
         let mut cancel_open = false;
         let output = view.egui_ctx.run_ui(input, |ui| {
+            // The progress dialog owns Escape before the workspace can use it
+            // to dismiss a panel or leave fullscreen.
+            if let Some(job) = opening {
+                cancel_open |= job.show(ui.ctx());
+            }
             invocations = workspace.ui(ui, status, document, resources);
             // An .aep dropped where no panel took it opens (#866).
             if let Some(path) = bae_ui_motion::import::untaken_aep_drop(ui.ctx()) {
                 invocations.extend(open_files_invocation(&[path]));
             }
-            if let Some(job) = opening {
-                cancel_open = job.show(ui.ctx());
-            }
         });
         if cancel_open {
+            if let Some(job) = opening {
+                tracing::info!(target: "bae_open", path = %job.path.display(), "user cancelled");
+            }
             self.project_open = None;
             view.window.request_redraw();
         }

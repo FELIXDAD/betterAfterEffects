@@ -1448,29 +1448,48 @@ impl OpenedProject {
     /// them before its text is laid out, so they win over installed fonts
     /// (`bae_text::add_project_fonts`).
     pub fn font_data(&self) -> Vec<Vec<u8>> {
+        self.font_data_with_progress(&|_, _, _| Ok(()))
+            .expect("infallible observer")
+    }
+
+    /// Report the actual font files visited, including those missing on disk.
+    pub fn font_data_with_progress(
+        &self,
+        progress: &bae_model::project::LoadObserver<'_>,
+    ) -> std::io::Result<Vec<Vec<u8>>> {
+        const STEP: &str = "Reading packaged fonts";
+        progress(STEP, "", None)?;
+        let mut fonts = Vec::new();
         if let Some(pkg) = self.assets.package() {
-            let names: Vec<String> = pkg
+            let entries: Vec<_> = pkg
                 .entries()
                 .filter(|e| e.name.starts_with(FONTS_DIR))
-                .map(|e| e.name.clone())
                 .collect();
-            return names
-                .iter()
-                .filter_map(|n| pkg.read_entry(n).ok())
+            for (i, e) in entries.iter().enumerate() {
+                progress(STEP, &e.name, Some((i as u64, entries.len() as u64)))?;
+                fonts.extend(pkg.read_entry(&e.name).ok());
+            }
+            progress(STEP, "", Some((entries.len() as u64, entries.len() as u64)))?;
+        } else if let Some(dir) = self.project.location().filter(|l| l.is_dir()) {
+            let mut files: Vec<_> = fs::read_dir(dir.join(FONTS_DIR))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_file())
                 .collect();
+            files.sort();
+            for (i, path) in files.iter().enumerate() {
+                progress(
+                    STEP,
+                    &path.to_string_lossy(),
+                    Some((i as u64, files.len() as u64)),
+                )?;
+                fonts.extend(fs::read(path).ok());
+            }
+            progress(STEP, "", Some((files.len() as u64, files.len() as u64)))?;
         }
-        let Some(dir) = self.project.location().filter(|l| l.is_dir()) else {
-            return Vec::new();
-        };
-        let mut files: Vec<PathBuf> = fs::read_dir(dir.join(FONTS_DIR))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.is_file())
-            .collect();
-        files.sort();
-        files.iter().filter_map(|p| fs::read(p).ok()).collect()
+        Ok(fonts)
     }
 
     /// Where an asset prim's file is.

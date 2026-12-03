@@ -45,7 +45,9 @@ mod params;
 #[cfg(windows)]
 mod project_warmup;
 #[cfg(windows)]
-pub use project_warmup::{prepare_distribution, prepare_project};
+pub use project_warmup::{
+    enabled_project_effect, prepare_distribution, prepare_project, prepare_project_with_effects,
+};
 pub mod profile;
 mod target;
 

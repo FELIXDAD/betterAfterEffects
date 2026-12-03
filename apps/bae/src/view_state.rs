@@ -146,8 +146,6 @@ impl PreparedView {
 }
 
 fn apply_view(app: &mut App, _doc: &Document, mut view: PreparedView) {
-    #[cfg(windows)]
-    prepare_project_effects(app, _doc);
     if let Some(dialogs) = app.resource::<bae_ui_motion::SharedDialogs>() {
         dialogs.set_project_fonts(std::mem::take(&mut view.index.fonts));
     }
@@ -158,6 +156,8 @@ fn apply_view(app: &mut App, _doc: &Document, mut view: PreparedView) {
         app.remove_resource::<bae_ui_motion::OpeningPreview>();
     }
     app.insert_resource(view.index);
+    #[cfg(windows)]
+    prepare_project_effects(app, _doc);
     let session = match app.resource::<SharedSession>() {
         Some(session) => session.clone(),
         None => {
@@ -203,7 +203,14 @@ pub(crate) fn prepare_project_effects(app: &App, doc: &Document) {
     } else {
         wgpu::TextureFormat::Rgba16Float
     };
-    bae_effects::prepare_project(gpu.clone(), stage, format);
+    if let Some(names) = app
+        .resource::<bae_ui_motion::OpenedProjectIndex>()
+        .and_then(|index| index.effects_for(stage))
+    {
+        bae_effects::prepare_project_with_effects(gpu.clone(), names, format);
+    } else {
+        bae_effects::prepare_project(gpu.clone(), stage, format);
+    }
 }
 
 /// Run a file command with the view saved into the project and, when another
@@ -290,9 +297,9 @@ pub fn install_project(
     opened: bae_package::OpenedProject,
     origin: Option<std::path::PathBuf>,
     view: PreparedView,
-    fonts: Vec<Vec<u8>>,
+    fonts: bae_text::PreparedProjectFonts,
 ) -> bae_package::OpenedProject {
-    bae_text::add_project_fonts(fonts);
+    fonts.install();
     let previous = doc.install(opened, origin);
     if let Some(location) = app.resource::<bae_ui::files::ProjectFile>() {
         location.set(doc.location().map(std::path::Path::to_owned));

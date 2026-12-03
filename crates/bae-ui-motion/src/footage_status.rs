@@ -46,9 +46,16 @@ pub struct OpenedProjectIndex {
     footage: Arc<Footage>,
     pub first_comp: Option<PrimPath>,
     pub fonts: Vec<String>,
+    #[cfg(windows)]
+    effects: Arc<[String]>,
 }
 
 impl OpenedProjectIndex {
+    #[cfg(windows)]
+    pub fn effects_for(&self, stage: &Stage) -> Option<Arc<[String]>> {
+        (self.revision == stage.revision()).then(|| self.effects.clone())
+    }
+
     pub fn read(
         stage: &Stage,
         check_fonts: bool,
@@ -60,6 +67,8 @@ impl OpenedProjectIndex {
         let mut fonts = std::collections::BTreeSet::new();
         let mut footage = Vec::new();
         let mut first_comp = None;
+        #[cfg(windows)]
+        let mut effects = std::collections::BTreeSet::new();
         for (i, path) in paths.into_iter().enumerate() {
             if i % 64 == 0 {
                 progress(
@@ -69,6 +78,10 @@ impl OpenedProjectIndex {
                 )?;
             }
             if let Some(prim) = stage.prim(&path) {
+                #[cfg(windows)]
+                if let Some(name) = bae_effects::enabled_project_effect(&prim) {
+                    effects.insert(name.to_owned());
+                }
                 if check_fonts {
                     crate::dialogs::project_fonts::collect_fonts(&prim, &mut fonts);
                 }
@@ -85,6 +98,8 @@ impl OpenedProjectIndex {
             footage: Arc::new(footage),
             first_comp,
             fonts: fonts.into_iter().collect(),
+            #[cfg(windows)]
+            effects: effects.into_iter().collect(),
         })
     }
 }
