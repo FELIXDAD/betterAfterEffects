@@ -31,6 +31,8 @@ mod project_open;
 mod save_guard;
 mod script_bindings;
 #[cfg(windows)]
+mod win_flow_menu;
+#[cfg(windows)]
 mod win_import;
 #[cfg(any(windows, test))]
 mod win_keys;
@@ -527,6 +529,8 @@ struct Shell {
 
 /// Everything tied to the window and the current GPU device.
 struct WindowView {
+    #[cfg(windows)]
+    flow_menu: win_flow_menu::FlowMenu,
     window: Arc<Window>,
     #[cfg(target_os = "macos")]
     control_click: bool,
@@ -715,7 +719,11 @@ impl Shell {
             pixels_per_point: window.scale_factor() as f32,
             ..StatusInfo::default()
         };
+        #[cfg(windows)]
+        let flow_menu = win_flow_menu::FlowMenu::install(&window, &egui_ctx);
         Ok(WindowView {
+            #[cfg(windows)]
+            flow_menu,
             #[cfg(target_os = "macos")]
             control_click: false,
             window,
@@ -1651,6 +1659,8 @@ impl Shell {
             self.project_open = None;
             view.window.request_redraw();
         }
+        #[cfg(windows)]
+        view.flow_menu.sync(&view.egui_ctx);
         self.ui_passes += 1;
         if let Some(menu) = &mut self.menu {
             #[cfg(windows)]
