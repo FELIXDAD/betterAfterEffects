@@ -621,6 +621,37 @@ impl GpuContext {
         self.lost.info.lock().clone()
     }
 
+    /// Why the driver removed the device, for error messages: D3D12's
+    /// `GetDeviceRemovedReason` (`DXGI_ERROR_DEVICE_HUNG`: a submission ran
+    /// past the system's timeout, about two seconds). `None` while the device
+    /// works and on other backends.
+    pub fn removed_reason(&self) -> Option<String> {
+        #[cfg(windows)]
+        {
+            if self.info.backend != wgpu::Backend::Dx12 {
+                return None;
+            }
+            // SAFETY: only reads the device's removal status; the guard is
+            // dropped before returning.
+            let device = unsafe { self.device().as_hal::<wgpu::hal::api::Dx12>() }?;
+            // SAFETY: a status query on the live COM pointer `device` holds.
+            let error = unsafe { device.raw_device().GetDeviceRemovedReason() }.err()?;
+            let code = error.code().0 as u32;
+            let name = match code {
+                0x887A_0005 => "DXGI_ERROR_DEVICE_REMOVED",
+                0x887A_0006 => "DXGI_ERROR_DEVICE_HUNG",
+                0x887A_0007 => "DXGI_ERROR_DEVICE_RESET",
+                0x887A_0020 => "DXGI_ERROR_DRIVER_INTERNAL_ERROR",
+                0x887A_0001 => "DXGI_ERROR_INVALID_CALL",
+                0x8007_000E => "E_OUTOFMEMORY",
+                _ => "",
+            };
+            Some(format!("{name} (0x{code:08X})").trim_start().to_owned())
+        }
+        #[cfg(not(windows))]
+        None
+    }
+
     /// Number of uncaptured wgpu errors so far (logged unless
     /// [`GpuContextDescriptor::panic_on_uncaptured_error`]).
     pub fn uncaptured_error_count(&self) -> u64 {
