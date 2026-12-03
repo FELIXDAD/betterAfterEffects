@@ -24,7 +24,7 @@ TextDocument（bae-model，某一时刻的源文本）
 
 ### 文字动画器
 
-用 `text.create_animator`（MCP 名称 `text_create_animator`）传入文字图层的 `layer` 和组名 `name`。命令返回组的路径，并创建覆盖全文的子选择器 `range`。用 `prim.create` 在组内追加 `TextSelector`，用 `attr.set`、`key.set`、`attr.set_expression` 编辑对应 Prim 的属性。
+用 `text.create_animator`（MCP 名称 `text_create_animator`）传入文字图层的 `layer` 和组名 `name`。命令返回组的路径，并创建覆盖全文的默认选择器 `selectors/range`。用 `text.add_selector` 追加选择器，用 `attr.set`、`key.set`、`attr.set_expression` 编辑对应 Prim 的属性。
 
 支持正方形范围、相加模式及按字符、不含空格的字符、词或排版行计数。组上可添加 `animator:position`、`animator:scale`、`animator:rotation`、`animator:opacity`、`animator:fill_color`、`animator:tracking`。`TextProvider` 接收求值后的图层时会自动应用这些属性，`TextLayout.styles` 给出逐字符变换、颜色和不透明度。
 

@@ -103,7 +103,7 @@ pub fn animators_of(stage: &bae_model::Stage, layer: &PrimPath) -> Vec<PrimPath>
 /// The selectors of an animator, in order.
 pub fn selectors_of(stage: &bae_model::Stage, animator: &PrimPath) -> Vec<PrimPath> {
     stage
-        .children(animator)
+        .children(&bae_model::schema::text_selector_folder(animator))
         .into_iter()
         .filter(|p| {
             stage
@@ -290,8 +290,12 @@ impl Command for AddTextSelector {
             .filter(|s| selector_kind(tx.stage(), s) == kind)
             .count()
             + 1;
-        let name = query::unique_child_name(tx.stage(), &p.animator, &format!("{kind}_{n}"));
-        let path = crate::util::child(&p.animator, &name)?;
+        let folder = bae_model::schema::text_selector_folder(&p.animator);
+        if !tx.stage().has_prim(&folder) {
+            crate::util::create(tx, &folder, PrimType::FOLDER, None)?;
+        }
+        let name = query::unique_child_name(tx.stage(), &folder, &format!("{kind}_{n}"));
+        let path = crate::util::child(&folder, &name)?;
         CreatePrim.run(
             tx,
             CreatePrimParams {
