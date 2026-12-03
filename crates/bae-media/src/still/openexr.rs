@@ -130,18 +130,6 @@ fn read_planes(
     Ok(planes)
 }
 
-fn qualified(part: Option<&exr::prelude::Text>, channel: &exr::prelude::Text) -> String {
-    let channel = channel.to_string();
-    if let Some(part) = part.map(ToString::to_string)
-        && !channel
-            .strip_prefix(&part)
-            .is_some_and(|s| s.starts_with('.'))
-    {
-        return format!("{part}.{channel}");
-    }
-    channel
-}
-
 pub(super) fn decode(
     path: &Path,
     video: &VideoInfo,
@@ -240,7 +228,6 @@ fn channels(
     let mut sources = Vec::new();
     let mut attrs = BTreeMap::new();
     let mut prefixes = BTreeSet::new();
-    let mut pass_names = Vec::new();
     for (part, h) in headers.iter().enumerate().filter(|(_, h)| !h.deep) {
         for (k, v) in h
             .shared_attributes
@@ -259,9 +246,14 @@ fn channels(
             if ch.sampling != exr::math::Vec2(1, 1) {
                 continue;
             }
-            let name = qualified(h.own_attributes.layer_name.as_ref(), &ch.name);
-            if let Some((pass, comp)) = name.rsplit_once('.')
-                && (comp.eq_ignore_ascii_case("r") || comp.eq_ignore_ascii_case("red"))
+            // AE exposes the first part's own names. In later parts the part and
+            // channel names are both significant, even if a writer repeats them.
+            let name = match &h.own_attributes.layer_name {
+                Some(part_name) if part > 0 => format!("{part_name}.{}", ch.name),
+                _ => ch.name.to_string(),
+            };
+            if let Some((pass, component)) = name.rsplit_once('.')
+                && (component.eq_ignore_ascii_case("r") || component.eq_ignore_ascii_case("red"))
                 && let Some(prefix) = pass.strip_suffix("00")
             {
                 prefixes.insert(prefix.to_owned());
@@ -271,17 +263,12 @@ fn channels(
                 ExrType::F32 => ChannelKind::Float,
                 ExrType::U32 => ChannelKind::Uint,
             };
-            pass_names.push(name);
-            let name = match &h.own_attributes.layer_name {
-                Some(part_name) if part > 0 => format!("{part_name}.{}", ch.name),
-                _ => ch.name.to_string(),
-            };
             list.push(Channel { name, kind });
             sources.push((part, idx));
         }
     }
     let info = Arc::new(ChannelInfo {
-        crypto: crypto_layers(path, &attrs, &pass_names, prefixes),
+        crypto: crypto_layers(path, &attrs, &list, prefixes),
         channels: list,
         size,
     });
@@ -389,7 +376,7 @@ fn channels(
 fn crypto_layers(
     path: &Path,
     attributes: &BTreeMap<String, String>,
-    channels: &[String],
+    channels: &[Channel],
     mut prefixes: BTreeSet<String>,
 ) -> Vec<bae_gpu::channels::CryptoLayer> {
     let mut result = Vec::new();
@@ -406,7 +393,7 @@ fn crypto_layers(
         };
         let mut groups: BTreeMap<u8, [i32; 4]> = BTreeMap::new();
         for (index, channel) in channels.iter().enumerate() {
-            let Some((pass, component)) = channel.rsplit_once('.') else {
+            let Some((pass, component)) = channel.name.rsplit_once('.') else {
                 continue;
             };
             let Some(rank) = pass
@@ -458,7 +445,7 @@ fn crypto_layers(
             continue;
         };
         result.push(bae_gpu::channels::CryptoLayer {
-            name: name.clone(),
+            name: prefix,
             ranks,
             manifest,
             dominant: Default::default(),
@@ -466,4 +453,45 @@ fn crypto_layers(
     }
     result.sort_by(|a, b| a.name.cmp(&b.name));
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranks_share_the_published_layer_prefix() {
+        let attrs = [("cryptomatte/1234567/name".into(), "Object".into())].into();
+        for (repeated, expected) in [(false, 2), (true, 1)] {
+            let mut channels = Vec::new();
+            for index in 0..2 {
+                let part = format!("Object{index:02}");
+                for lane in ["R", "G", "B", "A"] {
+                    let name = if repeated {
+                        format!("{part}.{part}.{lane}")
+                    } else {
+                        format!("{part}.{lane}")
+                    };
+                    channels.push(Channel {
+                        name,
+                        kind: ChannelKind::Float,
+                    });
+                }
+            }
+            let prefix = if repeated {
+                "Object00.Object"
+            } else {
+                "Object"
+            };
+            let groups = crypto_layers(
+                Path::new("fixture.exr"),
+                &attrs,
+                &channels,
+                [prefix.to_string()].into(),
+            );
+            assert_eq!(groups.len(), 1);
+            assert_eq!(groups[0].name, prefix);
+            assert_eq!(groups[0].ranks.len(), expected);
+        }
+    }
 }
