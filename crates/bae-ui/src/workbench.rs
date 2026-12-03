@@ -982,6 +982,7 @@ impl Workbench {
                 .or_else(|| keymap.match_event(key, physical, mods, focused.as_deref()))
         };
         let mut hits = Vec::new();
+        let mut captured_tab = false;
         let held = ctx.input_mut(|input| {
             // egui-winit turns every Cmd/Ctrl+C / X / V into Copy / Cut / Paste,
             // with Shift or Alt held too (and sends no key event): those chords
@@ -1016,7 +1017,7 @@ impl Workbench {
                     physical_key,
                     pressed: true,
                     modifiers,
-                    ..
+                    repeat,
                 } => {
                     let Some(binding) = lookup(*key, *physical_key, *modifiers) else {
                         return true;
@@ -1026,6 +1027,12 @@ impl Workbench {
                         || (esc && (popup || esc_focus.reserves(&binding.chord)))
                     {
                         return true;
+                    }
+                    if *key == Key::Tab && modifiers.is_none() {
+                        captured_tab = true;
+                        if *repeat {
+                            return false;
+                        }
                     }
                     hits.push(binding.invocation());
                     false
@@ -1050,6 +1057,10 @@ impl Workbench {
             });
             mods
         });
+        if captured_tab {
+            // egui scheduled traversal from RawInput before we consumed the shortcut.
+            ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        }
         self.held = held;
         self.requests.invocations.extend(hits);
     }
@@ -1412,7 +1423,7 @@ impl KeyFocus {
 }
 
 /// Keys egui widgets use while focused: Space / Enter (either Enter key) press
-/// buttons and toggle checkboxes, Tab / Shift+Tab move focus, arrows change
+/// buttons and toggle checkboxes, Shift+Tab moves focus, arrows change
 /// sliders and drag values, Esc leaves.
 fn reserved_by_focused_widget(chord: &Chord) -> bool {
     use Key::*;
@@ -1420,9 +1431,10 @@ fn reserved_by_focused_widget(chord: &Chord) -> bool {
         && !chord.alt
         && !chord.mac_ctrl
         && (chord.key == crate::keymap::PAD_ENTER
+            || (chord.key == Tab && chord.shift)
             || matches!(
                 chord.key,
-                Space | Enter | Tab | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
+                Space | Enter | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
             ))
 }
 
