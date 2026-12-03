@@ -54,6 +54,7 @@ pub(crate) mod start;
 mod tests;
 pub(crate) mod transform;
 mod type_tool;
+pub(crate) use type_tool::{request_layer_edit, text_id};
 pub(crate) mod view3d;
 pub(crate) mod view_options;
 
@@ -355,7 +356,7 @@ pub struct CompositionViewer {
     /// menu instead of the layer menu).
     menu_key: Option<bae_motion::KeyRef>,
     /// Pixel step the last frame rendered at (1 Full, 2 Half …).
-    render_factor: u32,
+    render_factor: [u32; 2],
     /// Type tool: text being typed or edited.
     type_tool: type_tool::TypeState,
     /// Settings read at the start of each frame.
@@ -811,6 +812,14 @@ impl Panel for CompositionViewer {
         self.type_tool.is_editing().then_some("text_editing")
     }
 
+    fn on_double_click(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        self.type_tool.finish_double_click(ctx, cx);
+    }
+
+    fn on_close(&mut self, cx: &mut PanelContext<'_>) {
+        self.type_tool.finish(cx);
+    }
+
     fn tool_scopes(&self, resources: &bae_app::Resources) -> &'static [&'static str] {
         crate::paint_panels::tool_scopes(resources)
     }
@@ -1202,14 +1211,15 @@ impl Panel for CompositionViewer {
             let s = session.lock();
             // Preview ▸ Resolution overrides the viewer's while playing.
             match s.preview_options().resolution.filter(|_| s.is_playing()) {
-                Some(r) => r,
-                None => render_factor(cx.stage, &info.path, !s.fixed_resolution, mag),
+                Some(r) => [r; 2],
+                None if s.fixed_resolution => comp_steps(cx.stage, &info.path),
+                None => [render_factor_auto(mag); 2],
             }
         };
         // Fast Previews while something is dragged.
         let interacting = resp.dragged() || self.select.busy() || session.lock().scrub.is_some();
         if interacting && self.display.fast == display::Fast::Adaptive {
-            resolution = resolution.max(4);
+            resolution = resolution.map(|n| n.max(4));
         }
         let wireframe = interacting && self.display.fast == display::Fast::Wireframe;
         self.render_factor = resolution;
@@ -1385,8 +1395,8 @@ impl Panel for CompositionViewer {
                 }
                 if let Some(pass) = caching {
                     let mut pass = pass.clone();
-                    let bytes = u64::from(info.width.div_ceil(resolution))
-                        * u64::from(info.height.div_ceil(resolution))
+                    let bytes = u64::from(info.width.div_ceil(resolution[0]))
+                        * u64::from(info.height.div_ceil(resolution[1]))
                         * 4;
                     let done = gpu.playback.fill_cache(&mut pass, info.frame_rate, bytes);
                     let mut s = session.lock();
@@ -1449,6 +1459,43 @@ impl Panel for CompositionViewer {
                 }
                 gpu.playback.publish_ranges(&session, info.frame_rate);
             }
+        }
+        // On project open, give the event loop back to the OS while the preview
+        // worker restores, evaluates and renders the first picture. The interactive
+        // overlay evaluator is needed only after this frame is available.
+        let opening = session.lock().opening_frame.clone();
+        if let Some((_, started)) = opening.filter(|(path, _)| *path == info.path) {
+            if let Some(gpu) = &self.gpu
+                && !editing
+                && playback.is_none()
+            {
+                if let Some(image) = completed {
+                    paint_image(&clip, &view, image, cx.resources, false);
+                    tracing::info!(target: "bae_open", comp = %info.path, ms_since_install = started.elapsed().as_millis() as u64, "first frame drawn");
+                    session.lock().opening_frame = None;
+                    ui.ctx().request_repaint();
+                } else if let Some(reason) = gpu.playback.failure(time) {
+                    let message =
+                        format!("{}\n{}", tr("Could not display the first frame."), reason);
+                    painter.text(
+                        area.center(),
+                        Align2::CENTER_CENTER,
+                        message,
+                        theme::body(),
+                        color::TEXT_STRONG,
+                    );
+                } else {
+                    let step = if gpu.playback.preparing() {
+                        "Preparing first frame"
+                    } else {
+                        "Rendering first frame"
+                    };
+                    paint_preparing(ui, &painter, area, tr(step));
+                }
+                bar::bottom_bar(ui, cx, bar, self, &info, time, mag, &session, None);
+                return;
+            }
+            session.lock().opening_frame = None;
         }
         if self.gpu.is_none() && playback.as_ref().is_some_and(|pb| pb.caching.is_some()) {
             session.lock().finish_cache(&info, false);
@@ -1848,7 +1895,7 @@ impl Panel for CompositionViewer {
         crate::tracker::stabilizer::banner(cx, &info.path, &painter, comp_rect.intersect(area));
         if preparing && !self.on_gpu {
             // Nothing to show yet: in the middle, with a spinner.
-            paint_preparing(ui, &painter, comp_rect.intersect(area));
+            paint_preparing(ui, &painter, comp_rect.intersect(area), tr("Preparing…"));
         } else if preparing {
             painter.text(
                 area.right_bottom() + vec2(-8.0, -8.0),
@@ -2433,7 +2480,7 @@ pub(crate) fn look_at_enabled(resources: &bae_app::Resources, all: bool) -> bool
 }
 
 /// A turning arc over "Preparing…" in the middle of `rect`.
-fn paint_preparing(ui: &Ui, painter: &egui::Painter, rect: Rect) {
+fn paint_preparing(ui: &Ui, painter: &egui::Painter, rect: Rect, label: &str) {
     let center = rect.center();
     let radius = 10.0;
     let start = ui.input(|i| i.time) as f32 * 6.0;
@@ -2447,7 +2494,7 @@ fn paint_preparing(ui: &Ui, painter: &egui::Painter, rect: Rect) {
     painter.text(
         center + vec2(0.0, radius + 8.0),
         Align2::CENTER_TOP,
-        tr("Preparing…"),
+        label,
         theme::body(),
         color::TEXT_STRONG,
     );
@@ -2533,28 +2580,13 @@ fn paint_image(
 /// The comp's resolution as a pixel step (Composition Settings > Resolution:
 /// 1 Full, 2 Half, 3 Third, 4 Quarter, more Custom).
 pub(crate) fn comp_resolution(stage: &bae_model::Stage, comp: &PrimPath) -> u32 {
-    match stage
-        .prim(comp)
-        .and_then(|v| query::static_value(&v, "resolution"))
-    {
-        Some(Value::Vec2([h, _])) => (h as u32).max(1),
-        _ => 1,
-    }
+    comp_steps(stage, comp)[0]
 }
 
 /// The pixel step the viewer renders at: the comp's resolution, or on Auto the
 /// coarsest step the magnification hides (50 % → Half, 25 % → Quarter).
-/// Auto resolution: the step that matches the magnification.
 pub(crate) fn render_factor_auto(mag: f32) -> u32 {
     (1.0 / mag.max(0.01) + 0.01).floor().max(1.0) as u32
-}
-
-fn render_factor(stage: &bae_model::Stage, comp: &PrimPath, auto: bool, mag: f32) -> u32 {
-    if auto {
-        render_factor_auto(mag)
-    } else {
-        comp_resolution(stage, comp)
-    }
 }
 
 /// The comp's resolution as pixel steps (horizontal, vertical).

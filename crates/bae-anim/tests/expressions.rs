@@ -1651,10 +1651,12 @@ fn expression_selectors_run_per_text_unit() {
             .prim(&a, PrimType::TEXT_ANIMATOR)
             .set(&a, "animator:position", Value::Vec3([0.0, 10.0, 0.0]));
         // Range over the first half (Add), then an expression reading it.
-        let range = format!("{a}/range_1");
+        let selectors = format!("{a}/selectors");
+        b.prim(&selectors, PrimType::FOLDER);
+        let range = format!("{selectors}/range_1");
         b.prim(&range, PrimType::TEXT_SELECTOR)
             .set(&range, "end", 50.0);
-        let ex = format!("{a}/expression_1");
+        let ex = format!("{selectors}/expression_1");
         b.prim(&ex, PrimType::TEXT_SELECTOR)
             .set(&ex, "selector_type", Value::Enum("expression".into()))
             .set(&ex, "mode", Value::Enum("intersect".into()))
@@ -1664,7 +1666,7 @@ fn expression_selectors_run_per_text_unit() {
                 100.0,
                 "selectorValue[0] * textIndex / textTotal + (textTotal == 4 ? 0 : 1000)",
             );
-        let wiggly = format!("{a}/wiggly_1");
+        let wiggly = format!("{selectors}/wiggly_1");
         b.prim(&wiggly, PrimType::TEXT_SELECTOR).set(
             &wiggly,
             "selector_type",

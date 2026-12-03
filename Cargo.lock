@@ -1062,6 +1062,8 @@ dependencies = [
  "egui-wgpu",
  "flate2",
  "half",
+ "objc2-core-foundation",
+ "objc2-core-text",
  "png",
  "roxmltree",
  "serde",
@@ -1069,6 +1071,7 @@ dependencies = [
  "tempfile",
  "toml",
  "tracing",
+ "windows",
 ]
 
 [[package]]

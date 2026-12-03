@@ -63,6 +63,166 @@ fn button(h: &Ui, name: &str) -> Rect {
     .rect()
 }
 
+fn timeline_tab(h: &Ui, name: &str, selected: bool) -> Rect {
+    let label = format!("Timeline {name}");
+    let tab = h.get_by(|n| {
+        n.role() == egui::accesskit::Role::Button
+            && n.label().as_deref() == Some(label.as_str())
+            && n.toggled() == Some(selected.into())
+    });
+    tab.rect()
+}
+
+/// A nested composition shares the dock strip with its parent and the render queue.
+#[test]
+fn nested_comps_switch_close_and_reopen_in_one_dock_row() {
+    let mut h = gui();
+    for name in ["Hub", "Child-19"] {
+        h.state_mut().dispatch(Invocation::with_params(
+            "comp.create",
+            serde_json::json!({"name": name}),
+        ));
+    }
+    settle(&mut h);
+    let project_hub = project_row(&h, "Hub");
+    double_click_at(&mut h, project_hub);
+    let first = timeline_tab(&h, "Hub", true);
+    let ruler_top = h.get_by_label("Time Ruler").rect().top();
+    let blank = timeline_header(&h).unwrap().center() + vec2(0.0, 80.0);
+    drop_item(&mut h, "Child-19", blank);
+    let layer = row(&h, "Child-19").center();
+    double_click_at(&mut h, layer);
+    assert_eq!(
+        timeline_tab(&h, "Child-19", true).y_range(),
+        first.y_range()
+    );
+    assert_eq!(h.get_by_label("Time Ruler").rect().top(), ruler_top);
+    let hub = timeline_tab(&h, "Hub", false);
+    click_at(&mut h, hub.center());
+    settle(&mut h);
+    assert_eq!(h.state().name(&h.state().active_comp().unwrap()), "Hub");
+
+    let check_row = |h: &Ui| {
+        let hub = timeline_tab(h, "Hub", true);
+        let child = timeline_tab(h, "Child-19", false);
+        assert_eq!(hub.y_range(), child.y_range());
+        assert!(hub.right() <= child.left());
+        let ruler = h.get_by_label("Time Ruler").rect();
+        for name in ["Hub", "Child-19"] {
+            let titles = find_texts(h, |t| t == name)
+                .into_iter()
+                .filter(|r| r.center().y >= hub.top() && r.center().y < ruler.top())
+                .collect::<Vec<_>>();
+            assert_eq!(
+                titles.len(),
+                1,
+                "{name} between the dock and ruler: {titles:?}"
+            );
+            assert!(hub.y_range().contains(titles[0].center().y));
+        }
+    };
+    check_row(&h);
+    h.set_size(vec2(640.0, 500.0));
+    settle(&mut h);
+    check_row(&h);
+    let at = timeline_tab(&h, "Hub", true).center();
+    send(&mut h, Event::PointerMoved(at));
+    h.state_mut()
+        .dispatch(Invocation::new(bae_ui::action::ids::MAXIMIZE_FRAME));
+    settle(&mut h);
+    check_row(&h);
+    h.state_mut()
+        .dispatch(Invocation::new(bae_ui::action::ids::MAXIMIZE_FRAME));
+    h.set_size(vec2(1920.0, 1080.0));
+    h.input_mut()
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .fullscreen = Some(true);
+    settle(&mut h);
+    check_row(&h);
+
+    to_front(&mut h, "render_queue");
+    let child = timeline_tab(&h, "Child-19", false);
+    let queue = h
+        .get_by(|n| {
+            n.role() == egui::accesskit::Role::Button
+                && n.label().as_deref() == Some("Render Queue")
+                && n.toggled() == Some(true.into())
+        })
+        .rect();
+    assert_eq!(queue.y_range(), child.y_range());
+    click_at(&mut h, child.center());
+    settle(&mut h);
+    timeline_tab(&h, "Child-19", true);
+    let close = button(&h, "Timeline Child-19 · Close");
+    click_at(&mut h, close.center());
+    settle(&mut h);
+    assert_eq!(h.state().session().lock().open_comps.len(), 1);
+    timeline_tab(&h, "Hub", true);
+    let layer = row(&h, "Child-19").center();
+    double_click_at(&mut h, layer);
+    timeline_tab(&h, "Child-19", true);
+    let close = button(&h, "Timeline Hub · Close");
+    click_at(&mut h, close.center());
+    settle(&mut h);
+    timeline_tab(&h, "Child-19", true);
+    let close = button(&h, "Timeline Child-19 · Close");
+    click_at(&mut h, close.center());
+    settle(&mut h);
+    assert!(h.state().active_comp().is_none());
+    let hub = project_row(&h, "Hub");
+    double_click_at(&mut h, hub);
+    timeline_tab(&h, "Hub", true);
+}
+
+#[test]
+fn crowded_dock_selects_hidden_comps_from_overflow() {
+    let mut h = gui_sized(Gui::new(), vec2(640.0, 500.0));
+    for n in 0..20 {
+        h.state_mut().dispatch(Invocation::with_params(
+            "comp.create",
+            serde_json::json!({"name": format!("Comp-{n:02}")}),
+        ));
+    }
+    let session = h.state().session();
+    for comp in query::comps(h.state().stage()) {
+        session.lock().open_comp(&comp);
+    }
+    settle(&mut h);
+    let active = h.state().name(&h.state().active_comp().unwrap());
+    let bar = timeline_tab(&h, &active, true);
+    let name = (0..20)
+        .map(|n| format!("Comp-{n:02}"))
+        .find(|name| {
+            h.query_all_by_role_and_label(
+                egui::accesskit::Role::Button,
+                &format!("Timeline {name}"),
+            )
+            .next()
+            .is_none()
+        })
+        .expect("at least one tab should overflow");
+    let more = h
+        .get_by(|n| {
+            n.label().is_some_and(|name| {
+                name.starts_with("Timeline ") && name.ends_with(" · More Panels")
+            })
+        })
+        .rect();
+    click_at(&mut h, more.center());
+    settle(&mut h);
+    let item = h
+        .query_all_by_role_and_label(egui::accesskit::Role::Button, &name)
+        .map(|n| n.rect())
+        .find(|r| r.left() > h.get_by_label("Time Ruler").rect().left())
+        .expect("overflow entry beside the timeline chevron");
+    click_at(&mut h, item.center());
+    settle(&mut h);
+    assert_eq!(h.state().name(&h.state().active_comp().unwrap()), name);
+    assert_eq!(timeline_tab(&h, &name, true).y_range(), bar.y_range());
+}
+
 #[test]
 fn project_drop_inserts_one_undoable_precomp_and_blocks_cycles() {
     let mut h = fixture();
@@ -131,8 +291,6 @@ fn graph_drop_uses_the_ruler_frame_and_precomp_opens_at_its_source_frame() {
     use bae_model::Time;
 
     let mut h = fixture();
-    // Read the ruler every time: a second open comp brings the comp tab row
-    // back and moves it down.
     let ruler_at = |h: &Ui, fraction: f32| {
         let ruler = h.get_by_label("Time Ruler").rect();
         egui::pos2(
@@ -202,7 +360,6 @@ fn graph_drop_uses_the_ruler_frame_and_precomp_opens_at_its_source_frame() {
     let saved_child_time = h.state().now();
     assert_ne!(saved_child_time, Time::from_seconds(1.0));
     double_click_at(&mut h, parent);
-    // Two comps open now: the comp tab row is back, the rows moved down.
     let name = row(&h, "Child").center();
     double_click_at(&mut h, name);
     assert_eq!(h.state().active_comp(), Some(child));
@@ -231,7 +388,10 @@ fn tab_menu_and_toolbar_navigate_direct_parents_and_children() {
     send(&mut h, Event::PointerMoved(pointer));
     key(&mut h, Modifiers::NONE, Key::Tab);
     let parent = button(&h, "Parent");
-    assert!((parent.left() - pointer.x).abs() < 40.0 && (parent.top() - pointer.y).abs() < 40.0);
+    assert!(
+        button(&h, "Child").contains(pointer),
+        "current composition should be under the pointer"
+    );
     assert!(
         h.query_by(|n| n.role() == egui::accesskit::Role::Button
             && n.toggled().is_none()
@@ -257,6 +417,155 @@ fn tab_menu_and_toolbar_navigate_direct_parents_and_children() {
     let parent = button(&h, "Parent");
     click_at(&mut h, parent.center());
     assert!(find_text(&h, "Composition Parent").is_some());
+}
+
+#[test]
+fn mini_flow_opens_at_the_pointer_over_other_panels_and_keeps_its_options() {
+    let mut h = fixture();
+    let header = timeline_header(&h).unwrap();
+    drop_item(&mut h, "Child", header.center() + vec2(30.0, 85.0));
+    let first = row(&h, "Child");
+    drop_item(&mut h, "Other", first.center() - vec2(0.0, 3.0));
+    let project = project_row(&h, "Other");
+    click_at(&mut h, project);
+    let here = project + vec2(100.0, 35.0);
+    send(&mut h, Event::PointerMoved(here));
+    key(&mut h, Modifiers::NONE, Key::Tab);
+    assert!(button(&h, "Parent").contains(here));
+    let child_first = |h: &Ui| button(h, "Child").top() < button(h, "Other").top();
+    let initial = child_first(&h);
+    key(&mut h, Modifiers::NONE, Key::S);
+    assert_ne!(child_first(&h), initial);
+    let child_before = button(&h, "Child").center();
+    let options = button(&h, "Flowchart Options").center();
+    click_at(&mut h, options);
+    assert!(find_text(&h, "Layer Order").is_some());
+    let reverse = button(&h, "Flow Left to Right");
+    click_at(&mut h, reverse.center());
+    assert!(find_text(&h, "Layer Order").is_none());
+    assert!(button(&h, "Child").center().x < child_before.x);
+    let options = button(&h, "Flowchart Options").center();
+    click_at(&mut h, options);
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(find_text(&h, "Layer Order").is_none());
+    assert!(h.query_by_label("Flowchart Options").is_some());
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(h.query_by_label("Flowchart Options").is_none());
+    // The visible graph must fit even when opened against a screen corner.
+    send(&mut h, Event::PointerMoved(egui::pos2(2.0, 2.0)));
+    key(&mut h, Modifiers::NONE, Key::Tab);
+    let child = button(&h, "Child");
+    assert!(child.left() >= 0.0 && child.top() >= 0.0);
+    assert!(child.center().x < button(&h, "Parent").center().x);
+    click_at(&mut h, header.center());
+    assert!(h.query_by_label("Flowchart Options").is_none());
+}
+
+#[test]
+fn mini_flow_tab_closes_then_reopens_over_each_panel_without_a_click() {
+    let mut h = fixture();
+    let project = project_row(&h, "Other") + vec2(100.0, 35.0);
+    let viewer = h
+        .query_all_by_label("Composition")
+        .map(|n| n.rect())
+        .max_by(|a, b| a.area().total_cmp(&b.area()))
+        .unwrap()
+        .center();
+    let timeline = timeline_header(&h).unwrap().center() + vec2(0.0, 85.0);
+    for at in [project, viewer, timeline, project] {
+        send(&mut h, Event::PointerMoved(at));
+        key(&mut h, Modifiers::NONE, Key::Tab);
+        assert!(button(&h, "Parent").contains(at));
+        key(&mut h, Modifiers::NONE, Key::Tab);
+        assert!(h.query_by_label("Flowchart Options").is_none());
+    }
+    // Auto-repeat from holding either press must not toggle the graph again.
+    for open in [true, false] {
+        for repeat in [false, true] {
+            send(
+                &mut h,
+                Event::Key {
+                    key: Key::Tab,
+                    physical_key: Some(Key::Tab),
+                    pressed: true,
+                    repeat,
+                    modifiers: Modifiers::NONE,
+                },
+            );
+            settle(&mut h);
+            assert_eq!(h.query_by_label("Flowchart Options").is_some(), open);
+        }
+        send(&mut h, key_events(Modifiers::NONE, Key::Tab)[2].clone());
+    }
+    // A focused timeline rename field still receives Tab.
+    drop_item(&mut h, "Child", timeline);
+    let child = row(&h, "Child").center();
+    click_at(&mut h, child);
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.ctx.text_edit_focused());
+    send(&mut h, Event::PointerMoved(viewer));
+    key(&mut h, Modifiers::NONE, Key::Tab);
+    assert!(!h.ctx.text_edit_focused());
+    assert!(h.query_by_label("Flowchart Options").is_none());
+}
+
+#[test]
+fn mini_flow_menu_fits_its_labels_and_flips_only_at_the_edge() {
+    use bae_ui::i18n::tr;
+    const TEST: &str =
+        "acceptance::comp_navigation::mini_flow_menu_fits_its_labels_and_flips_only_at_the_edge";
+    if !in_child(TEST, &[("BAE_LANG", "en")]) {
+        in_child(TEST, &[("BAE_LANG", "zh")]);
+        return;
+    }
+    crate::i18n::init_from_env();
+    let mut h = gui_scaled(Gui::new(), vec2(SIZE[0], SIZE[1]), 2.0);
+    comp_with(&mut h, &[]);
+    let screen = h.ctx.content_rect();
+    let menu_id = egui::Id::new(("composition_mini_flow", h.ctx.viewport_id())).with("menu");
+    for at in [screen.center(), screen.right_bottom() - vec2(2.0, 2.0)] {
+        send(&mut h, Event::PointerMoved(at));
+        key(&mut h, Modifiers::NONE, Key::Tab);
+        let trigger = button(&h, tr("Flowchart Options"));
+        let pos = trigger.center();
+        send(&mut h, Event::PointerMoved(pos));
+        for pressed in [true, false] {
+            send(
+                &mut h,
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            );
+        }
+        let bounds = |h: &Ui| h.ctx.memory(|m| m.area_rect(menu_id)).unwrap();
+        let first = bounds(&h);
+        settle(&mut h);
+        let outer = bounds(&h);
+        assert!(
+            first.min.distance(outer.min) <= 1.0 && first.max.distance(outer.max) <= 1.0,
+            "menu moved after opening: {first:?} to {outer:?}"
+        );
+        let longest = find_text(&h, tr("Toggle Sort Mode  (S)")).unwrap();
+        let row = button(&h, tr("Layer Order"));
+        eprintln!(
+            "{}: border {outer:?}, trigger {trigger:?}, text {longest:?}, {} px/pt",
+            tr("Layer Order"),
+            h.ctx.pixels_per_point()
+        );
+        assert!(outer.contains_rect(row) && screen.contains_rect(outer));
+        assert!(outer.width() < longest.width() + 3.0 * row.height());
+        if at == screen.center() {
+            assert!((outer.left() - trigger.left()).abs() <= 1.0);
+            assert!(outer.top() >= trigger.center().y && outer.top() <= trigger.bottom() + 1.0);
+        } else {
+            assert!(outer.center().x < trigger.center().x && outer.center().y < trigger.center().y);
+        }
+        key(&mut h, Modifiers::NONE, Key::Tab);
+        assert!(h.query_by_label(tr("Flowchart Options")).is_none());
+    }
 }
 
 /// #735: double-clicking footage in the Project panel opens it in the Footage

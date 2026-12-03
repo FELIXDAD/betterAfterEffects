@@ -46,7 +46,7 @@ use bae_model::{AuthorId, Stage};
 use egui::Ui;
 
 use crate::action::Invocation;
-use crate::dock::{PanelId, TabInfo};
+use crate::dock::{DocumentTab, DocumentTabAction, PanelId, TabInfo};
 use crate::i18n::tr;
 
 /// The contents of one open panel. Lives on the UI thread (no `Send` bound).
@@ -56,8 +56,25 @@ pub trait Panel: 'static {
         TabInfo::new(tr(cx.kind_title))
     }
 
+    /// Open documents to show in the dock in place of this panel's single tab.
+    fn document_tabs(&self, _cx: &PanelContext<'_>) -> Vec<DocumentTab> {
+        Vec::new()
+    }
+
+    fn document_tab_action(
+        &mut self,
+        _key: &str,
+        _action: DocumentTabAction,
+        _cx: &mut PanelContext<'_>,
+    ) {
+    }
+
     /// Draw the panel contents. The `ui` is clipped to the panel.
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>);
+
+    /// A primary double-click completed in the workbench. Called after widgets
+    /// handle the gesture, including for panels hidden behind a tab or maximized panel.
+    fn on_double_click(&mut self, _ctx: &egui::Context, _cx: &mut PanelContext<'_>) {}
 
     /// Panel-specific items appended to the panel's ☰ menu.
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
@@ -128,6 +145,18 @@ pub fn panel_key_pressed(ui: &Ui, key: egui::Key) -> bool {
 
 fn modal_id() -> egui::Id {
     egui::Id::new("bae-ui.modal-open")
+}
+
+/// Reserve typing keys for an editor that will first be drawn on the next pass.
+pub fn expect_text_input(ctx: &egui::Context) {
+    let pass = ctx.cumulative_pass_nr() + 1;
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("bae.pending-text-input"), pass));
+    ctx.request_repaint();
+}
+
+pub(crate) fn text_input_pending(ctx: &egui::Context) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(egui::Id::new("bae.pending-text-input")) == Some(pass))
 }
 
 /// The workbench marks the frames in which a modal dialog is open.
@@ -225,6 +254,8 @@ impl PanelSpawn<'_> {
 pub struct PanelRequests {
     pub invocations: Vec<Invocation>,
     pub open: Vec<PanelId>,
+    /// A panel that must be visible to receive keyboard input after opening.
+    pub input_panel: Option<PanelId>,
     pub close: Vec<PanelId>,
     /// New panels to dock to the right of another one's frame (new, beside).
     pub split: Vec<(PanelId, PanelId)>,
@@ -236,6 +267,7 @@ impl PanelRequests {
     pub fn is_empty(&self) -> bool {
         self.invocations.is_empty()
             && self.open.is_empty()
+            && self.input_panel.is_none()
             && self.close.is_empty()
             && self.split.is_empty()
             && self.grow.is_empty()
@@ -298,6 +330,10 @@ impl<'a> PanelContext<'a> {
     /// Open (or focus) a panel after this frame.
     pub fn open_panel(&mut self, id: impl Into<PanelId>) {
         self.requests.open.push(id.into());
+    }
+
+    pub fn open_panel_for_input(&mut self, id: impl Into<PanelId>) {
+        self.requests.input_panel = Some(id.into());
     }
 
     /// Open a new panel to the right of `beside`, splitting its frame, after

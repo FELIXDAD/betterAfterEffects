@@ -67,19 +67,98 @@ pub fn capture(app: &App) -> Option<ViewState> {
 /// still exist, otherwise the project's first composition (none for an empty
 /// project). The session object stays (with its open audio device).
 pub fn restore(app: &mut App, doc: &Document) {
-    let stage = doc.stage();
+    let warn = (doc.location().is_some() || doc.origin().is_some()) && warn_fonts(app);
+    let view = PreparedView::read(
+        doc.stage(),
+        doc.manifest_field(MANIFEST_KEY),
+        warn,
+        &|_, _, _| Ok(()),
+    )
+    .expect("infallible observer");
+    apply_view(app, doc, view);
+}
+
+pub fn warn_fonts(app: &App) -> bool {
+    app.resource::<bae_ui_motion::SharedDialogs>().is_some()
+        && !app
+            .resource::<std::sync::Arc<bae_prefs::PrefsStore>>()
+            .is_some_and(|prefs| prefs.current().bool("type.do_not_warn_missing_fonts"))
+}
+
+pub struct PreparedView {
+    comps: Vec<(query::CompInfo, Time)>,
+    active: Option<PrimPath>,
+    index: bae_ui_motion::OpenedProjectIndex,
+    preview: Option<bae_ui_motion::OpeningPreview>,
+}
+
+impl PreparedView {
+    pub fn read(
+        stage: &Stage,
+        saved: Option<&serde_json::Value>,
+        warn: bool,
+        progress: &bae_model::project::LoadObserver<'_>,
+    ) -> std::io::Result<Self> {
+        let index = bae_ui_motion::OpenedProjectIndex::read(stage, warn, progress)?;
+        progress("Restoring composition tabs", "", None)?;
+        let saved = saved
+            .and_then(|v| serde_json::from_value::<ViewState>(v.clone()).ok())
+            .unwrap_or_default();
+        let mut comps = Vec::new();
+        let count = saved.comps.len() as u64;
+        for (n, c) in saved.comps.into_iter().enumerate() {
+            let info = query::comp_info(stage, &c.path);
+            progress(
+                "Restoring composition tabs",
+                info.as_ref().map_or("", |comp| &comp.name),
+                Some((n as u64 + 1, count)),
+            )?;
+            if let Some(info) = info {
+                comps.push((info, c.time));
+            }
+        }
+        if comps.is_empty()
+            && let Some(info) = index
+                .first_comp
+                .as_ref()
+                .and_then(|p| query::comp_info(stage, p))
+        {
+            comps.push((info, Time::ZERO));
+        }
+        Ok(Self {
+            comps,
+            active: saved.active,
+            index,
+            preview: None,
+        })
+    }
+    pub fn prepare_preview(
+        &mut self,
+        stage: &Stage,
+        progress: &bae_model::project::LoadObserver<'_>,
+    ) -> anyhow::Result<()> {
+        if !self.comps.is_empty() {
+            progress("Preparing first frame", "", None)?;
+            self.preview =
+                Some(bae_ui_motion::OpeningPreview::capture(stage).map_err(anyhow::Error::msg)?);
+        }
+        Ok(())
+    }
+}
+
+fn apply_view(app: &mut App, doc: &Document, mut view: PreparedView) {
+    if let Some(dialogs) = app.resource::<bae_ui_motion::SharedDialogs>() {
+        dialogs.set_project_fonts(std::mem::take(&mut view.index.fonts));
+    }
+    let opening_preview = view.preview.is_some();
+    if let Some(preview) = view.preview {
+        app.insert_resource(preview);
+    } else {
+        app.remove_resource::<bae_ui_motion::OpeningPreview>();
+    }
+    app.insert_resource(view.index);
     #[cfg(windows)]
     prepare_project_effects(app, doc);
-    if let Some(dialogs) = app.resource::<bae_ui_motion::SharedDialogs>() {
-        let warn = (doc.location().is_some() || doc.origin().is_some())
-            && !app
-                .resource::<std::sync::Arc<bae_prefs::PrefsStore>>()
-                .is_some_and(|prefs| prefs.current().bool("type.do_not_warn_missing_fonts"));
-        dialogs.check_project_fonts(stage, warn);
-    }
-    let saved = doc
-        .manifest_field(MANIFEST_KEY)
-        .and_then(|v| serde_json::from_value::<ViewState>(v.clone()).ok());
     let session = match app.resource::<SharedSession>() {
         Some(session) => session.clone(),
         None => {
@@ -91,22 +170,21 @@ pub fn restore(app: &mut App, doc: &Document) {
     session.replace_project();
     {
         let mut s = session.lock();
-        let mut opened = false;
-        for comp in saved.iter().flat_map(|v| &v.comps) {
-            if let Some(info) = query::comp_info(stage, &comp.path) {
-                s.open_comp(&comp.path);
-                s.set_time(&info, comp.time);
-                opened = true;
-            }
+        s.footage_project_dir = doc
+            .origin()
+            .and_then(std::path::Path::parent)
+            .map(std::path::Path::to_owned);
+        for (info, time) in view.comps {
+            s.open_comp(&info.path);
+            s.set_time(&info, time);
         }
-        match saved.as_ref().and_then(|v| v.active.clone()) {
-            Some(active) if opened && s.open_comps.contains(&active) => s.open_comp(&active),
-            _ if opened => {}
-            _ => {
-                if let Some(first) = first_comp(stage) {
-                    s.open_comp(&first);
-                }
-            }
+        if let Some(active) = view.active
+            && s.open_comps.contains(&active)
+        {
+            s.open_comp(&active);
+        }
+        if opening_preview {
+            s.await_opening_frame();
         }
     }
 }
@@ -130,11 +208,14 @@ pub(crate) fn prepare_project_effects(app: &App, doc: &Document) {
     } else {
         wgpu::TextureFormat::Rgba16Float
     };
-    bae_effects::prepare_project(gpu.clone(), stage, format);
-}
-
-fn first_comp(stage: &Stage) -> Option<PrimPath> {
-    query::comps(stage).into_iter().next()
+    if let Some(names) = app
+        .resource::<bae_ui_motion::OpenedProjectIndex>()
+        .and_then(|index| index.effects_for(stage))
+    {
+        bae_effects::prepare_project_with_effects(gpu.clone(), names, format);
+    } else {
+        bae_effects::prepare_project(gpu.clone(), stage, format);
+    }
 }
 
 /// Run a file command with the view saved into the project and, when another
@@ -145,6 +226,7 @@ pub fn run_file_command(
     workspace: &mut crate::ui::Workspace,
     dialogs: &mut dyn FileDialogs,
     inv: &Invocation,
+    mode: files::ReadMode,
 ) -> Option<FileOutcome> {
     remember(app, doc);
     workspace.remember_project_workspace(doc);
@@ -169,11 +251,12 @@ pub fn run_file_command(
             Some(files::save_picked(doc, dialogs, target.clone(), true))
         }
     } else {
-        files::run(
+        files::run_with_reads(
             doc,
             dialogs,
             inv,
             prefs.as_deref().and_then(files::template_path),
+            mode,
         )
     };
     if let Some((id, requests, _)) = script {
@@ -199,32 +282,36 @@ pub fn run_file_command(
 /// workspace come back, and the render queue empties (it belongs to the
 /// project, AE #231).
 pub fn project_opened(app: &mut App, doc: &Document, workspace: &mut crate::ui::Workspace) {
-    workspace.dismiss_home();
     restore(app, doc);
+    finish_workspace(app, doc, workspace);
+}
+
+fn finish_workspace(app: &App, doc: &Document, workspace: &mut crate::ui::Workspace) {
+    workspace.dismiss_home();
     workspace.restore_project_workspace(doc);
     if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
         queue.lock().clear();
     }
 }
 
-/// Open Project on an After Effects project, once it was read
-/// ([`Document::load_ae`]; the unsaved-changes question came before the
-/// read): it becomes the open project.
-pub fn open_ae_project(
+/// Install a fully prepared read after the outgoing project's discard decision.
+pub fn install_project(
     app: &mut App,
     doc: &mut Document,
     workspace: &mut crate::ui::Workspace,
-    origin: &std::path::Path,
     opened: bae_package::OpenedProject,
-) {
-    remember(app, doc);
-    workspace.remember_project_workspace(doc);
-    doc.replace_from_ae(opened, origin);
+    origin: Option<std::path::PathBuf>,
+    view: PreparedView,
+    fonts: bae_text::PreparedProjectFonts,
+) -> bae_package::OpenedProject {
+    fonts.install();
+    let previous = doc.install(opened, origin);
     if let Some(location) = app.resource::<bae_ui::files::ProjectFile>() {
-        location.set(None);
+        location.set(doc.location().map(std::path::Path::to_owned));
     }
-    project_opened(app, doc, workspace);
-    tracing::info!("opened {}", origin.display());
+    apply_view(app, doc, view);
+    finish_workspace(app, doc, workspace);
+    previous
 }
 
 /// The unsaved-changes question before quitting (a Save there keeps the view).

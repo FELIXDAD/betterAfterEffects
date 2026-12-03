@@ -101,7 +101,7 @@ pub enum Dialog {
         title: String,
         message: String,
     },
-    MissingFonts(String),
+    MissingFonts(Vec<String>),
     /// View ▸ View Options (Cmd/Ctrl+Alt+U).
     ViewOptions(Box<(crate::viewer::view_options::LayerControls, bool)>),
     /// View ▸ Panel Background Color ▸ Select Custom Background Color…
@@ -675,10 +675,18 @@ impl bae_ui::DialogHost for MotionDialogs {
         let s = session.lock();
         // The Timeline's keyframe and marker dialogs are modal too: Return
         // and Esc are theirs, never a shortcut of the panel under them.
-        shared(resources).is_open() || s.loading_lut.is_some() || s.key_dialog.is_some()
+        shared(resources).is_open()
+            || s.loading_lut.is_some()
+            || s.locating.is_some()
+            || s.key_dialog.is_some()
+            || s.mini_flow.is_some()
     }
 
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        if crate::import::locate::poll(ctx, cx) {
+            return;
+        }
+        crate::timeline::navigation::show(ctx, &crate::common::session(cx.resources));
         crate::import::auto_reload::on_focus(ctx, cx);
         if crate::effects::lut::poll(ctx, cx) {
             return;
@@ -736,7 +744,23 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::CompFromSelection(d) => d.ui(ctx, cx, &session),
             Dialog::Alert { title, message } => alert_ui(ctx, title, message),
             Dialog::AeImportReport(r) => ae_import::ui(ctx, r),
-            Dialog::MissingFonts(message) => alert_ui(ctx, bae_ui::tr("Resolve Fonts"), message),
+            Dialog::MissingFonts(names) => {
+                if let Some(catalog) =
+                    crate::ae_panels::character::font_menu::catalog().filter(|c| c.indexed())
+                {
+                    names.retain(|n| catalog.lookup(n).is_none());
+                }
+                !names.is_empty()
+                    && alert_ui(
+                        ctx,
+                        bae_ui::tr("Resolve Fonts"),
+                        &format!(
+                            "{}\n{}",
+                            bae_ui::tr("These fonts are missing from this computer:"),
+                            names.join("\n")
+                        ),
+                    )
+            }
             Dialog::ViewOptions(v) => crate::viewer::view_options::view_options_ui(ctx, cx, v),
             Dialog::BackgroundColor(c) => {
                 crate::viewer::view_options::background_color_ui(ctx, cx, *c)

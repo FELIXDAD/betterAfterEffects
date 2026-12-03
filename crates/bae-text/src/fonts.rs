@@ -8,6 +8,7 @@
 //! ([`add_project_fonts`]) go into every font system and win over installed
 //! fonts of the same family.
 
+use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -72,13 +73,74 @@ static PROJECT_FONT_COUNT: AtomicUsize = AtomicUsize::new(0);
 /// for the rest of the session; adding the same file again does nothing.
 /// Cheap: font systems register them the next time they resolve a font.
 pub fn add_project_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) {
-    let mut list = PROJECT_FONTS.lock();
-    for data in fonts {
-        if !list.iter().any(|f| f.data() == data.as_slice()) {
-            list.push(Blob::new(Arc::new(data)));
+    PreparedProjectFonts::new(fonts).install();
+}
+
+/// Unique font bytes prepared on the reader. Installing this candidate only
+/// publishes them after the user has accepted the document.
+#[derive(Default)]
+pub struct PreparedProjectFonts {
+    known: usize,
+    fonts: Vec<PreparedFont>,
+}
+
+struct PreparedFont {
+    data: Blob<u8>,
+    #[cfg(feature = "render")]
+    fingerprint: u64,
+}
+
+impl PreparedProjectFonts {
+    pub fn new(data: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        let known = PROJECT_FONTS.lock().clone();
+        let mut fonts: Vec<PreparedFont> = Vec::new();
+        for data in data {
+            if !known
+                .iter()
+                .chain(fonts.iter().map(|font| &font.data))
+                .any(|font| font.data() == data.as_slice())
+            {
+                fonts.push(PreparedFont {
+                    #[cfg(feature = "render")]
+                    fingerprint: {
+                        let mut h = rustc_hash::FxHasher::default();
+                        data.hash(&mut h);
+                        h.finish()
+                    },
+                    data: Blob::new(Arc::new(data)),
+                });
+            }
+        }
+        Self {
+            known: known.len(),
+            fonts,
         }
     }
-    PROJECT_FONT_COUNT.store(list.len(), Ordering::Release);
+
+    pub fn install(self) {
+        if self.fonts.is_empty() {
+            return;
+        }
+        let mut list = PROJECT_FONTS.lock();
+        let end = list.len();
+        for font in self.fonts {
+            // Account for other packages accepted since this reader took the
+            // catalog snapshot. In the usual case this slice is empty.
+            if !list[self.known..end]
+                .iter()
+                .any(|other| other.data() == font.data.data())
+            {
+                #[cfg(feature = "render")]
+                {
+                    let mut h = rustc_hash::FxHasher::default();
+                    (bae_render::anim::font_revision(), font.fingerprint).hash(&mut h);
+                    bae_render::anim::set_font_revision(h.finish());
+                }
+                list.push(font.data);
+            }
+        }
+        PROJECT_FONT_COUNT.store(list.len(), Ordering::Release);
+    }
 }
 
 /// The process-wide system fonts, scanned once: the renderer's text provider
@@ -104,6 +166,8 @@ pub struct FontSystem {
     postscript_index: Option<FxHashMap<String, FontFace>>,
     /// How many of the project fonts are registered.
     project_fonts: usize,
+    /// Glyph coverage of substitute families, cached for this collection and locale.
+    substitutes: FxHashMap<char, Option<String>>,
 }
 
 impl std::fmt::Debug for FontSystem {
@@ -217,6 +281,7 @@ impl FontSystem {
             resolved: FxHashMap::default(),
             postscript_index: None,
             project_fonts: 0,
+            substitutes: FxHashMap::default(),
         }
     }
 
@@ -230,8 +295,97 @@ impl FontSystem {
         for data in fonts {
             self.fcx.collection.register_fonts(data, None);
         }
+        self.substitutes.clear();
         self.resolved.clear();
         self.postscript_index = None;
+    }
+
+    /// A layout context over this indexed collection, with independent shaping scratch.
+    pub fn layout_context(&self) -> Self {
+        let mut fonts = Self::with_collection(self.fcx.collection.clone());
+        fonts.project_fonts = self.project_fonts;
+        fonts.postscript_index = self.postscript_index.clone();
+        fonts.locale.clone_from(&self.locale);
+        fonts
+    }
+
+    /// Prepares exact PostScript lookups off the UI thread and fingerprints the actual
+    /// files (including collections) for persisted preview frames.
+    pub fn index_system(&mut self) -> u64 {
+        self.sync_project_fonts();
+        self.postscript_index = Some(self.build_postscript_index());
+        let mut files = std::collections::BTreeSet::new();
+        let ids: Vec<_> = self.fcx.collection.family_ids().collect();
+        for id in ids {
+            if let Some(family) = self.fcx.collection.family(id) {
+                for font in family.fonts() {
+                    if let SourceKind::Path(path) = &font.source().kind {
+                        files.insert(path.clone());
+                    }
+                }
+            }
+        }
+        let mut hash = rustc_hash::FxHasher::default();
+        for path in files {
+            path.hash(&mut hash);
+            if let Ok(meta) = path.metadata() {
+                (meta.len(), meta.modified().ok()).hash(&mut hash);
+            }
+        }
+        for blob in PROJECT_FONTS.lock().iter().take(self.project_fonts) {
+            blob.data().hash(&mut hash);
+        }
+        hash.finish()
+    }
+
+    /// Number of package files registered for the session; checked by the menu worker.
+    pub fn project_font_count() -> usize {
+        PROJECT_FONT_COUNT.load(Ordering::Acquire)
+    }
+
+    /// Prefer the OS sans and script/locale cascade. If neither covers the character,
+    /// query the remaining installed or registered families once for that scalar.
+    pub(crate) fn substitute(&mut self, ch: char) -> Option<&str> {
+        if !self.substitutes.contains_key(&ch) {
+            use fontique::{FallbackKey, GenericFamily, QueryStatus};
+            use icu_properties::{CodePointMapData, PropertyNamesShort, props::Script};
+            let script = CodePointMapData::<Script>::new().get(ch);
+            let tag = PropertyNamesShort::<Script>::new()
+                .get(script)
+                .and_then(|name| name.as_bytes().try_into().ok())
+                .unwrap_or(*b"Zyyy");
+            let locale = fontique::Language::parse(&self.locale).ok();
+            let key = FallbackKey::new(fontique::Script::from_bytes(tag), locale.as_ref());
+            let fcx = &mut self.fcx;
+            let mut query = fcx.collection.query(&mut fcx.source_cache);
+            let covered = |query: &mut fontique::Query<'_>| {
+                let mut found = None;
+                query.matches_with(|f| {
+                    if f.charmap().and_then(|m| m.map(ch)).is_some_and(|g| g != 0) {
+                        found = Some(f.family.0);
+                        QueryStatus::Stop
+                    } else {
+                        QueryStatus::Continue
+                    }
+                });
+                found
+            };
+            query.set_families([GenericFamily::SansSerif]);
+            query.set_fallbacks(key);
+            let native = covered(&mut query);
+            drop(query);
+            let id = native.or_else(|| {
+                let ids: Vec<_> = fcx.collection.family_ids().collect();
+                let mut query = fcx.collection.query(&mut fcx.source_cache);
+                query.set_families(ids);
+                covered(&mut query)
+            });
+            let name = id
+                .and_then(|i| fcx.collection.family_name(i))
+                .map(str::to_owned);
+            self.substitutes.insert(ch, name);
+        }
+        self.substitutes.get(&ch)?.as_deref()
     }
 
     /// The locale used to pick fallback fonts (BCP 47, e.g. `zh-Hans`, `zh-Hant`, `ja`).
@@ -241,6 +395,7 @@ impl FontSystem {
 
     /// Changes the fallback locale.
     pub fn set_locale(&mut self, locale: &str) {
+        self.substitutes.clear();
         self.locale = locale.to_owned();
     }
 
@@ -248,6 +403,7 @@ impl FontSystem {
     pub fn register_font_data(&mut self, data: Vec<u8>) -> Vec<FontFace> {
         let blob = Blob::new(Arc::new(data));
         let registered = self.fcx.collection.register_fonts(blob, None);
+        self.substitutes.clear();
         self.resolved.clear();
         self.postscript_index = None;
         let mut out = Vec::new();
@@ -283,6 +439,20 @@ impl FontSystem {
         names.sort_by_key(|n| n.to_lowercase());
         names.dedup();
         names
+    }
+
+    /// Native localized family aliases and their canonical menu names.
+    pub fn family_aliases(&mut self) -> Vec<(String, String)> {
+        let collection = &mut self.fcx.collection;
+        let aliases: Vec<_> = collection.family_names().map(str::to_owned).collect();
+        aliases
+            .into_iter()
+            .filter_map(|alias| {
+                let id = collection.family_id(&alias)?;
+                let canonical = collection.family_name(id)?;
+                (alias != canonical).then(|| (alias, canonical.to_owned()))
+            })
+            .collect()
     }
 
     /// The Chinese name of a family ([`chinese_family_name`] of its default
@@ -337,6 +507,12 @@ impl FontSystem {
                 .and_then(|d| postscript_name(d.as_ref(), font.index()))
                 .unwrap_or_else(|| name.to_owned());
             return FontMatch::Found(face_of(info.name(), font, ps));
+        }
+        if let Some(index) = &self.postscript_index {
+            return index
+                .get(&name.to_lowercase())
+                .cloned()
+                .map_or(FontMatch::Missing, FontMatch::Found);
         }
         // 2. PostScript names usually start with the family name without spaces
         //    (`PingFangSC-Regular`, `HelveticaNeue-Light`, `ArialMT`): check those

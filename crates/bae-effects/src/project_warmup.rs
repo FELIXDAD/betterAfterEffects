@@ -9,11 +9,13 @@ use rayon::prelude::*;
 
 use crate::{Implementation, Prewarm, gpu};
 
+type ReadEffects = Box<dyn FnOnce() -> Option<Arc<[String]>> + Send>;
+
 struct Project {
     generation: u64,
     gpu: Arc<GpuContext>,
     format: wgpu::TextureFormat,
-    read: Box<dyn FnOnce() -> bae_model::Result<Stage> + Send>,
+    effects: ReadEffects,
 }
 
 static CURRENT: AtomicU64 = AtomicU64::new(0);
@@ -41,6 +43,46 @@ pub fn prepare_distribution(gpu: &Arc<GpuContext>) -> Result<(), bae_render::Ren
 /// Snapshot the open project. All traversal and pipeline creation run off the UI
 /// thread. Replacing the project discards its remaining work on the same pool.
 pub fn prepare_project(gpu: Arc<GpuContext>, stage: &Stage, format: wgpu::TextureFormat) {
+    let read = stage.snapshot_reader();
+    enqueue(
+        gpu,
+        format,
+        Box::new(move || {
+            let stage = read().ok()?;
+            let names = stage
+                .traverse()
+                .into_iter()
+                .filter_map(|path| {
+                    let prim = stage.prim(&path)?;
+                    enabled_project_effect(&prim).map(str::to_owned)
+                })
+                .collect();
+            Some(names)
+        }),
+    );
+}
+
+/// The pipeline name used by an enabled effect in a project index.
+pub fn enabled_project_effect<'a>(prim: &bae_model::PrimView<'a>) -> Option<&'a str> {
+    if !prim.is_a(&PrimType::EFFECT)
+        || prim.value("enabled").and_then(|v| v.as_bool()) == Some(false)
+    {
+        return None;
+    }
+    prim.value("match_name").and_then(|v| v.as_str())
+}
+
+/// A desktop open already indexed the candidate document on its reader. Warm
+/// those pipelines without taking a second Loro snapshot of the live project.
+pub fn prepare_project_with_effects(
+    gpu: Arc<GpuContext>,
+    names: Arc<[String]>,
+    format: wgpu::TextureFormat,
+) {
+    enqueue(gpu, format, Box::new(move || Some(names)));
+}
+
+fn enqueue(gpu: Arc<GpuContext>, format: wgpu::TextureFormat, effects: ReadEffects) {
     static QUEUE: OnceLock<mpsc::Sender<Project>> = OnceLock::new();
     let queue = QUEUE.get_or_init(|| {
         let (tx, rx) = mpsc::channel();
@@ -57,7 +99,7 @@ pub fn prepare_project(gpu: Arc<GpuContext>, stage: &Stage, format: wgpu::Textur
         generation,
         gpu,
         format,
-        read: stage.snapshot_reader(),
+        effects,
     });
 }
 
@@ -81,28 +123,16 @@ fn prepare_projects(rx: mpsc::Receiver<Project>) {
         if !current() {
             continue;
         }
-        let Ok(stage) = (project.read)() else {
+        let Some(effects) = (project.effects)() else {
             continue;
         };
         let mut native = Vec::<Prewarm>::new();
         let mut shaders = Vec::new();
-        for path in stage.traverse() {
+        for name in effects.iter() {
             if !current() {
                 break;
             }
-            let Some(prim) = stage.prim(&path) else {
-                continue;
-            };
-            if !prim.is_a(&PrimType::EFFECT)
-                || prim.value("enabled").and_then(|v| v.as_bool()) == Some(false)
-            {
-                continue;
-            }
-            let Some(fx) = prim
-                .value("match_name")
-                .and_then(|v| v.as_str())
-                .and_then(crate::get)
-            else {
+            let Some(fx) = crate::get(name) else {
                 continue;
             };
             if let Some(f) = fx.prepare {

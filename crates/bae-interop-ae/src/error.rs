@@ -3,6 +3,8 @@ use std::path::PathBuf;
 /// Why an interchange file could not be read or imported.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error(transparent)]
+    Interrupted(#[from] std::io::Error),
     #[error("cannot read {path}: {source}")]
     Io {
         path: PathBuf,

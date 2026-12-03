@@ -158,7 +158,7 @@ impl Command for CreateTextAnimator {
     type Output = PathOutput;
     const ID: &'static str = "text.create_animator";
     const TITLE: &'static str = "Create Text Animator";
-    const DESCRIPTION: &'static str = "Create an animator with a full range selector named range. Add animator properties with attr.set and additional TextSelector children with prim.create.";
+    const DESCRIPTION: &'static str = "Create an animator with a full range selector at selectors/range. Add animator properties with attr.set and selectors with text.add_selector.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<PathOutput, CommandError> {
         let layer = tx.stage().require_prim(&p.layer)?;
@@ -172,9 +172,10 @@ impl Command for CreateTextAnimator {
         }
         let folder = p.layer.child("animators").map_err(ModelError::from)?;
         let path = folder.child(&p.name).map_err(ModelError::from)?;
-        let selector = path.child("range").map_err(ModelError::from)?;
+        let selectors = crate::schema::text_selector_folder(&path);
+        let selector = selectors.child("range").map_err(ModelError::from)?;
         let has_folder = match tx.stage().prim(&folder) {
-            Some(v) if v.is_a(&PrimType::FOLDER) => true,
+            Some(v) if v.prim_type().is_none() || v.is_a(&PrimType::FOLDER) => true,
             Some(_) => return Err(CommandError::Failed(format!("{folder} must be a folder"))),
             None => false,
         };
@@ -192,6 +193,7 @@ impl Command for CreateTextAnimator {
             create(folder, PrimType::FOLDER)?;
         }
         create(path.clone(), PrimType::TEXT_ANIMATOR)?;
+        create(selectors, PrimType::FOLDER)?;
         create(selector, PrimType::TEXT_SELECTOR)?;
         Ok(PathOutput { path })
     }

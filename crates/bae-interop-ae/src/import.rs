@@ -76,6 +76,17 @@ pub fn plan_import(
     effects: EffectLookup<'_>,
     options: &ImportOptions,
 ) -> Result<ImportPlan, crate::Error> {
+    plan_with_progress(doc, file, stage, effects, options, &|_, _, _| Ok(()))
+}
+
+fn plan_with_progress(
+    doc: &Interchange,
+    file: &Path,
+    stage: &Stage,
+    effects: EffectLookup<'_>,
+    options: &ImportOptions,
+    progress: &bae_model::project::LoadObserver<'_>,
+) -> Result<ImportPlan, crate::Error> {
     let project_name = doc
         .source
         .as_ref()
@@ -103,7 +114,7 @@ pub fn plan_import(
     let mut ctx = Importer {
         doc,
         effects,
-        report: ImportReport::new(folder.clone()),
+        report: ImportReport::new(folder.clone(), project_name.clone()),
         moved: Vec::new(),
         def_cache: HashMap::new(),
         fraction_text_scale: ae_script_before(&doc.generator, "0.2.1"),
@@ -184,7 +195,22 @@ pub fn plan_import(
     let mut built: BTreeMap<PrimPath, PrimTree> = BTreeMap::new();
     let base_dir = file.parent().unwrap_or(Path::new("."));
     let project_dir = options.project_dir.as_deref().map(Path::new);
-    for (old, tree, kind) in &items {
+    let search = crate::relink::ProjectSearch::new(base_dir, doc);
+    let asset_count = items.iter().filter(|(_, _, kind)| *kind == "asset").count() as u64;
+    let mut assets_done = 0;
+    for (n, (old, tree, kind)) in items.iter().enumerate() {
+        let step = if *kind == "asset" {
+            "Resolving project footage"
+        } else {
+            "Mapping project items"
+        };
+        let (done, total) = if *kind == "asset" {
+            (assets_done, asset_count)
+        } else {
+            (n as u64 - assets_done, items.len() as u64 - asset_count)
+        };
+        let label = tree.spec.display_name().unwrap_or(&tree.name);
+        progress(step, label, Some((done, total)))?;
         let new = &placed[old];
         let mut t = (*tree).clone();
         t.name = new.name().to_owned();
@@ -197,7 +223,8 @@ pub fn plan_import(
             "asset" => {
                 ctx.rewrite_tree(&mut t, &[], None);
                 ctx.report.assets.push(new.clone());
-                crate::relink::relink(&mut t, old, doc, base_dir, project_dir, &mut ctx.report);
+                assets_done += 1;
+                crate::relink::relink(&mut t, old, doc, &search, project_dir, &mut ctx.report);
             }
             _ => ctx.rewrite_tree(&mut t, &[], None),
         }
@@ -205,6 +232,7 @@ pub fn plan_import(
             ctx.report.comps.push(new.clone());
         }
         built.insert(new.clone(), t);
+        progress(step, label, Some((done + 1, total)))?;
     }
     // Deepest first: children are complete before their folder is attached.
     let mut paths: Vec<PrimPath> = built.keys().cloned().collect();
@@ -246,7 +274,18 @@ pub fn open_project_into(
     stage: &mut Stage,
     effects: EffectLookup<'_>,
 ) -> Result<ImportReport, crate::Error> {
-    let doc = crate::read_project(file)?;
+    open_project_into_with_progress(file, stage, effects, &|_, _, _| Ok(()))
+}
+
+/// Read, resolve footage and apply the project, reporting progress at item boundaries.
+pub fn open_project_into_with_progress(
+    file: &Path,
+    stage: &mut Stage,
+    effects: EffectLookup<'_>,
+    progress: &bae_model::project::LoadObserver<'_>,
+) -> Result<ImportReport, crate::Error> {
+    let doc = crate::read_with_progress(file, progress)?;
+    progress("Mapping project items", "", None)?;
     let options = ImportOptions {
         at_root: true,
         ..ImportOptions::default()
@@ -256,20 +295,45 @@ pub fn open_project_into(
         report,
         settings,
         ..
-    } = plan_import(&doc, file, stage, effects, &options)?;
+    } = plan_with_progress(&doc, file, stage, effects, &options, progress)?;
+    drop(doc);
     let root = PrimPath::root();
     let project = root.child(PROJECT_PRIM)?;
     stage.transact(
         &bae_model::AuthorId::system(),
         "Open Project",
         |tx| -> Result<(), crate::Error> {
-            for item in tree.children {
-                let path = root.child(&item.name)?;
+            fn item_count(items: &[PrimTree]) -> usize {
+                items.len()
+                    + items
+                        .iter()
+                        .filter(|t| t.spec.prim_type.as_ref() == Some(&PrimType::FOLDER))
+                        .map(|t| item_count(&t.children))
+                        .sum::<usize>()
+            }
+            let total = item_count(&tree.children) as u64;
+            let mut remaining = vec![(root.clone(), tree.children.into_iter())];
+            let mut done = 0;
+            while let Some((parent, siblings)) = remaining.last_mut() {
+                let Some(mut item) = siblings.next() else {
+                    remaining.pop();
+                    continue;
+                };
+                let path = parent.child(&item.name)?;
+                let label = display_name(&item);
+                progress("Applying project items", &label, Some((done, total)))?;
+                if item.spec.prim_type.as_ref() == Some(&PrimType::FOLDER)
+                    && !item.children.is_empty()
+                {
+                    remaining.push((path.clone(), std::mem::take(&mut item.children).into_iter()));
+                }
                 tx.apply(Op::RestorePrim {
-                    path,
+                    path: path.clone(),
                     tree: item,
                     index: None,
                 })?;
+                done += 1;
+                progress("Applying project items", &label, Some((done, total)))?;
             }
             if !settings.is_empty() && !tx.stage().has_prim(&project) {
                 tx.apply(Op::CreatePrim {
@@ -295,15 +359,7 @@ pub fn open_project_into(
 
 fn sort_items(t: &mut PrimTree) {
     let is_folder = |c: &PrimTree| c.spec.prim_type.as_ref() == Some(&PrimType::FOLDER);
-    let label = |c: &PrimTree| {
-        c.spec
-            .attrs
-            .get("name")
-            .and_then(|s| s.value.as_ref())
-            .and_then(Value::as_str)
-            .unwrap_or(&c.name)
-            .to_lowercase()
-    };
+    let label = |c: &PrimTree| c.spec.display_name().unwrap_or(&c.name).to_lowercase();
     t.children.sort_by_key(|c| (!is_folder(c), label(c)));
     for c in &mut t.children {
         if is_folder(c) {
@@ -1132,12 +1188,7 @@ fn convert_time(spec: &mut PrimSpec, attr: &str, f: impl Fn(Time) -> Time) {
 }
 
 fn display_name(t: &PrimTree) -> String {
-    t.spec
-        .attrs
-        .get("name")
-        .and_then(|s| s.value.as_ref())
-        .and_then(Value::as_str)
-        .map_or_else(|| t.name.clone(), str::to_owned)
+    t.spec.display_name().unwrap_or(&t.name).to_owned()
 }
 
 /// Sibling names made unique again after sanitizing.

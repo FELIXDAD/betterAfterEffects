@@ -27,6 +27,7 @@ app.register("timeline", PanelKind::new("Timeline", |spawn| Box::new(Timeline::n
 - **`Panel` trait**（在界面线程上，不要求 `Send`）：
   - `ui(ui, cx)`：画面板内容。
   - `tab(cx)`：标签上的标题、标签色块、锁（默认用类型标题）。
+  - 同一面板中的多个文档可通过 `document_tabs(cx)` 返回有序的 `dock::DocumentTab`（稳定的文档键、标签信息、选中状态）。停靠栏在面板的位置排出这些标签，宽度不足时放入 » 菜单。`document_tab_action` 接收文档键和选择、关闭操作。面板的停靠、拖动和工作区持久化继续使用原有的 `PanelId`。
   - `menu(ui, cx)`：追加到面板 ☰ 菜单里的项。
   - `on_action(invocation, cx) -> bool`：面板获得焦点时，快捷键和菜单命令先交给它（缩放、视图切换这类只影响视图的动作）。
   - `save_state()`：视图状态随工作区布局保存，重新打开时通过 `PanelSpawn::state` 交回工厂。
@@ -81,6 +82,8 @@ app.register("timeline", PanelKind::new("Timeline", |spawn| Box::new(Timeline::n
 ## 7. 输入法
 
 `Workbench` 每帧把 `PlatformOutput::ime` 的锚点换成光标矩形（`workbench::ime_follows_caret`），拼音候选框出现在光标下方。自己画文字编辑的面板（例如合成查看器里的文字工具）设置 `PlatformOutput::ime` 时同样会被处理。文本框有焦点时，不带修饰键的快捷键和文本编辑键不会触发命令。验证报告见 `docs/workstreams/11-ui-shell.md`。
+
+工作台在控件处理完主键双击后调用已打开面板的 `Panel::on_double_click`，包括被其他标签页或最大化面板遮住的面板。`clicks::primary_double_click` 提供第一次按下前的键盘焦点和第二次释放的位置，供文字编辑器识别发起双击的会话。一个面板要在另一个面板里启动文字输入时，可用 `PanelContext::open_panel_for_input` 显示目标面板；若源面板最大化遮住目标，工作台会恢复停靠布局。
 
 ## 8. 模块对话框与拾色器
 

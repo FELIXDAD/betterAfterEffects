@@ -303,8 +303,9 @@ mod tests {
     /// background, at the asked size (skipped without a GPU).
     #[test]
     fn frames_show_the_comp() {
-        let Ok(gpu) = GpuContext::new_headless(GpuContextDescriptor::default()) else {
-            eprintln!("no GPU: skipped");
+        // Enabling the D3D12 debug layer on a second instance would remove
+        // the device the acceptance tests are rendering on.
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
             return;
         };
         let app = bae_app::AppBuilder::new().build();

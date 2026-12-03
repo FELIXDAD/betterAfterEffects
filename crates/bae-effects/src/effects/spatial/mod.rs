@@ -94,6 +94,13 @@ impl Spatial {
 }
 
 impl Effect for Spatial {
+    fn filters_transformed_vectors(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::Shadow | Kind::Directional | Kind::Glow | Kind::Unsharp
+        )
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }
@@ -170,7 +177,7 @@ impl TargetEffect for Spatial {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         // Written for full resolution: run on the input's texels.
-        crate::target::in_texel_space(target, input, roi, |target, input, roi| {
+        crate::target::in_texel_space(target, params, input, roi, |target, input, roi| {
             self.encode_texels(target, params, input, roi)
         })
     }

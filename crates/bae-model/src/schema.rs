@@ -1163,6 +1163,11 @@ pub static SCHEMAS: &[PrimSchema] = &[
 /// Axis properties, at most 8 axes per layer).
 pub const TEXT_AXIS_PREFIX: &str = "animator:axis:";
 
+/// The ordered selector group inside a text animator.
+pub fn text_selector_folder(animator: &PrimPath) -> PrimPath {
+    animator.child_unchecked("selectors")
+}
+
 /// Schema of a built-in prim type.
 pub fn prim_schema(prim_type: &PrimType) -> Option<&'static PrimSchema> {
     SCHEMAS.iter().find(|s| &s.prim_type == prim_type)

@@ -34,7 +34,7 @@
 mod blur;
 pub mod catalog;
 mod categories;
-pub use categories::channel_3d::settings as exr_controls;
+pub use bae_model::effect::exr as exr_controls;
 mod common;
 pub mod effects;
 pub use categories::matte::fill::content_aware_fill;
@@ -45,7 +45,9 @@ mod params;
 #[cfg(windows)]
 mod project_warmup;
 #[cfg(windows)]
-pub use project_warmup::{prepare_distribution, prepare_project};
+pub use project_warmup::{
+    enabled_project_effect, prepare_distribution, prepare_project, prepare_project_with_effects,
+};
 pub mod profile;
 mod target;
 
@@ -154,6 +156,10 @@ impl Builtin {
 struct Forward(Arc<dyn TargetEffect>);
 
 impl Effect for Forward {
+    fn filters_transformed_vectors(&self) -> bool {
+        self.0.filters_transformed_vectors()
+    }
+
     fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
         self.0.scene_lights(p)
     }

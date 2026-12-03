@@ -14,9 +14,8 @@
 //! `.baez` is a zip of the same layout: project data deflated, files under `assets/`
 //! stored uncompressed (zip64 for large media) so they can be read in place.
 
-use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -30,6 +29,29 @@ use crate::ids::SublayerId;
 use crate::path::PrimPath;
 use crate::stage::Stage;
 use crate::sublayer::Sublayer;
+
+/// Receives a localized stage key, the item being processed, and actual completed/total
+/// work in that stage. Return an error to stop an open that has been superseded.
+pub type LoadObserver<'a> = dyn Fn(&'static str, &str, Option<(u64, u64)>) -> io::Result<()> + 'a;
+
+/// Read project data in bounded chunks so slow disk and network reads report actual bytes.
+pub fn read_project_bytes(
+    mut reader: impl Read,
+    size: u64,
+    name: &str,
+    progress: &LoadObserver<'_>,
+) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    progress("Reading bytes", name, Some((0, size)))?;
+    loop {
+        let n = (&mut reader).take(1024 * 1024).read_to_end(&mut bytes)?;
+        if n == 0 {
+            break;
+        }
+        progress("Reading bytes", name, Some((bytes.len() as u64, size)))?;
+    }
+    Ok(bytes)
+}
 
 /// `format` value of `project.json`.
 pub const PROJECT_FORMAT: &str = "bae.project";
@@ -217,8 +239,15 @@ impl Project {
     }
 
     pub fn open_with(path: impl AsRef<Path>, options: &OpenOptions) -> Result<Self, ProjectError> {
-        let mut chain = Vec::new();
-        open_inner(path.as_ref(), options, &mut chain)
+        Self::open_with_progress(path, options, &|_, _, _| Ok(()))
+    }
+
+    pub fn open_with_progress(
+        path: impl AsRef<Path>,
+        options: &OpenOptions,
+        progress: &LoadObserver<'_>,
+    ) -> Result<Self, ProjectError> {
+        open_inner(path.as_ref(), options, &mut Vec::new(), progress)
     }
 
     /// Save to the current location.
@@ -275,21 +304,76 @@ fn open_inner(
     path: &Path,
     options: &OpenOptions,
     chain: &mut Vec<PathBuf>,
+    progress: &LoadObserver<'_>,
 ) -> Result<Project, ProjectError> {
-    let (manifest, blobs) = if path.is_dir() {
-        read_dir(path)?
+    let detail = path.to_string_lossy();
+    progress("Opening project", &detail, None).map_err(io_err(path))?;
+    let mut archive = if path.is_dir() {
+        None
     } else if is_baez(path) && path.is_file() {
-        read_baez(path)?
+        Some(ZipArchive::new(
+            fs::File::open(path).map_err(io_err(path))?,
+        )?)
     } else {
         return Err(ProjectError::NotAProject(path.to_owned()));
     };
+    let mut entry = |name: &str| -> Result<Option<Vec<u8>>, ProjectError> {
+        progress("Reading project entry", name, None).map_err(io_err(path))?;
+        if let Some(zip) = &mut archive {
+            match zip.by_name(name) {
+                Ok(f) => {
+                    let size = f.size();
+                    Ok(Some(
+                        read_project_bytes(f, size, name, progress).map_err(io_err(path))?,
+                    ))
+                }
+                Err(zip::result::ZipError::FileNotFound) => Ok(None),
+                Err(e) => Err(e.into()),
+            }
+        } else {
+            let file = path.join(name);
+            match fs::File::open(&file) {
+                Ok(f) => {
+                    let size = f.metadata().map_err(io_err(&file))?.len();
+                    Ok(Some(
+                        read_project_bytes(f, size, name, progress).map_err(io_err(&file))?,
+                    ))
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(io_err(&file)(e)),
+            }
+        }
+    };
+    let manifest = entry(MANIFEST)?.ok_or_else(|| ProjectError::NotAProject(path.to_owned()))?;
+    progress("Reading project manifest", &detail, None).map_err(io_err(path))?;
+    let manifest = parse_manifest(&manifest)?;
+    let total = manifest.layer_stack.len() as u64;
     let mut sublayers = Vec::with_capacity(manifest.layer_stack.len());
-    for id in &manifest.layer_stack {
-        let bytes = blobs
-            .get(id)
-            .ok_or_else(|| ProjectError::MissingSublayer(id.clone()))?;
-        sublayers.push(Sublayer::from_snapshot(id.clone(), bytes)?);
+    for (n, id) in manifest.layer_stack.iter().enumerate() {
+        let bytes =
+            entry(&sublayer_file(id))?.ok_or_else(|| ProjectError::MissingSublayer(id.clone()))?;
+        progress("Restoring sublayers", id.as_str(), Some((n as u64, total)))
+            .map_err(io_err(path))?;
+        sublayers.push(Sublayer::from_snapshot_with_progress(
+            id.clone(),
+            &bytes,
+            &|done, total, item| {
+                progress(
+                    "Restoring project items",
+                    item,
+                    Some((done as u64, total as u64)),
+                )
+                .map_err(|e| ModelError::Storage(e.to_string()))
+            },
+        )?);
+        progress(
+            "Restoring sublayers",
+            id.as_str(),
+            Some((n as u64 + 1, total)),
+        )
+        .map_err(io_err(path))?;
     }
+    progress("Composing project", &detail, None).map_err(io_err(path))?;
     let mut project = Project {
         stage: Stage::from_sublayers(sublayers)?,
         manifest,
@@ -298,7 +382,11 @@ fn open_inner(
     if options.load_references && chain.len() < MAX_PROJECT_DEPTH {
         chain.push(fs::canonicalize(path).unwrap_or_else(|_| path.to_owned()));
         let base = project.base_dir().map(Path::to_owned).unwrap_or_default();
-        for key in referenced_projects(&project.stage) {
+        let references = referenced_projects(&project.stage);
+        let total = references.len() as u64;
+        for (n, key) in references.into_iter().enumerate() {
+            progress("Loading referenced projects", &key, Some((n as u64, total)))
+                .map_err(io_err(path))?;
             let target = base.join(&key);
             let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
             if chain.contains(&canonical) {
@@ -306,7 +394,7 @@ fn open_inner(
             }
             // Missing or broken referenced projects stay unresolved instead of
             // failing the open; `Stage::unresolved_references` reports them.
-            if let Ok(other) = open_inner(&target, options, chain) {
+            if let Ok(other) = open_inner(&target, options, chain, progress) {
                 project.stage.attach_project(key, other.stage);
             }
         }
@@ -331,24 +419,6 @@ fn referenced_projects(stage: &Stage) -> Vec<String> {
     }
     keys.sort();
     keys
-}
-
-type Blobs = BTreeMap<SublayerId, Vec<u8>>;
-
-fn read_dir(dir: &Path) -> Result<(ProjectManifest, Blobs), ProjectError> {
-    let manifest_path = dir.join(MANIFEST);
-    if !manifest_path.is_file() {
-        return Err(ProjectError::NotAProject(dir.to_owned()));
-    }
-    let manifest = parse_manifest(&fs::read(&manifest_path).map_err(io_err(&manifest_path))?)?;
-    let mut blobs = Blobs::new();
-    for id in &manifest.layer_stack {
-        let file = dir.join(sublayer_file(id));
-        if file.is_file() {
-            blobs.insert(id.clone(), fs::read(&file).map_err(io_err(&file))?);
-        }
-    }
-    Ok((manifest, blobs))
 }
 
 fn write_dir(dir: &Path, manifest: &ProjectManifest, stage: &Stage) -> Result<(), ProjectError> {
@@ -410,38 +480,6 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
     f.sync_all().map_err(io_err(&tmp))?;
     drop(f);
     fs::rename(&tmp, path).map_err(io_err(path))
-}
-
-fn read_baez(path: &Path) -> Result<(ProjectManifest, Blobs), ProjectError> {
-    let file = fs::File::open(path).map_err(io_err(path))?;
-    let mut zip = ZipArchive::new(file)?;
-    let manifest = parse_manifest(
-        &read_entry(&mut zip, MANIFEST)?
-            .ok_or_else(|| ProjectError::NotAProject(path.to_owned()))?,
-    )?;
-    let mut blobs = Blobs::new();
-    for id in &manifest.layer_stack {
-        if let Some(bytes) = read_entry(&mut zip, &sublayer_file(id))? {
-            blobs.insert(id.clone(), bytes);
-        }
-    }
-    Ok((manifest, blobs))
-}
-
-fn read_entry<R: Read + Seek>(
-    zip: &mut ZipArchive<R>,
-    name: &str,
-) -> Result<Option<Vec<u8>>, ProjectError> {
-    match zip.by_name(name) {
-        Ok(mut f) => {
-            let mut buf = Vec::with_capacity(f.size() as usize);
-            f.read_to_end(&mut buf)
-                .map_err(|e| ProjectError::Zip(e.to_string()))?;
-            Ok(Some(buf))
-        }
-        Err(zip::result::ZipError::FileNotFound) => Ok(None),
-        Err(e) => Err(e.into()),
-    }
 }
 
 /// The folders of a `.baez` that hold copied files: footage (`assets/`) and

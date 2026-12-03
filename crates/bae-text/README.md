@@ -24,14 +24,14 @@ TextDocument（bae-model，某一时刻的源文本）
 
 ### 文字动画器
 
-用 `text.create_animator`（MCP 名称 `text_create_animator`）传入文字图层的 `layer` 和组名 `name`。命令返回组的路径，并创建覆盖全文的子选择器 `range`。用 `prim.create` 在组内追加 `TextSelector`，用 `attr.set`、`key.set`、`attr.set_expression` 编辑对应 Prim 的属性。
+用 `text.create_animator`（MCP 名称 `text_create_animator`）传入文字图层的 `layer` 和组名 `name`。命令返回组的路径，并创建覆盖全文的默认选择器 `selectors/range`。用 `text.add_selector` 追加选择器，用 `attr.set`、`key.set`、`attr.set_expression` 编辑对应 Prim 的属性。
 
 支持正方形范围、相加模式及按字符、不含空格的字符、词或排版行计数。组上可添加 `animator:position`、`animator:scale`、`animator:rotation`、`animator:opacity`、`animator:fill_color`、`animator:tracking`。`TextProvider` 接收求值后的图层时会自动应用这些属性，`TextLayout.styles` 给出逐字符变换、颜色和不透明度。
 
 ### 已实现的 AE 行为
 
 - 点文本（AE-TXT-003）：图层原点在第一行基线起点；左对齐从 x = 0 开始，居中以 x = 0 为中心，右对齐在 x = 0 结束；只在回车（`\r`、`\n`、`\r\n`）和软回车（U+0003）处换行。
-- 段落文本（AE-TXT-004/042）：按文本框宽度换行；第一行基线 = 框顶 + 第一行上升；放不下的行溢出（不画、不计入字符），`overset = true`；左/中/右对齐在框内，两端对齐交给 parley（最后一行按所选对齐）。
+- 段落文本（AE-TXT-004/042）按文本框宽度换行。默认首行基线从框顶向下量，取首行各字体按字符字号计算的小写升部高度最大值。放不下的行记为溢出（`overset = true`）。左、中、右对齐在框内计算，两端对齐交给 parley。
 - 行距（AE-TXT-020/041）：自动行距 = 字号 × 120%，或固定值；基线逐行下移一个行距。
 - 字符间距（AE-TXT-018）：每个字符后加 `tracking/1000 × 字号`，测量行宽时不计最后一个；基线偏移（正值上移）；全部大写（只改显示，字符下标仍对应原文）；小型大写字母（字体的 `smcp`）；仿粗体（每边 0.02 em，进距加 0.04 em）、仿斜体（12°）——两者的数值是规范里的 BAE 暂定值，等和 AE 实测对比后再定。
 - 中文：拉丁字体里的汉字按 `zh-Hans` 回退到系统中文字体（macOS 苹方、Windows 微软雅黑），不会出现豆腐块；段落文本中文换行遵守避头尾。

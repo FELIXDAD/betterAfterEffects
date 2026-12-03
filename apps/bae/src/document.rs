@@ -103,6 +103,9 @@ impl Document {
                 let mut commands = CommandRegistry::with_builtins();
                 bae_agent::register_commands(&mut commands);
                 commands
+                    .register(bae_package::commands::SetAssetFiles)
+                    .expect("asset.set_files is unique");
+                commands
             },
             author: local_author(),
             module_commands: None,
@@ -339,8 +342,15 @@ impl Document {
     /// before anything is asked or discarded). `path` is a `.bae` folder, a `.baez`
     /// file, or the `project.json` inside a `.bae` folder.
     pub fn load(path: &Path) -> anyhow::Result<OpenedProject> {
+        Self::load_with_progress(path, &|_, _, _| Ok(()))
+    }
+
+    pub fn load_with_progress(
+        path: &Path,
+        progress: &bae_model::project::LoadObserver<'_>,
+    ) -> anyhow::Result<OpenedProject> {
         let path = project_path(path);
-        bae_package::open_project(&path).map_err(|error| {
+        bae_package::open_project_with_progress(&path, progress).map_err(|error| {
             // Name the file unless the error already does.
             let shown = path.display().to_string();
             if error.to_string().contains(&shown) {
@@ -359,9 +369,22 @@ impl Document {
         path: &Path,
         effects: bae_interop_ae::EffectLookup<'_>,
     ) -> anyhow::Result<(OpenedProject, bae_interop_ae::ImportReport)> {
+        Self::load_ae_with_progress(path, effects, &|_, _, _| Ok(()))
+    }
+
+    pub fn load_ae_with_progress(
+        path: &Path,
+        effects: bae_interop_ae::EffectLookup<'_>,
+        progress: &bae_model::project::LoadObserver<'_>,
+    ) -> anyhow::Result<(OpenedProject, bae_interop_ae::ImportReport)> {
         let mut project = Project::new();
-        let report = bae_interop_ae::open_project_into(path, &mut project.stage, effects)
-            .with_context(|| path.display().to_string())?;
+        let report = bae_interop_ae::open_project_into_with_progress(
+            path,
+            &mut project.stage,
+            effects,
+            progress,
+        )
+        .with_context(|| path.display().to_string())?;
         Ok((
             OpenedProject {
                 project,
@@ -383,16 +406,21 @@ impl Document {
     pub fn replace(&mut self, opened: OpenedProject) {
         // A package's own fonts win over installed ones (workstream 21).
         bae_text::add_project_fonts(opened.font_data());
-        self.origin = None;
-        self.project = opened.project;
+        self.install(opened, None);
+    }
+
+    pub fn install(&mut self, opened: OpenedProject, origin: Option<PathBuf>) -> OpenedProject {
+        self.origin = origin;
+        let project = std::mem::replace(&mut self.project, opened.project);
         self.project.stage.set_undo_limit(self.undo_limit);
-        self.assets = opened.assets;
+        let assets = std::mem::replace(&mut self.assets, opened.assets);
         self.saved = SavePoint::of(&self.project.stage);
         self.versions = None;
         if let Some(log) = &self.history {
             log.clear();
         }
         self.watch_history();
+        OpenedProject { project, assets }
     }
 
     /// Edit ▸ Purge ▸ Undo (and All Memory): no undo or redo steps left; the
@@ -429,7 +457,10 @@ impl Document {
 
     /// Keep the template's stage, manifest and asset locator in an untitled document.
     pub fn load_template(path: &Path) -> anyhow::Result<OpenedProject> {
-        let opened = Self::load(path)?;
+        Self::template_from(Self::load(path)?)
+    }
+
+    pub fn template_from(opened: OpenedProject) -> anyhow::Result<OpenedProject> {
         let mut project = Project::from_stage(opened.project.stage);
         project.manifest = opened.project.manifest;
         // The new document has no base directory. Point loose media at the

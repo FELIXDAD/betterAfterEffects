@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::a11y::Accessible as _;
 use crate::action::{ActionHandler, ActionInfo, Invocation, ids};
-use crate::dock::{Dock, Layout, PanelHost, PanelId, TabInfo};
+use crate::dock::{Dock, DocumentTab, DocumentTabAction, Layout, PanelHost, PanelId, TabInfo};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::keymap::{Chord, Keymap, KeymapBindings, KeymapOverrides};
@@ -801,6 +801,7 @@ impl Workbench {
             focused,
         };
         self.dock.show(&mut child, &mut host);
+        host.finish_double_click(ui);
         self.apply_panel_requests(cx);
         self.module_dialogs(ui.ctx(), cx);
         self.shortcut_window(ui.ctx());
@@ -819,7 +820,9 @@ impl Workbench {
         cx: &WorkbenchContext<'_>,
         panel: PanelId,
     ) -> Vec<Invocation> {
-        self.collect_shortcuts(ui.ctx(), cx.resources);
+        if !self.modal_open(cx.resources) {
+            self.collect_shortcuts(ui.ctx(), cx.resources);
+        }
         let kinds = self.kinds.snapshot();
         let mut host = Host {
             dismissed_coachmarks: None,
@@ -832,7 +835,9 @@ impl Workbench {
             focused: Some(panel.clone()),
         };
         host.ui(ui, &panel);
+        host.finish_double_click(ui);
         self.apply_panel_requests(cx);
+        self.module_dialogs(ui.ctx(), cx);
         std::mem::take(&mut self.requests.invocations)
     }
 
@@ -942,7 +947,11 @@ impl Workbench {
     /// consuming the events they trigger. Keys the focused widget uses stay with
     /// it ([`KeyFocus`]); with nothing focused every bound key is a shortcut.
     fn collect_shortcuts(&mut self, ctx: &Context, resources: &Resources) {
-        let focus = KeyFocus::of(ctx);
+        let focus = if crate::panel::text_input_pending(ctx) {
+            KeyFocus::Text
+        } else {
+            KeyFocus::of(ctx)
+        };
         let typing = focus == KeyFocus::Text;
         // An open menu or popup closes on Esc before Esc is a shortcut; so
         // does a field or widget that had the focus (egui let go of it as this
@@ -979,6 +988,7 @@ impl Workbench {
                 .or_else(|| keymap.match_event(key, physical, mods, focused.as_deref()))
         };
         let mut hits = Vec::new();
+        let mut captured_tab = false;
         let held = ctx.input_mut(|input| {
             // egui-winit turns every Cmd/Ctrl+C / X / V into Copy / Cut / Paste,
             // with Shift or Alt held too (and sends no key event): those chords
@@ -1013,7 +1023,7 @@ impl Workbench {
                     physical_key,
                     pressed: true,
                     modifiers,
-                    ..
+                    repeat,
                 } => {
                     let Some(binding) = lookup(*key, *physical_key, *modifiers) else {
                         return true;
@@ -1023,6 +1033,12 @@ impl Workbench {
                         || (esc && (popup || esc_focus.reserves(&binding.chord)))
                     {
                         return true;
+                    }
+                    if *key == Key::Tab && modifiers.is_none() {
+                        captured_tab = true;
+                        if *repeat {
+                            return false;
+                        }
                     }
                     hits.push(binding.invocation());
                     false
@@ -1047,6 +1063,10 @@ impl Workbench {
             });
             mods
         });
+        if captured_tab {
+            // egui scheduled traversal from RawInput before we consumed the shortcut.
+            ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        }
         self.held = held;
         self.requests.invocations.extend(hits);
     }
@@ -1057,6 +1077,10 @@ impl Workbench {
         }
         for id in std::mem::take(&mut self.requests.open) {
             self.open_panel(id);
+        }
+        if let Some(id) = self.requests.input_panel.take() {
+            self.open_panel(id);
+            self.dock.reveal_focused_panel();
         }
         for (id, beside) in std::mem::take(&mut self.requests.split) {
             self.dock
@@ -1409,7 +1433,7 @@ impl KeyFocus {
 }
 
 /// Keys egui widgets use while focused: Space / Enter (either Enter key) press
-/// buttons and toggle checkboxes, Tab / Shift+Tab move focus, arrows change
+/// buttons and toggle checkboxes, Shift+Tab moves focus, arrows change
 /// sliders and drag values, Esc leaves.
 fn reserved_by_focused_widget(chord: &Chord) -> bool {
     use Key::*;
@@ -1417,9 +1441,10 @@ fn reserved_by_focused_widget(chord: &Chord) -> bool {
         && !chord.alt
         && !chord.mac_ctrl
         && (chord.key == crate::keymap::PAD_ENTER
+            || (chord.key == Tab && chord.shift)
             || matches!(
                 chord.key,
-                Space | Enter | Tab | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
+                Space | Enter | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
             ))
 }
 
@@ -1459,6 +1484,18 @@ struct Host<'a, 'c> {
 }
 
 impl Host<'_, '_> {
+    fn finish_double_click(&mut self, ui: &Ui) {
+        if crate::clicks::primary_double_click(ui.ctx())
+            .is_some_and(|(_, pos)| ui.clip_rect().contains(pos))
+        {
+            // Normally only the clicked widget runs. An existing editor also
+            // needs to finish when the click was in a different dock frame.
+            for id in self.panels.keys().cloned().collect::<Vec<_>>() {
+                self.with_panel(&id, |p, cx| p.on_double_click(ui.ctx(), cx));
+            }
+        }
+    }
+
     fn ensure(&mut self, id: &PanelId) {
         if self.panels.contains_key(id) {
             return;
@@ -1508,6 +1545,14 @@ impl PanelHost for Host<'_, '_> {
             return TabInfo::new(panel.as_str());
         }
         self.with_panel(panel, |p, cx| p.tab(cx))
+    }
+
+    fn document_tabs(&mut self, panel: &PanelId) -> Vec<DocumentTab> {
+        self.with_panel(panel, |p, cx| p.document_tabs(cx))
+    }
+
+    fn document_tab_action(&mut self, panel: &PanelId, key: &str, action: DocumentTabAction) {
+        self.with_panel(panel, |p, cx| p.document_tab_action(key, action, cx));
     }
 
     fn ui(&mut self, ui: &mut Ui, panel: &PanelId) {

@@ -240,7 +240,7 @@ pub(crate) fn text(report: &ImportReport) -> String {
         .replace("{keys}", &c.keyframes.to_string())
         .replace("{expressions}", &c.expressions.to_string())
         .replace("{effects}", &c.effects.to_string())
-        .replace("{folder}", report.folder.name());
+        .replace("{folder}", &report.project_name);
     if report.is_clean() {
         out.push_str("\n\n");
         out.push_str(tr("Everything in the After Effects project came over."));
@@ -287,7 +287,9 @@ pub(super) fn ui(ctx: &egui::Context, report: &ImportReport) -> bool {
         ui.set_max_width(560.0);
         egui::ScrollArea::vertical()
             .max_height((ctx.content_rect().height() - 140.0).clamp(80.0, 480.0))
-            .show(ui, |ui| ui.label(&body));
+            .show(ui, |ui| {
+                ui.label(bae_ui::theme::readable_name(&body).as_ref())
+            });
         ui.add_space(8.0);
         let mut ok = false;
         ui.allocate_ui_with_layout(

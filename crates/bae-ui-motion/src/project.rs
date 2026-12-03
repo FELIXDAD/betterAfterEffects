@@ -207,9 +207,7 @@ fn comps_missing_effects(
 /// Comps with a text layer using a font that is not installed (once the
 /// installed fonts are indexed; before that nothing counts as missing).
 fn comps_missing_fonts(stage: &Stage) -> HashSet<PrimPath> {
-    let Some(catalog) = crate::ae_panels::character::font_menu::CATALOG
-        .get()
-        .filter(|c| c.indexed())
+    let Some(catalog) = crate::ae_panels::character::font_menu::catalog().filter(|c| c.indexed())
     else {
         return HashSet::new();
     };
@@ -291,12 +289,13 @@ fn name_text(
     max_w: f32,
     italic: bool,
 ) {
+    let name = theme::readable_name(name);
     if !italic {
-        widgets::clipped_text(p, pos, name, theme::body(), color, max_w);
+        widgets::clipped_text(p, pos, &name, theme::body(), color, max_w);
         return;
     }
     let mut job = egui::text::LayoutJob::single_section(
-        name.to_owned(),
+        name.into_owned(),
         egui::TextFormat {
             italics: true,
             ..egui::TextFormat::simple(theme::body(), color)
@@ -1158,7 +1157,14 @@ impl Panel for ProjectPanel {
         }
         // AE asks first when the items are in use.
         crate::dialogs::delete_items::delete(cx, delete, true);
-        if let Some(asset) = open_footage {
+        if let Some(asset) = &open_footage
+            && matches!(
+                unavailable.get(asset),
+                Some(crate::footage_status::Unavailable::Missing)
+            )
+        {
+            crate::import::choose_replacement(cx, asset.clone());
+        } else if let Some(asset) = open_footage {
             session.lock().footage_view = Some(asset);
             cx.invoke_with(
                 bae_ui::action::ids::OPEN_PANEL,

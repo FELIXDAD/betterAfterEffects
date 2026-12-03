@@ -8,8 +8,8 @@
 //! * point text: the first baseline is at y = 0; Left starts lines at x = 0,
 //!   Center centres them on x = 0, Right ends them at x = 0;
 //! * paragraph text: lines wrap at the box width; the first baseline is the box
-//!   top plus the first line's ascent; lines that do not fit in the box height
-//!   are overset (not drawn, not counted);
+//!   top plus the first line's ascender height; lines that do not fit in the box
+//!   height are overset (not drawn, not counted);
 //! * baselines step down by the leading (auto = 120 % of the font size);
 //! * tracking (1/1000 em) is added after every character and left out of the
 //!   measured line width; baseline shift moves glyphs up.
@@ -751,12 +751,38 @@ fn scale_basis(style: &TextStyle) -> Affine {
 
 fn spacing(style: &TextStyle) -> f64 {
     size(style)
-        * (style.tracking / 1000.
+        * (style.tracking / 1000. * h_scale(style)
             + if style.faux_bold {
                 2. * FAUX_BOLD_OFFSET_EM
             } else {
                 0.
             })
+}
+
+/// AE's default box baseline (Ascent) measures the lowercase ascender at the
+/// character's nominal size. Glyph scaling changes the ink around that baseline.
+fn box_ascender(
+    run: &parley::layout::Run<'_, impl parley::Brush>,
+    nominal_size: f64,
+) -> Option<f64> {
+    let data = run.font();
+    let font = skrifa::FontRef::from_index(data.data.as_ref(), data.index).ok()?;
+    let coords: Vec<_> = run
+        .normalized_coords()
+        .iter()
+        .map(|c| NormalizedCoord::from_bits(c.to_bits()))
+        .collect();
+    let location = LocationRef::new(&coords);
+    let size = Size::new(nominal_size as f32);
+    let height = font
+        .charmap()
+        .map('d')
+        .and_then(|id| font.glyph_metrics(size, location).bounds(id))
+        .map_or_else(
+            || font.metrics(size, location).ascent,
+            |bounds| bounds.y_max,
+        );
+    Some(f64::from(height))
 }
 
 fn shape_paragraph(
@@ -779,6 +805,32 @@ fn shape_paragraph(
         .chain(doc.runs[relevant].iter().map(|r| (r.start, &r.style)))
         .map(|(start, style)| (start, style, fonts.resolve(&style.font)))
         .collect();
+    let byte = |index| {
+        display
+            .map
+            .get(display.map.partition_point(|(_, c)| *c < index))
+            .map_or(display.text.len(), |(b, _)| *b)
+    };
+    let mut substitutes = Vec::with_capacity(faces.len());
+    for (i, (start, _, face)) in faces.iter().enumerate() {
+        let mut names = Vec::new();
+        if *face == FontMatch::Missing {
+            let end = faces
+                .get(i + 1)
+                .map_or(display.text.len(), |(s, _, _)| byte(*s));
+            for ch in display.text[byte(*start)..end]
+                .chars()
+                .filter(|c| !c.is_control())
+            {
+                if let Some(name) = fonts.substitute(ch)
+                    && !names.iter().any(|n| n == name)
+                {
+                    names.push(name.to_owned());
+                }
+            }
+        }
+        substitutes.push(names);
+    }
     let locale = fonts.locale().to_owned();
     let FontSystem { fcx, lcx, .. } = fonts;
     let mut builder = lcx.ranged_builder(fcx, &display.text, 1.0, false);
@@ -787,12 +839,6 @@ fn shape_paragraph(
     }
     builder.push_default(StyleProperty::FontSize(size(base) as f32));
     for (i, (start, style, face)) in faces.iter().enumerate() {
-        let byte = |index| {
-            display
-                .map
-                .get(display.map.partition_point(|(_, c)| *c < index))
-                .map_or(display.text.len(), |(b, _)| *b)
-        };
         let range = byte(*start)
             ..faces
                 .get(i + 1)
@@ -822,6 +868,48 @@ fn shape_paragraph(
                 StyleProperty::FontFamily(FontFamily::List(families.into())),
                 range.clone(),
             );
+        } else {
+            let mut stack = vec![FontFamilyName::Generic(GenericFamily::SansSerif)];
+            stack.extend(
+                substitutes[i]
+                    .iter()
+                    .map(|n| FontFamilyName::Named(n.as_str().into())),
+            );
+            builder.push(
+                StyleProperty::FontFamily(FontFamily::List(stack.into())),
+                range.clone(),
+            );
+            // AE stores a face's weight/style in its PostScript suffix. The
+            // substitute reflects it without touching the source text or faux flags.
+            let suffix = style
+                .font
+                .rsplit_once('-')
+                .map_or("", |(_, s)| s)
+                .to_ascii_lowercase();
+            let weight = if suffix.contains("semibold") || suffix.contains("demibold") {
+                600.
+            } else if suffix.contains("black") || suffix.contains("heavy") {
+                900.
+            } else if suffix.contains("extrabold") {
+                800.
+            } else if suffix.contains("bold") {
+                700.
+            } else if suffix.contains("medium") {
+                500.
+            } else if suffix.contains("light") {
+                300.
+            } else if suffix.contains("thin") {
+                100.
+            } else {
+                400.
+            };
+            builder.push(
+                StyleProperty::FontWeight(FontWeight::new(weight)),
+                range.clone(),
+            );
+            if suffix.contains("italic") || suffix.contains("oblique") {
+                builder.push(StyleProperty::FontStyle(FontStyle::Italic), range.clone());
+            }
         }
         // Horizontal scale: shaped at that much larger a size (advances,
         // line breaks and alignment follow); the glyphs are then drawn
@@ -963,7 +1051,20 @@ fn shape_paragraph(
         let ascent = f64::from(m.baseline - m.content_block_min_coord).max(0.0) * k;
         let descent = f64::from(m.content_block_max_coord - m.baseline).max(0.0) * k;
         let baseline = match (line_index, paragraph) {
-            (0, Some(b)) => b.y0 + ascent,
+            (0, Some(b)) => {
+                let height = line
+                    .runs()
+                    .filter_map(|run| {
+                        let nominal_size = run
+                            .clusters()
+                            .map(|cluster| size(line_style(cluster.text_range().start)))
+                            .reduce(f64::max)?;
+                        box_ascender(&run, nominal_size)
+                    })
+                    .reduce(f64::max)
+                    .unwrap_or(ascent);
+                b.y0 + height
+            }
             (0, None) => 0.0,
             // Top-to-Top: the leading runs from the previous line's top.
             _ if p.top_leading => {

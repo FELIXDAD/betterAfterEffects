@@ -213,6 +213,7 @@ impl AnimEvaluator {
         FootageRef {
             name: crate::input::item_name_of(stage, item),
             file_revision: view.as_ref().map_or(0, bae_model::asset::file_revision),
+            exr_root_rgba: view.as_ref().is_some_and(bae_model::asset::exr_root_rgba),
             psd_layer: None,
             file,
             size: (size[0] > 0 && size[1] > 0).then_some(size),
@@ -906,6 +907,9 @@ impl AnimEvaluator {
                     file_revision: stage
                         .prim(asset)
                         .map_or(0, |v| bae_model::asset::file_revision(&v)),
+                    exr_root_rgba: stage
+                        .prim(asset)
+                        .is_some_and(|v| bae_model::asset::exr_root_rgba(&v)),
                     psd_layer: stage
                         .prim(asset)
                         .and_then(|v| bae_model::psd::LayerImage::from_asset(&v)),
@@ -1095,6 +1099,23 @@ const ATTRIBUTE_CACHE_LIMIT: usize = 16_384;
 pub const SHAPE_PROVIDER: &str = "bae.shape";
 /// Provider ID of text layers (05's text provider).
 pub const TEXT_PROVIDER: &str = "bae.text";
+
+/// Until the native catalog is indexed, text frames may only be reused within this process.
+static FONT_REVISION: std::sync::LazyLock<std::sync::atomic::AtomicU64> =
+    std::sync::LazyLock::new(|| {
+        let mut h = FxHasher::default();
+        std::time::SystemTime::now().hash(&mut h);
+        std::sync::atomic::AtomicU64::new(h.finish())
+    });
+
+/// Changes when the files used for shaping change, independently of the project.
+pub fn font_revision() -> u64 {
+    FONT_REVISION.load(std::sync::atomic::Ordering::Acquire)
+}
+
+pub fn set_font_revision(revision: u64) {
+    FONT_REVISION.store(revision, std::sync::atomic::Ordering::Release);
+}
 
 fn custom(provider: &str, l: &EvaluatedLayer, hash: impl FnOnce(&mut FxHasher)) -> LayerContent {
     let mut h = FxHasher::default();

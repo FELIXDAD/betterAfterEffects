@@ -176,9 +176,20 @@ struct Contributed {
     label: Option<String>,
 }
 
+#[cfg(windows)]
+fn menu_theme() -> muda::MenuTheme {
+    use bae_ui::theme::Appearance;
+    match bae_ui::theme::appearance() {
+        Appearance::Darkest | Appearance::Dark => muda::MenuTheme::Dark,
+        Appearance::Light => muda::MenuTheme::Light,
+    }
+}
+
 /// The application menu bar.
 pub struct AppMenu {
     menu: Menu,
+    #[cfg(windows)]
+    theme: (bae_ui::theme::Appearance, bool),
     undo_state: (Option<String>, Option<String>),
     /// Contributed items by registry id.
     contributed: HashMap<String, Contributed>,
@@ -246,6 +257,11 @@ impl AppMenu {
             .collect();
         let mut menu = Self {
             menu,
+            #[cfg(windows)]
+            theme: (
+                bae_ui::theme::appearance(),
+                bae_ui::theme::accessible_contrast(),
+            ),
             undo_state: (Some(String::new()), None),
             contributed: items,
             undo,
@@ -438,6 +454,9 @@ impl AppMenu {
             if let Ok(handle) = window.window_handle()
                 && let RawWindowHandle::Win32(win32) = handle.as_raw()
             {
+                super::win_menu_colors::detach(windows::Win32::Foundation::HWND(
+                    win32.hwnd.get() as _
+                ));
                 // SAFETY: `hwnd` is the live window this menu was attached to, on
                 // the thread that owns it.
                 if let Err(error) = unsafe { self.menu.remove_for_hwnd(win32.hwnd.get()) } {
@@ -448,6 +467,26 @@ impl AppMenu {
         #[cfg(not(any(target_os = "macos", windows)))]
         {
             let _ = window;
+        }
+    }
+
+    /// The Appearance dialog previews its palette before OK and restores it on Cancel.
+    #[cfg(windows)]
+    pub fn sync_theme(&mut self, window: &winit::window::Window) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let theme = (
+            bae_ui::theme::appearance(),
+            bae_ui::theme::accessible_contrast(),
+        );
+        if theme != self.theme
+            && let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::Win32(win32) = handle.as_raw()
+        {
+            // SAFETY: this is the attached window, borrowed on its UI thread.
+            match unsafe { self.menu.set_theme_for_hwnd(win32.hwnd.get(), menu_theme()) } {
+                Ok(()) => self.theme = theme,
+                Err(error) => tracing::warn!("cannot change the native menu theme: {error}"),
+            }
         }
     }
 
@@ -467,8 +506,15 @@ impl AppMenu {
             {
                 // SAFETY: `hwnd` is the live window's handle; the menu is attached
                 // once, from the thread that owns the window.
-                if let Err(error) = unsafe { self.menu.init_for_hwnd(win32.hwnd.get()) } {
+                if let Err(error) = unsafe {
+                    self.menu
+                        .init_for_hwnd_with_theme(win32.hwnd.get(), menu_theme())
+                } {
                     tracing::warn!("native menu unavailable: {error}");
+                } else {
+                    super::win_menu_colors::attach(windows::Win32::Foundation::HWND(
+                        win32.hwnd.get() as _,
+                    ));
                 }
             }
         }

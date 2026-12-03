@@ -383,6 +383,7 @@ impl RenderLayer {
             sequence: None,
             alphabetical: false,
             file_revision: bae_model::asset::file_revision(&view),
+            exr_root_rgba: false,
             psd_layer: Some(selection),
             blend: None,
             proxy_of: None,
@@ -723,6 +724,7 @@ impl LayerContent {
                 f.source_time.hash(h);
                 f.sequence.hash(h);
                 f.psd_layer.hash(h);
+                f.exr_root_rgba.hash(h);
                 f.file_revision.hash(h);
                 f.blend.hash(h);
                 if f.proxy_of.is_some() {
@@ -733,7 +735,7 @@ impl LayerContent {
             LayerContent::Custom(c) => {
                 c.provider.hash(h);
                 c.prim.hash(h);
-                c.hash.hash(h);
+                c.cache_hash().hash(h);
             }
             LayerContent::Model(m) => m.hash(h),
             LayerContent::Mesh(m) => crate::model::shapes::hash_shape(m, h),
@@ -777,6 +779,8 @@ pub struct FootageRef {
     /// Sequence uses actual filenames sorted alphabetically.
     pub alphabetical: bool,
     pub file_revision: i64,
+    /// AE footage reads the unqualified RGBA channels of the first EXR part.
+    pub exr_root_rgba: bool,
     pub psd_layer: Option<bae_model::psd::LayerImage>,
     /// Frame blending, when the comp and layer switches are on.
     pub blend: Option<FrameBlend>,
@@ -811,6 +815,17 @@ pub struct CustomContent {
     pub hash: u64,
     /// Provider-specific evaluated data.
     pub data: Arc<dyn Any + Send + Sync>,
+}
+
+impl CustomContent {
+    /// Text also depends on the current font registry, including inside nested comps.
+    pub fn cache_hash(&self) -> u64 {
+        if self.provider == crate::anim::TEXT_PROVIDER {
+            self.hash ^ crate::anim::font_revision().rotate_left(17)
+        } else {
+            self.hash
+        }
+    }
 }
 
 impl fmt::Debug for CustomContent {
@@ -890,6 +905,9 @@ impl RenderEffect {
     pub(crate) fn hash_into(&self, h: &mut impl Hasher) {
         self.path.hash(h);
         self.effect.hash(h);
+        if matches!(self.effect.as_str(), "ADBE Basic Text2" | "ADBE Path Text") {
+            crate::anim::font_revision().hash(h);
+        }
         self.enabled.hash(h);
         for (id, value) in &self.params {
             id.hash(h);
@@ -1014,6 +1032,7 @@ mod tests {
                 source_time: Time::ZERO,
                 sequence: None,
                 alphabetical: false,
+                exr_root_rgba: false,
                 psd_layer: None,
                 file_revision: 0,
                 blend: None,

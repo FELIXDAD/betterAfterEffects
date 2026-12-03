@@ -461,6 +461,12 @@ pub enum Pending {
 
 #[derive(Debug, Default)]
 pub struct Session {
+    /// Initial picture requested by a newly installed desktop document.
+    pub(crate) opening_frame: Option<(PrimPath, Instant)>,
+
+    /// Directory of the AEP opened as this untitled project.
+    pub footage_project_dir: Option<std::path::PathBuf>,
+    pub(crate) locating: Option<crate::import::locate::Pending>,
     pub(crate) loading_lut: Option<crate::effects::lut::Load>,
     /// Automatically key animatable UI value edits.
     pub auto_key: bool,
@@ -483,6 +489,7 @@ pub struct Session {
     /// opened through (double-clicking pre-comp layers), the containing comp
     /// first.
     pub(crate) comp_flow: Vec<PrimPath>,
+    pub(crate) mini_flow_options: crate::timeline::navigation::FlowOptions,
     pub(crate) mini_flow: Option<crate::timeline::navigation::MiniFlow>,
     times: HashMap<PrimPath, Time>,
     pub selected_layers: Vec<PrimPath>,
@@ -1068,9 +1075,15 @@ impl Session {
         at
     }
 
+    /// Track the first actual picture for the restored composition.
+    pub fn await_opening_frame(&mut self) {
+        self.opening_frame = self.active_comp.clone().map(|p| (p, Instant::now()));
+    }
+
     /// Make `comp` the active comp (opening a timeline tab for it).
     pub fn open_comp(&mut self, comp: &PrimPath) {
         if self.active_comp.as_ref() != Some(comp) {
+            self.opening_frame = None;
             self.last_comp = self.active_comp.clone();
             self.mini_flow = None;
             self.selected_layers.clear();
@@ -1948,7 +1961,7 @@ impl Session {
 
     /// Count only frames submitted to the native presentation surface.
     pub fn frame_presented(&mut self, now: Instant) {
-        let _ = self.record_presentation(now);
+        trace_presentation(self.record_presentation(now));
     }
 
     /// For a newly displayed picture, returns its ordinal, composition frame and
@@ -1983,12 +1996,6 @@ impl Session {
                         now.saturating_duration_since(previous)
                     });
                 presented = Some((source, frame, interval));
-                tracing::trace!(
-                    ordinal = source,
-                    frame,
-                    interval_us = interval.as_micros() as u64,
-                    "preview frame presented"
-                );
             }
         }
         let elapsed = now.duration_since(*stats.sample.get_or_insert(now));
@@ -2008,6 +2015,18 @@ impl Session {
             stats.sample = Some(now);
         }
         presented
+    }
+}
+
+/// Emit the native receipt after releasing the desktop session lock.
+pub fn trace_presentation(picture: Option<(u64, i64, Duration)>) {
+    if let Some((ordinal, frame, interval)) = picture {
+        tracing::trace!(
+            ordinal,
+            frame,
+            interval_us = interval.as_micros() as u64,
+            "preview frame presented"
+        );
     }
 }
 

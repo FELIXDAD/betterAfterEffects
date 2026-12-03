@@ -55,6 +55,30 @@ fn is(p: [f32; 4], rgba: [f32; 4]) -> bool {
 }
 
 #[test]
+fn placed_glyphs_reuse_only_matching_coverage() {
+    let Some(gpu) = gpu() else { return };
+    let source = TextSource::new(Arc::new(layout_text(&mut FontSystem::new(), &doc("HM"))));
+    let render = |origin: i32, phase: f64| {
+        let bounds = IRect::new(origin, 0, origin + 240, 144);
+        let placed = source
+            .placed([2., 0., 0., 2., f64::from(origin) + phase, 108.], bounds)
+            .unwrap();
+        let request = SourceRequest {
+            roi: bounds,
+            scale: 1. / 3.,
+            time: Time::ZERO,
+        };
+        testing::render_source(&gpu, placed.as_ref(), &request).unwrap()
+    };
+    let first = render(0, 0.25);
+    let moved = render(3, 0.25);
+    assert_eq!(first.texture, moved.texture);
+    assert_eq!(moved.rect.x0, 3);
+    let subpixel = render(3, 0.75);
+    assert_ne!(moved.texture, subpixel.texture);
+}
+
+#[test]
 fn chinese_text_renders_above_the_baseline() {
     let Some(gpu) = gpu() else { return };
     let mut fonts = FontSystem::new();
@@ -326,7 +350,7 @@ fn animated_blur_softens_the_selected_characters() {
             serde_json::json!({"layer": layer, "name": "soften"}),
         )["path"]
             .clone();
-        let selector = format!("{}/range", animator.as_str().unwrap());
+        let selector = format!("{}/selectors/range", animator.as_str().unwrap());
         run(
             "attr.set",
             serde_json::json!({"path": selector, "attr": "start", "value": Value::Float(50.0)}),
@@ -411,7 +435,7 @@ fn font_axis_weight_thickens_the_selected_characters() {
             serde_json::json!({"layer": layer, "name": "weigh"}),
         )["path"]
             .clone();
-        let selector = format!("{}/range", animator.as_str().unwrap());
+        let selector = format!("{}/selectors/range", animator.as_str().unwrap());
         run(
             "attr.set",
             serde_json::json!({"path": selector, "attr": "start", "value": Value::Float(50.0)}),
