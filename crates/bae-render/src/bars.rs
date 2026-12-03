@@ -1,7 +1,7 @@
 //! What AE draws for footage it cannot show (its file is missing, or BAE
 //! cannot read it): colour bars at the item's own size with the item's name
-//! at the top left, white on black. Measured on AE 26 at 640 × 360 and
-//! 320 × 180: the bars match to ±2 of 255.
+//! at the top left, white on black. Measured on AE 26 at 320 × 180,
+//! 640 × 360, 1920 × 1080 and 3840 × 2160: the bars match to ±2 of 255.
 
 use std::sync::Arc;
 
@@ -39,10 +39,11 @@ pub struct Label {
     pub coverage: Vec<u8>,
 }
 
-/// Where AE writes the name on bars `height` pixels tall: at 360 pixels,
-/// 36-pixel type (a tenth of the height) with its baseline 41.5 pixels down
-/// and 4 pixels in, in a black box 50 pixels tall that ends 4 pixels after
-/// the text. It scales with the height.
+/// Where AE writes the name on bars `height` pixels tall: 36-pixel type
+/// with its baseline 41.5 pixels down and 4 pixels in, in a black box 50
+/// pixels tall that ends 4 pixels after the text. Bars under 360 pixels
+/// tall get it scaled down with their height; taller ones the same size
+/// (AE 26 at 1920 × 1080 and 3840 × 2160: a 50-pixel box).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LabelMetrics {
     pub font_size: f32,
@@ -54,7 +55,7 @@ pub struct LabelMetrics {
 
 impl LabelMetrics {
     pub fn new(bars_height: u32) -> Self {
-        let h = bars_height as f32;
+        let h = (bars_height as f32).min(360.0);
         Self {
             font_size: h / 10.0,
             baseline: h * 41.5 / 360.0,
@@ -265,10 +266,12 @@ mod tests {
     }
 
     #[test]
-    fn the_label_scales_with_the_height() {
+    fn the_label_scales_down_with_short_bars_only() {
         let m = LabelMetrics::new(360);
         assert_eq!(m.height, 50);
         assert!((m.font_size - 36.0).abs() < 0.01);
         assert_eq!(LabelMetrics::new(180).height, 25);
+        assert_eq!(LabelMetrics::new(1080), m);
+        assert_eq!(LabelMetrics::new(2160), m);
     }
 }
