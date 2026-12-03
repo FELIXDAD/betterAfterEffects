@@ -143,6 +143,7 @@ impl Gpu {
                     asset: footage.asset.clone(),
                     name: bae_render::input::item_name(&view),
                     file_revision: bae_model::asset::file_revision(&view),
+                    exr_root_rgba: bae_model::asset::exr_root_rgba(&view),
                     psd_layer: bae_model::psd::LayerImage::from_asset(&view),
                     file,
                     size: (w > 0 && h > 0).then_some([w, h]),

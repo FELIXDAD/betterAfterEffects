@@ -171,7 +171,7 @@ fn cryptomatte_click_commits_one_stable_object_id() {
     let effect = path(&applied["effects"][0]);
     h.run("attr.set",json!({"path":effect,"attr":bae_model::effect::param_attr(3),"value":{"type":"bool","value":true}}));
     h.frame(Vec::new(), Modifiers::NONE);
-    let dominant = (0..640 * 360)
+    let dominant: Vec<u32> = (0..640 * 360)
         .map(|i| if i % 640 < 320 { 98 } else { 99 })
         .collect();
     let info = ChannelInfo {
@@ -181,7 +181,7 @@ fn cryptomatte_click_commits_one_stable_object_id() {
             name: "Object".into(),
             ranks: vec![],
             manifest: Default::default(),
-            dominant,
+            dominant: std::sync::OnceLock::from(dominant),
         }],
     };
     h.session().lock().channel_frame = Some(Arc::new(crate::gpu_preview::ChannelFrame {
@@ -190,11 +190,17 @@ fn cryptomatte_click_commits_one_stable_object_id() {
         layers: [(layer, Arc::new(info))].into(),
     }));
     h.tools().lock().set(Tool::Selection);
-    let result = h.click(400., 125., Modifiers::NONE);
-    assert_eq!(result.invocations.len(), 1);
-    h.apply(&result);
-    let value = h.value(&effect, &bae_model::effect::param_attr(1));
-    let sel: CryptoSelection = exr_controls::read(value.as_ref());
-    assert_eq!(sel.object, Some(99));
-    assert_eq!(sel.layer, "Object");
+    h.session().lock().selected_effects = vec![effect.clone()];
+    for (x, mods, ids) in [
+        (400., Modifiers::NONE, vec![99]),
+        (200., Modifiers::SHIFT, vec![98, 99]),
+        (400., Modifiers::ALT, vec![98]),
+    ] {
+        let result = h.click(x, 125., mods);
+        h.apply(&result);
+        let value = h.value(&effect, &bae_model::effect::param_attr(1));
+        let sel: CryptoSelection = exr_controls::read(value.as_ref());
+        assert_eq!(sel.objects.into_iter().collect::<Vec<_>>(), ids);
+        assert_eq!(sel.layer, "Object");
+    }
 }

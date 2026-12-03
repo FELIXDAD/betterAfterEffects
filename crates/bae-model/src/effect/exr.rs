@@ -1,21 +1,51 @@
 //! Persisted source-channel selections, shared with the Effect Controls panel.
-use bae_model::Value;
+use crate::Value;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 #[derive(Default, Serialize, Deserialize)]
-/// A Cryptomatte pass and a stable object ID.
+/// A Cryptomatte pass and its selected IDs.
 pub struct CryptoSelection {
     /// Qualified pass name. An empty name selects the first pass.
     pub layer: String,
-    /// Original float bits of the chosen object.
-    pub object: Option<u32>,
+    /// Encoded EXR float bits of the selected IDs.
+    pub objects: std::collections::BTreeSet<u32>,
 }
-#[derive(Default, Serialize, Deserialize)]
-/// EXtractoR channel assignment.
+/// One EXtractoR output component.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum Route {
+    Channel(String),
+    Copy,
+}
+
+/// Source for each output component in RGBA order.
+#[derive(Serialize, Deserialize)]
 pub struct Routing {
-    /// Source channel for each RGBA component. Empty names copy the input.
-    pub channels: [String; 4],
+    pub channels: [Route; 4],
 }
+
+impl Default for Routing {
+    fn default() -> Self {
+        use Route::{Channel, Copy};
+        Self {
+            channels: [
+                Channel("R".into()),
+                Channel("G".into()),
+                Channel("B".into()),
+                Copy,
+            ],
+        }
+    }
+}
+
+/// Convert a manifest identifier to the bits stored in an EXR float channel.
+pub fn encoded_id(id: u32) -> u32 {
+    if matches!((id >> 23) & 255, 0 | 255) {
+        id ^ (1 << 23)
+    } else {
+        id
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 /// IDentifier input selection.
 pub struct IdChannel {
