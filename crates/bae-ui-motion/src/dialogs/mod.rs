@@ -14,6 +14,7 @@ mod comp_settings;
 pub(crate) mod delete_items;
 pub(crate) mod fields;
 mod go_to_time;
+pub(crate) mod gradient_editor;
 pub(crate) mod interpret_footage;
 mod layer_time;
 mod light_settings;
@@ -85,6 +86,8 @@ pub enum Dialog {
     TransformValue(Box<TransformValue>),
     /// Layer ▸ Mask ▸ Mask Shape… / Feather… / Opacity… / Expansion….
     MaskValue(Box<MaskValue>),
+    /// A gradient fill's or stroke's Colors (Edit Gradient...).
+    GradientEditor(Box<gradient_editor::GradientEditor>),
     /// A Render Queue item's Render Settings.
     RenderSettings(Box<render_output::RenderSettings>),
     /// A Render Queue item's Output Module Settings.
@@ -620,6 +623,19 @@ pub(crate) fn mask_value(
     }
 }
 
+/// Open the Gradient Editor for the gradient fills and strokes among `items`
+/// at comp time `now`.
+pub(crate) fn gradient_editor(cx: &PanelContext<'_>, items: &[PrimPath], now: bae_model::Time) {
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_some() {
+        return;
+    }
+    if let Some(v) = gradient_editor::GradientEditor::new(cx.stage, items, now) {
+        d.open = Some(Dialog::GradientEditor(Box::new(v)));
+    }
+}
+
 /// AE's initial New Solid color (tests).
 #[cfg(test)]
 pub(crate) fn solid_settings_default_color() -> [f64; 4] {
@@ -642,6 +658,7 @@ pub(crate) fn strings() -> Vec<&'static str> {
         project_settings::STRINGS,
         transform_value::STRINGS,
         mask_value::STRINGS,
+        gradient_editor::STRINGS,
         render_output::STRINGS,
         comp_from_selection::STRINGS,
     ]
@@ -713,6 +730,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::EffectManager(d) => d.ui(ctx, cx),
             Dialog::TransformValue(d) => d.ui(ctx, cx),
             Dialog::MaskValue(d) => d.ui(ctx, cx),
+            Dialog::GradientEditor(d) => d.ui(ctx, cx),
             Dialog::RenderSettings(d) => d.ui(ctx, cx),
             Dialog::OutputModule(d) => d.ui(ctx, cx, &session),
             Dialog::CompFromSelection(d) => d.ui(ctx, cx, &session),

@@ -1056,6 +1056,25 @@ impl TimelinePanel {
                     .id_salt(id.with("val")),
             );
             common::light_source_picker(&mut child, cx, path, id.with("source"));
+        } else if attr == "colors" {
+            // A gradient's Colors: AE's "Edit Gradient..." opens the editor.
+            let vr = Rect::from_min_max(
+                pos2(l + cols.x(Column::Switches), rect.top()),
+                pos2(l + cols.end - 2.0, rect.bottom()),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(vr)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center))
+                    .id_salt(id.with("val")),
+            );
+            if widgets::link(&mut child, tr("Edit Gradient..."))
+                .labeled(egui::WidgetType::Button, &prop_name)
+                .clicked()
+                && query::locked_layer_of(stage, path).is_none()
+            {
+                crate::dialogs::gradient_editor(cx, std::slice::from_ref(path), now);
+            }
         } else if let Some(value) = value {
             let vr = Rect::from_min_max(
                 pos2(l + cols.x(Column::Switches), rect.top()),
@@ -1471,7 +1490,9 @@ fn insert_expression(
 /// these words read differently elsewhere in AE's Chinese UI (a text selector's
 /// Intersect is 相交, a mask's 交集; its Add is 相加, the shape tools' 添加).
 fn option_label(token: &str) -> &'static str {
-    const NAMES: [(&str, &str, &str); 22] = [
+    const NAMES: [(&str, &str, &str); 24] = [
+        ("linear", "Linear", "线性"),
+        ("radial", "Radial", "径向"),
         ("percentage", "Percentage", "百分比"),
         ("index", "Index", "索引"),
         ("characters", "Characters", "字符"),

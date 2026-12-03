@@ -2086,6 +2086,84 @@ fn composition_settings_follows_the_project_panel_selection() {
     assert_eq!(target(&h, "timeline"), Some(comp));
 }
 
+/// The Gradient Editor: while it is open the comp shows the edit (Preview);
+/// OK sets Colors, the number of color stops and the type in one undo step;
+/// Cancel changes nothing.
+#[test]
+fn gradient_editor_previews_and_commits_in_one_step() {
+    use crate::dialogs::Dialog;
+    use crate::dialogs::gradient_editor::GradientEditor;
+    let mut h = Harness::new();
+    let comp = PrimPath::new(
+        h.run("comp.create", json!({"width": 640, "height": 360}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0],
+               "size": [200.0, 100.0], "fill": {"color": [1.0, 0.0, 0.0, 1.0]}}),
+    );
+    let contents = PrimPath::new(out["group"].as_str().unwrap())
+        .unwrap()
+        .child("contents")
+        .unwrap();
+    let fill = h.stage.children(&contents)[1].clone();
+    let out = h.run(
+        "shape.set_paint",
+        json!({"items": [fill], "paint": "linear_gradient"}),
+    );
+    let grad = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+    let open = |h: &Harness| {
+        let mut ed = GradientEditor::new(&h.stage, std::slice::from_ref(&grad), Time::ZERO)
+            .expect("a gradient");
+        // White to black; a red stop in the middle; radial.
+        ed.add(true, 0.5);
+        ed.colors[2].1 = [1.0, 0.0, 0.0];
+        ed.radial = true;
+        h.dialogs().lock().open = Some(Dialog::GradientEditor(Box::new(ed)));
+    };
+    let value = |h: &Harness, attr: &str| query::static_value(&h.stage.prim(&grad).unwrap(), attr);
+    // Cancel: the preview goes, nothing runs.
+    open(&h);
+    assert!(h.dialog_frame(Vec::new()).invocations.is_empty());
+    assert!(
+        h.session()
+            .lock()
+            .key_preview
+            .as_ref()
+            .is_some_and(|k| k.owner == "gradient"
+                && k.specs.iter().any(|o| o.prim == grad && o.attr == "colors"))
+    );
+    let r = h.dialog_frame(vec![key(egui::Key::Escape)]);
+    assert!(r.invocations.is_empty());
+    assert!(h.session().lock().key_preview.is_none());
+    // OK: one command.
+    open(&h);
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(r.invocations.len(), 1);
+    assert_eq!(r.invocations[0].id, "attr.set_many");
+    h.apply(r);
+    assert_eq!(
+        value(&h, "colors"),
+        Some(Value::FloatList(vec![
+            0.0, 1.0, 1.0, 1.0, 0.5, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0
+        ]))
+    );
+    assert_eq!(value(&h, "color_stops"), Some(Value::Int(3)));
+    assert_eq!(
+        value(&h, "gradient_type"),
+        Some(Value::Enum("radial".into()))
+    );
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(value(&h, "color_stops"), Some(Value::Int(2)));
+    assert_eq!(
+        value(&h, "gradient_type"),
+        Some(Value::Enum("linear".into()))
+    );
+}
+
 #[test]
 fn dialog_strings_have_chinese() {
     let missing: Vec<_> = crate::dialogs::strings()

@@ -270,6 +270,13 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "inner_roundness" => "Inner Roundness",
         "outer_roundness" => "Outer Roundness",
         "color" => "Color",
+        // Gradient Fill / Gradient Stroke.
+        "gradient_type" => "Type",
+        "start_point" => "Start Point",
+        "end_point" => "End Point",
+        "highlight_length" => "Highlight Length",
+        "highlight_angle" => "Highlight Angle",
+        "colors" => "Colors",
         "opacity" if prim_type == Some(&PrimType::MASK) => "Mask Opacity",
         "opacity" => "Opacity",
         "width" => "Stroke Width",

@@ -462,8 +462,11 @@ impl PropertiesPanel {
                         }
                     }
                     (Paint::LinearGradient | Paint::RadialGradient, stops) => {
-                        let (r, resp) = ui.allocate_exact_size(SWATCH, Sense::hover());
-                        resp.labeled(egui::WidgetType::Image, label);
+                        let (r, resp) = ui.allocate_exact_size(SWATCH, Sense::click());
+                        // The swatch opens the Gradient Editor (AE).
+                        if resp.labeled(egui::WidgetType::ColorButton, label).clicked() {
+                            crate::dialogs::gradient_editor(cx, targets, now);
+                        }
                         // A new gradient: white to black (AE).
                         let stops = match stops {
                             Some(Value::FloatList(s)) => s,

@@ -207,8 +207,27 @@ fn shape_item_attrs(ty: &PrimType) -> &'static [&'static str] {
         &["color", "opacity"]
     } else if *ty == PrimType::STROKE {
         &["color", "opacity", "width"]
-    } else if *ty == PrimType::GRADIENT_FILL || *ty == PrimType::GRADIENT_STROKE {
-        &["start_point", "end_point", "opacity"]
+    } else if *ty == PrimType::GRADIENT_FILL {
+        &[
+            "gradient_type",
+            "start_point",
+            "end_point",
+            "highlight_length",
+            "highlight_angle",
+            "colors",
+            "opacity",
+        ]
+    } else if *ty == PrimType::GRADIENT_STROKE {
+        &[
+            "gradient_type",
+            "start_point",
+            "end_point",
+            "highlight_length",
+            "highlight_angle",
+            "colors",
+            "opacity",
+            "width",
+        ]
     } else {
         &[]
     }
@@ -264,7 +283,14 @@ fn shape_nodes(stage: &Stage, parent: &PrimPath, layer: &PrimPath, out: &mut Vec
                 }
             }
         } else {
+            // AE shows a gradient's Highlight Length and Angle only when it is
+            // radial.
+            let linear = query::static_value(&view, "gradient_type")
+                .is_some_and(|v| v.as_str() == Some("linear"));
             for a in shape_item_attrs(&ty) {
+                if linear && a.starts_with("highlight_") {
+                    continue;
+                }
                 children.push(prop(stage, &c, a, false));
             }
         }

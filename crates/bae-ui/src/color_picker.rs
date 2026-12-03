@@ -470,58 +470,166 @@ fn numeric_fields(ui: &mut Ui, st: &mut PickerState, channel: &mut Channel) {
         .show(ui, |ui| {
             for row in 0..3 {
                 for ch in [Channel::ALL[row], Channel::ALL[row + 3]] {
-                    ui.horizontal(|ui| {
-                        let selected = *channel == ch;
-                        let r = crate::widgets::radio(ui, selected, ch.letter()).labeled_toggle(
-                            egui::WidgetType::RadioButton,
-                            tr(ch.name()),
-                            selected,
-                        );
-                        if r.clicked() {
-                            *channel = ch;
-                        }
-                        let (mut v, max, suffix) = match ch {
-                            Channel::Hue => (st.color.hsb[0].round(), 360.0, "°"),
-                            Channel::Saturation => ((st.color.hsb[1] * 100.0).round(), 100.0, "%"),
-                            Channel::Brightness => ((st.color.hsb[2] * 100.0).round(), 100.0, "%"),
-                            Channel::Red => (f64::from(to_8bit(st.color.rgb)[0]), 255.0, ""),
-                            Channel::Green => (f64::from(to_8bit(st.color.rgb)[1]), 255.0, ""),
-                            Channel::Blue => (f64::from(to_8bit(st.color.rgb)[2]), 255.0, ""),
-                        };
-                        let name = format!("{} {}", tr(ch.name()), tr("Value"));
-                        let resp = ui.add(
-                            HotNumber::new(&mut v)
-                                .range(0.0..=max)
-                                .suffix(suffix)
-                                .field_width(30.0)
-                                .label(&name),
-                        );
-                        if resp.changed() {
-                            let mut hsb = st.color.hsb;
-                            let mut rgb = st.color.rgb;
-                            match ch {
-                                Channel::Hue => hsb[0] = v,
-                                Channel::Saturation => hsb[1] = v / 100.0,
-                                Channel::Brightness => hsb[2] = v / 100.0,
-                                Channel::Red => rgb[0] = v / 255.0,
-                                Channel::Green => rgb[1] = v / 255.0,
-                                Channel::Blue => rgb[2] = v / 255.0,
-                            }
-                            if matches!(
-                                ch,
-                                Channel::Hue | Channel::Saturation | Channel::Brightness
-                            ) {
-                                st.color.set_hsb(hsb);
-                            } else {
-                                st.color.set_rgb(rgb);
-                            }
-                            st.hex = None;
-                        }
-                    });
+                    channel_row(ui, st, channel, ch);
                 }
                 ui.end_row();
             }
         });
+}
+
+/// One channel's radio button and value.
+fn channel_row(ui: &mut Ui, st: &mut PickerState, channel: &mut Channel, ch: Channel) {
+    ui.horizontal(|ui| {
+        let selected = *channel == ch;
+        let r = crate::widgets::radio(ui, selected, ch.letter()).labeled_toggle(
+            egui::WidgetType::RadioButton,
+            tr(ch.name()),
+            selected,
+        );
+        if r.clicked() {
+            *channel = ch;
+        }
+        let (mut v, max, suffix) = match ch {
+            Channel::Hue => (st.color.hsb[0].round(), 360.0, "°"),
+            Channel::Saturation => ((st.color.hsb[1] * 100.0).round(), 100.0, "%"),
+            Channel::Brightness => ((st.color.hsb[2] * 100.0).round(), 100.0, "%"),
+            Channel::Red => (f64::from(to_8bit(st.color.rgb)[0]), 255.0, ""),
+            Channel::Green => (f64::from(to_8bit(st.color.rgb)[1]), 255.0, ""),
+            Channel::Blue => (f64::from(to_8bit(st.color.rgb)[2]), 255.0, ""),
+        };
+        let name = format!("{} {}", tr(ch.name()), tr("Value"));
+        let resp = ui.add(
+            HotNumber::new(&mut v)
+                .range(0.0..=max)
+                .suffix(suffix)
+                .field_width(30.0)
+                .label(&name),
+        );
+        if resp.changed() {
+            let mut hsb = st.color.hsb;
+            let mut rgb = st.color.rgb;
+            match ch {
+                Channel::Hue => hsb[0] = v,
+                Channel::Saturation => hsb[1] = v / 100.0,
+                Channel::Brightness => hsb[2] = v / 100.0,
+                Channel::Red => rgb[0] = v / 255.0,
+                Channel::Green => rgb[1] = v / 255.0,
+                Channel::Blue => rgb[2] = v / 255.0,
+            }
+            if matches!(ch, Channel::Hue | Channel::Saturation | Channel::Brightness) {
+                st.color.set_hsb(hsb);
+            } else {
+                st.color.set_rgb(rgb);
+            }
+            st.hex = None;
+        }
+    });
+}
+
+/// The picker's field, slider, swatch and values in one column (H S B, R G
+/// B, #) without its OK / Cancel: AE's Gradient Editor embeds them. `rgb` is
+/// the color shown and edited; returns whether it changed. Disabled (an
+/// opacity stop picked), it is dimmed and takes no input.
+pub fn embedded(ui: &mut Ui, id: Id, rgb: &mut [f64; 3], enabled: bool) -> bool {
+    const SIZE: f32 = 256.0;
+    let key = id.with("embedded");
+    let mut st: PickerState = ui
+        .data(|d| d.get_temp(key))
+        .filter(|s: &PickerState| (0..3).all(|i| (s.color.rgb[i] - rgb[i]).abs() < 1e-9))
+        .unwrap_or_else(|| PickerState {
+            original: [rgb[0], rgb[1], rgb[2], 1.0],
+            color: PickerColor::from_rgb(*rgb),
+            hex: None,
+            web_only: false,
+        });
+    let mut channel: Channel = ui.data(|d| d.get_temp(channel_id())).unwrap_or_default();
+    let before = st.color;
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.horizontal_top(|ui| {
+            let (field, field_resp) =
+                ui.allocate_exact_size(Vec2::splat(SIZE), Sense::click_and_drag());
+            let field_resp = field_resp.labeled(egui::WidgetType::Other, tr("Color Field"));
+            ui.add_space(3.0);
+            let (slider, slider_resp) =
+                ui.allocate_exact_size(vec2(SLIDER_W + 10.0, SIZE), Sense::click_and_drag());
+            let slider_resp = slider_resp.labeled(egui::WidgetType::Slider, tr("Color Slider"));
+            let bar = Rect::from_min_size(slider.min + vec2(5.0, 0.0), vec2(SLIDER_W, SIZE));
+            if let Some(p) = field_resp.interact_pointer_pos()
+                && (field_resp.dragged() || field_resp.clicked() || field_resp.drag_started())
+            {
+                let x = ((p.x - field.left()) / field.width()) as f64;
+                let y = ((field.bottom() - p.y) / field.height()) as f64;
+                st.color = st.color.at_field(channel, [x, y]);
+                st.hex = None;
+            }
+            if let Some(p) = slider_resp.interact_pointer_pos()
+                && (slider_resp.dragged() || slider_resp.clicked() || slider_resp.drag_started())
+            {
+                let t = ((bar.bottom() - p.y) / bar.height()) as f64;
+                st.color = st.color.at_slider(channel, t);
+                st.hex = None;
+            }
+            paint_field(ui, field, &st.color, channel);
+            paint_slider(ui, bar, &st.color, channel);
+            if !enabled {
+                let veil = Color32::from_black_alpha(170);
+                ui.painter().rect_filled(field, 0.0, veil);
+                ui.painter().rect_filled(bar, 0.0, veil);
+            }
+            ui.add_space(4.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 5.5;
+                let (sw, _) = ui.allocate_exact_size(vec2(61.0, 67.0), Sense::hover());
+                let shown = if enabled {
+                    color32(st.color.rgb)
+                } else {
+                    color::FIELD
+                };
+                ui.painter().rect_filled(sw, 0.0, shown);
+                ui.painter().rect_stroke(
+                    sw,
+                    0.0,
+                    Stroke::new(1.0, color::DIVIDER),
+                    egui::StrokeKind::Outside,
+                );
+                ui.add_space(9.5);
+                for (i, ch) in Channel::ALL.into_iter().enumerate() {
+                    if i == 3 {
+                        ui.add_space(6.0);
+                    }
+                    channel_row(ui, &mut st, &mut channel, ch);
+                }
+                ui.horizontal(|ui| {
+                    ui.label("#");
+                    let mut hex = st.hex.clone().unwrap_or_else(|| to_hex(st.color.rgb));
+                    let resp = ui.add(
+                        egui::TextEdit::singleline(&mut hex)
+                            .desired_width(52.0)
+                            .char_limit(7)
+                            .text_color(color::TEXT_STRONG),
+                    );
+                    let resp = resp.labeled(egui::WidgetType::TextEdit, tr("Hex Color"));
+                    if resp.changed() {
+                        if let Some(rgb) = parse_hex(&hex) {
+                            st.color.set_rgb(rgb);
+                        }
+                        st.hex = Some(hex);
+                    } else if resp.lost_focus() {
+                        st.hex = None;
+                    }
+                });
+            });
+        });
+    });
+    ui.data_mut(|d| {
+        d.insert_temp(channel_id(), channel);
+        d.insert_temp(key, st.clone());
+    });
+    let changed = st.color != before;
+    if changed {
+        *rgb = st.color.rgb;
+    }
+    changed
 }
 
 /// Grid resolution of the field mesh (hue is not linear across the field).

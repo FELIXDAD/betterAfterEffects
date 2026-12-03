@@ -616,4 +616,15 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Show Warning:", "显示警告:"),
     ("Once Per Session", "每次会话"),
     ("Never Again", "不再"),
+    // Gradient Editor and a gradient fill's / stroke's properties.
+    ("Gradient Editor", "渐变编辑器"),
+    ("Edit Gradient...", "编辑渐变..."),
+    ("Location:", "位置:"),
+    ("Location", "位置"),
+    ("Click to add stop", "单击以添加色标"),
+    ("Colors", "颜色"),
+    ("Start Point", "起始点"),
+    ("End Point", "结束点"),
+    ("Highlight Length", "高光长度"),
+    ("Highlight Angle", "高光角度"),
 ];
