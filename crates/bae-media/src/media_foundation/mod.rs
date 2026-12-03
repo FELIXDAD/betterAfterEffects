@@ -59,12 +59,11 @@ impl bae_gpu::WarmUp for DecoderWarmUp {
 
     fn run(&self, ctx: &std::sync::Arc<bae_gpu::GpuContext>) -> Result<(), String> {
         let platform = Platform::new().map_err(|e| e.to_string())?;
-        let hardware = HARDWARE_DECODE.load(Ordering::Relaxed);
         let info = ctx.adapter_info();
         use_adapter(info.vendor, info.device);
-        if hardware {
-            platform::video_device().map_err(|e| e.to_string())?;
-        }
+        let hardware = platform::decoder_device(HARDWARE_DECODE.load(Ordering::Relaxed))
+            .map_err(|e| e.to_string())?
+            .is_some();
         for codec in [MFVideoFormat_H264, MFVideoFormat_HEVC] {
             platform
                 .warm_decoder(codec, hardware)
@@ -170,14 +169,19 @@ impl Source {
     fn open_headers(path: &Path, hardware: bool) -> Result<Self, MediaError> {
         let platform = Platform::new()?;
         let attrs = platform.attributes()?;
+        let device = platform::decoder_device(hardware)?;
+        let hardware = device.is_some();
         tracing::debug!(
             hardware_decoding = hardware,
             "opening Media Foundation video reader"
         );
         // SAFETY: the reader retains its D3D manager and all supplied COM objects.
         unsafe {
-            if hardware {
-                attrs.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, &platform.device_manager()?)?;
+            if let Some(device) = device {
+                attrs.SetUnknown(
+                    &MF_SOURCE_READER_D3D_MANAGER,
+                    &platform.device_manager(&device)?,
+                )?;
             }
             attrs.SetUINT32(&MF_SOURCE_READER_DISABLE_DXVA, u32::from(!hardware))?;
             attrs.SetUINT32(
