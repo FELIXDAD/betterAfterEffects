@@ -6,14 +6,14 @@ use objc2_foundation::{NSArray, NSString, NSURL};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
-use crate::files::UnsavedChoice;
 use crate::i18n::tr;
 
 unsafe extern "C" {
-    fn bae_confirm_close(view: *mut AnyObject, labels: &NSArray<NSString>) -> isize;
     fn bae_import_panel(
         view: *mut AnyObject,
         labels: &NSArray<NSString>,
+        sequence_extensions: &NSArray<NSString>,
+        sequence_formats: &NSArray<NSString>,
         sequences: &mut bool,
         alphabetical: &mut bool,
         create_comp: &mut bool,
@@ -44,33 +44,25 @@ fn labels(text: &[&str]) -> Retained<NSArray<NSString>> {
     )
 }
 
-pub fn confirm(window: Option<&Window>, question: &str) -> UnsavedChoice {
-    let labels = labels(&[
-        question,
-        tr("If you don't save, your changes will be lost."),
-        tr("Save"),
-        tr("Cancel"),
-        tr("Don't Save"),
-    ]);
-    // SAFETY: the main-thread caller owns the window and strings throughout the modal call.
-    match unsafe { bae_confirm_close(view(window), &labels) } {
-        0 => UnsavedChoice::Save,
-        2 => UnsavedChoice::DontSave,
-        _ => UnsavedChoice::Cancel,
-    }
-}
-
 pub fn import(window: Option<&Window>, title: &str) -> ImportSelection {
     let labels = labels(&[
         title,
-        tr("Image Sequence"),
+        tr("Sequence not available"),
         tr("Create Composition"),
         tr("Force alphabetical order"),
         tr("Import As:"),
         tr("Footage"),
         tr("Composition"),
         tr("Composition - Retain Layer Sizes"),
+        tr("{} Sequence"),
     ]);
+    // The "<Format> Sequence" check box names the selected still's format (AE).
+    let (extensions, formats): (Vec<String>, Vec<String>) =
+        super::import_options::sequence_formats(&bae_media::MediaFormats::builtin())
+            .into_iter()
+            .unzip();
+    let as_strs = |v: &[String]| self::labels(&v.iter().map(String::as_str).collect::<Vec<_>>());
+    let (extensions, formats) = (as_strs(&extensions), as_strs(&formats));
     let (mut sequences, mut alphabetical, mut create_comp) = (true, false, false);
     let mut kind = 0;
     // SAFETY: synchronous main-thread panel, nil on cancel or a retained array of file URLs.
@@ -78,6 +70,8 @@ pub fn import(window: Option<&Window>, title: &str) -> ImportSelection {
         Retained::from_raw(bae_import_panel(
             view(window),
             &labels,
+            &extensions,
+            &formats,
             &mut sequences,
             &mut alphabetical,
             &mut create_comp,

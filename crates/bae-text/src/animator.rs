@@ -1,6 +1,7 @@
 //! Apply sampled AE animator groups after shaping and line breaking (AE-TXT-053..072).
 
-use bae_anim::EvaluatedPrim;
+use bae_anim::glam::{DMat4, DVec3};
+use bae_anim::{EvaluatedPrim, text_select};
 use bae_model::{PrimType, Value};
 use bae_vector::paint::{Rgba, paint_color};
 use kurbo::{Affine, Vec2};
@@ -14,38 +15,160 @@ pub struct CharacterStyle {
     pub paint: TextPaint,
     /// Applied to the composited character, including its stroke.
     pub opacity: f32,
+    /// Per-character 3D: the character's whole transform in 3D (layer
+    /// space, z away from the viewer) when it leaves the layer's plane
+    /// (a z, X or Y Rotation); `None` when [`Self::transform`] is all of it.
+    pub matrix_3d: Option<DMat4>,
+    /// Animate Text > Blur: horizontal and vertical Gaussian blur, in
+    /// Gaussian Blur's Blurriness (layer pixels).
+    pub blur: [f32; 2],
 }
 
+/// σ per unit of Blur: Gaussian Blur's Blurriness → standard deviation (AE
+/// documents the text Blur as a Gaussian blur amount).
+pub const BLUR_TO_SIGMA: f64 = 0.288;
+
 struct Adjustment {
+    anchor: Vec2,
     position: Vec2,
     scale: Vec2,
+    /// Per-character 3D: the z of Anchor Point, Position and Scale, and X
+    /// and Y Rotation (radians).
+    anchor_z: f64,
+    position_z: f64,
+    scale_z: f64,
+    rotation_x: f64,
+    rotation_y: f64,
+    skew: f64,
+    skew_axis: f64,
     rotation: f64,
     tracking: f64,
+    /// Tracking weighted by its animators' Line Anchor (the part of the
+    /// line's growth that moves it back, AE-TXT-064).
+    anchored_tracking: f64,
     opacity: f64,
     fill: Option<Rgba>,
+    stroke: Option<crate::TextStroke>,
+    /// Line Spacing selected on this character (averaged per line).
+    line_spacing: Vec2,
+    blur: Vec2,
+}
+
+/// The colour changes of one animator: RGB (interpolative), then Hue,
+/// Saturation and Brightness (additive, HSB), then Opacity (interpolative),
+/// AE-TXT-062/063. `prefix` is `fill` or `stroke`.
+struct ColorOps {
+    rgb: Option<Rgba>,
+    hue: f64,
+    saturation: f64,
+    brightness: f64,
+    opacity: Option<f64>,
+}
+
+impl ColorOps {
+    fn of(group: &EvaluatedPrim, prefix: &str) -> Self {
+        let f = |name: &str| group.f64(&format!("animator:{prefix}_{name}"));
+        ColorOps {
+            rgb: match group.get(&format!("animator:{prefix}_color")) {
+                Some(Value::Color(c)) => Some(paint_color(*c)),
+                _ => None,
+            },
+            hue: f("hue").unwrap_or(0.0),
+            saturation: f("saturation").unwrap_or(0.0) / 100.0,
+            brightness: f("brightness").unwrap_or(0.0) / 100.0,
+            opacity: f("opacity").map(|o| o / 100.0),
+        }
+    }
+
+    fn apply(&self, c: &mut Rgba, m: f64) {
+        let lerp = m.max(0.0) as f32;
+        if let Some(target) = self.rgb {
+            for (channel, t) in c.iter_mut().zip(target).take(3) {
+                *channel += (t - *channel) * lerp;
+            }
+        }
+        if self.hue != 0.0 || self.saturation != 0.0 || self.brightness != 0.0 {
+            let (h, s, v) = rgb_to_hsv([c[0], c[1], c[2]]);
+            let h = (h + self.hue * m).rem_euclid(360.0);
+            let s = (s + self.saturation * m).clamp(0.0, 1.0);
+            let v = (v + self.brightness * m).clamp(0.0, 1.0);
+            let [r, g, b] = hsv_to_rgb(h, s, v);
+            c[0] = r;
+            c[1] = g;
+            c[2] = b;
+        }
+        if let Some(o) = self.opacity {
+            c[3] += (o as f32 - c[3]) * lerp;
+        }
+    }
+}
+
+/// Hue in degrees, saturation and value in 0–1.
+fn rgb_to_hsv([r, g, b]: [f32; 3]) -> (f64, f64, f64) {
+    let (r, g, b) = (f64::from(r), f64::from(g), f64::from(b));
+    let max = r.max(g).max(b);
+    let d = max - r.min(g).min(b);
+    let h = if d == 0.0 {
+        0.0
+    } else if max == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    let s = if max == 0.0 { 0.0 } else { d / max };
+    (h, s, max)
+}
+
+fn hsv_to_rgb(h: f64, s: f64, v: f64) -> [f32; 3] {
+    let c = v * s;
+    let x = c * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
+    let m = v - c;
+    let (r, g, b) = match (h / 60.0) as u32 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    [(r + m) as f32, (g + m) as f32, (b + m) as f32]
 }
 
 fn token<'a>(p: &'a EvaluatedPrim, attr: &str, default: &'a str) -> &'a str {
     p.get(attr).and_then(Value::as_str).unwrap_or(default)
 }
 
+/// A 2D affine of layer space as a 4×4 matrix (z untouched).
+pub(crate) fn affine_3d(a: Affine) -> DMat4 {
+    let [a, b, c, d, e, f] = a.as_coeffs();
+    DMat4::from_cols_array(&[a, b, 0., 0., c, d, 0., 0., 0., 0., 1., 0., e, f, 0., 1.])
+}
+
+/// The z of a 3D animator property.
+fn z(p: &EvaluatedPrim, attr: &str, default: f64) -> f64 {
+    match p.get(attr) {
+        Some(Value::Vec3([_, _, z])) => *z,
+        _ => default,
+    }
+}
+
 fn vec2(p: &EvaluatedPrim, attr: &str, default: f64) -> Vec2 {
     match p.get(attr) {
         Some(Value::Vec3([x, y, _])) => Vec2::new(*x, *y),
+        Some(Value::Vec2([x, y])) => Vec2::new(*x, *y),
+        Some(Value::Float(v)) => Vec2::new(0.0, *v),
         _ => Vec2::new(default, default),
     }
 }
 
-/// Accumulate one square/add selector in source order. Tracking and rendering later
-/// walk visual order, which can differ within bidirectional lines.
-fn select(layout: &TextLayout, order: &[usize], s: &EvaluatedPrim, weights: &mut [f64]) {
-    if token(s, "selector_type", "range") != "range"
-        || token(s, "mode", "add") != "add"
-        || token(s, "shape", "square") != "square"
-    {
-        return;
-    }
-    let based_on = token(s, "based_on", "characters");
+/// Combine one selector into `values` in source order (AE-TXT-069): each
+/// character takes the value of its unit (character, word or line) under the
+/// selector's Based On. Tracking and rendering later walk visual order, which
+/// can differ within bidirectional lines.
+fn select(layout: &TextLayout, order: &[usize], s: &EvaluatedPrim, values: &mut [[f64; 3]]) {
+    let based_on = text_select::based_on(s);
     let mut count: usize = 0;
     let mut in_word = false;
     let mut units = Vec::with_capacity(order.len());
@@ -72,27 +195,14 @@ fn select(layout: &TextLayout, order: &[usize], s: &EvaluatedPrim, weights: &mut
     if based_on == "lines" {
         count = layout.lines.len();
     }
-    let index_units = token(s, "units", "percentage") == "index";
-    let factor = if index_units {
-        1.0
-    } else {
-        count as f64 / 100.0
+    // A selector BAE cannot evaluate leaves the selection as it is.
+    let Some(unit_values) = text_select::unit_values(s, count) else {
+        return;
     };
-    let offset = s.f64("offset").unwrap_or(0.0);
-    let a = (s.f64("start").unwrap_or(0.0) + offset) * factor;
-    let b = (s.f64("end").unwrap_or(100.0) + offset) * factor;
-    let amount = s.f64("amount").unwrap_or(100.0) / 100.0;
-    let smooth = (s.f64("smoothness").unwrap_or(100.0) / 100.0).clamp(0.0, 1.0);
+    let mode = text_select::mode(s);
     for (&index, unit) in order.iter().zip(units) {
-        if let Some(unit) = unit {
-            let i = unit as f64;
-            let coverage = ((i + 1.0).min(a.max(b)) - i.max(a.min(b))).clamp(0.0, 1.0);
-            let weight = if smooth == 0.0 {
-                f64::from(coverage >= 0.5)
-            } else {
-                ((coverage - (1.0 - smooth) / 2.0) / smooth).clamp(0.0, 1.0)
-            };
-            weights[index] = (weights[index] + weight * amount).clamp(-1.0, 1.0);
+        if let Some(v) = unit.and_then(|u| unit_values.get(u)) {
+            values[index] = text_select::combine(mode, values[index], *v);
         }
     }
 }
@@ -112,9 +222,171 @@ pub fn layout_animated(
                 )
         })
     });
+    let replaced = replace_characters(doc, groups);
+    let doc = replaced.as_ref().unwrap_or(doc);
     let mut layout = crate::layout::shape_text(fonts, doc, individual_chars);
+    // Variable Font Axes: shaped again with each character's axes moved,
+    // so its advance follows (AE: 0 leaves the axis as the font has it).
+    let offsets = axis_offsets(doc, groups);
+    if !offsets.is_empty() {
+        let chars = doc.text.chars().count();
+        let targets = crate::layout::axis_targets(&layout, chars, &offsets);
+        if targets.iter().any(|t| !t.is_empty()) {
+            layout = crate::layout::shape_text_varied(fonts, doc, individual_chars, &targets);
+        }
+    }
     apply_animators(&mut layout, groups);
     layout
+}
+
+/// Each animated axis and its offset per source character, by the animators'
+/// selection.
+fn axis_offsets(
+    doc: &bae_model::TextDocument,
+    groups: &[EvaluatedPrim],
+) -> Vec<([u8; 4], Vec<f64>)> {
+    let mut out: Vec<([u8; 4], Vec<f64>)> = Vec::new();
+    for g in groups
+        .iter()
+        .filter(|g| g.prim_type == Some(PrimType::TEXT_ANIMATOR))
+    {
+        let axes: Vec<([u8; 4], f64)> = g
+            .attrs
+            .iter()
+            .filter_map(|(k, v)| {
+                let tag: [u8; 4] = k
+                    .strip_prefix(bae_model::schema::TEXT_AXIS_PREFIX)?
+                    .as_bytes()
+                    .try_into()
+                    .ok()?;
+                Some((tag, v.as_f64()?))
+            })
+            .filter(|(_, v)| *v != 0.0)
+            .collect();
+        if axes.is_empty() {
+            continue;
+        }
+        let weights = text_weights(g, &doc.text);
+        for (tag, value) in axes {
+            let at = match out.iter().position(|(t, _)| *t == tag) {
+                Some(at) => at,
+                None => {
+                    out.push((tag, vec![0.0; weights.len()]));
+                    out.len() - 1
+                }
+            };
+            for (o, w) in out[at].1.iter_mut().zip(&weights) {
+                *o += value * w;
+            }
+        }
+    }
+    out
+}
+
+/// Each character's selection by an animator's selectors, counted in the
+/// text itself (Unicode scalars; lines are hard lines), first component.
+fn text_weights(group: &EvaluatedPrim, text: &str) -> Vec<f64> {
+    let n = text.chars().count();
+    let mut selectors = group
+        .children
+        .iter()
+        .filter(|p| p.prim_type == Some(PrimType::TEXT_SELECTOR))
+        .peekable();
+    let start = selectors
+        .peek()
+        .map_or(1.0, |s| text_select::initial(text_select::mode(s)));
+    let mut weights = vec![[start; 3]; n];
+    for s in selectors {
+        let (units, count) = text_select::char_units(text, text_select::based_on(s));
+        let Some(values) = text_select::unit_values(s, count) else {
+            continue;
+        };
+        let mode = text_select::mode(s);
+        for (w, unit) in weights.iter_mut().zip(units) {
+            if let Some(v) = unit.and_then(|u| values.get(u)) {
+                *w = text_select::combine(mode, *w, *v);
+            }
+        }
+    }
+    weights.into_iter().map(|w| w[0]).collect()
+}
+
+/// Character Offset and Character Value (AE-TXT-066): the document with the
+/// selected characters' code points replaced (Value, where at least half
+/// selected) and shifted (Offset, rounded), before shaping. Preserve Case &
+/// Digits wraps a–z, A–Z and 0–9 within themselves; spaces and line breaks
+/// never change. `None` when no animator has them.
+fn replace_characters(
+    doc: &bae_model::TextDocument,
+    groups: &[EvaluatedPrim],
+) -> Option<bae_model::TextDocument> {
+    let animators: Vec<&EvaluatedPrim> = groups
+        .iter()
+        .filter(|g| {
+            g.prim_type == Some(PrimType::TEXT_ANIMATOR)
+                && (g.get("animator:character_offset").is_some()
+                    || g.get("animator:character_value").is_some())
+        })
+        .collect();
+    if animators.is_empty() {
+        return None;
+    }
+    let chars: Vec<char> = doc.text.chars().collect();
+    let mut offset = vec![0.0; chars.len()];
+    let mut value: Vec<Option<u32>> = vec![None; chars.len()];
+    let mut full = vec![false; chars.len()];
+    for g in animators {
+        let off = g.f64("animator:character_offset").unwrap_or(0.0);
+        let val = g.f64("animator:character_value").unwrap_or(0.0);
+        let full_unicode =
+            token(g, "animator:character_range", "preserve_case_digits") == "full_unicode";
+        for (i, w) in text_weights(g, &doc.text).into_iter().enumerate() {
+            if w == 0.0 {
+                continue;
+            }
+            offset[i] += off * w;
+            if val >= 1.0 && w.abs() >= 0.5 {
+                value[i] = Some(val as u32);
+            }
+            full[i] = full_unicode;
+        }
+    }
+    let text: String = chars
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            if c.is_whitespace() || c == '\u{3}' {
+                return c;
+            }
+            let cp = value[i].unwrap_or(c as u32);
+            let shift = offset[i].round() as i64;
+            shifted(cp, shift, full[i]).unwrap_or(c)
+        })
+        .collect();
+    (text != doc.text).then(|| {
+        let mut out = doc.clone();
+        out.text = text;
+        out
+    })
+}
+
+/// `cp` moved by `shift` code points: within its letter case or the digits
+/// (Preserve Case & Digits), else freely. `None` for no character.
+fn shifted(cp: u32, shift: i64, full_unicode: bool) -> Option<char> {
+    let wrap = |first: u32, size: i64| {
+        let k = (i64::from(cp - first) + shift).rem_euclid(size);
+        char::from_u32(first + k as u32)
+    };
+    if !full_unicode {
+        match char::from_u32(cp)? {
+            'a'..='z' => return wrap('a' as u32, 26),
+            'A'..='Z' => return wrap('A' as u32, 26),
+            '0'..='9' => return wrap('0' as u32, 10),
+            _ => {}
+        }
+    }
+    let moved = i64::from(cp) + shift;
+    u32::try_from(moved).ok().and_then(char::from_u32)
 }
 
 /// Replaces a layout's per-character styles using the evaluated groups at one time.
@@ -130,12 +402,24 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
         .chars
         .iter()
         .map(|c| Adjustment {
+            anchor: Vec2::ZERO,
             position: Vec2::ZERO,
             scale: Vec2::new(1.0, 1.0),
+            anchor_z: 0.0,
+            position_z: 0.0,
+            scale_z: 1.0,
+            rotation_x: 0.0,
+            rotation_y: 0.0,
+            skew: 0.0,
+            skew_axis: 0.0,
             rotation: 0.0,
             tracking: 0.0,
+            anchored_tracking: 0.0,
             opacity: 1.0,
             fill: c.paint.fill,
+            stroke: c.paint.stroke,
+            line_spacing: Vec2::ZERO,
+            blur: Vec2::ZERO,
         })
         .collect();
     for group in groups
@@ -147,32 +431,101 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
             .iter()
             .filter(|p| p.prim_type == Some(PrimType::TEXT_SELECTOR))
             .peekable();
-        let mut weights = vec![f64::from(selectors.peek().is_none()); order.len()];
+        // No selector: every character fully; else the first one's start.
+        let start = selectors
+            .peek()
+            .map_or(1.0, |s| text_select::initial(text_select::mode(s)));
+        let mut weights = vec![[start; 3]; order.len()];
         for s in selectors {
             select(layout, &order, s, &mut weights);
         }
+        let anchor = vec2(group, "animator:anchor_point", 0.0);
         let position = vec2(group, "animator:position", 0.0);
         let scale = vec2(group, "animator:scale", 100.0) / 100.0;
+        let skew = group.f64("animator:skew").unwrap_or(0.0);
+        let skew_axis = group.f64("animator:skew_axis").unwrap_or(0.0);
         let rotation = group.f64("animator:rotation").unwrap_or(0.0).to_radians();
+        let anchor_z = z(group, "animator:anchor_point", 0.0);
+        let position_z = z(group, "animator:position", 0.0);
+        let scale_z = z(group, "animator:scale", 100.0) / 100.0;
+        let rotation_x = group.f64("animator:rotation_x").unwrap_or(0.0).to_radians();
+        let rotation_y = group.f64("animator:rotation_y").unwrap_or(0.0).to_radians();
         let tracking = group.f64("animator:tracking").unwrap_or(0.0);
+        let line_anchor = group.f64("animator:line_anchor").unwrap_or(0.0) / 100.0;
         let opacity = group.f64("animator:opacity").map(|v| v / 100.0);
-        let color = match group.get("animator:fill_color") {
-            Some(Value::Color(c)) => Some(paint_color(*c)),
-            _ => None,
+        let fill = ColorOps::of(group, "fill");
+        let stroke = ColorOps::of(group, "stroke");
+        let stroke_width = group.f64("animator:stroke_width");
+        let line_spacing = vec2(group, "animator:line_spacing", 0.0);
+        let blur = match group.get("animator:blur") {
+            Some(Value::Float(v)) => Vec2::new(*v, *v),
+            _ => vec2(group, "animator:blur", 0.0),
         };
-        for (adj, w) in adjustments.iter_mut().zip(weights) {
-            adj.position += position * w;
+        // Vector properties take the selection's x and y; one-value ones its
+        // first value, Rotation its z and Skew Axis its y (AE-TXT-053; a
+        // Wiggly Selector without Lock Dimensions differs per component).
+        for (adj, [w, wy, wz]) in adjustments.iter_mut().zip(weights) {
+            adj.anchor += Vec2::new(anchor.x * w, anchor.y * wy);
+            adj.position += Vec2::new(position.x * w, position.y * wy);
             adj.scale.x *= 1.0 + (scale.x - 1.0) * w;
-            adj.scale.y *= 1.0 + (scale.y - 1.0) * w;
-            adj.rotation += rotation * w;
+            adj.scale.y *= 1.0 + (scale.y - 1.0) * wy;
+            adj.skew += skew * w;
+            adj.skew_axis += skew_axis * wy;
+            adj.rotation += rotation * wz;
+            adj.anchor_z += anchor_z * wz;
+            adj.position_z += position_z * wz;
+            adj.scale_z *= 1.0 + (scale_z - 1.0) * wz;
+            adj.rotation_x += rotation_x * w;
+            adj.rotation_y += rotation_y * wy;
             adj.tracking += tracking * w;
+            adj.anchored_tracking += tracking * w * line_anchor;
+            adj.line_spacing += Vec2::new(line_spacing.x * w, line_spacing.y * wy);
+            adj.blur += Vec2::new(blur.x * w, blur.y * wy);
             if let Some(o) = opacity {
                 adj.opacity += (o - adj.opacity) * w.max(0.0);
             }
-            if let (Some(fill), Some(color)) = (&mut adj.fill, color) {
-                for (channel, target) in fill.iter_mut().zip(color) {
-                    *channel += (target - *channel) * w.max(0.0) as f32;
+            if let Some(c) = &mut adj.fill {
+                fill.apply(c, w);
+            }
+            if let Some(s) = &mut adj.stroke {
+                stroke.apply(&mut s.color, w);
+                if let Some(width) = stroke_width {
+                    s.width = (s.width + width * w).max(0.0);
                 }
+            }
+        }
+    }
+    // Line Spacing (AE-TXT-065): each line moves by the average selected on
+    // its characters, added up from the second line on.
+    let lines = layout.lines.len().max(1);
+    let mut per_line = vec![(Vec2::ZERO, 0usize); lines];
+    for (c, adj) in layout.chars.iter().zip(&adjustments) {
+        if let Some(l) = per_line.get_mut(c.line) {
+            l.0 += adj.line_spacing;
+            l.1 += 1;
+        }
+    }
+    let mut line_offsets = vec![Vec2::ZERO; lines];
+    for k in 1..lines {
+        let (sum, n) = per_line[k];
+        let average = if n == 0 { Vec2::ZERO } else { sum / n as f64 };
+        line_offsets[k] = line_offsets[k - 1] + average;
+    }
+    // Line Anchor: each line moves back by the anchored part of the tracking
+    // it gained, accumulated like the tracking itself.
+    let mut line_anchor_shift = vec![0.0; lines];
+    {
+        let (mut acc, mut previous, mut line) = (0.0, 0.0, None);
+        for (c, adj) in layout.chars.iter().zip(&adjustments) {
+            if line == Some(c.line) {
+                acc += (previous + adj.anchored_tracking) / 2.0;
+            } else {
+                acc = 0.0;
+                line = Some(c.line);
+            }
+            previous = adj.anchored_tracking;
+            if let Some(shift) = line_anchor_shift.get_mut(c.line) {
+                *shift = acc;
             }
         }
     }
@@ -198,17 +551,100 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
             axis
         };
         let pivot = c.origin.to_vec2() + pivot_axis * c.advance * 0.5;
-        let transform = Affine::translate(adj.position + axis * tracking + pivot)
+        let offset = line_offsets.get(c.line).copied().unwrap_or(Vec2::ZERO)
+            - axis * line_anchor_shift.get(c.line).copied().unwrap_or(0.0);
+        // Skew leans along its axis: R(axis) · shear · R(-axis) (AE-TXT-058).
+        let axis_angle = adj.skew_axis.to_radians();
+        let skew = Affine::rotate(axis_angle)
+            * Affine::skew((-adj.skew.to_radians()).tan(), 0.0)
+            * Affine::rotate(-axis_angle);
+        let to = adj.position + axis * tracking + offset + pivot;
+        let transform = Affine::translate(to)
             * Affine::rotate(adj.rotation)
+            * skew
             * Affine::scale_non_uniform(adj.scale.x, adj.scale.y)
+            * Affine::translate(-adj.anchor)
             * Affine::translate(-pivot);
+        // Per-character 3D: the same, with AE's layer rotation order (X, Y,
+        // then Z) and the z parts.
+        let three_d = adj.anchor_z != 0.0
+            || adj.position_z != 0.0
+            || adj.scale_z != 1.0
+            || adj.rotation_x != 0.0
+            || adj.rotation_y != 0.0;
+        let matrix_3d = three_d.then(|| {
+            DMat4::from_translation(DVec3::new(to.x, to.y, adj.position_z))
+                * DMat4::from_rotation_x(adj.rotation_x)
+                * DMat4::from_rotation_y(adj.rotation_y)
+                * DMat4::from_rotation_z(adj.rotation)
+                * affine_3d(skew)
+                * DMat4::from_scale(DVec3::new(adj.scale.x, adj.scale.y, adj.scale_z))
+                * DMat4::from_translation(DVec3::new(
+                    -adj.anchor.x - pivot.x,
+                    -adj.anchor.y - pivot.y,
+                    -adj.anchor_z,
+                ))
+        });
         let mut paint = c.paint;
         paint.fill = adj.fill;
+        paint.stroke = adj.stroke;
         let opacity = adj.opacity.clamp(0.0, 1.0) as f32;
         layout.styles.push(CharacterStyle {
             transform,
             paint,
             opacity,
+            matrix_3d,
+            blur: [adj.blur.x.max(0.0) as f32, adj.blur.y.max(0.0) as f32],
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn prim(ty: PrimType, attrs: &[(&str, Value)], children: Vec<EvaluatedPrim>) -> EvaluatedPrim {
+        EvaluatedPrim {
+            path: bae_model::PrimPath::new("/a").unwrap(),
+            prim_type: Some(ty),
+            attrs: Arc::new(
+                attrs
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                    .collect(),
+            ),
+            children: children.into(),
+        }
+    }
+
+    /// Adobe's examples (AE-TXT-066): Character Offset 5 turns "offset" into
+    /// "tkkxjy"; Character Value 65 turns "value" into "AAAAA".
+    #[test]
+    fn character_offset_and_value_follow_adobes_examples() {
+        let all = || prim(PrimType::TEXT_SELECTOR, &[], Vec::new());
+        let text = |s: &str, attr: &str, v: f64| {
+            let doc = bae_model::TextDocument::new(s, "ArialMT", 20.0);
+            let group = prim(
+                PrimType::TEXT_ANIMATOR,
+                &[(attr, Value::Float(v))],
+                vec![all()],
+            );
+            replace_characters(&doc, &[group]).map(|d| d.text)
+        };
+        assert_eq!(
+            text("offset", "animator:character_offset", 5.0).as_deref(),
+            Some("tkkxjy")
+        );
+        assert_eq!(
+            text("value", "animator:character_value", 65.0).as_deref(),
+            Some("AAAAA")
+        );
+        // Digits and capitals wrap within themselves; spaces stay.
+        assert_eq!(
+            text("Z9 a", "animator:character_offset", 1.0).as_deref(),
+            Some("A0 b")
+        );
+        assert_eq!(text("abc", "animator:character_offset", 0.0), None);
     }
 }

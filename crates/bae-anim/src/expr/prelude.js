@@ -10,7 +10,7 @@
 //   __h.compByName(name) -> number                   comp id or -1
 //   __h.effect(c, l, nameOrIndex) -> object|null     effect path, active and layerControl
 //   __h.param(c, l, effectPath, nameOrIndex) -> string|null   param attr name
-//   __h.mask(c, l, nameOrIndex) -> string|null       mask prim path
+//   __h.mask(c, l, nameOrIndex) -> object|undefined  mask path, name, index, inverted
 //   __h.xform(c, l, t, kind, point) -> number[]      0 toComp 1 fromComp 2 toCompVec 3 fromCompVec
 //                                                    4 toWorld 5 fromWorld 6 toWorldVec 7 fromWorldVec
 //   __h.seed(c, l, prim, attr) -> number             stable per-property random seed
@@ -19,11 +19,22 @@
 "use strict";
 var __now = 0;
 
+// AE 26's messages (JavaScript engine) for names that do not resolve.
+function __missing(what, name, orDeleted) {
+  return new Error(what + " named \u2018" + name + "\u2019 is missing or does not exist. It may have been renamed, moved, " +
+    (orDeleted ? "or deleted" : "deleted") + ", or the name may have been mistyped");
+}
+function __noMember(name, cls) {
+  return new Error("property or method named \u2018" + name + "\u2019 in Class \u2018" + cls + "\u2019 is missing or does not exist. " +
+    "It may have been renamed, moved, deleted, or the name may have been mistyped");
+}
+
 // ---- vector arithmetic (operator rewriting targets, AE semantics) ----
 // Property objects stand for their value in arithmetic and library calls (AE).
 function __val(a) {
   if (a === undefined) throw new Error("Undefined value used in expression (could be an out of range array subscript?)");
   if (a instanceof Property) return a.value;
+  if (a !== null && typeof a === "object" && a.__isKey) return a.value;
   // `text.sourceText` (a String carrying the property's methods) is its text.
   if (a instanceof String) return a.valueOf();
   return a;
@@ -60,28 +71,18 @@ function $bm_mul(a, b) {
   if (__isNum(a) && __isNum(b)) return a * b;
   if (__isArr(a) && __isNum(b)) return a.map(function (x) { return x * b; });
   if (__isNum(a) && __isArr(b)) return b.map(function (x) { return a * x; });
-  if (__isArr(a) && __isArr(b)) {
-    var n = Math.min(a.length, b.length), out = new Array(n);
-    for (var i = 0; i < n; i++) out[i] = a[i] * b[i];
-    return out;
-  }
+  // Two vectors do not multiply (AE).
+  if (__isArr(a) && __isArr(b)) throw new Error("one argument to mul() must be a scalar");
   return a * b;
 }
 function $bm_div(a, b) {
   a = __val(a); b = __val(b);
-  if (__isNum(a) && __isNum(b)) return a / b;
-  if (__isArr(a) && __isNum(b)) return a.map(function (x) { return x / b; });
-  if (__isNum(a) && __isArr(b)) return b.map(function (x) { return a / x; });
-  if (__isArr(a) && __isArr(b)) {
-    var n = Math.min(a.length, b.length), out = new Array(n);
-    for (var i = 0; i < n; i++) out[i] = a[i] / b[i];
-    return out;
-  }
+  if (__isArr(a) || __isArr(b)) return div(a, b);
   return a / b;
 }
+// % is JavaScript's, also for vectors ([5,7] % 3 is NaN in AE).
 function $bm_mod(a, b) {
   a = __val(a); b = __val(b);
-  if (__isArr(a) && __isNum(b)) return a.map(function (x) { return x % b; });
   return a % b;
 }
 function $bm_neg(a) {
@@ -94,13 +95,23 @@ function $bm_neg(a) {
 function add(a, b) { return $bm_sum(a, b); }
 function sub(a, b) { return $bm_sub(a, b); }
 function mul(a, b) { return $bm_mul(a, b); }
-function div(a, b) { return $bm_div(a, b); }
+// div() wants a scalar divisor and refuses a division by zero (AE).
+function div(a, b) {
+  a = __val(a); b = __val(b);
+  if (__isArr(b)) throw new Error("second argument to div() must be a scalar");
+  var r = __isArr(a) ? a.map(function (x) { return x / b; }) : a / b;
+  if (__isArr(r) ? r.some(function (x) { return !isFinite(x); }) : !isFinite(r)) {
+    throw new Error("invalid numeric result (divide by zero?)");
+  }
+  return r;
+}
 function clamp(v, lo, hi) {
   v = __val(v); lo = __val(lo); hi = __val(hi);
   function bound(x, l, h) { return Math.min(Math.max(x, Math.min(l, h)), Math.max(l, h)); }
   if (!__isArr(v) && !__isArr(lo) && !__isArr(hi)) return bound(v, lo, hi);
   var n = Math.max(__isArr(v) ? v.length : 0, __isArr(lo) ? lo.length : 0, __isArr(hi) ? hi.length : 0);
-  function at(a, i) { return __isArr(a) ? (i < a.length ? a[i] : 0) : a; }
+  // A scalar limit of a vector is [limit, 0, 0 …] (AE: clamp([1,5],0,2) is [1,0]).
+  function at(a, i) { return __isArr(a) ? (i < a.length ? a[i] : 0) : (__isArr(v) && i > 0 ? 0 : a); }
   var out = new Array(n);
   for (var i = 0; i < n; i++) out[i] = bound(at(v, i), at(lo, i), at(hi, i));
   return out;
@@ -127,7 +138,8 @@ function length(a, b) {
 function normalize(a) {
   a = __val(a);
   var l = length(a);
-  return l > 0 ? $bm_div(a, l) : a.map(function () { return 0; });
+  // A zero vector gives NaNs (AE).
+  return a.map(function (x) { return x / l; });
 }
 function lookAt(from, to) {
   from = __val(from); to = __val(to);
@@ -147,8 +159,10 @@ function __interp(shape, args) {
   if (args.length <= 3) { t = args[0]; tMin = 0; tMax = 1; v1 = args[1]; v2 = args[2]; }
   else { t = args[0]; tMin = args[1]; tMax = args[2]; v1 = args[3]; v2 = args[4]; }
   t = __val(t); tMin = __val(tMin); tMax = __val(tMax); v1 = __val(v1); v2 = __val(v2);
+  // An empty range gives the first value (AE: linear(0.5, 0, 0, 10, 20) is 10).
+  if (tMax === tMin) return v1;
   if (tMin > tMax) { var x = tMin; tMin = tMax; tMax = x; }
-  var f = tMax === tMin ? (t < tMin ? 0 : 1) : (t - tMin) / (tMax - tMin);
+  var f = (t - tMin) / (tMax - tMin);
   f = Math.min(Math.max(f, 0), 1);
   var p = shape(f);
   return $bm_sum(v1, $bm_mul($bm_sub(v2, v1), p));
@@ -159,9 +173,15 @@ function easeIn() { return __interp(function (f) { return f * f * (2 - f); }, ar
 function easeOut() { return __interp(function (f) { return f * (1 + f - f * f); }, arguments); }
 
 // ---- color ----
-function rgbToHsl(c) {
+function __color4(c, fn) {
   c = __val(c);
-  var r = c[0], g = c[1], b = c[2], a = c.length > 3 ? c[3] : 1;
+  if (!__isArr(c) || c.length !== 4) throw new Error("argument 1 to " + fn + "() must be of dimension 4");
+  return c;
+}
+function rgbToHsl(c) {
+  c = __color4(c, "rgbToHsl");
+  function unit(x) { return Math.min(Math.max(x, 0), 1); }
+  var r = unit(c[0]), g = unit(c[1]), b = unit(c[2]), a = c[3];
   var max = Math.max(r, g, b), min = Math.min(r, g, b), h = 0, s = 0, l = (max + min) / 2;
   if (max !== min) {
     var d = max - min;
@@ -174,8 +194,10 @@ function rgbToHsl(c) {
   return [h, s, l, a];
 }
 function hslToRgb(c) {
-  c = __val(c);
-  var h = c[0], s = c[1], l = c[2], a = c.length > 3 ? c[3] : 1;
+  c = __color4(c, "hslToRgb");
+  // AE clamps hue, saturation and lightness to 0–1 (a hue of 1.5 is red).
+  function unit(x) { return Math.min(Math.max(x, 0), 1); }
+  var h = unit(c[0]), s = unit(c[1]), l = unit(c[2]), a = c[3];
   if (s === 0) return [l, l, l, a];
   function hue(p, q, t) {
     if (t < 0) t += 1;
@@ -189,8 +211,15 @@ function hslToRgb(c) {
   return [hue(p, q, h + 1 / 3), hue(p, q, h), hue(p, q, h - 1 / 3), a];
 }
 function hexToRgb(hex) {
-  hex = String(hex).replace(/^#/, "");
-  if (hex.length === 3) hex = hex.replace(/(.)/g, "$1$1");
+  hex = __val(hex);
+  if (typeof hex !== "string") throw new Error("Bad argument");
+  hex = hex.replace(/^(#|0x)/i, "");
+  if (!/^[0-9a-f]*$/i.test(hex)) throw new Error("Bad argument");
+  // More than 6 digits: the last 8 are RRGGBBAA (AE: "FF80008" is 0F F8 00 08).
+  if (hex.length > 6) {
+    var v = parseInt(hex.slice(-8), 16);
+    return [(v >>> 24) / 255, ((v >>> 16) & 255) / 255, ((v >>> 8) & 255) / 255, (v & 255) / 255];
+  }
   var n = parseInt(hex.slice(0, 6), 16);
   var a = hex.length >= 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, a];
@@ -332,9 +361,10 @@ function timeToNTSCTimecode(t, ntscDropFrame, isDuration) {
 function timeToFeetAndFrames(t, fps, framesPerFoot, isDuration) {
   if (framesPerFoot === undefined) framesPerFoot = 16;
   var total = timeToFrames(t, fps, isDuration);
-  var magnitude = Math.abs(total);
-  return (total < 0 ? "-" : "") + __pad(Math.floor(magnitude / framesPerFoot), 4) + "+" +
-    __pad(magnitude % framesPerFoot, String(framesPerFoot - 1).length);
+  // C's "%04d+%02d" of a truncated division (AE: -1 s at 30 fps is "-001+-14").
+  var feet = Math.trunc(total / framesPerFoot), frames = total - feet * framesPerFoot;
+  function pad(n, w) { return n < 0 ? "-" + __pad(-n, w - 1) : __pad(n, w); }
+  return pad(feet, 4) + "+" + pad(frames, String(framesPerFoot - 1).length);
 }
 
 // ---- project and footage (AE: thisProject, colorDepth, footage(name)) ----
@@ -345,19 +375,37 @@ function __project() {
 function Footage(f) {
   this.name = f.name; this.width = f.width; this.height = f.height; this.duration = f.duration;
   this.frameDuration = f.frameDuration; this.pixelAspect = f.pixelAspect; this.ntscDropFrame = f.ntscDropFrame;
+  if (f.dataFormat) { this.__fmt = f.dataFormat; this.__dataId = f.dataId; }
+}
+// Parsed `sourceData` per data item, kept while the item's data is unchanged.
+var __dataCache = {};
+function __dataPath(p) {
+  if (typeof p === "number") return [p];
+  if (!(p instanceof Array)) throw new Error("dataValue: the data path must be an array of indices");
+  return p.map(function (i) { return Number(i); });
 }
 Footage.prototype = {
-  // Data-driven footage (JSON / CSV) is not imported yet.
-  get sourceText() { throw new Error("Footage is not a text or data file"); },
-  get sourceData() { throw new Error("Footage is not a data file"); },
-  dataValue: function () { throw new Error("Footage is not a data file"); },
-  dataKeyCount: function () { throw new Error("Footage is not a data file"); },
-  dataKeyTimes: function () { throw new Error("Footage is not a data file"); },
-  dataKeyValues: function () { throw new Error("Footage is not a data file"); },
+  // Data-driven footage: JSON, CSV, TSV, mgJSON (AE 15+).
+  __data: function () { if (!this.__fmt) throw new Error("Footage is not a data file"); },
+  get sourceText() { this.__data(); return __h.dataText(this.name); },
+  get sourceData() {
+    this.__data();
+    var c = __dataCache[this.name];
+    if (!c || c.id !== this.__dataId) {
+      var text = __h.dataText(this.name);
+      var v = (this.__fmt === "json" || this.__fmt === "mgjson") ? JSON.parse(text) : undefined;
+      c = __dataCache[this.name] = { id: this.__dataId, v: v };
+    }
+    return c.v;
+  },
+  dataValue: function (p) { this.__data(); return __h.dataValue(this.name, __dataPath(p), __now); },
+  dataKeyCount: function (p) { this.__data(); return __h.dataKeys(this.name, __dataPath(p), undefined, undefined, "count"); },
+  dataKeyTimes: function (p, t0, t1) { this.__data(); return __h.dataKeys(this.name, __dataPath(p), t0, t1, "times"); },
+  dataKeyValues: function (p, t0, t1) { this.__data(); return __h.dataKeys(this.name, __dataPath(p), t0, t1, "values"); },
 };
 function footage(name) {
   var f = __h.footage(String(name));
-  if (!f) throw new Error("Footage " + JSON.stringify(name) + " does not exist");
+  if (!f) throw new Error("couldn\u2019t find footage named \u2018" + name + "\u2019");
   return new Footage(f);
 }
 
@@ -370,7 +418,22 @@ function __call(fn, c, l, prim, attr, t, seed) {
   try {
     var r = fn(c, l, prim, attr, t);
     // A Source Text expression may end with a text style (AE 17.0+).
-    if (r instanceof TextStyle) return { __style: true, changes: r.__edits };
+    if (r instanceof TextStyle) {
+      var f = r.__f, edits = r.__edits;
+      // Another layer's style (`thisComp.layer("A").text.sourceText.style`)
+      // replaces this text's, then its set… calls apply (AE).
+      if (f && f.__src && (f.__src[0] !== c || f.__src[1] !== l)) {
+        var all = {start: 0};
+        for (var k in f) if (k !== "__src" && k !== "lineOrientation" && k !== "justification") all[k] = f[k];
+        edits = [{lineOrientation: f.lineOrientation}, {justification: f.justification}, all].concat(edits);
+      }
+      return { __style: true, changes: edits };
+    }
+    if (attr === "text:source") {
+      if (r === undefined || r === null) return "";
+      if ((typeof r === "object" || typeof r === "function") && !__isArr(r) &&
+          !(r instanceof Property) && !(r instanceof String)) return String(r);
+    }
     return __val(r);
   } finally {
     __now = saveNow; __env_c = saveC; __rng = saveRng; __rngBase = saveBase; __offset = saveOffset; __timeless = saveTl;
@@ -378,6 +441,21 @@ function __call(fn, c, l, prim, attr, t, seed) {
 }
 
 // ---- object model ----
+// A keyframe (AE's Key) stands for its value in arithmetic and String(key).
+function __key(k, index) {
+  k.index = index;
+  Object.defineProperty(k, "toString", { value: function () { return String(this.value); } });
+  Object.defineProperty(k, "__isKey", { value: true });
+  return k;
+}
+// A property that does not animate: its value at every time.
+function __fixed(v) {
+  var p = Object.create(Property.prototype);
+  Object.defineProperty(p, "value", { value: v });
+  p.valueAtTime = function () { return v; };
+  p.__keys = function () { return []; };
+  return p;
+}
 function Property(c, l, p, a) { this.__c = c; this.__l = l; this.__p = p; this.__a = a; }
 function __prop(c, l, p, a) { return new Property(c, l, p, a); }
 // Time grid of AE's valueAtTime: 1/1024 of a frame (measured in AE 26 at 30 fps).
@@ -385,6 +463,8 @@ function __tick() { return __h.compInfo(__env_c).frameDuration / 1024; }
 function __q(t) { var k = __tick(); return Math.round(t / k) * k; }
 function __unwrap(r) { return typeof r === "string" || r.length !== 1 ? r : r[0]; }
 Property.prototype = {
+  // String(property) is its value's (AE).
+  toString: function () { return String(this.value); },
   get value() { return __unwrap(__h.prop(this.__c, this.__l, this.__p, this.__a, __now, false)); },
   valueAtTime: function (t) { return __unwrap(__h.prop(this.__c, this.__l, this.__p, this.__a, t, false)); },
   __pre: function (t) { return __unwrap(__h.prop(this.__c, this.__l, this.__p, this.__a, t, true)); },
@@ -402,11 +482,10 @@ Property.prototype = {
   },
   key: function (i) {
     i = __val(i);
+    if (typeof i !== "number") throw new Error("couldn\u2019t turn result into numeric value");
     var ks = this.__keys();
-    if (!Number.isInteger(i) || i < 1 || i > ks.length) throw new Error("Key index " + i + " out of range");
-    var k = ks[i - 1];
-    k.index = i;
-    return k;
+    if (!Number.isInteger(i) || i < 1 || i > ks.length) throw new Error("This property has no keyframe number " + i);
+    return __key(ks[i - 1], i);
   },
   nearestKey: function (t) {
     var ks = this.__keys(), best = -1, bd = Infinity;
@@ -414,10 +493,8 @@ Property.prototype = {
       var d = Math.abs(ks[i].time - t);
       if (d < bd) { bd = d; best = i; }
     }
-    if (best < 0) throw new Error("property has no keyframes");
-    var k = ks[best];
-    k.index = best + 1;
-    return k;
+    if (best < 0) throw new Error("This property has no keyframes");
+    return __key(ks[best], best + 1);
   },
   wiggle: function (freq, amp, octaves, ampMult, t) {
     if (octaves === undefined) octaves = 1;
@@ -448,13 +525,19 @@ Property.prototype = {
     }
     return $bm_div(acc, samples);
   },
-  __loop: function (out, type, numKeyframes, duration) {
+  __loop: function (out, type, numKeyframes, duration, fn) {
     if (type === undefined) type = "cycle";
+    // The type is case-insensitive; no keyframes at all is an error (AE).
+    var given = type;
+    type = String(__val(type)).toLowerCase();
+    if (["cycle", "pingpong", "offset", "continue"].indexOf(type) < 0) {
+      throw new Error(given + " is not a legal value for argument 1 to " + fn);
+    }
     var ks = this.__keys(), t = __now;
+    if (ks.length === 0) throw new Error("This property has no keyframes");
     if (ks.length < 2) return this.__pre(t);
     var first, last;
     var bounds = duration === 0 ? __h.layerInfo(this.__c, this.__l) : null;
-    if (["cycle", "pingpong", "offset", "continue"].indexOf(type) < 0) throw new Error("Unknown loop type " + type);
     if (out) {
       last = ks[ks.length - 1].time;
       first = bounds ? Math.min(bounds.inPoint, bounds.outPoint) : duration > 0 ? last - duration
@@ -493,10 +576,10 @@ Property.prototype = {
   __preVel: function (t) {
     return __unwrap(__h.vel(this.__c, this.__l, this.__p, this.__a, t, true));
   },
-  loopOut: function (type, numKeyframes) { return this.__loop(true, type, numKeyframes || 0); },
-  loopIn: function (type, numKeyframes) { return this.__loop(false, type, numKeyframes || 0); },
-  loopOutDuration: function (type, duration) { return this.__loop(true, type, 0, duration || 0); },
-  loopInDuration: function (type, duration) { return this.__loop(false, type, 0, duration || 0); },
+  loopOut: function (type, numKeyframes) { return this.__loop(true, type, numKeyframes || 0, undefined, "loopOut"); },
+  loopIn: function (type, numKeyframes) { return this.__loop(false, type, numKeyframes || 0, undefined, "loopIn"); },
+  loopOutDuration: function (type, duration) { return this.__loop(true, type, 0, duration || 0, "loopOutDuration"); },
+  loopInDuration: function (type, duration) { return this.__loop(false, type, 0, duration || 0, "loopInDuration"); },
   get propertyIndex() { return this.__chain().index; },
 };
 // ---- property names and groups (AE: thisProperty.name, propertyGroup(n)) ----
@@ -625,10 +708,20 @@ Property.prototype.createPath = function (points, inTangents, outTangents, isClo
 
 // ---- text (AE: thisLayer.text.sourceText and the 17.0+ style API) ----
 Property.prototype.getStyleAt = function (charIndex, t) {
-  return new TextStyle(__h.textStyle(this.__c, this.__l, this.__p, this.__a, t === undefined ? __now : t, charIndex || 0), {}, [], charIndex || 0);
+  var f = __h.textStyle(this.__c, this.__l, this.__p, this.__a, t === undefined ? __now : t, charIndex || 0);
+  // Where it was read: another layer's style returned from Source Text
+  // replaces the text's own.
+  f.__src = [this.__c, this.__l];
+  return new TextStyle(f, {}, [], charIndex || 0);
 };
-Property.prototype.createStyle = function () { return this.getStyleAt(0, __now); };
-Object.defineProperty(Property.prototype, "style", { get: function () { return this.getStyleAt(0, __now); } });
+var __BLANK_STYLE = {
+  font: "", fontSize: 0, fillColor: [], strokeColor: [], strokeWidth: 0, tracking: 0, leading: 0,
+  autoLeading: false, applyFill: false, applyStroke: false, fauxBold: false, fauxItalic: false,
+  allCaps: false, smallCaps: false, baselineShift: 0, justification: "alignLeft",
+  baselineDirection: "default", baselineOption: "default",
+};
+Property.prototype.createStyle = function () { return new TextStyle(Object.assign({}, __BLANK_STYLE), {}, [], 0); };
+Object.defineProperty(Property.prototype, "style", { get: function () { return this.getStyleAt(0, 0); } });
 
 function __TextGroup(c, l) { this.__c = c; this.__l = l; }
 __TextGroup.prototype = {
@@ -656,22 +749,27 @@ function TextStyle(fields, changes, edits, index) {
   this.__index = index;
 }
 TextStyle.prototype = {
-  get horizontalScale() { return "horizontalScale" in this.__c ? this.__c.horizontalScale : 100; },
-  get verticalScale() { return "verticalScale" in this.__c ? this.__c.verticalScale : 100; },
+  setLineOrientation(orientation) {
+    var c = Object.assign({}, this.__c, {lineOrientation: orientation});
+    return new TextStyle(this.__f, c, this.__edits.concat([{lineOrientation: orientation}]), this.__index);
+  },
+  get leading() { return this.__f.autoLeading ? 0.01 : this.__f.leading; },
 };
 [
-  ["font", "font"], ["fontSize", "fontSize"], ["fillColor", "fillColor"], ["strokeColor", "strokeColor"],
-  ["strokeWidth", "strokeWidth"], ["tracking", "tracking"], ["leading", "leading"], ["autoLeading", "autoLeading"],
+  ["justification", "justification"], ["font", "font"], ["fontSize", "fontSize"], ["fillColor", "fillColor"], ["strokeColor", "strokeColor"],
+  ["strokeWidth", "strokeWidth"], ["tracking", "tracking"], ["autoLeading", "autoLeading"],
+  ["baselineDirection", "baselineDirection"],
   ["baselineOption", "baselineOption"], ["baselineShift", "baselineShift"], ["isFauxBold", "fauxBold"], ["isFauxItalic", "fauxItalic"],
   ["isAllCaps", "allCaps"], ["isSmallCaps", "smallCaps"], ["applyFill", "applyFill"], ["applyStroke", "applyStroke"],
 ].forEach(function (p) {
   Object.defineProperty(TextStyle.prototype, p[0], {
-    get: function () { return p[1] in this.__c ? this.__c[p[1]] : this.__f[p[1]]; },
+    get: function () { return this.__f[p[1]]; },
   });
 });
 [
-  ["setText", "text"], ["setFont", "font"], ["setFontSize", "fontSize"], ["setFillColor", "fillColor"],
+  ["setJustification", "justification"], ["setText", "text"], ["setFont", "font"], ["setFontSize", "fontSize"], ["setFillColor", "fillColor"],
   ["setStrokeColor", "strokeColor"], ["setStrokeWidth", "strokeWidth"], ["setTracking", "tracking"],
+  ["setBaselineDirection", "baselineDirection"],
   ["setLeading", "leading"], ["setAutoLeading", "autoLeading"], ["setBaselineOption", "baselineOption"], ["setBaselineShift", "baselineShift"],
   ["setFauxBold", "fauxBold"], ["setFauxItalic", "fauxItalic"], ["setAllCaps", "allCaps"],
   ["setSmallCaps", "smallCaps"], ["setApplyFill", "applyFill"], ["setApplyStroke", "applyStroke"],
@@ -709,7 +807,39 @@ var __TRANSFORM = {
   yPosition: "transform:position_y", zPosition: "transform:position_z",
 };
 // The layer's own properties use the empty prim path (the host resolves it).
+var __transformLabels = {
+  "Anchor Point":"anchorPoint", "锚点":"anchorPoint", Position:"position", "位置":"position",
+  "X Position":"xPosition", "X 位置":"xPosition", "Y Position":"yPosition", "Y 位置":"yPosition",
+  "Z Position":"zPosition", "Z 位置":"zPosition", Scale:"scale", "缩放":"scale",
+  Rotation:"rotation", "旋转":"rotation", "X Rotation":"xRotation", "X 轴旋转":"xRotation",
+  "Y Rotation":"yRotation", "Y 轴旋转":"yRotation", "Z Rotation":"zRotation", "Z 轴旋转":"zRotation",
+  Orientation:"orientation", "方向":"orientation", Opacity:"opacity", "不透明度":"opacity",
+  "Point of Interest":"pointOfInterest", "目标点":"pointOfInterest",
+  // Match names (AE: layer("ADBE Transform Group")("ADBE Rotate Z")).
+  "ADBE Anchor Point":"anchorPoint", "ADBE Position":"position", "ADBE Position_0":"xPosition",
+  "ADBE Position_1":"yPosition", "ADBE Position_2":"zPosition", "ADBE Scale":"scale",
+  "ADBE Orientation":"orientation", "ADBE Rotate X":"xRotation", "ADBE Rotate Y":"yRotation",
+  "ADBE Rotate Z":"rotation", "ADBE Opacity":"opacity",
+};
+// The Transform group's properties by index (AE: transform(1) is the Anchor Point).
+var __transformOrder = ["anchorPoint", "position", "xPosition", "yPosition", "zPosition", "scale",
+  "orientation", "xRotation", "yRotation", "rotation", "opacity"];
 function __Transform(layer) { this.__c = layer.__c; this.__l = layer.__l; this.__path = ""; }
+// Only a display-name lookup needs a callable transform group.
+function __namedTransform(layer) {
+  // A camera's or light's first property is its Point of Interest ("ADBE Anchor Point").
+  var aimed = layer.__info.kind === "camera" || layer.__info.kind === "light";
+  function group(name) {
+    var key;
+    if (typeof name === "number") key = __transformOrder[name - 1];
+    else if (Object.prototype.hasOwnProperty.call(__transformLabels, name)) key = __transformLabels[name];
+    if (key === undefined) throw __noMember(name, "Group");
+    if (aimed && key === "anchorPoint") key = "pointOfInterest";
+    return group[key];
+  }
+  Object.setPrototypeOf(group, new __Transform(layer));
+  return group;
+}
 Object.keys(__TRANSFORM).forEach(function (k) {
   var attr = __TRANSFORM[k];
   Object.defineProperty(__Transform.prototype, k, {
@@ -717,16 +847,51 @@ Object.keys(__TRANSFORM).forEach(function (k) {
   });
 });
 
+// A layer's property groups by display name (English, Chinese) and match name.
+var __layerGroups = {
+  "Transform": "transform", "变换": "transform", "ADBE Transform Group": "transform",
+  "Time Remap": "timeRemap", "时间重映射": "timeRemap", "ADBE Time Remapping": "timeRemap",
+  "Effects": "effects", "效果": "effects", "ADBE Effect Parade": "effects",
+  "Masks": "masks", "蒙版": "masks", "ADBE Mask Parade": "masks",
+  "Marker": "marker", "标记": "marker", "ADBE Marker": "marker",
+  "Text": "text", "文本": "text", "ADBE Text Properties": "text",
+  "Audio Levels": "audioLevels", "音频电平": "audioLevels", "ADBE Audio Levels": "audioLevels",
+  "Camera Options": "cameraOption", "摄像机选项": "cameraOption", "ADBE Camera Options Group": "cameraOption",
+  "Light Options": "lightOption", "灯光选项": "lightOption", "ADBE Light Options Group": "lightOption",
+  "Material Options": "materialOption", "材质选项": "materialOption", "ADBE Material Options Group": "materialOption",
+  "Contents": "contents", "内容": "contents", "ADBE Root Vectors Group": "contents",
+};
+// Effects and Masks as groups: called with a name or an index.
+function __callableGroup(name, item) {
+  var g = function (which) { return item(which); };
+  Object.defineProperty(g, "name", { value: name });
+  return g;
+}
 function Layer(c, l) {
-  this.__c = c;
-  this.__l = l;
-  this.__i = null;
+  function layer(name) {
+    var group = Object.prototype.hasOwnProperty.call(__layerGroups, name) ? __layerGroups[name] : undefined;
+    switch (group) {
+      case "transform": return __namedTransform(layer);
+      case "effects": return __callableGroup("Effects", function (x) { return layer.effect(x); });
+      case "masks": return __callableGroup("Masks", function (x) { return layer.mask(x); });
+      case "contents": return __callableGroup("Contents", function (x) { return layer.content(x); });
+      case undefined: throw __noMember(name, "Group");
+      default: return layer[group];
+    }
+  }
+  delete layer.name; // Use the layer name getter on the prototype.
+  Object.setPrototypeOf(layer, Layer.prototype);
+  layer.__c = c;
+  layer.__l = l;
+  layer.__i = null;
+  return layer;
 }
 Layer.prototype = {
   // Layer facts are fetched on first use (most expressions need none).
   get __info() { return this.__i || (this.__i = __h.layerInfo(this.__c, this.__l)); },
   get __path() { return this.__info.path; },
   get name() { return this.__info.name; },
+  toString: function () { return this.name; },
   get index() { return this.__l + 1; },
   get inPoint() { return this.__info.inPoint; },
   get outPoint() { return this.__info.outPoint; },
@@ -734,7 +899,7 @@ Layer.prototype = {
   get stretch() { return this.__info.stretch; },
   get hasParent() { return this.__info.parent >= 0; },
   get parent() {
-    if (this.__info.parent < 0) throw new Error("Layer has no parent");
+    if (this.__info.parent < 0) throw new Error("layer has no parent, can\u2019t use .parent");
     return new Layer(this.__c, this.__info.parent);
   },
   get enabled() { return this.__info.enabled; },
@@ -742,13 +907,20 @@ Layer.prototype = {
   get hasVideo() { return this.__info.hasVideo; },
   get hasAudio() { return this.__info.hasAudio; },
   get audioActive() { return this.hasAudio && this.active; },
-  get width() { return this.__info.width; },
-  get height() { return this.__info.height; },
+  // A null is a 100 × 100 solid in AE; cameras and lights have no size.
+  get width() { return this.__size(0); },
+  get height() { return this.__size(1); },
+  __size: function (i) {
+    var k = this.__info.kind;
+    if (k === "camera" || k === "light") return undefined;
+    if (k === "null") return 100;
+    return i === 0 ? this.__info.width : this.__info.height;
+  },
   // A precomp's comp, else the footage item (solids, footage).
   get source() {
     if (this.__info.sourceComp >= 0) return new Comp(this.__info.sourceComp);
     var f = __h.layerFootage(this.__c, this.__l);
-    if (!f) throw new Error("Layer has no source");
+    if (!f) throw new Error("this layer has no source");
     return new Footage(f);
   },
   get transform() { return new __Transform(this); },
@@ -759,10 +931,19 @@ Layer.prototype = {
   get zRotation() { return this.transform.rotation; },
   get xRotation() { return this.transform.xRotation; },
   get yRotation() { return this.transform.yRotation; },
-  get orientation() { return this.transform.orientation; },
+  get orientation() { this.__only3d("orientation"); return this.transform.orientation; },
   get opacity() { return this.transform.opacity; },
+  __only3d: function (name) {
+    var k = this.__info.kind;
+    if (!this.__info.threeD && k !== "camera" && k !== "light") {
+      throw new Error("layer property named " + name + " only exists for 3D layers");
+    }
+  },
   get pointOfInterest() { return this.transform.pointOfInterest; },
-  get timeRemap() { return __prop(this.__c, this.__l, "", "time_remap"); },
+  get timeRemap() {
+    if (!this.__info.timeRemap) throw new Error("Layer doesn\u2019t have time remapping on; can\u2019t use timeRemap property");
+    return __prop(this.__c, this.__l, "", "time_remap");
+  },
   get marker() { return new MarkerProperty(this.__c, this.__l); },
   get text() { return new __TextGroup(this.__c, this.__l); },
   sourceRectAtTime: function (t, includeExtents) {
@@ -776,11 +957,9 @@ Layer.prototype = {
   get cameraOption() { return __optionGroup(this, "Camera Options", __CAMERA_OPTIONS); },
   get lightOption() { return __optionGroup(this, "Light Options", __LIGHT_OPTIONS); },
   get materialOption() { return __optionGroup(this, "Material Options", __MATERIAL_OPTIONS); },
+  // A layer without audio has Audio Levels too, at [0, 0] (AE).
   get audioLevels() {
-    if (!this.hasAudio) {
-      throw new Error("property or method named 'audioLevels' in Class 'Layer' is missing or does not exist. " +
-        "It may have been renamed, moved, deleted, or the name may have been mistyped.");
-    }
+    if (!this.hasAudio) return __fixed([0, 0]);
     return __prop(this.__c, this.__l, "", "audio:levels");
   },
   sampleImage: function (point, radius, postEffect, t) {
@@ -793,12 +972,16 @@ Layer.prototype = {
     return (t - this.startTime) * 100 / this.stretch;
   },
   effect: function (nameOrIndex) {
+    // The host answers undefined when nothing matches.
     var effect = __h.effect(this.__c, this.__l, nameOrIndex);
-    if (effect === null) throw new Error("Effect " + JSON.stringify(nameOrIndex) + " is missing or does not exist");
+    if (effect == null) {
+      if (typeof nameOrIndex === "number") throw new Error("effect() index out of range");
+      throw __missing("effect", nameOrIndex);
+    }
     var c = this.__c, l = this.__l, p = effect.path;
     var fx = function (param) {
       var a = __h.param(c, l, p, param);
-      if (a === null) throw new Error("Effect parameter " + JSON.stringify(param) + " does not exist");
+      if (a == null) throw __noMember(param, "Group");
       if (effect.layerControl) {
         var index = __h.effectLayer(c, l, p, a, __now);
         return index < 0 ? null : new Layer(c, index);
@@ -809,18 +992,33 @@ Layer.prototype = {
     Object.defineProperty(fx, "name", { value: effect.name });
     fx.propertyIndex = effect.index;
     fx.active = effect.active;
+    fx.numProperties = effect.numProperties;
+    fx.toString = function () { return effect.name; };
     return fx;
   },
   mask: function (nameOrIndex) {
-    var p = __h.mask(this.__c, this.__l, nameOrIndex);
-    if (p === null) throw new Error("Mask " + JSON.stringify(nameOrIndex) + " does not exist");
-    var c = this.__c, l = this.__l;
-    return {
-      get maskPath() { return __prop(c, l, p, "path"); },
-      get maskFeather() { return __prop(c, l, p, "feather"); },
-      get maskOpacity() { return __prop(c, l, p, "opacity"); },
-      get maskExpansion() { return __prop(c, l, p, "expansion"); },
-    };
+    var info = __h.mask(this.__c, this.__l, nameOrIndex);
+    if (info == null) throw __missing("mask", nameOrIndex);
+    var c = this.__c, l = this.__l, p = info.path;
+    function mask(name) {
+      switch (name) {
+        case "Mask Path": case "蒙版路径": return mask.maskPath;
+        case "Mask Feather": case "蒙版羽化": return mask.maskFeather;
+        case "Mask Opacity": case "蒙版不透明度": return mask.maskOpacity;
+        case "Mask Expansion": case "蒙版扩展": return mask.maskExpansion;
+        default: throw __noMember(name, "Group");
+      }
+    }
+    mask.toString = function () { return info.name; };
+    return Object.defineProperties(mask, {
+      name: { value: info.name, writable: true, configurable: true },
+      propertyIndex: { value: info.index, writable: true, configurable: true },
+      invert: { value: info.inverted, writable: true, configurable: true },
+      maskPath: { get: function () { return __prop(c, l, p, "path"); } },
+      maskFeather: { get: function () { return __prop(c, l, p, "feather"); } },
+      maskOpacity: { get: function () { return __prop(c, l, p, "opacity"); } },
+      maskExpansion: { get: function () { return __prop(c, l, p, "expansion"); } },
+    });
   },
   __xf: function (kind, point, t) {
     return __h.xform(this.__c, this.__l, t === undefined ? __now : __val(t), kind, __val(point));
@@ -873,12 +1071,19 @@ function __optionGroup(layer, name, options) {
     if (!(name in Layer.prototype)) Object.defineProperty(Layer.prototype, name, { get: get });
   }
   function attrGetter(attr) { return function () { return __prop(this.__c, this.__l, "", attr); }; }
-  [__CAMERA_OPTIONS, __LIGHT_OPTIONS, __MATERIAL_OPTIONS].forEach(function (options) {
+  // Material Options exist on 3D layers only (AE names the property in the error).
+  function materialGetter(name, attr) {
+    return function () { this.__only3d(name); return __prop(this.__c, this.__l, "", attr); };
+  }
+  [__CAMERA_OPTIONS, __LIGHT_OPTIONS].forEach(function (options) {
     for (var k in options) if (k !== "castsShadows") define(k, attrGetter(options[k]));
   });
+  for (var k in __MATERIAL_OPTIONS) if (k !== "castsShadows") define(k, materialGetter(k, __MATERIAL_OPTIONS[k]));
   // A light's own Casts Shadows; any other layer's Material Option.
   define("castsShadows", function () {
-    return __prop(this.__c, this.__l, "", this.__info.kind === "light" ? "light:casts_shadows" : "material:casts_shadows");
+    if (this.__info.kind === "light") return __prop(this.__c, this.__l, "", "light:casts_shadows");
+    this.__only3d("castsShadows");
+    return __prop(this.__c, this.__l, "", "material:casts_shadows");
   });
 })();
 
@@ -897,7 +1102,7 @@ MarkerProperty.prototype = {
     var ks = this.__keys;
     if (typeof k === "string") {
       for (var i = 0; i < ks.length; i++) if (ks[i].comment === k) return ks[i];
-      throw new Error("Marker key " + JSON.stringify(k) + " does not exist");
+      throw new Error("No marker named '" + k + "'");
     }
     k = __val(k);
     if (k < 1 || k > ks.length) throw new Error("Key index " + k + " out of range");
@@ -922,7 +1127,7 @@ function MarkerKey(m, index) {
   this.chapter = m.chapter;
   this.url = m.url;
   this.frameTarget = m.frameTarget;
-  this.eventCuePoint = false;
+  this.eventCuePoint = true;
   this.cuePointName = m.cuePointName;
   this.parameters = {};
   this.protectedRegion = m.protectedRegion;
@@ -930,6 +1135,7 @@ function MarkerKey(m, index) {
 
 function Comp(c) { this.__c = c; this.__i = null; }
 Comp.prototype = {
+  toString: function () { return "[object Comp]"; },
   get marker() { return new MarkerProperty(this.__c, -1); },
   get __info() { return this.__i || (this.__i = __h.compInfo(this.__c)); },
   get name() { return this.__info.name; },
@@ -952,14 +1158,18 @@ Comp.prototype = {
     if (nameOrIndex instanceof Layer) {
       return this.layer(nameOrIndex.index + (relIndex || 0));
     }
+    if (nameOrIndex instanceof Property) nameOrIndex = __val(nameOrIndex);
     var l = __h.layerIndex(this.__c, nameOrIndex);
-    if (l < 0) throw new Error("Layer " + JSON.stringify(nameOrIndex) + " does not exist");
+    if (l < 0) {
+      if (typeof nameOrIndex === "number") throw new Error("layer index " + Math.floor(nameOrIndex) + " out of range");
+      throw __missing("layer", nameOrIndex, true);
+    }
     return new Layer(this.__c, l);
   },
 };
 
 function comp(name) {
   var c = __h.compByName(String(name));
-  if (c < 0) throw new Error("Composition " + JSON.stringify(name) + " does not exist");
+  if (c < 0) throw __missing("comp", name);
   return new Comp(c);
 }

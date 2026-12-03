@@ -11,7 +11,7 @@ use bae_ui::Accessible as _;
 use bae_ui::theme::{self, color};
 use bae_ui::widgets::{self, HotNumber};
 use bae_ui::{PanelContext, tr};
-use egui::{Color32, Id, Ui, vec2};
+use egui::{Color32, Id, Ui};
 use serde_json::json;
 
 use crate::session::{Pending, Scrub, SharedSession};
@@ -140,9 +140,13 @@ pub(crate) fn frame_of(info: &CompInfo, t: Time) -> i64 {
 /// Integer properties AE shows as a dropdown: their values and names.
 pub(crate) fn int_choices(attr: &str) -> Option<&'static [(i64, &'static str)]> {
     match attr {
-        "material:casts_shadows" | "material:accepts_shadows" => {
-            Some(&[(0, "Off"), (1, "On"), (2, "Only")])
+        "material:casts_shadows"
+        | "material:accepts_shadows"
+        | "material:appears_in_reflections" => Some(&[(0, "Off"), (1, "On"), (2, "Only")]),
+        "geometry:bevel_style" => {
+            Some(&[(1, "None"), (2, "Angular"), (3, "Concave"), (4, "Convex")])
         }
+        "geometry:bevel_direction" => Some(&[(1, "Outward"), (2, "Inward")]),
         "camera:iris_shape" => Some(&[
             (1, "Fast Rectangle"),
             (3, "Triangle"),
@@ -158,7 +162,24 @@ pub(crate) fn int_choices(attr: &str) -> Option<&'static [(i64, &'static str)]> 
     }
 }
 
+/// The registered name of OpenType variation axis `tag` (Weight for
+/// `wght`); other axes go by their tag.
+pub(crate) fn font_axis_name(tag: &str) -> &str {
+    match tag {
+        "wght" => "Weight",
+        "wdth" => "Width",
+        "slnt" => "Slant",
+        "ital" => "Italic",
+        "opsz" => "Optical Size",
+        _ => tag,
+    }
+}
+
 pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool) -> String {
+    // A variable font axis: AE's "Font Axis @0" with the axis's name.
+    if let Some(tag) = attr.strip_prefix(bae_model::schema::TEXT_AXIS_PREFIX) {
+        return bae_ui::tr("Font Axis @0").replace("@0", bae_ui::tr(font_axis_name(tag)));
+    }
     let fixed = match attr {
         "audio:levels" => "Audio Levels",
         "time_remap" => "Time Remap",
@@ -189,13 +210,29 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "animator:position" => "Position",
         "animator:scale" => "Scale",
         "animator:skew" => "Skew",
+        "animator:skew_axis" => "Skew Axis",
+        "animator:rotation" if three_d => "Z Rotation",
         "animator:rotation" => "Rotation",
+        "animator:rotation_x" => "X Rotation",
+        "animator:rotation_y" => "Y Rotation",
         "animator:opacity" => "Opacity",
         "animator:fill_color" => "Fill Color",
+        "animator:fill_hue" => "Fill Hue",
+        "animator:fill_saturation" => "Fill Saturation",
+        "animator:fill_brightness" => "Fill Brightness",
+        "animator:fill_opacity" => "Fill Opacity",
         "animator:stroke_color" => "Stroke Color",
+        "animator:stroke_hue" => "Stroke Hue",
+        "animator:stroke_saturation" => "Stroke Saturation",
+        "animator:stroke_brightness" => "Stroke Brightness",
+        "animator:stroke_opacity" => "Stroke Opacity",
         "animator:stroke_width" => "Stroke Width",
         "animator:tracking" => "Tracking Amount",
+        "animator:line_anchor" => "Line Anchor",
         "animator:line_spacing" => "Line Spacing",
+        "animator:character_range" => "Character Range",
+        "animator:character_value" => "Character Value",
+        "animator:character_offset" => "Character Offset",
         "animator:blur" => "Blur",
         // AE's Chinese UI says 起始 here but 开始 for Trim Paths.
         "start" if prim_type == Some(&PrimType::TEXT_SELECTOR) => {
@@ -216,6 +253,13 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "ease_low" => "Ease Low",
         "randomize_order" => "Randomize Order",
         "random_seed" => "Random Seed",
+        "max_amount" => "Max Amount",
+        "min_amount" => "Min Amount",
+        "wiggles_per_second" => "Wiggles/Second",
+        "correlation" => "Correlation",
+        "temporal_phase" => "Temporal Phase",
+        "spatial_phase" => "Spatial Phase",
+        "lock_dimensions" => "Lock Dimensions",
         "size" => "Size",
         "position" => "Position",
         "roundness" => "Roundness",
@@ -226,6 +270,13 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "inner_roundness" => "Inner Roundness",
         "outer_roundness" => "Outer Roundness",
         "color" => "Color",
+        // Gradient Fill / Gradient Stroke.
+        "gradient_type" => "Type",
+        "start_point" => "Start Point",
+        "end_point" => "End Point",
+        "highlight_length" => "Highlight Length",
+        "highlight_angle" => "Highlight Angle",
+        "colors" => "Colors",
         "opacity" if prim_type == Some(&PrimType::MASK) => "Mask Opacity",
         "opacity" => "Opacity",
         "width" => "Stroke Width",
@@ -246,6 +297,40 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "camera:highlight_gain" => "Highlight Gain",
         "camera:highlight_threshold" => "Highlight Threshold",
         "camera:highlight_saturation" => "Highlight Saturation",
+        // AE 26 parametric meshes' Mesh Options.
+        "mesh:width" => "Width",
+        "mesh:height" => "Height",
+        "mesh:depth" => "Depth",
+        "mesh:length" => "Length",
+        "mesh:radius" => "Radius",
+        "mesh:sides" => "Sides",
+        "mesh:ring_radius" => "Ring Radius",
+        "mesh:pipe_radius" => "Pipe Radius",
+        "mesh:ring_sides" => "Ring Sides",
+        "mesh:pipe_sides" => "Pipe Sides",
+        "mesh:top_radius" => "Top Radius",
+        "mesh:bottom_radius" => "Bottom Radius",
+        "mesh:slice_start" => "Slice Start",
+        "mesh:slice_end" => "Slice End",
+        "mesh:invert_slice" => "Invert Slice",
+        "mesh:smoothing_angle" => "Smoothing Angle",
+        "mesh:corner_radius" => "Corner Radius",
+        "mesh:corner_sides" => "Corner Sides",
+        "mesh:top_cap" => "Top Cap",
+        "mesh:bottom_cap" => "Bottom Cap",
+        "mesh:slice_caps" => "Slice Caps",
+        "mesh:caps" => "Caps",
+        "mesh:bevel_radius" => "Radius",
+        "mesh:bevel_sides" => "Sides",
+        "mesh:bevel_top_radius" => "Top Radius",
+        "mesh:bevel_top_sides" => "Top Sides",
+        "mesh:bevel_bottom_radius" => "Bottom Radius",
+        "mesh:bevel_bottom_sides" => "Bottom Sides",
+        "mesh:base_color" => "Base Color",
+        "mesh:roughness" => "Roughness",
+        "mesh:metallic" => "Metallic",
+        "mesh:emission_color" => "Emission Color",
+        "mesh:emission_intensity" => "Emission Intensity",
         "light:intensity" => "Intensity",
         "light:color" => "Color",
         "light:cone_angle" => "Cone Angle",
@@ -256,9 +341,26 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "light:casts_shadows" | "material:casts_shadows" => "Casts Shadows",
         "light:shadow_darkness" => "Shadow Darkness",
         "light:shadow_diffusion" => "Shadow Diffusion",
+        "light:source" => "Source",
+        "light:background_visible" => "Background Visible",
+        "light:background_opacity" => "Background Opacity",
+        "light:background_blur" => "Background Blur",
         "material:light_transmission" => "Light Transmission",
         "material:accepts_shadows" => "Accepts Shadows",
         "material:accepts_lights" => "Accepts Lights",
+        "material:shadow_color" => "Shadow Color",
+        "material:appears_in_reflections" => "Appears in Reflections",
+        "material:reflection_intensity" => "Reflection Intensity",
+        "material:reflection_sharpness" => "Reflection Sharpness",
+        "material:reflection_rolloff" => "Reflection Rolloff",
+        "material:transparency" => "Transparency",
+        "material:transparency_rolloff" => "Transparency Rolloff",
+        "material:index_of_refraction" => "Index of Refraction",
+        "geometry:bevel_style" => "Bevel Style",
+        "geometry:bevel_direction" => "Bevel Direction",
+        "geometry:bevel_depth" => "Bevel Depth",
+        "geometry:hole_bevel_depth" => "Hole Bevel Depth",
+        "geometry:extrusion_depth" => "Extrusion Depth",
         // AE's Chinese UI calls the material's Ambient 周围 (the light type is 环境).
         "material:ambient" => {
             return match bae_ui::i18n::lang() {
@@ -322,6 +424,29 @@ enum Num {
 }
 
 /// A hot number whose scrubbed value is kept until the drag ends (one command per drag).
+/// Moves the cursor of a left-to-right row to `x` (no-op when past it).
+pub(crate) fn goto(ui: &mut Ui, x: f32) {
+    let gap = x - ui.cursor().left();
+    if gap > 0.0 {
+        ui.add_space(gap);
+    }
+}
+
+/// How a value editor draws its numbers.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct NumStyle {
+    /// Each number in a field this wide with the gray underline, the next
+    /// one `step` on from the first (AE 26's Properties panel).
+    pub field: Option<(f32, f32)>,
+    /// Whole values without decimals ("960", "100%", "0x+0°").
+    pub trim: bool,
+    /// Components (bit 0 = X …) that differ across the edited properties:
+    /// shown as "–" (AE 26's Properties panel with several layers or
+    /// shapes selected).
+    pub mixed: u8,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn number(
     ui: &mut Ui,
     id: Id,
@@ -330,19 +455,36 @@ fn number(
     suffix: &str,
     name: &str,
     tint: Color32,
+    style: NumStyle,
 ) -> Num {
     let key = id.with("scrub");
     let mut v = ui.data(|d| d.get_temp::<f64>(key)).unwrap_or(model);
+    let places = decimals(attr);
+    // AE's Properties panel drops a whole value's decimals ("960", "100%").
+    let mixed = style.mixed & 1 != 0;
+    let display = |x: f64| {
+        if mixed {
+            "–".to_owned()
+        } else {
+            crate::ae_panels::character::trimmed(x, places)
+        }
+    };
+    let parse = |t: &str| widgets::eval(t);
     let resp = ui
         .push_id(id, |ui| {
-            ui.add(
-                HotNumber::new(&mut v)
-                    .tint(tint)
-                    .decimals(decimals(attr))
-                    .speed(if attr.ends_with("opacity") { 1.0 } else { 0.5 })
-                    .suffix(suffix)
-                    .label(name),
-            )
+            let mut hot = HotNumber::new(&mut v)
+                .tint(tint)
+                .decimals(places)
+                .speed(if attr.ends_with("opacity") { 1.0 } else { 0.5 })
+                .suffix(suffix)
+                .label(name);
+            if style.trim || mixed {
+                hot = hot.text(&display, &parse);
+            }
+            if let Some((width, _)) = style.field {
+                hot = hot.field_width(width);
+            }
+            ui.add(hot)
         })
         .inner;
     if resp.drag_stopped() {
@@ -357,6 +499,14 @@ fn number(
         return Num::Commit(v);
     }
     Num::None
+}
+
+/// `style` for component `i` of a vector: its own mixed bit.
+fn component(style: NumStyle, i: usize) -> NumStyle {
+    NumStyle {
+        mixed: (style.mixed >> i) & 1,
+        ..style
+    }
 }
 
 /// Values an enabled expression drives are red (AE).
@@ -375,6 +525,42 @@ pub(crate) fn value_editor(
     name: &str,
     expression: bool,
 ) -> Edit {
+    value_editor_styled(
+        ui,
+        id,
+        attr,
+        value,
+        dims,
+        name,
+        expression,
+        NumStyle::default(),
+    )
+}
+
+/// [`value_editor`] drawing its numbers in `style`; in fields, the
+/// components start at the cursor, each `step` on from the last, and
+/// rotation's "0x+0°" shares one field.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn value_editor_styled(
+    ui: &mut Ui,
+    id: Id,
+    attr: &str,
+    value: &Value,
+    dims: usize,
+    name: &str,
+    expression: bool,
+    style: NumStyle,
+) -> Edit {
+    let start = ui.cursor().left();
+    let column = |ui: &mut Ui, i: usize| {
+        if let Some((_, step)) = style.field {
+            let gap = start + step * i as f32 - ui.cursor().left();
+            if gap > 0.0 {
+                ui.add_space(gap);
+            }
+        }
+    };
+    let fields = style.field.is_some();
     let tint = if expression {
         EXPRESSION_VALUE
     } else {
@@ -389,10 +575,22 @@ pub(crate) fn value_editor(
     };
     ui.spacing_mut().item_spacing.x = 4.0;
     match value {
-        Value::Float(v) if attr.ends_with("rotation") || attr == "rotation" => {
+        Value::Float(v)
+            if attr.ends_with("rotation") || attr == "rotation" || attr.ends_with("skew_axis") =>
+        {
             // AE shows rotation as revolutions + degrees: 1x+30.0°.
             let revs = (v / 360.0).trunc();
             let deg = v - revs * 360.0;
+            // In fields: "0x+0°" over one underline (AE's Properties panel).
+            let plain = NumStyle {
+                field: None,
+                trim: style.trim,
+                mixed: style.mixed & 1,
+            };
+            let x0 = ui.cursor().left();
+            if fields {
+                ui.spacing_mut().item_spacing.x = 0.0;
+            }
             let n = number(
                 ui,
                 id.with(0),
@@ -401,8 +599,13 @@ pub(crate) fn value_editor(
                 "x+",
                 &bae_ui::a11y::context(&[name, tr("Revolutions")]),
                 tint,
+                plain,
             );
             apply(n, &|r| Value::Float(r.trunc() * 360.0 + deg));
+            if fields {
+                // The numbers' insets would read as a space: "0x+0°" (AE).
+                ui.add_space(-3.0);
+            }
             let n = number(
                 ui,
                 id.with(1),
@@ -411,15 +614,26 @@ pub(crate) fn value_editor(
                 "°",
                 &bae_ui::a11y::context(&[name, tr("Degrees")]),
                 tint,
+                plain,
             );
             apply(n, &|d| Value::Float(revs * 360.0 + d));
+            if let Some((width, _)) = style.field {
+                let r = ui.min_rect();
+                let right = (x0 + width + 14.0).max(ui.cursor().left());
+                ui.painter().hline(
+                    x0..=right,
+                    r.center().y + 8.5,
+                    egui::Stroke::new(1.0, color::UNDERLINE),
+                );
+                ui.add_space((right - ui.cursor().left()).max(0.0));
+            }
         }
         Value::Float(v) => {
-            let n = number(ui, id, *v, attr, suffix(attr), name, tint);
+            let n = number(ui, id, *v, attr, suffix(attr), name, tint, style);
             apply(n, &|x| Value::Float(x));
         }
         Value::Int(v) => {
-            let n = number(ui, id, *v as f64, "points", "", name, tint);
+            let n = number(ui, id, *v as f64, "points", "", name, tint, style);
             apply(n, &|x| Value::Int(x.round() as i64));
         }
         Value::Vec2(v) | Value::Vec3([v @ .., _])
@@ -432,14 +646,16 @@ pub(crate) fn value_editor(
             };
             let linked = attr.ends_with("scale");
             for i in 0..2 {
+                column(ui, i);
                 let n = number(
                     ui,
                     id.with(i),
                     v[i],
                     attr,
-                    if i == 1 { suffix(attr) } else { "" },
+                    if i == 1 || fields { suffix(attr) } else { "" },
                     &axis(i),
                     tint,
+                    component(style, i),
                 );
                 apply(n, &|x| {
                     let mut w = v;
@@ -461,7 +677,7 @@ pub(crate) fn value_editor(
                         None => Value::Vec2(w),
                     }
                 });
-                if i == 0 {
+                if i == 0 && !fields {
                     ui.label(",");
                 }
             }
@@ -470,14 +686,16 @@ pub(crate) fn value_editor(
             let v = *v;
             let linked = attr.ends_with("scale");
             for i in 0..3 {
+                column(ui, i);
                 let n = number(
                     ui,
                     id.with(i),
                     v[i],
                     attr,
-                    if i == 2 { suffix(attr) } else { "" },
+                    if i == 2 || fields { suffix(attr) } else { "" },
                     &axis(i),
                     tint,
+                    component(style, i),
                 );
                 apply(n, &|x| {
                     let mut w = v;
@@ -488,7 +706,7 @@ pub(crate) fn value_editor(
                     w[i] = x;
                     Value::Vec3(w)
                 });
-                if i < 2 {
+                if i < 2 && !fields {
                     ui.label(",");
                 }
             }
@@ -566,10 +784,33 @@ pub(crate) fn apply_edit(
     t: Time,
     edit: Edit,
 ) {
+    apply_edit_with(cx, session, path, attr, t, edit, &[]);
+}
+
+/// [`apply_edit`] that also changes `attr` of `also` (the same property of
+/// the other shapes selected in the Properties panel), in the same step.
+pub(crate) fn apply_edit_with(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    path: &PrimPath,
+    attr: &str,
+    t: Time,
+    edit: Edit,
+    also: &[PrimPath],
+) {
+    let peers_of = |stage: &Stage| {
+        let mut peers = edit_peers(stage, session, path, attr);
+        for p in also {
+            if p != path && !peers.contains(p) {
+                peers.push(p.clone());
+            }
+        }
+        peers
+    };
     match edit {
         Edit::None => {}
         Edit::Live(value) => {
-            let peers = edit_peers(cx.stage, session, path, attr);
+            let peers = peers_of(cx.stage);
             let peers = peer_values(cx.stage, path, attr, t, &value, &peers, true);
             let auto_key = session.lock().auto_key;
             session.lock().scrub = Some(Scrub {
@@ -589,7 +830,7 @@ pub(crate) fn apply_edit(
                 .scrub
                 .as_ref()
                 .is_some_and(|s| s.path == *path && s.attr == attr && s.committed.is_none());
-            let peers = edit_peers(cx.stage, session, path, attr);
+            let peers = peers_of(cx.stage);
             let peers = peer_values(cx.stage, path, attr, t, &value, &peers, dragged);
             // Shown as committed until the command has run.
             let auto_key = session.lock().auto_key;
@@ -799,6 +1040,62 @@ pub(crate) fn text_path_picker(
     }
 }
 
+/// Light Options > Source of an environment light (AE's 源): a popup of the
+/// comp's 2D layers whose picture lights the scene, or None.
+pub(crate) fn light_source_picker(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    light: &PrimPath,
+    id: egui::Id,
+) {
+    let stage = cx.stage;
+    let current = stage
+        .prim(light)
+        .and_then(|v| query::static_value(&v, "light:source"))
+        .and_then(|v| v.as_prim_ref().cloned());
+    // AE takes 2D video, still and pre-comp layers of the same comp.
+    let layers: Vec<PrimPath> = query::owning_comp(stage, light)
+        .map(|comp| query::comp_layers(stage, &comp))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|l| {
+            l != light
+                && !is_3d(stage, l)
+                && !matches!(
+                    query::layer_kind(stage, l).as_deref(),
+                    Some("camera" | "light" | "null" | "adjustment" | "audio")
+                )
+        })
+        .collect();
+    let name = |l: &PrimPath| query::display_name_of(stage, l);
+    let shown = current.as_ref().map_or_else(|| tr("None").to_owned(), name);
+    let mut chosen = None;
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .width(140.0)
+        .show_ui(ui, |ui| {
+            if ui.selectable_label(current.is_none(), tr("None")).clicked() {
+                chosen = Some(None);
+            }
+            for l in &layers {
+                if ui
+                    .selectable_label(current.as_ref() == Some(l), name(l))
+                    .clicked()
+                {
+                    chosen = Some(Some(l.clone()));
+                }
+            }
+        });
+    match chosen.filter(|l| *l != current) {
+        Some(Some(layer)) => cx.invoke_with(
+            "attr.set",
+            json!({"path": light, "attr": "light:source", "value": bae_model::Value::PrimRef(layer)}),
+        ),
+        Some(None) => cx.invoke_with("attr.clear", json!({"path": light, "attr": "light:source"})),
+        None => {}
+    }
+}
+
 /// The current value of an attribute at comp time `t` (keyframes and expressions
 /// applied), or its static value / default.
 pub(crate) fn current_value(
@@ -811,6 +1108,29 @@ pub(crate) fn current_value(
     eval.evaluate_attribute(stage, path, attr, t)
         .ok()
         .or_else(|| query::static_value(&stage.prim(path)?, attr))
+        .or_else(|| essential_value(eval, stage, path, attr, t))
+}
+
+/// A pre-comp layer's Essential Property without a value of its own: the
+/// published property's value at the matching time in the pre-comp.
+fn essential_value(
+    eval: &mut Evaluator,
+    stage: &Stage,
+    layer: &PrimPath,
+    attr: &str,
+    t: Time,
+) -> Option<Value> {
+    use bae_model::essential;
+    if !attr.starts_with(essential::OVERRIDE_PREFIX) {
+        return None;
+    }
+    let comp = essential::layer_comp(stage, layer)?;
+    let p = essential::properties(stage, &comp)
+        .into_iter()
+        .find(|p| p.override_attr() == attr)?;
+    // The layer's time is the pre-comp's time.
+    let inner = query::to_key_time(stage, layer, t);
+    current_value(eval, stage, &p.target, &p.attr, inner)
 }
 
 /// Localized AE-style default name for a new item: `"<base> N"`, one more than
@@ -928,12 +1248,13 @@ pub(crate) fn related_tab(
     name: &str,
 ) -> bae_ui::TabInfo {
     let tab = bae_ui::TabInfo::new(format!("{} {name}", tr(panel)));
-    if !crate::prefs::current(cx.resources).bool("appearance.use_label_color_for_related_tabs") {
+    let prefs = crate::prefs::current(cx.resources);
+    if !prefs.bool("appearance.use_label_color_for_related_tabs") {
         return tab;
     }
     let label = crate::actions::label_of(cx.stage, path);
     if (1..=16).contains(&label) {
-        tab.label(theme::label_color(label as usize))
+        tab.label(bae_ui::settings::label_color(&prefs, label as usize))
     } else {
         tab
     }
@@ -1016,14 +1337,6 @@ pub(crate) fn empty_hint(ui: &mut Ui, title: &str, body: &str) {
                 .font(theme::small()),
         );
     });
-}
-
-/// A small text button in AE style (dark field).
-pub(crate) fn text_button(ui: &mut Ui, text: &str) -> egui::Response {
-    ui.add(
-        egui::Button::new(egui::RichText::new(text).color(color::TEXT_STRONG))
-            .min_size(vec2(0.0, 20.0)),
-    )
 }
 
 // Menus through non-generic entry points: egui's popup and menu code is generic over

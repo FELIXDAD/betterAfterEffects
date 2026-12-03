@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+pub(crate) mod auto_reload;
 mod verify;
 pub(crate) use verify::FrameChecks;
 
@@ -25,7 +26,7 @@ use serde_json::json;
 
 use crate::session::SharedSession;
 
-fn formats() -> &'static MediaFormats {
+pub(crate) fn formats() -> &'static MediaFormats {
     static FORMATS: OnceLock<MediaFormats> = OnceLock::new();
     FORMATS.get_or_init(MediaFormats::builtin)
 }
@@ -65,6 +66,12 @@ fn is_photoshop(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("psd") || e.eq_ignore_ascii_case("psb"))
+}
+
+/// Illustrator and PDF files, imported as vector footage.
+fn is_vector(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ai") || e.eq_ignore_ascii_case("pdf"))
 }
 
 fn file_name(path: &Path) -> String {
@@ -131,6 +138,118 @@ fn probe_file(
     seen: &mut HashSet<PathBuf>,
     out: &mut Probed,
 ) {
+    // 3D models (glTF / GLB / OBJ): read in the background from now on.
+    if bae_render::model::is_model_file(path) {
+        if !seen.insert(path.to_path_buf()) {
+            return;
+        }
+        let _ = bae_render::model::get(path, false);
+        let mut attrs = std::collections::BTreeMap::new();
+        attrs.insert("kind".to_owned(), bae_model::Value::Enum("model".into()));
+        attrs.insert("width".to_owned(), bae_model::Value::Int(1000));
+        attrs.insert("height".to_owned(), bae_model::Value::Int(1000));
+        // AE gives a new layer of the model its box centre as Anchor Point
+        // (read from the file's bounds, not its meshes).
+        if let Some(a) = bae_render::model::anchor_of(path) {
+            attrs.insert("model:anchor".to_owned(), bae_model::Value::Vec3(a));
+        }
+        if let Some(d) = defaults.still_duration {
+            attrs.insert("duration".into(), bae_model::Value::Time(d));
+        }
+        if let Some([still, _, _]) = defaults.labels {
+            attrs.insert("label".into(), bae_model::Value::Int(still));
+        }
+        out.files.push(ImportFile {
+            path: path.to_string_lossy().into_owned(),
+            name: Some(file_name(path)),
+            attrs,
+            folder: folder.map(str::to_owned),
+        });
+        return;
+    }
+    // Data files (JSON, CSV, TSV, mgJSON): footage without pictures whose
+    // text expressions and data layers read (AE's data-driven animation).
+    if let Some(format) = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .and_then(bae_model::data::DataFormat::from_extension)
+    {
+        if !seen.insert(path.to_path_buf()) {
+            return;
+        }
+        let text = std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let parsed = text
+            .as_ref()
+            .ok()
+            .and_then(|t| bae_model::data::DataSource::parse(format, t).ok());
+        let (Ok(text), Some(parsed)) = (text, parsed) else {
+            out.failed.push(file_name(path));
+            return;
+        };
+        let mut attrs = std::collections::BTreeMap::new();
+        attrs.insert("kind".to_owned(), bae_model::Value::Enum("data".into()));
+        attrs.insert(
+            bae_model::data::FORMAT.to_owned(),
+            bae_model::Value::String(format.token().into()),
+        );
+        attrs.insert(
+            bae_model::data::SOURCE.to_owned(),
+            bae_model::Value::String(text),
+        );
+        attrs.insert("has_video".to_owned(), bae_model::Value::Bool(false));
+        attrs.insert("has_audio".to_owned(), bae_model::Value::Bool(false));
+        // mgJSON has time: its samples plus one frame at 30 fps (AE 26.2.1).
+        if let Some(d) = parsed.duration() {
+            let fps = bae_model::FrameRate::from_fps(30.0);
+            attrs.insert("frame_rate".to_owned(), bae_model::Value::FrameRate(fps));
+            attrs.insert(
+                "duration".to_owned(),
+                bae_model::Value::Time(bae_model::Time::from_seconds(d) + fps.frame_duration()),
+            );
+        }
+        out.files.push(ImportFile {
+            path: path.to_string_lossy().into_owned(),
+            name: Some(file_name(path)),
+            attrs,
+            folder: folder.map(str::to_owned),
+        });
+        return;
+    }
+    // Illustrator and PDF files: vector footage of their first artboard
+    // (AE's Import As Footage), drawn as vectors.
+    if is_vector(path) {
+        if !seen.insert(path.to_path_buf()) {
+            return;
+        }
+        let size = bae_interop_ai::read_document(path)
+            .ok()
+            .and_then(|doc| doc.artboards.first().map(|a| a.size));
+        let Some([w, h]) = size else {
+            out.failed.push(file_name(path));
+            return;
+        };
+        let mut attrs = std::collections::BTreeMap::new();
+        attrs.insert("kind".to_owned(), bae_model::Value::Enum("vector".into()));
+        // AE rounds the artboard up to whole pixels.
+        let px = |v: f64| bae_model::Value::Int(v.ceil().clamp(1.0, 30_000.0) as i64);
+        attrs.insert("width".to_owned(), px(w));
+        attrs.insert("height".to_owned(), px(h));
+        attrs.insert("has_video".to_owned(), bae_model::Value::Bool(true));
+        attrs.insert("has_audio".to_owned(), bae_model::Value::Bool(false));
+        if let Some(d) = defaults.still_duration {
+            attrs.insert("duration".into(), bae_model::Value::Time(d));
+        }
+        if let Some([still, _, _]) = defaults.labels {
+            attrs.insert("label".into(), bae_model::Value::Int(still));
+        }
+        out.files.push(ImportFile {
+            path: path.to_string_lossy().into_owned(),
+            name: Some(file_name(path)),
+            attrs,
+            folder: folder.map(str::to_owned),
+        });
+        return;
+    }
     if is_photoshop(path) {
         if seen.insert(path.to_owned()) {
             out.photoshop
@@ -177,6 +296,7 @@ fn probe_file(
                 .into_iter()
                 .map(|(k, v)| (k.to_owned(), v))
                 .collect();
+            crate::progress_metadata::import_xmp(path, &mut attrs);
             use bae_media::MediaKind;
             if info.timecode.is_none() && info.video.as_ref().and_then(|v| v.frame_rate).is_some_and(bae_media::time::is_ntsc) {
                 attrs.insert("timecode:drop_frame".into(), bae_model::Value::Bool(defaults.ntsc_drop_frame));
@@ -275,6 +395,27 @@ fn probe_dir(
     }
 }
 
+/// Probe a file that the script host has resolved within the user's chosen directory.
+pub(crate) fn script_footage(path: &Path, sequence: bool) -> Result<ImportFile, String> {
+    let mut out = Probed::default();
+    probe_file(
+        path,
+        None,
+        if sequence {
+            SequenceMode::Sequence
+        } else {
+            SequenceMode::Single
+        },
+        &ImportDefaults::default(),
+        &mut HashSet::new(),
+        &mut out,
+    );
+    out.files
+        .into_iter()
+        .next()
+        .ok_or_else(|| format!("cannot import {} as footage", path.display()))
+}
+
 /// Probe chosen or dropped paths: files (with their sequences) and folders.
 pub fn probe(paths: &[PathBuf], defaults: &ImportDefaults) -> Probed {
     probe_selected(paths, defaults, SequenceMode::Sequence)
@@ -308,20 +449,59 @@ pub(crate) fn drop_on_panel(ui: &egui::Ui, cx: &mut PanelContext<'_>) {
         if paths.is_empty() {
             return;
         }
+        take_drop(ui.ctx());
+        // An After Effects project dropped anywhere but the Project panel
+        // opens (AE); the other files are imported.
+        let (aep, paths): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| is_aep(p));
+        if let Some(project) = aep.first() {
+            cx.invoke_with(
+                bae_ui::action::ids::OPEN_PROJECT,
+                serde_json::json!({ "path": project }),
+            );
+        }
+        if paths.is_empty() {
+            return;
+        }
         let comp = cx
             .resources
             .get::<crate::SharedSession>()
             .and_then(|s| s.lock().active_comp.clone());
-        import_into(
-            cx,
-            &paths,
-            None,
-            comp,
-            SequenceMode::Sequence,
-            false,
-            Default::default(),
-        );
+        drop_paths(cx, &paths, None, comp);
     }
+}
+
+/// An After Effects project file (`.aep`), which a drop outside the Project
+/// panel opens.
+pub fn is_aep(path: &std::path::Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
+}
+
+const DROP_TAKEN: &str = "bae-ui-motion.drop-taken";
+
+/// A panel took this frame's dropped files (the Project panel imports them,
+/// a comp or the timeline imports or opens them).
+pub(crate) fn take_drop(ctx: &egui::Context) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(DROP_TAKEN), pass));
+}
+
+/// An After Effects project dropped this frame where no panel took it (the
+/// window's other parts): the window opens it (`file.open_project`).
+pub fn untaken_aep_drop(ctx: &egui::Context) -> Option<PathBuf> {
+    let pass = ctx.cumulative_pass_nr();
+    if ctx.data(|d| d.get_temp::<u64>(egui::Id::new(DROP_TAKEN))) == Some(pass) {
+        return None;
+    }
+    ctx.input(|i| {
+        i.raw
+            .dropped_files
+            .iter()
+            .map(|f| f.path().to_owned())
+            .find(|p| is_aep(p))
+    })
 }
 
 /// Import `paths` into `parent` (default the assets folder): one
@@ -338,6 +518,25 @@ pub(crate) fn import_paths(cx: &mut PanelContext<'_>, paths: &[PathBuf], parent:
     );
 }
 
+pub(crate) fn drop_paths(
+    cx: &mut PanelContext<'_>,
+    paths: &[PathBuf],
+    parent: Option<PrimPath>,
+    comp: Option<PrimPath>,
+) {
+    use bae_motion::photoshop::ImportKind;
+    let kind = if paths.len() > 1 {
+        match crate::prefs::current(cx.resources).str("import.drag_import_multiple_items_as") {
+            "composition" => ImportKind::Composition,
+            "composition_retain_layer_sizes" => ImportKind::RetainSize,
+            _ => ImportKind::Footage,
+        }
+    } else {
+        ImportKind::Footage
+    };
+    import_into(cx, paths, parent, comp, SequenceMode::Sequence, false, kind);
+}
+
 fn import_into(
     cx: &mut PanelContext<'_>,
     paths: &[PathBuf],
@@ -347,11 +546,35 @@ fn import_into(
     create_comp: bool,
     photoshop_kind: bae_model::psd::ImportKind,
 ) {
+    // AE projects (.aep, or exported by the BAE script) come in through the
+    // AE importer, each into its own folder (AE).
+    let (projects, paths): (Vec<&PathBuf>, Vec<&PathBuf>) = paths
+        .iter()
+        .partition(|p| p.is_file() && bae_interop_ae::is_project_file(p));
+    for project in projects {
+        crate::dialogs::ae_import::import_path(cx, project);
+    }
+    let paths: Vec<PathBuf> = paths.into_iter().cloned().collect();
     if paths.is_empty() {
         return;
     }
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
-    let mut probed = probe_selected(paths, &defaults, sequence);
+    let mut probed = probe_selected(&paths, &defaults, sequence);
+    if let Some(cache) = cx
+        .resources
+        .get::<Arc<bae_media::conform::ConformedAudio>>()
+    {
+        for file in &probed.files {
+            if file
+                .attrs
+                .get("has_audio")
+                .and_then(bae_model::Value::as_bool)
+                == Some(true)
+            {
+                cache.prepare(Path::new(&file.path));
+            }
+        }
+    }
     for (path, folder) in probed.photoshop.drain(..) {
         crate::dialogs::shared(cx.resources)
             .lock()
@@ -375,6 +598,7 @@ fn import_into(
         }
         if let Some(c) = comp {
             params["comp"] = json!(c);
+            params["precompose"] = json!(photoshop_kind != bae_model::psd::ImportKind::Footage);
         }
         cx.invoke_with("item.import", params);
     }
@@ -412,13 +636,31 @@ fn request() -> OpenRequest {
 /// File > Import > File (Cmd/Ctrl+I): one open panel.
 pub(crate) fn import_file(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let folder = import_folder(cx, session);
-    choose_import(cx, &request(), folder);
+    choose_import(cx, &request(), folder, false);
 }
 
+/// The empty Composition panel's New Composition From Footage (AE 26): the
+/// Import File panel, then a composition matching the first file, with the
+/// files as its layers, opens.
+pub(crate) fn new_comp_from_footage(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    let before = query::comps(cx.stage);
+    if choose_import(cx, &request(), None, true) {
+        session.lock().expect(crate::session::Pending::NewComps {
+            before,
+            queue: false,
+        });
+        cx.open_panel("timeline");
+        cx.open_panel("composition");
+    }
+}
+
+/// The open panel, then the chosen files come in; `create_comp` makes a
+/// composition of them whatever the panel's Create Composition says.
 fn choose_import(
     cx: &mut PanelContext<'_>,
     request: &OpenRequest,
     folder: Option<PrimPath>,
+    create_comp: bool,
 ) -> bool {
     let Some(picker) = cx.resources.get::<SharedFilePicker>() else {
         return false;
@@ -439,7 +681,7 @@ fn choose_import(
         } else {
             SequenceMode::Sequence
         },
-        selection.create_comp,
+        create_comp || selection.create_comp,
         selection.photoshop_kind,
     );
     true
@@ -471,7 +713,7 @@ fn replace_target(cx: &PanelContext<'_>, session: &SharedSession) -> Option<Prim
 
 /// Where a footage item's file is on disk (its path when imported), if it
 /// is there.
-fn footage_file(stage: &bae_model::Stage, item: &PrimPath) -> Option<PathBuf> {
+pub(crate) fn footage_file(stage: &bae_model::Stage, item: &PrimPath) -> Option<PathBuf> {
     let view = stage.prim(item)?;
     let file = bae_model::asset::AssetFile::from_prim(&view)?;
     let path = PathBuf::from(file.original.replace('/', std::path::MAIN_SEPARATOR_STR));
@@ -494,10 +736,37 @@ fn selected_footage(cx: &PanelContext<'_>, session: &SharedSession) -> Vec<PrimP
         .collect()
 }
 
+/// How a footage item's file is read again.
+fn sequence_mode(item: &bae_model::PrimView<'_>) -> SequenceMode {
+    if item.value("kind").and_then(|v| v.as_str()) != Some("sequence") {
+        SequenceMode::Single
+    } else if item
+        .value("sequence:pattern")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| s.starts_with("*."))
+    {
+        SequenceMode::Alphabetical
+    } else {
+        SequenceMode::Sequence
+    }
+}
+
+/// The items read their files again, as one undo step.
+fn apply_reloads(cx: &mut PanelContext<'_>, items: Vec<bae_motion::ReloadItem>) {
+    if items.is_empty() {
+        return;
+    }
+    for r in &items {
+        auto_reload::invalidate(cx.resources, &r.file.path);
+    }
+    cx.invoke_with("item.reload_files", json!({ "items": items }));
+}
+
 /// File > Reload Footage (Cmd/Ctrl+Alt+L): the selected items read their
 /// files again (a file changed on disk); they keep their names.
 pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
+    let mut reloads = Vec::new();
     for item in selected_footage(cx, session) {
         let Some(path) = footage_file(cx.stage, &item) else {
             continue;
@@ -508,26 +777,14 @@ pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession)
         let Some(view) = cx.stage.prim(&item) else {
             continue;
         };
-        let sequence = if view.value("kind").and_then(|v| v.as_str()) != Some("sequence") {
-            SequenceMode::Single
-        } else if view
-            .value("sequence:pattern")
-            .and_then(|v| v.as_str())
-            .is_some_and(|s| s.starts_with("*."))
-        {
-            SequenceMode::Alphabetical
-        } else {
-            SequenceMode::Sequence
-        };
+        let sequence = sequence_mode(&view);
         let mut probed = probe_selected(&[path], &defaults, sequence);
         if let Some(file) = probed.files.pop() {
-            cx.invoke_with(
-                "item.replace_file",
-                json!({ "item": item, "file": file, "keep_name": true, "keep_interpretation": true }),
-            );
+            reloads.push(bae_motion::ReloadItem { item, file });
         }
         verify::report(cx, tr("Reload Footage"), probed);
     }
+    apply_reloads(cx, reloads);
 }
 
 /// File / Layer ▸ Reveal in Explorer (Finder on macOS): the file of the
@@ -543,6 +800,63 @@ pub(crate) fn reveal_footage(cx: &PanelContext<'_>, session: &SharedSession) {
 pub(crate) fn edit_original(cx: &PanelContext<'_>, session: &SharedSession) {
     if let Some(path) = replace_target(cx, session).and_then(|i| footage_file(cx.stage, &i)) {
         bae_platform::open(&path);
+    }
+}
+
+/// The footage items and comps selected in the Project panel that can have a
+/// proxy (not solids or folders).
+pub(crate) fn proxy_targets(cx: &PanelContext<'_>, session: &SharedSession) -> Vec<PrimPath> {
+    session
+        .lock()
+        .selected_items
+        .iter()
+        .filter(|p| {
+            cx.stage.prim(p).is_some_and(|v| {
+                v.is_a(&bae_model::PrimType::COMP)
+                    || (v.is_a(&bae_model::PrimType::ASSET)
+                        && !matches!(query::static_value(&v, "kind"), Some(bae_model::Value::Enum(k)) if k == "solid"))
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+/// File > Set Proxy > File… (Cmd/Ctrl+Alt+P): the chosen file becomes the
+/// selected items' proxy, and is used.
+pub(crate) fn set_proxy_file(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    let items = proxy_targets(cx, session);
+    if items.is_empty() {
+        return;
+    }
+    let request = OpenRequest {
+        title: tr("Set Proxy File").to_owned(),
+        filters: Vec::new(),
+        multiple: false,
+        folders: false,
+    };
+    let Some(path) = SharedFilePicker::open(cx.resources, &request)
+        .into_iter()
+        .next()
+    else {
+        return;
+    };
+    let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
+    let probed = probe(&[path], &defaults);
+    if let Some(file) = probed.files.into_iter().next() {
+        cx.invoke_with("item.set_proxy", json!({"items": items, "file": file}));
+    }
+}
+
+/// `file` (probed as for import) becomes `item`'s proxy and is used (the
+/// Render Queue's Post-Render Action ▸ Set Proxy).
+pub(crate) fn set_proxy_to(cx: &mut PanelContext<'_>, item: &PrimPath, file: &std::path::Path) {
+    let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
+    if let Some(file) = probe(&[file.to_owned()], &defaults)
+        .files
+        .into_iter()
+        .next()
+    {
+        cx.invoke_with("item.set_proxy", json!({"items": [item], "file": file}));
     }
 }
 
@@ -569,6 +883,7 @@ pub(crate) fn replace_footage(cx: &mut PanelContext<'_>, session: &SharedSession
     }
     let mut probed = probe(&[path], &defaults);
     if let Some(file) = probed.files.pop() {
+        auto_reload::invalidate(cx.resources, &file.path);
         let keep = crate::prefs::current(cx.resources)
             .str("import.footage_interpretation_on_replace")
             == "remember";
@@ -617,7 +932,7 @@ pub(crate) fn import_multiple(cx: &mut PanelContext<'_>, session: &SharedSession
     request.title = tr("Import Multiple Files").to_owned();
     // A guard against a picker that never cancels (a script).
     for _ in 0..1000 {
-        if !choose_import(cx, &request, folder.clone()) {
+        if !choose_import(cx, &request, folder.clone(), false) {
             break;
         }
     }
@@ -635,6 +950,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Create Composition", "创建合成"),
     ("Render Queue Complete", "渲染队列已完成"),
     ("Import File", "导入文件"),
+    ("After Effects Project...", "After Effects 项目..."),
     ("Import Multiple Files", "导入多个文件"),
     ("File", "文件"),
     ("File...", "文件..."),
@@ -642,6 +958,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Import", "导入"),
     ("Replace Footage File", "替换素材文件"),
     ("Reload Footage", "重新加载素材"),
+    ("Scan for Changed Footage", "扫描更改的素材"),
+    (
+        "Show Frame File Name in Info Panel",
+        "在信息面板中显示帧素材的文件名",
+    ),
     ("Reveal in Explorer", "在资源管理器中显示"),
     (
         "These files could not be imported because their format is not supported:",
@@ -652,6 +973,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 /// Registers this module's Chinese strings (`MotionUiModule::build`).
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
+    let watcher = Arc::new(auto_reload::FocusReload::default());
+    app.insert_resource(watcher.clone());
+    let _ = app.register_arc::<dyn bae_gpu::WarmUp>("bae.media/focus-reload", watcher);
     let _ = app.register_arc::<dyn bae_gpu::WarmUp>(
         "bae.media/import-formats",
         Arc::new(verify::FormatWarmUp),

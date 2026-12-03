@@ -28,6 +28,8 @@ pub const SUBLAYER_LIST: &str = "sublayer.list";
 pub const SUBLAYER_DIFF: &str = "sublayer.diff";
 pub const SCHEMA_GET: &str = "schema.get";
 pub const RENDER_FRAME: &str = "render.frame";
+pub const ATTRIBUTE_EVALUATE: &str = "attribute.evaluate";
+pub const SELECTION_GET: &str = "selection.get";
 pub const RENDER_CONTACT_SHEET: &str = "render.contact_sheet";
 pub const COMMAND_BATCH: &str = "command.batch";
 pub const HISTORY_UNDO: &str = "history.undo";
@@ -88,6 +90,20 @@ pub struct SchemaGetParams {
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
+pub struct AttributeEvaluateParams {
+    /// The prim the attribute is on (a layer, effect, mask, shape item …).
+    pub prim: PrimPath,
+    /// Attribute name, as prim_get lists it (position, opacity, …).
+    pub attr: String,
+    /// Comp frame (of the comp containing the prim), from 0 (default 0).
+    #[serde(default)]
+    pub frame: i64,
+    /// Several comp frames at once (at most 600); overrides frame.
+    #[serde(default)]
+    pub frames: Option<Vec<i64>>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
 pub struct RenderFrameParams {
     /// Comp to render, e.g. /comps/main.
     pub comp: PrimPath,
@@ -134,11 +150,31 @@ pub struct CheckpointParams {
     pub note: String,
 }
 
+/// Which checkpoints history_list lists.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HistoryKind {
+    /// Named versions (also kinds written by newer clients).
+    #[default]
+    Named,
+    /// Automatic snapshots.
+    Auto,
+    /// Both.
+    All,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
+pub struct HistoryListParams {
+    /// named (default) | auto (automatic snapshots, made every few minutes while the project changes) | all.
+    #[serde(default)]
+    pub kind: HistoryKind,
+}
+
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 pub struct HistoryDiffParams {
-    /// Named version to compare from (ID from history_list).
+    /// Named version or automatic snapshot to compare from (ID from history_list).
     pub from: String,
-    /// Named version to compare to; omitted compares to the current project.
+    /// Named version or automatic snapshot to compare to; omitted compares to the current project.
     #[serde(default)]
     pub to: Option<String>,
     /// Maximum number of changed prims listed (default 200).
@@ -148,7 +184,7 @@ pub struct HistoryDiffParams {
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 pub struct HistoryRevertParams {
-    /// Named version to go back to (ID from history_list).
+    /// Named version or automatic snapshot to go back to (ID from history_list).
     pub checkpoint: String,
     /// Only put back this sublayer (e.g. your own agent/<you>).
     #[serde(default)]
@@ -269,6 +305,20 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
             schema_of::<SchemaGetParams>(),
         ),
         builtin(
+            ATTRIBUTE_EVALUATE,
+            "Evaluate Attribute",
+            "The final value of an attribute at comp frames, as rendered: keyframes interpolated, expressions run, layer time (start, stretch, time remapping) applied. Use it to check animation numerically; prim_get shows what is authored.",
+            true,
+            schema_of::<AttributeEvaluateParams>(),
+        ),
+        builtin(
+            SELECTION_GET,
+            "Get Selection",
+            "What the user has selected in BAE: the comp in the Composition panel and its current frame, selected layers, Timeline properties and keyframes (frames in the layer's time), effects and Project panel items. Start here when the user says \"this layer\" or \"here\".",
+            true,
+            schema_of::<NoParams>(),
+        ),
+        builtin(
             RENDER_FRAME,
             "Render Frame",
             "Render one comp frame and return it as a PNG image. Costs render budget: prefer scale 0.5 or 0.25.",
@@ -306,14 +356,14 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
         builtin(
             HISTORY_LIST,
             "List Versions",
-            "Named versions of the project (oldest first): id, name, note, author, time, layer stack. Pass an id as checkpoint to stage_describe or prim_get to look at that version.",
+            "Named versions of the project, or with kind auto / all its automatic snapshots (oldest first): id, kind (named, auto, or a kind from a newer client, treated like named), name, note, author, time, layer stack, version. Pass an id as checkpoint to stage_describe or prim_get to look at that version.",
             true,
-            schema_of::<NoParams>(),
+            schema_of::<HistoryListParams>(),
         ),
         builtin(
             HISTORY_DIFF,
             "Compare Versions",
-            "Which prims changed between a named version and another one (or now): per sublayer and prim, added / removed / modified / moved, the attributes and fields that differ, who changed them and when.",
+            "Which prims changed between a named version or automatic snapshot and another one (or now): per sublayer and prim, added / removed / modified / moved, the attributes and fields that differ, who changed them and when.",
             true,
             schema_of::<HistoryDiffParams>(),
         ),
@@ -327,7 +377,7 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
         builtin(
             HISTORY_REVERT,
             "Revert to Version",
-            "Put the project, one sublayer or one prim back to a named version, as one new undoable step (runs version.revert; your permission applies, so with own-layer permission give sublayer agent/<you>).",
+            "Put the project, one sublayer or one prim back to a named version or automatic snapshot, as one new undoable step (runs version.revert; your permission applies, so with own-layer permission give sublayer agent/<you>).",
             false,
             schema_of::<HistoryRevertParams>(),
         ),

@@ -20,6 +20,8 @@ fn environment(
         size: [64, 32],
         placement: glam::DAffine2::IDENTITY,
         layer_light: None,
+        world: glam::DMat4::IDENTITY,
+        lights: Vec::new(),
     });
     let inst = instance("CC Environment", params);
     let p = EffectParams {
@@ -143,4 +145,95 @@ fn basic_3d_back_face_mirrors_the_layer_without_losing_alpha() {
         assert!((actual[0] - expected[0]).abs() < 0.00001);
         assert!((actual[3] - expected[3]).abs() < 0.00001);
     }
+}
+
+#[test]
+fn camera_points_render_the_selected_observations_into_the_image() {
+    let Some(gpu) = context() else {
+        return;
+    };
+    let rect = IRect::from_size(32, 24);
+    let plate = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
+    let fx = builtin("ADBE 3D Tracker");
+    use bae_model::effect::camera_tracks::{DISPLAY_POINTS, TrackPoint};
+    let mut rows = Vec::new();
+    TrackPoint {
+        id: 1,
+        source: [8.5, 8.5],
+        projected: [20.5, 14.5],
+        error: 0.,
+    }
+    .append(&mut rows);
+    let render = |mode: i64, enabled: bool| {
+        run(
+            &gpu,
+            F32,
+            fx,
+            vec![
+                (DISPLAY_POINTS, Value::Bytes(rows.clone())),
+                (406, Value::Bool(enabled)),
+                (405, Value::Int(mode)),
+            ],
+            &plate,
+            rect,
+            1.,
+        )
+    };
+    assert_eq!(render(1, false).get(8, 8), [0., 0., 0., 1.]);
+    let source = render(1, true);
+    let solved = render(2, true);
+    assert!(source.get(8, 8)[1] > 0.8 && solved.get(20, 14)[1] > 0.8);
+    assert_eq!(source.get(20, 14), plate.get(20, 14));
+}
+
+/// 3D Glasses with this layer as both views: Red Blue LR puts the views'
+/// luminance in red and blue; Stereo Pair (Side by Side) squeezes the left
+/// view into the left half; Scene Convergence moves the views apart.
+#[test]
+fn glasses_combine_the_views() {
+    use bae_effects::Standalone;
+    use bae_render::EffectParams;
+    let Some(gpu) = context() else {
+        return;
+    };
+    let r = IRect::from_size(64, 32);
+    let image = Pixels::new(r, |x, _| {
+        [x as f32 / 64., x as f32 / 64., x as f32 / 64., 1.]
+    })
+    .upload(&gpu, F32);
+    let run = |params: Vec<(u32, Value)>| {
+        let inst = instance("ADBE 3D Glasses2", params);
+        let p = EffectParams::new(&inst);
+        let fx = builtin("ADBE 3D Glasses2");
+        let deps = fx.effect().layer_dependencies(&p);
+        let mut target = Standalone::new(gpu.clone(), F32);
+        target.set_effect_inputs(
+            deps.into_iter().map(|d| (d, image.clone())).collect(),
+            vec![],
+        );
+        let out = fx.render(&mut target, &p, &image, r).unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    // 3D View 7: Red Blue LR.
+    let anaglyph = run(vec![(5, Value::Int(7))]);
+    let px = anaglyph.get(32, 16);
+    assert!(
+        (px[0] - 0.5).abs() < 0.03 && px[1].abs() < 1e-3 && (px[2] - 0.5).abs() < 0.03,
+        "{px:?}"
+    );
+    // 3D View 1: the left half shows the whole view squeezed.
+    let pair = run(vec![(5, Value::Int(1))]);
+    assert!(
+        (pair.get(16, 16)[0] - 0.5).abs() < 0.05,
+        "{:?}",
+        pair.get(16, 16)
+    );
+    // Scene Convergence 20 px: the left view moves 10 px.
+    let moved = run(vec![(5, Value::Int(6)), (3, Value::Float(20.0))]);
+    assert!(
+        (moved.get(32, 16)[0] - 42.0 / 64.0).abs() < 0.03,
+        "{:?}",
+        moved.get(32, 16)
+    );
 }

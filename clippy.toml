@@ -1,0 +1,7 @@
+# egui counts "click to select, then double-click" as a triple-click: use
+# bae_ui::clicks, which counts clicks as the system does.
+disallowed-methods = [
+    { path = "egui::Response::double_clicked", reason = "use bae_ui::clicks::double_clicked" },
+    { path = "egui::Response::double_clicked_by", reason = "use bae_ui::clicks::double_clicked_by" },
+    { path = "egui::PointerState::button_double_clicked", reason = "use bae_ui::clicks::button_double_clicked" },
+]

@@ -98,13 +98,15 @@ const AE_ITEMS: &[(&str, Option<&str>, &str)] = &[
     ("motion.window.render_queue", Some("Cmd+Alt+0"), "渲染队列"),
 ];
 
-/// BAE-only items (no AE counterpart): the History and Agent panels, the Agent
-/// workspace.
+/// BAE-only items (no AE counterpart): the History and Agent panels and the
+/// Agent workspace.
 const BAE_ONLY: &[&str] = &[
     "shell.window.history",
     "shell.window.agent_activity",
     "shell.window.agent_proposals",
     "shell.window.workspace.agent",
+    // File ▸ Scripts ▸ Open Script Editor... (#763).
+    "motion.file.script_editor",
 ];
 
 /// The rest of AE's menu bar (`menu.*` ids) comes from the AE command catalog,
@@ -331,9 +333,10 @@ fn chinese_menus_use_ae_terms() {
     ] {
         assert!(!bae_ui::tr(en).is_ascii(), "{en:?} not translated");
     }
-    // Panels paint Chinese.
+    // Panels paint Chinese (without a comp the timeline tab shows "（无）",
+    // like AE).
     let texts = painted_texts(&h);
-    for zh in ["项目", "时间轴"] {
+    for zh in ["项目", "效果控件"] {
         assert!(
             texts.iter().any(|t| t.contains(zh)),
             "{zh} not shown: {texts:?}"
@@ -616,12 +619,12 @@ fn undo_redo_and_shell_items_show_their_keymap_chords() {
 }
 
 #[test]
-fn welcome_dialog_blocks_panel_keys_and_reports_modal() {
+fn home_blocks_panel_keys_and_reports_modal() {
     let mut g = Gui::new();
-    g.workspace.show_role_picker();
+    g.workspace.start_without_project();
     let mut h = gui_with(g);
     settle(&mut h);
-    // The first-run role picker is modal for native menu commands and keyboard events.
+    // Home is modal for keyboard events (native menu commands close it).
     assert!(h.state().workspace.modal_open(h.state().app.resources()));
     for (m, k) in [
         (Modifiers::COMMAND, Key::N),
@@ -925,9 +928,9 @@ fn walk_screens(h: &mut Ui, mut each: impl FnMut(&str, &Ui)) {
         settle(h);
         each(ws, h);
     }
-    h.state_mut().workspace.show_role_picker();
+    h.state_mut().workspace.start_without_project();
     settle(h);
-    each("welcome dialog", h);
+    each("home screen", h);
 }
 
 fn glyph_problems() -> Vec<String> {

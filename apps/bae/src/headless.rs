@@ -26,6 +26,11 @@ const SCREENSHOT_ENV: &str = "BAE_SMOKE_SCREENSHOT";
 
 /// Runs headless mode.
 pub fn run(app: &mut App, global: &GlobalOptions) -> ExitCode {
+    // A deliberate crash with an emergency save, before any GPU work (CI).
+    if std::env::var_os(crate::emergency::DEBUG_PANIC).is_some() {
+        let untitled = recovery_dir(app);
+        return crate::emergency::debug_crash(global.open.first().map(|p| p.as_path()), untitled);
+    }
     if global.smoke_test.is_some() {
         // The smoke test draws the UI: load its system fonts during GPU setup.
         bae_ui::theme::prefetch_system_ui_fonts();
@@ -154,7 +159,6 @@ fn render_offscreen(
         bae_ui_motion::demo::open(app.resources(), document.stage());
     }
     let mut status = StatusInfo {
-        gpu: ui::gpu_summary(gpu),
         size_px: SMOKE_SIZE,
         pixels_per_point: 1.0,
         ..StatusInfo::default()
@@ -177,13 +181,22 @@ fn render_offscreen(
         let output = egui_ctx.run_ui(input, |ui| {
             invocations = workspace.ui(ui, &status, &document, resources);
         });
-        // `BAE_SMOKE_INVOKE=<action>[,<action>…]`: run actions after the first
-        // frame (screenshots of dialogs, e.g. `motion.comp.composition_settings`).
-        if frame == 1
-            && let Some(ids) = std::env::var_os("BAE_SMOKE_INVOKE")
+        // `BAE_SMOKE_INVOKE=<action>[,<action>…][|<action>…]`: run actions after
+        // the first frame (screenshots of dialogs, e.g.
+        // `motion.comp.composition_settings`); each `|` group a frame later
+        // (select a layer, then open its dialog).
+        let group = (frame as usize).checked_sub(1);
+        if let (Some(group), Some(ids)) = (group, std::env::var_os("BAE_SMOKE_INVOKE"))
+            && let Some(ids) = ids.to_string_lossy().split('|').nth(group)
         {
-            for id in ids.to_string_lossy().split(',').filter(|s| !s.is_empty()) {
-                invocations.push(bae_ui::Invocation::new(id.trim()));
+            // `<action>{json params}` passes parameters, e.g.
+            // `app.settings{"page":"appearance"}`.
+            for id in split_actions(ids).into_iter().filter(|s| !s.is_empty()) {
+                let (id, params) = id.split_at(id.find('{').unwrap_or(id.len()));
+                invocations.push(match serde_json::from_str(params) {
+                    Ok(params) => bae_ui::Invocation::with_params(id.trim(), params),
+                    Err(_) => bae_ui::Invocation::new(id.trim()),
+                });
             }
         }
         // Cycle through every workspace so each preset's panels get drawn.
@@ -196,7 +209,61 @@ fn render_offscreen(
             ));
         }
         for inv in invocations {
-            if let Some(rest) = workspace.handle(inv, &document, resources) {
+            // Preferences is opened by the shell; show it here too (screenshots
+            // of its pages).
+            if inv.id == bae_ui::settings::ACTION {
+                workspace.show_settings(inv.params.get("page").and_then(|p| p.as_str()));
+                continue;
+            }
+            // `smoke.select{"layers":[...],"items":[...]}`: the selection a
+            // dialog works on (screenshots of Layer Settings and the like).
+            if inv.id == "smoke.select" {
+                if let Some(session) = resources.get::<bae_ui_motion::SharedSession>() {
+                    let paths = |key: &str| -> Vec<bae_model::PrimPath> {
+                        inv.params[key]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|p| p.as_str())
+                            .filter_map(|p| bae_model::PrimPath::new(p).ok())
+                            .collect()
+                    };
+                    let mut layers = paths("layers");
+                    // Or by name, in the active comp ("names": ["Light 1"]).
+                    let comp = session.lock().active_comp.clone();
+                    if let (Some(names), Some(comp)) = (inv.params["names"].as_array(), comp) {
+                        let stage = document.stage();
+                        for layer in bae_motion::query::comp_layers(stage, &comp) {
+                            let name = bae_motion::query::display_name_of(stage, &layer);
+                            if names.iter().any(|n| n.as_str() == Some(name.as_str())) {
+                                layers.push(layer);
+                            }
+                        }
+                    }
+                    let mut s = session.lock();
+                    s.selected_layers = layers;
+                    s.selected_items = paths("items");
+                }
+                continue;
+            }
+            let Some(rest) = workspace.handle(inv, &document, resources) else {
+                continue;
+            };
+            // File commands as in the shell, without file dialogs: their
+            // questions and errors are alerts (screenshots of them).
+            if crate::files::is_file_command(&rest.id) {
+                let mut none = crate::files::NoDialogs;
+                let mut asking = crate::files::Asking::new(&mut none, &rest);
+                crate::files::run(&mut document, &mut asking, &rest, None);
+                for alert in asking.alerts(&rest) {
+                    workspace.alert(alert);
+                }
+                continue;
+            }
+            // What no panel takes is a model command, as in the shell.
+            if let crate::document::Outcome::Unknown | crate::document::Outcome::Failed(_) =
+                document.run(&rest)
+            {
                 tracing::debug!("headless: unhandled `{}`", rest.id);
             }
         }
@@ -276,4 +343,31 @@ fn write_bmp(path: &std::path::Path, image: &transfer::ImageData) -> anyhow::Res
     }
     std::fs::write(path, out)?;
     Ok(())
+}
+
+/// Where an untitled project's recovery copy goes after a crash.
+pub fn recovery_dir(app: &App) -> std::path::PathBuf {
+    app.resource::<bae_platform::AppDirs>()
+        .map(|d| d.data.join("Crash Recovery"))
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+/// `a,b{"x":1,"y":2},c` → `a`, `b{"x":1,"y":2}`, `c`: commas inside JSON
+/// parameters do not split.
+fn split_actions(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut depth, mut start) = (0i32, 0);
+    for (i, c) in text.char_indices() {
+        match c {
+            '{' | '[' => depth += 1,
+            '}' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(&text[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&text[start..]);
+    out
 }

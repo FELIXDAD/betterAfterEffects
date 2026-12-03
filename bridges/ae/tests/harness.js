@@ -64,7 +64,8 @@ function lintJsx(file) {
     }
 }
 
-var JSX_FILES = ["../bae-export.jsx", "../bae-anim-samples.jsx", "ae/run-in-ae.jsx"];
+var JSX_FILES = ["../bae-export.jsx", "../bae-import.jsx", "../bae-anim-samples.jsx", "ae/run-in-ae.jsx",
+    "ae/roundtrip-import.jsx"];
 for (var jf = 0; jf < JSX_FILES.length; jf++) {
     lintJsx(JSX_FILES[jf]);
 }
@@ -215,7 +216,7 @@ eq(attr("/project", "expression_engine").value, {type: "enum", value: "javascrip
 eq(attr(MAIN, "frame_rate").value, {type: "frame_rate", value: {num: 2997, den: 100}},
     "AE's 29.97 is the decimal rate (AE 26 counts frames at n / 29.97)");
 eq(attr(MAIN, "duration").value, {type: "time", value: 7063056000}, "comp duration in flicks");
-eq(attr(MAIN, "renderer").value, {type: "enum", value: "advanced_3d"}, "renderer token");
+eq(attr(MAIN, "renderer").value, {type: "enum", value: "classic_3d"}, "renderer token (\"ADBE Advanced 3d\" is Classic 3D)");
 eq(attr(MAIN, "bg_color").value, {type: "color", value: [0.1, 0.2, 0.3, 1]}, "comp bg color gets alpha");
 check(prims[MAIN].attrs["ae:parentFolder"] === undefined, "root-level comp has no folder attr");
 eq(attr("/assets/clip_mov", "ae:parentFolder").value, {type: "prim_ref", value: "/folders/Footage"}, "asset folder");
@@ -257,6 +258,8 @@ eq(st["0"].value.value.font, "SourceHanSansSC-Bold", "text font");
 eq(st["706305600"].value.value.font, "", "required font field present even when AE gives none");
 check(st["0"].value.value.stroke_color === undefined, "no stroke_color when applyStroke is off");
 eq(st["0"].value.value.fill_color, [1, 1, 1, 1], "text fill color padded");
+eq([st["0"].value.value.horizontal_scale, st["0"].value.value.vertical_scale], [150, 75],
+    "text scales in bae-model's percent (AE gives fractions)");
 check(st["0"].ease_in === undefined, "text keyframes have no eases");
 eq(attr(TITLE, "ae:ADBE_Text_Properties:ADBE_Text_Path_Options:ADBE_Text_Path").value,
     {type: "prim_ref", value: TITLE + "/masks/Path_Mask"}, "text path mask ref");

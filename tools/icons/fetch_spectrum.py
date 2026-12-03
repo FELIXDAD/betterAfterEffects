@@ -59,9 +59,18 @@ WORKFLOW = [
     "TextSuperscript", "TextSubscript", "TextSize", "TextKerning", "TextTracking",
     "TextBaselineShift", "TextStroke", "TextAlignLeft", "TextAlignCenter", "TextAlignRight",
     "TextAlignJustify", "TextSpaceBefore", "TextSpaceAfter", "TextIndentIncrease",
+    # The empty Composition panel's Tip of the Day.
+    "Tips",
+    # The Project panel's project render settings button (AE: a rocket).
+    "Launch",
+    # The Properties panel.
+    "InfoOutline", "Settings", "Add",
 ]
+# Large art (the empty Composition panel's buttons, the Home screen's line art): the 24 px set (dist/24), whose
+# strokes are thinner for their size.
+WORKFLOW_24 = ["Graphic", "VideoOutline", "VectorDraw", "Box", "MovieCamera", "DeviceDesktop", "Play"]
 # Spectrum 1 UI icons (React components in src/), medium scale.
-UI = ["ChevronDownMedium", "ChevronLeftMedium", "ChevronRightMedium", "CrossMedium"]
+UI = ["CheckmarkMedium", "ChevronDownMedium", "ChevronLeftMedium", "ChevronRightMedium", "CrossMedium"]
 UI_BOX = 18
 
 
@@ -145,6 +154,9 @@ def main():
     wf = fetch(WORKFLOW_PKG)
     for name in WORKFLOW:
         (OUT / "workflow" / f"{name}.svg").write_bytes(member(wf, f"dist/18/{name}.svg"))
+    (OUT / "workflow24").mkdir(exist_ok=True)
+    for name in WORKFLOW_24:
+        (OUT / "workflow24" / f"{name}.svg").write_bytes(member(wf, f"dist/24/{name}.svg"))
     (OUT / "LICENSE").write_bytes(member(wf, "LICENSE"))
     (OUT / "COPYRIGHT").write_bytes(member(wf, "COPYRIGHT"))
     ui = fetch(UI_PKG)
@@ -155,7 +167,7 @@ def main():
     (OUT / "modified").mkdir(exist_ok=True)
     for name, (base, badge) in COMPOSED.items():
         (OUT / "modified" / f"{name}.svg").write_text(composed_svg(name, base, badge))
-    print(f"{len(WORKFLOW)} workflow + {len(UI)} UI icons -> {OUT.relative_to(ROOT)}")
+    print(f"{len(WORKFLOW) + len(WORKFLOW_24)} workflow + {len(UI)} UI icons -> {OUT.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

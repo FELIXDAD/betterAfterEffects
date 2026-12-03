@@ -36,6 +36,8 @@ fn path(v: &serde_json::Value) -> PrimPath {
 impl H {
     /// A 640×360 comp, open in the viewer; nothing selected.
     fn new() -> Self {
+        // No test opens the browser, Finder or Explorer.
+        bae_platform::record_launches();
         let mut reg = CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut reg);
         let mut resources = Resources::new();
@@ -453,6 +455,21 @@ impl H {
     }
 }
 
+/// The corners of each layer outlined AE's way in the last frame (four
+/// open three-point lines per layer, [`super::outlines`]): how many layers.
+fn corner_marks(h: &H) -> usize {
+    fn count(shape: &egui::Shape) -> usize {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().map(count).sum(),
+            egui::Shape::Path(p) if !p.closed && p.points.len() == 3 => 1,
+            _ => 0,
+        }
+    }
+    let lines: usize = h.shapes.iter().map(|s| count(&s.shape)).sum();
+    assert_eq!(lines % 4, 0, "{lines} corner lines");
+    lines / 4
+}
+
 fn tool_action(h: &H, id: &str, params: serde_json::Value) -> PanelRequests {
     use bae_ui::ActionHandler as _;
     let mut requests = PanelRequests::default();
@@ -472,16 +489,21 @@ fn tool_action(h: &H, id: &str, params: serde_json::Value) -> PanelRequests {
 }
 
 mod context_menu;
+mod continuity;
 mod display;
+mod drag;
 mod effect_points;
+mod first_drag;
 mod free_transform;
 mod guides;
 mod masks;
 mod motion_sketch;
 mod navigation;
 mod navigator;
+mod outlines;
 mod parity;
 mod pen;
+mod puppet;
 mod resolution;
 mod selection;
 mod shape_tools;

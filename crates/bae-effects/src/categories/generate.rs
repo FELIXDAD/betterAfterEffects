@@ -7,25 +7,32 @@ use super::packages;
 
 pub(crate) fn register(registry: &mut Registry) {
     use self::native::*;
-    registry.effects.extend([
-        radio_waves(),
-        paint_bucket(),
-        eyedropper_fill(),
-        cc_light_rays(),
-        cc_light_burst_2_5(),
-    ]);
-    registry.prewarm.push(prewarm);
+    registry.native(
+        prewarm,
+        [
+            radio_waves(),
+            paint_bucket(),
+            eyedropper_fill(),
+            cc_light_rays(),
+            cc_light_burst_2_5(),
+        ],
+    );
     cc::register(registry);
     crate::effects::audio_visual::register(registry);
-    registry.effects.push(crate::effects::compound::fill());
-    registry.effects.extend([
-        strokes::stroke(),
-        strokes::write_on(),
-        strokes::paint_effect(),
-        strokes::scribble(),
-        strokes::vegas(),
-    ]);
-    registry.prewarm.push(strokes::prewarm);
+    registry.native(
+        crate::effects::compound::prewarm,
+        [crate::effects::compound::fill()],
+    );
+    registry.native(
+        strokes::prewarm,
+        [
+            strokes::stroke(),
+            strokes::write_on(),
+            strokes::paint_effect(),
+            strokes::scribble(),
+            strokes::vegas(),
+        ],
+    );
     packages(
         registry,
         &[

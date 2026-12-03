@@ -313,6 +313,44 @@ fn offset_attr(
     write_attr(tx, path, attr, spec)
 }
 
+/// Move every top-level (unparented) layer of `comp` by `d` pixels, keyframes
+/// included. AE moves locked ones too: the frame changes, not the layers'
+/// place in it.
+fn move_top_layers(
+    tx: &mut Transaction<'_>,
+    comp: &PrimPath,
+    d: [f64; 2],
+) -> Result<(), CommandError> {
+    if d == [0.0, 0.0] {
+        return Ok(());
+    }
+    tx.allow_locked(|tx| -> Result<(), CommandError> {
+        for layer in query::comp_layers(tx.stage(), comp) {
+            let view = tx.stage().prim(&layer);
+            let parented = view
+                .as_ref()
+                .and_then(|v| query::static_value(v, "parent"))
+                .is_some_and(|v| matches!(v, Value::PrimRef(_)));
+            if parented {
+                continue;
+            }
+            let separate = view
+                .as_ref()
+                .and_then(|v| query::static_value(v, "transform:separate_dimensions"))
+                .and_then(|v| v.as_bool())
+                == Some(true);
+            if separate {
+                offset_attr(tx, &layer, "transform:position_x", [d[0], 0.0])?;
+                offset_attr(tx, &layer, "transform:position_y", [d[1], 0.0])?;
+            } else {
+                offset_attr(tx, &layer, "transform:position", d)?;
+            }
+            offset_attr(tx, &layer, "transform:point_of_interest", d)?;
+        }
+        Ok(())
+    })
+}
+
 impl Command for SetCompSettings {
     type Params = CompSettingsParams;
     type Output = ();
@@ -342,35 +380,7 @@ impl Command for SetCompSettings {
                 (f64::from(width) - f64::from(info.width)) * f[0],
                 (f64::from(height) - f64::from(info.height)) * f[1],
             ];
-            if d != [0.0, 0.0] {
-                // AE moves every top-level layer, locked ones too: the frame
-                // changes, not the layers' place in it.
-                tx.allow_locked(|tx| -> Result<(), CommandError> {
-                    for layer in query::comp_layers(tx.stage(), &p.comp) {
-                        let view = tx.stage().prim(&layer);
-                        let parented = view
-                            .as_ref()
-                            .and_then(|v| query::static_value(v, "parent"))
-                            .is_some_and(|v| matches!(v, Value::PrimRef(_)));
-                        if parented {
-                            continue;
-                        }
-                        let separate = view
-                            .as_ref()
-                            .and_then(|v| query::static_value(v, "transform:separate_dimensions"))
-                            .and_then(|v| v.as_bool())
-                            == Some(true);
-                        if separate {
-                            offset_attr(tx, &layer, "transform:position_x", [d[0], 0.0])?;
-                            offset_attr(tx, &layer, "transform:position_y", [d[1], 0.0])?;
-                        } else {
-                            offset_attr(tx, &layer, "transform:position", d)?;
-                        }
-                        offset_attr(tx, &layer, "transform:point_of_interest", d)?;
-                    }
-                    Ok(())
-                })?;
-            }
+            move_top_layers(tx, &p.comp, d)?;
         }
         if let Some(a) = p.pixel_aspect {
             if !(a.is_finite() && (0.01..=100.0).contains(&a)) {
@@ -529,6 +539,70 @@ impl Command for SetWorkArea {
 
 // ---------------------------------------------------------------------------
 
+pub struct SetPosterTime;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SetPosterTimeParams {
+    pub comp: PrimPath,
+    /// Comp time (flicks); snapped to a frame inside the comp.
+    pub time: Time,
+}
+
+impl Command for SetPosterTime {
+    type Params = SetPosterTimeParams;
+    type Output = ();
+    const ID: &'static str = "comp.set_poster_time";
+    const TITLE: &'static str = "Set Poster Time";
+    const DESCRIPTION: &'static str = "AE Composition > Set Poster Time: the frame at `time` becomes the comp's poster frame, the one its thumbnail shows.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        let info = query::comp_info(tx.stage(), &p.comp)
+            .ok_or_else(|| fail(format!("{} is not a comp", p.comp)))?;
+        set(
+            tx,
+            &p.comp,
+            "poster_time",
+            Value::Time(info.playhead_time(p.time)),
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+pub struct CropComp;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct CropCompParams {
+    pub comp: PrimPath,
+    /// The part of the frame to keep, comp pixels: [left, top, right, bottom].
+    /// Rounded outward to whole pixels.
+    pub rect: [f64; 4],
+}
+
+impl Command for CropComp {
+    type Params = CropCompParams;
+    type Output = ();
+    const ID: &'static str = "comp.crop";
+    const TITLE: &'static str = "Crop Comp";
+    const DESCRIPTION: &'static str = "Composition > Crop Comp to Region of Interest / to Selected Layer(s) Bounds: the comp becomes the size of `rect` and the top-level layers move so that what was inside it stays in place on screen.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        query::comp_info(tx.stage(), &p.comp)
+            .ok_or_else(|| fail(format!("{} is not a comp", p.comp)))?;
+        let [l, t, r, b] = p.rect;
+        let (l, t, r, b) = (l.floor(), t.floor(), r.ceil(), b.ceil());
+        let (w, h) = (r - l, b - t);
+        if !(1.0..=30_000.0).contains(&w) || !(1.0..=30_000.0).contains(&h) {
+            return Err(fail("comp size must be between 1 and 30000 pixels"));
+        }
+        set(tx, &p.comp, "width", Value::Int(w as i64))?;
+        set(tx, &p.comp, "height", Value::Int(h as i64))?;
+        move_top_layers(tx, &p.comp, [-l, -t])
+    }
+}
+
+// ---------------------------------------------------------------------------
+
 pub struct TrimCompToWorkArea;
 
 #[derive(Deserialize, JsonSchema)]
@@ -638,4 +712,124 @@ pub(crate) fn create_project_folder(
         set(tx, &path, "label", Value::Int(label))?;
     }
     Ok(path)
+}
+
+// ---------------------------------------------------------------------------
+
+pub struct MoveItems;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct MoveItemsParams {
+    /// Project items: comps, footage, solids, folders.
+    pub items: Vec<PrimPath>,
+    /// The folder they go into; omitted: the top of the project.
+    #[serde(default)]
+    pub folder: Option<PrimPath>,
+}
+
+/// Output of `item.move`.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct MoveItemsOutput {
+    /// Where each item is now, in order.
+    pub paths: Vec<PrimPath>,
+}
+
+fn is_item(stage: &bae_model::Stage, p: &PrimPath) -> bool {
+    stage.prim(p).is_some_and(|v| {
+        v.is_a(&PrimType::FOLDER) || v.is_a(&PrimType::COMP) || v.is_a(&PrimType::ASSET)
+    })
+}
+
+/// Points every reference to `from` (or inside it) at `to` instead: layer
+/// sources, expressions' and effects' layer and comp links, keyframed too.
+fn retarget_everywhere(
+    tx: &mut Transaction<'_>,
+    from: &PrimPath,
+    to: &PrimPath,
+) -> Result<(), CommandError> {
+    let fix = |v: &mut Value| {
+        if let Value::PrimRef(p) | Value::AssetRef(p) = v
+            && let Some(n) = p.reparent(from, to)
+        {
+            *p = n;
+            return true;
+        }
+        false
+    };
+    let mut edits = Vec::new();
+    let stage = tx.stage();
+    for path in stage.traverse() {
+        let Some(view) = stage.prim(&path) else {
+            continue;
+        };
+        for attr in view.attr_names() {
+            let Some(spec) = view.attr(attr) else {
+                continue;
+            };
+            let mut spec = spec.clone();
+            let mut changed = spec.value.as_mut().is_some_and(fix);
+            for k in spec.keyframes.values_mut() {
+                changed |= fix(&mut k.value);
+            }
+            if changed {
+                edits.push((path.clone(), attr.to_owned(), spec));
+            }
+        }
+    }
+    for (path, attr, spec) in edits {
+        write_attr(tx, &path, &attr, spec)?;
+    }
+    Ok(())
+}
+
+impl Command for MoveItems {
+    type Params = MoveItemsParams;
+    type Output = MoveItemsOutput;
+    const ID: &'static str = "item.move";
+    const TITLE: &'static str = "Move Items";
+    const DESCRIPTION: &'static str = "Project panel: move items into a folder (or to the top of the project), in order; every layer, expression and effect that points at them keeps pointing at them.";
+
+    fn run(
+        &self,
+        tx: &mut Transaction<'_>,
+        p: Self::Params,
+    ) -> Result<MoveItemsOutput, CommandError> {
+        let folder = p.folder.unwrap_or_else(PrimPath::root);
+        let stage = tx.stage();
+        if !folder.is_root()
+            && !stage
+                .prim(&folder)
+                .is_some_and(|v| v.is_a(&PrimType::FOLDER))
+        {
+            return Err(fail(format!("{folder} is not a folder")));
+        }
+        let mut paths = Vec::new();
+        for item in &p.items {
+            if !is_item(tx.stage(), item) {
+                return Err(fail(format!("{item} is not a project item")));
+            }
+            if folder == *item || folder.ancestors().any(|a| a == *item) {
+                return Err(fail("a folder cannot go into itself"));
+            }
+            if item.parent().as_ref() == Some(&folder) {
+                paths.push(item.clone());
+                continue;
+            }
+            let to = child(
+                &folder,
+                &query::unique_child_name(tx.stage(), &folder, item.name()),
+            )?;
+            bae_model::commands::MovePrim.run(
+                tx,
+                bae_model::commands::MovePrimParams {
+                    from: item.clone(),
+                    to: to.clone(),
+                    index: None,
+                },
+            )?;
+            retarget_everywhere(tx, item, &to)?;
+            paths.push(to);
+        }
+        Ok(MoveItemsOutput { paths })
+    }
 }

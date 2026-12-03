@@ -207,6 +207,16 @@ Stage ──► bae-anim 在时间 t 求值 ──► EvaluatedComp（这一帧�
 - 中英文界面。中文术语按 Adobe 官方中文版译名。
 - 不内置中文字体（体积太大），界面使用系统字体（苹方、微软雅黑）。
 
+### 界面流畅优先
+
+界面线程只做输入和绘制，不等渲染、解码、表达式求值、缓存、磁盘或网络。每一帧都要在一次刷新（60 Hz 下约 16 毫秒）内画完，工程再大也一样：
+
+- 渲染、解码、预读和缓存放在后台线程，界面只取已经做好的结果。预览跟不上时降分辨率或跳帧，不让界面等。
+- 面板里由工程算出来的东西（时间轴的行、属性树、菜单状态、快捷键文字）按依赖缓存，只在工程版本或相关界面状态变化时重算，不要每帧从头遍历全部图层。
+- 后台线程读工程时不要长时间占着工程的锁。需要整份工程时，从后台自己的副本里取，界面线程只交出文档句柄和版本号。
+- 首次使用才编译或加载的东西（着色器、字体、解码器）放到后台预热，第一次用到时界面不等。
+- 新面板、新功能都要在重工程上量过界面帧时间：`apps/bae` 验收里的 `ui_frame_times_on_a_heavy_project`（200 个图层，含视频、文字、形状、效果和表达式），量拖时间指针、滚动、点选、菜单、拖动图层、方向键微移、撤销和展开属性的 p50/p99。
+
 ## 9. AE / Ai 互转
 
 ### After Effects
@@ -255,11 +265,16 @@ Stage ──► bae-anim 在时间 t 求值 ──► EvaluatedComp（这一帧�
 | 0.0.1 之后应用本体（可执行文件） | Windows 50 MB，macOS 38 MB（2026-11-23 用户放宽，见下面的说明） |
 
 - release 配置：`lto = "fat"`、`codegen-units = 1`、`strip = true`；性能热点 crate 用 `opt-level = 3`，界面等冷 crate 可以单独设成 `opt-level = "s"`。
-- 不打包：Chromium/WebView、Qt、FFmpeg、OpenColorIO、OpenUSD、中文字体。
+- 不打包：Chromium/CEF、Node.js、Qt、FFmpeg、OpenColorIO、OpenUSD、中文字体。
+- **2026-12-02 用户决定支持 AE 的 CEP 扩展面板**（“CEP 也要支持吧……让 bae 能用上很多 ae 用户常用的 ae 插件和脚本”）。CEP 面板用操作系统自带的 WebView：macOS 用 WKWebView，Windows 用 WebView2（Win10/11 自带的 Evergreen 运行时）。可以用 `wry` 这一层封装，但不打包任何浏览器内核。WebView 只在用户打开 CEP 面板时创建，启动和不用 CEP 的用户不受影响。视口、时间轴等主体界面仍然是 egui。
+  - `evalScript` 走 `bae-script` 的 ExtendScript 引擎。
+  - 面板常用的 Node 内置模块（fs、path、os、child_process、events、buffer、stream、zlib 等）由一层小的兼容脚本提供，文件和进程操作经 IPC 交给 Rust，不带 Node.js 运行时。
+  - 体积增量照上面 0.3 MiB 的规矩写明。
 - CI 在每个 PR 上输出体积报告，超出预算直接失败。提高预算需要单独的 PR 并说明理由。
 - **单个 PR 让可执行文件增加超过 0.3 MiB 时**（任一平台，以 CI 的体积报告为准，和目标分支比），PR 描述里要写明为什么需要这么多，以及已经做过哪些去浪费的措施（去掉重复依赖和没用到的 feature、冷路径 crate 用 `opt-level = "s"`、数据压缩后嵌入、用系统已有的库代替新依赖等）。
 - **2026-11-21 的临时放宽（30 → 32 MB）**：体积清理（#89）、改用系统字体（#149）都已做完，这一轮的 PR 也都用了冷路径 `opt-level = "s"`、压缩嵌入数据、不加依赖。剩下的增长来自真实的新功能：AE 一致性 P0（首选项、工具、图表编辑器、菜单、对话框、蒙版）和效果库接入，预计合完约 30.3–31 MB。当时计划只在 M1 和 0.0.1 期间有效，0.0.1 之后做 `panic = "abort"` 回到 30 MB 以下；这个计划已被下面 2026-11-23 的决定取代。
 - **2026-11-23 的放宽（Windows 32 → 50 MB，macOS 32 → 38 MB）**：用户原话：“可以进一步放宽，放进 50M 先，但是也不代表你们可以浪费体积”。macOS 的可执行文件一直约是 Windows 的 0.75 倍（MSVC 的 unwind 表更大；0.0.1：macOS 23.31 MB，Windows 31.07 MB），按这个比例给 38 MB，免得 macOS 先于 Windows 卡住，同时仍在 macOS 应用包 40 MB 以内。这是上限，不是目标，不浪费的规矩照旧：单个 PR 增加超过 0.3 MiB 要写明理由和去掉了哪些浪费（上一条）；PR 照常报 `cargo xtask size` 的结果；`panic = "abort"`（Windows 约 -7.1 MB，macOS 约 -3.2 MB，前提见 `docs/spec/dependencies.md` 第 9 节）和按 `cargo bloat` 清理大块仍在 0.0.1 之后的队列里，做完后按实测重新评估预算。
+- **2026-12-02 做完 `panic = "abort"`**（加上 bae-interop-ae、bae-package、bae-sync 改用 `opt-level = "s"`）：Windows `bae.exe` 约 52.5 → 35.5 MiB（本机 cargo-xwin 前后对比，期间 dev 还合进了新功能；CI 用 MSVC 链接，通常再小约 1.3 MiB），macOS 约 37.1 → 30.4 MiB。panic hook 在进程结束前先写崩溃报告，再把打开的工程另存一份恢复副本（`apps/bae/src/emergency.rs`，放在自动保存文件夹，名为“<工程名> crash recovery.bae”）；处理外部数据的线程启动、网络长度等改成返回错误；原生插件仍是单独的二进制，用自己的 `panic = "unwind"`。CI 用 `BAE_DEBUG_PANIC` 在两个平台的 release 程序上各验证一次。预算上限（Windows 50 MB、macOS 38 MB）不变。
 
 ### 性能基准（由 `render/compositor` 建立，CI 记录趋势）
 

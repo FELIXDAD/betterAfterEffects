@@ -1,0 +1,528 @@
+# AE 26.2.1x2, engine javascript-1.0
+global.time	0.5	
+global.time.late	1.25	
+global.thisComp	<object Main>	
+global.thisLayer	<function>	
+global.thisLayer.index	1	
+global.thisProperty	<function>	
+global.value	"x"	
+global.comp	<object Other>	
+global.comp.width	640	
+global.comp.frameDuration	0.041667	
+global.comp.numLayers	0	
+global.comp.missing	ERR: #SpecialExpressionErrorGroupingTag#comp named ‘Nope’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+global.footage.missing	ERR: couldn’t find footage named ‘Nope.png’	
+global.colorDepth	8	
+global.posterizeTime	0.5	
+global.posterizeTime.zero	0	
+time.timeToFrames	15	
+time.timeToFrames.args	60	
+time.timeToFrames.fraction	15	
+time.timeToFrames.negative	-38	
+time.timeToFrames.duration	-38	
+time.framesToTime	1.5	
+time.framesToTime.fps	1.875	
+time.timeToTimecode	"00:00:00:15"	
+time.timeToTimecode.args	"01:02:05:12"	
+time.timeToTimecode.negative	"-00:00:01:15"	
+time.timeToTimecode.duration	"-00:00:01:15"	
+time.timeToTimecode.base60	"00:01:01:00"	
+time.timeToNTSCTimecode	"00:00:59:28"	
+time.timeToNTSCTimecode.drop	"00;00;59;28"	
+time.timeToNTSCTimecode.drop10	"00;10;00;00"	
+time.timeToFeetAndFrames	"0018+12"	
+time.timeToFeetAndFrames.args	"0015+00"	
+time.timeToFeetAndFrames.negative	"-001+-14"	
+time.timeToCurrentFormat	"00:00:00:15"	
+time.timeToCurrentFormat.args	"00:01:00:00"	
+time.timeToFeetAndFrames.small	"0000+-3"	
+time.timeToFeetAndFrames.duration	"0000+-3"	
+vec.add	[4,6]	
+vec.add.lengths	[2,2,3]	
+vec.add.scalars	3	
+vec.add.mixed	[6,2]	
+vec.sub	[4,3,-3]	
+vec.mul	[3,6]	
+vec.mul.swapped	[3,6]	
+vec.div	[1,2]	
+vec.div.zero	ERR: invalid numeric result (divide by zero?)	
+vec.clamp	3	
+vec.clamp.vector	[1,2]	
+vec.clamp.reversed	3	
+vec.clamp.mixed	[1,0]	
+vec.dot	11	
+vec.dot.3d	32	
+vec.cross	[0,0,1]	
+vec.cross.2d	[0,0,-2]	
+vec.normalize	[0.6,0.8]	
+vec.normalize.zero	[NaN,NaN]	
+vec.length	5	
+vec.length.points	5	
+vec.length.3d	13	
+vec.length.scalar	5	
+vec.lookAt.x	[0,90,0]	
+vec.lookAt.z	[0,0,0]	
+vec.lookAt.y	[-90,0,0]	
+vec.op.add	[4,6]	
+vec.op.sub	[-2,-2]	
+vec.op.mul	[2,4]	
+vec.op.mul.swapped	[2,4]	
+vec.op.div	[2,3]	
+vec.op.scalar	[6,2]	
+vec.op.lengths	[2,3,3]	
+vec.op.neg	[-1,-2]	
+vec.op.eq	false	
+vec.op.string	"a1,2"	
+vec.op.div.zero	ERR: invalid numeric result (divide by zero?)Curate_internal_AE_line_numberError: invalid numeric result (divide by zero?) /     at <anonymous>:149:32 /     at <anonymous>:35:1	
+vec.div.scalarzero	ERR: invalid numeric result (divide by zero?)	
+vec.div.vectorzero	ERR: second argument to div() must be a scalar	
+vec.plain.divzero	Infinity	
+vec.op.mul.vectors	ERR: one argument to mul() must be a scalarCurate_internal_AE_line_numberError: one argument to mul() must be a scalar /     at <anonymous>:136:32 /     at <anonymous>:35:1	
+vec.op.div.vectors	ERR: second argument to div() must be a scalarCurate_internal_AE_line_numberError: second argument to div() must be a scalar /     at <anonymous>:149:32 /     at <anonymous>:35:1	
+vec.op.div.numvec	ERR: second argument to div() must be a scalarCurate_internal_AE_line_numberError: second argument to div() must be a scalar /     at <anonymous>:149:32 /     at <anonymous>:35:1	
+vec.mul.vectors	ERR: one argument to mul() must be a scalar	
+vec.op.mod	NaN	
+vec.op.sub.numvec	[4,-2]	
+vec.op.add.numvec	[6,2]	
+vec.op.div.prop	[100.000777,150.000777]	
+interp.linear	15	
+interp.linear.above	20	
+interp.linear.below	10	
+interp.linear.reversed	12.5	
+interp.linear.short	12.5	
+interp.linear.vector	[5,10]	
+interp.linear.dims	[5,10,15]	
+interp.linear.flat	10	
+interp.linear.time	25	
+interp.ease	15.625	
+interp.ease.short	15.625	
+interp.ease.vector	[5,5]	
+interp.easeIn	10.9375	
+interp.easeIn.short	10.9375	
+interp.easeIn.above	100	
+interp.easeOut	29.6875	
+interp.easeOut.short	29.6875	
+interp.easeOut.reversed	29.6875	
+interp.linear.flat.below	10	
+interp.ease.flat	10	
+color.rgbToHsl.red	[0,1,0.5,1]	
+color.rgbToHsl	[0.583333,0.5,0.399994,1]	
+color.rgbToHsl.gray	[0,0,0.498047,0.5]	
+color.rgbToHsl.three	ERR: argument 1 to rgbToHsl() must be of dimension 4	
+color.hslToRgb	[1,0,0,1]	
+color.hslToRgb.blue	[0.2,0.4,0.6,1]	
+color.hslToRgb.wrap	[1,0,0,1]	
+color.hslToRgb.three	ERR: argument 1 to hslToRgb() must be of dimension 4	
+color.hexToRgb	[1,0.501961,0,1]	
+color.hexToRgb.hash	[1,0.501961,0,1]	
+color.hexToRgb.0x	[1,0.501961,0,1]	
+color.hexToRgb.alpha	[1,0.501961,0,0.501961]	
+color.hexToRgb.short	[0,0.058824,0.501961,1]	
+color.hexToRgb.bad	ERR: Bad argument	
+color.hexToRgb.partial	ERR: Bad argument	
+color.hexToRgb.empty	[0.129412,0.356863,0.031373,1]	
+color.hexToRgb.number	ERR: Bad argument	
+color.hslToRgb.negative	[1,0,0,1]	
+color.hslToRgb.over	[0,1,1,1]	
+color.rgbToHsl.over	[0,1,0.5,1]	
+color.hexToRgb.seven	[0.058824,0.972549,0,0.031373]	
+color.hexToRgb.nine	[0.972549,0,0.031373,0.058824]	
+color.rgbToHsl.negative	[0.333333,1,0.249023,1]	
+math.degreesToRadians	3.141593	
+math.radiansToDegrees	180	
+math.degreesToRadians.string	1.570796	
+math.round.half	0	
+math.atan2	0.785398	
+math.max.empty	-Infinity	
+math.min.array	NaN	
+comp.numLayers	8	
+comp.width	1920	
+comp.height	1080	
+comp.duration	10	
+comp.frameDuration	0.033333	
+comp.ntscDropFrame	false	
+comp.displayStartTime	0	
+comp.shutterAngle	180	
+comp.shutterPhase	0	
+comp.bgColor	[0.101961,0.2,0.301961,1]	
+comp.pixelAspect	1	
+comp.name	"Main"	
+comp.layer.index	"Anim"	
+comp.layer.name	5	
+comp.layer.relative	"Late"	
+comp.layer.relative.up	"Parent"	
+comp.layer.relative.out	ERR: layer index 15 out of range	
+comp.layer.zero	ERR: layer index 0 out of range	
+comp.layer.beyond	ERR: layer index 99 out of range	
+comp.layer.missing	ERR: #SpecialExpressionErrorGroupingTag#layer named ‘Nope’ is missing or does not exist. It may have been renamed, moved, or deleted, or the name may have been mistyped	
+comp.layer.fraction	"Probe"	
+comp.layer.stringIndex	ERR: #SpecialExpressionErrorGroupingTag#layer named ‘2’ is missing or does not exist. It may have been renamed, moved, or deleted, or the name may have been mistyped	
+comp.activeCamera	"Cam"	
+comp.marker.numKeys	1	
+comp.marker.key	"c1"	
+comp.marker.byName	1	
+layer.width	200	
+layer.height	100	
+layer.index	5	
+layer.name	"Anim"	
+layer.hasParent	false	
+layer.parent.none	ERR: layer has no parent, can’t use .parent	
+layer.parent	"Parent"	
+layer.child.hasParent	true	
+layer.inPoint	2	
+layer.outPoint	8	
+layer.startTime	1	
+layer.active.before	false	
+layer.active.inside	true	
+layer.enabled	true	
+layer.hasVideo	true	
+layer.hasAudio	false	
+layer.audioActive	false	
+layer.source	"Anim"	
+layer.source.width	200	
+layer.source.text	ERR: this layer has no source	
+layer.null.width	100	
+layer.text.width	1920	
+layer.camera.width	undefined	
+layer.sampleImage	[0,0,0,0]	
+layer.sampleImage.edge	[0,0,0,0]	
+layer.sampleImage.outside	[0,0,0,0]	
+prop.anchorPoint	<function>	
+prop.position	<function>	
+prop.position.transform	<function>	
+prop.scale	<function>	
+prop.rotation	<function>	
+prop.opacity	<function>	
+prop.timeRemap	ERR: Layer doesn’t have time remapping on; can’t use timeRemap property	
+prop.audioLevels	<function>	
+prop.marker.numKeys	2	
+prop.orientation.2d	ERR: layer property named orientation only exists for 3D layers	
+prop.rotationX.2d	<function>	
+prop.castsShadows	ERR: layer property named castsShadows only exists for 3D layers	
+prop.ambient	ERR: layer property named ambient only exists for 3D layers	
+prop.call.name	<function>	
+prop.call.matchName	<function>	
+prop.call.index	<function>	
+prop.position.length	2	
+prop.audioLevels.value	[0,0]	
+prop.acceptsLights.2d	ERR: layer property named acceptsLights only exists for 3D layers	
+prop.lightTransmission.2d	ERR: layer property named lightTransmission only exists for 3D layers	
+prop.rotationY.2d	<function>	
+prop.call.index.2	"Position"	
+prop.call.index.11	"Opacity"	
+prop.call.effects	42	
+prop.call.effects.index	"Point Control"	
+prop.call.effects.match	"Slider Control"	
+prop.call.masks	"Mask Path"	
+prop.call.transform.missing	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+prop.call.layer.missing	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+prop.call.rotation.name	"Rotation"	
+space.toComp	[994.150635,530.849365]	
+space.toComp.anchor	[1003.30127,565]	
+space.fromComp	[-50,50]	
+space.toWorld	[994.150635,530.849365]	
+space.fromWorld	[-50,50]	
+space.toCompVec	[1.732051,1]	
+space.fromCompVec	[0.433013,-0.25]	
+space.toWorldVec	[1.732051,1]	
+space.fromWorldVec	[0.433013,-0.25]	
+space.toComp.time	[350,300]	
+space.toComp.3	[994.150635,530.849365]	
+space.fromCompToSurface	[-50,50]	
+space.toCompVec.3d	[0.980581,0,196.116135]	
+space.fromCompVec.3d	[1.21592,-0.188713,0.96225]	
+space.toWorldVec.3d	[0.980581,0,0.196116]	
+space.toCompVec.3d.y	[0.037743,0.981307,-188.712839]	
+space.toCompVec.3d.z	[-0.19245,0.19245,442.635206]	
+space.toWorld.3	[994.150635,530.849365]	
+space.toCompVec.3	[1.732051,1]	
+property.value	[200.001555,300.001555]	
+property.valueAtTime	[399.998445,300.001555]	
+property.valueAtTime.before	[100,200]	
+property.valueAtTime.after	[500,200]	
+property.velocity	[200,200]	
+property.velocityAtTime	[200,-200]	
+property.velocity.atKey	-45	
+property.velocity.static	0	
+property.speed	282.842712	
+property.speedAtTime	282.842712	
+property.speed.1d	90	
+property.numKeys	3	
+property.numKeys.none	0	
+property.key.value	[300,400]	
+property.key.time	1	
+property.key.index	3	
+property.key.zero	ERR: This property has no keyframe number 0	
+property.key.beyond	ERR: This property has no keyframe number 4	
+property.key.name	ERR: couldn’t turn result into numeric value	
+property.nearestKey	2	
+property.nearestKey.tie	1	
+property.nearestKey.none	ERR: This property has no keyframes	
+property.name	"Position"	
+property.active	true	
+property.enabled	true	
+property.propertyGroup	"Transform"	
+property.propertyGroup.2	"Anim"	
+property.propertyGroup.default	"Transform"	
+property.propertyIndex	10	
+property.propertyIndex.position	2	
+property.smooth	45	
+property.smooth.corner	85.95	
+property.smooth.samples1	90	
+property.wiggle.zero	45	
+property.wiggle.dims	2	
+property.temporalWiggle.zero	45	
+loop.out.cycle	45	
+loop.out.default	45	
+loop.out.pingpong	67.5	
+loop.out.offset	90	
+loop.out.continue	22.5	
+loop.out.cycle.n1	67.5	
+loop.out.cycle.far	78.75	
+loop.out.pingpong.far	67.5	
+loop.out.inside	45	
+loop.out.vector	[200.001555,300.001555]	
+loop.out.offset.vector	[600.001555,300.001555]	
+loop.out.nokeys	ERR: This property has no keyframes	
+loop.out.bad	ERR: bogus is not a legal value for argument 1 to loopOut	
+loop.out.case	45	
+loop.out.n.big	45	
+loop.in.cycle	67.5	
+loop.in.pingpong	45	
+loop.in.offset	22.5	
+loop.in.continue	-45	
+loop.in.n1	67.5	
+loop.outDuration	67.5	
+loop.outDuration.zero	45	
+loop.outDuration.long	0	
+loop.inDuration	67.5	
+marker.key.duration	0.5	
+marker.key.comment	"m2"	
+marker.key.time	1.5	
+marker.key.chapter	""	
+marker.key.url	""	
+marker.key.frameTarget	""	
+marker.key.eventCuePoint	true	
+marker.key.cuePointName	""	
+marker.key.parameters	<object>	
+marker.key.protectedRegion	false	
+marker.key.byName	0.5	
+marker.key.missing	ERR: No marker named 'nope'	
+marker.nearestKey	"m2"	
+marker.key.index	2	
+marker.key.value	<object>	
+marker.key.keys	["className"]	
+marker.key.value.keys	["className"]	
+marker.key.eventCuePoint.comp	true	
+effect.slider	<function>	
+effect.slider.value	42	
+effect.index	"Slider Control"	
+effect.active	true	
+effect.param.index	<function>	
+effect.param.name	<function>	
+effect.name	"Point Control"	
+effect.point	<function>	
+effect.color	<function>	
+effect.checkbox	<function>	
+effect.angle	<function>	
+effect.missing	ERR: #SpecialExpressionErrorGroupingTag#effect named ‘Nope’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+effect.beyond	ERR: effect() index out of range	
+effect.param.missing	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+effect.blur.param	<function>	
+effect.blur.value	5	
+effect.blur.index	"Blurriness"	
+effect.blur.second	"Blur Dimensions"	
+effect.blur.matchName	5	
+effect.blur.numProperties	5	
+effect.blur.dimensions	1	
+effect.matchName	<function>	
+effect.slider.name	"Slider"	
+effect.point.name	"Point"	
+effect.param.propertyIndex	1	
+effect.param.propertyGroup	"Slider Control"	
+effect.numProperties	3	
+effect.propertyIndex	2	
+effect.toString.param	"42"	
+mask.name	"Mask 1"	
+mask.index	"Mask 1"	
+mask.opacity	<function>	
+mask.feather	<function>	
+mask.expansion	<function>	
+mask.invert	false	
+mask.missing	ERR: #SpecialExpressionErrorGroupingTag#mask named ‘Nope’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+mask.propertyIndex	1	
+mask.maskPath.name	"Mask Path"	
+mask.call.missing	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+path.points	[[0,0],[100,0],[100,50],[0,50]]	
+path.inTangents	[[0,0],[0,0],[0,0],[0,0]]	
+path.outTangents	[[0,0],[0,0],[0,0],[0,0]]	
+path.isClosed	true	
+path.pointOnPath	[100,50]	
+path.pointOnPath.quarter	[75.002246,0]	
+path.pointOnPath.default	[100,50]	
+path.pointOnPath.over	[0,0]	
+path.tangentOnPath	[1,0]	
+path.normalOnPath	[0,1]	
+path.createPath	<object>	
+path.value	<object>	
+camera.pointOfInterest	<function>	
+camera.position	<function>	
+camera.orientation	<function>	
+camera.zoom	<function>	
+camera.depthOfField	<function>	
+camera.focusDistance	<function>	
+camera.aperture	<function>	
+camera.blurLevel	<function>	
+camera.irisShape	<function>	
+camera.irisRotation	<function>	
+camera.irisRoundness	<function>	
+camera.irisAspectRatio	<function>	
+camera.irisDiffractionFringe	<function>	
+camera.highlightGain	<function>	
+camera.highlightThreshold	<function>	
+camera.highlightSaturation	<function>	
+camera.active	true	
+camera.toComp	[0,0,-1]	
+camera.toComp.front	[960,540,792]	
+camera.toWorld	[960,540,-900]	
+light.pointOfInterest	<function>	
+light.intensity	<function>	
+light.color	<function>	
+light.coneAngle	<function>	
+light.coneFeather	<function>	
+light.shadowDarkness	<function>	
+light.shadowDiffusion	<function>	
+light.toComp	[1120,380,798.4]	
+light.toComp.behind	[-1268.512517,2768.512517,810.342563]	
+light.fromComp.roundtrip	[10,20,30]	
+light.fromComp.2	[-195.920019,188.524126,-441.672956]	
+light.fromComp.3	[-180.426844,173.615812,-365.65517]	
+light.toWorld	[1040.754991,459.245009,-403.774955]	
+project.fullPath	""	
+project.bitsPerChannel	8	
+project.linearBlending	false	
+text.sourceText	<function>	
+text.sourceText.value	"Hello World"	
+text.sourceText.length	11	
+text.sourceText.string	"Hello World!"	
+text.value	"x!"	
+text.style.font	"ArialMT"	
+text.style.fontSize	50	
+text.style.fillColor	[1,0,0]	
+text.style.applyFill	true	
+text.style.applyStroke	false	
+text.style.strokeWidth	1	
+text.style.isFauxBold	false	
+text.style.isFauxItalic	false	
+text.style.isAllCaps	false	
+text.style.isSmallCaps	false	
+text.style.tracking	0	
+text.style.autoLeading	true	
+text.style.baselineShift	0	
+text.getStyleAt	50	
+text.getStyleAt.beyond	50	
+text.createStyle.fontSize	0	
+text.createStyle.font	""	
+text.setFontSize	50	
+text.setFillColor	[1,0,0]	
+text.setTracking	0	
+text.setFauxBold	false	
+text.setAllCaps	false	
+text.setText	<object>	
+text.chain	0	
+text.setFontSize.range	50	
+text.sourceRectAtTime.keys	["number","number","number","number"]	
+text.createStyle.all	["",0,[],[],0,0,0,false,false,false,false,false,0,"alignLeft"]	
+text.style.all	[[0,0,0],0.01,"alignLeft","default","default",undefined,undefined,undefined]	
+text.setText.text	undefined	
+text.style.leading.self	0.01	
+text.style.autoLeading.self	true	
+text.style.setLeading	0.01	
+js.map	[2,4,6]	
+js.arrow	[3,6]	
+js.let	3	
+js.template	"a2b"	
+js.keys	["a","b"]	
+js.padStart	"007"	
+js.includes	true	
+js.destructure	3	
+js.spread	5	
+js.arrayFrom	["a","b"]	
+js.json	"{"a":[1,2]}"	
+js.isInteger	true	
+js.repeat	"ababab"	
+js.class	4	
+js.optionalChaining	1	
+js.nullish	5	
+js.exponent	1024	
+js.trailing	2	
+js.toFixed	"1.00"	
+js.dateType	"number"	
+js.destructure.object	3	
+js.defaultParam	3	
+js.rest	3	
+js.forOf	6	
+js.mapObject	2	
+js.setObject	2	
+js.symbol	"symbol"	
+js.getter	5	
+js.generator	[1,2]	
+js.regex	"ab"	
+js.bigint	"bigint"	
+js.flat	[1,2]	
+js.entries	[["a",1]]	
+js.numericSeparator	1000	
+js.logicalAssign	3	
+js.arrayAt	3	
+js.replaceAll	"a-b-"	
+js.objectFromEntries	1	
+js.vectorDestructure	500.003109	
+js.vectorSpread	[200.001555,300.001555,0]	
+error.reference	ERR: noSuchName is not defined	
+error.nullRead	ERR: Cannot read properties of null (reading 'x')	
+error.undefinedCall	ERR: o.f is not a function	
+error.throw	ERR: custom	
+error.throwString	ERR: plain	
+error.range	ERR: Invalid array length	
+error.undefinedRead	ERR: Cannot read properties of undefined (reading 'x')	
+error.numberCall	ERR: f is not a function	
+error.constAssign	ERR: Assignment to constant variable.	
+error.notIterable	ERR: 5 is not iterable	
+str.comp	"[object Comp]"	
+str.layer	"Probe"	
+str.property	"200.00155470763087,300.0015547076309"	
+str.effect	"Slider Control"	
+str.mask	"Mask 1"	
+str.key	"100,200"	
+str.markerKey	"[object Object]"	
+str.style	"[object Object]"	
+str.sourceText	"Hello World"	
+typeof.layer	"function"	
+typeof.comp	"object"	
+typeof.key	"object"	
+key.arith	[101,201]	
+!raw.number	5.5	
+!raw.array	1,2.5	
+!raw.bool	true	
+!raw.undefined		
+!raw.object	[object Comp]	
+!raw.statements	6	
+!raw.if	2	
+!raw.function	3	
+!raw.reference	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / ReferenceError: noSuchName is not defined /  /   / ▶ noSuchName /  
+!raw.layer.missing	x	Expression disabled. Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Error: layer named ‘Nope’ is missing or does not exist. It may have been renamed, moved, or deleted, or the name may have been mistyped
+!raw.effect.missing	x	Expression disabled. Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Error: effect named ‘Nope’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped
+!raw.syntax	x	Expression Disabled / Error at line 2 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / SyntaxError: Unexpected token '}' /  /  1 + / ▶  /  
+!raw.throw	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Error: custom /  /   / ▶ throw new Error("custom") /  
+!raw.key.zero	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Error: This property has no keyframe number 0 /  /   / ▶ thisComp.layer("Anim").position.key(0) /  
+!raw.loopOut.bad	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Error: bogus is not a legal value for argument 1 to loopOut /  /   / ▶ thisComp.layer("Anim").rotation.loopOut("bogus") /  
+!raw.divzero	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / invalid numeric result (divide by zero?) /  /   / ▶ [2,4]/0 /  
+!raw.style.other	x	
+!raw.style.setText	abc	
+!raw.style.fontSize	x	
+!raw.null		
+!raw.nan	NaN	
+!raw.string	plain	
+!raw.destructure	3	
+!raw.class	4	
+!raw.letTop	3	

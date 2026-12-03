@@ -136,7 +136,7 @@ pub(crate) fn numbers() -> Builtin {
             "none",
         )
         .int(4, "Decimal Places", "小数位数", 0, [0, 9])
-        .checkbox(5, "Current Time / Date", "当前时间 / 日期", false);
+        .checkbox(5, "Current Time / Date", "当前时间/日期", false);
     b.push(
         6,
         "Position",
@@ -237,7 +237,7 @@ pub(crate) fn numbers() -> Builtin {
         ),
         (
             7,
-            ["仅填充", "仅描边", "填充覆盖描边", "描边覆盖填充"]
+            ["仅填充", "仅描边", "在描边上填充", "在填充上描边"]
                 .map(str::to_owned)
                 .to_vec(),
         ),

@@ -239,6 +239,7 @@ pub(super) fn register(target: &Builtin, out: &mut Vec<Builtin>) {
             .collect(),
     )];
     let mut adapter = target.clone();
+    adapter.prepare = Some(prewarm);
     adapter.implementation = Implementation::Rust(Arc::new(Bolt {
         source: alias.def.clone(),
         shader: shader.clone(),

@@ -187,7 +187,7 @@ fn color_profile_converter() -> Builtin {
     effect
 }
 
-fn grow_bounds() -> Builtin {
+pub(super) fn grow_bounds() -> Builtin {
     let mut b = DefBuilder::new("ADBE GROW BOUNDS", "Grow Bounds", "Utility");
     b = b.slider(
         1,
@@ -203,6 +203,7 @@ fn grow_bounds() -> Builtin {
     rust_builtin(
         (
             Arc::new(Sampled {
+                lights: None,
                 def,
                 shader: &GROW_BOUNDS,
                 mode: 0,
@@ -219,7 +220,7 @@ fn grow_bounds() -> Builtin {
 }
 
 pub(crate) fn entries() -> Vec<Builtin> {
-    vec![cineon_converter(), color_profile_converter(), grow_bounds()]
+    vec![cineon_converter(), color_profile_converter()]
 }
 
 const INPUT_PROFILES: &[&str] = &[

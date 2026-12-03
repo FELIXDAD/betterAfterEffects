@@ -29,7 +29,7 @@ fn the_viewer_renders_at_the_comps_resolution_or_auto() {
     h.frame(Vec::new(), Modifiers::NONE);
     assert_eq!(h.viewer.render_factor, 2);
     // Auto: the step the magnification hides.
-    h.session().lock().auto_resolution = true;
+    h.session().lock().fixed_resolution = false;
     for (zoom, factor) in [(1.0, 1), (0.5, 2), (0.333, 3), (0.25, 4), (2.0, 1)] {
         h.viewer.zoom = Some(zoom);
         h.frame(Vec::new(), Modifiers::NONE);
@@ -38,7 +38,7 @@ fn the_viewer_renders_at_the_comps_resolution_or_auto() {
     // Choosing a resolution turns Auto off.
     let r = tool_action(&h, crate::tools::ids::RESOLUTION, json!({"factor": 1}));
     h.apply(&r);
-    assert!(!h.session().lock().auto_resolution);
+    assert!(h.session().lock().fixed_resolution);
     assert_eq!(h.viewer.render_factor, 1);
 }
 
@@ -58,12 +58,9 @@ fn resolution_recurse_sets_nested_comps_and_ae_shortcuts_are_bound() {
     assert_eq!(r.invocations.len(), 2, "{:?}", r.invocations);
     h.apply(&r);
     assert_eq!(h.value(&inner, "resolution"), Some(Value::Vec2([4.0, 4.0])));
-    // AE's shortcuts bind once the action has a handler (Cmd/Ctrl+J, +Shift, …).
-    use bae_ui::ActionHandler as _;
-    let handled: std::collections::HashSet<String> =
-        crate::tools::ToolActions.actions().into_iter().collect();
-    let late = crate::actions::late_bindings(&handled, &[]);
-    let half = late
+    // AE's shortcuts (Cmd/Ctrl+J, +Shift, …).
+    let bound = crate::actions::bindings().bindings;
+    let half = bound
         .iter()
         .find(|b| b.action == crate::tools::ids::RESOLUTION && b.params == json!({"factor": 2}))
         .expect("Half bound");

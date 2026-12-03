@@ -163,3 +163,114 @@ fn stretched_footage_switches_boundaries_and_png_export() {
     assert!(out.warnings.is_empty(), "{:?}", out.warnings);
     assert_eq!(bae_render::png_out::read_rgba8(&path).unwrap().2, mixed);
 }
+
+/// Frame blending through a pre-comp, as measured in AE 26.2: the footage in
+/// it blends when the comp above enables frame blending or the pre-comp
+/// layer's switch is on (also with that comp's switch off); the nested comp's
+/// own switch does not count, and the footage needs its own switch. The
+/// footage is a box that jumps from left to right between its two frames,
+/// stretched to 200%, so frame 1 is half way.
+#[test]
+fn precomp_switches_blend_the_footage_inside() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (w, h) = (160usize, 90usize);
+    for (i, left) in [20usize, 100].into_iter().enumerate() {
+        let mut data = [40u8, 50, 90, 255].repeat(w * h);
+        for y in 25..65 {
+            for x in left..left + 40 {
+                data[(y * w + x) * 4..][..4].copy_from_slice(&[255; 4]);
+            }
+        }
+        bae_render::png_out::write_rgba8(
+            &dir.path().join(format!("box_{i}.png")),
+            &ImageData {
+                width: w as u32,
+                height: h as u32,
+                format: TextureFormat::Rgba8Unorm,
+                bytes_per_row: w as u32 * 4,
+                data,
+            },
+        )
+        .unwrap();
+    }
+    let mut scene = SceneBuilder::new();
+    let end = FPS.frame_to_time(6);
+    let inner = scene.comp("inner", w as u32, h as u32, FPS, end).unwrap();
+    let asset = scene
+        .footage_asset(
+            "box",
+            &dir.path().join("box_0.png"),
+            None,
+            Some([w as u32, h as u32]),
+        )
+        .unwrap();
+    scene
+        .set(&asset, "kind", Value::Enum("sequence".into()))
+        .unwrap();
+    scene
+        .set(&asset, "frame_rate", Value::FrameRate(FPS))
+        .unwrap();
+    let footage = scene.layer(&inner, "box", "footage", Some(&asset)).unwrap();
+    scene.set(&footage, "stretch", Value::Float(200.0)).unwrap();
+    let main = scene.comp("main", w as u32, h as u32, FPS, end).unwrap();
+    let pre = scene.layer(&main, "pre", "pre_comp", Some(&inner)).unwrap();
+    let mode = |on: bool| Value::Enum(if on { "frame_mix" } else { "off" }.into());
+    let mut renderer = Renderer::new(gpu);
+    let mut frame = |scene: &mut SceneBuilder,
+                     [inner_on, footage_on, main_on, pre_on]: [bool; 4]| {
+        scene
+            .set(&inner, "frame_blending", Value::Bool(inner_on))
+            .unwrap();
+        scene
+            .set(&footage, "frame_blending", mode(footage_on))
+            .unwrap();
+        scene
+            .set(&main, "frame_blending", Value::Bool(main_on))
+            .unwrap();
+        scene.set(&pre, "frame_blending", mode(pre_on)).unwrap();
+        preview(&mut renderer, scene, &main, 1)
+    };
+    // The box's centre on the left and on the right.
+    let mixed = |data: &[u8]| {
+        let at = |x: usize| data[(45 * w + x) * 4];
+        match (at(40), at(120)) {
+            (l, r) if l > 250 && r < 60 => false,
+            (l, r) if (120..175).contains(&l) && (120..175).contains(&r) => true,
+            other => panic!("{other:?}"),
+        }
+    };
+    for (switches, blends) in [
+        // inner comp, footage, main comp, pre-comp layer
+        ([true, true, true, true], true),
+        ([true, true, true, false], true),
+        ([true, true, false, false], false),
+        ([true, true, false, true], true),
+        ([false, true, true, true], true),
+        ([true, false, true, true], false),
+        ([false, false, true, true], false),
+    ] {
+        let data = frame(&mut scene, switches);
+        assert_eq!(mixed(&data), blends, "{switches:?}");
+        // Shots: the main comp's switch off, the pre-comp's on (after),
+        // and as BAE drew it before, which ignored the pre-comp's switch.
+        let name = match switches {
+            [true, true, false, true] => "precomp-frame-blend-after.png",
+            [true, true, false, false] => "precomp-frame-blend-before.png",
+            _ => continue,
+        };
+        if let Some(dir) = std::env::var_os("BAE_SHOTS") {
+            let image = ImageData {
+                width: w as u32,
+                height: h as u32,
+                format: TextureFormat::Rgba8Unorm,
+                bytes_per_row: w as u32 * 4,
+                data,
+            };
+            bae_render::png_out::write_rgba8(&std::path::Path::new(&dir).join(name), &image)
+                .unwrap();
+        }
+    }
+}

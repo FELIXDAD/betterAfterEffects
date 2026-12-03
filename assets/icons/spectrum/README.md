@@ -5,6 +5,7 @@ BAE 界面里的通用图标来自 Adobe 以 Apache-2.0 开源发布的 **Spectr
 | 目录 | 来源 | 处理 |
 |---|---|---|
 | `workflow/` | `@adobe/spectrum-css-workflow-icons` **1.5.4**，`dist/18/*.svg`（18 px 工作流图标，36×36 viewBox） | 原样复制，未修改 |
+| `workflow24/` | 同一个包的 `dist/24/*.svg`（24 px 工作流图标，线条相对更细，用在空合成面板的大按钮上） | 原样复制，未修改 |
 | `ui/` | `@adobe/react-spectrum-ui` **1.2.1**，`src/*.js` 里 medium 档的路径 | **已修改**：路径数据放进 18×18 的 SVG，字形居中（文件里有注释） |
 | `modified/` | 上面的 `VectorDraw`、`Text`、`PinOn` | **已修改**：原图缩到 75% 放左上角，右下角加 BAE 自己画的小标记，做 AE 工具组里的变体（添加/删除/转换顶点、蒙版羽化、直排文字、Puppet 的各种控点）；由 `fetch_spectrum.py` 生成，文件里有注释 |
 

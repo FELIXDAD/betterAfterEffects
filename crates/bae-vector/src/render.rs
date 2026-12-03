@@ -632,11 +632,48 @@ impl<T> SourceCache<T> {
 /// same: layers that only move, turn or fade are rasterized once, not every
 /// frame (the image is only ever read).
 #[derive(Debug, Default)]
-pub struct RenderMemo(Mutex<Option<MemoEntry>>);
+pub struct RenderMemo(Mutex<Weak<MemoEntry>>);
+
+// Hundreds of content versions can survive a source-cache sweep. Keep the
+// rasters separately so an animated shape or text layer cannot pin a full
+// texture for every version. A lookup needs only its source's weak handle.
+#[derive(Default)]
+struct Rasters {
+    entries: std::collections::VecDeque<Arc<MemoEntry>>,
+    bytes: u64,
+}
+
+static RASTERS: std::sync::LazyLock<Mutex<Rasters>> =
+    std::sync::LazyLock::new(|| Mutex::new(Rasters::default()));
+
+impl Rasters {
+    fn remove(&mut self, i: usize) {
+        if let Some(entry) = self.entries.remove(i) {
+            self.bytes -= entry.image.byte_size();
+        }
+    }
+    fn forget(&mut self, weak: &Weak<MemoEntry>) {
+        if weak.strong_count() > 0
+            && let Some(i) = self
+                .entries
+                .iter()
+                .position(|e| std::ptr::eq(Arc::as_ptr(e), weak.as_ptr()))
+        {
+            self.remove(i);
+        }
+    }
+}
+
+impl Drop for RenderMemo {
+    fn drop(&mut self) {
+        RASTERS.lock().forget(self.0.get_mut());
+    }
+}
 
 #[derive(Debug)]
 struct MemoEntry {
-    gpu: usize,
+    gpu: Weak<GpuContext>,
+    _charge: bae_render::cache::RetainedGpuBytes,
     roi: IRect,
     scale: u64,
     image: GpuImage,
@@ -651,21 +688,46 @@ impl RenderMemo {
         scale: f64,
         render: impl FnOnce() -> Result<GpuImage, RenderError>,
     ) -> Result<GpuImage, RenderError> {
-        let gpu = Arc::as_ptr(gpu) as usize;
-        if let Some(e) = &*self.0.lock()
-            && e.gpu == gpu
+        use bae_render::cache::RetainedGpuBytes;
+        let gpu = Arc::downgrade(gpu);
+        if let Some(e) = self.0.lock().upgrade()
+            && e.gpu.ptr_eq(&gpu)
             && e.roi == roi
             && e.scale == scale.to_bits()
+            && RetainedGpuBytes::within_budget()
         {
             return Ok(e.image.clone());
         }
         let image = render()?;
-        *self.0.lock() = Some(MemoEntry {
-            gpu,
-            roi,
-            scale: scale.to_bits(),
-            image: image.clone(),
-        });
+        let bytes = image.byte_size();
+        const RASTER_LIMIT: u64 = 128 << 20;
+        if bytes <= RASTER_LIMIT {
+            let mut rasters = RASTERS.lock();
+            let mut remembered = self.0.lock();
+            rasters.forget(&remembered);
+            while rasters.bytes + bytes > RASTER_LIMIT {
+                rasters.remove(0);
+            }
+            loop {
+                if let Some(charge) = RetainedGpuBytes::claim(bytes) {
+                    let entry = Arc::new(MemoEntry {
+                        gpu,
+                        roi,
+                        scale: scale.to_bits(),
+                        image: image.clone(),
+                        _charge: charge,
+                    });
+                    *remembered = Arc::downgrade(&entry);
+                    rasters.bytes += bytes;
+                    rasters.entries.push_back(entry);
+                    break;
+                }
+                if rasters.entries.is_empty() {
+                    break;
+                }
+                rasters.remove(0);
+            }
+        }
         Ok(image)
     }
 }
@@ -842,6 +904,14 @@ impl SourceProvider for ShapeProvider {
         crate::SHAPE_PROVIDER
     }
 
+    /// The fills' outlines in layer pixels, for Advanced 3D extrusion (04).
+    fn outlines(&self, content: &CustomContent) -> Option<Arc<bae_render::source::Outlines>> {
+        let scene = self.scene_of(content).ok()?;
+        let mut out = bae_render::source::Outlines::default();
+        collect_outlines(&scene.items, &mut out);
+        Some(Arc::new(out))
+    }
+
     fn source(&self, content: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
         if let Some(hit) = self.cache.lock().get(content.hash) {
             return Ok(hit);
@@ -872,5 +942,41 @@ impl bae_gpu::WarmUp for VectorWarmUp {
 
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
         VelloRenderer::warm(gpu).map_err(|e| e.to_string())
+    }
+}
+
+/// Flattened fill outlines of `items` (layer pixels): a gradient fill takes
+/// its average stop colour.
+fn collect_outlines(items: &[DrawItem], out: &mut bae_render::source::Outlines) {
+    for item in items {
+        match item {
+            DrawItem::Fill(f) => {
+                let mut color = match &f.brush {
+                    Brush::Solid(c) => *c,
+                    Brush::Gradient(g) if !g.stops.is_empty() => {
+                        let n = g.stops.len() as f32;
+                        g.stops.iter().fold([0.0; 4], |a, s| {
+                            std::array::from_fn(|k| a[k] + s.color[k] / n)
+                        })
+                    }
+                    Brush::Gradient(_) => [0.0; 4],
+                };
+                color[3] *= f.opacity;
+                let mut contours: Vec<Vec<[f64; 2]>> = Vec::new();
+                kurbo::flatten(f.transform * &f.path, 0.25, |el| match el {
+                    kurbo::PathEl::MoveTo(p) => contours.push(vec![[p.x, p.y]]),
+                    kurbo::PathEl::LineTo(p) => {
+                        if let Some(c) = contours.last_mut() {
+                            c.push([p.x, p.y]);
+                        }
+                    }
+                    _ => {}
+                });
+                out.fills
+                    .push(bae_render::source::OutlineFill { color, contours });
+            }
+            DrawItem::Layer(l) => collect_outlines(&l.items, out),
+            DrawItem::Stroke(_) => {}
+        }
     }
 }

@@ -135,7 +135,27 @@ pub fn run(args: Vec<String>) -> Result<()> {
         )?;
         (app, dmg)
     } else {
-        package_windows(&ws, &binary, &version, &target, &dist, zip_timestamp())?
+        let shaders = if cfg!(windows) {
+            let dir = tempfile::tempdir_in(&dist)?;
+            util::run(
+                Command::new(&binary)
+                    .arg("--bake-fxc")
+                    .arg(dir.path())
+                    .env_remove("BAE_GPU_DX12_COMPILER"),
+            )?;
+            Some(dir)
+        } else {
+            None
+        };
+        package_windows(
+            &ws,
+            &binary,
+            &version,
+            &target,
+            &dist,
+            zip_timestamp(),
+            shaders.as_ref().map(|dir| dir.path()),
+        )?
     };
 
     let unpacked_bytes = util::dir_size(&unpacked)?;
@@ -223,6 +243,7 @@ fn package_windows(
     target: &Target,
     dist: &Path,
     stamp: DateTime,
+    shaders: Option<&Path>,
 ) -> Result<(PathBuf, PathBuf)> {
     let name = format!("{BUNDLE_NAME}-{version}-{}-windows", target.arch());
     let stage = dist.join(&name);
@@ -232,6 +253,21 @@ fn package_windows(
         copy_file(&ws.workspace_root.join(doc), &stage.join(doc))?;
     }
     copy_third_party_notices(ws, &stage)?;
+    if let Some(shaders) = shaders {
+        let destination = stage.join("shaders/fxc/v1");
+        fs::create_dir_all(&destination)?;
+        let mut count = 0;
+        for file in fs::read_dir(shaders.join("v1"))? {
+            let file = file?;
+            if file.path().extension().is_some_and(|ext| ext == "dxbc") {
+                copy_file(&file.path(), &destination.join(file.file_name()))?;
+                count += 1;
+            }
+        }
+        if count == 0 {
+            bail!("the Windows shader compiler produced no bytecode");
+        }
+    }
     let zip = dist.join(format!("{name}.zip"));
     zip_dir(&stage, &zip, stamp)?;
     Ok((stage, zip))
@@ -396,6 +432,15 @@ pub fn info_plist(version: &str) -> String {
             Array(vec![
                 document_type("BAE Project", PROJECT_UTI, true),
                 document_type("BAE Project Package", PACKAGE_UTI, false),
+                // After Effects projects open in BAE (#866), only from "Open With" and
+                // Dock drops: never the default over After Effects. By extension, as
+                // AE's own bundle declares it (there is no public UTI for `.aep`).
+                Plist::Dict(vec![
+                    ("CFBundleTypeName", Str("After Effects Project")),
+                    ("CFBundleTypeRole", Str("Viewer")),
+                    ("LSHandlerRank", Str("Alternate")),
+                    ("CFBundleTypeExtensions", strings(&["aep"])),
+                ]),
                 // Accept footage drops on the Dock without becoming the default viewer.
                 Plist::Dict(vec![
                     ("CFBundleTypeName", Str("Footage")),
@@ -665,9 +710,16 @@ mod tests {
         plutil(&["-lint"]);
         let get = |key: &str| plutil(&["-extract", key, "raw", "-o", "-"]);
         assert_eq!(get("CFBundleIconFile"), "bae");
+        // .aep: "Open With" only, never the default over After Effects (#866).
         assert_eq!(get("CFBundleDocumentTypes.2.LSHandlerRank"), "Alternate");
         assert_eq!(
-            get("CFBundleDocumentTypes.2.LSItemContentTypes.0"),
+            get("CFBundleDocumentTypes.2.CFBundleTypeExtensions.0"),
+            "aep"
+        );
+        assert_eq!(get("CFBundleDocumentTypes.2.CFBundleTypeRole"), "Viewer");
+        assert_eq!(get("CFBundleDocumentTypes.3.LSHandlerRank"), "Alternate");
+        assert_eq!(
+            get("CFBundleDocumentTypes.3.LSItemContentTypes.0"),
             "public.png"
         );
         assert_eq!(
@@ -800,6 +852,12 @@ mod tests {
         let tmp = scratch_dir("win");
         let binary = tmp.join("bae-input.exe");
         fs::write(&binary, b"MZ").unwrap();
+        let shaders = tmp.join("baked");
+        let records = shaders.join("v1");
+        fs::create_dir_all(&records).unwrap();
+        fs::write(records.join("test.dxbc"), b"packaged record").unwrap();
+        fs::write(records.join("writer.lock"), b"").unwrap();
+        fs::write(records.join("writing.tmp"), b"incomplete").unwrap();
         let target = Target {
             triple: "x86_64-pc-windows-msvc".into(),
             explicit: true,
@@ -811,6 +869,7 @@ mod tests {
             &target,
             &tmp,
             DateTime::default(),
+            Some(&shaders),
         )
         .unwrap();
         assert_eq!(file_name(&stage), "BAE-0.1.0-x86_64-windows");
@@ -829,6 +888,10 @@ mod tests {
                 "ThirdPartyNotices/Spectrum-Icons/NOTICE",
                 "ThirdPartyNotices/Spectrum-Icons/README.md",
                 "bae.exe",
+                "shaders/",
+                "shaders/fxc/",
+                "shaders/fxc/v1/",
+                "shaders/fxc/v1/test.dxbc",
             ]
         );
     }

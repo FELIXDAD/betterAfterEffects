@@ -21,6 +21,31 @@ const TRANSITIONS: [(&str, &str); 3] = [
     ("Off", "off"),
 ];
 
+/// One item: its comp (its size, pixel aspect, frame rate, duration and name,
+/// the item as the only layer) is made and opened without the dialog (AE).
+pub(crate) fn create_single(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    item: &PrimPath,
+    still: Option<Time>,
+) {
+    let prefs = crate::prefs::current(cx.resources);
+    let mut params = json!({
+        "items": [item],
+        "label": crate::prefs::comp_label(&prefs),
+    });
+    if let Some(still) = still {
+        params["still_duration"] = json!(still);
+    }
+    session.lock().expect(Pending::NewComps {
+        before: query::comps(cx.stage),
+        queue: false,
+    });
+    cx.invoke_with("comp.create_from_items", params);
+    cx.open_panel("timeline");
+    cx.open_panel("composition");
+}
+
 /// The open New Composition from Selection dialog.
 #[derive(Clone, Debug)]
 pub struct CompFromSelection {
@@ -120,8 +145,8 @@ impl CompFromSelection {
         const LW: f32 = 140.0;
         ui.set_min_width(380.0);
         dialog::group(ui, tr("Create"), |ui| {
-            ui.radio_value(&mut self.multiple, false, tr("Single Composition"));
-            ui.radio_value(&mut self.multiple, true, tr("Multiple Compositions"));
+            bae_ui::widgets::radio_value(ui, &mut self.multiple, false, tr("Single Composition"));
+            bae_ui::widgets::radio_value(ui, &mut self.multiple, true, tr("Multiple Compositions"));
         });
         dialog::group(ui, tr("Options"), |ui| {
             ui.add_enabled_ui(!self.multiple, |ui| {

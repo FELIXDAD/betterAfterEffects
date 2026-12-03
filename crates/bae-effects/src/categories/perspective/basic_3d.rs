@@ -40,13 +40,15 @@ pub(super) fn register(r: &mut Registry) {
         .checkbox(4, "Specular Highlight", "镜面高光", false)
         .checkbox(5, "Preview", "预览", false)
         .build();
-    r.effects.push(rust_builtin(
-        (Arc::new(Plane(def)), names),
-        "basic-3d",
-        "基本 3D",
-        &["swivel", "tilt", "透视"],
-    ));
-    r.prewarm.push(prewarm);
+    r.native(
+        prewarm,
+        [rust_builtin(
+            (Arc::new(Plane(def)), names),
+            "basic-3d",
+            "基本 3D",
+            &["swivel", "tilt", "透视"],
+        )],
+    );
 }
 fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     SHADER.kernel(rt, format)?;

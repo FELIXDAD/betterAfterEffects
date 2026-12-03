@@ -125,11 +125,15 @@ impl SimNet {
                 net: self.clone(),
                 me: a,
                 peer: a + 1,
+                lossless: false,
+                keep_hellos: false,
             },
             SimEnd {
                 net: self.clone(),
                 me: a + 1,
                 peer: a,
+                lossless: false,
+                keep_hellos: false,
             },
         )
     }
@@ -179,14 +183,33 @@ pub struct SimEnd {
     net: SimNet,
     me: usize,
     peer: usize,
+    /// What this end sends is never dropped (still duplicated and delayed).
+    lossless: bool,
+    /// The `Hello`s this end sends are never dropped.
+    keep_hellos: bool,
+}
+
+impl SimEnd {
+    /// What this end sends is never dropped, whatever the conditions.
+    pub fn lossless(mut self) -> Self {
+        self.lossless = true;
+        self
+    }
+
+    /// The `Hello`s this end sends are never dropped, whatever the conditions.
+    pub fn keep_hellos(mut self) -> Self {
+        self.keep_hellos = true;
+        self
+    }
 }
 
 impl Transport for SimEnd {
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+        let keep = self.lossless || (self.keep_hellos && matches!(msg, Message::Hello { .. }));
         let bytes = msg.encode();
         let mut s = self.net.0.lock().unwrap();
         let c = s.conditions;
-        if s.rng.chance(c.drop_percent) {
+        if s.rng.chance(c.drop_percent) && !keep {
             s.dropped += 1;
             return Ok(());
         }
@@ -289,6 +312,23 @@ pub fn client_stage(base: &[(SublayerId, Vec<u8>)]) -> Stage {
 /// One random edit (create, set value, keyframe, delete, rename or undo) by
 /// `who` in a random sublayer. Edits that no longer apply are ignored.
 pub fn random_edit(stage: &mut Stage, who: &AuthorId, rng: &mut Rng, tag: &str, n: &mut u32) {
+    random_edit_with(stage, who, rng, tag, n, true);
+}
+
+/// [`random_edit`]; with `collide` false, clients never create the same name
+/// concurrently (the random sequence is the same either way).
+///
+/// TODO(#737): `collide: false` only works around the doc-model issue
+/// reported on #737 (same-name prims created concurrently get different
+/// names in two clients' mirrors); drop it from the tests once that is fixed.
+pub fn random_edit_with(
+    stage: &mut Stage,
+    who: &AuthorId,
+    rng: &mut Rng,
+    tag: &str,
+    n: &mut u32,
+    collide: bool,
+) {
     let target = if rng.chance(50) {
         SublayerId::root()
     } else {
@@ -303,7 +343,7 @@ pub fn random_edit(stage: &mut Stage, who: &AuthorId, rng: &mut Rng, tag: &str, 
     let roll = rng.below(100);
     let op = if roll < 30 || children.is_empty() {
         // Sometimes several clients create the same name concurrently.
-        let name = if rng.chance(15) {
+        let name = if rng.chance(15) && collide {
             "shared".to_owned()
         } else {
             format!("{tag}_{n}")

@@ -23,7 +23,7 @@ mod bezier;
 mod bounds;
 mod curve;
 pub mod edit;
-pub mod effect_history;
+mod effect_params;
 mod error;
 mod eval;
 mod evaluated;
@@ -31,20 +31,24 @@ mod expr;
 mod reads;
 mod samples;
 pub mod schema;
+pub mod text_select;
 pub mod time;
 mod transform;
 
 pub use bae_model::{Stage, Time, Value};
 pub use bounds::{SourceBounds, SourceRect, set_source_bounds};
 pub use curve::{Curve, CurveKind};
+pub use effect_params::{EffectParams, set_effect_params};
 pub use error::EvalError;
 pub use eval::{AttrOverride, Evaluator, layer_timing};
 pub use evaluated::{
-    AssetInfo, AttrError, CameraState, EvaluatedComp, EvaluatedEffect, EvaluatedLayer,
-    EvaluatedMask, EvaluatedPrim, FrameBlending, Iris, LayerQuality, LayerSource, LayerSwitches,
-    LightFalloff, LightState, LightType, MaterialState, TextPathOptions, TrackMatte,
+    AssetInfo, AttrError, CameraState, DataRef, EvaluatedComp, EvaluatedEffect, EvaluatedLayer,
+    EvaluatedMask, EvaluatedPrim, FrameBlending, GeometryState, Iris, LayerQuality, LayerSource,
+    LayerSwitches, LightFalloff, LightState, LightType, MaskMotionBlur, MaterialState, MeshState,
+    TextPathOptions, TrackMatte,
 };
 pub use expr::prewarm as prewarm_expressions;
+pub use expr::rewrite::{ExpressionToken, expression_tokens};
 pub use reads::{ExprRead, ReadKind, reads_touched};
 pub use samples::{ImageSamples, SampleKey, SampleRequests};
 pub use time::{LayerTiming, MotionBlur};
@@ -54,6 +58,11 @@ pub use transform::{AutoOrientRotation, Transform};
 pub use glam;
 
 use bae_model::PrimPath;
+
+/// Parse an editor draft using the expression compiler, without executing it.
+pub fn expression_syntax_error(source: &str) -> Option<String> {
+    expr::rewrite::rewrite(source).err().map(|e| e.to_string())
+}
 
 /// Evaluate `comp` at comp time `time`.
 ///

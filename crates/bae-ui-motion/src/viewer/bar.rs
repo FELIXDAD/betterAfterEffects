@@ -7,7 +7,7 @@
 //! snapshots, exposure, the 3D view and view layout popups, and the preview
 //! time (click: Go to Time).
 
-use bae_model::Time;
+use bae_model::{PrimPath, Time};
 use bae_motion::query::CompInfo;
 use bae_ui::Accessible as _;
 use bae_ui::icons::{self, Icon};
@@ -38,24 +38,19 @@ fn field(ui: &mut Ui, text: &str, width: f32) -> egui::Response {
     let resp = resp.labeled_value(egui::WidgetType::ComboBox, text, text);
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        let bg = if resp.hovered() {
-            color::FIELD_HOVER
-        } else {
-            color::DROPDOWN
-        };
-        p.rect_filled(rect, 3.0, bg);
+        let ink = bae_ui::widgets::field_frame(p, rect, resp.hovered(), ui.is_enabled());
         p.with_clip_rect(rect.shrink2(vec2(2.0, 0.0))).text(
             pos2(rect.left() + 7.0, rect.center().y),
             Align2::LEFT_CENTER,
             text,
             theme::body(),
-            color::TEXT_STRONG,
+            ink,
         );
         let chev = Rect::from_center_size(
             pos2(rect.right() - 11.0, rect.center().y),
             Vec2::splat(14.0),
         );
-        icons::paint(p, chev, Icon::ChevronDown, color::TEXT_STRONG);
+        icons::paint(p, chev, Icon::ChevronDown, ink);
     }
     resp
 }
@@ -95,6 +90,17 @@ fn reset_title(current: View3d, camera: Option<&str>) -> String {
     }
 }
 
+/// The popup's settings line for the active camera layer: AE's
+/// `Camera 1 Settings...` (`Hero Camera Settings...` when its name lacks
+/// "Camera").
+fn settings_title(camera: &str) -> String {
+    if camera.contains(tr("Camera")) || camera.contains("Camera") {
+        tr("@0 Settings...").replace("@0", camera)
+    } else {
+        tr("@0 Camera Settings...").replace("@0", camera)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn bottom_bar(
     ui: &mut Ui,
@@ -105,8 +111,10 @@ pub(super) fn bottom_bar(
     time: Time,
     mag: f32,
     session: &SharedSession,
-    camera: Option<&str>,
+    // The active camera layer: its name and path.
+    camera: Option<(&str, &PrimPath)>,
 ) {
+    let camera_name = camera.map(|(name, _)| name);
     ui.painter().rect_filled(bar, 0.0, color::PANEL);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
@@ -117,12 +125,34 @@ pub(super) fn bottom_bar(
     ui.spacing_mut().item_spacing.x = 6.0;
     let alt = ui.input(|i| i.modifiers.alt);
 
-    // Magnification: a step, or fitted (shown in parentheses).
-    let shown = match v.zoom {
+    // AE 26: the magnification in blue ("47.2 %", fitted or not) and its
+    // menu button, the resolution, groups of buttons with dividers, the time
+    // in a field; the 3D controls at the right only in a comp with 3D layers.
+    let shown = format!("{} %", percent(v.zoom.unwrap_or(mag)).trim_end_matches('%'));
+    let (zr, resp) = ui.allocate_exact_size(vec2(92.0, 19.0), Sense::click());
+    // Screen readers hear a fitted view as "(47.2%)", a chosen one "50%".
+    let spoken = match v.zoom {
         None => format!("({})", percent(mag)),
         Some(z) => percent(z),
     };
-    let resp = field(ui, &shown, 74.0).on_hover_text(tr("Magnification percentage popup"));
+    let resp = resp
+        .labeled_value(egui::WidgetType::ComboBox, &spoken, &spoken)
+        .on_hover_text(tr("Magnification percentage popup"));
+    ui.painter().text(
+        pos2(zr.left() + 21.0, zr.center().y),
+        Align2::LEFT_CENTER,
+        &shown,
+        theme::body(),
+        color::ACCENT,
+    );
+    let chev = Rect::from_min_size(pos2(zr.right() - 18.0, zr.top()), vec2(18.0, 19.0));
+    bae_ui::widgets::field_frame(ui.painter(), chev, resp.hovered(), true);
+    icons::paint(
+        ui.painter(),
+        chev.shrink(2.0),
+        Icon::ChevronDown,
+        color::TEXT_STRONG,
+    );
     common::popup_menu(&resp, &mut |ui| {
         for (all, label) in [(true, "Fit"), (false, "Fit up to 100%")] {
             if ui
@@ -150,13 +180,22 @@ pub(super) fn bottom_bar(
 
     // Resolution: the comp's (as in Composition Settings), or Auto.
     let factor = super::comp_resolution(cx.stage, &info.path);
-    let auto = session.lock().auto_resolution;
+    let auto = !session.lock().fixed_resolution;
     // AE lists Custom… last; a custom resolution shows as Custom.
     let steps = super::comp_steps(cx.stage, &info.path);
     let custom = steps[0] != steps[1] || factor > 4;
     let names = ["Full", "Half", "Third", "Quarter"];
+    // Auto shows the resolution it picks in parentheses: "(Half)" (AE).
+    let shown_auto;
     let shown = if auto {
-        tr("Auto")
+        let f = super::render_factor_auto(mag);
+        shown_auto = format!(
+            "({})",
+            names
+                .get(f as usize - 1)
+                .map_or_else(|| tr("Custom"), |n| tr(n))
+        );
+        shown_auto.as_str()
     } else if custom {
         tr("Custom")
     } else {
@@ -164,7 +203,7 @@ pub(super) fn bottom_bar(
             .get(factor as usize - 1)
             .map_or_else(|| tr("Custom"), |n| tr(n))
     };
-    let resp = field(ui, shown, 84.0).on_hover_text(tr("Resolution/Down Sample Factor Popup"));
+    let resp = field(ui, shown, 92.0).on_hover_text(tr("Resolution/Down Sample Factor Popup"));
     common::popup_menu(&resp, &mut |ui| {
         for (i, name) in names.iter().enumerate() {
             let step = i as u32 + 1;
@@ -188,63 +227,81 @@ pub(super) fn bottom_bar(
             ui.close();
         }
         if ui.radio(auto, tr("Auto")).clicked() {
-            session.lock().auto_resolution = true;
+            session.lock().fixed_resolution = false;
             ui.close();
         }
     });
 
-    // AE hides the bar's controls that do not fit; the 3D View popup, the
-    // view layout popup and the time stay.
-    let reserve = if v.on_gpu { 300.0 } else { 330.0 };
+    divider(ui);
+    let reserve = if v.on_gpu { 120.0 } else { 220.0 };
     let room = |ui: &Ui, w: f32| ui.available_width() >= w + reserve;
-    // Choose grid and guide options (Alt/Option-click: Title/Action Safe).
+    ui.spacing_mut().item_spacing.x = 4.0;
     let mut opts = session.lock().view_options;
-    let on = opts.safe || opts.grid || opts.proportional || opts.rulers;
-    let resp = icons::button(ui, Icon::Guides, 20.0, on)
-        .labeled(
-            egui::WidgetType::Button,
-            tr("Choose grid and guide options"),
+    if room(ui, 130.0) {
+        // Fast Previews.
+        let d = &mut v.display;
+        let resp = icons::button(
+            ui,
+            Icon::FastPreview,
+            20.0,
+            d.fast != super::display::Fast::Off,
         )
-        .on_hover_text(tip(
-            "Choose grid and guide options",
-            "Option-click to toggle Title/Action Safe",
-            "Alt-click to toggle Title/Action Safe",
-        ));
-    if alt {
-        if resp.clicked() {
-            opts.safe = !opts.safe;
-        }
-    } else {
+        .labeled(egui::WidgetType::Button, tr("Fast Previews"))
+        .on_hover_text(tr("Fast Previews"));
+        let mut draft = super::display::draft_3d(cx.stage, &info.path);
+        let was = draft;
         common::popup_menu(&resp, &mut |ui| {
-            for (flag, label) in [
-                (&mut opts.safe, "Title/Action Safe"),
-                (&mut opts.proportional, "Proportional Grid"),
-                (&mut opts.grid, "Grid"),
-                (&mut opts.guides, "Guides"),
-                (&mut opts.rulers, "Rulers"),
-                (&mut opts.axes, "3D Reference Axes"),
-            ] {
-                if ui.checkbox(flag, tr(label)).clicked() {
+            for (f, name) in super::display::Fast::ALL {
+                if ui.radio(d.fast == f, tr(name)).clicked() {
+                    d.fast = f;
+                    ui.close();
+                }
+                // AE's order: Off, Adaptive Resolution, Draft 3D, Wireframe.
+                if f == super::display::Fast::Adaptive
+                    && ui.checkbox(&mut draft, tr("Draft 3D")).clicked()
+                {
                     ui.close();
                 }
             }
+            ui.separator();
+            if ui
+                .button(tr("Adaptive Resolution Preferences..."))
+                .clicked()
+            {
+                cx.invoke_with(
+                    bae_ui::settings::ACTION,
+                    serde_json::json!({"page": "previews"}),
+                );
+                ui.close();
+            }
         });
-    }
-    // Toggle Mask and Shape Path Visibility.
-    if room(ui, 24.0)
-        && icons::button(ui, Icon::MaskVisibility, 20.0, opts.paths)
+        if draft != was {
+            super::display::toggle_draft_3d(cx, &info.path);
+        }
+        if icons::button(ui, Icon::TransparencyGrid, 20.0, v.checker)
             .labeled_toggle(
                 egui::WidgetType::Checkbox,
-                tr("Toggle Mask and Shape Path Visibility"),
-                opts.paths,
+                tr("Toggle Transparency Grid"),
+                v.checker,
             )
-            .on_hover_text(tr("Toggle Mask and Shape Path Visibility"))
+            .on_hover_text(tr("Toggle Transparency Grid"))
             .clicked()
-    {
-        opts.paths = !opts.paths;
-    }
-    session.lock().view_options = opts;
-    if room(ui, 48.0) {
+        {
+            v.checker = !v.checker;
+        }
+        // Toggle Mask and Shape Path Visibility.
+        if room(ui, 24.0)
+            && icons::button(ui, Icon::MaskVisibility, 20.0, opts.paths)
+                .labeled_toggle(
+                    egui::WidgetType::Checkbox,
+                    tr("Toggle Mask and Shape Path Visibility"),
+                    opts.paths,
+                )
+                .on_hover_text(tr("Toggle Mask and Shape Path Visibility"))
+                .clicked()
+        {
+            opts.paths = !opts.paths;
+        }
         // Region of Interest (Alt/Option-click: reset, draw a new one).
         let d = &mut v.display;
         let resp = icons::button(ui, Icon::RegionOfInterest, 20.0, d.roi_on)
@@ -266,48 +323,12 @@ pub(super) fn bottom_bar(
                 d.roi_on = !d.roi_on;
             }
         }
-        if icons::button(ui, Icon::TransparencyGrid, 20.0, v.checker)
-            .labeled_toggle(
-                egui::WidgetType::Checkbox,
-                tr("Toggle Transparency Grid"),
-                v.checker,
-            )
-            .on_hover_text(tr("Toggle Transparency Grid"))
-            .clicked()
-        {
-            v.checker = !v.checker;
-        }
+        // Choose grid and guide options (Alt/Option-click: Title/Action Safe).
+        super::guides::options_button(ui, &mut opts, true);
     }
-    if room(ui, 48.0) {
-        // Fast Previews.
-        let d = &mut v.display;
-        let resp = icons::button(
-            ui,
-            Icon::FastPreview,
-            20.0,
-            d.fast != super::display::Fast::Off,
-        )
-        .labeled(egui::WidgetType::Button, tr("Fast Previews"))
-        .on_hover_text(tr("Fast Previews"));
-        common::popup_menu(&resp, &mut |ui| {
-            for (f, name) in super::display::Fast::ALL {
-                if ui.radio(d.fast == f, tr(name)).clicked() {
-                    d.fast = f;
-                    ui.close();
-                }
-            }
-            ui.separator();
-            if ui
-                .button(tr("Adaptive Resolution Preferences..."))
-                .clicked()
-            {
-                cx.invoke_with(
-                    bae_ui::settings::ACTION,
-                    serde_json::json!({"page": "previews"}),
-                );
-                ui.close();
-            }
-        });
+    session.lock().view_options = opts;
+    if room(ui, 90.0) {
+        divider(ui);
         // Show Channel and Color Management Settings (Alt/Option-click:
         // Alpha).
         let d = &mut v.display;
@@ -345,7 +366,37 @@ pub(super) fn bottom_bar(
             });
         }
     }
-    if room(ui, 48.0) {
+    // Exposure: the button resets it.
+    if room(ui, 80.0) {
+        let d = &mut v.display;
+        if icons::button(ui, Icon::Exposure, 20.0, d.exposure != 0.0)
+            .labeled(egui::WidgetType::Button, tr("Reset Exposure"))
+            .on_hover_text(tr("Reset Exposure"))
+            .clicked()
+        {
+            d.exposure = 0.0;
+        }
+        // AE: blue hot text, signed ("+0.0").
+        let display = |x: f64| format!("{x:+.1}");
+        let parse = |t: &str| t.trim().parse::<f64>().ok();
+        let mut exposure = f64::from(d.exposure);
+        if ui
+            .add(
+                bae_ui::widgets::HotNumber::new(&mut exposure)
+                    .speed(0.05)
+                    .range(-40.0..=40.0)
+                    .decimals(1)
+                    .text(&display, &parse)
+                    .label(tr("Adjust Exposure")),
+            )
+            .on_hover_text(tr("Adjust Exposure"))
+            .changed()
+        {
+            d.exposure = exposure as f32;
+        }
+    }
+    if room(ui, 56.0) {
+        divider(ui);
         // Take Snapshot / Show Snapshot (held).
         if icons::button(ui, Icon::Snapshot, 20.0, false)
             .labeled(egui::WidgetType::Button, tr("Take Snapshot"))
@@ -364,103 +415,111 @@ pub(super) fn bottom_bar(
             v.snapshot_shown = Some(0);
         }
     }
-    // Exposure: the button resets it.
-    if room(ui, 80.0) {
-        let d = &mut v.display;
-        if icons::button(ui, Icon::Exposure, 20.0, d.exposure != 0.0)
-            .labeled(egui::WidgetType::Button, tr("Reset Exposure"))
-            .on_hover_text(tr("Reset Exposure"))
-            .clicked()
-        {
-            d.exposure = 0.0;
-        }
-        ui.add(
-            egui::DragValue::new(&mut d.exposure)
-                .speed(0.05)
-                .range(-40.0..=40.0)
-                .fixed_decimals(1),
-        )
-        .labeled(egui::WidgetType::DragValue, tr("Adjust Exposure"))
-        .on_hover_text(tr("Adjust Exposure"));
-    }
-    // 3D View popup: Active Camera, Default, the six orthographic views, the
-    // custom views, then the reset line (AE's View ▸ Switch 3D View).
-    let current = session
-        .lock()
-        .views3d
-        .get(&info.path)
-        .map_or(View3d::Active, |v| v.current);
-    let resp = field(ui, tr(current.title()), 100.0).on_hover_text(tr("3D View Popup"));
-    common::popup_menu(&resp, &mut |ui| {
-        for (i, view) in View3d::ALL.into_iter().enumerate() {
-            // Separators after Active Camera, Default and Bottom.
-            if matches!(i, 1 | 2 | 8) {
-                ui.separator();
-            }
-            let title = match view {
-                View3d::Active => active_title(camera),
-                other => tr(other.title()).to_owned(),
-            };
-            if ui.radio(current == view, title).clicked() {
-                cx.invoke_with(
-                    super::view3d::ids::SWITCH,
-                    serde_json::json!({ "view": view.key() }),
-                );
-                ui.close();
-            }
-        }
-        ui.separator();
-        if ui.button(reset_title(current, camera)).clicked() {
-            cx.invoke(super::view3d::ids::RESET);
-            ui.close();
-        }
-    });
-    // Select view layout (AE hides bar controls that do not fit).
-    if ui.available_width() > 170.0 {
-        let n = session
-            .lock()
-            .views3d
-            .get(&info.path)
-            .map_or(1, super::view3d::Views::layout);
-        let layouts = [(1, "1 View"), (2, "2 Views"), (4, "4 Views")];
-        let shown = layouts
-            .iter()
-            .find(|(k, _)| *k == n)
-            .map_or("1 View", |(_, t)| t);
-        let resp = field(ui, tr(shown), 70.0).on_hover_text(tr("Select view layout"));
-        common::popup_menu(&resp, &mut |ui| {
-            for (k, title) in layouts {
-                if ui.radio(n == k, tr(title)).clicked() {
-                    cx.invoke_with(
-                        super::view3d::ids::LAYOUT,
-                        serde_json::json!({ "views": k }),
-                    );
-                    ui.close();
-                }
-            }
-            ui.separator();
-            // BAE's views always share the view options.
-            let mut shared = true;
-            ui.add_enabled(
-                false,
-                egui::Checkbox::new(&mut shared, tr("Share View Options")),
-            );
-        });
-    }
-    // Preview time: a click opens Go to Time.
-    if ui
-        .add(
-            egui::Label::new(
-                egui::RichText::new(common::timecode(info, time))
-                    .font(theme::body())
-                    .color(color::ACCENT),
-            )
-            .sense(Sense::click()),
+    divider(ui);
+    // Preview time in a field: a click opens Go to Time.
+    let tc = common::timecode(info, time);
+    let (tc_rect, tc_resp) = ui.allocate_exact_size(vec2(70.0, 19.0), Sense::click());
+    bae_ui::widgets::field_frame(ui.painter(), tc_rect, tc_resp.hovered(), true);
+    ui.painter().text(
+        tc_rect.center(),
+        Align2::CENTER_CENTER,
+        &tc,
+        theme::small(),
+        color::TEXT_STRONG,
+    );
+    if tc_resp
+        .labeled_value(
+            egui::WidgetType::Button,
+            tr("Preview Time (Click to change Current Time)"),
+            &tc,
         )
         .on_hover_text(tr("Preview Time (Click to change Current Time)"))
         .clicked()
     {
         crate::dialogs::go_to_time(cx, session);
+    }
+    divider(ui);
+    // The 3D controls at the right, only in a comp with 3D layers (AE 26).
+    if v.has_3d_layers(cx.stage, &info.path) {
+        let rest = ui.available_rect_before_wrap();
+        let mut right = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rest)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        let ui = &mut right;
+        ui.spacing_mut().item_spacing.x = 6.0;
+        // Select view layout (AE hides bar controls that do not fit).
+        if ui.available_width() > 170.0 {
+            let n = session
+                .lock()
+                .views3d
+                .get(&info.path)
+                .map_or(1, super::view3d::Views::layout);
+            let layouts = [(1, "1 View"), (2, "2 Views"), (4, "4 Views")];
+            let shown = layouts
+                .iter()
+                .find(|(k, _)| *k == n)
+                .map_or("1 View", |(_, t)| t);
+            let resp = field(ui, tr(shown), 70.0).on_hover_text(tr("Select view layout"));
+            common::popup_menu(&resp, &mut |ui| {
+                for (k, title) in layouts {
+                    if ui.radio(n == k, tr(title)).clicked() {
+                        cx.invoke_with(
+                            super::view3d::ids::LAYOUT,
+                            serde_json::json!({ "views": k }),
+                        );
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let mut shared = super::view3d::shares_options(cx.resources);
+                if ui.checkbox(&mut shared, tr("Share View Options")).clicked() {
+                    cx.invoke(super::view3d::ids::SHARE);
+                    ui.close();
+                }
+            });
+        }
+        // 3D View popup: Active Camera, Default, the six orthographic views, the
+        // custom views, then the reset line (AE's View ▸ Switch 3D View).
+        let current = session
+            .lock()
+            .views3d
+            .get(&info.path)
+            .map_or(View3d::Active, |v| v.current);
+        let resp = field(ui, tr(current.title()), 100.0).on_hover_text(tr("3D View Popup"));
+        common::popup_menu(&resp, &mut |ui| {
+            for (i, view) in View3d::ALL.into_iter().enumerate() {
+                // Separators after Active Camera, Default and Bottom.
+                if matches!(i, 1 | 2 | 8) {
+                    ui.separator();
+                }
+                let title = match view {
+                    View3d::Active => active_title(camera_name),
+                    other => tr(other.title()).to_owned(),
+                };
+                if ui.radio(current == view, title).clicked() {
+                    cx.invoke_with(
+                        super::view3d::ids::SWITCH,
+                        serde_json::json!({ "view": view.key() }),
+                    );
+                    ui.close();
+                }
+            }
+            ui.separator();
+            if ui.button(reset_title(current, camera_name)).clicked() {
+                cx.invoke(super::view3d::ids::RESET);
+                ui.close();
+            }
+            // AE: the active camera layer's settings ("Camera 1 Settings...").
+            if current == View3d::Active
+                && let Some((name, layer)) = camera
+                && ui.button(settings_title(name)).clicked()
+            {
+                crate::dialogs::layer_settings(cx, session, layer);
+                ui.close();
+            }
+        });
     }
     // BAE's own hint (no GPU): only when it fits.
     if !v.on_gpu && ui.available_width() > 120.0 {
@@ -470,6 +529,18 @@ pub(super) fn bottom_bar(
                 .color(color::TEXT_DIM),
         );
     }
+}
+
+/// A divider between groups of bar controls.
+fn divider(ui: &mut Ui) {
+    ui.add_space(3.0);
+    let x = ui.cursor().left();
+    ui.painter().vline(
+        x.round() + 0.5,
+        ui.max_rect().shrink2(vec2(0.0, 2.0)).y_range(),
+        egui::Stroke::new(1.0, color::FIELD_BORDER),
+    );
+    ui.add_space(4.0);
 }
 
 /// Index of Alpha in [`super::display::CHANNELS`].

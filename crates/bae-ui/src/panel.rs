@@ -77,6 +77,22 @@ pub trait Panel: 'static {
         false
     }
 
+    /// The shortcut scope the panel is in now when it is not its kind: a
+    /// viewer editing text says `"text_editing"`, so AE's text shortcuts
+    /// (Cmd/Ctrl+Shift+C centres the text, not Pre-compose) win, even over
+    /// the keys the text field keeps.
+    fn key_scope(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Scopes layered over the panel's own while a tool is active (the Layer
+    /// panel with a paint tool: AE's paint shortcuts), the first one bound
+    /// wins; the panel's own bindings still apply to the other keys.
+    fn tool_scopes(&self, resources: &Resources) -> &'static [&'static str] {
+        let _ = resources;
+        &[]
+    }
+
     /// The tab's lock toggle was clicked (viewers; see [`TabInfo::locked`]).
     fn set_locked(&mut self, locked: bool) {
         let _ = locked;
@@ -101,7 +117,13 @@ pub trait Panel: 'static {
 pub fn panel_key_pressed(ui: &Ui, key: egui::Key) -> bool {
     !modal_open(ui.ctx())
         && ui.memory(|m| m.focused().is_none())
-        && ui.input(|i| i.key_pressed(key))
+        && ui.input(|i| {
+            i.events.iter().any(|e| {
+                // Enter is the main Enter key (AE's Return), not the numpad's.
+                matches!(e, egui::Event::Key { key: k, pressed: true, .. } if *k == key)
+                    && !(key == egui::Key::Enter && crate::keymap::is_pad_enter(e))
+            })
+        })
 }
 
 fn modal_id() -> egui::Id {
@@ -204,11 +226,19 @@ pub struct PanelRequests {
     pub invocations: Vec<Invocation>,
     pub open: Vec<PanelId>,
     pub close: Vec<PanelId>,
+    /// New panels to dock to the right of another one's frame (new, beside).
+    pub split: Vec<(PanelId, PanelId)>,
+    /// Floating panels whose window should grow by (dx, dy) points.
+    pub grow: Vec<(PanelId, [f32; 2])>,
 }
 
 impl PanelRequests {
     pub fn is_empty(&self) -> bool {
-        self.invocations.is_empty() && self.open.is_empty() && self.close.is_empty()
+        self.invocations.is_empty()
+            && self.open.is_empty()
+            && self.close.is_empty()
+            && self.split.is_empty()
+            && self.grow.is_empty()
     }
 }
 
@@ -268,6 +298,20 @@ impl<'a> PanelContext<'a> {
     /// Open (or focus) a panel after this frame.
     pub fn open_panel(&mut self, id: impl Into<PanelId>) {
         self.requests.open.push(id.into());
+    }
+
+    /// Open a new panel to the right of `beside`, splitting its frame, after
+    /// this frame (AE's View > Split with New Locked Viewer).
+    pub fn split_open(&mut self, id: impl Into<PanelId>, beside: impl Into<PanelId>) {
+        self.requests.split.push((id.into(), beside.into()));
+    }
+
+    /// Give this panel `delta` more room (points) by resizing its window, if
+    /// it floats; docked, nothing changes (AE's Zoom In and Resize).
+    pub fn grow_window(&mut self, delta: egui::Vec2) {
+        self.requests
+            .grow
+            .push((self.panel.clone(), [delta.x, delta.y]));
     }
 
     /// Close this panel after this frame.

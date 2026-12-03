@@ -66,15 +66,22 @@ impl AutoSave {
     }
 }
 
-/// The file the next auto-save of the project at `location` writes.
-pub fn target(location: Option<&Path>, name: &str, prefs: &Preferences) -> Option<PathBuf> {
-    let dir = if prefs.str(keys::AUTO_SAVE_LOCATION) == keys::CUSTOM_LOCATION
+/// The auto-save folder of the project at `location`: the custom folder of
+/// the preferences, else "BAE Auto-Save" next to the project (`None` for an
+/// untitled project without a custom folder).
+pub fn folder(location: Option<&Path>, prefs: &Preferences) -> Option<PathBuf> {
+    if prefs.str(keys::AUTO_SAVE_LOCATION) == keys::CUSTOM_LOCATION
         && !prefs.str(keys::AUTO_SAVE_FOLDER).is_empty()
     {
-        PathBuf::from(prefs.str(keys::AUTO_SAVE_FOLDER))
+        Some(PathBuf::from(prefs.str(keys::AUTO_SAVE_FOLDER)))
     } else {
-        location?.parent()?.join(FOLDER)
-    };
+        Some(location?.parent()?.join(FOLDER))
+    }
+}
+
+/// The file the next auto-save of the project at `location` writes.
+pub fn target(location: Option<&Path>, name: &str, prefs: &Preferences) -> Option<PathBuf> {
+    let dir = folder(location, prefs)?;
     let stem = location
         .and_then(Path::file_stem)
         .map_or_else(|| name.to_owned(), |s| s.to_string_lossy().into_owned());

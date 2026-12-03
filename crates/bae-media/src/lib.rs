@@ -42,40 +42,48 @@
 //! Export: [`export`] (encoders, async GPU readback, render loop, render
 //! queue); PNG / TIFF / OpenEXR sequence encoders built in. Audio: [`audio`]
 //! (sample access, waveforms). Packaging: [`trim`] (time-range clips on GOP
-//! boundaries, keyframe lookup). Proxies are reserved
-//! ([`FrameRequest::downscale`]).
+//! boundaries, keyframe lookup; AVFoundation / Media Foundation passthrough or
+//! re-encode for movies). Reduced-resolution preview asks for downscaled
+//! frames ([`FrameRequest::downscale`]); proxies are reserved.
 
 #[cfg(target_vendor = "apple")]
 pub mod apple;
 pub mod audio;
 mod audio_fx;
 mod cache;
+pub mod conform;
 pub mod export;
 mod frame;
 mod gpu;
 mod library;
 #[cfg(windows)]
 pub mod media_foundation;
+pub mod memory;
 mod meta;
 pub mod mix;
 mod module;
+pub mod mov_animation;
 mod mp4;
+pub mod pcm;
 pub mod playback;
 pub mod psd;
 pub mod sequence;
 mod source;
 pub mod still;
 pub mod time;
+pub mod timing;
 pub mod trim;
 pub mod visual_audio;
 pub mod wav;
+mod yuv;
 
 use std::sync::Arc;
 
 pub use cache::{CacheStats, FrameCache, FrameKey, source_id_for};
 pub use frame::{AlphaOutput, CpuFrame, FrameRequest, GpuFrame, PixelFormat, WORKING_FORMAT};
-pub use gpu::{ExportTexture, MediaGpu, SourceTexture};
-pub use library::{DEFAULT_OPEN_LIMIT, MediaLibrary, MediaLocation};
+pub use gpu::{ExportTexture, MediaGpu, SourceTexture, YuvTextures};
+pub use library::{DEFAULT_OPEN_LIMIT, DecoderLimits, MediaLibrary, MediaLocation};
+pub use memory::{GpuMemory, gpu_memory};
 pub use meta::{
     AlphaMode, AudioInfo, Chromaticities, ColorInfo, ColorPrimaries, ColorRange,
     MatrixCoefficients, MediaInfo, MediaKind, PixelAspect, SampleType, SequenceInfo,
@@ -94,6 +102,7 @@ pub use export::{
     RenderJob, RenderJobId, RenderProgress, RenderQueue, RenderStatus, TiffCompression, VideoCodec,
 };
 pub use trim::{TimeRange, TrimMode, TrimPlan, TrimRequest, TrimResult, Trimmer, plan_trim};
+pub use yuv::YuvLayout;
 
 /// The formats compiled into this crate for the current platform, in
 /// registration order.
@@ -101,6 +110,7 @@ pub fn builtin_formats() -> Vec<Arc<dyn MediaFormat>> {
     #[allow(unused_mut)]
     let mut formats = still::formats();
     formats.push(Arc::new(psd::Photoshop));
+    formats.push(Arc::new(mov_animation::AnimationFormat));
     #[cfg(target_vendor = "apple")]
     formats.push(Arc::new(apple::AvFoundationFormat));
     #[cfg(windows)]
@@ -111,7 +121,10 @@ pub fn builtin_formats() -> Vec<Arc<dyn MediaFormat>> {
 /// The encoders compiled into this crate for the current platform.
 pub fn builtin_encoders() -> Vec<Arc<dyn EncoderFormat>> {
     #[allow(unused_mut)]
-    let mut encoders: Vec<Arc<dyn EncoderFormat>> = vec![Arc::new(export::ImageSequenceFormat)];
+    let mut encoders: Vec<Arc<dyn EncoderFormat>> = vec![
+        Arc::new(export::ImageSequenceFormat),
+        Arc::new(mov_animation::AnimationFormat),
+    ];
     #[cfg(target_vendor = "apple")]
     encoders.push(Arc::new(apple::AvWriterFormat));
     #[cfg(windows)]
@@ -127,5 +140,7 @@ pub fn builtin_trimmers() -> Vec<Arc<dyn Trimmer>> {
     ))];
     #[cfg(target_vendor = "apple")]
     trimmers.push(Arc::new(apple::AvTrimmer));
+    #[cfg(windows)]
+    trimmers.push(Arc::new(media_foundation::MfTrimmer));
     trimmers
 }

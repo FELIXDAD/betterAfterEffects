@@ -18,10 +18,12 @@ pub mod cli;
 pub mod console;
 pub mod crash;
 pub mod dirs;
+pub mod disk;
 pub mod logging;
 pub mod memory;
 pub mod settings;
 pub mod single_instance;
+mod stack;
 mod time;
 pub use time::utc_label;
 
@@ -39,9 +41,66 @@ pub const APP_ID: &str = "io.github.felixdad.bae";
 /// Application version (workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Opens `path` in the application the system uses for it (Edit ▸ Edit
-/// Original).
+/// What BAE asked the system to open: a file or URL in its application, or
+/// a file shown in Finder / Explorer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Launch {
+    Open(std::path::PathBuf),
+    Reveal(std::path::PathBuf),
+}
+
+static RECORDED: std::sync::Mutex<Option<Vec<Launch>>> = std::sync::Mutex::new(None);
+
+/// Tests and acceptance runs: [`open`] and [`reveal`] are recorded (see
+/// [`take_launches`]) instead of starting the browser, Finder or Explorer.
+pub fn record_launches() {
+    let mut r = RECORDED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if r.is_none() {
+        *r = Some(Vec::new());
+    }
+}
+
+/// The launches recorded since the last call ([`record_launches`]).
+pub fn take_launches() -> Vec<Launch> {
+    RECORDED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_mut()
+        .map(std::mem::take)
+        .unwrap_or_default()
+}
+
+/// Records `launch` instead of starting it when recording; a debug build
+/// running a test (a libtest thread, named after the test) always records,
+/// so no test opens the user's browser or Finder.
+fn recorded(launch: Launch) -> bool {
+    let mut r = RECORDED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let test_thread = std::thread::current()
+        .name()
+        .is_some_and(|n| n != "main" && n.contains("::"));
+    if r.is_none() && cfg!(debug_assertions) && test_thread {
+        *r = Some(Vec::new());
+    }
+    match r.as_mut() {
+        Some(list) => {
+            tracing::debug!("not launched while testing: {launch:?}");
+            list.push(launch);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Opens `path` (a file, or a URL) in the application the system uses for it
+/// (Edit ▸ Edit Original, the Help menu's pages).
 pub fn open(path: &std::path::Path) {
+    if recorded(Launch::Open(path.to_owned())) {
+        return;
+    }
     let result = if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(path).spawn()
     } else if cfg!(windows) {
@@ -58,29 +117,43 @@ pub fn open(path: &std::path::Path) {
     }
 }
 
-/// One-line version string for logs and crash reports, e.g.
-/// `BAE 0.1.0 (aarch64-macos, release)`.
 /// Shows `path` selected in Finder / Explorer (other systems: its folder).
 pub fn reveal(path: &std::path::Path) {
-    let result = if cfg!(target_os = "macos") {
-        std::process::Command::new("open")
-            .arg("-R")
-            .arg(path)
-            .spawn()
-    } else if cfg!(windows) {
+    if recorded(Launch::Reveal(path.to_owned())) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open")
+        .arg("-R")
+        .arg(path)
+        .spawn();
+    #[cfg(windows)]
+    let result = {
+        use std::os::windows::process::CommandExt;
+        // explorer parses its own command line: a quoted "/select,…" argument
+        // (what `arg` makes of a path with spaces) is not recognised and it
+        // opens Documents instead. Quote only the path.
         std::process::Command::new("explorer")
-            .arg(format!("/select,{}", path.display()))
-            .spawn()
-    } else {
-        std::process::Command::new("xdg-open")
-            .arg(path.parent().unwrap_or(path))
+            .raw_arg(explorer_select_arg(path))
             .spawn()
     };
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let result = std::process::Command::new("xdg-open")
+        .arg(path.parent().unwrap_or(path))
+        .spawn();
     if let Err(error) = result {
         tracing::warn!("could not reveal {}: {error}", path.display());
     }
 }
 
+/// explorer.exe's argument selecting `path`: `/select,"<path>"`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn explorer_select_arg(path: &std::path::Path) -> String {
+    format!("/select,\"{}\"", path.display())
+}
+
+/// One-line version string for logs and crash reports, e.g.
+/// `BAE 0.1.0 (aarch64-macos, release)`.
 pub fn version_line() -> String {
     format!("{APP_NAME} {}", version_details())
 }
@@ -123,5 +196,32 @@ impl bae_app::AppModule for PlatformModule {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+
+    #[test]
+    fn explorer_selects_paths_with_spaces() {
+        // The whole argument must not be quoted, only the path.
+        assert_eq!(
+            explorer_select_arg(std::path::Path::new(
+                r"E:\bae-test\rq final\png\Comp1_0000.png"
+            )),
+            r#"/select,"E:\bae-test\rq final\png\Comp1_0000.png""#
+        );
+    }
+
+    /// Tests never start the browser or Finder: open and reveal are recorded.
+    #[test]
+    fn tests_record_launches_instead_of_starting_programs() {
+        record_launches();
+        open(std::path::Path::new("https://example.invalid/page"));
+        reveal(std::path::Path::new("/tmp/x.png"));
+        let launched = take_launches();
+        assert!(launched.contains(&Launch::Open("https://example.invalid/page".into())));
+        assert!(launched.contains(&Launch::Reveal("/tmp/x.png".into())));
     }
 }

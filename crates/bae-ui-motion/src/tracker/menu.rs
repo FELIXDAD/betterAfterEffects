@@ -80,20 +80,46 @@ fn entries(
         (PATHS, true, Some(display.paths)),
     ]
 }
+/// The one selected property Track this Property can track: a layer's
+/// Position, Rotation or Scale or an effect's point, on an unlocked layer.
+pub(crate) fn trackable_selection(
+    stage: &Stage,
+    s: &crate::session::Session,
+) -> Option<(PrimPath, String)> {
+    match s.selected_props.as_slice() {
+        [(p, a)]
+            if model::trackable_property(stage, p, a)
+                && query::locked_layer_of(stage, p).is_none() =>
+        {
+            Some((p.clone(), a.clone()))
+        }
+        _ => None,
+    }
+}
+
+/// Animation ▸ Track this Property (and the Tracker panel menu): asks for the
+/// motion source, then makes a track whose motion target is the property.
+pub(crate) fn track_this_property(cx: &mut PanelContext<'_>) {
+    let session = common::session(cx.resources);
+    let Some(target) = trackable_selection(cx.stage, &session.lock()) else {
+        return;
+    };
+    let shared = shared(cx.resources);
+    let mut s = shared.lock().unwrap();
+    if s.job.is_some() {
+        return;
+    }
+    s.choose_source = Some(SourceDialog {
+        target,
+        source: s.source.clone(),
+    });
+    drop(s);
+    cx.open_panel("tracker");
+}
+
 pub(super) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>) {
     let session = common::session(cx.resources);
-    let property = {
-        let s = session.lock();
-        match s.selected_props.as_slice() {
-            [(p, a)]
-                if model::trackable_property(cx.stage, p, a)
-                    && query::locked_layer_of(cx.stage, p).is_none() =>
-            {
-                Some((p.clone(), a.clone()))
-            }
-            _ => None,
-        }
-    };
+    let property = trackable_selection(cx.stage, &session.lock());
     let shared = shared(cx.resources);
     let mut s = shared.lock().unwrap();
     let current = s.current.clone().filter(|t| {
@@ -194,5 +220,68 @@ mod tests {
         let active = entries(true, true, true, false, &display);
         assert!(active[0].1 && active[1].1 && active[4].1);
         assert!(!entries(true, true, true, true, &display)[4].1);
+    }
+
+    /// Animation ▸ Track this Property on a layer's Position: the motion
+    /// source dialog for that property, the Tracker panel open; nothing for an
+    /// untrackable property.
+    #[test]
+    fn track_this_property_asks_for_the_motion_source() {
+        use bae_model::{AuthorId, CommandRegistry};
+        use bae_ui::{PanelId, PanelRequests};
+        let mut reg = CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut reg);
+        let author = AuthorId::new("user:test").unwrap();
+        let mut stage = Stage::new();
+        let comp = reg
+            .execute(
+                &mut stage,
+                &author,
+                "comp.create",
+                json!({"width": 64, "height": 64, "fps": 30}),
+            )
+            .unwrap()
+            .output["path"]
+            .clone();
+        let comp: PrimPath = serde_json::from_value(comp).unwrap();
+        let layer = reg
+            .execute(
+                &mut stage,
+                &author,
+                "layer.create",
+                json!({"comp": comp, "kind": "solid"}),
+            )
+            .unwrap()
+            .output["path"]
+            .clone();
+        let layer: PrimPath = serde_json::from_value(layer).unwrap();
+        let mut resources = Resources::new();
+        resources.insert(crate::session::SharedSession::default());
+        resources.insert(Shared::default());
+        let session = common::session(&resources);
+        session.lock().open_comp(&comp);
+        let run = |attr: &str| {
+            session.lock().selected_props = vec![(layer.clone(), attr.to_owned())];
+            let mut requests = PanelRequests::default();
+            let id = PanelId::new("timeline");
+            let mut cx =
+                PanelContext::new(&id, "Timeline", &stage, &author, &resources, &mut requests);
+            track_this_property(&mut cx);
+            let target = shared(&resources)
+                .lock()
+                .unwrap()
+                .choose_source
+                .take()
+                .map(|d| d.target);
+            (target, requests.open)
+        };
+        let (target, open) = run("transform:opacity");
+        assert!(target.is_none() && open.is_empty());
+        let (target, open) = run("transform:position");
+        assert_eq!(
+            target,
+            Some((layer.clone(), "transform:position".to_owned()))
+        );
+        assert_eq!(open, vec![PanelId::new("tracker")]);
     }
 }

@@ -341,3 +341,177 @@ fn blobbylize_requests_scene_data_only_for_comp_lights() {
         );
     }
 }
+
+/// CC Ripple Pulse asks for the Pulse Level at 64 delays over Time Span and
+/// ripples from that history; a static level has none and leaves the image.
+#[test]
+fn ripple_pulse_reads_the_level_history_it_asks_for() {
+    use bae_model::Time;
+    use bae_render::effect::ParameterSample;
+    let Some(gpu) = context() else { return };
+    let fx = builtin("CC Ripple Pulse");
+    let rect = IRect::from_size(64, 64);
+    let input = test_image(rect);
+    let inst = instance(
+        "CC Ripple Pulse",
+        vec![
+            (1, Value::Vec2([32., 32.])),
+            (3, Value::Float(1.)),
+            (4, Value::Float(800.)),
+        ],
+    );
+    let base = EffectParams {
+        time: Time::from_seconds(2.),
+        ..EffectParams::new(&inst)
+    };
+    let times = fx.effect().parameter_times(&base);
+    assert_eq!(times.len(), 64);
+    assert_eq!(
+        (times[0], times[63]),
+        (Time::from_seconds(2.), Time::from_seconds(1.))
+    );
+    assert_eq!(fx.effect().parameter_ids(), &[2]);
+    let render = |samples: &[ParameterSample]| {
+        let p = EffectParams {
+            parameter_samples: samples,
+            ..base
+        };
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        let image = input.upload(&gpu, F32);
+        let out = fx.render(&mut target, &p, &image, rect).unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    // A pulse that rose over the last second.
+    let history: Vec<_> = times
+        .iter()
+        .enumerate()
+        .map(|(i, &time)| ParameterSample {
+            time,
+            values: vec![(2, Value::Float(100. * (63 - i) as f64 / 63.))],
+        })
+        .collect();
+    assert_ne!(render(&history).data, input.data, "the history ripples");
+    assert_eq!(render(&[]).data, input.data, "a static level does not");
+}
+
+#[test]
+fn measured_translation_cancels_camera_pan_in_every_warp_method() {
+    let Some(gpu) = context() else {
+        return;
+    };
+    let r = IRect::from_size(32, 24);
+    let input = Pixels::new(r, |x, y| [x as f32 / 32., y as f32 / 24., 0., 1.]);
+    let expected = Pixels::new(r, |x, y| input.get(x + 3, y - 2));
+    for method in 1..=4 {
+        let image = run(
+            &gpu,
+            F32,
+            builtin("ADBE SubspaceStabilizer"),
+            vec![
+                (19, Value::Int(2)),
+                (22, Value::Int(1)),
+                (28, Value::Int(method)),
+                (
+                    bae_model::effect::stabilizer::MOTION,
+                    Value::FloatList([3., -2.].repeat(9)),
+                ),
+            ],
+            &input,
+            r,
+            1.,
+        );
+        assert_close(
+            &image,
+            &expected,
+            IRect::new(2, 3, 27, 22),
+            0.0001,
+            "inverse camera motion",
+        );
+    }
+}
+
+#[test]
+fn rolling_shutter_reverses_readout_for_opposite_scan_directions() {
+    let Some(gpu) = context() else {
+        return;
+    };
+    let rect = IRect::from_size(96, 80);
+    let current = test_image(rect);
+    let previous = Pixels::new(rect, |x, y| current.get_clamped(x + 3, y));
+    let fx = builtin("ADBE Rolling Shutter");
+    let corrected = |direction| {
+        let inst = instance(
+            &fx.info.match_name,
+            vec![
+                (1, Value::Float(100.)),
+                (2, Value::Int(direction)),
+                (4, Value::Int(2)),
+                (6, Value::Float(100.)),
+            ],
+        );
+        let mut p = EffectParams::new(&inst);
+        p.layer_bounds = rect;
+        p.comp_time = p.time_step;
+        p.time = p.comp_time;
+        let dep = fx.effect().layer_dependencies(&p).remove(0);
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        target.set_effect_inputs(vec![(dep, previous.upload(&gpu, F32))], vec![]);
+        let out = fx
+            .render(&mut target, &p, &current.upload(&gpu, F32), rect)
+            .unwrap();
+        target.finish().unwrap();
+        Pixels::download(&gpu, &out)
+    };
+    let top_down = corrected(1);
+    let bottom_up = corrected(2);
+    let mut forward = 0.;
+    let mut reverse = 0.;
+    for y in 8..24 {
+        for x in 12..84 {
+            let want = current.get(x - 1, y)[2];
+            forward += (top_down.get(x, y)[2] - want).abs();
+            reverse += (bottom_up.get(x, y)[2] - want).abs();
+        }
+    }
+    assert!(forward < reverse, "forward {forward}, reverse {reverse}");
+}
+
+/// At half resolution the output of an effect written for full resolution is
+/// placed in the input's (full-resolution) space: Turbulent Displace gave
+/// `(0, 0, 200, 150)` at scale 2 for a 400 × 300 layer, and the next effect
+/// (Fractal Noise) then saw only the top-left quarter of the layer.
+#[test]
+fn reduced_resolution_output_stays_in_layer_space() {
+    let Some(gpu) = context() else { return };
+    let source = Pixels::new(IRect::from_size(200, 150), |_, _| [0.9, 0.8, 0.3, 1.]);
+    let mut image = source.upload(&gpu, F32);
+    image.rect = IRect::from_size(400, 300);
+    image.pixel_scale = 2.;
+    for name in [
+        "ADBE Turbulent Displace",
+        "ADBE Twirl",
+        "ADBE Glo2",
+        "ADBE Mosaic",
+    ] {
+        let inst = instance(name, Vec::new());
+        let p = EffectParams {
+            layer_bounds: image.rect,
+            scale: 0.5,
+            float: true,
+            ..EffectParams::new(&inst)
+        };
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        // The render-pixel ROI of the whole layer.
+        let out = builtin(name)
+            .render(&mut target, &p, &image, IRect::from_size(200, 150))
+            .unwrap();
+        target.finish().unwrap();
+        assert_eq!(out.pixel_scale, 2., "{name}");
+        assert!(
+            out.rect.width() >= 396 && out.rect.height() >= 296,
+            "{name}: {:?}",
+            out.rect
+        );
+    }
+}

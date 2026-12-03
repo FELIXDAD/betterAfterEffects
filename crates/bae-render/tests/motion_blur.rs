@@ -266,3 +266,73 @@ fn both_switches_gate_motion_blur() {
         }
     }
 }
+
+#[test]
+fn nested_samples_use_the_layers_essential_properties() {
+    // The inner solid's position is published; the pre-comp layer keys it
+    // 60 px to the right over frames 0 → 2.
+    let rate = FrameRate::FPS_30;
+    let mut b = SceneBuilder::new();
+    let main = b.comp("main", 120, 40, rate, Time::ONE_SECOND).unwrap();
+    let inner = b.comp("inner", 120, 40, rate, Time::ONE_SECOND).unwrap();
+    for c in [&main, &inner] {
+        b.set(c, "motion_blur", Value::Bool(true)).unwrap();
+    }
+    let solid = b
+        .solid_layer(&inner, "a", [1.0, 1.0, 1.0, 1.0], [20, 20], [10.0, 10.0])
+        .unwrap();
+    b.prim("/comps/inner/essential", "Folder").unwrap();
+    let prop = b
+        .prim("/comps/inner/essential/Property_1", "EssentialProperty")
+        .unwrap();
+    b.set(&prop, "target", Value::PrimRef(solid.clone()))
+        .unwrap();
+    b.set(
+        &prop,
+        "target_attr",
+        Value::String("transform:position".into()),
+    )
+    .unwrap();
+    let pre = b.layer(&main, "pre", "pre_comp", Some(&inner)).unwrap();
+    let frame = rate.frame_duration();
+    for (l, on) in [(&solid, true), (&pre, true)] {
+        b.set(l, "motion_blur", Value::Bool(on)).unwrap();
+    }
+    b.key(
+        &pre,
+        "essential:Property_1",
+        Time::ZERO,
+        Value::Vec3([20.0, 20.0, 0.0]),
+    )
+    .unwrap();
+    b.key(
+        &pre,
+        "essential:Property_1",
+        Time::from_flicks(2 * frame.flicks()),
+        Value::Vec3([80.0, 20.0, 0.0]),
+    )
+    .unwrap();
+    let stage = b.into_stage();
+    let rc = AnimEvaluator::new(None)
+        .evaluate(&stage, &main, frame)
+        .unwrap();
+    let LayerContent::Comp(nested) = &rc.layers.iter().find(|l| l.path == pre).unwrap().content
+    else {
+        panic!("pre-comp content")
+    };
+    let xs: Vec<f64> = nested.layers[0]
+        .motion_samples
+        .iter()
+        .map(|s| s.transform.translation.x)
+        .collect();
+    // 30 px per frame, 180° shutter: 16 left edges over 15 px from 7.5 px
+    // before the frame-time edge (40).
+    assert_eq!(xs.len(), 16, "{xs:?}");
+    let (lo, hi) = xs
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+    assert!(
+        (lo - 32.5).abs() < 0.01 && (hi - (32.5 + 15.0 * 15.0 / 16.0)).abs() < 0.01,
+        "{xs:?}"
+    );
+}

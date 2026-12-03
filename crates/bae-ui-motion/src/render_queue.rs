@@ -19,7 +19,7 @@ use bae_gpu::GpuContext;
 use bae_model::{FrameRate, PrimPath, Stage, Time};
 use bae_motion::query::CompInfo;
 use bae_render::{
-    AnimEvaluator, ExportAlpha, ExportFormat, ExportJob, ExportSettings, RenderError,
+    AnimEvaluator, ExportAlpha, ExportFormat, ExportJob, ExportSettings, ProxyUse, RenderError,
     RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, export_frames,
 };
 use bae_ui::Accessible as _;
@@ -28,6 +28,7 @@ use bae_ui::{Panel, PanelContext, TabInfo, tr};
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
 use crate::panel_columns::{Column, Columns};
 
+mod chrome;
 mod filenames;
 mod item_menu;
 pub(crate) use filenames::add as add_to_queue;
@@ -51,17 +52,34 @@ pub const FORMATS: &[ExportFormat] = &[
     ExportFormat::ProRes422,
     ExportFormat::ProRes,
     ExportFormat::ProRes4444,
+    ExportFormat::QuickTimeAnimation,
     ExportFormat::Wav,
 ];
 
-/// AE 26's Render Settings templates in its menu order; BAE renders at Best
-/// Settings, the others are shown greyed.
-const RS_TEMPLATES: [&str; 5] = [
-    "Best Settings",
-    "DV Settings",
-    "Multi-Machine Settings",
-    "Current Settings",
-    "Draft Settings",
+/// Available render presets use the composition's work area. Field rendering
+/// and multi-machine output require export modes the renderer does not provide.
+const RS_TEMPLATES: [(&str, Option<QueueResolution>, ProxyUse); 5] = [
+    ("Best Settings", Some(QueueResolution::Full), ProxyUse::None),
+    ("DV Settings", None, ProxyUse::None),
+    ("Multi-Machine Settings", None, ProxyUse::None),
+    (
+        "Current Settings",
+        Some(QueueResolution::Current),
+        ProxyUse::Current,
+    ),
+    (
+        "Draft Settings",
+        Some(QueueResolution::Half),
+        ProxyUse::Current,
+    ),
+];
+
+/// Render Settings ▸ Proxy Use, in AE's menu order.
+pub(crate) const PROXY_USES: [(ProxyUse, &str); 4] = [
+    (ProxyUse::Current, "Current Settings"),
+    (ProxyUse::All, "Use All Proxies"),
+    (ProxyUse::CompsOnly, "Use Comp Proxies Only"),
+    (ProxyUse::None, "Use No Proxies"),
 ];
 
 /// What BAE writes for an Output Module template: format, channels, video
@@ -102,17 +120,48 @@ const OM_TEMPLATES: [(&str, Option<OmSettings>); 12] = [
             DEFAULT_BIT_RATE_MBPS,
         )),
     ),
-    ("Lossless with Alpha", None),
-    ("Alpha Only", None),
-    ("Lossless", None),
+    // AE 26: QuickTime Animation ('rle '), every frame a key frame.
+    (
+        "Lossless with Alpha",
+        Some((
+            ExportFormat::QuickTimeAnimation,
+            Channels::RgbAlpha,
+            DEFAULT_BIT_RATE_MBPS,
+        )),
+    ),
+    // AE 26: QuickTime Animation, the alpha channel as grey, no sound.
+    (
+        "Alpha Only",
+        Some((
+            ExportFormat::QuickTimeAnimation,
+            Channels::Alpha,
+            DEFAULT_BIT_RATE_MBPS,
+        )),
+    ),
+    (
+        "Lossless",
+        Some((
+            ExportFormat::QuickTimeAnimation,
+            Channels::Rgb,
+            DEFAULT_BIT_RATE_MBPS,
+        )),
+    ),
+    // AE 26: Apple ProRes 422 ('apcn').
     (
         "High Quality",
-        Some((ExportFormat::ProRes, Channels::Rgb, DEFAULT_BIT_RATE_MBPS)),
+        Some((
+            ExportFormat::ProRes422,
+            Channels::Rgb,
+            DEFAULT_BIT_RATE_MBPS,
+        )),
     ),
 ];
 
 /// The Output Module template an item's settings match, if any.
 fn om_template(item: &QueueOutput) -> Option<&'static str> {
+    if !item.plain() {
+        return None;
+    }
     OM_TEMPLATES.iter().find_map(|(name, t)| {
         let (f, c, rate) = (*t)?;
         let rate_matches = !has_bit_rate(f) || (item.bit_rate_mbps - rate).abs() < 1e-6;
@@ -137,9 +186,7 @@ fn template_menu(
     selected: Option<&str>,
     can_save: bool,
 ) -> Option<TemplatePick> {
-    let resp = ui
-        .add(egui::Button::new("▾").frame(false).small())
-        .labeled(egui::WidgetType::Button, label);
+    let resp = chrome::chevron_box(ui, label);
     let mut picked = None;
     egui::Popup::menu(&resp).id(id).show(|ui| {
         let current = items.iter().find(|(name, _)| Some(*name) == selected);
@@ -185,19 +232,44 @@ pub fn format_available(format: ExportFormat) -> bool {
         }
         _ => {}
     }
-    format == ExportFormat::Wav || format.is_image() || cfg!(target_os = "macos")
+    // Animation movies are written by BAE itself on every platform.
+    format == ExportFormat::Wav
+        || format == ExportFormat::QuickTimeAnimation
+        || format.is_image()
+        || cfg!(target_os = "macos")
 }
 
 #[cfg(windows)]
-static MOVIE_ENCODERS: std::sync::OnceLock<[bool; 2]> = std::sync::OnceLock::new();
+fn probe_movie_formats() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        if let Err(err) = std::thread::Builder::new()
+            .name("bae-output-formats".into())
+            .spawn(|| {
+                for format in [ExportFormat::H264, ExportFormat::Hevc] {
+                    format_available(format);
+                    bae_gpu::warm_up::request_redraw();
+                }
+            })
+        {
+            tracing::warn!("could not start output format detection: {err}");
+        }
+    });
+}
 
 /// The menu never waits for Media Foundation enumeration on the UI thread.
 pub(crate) fn ui_format_available(format: ExportFormat) -> bool {
     #[cfg(windows)]
-    if matches!(format, ExportFormat::H264 | ExportFormat::Hevc) {
-        return MOVIE_ENCODERS
-            .get()
-            .is_some_and(|m| m[usize::from(format == ExportFormat::Hevc)]);
+    match format {
+        ExportFormat::H264 | ExportFormat::Hevc => {
+            let codec = if format == ExportFormat::H264 {
+                bae_media::VideoCodec::H264
+            } else {
+                bae_media::VideoCodec::Hevc
+            };
+            return bae_media::media_foundation::cached_encoder_availability(codec) == Some(true);
+        }
+        _ => {}
     }
     format_available(format)
 }
@@ -205,11 +277,61 @@ pub(crate) fn ui_format_available(format: ExportFormat) -> bool {
 /// The output's channels (AE output module "Channels").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channels {
-    /// Color over the comp background, no alpha.
+    /// Color over the comp background (or unmatted), no alpha.
     Rgb,
-    /// Color and straight alpha (EXR: premultiplied, as EXR requires).
+    /// The alpha channel as a grey image.
+    Alpha,
+    /// Color and alpha (premultiplied or straight, see
+    /// [`QueueOutput::straight`]).
     RgbAlpha,
 }
+
+/// Bits per channel a new output module of `format` writes: 8 (Millions of
+/// Colors), EXR half float (its 32-bit float option off, as in AE).
+pub fn default_bits(format: ExportFormat) -> u8 {
+    if format == ExportFormat::Exr { 16 } else { 8 }
+}
+
+/// The depths AE offers for `format` (bits per channel; EXR's Floating
+/// Point is 16 or 32 per its options): Millions of Colors (8), Trillions of
+/// Colors (16), Floating Point (32).
+pub fn depths(format: ExportFormat) -> &'static [u8] {
+    match format {
+        ExportFormat::Png => &[8, 16],
+        ExportFormat::Tiff => &[8, 16, 32],
+        ExportFormat::Exr => &[16, 32],
+        ExportFormat::Wav => &[],
+        _ => &[8],
+    }
+}
+
+/// The Color a format fixes when it writes alpha: PNG stores straight
+/// alpha, OpenEXR premultiplied (AE greys the menu).
+pub fn fixed_straight(format: ExportFormat, channels: Channels) -> Option<bool> {
+    match (format, channels) {
+        (ExportFormat::Png, Channels::RgbAlpha) => Some(true),
+        (ExportFormat::Exr, Channels::RgbAlpha) => Some(false),
+        _ => None,
+    }
+}
+
+/// AE's OpenEXR compressions: (name in its menu, `bae render` name); Piz is
+/// the default.
+pub const EXR_COMPRESSIONS: [(&str, &str); 10] = [
+    ("None", "none"),
+    ("RLE", "rle"),
+    ("Zip", "zips"),
+    ("Zip16", "zip"),
+    ("Piz", "piz"),
+    ("PXR24", "pxr24"),
+    ("B44", "b44"),
+    ("B44A", "b44a"),
+    ("DWAA", "dwaa"),
+    ("DWAB", "dwab"),
+];
+
+/// A new OpenEXR output module's compression (AE: Piz).
+pub const DEFAULT_EXR_COMPRESSION: &str = "piz";
 
 /// Whether `format` can carry an alpha channel.
 pub fn supports_alpha(format: ExportFormat) -> bool {
@@ -239,9 +361,9 @@ pub fn default_channels(format: ExportFormat) -> Channels {
     }
 }
 
-/// Target bit rate of a new H.264 / HEVC output module, in Mbps (AE's
-/// default "H.264 - Match Render Settings - 40 Mbps").
-pub const DEFAULT_BIT_RATE_MBPS: f64 = 40.0;
+/// Target bit rate of a new H.264 / HEVC output module, in Mbps (AE 26's
+/// Movie Default "H.264 - Match Render Settings - 15 Mbps").
+pub const DEFAULT_BIT_RATE_MBPS: f64 = 15.0;
 
 /// Whether `format` has a target bit rate option.
 pub fn has_bit_rate(format: ExportFormat) -> bool {
@@ -252,6 +374,48 @@ pub fn has_bit_rate(format: ExportFormat) -> bool {
             | ExportFormat::QuickTimeH264
             | ExportFormat::QuickTimeHevc
     )
+}
+
+/// The resolution selected in Render Settings or a render template.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum QueueResolution {
+    Current,
+    #[default]
+    Full,
+    Half,
+    Third,
+    Quarter,
+}
+
+impl QueueResolution {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Current,
+        Self::Full,
+        Self::Half,
+        Self::Third,
+        Self::Quarter,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Current => "Current Settings",
+            Self::Full => "Full",
+            Self::Half => "Half",
+            Self::Third => "Third",
+            Self::Quarter => "Quarter",
+        }
+    }
+
+    pub(crate) fn resolve(self, current: u32) -> bae_render::Resolution {
+        use bae_render::Resolution;
+        match self {
+            Self::Current => Resolution::Custom(current),
+            Self::Full => Resolution::Full,
+            Self::Half => Resolution::Half,
+            Self::Third => Resolution::Third,
+            Self::Quarter => Resolution::Quarter,
+        }
+    }
 }
 
 /// State of a queued item.
@@ -308,6 +472,13 @@ pub struct QueueItem {
     pub start: i64,
     /// Last frame (inclusive).
     pub end: i64,
+    /// The rendered size, independent of the output module.
+    pub(crate) resolution: QueueResolution,
+    /// Render Settings ▸ Proxy Use (Best Settings: none).
+    pub(crate) proxy_use: ProxyUse,
+    /// Post-Render Action ▸ Set Proxy (File ▸ Create Proxy): once rendered,
+    /// the output becomes this item's proxy.
+    pub(crate) set_proxy: Option<PrimPath>,
     /// Current state.
     pub status: ItemStatus,
     /// The Render column's check box: unchecked items stay in the queue but
@@ -342,9 +513,166 @@ pub struct QueueOutput {
     pub bit_rate_mbps: f64,
     /// QuickTime PCM audio, or AAC when unchecked.
     pub pcm_audio: bool,
+    /// Bits per channel (see [`depths`]).
+    pub bits: u8,
+    /// Color: Straight (Unmatted) instead of Premultiplied (Matted); some
+    /// formats fix it ([`fixed_straight`]).
+    pub straight: bool,
+    /// TIFF `lzw`, an OpenEXR compression ([`EXR_COMPRESSIONS`]); `None`:
+    /// the format's default (TIFF uncompressed, EXR Piz).
+    pub compression: Option<String>,
+    /// Starting # of an image sequence; `None`: Use Comp Frame Number.
+    pub start_number: Option<i64>,
+    /// Resize and Crop.
+    pub geometry: OutputGeometry,
+    /// Output Audio, sample rate, bit depth and channels.
+    pub audio: QueueAudio,
+}
+
+/// AE's Output Audio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum OutputAudio {
+    /// Always (a silent track when the comp has no audio).
+    On,
+    /// When the comp has audio.
+    Auto,
+    Off,
+}
+
+/// An output module's sound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct QueueAudio {
+    pub output: OutputAudio,
+    /// Samples per second ([`audio_rates`]).
+    pub rate: u32,
+    /// [`AUDIO_BITS`].
+    pub bits: u16,
+    /// 1 (Mono) or 2 (Stereo).
+    pub channels: u16,
+}
+
+impl QueueAudio {
+    /// AE's: 48 kHz, 16 Bit, Stereo; Output On for a sound file, else Auto.
+    pub fn for_format(format: ExportFormat) -> Self {
+        Self {
+            output: if format == ExportFormat::Wav {
+                OutputAudio::On
+            } else {
+                OutputAudio::Auto
+            },
+            rate: 48_000,
+            bits: 16,
+            channels: 2,
+        }
+    }
+
+    fn export(self) -> bae_render::export::ExportAudioFormat {
+        use bae_render::export::AudioOutput;
+        bae_render::export::ExportAudioFormat {
+            output: match self.output {
+                OutputAudio::On => AudioOutput::On,
+                OutputAudio::Auto => AudioOutput::Auto,
+                OutputAudio::Off => AudioOutput::Off,
+            },
+            rate: self.rate,
+            bits: self.bits,
+            channels: self.channels,
+        }
+    }
+}
+
+/// AE's Audio Bit Depth choices (32 Bit is float).
+pub const AUDIO_BITS: [u16; 3] = [8, 16, 32];
+
+/// The sample rates AE offers for `format`'s sound: AAC (H.264, QuickTime
+/// without PCM) takes fewer (Windows' encoder only 44.1 and 48 kHz).
+pub fn audio_rates(format: ExportFormat, pcm_audio: bool) -> &'static [u32] {
+    let aac = matches!(format, ExportFormat::H264 | ExportFormat::Hevc)
+        || (format.is_quicktime() && format != ExportFormat::QuickTimeAnimation && !pcm_audio);
+    if aac && cfg!(windows) {
+        &[44_100, 48_000]
+    } else if aac {
+        &[16_000, 22_050, 24_000, 32_000, 44_100, 48_000]
+    } else {
+        &[
+            8_000, 11_025, 16_000, 22_050, 32_000, 44_100, 48_000, 88_200, 96_000,
+        ]
+    }
+}
+
+/// An output module's Resize and Crop (AE keeps their values while they are
+/// off).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct OutputGeometry {
+    /// Resize on.
+    pub resize: bool,
+    /// Resize to, pixels; `None`: the rendered size.
+    pub size: Option<[u32; 2]>,
+    /// The Composition Settings preset picked in Resize to (`None`: Custom).
+    pub preset: Option<usize>,
+    pub lock_aspect: bool,
+    /// Resize Quality High (else Low).
+    pub high_quality: bool,
+    /// Crop on.
+    pub crop: bool,
+    /// Use Region of Interest (the edges come from the viewer's).
+    pub roi: bool,
+    /// Pixels taken off the top, left, bottom and right; negative ones add.
+    pub edges: [i32; 4],
+}
+
+impl Default for OutputGeometry {
+    fn default() -> Self {
+        Self {
+            resize: false,
+            size: None,
+            preset: None,
+            lock_aspect: true,
+            high_quality: true,
+            crop: false,
+            roi: false,
+            edges: [0; 4],
+        }
+    }
 }
 
 impl QueueOutput {
+    /// A new output module of `format` writing `output`.
+    fn new(format: ExportFormat, output: String, naming: filenames::Naming) -> Self {
+        Self {
+            naming,
+            template: None,
+            format,
+            output,
+            channels: default_channels(format),
+            bit_rate_mbps: DEFAULT_BIT_RATE_MBPS,
+            pcm_audio: true,
+            bits: default_bits(format),
+            straight: false,
+            compression: None,
+            start_number: None,
+            geometry: OutputGeometry::default(),
+            audio: QueueAudio::for_format(format),
+        }
+    }
+
+    /// The Color written: the format's when it fixes one.
+    pub fn is_straight(&self) -> bool {
+        fixed_straight(self.format, self.channels).unwrap_or(self.straight)
+    }
+
+    /// Depth, Color, compression and numbering are AE's defaults (what its
+    /// built-in templates keep).
+    pub fn plain(&self) -> bool {
+        self.bits == default_bits(self.format)
+            && !self.straight
+            && self.compression.is_none()
+            && self.start_number.is_none()
+            && !self.geometry.resize
+            && !self.geometry.crop
+            && (self.format.is_image() || self.audio == QueueAudio::for_format(self.format))
+    }
     /// Switches the format, the output's extension and its frame numbering
     /// with it (a movie is one file, a sequence numbers its files), and the
     /// channels to the format's default.
@@ -352,6 +680,17 @@ impl QueueOutput {
         let from = self.format;
         self.format = format;
         self.channels = default_channels(format);
+        self.bits = default_bits(format);
+        self.compression = None;
+        // A sound file always writes sound; leaving one, back to Auto.
+        if format == ExportFormat::Wav {
+            self.audio.output = OutputAudio::On;
+        } else if from == ExportFormat::Wav {
+            self.audio.output = OutputAudio::Auto;
+        }
+        if !audio_rates(format, self.pcm_audio).contains(&self.audio.rate) {
+            self.audio.rate = 48_000;
+        }
         let path = Path::new(&self.output);
         if !path.extension().is_some_and(|e| {
             ExportFormat::parse(&e.to_string_lossy().to_ascii_lowercase()).is_some()
@@ -386,11 +725,28 @@ pub struct RenderQueue {
     /// wait for the next Render, the snapshot does not have their edits).
     batch: Vec<u64>,
     sequence_files_per_folder: Option<usize>,
+    audio_block: Option<[u32; 4]>,
     render_threads: Option<usize>,
     repaint: Option<egui::Context>,
+    /// The render items selected in the Render Queue panel (Composition >
+    /// Add Output Module works on them).
+    selected: Vec<u64>,
 }
 
 impl RenderQueue {
+    /// The render items selected in the Render Queue panel.
+    pub fn selected(&self) -> &[u64] {
+        &self.selected
+    }
+
+    /// Composition > Add Output Module: a module more on each selected item
+    /// that is not rendering (a copy of its first, AE).
+    pub fn add_output_to_selected(&mut self) {
+        for id in self.selected.clone() {
+            self.add_output(id);
+        }
+    }
+
     /// The items in order.
     pub fn items(&self) -> &[QueueItem] {
         &self.items
@@ -463,10 +819,12 @@ impl RenderQueue {
         std::mem::take(&mut self.started_since_autosave)
     }
 
-    /// Queues `comp` over its work area, using H.264 on macOS and PNG elsewhere, in a folder
+    /// Queues `comp` over its work area with AE's default output module, in a folder
     /// named after the comp under `output_dir`. Returns the item id.
     pub fn add(&mut self, comp: &CompInfo, output_dir: &Path) -> u64 {
-        let format = if cfg!(target_os = "macos") {
+        // AE's Movie Default, "H.264 - Match Render Settings - 15 Mbps"
+        // (systems without an H.264 encoder: PNG Sequence).
+        let format = if cfg!(any(target_os = "macos", windows)) {
             ExportFormat::H264
         } else {
             ExportFormat::Png
@@ -491,19 +849,18 @@ impl RenderQueue {
             comp_name: comp.name.clone(),
             rate,
             render_template: None,
-            outputs: vec![QueueOutput {
-                naming: filenames::Naming::in_comp_folder(output_dir),
-                template: None,
+            outputs: vec![QueueOutput::new(
                 format,
-                output: output.to_string_lossy().into_owned(),
-                channels: default_channels(format),
-                bit_rate_mbps: DEFAULT_BIT_RATE_MBPS,
-                pcm_audio: true,
-            }],
+                output.to_string_lossy().into_owned(),
+                filenames::Naming::in_comp_folder(output_dir),
+            )],
             log: LogMode::Errors,
             log_file: None,
             start,
             end,
+            resolution: QueueResolution::Full,
+            proxy_use: ProxyUse::None,
+            set_proxy: None,
             status: ItemStatus::Queued,
             render: true,
             comment: String::new(),
@@ -542,6 +899,70 @@ impl RenderQueue {
             item.outputs[0].naming.pattern = None;
             item.start = f;
             item.end = f;
+        }
+        id
+    }
+
+    /// File ▸ Create Proxy ▸ Still… / Movie…: `comp` at Draft Settings (half
+    /// resolution, Current Settings proxies) into `output`, lossless with alpha (PNG; a numbered
+    /// sequence for a movie, the whole comp); once rendered it becomes the
+    /// comp's proxy (AE's Post-Render Action: Set Proxy). `still`: the frame.
+    pub(crate) fn add_proxy(&mut self, comp: &CompInfo, output: &Path, still: Option<i64>) -> u64 {
+        let dir = output.parent().unwrap_or(Path::new(""));
+        let id = match still {
+            Some(frame) => self.add_frame(comp, dir, frame),
+            None => self.add_with_format(comp, dir, ExportFormat::Png),
+        };
+        let output = match still {
+            Some(_) => output.to_owned(),
+            None if output.to_string_lossy().contains("[#") => output.to_owned(),
+            None => {
+                let stem = output.file_stem().unwrap_or_default().to_string_lossy();
+                output.with_file_name(format!("{stem}_[####].png"))
+            }
+        };
+        if let Some(item) = self.item_mut(id) {
+            if still.is_none() {
+                item.start = 0;
+                item.end = (comp.frame_count() - 1).max(0);
+            }
+            // Draft Settings: half resolution, Current Settings proxies.
+            item.resolution = QueueResolution::Half;
+            item.proxy_use = ProxyUse::Current;
+            item.set_proxy = Some(comp.path.clone());
+            let module = &mut item.outputs[0];
+            module.output = output.to_string_lossy().into_owned();
+            module.naming.pattern = None;
+            module.channels = Channels::RgbAlpha;
+        }
+        id
+    }
+
+    /// Composition ▸ Save Current Preview…: `comp`'s frames `start..=end`
+    /// at `resolution` into `output`, in the default movie format (AE's
+    /// Save Current Preview Default output module); a sequence numbers its
+    /// files.
+    pub(crate) fn add_preview(
+        &mut self,
+        comp: &CompInfo,
+        output: &Path,
+        (start, end): (i64, i64),
+        resolution: QueueResolution,
+    ) -> u64 {
+        let id = self.add(comp, output.parent().unwrap_or(Path::new("")));
+        if let Some(item) = self.item_mut(id) {
+            item.start = start;
+            item.end = end.max(start);
+            item.resolution = resolution;
+            let module = &mut item.outputs[0];
+            let output = if module.format.is_image() && !output.to_string_lossy().contains("[#") {
+                let stem = output.file_stem().unwrap_or_default().to_string_lossy();
+                output.with_file_name(format!("{stem}_[####].{}", module.format.extension()))
+            } else {
+                output.to_owned()
+            };
+            module.output = output.to_string_lossy().into_owned();
+            module.naming.pattern = None;
         }
         id
     }
@@ -685,9 +1106,15 @@ impl RenderQueue {
             outputs: item.outputs.clone(),
             log: item.log,
             sequence_files_per_folder: self.sequence_files_per_folder,
+            audio_block: self.audio_block.map(|[h, m, s, frames]| {
+                let seconds = f64::from(h) * 3600.0 + f64::from(m) * 60.0 + f64::from(s);
+                Time::from_seconds(seconds) + item.rate.frame_to_time(i64::from(frames))
+            }),
             render_threads: self.render_threads,
             start: item.start,
             end: item.end,
+            resolution: item.resolution,
+            proxy_use: item.proxy_use,
             cancel: item.cancel.clone(),
         })
     }
@@ -834,9 +1261,12 @@ pub(crate) struct Job {
     outputs: Vec<QueueOutput>,
     log: LogMode,
     sequence_files_per_folder: Option<usize>,
+    audio_block: Option<Time>,
     render_threads: Option<usize>,
     start: i64,
     end: i64,
+    resolution: QueueResolution,
+    proxy_use: ProxyUse,
     cancel: Arc<AtomicBool>,
 }
 
@@ -852,17 +1282,63 @@ fn render_threads(prefs: &bae_prefs::Preferences, cores: usize) -> usize {
 
 /// The export settings of a job's output module; `threads` from Memory &
 /// CPU (multi-frame rendering).
-fn export_settings(job: &QueueOutput, output: PathBuf, threads: Option<usize>) -> ExportSettings {
+fn export_settings(
+    job: &QueueOutput,
+    output: PathBuf,
+    threads: Option<usize>,
+    audio_block: Option<Time>,
+) -> ExportSettings {
     let mut settings = ExportSettings::new(job.format, output);
+    if let Some(duration) = audio_block {
+        settings.audio_block = duration;
+    }
     if let Some(threads) = threads {
         settings.threads = Some(threads);
         settings.frames_in_flight = threads.min(bae_render::export::READBACK_DEPTH);
     }
     settings.pcm_audio = job.pcm_audio && job.format.is_quicktime();
+    if !job.format.is_image() {
+        settings.audio = job.audio.export();
+        if job.format == ExportFormat::Wav {
+            settings.audio.output = bae_render::export::AudioOutput::On;
+        }
+    }
+    let alpha = supports_alpha(job.format);
     settings.alpha = match job.channels {
-        Channels::RgbAlpha if supports_alpha(job.format) => ExportAlpha::Straight,
+        Channels::RgbAlpha if alpha && job.is_straight() => ExportAlpha::Straight,
+        Channels::RgbAlpha if alpha => ExportAlpha::Premultiplied,
+        Channels::Alpha if alpha => ExportAlpha::AlphaOnly,
+        _ if job.is_straight() => ExportAlpha::Unmatted,
         _ => ExportAlpha::Background,
     };
+    if depths(job.format).len() > 1 && depths(job.format).contains(&job.bits) {
+        settings.bits = Some(job.bits);
+    }
+    settings.compression = match job.format {
+        ExportFormat::Tiff => job.compression.clone().filter(|c| c == "lzw"),
+        ExportFormat::Exr => Some(
+            job.compression
+                .clone()
+                .filter(|c| EXR_COMPRESSIONS.iter().any(|(_, n)| n == c))
+                .unwrap_or_else(|| DEFAULT_EXR_COMPRESSION.into()),
+        ),
+        _ => None,
+    };
+    if job.format.is_image() {
+        settings.start_number = job.start_number;
+    }
+    let g = &job.geometry;
+    if g.resize
+        && let Some(size) = g.size
+    {
+        settings.resize = Some(bae_render::export::ExportResize {
+            size,
+            high_quality: g.high_quality,
+        });
+    }
+    if g.crop {
+        settings.crop = g.edges;
+    }
     if has_bit_rate(job.format) {
         settings.bit_rate = Some((job.bit_rate_mbps.clamp(0.1, 800.0) * 1e6) as u64);
     }
@@ -920,6 +1396,7 @@ pub(crate) fn render_job(
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<ItemStatus, RenderError> {
     let started = Instant::now();
+    evaluator.set_proxy_use(job.proxy_use);
     let info = bae_motion::query::comp_info(stage, &job.comp)
         .ok_or_else(|| RenderError::Other(tr("The composition no longer exists.").to_owned()))?;
     // AE limits the range to the comp.
@@ -937,6 +1414,9 @@ pub(crate) fn render_job(
     // A `#` run in the name numbers the frames, one frame too (#207);
     // export_frames decides, like `bae render`.
     let request = RenderRequest {
+        resolution: job
+            .resolution
+            .resolve(crate::viewer::comp_resolution(stage, &job.comp)),
         purpose: RenderPurpose::Final,
         ..RenderRequest::default()
     };
@@ -945,7 +1425,7 @@ pub(crate) fn render_job(
         .iter()
         .map(|o| {
             let path = output_path(Path::new(&o.output), o.format, &info.name)?;
-            let settings = export_settings(o, path.clone(), job.render_threads);
+            let settings = export_settings(o, path.clone(), job.render_threads, job.audio_block);
             settings.validate(job.rate, &request)?;
             Ok((path, settings))
         })
@@ -1078,6 +1558,7 @@ pub fn start(
         if !queue.begin() {
             return Ok(());
         }
+        queue.audio_block = bae_prefs::parse_timecode(prefs.str("audio.audio_block_duration"));
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
         queue.render_threads = Some(render_threads(&prefs, cores));
         queue.sequence_files_per_folder = prefs
@@ -1150,6 +1631,8 @@ pub(crate) fn run_worker(
             ..RendererConfig::default()
         },
     );
+    // Rendering in the background: the UI keeps getting the GPU.
+    renderer.yield_to_ui(true);
     for provider in providers {
         renderer.providers_mut().register(provider.clone());
     }
@@ -1217,38 +1700,6 @@ pub(crate) fn run_worker(
     }
 }
 
-/// Shows `path` selected in Finder / Explorer (its folder elsewhere).
-pub fn reveal(path: &Path) {
-    #[cfg(target_os = "macos")]
-    let result = std::process::Command::new("open")
-        .arg("-R")
-        .arg(path)
-        .spawn();
-    #[cfg(windows)]
-    let result = {
-        use std::os::windows::process::CommandExt;
-        // explorer parses its own command line: a quoted "/select,…" argument
-        // (what `arg` makes of a path with spaces) is not recognised and it
-        // opens Documents instead. Quote only the path.
-        std::process::Command::new("explorer")
-            .raw_arg(explorer_select_arg(path))
-            .spawn()
-    };
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let result = std::process::Command::new("xdg-open")
-        .arg(path.parent().unwrap_or(path))
-        .spawn();
-    if let Err(error) = result {
-        tracing::warn!("cannot show {}: {error}", path.display());
-    }
-}
-
-/// explorer.exe's argument selecting `path`: `/select,"<path>"`.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn explorer_select_arg(path: &Path) -> String {
-    format!("/select,\"{}\"", path.display())
-}
-
 /// "Show in Finder" in the platform's words.
 fn reveal_label() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -1276,10 +1727,132 @@ const COLUMNS: &[Column] = &[
     Column::new("Estimated Time", 100.0, false, false),
 ];
 
+/// File ▸ Create Proxy ▸ Still… / Movie…: asks where (a PNG), queues the
+/// selected comp (or the active one) to render its proxy and shows the Render
+/// Queue. A still is the comp's current frame.
+pub(crate) fn create_proxy(cx: &mut PanelContext<'_>, session: &crate::SharedSession, still: bool) {
+    let comp = {
+        let s = session.lock();
+        s.selected_items
+            .iter()
+            .find(|p| {
+                cx.stage
+                    .prim(p)
+                    .is_some_and(|v| v.is_a(&bae_model::PrimType::COMP))
+            })
+            .cloned()
+            .or_else(|| s.active_comp.clone())
+    };
+    let Some(info) = comp.and_then(|c| bae_motion::query::comp_info(cx.stage, &c)) else {
+        return;
+    };
+    let name = sanitize(&info.name);
+    let request = bae_ui::files::SaveRequest {
+        title: tr("Create Proxy").to_owned(),
+        filters: vec![(tr("PNG Sequence").to_owned(), vec!["png".to_owned()])],
+        directory: Some(default_output_dir().join(&name)),
+        file_name: format!("{name}_Proxy.png"),
+    };
+    let Some(path) = cx
+        .resources
+        .get::<bae_ui::files::SharedFilePicker>()
+        .and_then(|picker| picker.0.save(&request))
+    else {
+        return;
+    };
+    let frame = still.then(|| {
+        let t = session.lock().time(&info.path);
+        info.frame_rate.time_to_frame(t)
+    });
+    shared(cx.resources).lock().add_proxy(&info, &path, frame);
+    cx.open_panel("render_queue");
+}
+
 /// The Render Queue panel.
+/// The Render Queue panel's own AE shortcuts (`RQOutlinePano`, `CPanoRender`).
+pub(crate) mod keys {
+    /// Enter / Return: Render.
+    pub const START: &str = "motion.comp.start_rendering";
+    /// Cmd/Ctrl+. or Esc: Stop.
+    pub const STOP: &str = "motion.comp.stop_rendering";
+    /// Down / Up (Shift adds): the next / previous render item.
+    pub const SELECT_NEXT: &str = "motion.panel.select_next";
+    pub const SELECT_PREVIOUS: &str = "motion.panel.select_previous";
+    /// Right / Left: twirl the selected items open / closed.
+    pub const TWIRL_OPEN: &str = "motion.panel.twirl_open";
+    pub const TWIRL_CLOSED: &str = "motion.panel.twirl_closed";
+}
+
+impl RenderQueuePanel {
+    /// (selected, twirled closed) of a render item's row.
+    #[cfg(test)]
+    pub(crate) fn view_state(&self, id: u64) -> (bool, bool) {
+        self.views
+            .get(&id)
+            .map_or((false, false), |v| (v.selected, v.collapsed))
+    }
+
+    /// Render, Stop, and moving and twirling the selection with the arrow keys.
+    fn panel_key(&mut self, inv: &bae_ui::Invocation, cx: &PanelContext<'_>) -> bool {
+        let queue = shared(cx.resources);
+        match inv.id.as_str() {
+            keys::START => {
+                if !queue.lock().is_running() {
+                    self.error = start(&queue, cx.stage, cx.resources).err();
+                }
+            }
+            keys::STOP => {
+                let mut q = queue.lock();
+                let rendering: Vec<u64> = q
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i.status, ItemStatus::Rendering { .. }))
+                    .map(|i| i.id)
+                    .collect();
+                for id in rendering {
+                    q.cancel(id);
+                }
+            }
+            keys::SELECT_NEXT | keys::SELECT_PREVIOUS => {
+                let order: Vec<u64> = queue.lock().items.iter().map(|i| i.id).collect();
+                let at = order
+                    .iter()
+                    .rposition(|id| self.views.get(id).is_some_and(|v| v.selected));
+                let next = match (at, inv.id == keys::SELECT_NEXT) {
+                    (Some(i), true) => (i + 1).min(order.len().saturating_sub(1)),
+                    (Some(i), false) => i.saturating_sub(1),
+                    (None, true) => 0,
+                    (None, false) => order.len().saturating_sub(1),
+                };
+                let Some(&target) = order.get(next) else {
+                    return true;
+                };
+                if inv.params["add"].as_bool() != Some(true) {
+                    for v in self.views.values_mut() {
+                        v.selected = false;
+                    }
+                }
+                self.views.entry(target).or_default().selected = true;
+            }
+            keys::TWIRL_OPEN | keys::TWIRL_CLOSED => {
+                let open = inv.id == keys::TWIRL_OPEN;
+                for v in self.views.values_mut().filter(|v| v.selected) {
+                    v.collapsed = !open;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct RenderQueuePanel {
     columns: Columns,
+    /// Twirl state of each render item.
+    views: std::collections::HashMap<u64, ItemView>,
+    /// The Current Render twirl / Info.
+    details: bool,
     error: Option<String>,
     naming: Option<(u64, Option<usize>, NameDialog)>,
     file_editor: Option<filenames::Editor>,
@@ -1318,8 +1891,23 @@ impl Panel for RenderQueuePanel {
                             vec![item.comp.clone()];
                         cx.open_panel("project");
                     }
+                    // The panel runs these itself.
+                    ItemAction::RevealOutput | ItemAction::RenderAgain | ItemAction::Remove => {}
                 }
             }
+            return true;
+        }
+        // Edit ▸ Clear (Delete): the selected render items, except one that
+        // is rendering.
+        if inv.id == crate::actions::ids::DELETE {
+            let queue = shared(cx.resources);
+            let mut queue = queue.lock();
+            for (&id, _) in self.views.iter().filter(|(_, v)| v.selected) {
+                queue.remove(id);
+            }
+            return true;
+        }
+        if self.panel_key(inv, cx) {
             return true;
         }
         if inv.id != CHOOSE_OUTPUT {
@@ -1399,8 +1987,27 @@ impl RenderQueuePanel {
         let (running, queued) = {
             let mut q = queue.lock();
             q.repaint = Some(ui.ctx().clone());
+            q.selected = q
+                .items
+                .iter()
+                .map(|i| i.id)
+                .filter(|id| self.views.get(id).is_some_and(|v| v.selected))
+                .collect();
             (q.running, q.queued())
         };
+        // Post-Render Action ▸ Set Proxy (File ▸ Create Proxy).
+        let proxies: Vec<(PrimPath, PathBuf)> = queue
+            .lock()
+            .items
+            .iter_mut()
+            .filter_map(|i| match &i.status {
+                ItemStatus::Done { first, .. } => i.set_proxy.take().map(|c| (c, first.clone())),
+                _ => None,
+            })
+            .collect();
+        for (item, file) in proxies {
+            crate::import::set_proxy_to(cx, &item, &file);
+        }
         let store = cx.resources.get::<Arc<Store>>();
         let library = store.and_then(|s| s.snapshot());
         if let (Some(editor), Some(store)) = (&mut self.file_editor, store)
@@ -1430,87 +2037,109 @@ impl RenderQueuePanel {
             }
             self.naming = None;
         }
-        let mut render = false;
-        ui.horizontal(|ui| {
-            render = ui
-                .add_enabled(!running && queued > 0, egui::Button::new(tr("Render")))
-                .clicked();
-            if running {
-                ui.spinner();
-                ui.label(tr("Rendering"));
-            }
-        });
-        if render {
+        let current = {
+            let q = queue.lock();
+            q.items.iter().find_map(|i| match i.status {
+                ItemStatus::Rendering { done, total } => Some((
+                    i.comp_name.clone(),
+                    i.started,
+                    (
+                        done,
+                        total,
+                        i.started
+                            .and_then(|t| t.elapsed().ok())
+                            .map_or(0.0, |d| d.as_secs_f64()),
+                    ),
+                )),
+                _ => None,
+            })
+        };
+        let progress = chrome::Progress {
+            running,
+            current: current.as_ref().map(|c| c.2),
+            queued,
+        };
+        match chrome::current_render(ui, &progress, &mut self.details) {
             // `start` locks the queue itself.
-            self.error = start(&queue, cx.stage, cx.resources).err();
+            Some(chrome::BarAction::Render) => {
+                self.error = start(&queue, cx.stage, cx.resources).err();
+            }
+            Some(chrome::BarAction::Stop) => {
+                let mut q = queue.lock();
+                let rendering: Vec<u64> = q
+                    .items
+                    .iter()
+                    .filter(|i| matches!(i.status, ItemStatus::Rendering { .. }))
+                    .map(|i| i.id)
+                    .collect();
+                for id in rendering {
+                    q.cancel(id);
+                }
+            }
+            None => {}
+        }
+        if self.details
+            && let Some((comp, _, (done, total, _))) = &current
+        {
+            ui.label(format!("{comp}  ·  {done} / {total}"));
         }
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
-        ui.separator();
         let mut open = None;
         let mut q = queue.lock();
         let panel_width = ui.available_width();
+        let visible: Vec<&Column> = COLUMNS.iter().filter(|c| self.columns.visible(c)).collect();
         egui::ScrollArea::horizontal()
             .id_salt("queue_columns")
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.set_min_width(panel_width);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    for col in COLUMNS {
-                        if !self.columns.visible(col) {
-                            continue;
-                        }
-                        let resp = ui.add_sized(
-                            [col.width, 19.0],
-                            egui::Label::new(tr(col.title)).sense(egui::Sense::click()),
-                        );
-                        crate::common::context_menu(&resp, &mut |ui| {
-                            self.columns.header_menu(ui, COLUMNS, col)
-                        });
-                    }
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let columns = &mut self.columns;
+                chrome::header(ui, &visible, |resp, col| {
+                    crate::common::context_menu(resp, &mut |ui| {
+                        columns.header_menu(ui, COLUMNS, col)
+                    });
                 });
                 if q.items.is_empty() {
+                    ui.add_space(6.0);
                     ui.weak(tr(
                         "Add a composition with Composition > Add to Render Queue.",
                     ));
                     return;
                 }
-                let mut remove = None;
-                let mut cancel = None;
-                let mut requeue = None;
                 let mut command = None;
+                let mut select = None;
                 // No scroll area of its own: the dock scrolls a panel that does not fit
                 // (AE opens the Render Queue in the short Timeline frame).
                 for (i, item) in q.items.iter_mut().enumerate() {
                     let comp = bae_motion::query::comp_info(cx.stage, &item.comp);
+                    let view = self.views.entry(item.id).or_default();
                     ui.push_id(item.id, |ui| {
                         item_ui(
                             ui,
                             i + 1,
                             item,
                             comp.as_ref(),
-                            &self.columns,
+                            &visible,
                             library.as_deref(),
                             project.as_deref(),
-                            &mut remove,
-                            &mut cancel,
-                            &mut requeue,
+                            view,
                             &mut command,
                             &mut open,
+                            &mut select,
                         );
                     });
-                    ui.separator();
                 }
-                if let Some(id) = remove {
-                    q.remove(id);
-                }
-                if let Some(id) = cancel {
-                    q.cancel(id);
-                }
-                if let Some(id) = requeue {
-                    q.requeue(id);
+                if let Some((id, add)) = select {
+                    for (&other, view) in self.views.iter_mut() {
+                        if other == id {
+                            view.selected = !add || !view.selected;
+                        } else if !add {
+                            view.selected = false;
+                        }
+                    }
                 }
                 if let Some((id, action)) = command {
                     match action {
@@ -1519,17 +2148,46 @@ impl RenderQueuePanel {
                         ItemAction::Duplicate | ItemAction::DuplicateWithName => {
                             q.duplicate(id, action == ItemAction::DuplicateWithName)
                         }
-                        _ => cx.invoke_with(
+                        ItemAction::Remove => {
+                            q.remove(id);
+                        }
+                        ItemAction::RenderAgain => q.requeue(id),
+                        ItemAction::RevealOutput => {
+                            if let Some(file) =
+                                q.items.iter().find(|i| i.id == id).and_then(rendered_file)
+                            {
+                                bae_platform::reveal(file);
+                            }
+                        }
+                        ItemAction::AddOutput | ItemAction::Reveal => cx.invoke_with(
                             action.action_id(),
                             serde_json::json!({ "queue_item": id }),
                         ),
                     }
                 }
             });
+        let live: std::collections::HashSet<u64> = q.items.iter().map(|i| i.id).collect();
+        self.views.retain(|id, _| live.contains(id));
         if q.running {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
+        // AE's batch footer, at the bottom of the panel.
+        let rest = ui.available_height();
+        if rest.is_finite() && rest > 30.0 {
+            ui.add_space(rest - 24.0);
+        }
+        chrome::rule(ui);
+        let started = current
+            .as_ref()
+            .and_then(|c| c.1)
+            .map(bae_platform::utc_label);
+        chrome::footer(
+            ui,
+            if q.running { tr("Rendering") } else { "" },
+            started.as_deref(),
+            current.as_ref().map(|c| c.2.2),
+        );
         drop(q);
         // The item's settings links (the dialogs read the queue themselves).
         match open {
@@ -1566,22 +2224,106 @@ enum QueueLink {
 
 const CHOOSE_OUTPUT: &str = "motion.render_queue.choose_output";
 
+/// Twirl state of a render item's rows.
+#[derive(Debug, Default)]
+struct ItemView {
+    /// The item's twirl is closed (AE adds items open).
+    collapsed: bool,
+    /// The item is selected (a click; Shift or Cmd/Ctrl adds). Delete removes
+    /// the selected items.
+    selected: bool,
+    /// The Render Settings row's twirl is open.
+    settings: bool,
+    /// Output modules whose twirl is open.
+    modules: std::collections::HashSet<usize>,
+}
+
+/// The file a finished (or stopped) render wrote first.
+fn rendered_file(item: &QueueItem) -> Option<&Path> {
+    match &item.status {
+        ItemStatus::Done { first, .. } => Some(first),
+        ItemStatus::Stopped { first, .. } => first.as_deref(),
+        _ => None,
+    }
+}
+
+/// Left edge (from the row's left) of the Log / Output To group, as in AE.
+const SECOND_GROUP: f32 = 440.0;
+
+/// Width of the widest of `titles` (row titles are right-aligned to it).
+fn title_width(ui: &egui::Ui, titles: &[&str]) -> f32 {
+    titles
+        .iter()
+        .map(|t| {
+            ui.painter()
+                .layout_no_wrap((*t).to_owned(), bae_ui::theme::body(), egui::Color32::WHITE)
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max)
+        + 2.0
+}
+
+/// A Render Settings / Output Module row: 16 pt, a rule under it.
+fn sub_row<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui, f32) -> R) -> R {
+    let width = ui.available_width();
+    let left = ui.cursor().left();
+    let inner = ui
+        .allocate_ui_with_layout(
+            egui::vec2(width, chrome::ROW_H),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_min_size(egui::vec2(width, chrome::ROW_H));
+                ui.spacing_mut().item_spacing.x = 4.0;
+                add(ui, left)
+            },
+        )
+        .inner;
+    chrome::rule(ui);
+    inner
+}
+
+/// A right-aligned row title ("Render Settings:").
+fn row_title(ui: &mut egui::Ui, text: &str, width: f32) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, chrome::ROW_H),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| ui.label(text),
+    );
+}
+
+/// Moves the row's cursor to `x` (at least `gap` after what is there).
+fn skip_to(ui: &mut egui::Ui, x: f32, gap: f32) {
+    let at = ui.cursor().left();
+    ui.add_space((x - at).max(gap));
+}
+
+/// A twirled-open row's details, dim and indented under the row title.
+fn details(ui: &mut egui::Ui, indent: f32, text: &str) {
+    sub_row(ui, |ui, _| {
+        ui.add_space(indent);
+        ui.add(
+            egui::Label::new(egui::RichText::new(text).color(bae_ui::theme::color::TEXT_DIM))
+                .truncate(),
+        );
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 fn item_ui(
     ui: &mut egui::Ui,
     number: usize,
     item: &mut QueueItem,
     comp: Option<&CompInfo>,
-    columns: &Columns,
+    columns: &[&Column],
     library: Option<&Library>,
     project: Option<&Path>,
-    remove: &mut Option<u64>,
-    cancel: &mut Option<u64>,
-    requeue: &mut Option<u64>,
+    view: &mut ItemView,
     command: &mut Option<(u64, ItemAction)>,
     open: &mut Option<(u64, QueueLink)>,
+    select: &mut Option<(u64, bool)>,
 ) {
-    let last = comp.map(|c| c.frame_count() - 1);
+    let rendering = matches!(item.status, ItemStatus::Rendering { .. });
     let editable = matches!(
         item.status,
         ItemStatus::Queued | ItemStatus::Failed(_) | ItemStatus::Stopped { .. }
@@ -1592,204 +2334,196 @@ fn item_ui(
         .replace("{n}", &number.to_string())
         .replace("{comp}", &item.comp_name);
     let name = |what: &str| bae_ui::a11y::context(&[&item_ctx, tr(what)]);
-    // AE's columns, the row a right click opens the item menu on.
-    let row = ui.scope_builder(egui::UiBuilder::new().sense(egui::Sense::click()), |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            for col in COLUMNS.iter().filter(|col| columns.visible(col)) {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(col.width, 20.0),
-                    egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-                    |ui| {
-                        let text = match col.title {
-                            "Render" => {
-                                ui.add_enabled_ui(
-                                    !matches!(item.status, ItemStatus::Rendering { .. }),
-                                    |ui| {
-                                        let mut render = item.render;
-                                        if bae_ui::widgets::checkbox(ui, &mut render, "")
-                                            .labeled_toggle(
-                                                egui::WidgetType::Checkbox,
-                                                &name("Render"),
-                                                render,
-                                            )
-                                            .changed()
-                                        {
-                                            item.render = render;
-                                        }
-                                    },
-                                );
-                                return;
-                            }
-                            "Label" => {
-                                let (r, resp) = ui.allocate_exact_size(
-                                    egui::vec2(15.0, 15.0),
-                                    egui::Sense::click(),
-                                );
-                                bae_ui::icons::swatch(
-                                    ui.painter(),
-                                    r.center(),
-                                    10.0,
-                                    bae_ui::theme::label_color(item.label),
-                                );
-                                egui::Popup::menu(&resp).show(|ui| {
-                                    for i in 0..bae_ui::theme::LABELS.len() {
-                                        if ui
-                                            .selectable_value(
-                                                &mut item.label,
-                                                i,
-                                                bae_ui::theme::label_name(i),
-                                            )
-                                            .clicked()
-                                        {
-                                            ui.close();
-                                        }
-                                    }
-                                });
-                                return;
-                            }
-                            "#" => number.to_string(),
-                            "Comp Name" => item.comp_name.clone(),
-                            "Status" => match &item.status {
-                                ItemStatus::Queued => {
-                                    tr(if item.render { "Queued" } else { "Unqueued" }).to_owned()
-                                }
-                                ItemStatus::Rendering { done, total } => {
-                                    format!("{} {done}/{total}", tr("Rendering"))
-                                }
-                                ItemStatus::Done { .. } => tr("Done").to_owned(),
-                                ItemStatus::Failed(_) => tr("Failed").to_owned(),
-                                ItemStatus::Stopped { done, total, .. } => {
-                                    tr("Stopped ({done}/{total} frames)")
-                                        .replace("{done}", &done.to_string())
-                                        .replace("{total}", &total.to_string())
-                                }
-                            },
-                            "Started" => item
-                                .started
-                                .map(bae_platform::utc_label)
-                                .unwrap_or_default(),
-                            "Render Time" => {
-                                let secs = match item.status {
-                                    ItemStatus::Done { seconds, .. } => Some(seconds),
-                                    ItemStatus::Rendering { .. } => item
-                                        .started
-                                        .and_then(|t| t.elapsed().ok())
-                                        .map(|t| t.as_secs_f64()),
-                                    _ => None,
-                                };
-                                secs.map(|s| format!("{s:.1} s")).unwrap_or_default()
-                            }
-                            "Estimated Time" => match item.status {
-                                ItemStatus::Rendering { done, total } if done > 0 => item
-                                    .started
-                                    .and_then(|t| t.elapsed().ok())
-                                    .map(|t| {
-                                        format!(
-                                            "{:.1} s",
-                                            t.as_secs_f64() * (total - done) as f64 / done as f64
-                                        )
-                                    })
-                                    .unwrap_or_default(),
-                                _ => String::new(),
-                            },
-                            "Comment" => {
-                                ui.add(
-                                    egui::TextEdit::singleline(&mut item.comment)
-                                        .desired_width(col.width),
-                                );
-                                return;
-                            }
-                            "Notify" => {
-                                ui.checkbox(&mut item.notify, "");
-                                return;
-                            }
-                            "Comp Size" => comp
-                                .map(|c| format!("{} × {}", c.width, c.height))
-                                .unwrap_or_default(),
-                            "Frames" => item.frame_count().to_string(),
-                            "Duration" => bae_ui::widgets::timecode(
-                                item.frame_count() as i64,
-                                item.rate.as_f64(),
-                            ),
-                            _ => unreachable!(),
-                        };
-                        ui.add(egui::Label::new(text).truncate());
-                    },
-                );
+    // Row titles: right-aligned, the left ones after the twirl, the right ones
+    // ending where the Log / Output To fields start.
+    let title_w = title_width(ui, &[tr("Render Settings:"), tr("Output Module:")]);
+    let right_w = title_width(ui, &[tr("Log:"), tr("Output To:")]);
+    let indent = 18.0 + 14.0 + 4.0 + title_w + 4.0;
+
+    // AE's columns on a gray row; a right click opens the item menu.
+    let width = columns
+        .iter()
+        .map(|c| c.width)
+        .sum::<f32>()
+        .max(ui.available_width());
+    let (row, row_resp) =
+        ui.allocate_exact_size(egui::vec2(width, chrome::ROW_H), egui::Sense::click());
+    let row_resp = row_resp.labeled(egui::WidgetType::Other, &item_ctx);
+    if row_resp.clicked() || (row_resp.secondary_clicked() && !view.selected) {
+        let m = ui.input(|i| i.modifiers);
+        *select = Some((item.id, row_resp.clicked() && (m.shift || m.command)));
+    }
+    let fill = if view.selected {
+        chrome::ITEM_ROW_SELECTED
+    } else {
+        chrome::ITEM_ROW
+    };
+    ui.painter().rect_filled(row, 0.0, fill);
+    let mut x = row.left();
+    for col in columns {
+        let cell = egui::Rect::from_min_size(
+            egui::pos2(x, row.top()),
+            egui::vec2(col.width, chrome::ROW_H),
+        );
+        x += col.width;
+        let mut cell_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(cell)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        cell_ui.set_clip_rect(cell.intersect(ui.clip_rect()));
+        let ui = &mut cell_ui;
+        let text = match col.title {
+            "Render" => {
+                let mut expanded = !view.collapsed;
+                ui.add_space(1.0);
+                if chrome::twirl(
+                    ui,
+                    &mut expanded,
+                    &bae_ui::a11y::context(&[&item_ctx, tr("Expand")]),
+                )
+                .changed()
+                {
+                    view.collapsed = !expanded;
+                }
+                ui.add_space((col.width / 2.0 - 21.0).max(4.0));
+                ui.add_enabled_ui(!rendering, |ui| {
+                    let mut render = item.render;
+                    if bae_ui::widgets::checkbox(ui, &mut render, "")
+                        .labeled_toggle(egui::WidgetType::Checkbox, &name("Render"), render)
+                        .changed()
+                    {
+                        item.render = render;
+                    }
+                });
+                continue;
             }
-        });
-    });
-    crate::common::context_menu(&row.response, &mut |ui| {
-        if let Some(action) = ItemAction::menu(
-            ui,
-            matches!(item.status, ItemStatus::Rendering { .. }),
-            last.is_some(),
-        ) {
+            "Label" => {
+                ui.add_space(4.0);
+                let (r, resp) =
+                    ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::click());
+                bae_ui::icons::swatch(
+                    ui.painter(),
+                    r.center(),
+                    10.0,
+                    bae_ui::theme::label_color(item.label),
+                );
+                egui::Popup::menu(&resp).show(|ui| {
+                    for i in 0..bae_ui::theme::LABELS.len() {
+                        if ui
+                            .selectable_value(&mut item.label, i, bae_ui::theme::label_name(i))
+                            .clicked()
+                        {
+                            ui.close();
+                        }
+                    }
+                });
+                continue;
+            }
+            "#" => number.to_string(),
+            "Comp Name" => item.comp_name.clone(),
+            "Status" => match &item.status {
+                ItemStatus::Queued if item.outputs.iter().any(|o| o.output.trim().is_empty()) => {
+                    tr("Needs Output").to_owned()
+                }
+                ItemStatus::Queued => {
+                    tr(if item.render { "Queued" } else { "Unqueued" }).to_owned()
+                }
+                ItemStatus::Rendering { done, total } => {
+                    format!("{} {done}/{total}", tr("Rendering"))
+                }
+                ItemStatus::Done { .. } => tr("Done").to_owned(),
+                ItemStatus::Failed(_) => tr("Failed").to_owned(),
+                ItemStatus::Stopped { done, total, .. } => tr("Stopped ({done}/{total} frames)")
+                    .replace("{done}", &done.to_string())
+                    .replace("{total}", &total.to_string()),
+            },
+            "Started" => item
+                .started
+                .map(bae_platform::utc_label)
+                .unwrap_or_else(|| "-".to_owned()),
+            "Render Time" => {
+                let secs = match item.status {
+                    ItemStatus::Done { seconds, .. } => Some(seconds),
+                    ItemStatus::Rendering { .. } => item
+                        .started
+                        .and_then(|t| t.elapsed().ok())
+                        .map(|t| t.as_secs_f64()),
+                    _ => None,
+                };
+                secs.map_or_else(|| "-".to_owned(), |s| format!("{s:.1} s"))
+            }
+            "Estimated Time" => match item.status {
+                ItemStatus::Rendering { done, total } if done > 0 => item
+                    .started
+                    .and_then(|t| t.elapsed().ok())
+                    .map(|t| {
+                        format!(
+                            "{:.1} s",
+                            t.as_secs_f64() * (total - done) as f64 / done as f64
+                        )
+                    })
+                    .unwrap_or_default(),
+                _ => String::new(),
+            },
+            "Comment" => {
+                ui.add_space(4.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut item.comment)
+                        .frame(egui::Frame::NONE)
+                        .desired_width(col.width - 8.0),
+                );
+                continue;
+            }
+            "Notify" => {
+                ui.add_space((col.width / 2.0 - 6.0).max(4.0));
+                bae_ui::widgets::checkbox(ui, &mut item.notify, "");
+                continue;
+            }
+            "Comp Size" => comp
+                .map(|c| format!("{} × {}", c.width, c.height))
+                .unwrap_or_default(),
+            "Frames" => item.frame_count().to_string(),
+            "Duration" => bae_ui::widgets::timecode(item.frame_count() as i64, item.rate.as_f64()),
+            _ => unreachable!(),
+        };
+        ui.add_space(7.0);
+        ui.add(egui::Label::new(text).truncate());
+    }
+    chrome::rule(ui);
+    let has_comp = comp.is_some();
+    let file = rendered_file(item).is_some();
+    let rendered = !matches!(item.status, ItemStatus::Queued);
+    crate::common::context_menu(&row_resp, &mut |ui| {
+        if let Some(action) = ItemAction::menu(ui, rendered, |action| match action {
+            ItemAction::Reveal => has_comp,
+            ItemAction::RevealOutput => file,
+            _ => !rendering,
+        }) {
             *command = Some((item.id, action));
         }
     });
     if let ItemStatus::Failed(message) = &item.status {
         ui.colored_label(ui.visuals().error_fg_color, message);
     }
-    ui.horizontal_wrapped(|ui| {
-        match &item.status {
-            ItemStatus::Queued | ItemStatus::Failed(_) => {}
-            ItemStatus::Rendering { .. } => {
-                if ui
-                    .button(tr("Stop"))
-                    .labeled(egui::WidgetType::Button, &name("Stop"))
-                    .clicked()
-                {
-                    *cancel = Some(item.id);
-                }
-            }
-            ItemStatus::Done { first, .. } => {
-                if ui
-                    .button(tr(reveal_label()))
-                    .labeled(egui::WidgetType::Button, &name(reveal_label()))
-                    .clicked()
-                {
-                    reveal(first);
-                }
-            }
-            ItemStatus::Stopped { first, .. } => {
-                if let Some(first) = first
-                    && ui
-                        .button(tr(reveal_label()))
-                        .labeled(egui::WidgetType::Button, &name(reveal_label()))
-                        .clicked()
-                {
-                    reveal(first);
-                }
-            }
-        }
-        if !matches!(
-            item.status,
-            ItemStatus::Rendering { .. } | ItemStatus::Queued
-        ) && ui
-            .button(tr("Render Again"))
-            .labeled(egui::WidgetType::Button, &name("Render Again"))
-            .clicked()
-        {
-            *requeue = Some(item.id);
-        }
-        if !matches!(item.status, ItemStatus::Rendering { .. })
-            && ui
-                .button(tr("Remove"))
-                .labeled(egui::WidgetType::Button, &name("Remove"))
-                .clicked()
-        {
-            *remove = Some(item.id);
-        }
-    });
-    // Render Settings and Log (AE's templates; BAE renders at Best Settings).
+    if view.collapsed {
+        return;
+    }
+
+    // Render Settings: template arrow, link; Log.
     ui.add_enabled_ui(editable, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            let span = comp.map(|comp| Span::capture(item, comp));
+        sub_row(ui, |ui, left| {
+            ui.add_space(18.0);
+            chrome::twirl(
+                ui,
+                &mut view.settings,
+                &bae_ui::a11y::context(&[&item_ctx, tr("Render Settings"), tr("Expand")]),
+            );
+            row_title(ui, tr("Render Settings:"), title_w);
+            let render = comp.map(|comp| templates::Render::capture(item, comp));
             let mut rs: Vec<_> = RS_TEMPLATES
                 .iter()
-                .map(|t| (tr(t), *t == "Best Settings" && comp.is_some()))
+                .map(|(label, resolution, _)| (tr(label), resolution.is_some() && comp.is_some()))
                 .collect();
             if let Some(lib) = library {
                 rs.extend(lib.render.keys().map(|n| (n.as_str(), comp.is_some())));
@@ -1800,9 +2534,17 @@ fn item_ui(
                 .filter(|n| {
                     library
                         .and_then(|l| l.render.get(*n))
-                        .is_some_and(|s| Some(s) == span.as_ref())
+                        .is_some_and(|s| Some(s) == render.as_ref())
                 })
-                .or_else(|| (span == Some(Span::WorkArea)).then(|| tr("Best Settings")));
+                .or_else(|| {
+                    let settings = render.as_ref()?;
+                    RS_TEMPLATES.iter().find_map(|(name, resolution, proxies)| {
+                        (settings.span == Span::WorkArea
+                            && *resolution == Some(settings.resolution)
+                            && *proxies == settings.proxy_use)
+                            .then(|| tr(name))
+                    })
+                });
             let render_label = selected.unwrap_or_else(|| tr("Custom")).to_owned();
             let id = egui::Id::new(("rq-rs-templates", item.id));
             match template_menu(
@@ -1811,53 +2553,73 @@ fn item_ui(
                 &name("Render Settings Templates"),
                 rs,
                 selected,
-                library.is_some() && span.is_some(),
+                library.is_some() && render.is_some(),
             ) {
                 Some(TemplatePick::Name(n)) => {
                     if let Some(comp) = comp {
-                        let preset = library.and_then(|l| l.render.get(&n));
-                        (item.start, item.end) = preset.unwrap_or(&Span::WorkArea).range(comp);
-                        item.render_template = preset.map(|_| n);
+                        if let Some(preset) = library.and_then(|l| l.render.get(&n)) {
+                            preset.apply(item, comp);
+                            item.render_template = Some(n);
+                        } else if let Some((resolution, proxy_use)) =
+                            RS_TEMPLATES.iter().find_map(|(label, r, proxies)| {
+                                (tr(label) == n).then(|| r.map(|r| (r, *proxies))).flatten()
+                            })
+                        {
+                            templates::Render {
+                                span: Span::WorkArea,
+                                resolution,
+                                proxy_use,
+                            }
+                            .apply(item, comp);
+                            item.render_template = None;
+                        }
                     }
                 }
                 Some(TemplatePick::Custom) => *open = Some((item.id, QueueLink::RenderSettings)),
                 Some(TemplatePick::Save) => {
-                    if let Some(s) = span {
+                    if let Some(s) = render {
                         *open = Some((item.id, QueueLink::Make(None, Template::Render(s))));
                     }
                 }
                 None => {}
             }
-            ui.label(tr("Render Settings:"));
             if bae_ui::widgets::link(ui, &render_label)
                 .labeled(egui::WidgetType::Link, &name("Render Settings"))
                 .clicked()
             {
                 *open = Some((item.id, QueueLink::RenderSettings));
             }
-            ui.add_space(12.0);
-            ui.label(tr("Log:"));
-            let label = LogMode::ALL.iter().find(|(m, _)| *m == item.log).unwrap().1;
-            bae_ui::widgets::menu_button(ui, tr(label), |ui| {
+            skip_to(ui, left + SECOND_GROUP - right_w - 4.0, 16.0);
+            row_title(ui, tr("Log:"), right_w);
+            let label = tr(LogMode::ALL.iter().find(|(m, _)| *m == item.log).unwrap().1);
+            chrome::field_menu(ui, 134.0, label, &name("Log"), |ui| {
                 for (mode, title) in LogMode::ALL {
                     if ui.radio_value(&mut item.log, mode, tr(title)).clicked() {
                         ui.close();
                     }
                 }
-            })
-            .response
-            .labeled_value(egui::WidgetType::Button, &name("Log"), tr(label));
+            });
         });
     });
+    if view.settings {
+        details(
+            ui,
+            indent,
+            &format!("{} {} – {}", tr("Time Span:"), item.start, item.end),
+        );
+    }
     if let Some(path) = &item.log_file {
         let link = ui.link(path.display().to_string());
         bae_ui::a11y::value_source(&link, bae_ui::a11y::VERBATIM_VALUE);
         if link.clicked() {
-            reveal(path);
+            bae_platform::reveal(path);
         }
     }
+
+    // Output Modules: template arrow, link; + −, Output To.
     let id = item.id;
     let multiple = item.outputs.len() > 1;
+    let count = item.outputs.len();
     let mut remove_output = None;
     for (index, module) in item.outputs.iter_mut().enumerate() {
         ui.push_id(("output_module", index), |ui| {
@@ -1867,8 +2629,25 @@ fn item_ui(
                 Some(module) => bae_ui::a11y::context(&[&item_ctx, module, tr(what)]),
                 None => name(what),
             };
+            let mut twirled = view.modules.contains(&index);
+            let follows = extension_follows_format(&module.output, module.format);
             ui.add_enabled_ui(editable, |ui| {
-                ui.horizontal_wrapped(|ui| {
+                sub_row(ui, |ui, left| {
+                    ui.add_space(18.0);
+                    if chrome::twirl(
+                        ui,
+                        &mut twirled,
+                        &bae_ui::a11y::context(&[&name("Output Module"), tr("Expand")]),
+                    )
+                    .changed()
+                    {
+                        if twirled {
+                            view.modules.insert(index);
+                        } else {
+                            view.modules.remove(&index);
+                        }
+                    }
+                    row_title(ui, tr("Output Module:"), title_w);
                     let mut om: Vec<_> = OM_TEMPLATES
                         .iter()
                         .map(|(n, t)| (tr(n), t.is_some_and(|(f, ..)| ui_format_available(f))))
@@ -1887,18 +2666,16 @@ fn item_ui(
                         .filter(|n| {
                             library
                                 .and_then(|l| l.outputs.get(*n))
-                                .and_then(|p| p.settings())
-                                .is_some_and(|(f, c, b)| {
-                                    module.format == f
-                                        && module.channels == c
-                                        && (!has_bit_rate(f)
-                                            || (module.bit_rate_mbps - b).abs() < 1e-6)
-                                })
+                                .is_some_and(|p| p.matches(module))
                         })
                         .or_else(|| om_template(module).map(tr));
-                    let output_label = selected
-                        .unwrap_or_else(|| tr(format_label(module.format)))
-                        .to_owned();
+                    let format = tr(format_label(module.format));
+                    let output_label = match selected {
+                        Some(name) if module.format == ExportFormat::Png => {
+                            format!("{name} ({format})")
+                        }
+                        _ => selected.unwrap_or(format).to_owned(),
+                    };
                     let popup_id = egui::Id::new(("rq-om-templates", id, index));
                     match template_menu(
                         ui,
@@ -1920,22 +2697,27 @@ fn item_ui(
                         }
                         Some(TemplatePick::Name(name)) => {
                             let user = library.and_then(|l| l.outputs.get(&name));
-                            let settings = user.and_then(|p| p.settings()).or_else(|| {
-                                OM_TEMPLATES
-                                    .iter()
-                                    .find(|(n, _)| tr(n) == name)
-                                    .and_then(|(_, s)| *s)
-                            });
-                            if let Some((f, c, rate)) = settings {
+                            if let Some(user) = user.filter(|p| p.settings().is_some()) {
+                                user.apply(module);
+                                module.template = Some(name);
+                            } else if let Some((f, c, rate)) = OM_TEMPLATES
+                                .iter()
+                                .find(|(n, _)| tr(n) == name)
+                                .and_then(|(_, s)| *s)
+                            {
                                 module.set_format(f);
                                 module.channels = c;
                                 module.bit_rate_mbps = rate;
-                                module.template = user.map(|_| name);
+                                module.pcm_audio = true;
+                                module.straight = false;
+                                module.start_number = None;
+                                module.geometry = OutputGeometry::default();
+                                module.audio = QueueAudio::for_format(f);
+                                module.template = None;
                             }
                         }
                         None => {}
                     }
-                    ui.label(tr("Output Module:"));
                     let header = bae_ui::widgets::link(ui, &output_label)
                         .labeled(egui::WidgetType::Link, &name("Output Module"));
                     if header.clicked() {
@@ -1946,7 +2728,7 @@ fn item_ui(
                     crate::common::context_menu(&header, &mut |ui| {
                         let file = Path::new(&module.output);
                         if ui
-                            .add_enabled(file.exists(), egui::Button::new(tr("Reveal in Explorer")))
+                            .add_enabled(file.exists(), egui::Button::new(tr(reveal_label())))
                             .clicked()
                         {
                             bae_platform::reveal(file);
@@ -1957,158 +2739,75 @@ fn item_ui(
                             ui.close();
                         }
                     });
-                });
-            });
-            ui.add_enabled_ui(editable, |ui| {
-                egui::Grid::new("output").num_columns(2).show(ui, |ui| {
-                    // Fields are named after the label in front of them and the item
-                    // (screen readers read "… · Format: PNG", issue #128).
-                    ui.label(tr("Format"));
-                    let mut format = module.format;
-                    // As wide as the column allows; long names are shortened rather
-                    // than widening a narrow panel.
-                    let combo_w = ui.available_width().clamp(60.0, 220.0);
-                    egui::ComboBox::from_id_salt("format")
-                        .width(combo_w)
-                        .truncate()
-                        .selected_text(tr(format_label(format)))
-                        .show_ui(ui, |ui| {
-                            for &f in FORMATS {
-                                let available = ui_format_available(f);
-                                let r = ui.add_enabled(
-                                    available,
-                                    egui::Button::selectable(format == f, tr(format_label(f))),
-                                );
-                                if r.clicked() {
-                                    format = f;
-                                }
-                                if !available {
-                                    let reason = match f {
-                                        ExportFormat::ProRes | ExportFormat::ProRes4444 => {
-                                            "ProRes export requires macOS."
-                                        }
-                                        ExportFormat::Hevc => {
-                                            "A hardware HEVC encoder is required."
-                                        }
-                                        _ => "The system H.264 encoder is unavailable.",
-                                    };
-                                    r.on_disabled_hover_text(tr(reason));
-                                }
-                            }
-                        })
-                        .response
-                        .labeled_value(
-                            egui::WidgetType::ComboBox,
-                            &name("Format"),
-                            tr(format_label(module.format)),
-                        );
-                    if format != module.format {
-                        module.set_format(format);
-                    }
-                    ui.end_row();
-                    // AE: Channels RGB / RGB + Alpha (RGB + Alpha only where the
-                    // codec has alpha).
-                    if module.format == ExportFormat::Wav {
-                        ui.label(tr("Audio"));
-                        ui.label(tr("Stereo, 48 kHz, 24-bit PCM"));
-                        ui.end_row();
-                    } else {
-                        ui.label(tr("Channels"));
-                        let mut channels = module.channels;
-                        egui::ComboBox::from_id_salt("channels")
-                            .width(combo_w)
-                            .truncate()
-                            .selected_text(channels_label(channels))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut channels,
-                                    Channels::Rgb,
-                                    channels_label(Channels::Rgb),
-                                );
-                                let alpha = supports_alpha(module.format);
-                                let r = ui.add_enabled(
-                                    alpha,
-                                    egui::Button::selectable(
-                                        channels == Channels::RgbAlpha,
-                                        channels_label(Channels::RgbAlpha),
-                                    ),
-                                );
-                                if r.clicked() {
-                                    channels = Channels::RgbAlpha;
-                                }
-                                if !alpha {
-                                    r.on_disabled_hover_text(tr(
-                                        "This format has no alpha channel.",
-                                    ));
-                                }
-                            })
-                            .response
-                            .labeled_value(
-                                egui::WidgetType::ComboBox,
-                                &name("Channels"),
-                                channels_label(module.channels),
-                            );
-                        module.channels = channels;
-                        ui.end_row();
-                    }
-                    if has_bit_rate(module.format) {
-                        // AE's H.264 format options: VBR, target bitrate.
-                        ui.label(tr("Target Bitrate"));
-                        let value = format!("{} Mbps", module.bit_rate_mbps);
-                        ui.add(
-                            egui::DragValue::new(&mut module.bit_rate_mbps)
-                                .range(1.0..=800.0)
-                                .speed(0.5)
-                                .suffix(" Mbps"),
+                    // AE: + after the last module adds one, − removes this one.
+                    skip_to(ui, left + SECOND_GROUP - right_w - 48.0, 12.0);
+                    ui.spacing_mut().item_spacing.x = 1.0;
+                    if ui
+                        .add_enabled(
+                            index + 1 == count,
+                            egui::Button::new("+").min_size(egui::vec2(18.0, 15.0)),
                         )
-                        .labeled_value(
-                            egui::WidgetType::DragValue,
-                            &name("Target Bitrate"),
-                            &value,
-                        );
-                        ui.end_row();
+                        .labeled(egui::WidgetType::Button, &name("Add Output Module"))
+                        .clicked()
+                    {
+                        *command = Some((id, ItemAction::AddOutput));
                     }
-                    ui.horizontal(|ui| {
-                        ui.label(tr("Output To"));
-                        if let Some(comp) = comp {
-                            let button =
-                                ui.add(egui::Button::new("▾").frame(false).small()).labeled(
-                                    egui::WidgetType::Button,
-                                    &name("File Name and Location Templates"),
-                                );
-                            filenames::menu(
-                                &button,
-                                id,
-                                index,
-                                module,
-                                &filenames::Context {
-                                    comp,
-                                    start: item.start,
-                                    end: item.end,
-                                    project,
-                                },
-                                library,
-                                open,
-                            );
-                        }
-                    });
+                    if ui
+                        .add_enabled(
+                            multiple,
+                            egui::Button::new("−").min_size(egui::vec2(18.0, 15.0)),
+                        )
+                        .labeled(egui::WidgetType::Button, &name("Remove Output Module"))
+                        .on_hover_text(tr("Remove Output Module"))
+                        .clicked()
+                    {
+                        remove_output = Some(index);
+                    }
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    skip_to(ui, left + SECOND_GROUP - right_w - 4.0, 4.0);
+                    row_title(ui, tr("Output To:"), right_w);
+                    if let Some(comp) = comp {
+                        let button =
+                            chrome::chevron_box(ui, &name("File Name and Location Templates"));
+                        filenames::menu(
+                            &button,
+                            id,
+                            index,
+                            module,
+                            &filenames::Context {
+                                comp,
+                                start: item.start,
+                                end: item.end,
+                                project,
+                            },
+                            library,
+                            open,
+                        );
+                    }
                     let target = Path::new(&module.output)
                         .file_name()
                         .map(|p| p.to_string_lossy())
                         .unwrap_or_default();
-                    let label = if target.is_empty() {
-                        tr("Not yet specified")
+                    let file_link = if target.is_empty() {
+                        // AE: "Not yet specified" in italics.
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(tr("Not yet specified"))
+                                    .italics()
+                                    .color(bae_ui::theme::color::ACCENT),
+                            )
+                            .sense(egui::Sense::click()),
+                        )
                     } else {
-                        target.as_ref()
-                    };
-                    let file_link = bae_ui::widgets::link(ui, label).labeled_value(
+                        bae_ui::widgets::link(ui, target.as_ref())
+                    }
+                    .labeled_value(
                         egui::WidgetType::Link,
                         &name("Output To"),
                         &module.output,
                     );
                     // The path is the user's, not UI text to translate.
                     bae_ui::a11y::value_source(&file_link, bae_ui::a11y::FILE_NAME_VALUE);
-                    let follows = extension_follows_format(&module.output, module.format);
                     if let Some(extension) = follows {
                         file_link.clone().on_hover_text(
                             Path::new(&module.output)
@@ -2120,70 +2819,39 @@ fn item_ui(
                     if file_link.clicked() {
                         *open = Some((id, QueueLink::File(index)));
                     }
-                    if multiple
-                        && ui
-                            .small_button("−")
-                            .labeled(egui::WidgetType::Button, &name("Remove Output Module"))
-                            .on_hover_text(tr("Remove Output Module"))
-                            .clicked()
-                    {
-                        remove_output = Some(index);
-                    }
-                    ui.end_row();
-                    // AE: the format decides the extension.
-                    if let Some(extension) = follows {
-                        ui.label("");
-                        ui.weak(
-                            tr("The file will be saved as .{ext} to match the format.")
-                                .replace("{ext}", extension),
-                        );
-                        ui.end_row();
-                    }
                 });
             });
+            if twirled {
+                let mut text = format!(
+                    "{} {}  ·  {} {}",
+                    tr("Format:"),
+                    tr(format_label(module.format)),
+                    tr("Channels:"),
+                    channels_label(module.channels)
+                );
+                if has_bit_rate(module.format) {
+                    text += &format!(
+                        "  ·  {} {} Mbps",
+                        tr("Target Bitrate:"),
+                        module.bit_rate_mbps
+                    );
+                }
+                details(ui, indent, &text);
+            }
+            // AE: the format decides the extension.
+            if let Some(extension) = follows {
+                details(
+                    ui,
+                    indent,
+                    &tr("The file will be saved as .{ext} to match the format.")
+                        .replace("{ext}", extension),
+                );
+            }
         });
     }
     if let Some(i) = remove_output {
         item.outputs.remove(i);
     }
-    ui.add_enabled_ui(editable, |ui| {
-        egui::Grid::new("render_range")
-            .num_columns(2)
-            .show(ui, |ui| {
-                ui.label(tr("Frames"));
-                // Typed and dragged values stay inside the comp (AE); a range set
-                // otherwise (or a comp shortened later) is limited, or refused when
-                // entirely outside, at render time.
-                let last = last.unwrap_or(i64::MAX).max(0);
-                // Start – end wrap in a narrow panel instead of widening it.
-                ui.horizontal_wrapped(|ui| {
-                    let start = item.start.to_string();
-                    ui.add(
-                        egui::DragValue::new(&mut item.start)
-                            .range(0..=item.end.clamp(0, last))
-                            .clamp_existing_to_range(false),
-                    )
-                    .labeled_value(
-                        egui::WidgetType::DragValue,
-                        &bae_ui::a11y::context(&[&item_ctx, tr("Frames"), tr("Start")]),
-                        &start,
-                    );
-                    ui.label("–");
-                    let end = item.end.to_string();
-                    ui.add(
-                        egui::DragValue::new(&mut item.end)
-                            .range(item.start.clamp(0, last)..=last)
-                            .clamp_existing_to_range(false),
-                    )
-                    .labeled_value(
-                        egui::WidgetType::DragValue,
-                        &bae_ui::a11y::context(&[&item_ctx, tr("Frames"), tr("End")]),
-                        &end,
-                    );
-                });
-                ui.end_row();
-            });
-    });
 }
 
 /// The format's name in AE's output module (translated with `tr`).
@@ -2200,6 +2868,7 @@ pub(crate) fn format_label(format: ExportFormat) -> &'static str {
         ExportFormat::ProRes422 => "QuickTime (Apple ProRes 422)",
         ExportFormat::ProRes => "QuickTime (Apple ProRes 422 HQ)",
         ExportFormat::ProRes4444 => "QuickTime (Apple ProRes 4444)",
+        ExportFormat::QuickTimeAnimation => "QuickTime (Animation)",
     }
 }
 
@@ -2207,6 +2876,7 @@ pub(crate) fn format_label(format: ExportFormat) -> &'static str {
 pub(crate) fn channels_label(channels: Channels) -> &'static str {
     match channels {
         Channels::Rgb => "RGB",
+        Channels::Alpha => "Alpha",
         Channels::RgbAlpha => "RGB + Alpha",
     }
 }
@@ -2225,10 +2895,20 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Output modules must use different files.",
         "每个输出模块需要使用不同的文件。",
     ),
-    ("Video Codec", "视频编码器"),
-    ("24-bit PCM", "24 位 PCM"),
+    ("Video Codec", "视频编解码器"),
     ("Save Frame As File", "帧另存为文件"),
     // AE 26's Render Queue (渲染队列) terms.
+    ("Needs Output", "需要输出"),
+    ("Current Render", "当前渲染"),
+    ("(-- of --)", "(--/--)"),
+    ("({done} of {total})", "({done}/{total})"),
+    ("Message:", "消息:"),
+    ("Elapsed:", "已用时间:"),
+    ("Remaining:", "剩余时间:"),
+    ("Renders Started:", "渲染已开始:"),
+    ("Total Time Elapsed:", "已用总时间:"),
+    ("Output To:", "输出到:"),
+    ("Target Bitrate:", "目标比特率:"),
     ("Unqueued", "未加入队列"),
     ("Comp Name", "合成名称"),
     ("Estimated Time", "估计时间"),
@@ -2288,6 +2968,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Window", "窗口"),
     ("Render Queue", "渲染队列"),
     ("Add to Render Queue", "添加到渲染队列"),
+    ("Add Output Module", "添加输出模块"),
     ("Render", "渲染"),
     ("Rendering", "正在渲染"),
     ("Queued", "已加入队列"),
@@ -2303,6 +2984,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Output To", "输出到"),
     // Output module (AE 26 输出模块设置)
     ("PNG Sequence", "PNG 序列"),
+    ("QuickTime (Animation)", "QuickTime (动画)"),
     ("TIFF Sequence", "TIFF 序列"),
     ("OpenEXR Sequence", "OpenEXR 序列"),
     ("Channels", "通道"),
@@ -2350,6 +3032,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 
 /// Registers this module's Chinese strings and panel (`MotionUiModule::build`).
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
+    #[cfg(windows)]
+    probe_movie_formats();
     bae_ui::i18n::register(ZH);
     templates::register(app);
     crate::register_panel(
@@ -2375,6 +3059,21 @@ mod tests {
     use bae_model::{Project, TimeRange, Value};
 
     use super::*;
+
+    /// Composition ▸ Add Output Module: one module more on each render item
+    /// selected in the panel, none on the others.
+    #[test]
+    fn add_output_module_on_the_selected_items() {
+        let mut q = RenderQueue::default();
+        let dir = Path::new("/tmp");
+        let a = q.add(&comp_info("/comps/a", "A"), dir);
+        let b = q.add(&comp_info("/comps/b", "B"), dir);
+        q.selected = vec![b];
+        q.add_output_to_selected();
+        let outputs =
+            |q: &RenderQueue, id| q.items.iter().find(|i| i.id == id).unwrap().outputs.len();
+        assert_eq!((outputs(&q, a), outputs(&q, b)), (1, 2));
+    }
 
     fn comp_info(path: &str, name: &str) -> CompInfo {
         CompInfo {
@@ -2433,6 +3132,28 @@ mod tests {
         assert_eq!(item.outputs[0].output, first);
     }
 
+    /// Templates saved by the previous version are kept, not reset.
+    #[test]
+    fn version_1_templates_load() {
+        use bae_platform::{SettingsFile, settings::LoadStatus};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("render-templates.json");
+        std::fs::write(
+            &file,
+            r#"{"kind":"render-queue-templates","version":1,"data":{
+                "render":{"Half":{"Custom":[0,352800000]}},
+                "outputs":{"Mov":{"format":"prores","alpha":false,"mbps":20.0}},
+                "names":{},"default_name":null}}"#,
+        )
+        .unwrap();
+        let loaded = SettingsFile::<Library>::new(&file).load();
+        assert_eq!(loaded.status, LoadStatus::Migrated { from: 1 });
+        let render = &loaded.value.render["Half"];
+        assert_eq!(render.span, Span::Custom(Time(0), Time(352_800_000)));
+        assert_eq!(render.resolution, QueueResolution::Full);
+        assert!(loaded.value.outputs["Mov"].pcm_audio);
+    }
+
     #[test]
     fn user_templates_round_trip_and_apply_to_another_composition() {
         let source = comp_info("/comps/a", "A");
@@ -2446,7 +3167,8 @@ mod tests {
         assert_eq!(work.range(&target), (0, 23));
         item.start = 0;
         item.end = 14;
-        let custom = Span::capture(item, &source);
+        item.resolution = QueueResolution::Third;
+        let custom = templates::Render::capture(item, &source);
         item.outputs[0].set_format(ExportFormat::Tiff);
         item.outputs[0].channels = Channels::RgbAlpha;
         let mut lib = Library::default();
@@ -2456,7 +3178,10 @@ mod tests {
             templates::Output::capture(&item.outputs[0]),
         );
         let restored: Library = serde_json::from_value(serde_json::to_value(lib).unwrap()).unwrap();
-        assert_eq!(restored.render["半秒"].range(&target), (0, 11));
+        item.resolution = QueueResolution::Full;
+        restored.render["半秒"].apply(item, &target);
+        assert_eq!((item.start, item.end), (0, 11));
+        assert_eq!(item.resolution, QueueResolution::Third);
         assert_eq!(
             restored.outputs["带透明"].settings().unwrap(),
             (
@@ -2480,7 +3205,10 @@ mod tests {
             "{}",
             item.outputs[0].output
         );
+        // AE's Lossless is QuickTime Animation, not a PNG.
         assert_eq!(om_template(&item.outputs[0]), None);
+        item.outputs[0].set_format(ExportFormat::QuickTimeAnimation);
+        assert_eq!(om_template(&item.outputs[0]), Some("Lossless"));
         item.outputs[0].set_format(ExportFormat::Tiff);
         item.outputs[0].channels = Channels::RgbAlpha;
         assert_eq!(
@@ -2557,7 +3285,7 @@ mod tests {
         let item = &q.items()[0];
         assert_eq!((item.start, item.end, item.frame_count()), (3, 8, 6));
         let first = &item.outputs[0];
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", windows)) {
             assert_eq!(first.format, ExportFormat::H264);
             assert_eq!(
                 PathBuf::from(&first.output),
@@ -2661,15 +3389,6 @@ mod tests {
             None
         );
         assert_eq!(extension_follows_format("/r/a", ExportFormat::Tiff), None);
-    }
-
-    #[test]
-    fn explorer_selects_paths_with_spaces() {
-        // The whole argument must not be quoted, only the path.
-        assert_eq!(
-            explorer_select_arg(Path::new(r"E:\bae-test\rq final\png\Comp1_0000.png")),
-            r#"/select,"E:\bae-test\rq final\png\Comp1_0000.png""#
-        );
     }
 
     /// Stop keeps the frames rendered before it (AE): the item shows
@@ -2963,7 +3682,10 @@ mod tests {
             }
             assert_eq!(
                 format_available(f),
-                f == ExportFormat::Wav || f.is_image() || cfg!(target_os = "macos"),
+                f == ExportFormat::Wav
+                    || f == ExportFormat::QuickTimeAnimation
+                    || f.is_image()
+                    || cfg!(target_os = "macos"),
                 "{f:?}"
             );
         }
@@ -3016,22 +3738,22 @@ mod tests {
 
     #[test]
     fn output_module_maps_to_export_settings() {
-        let s = |format, channels| {
+        let module = |format, channels| QueueOutput {
+            channels,
+            bit_rate_mbps: 12.5,
+            ..QueueOutput::new(format, "/r/x".into(), Default::default())
+        };
+        let map = |m: &QueueOutput| {
             export_settings(
-                &QueueOutput {
-                    naming: Default::default(),
-                    template: None,
-                    format,
-                    channels,
-                    output: "/r/x".into(),
-                    bit_rate_mbps: 12.5,
-                    pcm_audio: true,
-                },
+                m,
                 PathBuf::from("/r/x"),
                 Some(1),
+                Some(FrameRate::FPS_30.frame_to_time(12)),
             )
         };
+        let s = |format, channels| map(&module(format, channels));
         let png = s(ExportFormat::Png, Channels::RgbAlpha);
+        assert_eq!(png.audio_block, FrameRate::FPS_30.frame_to_time(12));
         assert_eq!((png.threads, png.frames_in_flight), (Some(1), 1));
         assert_eq!((png.alpha, png.bit_rate), (ExportAlpha::Straight, None));
         assert_eq!(
@@ -3044,8 +3766,50 @@ mod tests {
             (h264.alpha, h264.bit_rate),
             (ExportAlpha::Background, Some(12_500_000))
         );
+        // AE's Color: Premultiplied (Matted) unless Straight is picked; PNG
+        // alpha is always straight, OpenEXR's premultiplied.
         let p4444 = s(ExportFormat::ProRes4444, Channels::RgbAlpha);
-        assert_eq!((p4444.alpha, p4444.bit_rate), (ExportAlpha::Straight, None));
+        assert_eq!(
+            (p4444.alpha, p4444.bit_rate),
+            (ExportAlpha::Premultiplied, None)
+        );
+        let mut straight = module(ExportFormat::QuickTimeAnimation, Channels::RgbAlpha);
+        straight.straight = true;
+        assert_eq!(map(&straight).alpha, ExportAlpha::Straight);
+        let mut exr = module(ExportFormat::Exr, Channels::RgbAlpha);
+        exr.straight = true;
+        assert_eq!(map(&exr).alpha, ExportAlpha::Premultiplied);
+        // RGB with Straight colour: unmatted; Alpha: the alpha as grey.
+        let mut unmatted = module(ExportFormat::Tiff, Channels::Rgb);
+        unmatted.straight = true;
+        assert_eq!(map(&unmatted).alpha, ExportAlpha::Unmatted);
+        assert_eq!(
+            s(ExportFormat::Png, Channels::Alpha).alpha,
+            ExportAlpha::AlphaOnly
+        );
+        // Depth, compression and Starting #.
+        let png = s(ExportFormat::Png, Channels::Rgb);
+        assert_eq!(
+            (png.bits, png.compression, png.start_number),
+            (Some(8), None, None)
+        );
+        let mut deep = module(ExportFormat::Tiff, Channels::Rgb);
+        (deep.bits, deep.compression, deep.start_number) = (16, Some("lzw".into()), Some(101));
+        let deep = map(&deep);
+        assert_eq!(
+            (deep.bits, deep.compression.as_deref(), deep.start_number),
+            (Some(16), Some("lzw"), Some(101))
+        );
+        let exr = s(ExportFormat::Exr, Channels::Rgb);
+        assert_eq!(
+            (exr.bits, exr.compression.as_deref()),
+            (Some(16), Some("piz"))
+        );
+        // Movies have no Starting #.
+        let mut movie = module(ExportFormat::H264, Channels::Rgb);
+        movie.start_number = Some(5);
+        assert_eq!(map(&movie).start_number, None);
+        assert_eq!(map(&movie).bits, None);
     }
 
     /// The same queued jobs use the system encoders on both desktops.
@@ -3160,6 +3924,588 @@ mod tests {
         };
         assert_eq!(corner("rgb.png"), [0, 0, 0, 255], "RGB: over black");
         assert_eq!(corner("alpha.png")[3], 0, "RGB + Alpha: transparent");
+    }
+
+    /// Output Module Channels, Depth, Color, Starting # and the TIFF / EXR
+    /// options are what gets written: a half-transparent red solid rendered
+    /// through the queue, read back from the files.
+    #[test]
+    fn output_module_options_are_written() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut b = bae_render::fixture::SceneBuilder::new();
+        let comp = b
+            .comp("main", 40, 24, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        let solid = b
+            .solid_layer(&comp, "red", [1.0, 0.0, 0.0, 1.0], [10, 10], [0.0, 0.0])
+            .unwrap();
+        b.set(&solid, "transform:opacity", Value::Float(50.0))
+            .unwrap();
+        let stage = Project::from_stage(b.into_stage()).stage;
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        let mut add = |name: &str, format, last: i64, set: &dyn Fn(&mut QueueOutput)| {
+            let id = q.add_with_format(&info, dir.path(), format);
+            let item = q.item_mut(id).unwrap();
+            item.outputs[0].output = dir.path().join(name).to_string_lossy().into_owned();
+            set(&mut item.outputs[0]);
+            (item.start, item.end) = (0, last);
+        };
+        add("deep_[####].png", ExportFormat::Png, 1, &|m| {
+            (m.bits, m.start_number) = (16, Some(100));
+        });
+        add("alpha.png", ExportFormat::Png, 0, &|m| {
+            m.channels = Channels::Alpha
+        });
+        add("unmatted.tif", ExportFormat::Tiff, 0, &|m| {
+            (m.straight, m.compression) = (true, Some("lzw".into()));
+        });
+        add("float.tif", ExportFormat::Tiff, 0, &|m| {
+            (m.channels, m.bits) = (Channels::RgbAlpha, 32);
+        });
+        add("plain.exr", ExportFormat::Exr, 0, &|_| {});
+        add("dwaa.exr", ExportFormat::Exr, 0, &|m| {
+            (m.channels, m.bits, m.compression) = (Channels::RgbAlpha, 32, Some("dwaa".into()));
+        });
+        add("premul.mov", ExportFormat::QuickTimeAnimation, 0, &|m| {
+            m.channels = Channels::RgbAlpha;
+        });
+        add("straight.mov", ExportFormat::QuickTimeAnimation, 0, &|m| {
+            (m.channels, m.straight) = (Channels::RgbAlpha, true);
+        });
+        add("alpha.mov", ExportFormat::QuickTimeAnimation, 0, &|m| {
+            m.channels = Channels::Alpha;
+        });
+        assert!(q.begin());
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        while let Some(job) = q.take_next(&frames) {
+            let status =
+                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
+        }
+        let file = |name: &str| dir.path().join(name);
+        let bytes = |name: &str| std::fs::read(file(name)).unwrap();
+        let decode = |name: &str| {
+            let formats = bae_media::MediaFormats::from_formats(bae_media::builtin_formats());
+            let mut source = formats
+                .open(&file(name), &bae_media::OpenOptions::default())
+                .unwrap();
+            source.decode_cpu(&bae_media::FrameRequest::new(0)).unwrap()
+        };
+        let near = |got: [f32; 4], want: [f32; 4], what: &str| {
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.02),
+                "{what}: {got:?}, want {want:?}"
+            );
+        };
+        // Trillions of Colors, numbered from Starting # 100.
+        let png = bytes("deep_0100.png");
+        assert_eq!((png[24], png[25]), (16, 2), "16-bit RGB");
+        assert!(file("deep_0101.png").exists() && !file("deep_0000.png").exists());
+        // RGB, Premultiplied (Matted): over the black background.
+        near(
+            decode("deep_0100.png").pixel_f32(2, 2),
+            [0.5, 0.0, 0.0, 1.0],
+            "matted",
+        );
+        // Alpha: the alpha channel as grey.
+        let alpha = bytes("alpha.png");
+        assert_eq!((alpha[24], alpha[25]), (8, 2));
+        near(
+            decode("alpha.png").pixel_f32(2, 2),
+            [0.5, 0.5, 0.5, 1.0],
+            "alpha",
+        );
+        near(
+            decode("alpha.png").pixel_f32(30, 20),
+            [0.0, 0.0, 0.0, 1.0],
+            "no alpha",
+        );
+        // RGB, Straight (Unmatted): the full colour; LZW.
+        let tif = bytes("unmatted.tif");
+        assert_eq!(tiff_tag(&tif, 259), Some(5), "LZW");
+        near(
+            decode("unmatted.tif").pixel_f32(2, 2),
+            [1.0, 0.0, 0.0, 1.0],
+            "unmatted",
+        );
+        // Floating Point+, premultiplied (associated) alpha, uncompressed.
+        let tif = bytes("float.tif");
+        assert_eq!(
+            (
+                tiff_tag(&tif, 258),
+                tiff_tag(&tif, 339),
+                tiff_tag(&tif, 338)
+            ),
+            (Some(32), Some(3), Some(1))
+        );
+        assert_eq!(tiff_tag(&tif, 259), Some(1));
+        // OpenEXR: Piz and half float by default; DWAA and 32-bit float.
+        let exr = bytes("plain.exr");
+        assert_eq!(exr_attr(&exr, "compression"), Some(&[4u8][..]));
+        assert_eq!(exr_channel_type(&exr), Some(1));
+        let exr = bytes("dwaa.exr");
+        assert_eq!(exr_attr(&exr, "compression"), Some(&[8u8][..]));
+        assert_eq!(exr_channel_type(&exr), Some(2));
+        near(
+            decode("dwaa.exr").pixel_f32(2, 2),
+            [0.5, 0.0, 0.0, 0.5],
+            "exr",
+        );
+        // QuickTime Animation: premultiplied by default, straight on request;
+        // Alpha Only writes the alpha as grey.
+        assert!(
+            decode("premul.mov").pixel_f32(2, 2)[0] < 0.6,
+            "premultiplied"
+        );
+        assert!(decode("straight.mov").pixel_f32(2, 2)[0] > 0.95, "straight");
+        near(
+            decode("alpha.mov").pixel_f32(2, 2)[..3]
+                .try_into()
+                .map(|[r, g, b]: [f32; 3]| [r, g, b, 1.0])
+                .unwrap(),
+            [0.5, 0.5, 0.5, 1.0],
+            "alpha movie",
+        );
+    }
+
+    /// Output Module Resize (High and Low) and Crop (taking pixels off and
+    /// adding transparent ones), rendered and read back.
+    #[test]
+    fn output_module_resize_and_crop_are_written() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut b = bae_render::fixture::SceneBuilder::new();
+        let comp = b
+            .comp("main", 40, 24, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        // Red on the left half, blue on the right.
+        b.solid_layer(&comp, "red", [1.0, 0.0, 0.0, 1.0], [20, 24], [0.0, 0.0])
+            .unwrap();
+        b.solid_layer(&comp, "blue", [0.0, 0.0, 1.0, 1.0], [20, 24], [20.0, 0.0])
+            .unwrap();
+        let stage = Project::from_stage(b.into_stage()).stage;
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        let mut add = |name: &str, geometry: OutputGeometry| {
+            let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+            let item = q.item_mut(id).unwrap();
+            let m = &mut item.outputs[0];
+            m.output = dir.path().join(name).to_string_lossy().into_owned();
+            m.channels = Channels::RgbAlpha;
+            m.geometry = geometry;
+            (item.start, item.end) = (0, 0);
+        };
+        let resize = |high_quality| OutputGeometry {
+            resize: true,
+            size: Some([20, 12]),
+            high_quality,
+            ..OutputGeometry::default()
+        };
+        let crop = |edges| OutputGeometry {
+            crop: true,
+            edges,
+            ..OutputGeometry::default()
+        };
+        add("high.png", resize(true));
+        add("low.png", resize(false));
+        add("crop.png", crop([4, 20, 0, 0]));
+        add("grow.png", crop([-2, -3, 0, 0]));
+        add(
+            "both.png",
+            OutputGeometry {
+                crop: true,
+                edges: [0, 10, 0, 0],
+                ..resize(true)
+            },
+        );
+        // Off: the values stay but nothing changes.
+        add(
+            "off.png",
+            OutputGeometry {
+                resize: false,
+                crop: false,
+                edges: [5; 4],
+                ..resize(true)
+            },
+        );
+        assert!(q.begin());
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        while let Some(job) = q.take_next(&frames) {
+            let status =
+                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
+        }
+        let decode = |name: &str| {
+            let formats = bae_media::MediaFormats::from_formats(bae_media::builtin_formats());
+            let mut source = formats
+                .open(&dir.path().join(name), &bae_media::OpenOptions::default())
+                .unwrap();
+            source.decode_cpu(&bae_media::FrameRequest::new(0)).unwrap()
+        };
+        let near = |got: [f32; 4], want: [f32; 4], what: &str| {
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.02),
+                "{what}: {got:?}, want {want:?}"
+            );
+        };
+        const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+        const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+        for name in ["high.png", "low.png"] {
+            let f = decode(name);
+            assert_eq!((f.width, f.height), (20, 12), "{name}");
+            near(f.pixel_f32(2, 6), RED, name);
+            near(f.pixel_f32(17, 6), BLUE, name);
+            // The halves meet half way, softened by the filter.
+            let [r, _, b, _] = f.pixel_f32(9, 6);
+            assert!(r > 0.5 && b < 0.5, "{name}: {r} {b}");
+        }
+        let f = decode("crop.png");
+        assert_eq!((f.width, f.height), (20, 20));
+        near(f.pixel_f32(0, 0), BLUE, "crop");
+        near(f.pixel_f32(19, 19), BLUE, "crop");
+        let f = decode("grow.png");
+        assert_eq!((f.width, f.height), (43, 26));
+        assert_eq!(f.pixel_f32(1, 1)[3], 0.0, "added pixels are transparent");
+        near(f.pixel_f32(3, 2), RED, "grow");
+        near(f.pixel_f32(42, 25), BLUE, "grow");
+        let f = decode("both.png");
+        assert_eq!((f.width, f.height), (10, 12));
+        near(f.pixel_f32(3, 6), BLUE, "resized, then cropped");
+        let f = decode("off.png");
+        assert_eq!((f.width, f.height), (40, 24));
+    }
+
+    #[test]
+    fn final_size_is_resized_then_cropped() {
+        let mut s = bae_render::export::ExportSettings::new(ExportFormat::Png, "a.png");
+        assert_eq!(s.final_size([1920, 1080]), Some([1920, 1080]));
+        s.resize = Some(bae_render::export::ExportResize {
+            size: [960, 540],
+            high_quality: true,
+        });
+        s.crop = [100, 0, 0, -10];
+        assert_eq!(s.final_size([1920, 1080]), Some([970, 440]));
+        s.crop = [540, 0, 0, 0];
+        assert_eq!(s.final_size([1920, 1080]), None);
+    }
+
+    /// A new item's output module is AE's Movie Default.
+    #[test]
+    fn new_items_use_the_h264_15_mbps_template() {
+        let mut q = RenderQueue::default();
+        let id = q.add(&comp_info("/comps/a", "A"), Path::new("/r"));
+        let module = &q.items().iter().find(|i| i.id == id).unwrap().outputs[0];
+        if cfg!(any(target_os = "macos", windows)) {
+            assert_eq!(
+                om_template(module),
+                Some("H.264 - Match Render Settings - 15 Mbps")
+            );
+            assert!(module.output.ends_with(".mp4"), "{}", module.output);
+        }
+        assert_eq!(module.audio, QueueAudio::for_format(module.format));
+    }
+
+    /// Output Module audio: sample rate, bit depth, channels and Output
+    /// Audio, rendered and read back from WAV files and movies.
+    #[test]
+    fn output_module_audio_is_written() {
+        use bae_media::{AudioSource, FileAudio};
+        use bae_model::{AuthorId, CommandRegistry};
+        use serde_json::json;
+        let Some(gpu) = gpu() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        // 48 kHz stereo: silence, then (0.25, -0.5), then (0.5, -0.25), a
+        // frame (1600 samples) each.
+        let source = dir.path().join("source.wav");
+        let mut wav = bae_media::wav::WavWriter::create(&source, 48_000).unwrap();
+        for pair in [[0.0, 0.0], [0.25, -0.5], [0.5, -0.25]] {
+            wav.write(&vec![pair; 1600]).unwrap();
+        }
+        wav.finish().unwrap();
+        let (mut stage, comp) = project();
+        let mut registry = CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut registry);
+        let author = AuthorId::new("test:audio").unwrap();
+        registry
+            .execute(
+                &mut stage,
+                &author,
+                "item.import",
+                json!({"files":[{"path":source,"name":"source.wav",
+                    "attrs":{"has_audio":{"type":"bool","value":true}}}]}),
+            )
+            .unwrap();
+        let asset = stage
+            .children(&PrimPath::new(bae_motion::query::ASSETS_FOLDER).unwrap())
+            .into_iter()
+            .find(|p| bae_motion::query::display_name_of(&stage, p) == "source.wav")
+            .unwrap();
+        registry
+            .execute(
+                &mut stage,
+                &author,
+                "layer.create",
+                json!({"comp":comp,"source":asset,"kind":"audio"}),
+            )
+            .unwrap();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        let mut add = |name: &str, format, pcm_audio, audio: QueueAudio| {
+            let id = q.add_with_format(&info, dir.path(), format);
+            let item = q.item_mut(id).unwrap();
+            let m = &mut item.outputs[0];
+            m.output = dir.path().join(name).to_string_lossy().into_owned();
+            m.pcm_audio = pcm_audio;
+            m.audio = audio;
+            (item.start, item.end) = (1, 2);
+        };
+        let sound = |output, rate, bits, channels| QueueAudio {
+            output,
+            rate,
+            bits,
+            channels,
+        };
+        use OutputAudio::{Auto, Off, On};
+        add(
+            "mono8.wav",
+            ExportFormat::Wav,
+            true,
+            sound(On, 22_050, 8, 1),
+        );
+        add(
+            "float.wav",
+            ExportFormat::Wav,
+            true,
+            sound(On, 96_000, 32, 2),
+        );
+        add(
+            "mono16.mov",
+            ExportFormat::QuickTimeAnimation,
+            true,
+            sound(Auto, 44_100, 16, 1),
+        );
+        add(
+            "float.mov",
+            ExportFormat::QuickTimeAnimation,
+            true,
+            sound(Auto, 88_200, 32, 2),
+        );
+        add(
+            "off.mov",
+            ExportFormat::QuickTimeAnimation,
+            true,
+            sound(Off, 48_000, 16, 2),
+        );
+        #[cfg(target_os = "macos")]
+        {
+            add(
+                "aac.mp4",
+                ExportFormat::H264,
+                true,
+                sound(Auto, 32_000, 16, 1),
+            );
+            add(
+                "pcm.mov",
+                ExportFormat::ProRes,
+                true,
+                sound(Auto, 96_000, 32, 2),
+            );
+        }
+        assert!(q.begin());
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        while let Some(job) = q.take_next(&frames) {
+            let status =
+                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
+        }
+        let bytes = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
+        let u16_le = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+        let u32_le = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+        let near = |got: &[f32], want: &[f32], what: &str| {
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.02),
+                "{what}: {got:?}, want {want:?}"
+            );
+        };
+        // 8-bit mono WAV at 22.05 kHz: two frames, left and right mixed.
+        let wav = bytes("mono8.wav");
+        assert_eq!(
+            (
+                u16_le(&wav, 20),
+                u16_le(&wav, 22),
+                u32_le(&wav, 24),
+                u16_le(&wav, 34)
+            ),
+            (1, 1, 22_050, 8)
+        );
+        assert_eq!(u32_le(&wav, 40), 1470, "1470 one-byte samples");
+        let pcm = FileAudio::open(&dir.path().join("mono8.wav"))
+            .unwrap()
+            .read(0, 4000)
+            .unwrap();
+        assert_eq!(
+            (pcm.sample_rate, pcm.channels, pcm.frames()),
+            (22_050, 1, 1470)
+        );
+        near(&pcm.samples[100..101], &[-0.125], "mono");
+        near(&pcm.samples[1400..1401], &[0.125], "mono");
+        // 32-bit float stereo WAV at 96 kHz.
+        let wav = bytes("float.wav");
+        assert_eq!(
+            (
+                u16_le(&wav, 20),
+                u16_le(&wav, 22),
+                u32_le(&wav, 24),
+                u16_le(&wav, 34)
+            ),
+            (3, 2, 96_000, 32)
+        );
+        let pcm = FileAudio::open(&dir.path().join("float.wav"))
+            .unwrap()
+            .read(0, 20_000)
+            .unwrap();
+        assert_eq!(
+            (pcm.sample_rate, pcm.channels, pcm.frames()),
+            (96_000, 2, 6400)
+        );
+        near(&pcm.samples[200..202], &[0.25, -0.5], "float");
+        near(&pcm.samples[12_600..12_602], &[0.5, -0.25], "float");
+        // QuickTime Animation: the lpcm sound description.
+        let lpcm = |name: &str| {
+            let b = bytes(name);
+            let at = b.windows(4).position(|w| w == b"lpcm")?;
+            let be = |i: usize| u32::from_be_bytes(b[at + i..at + i + 4].try_into().unwrap());
+            let rate = f64::from_bits(u64::from_be_bytes(b[at + 36..at + 44].try_into().unwrap()));
+            Some((rate, be(44), be(52), be(56)))
+        };
+        // Rate, channels, bits, flags (signed integer or float, packed).
+        assert_eq!(lpcm("mono16.mov"), Some((44_100.0, 1, 16, 0xC)));
+        assert_eq!(lpcm("float.mov"), Some((88_200.0, 2, 32, 0x9)));
+        assert_eq!(lpcm("off.mov"), None, "Output Audio Off");
+        #[cfg(target_os = "macos")]
+        for (name, rate, channels, codec) in [
+            ("aac.mp4", 32_000, 1, "aac"),
+            ("pcm.mov", 96_000, 2, "pcm_f32le"),
+        ] {
+            let source = FileAudio::open(&dir.path().join(name)).unwrap();
+            let info = source.info();
+            assert_eq!(
+                (info.sample_rate, info.channels, info.codec.as_str()),
+                (rate, channels, codec),
+                "{name}"
+            );
+        }
+    }
+
+    /// Output Audio On writes a silent track for a comp without sound; Auto
+    /// none.
+    #[test]
+    fn output_audio_on_writes_silence() {
+        let Some(gpu) = gpu() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        for (name, output) in [("on.mov", OutputAudio::On), ("auto.mov", OutputAudio::Auto)] {
+            let id = q.add_with_format(&info, dir.path(), ExportFormat::QuickTimeAnimation);
+            let item = q.item_mut(id).unwrap();
+            item.outputs[0].output = dir.path().join(name).to_string_lossy().into_owned();
+            item.outputs[0].audio.output = output;
+            (item.start, item.end) = (0, 1);
+        }
+        assert!(q.begin());
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        while let Some(job) = q.take_next(&frames) {
+            let status =
+                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
+        }
+        let has_sound = |name: &str| {
+            std::fs::read(dir.path().join(name))
+                .unwrap()
+                .windows(4)
+                .any(|w| w == b"lpcm")
+        };
+        assert!(has_sound("on.mov"));
+        assert!(!has_sound("auto.mov"));
+    }
+
+    /// A TIFF tag's first value.
+    fn tiff_tag(bytes: &[u8], tag: u16) -> Option<u32> {
+        let le = bytes.get(..2)? == b"II";
+        let u16_at = |i: usize| {
+            let b = [bytes[i], bytes[i + 1]];
+            if le {
+                u16::from_le_bytes(b)
+            } else {
+                u16::from_be_bytes(b)
+            }
+        };
+        let u32_at = |i: usize| {
+            let b = [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
+            if le {
+                u32::from_le_bytes(b)
+            } else {
+                u32::from_be_bytes(b)
+            }
+        };
+        let ifd = u32_at(4) as usize;
+        (0..usize::from(u16_at(ifd))).find_map(|e| {
+            let at = ifd + 2 + e * 12;
+            (u16_at(at) == tag).then(|| {
+                let (kind, count) = (u16_at(at + 2), u32_at(at + 4));
+                match (kind, count) {
+                    (3, 1 | 2) => u32::from(u16_at(at + 8)),
+                    (3, _) => u32::from(u16_at(u32_at(at + 8) as usize)),
+                    _ => u32_at(at + 8),
+                }
+            })
+        })
+    }
+
+    /// An OpenEXR header attribute's value.
+    fn exr_attr<'a>(bytes: &'a [u8], name: &str) -> Option<&'a [u8]> {
+        let mut i = 8;
+        loop {
+            let end = i + bytes[i..].iter().position(|&b| b == 0)?;
+            if end == i {
+                return None;
+            }
+            let kind_end = end + 1 + bytes[end + 1..].iter().position(|&b| b == 0)?;
+            let size = u32::from_le_bytes(bytes[kind_end + 1..kind_end + 5].try_into().ok()?);
+            let value = &bytes[kind_end + 5..kind_end + 5 + size as usize];
+            if &bytes[i..end] == name.as_bytes() {
+                return Some(value);
+            }
+            i = kind_end + 5 + size as usize;
+        }
+    }
+
+    /// The pixel type of an OpenEXR file's first channel (1 half, 2 float).
+    fn exr_channel_type(bytes: &[u8]) -> Option<u32> {
+        let list = exr_attr(bytes, "channels")?;
+        let name_end = list.iter().position(|&b| b == 0)?;
+        Some(u32::from_le_bytes(
+            list[name_end + 1..name_end + 5].try_into().ok()?,
+        ))
     }
 
     #[test]

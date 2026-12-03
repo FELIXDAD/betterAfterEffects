@@ -442,12 +442,12 @@ pub fn layout() -> Vec<KeyCap> {
         "3 (Num)",
         "3（数字）",
     ));
-    v.push(labeled(
+    v.push(pad(
         x3,
         4.0 * PITCH,
         SIDE,
         125.0,
-        Cap::Inert,
+        "PadEnter",
         "Enter (Num)",
         "输入（数字）",
     ));
@@ -534,6 +534,12 @@ mod tests {
                 "{k:?}"
             );
         }
+        // The numpad Enter is a key of its own (AE's "Enter (Num)").
+        let pad_enter = caps.iter().find(|c| c.cap == Cap::Pad("PadEnter"));
+        assert_eq!(
+            pad_enter.and_then(KeyCap::key),
+            Some(crate::keymap::PAD_ENTER)
+        );
         let mods = caps
             .iter()
             .filter(|c| matches!(c.cap, Cap::Modifier(_)))

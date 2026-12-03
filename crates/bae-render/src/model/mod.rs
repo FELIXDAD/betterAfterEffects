@@ -1,0 +1,432 @@
+//! 3D model layers (AE's Advanced 3D: imported glTF / GLB / OBJ models): the
+//! models read from disk ([`gltf`], [`obj`]) into one triangle list per
+//! material, in AE's comp axes (x right, y down, z away from the viewer),
+//! centred on the origin and scaled to a unit size (the layer places them at
+//! AE's size, [`UNIT_PIXELS`] per model unit). glTF cameras and lights are
+//! kept for Layer > Camera / Light > Create … from 3D Model.
+//! Files load on a background thread ([`get`]); a viewer frame waits for
+//! nothing (it is incomplete until the model is there).
+
+pub mod extrude;
+mod gltf;
+mod obj;
+pub mod shapes;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+
+use rustc_hash::FxHashMap;
+
+/// Comp pixels per model unit at 100 % scale: AE 26 draws a glTF model one
+/// unit = 512 pixels whatever the model's or the comp's size (measured: a
+/// 1-unit and a 3-unit model in 1920×1080 and 1000×800 comps).
+pub const UNIT_PIXELS: f64 = 512.0;
+
+/// A model ready to draw.
+#[derive(Debug)]
+pub struct Model {
+    /// Triangle lists, one per material.
+    pub parts: Vec<Part>,
+    pub materials: Vec<Material>,
+    /// Decoded textures (straight RGBA8, sRGB).
+    pub textures: Vec<Texture>,
+    /// [`Self::bounds`], once computed.
+    pub bounds_cache: std::sync::OnceLock<[[f32; 3]; 2]>,
+    /// The file's box before [`Self::normalize`]: its centre (AE axes) and
+    /// largest side (model units).
+    pub centre: [f32; 3],
+    pub size: f32,
+    /// glTF cameras and lights (file axes, the node's world matrix).
+    pub cameras: Vec<ModelCamera>,
+    pub lights: Vec<ModelLight>,
+}
+
+/// A glTF camera node.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelCamera {
+    /// The node's name.
+    pub name: String,
+    /// Node → file space (the camera looks along its −z, y up).
+    pub world: glam::Mat4,
+    /// Perspective: vertical field of view (radians) and aspect ratio, if given.
+    pub yfov: Option<f32>,
+    pub aspect: Option<f32>,
+}
+
+/// A glTF punctual light (`KHR_lights_punctual`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelLight {
+    pub name: String,
+    /// `spot`, `point` or `directional`.
+    pub kind: String,
+    pub color: [f32; 3],
+    pub intensity: f32,
+    /// Spot cone half-angles (radians).
+    pub inner_cone: f32,
+    pub outer_cone: f32,
+    /// Node → file space (the light shines along its −z).
+    pub world: glam::Mat4,
+}
+
+impl Model {
+    /// A file point (glTF / OBJ axes, model units) in the layer's space
+    /// (comp pixels at 100 %, the layer's origin on the model's origin, as
+    /// AE has it).
+    pub fn layer_point(&self, p: glam::Vec3) -> glam::DVec3 {
+        glam::DVec3::new(f64::from(p.x), -f64::from(p.y), -f64::from(p.z)) * UNIT_PIXELS
+    }
+
+    /// The normalized model space (centred, a largest side of 1) → the
+    /// layer's space ([`Self::layer_point`]).
+    pub fn layer_matrix(&self) -> glam::DMat4 {
+        let centre = glam::DVec3::from_array(self.centre.map(f64::from)) * UNIT_PIXELS;
+        glam::DMat4::from_translation(centre)
+            * glam::DMat4::from_scale(glam::DVec3::splat(UNIT_PIXELS * f64::from(self.size)))
+    }
+
+    /// A file direction in the layer's axes (unit length).
+    pub fn layer_direction(&self, d: glam::Vec3) -> glam::DVec3 {
+        glam::DVec3::new(f64::from(d.x), -f64::from(d.y), -f64::from(d.z)).normalize_or_zero()
+    }
+}
+
+impl Model {
+    /// Memory its triangles and textures take.
+    pub fn byte_size(&self) -> u64 {
+        let parts: usize = self
+            .parts
+            .iter()
+            .map(|p| {
+                size_of_val(p.positions.as_slice())
+                    + size_of_val(p.normals.as_slice())
+                    + size_of_val(p.uvs.as_slice())
+                    + size_of_val(p.indices.as_slice())
+            })
+            .sum();
+        let textures: usize = self.textures.iter().map(|t| t.rgba.len()).sum();
+        (parts + textures) as u64
+    }
+
+    /// The box around its triangles (model space): min and max corners.
+    pub fn bounds(&self) -> [[f32; 3]; 2] {
+        *self.bounds_cache.get_or_init(|| self.compute_bounds())
+    }
+
+    fn compute_bounds(&self) -> [[f32; 3]; 2] {
+        let mut lo = [f32::MAX; 3];
+        let mut hi = [f32::MIN; 3];
+        for p in self.parts.iter().flat_map(|p| p.positions.iter()) {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        if lo[0] > hi[0] {
+            return [[0.0; 3]; 2];
+        }
+        [lo, hi]
+    }
+
+    /// The 8 corners of [`Self::bounds`], in comp space by `matrix`.
+    pub fn corners(&self, matrix: &glam::DMat4) -> [glam::DVec3; 8] {
+        let [lo, hi] = self.bounds();
+        std::array::from_fn(|k| {
+            matrix.transform_point3(glam::DVec3::new(
+                f64::from(if k & 1 == 0 { lo[0] } else { hi[0] }),
+                f64::from(if k & 2 == 0 { lo[1] } else { hi[1] }),
+                f64::from(if k & 4 == 0 { lo[2] } else { hi[2] }),
+            ))
+        })
+    }
+}
+
+/// Triangles sharing a material.
+#[derive(Debug, Default)]
+pub struct Part {
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+    pub material: usize,
+}
+
+/// A metallic-roughness material (glTF's PBR model; OBJ materials map onto it).
+#[derive(Clone, Debug)]
+pub struct Material {
+    /// Linear RGBA.
+    pub base_color: [f32; 4],
+    pub base_texture: Option<usize>,
+    pub metallic: f32,
+    pub roughness: f32,
+    /// Linear RGB.
+    pub emissive: [f32; 3],
+    pub double_sided: bool,
+}
+
+impl Default for Material {
+    fn default() -> Self {
+        Self {
+            base_color: [0.8, 0.8, 0.8, 1.0],
+            base_texture: None,
+            metallic: 0.0,
+            roughness: 0.5,
+            emissive: [0.0; 3],
+            double_sided: false,
+        }
+    }
+}
+
+/// A decoded texture.
+#[derive(Debug)]
+pub struct Texture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// Whether `path` names a model file this module reads.
+/// The Anchor Point AE gives a new layer of the model at `path`: its box
+/// centre in the layer's space ([`Model::layer_point`]), read cheaply (glTF:
+/// the JSON's accessor bounds; OBJ: its vertices, files up to 64 MB).
+pub fn anchor_of(path: &Path) -> Option<[f64; 3]> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    let [lo, hi] = match ext.as_deref() {
+        Some("glb" | "gltf") => gltf::quick_bounds(path)?,
+        Some("obj") => obj::quick_bounds(path)?,
+        _ => return None,
+    };
+    let c = [0, 1, 2].map(|k| f64::from((lo[k] + hi[k]) / 2.0));
+    Some([c[0] * UNIT_PIXELS, -c[1] * UNIT_PIXELS, -c[2] * UNIT_PIXELS].map(|v| v + 0.0))
+}
+
+pub fn is_model_file(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("glb" | "gltf" | "obj")
+    )
+}
+
+/// Reads a model file (blocking).
+pub fn load(path: &Path) -> Result<Model, String> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    let mut model = match ext.as_str() {
+        "glb" | "gltf" => gltf::load(path)?,
+        "obj" => obj::load(path)?,
+        _ => return Err(format!("{}: not a 3D model", path.display())),
+    };
+    model.normalize();
+    Ok(model)
+}
+
+impl Model {
+    /// AE's axes (glTF and OBJ are y-up with z toward the viewer: a half turn
+    /// about x), centred on the bounding box and scaled to a largest side of
+    /// 1; normals filled in where the file has none.
+    fn normalize(&mut self) {
+        let mut lo = [f32::MAX; 3];
+        let mut hi = [f32::MIN; 3];
+        for part in &mut self.parts {
+            for p in &mut part.positions {
+                *p = [p[0], -p[1], -p[2]];
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+            for n in &mut part.normals {
+                *n = [n[0], -n[1], -n[2]];
+            }
+            if part.normals.len() != part.positions.len() {
+                part.normals = smooth_normals(&part.positions, &part.indices);
+            }
+            if part.uvs.len() != part.positions.len() {
+                part.uvs = vec![[0.0; 2]; part.positions.len()];
+            }
+        }
+        if lo[0] > hi[0] {
+            return;
+        }
+        self.bounds_cache = Default::default();
+        let centre = [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0);
+        let size = (0..3)
+            .map(|k| hi[k] - lo[k])
+            .fold(0.0f32, f32::max)
+            .max(1e-9);
+        self.centre = centre;
+        self.size = size;
+        for part in &mut self.parts {
+            for p in &mut part.positions {
+                *p = [0, 1, 2].map(|k| (p[k] - centre[k]) / size);
+            }
+        }
+    }
+}
+
+/// Per-vertex normals averaged over the triangles around each vertex.
+fn smooth_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
+    let mut normals = vec![[0.0f32; 3]; positions.len()];
+    for t in indices.as_chunks::<3>().0 {
+        let [a, b, c] = [t[0], t[1], t[2]].map(|i| positions[i as usize]);
+        let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let n = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        for &i in t {
+            let m = &mut normals[i as usize];
+            for k in 0..3 {
+                m[k] += n[k];
+            }
+        }
+    }
+    for n in &mut normals {
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if len > 0.0 {
+            *n = n.map(|v| v / len);
+        } else {
+            *n = [0.0, 0.0, -1.0];
+        }
+    }
+    normals
+}
+
+/// Decodes a PNG or JPEG texture.
+fn decode_texture(bytes: &[u8]) -> Result<Texture, String> {
+    let image = image::load_from_memory(bytes)
+        .map_err(|e| e.to_string())?
+        .to_rgba8();
+    Ok(Texture {
+        width: image.width(),
+        height: image.height(),
+        rgba: image.into_raw(),
+    })
+}
+
+/// A model of the shared cache.
+#[derive(Clone, Debug)]
+pub enum State {
+    Ready(Arc<Model>),
+    Loading,
+    Failed(String),
+}
+
+#[derive(Default)]
+struct Cache {
+    models: Mutex<FxHashMap<PathBuf, State>>,
+    loaded: Condvar,
+}
+
+fn cache() -> &'static Cache {
+    static CACHE: std::sync::OnceLock<Cache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(Cache::default)
+}
+
+/// The model at `path`: read once on a background thread and shared by
+/// every renderer. `wait`: block until it is read (exports and the render
+/// queue); otherwise `Loading` until then (viewers redraw when it is ready).
+pub fn get(path: &Path, wait: bool) -> State {
+    let shared = cache();
+    let mut models = shared.models.lock().unwrap();
+    if !models.contains_key(path) {
+        models.insert(path.to_owned(), State::Loading);
+        let owned = path.to_owned();
+        let spawned = std::thread::Builder::new()
+            .name("bae-model-load".into())
+            .spawn(move || {
+                let state = read(&owned);
+                cache().models.lock().unwrap().insert(owned, state);
+                cache().loaded.notify_all();
+                bae_gpu::warm_up::request_redraw();
+            });
+        if spawned.is_err() {
+            drop(models);
+            let state = read(path);
+            shared
+                .models
+                .lock()
+                .unwrap()
+                .insert(path.to_owned(), state.clone());
+            return state;
+        }
+    }
+    loop {
+        let state = models.get(path).cloned().unwrap_or(State::Loading);
+        if !wait || !matches!(state, State::Loading) {
+            return state;
+        }
+        models = shared.loaded.wait(models).unwrap();
+    }
+}
+
+/// Edit > Purge > All 3D Cache: forgets the models read from files and the
+/// generated solids (extruded text and shapes, 3D shape layers); they are
+/// made again when next drawn. Models still loading are kept. Returns how
+/// many were dropped.
+pub fn purge() -> usize {
+    let mut models = cache().models.lock().unwrap();
+    let before = models.len();
+    models.retain(|_, state| matches!(state, State::Loading));
+    let dropped = before - models.len();
+    drop(models);
+    bae_gpu::warm_up::request_redraw();
+    dropped + extrude::purge()
+}
+
+/// AE's 3D cache: the size in bytes of the models read so far and of the
+/// generated solids ([`purge`] empties it).
+pub fn cache_bytes() -> u64 {
+    let models: u64 = cache()
+        .models
+        .lock()
+        .unwrap()
+        .values()
+        .map(|s| match s {
+            State::Ready(m) => m.byte_size(),
+            _ => 0,
+        })
+        .sum();
+    models + extrude::bytes()
+}
+
+fn read(path: &Path) -> State {
+    match load(path) {
+        Ok(model) => State::Ready(Arc::new(model)),
+        Err(e) => State::Failed(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn purging_the_3d_cache_reads_models_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tri.obj");
+        std::fs::write(&path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+        let State::Ready(first) = get(&path, true) else {
+            panic!("the model did not load");
+        };
+        let size = first.byte_size();
+        assert!(size >= 3 * 12 + 3 * 4, "{size}");
+        assert!(cache_bytes() >= size);
+        // Other tests share the cache: at least this model is dropped.
+        assert!(purge() >= 1);
+        let State::Ready(again) = get(&path, true) else {
+            panic!("the model did not load again");
+        };
+        assert!(!Arc::ptr_eq(&first, &again), "read again from the file");
+    }
+}

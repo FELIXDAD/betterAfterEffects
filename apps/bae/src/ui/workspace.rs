@@ -17,8 +17,6 @@ use crate::i18n::tr;
 /// What the status bar shows.
 #[derive(Debug, Clone, Default)]
 pub struct StatusInfo {
-    /// GPU summary (`name (backend, type)`).
-    pub gpu: String,
     /// Smoothed CPU time of a UI frame, in milliseconds.
     pub frame_ms: f32,
     /// Surface size in physical pixels.
@@ -30,7 +28,13 @@ pub struct StatusInfo {
     /// Why the last command failed, in the UI language (cleared by the next
     /// change).
     pub notice: String,
+    /// When the notice was set: AE has no status bar, so it shows for a few
+    /// seconds at the window's lower left.
+    pub notice_at: Option<std::time::Instant>,
 }
+
+/// How long a notice stays up.
+const NOTICE_SECONDS: f32 = 6.0;
 
 /// The About window's version line: [`bae_platform::version_line`] with the
 /// build kind translated (the line itself stays English for logs).
@@ -189,12 +193,47 @@ pub(crate) fn hardware_information(
 /// The workbench plus shell-owned windows.
 pub struct Workspace {
     workbench: Workbench,
+    fullscreen_before_preview: Option<bool>,
     show_about: bool,
     home: bool,
     /// Preferences (app resource `Arc<PrefsStore>`; in memory when absent).
     prefs: Arc<bae_prefs::PrefsStore>,
     settings: bae_ui::settings::SettingsDialog,
     audio_page_visible: bool,
+    /// AE's Crash Repair Options at the launch after a crash.
+    crash_repair: Option<super::crash_repair::CrashRepair>,
+    /// Home (or the first-run role picker) waits for Crash Repair Options.
+    /// Home waits for Crash Repair Options.
+    start_after_crash_repair: bool,
+    /// Home's Recent list, read when Home opens.
+    home_rows: Option<Vec<super::home::Row>>,
+    /// A project is open or being opened / imported: Home no longer shows.
+    project_requested: bool,
+    /// AE's Clear Disk Cache / Clear 3D Cache question before a purge.
+    clear_cache: Option<super::clear_cache::ClearCache>,
+    /// Requests for the shell from the workspace's own dialogs (answered with
+    /// the Preferences buttons' requests).
+    host_requests: Vec<String>,
+    /// Preferences opened: the default app for `.aep` files is read again.
+    aep_query: bool,
+    /// AE-style alerts in turn (the first shows), over everything else.
+    alerts: std::collections::VecDeque<PendingAlert>,
+}
+
+/// An AE-style alert ([`bae_ui::dialog::alert`]) waiting for its answer:
+/// `then[n]` is what button `n` runs (`None`: nothing, as Cancel).
+#[derive(Clone, Debug)]
+pub struct PendingAlert {
+    pub alert: bae_ui::dialog::Alert,
+    pub then: Vec<Option<Invocation>>,
+}
+
+impl PendingAlert {
+    /// An alert whose buttons only close it.
+    pub fn new(alert: bae_ui::dialog::Alert) -> Self {
+        let then = vec![None; alert.buttons.len()];
+        PendingAlert { alert, then }
+    }
 }
 
 impl Workspace {
@@ -228,11 +267,24 @@ impl Workspace {
         );
         Self {
             workbench,
+            fullscreen_before_preview: None,
             show_about: false,
             home: false,
             audio_page_visible: false,
+            crash_repair: None,
+            start_after_crash_repair: false,
+            home_rows: None,
+            project_requested: false,
+            clear_cache: None,
+            host_requests: Vec::new(),
+            aep_query: false,
+            alerts: std::collections::VecDeque::new(),
             prefs,
             settings: bae_ui::settings::SettingsDialog::default()
+                .with_cache_root(
+                    app.resource::<bae_platform::AppDirs>()
+                        .map(|dirs| dirs.cache.clone()),
+                )
                 .with_installed_ram(bae_platform::memory::total_bytes())
                 .with_host_buttons(&[
                     "appearance.reset_coachmarks",
@@ -240,15 +292,60 @@ impl Workspace {
                     "startup_repair.start_in_safe_mode",
                     MEMORY_DETAILS,
                     GPU_INFORMATION,
+                    "disk.empty_disk_cache",
+                    "3d.empty_3d_cache",
+                    "startup_repair.empty_all_caches",
                     "choose",
+                    "disk.clean_database_and_cache",
+                    crate::file_association::SET_BAE,
+                    crate::file_association::RESTORE_AE,
                 ]),
         }
+        .with_file_association_unknown()
+    }
+
+    /// File Association's buttons wait for the system's answer.
+    fn with_file_association_unknown(mut self) -> Self {
+        self.settings
+            .set_button_enabled(crate::file_association::SET_BAE, false);
+        self.settings
+            .set_button_enabled(crate::file_association::RESTORE_AE, false);
+        self
+    }
+
+    /// The default app for After Effects projects, read by the shell
+    /// (Preferences ▸ Startup & Repair ▸ File Association).
+    pub fn set_aep_default(&mut self, state: &crate::file_association::AepDefault) {
+        state.show(&mut self.settings);
     }
 
     /// Opens Preferences (macOS: Settings) on `page` (`general`, …).
     pub fn show_settings(&mut self, page: Option<&str>) {
         let current = self.prefs.current();
+        self.settings
+            .set_gpu_memory(bae_media::gpu_memory().map(|m| (m.budget, m.total)));
         self.settings.open(page, &current);
+        // The default app for .aep files may have changed meanwhile.
+        self.aep_query = true;
+    }
+
+    /// BAE's window got the focus back: with Preferences open, the default
+    /// app for After Effects projects is read again (the user may have
+    /// changed it in the system's settings).
+    pub fn window_focused(&mut self) {
+        if self.settings.is_open() {
+            self.aep_query = true;
+        }
+    }
+
+    /// Whether Preferences opened since the last call: the shell reads the
+    /// default app for After Effects projects again.
+    pub fn take_aep_query(&mut self) -> bool {
+        std::mem::take(&mut self.aep_query)
+    }
+
+    pub fn settings_draft(&self) -> &bae_prefs::Preferences {
+        self.settings.draft()
     }
 
     /// The Preferences window for application acceptance tests.
@@ -260,15 +357,26 @@ impl Workspace {
     /// Buttons of the Preferences window the shell runs ([`REVEAL_PREFERENCES`],
     /// `choose:<key>`).
     pub fn take_settings_requests(&mut self) -> Vec<String> {
-        let mut requests = self.settings.take_requests();
+        let mut requests = std::mem::take(&mut self.host_requests);
+        requests.extend(self.settings.take_requests());
         requests.retain(|id| {
             if id == "appearance.reset_coachmarks" {
                 self.workbench.reset_coachmarks();
                 return false;
             }
+            if super::clear_cache::SETTINGS_BUTTONS.contains(&id.as_str())
+                && let Some(purge) = super::clear_cache::Purge::of(id)
+            {
+                self.clear_cache = Some(super::clear_cache::ClearCache::new(purge, true));
+                return false;
+            }
             true
         });
         requests
+    }
+
+    pub fn cache_free_space(&mut self, dir: &std::path::Path, free: u64) {
+        self.settings.set_cache_free_space(dir, free);
     }
 
     /// Answers a Choose Folder… button.
@@ -278,13 +386,80 @@ impl Workspace {
 
     /// Whether Home or another dialog currently owns keyboard input.
     pub fn modal_open(&self, resources: &Resources) -> bool {
-        self.home || self.workbench.modal_open(resources) || self.settings.is_open()
+        self.home
+            || !self.alerts.is_empty()
+            || self.crash_repair.is_some()
+            || self.clear_cache.is_some()
+            || self.workbench.modal_open(resources)
+            || self.settings.is_open()
     }
 
     /// Home gives way to native menu commands. Other dialogs retain their modal guard.
     pub fn accepts_native_menu(&mut self, resources: &Resources, inv: &Invocation) -> bool {
         self.dismiss_home();
-        inv.id == bae_ui::action::ids::QUIT || !self.modal_open(resources)
+        (inv.id == bae_ui::action::ids::QUIT && self.alerts.is_empty())
+            || !self.modal_open(resources)
+    }
+
+    /// Shows `pending` after the alerts before it (the same alert once).
+    pub fn alert(&mut self, pending: PendingAlert) {
+        if !self.alerts.iter().any(|a| a.alert == pending.alert) {
+            self.alerts.push_back(pending);
+        }
+    }
+
+    /// The alert showing, if any (the macOS acceptance tests).
+    #[cfg(all(test, target_os = "macos"))]
+    pub fn current_alert(&self) -> Option<&bae_ui::dialog::Alert> {
+        self.alerts.front().map(|a| &a.alert)
+    }
+
+    /// The first alert, drawn before everything else so it takes Enter, Esc
+    /// and the mnemonics first; what its chosen button runs.
+    fn show_alert(&mut self, ctx: &egui::Context) -> Option<Invocation> {
+        let pending = self.alerts.front()?;
+        let chosen = bae_ui::dialog::alert(ctx, egui::Id::new("bae.alert"), &pending.alert)?;
+        let mut pending = self.alerts.pop_front()?;
+        ctx.request_repaint();
+        pending.then.get_mut(chosen).and_then(Option::take)
+    }
+
+    /// Edit ▸ Purge's cache items: AE's Clear Disk Cache / Clear 3D Cache
+    /// question first ([`super::clear_cache`]).
+    pub fn ask_clear_cache(&mut self, purge: super::clear_cache::Purge) {
+        self.clear_cache = Some(super::clear_cache::ClearCache::new(purge, false));
+    }
+
+    /// The last session crashed: show Crash Repair Options (`copy`: the
+    /// recovery copy it wrote, when still on disk).
+    pub fn offer_crash_repair(&mut self, copy: Option<std::path::PathBuf>) {
+        self.crash_repair = Some(super::crash_repair::CrashRepair::new(copy));
+    }
+
+    /// A project starts opening or importing (File > Open / New / Import, a
+    /// recent project, a file from Finder or Explorer, a drop, the command
+    /// line, a background .aep read): Home closes now and does not come back,
+    /// also not after Crash Repair Options. Every open and import path calls
+    /// this first.
+    pub fn project_opening(&mut self) {
+        self.project_requested = true;
+        self.start_after_crash_repair = false;
+        self.dismiss_home();
+    }
+
+    /// Whether `id` opens, starts or imports a project ([`Self::project_opening`]).
+    fn opens_project(id: &str) -> bool {
+        use bae_ui_motion::actions::ids as motion;
+        matches!(
+            id,
+            bae_ui::action::ids::OPEN_PROJECT
+                | bae_ui::action::ids::NEW_PROJECT
+                | motion::IMPORT_FILE
+                | motion::IMPORT_MULTIPLE
+                | motion::IMPORT_AE_PROJECT
+                | "ae.import"
+                | "item.import"
+        )
     }
 
     /// Close the startup Home screen as soon as a command or project takes its place.
@@ -292,26 +467,35 @@ impl Workspace {
         if self.home {
             self.home = false;
             // Native events can arrive before another frame refreshes the workbench.
-            self.workbench.set_external_modal(self.settings.is_open());
+            self.workbench.set_external_modal(
+                self.settings.is_open()
+                    || !self.alerts.is_empty()
+                    || self.crash_repair.is_some()
+                    || self.clear_cache.is_some(),
+            );
         }
     }
 
-    pub fn start_without_project(&mut self, first_run: bool) {
+    /// No project at startup: AE's Home screen (Preferences ▸ Startup &
+    /// Repair ▸ Enable Home Screen), after Crash Repair Options when those show.
+    pub fn start_without_project(&mut self) {
+        // An open or import already started (a project double-clicked in
+        // Finder arrives just after launch): no Home over it.
+        if self.project_requested {
+            return;
+        }
+        if self.crash_repair.is_some() {
+            self.start_after_crash_repair = true;
+            return;
+        }
         if self
             .prefs
             .current()
             .bool("startup_repair.enable_home_screen")
         {
-            if first_run {
-                self.show_role_picker();
-            } else {
-                self.home = true;
-            }
+            self.home = true;
+            self.home_rows = None;
         }
-    }
-
-    pub fn show_role_picker(&mut self) {
-        self.workbench.show_role_picker();
     }
 
     /// Model commands listed in the shortcut editor.
@@ -370,6 +554,19 @@ impl Workspace {
         doc: &Document,
         resources: &Resources,
     ) -> Vec<Invocation> {
+        let answered = self.show_alert(ui.ctx());
+        let mut out = self.frame_ui(ui, status, doc, resources);
+        out.extend(answered);
+        out
+    }
+
+    fn frame_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        status: &StatusInfo,
+        doc: &Document,
+        resources: &Resources,
+    ) -> Vec<Invocation> {
         // egui uses these timings for hover tips on both enabled and disabled controls.
         let show_tips = self.prefs.current().bool("appearance.show_tool_tips");
         let interaction = &ui.ctx().global_style().interaction;
@@ -388,6 +585,7 @@ impl Workspace {
                 };
             });
         }
+        let mut fullscreen = false;
         if let Some(session) = resources.get::<bae_ui_motion::SharedSession>() {
             let audio_page = self.settings.is_open() && self.settings.page() == "audio";
             if audio_page && !self.audio_page_visible {
@@ -410,6 +608,21 @@ impl Workspace {
                         .request_repaint_after(std::time::Duration::from_millis(50));
                 }
             }
+            if s.fullscreen_preview()
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            {
+                s.stop();
+            }
+            fullscreen = s.fullscreen_preview();
+        }
+        if fullscreen && self.fullscreen_before_preview.is_none() {
+            self.fullscreen_before_preview =
+                Some(ui.input(|i| i.viewport().fullscreen.unwrap_or(false)));
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+        } else if !fullscreen && let Some(previous) = self.fullscreen_before_preview.take() {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Fullscreen(previous));
         }
         let title = doc.title();
         let cx = WorkbenchContext {
@@ -419,26 +632,108 @@ impl Workspace {
             title: &title,
             dirty: doc.is_dirty(),
         };
-        self.workbench
-            .set_external_modal(self.settings.is_open() || self.home);
+        if fullscreen {
+            let screen = ui.ctx().viewport_rect();
+            let mut picture = ui.new_child(egui::UiBuilder::new().max_rect(screen));
+            picture.set_clip_rect(screen);
+            return self.workbench.present_panel(
+                &mut picture,
+                &cx,
+                bae_ui::PanelId::new("composition"),
+            );
+        }
+        self.workbench.set_external_modal(
+            self.settings.is_open()
+                || self.home
+                || !self.alerts.is_empty()
+                || self.crash_repair.is_some()
+                || self.clear_cache.is_some(),
+        );
         let mut out = self.workbench.ui(ui, &cx, |ui| status_bar(ui, status));
-        if self.home {
-            let modal = egui::Modal::new(egui::Id::new("bae-home")).show(ui.ctx(), |ui| {
-                ui.heading(tr("Welcome to BAE"));
-                ui.horizontal(|ui| {
-                    for (label, id) in [
-                        ("New Project", bae_ui::action::ids::NEW_PROJECT),
-                        ("Open Project", bae_ui::action::ids::OPEN_PROJECT),
-                    ] {
-                        if ui.button(tr(label)).clicked() {
-                            out.push(Invocation::new(id));
-                            self.dismiss_home();
-                        }
+        if let Some(dialog) = &self.crash_repair {
+            use super::crash_repair::Choice;
+            match dialog.show(ui.ctx()) {
+                None => {}
+                Some(Choice::Continue) => {
+                    self.crash_repair = None;
+                    if std::mem::take(&mut self.start_after_crash_repair) {
+                        self.start_without_project();
                     }
-                });
+                }
+                Some(Choice::OpenCopy(path)) => {
+                    self.crash_repair = None;
+                    // A project opens: no Home.
+                    self.start_after_crash_repair = false;
+                    out.push(Invocation::with_params(
+                        bae_ui::action::ids::OPEN_PROJECT,
+                        serde_json::json!({ "path": path }),
+                    ));
+                }
+                Some(Choice::StartInSafeMode) => {
+                    self.crash_repair = None;
+                    self.host_requests
+                        .push(super::crash_repair::START_IN_SAFE_MODE.to_owned());
+                }
+            }
+        } else if self.home {
+            use super::home::{self, Choice};
+            let rows = self.home_rows.get_or_insert_with(|| {
+                home::rows(
+                    resources
+                        .get::<bae_platform::AppDirs>()
+                        .map(crate::recent::load)
+                        .unwrap_or_default(),
+                )
             });
-            if modal.should_close() {
+            let screen = ui.ctx().content_rect();
+            let area = egui::Rect::from_min_max(
+                egui::pos2(screen.left(), screen.top() + bae_ui::titlebar::height()),
+                screen.max,
+            );
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            if let Some(choice) = home::show(ui.ctx(), area, rows, now) {
+                match choice {
+                    Choice::NewProject => {
+                        out.push(Invocation::new(bae_ui::action::ids::NEW_PROJECT))
+                    }
+                    Choice::OpenProject => {
+                        out.push(Invocation::new(bae_ui::action::ids::OPEN_PROJECT))
+                    }
+                    Choice::Open(path) => out.push(Invocation::with_params(
+                        bae_ui::action::ids::OPEN_PROJECT,
+                        serde_json::json!({ "path": path }),
+                    )),
+                    Choice::Close => {}
+                }
                 self.dismiss_home();
+            }
+        }
+        // Over Preferences when a button there opened it: drawn first, it
+        // takes Enter and Esc before the Preferences window sees them.
+        if let Some(dialog) = &mut self.clear_cache
+            && let Some(ok) = dialog.show(ui.ctx(), resources)
+        {
+            let (purge, from_settings) = (dialog.purge(), dialog.in_settings());
+            self.clear_cache = None;
+            if ok {
+                let current = self.prefs.current();
+                let prefs = if from_settings {
+                    self.settings.draft()
+                } else {
+                    &current
+                };
+                let root = resources
+                    .get::<bae_platform::AppDirs>()
+                    .map(|d| d.cache.clone());
+                super::clear_cache::clear(purge, resources, prefs, root.as_deref());
+                if purge == super::clear_cache::Purge::All {
+                    out.push(Invocation::with_params(
+                        bae_ui_motion::actions::ids::PURGE,
+                        serde_json::json!({"what": "image_cache_memory"}),
+                    ));
+                }
             }
         }
         if self.settings.is_open() {
@@ -485,6 +780,9 @@ impl Workspace {
         doc: &Document,
         resources: &Resources,
     ) -> Option<Invocation> {
+        if Self::opens_project(&inv.id) {
+            self.project_opening();
+        }
         let title = String::new();
         let cx = WorkbenchContext {
             stage: doc.stage(),
@@ -607,33 +905,34 @@ impl Workspace {
     }
 }
 
+/// A refused edit's notice, shown for a few seconds at the window's lower
+/// left (BAE keeps AE's window: no status bar).
 fn status_bar(ui: &mut egui::Ui, status: &StatusInfo) {
-    let small = |s: String| {
-        egui::RichText::new(s)
-            .size(10.5)
-            .color(bae_ui::theme::color::TEXT_DIM)
-    };
-    if !status.notice.is_empty() {
-        ui.label(
-            egui::RichText::new(&status.notice)
-                .size(10.5)
-                .color(bae_ui::theme::color::TEXT_STRONG),
-        );
-        ui.separator();
+    if status.notice.is_empty() {
+        return;
     }
-    if !status.gpu.is_empty() {
-        let adapter = ui.label(small(status.gpu.clone()));
-        bae_ui::a11y::value_source(&adapter, bae_ui::a11y::GPU_STATUS);
-        ui.separator();
+    let age = status
+        .notice_at
+        .map_or(0.0, |at| at.elapsed().as_secs_f32());
+    if age > NOTICE_SECONDS {
+        return;
     }
-    ui.label(small(
-        tr("frame {ms} ms").replace("{ms}", &format!("{:.2}", status.frame_ms)),
-    ));
-    ui.separator();
-    ui.label(small(format!(
-        "{}×{} @{:.2}x",
-        status.size_px[0], status.size_px[1], status.pixels_per_point
-    )));
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_secs_f32(
+            (NOTICE_SECONDS - age).max(0.05),
+        ));
+    egui::Frame::new()
+        .fill(bae_ui::theme::color::FIELD)
+        .stroke(egui::Stroke::new(1.0, bae_ui::theme::color::FIELD_BORDER))
+        .corner_radius(3.0)
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            ui.label(
+                egui::RichText::new(&status.notice)
+                    .size(11.5)
+                    .color(bae_ui::theme::color::TEXT_STRONG),
+            );
+        });
 }
 
 /// Shows the published viewport texture, fitted into the panel.

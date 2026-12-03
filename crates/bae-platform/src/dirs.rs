@@ -32,6 +32,26 @@ pub fn home_dir() -> Option<PathBuf> {
     directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf())
 }
 
+/// The user's desktop folder (`~/Desktop`, the Desktop known folder on Windows).
+pub fn desktop_dir() -> Option<PathBuf> {
+    directories::UserDirs::new()?
+        .desktop_dir()
+        .map(Path::to_path_buf)
+}
+
+/// The user's documents folder (`~/Documents`, the Documents known folder on Windows).
+pub fn documents_dir() -> Option<PathBuf> {
+    directories::UserDirs::new()?
+        .document_dir()
+        .map(Path::to_path_buf)
+}
+
+/// Where applications keep the user's settings: `~/Library/Application
+/// Support` on macOS, `%APPDATA%` on Windows, `$XDG_CONFIG_HOME` on Linux.
+pub fn user_config_dir() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|b| b.config_dir().to_path_buf())
+}
+
 /// Environment variable that relocates every directory under one root.
 pub const HOME_ENV: &str = "BAE_HOME";
 

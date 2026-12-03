@@ -4,6 +4,11 @@
 
 @interface BAEImportOptions : NSObject <NSOpenSavePanelDelegate>
 @property(strong) NSButton *sequence;
+/// Still extension (lowercase) -> AE's format name, for "<Format> Sequence".
+@property(strong) NSDictionary<NSString *, NSString *> *formats;
+/// "{} Sequence" and "Sequence not available".
+@property(strong) NSString *sequenceTemplate;
+@property(strong) NSString *unavailable;
 @property(strong) NSButton *order;
 @property(strong) NSButton *create;
 @property(strong) NSPopUpButton *kind;
@@ -15,7 +20,6 @@
 }
 
 - (void)panelSelectionDidChange:(NSOpenPanel *)panel {
-    NSArray *images = @[@"png", @"jpg", @"jpeg", @"jpe", @"jfif", @"tif", @"tiff", @"exr", @"webp"];
     NSString *extension = panel.URL.pathExtension.lowercaseString;
     BOOL layered = NO;
     BOOL ordinary = NO;
@@ -31,7 +35,10 @@
     if (!self.create.enabled) self.create.state = NSControlStateValueOff;
     self.kind.enabled = layered;
     if (!layered) [self.kind selectItemAtIndex:0];
-    self.sequence.enabled = [images containsObject:extension ?: @""];
+    NSString *format = self.formats[extension ?: @""];
+    self.sequence.enabled = format != nil;
+    self.sequence.title = format ? [self.sequenceTemplate stringByReplacingOccurrencesOfString:@"{}" withString:format]
+                                 : self.unavailable;
     NSString *stem = panel.URL.lastPathComponent.stringByDeletingPathExtension;
     BOOL numbered = stem && [stem rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet].location != NSNotFound;
     self.sequence.state = numbered && self.sequence.enabled ? NSControlStateValueOn : NSControlStateValueOff;
@@ -39,10 +46,12 @@
 }
 @end
 
-NSArray<NSURL *> *bae_import_panel(NSView *owner, NSArray<NSString *> *labels,
-                                   bool *sequences, bool *alphabetical, bool *createComp, NSInteger *importKind) NS_RETURNS_RETAINED;
-NSArray<NSURL *> *bae_import_panel(NSView *owner, NSArray<NSString *> *labels,
-                                   bool *sequences, bool *alphabetical, bool *createComp, NSInteger *importKind) {
+NSArray<NSURL *> *bae_import_panel(NSView *owner, NSArray<NSString *> *labels, NSArray<NSString *> *sequenceExtensions,
+                                   NSArray<NSString *> *sequenceFormats, bool *sequences, bool *alphabetical,
+                                   bool *createComp, NSInteger *importKind) NS_RETURNS_RETAINED;
+NSArray<NSURL *> *bae_import_panel(NSView *owner, NSArray<NSString *> *labels, NSArray<NSString *> *sequenceExtensions,
+                                   NSArray<NSString *> *sequenceFormats, bool *sequences, bool *alphabetical,
+                                   bool *createComp, NSInteger *importKind) {
     NSOpenPanel *panel = NSOpenPanel.openPanel;
     panel.title = labels[0];
     panel.canChooseDirectories = YES;
@@ -54,6 +63,9 @@ NSArray<NSURL *> *bae_import_panel(NSView *owner, NSArray<NSString *> *labels,
     NSButton *order = [NSButton checkboxWithTitle:labels[3] target:nil action:nil];
     __attribute__((objc_precise_lifetime)) BAEImportOptions *delegate = [BAEImportOptions new];
     delegate.sequence = sequence;
+    delegate.formats = [NSDictionary dictionaryWithObjects:sequenceFormats forKeys:sequenceExtensions];
+    delegate.sequenceTemplate = labels[8];
+    delegate.unavailable = labels[1];
     delegate.order = order;
     delegate.create = create;
     sequence.target = delegate;
@@ -82,25 +94,6 @@ NSArray<NSURL *> *bae_import_panel(NSView *owner, NSArray<NSString *> *labels,
     *createComp = create.state == NSControlStateValueOn;
     *importKind = kind.indexOfSelectedItem;
     return panel.URLs;
-}
-
-NSInteger bae_confirm_close(NSView *owner, NSArray<NSString *> *labels) {
-    NSAlert *alert = [NSAlert new];
-    alert.messageText = labels[0];
-    alert.informativeText = labels[1];
-    [alert addButtonWithTitle:labels[2]].keyEquivalent = @"\r";
-    [alert addButtonWithTitle:labels[3]].keyEquivalent = @"\033";
-    NSButton *discard = [alert addButtonWithTitle:labels[4]];
-    discard.keyEquivalent = @"d";
-    discard.keyEquivalentModifierMask = NSEventModifierFlagCommand;
-    if (@available(macOS 11, *)) discard.hasDestructiveAction = YES;
-    if (owner.window) {
-        [alert beginSheetModalForWindow:owner.window completionHandler:^(NSModalResponse result) {
-            [NSApp stopModalWithCode:result];
-        }];
-        return [NSApp runModalForWindow:alert.window] - NSAlertFirstButtonReturn;
-    }
-    return [alert runModal] - NSAlertFirstButtonReturn;
 }
 
 void bae_dock_progress(int percent) {

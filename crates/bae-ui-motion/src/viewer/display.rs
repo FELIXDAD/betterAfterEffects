@@ -53,6 +53,8 @@ pub(crate) const CHANNEL_SHORTCUTS: &[(&str, &str)] = &[
 ];
 
 pub(crate) const SHOW_CHANNEL: &str = "motion.viewer.show_channel";
+/// Toggle Refine Edge X-ray (Alt/Option+X, the Layer panel's Object Matte view).
+pub(crate) const XRAY: &str = "motion.viewer.xray";
 /// `{"mode": "off" | "adaptive_resolution" | "wireframe" | "draft_3d"}`.
 pub(crate) const FAST_PREVIEWS: &str = "motion.viewer.fast_previews";
 
@@ -102,6 +104,25 @@ pub(crate) const FAST_SHORTCUTS: &[(&str, &str)] = &[
         "Switch Fast Previews to Wireframe",
     ),
 ];
+/// The comp's Draft 3D switch (AE-CMP-409: its previews draw 3D layers
+/// unlit, without shadows or depth of field).
+pub(crate) fn draft_3d(stage: &bae_model::Stage, comp: &bae_model::PrimPath) -> bool {
+    stage
+        .prim(comp)
+        .and_then(|v| v.value("draft_3d").and_then(|v| v.as_bool()))
+        .unwrap_or(false)
+}
+
+/// Turn `comp`'s Draft 3D on or off (one undo step, like the Timeline's
+/// comp switch).
+pub(crate) fn toggle_draft_3d(cx: &mut bae_ui::PanelContext<'_>, comp: &bae_model::PrimPath) {
+    let on = draft_3d(cx.stage, comp);
+    cx.invoke_with(
+        "attr.set",
+        serde_json::json!({"path": comp, "attr": "draft_3d", "value": {"type": "bool", "value": !on}}),
+    );
+}
+
 pub(crate) const TAKE_SNAPSHOT: &str = "motion.viewer.take_snapshot";
 pub(crate) const SHOW_SNAPSHOT: &str = "motion.viewer.show_snapshot";
 pub(crate) const PURGE_SNAPSHOT: &str = "motion.viewer.purge_snapshot";
@@ -150,6 +171,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Choose grid and guide options", "选择网格和参考线选项"),
     ("Proportional Grid", "对称网格"),
+    // $$$/AE/KB/S/CompositionPanel-Views/TitleActionSafeToggle (Shift+')
+    ("Show/Hide Grid", "显示/隐藏网格"),
     ("Rulers", "标尺"),
     ("Guides", "参考线"),
     ("Take Snapshot", "拍摄快照"),
@@ -212,6 +235,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Enable Draft 3D", "启用草图 3D"),
     ("Show Layer Controls", "显示图层控件"),
     ("Toggle Alpha Boundary", "切换 Alpha 边界"),
+    ("Toggle Refine Edge X-ray", "切换优化边缘 X 射线"),
     ("Toggle Alpha Overlay", "切换 Alpha 叠加"),
 ];
 

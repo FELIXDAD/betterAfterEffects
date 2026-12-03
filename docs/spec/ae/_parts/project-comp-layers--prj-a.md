@@ -1304,15 +1304,17 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
 - **Exact semantics:** Edit > Purge (清理) submenu, AE 26 order:
   | Command (中文) | Effect |
   |---|---|
-  | All Cache (所有缓存（译名待核）) | all RAM caches + disk cache + 3D cache (UNVERIFIED) |
+  | All Cache (所有缓存) | all RAM caches + disk cache + 3D cache; asks with Clear Disk Cache (verified below) |
   | All Memory & Disk Cache (所有内存和磁盘缓存) | RAM caches and the disk cache (same as Empty Disk Cache in Media & Disk Cache preferences); not other AE versions' caches |
   | All Memory (所有内存) | all RAM caches (rendered frames, image buffers) and the undo stack; Alt/Option + All Memory also forces resynchronisation of the project database |
   | All Disk Cache (所有磁盘缓存（译名待核）) | disk cache only |
-  | All 3D Cache (所有 3D 缓存（译名待核）) | Advanced 3D renderer caches |
+  | All 3D Cache (所有 3D 缓存) | Advanced 3D renderer caches; asks with Clear 3D Cache |
   | Undo (撤消) | clears the undo (and redo) stack |
   | Image Cache Memory (图像缓存内存) | RAM frame cache only |
   | Snapshot (快照) | clears the stored viewer snapshots |
   - Purge is not undoable; it never changes project data.
+  - **Verified in AE 26.2.1 (2026-12-02):** the official zh names are 所有缓存... (All Cache..., command 10702) and 所有 3D 缓存... (All 3D Cache..., 10701). All Cache... first asks with the **Clear Disk Cache** dialog (清除磁盘缓存): "Are you sure you want to delete all files (16 KB) from your disk cache?" (是否确实要将磁盘缓存中的所有文件 (@0) 删除？), with the checkbox "Clear disk cache for all versions." (清除所有版本的磁盘缓存。) shown checked and greyed out, then Cancel / OK. The size is the disk cache's (16 KB in a 16 KB cache; an empty cache shows 0 KB). All 3D Cache... asks with **Clear 3D Cache** (清除 3D 缓存): "Are you sure you want to delete all files (0 KB) from your 3D cache?" (是否确实要将所有文件 (@0) 从 3D 缓存中删除？), with "Clear 3D cache for all versions." (清除所有版本的 3D 缓存。). Both layouts are the bundle's `ClearDiskCache.adam.eve` / `Clear3DCache.adam.eve`. The progress titles are "Emptying All Cache" (清空所有缓存) and "Emptying 3D Cache" (清空 3D 缓存). Preferences > Startup & Repair > Empty All Caches... (清空所有缓存...) is "Empties all After Effects cache folders" (清空所有 After Effects 缓存文件夹); 3D > 3D Cache > Empty 3D Cache... (清空 3D 缓存...).
+  - **BAE:** All Cache... / Empty All Caches... clears image memory, the disk cache, the conformed media cache and the 3D cache after the Clear Disk Cache question. All 3D Cache... / Empty 3D Cache... clears the models read (glTF/OBJ) and the extruded text/shape solids, which are read again on the next frame. All Memory & Disk Cache..., All Disk Cache... and Empty Disk Cache... ask with the same Clear Disk Cache dialog. BAE keeps one cache for all its versions, so the version checkbox is fixed on, as in AE.
 - **Priority:** P1
 - **Owner:** apps/bae (+ bae-render, bae-model)
 - **Notes:** UNVERIFIED: which items exactly All Memory clears in AE 26 (believed: undo + image caches). Cache behaviour: see ui-preview-render-io.md, preview & cache. BAE decision: provide the same commands; "Undo" purge clears only the local author's stacks.

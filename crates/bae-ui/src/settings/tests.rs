@@ -159,6 +159,54 @@ fn dependent_controls_gray_out() {
     assert!(choose(&h));
 }
 
+/// BAE's File Association group, last on Startup & Repair: the app opening
+/// After Effects projects as the host reports it, Set to BAE / Restore to
+/// After Effects greyed when the host says so (After Effects not installed,
+/// or already the default).
+#[test]
+fn file_association_shows_the_default_app_and_greys_buttons() {
+    let mut dialog = SettingsDialog::default().with_host_buttons(&[
+        "startup_repair.aep_set_bae",
+        "startup_repair.aep_restore_ae",
+    ]);
+    dialog.open(Some("startup_repair"), &Preferences::default());
+    dialog.set_info("<AepDefaultApp>", "Adobe After Effects 2026");
+    dialog.set_button_enabled("startup_repair.aep_restore_ae", false);
+    let mut h = Harness::builder()
+        .with_size(vec2(1000.0, 900.0))
+        .build_ui_state(
+            |ui, s: &mut State| {
+                if !crate::testing::first_pass_installs_fonts(ui.ctx()) {
+                    s.dialog.show(ui.ctx());
+                }
+            },
+            State {
+                dialog,
+                outcomes: Vec::new(),
+            },
+        );
+    h.run();
+    h.get_by_label("File Association");
+    h.get_by_label("Opens After Effects Projects (.aep):");
+    h.get_by_label("Adobe After Effects 2026");
+    let disabled =
+        |h: &Harness<'_, State>, label: &str| h.get_by_label(label).accesskit_node().is_disabled();
+    assert!(!disabled(&h, "Set to BAE"));
+    assert!(disabled(&h, "Restore to After Effects"));
+    h.get_by_label("Set to BAE").click();
+    h.run();
+    assert_eq!(
+        h.state_mut().dialog.take_requests(),
+        ["startup_repair.aep_set_bae"]
+    );
+    // After Effects installed: both can be used.
+    h.state_mut()
+        .dialog
+        .set_button_enabled("startup_repair.aep_restore_ae", true);
+    h.run();
+    assert!(!disabled(&h, "Restore to After Effects"));
+}
+
 #[test]
 fn color_theme_cards() {
     let mut h = harness("appearance", &Preferences::default());

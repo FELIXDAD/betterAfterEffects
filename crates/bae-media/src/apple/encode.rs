@@ -88,7 +88,7 @@ fn movie_codec(settings: &EncodeSettings) -> bool {
         VideoCodec::H264 | VideoCodec::Hevc => true,
         // ProRes lives in QuickTime files only.
         VideoCodec::ProRes(_) => !mp4,
-        VideoCodec::Png | VideoCodec::Exr(_) | VideoCodec::Tiff(_) => false,
+        VideoCodec::Png | VideoCodec::Animation | VideoCodec::Exr(_) | VideoCodec::Tiff(_) => false,
     }
 }
 
@@ -474,7 +474,9 @@ fn video_settings(settings: &EncodeSettings) -> Retained<NSDictionary<NSString, 
             VideoCodec::Hevc if settings.has_alpha() => AVVideoCodecTypeHEVCWithAlpha,
             VideoCodec::Hevc => AVVideoCodecTypeHEVC,
             VideoCodec::ProRes(profile) => prores_codec(profile),
-            VideoCodec::Png | VideoCodec::Exr(_) | VideoCodec::Tiff(_) => None,
+            VideoCodec::Png | VideoCodec::Animation | VideoCodec::Exr(_) | VideoCodec::Tiff(_) => {
+                None
+            }
         }
         .expect("AVFoundation codec type");
         let width = NSNumber::new_u32(settings.width);
@@ -536,7 +538,9 @@ fn video_settings(settings: &EncodeSettings) -> Retained<NSDictionary<NSString, 
         let quality = settings
             .quality
             .map(|q| NSNumber::new_f32(q.clamp(0.0, 1.0)));
-        let keyframes = settings.keyframe_interval.map(NSNumber::new_u32);
+        let keyframes = settings
+            .effective_keyframe_interval()
+            .map(NSNumber::new_u32);
         let alpha_mode = if settings.alpha == AlphaMode::Premultiplied {
             kVTAlphaChannelMode_PremultipliedAlpha
         } else {

@@ -36,3 +36,22 @@ fn right_click_opens_the_layer_or_the_composition_menu() {
     assert!(h.labeled("Composition Settings...").is_some());
     assert!(h.labeled("Pre-compose...").is_none());
 }
+
+/// A right-click on a light (or camera) in the viewer opens the layer menu for
+/// it and selects it, as on any layer (AE 26).
+#[test]
+fn right_clicking_a_light_opens_its_layer_menu() {
+    let mut h = H::new();
+    let light = h.layer("light");
+    h.run(
+        "attr.set",
+        json!({"path": light, "attr": "transform:position", "value": {"type": "vec3", "value": [400.0, 200.0, 0.0]}}),
+    );
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.right_click(400.0, 200.0);
+    assert_eq!(
+        h.session().lock().selected_layers,
+        std::slice::from_ref(&light)
+    );
+    assert!(h.labeled("Mask ›").is_some(), "the layer menu");
+}

@@ -74,6 +74,32 @@ fn catalog_rows() -> Vec<Row> {
     out
 }
 
+/// The scope AE gives `chord` for `action` when all its catalog rows with that
+/// chord share one (F: Look at Selected Layers only in the Camera tool's
+/// state, `camera_tool`).
+fn chord_scope(action: &str, chord: &bae_ui::keymap::Chord) -> Option<String> {
+    // A module's own binding for a row it binds itself (BOUND_ELSEWHERE): Return
+    // opens the layer source in the Composition panel only.
+    if let Some(b) = bae_ui_motion::actions::bindings()
+        .bindings
+        .iter()
+        .find(|b| b.action == action && b.chord == *chord)
+    {
+        return b.when.clone();
+    }
+    let mut scopes = bae_ui_motion::catalog::keys()
+        .iter()
+        .filter(|k| {
+            k.action == action
+                && k.chords(true)
+                    .iter()
+                    .any(|c| bae_ui::keymap::Chord::parse(c).ok().as_ref() == Some(chord))
+        })
+        .map(|k| k.scope());
+    let first = scopes.next()??;
+    scopes.all(|s| s == Some(first)).then(|| first.to_owned())
+}
+
 fn params_match(want: &serde_json::Value, got: &serde_json::Value) -> bool {
     match want.as_object() {
         None => true,
@@ -180,6 +206,17 @@ fn every_implemented_ae_shortcut_runs_its_command_once() {
                 skipped.push(format!("{} “{alt}” (key name)", row.action));
                 continue;
             };
+            // A chord AE binds only in a context the harness cannot focus
+            // (a tool state): in the Timeline it is another command's.
+            let target = match chord_scope(&row.action, &chord).as_deref() {
+                None => target,
+                Some("timeline") => TIMELINE,
+                Some("composition") => VIEWER,
+                Some(other) => {
+                    skipped.push(format!("{} “{alt}” ({other})", row.action));
+                    continue;
+                }
+            };
             tried += 1;
             let mut h = rich();
             focus(&mut h, target.0, target.1);
@@ -247,6 +284,11 @@ fn menus_show_the_ae_shortcuts() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// Child processes [`every_enabled_menu_item_does_something`] splits the menu
+/// items over, side by side: each item needs a fresh project, and one process
+/// for several hundred items outgrew the child time limit on CI.
+const MENU_SHARDS: usize = 4;
+
 /// Every enabled menu item, run on its own in a fresh project with a comp,
 /// layers, a selection and keyframes: none may be clickable yet unhandled
 /// (the document answers "unknown"), and none may panic.
@@ -254,16 +296,29 @@ fn menus_show_the_ae_shortcuts() {
 fn every_enabled_menu_item_does_something() {
     // Last Effect remembers effects applied across projects in the same process.
     // Start this fresh-launch menu check without another test's effect history.
-    if !in_child(
-        "acceptance::release_001::every_enabled_menu_item_does_something",
-        &[],
-    ) {
+    const TEST: &str = "acceptance::release_001::every_enabled_menu_item_does_something";
+    if std::env::var_os("BAE_ACC_CHILD").is_none() {
+        std::thread::scope(|s| {
+            for shard in 0..MENU_SHARDS {
+                s.spawn(move || {
+                    let shard = shard.to_string();
+                    in_child(TEST, &[("BAE_MENU_SHARD", &shard)])
+                });
+            }
+        });
         return;
     }
+    // A child started without a shard (by hand) runs every item.
+    let shard: Option<usize> = std::env::var("BAE_MENU_SHARD")
+        .ok()
+        .and_then(|s| s.parse().ok());
     let items = rich().state().menu_items();
     let mut problems = Vec::new();
     let mut ran = 0;
-    for item in items.iter().filter(|i| i.enabled) {
+    for (i, item) in items.iter().filter(|i| i.enabled).enumerate() {
+        if shard.is_some_and(|s| i % MENU_SHARDS != s) {
+            continue;
+        }
         // Quit and the native app menu items (AppKit handles Services, Hide,
         // Show All) are covered by their own tests.
         if item.invocation.id.starts_with("app.") && item.invocation.id != "app.settings" {
@@ -286,16 +341,30 @@ fn every_enabled_menu_item_does_something() {
             }
         }
     }
-    println!("enabled menu items run: {ran} of {}", items.len());
+    println!(
+        "enabled menu items run in shard {shard:?}: {ran} of {}",
+        items.len()
+    );
     // The layer has no effects: the Effect menu greys what needs one (Last
-    // Effect, Remove All). Effect Controls opens the panel and Manage
-    // Effects… its window, enabled in AE as well.
+    // Effect, Remove All). The effects of each category apply to the selected
+    // layer, Effect Controls opens the panel and Manage Effects… its window,
+    // all enabled in AE as well.
     let effect = bae_ui::tr("Effect");
+    assert!(
+        items
+            .iter()
+            .any(|i| i.enabled && i.invocation.id == "motion.effect.apply"),
+        "effects apply to the selected layer"
+    );
     for item in items
         .iter()
         .filter(|i| i.path.first().is_some_and(|p| p == "Effect" || p == effect))
     {
-        let always = ["window.panel", "motion.effect.manage_effects"];
+        let always = [
+            "window.panel",
+            "motion.effect.manage_effects",
+            "motion.effect.apply",
+        ];
         if item.enabled && !always.contains(&item.invocation.id.as_str()) {
             problems.push(format!(
                 "Effect menu item enabled: {} ({})",
@@ -366,11 +435,14 @@ fn no_failures(h: &Ui, step: &str) {
     assert!(failed.is_empty(), "{step}: {failed:?}");
 }
 
+/// Edit ▸ Deselect All.
 fn deselect(h: &Ui) {
     let s = h.state().session();
     let mut s = s.lock();
     s.selected_layers.clear();
     s.selected_keys.clear();
+    s.selected_groups.clear();
+    s.selected_props.clear();
 }
 
 /// Undo then redo: the last action is one undo step.
@@ -489,9 +561,12 @@ fn viewer_tools_create_shapes_masks_paths_and_text() {
     );
     no_failures(&h, "pen shape");
 
-    // Type tool (Cmd+T): click, type (with an IME composition), commit.
-    key(&mut h, Modifiers::COMMAND, Key::T);
+    // Type tool (Cmd+T): click, type (with an IME composition), commit. The
+    // Pen's path is still selected, where Cmd+T is Free Transform Points
+    // (AE): deselect first.
     deselect(&h);
+    settle(&mut h);
+    key(&mut h, Modifiers::COMMAND, Key::T);
     let n = layers(&h);
     click_at(&mut h, at(0.5, 0.8));
     type_text(&mut h, "Hi ");

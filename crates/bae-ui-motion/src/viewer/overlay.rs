@@ -145,7 +145,11 @@ pub(super) fn masks(
     selected: &[PrimPath],
 ) {
     for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
-        for m in &l.masks {
+        for m in l
+            .masks
+            .iter()
+            .filter(|m| crate::masks::shown(stage, &l.path, &m.path))
+        {
             let stroke = Stroke::new(1.0, mask_color(stage, &m.path));
             painter.extend(path_shapes(&m.shape, &l.world_matrix, view, stroke));
         }
@@ -191,7 +195,11 @@ pub(crate) fn editable_paths(
 ) -> Vec<EditablePath> {
     let mut out = Vec::new();
     for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
-        for m in &l.masks {
+        for m in l
+            .masks
+            .iter()
+            .filter(|m| crate::masks::shown(stage, &l.path, &m.path))
+        {
             out.push(EditablePath {
                 prim: m.path.clone(),
                 path: m.shape.clone(),

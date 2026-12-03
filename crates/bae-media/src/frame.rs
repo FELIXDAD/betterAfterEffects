@@ -211,8 +211,10 @@ pub struct FrameRequest {
     pub alpha_output: AlphaOutput,
     /// Overrides the source's alpha tag (AE "Interpret Footage → Alpha").
     pub alpha_override: Option<AlphaMode>,
-    /// Reserved for proxies / reduced-resolution preview: 1 = full size, 2 = half,
-    /// 4 = quarter. Decoders may ignore it; check the delivered frame size.
+    /// Reduced-resolution preview: 1 = full size (0 counts as 1), 2 = half,
+    /// 4 = quarter. GPU frames come out `ceil(size / downscale)`, each texel
+    /// the mean of the pixels it covers; CPU frames stay full size. Check the
+    /// delivered frame size.
     pub downscale: u8,
 }
 

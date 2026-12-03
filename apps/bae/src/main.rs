@@ -15,8 +15,12 @@
 #[cfg(test)]
 mod acceptance;
 mod agent_feed;
+mod agent_host;
+mod agent_render;
 mod autosave;
 mod document;
+mod emergency;
+mod file_association;
 mod file_error;
 mod files;
 mod headless;
@@ -24,6 +28,7 @@ mod i18n;
 mod mcp_cli;
 mod model_cli;
 mod pack_cli;
+mod recent;
 #[cfg(test)]
 mod save_roundtrip;
 mod shell;
@@ -38,18 +43,58 @@ use std::process::ExitCode;
 use bae_app::AppBuilder;
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
+        && flag == "--bake-fxc"
+    {
+        return bake_fxc(std::path::Path::new(directory));
+    }
     if std::env::args_os()
         .skip(1)
         .eq(["plugin", "runner"].map(std::ffi::OsString::from))
     {
         return bae_plugin::native::runner_main();
     }
-    startup::run(app_builder().build())
+    let dirs = match bae_platform::AppDirs::resolve() {
+        Ok(dirs) => dirs,
+        Err(error) => {
+            eprintln!("{}: {error}", bae_platform::BINARY_NAME);
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut builder = AppBuilder::new();
+    builder.insert_resource(dirs.clone());
+    startup::run(assemble_modules(builder).build(), dirs)
+}
+
+/// Packaging runs the same shader generators and FXC path as the desktop app.
+#[cfg(windows)]
+fn bake_fxc(directory: &std::path::Path) -> ExitCode {
+    use bae_gpu::WarmUp;
+    let build = || -> anyhow::Result<()> {
+        bae_gpu::set_fxc_cache_directory(directory.to_owned(), None);
+        let gpu = bae_gpu::GpuContext::new_headless(bae_gpu::GpuContextDescriptor::default())?;
+        bae_render::CompositorWarmUp::Full
+            .run(&gpu)
+            .map_err(anyhow::Error::msg)?;
+        bae_vector::render::VectorWarmUp
+            .run(&gpu)
+            .map_err(anyhow::Error::msg)?;
+        bae_effects::prepare_distribution(&gpu)?;
+        Ok(())
+    };
+    match build() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("Windows shader packaging: {err}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// The AE scripting prelude's bytecode, otherwise compiled by the first script
 /// or plugin run. `bae-script` stays free of GPU types, so the task lives here.
-struct ScriptPrelude;
+struct ScriptPrelude(bae_script::ScriptWindows);
 
 impl bae_gpu::WarmUp for ScriptPrelude {
     fn name(&self) -> &str {
@@ -57,14 +102,20 @@ impl bae_gpu::WarmUp for ScriptPrelude {
     }
 
     fn run(&self, _gpu: &std::sync::Arc<bae_gpu::GpuContext>) -> Result<(), String> {
-        bae_script::prewarm()
+        bae_script::prewarm()?;
+        self.0.prewarm_panels();
+        Ok(())
     }
 }
 
 /// Every module of the app, in order. Tests assemble the same app from it (so they
 /// see the same commands, panels and translation tables).
+#[cfg(test)]
 fn app_builder() -> AppBuilder {
-    let mut builder = AppBuilder::new();
+    assemble_modules(AppBuilder::new())
+}
+
+fn assemble_modules(mut builder: AppBuilder) -> AppBuilder {
     builder
         .add_module(bae_platform::PlatformModule)
         .add_module(bae_gpu::GpuModule)
@@ -91,6 +142,12 @@ fn app_builder() -> AppBuilder {
     ) {
         tracing::warn!("shape layer source not registered: {error}");
     }
+    if let Err(error) = builder.register_arc::<dyn bae_render::SourceProvider>(
+        bae_render::VECTOR_FOOTAGE_PROVIDER,
+        std::sync::Arc::new(bae_interop_ai::render::VectorFootageProvider::new()),
+    ) {
+        tracing::warn!("vector footage source not registered: {error}");
+    }
     let text = bae_text::render::TextProvider::shared();
     // Expressions' `sourceRectAtTime` measures text and shapes with it.
     text.measure_expressions();
@@ -98,6 +155,13 @@ fn app_builder() -> AppBuilder {
         .register_arc::<dyn bae_render::SourceProvider>(bae_text::TEXT_PROVIDER, text.clone())
     {
         tracing::warn!("text layer source not registered: {error}");
+    }
+    // AE's colour bars, with the item's name, for footage that cannot be shown.
+    if let Err(error) = builder.register_arc::<dyn bae_render::SourceProvider>(
+        bae_render::PLACEHOLDER_PROVIDER,
+        bae_text::render::PlaceholderProvider::shared(),
+    ) {
+        tracing::warn!("missing footage source not registered: {error}");
     }
     // First-use work done in the background at startup (shell `warm_up`).
     for (id, task) in [
@@ -115,7 +179,15 @@ fn app_builder() -> AppBuilder {
             "bae.anim.expressions",
             std::sync::Arc::new(ExpressionWarmUp),
         ),
-        ("bae.script.prelude", std::sync::Arc::new(ScriptPrelude)),
+        (
+            "bae.script.prelude",
+            std::sync::Arc::new(ScriptPrelude(
+                builder
+                    .resource::<bae_script::ScriptWindows>()
+                    .expect("script windows")
+                    .clone(),
+            )),
+        ),
     ] {
         if let Err(error) = builder.register_arc::<dyn bae_gpu::WarmUp>(id, task) {
             tracing::warn!("warm-up task {id} not registered: {error}");

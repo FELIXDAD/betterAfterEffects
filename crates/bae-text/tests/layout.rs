@@ -130,6 +130,41 @@ fn tracking_widens_lines_but_not_their_trailing_edge() {
     assert!((delta - 15.0).abs() < 0.01, "3 gaps × 5 px, got {delta}");
 }
 
+/// Character panel Horizontal / Vertical Scale: 200 % horizontal doubles the
+/// advances and the ink's width, not its height; 50 % vertical halves the
+/// ink's height and leaves the advances and the baseline alone.
+#[test]
+fn horizontal_and_vertical_scale_stretch_the_glyphs() {
+    let mut fonts = FontSystem::new();
+    let Some(font) = latin(&mut fonts) else {
+        return;
+    };
+    let plain = layout_text(&mut fonts, &doc("HH", &font));
+    let mut d = doc("HH", &font);
+    d.style.horizontal_scale = 200.0;
+    let wide = layout_text(&mut fonts, &d);
+    let mut d = doc("HH", &font);
+    d.style.vertical_scale = 50.0;
+    let short = layout_text(&mut fonts, &d);
+    let ink = |l: &bae_text::TextLayout| l.bounds(false).unwrap();
+    let close = |a: f64, b: f64| (a - b).abs() < 0.5;
+    assert!(close(wide.chars[0].advance, 2.0 * plain.chars[0].advance));
+    assert!(
+        close(ink(&wide).width(), 2.0 * ink(&plain).width()),
+        "{:?} {:?}",
+        ink(&wide),
+        ink(&plain)
+    );
+    assert!(close(ink(&wide).height(), ink(&plain).height()));
+    assert!(close(short.chars[0].advance, plain.chars[0].advance));
+    assert!(close(ink(&short).height(), ink(&plain).height() / 2.0));
+    assert!(
+        close(ink(&short).y1, ink(&plain).y1),
+        "sits on the baseline"
+    );
+    assert_eq!(short.lines[0].baseline, plain.lines[0].baseline);
+}
+
 #[test]
 fn chinese_falls_back_to_a_system_cjk_font() {
     let mut fonts = FontSystem::new();
@@ -361,4 +396,24 @@ fn vertical_point_tracking_leading_shift_and_roman_alignment() {
     assert_eq!(l.chars[1].origin.y, 55.);
     assert_eq!(l.chars[3].origin.x, -65.);
     assert!(l.runs.iter().all(|r| r.basis == kurbo::Affine::IDENTITY));
+}
+
+/// Packaging finds the file of an installed font (workstream 21), and an
+/// opened package's fonts reach font systems made later; the same file twice
+/// is registered once.
+#[test]
+fn installed_fonts_have_files_and_project_fonts_are_added() {
+    let mut fonts = FontSystem::new();
+    let Some(name) = latin(&mut fonts) else {
+        return;
+    };
+    let (path, _index) = fonts.font_file(&name).expect("the installed font's file");
+    assert!(path.is_file(), "{}", path.display());
+    assert_eq!(fonts.font_file("NoSuchFont-Regular"), None);
+    let data = std::fs::read(&path).unwrap();
+    bae_text::add_project_fonts([data.clone()]);
+    bae_text::add_project_fonts([data]);
+    let mut later = FontSystem::new();
+    assert!(matches!(later.resolve(&name), FontMatch::Found(_)));
+    assert!(!later.families().is_empty());
 }

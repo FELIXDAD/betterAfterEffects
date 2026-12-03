@@ -18,6 +18,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Project Settings", "项目设置"),
     // Titles of bae-motion's commands: Edit > Undo / Redo, History, Keyboard Shortcuts
     // (#136). The command crate stays UI-free; its titles are translated here.
+    // AE 26 (BEE LStr/0795, 0796, 0927).
+    ("Object Matte Stroke Foreground", "对象遮罩描边前景"),
+    ("Object Matte Stroke Background", "对象遮罩描边背景"),
+    ("Refine Edge Stroke", "调整边缘描边"),
+    ("Object Matte Freeze Change", "对象遮罩冻结变化"),
     ("Waveform Audio (WAV)", "波形音频（WAV）"),
     ("Stereo, 48 kHz, 24-bit PCM", "立体声，48 kHz，24 位 PCM"),
     ("Convert Audio to Keyframes", "将音频转换为关键帧"),
@@ -31,10 +36,23 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "The composition has no enabled audio layers.",
         "合成中没有开启声音的图层。",
     ),
+    (
+        "Play/Stop (Shift + Numpad 0)",
+        "播放/停止（Shift + 数字小键盘 0）",
+    ),
     ("Cache Frames When Idle", "空闲时缓存帧"),
-    ("Play/Stop (Numpad 0)", "播放/停止（小键盘 0）"),
+    ("Play/Stop (Numpad 0)", "播放/停止（数字小键盘 0）"),
+    (
+        "Preview Number of Frames (Alt + Numpad 0)",
+        "预览指定帧数（数字小键盘 0）",
+    ),
     ("Set Frame", "设置帧"),
+    ("3D Camera Tracker", "3D 摄像机跟踪器"),
+    ("Solve Camera", "解算摄像机"),
+    ("Track Camera", "跟踪摄像机"),
     ("Track Motion", "跟踪运动"),
+    ("Warp Stabilizer VFX", "变形稳定器 VFX"),
+    ("Analyze Stabilization", "分析稳定运动"),
     ("Apply Motion Tracker", "应用动态跟踪器"),
     ("Edit Motion Tracker", "编辑动态跟踪器"),
     ("Analyze Motion", "分析运动"),
@@ -42,11 +60,19 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Change Value", "更改值"),
     ("Change Values", "更改多个值"),
     ("Set Work Area", "设置工作区域"),
+    ("Crop Comp", "裁剪合成"),
     ("Delete Keyframes", "删除关键帧"),
     ("Move Keyframes", "移动关键帧"),
     ("Paste Keyframes", "粘贴关键帧"),
+    ("Caching frames", "正在缓存帧"),
+    ("Range cached", "已缓存整个范围"),
+    ("RAM cache full", "RAM 缓存已满"),
+    ("Frame unavailable", "帧不可用"),
     ("Dropped frames", "丢帧"),
     ("New Layer", "新建图层"),
+    ("New Layers", "新建多个图层"),
+    // AE 26 zh_CN BEE/LStr/0970.
+    ("New 3D Shape", "新建 3D 参数网格图层"),
     ("Delete Layers", "删除图层"),
     ("Reorder Layers", "排列图层"),
     ("Set Parent", "设置父级"),
@@ -56,6 +82,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // Composition viewer: an effect or the text renderer still warming up.
     ("Preparing…", "正在准备…"),
     ("Time Stretch", "时间伸缩"),
+    ("New Item", "新建项"),
     // Panel-scoped zoom shortcuts (timeline: = / -, viewer: . / , / ?)
     ("Zoom In Time", "放大时间"),
     ("Zoom Out Time", "缩小时间"),
@@ -122,9 +149,17 @@ pub(crate) fn all() -> Vec<(&'static str, &'static str)> {
         crate::viewer::ZH,
         crate::graph::ZH,
         crate::dialogs::ZH,
+        crate::dialogs::ae_import::ZH,
         crate::import::ZH,
         crate::assist::ZH,
         crate::expr_menu::assist::ZH,
+        crate::text_outlines::ZH,
+        crate::dialogs::auto_trace::ZH,
+        crate::dialogs::photoshop_layers::ZH,
+        crate::data_layers::ZH,
+        crate::dialogs::scene_edit::ZH,
+        crate::dialogs::collect_files::ZH,
+        crate::dialogs::package_project::ZH,
     ]
     .concat()
 }

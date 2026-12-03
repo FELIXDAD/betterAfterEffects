@@ -43,6 +43,29 @@ struct UndoEntry {
     label: String,
     /// Edits that revert the step, in the order they must be applied.
     edits: Vec<Edit>,
+    /// The group of the transactions that made it ([`Transaction::join_undo_group`]).
+    group: Option<UndoGroup>,
+}
+
+/// Joins transactions into one undo step: a transaction in a group is merged
+/// into its author's last step when that step is of the same group and nothing
+/// else was done since. A script that waits for a dialog, a file picker or a
+/// render between its parts is one run in several transactions, undone in one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct UndoGroup(u64);
+
+impl UndoGroup {
+    /// A group no other has the id of.
+    pub fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        UndoGroup(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+impl Default for UndoGroup {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// Events and total changes kept for [`Stage::changes_since`].
@@ -185,6 +208,13 @@ impl Stage {
             let extra = stack.len().saturating_sub(self.undo_limit);
             stack.drain(..extra);
         }
+    }
+
+    /// Forgets every undo and redo step (AE Edit ▸ Purge ▸ Undo); the stage
+    /// itself does not change.
+    pub fn clear_undo(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
     }
 
     /// Undo steps kept per author.
@@ -403,6 +433,8 @@ impl Stage {
             guard,
             locked_at_start: FxHashMap::default(),
             allow_locked: false,
+            undo_group: None,
+            undo_label: None,
         };
         match f(&mut tx) {
             Ok(r) => {
@@ -410,10 +442,20 @@ impl Stage {
                     inverse,
                     changes,
                     touched,
+                    undo_group,
+                    undo_label,
                     ..
                 } = tx;
-                let event =
-                    self.finish(author, label, inverse, changes, touched, EventOrigin::Local);
+                let label = undo_label.as_deref().unwrap_or(label);
+                let event = self.finish(
+                    author,
+                    label,
+                    inverse,
+                    changes,
+                    touched,
+                    EventOrigin::Local,
+                    undo_group.map(|g| (g, undo_label.is_some())),
+                );
                 Ok((r, event))
             }
             Err(e) => {
@@ -447,6 +489,8 @@ impl Stage {
         .map(|(_, ev)| ev)
     }
 
+    /// `group`: the transaction's undo group and whether it named the step.
+    #[allow(clippy::too_many_arguments)]
     fn finish(
         &mut self,
         author: &AuthorId,
@@ -455,12 +499,14 @@ impl Stage {
         changes: Vec<Change>,
         touched: Vec<SublayerId>,
         origin: EventOrigin,
+        group: Option<(UndoGroup, bool)>,
     ) -> StageEvent {
         self.commit_layers(&touched, author, label);
         if !inverse.is_empty() {
-            let entry = UndoEntry {
+            let mut entry = UndoEntry {
                 label: label.to_owned(),
                 edits: inverse.into_iter().rev().collect(),
+                group: group.map(|(g, _)| g),
             };
             let (push, clear) = match origin {
                 EventOrigin::Undo => (&mut self.redo, None),
@@ -468,7 +514,19 @@ impl Stage {
                 _ => (&mut self.undo, Some(&mut self.redo)),
             };
             let stack = push.entry(author.clone()).or_default();
-            stack.push(entry);
+            match stack.last_mut() {
+                // The group's earlier step: revert this transaction's edits
+                // first, then the earlier ones. The step keeps its name unless
+                // this transaction named it.
+                Some(last) if entry.group.is_some() && last.group == entry.group => {
+                    entry.edits.append(&mut last.edits);
+                    last.edits = entry.edits;
+                    if group.is_some_and(|(_, named)| named) {
+                        last.label = entry.label;
+                    }
+                }
+                _ => stack.push(entry),
+            }
             if stack.len() > self.undo_limit {
                 stack.remove(0);
             }
@@ -546,7 +604,15 @@ impl Stage {
         } else {
             EventOrigin::Redo
         };
-        Some(self.finish(author, &entry.label, inverse, changes, touched, origin))
+        Some(self.finish(
+            author,
+            &entry.label,
+            inverse,
+            changes,
+            touched,
+            origin,
+            None,
+        ))
     }
 
     // ---- sync ----
@@ -600,6 +666,10 @@ pub struct Transaction<'s> {
     locked_at_start: FxHashMap<PrimPath, bool>,
     /// Inside [`Transaction::allow_locked`].
     allow_locked: bool,
+    /// [`Transaction::join_undo_group`].
+    undo_group: Option<UndoGroup>,
+    /// [`Transaction::set_undo_label`].
+    undo_label: Option<String>,
 }
 
 impl Transaction<'_> {
@@ -610,6 +680,19 @@ impl Transaction<'_> {
 
     pub fn author(&self) -> &AuthorId {
         &self.author
+    }
+
+    /// Make this transaction part of `group`: when it commits right after
+    /// another of the group by the same author (nothing else done in between),
+    /// both are one undo step ([`UndoGroup`]).
+    pub fn join_undo_group(&mut self, group: UndoGroup) {
+        self.undo_group = Some(group);
+    }
+
+    /// Name the undo step (instead of the label the transaction started
+    /// with); in a group, the name of the whole step.
+    pub fn set_undo_label(&mut self, label: impl Into<String>) {
+        self.undo_label = Some(label.into());
     }
 
     /// Sublayer that [`Transaction::apply`] writes to.

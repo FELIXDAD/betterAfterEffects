@@ -21,15 +21,20 @@
 // both platforms, so off macOS most helpers are unused.
 #![cfg_attr(not(target_os = "macos"), allow(dead_code, unused_imports))]
 
+mod ae_import;
+mod appearance_colors;
 mod appearance_preferences;
 mod audio_preferences;
+mod audio_stop;
 #[cfg(target_os = "windows")]
 mod builtin_scripts;
 mod camera_preferences;
+mod camera_tracker;
 mod classic_effects;
 mod comp_navigation;
 #[cfg(target_os = "macos")]
 mod dialogs;
+mod essential_graphics;
 mod export_preferences;
 mod expression_preferences;
 #[cfg(target_os = "macos")]
@@ -46,18 +51,25 @@ mod layers;
 mod layout;
 mod liquify;
 mod marker_label_preferences;
+mod media_panels;
 mod memory_preferences;
 #[cfg(target_os = "macos")]
 mod menus;
 mod panel_parity;
 mod preference_controls;
 mod preview_preferences;
+mod preview_properties;
+mod preview_switches;
 mod project_preferences;
 #[cfg(target_os = "macos")]
 mod release_001;
 mod render_autosave;
 #[cfg(target_os = "macos")]
 mod render_queue;
+mod render_templates;
+#[cfg(target_os = "macos")]
+mod responsiveness;
+mod script_services;
 mod settings;
 mod shape_anchor;
 mod shortcut_sweep;
@@ -67,10 +79,14 @@ mod shortcuts_dialog;
 mod startup;
 #[cfg(target_os = "macos")]
 mod stress;
+mod text_orientation;
 #[cfg(target_os = "macos")]
 mod timeline;
 #[cfg(target_os = "macos")]
 mod tools;
+mod type_preferences;
+mod viewer_clicks;
+mod vision;
 mod window_workspaces;
 
 use std::collections::VecDeque;
@@ -101,6 +117,7 @@ pub(crate) fn build_app() -> App {
         .add_module(crate::mcp_cli::McpCliModule)
         .add_module(crate::pack_cli::PackCliModule)
         .add_module(bae_render::RenderModule)
+        .add_module(bae_effects::EffectsModule)
         .add_module(bae_motion::MotionModule)
         .add_module(bae_plugin::PluginModule)
         .add_module(crate::shell::ShellModule)
@@ -112,6 +129,14 @@ pub(crate) fn build_app() -> App {
     let _ = builder.register_arc::<dyn bae_render::SourceProvider>(
         bae_text::TEXT_PROVIDER,
         bae_text::render::TextProvider::shared(),
+    );
+    let _ = builder.register_arc::<dyn bae_render::SourceProvider>(
+        bae_render::PLACEHOLDER_PROVIDER,
+        bae_text::render::PlaceholderProvider::shared(),
+    );
+    let _ = builder.register_arc::<dyn bae_render::SourceProvider>(
+        bae_render::VECTOR_FOOTAGE_PROVIDER,
+        Arc::new(bae_interop_ai::render::VectorFootageProvider::new()),
     );
     builder.build()
 }
@@ -189,6 +214,9 @@ pub(crate) struct Gui {
     pub outcomes: Vec<(String, String)>,
     /// Quit went through (the window would close).
     pub quit: bool,
+    /// Ask the questions and show the errors in AE-style alerts, as the shell
+    /// does ([`files::Asking`]), instead of `dialogs`' scripted answers.
+    pub alerts: bool,
     /// Preferences (in memory) and the generation last applied.
     pub prefs: Arc<bae_prefs::PrefsStore>,
     prefs_generation: u64,
@@ -197,6 +225,8 @@ pub(crate) struct Gui {
 
 impl Gui {
     pub fn new() -> Self {
+        // No test opens the browser, Finder or Explorer.
+        bae_platform::record_launches();
         Self::with_app(build_app())
     }
 
@@ -208,6 +238,9 @@ impl Gui {
         // (the app starts with Levels of Undo, AE's 99 at most).
         let prefs = Arc::new(bae_prefs::PrefsStore::default());
         app.insert_resource(prefs.clone());
+        if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
+            desktop.use_preferences(&prefs);
+        }
         let mut workspace = Workspace::new(&mut app, WorkbenchState::default());
         workspace.set_extra_commands(doc.command_titles());
         Gui {
@@ -226,6 +259,7 @@ impl Gui {
             dispatched: Vec::new(),
             outcomes: Vec::new(),
             quit: false,
+            alerts: false,
         }
     }
 
@@ -252,6 +286,17 @@ impl Gui {
             self.themed = true;
             ui.ctx().request_discard("bae: UI fonts installed");
             return;
+        }
+        // Match the shell's pre-layout texture registration without a native surface.
+        if let Some(registry) = self
+            .app
+            .resource::<Arc<bae_gpu::viewport::ViewportTextureRegistry>>()
+        {
+            for entry in registry.snapshot() {
+                if entry.texture.is_some() && entry.display_handle.is_none() {
+                    registry.set_display_handle(entry.id, Some(entry.id.raw()));
+                }
+            }
         }
         let invocations = self
             .workspace
@@ -285,14 +330,24 @@ impl Gui {
         };
         match inv.id.as_str() {
             ids::QUIT => {
-                if crate::view_state::confirm_quit(
-                    &self.app,
-                    &mut self.doc,
-                    &self.workspace,
-                    &mut self.dialogs,
-                ) {
-                    self.quit = true;
-                }
+                let Gui {
+                    app,
+                    doc,
+                    workspace,
+                    dialogs,
+                    ..
+                } = self;
+                let quit = if self.alerts {
+                    let mut asking = files::Asking::new(dialogs, &inv);
+                    let quit = crate::view_state::confirm_quit(app, doc, workspace, &mut asking);
+                    for alert in asking.alerts(&inv) {
+                        workspace.alert(alert);
+                    }
+                    quit
+                } else {
+                    crate::view_state::confirm_quit(app, doc, workspace, dialogs)
+                };
+                self.quit |= quit;
             }
             ids::ABOUT => self.workspace.show_about(),
             bae_ui::settings::ACTION => self
@@ -300,15 +355,34 @@ impl Gui {
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
             id if files::is_file_command(id) => {
                 // As `Shell::dispatch`.
-                crate::view_state::run_file_command(
-                    &mut self.app,
-                    &mut self.doc,
-                    &mut self.workspace,
-                    &mut self.dialogs,
-                    &inv,
-                );
+                let Gui {
+                    app,
+                    doc,
+                    workspace,
+                    dialogs,
+                    ..
+                } = self;
+                if self.alerts {
+                    let mut asking = files::Asking::new(dialogs, &inv);
+                    crate::view_state::run_file_command(app, doc, workspace, &mut asking, &inv);
+                    for alert in asking.alerts(&inv) {
+                        workspace.alert(alert);
+                    }
+                } else {
+                    crate::view_state::run_file_command(app, doc, workspace, dialogs, &inv);
+                }
             }
             ids::HELP => {}
+            // As `Shell::purge`.
+            "motion.edit.purge" => {
+                let what = inv.params.get("what").and_then(|w| w.as_str());
+                if matches!(what, Some("undo" | "all_memory" | "memory_and_disk_cache")) {
+                    self.doc.clear_undo();
+                }
+                if let Some(purge) = what.and_then(crate::ui::clear_cache::Purge::of) {
+                    self.workspace.ask_clear_cache(purge);
+                }
+            }
             _ => {
                 // As `Shell::dispatch`: a failure is explained in the status bar
                 // until the next change.
@@ -382,12 +456,6 @@ impl Gui {
                 invocation: spec.invocation(),
             })
             .collect()
-    }
-
-    /// What the status bar shows about the GPU (the window sets it from the
-    /// device it created).
-    pub fn set_gpu_status(&mut self, text: String) {
-        self.status.gpu = text;
     }
 
     /// Queues an invocation as if a panel produced it this frame.
@@ -468,6 +536,27 @@ pub(crate) struct MenuItemView {
 
 pub(crate) type Ui = Harness<'static, Gui>;
 
+/// An open panel that answers once.
+pub(crate) struct PickOnce(pub(crate) std::sync::Mutex<Vec<std::path::PathBuf>>);
+
+impl bae_ui::files::FilePicker for PickOnce {
+    fn open(&self, _: &bae_ui::files::OpenRequest) -> Vec<std::path::PathBuf> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}
+
+#[derive(Debug)]
+struct DroppedFile(std::path::PathBuf);
+
+impl egui::DroppedFile for DroppedFile {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
 /// A harness around a fresh [`Gui`].
 pub(crate) fn gui() -> Ui {
     gui_with(Gui::new())
@@ -504,6 +593,11 @@ pub(crate) fn pump(h: &mut Ui) {
     let editing = h.ctx.egui_wants_keyboard_input();
     let stop = {
         let g = h.state_mut();
+        // The harness has consumed this UI frame. Only the picture actually
+        // drawn in that pass can advance Skip 0, just as after native present.
+        g.session()
+            .lock()
+            .frame_presented(std::time::Instant::now());
         let batch = std::mem::take(&mut g.pending);
         let admitted = g.gate.admit(batch, editing, g.passes);
         for inv in admitted.run {
@@ -711,6 +805,36 @@ pub(crate) fn queue_control<'a>(
     })
 }
 
+/// Chooses `what` ("Remove", "Render Again", "Show in Finder" …) from the
+/// right-click menu of Render Queue item `number` (1-based); `false` when the
+/// entry is missing or disabled (the menu is closed again).
+pub(crate) fn queue_menu(h: &mut Ui, number: usize, what: &str) -> bool {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let row = format!("Render Item {number} “");
+    h.query_by(|n| {
+        n.label()
+            .is_some_and(|l| l.starts_with(&row) && l.ends_with('”') && !l.contains(" · "))
+    })
+    .unwrap_or_else(|| panic!("no Render Item {number} row"))
+    .click_secondary();
+    settle(h);
+    let entry = h
+        .query_all_by_role_and_label(egui::accesskit::Role::Button, bae_ui::tr(what))
+        .rfind(|n| !n.accesskit_node().is_disabled());
+    let found = match entry {
+        Some(entry) => {
+            entry.click();
+            true
+        }
+        None => false,
+    };
+    if !found {
+        key(h, Modifiers::NONE, Key::Escape);
+    }
+    settle(h);
+    found
+}
+
 /// Where the text `text` was painted in the last frame (first match, inside its
 /// clip rect). Finds rows the panels paint themselves (timeline layer names).
 /// The Timeline's name column header: "Source Name" (AE's default) or
@@ -727,9 +851,16 @@ pub(crate) fn find_text(h: &Ui, text: &str) -> Option<Rect> {
 /// magnification ("(50%)"), anything else is [`find_text`].
 pub(crate) fn find_anchor(h: &Ui, anchor: &str) -> Option<Rect> {
     if anchor == FITTED {
-        return find_texts(h, |t| t.starts_with('(') && t.ends_with("%)"))
-            .into_iter()
-            .next();
+        // The popup shows "47.2 %" like AE; its accessible name says fitted.
+        use egui_kittest::kittest::{NodeT as _, Queryable as _};
+        return h
+            .query_all_by_role(egui::accesskit::Role::ComboBox)
+            .find(|n| {
+                n.accesskit_node()
+                    .label()
+                    .is_some_and(|l| l.starts_with('(') && l.ends_with("%)"))
+            })
+            .map(|n| n.rect());
     }
     find_text(h, anchor)
 }

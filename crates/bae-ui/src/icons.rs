@@ -60,6 +60,8 @@ pub enum Icon {
     InterpretFootage,
     Send,
     Trash,
+    /// A rocket: the Project panel's project render settings button.
+    Launch,
     /// Save (a floppy disk), e.g. Save Preset in Composition Settings.
     Save,
     // Tools
@@ -169,6 +171,39 @@ pub enum Icon {
     TextSpaceBefore,
     TextSpaceAfter,
     TextIndentIncrease,
+    // Effect Controls
+    /// The effect renders on the GPU (AE's badge after the fx switch).
+    GpuAccelerated,
+    /// The tick of a checked checkbox.
+    Checkmark,
+    // The empty Composition panel
+    /// A triangle, a square and a circle: the art of New Composition.
+    Graphic,
+    /// A film strip: the footage of New Composition From Footage.
+    FilmStrip,
+    /// A light bulb: Tip of the Day.
+    Tip,
+    // The Home screen's line art (drawn with [`outline`]).
+    LinePen,
+    LineBox,
+    LineCamera,
+    LineMonitor,
+    LinePlay,
+    // The Properties panel
+    /// An "i" in a circle: a note or a hint.
+    Info,
+    /// A gear: Camera Settings.
+    Settings,
+    /// A plus: Add Animator.
+    Add,
+    /// A stroke's end cut square, round or projecting past the path's end.
+    LineCapButt,
+    LineCapRound,
+    LineCapProjecting,
+    /// A stroke's corner pointed, round or cut off.
+    LineJoinMiter,
+    LineJoinRound,
+    LineJoinBevel,
 }
 
 impl Icon {
@@ -213,6 +248,7 @@ impl Icon {
         Icon::InterpretFootage,
         Icon::Send,
         Icon::Trash,
+        Icon::Launch,
         Icon::Save,
         Icon::Home,
         Icon::Selection,
@@ -313,12 +349,37 @@ impl Icon {
         Icon::TextSpaceBefore,
         Icon::TextSpaceAfter,
         Icon::TextIndentIncrease,
+        Icon::GpuAccelerated,
+        Icon::Checkmark,
+        Icon::Graphic,
+        Icon::FilmStrip,
+        Icon::Tip,
+        Icon::LinePen,
+        Icon::LineBox,
+        Icon::LineCamera,
+        Icon::LineMonitor,
+        Icon::LinePlay,
+        Icon::Info,
+        Icon::Settings,
+        Icon::Add,
+        Icon::LineCapButt,
+        Icon::LineCapRound,
+        Icon::LineCapProjecting,
+        Icon::LineJoinMiter,
+        Icon::LineJoinRound,
+        Icon::LineJoinBevel,
     ];
 }
 
 /// Paint `icon` centered in `rect`, scaled to fit.
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     vector::paint(painter, rect, icon, color);
+}
+
+/// Stroke the contours of `icon`'s shapes in `rect` instead of filling
+/// them: the glyph as line art (the Home screen's illustration).
+pub fn outline(painter: &Painter, rect: Rect, icon: Icon, stroke: Stroke) {
+    vector::outline(painter, rect, icon, stroke);
 }
 
 /// Paint an arbitrary path (used for custom glyphs outside the icon set).
@@ -336,11 +397,24 @@ pub fn path(painter: &Painter, points: Vec<Pos2>, closed: bool, stroke: Stroke) 
 /// `size` is the clickable square in points; the glyph is drawn at 16pt
 /// or smaller to fit.
 pub fn button(ui: &mut Ui, icon: Icon, size: f32, selected: bool) -> Response {
+    icon_button(ui, icon, size, selected, false)
+}
+
+/// A tool in the Tools panel: blue while it is the current tool (AE 26);
+/// other on/off icon buttons ([`button`]) are gray when on.
+pub fn tool_button(ui: &mut Ui, icon: Icon, size: f32, selected: bool) -> Response {
+    icon_button(ui, icon, size, selected, true)
+}
+
+fn icon_button(ui: &mut Ui, icon: Icon, size: f32, selected: bool, tool: bool) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        let bg = if selected {
+        // AE 26: an on toggle is a #4b4b4b box with a #d0 glyph.
+        let bg = if selected && tool {
             Some(color::TOOL_SELECTED)
+        } else if selected {
+            Some(color::ROW_SELECTED)
         } else if response.is_pointer_button_down_on() {
             Some(color::BUTTON_ON)
         } else if response.hovered() {
@@ -351,9 +425,9 @@ pub fn button(ui: &mut Ui, icon: Icon, size: f32, selected: bool) -> Response {
         if let Some(bg) = bg {
             p.rect_filled(rect, 3.0, bg);
         }
-        let fg = if selected {
+        let fg = if selected && tool {
             Color32::WHITE
-        } else if response.hovered() {
+        } else if selected || response.hovered() {
             color::TEXT_STRONG
         } else {
             color::ICON

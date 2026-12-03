@@ -1793,7 +1793,7 @@ IO) during animation evaluation, where 03 caches results.
 A script panel returns a declarative widget tree (column, row, label, button, slider,
 number, text, checkbox, dropdown, list, image, separator) with callbacks; the host renders
 it with egui (11) and calls back on events; `panel.update(state)` re-renders (the host
-diffs). No HTML/DOM/WebView (ARCHITECTURE §1). Native panels are reserved
+diffs). No HTML/DOM/WebView for BAE-native script panels (ARCHITECTURE §1); AE CEP extension panels are a separate compatibility host on the system WebView (ARCHITECTURE §11, 2026-12-02). Native panels are reserved
 (`BAE_KIND_PANEL`): egui types cannot cross a C ABI, so a native panel API would also be
 declarative; deferred until a concrete need.
 

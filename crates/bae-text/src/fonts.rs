@@ -3,12 +3,16 @@
 //! the locale used for CJK fallback (AE-TXT-045/093).
 //!
 //! Fonts come from the operating system through fontique (no bundled fonts,
-//! ARCHITECTURE §8). Project fonts and test fonts can be added with
-//! [`FontSystem::register_font_data`].
+//! ARCHITECTURE §8). Test fonts can be added with
+//! [`FontSystem::register_font_data`]; the fonts a project package brings
+//! ([`add_project_fonts`]) go into every font system and win over installed
+//! fonts of the same family.
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use fontique::{Blob, Collection, CollectionOptions, FontStyle, SourceCache};
+use fontique::{Blob, Collection, CollectionOptions, FontStyle, SourceCache, SourceKind};
 use parley::{FontContext, LayoutContext};
 use rustc_hash::FxHashMap;
 use skrifa::raw::TableProvider;
@@ -28,6 +32,18 @@ pub struct FontFace {
     pub width: f32,
 }
 
+/// A variation axis of a variable font (in the font's own units).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FontAxis {
+    /// OpenType tag, e.g. `wght`.
+    pub tag: String,
+    /// The font's name for it, e.g. `Weight`.
+    pub name: String,
+    pub min: f32,
+    pub default: f32,
+    pub max: f32,
+}
+
 /// How a stored font name resolved.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FontMatch {
@@ -43,6 +59,36 @@ pub enum FontMatch {
 /// macOS and Microsoft YaHei on Windows.
 pub const DEFAULT_LOCALE: &str = "zh-Hans";
 
+/// A [`FontSystem`] shared between threads; `None` until first used.
+pub type SharedFonts = Arc<parking_lot::Mutex<Option<FontSystem>>>;
+
+/// Font files a project brought (its package's `fonts/` folder), in the order
+/// added; each font system registers the ones it has not seen.
+static PROJECT_FONTS: parking_lot::Mutex<Vec<Blob<u8>>> = parking_lot::Mutex::new(Vec::new());
+static PROJECT_FONT_COUNT: AtomicUsize = AtomicUsize::new(0);
+
+/// Adds the font files of an opened project package (TTF/OTF/TTC data): text
+/// uses them before installed fonts with the same family name. They stay
+/// for the rest of the session; adding the same file again does nothing.
+/// Cheap: font systems register them the next time they resolve a font.
+pub fn add_project_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) {
+    let mut list = PROJECT_FONTS.lock();
+    for data in fonts {
+        if !list.iter().any(|f| f.data() == data.as_slice()) {
+            list.push(Blob::new(Arc::new(data)));
+        }
+    }
+    PROJECT_FONT_COUNT.store(list.len(), Ordering::Release);
+}
+
+/// The process-wide system fonts, scanned once: the renderer's text provider
+/// (`render::TextProvider::shared`) and commands that lay text out without
+/// a renderer (Create Shapes from Text) share them.
+pub fn system_fonts() -> SharedFonts {
+    static FONTS: std::sync::LazyLock<SharedFonts> = std::sync::LazyLock::new(SharedFonts::default);
+    FONTS.clone()
+}
+
 /// Font database plus the reusable layout scratch space.
 ///
 /// Not thread-safe; keep one per thread or behind a lock. Creating one scans the
@@ -56,6 +102,8 @@ pub struct FontSystem {
     /// Lowercase PostScript name → face, built on the first miss of the
     /// family-name heuristic.
     postscript_index: Option<FxHashMap<String, FontFace>>,
+    /// How many of the project fonts are registered.
+    project_fonts: usize,
 }
 
 impl std::fmt::Debug for FontSystem {
@@ -90,6 +138,41 @@ pub fn postscript_name(data: &[u8], index: u32) -> Option<String> {
         .english_or_first()?
         .to_string();
     (!name.is_empty()).then_some(name)
+}
+
+/// Whether a name-table language (BCP 47, as skrifa reports it) is Chinese:
+/// 2 for Simplified (`zh-Hans`, `zh-CN`, `zh-SG`), 1 for other Chinese.
+fn chinese_rank(language: &str) -> u8 {
+    let lower = language.to_ascii_lowercase();
+    if !(lower == "zh" || lower.starts_with("zh-")) {
+        0
+    } else if matches!(lower.as_str(), "zh-hans" | "zh-cn" | "zh-sg")
+        || lower.starts_with("zh-hans-")
+    {
+        2
+    } else {
+        1
+    }
+}
+
+/// The Chinese family name of face `index` in `data` (typographic family,
+/// name ID 16, else family, ID 1), Simplified Chinese first; `None` when the
+/// font has no Chinese name. The Character panel shows it unless Show Font
+/// Names in English is on (AE).
+pub fn chinese_family_name(data: &[u8], index: u32) -> Option<String> {
+    let font = skrifa::FontRef::from_index(data, index).ok()?;
+    [StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME]
+        .into_iter()
+        .find_map(|id| {
+            font.localized_strings(id)
+                .filter_map(|s| {
+                    let rank = chinese_rank(s.language()?);
+                    let name: String = s.chars().collect();
+                    (rank > 0 && !name.trim().is_empty()).then_some((rank, name))
+                })
+                .max_by_key(|(rank, _)| *rank)
+                .map(|(_, name)| name)
+        })
 }
 
 /// `unitsPerEm` of face `index` in `data`.
@@ -133,7 +216,22 @@ impl FontSystem {
             locale: DEFAULT_LOCALE.to_owned(),
             resolved: FxHashMap::default(),
             postscript_index: None,
+            project_fonts: 0,
         }
+    }
+
+    /// Registers the project fonts added since the last call.
+    fn sync_project_fonts(&mut self) {
+        if PROJECT_FONT_COUNT.load(Ordering::Acquire) == self.project_fonts {
+            return;
+        }
+        let fonts: Vec<_> = PROJECT_FONTS.lock()[self.project_fonts..].to_vec();
+        self.project_fonts += fonts.len();
+        for data in fonts {
+            self.fcx.collection.register_fonts(data, None);
+        }
+        self.resolved.clear();
+        self.postscript_index = None;
     }
 
     /// The locale used to pick fallback fonts (BCP 47, e.g. `zh-Hans`, `zh-Hant`, `ja`).
@@ -171,21 +269,34 @@ impl FontSystem {
         out
     }
 
-    /// Every family name, sorted, without duplicates (Character panel list).
+    /// Every family's name, sorted, without duplicates (Character panel
+    /// list): one per family, the English name, without its localized
+    /// aliases.
     pub fn families(&mut self) -> Vec<String> {
-        let mut names: Vec<String> = self
-            .fcx
-            .collection
-            .family_names()
-            .map(str::to_owned)
+        self.sync_project_fonts();
+        let collection = &mut self.fcx.collection;
+        let ids: Vec<_> = collection.family_ids().collect();
+        let mut names: Vec<String> = ids
+            .into_iter()
+            .filter_map(|id| collection.family_name(id).map(str::to_owned))
             .collect();
         names.sort_by_key(|n| n.to_lowercase());
         names.dedup();
         names
     }
 
+    /// The Chinese name of a family ([`chinese_family_name`] of its default
+    /// face; reads the font file).
+    pub fn chinese_family_name(&mut self, family: &str) -> Option<String> {
+        let info = self.fcx.collection.family_by_name(family)?;
+        let font = info.default_font()?;
+        let data = font.load(Some(&mut self.fcx.source_cache))?;
+        chinese_family_name(data.as_ref(), font.index())
+    }
+
     /// The faces of one family with their PostScript names (reads the font files).
     pub fn faces(&mut self, family: &str) -> Vec<FontFace> {
+        self.sync_project_fonts();
         let Some(info) = self.fcx.collection.family_by_name(family) else {
             return Vec::new();
         };
@@ -203,6 +314,7 @@ impl FontSystem {
     /// Resolves a stored font name (PostScript name, as AE stores it, or a family
     /// name) to an installed face. Results are cached.
     pub fn resolve(&mut self, name: &str) -> FontMatch {
+        self.sync_project_fonts();
         let key = name.to_lowercase();
         if let Some(hit) = self.resolved.get(&key) {
             return hit.clone();
@@ -266,6 +378,75 @@ impl FontSystem {
         }
     }
 
+    /// The file of the installed face `name` resolves to and its index in a
+    /// collection (packaging embeds it); `None` when it is missing or not
+    /// from a file (registered data).
+    pub fn font_file(&mut self, name: &str) -> Option<(PathBuf, u32)> {
+        let FontMatch::Found(face) = self.resolve(name) else {
+            return None;
+        };
+        let info = self.fcx.collection.family_by_name(&face.family)?;
+        for font in info.fonts() {
+            let SourceKind::Path(path) = &font.source().kind else {
+                continue;
+            };
+            let Some(data) = font.load(Some(&mut self.fcx.source_cache)) else {
+                continue;
+            };
+            if postscript_name(data.as_ref(), font.index()).as_deref()
+                == Some(face.postscript_name.as_str())
+            {
+                return Some((path.to_path_buf(), font.index()));
+            }
+        }
+        None
+    }
+
+    /// The variation axes of the face `name` resolves to (Animate Text >
+    /// Variable Font Axes); empty for a static or missing font.
+    pub fn axes(&mut self, name: &str) -> Vec<FontAxis> {
+        let FontMatch::Found(face) = self.resolve(name) else {
+            return Vec::new();
+        };
+        let Some(info) = self.fcx.collection.family_by_name(&face.family) else {
+            return Vec::new();
+        };
+        for font in info.fonts() {
+            let Some(data) = font.load(Some(&mut self.fcx.source_cache)) else {
+                continue;
+            };
+            if postscript_name(data.as_ref(), font.index()).as_deref()
+                != Some(face.postscript_name.as_str())
+            {
+                continue;
+            }
+            let Ok(f) = skrifa::FontRef::from_index(data.as_ref(), font.index()) else {
+                return Vec::new();
+            };
+            return f
+                .axes()
+                .iter()
+                .map(|a| {
+                    let tag = a.tag().to_string();
+                    let name = f
+                        .localized_strings(a.name_id())
+                        .english_or_first()
+                        .map(|s| s.chars().collect::<String>())
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or_else(|| tag.clone());
+                    FontAxis {
+                        tag,
+                        name,
+                        min: a.min_value(),
+                        default: a.default_value(),
+                        max: a.max_value(),
+                    }
+                })
+                .collect();
+        }
+        Vec::new()
+    }
+
     fn build_postscript_index(&mut self) -> FxHashMap<String, FontFace> {
         let mut index = FxHashMap::default();
         let families: Vec<String> = self
@@ -293,6 +474,46 @@ mod tests {
     fn squash_ignores_case_spaces_and_dashes() {
         assert_eq!(squash("PingFang SC"), "pingfangsc");
         assert_eq!(squash("Helvetica-Neue"), "helveticaneue");
+    }
+
+    #[test]
+    fn chinese_names_prefer_simplified() {
+        assert_eq!(chinese_rank("zh-Hans"), 2);
+        assert_eq!(chinese_rank("zh-CN"), 2);
+        assert_eq!(chinese_rank("zh-Hant"), 1);
+        assert_eq!(chinese_rank("zh-TW"), 1);
+        assert_eq!(chinese_rank("ja"), 0);
+        assert_eq!(chinese_rank("en-US"), 0);
+        assert_eq!(chinese_rank("zhx"), 0);
+        // A system Chinese font is listed once, under its English name, with
+        // its Simplified Chinese name read from the name table.
+        let mut fs = FontSystem::new();
+        let families = fs.families();
+        for (family, chinese) in [("Songti SC", "宋体-简"), ("Microsoft YaHei", "微软雅黑")]
+        {
+            if families.iter().any(|f| f == family) {
+                assert_eq!(fs.chinese_family_name(family).as_deref(), Some(chinese));
+                assert!(!families.iter().any(|f| f == chinese), "{chinese} listed");
+            }
+        }
+        if families.iter().any(|f| f == "Arial") {
+            assert_eq!(fs.chinese_family_name("Arial"), None);
+        }
+    }
+
+    /// Skia (macOS) is a variable font: Weight and Width; Arial has none.
+    #[test]
+    fn variable_fonts_list_their_axes() {
+        let mut fs = FontSystem::new();
+        if fs.resolve("Skia-Regular") == FontMatch::Missing {
+            return;
+        }
+        let axes = fs.axes("Skia-Regular");
+        let tags: Vec<&str> = axes.iter().map(|a| a.tag.as_str()).collect();
+        assert_eq!(tags, ["wght", "wdth"]);
+        assert_eq!(axes[0].name, "Weight");
+        assert!(axes[0].min < 1.0 && axes[0].default == 1.0 && axes[0].max > 3.0);
+        assert!(fs.axes("ArialMT").is_empty());
     }
 
     #[test]

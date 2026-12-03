@@ -1,6 +1,9 @@
 //! The UI layer shared by the window and the headless smoke test: the egui
 //! renderer on the shared device and the `bae-ui` workbench.
 
+pub(crate) mod clear_cache;
+pub(crate) mod crash_repair;
+mod home;
 mod renderer;
 mod workspace;
 
@@ -13,7 +16,7 @@ pub(crate) use workspace::hardware_information;
 #[cfg(test)]
 pub(crate) use workspace::plugin_notice_template;
 pub use workspace::{
-    PlaceholderViewer, REVEAL_PREFERENCES, StatusInfo, Workspace, failure_notice, gpu_summary,
+    PendingAlert, PlaceholderViewer, REVEAL_PREFERENCES, StatusInfo, Workspace, failure_notice,
     plugin_notice, register_panels,
 };
 

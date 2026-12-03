@@ -16,6 +16,8 @@ pub enum PresentModePreference {
     Vsync,
     /// Prefer tear-free mailbox presentation; use FIFO if mailbox is unavailable.
     LowLatency,
+    /// Show every submitted image in order, one per refresh.
+    Ordered,
     /// Uncapped (`Immediate`, else `Mailbox`, else `Fifo`). For benchmarks.
     NoVsync,
 }
@@ -27,6 +29,7 @@ impl PresentModePreference {
         let order: &[P] = match self {
             Self::Vsync => &[P::FifoRelaxed, P::Fifo],
             Self::LowLatency => &[P::Mailbox, P::Fifo],
+            Self::Ordered => &[P::Fifo],
             Self::NoVsync => &[P::Immediate, P::Mailbox, P::Fifo],
         };
         order
@@ -335,6 +338,26 @@ impl WindowSurface {
         self.reconfigure();
     }
 
+    /// Change presentation policy between frames. Only recreate the
+    /// swapchain when the selected mode actually differs on this adapter.
+    pub fn set_present_mode(&mut self, preference: PresentModePreference) {
+        if self.options.present_mode == preference {
+            return;
+        }
+        self.options.present_mode = preference;
+        let mode = preference.pick(
+            &self
+                .surface
+                .get_capabilities(self.ctx.adapter())
+                .present_modes,
+        );
+        if self.config.present_mode != mode {
+            self.config.present_mode = mode;
+            self.reconfigure_if_active();
+        }
+        tracing::debug!(?mode, ?preference, "surface presentation policy");
+    }
+
     /// Changes the number of frames the CPU may run ahead (1..=3).
     pub fn set_frame_latency(&mut self, frames: u32) {
         self.options.frame_latency = frames.clamp(1, 3);
@@ -568,6 +591,7 @@ mod tests {
         );
         assert_eq!(PresentModePreference::NoVsync.pick(&metal), P::Immediate);
         let dx12 = [P::Fifo, P::FifoRelaxed, P::Mailbox, P::Immediate];
+        assert_eq!(PresentModePreference::Ordered.pick(&dx12), P::Fifo);
         assert_eq!(PresentModePreference::Vsync.pick(&dx12), P::FifoRelaxed);
         assert_eq!(PresentModePreference::LowLatency.pick(&dx12), P::Mailbox);
         assert_eq!(PresentModePreference::Vsync.pick(&[]), P::Fifo);

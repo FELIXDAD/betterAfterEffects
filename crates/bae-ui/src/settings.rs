@@ -113,25 +113,32 @@ pub fn register(app: &mut bae_app::AppBuilder) {
     let _ = app.register(ACTION, bindings);
 }
 
+/// The displayed swatch for a label in this palette.
+pub fn label_color(prefs: &Preferences, index: usize) -> Color32 {
+    if index == 0 || prefs.label_color_is_default(index) {
+        crate::theme::LABELS
+            .get(index)
+            .unwrap_or(&crate::theme::LABELS[0])
+            .1
+    } else {
+        let [r, g, b] = prefs.label_color(index);
+        Color32::from_rgb(r, g, b)
+    }
+}
+
 /// Applies the preferences the UI shell draws with: label colors and names
 /// (Labels page) and the color theme (Appearance). Call at startup and after OK.
 /// A label color left at AE's value is drawn as measured on screen in AE
 /// (`theme::LABELS`); a changed one is drawn as chosen.
 pub fn apply(prefs: &Preferences) {
     use bae_prefs::keys;
-    crate::theme::set_label_colors(std::array::from_fn(|i| {
-        if i == 0 || prefs.label_color_is_default(i) {
-            crate::theme::LABELS[i].1
-        } else {
-            let [r, g, b] = prefs.label_color(i);
-            Color32::from_rgb(r, g, b)
-        }
-    }));
+    crate::theme::set_label_colors(std::array::from_fn(|i| label_color(prefs, i)));
     crate::theme::set_label_names(std::array::from_fn(|i| {
         let name = prefs.label_name(i);
         (i > 0 && !name.is_empty() && name != schema::LABEL_NAMES[i]).then(|| name.to_owned())
     }));
-    crate::theme::set_accessible_contrast(prefs.bool("appearance.accessibility_color_contrast"));
+    crate::theme::set_gradients(prefs.bool("appearance.use_gradients"));
+    crate::theme::set_accessible_contrast(prefs.bool("appearance.use_accessible_contrast"));
     crate::theme::set_appearance(crate::theme::Appearance::from_id(
         prefs.str(keys::COLOR_THEME),
     ));
@@ -318,6 +325,10 @@ pub type Request = String;
 #[derive(Default)]
 pub struct SettingsDialog {
     installed_ram: Option<u64>,
+    /// The GPU memory budget the system gives BAE and the card's own memory
+    /// (Memory & CPU ▸ GPU Memory).
+    gpu_memory: Option<(u64, u64)>,
+    cache_root: Option<std::path::PathBuf>,
     open: bool,
     confirm_reset: bool,
     save_theme_name: Option<String>,
@@ -334,9 +345,16 @@ pub struct SettingsDialog {
     /// Buttons the host implements (others are drawn disabled); `choose` stands
     /// for every Choose… button.
     host_buttons: Vec<String>,
+    /// Host buttons the host greys for now ([`Self::set_button_enabled`]).
+    greyed_buttons: Vec<String>,
+    /// Values the host fills in for `<…>` placeholders ([`Self::set_info`]).
+    infos: Vec<(String, String)>,
     /// The UI language when the window opened and the Language value shown: a
     /// new choice switches the UI at once, Cancel switches it back.
     lang_at_open: Option<(crate::i18n::Lang, String)>,
+    /// Inside a line of several dropdowns: each fits its options instead of
+    /// the usual 220 pt, so the line stays inside its box.
+    fit_dropdowns: bool,
 }
 
 impl SettingsDialog {
@@ -368,9 +386,39 @@ impl SettingsDialog {
         self
     }
 
+    /// Greys a host button (`false`) or enables it again (`true`).
+    pub fn set_button_enabled(&mut self, id: &str, enabled: bool) {
+        self.greyed_buttons.retain(|b| b != id);
+        if !enabled {
+            self.greyed_buttons.push(id.to_owned());
+        }
+    }
+
+    /// The text shown for an [`Item::Info`]'s `placeholder` (like
+    /// `<AepDefaultApp>`); placeholders not set show "—".
+    pub fn set_info(&mut self, placeholder: &str, value: impl Into<String>) {
+        let value = value.into();
+        match self.infos.iter_mut().find(|(p, _)| p == placeholder) {
+            Some((_, v)) => *v = value,
+            None => self.infos.push((placeholder.to_owned(), value)),
+        }
+    }
+
+    pub fn with_cache_root(mut self, root: Option<std::path::PathBuf>) -> Self {
+        self.cache_root = root;
+        self
+    }
+
     pub fn with_installed_ram(mut self, bytes: Option<u64>) -> Self {
         self.installed_ram = bytes;
         self
+    }
+
+    /// The GPU memory budget the system gives BAE and the graphics card's
+    /// own memory, in bytes (known once the GPU is in use; set before
+    /// [`Self::open`]).
+    pub fn set_gpu_memory(&mut self, budget_and_total: Option<(u64, u64)>) {
+        self.gpu_memory = budget_and_total;
     }
 
     /// Opens on `page` (an id like `grids_guides`; unknown or `None`: the first
@@ -380,6 +428,9 @@ impl SettingsDialog {
             .and_then(|id| PAGES.iter().position(|p| p.id == id))
             .unwrap_or(0);
         self.draft = current.clone();
+        if let Some(total) = self.installed_ram {
+            self.draft.set_installed_ram(total);
+        }
         self.open = true;
         self.confirm_reset = false;
         self.save_theme_name = None;
@@ -406,7 +457,27 @@ impl SettingsDialog {
 
     /// Sets a draft value (host answers to Choose…, tests).
     pub fn set(&mut self, key: &str, value: impl Into<Value>) {
-        self.display_changed |= self.draft.set(key, value) && visual_setting(key);
+        if self.draft.set(key, value) {
+            self.display_changed |= visual_setting(key);
+            if key == "disk.disk_cache_folder" {
+                self.request_disk_measurement();
+            }
+        }
+    }
+
+    fn request_disk_measurement(&mut self) {
+        self.requests.push("disk.measure_free_space".into());
+    }
+
+    pub fn set_cache_free_space(&mut self, folder: &std::path::Path, free: u64) {
+        if self.open
+            && self
+                .cache_root
+                .as_ref()
+                .is_some_and(|root| self.draft.preview_cache_dir(root) == folder)
+        {
+            self.draft.set_cache_free_space(free);
+        }
     }
 
     /// New display values from this frame, including an in-progress number drag.
@@ -480,7 +551,8 @@ impl SettingsDialog {
                 ui.label(tr("Reset All Preferences to Default..."));
                 ui.horizontal(|ui| {
                     if ui.button(tr("OK")).clicked() || enter {
-                        self.draft = Preferences::default();
+                        self.draft = self.draft.factory_defaults();
+                        self.request_disk_measurement();
                         self.display_changed = true;
                         self.confirm_reset = false;
                     }
@@ -594,12 +666,29 @@ impl SettingsDialog {
         match item {
             Item::P(p) => self.pref(ui, p),
             Item::Row(list) => {
+                let dropdowns = list
+                    .iter()
+                    .filter(|item| {
+                        matches!(
+                            item,
+                            Item::P(Pref {
+                                kind: Kind::Choice {
+                                    style: Style::Dropdown,
+                                    ..
+                                },
+                                ..
+                            })
+                        )
+                    })
+                    .count();
+                let outer = std::mem::replace(&mut self.fit_dropdowns, dropdowns > 1);
                 ui.horizontal(|ui| {
                     for item in *list {
                         self.item(ui, item);
                         ui.add_space(10.0);
                     }
                 });
+                self.fit_dropdowns = outer;
             }
             Item::Cols(cols) => {
                 ui.columns(cols.len(), |uis| {
@@ -678,10 +767,18 @@ impl SettingsDialog {
                                     << 30,
                             )
                         }),
+                        "<GpuMemoryForBAE> GB" => self.gpu_memory.map(|(budget, _)| {
+                            budget / 100
+                                * self.draft.int("memory_cpu.max_gpu_memory_percent").max(0) as u64
+                        }),
+                        "<GpuMemoryTotal> GB" => self.gpu_memory.map(|(_, total)| total),
                         _ => None,
                     };
                     let formatted;
-                    let shown: &str = if let Some(n) = bytes {
+                    let host = self.infos.iter().find(|(p, _)| p == value);
+                    let shown: &str = if let Some((_, text)) = host {
+                        text
+                    } else if let Some(n) = bytes {
                         formatted = format!("{:.1} GB", n as f64 / (1_u64 << 30) as f64);
                         &formatted
                     } else if value.contains('<') {
@@ -730,7 +827,7 @@ impl SettingsDialog {
         } else {
             id
         };
-        self.host_buttons.iter().any(|h| h == id)
+        self.host_buttons.iter().any(|h| h == id) && !self.greyed_buttons.iter().any(|g| g == id)
     }
 
     fn pref(&mut self, ui: &mut Ui, p: &'static Pref) {
@@ -760,11 +857,22 @@ impl SettingsDialog {
                 } else {
                     draft.bool(p.key)
                 };
-                if widgets::checkbox(ui, &mut v, label).changed() && !p.unsupported {
+                // AE 26 draws Accessibility Color Contrast as a switch.
+                let r = if p.key == "appearance.use_accessible_contrast" {
+                    widgets::switch(ui, &mut v, label)
+                } else {
+                    widgets::checkbox(ui, &mut v, label)
+                };
+                if r.changed() && !p.unsupported {
                     self.set(p.key, v);
                 }
             }
             Kind::Int { min, max } => {
+                let max = if p.key == bae_prefs::keys::RAM_RESERVED_GB {
+                    draft.ram_reserve_max()
+                } else {
+                    max
+                };
                 field_label(ui, shown);
                 let mut v = draft.int(p.key) as f64;
                 let r = ui.add(
@@ -907,7 +1015,12 @@ impl SettingsDialog {
                         }
                         let names: Vec<&str> = options.iter().map(|o| tr(o.label)).collect();
                         let mut i = options.iter().position(|o| o.value == current).unwrap_or(0);
-                        let response = widgets::dropdown(ui, p.key, &mut i, &names, 220.0);
+                        let width = if self.fit_dropdowns {
+                            widgets::dropdown_fit_width(ui, &names)
+                        } else {
+                            220.0
+                        };
+                        let response = widgets::dropdown(ui, p.key, &mut i, &names, width);
                         if p.key == "audio.audio_latency_ms"
                             && let Some(ms) = self.audio_buffer_ms
                         {
@@ -924,7 +1037,9 @@ impl SettingsDialog {
                         ui.vertical(|ui| {
                             field_label(ui, shown);
                             for o in options {
-                                if ui.radio(current == o.value, tr(o.label)).clicked() {
+                                if crate::widgets::radio(ui, current == o.value, tr(o.label))
+                                    .clicked()
+                                {
                                     self.set(p.key, o.value);
                                 }
                             }
@@ -1001,10 +1116,26 @@ impl SettingsDialog {
                 }
             }
             Kind::Path => {
-                let path = draft.str(p.key);
-                let path = if path.is_empty() { "—" } else { path };
+                let value = draft.str(p.key);
+                let resolved;
+                let path = if p.key == "disk.disk_cache_folder"
+                    && let Some(root) = &self.cache_root
+                {
+                    resolved = draft.preview_cache_dir(root);
+                    resolved.to_string_lossy()
+                } else if value.is_empty()
+                    && matches!(
+                        p.key,
+                        "disk.media_cache_folder" | "disk.media_cache_database_folder"
+                    )
+                    && let Some(root) = &self.cache_root
+                {
+                    root.to_string_lossy()
+                } else {
+                    std::borrow::Cow::Borrowed(if value.is_empty() { "—" } else { value })
+                };
                 let response = ui
-                    .label(RichText::new(path).color(color::TEXT_DIM))
+                    .label(RichText::new(path.as_ref()).color(color::TEXT_DIM))
                     .on_hover_text(label);
                 crate::a11y::value_source(&response, crate::a11y::VERBATIM_VALUE);
             }

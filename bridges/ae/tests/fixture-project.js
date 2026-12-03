@@ -55,6 +55,8 @@ function buildFixtureProject() {
     td1.fillColor = [1, 1, 1];
     td1.justification = ParagraphJustification.CENTER_JUSTIFY;
     td1.tracking = 25;
+    td1.horizontalScale = 1.5;
+    td1.verticalScale = 0.75;
     td1.leading = 86.4;
     td1.boxText = false;
     td1.pointText = true;

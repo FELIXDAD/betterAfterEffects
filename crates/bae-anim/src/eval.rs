@@ -312,6 +312,7 @@ pub(crate) struct CompiledComp {
     pub(crate) bg_color: [f64; 4],
     pub(crate) motion_blur: MotionBlur,
     pub(crate) frame_blending: bool,
+    pub(crate) advanced_3d: bool,
     pub(crate) layers: Vec<CompiledLayer>,
     /// Comp markers, by time (expressions' `thisComp.marker`).
     pub(crate) markers: Vec<CompiledMarker>,
@@ -367,6 +368,8 @@ pub(crate) struct CompiledMask {
     pub(crate) feather: Prop,
     pub(crate) opacity: Prop,
     pub(crate) expansion: Prop,
+    pub(crate) linear_falloff: bool,
+    pub(crate) motion_blur: crate::evaluated::MaskMotionBlur,
 }
 
 #[derive(Debug)]
@@ -389,6 +392,9 @@ pub(crate) struct CompiledPrim {
     /// Its evaluated form when nothing in it animates: every frame shares it
     /// (1000 shape layers used to rebuild every fill and path each frame).
     pub(crate) fixed: Option<EvaluatedPrim>,
+    /// An Expression Selector's Amount expression: run once per text unit
+    /// (`textIndex`, `textTotal`, `selectorValue`), not as a property.
+    pub(crate) selector_expr: Option<Box<ExprProp>>,
 }
 
 /// A comp or layer marker as expressions read it (AE's MarkerKey). Times are
@@ -504,6 +510,11 @@ pub(crate) struct CompiledLight {
     pub(crate) casts_shadows: bool,
     pub(crate) shadow_darkness: Prop,
     pub(crate) shadow_diffusion: Prop,
+    /// Environment light source layer (resolved with the comp's layers).
+    pub(crate) source: Option<usize>,
+    pub(crate) background_visible: bool,
+    pub(crate) background_opacity: Prop,
+    pub(crate) background_blur: Prop,
 }
 
 #[derive(Debug)]
@@ -536,6 +547,9 @@ pub(crate) struct CompiledLayer {
     pub(crate) text_animators: Vec<CompiledPrim>,
     /// `text_animators` evaluated, when nothing in them animates.
     pub(crate) fixed_animators: Option<Arc<[EvaluatedPrim]>>,
+    /// Some animator has a Wiggly or Expression Selector: the animators are
+    /// finished per frame by [`finish_selectors`].
+    pub(crate) live_selectors: bool,
     pub(crate) text_path: Option<CompiledTextPath>,
     pub(crate) camera: Option<CompiledCamera>,
     pub(crate) light: Option<CompiledLight>,
@@ -556,9 +570,18 @@ fn layer_kind(token: &str) -> LayerKind {
         "adjustment" => LayerKind::Adjustment,
         "pre_comp" => LayerKind::PreComp,
         "audio" => LayerKind::Audio,
+        "mesh" => LayerKind::Mesh,
         _ => LayerKind::Solid,
     }
 }
+
+/// AE 26's default Emission Color of a 3D shape's material.
+const EMISSION: [f64; 4] = [
+    0.996_078_431_372_55,
+    0.996_078_431_372_55,
+    0.996_078_431_372_55,
+    1.0,
+];
 
 /// Layers of a comp, top first: the children of its `layers` folder that are `Layer`s.
 fn comp_layers(stage: &Stage, comp: &PrimPath) -> Vec<PrimPath> {
@@ -617,36 +640,12 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
     };
 
     let paths = comp_layers(stage, path);
-    let index_of = |p: &PrimPath| paths.iter().position(|q| q == p);
-    let mut deps = vec![path.clone()];
     let mut layers = Vec::with_capacity(paths.len());
-    for (i, lp) in paths.iter().enumerate() {
-        let lv = stage.prim(lp).expect("listed layer exists");
-        let mut layer = compile_layer(stage, &lv, duration)?;
-        layer.parent = setting_ref(&lv, l::PARENT)
-            .and_then(|p| index_of(&p))
-            .filter(|&p| p != i);
-        if layer.track_matte != TrackMatte::None {
-            layer.track_matte_layer = match setting_ref(&lv, l::TRACK_MATTE_LAYER) {
-                Some(p) => index_of(&p),
-                None => i.checked_sub(1),
-            };
-        }
-        // Source items too: their settings (solid color, size, footage
-        // interpretation) are compiled into the layer.
-        if let CompiledSource::Comp { path, .. } | CompiledSource::Asset(path, _) = &layer.source
-            && !deps.contains(path)
-        {
-            deps.push(path.clone());
-        }
-        layers.push(layer);
+    for i in 0..paths.len() {
+        layers.push(compile_layer_at(stage, &paths, i, duration)?);
     }
-
-    let has_expressions = layers.iter().any(CompiledLayer::has_expressions);
-    let has_js_expressions = has_expressions
-        && layers
-            .iter()
-            .any(|l| l.expr_props().iter().any(|e| e.fast.is_none()));
+    let deps = comp_deps(path, &layers);
+    let (has_expressions, has_js_expressions) = expression_flags(&layers);
     Ok(CompiledComp {
         name: view
             .value(schema::layer::NAME)
@@ -672,10 +671,160 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
         bg_color,
         motion_blur,
         frame_blending: setting_bool(&view, ct, c::FRAME_BLENDING),
+        advanced_3d: setting_str(&view, ct, "renderer").as_deref() == Some("advanced_3d"),
         markers: compile_markers(stage, path),
         layers,
         deps,
     })
+}
+
+/// Layer `i` of a comp whose layers are `paths` (top first), with its parent,
+/// light source and track matte resolved to layer indices.
+fn compile_layer_at(
+    stage: &Stage,
+    paths: &[PrimPath],
+    i: usize,
+    duration: Time,
+) -> Result<CompiledLayer, EvalError> {
+    let index_of = |p: &PrimPath| paths.iter().position(|q| q == p);
+    let lv = stage
+        .prim(&paths[i])
+        .ok_or_else(|| EvalError::NoSuchPrim(paths[i].clone()))?;
+    let mut layer = compile_layer(stage, &lv, duration)?;
+    // AE's Cinema 4D renderer shows an environment layer only in
+    // reflections, which BAE does not draw: it is not seen.
+    if setting_bool(&lv, &PrimType::LAYER, l::ENVIRONMENT_LAYER)
+        && paths[i]
+            .parent()
+            .and_then(|layers| layers.parent())
+            .and_then(|c| stage.prim(&c))
+            .and_then(|c| setting_str(&c, &PrimType::COMP, "renderer"))
+            .as_deref()
+            == Some("cinema_4d")
+    {
+        layer.switches.enabled = false;
+    }
+    layer.parent = setting_ref(&lv, l::PARENT)
+        .and_then(|p| index_of(&p))
+        .filter(|&p| p != i);
+    if let Some(light) = &mut layer.light {
+        light.source = setting_ref(&lv, li::SOURCE)
+            .and_then(|p| index_of(&p))
+            .filter(|&p| p != i);
+    }
+    // AE 2023+ track mattes: a layer of the comp is the matte. Without one
+    // the type (which AE keeps after the matte is removed) does nothing.
+    if layer.track_matte != TrackMatte::None {
+        layer.track_matte_layer = setting_ref(&lv, l::TRACK_MATTE_LAYER)
+            .and_then(|p| index_of(&p))
+            .filter(|&m| m != i);
+        if layer.track_matte_layer.is_none() {
+            layer.track_matte = TrackMatte::None;
+        }
+    }
+    Ok(layer)
+}
+
+/// What invalidates a compiled comp: the comp, and its layers' source items
+/// (their settings, such as solid color, size and footage interpretation,
+/// are compiled into the layers).
+fn comp_deps(comp: &PrimPath, layers: &[CompiledLayer]) -> Vec<PrimPath> {
+    let mut deps = vec![comp.clone()];
+    for layer in layers {
+        if let CompiledSource::Comp { path, .. } | CompiledSource::Asset(path, _) = &layer.source
+            && !deps.contains(path)
+        {
+            deps.push(path.clone());
+        }
+    }
+    deps
+}
+
+/// (some layer has an enabled expression, some of them need JavaScript).
+fn expression_flags(layers: &[CompiledLayer]) -> (bool, bool) {
+    let any = layers.iter().any(CompiledLayer::has_expressions);
+    let js = any
+        && layers.iter().any(|l| {
+            l.expr_props().iter().any(|e| e.fast.is_none())
+                || l.text_animators
+                    .iter()
+                    .any(CompiledPrim::has_selector_expressions)
+        });
+    (any, js)
+}
+
+/// `comp` with the layers `dirty` compiled again from `stage`, the others
+/// kept. `None` when its layer list changed (or a layer fails to compile):
+/// the caller compiles the whole comp.
+fn recompile_layers(
+    stage: &Stage,
+    mut comp: CompiledComp,
+    dirty: &[PrimPath],
+) -> Option<CompiledComp> {
+    let paths: Vec<PrimPath> = comp.layers.iter().map(|l| l.path.clone()).collect();
+    if comp_layers(stage, &comp.path) != paths {
+        return None;
+    }
+    for layer in dirty {
+        let i = paths.iter().position(|p| p == layer)?;
+        comp.layers[i] = compile_layer_at(stage, &paths, i, comp.duration).ok()?;
+    }
+    comp.deps = comp_deps(&comp.path, &comp.layers);
+    (comp.has_expressions, comp.has_js_expressions) = expression_flags(&comp.layers);
+    Some(comp)
+}
+
+/// The layer of `comp` that a change at `path` stays inside: `path` is the
+/// layer or below it. `whole` changes (the prim created, removed, moved or
+/// resynced) count only strictly below the layer; at the layer itself they
+/// change the comp's layer list.
+fn layer_holding<'a>(comp: &'a CompiledComp, path: &PrimPath, whole: bool) -> Option<&'a PrimPath> {
+    comp.layers
+        .iter()
+        .map(|l| &l.path)
+        .find(|l| l.is_prefix_of(path) && (!whole || *l != path))
+}
+
+/// [`StageEvent::touches`] for one change.
+fn change_touches(change: &bae_model::Change, path: &PrimPath) -> bool {
+    use bae_model::Change;
+    match change {
+        Change::PrimMoved { from, to } => {
+            path.is_prefix_of(from)
+                || path.is_prefix_of(to)
+                || from.is_prefix_of(path)
+                || to.is_prefix_of(path)
+        }
+        Change::PrimRemoved { path: p } | Change::Resynced { path: p } => {
+            path.is_prefix_of(p) || p.is_prefix_of(path)
+        }
+        other => path.is_prefix_of(other.path()),
+    }
+}
+
+/// The layers of `comp` that `changes` changed, when they changed nothing else
+/// of it (comp settings, its layer list, markers, source items); `None`
+/// when the whole comp must be compiled again.
+fn dirty_layers(comp: &CompiledComp, changes: &[bae_model::Change]) -> Option<Vec<PrimPath>> {
+    let mut dirty = Vec::new();
+    for change in changes {
+        if !comp.deps.iter().any(|d| change_touches(change, d)) {
+            continue;
+        }
+        let layer = match change {
+            bae_model::Change::AttrChanged { path, .. }
+            | bae_model::Change::PrimChanged { path } => layer_holding(comp, path, false),
+            bae_model::Change::PrimCreated { path }
+            | bae_model::Change::PrimRemoved { path }
+            | bae_model::Change::Resynced { path } => layer_holding(comp, path, true),
+            bae_model::Change::PrimMoved { from, to } => layer_holding(comp, from, true)
+                .filter(|l| layer_holding(comp, to, true) == Some(*l)),
+        }?;
+        if !dirty.contains(layer) {
+            dirty.push(layer.clone());
+        }
+    }
+    Some(dirty)
 }
 
 fn compile_layer(
@@ -689,6 +838,7 @@ fn compile_layer(
     let three_d = setting_bool(v, lt, l::THREE_D);
     let switches = LayerSwitches {
         quality: crate::LayerQuality::from_token(setting_str(v, lt, "quality").as_deref()),
+        bicubic: setting_str(v, lt, "sampling").as_deref() == Some("bicubic"),
         enabled: setting(v, lt, l::ENABLED)
             .and_then(|v| v.as_bool())
             .unwrap_or(true),
@@ -699,7 +849,8 @@ fn compile_layer(
         shy: setting_bool(v, lt, l::SHY),
         guide: setting_bool(v, lt, l::GUIDE),
         adjustment: setting_bool(v, lt, l::ADJUSTMENT_LAYER) || kind == LayerKind::Adjustment,
-        three_d: three_d || matches!(kind, LayerKind::Camera | LayerKind::Light),
+        three_d: three_d || matches!(kind, LayerKind::Camera | LayerKind::Light | LayerKind::Mesh),
+        per_char_3d: three_d && kind == LayerKind::Text && setting_bool(v, lt, "text:per_char_3d"),
         motion_blur: setting_bool(v, lt, l::MOTION_BLUR),
         collapse_transformation: setting_bool(v, lt, l::COLLAPSE_TRANSFORMATION),
         preserve_transparency: setting_bool(v, lt, l::PRESERVE_TRANSPARENCY),
@@ -738,6 +889,7 @@ fn compile_layer(
                     solid_color: None,
                     has_video: true,
                     has_audio: false,
+                    data: None,
                 },
             ),
         },
@@ -823,10 +975,69 @@ fn compile_layer(
         ("material:specular_shininess", Value::Float(5.0)),
         ("material:metal", Value::Float(100.0)),
         ("material:light_transmission", Value::Float(0.0)),
+        ("material:shadow_color", Value::Color([0.0, 0.0, 0.0, 1.0])),
+        ("material:appears_in_reflections", Value::Int(1)),
+        ("material:reflection_intensity", Value::Float(0.0)),
+        ("material:reflection_sharpness", Value::Float(100.0)),
+        ("material:reflection_rolloff", Value::Float(0.0)),
+        ("material:transparency", Value::Float(0.0)),
+        ("material:transparency_rolloff", Value::Float(0.0)),
+        ("material:index_of_refraction", Value::Float(1.0)),
     ]
     .into_iter()
     .map(|(a, d)| (a, p(a, d)))
     .collect();
+    if matches!(kind, LayerKind::Text | LayerKind::Shape) {
+        for (a, d) in [
+            ("geometry:bevel_style", Value::Int(1)),
+            ("geometry:bevel_direction", Value::Int(1)),
+            ("geometry:bevel_depth", Value::Float(2.0)),
+            ("geometry:hole_bevel_depth", Value::Float(100.0)),
+            ("geometry:extrusion_depth", Value::Float(0.0)),
+        ] {
+            options.push((a, p(a, d)));
+        }
+    }
+    if kind == LayerKind::Mesh {
+        for (a, d) in [
+            ("mesh:shape", Value::Enum("cube".into())),
+            ("mesh:width", Value::Float(200.0)),
+            ("mesh:height", Value::Float(200.0)),
+            ("mesh:depth", Value::Float(200.0)),
+            ("mesh:length", Value::Float(200.0)),
+            ("mesh:radius", Value::Float(100.0)),
+            ("mesh:sides", Value::Float(48.0)),
+            ("mesh:ring_radius", Value::Float(100.0)),
+            ("mesh:pipe_radius", Value::Float(20.0)),
+            ("mesh:ring_sides", Value::Float(48.0)),
+            ("mesh:pipe_sides", Value::Float(48.0)),
+            ("mesh:top_radius", Value::Float(0.0)),
+            ("mesh:bottom_radius", Value::Float(100.0)),
+            ("mesh:slice_start", Value::Float(0.0)),
+            ("mesh:slice_end", Value::Float(360.0)),
+            ("mesh:invert_slice", Value::Bool(false)),
+            ("mesh:smoothing_angle", Value::Float(40.0)),
+            ("mesh:slice_caps", Value::Bool(true)),
+            ("mesh:caps", Value::Bool(true)),
+            ("mesh:bevel_radius", Value::Float(0.0)),
+            ("mesh:bevel_sides", Value::Float(20.0)),
+            ("mesh:bevel_top_radius", Value::Float(0.0)),
+            ("mesh:bevel_top_sides", Value::Float(20.0)),
+            ("mesh:bevel_bottom_radius", Value::Float(0.0)),
+            ("mesh:bevel_bottom_sides", Value::Float(20.0)),
+            ("mesh:corner_radius", Value::Float(1.0)),
+            ("mesh:corner_sides", Value::Float(20.0)),
+            ("mesh:top_cap", Value::Bool(true)),
+            ("mesh:bottom_cap", Value::Bool(true)),
+            ("mesh:base_color", Value::Color([0.8, 0.8, 0.8, 1.0])),
+            ("mesh:roughness", Value::Float(30.0)),
+            ("mesh:metallic", Value::Float(30.0)),
+            ("mesh:emission_color", Value::Color(EMISSION)),
+            ("mesh:emission_intensity", Value::Float(0.0)),
+        ] {
+            options.push((a, p(a, d)));
+        }
+    }
     match kind {
         LayerKind::Camera => options.push((
             cam::DEPTH_OF_FIELD,
@@ -859,6 +1070,10 @@ fn compile_layer(
         casts_shadows: setting_bool(v, lt, li::CASTS_SHADOWS),
         shadow_darkness: p(li::SHADOW_DARKNESS, Value::Float(100.0)),
         shadow_diffusion: p(li::SHADOW_DIFFUSION, Value::Float(0.0)),
+        source: None,
+        background_visible: setting_bool(v, lt, li::BACKGROUND_VISIBLE),
+        background_opacity: p(li::BACKGROUND_OPACITY, Value::Float(100.0)),
+        background_blur: p(li::BACKGROUND_BLUR, Value::Float(0.0)),
     });
 
     let lpath = v.path().clone();
@@ -889,6 +1104,13 @@ fn compile_layer(
                 feather: Prop::read(&mv, mty, mk::FEATHER, Value::Vec2([0.0; 2])),
                 opacity: Prop::read(&mv, mty, mk::OPACITY, Value::Float(100.0)),
                 expansion: Prop::read(&mv, mty, mk::EXPANSION, Value::Float(0.0)),
+                linear_falloff: setting_str(&mv, mt, "feather_falloff").as_deref()
+                    == Some("linear"),
+                motion_blur: match setting_str(&mv, mt, "motion_blur").as_deref() {
+                    Some("on") => crate::evaluated::MaskMotionBlur::On,
+                    Some("off") => crate::evaluated::MaskMotionBlur::Off,
+                    _ => crate::evaluated::MaskMotionBlur::SameAsLayer,
+                },
                 path: mp,
             })
         })
@@ -948,10 +1170,11 @@ fn compile_layer(
                 .and_then(|s| Prop::from_spec(&s, ty, v.path(), l::TEXT_SOURCE))
         })
         .flatten();
-    let text_animators: Vec<CompiledPrim> = child_prims(l::ANIMATORS)
+    let mut text_animators: Vec<CompiledPrim> = child_prims(l::ANIMATORS)
         .into_iter()
         .filter_map(|cp| compile_generic(stage, &cp, 0))
         .collect();
+    let live_selectors = prepare_selectors(&mut text_animators);
     let text_path = (kind == LayerKind::Text)
         .then(|| setting_ref(v, l::TEXT_PATH))
         .flatten()
@@ -999,6 +1222,7 @@ fn compile_layer(
         text,
         fixed_animators: fixed_list(&text_animators),
         text_animators,
+        live_selectors,
         text_path,
         camera,
         options,
@@ -1054,6 +1278,13 @@ fn asset_info(av: &PrimView<'_>) -> AssetInfo {
         }),
         has_video: kind == "solid" || setting_bool(av, at, asset::HAS_VIDEO),
         has_audio: kind != "solid" && setting_bool(av, at, asset::HAS_AUDIO),
+        data: (kind == "data")
+            .then(|| {
+                let text: std::sync::Arc<str> = av.value(bae_model::data::SOURCE)?.as_str()?.into();
+                let source = bae_model::data::of_asset(av)?;
+                Some(crate::evaluated::DataRef { text, source })
+            })
+            .flatten(),
         kind,
     }
 }
@@ -1100,6 +1331,7 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
         attrs,
         children,
         fixed: None,
+        selector_expr: None,
     };
     prim.fixed = prim.fixed_form();
     Some(prim)
@@ -1115,6 +1347,113 @@ pub(crate) fn sample_prims(
         Some(f) => f.clone(),
         None => prims.iter().map(|p| sample_generic(p, cx)).collect(),
     }
+}
+
+/// Marks the animators with Wiggly or Expression Selectors as changing every
+/// frame and takes the Expression Selectors' Amount expressions out of their
+/// properties. Whether there are any.
+fn prepare_selectors(animators: &mut [CompiledPrim]) -> bool {
+    let mut any = false;
+    for animator in animators {
+        let mut live = false;
+        for s in &mut animator.children {
+            let kind = s.attrs.iter().find_map(|(n, p)| match (n.as_str(), p) {
+                ("selector_type", Prop::Static(Value::Enum(k))) => Some(k.clone()),
+                _ => None,
+            });
+            match kind.as_deref() {
+                Some("wiggly") => live = true,
+                Some("expression") => {
+                    live = true;
+                    if let Some(i) = s.attrs.iter().position(|(n, _)| n == "amount")
+                        && let (_, Prop::Expr(e)) = s.attrs.remove(i)
+                    {
+                        s.selector_expr = Some(e);
+                    }
+                }
+                _ => continue,
+            }
+            s.fixed = None;
+        }
+        if live {
+            animator.fixed = None;
+            any = true;
+        }
+    }
+    any
+}
+
+/// The sampled `animators` with their Wiggly Selectors' `time` (seconds) and
+/// their Expression Selectors' `values` (three per unit, in [-1, 1]): the
+/// expression run for each unit with `textIndex`, `textTotal` and
+/// `selectorValue` (the selectors above it, 0–100).
+fn finish_selectors(
+    compiled: &[CompiledPrim],
+    animators: &[EvaluatedPrim],
+    cx: &Cx<'_, '_>,
+    text: &str,
+) -> Arc<[EvaluatedPrim]> {
+    use crate::text_select as ts;
+    animators
+        .iter()
+        .zip(compiled)
+        .map(|(animator, compiled)| {
+            let mut selectors: Vec<EvaluatedPrim> = Vec::new();
+            for (s, c) in animator.children.iter().zip(&compiled.children) {
+                let mut s = s.clone();
+                match ts::selector_type(&s) {
+                    "wiggly" => {
+                        let mut attrs = (*s.attrs).clone();
+                        attrs.insert("time".into(), Value::Float(cx.ct.as_seconds()));
+                        s.attrs = Arc::new(attrs);
+                    }
+                    "expression" => {
+                        let count = ts::unit_count(text, ts::based_on(&s));
+                        let mut values = Vec::with_capacity(count * 3);
+                        // The selectors above this one, as AE hands them in.
+                        let above: Vec<(&str, Vec<[f64; 3]>)> = selectors
+                            .iter()
+                            .filter_map(|a| Some((ts::mode(a), ts::unit_values(a, count)?)))
+                            .collect();
+                        for i in 0..count {
+                            let mut v = match selectors.first() {
+                                Some(first) => [ts::initial(ts::mode(first)); 3],
+                                None => [1.0; 3],
+                            };
+                            for (mode, sv) in &above {
+                                v = ts::combine(mode, v, sv[i]);
+                            }
+                            let value = match (&c.selector_expr, cx.js) {
+                                (Some(e), Some(ctx)) => crate::expr::evaluate_selector(
+                                    ctx,
+                                    cx,
+                                    e,
+                                    i,
+                                    count,
+                                    v.map(|x| x * 100.0),
+                                ),
+                                (Some(e), None) => e.base.sample(cx).as_f64().map(|a| [a; 3]),
+                                (None, _) => s.f64("amount").map(|a| [a; 3]),
+                            }
+                            .unwrap_or([100.0; 3]);
+                            values.extend(value.map(|x| (x / 100.0).clamp(-1.0, 1.0)));
+                        }
+                        let mut attrs = (*s.attrs).clone();
+                        attrs.insert("values".into(), Value::FloatList(values));
+                        s.attrs = Arc::new(attrs);
+                    }
+                    _ => {}
+                }
+                selectors.push(s);
+            }
+            EvaluatedPrim {
+                path: animator.path.clone(),
+                prim_type: animator.prim_type.clone(),
+                attrs: animator.attrs.clone(),
+                children: selectors.into(),
+            }
+        })
+        .collect()
 }
 
 /// The evaluated form of `prims` when none of them animates.
@@ -1210,8 +1549,9 @@ impl CompiledComp {
                     } else {
                         Vec::new()
                     },
-                    frame_blend_span: (self.frame_blending
-                        && layer.switches.frame_blending != FrameBlending::Off
+                    // The comp switches decide in the renderer: nested, the
+                    // comps and pre-comp layers above count (AE).
+                    frame_blend_span: (layer.switches.frame_blending != FrameBlending::Off
                         && matches!(layer.source, CompiledSource::Asset(..)))
                     .then(|| source_span(layer, &cx, self.frame_rate.frame_duration())),
                     parent: layer.parent,
@@ -1226,12 +1566,9 @@ impl CompiledComp {
                     effects: layer
                         .effects
                         .iter()
-                        .map(|e| sample_effect(e, &cx, &layer.timing))
+                        .map(|e| sample_effect(e, &cx))
                         .collect(),
-                    layer_styles: layer
-                        .layer_styles
-                        .as_ref()
-                        .map(|e| sample_effect(e, &cx, &layer.timing)),
+                    layer_styles: layer.layer_styles.as_ref().map(|e| sample_effect(e, &cx)),
                     contents: sample_prims(&layer.contents, layer.fixed_contents.as_ref(), &cx),
                     text: layer.text.as_ref().and_then(|p| match p.sample(&cx) {
                         Value::TextDocument(doc) => Some(doc),
@@ -1253,10 +1590,33 @@ impl CompiledComp {
                     camera: None,
                     light: None,
                     material: None,
+                    geometry: None,
+                    mesh: None,
                     depends_on: Vec::new(),
                 }
             })
             .collect();
+
+        // Wiggly and Expression Selectors: the time, and the expression's
+        // value for every text unit.
+        for (i, layer) in self.layers.iter().enumerate() {
+            if layer.live_selectors {
+                let cx = Cx {
+                    comp: comp_id,
+                    layer: i,
+                    ct: time,
+                    lt: layer.timing.layer_time(time),
+                    js,
+                };
+                let text = out[i].text.as_ref().map(|d| d.text.clone());
+                out[i].text_animators = finish_selectors(
+                    &layer.text_animators,
+                    &out[i].text_animators,
+                    &cx,
+                    text.as_deref().unwrap_or(""),
+                );
+            }
+        }
 
         // Pass 2: matrices. Cameras and lights first (orient-towards-camera needs the
         // active camera), then everything else.
@@ -1316,7 +1676,82 @@ impl CompiledComp {
                     specular_intensity: percent("material:specular_intensity", 50.0),
                     specular_shininess: percent("material:specular_shininess", 5.0),
                     metal: percent("material:metal", 100.0),
+                    shadow_color: match opt("material:shadow_color") {
+                        Some(Value::Color(c)) => c,
+                        _ => [0.0, 0.0, 0.0, 1.0],
+                    },
+                    appears_in_reflections: mode("material:appears_in_reflections", 1),
+                    reflection_intensity: percent("material:reflection_intensity", 0.0),
+                    reflection_sharpness: percent("material:reflection_sharpness", 100.0),
+                    reflection_rolloff: percent("material:reflection_rolloff", 0.0),
+                    transparency: percent("material:transparency", 0.0),
+                    transparency_rolloff: percent("material:transparency_rolloff", 0.0),
+                    index_of_refraction: percent("material:index_of_refraction", 1.0),
                 });
+                if matches!(layer.kind, LayerKind::Text | LayerKind::Shape) {
+                    let int = |attr: &str, default: u8| {
+                        opt(attr)
+                            .and_then(|v| v.as_f64())
+                            .map_or(default, |n| n.round().clamp(0.0, 255.0) as u8)
+                    };
+                    out[i].geometry = Some(crate::evaluated::GeometryState {
+                        bevel_style: int("geometry:bevel_style", 1),
+                        bevel_direction: int("geometry:bevel_direction", 1),
+                        bevel_depth: percent("geometry:bevel_depth", 2.0),
+                        hole_bevel_depth: percent("geometry:hole_bevel_depth", 100.0),
+                        extrusion_depth: percent("geometry:extrusion_depth", 0.0).max(0.0),
+                    });
+                }
+                if layer.kind == LayerKind::Mesh {
+                    let num = |attr: &str, default: f64| percent(attr, default).max(0.0);
+                    let on = |attr: &str| opt(attr).and_then(|v| v.as_bool()).unwrap_or(true);
+                    out[i].mesh = Some(crate::evaluated::MeshState {
+                        shape: opt("mesh:shape")
+                            .and_then(|v| v.as_str().map(str::to_owned))
+                            .unwrap_or_else(|| "cube".to_owned()),
+                        width: num("mesh:width", 200.0),
+                        height: num("mesh:height", 200.0),
+                        depth: num("mesh:depth", 200.0),
+                        length: num("mesh:length", 200.0),
+                        radius: num("mesh:radius", 100.0),
+                        sides: num("mesh:sides", 48.0),
+                        ring_radius: num("mesh:ring_radius", 100.0),
+                        pipe_radius: num("mesh:pipe_radius", 20.0),
+                        ring_sides: num("mesh:ring_sides", 48.0),
+                        pipe_sides: num("mesh:pipe_sides", 48.0),
+                        top_radius: num("mesh:top_radius", 0.0),
+                        bottom_radius: num("mesh:bottom_radius", 100.0),
+                        top_cap: on("mesh:top_cap"),
+                        bottom_cap: on("mesh:bottom_cap"),
+                        slice_start: percent("mesh:slice_start", 0.0),
+                        slice_end: percent("mesh:slice_end", 360.0),
+                        invert_slice: opt("mesh:invert_slice")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false),
+                        smoothing_angle: num("mesh:smoothing_angle", 40.0),
+                        slice_caps: on("mesh:slice_caps"),
+                        caps: on("mesh:caps"),
+                        bevel_radius: num("mesh:bevel_radius", 0.0),
+                        bevel_sides: num("mesh:bevel_sides", 20.0),
+                        bevel_top_radius: num("mesh:bevel_top_radius", 0.0),
+                        bevel_top_sides: num("mesh:bevel_top_sides", 20.0),
+                        bevel_bottom_radius: num("mesh:bevel_bottom_radius", 0.0),
+                        bevel_bottom_sides: num("mesh:bevel_bottom_sides", 20.0),
+                        corner_radius: num("mesh:corner_radius", 1.0),
+                        corner_sides: num("mesh:corner_sides", 20.0),
+                        base_color: match opt("mesh:base_color") {
+                            Some(Value::Color(c)) => c,
+                            _ => [0.8, 0.8, 0.8, 1.0],
+                        },
+                        roughness: num("mesh:roughness", 30.0),
+                        metallic: num("mesh:metallic", 30.0),
+                        emission_color: match opt("mesh:emission_color") {
+                            Some(Value::Color(c)) => c,
+                            _ => EMISSION,
+                        },
+                        emission_intensity: num("mesh:emission_intensity", 0.0),
+                    });
+                }
             }
             if let Some(cm) = &layer.camera {
                 out[i].camera = Some(CameraState {
@@ -1358,6 +1793,10 @@ impl CompiledComp {
                     shadow_diffusion: lg.shadow_diffusion.f64(&cx),
                     point_of_interest: poi,
                     world_matrix: wm,
+                    source: lg.source,
+                    background_visible: lg.background_visible,
+                    background_opacity: lg.background_opacity.f64(&cx),
+                    background_blur: lg.background_blur.f64(&cx),
                 });
             }
         }
@@ -1373,6 +1812,7 @@ impl CompiledComp {
             bg_color: self.bg_color,
             motion_blur: self.motion_blur,
             frame_blending: self.frame_blending,
+            advanced_3d: self.advanced_3d,
             layers: out,
             camera,
             errors: Vec::new(),
@@ -1639,28 +2079,17 @@ fn sample_mask(m: &CompiledMask, cx: &Cx<'_, '_>) -> EvaluatedMask {
         },
         opacity: (m.opacity.f64(cx) / 100.0).clamp(0.0, 1.0),
         expansion: m.expansion.f64(cx),
+        linear_falloff: m.linear_falloff,
+        motion_blur: m.motion_blur,
     }
 }
 
-fn sample_effect(e: &CompiledEffect, cx: &Cx<'_, '_>, timing: &LayerTiming) -> EvaluatedEffect {
-    let mut params: BTreeMap<_, _> = e
+fn sample_effect(e: &CompiledEffect, cx: &Cx<'_, '_>) -> EvaluatedEffect {
+    let params: BTreeMap<_, _> = e
         .params
         .iter()
         .map(|(id, p)| (id.clone(), p.sample(cx)))
         .collect();
-    if e.enabled
-        && e.match_name == "CC Ripple Pulse"
-        && let Some((_, level)) = e
-            .params
-            .iter()
-            .find(|(id, p)| id == "0002" && !matches!(p, Prop::Static(_)))
-    {
-        let span = params.get("0003").and_then(Value::as_f64).unwrap_or(1.0);
-        let profile = crate::effect_history::ripple_profile(cx.lt, span, |t| {
-            level.f64(&cx.at_layer_time(t, timing))
-        });
-        params.insert(crate::effect_history::HISTORY_PARAM.to_string(), profile);
-    }
     EvaluatedEffect {
         path: e.path.clone(),
         match_name: e.match_name.clone(),
@@ -1691,19 +2120,32 @@ fn sample_generic(p: &CompiledPrim, cx: &Cx<'_, '_>) -> EvaluatedPrim {
 // Public entry points
 // ---------------------------------------------------------------------------
 
+/// A pre-comp compiled for one pre-comp layer ([`Evaluator::instance`]).
+#[derive(Debug)]
+struct Instance {
+    compiled: Arc<CompiledComp>,
+    /// The comp's dependencies, the layer and the comp's list.
+    deps: Vec<PrimPath>,
+    /// A time-remapped layer's keyed values: the layer time they were taken at.
+    held: Option<Time>,
+}
+
+/// Pre-comp nesting deeper than this is not evaluated (deeper nesting in practice
+/// means a reference loop through several comps).
+const MAX_NESTING: usize = 64;
+
 /// Evaluates comps and attributes, caching compiled comps between calls.
 ///
 /// Keep one per thread (or per render job) and call [`Evaluator::invalidate`] with
 /// every [`StageEvent`]; compiled comps that the event may affect are dropped and
 /// recompiled on next use. The free functions [`crate::evaluate_comp`] and
 /// [`crate::evaluate_attribute`] use a throwaway evaluator.
-/// Pre-comp nesting deeper than this is not evaluated (deeper nesting in practice
-/// means a reference loop through several comps).
-const MAX_NESTING: usize = 64;
-
 #[derive(Debug, Default)]
 pub struct Evaluator {
     comps: HashMap<PrimPath, Arc<CompiledComp>>,
+    /// Compiled comps of which only some layers changed since (those
+    /// layers): on next use only they are compiled again.
+    stale: HashMap<PrimPath, (Arc<CompiledComp>, Vec<PrimPath>)>,
     /// Project settings and items for expressions (`colorDepth`, `footage()`);
     /// rebuilt after any edit.
     project: Option<Arc<expr::ProjectInfo>>,
@@ -1714,6 +2156,11 @@ pub struct Evaluator {
     samples: Option<Arc<crate::ImageSamples>>,
     /// Values shown before they are committed ([`Evaluator::set_overrides`]).
     overrides: Arc<[AttrOverride]>,
+    /// Pre-comps compiled for one pre-comp layer that gives some of their
+    /// essential properties other values (keyed by comp and layer), with
+    /// what they depend on (the comp's dependencies and the layer) and, for a
+    /// time-remapped layer with keyed values, the layer time they hold.
+    instances: HashMap<(PrimPath, PrimPath), Instance>,
 }
 
 impl Evaluator {
@@ -1740,20 +2187,56 @@ impl Evaluator {
         if *self.overrides == overrides[..] {
             return;
         }
-        let touched: Vec<PrimPath> = self
+        let changes: Vec<bae_model::Change> = self
             .overrides
             .iter()
             .chain(&overrides)
-            .map(|o| o.prim.clone())
-            .collect();
-        self.comps.retain(|_, c| {
-            !c.deps.iter().any(|d| {
-                touched
-                    .iter()
-                    .any(|p| d.is_prefix_of(p) || p.is_prefix_of(d))
+            .map(|o| bae_model::Change::AttrChanged {
+                path: o.prim.clone(),
+                attr: o.attr.clone(),
+                range: bae_model::TimeRange::ALL,
             })
-        });
+            .collect();
+        self.mark_stale(&changes);
         self.overrides = overrides.into();
+    }
+
+    /// Moves the compiled comps `changes` touch to [`Self::stale`] (when they
+    /// stay inside some of their layers) or drops them.
+    fn mark_stale(&mut self, changes: &[bae_model::Change]) {
+        self.instances.retain(|_, i| {
+            !i.deps
+                .iter()
+                .any(|d| changes.iter().any(|ch| change_touches(ch, d)))
+        });
+        let touched: Vec<PrimPath> = self
+            .comps
+            .iter()
+            .filter(|(_, c)| {
+                c.deps
+                    .iter()
+                    .any(|d| changes.iter().any(|ch| change_touches(ch, d)))
+            })
+            .map(|(p, _)| p.clone())
+            .collect();
+        for path in touched {
+            let c = self.comps.remove(&path).expect("listed");
+            if let Some(dirty) = dirty_layers(&c, changes) {
+                self.stale.insert(path, (c, dirty));
+            }
+        }
+        self.stale
+            .retain(|_, (c, dirty)| match dirty_layers(c, changes) {
+                Some(more) => {
+                    for l in more {
+                        if !dirty.contains(&l) {
+                            dirty.push(l);
+                        }
+                    }
+                    true
+                }
+                None => false,
+            });
     }
 
     /// Evaluate `comp` at comp time `time`.
@@ -1763,19 +2246,38 @@ impl Evaluator {
         comp: &PrimPath,
         time: Time,
     ) -> Result<EvaluatedComp, EvalError> {
-        self.evaluate_nested(stage, comp, time, &mut Vec::new())
+        self.evaluate_nested(stage, comp, time, &mut Vec::new(), None)
+    }
+
+    /// [`Evaluator::evaluate_comp`] as the pre-comp layer `instance` (at its
+    /// layer time) shows it: with that layer's Essential Properties (the
+    /// renderer's motion-blur samples of a nested comp).
+    pub fn evaluate_comp_as(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+        instance: Option<(&PrimPath, Time)>,
+    ) -> Result<EvaluatedComp, EvalError> {
+        self.evaluate_nested(stage, comp, time, &mut Vec::new(), instance)
     }
 
     /// Evaluate `comp` and, recursively, the pre-comps its layers show (each at its
     /// mapped time). `stack` holds the comps being evaluated, to cut cycles.
+    /// `instance`: the pre-comp layer showing `comp`, whose Essential
+    /// Properties override the comp's values.
     fn evaluate_nested(
         &mut self,
         stage: &Stage,
         comp: &PrimPath,
         time: Time,
         stack: &mut Vec<PrimPath>,
+        instance: Option<(&PrimPath, Time)>,
     ) -> Result<EvaluatedComp, EvalError> {
-        let compiled = self.compiled(stage, comp)?;
+        let compiled = match instance {
+            Some((layer, layer_time)) => self.instance(stage, comp, layer, layer_time)?,
+            None => self.compiled(stage, comp)?,
+        };
         let mut out = if compiled.has_expressions {
             self.evaluate_with_expressions(stage, &compiled, time)
         } else {
@@ -1783,12 +2285,13 @@ impl Evaluator {
         };
         stack.push(comp.clone());
         for layer in &mut out.layers {
+            let (path, layer_time) = (layer.path.clone(), layer.layer_time);
             if let LayerSource::Comp { comp, time, nested } = &mut layer.source
                 && !stack.contains(comp)
                 && stack.len() < MAX_NESTING
             {
                 *nested = self
-                    .evaluate_nested(stage, comp, *time, stack)
+                    .evaluate_nested(stage, comp, *time, stack, Some((&path, layer_time)))
                     .ok()
                     .map(Box::new);
             }
@@ -1797,9 +2300,97 @@ impl Evaluator {
         Ok(out)
     }
 
+    /// `comp` as the pre-comp layer `layer` shows it: compiled again with the
+    /// layer's Essential Properties in place of the properties they publish,
+    /// or the shared compiled comp when the layer overrides nothing. Their
+    /// keys are in the layer's time, which is the pre-comp's time unless the
+    /// layer remaps time: then the values hold at `layer_time` (AE samples
+    /// them at the layer's time), compiled again when it changes.
+    fn instance(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        layer: &PrimPath,
+        layer_time: Time,
+    ) -> Result<Arc<CompiledComp>, EvalError> {
+        let key = (comp.clone(), layer.clone());
+        if let Some(i) = self.instances.get(&key)
+            && i.held.is_none_or(|t| t == layer_time)
+        {
+            return Ok(i.compiled.clone());
+        }
+        let view = stage.prim(layer);
+        let remapped = view
+            .as_ref()
+            .and_then(|v| v.value("time_remap_enabled"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let mut overrides: Vec<AttrOverride> = self.overrides.iter().cloned().collect();
+        let mut any = false;
+        let mut held = None;
+        for p in bae_model::essential::properties(stage, comp) {
+            let attr = p.override_attr();
+            // A value being dragged, else the layer's own.
+            let spec = self
+                .overrides
+                .iter()
+                .find(|o| o.prim == *layer && o.attr == attr)
+                .map(|o| o.spec.clone())
+                .or_else(|| view.as_ref().and_then(|v| v.attr(&attr)).cloned());
+            let Some(mut spec) = spec else {
+                continue;
+            };
+            if remapped && spec.is_animated() {
+                // The value at the layer's time, whatever pre-comp time shows.
+                let kind = crate::schema::curve_kind(&p.attr, &spec);
+                if let Some(curve) = Curve::new(&spec.keyframes, kind) {
+                    spec.value = Some(curve.sample(layer_time));
+                    spec.keyframes.clear();
+                    held = Some(layer_time);
+                }
+            }
+            overrides.retain(|o| !(o.prim == p.target && o.attr == p.attr));
+            overrides.push(AttrOverride {
+                prim: p.target,
+                attr: p.attr,
+                spec,
+            });
+            any = true;
+        }
+        if !any {
+            return self.compiled(stage, comp);
+        }
+        let overrides: Arc<[AttrOverride]> = overrides.into();
+        let c = Arc::new(with_overrides(&overrides, || compile_comp(stage, comp))?);
+        let mut deps = c.deps.clone();
+        deps.push(layer.clone());
+        if let Some(folder) = bae_model::essential::folder(comp) {
+            deps.push(folder);
+        }
+        self.instances.insert(
+            key,
+            Instance {
+                compiled: c.clone(),
+                deps,
+                held,
+            },
+        );
+        Ok(c)
+    }
+
     fn compiled(&mut self, stage: &Stage, comp: &PrimPath) -> Result<Arc<CompiledComp>, EvalError> {
         if let Some(c) = self.comps.get(comp) {
             return Ok(c.clone());
+        }
+        // Only some layers changed: compile those again, keep the others.
+        if let Some((old, dirty)) = self.stale.remove(comp)
+            && let Ok(old) = Arc::try_unwrap(old)
+            && let Some(c) =
+                with_overrides(&self.overrides, || recompile_layers(stage, old, &dirty))
+        {
+            let c = Arc::new(c);
+            self.comps.insert(comp.clone(), c.clone());
+            return Ok(c);
         }
         let c = Arc::new(with_overrides(&self.overrides, || {
             compile_comp(stage, comp)
@@ -2016,8 +2607,7 @@ impl Evaluator {
 
     /// Drop compiled comps that `event` may have changed.
     pub fn invalidate(&mut self, event: &StageEvent) {
-        self.comps
-            .retain(|_, c| !c.deps.iter().any(|d| event.touches(d)));
+        self.mark_stale(&event.changes);
         let structural = event.changes.iter().any(|c| match c {
             bae_model::Change::AttrChanged { attr, .. } => attr == l::NAME,
             _ => true,
@@ -2025,7 +2615,18 @@ impl Evaluator {
         if structural {
             self.comp_list = None;
         }
-        self.project = None;
+        // The project facts expressions read (settings, footage) change only
+        // with their own prims or the stage's structure. Rebuilding them walks
+        // every prim, which a layer edit (each nudge, each drag frame) need not.
+        let touches_project = |path: &PrimPath| {
+            self.project.as_ref().is_some_and(|p| {
+                p.path.as_ref().is_some_and(|pp| pp.is_prefix_of(path))
+                    || p.assets.iter().any(|(_, a, _)| a.is_prefix_of(path))
+            })
+        };
+        if structural || event.changes.iter().any(|c| touches_project(c.path())) {
+            self.project = None;
+        }
         if let Some(s) = &self.samples {
             s.clear();
         }
@@ -2034,6 +2635,8 @@ impl Evaluator {
     /// Drop every compiled comp.
     pub fn clear(&mut self) {
         self.comps.clear();
+        self.stale.clear();
+        self.instances.clear();
         self.comp_list = None;
         self.project = None;
         if let Some(s) = &self.samples {
@@ -2088,8 +2691,19 @@ impl CompiledPrim {
     }
 
     fn has_expressions(&self) -> bool {
-        self.attrs.iter().any(|(_, p)| p.has_expression())
+        self.selector_expr.is_some()
+            || self.attrs.iter().any(|(_, p)| p.has_expression())
             || self.children.iter().any(CompiledPrim::has_expressions)
+    }
+
+    /// An Expression Selector's Amount expression here or below (they always
+    /// run in JavaScript).
+    fn has_selector_expressions(&self) -> bool {
+        self.selector_expr.is_some()
+            || self
+                .children
+                .iter()
+                .any(CompiledPrim::has_selector_expressions)
     }
 
     /// What it evaluates to at any time, if nothing in it animates.
@@ -2166,6 +2780,8 @@ impl CompiledLayer {
                 li::FALLOFF_DISTANCE => self.light.as_ref().map(|c| &c.falloff_distance),
                 li::SHADOW_DARKNESS => self.light.as_ref().map(|c| &c.shadow_darkness),
                 li::SHADOW_DIFFUSION => self.light.as_ref().map(|c| &c.shadow_diffusion),
+                li::BACKGROUND_OPACITY => self.light.as_ref().map(|c| &c.background_opacity),
+                li::BACKGROUND_BLUR => self.light.as_ref().map(|c| &c.background_blur),
                 _ => self
                     .options
                     .iter()
@@ -2249,6 +2865,8 @@ impl CompiledLayer {
                 &l.falloff_distance,
                 &l.shadow_darkness,
                 &l.shadow_diffusion,
+                &l.background_opacity,
+                &l.background_blur,
             ]);
         }
         all.into_iter()
@@ -2309,6 +2927,8 @@ impl CompiledLayer {
                     &l.falloff_distance,
                     &l.shadow_darkness,
                     &l.shadow_diffusion,
+                    &l.background_opacity,
+                    &l.background_blur,
                 ]
                 .iter()
                 .any(|p| p.has_expression())

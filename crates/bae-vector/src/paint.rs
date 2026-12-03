@@ -5,6 +5,7 @@
 
 use std::hash::{Hash, Hasher};
 
+use bae_model::gradient::GradientColors;
 use kurbo::Point;
 
 /// Straight RGBA, each channel in `[0, 1]`.
@@ -200,77 +201,28 @@ impl Gradient {
     /// one ramp with a stop at every colour and opacity stop position. Without
     /// data the ramp is white → black.
     pub fn stops_from_ae(colors: &[f64], color_stops: usize) -> Vec<GradientStop> {
-        let n_color = color_stops.min(colors.len() / 4);
-        let color: Vec<(f64, [f64; 3])> = (0..n_color)
-            .map(|i| {
-                let c = &colors[i * 4..i * 4 + 4];
-                (c[0], [c[1], c[2], c[3]])
-            })
-            .collect();
-        let rest = &colors[n_color * 4..];
-        let alpha: Vec<(f64, f64)> = rest
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|c| (c[0], c[1]))
-            .collect();
-        if color.is_empty() {
-            return vec![
-                GradientStop {
-                    offset: 0.0,
-                    color: [1.0; 4],
-                },
-                GradientStop {
-                    offset: 1.0,
-                    color: [0.0, 0.0, 0.0, 1.0],
-                },
-            ];
-        }
-        let mut positions: Vec<f64> = color
-            .iter()
-            .map(|c| c.0)
-            .chain(alpha.iter().map(|a| a.0))
-            .map(|p| p.clamp(0.0, 1.0))
-            .collect();
-        positions.sort_by(f64::total_cmp);
-        positions.dedup();
-        positions
+        Self::stops_from_colors(&GradientColors::parse(colors, color_stops, 0))
+    }
+
+    /// The ramp of a gradient's colors: a stop at every colour and opacity
+    /// stop, and along the blend curve where a midpoint is not half way.
+    pub fn stops_from_colors(g: &GradientColors) -> Vec<GradientStop> {
+        g.ramp_positions(MIDPOINT_SAMPLES)
             .into_iter()
             .map(|t| {
-                let rgb = ramp(&color, t, |a, b, u| {
-                    [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * u)
-                });
-                let a = if alpha.is_empty() {
-                    1.0
-                } else {
-                    ramp(&alpha, t, |a, b, u| a + (b - a) * u)
-                };
+                let rgb = g.color_at(t);
                 GradientStop {
                     offset: t as f32,
-                    color: paint_color([rgb[0], rgb[1], rgb[2], a]),
+                    color: paint_color([rgb[0], rgb[1], rgb[2], g.alpha_at(t)]),
                 }
             })
             .collect()
     }
 }
 
-/// Piecewise-linear ramp lookup with flat ends (stops sorted by position).
-fn ramp<T: Copy>(stops: &[(f64, T)], t: f64, lerp: impl Fn(T, T, f64) -> T) -> T {
-    let mut sorted: Vec<(f64, T)> = stops.to_vec();
-    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
-    if t <= sorted[0].0 {
-        return sorted[0].1;
-    }
-    for w in sorted.windows(2) {
-        let (p0, v0) = w[0];
-        let (p1, v1) = w[1];
-        if t <= p1 {
-            let u = if p1 > p0 { (t - p0) / (p1 - p0) } else { 1.0 };
-            return lerp(v0, v1, u);
-        }
-    }
-    sorted[sorted.len() - 1].1
-}
+/// Stops on the blend curve in a gap whose midpoint is not half way (the
+/// ramp is straight between stops).
+const MIDPOINT_SAMPLES: usize = 15;
 
 /// What a paint draws with.
 #[derive(Clone, Debug, PartialEq)]

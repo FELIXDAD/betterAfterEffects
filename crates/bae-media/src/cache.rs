@@ -201,6 +201,12 @@ impl FrameCache {
         inner.bytes = 0;
     }
 
+    /// Evicts least recently used frames until at most `bytes` are held
+    /// (GPU memory is short); the budget stays.
+    pub fn trim_to(&self, bytes: u64) {
+        self.inner.lock().evict_to(bytes);
+    }
+
     /// Changes the budget, evicting as needed.
     pub fn set_budget(&self, budget_bytes: u64) {
         let mut inner = self.inner.lock();

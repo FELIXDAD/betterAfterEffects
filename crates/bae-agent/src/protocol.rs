@@ -111,7 +111,7 @@ impl BaeMcpServer {
                         "name": "bae",
                         "title": "BAE",
                         "version": env!("CARGO_PKG_VERSION"),
-                        "description": "BAE motion graphics: read, edit (as a proposal) and render projects",
+                        "description": "BAE motion graphics: read, edit and render projects",
                     },
                     "instructions": self.instructions(),
                 }))

@@ -89,6 +89,21 @@ fn eval(s: &Stage, t: f64) -> bae_anim::EvaluatedComp {
 }
 
 #[test]
+fn localized_pick_whip_lookups_read_the_same_property() {
+    let s = stage(|b| {
+        let target = b.layer(MAIN, "target", "null");
+        b.set(&target, "transform:rotation", 31.0);
+        let source = b.layer(MAIN, "source", "null");
+        b.expr(&source, "transform:rotation", 0.0,
+            r#"var peer = thisComp.layer("target");
+               peer("Transform")("Rotation") + peer("变换")("旋转") + (peer.name === "target" ? 1 : 0)"#);
+    });
+    let comp = eval(&s, 0.0);
+    assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+    assert!(comp.layers.iter().any(|l| l.transform.rotation.z == 63.0));
+}
+
+#[test]
 fn vector_and_interpolation_examples() {
     let samples = [
         ("add([4,5],[1,2,3])[2]", 3.0),
@@ -143,6 +158,26 @@ fn vector_arithmetic_on_2d_position() {
     // 2D layer: scale is [x, y] in expressions; z keeps its value.
     assert_eq!(t.scale.to_array(), [200.0, 200.0, 100.0]);
     assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+}
+
+/// AE's `hasParent ? parent.… : …` idiom works on a layer without a parent.
+#[test]
+fn parent_is_read_only_when_used() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "a", "null");
+        b.expr(
+            &l,
+            "transform:position",
+            [0.0, 0.0, 0.0],
+            "var p = [12, 34]; hasParent ? parent.fromWorld(p) : p",
+        );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(
+        ec.layers[0].transform.position.to_array(),
+        [12.0, 34.0, 0.0]
+    );
 }
 
 #[test]
@@ -230,8 +265,9 @@ fn runtime_error_reports_the_line() {
         b.expr(&l, "transform:rotation", 0.0, "var x = 1;\nx = y + 1;\nx");
     });
     let ec = eval(&s, 0.0);
+    assert_eq!(ec.errors[0].line, Some(2));
     assert!(
-        ec.errors[0].message.contains("line 2"),
+        ec.errors[0].message.starts_with("ReferenceError: "),
         "{}",
         ec.errors[0].message
     );
@@ -551,7 +587,9 @@ fn time_conversions_follow_the_display_settings_and_rounding_mode() {
     assert!(comp.errors.is_empty(), "{:?}", comp.errors);
     assert_eq!(
         comp.layers[0].text.as_ref().unwrap().text,
-        "0|48|0.25|1|-00:00:00:01|-0000+03|00;01;00;02|3|true"
+        // Feet + frames is C's "%04d+%02d" of a truncated division (AE 26: -1 s at
+        // 30 fps is "-001+-14", tests/expr_compat).
+        "0|48|0.25|1|-00:00:00:01|0000+-3|00;01;00;02|3|true"
     );
 }
 
@@ -565,7 +603,7 @@ fn project_timecode_and_signed_footage_display() {
     assert!(comp.errors.is_empty(), "{:?}", comp.errors);
     assert_eq!(
         comp.layers[0].text.as_ref().unwrap().text,
-        "0:01:00:00|00:01:00:00|-0001+14"
+        "0:01:00:00|00:01:00:00|-001+-14"
     );
 }
 
@@ -939,6 +977,69 @@ fn doc(text: &str) -> Value {
 /// `text.sourceText` reads as a string with the property's methods; `value` on
 /// Source Text is the text; the AE 17.0+ style API reads and sets the style.
 #[test]
+fn source_style_copies_formatting_and_sets_text_explicitly() {
+    let s = stage(|b| {
+        let source = b.layer(MAIN, "Master", "text");
+        let mut spec = AttrSpec::default();
+        for (t, size) in [(0.0, 20.0), (1.0, 64.0)] {
+            let mut d = TextDocument::new("other", "MasterFont", size);
+            d.style.fill_color = [0.1, 0.2, 0.3, 0.4];
+            spec.keyframes
+                .insert(secs(t), Keyframe::linear(Value::TextDocument(Box::new(d))));
+        }
+        b.spec(&source, "text:source", spec);
+        let l = b.layer(MAIN, "Copy", "text");
+        b.expr(
+            &l,
+            "text:source",
+            doc("target"),
+            r#"thisComp.layer("Master").text.sourceText.style.setJustification("alignCenter")"#,
+        );
+        let l = b.layer(MAIN, "Now", "text");
+        b.expr(
+            &l,
+            "text:source",
+            doc("target"),
+            r#"var s=thisComp.layer("Master").text.sourceText;
+            style.setFont("Current").setFontSize(s.getStyleAt(0,time).fontSize).setText(s)"#,
+        );
+    });
+    let comp = eval(&s, 1.0);
+    assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+    let copy = comp.layers[1].text.as_ref().unwrap();
+    assert_eq!(
+        (
+            &*copy.text,
+            &*copy.style.font,
+            copy.style.font_size,
+            &*copy.paragraph_at(0).justification
+        ),
+        ("target", "MasterFont", 20.0, "center")
+    );
+    assert_eq!(copy.style.fill_color, [0.1, 0.2, 0.3, 0.4]);
+    let now = comp.layers[2].text.as_ref().unwrap();
+    assert_eq!(
+        (&*now.text, &*now.style.font, now.style.font_size),
+        ("other", "Current", 64.0)
+    );
+}
+
+#[test]
+fn color_expression_conversions_preserve_alpha_and_parse_ae_hex() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "Color", "text");
+        b.expr(&l, "text:source", doc(""), r##"var c=hexToRgb("0xFF008080"),h=rgbToHsl(c),r=hslToRgb(h);
+            [c[0],Math.round(c[2]*255),Math.round(h[3]*255),length(r,c)<0.00001,hexToRgb("#00FF00")[1]].join("|")"##);
+    });
+    let comp = eval(&s, 0.0);
+    assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+    assert_eq!(
+        comp.layers[0].text.as_ref().unwrap().text,
+        "1|128|128|true|1"
+    );
+}
+
+#[test]
 fn source_text_strings_and_styles() {
     let s = stage(|b| {
         let a = b.layer(MAIN, "A", "text");
@@ -957,7 +1058,7 @@ fn source_text_strings_and_styles() {
             &st,
             "text:source",
             doc("Styled"),
-            "text.sourceText.style.setFontSize(80).setFillColor([1, 0, 0]).setText(\"New\").setFauxBold(true)",
+            "text.sourceText.style.setLineOrientation(\"vertical\").setFontSize(80).setFillColor([1, 0, 0]).setText(\"New\").setFauxBold(true)",
         );
         let n = b.layer(MAIN, "N", "null");
         b.expr(
@@ -974,11 +1075,49 @@ fn source_text_strings_and_styles() {
     assert_eq!(text(2).text, "Hi there");
     let styled = text(3);
     assert_eq!(styled.text, "New");
+    assert_eq!(
+        styled.line_orientation,
+        bae_model::LineOrientation::Vertical
+    );
     assert_eq!(styled.style.font_size, 80.0);
     assert_eq!(styled.style.fill_color[..3], [1.0, 0.0, 0.0]);
     assert!(styled.style.faux_bold);
     // 11 characters, 2 words, 50 pt.
     assert_eq!(ec.layers[4].transform.rotation.z, 1100.0 + 20.0 + 5.0);
+}
+
+#[test]
+fn vertical_styles_follow_the_utf16_selection() {
+    let s = stage(|b| {
+        let a = b.layer(MAIN, "A", "text");
+        let mut document = TextDocument::new("中🙂12A", "Arial", 36.);
+        document.line_orientation = bae_model::LineOrientation::Vertical;
+        document.edit_styles(2..4, |style| {
+            style.baseline_direction = bae_model::BaselineDirection::TateChuYoko
+        });
+        b.set(&a, "text:source", Value::TextDocument(Box::new(document)));
+        let r = b.layer(MAIN, "R", "text");
+        b.expr(&r,"text:source",doc("中🙂12A"),r#"
+            var s = thisComp.layer("A").text.sourceText;
+            // AE 26's styles have no lineOrientation to read, only to set.
+            if (s.style.lineOrientation !== undefined || s.getStyleAt(5).baselineDirection !== "default")
+                throw Error("wrong source style");
+            text.sourceText.style.setLineOrientation("vertical")
+                .setBaselineDirection(s.getStyleAt(3).baselineDirection,3,2)
+        "#);
+    });
+    let ec = eval(&s, 0.);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let d = ec.layers[1].text.as_ref().unwrap();
+    assert_eq!(d.line_orientation, bae_model::LineOrientation::Vertical);
+    assert_eq!(
+        d.style_at(2).baseline_direction,
+        bae_model::BaselineDirection::TateChuYoko
+    );
+    assert_eq!(
+        d.style_at(4).baseline_direction,
+        bae_model::BaselineDirection::Default
+    );
 }
 
 #[test]
@@ -1307,8 +1446,8 @@ fn audio_levels_and_has_audio() {
             "text:source",
             Value::TextDocument(Box::new(TextDocument::new("x", "ArialMT", 50.0))),
             r#"var m = thisComp.layer("Music"), c = thisComp.layer("Clip"), p = thisComp.layer("Pre");
-               var e = "";
-               try { c.audioLevels; } catch (err) { e = err.message.split(".")[0]; }
+               // Every layer has Audio Levels; without audio they read [0, 0] (AE 26).
+               var e = c.audioLevels.value.join(",");
                [m.audioLevels.value.join(","), m.hasAudio, m.hasVideo, m.audioActive, c.hasAudio,
                 c.hasVideo, p.hasAudio, p.audioLevels.value.join(","), e].join("|")"#,
         );
@@ -1317,8 +1456,7 @@ fn audio_levels_and_has_audio() {
     assert!(ec.errors.is_empty(), "{:?}", ec.errors);
     assert_eq!(
         ec.layers[3].text.as_ref().unwrap().text,
-        "-6,-3|true|false|true|false|true|true|0,0|\
-         property or method named 'audioLevels' in Class 'Layer' is missing or does not exist"
+        "-6,-3|true|false|true|false|true|true|0,0|0,0"
     );
 }
 
@@ -1493,4 +1631,119 @@ fn overrides_show_uncommitted_values_everywhere() {
     );
     ev.set_overrides(Vec::new());
     assert_eq!(world_x(&mut ev), (10.0, 0.0), "committed values again");
+}
+
+/// Expression Selector (AE-TXT-076): the Amount expression runs once per
+/// unit with `textIndex`, `textTotal` and `selectorValue` (the selectors above
+/// it, 0–100); a Wiggly Selector gets the time.
+#[test]
+fn expression_selectors_run_per_text_unit() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "t", "text");
+        b.set(
+            &l,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("abcd", "Arial", 40.0))),
+        );
+        let animators = format!("{l}/animators");
+        let a = format!("{animators}/a1");
+        b.prim(&animators, PrimType::FOLDER)
+            .prim(&a, PrimType::TEXT_ANIMATOR)
+            .set(&a, "animator:position", Value::Vec3([0.0, 10.0, 0.0]));
+        // Range over the first half (Add), then an expression reading it.
+        let range = format!("{a}/range_1");
+        b.prim(&range, PrimType::TEXT_SELECTOR)
+            .set(&range, "end", 50.0);
+        let ex = format!("{a}/expression_1");
+        b.prim(&ex, PrimType::TEXT_SELECTOR)
+            .set(&ex, "selector_type", Value::Enum("expression".into()))
+            .set(&ex, "mode", Value::Enum("intersect".into()))
+            .expr(
+                &ex,
+                "amount",
+                100.0,
+                "selectorValue[0] * textIndex / textTotal + (textTotal == 4 ? 0 : 1000)",
+            );
+        let wiggly = format!("{a}/wiggly_1");
+        b.prim(&wiggly, PrimType::TEXT_SELECTOR).set(
+            &wiggly,
+            "selector_type",
+            Value::Enum("wiggly".into()),
+        );
+    });
+    let ec = eval(&s, 1.5);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let selectors = &ec.layers[0].text_animators[0].children;
+    let Some(Value::FloatList(values)) = selectors[1].get("values") else {
+        panic!("{:?}", selectors[1]);
+    };
+    let first: Vec<f64> = values.chunks(3).map(|c| c[0]).collect();
+    assert_eq!(first, [0.25, 0.5, 0.0, 0.0]);
+    assert_eq!(selectors[2].f64("time"), Some(1.5));
+    // Outside Expression Selectors the names do not exist (AE).
+    let s2 = stage(|b| {
+        let l = b.layer(MAIN, "n", "null");
+        b.expr(&l, "transform:rotation", 0.0, "textIndex");
+    });
+    assert!(!eval(&s2, 0.0).errors.is_empty());
+}
+
+/// The project facts expressions read follow edits of the project and its
+/// footage after `invalidate`; a layer edit keeps them (they are not rebuilt
+/// for every nudge).
+#[test]
+fn project_facts_follow_their_own_edits() {
+    let mut s = stage(|b| {
+        b.prim("/project", PrimType::PROJECT)
+            .set("/project", "bit_depth", Value::Enum("8".into()))
+            .prim("/assets", PrimType::FOLDER)
+            .prim("/assets/clip", PrimType::ASSET)
+            .set("/assets/clip", "name", "Clip")
+            .set("/assets/clip", "width", 640.0);
+        let t = b.layer(MAIN, "Info", "text");
+        b.expr(
+            &t,
+            "text:source",
+            Value::TextDocument(Box::new(TextDocument::new("x", "ArialMT", 50.0))),
+            r#"[thisProject.bitsPerChannel, footage("Clip").width].join("|")"#,
+        );
+        b.layer(MAIN, "Other", "null");
+    });
+    let comp = p(MAIN);
+    let mut ev = bae_anim::Evaluator::new();
+    let text = |ev: &mut bae_anim::Evaluator, s: &Stage| {
+        ev.evaluate_comp(s, &comp, Time::ZERO).unwrap().layers[0]
+            .text
+            .as_ref()
+            .unwrap()
+            .text
+            .clone()
+    };
+    assert_eq!(text(&mut ev, &s), "8|640");
+    let author = AuthorId::new("user:test").unwrap();
+    let edit = |s: &mut Stage, path: &str, attr: &str, value: Value| {
+        s.transact(&author, "edit", |tx| {
+            tx.apply(bae_model::Op::SetValue {
+                path: p(path),
+                attr: attr.into(),
+                value: Some(value),
+            })
+        })
+        .unwrap()
+        .1
+    };
+    let e = edit(
+        &mut s,
+        "/comps/main/layers/Other",
+        "transform:rotation",
+        Value::Float(9.0),
+    );
+    ev.invalidate(&e);
+    assert_eq!(text(&mut ev, &s), "8|640");
+    let e = edit(&mut s, "/project", "bit_depth", Value::Enum("32".into()));
+    ev.invalidate(&e);
+    assert_eq!(text(&mut ev, &s), "32|640");
+    let e = edit(&mut s, "/assets/clip", "width", Value::Float(1280.0));
+    ev.invalidate(&e);
+    assert_eq!(text(&mut ev, &s), "32|1280");
 }

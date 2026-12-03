@@ -17,6 +17,7 @@ use egui::{Align2, Color32, Id, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value as Json, json};
 
 use crate::common;
+pub(crate) mod font_menu;
 
 /// The installed fonts, scanned once in the background ([`prewarm`]) so the
 /// panel never waits for the scan.
@@ -24,37 +25,74 @@ static FONTS: std::sync::OnceLock<std::sync::Mutex<bae_text::FontSystem>> =
     std::sync::OnceLock::new();
 
 /// Starts scanning the installed fonts on a background thread (at startup,
-/// before the Character panel first needs them).
+/// before the Character panel first needs them). The font menu then indexes
+/// the families on the same font system.
 pub(crate) fn prewarm() {
-    if FONTS.get().is_some() {
-        return;
-    }
-    let _ = std::thread::Builder::new()
-        .name("bae-font-scan".into())
-        .spawn(|| {
-            FONTS.get_or_init(|| std::sync::Mutex::new(bae_text::FontSystem::new()));
+    crate::render::vertical_text::start_worker(|| {
+        let fonts = FONTS.get_or_init(|| {
+            let mut fonts = bae_text::FontSystem::new();
+            bae_text::layout_text(&mut fonts, &bae_text::layout::vertical_warmup_document());
+            std::sync::Mutex::new(fonts)
         });
-}
-
-/// `f` on the installed fonts, or `None` while they are still being scanned.
-fn with_fonts<R>(f: impl FnOnce(&mut bae_text::FontSystem) -> R) -> Option<R> {
-    let fonts = FONTS.get()?;
-    let mut fonts = fonts.lock().unwrap_or_else(|e| e.into_inner());
-    Some(f(&mut fonts))
+        // Its own thread: it goes on drawing sample pages on request.
+        let spawned = std::thread::Builder::new()
+            .name("bae-font-menu".into())
+            .spawn(move || {
+                bae_gpu::warm_up::lower_priority();
+                font_menu::index(fonts);
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "could not start the font menu index");
+        }
+    });
 }
 
 /// Use the warmed font collection for a pointer hit without waiting for a font scan.
 pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
+    // The viewer asks every frame (bounds, hit tests, the vertical preview):
+    // the last few layouts are kept.
+    static RECENT: std::sync::Mutex<Vec<(TextDocument, bae_text::TextLayout)>> =
+        std::sync::Mutex::new(Vec::new());
+    let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(i) = recent.iter().position(|(d, _)| d == doc) {
+        let hit = recent.remove(i);
+        let layout = hit.1.clone();
+        recent.push(hit);
+        return Some(layout);
+    }
     let mut fonts = FONTS.get()?.try_lock().ok()?;
-    Some(bae_text::layout_text(&mut fonts, doc))
+    let layout = bae_text::layout_text(&mut fonts, doc);
+    if recent.len() >= 16 {
+        recent.remove(0);
+    }
+    recent.push((doc.clone(), layout.clone()));
+    Some(layout)
+}
+
+/// The variation axes of font `name` (Animate Text > Variable Font Axes),
+/// remembered per font; empty for a static font or while the fonts are
+/// still being scanned.
+pub(crate) fn font_axes(name: &str) -> Vec<bae_text::FontAxis> {
+    static KNOWN: std::sync::Mutex<Vec<(String, Vec<bae_text::FontAxis>)>> =
+        std::sync::Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, axes)) = known.iter().find(|(n, _)| n == name) {
+        return axes.clone();
+    }
+    let Some(Ok(mut fonts)) = FONTS.get().map(|f| f.try_lock()) else {
+        return Vec::new();
+    };
+    let axes = fonts.axes(name);
+    known.push((name.to_owned(), axes.clone()));
+    axes
 }
 
 /// AE's size and leading presets (px).
-const SIZES: [f64; 14] = [
+pub(crate) const SIZES: [f64; 14] = [
     6.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 18.0, 24.0, 30.0, 36.0, 48.0, 60.0, 72.0,
 ];
 /// AE's tracking presets (1/1000 em).
-const TRACKING: [f64; 14] = [
+pub(crate) const TRACKING: [f64; 14] = [
     -100.0, -75.0, -50.0, -25.0, -10.0, -5.0, 0.0, 5.0, 10.0, 25.0, 50.0, 75.0, 100.0, 200.0,
 ];
 
@@ -68,7 +106,6 @@ enum Swatch {
 /// The Character panel.
 #[derive(Default)]
 pub struct CharacterPanel {
-    families: Option<Vec<String>>,
     picking: Option<Swatch>,
 }
 
@@ -88,7 +125,7 @@ fn current_doc(
 }
 
 /// The style name of a face for the style menu (`Helvetica-BoldOblique` → "Bold Oblique").
-fn style_name(face: &bae_text::FontFace) -> String {
+pub(crate) fn style_name(face: &bae_text::FontFace) -> String {
     let suffix = face
         .postscript_name
         .split_once('-')
@@ -138,12 +175,18 @@ impl Panel for CharacterPanel {
         };
         let font = selected.character(|s| s.font.clone()).unwrap_or_default();
         let mut change = json!({});
+        let mut gesture = Gesture::None;
         let id = ui.id().with("character");
-        let (family, face_style) = with_fonts(|f| match f.resolve(&font) {
-            bae_text::FontMatch::Found(face) => (face.family.clone(), style_name(&face)),
-            bae_text::FontMatch::Missing => (font.clone(), String::new()),
-        })
-        .unwrap_or_else(|| (font.clone(), String::new()));
+        let catalog = font_menu::CATALOG.get();
+        let active = catalog.and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
+        let family = active.map_or(font.as_str(), |(f, _)| f.name.as_str());
+        let english =
+            crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);
+        let family_shown = active.map_or(font.as_str(), |(f, _)| f.shown(english));
+        let face_style = active
+            .and_then(|(_, face)| face)
+            .map(style_name)
+            .unwrap_or_default();
         ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
         ui.add_space(4.0);
 
@@ -151,33 +194,9 @@ impl Panel for CharacterPanel {
         let top = ui.cursor().min;
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            let resp = combo(ui, &family, 122.0, tr("Set the font family"));
+            let resp = combo(ui, family_shown, 122.0, tr("Set the font family"));
             bae_ui::a11y::value_source(&resp, bae_ui::a11y::VERBATIM_VALUE);
-            if self.families.is_none() {
-                self.families = with_fonts(|f| f.families());
-            }
-            let families = self.families.clone().unwrap_or_default();
-            egui::Popup::menu(&resp).id(id.with("family")).show(|ui| {
-                egui::ScrollArea::vertical().max_height(320.0).show_rows(
-                    ui,
-                    20.0,
-                    families.len(),
-                    |ui, range| {
-                        for name in &families[range] {
-                            let response = ui.selectable_label(*name == family, name);
-                            bae_ui::a11y::value_source(&response, bae_ui::a11y::VERBATIM_VALUE);
-                            if response.clicked() {
-                                let ps = with_fonts(|f| match f.resolve(name) {
-                                    bae_text::FontMatch::Found(face) => face.postscript_name,
-                                    bae_text::FontMatch::Missing => name.clone(),
-                                })
-                                .unwrap_or_else(|| name.clone());
-                                change["font"] = json!(ps);
-                            }
-                        }
-                    },
-                );
-            });
+            family_menu(&resp, id.with("family"), cx, family, english, &mut change);
             if let Some(rgb) = color_picker::eyedropper_button(ui, id.with("eyedropper")) {
                 change["fill_color"] = json!([rgb[0], rgb[1], rgb[2], 1.0]);
             }
@@ -186,17 +205,16 @@ impl Panel for CharacterPanel {
             ui.add_space(4.0);
             let resp = combo(ui, &face_style, 122.0, tr("Set the font style"));
             bae_ui::a11y::value_source(&resp, bae_ui::a11y::VERBATIM_VALUE);
-            let faces = with_fonts(|f| f.faces(&family)).unwrap_or_default();
-            egui::Popup::menu(&resp).id(id.with("style")).show(|ui| {
-                for face in &faces {
-                    let name = style_name(face);
-                    let response = ui.selectable_label(name == face_style, &name);
-                    bae_ui::a11y::value_source(&response, bae_ui::a11y::VERBATIM_VALUE);
-                    if response.clicked() {
-                        change["font"] = json!(face.postscript_name);
-                    }
-                }
-            });
+            let faces = active.map_or(&[][..], |(f, _)| f.faces());
+            style_menu(
+                &resp,
+                id.with("style"),
+                cx,
+                faces,
+                &face_style,
+                family,
+                &mut change,
+            );
             // Set to black / white (AE's two small swatches under the eyedropper).
             let (r, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
             let black = Rect::from_min_size(r.min, vec2(18.0, 8.0));
@@ -244,6 +262,7 @@ impl Panel for CharacterPanel {
             field_icon(ui, Icon::TextSize, tr("Set the font size"));
             if let Some(v) = number(
                 ui,
+                &mut gesture,
                 id.with("size"),
                 selected.character(|s| s.font_size),
                 tr("px"),
@@ -262,6 +281,7 @@ impl Panel for CharacterPanel {
                 Some(Some(l)) => {
                     if let Some(v) = number(
                         ui,
+                        &mut gesture,
                         id.with("leading"),
                         Some(l),
                         tr("px"),
@@ -275,6 +295,7 @@ impl Panel for CharacterPanel {
                 None => {
                     if let Some(v) = number(
                         ui,
+                        &mut gesture,
                         id.with("leading"),
                         None,
                         tr("px"),
@@ -323,6 +344,7 @@ impl Panel for CharacterPanel {
             );
             if let Some(v) = number(
                 ui,
+                &mut gesture,
                 id.with("tracking"),
                 selected.character(|s| s.tracking),
                 "",
@@ -342,6 +364,7 @@ impl Panel for CharacterPanel {
             field_icon(ui, Icon::TextStroke, tr("Set the stroke width"));
             if let Some(v) = number(
                 ui,
+                &mut gesture,
                 id.with("stroke_width"),
                 selected.character(|s| s.stroke_width),
                 tr("px"),
@@ -389,21 +412,48 @@ impl Panel for CharacterPanel {
         });
         ui.add_space(4.0);
         divider(ui);
-        // Scales, baseline shift, tsume (scales and tsume: not drawn by the text
-        // engine yet, shown like AE greyed).
+        // Scales, baseline shift, tsume (tsume: not drawn by the text engine
+        // yet, greyed).
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            glyph_icon(ui, "\u{2195}T", tr("Vertical Scale"));
-            disabled_value(ui, "100 %");
-            ui.add_space(30.0);
-            glyph_icon(ui, "\u{2194}T", tr("Horizontal Scale"));
-            disabled_value(ui, "100 %");
+            for (key, glyph, label, value) in [
+                (
+                    "vertical_scale",
+                    "\u{2195}T",
+                    tr("Vertical Scale"),
+                    selected.character(|s| s.vertical_scale),
+                ),
+                (
+                    "horizontal_scale",
+                    "\u{2194}T",
+                    tr("Horizontal Scale"),
+                    selected.character(|s| s.horizontal_scale),
+                ),
+            ] {
+                glyph_icon(ui, glyph, label);
+                if let Some(v) = number(
+                    ui,
+                    &mut gesture,
+                    id.with(key),
+                    value,
+                    "%",
+                    1.0..=10000.0,
+                    0,
+                    label,
+                ) {
+                    change[key] = json!(v);
+                }
+                if key == "vertical_scale" {
+                    ui.add_space(30.0);
+                }
+            }
         });
         ui.horizontal(|ui| {
             ui.add_space(4.0);
             field_icon(ui, Icon::TextBaselineShift, tr("Set the baseline shift"));
             if let Some(v) = number(
                 ui,
+                &mut gesture,
                 id.with("baseline"),
                 selected.character(|s| s.baseline_shift),
                 tr("px"),
@@ -496,55 +546,28 @@ impl Panel for CharacterPanel {
         ui.add_space(2.0);
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            ui.add_enabled_ui(false, |ui| {
-                let mut off = false;
-                bae_ui::widgets::checkbox(ui, &mut off, tr("Ligatures"));
-                ui.add_space(24.0);
-                bae_ui::widgets::checkbox(ui, &mut off, tr("Hindi Digits"));
-            });
+            let mut ligatures = selected.character(|s| s.ligatures).unwrap_or(false);
+            if bae_ui::widgets::checkbox(ui, &mut ligatures, tr("Ligatures")).changed() {
+                change["ligatures"] = json!(ligatures);
+            }
+            ui.add_space(24.0);
+            let mut hindi = selected.character(|s| s.hindi_digits).unwrap_or(false);
+            if bae_ui::widgets::checkbox(ui, &mut hindi, tr("Hindi Digits")).changed() {
+                change["hindi_digits"] = json!(hindi);
+            }
         });
 
-        if change.as_object().is_some_and(|o| !o.is_empty()) {
-            if layers.is_empty() {
-                // No text selected: the settings for new text (AE).
-                let mut d = doc.clone();
-                if let Ok(c) = serde_json::from_value::<bae_motion::TextStyleChange>(change.clone())
-                {
-                    c.apply(&mut d, 0..usize::MAX);
-                }
-                session.lock().text_defaults = Some(d);
-            } else {
-                cx.invoke_with(
-                    "text.set_style",
-                    json!({ "layers": layers, "time": time, "style": change, "range":range }),
-                );
-            }
+        super::text_menu::Selection {
+            layers,
+            time,
+            range,
+            doc,
         }
+        .send(cx, change, gesture);
     }
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
-        let _ = cx;
-        // AE's panel menu items; the ones the text engine does not do yet are greyed.
-        ui.add_enabled_ui(false, |ui| {
-            for item in [
-                "Faux Bold",
-                "Faux Italic",
-                "Standard Vertical Roman Alignment",
-                "Tate-Chuu-Yoko",
-                "All Caps",
-                "Small Caps",
-                "Superscript",
-                "Subscript",
-                "Ligatures",
-                "Hindi Digits",
-                "Use Smart Quotes",
-                "Show Font Names in English",
-                "No Break",
-                "Reset Character",
-            ] {
-                let _ = ui.button(tr(item));
-            }
-        });
+        super::text_menu::show(ui, cx, true);
     }
 }
 
@@ -665,9 +688,113 @@ impl CharacterPanel {
     }
 }
 
-/// A hot number whose dragged value commits on release; a typed one at once.
+/// How a panel number was edited this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Gesture {
+    #[default]
+    None,
+    /// Being dragged: previewed on the layers, no command yet.
+    Live,
+    /// A drag ended (with or without a change).
+    Ended,
+}
+
+/// The font family menu of `resp` (AE: Recent Fonts first): the picked
+/// family's default face goes to `change["font"]`.
+pub(crate) fn family_menu(
+    resp: &egui::Response,
+    id: Id,
+    cx: &PanelContext<'_>,
+    family: &str,
+    english: bool,
+    change: &mut Json,
+) {
+    let catalog = font_menu::CATALOG.get();
+    egui::Popup::menu(resp).id(id).show(|ui| {
+        let Some(catalog) = catalog else {
+            ui.spinner();
+            return;
+        };
+        let prefs = crate::prefs::current(cx.resources);
+        let height = match prefs.str("type.font_preview_size") {
+            "medium" => 26.0,
+            "large" => 34.0,
+            "extra_large" => 42.0,
+            _ => 20.0,
+        };
+        let count = prefs.str("type.recent_fonts_count").parse().unwrap_or(0);
+        let recent: Vec<_> = crate::dialogs::project_fonts::recent(cx.resources, count)
+            .iter()
+            .filter_map(|name| catalog.lookup(name).map(|(i, _)| i))
+            .collect();
+        let first = if recent.is_empty() {
+            0
+        } else {
+            recent.len() + 2
+        };
+        egui::ScrollArea::vertical().max_height(320.0).show_rows(
+            ui,
+            height,
+            first + catalog.families.len(),
+            |ui, rows| {
+                for row in rows {
+                    if first > 0 && row == 0 {
+                        ui.add_sized([250.0, height], egui::Label::new(tr("Recent Fonts")));
+                        continue;
+                    }
+                    if first > 0 && row == first - 1 {
+                        ui.add_sized([250.0, height], egui::Separator::default().horizontal());
+                        continue;
+                    }
+                    let i = if row < first {
+                        recent[row - 1]
+                    } else {
+                        row - first
+                    };
+                    let f = &catalog.families[i];
+                    let row = font_menu::row(ui, f.shown(english), f.name == family, i, height);
+                    bae_ui::a11y::value_source(&row, bae_ui::a11y::VERBATIM_VALUE);
+                    if row.clicked() {
+                        change["font"] = json!(f.default_face());
+                        crate::dialogs::project_fonts::selected(cx.resources, &f.name);
+                        ui.close();
+                    }
+                }
+            },
+        );
+    });
+}
+
+/// The font style menu of `resp`: the faces of the current family.
+pub(crate) fn style_menu(
+    resp: &egui::Response,
+    id: Id,
+    cx: &PanelContext<'_>,
+    faces: &[bae_text::FontFace],
+    current: &str,
+    family: &str,
+    change: &mut Json,
+) {
+    egui::Popup::menu(resp).id(id).show(|ui| {
+        for face in faces {
+            let name = style_name(face);
+            let response = ui.selectable_label(name == current, &name);
+            bae_ui::a11y::value_source(&response, bae_ui::a11y::VERBATIM_VALUE);
+            if response.clicked() {
+                change["font"] = json!(face.postscript_name);
+                crate::dialogs::project_fonts::selected(cx.resources, family);
+            }
+        }
+    });
+}
+
+/// A hot number: while dragged its value is previewed (`Gesture::Live`), it
+/// commits on release only when it changed (no empty undo step); a typed one
+/// commits at once.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn number(
     ui: &mut Ui,
+    gesture: &mut Gesture,
     id: Id,
     model: Option<f64>,
     suffix: &str,
@@ -702,10 +829,15 @@ pub(crate) fn number(
         .inner;
     if resp.drag_stopped() {
         ui.data_mut(|d| d.remove::<f64>(key));
+        *gesture = Gesture::Ended;
         return (Some(v) != model).then_some(v);
     }
     if resp.dragged() {
         ui.data_mut(|d| d.insert_temp(key, v));
+        if pending != Some(v) {
+            *gesture = Gesture::Live;
+            return Some(v);
+        }
         return None;
     }
     (resp.changed() && Some(v) != model).then_some(v)
@@ -722,7 +854,13 @@ pub(crate) fn trimmed(v: f64, decimals: usize) -> String {
 }
 
 /// The ▾ after a value with AE's presets; `auto` adds "Auto" first (NaN).
-fn presets(ui: &mut Ui, id: Id, values: &[f64], suffix: &str, auto: Option<&str>) -> Option<f64> {
+pub(crate) fn presets(
+    ui: &mut Ui,
+    id: Id,
+    values: &[f64],
+    suffix: &str,
+    auto: Option<&str>,
+) -> Option<f64> {
     let (r, resp) = ui.allocate_exact_size(vec2(12.0, 16.0), Sense::click());
     icons::paint(
         ui.painter(),
@@ -752,14 +890,14 @@ fn presets(ui: &mut Ui, id: Id, values: &[f64], suffix: &str, auto: Option<&str>
 }
 
 /// A Spectrum icon before a field, with the field's AE tooltip.
-fn field_icon(ui: &mut Ui, icon: Icon, tip: &str) {
+pub(crate) fn field_icon(ui: &mut Ui, icon: Icon, tip: &str) {
     let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
     icons::paint(ui.painter(), r, icon, bae_ui::theme::color::ICON);
     resp.on_hover_text(tip);
 }
 
 /// A field marker AE draws as letters (leading, scales, tsume).
-fn glyph_icon(ui: &mut Ui, text: &str, tip: &str) {
+pub(crate) fn glyph_icon(ui: &mut Ui, text: &str, tip: &str) {
     let (r, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
     ui.painter().text(
         r.center(),
@@ -771,7 +909,7 @@ fn glyph_icon(ui: &mut Ui, text: &str, tip: &str) {
     resp.on_hover_text(tip);
 }
 
-fn disabled_value(ui: &mut Ui, text: &str) {
+pub(crate) fn disabled_value(ui: &mut Ui, text: &str) {
     ui.label(egui::RichText::new(text).color(bae_ui::theme::color::TEXT_DISABLED));
 }
 
@@ -786,7 +924,7 @@ fn divider(ui: &mut Ui) {
 }
 
 /// One of the six style buttons (on: highlighted).
-fn style_button(
+pub(crate) fn style_button(
     ui: &mut Ui,
     on: bool,
     icon: Option<Icon>,
@@ -838,32 +976,27 @@ fn style_button(
 }
 
 /// A dark dropdown field.
-fn combo(ui: &mut Ui, current: &str, width: f32, label: &str) -> egui::Response {
+pub(crate) fn combo(ui: &mut Ui, current: &str, width: f32, label: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
     use bae_ui::a11y::Accessible as _;
     let resp = resp
         .labeled_value(egui::WidgetType::ComboBox, label, current)
         .on_hover_text(label);
     let p = ui.painter();
-    let bg = if resp.hovered() {
-        bae_ui::theme::color::FIELD_HOVER
-    } else {
-        bae_ui::theme::color::DROPDOWN
-    };
-    p.rect_filled(rect, 3.0, bg);
+    let ink = bae_ui::widgets::field_frame(p, rect, resp.hovered(), ui.is_enabled());
     bae_ui::widgets::clipped_text(
         p,
         pos2(rect.left() + 7.0, rect.center().y),
         current,
         bae_ui::theme::body(),
-        bae_ui::theme::color::TEXT_STRONG,
+        ink,
         width - 28.0,
     );
     icons::paint(
         p,
         Rect::from_center_size(pos2(rect.right() - 11.0, rect.center().y), vec2(14.0, 14.0)),
         Icon::ChevronDown,
-        bae_ui::theme::color::TEXT_STRONG,
+        ink,
     );
     resp
 }

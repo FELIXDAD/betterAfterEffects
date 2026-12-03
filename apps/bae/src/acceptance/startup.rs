@@ -1,6 +1,6 @@
-//! Startup: the first-launch welcome dialog closes with its close button, Esc
-//! and a click outside, and the app works afterwards; choosing a role switches
-//! the workspace.
+//! Startup: AE's Home screen (no role chooser) shows the welcome, New
+//! project / Open project and New file; Esc and New file close it, it keeps
+//! shortcuts away from the project behind it, and the app works afterwards.
 
 use egui::{Key, Modifiers, pos2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
@@ -11,14 +11,10 @@ const WELCOME: &str = "Welcome to BAE";
 
 fn first_launch() -> Ui {
     let mut g = Gui::new();
-    g.workspace.show_role_picker();
+    g.workspace.start_without_project();
     let mut h = gui_with(g);
     settle(&mut h);
-    assert!(
-        welcome_open(&h),
-        "welcome dialog not shown: {:?}",
-        painted_texts(&h)
-    );
+    assert!(welcome_open(&h), "Home not shown: {:?}", painted_texts(&h));
     h
 }
 
@@ -26,97 +22,78 @@ fn welcome_open(h: &Ui) -> bool {
     find_text(h, WELCOME).is_some()
 }
 
-/// The dialog still works as an app afterwards: Cmd+N makes a comp.
+/// The app works after Home: Cmd+N makes a comp.
 fn app_works(h: &mut Ui) {
     new_comp(h);
     assert!(
         h.state().active_comp().is_some(),
-        "Cmd+N after closing the welcome dialog"
+        "Cmd+N after closing Home"
     );
 }
 
 #[test]
-fn welcome_dialog_close_button() {
-    let mut h = first_launch();
-    let title = find_text(&h, WELCOME).unwrap();
-    // The close icon: the small widget on the title's row, at the dialog's right.
-    let close = h
-        .root()
-        .children_recursive()
-        .filter_map(|n| {
-            let b = n.accesskit_node().bounding_box()?;
-            Some(Rect::from_min_max(
-                pos2(b.x0 as f32, b.y0 as f32),
-                pos2(b.x1 as f32, b.y1 as f32),
-            ))
-        })
-        .filter(|r| {
-            (r.center().y - title.center().y).abs() < 6.0
-                && r.left() > title.right() + 100.0
-                && r.width() <= 24.0
-                && r.height() <= 24.0
-        })
-        .max_by(|a, b| a.left().total_cmp(&b.left()))
-        .expect("no close button next to the title");
-    click_at(&mut h, close.center());
-    assert!(!welcome_open(&h), "close button did not close the dialog");
+fn home_has_ae_layout_and_no_role_chooser() {
+    let h = first_launch();
+    for text in [
+        "New project",
+        "Open project",
+        "New file",
+        "Animate your compositions",
+    ] {
+        assert!(
+            find_text(&h, text).is_some(),
+            "{text}: {:?}",
+            painted_texts(&h)
+        );
+    }
+    // AE's Home, not BAE's old role chooser (its role descriptions).
+    assert!(
+        find_texts(&h, |t| t.contains("Play back, annotate")).is_empty(),
+        "{:?}",
+        painted_texts(&h)
+    );
+    // New project is above Open project in the left column, the card's New
+    // file to their right.
+    let new = find_text(&h, "New project").unwrap();
+    let open = find_text(&h, "Open project").unwrap();
+    let file = find_text(&h, "New file").unwrap();
+    assert!(new.bottom() < open.top() && (new.left() - open.left()).abs() < 20.0);
+    assert!(file.left() > new.right() + 100.0);
     assert_eq!(h.state().workspace.active_workspace(), "motion");
-    app_works(&mut h);
 }
 
 #[test]
-fn welcome_dialog_escape() {
+fn home_escape() {
     let mut h = first_launch();
     key(&mut h, Modifiers::NONE, Key::Escape);
-    assert!(!welcome_open(&h), "Esc did not close the dialog");
-    assert_eq!(h.state().workspace.active_workspace(), "motion");
+    assert!(!welcome_open(&h), "Esc did not close Home");
     app_works(&mut h);
 }
 
 #[test]
-fn welcome_dialog_click_outside() {
+fn home_new_file_starts_a_project() {
     let mut h = first_launch();
-    let title = find_text(&h, WELCOME).unwrap();
-    // Far left of the window, well outside the centred dialog.
-    click_at(&mut h, pos2(20.0, title.center().y + 200.0));
-    assert!(!welcome_open(&h), "click outside did not close the dialog");
+    let file = find_text(&h, "New file").unwrap();
+    click_at(&mut h, file.center());
+    assert!(!welcome_open(&h), "New file did not close Home");
     app_works(&mut h);
 }
 
 #[test]
-fn welcome_dialog_role_choice_switches_workspace() {
+fn home_takes_clicks_and_shortcuts() {
+    // Home covers the panels: a click on it reaches nothing behind, and
+    // AE-style shortcuts do not change the project.
     let mut h = first_launch();
-    let review = h
-        .root()
-        .query_all_by_role(egui::accesskit::Role::Button)
-        .find(|n| {
-            n.accesskit_node()
-                .label()
-                .is_some_and(|l| l.starts_with("Review"))
-        })
-        .map(|n| n.rect());
-    let Some(review) = review else {
-        panic!("no Review role button: {:?}", painted_texts(&h));
-    };
-    click_at(&mut h, review.center());
-    assert!(!welcome_open(&h));
-    assert_eq!(h.state().workspace.active_workspace(), "review");
-}
-
-#[test]
-fn shortcuts_behind_the_welcome_dialog() {
-    // The dialog is modal: AE-style shortcuts should not change the project
-    // behind it while it is open.
-    let mut h = first_launch();
+    click_at(&mut h, pos2(600.0, 650.0));
+    assert!(welcome_open(&h));
     key(&mut h, Modifiers::COMMAND, Key::N);
     assert!(
         !dialog_open(&h),
-        "Cmd+N behind the welcome dialog opened Composition Settings"
+        "Cmd+N behind Home opened Composition Settings"
     );
-    let leaked = h.state().active_comp().is_some();
     assert!(
-        !leaked,
-        "Cmd+N behind the open welcome dialog created a comp"
+        h.state().active_comp().is_none(),
+        "Cmd+N behind Home created a comp"
     );
 }
 
@@ -693,11 +670,9 @@ fn inputs_are_named_apart_from_their_values() {
     assert!(unnamed.is_empty(), "inputs without a name: {unnamed:#?}");
     let all = labels(&h);
     for name in [
-        "Render Item 1 “Comp 1” · Format",
+        "Render Item 1 “Comp 1” · Log",
         "Render Item 1 “Comp 1” · Output To",
-        "Render Item 1 “Comp 1” · Frames · Start",
-        "Render Item 1 “Comp 1” · Frames · End",
-        "Source Text",
+        "Set the font size",
     ] {
         assert!(
             all.iter().any(|l| l == name),
@@ -718,9 +693,9 @@ fn render_queue_items_are_told_apart() {
     let all = labels(&h);
     for n in [1, 2] {
         for what in [
-            "Remove",
+            "Render Settings",
+            "Output Module",
             "Output To",
-            "Format",
             "Log",
             "File Name and Location Templates",
         ] {
@@ -887,17 +862,201 @@ fn render_queue_items_of_one_comp_stay_distinct_after_removing_one() {
     assert!(duplicate_names(&h).is_empty(), "{:#?}", duplicate_names(&h));
     for n in 1..=3 {
         assert!(
-            queue_control(&h, n, "Remove").is_some(),
-            "no Render Item {n} · Remove"
+            queue_control(&h, n, "Log").is_some(),
+            "no Render Item {n} · Log"
         );
     }
-    queue_control(&h, 1, "Remove").unwrap().click();
-    settle(&mut h);
-    assert_eq!(h.state().render_queue().lock().items().len(), 2);
-    assert!(queue_control(&h, 1, "Remove").is_some() && queue_control(&h, 2, "Remove").is_some());
+    // AE: a queued item's menu has no Remove (only rendered ones do); it is
+    // selected with a click and removed with Delete (Edit ▸ Clear).
     assert!(
-        queue_control(&h, 3, "Remove").is_none(),
+        !queue_menu(&mut h, 1, "Remove"),
+        "Remove in a queued item's menu"
+    );
+    {
+        use egui_kittest::kittest::Queryable as _;
+        h.query_by(|n| {
+            n.label().is_some_and(|l| {
+                l.starts_with("Render Item 1 “") && l.ends_with('”') && !l.contains(" · ")
+            })
+        })
+        .expect("Render Item 1 row")
+        .click();
+    }
+    settle(&mut h);
+    key(&mut h, Modifiers::NONE, Key::Backspace);
+    assert_eq!(h.state().render_queue().lock().items().len(), 2);
+    assert!(queue_control(&h, 1, "Log").is_some() && queue_control(&h, 2, "Log").is_some());
+    assert!(
+        queue_control(&h, 3, "Log").is_none(),
         "numbers not renumbered after removing item 1"
     );
     assert!(duplicate_names(&h).is_empty(), "{:#?}", duplicate_names(&h));
+}
+
+/// A dropped app lets go of its session, and with it the audio output and its
+/// threads: an acceptance run builds hundreds of apps, and macOS allows 4096
+/// threads per process (the `script.run` view held the session in a cycle).
+#[test]
+fn a_dropped_app_releases_its_session() {
+    let weak = {
+        let h = gui();
+        h.state().session().downgrade()
+    };
+    // Background workers hold it weakly (the audio device worker can wait
+    // long in CoreAudio while other tests open theirs), so it goes at once;
+    // the bound only reports a leak.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while weak.upgrade().is_some() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the session outlived its app"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// The launch after a crash: Crash Repair Options, drawn by BAE on every
+/// platform.
+fn after_crash(copy: Option<&str>) -> Ui {
+    let mut g = Gui::new();
+    g.workspace
+        .offer_crash_repair(copy.map(std::path::PathBuf::from));
+    let mut h = gui_with(g);
+    settle(&mut h);
+    assert!(
+        crash_repair_open(&h),
+        "Crash Repair Options not shown: {:?}",
+        painted_texts(&h)
+    );
+    h
+}
+
+fn crash_repair_open(h: &Ui) -> bool {
+    find_text(h, crate::i18n::tr("Crash Repair Options")).is_some()
+}
+
+fn button(h: &Ui, label: &str) -> Option<Rect> {
+    h.root()
+        .query_all_by_role(egui::accesskit::Role::Button)
+        .find(|n| n.accesskit_node().label().is_some_and(|l| l == label))
+        .map(|n| n.rect())
+}
+
+#[test]
+fn crash_repair_options_open_the_recovery_copy() {
+    let copy = "/tmp/Shots crash recovery.bae";
+    let mut h = after_crash(Some(copy));
+    assert!(
+        find_texts(&h, |t| t
+            .contains("We detected a crash in your last session."))
+        .len()
+            == 1,
+        "{:?}",
+        painted_texts(&h)
+    );
+    assert!(find_texts(&h, |t| t.contains(copy)).len() == 1);
+    // AE's order, the default (Continue) at the right.
+    let [safe, open, cont] = ["Start in Safe Mode", "Open Project", "Continue"]
+        .map(|l| button(&h, l).unwrap_or_else(|| panic!("no {l} button")));
+    assert!(safe.center().x < open.center().x && open.center().x < cont.center().x);
+    // The dialog is modal: Cmd+N behind it does nothing.
+    key(&mut h, Modifiers::COMMAND, Key::N);
+    assert!(h.state().active_comp().is_none() && crash_repair_open(&h));
+    click_at(&mut h, open.center());
+    assert!(!crash_repair_open(&h));
+    let opened = h
+        .state()
+        .dispatched
+        .iter()
+        .find(|inv| inv.id == bae_ui::action::ids::OPEN_PROJECT)
+        .map(|inv| inv.params["path"].clone());
+    assert_eq!(opened, Some(serde_json::json!(copy)));
+}
+
+#[test]
+fn crash_repair_options_start_in_safe_mode() {
+    let mut h = after_crash(None);
+    assert!(
+        button(&h, "Open Project").is_none(),
+        "no copy, no Open Project"
+    );
+    let safe = button(&h, "Start in Safe Mode").expect("Start in Safe Mode");
+    click_at(&mut h, safe.center());
+    assert!(!crash_repair_open(&h));
+    assert_eq!(
+        h.state_mut().workspace.take_settings_requests(),
+        [crate::ui::crash_repair::START_IN_SAFE_MODE]
+    );
+}
+
+#[test]
+fn crash_repair_options_continue_with_enter_or_escape() {
+    for k in [Key::Enter, Key::Escape] {
+        let mut h = after_crash(None);
+        key(&mut h, Modifiers::NONE, k);
+        assert!(!crash_repair_open(&h), "{k:?} did not continue");
+        assert!(h.state_mut().workspace.take_settings_requests().is_empty());
+        app_works(&mut h);
+    }
+}
+
+#[test]
+fn crash_repair_options_in_chinese() {
+    if !in_child(
+        "acceptance::startup::crash_repair_options_in_chinese",
+        &[("BAE_LANG", "zh")],
+    ) {
+        return;
+    }
+    crate::i18n::init_from_env();
+    let h = after_crash(Some("/tmp/a.bae"));
+    for text in ["崩溃修复选项", "以安全模式启动", "打开项目", "继续"] {
+        assert!(
+            find_texts(&h, |t| t.contains(text)).len() == 1,
+            "{text}: {:?}",
+            painted_texts(&h)
+        );
+    }
+}
+
+/// User report (12-02): opening or importing a project fast enough left
+/// Home's New project behind it. An import (File > Import, a .aep from
+/// Finder) closes Home at once, and Home never comes back once a project
+/// started opening, also when the open request arrives before Home.
+#[test]
+fn opening_or_importing_closes_home_for_good() {
+    let mut h = first_launch();
+    h.state_mut().dispatch(Invocation::with_params(
+        bae_ui_motion::actions::ids::IMPORT_FILE,
+        serde_json::json!({ "paths": [] }),
+    ));
+    settle(&mut h);
+    assert!(!welcome_open(&h), "Home stayed over the import");
+    h.state_mut().workspace.start_without_project();
+    settle(&mut h);
+    assert!(!welcome_open(&h), "Home came back after an import");
+
+    // A project double-clicked in Finder: the open request is first.
+    let mut g = Gui::new();
+    g.workspace.project_opening();
+    g.workspace.start_without_project();
+    let mut h = gui_with(g);
+    settle(&mut h);
+    assert!(!welcome_open(&h), "Home over a project being opened");
+}
+
+/// AE: Crash Repair Options first; Home only once it closes.
+#[test]
+fn crash_repair_options_come_before_home() {
+    let mut g = Gui::new();
+    g.workspace.offer_crash_repair(None);
+    g.workspace.start_without_project();
+    let mut h = gui_with(g);
+    settle(&mut h);
+    assert!(crash_repair_open(&h));
+    assert!(!welcome_open(&h), "Home drawn with Crash Repair Options");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    settle(&mut h);
+    assert!(!crash_repair_open(&h));
+    assert!(welcome_open(&h), "Home after Continue");
 }

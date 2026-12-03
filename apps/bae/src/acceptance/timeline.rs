@@ -259,10 +259,12 @@ fn space_with_nothing_focused_plays_and_stops() {
 #[test]
 fn space_on_a_focused_button_presses_it_and_does_not_play() {
     let mut h = comp_with_solid();
-    // The Render Queue's "Remove" button gets keyboard focus (Tab), then Space.
+    // The Render Queue's + (Add Output Module) gets keyboard focus, then Space.
     key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);
     assert_eq!(h.state().render_queue().lock().items().len(), 1);
-    queue_control(&h, 1, "Remove").expect("Remove").focus();
+    queue_control(&h, 1, "Add Output Module")
+        .expect("Add Output Module")
+        .focus();
     settle(&mut h);
     press(&mut h, Modifiers::NONE, Key::Space);
     settle(&mut h);
@@ -270,8 +272,9 @@ fn space_on_a_focused_button_presses_it_and_does_not_play() {
         !h.state().is_playing(),
         "Space on a focused button started playback"
     );
-    assert!(
-        h.state().render_queue().lock().items().is_empty(),
+    assert_eq!(
+        h.state().render_queue().lock().items()[0].outputs.len(),
+        2,
         "Space did not press the focused button"
     );
 }
@@ -420,6 +423,42 @@ fn project_panel_enter_renames_the_selected_item() {
     assert_eq!(h.state().name(&comp), "片头 Intro");
 }
 
+/// The numpad Enter is not Return (AE: Enter / Return): on a selected layer it
+/// opens the Layer panel (Open Layer Source) instead of renaming it.
+#[test]
+fn numpad_enter_opens_the_layer_instead_of_renaming() {
+    let mut h = comp_with_solid();
+    let layer = h.state().layers()[0].clone();
+    let at = layer_row(&h, "Dark Gray Solid 1");
+    click_at(&mut h, at);
+    // AE: selecting a layer does not open it, and the Default workspace has
+    // no Layer panel until one is opened.
+    let opened = |h: &Ui| h.state().session().lock().opened_layer().cloned();
+    assert_eq!(opened(&h), None);
+    assert!(!layer_panel_open(&h), "the Layer panel is in the layout");
+    for pressed in [true, false] {
+        send(
+            &mut h,
+            Event::Key {
+                key: Key::Enter,
+                physical_key: Some(bae_ui::keymap::PAD_ENTER),
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            },
+        );
+    }
+    settle(&mut h);
+    assert!(rename_field_value(&h).is_none(), "numpad Enter renamed");
+    assert_eq!(opened(&h), Some(layer));
+    assert!(layer_panel_open(&h), "the Layer panel opened");
+    assert!(
+        find_text(&h, "Layer Dark Gray Solid 1").is_some(),
+        "{:?}",
+        painted_texts(&h)
+    );
+}
+
 // ---- Retest of #106 / #107 (dev 763eaad): edge cases from a user's side ----
 
 /// Click a layer row, then Enter: the rename field opens with the whole name
@@ -492,11 +531,14 @@ fn enter_on_a_focused_button_does_not_start_a_rename() {
     key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);
     assert_eq!(h.state().render_queue().lock().items().len(), 1);
     h.state().session().lock().selected_layers = h.state().layers();
-    queue_control(&h, 1, "Remove").expect("Remove").focus();
+    queue_control(&h, 1, "Add Output Module")
+        .expect("Add Output Module")
+        .focus();
     settle(&mut h);
     key(&mut h, Modifiers::NONE, Key::Enter);
-    assert!(
-        h.state().render_queue().lock().items().is_empty(),
+    assert_eq!(
+        h.state().render_queue().lock().items()[0].outputs.len(),
+        2,
         "Enter did not press the button"
     );
     to_front(&mut h, "timeline");
@@ -511,17 +553,30 @@ fn enter_on_a_focused_button_does_not_start_a_rename() {
 #[test]
 fn double_click_on_a_layer_name_opens_the_layer_panel() {
     let mut h = comp_with_solid();
+    let layer = h.state().layers()[0].clone();
     let at = layer_row(&h, "Dark Gray Solid 1");
+    // AE's Default workspace has no Layer panel until a layer is opened.
+    assert!(!layer_panel_open(&h), "the Layer panel is in the layout");
     double_click_at(&mut h, at);
     assert_eq!(rename_field_value(&h), None, "no rename field");
-    assert!(
-        h.state()
-            .workspace
-            .open_panels()
-            .iter()
-            .any(|p| p.kind() == "layer"),
-        "the Layer panel opened"
+    assert!(layer_panel_open(&h), "the Layer panel opened");
+    assert_eq!(
+        h.state().session().lock().opened_layer().cloned(),
+        Some(layer)
     );
+    assert!(
+        find_text(&h, "Layer Dark Gray Solid 1").is_some(),
+        "{:?}",
+        painted_texts(&h)
+    );
+}
+
+fn layer_panel_open(h: &Ui) -> bool {
+    h.state()
+        .workspace
+        .open_panels()
+        .iter()
+        .any(|p| p.kind() == "layer")
 }
 
 /// Five layers; returns their timeline row positions top to bottom.
@@ -673,7 +728,7 @@ fn transport_keys_move_the_playhead_after_clicking_a_layer() {
     let mut h = comp_with_solid();
     // As the report: click the time ruler first, then a layer.
     let head = header(&h);
-    let tick = find_texts(&h, |t| t == "2s")
+    let tick = find_texts(&h, |t| t == "02s" || t == "02:00f")
         .into_iter()
         .find(|r| r.left() > head.right())
         .unwrap_or_else(|| panic!("no ruler label in {:?}", painted_texts(&h)));
@@ -809,10 +864,11 @@ fn small_windows_show_and_scroll_the_timeline_rows() {
         let mut h = gui_sized(Gui::new(), size);
         comp_with(&mut h, &["motion.layer.new.null"; 6]);
         settle(&mut h);
-        let tab = find_texts(&h, |t| t.starts_with("Timeline"))
-            .into_iter()
+        let tab = h
+            .query_all_by_label("Timeline Comp 1")
             .next()
-            .expect("timeline tab");
+            .expect("timeline tab")
+            .rect();
         let names = h.state().layer_names();
         let in_timeline = |h: &Ui| {
             names

@@ -3,7 +3,7 @@
 
 use bae_prefs::keys;
 use egui::{Key, Modifiers};
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use super::*;
 
@@ -50,6 +50,38 @@ fn shortcut_opens_startup_repair_ok_applies_levels_of_undo() {
         undos += 1;
     }
     assert_eq!(undos, 2);
+}
+
+/// Startup & Repair ends with BAE's File Association group: opening
+/// Preferences asks the shell for the default app of After Effects projects,
+/// the buttons wait greyed for the answer, then show it (#866).
+#[test]
+fn file_association_waits_for_the_default_app() {
+    use crate::file_association::{AepDefault, SET_BAE};
+    let mut h = gui();
+    assert!(!h.state_mut().workspace.take_aep_query());
+    open_general(&mut h);
+    assert!(
+        h.state_mut().workspace.take_aep_query(),
+        "the shell reads it"
+    );
+    assert!(!h.state_mut().workspace.take_aep_query(), "once");
+    h.get_by_label("File Association");
+    let greyed = |h: &Ui, label: &str| h.get_by_label(label).accesskit_node().is_disabled();
+    assert!(greyed(&h, "Set to BAE") && greyed(&h, "Restore to After Effects"));
+    h.state_mut().workspace.set_aep_default(&AepDefault {
+        app: "Adobe After Effects 2026".into(),
+        is_ae: true,
+        ae_installed: true,
+        can_set_bae: true,
+        ..Default::default()
+    });
+    settle(&mut h);
+    h.get_by_label("Adobe After Effects 2026");
+    assert!(!greyed(&h, "Set to BAE") && greyed(&h, "Restore to After Effects"));
+    h.get_by_label("Set to BAE").click();
+    settle(&mut h);
+    assert_eq!(h.state_mut().workspace.take_settings_requests(), [SET_BAE]);
 }
 
 #[test]
@@ -172,7 +204,7 @@ fn language_switches_without_restart() {
     settle(&mut h);
     assert_eq!(bae_ui::i18n::lang(), bae_ui::Lang::Zh);
     let texts = painted_texts(&h);
-    for zh in ["项目", "时间轴", "语言 / Language"] {
+    for zh in ["项目", "效果控件", "语言 / Language"] {
         assert!(texts.iter().any(|t| t.contains(zh)), "{zh} not shown");
     }
     // The menu bar is built from these titles.
@@ -192,10 +224,7 @@ fn language_switches_without_restart() {
         .settings_dialog()
         .set(keys::LANGUAGE, "en");
     settle(&mut h);
-    assert!(
-        find_text(&h, "Timeline").is_some(),
-        "English while choosing"
-    );
+    assert!(find_text(&h, "Project").is_some(), "English while choosing");
     h.get_by_label("Cancel").click();
     settle(&mut h);
     assert_eq!(bae_ui::i18n::lang(), bae_ui::Lang::Zh);

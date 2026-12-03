@@ -15,6 +15,7 @@ use crate::{ScriptEnv, ScriptReport};
 
 /// State of one run, reachable from the host function.
 pub(crate) struct RunState<'a, 'e, 't> {
+    pub application: Option<&'a dyn crate::ScriptApplication>,
     pub tx: &'a mut Transaction<'t>,
     pub env: &'a ScriptEnv<'e>,
     pub access: crate::ProjectAccess,
@@ -26,9 +27,34 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub evaluator: bae_anim::Evaluator,
     pub output_bytes: usize,
     pub report: ScriptReport,
+    /// `app.beginUndoGroup` / `endUndoGroup` state, kept across the parts of
+    /// an interactive run.
+    pub undo: UndoRun,
+    /// The script file (`$.fileName`), when it runs from one.
+    pub file: Option<String>,
+}
+
+/// A run's undo groups.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct UndoRun {
+    /// `beginUndoGroup` calls not ended yet.
+    pub depth: u32,
+    /// The step has its name: the first group's.
+    pub named: bool,
 }
 
 type R = Result<Json, String>;
+
+const MARKER_FIELDS: [(&str, &str); 8] = [
+    ("comment", "comment"),
+    ("chapter", "chapter"),
+    ("url", "url"),
+    ("frameTarget", "frame_target"),
+    ("cuePointName", "cue_point_name"),
+    ("duration", "duration"),
+    ("label", "label"),
+    ("protectedRegion", "protected_region"),
+];
 
 fn arg<'j>(args: &'j Json, key: &str) -> Result<&'j Json, String> {
     args.get(key)
@@ -52,6 +78,32 @@ fn string(args: &Json, key: &str) -> Result<String, String> {
 
 fn seconds(args: &Json, key: &str) -> Option<f64> {
     args.get(key).and_then(Json::as_f64)
+}
+
+/// The first attribute in the `file:` namespace (an Asset's file reference,
+/// `bae_model::asset::file`) that command `params` name: an `attr` string, an
+/// `attrs` list, or the keys of an `attrs` map, at any depth.
+fn file_attr(params: &Json) -> Option<&str> {
+    let file = |name: &str| name.starts_with("file:");
+    match params {
+        Json::Object(map) => map
+            .iter()
+            .find_map(|(key, value)| match (key.as_str(), value) {
+                ("attr", Json::String(name)) if file(name) => Some(name.as_str()),
+                ("attrs", Json::Array(names)) => names
+                    .iter()
+                    .find_map(|n| n.as_str().filter(|n| file(n)))
+                    .or_else(|| file_attr(value)),
+                ("attrs", Json::Object(attrs)) => attrs
+                    .keys()
+                    .find(|n| file(n))
+                    .map(String::as_str)
+                    .or_else(|| file_attr(value)),
+                _ => file_attr(value),
+            }),
+        Json::Array(items) => items.iter().find_map(file_attr),
+        _ => None,
+    }
 }
 
 fn secs(t: Time) -> f64 {
@@ -312,6 +364,13 @@ impl RunState<'_, '_, '_> {
                 "command `{id}` requires a host-granted file handle"
             ));
         }
+        // Nor can a generic attribute command write an Asset's file reference
+        // (`file:original` …): that would point footage at any path.
+        if let Some(attr) = file_attr(&params) {
+            return Err(format!(
+                "`{attr}` is a file reference: command `{id}` cannot set it without a host-granted file handle"
+            ));
+        }
         self.generation += 1;
         self.evaluator.clear();
         cmd.run_json(self.tx, params).map_err(|e| e.to_string())
@@ -375,6 +434,9 @@ impl RunState<'_, '_, '_> {
                         json!({
                             "time": secs(query::to_comp_time(stage, path, *t)),
                             "value": to_js(&k.value),
+                            "interp_in": k.interp_in, "interp_out": k.interp_out,
+                            "ease_in": k.ease_in, "ease_out": k.ease_out,
+                            "dimensions": query::ease_dimensions(attr, s, &k.value),
                         })
                     })
                     .collect()
@@ -654,17 +716,38 @@ impl RunState<'_, '_, '_> {
 /// Answers one `__host(method, args)` call.
 pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
     if s.access == crate::ProjectAccess::None
-        && !matches!(method, "log" | "alert" | "undoGroup" | "blendModes")
+        && !matches!(
+            method,
+            "log" | "alert" | "undoGroup" | "endUndoGroup" | "blendModes"
+        )
     {
         return Err("this plugin has no project access".into());
     }
     match method {
+        "application" => {
+            let desktop = s.application.ok_or("application services are unavailable for this script")?;
+            let op = string(args, "op")?;
+            let value = desktop.call(s.stage(), &op, &args["args"])?;
+            if op != "import" {
+                return Ok(value);
+            }
+            // Only the host can produce this scoped, probed import descriptor.
+            let cmd = (s.env.commands)("item.import").ok_or("item.import unavailable")?;
+            let out = cmd.run_json(s.tx, json!({"files": [value]})).map_err(|e| e.to_string())?;
+            s.generation += 1;
+            s.evaluator.clear();
+            Ok(out["items"][0].clone())
+        }
         "blendModes" => Ok(json!(bae_model::schema::BLEND_MODES)),
         "context" => Ok(json!({
             "activeComp": s.env.active_comp.as_ref().map(PrimPath::as_str),
             "selected": s.selected.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
             "version": env!("CARGO_PKG_VERSION"),
+            "file": s.file,
         })),
+        // `$.evalFile` / `#include`: a script file's text as JavaScript
+        // (JSXBIN decoded in memory).
+        "scriptText" => Ok(json!(crate::engine::script_text(&string(args, "source")?)?)),
         "log" | "alert" => {
             const MAX_ENTRIES: usize = 256;
             const MAX_BYTES: usize = 64 * 1024;
@@ -682,9 +765,21 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             Ok(Json::Null)
         }
         "undoGroup" => {
+            let name = string(args, "name").unwrap_or_default();
             if s.report.undo_group.is_none() {
-                s.report.undo_group = Some(string(args, "name").unwrap_or_default());
+                s.report.undo_group = Some(name.clone());
             }
+            // The step is named after the first group, as AE's Edit menu
+            // names it ("Undo <group>").
+            if !s.undo.named && !name.is_empty() {
+                s.tx.set_undo_label(name);
+                s.undo.named = true;
+            }
+            s.undo.depth = s.undo.depth.saturating_add(1);
+            Ok(Json::Null)
+        }
+        "endUndoGroup" => {
+            s.undo.depth = s.undo.depth.saturating_sub(1);
             Ok(Json::Null)
         }
         "items" => Ok(Json::Array(items(s.stage()))),
@@ -732,6 +827,46 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "effect" => s.effect(&path(args, "path")?),
         "set" => s.set(args),
         "addKey" => s.add_key(args),
+        "editKey" => {
+            let (p, attr, time) = s.key_at(args)?;
+            let mut edit = arg(args, "fields")?.clone();
+            edit["key"] = json!({"path": p, "attr": attr, "time": time});
+            s.invoke("key.edit", json!({"edits": [edit]}))
+        }
+        "markers" => {
+            let owner = path(args, "path")?;
+            let rows = bae_motion::markers::markers_of(s.stage(), &owner).into_iter().map(|(p,t)| {
+                let v = view(s.stage(), &p)?;
+                let mut value = json!({});
+                for (js, attr) in MARKER_FIELDS {
+                    if let Some(field) = query::static_value(&v, attr) {
+                        value[js] = to_js(&field);
+                    }
+                }
+                Ok(json!({"path": p, "time": secs(query::to_comp_time(s.stage(), &owner, t)), "value": value}))
+            }).collect::<Result<Vec<_>, String>>()?;
+            Ok(json!(rows))
+        }
+        "setMarker" => {
+            let owner = path(args, "path")?;
+            let t = s.key_time(&owner, seconds(args, "time").ok_or("expected marker time")?);
+            let value = arg(args, "value")?;
+            let mut params = json!({"time": t});
+            for (js, attr) in MARKER_FIELDS {
+                if let Some(field) = value.get(js) {
+                    params[attr] = if attr == "duration" {
+                        json!(flicks(field.as_f64().ok_or("expected marker duration")?))
+                    } else { field.clone() };
+                }
+            }
+            if let Some((p, _)) = bae_motion::markers::markers_of(s.stage(), &owner).into_iter().find(|(_, time)| *time == t) {
+                params["path"] = json!(p);
+                s.invoke("marker.edit", params)
+            } else {
+                params["owner"] = json!(owner);
+                s.invoke("marker.add", params)
+            }
+        }
         "removeKey" => {
             let (p, attr, t) = s.key_at(args)?;
             s.invoke(

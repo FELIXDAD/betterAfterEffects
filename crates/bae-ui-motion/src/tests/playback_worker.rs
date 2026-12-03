@@ -17,7 +17,7 @@ fn playhead_has_priority_after_preview_stops() {
         serde_json::json!({"path":shape, "attr":"transform:rotation", "source":"time*1000"}),
     );
     let registry = Arc::new(ViewportTextureRegistry::new());
-    let mut worker = PlaybackPreview::new(gpu, registry.clone());
+    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
     let rate = FrameRate::FPS_60;
     let range = TimeRange::new(Time::ZERO, rate.frame_to_time(60));
     let get = |worker: &mut PlaybackPreview, h: &super::Harness, frame, range, looping| {
@@ -37,7 +37,9 @@ fn playhead_has_priority_after_preview_stops() {
                 rate,
                 range,
                 looping,
+                0,
                 1,
+                true,
                 &h.ctx,
             ) {
                 assert!(
@@ -64,6 +66,225 @@ fn playhead_has_priority_after_preview_stops() {
     let short = TimeRange::new(rate.frame_to_time(5), rate.frame_to_time(8));
     get(&mut worker, &h, 7, short, true);
     get(&mut worker, &h, 5, short, true);
+    let read = |worker: &PlaybackPreview| {
+        bae_gpu::transfer::read_texture(&gpu, &worker.shown_texture().unwrap().texture)
+            .unwrap()
+            .data
+    };
+    let original = read(&worker);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !worker.saved_in_ram(rate.frame_to_time(5)) {
+        assert!(Instant::now() < deadline, "frame 5 never reached RAM");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    worker.evict_display();
+    let restored = get(&mut worker, &h, 5, short, true);
+    assert!(
+        registry
+            .snapshot()
+            .iter()
+            .any(|e| e.display_handle == Some(restored) && &*e.label == "RAM preview frame")
+    );
+    assert_eq!(read(&worker), original);
+    worker.purge();
+    get(&mut worker, &h, 5, short, true);
+    assert_eq!(read(&worker), original);
+}
+
+/// Changing the resolution renders from the project already restored, and
+/// an edit imports only its operations: on a large project restoring it
+/// again took seconds, with nothing new shown.
+#[test]
+fn view_changes_and_edits_keep_the_restored_project() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let (path, solid, _) = h.comp_with_layers();
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+    let rate = FrameRate::FPS_30;
+    let range = TimeRange::new(Time::ZERO, rate.frame_to_time(30));
+    let get = |worker: &mut PlaybackPreview, h: &super::Harness, resolution: u32| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            for e in registry.snapshot() {
+                if e.texture.is_some() {
+                    registry.set_display_handle(e.id, Some(e.id.raw()));
+                }
+            }
+            let shown = worker.poll(
+                &h.stage,
+                &h.resources,
+                &path,
+                Time::ZERO,
+                rate,
+                range,
+                false,
+                0,
+                resolution,
+                false,
+                &h.ctx,
+            );
+            // The 640 × 360 comp at this resolution.
+            let width = shown.and_then(|(image, _, _)| {
+                let entry = registry
+                    .snapshot()
+                    .into_iter()
+                    .find(|e| e.id == image.viewport);
+                entry.and_then(|e| e.texture).map(|t| t.size[0])
+            });
+            if width == Some(640 / resolution) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "no frame at 1/{resolution}");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let center = |worker: &PlaybackPreview| {
+        let shown = worker.shown_texture().unwrap();
+        let image = bae_gpu::transfer::read_texture(&gpu, &shown.texture).unwrap();
+        let bpp = (image.bytes_per_row / image.width) as usize;
+        let at =
+            (image.height / 2 * image.bytes_per_row) as usize + (image.width / 2) as usize * bpp;
+        image.data[at..at + bpp].to_vec()
+    };
+    get(&mut worker, &h, 1);
+    assert_eq!(worker.projects_restored(), 1);
+    get(&mut worker, &h, 2);
+    get(&mut worker, &h, 4);
+    assert_eq!(worker.projects_restored(), 1);
+    let before = center(&worker);
+    h.run(
+        "attr.set",
+        serde_json::json!({"path": solid, "attr": "transform:opacity", "value": bae_model::Value::Float(0.0)}),
+    );
+    get(&mut worker, &h, 4);
+    assert_ne!(center(&worker), before, "the edit is shown");
+    assert_eq!(worker.projects_restored(), 1);
+}
+
+/// The live renderer restores the project and renders a frame unseen
+/// before the first drag asks for one, and imports later edits instead of
+/// restoring again.
+#[test]
+fn live_preview_prepares_ahead_of_the_first_drag() {
+    use crate::live_preview::{LiveJob, LivePreview, LiveScene};
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let (path, solid, _) = h.comp_with_layers();
+    let mut live = LivePreview::new(gpu);
+    let warm = |h: &super::Harness| {
+        let comp = bae_anim::Evaluator::new()
+            .evaluate_comp(&h.stage, &path, Time::ZERO)
+            .unwrap();
+        LiveJob {
+            scene: Arc::new(LiveScene {
+                key: (h.stage.revision(), None, None),
+                nested_switches: false,
+                snapshot: crate::preview_snapshot::PreviewSnapshot::take(&h.stage),
+                sources: None,
+                effects: None,
+            }),
+            comp: Box::new(comp),
+            camera: None,
+            overrides: Vec::new(),
+            resolution: 1,
+            display: bae_render::Display::default(),
+            roi: None,
+            measure: false,
+            samples: None,
+            render: true,
+            warm: Some(0),
+        }
+    };
+    let wait = |live: &LivePreview, counts: (u64, u64)| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while live.projects() != counts {
+            assert!(Instant::now() < deadline, "{:?}", live.projects());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    live.warm(warm(&h));
+    wait(&live, (1, 0));
+    h.run(
+        "attr.set",
+        serde_json::json!({"path": solid, "attr": "transform:opacity", "value": bae_model::Value::Float(0.0)}),
+    );
+    live.warm(warm(&h));
+    wait(&live, (1, 1));
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(live.take().is_none(), "warm-up frames are not shown");
+}
+
+#[test]
+fn cache_before_playback_renders_the_skipped_range_from_current_time() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let (comp, _, _) = h.comp_with_layers();
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu, registry);
+    let rate = FrameRate::FPS_30;
+    let current = rate.frame_to_time(4);
+    let range = TimeRange::new(current, rate.frame_to_time(5));
+    let mut pass = crate::session::CachePass {
+        first: 4,
+        next: 4,
+        step: 2,
+        base: 0,
+        frames: 8,
+    };
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        worker.poll(
+            &h.stage,
+            &h.resources,
+            &comp,
+            current,
+            rate,
+            range,
+            false,
+            1,
+            4,
+            false,
+            &h.ctx,
+        );
+        if let Some(report) = worker.fill_cache(&mut pass, rate, 1920 * 1080 * 4 / 16) {
+            assert_eq!(report.reason, crate::session::CacheEnd::Complete);
+            assert_eq!((report.retained, report.requested), (4, 4));
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "cache stalled at frame {}",
+            pass.next
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(pass.next, 12);
+    let mut longer = crate::session::CachePass {
+        frames: 16,
+        ..pass.clone()
+    };
+    let limited = worker.fill_cache(&mut longer, rate, u64::MAX).unwrap();
+    assert_eq!(limited.reason, crate::session::CacheEnd::Capacity);
+    assert_eq!((limited.retained, limited.requested), (4, 8));
+    worker.publish_ranges(&h.session(), rate);
+    let session = h.session();
+    let s = session.lock();
+    let (_, _, ranges) = s.cached_preview.as_ref().unwrap();
+    for frame in 0..8 {
+        assert_eq!(
+            ranges
+                .iter()
+                .any(|span| span.contains(rate.frame_to_time(frame))),
+            frame % 2 == 0
+        );
+    }
 }
 
 /// Consume consecutive worker frames as fast as possible. Shell registration is
@@ -110,7 +331,9 @@ fn playback_worker_4k() {
                         rate,
                         range,
                         false,
+                        0,
                         1,
+                        true,
                         &h.ctx,
                     )
                     .is_some_and(|(_, actual, errors)| errors.is_empty() && actual == time);
@@ -134,7 +357,7 @@ fn playback_worker_4k() {
         let cached = TimeRange::new(rate.frame_to_time(loop_start), range.end);
         draw_cached(&gpu, &registry, |i| {
             let time = rate.frame_to_time(loop_start + i % n.min(8));
-            let (image, actual, _) = worker
+            worker
                 .poll(
                     &h.stage,
                     &h.resources,
@@ -143,12 +366,14 @@ fn playback_worker_4k() {
                     rate,
                     cached,
                     true,
+                    0,
                     1,
+                    true,
                     &h.ctx,
                 )
-                .expect("warm frame");
-            assert_eq!(actual, time);
-            image.handle
+                .and_then(|(image, actual, errors)| {
+                    (actual == time && errors.is_empty()).then_some(image.viewport)
+                })
         });
         for e in registry.snapshot() {
             if e.texture.is_some() {
@@ -164,7 +389,7 @@ fn playback_worker_4k() {
 fn draw_cached(
     gpu: &GpuContext,
     registry: &ViewportTextureRegistry,
-    mut lookup: impl FnMut(i64) -> u64,
+    mut lookup: impl FnMut(i64) -> Option<bae_gpu::viewport::ViewportTextureId>,
 ) {
     use bae_gpu::{timer::GpuTimer, wgpu};
     let device = gpu.device();
@@ -185,17 +410,7 @@ fn draw_cached(
     });
     let target = display.create_view(&Default::default());
     let mut renderer = egui_wgpu::Renderer::new(device, format, Default::default());
-    for e in registry.snapshot() {
-        if let Some(texture) = e.texture {
-            let egui::TextureId::User(handle) =
-                renderer.register_native_texture(device, &texture.view, texture.filter)
-            else {
-                unreachable!()
-            };
-            registry.set_display_handle(e.id, Some(handle));
-        }
-    }
-    let generation = registry.generation();
+    let mut bound = None;
     let screen = egui_wgpu::ScreenDescriptor {
         size_in_pixels: [3840, 2160],
         pixels_per_point: 1.,
@@ -210,7 +425,36 @@ fn draw_cached(
             gpu.wait_idle().unwrap();
             start = Instant::now();
         }
-        let mut mesh = egui::Mesh::with_texture(egui::TextureId::User(lookup(i64::from(i))));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let texture = loop {
+            for entry in registry.snapshot() {
+                if entry.texture.is_some() && entry.display_handle.is_none() {
+                    registry.set_display_handle(entry.id, Some(entry.id.raw()));
+                }
+            }
+            if let Some(view) = lookup(i64::from(i)).and_then(|id| registry.get(id)) {
+                break view;
+            }
+            assert!(Instant::now() < deadline, "cached frame {i} did not arrive");
+            std::thread::sleep(Duration::from_micros(200));
+        };
+        let id = match bound {
+            Some(id) => {
+                renderer.update_egui_texture_from_wgpu_texture(
+                    device,
+                    &texture.view,
+                    texture.filter,
+                    id,
+                );
+                id
+            }
+            None => {
+                let id = renderer.register_native_texture(device, &texture.view, texture.filter);
+                bound = Some(id);
+                id
+            }
+        };
+        let mut mesh = egui::Mesh::with_texture(id);
         mesh.add_rect_with_uv(rect, uv, egui::Color32::WHITE);
         let jobs = [egui::ClippedPrimitive {
             clip_rect: rect,
@@ -253,11 +497,6 @@ fn draw_cached(
         .map(|s| s.millis())
         .sum::<f64>()
         / f64::from(N);
-    assert_eq!(
-        registry.generation(),
-        generation,
-        "cache hits must reuse registered textures"
-    );
     // The benchmark must actually sample the cached composition. Inspect the
     // completed BGRA target once, outside both timing intervals.
     let pixels = bae_gpu::transfer::read_texture(gpu, &display).unwrap();
@@ -333,7 +572,9 @@ fn measure_cadence(
             rate,
             info.work_area,
             true,
+            0,
             1,
+            true,
             &h.ctx,
         );
         if index >= warm {

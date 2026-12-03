@@ -54,6 +54,9 @@ struct Draw {
     clips: array<vec4<f32>, 4>,
     // Clip count, first motion sample, sample count, lighting record (vec4 index).
     extra: vec4<u32>,
+    // FLAG_OCCLUDE: the plane's camera depth a·x + b·y + c at target texel
+    // (x, y); w: 1 perspective (1 / depth), 2 orthographic (depth).
+    occl: vec4<f32>,
 }
 
 // One motion-blur placement: target texel -> input texel (rows of the inverse
@@ -119,6 +122,45 @@ const FLAG_MOTION: u32 = 512u;
 const FLAG_LIT: u32 = 1024u;
 // Motion blur: a lighting record per sample, back to back from extra.w.
 const FLAG_LIT_SAMPLES: u32 = 2048u;
+// A 3D plane over 3D models: t_matte holds the models' camera depth (hi, lo
+// halves) and alpha (exec/mesh.rs); the plane goes under them where it is
+// farther.
+const FLAG_OCCLUDE: u32 = 16384u;
+const FLAG_BICUBIC: u32 = 32768u;
+
+// AE's bicubic layer sampling: Keys' cubic convolution with a = -0.75
+// (matched to AE 26.2.1 renders of a magnified step).
+fn keys_weight(x: f32) -> f32 {
+    let a = -0.75;
+    let t = abs(x);
+    if t < 1.0 {
+        return ((a + 2.0) * t - (a + 3.0)) * t * t + 1.0;
+    }
+    if t < 2.0 {
+        return ((a * t - 5.0 * a) * t + 8.0 * a) * t - 4.0 * a;
+    }
+    return 0.0;
+}
+
+// The 4x4 texels around `u` (texel units of the bound source page), clamped
+// to the content `rect` (x0, y0, x1, y1).
+fn bicubic(u: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
+    let c = u - 0.5;
+    let i0 = floor(c);
+    let f = c - i0;
+    let lo = vec2<i32>(rect.xy);
+    let hi = max(vec2<i32>(rect.zw) - vec2<i32>(1), lo);
+    var acc = vec4<f32>(0.0);
+    for (var j = -1; j <= 2; j++) {
+        let wy = keys_weight(f.y - f32(j));
+        for (var i = -1; i <= 2; i++) {
+            let wx = keys_weight(f.x - f32(i));
+            let p = clamp(vec2<i32>(i0) + vec2<i32>(i, j), lo, hi);
+            acc += wx * wy * textureLoad(t_src, p, 0);
+        }
+    }
+    return acc;
+}
 
 @group(0) @binding(0) var<storage, read> draws: array<Draw>;
 @group(0) @binding(1) var<storage, read> samples: array<Sample>;
@@ -437,6 +479,8 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
         let n = u32(clamp(ceil(max(length(du_dx), length(du_dy))), 1.0, 4.0));
         if (flags & FLAG_DRAFT) != 0u {
             src = textureLoad(t_src, vec2<i32>(floor(clamp(u, lo, hi))), 0);
+        } else if n == 1u && (flags & FLAG_BICUBIC) != 0u {
+            src = max(bicubic(clamp(u, lo, hi), d.rect), vec4<f32>(0.0));
         } else if n == 1u {
             src = textureSampleLevel(t_src, s_linear, clamp(u, lo, hi) * d.src.xy, 0.0);
         } else {
@@ -530,7 +574,7 @@ fn fs_motion(in: VsOut) -> @location(0) vec4<f32> {
     if lit && (d.mode.y & FLAG_LIT_SAMPLES) != 0u {
         let o = d.extra.w;
         let nl = u32(lighting[o + 3u].w);
-        stride = 7u + 5u * nl + (8u + nl) * u32(lighting[o + 6u].y) + 1u + 64u * nl;
+        stride = 7u + 5u * nl + (9u + nl) * u32(lighting[o + 6u].y) + 1u + 64u * nl;
     }
     for (var i = 0u; i < n; i++) {
         let s = samples[d.extra.y + i];
@@ -561,6 +605,21 @@ fn finish(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k_in: f32)
             v = 1.0 - v;
         }
         k = k * clamp(v, 0.0, 1.0);
+    }
+    if (flags & FLAG_OCCLUDE) != 0u {
+        let mt = vec2<i32>(floor(p - d.matte.xy));
+        if all(mt >= vec2<i32>(0)) && all(vec2<f32>(mt) < d.matte.zw) {
+            let m = textureLoad(t_matte, mt, 0);
+            let kz = d.occl.x * p.x + d.occl.y * p.y + d.occl.z;
+            var z = kz;
+            if d.occl.w < 1.5 {
+                z = select(-1.0, 1.0 / kz, kz > 0.0);
+            }
+            let model = m.x + m.y;
+            if m.z > 0.0 && z > model * (1.0 + 1e-4) + 1e-3 {
+                k = k * (1.0 - m.z);
+            }
+        }
     }
     src = src * k;
 

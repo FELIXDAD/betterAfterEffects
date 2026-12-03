@@ -23,17 +23,23 @@
 //! dependency; fonts come from the OS through fontique.
 
 pub mod animator;
+pub mod blur;
 pub mod fonts;
 pub mod layout;
+pub mod outline;
 pub mod path;
 #[cfg(feature = "render")]
 pub mod render;
 
-pub use fonts::{DEFAULT_LOCALE, FontFace, FontMatch, FontSystem};
+pub use fonts::{
+    DEFAULT_LOCALE, FontAxis, FontFace, FontMatch, FontSystem, SharedFonts, add_project_fonts,
+    system_fonts,
+};
 pub use layout::{
     CharKind, GlyphRun, Justification, PositionedGlyph, TextChar, TextLayout, TextLine, TextPaint,
     TextStroke, layout_text,
 };
+pub use outline::{CharOutline, char_outlines, layout_layer};
 
 /// [`bae_render::SourceProvider`] ID for text layers. `CustomContent::data` holds
 /// an `Arc<bae_anim::EvaluatedLayer>` (the text layer as 03 evaluated it), an

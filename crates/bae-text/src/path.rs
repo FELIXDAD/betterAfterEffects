@@ -126,6 +126,8 @@ pub fn place_on_path(
                 transform: Affine::IDENTITY,
                 paint: c.paint,
                 opacity: 1.0,
+                matrix_3d: None,
+                blur: [0.0; 2],
             })
             .collect();
     }
@@ -188,6 +190,9 @@ pub fn place_on_path(
                 Affine::translate(p.to_vec2()) * Affine::rotate(angle) * Affine::translate(-pivot);
             let style = &mut layout.styles[i];
             style.transform = place * style.transform;
+            style.matrix_3d = style
+                .matrix_3d
+                .map(|m| crate::animator::affine_3d(place) * m);
         }
     }
 }

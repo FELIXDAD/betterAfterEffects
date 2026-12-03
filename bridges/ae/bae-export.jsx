@@ -13,7 +13,8 @@
 
 (function (global) {
     var BAE = {};
-    BAE.VERSION = "0.2.0";
+    // 0.2.1: text horizontal / vertical scale in percent (were AE's fractions).
+    BAE.VERSION = "0.2.1";
     BAE.FORMAT_VERSION = "0.2.0";
     var FLICKS_PER_SECOND = 705600000;
     var MAX_ATTR_NAME = 256;
@@ -513,6 +514,39 @@
         enumCache[enumName] = table;
         return table;
     }
+
+    /**
+     * Inverse of the token tables: the AE enum value for `token` (bae-import.jsx), or undefined
+     * when this AE has no such constant.
+     */
+    BAE.enumConstant = function (enumName, token) {
+        var obj = global[enumName];
+        var names = ENUM_NAMES[enumName] || [];
+        if (!obj) {
+            return undefined;
+        }
+        for (var i = 0; i < names.length; i++) {
+            var parts = names[i].split("=");
+            var t = parts.length > 1 ? parts[1] : parts[0].toLowerCase();
+            if (t === token) {
+                var v = tryGet(obj, parts[0]);
+                if (v !== undefined) {
+                    return v;
+                }
+            }
+        }
+        return undefined;
+    };
+
+    /** Comp renderer token -> AE renderer matchName (bae-import.jsx); unknown tokens pass through. */
+    BAE.rendererMatchName = function (token) {
+        for (var k in RENDERERS) {
+            if (hasOwn(RENDERERS, k) && RENDERERS[k] === token) {
+                return k;
+            }
+        }
+        return token;
+    };
 
     // ------------------------------------------------------------------ export context
 
@@ -1201,12 +1235,19 @@
         ["applyFill", "apply_fill", "bool"],
         ["applyStroke", "apply_stroke", "bool"],
         ["autoLeading", "auto_leading", "bool"],
-        ["horizontalScale", "horizontal_scale", "number"],
-        ["verticalScale", "vertical_scale", "number"],
+        // AE's fractions; bae-model has percent.
+        ["horizontalScale", "horizontal_scale", "percent"],
+        ["verticalScale", "vertical_scale", "percent"],
         ["superscript", "superscript", "bool"],
         ["subscript", "subscript", "bool"],
         ["tsume", "tsume", "number"],
-        ["pointText", "point_text", "bool"]
+        ["pointText", "point_text", "bool"],
+        // Paragraph (AE 24.3+; bae-model has them).
+        ["firstLineIndent", "first_line_indent", "number"],
+        ["startIndent", "left_indent", "number"],
+        ["endIndent", "right_indent", "number"],
+        ["spaceBefore", "space_before", "number"],
+        ["spaceAfter", "space_after", "number"]
     ];
 
     Exporter.prototype.textDocument = function (td, info) {
@@ -1268,13 +1309,18 @@
                 o.box_position = [n(pos[0]), n(pos[1])];
             }
         }
+        // bae-model: horizontal / vertical (AE 24.3+).
+        var orientation = get("lineOrientation");
+        if (orientation !== undefined && typeof LineOrientation !== "undefined") {
+            o.line_orientation = orientation === LineOrientation.HORIZONTAL ? "horizontal" : "vertical";
+        }
         for (var i = 0; i < TEXT_EXTRA.length; i++) {
             var e = TEXT_EXTRA[i];
             var v = get(e[0]);
             if (v === undefined) {
                 continue;
             }
-            o[e[1]] = e[2] === "string" ? String(v) : (e[2] === "bool" ? !!v : n(v));
+            o[e[1]] = e[2] === "string" ? String(v) : (e[2] === "bool" ? !!v : (e[2] === "percent" ? n(v) * 100 : n(v)));
         }
         return {type: "text_document", value: o};
     };
@@ -1589,8 +1635,9 @@
         }
     };
 
-    /** AE renderer matchNames -> bae-model Comp.renderer tokens. */
-    var RENDERERS = {"ADBE Standard 3D": "classic_3d", "ADBE Ernst": "cinema_4d", "ADBE Advanced 3d": "advanced_3d"};
+    /** AE renderer matchNames -> bae-model Comp.renderer tokens (Classic 3D keeps
+     *  its pre-CS6 match name "ADBE Advanced 3d"; Advanced 3D is "ADBE Calder"). */
+    var RENDERERS = {"ADBE Advanced 3d": "classic_3d", "ADBE Calder": "advanced_3d", "ADBE Ernst": "cinema_4d"};
 
     /** Precompute layer paths so parents, track mattes and layer parameters can refer to any layer. */
     Exporter.prototype.compCtx = function (comp, compPath) {
@@ -2145,4 +2192,6 @@
     if (!noAutorun) {
         main();
     }
-}(this));
+// $.global: a file loaded with $.evalFile from inside a function (tools/ae/aectl does that) does not
+// get the global object as `this`.
+}(typeof $ !== "undefined" && $.global ? $.global : this));

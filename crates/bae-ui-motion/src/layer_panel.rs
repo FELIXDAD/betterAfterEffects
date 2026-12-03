@@ -16,6 +16,7 @@
 //! and Brushes panels' settings; Alt/Option-click sets the Clone Stamp source.
 
 mod liquify;
+pub(crate) mod roto;
 
 use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2};
@@ -24,7 +25,7 @@ use bae_motion::query::{self, CompInfo};
 use bae_ui::Accessible as _;
 use bae_ui::theme::{self, color};
 use bae_ui::{Panel, PanelContext, TabInfo, tr, widgets};
-use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::common::{self, EvalCache};
 use crate::gpu_preview::GpuPreview;
@@ -43,6 +44,10 @@ pub(crate) enum Show {
 
 #[derive(Default)]
 pub struct LayerPanel {
+    /// AE's viewer lock: the layer a locked panel keeps showing.
+    locked: bool,
+    pinned: Option<PrimPath>,
+    pub(crate) roto: roto::Brush,
     display: crate::source_view_menu::SourceView,
     tracks: crate::tracker::overlay::Overlay,
     eval: EvalCache,
@@ -53,6 +58,8 @@ pub struct LayerPanel {
     pub(crate) render: bool,
     /// The stroke being painted: layer pixels, when it started.
     stroke: Option<(Vec<DVec2>, std::time::Instant)>,
+    /// Puppet tools: pins added, selected and dragged here too (AE).
+    puppet: crate::viewer::puppet_tool::PuppetState,
     /// Clone Stamp: the source point (Alt/Option-click), layer pixels.
     clone_point: Option<DVec2>,
     /// The stroke being painted continues the previous one (Shift-drag).
@@ -69,6 +76,8 @@ pub struct LayerPanel {
     /// An end of the layer being dragged on the ruler: the in point (`true`)
     /// or the out point, and where it would go.
     trim: Option<(bool, Time)>,
+    /// Rulers, guides and their drags (Choose Grid and Guide Options).
+    rulers: crate::viewer::guides::Rulers,
     /// Magnification (1 = 100 %); `None` = Fit up to 100 %.
     pub(crate) zoom: Option<f32>,
     /// Legacy magnification: the part of a wheel notch not yet stepped.
@@ -111,6 +120,12 @@ pub(crate) fn open_clicked(
     tool: crate::tools::Tool,
     eval: &mut EvalCache,
 ) {
+    // AE: a camera or light has no Layer panel; double-clicking it opens its
+    // Camera Settings or Light Settings.
+    if camera_or_light(cx.stage, layer) {
+        crate::dialogs::layer_settings(cx, session, layer);
+        return;
+    }
     let prefs = crate::prefs::current(cx.resources);
     let paint =
         tool.is_layer_paint() && prefs.bool("composition.double_click_paint_roto_opens_layer");
@@ -176,12 +191,17 @@ pub(crate) fn open_clicked(
     cx.open_panel("layer");
 }
 
-/// The layer the panel shows: the one opened last, or the selected one.
+fn camera_or_light(stage: &bae_model::Stage, layer: &PrimPath) -> bool {
+    matches!(
+        query::layer_kind(stage, layer).as_deref(),
+        Some("camera" | "light")
+    )
+}
+
+/// The layer the panel shows: the one opened last (a double-click or Open
+/// Layer). AE: "Layer (none)" until then, whatever is selected.
 fn shown_layer(session: &SharedSession) -> Option<PrimPath> {
-    let s = session.lock();
-    s.layer_panel
-        .clone()
-        .or_else(|| s.selected_layers.first().cloned())
+    session.lock().layer_panel.clone()
 }
 
 /// `layer` alone in a comp the size of its bounds, at the origin, with its
@@ -214,7 +234,18 @@ pub(crate) fn alone(
     let mut out = comp.clone();
     out.width = size.x.ceil() as u32;
     out.height = size.y.ceil() as u32;
+    let baked: Vec<_> = l
+        .effects
+        .iter()
+        .filter_map(|e| e.param(bae_vision::FROZEN)?.as_prim_ref())
+        .filter_map(|path| comp.layer(path).cloned())
+        .map(|mut matte| {
+            matte.visible = false;
+            matte
+        })
+        .collect();
     out.layers = vec![l];
+    out.layers.extend(baked);
     out.camera = None;
     out.bg_color = [0.0, 0.0, 0.0, 0.0];
     Some((out, min))
@@ -225,44 +256,99 @@ impl Panel for LayerPanel {
         self.display.menu(ui);
     }
 
+    /// / (AE: Zoom to 100%): the layer at 100%, centred.
+    fn tool_scopes(&self, resources: &bae_app::Resources) -> &'static [&'static str] {
+        crate::paint_panels::tool_scopes(resources)
+    }
+
+    fn on_action(&mut self, action: &bae_ui::Invocation, cx: &mut PanelContext<'_>) -> bool {
+        if action.id == crate::viewer::ZOOM_100 {
+            self.zoom = Some(1.0);
+            self.pan = egui::Vec2::ZERO;
+            return true;
+        }
+        // Object Matte views: Alt/Option+4, 5, 6 and X (AE's CItem shortcuts).
+        if action.id == crate::viewer::display::SHOW_CHANNEL {
+            let channel = action.params.get("channel").and_then(|v| v.as_str());
+            return channel.is_some_and(|c| self.roto.view.shortcut(c));
+        }
+        if action.id == crate::viewer::display::XRAY {
+            self.roto.view.xray = !self.roto.view.xray;
+            return true;
+        }
+        // J / K also stop at the Object Matte span's ends and base frames.
+        let next = action.id == crate::actions::ids::NEXT_KEY;
+        if (next || action.id == crate::actions::ids::PREV_KEY) && !self.roto.stops.is_empty() {
+            let session = common::session(cx.resources);
+            if let Some(info) = common::active_comp(cx.stage, &session) {
+                let mut s = session.lock();
+                crate::actions::jump_to_key_with(cx.stage, &mut s, &info, next, &self.roto.stops);
+                return true;
+            }
+        }
+        false
+    }
+
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
         let session = common::session(cx.resources);
-        match shown_layer(&session) {
+        match self.layer(&session) {
             Some(l) if cx.stage.prim(&l).is_some() => {
                 common::related_tab(cx, "Layer", &l, &query::display_name_of(cx.stage, &l))
             }
-            _ => TabInfo::new(tr("Layer")),
+            // AE: "Layer (none)" when empty.
+            _ => TabInfo::new(format!("{} {}", tr("Layer"), tr("(none)"))),
         }
+        .viewer()
+        .locked(self.locked)
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let session = common::session(cx.resources);
         session.lock().sync(cx.stage);
+        if !self.locked {
+            self.pinned = None;
+        } else if self.pinned.is_none() {
+            self.pinned = shown_layer(&session);
+        }
         let full = ui.available_rect_before_wrap();
         let bar_h = 28.0;
         let ruler_h = 22.0;
+        let roto_tool = matches!(
+            crate::tools::shared(cx.resources).current(),
+            crate::tools::Tool::RotoBrush | crate::tools::Tool::RefineEdge
+        );
+        let span_h = if roto_tool { 24.0 } else { 0.0 };
         let area = Rect::from_min_max(
             full.min,
-            pos2(full.right(), full.bottom() - bar_h - ruler_h),
+            pos2(full.right(), full.bottom() - bar_h - ruler_h - span_h),
         );
         let ruler = Rect::from_min_max(
-            pos2(full.left(), area.bottom()),
-            pos2(full.right(), area.bottom() + ruler_h),
+            pos2(full.left(), area.bottom() + span_h),
+            pos2(full.right(), area.bottom() + span_h + ruler_h),
         );
         let bar = Rect::from_min_max(pos2(full.left(), ruler.bottom()), full.max);
+        // Choose Grid and Guide Options: this viewer's own; guides belong to
+        // the layer's source item.
+        let item = self.layer(&session).and_then(|l| {
+            cx.stage
+                .prim(&l)
+                .and_then(|v| v.value("source").and_then(|v| v.as_prim_ref()).cloned())
+        });
+        let mut opts =
+            crate::viewer::guides::source_view(cx.resources, cx.panel.as_str(), item.as_ref());
+        let (rulers, area) = crate::viewer::guides::layout(area, opts.rulers);
         ui.allocate_rect(full, Sense::hover());
         ui.painter()
             .rect_filled(area, 0.0, self.display.background(ui));
         let info = common::active_comp(cx.stage, &session);
-        let layer = shown_layer(&session).filter(|l| cx.stage.prim(l).is_some());
+        let layer = self.layer(&session).filter(|l| cx.stage.prim(l).is_some());
         let (Some(info), Some(layer)) = (info, layer) else {
-            ui.painter().text(
-                area.center(),
-                Align2::CENTER_CENTER,
-                tr("Double-click a layer in the Timeline to open it here."),
-                theme::small(),
-                color::TEXT_DIM,
-            );
+            // AE 26 offers the empty Composition panel's buttons and tip here.
+            crate::viewer::start::show(ui, area, cx, &session);
             return;
         };
         let time = session.lock().time(&info.path);
@@ -281,6 +367,13 @@ impl Panel for LayerPanel {
         let Some(evaluated) = comp.layer(&layer) else {
             return;
         };
+        let roto_index = evaluated
+            .effects
+            .iter()
+            .position(|e| e.match_name == bae_vision::ROTO);
+        if roto_tool && let Some(i) = roto_index {
+            self.show = Show::Effect(i);
+        }
         if let Some(effect) = session.lock().open_liquify.take()
             && let Some(index) = evaluated.effects.iter().position(|e| e.path == effect)
         {
@@ -297,6 +390,22 @@ impl Panel for LayerPanel {
             {
                 liquify::Editor::preview_overlay(e);
             }
+            // Object Matte shown: the panel's matte view (Alpha shows the
+            // alpha channel).
+            let matte_shown = matches!((self.show, self.render), (Show::Effect(i), true) if Some(i) == roto_index);
+            if matte_shown
+                && let Some(e) = roto_index.and_then(|i| one.layers[0].effects.get_mut(i))
+            {
+                self.roto.view.apply(e);
+            }
+            if let Some(g) = self.gpu.as_mut() {
+                g.display.channel = if matte_shown && self.roto.view.mode == roto::MatteMode::Alpha
+                {
+                    4
+                } else {
+                    0
+                };
+            }
             let source = cx
                 .stage
                 .prim(&evaluated.path)
@@ -306,11 +415,53 @@ impl Panel for LayerPanel {
             let panning = self.navigate(ui, cx, area, size);
             let (mut view, _) = self.view(area, size, ui.ctx().pixels_per_point());
             view.aspect = aspect;
+            if !panning && roto_tool {
+                let tool = crate::tools::shared(cx.resources);
+                self.roto.paint(
+                    ui,
+                    cx,
+                    area,
+                    &view,
+                    min,
+                    evaluated,
+                    &mut one.layers[0],
+                    tool.current(),
+                );
+            } else {
+                self.roto.cancel_stroke();
+            }
             self.picture(ui, cx, area, &one, min, evaluated, &view);
-            // Space pans whatever the tool (AE); a paint tool paints,
-            // otherwise a shown Liquify effect brushes.
-            if !panning
+            let frame = render::comp_rect(&view, one.width, one.height);
+            let clip = ui.painter_at(area);
+            crate::viewer::guides::paint_overlays(
+                cx.resources,
+                &clip,
+                &clip,
+                frame,
+                view.scale,
+                &opts,
+            );
+            let selection =
+                crate::tools::shared(cx.resources).current() == crate::tools::Tool::Selection;
+            let guide_busy = crate::viewer::guides::frame(
+                &mut self.rulers,
+                ui,
+                cx,
+                item.as_ref(),
+                &view,
+                area,
+                rulers,
+                &opts,
+                selection && !roto_tool && !panning,
+            );
+            self.roto.cursor(ui, area);
+            // Space pans whatever the tool (AE); a paint tool paints, a
+            // Puppet tool places pins, otherwise a shown Liquify effect brushes.
+            if !roto_tool
+                && !panning
+                && !guide_busy
                 && !self.paint(ui, cx, area, &view, min, evaluated)
+                && !self.puppet(ui, cx, &session, area, &view, &comp, &layer, time)
                 && let Show::Effect(index) = self.show
                 && let Some(fx) = evaluated.effects.get(index)
                 && fx.match_name == bae_effects::effects::liquify::MATCH_NAME
@@ -320,6 +471,19 @@ impl Panel for LayerPanel {
             }
         }
         self.liquify.update(ui, cx, &session);
+        self.roto.stops.clear();
+        if roto_tool && let Some(i) = roto_index {
+            self.roto.span(
+                ui,
+                cx,
+                &session,
+                Rect::from_min_max(area.left_bottom(), ruler.right_top()),
+                evaluated,
+                &evaluated.effects[i],
+                &info,
+                time,
+            );
+        }
         let in_out = (evaluated.timing.in_point, evaluated.timing.out_point);
         if let Some(edit) = self.time_ruler(ui, &session, &info, ruler, time, in_out) {
             trim(cx, &layer, edit);
@@ -329,8 +493,12 @@ impl Panel for LayerPanel {
             .iter()
             .map(|e| query::display_name_of(cx.stage, &e.path))
             .collect();
-        if let Some(edit) = self.bar(ui, bar, &info, time, &names, in_out) {
+        let before = opts;
+        if let Some(edit) = self.bar(ui, bar, &info, time, &names, in_out, &mut opts) {
             trim(cx, &layer, edit);
+        }
+        if opts != before {
+            crate::viewer::guides::set_source_view(cx.resources, cx.panel.as_str(), opts);
         }
     }
 
@@ -340,6 +508,15 @@ impl Panel for LayerPanel {
 }
 
 impl LayerPanel {
+    /// The layer shown: the one the panel is locked to, else the one opened
+    /// last.
+    fn layer(&self, session: &SharedSession) -> Option<PrimPath> {
+        self.pinned
+            .clone()
+            .filter(|_| self.locked)
+            .or_else(|| shown_layer(session))
+    }
+
     pub fn new(state: Option<&serde_json::Value>) -> Self {
         LayerPanel {
             display: state
@@ -561,6 +738,48 @@ impl LayerPanel {
         }
     }
 
+    /// The Puppet tools on the shown layer: its pins in layer space (the
+    /// picture's), added, selected and dragged as in the Composition viewer;
+    /// `false` when no Puppet tool is active.
+    #[allow(clippy::too_many_arguments)]
+    fn puppet(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+        area: Rect,
+        view: &View,
+        comp: &EvaluatedComp,
+        layer: &PrimPath,
+        time: Time,
+    ) -> bool {
+        let tool = crate::tools::shared(cx.resources).lock().current();
+        if crate::viewer::puppet_tool::pin_type(tool).is_none() {
+            return false;
+        }
+        // The layer alone with all its effects (the pins), placed as in the
+        // picture.
+        let Some((with_pins, _)) = alone(comp, layer, usize::MAX) else {
+            return true;
+        };
+        let resp = ui.interact(area, ui.id().with("puppet"), Sense::click_and_drag());
+        let painter = ui.painter_at(area);
+        crate::viewer::puppet_tool::frame(
+            &mut self.puppet,
+            ui,
+            &resp,
+            cx,
+            session,
+            &with_pins,
+            view,
+            tool,
+            &painter,
+            time,
+            std::slice::from_ref(layer),
+        );
+        true
+    }
+
     /// The paint tools: drag to paint a stroke; Alt/Option-click with the
     /// Clone Stamp sets its source. `false` when no paint tool is active.
     fn paint(
@@ -772,6 +991,7 @@ impl LayerPanel {
     }
 
     /// The bar under the ruler; returns a trim the { or } button asked for.
+    #[allow(clippy::too_many_arguments)]
     fn bar(
         &mut self,
         ui: &mut Ui,
@@ -780,6 +1000,7 @@ impl LayerPanel {
         time: Time,
         effects: &[String],
         (in_point, out_point): (Time, Time),
+        opts: &mut crate::viewer::guides::ViewOptions,
     ) -> Option<Trim> {
         ui.painter().rect_filled(bar, 0.0, color::PANEL);
         let mut child = ui.new_child(
@@ -818,6 +1039,8 @@ impl LayerPanel {
                     .color(color::TEXT),
             );
         }
+        // Choose grid and guide options (as in the Composition viewer).
+        crate::viewer::guides::options_button(ui, opts, false);
         ui.label(
             egui::RichText::new(tr("View:"))
                 .font(theme::small())
@@ -1018,6 +1241,7 @@ impl LayerPanel {
 /// Registers this module's panel (`MotionUiModule::build`).
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
+    crate::vision_bake::register(app);
     crate::register_panel(
         app,
         "layer",
@@ -1027,6 +1251,28 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
 
 /// Chinese (AE's zh_CN dictionary).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Refine Edge Canvas", "调整边缘画布"),
+    ("Object Matte Canvas", "对象遮罩画布"),
+    // AE 26 (LayerItemButtonBar/Tooltip/FreezeRotoBrush).
+    (
+        "Cache and lock Object Matte propagation",
+        "缓存和锁定对象遮罩传播",
+    ),
+    ("Freeze", "冻结"),
+    // AE's verb (LayerWindow/WarningBanner/RotoBrushIsFrozen: “请解冻以更新”).
+    ("Unfreeze", "解冻"),
+    ("Propagation Span", "传播范围"),
+    // AE 26: ItemButtonBar/ChannelPopup and LayerItemButtonBar/Tooltip.
+    ("Alpha Boundary", "Alpha 边界"),
+    ("Alpha Overlay", "Alpha 叠加"),
+    ("Refine Edge X-ray", "调整边缘 X 射线"),
+    ("Toggle Alpha @0", "切换 Alpha @0"),
+    ("Toggle Alpha Boundary @0", "切换 Alpha 边界 @0"),
+    ("Toggle Alpha Overlay @0", "切换 Alpha 叠加 @0"),
+    ("Toggle Refine Edge X-ray @0", "切换调整边缘 X 射线“@0”"),
+    ("Alpha Boundary/Overlay Color", "Alpha 边界/叠加颜色"),
+    ("Alpha Boundary/Overlay Opacity", "Alpha 边界/叠加不透明度"),
+    ("Frozen Matte", "冻结遮罩"),
     ("Set In Point to Current Time", "将入点设置为当前时间"),
     ("Set Out Point to Current Time", "将出点设置为当前时间"),
 ];

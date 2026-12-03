@@ -349,7 +349,7 @@ fn finder_open_goes_through_the_open_flow() {
 
     // Finder delivers OpenFiles after startup may already have drawn Home.
     let mut home = gui();
-    home.state_mut().workspace.start_without_project(false);
+    home.state_mut().workspace.start_without_project();
     settle(&mut home);
     assert!(find_text(&home, "Welcome to BAE").is_some());
     home.state_mut()
@@ -1467,11 +1467,15 @@ fn closing_the_project_empties_the_comp_and_timeline_tabs() {
             find_text(&h, "Comp 1").is_none(),
             "{away}: stale title painted"
         );
+        // AE: "Composition (none)" and "(none)" (spoken "Timeline (none)").
         assert!(
-            h.query_all_by_label("Composition").next().is_some(),
+            h.query_all_by_label("Composition (none)").next().is_some(),
             "{away}"
         );
-        assert!(h.query_all_by_label("Timeline").next().is_some(), "{away}");
+        assert!(
+            h.query_all_by_label("Timeline (none)").next().is_some(),
+            "{away}"
+        );
         // A new comp shows its name again.
         new_comp(&mut h);
         assert_eq!(tabs(&h, "Comp 1"), (true, true), "{away}: new comp");
@@ -1519,4 +1523,94 @@ fn render_queue_belongs_to_the_project() {
             "{away:?}"
         );
     }
+}
+
+/// The lowest painted `label` (an alert's buttons sit at its bottom).
+fn alert_button(h: &Ui, label: &str) -> Rect {
+    find_texts(h, |t| t == label)
+        .into_iter()
+        .max_by(|a, b| a.top().total_cmp(&b.top()))
+        .unwrap_or_else(|| panic!("no {label:?} button"))
+}
+
+/// The unsaved-changes question is AE's alert, not a system message box: the
+/// buttons in AE's order for the platform, menus wait while it is open, Esc
+/// keeps the project, D (Don't Save) drops the changes, Enter saves; errors are
+/// OK alerts.
+#[test]
+fn questions_and_errors_are_ae_alerts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut gui = Gui::new();
+    gui.alerts = true;
+    let mut h = gui_with(gui);
+    let close = || Invocation::new(bae_ui::action::ids::CLOSE_PROJECT);
+    comp_with(&mut h, &["motion.layer.new.solid"]);
+
+    h.state_mut().invoke(close());
+    settle(&mut h);
+    assert!(
+        find_text(&h, "Save changes to “Untitled Project” before closing?").is_some(),
+        "no unsaved-changes alert"
+    );
+    let (save, dont, cancel) = (
+        alert_button(&h, "Save"),
+        alert_button(&h, "Don't Save"),
+        alert_button(&h, "Cancel"),
+    );
+    if cfg!(target_os = "macos") {
+        assert!(cancel.left() < dont.left() && dont.left() < save.left());
+    } else {
+        assert!(save.left() < dont.left() && dont.left() < cancel.left());
+    }
+    assert!(
+        !h.state_mut().menu("motion.layer.new.solid"),
+        "a menu command ran behind the alert"
+    );
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(
+        h.state().workspace.current_alert().is_none(),
+        "Esc kept the alert"
+    );
+    assert!(h.state().active_comp().is_some() && h.state().doc.is_dirty());
+
+    h.state_mut().invoke(close());
+    settle(&mut h);
+    key(&mut h, Modifiers::NONE, Key::D);
+    assert!(h.state().workspace.current_alert().is_none());
+    assert!(
+        h.state().active_comp().is_none(),
+        "Don't Save kept the comp"
+    );
+
+    // Enter saves (the save dialog asks where), then the project closes.
+    comp_with(&mut h, &["motion.layer.new.solid"]);
+    let path = dir.path().join("Alert.bae");
+    h.state_mut().dialogs.save.push_back(Some(path.clone()));
+    h.state_mut().invoke(close());
+    settle(&mut h);
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(path.exists(), "Save did not write {}", path.display());
+    assert!(h.state().active_comp().is_none());
+
+    // A project that does not open: an error alert with OK.
+    h.state_mut().invoke(Invocation::with_params(
+        bae_ui::action::ids::OPEN_PROJECT,
+        json!({ "path": dir.path().join("Missing.bae") }),
+    ));
+    settle(&mut h);
+    let alert = h
+        .state()
+        .workspace
+        .current_alert()
+        .cloned()
+        .expect("error alert");
+    assert_eq!(alert.kind, bae_ui::dialog::AlertKind::Error);
+    alert_button(&h, "OK");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    assert!(h.state().workspace.current_alert().is_none());
+    assert!(
+        h.state().dialogs.unexpected.is_empty(),
+        "{:?}",
+        h.state().dialogs.unexpected
+    );
 }

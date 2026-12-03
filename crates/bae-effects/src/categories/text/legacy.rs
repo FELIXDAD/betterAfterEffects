@@ -30,8 +30,7 @@ fn evaluate(p:vec2f)->vec4f {
 };
 
 pub(super) fn register(r: &mut Registry) {
-    r.effects.extend([builtin(false), builtin(true)]);
-    r.prewarm.push(prewarm);
+    r.native(prewarm, [builtin(false), builtin(true)]);
 }
 fn prewarm(rt: &gpu::Runtime, f: wgpu::TextureFormat) -> Result<(), RenderError> {
     COMPOSE.kernel(rt, f)?;
@@ -124,14 +123,14 @@ fn builtin(path: bool) -> Builtin {
             &mut b,
             12,
             "Vertex 1 / Circle Center",
-            "顶点 1 / 圆心",
+            "顶点 1/圆心",
             [64., 180.],
         );
         point(
             &mut b,
             13,
             "Tangent 1 / Circle Point",
-            "切线 1 / 圆上点",
+            "切线 1/圆点",
             [200., 60.],
         );
         point(&mut b, 14, "Tangent 2", "切线 2", [440., 300.]);
@@ -190,7 +189,7 @@ fn builtin(path: bool) -> Builtin {
                 &["左对齐", "居中", "右对齐"][..]
             },
         ),
-        (9, &["仅填充", "仅描边", "填充在描边上", "描边在填充上"][..]),
+        (9, &["仅填充", "仅描边", "在描边上填充", "在填充上描边"][..]),
         (11, &["贝塞尔", "圆", "环", "直线"][..]),
     ] {
         if fx.def().param(i).is_some() {

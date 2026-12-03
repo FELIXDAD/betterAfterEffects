@@ -12,14 +12,12 @@ pub(crate) mod ocio;
 pub(crate) fn register(registry: &mut Registry) {
     cc::register(registry);
     three_way::register(registry);
-    registry.effects.push(deflicker::builtin());
-    registry.prewarm.push(deflicker::prewarm);
+    registry.native(deflicker::prewarm, [deflicker::builtin()]);
     super::packages(
         registry,
         &[embedded!("color", ["shaders/cc_color_neutralizer.wgsl"])],
     );
     registry.effects.extend(ocio::entries());
-    registry.prewarm.push(effects::color::prewarm);
     packages(
         registry,
         &[
@@ -68,21 +66,33 @@ pub(crate) fn register(registry: &mut Registry) {
             embedded!("vibrance", ["shaders/vibrance.wgsl"]),
         ],
     );
-    registry.effects.extend(effects::color::auto::builtins());
-    registry.effects.push(effects::color::colorama::builtin());
-    registry.effects.push(effects::color::lumetri::builtin());
+    registry.native(effects::color::prewarm, effects::color::auto::builtins());
+    registry.native(
+        effects::color::prewarm,
+        [effects::color::colorama::builtin()],
+    );
+    registry.native(
+        effects::color::lumetri::prewarm,
+        [effects::color::lumetri::builtin()],
+    );
     let (curves, zh) = effects::color::Curves::new();
-    registry.effects.push(rust_builtin(
-        (Arc::new(curves), zh),
-        "curves",
-        "曲线",
-        &["curve", "曲线"],
-    ));
+    registry.native(
+        effects::color::prewarm,
+        [rust_builtin(
+            (Arc::new(curves), zh),
+            "curves",
+            "曲线",
+            &["curve", "曲线"],
+        )],
+    );
     let (shadow, zh) = effects::color::ShadowHighlight::new();
-    registry.effects.push(rust_builtin(
-        (Arc::new(shadow), zh),
-        "shadow-highlight",
-        "阴影/高光",
-        &["shadows", "highlights", "阴影", "高光"],
-    ));
+    registry.native(
+        effects::color::prewarm,
+        [rust_builtin(
+            (Arc::new(shadow), zh),
+            "shadow-highlight",
+            "阴影/高光",
+            &["shadows", "highlights", "阴影", "高光"],
+        )],
+    );
 }

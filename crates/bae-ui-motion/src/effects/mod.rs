@@ -16,7 +16,7 @@ pub mod manager;
 mod pinyin;
 mod warp_grid;
 
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock};
 
 use bae_app::{Registry, Resources};
 use bae_effects::EffectInfo;
@@ -99,7 +99,35 @@ impl EffectRegistries {
 static GLOBAL: RwLock<Option<EffectRegistries>> = RwLock::new(None);
 
 pub(crate) fn set_global(registries: EffectRegistries) {
+    bae_anim::set_effect_params(Arc::new(ParamNames(registries.defs.clone())));
     *GLOBAL.write().unwrap_or_else(|e| e.into_inner()) = Some(registries);
+}
+
+/// Parameter names for expressions (`effect("Gaussian Blur")("Blurriness")`,
+/// `("模糊度")` as zh AE writes it) from the effect definitions.
+struct ParamNames(Arc<Registry<EffectDef>>);
+
+impl bae_anim::EffectParams for ParamNames {
+    fn id(&self, match_name: &str, name: &str) -> Option<u32> {
+        let def = self.0.get(&registry_id(match_name))?;
+        def.params
+            .iter()
+            .find(|p| {
+                p.name == name
+                    || i18n::translation(&p.name) == Some(name)
+                    || p.match_name.as_deref() == Some(name)
+            })
+            .map(|p| p.id)
+    }
+
+    fn name(&self, match_name: &str, id: u32) -> Option<String> {
+        let def = self.0.get(&registry_id(match_name))?;
+        def.param(id).map(|p| p.name.clone())
+    }
+
+    fn count(&self, match_name: &str) -> Option<usize> {
+        Some(self.0.get(&registry_id(match_name))?.params.len())
+    }
 }
 
 /// The effect registries of `resources`, or the process-wide ones.
@@ -124,6 +152,16 @@ pub(crate) fn effect_name(match_name: &str, def: Option<&EffectDef>) -> String {
     match def {
         Some(d) => i18n::tr(&d.name).to_owned(),
         None => match_name.to_owned(),
+    }
+}
+
+/// Whether AE marks `match_name` as GPU accelerated (the badge after the fx
+/// switch in Effect Controls): AE's published flag for its own effects, the
+/// definition's for plugin effects.
+pub(crate) fn gpu_accelerated(match_name: &str, def: Option<&EffectDef>) -> bool {
+    match directory().iter().find(|e| e.match_name == match_name) {
+        Some(e) => e.capabilities & 8 != 0,
+        None => def.is_some_and(|d| d.gpu),
     }
 }
 
@@ -211,19 +249,73 @@ pub(crate) fn layer_masks(stage: &Stage, effect: &PrimPath) -> Vec<PrimPath> {
         .collect()
 }
 
-/// A dragged effect (Effects & Presets → a layer in the timeline or viewer).
+/// An effect or animation preset dragged from Effects & Presets onto a layer
+/// (in the Timeline or the viewer) or into Effect Controls.
 #[derive(Clone, Debug)]
-pub(crate) struct EffectDrag(pub String);
+pub(crate) enum EffectDrag {
+    Effect(String),
+    Preset(std::sync::Arc<[bae_motion::effect::PresetEffect]>),
+}
 
-/// The match name of the last applied effect (Effect ▸ Last Effect).
-static LAST: Mutex<Option<String>> = Mutex::new(None);
+impl EffectDrag {
+    /// Apply it to `layers` (one undo step).
+    pub(crate) fn apply(&self, cx: &mut PanelContext<'_>, layers: &[PrimPath]) {
+        match self {
+            EffectDrag::Effect(m) => apply(cx, layers, m),
+            EffectDrag::Preset(effects) => crate::presets::apply_to_layers(cx, layers, effects),
+        }
+    }
+}
 
-/// Applies `match_name` to `layers` (one undo step) and remembers it for
-/// Effect ▸ Last Effect.
+/// The layers of `layers` that can take an effect (AE: not lights or
+/// cameras; audio layers only audio effects), and whether a light or camera
+/// was left out.
+fn applicable(cx: &PanelContext<'_>, layers: &[PrimPath], audio: bool) -> (Vec<PrimPath>, bool) {
+    let mut refused = false;
+    let layers = layers
+        .iter()
+        .filter(
+            |l| match bae_motion::query::layer_kind(cx.stage, l).as_deref() {
+                Some("camera" | "light") => {
+                    refused = true;
+                    false
+                }
+                Some("audio") => audio,
+                _ => true,
+            },
+        )
+        .cloned()
+        .collect();
+    (layers, refused)
+}
+
+/// Whether `match_name` is an audio effect (the only kind audio layers take).
+fn is_audio(cx: &PanelContext<'_>, match_name: &str) -> bool {
+    registries(cx.resources)
+        .and_then(|r| r.def(match_name))
+        .is_some_and(|d| d.category == "Audio")
+}
+
+/// AE's message when an effect only met lights and cameras.
+pub(crate) fn refuse_lights_and_cameras(cx: &PanelContext<'_>) {
+    crate::dialogs::alert(
+        cx,
+        bae_ui::tr("Effect"),
+        bae_ui::tr("Effects cannot be applied to lights or cameras.").to_owned(),
+    );
+}
+
+/// Applies `match_name` to the `layers` that can take it (one undo step) and
+/// remembers it for Effect ▸ Last Effect.
 pub(crate) fn apply(cx: &mut PanelContext<'_>, layers: &[PrimPath], match_name: &str) {
+    let (layers, refused) = applicable(cx, layers, is_audio(cx, match_name));
     if layers.is_empty() {
+        if refused {
+            refuse_lights_and_cameras(cx);
+        }
         return;
     }
+    let layers = layers.as_slice();
     // AE selects the applied effect (its point controls show in the viewer).
     let before = layers
         .iter()
@@ -244,10 +336,11 @@ pub(crate) fn apply(cx: &mut PanelContext<'_>, layers: &[PrimPath], match_name: 
         bae_ui::action::ids::OPEN_PANEL,
         json!({"id": "effect_controls"}),
     );
-    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some(match_name.to_owned());
+    common::session(cx.resources).lock().last_effect = Some(match_name.to_owned());
 }
 
-fn selected_layers(cx: &PanelContext<'_>) -> Vec<PrimPath> {
+/// The selected layers of the active composition.
+pub(crate) fn selected_layers(cx: &PanelContext<'_>) -> Vec<PrimPath> {
     let session = common::session(cx.resources);
     if common::active_comp(cx.stage, &session).is_none() {
         return Vec::new();
@@ -298,7 +391,7 @@ impl ActionHandler for EffectActions {
                 true
             }
             LAST_EFFECT => {
-                let last = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let last = common::session(cx.resources).lock().last_effect.clone();
                 if let Some(m) = last {
                     apply(cx, &layers, &m);
                 }
@@ -324,7 +417,7 @@ fn has_layers(cx: &bae_ui::menu::MenuContext<'_>) -> bool {
 
 /// Enabled check of Effect ▸ Last Effect.
 pub(crate) fn last_effect_enabled(cx: &bae_ui::menu::MenuContext<'_>) -> bool {
-    LAST.lock().unwrap_or_else(|e| e.into_inner()).is_some() && has_layers(cx)
+    common::session(cx.resources).lock().last_effect.is_some() && has_layers(cx)
 }
 
 /// Enabled check of Effect ▸ Remove All: selected layers with effects.
@@ -351,8 +444,29 @@ fn menu_sort_key(title: &str) -> String {
     zh_sort_key(title)
 }
 
+/// Effect ▸ Immersive Video in Chinese, top to bottom as AE 26 lists it (read
+/// on zh AE 26 for Windows, #731): neither pinyin nor the English order, so it
+/// is fixed here. English AE sorts the group alphabetically like every other.
+const ZH_IMMERSIVE_VIDEO: [&str; 12] = [
+    "VR 球面到平面",
+    "VR 分形杂色",
+    "VR 锐化",
+    "VR 模糊",
+    "VR 转换器",
+    "VR 降噪",
+    "VR 数字故障",
+    "VR 色差",
+    "VR 平面到球面",
+    "VR 发光",
+    "VR 旋转球面",
+    "VR 颜色渐变",
+];
+
 /// [`menu_sort_key`] in Chinese.
 fn zh_sort_key(title: &str) -> String {
+    if let Some(i) = ZH_IMMERSIVE_VIDEO.iter().position(|n| *n == title) {
+        return format!("vr\u{1}{i:02}");
+    }
     let mut out = String::with_capacity(title.len() * 2);
     for c in title.chars() {
         match pinyin::PINYIN.binary_search_by_key(&c, |(k, _)| *k) {
@@ -425,6 +539,38 @@ mod directory_tests {
                 "雾 3D",
             ]
         );
+    }
+
+    /// #731: Effect ▸ Immersive Video in Chinese keeps AE 26's own order.
+    #[test]
+    fn chinese_immersive_video_keeps_aes_order() {
+        let mut names: Vec<&str> = directory()
+            .iter()
+            .filter(|e| e.category == "Immersive Video")
+            .map(|e| e.name_zh)
+            .collect();
+        names.sort_by_key(|n| zh_sort_key(n));
+        assert_eq!(names, ZH_IMMERSIVE_VIDEO);
+    }
+
+    #[test]
+    fn gpu_badge_follows_ae_effect_list() {
+        assert!(gpu_accelerated("ADBE Gaussian Blur 2", None));
+        assert!(!gpu_accelerated("ADBE Gaussian Blur", None));
+        assert!(!gpu_accelerated("ADBE Echo", None));
+        // Plugin effects: their definition says.
+        let mut def = bae_model::EffectDef {
+            match_name: "com.example.glow".into(),
+            name: "Glow".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: true,
+        };
+        assert!(gpu_accelerated("com.example.glow", Some(&def)));
+        def.gpu = false;
+        assert!(!gpu_accelerated("com.example.glow", Some(&def)));
     }
 
     #[test]

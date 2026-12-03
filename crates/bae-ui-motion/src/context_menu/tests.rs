@@ -55,7 +55,11 @@ fn node_lines(nodes: &'static [Node], out: &mut Vec<Line>) {
             continue;
         }
         match &nodes[i] {
-            Node::Item(it) if it.platform.current() && it.status != catalog::Status::Dynamic => {
+            Node::Item(it)
+                if it.platform.current()
+                    && it.status != catalog::Status::Dynamic
+                    && it.ae != catalog::BAE_ONLY =>
+            {
                 out.push(item(it.title))
             }
             Node::Item(_) => {}

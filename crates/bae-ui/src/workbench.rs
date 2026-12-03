@@ -43,9 +43,10 @@ pub(crate) use shortcuts::ZH as SHORTCUTS_ZH;
 pub use shortcuts::presets::FOLDER as SHORTCUT_PRESETS_FOLDER;
 
 /// Height of the status strip at the bottom of the window.
-pub const STATUS_H: f32 = 20.0;
-/// Width of the workspace bar at the right of the toolbar (AE 2026 default window).
-const WORKSPACE_BAR_W: f32 = 525.5;
+pub const STATUS_H: f32 = 0.0;
+/// Width of the workspace bar at the right of the toolbar (AE 26 at 1920 pt:
+/// its divider at x 1353, Default … Libraries and » fit).
+const WORKSPACE_BAR_W: f32 = 567.0;
 
 /// What the workbench remembers between sessions.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -114,7 +115,7 @@ const AE_TOOLS: [(Icon, &str); 18] = [
     (Icon::Brush, "Brush Tool"),
     (Icon::CloneStamp, "Clone Stamp Tool"),
     (Icon::Eraser, "Eraser Tool"),
-    (Icon::RotoBrush, "Roto Brush Tool"),
+    (Icon::RotoBrush, "Object Matte Tool"),
     (Icon::Puppet, "Puppet Position Pin Tool"),
 ];
 
@@ -227,11 +228,10 @@ impl Workbench {
         self
     }
 
-    /// Whether a modal dialog is open: the welcome / role picker or a module
-    /// dialog. Hosts use it to disable the native menu bar, like AE.
+    /// Whether a modal dialog is open (naming a workspace, a module dialog, or
+    /// one of the host's). Hosts use it to disable the native menu bar, like AE.
     pub fn modal_open(&self, resources: &bae_app::Resources) -> bool {
-        self.role_picker_open()
-            || self.dialogs.naming_workspace()
+        self.dialogs.naming_workspace()
             || self.external_modal
             || self.editor.open
             || self
@@ -714,6 +714,7 @@ impl Workbench {
     ) -> Vec<Invocation> {
         self.refresh_registries();
         crate::a11y::install(ui.ctx());
+        crate::theme::sync_contrast(ui);
         ime_undo_before(ui.ctx());
         // A modal dialog (the welcome / role picker, an external window such as
         // Preferences, a module dialog) owns the keyboard: no shortcuts and no
@@ -721,7 +722,7 @@ impl Workbench {
         let modal = self.modal_open(cx.resources) || crate::color_picker::open_last_pass(ui.ctx());
         crate::panel::set_modal_open(ui.ctx(), modal);
         if !modal {
-            self.collect_shortcuts(ui.ctx());
+            self.collect_shortcuts(ui.ctx(), cx.resources);
         }
 
         let full = ui.max_rect();
@@ -729,10 +730,12 @@ impl Workbench {
         titlebar::show(ui, cx.title, cx.dirty);
 
         // Toolbar strip: tools on the left, workspaces on the right.
-        let top = full.top() + titlebar::height() + 0.5;
+        // AE 26: the toolbar right under the title bar's line, 40 pt, then a
+        // 2 pt black gap above the panels.
+        let top = full.top() + titlebar::height();
         let toolbar = Rect::from_min_max(
             pos2(full.left(), top),
-            pos2(full.right(), top + metrics::TOOLBAR_H - 0.5),
+            pos2(full.right(), top + metrics::TOOLBAR_H),
         );
         ui.painter().rect_filled(toolbar, 0.0, color::PANEL);
         let bar_w = WORKSPACE_BAR_W.min(toolbar.width() * 0.5);
@@ -750,22 +753,33 @@ impl Workbench {
         }
         self.workspace_bar(ui, ws_rect);
 
-        // Status strip.
+        // AE has no status strip: the panels reach the window's bottom edge.
+        // The status line (GPU, frame time) is drawn only while
+        // STATUS_H is non-zero.
         let status_rect = Rect::from_min_max(pos2(full.left(), full.bottom() - STATUS_H), full.max);
-        ui.painter().rect_filled(status_rect, 0.0, color::PANEL);
-        let mut status_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(status_rect.shrink2(vec2(8.0, 0.0)))
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        status(&mut status_ui);
+        if STATUS_H > 0.0 {
+            ui.painter().rect_filled(status_rect, 0.0, color::PANEL);
+            let mut status_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(status_rect.shrink2(vec2(8.0, 0.0)))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            status(&mut status_ui);
+        } else {
+            // Without a strip, what the host shows (a notice) floats at the
+            // lower left above the panels.
+            egui::Area::new(egui::Id::new("bae-status-notice"))
+                .order(egui::Order::Foreground)
+                .interactable(false)
+                .pivot(egui::Align2::LEFT_BOTTOM)
+                .fixed_pos(pos2(full.left() + 8.0, full.bottom() - 28.0))
+                .show(ui.ctx(), status);
+        }
 
         // Dock.
         let dock_rect = Rect::from_min_max(
-            pos2(
-                full.left() + 1.0,
-                toolbar.bottom() + metrics::TOOLBAR_GAP - 0.5,
-            ),
+            pos2(full.left() + 1.0, toolbar.bottom() + metrics::TOOLBAR_GAP),
+            // AE leaves a 1 pt black edge under the panels.
             pos2(full.right() - 1.0, status_rect.top() - 1.0),
         );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(dock_rect));
@@ -797,6 +811,31 @@ impl Workbench {
         std::mem::take(&mut self.requests.invocations)
     }
 
+    /// Draw an existing panel across the window without changing the dock.
+    /// The ordinary shortcuts still reach the workbench during presentation.
+    pub fn present_panel(
+        &mut self,
+        ui: &mut Ui,
+        cx: &WorkbenchContext<'_>,
+        panel: PanelId,
+    ) -> Vec<Invocation> {
+        self.collect_shortcuts(ui.ctx(), cx.resources);
+        let kinds = self.kinds.snapshot();
+        let mut host = Host {
+            dismissed_coachmarks: None,
+            save_requested: &mut self.save_requested,
+            panels: &mut self.panels,
+            kinds: &kinds,
+            saved: &mut self.state.panels,
+            cx,
+            requests: &mut self.requests,
+            focused: Some(panel.clone()),
+        };
+        host.ui(ui, &panel);
+        self.apply_panel_requests(cx);
+        std::mem::take(&mut self.requests.invocations)
+    }
+
     /// A module's toolbar (tools and tool options) left of the workspace bar.
     fn module_toolbar(
         &mut self,
@@ -813,8 +852,19 @@ impl Workbench {
             }
             self.toolbars_loaded.push(keymap_id.to_owned());
         }
+        // AE 26: a grip at the far left, the first tool centered 24 pt in.
+        let grip_x = toolbar.left() + 6.0;
+        let mut y = toolbar.top() + 12.0;
+        while y < toolbar.bottom() - 12.0 {
+            ui.painter().rect_filled(
+                Rect::from_min_size(pos2(grip_x, y), vec2(1.0, 1.0)),
+                0.0,
+                color::DIVIDER,
+            );
+            y += 2.0;
+        }
         let area = Rect::from_min_max(
-            toolbar.min + vec2(20.0, 4.0),
+            toolbar.min + vec2(12.0, 4.0),
             pos2(right - 8.0, toolbar.bottom() - 4.0),
         );
         let mut row = ui.new_child(
@@ -849,7 +899,7 @@ impl Workbench {
         for (i, (icon, name)) in AE_TOOLS.into_iter().enumerate() {
             let selected = i == self.tool;
             // One tool is active at a time: radio buttons.
-            let resp = icons::button(&mut tools, icon, 24.0, selected).labeled_toggle(
+            let resp = icons::tool_button(&mut tools, icon, 24.0, selected).labeled_toggle(
                 egui::WidgetType::RadioButton,
                 tr(name),
                 selected,
@@ -891,7 +941,7 @@ impl Workbench {
     /// Turn key presses (and copy/cut/paste) into invocations through the keymap,
     /// consuming the events they trigger. Keys the focused widget uses stay with
     /// it ([`KeyFocus`]); with nothing focused every bound key is a shortcut.
-    fn collect_shortcuts(&mut self, ctx: &Context) {
+    fn collect_shortcuts(&mut self, ctx: &Context, resources: &Resources) {
         let focus = KeyFocus::of(ctx);
         let typing = focus == KeyFocus::Text;
         // An open menu or popup closes on Esc before Esc is a shortcut; so
@@ -899,8 +949,35 @@ impl Workbench {
         // frame began).
         let popup = egui::Popup::is_any_open(ctx);
         let esc_focus = self.focus_before;
-        let focused = self.dock.focused_panel().map(|p| p.kind().to_owned());
+        // A panel can be in a narrower scope than its kind (a viewer editing
+        // text): its own bindings win even over keys the text field keeps.
+        let own_scope = self
+            .dock
+            .focused_panel()
+            .and_then(|p| self.panels.get(p))
+            .and_then(|panel| panel.key_scope());
+        let focused = own_scope
+            .map(str::to_owned)
+            .or_else(|| self.dock.focused_panel().map(|p| p.kind().to_owned()));
+        let own =
+            |b: &crate::keymap::Binding| own_scope.is_some() && b.when.as_deref() == own_scope;
+        let tool_scopes = self
+            .dock
+            .focused_panel()
+            .and_then(|p| self.panels.get(p))
+            .map_or(&[][..], |panel| panel.tool_scopes(resources));
         let keymap = &self.keymap;
+        // A tool's scope first (its own bindings only), then the panel's.
+        let lookup = |key: Key, physical: Option<Key>, mods: egui::Modifiers| {
+            tool_scopes
+                .iter()
+                .find_map(|scope| {
+                    keymap
+                        .match_event(key, physical, mods, Some(scope))
+                        .filter(|b| b.when.as_deref() == Some(*scope))
+                })
+                .or_else(|| keymap.match_event(key, physical, mods, focused.as_deref()))
+        };
         let mut hits = Vec::new();
         let held = ctx.input_mut(|input| {
             // egui-winit turns every Cmd/Ctrl+C / X / V into Copy / Cut / Paste,
@@ -916,19 +993,19 @@ impl Workbench {
                     true
                 }
                 Event::Copy | Event::Cut | Event::Paste(_)
-                    if mods.command && (mods.shift || mods.alt) && !typing =>
+                    if mods.command && (mods.shift || mods.alt) =>
                 {
                     let key = match event {
                         Event::Copy => Key::C,
                         Event::Cut => Key::X,
                         _ => Key::V,
                     };
-                    match keymap.match_event(key, Some(key), mods, focused.as_deref()) {
-                        Some(binding) => {
+                    match lookup(key, Some(key), mods) {
+                        Some(binding) if !typing || own(binding) => {
                             hits.push(binding.invocation());
                             false
                         }
-                        None => true,
+                        _ => true,
                     }
                 }
                 Event::Key {
@@ -938,13 +1015,11 @@ impl Workbench {
                     modifiers,
                     ..
                 } => {
-                    let Some(binding) =
-                        keymap.match_event(*key, *physical_key, *modifiers, focused.as_deref())
-                    else {
+                    let Some(binding) = lookup(*key, *physical_key, *modifiers) else {
                         return true;
                     };
                     let esc = *key == Key::Escape && modifiers.is_none();
-                    if focus.reserves(&binding.chord)
+                    if (focus.reserves(&binding.chord) && !own(binding))
                         || (esc && (popup || esc_focus.reserves(&binding.chord)))
                     {
                         return true;
@@ -982,6 +1057,18 @@ impl Workbench {
         }
         for id in std::mem::take(&mut self.requests.open) {
             self.open_panel(id);
+        }
+        for (id, beside) in std::mem::take(&mut self.requests.split) {
+            self.dock
+                .open_near(id.clone(), std::slice::from_ref(&beside));
+            if let Some(frame) = self.dock.frame_of(&beside) {
+                self.dock
+                    .move_panel(&id, frame, crate::dock::DropZone::Right, None);
+            }
+            self.dock.focus_panel(&id);
+        }
+        for (id, [dx, dy]) in std::mem::take(&mut self.requests.grow) {
+            self.dock.grow_floating(&id, egui::vec2(dx, dy));
         }
     }
 
@@ -1139,6 +1226,27 @@ impl Workbench {
             }
             ids::MAXIMIZE_FRAME => {
                 self.dock.toggle_maximize(None);
+                true
+            }
+            ids::NEXT_TAB | ids::PREVIOUS_TAB => {
+                self.dock
+                    .cycle_tab(if inv.id == ids::NEXT_TAB { 1 } else { -1 });
+                true
+            }
+            ids::CLOSE_SAME_KIND => {
+                if let Some(focused) = self.dock.focused_panel().cloned() {
+                    let same: Vec<PanelId> = self
+                        .dock
+                        .frame_ids()
+                        .into_iter()
+                        .filter_map(|f| self.dock.frame(f))
+                        .flat_map(|f| f.tabs.clone())
+                        .filter(|p| p.kind() == focused.kind())
+                        .collect();
+                    for p in same {
+                        self.close_panel(&p, cx);
+                    }
+                }
                 true
             }
             ids::EDIT_WORKSPACES => {
@@ -1300,18 +1408,19 @@ impl KeyFocus {
     }
 }
 
-/// Keys egui widgets use while focused: Space / Enter press buttons and toggle
-/// checkboxes, Tab / Shift+Tab move focus, arrows change sliders and drag
-/// values, Esc leaves.
+/// Keys egui widgets use while focused: Space / Enter (either Enter key) press
+/// buttons and toggle checkboxes, Tab / Shift+Tab move focus, arrows change
+/// sliders and drag values, Esc leaves.
 fn reserved_by_focused_widget(chord: &Chord) -> bool {
     use Key::*;
     !chord.command
         && !chord.alt
         && !chord.mac_ctrl
-        && matches!(
-            chord.key,
-            Space | Enter | Tab | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
-        )
+        && (chord.key == crate::keymap::PAD_ENTER
+            || matches!(
+                chord.key,
+                Space | Enter | Tab | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
+            ))
 }
 
 fn reserved_while_typing(chord: &Chord) -> bool {
@@ -1334,7 +1443,7 @@ fn reserved_while_typing(chord: &Chord) -> bool {
             | Escape
     );
     let text_command = chord.command && !chord.alt && matches!(chord.key, Z | Y | A | C | V | X);
-    editing || text_command
+    editing || chord.key == crate::keymap::PAD_ENTER || text_command
 }
 
 /// Adapts registered panels to the dock.
@@ -2188,71 +2297,28 @@ mod tests {
         assert_eq!(wb.workspaces().count(), 3);
         assert!(wb.handle(&Invocation::new(ids::EDIT_WORKSPACES), &cx));
         frame(&mut wb, vec![]);
-        wb.show_role_picker();
-        frame(&mut wb, vec![]);
     }
 
-    /// Issue #112: while the modal welcome / role picker is open, shortcuts
-    /// and panel keys do not reach the project behind it.
+    /// Issue #112: while a modal dialog (here: naming a new workspace) is
+    /// open, shortcuts and panel keys do not reach the project behind it.
     #[test]
     fn no_shortcuts_behind_a_modal() {
         let (kinds, presets, keymaps, actions) = registries();
         let mut wb =
             Workbench::with_registries(kinds, presets, keymaps, actions, WorkbenchState::default());
         let ctx = crate::testing::ctx_with_fonts();
-        wb.show_role_picker();
+        wb.dialogs.start_naming();
         frame_in(&ctx, &mut wb, vec![]);
         assert!(frame_in(&ctx, &mut wb, vec![key(Key::U, Modifiers::NONE)]).is_empty());
         assert!(crate::panel::modal_open(&ctx));
         frame_in(&ctx, &mut wb, vec![key(Key::Escape, Modifiers::NONE)]);
-        assert!(!wb.role_picker_open());
+        assert!(!wb.dialogs.naming_workspace());
         frame_in(&ctx, &mut wb, vec![]);
         assert!(!crate::panel::modal_open(&ctx));
         assert_eq!(
             frame_in(&ctx, &mut wb, vec![key(Key::U, Modifiers::NONE)]),
             vec![Invocation::new("layer.reveal_keyframes")]
         );
-    }
-
-    #[test]
-    fn role_picker_closes_on_escape_and_outside_click() {
-        let (kinds, presets, keymaps, actions) = registries();
-        let mut wb =
-            Workbench::with_registries(kinds, presets, keymaps, actions, WorkbenchState::default());
-        let ctx = crate::testing::ctx_with_fonts();
-        let pointer = |pos: egui::Pos2, pressed: bool| {
-            vec![
-                Event::PointerMoved(pos),
-                Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: Modifiers::NONE,
-                },
-            ]
-        };
-        wb.show_role_picker();
-        for _ in 0..3 {
-            frame_in(&ctx, &mut wb, vec![]);
-        }
-        assert!(wb.role_picker_open());
-        // A click inside the dialog keeps it open.
-        let inside = egui::pos2(700.0, 450.0);
-        frame_in(&ctx, &mut wb, pointer(inside, true));
-        frame_in(&ctx, &mut wb, pointer(inside, false));
-        assert!(wb.role_picker_open());
-        frame_in(&ctx, &mut wb, vec![key(Key::Escape, Modifiers::NONE)]);
-        assert!(!wb.role_picker_open());
-        assert_eq!(wb.active_workspace(), "one", "closing keeps the workspace");
-
-        wb.show_role_picker();
-        for _ in 0..3 {
-            frame_in(&ctx, &mut wb, vec![]);
-        }
-        let outside = egui::pos2(20.0, 880.0);
-        frame_in(&ctx, &mut wb, pointer(outside, true));
-        frame_in(&ctx, &mut wb, pointer(outside, false));
-        assert!(!wb.role_picker_open());
     }
 
     #[test]

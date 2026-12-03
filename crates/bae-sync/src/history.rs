@@ -1,10 +1,13 @@
 //! Versions (`docs/spec/sync.md` §5): named checkpoints, read-only views of any
-//! version, and per-prim differences with authors.
+//! version, per-prim differences with authors, and rollback. Differences and
+//! rollback match prims by Loro tree node, not by path (`crate::identity`).
 //!
 //! Every sublayer's Loro document keeps its full history, so a version of the
 //! project is just one version vector per sublayer ([`ProjectVersion`]). Named
 //! versions live in their own small Loro document ([`History`],
-//! [`DocKey::History`]) that syncs like a sublayer.
+//! [`DocKey::History`]) that syncs like a sublayer. Automatic snapshots
+//! ([`AutoSnapshots`]) are checkpoints of kind [`CheckpointKind::Auto`] in the
+//! same document, thinned out by a [`Retention`] policy.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,15 +16,24 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bae_model::loro::{
-    ContainerID, ExportMode, Index, JsonOpContent, JsonTreeOp, LoroDoc, LoroMap, LoroValue, TreeID,
+    ContainerID, ContainerTrait, ExportMode, Frontiers, ID, LoroDoc, LoroMap, LoroValue, TreeID,
     ValueOrContainer, VersionVector,
 };
-use bae_model::{AuthorId, PrimPath, PrimSpec, Stage, StageEvent, Sublayer, SublayerId};
-use rustc_hash::FxHashMap;
+use bae_model::{
+    AttrSpec, AuthorId, ModelError, Op, PrimPath, PrimSpec, PrimTree, PrimType, Reference,
+    Specifier, Stage, StageEvent, Sublayer, SublayerId, Transaction,
+};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::docs::{DocSet, Imported};
 use crate::error::SyncError;
+use crate::identity::{Matching, NodeIndex, suffixed};
+use crate::ops::Walker;
 use crate::protocol::DocKey;
+
+mod auto;
+
+pub use auto::{AutoSnapshotStats, AutoSnapshots, Retention, RetentionTier, auto_snapshot_name};
 
 /// File name of the history document inside a `.bae` directory.
 pub const HISTORY_FILE: &str = "history.loro";
@@ -33,6 +45,16 @@ const K_AUTHOR: &str = "author";
 const K_CREATED: &str = "created";
 const K_STACK: &str = "stack";
 const K_VERSIONS: &str = "versions";
+/// Absent on named versions (and on everything older clients wrote).
+const K_KIND: &str = "kind";
+/// Automatic snapshots: the name they were created with. A different `name`
+/// (or a note) means someone renamed it, possibly on a client that predates
+/// kinds, so it counts as named from then on.
+const K_AUTO_NAME: &str = "auto_name";
+/// Automatic snapshots: ID of the automatic snapshot its creator had seen last
+/// (`""`: none). Snapshots with the same `prev` were made concurrently.
+const K_PREV: &str = "prev";
+const KIND_AUTO: &str = "auto";
 
 /// A version of the whole project: one version vector per sublayer. Sublayers
 /// that are not listed are empty at this version.
@@ -72,6 +94,18 @@ impl ProjectVersion {
             .collect()
     }
 
+    /// Whether every op of `other` is in this version too (sublayers `other`
+    /// does not list are empty there, so they are always included).
+    pub fn includes(&self, other: &ProjectVersion) -> bool {
+        other
+            .sublayers
+            .iter()
+            .all(|(id, vv)| match self.sublayers.get(id) {
+                Some(mine) => mine.includes_vv(vv),
+                None => vv.is_empty(),
+            })
+    }
+
     pub fn from_json(json: &VersionJson) -> Result<Self, SyncError> {
         let mut sublayers = BTreeMap::new();
         for (id, peers) in json {
@@ -96,16 +130,39 @@ pub type VersionJson = BTreeMap<String, BTreeMap<String, i32>>;
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CheckpointId(pub String);
 
+impl CheckpointId {
+    /// A new time-ordered ID.
+    fn new() -> Self {
+        CheckpointId(uuid::Uuid::now_v7().simple().to_string())
+    }
+}
+
 impl std::fmt::Display for CheckpointId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
     }
 }
 
-/// A named version ("给客户的第 1 版").
+/// What made a checkpoint.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum CheckpointKind {
+    /// Named by someone. Also an automatic snapshot someone renamed, and every
+    /// checkpoint written by a client that predates kinds.
+    Named,
+    /// Made by [`AutoSnapshots`]; pruned by its [`Retention`]. Its `name` is
+    /// only a fallback for older clients: show it as a localized label with
+    /// `created_ms` in local time.
+    Auto,
+    /// A kind written by a newer client; treated like a named version (never
+    /// pruned).
+    Other(String),
+}
+
+/// A named version ("给客户的第 1 版") or an automatic snapshot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checkpoint {
     pub id: CheckpointId,
+    pub kind: CheckpointKind,
     pub name: String,
     pub note: String,
     pub author: AuthorId,
@@ -116,11 +173,33 @@ pub struct Checkpoint {
     pub version: ProjectVersion,
 }
 
+impl Checkpoint {
+    /// Made by [`AutoSnapshots`] (and not renamed since).
+    pub fn is_auto(&self) -> bool {
+        self.kind == CheckpointKind::Auto
+    }
+
+    /// Undo label for going back to this checkpoint: `revert to <name>`, and
+    /// for an automatic snapshot `revert to automatic snapshot <UTC time>`
+    /// rather than its fallback name, which is only for older clients.
+    pub fn revert_label(&self) -> String {
+        match self.kind {
+            CheckpointKind::Auto => format!(
+                "revert to automatic snapshot {} UTC",
+                auto::format_minutes(self.created_ms, 0)
+            ),
+            _ => format!("revert to {}", self.name),
+        }
+    }
+}
+
 /// Project history: named versions, stored in one Loro document that syncs like
 /// a sublayer ([`DocKey::History`]) and is saved as `history.loro`.
 ///
 /// Concurrent checkpoints from several people never conflict (each has its own
-/// ID); concurrent renames of the same checkpoint are last-writer-wins.
+/// ID); concurrent renames of the same named version are last-writer-wins.
+/// Keeping an automatic snapshot (renaming it) writes a new named version, so
+/// two people keeping the same snapshot concurrently get two.
 #[derive(Debug)]
 pub struct History {
     doc: LoroDoc,
@@ -203,7 +282,7 @@ impl History {
         self.doc.get_map(CHECKPOINTS)
     }
 
-    fn commit(&self, author: &AuthorId, label: &str) {
+    pub(crate) fn commit(&self, author: &AuthorId, label: &str) {
         let msg = serde_json::json!({ "author": author, "label": label }).to_string();
         self.doc.set_next_commit_message(&msg);
         self.doc.commit();
@@ -218,7 +297,8 @@ impl History {
         note: &str,
     ) -> Result<Checkpoint, SyncError> {
         let cp = Checkpoint {
-            id: CheckpointId(uuid::Uuid::now_v7().simple().to_string()),
+            id: CheckpointId::new(),
+            kind: CheckpointKind::Named,
             name: name.to_owned(),
             note: note.to_owned(),
             author: author.clone(),
@@ -226,6 +306,40 @@ impl History {
             layer_stack: stage.layer_stack().to_vec(),
             version: ProjectVersion::current(stage),
         };
+        self.write_checkpoint(&cp)?;
+        self.commit(author, "checkpoint.create");
+        Ok(cp)
+    }
+
+    /// Write an automatic snapshot of `version` (not committed: see
+    /// [`AutoSnapshots`], whose public methods take `&mut History`).
+    pub(crate) fn write_auto_snapshot(
+        &self,
+        stage: &Stage,
+        author: &AuthorId,
+        created_ms: i64,
+        name: String,
+        version: ProjectVersion,
+        prev: Option<&CheckpointId>,
+    ) -> Result<Checkpoint, SyncError> {
+        let cp = Checkpoint {
+            id: CheckpointId::new(),
+            kind: CheckpointKind::Auto,
+            name,
+            note: String::new(),
+            author: author.clone(),
+            created_ms,
+            layer_stack: stage.layer_stack().to_vec(),
+            version,
+        };
+        let map = self.write_checkpoint(&cp)?;
+        map.insert(K_KIND, KIND_AUTO)?;
+        map.insert(K_AUTO_NAME, cp.name.as_str())?;
+        map.insert(K_PREV, prev.map_or("", |p| p.0.as_str()))?;
+        Ok(cp)
+    }
+
+    fn write_checkpoint(&self, cp: &Checkpoint) -> Result<LoroMap, SyncError> {
         let map = self
             .checkpoints_map()
             .insert_container(&cp.id.0, LoroMap::new())?;
@@ -243,20 +357,93 @@ impl History {
         for (id, vv) in &cp.version.sublayers {
             versions.insert(id.as_str(), vv.encode())?;
         }
-        self.commit(author, "checkpoint.create");
-        Ok(cp)
+        Ok(map)
     }
 
-    /// All named versions, oldest first.
+    /// Delete checkpoints (not committed); returns how many existed.
+    pub(crate) fn remove_checkpoints(&self, ids: &[CheckpointId]) -> Result<usize, SyncError> {
+        let map = self.checkpoints_map();
+        let mut n = 0;
+        for id in ids {
+            if map.get(&id.0).is_some() {
+                map.delete(&id.0)?;
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
+
+    /// All checkpoints (named versions and automatic snapshots), oldest first.
     pub fn checkpoints(&self) -> Vec<Checkpoint> {
+        self.entries().into_iter().map(|(cp, _)| cp).collect()
+    }
+
+    /// Named versions only (everything that is not an automatic snapshot),
+    /// oldest first.
+    pub fn named_checkpoints(&self) -> Vec<Checkpoint> {
+        self.checkpoints_where(|c| !c.is_auto())
+    }
+
+    /// Automatic snapshots only, oldest first.
+    pub fn auto_snapshots(&self) -> Vec<Checkpoint> {
+        self.checkpoints_where(Checkpoint::is_auto)
+    }
+
+    /// The checkpoints `keep` accepts, oldest first.
+    pub fn checkpoints_where(&self, mut keep: impl FnMut(&Checkpoint) -> bool) -> Vec<Checkpoint> {
+        let mut out = self.checkpoints();
+        out.retain(|c| keep(c));
+        out
+    }
+
+    /// Every checkpoint with its `prev` (automatic snapshots), oldest first.
+    pub(crate) fn entries(&self) -> Vec<(Checkpoint, Option<CheckpointId>)> {
         let LoroValue::Map(all) = self.checkpoints_map().get_deep_value() else {
             return Vec::new();
         };
-        let mut out: Vec<Checkpoint> = all
+        let mut out: Vec<_> = all
             .iter()
-            .filter_map(|(id, v)| parse_checkpoint(id, v))
+            .filter_map(|(id, v)| parse_entry(id, v))
             .collect();
-        out.sort_by(|a, b| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
+        out.sort_by(|(a, _), (b, _)| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
+        out
+    }
+
+    /// For each of `ids`: the op that wrote its entry and the history
+    /// document's version at that op (the op included), so the entries of
+    /// checkpoints written by someone who already had another one are known to
+    /// be later. An entry written in the open (uncommitted) change comes after
+    /// everything in the document. Missing for entries that are not there or
+    /// whose op is not in the readable history.
+    pub(crate) fn written<'a>(
+        &self,
+        ids: impl IntoIterator<Item = &'a CheckpointId>,
+    ) -> FxHashMap<CheckpointId, (ID, VersionVector)> {
+        let map = self.checkpoints_map();
+        let all = self.doc.oplog_vv();
+        let mut out = FxHashMap::default();
+        for id in ids {
+            let Some(ValueOrContainer::Container(c)) = map.get(&id.0) else {
+                continue;
+            };
+            let ContainerID::Normal { peer, counter, .. } = c.id() else {
+                continue;
+            };
+            let op = ID::new(peer, counter);
+            let past = if all.includes_id(op) {
+                match self.doc.try_frontiers_to_vv(&Frontiers::from_id(op)) {
+                    Ok(Some(vv)) => vv,
+                    _ => continue,
+                }
+            } else if peer == self.doc.peer_id() {
+                let mut vv = all.clone();
+                vv.insert(peer, counter + 1);
+                vv
+            } else {
+                continue;
+            };
+            out.insert(id.clone(), (op, past));
+        }
         out
     }
 
@@ -264,31 +451,70 @@ impl History {
         let ValueOrContainer::Container(c) = self.checkpoints_map().get(&id.0)? else {
             return None;
         };
-        parse_checkpoint(&id.0, &c.into_map().ok()?.get_deep_value())
+        parse_entry(&id.0, &c.into_map().ok()?.get_deep_value()).map(|(cp, _)| cp)
     }
 
+    /// Rename a checkpoint and optionally change its note; returns its ID,
+    /// which changes when it was an automatic snapshot ([`Checkpoint::kind`]
+    /// `Auto`; one an older client renamed is a named version already and is
+    /// renamed in place).
+    ///
+    /// Renaming an automatic snapshot keeps it (the history panel's "keep this
+    /// snapshot"): it is written again as a named version under a new ID, with
+    /// the same fields (author, time, layer stack, version), and the automatic
+    /// snapshot is deleted in the same commit. A client pruning the automatic
+    /// snapshot concurrently cannot delete the copy, which it has never seen;
+    /// edits inside the old entry would be lost, because deleting a key wins
+    /// over concurrent edits inside it. Renames by clients that predate kinds
+    /// edit the entry in place, so they are still lost to a concurrent prune.
     pub fn rename_checkpoint(
         &mut self,
         id: &CheckpointId,
         author: &AuthorId,
         name: &str,
         note: Option<&str>,
-    ) -> Result<(), SyncError> {
-        let Some(ValueOrContainer::Container(c)) = self.checkpoints_map().get(&id.0) else {
-            return Err(SyncError::UnknownCheckpoint(id.0.clone()));
+    ) -> Result<CheckpointId, SyncError> {
+        let unknown = || SyncError::UnknownCheckpoint(id.0.clone());
+        let checkpoints = self.checkpoints_map();
+        let Some(ValueOrContainer::Container(c)) = checkpoints.get(&id.0) else {
+            return Err(unknown());
         };
-        let map = c
-            .into_map()
-            .map_err(|_| SyncError::UnknownCheckpoint(id.0.clone()))?;
+        let mut map = c.into_map().map_err(|_| unknown())?;
+        let fields = map.get_deep_value();
+        let (cp, _) = parse_entry(&id.0, &fields).ok_or_else(unknown)?;
+        let mut new_id = id.clone();
+        if cp.is_auto() {
+            let LoroValue::Map(fields) = fields else {
+                return Err(unknown());
+            };
+            new_id = CheckpointId::new();
+            let copy = checkpoints.insert_container(&new_id.0, LoroMap::new())?;
+            for (key, value) in fields.iter() {
+                if ![K_KIND, K_AUTO_NAME, K_PREV].contains(&key.as_str()) {
+                    copy_value(&copy, key, value)?;
+                }
+            }
+            checkpoints.delete(&id.0)?;
+            map = copy;
+        } else if map.get(K_KIND).is_some() && cp.kind == CheckpointKind::Named {
+            // An automatic snapshot an older client renamed (or gave a note):
+            // a named version already, renamed in place. Without the automatic
+            // keys it stays one whatever its name becomes.
+            for key in [K_KIND, K_AUTO_NAME, K_PREV] {
+                if map.get(key).is_some() {
+                    map.delete(key)?;
+                }
+            }
+        }
         map.insert(K_NAME, name)?;
         if let Some(note) = note {
             map.insert(K_NOTE, note)?;
         }
         self.commit(author, "checkpoint.rename");
-        Ok(())
+        Ok(new_id)
     }
 
-    /// Remove a named version (the project history itself is untouched).
+    /// Remove a checkpoint (the project history itself is untouched).
     pub fn delete_checkpoint(
         &mut self,
         id: &CheckpointId,
@@ -323,13 +549,7 @@ impl History {
         let cp = self
             .checkpoint(id)
             .ok_or_else(|| SyncError::UnknownCheckpoint(id.0.clone()))?;
-        revert(
-            stage,
-            author,
-            &format!("revert to {}", cp.name),
-            &cp.version,
-            scope,
-        )
+        revert(stage, author, &cp.revert_label(), &cp.version, scope)
     }
 
     /// Per-prim differences from one named version to another (`None`: to the
@@ -354,6 +574,23 @@ impl History {
     }
 }
 
+/// Write `value` (as read with `get_deep_value`) under `key`, maps as map
+/// containers.
+fn copy_value(map: &LoroMap, key: &str, value: &LoroValue) -> Result<(), SyncError> {
+    match value {
+        LoroValue::Map(fields) => {
+            let child = map.insert_container(key, LoroMap::new())?;
+            for (k, v) in fields.iter() {
+                copy_value(&child, k, v)?;
+            }
+        }
+        other => {
+            map.insert(key, other.clone())?;
+        }
+    }
+    Ok(())
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -361,7 +598,8 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn parse_checkpoint(id: &str, v: &LoroValue) -> Option<Checkpoint> {
+/// A checkpoint and, for automatic snapshots, its `prev`.
+fn parse_entry(id: &str, v: &LoroValue) -> Option<(Checkpoint, Option<CheckpointId>)> {
     let LoroValue::Map(m) = v else {
         return None;
     };
@@ -389,17 +627,31 @@ fn parse_checkpoint(id: &str, v: &LoroValue) -> Option<Checkpoint> {
             }
         }
     }
-    Some(Checkpoint {
+    let name = string(K_NAME).unwrap_or_default();
+    let note = string(K_NOTE).unwrap_or_default();
+    let (kind, prev) = match string(K_KIND).as_deref() {
+        None => (CheckpointKind::Named, None),
+        Some(KIND_AUTO) if note.is_empty() && string(K_AUTO_NAME).as_ref() == Some(&name) => {
+            let prev = string(K_PREV).filter(|p| !p.is_empty()).map(CheckpointId);
+            (CheckpointKind::Auto, prev)
+        }
+        // Renamed (or given a note) by a client that predates kinds.
+        Some(KIND_AUTO) => (CheckpointKind::Named, None),
+        Some(other) => (CheckpointKind::Other(other.to_owned()), None),
+    };
+    let cp = Checkpoint {
         id: CheckpointId(id.to_owned()),
-        name: string(K_NAME).unwrap_or_default(),
-        note: string(K_NOTE).unwrap_or_default(),
+        kind,
+        name,
+        note,
         author: string(K_AUTHOR)
             .and_then(|a| AuthorId::new(&a).ok())
             .unwrap_or_else(AuthorId::system),
         created_ms,
         layer_stack,
         version: ProjectVersion { sublayers },
-    })
+    };
+    Some((cp, prev))
 }
 
 // ---- read-only views ----
@@ -457,13 +709,13 @@ pub fn view_at(
 }
 
 /// A sublayer at some version: the live one if the version is current.
-enum LayerAt<'a> {
+pub(crate) enum LayerAt<'a> {
     Live(&'a Sublayer),
     Past(Sublayer),
 }
 
 impl LayerAt<'_> {
-    fn get(&self) -> &Sublayer {
+    pub(crate) fn get(&self) -> &Sublayer {
         match self {
             LayerAt::Live(s) => s,
             LayerAt::Past(s) => s,
@@ -481,7 +733,10 @@ impl LayerAt<'_> {
     }
 }
 
-fn layer_at<'a>(live: &'a Sublayer, vv: &VersionVector) -> Result<LayerAt<'a>, SyncError> {
+pub(crate) fn layer_at<'a>(
+    live: &'a Sublayer,
+    vv: &VersionVector,
+) -> Result<LayerAt<'a>, SyncError> {
     let doc = live.doc();
     let now = doc.oplog_vv();
     if *vv == now {
@@ -563,41 +818,43 @@ struct Touch {
     last: i64,
 }
 
+/// Differences of one sublayer between versions `a` (older) and `b`, matching
+/// prims by tree node ([`Matching`]), never by path.
 fn diff_layers(
     id: &SublayerId,
     a: &Sublayer,
     b: &Sublayer,
     touched: &FxHashMap<TreeID, Touch>,
 ) -> Vec<PrimDiff> {
+    let (old, new) = (NodeIndex::new(a), NodeIndex::new(b));
+    let m = Matching::new(&old, &new);
     let mut out = Vec::new();
-    let mut moved_from: BTreeSet<PrimPath> = BTreeSet::new();
-    let mut paths_b: Vec<&PrimPath> = b.paths().collect();
-    paths_b.sort();
-    for path in paths_b {
-        let spec_b = b.spec(path).expect("listed");
-        let node_b = b.node_id(path);
-        let (change, spec_a, node_a) = if let Some(spec_a) = a.spec(path) {
-            (PrimChange::Modified, Some(spec_a), a.node_id(path))
-        } else if let Some(old) = node_b
-            .and_then(|n| a.node_path(n))
-            .filter(|old| !b.has_spec(old))
-        {
-            moved_from.insert(old.clone());
-            (PrimChange::Moved { from: old.clone() }, a.spec(old), node_b)
-        } else {
-            (PrimChange::Added, None, None)
+    for (node, n) in new.iter() {
+        let (change, before) = match m.old_of(node) {
+            Some(o) => {
+                let was = old.get(o).expect("matched");
+                let change = if m.moved(&old, &new, node) {
+                    PrimChange::Moved {
+                        from: was.path.clone(),
+                    }
+                } else {
+                    PrimChange::Modified
+                };
+                (change, Some((o, was.spec)))
+            }
+            None => (PrimChange::Added, None),
         };
-        let (attrs, fields) = match spec_a {
-            Some(sa) => spec_diff(sa, spec_b),
-            None => (spec_b.attrs.keys().cloned().collect(), Vec::new()),
+        let (attrs, fields) = match before {
+            Some((_, spec)) => spec_diff(spec, n.spec),
+            None => (n.spec.attrs.keys().cloned().collect(), Vec::new()),
         };
         if change == PrimChange::Modified && attrs.is_empty() && fields.is_empty() {
             continue;
         }
-        let (authors, last_changed) = who(touched, [node_a, node_b]);
+        let (authors, last_changed) = who(touched, [before.map(|(o, _)| o), Some(node)]);
         out.push(PrimDiff {
             sublayer: id.clone(),
-            path: path.clone(),
+            path: n.path.clone(),
             change,
             attrs,
             fields,
@@ -605,24 +862,24 @@ fn diff_layers(
             last_changed,
         });
     }
-    let mut paths_a: Vec<&PrimPath> = a.paths().collect();
-    paths_a.sort();
-    for path in paths_a {
-        if b.has_spec(path) || moved_from.contains(path) {
+    for (node, was) in old.iter() {
+        if m.new_of(node).is_some() {
             continue;
         }
-        let spec_a = a.spec(path).expect("listed");
-        let (authors, last_changed) = who(touched, [a.node_id(path), None]);
+        let (authors, last_changed) = who(touched, [Some(node), None]);
         out.push(PrimDiff {
             sublayer: id.clone(),
-            path: path.clone(),
+            path: was.path.clone(),
             change: PrimChange::Removed,
-            attrs: spec_a.attrs.keys().cloned().collect(),
+            attrs: was.spec.attrs.keys().cloned().collect(),
             fields: Vec::new(),
             authors,
             last_changed,
         });
     }
+    // By path; where a removed prim's path is now another prim's, that one first.
+    let removed = |d: &PrimDiff| d.change == PrimChange::Removed;
+    out.sort_by(|x, y| x.path.cmp(&y.path).then(removed(x).cmp(&removed(y))));
     out
 }
 
@@ -663,41 +920,16 @@ fn who(touched: &FxHashMap<TreeID, Touch>, nodes: [Option<TreeID>; 2]) -> (Vec<A
 /// `Stage::transact`) and the latest commit time.
 fn node_authors(doc: &LoroDoc, a: &VersionVector, b: &VersionVector) -> FxHashMap<TreeID, Touch> {
     let mut out: FxHashMap<TreeID, Touch> = FxHashMap::default();
-    let mut node_of: FxHashMap<ContainerID, Option<TreeID>> = FxHashMap::default();
+    let mut walker = Walker::live_only(doc);
     let spans: Vec<_> = b.sub_iter(a).chain(a.sub_iter(b)).collect();
     for span in spans {
-        for change in doc.export_json_in_id_span(span) {
-            let author = change
-                .msg
-                .as_deref()
-                .and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok())
-                .and_then(|v| v.get("author")?.as_str().map(str::to_owned))
-                .and_then(|s| AuthorId::new(&s).ok());
-            for op in &change.ops {
-                let node = match &op.content {
-                    JsonOpContent::Tree(t) => Some(match t {
-                        JsonTreeOp::Create { target, .. }
-                        | JsonTreeOp::Move { target, .. }
-                        | JsonTreeOp::Delete { target } => *target,
-                    }),
-                    _ => *node_of.entry(op.container.clone()).or_insert_with(|| {
-                        doc.get_path_to_container(&op.container)?
-                            .iter()
-                            .find_map(|(_, idx)| match idx {
-                                Index::Node(t) => Some(*t),
-                                _ => None,
-                            })
-                    }),
-                };
-                if let Some(node) = node {
-                    let t = out.entry(node).or_default();
-                    if let Some(a) = &author {
-                        t.authors.insert(a.clone());
-                    }
-                    t.last = t.last.max(change.timestamp);
-                }
+        walker.walk(span, |op| {
+            let t = out.entry(op.target.node()).or_default();
+            if let Some(a) = op.author {
+                t.authors.insert(a.clone());
             }
-        }
+            t.last = t.last.max(op.timestamp);
+        });
     }
     out
 }
@@ -711,29 +943,39 @@ pub enum RevertScope {
     Project,
     /// One sublayer.
     Sublayer(SublayerId),
-    /// One prim and its descendants, in every sublayer.
+    /// One prim and its descendants, in every sublayer: the prim at this path
+    /// now (in this client's mirror), wherever it was then; if there is none,
+    /// or it did not exist then, what was at this path then.
     Prim(PrimPath),
-}
-
-impl RevertScope {
-    fn covers(&self, layer: &SublayerId, path: &PrimPath) -> bool {
-        match self {
-            RevertScope::Project => true,
-            RevertScope::Sublayer(id) => id == layer,
-            RevertScope::Prim(root) => root.is_prefix_of(path),
-        }
-    }
 }
 
 /// Put (part of) the project back the way it was at `to`, as one new undoable
 /// step by `author`: history is never rewritten, collaborators receive the
 /// rollback like any other edit, and undo takes it back.
 ///
-/// Prims that did not exist then are deleted, prims that existed are restored
-/// with their whole subtree, and differing types, specifiers, references and
-/// attribute opinions are set back. Not restored: sibling order of prims that
-/// exist in both versions, and sublayers no longer in the stack. A sublayer that
-/// did not exist at `to` is emptied.
+/// Prims are matched by tree node, not by path (`crate::identity`). Prims that
+/// did not exist then are deleted, prims that existed are restored with their
+/// whole subtree, and differing types, specifiers, references and attribute
+/// opinions are set back. A prim that was moved or renamed since is deleted and
+/// restored where it was. If a remaining sibling already has a restored prim's
+/// name, the restored prim gets its collision suffix, `<name>_<peer>_<counter>`
+/// (the name a mirror rebuild shows it under), which keeps it the same prim for
+/// later differences and rollbacks. `RevertScope::Prim` names the prim at that
+/// path now, followed to wherever it was at `to`; if there is none, or it did
+/// not exist then, whatever was at that path then. Not restored: sibling order
+/// of prims that exist in both versions, and sublayers no longer in the stack.
+/// A sublayer that did not exist at `to` is emptied.
+///
+/// `RevertScope::Prim` and moved prims: a prim of the scope that was moved
+/// out of it since (`/A/p` moved to `/C/p`) is deleted where it is now and
+/// restored where it was, and its whole current subtree goes with the
+/// delete. Children created under it since, which now live outside the scope
+/// (`/C/p/new`), are deleted and not restored (they did not exist at `to`);
+/// undo brings them back. For the whole project that is the version as it
+/// was; for one prim it touches more than the path suggests. A prim whose
+/// parent is gone and outside the scope, with no prim at the parent's old
+/// path either, cannot be restored: [`SyncError::RevertParentGone`] names
+/// the top-most missing ancestor to roll back first, and nothing changes.
 pub fn revert(
     stage: &mut Stage,
     author: &AuthorId,
@@ -741,15 +983,11 @@ pub fn revert(
     to: &ProjectVersion,
     scope: &RevertScope,
 ) -> Result<StageEvent, SyncError> {
-    let edits = revert_edits(stage, to, scope)?;
+    let plan = revert_edits(stage, to, scope)?;
     // Like undo, a rollback restores locked layers too.
     let (_, event) = stage.transact(author, label, |tx| {
-        tx.allow_locked(|tx| {
-            for (layer, op) in edits {
-                tx.apply_to(&layer, op)?;
-            }
-            Ok::<_, SyncError>(())
-        })
+        tx.allow_locked(|tx| plan.apply(tx))?;
+        Ok::<_, SyncError>(())
     })?;
     Ok(event)
 }
@@ -759,110 +997,329 @@ pub(crate) fn revert_edits(
     stage: &Stage,
     to: &ProjectVersion,
     scope: &RevertScope,
-) -> Result<Vec<(SublayerId, bae_model::Op)>, SyncError> {
-    let mut edits = Vec::new();
+) -> Result<RevertPlan, SyncError> {
+    let mut steps = Vec::new();
     for id in stage.layer_stack() {
         if matches!(scope, RevertScope::Sublayer(s) if s != id) {
             continue;
         }
         let live = stage.sublayer(id).expect("in stack");
         let past = layer_at(live, &to.get(id))?;
-        for op in revert_ops(id, live, past.get(), scope) {
-            edits.push((id.clone(), op));
-        }
-    }
-    Ok(edits)
-}
-
-/// Ops that turn `live` into `past` within `scope`.
-fn revert_ops(
-    id: &SublayerId,
-    live: &Sublayer,
-    past: &Sublayer,
-    scope: &RevertScope,
-) -> Vec<bae_model::Op> {
-    use bae_model::Op;
-    let in_scope = |p: &&PrimPath| scope.covers(id, p);
-    let mut ops = Vec::new();
-
-    // Delete what did not exist (top-most only: the subtree goes with it).
-    let mut gone: Vec<&PrimPath> = live
-        .paths()
-        .filter(in_scope)
-        .filter(|p| !past.has_spec(p))
-        .collect();
-    gone.sort();
-    let mut deleted: Vec<&PrimPath> = Vec::new();
-    for p in gone {
-        if !deleted.iter().any(|d| d.is_prefix_of(p)) {
-            ops.push(Op::DeletePrim { path: p.clone() });
-            deleted.push(p);
-        }
-    }
-
-    // Restore what existed (top-most only, with its whole subtree), parents
-    // before children, each at its old position.
-    let mut back: Vec<&PrimPath> = past
-        .paths()
-        .filter(in_scope)
-        .filter(|p| !live.has_spec(p))
-        .collect();
-    back.sort();
-    let mut restored: Vec<&PrimPath> = Vec::new();
-    for p in back {
-        if restored.iter().any(|r| r.is_prefix_of(p)) {
-            continue;
-        }
-        if let Some(tree) = past.subtree(p) {
-            ops.push(Op::RestorePrim {
-                path: p.clone(),
-                tree,
-                index: past.child_index(p),
-            });
-            restored.push(p);
-        }
-    }
-
-    // Set back what differs on prims present in both.
-    let mut both: Vec<&PrimPath> = live
-        .paths()
-        .filter(in_scope)
-        .filter(|p| past.has_spec(p))
-        .collect();
-    both.sort();
-    for p in both {
-        let (now, then) = (live.spec(p).expect("listed"), past.spec(p).expect("listed"));
-        if now.specifier != then.specifier {
-            ops.push(Op::SetSpecifier {
-                path: p.clone(),
-                specifier: then.specifier,
-            });
-        }
-        if now.prim_type != then.prim_type {
-            ops.push(Op::SetPrimType {
-                path: p.clone(),
-                prim_type: then.prim_type.clone(),
-            });
-        }
-        if now.references != then.references {
-            ops.push(Op::SetReferences {
-                path: p.clone(),
-                references: then.references.clone(),
-            });
-        }
-        let names: BTreeSet<&String> = now.attrs.keys().chain(then.attrs.keys()).collect();
-        for name in names {
-            let old = then.attrs.get(name);
-            if now.attrs.get(name) != old {
-                ops.push(Op::SetAttr {
-                    path: p.clone(),
-                    attr: name.clone(),
-                    spec: old.cloned(),
+        for step in revert_steps(live, past.get(), scope) {
+            if let Step::Restore {
+                parent: Parent::Gone { path, parent },
+                ..
+            } = &step
+            {
+                return Err(SyncError::RevertParentGone {
+                    sublayer: id.clone(),
+                    path: path.clone(),
+                    revert: top_missing(live, parent),
                 });
             }
+            steps.push((id.clone(), step));
         }
     }
-    ops
+    Ok(RevertPlan(steps))
+}
+
+/// The edits of a rollback, by tree node. Each becomes an [`Op`] only right
+/// before it is applied, with the paths of the mirror at that moment.
+pub(crate) struct RevertPlan(Vec<(SublayerId, Step)>);
+
+impl RevertPlan {
+    /// Apply every edit; returns how many ops were applied.
+    pub(crate) fn apply(self, tx: &mut Transaction<'_>) -> Result<usize, ModelError> {
+        let mut applied = 0;
+        for (layer, step) in self.0 {
+            let live = tx
+                .stage()
+                .sublayer(&layer)
+                .ok_or_else(|| ModelError::UnknownSublayer(layer.clone()))?;
+            if let Some(op) = step.op(&layer, live)? {
+                tx.apply_to(&layer, op)?;
+                applied += 1;
+            }
+        }
+        Ok(applied)
+    }
+}
+
+enum Step {
+    Delete(TreeID),
+    /// Re-create a prim of the old version (named `tree.name`) under `parent`.
+    Restore {
+        parent: Parent,
+        tree: PrimTree,
+        index: Option<usize>,
+    },
+    Set(TreeID, Field),
+}
+
+enum Parent {
+    Top,
+    Node(TreeID),
+    /// The old parent (at old path `parent`) is gone, is not restored
+    /// (outside the scope) and no prim has its old path: the prim (old path
+    /// `path`) cannot be restored ([`SyncError::RevertParentGone`], found
+    /// before anything is applied).
+    Gone {
+        path: PrimPath,
+        parent: PrimPath,
+    },
+}
+
+enum Field {
+    Specifier(Specifier),
+    Type(Option<PrimType>),
+    References(Vec<Reference>),
+    Attr(String, Option<AttrSpec>),
+}
+
+impl Step {
+    fn op(self, layer: &SublayerId, live: &Sublayer) -> Result<Option<Op>, ModelError> {
+        let path = |n: TreeID| live.node_path(n).cloned();
+        Ok(match self {
+            Step::Delete(n) => path(n).map(|path| Op::DeletePrim { path }),
+            Step::Set(n, field) => path(n).map(|path| field.op(path)),
+            Step::Restore {
+                parent,
+                tree,
+                index,
+            } => {
+                let missing = |path: PrimPath| ModelError::PrimNotFound {
+                    sublayer: layer.clone(),
+                    path,
+                };
+                let at = match parent {
+                    Parent::Top => PrimPath::root(),
+                    Parent::Node(n) => path(n).ok_or_else(|| missing(PrimPath::root()))?,
+                    Parent::Gone { parent, .. } => return Err(missing(parent)),
+                };
+                // The name was chosen free of every remaining sibling's raw
+                // name; a mirror name can still take it only by an unlikely
+                // literal match with a collision suffix.
+                let name = &tree.name;
+                let mut path = at.child(name)?;
+                let mut n = 2;
+                while live.has_spec(&path) {
+                    path = at.child(&format!("{name}_{n}"))?;
+                    n += 1;
+                }
+                Some(Op::RestorePrim { path, tree, index })
+            }
+        })
+    }
+}
+
+impl Field {
+    fn op(self, path: PrimPath) -> Op {
+        match self {
+            Field::Specifier(specifier) => Op::SetSpecifier { path, specifier },
+            Field::Type(prim_type) => Op::SetPrimType { path, prim_type },
+            Field::References(references) => Op::SetReferences { path, references },
+            Field::Attr(attr, spec) => Op::SetAttr { path, attr, spec },
+        }
+    }
+}
+
+/// Edits that turn `live` into `past` within `scope`.
+///
+/// The scope is decided by node too. A prim is in it if its node at either
+/// version is: now, the subtree at the scope's path; then, the subtree of the
+/// counterpart of the prim now at that path, or, if that prim has none, the
+/// subtree at that path in the past version. So a prim moved into or out of the
+/// scope is both deleted and restored, never only one of the two. A prim that
+/// existed then and has to be deleted with an ancestor is restored where it was,
+/// and a live prim whose past node is restored with an ancestor is deleted, so
+/// nothing is lost or doubled.
+fn revert_steps(live: &Sublayer, past: &Sublayer, scope: &RevertScope) -> Vec<Step> {
+    let (now, then) = (NodeIndex::new(live), NodeIndex::new(past));
+    let m = Matching::new(&then, &now);
+    let root = match scope {
+        RevertScope::Prim(path) => Some(path),
+        // Other sublayers are skipped by the caller.
+        RevertScope::Project | RevertScope::Sublayer(_) => None,
+    };
+    let anchor = root.and_then(|r| live.node_id(r)).and_then(|l| m.old_of(l));
+    let now_in = |l: TreeID| root.is_none_or(|r| r.is_prefix_of(now.get(l).expect("listed").path));
+    let then_in = |q: TreeID| match (root, anchor) {
+        (None, _) => true,
+        (Some(_), Some(a)) => then.is_within(q, a),
+        (Some(r), None) => r.is_prefix_of(then.get(q).expect("listed").path),
+    };
+    let live_in_scope = |l: TreeID| now_in(l) || m.old_of(l).is_some_and(then_in);
+    let past_in_scope = |q: TreeID| then_in(q) || m.new_of(q).is_some_and(now_in);
+    let (live_order, past_order) = (now.pre_order(), then.pre_order());
+
+    // Live prims to delete because their past node is restored with an
+    // ancestor (they were moved out of it since); found below, then planned
+    // again.
+    let mut forced: FxHashSet<TreeID> = FxHashSet::default();
+    loop {
+        let mut steps = Vec::new();
+
+        // Delete what did not exist then, or was elsewhere (top-most only: the
+        // subtree goes with it). `gone`: deleted, explicitly or with an ancestor.
+        let mut gone: FxHashSet<TreeID> = FxHashSet::default();
+        for &node in &live_order {
+            let n = now.get(node).expect("listed");
+            if n.parent.is_some_and(|p| gone.contains(&p)) {
+                gone.insert(node);
+            } else if forced.contains(&node)
+                || (live_in_scope(node) && (m.old_of(node).is_none() || m.moved(&then, &now, node)))
+            {
+                steps.push(Step::Delete(node));
+                gone.insert(node);
+            }
+        }
+
+        // Restore what existed then and is gone or elsewhere now (top-most
+        // only, with its whole subtree), parents first and siblings in order,
+        // under the parent's node at its current path, at its old position.
+        let mut restored: FxHashSet<TreeID> = FxHashSet::default();
+        let mut taken: FxHashMap<Option<TreeID>, FxHashSet<String>> = FxHashMap::default();
+        let mut replan = false;
+        for &node in &past_order {
+            let n = then.get(node).expect("listed");
+            let remains = m.new_of(node).filter(|l| !gone.contains(l));
+            if n.parent.is_some_and(|p| restored.contains(&p)) {
+                restored.insert(node);
+                if let Some(l) = remains {
+                    replan |= forced.insert(l);
+                }
+                continue;
+            }
+            let stays = remains.is_some_and(|l| !m.moved(&then, &now, l));
+            let deleted = m.new_of(node).is_some_and(|l| gone.contains(&l));
+            if stays || !(deleted || past_in_scope(node)) {
+                continue;
+            }
+            // The parent's live node (`Some(None)`: top level), if it remains;
+            // else, the parent being gone and outside the scope, the prim now
+            // at the parent's old path.
+            let old_parent = n.path.parent().unwrap_or_else(PrimPath::root);
+            let live_parent = match n.parent {
+                None => Some(None),
+                Some(p) => m.new_of(p).filter(|l| !gone.contains(l)).map(Some),
+            }
+            .or_else(|| {
+                let l = live.node_id(&old_parent)?;
+                (now.contains(l) && !gone.contains(&l)).then_some(Some(l))
+            });
+            let (parent, name) = match live_parent {
+                Some(key) => {
+                    let names = taken.entry(key).or_insert_with(|| {
+                        now.children(key)
+                            .iter()
+                            .filter(|c| !gone.contains(*c))
+                            .filter_map(|c| now.get(*c))
+                            .map(|c| c.name.to_owned())
+                            .collect()
+                    });
+                    let name = restore_name(n.name, node, names);
+                    (key.map_or(Parent::Top, Parent::Node), name)
+                }
+                None => (
+                    Parent::Gone {
+                        path: n.path.clone(),
+                        parent: old_parent,
+                    },
+                    n.name.to_owned(),
+                ),
+            };
+            steps.push(Step::Restore {
+                parent,
+                tree: restore_tree(&then, node, name),
+                index: Some(n.index),
+            });
+            restored.insert(node);
+        }
+        if replan {
+            continue;
+        }
+
+        // Set back what differs on prims that stay.
+        for &node in &live_order {
+            if gone.contains(&node) || !live_in_scope(node) {
+                continue;
+            }
+            let Some(was) = m.old_of(node).and_then(|o| then.get(o)) else {
+                continue;
+            };
+            let (now, then) = (now.get(node).expect("listed").spec, was.spec);
+            if now.specifier != then.specifier {
+                steps.push(Step::Set(node, Field::Specifier(then.specifier)));
+            }
+            if now.prim_type != then.prim_type {
+                steps.push(Step::Set(node, Field::Type(then.prim_type.clone())));
+            }
+            if now.references != then.references {
+                steps.push(Step::Set(node, Field::References(then.references.clone())));
+            }
+            let names: BTreeSet<&String> = now.attrs.keys().chain(then.attrs.keys()).collect();
+            for name in names {
+                let old = then.attrs.get(name);
+                if now.attrs.get(name) != old {
+                    steps.push(Step::Set(node, Field::Attr(name.clone(), old.cloned())));
+                }
+            }
+        }
+        return steps;
+    }
+}
+
+/// The top-most ancestor-or-self of `path` (a path at the old version) with no
+/// prim at its path in `live` now: what to roll back first so that a prim
+/// under `path` has somewhere to go.
+fn top_missing(live: &Sublayer, path: &PrimPath) -> PrimPath {
+    let mut top = path.clone();
+    while let Some(up) = top.parent() {
+        if up.is_root() || live.node_id(&up).is_some() {
+            break;
+        }
+        top = up;
+    }
+    top
+}
+
+/// The name a restored prim (old node `id`, raw name `name`) gets among
+/// siblings named `taken`: its raw name, or, if a sibling has that, the name
+/// with its own collision suffix. That is the name a mirror rebuild shows it
+/// under, and it ties the new node to the old one (`crate::identity`, rule (a)).
+/// The result is added to `taken`.
+fn restore_name(name: &str, id: TreeID, taken: &mut FxHashSet<String>) -> String {
+    let mut out = name.to_owned();
+    if taken.contains(&out) {
+        // Only a literal name can already be the suffixed one.
+        let base = suffixed(name, id);
+        out = base.clone();
+        let mut n = 2;
+        while taken.contains(&out) {
+            out = format!("{base}_{n}");
+            n += 1;
+        }
+    }
+    taken.insert(out.clone());
+    out
+}
+
+/// The subtree of `node`, named `name`, as it is re-created: children keep
+/// their raw names ([`restore_name`] among themselves).
+fn restore_tree(index: &NodeIndex<'_>, node: TreeID, name: String) -> PrimTree {
+    let mut names = FxHashSet::default();
+    PrimTree {
+        name,
+        spec: index.get(node).expect("listed").spec.clone(),
+        children: index
+            .children(Some(node))
+            .iter()
+            .map(|c| {
+                let name = restore_name(index.get(*c).expect("listed").name, *c, &mut names);
+                restore_tree(index, *c, name)
+            })
+            .collect(),
+    }
 }
 
 // ---- syncing the history document ----
