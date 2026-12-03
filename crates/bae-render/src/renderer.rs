@@ -528,6 +528,14 @@ impl Renderer {
         self.frames.clear();
     }
 
+    /// The media library footage is decoded through: the one given to
+    /// [`Self::set_media_library`], else the one every renderer on this GPU
+    /// shares.
+    #[cfg(feature = "media")]
+    pub fn media_library(&self) -> &Arc<bae_media::MediaLibrary> {
+        self.footage.library()
+    }
+
     /// Original channel names and picker data for a frame already decoded by this renderer.
     pub fn footage_channels(
         &self,

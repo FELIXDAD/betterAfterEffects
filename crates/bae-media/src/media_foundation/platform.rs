@@ -7,7 +7,9 @@ use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIAdapter, IDXGIAdapter1, IDXGIFactory1,
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_MEMORY_SEGMENT_GROUP_LOCAL,
+    DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter, IDXGIAdapter1, IDXGIAdapter3, IDXGIDevice,
+    IDXGIFactory1,
 };
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::*;
@@ -237,9 +239,42 @@ fn find_adapter(vendor: u32, device: u32) -> Option<IDXGIAdapter> {
     }
 }
 
+type CachedDevice = Option<(ID3D11Device, Option<(u32, u32)>)>;
+/// The decoders' D3D11 device and the PCI ids it was made for.
+static DEVICE: std::sync::Mutex<CachedDevice> = std::sync::Mutex::new(None);
+
+/// This process's use of the rendering GPU's own memory and the budget
+/// Windows gives it (DXGI; covers wgpu's D3D12 and the decoders' D3D11
+/// allocations). `None` before the GPU is known.
+pub(crate) fn video_memory() -> Option<crate::GpuMemory> {
+    let device = DEVICE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|(device, _)| device.clone());
+    // SAFETY: plain DXGI queries on live, reference-counted objects.
+    unsafe {
+        let adapter: IDXGIAdapter = match device {
+            Some(device) => device.cast::<IDXGIDevice>().ok()?.GetAdapter().ok()?,
+            None => {
+                let (vendor, device) = (*ADAPTER.lock().unwrap_or_else(|e| e.into_inner()))?;
+                find_adapter(vendor, device)?
+            }
+        };
+        let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        adapter
+            .cast::<IDXGIAdapter3>()
+            .ok()?
+            .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
+            .ok()?;
+        (info.Budget > 0).then_some(crate::GpuMemory {
+            used: info.CurrentUsage,
+            budget: info.Budget,
+        })
+    }
+}
+
 pub(super) fn video_device() -> windows::core::Result<ID3D11Device> {
-    type Cached = Option<(ID3D11Device, Option<(u32, u32)>)>;
-    static DEVICE: std::sync::Mutex<Cached> = std::sync::Mutex::new(None);
     let wanted = *ADAPTER.lock().unwrap_or_else(|e| e.into_inner());
     let mut cached = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((device, made_for)) = cached.as_ref() {

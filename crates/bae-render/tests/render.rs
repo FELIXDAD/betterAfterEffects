@@ -595,6 +595,89 @@ fn movie_footage_decodes_downscaled_at_half_resolution() {
     }
 }
 
+/// Renderers on one GPU (the viewer, playback, the live preview) decode
+/// footage through one library: one set of movie decoders and one frame
+/// cache, not one of each per renderer.
+#[cfg(all(feature = "media", any(target_vendor = "apple", windows)))]
+#[test]
+fn renderers_on_one_gpu_share_footage_decoders() {
+    use bae_media::{
+        AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, MediaEncoders, OpenOptions,
+        PixelAspect, PixelFormat, VideoCodec,
+    };
+    let Some(gpu) = gpu() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let (w, h, rate) = (64u32, 32u32, FrameRate::new(30, 1));
+    let paths: Vec<_> = (0..3)
+        .map(|i| {
+            let path = dir.path().join(format!(
+                "clip{i}.{}",
+                if cfg!(windows) { "mp4" } else { "mov" }
+            ));
+            let settings = EncodeSettings::new(&path, VideoCodec::H264, w, h, rate);
+            let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
+            for frame in 0..30u8 {
+                writer
+                    .push_frame_owned(CpuFrame {
+                        width: w,
+                        height: h,
+                        format: PixelFormat::Bgra8,
+                        data: vec![frame * 8; (w * h * 4) as usize],
+                        alpha: AlphaMode::Opaque,
+                        color: ColorInfo::srgb(),
+                        pixel_aspect: PixelAspect::SQUARE,
+                    })
+                    .unwrap();
+            }
+            writer.finish().unwrap();
+            path
+        })
+        .collect();
+    let comp_at = |frame: i64| {
+        let mut comp = RenderComp::new(p("/comps/main"), w, h);
+        for (i, path) in paths.iter().enumerate() {
+            comp.layers.push(RenderLayer::new(
+                p(&format!("/comps/main/layers/clip{i}")),
+                LayerContent::Footage(bae_render::FootageRef {
+                    asset: p(&format!("/assets/clip{i}")),
+                    name: format!("clip{i}"),
+                    psd_layer: None,
+                    file_revision: 0,
+                    file: Some(path.clone()),
+                    size: None,
+                    alphabetical: false,
+                    source_time: rate.frame_to_time(frame),
+                    sequence: None,
+                    blend: None,
+                    proxy_of: None,
+                }),
+            ));
+        }
+        comp
+    };
+    // The viewer, playback and the live preview, each at its own time.
+    let mut renderers: Vec<Renderer> = (0..3).map(|_| Renderer::new(gpu.clone())).collect();
+    for (k, r) in renderers.iter_mut().enumerate() {
+        for frame in [k as i64 * 6, k as i64 * 6 + 1] {
+            let frame = r
+                .render_frame(&comp_at(frame), &RenderRequest::full())
+                .unwrap();
+            assert!(frame.warnings.is_empty(), "{:?}", frame.warnings);
+        }
+    }
+    let library = renderers[0].media_library().clone();
+    assert!(
+        renderers
+            .iter()
+            .all(|r| Arc::ptr_eq(r.media_library(), &library))
+    );
+    // Frames 0, 6 and 12 are within a second: one decoder reads on through
+    // them (one per renderer before, nine in all).
+    for path in &paths {
+        assert_eq!(library.decoder_count(path, &OpenOptions::default()), 1);
+    }
+}
+
 #[cfg(feature = "media")]
 #[test]
 fn photoshop_masks_reach_the_frame_cache_and_gpu() {

@@ -21,7 +21,7 @@ mod tests;
 mod trim;
 
 pub use encode::{MfWriterFormat, cached_encoder_availability, encoder_available};
-pub(crate) use platform::use_adapter;
+pub(crate) use platform::{use_adapter, video_memory};
 use platform::{Platform, frame_index, timestamp};
 pub use trim::MfTrimmer;
 
@@ -60,9 +60,9 @@ impl bae_gpu::WarmUp for DecoderWarmUp {
     fn run(&self, ctx: &std::sync::Arc<bae_gpu::GpuContext>) -> Result<(), String> {
         let platform = Platform::new().map_err(|e| e.to_string())?;
         let hardware = HARDWARE_DECODE.load(Ordering::Relaxed);
+        let info = ctx.adapter_info();
+        use_adapter(info.vendor, info.device);
         if hardware {
-            let info = ctx.adapter_info();
-            use_adapter(info.vendor, info.device);
             platform::video_device().map_err(|e| e.to_string())?;
         }
         for codec in [MFVideoFormat_H264, MFVideoFormat_HEVC] {

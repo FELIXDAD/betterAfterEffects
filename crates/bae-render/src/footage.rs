@@ -57,7 +57,7 @@ mod imp {
 #[cfg(feature = "media")]
 mod imp {
     use std::path::{Path, PathBuf};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex, Weak};
 
     use bae_gpu::GpuContext;
     use bae_media::{
@@ -71,7 +71,7 @@ mod imp {
     use crate::geom::IRect;
     use crate::source::{EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceRequest};
 
-    /// Frame cache of a library the renderer creates for itself.
+    /// Frame cache of the library renderers share ([`shared_library`]).
     const OWN_CACHE_BYTES: u64 = 1 << 30;
 
     /// A footage file as a layer source: a thin wrapper over 08's
@@ -272,15 +272,45 @@ mod imp {
         sources: FxHashMap<(PathBuf, OpenOptions), Result<Arc<FootageSource>, String>>,
     }
 
+    /// The library of renderers on `gpu` that were not given one: the
+    /// viewer, playback, the live preview, background and render-queue
+    /// renderers all decode in the same movie decoders and share one cache of
+    /// decoded frames (each used to open its own decoders, up to six per
+    /// movie, and fill its own gigabyte of frames). It closes once no
+    /// renderer on `gpu` uses it.
+    fn shared_library(gpu: &Arc<GpuContext>) -> (Arc<MediaLibrary>, Arc<MediaGpu>) {
+        type Shared = (Weak<GpuContext>, Weak<MediaLibrary>, Weak<MediaGpu>);
+        static SHARED: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
+        let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        shared.retain(|(ctx, library, media)| {
+            ctx.strong_count() > 0 && library.strong_count() > 0 && media.strong_count() > 0
+        });
+        let found = shared
+            .iter()
+            .find(|(ctx, ..)| std::ptr::eq(ctx.as_ptr(), Arc::as_ptr(gpu)))
+            .and_then(|(_, library, media)| Some((library.upgrade()?, media.upgrade()?)));
+        if let Some(found) = found {
+            return found;
+        }
+        let library = Arc::new(MediaLibrary::new(
+            MediaFormats::builtin(),
+            Arc::new(FrameCache::new(OWN_CACHE_BYTES)),
+        ));
+        let media = Arc::new(MediaGpu::new(gpu.clone()));
+        shared.push((
+            Arc::downgrade(gpu),
+            Arc::downgrade(&library),
+            Arc::downgrade(&media),
+        ));
+        (library, media)
+    }
+
     impl FootageCache {
         pub fn new(gpu: Arc<GpuContext>) -> Self {
-            let library = MediaLibrary::new(
-                MediaFormats::builtin(),
-                Arc::new(FrameCache::new(OWN_CACHE_BYTES)),
-            );
+            let (library, gpu) = shared_library(&gpu);
             Self {
-                library: Arc::new(library),
-                gpu: Arc::new(MediaGpu::new(gpu)),
+                library,
+                gpu,
                 revisions: FxHashMap::default(),
                 sources: FxHashMap::default(),
             }
@@ -290,6 +320,11 @@ mod imp {
         pub fn set_library(&mut self, library: Arc<MediaLibrary>) {
             self.library = library;
             self.sources.clear();
+        }
+
+        /// The library footage is decoded through.
+        pub fn library(&self) -> &Arc<MediaLibrary> {
+            &self.library
         }
 
         /// The source for `path` (opened once; failures are remembered and
