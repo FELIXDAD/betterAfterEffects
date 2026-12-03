@@ -385,9 +385,11 @@ fn footage_name(item: &Chunk<'_>, f: &Footage) -> String {
             return o.cstr(10, 256);
         }
     }
+    // A project saved on Windows has `\` paths (`\\server\share\…` too).
     f.file
         .as_deref()
-        .and_then(|p| p.rsplit('/').next())
+        .and_then(|p| p.rsplit(['/', '\\']).next())
+        .filter(|n| !n.is_empty())
         .unwrap_or("Footage")
         .to_owned()
 }
@@ -3067,6 +3069,53 @@ mod tests {
         let mut fuzz = b"RIFX\0\0\0\x20Egg!LIST\0\0\0\x14FoldLIST\0\0\0\x08Item".to_vec();
         fuzz.extend_from_slice(&[0; 8]);
         assert!(read_aep(&fuzz, "x").is_ok());
+    }
+
+    /// An unnamed footage item is called by its file name, also when the
+    /// project was saved on Windows (its colour bars show only that, AE 26.0).
+    #[test]
+    fn footage_is_named_by_its_file_name_on_every_platform() {
+        let mut sspc = vec![0; 62];
+        sspc[22..26].copy_from_slice(b"MooV");
+        sspc[30..34].copy_from_slice(&3840u32.to_be_bytes());
+        sspc[34..38].copy_from_slice(&2160u32.to_be_bytes());
+        let leaf = |id: &[u8; 4], data| Chunk {
+            id: *id,
+            list: None,
+            data,
+            children: Vec::new(),
+        };
+        let list = |ty: &[u8; 4], children| Chunk {
+            id: *b"LIST",
+            list: Some(*ty),
+            data: &[],
+            children,
+        };
+        for (path, name) in [
+            (
+                r#"{"fullpath":"\\\\NAS-01\\项目素材\\2026\\镜头\\A001_C002_拍摄素材_final.mov"}"#,
+                "A001_C002_拍摄素材_final.mov",
+            ),
+            (r#"{"fullpath":"D:\\footage\\clip 1.mov"}"#, "clip 1.mov"),
+            (
+                r#"{"fullpath":"/Volumes/footage/clip 2.mov"}"#,
+                "clip 2.mov",
+            ),
+        ] {
+            let item = list(
+                b"Item",
+                vec![list(
+                    b"Pin ",
+                    vec![
+                        leaf(b"sspc", &sspc),
+                        list(b"Als2", vec![leaf(b"alas", path.as_bytes())]),
+                    ],
+                )],
+            );
+            let f = footage(&item).unwrap();
+            assert_eq!((f.width, f.height), (3840, 2160));
+            assert_eq!(footage_name(&item, &f), name);
+        }
     }
 
     #[test]
