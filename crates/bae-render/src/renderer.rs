@@ -382,14 +382,7 @@ impl SourceResolver for Resolver<'_> {
             ));
             return self.placeholder(footage).map(Some);
         };
-        match self.footage.get(
-            file,
-            &footage.asset,
-            footage.file_revision,
-            footage.sequence,
-            footage.alphabetical,
-            footage.psd_layer,
-        ) {
+        match self.footage.get(file, footage) {
             Ok(source) => Ok(Some(source)),
             // Not silently transparent (a codec the system lacks): AE's bars.
             Err(message) => {
@@ -567,11 +560,12 @@ impl Renderer {
     /// RGBA16F when the device cannot filter and blend 32-bit floats).
     pub fn work_format(&self, request: &RenderRequest) -> wgpu::TextureFormat {
         let needed = wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::FLOAT32_BLENDABLE;
-        match request.format {
-            WorkFormat::Rgba32Float if self.gpu.features().contains(needed) => {
-                wgpu::TextureFormat::Rgba32Float
-            }
-            _ => wgpu::TextureFormat::Rgba16Float,
+        if (request.format == WorkFormat::Rgba32Float || request.depth == crate::BitDepth::Float32)
+            && self.gpu.features().contains(needed)
+        {
+            wgpu::TextureFormat::Rgba32Float
+        } else {
+            wgpu::TextureFormat::Rgba16Float
         }
     }
 

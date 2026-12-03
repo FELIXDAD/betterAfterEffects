@@ -65,9 +65,7 @@ fn fs_out(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if ch == 0u || ch == 5u {
         c = display_color(c);
     }
-    if params.mode.y == 0u {
-        c = vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(c.a)), c.a);
-    }
+    // Clamp after alpha conversion. A premultiplied HDR highlight can exceed alpha.
     switch params.mode.x {
         case 1u: {
             if c.a > 0.0 {
