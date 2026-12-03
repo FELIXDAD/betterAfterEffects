@@ -525,6 +525,79 @@ pub struct QueueOutput {
     pub start_number: Option<i64>,
     /// Resize and Crop.
     pub geometry: OutputGeometry,
+    /// Output Audio, sample rate, bit depth and channels.
+    pub audio: QueueAudio,
+}
+
+/// AE's Output Audio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum OutputAudio {
+    /// Always (a silent track when the comp has no audio).
+    On,
+    /// When the comp has audio.
+    Auto,
+    Off,
+}
+
+/// An output module's sound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct QueueAudio {
+    pub output: OutputAudio,
+    /// Samples per second ([`audio_rates`]).
+    pub rate: u32,
+    /// [`AUDIO_BITS`].
+    pub bits: u16,
+    /// 1 (Mono) or 2 (Stereo).
+    pub channels: u16,
+}
+
+impl QueueAudio {
+    /// AE's: 48 kHz, 16 Bit, Stereo; Output On for a sound file, else Auto.
+    pub fn for_format(format: ExportFormat) -> Self {
+        Self {
+            output: if format == ExportFormat::Wav {
+                OutputAudio::On
+            } else {
+                OutputAudio::Auto
+            },
+            rate: 48_000,
+            bits: 16,
+            channels: 2,
+        }
+    }
+
+    fn export(self) -> bae_render::export::ExportAudioFormat {
+        use bae_render::export::AudioOutput;
+        bae_render::export::ExportAudioFormat {
+            output: match self.output {
+                OutputAudio::On => AudioOutput::On,
+                OutputAudio::Auto => AudioOutput::Auto,
+                OutputAudio::Off => AudioOutput::Off,
+            },
+            rate: self.rate,
+            bits: self.bits,
+            channels: self.channels,
+        }
+    }
+}
+
+/// AE's Audio Bit Depth choices (32 Bit is float).
+pub const AUDIO_BITS: [u16; 3] = [8, 16, 32];
+
+/// The sample rates AE offers for `format`'s sound: AAC (H.264, QuickTime
+/// without PCM) takes fewer (Windows' encoder only 44.1 and 48 kHz).
+pub fn audio_rates(format: ExportFormat, pcm_audio: bool) -> &'static [u32] {
+    let aac = matches!(format, ExportFormat::H264 | ExportFormat::Hevc)
+        || (format.is_quicktime() && format != ExportFormat::QuickTimeAnimation && !pcm_audio);
+    if aac && cfg!(windows) {
+        &[44_100, 48_000]
+    } else if aac {
+        &[16_000, 22_050, 24_000, 32_000, 44_100, 48_000]
+    } else {
+        &[
+            8_000, 11_025, 16_000, 22_050, 32_000, 44_100, 48_000, 88_200, 96_000,
+        ]
+    }
 }
 
 /// An output module's Resize and Crop (AE keeps their values while they are
@@ -580,6 +653,7 @@ impl QueueOutput {
             compression: None,
             start_number: None,
             geometry: OutputGeometry::default(),
+            audio: QueueAudio::for_format(format),
         }
     }
 
@@ -597,6 +671,7 @@ impl QueueOutput {
             && self.start_number.is_none()
             && !self.geometry.resize
             && !self.geometry.crop
+            && (self.format.is_image() || self.audio == QueueAudio::for_format(self.format))
     }
     /// Switches the format, the output's extension and its frame numbering
     /// with it (a movie is one file, a sequence numbers its files), and the
@@ -607,6 +682,15 @@ impl QueueOutput {
         self.channels = default_channels(format);
         self.bits = default_bits(format);
         self.compression = None;
+        // A sound file always writes sound; leaving one, back to Auto.
+        if format == ExportFormat::Wav {
+            self.audio.output = OutputAudio::On;
+        } else if from == ExportFormat::Wav {
+            self.audio.output = OutputAudio::Auto;
+        }
+        if !audio_rates(format, self.pcm_audio).contains(&self.audio.rate) {
+            self.audio.rate = 48_000;
+        }
         let path = Path::new(&self.output);
         if !path.extension().is_some_and(|e| {
             ExportFormat::parse(&e.to_string_lossy().to_ascii_lowercase()).is_some()
@@ -735,10 +819,12 @@ impl RenderQueue {
         std::mem::take(&mut self.started_since_autosave)
     }
 
-    /// Queues `comp` over its work area, using H.264 on macOS and PNG elsewhere, in a folder
+    /// Queues `comp` over its work area with AE's default output module, in a folder
     /// named after the comp under `output_dir`. Returns the item id.
     pub fn add(&mut self, comp: &CompInfo, output_dir: &Path) -> u64 {
-        let format = if cfg!(target_os = "macos") {
+        // AE's Movie Default, "H.264 - Match Render Settings - 15 Mbps"
+        // (systems without an H.264 encoder: PNG Sequence).
+        let format = if cfg!(any(target_os = "macos", windows)) {
             ExportFormat::H264
         } else {
             ExportFormat::Png
@@ -1211,6 +1297,12 @@ fn export_settings(
         settings.frames_in_flight = threads.min(bae_render::export::READBACK_DEPTH);
     }
     settings.pcm_audio = job.pcm_audio && job.format.is_quicktime();
+    if !job.format.is_image() {
+        settings.audio = job.audio.export();
+        if job.format == ExportFormat::Wav {
+            settings.audio.output = bae_render::export::AudioOutput::On;
+        }
+    }
     let alpha = supports_alpha(job.format);
     settings.alpha = match job.channels {
         Channels::RgbAlpha if alpha && job.is_straight() => ExportAlpha::Straight,
@@ -2619,6 +2711,8 @@ fn item_ui(
                                 module.pcm_audio = true;
                                 module.straight = false;
                                 module.start_number = None;
+                                module.geometry = OutputGeometry::default();
+                                module.audio = QueueAudio::for_format(f);
                                 module.template = None;
                             }
                         }
@@ -4105,6 +4199,253 @@ mod tests {
         assert_eq!(s.final_size([1920, 1080]), Some([970, 440]));
         s.crop = [540, 0, 0, 0];
         assert_eq!(s.final_size([1920, 1080]), None);
+    }
+
+    /// A new item's output module is AE's Movie Default.
+    #[test]
+    fn new_items_use_the_h264_15_mbps_template() {
+        let mut q = RenderQueue::default();
+        let id = q.add(&comp_info("/comps/a", "A"), Path::new("/r"));
+        let module = &q.items().iter().find(|i| i.id == id).unwrap().outputs[0];
+        if cfg!(any(target_os = "macos", windows)) {
+            assert_eq!(
+                om_template(module),
+                Some("H.264 - Match Render Settings - 15 Mbps")
+            );
+            assert!(module.output.ends_with(".mp4"), "{}", module.output);
+        }
+        assert_eq!(module.audio, QueueAudio::for_format(module.format));
+    }
+
+    /// Output Module audio: sample rate, bit depth, channels and Output
+    /// Audio, rendered and read back from WAV files and movies.
+    #[test]
+    fn output_module_audio_is_written() {
+        use bae_media::{AudioSource, FileAudio};
+        use bae_model::{AuthorId, CommandRegistry};
+        use serde_json::json;
+        let Some(gpu) = gpu() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        // 48 kHz stereo: silence, then (0.25, -0.5), then (0.5, -0.25), a
+        // frame (1600 samples) each.
+        let source = dir.path().join("source.wav");
+        let mut wav = bae_media::wav::WavWriter::create(&source, 48_000).unwrap();
+        for pair in [[0.0, 0.0], [0.25, -0.5], [0.5, -0.25]] {
+            wav.write(&vec![pair; 1600]).unwrap();
+        }
+        wav.finish().unwrap();
+        let (mut stage, comp) = project();
+        let mut registry = CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut registry);
+        let author = AuthorId::new("test:audio").unwrap();
+        registry
+            .execute(
+                &mut stage,
+                &author,
+                "item.import",
+                json!({"files":[{"path":source,"name":"source.wav",
+                    "attrs":{"has_audio":{"type":"bool","value":true}}}]}),
+            )
+            .unwrap();
+        let asset = stage
+            .children(&PrimPath::new(bae_motion::query::ASSETS_FOLDER).unwrap())
+            .into_iter()
+            .find(|p| bae_motion::query::display_name_of(&stage, p) == "source.wav")
+            .unwrap();
+        registry
+            .execute(
+                &mut stage,
+                &author,
+                "layer.create",
+                json!({"comp":comp,"source":asset,"kind":"audio"}),
+            )
+            .unwrap();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        let mut add = |name: &str, format, pcm_audio, audio: QueueAudio| {
+            let id = q.add_with_format(&info, dir.path(), format);
+            let item = q.item_mut(id).unwrap();
+            let m = &mut item.outputs[0];
+            m.output = dir.path().join(name).to_string_lossy().into_owned();
+            m.pcm_audio = pcm_audio;
+            m.audio = audio;
+            (item.start, item.end) = (1, 2);
+        };
+        let sound = |output, rate, bits, channels| QueueAudio {
+            output,
+            rate,
+            bits,
+            channels,
+        };
+        use OutputAudio::{Auto, Off, On};
+        add(
+            "mono8.wav",
+            ExportFormat::Wav,
+            true,
+            sound(On, 22_050, 8, 1),
+        );
+        add(
+            "float.wav",
+            ExportFormat::Wav,
+            true,
+            sound(On, 96_000, 32, 2),
+        );
+        add(
+            "mono16.mov",
+            ExportFormat::QuickTimeAnimation,
+            true,
+            sound(Auto, 44_100, 16, 1),
+        );
+        add(
+            "float.mov",
+            ExportFormat::QuickTimeAnimation,
+            true,
+            sound(Auto, 88_200, 32, 2),
+        );
+        add(
+            "off.mov",
+            ExportFormat::QuickTimeAnimation,
+            true,
+            sound(Off, 48_000, 16, 2),
+        );
+        #[cfg(target_os = "macos")]
+        {
+            add(
+                "aac.mp4",
+                ExportFormat::H264,
+                true,
+                sound(Auto, 32_000, 16, 1),
+            );
+            add(
+                "pcm.mov",
+                ExportFormat::ProRes,
+                true,
+                sound(Auto, 96_000, 32, 2),
+            );
+        }
+        assert!(q.begin());
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        while let Some(job) = q.take_next(&frames) {
+            let status =
+                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
+        }
+        let bytes = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
+        let u16_le = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+        let u32_le = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+        let near = |got: &[f32], want: &[f32], what: &str| {
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.02),
+                "{what}: {got:?}, want {want:?}"
+            );
+        };
+        // 8-bit mono WAV at 22.05 kHz: two frames, left and right mixed.
+        let wav = bytes("mono8.wav");
+        assert_eq!(
+            (
+                u16_le(&wav, 20),
+                u16_le(&wav, 22),
+                u32_le(&wav, 24),
+                u16_le(&wav, 34)
+            ),
+            (1, 1, 22_050, 8)
+        );
+        assert_eq!(u32_le(&wav, 40), 1470, "1470 one-byte samples");
+        let pcm = FileAudio::open(&dir.path().join("mono8.wav"))
+            .unwrap()
+            .read(0, 4000)
+            .unwrap();
+        assert_eq!(
+            (pcm.sample_rate, pcm.channels, pcm.frames()),
+            (22_050, 1, 1470)
+        );
+        near(&pcm.samples[100..101], &[-0.125], "mono");
+        near(&pcm.samples[1400..1401], &[0.125], "mono");
+        // 32-bit float stereo WAV at 96 kHz.
+        let wav = bytes("float.wav");
+        assert_eq!(
+            (
+                u16_le(&wav, 20),
+                u16_le(&wav, 22),
+                u32_le(&wav, 24),
+                u16_le(&wav, 34)
+            ),
+            (3, 2, 96_000, 32)
+        );
+        let pcm = FileAudio::open(&dir.path().join("float.wav"))
+            .unwrap()
+            .read(0, 20_000)
+            .unwrap();
+        assert_eq!(
+            (pcm.sample_rate, pcm.channels, pcm.frames()),
+            (96_000, 2, 6400)
+        );
+        near(&pcm.samples[200..202], &[0.25, -0.5], "float");
+        near(&pcm.samples[12_600..12_602], &[0.5, -0.25], "float");
+        // QuickTime Animation: the lpcm sound description.
+        let lpcm = |name: &str| {
+            let b = bytes(name);
+            let at = b.windows(4).position(|w| w == b"lpcm")?;
+            let be = |i: usize| u32::from_be_bytes(b[at + i..at + i + 4].try_into().unwrap());
+            let rate = f64::from_bits(u64::from_be_bytes(b[at + 36..at + 44].try_into().unwrap()));
+            Some((rate, be(44), be(52), be(56)))
+        };
+        // Rate, channels, bits, flags (signed integer or float, packed).
+        assert_eq!(lpcm("mono16.mov"), Some((44_100.0, 1, 16, 0xC)));
+        assert_eq!(lpcm("float.mov"), Some((88_200.0, 2, 32, 0x9)));
+        assert_eq!(lpcm("off.mov"), None, "Output Audio Off");
+        #[cfg(target_os = "macos")]
+        for (name, rate, channels, codec) in [
+            ("aac.mp4", 32_000, 1, "aac"),
+            ("pcm.mov", 96_000, 2, "pcm_f32le"),
+        ] {
+            let source = FileAudio::open(&dir.path().join(name)).unwrap();
+            let info = source.info();
+            assert_eq!(
+                (info.sample_rate, info.channels, info.codec.as_str()),
+                (rate, channels, codec),
+                "{name}"
+            );
+        }
+    }
+
+    /// Output Audio On writes a silent track for a comp without sound; Auto
+    /// none.
+    #[test]
+    fn output_audio_on_writes_silence() {
+        let Some(gpu) = gpu() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        for (name, output) in [("on.mov", OutputAudio::On), ("auto.mov", OutputAudio::Auto)] {
+            let id = q.add_with_format(&info, dir.path(), ExportFormat::QuickTimeAnimation);
+            let item = q.item_mut(id).unwrap();
+            item.outputs[0].output = dir.path().join(name).to_string_lossy().into_owned();
+            item.outputs[0].audio.output = output;
+            (item.start, item.end) = (0, 1);
+        }
+        assert!(q.begin());
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        while let Some(job) = q.take_next(&frames) {
+            let status =
+                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
+        }
+        let has_sound = |name: &str| {
+            std::fs::read(dir.path().join(name))
+                .unwrap()
+                .windows(4)
+                .any(|w| w == b"lpcm")
+        };
+        assert!(has_sound("on.mov"));
+        assert!(!has_sound("auto.mov"));
     }
 
     /// A TIFF tag's first value.

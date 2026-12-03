@@ -57,14 +57,23 @@ fn export_wav(
     let mut audio = ExportAudio::new(job);
     let io_error =
         |e: std::io::Error| RenderError::Other(format!("{}: {e}", job.settings.path.display()));
-    let mut wav = bae_media::wav::WavWriter::create(&job.settings.path, ExportAudio::RATE)
-        .map_err(io_error)?;
+    let format = job.settings.audio;
+    let pcm = bae_media::pcm::Pcm::from_bits(format.bits).unwrap_or(bae_media::pcm::Pcm::Int16);
+    let mut wav = bae_media::wav::WavWriter::create_with(
+        &job.settings.path,
+        format.rate,
+        format.channels.clamp(1, 2),
+        pcm,
+    )
+    .map_err(io_error)?;
     for (index, &(frame, time)) in job.times.iter().enumerate() {
         if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
             report.stopped = true;
             return Ok(report);
         }
-        audio.frame(index, |samples| wav.write(samples).map_err(io_error))?;
+        audio.frame(index, |samples| {
+            wav.write_interleaved(samples).map_err(io_error)
+        })?;
         let entry = ExportedFrame {
             index,
             frame,
@@ -1005,6 +1014,42 @@ impl Resampler {
     }
 }
 
+/// AE's Output Audio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AudioOutput {
+    /// Always a sound track (silent when the comp has no audio).
+    On,
+    /// A sound track when the comp has audio.
+    #[default]
+    Auto,
+    Off,
+}
+
+/// The sound an export writes (AE's Output Audio, sample rate, bit depth and
+/// channels).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ExportAudioFormat {
+    pub output: AudioOutput,
+    /// Samples per second.
+    pub rate: u32,
+    /// 8, 16, 24 or 32 (float) bits for uncompressed sound; AAC ignores it.
+    pub bits: u16,
+    /// 1 (mono: left and right mixed down) or 2.
+    pub channels: u16,
+}
+
+impl Default for ExportAudioFormat {
+    /// AE's: 48 kHz, 16 Bit, Stereo, Auto.
+    fn default() -> Self {
+        Self {
+            output: AudioOutput::Auto,
+            rate: 48_000,
+            bits: 16,
+            channels: 2,
+        }
+    }
+}
+
 /// How an export writes alpha.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ExportAlpha {
@@ -1068,8 +1113,10 @@ pub struct ExportSettings {
     /// Movies: average bit rate in bits per second (AE's H.264 "target
     /// bitrate"); `None`: the encoder's default. Ignored for image sequences.
     pub bit_rate: Option<u64>,
-    /// Write uncompressed 24-bit audio to QuickTime instead of AAC.
+    /// Write uncompressed audio to QuickTime instead of AAC.
     pub pcm_audio: bool,
+    /// Sound: output, rate, bits and channels.
+    pub audio: ExportAudioFormat,
     /// Output Module Resize.
     pub resize: Option<ExportResize>,
     /// Output Module Crop: pixels taken off the top, left, bottom and right
@@ -1093,6 +1140,14 @@ impl ExportSettings {
             alpha: ExportAlpha::default(),
             bit_rate: None,
             pcm_audio: format.is_quicktime(),
+            audio: ExportAudioFormat {
+                output: if format == ExportFormat::Wav {
+                    AudioOutput::On
+                } else {
+                    AudioOutput::Auto
+                },
+                ..ExportAudioFormat::default()
+            },
             resize: None,
             crop: [0; 4],
             audio_block: Time::ONE_SECOND,
@@ -1114,15 +1169,19 @@ impl ExportSettings {
     pub fn validate(&self, rate: FrameRate, request: &RenderRequest) -> Result<(), RenderError> {
         #[cfg(feature = "media")]
         {
+            let pcm = |bits: u16| bae_media::pcm::Pcm::from_bits(bits).is_some();
             if self.format == ExportFormat::Wav {
-                if self.bits.is_some_and(|b| b != 24)
+                if self.bits.is_some_and(|b| !pcm(u16::from(b)))
+                    || !pcm(self.audio.bits)
+                    || !(1..=2).contains(&self.audio.channels)
+                    || self.audio.rate == 0
                     || self
                         .compression
                         .as_deref()
                         .is_some_and(|c| !matches!(c, "none" | "default"))
                 {
                     return Err(RenderError::Other(
-                        "WAV supports 24-bit uncompressed PCM".into(),
+                        "WAV is mono or stereo 8, 16, 24 or 32-bit uncompressed PCM".into(),
                     ));
                 }
                 return Ok(());
@@ -1444,22 +1503,32 @@ impl Sink {
             };
             let mut encode =
                 encode_settings(settings, float_project, &path, size, job.rate, first)?;
-            let audio = if settings.format.is_image() {
+            let output = settings.audio.output;
+            let audio = if settings.format.is_image() || output == AudioOutput::Off {
                 None
             } else {
+                // On: a silent track when the comp has no audio.
                 let track = ExportAudio::new(job);
-                (!track.is_empty()).then_some(track)
+                (output == AudioOutput::On || !track.is_empty()).then_some(track)
             };
             if audio.is_some() {
-                let mut track = bae_media::export::AudioEncodeSettings::aac_stereo();
+                let format = settings.audio;
                 // Animation movies are written without a platform encoder:
                 // their sound is always PCM.
-                if (settings.pcm_audio && settings.format.is_quicktime())
-                    || settings.format == ExportFormat::QuickTimeAnimation
-                {
-                    track.codec = "pcm_s24le".into();
-                }
-                encode.audio = Some(track);
+                let pcm = (settings.pcm_audio && settings.format.is_quicktime())
+                    || settings.format == ExportFormat::QuickTimeAnimation;
+                let codec = if pcm {
+                    bae_media::pcm::Pcm::from_bits(format.bits)
+                        .unwrap_or(bae_media::pcm::Pcm::Int16)
+                        .codec()
+                } else {
+                    "aac"
+                };
+                encode.audio = Some(bae_media::export::AudioEncodeSettings {
+                    sample_rate: format.rate,
+                    channels: format.channels.clamp(1, 2),
+                    codec: codec.into(),
+                });
             }
             let builtin;
             let encoders = match job.encoders {

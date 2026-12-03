@@ -24,13 +24,13 @@ fn draft_and_lossless_alpha_render_a_half_size_transparent_animation_movie() {
         settle(&mut h);
     }
     let dir = tempfile::tempdir().unwrap();
-    // AE 26: QuickTime Animation, sound as uncompressed 24-bit PCM.
+    // AE 26: QuickTime Animation, sound as uncompressed 16-bit PCM.
     assert!(find_text(&h, "Lossless with Alpha").is_some());
     queue_control(&h, 1, "Output Module").unwrap().click();
     settle(&mut h);
     assert!(find_text(&h, "QuickTime").is_some());
     assert!(find_text(&h, "Animation").is_some());
-    assert!(find_text(&h, "24 Bit").is_some());
+    assert!(find_text(&h, "16 Bit").is_some());
     h.get_by_role_and_label(egui::accesskit::Role::Button, "OK")
         .click();
     settle(&mut h);

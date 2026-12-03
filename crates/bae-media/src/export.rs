@@ -141,7 +141,7 @@ pub enum VideoCodec {
     Png,
     /// Apple Animation (`rle `) in a QuickTime movie: lossless run-length
     /// coding, 8 bit, RGB or RGB + alpha, every frame a key frame; sound as
-    /// 24-bit PCM (AE's "Lossless" output modules). Written by
+    /// PCM (AE's "Lossless" output modules). Written by
     /// [`crate::mov_animation`] on every platform.
     Animation,
     /// OpenEXR image sequence (half or float).
@@ -174,9 +174,23 @@ pub struct AudioEncodeSettings {
     pub sample_rate: u32,
     /// Channels.
     pub channels: u16,
-    /// Codec name (`"aac"`, `"pcm_s24le"` …).
+    /// Codec name: `"aac"`, or a [`Pcm`](crate::pcm::Pcm) codec
+    /// (`"pcm_s16le"` …).
     pub codec: String,
 }
+
+/// Sample rates the platform's AAC encoder takes (Media Foundation's only
+/// 44.1 and 48 kHz).
+pub const AAC_SAMPLE_RATES: &[u32] = if cfg!(windows) {
+    &[44_100, 48_000]
+} else {
+    &[
+        8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000,
+    ]
+};
+
+/// Sample rates of uncompressed movie sound.
+const PCM_SAMPLE_RATES: std::ops::RangeInclusive<u32> = 8_000..=192_000;
 
 impl AudioEncodeSettings {
     pub fn aac_stereo() -> Self {
@@ -368,19 +382,23 @@ impl EncodeSettings {
                 return bad("Animation movies are QuickTime (.mov) files".into());
             }
             if let Some(audio) = &self.audio
-                && (audio.codec != "pcm_s24le"
-                    || !matches!(audio.sample_rate, 44_100 | 48_000)
+                && (crate::pcm::Pcm::from_codec(&audio.codec).is_none()
+                    || !PCM_SAMPLE_RATES.contains(&audio.sample_rate)
                     || !(1..=2).contains(&audio.channels))
             {
-                return bad("Animation movies carry 24-bit PCM sound at 44.1 or 48 kHz".into());
+                return bad("Animation movies carry mono or stereo PCM sound".into());
             }
             return Ok(());
         }
         if let Some(audio) = &self.audio
-            && (!(audio.codec == "aac"
-                || (audio.codec == "pcm_s24le" && cfg!(target_os = "macos") && mov))
-                || !matches!(audio.sample_rate, 44_100 | 48_000)
-                || !(1..=2).contains(&audio.channels)
+            && (!(if audio.codec == "aac" {
+                AAC_SAMPLE_RATES.contains(&audio.sample_rate)
+            } else {
+                crate::pcm::Pcm::from_codec(&audio.codec).is_some()
+                    && cfg!(target_os = "macos")
+                    && mov
+                    && PCM_SAMPLE_RATES.contains(&audio.sample_rate)
+            }) || !(1..=2).contains(&audio.channels)
                 || !matches!(
                     self.codec,
                     VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::ProRes(_)

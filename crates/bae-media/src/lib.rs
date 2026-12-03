@@ -63,6 +63,7 @@ pub mod mix;
 mod module;
 pub mod mov_animation;
 mod mp4;
+pub mod pcm;
 pub mod playback;
 pub mod psd;
 pub mod sequence;

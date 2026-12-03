@@ -118,6 +118,9 @@ pub(super) struct Output {
     /// Resize and Crop.
     #[serde(default)]
     geometry: OutputGeometry,
+    /// Sound; older templates: the format's default.
+    #[serde(default)]
+    audio: Option<QueueAudio>,
 }
 
 fn pcm_by_default() -> bool {
@@ -136,6 +139,7 @@ impl Output {
             straight: module.straight,
             compression: module.compression.clone(),
             geometry: module.geometry.clone(),
+            audio: Some(module.audio),
         }
     }
 
@@ -165,6 +169,10 @@ impl Output {
         module.straight = self.straight;
         module.compression = self.compression.clone();
         module.geometry = self.geometry.clone();
+        module.audio = self
+            .audio
+            .filter(|a| audio_rates(format, module.pcm_audio).contains(&a.rate))
+            .unwrap_or_else(|| QueueAudio::for_format(format));
     }
 
     /// `module` has exactly these settings.
@@ -180,6 +188,7 @@ impl Output {
             && copy.straight == module.straight
             && copy.compression == module.compression
             && copy.geometry == module.geometry
+            && (module.format.is_image() || copy.audio == module.audio)
     }
 }
 

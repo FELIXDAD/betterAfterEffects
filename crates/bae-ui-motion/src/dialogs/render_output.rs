@@ -790,11 +790,19 @@ struct Opts {
     bits: u8,
     /// TIFF LZW, the OpenEXR compression; `None`: the format's default.
     compression: Option<String>,
+    /// Output Audio, rate, bits, channels.
+    audio: render_queue::QueueAudio,
 }
 
 impl Opts {
-    /// A new format: its default depth and compression.
+    /// A new format: its default depth and compression; a sound file always
+    /// writes sound.
     fn set_format(&mut self, format: ExportFormat) {
+        if format == ExportFormat::Wav {
+            self.audio.output = render_queue::OutputAudio::On;
+        } else if self.format == ExportFormat::Wav {
+            self.audio.output = render_queue::OutputAudio::Auto;
+        }
         self.format = format;
         self.bits = render_queue::default_bits(format);
         self.compression = None;
@@ -830,6 +838,7 @@ impl OutputModule {
                 pcm_audio: out.pcm_audio,
                 bits: out.bits,
                 compression: out.compression.clone(),
+                audio: out.audio,
             },
             channels: out.channels,
             straight: out.straight,
@@ -920,6 +929,11 @@ impl OutputModule {
                         it.straight = self.straight;
                         it.start_number = self.start.filter(|_| o.format.is_image());
                         it.geometry = self.geo.clone();
+                        it.audio = o.audio;
+                        if !render_queue::audio_rates(o.format, o.pcm_audio).contains(&o.audio.rate)
+                        {
+                            it.audio.rate = 48_000;
+                        }
                     }
                 }
                 false
@@ -1301,44 +1315,43 @@ impl OutputModule {
     }
 
     fn audio_output(&mut self, ui: &mut Ui) {
-        let audio = has_audio(self.o.format);
-        // What BAE writes: sound when the comp has some (WAV always); PCM is
-        // 24-bit, AAC 16-bit.
-        let (labels, mut mode) = if audio_only(self.o.format) {
-            (
-                [
-                    Choice::Item(tr("Audio Output On")),
-                    Choice::Disabled(tr("Audio Output Auto")),
-                    Choice::Disabled(tr("Audio Output Off")),
-                ],
-                0,
-            )
-        } else if audio {
-            (
-                [
-                    Choice::Disabled(tr("Audio Output On")),
-                    Choice::Item(tr("Audio Output Auto")),
-                    Choice::Disabled(tr("Audio Output Off")),
-                ],
-                1,
-            )
-        } else {
-            (
-                [
-                    Choice::Disabled(tr("Audio Output On")),
-                    Choice::Disabled(tr("Audio Output Auto")),
-                    Choice::Item(tr("Audio Output Off")),
-                ],
-                2,
-            )
+        use render_queue::OutputAudio;
+        let format = self.o.format;
+        let audio = has_audio(format);
+        let only = audio_only(format);
+        let mut a = self.o.audio;
+        let mut open_sub = None;
+        let rates = render_queue::audio_rates(format, self.o.pcm_audio);
+        if !rates.contains(&a.rate) {
+            a.rate = 48_000;
+        }
+        // A sound file always writes sound; a format without any is Off.
+        let enabled = |mode: OutputAudio| {
+            audio && (!only || mode == OutputAudio::On) || (!audio && mode == OutputAudio::Off)
         };
-        let note = match mode {
-            0 => tr("A silent audio track will be output if the composition has no audio."),
-            1 => tr("Audio will be output only if the composition has audio."),
-            _ => "",
+        let modes = [OutputAudio::On, OutputAudio::Auto, OutputAudio::Off];
+        let names = [
+            tr("Audio Output On"),
+            tr("Audio Output Auto"),
+            tr("Audio Output Off"),
+        ];
+        let labels = modes.map(|m| {
+            let name = names[m as usize];
+            if enabled(m) {
+                Choice::Item(name)
+            } else {
+                Choice::Disabled(name)
+            }
+        });
+        let shown = if audio { a.output } else { OutputAudio::Off };
+        let mut mode = shown as usize;
+        let note = match shown {
+            OutputAudio::On => {
+                tr("A silent audio track will be output if the composition has no audio.")
+            }
+            OutputAudio::Auto => tr("Audio will be output only if the composition has audio."),
+            OutputAudio::Off => "",
         };
-        let pcm = self.o.format == ExportFormat::Wav
-            || (self.o.format.is_quicktime() && self.o.pcm_audio);
         dialog::enabled_ui(ui, audio, |ui| {
             dialog::group_box(
                 ui,
@@ -1352,34 +1365,66 @@ impl OutputModule {
                     dialog::line(ui, 18.0, |ui| ui.label(note));
                     ui.add_space(3.0);
                     dialog::line(ui, 24.0, |ui| {
-                        let (rate, bits, channels) = if audio {
-                            (
-                                "48.000 kHz",
-                                if pcm { tr("24 Bit") } else { tr("16 Bit") },
-                                tr("Stereo"),
-                            )
-                        } else {
-                            ("", "", "")
-                        };
-                        dialog::fixed_dropdown(ui, "om-rate", rate, 90.0);
-                        dialog::at_x(ui, 95.0);
-                        dialog::fixed_dropdown(ui, "om-bits", bits, 90.0);
-                        dialog::at_x(ui, 190.0);
-                        dialog::fixed_dropdown(ui, "om-stereo", channels, 90.0);
+                        dialog::enabled_ui(ui, shown != OutputAudio::Off, |ui| {
+                            if audio {
+                                let rate_names: Vec<String> = rates
+                                    .iter()
+                                    .map(|r| format!("{:.3} kHz", f64::from(*r) / 1000.0))
+                                    .collect();
+                                let choices: Vec<Choice<'_>> = rate_names
+                                    .iter()
+                                    .map(|n| Choice::Item(n.as_str()))
+                                    .collect();
+                                let mut i = rates.iter().position(|r| *r == a.rate).unwrap_or(0);
+                                if dialog::dropdown(ui, "om-rate", &mut i, &choices, 90.0).changed()
+                                {
+                                    a.rate = rates[i];
+                                }
+                                dialog::at_x(ui, 95.0);
+                                let bits = render_queue::AUDIO_BITS;
+                                let mut i = bits.iter().position(|b| *b == a.bits).unwrap_or(1);
+                                let choices =
+                                    [tr("8 Bit"), tr("16 Bit"), tr("32 Bit")].map(Choice::Item);
+                                if dialog::dropdown(ui, "om-bits", &mut i, &choices, 90.0).changed()
+                                {
+                                    a.bits = bits[i];
+                                }
+                                dialog::at_x(ui, 190.0);
+                                let mut i = usize::from(a.channels == 2);
+                                let choices = [tr("Mono"), tr("Stereo")].map(Choice::Item);
+                                if dialog::dropdown(ui, "om-stereo", &mut i, &choices, 90.0)
+                                    .changed()
+                                {
+                                    a.channels = if i == 0 { 1 } else { 2 };
+                                }
+                            } else {
+                                dialog::fixed_dropdown(ui, "om-rate", "", 90.0);
+                                dialog::at_x(ui, 95.0);
+                                dialog::fixed_dropdown(ui, "om-bits", "", 90.0);
+                                dialog::at_x(ui, 190.0);
+                                dialog::fixed_dropdown(ui, "om-stereo", "", 90.0);
+                            }
+                        });
                         dialog::at_x(ui, 393.0);
-                        let sub = audio_options(self.o.format);
+                        let sub = audio_options(format);
                         if dialog::enabled_ui(ui, sub.is_some(), |ui| {
                             dialog::button(ui, tr("Format Options..."), 119.0)
                         })
                         .clicked()
-                            && let Some(sub) = sub
                         {
-                            self.sub = Some((sub, self.o.clone()));
+                            open_sub = sub;
                         }
                     });
                 },
             );
         });
+        if audio && mode != shown as usize && enabled(modes[mode]) {
+            a.output = modes[mode];
+        }
+        self.o.audio = a;
+        if let Some(sub) = open_sub {
+            self.sub = Some((sub, self.o.clone()));
+        }
     }
 
     fn color_tab(&self, ui: &mut Ui) {
@@ -1981,6 +2026,8 @@ pub(crate) const STRINGS: &[&str] = &[
     "Resize %:",
     "Resize Quality:",
     "High",
+    "Low",
+    "Custom",
     "Use Region of Interest",
     "Final Size: {w} x {h}",
     "Audio Output On",
@@ -1988,8 +2035,10 @@ pub(crate) const STRINGS: &[&str] = &[
     "Audio Output Off",
     "Audio will be output only if the composition has audio.",
     "A silent audio track will be output if the composition has no audio.",
+    "8 Bit",
     "16 Bit",
-    "24 Bit",
+    "32 Bit",
+    "Mono",
     "Stereo",
     "Color Space",
     "Preserve RGB (disable color management conversions for this item)",

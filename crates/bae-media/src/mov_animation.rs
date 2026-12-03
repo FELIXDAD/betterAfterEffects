@@ -1,6 +1,7 @@
 //! QuickTime Animation movies: AE 26's "Lossless" and "Lossless with Alpha"
 //! output modules (codec `rle `, every frame a key frame). Video is RGB
-//! (depth 24) or ARGB (depth 32); sound is 24-bit little-endian PCM (`lpcm`).
+//! (depth 24) or ARGB (depth 32); sound is little-endian PCM (`lpcm`): 8, 16
+//! or 24-bit integer or 32-bit float.
 //! Written here rather than by a platform encoder, so Windows and macOS make
 //! the same file (neither system has an Animation encoder).
 //!
@@ -23,6 +24,7 @@ use crate::export::{
     EncodeOutput, EncodeSettings, EncodeStats, Encoder, EncoderFormat, VideoCodec,
     check_frame_size, convert_frame_cow, sequence_threads,
 };
+use crate::pcm::Pcm;
 use crate::source::{check_index, sniff_iso_bmff};
 use crate::{
     AlphaMode, AudioBuffer, ColorInfo, CpuFrame, FrameRate, FrameRequest, MediaError, MediaFormat,
@@ -177,13 +179,14 @@ enum Pending {
 struct SoundTrack {
     rate: u32,
     channels: u16,
+    pcm: Pcm,
     /// `(offset, sample frames)` of each chunk.
     chunks: Vec<(u64, u32)>,
 }
 
 impl SoundTrack {
     fn bytes_per_frame(&self) -> u32 {
-        3 * u32::from(self.channels)
+        u32::from(self.pcm.bytes()) * u32::from(self.channels)
     }
 
     fn frames(&self) -> u64 {
@@ -250,6 +253,7 @@ impl AnimationEncoder {
         let sound = settings.audio.as_ref().map(|a| SoundTrack {
             rate: a.sample_rate,
             channels: a.channels,
+            pcm: Pcm::from_codec(&a.codec).unwrap_or(Pcm::Int24),
             chunks: Vec::new(),
         });
         Ok(AnimationEncoder {
@@ -556,7 +560,8 @@ fn sound_track(m: &mut Vec<u8>, sound: &SoundTrack, duration: u64, now: u32) {
     });
 }
 
-/// Version 2 `lpcm` sound description: signed, packed, little-endian 24-bit.
+/// Version 2 `lpcm` sound description: packed, little-endian, signed integer
+/// or float samples.
 fn lpcm_entry(d: &mut Vec<u8>, sound: &SoundTrack) {
     atom(d, b"lpcm", |e| {
         e.extend_from_slice(&[0; 6]);
@@ -573,9 +578,10 @@ fn lpcm_entry(d: &mut Vec<u8>, sound: &SoundTrack) {
         e.extend_from_slice(&f64::from(sound.rate).to_bits().to_be_bytes());
         put32(e, u32::from(sound.channels));
         put32(e, 0x7F00_0000);
-        put32(e, 24);
-        // kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked.
-        put32(e, 0x4 | 0x8);
+        put32(e, u32::from(sound.pcm.bits()));
+        // kAudioFormatFlagIsFloat or kAudioFormatFlagIsSignedInteger, with
+        // kAudioFormatFlagIsPacked.
+        put32(e, if sound.pcm.is_float() { 0x1 } else { 0x4 } | 0x8);
         put32(e, sound.bytes_per_frame());
         put32(e, 1);
         atom(e, b"chan", |c| {
@@ -722,16 +728,6 @@ fn video_timescale(rate: FrameRate) -> (u32, u32) {
     }
 }
 
-/// Float samples as 24-bit little-endian PCM.
-fn pcm24(samples: &[f32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(samples.len() * 3);
-    for &s in samples {
-        let v = (s.clamp(-1.0, 1.0) * 8_388_607.0).round() as i32;
-        out.extend_from_slice(&v.to_le_bytes()[..3]);
-    }
-    out
-}
-
 impl Encoder for AnimationEncoder {
     fn settings(&self) -> &EncodeSettings {
         &self.settings
@@ -771,6 +767,7 @@ impl Encoder for AnimationEncoder {
                 "this movie has no sound track".into(),
             ));
         };
+        let pcm = sound.pcm;
         if audio.sample_rate != sound.rate
             || audio.channels != sound.channels
             || !audio
@@ -785,8 +782,9 @@ impl Encoder for AnimationEncoder {
         let frames = u32::try_from(audio.frames())
             .map_err(|_| MediaError::Unsupported("audio buffer too long".into()))?;
         if frames > 0 {
-            self.queue
-                .push_back(Pending::Audio(pcm24(&audio.samples), frames));
+            let mut bytes = Vec::new();
+            pcm.write(&audio.samples, &mut bytes);
+            self.queue.push_back(Pending::Audio(bytes, frames));
             self.drain(self.max_queued());
         }
         match self.error.take() {
