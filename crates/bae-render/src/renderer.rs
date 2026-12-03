@@ -269,10 +269,10 @@ impl OutputTarget {
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        OutputTarget(
-            texture.create_view(&Default::default()),
-            IRect::from_size(w, h),
-        )
+        OutputTarget {
+            view: texture.create_view(&Default::default()),
+            rect: IRect::from_size(w, h),
+        }
     }
 }
 
