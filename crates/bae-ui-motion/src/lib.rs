@@ -189,7 +189,7 @@ impl AppModule for MotionUiModule {
         session.start_audio();
         let _ = app.register_arc::<dyn bae_gpu::WarmUp>(
             "bae.media/audio-output",
-            std::sync::Arc::new(session),
+            std::sync::Arc::new(session.downgrade()),
         );
         if app.resource::<SharedTools>().is_none() {
             app.insert_resource(SharedTools::default());

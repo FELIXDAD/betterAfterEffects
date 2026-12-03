@@ -699,17 +699,27 @@ impl SharedSession {
         *s = fresh;
     }
 
-    /// Called on a background thread. Device negotiation may block in the OS.
-    fn open_audio(&self) -> Result<(), String> {
+    /// Called on a background thread. Device negotiation may block in the OS
+    /// (for long on a busy machine: the thread runs at utility QoS), so the
+    /// session is held only between driver calls: an app dropped meanwhile
+    /// frees its session, and the device opened for it is closed.
+    fn open_audio(session: &WeakSession) -> Result<(), String> {
         bae_gpu::warm_up::lower_priority();
         let devices = bae_media::playback::OutputDevices::enumerate();
-        self.lock().output_devices = Arc::new(devices);
+        let Some(shared) = session.upgrade() else {
+            return Ok(());
+        };
+        shared.lock().output_devices = Arc::new(devices);
+        let mut config = shared.lock().output_config.clone();
+        drop(shared);
         loop {
-            let config = self.lock().output_config.clone();
             let device = bae_media::playback::AudioOutput::open_with(&config);
-            let mut s = self.lock();
+            let Some(shared) = session.upgrade() else {
+                return Ok(());
+            };
+            let mut s = shared.lock();
             if s.output_config != config {
-                drop(s);
+                config = s.output_config.clone();
                 continue;
             }
             s.opening_audio = false;
@@ -763,15 +773,18 @@ impl SharedSession {
         }
         s.refreshing_devices = true;
         drop(s);
-        let session = self.clone();
+        // Weak, like the device worker: enumerating may block in the OS.
+        let session = self.downgrade();
         if std::thread::Builder::new()
             .name("bae-audio-endpoints".into())
             .spawn(move || {
                 bae_gpu::warm_up::lower_priority();
                 let devices = Arc::new(bae_media::playback::OutputDevices::enumerate());
-                let mut s = session.lock();
-                s.output_devices = devices;
-                s.refreshing_devices = false;
+                if let Some(shared) = session.upgrade() {
+                    let mut s = shared.lock();
+                    s.output_devices = devices;
+                    s.refreshing_devices = false;
+                }
             })
             .is_err()
         {
@@ -797,11 +810,11 @@ impl SharedSession {
     }
 
     fn spawn_audio_worker(&self) {
-        let session = self.clone();
+        let session = self.downgrade();
         if let Err(error) = std::thread::Builder::new()
             .name("bae-audio-device".into())
             .spawn(move || {
-                if let Err(error) = session.open_audio() {
+                if let Err(error) = Self::open_audio(&session) {
                     tracing::warn!(%error, "Audio output unavailable");
                 }
             })
@@ -833,7 +846,8 @@ impl SharedSession {
 /// Module setup already started the device. As the first warm-up task this
 /// only reopens a failed or lost one, on its own thread, so it never holds up
 /// the GPU tasks.
-impl bae_gpu::WarmUp for SharedSession {
+/// Weak: the warm-up thread keeps its tasks while it runs them all.
+impl bae_gpu::WarmUp for WeakSession {
     fn name(&self) -> &str {
         "audio output"
     }
@@ -843,7 +857,9 @@ impl bae_gpu::WarmUp for SharedSession {
     }
 
     fn run(&self, _gpu: &Arc<bae_gpu::GpuContext>) -> Result<(), String> {
-        self.start_audio();
+        if let Some(session) = self.upgrade() {
+            session.start_audio();
+        }
         Ok(())
     }
 }

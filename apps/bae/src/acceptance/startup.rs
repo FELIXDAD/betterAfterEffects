@@ -902,8 +902,9 @@ fn a_dropped_app_releases_its_session() {
         let h = gui();
         h.state().session().downgrade()
     };
-    // The audio worker holds it until the device is open, which can take
-    // long while other tests open theirs: the bound only reports a leak.
+    // Background workers hold it weakly (the audio device worker can wait
+    // long in CoreAudio while other tests open theirs), so it goes at once;
+    // the bound only reports a leak.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
     while weak.upgrade().is_some() {
         assert!(
