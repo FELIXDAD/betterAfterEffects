@@ -421,6 +421,41 @@ fn trim_encoded_movie_on_gops_or_exactly() {
 }
 
 #[test]
+fn exact_trim_padded_native_planes() {
+    let root = std::path::PathBuf::from(std::env::var_os("GITHUB_WORKSPACE").unwrap());
+    let input = root.join("external.mp4");
+    let mut reader = Source::open_with_hardware(&input, false).unwrap();
+    let frame = reader.decode_cpu(&FrameRequest::new(13)).unwrap();
+    let sample = reader.sample(13).unwrap();
+    let data = reader.pixels(&sample).unwrap();
+    let layout = reader.layout;
+    assert_eq!((frame.width, frame.height), (322, 242));
+    assert!(layout.width > frame.width && layout.height > frame.height);
+    let uv_stride = 2 * layout.chroma_size().0 as usize;
+    let uv_at = |row| {
+        let offset = layout.luma_len() + row * uv_stride;
+        &data[offset..offset + 2]
+    };
+    eprintln!(
+        "PROBE source coded={}x{} visible={}x{} bottom RGB={:?} last visible UV={:?} first padded UV={:?}",
+        layout.width,
+        layout.height,
+        frame.width,
+        frame.height,
+        frame.pixel_f32(0, frame.height - 1),
+        uv_at(120usize),
+        uv_at(121usize)
+    );
+    for trial in 0..3 {
+        let output = root.join(format!("result{trial}.mp4"));
+        let request = trim_request(&input, &output, FrameRate::FPS_25, TrimMode::Reencode);
+        let result = MfTrimmer.trim(&request).unwrap();
+        assert!(!result.passthrough);
+        assert_eq!((result.first_frame, result.frame_count), (13, 14));
+    }
+}
+
+#[test]
 fn trim_b_frames_and_audio_by_passthrough() {
     if !media_foundation() {
         return;

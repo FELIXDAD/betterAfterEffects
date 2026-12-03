@@ -26,12 +26,7 @@ jobs:
         run: |
           python -m pip install imageio-ffmpeg==0.6.0
           python .github/trim_probe.py generate
-      - name: Verify an input with unaligned display dimensions
-        env:
-          BAE_PROBE_PADDED: "1"
-          BAE_TEST_EXTERNAL_SOURCE: external.mp4
-          BAE_TEST_EXTERNAL_OUTPUT: result.mp4
-        run: cargo test --locked -p bae-media --lib media_foundation::tests::trim_encoded_movie_on_gops_or_exactly -- --exact --nocapture
-      - name: Inspect padded input and output using a second decoder
-        if: always()
+      - name: Reencode an independently authored padded source three times
+        run: cargo test --locked -p bae-media --lib media_foundation::tests::exact_trim_padded_native_planes -- --exact --nocapture
+      - name: Verify all visible border pixels and frame IDs with a second decoder
         run: python .github/trim_probe.py compare
