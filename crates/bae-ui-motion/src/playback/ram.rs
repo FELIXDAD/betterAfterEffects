@@ -16,80 +16,117 @@ pub(super) struct RamFrame {
     working: Option<(ImageData, ImageAlpha, f64)>,
 }
 
-/// The render worker needs at most one staging buffer. Return it to the
-/// shared GPU budget after mapping so later frames can reuse it.
-#[derive(Default)]
-pub(super) struct Readback(Option<(wgpu::Buffer, bae_render::cache::RetainedGpuBytes)>);
+/// Returned by the cache worker for a later frame. Idle staging is charged
+/// against the GPU budget. In-flight copies are bounded by the render queue.
+type Buffer = (wgpu::Buffer, bae_render::cache::RetainedGpuBytes);
 
-impl Readback {
-    fn read(&mut self, gpu: &GpuContext, texture: &wgpu::Texture) -> Result<ImageData, GpuError> {
+#[derive(Default)]
+pub(super) struct Buffers {
+    display: Option<Buffer>,
+    working: Option<Buffer>,
+}
+
+pub(super) struct Pending {
+    display: transfer::PendingReadback,
+    working: Option<transfer::PendingReadback>,
+}
+
+impl Pending {
+    /// Submit both copies together; mapping and packing happen off the render
+    /// thread while the GPU is free to copy another frame.
+    pub(super) fn start(gpu: &GpuContext, slot: &Slot, buffers: Buffers) -> Result<Self, GpuError> {
         let mut encoder = gpu
             .device()
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("bae-preview.readback"),
             });
-        let buffer = self.0.take().map(|(buffer, _)| buffer);
-        let copy = transfer::TextureReadback::record_reusing(
-            gpu,
-            &mut encoder,
-            texture,
-            TextureRegion::full(texture),
-            buffer,
-        )?;
+        let mut record = |texture: &wgpu::Texture, buffer: Option<Buffer>| {
+            transfer::TextureReadback::record_reusing(
+                gpu,
+                &mut encoder,
+                texture,
+                TextureRegion::full(texture),
+                buffer.map(|(buf, _)| buf),
+            )
+        };
+        let display = record(&slot.texture, buffers.display)?;
+        let working = slot
+            .source
+            .as_ref()
+            .map(|s| record(&s.texture, buffers.working))
+            .transpose()?;
         gpu.queue().submit([encoder.finish()]);
-        let mapped = copy.map().wait_mapped(gpu)?;
-        let (width, height, format) = (texture.width(), texture.height(), texture.format());
-        let bytes_per_row =
-            width * transfer::bytes_per_pixel(format).expect("validated by readback");
-        let data = mapped.with_rows(|rows, stride| {
-            let len = bytes_per_row as usize;
-            if stride == len {
-                return rows[..len * height as usize].to_vec();
-            }
-            let mut data = Vec::with_capacity(len * height as usize);
-            for row in rows.chunks_exact(stride).take(height as usize) {
-                data.extend_from_slice(&row[..len]);
-            }
-            data
-        })?;
-        let buffer = mapped.into_buffer();
-        if let Some(charge) = bae_render::cache::RetainedGpuBytes::claim(buffer.size()) {
-            self.0 = Some((buffer, charge));
-        }
-        Ok(ImageData {
-            width,
-            height,
-            format,
-            bytes_per_row,
-            data,
+        Ok(Self {
+            display: display.map(),
+            working: working.map(transfer::TextureReadback::map),
         })
+    }
+
+    pub(super) fn finish(
+        self,
+        gpu: &GpuContext,
+        slot: &Slot,
+    ) -> Result<(RamFrame, Buffers), GpuError> {
+        let mut buffers = Buffers::default();
+        let mut wait = std::time::Duration::ZERO;
+        let mut pack = std::time::Duration::ZERO;
+        let mut finish = |pending: transfer::PendingReadback,
+                          texture: &wgpu::Texture,
+                          spare: &mut Option<Buffer>| {
+            let start = std::time::Instant::now();
+            let mapped = pending.wait_mapped(gpu)?;
+            let mapped_at = std::time::Instant::now();
+            wait += mapped_at - start;
+            let (width, height, format) = (texture.width(), texture.height(), texture.format());
+            let bytes_per_row =
+                width * transfer::bytes_per_pixel(format).expect("validated by readback");
+            let data = mapped.with_rows(|rows, stride| {
+                let len = bytes_per_row as usize;
+                if stride == len {
+                    return rows[..len * height as usize].to_vec();
+                }
+                let mut data = Vec::with_capacity(len * height as usize);
+                for row in rows.chunks_exact(stride).take(height as usize) {
+                    data.extend_from_slice(&row[..len]);
+                }
+                data
+            })?;
+            pack += mapped_at.elapsed();
+            let buffer = mapped.into_buffer();
+            *spare = bae_render::cache::RetainedGpuBytes::claim(buffer.size())
+                .map(|charge| (buffer, charge));
+            Ok::<_, GpuError>(ImageData {
+                width,
+                height,
+                format,
+                bytes_per_row,
+                data,
+            })
+        };
+        let pixels = Arc::new(finish(self.display, &slot.texture, &mut buffers.display)?);
+        let working = self
+            .working
+            .zip(slot.source.as_ref())
+            .map(|(copy, s)| {
+                finish(copy, &s.texture, &mut buffers.working)
+                    .map(|data| (data, s.alpha, s.pixel_scale))
+            })
+            .transpose()?;
+        tracing::debug!(target: "bae_graph_timing", frame_time = slot.time.0, map_wait_us = wait.as_micros() as u64, pack_us = pack.as_micros() as u64, "RAM preview transfer");
+        Ok((
+            RamFrame {
+                pixels,
+                rect: slot.rect,
+                errors: slot.errors.clone(),
+                channels: slot.channels.clone(),
+                working,
+            },
+            buffers,
+        ))
     }
 }
 
 impl RamFrame {
-    pub(super) fn capture(
-        gpu: &GpuContext,
-        slot: &Slot,
-        readback: &mut Readback,
-    ) -> Result<Self, GpuError> {
-        let working = slot
-            .source
-            .as_ref()
-            .map(|source| {
-                readback
-                    .read(gpu, &source.texture)
-                    .map(|data| (data, source.alpha, source.pixel_scale))
-            })
-            .transpose()?;
-        Ok(Self {
-            pixels: Arc::new(readback.read(gpu, &slot.texture)?),
-            rect: slot.rect,
-            errors: slot.errors.clone(),
-            channels: slot.channels.clone(),
-            working,
-        })
-    }
-
     /// A disk hit already has tightly packed display pixels in RAM.
     pub(super) fn from_disk(slot: &Slot, data: Vec<u8>) -> Self {
         let width = slot.texture.width();

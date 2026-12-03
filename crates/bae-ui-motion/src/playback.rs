@@ -1299,11 +1299,12 @@ fn render_worker(
     engine.renderer.yield_to_ui(true);
     let mut synced: Option<(Option<u64>, Option<u64>)> = None;
     let (cache_tx, cache_rx) = std::sync::mpsc::sync_channel(1);
+    let (recycle, buffers) = std::sync::mpsc::sync_channel(2);
     {
         let (gpu, shared) = (gpu.clone(), shared.clone());
         std::thread::Builder::new()
             .name("bae-playback-readback".into())
-            .spawn(move || cache_worker(gpu, shared, cache_rx))
+            .spawn(move || cache_worker(gpu, shared, cache_rx, recycle))
             .expect("spawn playback RAM cache thread");
     }
     let last_done = Arc::new(Mutex::new(Instant::now()));
@@ -1523,7 +1524,18 @@ fn render_worker(
                         }
                     });
                 }
+                let submitted = Instant::now();
+                let capture = {
+                    let state = shared.state.lock().unwrap();
+                    state.epoch == epoch
+                        && !state.shutdown
+                        && slot.bytes <= state.cache.ram.capacity()
+                };
+                let readback = capture.then(|| {
+                    ram::Pending::start(&gpu, &slot, buffers.try_recv().unwrap_or_default())
+                });
                 let pending = CacheWrite {
+                    readback,
                     epoch,
                     scene,
                     slot,
@@ -1532,7 +1544,7 @@ fn render_worker(
                     store,
                     frame,
                     cost,
-                    submitted: Instant::now(),
+                    submitted,
                 };
                 if cache_tx.send(pending).is_err() {
                     return;
@@ -1555,15 +1567,16 @@ struct CacheWrite {
     frame: Duration,
     cost: Arc<std::sync::OnceLock<Duration>>,
     submitted: Instant,
+    readback: Option<Result<ram::Pending, bae_gpu::GpuError>>,
 }
 
 fn cache_worker(
     gpu: Arc<GpuContext>,
     shared: Arc<Shared>,
     rx: std::sync::mpsc::Receiver<CacheWrite>,
+    recycle: std::sync::mpsc::SyncSender<ram::Buffers>,
 ) {
     use crate::disk_frames::SaveImage;
-    let mut buffer = ram::Readback::default();
     for write in rx {
         {
             let state = shared.state.lock().unwrap();
@@ -1575,7 +1588,18 @@ fn cache_worker(
             }
         }
         let started = Instant::now();
-        let ram = capture(&gpu, &shared, &write.slot, &mut buffer);
+        let ram = write.readback.and_then(|pending| {
+            match pending.and_then(|p| p.finish(&gpu, &write.slot)) {
+                Ok((frame, buffers)) => {
+                    let _ = recycle.try_send(buffers);
+                    Some(Arc::new(frame))
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "RAM preview readback failed");
+                    None
+                }
+            }
+        });
         tracing::debug!(
             frame_time = write.slot.time.0,
             queue_us = (started - write.submitted).as_micros() as u64,
@@ -1607,24 +1631,6 @@ fn cache_worker(
             write.dynamic,
             ram,
         );
-    }
-}
-
-fn capture(
-    gpu: &GpuContext,
-    shared: &Shared,
-    slot: &Slot,
-    readback: &mut ram::Readback,
-) -> Option<Arc<RamFrame>> {
-    if slot.bytes > shared.state.lock().unwrap().cache.ram.capacity() {
-        return None;
-    }
-    match RamFrame::capture(gpu, slot, readback) {
-        Ok(frame) => Some(Arc::new(frame)),
-        Err(error) => {
-            tracing::warn!(%error, "RAM preview readback failed");
-            None
-        }
     }
 }
 
