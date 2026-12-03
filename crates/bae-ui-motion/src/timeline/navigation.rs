@@ -162,6 +162,33 @@ fn branch(ui: &Ui, nodes: &[&Node], width: f32, center: Rect, left: bool) -> Opt
     target
 }
 
+/// The Windows shell supplies a system menu for this one popup. Its modeless
+/// window can extend beyond the editor and uses the monitor's menu font and DPI.
+#[derive(Default)]
+pub struct SystemFlowMenu {
+    pub request: Option<FlowMenuRequest>,
+    /// A selection is a zero-based row. Dismissal has no selected row.
+    pub finished: Option<Option<usize>>,
+    pub unavailable: bool,
+}
+
+impl egui::Plugin for SystemFlowMenu {
+    fn debug_name(&self) -> &'static str {
+        "Composition flowchart menu"
+    }
+
+    fn on_begin_pass(&mut self, _ui: &mut Ui) {
+        self.request = None;
+    }
+}
+
+pub struct FlowMenuRequest {
+    pub button: Rect,
+    pub right_overhang: f32,
+    /// Localized title, check mark, separator after the row.
+    pub rows: [(&'static str, bool, bool); 5],
+}
+
 /// Measure the same galleys we paint, including the check column and separators,
 /// before choosing a side of the button. The popup Area has no intrinsic width
 /// on its first pass.
@@ -184,15 +211,46 @@ fn options_menu(
         ..*options
     };
     let mut font = egui::TextStyle::Button.resolve(ui.style());
-    font.size *= 1.25;
     let rows = [
         ("Layer Order", sort(false), false),
         ("Alphabetical", sort(true), true),
         ("Toggle Sort Mode  (S)", sort(!options.alphabetical), true),
         ("Flow Right to Left", flow(false), false),
         ("Flow Left to Right", flow(true), false),
-    ]
-    .map(|(label, next, separator)| {
+    ];
+    if let Some(handle) = ui.ctx().plugin_opt::<SystemFlowMenu>() {
+        let mut native = handle.lock();
+        if !native.unavailable {
+            if button.clicked() {
+                native.finished = None;
+            }
+            if let Some(selected) = native.finished.take() {
+                if let Some(row) = selected.and_then(|index| rows.get(index)) {
+                    *options = row.1;
+                }
+                *open = false;
+            } else {
+                // The native menu's trailing column extends past the button.
+                // Anchor its right edge so translated titles grow to the left.
+                native.request = Some(FlowMenuRequest {
+                    button: button.rect,
+                    right_overhang: 3.5 * font.size + 2.0,
+                    rows: rows.map(|(label, next, separator)| {
+                        let label = match (label, bae_ui::i18n::lang()) {
+                            ("Toggle Sort Mode  (S)", _) => "Toggle Sort Mode (S)",
+                            ("Flow Right to Left", bae_ui::Lang::Zh) => "Right-to-Left Flowchart",
+                            ("Flow Left to Right", bae_ui::Lang::Zh) => "Left-to-Right Flowchart",
+                            _ => label,
+                        };
+                        (tr(label), next == *options, separator)
+                    }),
+                });
+            }
+            return None;
+        }
+    }
+    font.size *= 1.25;
+    let rows = rows.map(|(label, next, separator)| {
         let text =
             ui.painter()
                 .layout_no_wrap(tr(label).to_owned(), font.clone(), color::TEXT_STRONG);
@@ -420,5 +478,43 @@ pub(crate) fn show(ctx: &Context, session: &SharedSession) {
         s.open_comp(&path);
     } else if !outside {
         s.mini_flow = Some(flow);
+    }
+}
+
+#[cfg(test)]
+mod system_menu_tests {
+    use super::*;
+
+    #[test]
+    fn system_menu_keeps_the_two_groups_and_applies_the_chosen_row() {
+        let ctx = Context::default();
+        ctx.add_plugin(SystemFlowMenu::default());
+        let host = ctx.plugin::<SystemFlowMenu>();
+        let frame = |open: &mut bool, options: &mut FlowOptions| {
+            ctx.run_ui(Default::default(), |ui| {
+                let button = ui.button("Options");
+                options_menu(ui, &button, button.id, open, options);
+            })
+            .drop_without_applying_deltas();
+        };
+        let mut open = true;
+        let mut options = FlowOptions::default();
+        frame(&mut open, &mut options);
+        let request = host.lock().request.take().unwrap();
+        assert_eq!(
+            request.rows.map(|(_, check, _)| check),
+            [true, false, false, true, false]
+        );
+        assert_eq!(
+            request.rows.map(|(_, _, line)| line),
+            [false, true, true, false, false]
+        );
+        host.lock().finished = Some(Some(4));
+        frame(&mut open, &mut options);
+        assert!(!open && options.left_to_right && !options.alphabetical);
+        open = true;
+        host.lock().finished = Some(None);
+        frame(&mut open, &mut options);
+        assert!(!open && options.left_to_right && !options.alphabetical);
     }
 }

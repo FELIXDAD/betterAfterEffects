@@ -96,6 +96,7 @@ pub use project::ProjectPanel;
 pub use render_queue::{RenderQueuePanel, SharedRenderQueue};
 pub use session::{Session, SharedSession};
 pub use timeline::TimelinePanel;
+pub use timeline::navigation::{FlowMenuRequest, SystemFlowMenu};
 pub use tools::{SharedTools, Tool};
 pub use viewer::{CompositionViewer, request_smart_zoom};
 
