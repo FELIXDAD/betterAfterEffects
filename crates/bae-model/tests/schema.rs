@@ -280,7 +280,7 @@ fn creating_a_text_animator_is_one_undoable_command() {
     exec(&reg, &mut s, "text.create_animator", params.clone()).unwrap();
     let folder = p(layer).child("animators").unwrap();
     let group = folder.child("rise").unwrap();
-    let selector = group.child("range").unwrap();
+    let selector = group.child("selectors").unwrap().child("range").unwrap();
     assert!(
         s.require_prim(&selector)
             .unwrap()

@@ -619,7 +619,7 @@ fn text_animator_samples_only_authored_properties_and_samples_nested_selector() 
     }
     command(
         "attr.set_expression",
-        json!({"path":format!("{group}/range"),"attr":"end","source":"time * 100"}),
+        json!({"path":format!("{group}/selectors/range"),"attr":"end","source":"time * 100"}),
     );
     let result = evaluate_comp(&stage, &p("/comps/main"), secs(0.5)).unwrap();
     assert!(result.errors.is_empty(), "{:?}", result.errors);

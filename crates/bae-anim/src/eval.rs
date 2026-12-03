@@ -1320,11 +1320,16 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
             Some((name.to_owned(), prop))
         })
         .collect();
-    let children = stage
-        .children(path)
-        .into_iter()
-        .filter_map(|cp| compile_generic(stage, &cp, depth + 1))
-        .collect();
+    // Selector paths retain the persisted group, while the evaluated animator
+    // exposes the ordered selectors directly to shaping and expressions.
+    let children = if prim_type.as_ref() == Some(&PrimType::TEXT_ANIMATOR) {
+        stage.children(&bae_model::schema::text_selector_folder(path))
+    } else {
+        stage.children(path)
+    }
+    .into_iter()
+    .filter_map(|cp| compile_generic(stage, &cp, depth + 1))
+    .collect();
     let mut prim = CompiledPrim {
         path: path.clone(),
         prim_type,
