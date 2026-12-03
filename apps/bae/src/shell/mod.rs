@@ -35,6 +35,8 @@ mod win_import;
 #[cfg(any(windows, test))]
 mod win_keys;
 #[cfg(windows)]
+mod win_menu_colors;
+#[cfg(windows)]
 mod win_save;
 mod window_state;
 
