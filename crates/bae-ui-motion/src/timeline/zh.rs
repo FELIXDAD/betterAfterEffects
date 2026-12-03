@@ -528,7 +528,6 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Zoom Out", "缩小"),
     ("Layer", "图层"),
     ("Layer Order", "图层顺序"),
-    ("Alphabetical", "按名称排序"),
     ("Toggle Sort Mode  (S)", "切换排序方式  (S)"),
     ("Flow Right to Left", "从右向左流动"),
     ("Flow Left to Right", "从左向右流动"),
