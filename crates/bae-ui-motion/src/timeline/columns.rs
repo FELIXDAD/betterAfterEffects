@@ -157,7 +157,7 @@ impl Columns {
         let min = 120.0_f32.min(bounds);
         let mut width = self.split.unwrap_or(x).clamp(min, bounds);
         let divider = Rect::from_min_max(
-            pos2(full.left() + width, full.top() + TABS_H),
+            pos2(full.left() + width, full.top()),
             pos2(full.left() + width + 4.0, full.bottom()),
         );
         let handle = ui
