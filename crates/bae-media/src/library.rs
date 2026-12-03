@@ -15,9 +15,9 @@
 //! Every movie decoder holds a pool of decoded pictures, on the GPU when it
 //! decodes in hardware (about half a gigabyte for 4K 10-bit HEVC). So the
 //! decoders of a library share a budget ([`DecoderLimits`]), unused ones
-//! close (a movie's last one too, after a while), and when the GPU's memory
-//! runs short ([`gpu_memory`]) idle decoders close and older frames leave
-//! the cache.
+//! close (a movie's last one too, after a while), and while GPU memory is
+//! over BAE's limit ([`crate::memory`]) idle decoders close, no extra ones
+//! open and the frame cache keeps a smaller share of its budget.
 //!
 //! The compositor's footage `LayerSource` (in `bae-render`, which depends on
 //! this crate) is a thin wrapper:
@@ -187,46 +187,16 @@ pub struct DecoderLimits {
 }
 
 impl Default for DecoderLimits {
-    /// Six decoders of 4K 10-bit video (twelve of 4K 8-bit, 48 of 1080p);
-    /// extra decoders close after 3 s, the last one of a movie after 10 s.
+    /// Four decoders of 4K 10-bit video (eight of 4K 8-bit, 32 of 1080p);
+    /// extra decoders close after 10 s unused, the last one of a movie after
+    /// 30 s (long enough that a looping playback finds them again instead
+    /// of opening new ones every time round).
     fn default() -> Self {
         Self {
-            budget: 12 * 3840 * 2160,
-            extra_idle: Duration::from_secs(3),
-            idle: Duration::from_secs(10),
+            budget: 8 * 3840 * 2160,
+            extra_idle: Duration::from_secs(10),
+            idle: Duration::from_secs(30),
         }
-    }
-}
-
-/// GPU memory as the platform reports it for this process, in bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GpuMemory {
-    /// In use by this process (textures, buffers, decoder surfaces).
-    pub used: u64,
-    /// What the system lets it use before it starts moving memory out of
-    /// the GPU (and everything slows down).
-    pub budget: u64,
-}
-
-impl GpuMemory {
-    /// Over 90 % of the budget: caches and decoders should give memory back.
-    pub fn low(&self) -> bool {
-        self.used > self.budget / 10 * 9
-    }
-}
-
-/// This process's GPU memory use and budget on the GPU it renders and
-/// decodes on, where the platform tells (Windows: DXGI's video memory
-/// budget, which covers the renderer's D3D12 and the decoders' D3D11
-/// allocations); `None` elsewhere.
-pub fn gpu_memory() -> Option<GpuMemory> {
-    #[cfg(windows)]
-    {
-        crate::media_foundation::video_memory()
-    }
-    #[cfg(not(windows))]
-    {
-        None
     }
 }
 
@@ -237,6 +207,15 @@ const MAX_SESSIONS: usize = 6;
 /// within [`DecoderLimits::budget`] (playing layers ask for frames every few
 /// tens of milliseconds and keep theirs).
 const EVICT_IDLE_MS: u64 = 1000;
+/// While GPU memory is over BAE's limit, decoders unused this long close
+/// (not sooner: one that a looping playback comes back to is worth keeping,
+/// reopening a 4K decoder costs more than its memory).
+const PRESSURE_IDLE_MS: u64 = 5000;
+/// A playhead that no decoder continues to takes over (seeks) a decoder of
+/// its movie unused for this long instead of opening another: no playhead
+/// reads with it any more (a jump, a scrub, playback looping round), and
+/// seeking costs less than opening a decoder, which also has to seek.
+const REUSE_IDLE_MS: u64 = 250;
 /// Read-ahead jobs together fill at most 1 / this of the frame cache, so
 /// the frames they decode stay cached until playback takes them (an evicted
 /// frame the decoder has passed costs a seek back).
@@ -295,6 +274,8 @@ pub struct MediaLibrary {
     load: Arc<AtomicU64>,
     /// The thread closing idle decoders runs ([`Self::start_janitor`]).
     janitor: AtomicBool,
+    /// The cache's budget under GPU memory pressure.
+    scale: Arc<CacheScale>,
     /// Bumped by every invalidation and mixed into new source ids, so frames
     /// and content hashes of a re-opened file never match the old ones (a
     /// sequence frame can change without its first file changing).
@@ -325,7 +306,9 @@ impl MediaLibrary {
     /// (usually the app's `Arc<FrameCache>` resource from
     /// [`MediaModule`](crate::MediaModule)).
     pub fn new(formats: MediaFormats, cache: Arc<FrameCache>) -> Self {
+        crate::memory::watch();
         MediaLibrary {
+            scale: CacheScale::new(&cache),
             formats,
             cache,
             open_limit: DEFAULT_OPEN_LIMIT,
@@ -431,6 +414,7 @@ impl MediaLibrary {
         let janitor = Janitor {
             sources: Arc::downgrade(&self.sources),
             cache: self.cache.clone(),
+            scale: self.scale.clone(),
             load: self.load.clone(),
             limits: self.limits,
             created: self.created,
@@ -447,8 +431,12 @@ impl MediaLibrary {
     /// closing the least recently used decoders unused for
     /// [`EVICT_IDLE_MS`] until it fits (atomically: playheads asking at once
     /// do not overshoot). `false`, with nothing reserved, when it does not
-    /// fit or the GPU's memory is low.
+    /// fit, or while GPU memory is over BAE's limit (no extra decoders then;
+    /// the janitor closes idle ones).
     fn reserve(&self, cost: u64, now: u64) -> bool {
+        if crate::memory::under_pressure() {
+            return false;
+        }
         let budget = self.limits.budget;
         let fits = || {
             self.load
@@ -457,28 +445,21 @@ impl MediaLibrary {
                 })
                 .is_ok()
         };
-        let low = gpu_memory().is_some_and(|m| m.low());
-        if !low && fits() {
+        if fits() {
             return true;
         }
         let files = self.files();
-        let mut closed = 0;
-        let reserved = loop {
+        loop {
             let Some((file, session)) = least_recently_used(&files, now, EVICT_IDLE_MS) else {
                 break false;
             };
             file.sessions.lock().retain(|s| !Arc::ptr_eq(s, &session));
             // Closes it (gives its cost back) unless a request still holds it.
             drop(session);
-            closed += 1;
-            if !low && fits() {
+            if fits() {
                 break true;
             }
-        };
-        if low && closed > 0 {
-            tracing::warn!(closed, "GPU memory is low: idle movie decoders closed");
         }
-        reserved
     }
 
     /// The frame cache.
@@ -492,6 +473,7 @@ impl MediaLibrary {
             options: *options,
         };
         let now = self.now();
+        self.scale.apply(&self.cache);
         if now.saturating_sub(self.swept.load(Ordering::Relaxed)) >= SWEEP_MS {
             self.swept.store(now, Ordering::Relaxed);
             drop(sweep(&self.files(), now, &self.limits));
@@ -614,7 +596,10 @@ impl MediaLibrary {
                 (Some((_, s)), _) => Found::Use(take(s)),
                 _ if pick == Pick::Continuing => Found::Nothing,
                 (None, Some(s))
-                    if pick == Pick::Any || !movie || sessions.len() >= MAX_SESSIONS =>
+                    if pick == Pick::Any
+                        || !movie
+                        || sessions.len() >= MAX_SESSIONS
+                        || now.saturating_sub(s.used.load(Ordering::Relaxed)) >= REUSE_IDLE_MS =>
                 {
                     Found::Use(take(&s))
                 }
@@ -1066,10 +1051,34 @@ fn least_recently_used(
         .map(|(_, f, s)| (f, s))
 }
 
+/// A frame cache's own budget, applied times [`crate::memory::cache_scale`]
+/// whenever that changes.
+struct CacheScale {
+    base: u64,
+    seen: AtomicU64,
+}
+
+impl CacheScale {
+    fn new(cache: &FrameCache) -> Arc<Self> {
+        Arc::new(CacheScale {
+            base: cache.stats().budget,
+            seen: AtomicU64::new(crate::memory::epoch()),
+        })
+    }
+
+    fn apply(&self, cache: &FrameCache) {
+        let epoch = crate::memory::epoch();
+        if self.seen.swap(epoch, Ordering::Relaxed) != epoch {
+            cache.set_budget(crate::memory::scaled(self.base));
+        }
+    }
+}
+
 /// What the janitor thread needs of its library.
 struct Janitor {
     sources: Weak<Mutex<Sources>>,
     cache: Arc<FrameCache>,
+    scale: Arc<CacheScale>,
     load: Arc<AtomicU64>,
     limits: DecoderLimits,
     created: Instant,
@@ -1077,12 +1086,11 @@ struct Janitor {
 
 impl Janitor {
     /// Every [`SWEEP_MS`] until the library is gone: closes idle decoders;
-    /// when GPU memory is low, also decoders unused for a second and the
-    /// older half of the cached frames. Logs when the number of open movie
-    /// decoders changes.
+    /// while GPU memory is over the limit, also decoders unused for a second,
+    /// and the cache keeps its budget times [`crate::memory::cache_scale`].
+    /// Logs when the number of open movie decoders changes.
     fn run(self) {
         let mut reported = (0, false);
-        let mut warned: Option<Instant> = None;
         // Decoding counters and cache hits / misses at the last sweep.
         let mut last = (crate::timing::totals(), (0, 0));
         loop {
@@ -1094,25 +1102,17 @@ impl Janitor {
             drop(sources);
             let now = self.created.elapsed().as_millis() as u64;
             let mut closed = sweep(&files, now, &self.limits);
-            let memory = gpu_memory();
-            let low = memory.is_some_and(|m| m.low());
+            self.scale.apply(&self.cache);
+            let low = crate::memory::under_pressure();
             if low {
-                while let Some((file, session)) = least_recently_used(&files, now, EVICT_IDLE_MS) {
+                while let Some((file, session)) = least_recently_used(&files, now, PRESSURE_IDLE_MS)
+                {
                     file.sessions.lock().retain(|s| !Arc::ptr_eq(s, &session));
                     closed.push(session);
                 }
-                let stats = self.cache.stats();
-                self.cache.trim_to(stats.bytes / 2);
-                if warned.is_none_or(|t| t.elapsed() > Duration::from_secs(10)) {
-                    warned = Some(Instant::now());
-                    tracing::warn!(
-                        used_mib = memory.map_or(0, |m| m.used >> 20),
-                        budget_mib = memory.map_or(0, |m| m.budget >> 20),
-                        "GPU memory is low: idle movie decoders closed, older decoded frames dropped"
-                    );
-                }
             }
             drop(closed);
+            let memory = crate::memory::gpu_memory();
             let count: usize = files
                 .iter()
                 .map(|f| f.sessions.lock().iter().filter(|s| s.cost > 0).count())
@@ -1150,15 +1150,19 @@ impl Janitor {
                 reported = (count, low);
                 let stats = self.cache.stats();
                 let load = self.load.load(Ordering::Relaxed);
+                let rendered = crate::memory::rendered();
                 tracing::info!(
-                    "media: {count} movie decoders open ({}% of their budget), {} of {} MiB of decoded frames cached{}",
+                    "media: {count} movie decoders open ({}% of their budget), {} of {} MiB of decoded frames cached, {} of {} MiB of rendered frames{}",
                     load * 100 / self.limits.budget.max(1),
                     stats.bytes >> 20,
                     stats.budget >> 20,
+                    rendered.bytes() >> 20,
+                    rendered.budget() >> 20,
                     memory.map_or_else(String::new, |m| format!(
-                        ", GPU memory {} of {} MiB",
+                        ", GPU memory {} of {} MiB (BAE's limit {} MiB)",
                         m.used >> 20,
-                        m.budget >> 20
+                        m.budget >> 20,
+                        m.limit() >> 20
                     )),
                 );
             }

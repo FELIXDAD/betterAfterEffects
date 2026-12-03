@@ -216,23 +216,35 @@ struct DisplayCache {
     scene: Option<SceneKey>,
     revision: u64,
     dynamic: bool,
+    /// `bae_media::memory::epoch` the cache last followed.
+    memory_epoch: u64,
 }
 
 impl Default for DisplayCache {
     fn default() -> Self {
         Self {
-            frames: FrameCache::new(1024 << 20),
+            // Counts against the budget every viewer's frames share.
+            frames: FrameCache::shared(512 << 20),
             scene: None,
             revision: 1,
             dynamic: false,
+            memory_epoch: 0,
         }
     }
 }
 
 impl DisplayCache {
     fn sync(&mut self, stage: &Stage, key: &SceneKey, budget: u64) {
+        // GPU Preview Cache is what all viewers' frames share together.
+        bae_media::memory::rendered().set_budget(budget);
         if self.frames.stats().budget != budget {
             self.frames.set_budget(budget);
+            self.revision += 1;
+        }
+        let epoch = bae_media::memory::epoch();
+        if self.memory_epoch != epoch {
+            self.memory_epoch = epoch;
+            self.frames.fit();
             self.revision += 1;
         }
         if self.scene.as_ref() == Some(key) {
@@ -531,7 +543,7 @@ impl PlaybackPreview {
         let (budget_mib, reserved_gb) =
             resources
                 .get::<Arc<bae_prefs::PrefsStore>>()
-                .map_or((1024, 0), |store| {
+                .map_or((512, 0), |store| {
                     let prefs = store.current();
                     (
                         prefs.int(bae_prefs::keys::PREVIEW_CACHE_MIB),

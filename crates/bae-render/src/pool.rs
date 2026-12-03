@@ -217,6 +217,11 @@ impl TexturePool {
         }
     }
 
+    /// Changes how many idle bytes are kept (from the next frame's end).
+    pub fn set_idle_budget(&mut self, bytes: u64) {
+        self.idle_budget = bytes;
+    }
+
     /// Drops every free texture.
     pub fn trim(&mut self) {
         self.slots.retain(|s| !s.is_free());

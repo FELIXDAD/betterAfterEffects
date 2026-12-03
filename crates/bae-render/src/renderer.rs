@@ -25,17 +25,21 @@ use crate::source::{GpuImage, LayerSource, SourceProviders};
 /// Renderer settings.
 #[derive(Clone, Copy, Debug)]
 pub struct RendererConfig {
-    /// Frame cache budget in bytes (0 disables the cache).
+    /// Frame cache budget in bytes (0 disables the cache). With the `media`
+    /// feature the cache also counts against the budget every renderer's and
+    /// viewer's rendered frames share (`bae_media::memory::rendered`).
     pub frame_cache_bytes: u64,
     /// Idle bytes the texture pool keeps for reuse.
     pub pool_idle_bytes: u64,
 }
 
 impl Default for RendererConfig {
+    /// 256 MiB of frames, 128 MiB of idle textures (both GPU memory; an app
+    /// has many renderers).
     fn default() -> Self {
         Self {
-            frame_cache_bytes: 2 << 30,
-            pool_idle_bytes: 512 << 20,
+            frame_cache_bytes: 256 << 20,
+            pool_idle_bytes: 128 << 20,
         }
     }
 }
@@ -297,6 +301,12 @@ pub struct Renderer {
     /// Worker renderers: frames go to the GPU in short slices so the UI's
     /// frames are never queued behind a heavy one ([`Renderer::yield_to_ui`]).
     slicer: Option<crate::exec::Slicer>,
+    /// The pool's idle budget before the GPU memory scale.
+    #[cfg_attr(not(feature = "media"), allow(dead_code))]
+    pool_idle_bytes: u64,
+    /// `bae_media::memory::epoch` when the caches last followed it.
+    #[cfg_attr(not(feature = "media"), allow(dead_code))]
+    memory_epoch: u64,
 }
 
 impl std::fmt::Debug for Renderer {
@@ -417,13 +427,15 @@ impl Renderer {
         Self {
             pipelines,
             pool: TexturePool::new(config.pool_idle_bytes),
+            pool_idle_bytes: config.pool_idle_bytes,
+            memory_epoch: 0,
             draws: DrawBuffer::default(),
             output_uniform: None,
             display_color: None,
             shadow_maps: Default::default(),
             readback_target: None,
             mask_buffers: MaskBuffers::default(),
-            frames: FrameCache::new(config.frame_cache_bytes),
+            frames: FrameCache::shared(config.frame_cache_bytes),
             footage: FootageCache::new(gpu.clone()),
             placeholders: Placeholders::default(),
             providers: SourceProviders::new(),
@@ -600,6 +612,27 @@ impl Renderer {
         Ok((frame, target.expect("display output requested")))
     }
 
+    /// While GPU memory is over BAE's limit the frame cache and the idle
+    /// textures shrink (`bae_media::memory::cache_scale`), and grow back
+    /// with it.
+    #[cfg_attr(not(feature = "media"), allow(clippy::needless_pass_by_ref_mut))]
+    fn follow_gpu_memory(&mut self) {
+        #[cfg(feature = "media")]
+        {
+            let epoch = bae_media::memory::epoch();
+            if epoch == self.memory_epoch {
+                return;
+            }
+            self.memory_epoch = epoch;
+            self.frames.fit();
+            self.pool
+                .set_idle_budget(bae_media::memory::scaled(self.pool_idle_bytes));
+            if bae_media::memory::under_pressure() {
+                self.pool.trim();
+            }
+        }
+    }
+
     fn render(
         &mut self,
         comp: &RenderComp,
@@ -607,6 +640,7 @@ impl Renderer {
         frames: Option<&mut dyn crate::graph::CompFrames>,
         output: Option<DisplayOutput>,
     ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
+        self.follow_gpu_memory();
         let lookup = (self.frames.stats().budget > 0).then(|| {
             (
                 FrameKey {

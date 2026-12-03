@@ -71,8 +71,9 @@ mod imp {
     use crate::geom::IRect;
     use crate::source::{EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceRequest};
 
-    /// Frame cache of the library renderers share ([`shared_library`]).
-    const OWN_CACHE_BYTES: u64 = 1 << 30;
+    /// Frame cache of the library renderers share ([`shared_library`]):
+    /// 768 MiB, read-ahead for four 4K playheads at Half.
+    const OWN_CACHE_BYTES: u64 = 768 << 20;
 
     /// A footage file as a layer source: a thin wrapper over 08's
     /// [`MediaLibrary`] (shared open files and frame cache, stable content hashes).

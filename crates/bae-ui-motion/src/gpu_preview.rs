@@ -350,7 +350,7 @@ impl GpuPreview {
 
     pub fn with(gpu: Arc<GpuContext>, registry: Arc<ViewportTextureRegistry>) -> Self {
         let id = registry.create("motion composition viewer");
-        let mut engine = RenderEngine::new(gpu.clone(), 512 << 20);
+        let mut engine = RenderEngine::new(gpu.clone(), 256 << 20);
         let samples = Arc::new(bae_anim::ImageSamples::new());
         bae_render::CompEvaluator::set_image_samples(&mut engine.anim, Some(samples.clone()));
         let playback = super::playback::PlaybackPreview::new(gpu.clone(), registry.clone());

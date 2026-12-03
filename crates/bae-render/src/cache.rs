@@ -54,10 +54,11 @@ impl IntermediateImages<'_> {
 }
 
 impl FrameCache<GpuImage> {
-    pub(crate) fn publish(self, submitted: &mut Self, comp: &crate::RenderComp) {
-        for (key, entry) in self.entries {
+    pub(crate) fn publish(mut self, submitted: &mut Self, comp: &crate::RenderComp) {
+        for (key, entry) in std::mem::take(&mut self.entries) {
             submitted.insert(key, entry.value, entry.bytes, comp.dependencies(), 0);
         }
+        self.stats.bytes = 0;
     }
 }
 
@@ -107,6 +108,12 @@ pub struct FrameCache<T> {
     entries: FxHashMap<FrameKey, Entry<T>>,
     clock: u64,
     stats: CacheStats,
+    /// The budget it also counts against ([`FrameCache::shared`]).
+    #[cfg(feature = "media")]
+    shared: Option<&'static bae_media::memory::SharedBudget>,
+    /// Bytes counted there.
+    #[cfg_attr(not(feature = "media"), allow(dead_code))]
+    counted: u64,
 }
 
 impl<T> FrameCache<T> {
@@ -119,7 +126,82 @@ impl<T> FrameCache<T> {
                 budget,
                 ..CacheStats::default()
             },
+            #[cfg(feature = "media")]
+            shared: None,
+            counted: 0,
         }
+    }
+
+    /// A cache of rendered frames (a viewer's, playback's) with its own
+    /// `budget` that also counts against the budget all such caches share
+    /// (`bae_media::memory::rendered`), so they do not take more GPU memory
+    /// with every viewer opened. Both budgets shrink while GPU memory is over
+    /// BAE's limit (`bae_media::memory::cache_scale`); call
+    /// [`FrameCache::fit`] when that changes.
+    pub fn shared(budget: u64) -> Self {
+        #[cfg(feature = "media")]
+        {
+            Self::shared_in(budget, bae_media::memory::rendered())
+        }
+        #[cfg(not(feature = "media"))]
+        {
+            Self::new(budget)
+        }
+    }
+
+    /// [`FrameCache::shared`] with another shared budget (tests).
+    #[cfg(feature = "media")]
+    pub fn shared_in(budget: u64, shared: &'static bae_media::memory::SharedBudget) -> Self {
+        let mut cache = Self::new(budget);
+        cache.shared = Some(shared);
+        cache
+    }
+
+    /// The budget it keeps to now: its own, times the GPU memory scale.
+    fn limit(&self) -> u64 {
+        #[cfg(feature = "media")]
+        {
+            bae_media::memory::scaled(self.stats.budget)
+        }
+        #[cfg(not(feature = "media"))]
+        {
+            self.stats.budget
+        }
+    }
+
+    /// Whether `bytes` more fit in the shared budget.
+    fn shared_fits(&self, bytes: u64) -> bool {
+        #[cfg(feature = "media")]
+        {
+            self.shared.is_none_or(|shared| shared.fits(bytes))
+        }
+        #[cfg(not(feature = "media"))]
+        {
+            let _ = bytes;
+            true
+        }
+    }
+
+    /// Reports its bytes to the shared budget.
+    #[cfg_attr(not(feature = "media"), allow(clippy::needless_pass_by_ref_mut))]
+    fn account(&mut self) {
+        #[cfg(feature = "media")]
+        if let Some(shared) = self.shared
+            && self.counted != self.stats.bytes
+        {
+            if self.stats.bytes > self.counted {
+                shared.add(self.stats.bytes - self.counted);
+            } else {
+                shared.remove(self.counted - self.stats.bytes);
+            }
+            self.counted = self.stats.bytes;
+        }
+    }
+
+    /// Evicts down to the current limit (after the GPU memory scale changed).
+    pub fn fit(&mut self) {
+        self.evict_to(self.limit());
+        self.account();
     }
 
     /// Current statistics.
@@ -133,7 +215,8 @@ impl<T> FrameCache<T> {
     /// Changes the budget, evicting if needed.
     pub fn set_budget(&mut self, budget: u64) {
         self.stats.budget = budget;
-        self.evict_to(budget);
+        self.evict_to(self.limit());
+        self.account();
     }
 
     /// The cached frame for `key`, marking it recently used.
@@ -185,7 +268,8 @@ impl<T> FrameCache<T> {
         content_hash: u64,
         history: bool,
     ) {
-        if bytes > self.stats.budget {
+        let limit = self.limit();
+        if bytes > limit {
             return;
         }
         self.clock += 1;
@@ -195,7 +279,16 @@ impl<T> FrameCache<T> {
         if history {
             self.trim_history(&key.comp);
         }
-        self.evict_to(self.stats.budget - bytes);
+        self.evict_to(limit - bytes);
+        self.account();
+        // Room in the budget every viewer shares: older frames of this cache
+        // go first; when the others hold the rest, the frame is not kept.
+        while !self.shared_fits(bytes) && self.evict_oldest() {
+            self.account();
+        }
+        if !self.shared_fits(bytes) {
+            return;
+        }
         self.stats.bytes += bytes;
         self.entries.insert(
             key,
@@ -208,6 +301,7 @@ impl<T> FrameCache<T> {
                 last_used: self.clock,
             },
         );
+        self.account();
     }
 
     /// A feedback effect's earlier surfaces: only the newest are worth keeping
@@ -235,20 +329,24 @@ impl<T> FrameCache<T> {
     }
 
     fn evict_to(&mut self, limit: u64) {
-        while self.stats.bytes > limit {
-            let Some(oldest) = self
-                .entries
-                .iter()
-                .min_by_key(|(_, e)| e.last_used)
-                .map(|(k, _)| k.clone())
-            else {
-                break;
-            };
-            if let Some(e) = self.entries.remove(&oldest) {
-                self.stats.bytes -= e.bytes;
-                self.stats.evicted += 1;
-            }
+        while self.stats.bytes > limit && self.evict_oldest() {}
+    }
+
+    /// Evicts the least recently used frame; `false` when empty.
+    fn evict_oldest(&mut self) -> bool {
+        let Some(oldest) = self
+            .entries
+            .iter()
+            .min_by_key(|(_, e)| e.last_used)
+            .map(|(k, _)| k.clone())
+        else {
+            return false;
+        };
+        if let Some(e) = self.entries.remove(&oldest) {
+            self.stats.bytes -= e.bytes;
+            self.stats.evicted += 1;
         }
+        true
     }
 
     /// Drops every frame `event` affects; returns how many were dropped.
@@ -273,6 +371,7 @@ impl<T> FrameCache<T> {
             !hit
         });
         self.stats.bytes -= freed;
+        self.account();
         let dropped = before - self.entries.len();
         self.stats.invalidated += dropped as u64;
         dropped
@@ -282,6 +381,7 @@ impl<T> FrameCache<T> {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.stats.bytes = 0;
+        self.account();
     }
 
     /// Times with a cached frame for `comp` (any request), sorted: the data for
@@ -342,11 +442,58 @@ fn related(a: &PrimPath, b: &PrimPath) -> bool {
     a.is_prefix_of(b) || b.is_prefix_of(a)
 }
 
+impl<T> Drop for FrameCache<T> {
+    fn drop(&mut self) {
+        self.stats.bytes = 0;
+        self.account();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bae_model::{EventOrigin, TimeRange};
 
     use super::*;
+
+    /// Two viewers' caches with 600 bytes each share 1000: together they
+    /// stay within 1000, each giving up its own oldest frames first; a
+    /// smaller shared budget (the preference, GPU memory pressure) applies at
+    /// the next insert, dropping a cache frees its share.
+    #[cfg(feature = "media")]
+    #[test]
+    fn caches_of_all_viewers_share_one_budget() {
+        static SHARED: bae_media::memory::SharedBudget = bae_media::memory::SharedBudget::new(1000);
+        let mut a: FrameCache<u32> = FrameCache::shared_in(600, &SHARED);
+        let mut b: FrameCache<u32> = FrameCache::shared_in(600, &SHARED);
+        for t in 0..6 {
+            a.insert(key(t), 0, 100, Vec::new(), 0);
+        }
+        assert_eq!((a.stats().bytes, SHARED.bytes()), (600, 600));
+        for t in 0..6 {
+            b.insert(key(t), 0, 100, Vec::new(), 0);
+        }
+        // b got the 400 left, then made room among its own frames.
+        assert_eq!(SHARED.bytes(), 1000);
+        assert_eq!((a.stats().bytes, b.stats().bytes), (600, 400));
+        assert!(b.contains(&key(5)) && !b.contains(&key(0)));
+        // Smaller: a's next frame needs all its older ones gone (b holds
+        // 400), b's next one one of b's.
+        SHARED.set_budget(500);
+        a.insert(key(10), 0, 100, Vec::new(), 0);
+        b.insert(key(10), 0, 100, Vec::new(), 0);
+        assert_eq!(SHARED.bytes(), 500);
+        assert_eq!((a.stats().bytes, b.stats().bytes), (100, 400));
+        a.set_budget(50);
+        assert_eq!(a.stats().bytes, 0);
+        assert_eq!(SHARED.bytes(), 400);
+        b.clear();
+        assert_eq!(SHARED.bytes(), 0);
+        b.insert(key(20), 0, 100, Vec::new(), 0);
+        assert_eq!(SHARED.bytes(), 100);
+        drop(a);
+        drop(b);
+        assert_eq!(SHARED.bytes(), 0);
+    }
 
     fn p(s: &str) -> PrimPath {
         PrimPath::new(s).unwrap()
