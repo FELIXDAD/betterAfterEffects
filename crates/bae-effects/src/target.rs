@@ -129,40 +129,36 @@ impl EffectTarget for EncodeContext<'_> {
     }
 }
 
-/// Runs an effect written for full resolution (its shaders work in render
-/// pixels and read the input's `rect` in the same units) on the input's
-/// texels: at a reduced resolution the input `rect` is in full-resolution
-/// pixels, and such an effect mixed the two (its output covered a quarter of
-/// the layer, which the next effect then read). The result is put back in the
-/// input's space.
+/// Runs a pixel-indexed effect in the same render grid as its ROI and spatial
+/// parameters. Footage can arrive at native density and a continuous raster
+/// can start between grid lines. Only those inputs need a GPU sampling pass.
 pub(crate) fn in_texel_space(
     target: &mut dyn EffectTarget,
+    params: &EffectParams<'_>,
     input: &GpuImage,
     roi: IRect,
     encode: impl FnOnce(&mut dyn EffectTarget, &GpuImage, IRect) -> Result<GpuImage, RenderError>,
 ) -> Result<GpuImage, RenderError> {
-    let s = input.pixel_scale;
-    if !s.is_finite() || s <= 0.0 || (s - 1.0).abs() < 1e-9 {
-        return encode(target, input, roi);
-    }
-    let [w, h] = input.texel_size();
-    let x0 = (f64::from(input.rect.x0) / s).floor() as i32;
-    let y0 = (f64::from(input.rect.y0) / s).floor() as i32;
-    let mut local = input.clone();
-    local.rect = IRect::new(x0, y0, x0 + w as i32, y0 + h as i32);
-    local.pixel_scale = 1.0;
+    use crate::effects::image_grid;
+    let grid = image_grid::grid_scale(params, input);
+    let rect = bae_render::graph::units(&input.rect.to_rect(), grid);
+    let aligned = (input.pixel_scale - grid).abs() < 1e-9
+        && f64::from(input.rect.x0) == f64::from(rect.x0) * grid
+        && f64::from(input.rect.y0) == f64::from(rect.y0) * grid;
+    let local = if aligned {
+        let mut image = input.clone();
+        image.rect = rect;
+        image.pixel_scale = 1.;
+        image
+    } else {
+        image_grid::sample_grid(target, input, rect, grid)?
+    };
     let mut out = encode(target, &local, roi)?;
-    if out.texture == input.texture && out.rect == local.rect {
+    if aligned && out.texture == local.texture && out.rect == local.rect {
         return Ok(input.clone());
     }
-    let px = |v: i32| (f64::from(v) * s).round() as i32;
-    out.rect = IRect::new(
-        px(out.rect.x0),
-        px(out.rect.y0),
-        px(out.rect.x1),
-        px(out.rect.y1),
-    );
-    out.pixel_scale = s;
+    out.rect = image_grid::pixel_rect(out.rect, grid);
+    out.pixel_scale *= grid;
     Ok(out)
 }
 

@@ -156,6 +156,10 @@ impl Builtin {
 struct Forward(Arc<dyn TargetEffect>);
 
 impl Effect for Forward {
+    fn filters_transformed_vectors(&self) -> bool {
+        self.0.filters_transformed_vectors()
+    }
+
     fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
         self.0.scene_lights(p)
     }

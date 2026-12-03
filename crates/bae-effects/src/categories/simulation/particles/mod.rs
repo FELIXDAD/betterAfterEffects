@@ -414,7 +414,7 @@ impl TargetEffect for Simulation {
         if matches!(self.kind, Kind::Wave | Kind::Caustics | Kind::Scatter) {
             return self.encode_texels(target, params, input, roi);
         }
-        crate::target::in_texel_space(target, input, roi, |target, input, roi| {
+        crate::target::in_texel_space(target, params, input, roi, |target, input, roi| {
             self.encode_texels(target, params, input, roi)
         })
     }

@@ -34,7 +34,7 @@ struct SceneKey {
     fonts: u64,
     revision: u64,
     path: PrimPath,
-    resolution: u32,
+    resolution: [u32; 2],
     nested_switches: bool,
     /// The display transform (cached frames are display-converted).
     display: u64,
@@ -48,7 +48,8 @@ impl SceneKey {
         FrameKey {
             comp: self.path.clone(),
             time,
-            request: (u64::from(self.resolution) | (u64::from(self.nested_switches) << 32))
+            request: (u64::from(self.resolution[0]) | (u64::from(self.resolution[1]) << 32))
+                ^ (u64::from(self.nested_switches) << 63)
                 ^ self.display.rotate_left(40),
         }
     }
@@ -639,7 +640,7 @@ impl PlaybackPreview {
         range: TimeRange,
         looping: bool,
         skip: u32,
-        resolution: u32,
+        resolution: [u32; 2],
         present_on_submit: bool,
         repaint: &egui::Context,
     ) -> Option<(PreviewImage, Time, &[AttrError])> {
@@ -1470,7 +1471,7 @@ fn render_worker(
                     return Ok(None);
                 };
                 drop(spares_now);
-                let rect = source.rect;
+                let rect = target.rect();
                 let source = job.scene.key.scope_source.then_some(source);
                 let texture = target.view().texture().clone();
                 let channels = engine.channels.clone();

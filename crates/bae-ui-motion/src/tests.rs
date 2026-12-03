@@ -625,7 +625,7 @@ fn gpu_preview_renders_a_value_drag_in_the_background() {
             .texture()
             .clone()
     };
-    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+    preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false);
     let own = shown(&registry, &preview);
     h.session().lock().scrub = Some(crate::session::Scrub {
         auto_key: false,
@@ -639,7 +639,7 @@ fn gpu_preview_renders_a_value_drag_in_the_background() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while shown(&registry, &preview) == own {
         assert!(std::time::Instant::now() < deadline, "no live frame");
-        let image = preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+        let image = preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false);
         assert!(
             image.is_some(),
             "the last frame stays while the live one renders"
@@ -647,7 +647,7 @@ fn gpu_preview_renders_a_value_drag_in_the_background() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     h.session().lock().scrub = None;
-    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+    preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false);
     assert_eq!(shown(&registry, &preview), own);
 }
 
@@ -673,7 +673,7 @@ fn gpu_preview_renders_viewer_edits_in_the_background() {
             .texture()
             .clone()
     };
-    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+    preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false);
     let own = shown(&registry, &preview);
     // The dragged layer, as the viewer applies the drag to the evaluated comp.
     let mut dragged = evaluated.clone();
@@ -688,14 +688,14 @@ fn gpu_preview_renders_viewer_edits_in_the_background() {
     while shown(&registry, &preview) == own {
         assert!(std::time::Instant::now() < deadline, "no live frame");
         preview.live_edit = Some(std::mem::take(&mut input));
-        let image = preview.frame(&h.resources, &h.stage, &dragged, 1, None, false);
+        let image = preview.frame(&h.resources, &h.stage, &dragged, [1; 2], None, false);
         assert!(
             image.is_some(),
             "the last frame stays while the edit renders"
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+    preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false);
     assert_eq!(shown(&registry, &preview), own);
 }
 
@@ -750,7 +750,7 @@ fn value_drag_reads_samples_on_the_live_thread() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
         let (ec, r) = rotation(&mut eval, &h);
-        preview.frame(&h.resources, &h.stage, &ec, 1, None, false);
+        preview.frame(&h.resources, &h.stage, &ec, [1; 2], None, false);
         // The solid is opaque where it is sampled: 1 × 90 once read back.
         if !preview.samples().is_waiting() && (r - 90.0).abs() < 1e-3 {
             break;
@@ -792,7 +792,7 @@ fn gpu_preview_publishes_the_rendered_comp() {
     // No display handle until the shell registers the texture.
     assert!(
         preview
-            .frame(&h.resources, &h.stage, &evaluated, 1, None, false)
+            .frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false)
             .is_none()
     );
     let published = registry.get(preview.viewport()).expect("published");
@@ -800,7 +800,7 @@ fn gpu_preview_publishes_the_rendered_comp() {
     assert_eq!(published.format, wgpu::TextureFormat::Rgba8Unorm);
     registry.set_display_handle(preview.viewport(), Some(7));
     let img = preview
-        .frame(&h.resources, &h.stage, &evaluated, 1, None, false)
+        .frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false)
         .expect("image");
     assert_eq!(img.handle, 7);
     assert_eq!(
@@ -808,12 +808,12 @@ fn gpu_preview_publishes_the_rendered_comp() {
         (640, 360)
     );
     // Half resolution publishes a half-size texture.
-    preview.frame(&h.resources, &h.stage, &evaluated, 2, None, true);
+    preview.frame(&h.resources, &h.stage, &evaluated, [2; 2], None, true);
     let samples = h.session().lock().layer_times.clone();
     assert!(samples.contains_key(&solid));
-    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, true);
+    preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, true);
     assert_eq!(h.session().lock().layer_times, samples);
-    preview.frame(&h.resources, &h.stage, &evaluated, 2, None, true);
+    preview.frame(&h.resources, &h.stage, &evaluated, [2; 2], None, true);
     assert_eq!(registry.get(preview.viewport()).unwrap().size, [320, 180]);
     // The pixels: the full-comp red solid shows where the star is not.
     let mut anim = bae_render::AnimEvaluator::new(None);
@@ -3734,9 +3734,23 @@ fn gpu_preview_keeps_blurred_solids_in_their_box() {
     // returns the comp-pixel box of texels more than half opaque.
     let mut shown = |h: &Harness, resolution: u32| {
         let evaluated = bae_anim::evaluate_comp(&h.stage, &comp, Time::ZERO).unwrap();
-        preview.frame(&h.resources, &h.stage, &evaluated, resolution, None, false);
+        preview.frame(
+            &h.resources,
+            &h.stage,
+            &evaluated,
+            [resolution; 2],
+            None,
+            false,
+        );
         let img = preview
-            .frame(&h.resources, &h.stage, &evaluated, resolution, None, false)
+            .frame(
+                &h.resources,
+                &h.stage,
+                &evaluated,
+                [resolution; 2],
+                None,
+                false,
+            )
             .expect("image");
         let rc = bae_render::AnimEvaluator::new(None)
             .with_purpose(bae_render::RenderPurpose::Preview)

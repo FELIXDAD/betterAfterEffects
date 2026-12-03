@@ -674,7 +674,7 @@ impl LayerPanel {
         let image = self
             .gpu
             .as_mut()
-            .and_then(|g| g.frame(cx.resources, cx.stage, one, 1, None, false));
+            .and_then(|g| g.frame(cx.resources, cx.stage, one, [1; 2], None, false));
         if self
             .gpu
             .as_ref()

@@ -2135,12 +2135,31 @@ impl Builder<'_, '_> {
         let Some(content) = self.plan_content(layer, layer.time)? else {
             return Ok(None);
         };
-        let content_rect = match &content {
+        let source_rect = match &content {
             Content::Solid { rect, .. } | Content::Fill { rect, .. } => *rect,
             Content::Source(src, _) | Content::Mix(src, _) => src.bounds().to_rect(),
             Content::Comp(c) => c.rect(),
         };
-        let placement = placement(comp, layer, motion_samples, &content_rect, scale);
+        let effects = self.plan_effects(layer);
+        // AE rasterizes 2D text/shape outlines after their transform. Filter
+        // kernels and Transform effect control points use composition pixels.
+        let vector_effects = flat
+            && matches!(&layer.content, LayerContent::Custom(c) if matches!(
+                c.provider.as_str(), crate::anim::TEXT_PROVIDER | crate::anim::SHAPE_PROVIDER))
+            && matches!(&content, Content::Source(..))
+            && !effects.is_empty()
+            && effects
+                .iter()
+                .all(|(fx, _)| fx.filters_transformed_vectors());
+        let vector_transform =
+            (vector_effects && layer.transform != DAffine2::IDENTITY).then_some(layer.transform);
+        let content_rect =
+            vector_transform.map_or(source_rect, |t| source_rect.transformed_bounds(&t));
+        let placement = if vector_transform.is_some() {
+            Placement::Affine(DAffine2::IDENTITY)
+        } else {
+            placement(comp, layer, motion_samples, &content_rect, scale)
+        };
         if let Placement::General {
             frame,
             motion: None,
@@ -2151,8 +2170,7 @@ impl Builder<'_, '_> {
             // Seen exactly edge-on.
             return Ok(None);
         }
-        // Effects: bounds forward (in layer texel units).
-        let effects = self.plan_effects(layer);
+        // Effects: bounds forward in the filter input grid.
         let frame = EffectFrame {
             time: layer.time,
             comp_time: comp.time,
@@ -2160,7 +2178,14 @@ impl Builder<'_, '_> {
             layer_time_scale: layer.time_scale,
             layer_in: layer.in_point,
             scale: 1.0 / scale,
-            layer_bounds: content_rect.round_out(),
+            // The implicit Transform anchor/position is the composition centre
+            // on continuous vectors, even when only a small ink ROI is needed.
+            layer_bounds: if vector_effects {
+                comp.rect()
+            } else {
+                source_rect
+            }
+            .round_out(),
             frame_rate: comp.frame_rate,
             time_step: comp.frame_rate.frame_duration(),
             linear: self.linear,
@@ -2171,12 +2196,13 @@ impl Builder<'_, '_> {
         // Masks only remove pixels: where they can leave any bounds the layer.
         let masks = MaskStack::new(&layer.masks);
         let visible = match masks.as_ref().and_then(MaskStack::support) {
-            Some(support) => crate::mask::intersect(&content_rect, &support),
-            None => content_rect,
+            Some(support) => crate::mask::intersect(&source_rect, &support),
+            None => source_rect,
         };
         if visible.is_empty() {
             return Ok(None);
         }
+        let visible = vector_transform.map_or(visible, |t| visible.transformed_bounds(&t));
         let mut bounds_chain = vec![units(&visible, scale)];
         for (effect, instance) in &effects {
             let params = frame.params(instance);
@@ -2303,6 +2329,7 @@ impl Builder<'_, '_> {
         };
         let mask = masks
             .as_ref()
+            .filter(|_| vector_transform.is_none())
             .map(|stack| self.mask(layer, stack, roi, scale, has_effects, content_rect, density));
 
         let mut input = match content {
@@ -2324,6 +2351,30 @@ impl Builder<'_, '_> {
                     key,
                     cacheable: false,
                 }))
+            }
+            Content::Source(source, time) if let Some(transform) = vector_transform => {
+                let source_roi = roi_px
+                    .to_rect()
+                    .transformed_bounds(&transform.inverse())
+                    .round_out()
+                    .inflate(scale.ceil() as i32)
+                    .intersect(&source_rect.round_out());
+                let texel_roi = units(&source_roi.to_rect(), scale);
+                let density = source_density(&transform, scale, source_roi);
+                let node =
+                    self.source_node(layer, &source, time, texel_roi, source_roi, density, scale);
+                let mask = masks.as_ref().map(|stack| {
+                    self.mask(layer, stack, texel_roi, scale, false, source_rect, density)
+                });
+                self.isolated_input(
+                    layer,
+                    OpInput::Image(node),
+                    mask,
+                    transform,
+                    roi,
+                    scale,
+                    source_rect,
+                )
             }
             Content::Source(source, time) => {
                 OpInput::Image(self.source_node(layer, &source, time, roi, roi_px, density, scale))
@@ -2665,8 +2716,34 @@ impl Builder<'_, '_> {
         scale: f64,
         content: Rect,
     ) -> OpInput {
+        self.isolated_input(
+            layer,
+            input,
+            Some(mask),
+            DAffine2::IDENTITY,
+            roi,
+            scale,
+            content,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn isolated_input(
+        &mut self,
+        layer: &RenderLayer,
+        input: OpInput,
+        mask: Option<MaskRef>,
+        transform: DAffine2,
+        roi: IRect,
+        scale: f64,
+        content: Rect,
+    ) -> OpInput {
         let mut h = FxHasher::default();
-        "masked".hash(&mut h);
+        "isolated layer input".hash(&mut h);
+        transform.to_cols_array().map(f64::to_bits).hash(&mut h);
+        rect_bits(&content).hash(&mut h);
+        layer.quality.hash(&mut h);
+        layer.bicubic.hash(&mut h);
         match &input {
             OpInput::Image(id) => self.nodes[id.index()].key.hash(&mut h),
             OpInput::Solid { color, rect } => {
@@ -2674,23 +2751,29 @@ impl Builder<'_, '_> {
                 rect_bits(rect).hash(&mut h);
             }
         }
-        self.nodes[mask.node.index()].key.hash(&mut h);
-        mask.value.map(f32::to_bits).hash(&mut h);
+        if let Some(mask) = mask {
+            self.nodes[mask.node.index()].key.hash(&mut h);
+            mask.value.map(f32::to_bits).hash(&mut h);
+        }
         roi.hash(&mut h);
         scale.to_bits().hash(&mut h);
         self.clamp.hash(&mut h);
         let op = LayerOp {
             layer: layer.path.clone(),
             input,
-            transform: DAffine2::IDENTITY,
+            transform,
             opacity: 1.0,
             blend: BlendMode::Normal,
             dissolve_seed: 0,
-            quality: bae_anim::LayerQuality::Best,
-            bicubic: false,
+            quality: if transform == DAffine2::IDENTITY {
+                bae_anim::LayerQuality::Best
+            } else {
+                layer.quality
+            },
+            bicubic: transform != DAffine2::IDENTITY && layer.bicubic,
             preserve_transparency: false,
             matte: None,
-            mask: Some(mask),
+            mask,
             bounds: roi,
             content,
             projection: None,
@@ -2994,6 +3077,7 @@ impl Builder<'_, '_> {
         layer.time.hash(&mut h);
         instance.hash_into(&mut h);
         rect.hash(&mut h);
+        frame.layer_bounds.hash(&mut h);
         let params = frame.params(&instance);
         let feedback = effect.feedback_source(&params, &layer.effects);
         self.time_dependent |= feedback.is_some();

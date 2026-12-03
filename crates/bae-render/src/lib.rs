@@ -98,7 +98,8 @@ pub use module::RenderModule;
 pub use motion::{CompMotionBlur, LayerSample};
 pub use pool::PoolStats;
 pub use renderer::{
-    Display, FrameStats, OutputAlpha, OutputTarget, RenderedFrame, Renderer, RendererConfig,
+    Display, DisplayGrid, FrameStats, OutputAlpha, OutputTarget, RenderedFrame, Renderer,
+    RendererConfig,
 };
 pub use request::{
     BitDepth, BlendSpace, ColorContext, RenderPurpose, RenderRequest, Resolution, WorkFormat,
