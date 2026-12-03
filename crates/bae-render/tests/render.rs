@@ -607,32 +607,38 @@ fn renderers_on_one_gpu_share_footage_decoders() {
     };
     let Some(gpu) = gpu() else { return };
     let dir = tempfile::tempdir().unwrap();
-    let (w, h, rate) = (64u32, 32u32, FrameRate::new(30, 1));
-    let paths: Vec<_> = (0..3)
-        .map(|i| {
-            let path = dir.path().join(format!(
-                "clip{i}.{}",
-                if cfg!(windows) { "mp4" } else { "mov" }
-            ));
-            let settings = EncodeSettings::new(&path, VideoCodec::H264, w, h, rate);
-            let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
-            for frame in 0..30u8 {
-                writer
-                    .push_frame_owned(CpuFrame {
-                        width: w,
-                        height: h,
-                        format: PixelFormat::Bgra8,
-                        data: vec![frame * 8; (w * h * 4) as usize],
-                        alpha: AlphaMode::Opaque,
-                        color: ColorInfo::srgb(),
-                        pixel_aspect: PixelAspect::SQUARE,
-                    })
-                    .unwrap();
+    // 128×64: Media Foundation's H.264 encoder takes no smaller frames.
+    let (w, h, rate) = (128u32, 64u32, FrameRate::new(30, 1));
+    let mut paths = Vec::new();
+    for i in 0..3 {
+        let path = dir.path().join(format!(
+            "clip{i}.{}",
+            if cfg!(windows) { "mp4" } else { "mov" }
+        ));
+        let settings = EncodeSettings::new(&path, VideoCodec::H264, w, h, rate);
+        let mut writer = match MediaEncoders::builtin().create(&settings) {
+            Ok(writer) => writer,
+            Err(error) => {
+                println!("skipped: the platform cannot write the test movie ({error})");
+                return;
             }
-            writer.finish().unwrap();
-            path
-        })
-        .collect();
+        };
+        for frame in 0..30u8 {
+            writer
+                .push_frame_owned(CpuFrame {
+                    width: w,
+                    height: h,
+                    format: PixelFormat::Bgra8,
+                    data: vec![frame * 8; (w * h * 4) as usize],
+                    alpha: AlphaMode::Opaque,
+                    color: ColorInfo::srgb(),
+                    pixel_aspect: PixelAspect::SQUARE,
+                })
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        paths.push(path);
+    }
     let comp_at = |frame: i64| {
         let mut comp = RenderComp::new(p("/comps/main"), w, h);
         for (i, path) in paths.iter().enumerate() {
