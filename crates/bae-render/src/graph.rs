@@ -2147,14 +2147,30 @@ impl Builder<'_, '_> {
             && matches!(&layer.content, LayerContent::Custom(c) if matches!(
                 c.provider.as_str(), crate::anim::TEXT_PROVIDER | crate::anim::SHAPE_PROVIDER))
             && matches!(&content, Content::Source(..))
-            && !effects.is_empty()
             && effects
                 .iter()
                 .all(|(fx, _)| fx.filters_transformed_vectors());
-        let vector_transform =
-            (vector_effects && layer.transform != DAffine2::IDENTITY).then_some(layer.transform);
-        let content_rect =
-            vector_transform.map_or(source_rect, |t| source_rect.transformed_bounds(&t));
+        let placed_source = if vector_effects
+            && layer.masks.is_empty()
+            && layer.quality == bae_anim::LayerQuality::Best
+            && let Content::Source(source, _) = &content
+        {
+            let bounds = units(&source_rect.transformed_bounds(&layer.transform), scale)
+                .to_rect()
+                .transformed_bounds(&scale_affine(scale))
+                .round_out();
+            source.placed(layer.transform.to_cols_array(), bounds)
+        } else {
+            None
+        };
+        let vector_transform = (placed_source.is_some()
+            || (vector_effects && !effects.is_empty() && layer.transform != DAffine2::IDENTITY))
+            .then_some(layer.transform);
+        let content_rect = if let Some(source) = &placed_source {
+            source.bounds().to_rect()
+        } else {
+            vector_transform.map_or(source_rect, |t| source_rect.transformed_bounds(&t))
+        };
         let placement = if vector_transform.is_some() {
             Placement::Affine(DAffine2::IDENTITY)
         } else {
@@ -2351,6 +2367,19 @@ impl Builder<'_, '_> {
                     key,
                     cacheable: false,
                 }))
+            }
+            Content::Source(_, time) if let Some(source) = placed_source => {
+                // The glyphs already cover the final texels. Filtering a second
+                // time here would spread their antialiasing into the shadow.
+                OpInput::Image(self.source_node(
+                    layer,
+                    &source,
+                    time,
+                    roi,
+                    roi_px,
+                    1. / scale,
+                    scale,
+                ))
             }
             Content::Source(source, time) if let Some(transform) = vector_transform => {
                 let source_roi = roi_px

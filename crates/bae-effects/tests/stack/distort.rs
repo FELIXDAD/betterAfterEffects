@@ -20,6 +20,8 @@ struct Ink {
     mass: f64,
     centre: DVec2,
     edges: [u32; 2],
+    image: bae_gpu::transfer::ImageData,
+    step: u32,
 }
 
 // Alternate preview sizes on the same renderer after each edit. The black
@@ -63,6 +65,8 @@ fn glyph_ink(fx: &mut Fx, comp: &PrimPath) -> [Ink; 5] {
             mass,
             centre: moment * f64::from(resolution.factor()) / mass,
             edges,
+            image: img,
+            step: resolution.factor(),
         }
     })
 }
@@ -104,6 +108,7 @@ fn parented_text_keeps_its_extent_and_transform_pivot_across_preview_sizes() {
     }
     let shadow = fx.apply(&text, "ADBE Drop Shadow");
     fx.param(&shadow, 2, json!({"type":"float", "value":255.}));
+    fx.param(&shadow, 4, json!({"type":"float", "value":21.}));
     let transform = fx.apply(&text, "ADBE Geometry2");
     let anchor = dvec2(130.5, 131.25);
     let position = dvec2(150.5, 139.25);
@@ -128,6 +133,28 @@ fn parented_text_keeps_its_extent_and_transform_pivot_across_preview_sizes() {
                 );
             }
             for (ink, reference) in glyph_ink(&mut fx, &comp).iter().zip(&clean) {
+                // AE 26's hard black shadow is the native glyph alpha shifted
+                // 14, 7, 4 or 3 texels on both axes. The white foreground on
+                // black keeps exactly its original edge coverage.
+                let offset = 14 / ink.step;
+                for y in 0..ink.image.height {
+                    for x in 0..ink.image.width {
+                        let foreground = reference.image.pixel(x, y)[3];
+                        let shadow = if show_shadow && x >= offset && y >= offset {
+                            reference.image.pixel(x - offset, y - offset)[3]
+                        } else {
+                            0
+                        };
+                        let expected = foreground
+                            + ((u32::from(255 - foreground) * u32::from(shadow) + 127) / 255) as u8;
+                        let pixel = ink.image.pixel(x, y);
+                        assert!(
+                            pixel[0].abs_diff(foreground) <= 2 && pixel[3].abs_diff(expected) <= 2,
+                            "step {} at ({x},{y}): {pixel:?}, expected [{foreground}, {expected}]",
+                            ink.step
+                        );
+                    }
+                }
                 assert!(
                     ink.edges
                         .into_iter()
