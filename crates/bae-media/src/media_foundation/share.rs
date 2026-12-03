@@ -8,7 +8,6 @@
 
 use std::ffi::c_void;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bae_gpu::wgpu;
@@ -36,13 +35,17 @@ const SLOTS: usize = 3;
 /// into it) before the frame fails instead of hanging the decoder.
 const WAIT: Duration = Duration::from_secs(2);
 
+#[derive(Default)]
+struct Fence {
+    generation: u64,
+    latest: Option<wgpu::SubmissionIndex>,
+}
+
 struct Slot {
     d3d11: ID3D11Texture2D,
     texture: wgpu::Texture,
-    /// Set while a conversion reading the texture may still run.
-    busy: Arc<AtomicBool>,
-    /// That conversion's submission.
-    submitted: Arc<Mutex<Option<wgpu::SubmissionIndex>>>,
+    /// Last conversion that may still be reading the shared picture.
+    fence: Arc<Mutex<Fence>>,
 }
 
 /// A decoder's textures shared with wgpu.
@@ -59,19 +62,26 @@ pub(super) struct SharedFrame {
     pub luma: wgpu::TextureView,
     pub chroma: wgpu::TextureView,
     pub format: wgpu::TextureFormat,
-    busy: Arc<AtomicBool>,
-    submitted: Arc<Mutex<Option<wgpu::SubmissionIndex>>>,
+    fence: Arc<Mutex<Fence>>,
 }
 
 impl SharedFrame {
     /// Its conversion was submitted as `index`: the texture is free again
     /// once that is done.
     pub fn converted(&self, gpu: &MediaGpu, index: wgpu::SubmissionIndex) {
-        *self.submitted.lock() = Some(index);
-        let busy = self.busy.clone();
-        gpu.context()
-            .queue()
-            .on_submitted_work_done(move || busy.store(false, Ordering::Release));
+        let generation = {
+            let mut fence = self.fence.lock();
+            fence.generation += 1;
+            fence.latest = Some(index);
+            fence.generation
+        };
+        let fence = self.fence.clone();
+        gpu.context().queue().on_submitted_work_done(move || {
+            let mut fence = fence.lock();
+            if fence.generation == generation {
+                fence.latest = None;
+            }
+        });
     }
 }
 
@@ -146,14 +156,14 @@ impl SharedFrames {
         // when the device is polled); wait for the GPU only when it has not,
         // and only for that conversion.
         let device = gpu.context().device();
-        if slot.busy.load(Ordering::Acquire) {
+        if slot.fence.lock().latest.is_some() {
             let _ = device.poll(wgpu::PollType::Poll);
         }
-        if slot.busy.load(Ordering::Acquire) {
-            let submission_index = slot.submitted.lock().clone();
+        let latest = slot.fence.lock().latest.clone();
+        if let Some(index) = latest {
             device
                 .poll(wgpu::PollType::Wait {
-                    submission_index,
+                    submission_index: Some(index),
                     timeout: Some(WAIT),
                 })
                 .map_err(|e| {
@@ -161,7 +171,6 @@ impl SharedFrames {
                         "the GPU did not finish converting a decoded frame: {e}"
                     ))
                 })?;
-            slot.busy.store(false, Ordering::Release);
         }
         let area = D3D11_BOX {
             left: 0,
@@ -224,13 +233,11 @@ impl SharedFrames {
                 ..Default::default()
             })
         };
-        slot.busy.store(true, Ordering::Release);
         Ok(SharedFrame {
             luma: view(luma, wgpu::TextureAspect::Plane0),
             chroma: view(chroma, wgpu::TextureAspect::Plane1),
             format: luma,
-            busy: slot.busy.clone(),
-            submitted: slot.submitted.clone(),
+            fence: slot.fence.clone(),
         })
     }
 }
@@ -282,8 +289,7 @@ fn slot(
     Ok(Slot {
         texture: wrap(gpu, resource, layout),
         d3d11,
-        busy: Arc::new(AtomicBool::new(false)),
-        submitted: Arc::default(),
+        fence: Arc::default(),
     })
 }
 

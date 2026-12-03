@@ -110,6 +110,10 @@ struct Source {
     rate: FrameRate,
     start: i64,
     next: Option<i64>,
+    /// Only the current decoder output. Released before asking for another
+    /// sample; half/full requests for this index share the native pixels.
+    current: Option<(i64, IMFSample)>,
+    shared_picture: Option<share::SharedFrame>,
     /// The decoder's output frames (NV12 / P010, coded size); follows the
     /// decoder when it reports a new size.
     layout: YuvLayout,
@@ -254,6 +258,8 @@ impl Source {
                 rate,
                 start,
                 next: Some(0),
+                current: None,
+                shared_picture: None,
                 layout: YuvLayout {
                     width,
                     height,
@@ -337,17 +343,16 @@ impl Source {
     /// Converts a hardware-decoded frame without leaving the GPU (`share`).
     /// `None` when the frame is in system memory (software decoding) or
     /// wgpu cannot take shared frames; those are read back.
-    fn convert_shared(
+    fn copy_shared(
         &mut self,
         sample: &IMFSample,
-        request: &FrameRequest,
         gpu: &MediaGpu,
-    ) -> Result<Option<GpuFrame>, MediaError> {
+    ) -> Result<Option<share::SharedFrame>, MediaError> {
         if !share::SharedFrames::supported(gpu, self.layout.bits) {
             self.share_failed = true;
             return Ok(None);
         }
-        let upload = timing::Timed::new(Stage::Upload);
+        let _upload = timing::Timed::new(Stage::Upload);
         // SAFETY: a DXGI buffer hands out its texture (AddRef'd, owned by
         // `from_raw`) and the slice the frame is in.
         let (texture, index, desc) = unsafe {
@@ -386,9 +391,23 @@ impl Source {
         }
         let shared = self.shared.as_mut().unwrap();
         let frame = shared.copy(gpu, &texture, index)?;
-        drop(upload);
+        Ok(Some(frame))
+    }
+
+    fn convert_shared(
+        &mut self,
+        sample: &IMFSample,
+        request: &FrameRequest,
+        gpu: &MediaGpu,
+    ) -> Result<Option<GpuFrame>, MediaError> {
+        if self.shared_picture.is_none() {
+            self.shared_picture = self.copy_shared(sample, gpu)?;
+        }
+        let Some(frame) = &self.shared_picture else {
+            return Ok(None);
+        };
         let video = self.info.video.as_ref().unwrap();
-        let converted = gpu.convert_yuv_submitted(
+        let (converted, index) = gpu.convert_yuv_submitted(
             &YuvTextures {
                 luma: &frame.luma,
                 chroma: &frame.chroma,
@@ -400,10 +419,7 @@ impl Source {
                 pixel_aspect: video.pixel_aspect,
             },
             request,
-        );
-        // On failure nothing was submitted: the texture stays marked busy
-        // and the next use waits (briefly) for the device.
-        let (converted, index) = converted?;
+        )?;
         frame.converted(gpu, index);
         Ok(Some(converted))
     }
@@ -492,6 +508,9 @@ impl Source {
         if !(0..=limit).contains(&ahead) {
             return false;
         }
+        if ahead <= SEEK_FRAMES {
+            return true;
+        }
         let keyframes = self.keyframes();
         let key = keyframes[..keyframes.partition_point(|&k| k <= index)].last();
         !key.is_some_and(|&k| k > next && index - k + SEEK_FRAMES < ahead)
@@ -499,6 +518,15 @@ impl Source {
 
     fn sample(&mut self, index: i64) -> Result<IMFSample, MediaError> {
         check_index(&self.info, index)?;
+        if let Some((frame, sample)) = &self.current
+            && *frame == index
+        {
+            tracing::trace!(target: "bae_movie_request", index, "reusing native movie picture");
+            return Ok(sample.clone());
+        }
+        self.current = None;
+        self.shared_picture = None;
+        let _timed = timing::Timed::new(Stage::Decode);
         self.configure()?;
         let next = self.next.take();
         let seek = !self.reads_on(next, index);
@@ -538,6 +566,7 @@ impl Source {
                 if let Some(sample) = sample {
                     if frame_index(pts - self.start, self.rate) >= index {
                         self.next = Some(index + 1);
+                        self.current = Some((index, sample.clone()));
                         return Ok(sample);
                     }
                     timing::note(timing::Event::Passed);
@@ -713,7 +742,7 @@ impl MediaSource for Source {
     }
 
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
-        let sample = timing::time(Stage::Decode, || self.sample(request.index))?;
+        let sample = self.sample(request.index)?;
         self.report(&sample);
         let data = self.pixels(&sample)?;
         let video = self.info.video.as_ref().unwrap();
@@ -746,7 +775,7 @@ impl MediaSource for Source {
         request: &FrameRequest,
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
-        let sample = timing::time(Stage::Decode, || self.sample(request.index))?;
+        let sample = self.sample(request.index)?;
         self.report(&sample);
         if !self.share_failed {
             match self.convert_shared(&sample, request, gpu) {
@@ -758,6 +787,7 @@ impl MediaSource for Source {
                         "decoded frames cannot be shared with the renderer ({error}); reading them back"
                     );
                     self.share_failed = true;
+                    self.shared_picture = None;
                     self.shared = None;
                 }
             }

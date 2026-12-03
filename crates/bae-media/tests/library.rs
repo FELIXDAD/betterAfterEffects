@@ -277,6 +277,58 @@ fn prefetch_only_continues_an_admitted_movie() {
     assert_eq!(lib.cache().stats().misses, misses);
 }
 
+/// Adjacent layers request precisely the same native picture at two sizes.
+/// The small delivery may start read-ahead before the full-size layer runs.
+#[cfg(any(target_vendor = "apple", target_os = "windows"))]
+#[test]
+fn sequential_movie_sizes_share_the_native_picture() {
+    let Some(ctx) = common::gpu() else { return };
+    let gpu = Arc::new(MediaGpu::new(ctx));
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+    let lib = library();
+    let open = OpenOptions::default();
+    let rate = FrameRate::FPS_29_97;
+    let mut reference = MediaFormats::builtin().open(&path, &open).unwrap();
+    for index in 20..31 {
+        let time = rate.frame_to_time(index);
+        for downscale in [2, 1] {
+            let request = FrameRequest {
+                downscale,
+                ..FrameRequest::new(index)
+            };
+            let before = bae_media::timing::thread_requests();
+            let frame = lib
+                .frame_at_ahead(&path, &open, &request, time, &gpu)
+                .unwrap();
+            let after = bae_media::timing::thread_requests();
+            if downscale == 1 || index >= 22 {
+                assert_eq!(
+                    after.seeks, before.seeks,
+                    "repeat seek at {index}/{downscale}"
+                );
+                assert_eq!(
+                    after.passed, before.passed,
+                    "repeat preroll at {index}/{downscale}"
+                );
+            }
+            // Compare against the decoder's native conversion for each size.
+            // Reading both images back also gives speculative jobs time to run.
+            let expected = reference.decode_gpu(&request, &gpu).unwrap();
+            assert_eq!(
+                (frame.width(), frame.height()),
+                (expected.width(), expected.height())
+            );
+            assert_eq!(
+                gpu.read_back(&frame).unwrap().data,
+                gpu.read_back(&expected).unwrap().data
+            );
+        }
+    }
+    assert_eq!(lib.decoder_count(&path, &open), 1);
+    assert!(lib.cache().stats().bytes <= lib.cache().stats().budget);
+}
+
 /// Two layers showing one movie a second apart: each gets its own frame and
 /// its own decoder (reading on), instead of one decoder seeking between them.
 #[cfg(target_vendor = "apple")]

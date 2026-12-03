@@ -99,6 +99,38 @@ struct OpenFile {
     sessions: Mutex<Vec<Arc<Session>>>,
     /// The probed source, before any decoder surfaces have been allocated.
     unopened: Mutex<Option<Box<dyn MediaSource>>>,
+    /// Deliveries recently requested by different layers of this movie.
+    variants: Mutex<Vec<FrameRequest>>,
+}
+
+impl OpenFile {
+    fn observe(&self, request: FrameRequest) {
+        if self.info.kind != MediaKind::Movie {
+            return;
+        }
+        let mut variants = self.variants.lock();
+        variants.retain(|r| {
+            r.index.abs_diff(request.index) > READ_AHEAD_FRAMES
+                || FrameRequest {
+                    index: request.index,
+                    ..*r
+                } != request
+        });
+        // Per-file metadata only. A movie can be shared by many viewers.
+        variants.truncate(7);
+        variants.insert(0, request);
+    }
+
+    /// Leave the decoder's native picture available until each nearby layer
+    /// can recover its requested size and alpha interpretation from the LRU.
+    /// This gate applies only to speculative advancement, never to a demand.
+    fn can_read_past(&self, index: i64, cache: &FrameCache) -> bool {
+        self.variants
+            .lock()
+            .iter()
+            .filter(|r| r.index.abs_diff(index) <= READ_AHEAD_FRAMES)
+            .all(|r| cache.contains(&FrameKey::new(self.id, &FrameRequest { index, ..*r })))
+    }
 }
 
 /// One decoder of a file and where it reads.
@@ -539,6 +571,7 @@ impl MediaLibrary {
             info,
             sessions: Mutex::new(sessions),
             unopened: Mutex::new(unopened),
+            variants: Mutex::default(),
         });
         if movie {
             self.start_janitor();
@@ -723,6 +756,7 @@ impl MediaLibrary {
         let file = self.file(path, options)?;
         let index = clamp_index(&file.info, frame_at(&file.info, time));
         let request = FrameRequest { index, ..*request };
+        file.observe(request);
         let key = FrameKey::new(file.id, &request);
         if let Some(frame) = self.cache.get(&key) {
             return Ok(frame);
@@ -750,6 +784,7 @@ impl MediaLibrary {
         let file = self.file(path, options)?;
         let index = clamp_index(&file.info, frame_at(&file.info, time));
         let request = FrameRequest { index, ..*request };
+        file.observe(request);
         let key = FrameKey::new(file.id, &request);
         let cached = self.cache.get(&key);
         let _request = tracing::trace_span!(target: "bae_movie_request", "movie",
@@ -821,12 +856,12 @@ impl MediaLibrary {
             let last = video
                 .and_then(|v| v.frame_count)
                 .map_or(i64::MAX, |n| n as i64 - 1);
-            let (job, cache, gpu, id) = (session.clone(), self.cache.clone(), gpu.clone(), file.id);
+            let (job, cache, gpu) = (session.clone(), self.cache.clone(), gpu.clone());
             let spawned = std::thread::Builder::new()
                 .name("bae-media-read-ahead".into())
                 .spawn(move || {
                     crate::timing::set_role(crate::timing::Role::Ahead);
-                    read_ahead(&job, &cache, &gpu, id, request, index, count, last);
+                    read_ahead(&job, &cache, &gpu, &file, request, index, count, last);
                 });
             if spawned.is_err() {
                 session.reading_ahead.store(false, Ordering::Relaxed);
@@ -855,6 +890,7 @@ impl MediaLibrary {
         }
         let index = clamp_index(&file.info, frame_at(&file.info, time));
         let request = FrameRequest { index, ..*request };
+        file.observe(request);
         let key = FrameKey::new(file.id, &request);
         if self.cache.contains(&key) {
             return;
@@ -873,7 +909,7 @@ impl MediaLibrary {
             .name("bae-media-prefetch".into())
             .spawn(move || {
                 crate::timing::set_role(crate::timing::Role::Graph);
-                try_next(&job, &cache, key, &request, &gpu);
+                try_next(&job, &file, &cache, key, &request, &gpu);
                 job.prefetching.store(false, Ordering::Relaxed);
             });
         if spawned.is_err() {
@@ -1308,6 +1344,7 @@ fn decode(
 /// the cursor under the lock after a demand may have moved it.
 fn try_next(
     session: &Session,
+    file: &OpenFile,
     cache: &FrameCache,
     key: FrameKey,
     request: &FrameRequest,
@@ -1316,7 +1353,8 @@ fn try_next(
     let Some(mut decoder) = session.decoder.try_lock() else {
         return false;
     };
-    if session.decoded.load(Ordering::Relaxed).checked_add(1) != Some(request.index) {
+    let cursor = session.decoded.load(Ordering::Relaxed);
+    if cursor.checked_add(1) != Some(request.index) || !file.can_read_past(cursor, cache) {
         return false;
     }
     cache.contains(&key)
@@ -1345,7 +1383,7 @@ fn read_ahead(
     session: &Session,
     cache: &FrameCache,
     gpu: &MediaGpu,
-    id: u64,
+    file: &OpenFile,
     request: FrameRequest,
     from: i64,
     count: i64,
@@ -1358,11 +1396,11 @@ fn read_ahead(
             break;
         }
         let request = FrameRequest { index, ..request };
-        let key = FrameKey::new(id, &request);
+        let key = FrameKey::new(file.id, &request);
         if cache.contains(&key) {
             continue;
         }
-        if !try_next(session, cache, key, &request, gpu) {
+        if !try_next(session, file, cache, key, &request, gpu) {
             break;
         }
     }
