@@ -213,6 +213,7 @@ impl AnimEvaluator {
         FootageRef {
             name: crate::input::item_name_of(stage, item),
             file_revision: view.as_ref().map_or(0, bae_model::asset::file_revision),
+            exr_root_rgba: view.as_ref().is_some_and(bae_model::asset::exr_root_rgba),
             psd_layer: None,
             file,
             size: (size[0] > 0 && size[1] > 0).then_some(size),
@@ -906,6 +907,9 @@ impl AnimEvaluator {
                     file_revision: stage
                         .prim(asset)
                         .map_or(0, |v| bae_model::asset::file_revision(&v)),
+                    exr_root_rgba: stage
+                        .prim(asset)
+                        .is_some_and(|v| bae_model::asset::exr_root_rgba(&v)),
                     psd_layer: stage
                         .prim(asset)
                         .and_then(|v| bae_model::psd::LayerImage::from_asset(&v)),

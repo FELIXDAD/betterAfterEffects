@@ -2,7 +2,7 @@
 mod depth;
 mod ids;
 mod kernel;
-pub mod settings;
+use bae_model::effect::exr as settings;
 
 use crate::{
     Builtin, EffectTarget, Registry, TargetEffect,
@@ -12,10 +12,7 @@ use crate::{
     params::Params,
     rust_builtin,
 };
-use bae_gpu::{
-    channels::{ChannelKind, FootageChannels},
-    wgpu,
-};
+use bae_gpu::{channels::FootageChannels, wgpu};
 use bae_model::{EffectDef, Value};
 use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError,
@@ -112,15 +109,13 @@ impl TargetEffect for ChannelEffect {
                 .effect_layer(&source(p)?)
                 .and_then(|im| im.channels.clone())
         });
-        let Some((channels, planes)) = channels.as_ref().and_then(|c| c.planes().map(|p| (c, p)))
-        else {
+        let Some(channels) = channels.as_ref() else {
             return Ok(input.clone());
         };
         if roi.is_empty() {
             return Ok(input.clone());
         }
         let params = Params::new(&self.def, p);
-        let ids = depth::planes(channels, self.method, params);
         let ramp = (self.method == Method::Fog)
             .then(|| layer_input::dependency(p, 7, false))
             .flatten()
@@ -134,7 +129,6 @@ impl TargetEffect for ChannelEffect {
         image_grid::image_coords(&mut u, 0, input, grid);
         image_grid::image_coords(&mut u, 32, ramp.as_ref().unwrap_or(input), grid);
         u.i32s(64, &image_grid::rect4(roi))
-            .i32s(80, &ids)
             .u32(96, self.method as u32)
             .f32(100, grid as f32)
             .u32(104, u32::from(p.float))
@@ -147,7 +141,22 @@ impl TargetEffect for ChannelEffect {
                 u.f32(at, params.f(id) as f32);
             }
         }
-        ids::uniforms(self.method, channels, params, &mut u);
+        let (planes, objects) =
+            ids::uniforms(self.method, channels, params, &mut u).ok_or_else(|| {
+                RenderError::Other("could not load requested EXR channel planes".into())
+            })?;
+        let selected = if objects.is_empty() {
+            rt.scratch("bae.effects.empty_ids", 4)
+        } else {
+            use wgpu::util::DeviceExt;
+            let bytes: Vec<_> = objects.into_iter().flat_map(u32::to_le_bytes).collect();
+            rt.device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("bae.effects.selected_ids"),
+                    contents: &bytes,
+                    usage: wgpu::BufferUsages::STORAGE,
+                })
+        };
         let offset = gpu::push_uniform(&rt, &u);
         let group = rt.bind_group(
             &kernel,
@@ -158,13 +167,19 @@ impl TargetEffect for ChannelEffect {
                 gpu::Resource::View(&ramp.as_ref().unwrap_or(input).view),
                 gpu::Resource::View(&out.view),
                 gpu::Resource::View(&planes.halves),
+                gpu::Resource::Buffer(&selected),
             ],
         );
+        let mut profiler = crate::profile::PROFILER.lock();
+        let timestamp_writes = profiler.as_mut().and_then(|timer| {
+            let scope = timer.scope(self.def.match_name.clone())?;
+            Some(timer.compute_pass_writes(scope))
+        });
         let mut pass = target
             .encoder()
             .begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("bae.effects.channel_3d"),
-                timestamp_writes: None,
+                timestamp_writes,
             });
         gpu::dispatch(&mut pass, &kernel, &group, &[offset], roi.size());
         Ok(out)
@@ -172,21 +187,5 @@ impl TargetEffect for ChannelEffect {
 }
 
 fn plane(channels: &FootageChannels, names: &[&str]) -> i32 {
-    channels
-        .info
-        .find(names)
-        .map_or(-1, |i| plane_id(channels, i))
-}
-
-/// Channel `index`'s plane for the shader: FLOAT slices as is, UINT slices
-/// below -1, HALF slices from `HALF` (channels.wgsl).
-fn plane_id(channels: &FootageChannels, index: usize) -> i32 {
-    const HALF: i32 = 1 << 16;
-    let c = &channels.info.channels[index];
-    let slice = c.slice as i32;
-    match c.kind {
-        ChannelKind::Float => slice,
-        ChannelKind::Uint => -slice - 2,
-        ChannelKind::Half => HALF + slice,
-    }
+    channels.info.find(names).map_or(-1, |index| index as i32)
 }
