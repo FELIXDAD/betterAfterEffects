@@ -36,6 +36,7 @@ use bae_model::{Interpolation, Keyframe, PrimPath, Stage, Time};
 use bae_motion::KeyRef;
 use bae_motion::query::{self, CompInfo};
 use bae_ui::Accessible as _;
+use bae_ui::dock::{DocumentTab, DocumentTabAction};
 use bae_ui::icons::{self, Icon};
 use bae_ui::theme::{self, color};
 use bae_ui::widgets::{self, KeyNav};
@@ -53,7 +54,6 @@ use crate::session::{Reveal, Session, SharedSession};
 pub(crate) use columns::Column;
 use columns::{Cols, Columns};
 pub(crate) use dialogs::{InterpolationDialog, KeyDialog, SequenceDialog, VelocityDialog};
-use header::comp_tabs;
 pub(crate) use keys::{click_conversion, clicked_set};
 pub(crate) use markers::MarkerDialog;
 #[cfg(test)]
@@ -73,14 +73,13 @@ const FRAME_INTERPOLATOR_ID: &str = "bae.render/frame-interpolator";
 
 /// Row height and switch cell width: AE 26's (17 and about 15 points).
 const ROW_H: f32 = 17.0;
-const TABS_H: f32 = 22.0;
 /// AE 26: a 31 pt header over a 1 pt line, 18 pt column titles over a line.
 const HEAD_H: f32 = 32.0;
 const COLS_H: f32 = 19.0;
 const FOOT_H: f32 = 19.0;
-/// The shortest the Timeline lays out: tabs, header, column titles, footer and
+/// The shortest the Timeline lays out: header, column titles, footer and
 /// three rows; a shorter panel scrolls.
-const MIN_PANEL_H: f32 = TABS_H + HEAD_H + COLS_H + FOOT_H + 3.0 * ROW_H;
+const MIN_PANEL_H: f32 = HEAD_H + COLS_H + FOOT_H + 3.0 * ROW_H;
 const SW: f32 = 15.0;
 /// Rows an expression field grows to.
 const MAX_EXPR_LINES: usize = 30;
@@ -1110,6 +1109,47 @@ impl Panel for TimelinePanel {
         .close_submenu()
     }
 
+    fn document_tabs(&self, cx: &PanelContext<'_>) -> Vec<DocumentTab> {
+        let session = common::session(cx.resources);
+        let session = session.lock();
+        session
+            .open_comps
+            .iter()
+            .map(|comp| {
+                let name = query::display_name_of(cx.stage, comp);
+                DocumentTab {
+                    key: comp.to_string(),
+                    info: common::related_tab(cx, "Timeline", comp, &name)
+                        .shown_as(name)
+                        .viewer()
+                        .close_submenu(),
+                    selected: session.active_comp.as_ref() == Some(comp),
+                }
+            })
+            .collect()
+    }
+
+    fn document_tab_action(
+        &mut self,
+        key: &str,
+        action: DocumentTabAction,
+        cx: &mut PanelContext<'_>,
+    ) {
+        let session = common::session(cx.resources);
+        let mut session = session.lock();
+        if let Some(comp) = session
+            .open_comps
+            .iter()
+            .find(|comp| comp.as_str() == key)
+            .cloned()
+        {
+            match action {
+                DocumentTabAction::Select => session.open_comp(&comp),
+                DocumentTabAction::Close => session.close_comp(&comp),
+            }
+        }
+    }
+
     fn related_tabs_menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) -> bool {
         let session = common::session(cx.resources);
         let mut session = session.lock();
@@ -1242,17 +1282,6 @@ impl TimelinePanel {
         let full = ui.available_rect_before_wrap();
         ui.painter().rect_filled(full, 0.0, color::PANEL);
 
-        // Comp tabs: only with more than one comp open (AE shows each comp's
-        // Timeline as its own panel tab and has no row of its own).
-        let several = session.lock().open_comps.len() > 1;
-        let tabs = Rect::from_min_size(
-            full.min,
-            vec2(full.width(), if several { TABS_H } else { 0.0 }),
-        );
-        if several {
-            comp_tabs(ui, tabs, stage, &session);
-        }
-
         // Without a composition AE 26 leaves the panel blank.
         let Some(info) = common::active_comp(stage, &session) else {
             return;
@@ -1267,11 +1296,8 @@ impl TimelinePanel {
         // platform; the rows do not scroll), and on macOS a pinch or smart
         // zoom over the time graph. Around the pointer over the graph, else
         // around the current time.
-        let graph_area = Rect::from_min_max(pos2(graph_left, tabs.bottom()), full.max);
-        let notches = wheel::zoom_notches(
-            ui,
-            Rect::from_min_max(pos2(full.left(), tabs.bottom()), full.max),
-        );
+        let graph_area = Rect::from_min_max(pos2(graph_left, full.top()), full.max);
+        let notches = wheel::zoom_notches(ui, full);
         let pinch = cfg!(target_os = "macos") && ui.rect_contains_pointer(graph_area);
         let smart = pinch && crate::viewer::smart_zoom(ui.ctx());
         let factor = if pinch {
@@ -1316,12 +1342,7 @@ impl TimelinePanel {
                 i.pointer.delta(),
             )
         });
-        if middle_pressed
-            && ui.rect_contains_pointer(Rect::from_min_max(
-                pos2(full.left(), tabs.bottom()),
-                full.max,
-            ))
-        {
+        if middle_pressed && ui.rect_contains_pointer(full) {
             self.middle_pan = true;
         }
         if !middle_down {
@@ -1349,10 +1370,7 @@ impl TimelinePanel {
             self.last_groups.clear();
         }
 
-        let head = Rect::from_min_max(
-            pos2(full.left(), tabs.bottom()),
-            pos2(full.right(), tabs.bottom() + HEAD_H),
-        );
+        let head = full.with_max_y(full.top() + HEAD_H);
         let colrow = Rect::from_min_max(
             pos2(full.left(), head.bottom()),
             pos2(full.right(), head.bottom() + COLS_H),
