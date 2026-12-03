@@ -74,11 +74,8 @@ jobs:
           run "A1 whole suite, default threads"
           run "A2 whole suite, default threads"
           run "A3 whole suite, default threads"
-          run "B  vision tests only" acceptance::vision
-          run "B2 vision tests only" acceptance::vision
-          run "C  whole suite without the fill tests" --skip acceptance::vision::content_aware --skip acceptance::vision::reference_frame
-          run "D  whole suite, 2 threads" --test-threads=2
-          run "E  whole suite, 1 thread" --test-threads=1
+          BAE_GPU_VALIDATION=1 run "V1 whole suite, D3D12 debug layer"
+          BAE_GPU_VALIDATION=1 run "V2 whole suite, D3D12 debug layer"
 
       - name: TDR and device-removal events
         if: always()
