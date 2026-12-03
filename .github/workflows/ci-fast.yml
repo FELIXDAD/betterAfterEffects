@@ -53,4 +53,5 @@ jobs:
         run: cargo test --locked -p bae --bin bae save_roundtrip::ui_flow::space_types_in_text_fields_and_plays_otherwise -- --exact
       - name: Verify desktop project opening and superseded requests
         if: ${{ !cancelled() && matrix.extra == 'loading' }}
-        run: cargo test --locked -p bae --bin bae shell::project_open::
+        run: |
+          cargo test --locked -p bae --bin bae shell::project_open::
