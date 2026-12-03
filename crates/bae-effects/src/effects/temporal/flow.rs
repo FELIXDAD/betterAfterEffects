@@ -292,6 +292,8 @@ fn pyramid(
         )?;
         levels.push((image, next));
     }
+    // Each level its own submission (see `EffectTarget::flush`).
+    target.flush();
     Ok(Pyramid {
         levels,
         finest,
@@ -366,6 +368,9 @@ fn flow(
             }
         }
         coarser = Some((field, *size));
+        // One submission per level: the search and the smoothing are the
+        // longest dispatches (see `EffectTarget::flush`).
+        target.flush();
     }
     let (image, size) = coarser.expect("at least one level");
     Ok(Field {

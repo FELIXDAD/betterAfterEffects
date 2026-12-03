@@ -64,6 +64,7 @@ mod prefs;
 mod presets;
 mod vision_bake;
 pub use presets::register_preset_index;
+pub use vision_bake::last_failure as generation_failure;
 mod preview_snapshot;
 pub mod progress_metadata;
 mod project;
