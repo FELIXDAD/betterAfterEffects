@@ -3,23 +3,41 @@
 //! on the worker, including the stages reached by cross-project references.
 
 use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use bae_model::loro::{ExportMode, Frontiers, LoroDoc, PeerID};
 use bae_model::{Stage, Sublayer, SublayerId};
 
-/// A background thread's own copies of the project documents.
+/// Background copies of the project documents.
 ///
 /// A whole-state export reads every container of the document while holding
-/// its lock, and the UI thread reads the same document to draw. Restoring
-/// through replicas takes only the operations added since the last restore
-/// from the live document (a short read) and exports the state from the
-/// replica, which nothing else touches.
+/// its lock, and the UI thread writes to the same document: an edit committed
+/// meanwhile waits for it (seconds on a large project). Restoring through
+/// replicas takes only the operations added since the last restore from the
+/// live document (a short read) and exports the state from the replica,
+/// which nothing else touches.
 #[derive(Default)]
 pub(crate) struct Replicas {
-    docs: HashMap<(SublayerId, PeerID), LoroDoc>,
+    /// Each replica and when a restore last used it.
+    docs: HashMap<(SublayerId, PeerID), (LoroDoc, Instant)>,
 }
 
+/// How long the replica of a document no restore uses is kept (another
+/// window's project, or a closed one).
+const KEEP: Duration = Duration::from_secs(600);
+
+static SHARED: LazyLock<Mutex<Replicas>> = LazyLock::new(Mutex::default);
+
 impl Replicas {
+    /// The replicas all background renderers share. With one each, the live
+    /// preview's first restore (the first drag after opening) exported the
+    /// whole project from the live document, and the drag's commit waited
+    /// for it.
+    pub(crate) fn shared() -> MutexGuard<'static, Replicas> {
+        SHARED.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// The state of `live` at `version`, exported from the replica of `live`.
     fn state(
         &mut self,
@@ -29,7 +47,8 @@ impl Replicas {
     ) -> Result<Vec<u8>, String> {
         let key = (id.clone(), live.peer_id());
         let at = || ExportMode::StateOnly(Some(std::borrow::Cow::Borrowed(version)));
-        let synced = self.docs.get(&key).is_some_and(|replica| {
+        let synced = self.docs.get_mut(&key).is_some_and(|(replica, used)| {
+            *used = Instant::now();
             live.export(ExportMode::updates(&replica.oplog_vv()))
                 .is_ok_and(|ops| replica.import(&ops).is_ok())
         });
@@ -39,10 +58,10 @@ impl Replicas {
             let bytes = live.export(at()).map_err(|e| e.to_string())?;
             let replica = LoroDoc::new();
             replica.import(&bytes).map_err(|e| e.to_string())?;
-            self.docs.insert(key.clone(), replica);
+            self.docs.insert(key.clone(), (replica, Instant::now()));
             return Ok(bytes);
         }
-        let replica = &self.docs[&key];
+        let (replica, _) = &self.docs[&key];
         match replica.export(at()) {
             Ok(bytes) => Ok(bytes),
             Err(_) => {
@@ -181,7 +200,7 @@ impl PreviewSnapshot {
     }
 
     pub(crate) fn restore(&self) -> Result<Stage, String> {
-        self.restore_with(&mut Replicas::default())
+        self.restore_with(&mut Replicas::shared())
     }
 
     /// [`Self::restore`] through a background thread's [`Replicas`]: after
@@ -191,7 +210,9 @@ impl PreviewSnapshot {
         let mut used = Vec::new();
         let stage = self.restore_into(replicas, &mut used);
         // Documents of closed projects.
-        replicas.docs.retain(|key, _| used.contains(key));
+        replicas
+            .docs
+            .retain(|key, (_, at)| used.contains(key) || at.elapsed() < KEEP);
         stage
     }
 
@@ -272,6 +293,22 @@ mod tests {
         assert!(
             first.update(&third, &mut restored).unwrap().is_none(),
             "not a later version"
+        );
+    }
+
+    /// Background renderers restore through one set of replicas: the second
+    /// one to restore a project reads its state from the replica, not from
+    /// the live document an edit may be waiting to write to.
+    #[test]
+    fn restores_share_the_replicas() {
+        let stage = Stage::new();
+        let snapshot = PreviewSnapshot::take(&stage);
+        snapshot.restore().unwrap();
+        let (id, doc, _) = &snapshot.layers[0];
+        assert!(
+            Replicas::shared()
+                .docs
+                .contains_key(&(id.clone(), doc.peer_id()))
         );
     }
 }

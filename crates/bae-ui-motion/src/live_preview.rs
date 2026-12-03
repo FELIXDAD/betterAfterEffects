@@ -123,7 +123,6 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
     engine.renderer.yield_to_ui(true);
     let mut scene: Option<(Arc<LiveScene>, Arc<Stage>)> = None;
     let mut target: Option<OutputTarget> = None;
-    let mut replicas = crate::preview_snapshot::Replicas::default();
     loop {
         let job = {
             let mut state = shared.state.lock().unwrap();
@@ -141,16 +140,31 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
             // An edit since: import its operations into the project already
             // restored (milliseconds), rather than restoring it again
             // (seconds on a large one).
+            let started = std::time::Instant::now();
             let updated = scene.as_mut().and_then(|(old, stage)| {
                 let stage = Arc::get_mut(stage)?;
                 job.scene.snapshot.update(&old.snapshot, stage).ok()?
             });
             let stage = match (updated, scene.take()) {
-                (Some(_), Some((_, stage))) => stage,
+                (Some(_), Some((_, stage))) => {
+                    tracing::debug!(
+                        "live preview: project updated in {:.0} ms",
+                        started.elapsed().as_secs_f64() * 1e3
+                    );
+                    stage
+                }
                 _ => {
-                    let Ok(stage) = job.scene.snapshot.restore_with(&mut replicas) else {
+                    let restored = job
+                        .scene
+                        .snapshot
+                        .restore_with(&mut crate::preview_snapshot::Replicas::shared());
+                    let Ok(stage) = restored else {
                         continue;
                     };
+                    tracing::debug!(
+                        "live preview: project restored in {:.0} ms",
+                        started.elapsed().as_secs_f64() * 1e3
+                    );
                     Arc::new(stage)
                 }
             };

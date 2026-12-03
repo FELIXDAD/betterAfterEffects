@@ -788,12 +788,10 @@ fn dynamic_spec(spec: Option<&bae_model::PrimSpec>) -> bool {
 const SAMPLE_ROUNDS: usize = 4;
 
 impl Evaluate {
-    fn new(
-        scene: Arc<Scene>,
-        gpu: Arc<GpuContext>,
-        replicas: &mut crate::preview_snapshot::Replicas,
-    ) -> Result<Self, String> {
-        let stage = scene.snapshot.restore_with(replicas)?;
+    fn new(scene: Arc<Scene>, gpu: Arc<GpuContext>) -> Result<Self, String> {
+        let stage = scene
+            .snapshot
+            .restore_with(&mut crate::preview_snapshot::Replicas::shared())?;
         let dynamic = dynamic(&stage);
         let samples = Arc::new(bae_anim::ImageSamples::new());
         let mut eval = Evaluator::new();
@@ -961,7 +959,6 @@ fn worker(
             .expect("spawn playback render thread");
     }
     let mut current: Option<Evaluate> = None;
-    let mut replicas = crate::preview_snapshot::Replicas::default();
     loop {
         let (epoch, scene, time) = {
             let mut state = shared.state.lock().unwrap();
@@ -1014,7 +1011,7 @@ fn worker(
                 // more memory than there is.
                 current = None;
                 shared.state.lock().unwrap().preparing = true;
-                let made = Evaluate::new(scene.clone(), gpu.clone(), &mut replicas);
+                let made = Evaluate::new(scene.clone(), gpu.clone());
                 shared.state.lock().unwrap().preparing = false;
                 current = Some(made?);
                 shared
