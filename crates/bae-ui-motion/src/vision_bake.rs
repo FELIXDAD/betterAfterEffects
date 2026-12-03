@@ -77,6 +77,11 @@ pub(super) fn register(app: &mut bae_app::AppBuilder) {
             "图层的大小或位置在这段时间内有变化，无法生成序列。",
         ),
         (EMPTY_FRAME, "图层在这段时间内有空白的帧，无法生成序列。"),
+        (GPU_LOST, "GPU 停止响应"),
+        (
+            NOT_READY,
+            "图层的某一部分一直没有准备好渲染，无法生成序列。",
+        ),
     ]);
 }
 /// The frames of a generated sequence share one size and origin.
@@ -85,6 +90,22 @@ const BOUNDS_CHANGED: &str =
 /// A frame in the range where the layer draws nothing.
 const EMPTY_FRAME: &str =
     "The layer is empty on a frame within this range, so no sequence can be generated.";
+/// The device was lost (Windows resets one whose work takes too long).
+const GPU_LOST: &str = "The GPU stopped responding";
+/// Something the frame needs stays "warming up" (it never got ready).
+const NOT_READY: &str =
+    "A part of the layer never got ready to render, so no sequence can be generated.";
+/// How long a frame may stay incomplete before the generation gives up.
+const READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// `error` as the user sees it: a lost device says so and names the adapter
+/// (a failed buffer mapping is then only its consequence).
+fn gpu_failure(gpu: Option<&GpuContext>, error: String) -> String {
+    match gpu.and_then(|g| Some((g, g.lost_info()?))) {
+        Some((gpu, info)) => format!("{} ({}): {info}", tr(GPU_LOST), gpu.summary()),
+        None => error,
+    }
+}
 #[derive(Clone)]
 pub(super) enum Mode {
     Freeze(PrimPath),
@@ -129,6 +150,16 @@ pub(super) struct Jobs(Arc<Mutex<JobsInner>>);
 struct JobsInner {
     running: Vec<Job>,
     failed: Vec<(PrimPath, String)>,
+    /// The last failure, kept (tests read it).
+    last_failure: Option<String>,
+}
+
+/// Why the last freeze or fill failed, if one did (a failure is also shown
+/// in an alert and in its panel).
+pub fn last_failure(resources: &bae_app::Resources) -> Option<String> {
+    let jobs = resources.get::<Jobs>()?;
+    let jobs = jobs.0.lock().unwrap_or_else(|e| e.into_inner());
+    jobs.last_failure.clone()
 }
 
 impl Jobs {
@@ -175,6 +206,14 @@ impl bae_ui::DialogHost for Jobs {
                 Some(result) => {
                     let job = jobs.running.remove(i);
                     if let Err(e) = result {
+                        tracing::warn!(error = %e, "sequence generation failed");
+                        // AE: an error alert, also when the panel is hidden.
+                        let title = match job.mode {
+                            Mode::Freeze(_) => tr("Object Matte"),
+                            Mode::Fill(..) | Mode::Reference(..) => tr("Content-Aware Fill"),
+                        };
+                        crate::dialogs::alert(cx, title, e.clone());
+                        jobs.last_failure = Some(e.clone());
                         jobs.failed.push((job.target().clone(), e));
                     }
                 }
@@ -383,6 +422,7 @@ pub(super) fn start(
                             stage: &stage,
                             evaluator: &mut anim,
                         };
+                        let started = std::time::Instant::now();
                         let frame = loop {
                             if stop.load(Ordering::Acquire) {
                                 return Err("Generation cancelled".into());
@@ -392,6 +432,14 @@ pub(super) fn start(
                                 .map_err(|e| e.to_string())?;
                             if !out.incomplete {
                                 break out;
+                            }
+                            // Never wait for ever: a lost device or a part
+                            // that never gets ready ends the generation.
+                            if renderer.gpu().is_lost() {
+                                return Err(tr(GPU_LOST).to_owned());
+                            }
+                            if started.elapsed() > READY_TIMEOUT {
+                                return Err(tr(NOT_READY).to_owned());
                             }
                             std::thread::sleep(std::time::Duration::from_millis(20));
                         };
@@ -444,6 +492,9 @@ pub(super) fn start(
                 for n in first..end {
                     if stop.load(Ordering::Acquire) {
                         return Err("Generation cancelled".into());
+                    }
+                    if renderer.gpu().is_lost() {
+                        return Err(tr(GPU_LOST).to_owned());
                     }
                     let temporal =
                         settings.is_some_and(|s| s.method == bae_vision::FillMethod::Object);
@@ -577,7 +628,9 @@ pub(super) fn start(
                     origin: origin.ok_or("Empty frame range")?,
                 })
             };
-            let _ = tx.send(Update::End(render()));
+            let gpu = ready.lock().ok().map(|r| r.gpu().clone());
+            let result = render().map_err(|e| gpu_failure(gpu.as_deref(), e));
+            let _ = tx.send(Update::End(result));
             ui.request_repaint();
         })
         .map_err(|e| e.to_string())?;

@@ -36,6 +36,11 @@ pub trait EffectTarget {
     fn format(&self) -> wgpu::TextureFormat;
     /// The frame's command encoder.
     fn encoder(&mut self) -> &mut wgpu::CommandEncoder;
+    /// Submits the work encoded so far and goes on in a new encoder, so that
+    /// no single submission runs long: Windows resets a device whose
+    /// submission takes about two seconds (a slow GPU, WARP on a slow CPU).
+    /// Images allocated before stay valid; the work stays in order.
+    fn flush(&mut self) {}
     /// Source-stage input requested by this effect, if available.
     fn effect_input(&self, _layer: &PrimPath) -> Option<&GpuImage> {
         None
@@ -89,6 +94,17 @@ impl EffectTarget for EncodeContext<'_> {
 
     fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
         self.encoder
+    }
+
+    fn flush(&mut self) {
+        let fresh = self
+            .gpu
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bae.effects.flush"),
+            });
+        let done = std::mem::replace(self.encoder, fresh);
+        self.gpu.queue().submit([done.finish()]);
     }
 
     fn effect_input(&self, layer: &PrimPath) -> Option<&GpuImage> {
@@ -292,6 +308,18 @@ impl EffectTarget for Standalone {
 
     fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
         &mut self.encoder
+    }
+
+    /// Unlike [`Standalone::submit`], the pool's textures stay taken.
+    fn flush(&mut self) {
+        let fresh = self
+            .gpu
+            .device()
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bae.effects.standalone"),
+            });
+        let done = std::mem::replace(&mut self.encoder, fresh);
+        self.gpu.queue().submit([done.finish()]);
     }
 
     fn effect_input(&self, layer: &PrimPath) -> Option<&GpuImage> {
