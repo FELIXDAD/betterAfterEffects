@@ -101,7 +101,7 @@ pub enum Dialog {
         title: String,
         message: String,
     },
-    MissingFonts(String),
+    MissingFonts(Vec<String>),
     /// View ▸ View Options (Cmd/Ctrl+Alt+U).
     ViewOptions(Box<(crate::viewer::view_options::LayerControls, bool)>),
     /// View ▸ Panel Background Color ▸ Select Custom Background Color…
@@ -736,7 +736,23 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::CompFromSelection(d) => d.ui(ctx, cx, &session),
             Dialog::Alert { title, message } => alert_ui(ctx, title, message),
             Dialog::AeImportReport(r) => ae_import::ui(ctx, r),
-            Dialog::MissingFonts(message) => alert_ui(ctx, bae_ui::tr("Resolve Fonts"), message),
+            Dialog::MissingFonts(names) => {
+                if let Some(catalog) =
+                    crate::ae_panels::character::font_menu::catalog().filter(|c| c.indexed())
+                {
+                    names.retain(|n| catalog.lookup(n).is_none());
+                }
+                !names.is_empty()
+                    && alert_ui(
+                        ctx,
+                        bae_ui::tr("Resolve Fonts"),
+                        &format!(
+                            "{}\n{}",
+                            bae_ui::tr("These fonts are missing from this computer:"),
+                            names.join("\n")
+                        ),
+                    )
+            }
             Dialog::ViewOptions(v) => crate::viewer::view_options::view_options_ui(ctx, cx, v),
             Dialog::BackgroundColor(c) => {
                 crate::viewer::view_options::background_color_ui(ctx, cx, *c)

@@ -2,7 +2,6 @@
 use super::{Dialog, SharedDialogs};
 use crate::ae_panels::character;
 use bae_model::Value;
-use bae_ui::tr;
 use std::collections::BTreeSet;
 
 pub(crate) fn recent(resources: &bae_app::Resources, count: usize) -> Vec<String> {
@@ -62,7 +61,7 @@ pub(super) fn warning(pending: &mut Vec<String>) -> Option<Dialog> {
     if pending.is_empty() {
         return None;
     }
-    let catalog = character::font_menu::CATALOG.get()?;
+    let catalog = character::font_menu::catalog()?;
     if !catalog.indexed() {
         return None;
     }
@@ -70,11 +69,5 @@ pub(super) fn warning(pending: &mut Vec<String>) -> Option<Dialog> {
         .into_iter()
         .filter(|name| catalog.lookup(name).is_none())
         .collect();
-    (!missing.is_empty()).then(|| {
-        Dialog::MissingFonts(format!(
-            "{}\n{}",
-            tr("These fonts are missing from this computer:"),
-            missing.join("\n")
-        ))
-    })
+    (!missing.is_empty()).then_some(Dialog::MissingFonts(missing))
 }

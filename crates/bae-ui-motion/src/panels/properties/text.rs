@@ -137,12 +137,18 @@ fn text_section(
     ui.add_space(4.0);
     // Font family and style.
     let font = styles.character(|s| s.font.clone()).unwrap_or_default();
-    let catalog = font_menu::CATALOG.get();
-    let active = catalog.and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
+    let catalog = font_menu::catalog();
+    let active = catalog
+        .as_deref()
+        .and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
     let family = active.map_or(font.as_str(), |(f, _)| f.name.as_str());
     let english =
         crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);
-    let family_shown = active.map_or(font.as_str(), |(f, _)| f.shown(english));
+    let family_shown = font_menu::family_label(
+        catalog.as_deref(),
+        &font,
+        active.map(|(f, _)| f.shown(english)),
+    );
     let face_style = active
         .and_then(|(_, face)| face)
         .map(character::style_name)
@@ -150,7 +156,7 @@ fn text_section(
     let width = FONT_W.min(ui.available_width() - 23.0).max(60.0);
     row(ui, FIELD_ROW, |ui, left| {
         common::goto(ui, left + 11.0);
-        let resp = character::combo(ui, family_shown, width, tr("Set the font family"));
+        let resp = character::combo(ui, &family_shown, width, tr("Set the font family"));
         bae_ui::a11y::value_source(&resp, bae_ui::a11y::VERBATIM_VALUE);
         character::family_menu(&resp, id.with("family"), cx, family, english, change);
     });

@@ -759,11 +759,12 @@ impl SourceProvider for TextProvider {
 
 impl TextProvider {
     fn text_source(&self, content: &CustomContent) -> Result<Arc<TextSource>, RenderError> {
-        if let Some(hit) = self.cache.lock().get(content.hash) {
+        let hash = content.cache_hash();
+        if let Some(hit) = self.cache.lock().get(hash) {
             return Ok(hit);
         }
         let source = Arc::new(TextSource::new(self.layout_of(content)?));
-        self.cache.lock().insert(content.hash, source.clone());
+        self.cache.lock().insert(hash, source.clone());
         Ok(source)
     }
 }
