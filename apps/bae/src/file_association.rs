@@ -186,16 +186,19 @@ pub fn register_open_with() {
 mod win {
     use std::path::Path;
 
-    use windows::Win32::Foundation::{ERROR_SUCCESS, HWND, WIN32_ERROR};
+    use std::path::PathBuf;
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Foundation::{ERROR_CANCELLED, ERROR_SUCCESS, HWND, WIN32_ERROR};
     use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
     use windows::Win32::System::Registry::{
-        HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, KEY_READ, REG_SZ, RRF_RT_REG_SZ, RegCloseKey,
-        RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
+        HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ,
+        RRF_RT_REG_SZ, RegCloseKey, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
     };
     use windows::Win32::UI::Shell::{
         ASSOCF_NONE, ASSOCSTR, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW,
-        OAIF_ALLOW_REGISTRATION, OAIF_FORCE_REGISTRATION, OAIF_REGISTER_EXT, OPENASINFO,
-        SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SHOpenWithDialog, ShellExecuteW,
+        OAIF_ALLOW_REGISTRATION, OAIF_REGISTER_EXT, OPENASINFO, SHCNE_ASSOCCHANGED, SHCNF_IDLIST,
+        SHChangeNotify, SHOpenWithDialog, ShellExecuteW,
     };
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, PCWSTR, PWSTR, w};
@@ -390,35 +393,82 @@ mod win {
         }
     }
 
-    /// Windows lets only the user change the default: its "Open with"
-    /// chooser for `.aep` files, where they pick BAE or After Effects and
-    /// keep it ("Always"); Default apps in Settings when it cannot open.
+    /// Windows lets only the user change the default: its "How do you want
+    /// to open this file?" chooser for an `.aep` file, where they pick BAE or
+    /// After Effects with "Always use this app". When the chooser does not
+    /// come up: Default apps in Settings (on Windows 11, BAE's own page); the
+    /// shell reads the default again when BAE gets the focus back.
     pub(super) fn choose(_to_ae: bool, parent: Option<isize>) {
         // SAFETY: COM for the chooser on this worker thread (already
         // initialised is fine).
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        let file = HSTRING::from("Project.aep");
-        let info = OPENASINFO {
-            pcszFile: PCWSTR(file.as_ptr()),
-            pcszClass: PCWSTR::null(),
-            oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT | OAIF_FORCE_REGISTRATION,
-        };
         let parent = parent.map(|h| HWND(h as *mut _));
-        // SAFETY: `info` and its strings live through the (modal) call.
-        if let Err(error) = unsafe { SHOpenWithDialog(parent, &info) } {
-            tracing::warn!("the Open with chooser did not open ({error}); opening Default apps");
+        // The chooser needs an existing file: with a bare name, or forced
+        // registration, Windows only says to use Settings.
+        let shown = sample_file().is_some_and(|file| {
+            let file = HSTRING::from(file.as_os_str());
+            let info = OPENASINFO {
+                pcszFile: PCWSTR(file.as_ptr()),
+                pcszClass: PCWSTR::null(),
+                oaifInFlags: OAIF_ALLOW_REGISTRATION | OAIF_REGISTER_EXT,
+            };
+            let started = Instant::now();
+            // SAFETY: `info` and its strings live through the (modal) call.
+            match unsafe { SHOpenWithDialog(parent, &info) } {
+                Err(error) if error.code() == ERROR_CANCELLED.to_hresult() => true,
+                Err(error) => {
+                    tracing::warn!("the Open with chooser did not open ({error})");
+                    false
+                }
+                // Back at once: Windows showed no chooser (nobody picks an
+                // app that fast).
+                Ok(()) => started.elapsed() > Duration::from_millis(700),
+            }
+        });
+        if !shown {
+            let page = if windows_11() {
+                w!("ms-settings:defaultapps?registeredAppUser=BAE")
+            } else {
+                w!("ms-settings:defaultapps")
+            };
             // SAFETY: constant strings.
             unsafe {
                 ShellExecuteW(
                     None,
                     w!("open"),
-                    w!("ms-settings:defaultapps?registeredAppUser=BAE"),
+                    page,
                     PCWSTR::null(),
                     PCWSTR::null(),
                     SW_SHOWNORMAL,
                 )
             };
         }
+    }
+
+    /// An empty `.aep` in the temporary folder for the chooser (it is never
+    /// opened).
+    fn sample_file() -> Option<PathBuf> {
+        let dir = std::env::temp_dir().join("BAE");
+        let file = dir.join("Project.aep");
+        if !file.exists() {
+            std::fs::create_dir_all(&dir)
+                .and_then(|()| std::fs::write(&file, []))
+                .inspect_err(|e| tracing::warn!("{}: {e}", file.display()))
+                .ok()?;
+        }
+        Some(file)
+    }
+
+    /// Windows 11 (build 22000 or later) can open Settings on an app's own
+    /// default-apps page.
+    fn windows_11() -> bool {
+        get_in(
+            HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            "CurrentBuildNumber",
+        )
+        .and_then(|build| build.trim().parse::<u32>().ok())
+        .is_some_and(|build| build >= 22_000)
     }
 }
 

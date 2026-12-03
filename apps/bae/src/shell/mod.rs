@@ -2051,6 +2051,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Occluded(false) => {
                 view.window.request_redraw();
             }
+            WindowEvent::Focused(true) => {
+                self.workspace.window_focused();
+                view.window.request_redraw();
+            }
             _ => {}
         }
     }

@@ -327,6 +327,15 @@ impl Workspace {
         self.aep_query = true;
     }
 
+    /// BAE's window got the focus back: with Preferences open, the default
+    /// app for After Effects projects is read again (the user may have
+    /// changed it in the system's settings).
+    pub fn window_focused(&mut self) {
+        if self.settings.is_open() {
+            self.aep_query = true;
+        }
+    }
+
     /// Whether Preferences opened since the last call: the shell reads the
     /// default app for After Effects projects again.
     pub fn take_aep_query(&mut self) -> bool {
