@@ -46,7 +46,7 @@ use bae_model::{AuthorId, Stage};
 use egui::Ui;
 
 use crate::action::Invocation;
-use crate::dock::{PanelId, TabInfo};
+use crate::dock::{DocumentTab, DocumentTabAction, PanelId, TabInfo};
 use crate::i18n::tr;
 
 /// The contents of one open panel. Lives on the UI thread (no `Send` bound).
@@ -54,6 +54,19 @@ pub trait Panel: 'static {
     /// What the tab shows (title, label color, lock). Default: the kind's title.
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
         TabInfo::new(tr(cx.kind_title))
+    }
+
+    /// Open documents to show in the dock in place of this panel's single tab.
+    fn document_tabs(&self, _cx: &PanelContext<'_>) -> Vec<DocumentTab> {
+        Vec::new()
+    }
+
+    fn document_tab_action(
+        &mut self,
+        _key: &str,
+        _action: DocumentTabAction,
+        _cx: &mut PanelContext<'_>,
+    ) {
     }
 
     /// Draw the panel contents. The `ui` is clipped to the panel.
