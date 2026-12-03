@@ -470,7 +470,6 @@ impl PlaybackPreview {
     }
 
     /// How many project versions the worker has restored.
-    #[cfg(test)]
     pub(crate) fn projects_restored(&self) -> u64 {
         self.shared
             .restored
@@ -789,9 +788,7 @@ const SAMPLE_ROUNDS: usize = 4;
 
 impl Evaluate {
     fn new(scene: Arc<Scene>, gpu: Arc<GpuContext>) -> Result<Self, String> {
-        let stage = scene
-            .snapshot
-            .restore_with(&mut crate::preview_snapshot::Replicas::shared())?;
+        let stage = scene.snapshot.restore()?;
         let dynamic = dynamic(&stage);
         let samples = Arc::new(bae_anim::ImageSamples::new());
         let mut eval = Evaluator::new();

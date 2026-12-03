@@ -297,6 +297,9 @@ pub(crate) struct GpuPreview {
     live: crate::live_preview::LivePreview,
     /// The project version live frames render with.
     live_scene: Option<Arc<crate::live_preview::LiveScene>>,
+    /// The project version the live renderer was last asked to restore
+    /// ahead of a drag.
+    live_warmed: Option<Arc<crate::live_preview::LiveScene>>,
     /// What the last live request was made from.
     live_sent: Option<LiveRequest>,
     /// The viewer is editing (a drag, a nudge, text being typed): frames
@@ -377,6 +380,7 @@ impl GpuPreview {
             preparing: false,
             live,
             live_scene: None,
+            live_warmed: None,
             live_sent: None,
             live_edit: None,
             live_texture: None,
@@ -836,6 +840,25 @@ impl GpuPreview {
                 scene
             }
         }
+    }
+
+    /// Once the background renderer has restored the project, the live
+    /// renderer restores it too (on its thread) and follows later edits, so
+    /// the first drag renders at once instead of seconds later.
+    pub(crate) fn warm_live(&mut self, resources: &Resources, stage: &Stage) {
+        if self.playback.projects_restored() == 0 || self.playback.preparing() {
+            return;
+        }
+        let scene = self.live_scene(resources, stage);
+        if self
+            .live_warmed
+            .as_ref()
+            .is_some_and(|s| Arc::ptr_eq(s, &scene))
+        {
+            return;
+        }
+        self.live.warm(scene.clone());
+        self.live_warmed = Some(scene);
     }
 
     /// [`GpuPreview::frame`] during a value drag: submits the newest value to

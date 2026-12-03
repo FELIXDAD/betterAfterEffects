@@ -4,6 +4,7 @@
 //! queue builds up behind a slow comp), and the viewer shows the newest
 //! finished frame without waiting for it.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -63,6 +64,8 @@ pub(crate) struct LiveFrame {
 #[derive(Default)]
 struct State {
     pending: Option<LiveJob>,
+    /// A project version to restore ahead of the first drag.
+    warm: Option<Arc<LiveScene>>,
     done: Option<LiveFrame>,
     shutdown: bool,
 }
@@ -71,6 +74,9 @@ struct State {
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
+    /// Project versions restored and updated (tests count them).
+    restored: AtomicU64,
+    updated: AtomicU64,
 }
 
 pub(crate) struct LivePreview {
@@ -90,18 +96,50 @@ impl LivePreview {
 
     /// Render `job` next, dropping a request that has not started.
     pub(crate) fn submit(&mut self, job: LiveJob) {
+        if !self.start() {
+            return;
+        }
+        let mut state = self.shared.state.lock().unwrap();
+        state.pending = Some(job);
+        state.warm = None;
+        drop(state);
+        self.shared.wake.notify_one();
+    }
+
+    /// Restore `scene`'s project version in the background, so the first
+    /// drag renders at once instead of waiting seconds for it (a later one
+    /// imports only the operations added since).
+    pub(crate) fn warm(&mut self, scene: Arc<LiveScene>) {
+        if !self.start() {
+            return;
+        }
+        let mut state = self.shared.state.lock().unwrap();
+        if state.pending.is_none() {
+            state.warm = Some(scene);
+        }
+        drop(state);
+        self.shared.wake.notify_one();
+    }
+
+    /// Starts the thread; `false` if it cannot run.
+    fn start(&mut self) -> bool {
         if !self.running {
             let (gpu, shared) = (self.gpu.clone(), self.shared.clone());
             let spawned = std::thread::Builder::new()
                 .name("bae-live-preview".into())
                 .spawn(move || worker(gpu, shared));
-            if spawned.is_err() {
-                return;
-            }
-            self.running = true;
+            self.running = spawned.is_ok();
         }
-        self.shared.state.lock().unwrap().pending = Some(job);
-        self.shared.wake.notify_one();
+        self.running
+    }
+
+    /// How many project versions the thread has restored and updated.
+    #[cfg(test)]
+    pub(crate) fn projects(&self) -> (u64, u64) {
+        (
+            self.shared.restored.load(Ordering::Relaxed),
+            self.shared.updated.load(Ordering::Relaxed),
+        )
     }
 
     /// The newest frame finished since the last call.
@@ -131,57 +169,23 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
                     return;
                 }
                 if let Some(job) = state.pending.take() {
-                    break job;
+                    break Ok(job);
+                }
+                if let Some(warm) = state.warm.take() {
+                    break Err(warm);
                 }
                 state = shared.wake.wait(state).unwrap();
             }
         };
-        if scene.as_ref().is_none_or(|(s, _)| s.key != job.scene.key) {
-            // An edit since: import its operations into the project already
-            // restored (milliseconds), rather than restoring it again
-            // (seconds on a large one).
-            let started = std::time::Instant::now();
-            let updated = scene.as_mut().and_then(|(old, stage)| {
-                let stage = Arc::get_mut(stage)?;
-                job.scene.snapshot.update(&old.snapshot, stage).ok()?
-            });
-            let stage = match (updated, scene.take()) {
-                (Some(_), Some((_, stage))) => {
-                    tracing::debug!(
-                        "live preview: project updated in {:.0} ms",
-                        started.elapsed().as_secs_f64() * 1e3
-                    );
-                    stage
-                }
-                _ => {
-                    let restored = job
-                        .scene
-                        .snapshot
-                        .restore_with(&mut crate::preview_snapshot::Replicas::shared());
-                    let Ok(stage) = restored else {
-                        continue;
-                    };
-                    tracing::debug!(
-                        "live preview: project restored in {:.0} ms",
-                        started.elapsed().as_secs_f64() * 1e3
-                    );
-                    Arc::new(stage)
-                }
-            };
-            if let Some(sources) = &job.scene.sources {
-                for entry in sources.0.snapshot().iter() {
-                    engine
-                        .renderer
-                        .providers_mut()
-                        .register(entry.item().clone());
-                }
+        let job = match job {
+            Ok(job) => job,
+            Err(warm) => {
+                prepare(&mut engine, &mut scene, &warm, &shared);
+                continue;
             }
-            if let Some(effects) = &job.scene.effects {
-                engine.renderer.sync_effects(&effects.0);
-            }
-            engine.anim.clear_compiled();
-            engine.anim.set_nested_switches(job.scene.nested_switches);
-            scene = Some((job.scene.clone(), stage));
+        };
+        if !prepare(&mut engine, &mut scene, &job.scene, &shared) {
+            continue;
         }
         let stage = scene.as_ref().unwrap().1.clone();
         engine.anim.set_overrides(job.overrides);
@@ -237,6 +241,63 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
         shared.state.lock().unwrap().done = Some(frame);
         bae_gpu::warm_up::request_redraw();
     }
+}
+
+/// Brings `scene` (the project version restored and the scene it was
+/// restored for) to `new`; `false` if the project cannot be restored.
+fn prepare(
+    engine: &mut RenderEngine,
+    scene: &mut Option<(Arc<LiveScene>, Arc<Stage>)>,
+    new: &Arc<LiveScene>,
+    shared: &Shared,
+) -> bool {
+    if scene.as_ref().is_some_and(|(s, _)| s.key == new.key) {
+        return true;
+    }
+    // An edit since: import its operations into the project already
+    // restored (milliseconds), rather than restoring it again (seconds on a
+    // large one).
+    let started = std::time::Instant::now();
+    let updated = scene.as_mut().and_then(|(old, stage)| {
+        let stage = Arc::get_mut(stage)?;
+        new.snapshot.update(&old.snapshot, stage).ok()?
+    });
+    let stage = match (updated, scene.take()) {
+        (Some(_), Some((_, stage))) => {
+            tracing::debug!(
+                "live preview: project updated in {:.0} ms",
+                started.elapsed().as_secs_f64() * 1e3
+            );
+            shared.updated.fetch_add(1, Ordering::Relaxed);
+            stage
+        }
+        _ => {
+            let Ok(stage) = new.snapshot.restore() else {
+                return false;
+            };
+            tracing::debug!(
+                "live preview: project restored in {:.0} ms",
+                started.elapsed().as_secs_f64() * 1e3
+            );
+            shared.restored.fetch_add(1, Ordering::Relaxed);
+            Arc::new(stage)
+        }
+    };
+    if let Some(sources) = &new.sources {
+        for entry in sources.0.snapshot().iter() {
+            engine
+                .renderer
+                .providers_mut()
+                .register(entry.item().clone());
+        }
+    }
+    if let Some(effects) = &new.effects {
+        engine.renderer.sync_effects(&effects.0);
+    }
+    engine.anim.clear_compiled();
+    engine.anim.set_nested_switches(new.nested_switches);
+    *scene = Some((new.clone(), stage));
+    true
 }
 
 /// `rc` seen through `camera` (a 3D view other than Active Camera; the

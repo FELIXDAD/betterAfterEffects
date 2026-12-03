@@ -1633,6 +1633,9 @@ impl Panel for CompositionViewer {
                 session.lock().channel_frame = g.playback.shown_channels();
                 g.show_cached(frame);
             }
+            if let Some(g) = self.gpu.as_mut() {
+                g.warm_live(cx.resources, cx.stage);
+            }
             completed
         };
         let image = if wireframe {

@@ -139,6 +139,43 @@ fn view_changes_and_edits_keep_the_restored_project() {
     assert_eq!(worker.projects_restored(), 1);
 }
 
+/// The live renderer restores the project before the first drag asks for a
+/// frame, and imports later edits instead of restoring again.
+#[test]
+fn live_preview_restores_the_project_ahead_of_the_first_drag() {
+    use crate::live_preview::{LivePreview, LiveScene};
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let (_, solid, _) = h.comp_with_layers();
+    let mut live = LivePreview::new(gpu);
+    let scene = |h: &super::Harness| {
+        Arc::new(LiveScene {
+            key: (h.stage.revision(), None, None),
+            nested_switches: false,
+            snapshot: crate::preview_snapshot::PreviewSnapshot::take(&h.stage),
+            sources: None,
+            effects: None,
+        })
+    };
+    let wait = |live: &LivePreview, counts: (u64, u64)| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while live.projects() != counts {
+            assert!(Instant::now() < deadline, "{:?}", live.projects());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    live.warm(scene(&h));
+    wait(&live, (1, 0));
+    h.run(
+        "attr.set",
+        serde_json::json!({"path": solid, "attr": "transform:opacity", "value": bae_model::Value::Float(0.0)}),
+    );
+    live.warm(scene(&h));
+    wait(&live, (1, 1));
+}
+
 #[test]
 fn cache_before_playback_renders_the_skipped_range_from_current_time() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {

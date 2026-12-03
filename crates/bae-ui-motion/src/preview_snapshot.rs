@@ -199,40 +199,71 @@ impl PreviewSnapshot {
         Ok(Some(events))
     }
 
+    /// The stage at this snapshot's version, through the shared
+    /// [`Replicas`]: after the first restore, the live documents are only
+    /// asked for new operations. The replicas stay locked only while the
+    /// states are read, not while the stage is built from them (seconds on
+    /// a large project), so two renderers restoring at once barely wait.
     pub(crate) fn restore(&self) -> Result<Stage, String> {
-        self.restore_with(&mut Replicas::shared())
+        let states = self.states_with(&mut Replicas::shared())?;
+        states.build()
     }
 
-    /// [`Self::restore`] through a background thread's [`Replicas`]: after
-    /// the first restore, the live documents are only asked for new
-    /// operations.
+    /// [`Self::restore`] through other replicas.
+    #[cfg(test)]
     pub(crate) fn restore_with(&self, replicas: &mut Replicas) -> Result<Stage, String> {
+        self.states_with(replicas)?.build()
+    }
+
+    fn states_with(&self, replicas: &mut Replicas) -> Result<States, String> {
         let mut used = Vec::new();
-        let stage = self.restore_into(replicas, &mut used);
+        let states = self.states(replicas, &mut used);
         // Documents of closed projects.
         replicas
             .docs
             .retain(|key, (_, at)| used.contains(key) || at.elapsed() < KEEP);
-        stage
+        states
     }
 
-    fn restore_into(
+    fn states(
         &self,
         replicas: &mut Replicas,
         used: &mut Vec<(SublayerId, PeerID)>,
-    ) -> Result<Stage, String> {
+    ) -> Result<States, String> {
         let layers = self
             .layers
             .iter()
             .map(|(id, doc, version)| {
                 used.push((id.clone(), doc.peer_id()));
-                let bytes = replicas.state(id, doc, version)?;
-                Sublayer::from_snapshot(id.clone(), &bytes).map_err(|e| e.to_string())
+                Ok((id.clone(), replicas.state(id, doc, version)?))
             })
+            .collect::<Result<_, String>>()?;
+        let external = self
+            .external
+            .iter()
+            .map(|(name, project)| Ok((name.clone(), project.states(replicas, used)?)))
+            .collect::<Result<_, String>>()?;
+        Ok(States { layers, external })
+    }
+}
+
+/// The exported states of a snapshot's documents and of the projects it
+/// references.
+struct States {
+    layers: Vec<(SublayerId, Vec<u8>)>,
+    external: Vec<(String, States)>,
+}
+
+impl States {
+    fn build(self) -> Result<Stage, String> {
+        let layers = self
+            .layers
+            .into_iter()
+            .map(|(id, bytes)| Sublayer::from_snapshot(id, &bytes).map_err(|e| e.to_string()))
             .collect::<Result<Vec<_>, String>>()?;
         let mut stage = Stage::from_sublayers(layers).map_err(|e| e.to_string())?;
-        for (name, project) in &self.external {
-            stage.attach_project(name.clone(), project.restore_into(replicas, used)?);
+        for (name, project) in self.external {
+            stage.attach_project(name, project.build()?);
         }
         Ok(stage)
     }
