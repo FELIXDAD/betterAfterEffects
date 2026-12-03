@@ -189,7 +189,7 @@ fn menu_theme() -> muda::MenuTheme {
 pub struct AppMenu {
     menu: Menu,
     #[cfg(windows)]
-    theme: muda::MenuTheme,
+    theme: (bae_ui::theme::Appearance, bool),
     undo_state: (Option<String>, Option<String>),
     /// Contributed items by registry id.
     contributed: HashMap<String, Contributed>,
@@ -258,7 +258,10 @@ impl AppMenu {
         let mut menu = Self {
             menu,
             #[cfg(windows)]
-            theme: menu_theme(),
+            theme: (
+                bae_ui::theme::appearance(),
+                bae_ui::theme::accessible_contrast(),
+            ),
             undo_state: (Some(String::new()), None),
             contributed: items,
             undo,
@@ -451,6 +454,9 @@ impl AppMenu {
             if let Ok(handle) = window.window_handle()
                 && let RawWindowHandle::Win32(win32) = handle.as_raw()
             {
+                super::win_menu_colors::detach(windows::Win32::Foundation::HWND(
+                    win32.hwnd.get() as _
+                ));
                 // SAFETY: `hwnd` is the live window this menu was attached to, on
                 // the thread that owns it.
                 if let Err(error) = unsafe { self.menu.remove_for_hwnd(win32.hwnd.get()) } {
@@ -468,13 +474,16 @@ impl AppMenu {
     #[cfg(windows)]
     pub fn sync_theme(&mut self, window: &winit::window::Window) {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let theme = menu_theme();
+        let theme = (
+            bae_ui::theme::appearance(),
+            bae_ui::theme::accessible_contrast(),
+        );
         if theme != self.theme
             && let Ok(handle) = window.window_handle()
             && let RawWindowHandle::Win32(win32) = handle.as_raw()
         {
             // SAFETY: this is the attached window, borrowed on its UI thread.
-            match unsafe { self.menu.set_theme_for_hwnd(win32.hwnd.get(), theme) } {
+            match unsafe { self.menu.set_theme_for_hwnd(win32.hwnd.get(), menu_theme()) } {
                 Ok(()) => self.theme = theme,
                 Err(error) => tracing::warn!("cannot change the native menu theme: {error}"),
             }
@@ -499,9 +508,13 @@ impl AppMenu {
                 // once, from the thread that owns the window.
                 if let Err(error) = unsafe {
                     self.menu
-                        .init_for_hwnd_with_theme(win32.hwnd.get(), self.theme)
+                        .init_for_hwnd_with_theme(win32.hwnd.get(), menu_theme())
                 } {
                     tracing::warn!("native menu unavailable: {error}");
+                } else {
+                    super::win_menu_colors::attach(windows::Win32::Foundation::HWND(
+                        win32.hwnd.get() as _,
+                    ));
                 }
             }
         }
