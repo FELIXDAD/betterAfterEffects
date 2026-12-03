@@ -2624,11 +2624,13 @@ impl Builder<'_, '_> {
         // reuse the image it rasterized (the compositor uses only what it needs).
         let bounds = source.bounds();
         let texels = f64::from(bounds.width()) * f64::from(bounds.height()) * density * density;
-        let request = if !bounds.is_empty() && texels <= WHOLE_SOURCE_TEXELS {
-            bounds
-        } else {
-            roi_px
-        };
+        let side = f64::from(bounds.width().max(bounds.height())) * density;
+        let request =
+            if !bounds.is_empty() && texels <= WHOLE_SOURCE_TEXELS && side <= MAX_SOURCE_SIDE {
+                bounds
+            } else {
+                roi_px
+            };
         self.push(Node {
             kind: NodeKind::Source(SourceNode {
                 layer: layer.path.clone(),
@@ -3690,6 +3692,7 @@ pub fn source_density(transform: &DAffine2, resolution_scale: f64, roi: IRect) -
 
 /// Sources up to this many texels are rendered whole (see the source node).
 const WHOLE_SOURCE_TEXELS: f64 = 2048.0 * 2048.0;
+const MAX_SOURCE_SIDE: f64 = 8192.0;
 
 /// `density` (texels per layer pixel) made usable: finite, within [1/64, 16]
 /// and within the GPU texture limit for `roi` (layer pixels). Snapped to
@@ -3701,7 +3704,7 @@ fn clamp_density(mut density: f64, resolution_scale: f64, roi: IRect) -> f64 {
     }
     density = ((density * 4096.0).round() / 4096.0).clamp(1.0 / 64.0, 16.0);
     let largest = f64::from(roi.width().max(roi.height()).max(1));
-    density.min(8192.0 / largest)
+    density.min(MAX_SOURCE_SIDE / largest)
 }
 
 /// How a layer lands in its composite (comp pixels).
