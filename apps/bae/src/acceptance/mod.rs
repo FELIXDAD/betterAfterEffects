@@ -287,6 +287,17 @@ impl Gui {
             ui.ctx().request_discard("bae: UI fonts installed");
             return;
         }
+        // Match the shell's pre-layout texture registration without a native surface.
+        if let Some(registry) = self
+            .app
+            .resource::<Arc<bae_gpu::viewport::ViewportTextureRegistry>>()
+        {
+            for entry in registry.snapshot() {
+                if entry.texture.is_some() && entry.display_handle.is_none() {
+                    registry.set_display_handle(entry.id, Some(entry.id.raw()));
+                }
+            }
+        }
         let invocations = self
             .workspace
             .ui(ui, &self.status, &self.doc, self.app.resources());
@@ -582,6 +593,11 @@ pub(crate) fn pump(h: &mut Ui) {
     let editing = h.ctx.egui_wants_keyboard_input();
     let stop = {
         let g = h.state_mut();
+        // The harness has consumed this UI frame. Only the picture actually
+        // drawn in that pass can advance Skip 0, just as after native present.
+        g.session()
+            .lock()
+            .frame_presented(std::time::Instant::now());
         let batch = std::mem::take(&mut g.pending);
         let admitted = g.gate.admit(batch, editing, g.passes);
         for inv in admitted.run {

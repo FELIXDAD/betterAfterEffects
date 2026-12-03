@@ -86,6 +86,8 @@ pub struct Playback {
     ordinal: u64,
     /// A deadline passed before its requested video frame reached the surface.
     waiting_for_picture: bool,
+    /// The FIFO surface refreshes at the preview rate.
+    display_clock: bool,
     /// The work area this run was started for: editing it restarts playback.
     work_area: TimeRange,
     revision: Option<u64>,
@@ -1488,6 +1490,7 @@ impl Session {
             fps,
             ordinal: 0,
             waiting_for_picture: false,
+            display_clock: false,
             work_area: info.work_area,
             revision: None,
             range,
@@ -1813,11 +1816,39 @@ impl Session {
         }
     }
 
+    /// A Skip 0 video preview needs FIFO so the swapchain cannot discard a
+    /// submitted picture in favor of a newer one.
+    pub fn ordered_preview(&self) -> bool {
+        self.playback.as_ref().is_some_and(|p| p.caching.is_none())
+            && self.preview_options().video
+            && self.preview_options().skip == 0
+    }
+
+    /// When the surface and the preview have the same frequency, FIFO is
+    /// already the clock. A second sleep until the next vblank can miss it.
+    pub fn set_preview_refresh(&mut self, millihertz: Option<u32>) {
+        if let Some(pb) = self.playback.as_mut() {
+            let matched = millihertz.is_some_and(|hz| (f64::from(hz) - pb.fps * 1000.).abs() <= 2.);
+            if pb.display_clock && !matched {
+                let elapsed = Duration::from_secs_f64(pb.ordinal as f64 / pb.fps);
+                let now = Instant::now();
+                pb.started = now.checked_sub(elapsed).unwrap_or(now);
+            }
+            pb.display_clock = matched;
+        }
+    }
+
     pub fn playback_deadline(&self) -> Option<Instant> {
         self.playback
             .as_ref()
             .filter(|p| p.caching.is_none() && !p.waiting_for_picture)
-            .map(Playback::deadline)
+            .map(|p| {
+                if p.display_clock {
+                    p.started
+                } else {
+                    p.deadline()
+                }
+            })
     }
 
     /// Advance once before building the workspace. Ordinals count scheduled
@@ -1843,10 +1874,13 @@ impl Session {
         }
         let ordinal = if each_picture {
             let due = pb.deadline();
-            if now < due {
+            if now < due && !pb.display_clock {
                 return;
             }
             if stats.next_source <= pb.ordinal {
+                if !pb.waiting_for_picture {
+                    tracing::trace!(target: "bae_preview_clock", ordinal = pb.ordinal, frame = pb.frame, "waiting for picture");
+                }
                 pb.waiting_for_picture = true;
                 if let Some(output) = output {
                     output.hold_for_video(true);
@@ -1856,9 +1890,13 @@ impl Session {
             // Once late, start a fresh cadence at this picture. Keep the
             // fractional deadline on ordinary refresh jitter.
             let period = Duration::from_secs_f64(1.0 / pb.fps);
-            if now - due >= period {
-                pb.started += now - due;
+            let late = now.saturating_duration_since(due);
+            let reset = late >= period;
+            if reset {
+                pb.started += late;
             }
+            tracing::trace!(target: "bae_preview_clock", ordinal = pb.ordinal + 1, fifo_clock = pb.display_clock,
+                late_us = late.as_micros() as u64, reset, "advance preview");
             pb.ordinal + 1
         } else {
             if let Some(output) = output {
@@ -2071,6 +2109,28 @@ mod tests {
         }
         assert_eq!(s.playback_stats.next_source, 120);
         assert_eq!(s.playback_stats.dropped, 0);
+    }
+
+    #[test]
+    fn fifo_at_the_preview_rate_needs_no_second_timer() {
+        let mut i = info();
+        i.frame_rate = FrameRate::FPS_120;
+        let mut s = Session::default();
+        s.play(&i);
+        let start = s.playback.as_ref().unwrap().started;
+        assert!(s.ordered_preview());
+        s.set_preview_refresh(Some(120_000));
+        for frame in 0..120 {
+            let time = i.frame_rate.frame_to_time(frame);
+            assert_eq!(s.time(&i.path), time);
+            let now = start + Duration::from_secs_f64(frame as f64 / 120.);
+            s.drew_preview(time);
+            s.frame_presented(now);
+            s.tick(now + Duration::from_millis(7));
+        }
+        assert_eq!(s.playback_stats.dropped, 0);
+        s.set_preview_refresh(Some(144_000));
+        assert!(!s.playback.as_ref().unwrap().display_clock);
     }
 
     #[test]

@@ -591,6 +591,7 @@ struct WindowView {
     control_click: bool,
     gpu: Arc<GpuContext>,
     surface: WindowSurface,
+    refresh: Option<(Instant, Option<u32>)>,
     egui_ctx: egui::Context,
     egui_state: egui_winit::State,
     viewport_info: egui::ViewportInfo,
@@ -779,6 +780,7 @@ impl Shell {
             window,
             gpu,
             surface,
+            refresh: None,
             egui_ctx,
             egui_state,
             viewport_info,
@@ -1508,7 +1510,9 @@ impl Shell {
             }
         }
         let frame_start = Instant::now();
-        tracing::trace!(frame = view.status.frames, "redraw");
+        tracing::trace!(target: "bae_preview_clock", ui_frame = self.ui_passes + 1,
+            since_present_us = self.last_present.map(|t| frame_start.saturating_duration_since(t).as_micros() as u64),
+            "redraw started");
 
         egui_winit::update_viewport_info(
             &mut view.viewport_info,
@@ -1545,6 +1549,37 @@ impl Shell {
         view.viewport_info.events.clear();
 
         let registry = self.app.resource::<Arc<ViewportTextureRegistry>>().cloned();
+        // A RAM upload completed before this redraw can be picked in this
+        // pass. Keep the post-layout sync for textures published by panels.
+        if let Some(registry) = registry.as_deref() {
+            view.renderer.sync_viewports(&view.gpu, registry);
+        }
+        if self.smoke.is_none()
+            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+        {
+            let ordered = session.lock().ordered_preview();
+            let refresh = if ordered {
+                view.surface
+                    .set_present_mode(PresentModePreference::Ordered);
+                if view
+                    .refresh
+                    .is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(2))
+                {
+                    view.refresh = Some((
+                        frame_start,
+                        view.window
+                            .current_monitor()
+                            .and_then(|m| m.refresh_rate_millihertz()),
+                    ));
+                }
+                view.refresh.and_then(|(_, refresh)| refresh)
+            } else {
+                view.surface
+                    .set_present_mode(PresentModePreference::LowLatency);
+                None
+            };
+            session.lock().set_preview_refresh(refresh);
+        }
         let workspace = &mut self.workspace;
         let status = &view.status;
         let document = &self.document;
@@ -1633,8 +1668,10 @@ impl Shell {
 
         let mut presented = false;
         let mut device_lost = false;
+        let acquiring = Instant::now();
         match view.surface.acquire() {
             Ok(Some(frame)) => {
+                let acquired = Instant::now();
                 view.renderer.render(
                     &view.gpu,
                     &view.egui_ctx,
@@ -1645,7 +1682,12 @@ impl Shell {
                 );
                 view.window.pre_present_notify();
                 let suboptimal = frame.is_suboptimal();
+                let submitting = Instant::now();
                 frame.present();
+                tracing::debug!(target: "bae_frame", ui_frame = self.ui_passes, ui_us = (acquiring-frame_start).as_micros() as u64,
+                    acquire_us = (acquired-acquiring).as_micros() as u64,
+                    draw_us = (submitting-acquired).as_micros() as u64, present_us = submitting.elapsed().as_micros() as u64,
+                    mode = ?view.surface.config().present_mode, "native presentation");
                 if let Some(session) = session {
                     session.lock().frame_presented(Instant::now());
                 }
@@ -2252,6 +2294,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             .and_then(|s| s.lock().playback_deadline())
         {
             if at <= now {
+                tracing::trace!(target: "bae_preview_clock", "playback requested redraw");
                 self.request_redraw();
             } else {
                 deadline = Some(deadline.map_or(at, |d| d.min(at)));

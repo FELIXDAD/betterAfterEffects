@@ -809,6 +809,8 @@ impl PlaybackPreview {
         if registering {
             repaint.request_repaint();
         }
+        tracing::trace!(target: "bae_preview_clock", requested_time = time.0,
+            shown_time = self.shown.as_ref().map(|s| s.time.0), registering, "viewer selection");
         let shown = self.shown.as_ref()?;
         Some((shown.image()?, shown.time, &shown.errors))
     }
