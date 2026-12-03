@@ -231,6 +231,113 @@ fn three_d_scale_gizmo_scales_along_one_axis() {
     h.apply(&done);
     let s = h.v3(&l, "transform:scale");
     assert!((s[0] - 200.0).abs() < 1.0 && s[1] == 100.0, "{s:?}");
+    // The triangle's bar between the X and Y ends: X and Y double, Z stays.
+    let done = h.drag(
+        (320.0 + 0.5 * r, 180.0 + 0.5 * r),
+        (320.0 + r, 180.0 + r),
+        Modifiers::NONE,
+    );
+    h.apply(&done);
+    let s = h.v3(&l, "transform:scale");
+    assert!(
+        (s[0] - 400.0).abs() < 1.0 && (s[1] - 200.0).abs() < 1.0 && s[2] == 100.0,
+        "{s:?}"
+    );
+    // The centre knob: dragged right by the gizmo's size, all three double.
+    let done = h.drag((320.0, 180.0), (320.0 + r, 180.0), Modifiers::NONE);
+    h.apply(&done);
+    let s = h.v3(&l, "transform:scale");
+    assert!(
+        (s[0] - 800.0).abs() < 1.0 && (s[1] - 400.0).abs() < 1.0 && (s[2] - 200.0).abs() < 1.0,
+        "{s:?}"
+    );
+    // 4: Position; the square in the XY plane moves the layer in that plane.
+    tool_action(&h, "motion.tool.gizmo_position", json!({}));
+    h.frame(Vec::new(), Modifiers::NONE);
+    let done = h.drag(
+        (320.0 + 0.3 * r, 180.0 + 0.3 * r),
+        (340.0 + 0.3 * r, 190.0 + 0.3 * r),
+        Modifiers::NONE,
+    );
+    h.apply(&done);
+    let p = h.v3(&l, "transform:position");
+    assert!(
+        (p[0] - 340.0).abs() < 0.5 && (p[1] - 190.0).abs() < 0.5 && p[2].abs() < 1e-6,
+        "{p:?}"
+    );
+}
+
+/// Universal, AE 26's default 3D Gizmo mode: the arrows move, the squares
+/// scale and the arcs turn Orientation, Shift in 15° steps; turning shows
+/// only the ring turned, magenta lines and the angle.
+#[test]
+fn three_d_universal_gizmo_moves_scales_and_turns() {
+    let mut h = H::new();
+    let l = h.solid([100.0, 100.0], [320.0, 180.0]);
+    h.run(
+        "attr.set",
+        json!({"path": l, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+    );
+    h.select(&[&l]);
+    assert_eq!(
+        h.tools().lock().options.gizmo,
+        crate::tools::GizmoMode::Universal
+    );
+    h.frame(Vec::new(), Modifiers::NONE);
+    let r = 70.0 / f64::from(h.viewer.last_view.unwrap().scale);
+    // The X square, at the arcs' radius: Scale X.
+    let done = h.drag(
+        (320.0 + 0.6 * r, 180.0),
+        (320.0 + 1.2 * r, 190.0),
+        Modifiers::NONE,
+    );
+    h.apply(&done);
+    let s = h.v3(&l, "transform:scale");
+    assert!(
+        (s[0] - 200.0).abs() < 1.0 && s[1] == 100.0 && s[2] == 100.0,
+        "{s:?}"
+    );
+    // The X arrow past the square: Position X.
+    let done = h.drag(
+        (320.0 + 0.85 * r, 180.0),
+        (370.0 + 0.85 * r, 210.0),
+        Modifiers::NONE,
+    );
+    h.apply(&done);
+    let p = h.v3(&l, "transform:position");
+    assert!((p[0] - 370.0).abs() < 0.5 && p[1] == 180.0, "{p:?}");
+    // The dot of the arc between X and Y: a clockwise drag of 30° turns
+    // Orientation Z.
+    let at = |deg: f64| {
+        let a = deg.to_radians();
+        (370.0 + 0.6 * r * a.cos(), 180.0 + 0.6 * r * a.sin())
+    };
+    h.drag_to(at(45.0), at(75.0), Modifiers::NONE);
+    let magenta = egui::Color32::from_rgb(0xff, 0x40, 0xff);
+    assert!(h.shapes.iter().any(|s| matches!(&s.shape,
+        egui::Shape::LineSegment { stroke, .. } if stroke.color == magenta)));
+    assert!(h.shapes.iter().any(|s| matches!(&s.shape,
+        egui::Shape::Text(t) if t.galley.text() == "30.0°")));
+    let done = h.release(at(75.0), Modifiers::NONE);
+    h.apply(&done);
+    let o = h.v3(&l, "transform:orientation");
+    assert!((o[2] - 30.0).abs() < 0.5 && o[0] == 0.0, "{o:?}");
+    // Shift: the result in 15° steps (30 + 22 → 45).
+    h.frame(Vec::new(), Modifiers::NONE);
+    let dot = |deg: f64| {
+        let a = (deg + 30.0).to_radians();
+        (370.0 + 0.6 * r * a.cos(), 180.0 + 0.6 * r * a.sin())
+    };
+    let done = h.drag(dot(45.0), dot(67.0), Modifiers::SHIFT);
+    h.apply(&done);
+    let o = h.v3(&l, "transform:orientation");
+    assert!((o[2] - 45.0).abs() < 1e-6, "{o:?}");
+    // Shift+V goes on to Position.
+    tool_action(&h, "motion.tool.gizmo_toggle", json!({}));
+    assert_eq!(
+        h.tools().lock().options.gizmo,
+        crate::tools::GizmoMode::Position
+    );
 }
 
 /// In a 3D view, a click on a camera selects it and a drag moves it in the

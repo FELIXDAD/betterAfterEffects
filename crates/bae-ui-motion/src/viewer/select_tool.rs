@@ -9,12 +9,12 @@
 //! The layer under the pointer gets a thin outline.
 //!
 //! Rotation tool (W): drag a layer to rotate the selected layers around their
-//! anchor points, Shift in 45° steps. Pan Behind tool (Y): drag the anchor point
+//! anchor points, Shift in 45° steps (a 3D layer's rings in 15° steps). Pan Behind tool (Y): drag the anchor point
 //! to move it while the layer stays in place; drag elsewhere on the layer to pan
 //! its content behind the anchor point.
 
-use bae_anim::EvaluatedComp;
-use bae_anim::glam::{DMat4, DVec2};
+use bae_anim::glam::{DMat4, DVec2, DVec3};
+use bae_anim::{EvaluatedComp, EvaluatedLayer};
 use bae_model::{BezierPath, PrimPath};
 use bae_motion::query::{self, CompInfo};
 use bae_ui::PanelContext;
@@ -23,7 +23,7 @@ use egui::{CursorIcon, Painter, PointerButton, Pos2, Rect, Response, Ui};
 use serde_json::json;
 
 use super::free_transform::FreeTransform;
-use super::gizmo3d::{self, Gizmo, Style};
+use super::gizmo3d::{self, Gizmo, Part, Style};
 use super::group_edit;
 use super::overlay::{self, EditablePath};
 use super::path_edit::{self, PathDrag, VertexSelection};
@@ -42,8 +42,8 @@ enum Press {
     /// Inside the selected shape group's box, or on one of its handles.
     Group,
     GroupHandle(usize),
-    /// A 3D layer's axis arrow or rotation ring (0 X, 1 Y, 2 Z).
-    Axis(PrimPath, usize),
+    /// A part of a 3D layer's gizmo.
+    Gizmo(PrimPath, Part),
     Anchor(PrimPath),
     Layer(PrimPath),
     /// A segment of a path edited point by point: its two vertices.
@@ -636,9 +636,9 @@ pub(super) fn frame(
         for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
             if let Some(style) = style
                 && let Some(g) = Gizmo::of(l, view, gizmo_axes(style, options.axis_mode))
-                && let Some(i) = g.hit(view, pos, style)
+                && let Some(part) = g.hit(view, pos, style)
             {
-                return Press::Axis(l.path.clone(), i);
+                return Press::Gizmo(l.path.clone(), part);
             }
             if tool == Tool::PanBehind
                 && transform::anchor_screen(l, view).distance(pos) <= transform::ANCHOR_PICK
@@ -825,46 +825,13 @@ pub(super) fn frame(
                     ));
                 }
             }
-            Press::Axis(layer, axis) => {
+            Press::Gizmo(layer, part) => {
                 if let Some(style) = style
                     && let Some(l) = comp.layer(&layer)
                     && let Some(g) = Gizmo::of(l, view, gizmo_axes(style, options.axis_mode))
-                    && let Some((camera, size)) = view.camera
+                    && let Some(kind) =
+                        gizmo_drag(&g, l, view, part, at, options.rotation_sets_orientation)
                 {
-                    let kind = if style == Style::Rings {
-                        let center = view.project(g.origin, true).map_or(at, |c| view.to_comp(c));
-                        Kind::Spin {
-                            axis,
-                            center,
-                            start: at,
-                            last: 0.0,
-                            sign: gizmo3d::spin_sign(&camera, g.origin, g.axes[axis]),
-                            orientation: options.rotation_sets_orientation,
-                        }
-                    } else {
-                        let dir = g.axes[axis];
-                        let start = gizmo3d::along(&camera, size, at, g.origin, dir).unwrap_or(0.0);
-                        let camera = Box::new(camera);
-                        if style == Style::Scale {
-                            Kind::AxisScale {
-                                axis,
-                                origin: g.origin,
-                                dir,
-                                camera,
-                                size,
-                                start,
-                            }
-                        } else {
-                            Kind::Axis {
-                                axis,
-                                origin: g.origin,
-                                dir,
-                                camera,
-                                size,
-                                start,
-                            }
-                        }
-                    };
                     let mut layers = vec![layer.clone()];
                     layers.extend(
                         selected
@@ -1168,26 +1135,41 @@ pub(super) fn frame(
     if let Some(d) = &state.drag {
         d.paint_guides(painter, view, info);
     }
-    // The axis gizmo of the selected 3D layers (rings for the Rotation tool).
+    // The 3D gizmo of the selected 3D layers (rings for the Rotation tool).
     if let Some(style) = style {
         let active = match (&state.drag, hover) {
             (Some(d), _) => d
-                .axis()
+                .part()
                 .zip(d.edits.first())
                 .map(|(a, e)| (e.path.clone(), a)),
             (None, Some(pos)) => match target(pos, state) {
-                Press::Axis(l, a) => Some((l, a)),
+                Press::Gizmo(l, a) => Some((l, a)),
                 _ => None,
             },
             _ => None,
         };
+        // Turning a ring shows only that ring, on the layer grabbed (AE).
+        let turn = state
+            .drag
+            .as_ref()
+            .and_then(|d| Some((&d.edits.first()?.path, d.turn(view)?)));
         for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
-            if let Some(g) = Gizmo::of(l, view, gizmo_axes(style, options.axis_mode)) {
-                let on = active
-                    .as_ref()
-                    .filter(|(p, _)| *p == l.path)
-                    .map(|(_, a)| *a);
-                g.paint(painter, view, style, on);
+            let Some(g) = Gizmo::of(l, view, gizmo_axes(style, options.axis_mode)) else {
+                continue;
+            };
+            match turn {
+                Some((p, (axis, pointer, turned))) => {
+                    if *p == l.path {
+                        g.paint_turn(painter, view, axis, pointer, turned);
+                    }
+                }
+                None => {
+                    let on = active
+                        .as_ref()
+                        .filter(|(p, _)| *p == l.path)
+                        .map(|(_, a)| *a);
+                    g.paint(painter, view, style, on);
+                }
             }
         }
     }
@@ -1219,6 +1201,7 @@ fn gizmo_style(tool: Tool, mode: crate::tools::GizmoMode) -> Option<Style> {
     use crate::tools::GizmoMode;
     match (tool, mode) {
         (Tool::Rotation, _) | (Tool::Selection, GizmoMode::Rotation) => Some(Style::Rings),
+        (Tool::Selection, GizmoMode::Universal) => Some(Style::Universal),
         (Tool::Selection, GizmoMode::Scale) => Some(Style::Scale),
         (Tool::Selection, GizmoMode::Position) => Some(Style::Arrows),
         _ => None,
@@ -1231,6 +1214,69 @@ fn gizmo_axes(style: Style, mode: crate::tools::AxisMode) -> crate::tools::AxisM
         crate::tools::AxisMode::Local
     } else {
         mode
+    }
+}
+
+/// The drag a press on gizmo `part` of `l` at comp pixel `at` starts;
+/// `orientation`: rings set Orientation (not X / Y / Z Rotation).
+fn gizmo_drag(
+    g: &Gizmo,
+    l: &EvaluatedLayer,
+    view: &View,
+    part: Part,
+    at: DVec2,
+    orientation: bool,
+) -> Option<Kind> {
+    let (camera, size) = view.camera?;
+    // Scaling is along the layer's own axes, whatever the gizmo shows.
+    let scale = |axes: [bool; 3], dir: DVec3| {
+        Some(Kind::AxisScale {
+            part,
+            scale: axes,
+            origin: g.origin,
+            dir,
+            camera: Box::new(camera),
+            size,
+            start: gizmo3d::along(&camera, size, at, g.origin, dir)?,
+        })
+    };
+    let own = || Gizmo::of(l, view, crate::tools::AxisMode::Local).map(|g| g.axes);
+    match part {
+        Part::Ring(axis) => Some(Kind::Spin {
+            axis,
+            center: view.project(g.origin, true).map_or(at, |c| view.to_comp(c)),
+            start: at,
+            now: at,
+            last: 0.0,
+            sign: gizmo3d::spin_sign(&camera, g.origin, g.axes[axis]),
+            orientation,
+        }),
+        Part::Arrow(axis) => Some(Kind::Axis {
+            axis,
+            origin: g.origin,
+            dir: g.axes[axis],
+            camera: Box::new(camera),
+            size,
+            start: gizmo3d::along(&camera, size, at, g.origin, g.axes[axis]).unwrap_or(0.0),
+        }),
+        Part::Plane(axis) => Some(Kind::PlaneMove {
+            axis,
+            origin: g.origin,
+            normal: g.axes[axis],
+            camera: Box::new(camera),
+            size,
+            start: gizmo3d::on_plane(&camera, size, at, g.origin, g.axes[axis])?,
+        }),
+        Part::Square(axis) => scale(std::array::from_fn(|i| i == axis), own()?[axis]),
+        Part::Edge(axis) => {
+            let a = own()?;
+            let dir = (a[(axis + 1) % 3] + a[(axis + 2) % 3]).normalize_or_zero();
+            scale(std::array::from_fn(|i| i != axis), dir)
+        }
+        Part::Center => Some(Kind::UniformScale {
+            start: at,
+            length: f64::from(gizmo3d::SIZE / view.scale.max(1e-6)),
+        }),
     }
 }
 

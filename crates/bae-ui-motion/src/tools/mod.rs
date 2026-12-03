@@ -980,7 +980,9 @@ impl Default for PaintOptions {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GizmoMode {
+    /// Arrows, scale squares and rotation arcs together (AE 26's default).
     #[default]
+    Universal,
     Position,
     Scale,
     Rotation,
@@ -1099,7 +1101,7 @@ impl Default for ToolOptions {
             snap_features: true,
             auto_open_panels: true,
             axis_mode: AxisMode::Local,
-            gizmo: GizmoMode::Position,
+            gizmo: GizmoMode::Universal,
             rotation_sets_orientation: true,
             roundness: 10.0,
             points: 5.0,
@@ -1400,9 +1402,10 @@ impl ActionHandler for ToolActions {
             let mut t = tools.lock();
             let o = &mut t.options;
             o.gizmo = mode.unwrap_or(match o.gizmo {
+                GizmoMode::Universal => GizmoMode::Position,
                 GizmoMode::Position => GizmoMode::Scale,
                 GizmoMode::Scale => GizmoMode::Rotation,
-                GizmoMode::Rotation => GizmoMode::Position,
+                GizmoMode::Rotation => GizmoMode::Universal,
             });
             t.set(Tool::Selection);
             return true;

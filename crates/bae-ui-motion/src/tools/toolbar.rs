@@ -332,13 +332,9 @@ impl AeToolbar {
                 if tool == Tool::Selection && any_3d {
                     divider_line(ui);
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    ui.add_enabled_ui(false, |ui| {
-                        icons::button(ui, Icon::Selection, BUTTON, false)
-                            .labeled(egui::WidgetType::Button, tr("Universal"))
-                            .on_disabled_hover_text(tr("Universal"));
-                    });
                     for (mode, icon, name) in [
-                        (GizmoMode::Position, Icon::Selection, "Position"),
+                        (GizmoMode::Universal, Icon::Selection, "Universal"),
+                        (GizmoMode::Position, Icon::PanCamera, "Position"),
                         (GizmoMode::Scale, Icon::Rectangle, "Scale"),
                         (GizmoMode::Rotation, Icon::Rotate, "Rotation"),
                     ] {
@@ -352,6 +348,7 @@ impl AeToolbar {
                         }
                     }
                     ui.label(small(tr(match o.gizmo {
+                        GizmoMode::Universal => "Universal",
                         GizmoMode::Position => "Position",
                         GizmoMode::Scale => "Scale",
                         GizmoMode::Rotation => "Rotation",
