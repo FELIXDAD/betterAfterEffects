@@ -3526,6 +3526,8 @@ impl Builder<'_, '_> {
                         .unwrap_or_else(|| (effect.clone(), instance.clone())),
                 ),
                 Some(_) => {}
+                // AE draws nothing for a pseudo effect (controls defined in XML).
+                None if bae_model::effect::is_pseudo(&instance.effect) => {}
                 None => self.warn(format!(
                     "{}: effect `{}` is not available, skipped",
                     layer.path, instance.effect

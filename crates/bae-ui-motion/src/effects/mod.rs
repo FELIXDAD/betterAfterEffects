@@ -14,6 +14,7 @@ mod lumetri_curve;
 pub(crate) mod lut;
 pub mod manager;
 mod pinyin;
+pub(crate) mod pseudo;
 mod warp_grid;
 
 use std::sync::{Arc, RwLock};
@@ -139,6 +140,12 @@ fn global() -> Option<EffectRegistries> {
     GLOBAL.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// The app's definition of `match_name` (the process-wide registries), for
+/// code without resources at hand (reading presets on a worker).
+pub(crate) fn definition(match_name: &str) -> Option<Arc<EffectDef>> {
+    global()?.def(match_name)
+}
+
 /// Whether the UI shows Chinese.
 fn chinese() -> bool {
     i18n::lang() == Lang::Zh
@@ -254,7 +261,7 @@ pub(crate) fn layer_masks(stage: &Stage, effect: &PrimPath) -> Vec<PrimPath> {
 #[derive(Clone, Debug)]
 pub(crate) enum EffectDrag {
     Effect(String),
-    Preset(std::sync::Arc<[bae_motion::effect::PresetEffect]>),
+    Preset(crate::presets::Parts),
 }
 
 impl EffectDrag {
@@ -262,7 +269,7 @@ impl EffectDrag {
     pub(crate) fn apply(&self, cx: &mut PanelContext<'_>, layers: &[PrimPath]) {
         match self {
             EffectDrag::Effect(m) => apply(cx, layers, m),
-            EffectDrag::Preset(effects) => crate::presets::apply_to_layers(cx, layers, effects),
+            EffectDrag::Preset(parts) => crate::presets::apply_to_layers(cx, layers, parts),
         }
     }
 }

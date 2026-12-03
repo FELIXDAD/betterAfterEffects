@@ -153,7 +153,7 @@ impl EffectsPanel {
         recipes: &'static [crate::presets::builtins::Recipe],
         prefix: &str,
         query: &str,
-        apply: &mut Option<Arc<[bae_motion::effect::PresetEffect]>>,
+        apply: &mut Option<crate::presets::Parts>,
         rows: &mut Rows,
     ) {
         let segment = |r: &crate::presets::builtins::Recipe| {
@@ -404,7 +404,11 @@ impl Panel for EffectsPanel {
             let catalogued: HashSet<_> = super::directory().iter().map(|e| e.match_name).collect();
             for entry in r.defs.snapshot().iter() {
                 let def = entry.item();
-                if catalogued.contains(def.match_name.as_str()) {
+                // Pseudo effects come with the projects that use them; AE
+                // lists only its own and the user's PresetEffects.xml.
+                if catalogued.contains(def.match_name.as_str())
+                    || bae_model::effect::is_pseudo(&def.match_name)
+                {
                     continue;
                 }
                 rows.push(Row {
@@ -481,13 +485,13 @@ impl Panel for EffectsPanel {
                                 crate::drag_feedback::source(
                                     &resp,
                                     || crate::drag_feedback::Ghost::of(&resp, 1),
-                                    || EffectDrag::Preset(entry.effects.clone()),
+                                    || EffectDrag::Preset(entry.parts()),
                                 );
                                 if resp.clicked() {
                                     self.selection = Some(Selection::Preset(path.clone()));
                                 }
                                 if bae_ui::clicks::double_clicked(&resp) {
-                                    apply_preset = Some(entry.effects.clone());
+                                    apply_preset = Some(entry.parts());
                                 }
                             });
                         }
@@ -559,15 +563,19 @@ impl Panel for EffectsPanel {
             let layers = super::selected_layers(cx);
             super::apply(cx, &layers, &m);
         }
-        if let Some(effects) = apply_preset {
-            let audio = effects.iter().all(|e| super::is_audio(cx, &e.match_name));
+        if let Some(parts) = apply_preset {
+            let audio = !parts.effects.is_empty()
+                && parts
+                    .effects
+                    .iter()
+                    .all(|e| super::is_audio(cx, &e.match_name));
             let (layers, refused) = super::applicable(cx, &super::selected_layers(cx), audio);
             if layers.is_empty() {
                 if refused {
                     super::refuse_lights_and_cameras(cx);
                 }
             } else {
-                crate::presets::apply_to_layers(cx, &layers, &effects);
+                crate::presets::apply_to_layers(cx, &layers, &parts);
             }
         }
     }

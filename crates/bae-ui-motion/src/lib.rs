@@ -368,6 +368,11 @@ impl AppModule for MotionUiModule {
         if !registries.defs.is_empty() {
             effects::set_global(registries.clone());
         }
+        // Pseudo effects' definitions, from the projects that carry them.
+        let _ = app.register_arc::<dyn bae_ui::DialogHost>(
+            "effects.pseudo",
+            std::sync::Arc::new(effects::pseudo::PseudoDefs::new(registries.defs.clone())),
+        );
         app.insert_resource(registries);
     }
 }

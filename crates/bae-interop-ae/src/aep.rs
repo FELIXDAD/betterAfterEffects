@@ -33,8 +33,13 @@ use bae_model::{
 
 use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
+
+mod ffx;
+mod pard;
 use crate::import::{sanitize, unique_name};
 use crate::names;
+pub use ffx::{Ffx, FfxEffect, FfxProperty, is_ffx, read_ffx};
+pub use pard::is_pseudo;
 
 /// AE's internal blend modes (the SDK's `PF_TransferMode`), as interchange tokens.
 const BLEND_MODES: &[(u8, &str)] = &[
@@ -451,6 +456,9 @@ struct Reader<'a> {
     /// Each comp's Essential Graphics controllers (by comp item id), read
     /// first: pre-comp layers name their values after them.
     controllers: HashMap<u32, Vec<Controller>>,
+    /// The pseudo effects' definitions (by matchName), kept with their
+    /// instances.
+    pseudo: HashMap<String, bae_model::EffectDef>,
 }
 
 /// Every effect parameter definition (`parT`: `tdmn` + `pard`) in the file.
@@ -506,6 +514,7 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
         report: Vec::new(),
         param_types: types,
         controllers,
+        pseudo: pard::project_definitions(&root),
     };
     reader.assign_paths();
 
@@ -1048,6 +1057,7 @@ impl<'a> Reader<'a> {
             let (w, h) = source_size.unwrap_or(comp_size);
             let fx = Effects {
                 types: &self.param_types,
+                defs: &self.pseudo,
                 layer_path,
                 size: [f64::from(w), f64::from(h), f64::from(h)],
                 layer_ref: &layer_ref,
@@ -2188,6 +2198,9 @@ fn bezier(shap: &Chunk<'_>, (w, h): (f64, f64)) -> Option<BezierPath> {
 /// What a layer's effects are read with.
 struct Effects<'r> {
     types: &'r HashMap<String, u8>,
+    /// Definitions of the pseudo effects, kept on their instances
+    /// (`definition`, JSON): BAE knows them from the file only.
+    defs: &'r HashMap<String, bae_model::EffectDef>,
     layer_path: &'r str,
     /// What point parameters are a fraction of (x of the width, y and z of
     /// the height).
@@ -2256,6 +2269,17 @@ impl Effects<'_> {
             Value::String(match_name.to_owned()),
         );
         set(&mut spec, "name", Value::String(display));
+        if let Some(json) = self
+            .defs
+            .get(match_name)
+            .and_then(|d| serde_json::to_string(d).ok())
+        {
+            set(
+                &mut spec,
+                bae_model::effect::DEFINITION_ATTR,
+                Value::String(json),
+            );
+        }
         let enabled = group
             .and_then(|g| g.child(b"tdsb"))
             .is_none_or(|sb| Fields(sb.data).u32(0).unwrap_or(1) & 1 != 0);

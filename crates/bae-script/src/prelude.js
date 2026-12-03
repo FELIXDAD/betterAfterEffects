@@ -696,7 +696,10 @@
     get Effects() { return effectsGroup(this); },
     get mask() { return masksGroup(this); },
     get Masks() { return masksGroup(this); },
-    applyPreset: function () { unsupported("Layer.applyPreset"); },
+    applyPreset: function (file) {
+      if (!file) throw new Error("Layer.applyPreset: a preset File is required");
+      H("applyPreset", { layer: this._p, path: String(file.fsName || file) });
+    },
     copyToComp: function () { unsupported("Layer.copyToComp"); },
     toJSON: function () { return { layer: this._p, name: this.name }; },
     toString: function () { return "[object " + this.constructor.name + "]"; },

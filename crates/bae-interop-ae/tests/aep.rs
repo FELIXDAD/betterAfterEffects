@@ -220,10 +220,13 @@ fn compare_list(
             // Gradient colors: AE scripts cannot read them
             // (gradient_colors_are_read checks them).
             // Curve points: likewise (curves_and_levels_are_read).
+            // A pseudo effect's definition: likewise (pseudo_effects_* in
+            // the reader's unit tests).
             let curve = matches!(a.value, Some(Value::FloatList(_))) && attr.starts_with("param:");
             if attr.starts_with("ae:param:")
                 || attr == "ae:ADBE_Vector_Grad_Colors"
                 || attr == "ae:gradientColorStops"
+                || attr == "definition"
                 || curve
             {
                 continue;
@@ -932,4 +935,35 @@ fn placeholders_and_missing_footage_keep_their_settings() {
             .unwrap()
             .ends_with("/src.png")
     );
+}
+
+/// T4's Dropdown Menu Control (a pseudo effect AE defines from XML): the
+/// project carries its definition, and the reader keeps it on the effect.
+#[test]
+fn pseudo_effects_keep_the_definition_the_project_carries() {
+    fn find<'a>(trees: &'a [PrimTree], name: &str) -> Option<&'a PrimTree> {
+        trees.iter().find_map(|t| {
+            (t.name == name)
+                .then_some(t)
+                .or_else(|| find(&t.children, name))
+        })
+    }
+    let (read, _) = load("t4");
+    let fx = find(&read.prims, "Dropdown_Menu_Control").expect("dropdown read");
+    let mn = value(fx, "match_name").and_then(Value::as_str).unwrap();
+    assert!(aep::is_pseudo(mn), "{mn}");
+    let def = bae_interop_ae::carried_definition(&fx.spec.attrs).expect("definition kept");
+    assert_eq!(def.match_name, mn);
+    let [menu] = def.params.as_slice() else {
+        panic!("{:?}", def.params)
+    };
+    // As AE's Effect Controls show a new Dropdown Menu Control.
+    assert_eq!((menu.id, menu.name.as_str()), (1, "Menu"));
+    assert_eq!(
+        menu.kind,
+        bae_model::effect::ParamKind::Popup {
+            options: vec!["Item 1".into(), "Item 2".into(), "Item 3".into()]
+        }
+    );
+    assert_eq!(menu.default, Some(Value::Int(1)));
 }

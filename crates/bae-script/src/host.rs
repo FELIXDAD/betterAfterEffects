@@ -960,6 +960,43 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             )?;
             Ok(out["effects"].get(0).cloned().unwrap_or(Json::Null))
         }
+        // AE: the preset goes onto the selected layers of the layer's comp,
+        // or onto a new solid when none is selected.
+        "applyPreset" => {
+            let layer = path(args, "layer")?;
+            let file = string(args, "path")?;
+            let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+            let preset = bae_motion::preset::read_preset(&bytes, s.env.effects)
+                .map_err(|e| format!("{file}: {e}"))?;
+            let comp = query::owning_comp(s.stage(), &layer)
+                .ok_or_else(|| format!("{layer} is not in a composition"))?;
+            let mut layers: Vec<PrimPath> = s
+                .selected
+                .iter()
+                .filter(|l| query::owning_comp(s.stage(), l).as_ref() == Some(&comp))
+                .cloned()
+                .collect();
+            if layers.is_empty() {
+                let out = s.invoke("layer.create", json!({ "comp": comp, "kind": "solid" }))?;
+                layers.push(
+                    out["path"]
+                        .as_str()
+                        .and_then(|p| PrimPath::new(p).ok())
+                        .ok_or("no solid was made")?,
+                );
+            }
+            let time = s.comp_time(&comp);
+            s.invoke(
+                "effect.apply_preset",
+                json!({
+                    "layers": layers,
+                    "effects": preset.effects,
+                    "properties": preset.properties,
+                    "time": time,
+                }),
+            )?;
+            Ok(Json::Null)
+        }
         "removeEffect" => s.invoke("effect.remove", json!({ "effects": [path(args, "path")?] })),
         "setEffectEnabled" => s.invoke(
             "effect.set_enabled",

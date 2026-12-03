@@ -2922,3 +2922,96 @@ fn replace_layer_source() {
     fx.stage.undo(&fx.author).unwrap();
     assert_eq!(query::layer_kind(&fx.stage, &a).as_deref(), Some("solid"));
 }
+
+/// An AE preset's effect the app does not define (a pseudo effect carrying
+/// its definition), renamed, with points as fractions of the layer and an
+/// expression, plus layer properties: one step, keys from the playhead.
+#[test]
+fn presets_bring_pseudo_effects_expressions_and_layer_properties() {
+    use bae_model::effect::{EffectDef, EffectParamDef, ParamKind};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs.clone());
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({"color": [1.0, 0.0, 0.0, 1.0]}));
+    let param = |id, name: &str, kind| EffectParamDef {
+        id,
+        name: name.into(),
+        match_name: None,
+        kind,
+        default: None,
+        flags: Default::default(),
+    };
+    let def = EffectDef {
+        match_name: "Pseudo/look".into(),
+        name: "Look Controls".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![
+            param(
+                1,
+                "Mode",
+                ParamKind::Popup {
+                    options: vec!["A".into(), "B".into()],
+                },
+            ),
+            param(2, "Center", ParamKind::Point),
+        ],
+        thread_safe: true,
+        gpu: false,
+    };
+    let key = |t: i64, v: f64| json!([Time(t), bae_model::Keyframe::linear(v)]);
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({
+            "layers": [solid],
+            "time": Time(SEC),
+            "effects": [{
+                "match_name": "Pseudo/look",
+                "name": "Look",
+                "definition": def,
+                "values": {"param:0001": Value::Int(2), "param:0002": Value::Vec2([0.5, 0.25])},
+                "expressions": {"param:0001": "1 + 1"},
+                "relative_points": true,
+            }],
+            "properties": [
+                {"attr": "transform:opacity", "keys": [key(0, 0.0), key(SEC / 2, 100.0)]},
+                {"attr": "transform:rotation", "value": Value::Float(45.0), "expression": "time * 10"},
+            ],
+        }),
+    );
+    let effect = p(out["effects"][0].as_str().unwrap());
+    assert_eq!(query::display_name_of(&fx.stage, &effect), "Look");
+    assert_eq!(fx.value(&effect, "param:0001"), Some(Value::Int(2)));
+    // A 1920 × 1080 solid.
+    assert_eq!(
+        fx.value(&effect, "param:0002"),
+        Some(Value::Vec2([960.0, 270.0]))
+    );
+    let spec = query::attr_spec(&fx.stage, &effect, "param:0001").unwrap();
+    assert_eq!(spec.expression.as_ref().unwrap().source, "1 + 1");
+    // The definition stays with the instance (the app does not know it).
+    let kept = fx.value(&effect, bae_model::effect::DEFINITION_ATTR);
+    let kept: EffectDef = serde_json::from_str(kept.unwrap().as_str().unwrap()).unwrap();
+    assert_eq!(kept.params.len(), 2);
+    assert_eq!(fx.keys(&solid, "transform:opacity"), [SEC, SEC + SEC / 2]);
+    assert_eq!(
+        fx.value(&solid, "transform:rotation"),
+        Some(Value::Float(45.0))
+    );
+    let rotation = query::attr_spec(&fx.stage, &solid, "transform:rotation").unwrap();
+    assert_eq!(rotation.expression.as_ref().unwrap().source, "time * 10");
+    // One undo step.
+    fx.stage.undo(&fx.author).unwrap();
+    assert!(bae_motion::effect::effects_of(&fx.stage, &solid).is_empty());
+    assert!(fx.keys(&solid, "transform:opacity").is_empty());
+    // AE's own effects are the app's to define, never a preset's.
+    let err = fx.try_run(
+        "effect.apply_preset",
+        json!({"layers": [solid], "effects": [{
+            "match_name": "ADBE Gaussian Blur 2",
+            "definition": EffectDef { match_name: "ADBE Gaussian Blur 2".into(), ..def },
+        }]}),
+    );
+    assert!(err.unwrap_err().contains("unknown effect"));
+}
