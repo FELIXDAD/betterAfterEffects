@@ -35,6 +35,34 @@ pub enum SyncError {
     NotADirectory(PathBuf),
     #[error("hub connection: {0}")]
     Hub(String),
+    /// A message is larger than the link takes in one piece
+    /// ([`crate::Transport::max_message_size`]: a hub link's `max_message`,
+    /// or less if the other side said it takes less). Nothing was sent and the
+    /// link is still usable. For document data a session skips only that
+    /// document and goes on with the others (`docs/spec/sync.md` §2.4 step
+    /// 3): an update is reported in `PumpOutcome::errors`, listed by
+    /// `SyncSession::too_large` and as unsynced, and tried again only when it
+    /// may fit now; a snapshot answer is only reported, and that document's
+    /// snapshot requests are not answered on this link until `reset` or until
+    /// it is replaced. Presence (`doc` is `None`; it grows with the selection
+    /// and `editing` lists) is skipped too: ours is not sent until it
+    /// changes, and a relay does not forward another client's to this peer
+    /// until one of theirs fits; others just do not see it. A `Hello` (`doc`
+    /// is `None`) cannot be skipped, the link does not work without it:
+    /// `SyncSession::pump` returns the error like a link failure
+    /// (`Connection` reconnects with backoff, `Relay` drops the peer). That
+    /// only happens on a link that takes less than a `Hello`, which grows
+    /// with the documents and the sessions that edited them.
+    /// `doc`: the document of the message, if it has one.
+    #[error(
+        "message of {size} bytes{} is over the link's limit of {max} bytes per message",
+        doc.as_ref().map(|d| format!(" for document {d}")).unwrap_or_default()
+    )]
+    MessageTooLarge {
+        doc: Option<crate::DocKey>,
+        size: usize,
+        max: usize,
+    },
     /// The hub answered the WebSocket handshake with an HTTP error instead of
     /// accepting it. `bae-hub` uses 401 (bad or missing token), 403 (the token
     /// may not open this project), 404 (no such project, and the token may not

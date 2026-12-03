@@ -148,6 +148,31 @@
   - 按范围回滚时把移出范围的后来新建的子节点留在原处：先把它们移出要删的 Prim，可移到哪里都不是它们原来的位置，只写了说明。
 - 以后（性能，不急）：每次 `diff` / `revert` 都为整个工程层的两个版本各建一份 `NodeIndex`（`Prim` 范围的回滚也是全量建），开销和以前按路径遍历同一量级。界面要实时显示差异时，缓存当前版本的 `NodeIndex`（按 Loro frontiers 失效）。
 
+### 2026-11-27（一条消息放不下的文档，`collab/sync-too-large`）
+
+- **一条消息放不下的文档**（spec 2.4 第 3 步、2.6、3、3.1、7.3、7.7；移植自 #760）：
+  - 原来一个文档的增量超过 Hub 链路的 `max_message`（默认 256 MiB）时，`ThreadedTransport` 把它放进队列，后台线程发送失败，整条链路断开；`Connection` 重连后，会话又导出同一个几百 MiB 的增量、又失败，一直循环，别的文档也同步不了。Hub 一侧也一样：发给某个客户端的工程层太大时，Relay 断开这个客户端。
+  - 现在传输层可以说出自己的上限（`Transport::max_message_size()`：`HubTransport` 是发送上限；`ThreadedTransport` 在 `spawn` 时读内层的；`Box`、`PeerLink` 转发）。超过上限时 `send` 直接返回 `SyncError::MessageTooLarge`（文档、大小、上限），什么都不发，链路照常。会话只跳过这个文档：报一次错，不算发出、不算在路上，`unsynced` 和新的 `too_large(docs)` 列出它；其他文档照发，流量控制的轮转照常往下走。
+  - 按 #760 的做法记下增量由哪些 peer 的操作组成：只有对方拿到了其中某个 peer 更多的操作，或者 `reset()` 之后，才再试。本地修改、协作者的修改只会让增量变大，不重试。快照回答放不下时，这条链路上不再回答这个文档的快照请求（快照一般只会变大）。`Connection::close` 的 `flush` 也按链路的上限检查，放不下的文档留在 `Closing::unsynced()` 里，关闭结果不因它出错。
+  - **握手时说出接收上限**：Hub 的配置比客户端小（`max_message_mib` 配小了、只读连接的 16 MiB）时，原来客户端照发，Hub 断开链路，客户端重连后再发，一直循环。现在握手的请求和响应都带 `x-bae-max-incoming`（`MAX_INCOMING_HEADER`，这一端的 `max_incoming`），`HubTransport` 的发送上限取自己的 `max_message` 和对方说的值中较小的（`peer_max_incoming()`），放不下的文档按上面的规则只跳过。没有这个头、值不对时照旧，新旧版本两个方向都兼容。测试 `each_side_sends_at_most_what_the_other_takes`、`a_client_skips_what_a_hub_with_a_smaller_limit_would_not_take`（去掉这个头时失败：Hub 断开链路）、`peers_that_do_not_say_keep_the_old_limits`（旧 Hub 是直接用的 tungstenite），bae-hub 的 `read_only_connections_cannot_send_large_messages` 跟着改。
+  - 审查后补：放不下的文档换成同一个 key 下的新文档时（删掉工程层再新建），原来的记录只看旧文档的 peer，新文档哪怕很小也要等重连才发，`too_large` 还一直列着它。现在记录里也存下当时的本地版本，本地版本不再包含它就当是另一个文档，马上再试；快照的记录也一样；文档从 `docs` 里删掉时记录一起删掉（`a_document_replaced_under_the_same_key_is_sent`）。
+  - 审查后补：收的一方原来不知道少了哪个文档。Hub 对新加入的客户端跳过一个放不下的工程层时，只在 Hub 的日志里记一条；客户端的状态是在线、没有未同步，`is_caught_up` 整条链路都为假，等它的离线合并汇总一直不来。现在 `SyncSession::behind(docs)`、`Connection::behind(docs)`（只在在线时）列出对方确认有、本地还没有全的文档，界面在线时可以把列着的显示成"还没收到"（第四轮审查后改了建议，见下）。`is_caught_up` 改为用它；`ConflictTracker` 的 `catch_up_timeout`、`cancel_offline` 的说明里加上这种情况（spec 2.4"补齐"、6.4、7.3；测试 `documents_the_remote_has_more_of_are_listed_while_online`，`tests/too_large.rs` 和 bae-hub 的 `a_document_too_large_for_one_client_does_not_drop_its_link` 检查 `behind`）。
+  - #760 里"对方拒收的文档"（`NewerLogVersion`）没有移植：更新的格式版本的日志现在由 `DirTransport::not_written`、`LinkNotes` 处理。
+  - 测试（去掉对应的修复时都失败）：`tests/too_large.rs`（移植并补充：另一个文档照常同步、不算在路上、本地修改不重试、快照请求只导出一次）、会话的 `a_document_that_does_not_fit_is_skipped_and_reported_once`、`ThreadedTransport` 的 `a_message_over_the_limit_fails_at_once_and_the_link_goes_on`、`Connection` 的 `a_document_that_does_not_fit_stays_unsynced_and_closing_lists_it`、`tests/hub.rs` 的 `a_document_over_the_message_limit_is_skipped_and_the_link_stays`、bae-hub 的 `a_document_too_large_for_one_client_does_not_drop_its_link`。
+  - 第二轮审查后改：每次发送时删掉已不在 `docs` 里的文档的记录，原来对每条记录在文档列表里线性查找，很多文档同时放不下时每次 `pump` 要花"文档数 × 记录数"（文档多 8 倍慢 50 多倍）；现在先建一次集合（`many_documents_that_do_not_fit_do_not_make_pumps_quadratic`，去掉修复时失败）。`MessageTooLarge`、`Transport::max_message_size` 和 spec 2.4 原来说放不下的消息一律只跳过、`pump` 不报错，其实只对文档数据成立：`Hello`、在线状态放不下时 `pump` 当链路出错返回它（`doc` 为空），`Connection` 按退避重连，`Relay` 断开；行为不改，文档写明（第三轮审查后在线状态改为跳过，见下）。`ConnectionOutcome::errors`、`ConnectionStatus::unsynced`、`Closing::unsynced` 的说明补上放不下的文档，spec 7.9 加一条给界面的提示。spec 2.4 里"没有记录时快照导出 21 次"改成 10 次（测试只发 10 个请求；21 是两种记录都去掉时的报错次数）。
+  - 第三轮审查（六个角度各查一遍，每条再由两个人分别反驳和追踪代码）后改：
+    - **在线状态放不下不再断开**：选中、`editing` 很长而链路收得少（比如 Hub 对只读连接的上限设得很小）时，原来 `pump` 当链路出错返回，`Connection` 重连后又发同一个在线状态，选中不变就一直连不上；Relay 转发别人的在线状态时也会断开收的一方。现在和文档数据一样只跳过：报一次错，心跳不再发，变了再试；Relay 每个发送者报一次（`a_hello_that_does_not_fit_fails_the_pump_and_presence_is_skipped`、`a_presence_that_does_not_fit_is_skipped_by_the_relay`，去掉修复时失败）。只有 `Hello` 放不下仍算链路出错。
+    - **共享目录的上限（没有改，记成待办）**：一条日志记录超过 1 GiB 时所有读者都停在那里（当成坏记录），超过 4 GiB 时记录的长度字段放不下、后台线程 panic，这是原来就有的问题。第三轮先给 `DirTransport` 加了 1 GiB 的上限、像 Hub 链路一样跳过，第四轮审查发现跳过不对：共享目录只为压缩、接管和修复要快照，修复用的快照跳过了，日志就一直缺修改，状态还显示已同步；Hub 存盘那边也报不准。所以去掉了，spec 4.2 写成已知问题：要么支持分成几条记录的快照，要么在 `LinkNotes` 里报告一直缺修改的日志，另外设计。第五轮审查发现 Hub 也会遇到（Hub 的工程目录压缩时同样把整个工程层写成一条快照，不受链路 256 MiB 的限制）：一个工程层压缩写的快照（全部历史加当前状态）超过 1 GiB 时，Hub 重启或卸载后再加载时会把自己的日志截掉、这个工程层就没了，超过 4 GiB 时存盘线程 panic，到 5 秒后重开之前整个工程都不存盘，重开后可能很快又 panic。都是原来就有的问题，spec 4.2 和 bae-hub README 照实写了，留给后续的 PR。
+    - 文档改正："每个文档、每条链路只报一次"不对：再试（对方从别的途径拿到一部分、文档换了）仍放不下时会再报，快照回答也单独报；现在照实写，并加了"拿到一部分、仍放不下时再试一次、再报一次"的测试。快照回答放不下时不在 `too_large`、`unsynced` 里。`behind` 原来建议"列了一分钟就显示没有收到"，可慢链路上第一次同步大工程本来就要列好几分钟，现在建议按有没有进展判断（spec 2.4"补齐"、7.3）。spec 2.6：`ThreadedTransport::send` 在关闭之后还会返回 `Closed`。spec 3：放不下不断开只说文档数据和在线状态，`Hello` 仍会断开。不认识 `x-bae-max-incoming` 的旧客户端才"每次都被断开"（`send_data`、`read_only_max_incoming` 的说明、spec 2.4 第 5 步）。
+    - 测试补强："别的快照请求照常回答"原来先改了那个文档，靠普通增量也能通过，现在数快照导出、看对方确实收到；换文档的测试检查快照记录被删掉；Hub 一侧 `HubTransport::send` 按客户端说的上限检查（原来只测了读出的值）。
+  - 第四轮审查（检查第三轮的修复，再按补漏的角度查一遍）后改：
+    - 我们的在线状态放不下时，界面原来只能拿到一次报错（变了的仍放不下不再报，放得下了也没有通知），文档却让界面"按状态显示"。现在有 `SyncSession::presence_too_large()`、`Connection::presence_too_large()`，它变化时 `ConnectionStatus::generation` 也变（`a_presence_that_does_not_fit_keeps_the_link_and_is_shown`）。
+    - Relay：一个客户端离开时，别的连接对它"在线状态放不下"的记录一起删掉，它回来后再放不下会再报；新连接一上来收到所有人的在线状态这条路也有测试了。`reset()` 清掉标记这一点原来测不出来，测试改成标记还在时重连。
+    - 文档：`behind` 不再建议"多久没进展就算没有收到"（`bytes_received` 按整条消息算，一个大工程层传完之前一直不变）；快照"只会变大"改成"一般只会变大"（快照里有当前状态，删掉、覆盖的值会让它变小），并写明快照请求只来自共享目录；`ThreadedTransport::send` 只在内层 `recv` 报了 `Closed`（或 `close()`）之后返回 `Closed`；重连之后会再报一次放不下；spec 2.4、3 里两句挪错了位置的话放回去。
+  - 第五轮审查后改：Relay 在一个客户端断开时，即使它的在线状态已经过期（没有"离开"要发），也清掉别的连接对它的记录；重连的测试不再依赖真实时间（新会话的在线状态序号按墙钟起，原来要两次 `join` 之间隔够 10 ms，release 下可能不够），改为先等别人记着的"离开"过期，并加了"先没动静、再断开"的情形。文档：`presence_too_large` 为真时别人看到的是我们最后一次发出去的（旧的选中），过期后才看不到；它变化时 `generation` 也变（spec 7.3）；BAE 客户端不经 Hub 发快照请求，但协议允许、Relay 照常回答；`ThreadedTransport` 的后台线程内层 panic 时也结束；spec 4.2 的已知问题写全（主人重新打开时截掉、读者反复重读、Hub 也会遇到）。
+  - 第六轮审查（只查第五轮的修复）：代码没有新问题；已知问题的写法又改了几处（Hub 卸载后再加载也会截掉；普通共享目录里只丢只在这个日志里的内容，Hub 上整个工程层都没了；超过 4 GiB 时 panic 之后到重开之前 Hub 整个工程都不存盘，重开后可能马上又 panic）。
+  - 第七轮审查（只查第六轮改的文档）：问题的条件改成"一条记录超过 1 GiB"（压缩写的快照是全部历史加当前状态，历史还不到 1 GiB 时就可能超过），"整个工程都不存盘"改成只在 panic 到重开之间。
+
 ## 请求（其他工作流在这里留言）
 
 ### 来自 10 hub-nas（2026-11-20）

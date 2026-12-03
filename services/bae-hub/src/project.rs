@@ -26,8 +26,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 use bae_sync::{
-    ClientId, DirConfig, DirTransport, DocKey, DocSet, PeerHandle, Relay, SessionConfig, SyncError,
-    ThreadedTransport, Transport,
+    ClientId, DirConfig, DirTransport, DocKey, DocSet, HubLimits, PeerHandle, Relay, SessionConfig,
+    SyncError, ThreadedTransport, Transport,
 };
 
 use crate::config::{Access, HubConfig};
@@ -88,6 +88,10 @@ pub(crate) struct PeerInfo {
     pub access: Access,
     pub addr: SocketAddr,
     pub connected: SystemTime,
+    /// The largest message the client said it takes
+    /// (`x-bae-max-incoming`); `None` for an older build. For the warning
+    /// about a document that does not fit ([`too_large_hint`]).
+    pub max_incoming: Option<usize>,
 }
 
 /// A connected client, as shown by the status API.
@@ -101,6 +105,10 @@ pub struct PeerStatus {
     pub addr: String,
     /// Unix milliseconds.
     pub connected_ms: u64,
+    /// The largest message the client said it takes in the handshake
+    /// (`x-bae-max-incoming`; the hub sends it at most this much in one
+    /// message); `null` for an older build.
+    pub max_incoming: Option<u64>,
 }
 
 /// Snapshot of a project's state, refreshed after every pump.
@@ -242,6 +250,9 @@ struct RelayThread {
     store_send_interval: Duration,
     /// Flow control of client sessions (`HubConfig::limits`).
     client_backlog: usize,
+    /// The largest message sent to clients (`HubConfig::limits`), for the
+    /// warning about a document that does not fit ([`too_large_hint`]).
+    max_message: usize,
     rx: mpsc::Receiver<Event>,
     waker: Waker,
     status: Arc<Mutex<ProjectStatus>>,
@@ -330,6 +341,85 @@ impl StoreNotes {
     }
 }
 
+/// What helps with a document that does not fit in one message to a client,
+/// for the hub's warning: `len` is the message's size and `max` the limit it
+/// was over (`SyncError::MessageTooLarge`), `hub_max` the hub's own
+/// `max_message` (`max_message_mib`), `client` what the client said it takes
+/// (`x-bae-max-incoming`, [`PeerInfo::max_incoming`]; `None` for an older
+/// build, which takes what the hub sends). A link sends at most the smaller
+/// of `hub_max` and `client`, so the hint says which of the two is below
+/// `len` (or both), and by how much to raise it. Above 256 MiB (what clients
+/// take by default; `HubConfig::validate` refuses more for the hub) nothing
+/// helps: what does not fit is every op of the document the client lacks
+/// (`SyncSession` sends Loro updates, not the current state), so deleting
+/// content does not help, it adds ops; for a layer, only new layers with a
+/// shorter history do.
+fn too_large_hint(
+    doc: &DocKey,
+    len: usize,
+    max: usize,
+    hub_max: usize,
+    client: Option<usize>,
+) -> String {
+    let most = HubLimits::default().max_incoming;
+    if len > most {
+        return if *doc == DocKey::History {
+            format!(
+                "{} is the most the hub sends in one message (max_message_mib cannot be set \
+                 higher), so the project's version history cannot sync through the hub to \
+                 this client; deleting versions does not help (what does not fit is its edit \
+                 history)",
+                size(most)
+            )
+        } else {
+            format!(
+                "{} is the most the hub sends in one message (max_message_mib cannot be set \
+                 higher), so the layer cannot sync through the hub; deleting content from it \
+                 does not help (what does not fit is its edit history, not its current \
+                 size): move the content into new, smaller layers",
+                size(most)
+            )
+        };
+    }
+    let need = len.div_ceil(1 << 20);
+    let hub_short = hub_max < len;
+    match client.filter(|c| *c < len) {
+        Some(c) if hub_short => format!(
+            "max_message_mib in [limits] is {} and the client takes at most {} per message \
+             (its own setting); only raising both, to {need} MiB or more, lets it sync",
+            size(hub_max),
+            size(c)
+        ),
+        Some(c) => format!(
+            "the client takes at most {} per message, which is its own setting; raising \
+             max_message_mib does not help",
+            size(c)
+        ),
+        None if hub_short => format!(
+            "max_message_mib in [limits] is {}; raising it to {need} or more lets it sync",
+            size(hub_max)
+        ),
+        None => format!("the link takes at most {} per message", size(max)),
+    }
+}
+
+/// `n` bytes for logs, in the largest unit (MiB, KiB) it has a whole one
+/// of, so a small limit does not read as "0.00 MiB".
+fn size(n: usize) -> String {
+    let (unit, name) = if n < 1 << 10 {
+        return format!("{n} bytes");
+    } else if n < 1 << 20 {
+        (1 << 10, "KiB")
+    } else {
+        (1 << 20, "MiB")
+    };
+    if n.is_multiple_of(unit) {
+        format!("{} {name}", n / unit)
+    } else {
+        format!("{:.2} {name}", n as f64 / unit as f64)
+    }
+}
+
 /// Session settings for a client connection: flow control at the
 /// connection's `max_backlog` (`HubConfig::limits`).
 fn client_config(relay: &Relay, max_backlog: usize) -> SessionConfig {
@@ -388,6 +478,7 @@ impl RelayThread {
             },
             store_send_interval: config.store_send_interval,
             client_backlog: config.limits.max_backlog,
+            max_message: config.limits.max_message,
             rx,
             waker,
             status: status.clone(),
@@ -524,15 +615,14 @@ impl RelayThread {
             let out = relay.pump();
             received += out.received as u64;
             sent += out.sent as u64;
+            // Before the disconnects below forget who a failed peer was.
+            self.log_skipped(out.errors, &peers);
             for (handle, e) in out.disconnected {
                 if Some(handle) == store {
                     self.store_failed(&e, &mut store, &mut retry_store_at);
                 } else if let Some(info) = peers.remove(&handle) {
                     tracing::info!(project = %self.id, peer = ?handle, addr = %info.addr, reason = %e, "client disconnected");
                 }
-            }
-            for (handle, e) in out.errors {
-                tracing::warn!(project = %self.id, peer = ?handle, error = %e, "skipped a message");
             }
             notes.check(&self.id, &relay, store);
             // Nobody is editing, so holding writes back gains nothing, and the
@@ -542,6 +632,7 @@ impl RelayThread {
             if peers.is_empty() && store.is_some() {
                 let out = relay.flush();
                 sent += out.sent as u64;
+                self.log_skipped(out.errors, &peers);
                 if let Some((_, e)) = out
                     .disconnected
                     .into_iter()
@@ -595,6 +686,7 @@ impl RelayThread {
         // connection.
         let out = relay.pump();
         let flushed = relay.flush();
+        self.log_skipped(out.errors.into_iter().chain(flushed.errors), &peers);
         for (handle, e) in out.disconnected.into_iter().chain(flushed.disconnected) {
             if Some(handle) == store {
                 tracing::error!(project = %self.id, error = %e, "project directory failed while closing; the last edits may not be saved");
@@ -608,6 +700,63 @@ impl RelayThread {
         }
         drop(relay);
         tracing::info!(project = %self.id, "project closed");
+    }
+
+    /// Log what the relay skipped for a peer (`RelayOutcome::errors`; the
+    /// link goes on). A document that does not fit in one message to a
+    /// client is logged when it is skipped, and again only when a retry does
+    /// not fit either (spec 2.4 step 3), with what helps
+    /// ([`too_large_hint`]); so is another client's presence that does not
+    /// fit for it. A snapshot a client asked for (BAE clients do not; the
+    /// protocol allows it) that does not fit gets the same warning, though
+    /// the layer's updates still reach it and the snapshot is tried again
+    /// only after it reconnects.
+    fn log_skipped(
+        &self,
+        errors: impl IntoIterator<Item = (PeerHandle, SyncError)>,
+        peers: &BTreeMap<PeerHandle, PeerInfo>,
+    ) {
+        for (handle, e) in errors {
+            let info = peers.get(&handle);
+            match &e {
+                SyncError::MessageTooLarge {
+                    doc: Some(doc),
+                    size,
+                    max,
+                } => {
+                    tracing::warn!(
+                        project = %self.id,
+                        peer = ?handle,
+                        addr = ?info.map(|i| i.addr),
+                        error = %e,
+                        "a document does not fit in one message to this client; it is not \
+                         sent to it until the client has more of it from elsewhere or \
+                         reconnects ({})",
+                        too_large_hint(
+                            doc,
+                            *size,
+                            *max,
+                            self.max_message,
+                            info.and_then(|i| i.max_incoming)
+                        )
+                    );
+                }
+                SyncError::MessageTooLarge { doc: None, .. } => {
+                    tracing::warn!(
+                        project = %self.id,
+                        peer = ?handle,
+                        addr = ?info.map(|i| i.addr),
+                        error = %e,
+                        "a collaborator's presence (a very long selection) does not fit in \
+                         one message to this client; it is not shown to it until a smaller \
+                         one fits"
+                    );
+                }
+                _ => {
+                    tracing::warn!(project = %self.id, peer = ?handle, error = %e, "skipped a message");
+                }
+            }
+        }
     }
 
     /// The project directory's link failed: stop using it, reopen it later.
@@ -650,6 +799,7 @@ impl RelayThread {
                         .connected
                         .duration_since(SystemTime::UNIX_EPOCH)
                         .map_or(0, |d| d.as_millis() as u64),
+                    max_incoming: info.max_incoming.map(|n| n as u64),
                 })
                 .collect(),
             docs: relay.docs().doc_keys().len(),
@@ -784,6 +934,118 @@ mod tests {
         assert_eq!(fs::read(&log).unwrap(), bytes, "left as it is");
     }
 
+    /// The warning about a document that does not fit in one message to a
+    /// client says what helps. It used to tell the admin to raise
+    /// `max_message_mib` in every case: at the default (256 MiB) the hub then
+    /// refuses to start, and when the client's own limit is the smaller one
+    /// the hub's setting changes nothing. At the default it then said the
+    /// layer could sync once "made smaller", but deleting content from it
+    /// only adds to the ops the client lacks. Later it looked only at the
+    /// limits, not at the message: a 300 MiB layer got "raise
+    /// max_message_mib" on a 64 MiB hub, and with both limits at 64 MiB only
+    /// the client's was blamed.
+    #[test]
+    fn the_too_large_warning_says_what_helps() {
+        let check = |hub_max_mib: u64| {
+            let mut c = HubConfig::new(".");
+            c.apply_file(
+                crate::config::FileConfig::parse(&format!(
+                    "[limits]\nmax_message_mib = {hub_max_mib}"
+                ))
+                .unwrap(),
+            );
+            c.validate().is_ok()
+        };
+        let layer = DocKey::parse("anim/a").unwrap();
+        let most = HubLimits::default().max_incoming;
+        let default = HubConfig::new(".").limits.max_message;
+        assert_eq!(default, most);
+        assert!(!check((most >> 20) as u64 + 1));
+        assert!(check((most >> 20) as u64));
+        const MIB: usize = 1 << 20;
+
+        // Over what the hub can send at all: nothing helps but new layers,
+        // whatever the limits and whatever the client takes.
+        for (hub_max, client) in [
+            (default, Some(default)),
+            (default, Some(512 * MIB)),
+            (default, None),
+            (64 * MIB, Some(64 * MIB)),
+            (64 * MIB, Some(256 * MIB)),
+        ] {
+            let max = client.map_or(hub_max, |c| c.min(hub_max));
+            let hint = too_large_hint(&layer, 300 * MIB, max, hub_max, client);
+            assert!(
+                !hint.contains("raising")
+                    && !hint.contains("own setting")
+                    && hint.contains("256 MiB is the most the hub sends")
+                    && hint.contains("deleting content")
+                    && hint.contains("history")
+                    && hint.contains("new, smaller layers"),
+                "{hub_max} {client:?}: {hint}"
+            );
+        }
+        // The version history is no layer: no advice about layers.
+        let hint = too_large_hint(&DocKey::History, 300 * MIB, default, default, None);
+        assert!(
+            hint.contains("version history") && !hint.contains("layer"),
+            "{hint}"
+        );
+
+        // Only the hub's limit is below it: raise it, by enough (an older
+        // client did not say what it takes, and takes what the hub sends).
+        for client in [Some(most), Some(150 * MIB), None] {
+            let hint = too_large_hint(&layer, 100 * MIB + 1, 64 * MIB, 64 * MIB, client);
+            assert!(
+                hint.contains("max_message_mib in [limits] is 64 MiB")
+                    && hint.contains("raising it to 101 or more"),
+                "{client:?}: {hint}"
+            );
+        }
+        // Only the client's: the hub's setting does not help.
+        for hub_max in [default, 200 * MIB] {
+            let hint = too_large_hint(&layer, 100 * MIB, 64 * MIB, hub_max, Some(64 * MIB));
+            assert!(
+                hint.contains("takes at most 64 MiB per message") && hint.contains("does not help"),
+                "{hub_max}: {hint}"
+            );
+        }
+        // Both, also when they are equal.
+        for (hub_max, client) in [(64 * MIB, 64 * MIB), (64 * MIB, 32 * MIB)] {
+            let hint = too_large_hint(&layer, 100 * MIB, client, hub_max, Some(client));
+            assert!(
+                hint.contains("max_message_mib in [limits] is 64 MiB")
+                    && hint.contains("only raising both, to 100 MiB or more"),
+                "{hub_max} {client}: {hint}"
+            );
+        }
+    }
+
+    /// Sizes in the warning are in the largest unit they have a whole one
+    /// of. A client may say it takes a few bytes (`x-bae-max-incoming`
+    /// takes any positive number): in MiB that read "0.00 MiB".
+    #[test]
+    fn small_limits_in_the_too_large_warning_are_not_zero() {
+        let hub_max = HubLimits::default().max_incoming;
+        let layer = DocKey::parse("anim/a").unwrap();
+        for (max, want) in [
+            (100, "100 bytes"),
+            (1023, "1023 bytes"),
+            (1024, "1 KiB"),
+            (5242, "5.12 KiB"),
+            (300 << 10, "300 KiB"),
+            (3 << 19, "1.50 MiB"),
+            (64 << 20, "64 MiB"),
+        ] {
+            let hint = too_large_hint(&layer, max + 1, max, hub_max, Some(max));
+            assert!(
+                hint.contains(&format!("takes at most {want} per message")),
+                "{max}: {hint}"
+            );
+            assert!(!hint.contains("0.00"), "{max}: {hint}");
+        }
+    }
+
     /// Client sessions hold back at the configured `max_backlog_mib`, not at
     /// the session default (which happens to equal the hub's default).
     #[test]
@@ -792,5 +1054,204 @@ mod tests {
         let config = client_config(&relay, 3 << 20);
         assert_eq!(config.max_backlog, Some(3 << 20));
         assert_eq!(config.client, relay.peer_config().client);
+    }
+
+    /// A link that takes messages up to `.1` bytes, as a hub link does.
+    struct Limited(bae_sync::MemoryTransport, usize);
+
+    impl Transport for Limited {
+        fn send(&mut self, msg: bae_sync::Message) -> Result<(), SyncError> {
+            let size = msg.encoded_len();
+            if size > self.1 {
+                return Err(SyncError::MessageTooLarge {
+                    doc: msg.doc().cloned(),
+                    size,
+                    max: self.1,
+                });
+            }
+            self.0.send(msg)
+        }
+
+        fn recv(&mut self) -> Result<Option<bae_sync::Message>, SyncError> {
+            self.0.recv()
+        }
+
+        fn max_message_size(&self) -> Option<usize> {
+            Some(self.1)
+        }
+    }
+
+    /// A client of a project's relay thread, linked to it in memory.
+    struct TestClient {
+        docs: bae_sync::MemDocs,
+        session: bae_sync::SyncSession,
+        link: Limited,
+        /// Documents of the `MessageTooLarge` errors it reported.
+        too_large: Vec<DocKey>,
+    }
+
+    impl TestClient {
+        /// Joins with `root` and `anim/a` as in `base`; both ends of the
+        /// link take at most `max` bytes per message.
+        fn join(project: &Project, name: &str, base: &[u8], max: usize) -> TestClient {
+            let (ours, theirs) = bae_sync::MemoryTransport::pair();
+            let info = PeerInfo {
+                token: Arc::from(name),
+                access: Access::Write,
+                addr: SocketAddr::from(([127, 0, 0, 1], 1)),
+                connected: SystemTime::now(),
+                max_incoming: Some(max),
+            };
+            project
+                .connect(Box::new(Limited(theirs, max)), info)
+                .unwrap();
+            let mut docs = bae_sync::MemDocs::new();
+            for doc in ["root", "anim/a"] {
+                docs.load(DocKey::parse(doc).unwrap(), base).unwrap();
+            }
+            TestClient {
+                docs,
+                session: bae_sync::SyncSession::new(SessionConfig::new(
+                    ClientId::new(name).unwrap(),
+                )),
+                link: Limited(ours, max),
+                too_large: Vec::new(),
+            }
+        }
+
+        fn pump(&mut self) {
+            let out = self.session.pump(&mut self.docs, &mut self.link).unwrap();
+            for e in out.errors {
+                match e {
+                    SyncError::MessageTooLarge { doc: Some(doc), .. } => self.too_large.push(doc),
+                    e => panic!("{e}"),
+                }
+            }
+        }
+
+        /// `len` pseudo-random letters under `name` in `doc`.
+        fn note(&self, doc: &str, name: &str, len: usize, seed: u64) {
+            let mut x = seed | 1;
+            let text: String = (0..len)
+                .map(|_| {
+                    x ^= x << 13;
+                    x ^= x >> 7;
+                    x ^= x << 17;
+                    char::from(b'a' + (x % 26) as u8)
+                })
+                .collect();
+            let d = self.docs.get(&DocKey::parse(doc).unwrap()).unwrap();
+            d.get_map("m").insert(name, text).unwrap();
+            d.commit();
+        }
+
+        /// Whether it has everything `from` has of `doc`.
+        fn has_all_of(&self, from: &TestClient, doc: &str) -> bool {
+            let doc = DocKey::parse(doc).unwrap();
+            let want = from.docs.version(&doc).unwrap();
+            self.docs
+                .version(&doc)
+                .is_some_and(|v| v.includes_vv(&want))
+        }
+    }
+
+    fn pump_until(clients: &mut [TestClient], what: &str, done: impl Fn(&[TestClient]) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            for c in clients.iter_mut() {
+                c.pump();
+            }
+            if done(clients) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Which side logs a layer that does not fit in one message (what
+    /// deploy/README.md and the README tell admins). The hub warns when it
+    /// holds a layer it cannot send to a client: grown in edits that each
+    /// fit, a newcomer lacks all of them. A client whose own edit does not
+    /// fit skips it and reports it itself: nothing reaches the hub, which
+    /// logs nothing.
+    #[test]
+    fn the_hub_warns_only_about_layers_it_cannot_send() {
+        const LIMIT: usize = 64 << 10;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("film");
+        fs::create_dir_all(&dir).unwrap();
+        let mut config = HubConfig::new(tmp.path());
+        config.limits.max_message = LIMIT;
+        config.limits.max_incoming = LIMIT;
+        // The relay thread, as `Project::open` starts it, logging here.
+        let log = CapturedLog::default();
+        let id = ProjectId::new("film").unwrap();
+        let (thread, events, status) = RelayThread::new(id.clone(), dir, &config);
+        let subscriber = log.subscriber();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            tracing::subscriber::with_default(subscriber, || thread.run(ready_tx));
+        });
+        ready_rx.recv().unwrap().unwrap();
+        let project = Project {
+            id,
+            events,
+            status,
+            thread: Mutex::new(Some(handle)),
+        };
+        let base = bae_model::loro::LoroDoc::new();
+        base.get_map("m").insert("base", "base").unwrap();
+        base.commit();
+        let base = base.export(bae_model::loro::ExportMode::Snapshot).unwrap();
+        let mut clients = vec![
+            TestClient::join(&project, "editor", &base, LIMIT),
+            TestClient::join(&project, "early", &base, LIMIT),
+        ];
+        pump_until(&mut clients, "hello", |c| {
+            c.iter().all(|c| c.session.remote_versions().is_some())
+        });
+
+        // The editor's own edit does not fit: it skips it and says so.
+        clients[0].note("root", "big", 100 << 10, 1);
+        pump_until(&mut clients, "the editor's report", |c| {
+            !c[0].too_large.is_empty()
+        });
+        clients[0].note("anim/a", "small", 100, 2);
+        pump_until(&mut clients, "the small edit", |c| {
+            c[1].has_all_of(&c[0], "anim/a")
+        });
+        assert_eq!(clients[0].too_large, [DocKey::parse("root").unwrap()]);
+        assert!(!clients[1].has_all_of(&clients[0], "root"));
+        assert_eq!(log.text(), "", "the hub logged a layer it never got");
+
+        // `anim/a` grows in edits that each fit; a newcomer lacks them all.
+        for i in 0..4 {
+            clients[0].note("anim/a", &format!("note{i}"), 20 << 10, 3 + i);
+            pump_until(&mut clients, "a note", |c| c[1].has_all_of(&c[0], "anim/a"));
+        }
+        clients.push(TestClient::join(&project, "late", &base, LIMIT));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !log.text().contains("does not fit") {
+            assert!(Instant::now() < deadline, "no warning");
+            for c in &mut clients {
+                c.pump();
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        project.shutdown();
+        let text = log.text();
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(
+            text.contains("WARN")
+                && text.contains("does not fit in one message to this client")
+                && text.contains("for document anim/a"),
+            "{text}"
+        );
+        // The hint knows what this client said it takes (`PeerInfo`): as
+        // little as the hub sends, so raising the hub's alone does not help.
+        assert!(text.contains("only raising both"), "{text}");
+        assert!(!clients[2].has_all_of(&clients[0], "anim/a"));
+        assert!(clients.iter().all(|c| c.too_large.len() <= 1));
     }
 }

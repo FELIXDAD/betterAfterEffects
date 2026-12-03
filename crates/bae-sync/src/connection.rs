@@ -239,7 +239,9 @@ pub struct ConnectionConfig {
     #[cfg(feature = "hub")]
     pub hub_timeout: Duration,
     /// Hubs: message size, write-buffer and stall limits of the link
-    /// ([`HubLimits::default`]: 256 MiB messages both ways). The session's
+    /// ([`HubLimits::default`]: 256 MiB messages both ways; a hub that says
+    /// in the handshake it takes less is sent at most that,
+    /// [`HubTransport::max_message_size`]). The session's
     /// flow control is its own `max_backlog`, counted over the link's whole
     /// backlog (its I/O thread's queue and the WebSocket's write buffer).
     #[cfg(feature = "hub")]
@@ -344,14 +346,18 @@ pub struct ConnectionStatus {
     /// yet (offline, read-only, held back by `min_send_interval`), not
     /// confirmed since the last reconnect, handed to a link that failed
     /// before the remote confirmed them, waiting on a link whose I/O is
-    /// stuck ([`ConnectionConfig::io_stall`]), or taken by a link that does
-    /// not write them ([`Connection::link_notes`]).
+    /// stuck ([`ConnectionConfig::io_stall`]), taken by a link that does
+    /// not write them ([`Connection::link_notes`]), or not sent because a
+    /// document's changes do not fit in one message on the link
+    /// ([`SyncSession::too_large`] via [`Connection::session`]; reported in
+    /// [`ConnectionOutcome::errors`] when skipped).
     pub unsynced: bool,
     /// Others online (0 unless online).
     pub peers: usize,
     /// Increases whenever any of the above changes (the countdown in
-    /// `Offline::retry_in` aside) or someone's presence changes: redraw when
-    /// it differs from the one last drawn.
+    /// `Offline::retry_in` aside), someone's presence changes, or whether
+    /// ours reaches the others ([`Connection::presence_too_large`]): redraw
+    /// when it differs from the one last drawn.
     pub generation: u64,
 }
 
@@ -371,7 +377,26 @@ pub struct ConnectionOutcome {
     pub presence_changed: bool,
     /// [`ConnectionStatus`] changed (its `generation` increased).
     pub status_changed: bool,
-    /// Messages that were skipped (corrupt payloads, unknown types).
+    /// Problems with single messages or documents; the link is still
+    /// usable (the session's [`PumpOutcome::errors`](crate::PumpOutcome::errors)):
+    /// received data that could not be imported (corrupt payload, unknown
+    /// type, model error), a document that could not be exported, or one
+    /// whose changes do not fit in one message on this link
+    /// ([`SyncError::MessageTooLarge`]). That one is reported when it is
+    /// skipped, then not sent: it stays unsynced
+    /// ([`ConnectionStatus::unsynced`], [`Closing::unsynced`]) and
+    /// `session().too_large(docs)` lists it ([`SyncSession::too_large`]). It
+    /// is tried again only when it may fit now (the remote got more of it
+    /// another way, or the document was replaced; spec 2.4 step 3), and
+    /// reported again if it still does not; every reconnect starts over (a
+    /// new link may take more), so it is reported again then too. A snapshot
+    /// answer that does not fit is only reported, once per link. So show
+    /// what `session().too_large(docs)` lists, e.g. "this layer is too large
+    /// to sync through the hub", rather than one notice per error. Our
+    /// presence that does not fit (a very long selection; no `doc`) is
+    /// reported once, and again only after a smaller one (or "left") went
+    /// out or after a reconnect, not for a changed one that still does not
+    /// fit: show [`Connection::presence_too_large`] instead.
     pub errors: Vec<SyncError>,
 }
 
@@ -686,6 +711,7 @@ struct StatusKey {
     peers: usize,
     /// Changes of [`Connection::link_notes`].
     notes: u64,
+    presence_too_large: bool,
 }
 
 /// Calls `wake` at the earliest deadline it was given: pumps that are due
@@ -902,7 +928,8 @@ impl Connection {
     }
 
     /// Increases whenever [`status`](Self::status) or
-    /// [`link_notes`](Self::link_notes) change.
+    /// [`link_notes`](Self::link_notes) change, someone's presence changes,
+    /// or [`presence_too_large`](Self::presence_too_large) changes.
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -970,6 +997,33 @@ impl Connection {
             })
             .cloned()
             .collect()
+    }
+
+    /// While online, our presence does not fit in one message on the link
+    /// ([`SyncSession::presence_too_large`]): it is not sent, so the others
+    /// see our last presence that fitted (an older selection) until it
+    /// expires (`presence_ttl`), then not us, until a smaller one fits. A
+    /// change of it changes [`ConnectionStatus::generation`].
+    pub fn presence_too_large(&self) -> bool {
+        self.is_online() && self.session.presence_too_large()
+    }
+
+    /// Documents of `docs` the remote has ops of that we lack, while online
+    /// ([`SyncSession::behind`]); empty otherwise (after a link failure the
+    /// session still answers for the old link). Usually on their way: they
+    /// leave the list as they arrive, which on a first sync of a large
+    /// project over a slow link takes as long as the transfer. One that
+    /// stays listed may not be coming on this link, e.g. it does not fit in
+    /// one message from the hub to us (only the hub knows, and logs it):
+    /// [`status`](Self::status) still says online, and `unsynced` is only
+    /// about local edits. See [`SyncSession::behind`] for when to show a
+    /// document as not received.
+    pub fn behind(&self, docs: &dyn DocSet) -> Vec<DocKey> {
+        if self.is_online() {
+            self.session.behind(docs)
+        } else {
+            Vec::new()
+        }
     }
 
     pub fn status(&self) -> ConnectionStatus {
@@ -1144,7 +1198,7 @@ impl Connection {
         self.session.clear_presence();
         // The last pump sends as usual (flow control included); what it held
         // back is collected here and sent by the closing thread.
-        let mut rest = Collect::default();
+        let mut rest = Collect::for_link(&transport);
         let sent = self
             .session
             .pump(docs, &mut transport)
@@ -1167,7 +1221,7 @@ impl Connection {
         let spawned = std::thread::Builder::new()
             .name("bae-sync-close".into())
             .spawn(move || {
-                let paced = sent.and_then(|()| send_paced(&mut transport, rest.0, pacing));
+                let paced = sent.and_then(|()| send_paced(&mut transport, rest.msgs, pacing));
                 let closed = transport.close();
                 drop(transport);
                 drop(releasing);
@@ -1518,6 +1572,7 @@ impl Connection {
             unsynced: self.unsynced,
             peers: self.peer_count(),
             notes: self.notes_changes,
+            presence_too_large: self.presence_too_large(),
         }
     }
 
@@ -1662,17 +1717,36 @@ fn classify(e: &SyncError) -> Option<Failure> {
 
 /// What a session sends, kept instead of sent: [`Connection::close`] flushes
 /// into it on the thread that owns the documents, the closing thread sends it.
-#[derive(Default)]
-struct Collect(Vec<Message>);
+/// Takes what the link takes ([`Transport::max_message_size`]), so a
+/// document that does not fit is skipped by the session and stays unsynced
+/// ([`Closing::unsynced`]) instead of failing the closing thread's send.
+struct Collect {
+    msgs: Vec<Message>,
+    max_message: Option<usize>,
+}
+
+impl Collect {
+    fn for_link(link: &dyn Transport) -> Collect {
+        Collect {
+            msgs: Vec::new(),
+            max_message: link.max_message_size(),
+        }
+    }
+}
 
 impl Transport for Collect {
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
-        self.0.push(msg);
+        crate::transport::check_size(&msg, self.max_message)?;
+        self.msgs.push(msg);
         Ok(())
     }
 
     fn recv(&mut self) -> Result<Option<Message>, SyncError> {
         Ok(None)
+    }
+
+    fn max_message_size(&self) -> Option<usize> {
+        self.max_message
     }
 }
 
@@ -1741,7 +1815,9 @@ impl Closing {
     /// `Hello`s and what it reads of others, not our writes, so after a lost
     /// folder link this is every document edited on it (spec 7.4). And
     /// documents the link took edits of but does not write
-    /// ([`LinkNotes::not_written`]). Known at once. Warn before quitting when
+    /// ([`LinkNotes::not_written`]), and documents whose changes do not fit
+    /// in one message on the link ([`SyncSession::too_large`]: the session
+    /// skips them, also when flushing). Known at once. Warn before quitting when
     /// this is not empty or the link reports an error.
     pub fn unsynced(&self) -> &[DocKey] {
         &self.unsynced
@@ -2241,6 +2317,207 @@ mod tests {
         got.dedup();
         let want: Vec<String> = keys.iter().map(ToString::to_string).collect();
         assert_eq!(got, want);
+    }
+
+    /// A link that says hello once and takes messages of at most `max`
+    /// bytes, as a hub link does; records the documents of the data it took.
+    struct Limited {
+        hello: Option<Message>,
+        max: usize,
+        took: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Transport for Limited {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            crate::transport::check_size(&msg, Some(self.max))?;
+            if let Message::Updates { doc, .. } | Message::Snapshot { doc, .. } = msg {
+                self.took.lock().unwrap().push(doc.to_string());
+            }
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(self.hello.take())
+        }
+
+        fn max_message_size(&self) -> Option<usize> {
+            Some(self.max)
+        }
+    }
+
+    /// A document whose changes do not fit in one message on the link is
+    /// skipped and reported once; the link stays up, the document counts as
+    /// unsynced, and `Closing::unsynced` lists it. Also when its edits wait
+    /// for `close` (here: held back by `min_send_interval`): the closing
+    /// thread's queue takes what the link takes, so the document is skipped
+    /// there too. It used to be counted as sent and fail the closing
+    /// thread's send: `close` reported an error and not the document.
+    #[test]
+    fn a_document_that_does_not_fit_stays_unsynced_and_closing_lists_it() {
+        let mut docs = MemDocs::new();
+        let load = |docs: &mut MemDocs, name: &str, len: usize| {
+            let d = LoroDoc::new();
+            d.get_map("m").insert("v", text(len as u64, len)).unwrap();
+            d.commit();
+            docs.load(
+                DocKey::parse(name).unwrap(),
+                &d.export(ExportMode::Snapshot).unwrap(),
+            )
+            .unwrap();
+        };
+        load(&mut docs, "a", 100);
+        load(&mut docs, "b", 8000);
+        let took = Arc::new(Mutex::new(Vec::new()));
+        let link = Limited {
+            hello: Some(Message::hello(ClientId::new("hub").unwrap(), Vec::new())),
+            max: 4000,
+            took: took.clone(),
+        };
+        let mut c = bare("too-large", quiet());
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+        );
+        let mut errors = Vec::new();
+        wait_for("a to be sent", || {
+            let out = c.pump(&mut docs);
+            errors.extend(out.errors);
+            took.lock().unwrap().contains(&"a".to_owned())
+        });
+        for _ in 0..5 {
+            errors.extend(c.pump(&mut docs).errors);
+        }
+        let key = |s: &str| DocKey::parse(s).unwrap();
+        assert!(c.is_online());
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            matches!(&errors[0], SyncError::MessageTooLarge { doc: Some(d), max: 4000, .. } if *d == key("b")),
+            "{errors:?}"
+        );
+        assert!(c.status().unsynced);
+        assert_eq!(c.session().too_large(&docs), [key("b")]);
+
+        c.session.config_mut().min_send_interval = Duration::from_secs(3600);
+        edit(&mut docs, &key("a"), 1);
+        load(&mut docs, "c", 8000);
+        c.pump(&mut docs);
+        let mut closing = c.close(&mut docs);
+        assert_eq!(closing.unsynced(), [key("b"), key("c")]);
+        let result = closing
+            .wait(Duration::from_secs(20))
+            .map(|r| r.as_ref().map_err(ToString::to_string).copied());
+        assert_eq!(result, Some(Ok(())));
+        assert_eq!(*took.lock().unwrap(), ["a", "a"]);
+    }
+
+    /// Our presence that does not fit in one message on the link (a very
+    /// long selection) does not fail the link: the connection stays online,
+    /// `presence_too_large` says the others do not see us, and the status
+    /// generation changes when that starts and when a smaller one fits.
+    #[test]
+    fn a_presence_that_does_not_fit_keeps_the_link_and_is_shown() {
+        let mut docs = MemDocs::new();
+        let link = Limited {
+            hello: Some(Message::hello(ClientId::new("hub").unwrap(), Vec::new())),
+            max: 4000,
+            took: Arc::new(Mutex::new(Vec::new())),
+        };
+        let mut c = bare("presence", quiet());
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+        );
+        wait_for("online", || {
+            c.pump(&mut docs);
+            c.is_online()
+        });
+        assert!(!c.presence_too_large());
+        let before = c.status().generation;
+        let presence = |name: String| crate::PresenceState {
+            name,
+            ..crate::PresenceState::default()
+        };
+        c.set_presence(presence("n".repeat(5000)));
+        let mut errors = Vec::new();
+        wait_for("the presence to be refused", || {
+            errors.extend(c.pump(&mut docs).errors);
+            c.presence_too_large()
+        });
+        for _ in 0..5 {
+            errors.extend(c.pump(&mut docs).errors);
+        }
+        assert!(c.is_online());
+        assert!(
+            matches!(
+                &errors[..],
+                [SyncError::MessageTooLarge {
+                    doc: None,
+                    max: 4000,
+                    ..
+                }]
+            ),
+            "{errors:?}"
+        );
+        let refused = c.status().generation;
+        assert!(refused > before);
+        c.set_presence(presence("short".to_owned()));
+        wait_for("the smaller presence to go out", || {
+            c.pump(&mut docs);
+            !c.presence_too_large()
+        });
+        assert!(c.status().generation > refused);
+        assert!(c.is_online());
+    }
+
+    /// A document the remote has more of than we do is listed by `behind`
+    /// while online (not after the link failed). Nothing else shows it: the
+    /// status is online and nothing is unsynced (e.g. a sublayer that does
+    /// not fit in one message from the hub to us, which only the hub knows).
+    #[test]
+    fn documents_the_remote_has_more_of_are_listed_while_online() {
+        let key = |s: &str| DocKey::parse(s).unwrap();
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &key("a"), 1);
+        edit(&mut docs, &key("b"), 1);
+        // The hub has an edit of `a` we lack, and `b` as we have it.
+        let theirs = LoroDoc::new();
+        theirs
+            .import(&docs.export_snapshot(&key("a")).unwrap())
+            .unwrap();
+        theirs.get_map("m").insert("w", 2).unwrap();
+        theirs.commit();
+        let versions = vec![
+            (key("a"), theirs.oplog_vv()),
+            (key("b"), docs.version(&key("b")).unwrap()),
+        ];
+        let link = Limited {
+            hello: Some(Message::hello(ClientId::new("hub").unwrap(), versions)),
+            max: 1 << 20,
+            took: Arc::new(Mutex::new(Vec::new())),
+        };
+        let mut c = bare("behind", quiet());
+        assert!(c.behind(&docs).is_empty());
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+        );
+        wait_for("online", || {
+            c.pump(&mut docs);
+            c.is_online()
+        });
+        assert_eq!(c.behind(&docs), [key("a")]);
+        assert!(!c.session().is_caught_up(&docs));
+        let status = c.status();
+        assert!(
+            matches!(status.state, ConnectionState::Online { .. }) && !status.unsynced,
+            "{status:?}"
+        );
+        // Offline, the session still answers for the old link; the
+        // connection does not.
+        c.lost(SyncError::Hub("gone".into()), Instant::now());
+        assert!(!c.is_online());
+        assert_eq!(c.session().behind(&docs), [key("a")]);
+        assert!(c.behind(&docs).is_empty());
     }
 
     /// A connect attempt that hangs on the NAS (here: it waits for our old
