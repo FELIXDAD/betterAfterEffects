@@ -231,6 +231,15 @@ impl Gui {
     }
 
     fn with_app(mut app: App) -> Self {
+        {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
+                "[exp gui] t={} start {:?}",
+                bae_gpu::exp_elapsed(),
+                std::thread::current().name()
+            );
+        }
         let mut doc = Document::new(app.resource::<Arc<bae_ui::history::HistoryLog>>().cloned());
         doc.add_module_commands(&app);
         // Preferences in memory (as the shell's store, never written). Applied

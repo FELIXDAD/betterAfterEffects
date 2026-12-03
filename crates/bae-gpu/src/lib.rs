@@ -35,6 +35,7 @@ pub mod viewport;
 pub mod warm_up;
 
 pub use caps::{GpuCapabilities, GpuReport, optional_features};
+pub use context::exp_elapsed;
 pub use context::{
     ADAPTER_ENV, AdapterSelection, BACKEND_ENV, DX12_COMPILER_ENV, DeviceLostInfo,
     DeviceLostSubscription, GpuContext, GpuContextDescriptor, GpuError, LimitsPreference,

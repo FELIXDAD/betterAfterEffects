@@ -1,58 +1,33 @@
-# BAE continuous integration, full tier (workstream 01, ARCHITECTURE §11, docs/spec/ci.md).
-#
-# Runs on macOS arm64 and Windows x64: fmt (once), clippy, workspace tests (plus the D3D12
-# debug-layer pass on Windows and the UI crates one by one), the one-wgpu and one-font-stack
-# checks, the release size budget (`cargo xtask size`), a headless smoke run, packaging
-# (`cargo xtask dist`) and the macOS bundle signature.
-#
-# When: every push to main/dev, version tags and manual runs. Pull requests only run the
-# fast tier (ci-fast.yml); the merge train merges once that is green. This full run is the
-# backstop: if it goes red on dev, the merge train pauses until it is fixed (2026-11-24,
-# simplified so a PR waits ~10 min instead of queueing for scarce macOS runners). CI uses
-# the default ./target directory (no CARGO_TARGET_DIR).
+# EXPERIMENT (branch fix/freeze-gpu-lost only, never dev): why the freeze acceptance test
+# loses the WARP device only when the whole bae suite runs at once.
 
 name: CI full
 
 on:
-  push:
-    branches: [main, dev]
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       packages_only:
-        description: Build and verify release packages only
+        description: unused
         type: boolean
         default: false
 
 concurrency:
-  # main/dev runs are not cancelled: each finishes and saves the build cache the fast
-  # tier restores.
   group: full-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 env:
-  CARGO_TERM_COLOR: always
+  CARGO_TERM_COLOR: never
   RUST_BACKTRACE: 1
   CARGO_INCREMENTAL: 0
 
 jobs:
   full:
-    name: ${{ inputs.packages_only && 'package' || 'full' }} / ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
+    name: experiment / Windows x64
+    runs-on: windows-latest
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS arm64
-            os: macos-latest  # arm64; macos-14 images are retired
-            target: aarch64-apple-darwin
-          - name: Windows x64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
     defaults:
       run:
         shell: bash
@@ -62,249 +37,57 @@ jobs:
 
       - name: Install Rust toolchain (rust-toolchain.toml)
         run: |
-          rustup --version
-          # rustup >= 1.28 installs the toolchain pinned in rust-toolchain.toml, with its
-          # components and targets; older rustup installs it on first use, which `rustup show` triggers.
           rustup toolchain install || rustup show
-          rustup show active-toolchain
           rustc -vV
-          cargo --version
-
-      - name: Check host target
-        # Builds are host-native (no --target) so clippy, test and release share one target dir.
-        run: |
-          host="$(rustc -vV | tr -d '\r' | sed -n 's/^host: //p')"
-          echo "host: $host"
-          test "$host" = "${{ matrix.target }}"
 
       - uses: Swatinem/rust-cache@v2.9.3
         with:
-          # Shared with the fast tier (ci-fast.yml), which only restores it. `<target>-build`
-          # keeps the key of the earlier single-job CI (key <target>, job `build`), so the
-          # existing dev/main caches stay usable.
-          shared-key: ${{ matrix.target }}-build
-          # Only main/dev populate the cache; pull requests restore from their base branch.
-          save-if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
 
-      - name: Format
-        if: (!inputs.packages_only && runner.os == 'macOS')
-        run: cargo fmt --all --check
+      - name: Build the bae test binary (workspace features, as the Test step)
+        run: cargo test --workspace --locked --bin bae --no-run
 
-      - name: Clippy
-        if: ${{ !inputs.packages_only }}
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-
-      - name: Test
-        if: ${{ !inputs.packages_only }}
-        # GPU tests skip themselves when no adapter is available (Windows runners have WARP).
-        # Windows runners have the D3D12 debug layer installed; debug builds would turn it
-        # on (GpuContextDescriptor::validation), so this pass runs without it, like user
-        # machines, and the next step runs with it.
-        env:
-          BAE_GPU_VALIDATION: ${{ runner.os == 'Windows' && '0' || '' }}
-          # The AE shortcut sweep (apps/bae acceptance::shortcut_sweep) writes its
-          # coverage report here; uploaded with the package.
-          BAE_SHORTCUT_REPORT: ${{ github.workspace }}/shortcut-sweep.md
-        run: cargo test --workspace --locked
-
-      - name: Test with the D3D12 debug layer
-        # Same test binaries (no rebuild) with D3D12 validation on, so debug-layer errors
-        # still fail CI. GPU tests share one context per test process (bae_gpu::testing).
-        if: (!inputs.packages_only && runner.os == 'Windows')
-        env:
-          BAE_GPU_VALIDATION: "1"
-        run: cargo test --workspace --locked
-
-      - name: Test the UI crates one by one
-        if: ${{ !inputs.packages_only }}
-        # `--workspace` unifies features across all crates, so a test that only passes
-        # with a feature some other crate enables (e.g. egui's bundled fonts, through a
-        # dev-dependency) still passes there and fails when the crate is tested alone.
-        # These are the crates whose tests run egui.
-        run: |
-          for crate in bae-ui bae-ui-motion bae; do
-            cargo test --locked -p "$crate"
-          done
-
-      - name: One wgpu in the dependency graph
-        if: ${{ !inputs.packages_only }}
-        # Errors ("specification `wgpu` is ambiguous") when two wgpu versions are resolved:
-        # renderer, UI and plugins must share one wgpu::Device (docs/spec/dependencies.md).
-        run: cargo tree --locked -p bae-dep-probe -i wgpu --edges normal
-
-      - name: One font stack in the app
-        if: ${{ !inputs.packages_only }}
-        # egui (vendored epaint, vendor/epaint/BAE-PATCH.md), vello and parley must share one
-        # skrifa / read-fonts / harfrust; a second set adds ~0.9 MiB to bae.
-        run: |
-          dupes="$(cargo tree --locked -p bae -d -e normal --depth 0 | grep -E '^(skrifa|read-fonts|harfrust) ' || true)"
-          if [ -n "$dupes" ]; then
-            echo "bae links more than one version of:"
-            echo "$dupes"
-            exit 1
-          fi
-
-      - name: Match release tag to the application version
-        if: github.ref_type == 'tag'
-        run: |
-          version="$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "bae").version')"
-          test "$GITHUB_REF_NAME" = "v$version"
-
-      - name: Release size budget
-        # Release build of bae + check against tools/size-budget/budget.toml; fails when over.
-        run: cargo xtask size --json size-report.json
-
-      - name: Collect the symbols (not shipped)
-        # The release binary is stripped; bae.dSYM / bae.pdb of this exact build let
-        # tools/crash/symbolize.py name a crash report's frames (the report's `build:`
-        # line is this commit). Kept before the later steps can fail.
-        run: |
-          bin="$(jq -r .binary size-report.json)"
-          if command -v cygpath >/dev/null 2>&1; then bin="$(cygpath -u "$bin")"; fi
-          dir="$(dirname "$bin")"
-          rm -rf target/symbols && mkdir -p target/symbols
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            cp -RL "$dir/bae.dSYM" target/symbols/
-          else
-            cp "$dir/bae.pdb" "$bin" target/symbols/
-          fi
-          du -sh target/symbols/*
-
-      - name: Upload the symbols
-        uses: actions/upload-artifact@v4
-        with:
-          name: bae-symbols-${{ matrix.target }}
-          path: target/symbols
-          if-no-files-found: error
-          retention-days: 90
-
-      - name: Headless smoke run
-        if: ${{ !inputs.packages_only }}
-        # Allowed to fail: hosted runners have no reliable GPU (paravirtualized Metal, WARP).
-        # The binary path comes from the size report, so it follows the real target dir.
-        continue-on-error: true
-        timeout-minutes: 5
-        run: |
-          bin="$(jq -r .binary size-report.json)"
-          if command -v cygpath >/dev/null 2>&1; then bin="$(cygpath -u "$bin")"; fi
-          "$bin" --headless --smoke-test 30
-
-      - name: Crash report and recovery copy (release, panic = abort)
-        if: ${{ !inputs.packages_only }}
-        # BAE_DEBUG_PANIC makes the release binary panic once a project is open
-        # (headless, no GPU). The panic hook must write the crash report (message,
-        # frames, backtrace) and a recovery copy of the project before the process
-        # aborts, the copy must open again and the frames must name the panic site
-        # with the collected symbols: first a UI-thread panic on a new project, then
-        # a worker-thread panic with that copy open.
-        timeout-minutes: 5
-        env:
-          # Windows runners print Python output as cp1252.
-          PYTHONIOENCODING: utf-8
-        run: |
-          bin="$(jq -r .binary size-report.json)"
-          tmp="$RUNNER_TEMP"
-          # D:/a/_temp style on Windows: both bash and bae.exe read it.
-          if command -v cygpath >/dev/null 2>&1; then bin="$(cygpath -u "$bin")"; tmp="$(cygpath -m "$tmp")"; fi
-          export BAE_HOME="$tmp/bae-crash-home"
-          rm -rf "$BAE_HOME"
-          # Explicit && chains: `set -e` does not reach into $(...) (bash 3.2 on macOS).
-          crash() { # <mode> [project]; prints the copy named in the newest report
-            local code=0 report
-            BAE_DEBUG_PANIC="$1" "$bin" --headless "${@:2}" >&2 || code=$?
-            [ "$code" -ne 0 ] || { echo "no crash with BAE_DEBUG_PANIC=$1" >&2; return 1; }
-            report="$(ls -t "$BAE_HOME"/logs/crashes/crash-*.txt | head -1)" &&
-              cat "$report" >&2 &&
-              grep -q "BAE_DEBUG_PANIC=$1: a deliberate panic" "$report" &&
-              grep -q '^backtrace:' "$report" &&
-              sed -n 's/^  ok    project: //p' "$report" | tr -d '\r' | grep .
-          }
-          opens() { # Git Bash would turn the prim path into C:/Program Files/Git/comps/…
-            MSYS_NO_PATHCONV=1 "$bin" export-json --prim /comps/Crash_Check -o "$tmp/copy.json" "$1" &&
-              grep -q Crash_Check "$tmp/copy.json"
-          }
-          copy="$(crash ui)"
-          opens "$copy"
-          # The report's frames name the panic site with this build's symbols.
-          py="$(command -v python3 || command -v python)"
-          "$py" tools/crash/symbolize.py "$(ls -t "$BAE_HOME"/logs/crashes/crash-*.txt | head -1)" \
-            --symbols target/symbols > "$tmp/symbolized.txt"
-          cat "$tmp/symbolized.txt"
-          grep -qE 'emergency\.rs|debug_panic' "$tmp/symbolized.txt"
-          again="$(crash thread "$copy")"
-          case "$again" in *"BAE Auto-Save"*"crash recovery.bae") ;; *) echo "copy at $again" >&2; exit 1 ;; esac
-          opens "$again"
-
-      - name: Package
-        id: package
-        run: |
-          cargo xtask dist --no-build
-          version="$(jq -er .version size-report.json)"
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            archive="target/dist/BAE-$version-aarch64-macos.dmg"
-          else
-            archive="target/dist/BAE-$version-x86_64-windows.zip"
-          fi
-          test -s "$archive"
-          echo "archive=$archive" >> "$GITHUB_OUTPUT"
-
-      - name: Windows executable version
-        if: runner.os == 'Windows'
+      - name: Machine
         shell: pwsh
         run: |
-          $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
-          $version = ($metadata.packages | Where-Object name -eq 'bae').version
-          $expected = ($version -replace '[-+].*$') + '.0'
-          $archive = Join-Path $metadata.target_directory "dist/BAE-$version-x86_64-windows.zip"
-          $check = Join-Path $env:RUNNER_TEMP 'version-check'
-          Expand-Archive -LiteralPath $archive -DestinationPath $check -Force
-          $info = (Get-Item -LiteralPath (Join-Path $check 'bae.exe')).VersionInfo
-          $file = [version]::new($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart)
-          $product = [version]::new($info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart, $info.ProductPrivatePart)
-          if ($info.FileVersion -cne $expected -or $info.ProductVersion -cne $expected -or
-              "$file" -ne $expected -or "$product" -ne $expected -or
-              $info.ProductName -cne 'BAE' -or $info.FileDescription -cne 'BAE') {
-            $info | Format-List *
-            throw "Expected BAE file and product versions $expected"
-          }
+          Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors
+          Get-CimInstance Win32_ComputerSystem | Format-List TotalPhysicalMemory
+          Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' | Format-List Tdr*
+          Get-Date -Format o
 
-      - name: macOS bundle version and signature
-        # Verify the copy a user installs from the disk image (#105).
-        if: runner.os == 'macOS'
+      - name: Suite runs
         env:
-          DMG: ${{ steps.package.outputs.archive }}
+          BAE_GPU_VALIDATION: "0"
         run: |
-          mount="$(mktemp -d "$RUNNER_TEMP/bae-volume.XXXXXX")"
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$DMG"
-          trap 'hdiutil detach "$mount"' EXIT
-          app="$RUNNER_TEMP/bundle-check/BAE.app"
-          mkdir -p "$(dirname "$app")"
-          ditto "$mount/BAE.app" "$app"
-          test -x "$app/Contents/MacOS/bae"
-          version="$(jq -er .version size-report.json)"
-          for key in CFBundleShortVersionString CFBundleVersion; do
-            test "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" = "${version%%[-+]*}"
-          done
-          xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");CI;" "$app"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          codesign --display --verbose=2 "$app"
-          verdict="$(spctl --assess --type exec -vv "$app" 2>&1 || true)"
-          echo "spctl: $verdict"
-          syspolicy_check distribution "$app" || true
-          if ! grep -Eq ': (rejected|accepted)$' <<<"$verdict"; then
-            echo "::error::BAE.app has a code signature error: $verdict"
-            exit 1
-          fi
+          run() {
+            echo "=================== $1 (started $(date -u +%T))"
+            shift
+            cargo test --workspace --locked --bin bae -- "$@" > out.txt 2>&1
+            echo "exit $?"
+            grep -E '^\[exp gpu-(lost|wait)\]|FAILED|panicked|freeze failed|^test result' out.txt | head -60
+            echo "--- gui starts around a loss:"
+            lost="$(grep -m1 -n '^\[exp gpu-lost\]' out.txt | cut -d: -f1)"
+            if [ -n "$lost" ]; then sed -n "$((lost > 60 ? lost - 60 : 1)),$((lost + 5))p" out.txt | grep -E '^\[exp|^test '; fi
+          }
+          run "A1 whole suite, default threads"
+          run "A2 whole suite, default threads"
+          run "A3 whole suite, default threads"
+          run "B  vision tests only" acceptance::vision
+          run "B2 vision tests only" acceptance::vision
+          run "C  whole suite without the fill tests" --skip acceptance::vision::content_aware --skip acceptance::vision::reference_frame
+          run "D  whole suite, 2 threads" --test-threads=2
+          run "E  whole suite, 1 thread" --test-threads=1
 
-      - name: Upload package and size report
-        if: ${{ !cancelled() && (github.ref_type != 'tag' || success()) }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: bae-${{ matrix.target }}
-          path: |
-            ${{ steps.package.outputs.archive }}
-            size-report.json
-            shortcut-sweep.md
-          # Earlier failures already fail the job; still upload whatever exists.
-          if-no-files-found: warn
-          retention-days: 14
+      - name: TDR and device-removal events
+        if: always()
+        shell: pwsh
+        run: |
+          $since = (Get-Date).AddHours(-3)
+          Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=$since} -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -match 'Display|dxgkrnl|BasicRender|Dxgk' -or $_.Id -in 4101,4097 } |
+            Format-List TimeCreated,ProviderName,Id,LevelDisplayName,Message
+          Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=$since} -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match 'LiveKernelEvent|TDR|dxgkrnl|BasicRender|141|117' } |
+            Format-List TimeCreated,ProviderName,Id,Message
+          Get-ChildItem C:\Windows\LiveKernelReports -Recurse -ErrorAction SilentlyContinue | Format-Table FullName,Length,LastWriteTime

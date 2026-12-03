@@ -178,6 +178,21 @@ pub struct DeviceLostInfo {
     pub message: String,
 }
 
+/// EXPERIMENT: UTC time of day (HH:MM:SS.mmm), to line up with the CI log.
+pub fn exp_elapsed() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let ms = now.as_millis() % 86_400_000;
+    format!(
+        "{:02}:{:02}:{:02}.{:03}",
+        ms / 3_600_000,
+        ms / 60_000 % 60,
+        ms / 1000 % 60,
+        ms % 1000
+    )
+}
+
 impl fmt::Display for DeviceLostInfo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.destroyed {
@@ -704,9 +719,21 @@ impl GpuContext {
     /// poll, so presents on other threads are never held up.
     pub fn wait_until(&self, mut ready: impl FnMut() -> bool) -> Result<(), GpuError> {
         let mut round = 0u32;
+        let exp_started = std::time::Instant::now();
         loop {
             self.device.poll(wgpu::PollType::Poll)?;
             if ready() {
+                let took = exp_started.elapsed();
+                if took > std::time::Duration::from_millis(500) {
+                    use std::io::Write;
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "[exp gpu-wait] t={} waited={:.3}s thread={:?}",
+                        exp_elapsed(),
+                        took.as_secs_f64(),
+                        std::thread::current().name()
+                    );
+                }
                 return Ok(());
             }
             if let Some(info) = self.lost_info() {

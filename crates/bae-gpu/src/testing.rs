@@ -35,7 +35,21 @@ pub fn shared_context() -> Option<Arc<GpuContext>> {
     static SHARED: OnceLock<Shared> = OnceLock::new();
     let shared = SHARED.get_or_init(|| {
         match GpuContext::new_headless(GpuContextDescriptor::default().with_env()) {
-            Ok(ctx) => Shared::Ready(ctx),
+            Ok(ctx) => {
+                // EXPERIMENT: when and where the shared device is lost.
+                let weak = Arc::downgrade(&ctx);
+                ctx.on_device_lost(move |info| {
+                    use std::io::Write;
+                    let reason = weak.upgrade().and_then(|g| g.removed_reason());
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "[exp gpu-lost] t={} thread={:?} info={info} reason={reason:?}",
+                        crate::context::exp_elapsed(),
+                        std::thread::current().name()
+                    );
+                });
+                Shared::Ready(ctx)
+            }
             Err(error @ GpuError::NoAdapter { .. }) => Shared::NoAdapter(error.to_string()),
             Err(error) => Shared::Failed(error.to_string()),
         }
