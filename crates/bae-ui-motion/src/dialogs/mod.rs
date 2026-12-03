@@ -675,10 +675,14 @@ impl bae_ui::DialogHost for MotionDialogs {
         let s = session.lock();
         // The Timeline's keyframe and marker dialogs are modal too: Return
         // and Esc are theirs, never a shortcut of the panel under them.
-        shared(resources).is_open() || s.loading_lut.is_some() || s.key_dialog.is_some()
+        shared(resources).is_open()
+            || s.loading_lut.is_some()
+            || s.key_dialog.is_some()
+            || s.mini_flow.is_some()
     }
 
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        crate::timeline::navigation::show(ctx, &crate::common::session(cx.resources));
         crate::import::auto_reload::on_focus(ctx, cx);
         if crate::effects::lut::poll(ctx, cx) {
             return;

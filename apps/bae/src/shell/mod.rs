@@ -35,6 +35,8 @@ mod win_import;
 #[cfg(any(windows, test))]
 mod win_keys;
 #[cfg(windows)]
+mod win_menu_colors;
+#[cfg(windows)]
 mod win_save;
 mod window_state;
 
@@ -262,7 +264,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     #[cfg(windows)]
     {
         use winit::platform::windows::EventLoopBuilderExtWindows as _;
-        builder.with_msg_hook(win_keys::hook);
+        builder.with_msg_hook(win_keys::hook());
     }
     let event_loop = match builder.build() {
         Ok(event_loop) => event_loop,
@@ -1651,6 +1653,8 @@ impl Shell {
         }
         self.ui_passes += 1;
         if let Some(menu) = &mut self.menu {
+            #[cfg(windows)]
+            menu.sync_theme(&view.window);
             let open = workspace.open_panels();
             let cx = bae_ui::menu::MenuContext::new(
                 document.stage(),

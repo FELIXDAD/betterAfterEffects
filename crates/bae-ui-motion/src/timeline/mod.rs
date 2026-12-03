@@ -27,6 +27,7 @@ mod switches;
 #[cfg(test)]
 mod tests;
 mod waveform;
+mod wheel;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -354,25 +355,6 @@ pub struct TimelinePanel {
 /// Comp time ↔ x in the graph.
 /// Time zoom per Alt + wheel notch.
 const ALT_WHEEL_ZOOM: f32 = 1.25;
-
-/// Mouse wheel notches turned with Alt/Option held this frame (up > 0).
-fn alt_wheel_notches(i: &egui::InputState) -> f32 {
-    i.events
-        .iter()
-        .filter_map(|e| match e {
-            egui::Event::MouseWheel {
-                unit,
-                delta,
-                modifiers,
-                ..
-            } if modifiers.alt => Some(match unit {
-                egui::MouseWheelUnit::Point => delta.y / 50.0,
-                egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => delta.y,
-            }),
-            _ => None,
-        })
-        .sum()
-}
 
 #[derive(Clone, Copy)]
 pub(crate) struct TimeAxis {
@@ -1286,17 +1268,10 @@ impl TimelinePanel {
         // zoom over the time graph. Around the pointer over the graph, else
         // around the current time.
         let graph_area = Rect::from_min_max(pos2(graph_left, tabs.bottom()), full.max);
-        let notches = if ui.rect_contains_pointer(Rect::from_min_max(
-            pos2(full.left(), tabs.bottom()),
-            full.max,
-        )) {
-            ui.input(alt_wheel_notches)
-        } else {
-            0.0
-        };
-        if notches != 0.0 {
-            ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
-        }
+        let notches = wheel::zoom_notches(
+            ui,
+            Rect::from_min_max(pos2(full.left(), tabs.bottom()), full.max),
+        );
         let pinch = cfg!(target_os = "macos") && ui.rect_contains_pointer(graph_area);
         let smart = pinch && crate::viewer::smart_zoom(ui.ctx());
         let factor = if pinch {
@@ -1387,6 +1362,18 @@ impl TimelinePanel {
             pos2(full.left(), colrow.bottom()),
             pos2(full.right(), foot.top()),
         );
+        // The ruler, column titles and footer are outside the row ScrollArea.
+        // In a short dock the outer ScrollArea needs these surfaces to reach the footer.
+        if full.height() > MIN_PANEL_H
+            && ui.rect_contains_pointer(Rect::from_min_max(tabs.left_bottom(), full.max))
+            && !ui.rect_contains_pointer(body)
+            && ui.ctx().dragged_id().is_none()
+        {
+            let dy = ui.input_mut(|i| std::mem::take(&mut i.smooth_scroll_delta.y));
+            if dy != 0.0 {
+                self.pan_rows = Some((self.rows_offset - dy).max(0.0));
+            }
+        }
         let graph_body = Rect::from_min_max(
             pos2(graph_left, body.top()),
             pos2(full.right(), body.bottom()),
@@ -1509,6 +1496,8 @@ impl TimelinePanel {
         let mut layer_rows: Vec<(Rect, PrimPath)> = Vec::new();
         let mut prop_rows: Vec<(Rect, PrimPath, String)> = Vec::new();
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
+        // show_rows measures the stride on its parent before allocating the visible rows.
+        child.spacing_mut().item_spacing.y = 0.0;
         let pixel_motion = cx
             .resources
             .get::<crate::gpu_preview::PreviewEffects>()
@@ -1530,8 +1519,6 @@ impl TimelinePanel {
             }
         }
         let scrolled = area.show_rows(&mut child, ROW_H, rows.len(), |ui, range| {
-            // Rows touch, as in AE (a 1-point line between them).
-            ui.spacing_mut().item_spacing.y = 0.0;
             let mut outline = ui.new_child(egui::UiBuilder::new().id_salt("outline_rows"));
             let mut clip = ui.clip_rect();
             clip.max.x = clip.max.x.min(graph_left - 2.0);
@@ -1764,7 +1751,6 @@ impl TimelinePanel {
             switches_x,
             render_time,
         );
-        navigation::show(ui, stage, &session);
         self.columns.scrollbar(ui, foot, cols);
 
         // Keyframe dialogs (modal; Enter and Esc are theirs).
