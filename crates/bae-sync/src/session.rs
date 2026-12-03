@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
 use bae_model::StageEvent;
-use bae_model::loro::VersionVector;
+use bae_model::loro::{Counter, PeerID, VersionVector};
 
 use crate::client::ClientId;
 use crate::docs::{DocSet, Imported};
@@ -116,6 +116,60 @@ impl InFlight {
     }
 }
 
+/// What the update of a document that did not fit in one message
+/// ([`SyncError::MessageTooLarge`]) was made of: for each Loro peer whose ops
+/// the remote lacked, how many of them it had, and the local version then.
+/// Local edits only make the update larger, and so do the remote getting
+/// other peers' ops (from collaborators) or losing some; it can only get
+/// smaller once the remote has more ops of one of these peers (it got them
+/// another way: a shared folder, another client of the hub). Until then
+/// exporting it again (up to hundreds of MiB, on the thread that owns the
+/// stage) would only fail again.
+///
+/// That holds as long as the local document still holds what did not fit:
+/// its version only grows. A document replaced under the same key (a
+/// sublayer deleted and created again) has a new history, and its update is
+/// a different one: tried at once.
+#[derive(Debug)]
+struct TooLarge {
+    lacked: Vec<(PeerID, Counter)>,
+    /// The local version whose update did not fit.
+    local: VersionVector,
+}
+
+impl TooLarge {
+    fn new(local: &VersionVector, known: &VersionVector) -> Self {
+        let lacked = local
+            .iter()
+            .filter_map(|(peer, &end)| {
+                let had = counter(known, peer);
+                (end.max(0) > had).then_some((*peer, had))
+            })
+            .collect();
+        TooLarge {
+            lacked,
+            local: local.clone(),
+        }
+    }
+
+    /// Whether the update may have become smaller now that the local
+    /// document is at `local` and the remote has `known`: the remote has
+    /// more of the ops it lacked, or the document is not the one that did
+    /// not fit (it was replaced).
+    fn may_fit(&self, local: &VersionVector, known: &VersionVector) -> bool {
+        !local.includes_vv(&self.local)
+            || self
+                .lacked
+                .iter()
+                .any(|(peer, had)| counter(known, peer) > *had)
+    }
+}
+
+/// How many ops of `peer` `vv` includes.
+fn counter(vv: &VersionVector, peer: &PeerID) -> Counter {
+    vv.get(peer).copied().unwrap_or(0).max(0)
+}
+
 /// Settings of a [`SyncSession`].
 #[derive(Clone, Debug)]
 pub struct SessionConfig {
@@ -160,11 +214,14 @@ pub struct SessionConfig {
     /// Flow control: no document data is sent while more than this many bytes
     /// wait in the transport ([`Transport::backlog`]: a hub connection whose
     /// peer reads slowly, a queue a background thread has not written yet).
-    /// Receiving, `Hello`s, presence and snapshot answers go on. Once it
-    /// drained, sending goes on with the document it stopped at, so every
-    /// document gets its turn. Checked before each document, so one message
-    /// of any size goes out when the backlog is below this (a newcomer's
-    /// first sync of a large sublayer): at most this plus one message waits.
+    /// Receiving, `Hello`s, presence and snapshot answers go on; an answer
+    /// first sends the document's ops the remote is not known to have as an
+    /// update, those held back here included, so it may be two messages.
+    /// Once it drained, sending goes on with the document it stopped at, so
+    /// every document gets its turn. Checked before each document, so one
+    /// message of any size goes out when the backlog is below this (a
+    /// newcomer's first sync of a large sublayer): at most this plus one
+    /// message waits, besides snapshot answers.
     ///
     /// It bounds memory: without it, everything the peer lacks is queued at
     /// once (a newcomer joining a large project over a VPN). Resends are
@@ -187,9 +244,11 @@ pub struct SessionConfig {
     /// write ([`crate::DirTransport::open_read_only`]). [`crate::Connection`]
     /// sets it from the access the remote granted. The hub drops such data
     /// anyway, and takes only small messages from read-only connections (its
-    /// `read_only_max_incoming`): a viewer with more local edits than that in
-    /// one document would be dropped each time it sent them, which is after
-    /// every `Hello` of the hub and every reconnect. `Hello`s, presence and
+    /// `read_only_max_incoming`, which it tells the client in the
+    /// handshake): sending them anyway costs the export and the transfer
+    /// after every `Hello` of the hub and every reconnect, and a document
+    /// over that limit is skipped as too large (a client that does not read
+    /// the hub's limit, an older build, is dropped each time). `Hello`s, presence and
     /// receiving go on as usual; local edits stay local
     /// ([`unsynced`](SyncSession::unsynced) keeps listing them, nothing counts
     /// as on its way). Default `true`.
@@ -223,7 +282,17 @@ pub struct PumpOutcome {
     /// collaborator created). Once the document exists locally the session asks
     /// the remote for its contents.
     pub unknown_docs: Vec<DocKey>,
-    /// Messages that were skipped (corrupt payloads, unknown message types).
+    /// Problems with single messages or documents; the link is still usable:
+    /// received data that could not be imported (corrupt payload, model
+    /// error), a document that could not be exported, one whose changes do
+    /// not fit in one message on this link ([`SyncError::MessageTooLarge`]:
+    /// reported when skipped, then not exported again until the update may
+    /// have become smaller or after [`SyncSession::reset`], and reported
+    /// again if that retry does not fit either, see
+    /// [`SyncSession::too_large`]; a snapshot answer that does not fit is
+    /// reported once per link), or our presence that does not fit (no
+    /// `doc`; not sent until it changes, reported again only after one
+    /// fitted).
     pub errors: Vec<SyncError>,
     /// Someone came online, went offline or changed their presence.
     pub presence_changed: bool,
@@ -236,6 +305,9 @@ pub struct PumpOutcome {
 pub struct SyncStats {
     pub messages_sent: u64,
     pub messages_received: u64,
+    /// Bytes of document data handed to the transport, also of sends that
+    /// failed; not of those it refused as too large
+    /// ([`SyncError::MessageTooLarge`]: nothing was sent).
     pub bytes_sent: u64,
     pub bytes_received: u64,
     /// Payloads imported into a document.
@@ -285,6 +357,16 @@ pub struct SyncSession {
     /// document once and only documents we have (so never more than we have
     /// documents).
     snapshot_requests: VecDeque<DocKey>,
+    /// Documents whose update did not fit in one message: not exported again
+    /// until it may have become smaller (see [`TooLarge`]) or `reset`.
+    too_large: BTreeMap<DocKey, TooLarge>,
+    /// Documents whose snapshot did not fit in one message, with the local
+    /// version then: a snapshot is the whole history plus the current state
+    /// and seldom gets smaller, so their snapshot requests are not answered
+    /// (nor kept) until `reset`, or until the document is replaced (its
+    /// version no longer includes this one, see [`TooLarge`]), rather than
+    /// exporting the whole document again on every request.
+    snapshot_too_large: BTreeMap<DocKey, VersionVector>,
     stats: SyncStats,
     presence: Option<PresenceState>,
     presence_dirty: bool,
@@ -292,6 +374,11 @@ pub struct SyncSession {
     presence_leave: bool,
     presence_seq: u64,
     last_presence: Option<Instant>,
+    /// Our presence did not fit in one message on this link
+    /// ([`SyncError::MessageTooLarge`], reported once): heartbeats are not
+    /// sent, a changed presence is tried again (reported again only after
+    /// one fitted) and `reset` clears it.
+    presence_too_large: bool,
     peers: PresenceTable,
 }
 
@@ -311,12 +398,15 @@ impl SyncSession {
             announced: BTreeSet::new(),
             next_doc: None,
             snapshot_requests: VecDeque::new(),
+            too_large: BTreeMap::new(),
+            snapshot_too_large: BTreeMap::new(),
             stats: SyncStats::default(),
             presence: None,
             presence_dirty: false,
             presence_leave: false,
             presence_seq: initial_seq(),
             last_presence: None,
+            presence_too_large: false,
             peers: PresenceTable::default(),
         }
     }
@@ -392,7 +482,9 @@ impl SyncSession {
 
     /// Forget what the remote has, e.g. after reconnecting to a hub. The next pump
     /// says hello again and nothing is sent until the remote answers. Snapshot
-    /// requests of the old link that are still waiting are dropped.
+    /// requests of the old link that are still waiting are dropped, and
+    /// documents that did not fit in one message on it are tried again
+    /// ([`too_large`](Self::too_large); the new link may take more).
     ///
     /// Presence starts over too: our own goes out again on the next pump (the
     /// new link has not seen it), and who is online is whatever the new link
@@ -411,7 +503,10 @@ impl SyncSession {
         self.next_doc = None;
         // The old link's requests: a new link asks for what it needs itself.
         self.snapshot_requests.clear();
+        self.too_large.clear();
+        self.snapshot_too_large.clear();
         self.presence_dirty = self.presence.is_some();
+        self.presence_too_large = false;
         self.presence_seq = (self.presence_seq + 1).max(initial_seq());
         self.peers = PresenceTable::default();
     }
@@ -459,14 +554,53 @@ impl SyncSession {
     /// the old link: with [`crate::Connection`], which resets the session when
     /// it adopts a new link, ask it only while `Connection::is_online` (the new
     /// remote said hello).
+    ///
+    /// It can stay false for the whole link: [`behind`](Self::behind) lists
+    /// the documents it waits for, and why one may never come (e.g. the
+    /// remote cannot send it in one message). So do not wait for it forever
+    /// (`ConflictConfig::catch_up_timeout`, `ConflictTracker::cancel_offline`).
     pub fn is_caught_up(&self, docs: &dyn DocSet) -> bool {
+        self.confirmed.is_some() && self.behind(docs).is_empty()
+    }
+
+    /// Documents of `docs` the remote showed it has ops of that the local
+    /// version lacks ([`remote_versions`](Self::remote_versions)): what
+    /// [`is_caught_up`](Self::is_caught_up) waits for. Empty before the
+    /// remote said hello. Documents `docs` does not hold are not listed
+    /// ([`PumpOutcome::unknown_docs`]).
+    ///
+    /// Usually they are on their way (a first sync, data the remote's flow
+    /// control holds back) and leave the list as they arrive. That can take
+    /// as long as the transfer: the remote sends one document after another,
+    /// and a large layer is one message (200 MB over 10 Mbit/s is about three
+    /// minutes), so on a first sync of a large project over a slow link
+    /// documents stay listed for minutes. One that stays listed may not be
+    /// coming on this link, and only the remote knows why: its changes do
+    /// not fit in one message to us (spec 2.4: a sublayer over the hub's
+    /// message limit, which the hub skips for this client and only logs;
+    /// nothing tells this side), or what it sent did not import here
+    /// ([`PumpOutcome::errors`]), or Loro holds ops back for missing
+    /// dependencies. This side cannot tell those from a slow transfer.
+    /// Meanwhile a `crate::Connection` still shows online and nothing
+    /// unsynced (that is about local edits). So show listed documents as
+    /// "not received yet" while online. Lack of progress is a hint at best:
+    /// [`SyncStats::bytes_received`] grows only when a whole message has
+    /// arrived, and a large layer is one message, so it stays flat for the
+    /// whole of that transfer (up to the hub's `max_message`, 256 MiB, over
+    /// the link's speed: about 7 minutes at 5 Mbit/s). Only the hub knows
+    /// that it skipped a document, and logs it.
+    pub fn behind(&self, docs: &dyn DocSet) -> Vec<DocKey> {
         let Some(remote) = &self.confirmed else {
-            return false;
+            return Vec::new();
         };
-        remote.iter().all(|(key, theirs)| {
-            docs.version(key)
-                .is_none_or(|ours| ours.includes_vv(theirs))
-        })
+        remote
+            .iter()
+            .filter(|(key, theirs)| {
+                docs.version(key)
+                    .is_some_and(|ours| !ours.includes_vv(theirs))
+            })
+            .map(|(key, _)| key.clone())
+            .collect()
     }
 
     /// Snapshot requests of the remote waiting for an answer
@@ -477,7 +611,9 @@ impl SyncSession {
     }
 
     /// Documents with local ops the remote is not known to have yet ("unsynced
-    /// changes"). Everything counts as unsynced before the remote said hello.
+    /// changes"). Everything counts as unsynced before the remote said hello,
+    /// and so does a document whose changes do not fit in one message
+    /// ([`too_large`](Self::too_large)): nothing of it was sent.
     pub fn unsynced(&self, docs: &dyn DocSet) -> Vec<DocKey> {
         docs.doc_keys()
             .into_iter()
@@ -496,12 +632,67 @@ impl SyncSession {
             .collect()
     }
 
+    /// Our presence did not fit in one message on this link
+    /// ([`SyncError::MessageTooLarge`] without a document, reported once in
+    /// [`PumpOutcome::errors`]): it is not sent, so the others see our last
+    /// presence that fitted until it expires, then not us. False again once
+    /// a smaller one went out, after we cleared it, or after
+    /// [`reset`](Self::reset). A changed presence that still does not fit
+    /// is not reported again, so show this state (e.g. "others cannot see
+    /// your selection: it is too large") rather than one notice per error.
+    pub fn presence_too_large(&self) -> bool {
+        self.presence_too_large && self.presence.is_some()
+    }
+
+    /// Documents of `docs` with changes the remote lacks that are not sent
+    /// because they do not fit in one message on this link
+    /// ([`Transport::max_message_size`], [`SyncError::MessageTooLarge`]; e.g.
+    /// a sublayer over a hub's message limit). They are also in
+    /// [`unsynced`](Self::unsynced). Each was reported in
+    /// [`PumpOutcome::errors`] when skipped; it is exported again only once
+    /// the remote has more of the ops it lacked (it got them another way), or
+    /// after [`reset`](Self::reset), and reported again if it still does not
+    /// fit. A snapshot answer that does not fit is not listed (the remote
+    /// usually has everything then): it is only reported, once per link. Local edits only make the update larger, so
+    /// they do not make it try again. A document replaced under the same key
+    /// (a sublayer deleted and created again) is not listed: it is another
+    /// document, tried on the next send.
+    pub fn too_large(&self, docs: &dyn DocSet) -> Vec<DocKey> {
+        self.too_large
+            .iter()
+            .filter(|(key, memo)| {
+                docs.version(key).is_some_and(|local| {
+                    local.includes_vv(&memo.local)
+                        && !self
+                            .remote
+                            .as_ref()
+                            .and_then(|r| r.get(*key))
+                            .is_some_and(|known| known.includes_vv(&local))
+                })
+            })
+            .map(|(key, _)| key.clone())
+            .collect()
+    }
+
+    /// Whether `doc`'s snapshot is taken not to fit in one message on this
+    /// link: it did not, and the document is still the one it was then (it
+    /// seldom gets smaller, see `snapshot_too_large`).
+    fn snapshot_too_large(&self, docs: &dyn DocSet, doc: &DocKey) -> bool {
+        self.snapshot_too_large.get(doc).is_some_and(|then| {
+            docs.version(doc)
+                .is_some_and(|local| local.includes_vv(then))
+        })
+    }
+
     /// Exchange messages without blocking: say hello when due, import what
     /// arrived, send what the remote lacks. Call it after local edits and whenever
     /// the transport signals incoming data (or on a timer).
     ///
     /// Errors are transport failures; the link must be re-established (then call
-    /// [`reset`](Self::reset)). Payloads received before the failure are still
+    /// [`reset`](Self::reset)). So is a `Hello` that does not fit in one
+    /// message on the link ([`SyncError::MessageTooLarge`] with no `doc`),
+    /// which the link cannot do without; document data and our presence that
+    /// do not fit are only skipped (in [`PumpOutcome::errors`]). Payloads received before the failure are still
     /// imported (their [`StageEvent`]s reach `Stage::subscribe` listeners; the
     /// outcome itself is lost with the error), and snapshot requests received
     /// before it are still kept and answered (at most
@@ -543,6 +734,7 @@ impl SyncSession {
         for doc in incoming.snapshot_requests {
             if self.config.send_data
                 && docs.version(&doc).is_some()
+                && !self.snapshot_too_large(docs, &doc)
                 && !self.snapshot_requests.contains(&doc)
             {
                 self.snapshot_requests.push_back(doc);
@@ -750,6 +942,30 @@ impl SyncSession {
     /// Answer a `SnapshotRequest` (after this pump's import): a snapshot of the
     /// whole document. Documents we do not have are not answered, nor is
     /// anything without `send_data`.
+    ///
+    /// The document's ops the remote is not known to have go out first, as
+    /// an update ([`send_missing`](Self::send_missing) would send them
+    /// later, held back by `min_send_interval`), so the snapshot holds
+    /// nothing that was not sent otherwise. A shared folder may not write
+    /// the snapshot (larger than a log record, spec 4.3) and keeps its log
+    /// as it is; counting edits that only the snapshot carried as sent
+    /// would leave the log a gap that no session sends again. Neither waits
+    /// for flow control (`max_backlog`): on a held-back link the update is
+    /// mostly what flow control held back, so one answer can leave two
+    /// messages more waiting (a hub that answers a slow client's requests can
+    /// reach its `max_unsent` and drop it; BAE clients send none over a hub).
+    ///
+    /// A snapshot that does not fit in one message
+    /// ([`SyncError::MessageTooLarge`]) is reported in `out.errors` and not
+    /// counted as sent. A snapshot holds the whole history plus the current
+    /// state, so it seldom gets smaller (only when removed or overwritten
+    /// values free more state than the ops since added): later requests for
+    /// that document are not answered on this link (not exported again on
+    /// every request) until [`reset`](Self::reset), or until the document is
+    /// replaced under the same key. BAE's own snapshot requests come from
+    /// shared folders (compaction, takeover, repair: spec 4.3); BAE clients
+    /// do not send them over a hub link, but the protocol allows it and the
+    /// relay answers them like any other.
     fn send_snapshot(
         &mut self,
         docs: &dyn DocSet,
@@ -757,30 +973,73 @@ impl SyncSession {
         doc: DocKey,
         out: &mut PumpOutcome,
     ) -> Result<(), SyncError> {
-        if !self.config.send_data {
+        if !self.config.send_data || self.snapshot_too_large(docs, &doc) {
             return Ok(());
         }
         let Some(version) = docs.version(&doc) else {
             return Ok(());
         };
-        match docs.export_snapshot(&doc) {
-            Ok(data) => {
+        if let Some(mut remote) = self.remote.take() {
+            let known = remote.entry(doc.clone()).or_default();
+            let sent = if known.includes_vv(&version)
+                || self
+                    .too_large
+                    .get(&doc)
+                    .is_some_and(|t| !t.may_fit(&version, known))
+            {
+                None
+            } else {
+                self.send_updates(docs, transport, &doc, &version, known, out)
+            };
+            self.remote = Some(remote);
+            if let Some(Err(e)) = sent {
+                return Err(e);
+            }
+        }
+        let data = match docs.export_snapshot(&doc) {
+            Ok(data) => data,
+            Err(e) => {
+                out.errors.push(e);
+                return Ok(());
+            }
+        };
+        let msg = Message::Snapshot {
+            doc: doc.clone(),
+            version: version.clone(),
+            data,
+        };
+        match self.send(transport, msg, out) {
+            Err(e @ SyncError::MessageTooLarge { .. }) => {
+                self.snapshot_too_large.insert(doc, version);
+                out.errors.push(e);
+                Ok(())
+            }
+            // Counted as sent even when the send failed otherwise, as in
+            // `send_missing`.
+            r => {
+                self.snapshot_too_large.remove(&doc);
                 if let Some(remote) = &mut self.remote {
                     remote.entry(doc.clone()).or_default().merge(&version);
                     if self.config.hello_interval.is_some() {
                         self.in_flight.sent(&doc, self.hello_seq, &version);
                     }
                 }
-                self.send(transport, Message::Snapshot { doc, version, data }, out)
-            }
-            Err(e) => {
-                out.errors.push(e);
-                Ok(())
+                r
             }
         }
     }
 
     /// Send our presence when it changed or the heartbeat is due, or "left".
+    ///
+    /// A presence that does not fit in one message on the link
+    /// ([`SyncError::MessageTooLarge`]: its selection or `editing` lists are
+    /// very long and the link takes little, e.g. a hub's read-only limit) is
+    /// skipped like a document: reported once in `out.errors`, not sent again
+    /// until it changes, and the link goes on. Others see our last presence
+    /// that fitted until it expires (`presence_ttl`). Failing the pump
+    /// instead would drop the link and send the same presence after every
+    /// reconnect, so a viewer selecting many layers would go offline for
+    /// good.
     fn maybe_presence(
         &mut self,
         transport: &mut dyn Transport,
@@ -791,9 +1050,10 @@ impl SyncSession {
             None
         } else if let Some(p) = &self.presence {
             let due = self.presence_dirty
-                || self.last_presence.is_none_or(|t| {
-                    now.saturating_duration_since(t) >= self.config.presence_heartbeat
-                });
+                || (!self.presence_too_large
+                    && self.last_presence.is_none_or(|t| {
+                        now.saturating_duration_since(t) >= self.config.presence_heartbeat
+                    }));
             if !due {
                 return Ok(());
             }
@@ -808,7 +1068,17 @@ impl SyncSession {
             ttl_ms: u32::try_from(self.config.presence_ttl.as_millis()).unwrap_or(u32::MAX),
             state,
         };
-        self.send(transport, msg, out)?;
+        match self.send(transport, msg, out) {
+            Ok(()) => self.presence_too_large = false,
+            // "Left" carries no state and always fits.
+            Err(e @ SyncError::MessageTooLarge { .. }) if !self.presence_leave => {
+                if !self.presence_too_large {
+                    self.presence_too_large = true;
+                    out.errors.push(e);
+                }
+            }
+            Err(e) => return Err(e),
+        }
         self.presence_dirty = false;
         self.presence_leave = false;
         self.last_presence = Some(now);
@@ -854,8 +1124,16 @@ impl SyncSession {
     /// Send every document's ops the remote is not known to have. Returns whether
     /// anything was sent. A failed send does not stop the others: they are
     /// already counted as sent, and a transport can fail one message and take
-    /// the next (a shared folder whose log for one document cannot be written,
-    /// a message over the hub's size limit). The first error is returned.
+    /// the next (a shared folder whose log for one document cannot be
+    /// written). The first error is returned.
+    ///
+    /// A document whose update does not fit in one message
+    /// ([`SyncError::MessageTooLarge`]: nothing was sent, the link is fine) is
+    /// only skipped: reported in `out.errors`, not counted as sent (so not
+    /// known by the remote, not on its way, and unsynced), and not exported
+    /// again until it may have become smaller ([`TooLarge`]). What is
+    /// remembered of documents no longer in `docs` (a sublayer removed) is
+    /// forgotten here.
     ///
     /// With `flow`, stops before a document while the transport's backlog is
     /// over `max_backlog`; the next call starts with that document. Sends
@@ -875,6 +1153,13 @@ impl SyncSession {
         };
         let max_backlog = self.config.max_backlog.filter(|_| flow);
         let mut keys = docs.doc_keys();
+        if !self.too_large.is_empty() || !self.snapshot_too_large.is_empty() {
+            // A set: searching `keys` for each memo would cost documents x
+            // memos on every pump when many documents do not fit.
+            let present: BTreeSet<&DocKey> = keys.iter().collect();
+            self.too_large.retain(|k, _| present.contains(k));
+            self.snapshot_too_large.retain(|k, _| present.contains(k));
+        }
         if let Some(next) = self.next_doc.take()
             && let Some(i) = keys.iter().position(|k| *k == next)
         {
@@ -888,6 +1173,16 @@ impl SyncSession {
             };
             let known = remote.entry(key.clone()).or_default();
             if known.includes_vv(&local) {
+                self.too_large.remove(&key);
+                continue;
+            }
+            // Did not fit, and cannot have become smaller since: skipped
+            // before flow control, so it never holds up the others.
+            if self
+                .too_large
+                .get(&key)
+                .is_some_and(|t| !t.may_fit(&local, known))
+            {
                 continue;
             }
             if let Some(max) = max_backlog
@@ -897,23 +1192,11 @@ impl SyncSession {
                 self.stats.held_back += 1;
                 break;
             }
-            match docs.export_updates(&key, known) {
-                Ok(data) => {
-                    known.merge(&local);
-                    if self.config.hello_interval.is_some() {
-                        self.in_flight.sent(&key, self.hello_seq, &local);
-                    }
-                    sent = true;
-                    let msg = Message::Updates {
-                        doc: key,
-                        version: local,
-                        data,
-                    };
-                    if let Err(e) = self.send(transport, msg, out) {
-                        failed.get_or_insert(e);
-                    }
+            if let Some(r) = self.send_updates(docs, transport, &key, &local, known, out) {
+                sent = true;
+                if let Err(e) = r {
+                    failed.get_or_insert(e);
                 }
-                Err(e) => out.errors.push(e),
             }
         }
         self.remote = Some(remote);
@@ -923,19 +1206,77 @@ impl SyncSession {
         }
     }
 
+    /// Send `key`'s ops from `known` (what the remote is known to have) to
+    /// `local` as one `Updates`, and count them in `known` as sent, also
+    /// when the send failed otherwise (the transport may have taken it;
+    /// the error is returned). `None`: nothing was sent, because the export
+    /// failed or the message does not fit in one message on the link (only
+    /// this document is stuck, spec 2.4: remembered in `too_large`). Both
+    /// are in `out.errors`.
+    fn send_updates(
+        &mut self,
+        docs: &dyn DocSet,
+        transport: &mut dyn Transport,
+        key: &DocKey,
+        local: &VersionVector,
+        known: &mut VersionVector,
+        out: &mut PumpOutcome,
+    ) -> Option<Result<(), SyncError>> {
+        let data = match docs.export_updates(key, known) {
+            Ok(data) => data,
+            Err(e) => {
+                out.errors.push(e);
+                return None;
+            }
+        };
+        let msg = Message::Updates {
+            doc: key.clone(),
+            version: local.clone(),
+            data,
+        };
+        match self.send(transport, msg, out) {
+            Err(e @ SyncError::MessageTooLarge { .. }) => {
+                self.too_large
+                    .insert(key.clone(), TooLarge::new(local, known));
+                out.errors.push(e);
+                None
+            }
+            r => {
+                self.too_large.remove(key);
+                known.merge(local);
+                if self.config.hello_interval.is_some() {
+                    self.in_flight.sent(key, self.hello_seq, local);
+                }
+                Some(r)
+            }
+        }
+    }
+
+    /// Hand `msg` to the transport. Its data counts in
+    /// [`SyncStats::bytes_sent`] unless the transport refused it as too large.
     fn send(
         &mut self,
         transport: &mut dyn Transport,
         msg: Message,
         out: &mut PumpOutcome,
     ) -> Result<(), SyncError> {
-        if let Message::Updates { data, .. } | Message::Snapshot { data, .. } = &msg {
-            self.stats.bytes_sent += data.len() as u64;
+        let data = match &msg {
+            Message::Updates { data, .. } | Message::Snapshot { data, .. } => data.len() as u64,
+            _ => 0,
+        };
+        match transport.send(msg) {
+            Ok(()) => {
+                self.stats.bytes_sent += data;
+                self.stats.messages_sent += 1;
+                out.sent += 1;
+                Ok(())
+            }
+            Err(e @ SyncError::MessageTooLarge { .. }) => Err(e),
+            Err(e) => {
+                self.stats.bytes_sent += data;
+                Err(e)
+            }
         }
-        transport.send(msg)?;
-        self.stats.messages_sent += 1;
-        out.sent += 1;
-        Ok(())
     }
 }
 
@@ -947,16 +1288,20 @@ mod tests {
     use crate::docs::MemDocs;
 
     /// A link whose backlog grows with every message sent and drains only when
-    /// the test says so.
+    /// the test says so. Refuses messages over `max`, as a hub link does.
     #[derive(Default)]
     struct Lagging {
         inbox: VecDeque<Message>,
         sent: Vec<Message>,
         backlog: usize,
+        max: Option<usize>,
+        /// Messages refused as too large.
+        refused: usize,
     }
 
     impl Transport for Lagging {
         fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            crate::transport::check_size(&msg, self.max).inspect_err(|_| self.refused += 1)?;
             self.backlog += msg.approx_len();
             self.sent.push(msg);
             Ok(())
@@ -968,6 +1313,10 @@ mod tests {
 
         fn backlog(&self) -> usize {
             self.backlog
+        }
+
+        fn max_message_size(&self) -> Option<usize> {
+            self.max
         }
     }
 
@@ -1242,6 +1591,108 @@ mod tests {
         assert_eq!(s.pending_snapshot_requests(), 0);
     }
 
+    /// A snapshot answer goes after the document's ops the remote is not
+    /// known to have, sent as an update although `min_send_interval` holds
+    /// sends back: a shared folder may not write the snapshot (larger than
+    /// a log record, spec 4.3), and edits only the snapshot carried would
+    /// then be in no file while the session counts them as sent. Other
+    /// documents stay held back.
+    #[test]
+    fn a_snapshot_answer_goes_after_the_documents_unsent_ops() {
+        let mut docs = five_docs();
+        let mut config = SessionConfig::new(ClientId::new("me").unwrap());
+        config.hello_interval = None;
+        config.min_send_interval = Duration::from_secs(60);
+        let mut s = SyncSession::new(config);
+        let mut t = Lagging::default();
+        t.inbox.push_back(Message::hello(
+            ClientId::new("shared-folder").unwrap(),
+            Vec::new(),
+        ));
+        let start = Instant::now();
+        s.pump_at(&mut docs, &mut t, start).unwrap();
+        assert_eq!(t.data_sent().len(), 5);
+        set(&docs, "a", text(10, 20));
+        set(&docs, "b", text(11, 20));
+        t.inbox
+            .push_back(Message::SnapshotRequest { doc: key("a") });
+        s.pump_at(&mut docs, &mut t, start + Duration::from_secs(1))
+            .unwrap();
+        let sent: Vec<(String, bool)> = t
+            .sent
+            .drain(..)
+            .filter_map(|m| match m {
+                Message::Updates { doc, .. } => Some((doc.to_string(), false)),
+                Message::Snapshot { doc, .. } => Some((doc.to_string(), true)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sent, [("a".into(), false), ("a".into(), true)]);
+        assert_eq!(s.unsynced(&docs), [key("b")]);
+    }
+
+    /// The update sent before a snapshot answer fails (not for its size):
+    /// the error is returned, as for any send, and that document's snapshot
+    /// is not sent after it (the link failed; the snapshot would claim the
+    /// update arrived). Its ops count as sent, as in `send_missing`. The
+    /// next waiting request is still answered.
+    #[test]
+    fn a_failed_update_before_a_snapshot_answer_is_returned_without_the_snapshot() {
+        /// Fails every update once `fail` is set; takes everything else.
+        #[derive(Default)]
+        struct FailsUpdates {
+            inbox: VecDeque<Message>,
+            sent: Vec<(String, &'static str)>,
+            fail: bool,
+        }
+
+        impl Transport for FailsUpdates {
+            fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+                match &msg {
+                    Message::Updates { doc, .. } => {
+                        if self.fail {
+                            return Err(SyncError::Closed);
+                        }
+                        self.sent.push((doc.to_string(), "update"));
+                    }
+                    Message::Snapshot { doc, .. } => self.sent.push((doc.to_string(), "snapshot")),
+                    _ => {}
+                }
+                Ok(())
+            }
+
+            fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+                Ok(self.inbox.pop_front())
+            }
+        }
+
+        let mut docs = five_docs();
+        let mut config = SessionConfig::new(ClientId::new("me").unwrap());
+        config.hello_interval = None;
+        config.min_send_interval = Duration::from_secs(60);
+        let mut s = SyncSession::new(config);
+        let mut t = FailsUpdates::default();
+        t.inbox.push_back(Message::hello(
+            ClientId::new("shared-folder").unwrap(),
+            Vec::new(),
+        ));
+        let start = Instant::now();
+        s.pump_at(&mut docs, &mut t, start).unwrap();
+        assert_eq!(t.sent.len(), 5);
+        t.sent.clear();
+        set(&docs, "a", text(10, 20));
+        t.inbox
+            .push_back(Message::SnapshotRequest { doc: key("a") });
+        t.inbox
+            .push_back(Message::SnapshotRequest { doc: key("b") });
+        t.fail = true;
+        let r = s.pump_at(&mut docs, &mut t, start + Duration::from_secs(1));
+        assert!(matches!(r, Err(SyncError::Closed)), "{r:?}");
+        assert_eq!(t.sent, [("b".to_owned(), "snapshot")]);
+        assert!(s.unsynced(&docs).is_empty());
+        assert_eq!(s.pending_snapshot_requests(), 0);
+    }
+
     /// A session on a link that may not write (a read-only hub token) sends no
     /// document data at all: not what the remote lacks, not snapshot answers,
     /// not on `flush`. It still says hello, publishes presence and receives.
@@ -1378,5 +1829,512 @@ mod tests {
         }
         assert_eq!(in_flight(&s), ["a", "b", "c"]);
         assert!(s.unsynced(&docs).is_empty());
+    }
+
+    /// A document whose update does not fit in one message is skipped, not
+    /// sent: not on its way, not known by the remote, unsynced and listed by
+    /// `too_large`, reported once. It does not hold up the others (flow
+    /// control goes on with the next document, the rotation still reaches
+    /// every one), and neither a later pump, the remote's `Hello`s nor
+    /// `flush` export it again. A snapshot answer that does not fit is
+    /// reported once and later requests for it are not kept.
+    #[test]
+    fn a_document_that_does_not_fit_is_skipped_and_reported_once() {
+        let mut docs = MemDocs::new();
+        for (doc, len) in [("a", 8000), ("b", 600), ("c", 600)] {
+            let d = bae_model::loro::LoroDoc::new();
+            d.get_map("m").insert("v", text(len as u64, len)).unwrap();
+            d.commit();
+            let snapshot = d.export(bae_model::loro::ExportMode::Snapshot).unwrap();
+            docs.load(key(doc), &snapshot).unwrap();
+        }
+        let mut config = SessionConfig::new(ClientId::new("app").unwrap());
+        config.hello_interval = Some(Duration::from_secs(3600));
+        config.max_backlog = Some(500);
+        let mut s = SyncSession::new(config);
+        let hub = ClientId::new("hub").unwrap();
+        let hello = |seq, ack| Message::Hello {
+            protocol: PROTOCOL_VERSION,
+            client: hub.clone(),
+            versions: Vec::new(),
+            seq,
+            ack,
+        };
+        let mut t = Lagging {
+            max: Some(4000),
+            ..Lagging::default()
+        };
+        let too_large = |out: &PumpOutcome| {
+            out.errors
+                .iter()
+                .filter(|e| matches!(e, SyncError::MessageTooLarge { .. }))
+                .count()
+        };
+        // `a` does not fit, `b` goes out and fills the backlog, `c` waits.
+        t.inbox.push_back(hello(1, None));
+        let out = s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(too_large(&out), 1, "{:?}", out.errors);
+        assert!(
+            matches!(&out.errors[0], SyncError::MessageTooLarge { doc: Some(d), max: 4000, .. } if *d == key("a")),
+            "{:?}",
+            out.errors
+        );
+        assert_eq!(t.data_sent(), ["b"]);
+        assert_eq!(s.stats().held_back, 1);
+        let in_flight = |s: &SyncSession| {
+            s.in_flight
+                .0
+                .keys()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(in_flight(&s), ["b"]);
+        assert_eq!(s.unsynced(&docs), [key("a"), key("c")]);
+        assert_eq!(s.too_large(&docs), [key("a")]);
+        // The backlog drained: `c`, then nothing. `a` is not tried again,
+        // also not after the hub's `Hello` that acknowledges ours and lists
+        // nothing (it was never on its way), nor by `flush`.
+        for round in 0..3 {
+            t.backlog = 0;
+            if round == 1 {
+                t.inbox.push_back(hello(2, Some(s.hello_seq)));
+            }
+            let out = s.pump(&mut docs, &mut t).unwrap();
+            assert_eq!(too_large(&out), 0, "{:?}", out.errors);
+            let want: &[&str] = if round == 0 { &["c"] } else { &[] };
+            assert_eq!(t.data_sent(), want);
+        }
+        let out = s.flush(&docs, &mut t).unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        assert!(t.data_sent().is_empty());
+        assert_eq!(in_flight(&s), ["b", "c"]);
+        assert_eq!(s.unsynced(&docs), [key("a")]);
+        assert_eq!(s.too_large(&docs), [key("a")]);
+        // A local edit only makes the update larger: not tried again.
+        set(&docs, "a", "more".into());
+        let out = s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(too_large(&out), 0);
+        assert!(t.data_sent().is_empty());
+
+        // A snapshot answer that does not fit: reported once, not counted as
+        // sent, and later requests for it are not kept.
+        let bytes = s.stats().bytes_sent;
+        let mut reported = 0;
+        for _ in 0..3 {
+            t.inbox
+                .push_back(Message::SnapshotRequest { doc: key("a") });
+            let out = s.pump(&mut docs, &mut t).unwrap();
+            reported += too_large(&out);
+            assert!(t.data_sent().is_empty());
+            assert_eq!(s.pending_snapshot_requests(), 0);
+        }
+        assert_eq!(reported, 1);
+        assert_eq!(s.stats().bytes_sent, bytes);
+        assert_eq!(s.unsynced(&docs), [key("a")]);
+
+        // A new link may take more: tried again (once) after `reset`.
+        s.reset();
+        t.max = Some(1 << 20);
+        t.inbox.push_back(hello(3, None));
+        let out = s.pump(&mut docs, &mut t).unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        assert!(t.data_sent().contains(&"a".to_owned()));
+        t.backlog = 0;
+        for _ in 0..3 {
+            s.pump(&mut docs, &mut t).unwrap();
+            t.backlog = 0;
+        }
+        assert!(s.too_large(&docs).is_empty());
+        assert!(s.unsynced(&docs).is_empty());
+    }
+
+    /// Documents whose key can get a new document: a sublayer deleted and
+    /// created again (`Stage::remove_sublayer`, `create_sublayer`).
+    #[derive(Default)]
+    struct Replaceable(BTreeMap<DocKey, bae_model::loro::LoroDoc>);
+
+    impl Replaceable {
+        /// A new document under `doc` (a fresh Loro peer) holding `value`.
+        fn put(&mut self, doc: &str, value: String) {
+            let d = bae_model::loro::LoroDoc::new();
+            d.get_map("m").insert("v", value).unwrap();
+            d.commit();
+            self.0.insert(key(doc), d);
+        }
+    }
+
+    impl DocSet for Replaceable {
+        fn doc_keys(&self) -> Vec<DocKey> {
+            self.0.keys().cloned().collect()
+        }
+
+        fn version(&self, doc: &DocKey) -> Option<VersionVector> {
+            Some(self.0.get(doc)?.oplog_vv())
+        }
+
+        fn export_updates(
+            &self,
+            doc: &DocKey,
+            since: &VersionVector,
+        ) -> Result<Vec<u8>, SyncError> {
+            Ok(self.0[doc].export(bae_model::loro::ExportMode::updates(since))?)
+        }
+
+        fn export_snapshot(&self, doc: &DocKey) -> Result<Vec<u8>, SyncError> {
+            Ok(self.0[doc].export(bae_model::loro::ExportMode::Snapshot)?)
+        }
+
+        fn import(&mut self, doc: &DocKey, data: &[u8]) -> Result<Imported, SyncError> {
+            match self.0.get(doc) {
+                Some(d) => {
+                    d.import(data)?;
+                    Ok(Imported::Done(None))
+                }
+                None => Ok(Imported::UnknownDoc),
+            }
+        }
+    }
+
+    /// A document that did not fit is replaced by another under the same key
+    /// (the layer deleted and created again, now small): the memo of what
+    /// did not fit is about the old one, whose ops the new one does not
+    /// hold, so the new one is sent at once, also when the old one was
+    /// removed for a pump first. Nor is its snapshot refused.
+    #[test]
+    fn a_document_replaced_under_the_same_key_is_sent() {
+        let mut docs = Replaceable::default();
+        docs.put("a", text(1, 8000));
+        docs.put("b", text(2, 600));
+        let mut config = SessionConfig::new(ClientId::new("app").unwrap());
+        config.hello_interval = Some(Duration::from_secs(3600));
+        config.max_backlog = None;
+        let mut s = SyncSession::new(config);
+        let mut t = Lagging {
+            max: Some(4000),
+            ..Lagging::default()
+        };
+        let too_large = |out: &PumpOutcome| {
+            out.errors
+                .iter()
+                .filter(|e| matches!(e, SyncError::MessageTooLarge { .. }))
+                .count()
+        };
+        t.inbox.push_back(Message::Hello {
+            protocol: PROTOCOL_VERSION,
+            client: ClientId::new("hub").unwrap(),
+            versions: Vec::new(),
+            seq: 1,
+            ack: None,
+        });
+        let out = s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(too_large(&out), 1, "{:?}", out.errors);
+        assert_eq!(t.data_sent(), ["b"]);
+        assert_eq!(s.too_large(&docs), [key("a")]);
+        // Its snapshot does not fit either.
+        t.inbox
+            .push_back(Message::SnapshotRequest { doc: key("a") });
+        let out = s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(too_large(&out), 1, "{:?}", out.errors);
+        assert!(t.data_sent().is_empty());
+
+        // Replaced between two pumps: no longer listed as too large, sent on
+        // the next pump, and its snapshot is answered.
+        docs.put("a", "new layer".into());
+        assert!(s.too_large(&docs).is_empty());
+        let out = s.pump(&mut docs, &mut t).unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        assert_eq!(t.data_sent(), ["a"]);
+        assert!(s.unsynced(&docs).is_empty());
+        assert!(s.too_large(&docs).is_empty());
+        t.inbox
+            .push_back(Message::SnapshotRequest { doc: key("a") });
+        let out = s.pump(&mut docs, &mut t).unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        assert_eq!(snapshots_sent(&mut t), ["a"]);
+        // The answer that went out drops the old document's snapshot memo.
+        assert!(!s.snapshot_too_large.contains_key(&key("a")));
+
+        // Too large again; removed for a pump, then a small one under the
+        // same key.
+        docs.put("a", text(3, 8000));
+        let out = s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(too_large(&out), 1, "{:?}", out.errors);
+        t.inbox
+            .push_back(Message::SnapshotRequest { doc: key("a") });
+        let out = s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(too_large(&out), 1, "{:?}", out.errors);
+        assert!(t.data_sent().is_empty());
+        docs.0.remove(&key("a"));
+        let out = s.pump(&mut docs, &mut t).unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        // Forgotten with the document.
+        assert!(s.too_large.is_empty() && s.snapshot_too_large.is_empty());
+        docs.put("a", "newer layer".into());
+        let out = s.pump(&mut docs, &mut t).unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        assert_eq!(t.data_sent(), ["a"]);
+        assert!(s.unsynced(&docs).is_empty());
+    }
+
+    /// `n` documents without Loro, each with an update of `size` bytes and
+    /// one peer of its own, so a pump does little but the session's own
+    /// bookkeeping.
+    struct Synthetic {
+        versions: BTreeMap<DocKey, VersionVector>,
+        size: usize,
+    }
+
+    impl Synthetic {
+        fn new(n: usize, size: usize) -> Self {
+            let versions = (0..n)
+                .map(|i| {
+                    let mut vv = VersionVector::new();
+                    vv.insert(i as PeerID + 1, 1);
+                    (key(&format!("layer{i:05}")), vv)
+                })
+                .collect();
+            Synthetic { versions, size }
+        }
+    }
+
+    impl DocSet for Synthetic {
+        fn doc_keys(&self) -> Vec<DocKey> {
+            self.versions.keys().cloned().collect()
+        }
+
+        fn version(&self, doc: &DocKey) -> Option<VersionVector> {
+            self.versions.get(doc).cloned()
+        }
+
+        fn export_updates(&self, _: &DocKey, _: &VersionVector) -> Result<Vec<u8>, SyncError> {
+            Ok(vec![0; self.size])
+        }
+
+        fn export_snapshot(&self, _: &DocKey) -> Result<Vec<u8>, SyncError> {
+            Ok(vec![0; self.size])
+        }
+
+        fn import(&mut self, _: &DocKey, _: &[u8]) -> Result<Imported, SyncError> {
+            Ok(Imported::Done(None))
+        }
+    }
+
+    /// Refuses document data over `max` bytes (a hub link's limit) and takes
+    /// everything else, however large (a `Hello` listing every document).
+    struct DataLimited {
+        inbox: VecDeque<Message>,
+        max: usize,
+    }
+
+    impl Transport for DataLimited {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            if matches!(msg, Message::Updates { .. } | Message::Snapshot { .. }) {
+                crate::transport::check_size(&msg, Some(self.max))?;
+            }
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(self.inbox.pop_front())
+        }
+    }
+
+    /// Many documents that do not fit at once (a hub with a small limit and
+    /// a newcomer that lacks many large layers): each pump checks what is
+    /// remembered of them against the documents, and that stays about
+    /// linear in the number of documents. Looked up in the list of
+    /// documents one memo at a time, it cost documents x memos per pump on
+    /// the thread that owns the stage: 8 times the documents took more than
+    /// 50 times as long (about 10 now). Measured as the fastest of a few pumps each, so a
+    /// busy machine does not make it fail.
+    #[test]
+    fn many_documents_that_do_not_fit_do_not_make_pumps_quadratic() {
+        let per_pump = |n: usize, runs: usize| {
+            let mut docs = Synthetic::new(n, 600);
+            let mut config = SessionConfig::new(ClientId::new("app").unwrap());
+            config.hello_interval = None;
+            let mut s = SyncSession::new(config);
+            let mut t = DataLimited {
+                inbox: VecDeque::new(),
+                max: 300,
+            };
+            t.inbox.push_back(Message::Hello {
+                protocol: PROTOCOL_VERSION,
+                client: ClientId::new("hub").unwrap(),
+                versions: Vec::new(),
+                seq: 1,
+                ack: None,
+            });
+            let out = s.pump(&mut docs, &mut t).unwrap();
+            assert_eq!(out.errors.len(), n);
+            assert_eq!(s.too_large.len(), n);
+            (0..runs)
+                .map(|_| {
+                    let start = Instant::now();
+                    let out = s.pump(&mut docs, &mut t).unwrap();
+                    let took = start.elapsed();
+                    assert!(out.errors.is_empty(), "{:?}", out.errors);
+                    took
+                })
+                .min()
+                .unwrap()
+        };
+        let small = per_pump(1000, 20);
+        let large = per_pump(8000, 10);
+        let ratio = large.as_secs_f64() / small.as_secs_f64().max(1e-9);
+        assert!(
+            ratio < 30.0,
+            "8 times the documents took {ratio:.0} times as long ({small:?}, {large:?})"
+        );
+    }
+
+    /// A `Hello` that does not fit (it lists many documents) is a link error:
+    /// the link cannot work without it, so `pump` returns it (a `Connection`
+    /// reconnects with backoff, a relay drops the peer). Our presence is
+    /// skipped like document data (spec 2.4 step 3): reported once, not sent
+    /// again until it changes, and the link goes on; otherwise a viewer
+    /// selecting many layers on a hub with a small read-only limit would
+    /// reconnect for ever.
+    #[test]
+    fn a_hello_that_does_not_fit_fails_the_pump_and_presence_is_skipped() {
+        let session = |presence: Option<&str>| {
+            let mut s = SyncSession::new(SessionConfig::new(ClientId::new("app").unwrap()));
+            if let Some(name) = presence {
+                s.set_presence(PresenceState {
+                    name: name.to_owned(),
+                    ..PresenceState::default()
+                });
+            }
+            s
+        };
+        // What the first pump sends: its `Hello` and presence, and their sizes.
+        let first = |docs: &mut MemDocs, presence: Option<&str>| {
+            let mut t = Lagging::default();
+            session(presence).pump(docs, &mut t).unwrap();
+            let size = |hello: bool| {
+                t.sent
+                    .iter()
+                    .find(|m| matches!(m, Message::Hello { .. }) == hello)
+                    .map(Message::encoded_len)
+            };
+            (size(true).unwrap(), size(false))
+        };
+        let too_large = |errors: &[SyncError]| {
+            errors
+                .iter()
+                .filter(|e| matches!(e, SyncError::MessageTooLarge { doc: None, .. }))
+                .count()
+        };
+        let presence_sent = |t: &mut Lagging| {
+            let n = t
+                .sent
+                .iter()
+                .filter(|m| matches!(m, Message::Presence { .. }))
+                .count();
+            t.sent.clear();
+            n
+        };
+
+        // A `Hello` of five documents over the limit: the link cannot work.
+        let mut docs = five_docs();
+        let (hello, _) = first(&mut docs, None);
+        let mut t = Lagging {
+            max: Some(hello - 1),
+            ..Lagging::default()
+        };
+        match session(None).pump(&mut docs, &mut t) {
+            Err(SyncError::MessageTooLarge {
+                doc: None, size, ..
+            }) => assert_eq!(size, hello),
+            r => panic!("{r:?}"),
+        }
+        assert!(t.sent.is_empty());
+
+        // Presence over the limit, after a `Hello` that fits: skipped and
+        // reported once, the link goes on.
+        let mut docs = MemDocs::new();
+        let name = "n".repeat(200);
+        let (hello, presence) = first(&mut docs, Some(&name));
+        let presence = presence.unwrap();
+        assert!(hello < presence);
+        let mut t = Lagging {
+            max: Some(presence - 1),
+            ..Lagging::default()
+        };
+        let mut s = session(Some(&name));
+        let start = Instant::now();
+        assert!(!s.presence_too_large());
+        let out = s.pump_at(&mut docs, &mut t, start).unwrap();
+        assert_eq!(too_large(&out.errors), 1, "{:?}", out.errors);
+        assert!(s.presence_too_large());
+        assert!(
+            matches!(t.sent[..], [Message::Hello { .. }]),
+            "{:?}",
+            t.sent
+        );
+        t.sent.clear();
+        // Heartbeats do not try it again, nor report it again.
+        assert_eq!(t.refused, 1);
+        let heartbeat = s.config.presence_heartbeat;
+        for i in 1..4 {
+            let out = s.pump_at(&mut docs, &mut t, start + heartbeat * i).unwrap();
+            assert_eq!(too_large(&out.errors), 0, "{:?}", out.errors);
+            assert_eq!(presence_sent(&mut t), 0);
+        }
+        assert_eq!(t.refused, 1, "a heartbeat tried it again");
+        // A changed presence that still does not fit: tried, not reported again.
+        s.set_presence(PresenceState {
+            name: "m".repeat(200),
+            ..PresenceState::default()
+        });
+        let out = s.pump_at(&mut docs, &mut t, start + heartbeat * 4).unwrap();
+        assert_eq!(too_large(&out.errors), 0, "{:?}", out.errors);
+        assert_eq!(presence_sent(&mut t), 0);
+        // One that fits goes out, and heartbeats resume.
+        s.set_presence(PresenceState {
+            name: "short".to_owned(),
+            ..PresenceState::default()
+        });
+        s.pump_at(&mut docs, &mut t, start + heartbeat * 5).unwrap();
+        assert_eq!(presence_sent(&mut t), 1);
+        assert!(!s.presence_too_large());
+        s.pump_at(&mut docs, &mut t, start + heartbeat * 6).unwrap();
+        assert_eq!(presence_sent(&mut t), 1);
+        // Too large again after one fitted: reported again.
+        s.set_presence(PresenceState {
+            name: name.clone(),
+            ..PresenceState::default()
+        });
+        let out = s.pump_at(&mut docs, &mut t, start + heartbeat * 7).unwrap();
+        assert_eq!(too_large(&out.errors), 1, "{:?}", out.errors);
+        assert_eq!(presence_sent(&mut t), 0);
+        // A new link starts over: tried again at once, and reported again
+        // while it still does not fit.
+        s.reset();
+        assert!(!s.presence_too_large());
+        let out = s.pump_at(&mut docs, &mut t, start + heartbeat * 7).unwrap();
+        assert_eq!(too_large(&out.errors), 1, "{:?}", out.errors);
+        assert_eq!(presence_sent(&mut t), 0);
+        // One with a larger limit takes it.
+        s.reset();
+        t.max = None;
+        s.pump_at(&mut docs, &mut t, start + heartbeat * 7).unwrap();
+        assert_eq!(presence_sent(&mut t), 1);
+        // "Left" goes out on a link that took no presence.
+        t.max = Some(presence - 1);
+        s.reset();
+        let out = s.pump_at(&mut docs, &mut t, start + heartbeat * 8).unwrap();
+        assert_eq!(too_large(&out.errors), 1, "{:?}", out.errors);
+        t.sent.clear();
+        s.clear_presence();
+        assert!(!s.presence_too_large());
+        s.pump_at(&mut docs, &mut t, start + heartbeat * 8).unwrap();
+        assert!(
+            t.sent
+                .iter()
+                .any(|m| matches!(m, Message::Presence { state: None, .. })),
+            "{:?}",
+            t.sent
+        );
     }
 }
