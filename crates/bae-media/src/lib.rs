@@ -43,8 +43,8 @@
 //! queue); PNG / TIFF / OpenEXR sequence encoders built in. Audio: [`audio`]
 //! (sample access, waveforms). Packaging: [`trim`] (time-range clips on GOP
 //! boundaries, keyframe lookup; AVFoundation / Media Foundation passthrough or
-//! re-encode for movies). Proxies are reserved
-//! ([`FrameRequest::downscale`]).
+//! re-encode for movies). Reduced-resolution preview asks for downscaled
+//! frames ([`FrameRequest::downscale`]); proxies are reserved.
 
 #[cfg(target_vendor = "apple")]
 pub mod apple;
@@ -70,15 +70,17 @@ pub mod sequence;
 mod source;
 pub mod still;
 pub mod time;
+pub mod timing;
 pub mod trim;
 pub mod visual_audio;
 pub mod wav;
+mod yuv;
 
 use std::sync::Arc;
 
 pub use cache::{CacheStats, FrameCache, FrameKey, source_id_for};
 pub use frame::{AlphaOutput, CpuFrame, FrameRequest, GpuFrame, PixelFormat, WORKING_FORMAT};
-pub use gpu::{ExportTexture, MediaGpu, SourceTexture};
+pub use gpu::{ExportTexture, MediaGpu, SourceTexture, YuvTextures};
 pub use library::{DEFAULT_OPEN_LIMIT, MediaLibrary, MediaLocation};
 pub use meta::{
     AlphaMode, AudioInfo, Chromaticities, ColorInfo, ColorPrimaries, ColorRange,
@@ -98,6 +100,7 @@ pub use export::{
     RenderJob, RenderJobId, RenderProgress, RenderQueue, RenderStatus, TiffCompression, VideoCodec,
 };
 pub use trim::{TimeRange, TrimMode, TrimPlan, TrimRequest, TrimResult, Trimmer, plan_trim};
+pub use yuv::YuvLayout;
 
 /// The formats compiled into this crate for the current platform, in
 /// registration order.

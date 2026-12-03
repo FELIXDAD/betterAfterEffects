@@ -68,6 +68,7 @@ mod imp {
     use rustc_hash::FxHashMap;
 
     use crate::error::RenderError;
+    use crate::geom::IRect;
     use crate::source::{EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceRequest};
 
     /// Frame cache of a library the renderer creates for itself.
@@ -83,6 +84,8 @@ mod imp {
         request: FrameRequest,
         size: [u32; 2],
         rate: Option<FrameRate>,
+        /// A movie: decoded smaller when drawn smaller ([`downscale_for`]).
+        movie: bool,
         /// Drawn for frames the decoder cannot read (AE's colour bars).
         bars: std::sync::OnceLock<crate::bars::ColorBars>,
     }
@@ -130,6 +133,7 @@ mod imp {
                 rate: video
                     .frame_rate
                     .filter(|_| info.kind != bae_media::MediaKind::Still),
+                movie: info.kind == bae_media::MediaKind::Movie,
                 library,
                 gpu,
                 path: path.to_path_buf(),
@@ -159,7 +163,7 @@ mod imp {
             self.library.prefetch(
                 &self.path,
                 &self.open,
-                &self.request,
+                &self.frame_request(request),
                 request.time,
                 &self.gpu,
             );
@@ -173,7 +177,7 @@ mod imp {
             let frame = match self.library.frame_at_ahead(
                 &self.path,
                 &self.open,
-                &self.request,
+                &self.frame_request(request),
                 request.time,
                 &self.gpu,
             ) {
@@ -195,9 +199,55 @@ mod imp {
                 AlphaMode::Ignore => ImageAlpha::Opaque,
                 AlphaMode::Premultiplied | AlphaMode::Opaque => ImageAlpha::Premultiplied,
             };
-            let mut image = GpuImage::from_texture(frame.texture, alpha);
+            let [width, height] = self.size;
+            let texels = [frame.width(), frame.height()];
+            let mut image = if texels == self.size {
+                GpuImage::from_texture(frame.texture, alpha)
+            } else {
+                // A downscaled frame: each texel covers several layer pixels.
+                let d = (1..=16)
+                    .map(f64::from)
+                    .find(|&d| texels == [width, height].map(|v| (f64::from(v) / d).ceil() as u32))
+                    .unwrap_or(f64::from(width) / f64::from(texels[0].max(1)));
+                let view = frame.texture.create_view(&Default::default());
+                GpuImage::new(
+                    frame.texture,
+                    view,
+                    IRect::from_size(width, height),
+                    alpha,
+                    d,
+                )
+            };
             image.channels = frame.channels;
             Ok(image)
+        }
+    }
+
+    impl FootageSource {
+        /// The frame request for drawing at `request.scale`: movies come
+        /// downscaled when drawn at half density or less.
+        fn frame_request(&self, request: &SourceRequest) -> FrameRequest {
+            FrameRequest {
+                downscale: if self.movie {
+                    downscale_for(request.scale)
+                } else {
+                    1
+                },
+                ..self.request
+            }
+        }
+    }
+
+    /// The decoder downscale for a layer drawn at `scale` texels per layer
+    /// pixel (Half / Quarter resolution, layers scaled down): half or quarter
+    /// size while every drawn pixel still gets at least one texel.
+    pub(crate) fn downscale_for(scale: f64) -> u8 {
+        if scale <= 0.25 + 1e-9 {
+            4
+        } else if scale <= 0.5 + 1e-9 {
+            2
+        } else {
+            1
         }
     }
 

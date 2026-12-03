@@ -4,8 +4,11 @@
 use std::path::Path;
 
 use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN};
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIAdapter, IDXGIAdapter1, IDXGIFactory1,
+};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::*;
@@ -206,23 +209,65 @@ impl Platform {
     }
 }
 
+/// PCI vendor and device id of the GPU wgpu renders on (`None` until known).
+static ADAPTER: std::sync::Mutex<Option<(u32, u32)>> = std::sync::Mutex::new(None);
+
+/// Decode on the GPU with these PCI ids (wgpu's adapter), so frames are
+/// decoded where they are drawn, not on whichever GPU Windows lists first
+/// (an integrated one without 10-bit HEVC, say). Readers opened later use it.
+pub(crate) fn use_adapter(vendor: u32, device: u32) {
+    *ADAPTER.lock().unwrap_or_else(|e| e.into_inner()) = Some((vendor, device));
+}
+
+/// The hardware DXGI adapter with these PCI ids.
+fn find_adapter(vendor: u32, device: u32) -> Option<IDXGIAdapter> {
+    // SAFETY: plain DXGI enumeration; adapters are reference counted.
+    unsafe {
+        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+        (0..)
+            .map_while(|i| factory.EnumAdapters1(i).ok())
+            .find(|adapter: &IDXGIAdapter1| {
+                adapter.GetDesc1().is_ok_and(|desc| {
+                    desc.VendorId == vendor
+                        && desc.DeviceId == device
+                        && desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0
+                })
+            })
+            .and_then(|adapter| adapter.cast().ok())
+    }
+}
+
 pub(super) fn video_device() -> windows::core::Result<ID3D11Device> {
-    static DEVICE: std::sync::Mutex<Option<ID3D11Device>> = std::sync::Mutex::new(None);
+    type Cached = Option<(ID3D11Device, Option<(u32, u32)>)>;
+    static DEVICE: std::sync::Mutex<Cached> = std::sync::Mutex::new(None);
+    let wanted = *ADAPTER.lock().unwrap_or_else(|e| e.into_inner());
     let mut cached = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(device) = cached.as_ref() {
+    if let Some((device, made_for)) = cached.as_ref() {
         // SAFETY: GetDeviceRemovedReason only queries the current device.
         let removed = unsafe { device.GetDeviceRemovedReason() };
-        if removed.is_ok() {
+        if removed.is_ok() && *made_for == wanted {
             return Ok(device.clone());
         }
     }
-    // SAFETY: request the default hardware adapter and protect its immediate
-    // context before passing it to Media Foundation's worker threads.
+    let adapter = wanted.and_then(|(vendor, device)| find_adapter(vendor, device));
+    if adapter.is_none() && wanted.is_some() {
+        tracing::warn!(
+            ?wanted,
+            "rendering GPU not found for decoding; using the default adapter"
+        );
+    }
+    // SAFETY: create on the rendering GPU (else the default hardware adapter)
+    // and protect its immediate context before passing it to Media
+    // Foundation's worker threads.
     unsafe {
         let mut device = None;
         D3D11CreateDevice(
-            None,
-            D3D_DRIVER_TYPE_HARDWARE,
+            adapter.as_ref(),
+            if adapter.is_some() {
+                D3D_DRIVER_TYPE_UNKNOWN
+            } else {
+                D3D_DRIVER_TYPE_HARDWARE
+            },
             HMODULE::default(),
             D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             None,
@@ -235,7 +280,7 @@ pub(super) fn video_device() -> windows::core::Result<ID3D11Device> {
         let _ = device
             .cast::<ID3D11Multithread>()?
             .SetMultithreadProtected(true);
-        *cached = Some(device.clone());
+        *cached = Some((device.clone(), wanted));
         Ok(device)
     }
 }

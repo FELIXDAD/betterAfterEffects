@@ -72,6 +72,7 @@ use crate::meta::{
 };
 use crate::source::{MediaError, MediaFormat, MediaSource, check_index, sniff_iso_bmff};
 use crate::time::{FrameRate, Time, frame_rate_from_f64};
+use crate::timing::{self, Stage};
 
 const FRAMEWORK: &str = "AVFoundation";
 /// Timescale used for seek times: one flick.
@@ -938,8 +939,8 @@ impl MediaSource for AvSource {
         request: &FrameRequest,
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
-        let buffer = self.pixel_buffer(request.index)?;
-        let (texture, format) = self.wrap(gpu, buffer)?;
+        let buffer = timing::time(Stage::Decode, || self.pixel_buffer(request.index))?;
+        let (texture, format) = timing::time(Stage::Upload, || self.wrap(gpu, buffer))?;
         let video = self.info.video.as_ref().expect("movies have a picture");
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         gpu.convert_texture(

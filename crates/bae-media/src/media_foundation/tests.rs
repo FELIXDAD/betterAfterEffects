@@ -1,7 +1,8 @@
 use super::*;
 use crate::trim::{TrimMode, TrimRequest, Trimmer, gop_start, next_gop_start};
 use crate::{
-    EncodeSettings, MediaEncoders, MediaFormats, MediaGpu, OpenOptions, Time, TimeRange, VideoCodec,
+    EncodeSettings, MediaEncoders, MediaFormats, MediaGpu, OpenOptions, PixelFormat, Time,
+    TimeRange, VideoCodec,
 };
 use std::time::Instant;
 

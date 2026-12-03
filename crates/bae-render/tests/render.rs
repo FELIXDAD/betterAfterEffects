@@ -514,6 +514,87 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
     assert_eq!(img.px(1, 1), [0, 0, 0, 0]);
 }
 
+/// A movie decodes at half size at Half resolution (each texel two layer
+/// pixels) and lands where it does at Full.
+#[cfg(all(feature = "media", any(target_vendor = "apple", windows)))]
+#[test]
+fn movie_footage_decodes_downscaled_at_half_resolution() {
+    use bae_media::{
+        AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, MediaEncoders, PixelAspect,
+        PixelFormat, VideoCodec,
+    };
+    let Some(gpu) = gpu() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(if cfg!(windows) {
+        "clip.mp4"
+    } else {
+        "clip.mov"
+    });
+    // 128×64: left half red, right half blue.
+    let (w, h) = (128u32, 64u32);
+    let settings = EncodeSettings::new(&path, VideoCodec::H264, w, h, FrameRate::new(30, 1));
+    let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
+    let data: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            if i % w < w / 2 {
+                [0, 0, 255, 255]
+            } else {
+                [255, 0, 0, 255]
+            }
+        })
+        .collect();
+    for _ in 0..2 {
+        writer
+            .push_frame_owned(CpuFrame {
+                width: w,
+                height: h,
+                format: PixelFormat::Bgra8,
+                data: data.clone(),
+                alpha: AlphaMode::Opaque,
+                color: ColorInfo::srgb(),
+                pixel_aspect: PixelAspect::SQUARE,
+            })
+            .unwrap();
+    }
+    writer.finish().unwrap();
+    let mut r = Renderer::new(gpu);
+    let mut comp = RenderComp::new(p("/comps/main"), w, h);
+    comp.layers.push(RenderLayer::new(
+        p("/comps/main/layers/clip"),
+        LayerContent::Footage(bae_render::FootageRef {
+            asset: p("/assets/clip"),
+            name: "clip".into(),
+            psd_layer: None,
+            file_revision: 0,
+            file: Some(path),
+            size: None,
+            alphabetical: false,
+            source_time: Time::ZERO,
+            sequence: None,
+            blend: None,
+            proxy_of: None,
+        }),
+    ));
+    for (resolution, s) in [(Resolution::Full, 1), (Resolution::Half, 2)] {
+        let req = RenderRequest {
+            resolution,
+            ..RenderRequest::full()
+        };
+        let frame = r.render_frame(&comp, &req).unwrap();
+        assert!(frame.warnings.is_empty(), "{:?}", frame.warnings);
+        let img = r.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        assert_eq!((img.width, img.height), (w / s, h / s));
+        let img = Image {
+            w: img.width,
+            data: img.data,
+        };
+        for (x, expected) in [(8, [255, 0, 0, 255]), (w - 8, [0, 0, 255, 255])] {
+            let px = img.px(x / s, h / 2 / s);
+            assert!(close(px, expected, 40), "{resolution:?} x={x}: {px:?}");
+        }
+    }
+}
+
 #[cfg(feature = "media")]
 #[test]
 fn photoshop_masks_reach_the_frame_cache_and_gpu() {

@@ -1,29 +1,46 @@
 //! Windows movie I/O through Media Foundation. The Source Reader optionally uses DXVA
 //! to decode video on D3D11 and otherwise uses the system's software decoder.
 //! [`MfTrimmer`] cuts clips out of movies for packaging.
+//!
+//! The reader asks for the decoder's own 4:2:0 output (NV12, P010 for 10-bit
+//! HEVC), not RGB: an RGB request puts Media Foundation's video processor
+//! after the decoder, and when that pair cannot agree on a hardware format
+//! the reader takes the D3D device away and decodes on the CPU (10-bit HEVC
+//! did). YUV → RGB happens in BAE's own GPU pass
+//! ([`MediaGpu::convert_yuv`](crate::MediaGpu::convert_yuv)), or on the CPU for
+//! [`MediaSource::decode_cpu`]. Hardware-decoded frames reach that pass
+//! without leaving the GPU (`share`: a texture shared with wgpu's D3D12
+//! device); software-decoded ones are uploaded.
 
 mod color;
 mod encode;
 mod platform;
+mod share;
 #[cfg(test)]
 mod tests;
 mod trim;
 
 pub use encode::{MfWriterFormat, cached_encoder_availability, encoder_available};
+pub(crate) use platform::use_adapter;
 use platform::{Platform, frame_index, timestamp};
 pub use trim::MfTrimmer;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use windows::Win32::Graphics::Direct3D11::{D3D11_TEXTURE2D_DESC, ID3D11Texture2D};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::core::{GUID, Interface};
 
+use crate::gpu::YuvTextures;
 use crate::source::{check_index, sniff_iso_bmff};
+use crate::timing::{self, Stage};
+use crate::yuv::{self, YuvLayout, YuvTransform};
 use crate::{
-    AlphaMode, AudioInfo, ColorInfo, ColorRange, CpuFrame, FrameRate, FrameRequest,
-    MatrixCoefficients, MediaError, MediaFormat, MediaInfo, MediaKind, MediaSource, PixelAspect,
-    PixelFormat, SampleType, VideoInfo,
+    AlphaMode, AudioInfo, ColorInfo, ColorRange, CpuFrame, FrameRate, FrameRequest, GpuFrame,
+    MatrixCoefficients, MediaError, MediaFormat, MediaGpu, MediaInfo, MediaKind, MediaSource,
+    PixelAspect, SampleType, VideoInfo,
 };
 
 static HARDWARE_DECODE: AtomicBool = AtomicBool::new(true);
@@ -40,10 +57,12 @@ impl bae_gpu::WarmUp for DecoderWarmUp {
         "Windows movie decoders"
     }
 
-    fn run(&self, _: &std::sync::Arc<bae_gpu::GpuContext>) -> Result<(), String> {
+    fn run(&self, ctx: &std::sync::Arc<bae_gpu::GpuContext>) -> Result<(), String> {
         let platform = Platform::new().map_err(|e| e.to_string())?;
         let hardware = HARDWARE_DECODE.load(Ordering::Relaxed);
         if hardware {
+            let info = ctx.adapter_info();
+            use_adapter(info.vendor, info.device);
             platform::video_device().map_err(|e| e.to_string())?;
         }
         for codec in [MFVideoFormat_H264, MFVideoFormat_HEVC] {
@@ -85,6 +104,15 @@ struct Source {
     rate: FrameRate,
     start: i64,
     next: Option<i64>,
+    /// The decoder's output frames (NV12 / P010, coded size); follows the
+    /// decoder when it reports a new size.
+    layout: YuvLayout,
+    /// The decoder setup has been reported (after the first frame).
+    reported: bool,
+    /// Textures shared with wgpu for hardware-decoded frames.
+    shared: Option<share::SharedFrames>,
+    /// Sharing failed once: frames are read back instead.
+    share_failed: bool,
     platform: Platform,
 }
 
@@ -178,30 +206,26 @@ impl Source {
             let ten_bit = subtype == MFVideoFormat_HEVC
                 && native.GetUINT32(&MF_MT_MPEG2_PROFILE).ok()
                     == Some(eAVEncH265VProfile_Main_420_10.0 as u32);
+            // The decoder's native 4:2:0 output at its coded size: no video
+            // processor, so DXVA stays on (see the module notes).
             let output = platform.video_type(if ten_bit {
-                &MFVideoFormat_A2R10G10B10
+                &MFVideoFormat_P010
             } else {
-                &MFVideoFormat_ARGB32
+                &MFVideoFormat_NV12
             })?;
-            if !hardware && ten_bit {
-                // The software 10-bit RGB converter defaults to sRGB. Preserve the
-                // input transfer, including MF's BT.709 default for untagged YUV.
-                let transfer = native
-                    .GetUINT32(&MF_MT_TRANSFER_FUNCTION)
-                    .unwrap_or(MFVideoTransFunc_709.0 as u32);
-                output.SetUINT32(&MF_MT_TRANSFER_FUNCTION, transfer)?;
-                if let Ok(primaries) = native.GetUINT32(&MF_MT_VIDEO_PRIMARIES) {
-                    output.SetUINT32(&MF_MT_VIDEO_PRIMARIES, primaries)?;
-                }
-                output.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_0_255.0 as u32)?;
-            }
-            output.SetUINT64(
-                &MF_MT_FRAME_SIZE,
-                (u64::from(width) << 32) | u64::from(height),
-            )?;
             reader
                 .SetCurrentMediaType(VIDEO, None, &output)
                 .map_err(|e| decode_error(subtype == MFVideoFormat_HEVC, e))?;
+            let layout = output_layout(&reader)?;
+            if layout.width < width || layout.height < height {
+                return Err(MediaError::decode(
+                    path,
+                    format!(
+                        "decoder output {}×{} is smaller than the {width}×{height} picture",
+                        layout.width, layout.height
+                    ),
+                ));
+            }
             let video = VideoInfo {
                 width,
                 height,
@@ -229,9 +253,165 @@ impl Source {
                 rate,
                 start,
                 next: Some(0),
+                layout,
+                reported: false,
+                shared: None,
+                share_failed: false,
                 platform,
             })
         }
+    }
+
+    /// The frame's 4:2:0 pixels, tightly packed as [`Self::layout`] (copied
+    /// from the decoder's D3D11 texture when it decoded on the GPU).
+    fn pixels(&self, sample: &IMFSample) -> Result<Vec<u8>, MediaError> {
+        let _readback = timing::Timed::new(Stage::Readback);
+        // SAFETY: a decoded video sample holds one 2D buffer (DXGI buffers
+        // implement IMF2DBuffer); ContiguousCopyTo removes row padding and
+        // checks the destination length.
+        unsafe {
+            let buffer: IMF2DBuffer = sample.GetBufferByIndex(0)?.cast()?;
+            let len = buffer.GetContiguousLength()? as usize;
+            if len != self.layout.len() {
+                return Err(MediaError::decode(
+                    &self.info.path,
+                    format!(
+                        "{len}-byte frame from the decoder, expected {} ({}×{} {}-bit)",
+                        self.layout.len(),
+                        self.layout.width,
+                        self.layout.height,
+                        self.layout.bits
+                    ),
+                ));
+            }
+            let mut data = vec![0; len];
+            buffer.ContiguousCopyTo(&mut data)?;
+            Ok(data)
+        }
+    }
+
+    /// Converts a hardware-decoded frame without leaving the GPU (`share`).
+    /// `None` when the frame is in system memory (software decoding) or
+    /// wgpu cannot take shared frames; those are read back.
+    fn convert_shared(
+        &mut self,
+        sample: &IMFSample,
+        request: &FrameRequest,
+        gpu: &MediaGpu,
+    ) -> Result<Option<GpuFrame>, MediaError> {
+        if !share::SharedFrames::supported(gpu, self.layout.bits) {
+            self.share_failed = true;
+            return Ok(None);
+        }
+        let upload = timing::Timed::new(Stage::Upload);
+        // SAFETY: a DXGI buffer hands out its texture (AddRef'd, owned by
+        // `from_raw`) and the slice the frame is in.
+        let (texture, index, desc) = unsafe {
+            let Ok(dxgi) = sample.GetBufferByIndex(0)?.cast::<IMFDXGIBuffer>() else {
+                return Ok(None);
+            };
+            let mut raw = std::ptr::null_mut();
+            dxgi.GetResource(&ID3D11Texture2D::IID, &mut raw)?;
+            let texture = ID3D11Texture2D::from_raw(raw);
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            texture.GetDesc(&mut desc);
+            (texture, dxgi.GetSubresourceIndex()?, desc)
+        };
+        let format = if self.layout.bits > 8 {
+            DXGI_FORMAT_P010
+        } else {
+            DXGI_FORMAT_NV12
+        };
+        if desc.Format != format
+            || desc.Width < self.layout.width
+            || desc.Height < self.layout.height
+        {
+            return Err(MediaError::Unsupported(format!(
+                "decoder texture {:?} {}×{}, expected {format:?} of at least {}×{}",
+                desc.Format, desc.Width, desc.Height, self.layout.width, self.layout.height
+            )));
+        }
+        if self
+            .shared
+            .as_ref()
+            .is_none_or(|s| s.layout() != self.layout)
+        {
+            // SAFETY: the texture's own device (the reader's).
+            let device = unsafe { texture.GetDevice()? };
+            self.shared = Some(share::SharedFrames::new(gpu, &device, self.layout)?);
+        }
+        let shared = self.shared.as_mut().unwrap();
+        let frame = shared.copy(gpu, &texture, index)?;
+        drop(upload);
+        let video = self.info.video.as_ref().unwrap();
+        let converted = gpu.convert_yuv(
+            &YuvTextures {
+                luma: &frame.luma,
+                chroma: &frame.chroma,
+                format: frame.format,
+                bits: self.layout.bits,
+                width: video.width,
+                height: video.height,
+                color: video.color.clone(),
+                pixel_aspect: video.pixel_aspect,
+            },
+            request,
+        );
+        let busy = frame.busy.clone();
+        gpu.context().queue().on_submitted_work_done(move || {
+            busy.store(false, std::sync::atomic::Ordering::Release)
+        });
+        converted.map(Some)
+    }
+
+    /// Logs (once) how the reader decodes: its transforms and whether the
+    /// frames are D3D11 textures (DXVA) or in system memory (CPU decoding).
+    fn report(&mut self, sample: &IMFSample) {
+        if std::mem::replace(&mut self.reported, true) {
+            return;
+        }
+        let video = self.info.video.as_ref().unwrap();
+        // SAFETY: queries on live COM objects; strings are freed by `string`.
+        let (chain, on_gpu) = unsafe {
+            let on_gpu = sample
+                .GetBufferByIndex(0)
+                .is_ok_and(|b| b.cast::<IMFDXGIBuffer>().is_ok());
+            let mut chain = Vec::new();
+            if let Ok(reader) = self.reader.cast::<IMFSourceReaderEx>() {
+                for index in 0..8 {
+                    let mut category = GUID::zeroed();
+                    let mut transform = None;
+                    if reader
+                        .GetTransformForStream(VIDEO, index, Some(&mut category), &mut transform)
+                        .is_err()
+                    {
+                        break;
+                    }
+                    chain.push(describe_transform(category, transform.as_ref()));
+                }
+            }
+            (chain, on_gpu)
+        };
+        let description = format!(
+            "{} {}-bit {}×{}: {} → {}, frames in {}",
+            video.codec,
+            video.bit_depth,
+            video.width,
+            video.height,
+            if chain.is_empty() {
+                "no transforms".to_owned()
+            } else {
+                chain.join(" → ")
+            },
+            if self.layout.bits > 8 { "P010" } else { "NV12" },
+            if on_gpu {
+                "D3D11 textures (hardware decoding)"
+            } else {
+                "system memory (software decoding)"
+            }
+        );
+        tracing::info!(path = %self.info.path.display(), "Media Foundation: {description}");
+        timing::note_decoder(description);
     }
 
     fn sample(&mut self, index: i64) -> Result<IMFSample, MediaError> {
@@ -271,6 +451,10 @@ impl Source {
                 if flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
                     return Err(MediaError::decode(&self.info.path, "video reader failed"));
                 }
+                if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
+                    // The decoder found the stream's real coded size.
+                    self.layout = output_layout(&self.reader)?;
+                }
                 if let Some(sample) = sample
                     && frame_index(pts - self.start, self.rate) >= index
                 {
@@ -285,6 +469,79 @@ impl Source {
                 }
             }
         }
+    }
+}
+
+/// The 4:2:0 layout of the reader's current video output type.
+fn output_layout(reader: &IMFSourceReader) -> windows::core::Result<YuvLayout> {
+    // SAFETY: the video stream has a current type after SetCurrentMediaType.
+    unsafe {
+        let current = reader.GetCurrentMediaType(VIDEO)?;
+        let (width, height) = pair(current.GetUINT64(&MF_MT_FRAME_SIZE)?);
+        let bits = match current.GetGUID(&MF_MT_SUBTYPE)? {
+            s if s == MFVideoFormat_P010 => 10,
+            s if s == MFVideoFormat_P016 => 16,
+            _ => 8,
+        };
+        Ok(YuvLayout {
+            width,
+            height,
+            bits,
+        })
+    }
+}
+
+/// "name (decoder, hardware MFT, D3D11-aware)" for a transform of the reader.
+///
+/// # Safety
+/// `transform` must be a live MFT.
+unsafe fn describe_transform(category: GUID, transform: Option<&IMFTransform>) -> String {
+    let kind = if category == MFT_CATEGORY_VIDEO_DECODER {
+        "decoder"
+    } else if category == MFT_CATEGORY_VIDEO_PROCESSOR {
+        "video processor"
+    } else {
+        "transform"
+    };
+    // SAFETY: attribute reads on the transform's own store.
+    let attrs = transform.and_then(|t| unsafe { t.GetAttributes() }.ok());
+    let Some(attrs) = attrs else {
+        return kind.to_owned();
+    };
+    let mut notes = vec![kind.to_owned()];
+    // SAFETY: as above.
+    unsafe {
+        if string(&attrs, &MFT_ENUM_HARDWARE_URL_Attribute).is_some() {
+            notes.push("hardware MFT".into());
+        }
+        if attrs.GetUINT32(&MF_SA_D3D11_AWARE).unwrap_or(0) != 0 {
+            notes.push("D3D11-aware".into());
+        }
+        let name = string(&attrs, &MFT_FRIENDLY_NAME_Attribute)
+            .or_else(|| {
+                attrs
+                    .GetGUID(&MFT_TRANSFORM_CLSID_Attribute)
+                    .ok()
+                    .map(|g| format!("{g:?}"))
+            })
+            .unwrap_or_else(|| "unnamed".into());
+        format!("{name} ({})", notes.join(", "))
+    }
+}
+
+/// A string attribute.
+///
+/// # Safety
+/// `attrs` must be live.
+unsafe fn string(attrs: &IMFAttributes, key: &GUID) -> Option<String> {
+    let mut value = windows::core::PWSTR::null();
+    let mut len = 0;
+    // SAFETY: MF allocates the string with CoTaskMemAlloc; it is freed here.
+    unsafe {
+        attrs.GetAllocatedString(key, &mut value, &mut len).ok()?;
+        let text = value.to_string().ok();
+        windows::Win32::System::Com::CoTaskMemFree(Some(value.0.cast()));
+        text
     }
 }
 
@@ -350,45 +607,65 @@ impl MediaSource for Source {
     }
 
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
-        let sample = self.sample(request.index)?;
+        let sample = timing::time(Stage::Decode, || self.sample(request.index))?;
+        self.report(&sample);
+        let data = self.pixels(&sample)?;
         let video = self.info.video.as_ref().unwrap();
-        let format = if video.bit_depth > 8 {
-            PixelFormat::Rgba16
-        } else {
-            PixelFormat::Bgra8
-        };
-        // SAFETY: the video processor returns one 2D buffer.
-        // ContiguousCopyTo removes row padding and checks the destination length.
-        unsafe {
-            let buffer: IMF2DBuffer = sample.GetBufferByIndex(0)?.cast()?;
-            let mut data = vec![0; video.width as usize * video.height as usize * 4];
-            buffer.ContiguousCopyTo(&mut data)?;
-            if format == PixelFormat::Rgba16 {
-                // DXGI_FORMAT_R10G10B10A2_UNORM, least significant bits first.
-                let mut rgba = Vec::with_capacity(data.len() * 2);
-                for &pixel in data.as_chunks::<4>().0 {
-                    let packed = u32::from_le_bytes(pixel);
-                    for shift in [0, 10, 20] {
-                        let v = ((packed >> shift) & 1023u32) as u16;
-                        rgba.extend_from_slice(&((v << 6) | (v >> 4)).to_le_bytes());
-                    }
-                    rgba.extend_from_slice(&u16::MAX.to_le_bytes());
+        let transform =
+            YuvTransform::new(&video.color, self.layout.bits, video.width, video.height);
+        let (format, data) = yuv::to_rgb(&data, self.layout, video.width, video.height, &transform)
+            .ok_or_else(|| {
+                MediaError::decode(&self.info.path, "decoder frame smaller than the picture")
+            })?;
+        Ok(CpuFrame {
+            width: video.width,
+            height: video.height,
+            format,
+            data,
+            alpha: AlphaMode::Opaque,
+            color: ColorInfo {
+                matrix: MatrixCoefficients::Identity,
+                range: ColorRange::Full,
+                ..video.color.clone()
+            },
+            pixel_aspect: video.pixel_aspect,
+        })
+    }
+
+    /// Converts the decoder's NV12 / P010 frame on the GPU: straight from
+    /// its D3D11 texture when it decoded on the GPU, else read back and
+    /// uploaded (half or less of the RGB bytes, no CPU pixel loop).
+    fn decode_gpu(
+        &mut self,
+        request: &FrameRequest,
+        gpu: &MediaGpu,
+    ) -> Result<GpuFrame, MediaError> {
+        let sample = timing::time(Stage::Decode, || self.sample(request.index))?;
+        self.report(&sample);
+        if !self.share_failed {
+            match self.convert_shared(&sample, request, gpu) {
+                Ok(Some(frame)) => return Ok(frame),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        path = %self.info.path.display(),
+                        "decoded frames cannot be shared with the renderer ({error}); reading them back"
+                    );
+                    self.share_failed = true;
+                    self.shared = None;
                 }
-                data = rgba;
             }
-            Ok(CpuFrame {
-                width: video.width,
-                height: video.height,
-                format,
-                data,
-                alpha: AlphaMode::Opaque,
-                color: ColorInfo {
-                    matrix: MatrixCoefficients::Identity,
-                    range: ColorRange::Full,
-                    ..video.color.clone()
-                },
-                pixel_aspect: video.pixel_aspect,
-            })
         }
+        let data = self.pixels(&sample)?;
+        let video = self.info.video.as_ref().unwrap();
+        gpu.upload_yuv(
+            &data,
+            self.layout,
+            video.width,
+            video.height,
+            &video.color,
+            video.pixel_aspect,
+            request,
+        )
     }
 }
