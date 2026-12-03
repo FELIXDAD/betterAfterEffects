@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Foundation::{E_NOINTERFACE, HMODULE};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::{
@@ -328,11 +328,18 @@ pub(super) fn decoder_device(hardware: bool) -> windows::core::Result<Option<ID3
     if !hardware {
         return Ok(None);
     }
-    match video_device() {
-        Ok(device) => Ok(Some(device)),
-        Err(error) if error.code() == DXGI_ERROR_UNSUPPORTED => Ok(None),
-        Err(error) => Err(error),
-    }
+    let device = match video_device() {
+        Ok(device) => device,
+        Err(error) if error.code() == DXGI_ERROR_UNSUPPORTED => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let video = match device.cast::<ID3D11VideoDevice>() {
+        Ok(video) => video,
+        Err(error) if error.code() == E_NOINTERFACE => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    // SAFETY: the device owns this interface throughout the profile query.
+    Ok((unsafe { video.GetVideoDecoderProfileCount() } > 0).then_some(device))
 }
 
 pub(super) fn video_device() -> windows::core::Result<ID3D11Device> {
