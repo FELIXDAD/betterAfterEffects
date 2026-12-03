@@ -1600,6 +1600,8 @@ impl Shell {
         });
         self.ui_passes += 1;
         if let Some(menu) = &mut self.menu {
+            #[cfg(windows)]
+            menu.sync_theme(&view.window);
             let open = workspace.open_panels();
             let cx = bae_ui::menu::MenuContext::new(
                 document.stage(),
