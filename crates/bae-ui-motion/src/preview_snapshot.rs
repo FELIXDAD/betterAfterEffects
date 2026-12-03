@@ -72,6 +72,42 @@ impl Replicas {
     }
 }
 
+/// First preview of a freshly opened document. Export its pinned version on the
+/// reader while the UI still owns the old document. Exporting it later can hold
+/// the live Loro lock while the window is querying that same document.
+#[derive(Clone)]
+pub struct OpeningPreview {
+    revision: u64,
+    state: std::sync::Arc<Mutex<Option<(States, Replicas)>>>,
+}
+
+impl OpeningPreview {
+    pub fn capture(stage: &Stage) -> Result<Self, String> {
+        // Until the user accepts the replacement, all of its memory belongs
+        // to the reader. A cancelled open must not populate the render cache.
+        let mut replicas = Replicas::default();
+        let state = PreviewSnapshot::take(stage).states_with(&mut replicas)?;
+        Ok(Self {
+            revision: stage.revision(),
+            state: std::sync::Arc::new(Mutex::new(Some((state, replicas)))),
+        })
+    }
+
+    pub(crate) fn matches(&self, stage: &Stage) -> bool {
+        self.revision == stage.revision()
+    }
+
+    pub(crate) fn restore(&self) -> Option<Result<Stage, String>> {
+        let (states, replicas) = self.state.lock().unwrap().take()?;
+        {
+            let mut shared = Replicas::shared();
+            shared.docs.retain(|_, (_, used)| used.elapsed() < KEEP);
+            shared.docs.extend(replicas.docs);
+        }
+        Some(states.build())
+    }
+}
+
 pub(crate) struct PreviewSnapshot {
     layers: Vec<(SublayerId, LoroDoc, Frontiers)>,
     external: Vec<(String, Self)>,
@@ -325,6 +361,20 @@ mod tests {
             first.update(&third, &mut restored).unwrap().is_none(),
             "not a later version"
         );
+    }
+
+    #[test]
+    fn opening_replicas_are_published_only_when_first_rendered() {
+        let stage = Stage::new();
+        let snapshot = PreviewSnapshot::take(&stage);
+        let (id, doc, _) = &snapshot.layers[0];
+        let key = (id.clone(), doc.peer_id());
+        drop(OpeningPreview::capture(&stage).unwrap());
+        assert!(!Replicas::shared().docs.contains_key(&key));
+        let opening = OpeningPreview::capture(&stage).unwrap();
+        opening.restore().unwrap().unwrap();
+        assert!(Replicas::shared().docs.contains_key(&key));
+        assert!(opening.restore().is_none());
     }
 
     /// Background renderers restore through one set of replicas: the second

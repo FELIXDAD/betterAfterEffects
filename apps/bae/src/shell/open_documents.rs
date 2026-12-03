@@ -54,7 +54,7 @@ pub fn invocation(paths: &[PathBuf]) -> Option<bae_ui::Invocation> {
         p.extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("bae") || ext.eq_ignore_ascii_case("baez"))
             || p.file_name().is_some_and(|n| n == "project.json")
-            || crate::files::is_ae_project(p)
+            || crate::files::has_ae_extension(p)
     }) {
         super::open_files_invocation(std::slice::from_ref(project))
     } else if paths.is_empty() {

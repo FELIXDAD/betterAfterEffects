@@ -121,9 +121,17 @@ impl Sublayer {
 
     /// Load from a Loro snapshot (or any update blob).
     pub fn from_snapshot(id: SublayerId, bytes: &[u8]) -> Result<Self> {
+        Self::from_snapshot_with_progress(id, bytes, &|_, _, _| Ok(()))
+    }
+
+    pub(crate) fn from_snapshot_with_progress(
+        id: SublayerId,
+        bytes: &[u8],
+        notify: &dyn Fn(usize, usize, &str) -> Result<()>,
+    ) -> Result<Self> {
         let mut layer = Sublayer::new(id);
         layer.doc.import(bytes)?;
-        layer.rebuild();
+        layer.rebuild_with_progress(notify)?;
         Ok(layer)
     }
 
@@ -718,39 +726,57 @@ impl Sublayer {
 
     /// Rebuild the mirror from the Loro document.
     fn rebuild(&mut self) {
+        self.rebuild_with_progress(&|_, _, _| Ok(()))
+            .expect("infallible observer");
+    }
+
+    fn rebuild_with_progress(
+        &mut self,
+        notify: &dyn Fn(usize, usize, &str) -> Result<()>,
+    ) -> Result<()> {
         #[cfg(test)]
         REBUILDS.with(|r| r.set(r.get() + 1));
         self.by_path.clear();
         self.nodes.clear();
-        let mut stack: Vec<(PrimPath, TreeParentId)> = vec![(PrimPath::root(), TreeParentId::Root)];
-        while let Some((parent_path, parent)) = stack.pop() {
-            for id in self.child_ids(parent) {
-                let Ok(meta) = self.tree.get_meta(id) else {
-                    continue;
-                };
-                let (name, spec) = read_spec(&meta);
-                let path = match parent_path.child(&name) {
-                    Ok(p) if !self.by_path.contains_key(&p) => p,
-                    // Concurrent creation of the same name (or a corrupt name): keep a
-                    // deterministic unique path so no data is hidden.
-                    _ => parent_path.child_unchecked(&format!(
-                        "{}_{}_{}",
-                        sanitize(&name),
-                        id.peer,
-                        id.counter
-                    )),
-                };
-                self.by_path.insert(path.clone(), id);
-                self.nodes.insert(
-                    id,
-                    Node {
-                        path: path.clone(),
-                        spec,
-                    },
-                );
-                stack.push((path, TreeParentId::Node(id)));
+        // Loro returns living nodes parent-first, in sibling order. Reuse that
+        // hierarchy for the exact total and avoid querying each parent's children.
+        let nodes = self.tree.get_nodes(false);
+        let total = nodes.len();
+        let root = PrimPath::root();
+        for (i, node) in nodes.into_iter().enumerate() {
+            let id = node.id;
+            let parent_path = match node.parent {
+                TreeParentId::Root => &root,
+                TreeParentId::Node(parent) => {
+                    let Some(parent) = self.nodes.get(&parent) else {
+                        continue;
+                    };
+                    &parent.path
+                }
+                _ => continue,
+            };
+            let Ok(meta) = self.tree.get_meta(id) else {
+                continue;
+            };
+            let (name, spec) = read_spec(&meta);
+            if i % 64 == 0 {
+                notify(i, total, spec.display_name().unwrap_or(&name))?;
             }
+            let path = match parent_path.child(&name) {
+                Ok(p) if !self.by_path.contains_key(&p) => p,
+                // Concurrent creation of the same name (or a corrupt name): keep a
+                // deterministic unique path so no data is hidden.
+                _ => parent_path.child_unchecked(&format!(
+                    "{}_{}_{}",
+                    sanitize(&name),
+                    id.peer,
+                    id.counter
+                )),
+            };
+            self.by_path.insert(path.clone(), id);
+            self.nodes.insert(id, Node { path, spec });
         }
+        notify(total, total, self.id.as_str())
     }
 }
 

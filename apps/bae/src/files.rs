@@ -109,6 +109,9 @@ pub enum Question {
     Revert,
 }
 
+/// Resume only the identified desktop read after resolving unsaved changes.
+pub const FINISH_OPEN: &str = "file.finish_open";
+
 /// The parameter that carries a command's [`Answer`]s.
 pub const ANSWERS: &str = "answers";
 
@@ -286,16 +289,29 @@ pub enum FileOutcome {
     /// Another project is open now (new, open, close): the shell resets the
     /// session state that belonged to the old one.
     Replaced,
-    /// Open Project on an After Effects project: the unsaved changes were
-    /// dealt with; the shell reads it on a worker and opens it when ready
-    /// ([`crate::document::Document::load_ae`]).
-    ReadAe(PathBuf),
+    /// A desktop read to prepare before replacing the current document.
+    Read(PathBuf, ReadKind),
     /// The project was written.
     Saved,
     /// The user cancelled a dialog or the unsaved-changes question.
     Cancelled,
     /// It failed; the error was reported through [`FileDialogs::error`].
     Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadKind {
+    Project,
+    AfterEffects,
+    Template,
+    Revert,
+}
+
+/// Desktop reads complete on the window event loop. Headless callers complete inline.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReadMode {
+    Background,
+    Inline,
 }
 
 /// Whether `id` is one of the file commands [`run`] handles.
@@ -317,7 +333,7 @@ pub fn is_file_command(id: &str) -> bool {
 /// save must contain the value just typed) and Quit (the unsaved-changes question
 /// must know about it).
 pub fn waits_for_edits(id: &str) -> bool {
-    is_file_command(id) || id == ids::QUIT
+    is_file_command(id) || matches!(id, ids::QUIT | FINISH_OPEN)
 }
 
 /// Holds file commands and Quit back until the edits before them are in the
@@ -398,11 +414,24 @@ pub fn run(
     inv: &Invocation,
     new_template: Option<&Path>,
 ) -> Option<FileOutcome> {
+    run_with_reads(doc, dialogs, inv, new_template, ReadMode::Inline)
+}
+
+pub fn run_with_reads(
+    doc: &mut Document,
+    dialogs: &mut dyn FileDialogs,
+    inv: &Invocation,
+    new_template: Option<&Path>,
+    mode: ReadMode,
+) -> Option<FileOutcome> {
     Some(match inv.id.as_str() {
         ids::NEW_PROJECT | ids::CLOSE_PROJECT => {
             if inv.id == ids::NEW_PROJECT
                 && let Some(path) = new_template
             {
+                if mode == ReadMode::Background {
+                    return Some(FileOutcome::Read(path.to_owned(), ReadKind::Template));
+                }
                 match Document::load_template(path) {
                     Ok(opened) => {
                         if !confirm_discard(doc, dialogs) {
@@ -433,13 +462,13 @@ pub fn run(
                 .get("path")
                 .and_then(|p| p.as_str())
                 .map(PathBuf::from);
-            open(doc, dialogs, path)
+            open(doc, dialogs, path, mode)
         }
         ids::SAVE => save(doc, dialogs),
         ids::SAVE_AS => save_as(doc, dialogs),
         ids::SAVE_A_COPY => save_a_copy(doc, dialogs),
         ids::INCREMENT_AND_SAVE => increment_and_save(doc, dialogs),
-        ids::REVERT => revert(doc, dialogs),
+        ids::REVERT => revert(doc, dialogs, mode),
         _ => return None,
     })
 }
@@ -465,16 +494,20 @@ pub fn open(
     doc: &mut Document,
     dialogs: &mut dyn FileDialogs,
     path: Option<PathBuf>,
+    mode: ReadMode,
 ) -> FileOutcome {
     let Some(path) = path.or_else(|| dialogs.pick_project()) else {
         return FileOutcome::Cancelled;
     };
-    if is_ae_project(&path) {
+    if has_ae_extension(&path) {
         // AE asks about the unsaved changes before it reads the project.
         if !confirm_discard(doc, dialogs) {
             return FileOutcome::Cancelled;
         }
-        return FileOutcome::ReadAe(path);
+        return FileOutcome::Read(path, ReadKind::AfterEffects);
+    }
+    if mode == ReadMode::Background {
+        return FileOutcome::Read(path, ReadKind::Project);
     }
     replace_from_disk(doc, dialogs, &path, Document::load)
 }
@@ -482,9 +515,12 @@ pub fn open(
 /// An After Effects project (`.aep`), which Open Project reads as a new,
 /// untitled project.
 pub fn is_ae_project(path: &Path) -> bool {
+    has_ae_extension(path) && !path.is_dir()
+}
+
+pub fn has_ae_extension(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
-        && !path.is_dir()
 }
 
 pub fn template_path(prefs: &bae_prefs::Preferences) -> Option<&Path> {
@@ -698,12 +734,15 @@ pub fn incremented(path: &Path) -> PathBuf {
 
 /// Revert (AE): after asking, reload the saved project and drop the changes
 /// made since. Nothing to do for an untitled or unchanged project.
-pub fn revert(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
+pub fn revert(doc: &mut Document, dialogs: &mut dyn FileDialogs, mode: ReadMode) -> FileOutcome {
     let Some(path) = doc.location().map(Path::to_owned) else {
         return FileOutcome::Cancelled;
     };
     if !doc.is_dirty() || !dialogs.confirm_revert() {
         return FileOutcome::Cancelled;
+    }
+    if mode == ReadMode::Background {
+        return FileOutcome::Read(path, ReadKind::Revert);
     }
     match Document::load(&path) {
         Ok(opened) => {
@@ -887,7 +926,7 @@ mod tests {
         d.answers.push_back(UnsavedChoice::DontSave);
         assert_eq!(
             cmd(&mut doc, &mut d, ids::OPEN_PROJECT),
-            FileOutcome::ReadAe(aep.clone())
+            FileOutcome::Read(aep.clone(), ReadKind::AfterEffects)
         );
         // The shell reads it on a worker, then opens it.
         let (opened, report) = Document::load_ae(&aep, &|_| None).unwrap();
@@ -923,7 +962,7 @@ mod tests {
         );
         assert_eq!(
             run(&mut doc, &mut d, &inv, None),
-            Some(FileOutcome::ReadAe(aep.clone()))
+            Some(FileOutcome::Read(aep.clone(), ReadKind::AfterEffects))
         );
         assert!(d.errors.is_empty(), "{:?}", d.errors);
 
@@ -936,7 +975,7 @@ mod tests {
         let dont = alerts[0].then[1].clone().expect("Don't Save");
         assert_eq!(
             ask(&mut doc, &mut d, &dont).0,
-            FileOutcome::ReadAe(aep.clone())
+            FileOutcome::Read(aep.clone(), ReadKind::AfterEffects)
         );
         assert!(d.open.is_empty(), "the .aep is picked once");
     }
@@ -1192,7 +1231,10 @@ mod tests {
         assert!(!confirm_discard(&mut doc, &mut d));
         // The non-interactive dialogs never discard changes.
         assert!(!confirm_discard(&mut doc, &mut NoDialogs));
-        assert_eq!(open(&mut doc, &mut NoDialogs, None), FileOutcome::Cancelled);
+        assert_eq!(
+            open(&mut doc, &mut NoDialogs, None, ReadMode::Inline),
+            FileOutcome::Cancelled
+        );
         assert!(has(&doc, "/Comp1"));
     }
 

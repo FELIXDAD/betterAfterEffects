@@ -48,7 +48,8 @@ pub use error::PackageError;
 pub use fonts::{Embedding, FontFile, FontFinder, install_font_finder, installed_font_finder};
 pub use pack::{
     FontPolicy, OpenedProject, PackOptions, PackSource, TrimMode, TrimOptions, UnpackReport,
-    WriteOptions, collect_files, open_project, pack, read_manifest, scan, unpack,
+    WriteOptions, collect_files, open_project, open_project_with_progress, pack, read_manifest,
+    scan, unpack,
 };
 pub use report::{
     AssetReport, AssetStatus, FontReport, FontStatus, PackageReport, PackageStats, ReportKind,

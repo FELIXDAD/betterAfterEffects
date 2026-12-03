@@ -849,15 +849,38 @@ fn aep_files_open_at_the_root() {
         .read_to_end(&mut bytes)
         .unwrap();
     let dir = tempdir();
-    let file = dir.join("t1.aep");
+    let file = dir.join("测试（01）.aep");
     std::fs::write(&file, bytes).unwrap();
     let mut stage = Stage::new();
-    let report = bae_interop_ae::open_project_into(&file, &mut stage, &effects).unwrap();
+    let seen = std::cell::RefCell::new(std::collections::BTreeSet::new());
+    let report = bae_interop_ae::open_project_into_with_progress(
+        &file,
+        &mut stage,
+        &effects,
+        &|step, label, _| {
+            seen.borrow_mut().insert((step, label.to_owned()));
+            Ok(())
+        },
+    )
+    .unwrap();
     std::fs::remove_dir_all(&dir).ok();
     assert_eq!(report.comps.len(), 3, "{report:#?}");
     let at = |p: &str| stage.has_prim(&PrimPath::new(p).unwrap());
     assert!(at("/Top_Folder/Main_Comp/layers/Title"), "{report:#?}");
-    assert!(!at("/t1_aep"));
+    assert_eq!(report.project_name, "测试（01）.aep");
+    assert!(!at("/测试_01_aep"));
+    for (step, name) in [
+        ("Reading composition layers", "Main Comp"),
+        ("Reading composition layers", "Red Solid"),
+        ("Resolving project footage", "tile.png"),
+        ("Mapping project items", "Main Comp"),
+        ("Applying project items", "Main Comp"),
+    ] {
+        assert!(
+            seen.borrow().contains(&(step, name.to_owned())),
+            "{step}: {name}"
+        );
+    }
     // Taken, not compared.
     assert_eq!(report.of(EntryKind::Setting).count(), 0, "{report:#?}");
     assert!(!stage.can_undo(&AuthorId::system()));
