@@ -75,37 +75,33 @@ impl Panel for PropertiesPanel {
             return;
         }
         let now = session.lock().active_time();
-        // As tall as its contents in the stack (the dock scrolls it when the
-        // column is too short).
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                self.layer_transform(ui, cx, &session, &layers, now);
-                let kinds: Vec<String> = layers
-                    .iter()
-                    .map(|l| query::layer_kind(cx.stage, l).unwrap_or_default())
-                    .collect();
-                let all = |kind: &str| kinds.iter().all(|k| k == kind);
-                if all("shape") {
-                    self.shape_sections(ui, cx, &session, &layers, now);
-                } else if all("text") {
-                    rule(ui);
-                    text::sections(ui, cx, &mut self.text);
-                } else if all("camera") {
-                    rule(ui);
-                    let attrs = props::CAMERA_OPTIONS.to_vec();
-                    self.options(ui, cx, &session, &layers, "Camera Options", &attrs, now);
-                    ui.add_space(6.0);
-                    camera_settings_button(ui, cx);
-                } else if all("light") {
-                    rule(ui);
-                    let attrs = light_rows(cx.stage, &layers[0]);
-                    self.options(ui, cx, &session, &layers, "Light Options", &attrs, now);
-                }
-                // AE leaves 15 pt under the last row.
-                ui.add_space(15.0);
-            });
+        // As tall as its contents: the dock scrolls the panel when they do
+        // not fit (a scroll view of its own would hide that from the dock).
+        ui.spacing_mut().item_spacing.y = 0.0;
+        self.layer_transform(ui, cx, &session, &layers, now);
+        let kinds: Vec<String> = layers
+            .iter()
+            .map(|l| query::layer_kind(cx.stage, l).unwrap_or_default())
+            .collect();
+        let all = |kind: &str| kinds.iter().all(|k| k == kind);
+        if all("shape") {
+            self.shape_sections(ui, cx, &session, &layers, now);
+        } else if all("text") {
+            rule(ui);
+            text::sections(ui, cx, &mut self.text);
+        } else if all("camera") {
+            rule(ui);
+            let attrs = props::CAMERA_OPTIONS.to_vec();
+            self.options(ui, cx, &session, &layers, "Camera Options", &attrs, now);
+            ui.add_space(6.0);
+            camera_settings_button(ui, cx);
+        } else if all("light") {
+            rule(ui);
+            let attrs = light_rows(cx.stage, &layers[0]);
+            self.options(ui, cx, &session, &layers, "Light Options", &attrs, now);
+        }
+        // AE leaves 15 pt under the last row.
+        ui.add_space(15.0);
     }
 }
 

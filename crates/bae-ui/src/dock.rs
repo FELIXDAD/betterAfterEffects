@@ -2045,8 +2045,9 @@ fn set_fitted_height(ctx: &egui::Context, dock: Id, panel: &PanelId, h: f32) {
     ctx.data_mut(|d| d.insert_temp(dock.with(("fit-height", panel)), h));
 }
 
-/// A fit-height panel laid out in `measure` but clipped to `shown`; returns
-/// the height its contents used.
+/// A fit-height panel laid out in `measure` but shown in `shown`; returns
+/// the height its contents used. Contents taller than `shown` (the stack is
+/// too short) scroll from the next frame on, until they fit again.
 fn panel_contents_clipped(
     ui: &mut Ui,
     measure: Rect,
@@ -2071,8 +2072,35 @@ fn panel_contents_clipped(
         node.set_label(title);
         node.set_author_id(format!("panel:{}", panel.as_str()));
     });
-    host.ui(&mut child, panel);
-    let used = (child.min_rect().bottom() - measure.top()).max(0.0).ceil();
+    let scroll_id = child.id().with("fit-scroll");
+    let scrolling = child
+        .ctx()
+        .data(|d| d.get_temp::<bool>(scroll_id))
+        .unwrap_or(false);
+    let used = if scrolling {
+        let out = egui::ScrollArea::vertical()
+            .id_salt(scroll_id)
+            .max_height(shown.height())
+            .auto_shrink([false, true])
+            .show(&mut child, |ui| {
+                // A scroll view for screen readers (egui only names the bar).
+                ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                    node.set_role(egui::accesskit::Role::ScrollView);
+                });
+                host.ui(ui, panel)
+            });
+        out.content_size.y.ceil()
+    } else {
+        host.ui(&mut child, panel);
+        (child.min_rect().bottom() - measure.top()).max(0.0).ceil()
+    };
+    let overflows = used > shown.height() + 0.5;
+    if overflows != scrolling {
+        child
+            .ctx()
+            .data_mut(|d| d.insert_temp(scroll_id, overflows));
+        child.ctx().request_repaint();
+    }
     record_panel_area(
         ui.ctx(),
         PanelArea {
