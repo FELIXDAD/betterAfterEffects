@@ -54,6 +54,7 @@ pub(crate) mod start;
 mod tests;
 pub(crate) mod transform;
 mod type_tool;
+pub(crate) use type_tool::{request_layer_edit, text_id};
 pub(crate) mod view3d;
 pub(crate) mod view_options;
 
@@ -809,6 +810,14 @@ impl Panel for CompositionViewer {
 
     fn key_scope(&self) -> Option<&'static str> {
         self.type_tool.is_editing().then_some("text_editing")
+    }
+
+    fn on_double_click(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        self.type_tool.finish_double_click(ctx, cx);
+    }
+
+    fn on_close(&mut self, cx: &mut PanelContext<'_>) {
+        self.type_tool.finish(cx);
     }
 
     fn tool_scopes(&self, resources: &bae_app::Resources) -> &'static [&'static str] {

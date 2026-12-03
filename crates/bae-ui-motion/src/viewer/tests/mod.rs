@@ -109,6 +109,9 @@ impl H {
                 PanelContext::new(&id, "Composition", stage, author, resources, &mut requests);
             cx.focused = true;
             viewer.ui(ui, &mut cx);
+            if bae_ui::clicks::primary_double_click(ui.ctx()).is_some() {
+                viewer.on_double_click(ui.ctx(), &mut cx);
+            }
         });
         out.textures_delta.clear();
         self.access = out.platform_output.accesskit_update.take();

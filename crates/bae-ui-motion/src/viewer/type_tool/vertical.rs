@@ -37,7 +37,7 @@ impl Editing {
             doc.box_position = Some(pos);
             doc.box_size = Some(size);
         }
-        let id = text_id().with("glyphs");
+        let id = self.id().with("glyphs");
         if self.preview.is_none() {
             // A new edit: the last edited text must not stand in while this one rasterizes.
             painter
@@ -107,11 +107,11 @@ impl Editing {
     }
 
     pub(super) fn vertical_navigation(&self, ui: &Ui) {
-        if !ui.memory(|m| m.has_focus(text_id())) {
+        if !ui.memory(|m| m.has_focus(self.id())) {
             return;
         }
         let Some(preview) = &self.preview else { return };
-        let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), text_id()) else {
+        let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), self.id()) else {
             return;
         };
         let Some(mut cursor) = state.cursor.char_range() else {
@@ -156,7 +156,7 @@ impl Editing {
             })
         });
         state.cursor.set_char_range(Some(cursor));
-        state.store(ui.ctx(), text_id());
+        state.store(ui.ctx(), self.id());
     }
 
     pub(super) fn vertical_drag(&self, ui: &Ui, view: &View, rect: Rect) -> Option<CCursorRange> {

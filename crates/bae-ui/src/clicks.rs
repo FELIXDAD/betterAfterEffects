@@ -23,6 +23,8 @@ struct Last {
     time: f64,
     pos: Pos2,
     count: u32,
+    /// Keyboard focus on the first press in this sequence.
+    focus: Option<egui::Id>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -30,6 +32,7 @@ struct Press {
     time: f64,
     pos: Pos2,
     moved_too_far: bool,
+    focus: Option<egui::Id>,
 }
 
 /// The egui plugin that counts clicks from the raw input of each pass.
@@ -87,6 +90,7 @@ impl Counter {
                         time,
                         pos,
                         moved_too_far: false,
+                        focus: ctx.memory(|m| m.focused()),
                     });
                 }
                 Event::PointerButton {
@@ -131,7 +135,17 @@ impl Counter {
                         last.map(|l| l.pos - pos),
                         interval * 1e3
                     );
-                    *last = Some(Last { time, pos, count });
+                    let focus = if count == 1 {
+                        press.focus
+                    } else {
+                        last.and_then(|l| l.focus)
+                    };
+                    *last = Some(Last {
+                        time,
+                        pos,
+                        count,
+                        focus,
+                    });
                     self.this_pass.push((button, count));
                 }
                 Event::PointerGone => self.press = [None; 5],
@@ -179,6 +193,7 @@ pub fn button_double_clicked(ctx: &Context, button: PointerButton) -> bool {
         None => {
             // A context nobody configured (a test harness): start counting
             // with this pass's click, and take egui's answer for it.
+            let focus = ctx.memory(|m| m.focused());
             let (seed, double) = ctx.input(|i| {
                 let double = i.pointer.button_double_clicked(button);
                 let seed = i
@@ -190,6 +205,7 @@ pub fn button_double_clicked(ctx: &Context, button: PointerButton) -> bool {
                         time: i.time,
                         pos,
                         count: if double { 2 } else { 1 },
+                        focus,
                     });
                 (seed, double)
             });
@@ -198,6 +214,16 @@ pub fn button_double_clicked(ctx: &Context, button: PointerButton) -> bool {
             double
         }
     }
+}
+
+/// The keyboard focus before the first press and the position of the second
+/// release. A widget may already have lost focus or disappeared on click one.
+pub fn primary_double_click(ctx: &Context) -> Option<(Option<egui::Id>, Pos2)> {
+    if !button_double_clicked(ctx, PointerButton::Primary) {
+        return None;
+    }
+    let last = ctx.with_plugin::<Counter, _>(|c| c.last[index(PointerButton::Primary)])??;
+    Some((last.focus, last.pos))
 }
 
 /// Was `response` double-clicked with the primary button in this pass?

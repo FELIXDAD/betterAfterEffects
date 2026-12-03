@@ -556,7 +556,7 @@ pub(super) fn frame(
         {
             match comp.layer(layer).map(|l| l.kind) {
                 Some(bae_model::LayerKind::Text) => {
-                    tools.lock().edit_text_request = Some(layer.clone());
+                    super::request_layer_edit(ui.ctx(), &tools, layer);
                 }
                 Some(bae_model::LayerKind::Shape) => {
                     // AE: the group under the pointer is selected (its box,

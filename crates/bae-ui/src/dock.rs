@@ -863,6 +863,12 @@ impl Dock {
         }
     }
 
+    pub(crate) fn reveal_focused_panel(&mut self) {
+        if self.maximized.is_some() && self.maximized != self.focused {
+            self.maximized = None;
+        }
+    }
+
     /// The frame under the pointer when it was last over the dock.
     fn frame_under_pointer(&self) -> Option<FrameId> {
         let p = self.pointer?;
