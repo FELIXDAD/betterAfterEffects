@@ -39,6 +39,7 @@ fn playhead_has_priority_after_preview_stops() {
                 looping,
                 0,
                 1,
+                true,
                 &h.ctx,
             ) {
                 assert!(
@@ -122,6 +123,7 @@ fn view_changes_and_edits_keep_the_restored_project() {
                 false,
                 0,
                 resolution,
+                false,
                 &h.ctx,
             );
             // The 640 × 360 comp at this resolution.
@@ -248,6 +250,7 @@ fn cache_before_playback_renders_the_skipped_range_from_current_time() {
             false,
             1,
             4,
+            false,
             &h.ctx,
         );
         if let Some(report) = worker.fill_cache(&mut pass, rate, 1920 * 1080 * 4 / 16) {
@@ -330,6 +333,7 @@ fn playback_worker_4k() {
                         false,
                         0,
                         1,
+                        true,
                         &h.ctx,
                     )
                     .is_some_and(|(_, actual, errors)| errors.is_empty() && actual == time);
@@ -364,6 +368,7 @@ fn playback_worker_4k() {
                     true,
                     0,
                     1,
+                    true,
                     &h.ctx,
                 )
                 .and_then(|(image, actual, errors)| {
@@ -569,6 +574,7 @@ fn measure_cadence(
             true,
             0,
             1,
+            true,
             &h.ctx,
         );
         if index >= warm {

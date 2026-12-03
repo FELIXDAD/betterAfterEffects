@@ -1351,9 +1351,12 @@ impl Panel for CompositionViewer {
                 } else {
                     range
                 };
-                let looping = playback.is_some()
-                    && caching.is_none()
-                    && session.lock().preview_options().repeat;
+                let (skip, repeat) = {
+                    let s = session.lock();
+                    let options = s.preview_options();
+                    (options.skip, options.repeat)
+                };
+                let looping = playback.is_some() && caching.is_none() && repeat;
                 let mut shown_now = false;
                 if let Some((image, actual, errors)) = gpu.playback.poll(
                     cx.stage,
@@ -1363,12 +1366,9 @@ impl Panel for CompositionViewer {
                     info.frame_rate,
                     poll_range,
                     looping,
-                    if playback.is_some() {
-                        session.lock().preview_options().skip
-                    } else {
-                        0
-                    },
+                    if playback.is_some() { skip } else { 0 },
                     resolution,
+                    fullscreen && playback.is_some() && caching.is_none() && skip == 0,
                     ui.ctx(),
                 ) {
                     completed = Some(image);

@@ -217,6 +217,8 @@ struct Demand {
     times: Vec<Time>,
     /// The initial entries are needed for display; the remainder only for caching.
     display_times: usize,
+    /// The full-screen viewer draws on the same GPU queue as the renderer.
+    present_on_submit: bool,
     /// Background range and ordering, used after visible frames are ready.
     idle: Option<idle::Plan>,
     idle_index: i64,
@@ -628,6 +630,7 @@ impl PlaybackPreview {
         looping: bool,
         skip: u32,
         resolution: u32,
+        present_on_submit: bool,
         repaint: &egui::Context,
     ) -> Option<(PreviewImage, Time, &[AttrError])> {
         if !self.running {
@@ -699,6 +702,7 @@ impl PlaybackPreview {
                 }),
                 times: Vec::with_capacity(DEPTH),
                 display_times: 0,
+                present_on_submit,
                 idle: None,
                 idle_index: 0,
                 idle_allowance: 0,
@@ -710,6 +714,7 @@ impl PlaybackPreview {
             });
         }
         let d = state.demand.as_mut().unwrap();
+        d.present_on_submit = present_on_submit;
         let backwards = d.times.first().is_some_and(|old| time < *old);
         if backwards {
             self.shown = None;
@@ -1506,6 +1511,38 @@ fn render_worker(
                     let (cost, last_done) = (cost.clone(), last_done.clone());
                     let (shared, slot) = (shared.clone(), slot.clone());
                     let (key, deps) = (scene.key.frame(time), deps.clone());
+                    let eager = {
+                        let state = shared.state.lock().unwrap();
+                        state.epoch == epoch
+                            && state.demand.as_ref().is_some_and(|d| d.present_on_submit)
+                    };
+                    let publish_frame = move || {
+                        // The UI may show this texture while the cache worker
+                        // maps and copies it. Keep the request queued until
+                        // its RAM entry exists so a cache pass cannot repeat it.
+                        let mut state = shared.state.lock().unwrap();
+                        if state.epoch == epoch && state.queued.contains(&time) && !state.shutdown {
+                            state
+                                .cache
+                                .frames
+                                .insert(key, slot.clone(), slot.bytes, deps, 0);
+                            state.cache.dynamic |= dynamic;
+                            tracing::trace!(target: "bae_preview_clock", frame_time = time.0,
+                                on_submit = eager, available_us = started.elapsed().as_micros() as u64,
+                                "preview available for drawing");
+                            publish(&shared, state, slot, false);
+                        }
+                    };
+                    // The texture's writer has already submitted to this
+                    // queue. A later UI submission may sample it directly:
+                    // queue ordering enforces the dependency without a CPU
+                    // round trip through the GPU completion callback.
+                    let on_complete = if eager {
+                        publish_frame();
+                        None
+                    } else {
+                        Some(publish_frame)
+                    };
                     gpu.queue().on_submitted_work_done(move || {
                         let now = Instant::now();
                         let mut last = last_done.lock().unwrap();
@@ -1517,17 +1554,8 @@ fn render_worker(
                             render_done_us = (now - started).as_micros() as u64,
                             "preview GPU completion"
                         );
-                        // The UI may show this texture while the cache worker
-                        // maps and copies it. Keep the request queued until
-                        // its RAM entry exists so a cache pass cannot repeat it.
-                        let mut state = shared.state.lock().unwrap();
-                        if state.epoch == epoch && state.queued.contains(&time) && !state.shutdown {
-                            state
-                                .cache
-                                .frames
-                                .insert(key, slot.clone(), slot.bytes, deps, 0);
-                            state.cache.dynamic |= dynamic;
-                            publish(&shared, state, slot, false);
+                        if let Some(publish_frame) = on_complete {
+                            publish_frame();
                         }
                     });
                 }
