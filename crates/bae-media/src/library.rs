@@ -122,6 +122,9 @@ impl Session {
     fn new(decoder: Box<dyn MediaSource>, now: u64, load: &Arc<AtomicU64>) -> Arc<Self> {
         let cost = decoder_cost(decoder.info());
         load.fetch_add(cost, Ordering::Relaxed);
+        if cost > 0 {
+            crate::timing::note(crate::timing::Event::Open);
+        }
         Arc::new(Session {
             asked: AtomicI64::new(NOT_ASKED),
             used: AtomicU64::new(now),
@@ -707,8 +710,13 @@ impl MediaLibrary {
         };
         let frame = match cached {
             Some(frame) => frame,
-            None => decode(&session, &self.cache, key, &request, gpu)
-                .inspect_err(|e| self.failed(path, e))?,
+            None => {
+                let started = Instant::now();
+                let frame = decode(&session, &self.cache, key, &request, gpu)
+                    .inspect_err(|e| self.failed(path, e))?;
+                crate::timing::waited(started.elapsed());
+                frame
+            }
         };
         // Forward playback, also when it skips frames to keep up with the
         // clock (the decoder reads on through those).
@@ -1050,6 +1058,8 @@ impl Janitor {
     fn run(self) {
         let mut reported = (0, false);
         let mut warned: Option<Instant> = None;
+        // Decoding counters and cache hits / misses at the last sweep.
+        let mut last = (crate::timing::totals(), (0, 0));
         loop {
             std::thread::sleep(Duration::from_millis(SWEEP_MS));
             let Some(sources) = self.sources.upgrade() else {
@@ -1083,6 +1093,34 @@ impl Janitor {
                 .map(|f| f.sessions.lock().iter().filter(|s| s.cost > 0).count())
                 .sum();
             drop(files);
+            let totals = crate::timing::totals();
+            let stats = self.cache.stats();
+            let period = totals.since(&last.0);
+            // Decoding is counted for the process; reported by the library
+            // whose cache saw requests.
+            if tracing::enabled!(tracing::Level::DEBUG)
+                && (stats.hits, stats.misses) != last.1
+                && (period.stages[0].count > 0 || period.waits.count > 0)
+            {
+                let ms = |t: crate::timing::StageTime| t.mean().as_secs_f64() * 1e3;
+                let [decode, readback, upload, convert] = period.stages;
+                tracing::debug!(
+                    "media, last {SWEEP_MS} ms: {} frames decoded ({} more passed on the way, {} seeks, {} decoders opened); per frame decode {:.1} ms, readback {:.1} ms, upload {:.1} ms, convert {:.1} ms; {} frames waited for, {:.1} ms each; cache {} hits, {} misses; {count} movie decoders open",
+                    decode.count,
+                    period.passed,
+                    period.seeks,
+                    period.opened,
+                    ms(decode),
+                    ms(readback),
+                    ms(upload),
+                    ms(convert),
+                    period.waits.count,
+                    ms(period.waits),
+                    stats.hits.saturating_sub(last.1.0),
+                    stats.misses.saturating_sub(last.1.1),
+                );
+            }
+            last = (totals, (stats.hits, stats.misses));
             if (count, low) != reported {
                 reported = (count, low);
                 let stats = self.cache.stats();

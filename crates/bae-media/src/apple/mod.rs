@@ -496,6 +496,7 @@ impl AvSource {
     /// Positions reading on frame `index`: repositions the running reader
     /// when its range is used up, otherwise starts a new one.
     fn seek_to(&mut self, index: i64, single: bool) -> Result<(), MediaError> {
+        crate::timing::note(crate::timing::Event::Seek);
         let range = self.frame_range(index, single);
         match self.reader.as_mut() {
             Some(reader) if reader.exhausted && reader.random_access => {
@@ -622,6 +623,7 @@ impl AvSource {
                     let reader = self.reader.as_mut().expect("reader is running");
                     if frame < index {
                         reader.current = Some((frame, buffer));
+                        crate::timing::note(crate::timing::Event::Passed);
                         continue;
                     }
                     if frame > index

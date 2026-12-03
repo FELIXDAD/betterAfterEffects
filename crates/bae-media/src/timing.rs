@@ -43,12 +43,95 @@ impl Stage {
 
 static NANOS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 static COUNTS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+/// Like `NANOS` / `COUNTS`, never reset ([`totals`]).
+static TOTAL_NANOS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+static TOTAL_COUNTS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+static EVENTS: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+static WAIT_NANOS: AtomicU64 = AtomicU64::new(0);
+static WAIT_COUNT: AtomicU64 = AtomicU64::new(0);
 
 /// Adds `elapsed` to `stage`.
 pub(crate) fn record(stage: Stage, elapsed: Duration) {
     let i = stage as usize;
-    NANOS[i].fetch_add(elapsed.as_nanos() as u64, Ordering::Relaxed);
+    let nanos = elapsed.as_nanos() as u64;
+    NANOS[i].fetch_add(nanos, Ordering::Relaxed);
     COUNTS[i].fetch_add(1, Ordering::Relaxed);
+    TOTAL_NANOS[i].fetch_add(nanos, Ordering::Relaxed);
+    TOTAL_COUNTS[i].fetch_add(1, Ordering::Relaxed);
+}
+
+/// Something a movie decoder did besides decoding the frame asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Event {
+    /// Repositioned (decodes again from the keyframe before the target).
+    Seek,
+    /// Decoded a frame on the way to the one asked for (reading on, or after
+    /// a seek), and dropped it.
+    Passed,
+    /// A movie decoder was opened.
+    Open,
+}
+
+pub(crate) fn note(event: Event) {
+    EVENTS[event as usize].fetch_add(1, Ordering::Relaxed);
+}
+
+/// Adds the time a frame request waited for its decoder (the frame was not
+/// cached).
+pub(crate) fn waited(elapsed: Duration) {
+    WAIT_NANOS.fetch_add(elapsed.as_nanos() as u64, Ordering::Relaxed);
+    WAIT_COUNT.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Counters since the process started, for rates over a period (two calls
+/// subtracted with [`Totals::since`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Totals {
+    /// Time of each stage, in [`Stage::ALL`] order.
+    pub stages: [StageTime; 4],
+    /// Decoder seeks.
+    pub seeks: u64,
+    /// Frames decoded on the way to the ones asked for.
+    pub passed: u64,
+    /// Movie decoders opened.
+    pub opened: u64,
+    /// Frame requests that waited for a decoder (not cached), and how long.
+    pub waits: StageTime,
+}
+
+impl Totals {
+    /// What happened between `earlier` and `self`.
+    pub fn since(&self, earlier: &Totals) -> Totals {
+        let diff = |a: StageTime, b: StageTime| StageTime {
+            total: a.total.saturating_sub(b.total),
+            count: a.count.saturating_sub(b.count),
+        };
+        Totals {
+            stages: std::array::from_fn(|i| diff(self.stages[i], earlier.stages[i])),
+            seeks: self.seeks.saturating_sub(earlier.seeks),
+            passed: self.passed.saturating_sub(earlier.passed),
+            opened: self.opened.saturating_sub(earlier.opened),
+            waits: diff(self.waits, earlier.waits),
+        }
+    }
+}
+
+/// The counters since the process started.
+pub fn totals() -> Totals {
+    let event = |e: Event| EVENTS[e as usize].load(Ordering::Relaxed);
+    Totals {
+        stages: std::array::from_fn(|i| StageTime {
+            total: Duration::from_nanos(TOTAL_NANOS[i].load(Ordering::Relaxed)),
+            count: TOTAL_COUNTS[i].load(Ordering::Relaxed),
+        }),
+        seeks: event(Event::Seek),
+        passed: event(Event::Passed),
+        opened: event(Event::Open),
+        waits: StageTime {
+            total: Duration::from_nanos(WAIT_NANOS.load(Ordering::Relaxed)),
+            count: WAIT_COUNT.load(Ordering::Relaxed),
+        },
+    }
 }
 
 /// Runs `f`, adding its duration to `stage`.

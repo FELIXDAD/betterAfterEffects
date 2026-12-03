@@ -115,8 +115,14 @@ struct Source {
     share_failed: bool,
     /// Opened with hardware decoding allowed.
     hardware: bool,
+    /// [`Self::keyframes`], once read.
+    keyframes: Option<Vec<i64>>,
     platform: Platform,
 }
+
+/// Frames a seek costs beyond decoding from the keyframe (flushing and
+/// refilling the decoder): reading on wins unless a seek saves more.
+const SEEK_FRAMES: i64 = 4;
 
 // SAFETY: the synchronous MF reader is free-threaded; MediaSource serializes reads.
 // The platform holds an MTA usage reference across thread moves.
@@ -260,6 +266,7 @@ impl Source {
                 shared: None,
                 share_failed: false,
                 hardware,
+                keyframes: None,
                 platform,
             })
         }
@@ -427,19 +434,44 @@ impl Source {
         timing::note_decoder(description);
     }
 
+    /// The movie's keyframes (sorted frame indices; empty when unknown),
+    /// read from its sample table the first time they are needed.
+    fn keyframes(&mut self) -> &[i64] {
+        if self.keyframes.is_none() {
+            self.keyframes = Some(self.sync_frames().unwrap_or_default());
+        }
+        self.keyframes.as_deref().unwrap_or_default()
+    }
+
+    /// Whether reading on from frame `next` to `index` decodes more frames
+    /// than seeking (which decodes from the keyframe before `index`). Forward
+    /// within two seconds reads on unless a keyframe lies in between, close
+    /// enough before `index`: with long GOPs a seek decodes every frame since
+    /// the keyframe, and playback that falls one frame behind would otherwise
+    /// seek on every frame from then on.
+    fn reads_on(&mut self, next: Option<i64>, index: i64) -> bool {
+        let Some(next) = next else {
+            return false;
+        };
+        let ahead = index - next;
+        let limit = (2.0 * self.rate.as_f64()).ceil().max(8.0) as i64;
+        if !(0..=limit).contains(&ahead) {
+            return false;
+        }
+        let keyframes = self.keyframes();
+        let key = keyframes[..keyframes.partition_point(|&k| k <= index)].last();
+        !key.is_some_and(|&k| k > next && index - k + SEEK_FRAMES < ahead)
+    }
+
     fn sample(&mut self, index: i64) -> Result<IMFSample, MediaError> {
         check_index(&self.info, index)?;
+        let next = self.next.take();
+        let seek = !self.reads_on(next, index);
         // SAFETY: synchronous reads; MF seeks to the preceding keyframe. Discard
         // preroll by presentation timestamp, keeping this reader for the next call.
         unsafe {
-            // Forward within two seconds: read on (decoding the frames in
-            // between) rather than seek. A seek decodes from the keyframe
-            // before `index`, which with long GOPs is every frame since the
-            // start; playback that falls one frame behind would otherwise
-            // seek on every frame from then on.
-            let ahead = self.next.take().map(|next| index - next);
-            let limit = (2.0 * self.rate.as_f64()).ceil().max(8.0) as i64;
-            if !ahead.is_some_and(|a| (0..=limit).contains(&a)) {
+            if seek {
+                timing::note(timing::Event::Seek);
                 self.reader.SetCurrentPosition(
                     &GUID::zeroed(),
                     &(self.start + timestamp(index, self.rate)).into(),
@@ -468,11 +500,12 @@ impl Source {
                     // The decoder found the stream's real coded size.
                     self.layout = output_layout(&self.reader)?;
                 }
-                if let Some(sample) = sample
-                    && frame_index(pts - self.start, self.rate) >= index
-                {
-                    self.next = Some(index + 1);
-                    return Ok(sample);
+                if let Some(sample) = sample {
+                    if frame_index(pts - self.start, self.rate) >= index {
+                        self.next = Some(index + 1);
+                        return Ok(sample);
+                    }
+                    timing::note(timing::Event::Passed);
                 }
                 if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
                     return Err(MediaError::decode(
