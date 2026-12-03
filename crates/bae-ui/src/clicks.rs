@@ -96,12 +96,20 @@ impl Counter {
                     ..
                 } => {
                     let Some(press) = self.press[index(button)].take() else {
+                        tracing::debug!(target: "bae::clicks", "{button:?} up at {pos:?}: no press");
                         continue;
                     };
                     if press.moved_too_far
                         || press.pos.distance(pos) > click_dist
                         || time - press.time >= click_duration
                     {
+                        tracing::debug!(
+                            target: "bae::clicks",
+                            "{button:?} up at {pos:?}: no click (moved {}, {:.2} pt, held {:.0} ms)",
+                            press.moved_too_far,
+                            press.pos.distance(pos),
+                            (time - press.time) * 1e3
+                        );
                         continue;
                     }
                     let last = &mut self.last[index(button)];
@@ -115,6 +123,14 @@ impl Counter {
                         }
                         _ => 1,
                     };
+                    tracing::debug!(
+                        target: "bae::clicks",
+                        "{button:?} click {count} at {pos:?}, {:?} ms after the last, {:?} away \
+                         (limits {:.0} ms, {distance:.2} pt)",
+                        last.map(|l| ((time - l.time) * 1e3).round()),
+                        last.map(|l| l.pos - pos),
+                        interval * 1e3
+                    );
                     *last = Some(Last { time, pos, count });
                     self.this_pass.push((button, count));
                 }

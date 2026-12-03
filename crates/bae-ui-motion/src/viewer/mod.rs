@@ -2172,12 +2172,13 @@ impl Panel for CompositionViewer {
             if (pressed || released) && at.is_some_and(|p| area.contains(p)) {
                 tracing::debug!(
                     target: "bae::viewer::input",
-                    "viewer {} at {at:?} (area {area:?}, ppp {ppp}): hovered {} contains {} \
+                    "viewer {} at {at:?} (area {area:?}, ppp {ppp}, {:?}): hovered {} contains {} \
                      clicked {} double {} drag_started {} dragged {} layer {:?} viewer {:?}; \
                      tool {tool:?} effective {effective:?}; puppet {} tracks {tracks} points {} \
                      path {} sketch {sketching} guides {guide_busy} navigating {navigating}; \
                      under {:?}; selected {:?}",
                     if pressed { "press" } else { "release" },
+                    ui.input(|i| i.modifiers),
                     resp.hovered(),
                     resp.contains_pointer(),
                     resp.clicked(),

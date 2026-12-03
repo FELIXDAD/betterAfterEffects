@@ -544,7 +544,11 @@ pub(super) fn frame(
         // a pre-comp opens its composition; any other layer opens in the
         // Layer panel.
         let under: Vec<PrimPath> = layers_at(stage, comp, view, pos).collect();
-        tracing::debug!(target: "bae::viewer::input", "select double-click at {pos:?}: under {under:?}");
+        tracing::debug!(
+            target: "bae::viewer::input",
+            "select double-click at {pos:?}: under {under:?}, alt {}",
+            ui.input(|i| i.modifiers.alt)
+        );
         if let Some(layer) = under
             .iter()
             .find(|l| selected.contains(l))

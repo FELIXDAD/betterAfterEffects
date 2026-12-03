@@ -147,8 +147,20 @@ fn check(size: egui::Vec2, ppp: f32, how: How, more: usize) {
     let mut h = gui_scaled(Gui::new(), size, ppp);
     let s = scene(&mut h, more);
     let case = format!("{size:?} at {ppp}x, {how:?}, {more} more layers");
+    // From another panel: the click also brings the focus to the viewer.
+    let project = find_text(&h, "Project").expect("the Project tab");
+    click(&mut h, project.center(), how);
+    assert_eq!(
+        h.state().workspace.focused_kind().as_deref(),
+        Some("project")
+    );
     let at = screen(&h, 400.0, 400.0);
     click(&mut h, at, how);
+    assert_eq!(
+        h.state().workspace.focused_kind().as_deref(),
+        Some("composition"),
+        "{case}"
+    );
     assert_eq!(
         h.state().selected_layers(),
         std::slice::from_ref(&s.solid),
