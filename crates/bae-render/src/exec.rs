@@ -347,14 +347,17 @@ pub(crate) fn execute(
     ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph)?;
 
     let mut incomplete = false;
+    let stages = tracing::enabled!(target: "bae_graph_timing", tracing::Level::DEBUG);
+    let mut phase = [std::time::Duration::ZERO; 4];
+    let mut slice_wait = std::time::Duration::ZERO;
     let mut node_times = Vec::with_capacity(if timed { graph.nodes.len() } else { 0 });
     for (index, node) in graph.nodes.iter().enumerate() {
-        let started = timed.then(std::time::Instant::now);
+        let started = (timed || stages).then(std::time::Instant::now);
         if gpu_timed && let Some(t) = gpu_timer.as_deref() {
             t.write(&mut encoder, index);
         }
         if !needed[index] {
-            if let Some(started) = started {
+            if timed && let Some(started) = started {
                 node_times.push(started.elapsed());
             }
             continue;
@@ -424,6 +427,9 @@ pub(crate) fn execute(
                 target
             }
             (NodeKind::Source(src), None) => {
+                let _layer =
+                    tracing::trace_span!(target: "bae_movie_request", "layer", path = %src.layer)
+                        .entered();
                 let mut alloc = PoolAllocator { pool, device };
                 let mut ectx = EncodeContext {
                     gpu,
@@ -780,6 +786,15 @@ pub(crate) fn execute(
             image.content_key = Some(identity.finish());
         }
         outputs[index] = Some(image);
+        if stages && let Some(started) = started {
+            let bucket = match node.kind {
+                NodeKind::Source(_) => 0,
+                NodeKind::Composite(_) => 1,
+                NodeKind::Effect(_) => 2,
+                _ => 3,
+            };
+            phase[bucket] += started.elapsed();
+        }
         // A worker render hands the GPU to the UI between slices.
         if let Some(slicer) = slices.as_deref_mut()
             && index + 1 < graph.nodes.len()
@@ -794,9 +809,11 @@ pub(crate) fn execute(
             gpu.queue().submit([done.finish()]);
             let waiting = std::time::Instant::now();
             gpu.wait_idle()?;
-            slicer.ran(waiting.elapsed());
+            let elapsed = waiting.elapsed();
+            slice_wait += elapsed;
+            slicer.ran(elapsed);
         }
-        if let Some(started) = started {
+        if timed && let Some(started) = started {
             node_times.push(started.elapsed());
         }
         // Free inputs whose last consumer this was.
@@ -808,6 +825,8 @@ pub(crate) fn execute(
             }
         });
     }
+    tracing::debug!(target: "bae_graph_timing", node_us = ?phase.map(|t| t.as_micros() as u64),
+        slice_wait_us = slice_wait.as_micros() as u64, "encode [source, composite, effect, other]");
     let draw_calls = ctx.draw_calls;
     let passes = ctx.passes;
     let incomplete = incomplete || ctx.incomplete;

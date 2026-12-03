@@ -103,6 +103,7 @@ struct OpenFile {
 
 /// One decoder of a file and where it reads.
 struct Session {
+    serial: u64,
     /// The frame last asked of it ([`NOT_ASKED`] before the first), kept
     /// outside the decoder's lock so choosing a decoder never waits for a
     /// decode.
@@ -135,7 +136,9 @@ impl Session {
         if cost > 0 {
             crate::timing::note(crate::timing::Event::Open);
         }
+        static NEXT: AtomicU64 = AtomicU64::new(1);
         Arc::new(Session {
+            serial: NEXT.fetch_add(1, Ordering::Relaxed),
             asked: AtomicI64::new(NOT_ASKED),
             decoded: AtomicI64::new(NOT_ASKED),
             prefetching: AtomicBool::new(false),
@@ -749,6 +752,30 @@ impl MediaLibrary {
         let request = FrameRequest { index, ..*request };
         let key = FrameKey::new(file.id, &request);
         let cached = self.cache.get(&key);
+        let _request = tracing::trace_span!(target: "bae_movie_request", "movie",
+            path = %path.display(), source = file.id, source_frame = index, variant = key.variant,
+            downscale = request.downscale)
+        .entered();
+        if file.info.kind == MediaKind::Movie {
+            if cached.is_some() {
+                tracing::trace!(target: "bae_movie_request", "cache hit");
+            } else if tracing::enabled!(target: "bae_movie_request", tracing::Level::TRACE) {
+                let known = |n| (n != NOT_ASKED).then_some(n);
+                let candidates: Vec<_> = file
+                    .sessions
+                    .lock()
+                    .iter()
+                    .map(|s| {
+                        (
+                            s.serial,
+                            known(s.asked.load(Ordering::Relaxed)),
+                            known(s.decoded.load(Ordering::Relaxed)),
+                        )
+                    })
+                    .collect();
+                tracing::trace!(target: "bae_movie_request", ?candidates, "cache miss [decoder, last demand, last decoded]");
+            }
+        }
         crate::timing::requested(cached.is_some());
         // A cached frame no decoder continues to (another playhead's) needs
         // no decoder of its own.
@@ -1253,15 +1280,28 @@ fn decode(
     request: &FrameRequest,
     gpu: &MediaGpu,
 ) -> Result<GpuFrame, MediaError> {
+    let trace = tracing::enabled!(target: "bae_movie_request", tracing::Level::TRACE);
+    let started = trace.then(Instant::now);
     let mut decoder = session.decoder.lock();
-    // Its read-ahead job may have decoded the frame while this waited (not
-    // a second miss in the statistics when it has not).
-    if cache.contains(&key)
-        && let Some(frame) = cache.get(&key)
-    {
-        return Ok(frame);
+    let locked = trace.then(Instant::now);
+    let cursor = session.decoded.load(Ordering::Relaxed);
+    // Recheck after locking: a concurrent read might already have delivered it.
+    let cached = cache.contains(&key).then(|| cache.get(&key)).flatten();
+    let coalesced = cached.is_some();
+    let before = trace.then(crate::timing::thread_requests);
+    let result = match cached {
+        Some(frame) => Ok(frame),
+        None => decode_locked(session, decoder.as_mut(), cache, key, request, gpu),
+    };
+    drop(decoder);
+    if let (Some(started), Some(locked), Some(before)) = (started, locked, before) {
+        let after = crate::timing::thread_requests();
+        tracing::trace!(target: "bae_movie_request", decoder = session.serial,
+            cursor = ?(cursor != NOT_ASKED).then_some(cursor), coalesced,
+            lock_us = (locked - started).as_micros() as u64, read_us = locked.elapsed().as_micros() as u64,
+            seeks = after.seeks - before.seeks, passed = after.passed - before.passed, "demand read");
     }
-    decode_locked(session, decoder.as_mut(), cache, key, request, gpu)
+    result
 }
 
 /// Background reads never queue on a busy decoder or reposition it. Recheck

@@ -1177,6 +1177,8 @@ fn worker(
             current.as_mut().unwrap().frame(epoch, time)
         })();
         tracing::debug!(
+            frame_time = time.0,
+            evaluate_us = started.elapsed().as_micros() as u64,
             "playback: {:.3} s evaluated in {:.0} ms",
             time.as_seconds(),
             started.elapsed().as_secs_f64() * 1e3
@@ -1407,6 +1409,9 @@ fn render_worker(
         }
         let started = Instant::now();
         let spare = spares.lock().unwrap().take();
+        let _composition = tracing::trace_span!(target: "bae_movie_request", "composition",
+            frame = job.rc.frame_rate.time_to_frame(time), comp = %job.rc.path)
+        .entered();
         let before = bae_media::timing::thread_requests();
         let result = engine
             .render(
