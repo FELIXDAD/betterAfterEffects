@@ -303,8 +303,10 @@ mod tests {
     /// background, at the asked size (skipped without a GPU).
     #[test]
     fn frames_show_the_comp() {
-        let Ok(gpu) = GpuContext::new_headless(GpuContextDescriptor::default()) else {
-            eprintln!("no GPU: skipped");
+        // The process's test GPU: a device of its own would turn on the D3D12
+        // debug layer in debug builds, which removes the device every other
+        // test is using (Windows CI).
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
             return;
         };
         let app = bae_app::AppBuilder::new().build();

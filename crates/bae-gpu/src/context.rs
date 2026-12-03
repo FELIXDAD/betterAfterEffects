@@ -770,6 +770,16 @@ fn create_instance(desc: &GpuContextDescriptor) -> wgpu::Instance {
     if let Some((_, instance)) = instances.iter().find(|(k, _)| *k == key) {
         return instance.clone();
     }
+    // Too late for the debug layer once a device is in use: it would remove that
+    // device (Windows CI: a test's own validating context removed the device the
+    // other tests shared, DXGI_ERROR_DEVICE_RESET).
+    if desc.backends.contains(wgpu::Backends::DX12) && live_contexts().1 > 0 {
+        tracing::warn!("GPU validation stays off: another GPU device is already in use");
+        instance_desc
+            .flags
+            .remove(wgpu::InstanceFlags::VALIDATION | wgpu::InstanceFlags::GPU_BASED_VALIDATION);
+        return wgpu::Instance::new(instance_desc);
+    }
     let instance = wgpu::Instance::new(instance_desc);
     instances.push((key, instance.clone()));
     instance
