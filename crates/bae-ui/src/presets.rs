@@ -36,15 +36,10 @@ pub fn motion() -> WorkspacePreset {
                         640.0,
                         Node::row(vec![
                             (320.0, Node::tabs(&["project", "effect_controls"])),
-                            // The viewers as the user's AE keeps them: the
-                            // Composition viewer in front.
-                            (
-                                1082.0,
-                                Node::frame(Frame {
-                                    active: 2,
-                                    ..Frame::new(&["footage", "layer", "composition", "flowchart"])
-                                }),
-                            ),
+                            // AE 26's factory Default (WS_Default.xml): the
+                            // Composition viewer alone; Footage and Layer
+                            // open in groups of their own when used.
+                            (1082.0, Node::tabs(&["composition"])),
                         ]),
                     ),
                     // AE 26 opens the Render Queue here when it is used.
@@ -83,7 +78,11 @@ pub fn review() -> WorkspacePreset {
             (
                 599.0,
                 Node::row(vec![
-                    (505.0, Node::tabs(&["project", "effect_controls"])),
+                    // AE 26 (WS_Review.xml): Frame.io in front.
+                    (
+                        505.0,
+                        Node::tabs(&["frame_io", "project", "effect_controls"]),
+                    ),
                     (1118.0, Node::tabs(&["composition"])),
                     (
                         99.0,

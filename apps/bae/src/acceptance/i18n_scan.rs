@@ -42,6 +42,9 @@ pub(super) const ALLOWED: &[&str] = &[
     "Effects",
     "Roto",
     "Agent",
+    // AE's zh_CN keeps the company name ("Adobe Media Encoder 未安装。");
+    // the Review workspace's Frame.io panel says "使用 Adobe ID 登录".
+    "Adobe",
     // The protocol agents connect with (Agent panel: "MCP 已开启 · 端口 …").
     "MCP",
     // About: the license (SPDX id) and the platform the build is for.
