@@ -255,6 +255,12 @@ pub trait MediaFormat: Send + Sync {
     /// Opens `path` as a single file (the caller handles sequences).
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError>;
 
+    /// Opens a source for metadata. Movie formats defer allocating decoder
+    /// surfaces until the first frame request, after budget admission.
+    fn open_for_library(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
+        self.open(path)
+    }
+
     /// Selection priority when several formats claim a file (higher wins).
     /// Built-ins use 0; a plugin overriding a built-in uses more, a long-tail
     /// fallback (FFmpeg) uses less.
@@ -339,6 +345,23 @@ impl MediaFormats {
         path: &Path,
         options: &OpenOptions,
     ) -> Result<Box<dyn MediaSource>, MediaError> {
+        self.open_using(path, options, |format| format.open(path))
+    }
+
+    pub(crate) fn open_for_library(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+    ) -> Result<Box<dyn MediaSource>, MediaError> {
+        self.open_using(path, options, |format| format.open_for_library(path))
+    }
+
+    fn open_using(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+        open: impl FnOnce(&dyn MediaFormat) -> Result<Box<dyn MediaSource>, MediaError>,
+    ) -> Result<Box<dyn MediaSource>, MediaError> {
         if let Some(layer) = options.psd_layer {
             return crate::psd::open(path, Some(layer));
         }
@@ -358,7 +381,7 @@ impl MediaFormats {
             let source = ImageSequenceSource::open(format, seq, options.sequence_frame_rate)?;
             return Ok(Box::new(source));
         }
-        format.open(path)
+        open(format.as_ref())
     }
 }
 

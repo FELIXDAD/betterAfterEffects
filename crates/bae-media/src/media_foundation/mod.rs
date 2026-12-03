@@ -96,6 +96,12 @@ impl MediaFormat for MediaFoundationFormat {
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
         Ok(Box::new(Source::open(path)?))
     }
+    fn open_for_library(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
+        Ok(Box::new(Source::open_headers(
+            path,
+            HARDWARE_DECODE.load(Ordering::Relaxed),
+        )?))
+    }
 }
 
 struct Source {
@@ -107,6 +113,7 @@ struct Source {
     /// The decoder's output frames (NV12 / P010, coded size); follows the
     /// decoder when it reports a new size.
     layout: YuvLayout,
+    configured: bool,
     /// The decoder setup has been reported (after the first frame).
     reported: bool,
     /// Textures shared with wgpu for hardware-decoded frames.
@@ -151,6 +158,12 @@ impl Source {
     }
 
     fn open_with_hardware(path: &Path, hardware: bool) -> Result<Self, MediaError> {
+        let mut source = Self::open_headers(path, hardware)?;
+        source.configure()?;
+        Ok(source)
+    }
+
+    fn open_headers(path: &Path, hardware: bool) -> Result<Self, MediaError> {
         let platform = Platform::new()?;
         let attrs = platform.attributes()?;
         tracing::debug!(
@@ -214,26 +227,6 @@ impl Source {
             let ten_bit = subtype == MFVideoFormat_HEVC
                 && native.GetUINT32(&MF_MT_MPEG2_PROFILE).ok()
                     == Some(eAVEncH265VProfile_Main_420_10.0 as u32);
-            // The decoder's native 4:2:0 output at its coded size: no video
-            // processor, so DXVA stays on (see the module notes).
-            let output = platform.video_type(if ten_bit {
-                &MFVideoFormat_P010
-            } else {
-                &MFVideoFormat_NV12
-            })?;
-            reader
-                .SetCurrentMediaType(VIDEO, None, &output)
-                .map_err(|e| decode_error(subtype == MFVideoFormat_HEVC, e))?;
-            let layout = output_layout(&reader)?;
-            if layout.width < width || layout.height < height {
-                return Err(MediaError::decode(
-                    path,
-                    format!(
-                        "decoder output {}×{} is smaller than the {width}×{height} picture",
-                        layout.width, layout.height
-                    ),
-                ));
-            }
             let video = VideoInfo {
                 width,
                 height,
@@ -261,7 +254,12 @@ impl Source {
                 rate,
                 start,
                 next: Some(0),
-                layout,
+                layout: YuvLayout {
+                    width,
+                    height,
+                    bits: if ten_bit { 10 } else { 8 },
+                },
+                configured: false,
                 reported: false,
                 shared: None,
                 share_failed: false,
@@ -270,6 +268,42 @@ impl Source {
                 platform,
             })
         }
+    }
+
+    /// Negotiate decoded output only when the library admits this reader.
+    fn configure(&mut self) -> Result<(), MediaError> {
+        if self.configured {
+            return Ok(());
+        }
+        let video = self.info.video.as_ref().unwrap();
+        let (width, height) = (video.width, video.height);
+        let ten_bit = video.bit_depth > 8;
+        // SAFETY: the reader and its media type are live on this thread.
+        unsafe {
+            // The decoder's native 4:2:0 output at its coded size: no video
+            // processor, so DXVA stays on (see the module notes).
+            let output = self.platform.video_type(if ten_bit {
+                &MFVideoFormat_P010
+            } else {
+                &MFVideoFormat_NV12
+            })?;
+            self.reader
+                .SetCurrentMediaType(VIDEO, None, &output)
+                .map_err(|e| decode_error(video.codec == "hevc", e))?;
+            let layout = output_layout(&self.reader)?;
+            if layout.width < width || layout.height < height {
+                return Err(MediaError::decode(
+                    &self.info.path,
+                    format!(
+                        "decoder output {}×{} is smaller than the {width}×{height} picture",
+                        layout.width, layout.height
+                    ),
+                ));
+            }
+            self.layout = layout;
+        }
+        self.configured = true;
+        Ok(())
     }
 
     /// The frame's 4:2:0 pixels, tightly packed as [`Self::layout`] (copied
@@ -465,6 +499,7 @@ impl Source {
 
     fn sample(&mut self, index: i64) -> Result<IMFSample, MediaError> {
         check_index(&self.info, index)?;
+        self.configure()?;
         let next = self.next.take();
         let seek = !self.reads_on(next, index);
         // SAFETY: synchronous reads; MF seeks to the preceding keyframe. Discard

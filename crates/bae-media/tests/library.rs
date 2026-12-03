@@ -321,8 +321,7 @@ fn movie_decoders_stay_within_their_budget_and_close_when_idle() {
         );
     };
     // Six playheads 40 frames apart on each movie: twelve decoders without a
-    // budget (six per movie); within it the first movie gets four and the
-    // second its own one (a movie without a decoder still gets one).
+    // budget (six per movie); across both movies only four fit.
     for frame in 0..6_i64 {
         for path in &paths {
             for start in 0..6 {
@@ -331,7 +330,7 @@ fn movie_decoders_stay_within_their_budget_and_close_when_idle() {
         }
         let (count, load) = library.decoders();
         assert!(
-            count <= 5 && load <= limits.budget + u64::from(w * h),
+            count <= 4 && load <= limits.budget,
             "{count} decoders, {load}"
         );
     }
@@ -353,14 +352,14 @@ fn movie_decoders_stay_within_their_budget_and_close_when_idle() {
 /// Many movies (a scrub across a project, layers coming and going): a movie
 /// needing its first decoder closes decoders other movies stopped using, so
 /// the open decoders stay within the budget instead of one per movie seen;
-/// movies drawn at once may go over it, and the excess closes once unused.
+/// concurrent first reads must stay within it too.
 /// Requests for the same new playhead at once open one decoder.
 #[cfg(target_vendor = "apple")]
 #[test]
 fn decoders_of_many_movies_stay_within_the_budget() {
     use bae_media::DecoderLimits;
     use common::movie::{Codec, write_movie};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let Some(ctx) = common::gpu() else { return };
     let media = Arc::new(MediaGpu::new(ctx));
@@ -392,24 +391,24 @@ fn decoders_of_many_movies_stay_within_the_budget() {
             )
             .unwrap();
     };
-    // One movie after another: the earlier ones are no longer drawn.
     for path in &paths {
-        frame(path, 3);
-        std::thread::sleep(Duration::from_millis(300));
-        let (count, load) = library.decoders();
-        assert!(count <= 3 && load <= 3 * cost, "{count} decoders");
+        library.info(path, &open).unwrap();
     }
-    // All six drawn at once: one each, then back within the budget once
-    // they are no longer drawn.
-    for path in &paths {
-        frame(path, 10);
-    }
-    assert_eq!(library.decoders().0, 6);
-    let started = Instant::now();
-    while library.decoders().1 > 3 * cost && started.elapsed() < Duration::from_secs(10) {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    assert!(library.decoders().1 <= 3 * cost, "{:?}", library.decoders());
+    assert_eq!(library.decoders(), (0, 0));
+    let barrier = std::sync::Barrier::new(paths.len());
+    std::thread::scope(|scope| {
+        for path in &paths {
+            scope.spawn(|| {
+                barrier.wait();
+                for index in [3, 10, 24] {
+                    frame(path, index);
+                    let (count, load) = library.decoders();
+                    assert!(load <= 3 * cost, "{count} decoders, {load} samples");
+                }
+            });
+        }
+    });
+    assert!(library.decoders().0 <= 3);
     // A new playhead asked for by several threads at once: one decoder.
     let path = &paths[0];
     frame(path, 0);
