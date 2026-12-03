@@ -2141,18 +2141,18 @@ impl Builder<'_, '_> {
             Content::Comp(c) => c.rect(),
         };
         let effects = self.plan_effects(layer);
-        // AE rasterizes 2D text/shape outlines after their transform. Spatial
-        // filter kernels then operate on that raster, in composition pixels.
-        let vector_transform = (flat
+        // AE rasterizes 2D text/shape outlines after their transform. Filter
+        // kernels and Transform effect control points use composition pixels.
+        let vector_effects = flat
             && matches!(&layer.content, LayerContent::Custom(c) if matches!(
                 c.provider.as_str(), crate::anim::TEXT_PROVIDER | crate::anim::SHAPE_PROVIDER))
             && matches!(&content, Content::Source(..))
-            && layer.transform.matrix2 != glam::DMat2::IDENTITY
             && !effects.is_empty()
             && effects
                 .iter()
-                .all(|(fx, _)| fx.filters_transformed_vectors()))
-        .then_some(layer.transform);
+                .all(|(fx, _)| fx.filters_transformed_vectors());
+        let vector_transform =
+            (vector_effects && layer.transform != DAffine2::IDENTITY).then_some(layer.transform);
         let content_rect =
             vector_transform.map_or(source_rect, |t| source_rect.transformed_bounds(&t));
         let placement = if vector_transform.is_some() {
@@ -2178,7 +2178,14 @@ impl Builder<'_, '_> {
             layer_time_scale: layer.time_scale,
             layer_in: layer.in_point,
             scale: 1.0 / scale,
-            layer_bounds: content_rect.round_out(),
+            // The implicit Transform anchor/position is the composition centre
+            // on continuous vectors, even when only a small ink ROI is needed.
+            layer_bounds: if vector_effects {
+                comp.rect()
+            } else {
+                source_rect
+            }
+            .round_out(),
             frame_rate: comp.frame_rate,
             time_step: comp.frame_rate.frame_duration(),
             linear: self.linear,
@@ -3075,6 +3082,7 @@ impl Builder<'_, '_> {
             crate::input::hash_value(value, &mut h);
         }
         rect.hash(&mut h);
+        frame.layer_bounds.hash(&mut h);
         let params = frame.params(&instance);
         let feedback = effect.feedback_source(&params, &layer.effects);
         self.time_dependent |= feedback.is_some();

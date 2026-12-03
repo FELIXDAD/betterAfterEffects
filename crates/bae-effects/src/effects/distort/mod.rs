@@ -115,6 +115,11 @@ impl Effect for Distortion {
     fn def(&self) -> &EffectDef {
         &self.def
     }
+
+    fn filters_transformed_vectors(&self) -> bool {
+        self.kind == Kind::Transform
+    }
+
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         if input.is_empty() {
             return input;
