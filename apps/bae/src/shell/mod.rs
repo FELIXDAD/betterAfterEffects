@@ -1670,6 +1670,9 @@ impl Shell {
         let (width, height) = view.surface.size();
         let background = view.egui_ctx.global_style().visuals.panel_fill;
 
+        let sample = tracing::enabled!(target: "bae_preview_sample", tracing::Level::DEBUG);
+        let mark = || if sample { Instant::now() } else { frame_start };
+        let mut report = None;
         let mut presented = false;
         let mut device_lost = false;
         let acquiring = Instant::now();
@@ -1689,25 +1692,43 @@ impl Shell {
                 let submitting = Instant::now();
                 frame.present();
                 let presented_at = Instant::now();
+                // Mark the picture shown before diagnostic output can block the
+                // window thread. Both logging calls run outside the session lock.
+                let mut locked = presented_at;
+                let picture = session.and_then(|s| {
+                    let mut session = s.lock();
+                    locked = mark();
+                    session.record_presentation(presented_at)
+                });
+                let acknowledged = mark();
                 tracing::debug!(target: "bae_frame", ui_frame = self.ui_passes, ui_us = (acquiring-frame_start).as_micros() as u64,
                     acquire_us = (acquired-acquiring).as_micros() as u64,
                     draw_us = (submitting-acquired).as_micros() as u64, present_us = (presented_at-submitting).as_micros() as u64,
                     mode = ?view.surface.config().present_mode, "native presentation");
-                let picture = session.and_then(|s| s.lock().record_presentation(presented_at));
-                let ack = presented_at.elapsed();
-                if let Some((ordinal, frame, interval)) = picture
-                    && interval.max(ack) >= Duration::from_millis(12)
-                {
-                    tracing::debug!(target: "bae_preview_sample", ui_frame = self.ui_passes, ordinal, frame,
-                        interval_us = interval.as_micros() as u64, acknowledge_us = ack.as_micros() as u64,
-                        before_redraw_us = interval.saturating_sub(presented_at - frame_start).as_micros() as u64,
-                        ui_us = (acquiring-frame_start).as_micros() as u64,
-                        acquire_us = (acquired-acquiring).as_micros() as u64,
-                        draw_us = (submitting-acquired).as_micros() as u64,
-                        textures_us = draw.textures, tessellate_us = draw.tessellate,
-                        buffers_us = draw.buffers, encode_us = draw.encode,
-                        queue_submit_us = draw.submit, free_us = draw.free,
-                        present_us = (presented_at-submitting).as_micros() as u64, "slow preview presentation");
+                let native_logged = mark();
+                bae_ui_motion::session::trace_presentation(picture);
+                let receipt_logged = mark();
+                if sample && let Some((ordinal, frame, interval)) = picture {
+                    let ui_frame = self.ui_passes;
+                    report = Some(move |polling: Instant, polled: Instant, ended: Instant| {
+                        let after_present = ended - presented_at;
+                        if interval.max(after_present) < Duration::from_millis(12) {
+                            return;
+                        }
+                        let us = |d: Duration| d.as_micros() as u64;
+                        tracing::debug!(target: "bae_preview_sample", ui_frame, ordinal, frame,
+                            interval_us = us(interval), acknowledge_us = us(acknowledged-presented_at),
+                            before_redraw_us = us(interval.saturating_sub(presented_at-frame_start)),
+                            ui_us = us(acquiring-frame_start), acquire_us = us(acquired-acquiring),
+                            draw_us = us(submitting-acquired), textures_us = draw.textures,
+                            tessellate_us = draw.tessellate, buffers_us = draw.buffers,
+                            encode_us = draw.encode, queue_submit_us = draw.submit, free_us = draw.free,
+                            present_us = us(presented_at-submitting), after_present_us = us(after_present),
+                            session_lock_us = us(locked-presented_at), session_update_us = us(acknowledged-locked),
+                            native_log_us = us(native_logged-acknowledged), receipt_log_us = us(receipt_logged-native_logged),
+                            before_poll_us = us(polling-receipt_logged), gpu_poll_us = us(polled-polling),
+                            after_poll_us = us(ended-polled), "slow preview presentation");
+                    });
                 }
                 if suboptimal {
                     view.surface.handle_suboptimal();
@@ -1749,7 +1770,9 @@ impl Shell {
                 }
             }
         }
+        let polling = mark();
         view.gpu.poll();
+        let polled = mark();
         if let Some(shapes) = screenshot_shapes
             && presented
             && !device_lost
@@ -1769,8 +1792,12 @@ impl Shell {
         }
 
         if presented {
-            self.last_present = Some(Instant::now());
-            let ms = frame_start.elapsed().as_secs_f32() * 1000.0;
+            let ended = Instant::now();
+            self.last_present = Some(ended);
+            let ms = (ended - frame_start).as_secs_f32() * 1000.0;
+            if let Some(report) = report {
+                report(polling, polled, ended);
+            }
             // `BAE_LOG=bae_frame=debug`: every frame's time, for measuring
             // that the UI never stalls.
             tracing::debug!(target: "bae_frame", ms);

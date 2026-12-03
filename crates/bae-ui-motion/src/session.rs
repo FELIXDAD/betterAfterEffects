@@ -1948,7 +1948,7 @@ impl Session {
 
     /// Count only frames submitted to the native presentation surface.
     pub fn frame_presented(&mut self, now: Instant) {
-        let _ = self.record_presentation(now);
+        trace_presentation(self.record_presentation(now));
     }
 
     /// For a newly displayed picture, returns its ordinal, composition frame and
@@ -1983,12 +1983,6 @@ impl Session {
                         now.saturating_duration_since(previous)
                     });
                 presented = Some((source, frame, interval));
-                tracing::trace!(
-                    ordinal = source,
-                    frame,
-                    interval_us = interval.as_micros() as u64,
-                    "preview frame presented"
-                );
             }
         }
         let elapsed = now.duration_since(*stats.sample.get_or_insert(now));
@@ -2008,6 +2002,18 @@ impl Session {
             stats.sample = Some(now);
         }
         presented
+    }
+}
+
+/// Emit the native receipt after releasing the desktop session lock.
+pub fn trace_presentation(picture: Option<(u64, i64, Duration)>) {
+    if let Some((ordinal, frame, interval)) = picture {
+        tracing::trace!(
+            ordinal,
+            frame,
+            interval_us = interval.as_micros() as u64,
+            "preview frame presented"
+        );
     }
 }
 
