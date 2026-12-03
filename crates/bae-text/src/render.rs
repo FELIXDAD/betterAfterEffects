@@ -242,6 +242,7 @@ pub struct TextSource {
     bounds: IRect,
     hash: u64,
     memo: RenderMemo,
+    placed: Mutex<Option<Arc<PlacedText>>>,
     /// Per-character 3D: the characters as planes, made once.
     planes: std::sync::OnceLock<Option<Arc<[ContentPlane]>>>,
 }
@@ -254,6 +255,7 @@ impl TextSource {
             hash: layout.content_hash(),
             layout,
             memo: RenderMemo::default(),
+            placed: Mutex::default(),
             planes: std::sync::OnceLock::new(),
         }
     }
@@ -484,6 +486,58 @@ pub fn preview_image(layout: &TextLayout, scale: f64) -> Option<(Rect, vello_cpu
     Some((rect, image))
 }
 
+/// Glyph outlines in composition coordinates. The final preview grid determines
+/// both the curve coverage and the ROI's texel origin.
+#[derive(Debug)]
+struct PlacedText {
+    layout: Arc<TextLayout>,
+    transform: Affine,
+    bounds: IRect,
+    hash: u64,
+    memo: Arc<RenderMemo>,
+}
+
+impl VectorDraw for PlacedText {
+    fn encode(&self, scene: &mut vello::Scene, to_texels: Affine, viewport: Rect) {
+        self.layout
+            .encode(scene, to_texels * self.transform, viewport);
+    }
+
+    fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, to_texels: Affine) {
+        self.layout.draw_cpu(ctx, to_texels * self.transform);
+    }
+}
+
+impl LayerSource for PlacedText {
+    fn size(&self) -> [u32; 2] {
+        self.bounds.size()
+    }
+    fn bounds(&self) -> IRect {
+        self.bounds
+    }
+    fn content_hash(&self, _: Time) -> u64 {
+        self.hash
+    }
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        request: &SourceRequest,
+    ) -> Result<GpuImage, RenderError> {
+        let roi = request.roi.intersect(&self.bounds);
+        let local = IRect::new(
+            roi.x0 - self.bounds.x0,
+            roi.y0 - self.bounds.y0,
+            roi.x1 - self.bounds.x0,
+            roi.y1 - self.bounds.y0,
+        );
+        let mut image = self.memo.get_or_render(ctx.gpu, local, request.scale, || {
+            VelloRenderer::shared(ctx.gpu)?.render_region(ctx.gpu, local, request.scale, self)
+        })?;
+        image.rect = roi;
+        Ok(image)
+    }
+}
+
 impl LayerSource for TextSource {
     fn size(&self) -> [u32; 2] {
         [self.bounds.x1.max(0) as u32, self.bounds.y1.max(0) as u32]
@@ -497,6 +551,39 @@ impl LayerSource for TextSource {
 
     fn content_hash(&self, _time: Time) -> u64 {
         self.hash
+    }
+
+    fn placed(&self, matrix: [f64; 6], bounds: IRect) -> Option<Arc<dyn LayerSource>> {
+        use std::hash::{Hash, Hasher};
+        if self.layout.styles.iter().any(|style| style.blur != [0.; 2]) {
+            return None;
+        }
+        let transform =
+            Affine::translate((-f64::from(bounds.x0), -f64::from(bounds.y0))) * Affine::new(matrix);
+        let mut cached = self.placed.lock();
+        if let Some(text) = cached.as_ref()
+            && text.transform == transform
+            && text.bounds == bounds
+        {
+            return Some(text.clone());
+        }
+        let mut h = rustc_hash::FxHasher::default();
+        ("placed glyphs", self.hash, matrix.map(f64::to_bits), bounds).hash(&mut h);
+        // A move by whole render texels only changes where the image is used.
+        let memo = cached
+            .as_ref()
+            .filter(|text| text.transform == transform)
+            .map(|text| text.memo.clone())
+            .unwrap_or_default();
+        let text = Arc::new(PlacedText {
+            layout: self.layout.clone(),
+            transform,
+            bounds,
+            hash: h.finish(),
+            memo,
+        });
+        *cached = Some(text.clone());
+        Some(text)
     }
 
     fn render(
