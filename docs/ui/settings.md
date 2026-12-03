@@ -54,7 +54,7 @@ AE 没有这些项。生成脚本开头的 `BAE_ITEMS`（放在页首）和 `BAE
 - 外观 ▸ 语言（Language / 语言）：跟随系统 / 简体中文 / English，切换后马上生效，不用重启。
 - 启动和修复 ▸ 文件关联（File Association）：显示现在由哪个应用打开 After Effects 项目 (.aep)，并有两个按钮："设为 BAE"、"恢复为 After Effects"。应用名和按钮状态由外壳读取（`apps/bae/src/file_association.rs`）：每次打开首选项都重读，读到之前两个按钮置灰；已经是默认的那一方置灰；没装 AE 时"恢复为 After Effects"置灰。
   - macOS：用 LaunchServices（`NSWorkspace setDefaultApplicationAtURL:toOpenContentType:`）改默认应用。BAE 不是从 .app 包运行时，"设为 BAE"置灰。
-  - Windows：系统只允许用户自己改默认应用。两个按钮都打开系统的"打开方式"选择框，由用户在里面选择并确认；打不开时转到系统设置的"默认应用"页。BAE 从不写 `UserChoice`。
+  - Windows：系统只允许用户自己在"设置"里改默认应用（Windows 10 起"打开方式"选择框只会弹一个"请到设置里改"的提示）。两个按钮都打开"设置 ▸ 应用 ▸ 默认应用"：Windows 11 直达 BAE 那一页（`ms-settings:defaultapps?registeredAppUser=BAE`，需要 `RegisteredApplications` 里的 BAE 注册），Windows 10 或深链接打不开时打开默认应用列表。按钮下有两行说明："Windows 要求在系统设置中更改默认应用。""在打开的页面中点 .aep，选择应用。"首选项开着时，BAE 窗口重新拿到焦点就重读并刷新显示。BAE 从不写 `UserChoice`。
   - 安装和启动都不会改默认应用：macOS 的 `Info.plist` 以 Alternate 级别声明 .aep；Windows 启动时只为当前用户注册"打开方式"。
 
 ## 存储

@@ -42,18 +42,25 @@ BAE_ITEMS = {
 
 # BAE's own groups (not in AE), last on their page. File Association: which
 # app opens After Effects projects by default (the host fills
-# <AepDefaultApp> and runs the buttons; docs/ui/settings.md).
+# <AepDefaultApp> and runs the buttons; docs/ui/settings.md). Windows lets
+# only the user change it, in Settings, which the buttons open.
 BAE_GROUPS = {
     "startup_repair": (
         'Item::Group("File Association", &['
         'Item::Info("Opens After Effects Projects (.aep):", "<AepDefaultApp>"), '
         'Item::Row(&[Item::Button("startup_repair.aep_set_bae", "Set to BAE"), '
-        'Item::Button("startup_repair.aep_restore_ae", "Restore to After Effects")])])',
+        'Item::Button("startup_repair.aep_restore_ae", "Restore to After Effects")]), '
+        'Item::Only(Os::Windows, &Item::Info("Windows requires changing default apps in the '
+        'system settings.", "")), '
+        'Item::Only(Os::Windows, &Item::Info("In the page that opens, click .aep and choose an '
+        'app.", ""))])',
         {
             "File Association": "文件关联",
             "Opens After Effects Projects (.aep):": "打开 After Effects 项目 (.aep) 的应用:",
             "Set to BAE": "设为 BAE",
             "Restore to After Effects": "恢复为 After Effects",
+            "Windows requires changing default apps in the system settings.": "Windows 要求在系统设置中更改默认应用。",
+            "In the page that opens, click .aep and choose an app.": "在打开的页面中点 .aep，选择应用。",
         },
     ),
 }
