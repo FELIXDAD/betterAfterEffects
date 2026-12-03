@@ -540,6 +540,7 @@ pub(super) fn frame(
         // a pre-comp opens its composition; any other layer opens in the
         // Layer panel.
         let under: Vec<PrimPath> = layers_at(stage, comp, view, pos).collect();
+        tracing::debug!(target: "bae::viewer::input", "select double-click at {pos:?}: under {under:?}");
         if let Some(layer) = under
             .iter()
             .find(|l| selected.contains(l))
@@ -690,6 +691,7 @@ pub(super) fn frame(
         } else {
             target(pos, state)
         };
+        tracing::debug!(target: "bae::viewer::input", "select press at {pos:?}: {t:?}");
         match &t {
             Press::Path(path_edit::Hit::Vertex { path, index }) => {
                 let prim = paths[*path].prim.clone();
@@ -735,6 +737,14 @@ pub(super) fn frame(
     // Clicks (press and release without a drag): layer selection.
     // The second click of a double-click is the double-click's (AE: it
     // selects a group, edits text …), not a click of its own.
+    if resp.clicked_by(PointerButton::Primary) {
+        tracing::debug!(
+            target: "bae::viewer::input",
+            "select click: double {}, press {:?}",
+            bae_ui::clicks::double_clicked(resp),
+            state.press
+        );
+    }
     if resp.clicked_by(PointerButton::Primary)
         && !bae_ui::clicks::double_clicked(resp)
         && let Some((press, at_press)) = state.press.clone()

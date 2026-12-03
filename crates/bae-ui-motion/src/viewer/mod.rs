@@ -2136,6 +2136,41 @@ impl Panel for CompositionViewer {
                 &mut self.eval,
             ))
         };
+        // `BAE_LOG=bae::viewer::input=debug`: what a press or release in the
+        // viewer reached (clicks that select nothing on some systems).
+        if tracing::enabled!(target: "bae::viewer::input", tracing::Level::DEBUG) {
+            let (pressed, released, at) = ui.input(|i| {
+                (
+                    i.pointer.any_pressed(),
+                    i.pointer.any_released(),
+                    i.pointer.interact_pos(),
+                )
+            });
+            if (pressed || released) && at.is_some_and(|p| area.contains(p)) {
+                tracing::debug!(
+                    target: "bae::viewer::input",
+                    "viewer {} at {at:?} (area {area:?}, ppp {ppp}): hovered {} contains {} \
+                     clicked {} double {} drag_started {} dragged {} layer {:?} viewer {:?}; \
+                     tool {tool:?} effective {effective:?}; puppet {} tracks {tracks} points {} \
+                     path {} sketch {sketching} guides {guide_busy} navigating {navigating}; \
+                     under {:?}; selected {:?}",
+                    if pressed { "press" } else { "release" },
+                    resp.hovered(),
+                    resp.contains_pointer(),
+                    resp.clicked(),
+                    bae_ui::clicks::double_clicked(&resp),
+                    resp.drag_started(),
+                    resp.dragged(),
+                    at.and_then(|p| ui.ctx().layer_id_at(p)),
+                    ui.layer_id(),
+                    puppet.owns,
+                    points.owns,
+                    path.owns,
+                    at.and_then(|p| select_tool::hit_layer(cx.stage, &comp, &view, p)),
+                    session.lock().selected_layers,
+                );
+            }
+        }
         if resp.hovered()
             && let Some(pos) = resp.hover_pos()
         {

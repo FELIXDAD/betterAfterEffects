@@ -85,6 +85,7 @@ mod timeline;
 #[cfg(target_os = "macos")]
 mod tools;
 mod type_preferences;
+mod viewer_clicks;
 mod vision;
 mod window_workspaces;
 
