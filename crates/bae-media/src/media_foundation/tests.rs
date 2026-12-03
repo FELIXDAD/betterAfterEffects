@@ -219,27 +219,33 @@ fn trim_encoded_movie_on_gops_or_exactly() {
     } else {
         (320, 240)
     };
-    let mut settings = EncodeSettings::new(&source, VideoCodec::H264, width, height, rate);
-    settings.keyframe_interval = Some(10);
-    let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
-    for index in 0..40 {
-        let top = (24 + index * 41 % 208) as u8;
-        let half = (width * height / 2) as usize;
-        let mut data = [top, top, top, 255].repeat(half);
-        data.extend([255 - top, 255 - top, 255 - top, 255].repeat(half));
-        writer
-            .push_frame(&CpuFrame {
-                width,
-                height,
-                format: PixelFormat::Bgra8,
-                data,
-                alpha: AlphaMode::Opaque,
-                color: ColorInfo::srgb(),
-                pixel_aspect: PixelAspect::SQUARE,
-            })
-            .unwrap();
+    if let Some(external) = std::env::var_os("BAE_TEST_EXTERNAL_SOURCE") {
+        std::fs::copy(external, &source).unwrap();
+    } else {
+        let mut settings = EncodeSettings::new(&source, VideoCodec::H264, width, height, rate);
+        settings.keyframe_interval = Some(10);
+        let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
+        for index in 0..40 {
+            let top = (24 + index * 41 % 208) as u8;
+            let half = (width * height / 2) as usize;
+            let mut data = [top, top, top, 255].repeat(half);
+            data.extend([255 - top, 255 - top, 255 - top, 255].repeat(half));
+            writer
+                .push_frame(&CpuFrame {
+                    width,
+                    height,
+                    format: PixelFormat::Bgra8,
+                    data,
+                    alpha: AlphaMode::Opaque,
+                    color: ColorInfo::srgb(),
+                    pixel_aspect: PixelAspect::SQUARE,
+                })
+                .unwrap();
+        }
+        writer.finish().unwrap();
     }
-    writer.finish().unwrap();
+    eprintln!("PROBE initial source frame 10 {:?}", raw(&source, 10));
+    eprintln!("PROBE initial source frame 13 {:?}", raw(&source, 13));
     let original = std::fs::read(&source).unwrap();
     let sync = Source::open_with_hardware(&source, false)
         .unwrap()
@@ -338,6 +344,10 @@ fn trim_encoded_movie_on_gops_or_exactly() {
         .unwrap();
     assert!(!result.passthrough);
     assert_eq!((result.first_frame, result.frame_count), (13, 14));
+    eprintln!("PROBE exact initial frame {:?}", raw(&exact, 0));
+    if let Some(dest) = std::env::var_os("BAE_TEST_EXTERNAL_OUTPUT") {
+        std::fs::copy(&exact, dest).unwrap();
+    }
     let mut previous = None;
     for trial in 0..3 {
         if trial > 0 {
