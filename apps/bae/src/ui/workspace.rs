@@ -206,7 +206,7 @@ pub struct Workspace {
     /// Home waits for Crash Repair Options.
     start_after_crash_repair: bool,
     /// Home's Recent list, read when Home opens.
-    home_rows: Option<Vec<super::home::Row>>,
+    home_rows: Option<super::home::Rows>,
     /// A project is open or being opened / imported: Home no longer shows.
     project_requested: bool,
     /// AE's Clear Disk Cache / Clear 3D Cache question before a purge.
@@ -476,6 +476,7 @@ impl Workspace {
     pub fn dismiss_home(&mut self) {
         if self.home {
             self.home = false;
+            self.home_rows = None;
             // Native events can arrive before another frame refreshes the workbench.
             self.workbench.set_external_modal(
                 self.settings.is_open()
@@ -688,11 +689,9 @@ impl Workspace {
         } else if self.home {
             use super::home::{self, Choice};
             let rows = self.home_rows.get_or_insert_with(|| {
-                home::rows(
-                    resources
-                        .get::<bae_platform::AppDirs>()
-                        .map(crate::recent::load)
-                        .unwrap_or_default(),
+                home::Rows::load(
+                    resources.get::<bae_platform::AppDirs>().cloned(),
+                    ui.ctx().clone(),
                 )
             });
             let screen = ui.ctx().content_rect();
@@ -703,7 +702,7 @@ impl Workspace {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
-            if let Some(choice) = home::show(ui.ctx(), area, rows, now) {
+            if let Some(choice) = home::show(ui.ctx(), area, rows.current(), now) {
                 match choice {
                     Choice::NewProject => {
                         out.push(Invocation::new(bae_ui::action::ids::NEW_PROJECT))
