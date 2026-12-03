@@ -1159,6 +1159,7 @@ fn rectangular_preview_cells_preserve_the_origin_and_partial_edge_coverage() {
             .render_frame(
                 &comp,
                 &RenderRequest {
+                    resolution: Resolution::Custom(steps[0].min(steps[1])),
                     roi: Some(grid.rect()),
                     ..RenderRequest::full()
                 },
@@ -1196,6 +1197,26 @@ fn rectangular_preview_cells_preserve_the_origin_and_partial_edge_coverage() {
                     close(got, [alpha, 0, 0, alpha], 1),
                     "{region:?} {steps:?} ({x},{y}) {got:?}"
                 );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_custom_resolution_covers_partial_cells_on_the_same_canvas() {
+    for sx in 1..=99i32 {
+        for sy in 1..=99i32 {
+            for region in [IRect::from_size(641, 359), IRect::new(17, 23, 517, 249)] {
+                let rect = bae_render::DisplayGrid::new(region, [sx as u32, sy as u32]).rect();
+                for (lo, hi, start, end, step) in [
+                    (rect.x0, rect.x1, region.x0, region.x1, sx),
+                    (rect.y0, rect.y1, region.y0, region.y1, sy),
+                ] {
+                    assert_eq!(lo % step, 0);
+                    assert_eq!(hi % step, 0);
+                    assert!((0..step).contains(&(start - lo)));
+                    assert!((0..step).contains(&(hi - end)));
+                }
             }
         }
     }
