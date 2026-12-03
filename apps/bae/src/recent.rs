@@ -23,12 +23,9 @@ fn file(dirs: &bae_platform::AppDirs) -> PathBuf {
     dirs.state_file(FILE_NAME)
 }
 
-/// The list as saved (projects that no longer exist left out).
+/// The saved list. The Home worker checks availability after publishing it.
 pub fn load(dirs: &bae_platform::AppDirs) -> Vec<RecentProject> {
     read(&file(dirs))
-        .into_iter()
-        .filter(|r| r.path.exists())
-        .collect()
 }
 
 fn read(file: &Path) -> Vec<RecentProject> {

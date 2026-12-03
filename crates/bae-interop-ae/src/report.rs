@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 pub struct ImportReport {
     /// The project folder holding everything that was imported.
     pub folder: PrimPath,
+    /// The project name shown on the folder in the Project panel.
+    pub project_name: String,
     /// The imported comps (new paths).
     pub comps: Vec<PrimPath>,
     /// The imported footage, solids and placeholders (new paths).
@@ -61,9 +63,10 @@ pub struct ReportEntry {
 }
 
 impl ImportReport {
-    pub(crate) fn new(folder: PrimPath) -> Self {
+    pub(crate) fn new(folder: PrimPath, project_name: String) -> Self {
         ImportReport {
             folder,
+            project_name,
             comps: Vec::new(),
             assets: Vec::new(),
             counts: Counts::default(),

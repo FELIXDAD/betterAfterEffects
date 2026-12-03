@@ -364,12 +364,26 @@ impl Gui {
                 } = self;
                 if self.alerts {
                     let mut asking = files::Asking::new(dialogs, &inv);
-                    crate::view_state::run_file_command(app, doc, workspace, &mut asking, &inv);
+                    crate::view_state::run_file_command(
+                        app,
+                        doc,
+                        workspace,
+                        &mut asking,
+                        &inv,
+                        files::ReadMode::Inline,
+                    );
                     for alert in asking.alerts(&inv) {
                         workspace.alert(alert);
                     }
                 } else {
-                    crate::view_state::run_file_command(app, doc, workspace, dialogs, &inv);
+                    crate::view_state::run_file_command(
+                        app,
+                        doc,
+                        workspace,
+                        dialogs,
+                        &inv,
+                        files::ReadMode::Inline,
+                    );
                 }
             }
             ids::HELP => {}

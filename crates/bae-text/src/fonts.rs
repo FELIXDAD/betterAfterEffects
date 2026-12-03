@@ -72,13 +72,54 @@ static PROJECT_FONT_COUNT: AtomicUsize = AtomicUsize::new(0);
 /// for the rest of the session; adding the same file again does nothing.
 /// Cheap: font systems register them the next time they resolve a font.
 pub fn add_project_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) {
-    let mut list = PROJECT_FONTS.lock();
-    for data in fonts {
-        if !list.iter().any(|f| f.data() == data.as_slice()) {
-            list.push(Blob::new(Arc::new(data)));
+    PreparedProjectFonts::new(fonts).install();
+}
+
+/// Unique font bytes prepared on the reader. Installing this candidate only
+/// publishes them after the user has accepted the document.
+#[derive(Default)]
+pub struct PreparedProjectFonts {
+    known: usize,
+    fonts: Vec<Blob<u8>>,
+}
+
+impl PreparedProjectFonts {
+    pub fn new(data: impl IntoIterator<Item = Vec<u8>>) -> Self {
+        let known = PROJECT_FONTS.lock().clone();
+        let mut fonts: Vec<Blob<u8>> = Vec::new();
+        for data in data {
+            if !known
+                .iter()
+                .chain(&fonts)
+                .any(|font| font.data() == data.as_slice())
+            {
+                fonts.push(Blob::new(Arc::new(data)));
+            }
+        }
+        Self {
+            known: known.len(),
+            fonts,
         }
     }
-    PROJECT_FONT_COUNT.store(list.len(), Ordering::Release);
+
+    pub fn install(self) {
+        if self.fonts.is_empty() {
+            return;
+        }
+        let mut list = PROJECT_FONTS.lock();
+        let end = list.len();
+        for font in self.fonts {
+            // Account for other packages accepted since this reader took the
+            // catalog snapshot. In the usual case this slice is empty.
+            if !list[self.known..end]
+                .iter()
+                .any(|other| other.data() == font.data())
+            {
+                list.push(font);
+            }
+        }
+        PROJECT_FONT_COUNT.store(list.len(), Ordering::Release);
+    }
 }
 
 /// The process-wide system fonts, scanned once: the renderer's text provider

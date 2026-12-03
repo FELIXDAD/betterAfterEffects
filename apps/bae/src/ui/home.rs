@@ -43,6 +43,7 @@ pub(super) enum Choice {
 }
 
 /// One project of the Recent list.
+#[derive(Clone)]
 pub(super) struct Row {
     path: PathBuf,
     name: String,
@@ -52,26 +53,70 @@ pub(super) struct Row {
     kind: String,
 }
 
-/// The rows of `list`, with what the table shows read once.
-pub(super) fn rows(list: Vec<RecentProject>) -> Vec<Row> {
-    list.into_iter()
-        .map(|r| {
-            let file = std::fs::metadata(&r.path).ok().filter(|m| m.is_file());
-            Row {
-                name: r
-                    .path
-                    .file_name()
-                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-                size: file.map(|m| m.len()),
-                kind: r
-                    .path
-                    .extension()
-                    .map_or_else(String::new, |e| e.to_string_lossy().to_uppercase()),
-                opened: r.opened,
-                path: r.path,
-            }
-        })
-        .collect()
+/// Show the saved list before probing any volume. Even one unavailable network
+/// path must not prevent opening another recent project or using the picker.
+pub(super) struct Rows {
+    rows: Vec<Row>,
+    updates: std::sync::mpsc::Receiver<Vec<Row>>,
+}
+
+impl Rows {
+    pub fn load(dirs: Option<bae_platform::AppDirs>, ctx: egui::Context) -> Self {
+        let (tx, updates) = std::sync::mpsc::channel();
+        if let Some(dirs) = dirs {
+            let _ = std::thread::Builder::new()
+                .name("bae-recent-projects".into())
+                .spawn(move || {
+                    let mut rows: Vec<Row> = crate::recent::load(&dirs)
+                        .into_iter()
+                        .map(Row::from)
+                        .collect();
+                    if rows.is_empty() || tx.send(rows.clone()).is_err() {
+                        return;
+                    }
+                    ctx.request_repaint();
+                    rows.retain_mut(|row| match std::fs::metadata(&row.path) {
+                        Ok(meta) => {
+                            row.size = meta.is_file().then_some(meta.len());
+                            true
+                        }
+                        Err(err) => err.kind() != std::io::ErrorKind::NotFound,
+                    });
+                    if tx.send(rows).is_ok() {
+                        ctx.request_repaint();
+                    }
+                });
+        }
+        Self {
+            rows: Vec::new(),
+            updates,
+        }
+    }
+
+    pub fn current(&mut self) -> &[Row] {
+        for rows in self.updates.try_iter() {
+            self.rows = rows;
+        }
+        &self.rows
+    }
+}
+
+impl From<RecentProject> for Row {
+    fn from(r: RecentProject) -> Self {
+        Self {
+            name: r
+                .path
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+            size: None,
+            kind: r
+                .path
+                .extension()
+                .map_or_else(String::new, |e| e.to_string_lossy().to_uppercase()),
+            opened: r.opened,
+            path: r.path,
+        }
+    }
 }
 
 /// Draws Home over `area` (the window below its title bar); `now` is the
@@ -465,6 +510,25 @@ fn size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_paths_arrive_before_the_size_and_existence_checks() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = bae_platform::AppDirs::under_root(temp.path());
+        let package = temp.path().join("test.baez");
+        std::fs::write(&package, b"size").unwrap();
+        crate::recent::note(&dirs, &package);
+        crate::recent::note(&dirs, &temp.path().join("gone.bae"));
+        let rows = Rows::load(Some(dirs), egui::Context::default());
+        let deadline = std::time::Duration::from_secs(5);
+        let initial = rows.updates.recv_timeout(deadline).unwrap();
+        assert_eq!(initial.len(), 2);
+        assert!(initial.iter().all(|row| row.size.is_none()));
+        let checked = rows.updates.recv_timeout(deadline).unwrap();
+        assert_eq!(checked.len(), 1);
+        assert_eq!(checked[0].path, package);
+        assert_eq!(checked[0].size, Some(4));
+    }
 
     #[test]
     fn dates_and_ages() {

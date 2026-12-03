@@ -16,7 +16,6 @@
 //!
 //! See `docs/spec/app-shell.md`.
 
-mod ae_open;
 pub(crate) mod builtin_scripts;
 mod dialogs;
 #[cfg(any(target_os = "macos", windows, test))]
@@ -27,6 +26,7 @@ mod menu;
 mod numpad;
 #[cfg(target_os = "macos")]
 mod open_documents;
+mod project_open;
 #[cfg(any(windows, test))]
 mod save_guard;
 mod script_bindings;
@@ -322,71 +322,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let workbench_state = loaded.map(|l| l.value.0).unwrap_or_default();
     let mut document = Document::new(app.resource::<Arc<HistoryLog>>().cloned());
     document.add_module_commands(&app);
-    // `bae <project>`: open it now. One project at a time, like AE.
-    let mut startup_error = None;
+    // Enqueue startup files exactly like a menu open. Until the window can paint,
+    // do not touch their volume (a file association may point at a sleeping NAS).
     let settings = prefs.current();
-    let startup = global.open.first().map(|p| p.as_path()).or_else(|| {
-        if global.safe_mode {
-            None
-        } else {
-            files::template_path(&settings)
-        }
+    let startup = open_files_invocation(&global.open).or_else(|| {
+        (!global.safe_mode && files::template_path(&settings).is_some())
+            .then(|| Invocation::new(ids::NEW_PROJECT))
     });
-    // `bae Film.aep` (and double-clicking one): read like File > Open
-    // Project, on a worker once the window is up.
-    let startup_ae = global
-        .open
-        .first()
-        .filter(|p| files::is_ae_project(p))
-        .map(|p| open_files_invocation(std::slice::from_ref(p)));
-    if let Some(path) = startup.filter(|_| startup_ae.is_none()) {
-        if global.open.len() > 1 {
-            tracing::warn!("only the first project is opened: {}", path.display());
-        }
-        let result = if global.open.is_empty() {
-            Document::load_template(path).map(|opened| document.replace(opened))
-        } else {
-            document.open(path)
-        };
-        match result {
-            Ok(()) => {
-                if global.smoke_test.is_none()
-                    && let Some(path) = document.location()
-                {
-                    if let Some(dirs) = app.resource::<AppDirs>() {
-                        crate::recent::note(dirs, path);
-                    }
-                    #[cfg(target_os = "macos")]
-                    open_documents::note_recent(path);
-                }
-                tracing::info!("opened {}", path.display());
-                crate::view_state::restore(&mut app, &document);
-            }
-            // A missing template at startup: the blank project, without a
-            // dialog on every launch (File > New Project says why).
-            Err(error) if global.open.is_empty() && global.smoke_test.is_none() => {
-                tracing::warn!(
-                    "project template not loaded: {}",
-                    crate::file_error::describe_open(path, &error)
-                );
-            }
-            Err(error) if global.smoke_test.is_some() => {
-                eprintln!(
-                    "{}: {}",
-                    bae_platform::BINARY_NAME,
-                    crate::file_error::describe_open(path, &error)
-                );
-                return ExitCode::FAILURE;
-            }
-            Err(error) => {
-                startup_error = Some(format!(
-                    "{}\n\n{}",
-                    crate::i18n::tr("Could not open the project."),
-                    crate::file_error::describe_open(path, &error)
-                ));
-            }
-        }
-    }
     prefs.update_capacity(bae_platform::memory::total_bytes(), None);
     app.insert_resource(prefs.clone());
     if let Some(dirs) = dirs.as_ref().filter(|_| global.smoke_test.is_none()) {
@@ -445,7 +387,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         workspace,
         workbench_file,
         document,
-        startup_error,
+
         window_title: String::new(),
         pending: Vec::new(),
         viewer: None,
@@ -468,9 +410,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         autosave: crate::autosave::AutoSave::default(),
         emergency: None,
         agents: None,
-        ae_open: None,
+        project_open: None,
     };
-    shell.pending.extend(startup_ae.flatten());
+    shell.pending.extend(startup);
     if global.smoke_test.is_none() {
         crate::file_association::register_open_with();
         shell.start_agent_endpoint();
@@ -552,8 +494,6 @@ struct Shell {
     workspace: Workspace,
     workbench_file: Option<SettingsFile<WorkbenchSettings>>,
     document: Document,
-    /// `bae <project>` failed; reported once the window is up.
-    startup_error: Option<String>,
     /// Title last given to the native window.
     window_title: String,
     /// Invocations collected during the last frame, run in `about_to_wait`.
@@ -580,8 +520,7 @@ struct Shell {
     restart_safe: bool,
     /// The MCP endpoint agents connect to (not for smoke tests).
     agents: Option<Arc<crate::agent_host::AgentService>>,
-    /// An After Effects project Open Project is reading (#866).
-    ae_open: Option<ae_open::AeOpen>,
+    project_open: Option<project_open::ProjectOpen>,
 }
 
 /// Everything tied to the window and the current GPU device.
@@ -835,6 +774,19 @@ impl Shell {
     /// panel and the workbench first, then the shell's own actions, then the
     /// document (undo/redo and `bae-model` commands).
     fn dispatch(&mut self, event_loop: &ActiveEventLoop, inv: Invocation) {
+        if inv.id == files::FINISH_OPEN {
+            self.accept_project(&inv);
+            return;
+        }
+        // New document intents supersede pending reads, including results awaiting
+        // a discard decision. An old alert or reader can never install its project.
+        if matches!(
+            inv.id.as_str(),
+            ids::OPEN_PROJECT | ids::CLOSE_PROJECT | ids::NEW_PROJECT | ids::REVERT | ids::QUIT
+        ) {
+            self.project_open = None;
+            self.workspace.dismiss_open_confirmation();
+        }
         let Some(inv) = self
             .workspace
             .handle(inv, &self.document, self.app.resources())
@@ -865,10 +817,11 @@ impl Shell {
                         &mut shell.workspace,
                         dialogs,
                         &inv,
+                        files::ReadMode::Background,
                     )
                 });
-                if let Some(files::FileOutcome::ReadAe(path)) = &outcome {
-                    self.start_ae_open(path.clone());
+                if let Some(files::FileOutcome::Read(path, kind)) = &outcome {
+                    self.start_project_open(path.clone(), *kind);
                 }
                 if self.smoke.is_none()
                     && inv.id != ids::SAVE_A_COPY
@@ -1313,14 +1266,15 @@ impl Shell {
         }
     }
 
-    /// Open Project on an After Effects project: read it on a worker (the
-    /// progress window shows meanwhile), [`Shell::finish_ae_open`] opens it.
-    fn start_ae_open(&mut self, path: std::path::PathBuf) {
+    fn start_project_open(&mut self, path: std::path::PathBuf, kind: files::ReadKind) {
         self.workspace.project_opening();
         let proxy = self.proxy.clone();
-        self.ae_open = Some(ae_open::AeOpen::start(
+        tracing::info!(target: "bae_open", path = %path.display(), "started");
+        self.project_open = Some(project_open::ProjectOpen::start(
             path,
-            self.app.resources(),
+            kind,
+            &self.app,
+            self.document.stage().revision(),
             move || {
                 let _ = proxy.send_event(UserEvent::Repaint {
                     delay: Duration::ZERO,
@@ -1330,52 +1284,139 @@ impl Shell {
         self.request_redraw();
     }
 
-    /// The After Effects project is read: it becomes the open project (an
-    /// untitled one named after the `.aep`; the unsaved-changes question was
-    /// answered before the read, and the progress window blocks the UI while
-    /// it runs), with AE's warnings about what is missing; or the error is
-    /// reported.
-    fn finish_ae_open(&mut self) {
-        let Some(read) = self.ae_open.as_ref().and_then(ae_open::AeOpen::poll) else {
+    fn finish_project_open(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(job) = &mut self.project_open else {
             return;
         };
-        let Some(job) = self.ae_open.take() else {
+        let Some(read) = job.poll() else {
             return;
         };
-        match read {
-            Ok((opened, report)) => {
-                crate::view_state::open_ae_project(
-                    &mut self.app,
-                    &mut self.document,
-                    &mut self.workspace,
-                    &job.path,
-                    opened,
+        let prepared = match read {
+            Ok(prepared) => prepared,
+            Err(message) if self.smoke.is_none() && job.kind == files::ReadKind::Template => {
+                let text = format!(
+                    "{}\n\n{message}",
+                    tr(
+                        "The project template could not be opened. A blank project is created instead."
+                    )
                 );
-                if self.smoke.is_none() {
-                    if let Some(dirs) = self.app.resource::<AppDirs>() {
-                        crate::recent::note(dirs, &job.path);
-                    }
-                    #[cfg(target_os = "macos")]
-                    open_documents::note_recent(&job.path);
-                }
-                self.autosave.reset();
-                if let Some(shared) = self.app.resource::<bae_ui_motion::SharedDialogs>() {
-                    shared.ae_project_opened(report);
-                }
-            }
-            Err(error) => {
-                let message = format!(
-                    "{}\n\n{}",
-                    tr("Could not open the project."),
-                    crate::file_error::describe_open(&job.path, &error)
-                );
+                tracing::error!(target: "bae_open", "{text}");
                 self.workspace
-                    .alert(crate::ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
-                        bae_ui::dialog::AlertKind::Error,
-                        message,
+                    .alert(PendingAlert::new(Alert::ok(AlertKind::Error, text)));
+                project_open::Prepared::blank_template()
+            }
+            Err(message) => {
+                self.project_open = None;
+                if self.smoke.is_some() {
+                    self.fail(event_loop, &anyhow::anyhow!("{}", message.summary));
+                } else {
+                    tracing::error!(target: "bae_open", "{message}");
+                    self.workspace.alert(PendingAlert::new(Alert::ok(
+                        AlertKind::Error,
+                        message.to_string(),
                     )));
+                    self.request_redraw();
+                }
+                return;
+            }
+        };
+        job.ready = Some(prepared);
+        self.pending.push(Invocation::with_params(
+            files::FINISH_OPEN,
+            serde_json::json!({ "job": job.id }),
+        ));
+        self.request_redraw();
+    }
+
+    fn accept_project(&mut self, inv: &Invocation) {
+        let Some(job) = &self.project_open else {
+            return;
+        };
+        if !job.accepts(inv.params["job"].as_u64()) {
+            return;
+        }
+        if inv.params["cancel"] == true {
+            self.project_open = None;
+            self.request_redraw();
+            return;
+        }
+        let revision = self.document.stage().revision();
+        if (matches!(
+            job.kind,
+            files::ReadKind::Project | files::ReadKind::Template
+        ) || job.revision != revision)
+            && self.document.is_dirty()
+        {
+            // A replayed answer authorizes only the state the question was about.
+            let mut confirm = inv.clone();
+            if inv.params["revision"].as_u64() != Some(revision) {
+                confirm
+                    .params
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(files::ANSWERS);
+            }
+            confirm.params["revision"] = revision.into();
+            let mut picker = self.dialogs();
+            let mut asking = files::Asking::new(&mut *picker, &confirm);
+            let discard = crate::view_state::confirm_quit(
+                &self.app,
+                &mut self.document,
+                &self.workspace,
+                &mut asking,
+            );
+            let alerts = asking.alerts(&confirm);
+            if !discard {
+                let mut awaiting_answer = false;
+                for mut alert in alerts {
+                    if alert.then.iter().any(Option::is_some) {
+                        awaiting_answer = true;
+                        let mut cancel = confirm.clone();
+                        cancel.params["cancel"] = true.into();
+                        for button in &mut alert.then {
+                            if button.is_none() {
+                                *button = Some(cancel.clone());
+                            }
+                        }
+                    }
+                    self.workspace.alert(alert);
+                }
+                if !awaiting_answer {
+                    self.project_open = None;
+                }
+                self.request_redraw();
+                return;
             }
         }
+        let mut job = self.project_open.take().unwrap();
+        let prepared = job.ready.take().unwrap();
+        let origin = prepared.report.as_ref().map(|_| job.path.clone());
+        let previous = crate::view_state::install_project(
+            &mut self.app,
+            &mut self.document,
+            &mut self.workspace,
+            prepared.opened,
+            origin,
+            prepared.view,
+            prepared.fonts,
+        );
+        project_open::release(previous);
+        if let Some(report) = prepared.report
+            && let Some(dialogs) = self.app.resource::<bae_ui_motion::SharedDialogs>()
+        {
+            dialogs.ae_project_opened(report);
+        }
+        if self.smoke.is_none()
+            && let Some(path) = self.document.location().or(self.document.origin())
+        {
+            if let Some(dirs) = self.app.resource::<AppDirs>() {
+                crate::recent::note(dirs, path);
+            }
+            #[cfg(target_os = "macos")]
+            open_documents::note_recent(path);
+        }
+        self.autosave.reset();
+        tracing::info!(target: "bae_open", path = %job.path.display(), ms = job.started.elapsed().as_millis() as u64, "project installed");
         self.request_redraw();
     }
 
@@ -1587,17 +1628,27 @@ impl Shell {
         let document = &self.document;
         let resources = self.app.resources();
         let mut invocations = Vec::new();
-        let opening = self.ae_open.as_ref().map(|job| job.path.as_path());
+        let opening = self.project_open.as_ref();
+        let mut cancel_open = false;
         let output = view.egui_ctx.run_ui(input, |ui| {
+            // The progress dialog owns Escape before the workspace can use it
+            // to dismiss a panel or leave fullscreen.
+            if let Some(job) = opening {
+                cancel_open |= job.show(ui.ctx());
+            }
             invocations = workspace.ui(ui, status, document, resources);
             // An .aep dropped where no panel took it opens (#866).
             if let Some(path) = bae_ui_motion::import::untaken_aep_drop(ui.ctx()) {
                 invocations.extend(open_files_invocation(&[path]));
             }
-            if let Some(path) = opening {
-                ae_open::progress(ui.ctx(), path);
-            }
         });
+        if cancel_open {
+            if let Some(job) = opening {
+                tracing::info!(target: "bae_open", path = %job.path.display(), "user cancelled");
+            }
+            self.project_open = None;
+            view.window.request_redraw();
+        }
         self.ui_passes += 1;
         if let Some(menu) = &mut self.menu {
             let open = workspace.open_panels();
@@ -1797,8 +1848,16 @@ impl Shell {
             return;
         }
         if presented && let Some(smoke) = &mut self.smoke {
-            smoke.rendered += 1;
             smoke.last_progress = Instant::now();
+            if self.project_open.is_some()
+                || self
+                    .pending
+                    .iter()
+                    .any(|inv| files::is_file_command(&inv.id))
+            {
+                return;
+            }
+            smoke.rendered += 1;
             if smoke.rendered >= smoke.target {
                 let elapsed = smoke.started.elapsed();
                 let summary = format!(
@@ -2020,11 +2079,6 @@ impl ApplicationHandler<UserEvent> for Shell {
                 if self.menu.is_none() {
                     self.menu_lang = bae_ui::i18n::lang();
                     self.build_menu();
-                }
-                if let Some(message) = self.startup_error.take() {
-                    tracing::error!("{message}");
-                    self.workspace
-                        .alert(PendingAlert::new(Alert::ok(AlertKind::Error, message)));
                 }
             }
             Err(error) => self.fail(event_loop, &error),
@@ -2256,7 +2310,7 @@ impl ApplicationHandler<UserEvent> for Shell {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.run_pending(event_loop);
-        self.finish_ae_open();
+        self.finish_project_open(event_loop);
         self.sync_prefs();
         self.sync_language();
         self.run_settings_requests(event_loop);
