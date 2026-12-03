@@ -1298,15 +1298,22 @@ fn render_worker(
     // A worker: its frames never hold the UI's frames back on the GPU.
     engine.renderer.yield_to_ui(true);
     let mut synced: Option<(Option<u64>, Option<u64>)> = None;
-    let (cache_tx, cache_rx) = std::sync::mpsc::sync_channel(1);
+    // Packing one mapped 4K picture can take more than a refresh. Pack two
+    // different frames concurrently. A rendezvous plus the producer bounds
+    // outstanding transfers at three, including across a scrub or stop.
+    let (cache_tx, cache_rx) = std::sync::mpsc::sync_channel(0);
+    let cache_rx = Arc::new(Mutex::new(cache_rx));
     let (recycle, buffers) = std::sync::mpsc::sync_channel(2);
-    {
+    for index in 0..2 {
         let (gpu, shared) = (gpu.clone(), shared.clone());
+        let (rx, recycle) = (cache_rx.clone(), recycle.clone());
         std::thread::Builder::new()
-            .name("bae-playback-readback".into())
-            .spawn(move || cache_worker(gpu, shared, cache_rx, recycle))
+            .name(format!("bae-playback-readback-{index}"))
+            .spawn(move || cache_worker(gpu, shared, rx, recycle))
             .expect("spawn playback RAM cache thread");
     }
+    drop(cache_rx);
+    drop(recycle);
     let last_done = Arc::new(Mutex::new(Instant::now()));
     loop {
         let job = match rx.try_recv() {
@@ -1555,8 +1562,8 @@ fn render_worker(
     }
 }
 
-/// One worker maps display textures in submission order. Its bounded inbox
-/// and the three requested frames limit outstanding targets during slow copies.
+/// Cache writes carry their time and scene generation independently of the
+/// order in which CPU copies finish. The GPU callback drives presentation.
 struct CacheWrite {
     epoch: u64,
     scene: Arc<Scene>,
@@ -1573,11 +1580,14 @@ struct CacheWrite {
 fn cache_worker(
     gpu: Arc<GpuContext>,
     shared: Arc<Shared>,
-    rx: std::sync::mpsc::Receiver<CacheWrite>,
+    rx: Arc<Mutex<std::sync::mpsc::Receiver<CacheWrite>>>,
     recycle: std::sync::mpsc::SyncSender<ram::Buffers>,
 ) {
     use crate::disk_frames::SaveImage;
-    for write in rx {
+    loop {
+        // Drop the receiver lock before mapping or copying any pixels.
+        let received = rx.lock().unwrap().recv();
+        let Ok(write) = received else { return };
         {
             let state = shared.state.lock().unwrap();
             if state.shutdown {
@@ -1662,12 +1672,22 @@ fn deliver(
     if requested && !cache.ram.contains(&key) && !cache.uncached.contains(&time) {
         cache.uncached.push(time);
     }
-    if !cache.frames.contains(&key) {
+    if requested && !cache.frames.contains(&key) {
         cache.frames.insert(key, slot.clone(), slot.bytes, deps, 0);
     }
     cache.dynamic |= dynamic;
     cache.revision += 1;
-    publish(shared, state, slot, true);
+    if requested {
+        publish(shared, state, slot, true);
+    } else {
+        // An older copy may finish after newer frames reached the viewer.
+        // Its pixels belong in RAM, outside the display-ready queue.
+        state.queued.retain(|t| *t != time);
+        if let Some(demand) = &state.demand {
+            demand.repaint.request_repaint();
+        }
+        shared.changed.notify_all();
+    }
 }
 
 fn ready(shared: &Shared, epoch: u64, slot: Arc<Slot>) {
