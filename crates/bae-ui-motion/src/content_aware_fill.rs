@@ -274,7 +274,7 @@ impl FillPanel {
         let scale = (area.width() / dims.x).min(area.height() / dims.y).min(1.);
         let rect = egui::Rect::from_center_size(area.center(), dims * scale);
         let res = (1. / scale.max(0.001)).floor().clamp(1., 8.) as u32;
-        if let Some(img) = gpu.frame(cx.resources, cx.stage, &one, res, None, false) {
+        if let Some(img) = gpu.frame(cx.resources, cx.stage, &one, [res; 2], None, false) {
             ui.painter().image(
                 egui::TextureId::User(img.handle),
                 rect,

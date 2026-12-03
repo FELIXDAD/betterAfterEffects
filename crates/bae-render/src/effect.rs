@@ -481,6 +481,12 @@ pub trait Effect: Send + Sync {
         &[]
     }
 
+    /// A spatial filter whose distances and directions follow composition axes
+    /// when applied to continuously rasterized 2D text or shapes.
+    fn filters_transformed_vectors(&self) -> bool {
+        false
+    }
+
     /// Whether drawing this effect needs the whole output surface at once.
     fn full_surface(&self) -> bool {
         false

@@ -13,7 +13,7 @@ pub(super) struct RamFrame {
     errors: Vec<bae_anim::AttrError>,
     channels: Option<Arc<crate::gpu_preview::ChannelFrame>>,
     // Scopes sample the working-space image before the display transform.
-    working: Option<(ImageData, ImageAlpha, f64)>,
+    working: Option<(ImageData, ImageAlpha, f64, IRect)>,
 }
 
 /// Returned by the cache worker for a later frame. Idle staging is charged
@@ -109,7 +109,7 @@ impl Pending {
             .zip(slot.source.as_ref())
             .map(|(copy, s)| {
                 finish(copy, &s.texture, &mut buffers.working)
-                    .map(|data| (data, s.alpha, s.pixel_scale))
+                    .map(|data| (data, s.alpha, s.pixel_scale, s.rect))
             })
             .transpose()?;
         tracing::debug!(target: "bae_graph_timing", frame_time = slot.time.0, map_wait_us = wait.as_micros() as u64, pack_us = pack.as_micros() as u64, "RAM preview transfer");
@@ -182,7 +182,7 @@ impl RamFrame {
         let source = self
             .working
             .as_ref()
-            .map(|(data, alpha, scale)| {
+            .map(|(data, alpha, scale, rect)| {
                 let texture = transfer::create_texture_with_data(
                     gpu,
                     &wgpu::TextureDescriptor {
@@ -202,7 +202,7 @@ impl RamFrame {
                     &data.data,
                 )?;
                 let view = texture.create_view(&Default::default());
-                Ok::<_, GpuError>(GpuImage::new(texture, view, self.rect, *alpha, *scale))
+                Ok::<_, GpuError>(GpuImage::new(texture, view, *rect, *alpha, *scale))
             })
             .transpose()
             .map_err(|e| e.to_string())?;
