@@ -14,7 +14,8 @@
 //! `BAE_FOOTAGE_MEMORY_FILES=a.mp4;b.mp4` plays those movies instead of
 //! writing four (Windows writes 8-bit HEVC only; give real 10-bit files);
 //! `BAE_FOOTAGE_MEMORY_DIR=<dir>` keeps the written movies there for the
-//! next run.
+//! next run; `BAE_FOOTAGE_MEMORY_LOOPS=<n>` adds n rounds of playback and
+//! drags (does memory level off?).
 
 #![cfg(all(feature = "media", any(target_vendor = "apple", windows)))]
 
@@ -162,7 +163,15 @@ fn footage_memory_with_several_renderers() {
             })
             .collect(),
     };
-    let mut renderers: Vec<Renderer> = (0..3).map(|_| Renderer::new(gpu.clone())).collect();
+    // As in the app's viewer (gpu_preview), playback and live preview.
+    let config = |frame_cache_bytes| bae_render::RendererConfig {
+        frame_cache_bytes,
+        pool_idle_bytes: 128 << 20,
+    };
+    let mut renderers: Vec<Renderer> = [512 << 20, 0, 0]
+        .into_iter()
+        .map(|cache| Renderer::with_config(gpu.clone(), config(cache)))
+        .collect();
     if separate {
         for r in &mut renderers {
             let library = MediaLibrary::new(
@@ -187,11 +196,18 @@ fn footage_memory_with_several_renderers() {
         }
         let decoders: usize = libraries.iter().map(|l| l.decoders().0).sum();
         let cached: u64 = libraries.iter().map(|l| l.cache().stats().bytes).sum();
+        let rendered: u64 = renderers
+            .iter()
+            .map(|r| r.frame_cache().stats().bytes)
+            .sum();
+        let pooled: u64 = renderers.iter().map(|r| r.pool_stats().bytes).sum();
         println!(
-            "{step:<28} {}  | {} libraries, {decoders:>2} movie decoders, {:>5} MiB of decoded frames",
+            "{step:<24} {}  | {} libraries, {decoders:>2} movie decoders, {:>5} MiB decoded frames | renderers: {:>4} MiB frames, {:>4} MiB pools",
             memory(),
             libraries.len(),
-            cached >> 20
+            cached >> 20,
+            rendered >> 20,
+            pooled >> 20,
         );
     };
     let full = RenderRequest::full();
@@ -235,6 +251,32 @@ fn footage_memory_with_several_renderers() {
         render(&mut renderers, playback, frame, &half);
     }
     report("playback: 2 s again", &renderers);
+    // Longer use: does memory level off?
+    let loops = std::env::var("BAE_FOOTAGE_MEMORY_LOOPS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    for round in 0..loops {
+        let start = 60 + round % 4 * 25;
+        for frame in start..start + 60 {
+            render(&mut renderers, playback, frame, &half);
+        }
+        for frame in [start + 70, start + 5, start + 40] {
+            render(&mut renderers, live, frame, &full);
+            render(&mut renderers, viewer, frame + 3, &full);
+        }
+        report(&format!("round {}", round + 1), &renderers);
+    }
     std::thread::sleep(Duration::from_secs(12));
     report("left alone for 12 s", &renderers);
+    #[cfg(target_vendor = "apple")]
+    if std::env::var_os("BAE_FOOTAGE_MEMORY_CATEGORIES").is_some() {
+        let out = std::process::Command::new("footprint")
+            .arg(std::process::id().to_string())
+            .output()
+            .unwrap();
+        for line in String::from_utf8_lossy(&out.stdout).lines().take(16) {
+            println!("  {line}");
+        }
+    }
 }

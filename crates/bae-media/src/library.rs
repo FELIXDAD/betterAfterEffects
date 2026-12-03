@@ -119,9 +119,17 @@ struct Session {
 const NOT_ASKED: i64 = i64::MIN;
 
 impl Session {
-    fn new(decoder: Box<dyn MediaSource>, now: u64, load: &Arc<AtomicU64>) -> Arc<Self> {
+    /// A session of `decoder`, counted in `load`, where `reserved` of it
+    /// was counted already ([`MediaLibrary::reserve`]).
+    fn new(
+        decoder: Box<dyn MediaSource>,
+        now: u64,
+        load: &Arc<AtomicU64>,
+        reserved: u64,
+    ) -> Arc<Self> {
         let cost = decoder_cost(decoder.info());
         load.fetch_add(cost, Ordering::Relaxed);
+        load.fetch_sub(reserved, Ordering::Relaxed);
         if cost > 0 {
             crate::timing::note(crate::timing::Event::Open);
         }
@@ -435,33 +443,42 @@ impl MediaLibrary {
         }
     }
 
-    /// Room for a decoder costing `cost` within the budget (and the GPU's
-    /// memory): closes the least recently used decoders unused for
-    /// [`EVICT_IDLE_MS`] until it fits. `false` when it does not.
-    fn make_room(&self, cost: u64, now: u64) -> bool {
+    /// Reserves `cost` of the decoder budget for a new decoder, first
+    /// closing the least recently used decoders unused for
+    /// [`EVICT_IDLE_MS`] until it fits (atomically: playheads asking at once
+    /// do not overshoot). `false`, with nothing reserved, when it does not
+    /// fit or the GPU's memory is low.
+    fn reserve(&self, cost: u64, now: u64) -> bool {
         let budget = self.limits.budget;
-        let mut load = self.load.load(Ordering::Relaxed);
+        let fits = || {
+            self.load
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |load| {
+                    (load.saturating_add(cost) <= budget).then_some(load + cost)
+                })
+                .is_ok()
+        };
         let low = gpu_memory().is_some_and(|m| m.low());
-        if load.saturating_add(cost) <= budget && !low {
+        if !low && fits() {
             return true;
         }
         let files = self.files();
-        let mut closed = Vec::new();
-        while load.saturating_add(cost) > budget || low {
+        let mut closed = 0;
+        let reserved = loop {
             let Some((file, session)) = least_recently_used(&files, now, EVICT_IDLE_MS) else {
-                break;
+                break false;
             };
             file.sessions.lock().retain(|s| !Arc::ptr_eq(s, &session));
-            load = load.saturating_sub(session.cost);
-            closed.push(session);
+            // Closes it (gives its cost back) unless a request still holds it.
+            drop(session);
+            closed += 1;
+            if !low && fits() {
+                break true;
+            }
+        };
+        if low && closed > 0 {
+            tracing::warn!(closed, "GPU memory is low: idle movie decoders closed");
         }
-        if low && !closed.is_empty() {
-            tracing::warn!(
-                closed = closed.len(),
-                "GPU memory is low: idle movie decoders closed"
-            );
-        }
-        load.saturating_add(cost) <= budget && !low
+        reserved
     }
 
     /// The frame cache.
@@ -512,7 +529,7 @@ impl MediaLibrary {
         let opened = Arc::new(OpenFile {
             id: hasher.finish(),
             info: source.info().clone(),
-            sessions: Mutex::new(vec![Session::new(source, self.now(), &self.load)]),
+            sessions: Mutex::new(vec![Session::new(source, self.now(), &self.load, 0)]),
         });
         if movie {
             self.start_janitor();
@@ -611,12 +628,20 @@ impl MediaLibrary {
             Found::Nothing => return Ok(None),
             Found::Open(shared) => shared,
         };
-        let room = self.make_room(decoder_cost(&file.info), now);
-        if let Some(s) = shared.filter(|_| !room) {
+        let cost = decoder_cost(&file.info);
+        let reserved = if self.reserve(cost, now) { cost } else { 0 };
+        if let Some(s) = shared.filter(|_| reserved == 0) {
             return Ok(Some(take(&s)));
         }
         // A new playhead: its own decoder (opened outside the lock).
-        let session = Session::new(self.formats.open(path, options)?, now, &self.load);
+        let decoder = match self.formats.open(path, options) {
+            Ok(decoder) => decoder,
+            Err(error) => {
+                self.load.fetch_sub(reserved, Ordering::Relaxed);
+                return Err(error);
+            }
+        };
+        let session = Session::new(decoder, now, &self.load, reserved);
         session.asked.store(index, Ordering::Relaxed);
         file.sessions.lock().push(session.clone());
         Ok(Some((session, NOT_ASKED)))
