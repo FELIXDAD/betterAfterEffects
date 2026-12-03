@@ -223,8 +223,10 @@ impl Gizmo {
                         curve(painter, &self.arc(view, i), dim);
                         continue;
                     }
-                    let stroke = Stroke::new(width(Part::Ring(i)), color);
-                    curve(painter, &self.arc(view, i), stroke);
+                    // The quarter arcs are drawn whole, also where they bend
+                    // away from the viewer.
+                    let arc = self.arc(view, i).into_iter().map(|(p, _)| p).collect();
+                    painter.add(Shape::line(arc, Stroke::new(width(Part::Ring(i)), color)));
                     if let Some(d) = self.dot(view, i) {
                         let r = if active == Some(Part::Ring(i)) {
                             5.5
@@ -435,11 +437,11 @@ impl Gizmo {
         };
         let square = || axes().find(|&i| near(self.square(view, style, i), PICK));
         match style {
-            Style::Rings => nearest(
-                &mut (0..3)
-                    .filter(|&i| !self.edge_on(i))
-                    .map(|i| (Part::Ring(i), to_curve(&self.ring(view, i)))),
-            ),
+            // A ring turns by the angle about the centre on screen: one seen
+            // edge-on still turns (nothing else is there to grab).
+            Style::Rings => {
+                nearest(&mut (0..3).map(|i| (Part::Ring(i), to_curve(&self.ring(view, i)))))
+            }
             Style::Universal => {
                 let arcs = || (0..3).filter(|&i| !self.edge_on(i));
                 if let Some(i) = arcs().find(|&i| near(self.dot(view, i), PICK + 1.0)) {
