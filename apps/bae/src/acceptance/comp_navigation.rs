@@ -231,7 +231,10 @@ fn tab_menu_and_toolbar_navigate_direct_parents_and_children() {
     send(&mut h, Event::PointerMoved(pointer));
     key(&mut h, Modifiers::NONE, Key::Tab);
     let parent = button(&h, "Parent");
-    assert!((parent.left() - pointer.x).abs() < 40.0 && (parent.top() - pointer.y).abs() < 40.0);
+    assert!(
+        button(&h, "Child").contains(pointer),
+        "current composition should be under the pointer"
+    );
     assert!(
         h.query_by(|n| n.role() == egui::accesskit::Role::Button
             && n.toggled().is_none()
@@ -257,6 +260,34 @@ fn tab_menu_and_toolbar_navigate_direct_parents_and_children() {
     let parent = button(&h, "Parent");
     click_at(&mut h, parent.center());
     assert!(find_text(&h, "Composition Parent").is_some());
+}
+
+#[test]
+fn mini_flow_opens_at_the_pointer_over_other_panels_and_keeps_its_options() {
+    let mut h = fixture();
+    let header = timeline_header(&h).unwrap();
+    drop_item(&mut h, "Child", header.center() + vec2(30.0, 85.0));
+    let project = project_row(&h, "Other");
+    click_at(&mut h, project);
+    let here = project + vec2(100.0, 35.0);
+    send(&mut h, Event::PointerMoved(here));
+    key(&mut h, Modifiers::NONE, Key::Tab);
+    assert!(button(&h, "Parent").contains(here));
+    let child_before = button(&h, "Child").center();
+    let options = button(&h, "Flowchart Options").center();
+    click_at(&mut h, options);
+    assert!(find_text(&h, "Layer Order").is_some());
+    let reverse = button(&h, "Flow Left to Right");
+    click_at(&mut h, reverse.center());
+    assert!(button(&h, "Child").center().x < child_before.x);
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(find_text(&h, "Flowchart Options").is_none());
+    // The visible graph must fit even when opened against a screen corner.
+    send(&mut h, Event::PointerMoved(egui::pos2(2.0, 2.0)));
+    key(&mut h, Modifiers::NONE, Key::Tab);
+    let child = button(&h, "Child");
+    assert!(child.left() >= 0.0 && child.top() >= 0.0);
+    assert!(child.center().x < button(&h, "Parent").center().x);
 }
 
 /// #735: double-clicking footage in the Project panel opens it in the Footage

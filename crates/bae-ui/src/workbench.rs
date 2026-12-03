@@ -819,7 +819,9 @@ impl Workbench {
         cx: &WorkbenchContext<'_>,
         panel: PanelId,
     ) -> Vec<Invocation> {
-        self.collect_shortcuts(ui.ctx(), cx.resources);
+        if !self.modal_open(cx.resources) {
+            self.collect_shortcuts(ui.ctx(), cx.resources);
+        }
         let kinds = self.kinds.snapshot();
         let mut host = Host {
             dismissed_coachmarks: None,
@@ -833,6 +835,7 @@ impl Workbench {
         };
         host.ui(ui, &panel);
         self.apply_panel_requests(cx);
+        self.module_dialogs(ui.ctx(), cx);
         std::mem::take(&mut self.requests.invocations)
     }
 
