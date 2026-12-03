@@ -523,9 +523,82 @@ impl TabInfo {
     }
 }
 
+/// An open document sharing its panel's contents and docking position.
+pub struct DocumentTab {
+    pub key: String,
+    pub info: TabInfo,
+    pub selected: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum DocumentTabAction {
+    Select,
+    Close,
+}
+
+/// One entry in the visible strip. All documents of a panel share its frame index.
+struct FrameTab {
+    panel_index: usize,
+    document: Option<String>,
+    info: TabInfo,
+    selected: bool,
+}
+
+impl FrameTab {
+    fn append_panel(
+        tabs: &mut Vec<Self>,
+        index: usize,
+        panel: &PanelId,
+        host: &mut impl PanelHost,
+    ) {
+        let documents = host.document_tabs(panel);
+        if documents.is_empty() {
+            tabs.push(Self {
+                panel_index: index,
+                document: None,
+                info: host.tab(panel),
+                selected: true,
+            });
+        } else {
+            tabs.extend(documents.into_iter().map(|doc| Self::document(index, doc)));
+        }
+    }
+
+    fn document(index: usize, doc: DocumentTab) -> Self {
+        Self {
+            panel_index: index,
+            document: Some(doc.key),
+            selected: doc.selected,
+            info: doc.info,
+        }
+    }
+
+    fn title(&self) -> &str {
+        if self.document.is_some() {
+            &self.info.title
+        } else {
+            tr(&self.info.title)
+        }
+    }
+
+    fn close_label(&self) -> &'static str {
+        if self.document.is_some() {
+            tr("Close")
+        } else {
+            tr("Close Panel")
+        }
+    }
+}
+
 /// Supplies panel titles and contents to the dock.
 pub trait PanelHost {
     fn tab(&mut self, panel: &PanelId) -> TabInfo;
+
+    fn document_tabs(&mut self, _panel: &PanelId) -> Vec<DocumentTab> {
+        Vec::new()
+    }
+
+    fn document_tab_action(&mut self, _panel: &PanelId, _key: &str, _action: DocumentTabAction) {}
 
     /// Draw the panel contents. The `ui` is clipped to the panel.
     fn ui(&mut self, ui: &mut Ui, panel: &PanelId);
@@ -1082,7 +1155,11 @@ impl Dock {
         if frame.stacked {
             self.stack_ui(ui, rect, frame, host);
         } else {
-            let content = self.tab_bar(ui, rect, frame, host);
+            let mut tabs = Vec::with_capacity(frame.tabs.len());
+            for (i, panel) in frame.tabs.iter().enumerate() {
+                FrameTab::append_panel(&mut tabs, i, panel, host);
+            }
+            let content = self.tab_bar(ui, rect, frame, &tabs, host);
             if let Some(panel) = frame.active_panel() {
                 panel_contents(ui, content, panel, host);
             }
@@ -1099,7 +1176,14 @@ impl Dock {
     }
 
     /// Draws the tab row; returns the content rect below it.
-    fn tab_bar(&mut self, ui: &Ui, rect: Rect, frame: &Frame, host: &mut impl PanelHost) -> Rect {
+    fn tab_bar(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        frame: &Frame,
+        tabs: &[FrameTab],
+        host: &mut impl PanelHost,
+    ) -> Rect {
         let compact = if frame.small_tabs { 4.0 } else { 0.0 };
         let bar = Rect::from_min_size(rect.min, vec2(rect.width(), metrics::TAB_BAR_H - compact));
         theme::bar_fill(ui.painter(), bar, color::PANEL);
@@ -1107,31 +1191,35 @@ impl Dock {
         let baseline = bar.top() + geom::BASELINE - compact * 0.5;
         let mut tab_rects = Vec::new();
 
-        let infos: Vec<TabInfo> = frame.tabs.iter().map(|p| host.tab(p)).collect();
+        let active_index = tabs
+            .iter()
+            .position(|tab| tab.selected && (frame.stacked || tab.panel_index == frame.active))
+            .unwrap_or(0);
         // AE starts the first tab 13 pt in, 3 pt less while another tab is
         // the active one, unless it keeps a × slot (viewers, lockable
         // panels): that stays put (AE 26).
-        let slot = infos
+        let slot = tabs
             .first()
-            .is_some_and(|i| i.viewer || i.locked.is_some());
+            .is_some_and(|t| t.info.viewer || t.info.locked.is_some());
         let mut x = bar.left()
-            + if frame.active == 0 || slot {
+            + if active_index == 0 || slot {
                 13.0
             } else {
                 10.0
             };
-        let titles: Vec<f32> = infos
+        let titles: Vec<f32> = tabs
             .iter()
-            .map(|info| {
+            .map(|tab| {
                 ui.painter()
-                    .layout_no_wrap(tr(&info.title).to_owned(), font.clone(), color::TEXT)
+                    .layout_no_wrap(tab.title().to_owned(), font.clone(), color::TEXT)
                     .size()
                     .x
             })
             .collect();
-        let extras: Vec<f32> = infos
+        let extras: Vec<f32> = tabs
             .iter()
-            .map(|info| {
+            .map(|tab| {
+                let info = &tab.info;
                 let mut w = 0.0;
                 // AE keeps a × slot only on viewers and lockable panels; the
                 // others show their × in the padding on hover.
@@ -1152,21 +1240,23 @@ impl Dock {
             .collect();
         // AE shows the » menu only once the tabs come close to the right edge.
         let natural = titles.iter().zip(&extras).map(|(t, e)| t + e).sum::<f32>()
-            + geom::TAB_SPACING * frame.tabs.len().saturating_sub(1) as f32;
-        let multi = frame.tabs.len() > 1 && x + natural > bar.right() - geom::OVERFLOW_ROOM;
+            + geom::TAB_SPACING * tabs.len().saturating_sub(1) as f32;
+        let multi = tabs.len() > 1 && x + natural > bar.right() - geom::OVERFLOW_ROOM;
         let tabs_right = if multi {
             bar.right() - geom::OVERFLOW_W - 4.0
         } else {
             bar.right()
         };
-        let fit = fit_tabs(&titles, &extras, frame.active, tabs_right - x);
+        let fit = fit_tabs(&titles, &extras, active_index, tabs_right - x);
+        let strip = bar.with_max_x(tabs_right);
 
-        for (i, panel) in frame.tabs.iter().enumerate() {
+        for (i, tab) in tabs.iter().enumerate() {
+            let panel = &frame.tabs[tab.panel_index];
             let Some(title_w) = fit.titles[i] else {
                 continue;
             };
-            let info = infos[i].clone();
-            let active = i == frame.active;
+            let info = &tab.info;
+            let active = i == active_index;
             // AE: viewers and lockable panels (Effect Controls) keep their ×
             // on the active tab too.
             let pinned_close = info.viewer || info.locked.is_some();
@@ -1174,7 +1264,7 @@ impl Dock {
             let galley = if title_w + 0.5 < titles[i] {
                 // Shortened with an ellipsis; the full title is in the » menu.
                 let mut job = egui::text::LayoutJob::simple_singleline(
-                    tr(&info.title).to_owned(),
+                    tab.title().to_owned(),
                     font.clone(),
                     color::TEXT,
                 );
@@ -1187,23 +1277,29 @@ impl Dock {
                 ui.painter().layout_job(job)
             } else {
                 ui.painter()
-                    .layout_no_wrap(tr(&info.title).to_owned(), font.clone(), color::TEXT)
+                    .layout_no_wrap(tab.title().to_owned(), font.clone(), color::TEXT)
             };
             let w = galley.size().x + extras[i];
             let tab_rect = Rect::from_min_max(
                 pos2(x - geom::TAB_PAD / 2.0, bar.top()),
                 pos2((x + w + geom::TAB_PAD / 2.0).min(tabs_right), bar.bottom()),
             );
-            tab_rects.push((i, tab_rect));
-            let tab_id = self.id.with(("tab", panel));
+            tab_rects.push((tab.panel_index, tab_rect));
+            let panel_id = self.id.with(("tab", panel));
+            let tab_id = tab
+                .document
+                .as_ref()
+                .map_or(panel_id, |key| panel_id.with(key));
             let resp = ui
                 .interact(tab_rect, tab_id, Sense::click_and_drag())
                 .labeled_toggle(egui::WidgetType::SelectableLabel, tr(info.spoken()), active);
             let hovered = resp.hovered();
 
-            if resp.clicked() || resp.secondary_clicked() {
-                self.actions.push(Action::Activate(frame.id, i));
-                self.actions.push(Action::Focus(frame.id));
+            if frame.stacked && active && resp.clicked() {
+                self.actions
+                    .push(Action::Collapse(frame.id, tab.panel_index));
+            } else if resp.clicked() || resp.secondary_clicked() {
+                self.select_tab(frame, tab, host);
             }
             // Something dragged from a panel (an effect, project items) held
             // over a tab in the back brings that panel to the front (AE).
@@ -1214,8 +1310,7 @@ impl Dock {
                     .ctx()
                     .data_mut(|d| *d.get_temp_mut_or_insert_with(spring, || now));
                 if now - since >= SPRING_LOAD_SECS {
-                    self.actions.push(Action::Activate(frame.id, i));
-                    self.actions.push(Action::Focus(frame.id));
+                    self.select_tab(frame, tab, host);
                 } else {
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_secs_f64(
@@ -1232,9 +1327,9 @@ impl Dock {
                     title: info.title.clone(),
                 });
             }
-            self.panel_menu(&resp, frame, i, host, true);
+            self.panel_menu(&resp, frame, tab.panel_index, host, true);
 
-            let painter = ui.painter_at(bar);
+            let painter = ui.painter_at(strip);
             let mid_y = bar.top() + 12.5 - compact * 0.5;
             let mut cx = x;
             // Close button: always on viewers, on hover (in the padding) for
@@ -1249,10 +1344,14 @@ impl Dock {
             }
             let close_rect = Rect::from_center_size(pos2(close_x + 0.5, mid_y), Vec2::splat(10.0));
             let close_resp = ui
-                .interact(close_rect, tab_id.with("close"), Sense::click())
+                .interact(
+                    close_rect.intersect(strip),
+                    tab_id.with("close"),
+                    Sense::click(),
+                )
                 .labeled(
                     egui::WidgetType::Button,
-                    &crate::a11y::context(&[tr(info.spoken()), tr("Close Panel")]),
+                    &crate::a11y::context(&[tr(info.spoken()), tab.close_label()]),
                 );
             if (active && pinned_close) || hovered || close_resp.hovered() {
                 let c = if close_resp.hovered() {
@@ -1263,7 +1362,11 @@ impl Dock {
                 paint_close(&painter, close_rect.center(), c);
             }
             if close_resp.clicked() {
-                self.actions.push(Action::Close(panel.clone()));
+                if let Some(key) = &tab.document {
+                    host.document_tab_action(panel, key, DocumentTabAction::Close);
+                } else {
+                    self.actions.push(Action::Close(panel.clone()));
+                }
             }
             if let Some(label) = info.label {
                 let r = Rect::from_min_size(pos2(cx, mid_y - 5.5), Vec2::splat(geom::SWATCH));
@@ -1277,7 +1380,7 @@ impl Dock {
                     Vec2::splat(11.0),
                 );
                 let lr = ui
-                    .interact(r, tab_id.with("lock"), Sense::click())
+                    .interact(r.intersect(strip), tab_id.with("lock"), Sense::click())
                     .labeled_toggle(
                         egui::WidgetType::Checkbox,
                         &crate::a11y::context(&[tr(info.spoken()), tr("Lock")]),
@@ -1308,7 +1411,11 @@ impl Dock {
                 cx += geom::MENU_GAP;
                 let mr = Rect::from_min_size(pos2(cx, mid_y - 6.0), vec2(geom::MENU_W, 12.0));
                 let menu_resp = ui
-                    .interact(mr.expand(3.0), tab_id.with("menu"), Sense::click())
+                    .interact(
+                        mr.expand(3.0).intersect(strip),
+                        tab_id.with("menu"),
+                        Sense::click(),
+                    )
                     .labeled(
                         egui::WidgetType::Button,
                         &crate::a11y::context(&[tr(info.spoken()), tr("Panel Menu")]),
@@ -1320,9 +1427,9 @@ impl Dock {
                     color::TAB_INACTIVE
                 };
                 paint_menu(&painter, pos2(mr.left(), mid_y), mc);
-                self.panel_menu(&menu_resp, frame, i, host, false);
+                self.panel_menu(&menu_resp, frame, tab.panel_index, host, false);
                 cx += geom::MENU_W;
-                if frame.tabs.len() > 1 {
+                if tabs.len() > 1 {
                     // AE underlines the whole tab, from its × to its ☰.
                     let from = if close_slot {
                         close_x - 2.0
@@ -1340,14 +1447,31 @@ impl Dock {
         }
 
         if multi {
-            self.overflow_menu(ui, bar, frame, host);
+            self.overflow_menu(ui, bar, frame, tabs, active_index, host);
         }
         self.store_tab_rects(ui, frame.id, tab_rects);
 
         Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max)
     }
 
-    fn overflow_menu(&mut self, ui: &Ui, bar: Rect, frame: &Frame, host: &mut impl PanelHost) {
+    fn select_tab(&mut self, frame: &Frame, tab: &FrameTab, host: &mut impl PanelHost) {
+        if let Some(key) = &tab.document {
+            host.document_tab_action(&frame.tabs[tab.panel_index], key, DocumentTabAction::Select);
+        }
+        self.actions
+            .push(Action::Activate(frame.id, tab.panel_index));
+        self.actions.push(Action::Focus(frame.id));
+    }
+
+    fn overflow_menu(
+        &mut self,
+        ui: &Ui,
+        bar: Rect,
+        frame: &Frame,
+        tabs: &[FrameTab],
+        active_index: usize,
+        host: &mut impl PanelHost,
+    ) {
         let p = ui.painter();
         let sep_x = bar.right() - geom::OVERFLOW_W;
         p.vline(
@@ -1360,17 +1484,14 @@ impl Dock {
             Vec2::splat(14.0),
         );
         let resp = ui
-            .interact(r, self.id.with(("overflow", frame.id)), Sense::click())
+            .interact(
+                r,
+                self.id.with(("overflow", frame.id, tabs[0].panel_index)),
+                Sense::click(),
+            )
             .labeled(
                 egui::WidgetType::Button,
-                &crate::a11y::context(&[
-                    &frame
-                        .tabs
-                        .first()
-                        .map(|p| tr(host.tab(p).spoken()).to_owned())
-                        .unwrap_or_default(),
-                    tr("More Panels"),
-                ]),
+                &crate::a11y::context(&[tr(tabs[0].info.spoken()), tr("More Panels")]),
             );
         let c = if resp.hovered() {
             color::TEXT_STRONG
@@ -1379,12 +1500,19 @@ impl Dock {
         };
         icons::paint(p, r, Icon::ChevronDoubleRight, c);
         egui::Popup::menu(&resp).show(|ui| {
-            for (i, panel) in frame.tabs.iter().enumerate() {
-                let title = host.tab(panel).title;
-                if ui.selectable_label(i == frame.active, tr(&title)).clicked() {
-                    self.actions.push(Action::Activate(frame.id, i));
-                }
-            }
+            egui::ScrollArea::vertical()
+                .max_height(ui.available_height())
+                .show(ui, |ui| {
+                    for (i, tab) in tabs.iter().enumerate() {
+                        if ui
+                            .selectable_label(i == active_index, tab.title())
+                            .clicked()
+                        {
+                            self.select_tab(frame, tab, host);
+                            ui.close();
+                        }
+                    }
+                });
         });
     }
 
@@ -1508,7 +1636,6 @@ impl Dock {
         let compact = if frame.small_tabs { 4.0 } else { 0.0 };
         let closed_h = metrics::STACK_HEADER_H - compact;
         let open_h = metrics::TAB_BAR_H - compact;
-        let font = theme::body();
         let headers_h =
             n as f32 * (closed_h + geom::STACK_SEP) + (open_h - closed_h) * expanded as f32;
         let free = (rect.height() - headers_h).max(0.0);
@@ -1550,77 +1677,7 @@ impl Dock {
             let h = if is_open { open_h } else { closed_h };
             let header = Rect::from_min_size(pos2(rect.left(), y), vec2(rect.width(), h));
             let id = self.id.with(("tab", panel));
-            let resp = ui
-                .interact(header, id, Sense::click_and_drag())
-                .labeled_toggle(
-                    egui::WidgetType::CollapsingHeader,
-                    tr(info.spoken()),
-                    is_open,
-                );
-            if resp.clicked() {
-                if is_open {
-                    self.actions.push(Action::Collapse(frame.id, i));
-                } else {
-                    self.actions.push(Action::Activate(frame.id, i));
-                }
-                self.actions.push(Action::Focus(frame.id));
-            }
-            if resp.drag_started() {
-                self.drag = Some(TabDrag {
-                    panel: panel.clone(),
-                    from: frame.id,
-                    title: info.title.clone(),
-                });
-            }
-            self.panel_menu(&resp, frame, i, host, true);
-            let painter = ui.painter_at(header);
-            theme::bar_fill(&painter, header, color::PANEL);
-            let tc = if is_open || resp.hovered() {
-                color::TAB_ACTIVE
-            } else {
-                color::TAB_INACTIVE
-            };
-            let baseline_off = if is_open { geom::BASELINE } else { 18.0 } - compact * 0.5;
-            let galley = painter.layout_no_wrap(tr(&info.title).to_owned(), font.clone(), tc);
-            let top = y + baseline_off - theme::baseline_offset(&galley);
-            let mut title_x = header.left() + 13.0;
-            if let Some(label) = info.label {
-                painter.rect_filled(
-                    Rect::from_center_size(
-                        pos2(title_x + geom::SWATCH / 2.0, header.center().y),
-                        Vec2::splat(geom::SWATCH),
-                    ),
-                    0.0,
-                    label,
-                );
-                title_x += geom::SWATCH + geom::SWATCH_GAP;
-            }
-            painter.galley(pos2(title_x, top), galley, tc);
-            if is_open {
-                let mr = Rect::from_center_size(
-                    pos2(
-                        rect.right() - geom::STACK_SEP_MARGIN - 9.0,
-                        y + 12.5 - compact * 0.5,
-                    ),
-                    Vec2::splat(16.0),
-                );
-                let menu_resp = ui.interact(mr, id.with("menu"), Sense::click()).labeled(
-                    egui::WidgetType::Button,
-                    &crate::a11y::context(&[tr(info.spoken()), tr("Panel Menu")]),
-                );
-                // AE's ☰ stays #b0b0b0 beside the brighter active title.
-                let mc = if menu_resp.hovered() {
-                    color::TEXT_STRONG
-                } else {
-                    color::TAB_INACTIVE
-                };
-                paint_menu(
-                    &painter,
-                    pos2(mr.center().x - geom::MENU_W / 2.0, mr.center().y),
-                    mc,
-                );
-                self.panel_menu(&menu_resp, frame, i, host, false);
-            }
+            self.stack_header(ui, header, frame, i, &info, host);
             y += h;
             if is_open {
                 let own_h = fits[i].map_or(content_h, |h| (h * fit_scale).floor());
@@ -1663,6 +1720,104 @@ impl Dock {
                     .rect_filled(sep_stroke_rect(y), 0.0, color::APP_BG);
                 y += geom::STACK_SEP;
             }
+        }
+    }
+
+    fn stack_header(
+        &mut self,
+        ui: &Ui,
+        header: Rect,
+        frame: &Frame,
+        i: usize,
+        info: &TabInfo,
+        host: &mut impl PanelHost,
+    ) {
+        let panel = &frame.tabs[i];
+        let is_open = frame.expanded(i);
+        if is_open {
+            let documents = host.document_tabs(panel);
+            if !documents.is_empty() {
+                let tabs: Vec<_> = documents
+                    .into_iter()
+                    .map(|doc| FrameTab::document(i, doc))
+                    .collect();
+                self.tab_bar(ui, header, frame, &tabs, host);
+                return;
+            }
+        }
+        let id = self.id.with(("tab", panel));
+        let y = header.top();
+        let compact = if frame.small_tabs { 4.0 } else { 0.0 };
+        let resp = ui
+            .interact(header, id, Sense::click_and_drag())
+            .labeled_toggle(
+                egui::WidgetType::CollapsingHeader,
+                tr(info.spoken()),
+                is_open,
+            );
+        if resp.clicked() {
+            if is_open {
+                self.actions.push(Action::Collapse(frame.id, i));
+            } else {
+                self.actions.push(Action::Activate(frame.id, i));
+            }
+            self.actions.push(Action::Focus(frame.id));
+        }
+        if resp.drag_started() {
+            self.drag = Some(TabDrag {
+                panel: panel.clone(),
+                from: frame.id,
+                title: info.title.clone(),
+            });
+        }
+        self.panel_menu(&resp, frame, i, host, true);
+        let painter = ui.painter_at(header);
+        theme::bar_fill(&painter, header, color::PANEL);
+        let tc = if is_open || resp.hovered() {
+            color::TAB_ACTIVE
+        } else {
+            color::TAB_INACTIVE
+        };
+        let baseline_off = if is_open { geom::BASELINE } else { 18.0 } - compact * 0.5;
+        let galley = painter.layout_no_wrap(tr(&info.title).to_owned(), theme::body(), tc);
+        let top = y + baseline_off - theme::baseline_offset(&galley);
+        let mut title_x = header.left() + 13.0;
+        if let Some(label) = info.label {
+            painter.rect_filled(
+                Rect::from_center_size(
+                    pos2(title_x + geom::SWATCH / 2.0, header.center().y),
+                    Vec2::splat(geom::SWATCH),
+                ),
+                0.0,
+                label,
+            );
+            title_x += geom::SWATCH + geom::SWATCH_GAP;
+        }
+        painter.galley(pos2(title_x, top), galley, tc);
+        if is_open {
+            let mr = Rect::from_center_size(
+                pos2(
+                    header.right() - geom::STACK_SEP_MARGIN - 9.0,
+                    y + 12.5 - compact * 0.5,
+                ),
+                Vec2::splat(16.0),
+            );
+            let menu_resp = ui.interact(mr, id.with("menu"), Sense::click()).labeled(
+                egui::WidgetType::Button,
+                &crate::a11y::context(&[tr(info.spoken()), tr("Panel Menu")]),
+            );
+            // AE's ☰ stays #b0b0b0 beside the brighter active title.
+            let mc = if menu_resp.hovered() {
+                color::TEXT_STRONG
+            } else {
+                color::TAB_INACTIVE
+            };
+            paint_menu(
+                &painter,
+                pos2(mr.center().x - geom::MENU_W / 2.0, mr.center().y),
+                mc,
+            );
+            self.panel_menu(&menu_resp, frame, i, host, false);
         }
     }
 
@@ -1946,15 +2101,7 @@ fn fit_tabs(titles: &[f32], extras: &[f32], active: usize, avail: f32) -> TabFit
         spacing = ((avail - text - fixed) / gaps).clamp(MIN_SPACING, geom::TAB_SPACING);
     }
     let mut out: Vec<Option<f32>> = titles.iter().copied().map(Some).collect();
-    let width = |out: &[Option<f32>]| {
-        let shown: Vec<usize> = (0..n).filter(|&i| out[i].is_some()).collect();
-        shown
-            .iter()
-            .map(|&i| out[i].unwrap_or(0.0) + extras[i])
-            .sum::<f32>()
-            + spacing * shown.len().saturating_sub(1) as f32
-    };
-    let excess = width(&out) - avail;
+    let mut excess = text + fixed + spacing * gaps - avail;
     if excess > 0.0 {
         let room: f32 = (0..n)
             .filter(|&i| i != active)
@@ -1968,23 +2115,27 @@ fn fit_tabs(titles: &[f32], extras: &[f32], active: usize, avail: f32) -> TabFit
         for i in (0..n).filter(|&i| i != active) {
             let shrink = (titles[i] - MIN_TITLE).max(0.0) * k;
             out[i] = Some(titles[i] - shrink);
+            excess -= shrink;
         }
     }
     // Then the active title, down to a readable minimum, before any tab
     // leaves the bar.
-    let over = width(&out) - avail;
-    if over > 0.0 {
+    if excess > 0.0 {
         const MIN_ACTIVE: f32 = 64.0;
         let t = titles[active];
-        out[active] = Some((t - over).max(MIN_ACTIVE.min(t)));
+        let reduced = (t - excess).max(MIN_ACTIVE.min(t));
+        out[active] = Some(reduced);
+        excess -= t - reduced;
     }
     // Last resort: hide inactive tabs from the end.
     for i in (0..n).rev() {
-        if width(&out) <= avail + 0.5 {
+        if excess <= 0.5 {
             break;
         }
-        if i != active {
-            out[i] = None;
+        if i != active
+            && let Some(title) = out[i].take()
+        {
+            excess -= title + extras[i] + spacing;
         }
     }
     TabFit {

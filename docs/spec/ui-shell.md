@@ -27,6 +27,7 @@ app.register("timeline", PanelKind::new("Timeline", |spawn| Box::new(Timeline::n
 - **`Panel` trait**（在界面线程上，不要求 `Send`）：
   - `ui(ui, cx)`：画面板内容。
   - `tab(cx)`：标签上的标题、标签色块、锁（默认用类型标题）。
+  - 同一面板中的多个文档可通过 `document_tabs(cx)` 返回有序的 `dock::DocumentTab`（稳定的文档键、标签信息、选中状态）。停靠栏在面板的位置排出这些标签，宽度不足时放入 » 菜单。`document_tab_action` 接收文档键和选择、关闭操作。面板的停靠、拖动和工作区持久化继续使用原有的 `PanelId`。
   - `menu(ui, cx)`：追加到面板 ☰ 菜单里的项。
   - `on_action(invocation, cx) -> bool`：面板获得焦点时，快捷键和菜单命令先交给它（缩放、视图切换这类只影响视图的动作）。
   - `save_state()`：视图状态随工作区布局保存，重新打开时通过 `PanelSpawn::state` 交回工厂。
