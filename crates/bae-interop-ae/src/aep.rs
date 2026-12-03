@@ -320,10 +320,55 @@ struct Footage {
     placeholder: bool,
     width: u32,
     height: u32,
-    file: Option<String>,
+    file: Option<FootageFile>,
     /// Movies: length in seconds and frame rate.
     duration: Option<f64>,
     fps: Option<f64>,
+}
+
+#[derive(Debug, Clone)]
+struct FootageFile {
+    path: String,
+    sequence: Option<(u32, String)>,
+}
+
+fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
+    let alias_index = pin.children.iter().position(|c| c.is_list(b"Als2"))?;
+    let alias = pin.children[alias_index].child(b"alas")?;
+    let alias: serde_json::Value = serde_json::from_slice(alias.data).ok()?;
+    let path = alias.get("fullpath")?.as_str()?;
+    if alias.get("target_is_folder").and_then(|v| v.as_bool()) != Some(true) {
+        return Some(FootageFile {
+            path: path.to_owned(),
+            sequence: None,
+        });
+    }
+
+    // A numbered sequence stores a folder alias followed by the optional
+    // prefix and suffix. Its first number and digit width are in sspc,
+    // independent of the image format and of which frames are online.
+    let first = sspc.u32(172)?;
+    let digits = sspc.u32(180)? as usize;
+    if !(1..=18).contains(&digits) {
+        return None;
+    }
+    let mut names = pin.children[alias_index + 1..]
+        .iter()
+        .take_while(|c| c.is(b"Utf8"))
+        .map(|c| std::str::from_utf8(c.data).ok());
+    let mut part = |flag| match sspc.u8(flag)? {
+        0 => Some(""),
+        1 => names.next().flatten().filter(|s| !s.contains(['/', '\\'])),
+        _ => None,
+    };
+    let prefix = part(186)?;
+    let suffix = part(187)?;
+    let separator = if path.contains('\\') { '\\' } else { '/' };
+    let folder = path.trim_end_matches(['/', '\\']);
+    Some(FootageFile {
+        path: format!("{folder}{separator}{prefix}{first:0digits$}{suffix}"),
+        sequence: Some((first, format!("{prefix}{}{suffix}", "#".repeat(digits)))),
+    })
 }
 
 fn footage(item: &Chunk<'_>) -> Option<Footage> {
@@ -347,11 +392,7 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             fps: None,
         });
     }
-    let file = pin
-        .list_child(b"Als2")
-        .and_then(|a| a.child(b"alas"))
-        .and_then(|a| serde_json::from_slice::<serde_json::Value>(a.data).ok())
-        .and_then(|v| v.get("fullpath")?.as_str().map(str::to_owned));
+    let file = footage_file(pin, &sspc);
     // Movies: frames / rate, and the rate as 16.16 (stills: 0).
     let duration = sspc.ratio(38, 42).filter(|d| *d > 0.0);
     let fps = sspc
@@ -387,8 +428,8 @@ fn footage_name(item: &Chunk<'_>, f: &Footage) -> String {
     }
     // A project saved on Windows has `\` paths (`\\server\share\…` too).
     f.file
-        .as_deref()
-        .and_then(|p| p.rsplit(['/', '\\']).next())
+        .as_ref()
+        .and_then(|f| f.path.rsplit(['/', '\\']).next())
         .filter(|n| !n.is_empty())
         .unwrap_or("Footage")
         .to_owned()
@@ -617,14 +658,17 @@ impl<'a> Reader<'a> {
                         set(&mut t.spec, "kind", Value::Enum("solid".into()));
                         set(&mut t.spec, "solid_color", Value::Color(c));
                     } else {
-                        let kind = if f.placeholder {
+                        let sequence = f.file.as_ref().and_then(|f| f.sequence.as_ref());
+                        let kind = if sequence.is_some() {
+                            "sequence"
+                        } else if f.placeholder {
                             "placeholder"
                         } else {
                             "footage"
                         };
                         set(&mut t.spec, "kind", Value::Enum(kind.into()));
                         if let Some(file) = &f.file {
-                            if std::path::Path::new(file)
+                            if std::path::Path::new(&file.path)
                                 .extension()
                                 .is_some_and(|e| e.eq_ignore_ascii_case("exr"))
                             {
@@ -634,7 +678,23 @@ impl<'a> Reader<'a> {
                                     Value::Bool(true),
                                 );
                             }
-                            set(&mut t.spec, "file:original", Value::String(file.clone()));
+                            set(
+                                &mut t.spec,
+                                "file:original",
+                                Value::String(file.path.clone()),
+                            );
+                        }
+                        if let Some((first, pattern)) = sequence {
+                            set(
+                                &mut t.spec,
+                                "sequence:first_frame",
+                                Value::Int(i64::from(*first)),
+                            );
+                            set(
+                                &mut t.spec,
+                                "sequence:pattern",
+                                Value::String(pattern.clone()),
+                            );
                         }
                         if let Some(d) = f.duration {
                             set(&mut t.spec, "duration", time(d));
@@ -3181,6 +3241,47 @@ mod tests {
             let f = footage(&item).unwrap();
             assert_eq!((f.width, f.height), (3840, 2160));
             assert_eq!(footage_name(&item, &f), name);
+        }
+    }
+
+    #[test]
+    fn folder_alias_names_the_first_sequence_frame_even_when_offline() {
+        let leaf = |id, data| Chunk {
+            id,
+            data,
+            list: None,
+            children: vec![],
+        };
+        let alias = br#"{"fullpath":"\\\\server\\share\\seq","target_is_folder":true}"#;
+        for (prefix, first, digits, filename, pattern) in [
+            ("图_", 47_u32, 3_u32, "图_047.jpg", "图_###.jpg"),
+            ("", 0, 1, "0.jpg", "#.jpg"),
+            ("take-", 1234, 6, "take-001234.jpg", "take-######.jpg"),
+        ] {
+            // Fields and direct Utf8 chunks observed in AE 26 PNG, JPEG and TIFF sequences.
+            let mut fields = [0; 222];
+            fields[172..176].copy_from_slice(&first.to_be_bytes());
+            fields[180..184].copy_from_slice(&digits.to_be_bytes());
+            fields[186] = u8::from(!prefix.is_empty());
+            fields[187] = 1;
+            let mut pin = Chunk {
+                id: *b"LIST",
+                list: Some(*b"Pin "),
+                data: &[],
+                children: vec![Chunk {
+                    id: *b"LIST",
+                    list: Some(*b"Als2"),
+                    data: &[],
+                    children: vec![leaf(*b"alas", alias)],
+                }],
+            };
+            if !prefix.is_empty() {
+                pin.children.push(leaf(*b"Utf8", prefix.as_bytes()));
+            }
+            pin.children.push(leaf(*b"Utf8", b".jpg"));
+            let source = footage_file(&pin, &Fields(&fields)).unwrap();
+            assert_eq!(source.path, format!(r"\\server\share\seq\{filename}"));
+            assert_eq!(source.sequence, Some((first, pattern.to_owned())));
         }
     }
 

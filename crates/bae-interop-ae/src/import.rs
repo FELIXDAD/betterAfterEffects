@@ -195,6 +195,7 @@ fn plan_with_progress(
     let mut built: BTreeMap<PrimPath, PrimTree> = BTreeMap::new();
     let base_dir = file.parent().unwrap_or(Path::new("."));
     let project_dir = options.project_dir.as_deref().map(Path::new);
+    let search = crate::relink::ProjectSearch::new(base_dir, doc);
     let asset_count = items.iter().filter(|(_, _, kind)| *kind == "asset").count() as u64;
     let mut assets_done = 0;
     for (n, (old, tree, kind)) in items.iter().enumerate() {
@@ -223,7 +224,7 @@ fn plan_with_progress(
                 ctx.rewrite_tree(&mut t, &[], None);
                 ctx.report.assets.push(new.clone());
                 assets_done += 1;
-                crate::relink::relink(&mut t, old, doc, base_dir, project_dir, &mut ctx.report);
+                crate::relink::relink(&mut t, old, doc, &search, project_dir, &mut ctx.report);
             }
             _ => ctx.rewrite_tree(&mut t, &[], None),
         }

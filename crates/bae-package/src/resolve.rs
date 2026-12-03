@@ -12,15 +12,18 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use bae_model::asset::{hash_file, infer_mapping, to_slash};
-use bae_model::{AssetFile, AssetResolver, PathMapping, PrimPath, Project, Resolution, Stage};
+use bae_model::asset::to_slash;
+use bae_model::{AssetFile, AssetResolver, PathMapping, PrimPath, Project, Resolution};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::collect::{AssetEntry, AssetKind, CollectOptions, collect};
+use crate::collect::{AssetEntry, AssetKind};
 use crate::container::{ASSETS_DIR, PackageReader};
 use crate::error::PackageError;
 use crate::sequence;
+
+mod nearby;
+pub use nearby::{plan_relink, plan_relink_nearby};
 
 /// How an asset file was found on disk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -177,13 +180,24 @@ impl AssetLocator {
 
     /// Find an asset's file.
     pub fn locate(&self, file: &AssetFile) -> AssetLocation {
+        self.embedded(file)
+            .unwrap_or_else(|| AssetLocation::from_resolution(self.resolver.resolve(file)))
+    }
+
+    /// Check explicit links, including package entries, without a directory walk.
+    pub fn locate_recorded(&self, file: &AssetFile) -> AssetLocation {
+        self.embedded(file)
+            .unwrap_or_else(|| AssetLocation::from_resolution(self.resolver.resolve_recorded(file)))
+    }
+
+    fn embedded(&self, file: &AssetFile) -> Option<AssetLocation> {
         if let (Some(pkg), Some(rel)) = (&self.package, &file.relative)
             && rel.starts_with(ASSETS_DIR)
             && pkg.contains(rel)
         {
-            return AssetLocation::Packaged { entry: rel.clone() };
+            return Some(AssetLocation::Packaged { entry: rel.clone() });
         }
-        AssetLocation::from_resolution(self.resolver.resolve(file))
+        None
     }
 
     /// Every file an asset needs at `location`: the file itself, or all frames
@@ -259,79 +273,4 @@ pub struct RelinkPlan {
     /// Assets that are still missing afterwards.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub still_missing: Vec<PrimPath>,
-}
-
-/// Relink `asset` to `found` and, with `find_others`, look for the other missing
-/// assets through the same directory change and in the same folder. Files are
-/// matched by name and fingerprint (size, and the content hash when recorded).
-pub fn plan_relink(
-    stage: &Stage,
-    locator: &AssetLocator,
-    asset: &PrimPath,
-    found: &Path,
-    find_others: bool,
-) -> Result<RelinkPlan, PackageError> {
-    let view = stage
-        .prim(asset)
-        .filter(|v| v.is_a(&bae_model::PrimType::ASSET))
-        .ok_or_else(|| PackageError::NotAnAsset(asset.clone()))?;
-    let old = AssetFile::from_prim(&view);
-    let with_hash = old.as_ref().is_some_and(|f| f.hash.is_some());
-    let file = AssetFile::from_path(found, locator.base_dir(), with_hash)
-        .map_err(crate::error::io_err(found))?;
-    let mapping = old
-        .as_ref()
-        .and_then(|o| infer_mapping(&o.original, Path::new(&file.original)));
-    let found_dir = Path::new(&file.original).parent().map(Path::to_owned);
-    let mut plan = RelinkPlan {
-        relinks: vec![Relink {
-            path: asset.clone(),
-            file,
-        }],
-        mapping: mapping.clone(),
-        still_missing: Vec::new(),
-    };
-    if !find_others {
-        return Ok(plan);
-    }
-    for other in collect(stage, &CollectOptions::default()).assets {
-        let Some(file) = other.file.as_ref() else {
-            continue;
-        };
-        if &other.path == asset || !locator.locate(file).is_missing() {
-            continue;
-        }
-        let mapped = mapping
-            .as_ref()
-            .and_then(|m| m.apply(&file.original))
-            .map(PathBuf::from);
-        let sibling = found_dir.as_ref().map(|d| d.join(file.file_name()));
-        let hit = mapped
-            .into_iter()
-            .chain(sibling)
-            .find(|candidate| fingerprint_matches(candidate, file));
-        match hit {
-            Some(path) => plan.relinks.push(Relink {
-                path: other.path.clone(),
-                file: AssetFile::from_path(&path, locator.base_dir(), file.hash.is_some())
-                    .map_err(crate::error::io_err(&path))?,
-            }),
-            None => plan.still_missing.push(other.path.clone()),
-        }
-    }
-    Ok(plan)
-}
-
-/// Size must match; the content hash too when recorded.
-fn fingerprint_matches(path: &Path, file: &AssetFile) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
-        return false;
-    };
-    if !meta.is_file() || meta.len() != file.size {
-        return false;
-    }
-    match &file.hash {
-        Some(h) => hash_file(path).is_ok_and(|x| &x == h),
-        None => true,
-    }
 }

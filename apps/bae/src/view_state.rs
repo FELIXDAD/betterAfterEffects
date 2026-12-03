@@ -146,7 +146,7 @@ impl PreparedView {
     }
 }
 
-fn apply_view(app: &mut App, _doc: &Document, mut view: PreparedView) {
+fn apply_view(app: &mut App, doc: &Document, mut view: PreparedView) {
     if let Some(dialogs) = app.resource::<bae_ui_motion::SharedDialogs>() {
         dialogs.set_project_fonts(std::mem::take(&mut view.index.fonts));
     }
@@ -158,7 +158,7 @@ fn apply_view(app: &mut App, _doc: &Document, mut view: PreparedView) {
     }
     app.insert_resource(view.index);
     #[cfg(windows)]
-    prepare_project_effects(app, _doc);
+    prepare_project_effects(app, doc);
     let session = match app.resource::<SharedSession>() {
         Some(session) => session.clone(),
         None => {
@@ -170,6 +170,10 @@ fn apply_view(app: &mut App, _doc: &Document, mut view: PreparedView) {
     session.replace_project();
     {
         let mut s = session.lock();
+        s.footage_project_dir = doc
+            .origin()
+            .and_then(std::path::Path::parent)
+            .map(std::path::Path::to_owned);
         for (info, time) in view.comps {
             s.open_comp(&info.path);
             s.set_time(&info, time);
