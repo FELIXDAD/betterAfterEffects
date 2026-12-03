@@ -350,6 +350,77 @@ fn movie_decoders_stay_within_their_budget_and_close_when_idle() {
     assert_eq!(library.decoders().0, 1);
 }
 
+/// Many movies (a scrub across a project, layers coming and going): a movie
+/// needing its first decoder closes decoders other movies stopped using, so
+/// the open decoders stay within the budget instead of one per movie seen;
+/// movies drawn at once may go over it, and the excess closes once unused.
+/// Requests for the same new playhead at once open one decoder.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn decoders_of_many_movies_stay_within_the_budget() {
+    use bae_media::DecoderLimits;
+    use common::movie::{Codec, write_movie};
+    use std::time::{Duration, Instant};
+
+    let Some(ctx) = common::gpu() else { return };
+    let media = Arc::new(MediaGpu::new(ctx));
+    let dir = tempfile::tempdir().unwrap();
+    let rate = FrameRate::FPS_30;
+    let (w, h) = (64, 16);
+    let paths: Vec<_> = (0..6)
+        .map(|i| {
+            let path = dir.path().join(format!("many{i}.mov"));
+            write_movie(&path, Codec::H264 { gop: 30 }, w, h, rate, 90);
+            path
+        })
+        .collect();
+    let cost = u64::from(w * h);
+    let library = Arc::new(library().with_decoder_limits(DecoderLimits {
+        budget: 3 * cost,
+        extra_idle: Duration::from_secs(60),
+        idle: Duration::from_secs(60),
+    }));
+    let open = OpenOptions::default();
+    let frame = |path: &std::path::Path, index: i64| {
+        library
+            .frame_at_ahead(
+                path,
+                &open,
+                &FrameRequest::new(0),
+                rate.frame_to_time(index),
+                &media,
+            )
+            .unwrap();
+    };
+    // One movie after another: the earlier ones are no longer drawn.
+    for path in &paths {
+        frame(path, 3);
+        std::thread::sleep(Duration::from_millis(300));
+        let (count, load) = library.decoders();
+        assert!(count <= 3 && load <= 3 * cost, "{count} decoders");
+    }
+    // All six drawn at once: one each, then back within the budget once
+    // they are no longer drawn.
+    for path in &paths {
+        frame(path, 10);
+    }
+    assert_eq!(library.decoders().0, 6);
+    let started = Instant::now();
+    while library.decoders().1 > 3 * cost && started.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(library.decoders().1 <= 3 * cost, "{:?}", library.decoders());
+    // A new playhead asked for by several threads at once: one decoder.
+    let path = &paths[0];
+    frame(path, 0);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| frame(path, 60));
+        }
+    });
+    assert!(library.decoder_count(path, &open) <= 2);
+}
+
 /// Builds a container: junk, then each file stored as-is; returns locations.
 fn pack(
     container: &std::path::Path,

@@ -97,6 +97,9 @@ struct OpenFile {
     /// Its decoders: one per playhead for movies, a single one otherwise
     /// (image decoders have no read position).
     sessions: Mutex<Vec<Arc<Session>>>,
+    /// Held while a decoder of it opens: requests for the same new playhead
+    /// (the renderer and its prefetch) open one decoder, not one each.
+    opening: Mutex<()>,
 }
 
 /// One decoder of a file and where it reads.
@@ -176,7 +179,8 @@ pub struct DecoderLimits {
     /// all open movie decoders may have together. A new playhead beyond it
     /// first closes decoders unused for a second, else shares its movie's
     /// least recently used decoder (which seeks); a movie without a decoder
-    /// still gets one.
+    /// closes others unused for a quarter second, and gets one also when
+    /// none could close (the janitor closes the excess once it is unused).
     pub budget: u64,
     /// A movie's extra decoders close after this long unused (playback
     /// stopped, a layer moved away).
@@ -188,14 +192,14 @@ pub struct DecoderLimits {
 
 impl Default for DecoderLimits {
     /// Four decoders of 4K 10-bit video (eight of 4K 8-bit, 32 of 1080p);
-    /// extra decoders close after 10 s unused, the last one of a movie after
-    /// 30 s (long enough that a looping playback finds them again instead
-    /// of opening new ones every time round).
+    /// extra decoders close after 30 s unused, the last one of a movie after
+    /// 60 s, so looping playback and scrubbing find them again instead of
+    /// opening new ones (the budget bounds what they hold).
     fn default() -> Self {
         Self {
             budget: 8 * 3840 * 2160,
-            extra_idle: Duration::from_secs(10),
-            idle: Duration::from_secs(30),
+            extra_idle: Duration::from_secs(30),
+            idle: Duration::from_secs(60),
         }
     }
 }
@@ -207,6 +211,13 @@ const MAX_SESSIONS: usize = 6;
 /// within [`DecoderLimits::budget`] (playing layers ask for frames every few
 /// tens of milliseconds and keep theirs).
 const EVICT_IDLE_MS: u64 = 1000;
+/// A movie that needs its first decoder closes others unused this long to
+/// stay within [`DecoderLimits::budget`] (layers drawn now ask for frames
+/// every few tens of milliseconds and keep theirs).
+const MAKE_ROOM_IDLE_MS: u64 = 250;
+/// Over [`DecoderLimits::budget`] (movies that needed a first decoder), the
+/// janitor closes decoders unused this long until the load fits again.
+const OVER_BUDGET_IDLE_MS: u64 = 1000;
 /// While GPU memory is over BAE's limit, decoders unused this long close
 /// (not sooner: one that a looping playback comes back to is worth keeping,
 /// reopening a 4K decoder costs more than its memory).
@@ -274,6 +285,9 @@ pub struct MediaLibrary {
     load: Arc<AtomicU64>,
     /// The thread closing idle decoders runs ([`Self::start_janitor`]).
     janitor: AtomicBool,
+    /// Held while a file opens (a file asked for by several threads at once
+    /// opens once).
+    opening: Mutex<()>,
     /// The cache's budget under GPU memory pressure.
     scale: Arc<CacheScale>,
     /// Bumped by every invalidation and mixed into new source ids, so frames
@@ -316,6 +330,7 @@ impl MediaLibrary {
             limits: DecoderLimits::default(),
             load: Arc::new(AtomicU64::new(0)),
             janitor: AtomicBool::new(false),
+            opening: Mutex::new(()),
             generation: std::sync::atomic::AtomicU64::new(0),
             extract_dir: std::env::temp_dir().join("bae-media-extract"),
             extract_lock: Mutex::new(()),
@@ -427,6 +442,27 @@ impl MediaLibrary {
         }
     }
 
+    /// Closes the least recently used movie decoders not at work and unused
+    /// for [`MAKE_ROOM_IDLE_MS`] until `cost` more fits in the budget (for a
+    /// movie that has no decoder: it gets one, also when nothing could
+    /// close; the janitor brings the load back within the budget as soon as
+    /// decoders fall idle).
+    fn make_room(&self, cost: u64, now: u64) {
+        let budget = self.limits.budget;
+        if self.load.load(Ordering::Relaxed).saturating_add(cost) <= budget {
+            return;
+        }
+        let files = self.files();
+        while self.load.load(Ordering::Relaxed).saturating_add(cost) > budget {
+            let Some((file, session)) = least_recently_used(&files, now, MAKE_ROOM_IDLE_MS) else {
+                break;
+            };
+            file.sessions.lock().retain(|s| !Arc::ptr_eq(s, &session));
+            // Closes it (gives its cost back) unless a request still holds it.
+            drop(session);
+        }
+    }
+
     /// Reserves `cost` of the decoder budget for a new decoder, first
     /// closing the least recently used decoders unused for
     /// [`EVICT_IDLE_MS`] until it fits (atomically: playheads asking at once
@@ -478,16 +514,24 @@ impl MediaLibrary {
             self.swept.store(now, Ordering::Relaxed);
             drop(sweep(&self.files(), now, &self.limits));
         }
-        {
+        let open = || {
             let mut sources = self.sources.lock();
             sources.tick += 1;
             let tick = sources.tick;
-            if let Some(slot) = sources.slots.get_mut(&key) {
+            sources.slots.get_mut(&key).map(|slot| {
                 slot.last_used = tick;
-                return Ok(slot.file.clone());
-            }
+                slot.file.clone()
+            })
+        };
+        if let Some(file) = open() {
+            return Ok(file);
         }
-        // Open outside the lock: probing a movie can take milliseconds.
+        // One thread opens it; the others wait and take that.
+        let _opening = self.opening.lock();
+        if let Some(file) = open() {
+            return Ok(file);
+        }
+        // Open outside the sources lock: probing a movie can take milliseconds.
         let source = match self.formats.open(path, options) {
             Ok(source) => source,
             Err(error) => {
@@ -508,10 +552,15 @@ impl MediaLibrary {
             .load(std::sync::atomic::Ordering::Relaxed)
             .hash(&mut hasher);
         let movie = source.info().kind == MediaKind::Movie;
+        if movie {
+            // Its decoder fits in the budget: unused ones of other movies close.
+            self.make_room(decoder_cost(source.info()), now);
+        }
         let opened = Arc::new(OpenFile {
             id: hasher.finish(),
             info: source.info().clone(),
             sessions: Mutex::new(vec![Session::new(source, self.now(), &self.load, 0)]),
+            opening: Mutex::new(()),
         });
         if movie {
             self.start_janitor();
@@ -574,9 +623,13 @@ impl MediaLibrary {
             Nothing,
             Open(Option<Arc<Session>>),
         }
-        let (found, closed) = {
+        let select = |close: bool| {
             let mut sessions = file.sessions.lock();
-            let closed = close_idle(&mut sessions, movie, now, &self.limits);
+            let closed = if close {
+                close_idle(&mut sessions, movie, now, &self.limits)
+            } else {
+                Vec::new()
+            };
             // Rank: frames to read on (0 = the same frame); a decoder that has
             // not read yet comes after every continuing one.
             let continuing = sessions
@@ -607,18 +660,40 @@ impl MediaLibrary {
             };
             (found, closed)
         };
+        let (found, closed) = select(true);
         drop(closed);
-        let shared = match found {
+        if let Found::Use(taken) = found {
+            return Ok(Some(taken));
+        }
+        if let Found::Nothing = found {
+            return Ok(None);
+        }
+        // One request at a time opens a decoder of this file; the one before
+        // may just have opened the decoder this one continues in.
+        let _opening = file.opening.lock();
+        let shared = match select(false).0 {
             Found::Use(taken) => return Ok(Some(taken)),
             Found::Nothing => return Ok(None),
             Found::Open(shared) => shared,
         };
         let cost = decoder_cost(&file.info);
-        let reserved = if self.reserve(cost, now) { cost } else { 0 };
-        if let Some(s) = shared.filter(|_| reserved == 0) {
-            return Ok(Some(take(&s)));
-        }
-        // A new playhead: its own decoder (opened outside the lock).
+        let reserved = match &shared {
+            // An extra decoder only within the budget, else this playhead
+            // shares (seeks) the least recently used one.
+            Some(s) => {
+                if !self.reserve(cost, now) {
+                    return Ok(Some(take(s)));
+                }
+                cost
+            }
+            // A movie without a decoder: unused ones of other movies close
+            // to make room.
+            None => {
+                self.make_room(cost, now);
+                0
+            }
+        };
+        // A new playhead: its own decoder (opened outside the sessions lock).
         let decoder = match self.formats.open(path, options) {
             Ok(decoder) => decoder,
             Err(error) => {
@@ -1102,6 +1177,21 @@ impl Janitor {
             drop(sources);
             let now = self.created.elapsed().as_millis() as u64;
             let mut closed = sweep(&files, now, &self.limits);
+            // Back within the budget: the decoders movies opened beyond it
+            // close once unused.
+            let mut load: u64 = files
+                .iter()
+                .flat_map(|f| f.sessions.lock().iter().map(|s| s.cost).collect::<Vec<_>>())
+                .sum();
+            while load > self.limits.budget {
+                let Some((file, session)) = least_recently_used(&files, now, OVER_BUDGET_IDLE_MS)
+                else {
+                    break;
+                };
+                file.sessions.lock().retain(|s| !Arc::ptr_eq(s, &session));
+                load = load.saturating_sub(session.cost);
+                closed.push(session);
+            }
             self.scale.apply(&self.cache);
             let low = crate::memory::under_pressure();
             if low {
