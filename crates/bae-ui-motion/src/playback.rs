@@ -656,7 +656,11 @@ impl PlaybackPreview {
             });
         }
         let d = state.demand.as_mut().unwrap();
-        let discontinuity = d.times.first().is_some_and(|old| time < *old)
+        let backwards = d.times.first().is_some_and(|old| time < *old);
+        if backwards {
+            self.shown = None;
+        }
+        let discontinuity = (backwards && !(looping && d.times[..d.display_times].contains(&time)))
             || d.range != range
             || d.skip != skip
             || d.looping != looping
@@ -1236,22 +1240,20 @@ fn render_worker(
     // A worker: its frames never hold the UI's frames back on the GPU.
     engine.renderer.yield_to_ui(true);
     let mut synced: Option<(Option<u64>, Option<u64>)> = None;
-    let mut in_flight = false;
-    let mut readback = ram::Readback::default();
+    let (cache_tx, cache_rx) = std::sync::mpsc::sync_channel(1);
+    {
+        let (gpu, shared) = (gpu.clone(), shared.clone());
+        std::thread::Builder::new()
+            .name("bae-playback-readback".into())
+            .spawn(move || cache_worker(gpu, shared, cache_rx))
+            .expect("spawn playback RAM cache thread");
+    }
     let last_done = Arc::new(Mutex::new(Instant::now()));
     loop {
         let job = match rx.try_recv() {
             Ok(job) => job,
             Err(TryRecvError::Disconnected) => return,
             Err(TryRecvError::Empty) => {
-                // Nothing to encode: let the submitted frames finish (their
-                // callbacks publish them), then wait for the next one.
-                if in_flight {
-                    if gpu.wait_idle().is_err() {
-                        return;
-                    }
-                    in_flight = false;
-                }
                 // Idle viewer: allocate the targets playback will render into.
                 if idle(&shared) {
                     loop {
@@ -1423,53 +1425,121 @@ fn render_worker(
             }
             Ok(Some((slot, temporal))) => {
                 let dynamic = job.dynamic || temporal || dynamic_rc;
-                in_flight = true;
-                let shared = shared.clone();
-                let last_done = last_done.clone();
+                let frame =
+                    Duration::try_from_secs_f64(job.rc.frame_rate.frame_duration().as_seconds())
+                        .unwrap_or_default();
                 let store = disk
                     .clone()
                     .zip(disk_key)
                     .filter(|_| !temporal && slot.channels.is_none());
-                let frame =
-                    Duration::try_from_secs_f64(job.rc.frame_rate.frame_duration().as_seconds())
-                        .unwrap_or_default();
-                let transfer = Instant::now();
-                let ram = capture(&gpu, &shared, &slot, &mut readback);
-                tracing::debug!(
-                    frame_time = time.0,
-                    readback_us = transfer.elapsed().as_micros() as u64,
-                    "preview RAM capture"
-                );
-                gpu.queue().on_submitted_work_done(move || {
-                    // How long the frame held the pipeline: from its encoding (or
-                    // the previous frame finishing, if later) until now.
-                    let now = Instant::now();
-                    let cost = {
+                let cost = Arc::new(std::sync::OnceLock::new());
+                {
+                    let (cost, last_done) = (cost.clone(), last_done.clone());
+                    let (shared, slot) = (shared.clone(), slot.clone());
+                    gpu.queue().on_submitted_work_done(move || {
+                        let now = Instant::now();
                         let mut last = last_done.lock().unwrap();
-                        let cost = now - started.max(*last);
+                        let _ = cost.set(now - started.max(*last));
                         *last = now;
-                        cost
-                    };
-                    tracing::debug!(
-                        "playback: {:.3} s rendered in {:.0} ms",
-                        time.as_seconds(),
-                        (now - started).as_secs_f64() * 1e3
-                    );
-                    if let Some((disk, key)) = store {
-                        disk.save(
-                            key,
-                            slot.texture.clone(),
-                            slot.rect,
-                            slot.clone(),
-                            cost,
-                            frame,
+                        drop(last);
+                        tracing::debug!(
+                            frame_time = time.0,
+                            render_done_us = (now - started).as_micros() as u64,
+                            "preview GPU completion"
                         );
-                    }
-                    deliver(&shared, epoch, &scene, slot, deps, dynamic, ram);
-                });
+                        // The UI may show this texture while the cache worker
+                        // maps and copies it. Keep the request queued until
+                        // its RAM entry exists so a cache pass cannot repeat it.
+                        let state = shared.state.lock().unwrap();
+                        if state.epoch == epoch && state.queued.contains(&time) && !state.shutdown {
+                            publish(&shared, state, slot, false);
+                        }
+                    });
+                }
+                let pending = CacheWrite {
+                    epoch,
+                    scene,
+                    slot,
+                    deps,
+                    dynamic,
+                    store,
+                    frame,
+                    cost,
+                    submitted: Instant::now(),
+                };
+                if cache_tx.send(pending).is_err() {
+                    return;
+                }
             }
             Err(error) => failed(&shared, epoch, time, &error),
         }
+    }
+}
+
+/// One worker maps display textures in submission order. Its bounded inbox
+/// and the three requested frames limit outstanding targets during slow copies.
+struct CacheWrite {
+    epoch: u64,
+    scene: Arc<Scene>,
+    slot: Arc<Slot>,
+    deps: Vec<bae_render::Dependency>,
+    dynamic: bool,
+    store: Option<(Arc<DiskFrames>, u64)>,
+    frame: Duration,
+    cost: Arc<std::sync::OnceLock<Duration>>,
+    submitted: Instant,
+}
+
+fn cache_worker(
+    gpu: Arc<GpuContext>,
+    shared: Arc<Shared>,
+    rx: std::sync::mpsc::Receiver<CacheWrite>,
+) {
+    use crate::disk_frames::SaveImage;
+    let mut buffer = ram::Readback::default();
+    for write in rx {
+        {
+            let state = shared.state.lock().unwrap();
+            if state.shutdown {
+                return;
+            }
+            if state.epoch != write.epoch {
+                continue;
+            }
+        }
+        let started = Instant::now();
+        let ram = capture(&gpu, &shared, &write.slot, &mut buffer);
+        tracing::debug!(
+            frame_time = write.slot.time.0,
+            queue_us = (started - write.submitted).as_micros() as u64,
+            readback_us = started.elapsed().as_micros() as u64,
+            "preview RAM capture"
+        );
+        if let Some((disk, key)) = write.store {
+            let image = match &ram {
+                Some(frame) => SaveImage::Pixels(frame.pixels.clone()),
+                None => SaveImage::Texture {
+                    texture: write.slot.texture.clone(),
+                    _hold: write.slot.clone(),
+                },
+            };
+            disk.save(
+                key,
+                image,
+                write.slot.rect,
+                write.cost.get().copied().unwrap_or_default(),
+                write.frame,
+            );
+        }
+        deliver(
+            &shared,
+            write.epoch,
+            &write.scene,
+            write.slot,
+            write.deps,
+            write.dynamic,
+            ram,
+        );
     }
 }
 
@@ -1522,18 +1592,26 @@ fn deliver(
     cache.frames.insert(key, slot.clone(), slot.bytes, deps, 0);
     cache.dynamic |= dynamic;
     cache.revision += 1;
-    publish(shared, state, slot);
+    publish(shared, state, slot, true);
 }
 
 fn ready(shared: &Shared, epoch: u64, slot: Arc<Slot>) {
     let state = shared.state.lock().unwrap();
     if state.epoch == epoch && !state.shutdown {
-        publish(shared, state, slot);
+        publish(shared, state, slot, true);
     }
 }
 
-fn publish(shared: &Shared, mut state: std::sync::MutexGuard<'_, Mailbox>, slot: Arc<Slot>) {
-    state.queued.retain(|t| *t != slot.time);
+fn publish(
+    shared: &Shared,
+    mut state: std::sync::MutexGuard<'_, Mailbox>,
+    slot: Arc<Slot>,
+    retire: bool,
+) {
+    if retire {
+        state.queued.retain(|t| *t != slot.time);
+    }
+    state.ready.retain(|s| s.time != slot.time);
     state.ready.push_back(slot);
     while state.ready.len() > DEPTH {
         state.ready.pop_front();

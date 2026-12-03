@@ -193,16 +193,34 @@ struct State {
     speed: ReadSpeed,
 }
 
+pub(crate) enum SaveImage {
+    Pixels(Arc<transfer::ImageData>),
+    Texture {
+        texture: wgpu::Texture,
+        _hold: Arc<dyn Send + Sync>,
+    },
+}
+
+impl SaveImage {
+    fn pixel_bytes(&self) -> u64 {
+        match self {
+            Self::Pixels(pixels) => pixels.data.len() as u64,
+            Self::Texture { texture, .. } => {
+                u64::from(texture.width()) * u64::from(texture.height()) * 4
+            }
+        }
+    }
+}
+
 enum Task {
     Refresh,
     Clear(PathBuf),
     Save {
         epoch: u64,
         key: u64,
-        texture: wgpu::Texture,
+        image: SaveImage,
         rect: IRect,
         cost_us: u32,
-        hold: Arc<dyn Send + Sync>,
     },
 }
 
@@ -316,9 +334,8 @@ impl DiskFrames {
     pub(crate) fn save(
         &self,
         key: u64,
-        texture: wgpu::Texture,
+        image: SaveImage,
         rect: IRect,
-        hold: Arc<dyn Send + Sync>,
         cost: Duration,
         frame: Duration,
     ) -> bool {
@@ -326,7 +343,7 @@ impl DiskFrames {
         let Some(index) = &state.index else {
             return false;
         };
-        let pixel_bytes = u64::from(texture.width()) * u64::from(texture.height()) * 4;
+        let pixel_bytes = image.pixel_bytes();
         let read = state.speed.estimate(pixel_bytes, state.cfg.compressed);
         if !state.ready
             || !state.cfg.preview
@@ -341,10 +358,9 @@ impl DiskFrames {
         let task = Task::Save {
             epoch: state.epoch,
             key,
-            texture,
+            image,
             rect,
             cost_us: u32::try_from(cost.as_micros()).unwrap_or(u32::MAX),
-            hold,
         };
         if self.tx.send(task).is_err() {
             self.busy.store(false, Ordering::Release);
@@ -403,13 +419,11 @@ impl WarmUp for DiskFrames {
                         Task::Save {
                             epoch,
                             key,
-                            texture,
+                            image,
                             rect,
                             cost_us,
-                            hold,
                         } => {
-                            save_frame(&state, &gpu, epoch, key, &texture, rect, cost_us);
-                            drop(hold);
+                            save_frame(&state, &gpu, epoch, key, image, rect, cost_us);
                             busy.store(false, Ordering::Release);
                         }
                     }
@@ -511,7 +525,7 @@ fn save_frame(
     gpu: &GpuContext,
     epoch: u64,
     key: u64,
-    texture: &wgpu::Texture,
+    image: SaveImage,
     rect: IRect,
     cost_us: u32,
 ) {
@@ -523,8 +537,14 @@ fn save_frame(
         let Some(index) = &s.index else { return };
         (s.cfg.clone(), index.limit)
     };
-    let Ok(image) = transfer::read_texture(gpu, texture) else {
-        return;
+    let image = match image {
+        SaveImage::Pixels(pixels) => pixels,
+        SaveImage::Texture { texture, _hold } => {
+            let Ok(pixels) = transfer::read_texture(gpu, &texture) else {
+                return;
+            };
+            Arc::new(pixels)
+        }
     };
     let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&cfg.dir) else {
         return;
@@ -740,7 +760,16 @@ mod tests {
             )
             .unwrap();
             gpu.queue().submit([]);
-            assert!(cache.save(key, texture, rect, Arc::new(target), SLOW, FRAME));
+            assert!(cache.save(
+                key,
+                SaveImage::Texture {
+                    texture,
+                    _hold: Arc::new(target)
+                },
+                rect,
+                SLOW,
+                FRAME
+            ));
             wait(|| cache.read(key, &gpu));
             drop(cache);
             cache = setup();
@@ -790,11 +819,38 @@ mod tests {
         // A 4K frame that renders within its frame time, then one that renders
         // slower than its frame but faster than the prior read estimate.
         let (t, hold) = frame([3840, 2160]);
-        assert!(!cache.save(1, t, rect, hold, Duration::from_millis(30), FRAME));
+        assert!(!cache.save(
+            1,
+            SaveImage::Texture {
+                texture: t,
+                _hold: hold
+            },
+            rect,
+            Duration::from_millis(30),
+            FRAME
+        ));
         let (t, hold) = frame([3840, 2160]);
-        assert!(!cache.save(2, t, rect, hold, Duration::from_millis(50), FRAME));
+        assert!(!cache.save(
+            2,
+            SaveImage::Texture {
+                texture: t,
+                _hold: hold
+            },
+            rect,
+            Duration::from_millis(50),
+            FRAME
+        ));
         let (t, hold) = frame([2, 2]);
-        assert!(cache.save(3, t, rect, hold, SLOW, FRAME));
+        assert!(cache.save(
+            3,
+            SaveImage::Texture {
+                texture: t,
+                _hold: hold
+            },
+            rect,
+            SLOW,
+            FRAME
+        ));
         wait(|| cache.read(3, &gpu));
         assert!(cache.worth_reading(3));
         cache.state.lock().unwrap().speed.per_byte = [1.0; 2];

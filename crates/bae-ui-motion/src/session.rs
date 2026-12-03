@@ -2032,6 +2032,26 @@ mod tests {
     }
 
     #[test]
+    fn skip_zero_accepts_every_120_hz_presentation() {
+        let mut i = info();
+        i.frame_rate = FrameRate::FPS_120;
+        let mut s = Session::default();
+        s.play(&i);
+        let start = s.playback.as_ref().unwrap().started;
+        for frame in 0..120 {
+            let now =
+                start + Duration::from_secs_f64(frame as f64 / 120.) + Duration::from_micros(1);
+            s.tick(now);
+            let time = i.frame_rate.frame_to_time(frame);
+            assert_eq!(s.time(&i.path), time);
+            s.drew_preview(time);
+            s.frame_presented(now);
+        }
+        assert_eq!(s.playback_stats.next_source, 120);
+        assert_eq!(s.playback_stats.dropped, 0);
+    }
+
+    #[test]
     fn presentation_counts_distinct_frames_across_lateness_loops_and_seeks() {
         let mut i = info();
         i.frame_rate = FrameRate::FPS_59_94;

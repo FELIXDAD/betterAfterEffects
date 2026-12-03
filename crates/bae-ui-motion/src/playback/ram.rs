@@ -8,7 +8,7 @@ use bae_render::{GpuImage, IRect, ImageAlpha, OutputTarget};
 use std::sync::{Arc, Mutex};
 
 pub(super) struct RamFrame {
-    pixels: ImageData,
+    pub(super) pixels: Arc<ImageData>,
     rect: IRect,
     errors: Vec<bae_anim::AttrError>,
     channels: Option<Arc<crate::gpu_preview::ChannelFrame>>,
@@ -43,6 +43,9 @@ impl Readback {
             width * transfer::bytes_per_pixel(format).expect("validated by readback");
         let data = mapped.with_rows(|rows, stride| {
             let len = bytes_per_row as usize;
+            if stride == len {
+                return rows[..len * height as usize].to_vec();
+            }
             let mut data = Vec::with_capacity(len * height as usize);
             for row in rows.chunks_exact(stride).take(height as usize) {
                 data.extend_from_slice(&row[..len]);
@@ -79,7 +82,7 @@ impl RamFrame {
             })
             .transpose()?;
         Ok(Self {
-            pixels: readback.read(gpu, &slot.texture)?,
+            pixels: Arc::new(readback.read(gpu, &slot.texture)?),
             rect: slot.rect,
             errors: slot.errors.clone(),
             channels: slot.channels.clone(),
@@ -91,13 +94,13 @@ impl RamFrame {
     pub(super) fn from_disk(slot: &Slot, data: Vec<u8>) -> Self {
         let width = slot.texture.width();
         Self {
-            pixels: ImageData {
+            pixels: Arc::new(ImageData {
                 width,
                 height: slot.texture.height(),
                 format: slot.texture.format(),
                 bytes_per_row: width * 4,
                 data,
-            },
+            }),
             rect: slot.rect,
             errors: slot.errors.clone(),
             channels: None,

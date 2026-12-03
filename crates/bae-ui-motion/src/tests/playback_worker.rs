@@ -339,7 +339,7 @@ fn playback_worker_4k() {
         let cached = TimeRange::new(rate.frame_to_time(loop_start), range.end);
         draw_cached(&gpu, &registry, |i| {
             let time = rate.frame_to_time(loop_start + i % n.min(8));
-            let (image, actual, _) = worker
+            worker
                 .poll(
                     &h.stage,
                     &h.resources,
@@ -352,9 +352,9 @@ fn playback_worker_4k() {
                     1,
                     &h.ctx,
                 )
-                .expect("warm frame");
-            assert_eq!(actual, time);
-            image.handle
+                .and_then(|(image, actual, errors)| {
+                    (actual == time && errors.is_empty()).then_some(image.viewport)
+                })
         });
         for e in registry.snapshot() {
             if e.texture.is_some() {
@@ -370,7 +370,7 @@ fn playback_worker_4k() {
 fn draw_cached(
     gpu: &GpuContext,
     registry: &ViewportTextureRegistry,
-    mut lookup: impl FnMut(i64) -> u64,
+    mut lookup: impl FnMut(i64) -> Option<bae_gpu::viewport::ViewportTextureId>,
 ) {
     use bae_gpu::{timer::GpuTimer, wgpu};
     let device = gpu.device();
@@ -391,17 +391,7 @@ fn draw_cached(
     });
     let target = display.create_view(&Default::default());
     let mut renderer = egui_wgpu::Renderer::new(device, format, Default::default());
-    for e in registry.snapshot() {
-        if let Some(texture) = e.texture {
-            let egui::TextureId::User(handle) =
-                renderer.register_native_texture(device, &texture.view, texture.filter)
-            else {
-                unreachable!()
-            };
-            registry.set_display_handle(e.id, Some(handle));
-        }
-    }
-    let generation = registry.generation();
+    let mut bound = None;
     let screen = egui_wgpu::ScreenDescriptor {
         size_in_pixels: [3840, 2160],
         pixels_per_point: 1.,
@@ -416,7 +406,36 @@ fn draw_cached(
             gpu.wait_idle().unwrap();
             start = Instant::now();
         }
-        let mut mesh = egui::Mesh::with_texture(egui::TextureId::User(lookup(i64::from(i))));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let texture = loop {
+            for entry in registry.snapshot() {
+                if entry.texture.is_some() && entry.display_handle.is_none() {
+                    registry.set_display_handle(entry.id, Some(entry.id.raw()));
+                }
+            }
+            if let Some(view) = lookup(i64::from(i)).and_then(|id| registry.get(id)) {
+                break view;
+            }
+            assert!(Instant::now() < deadline, "cached frame {i} did not arrive");
+            std::thread::sleep(Duration::from_micros(200));
+        };
+        let id = match bound {
+            Some(id) => {
+                renderer.update_egui_texture_from_wgpu_texture(
+                    device,
+                    &texture.view,
+                    texture.filter,
+                    id,
+                );
+                id
+            }
+            None => {
+                let id = renderer.register_native_texture(device, &texture.view, texture.filter);
+                bound = Some(id);
+                id
+            }
+        };
+        let mut mesh = egui::Mesh::with_texture(id);
         mesh.add_rect_with_uv(rect, uv, egui::Color32::WHITE);
         let jobs = [egui::ClippedPrimitive {
             clip_rect: rect,
@@ -459,11 +478,6 @@ fn draw_cached(
         .map(|s| s.millis())
         .sum::<f64>()
         / f64::from(N);
-    assert_eq!(
-        registry.generation(),
-        generation,
-        "cache hits must reuse registered textures"
-    );
     // The benchmark must actually sample the cached composition. Inspect the
     // completed BGRA target once, outside both timing intervals.
     let pixels = bae_gpu::transfer::read_texture(gpu, &display).unwrap();
