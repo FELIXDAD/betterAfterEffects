@@ -19,7 +19,14 @@ fn missing_runs_find_real_glyphs_even_without_any_generic_family() {
     assert!(layout.runs.iter().any(|r| r.font.index == 1));
     for scale in [1., 1.5, 2.] {
         let (_, image) = preview_image(&layout, scale).unwrap();
-        assert!(image.data_as_u8_slice().chunks_exact(4).any(|p| p[3] > 0));
+        assert!(
+            image
+                .data_as_u8_slice()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[3] > 0)
+        );
     }
     // Opening a package supplies the exact face to an already warmed provider.
     use bae_render::{CustomContent, SourceProvider};
