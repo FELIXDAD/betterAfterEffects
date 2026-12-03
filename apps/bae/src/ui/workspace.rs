@@ -633,9 +633,14 @@ impl Workspace {
             dirty: doc.is_dirty(),
         };
         if fullscreen {
-            return self
-                .workbench
-                .present_panel(ui, &cx, bae_ui::PanelId::new("composition"));
+            let screen = ui.ctx().viewport_rect();
+            let mut picture = ui.new_child(egui::UiBuilder::new().max_rect(screen));
+            picture.set_clip_rect(screen);
+            return self.workbench.present_panel(
+                &mut picture,
+                &cx,
+                bae_ui::PanelId::new("composition"),
+            );
         }
         self.workbench.set_external_modal(
             self.settings.is_open()

@@ -207,6 +207,8 @@ pub struct AppMenu {
     /// The keymap the shown accelerators were looked up in: they are looked
     /// up again (a search of every binding per item) only when it changes.
     chords_of: Option<Vec<bae_ui::keymap::Binding>>,
+    #[cfg(windows)]
+    hidden_for_preview: bool,
 }
 
 impl AppMenu {
@@ -270,9 +272,47 @@ impl AppMenu {
             actions,
             generation: 0,
             chords_of: None,
+            #[cfg(windows)]
+            hidden_for_preview: false,
         };
         menu.set_undo_state((None, None));
         Ok(menu)
+    }
+
+    /// A full-screen video preview uses the whole client area. Muda keeps
+    /// the attached menu, its theme and its accelerator table while hidden.
+    #[cfg(windows)]
+    pub fn sync_preview_visibility(
+        &mut self,
+        window: &winit::window::Window,
+        resources: &bae_app::Resources,
+    ) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let hide = resources
+            .get::<bae_ui_motion::SharedSession>()
+            .is_some_and(|session| session.lock().fullscreen_preview());
+        if hide == self.hidden_for_preview {
+            return;
+        }
+        if let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::Win32(win32) = handle.as_raw()
+        {
+            // SAFETY: the menu is initialized on this live window's UI thread.
+            let changed = unsafe {
+                if hide {
+                    self.menu.hide_for_hwnd(win32.hwnd.get())
+                } else {
+                    self.menu.show_for_hwnd(win32.hwnd.get())
+                }
+            };
+            match changed {
+                Ok(()) => {
+                    self.hidden_for_preview = hide;
+                    tracing::debug!(hidden = hide, "full-screen preview menu visibility");
+                }
+                Err(error) => tracing::warn!("cannot change the native menu visibility: {error}"),
+            }
+        }
     }
 
     /// The invocation of a contributed item (`None` for ids this menu did not
