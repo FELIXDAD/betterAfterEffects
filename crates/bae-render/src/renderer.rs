@@ -15,6 +15,7 @@ use crate::effect::EffectLibrary;
 use crate::error::RenderError;
 use crate::exec::{DrawBuffer, MaskBuffers, execute};
 use crate::footage::FootageCache;
+use crate::geom::IRect;
 use crate::gpu::Pipelines;
 use crate::graph::{self, RenderGraph, SourceResolver};
 use crate::input::{CustomContent, FootageRef, RenderComp};
@@ -123,7 +124,7 @@ pub struct Display {
 }
 
 /// Size of the output pass's uniform block.
-pub(crate) const OUTPUT_PARAMS_SIZE: u64 = 48;
+pub(crate) const OUTPUT_PARAMS_SIZE: u64 = 64;
 
 /// The output pass's uniform block (`output.wgsl` `Params`). `float`: the
 /// target is a float format, so colour outside `[0, alpha]` is kept.
@@ -183,19 +184,69 @@ fn reborrow<'s>(
     }
 }
 
+/// Layer-aligned sampling cells covering a viewer ROI, in composition pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct DisplayGrid {
+    rect: IRect,
+    steps: [u32; 2],
+    size: [u32; 2],
+}
+
+impl DisplayGrid {
+    /// Cover each partially intersected texel at either edge of the region.
+    pub fn new(region: IRect, steps: [u32; 2]) -> Self {
+        let steps = steps.map(|v| v.max(1));
+        if region.is_empty() {
+            return Self {
+                rect: IRect::EMPTY,
+                steps,
+                size: [0, 0],
+            };
+        }
+        let [sx, sy] = steps.map(f64::from);
+        let cells = crate::Rect::new(
+            f64::from(region.x0) / sx,
+            f64::from(region.y0) / sy,
+            f64::from(region.x1) / sx,
+            f64::from(region.y1) / sy,
+        )
+        .round_out();
+        let rect = IRect::new(
+            (f64::from(cells.x0) * sx) as i32,
+            (f64::from(cells.y0) * sy) as i32,
+            (f64::from(cells.x1) * sx) as i32,
+            (f64::from(cells.y1) * sy) as i32,
+        );
+        let size = cells.size();
+        Self { rect, steps, size }
+    }
+    /// The destination rectangle the viewer draws, including partial edge cells.
+    pub fn rect(self) -> IRect {
+        self.rect
+    }
+}
+
 /// Exact-sized display output. Keep the view with the texture so repeated
 /// presentations never sample the padding of a working texture.
-pub struct OutputTarget(wgpu::TextureView);
+pub struct OutputTarget {
+    view: wgpu::TextureView,
+    rect: IRect,
+}
 
 impl OutputTarget {
     /// The persistent sampled view used by the viewer registration.
     pub fn view(&self) -> &wgpu::TextureView {
-        &self.0
+        &self.view
+    }
+
+    /// The covered region in composition pixels after a display conversion.
+    pub fn rect(&self) -> IRect {
+        self.rect
     }
 
     /// Exact pixel dimensions of this RGBA8 display target.
     pub fn size(&self) -> [u32; 2] {
-        [self.0.texture().width(), self.0.texture().height()]
+        [self.view.texture().width(), self.view.texture().height()]
     }
 
     /// A new display target of `size` (allocated ahead of the frames it will
@@ -218,11 +269,15 @@ impl OutputTarget {
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        OutputTarget(texture.create_view(&Default::default()))
+        OutputTarget(
+            texture.create_view(&Default::default()),
+            IRect::from_size(w, h),
+        )
     }
 }
 
 pub(crate) struct DisplayOutput {
+    grid: Option<DisplayGrid>,
     available: Option<OutputTarget>,
     uniform: wgpu::Buffer,
     /// Viewer display colour management ([`Renderer::set_display_transform`]).
@@ -244,11 +299,12 @@ impl DisplayOutput {
         if incomplete && let Some(target) = self.available {
             return target;
         }
-        let [w, h] = image.texel_size();
-        let target = self
+        let [w, h] = self.grid.map_or_else(|| image.texel_size(), |g| g.size);
+        let mut target = self
             .available
             .filter(|t| t.size() == [w.max(1), h.max(1)])
             .unwrap_or_else(|| OutputTarget::new(device, [w, h]));
+        target.rect = self.grid.map_or(image.rect, |g| g.rect);
         crate::exec::record_output_pass(
             device,
             pipelines,
@@ -607,7 +663,7 @@ impl Renderer {
         alpha: OutputAlpha,
         available: Option<OutputTarget>,
     ) -> Result<(RenderedFrame, OutputTarget), RenderError> {
-        let output = self.display_output(alpha, Display::default(), available);
+        let output = self.display_output(output_params(alpha, false), None, available);
         let (frame, target) = self.render(comp, request, frames, Some(output))?;
         Ok((frame, target.expect("display output requested")))
     }
@@ -1018,7 +1074,35 @@ impl Renderer {
         display: Display,
         available: Option<OutputTarget>,
     ) -> Result<OutputTarget, RenderError> {
-        let out = self.display_output(alpha, display, available);
+        self.output_texture_on_grid(frame, alpha, display, None, available)
+    }
+
+    /// Convert the square-texel working surface onto an optional, independently
+    /// sampled X/Y display grid. Integrate premultiplied pixels before applying
+    /// the viewer's exposure, channel and colour transform.
+    pub fn output_texture_on_grid(
+        &mut self,
+        frame: &RenderedFrame,
+        alpha: OutputAlpha,
+        display: Display,
+        grid: Option<DisplayGrid>,
+        available: Option<OutputTarget>,
+    ) -> Result<OutputTarget, RenderError> {
+        let mut params = output_params_display(alpha, false, display);
+        if let Some(g) = grid {
+            let src = &frame.image;
+            let scale = src.pixel_scale;
+            let sampling = [
+                f64::from(g.steps[0]) / scale,
+                f64::from(g.steps[1]) / scale,
+                (f64::from(g.rect.x0) - f64::from(src.rect.x0)) / scale,
+                (f64::from(g.rect.y0) - f64::from(src.rect.y0)) / scale,
+            ]
+            .map(|n| n as f32);
+            params[48..64].copy_from_slice(bytemuck::cast_slice(&sampling));
+            params[40..48].copy_from_slice(bytemuck::cast_slice(&src.texel_size()));
+        }
+        let out = self.display_output(params, grid, available);
         Ok(self.submit_output(&frame.image, out, frame.incomplete))
     }
 
@@ -1039,11 +1123,10 @@ impl Renderer {
 
     fn display_output(
         &mut self,
-        alpha: OutputAlpha,
-        display: Display,
+        params: [u8; OUTPUT_PARAMS_SIZE as usize],
+        grid: Option<DisplayGrid>,
         available: Option<OutputTarget>,
     ) -> DisplayOutput {
-        let params = output_params_display(alpha, false, display);
         let device = self.gpu.device();
         let (previous, uniform) = self.output_uniform.get_or_insert_with(|| {
             use wgpu::util::DeviceExt;
@@ -1081,6 +1164,7 @@ impl Renderer {
             None => None,
         };
         DisplayOutput {
+            grid,
             available,
             uniform: uniform.clone(),
             color,
