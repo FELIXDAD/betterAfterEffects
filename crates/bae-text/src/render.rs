@@ -12,17 +12,46 @@ use bae_anim::EvaluatedLayer;
 use bae_gpu::GpuContext;
 use bae_model::{TextDocument, Time};
 use bae_render::{
-    CustomContent, EncodeContext, GpuImage, IRect, LayerSource, RenderError, SourceProvider,
-    SourceRequest,
+    ContentPlane, CustomContent, EncodeContext, GpuImage, IRect, LayerSource, RenderError,
+    SourceProvider, SourceRequest,
 };
 use bae_vector::render::{RenderMemo, SourceCache, VectorDraw, VelloRenderer, cpu_paint};
-use kurbo::{Affine, BezPath, Diagonal2, Join, Rect};
+use kurbo::{Affine, BezPath, Diagonal2, Rect};
 use parking_lot::Mutex;
 use vello::peniko::{self, Color};
 use vello::{FontEmbolden, Glyph, NormalizedCoord};
 
-use crate::fonts::FontSystem;
+use crate::fonts::{FontSystem, SharedFonts};
 use crate::layout::{GlyphRun, PositionedGlyph, TextLayout, TextPaint, layout_text};
+use crate::outline::glyph_outlines;
+
+/// Rasterize a family sample for the Character menu during background warm-up.
+pub fn font_menu_sample(fonts: &mut FontSystem, family: &str, width: u16, height: u16) -> Vec<u8> {
+    let doc = TextDocument::new("Aa", family, 32.0);
+    let layout = layout_text(fonts, &doc);
+    let mut ctx = vello_cpu::RenderContext::new(width, height);
+    if let Some(bounds) = layout.bounds(false) {
+        let w = f64::from(width);
+        let h = f64::from(height);
+        let scale = ((w - 2.0) / bounds.width().max(1.0))
+            .min((h - 2.0) / bounds.height().max(1.0))
+            .min(1.0);
+        let center = bounds.center();
+        let transform = Affine::translate((w * 0.5 - center.x * scale, h * 0.5 - center.y * scale))
+            * Affine::scale(scale);
+        draw_cpu(&mut ctx, &layout, transform);
+    }
+    ctx.flush();
+    let mut pixmap = vello_cpu::Pixmap::new(width, height);
+    ctx.render(&mut pixmap, &mut vello_cpu::Resources::new());
+    pixmap
+        .data_as_u8_slice()
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|pixel| pixel[3])
+        .collect()
+}
 
 /// Appends `text` to `scene` with `transform` (layer space → target pixels).
 pub fn encode(scene: &mut vello::Scene, text: &TextLayout, transform: Affine) {
@@ -181,7 +210,18 @@ fn draw(
 /// Integer layer-pixel bounds of a layout (stroke and one pixel of
 /// anti-aliasing included); empty when nothing is drawn.
 pub fn pixel_bounds(text: &TextLayout) -> IRect {
-    match text.bounds(true) {
+    // Blurred characters spread 3σ.
+    let pad = text
+        .styles
+        .iter()
+        .fold([0.0f64; 2], |m, s| {
+            [
+                m[0].max(f64::from(s.blur[0])),
+                m[1].max(f64::from(s.blur[1])),
+            ]
+        })
+        .map(|b| (3.0 * b * crate::animator::BLUR_TO_SIGMA).ceil());
+    match text.bounds(true).map(|r| r.inflate(pad[0], pad[1])) {
         Some(r) if r.is_finite() => {
             let clamp = |v: f64| v.clamp(-f64::from(1 << 24), f64::from(1 << 24));
             IRect::new(
@@ -202,6 +242,8 @@ pub struct TextSource {
     bounds: IRect,
     hash: u64,
     memo: RenderMemo,
+    /// Per-character 3D: the characters as planes, made once.
+    planes: std::sync::OnceLock<Option<Arc<[ContentPlane]>>>,
 }
 
 impl TextSource {
@@ -212,6 +254,7 @@ impl TextSource {
             hash: layout.content_hash(),
             layout,
             memo: RenderMemo::default(),
+            planes: std::sync::OnceLock::new(),
         }
     }
 
@@ -229,6 +272,10 @@ impl TextSource {
     ) -> Result<GpuImage, RenderError> {
         let roi = roi.intersect(&self.bounds);
         self.memo.get_or_render(gpu, roi, scale, || {
+            let blurs = self.layout.blurs();
+            if !blurs.is_empty() {
+                return render_blurred(gpu, &self.layout, &blurs, roi, scale);
+            }
             VelloRenderer::shared(gpu)?.render_region(gpu, roi, scale, self.layout.as_ref())
         })
     }
@@ -241,13 +288,107 @@ impl TextSource {
         roi: IRect,
         scale: f64,
     ) -> Result<GpuImage, RenderError> {
-        renderer.render_region(
-            gpu,
-            roi.intersect(&self.bounds),
-            scale,
-            self.layout.as_ref(),
-        )
+        let roi = roi.intersect(&self.bounds);
+        let blurs = self.layout.blurs();
+        if !blurs.is_empty() {
+            return render_blurred(gpu, &self.layout, &blurs, roi, scale);
+        }
+        renderer.render_region(gpu, roi, scale, self.layout.as_ref())
     }
+}
+
+/// Text with blurred characters (Animate Text > Blur), drawn with `vello_cpu`:
+/// the sharp characters, then the characters of each Blur value blurred over
+/// them, uploaded as one premultiplied texture covering `roi`.
+fn render_blurred(
+    gpu: &GpuContext,
+    text: &TextLayout,
+    blurs: &[[f32; 2]],
+    roi: IRect,
+    scale: f64,
+) -> Result<GpuImage, RenderError> {
+    use bae_gpu::wgpu;
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let width = (f64::from(roi.width()) * scale).ceil() as u32;
+    let height = (f64::from(roi.height()) * scale).ceil() as u32;
+    let limit = gpu
+        .limits()
+        .max_texture_dimension_2d
+        .min(u32::from(u16::MAX));
+    if width > limit || height > limit {
+        return Err(RenderError::TooLarge {
+            width,
+            height,
+            limit,
+        });
+    }
+    let (w, h) = (width.max(1) as usize, height.max(1) as usize);
+    let base = Affine::scale(scale) * Affine::translate((-f64::from(roi.x0), -f64::from(roi.y0)));
+    let raster = |layout: &TextLayout, w: usize, h: usize, transform: Affine| {
+        let mut ctx = vello_cpu::RenderContext::new(w as u16, h as u16);
+        draw_cpu(&mut ctx, layout, transform);
+        ctx.flush();
+        let mut pixmap = vello_cpu::Pixmap::new(w as u16, h as u16);
+        ctx.render(&mut pixmap, &mut vello_cpu::Resources::new());
+        pixmap.data_as_u8_slice().to_vec()
+    };
+    let sharp = |i: usize| blurs.get(i).is_none_or(|b| *b == [0.0; 2]);
+    let mut out = raster(&text.subset(sharp), w, h, base);
+    let mut values: Vec<[f32; 2]> = blurs.iter().copied().filter(|b| *b != [0.0; 2]).collect();
+    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    values.dedup();
+    for value in values {
+        let part = text.subset(|i| blurs.get(i) == Some(&value));
+        let Some(ink) = part.bounds(true) else {
+            continue;
+        };
+        let sigma = value.map(|b| f64::from(b) * crate::animator::BLUR_TO_SIGMA * scale);
+        let (gx, gy) = ((3.0 * sigma[0]).ceil() + 1.0, (3.0 * sigma[1]).ceil() + 1.0);
+        // The characters and their spread, as far as it can reach the target.
+        let region = base
+            .transform_rect_bbox(ink)
+            .inflate(gx, gy)
+            .intersect(Rect::new(-gx, -gy, w as f64 + gx, h as f64 + gy));
+        let (x0, y0) = (region.x0.floor(), region.y0.floor());
+        let pw = (region.x1.ceil() - x0).clamp(0.0, f64::from(u16::MAX)) as usize;
+        let ph = (region.y1.ceil() - y0).clamp(0.0, f64::from(u16::MAX)) as usize;
+        if pw == 0 || ph == 0 {
+            continue;
+        }
+        let mut px = raster(&part, pw, ph, Affine::translate((-x0, -y0)) * base);
+        crate::blur::gaussian(&mut px, pw, ph, sigma);
+        crate::blur::over(&mut out, [w, h], &px, [pw, ph], [x0 as i64, y0 as i64]);
+    }
+    let texture = bae_gpu::transfer::create_texture_with_data(
+        gpu,
+        &wgpu::TextureDescriptor {
+            label: Some("bae-text.blur"),
+            size: wgpu::Extent3d {
+                width: w as u32,
+                height: h as u32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: bae_vector::render::VELLO_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        },
+        &out,
+    )?;
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    Ok(GpuImage::new(
+        texture,
+        view,
+        roi,
+        bae_render::ImageAlpha::Premultiplied,
+        1.0 / scale,
+    ))
 }
 
 impl VectorDraw for TextLayout {
@@ -315,79 +456,32 @@ pub fn draw_cpu(ctx: &mut vello_cpu::RenderContext, text: &TextLayout, transform
     }
 }
 
-/// Layer-space outlines of a run's glyphs (`None` for glyphs without one),
-/// with faux italic shear and faux bold expansion applied.
-fn glyph_outlines(run: &GlyphRun) -> Vec<Option<BezPath>> {
-    use skrifa::MetadataProvider;
-    use skrifa::instance::{LocationRef, NormalizedCoord as Coord, Size};
-    use skrifa::outline::DrawSettings;
-
-    let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index) else {
-        return vec![None; run.glyphs.len()];
-    };
-    let coords: Vec<Coord> = run
-        .normalized_coords
-        .iter()
-        .map(|b| Coord::from_bits(*b))
-        .collect();
-    let outlines = font.outline_glyphs();
-    let skew = f64::from(run.skew_degrees).to_radians().tan();
-    // Font outlines are y up; layer space is y down. Shear leans right.
-    let shape = Affine::new([1.0, 0.0, -skew, 1.0, 0.0, 0.0]) * Affine::FLIP_Y;
-    run.glyphs
-        .iter()
-        .map(|g| {
-            let outline = outlines.get(skrifa::GlyphId::new(g.id))?;
-            let mut pen = KurboPen(BezPath::new());
-            outline
-                .draw(
-                    DrawSettings::unhinted(Size::new(run.font_size), LocationRef::new(&coords)),
-                    &mut pen,
-                )
-                .ok()?;
-            if pen.0.is_empty() {
-                return None;
-            }
-            let mut path = shape * pen.0;
-            if run.embolden > 0.0 {
-                let e = f64::from(run.embolden);
-                path = kurbo::expand_path(&path, Diagonal2::new(e, e), Join::Miter, 4.0, 0.01);
-            }
-            Some(Affine::translate((f64::from(g.x), f64::from(g.y))) * run.basis * path)
-        })
-        .collect()
-}
-
-/// Collects a skrifa outline into a kurbo path.
-struct KurboPen(BezPath);
-
-impl skrifa::outline::OutlinePen for KurboPen {
-    fn move_to(&mut self, x: f32, y: f32) {
-        self.0.move_to((f64::from(x), f64::from(y)));
+/// Rasterizes the editable layer preview with the same outlines and paints as
+/// a render, `scale` pixels per layer pixel (the screen's, so it stays sharp
+/// on Retina and zoomed in), at most 4096 pixels on a side.
+pub fn preview_image(layout: &TextLayout, scale: f64) -> Option<(Rect, vello_cpu::Pixmap)> {
+    let ink = layout.bounds(true)?.inflate(1., 1.).expand();
+    let scale = (4096. / ink.width().max(ink.height())).min(scale.max(0.01));
+    let width = (ink.width() * scale).ceil() as u16;
+    let height = (ink.height() * scale).ceil() as u16;
+    if width == 0 || height == 0 {
+        return None;
     }
-
-    fn line_to(&mut self, x: f32, y: f32) {
-        self.0.line_to((f64::from(x), f64::from(y)));
-    }
-
-    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
-        self.0.quad_to(
-            (f64::from(cx0), f64::from(cy0)),
-            (f64::from(x), f64::from(y)),
-        );
-    }
-
-    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
-        self.0.curve_to(
-            (f64::from(cx0), f64::from(cy0)),
-            (f64::from(cx1), f64::from(cy1)),
-            (f64::from(x), f64::from(y)),
-        );
-    }
-
-    fn close(&mut self) {
-        self.0.close_path();
-    }
+    let mut ctx = vello_cpu::RenderContext::new(width, height);
+    draw_cpu(
+        &mut ctx,
+        layout,
+        Affine::scale(scale) * Affine::translate((-ink.x0, -ink.y0)),
+    );
+    let mut image = vello_cpu::Pixmap::new(width, height);
+    ctx.render(&mut image, &mut vello_cpu::Resources::new());
+    let rect = Rect::new(
+        ink.x0,
+        ink.y0,
+        ink.x0 + f64::from(width) / scale,
+        ink.y0 + f64::from(height) / scale,
+    );
+    Some((rect, image))
 }
 
 impl LayerSource for TextSource {
@@ -418,15 +512,19 @@ impl LayerSource for TextSource {
 /// with its own [`FontSystem`]. Sources are cached by `CustomContent::hash`.
 #[derive(Debug, Default)]
 pub struct TextProvider {
-    fonts: Mutex<Option<FontSystem>>,
+    fonts: SharedFonts,
     cache: Mutex<SourceCache<TextSource>>,
 }
 
 impl TextProvider {
     /// The process-wide system font provider used by layers and text effects.
     pub fn shared() -> Arc<Self> {
-        static SYSTEM: std::sync::LazyLock<Arc<TextProvider>> =
-            std::sync::LazyLock::new(|| Arc::new(TextProvider::new()));
+        static SYSTEM: std::sync::LazyLock<Arc<TextProvider>> = std::sync::LazyLock::new(|| {
+            Arc::new(TextProvider {
+                fonts: crate::fonts::system_fonts(),
+                cache: Mutex::default(),
+            })
+        });
         SYSTEM.clone()
     }
 
@@ -443,7 +541,7 @@ impl TextProvider {
     /// A provider using `fonts` (e.g. with project or test fonts registered).
     pub fn with_fonts(fonts: FontSystem) -> Self {
         Self {
-            fonts: Mutex::new(Some(fonts)),
+            fonts: Arc::new(Mutex::new(Some(fonts))),
             cache: Mutex::default(),
         }
     }
@@ -490,37 +588,117 @@ impl TextProvider {
             return self.layout_for_render(doc).map(Arc::new);
         }
         if let Some(layer) = content.data.downcast_ref::<EvaluatedLayer>() {
-            return Ok(Arc::new(match &layer.text {
-                Some(doc) => {
-                    let mut fonts = self.render_fonts()?;
-                    let mut layout = crate::animator::layout_animated(
-                        fonts.get_or_insert_with(FontSystem::new),
-                        doc,
-                        &layer.text_animators,
-                    );
-                    // Text on a path (AE: Path Options with a mask chosen).
-                    if let Some(options) = &layer.text_path
-                        && let Some(mask) = layer.masks.iter().find(|m| m.path == options.mask)
-                    {
-                        crate::path::place_on_path(
-                            &mut layout,
-                            &mask.shape,
-                            options,
-                            &doc.paragraph.justification,
-                        );
-                    }
-                    layout
-                }
-                None => TextLayout::empty(crate::layout::TextPaint {
+            if layer.text.is_none() {
+                return Ok(Arc::new(TextLayout::empty(TextPaint {
                     fill: None,
                     stroke: None,
                     stroke_over_fill: false,
-                }),
-            }));
+                })));
+            }
+            let mut fonts = self.render_fonts()?;
+            return Ok(Arc::new(crate::outline::layout_layer(
+                fonts.get_or_insert_with(FontSystem::new),
+                layer,
+            )));
         }
         Err(RenderError::Other(format!(
             "{}: `{}` content must be an EvaluatedLayer, a TextDocument or a TextLayout",
             content.prim, content.provider
+        )))
+    }
+}
+
+/// AE's colour bars for footage it cannot show, with the item's name
+/// ([`bae_render::PLACEHOLDER_PROVIDER`]).
+pub struct PlaceholderProvider {
+    fonts: SharedFonts,
+}
+
+impl PlaceholderProvider {
+    /// The provider with the system fonts (shared with [`TextProvider::shared`]).
+    pub fn shared() -> Arc<Self> {
+        Arc::new(Self {
+            fonts: crate::fonts::system_fonts(),
+        })
+    }
+
+    /// A provider using `fonts`.
+    pub fn with_fonts(fonts: FontSystem) -> Self {
+        Self {
+            fonts: Arc::new(Mutex::new(Some(fonts))),
+        }
+    }
+}
+
+/// AE writes the name in its interface font.
+const LABEL_FONT: &str = if cfg!(target_os = "windows") {
+    "Tahoma"
+} else {
+    "Lucida Grande"
+};
+
+/// The black box with `name` in white for bars `height` pixels tall.
+pub fn placeholder_label(fonts: &mut FontSystem, name: &str, height: u32) -> bae_render::Label {
+    let m = bae_render::LabelMetrics::new(height);
+    let doc = TextDocument::new(name, LABEL_FONT, f64::from(m.font_size));
+    let layout = layout_text(fonts, &doc);
+    let advance = layout.lines.first().map_or(0.0, |l| l.x + l.width);
+    let margin = f64::from(m.margin);
+    let width = (advance + 2.0 * margin)
+        .ceil()
+        .clamp(1.0, f64::from(u16::MAX)) as u16;
+    let box_height = m.height.min(u32::from(u16::MAX)) as u16;
+    let mut ctx = vello_cpu::RenderContext::new(width, box_height);
+    draw_cpu(
+        &mut ctx,
+        &layout,
+        Affine::translate((margin, f64::from(m.baseline))),
+    );
+    ctx.flush();
+    let mut pixmap = vello_cpu::Pixmap::new(width, box_height);
+    ctx.render(&mut pixmap, &mut vello_cpu::Resources::new());
+    bae_render::Label {
+        size: [u32::from(width), u32::from(box_height)],
+        coverage: pixmap
+            .data_as_u8_slice()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| pixel[3])
+            .collect(),
+    }
+}
+
+impl SourceProvider for PlaceholderProvider {
+    fn id(&self) -> &str {
+        bae_render::PLACEHOLDER_PROVIDER
+    }
+
+    fn source(&self, content: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
+        let placeholder = content
+            .data
+            .downcast_ref::<bae_render::PlaceholderRef>()
+            .ok_or_else(|| {
+                RenderError::Other(format!(
+                    "{}: `{}` content must be a PlaceholderRef",
+                    content.prim, content.provider
+                ))
+            })?;
+        // On an interactive thread it never waits for the warm-up still
+        // scanning the fonts (the bars are drawn again with the name later).
+        let mut fonts = if bae_render::is_interactive_thread() && bae_gpu::warm_up::is_running() {
+            match self.fonts.try_lock() {
+                Some(fonts) if fonts.is_some() => fonts,
+                _ => return Err(bae_render::warming_up("text layout")),
+            }
+        } else {
+            self.fonts.lock()
+        };
+        let fonts = fonts.get_or_insert_with(FontSystem::new);
+        let label = placeholder_label(fonts, &placeholder.name, placeholder.size[1]);
+        Ok(Arc::new(bae_render::ColorBars::new(
+            placeholder.size,
+            Some(label),
         )))
     }
 }
@@ -530,7 +708,57 @@ impl SourceProvider for TextProvider {
         crate::TEXT_PROVIDER
     }
 
+    /// The glyphs' filled outlines in layer pixels, for Advanced 3D
+    /// extrusion (04).
+    fn outlines(&self, content: &CustomContent) -> Option<Arc<bae_render::source::Outlines>> {
+        let layout = self.layout_of(content).ok()?;
+        Some(Arc::new(text_outlines(&layout)))
+    }
+
     fn source(&self, content: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
+        Ok(self.text_source(content)?)
+    }
+
+    /// Per-character 3D (AE): the characters that leave the layer's plane
+    /// are planes of their own, seen through the camera and lit like layers.
+    fn planes(&self, content: &CustomContent) -> Option<Arc<[ContentPlane]>> {
+        let layer = content.data.downcast_ref::<EvaluatedLayer>()?;
+        if !layer.switches.per_char_3d {
+            return None;
+        }
+        let source = self.text_source(content).ok()?;
+        source
+            .planes
+            .get_or_init(|| {
+                let planes = source.layout.planes_3d()?;
+                Some(
+                    planes
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (matrix, layout))| ContentPlane {
+                            matrix,
+                            content: CustomContent {
+                                provider: content.provider.clone(),
+                                prim: content.prim.clone(),
+                                size: None,
+                                hash: {
+                                    use std::hash::{Hash, Hasher};
+                                    let mut h = rustc_hash::FxHasher::default();
+                                    (content.hash, i).hash(&mut h);
+                                    h.finish()
+                                },
+                                data: Arc::new(layout),
+                            },
+                        })
+                        .collect(),
+                )
+            })
+            .clone()
+    }
+}
+
+impl TextProvider {
+    fn text_source(&self, content: &CustomContent) -> Result<Arc<TextSource>, RenderError> {
         if let Some(hit) = self.cache.lock().get(content.hash) {
             return Ok(hit);
         }
@@ -600,11 +828,119 @@ impl bae_gpu::WarmUp for VerticalGlyphWarmUp {
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
         let doc = crate::layout::vertical_warmup_document();
         let layout = self.0.layout(&doc);
+        let _ = preview_image(&layout, 1.);
         if !layout.is_empty() {
             VelloRenderer::shared(gpu)
                 .and_then(|r| r.render_region(gpu, pixel_bounds(&layout), 1., &layout))
                 .map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+}
+
+/// Flattened glyph fill outlines of `text` (layer pixels), consecutive
+/// glyphs of one colour in one fill.
+fn text_outlines(text: &TextLayout) -> bae_render::source::Outlines {
+    let mut out = bae_render::source::Outlines::default();
+    for run in &text.runs {
+        let outlines = glyph_outlines(run);
+        let mut paths = outlines.iter();
+        for_batches(
+            text,
+            run,
+            Affine::IDENTITY,
+            |glyphs, matrix, paint, opacity| {
+                let batch: Vec<&BezPath> = paths.by_ref().take(glyphs.len()).flatten().collect();
+                let Some(mut color) = paint.fill else {
+                    return;
+                };
+                color[3] *= opacity;
+                if out.fills.last().is_none_or(|f| f.color != color) {
+                    out.fills.push(bae_render::source::OutlineFill {
+                        color,
+                        contours: Vec::new(),
+                    });
+                }
+                let contours = &mut out.fills.last_mut().expect("pushed").contours;
+                for path in batch {
+                    kurbo::flatten(matrix * path, 0.25, |el| match el {
+                        kurbo::PathEl::MoveTo(p) => contours.push(vec![[p.x, p.y]]),
+                        kurbo::PathEl::LineTo(p) => {
+                            if let Some(c) = contours.last_mut() {
+                                c.push([p.x, p.y]);
+                            }
+                        }
+                        _ => {}
+                    });
+                }
+            },
+        );
+    }
+    out
+}
+
+#[cfg(test)]
+mod outline_tests {
+    use super::*;
+
+    /// The letter O: its outside and its hole, in layer pixels around the
+    /// baseline.
+    #[test]
+    fn letters_give_their_outlines() {
+        let mut fonts = crate::FontSystem::new();
+        let doc = bae_model::TextDocument::new("O", "ArialMT", 40.0);
+        let layout = crate::layout_text(&mut fonts, &doc);
+        if layout.runs.is_empty() {
+            return; // no font here
+        }
+        let out = text_outlines(&layout);
+        let contours: Vec<&Vec<[f64; 2]>> = out.fills.iter().flat_map(|f| &f.contours).collect();
+        assert_eq!(contours.len(), 2, "outside and hole");
+        let ys: Vec<f64> = contours
+            .iter()
+            .flat_map(|c| c.iter().map(|p| p[1]))
+            .collect();
+        let (lo, hi) = ys
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(l, h), &y| (l.min(y), h.max(y)));
+        assert!(
+            hi - lo > 20.0 && hi - lo < 40.0,
+            "an O 40 px high: {lo} … {hi}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod placeholder_tests {
+    use super::*;
+
+    /// AE writes the item's name in white on a black box at the top left of
+    /// its colour bars: 50 pixels tall on 360-pixel bars, 36-pixel type with
+    /// its baseline 41.5 pixels down (AE 26: "Placeholder Clip" inks x 7 to
+    /// 282 and y 14 to 48 in a 288-pixel box).
+    #[test]
+    fn the_name_is_written_in_the_box() {
+        let mut fonts = crate::FontSystem::new();
+        let label = placeholder_label(&mut fonts, "Placeholder Clip", 360);
+        assert_eq!(label.size[1], 50);
+        let [w, h] = label.size;
+        let ink: Vec<(u32, u32)> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| label.coverage[(y * w + x) as usize] > 128)
+            .collect();
+        if ink.is_empty() {
+            return; // no font here
+        }
+        // The text spans the box, a margin on each side.
+        let left = ink.iter().map(|p| p.0).min().unwrap();
+        let right = ink.iter().map(|p| p.0).max().unwrap();
+        assert!((3..=10).contains(&left), "left {left}");
+        assert!(w - right <= 10 && right > w / 2, "right {right} of {w}");
+        // Capitals and ascenders rise about 28 pixels above the baseline.
+        let top = ink.iter().map(|p| p.1).min().unwrap();
+        assert!((10..=18).contains(&top), "top {top}");
+        // Bars without a provider have no name; with it, the box is black.
+        let bars = bae_render::bars::color_bars([640, 360], Some(&label));
+        assert_eq!(bars[(45 * 640 + (w - 1)) as usize], [0, 0, 0, 255]);
     }
 }

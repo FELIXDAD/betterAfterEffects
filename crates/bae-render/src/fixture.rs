@@ -70,6 +70,11 @@ impl SceneBuilder {
         path(p)
     }
 
+    /// Creates a prim of `prim_type` at `path` (its parent must exist).
+    pub fn prim(&mut self, path: &str, prim_type: &str) -> Result<PrimPath, RenderError> {
+        self.create(path, prim_type)
+    }
+
     /// Sets an expression.
     pub fn expression(
         &mut self,

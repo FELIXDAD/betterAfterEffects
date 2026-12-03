@@ -48,10 +48,13 @@ pub fn install(sink: impl Fn(Vec<PathBuf>) + Send + 'static) -> bool {
 
 /// Open the first project in a Finder request, or import the entire footage selection.
 pub fn invocation(paths: &[PathBuf]) -> Option<bae_ui::Invocation> {
+    // A project opens (an After Effects one too, as in AE); other files are
+    // imported.
     if let Some(project) = paths.iter().find(|p| {
         p.extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("bae") || ext.eq_ignore_ascii_case("baez"))
             || p.file_name().is_some_and(|n| n == "project.json")
+            || crate::files::is_ae_project(p)
     }) {
         super::open_files_invocation(std::slice::from_ref(project))
     } else if paths.is_empty() {

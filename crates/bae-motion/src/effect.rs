@@ -50,7 +50,7 @@ pub fn layer_of_effect(effect: &PrimPath) -> Option<PrimPath> {
 }
 
 /// The definition of `match_name` in `defs`.
-fn find_def(defs: &Registry<EffectDef>, match_name: &str) -> Option<Arc<EffectDef>> {
+pub(crate) fn find_def(defs: &Registry<EffectDef>, match_name: &str) -> Option<Arc<EffectDef>> {
     defs.snapshot()
         .iter()
         .find(|e| e.item().match_name == match_name)
@@ -276,7 +276,7 @@ pub fn instance_default(
     }
 }
 
-fn add_instance(
+pub(crate) fn add_instance(
     tx: &mut Transaction<'_>,
     layer: &PrimPath,
     def: &EffectDef,
@@ -681,6 +681,7 @@ pub fn effect_commands(defs: Arc<Registry<EffectDef>>) -> Vec<Arc<dyn DynCommand
 pub fn register_effect_commands(r: &mut CommandRegistry, defs: Arc<Registry<EffectDef>>) {
     let results = [
         r.register(ApplyEffect::new(defs.clone())),
+        r.register(crate::roto::Stroke(defs.clone())),
         r.register(ApplyPreset::new(defs.clone())),
         r.register(crate::tracker::ApplyTrack(defs.clone())),
         r.register(RemoveEffects),
@@ -688,8 +689,17 @@ pub fn register_effect_commands(r: &mut CommandRegistry, defs: Arc<Registry<Effe
         r.register(ReorderEffects),
         r.register(SetEffectsEnabled),
         r.register(AudioAmplitude { defs: defs.clone() }),
-        r.register(ResetEffects::new(defs)),
+        r.register(crate::point_nulls::NullControllers { defs: defs.clone() }),
+        r.register(ResetEffects::new(defs.clone())),
+        r.register(crate::stereo_rig::CreateStereoRig { defs: defs.clone() }),
+        r.register(crate::light_background::CreateEnvironmentBackground { defs: defs.clone() }),
+        r.register(crate::layer_instance::Create3dInstance { defs: defs.clone() }),
         r.register(DuplicateEffects),
+        // File ▸ Import ▸ AE Project: effects BAE has get their parameter
+        // types; the others import as placeholders.
+        r.register(bae_interop_ae::ImportAe::new(Arc::new(move |m: &str| {
+            find_def(&defs, m).map(|d| (*d).clone())
+        }))),
     ];
     for res in results {
         res.expect("effect command IDs are unique");

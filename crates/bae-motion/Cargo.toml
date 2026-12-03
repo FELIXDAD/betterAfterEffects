@@ -12,12 +12,21 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bae-vision.workspace = true
+bae-interop-ae.workspace = true
 bae-interop-psd.workspace = true
+# Illustrator / PDF footage read for Create Shapes from Vector Layer (no GPU).
+bae-interop-ai.workspace = true
 bae-app.workspace = true
 bae-model.workspace = true
 bae-anim.workspace = true
+# Text layout and glyph outlines (Create Shapes / Masks from Text); no GPU.
+bae-text.workspace = true
 # Geometry only (AE's parametric path construction); no GPU without the `render` feature.
 bae-vector.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

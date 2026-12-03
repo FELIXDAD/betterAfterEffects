@@ -45,6 +45,8 @@ fn mask(mode: MaskMode, shape: BezierPath) -> RenderMask {
         opacity: 1.0,
         feather: [0.0, 0.0],
         expansion: 0.0,
+        linear_falloff: false,
+        motion: Vec::new(),
     }
 }
 
@@ -676,6 +678,152 @@ fn many_masked_layers_share_atlases_without_crosstalk() {
                     "layer {i} at ({x}, {y}): alone {a}, together {b}"
                 );
             }
+        }
+    }
+}
+
+/// Feather Falloff on a variable-width feather point (AE-CMP-042/043): the
+/// alpha across the 30 px band of AE 26.2.1's render (row 50, x 120–150) —
+/// Smooth is smoothstep, Linear a straight ramp; a uniform Mask Feather is
+/// the same for both (AE renders it identically).
+#[test]
+fn feather_falloff_matches_ae_on_a_feather_point() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    const AE_SMOOTH: [i32; 31] = [
+        254, 252, 248, 243, 237, 229, 220, 210, 200, 189, 177, 166, 154, 141, 128, 115, 102, 90,
+        78, 66, 56, 45, 36, 27, 19, 12, 7, 3, 1, 0, 0,
+    ];
+    const AE_LINEAR: [i32; 31] = [
+        247, 238, 230, 222, 213, 205, 196, 187, 179, 170, 162, 154, 145, 137, 128, 119, 111, 102,
+        94, 85, 77, 69, 60, 52, 43, 34, 26, 17, 9, 1, 0,
+    ];
+    let shape = BezierPath {
+        vertices: vec![[50.0, 0.0], [150.0, 0.0], [150.0, 100.0], [50.0, 100.0]],
+        in_tangents: vec![[0.0; 2]; 4],
+        out_tangents: vec![[0.0; 2]; 4],
+        closed: true,
+        feather: vec![bae_model::FeatherPoint {
+            segment: 1,
+            t: 0.5,
+            radius: 30.0,
+            tension: 0.0,
+            hold: false,
+            inner: true,
+            corner_angle: 0.0,
+        }],
+    };
+    let shots = std::env::var_os("BAE_SHOTS").map(std::path::PathBuf::from);
+    for (linear, ae) in [(false, AE_SMOOTH), (true, AE_LINEAR)] {
+        let mut m = mask(MaskMode::Add, shape.clone());
+        m.linear_falloff = linear;
+        let img = render(
+            &mut r,
+            &masked_comp(200, 100, vec![m]),
+            &RenderRequest::full(),
+        );
+        let got: Vec<i32> = (120..151).map(|x| i32::from(img.alpha(x, 50))).collect();
+        if let Some(dir) = &shots {
+            let f = std::fs::File::create(dir.join(if linear {
+                "bae_linear.png"
+            } else {
+                "bae_smooth.png"
+            }))
+            .unwrap();
+            let mut e = png::Encoder::new(f, 200, 100);
+            e.set_color(png::ColorType::Rgba);
+            e.write_header()
+                .unwrap()
+                .write_image_data(&img.data)
+                .unwrap();
+        }
+        for (i, (g, a)) in got.iter().zip(ae).enumerate() {
+            assert!(
+                (g - a).abs() <= 10,
+                "linear={linear} x={}: {got:?} vs AE {ae:?}",
+                120 + i
+            );
+        }
+    }
+}
+
+/// Layer > Mask > Motion Blur (AE-CMP-046) against AE 26.2.1 (row 50 of a
+/// 40 px mask moving 20 px per frame, 180° shutter, phase −90°): Same As
+/// Layer blurs with the layer's switch, On without it, Off never; the ramp
+/// spans the 10 px the mask travels while the shutter is open.
+#[test]
+fn mask_motion_blur_matches_ae() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    // Left edge, x 75..85; AE: same for Same As Layer (switch on) and On (off).
+    const AE_BLURRED: [i32; 11] = [22, 46, 72, 98, 122, 149, 173, 199, 225, 249, 255];
+    let shots = std::env::var_os("BAE_SHOTS").map(std::path::PathBuf::from);
+    for (mode, layer_switch, blurred) in [
+        ("same_as_layer", true, true),
+        ("on", false, true),
+        ("off", true, false),
+        ("same_as_layer", false, false),
+    ] {
+        let mut b = SceneBuilder::new();
+        let fps = FrameRate::from_fps(25.0);
+        let comp = b
+            .comp("main", 200, 100, fps, Time::from_seconds(2.0))
+            .unwrap();
+        b.set(&comp, "motion_blur", Value::Bool(true)).unwrap();
+        let layer = b
+            .solid_layer(&comp, "l", [1.0, 1.0, 1.0, 1.0], [200, 100], [0.0, 0.0])
+            .unwrap();
+        b.set(&layer, "motion_blur", Value::Bool(layer_switch))
+            .unwrap();
+        let m = b
+            .mask(&layer, "m", rect_path(20.0, 20.0, 60.0, 80.0), "add")
+            .unwrap();
+        b.set(&m, "motion_blur", Value::Enum(mode.into())).unwrap();
+        b.key(
+            &m,
+            "path",
+            Time::ZERO,
+            Value::Bezier(rect_path(20.0, 20.0, 60.0, 80.0)),
+        )
+        .unwrap();
+        b.key(
+            &m,
+            "path",
+            Time::from_seconds(1.0),
+            Value::Bezier(rect_path(520.0, 20.0, 560.0, 80.0)),
+        )
+        .unwrap();
+        let stage = b.into_stage();
+        let mut eval = AnimEvaluator::new(None);
+        let rc = eval
+            .evaluate(&stage, &comp, Time::from_seconds(0.12))
+            .unwrap();
+        let img = render(&mut r, &rc, &RenderRequest::default());
+        if let Some(dir) = &shots {
+            let f =
+                std::fs::File::create(dir.join(format!("bae_{mode}_{layer_switch}.png"))).unwrap();
+            let mut e = png::Encoder::new(f, 200, 100);
+            e.set_color(png::ColorType::Rgba);
+            e.write_header()
+                .unwrap()
+                .write_image_data(&img.data)
+                .unwrap();
+        }
+        let got: Vec<i32> = (75..86).map(|x| i32::from(img.alpha(x, 50))).collect();
+        if blurred {
+            for (g, a) in got.iter().zip(AE_BLURRED) {
+                assert!(
+                    (g - a).abs() <= 16,
+                    "{mode} {layer_switch}: {got:?} vs AE {AE_BLURRED:?}"
+                );
+            }
+        } else {
+            assert_eq!(
+                &got[..5],
+                &[0; 5],
+                "{mode} {layer_switch}: sharp edge at 80: {got:?}"
+            );
+            assert_eq!(&got[5..], &[255; 6], "{mode} {layer_switch}: {got:?}");
         }
     }
 }

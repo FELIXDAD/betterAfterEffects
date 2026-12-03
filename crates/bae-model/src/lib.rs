@@ -15,9 +15,12 @@ mod attr;
 mod command;
 pub mod commands;
 pub mod compose;
+pub mod data;
 pub mod effect;
 mod error;
+pub mod essential;
 mod event;
+pub mod gradient;
 mod ids;
 pub mod layer_styles;
 mod op;
@@ -49,11 +52,13 @@ pub use project::{
     BaezAsset, OpenOptions, Project, ProjectError, ProjectManifest, export_flattened_json,
     export_prim_json, export_sublayer_json, extract_baez,
 };
-pub use stage::{DEFAULT_UNDO_LIMIT, Stage, SubscriptionId, Transaction, editable_on_locked_layer};
+pub use stage::{
+    DEFAULT_UNDO_LIMIT, Stage, SubscriptionId, Transaction, UndoGroup, editable_on_locked_layer,
+};
 pub use sublayer::Sublayer;
 pub use text::{
     BaselineDirection, BaselineOption, LineOrientation, ParagraphStyle, StyleRun, TextDocument,
-    TextStyle,
+    TextJoin, TextStyle,
 };
 pub use time::{FrameRate, Time, TimeRange};
 pub use value::{BezierPath, FeatherPoint, Value, ValueType};

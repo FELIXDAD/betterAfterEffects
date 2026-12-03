@@ -34,6 +34,8 @@ pub struct EvaluatedComp {
     pub motion_blur: MotionBlur,
     /// The comp's Enable Frame Blending switch.
     pub frame_blending: bool,
+    /// The comp renders 3D with Advanced 3D (models, extrusion …).
+    pub advanced_3d: bool,
     /// Layers in AE stacking order: `layers[0]` is the top layer (AE index 1). The
     /// renderer composites from the last to the first. Every layer is listed, including
     /// invisible ones (track mattes, parents, cameras), so indices are stable.
@@ -81,8 +83,10 @@ pub struct EvaluatedLayer {
     /// shutter order. Empty when motion blur is off for the comp or the layer.
     pub motion_blur_times: Vec<Time>,
     /// Frame blending (AE-CMP-065): the source time one comp frame spans around
-    /// now (remapped or stretched speed × frame duration) when the comp and layer
-    /// switches are on and the layer shows footage; `None` otherwise.
+    /// now (remapped or stretched speed × frame duration) when the layer switch
+    /// is on and the layer shows footage; `None` otherwise. It blends when its
+    /// comp enables frame blending: [`EvaluatedComp::frame_blending`] for the
+    /// comp drawn; nested, the comps and pre-comp layers above (the renderer).
     pub frame_blend_span: Option<Time>,
     /// Index of the parent layer in [`EvaluatedComp::layers`].
     pub parent: Option<usize>,
@@ -114,6 +118,10 @@ pub struct EvaluatedLayer {
     pub light: Option<LightState>,
     /// 3D layers' Material Options.
     pub material: Option<MaterialState>,
+    /// Text and shape layers' Geometry Options (Advanced 3D).
+    pub geometry: Option<GeometryState>,
+    /// Parametric mesh layers' Mesh Options (AE 26's 3D shapes).
+    pub mesh: Option<MeshState>,
     /// Other layers this layer's expressions read at this time (`thisComp.layer(…)`,
     /// `parent`, `comp(…)`), so caches can invalidate it when they change.
     pub depends_on: Vec<PrimPath>,
@@ -126,6 +134,8 @@ pub struct LayerSwitches {
     pub enabled: bool,
     /// Sampling quality of this layer.
     pub quality: LayerQuality,
+    /// Layer > Quality > Sampling > Bicubic (`false`: Bilinear).
+    pub bicubic: bool,
     /// Effect switch (fx): the layer's effects render (AE default on).
     pub effects: bool,
     pub solo: bool,
@@ -133,6 +143,9 @@ pub struct LayerSwitches {
     pub guide: bool,
     pub adjustment: bool,
     pub three_d: bool,
+    /// A 3D text layer with Per-character 3D (AE threeDPerChar): each
+    /// character is its own 3D plane.
+    pub per_char_3d: bool,
     pub motion_blur: bool,
     pub collapse_transformation: bool,
     /// AE "Preserve Underlying Transparency" (T switch).
@@ -216,6 +229,22 @@ pub struct AssetInfo {
     pub has_video: bool,
     /// The footage has sound (AE's `hasAudio`).
     pub has_audio: bool,
+    /// Data footage (JSON, CSV, TSV, mgJSON): its text and parsed data.
+    #[serde(skip)]
+    pub data: Option<DataRef>,
+}
+
+/// The data of a data footage item, parsed once (`bae_model::data`).
+#[derive(Clone, Debug)]
+pub struct DataRef {
+    pub text: std::sync::Arc<str>,
+    pub source: std::sync::Arc<bae_model::data::DataSource>,
+}
+
+impl PartialEq for DataRef {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.source, &other.source) || self.text == other.text
+    }
 }
 
 /// Track matte mode.
@@ -256,6 +285,22 @@ pub struct EvaluatedMask {
     pub opacity: f64,
     /// Pixels.
     pub expansion: f64,
+    /// Feather Falloff Linear (AE-CMP-042); `false`: Smooth.
+    pub linear_falloff: bool,
+    /// Layer > Mask > Motion Blur (AE-CMP-046).
+    pub motion_blur: MaskMotionBlur,
+}
+
+/// Whether a mask's own animation is motion-blurred (AE-CMP-046).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub enum MaskMotionBlur {
+    /// With the layer's Motion Blur switch (AE's default).
+    #[default]
+    SameAsLayer,
+    /// Whenever the comp's Enable Motion Blur is on, whatever the layer's switch.
+    On,
+    /// Never: the mask at the frame time.
+    Off,
 }
 
 /// AE's Path Options of a text layer at one time: the mask the text runs along
@@ -335,6 +380,85 @@ pub struct MaterialState {
     pub specular_shininess: f64,
     /// Percent.
     pub metal: f64,
+    /// Advanced 3D: the colour of the shadows it casts.
+    pub shadow_color: [f64; 4],
+    /// Advanced 3D: 0 Off, 1 On, 2 Only.
+    pub appears_in_reflections: u8,
+    /// Percent.
+    pub reflection_intensity: f64,
+    /// Percent.
+    pub reflection_sharpness: f64,
+    /// Percent.
+    pub reflection_rolloff: f64,
+    /// Percent.
+    pub transparency: f64,
+    /// Percent.
+    pub transparency_rolloff: f64,
+    pub index_of_refraction: f64,
+}
+
+/// Geometry Options of a text or shape layer (Advanced 3D).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct GeometryState {
+    /// 1 None, 2 Angular, 3 Concave, 4 Convex.
+    pub bevel_style: u8,
+    pub bevel_direction: u8,
+    pub bevel_depth: f64,
+    /// Percent.
+    pub hole_bevel_depth: f64,
+    /// Pixels.
+    pub extrusion_depth: f64,
+}
+
+/// A parametric mesh layer's shape (AE 26 Layer > New > 3D Shape), in comp
+/// pixels around the layer's origin; the y axis is the shapes' axis.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct MeshState {
+    /// `cube`, `sphere`, `plane`, `torus`, `cone` or `cylinder`.
+    pub shape: String,
+    pub width: f64,
+    pub height: f64,
+    pub depth: f64,
+    pub length: f64,
+    pub radius: f64,
+    pub sides: f64,
+    pub ring_radius: f64,
+    pub pipe_radius: f64,
+    pub ring_sides: f64,
+    pub pipe_sides: f64,
+    pub top_radius: f64,
+    pub bottom_radius: f64,
+    pub top_cap: bool,
+    pub bottom_cap: bool,
+    /// Degrees around the axis (sphere, torus, cone, cylinder).
+    pub slice_start: f64,
+    pub slice_end: f64,
+    pub invert_slice: bool,
+    /// Degrees: faces meeting at a sharper angle are not smoothed.
+    pub smoothing_angle: f64,
+    /// Fill the cut faces of a sliced sphere, cone or cylinder (Slice Caps)
+    /// and a sliced torus' ends (Caps).
+    pub slice_caps: bool,
+    pub caps: bool,
+    /// Bevel Options: the cube's edges and the cylinder's rims (radius,
+    /// sides), the cone's top and bottom rims.
+    pub bevel_radius: f64,
+    pub bevel_sides: f64,
+    pub bevel_top_radius: f64,
+    pub bevel_top_sides: f64,
+    pub bevel_bottom_radius: f64,
+    pub bevel_bottom_sides: f64,
+    /// The plane's rounded corners.
+    pub corner_radius: f64,
+    pub corner_sides: f64,
+    /// Straight RGBA.
+    pub base_color: [f64; 4],
+    /// Percent.
+    pub roughness: f64,
+    pub metallic: f64,
+    /// Straight RGBA, and its strength in percent.
+    pub emission_color: [f64; 4],
+    pub emission_intensity: f64,
 }
 
 /// Camera layer state (AE-ANI-009/022).
@@ -412,6 +536,15 @@ pub struct LightState {
     pub point_of_interest: DVec3,
     /// Light space → comp space; spot/parallel lights shine along local +z.
     pub world_matrix: DMat4,
+    /// Environment lights: the layer (index in the comp) whose image lights
+    /// the scene (AE's Source).
+    pub source: Option<usize>,
+    /// Environment lights: the image shows behind the layers.
+    pub background_visible: bool,
+    /// Percent.
+    pub background_opacity: f64,
+    /// Percent.
+    pub background_blur: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -441,5 +574,9 @@ pub enum LightFalloff {
 pub struct AttrError {
     pub prim: PrimPath,
     pub attr: String,
+    /// AE's message, e.g. "ReferenceError: x is not defined".
     pub message: String,
+    /// The expression line it happened on (AE names it in the error banner).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
 }

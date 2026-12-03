@@ -204,7 +204,7 @@ impl Tool {
             Brush => "Brush Tool",
             CloneStamp => "Clone Stamp Tool",
             Eraser => "Eraser Tool",
-            RotoBrush => "Roto Brush Tool",
+            RotoBrush => "Object Matte Tool",
             RefineEdge => "Refine Edge Tool",
             PuppetPosition => "Puppet Position Pin Tool",
             PuppetStarch => "Puppet Starch Pin Tool",
@@ -283,8 +283,7 @@ impl Tool {
         ) || self.is_shape()
             || self.is_pen()
             || self.is_camera()
-            // Vertical type needs a text direction in the model (not yet).
-            || self == Tool::TypeHorizontal
+            || self.is_type()
     }
 }
 
@@ -335,6 +334,10 @@ pub mod ids {
     pub const RESOLUTION: &str = "motion.view.resolution";
     /// Layer > Mask and Shape Path > Free Transform Points (catalog id).
     pub const FREE_TRANSFORM: &str = "motion.layer.free_transform_points";
+    /// View > Split with New Locked Viewer (Cmd/Ctrl+Alt+Shift+N).
+    pub const SPLIT_LOCKED: &str = "motion.view.split_with_new_locked_viewer";
+    /// New Viewer (Opt/Alt+Shift+N in a viewer).
+    pub const NEW_VIEWER: &str = "motion.view.new_viewer";
 }
 
 /// `(action id, English title, default chord, what it does)`; chords from AE 26's
@@ -422,7 +425,8 @@ const SHORTCUTS: &[(&str, &str, &str, Shortcut)] = &[
     ),
     (
         ids::ROTO_BRUSH,
-        "Roto Brush and Refine Edge Tools",
+        // AE 26's shortcut name for Alt+W (KB/S/Tools/ToolRotoBrush).
+        "Object Matte",
         "Alt+W",
         Shortcut::Group {
             group: Group::Roto,
@@ -518,6 +522,50 @@ fn nudge_params(dx: i32, dy: i32) -> serde_json::Value {
     serde_json::json!({ "dx": dx, "dy": dy })
 }
 
+/// View > Split with New Locked Viewer: a new Composition viewer locked to
+/// the active comp, to the right of the focused viewer (else the main one).
+fn split_with_locked_viewer(cx: &mut PanelContext<'_>) {
+    let session = crate::common::session(cx.resources);
+    let Some(comp) = session.lock().active_comp.clone() else {
+        return;
+    };
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_micros());
+    let id = format!("composition:locked-{stamp}");
+    session.lock().viewer_pins.insert(id.clone(), comp);
+    let beside = cx
+        .focused_panel
+        .filter(|p| p.kind() == "composition")
+        .cloned()
+        .unwrap_or_else(|| bae_ui::PanelId::new("composition"));
+    cx.split_open(id, beside);
+}
+
+/// New Viewer (Opt/Alt+Shift+N, AE's ViewerPanel shortcut): another
+/// Composition viewer as a tab beside the viewer. As with Split with New
+/// Locked Viewer the two get opposite lock states: the viewer keeps its comp
+/// (locked), the new one follows the active comp.
+fn new_viewer(cx: &mut PanelContext<'_>) {
+    let session = crate::common::session(cx.resources);
+    let Some(comp) = session.lock().active_comp.clone() else {
+        return;
+    };
+    let current = cx
+        .focused_panel
+        .filter(|p| p.kind() == "composition")
+        .cloned()
+        .unwrap_or_else(|| bae_ui::PanelId::new("composition"));
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_micros());
+    session
+        .lock()
+        .viewer_pins
+        .insert(current.as_str().to_owned(), comp);
+    cx.open_panel(format!("composition:viewer-{stamp}"));
+}
+
 /// Whether a mask or shape path is selected: vertices in the Composition
 /// viewer, or its path property in the Timeline.
 fn path_selected(cx: &PanelContext<'_>) -> bool {
@@ -541,14 +589,22 @@ pub fn actions() -> impl Iterator<Item = (&'static str, &'static str)> {
             (ids::NUDGE, "Nudge Layer Position"),
             (ids::RESOLUTION, "Resolution"),
             (ids::FREE_TRANSFORM, "Free Transform Points"),
+            (ids::SPLIT_LOCKED, "Split with New Locked Viewer"),
+            (ids::NEW_VIEWER, "New Viewer"),
             (crate::viewer::ZOOM_100, "Zoom to 100%"),
             (crate::viewer::FIT_UP_TO_100, "Fit up to 100%"),
+            (crate::viewer::ZOOM_IN_RESIZE, "Zoom In and Resize"),
+            (crate::viewer::ZOOM_OUT_RESIZE, "Zoom Out and Resize"),
+            (crate::viewer::ZOOM_100_RESIZE, "Zoom without Scrolling"),
+            (crate::viewer::COPY_FRAME, "Copy Frame to Clipboard"),
         ])
+        .chain(crate::path_menu::ACTIONS.iter().copied())
         .chain(crate::viewer::view3d::ACTIONS.iter().copied())
         .chain(crate::viewer::view_options::ACTIONS.iter().copied())
         .chain(crate::viewer::guides::ACTIONS.iter().copied())
         .chain([
             (crate::viewer::display::SHOW_CHANNEL, "Show Channel"),
+            (crate::viewer::display::XRAY, "Toggle Refine Edge X-ray"),
             (crate::viewer::display::FAST_PREVIEWS, "Fast Previews"),
             (crate::viewer::display::TAKE_SNAPSHOT, "Take Snapshot"),
             (crate::viewer::display::SHOW_SNAPSHOT, "Show Snapshot"),
@@ -556,6 +612,7 @@ pub fn actions() -> impl Iterator<Item = (&'static str, &'static str)> {
         ])
         .chain(GIZMOS.iter().map(|(id, title, ..)| (*id, *title)))
         .chain(crate::viewer::look_at_actions())
+        .chain(crate::paint_panels::ACTIONS.iter().copied())
 }
 
 /// AE's resolution shortcuts: `(params, English title)` (AE's names).
@@ -618,7 +675,15 @@ pub fn variants() -> Vec<(String, bae_ui::CommandVariant)> {
                 *title,
             )
         });
+    // Shift+' is AE's TitleActionSafeToggle, named Show/Hide Grid in the
+    // shortcut editor (Ctrl/Cmd+' is the View menu's Show Grid).
+    let grid = std::iter::once((
+        "motion.view.show_grid",
+        serde_json::json!({ "key": "shift_quote" }),
+        "Show/Hide Grid",
+    ));
     nudges
+        .chain(grid)
         .chain(resolutions)
         .chain(views)
         .chain(custom)
@@ -626,6 +691,7 @@ pub fn variants() -> Vec<(String, bae_ui::CommandVariant)> {
         .chain(fast)
         .map(|(id, params, title)| (id, params, title.to_owned()))
         .chain(crate::viewer::display::snapshot_names())
+        .chain(crate::paint_panels::variants())
         .map(|(id, params, title)| {
             (
                 format!("{id}/{params}"),
@@ -647,9 +713,28 @@ pub fn bindings() -> Vec<Binding> {
         // fields and open menus keep their Esc (the workbench); the viewer
         // passes it on to a drag or text it is editing.
         .chain([Binding::new("Esc", crate::viewer::view3d::ids::LAST)])
+        // AE's item-viewer views in the Layer panel too (Object Matte):
+        // Toggle Alpha, Alpha Boundary, Alpha Overlay, Refine Edge X-ray.
+        .chain(
+            [("Alt+4", "alpha"), ("Alt+5", "alpha_boundary"), ("Alt+6", "alpha_overlay")].map(
+                |(chord, channel)| {
+                    Binding::new(chord, crate::viewer::display::SHOW_CHANNEL)
+                        .params(serde_json::json!({"channel": channel, "colorize": false}))
+                        .when("layer")
+                },
+            ),
+        )
+        .chain([Binding::new("Alt+X", crate::viewer::display::XRAY).when("layer")])
         .chain(GIZMOS.iter().map(|(id, _, chord, _)| Binding::new(chord, id)))
+        // Cmd/Ctrl+T in the Composition and Timeline panels: Free Transform
+        // Points with a path selected, else the Type tools (AE; the Layer menu
+        // shows the shortcut).
+        .chain(FREE_TRANSFORM_PANELS.map(|k| Binding::new("Cmd+T", ids::FREE_TRANSFORM).when(k)))
         .collect()
 }
+
+/// Panels where Cmd/Ctrl+T is Free Transform Points when a path is selected.
+pub(crate) const FREE_TRANSFORM_PANELS: [&str; 2] = ["composition", "timeline"];
 
 /// The keymap extension holding [`bindings`].
 pub fn keymap_bindings() -> KeymapBindings {
@@ -895,7 +980,9 @@ impl Default for PaintOptions {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GizmoMode {
+    /// Arrows, scale squares and rotation arcs together (AE 26's default).
     #[default]
+    Universal,
     Position,
     Scale,
     Rotation,
@@ -968,6 +1055,33 @@ pub struct ToolOptions {
     pub puppet_show_mesh: bool,
     pub puppet_expansion: f64,
     pub puppet_density: f64,
+    /// Puppet Record Options (Cmd/Ctrl-dragging a pin records it).
+    pub puppet_record: PuppetRecord,
+}
+
+/// AE's Puppet Record Options.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PuppetRecord {
+    /// Recorded time per real time, percent.
+    pub speed: f64,
+    /// How far (pixels) the recorded path may stray when thinning keyframes.
+    pub smoothing: f64,
+    /// Use Draft Deformation (stored; the deformation is the same).
+    pub draft: bool,
+    /// Show the mesh while recording.
+    pub show_mesh: bool,
+}
+
+impl Default for PuppetRecord {
+    fn default() -> Self {
+        PuppetRecord {
+            speed: 100.0,
+            smoothing: 5.0,
+            draft: false,
+            show_mesh: false,
+        }
+    }
 }
 
 impl Default for ToolOptions {
@@ -987,7 +1101,7 @@ impl Default for ToolOptions {
             snap_features: true,
             auto_open_panels: true,
             axis_mode: AxisMode::Local,
-            gizmo: GizmoMode::Position,
+            gizmo: GizmoMode::Universal,
             rotation_sets_orientation: true,
             roundness: 10.0,
             points: 5.0,
@@ -995,6 +1109,7 @@ impl Default for ToolOptions {
             puppet_show_mesh: false,
             puppet_expansion: 3.0,
             puppet_density: 10.0,
+            puppet_record: PuppetRecord::default(),
         }
     }
 }
@@ -1009,6 +1124,9 @@ pub enum ViewRequest {
     Actual,
     /// View ▸ Fit up to 100% (Alt/Option+/).
     FitUpTo100,
+    /// Zoom in (true) or out by one step (Zoom In and Resize from another
+    /// panel).
+    Step(bool),
 }
 
 /// A double-click on a shape tool button (AE-SHP-054), applied by the viewer.
@@ -1266,6 +1384,9 @@ impl ActionHandler for ToolActions {
             crate::viewer::set_resolution(cx, &session, [f, f], nested);
             return true;
         }
+        if crate::paint_panels::handle(inv, cx) {
+            return true;
+        }
         if inv.id == ids::NUDGE {
             // Another panel has focus (the viewer handles it itself).
             let p = |k: &str| inv.params.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -1281,9 +1402,10 @@ impl ActionHandler for ToolActions {
             let mut t = tools.lock();
             let o = &mut t.options;
             o.gizmo = mode.unwrap_or(match o.gizmo {
+                GizmoMode::Universal => GizmoMode::Position,
                 GizmoMode::Position => GizmoMode::Scale,
                 GizmoMode::Scale => GizmoMode::Rotation,
-                GizmoMode::Rotation => GizmoMode::Position,
+                GizmoMode::Rotation => GizmoMode::Universal,
             });
             t.set(Tool::Selection);
             return true;
@@ -1291,8 +1413,13 @@ impl ActionHandler for ToolActions {
         if crate::viewer::look_at(inv, cx) {
             return true;
         }
-        if inv.id == crate::viewer::ZOOM_100 {
+        if inv.id == crate::viewer::ZOOM_100 || inv.id == crate::viewer::ZOOM_100_RESIZE {
             shared(cx.resources).lock().view_request = Some(ViewRequest::Actual);
+            return true;
+        }
+        if inv.id == crate::viewer::ZOOM_IN_RESIZE || inv.id == crate::viewer::ZOOM_OUT_RESIZE {
+            shared(cx.resources).lock().view_request =
+                Some(ViewRequest::Step(inv.id == crate::viewer::ZOOM_IN_RESIZE));
             return true;
         }
         if inv.id == crate::viewer::FIT_UP_TO_100 {
@@ -1309,6 +1436,23 @@ impl ActionHandler for ToolActions {
             let mut t = tools.lock();
             t.set(Tool::Selection);
             t.free_transform_request = true;
+            return true;
+        }
+        if crate::path_menu::handle(&inv.id, cx) {
+            return true;
+        }
+        if inv.id == ids::FREE_TRANSFORM
+            && !crate::path_menu::can_free_transform(cx.stage, cx.resources)
+        {
+            // The key with no mask or path to transform: the Type tools.
+            return shared(cx.resources).lock().shortcut(ids::TYPE, false);
+        }
+        if inv.id == ids::SPLIT_LOCKED {
+            split_with_locked_viewer(cx);
+            return true;
+        }
+        if inv.id == ids::NEW_VIEWER {
+            new_viewer(cx);
             return true;
         }
         if inv.id == ids::FREE_TRANSFORM {
@@ -1328,6 +1472,10 @@ impl ActionHandler for ToolActions {
 /// Chinese names of the tools and tool options (`docs/glossary.md`; names marked
 /// 待核 in the PR are best effort until R1 checks AE 26's Chinese UI).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    // AE 26 zh_CN $$$/AE/KB/S/ViewerPanel/NewViewer.
+    ("New Viewer", "新建查看器"),
+    // AE 26 zh_CN $$$/AE/Tool_Palette/LStr/0119: the 3D gizmo mode.
+    ("Universal", "通用"),
     // The shape tools' Add menu (AE's ShapeLayer/AddMenu).
     ("Add Shape Item", "添加形状项"),
     ("Group (empty)", "组（空）"),
@@ -1383,10 +1531,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "画笔、仿制图章和橡皮擦工具",
     ),
     ("Puppet Tools", "人偶工具"),
-    (
-        "Roto Brush and Refine Edge Tools",
-        "Roto 笔刷和调整边缘工具",
-    ),
+    ("Object Matte", "对象遮罩"),
     ("Camera Tools", "摄像机工具"),
     ("Cycle Camera Tools", "循环切换摄像机工具"),
     ("Orbit Camera Tools", "环绕摄像机工具"),
@@ -1399,8 +1544,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // Tool options (AE-UI-100).
     ("Tool Creates Shape", "工具创建形状"),
     ("Tool Creates Mask", "工具创建蒙版"),
-    ("Fill:", "填充："),
-    ("Stroke:", "描边："),
+    ("Fill:", "填充:"),
+    ("Stroke:", "描边:"),
     ("Fill Options", "填充选项"),
     ("Stroke Options", "描边选项"),
     ("Fill Color", "填充颜色"),
@@ -1418,19 +1563,60 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Snap to features inside collapsed compositions and text layers",
         "对齐并显示折叠合成和文本图层内的特性",
     ),
-    ("Auto-Open Panels", "自动打开面板"),
+    ("Auto-Open Panel", "自动打开面板"),
+    (
+        "Automatically open the utility panel for this tool.",
+        "自动打开此工具的实用程序面板。",
+    ),
+    ("Toggle the Properties panel", "切换属性面板"),
+    (
+        "Create new shape as a Bezier path",
+        "创建新形状作为贝塞尔曲线路径",
+    ),
     ("Local Axis Mode", "本地轴模式"),
     ("World Axis Mode", "世界轴模式"),
     ("View Axis Mode", "视图轴模式"),
     ("Set:", "设置："),
     ("Orientation", "方向"),
     ("Rotation", "旋转"),
-    ("Mesh:", "网格："),
+    ("Mesh:", "网格:"),
     ("Show", "显示"),
     ("Expansion", "扩展"),
     ("Density", "密度"),
-    ("Record Options...", "记录选项..."),
+    ("Expansion:", "扩展:"),
+    ("Density:", "密度:"),
+    (
+        "Expansion of intrinsic shape used for deformation",
+        "用于变形的内在形状扩展",
+    ),
+    ("Target mesh triangle density", "目标网格三角形密度"),
+    (
+        "Show the underlying structure used by the Puppet tool",
+        "显示操控工具使用的基础结构",
+    ),
+    ("Record Options", "记录选项"),
+    // Puppet Record Options (AE's zh_CN dictionary: PuppetRecordOptions).
+    ("Puppet Record Options", "操控录制选项"),
+    ("Use Draft Deformation", "使用草图变形"),
+    ("Show Mesh", "显示网格"),
+    (
+        "Command-drag pins to record animation.",
+        "按住 Command 键的同时拖动操控点可录制动画。",
+    ),
+    (
+        "Ctrl-drag pins to record animation.",
+        "按住 Control 键的同时拖动操控点可录制动画。",
+    ),
+    (
+        "To record pin motion, Command-click and drag pins",
+        "要记录固定点移动，请按住 Command 键单击并拖动固定点",
+    ),
+    (
+        "To record pin motion, Ctrl-click and drag pins",
+        "要记录固定点移动，请按住 Ctrl 键单击并拖动固定点",
+    ),
     ("Add", "添加"),
+    ("Add:", "添加:"),
     ("None", "无"),
     ("Solid Color", "纯色"),
     ("Linear Gradient", "线性渐变"),

@@ -158,6 +158,9 @@ pub fn need(path: &[&str], item: &Item) -> Need {
         | "motion.layer.show_all_video"
         | "motion.layer.unlock_all_layers" => return Comp,
         "motion.edit.label" | "motion.edit.select_label_group" => return Layers,
+        "motion.edit.copy_expression_only"
+        | "motion.edit.copy_with_property_links"
+        | "motion.edit.copy_with_relative_property_links" => return Layers,
         "motion.file.reveal_in_explorer" if path[0] == "Layer" => return Layers,
         _ => {}
     }
@@ -413,6 +416,16 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
     if need != Need::Nothing {
         spec = spec.enabled_when(move |cx| Facts::of(cx).meets(need));
     }
+    // Add Output Module works on the render items selected in the Render
+    // Queue panel (AE greys it without one).
+    if item.action == actions::ids::ADD_OUTPUT_MODULE {
+        spec = spec.enabled_when(|cx| {
+            !crate::render_queue::shared(cx.resources)
+                .lock()
+                .selected()
+                .is_empty()
+        });
+    }
     // Layer Settings needs a layer that has settings (solid, adjustment,
     // camera, light) or a solid item in the Project panel.
     if item.action == actions::ids::LAYER_SETTINGS {
@@ -427,8 +440,147 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
             .unwrap_or_default()
     };
     match item.action {
+        actions::ids::TRACK_CAMERA => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !s.selected_layers.is_empty()
+                && s.selected_layers.iter().all(|l| {
+                    !bae_motion::query::is_locked(cx.stage, l)
+                        && matches!(
+                            bae_motion::query::layer_kind(cx.stage, l).as_deref(),
+                            Some("footage" | "solid" | "pre_comp" | "shape" | "text")
+                        )
+                })
+        }),
+        // AE names the item after the selected property and whether it has a
+        // keyframe at the current time: "Add “Position” Keyframe", "Remove
+        // “Position” Keyframe" ($$$/AE/EGG/LStr/1681, 1682).
+        actions::ids::SET_KEYFRAME => spec
+            .enabled_when(|cx| {
+                let session = common::session(cx.resources);
+                !session.lock().selected_props.is_empty()
+            })
+            .label_when(set_keyframe_label),
+        // "Remove Expression" when every selected property has one (LStr/1680).
+        actions::ids::ADD_EXPRESSION => spec
+            .enabled_when(|cx| {
+                let session = common::session(cx.resources);
+                !session.lock().selected_props.is_empty()
+            })
+            .label_when(|cx| {
+                let session = common::session(cx.resources);
+                let props = session.lock().selected_props.clone();
+                let all = !props.is_empty()
+                    && props.iter().all(|(p, a)| {
+                        bae_motion::query::attr_spec(cx.stage, p, a)
+                            .is_some_and(|s| s.expression.is_some())
+                    });
+                all.then(|| bae_ui::tr("Remove Expression").to_owned())
+            }),
+        actions::ids::CONVERT_EXPRESSION => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let props = session.lock().selected_props.clone();
+            props.iter().any(|(p, a)| {
+                bae_motion::query::attr_spec(cx.stage, p, a)
+                    .and_then(|s| s.expression.as_ref())
+                    .is_some_and(|e| e.enabled)
+            })
+        }),
+        crate::path_nulls::POSITIONAL => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            !crate::path_nulls::selected_points(cx.stage, &session.lock()).is_empty()
+        }),
+        actions::ids::TRACK_MASK => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            !crate::tracker::selected_masks(cx.stage, &session.lock()).is_empty()
+        }),
+        actions::ids::TRACK_THIS_PROPERTY => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            crate::tracker::trackable_selection(cx.stage, &session.lock()).is_some()
+        }),
+        a if crate::path_nulls::ACTIONS.iter().any(|(x, _)| *x == a) => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            !crate::path_nulls::selected_paths(cx.stage, &session.lock()).is_empty()
+        }),
         actions::ids::CACHE_WHEN_IDLE => spec.checked_when(|cx| {
             crate::prefs::current(cx.resources).bool(bae_prefs::keys::CACHE_FRAMES_WHEN_IDLE)
+        }),
+        actions::ids::MODEL_CAMERAS | actions::ids::MODEL_LIGHTS => {
+            let cameras = item.action == actions::ids::MODEL_CAMERAS;
+            spec.enabled_when(move |cx| {
+                let session = common::session(cx.resources);
+                actions::model_rig_enabled(cx.stage, &session, cameras)
+            })
+        }
+        actions::ids::UPDATE_MARKERS => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let layers = session.lock().selected_layers.clone();
+            !actions::marker_source_layers(cx.stage, &layers).is_empty()
+        }),
+        actions::ids::REVEAL_IN_FLOWCHART => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            !session.lock().selected_layers.is_empty()
+        }),
+        actions::ids::STEREO_RIG => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            actions::stereo_rig_camera(cx.stage, &session).is_some()
+        }),
+        actions::ids::ORBIT_NULL | actions::ids::CONTROL_LIGHT => {
+            let id = item.action;
+            spec.enabled_when(move |cx| {
+                let session = common::session(cx.resources);
+                !actions::rig_targets(cx.stage, &session, id).is_empty()
+            })
+        }
+        crate::data_layers::CREATE_KEYFRAMES => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::data_layers::data_layers(cx.stage, &s.selected_layers).is_empty()
+        }),
+        crate::dialogs::scene_edit::ACTION => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::dialogs::scene_edit::video_layers(cx.stage, &s.selected_layers).is_empty()
+        }),
+        crate::dialogs::auto_trace::ACTION => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::dialogs::auto_trace::traceable(cx.stage, &s.selected_layers).is_empty()
+        }),
+        crate::text_outlines::SHAPES_FROM_VECTOR => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::text_outlines::vector_layers(cx.stage, &s.selected_layers).is_empty()
+        }),
+        crate::text_outlines::CONVERT_TO_TEXT => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::text_outlines::photoshop_type_layers(cx.stage, &s.selected_layers).is_empty()
+        }),
+        crate::text_outlines::PASTE_MATCH => spec.enabled_when(|cx| {
+            crate::tools::shared(cx.resources)
+                .lock()
+                .current()
+                .is_type()
+        }),
+        crate::text_outlines::PASTE_FORMATTING => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            crate::tools::shared(cx.resources)
+                .lock()
+                .current()
+                .is_type()
+                && s.text_selection
+                    .as_ref()
+                    .is_some_and(|(_, _, r)| !r.is_empty())
+                && crate::text_outlines::copied_formatting(&s).is_some()
+        }),
+        crate::text_outlines::CREATE_SHAPES
+        | crate::text_outlines::CREATE_MASKS
+        | crate::text_outlines::PER_CHAR_3D => spec.enabled_when(|cx| {
+            let session = common::session(cx.resources);
+            let s = session.lock();
+            !crate::text_outlines::selected_texts(cx.stage, &s.selected_layers).is_empty()
         }),
         crate::effects::LAST_EFFECT => spec.enabled_when(crate::effects::last_effect_enabled),
         crate::effects::REMOVE_ALL => spec.enabled_when(crate::effects::remove_all_enabled),
@@ -438,7 +590,53 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 .iter()
                 .position(|(a, _)| *a == attr)
                 .map_or(0, |i| 1u16 << i);
-            spec.checked_when(move |cx| Facts::of(cx).switches & bit != 0)
+            let spec = spec.checked_when(move |cx| Facts::of(cx).switches & bit != 0);
+            if attr == "environment_layer" {
+                // AE: only for layers that can be one (renderer, footage).
+                spec.enabled_when(|cx| {
+                    let session = common::session(cx.resources);
+                    let layers = session.lock().selected_layers.clone();
+                    layers
+                        .iter()
+                        .any(|l| crate::timeline::has_switch(cx.stage, l, "environment_layer"))
+                })
+            } else {
+                spec
+            }
+        }
+        // Enabled with moving footage selected; checked when all of it has the
+        // mode.
+        actions::ids::FRAME_BLENDING => {
+            let mode = match spec_param(item.params, "mode") {
+                Some("frame_mix") => bae_anim::FrameBlending::FrameMix,
+                Some("pixel_motion") => bae_anim::FrameBlending::PixelMotion,
+                _ => bae_anim::FrameBlending::Off,
+            };
+            let modes = |cx: &MenuContext<'_>| -> Vec<bae_anim::FrameBlending> {
+                let session = common::session(cx.resources);
+                let layers = session.lock().selected_layers.clone();
+                layers
+                    .iter()
+                    .filter_map(|l| crate::timeline::frame_blending_switch(cx.stage, l))
+                    .collect()
+            };
+            spec.enabled_when(move |cx| !modes(cx).is_empty())
+                .checked_when(move |cx| {
+                    let m = modes(cx);
+                    !m.is_empty() && m.iter().all(|x| *x == mode)
+                })
+        }
+        actions::ids::SAMPLING => {
+            let sampling = spec_param(item.params, "sampling")
+                .unwrap_or_default()
+                .to_owned();
+            spec.checked_when(move |cx| {
+                let session = common::session(cx.resources);
+                let s = session.lock();
+                s.selected_layers
+                    .first()
+                    .is_some_and(|l| actions::sampling_of(cx.stage, l) == sampling)
+            })
         }
         actions::ids::QUALITY => {
             let q = spec_param(item.params, "quality").unwrap_or_default();
@@ -456,6 +654,7 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 crate::viewer::view_options::background_checked(cx.resources, &key)
             })
         }
+        actions::ids::ENABLE_LOGGING => spec.checked_when(|_| bae_platform::logging::verbose()),
         actions::ids::SEPARATE_DIMENSIONS => spec.checked_when(|cx| {
             let session = common::session(cx.resources);
             let layers = session.lock().selected_layers.clone();
@@ -465,12 +664,59 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
             spec.enabled_when(|cx| crate::viewer::view3d::can_create_camera(cx.resources))
         }
 
+        // View ▸ Resolution: the active comp's resolution (none while the
+        // viewer picks it: Auto).
+        crate::tools::ids::RESOLUTION => {
+            let factor = serde_json::from_str::<serde_json::Value>(item.params)
+                .ok()
+                .and_then(|v| v["factor"].as_u64())
+                .unwrap_or(1) as u32;
+            spec.checked_when(move |cx| {
+                crate::viewer::view_options::resolution_checked(
+                    cx.stage,
+                    cx.resources,
+                    Some(factor),
+                )
+            })
+        }
+        crate::viewer::view_options::ids::CUSTOM_RESOLUTION => spec.checked_when(|cx| {
+            crate::viewer::view_options::resolution_checked(cx.stage, cx.resources, None)
+        }),
+        crate::viewer::guides::SIMULATE_OUTPUT => {
+            let profile = spec_param(item.params, "profile")
+                .unwrap_or_default()
+                .to_owned();
+            spec.checked_when(move |cx| {
+                crate::viewer::guides::simulate_checked(cx.resources, &profile)
+            })
+        }
         id if crate::viewer::guides::ACTIONS.iter().any(|(a, _)| *a == id)
-            && id != "motion.view.clear_guides" =>
+            && !matches!(
+                id,
+                "motion.view.clear_guides"
+                    | "motion.view.import_guides"
+                    | "motion.view.export_guides"
+            ) =>
         {
             spec.checked_when(move |cx| crate::viewer::guides::checked(cx.resources, id))
         }
 
+        crate::path_menu::ROTOBEZIER => spec
+            .enabled_when(crate::path_menu::any_target)
+            .checked_when(crate::path_menu::all_roto),
+        crate::path_menu::CLOSED => spec
+            .enabled_when(crate::path_menu::any_open)
+            .checked_when(crate::path_menu::all_closed),
+        crate::path_menu::SET_FIRST_VERTEX => spec.enabled_when(crate::path_menu::one_vertex),
+        crate::path_menu::CONVERT => spec.enabled_when(crate::path_menu::can_convert),
+        crate::tools::ids::FREE_TRANSFORM => {
+            spec.enabled_when(|cx| crate::path_menu::can_free_transform(cx.stage, cx.resources))
+        }
+        crate::path_menu::GROUP => spec.enabled_when(crate::path_menu::can_group),
+        crate::path_menu::UNGROUP => spec.enabled_when(crate::path_menu::can_ungroup),
+        crate::viewer::view3d::ids::SHARE => {
+            spec.checked_when(|cx| crate::viewer::view3d::shares_options(cx.resources))
+        }
         crate::viewer::view3d::ids::LAYOUT => {
             let n = item
                 .params
@@ -498,6 +744,22 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                     .is_some_and(|m| crate::masks::mode(cx.stage, &m) == mode)
             })
         }
+        crate::masks::ids::MASK_MOTION_BLUR => {
+            let mode = spec_param(item.params, "mode").unwrap_or_default();
+            spec.checked_when(move |cx| {
+                let session = common::session(cx.resources);
+                crate::masks::first_target(cx.stage, &session)
+                    .is_some_and(|m| crate::masks::motion_blur(cx.stage, &m) == mode)
+            })
+        }
+        crate::masks::ids::MASK_FEATHER_FALLOFF => {
+            let falloff = spec_param(item.params, "falloff").unwrap_or_default();
+            spec.checked_when(move |cx| {
+                let session = common::session(cx.resources);
+                crate::masks::first_target(cx.stage, &session)
+                    .is_some_and(|m| crate::masks::feather_falloff(cx.stage, &m) == falloff)
+            })
+        }
         crate::masks::ids::MASK_INVERTED | crate::masks::ids::MASK_LOCKED => {
             let locked = item.action == crate::masks::ids::MASK_LOCKED;
             spec.checked_when(move |cx| {
@@ -511,6 +773,19 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 })
             })
         }
+        crate::masks::ids::HIDE_LOCKED_MASKS => spec.checked_when(|cx| {
+            let session = common::session(cx.resources);
+            let layers = session.lock().selected_layers.clone();
+            crate::masks::hiding_locked(cx.stage, &layers)
+        }),
+        actions::ids::LOCK_MARKERS => spec.checked_when(|cx| {
+            let session = common::session(cx.resources);
+            let layers = session.lock().selected_layers.clone();
+            !layers.is_empty()
+                && layers
+                    .iter()
+                    .all(|l| bae_motion::markers::markers_locked(cx.stage, l))
+        }),
         actions::ids::TIME_REMAP => spec.checked_when(|cx| {
             let session = common::session(cx.resources);
             let first = session.lock().selected_layers.first().cloned();
@@ -534,8 +809,49 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
             let workspace = id_param();
             spec.checked_when(move |cx| cx.workspace == workspace)
         }
+        // Variable Font Axes: a selected text layer's font has the axis (any
+        // axis for All Font Axes).
+        actions::ids::ANIMATE_TEXT if spec_param(item.params, "property") == Some("font_axes") => {
+            let axis = spec_param(item.params, "axis");
+            spec.enabled_when(move |cx| {
+                let session = common::session(cx.resources);
+                let layers = session.lock().selected_layers.clone();
+                layers.iter().any(|l| {
+                    bae_motion::query::layer_kind(cx.stage, l).as_deref() == Some("text")
+                        && actions::text_font_axes(cx.stage, l)
+                            .iter()
+                            .any(|a| axis.is_none_or(|t| t == a.tag))
+                })
+            })
+        }
         _ => spec,
     }
+}
+
+/// Animation ▸ Set Keyframe's title for one selected property.
+fn set_keyframe_label(cx: &MenuContext<'_>) -> Option<String> {
+    let session = common::session(cx.resources);
+    let info = common::active_comp(cx.stage, &session)?;
+    let (props, now) = {
+        let s = session.lock();
+        (s.selected_props.clone(), s.time(&info.path))
+    };
+    let (remove, targets) = actions::set_keyframe_targets(cx.stage, &props, now);
+    let [(path, attr)] = props.as_slice() else {
+        return None;
+    };
+    if targets.is_empty() {
+        return None;
+    }
+    let ty = cx.stage.prim(path).and_then(|v| v.prim_type().cloned());
+    let three_d = common::is_3d(cx.stage, path);
+    let name = common::attr_label(ty.as_ref(), attr, three_d);
+    let template = if remove {
+        "Remove “{name}” Keyframe"
+    } else {
+        "Add “{name}” Keyframe"
+    };
+    Some(bae_ui::tr(template).replace("{name}", &name))
 }
 
 /// The Window menu title of a viewer-like panel: "<panel>: <what it shows>".
@@ -543,6 +859,16 @@ fn panel_label(cx: &MenuContext<'_>, title: &str, panel: &str) -> String {
     let session = common::session(cx.resources);
     let shown = match panel {
         "composition" | "timeline" => common::active_comp(cx.stage, &session).map(|c| c.name),
+        "footage" | "flowchart" => {
+            let s = session.lock();
+            let path = if panel == "footage" {
+                s.footage_view.as_ref()
+            } else {
+                s.flowchart_root.as_ref().or(s.active_comp.as_ref())
+            };
+            path.filter(|p| cx.stage.has_prim(p))
+                .map(|p| bae_motion::query::display_name_of(cx.stage, p))
+        }
         "effect_controls" | "layer" => session
             .lock()
             .selected_layers
@@ -606,6 +932,7 @@ impl ActionHandler for MotionActions {
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Text Orientation", "文字方向"),
     // New layer menu
     ("New", "新建"),
     ("Text", "文本"),
@@ -619,6 +946,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Ellipse", "椭圆"),
     ("Star", "星形"),
     ("Pre-comp", "预合成"),
+    // Animation ▸ Set Keyframe / Add Expression as AE titles them
+    // ($$$/AE/EGG/LStr/1680–1682).
+    ("Remove Expression", "移除表达式"),
+    ("Add “{name}” Keyframe", "添加“{name}”关键帧"),
+    ("Remove “{name}” Keyframe", "移除“{name}”关键帧"),
 ];
 
 /// Registers this module's Chinese strings (`MotionUiModule::build`).

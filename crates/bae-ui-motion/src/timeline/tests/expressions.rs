@@ -50,6 +50,37 @@ fn expressions_add_pick_whip_switch_and_multiline_edit() {
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     let rot2 = bar_key(&tl, &h.key(ROT, 1.0));
     assert!(rot2.y > rot.y + 10.0, "{rot:?} {rot2:?}");
+    let mut prefs = bae_prefs::Preferences::default();
+    prefs.set(
+        "scripting_expressions.write_expression_pick_whip_in_plain_english",
+        false,
+    );
+    h.resources
+        .insert(std::sync::Arc::new(bae_prefs::PrefsStore::new(prefs)));
+    let edit_y = row(&tl).2.y;
+    let field = pos2(tl.last_axis.unwrap().left + 50.0, edit_y);
+    h.click(&mut tl, field, Modifiers::NONE);
+    h.frame(
+        &mut tl,
+        vec![Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: cmd(),
+        }],
+        cmd(),
+    );
+    let (_, _, _, whip) = row(&tl);
+    let r = h.drag(&mut tl, whip, rot2, Modifiers::NONE);
+    h.apply(&r);
+    let expected = format!(
+        "temp = thisLayer(\"{}\")(\"{}\");\n[temp, temp]",
+        bae_ui::tr("Transform"),
+        bae_ui::tr("Rotation")
+    );
+    assert_eq!(expr(&h), Some((expected, true)));
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     // The = switch disables it.
     let (_, _, eq, _) = row(&tl);
     let r = h.click(&mut tl, eq, Modifiers::NONE);
@@ -72,15 +103,12 @@ fn expressions_add_pick_whip_switch_and_multiline_edit() {
         ],
         Modifiers::NONE,
     );
-    bae_ui::set_keypad_enter(false);
     h.frame(
         &mut tl,
         vec![press(egui::Key::Enter), Event::Text("+ 1".into())],
         Modifiers::NONE,
     );
-    bae_ui::set_keypad_enter(true);
-    let r = h.frame(&mut tl, vec![press(egui::Key::Enter)], Modifiers::NONE);
-    bae_ui::set_keypad_enter(false);
+    let r = h.frame(&mut tl, vec![pad_enter()], Modifiers::NONE);
     h.apply(&r);
     assert_eq!(expr(&h), Some(("time\n+ 1".into(), false)));
     // Alt+Shift+= again removes it; undo brings it back.
@@ -271,28 +299,185 @@ fn layer_expression_commands_disable_convert_and_reveal_errors() {
     let r = h.action(&mut tl, Invocation::new(ids::ENABLE_EXPRESSIONS));
     h.apply(&r);
     assert!(spec(&h).expression.unwrap().enabled);
-    // Convert Expression to Keyframes: a key per frame, the expression off.
-    h.session().lock().selected_props = vec![(layer.clone(), ROT.to_owned())];
+    // Convert Expression to Keyframes: a key per frame, the expression off;
+    // every selected property in one undo step.
+    h.run(
+        "attr.set_expression",
+        json!({"path": layer, "attr": "transform:opacity", "source": "50"}),
+    );
+    h.session().lock().selected_props = vec![
+        (layer.clone(), ROT.to_owned()),
+        (layer.clone(), "transform:opacity".to_owned()),
+    ];
     let r = h.action(&mut tl, Invocation::new(ids::CONVERT_EXPRESSION));
+    assert_eq!(r.invocations.len(), 1);
     h.apply(&r);
     let s = spec(&h);
     assert!(!s.expression.as_ref().unwrap().enabled);
     let k = s.keyframes.get(&Time::from_seconds(1.0)).unwrap();
     assert_eq!(k.value, Value::Float(30.0));
     assert!(s.keyframes.len() > 30, "{}", s.keyframes.len());
+    let opacity = query::attr_spec(&h.stage, &layer, "transform:opacity").unwrap();
+    assert_eq!(
+        opacity.keyframes.values().next().unwrap().value,
+        Value::Float(50.0)
+    );
     h.undo();
     assert!(spec(&h).keyframes.is_empty());
-    // Reveal Expression Errors: exactly the failing properties.
-    h.session().lock().expr_errors = vec![bae_anim::AttrError {
-        prim: layer.clone(),
-        attr: "transform:opacity".into(),
-        message: "ReferenceError".into(),
-    }];
+    // Reveal Expression Errors: exactly the failing properties of the
+    // selected layers.
+    let other = path(&h.run("layer.create", json!({"comp": h.comp, "kind": "null"}))["path"]);
+    h.session().lock().expr_errors = vec![
+        bae_anim::AttrError {
+            prim: layer.clone(),
+            attr: "transform:opacity".into(),
+            message: "ReferenceError".into(),
+            line: None,
+        },
+        bae_anim::AttrError {
+            prim: other.clone(),
+            attr: ROT.into(),
+            message: "ReferenceError".into(),
+            line: None,
+        },
+    ];
     h.action(&mut tl, Invocation::new(ids::REVEAL_EXPRESSION_ERRORS));
     assert!(matches!(
         h.session().lock().reveal.get(&layer),
         Some(crate::session::Reveal::Props(p)) if p == &[(layer.clone(), "transform:opacity".to_owned())]
     ));
+    assert!(!h.session().lock().reveal.contains_key(&other));
+}
+
+/// Animation ▸ Set Keyframe: AE's "Add “Position” Keyframe" adds a key at the
+/// current time with the current value, then reads "Remove …" and removes it.
+#[test]
+fn set_keyframe_adds_and_removes_the_key_at_the_current_time() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    h.session().lock().selected_props = vec![(layer.clone(), POS.to_owned())];
+    let label = |h: &H| {
+        let items = crate::menus::items();
+        let (_, spec) = items
+            .iter()
+            .find(|(_, s)| s.action == ids::SET_KEYFRAME)
+            .unwrap();
+        spec.label(&bae_ui::menu::MenuContext::new(
+            &h.stage,
+            &h.resources,
+            "motion",
+        ))
+    };
+    assert_eq!(label(&h).as_deref(), Some("Add “Position” Keyframe"));
+    let mut tl = h.bars();
+    let before = query::sample_attr(&h.stage, &layer, POS, Time::ZERO).unwrap();
+    let r = h.action(&mut tl, Invocation::new(ids::SET_KEYFRAME));
+    h.apply(&r);
+    let keys = h.spec(POS).keyframes;
+    assert_eq!(keys.len(), 1);
+    assert_eq!(keys.get(&Time::ZERO).map(|k| &k.value), Some(&before));
+    assert_eq!(label(&h).as_deref(), Some("Remove “Position” Keyframe"));
+    let r = h.action(&mut tl, Invocation::new(ids::SET_KEYFRAME));
+    h.apply(&r);
+    assert!(h.spec(POS).keyframes.is_empty());
+}
+
+/// Edit ▸ Copy Expression Only on a layer, Paste on another: the same
+/// properties get the expressions, keyframes and values stay (AE).
+#[test]
+fn copy_expression_only_pastes_onto_the_same_properties() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let a = h.layer.clone();
+    let b = path(&h.run("layer.create", json!({"comp": h.comp, "kind": "solid"}))["path"]);
+    h.run(
+        "attr.set_expression",
+        json!({"path": a, "attr": ROT, "source": "time * 30"}),
+    );
+    h.run(
+        "attr.set_expression",
+        json!({"path": a, "attr": "transform:opacity", "source": "50"}),
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_layers = vec![a.clone()];
+    h.action(&mut tl, Invocation::new(ids::COPY_EXPRESSION_ONLY));
+    let note = |h: &H| h.session().lock().info.note.clone().map(|(_, n)| n);
+    assert_eq!(note(&h).as_deref(), Some("Copied 2 Expressions"));
+    h.session().lock().selected_layers = vec![b.clone()];
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+    assert_eq!(r.invocations.len(), 1, "one undo step");
+    h.apply(&r);
+    let source = |attr: &str| {
+        query::attr_spec(&h.stage, &b, attr)
+            .and_then(|s| s.expression.clone())
+            .map(|e| e.source)
+    };
+    assert_eq!(source(ROT).as_deref(), Some("time * 30"));
+    assert_eq!(source("transform:opacity").as_deref(), Some("50"));
+    assert_eq!(note(&h).as_deref(), Some("Pasted 2 Expressions"));
+}
+
+/// Edit ▸ Copy with Property Links (absolute: `comp("…")`) and Copy with
+/// Relative Property Links (`thisComp`): pasted properties, and whole pasted
+/// layers, are linked to the originals by expressions.
+#[test]
+fn copy_with_property_links_links_properties_and_layers() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let a = h.layer.clone();
+    let b = path(&h.run("layer.create", json!({"comp": h.comp, "kind": "solid"}))["path"]);
+    let comp = query::comp_info(&h.stage, &h.comp).unwrap().name;
+    let name = query::display_name_of(&h.stage, &a);
+    let expr = |h: &H, l: &PrimPath, attr: &str| {
+        query::attr_spec(&h.stage, l, attr)
+            .and_then(|s| s.expression.clone())
+            .map(|e| e.source)
+    };
+    let mut tl = h.bars();
+    for (id, owner) in [
+        (ids::COPY_WITH_LINKS, format!("comp({comp:?})")),
+        (ids::COPY_WITH_RELATIVE_LINKS, "thisComp".to_owned()),
+    ] {
+        {
+            let session = h.session();
+            let mut s = session.lock();
+            s.selected_layers = vec![a.clone()];
+            s.selected_props = vec![(a.clone(), POS.to_owned())];
+        }
+        h.action(&mut tl, Invocation::new(id));
+        {
+            let session = h.session();
+            let mut s = session.lock();
+            s.selected_props.clear();
+            s.selected_layers = vec![b.clone()];
+        }
+        let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+        h.apply(&r);
+        assert_eq!(
+            expr(&h, &b, POS),
+            Some(format!("{owner}.layer({name:?}).transform.position"))
+        );
+    }
+    // The whole layer: Paste makes a copy whose properties follow A.
+    h.session().lock().selected_layers = vec![a.clone()];
+    h.action(&mut tl, Invocation::new(ids::COPY_WITH_LINKS));
+    let before = query::comp_layers(&h.stage, &h.comp);
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE));
+    assert_eq!(r.invocations.len(), 1, "one undo step");
+    h.apply(&r);
+    let new = query::comp_layers(&h.stage, &h.comp)
+        .into_iter()
+        .find(|l| !before.contains(l))
+        .expect("a pasted layer");
+    assert_eq!(
+        expr(&h, &new, "transform:opacity"),
+        Some(format!("comp({comp:?}).layer({name:?}).transform.opacity"))
+    );
+    assert_eq!(
+        expr(&h, &new, ROT),
+        Some(format!("comp({comp:?}).layer({name:?}).transform.rotation"))
+    );
 }
 
 /// #592: an expression just added takes the focus with its text selected, so
@@ -312,12 +497,396 @@ fn added_expression_is_focused_with_its_text_selected() {
         vec![Event::Text("wiggle(2, 50)".into())],
         Modifiers::NONE,
     );
-    bae_ui::set_keypad_enter(true);
-    let r = h.frame(&mut tl, vec![press(egui::Key::Enter)], Modifiers::NONE);
-    bae_ui::set_keypad_enter(false);
+    let r = h.frame(&mut tl, vec![pad_enter()], Modifiers::NONE);
     h.apply(&r);
     let source = query::attr_spec(&h.stage, &layer, POS)
         .and_then(|s| s.expression.clone())
         .map(|e| e.source);
     assert_eq!(source.as_deref(), Some("wiggle(2, 50)"));
+}
+
+/// Animation ▸ Keyframe Assistant ▸ Null Controllers for Path Points, Nulls
+/// Following Path Points, Null Tracing Along Path: the Create Nulls From Paths
+/// binds on the selected mask path, greyed without one.
+#[test]
+fn path_null_assistants_bind_the_selected_path() {
+    let mut h = H::new();
+    let solid = h.layer.clone();
+    let mask = path(
+        &h.run(
+            "mask.create",
+            json!({"layer": solid, "kind": "rect", "position": [10.0, 10.0], "size": [20.0, 20.0]}),
+        )["mask"],
+    );
+    let items = crate::menus::items();
+    let enabled = |h: &H, action: &str| {
+        let (_, spec) = items
+            .iter()
+            .find(|(_, s)| s.action == action && s.path[0] == "Animation")
+            .unwrap();
+        spec.is_enabled(&bae_ui::menu::MenuContext::new(
+            &h.stage,
+            &h.resources,
+            "motion",
+        ))
+    };
+    let mut tl = h.bars();
+    h.session().lock().selected_layers = vec![solid.clone()];
+    assert!(!enabled(&h, "motion.anim.null_tracing_along_path"));
+    h.session().lock().selected_props = vec![(mask.clone(), "path".to_owned())];
+    for (action, mode) in crate::path_nulls::ACTIONS {
+        assert!(enabled(&h, action), "{action}");
+        let r = h.action(&mut tl, Invocation::new(*action));
+        assert_eq!(r.invocations.len(), 1);
+        assert_eq!(r.invocations[0].id, "plugin.org.bae.path-nulls.bind");
+        assert_eq!(
+            r.invocations[0].params,
+            json!({"mode": mode, "paths": [mask]})
+        );
+    }
+}
+
+/// Layer ▸ Create ▸ Null Controllers for Positional Points on a layer's
+/// Position: a null "<layer>: Transform > Position" above the layer where the
+/// position is, a Layer Control "Transform > Position", and an expression that
+/// keeps the layer where it was and then follows the null; one undo step.
+#[test]
+fn null_controllers_for_positional_points_link_the_point_to_a_null() {
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    let solid = h.layer.clone();
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": POS, "value": {"type": "vec3", "value": [100.0, 80.0, 0.0]}}),
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_props = vec![(solid.clone(), POS.to_owned())];
+    let r = h.action(&mut tl, Invocation::new(crate::path_nulls::POSITIONAL));
+    assert_eq!(r.invocations.len(), 1, "one undo step");
+    h.apply(&r);
+    let name = query::display_name_of(&h.stage, &solid);
+    let layers = query::comp_layers(&h.stage, &h.comp);
+    let controller = layers[0].clone();
+    assert_eq!(layers[1], solid, "the null is just above");
+    assert_eq!(
+        query::display_name_of(&h.stage, &controller),
+        format!("{name}: Transform > Position")
+    );
+    let control = bae_motion::effect::effects_of(&h.stage, &solid)[0].clone();
+    assert_eq!(
+        query::display_name_of(&h.stage, &control),
+        "Transform > Position"
+    );
+    let at = |h: &H, l: &PrimPath| {
+        let c = bae_anim::evaluate_comp(&h.stage, &h.comp, Time::ZERO).unwrap();
+        assert!(c.errors.is_empty(), "{:?}", c.errors);
+        c.layer(l).unwrap().transform.position
+    };
+    let p = at(&h, &solid);
+    assert!(
+        (p.x - 100.0).abs() < 1e-6 && (p.y - 80.0).abs() < 1e-6,
+        "{p}"
+    );
+    // Moving the null moves the point.
+    h.run(
+        "attr.set",
+        json!({"path": controller, "attr": POS, "value": {"type": "vec3", "value": [130.0, 90.0, 0.0]}}),
+    );
+    let p = at(&h, &solid);
+    assert!(
+        (p.x - 130.0).abs() < 1e-6 && (p.y - 90.0).abs() < 1e-6,
+        "{p}"
+    );
+    h.undo();
+    h.undo();
+    assert_eq!(query::comp_layers(&h.stage, &h.comp), vec![solid]);
+}
+
+/// Animation ▸ Add Text Selector ▸ Expression / Wiggly: AE's Expression
+/// Selector ("Expression Selector 1", Intersect, Amount
+/// `selectorValue * textIndex/textTotal`) ramps the animator over the
+/// characters; the Wiggly Selector's rows are AE's.
+#[test]
+fn expression_and_wiggly_text_selectors() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let text = path(
+        &h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "text", "text": "abcd"}),
+        )["path"],
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_layers = vec![text.clone()];
+    h.apply(&h.action(
+        &mut tl,
+        Invocation::with_params(ids::ANIMATE_TEXT, json!({"property": "opacity"})),
+    ));
+    // Expression and Wiggly from the Animation menu.
+    for kind in ["expression", "wiggly"] {
+        h.apply(&h.action(
+            &mut tl,
+            Invocation::with_params(ids::ADD_TEXT_SELECTOR, json!({"selector": kind})),
+        ));
+    }
+    let animator = bae_motion::text_animators::animators_of(&h.stage, &text)[0].clone();
+    let selectors = bae_motion::text_animators::selectors_of(&h.stage, &animator);
+    assert_eq!(selectors.len(), 3);
+    let labels: Vec<String> = match crate::props::layer_tree(&h.stage, &text)
+        .into_iter()
+        .find_map(|n| match n {
+            crate::props::Node::Group { children, .. } => Some(children),
+            _ => None,
+        })
+        .unwrap()
+        .into_iter()
+        .find_map(|n| match n {
+            crate::props::Node::Group { id, children, .. } if id.ends_with("#animator") => {
+                Some(children)
+            }
+            _ => None,
+        }) {
+        Some(children) => children
+            .iter()
+            .filter_map(|n| match n {
+                crate::props::Node::Group { label, .. } => Some(label.clone()),
+                _ => None,
+            })
+            .collect(),
+        None => panic!("no animator rows"),
+    };
+    assert_eq!(
+        labels,
+        [
+            "Range Selector 1",
+            "Expression Selector 1",
+            "Wiggly Selector 1"
+        ]
+    );
+    // Without the wiggle, the ramp: the Range selects all, the expression
+    // takes textIndex/textTotal of it.
+    h.run("item.delete", json!({"paths": [selectors[2]]}));
+    let c = bae_anim::evaluate_comp(&h.stage, &h.comp, Time::ZERO).unwrap();
+    assert!(c.errors.is_empty(), "{:?}", c.errors);
+    let evaluated = &c.layer(&text).unwrap().text_animators[0].children[1];
+    let Some(Value::FloatList(values)) = evaluated.get("values") else {
+        panic!("{evaluated:?}");
+    };
+    let ramp: Vec<f64> = values.chunks(3).map(|v| v[0]).collect();
+    assert_eq!(ramp, [0.25, 0.5, 0.75, 1.0]);
+}
+
+/// Null Controllers for Positional Points on a rectangle's Position inside a
+/// moved, turned and scaled group: the null lands where the rectangle is in
+/// the comp, and the rectangle then follows the null through the group.
+#[test]
+fn null_controllers_follow_shape_points_through_their_groups() {
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    let comp = h.comp.clone();
+    let shape = path(
+        &h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "shape", "shape": "rect"}),
+        )["path"],
+    );
+    let find = |h: &H, ty: &bae_model::PrimType| {
+        let mut stack = vec![shape.clone()];
+        while let Some(p) = stack.pop() {
+            if h.stage.prim(&p).is_some_and(|v| v.is_a(ty)) {
+                return p;
+            }
+            stack.extend(h.stage.children(&p));
+        }
+        panic!("no {ty:?}");
+    };
+    let group = find(&h, &bae_model::PrimType::SHAPE_GROUP);
+    let rect = find(&h, &bae_model::PrimType::RECT);
+    for (attr, value) in [
+        (
+            "transform:position",
+            json!({"type": "vec2", "value": [20.0, 0.0]}),
+        ),
+        (
+            "transform:rotation",
+            json!({"type": "float", "value": 90.0}),
+        ),
+        (
+            "transform:scale",
+            json!({"type": "vec2", "value": [200.0, 200.0]}),
+        ),
+    ] {
+        h.run(
+            "attr.set",
+            json!({"path": group, "attr": attr, "value": value}),
+        );
+    }
+    h.run(
+        "attr.set",
+        json!({"path": rect, "attr": "position", "value": {"type": "vec2", "value": [10.0, 0.0]}}),
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_props = vec![(rect.clone(), "position".to_owned())];
+    let r = h.action(&mut tl, Invocation::new(crate::path_nulls::POSITIONAL));
+    assert_eq!(r.invocations.len(), 1);
+    h.apply(&r);
+    let controller = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    let world = |h: &H, at: [f64; 2]| {
+        let c = bae_anim::evaluate_comp(&h.stage, &h.comp, Time::ZERO).unwrap();
+        let m = c.layer(&shape).unwrap().world_matrix;
+        let p = m.transform_point3(bae_anim::glam::DVec3::new(at[0], at[1], 0.0));
+        [p.x, p.y]
+    };
+    // In layer space: group position (20, 0) + rotate 90° of (10·2, 0).
+    let expected = world(&h, [20.0, 20.0]);
+    let c = bae_anim::evaluate_comp(&h.stage, &h.comp, Time::ZERO).unwrap();
+    let n = c.layer(&controller).unwrap().transform.position;
+    assert!(
+        (n.x - expected[0]).abs() < 1e-6 && (n.y - expected[1]).abs() < 1e-6,
+        "{n} vs {expected:?}"
+    );
+    // The rectangle stays put, then follows the null 4 px down the comp =
+    // 2 px along the group's turned x (scale 200%).
+    let rect_at = |h: &H| {
+        let mut eval = bae_anim::Evaluator::new();
+        crate::common::current_value(&mut eval, &h.stage, &rect, "position", Time::ZERO)
+    };
+    let close = |v: Option<Value>, want: [f64; 2]| match v {
+        Some(Value::Vec2([x, y])) => (x - want[0]).abs() < 1e-6 && (y - want[1]).abs() < 1e-6,
+        _ => false,
+    };
+    assert!(close(rect_at(&h), [10.0, 0.0]), "{:?}", rect_at(&h));
+    h.run(
+        "attr.set",
+        json!({"path": controller, "attr": POS,
+               "value": {"type": "vec3", "value": [n.x, n.y + 4.0, 0.0]}}),
+    );
+    assert!(close(rect_at(&h), [12.0, 0.0]), "{:?}", rect_at(&h));
+}
+
+/// A Puppet pin's Position takes a null controller too (AE's script does
+/// Puppet pins): the pin follows the null in layer pixels.
+#[test]
+fn null_controllers_drive_puppet_pins() {
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    let solid = h.layer.clone();
+    let out = h.run(
+        "puppet.add_pin",
+        json!({"layer": solid, "pin_type": "position", "at": [50.0, 40.0], "time": 0}),
+    );
+    let pin = {
+        let mut stack = vec![solid.clone()];
+        let mut found = None;
+        while let Some(p) = stack.pop() {
+            if h.stage
+                .prim(&p)
+                .is_some_and(|v| v.is_a(&bae_model::PrimType::PUPPET_PIN))
+            {
+                found = Some(p);
+                break;
+            }
+            stack.extend(h.stage.children(&p));
+        }
+        found.unwrap_or_else(|| panic!("no pin: {out}"))
+    };
+    let mut tl = h.bars();
+    h.session().lock().selected_props = vec![(pin.clone(), "position".to_owned())];
+    let r = h.action(&mut tl, Invocation::new(crate::path_nulls::POSITIONAL));
+    assert_eq!(r.invocations.len(), 1, "a pin is a positional point");
+    h.apply(&r);
+    let controller = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    let pin_at = |h: &H| {
+        let mut eval = bae_anim::Evaluator::new();
+        crate::common::current_value(&mut eval, &h.stage, &pin, "position", Time::ZERO)
+    };
+    let before = pin_at(&h);
+    assert_eq!(before, Some(Value::Vec2([50.0, 40.0])), "stays put");
+    let c = bae_anim::evaluate_comp(&h.stage, &h.comp, Time::ZERO).unwrap();
+    let n = c.layer(&controller).unwrap().transform.position;
+    h.run(
+        "attr.set",
+        json!({"path": controller, "attr": POS,
+               "value": {"type": "vec3", "value": [n.x + 5.0, n.y, 0.0]}}),
+    );
+    assert_eq!(pin_at(&h), Some(Value::Vec2([55.0, 40.0])));
+}
+
+/// A text animator's Position is AE's generic point: the null starts at its
+/// value and the property takes the null's position.
+#[test]
+fn null_controllers_drive_text_animator_points() {
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    let comp = h.comp.clone();
+    let text = path(
+        &h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "text", "text": "Hi"}),
+        )["path"],
+    );
+    h.run(
+        "text.animate",
+        json!({"layers": [text], "property": "position"}),
+    );
+    let animator = bae_motion::text_animators::animators_of(&h.stage, &text)[0].clone();
+    h.run(
+        "attr.set",
+        json!({"path": animator, "attr": "animator:position",
+               "value": {"type": "vec3", "value": [7.0, 3.0, 0.0]}}),
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_props = vec![(animator.clone(), "animator:position".to_owned())];
+    let r = h.action(&mut tl, Invocation::new(crate::path_nulls::POSITIONAL));
+    assert_eq!(r.invocations.len(), 1);
+    h.apply(&r);
+    let controller = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    let name = query::display_name_of(&h.stage, &controller);
+    assert!(name.ends_with("> Position"), "{name}");
+    let value = |h: &H| {
+        let mut eval = bae_anim::Evaluator::new();
+        crate::common::current_value(
+            &mut eval,
+            &h.stage,
+            &animator,
+            "animator:position",
+            Time::ZERO,
+        )
+    };
+    let near = |v: Option<Value>, want: [f64; 2]| match v {
+        Some(Value::Vec3([x, y, _])) => (x - want[0]).abs() < 1e-6 && (y - want[1]).abs() < 1e-6,
+        _ => false,
+    };
+    assert!(near(value(&h), [7.0, 3.0]), "{:?}", value(&h));
+    h.run(
+        "attr.set",
+        json!({"path": controller, "attr": POS,
+               "value": {"type": "vec3", "value": [20.0, 10.0, 0.0]}}),
+    );
+    assert!(near(value(&h), [20.0, 10.0]), "{:?}", value(&h));
 }

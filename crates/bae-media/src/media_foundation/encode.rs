@@ -51,16 +51,25 @@ fn has_encoder(codec: VideoCodec) -> Result<bool, MediaError> {
     Ok(count != 0)
 }
 
-/// System H.264 encoder or hardware HEVC encoder, cached for the format menu.
-pub fn encoder_available(codec: VideoCodec) -> bool {
+fn availability(codec: VideoCodec) -> Option<&'static OnceLock<bool>> {
     static H264: OnceLock<bool> = OnceLock::new();
     static HEVC: OnceLock<bool> = OnceLock::new();
-    let cache = match codec {
-        VideoCodec::H264 => &H264,
-        VideoCodec::Hevc => &HEVC,
-        _ => return false,
-    };
-    *cache.get_or_init(|| has_encoder(codec).unwrap_or(false))
+    match codec {
+        VideoCodec::H264 => Some(&H264),
+        VideoCodec::Hevc => Some(&HEVC),
+        _ => None,
+    }
+}
+
+/// Last enumeration result. UI readers never wait for Media Foundation.
+pub fn cached_encoder_availability(codec: VideoCodec) -> Option<bool> {
+    availability(codec)?.get().copied()
+}
+
+/// System H.264 encoder or hardware HEVC encoder, cached for the format menu.
+pub fn encoder_available(codec: VideoCodec) -> bool {
+    availability(codec)
+        .is_some_and(|cache| *cache.get_or_init(|| has_encoder(codec).unwrap_or(false)))
 }
 
 /// MP4 encoder using the Media Foundation Sink Writer.
@@ -82,7 +91,7 @@ impl EncoderFormat for MfWriterFormat {
     }
 }
 
-struct Writer {
+pub(super) struct Writer {
     writer: IMFSinkWriter,
     stream: u32,
     audio_stream: Option<u32>,
@@ -100,7 +109,7 @@ fn pack(a: u32, b: u32) -> u64 {
 }
 
 impl Writer {
-    fn new(settings: &EncodeSettings) -> Result<Self, MediaError> {
+    pub(super) fn new(settings: &EncodeSettings) -> Result<Self, MediaError> {
         settings.validate()?;
         let subtype = subtype(settings.codec)
             .ok_or_else(|| MediaError::Unsupported(format!("{:?}", settings.codec)))?;
@@ -143,8 +152,11 @@ impl Writer {
                     .map_err(|_| MediaError::Unsupported("MP4 bitrate exceeds UINT32".into()))?,
             )?;
             let params = platform.attributes()?;
-            if let Some(interval) = settings.keyframe_interval {
+            if let Some(interval) = settings.effective_keyframe_interval() {
+                // Hardware encoders read the codec API value, Microsoft's
+                // software encoder the media type's.
                 params.SetUINT32(&CODECAPI_AVEncMPVGOPSize, interval)?;
+                output.SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, interval)?;
             }
             if let Some(q) = settings.quality {
                 params.SetUINT32(

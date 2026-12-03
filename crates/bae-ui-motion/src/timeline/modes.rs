@@ -50,10 +50,7 @@ fn matte_source(stage: &Stage, layer: &PrimPath, comp_layers: &[PrimPath]) -> Op
                 .and_then(|v| v.as_prim_ref())
                 .cloned()
         })
-        .or_else(|| {
-            let i = comp_layers.iter().position(|l| l == layer)?;
-            i.checked_sub(1).map(|j| comp_layers[j].clone())
-        })
+        .filter(|source| source != layer && comp_layers.contains(source))
 }
 
 /// The matte type with Alpha / Luma or Inverted flipped.
@@ -219,8 +216,9 @@ impl TimelinePanel {
             };
             cx.invoke_with("layer.set_track_matte", params);
         }
-        // Alpha / Luma and Inverted toggles (only with a matte).
-        let has = matte != "none";
+        // Alpha / Luma and Inverted toggles (only with a matte layer: AE 26
+        // keeps the type of a removed matte, and it does nothing).
+        let has = source.is_some();
         for (i, (luma, label, text)) in [
             (
                 true,

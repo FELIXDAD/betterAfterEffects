@@ -113,7 +113,7 @@ pub(crate) const SAME_IN_CHINESE: &[&str] = &[
     "Agent",
     "3D",
     "CPU",
-    // AE's Chinese UI keeps these: RotoBezier, Roto 笔刷工具.
+    // AE's Chinese UI keeps these: RotoBezier.
     "RotoBezier",
     "Roto",
     // AE's 3D view shortcuts: 切换到三维视图 A / B / C.
@@ -123,8 +123,21 @@ pub(crate) const SAME_IN_CHINESE: &[&str] = &[
     // AE: 显示/隐藏 Alpha 通道, RGB 直接.
     "Alpha",
     "RGB",
+    // AE: 切换优化边缘 X 射线 (Roto Brush, Refine Edge X-ray).
+    "X 射线",
     // AE: 3D 位置 Gizmo, 三维旋转 Gizmo …
     "Gizmo",
+    // AE: 预览（Shift+数字小键盘 0）.
+    "Shift",
+    // AE: 变形稳定器 VFX.
+    "VFX",
+    // AE: 创建 VR 环境..., VR 合成编辑器.
+    "VR",
+    // BAE's own AE interchange: 导入 AE 工程, AE 脚本 (.jsx)…, Lottie (.json)….
+    "AE",
+    ".jsx",
+    "Lottie",
+    ".json",
 ];
 
 #[test]

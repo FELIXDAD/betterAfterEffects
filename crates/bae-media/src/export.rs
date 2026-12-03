@@ -78,11 +78,21 @@ pub enum ExrCompression {
     Rle,
     /// Zlib, one scan line per block.
     Zips,
-    /// Zlib, 16 scan lines per block (AE's default).
+    /// Zlib, 16 scan lines per block.
     #[default]
     Zip,
-    /// Wavelet (good for grainy images).
+    /// Wavelet (good for grainy images; AE's default).
     Piz,
+    /// Lossy for 32-bit float (rounded to 24 bits), then zlib.
+    Pxr24,
+    /// Lossy, fixed rate, half-float channels in 4×4 blocks.
+    B44,
+    /// B44 with flat areas stored smaller.
+    B44a,
+    /// Lossy DCT, 32 scan lines per block.
+    Dwaa,
+    /// Lossy DCT, 256 scan lines per block.
+    Dwab,
 }
 
 /// TIFF compression.
@@ -129,9 +139,14 @@ pub enum VideoCodec {
     /// PNG image sequence (8 or 16 bit; effort in
     /// [`EncodeSettings::png_compression`]).
     Png,
+    /// Apple Animation (`rle `) in a QuickTime movie: lossless run-length
+    /// coding, 8 bit, RGB or RGB + alpha, every frame a key frame; sound as
+    /// PCM (AE's "Lossless" output modules). Written by
+    /// [`crate::mov_animation`] on every platform.
+    Animation,
     /// OpenEXR image sequence (half or float).
     Exr(ExrCompression),
-    /// TIFF image sequence (8 or 16 bit).
+    /// TIFF image sequence (8 or 16 bit, or 32-bit float).
     Tiff(TiffCompression),
 }
 
@@ -146,7 +161,7 @@ impl VideoCodec {
         match self {
             Self::H264 => false,
             Self::Hevc => cfg!(target_vendor = "apple"),
-            Self::Png | Self::Exr(_) | Self::Tiff(_) => true,
+            Self::Png | Self::Animation | Self::Exr(_) | Self::Tiff(_) => true,
             Self::ProRes(profile) => profile.supports_alpha(),
         }
     }
@@ -159,9 +174,23 @@ pub struct AudioEncodeSettings {
     pub sample_rate: u32,
     /// Channels.
     pub channels: u16,
-    /// Codec name (`"aac"`, `"pcm_s24le"` …).
+    /// Codec name: `"aac"`, or a [`Pcm`](crate::pcm::Pcm) codec
+    /// (`"pcm_s16le"` …).
     pub codec: String,
 }
+
+/// Sample rates the platform's AAC encoder takes (Media Foundation's only
+/// 44.1 and 48 kHz).
+pub const AAC_SAMPLE_RATES: &[u32] = if cfg!(windows) {
+    &[44_100, 48_000]
+} else {
+    &[
+        8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000,
+    ]
+};
+
+/// Sample rates of uncompressed movie sound.
+const PCM_SAMPLE_RATES: std::ops::RangeInclusive<u32> = 8_000..=192_000;
 
 impl AudioEncodeSettings {
     pub fn aac_stereo() -> Self {
@@ -239,6 +268,21 @@ pub struct EncodeSettings {
 }
 
 impl EncodeSettings {
+    /// The keyframe distance the long-GOP encoders use: the setting, or a
+    /// keyframe every two seconds (Adobe Media Encoder's H.264 / HEVC
+    /// default range). Encoder defaults can be a single keyframe, which
+    /// makes every seek decode from the start of the file.
+    pub fn effective_keyframe_interval(&self) -> Option<u32> {
+        match self.codec {
+            VideoCodec::H264 | VideoCodec::Hevc => {
+                Some(self.keyframe_interval.unwrap_or_else(|| {
+                    (2.0 * self.frame_rate.as_f64()).round().clamp(1.0, 600.0) as u32
+                }))
+            }
+            _ => self.keyframe_interval,
+        }
+    }
+
     /// Settings with defaults: opaque, 8 bit (16 for EXR); tags sRGB (PNG),
     /// linear BT.709 (EXR), or AE's video tags (BT.709, or BT.601 below 720
     /// lines).
@@ -251,7 +295,7 @@ impl EncodeSettings {
     ) -> Self {
         let color = match codec {
             VideoCodec::Exr(_) => ColorInfo::linear_bt709(),
-            VideoCodec::Png | VideoCodec::Tiff(_) => ColorInfo::srgb(),
+            VideoCodec::Png | VideoCodec::Animation | VideoCodec::Tiff(_) => ColorInfo::srgb(),
             // Same tags as AE's H.264 / QuickTime output (checked against AE
             // 2026 renders): BT.709 for HD and larger, SMPTE-C primaries with
             // the BT.601 matrix below 720 lines; BT.709 transfer either way.
@@ -319,7 +363,9 @@ impl EncodeSettings {
             return bad(format!("{:?} cannot carry alpha", self.codec));
         }
         let depth_ok = match self.codec {
-            VideoCodec::Png | VideoCodec::Tiff(_) => matches!(self.bit_depth, 8 | 16),
+            VideoCodec::Png => matches!(self.bit_depth, 8 | 16),
+            VideoCodec::Tiff(_) => matches!(self.bit_depth, 8 | 16 | 32),
+            VideoCodec::Animation => self.bit_depth == 8,
             VideoCodec::Exr(_) => matches!(self.bit_depth, 16 | 32),
             VideoCodec::Hevc => matches!(self.bit_depth, 8 | 10),
             VideoCodec::H264 | VideoCodec::ProRes(_) => true,
@@ -327,16 +373,32 @@ impl EncodeSettings {
         if !depth_ok {
             return bad(format!("{} bit {:?}", self.bit_depth, self.codec));
         }
+        let mov = self
+            .path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("mov"));
+        if self.codec == VideoCodec::Animation {
+            if !mov {
+                return bad("Animation movies are QuickTime (.mov) files".into());
+            }
+            if let Some(audio) = &self.audio
+                && (crate::pcm::Pcm::from_codec(&audio.codec).is_none()
+                    || !PCM_SAMPLE_RATES.contains(&audio.sample_rate)
+                    || !(1..=2).contains(&audio.channels))
+            {
+                return bad("Animation movies carry mono or stereo PCM sound".into());
+            }
+            return Ok(());
+        }
         if let Some(audio) = &self.audio
-            && (!(audio.codec == "aac"
-                || (audio.codec == "pcm_s24le"
+            && (!(if audio.codec == "aac" {
+                AAC_SAMPLE_RATES.contains(&audio.sample_rate)
+            } else {
+                crate::pcm::Pcm::from_codec(&audio.codec).is_some()
                     && cfg!(target_os = "macos")
-                    && self
-                        .path
-                        .extension()
-                        .is_some_and(|e| e.eq_ignore_ascii_case("mov"))))
-                || !matches!(audio.sample_rate, 44_100 | 48_000)
-                || !(1..=2).contains(&audio.channels)
+                    && mov
+                    && PCM_SAMPLE_RATES.contains(&audio.sample_rate)
+            }) || !(1..=2).contains(&audio.channels)
                 || !matches!(
                     self.codec,
                     VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::ProRes(_)
@@ -629,7 +691,10 @@ fn write_pixel(out: &mut Vec<u8>, format: PixelFormat, rgba: [f32; 4]) {
     }
 }
 
-fn check_frame_size(settings: &EncodeSettings, frame: &CpuFrame) -> Result<(), MediaError> {
+pub(crate) fn check_frame_size(
+    settings: &EncodeSettings,
+    frame: &CpuFrame,
+) -> Result<(), MediaError> {
     if (frame.width, frame.height) != (settings.width, settings.height)
         || frame.data.len() != frame.expected_len()
     {
@@ -759,7 +824,7 @@ struct WriterPool {
 
 /// Writer threads for frames of `frame_bytes`: `requested`, or one per logical
 /// core, capped so the frames they hold stay within [`SEQUENCE_QUEUE_BYTES`].
-fn sequence_threads(requested: Option<usize>, frame_bytes: u64) -> usize {
+pub(crate) fn sequence_threads(requested: Option<usize>, frame_bytes: u64) -> usize {
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     let budget = SEQUENCE_QUEUE_BYTES / (2 * frame_bytes.max(1));
     requested
@@ -772,6 +837,7 @@ fn sequence_threads(requested: Option<usize>, frame_bytes: u64) -> usize {
 pub fn sequence_input_format(s: &EncodeSettings) -> (PixelFormat, AlphaMode) {
     let format = match (s.codec, s.bit_depth) {
         (VideoCodec::Png | VideoCodec::Tiff(_), 16) => PixelFormat::Rgba16,
+        (VideoCodec::Tiff(_), 32) => PixelFormat::Rgba32Float,
         (VideoCodec::Png | VideoCodec::Tiff(_), _) => PixelFormat::Rgba8,
         (VideoCodec::Exr(_), 16) => PixelFormat::Rgba16Float,
         _ => PixelFormat::Rgba32Float,
@@ -780,7 +846,9 @@ pub fn sequence_input_format(s: &EncodeSettings) -> (PixelFormat, AlphaMode) {
 }
 
 impl WriterPool {
-    fn new(writer: &Arc<SequenceWriter>, threads: usize) -> Self {
+    /// Fewer writers when the system gives fewer threads; an error when it
+    /// gives none (release builds abort on a panic).
+    fn new(writer: &Arc<SequenceWriter>, threads: usize) -> Result<Self, MediaError> {
         let (sender, receiver) = std::sync::mpsc::sync_channel::<WriteJob>(threads);
         let receiver = Arc::new(parking_lot::Mutex::new(receiver));
         let error: Arc<parking_lot::Mutex<Option<MediaError>>> = Arc::default();
@@ -789,7 +857,7 @@ impl WriterPool {
         // earlier ones are still written (complete files are kept).
         let failed_at = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
         let workers = (0..threads)
-            .map(|i| {
+            .filter_map(|i| {
                 let (writer, receiver, error, stats, failed_at) = (
                     writer.clone(),
                     receiver.clone(),
@@ -817,16 +885,22 @@ impl WriterPool {
                             }
                         }
                     })
-                    .expect("spawn image writer thread")
+                    .ok()
             })
-            .collect();
-        WriterPool {
+            .collect::<Vec<_>>();
+        if workers.is_empty() {
+            return Err(MediaError::Write {
+                path: writer.settings.path.clone(),
+                source: std::io::Error::other("no thread to write the images on"),
+            });
+        }
+        Ok(WriterPool {
             sender: Some(sender),
             workers,
             error,
             stats,
             threads,
-        }
+        })
     }
 
     /// Waits for every queued frame; returns the first error, or what the
@@ -872,7 +946,7 @@ impl ImageSequenceEncoder {
             settings: settings.clone(),
             pattern,
             files: Vec::new(),
-            pool: Some(WriterPool::new(&writer, threads)),
+            pool: Some(WriterPool::new(&writer, threads)?),
             writer,
             stats: EncodeStats::default(),
         })
@@ -1044,9 +1118,12 @@ impl SequenceWriter {
         use tiff::tags::Tag;
         let s = &self.settings;
         let sixteen = s.bit_depth == 16;
+        let float = s.bit_depth == 32;
         let frame = convert_frame_cow(
             frame,
-            if sixteen {
+            if float {
+                PixelFormat::Rgba32Float
+            } else if sixteen {
                 PixelFormat::Rgba16
             } else {
                 PixelFormat::Rgba8
@@ -1071,7 +1148,25 @@ impl SequenceWriter {
         } else {
             2
         };
-        if sixteen {
+        if float {
+            let samples: std::borrow::Cow<'_, [f32]> = match bytemuck::try_cast_slice(&frame.data) {
+                Ok(slice) => std::borrow::Cow::Borrowed(slice),
+                Err(_) => std::borrow::Cow::Owned(bytemuck::pod_collect_to_vec(&frame.data)),
+            };
+            if s.has_alpha() {
+                let mut image = tiff
+                    .new_image::<colortype::RGBA32Float>(w, h)
+                    .map_err(err)?;
+                image
+                    .encoder()
+                    .write_tag(Tag::ExtraSamples, extra)
+                    .map_err(err)?;
+                image.write_data(&samples).map_err(err)?;
+            } else {
+                tiff.write_image::<colortype::RGB32Float>(w, h, &drop_alpha(&samples))
+                    .map_err(err)?;
+            }
+        } else if sixteen {
             // Native-endian samples; the encoder writes the matching byte order.
             let samples: std::borrow::Cow<'_, [u16]> = match bytemuck::try_cast_slice(&frame.data) {
                 Ok(slice) => std::borrow::Cow::Borrowed(slice),
@@ -1158,6 +1253,11 @@ impl SequenceWriter {
                 ExrCompression::Zips => exr::compression::Compression::ZIP1,
                 ExrCompression::Zip => exr::compression::Compression::ZIP16,
                 ExrCompression::Piz => exr::compression::Compression::PIZ,
+                ExrCompression::Pxr24 => exr::compression::Compression::PXR24,
+                ExrCompression::B44 => exr::compression::Compression::B44,
+                ExrCompression::B44a => exr::compression::Compression::B44A,
+                ExrCompression::Dwaa => exr::compression::Compression::DWAA(None),
+                ExrCompression::Dwab => exr::compression::Compression::DWAB(None),
             },
             blocks: Blocks::ScanLines,
             line_order: LineOrder::Increasing,
@@ -1847,6 +1947,19 @@ mod tests {
         assert_eq!((p.prefix.as_str(), p.padding), ("beauty_", 4));
         let p = SequencePattern::parse(Path::new("/out/render.png"));
         assert_eq!(p.path_for(3), PathBuf::from("/out/render_00003.png"));
+    }
+
+    #[test]
+    fn long_gop_codecs_default_to_a_keyframe_every_two_seconds() {
+        let h264 = EncodeSettings::new("a.mp4", VideoCodec::H264, 1920, 1080, FrameRate::FPS_30);
+        assert_eq!(h264.effective_keyframe_interval(), Some(60));
+        let set = EncodeSettings {
+            keyframe_interval: Some(10),
+            ..h264
+        };
+        assert_eq!(set.effective_keyframe_interval(), Some(10));
+        let png = EncodeSettings::new("a.png", VideoCodec::Png, 64, 64, FrameRate::FPS_30);
+        assert_eq!(png.effective_keyframe_interval(), None);
     }
 
     #[test]

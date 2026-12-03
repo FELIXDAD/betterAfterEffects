@@ -320,7 +320,32 @@ fn footage_to_js<'js>(
             .map_or(0.0, |r| r.frame_duration().as_seconds()),
     )?;
     o.set("ntscDropFrame", false)?;
+    if let Some(d) = &a.data {
+        o.set("dataFormat", d.source.format.token())?;
+        // Identity of the parsed data: `sourceData` is parsed again only when it changes.
+        o.set("dataId", std::sync::Arc::as_ptr(&d.source) as usize as f64)?;
+    }
     Ok(o)
+}
+
+/// The data of the footage item called `name` (data footage only).
+fn scope_data(name: &str) -> Option<crate::evaluated::DataRef> {
+    let p = scope_project();
+    let (_, path, a) = p.assets.iter().find(|(n, ..)| n == name)?;
+    note_read(|| ExprRead::prim(path.clone(), ReadKind::Prim, None));
+    a.data.clone()
+}
+
+fn data_to_js<'js>(
+    ctx: &Ctx<'js>,
+    v: &bae_model::data::DataValue,
+) -> rquickjs::Result<rquickjs::Value<'js>> {
+    use bae_model::data::DataValue;
+    match v {
+        DataValue::Number(n) => n.into_js(ctx),
+        DataValue::String(s) => s.as_str().into_js(ctx),
+        DataValue::Array(a) => a.clone().into_js(ctx),
+    }
 }
 
 fn scope_comp(c: usize) -> Option<Arc<CompiledComp>> {
@@ -419,6 +444,70 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
         }
     });
     value
+}
+
+/// One text unit's value of an Expression Selector's Amount (AE-TXT-076): the
+/// expression run with `textIndex` (1-based), `textTotal` and `selectorValue`
+/// (0–100 per component), and `random()` seeded per unit. A number applies
+/// to every component. `None` (the error noted on the property) when it fails.
+pub(crate) fn evaluate_selector(
+    ctx: &Ctx<'_>,
+    cx: &Cx<'_, '_>,
+    e: &ExprProp,
+    index: usize,
+    total: usize,
+    selector_value: [f64; 3],
+) -> Option<[f64; 3]> {
+    if SCOPE.with(|s| s.borrow().is_none()) {
+        return None;
+    }
+    let func = match compile(ctx, &e.source) {
+        Ok(f) => f,
+        Err(msg) => {
+            record_error(cx, e, msg);
+            return None;
+        }
+    };
+    let globals = ctx.globals();
+    let names = ["textIndex", "textTotal", "selectorValue"];
+    let set = || -> rquickjs::Result<()> {
+        globals.set(names[0], (index + 1) as f64)?;
+        globals.set(names[1], total as f64)?;
+        globals.set(names[2], selector_value.to_vec())
+    };
+    if let Err(err) = set() {
+        record_error(cx, e, err.to_string());
+        return None;
+    }
+    let call_fn: rquickjs::Result<Function<'_>> = globals.get("__call");
+    let result = call_fn.map_err(|e| e.to_string()).and_then(|call| {
+        call.call::<_, rquickjs::Value<'_>>((
+            func.clone(),
+            cx.comp as i32,
+            cx.layer as i32,
+            e.prim.as_str(),
+            &*e.attr,
+            cx.ct.as_seconds(),
+            fast::hash(e.seed, index as u32),
+        ))
+        .catch(ctx)
+        .map_err(describe)
+    });
+    // The names exist only inside Expression Selectors (AE).
+    for name in names {
+        let _ = globals.remove(name);
+    }
+    match result.and_then(|js| to_value(js, &Value::FloatList(Vec::new()))) {
+        Ok(Value::FloatList(c)) if !c.is_empty() => {
+            let at = |i: usize| c.get(i).copied().unwrap_or(c[c.len() - 1]);
+            Some([at(0), at(1), at(2)])
+        }
+        Ok(_) => None,
+        Err(msg) => {
+            record_error(cx, e, msg);
+            None
+        }
+    }
 }
 
 /// `v` clamped to the property's range (Opacity), as after interpolation.
@@ -628,12 +717,14 @@ fn record_error(cx: &Cx<'_, '_>, e: &ExprProp, message: String) {
                 .iter()
                 .any(|(c, err)| *c == cx.comp && err.prim == e.prim && *err.attr == *e.attr);
             if !exists {
+                let (message, line) = split_line(message);
                 s.errors.push((
                     cx.comp,
                     AttrError {
                         prim: e.prim.clone(),
                         attr: e.attr.to_string(),
                         message,
+                        line,
                     },
                 ));
             }
@@ -683,7 +774,9 @@ const LOCALS: &[(&str, &str)] = &[
     ("outPoint", "thisLayer.outPoint"),
     ("startTime", "thisLayer.startTime"),
     ("hasParent", "thisLayer.hasParent"),
-    ("parent", "thisLayer.parent"),
+    // AE reads `parent` only when the expression gets to it
+    // (`hasParent ? parent.fromWorld(p) : p` works without one).
+    ("parent", "thisLayer.hasParent ? thisLayer.parent : null"),
     ("enabled", "thisLayer.enabled"),
     ("active", "thisLayer.active"),
     ("hasVideo", "thisLayer.hasVideo"),
@@ -694,6 +787,9 @@ const LOCALS: &[(&str, &str)] = &[
     ("transform", "thisLayer.transform"),
     ("marker", "thisLayer.marker"),
     ("text", "thisLayer.text"),
+    ("style", "thisProperty.style"),
+    ("getStyleAt", "thisProperty.getStyleAt.bind(thisProperty)"),
+    ("createStyle", "thisProperty.createStyle.bind(thisProperty)"),
     (
         "sourceRectAtTime",
         "thisLayer.sourceRectAtTime.bind(thisLayer)",
@@ -877,6 +973,21 @@ fn call<'js>(
     .map_err(|e| describe(e))
 }
 
+/// "ReferenceError at line 2: x is not defined" → ("ReferenceError: x is not
+/// defined", Some(2)): AE puts the line in the banner's first sentence.
+fn split_line(message: String) -> (String, Option<u32>) {
+    let Some((name, rest)) = message.split_once(" at line ") else {
+        return (message, None);
+    };
+    let Some((line, text)) = rest.split_once(": ") else {
+        return (message, None);
+    };
+    match line.parse() {
+        Ok(n) if !name.contains(' ') => (format!("{name}: {text}"), Some(n)),
+        _ => (message, None),
+    }
+}
+
 fn describe(e: CaughtError<'_>) -> String {
     match e {
         CaughtError::Exception(ex) => {
@@ -919,6 +1030,11 @@ fn to_value(js: rquickjs::Value<'_>, template: &Value) -> Result<Value, String> 
                 Ok(Value::TextDocument(doc))
             }
             Value::String(_) => Ok(Value::String(s)),
+            // A number written as text ("10.00", what toFixed gives) on a
+            // one-dimensional property, as AE reads it.
+            Value::Float(_) if s.trim().parse::<f64>().is_ok() => {
+                Ok(Value::Float(s.trim().parse().unwrap_or(0.0)))
+            }
             _ => Err(format!(
                 "Expression result must be a number, not the string {s:?}"
             )),
@@ -940,6 +1056,29 @@ fn to_value(js: rquickjs::Value<'_>, template: &Value) -> Result<Value, String> 
                 let change = change.map_err(|e| e.to_string())?;
                 if let Ok(Some(text)) = change.get::<_, Option<String>>("text") {
                     doc.set_text(&text);
+                    continue;
+                }
+                // Paragraph alignment (setJustification, another layer's style).
+                if let Ok(value) = change.get::<_, String>("justification") {
+                    let j = match value.as_str() {
+                        "alignLeft" => "left",
+                        "alignCenter" => "center",
+                        "alignRight" => "right",
+                        "justifyLastLeft" => "justify_last_left",
+                        "justifyLastCenter" => "justify_last_center",
+                        "justifyLastRight" => "justify_last_right",
+                        "justifyFull" => "justify_all",
+                        _ => return Err(format!("unknown justification: {value}")),
+                    };
+                    doc.edit_paragraphs(0..usize::MAX, |p| p.justification = j.to_owned());
+                    continue;
+                }
+                if let Ok(value) = change.get::<_, String>("lineOrientation") {
+                    doc.line_orientation = match value.as_str() {
+                        "vertical" => bae_model::LineOrientation::Vertical,
+                        "horizontal" => bae_model::LineOrientation::Horizontal,
+                        _ => return Err(format!("unknown lineOrientation: {value}")),
+                    };
                     continue;
                 }
                 let start = change.get::<_, f64>("start").unwrap_or(0.) as usize;
@@ -1074,7 +1213,13 @@ fn property_chain(
         g.path = prim.to_owned();
         groups.push(g);
         groups.push(Group::named("Effects", "effects"));
-        attr.to_owned()
+        let id = attr.strip_prefix("param:").and_then(|i| i.parse().ok());
+        match control_param_names(&e.match_name) {
+            Some([name, _]) if attr == "param:0001" => name.to_owned(),
+            _ => id
+                .and_then(|id| crate::effect_params::effect_params()?.name(&e.match_name, id))
+                .unwrap_or_else(|| attr.to_owned()),
+        }
     } else {
         // Shape contents and text animators: every prim up to the layer; a
         // group's own transform sits in its "Transform: <group>" group.
@@ -1331,6 +1476,13 @@ fn apply_style(doc: &mut bae_model::TextStyle, c: &Object<'_>) {
             .flatten()
             .filter(|v| v.len() >= 3)
     };
+    if let Ok(mode) = c.get::<_, String>("baselineDirection") {
+        doc.baseline_direction = match mode.as_str() {
+            "rotated" => bae_model::BaselineDirection::UprightRoman,
+            "tate-chuu-yoko" => bae_model::BaselineDirection::TateChuYoko,
+            _ => bae_model::BaselineDirection::Default,
+        };
+    }
     if let Ok(mode) = c.get::<_, String>("baselineOption") {
         doc.baseline_option = match mode.as_str() {
             "superscript" => bae_model::BaselineOption::Superscript,
@@ -1345,10 +1497,20 @@ fn apply_style(doc: &mut bae_model::TextStyle, c: &Object<'_>) {
         doc.font_size = v;
     }
     if let Some(v) = rgb("fillColor") {
-        doc.fill_color = [v[0], v[1], v[2], doc.fill_color[3]];
+        let alpha = num("fillAlpha").unwrap_or(doc.fill_color[3]);
+        doc.fill_color = [
+            v[0],
+            v[1],
+            v[2],
+            if alpha == 0.0 && flag("applyFill") == Some(true) {
+                1.0
+            } else {
+                alpha
+            },
+        ];
     }
     if let Some(v) = rgb("strokeColor") {
-        let a = doc.stroke_color.map_or(1.0, |c| c[3]);
+        let a = num("strokeAlpha").unwrap_or(1.0);
         doc.stroke_color = Some([v[0], v[1], v[2], a]);
     }
     if let Some(v) = num("strokeWidth") {
@@ -1396,8 +1558,42 @@ fn char_index(text: &str, utf16: usize) -> usize {
 }
 
 /// A text document's style as the expression `TextStyle` reads it.
-fn text_style<'js>(ctx: &Ctx<'js>, doc: &bae_model::TextStyle) -> rquickjs::Result<Object<'js>> {
+fn text_style<'js>(
+    ctx: &Ctx<'js>,
+    doc: &bae_model::TextStyle,
+    orientation: bae_model::LineOrientation,
+    justification: &str,
+) -> rquickjs::Result<Object<'js>> {
     let o = Object::new(ctx.clone())?;
+    o.set(
+        "justification",
+        match justification {
+            "left" => "alignLeft",
+            "center" => "alignCenter",
+            "right" => "alignRight",
+            "justify_last_left" => "justifyLastLeft",
+            "justify_last_center" => "justifyLastCenter",
+            "justify_last_right" => "justifyLastRight",
+            _ => "justifyFull",
+        },
+    )?;
+    o.set("fillAlpha", doc.fill_color[3])?;
+    o.set("strokeAlpha", doc.stroke_color.map_or(1.0, |c| c[3]))?;
+    o.set(
+        "lineOrientation",
+        match orientation {
+            bae_model::LineOrientation::Horizontal => "horizontal",
+            bae_model::LineOrientation::Vertical => "vertical",
+        },
+    )?;
+    o.set(
+        "baselineDirection",
+        match doc.baseline_direction {
+            bae_model::BaselineDirection::Default => "default",
+            bae_model::BaselineDirection::UprightRoman => "rotated",
+            bae_model::BaselineDirection::TateChuYoko => "tate-chuu-yoko",
+        },
+    )?;
     o.set(
         "baselineOption",
         match doc.baseline_option {
@@ -1543,8 +1739,23 @@ fn own<'a>(prim: &'a str, layer: &'a crate::eval::CompiledLayer) -> &'a str {
     }
 }
 
+/// A vector through `m` as a surface normal: `m⁻ᵀ·v` (`forward`) or `mᵀ·v`.
+fn normal_xform(m: glam::DMat4, forward: bool, v: glam::DVec3) -> glam::DVec3 {
+    let linear = glam::DMat3::from_mat4(m);
+    if forward {
+        linear.inverse().transpose() * v
+    } else {
+        linear.transpose() * v
+    }
+}
+
 fn control_param_name(match_name: &str, name: &str) -> bool {
-    let aliases = match match_name {
+    control_param_names(match_name).is_some_and(|aliases| aliases.contains(&name))
+}
+
+/// An expression control's one parameter: its AE name in English and Chinese.
+fn control_param_names(match_name: &str) -> Option<[&'static str; 2]> {
+    Some(match match_name {
         "ADBE Slider Control" => ["Slider", "滑块"],
         "ADBE Point Control" => ["Point", "点"],
         "ADBE Point3D Control" => ["3D Point", "3D 点"],
@@ -1553,9 +1764,8 @@ fn control_param_name(match_name: &str, name: &str) -> bool {
         "ADBE Color Control" => ["Color", "颜色"],
         "ADBE Layer Control" => ["Layer", "图层"],
         "ADBE Dropdown Control" => ["Menu", "菜单"],
-        _ => return false,
-    };
-    aliases.contains(&name)
+        _ => return None,
+    })
 }
 
 fn property_value<'js>(
@@ -1755,7 +1965,13 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 };
                 match prop.sample(&cx) {
                     Value::TextDocument(doc) => {
-                        text_style(&ctx, doc.style_at(char_index(&doc.text, index as usize)))
+                        let at = char_index(&doc.text, index as usize);
+                        text_style(
+                            &ctx,
+                            doc.style_at(at),
+                            doc.line_orientation,
+                            &doc.paragraph_at(at).justification,
+                        )
                     }
                     _ => throw(&ctx, "style is only available on Source Text"),
                 }
@@ -1984,6 +2200,8 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             o.set("parent", layer.parent.map_or(-1, |p| p as i32))?;
             o.set("enabled", layer.switches.enabled)?;
             o.set("kind", layer.kind.as_str())?;
+            o.set("threeD", layer.switches.three_d)?;
+            o.set("timeRemap", layer.time_remap.is_some())?;
             let (w, h) = layer.source_size(&comp);
             o.set("width", w)?;
             o.set("height", h)?;
@@ -2076,6 +2294,15 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 info.set("name", e.name.as_str())?;
                 info.set("active", e.enabled)?;
                 info.set("layerControl", e.match_name == "ADBE Layer Control")?;
+                // Its parameters plus Compositing Options and Masks (AE).
+                let params = if control_param_names(&e.match_name).is_some() {
+                    1
+                } else {
+                    crate::effect_params::effect_params()
+                        .and_then(|p| p.count(&e.match_name))
+                        .unwrap_or(e.params.len())
+                };
+                info.set("numProperties", params + 2)?;
                 Ok(Some(info))
             },
         )?,
@@ -2102,10 +2329,15 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                         .as_string()
                         .and_then(|s| s.to_string().ok())
                         .unwrap_or_default();
-                    // The model stores parameter IDs only. Recognize the expression
-                    // control names, and keep existing matchName and ID lookups.
+                    // The model stores parameter IDs only: names come from the
+                    // expression controls and the effect definitions; matchName
+                    // ("ADBE Gaussian Blur 2-0001") and ID lookups keep working.
                     if control_param_name(&e.match_name, &s) {
                         "0001".into()
+                    } else if let Some(id) =
+                        crate::effect_params::effect_params().and_then(|p| p.id(&e.match_name, &s))
+                    {
+                        format!("{id:04}")
                     } else {
                         s.rsplit('-').next().unwrap_or(&s).to_owned()
                     }
@@ -2177,7 +2409,18 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                         .unwrap_or_default();
                     masks.iter().find(|m| m.name == name)
                 };
-                Ok::<_, rquickjs::Error>(found.map(|m| m.path.to_string()))
+                let Some(m) = found else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                let info = Object::new(ctx.clone())?;
+                info.set("path", m.path.as_str())?;
+                info.set("name", m.name.as_str())?;
+                info.set(
+                    "index",
+                    masks.iter().position(|item| item.path == m.path).unwrap() + 1,
+                )?;
+                info.set("inverted", m.inverted)?;
+                Ok(Some(info))
             },
         )?,
     )?;
@@ -2259,17 +2502,24 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                         let (view, zoom) = comp.camera_at(ct, c as usize, Some(&ctx));
                         let pc = view.transform_point3(w);
                         let (cx, cy) = (comp.width as f64 / 2.0, comp.height as f64 / 2.0);
+                        // AE's third component is zoom · (1 − 1 / depth); a point
+                        // in the camera's plane is [0, 0, −1] (AE 26).
                         if pc.z.abs() < 1e-12 {
-                            glam::DVec3::new(cx, cy, 0.0)
+                            glam::DVec3::new(0.0, 0.0, -1.0)
                         } else {
-                            glam::DVec3::new(cx + pc.x * zoom / pc.z, cy + pc.y * zoom / pc.z, pc.z)
+                            glam::DVec3::new(
+                                cx + pc.x * zoom / pc.z,
+                                cy + pc.y * zoom / pc.z,
+                                zoom - zoom / pc.z,
+                            )
                         }
                     }
                     1 if three_d => {
                         let (view, zoom) = comp.camera_at(ct, c as usize, Some(&ctx));
-                        // A point at or behind the camera has no projection:
-                        // take it at the zoom distance (the comp plane).
-                        let depth = p.get(2).copied().filter(|d| *d > 0.0).unwrap_or(zoom);
+                        // The inverse of toComp's third component,
+                        // zoom · (1 − 1 / depth); a 2D point is at z 0, one
+                        // pixel in front of the camera (AE 26).
+                        let depth = zoom / (zoom - p.get(2).copied().unwrap_or(0.0));
                         let camera_point = glam::DVec3::new(
                             (v.x - f64::from(comp.width) / 2.0) * depth / zoom,
                             (v.y - f64::from(comp.height) / 2.0) * depth / zoom,
@@ -2277,27 +2527,19 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                         );
                         (view * m).inverse().transform_point3(camera_point)
                     }
+                    // Vectors transform as normals do (AE 26: toCompVec of a
+                    // layer scaled 50% doubles the vector): the inverse
+                    // transpose, and its inverse, the transpose.
                     2 | 3 if three_d => {
                         let (view, _) = comp.camera_at(ct, c as usize, Some(&ctx));
-                        let to_view = view * m;
-                        if kind == 2 {
-                            to_view.transform_vector3(v)
-                        } else {
-                            to_view.inverse().transform_vector3(v)
-                        }
+                        normal_xform(view * m, kind == 2, v)
                     }
                     0 | 4 => m.transform_point3(v),
                     1 | 5 => m.inverse().transform_point3(v),
-                    2 | 6 => m.transform_vector3(v),
-                    _ => m.inverse().transform_vector3(v),
+                    _ => normal_xform(m, matches!(kind, 2 | 6), v),
                 };
-                let dimensions = if kind == 8 {
-                    2
-                } else if three_d {
-                    3
-                } else {
-                    p.len()
-                };
+                // A 2D layer answers in 2D whatever it was given (AE 26).
+                let dimensions = if three_d && kind != 8 { 3 } else { 2 };
                 Ok::<_, rquickjs::Error>(r.to_array()[..dimensions].to_vec())
             },
         )?,
@@ -2335,6 +2577,61 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 None => Ok(None),
             }
         })?,
+    )?;
+
+    // Data footage (AE's data-driven animation): sourceText, dataValue, dataKey*.
+    h.set(
+        "dataText",
+        Function::new(ctx.clone(), |name: String| {
+            scope_data(&name).map(|d| d.text.to_string())
+        })?,
+    )?;
+    h.set(
+        "dataValue",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, name: String, path: Vec<f64>, t: f64| {
+                let path: Vec<usize> = path.iter().map(|i| i.max(0.0) as usize).collect();
+                match scope_data(&name).and_then(|d| d.source.value(&path, t)) {
+                    Some(v) => data_to_js(&ctx, &v),
+                    None => Err(rquickjs::Exception::throw_range(
+                        &ctx,
+                        "dataValue: no data at this path",
+                    )),
+                }
+            },
+        )?,
+    )?;
+    h.set(
+        "dataKeys",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>,
+             name: String,
+             path: Vec<f64>,
+             t0: Option<f64>,
+             t1: Option<f64>,
+             what: String| {
+                let path: Vec<usize> = path.iter().map(|i| i.max(0.0) as usize).collect();
+                let Some(d) = scope_data(&name) else {
+                    return Err(rquickjs::Exception::throw_type(
+                        &ctx,
+                        "Footage is not a data file",
+                    ));
+                };
+                match what.as_str() {
+                    "count" => (d.source.key_count(&path).unwrap_or(0) as f64).into_js(&ctx),
+                    "times" => d.source.key_times(&path, t0, t1).into_js(&ctx),
+                    _ => {
+                        let arr = Array::new(ctx.clone())?;
+                        for (i, v) in d.source.key_values(&path, t0, t1).iter().enumerate() {
+                            arr.set(i, data_to_js(&ctx, v)?)?;
+                        }
+                        Ok(arr.into_value())
+                    }
+                }
+            },
+        )?,
     )?;
 
     h.set(

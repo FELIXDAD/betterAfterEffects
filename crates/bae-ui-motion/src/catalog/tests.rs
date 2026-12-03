@@ -33,7 +33,10 @@ fn params(text: &str) -> Value {
 /// One step of the walk: `menus.json` entries against catalog nodes.
 fn compare(ae: &[Value], ours: &[Node], path: &str, errors: &mut Vec<String>) {
     let mut a = ae.iter().peekable();
-    let mut o = ours.iter().peekable();
+    let mut o = ours
+        .iter()
+        .filter(|n| !matches!(n, Node::Item(it) if it.ae == BAE_ONLY))
+        .peekable();
     loop {
         match (a.peek(), o.peek()) {
             (None, None) => break,
@@ -114,7 +117,7 @@ fn menu_tree_matches_ae() {
     // Every AE command id appears once (MRU placeholders aside).
     let mut seen = HashSet::new();
     for (path, it) in menu_items() {
-        if it.ae != 0 {
+        if it.ae != 0 && it.ae != BAE_ONLY {
             assert!(seen.insert(it.ae), "{} listed twice ({path:?})", it.ae);
         }
     }
@@ -727,7 +730,11 @@ fn catalog_mac_lines() -> Vec<String> {
         };
         for n in nodes {
             match n {
-                Node::Item(it) if it.platform == Platform::All && it.status != Status::Dynamic => {
+                Node::Item(it)
+                    if it.platform == Platform::All
+                        && it.status != Status::Dynamic
+                        && it.ae != BAE_ONLY =>
+                {
                     if it.sorted {
                         run.get_or_insert(level.len());
                     } else {
@@ -909,6 +916,8 @@ fn mac_compare_skip(line: &str) -> bool {
         "Dark Green",
     ];
     line == "Animation > Track in Boris FX Mocha"
+        // AE fills it from the font when it opens.
+        || line.starts_with("Animation > Animate Text > Variable Font Axes > ")
         || line
             .strip_prefix("Edit > Label > ")
             .is_some_and(|c| COLORS.contains(&c))

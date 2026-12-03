@@ -76,7 +76,7 @@ pub const LABELS: &[&str] = &[
     "Brush Tool",
     "Clone Stamp Tool",
     "Eraser Tool",
-    "Roto Brush Tool",
+    "Object Matte Tool",
     "Puppet Position Pin Tool",
     "Close",
     "Minimize",

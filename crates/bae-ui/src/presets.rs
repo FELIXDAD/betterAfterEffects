@@ -36,9 +36,13 @@ pub fn motion() -> WorkspacePreset {
                         640.0,
                         Node::row(vec![
                             (320.0, Node::tabs(&["project", "effect_controls"])),
+                            // AE 26's factory Default (WS_Default.xml): the
+                            // Composition viewer alone; Footage and Layer
+                            // open in groups of their own when used.
                             (1082.0, Node::tabs(&["composition"])),
                         ]),
                     ),
+                    // AE 26 opens the Render Queue here when it is used.
                     (295.0, Node::tabs(&["timeline"])),
                 ]),
             ),
@@ -50,7 +54,8 @@ pub fn motion() -> WorkspacePreset {
                         883.0,
                         Node::frame(
                             Frame::new(&["properties", "align", "audio", "effects"])
-                                .stacked(Some(601.0)),
+                                .stacked(None)
+                                .multi(&["properties"]),
                         ),
                     ),
                 ]),
@@ -73,7 +78,11 @@ pub fn review() -> WorkspacePreset {
             (
                 599.0,
                 Node::row(vec![
-                    (505.0, Node::tabs(&["project", "effect_controls"])),
+                    // AE 26 (WS_Review.xml): Frame.io in front.
+                    (
+                        505.0,
+                        Node::tabs(&["frame_io", "project", "effect_controls"]),
+                    ),
                     (1118.0, Node::tabs(&["composition"])),
                     (
                         99.0,
@@ -124,7 +133,10 @@ pub fn agent() -> WorkspacePreset {
             ),
         ]),
     )
-    .order(2)
+    // After AE's own workspaces, so the bar reads like AE's (Default,
+    // Review, Learn, Small Screen, Standard, Libraries); BAE's Agent is in »
+    // and Window ▸ Workspace.
+    .order(30)
     .description("Watch what agents do and review their proposals.")
 }
 

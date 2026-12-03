@@ -204,3 +204,312 @@ fn evaluated_text_layer_reaches_the_provider() {
     assert_ne!(layout.content_hash(), base.content_hash());
     assert!(provider.source(&content).is_ok());
 }
+
+/// Per-character 3D (AE): an animator's Y Rotation turns every character on
+/// its own axis, seen through the comp's camera, so 60° leaves each about
+/// half as wide; without Per-character 3D the layer stays flat. With
+/// `BAE_SHOTS=<dir>` the two frames are saved as PNGs.
+#[test]
+fn per_character_3d_turns_each_character_in_3d() {
+    use bae_model::{FrameRate, Value};
+    use bae_render::fixture::SceneBuilder;
+    use bae_render::{AnimEvaluator, CompEvaluator as _, OutputAlpha, RenderRequest, Renderer};
+    let Some(gpu) = gpu() else { return };
+    if FontSystem::new().resolve("ArialMT") == FontMatch::Missing {
+        eprintln!("skipping: no Arial");
+        return;
+    }
+    let mut r = Renderer::new(gpu);
+    r.providers_mut().register(Arc::new(TextProvider::new()));
+    let mut frame = |per_char: bool| {
+        let mut b = SceneBuilder::new();
+        let comp = b
+            .comp("main", 480, 200, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        let layer = b.layer(&comp, "title", "text", None).unwrap();
+        let mut text = TextDocument::new("BAE 3D", "ArialMT", 110.0);
+        text.style.fill_color = [1., 0.6, 0.1, 1.];
+        b.set(&layer, "text:source", Value::TextDocument(Box::new(text)))
+            .unwrap();
+        b.set(&layer, "three_d", Value::Bool(true)).unwrap();
+        b.set(&layer, "text:per_char_3d", Value::Bool(per_char))
+            .unwrap();
+        b.set(&layer, "transform:position", Value::Vec3([40., 140., 0.]))
+            .unwrap();
+        b.solid_layer(&comp, "bg", [0.1, 0.1, 0.12, 1.], [480, 200], [0., 0.])
+            .unwrap();
+        let mut stage = b.into_stage();
+        let registry = bae_model::CommandRegistry::with_builtins();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let animator = registry
+            .execute(
+                &mut stage,
+                &author,
+                "text.create_animator",
+                serde_json::json!({"layer": layer, "name": "turn"}),
+            )
+            .unwrap()
+            .output["path"]
+            .clone();
+        registry
+            .execute(
+                &mut stage,
+                &author,
+                "attr.set",
+                serde_json::json!({"path": animator, "attr": "animator:rotation_y",
+                    "value": Value::Float(60.0)}),
+            )
+            .unwrap();
+        let rc = AnimEvaluator::new(None)
+            .evaluate(&stage, &comp, Time::ZERO)
+            .unwrap();
+        let frame = r.render_frame(&rc, &RenderRequest::full()).unwrap();
+        r.read_rgba8(&frame, OutputAlpha::Straight).unwrap()
+    };
+    let flat = frame(false);
+    let turned = frame(true);
+    if let Some(dir) = std::env::var_os("BAE_SHOTS") {
+        let dir = std::path::Path::new(&dir);
+        bae_render::png_out::write_rgba8(&dir.join("per-char-3d-before.png"), &flat).unwrap();
+        bae_render::png_out::write_rgba8(&dir.join("per-char-3d-after.png"), &turned).unwrap();
+    }
+    let ink =
+        |img: &bae_gpu::transfer::ImageData| img.data.chunks(4).filter(|p| p[0] > 128).count();
+    let (flat_ink, turned_ink) = (ink(&flat), ink(&turned));
+    assert!(flat_ink > 5000, "the text draws: {flat_ink}");
+    assert!(
+        turned_ink > flat_ink / 4 && turned_ink < flat_ink * 3 / 4,
+        "each character turned 60°: {turned_ink} of {flat_ink}"
+    );
+}
+
+/// Animate Text > Blur: the selected characters (here the second half) are
+/// blurred, softening their edges into wide ramps; the others stay sharp.
+/// With `BAE_SHOTS=<dir>` the two frames are saved as PNGs.
+#[test]
+fn animated_blur_softens_the_selected_characters() {
+    use bae_model::{FrameRate, Value};
+    use bae_render::fixture::SceneBuilder;
+    use bae_render::{AnimEvaluator, CompEvaluator as _, OutputAlpha, RenderRequest, Renderer};
+    let Some(gpu) = gpu() else { return };
+    if FontSystem::new().resolve("ArialMT") == FontMatch::Missing {
+        eprintln!("skipping: no Arial");
+        return;
+    }
+    let mut r = Renderer::new(gpu);
+    r.providers_mut().register(Arc::new(TextProvider::new()));
+    let mut frame = |blur: f64| {
+        let mut b = SceneBuilder::new();
+        let comp = b
+            .comp("main", 480, 200, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        let layer = b.layer(&comp, "title", "text", None).unwrap();
+        let mut text = TextDocument::new("BLUR", "ArialMT", 120.0);
+        text.style.fill_color = [1., 0.6, 0.1, 1.];
+        b.set(&layer, "text:source", Value::TextDocument(Box::new(text)))
+            .unwrap();
+        b.set(&layer, "transform:position", Value::Vec3([60., 145., 0.]))
+            .unwrap();
+        b.solid_layer(&comp, "bg", [0.1, 0.1, 0.12, 1.], [480, 200], [0., 0.])
+            .unwrap();
+        let mut stage = b.into_stage();
+        let registry = bae_model::CommandRegistry::with_builtins();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let mut run = |id: &str, params: serde_json::Value| {
+            registry
+                .execute(&mut stage, &author, id, params)
+                .unwrap()
+                .output
+        };
+        let animator = run(
+            "text.create_animator",
+            serde_json::json!({"layer": layer, "name": "soften"}),
+        )["path"]
+            .clone();
+        let selector = format!("{}/range", animator.as_str().unwrap());
+        run(
+            "attr.set",
+            serde_json::json!({"path": selector, "attr": "start", "value": Value::Float(50.0)}),
+        );
+        run(
+            "attr.set",
+            serde_json::json!({"path": animator, "attr": "animator:blur",
+                "value": Value::Vec2([blur, blur])}),
+        );
+        let rc = AnimEvaluator::new(None)
+            .evaluate(&stage, &comp, Time::ZERO)
+            .unwrap();
+        let frame = r.render_frame(&rc, &RenderRequest::full()).unwrap();
+        r.read_rgba8(&frame, OutputAlpha::Straight).unwrap()
+    };
+    let sharp = frame(0.0);
+    let blurred = frame(20.0);
+    if let Some(dir) = std::env::var_os("BAE_SHOTS") {
+        let dir = std::path::Path::new(&dir);
+        bae_render::png_out::write_rgba8(&dir.join("text-blur-before.png"), &sharp).unwrap();
+        bae_render::png_out::write_rgba8(&dir.join("text-blur-after.png"), &blurred).unwrap();
+    }
+    // Texels between the background and the fill, over "BL" (x < 180) and
+    // over "UR" (x ≥ 240).
+    let soft = |img: &bae_gpu::transfer::ImageData, right: bool| {
+        img.data
+            .chunks(4)
+            .enumerate()
+            .filter(|(i, _)| if right { i % 480 >= 240 } else { i % 480 < 180 })
+            .filter(|(_, p)| p[0] > 50 && p[0] < 200)
+            .count()
+    };
+    assert!(
+        soft(&blurred, true) > 4 * soft(&sharp, true),
+        "the right half is blurred"
+    );
+    let (l0, l1) = (soft(&sharp, false), soft(&blurred, false));
+    assert!(l1 < l0 * 2, "the left half stays sharp: {l1} vs {l0}");
+}
+
+/// Animate Text > Variable Font Axes: Font Axis Weight +300 on the second
+/// half (STIX Two Text, Regular 400 → Bold 700) makes those characters
+/// heavier; the first half keeps its ink. With `BAE_SHOTS=<dir>` the two
+/// frames are saved as PNGs.
+#[test]
+fn font_axis_weight_thickens_the_selected_characters() {
+    use bae_model::{FrameRate, Value};
+    use bae_render::fixture::SceneBuilder;
+    use bae_render::{AnimEvaluator, CompEvaluator as _, OutputAlpha, RenderRequest, Renderer};
+    let Some(gpu) = gpu() else { return };
+    if FontSystem::new().axes("STIX Two Text").is_empty() {
+        eprintln!("skipping: no variable STIX Two Text");
+        return;
+    }
+    let mut r = Renderer::new(gpu);
+    r.providers_mut().register(Arc::new(TextProvider::new()));
+    let mut frame = |weight: f64| {
+        let mut b = SceneBuilder::new();
+        let comp = b
+            .comp("main", 480, 200, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        let layer = b.layer(&comp, "title", "text", None).unwrap();
+        let mut text = TextDocument::new("Weight", "STIX Two Text", 110.0);
+        text.style.fill_color = [1., 0.6, 0.1, 1.];
+        b.set(&layer, "text:source", Value::TextDocument(Box::new(text)))
+            .unwrap();
+        b.set(&layer, "transform:position", Value::Vec3([40., 135., 0.]))
+            .unwrap();
+        b.solid_layer(&comp, "bg", [0.1, 0.1, 0.12, 1.], [480, 200], [0., 0.])
+            .unwrap();
+        let mut stage = b.into_stage();
+        let registry = bae_model::CommandRegistry::with_builtins();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let mut run = |id: &str, params: serde_json::Value| {
+            registry
+                .execute(&mut stage, &author, id, params)
+                .unwrap()
+                .output
+        };
+        let animator = run(
+            "text.create_animator",
+            serde_json::json!({"layer": layer, "name": "weigh"}),
+        )["path"]
+            .clone();
+        let selector = format!("{}/range", animator.as_str().unwrap());
+        run(
+            "attr.set",
+            serde_json::json!({"path": selector, "attr": "start", "value": Value::Float(50.0)}),
+        );
+        run(
+            "attr.set",
+            serde_json::json!({"path": animator, "attr": "animator:axis:wght",
+                "value": Value::Float(weight)}),
+        );
+        let rc = AnimEvaluator::new(None)
+            .evaluate(&stage, &comp, Time::ZERO)
+            .unwrap();
+        let frame = r.render_frame(&rc, &RenderRequest::full()).unwrap();
+        r.read_rgba8(&frame, OutputAlpha::Straight).unwrap()
+    };
+    let regular = frame(0.0);
+    let bold = frame(300.0);
+    if let Some(dir) = std::env::var_os("BAE_SHOTS") {
+        let dir = std::path::Path::new(&dir);
+        bae_render::png_out::write_rgba8(&dir.join("font-axis-before.png"), &regular).unwrap();
+        bae_render::png_out::write_rgba8(&dir.join("font-axis-after.png"), &bold).unwrap();
+    }
+    // Ink over "Wei" (x < 200) and over "ght" (x ≥ 240).
+    let ink = |img: &bae_gpu::transfer::ImageData, right: bool| {
+        img.data
+            .chunks(4)
+            .enumerate()
+            .filter(|(i, _)| if right { i % 480 >= 240 } else { i % 480 < 200 })
+            .filter(|(_, p)| p[0] > 128)
+            .count()
+    };
+    let (r0, r1) = (ink(&regular, true), ink(&bold, true));
+    assert!(r0 > 1000, "the text draws: {r0}");
+    assert!(r1 * 10 > r0 * 13, "the second half is bolder: {r1} vs {r0}");
+    let (l0, l1) = (ink(&regular, false), ink(&bold, false));
+    assert!(
+        l1.abs_diff(l0) * 20 < l0,
+        "the first half keeps its weight: {l1} vs {l0}"
+    );
+}
+
+/// Character panel Horizontal / Vertical Scale: "Scale" at 160 % horizontal
+/// and 60 % vertical draws wider and shorter than at 100 %. With
+/// `BAE_SHOTS=<dir>` the two frames are saved as PNGs.
+#[test]
+fn character_scales_stretch_the_drawn_text() {
+    use bae_model::{FrameRate, Value};
+    use bae_render::fixture::SceneBuilder;
+    use bae_render::{AnimEvaluator, CompEvaluator as _, OutputAlpha, RenderRequest, Renderer};
+    let Some(gpu) = gpu() else { return };
+    if FontSystem::new().resolve("ArialMT") == FontMatch::Missing {
+        eprintln!("skipping: no Arial");
+        return;
+    }
+    let mut r = Renderer::new(gpu);
+    r.providers_mut().register(Arc::new(TextProvider::new()));
+    let mut frame = |h: f64, v: f64| {
+        let mut b = SceneBuilder::new();
+        let comp = b
+            .comp("main", 480, 200, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        let layer = b.layer(&comp, "title", "text", None).unwrap();
+        let mut text = TextDocument::new("Scale", "ArialMT", 90.0);
+        text.style.fill_color = [1., 0.6, 0.1, 1.];
+        text.style.horizontal_scale = h;
+        text.style.vertical_scale = v;
+        b.set(&layer, "text:source", Value::TextDocument(Box::new(text)))
+            .unwrap();
+        b.set(&layer, "transform:position", Value::Vec3([30., 130., 0.]))
+            .unwrap();
+        b.solid_layer(&comp, "bg", [0.1, 0.1, 0.12, 1.], [480, 200], [0., 0.])
+            .unwrap();
+        let stage = b.into_stage();
+        let rc = AnimEvaluator::new(None)
+            .evaluate(&stage, &comp, Time::ZERO)
+            .unwrap();
+        let frame = r.render_frame(&rc, &RenderRequest::full()).unwrap();
+        r.read_rgba8(&frame, OutputAlpha::Straight).unwrap()
+    };
+    let plain = frame(100.0, 100.0);
+    let scaled = frame(160.0, 60.0);
+    if let Some(dir) = std::env::var_os("BAE_SHOTS") {
+        let dir = std::path::Path::new(&dir);
+        bae_render::png_out::write_rgba8(&dir.join("text-scale-before.png"), &plain).unwrap();
+        bae_render::png_out::write_rgba8(&dir.join("text-scale-after.png"), &scaled).unwrap();
+    }
+    // Columns and rows with ink.
+    let extent = |img: &bae_gpu::transfer::ImageData| {
+        let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);
+        for (i, p) in img.data.chunks(4).enumerate() {
+            if p[0] > 128 {
+                let (x, y) = (i % 480, i / 480);
+                (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+            }
+        }
+        ((x1 - x0) as f64, (y1 - y0) as f64)
+    };
+    let ((w0, h0), (w1, h1)) = (extent(&plain), extent(&scaled));
+    assert!((w1 / w0 - 1.6).abs() < 0.05, "1.6 × as wide: {w1} vs {w0}");
+    assert!((h1 / h0 - 0.6).abs() < 0.05, "0.6 × as tall: {h1} vs {h0}");
+}

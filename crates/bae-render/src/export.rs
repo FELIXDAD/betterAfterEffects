@@ -29,14 +29,22 @@ use parking_lot::Mutex;
 
 use crate::error::RenderError;
 use crate::eval::CompEvaluator;
-use crate::renderer::{OUTPUT_PARAMS_SIZE, OutputAlpha, RenderedFrame, Renderer, output_params};
+use crate::renderer::{
+    OUTPUT_PARAMS_SIZE, OutputAlpha, RenderedFrame, Renderer, output_params_cropped,
+};
 #[cfg(feature = "media")]
 use crate::request::BitDepth;
 use crate::request::RenderRequest;
+use crate::source::GpuImage;
 
 /// Rounds of `sampleImage` read-backs per exported frame (samples of layers
 /// whose own pixels come from samples need one more each).
 const MAX_SAMPLE_ROUNDS: usize = 4;
+
+#[cfg(feature = "media")]
+mod audio_blocks;
+#[cfg(feature = "media")]
+use audio_blocks::ExportAudio;
 
 #[cfg(feature = "media")]
 fn export_wav(
@@ -44,29 +52,28 @@ fn export_wav(
     cancel: Option<&AtomicBool>,
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
-    use bae_media::audio::time_to_sample;
-    const RATE: u32 = 48_000;
     let started = Instant::now();
     let mut report = ExportReport::default();
-    let mut mix = bae_media::mix::AudioMix::from_stage(job.stage, job.comp);
+    let mut audio = ExportAudio::new(job);
     let io_error =
         |e: std::io::Error| RenderError::Other(format!("{}: {e}", job.settings.path.display()));
-    let mut wav = bae_media::wav::WavWriter::create(&job.settings.path, RATE).map_err(io_error)?;
-    let mut buffer = [[0.0; 2]; 512];
+    let format = job.settings.audio;
+    let pcm = bae_media::pcm::Pcm::from_bits(format.bits).unwrap_or(bae_media::pcm::Pcm::Int16);
+    let mut wav = bae_media::wav::WavWriter::create_with(
+        &job.settings.path,
+        format.rate,
+        format.channels.clamp(1, 2),
+        pcm,
+    )
+    .map_err(io_error)?;
     for (index, &(frame, time)) in job.times.iter().enumerate() {
         if cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed)) {
             report.stopped = true;
             return Ok(report);
         }
-        let mut start = time_to_sample(time, RATE);
-        let end = time_to_sample(time + job.rate.frame_duration(), RATE);
-        while start < end {
-            let count = (end - start).min(buffer.len() as i64) as usize;
-            mix.render(start, RATE, &mut buffer[..count])
-                .map_err(media_error)?;
-            wav.write(&buffer[..count]).map_err(io_error)?;
-            start += count as i64;
-        }
+        audio.frame(index, |samples| {
+            wav.write_interleaved(samples).map_err(io_error)
+        })?;
         let entry = ExportedFrame {
             index,
             frame,
@@ -309,6 +316,10 @@ pub struct ExportReadback {
     target: Option<Target>,
     uniform: wgpu::Buffer,
     params: Option<[u8; OUTPUT_PARAMS_SIZE as usize]>,
+    /// Output Module Resize and Crop ([`Self::set_geometry`]).
+    resize: Option<ExportResize>,
+    crop: [i32; 4],
+    resampler: Option<Resampler>,
 }
 
 impl std::fmt::Debug for ExportReadback {
@@ -341,7 +352,18 @@ impl ExportReadback {
             target: None,
             uniform,
             params: None,
+            resize: None,
+            crop: [0; 4],
+            resampler: None,
         }
+    }
+
+    /// Frames are scaled to `resize` (when set), then `crop` ([top, left,
+    /// bottom, right] pixels; negative values add transparent ones) is taken
+    /// off, as AE's Output Module Resize and Crop.
+    pub fn set_geometry(&mut self, resize: Option<ExportResize>, crop: [i32; 4]) {
+        self.resize = resize;
+        self.crop = crop;
     }
 
     /// Frames submitted and not yet collected.
@@ -373,8 +395,14 @@ impl ExportReadback {
         tag: u64,
     ) -> Result<(), RenderError> {
         let device = self.gpu.device();
-        let [w, h] = frame.image.texel_size();
-        let (w, h) = (w.max(1), h.max(1));
+        let rendered = frame.image.texel_size();
+        let resize = self
+            .resize
+            .filter(|r| r.size != rendered && r.size[0] > 0 && r.size[1] > 0);
+        let [sw, sh] = resize.map_or(rendered, |r| r.size);
+        let [top, left, bottom, right] = self.crop.map(i64::from);
+        let w = (i64::from(sw) - left - right).clamp(1, 1 << 15) as u32;
+        let h = (i64::from(sh) - top - bottom).clamp(1, 1 << 15) as u32;
         if !self
             .target
             .as_ref()
@@ -402,9 +430,13 @@ impl ExportReadback {
                 size: [w, h],
             });
         }
-        let target = self.target.as_ref().expect("just ensured");
         // Ordered before this submission, after the earlier ones that read it.
-        let params = output_params(alpha, format.is_float());
+        let params = output_params_cropped(
+            alpha,
+            format.is_float(),
+            [self.crop[1], self.crop[0]],
+            [sw, sh],
+        );
         if self.params != Some(params) {
             self.gpu.queue().write_buffer(&self.uniform, 0, &params);
             self.params = Some(params);
@@ -431,9 +463,21 @@ impl ExportReadback {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("bae-render.export"),
         });
+        let image = match resize {
+            Some(r) => {
+                let key = (frame.image.texture.format(), rendered, r);
+                if self.resampler.as_ref().is_none_or(|s| s.key != key) {
+                    self.resampler = Some(Resampler::new(&self.gpu, key));
+                }
+                let resampler = self.resampler.as_ref().expect("just made");
+                resampler.record(device, &mut encoder, &frame.image)
+            }
+            None => frame.image.clone(),
+        };
+        let target = self.target.as_ref().expect("just ensured");
         renderer.record_output(
             &mut encoder,
-            frame,
+            &image,
             &target.view,
             format.texture_format(),
             &self.uniform,
@@ -510,16 +554,11 @@ impl ExportReadback {
     pub fn wait_next_mapped(&mut self) -> Option<Result<MappedFrame, RenderError>> {
         let item = self.in_flight.pop_front()?;
         let started = Instant::now();
-        while item.mapped.lock().is_none() {
-            if let Some(info) = self.gpu.lost_info() {
-                return Some(Err(GpuError::DeviceLost(info).into()));
-            }
-            if let Err(error) = self.gpu.device().poll(wgpu::PollType::Wait {
-                submission_index: Some(item.submission.clone()),
-                timeout: None,
-            }) {
-                return Some(Err(GpuError::from(error).into()));
-            }
+        // Not `poll(Wait)`: that holds the device lock the UI's presents need
+        // for the whole frame (see `GpuContext::wait_until`).
+        let _ = &item.submission;
+        if let Err(error) = self.gpu.wait_until(|| item.mapped.lock().is_some()) {
+            return Some(Err(error.into()));
         }
         Some(self.mapped(item, started.elapsed()))
     }
@@ -553,81 +592,6 @@ pub(crate) struct EncoderThread {
     handle: Option<std::thread::JoinHandle<Result<EncoderOutput, RenderError>>>,
 }
 
-#[cfg(feature = "media")]
-struct MovieAudio {
-    mix: bae_media::mix::AudioMix,
-    times: Vec<Time>,
-    frame_duration: Time,
-    scratch: Vec<[f32; 2]>,
-    /// The next frame whose audio goes to the encoder.
-    next: usize,
-}
-
-#[cfg(feature = "media")]
-impl MovieAudio {
-    /// Audio goes to the encoder this far ahead of the video it accompanies:
-    /// a movie writer interleaves and, with uncompressed audio, takes the next
-    /// frame only once audio past it has arrived (#793).
-    const LEAD_SECONDS: f64 = 1.0;
-
-    /// Hands over the audio of every frame up to `index` plus the lead.
-    fn push_ahead_of(
-        &mut self,
-        index: usize,
-        encoder: &mut dyn bae_media::Encoder,
-    ) -> Result<(), RenderError> {
-        let lead =
-            (Self::LEAD_SECONDS / self.frame_duration.as_seconds().max(1e-6)).ceil() as usize;
-        let end = (index + lead.max(1)).min(self.times.len());
-        if self.next >= end {
-            return Ok(());
-        }
-        while self.next < end {
-            self.push(self.next, encoder)?;
-            self.next += 1;
-        }
-        if self.next == self.times.len() {
-            encoder.end_audio().map_err(media_error)?;
-        }
-        Ok(())
-    }
-
-    fn new(job: &ExportJob<'_>) -> Option<Self> {
-        let mix = bae_media::mix::AudioMix::from_stage(job.stage, job.comp);
-        if mix.is_empty() {
-            return None;
-        }
-        Some(Self {
-            mix,
-            times: job.times.iter().map(|&(_, t)| t).collect(),
-            frame_duration: job.rate.frame_duration(),
-            scratch: Vec::new(),
-            next: 0,
-        })
-    }
-    fn push(
-        &mut self,
-        index: usize,
-        encoder: &mut dyn bae_media::Encoder,
-    ) -> Result<(), RenderError> {
-        use bae_media::audio::time_to_sample;
-        const RATE: u32 = 48_000;
-        let t = self.times[index];
-        let first = time_to_sample(t, RATE);
-        let count = time_to_sample(t + self.frame_duration, RATE) - first;
-        self.scratch.resize(count as usize, [0.0; 2]);
-        self.mix
-            .render(first, RATE, &mut self.scratch)
-            .map_err(media_error)?;
-        let block = bae_media::AudioBuffer {
-            sample_rate: RATE,
-            channels: 2,
-            samples: self.scratch.as_flattened().to_vec(),
-        };
-        encoder.push_audio(&block).map_err(media_error)
-    }
-}
-
 /// What the encoder thread did.
 #[cfg(feature = "media")]
 pub(crate) struct EncoderOutput {
@@ -644,7 +608,12 @@ impl EncoderThread {
     /// Frames that were written stay written when the export stops or fails
     /// (AE keeps the frames rendered before Stop): on an error the encoder is
     /// finished, not aborted, so complete files are kept.
-    fn spawn(mut encoder: Box<dyn bae_media::Encoder>, mut audio: Option<MovieAudio>) -> Self {
+    /// An error when the system has no thread to give (the export fails;
+    /// release builds abort on a panic).
+    fn spawn(
+        mut encoder: Box<dyn bae_media::Encoder>,
+        mut audio: Option<ExportAudio>,
+    ) -> Result<Self, RenderError> {
         let (sender, receiver) = std::sync::mpsc::sync_channel::<MappedFrame>(Self::QUEUE);
         let handle = std::thread::Builder::new()
             .name("bae-render.encode".into())
@@ -667,11 +636,11 @@ impl EncoderThread {
                 let output = encoder.finish().map_err(media_error)?;
                 Ok(EncoderOutput { output, copy })
             })
-            .expect("spawn encoder thread");
-        Self {
+            .map_err(|e| RenderError::Other(format!("cannot start the encoder thread: {e}")))?;
+        Ok(Self {
             sender: Some(sender),
             handle: Some(handle),
-        }
+        })
     }
 
     /// Queues a frame (blocks while the encoder is behind). After an encoder
@@ -751,11 +720,14 @@ pub enum ExportFormat {
     ProRes,
     /// ProRes 4444 movie with alpha (macOS).
     ProRes4444,
+    /// Apple Animation in a QuickTime container (AE's "Lossless" output
+    /// modules; every platform).
+    QuickTimeAnimation,
 }
 
 impl ExportFormat {
     /// Names accepted by [`Self::parse`] (`bae render --format`).
-    pub const NAMES: [&'static str; 11] = [
+    pub const NAMES: [&'static str; 12] = [
         "png",
         "tiff",
         "exr",
@@ -766,6 +738,7 @@ impl ExportFormat {
         "prores422",
         "prores",
         "prores4444",
+        "mov-animation",
         "wav",
     ];
 
@@ -783,6 +756,7 @@ impl ExportFormat {
             "prores422" => Self::ProRes422,
             "prores" | "mov" => Self::ProRes,
             "prores4444" => Self::ProRes4444,
+            "mov-animation" => Self::QuickTimeAnimation,
             _ => return None,
         })
     }
@@ -807,6 +781,7 @@ impl ExportFormat {
             Self::ProRes422 => "prores422",
             Self::ProRes => "prores",
             Self::ProRes4444 => "prores4444",
+            Self::QuickTimeAnimation => "mov-animation",
         }
     }
 
@@ -822,7 +797,8 @@ impl ExportFormat {
             | Self::ProRes422
             | Self::ProRes4444
             | Self::QuickTimeH264
-            | Self::QuickTimeHevc => "mov",
+            | Self::QuickTimeHevc
+            | Self::QuickTimeAnimation => "mov",
         }
     }
 
@@ -847,6 +823,233 @@ impl ExportFormat {
     }
 }
 
+/// Output Module Resize: frames scaled to `size` before Crop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ExportResize {
+    /// Output size in pixels.
+    pub size: [u32; 2],
+    /// Resize Quality High (AE's bicubic, filtered when shrinking) or Low
+    /// (bilinear).
+    pub high_quality: bool,
+}
+
+/// One axis at a time, scales a premultiplied working image on the GPU
+/// (`gpu/resample.wgsl`) into two reused textures.
+struct Resampler {
+    /// Texture format, rendered size, resize.
+    key: (wgpu::TextureFormat, [u32; 2], ExportResize),
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    across: wgpu::Buffer,
+    down: wgpu::Buffer,
+    /// Scaled across: new width, rendered height.
+    mid: GpuImage,
+    out: GpuImage,
+}
+
+impl Resampler {
+    fn new(gpu: &GpuContext, key: (wgpu::TextureFormat, [u32; 2], ExportResize)) -> Self {
+        let device = gpu.device();
+        let (format, [sw, sh], resize) = key;
+        let [dw, dh] = resize.size;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("bae-render.export.resample"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("gpu/resample.wgsl").into()),
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("bae-render.export.resample"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("bae-render.export.resample"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("bae-render.export.resample"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_full"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_resample"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let params = |src: [u32; 2], axis: u32, scale: f32| {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("bae-render.export.resample"),
+                size: 32,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let mut bytes = [0u8; 32];
+            bytes[0..4].copy_from_slice(&(src[0] as i32).to_ne_bytes());
+            bytes[4..8].copy_from_slice(&(src[1] as i32).to_ne_bytes());
+            bytes[8..12].copy_from_slice(&axis.to_ne_bytes());
+            bytes[12..16].copy_from_slice(&u32::from(resize.high_quality).to_ne_bytes());
+            bytes[16..20].copy_from_slice(&scale.to_ne_bytes());
+            gpu.queue().write_buffer(&buffer, 0, &bytes);
+            buffer
+        };
+        let across = params([sw, sh], 0, sw as f32 / dw.max(1) as f32);
+        let down = params([dw, sh], 1, sh as f32 / dh.max(1) as f32);
+        let texture = |size: [u32; 2]| {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("bae-render.export.resample"),
+                size: wgpu::Extent3d {
+                    width: size[0].max(1),
+                    height: size[1].max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            GpuImage::from_texture(texture, crate::source::ImageAlpha::Premultiplied)
+        };
+        Self {
+            key,
+            pipeline,
+            layout,
+            across,
+            down,
+            mid: texture([dw, sh]),
+            out: texture([dw, dh]),
+        }
+    }
+
+    /// Records the two passes scaling `source`; returns the scaled image.
+    fn record(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        source: &GpuImage,
+    ) -> GpuImage {
+        self.pass(device, encoder, &source.view, &self.mid, &self.across);
+        self.pass(device, encoder, &self.mid.view, &self.out, &self.down);
+        self.out.clone()
+    }
+
+    fn pass(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        input: &wgpu::TextureView,
+        target: &GpuImage,
+        params: &wgpu::Buffer,
+    ) {
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bae-render.export.resample"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(input),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: params.as_entire_binding(),
+                },
+            ],
+        });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("bae-render.export.resample"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+/// AE's Output Audio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AudioOutput {
+    /// Always a sound track (silent when the comp has no audio).
+    On,
+    /// A sound track when the comp has audio.
+    #[default]
+    Auto,
+    Off,
+}
+
+/// The sound an export writes (AE's Output Audio, sample rate, bit depth and
+/// channels).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ExportAudioFormat {
+    pub output: AudioOutput,
+    /// Samples per second.
+    pub rate: u32,
+    /// 8, 16, 24 or 32 (float) bits for uncompressed sound; AAC ignores it.
+    pub bits: u16,
+    /// 1 (mono: left and right mixed down) or 2.
+    pub channels: u16,
+}
+
+impl Default for ExportAudioFormat {
+    /// AE's: 48 kHz, 16 Bit, Stereo, Auto.
+    fn default() -> Self {
+        Self {
+            output: AudioOutput::Auto,
+            rate: 48_000,
+            bits: 16,
+            channels: 2,
+        }
+    }
+}
+
 /// How an export writes alpha.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ExportAlpha {
@@ -858,6 +1061,11 @@ pub enum ExportAlpha {
     /// RGB over the comp background, no alpha (always for codecs without
     /// alpha, like AE's "RGB" output).
     Background,
+    /// Straight colour, no alpha (AE's RGB output with Straight (Unmatted)
+    /// colour): edges keep their full colour.
+    Unmatted,
+    /// The alpha channel as an opaque grey image (AE's "Alpha" channels).
+    AlphaOnly,
 }
 
 impl ExportAlpha {
@@ -869,6 +1077,8 @@ impl ExportAlpha {
             ExportAlpha::Background => {
                 OutputAlpha::Over([background[0], background[1], background[2]])
             }
+            ExportAlpha::Unmatted => OutputAlpha::Unmatted,
+            ExportAlpha::AlphaOnly => OutputAlpha::AlphaGray,
         }
     }
 }
@@ -884,11 +1094,16 @@ pub struct ExportSettings {
     pub path: PathBuf,
     /// Format-specific compression: png `none | fastest | fast | balanced |
     /// high | 0-9`, tiff `none | lzw | deflate`, exr `none | rle | zips | zip |
-    /// piz`. `None`: [`ExportFormat::default_compression`].
+    /// piz | pxr24 | b44 | b44a | dwaa | dwab`. `None`:
+    /// [`ExportFormat::default_compression`].
     pub compression: Option<String>,
-    /// Bits per channel: png / tiff 8 or 16, exr 16 or 32. `None`: 8, EXR 16
-    /// (32 for 32-bpc projects).
+    /// Bits per channel: png 8 or 16, tiff 8, 16 or 32 (float), exr 16 or
+    /// 32. `None`: 8, EXR 16 (32 for 32-bpc projects).
     pub bits: Option<u8>,
+    /// Number of the first file of an image sequence, the next ones counting
+    /// up from it; `None`: the comp frame number (AE's Use Comp Frame
+    /// Number).
+    pub start_number: Option<i64>,
     /// Encoder threads for image sequences; `None`: one per core.
     pub threads: Option<usize>,
     /// Maximum number of GPU frames awaiting readback.
@@ -898,8 +1113,17 @@ pub struct ExportSettings {
     /// Movies: average bit rate in bits per second (AE's H.264 "target
     /// bitrate"); `None`: the encoder's default. Ignored for image sequences.
     pub bit_rate: Option<u64>,
-    /// Write uncompressed 24-bit audio to QuickTime instead of AAC.
+    /// Write uncompressed audio to QuickTime instead of AAC.
     pub pcm_audio: bool,
+    /// Sound: output, rate, bits and channels.
+    pub audio: ExportAudioFormat,
+    /// Output Module Resize.
+    pub resize: Option<ExportResize>,
+    /// Output Module Crop: pixels taken off the top, left, bottom and right
+    /// of the (resized) frame; negative values add transparent pixels.
+    pub crop: [i32; 4],
+    /// Duration mixed at a time for movie sound and standalone WAV.
+    pub audio_block: Time,
 }
 
 impl ExportSettings {
@@ -910,27 +1134,54 @@ impl ExportSettings {
             path: path.into(),
             compression: None,
             bits: None,
+            start_number: None,
             threads: None,
             frames_in_flight: READBACK_DEPTH,
             alpha: ExportAlpha::default(),
             bit_rate: None,
             pcm_audio: format.is_quicktime(),
+            audio: ExportAudioFormat {
+                output: if format == ExportFormat::Wav {
+                    AudioOutput::On
+                } else {
+                    AudioOutput::Auto
+                },
+                ..ExportAudioFormat::default()
+            },
+            resize: None,
+            crop: [0; 4],
+            audio_block: Time::ONE_SECOND,
         }
+    }
+
+    /// The size written for frames rendered at `rendered` pixels: resized,
+    /// then cropped (AE's Final Size); `None` when the crop leaves nothing.
+    pub fn final_size(&self, rendered: [u32; 2]) -> Option<[u32; 2]> {
+        let [w, h] = self.resize.map_or(rendered, |r| r.size);
+        let [top, left, bottom, right] = self.crop.map(i64::from);
+        let w = i64::from(w) - left - right;
+        let h = i64::from(h) - top - bottom;
+        let ok = |v: i64| (1..=1 << 15).contains(&v);
+        (ok(w) && ok(h)).then_some([w as u32, h as u32])
     }
 
     /// Checks the options (before any rendering).
     pub fn validate(&self, rate: FrameRate, request: &RenderRequest) -> Result<(), RenderError> {
         #[cfg(feature = "media")]
         {
+            let pcm = |bits: u16| bae_media::pcm::Pcm::from_bits(bits).is_some();
             if self.format == ExportFormat::Wav {
-                if self.bits.is_some_and(|b| b != 24)
+                if self.bits.is_some_and(|b| !pcm(u16::from(b)))
+                    || !pcm(self.audio.bits)
+                    || !(1..=2).contains(&self.audio.channels)
+                    || self.audio.rate == 0
                     || self
                         .compression
                         .as_deref()
                         .is_some_and(|c| !matches!(c, "none" | "default"))
                 {
                     return Err(RenderError::Other(
-                        "WAV supports 24-bit uncompressed PCM".into(),
+                        "WAV is mono or stereo 8, 16, 24 or 32-bit uncompressed PCM".into(),
                     ));
                 }
                 return Ok(());
@@ -1074,13 +1325,23 @@ fn encode_settings(
             Some("zips") => ExrCompression::Zips,
             Some("zip") => ExrCompression::Zip,
             Some("piz") => ExrCompression::Piz,
-            Some(_) => return Err(bad("exr (none | rle | zips | zip | piz)")),
+            Some("pxr24") => ExrCompression::Pxr24,
+            Some("b44") => ExrCompression::B44,
+            Some("b44a") => ExrCompression::B44a,
+            Some("dwaa") => ExrCompression::Dwaa,
+            Some("dwab") => ExrCompression::Dwab,
+            Some(_) => {
+                return Err(bad(
+                    "exr (none | rle | zips | zip | piz | pxr24 | b44 | b44a | dwaa | dwab)",
+                ));
+            }
         }),
         ExportFormat::H264 | ExportFormat::QuickTimeH264 => VideoCodec::H264,
         ExportFormat::Hevc | ExportFormat::QuickTimeHevc => VideoCodec::Hevc,
         ExportFormat::ProRes422 => VideoCodec::ProRes(ProResProfile::Standard),
         ExportFormat::ProRes => VideoCodec::ProRes(ProResProfile::Hq),
         ExportFormat::ProRes4444 => VideoCodec::ProRes(ProResProfile::P4444),
+        ExportFormat::QuickTimeAnimation => VideoCodec::Animation,
     };
     let mut encode = EncodeSettings::new(path, codec, size[0], size[1], rate);
     match (format, level) {
@@ -1112,7 +1373,9 @@ fn encode_settings(
     encode.alpha = match settings.alpha {
         ExportAlpha::Straight => AlphaMode::Straight,
         ExportAlpha::Premultiplied => AlphaMode::Premultiplied,
-        ExportAlpha::Background => AlphaMode::Opaque,
+        ExportAlpha::Background | ExportAlpha::Unmatted | ExportAlpha::AlphaOnly => {
+            AlphaMode::Opaque
+        }
     };
     if encode.has_alpha() && !codec.supports_alpha() {
         // RGB output shows the comp background, like AE.
@@ -1180,7 +1443,8 @@ struct SinkReport {
 }
 
 impl Sink {
-    /// The sink for frames of `size` (texels) whose first frame is `first`.
+    /// The sink for frames of `size` (texels) whose first file is numbered
+    /// `first`.
     fn create(
         job: &ExportJob<'_>,
         sequence: bool,
@@ -1205,11 +1469,15 @@ impl Sink {
                 }
             };
             // The output pass writes the alpha the encoder wants (EXR is
-            // premultiplied, codecs without alpha get the background).
+            // premultiplied, codecs without alpha get the background unless
+            // asked for unmatted colour or the alpha itself).
             let alpha_for = |encode: &bae_media::EncodeSettings| match encode.alpha {
                 bae_media::AlphaMode::Straight => ExportAlpha::Straight,
                 bae_media::AlphaMode::Premultiplied => ExportAlpha::Premultiplied,
-                _ => ExportAlpha::Background,
+                _ => match settings.alpha {
+                    a @ (ExportAlpha::Unmatted | ExportAlpha::AlphaOnly) => a,
+                    _ => ExportAlpha::Background,
+                },
             };
             if settings.format.is_image() && !sequence {
                 let encode = encode_settings(
@@ -1235,17 +1503,32 @@ impl Sink {
             };
             let mut encode =
                 encode_settings(settings, float_project, &path, size, job.rate, first)?;
-            let audio = if settings.format.is_image() {
+            let output = settings.audio.output;
+            let audio = if settings.format.is_image() || output == AudioOutput::Off {
                 None
             } else {
-                MovieAudio::new(job)
+                // On: a silent track when the comp has no audio.
+                let track = ExportAudio::new(job);
+                (output == AudioOutput::On || !track.is_empty()).then_some(track)
             };
             if audio.is_some() {
-                let mut track = bae_media::export::AudioEncodeSettings::aac_stereo();
-                if settings.pcm_audio && settings.format.is_quicktime() {
-                    track.codec = "pcm_s24le".into();
-                }
-                encode.audio = Some(track);
+                let format = settings.audio;
+                // Animation movies are written without a platform encoder:
+                // their sound is always PCM.
+                let pcm = (settings.pcm_audio && settings.format.is_quicktime())
+                    || settings.format == ExportFormat::QuickTimeAnimation;
+                let codec = if pcm {
+                    bae_media::pcm::Pcm::from_bits(format.bits)
+                        .unwrap_or(bae_media::pcm::Pcm::Int16)
+                        .codec()
+                } else {
+                    "aac"
+                };
+                encode.audio = Some(bae_media::export::AudioEncodeSettings {
+                    sample_rate: format.rate,
+                    channels: format.channels.clamp(1, 2),
+                    codec: codec.into(),
+                });
             }
             let builtin;
             let encoders = match job.encoders {
@@ -1264,7 +1547,7 @@ impl Sink {
                     .format
                     .is_image()
                     .then(|| bae_media::export::SequencePattern::parse(&path)),
-                thread: EncoderThread::spawn(encoder, audio),
+                thread: EncoderThread::spawn(encoder, audio)?,
                 alpha: alpha_for(&encode),
                 settings: encode,
                 format,
@@ -1468,7 +1751,7 @@ impl From<OutputAlpha> for bae_media::AlphaMode {
         match value {
             OutputAlpha::Straight => Self::Straight,
             OutputAlpha::Premultiplied => Self::Premultiplied,
-            OutputAlpha::Over(_) => Self::Opaque,
+            OutputAlpha::Over(_) | OutputAlpha::Unmatted | OutputAlpha::AlphaGray => Self::Opaque,
         }
     }
 }
@@ -1593,6 +1876,8 @@ struct Pending {
 }
 
 struct Run<'f> {
+    /// [`ExportSettings::start_number`].
+    start_number: Option<i64>,
     readback: ExportReadback,
     sink: Option<Sink>,
     pending: VecDeque<Pending>,
@@ -1610,7 +1895,12 @@ impl Run<'_> {
             .ok_or_else(|| RenderError::Other("readback returned an unexpected frame".into()))?;
         self.stats.readback_wait += done.wait;
         let sink = self.sink.as_mut().expect("created with the first frame");
-        let file = sink.file(pending.frame);
+        // A set Starting # counts the written frames up from it.
+        let number = match self.start_number {
+            Some(start) => Some(start + pending.index as i64),
+            None => pending.frame,
+        };
+        let file = sink.file(number);
         let (width, height) = (done.width, done.height);
         let (stall, copy) = sink.push(done, &file)?;
         self.stats.encoder_stall += stall;
@@ -1682,8 +1972,11 @@ pub fn export_frames(
             && job.times.first().is_some_and(|(frame, _)| frame.is_some()));
     let float_work = renderer.work_format(job.request) == wgpu::TextureFormat::Rgba32Float;
     let depth = job.settings.frames_in_flight.clamp(1, READBACK_DEPTH);
+    let mut readback = ExportReadback::new(renderer.gpu().clone(), depth);
+    readback.set_geometry(job.settings.resize, job.settings.crop);
     let mut run = Run {
-        readback: ExportReadback::new(renderer.gpu().clone(), depth),
+        start_number: job.settings.start_number,
+        readback,
         sink: None,
         pending: VecDeque::with_capacity(depth + 1),
         stats: ExportStats::default(),
@@ -1746,11 +2039,19 @@ pub fn export_frames(
                 }
             }
             if run.sink.is_none() {
+                let size = job
+                    .settings
+                    .final_size(rendered.image.texel_size())
+                    .ok_or_else(|| {
+                        RenderError::Other("the output module's crop leaves no pixels".into())
+                    })?;
                 run.sink = Some(Sink::create(
                     job,
                     sequence,
-                    rendered.image.texel_size(),
-                    frame.unwrap_or_default(),
+                    size,
+                    job.settings
+                        .start_number
+                        .unwrap_or_else(|| frame.unwrap_or_default()),
                     float_work,
                 )?);
             }

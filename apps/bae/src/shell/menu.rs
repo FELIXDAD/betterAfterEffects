@@ -193,6 +193,11 @@ pub struct AppMenu {
     actions: HashSet<String>,
     /// Counts [`AppMenu::sync`] calls (`MenuContext::generation`).
     generation: u64,
+    /// The keymap the shown accelerators were looked up in: they are looked
+    /// up again (a search of every binding per item) only when it changes.
+    chords_of: Option<Vec<bae_ui::keymap::Binding>>,
+    #[cfg(windows)]
+    hidden_for_preview: bool,
 }
 
 impl AppMenu {
@@ -250,9 +255,48 @@ impl AppMenu {
             assign_slots,
             actions,
             generation: 0,
+            chords_of: None,
+            #[cfg(windows)]
+            hidden_for_preview: false,
         };
         menu.set_undo_state((None, None));
         Ok(menu)
+    }
+
+    /// A full-screen video preview uses the whole client area. Muda keeps
+    /// the attached menu, its theme and its accelerator table while hidden.
+    #[cfg(windows)]
+    pub fn sync_preview_visibility(
+        &mut self,
+        window: &winit::window::Window,
+        resources: &bae_app::Resources,
+    ) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let hide = resources
+            .get::<bae_ui_motion::SharedSession>()
+            .is_some_and(|session| session.lock().fullscreen_preview());
+        if hide == self.hidden_for_preview {
+            return;
+        }
+        if let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::Win32(win32) = handle.as_raw()
+        {
+            // SAFETY: the menu is initialized on this live window's UI thread.
+            let changed = unsafe {
+                if hide {
+                    self.menu.hide_for_hwnd(win32.hwnd.get())
+                } else {
+                    self.menu.show_for_hwnd(win32.hwnd.get())
+                }
+            };
+            match changed {
+                Ok(()) => {
+                    self.hidden_for_preview = hide;
+                    tracing::debug!(hidden = hide, "full-screen preview menu visibility");
+                }
+                Err(error) => tracing::warn!("cannot change the native menu visibility: {error}"),
+            }
+        }
     }
 
     /// The invocation of a contributed item (`None` for ids this menu did not
@@ -281,6 +325,10 @@ impl AppMenu {
             .with_actions(&self.actions);
         let undo = self.undo_state.0.is_some();
         let redo = self.undo_state.1.is_some();
+        let keys_changed = self.chords_of.as_deref() != Some(keymap.bindings.as_slice());
+        if keys_changed {
+            self.chords_of = Some(keymap.bindings.clone());
+        }
         for (id, c) in &mut self.contributed {
             let enabled = if Some(id) == self.undo.as_ref() {
                 undo || text_focus
@@ -308,10 +356,12 @@ impl AppMenu {
                     .set_text(&native_text(label.as_deref().unwrap_or_default()));
                 c.label = label;
             }
-            let chord = shell_chord(keymap, &c.spec.invocation());
-            if chord != c.chord {
-                c.item.set_accelerator(chord.as_ref().and_then(accelerator));
-                c.chord = chord;
+            if keys_changed {
+                let chord = shell_chord(keymap, &c.spec.invocation());
+                if chord != c.chord {
+                    c.item.set_accelerator(chord.as_ref().and_then(accelerator));
+                    c.chord = chord;
+                }
             }
         }
     }
@@ -666,7 +716,9 @@ fn accelerator(chord: &Chord) -> Option<Accelerator> {
     Some(Accelerator::new(mods, code))
 }
 
-/// NumericPad is part of an AppKit key equivalent, so the main digits stay distinct.
+/// NumericPad is part of an AppKit key equivalent, so the main digits stay
+/// distinct. Windows has no numpad accelerators (its accelerator tables take
+/// the numpad Enter for Enter): those menu items show no shortcut there.
 #[cfg(target_os = "macos")]
 fn mac_extended_key(key: egui::Key) -> Option<Code> {
     use egui::Key as K;
@@ -694,6 +746,8 @@ fn mac_extended_key(key: egui::Key) -> Option<Code> {
         K::F33 => Code::Numpad7,
         K::F34 => Code::Numpad8,
         K::F35 => Code::Numpad9,
+        // ⌤, not ↩: AppKit's key equivalent for the keypad Enter.
+        bae_ui::keymap::PAD_ENTER => Code::NumpadEnter,
         _ => return None,
     })
 }
@@ -965,6 +1019,15 @@ mod tests {
         assert_eq!(
             a("Cmd+CloseBracket"),
             Some(Accelerator::new(cmd, Code::BracketRight))
+        );
+        // AE's Open Layer Source: ⌥⌤ on macOS; none on Windows, where the
+        // accelerator would also take the main Enter.
+        let pad =
+            cfg!(target_os = "macos").then(|| Accelerator::new(Modifiers::ALT, Code::NumpadEnter));
+        assert_eq!(a("Alt+PadEnter"), pad);
+        assert_eq!(
+            a("Alt+Enter"),
+            Some(Accelerator::new(Modifiers::ALT, Code::Enter))
         );
     }
 

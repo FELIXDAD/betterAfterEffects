@@ -34,9 +34,11 @@
 
 pub mod anim;
 mod assets;
+pub mod bars;
 pub mod blend;
 pub mod cache;
 pub mod camera;
+mod display_color;
 pub mod effect;
 mod error;
 pub mod eval;
@@ -52,12 +54,14 @@ pub mod graph;
 pub mod input;
 pub mod light;
 pub mod mask;
+pub mod model;
 mod module;
 pub mod motion;
 pub mod paint;
 mod parameter_track;
 pub mod png_out;
 pub mod pool;
+pub mod puppet;
 mod renderer;
 pub mod request;
 mod sample;
@@ -65,8 +69,11 @@ pub mod source;
 pub mod testing;
 pub mod three_d;
 
-pub use anim::AnimEvaluator;
+pub use anim::{AnimEvaluator, ProxyUse};
 pub use assets::AssetFiles;
+pub use bars::{
+    ColorBars, Label, LabelMetrics, PLACEHOLDER_PROVIDER, PLACEHOLDER_SIZE, PlaceholderRef,
+};
 pub use blend::{BlendMode, MaskMode, TrackMatteMode};
 pub use cache::{CacheStats, FrameCache, FrameKey};
 pub use camera::Camera;
@@ -83,8 +90,8 @@ pub use gpu::CompositorWarmUp;
 pub use graph::EffectFrame;
 pub use graph::{RenderGraph, SourceResolver};
 pub use input::{
-    CustomContent, Dependency, FootageRef, FrameBlend, LayerContent, RenderComp, RenderEffect,
-    RenderLayer, RenderMask, TrackMatte,
+    CustomContent, Dependency, FootageRef, FrameBlend, LayerContent, ModelRef, RenderComp,
+    RenderEffect, RenderLayer, RenderMask, TrackMatte, VECTOR_FOOTAGE_PROVIDER, VectorFootageRef,
 };
 pub use light::{Light, LightKind, Material};
 pub use module::RenderModule;
@@ -97,8 +104,8 @@ pub use request::{
     BitDepth, BlendSpace, ColorContext, RenderPurpose, RenderRequest, Resolution, WorkFormat,
 };
 pub use source::{
-    EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceProvider, SourceProviders,
-    SourceRequest,
+    ContentPlane, EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceProvider,
+    SourceProviders, SourceRequest,
 };
 
 thread_local! {

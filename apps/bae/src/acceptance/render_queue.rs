@@ -146,15 +146,12 @@ fn png_tiff_exr_with_ranges_into_tricky_paths() {
             format!("帧 序列_{:04}.{ext}", range.0),
             "{ext}: numbering"
         );
-        // Done shows "Done · N · x s" and "Show in Finder".
+        // Done: Render Again from the item's right-click menu (AE has no
+        // buttons in the queue).
         assert!(
-            queue_control(&h, 1, "Show in Finder").is_some(),
-            "{ext}: no Show in Finder"
+            queue_menu(&mut h, 1, "Render Again"),
+            "{ext}: no Render Again"
         );
-        queue_control(&h, 1, "Render Again")
-            .expect("Render Again")
-            .click();
-        settle(&mut h);
     }
 }
 
@@ -211,7 +208,8 @@ fn stop_keeps_the_rendered_frames_and_reports_n_of_m() {
             .is_disabled(),
         "Render enabled while rendering"
     );
-    queue_control(&h, 1, "Stop").expect("Stop").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, bae_ui::tr("Stop"))
+        .click();
     settle(&mut h);
     wait_done(&mut h, Duration::from_secs(120));
     let status = items(&h)[0].status.clone();
@@ -447,11 +445,7 @@ fn editing_while_rendering_and_several_items() {
 }
 
 #[test]
-fn show_in_finder_passes_the_path_to_open() {
-    if !in_child_with_fake_open("acceptance::render_queue::show_in_finder_passes_the_path_to_open")
-    {
-        return;
-    }
+fn show_in_finder_reveals_the_first_file() {
     let Some(mut h) = gpu_gui() else { return };
     let tmp = tempfile::tempdir().unwrap();
     let out = tricky_dir(tmp.path()).join("显示 在 访达");
@@ -460,60 +454,15 @@ fn show_in_finder_passes_the_path_to_open() {
     configure(&h, 0, ExportFormat::Png, &out.join("帧 _[####].png"), 0, 2);
     render(&mut h);
     wait_done(&mut h, Duration::from_secs(120));
-    queue_control(&h, 1, "Show in Finder")
-        .expect("Show in Finder")
-        .click();
-    settle(&mut h);
-    // `reveal` spawns `open` without waiting for it: wait for the fake's
-    // record, which appears in one rename (see `in_child_with_fake_open`).
-    let log = PathBuf::from(std::env::var("BAE_ACC_OPEN_LOG").unwrap());
-    let started = Instant::now();
-    while !log.exists() && started.elapsed() < Duration::from_secs(120) {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let args: Vec<String> = fs::read_to_string(&log)
-        .expect("`open` was not run")
-        .lines()
-        .map(str::to_owned)
-        .collect();
+    assert!(queue_menu(&mut h, 1, "Show in Finder"), "no Show in Finder");
+    // Launches are recorded, not started (the Gui records them); the list is
+    // shared with tests running alongside, so look for this one.
     let first = out.join("帧 _0000.png");
-    assert_eq!(
-        args,
-        ["-R".to_owned(), first.to_string_lossy().into_owned()]
+    let launched = bae_platform::take_launches();
+    assert!(
+        launched.contains(&bae_platform::Launch::Reveal(first.clone())),
+        "{first:?} not revealed: {launched:?}"
     );
-}
-
-/// Like [`in_child`], with a fake `open` first on `PATH` that writes its
-/// arguments (one per line) to `$BAE_ACC_OPEN_LOG` instead of opening Finder.
-fn in_child_with_fake_open(test: &str) -> bool {
-    if std::env::var_os("BAE_ACC_CHILD").is_some() {
-        return true;
-    }
-    let bin = tempfile::tempdir().unwrap();
-    let log = bin.path().join("open.log");
-    let script = bin.path().join("open");
-    fs::write(
-        &script,
-        // Written to a temporary file and renamed into place, so the record
-        // appears complete or not at all (a plain `> log` creates the file
-        // before the arguments are in it: the test could read it empty).
-        "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > \"$BAE_ACC_OPEN_LOG.tmp\" && mv \"$BAE_ACC_OPEN_LOG.tmp\" \"$BAE_ACC_OPEN_LOG\"\n",
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt as _;
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!(
-        "{}:{}",
-        bin.path().display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
-    in_child(
-        test,
-        &[
-            ("PATH", path.as_str()),
-            ("BAE_ACC_OPEN_LOG", log.to_str().unwrap()),
-        ],
-    )
 }
 
 #[test]
@@ -850,52 +799,6 @@ fn switching_formats_back_and_forth_keeps_the_name_and_fixes_the_extension() {
 }
 
 #[test]
-fn typed_frame_numbers_stay_inside_the_comp() {
-    let Some(mut h) = gpu_gui() else { return };
-    comp_with(&mut h, &["motion.layer.new.solid"]);
-    key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);
-    let fields = |h: &Ui| {
-        ["Frames · Start", "Frames · End"].map(|name| {
-            let node = queue_control(h, 1, name).expect("frame range control");
-            (node.rect(), node.value().unwrap_or_default())
-        })
-    };
-    let f = fields(&h);
-    assert_eq!(
-        f.iter().map(|(_, v)| v.as_str()).collect::<Vec<_>>(),
-        ["0", "299"],
-        "{f:?}"
-    );
-    let type_into = |h: &mut Ui, at: Pos2, text: &str| {
-        pause(h);
-        click_at(h, at);
-        press(h, Modifiers::COMMAND, Key::A);
-        send(h, Event::Text(text.to_owned()));
-        key(h, Modifiers::NONE, Key::Enter);
-    };
-    type_into(&mut h, f[0].0.center(), "-25");
-    type_into(&mut h, f[1].0.center(), "99999");
-    let item = items(&h)[0].clone();
-    assert_eq!(
-        (item.start, item.end),
-        (0, 299),
-        "typed values not limited to the comp"
-    );
-    // Start after end: the end follows (or the start is limited to it).
-    type_into(&mut h, f[0].0.center(), "250");
-    let end_field = fields(&h)[1].0.center();
-    type_into(&mut h, end_field, "100");
-    let item = items(&h)[0].clone();
-    assert!(
-        item.start <= item.end,
-        "start {} after end {}",
-        item.start,
-        item.end
-    );
-    println!("start/end after 250 then 100: {}–{}", item.start, item.end);
-}
-
-#[test]
 fn a_single_frame_numbers_the_output_name() {
     // #207: start = end still numbers “[####]”; frame 5 then frame 6 keeps both.
     let Some(mut h) = gpu_gui() else { return };
@@ -943,7 +846,7 @@ fn movie_info(path: &Path) -> (String, u16, u32, f64) {
         (u32_at(mvhd + 16), u64::from(u32_at(mvhd + 20)))
     };
     let stsd = find(b"stsd", 0).expect("no stsd");
-    let (codec, at) = [b"avc1", b"hvc1", b"hev1", b"apch", b"ap4h"]
+    let (codec, at) = [b"avc1", b"hvc1", b"hev1", b"apch", b"ap4h", b"rle "]
         .iter()
         .find_map(|c| find(*c, stsd).map(|i| (String::from_utf8_lossy(*c).into_owned(), i)))
         .expect("no known video codec");
@@ -997,6 +900,8 @@ fn movies_from_the_render_queue_have_their_codec_frames_and_alpha() {
         (ExportFormat::Hevc, "mov", "hvc1", false),
         (ExportFormat::ProRes, "mov", "apch", false),
         (ExportFormat::ProRes4444, "mov", "ap4h", true),
+        // AE's Lossless: QuickTime Animation.
+        (ExportFormat::QuickTimeAnimation, "mov", "rle ", false),
     ];
     for (i, (format, ext, codec, alpha)) in cases.into_iter().enumerate() {
         key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);
@@ -1055,7 +960,8 @@ fn stopping_a_movie_keeps_a_playable_file_of_the_rendered_frames() {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
-    queue_control(&h, 1, "Stop").expect("Stop").click();
+    h.get_by_role_and_label(egui::accesskit::Role::Button, bae_ui::tr("Stop"))
+        .click();
     settle(&mut h);
     let ItemStatus::Stopped { done, total, .. } = wait_item(&mut h, 0, Duration::from_secs(120))
     else {

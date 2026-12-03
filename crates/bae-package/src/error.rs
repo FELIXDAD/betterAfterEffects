@@ -30,6 +30,8 @@ pub enum PackageError {
     Unsupported(String),
     #[error(transparent)]
     Command(#[from] CommandError),
+    #[error("cancelled")]
+    Cancelled,
 }
 
 impl From<zip::result::ZipError> for PackageError {

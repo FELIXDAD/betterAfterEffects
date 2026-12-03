@@ -117,6 +117,11 @@ pub(crate) mod flags {
     pub const LIT_SAMPLES: u32 = 2048;
     pub const DRAFT: u32 = 4096;
     pub const WIREFRAME: u32 = 8192;
+    /// 3D plane over 3D models: the matte slot holds the models' camera
+    /// depth, `occlusion` the plane's.
+    pub const OCCLUDE: u32 = 16384;
+    /// Magnified texture sampling with AE's bicubic (Keys, a = −0.75).
+    pub const BICUBIC: u32 = 32768;
 }
 
 /// Which fragment entry point a composite pipeline uses: plain draws never pay
@@ -167,6 +172,9 @@ pub(crate) struct DrawData {
     pub clips: [[f32; 4]; MAX_CLIPS],
     /// Clip count, first motion sample, sample count, lighting record offset.
     pub extra: [u32; 4],
+    /// The plane's camera depth `a·x + b·y + c` at target texel (x, y); w: 1
+    /// perspective (it is `1 / depth`), 2 orthographic.
+    pub occlusion: [f32; 4],
 }
 
 /// One motion-blur sample of a draw: target texel → input texel homography,
@@ -445,6 +453,8 @@ pub(crate) struct Shared {
     pub masks: Arc<Mutex<Option<MaskPipelines>>>,
     pub mix: Arc<Mutex<Option<crate::exec::adjust::MixPipelines>>>,
     pub dof: Arc<Mutex<Option<crate::exec::dof::DofPipelines>>>,
+    pub display_color: Arc<crate::display_color::DisplayColorPipelines>,
+    pub mesh: Arc<Mutex<Option<crate::exec::mesh::MeshPipelines>>>,
     pub shadow_map: Arc<Mutex<Option<crate::exec::shadowmap::ShadowMapPipeline>>>,
 }
 
@@ -470,6 +480,8 @@ impl Shared {
             masks: Arc::new(Mutex::new(None)),
             mix: Arc::new(Mutex::new(None)),
             dof: Arc::new(Mutex::new(None)),
+            display_color: Default::default(),
+            mesh: Arc::new(Mutex::new(None)),
             shadow_map: Arc::new(Mutex::new(None)),
         });
         all.push((Arc::downgrade(gpu), shared.clone()));
@@ -584,9 +596,21 @@ impl Shared {
             }
             self.dof.lock().get_or_insert(dof);
         }
+        if self.mesh.lock().is_none() {
+            let mut mesh = crate::exec::mesh::MeshPipelines::new(&self.device);
+            for &(format, _) in formats {
+                mesh.warm(&self.device, format);
+            }
+            self.mesh.lock().get_or_insert(mesh);
+        }
         if self.shadow_map.lock().is_none() {
             let pipeline = crate::exec::shadowmap::ShadowMapPipeline::new(&self.device);
             self.shadow_map.lock().get_or_insert(pipeline);
+        }
+        // Viewer display colour management for the usual working spaces.
+        for t in crate::display_color::common_transforms() {
+            self.display_color
+                .warm(&self.device, &self.base.output_layout, &t);
         }
     }
 }
@@ -776,7 +800,11 @@ impl Pipelines {
 
         let output_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.output"),
-            source: wgpu::ShaderSource::Wgsl(wgsl!("output.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                [wgsl!("output.wgsl"), crate::display_color::IDENTITY]
+                    .concat()
+                    .into(),
+            ),
         });
         let output_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("bae-render.output"),
@@ -860,7 +888,23 @@ impl Pipelines {
             .unwrap_or_default()
     }
 
+    /// The shared 3D model pipelines and uploaded models (created on first use).
+    pub fn mesh(&self) -> Arc<Mutex<Option<crate::exec::mesh::MeshPipelines>>> {
+        self.shared
+            .as_ref()
+            .map(|s| s.mesh.clone())
+            .unwrap_or_default()
+    }
+
     /// The shared depth-of-field pipelines (created on first use).
+    /// The shared display colour pipelines.
+    pub(crate) fn display_color(&self) -> Arc<crate::display_color::DisplayColorPipelines> {
+        self.shared
+            .as_ref()
+            .map(|s| s.display_color.clone())
+            .unwrap_or_default()
+    }
+
     pub fn dof(&self) -> Arc<Mutex<Option<crate::exec::dof::DofPipelines>>> {
         self.shared
             .as_ref()
@@ -929,6 +973,7 @@ impl Pipelines {
 
     /// A texture bind group (unused slots get the dummy texture; `shadow` is
     /// the shadow atlas of lit layers).
+    #[allow(clippy::too_many_arguments)]
     pub fn textures(
         &mut self,
         device: &wgpu::Device,
@@ -949,6 +994,7 @@ impl Pipelines {
         group
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn create_textures(
         &self,
         device: &wgpu::Device,
@@ -1211,7 +1257,7 @@ fn mask_pipeline(
 }
 
 /// A full-screen pass converting a working buffer into `format` (`output.wgsl`).
-fn output_pipeline(
+pub(crate) fn output_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
@@ -1294,8 +1340,8 @@ mod tests {
 
     #[test]
     fn draw_record_matches_wgsl_layout() {
-        // 21 vec4s: the WGSL struct stride.
-        assert_eq!(std::mem::size_of::<DrawData>(), 336);
+        // 22 vec4s: the WGSL struct stride.
+        assert_eq!(std::mem::size_of::<DrawData>(), 352);
         assert_eq!(std::mem::size_of::<SampleData>(), 48);
         assert_eq!(std::mem::size_of::<EdgeData>(), 40);
         assert_eq!(std::mem::size_of::<MaskPassData>(), 112);

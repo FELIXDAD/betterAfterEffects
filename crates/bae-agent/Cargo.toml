@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bae-anim.workspace = true
 bae-model.workspace = true
 # Packaging commands (package.*, asset.relink …), exposed to agents.
 bae-package.workspace = true
@@ -24,6 +25,8 @@ thiserror.workspace = true
 tracing.workspace = true
 parking_lot.workspace = true
 png.workspace = true
+# Endpoint tokens and session ids (OS randomness; already linked through bae-sync).
+uuid.workspace = true
 
 [dev-dependencies]
 # The official SDK's client checks interoperability (tests only, not linked into bae).

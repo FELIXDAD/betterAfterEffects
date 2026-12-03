@@ -275,11 +275,13 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
 /// The Flowchart panel.
 #[derive(Default)]
 pub struct FlowchartPanel {
+    /// AE's viewer lock: the comp a locked panel keeps charting.
+    locked: bool,
+    pinned: Option<PrimPath>,
     offset: egui::Vec2,
     options: Options,
     expanded: std::collections::HashSet<PrimPath>,
     positions: HashMap<(PrimPath, Option<PrimPath>), egui::Vec2>,
-    root: Option<PrimPath>,
     last_active: Option<PrimPath>,
     selected: Option<PrimPath>,
     rename: Option<(PrimPath, String)>,
@@ -417,11 +419,12 @@ impl FlowchartPanel {
                     query::owning_layer(cx.stage, &n.item)
                 };
                 s.selected_layers = layer.into_iter().collect();
-                s.selected_effects = if n.kind == Kind::Effect {
-                    vec![n.item.clone()]
+                if n.kind == Kind::Effect {
+                    s.select_effects(vec![n.item.clone()]);
                 } else {
-                    vec![]
-                };
+                    s.selected_effects.clear();
+                    s.selected_groups.clear();
+                }
             }
         }
         self.last_active.clone_from(&s.active_comp);
@@ -495,26 +498,43 @@ impl FlowchartPanel {
 impl Panel for FlowchartPanel {
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
         // AE: "Flowchart <comp>".
+        let session = common::session(cx.resources);
+        let s = session.lock();
         let comp = self
-            .root
+            .pinned
             .clone()
-            .or_else(|| common::session(cx.resources).lock().active_comp.clone());
+            .filter(|_| self.locked)
+            .or_else(|| s.flowchart_root.clone())
+            .or_else(|| s.active_comp.clone());
         let name = comp.map_or_else(
             || tr("(none)").to_owned(),
             |c| bae_motion::query::display_name_of(cx.stage, &c),
         );
         TabInfo::new(format!("{} {name}", tr("Flowchart")))
+            .viewer()
+            .locked(self.locked)
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
     }
 
     fn on_action(&mut self, action: &bae_ui::Invocation, cx: &mut PanelContext<'_>) -> bool {
+        // / (AE: Zoom to 100%): the chart is drawn at 100%; back to its
+        // starting view.
+        if action.id == crate::viewer::ZOOM_100 {
+            self.offset = egui::Vec2::ZERO;
+            return true;
+        }
         let session = common::session(cx.resources);
         if let Some(item) = self
             .selected
             .as_ref()
             .filter(|p| item_kind(cx.stage, p).is_some())
         {
-            if action.id == crate::actions::ids::DELETE {
-                cx.invoke_with("item.delete", serde_json::json!({"paths":[item]}));
+            let clear = action.id == crate::actions::ids::CLEAR_WITHOUT_WARNING;
+            if clear || action.id == crate::actions::ids::DELETE {
+                crate::dialogs::delete_items::delete(cx, vec![item.clone()], !clear);
                 return true;
             }
             if action.id == crate::actions::ids::LAYER_SETTINGS {
@@ -548,18 +568,39 @@ impl Panel for FlowchartPanel {
         let p = ui.painter_at(full);
         p.rect_filled(full, 0.0, Color32::from_gray(35));
         let session = common::session(cx.resources);
-        let active = session.lock().active_comp.clone();
-        if active != self.last_active || self.root.as_ref().is_some_and(|r| !cx.stage.has_prim(r)) {
-            self.root.clone_from(&active);
+        let (active, mut root) = {
+            let s = session.lock();
+            (s.active_comp.clone(), s.flowchart_root.clone())
+        };
+        // Locked: the chart keeps its comp while another becomes active.
+        if !self.locked {
+            self.pinned = None;
+        } else if self.pinned.is_none() {
+            self.pinned = root.clone().or_else(|| active.clone());
+        }
+        if let Some(pinned) = self.pinned.clone().filter(|p| cx.stage.has_prim(p)) {
+            root = Some(pinned);
+        } else if active != self.last_active || root.as_ref().is_some_and(|r| !cx.stage.has_prim(r))
+        {
+            root.clone_from(&active);
+            session.lock().flowchart_root.clone_from(&root);
             self.last_active = active;
             self.expanded.clear();
             self.offset = egui::Vec2::ZERO;
             self.positions.clear();
             self.rename = None;
         }
-        let Some(root) = self.root.clone() else {
+        let Some(root) = root else {
             return;
         };
+        // Reveal Layer in Project Flowchart: layers shown, the comp open, the
+        // layer selected and centred.
+        let reveal = session.lock().flowchart_reveal.take();
+        if let Some(layer) = &reveal {
+            self.options.layers = true;
+            self.expanded.insert(root.clone());
+            self.selected = Some(layer.clone());
+        }
         let nodes = chart(cx.stage, &root, &self.options, &|p| {
             self.expanded.contains(p)
         });
@@ -578,7 +619,7 @@ impl Panel for FlowchartPanel {
         }
         let key_of = |n: &Node| (n.item.clone(), n.parent.map(|i| nodes[i].item.clone()));
         let origin = full.min + vec2(16.0, 16.0) + self.offset;
-        let rects: Vec<_> = nodes
+        let mut rects: Vec<_> = nodes
             .iter()
             .enumerate()
             .map(|(i, n)| {
@@ -601,6 +642,13 @@ impl Panel for FlowchartPanel {
                 )
             })
             .collect();
+        if let Some(i) = reveal.and_then(|l| nodes.iter().position(|n| n.item == l)) {
+            let delta = full.center() - rects[i].center();
+            self.offset += delta;
+            for r in &mut rects {
+                *r = r.translate(delta);
+            }
+        }
         let line = Stroke::new(1.0, color::TEXT_DIM);
         for (i, n) in nodes.iter().enumerate() {
             if let Some(parent) = n.parent {
@@ -741,8 +789,14 @@ impl Panel for FlowchartPanel {
             {
                 self.select(cx, n);
             }
-            if (title.double_clicked() || icon_resp.double_clicked()) && n.kind == Kind::Comp {
-                self.root = Some(n.item.clone());
+            if (bae_ui::clicks::double_clicked(&title)
+                || bae_ui::clicks::double_clicked(&icon_resp))
+                && n.kind == Kind::Comp
+            {
+                session.lock().flowchart_root = Some(n.item.clone());
+                if self.locked {
+                    self.pinned = Some(n.item.clone());
+                }
                 self.offset = egui::Vec2::ZERO;
                 self.positions.clear();
             }

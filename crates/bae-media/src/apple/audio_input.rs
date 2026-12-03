@@ -65,8 +65,8 @@ impl AudioInput {
             ))?;
             let format =
                 CFRetained::from_raw(NonNull::new(format.cast_mut()).expect("format on success"));
-            let pcm = settings.codec == "pcm_s24le";
-            let codec = NSNumber::new_u32(if pcm {
+            let pcm = crate::pcm::Pcm::from_codec(&settings.codec);
+            let codec = NSNumber::new_u32(if pcm.is_some() {
                 kAudioFormatLinearPCM
             } else {
                 kAudioFormatMPEG4AAC
@@ -74,21 +74,24 @@ impl AudioInput {
             let rate = NSNumber::new_u32(settings.sample_rate);
             let count = NSNumber::new_u32(channels);
             let bits = NSNumber::new_u32(192_000);
-            let depth = NSNumber::new_u32(24);
+            let depth = NSNumber::new_u32(pcm.map_or(24, |p| u32::from(p.bits())));
+            let float = NSNumber::new_bool(pcm.is_some_and(|p| p.is_float()));
             let no = NSNumber::new_bool(false);
             let mut properties = vec![
                 (AVFormatIDKey.expect("audio format"), any(&*codec)),
                 (AVSampleRateKey.expect("sample rate"), any(&*rate)),
                 (AVNumberOfChannelsKey.expect("channels"), any(&*count)),
             ];
-            if pcm {
+            if pcm.is_some() {
                 properties.extend([
                     (AVLinearPCMBitDepthKey.unwrap(), any(&*depth)),
-                    (AVLinearPCMIsFloatKey.unwrap(), any(&*no)),
+                    (AVLinearPCMIsFloatKey.unwrap(), any(&*float)),
                     (AVLinearPCMIsBigEndianKey.unwrap(), any(&*no)),
                     (AVLinearPCMIsNonInterleaved.unwrap(), any(&*no)),
                 ]);
-            } else {
+            } else if channels == 2 && settings.sample_rate >= 44_100 {
+                // Other rates and mono: the encoder's own bit rate (192 kbps
+                // is out of range for them).
                 properties.push((AVEncoderBitRateKey.expect("bit rate"), any(&*bits)));
             }
             let output = dict(&properties);

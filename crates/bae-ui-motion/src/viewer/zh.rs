@@ -6,12 +6,21 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // Viewer
     ("Magnification", "放大率"),
     ("Fit", "适合"),
+    // The text menu (AE's MenuID 0296).
+    ("Edit Text...", "编辑文本..."),
+    ("Show Text Panels", "显示文字面板"),
+    ("Reveal Source Text in Timeline", "在时间轴中显示源文字"),
     ("Resolution", "分辨率"),
     ("Full", "完整"),
     ("Half", "二分之一"),
     ("Third", "三分之一"),
     ("Quarter", "四分之一"),
     ("Title/Action Safe", "标题/动作安全"),
+    // View ▸ Import / Export Guides (AE 2026 zh_CN).
+    ("Import Guides...", "导入参考..."),
+    ("Export Guides...", "导出参考..."),
+    ("Import Guides", "导入参考"),
+    ("Export Guides", "导出参考"),
     ("Grid", "网格"),
     ("Transparency Grid", "透明网格"),
     ("Pixel Aspect Ratio Correction", "像素长宽比校正"),
@@ -19,15 +28,16 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // The viewer's resolution menu.
     ("Auto", "自动"),
     ("View:", "视图:"),
-    (
-        "Double-click a layer in the Timeline to open it here.",
-        "在时间轴里双击图层，在这里打开它。",
-    ),
     ("Active Camera", "活动摄像机"),
     ("3D View Popup", "3D 视图弹出式菜单"),
     ("Select view layout", "选择视图布局"),
     // The bar's popups and tooltips (`viewer::bar`, AE 26's text).
     ("Fit up to 100%", "合适大小（最大 100%）"),
+    // AE's keyboard shortcut names (Zoom In and Resize …).
+    ("Zoom In and Resize", "放大调整大小"),
+    ("Zoom Out and Resize", "缩小调整大小"),
+    ("Zoom without Scrolling", "缩放无滚动"),
+    ("Copy Frame to Clipboard", "复制帧到剪贴板"),
     ("Magnification percentage popup", "放大百分比弹出式菜单"),
     (
         "Resolution/Down Sample Factor Popup",
@@ -55,6 +65,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Active Camera (@0)", "活动摄像机 (@0)"),
     ("Reset @0", "重置 @0"),
     ("Reset @0 Camera", "重置 @0 摄像机"),
+    // The 3D View popup's settings line (AE: CompItemButtonBar/ViewPopup).
+    ("@0 Settings...", "@0 设置..."),
+    ("@0 Camera Settings...", "@0 摄像机设置..."),
     (
         "Preview Time (Click to change Current Time)",
         "预览时间（单击可更改当前时间）",

@@ -130,12 +130,9 @@ impl Stage {
         }
         // References on the prim itself, then on its ancestors (nearest first), up to
         // the root of the referenced subtree we are composing.
-        let mut anc = Some(path.clone());
-        while let Some(a) = anc {
-            if a.is_root() {
-                break;
-            }
-            if let Some(refs) = self.local_references(&a) {
+        for a in path.self_and_ancestors() {
+            if let Some(refs) = self.local_references(a) {
+                let a = PrimPath::from_ancestor(a);
                 for r in refs {
                     let (stage, proj) = match &r.project {
                         None => (self, project),
@@ -148,18 +145,17 @@ impl Stage {
                     stage.collect(&mapped, proj, Some(&r.prim), depth + 1, walk);
                 }
             }
-            if stop_at == Some(&a) {
+            if stop_at.is_some_and(|s| s.as_str() == a) {
                 break;
             }
-            anc = a.parent();
         }
     }
 
     /// Strongest non-empty reference list authored at `path` in the local stack.
-    fn local_references(&self, path: &PrimPath) -> Option<&[Reference]> {
+    fn local_references(&self, path: &str) -> Option<&[Reference]> {
         self.stack.iter().find_map(|id| {
             self.sublayers[id]
-                .spec(path)
+                .spec_at(path)
                 .filter(|s| !s.references.is_empty())
                 .map(|s| s.references.as_slice())
         })
@@ -168,10 +164,16 @@ impl Stage {
     /// Whether `path` is a prim on the composed stage (the pseudo-root always is):
     /// its parent exists and at least one opinion is a `def`.
     pub fn has_prim(&self, path: &PrimPath) -> bool {
-        if path.is_root() {
-            return true;
-        }
-        path.parent().is_some_and(|p| self.has_prim(&p)) && self.is_defined_here(path)
+        // Every ancestor needs a `def` opinion. A local one settles it without
+        // composing references (and without building the ancestors' paths):
+        // the panels ask this for every layer on every frame.
+        path.self_and_ancestors().all(|p| {
+            self.stack.iter().any(|id| {
+                self.sublayers[id]
+                    .spec_at(p)
+                    .is_some_and(|s| s.specifier == Specifier::Def)
+            }) || self.is_defined_here(&PrimPath::from_ancestor(p))
+        })
     }
 
     fn is_defined_here(&self, path: &PrimPath) -> bool {

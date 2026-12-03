@@ -42,9 +42,8 @@ struct ChannelEffect {
 }
 
 pub(crate) fn register(r: &mut Registry) {
-    r.effects.extend(depth::entries());
-    r.effects.extend(ids::entries());
-    r.prewarm.push(prewarm);
+    r.native(prewarm, depth::entries());
+    r.native(prewarm, ids::entries());
 }
 
 fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {

@@ -4,8 +4,8 @@ pub(crate) use particles::Engine;
 use particles::{Kind, builtin, prewarm};
 
 pub(crate) fn register(registry: &mut Registry) {
-    registry.prewarm.push(prewarm);
-    registry.effects.extend(
+    registry.native(
+        prewarm,
         [
             Kind::World,
             Kind::Systems,

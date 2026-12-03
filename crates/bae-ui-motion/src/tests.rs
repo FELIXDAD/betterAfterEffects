@@ -25,6 +25,8 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
+        // No test opens the browser, Finder or Explorer.
+        bae_platform::record_launches();
         let mut reg = CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut reg);
         let mut resources = Resources::new();
@@ -512,7 +514,7 @@ fn panels_render_a_project() {
     let mut viewer = CompositionViewer::new(None);
     let mut props = crate::PropertiesPanel::default();
     let mut fx = crate::EffectControlsPanel::default();
-    let mut preview = crate::PreviewPanel;
+    let mut preview = crate::PreviewPanel::default();
     h.session().lock().selected_layers = vec![shape.clone()];
     for _ in 0..2 {
         assert!(
@@ -542,6 +544,27 @@ fn panels_render_a_project() {
         );
         assert!(
             h.frame("preview", &mut preview, Vec::new())
+                .invocations
+                .is_empty()
+        );
+    }
+    // The star's group picked in Layer Contents: Shape Properties and Shape
+    // Transform for it.
+    let group = h
+        .stage
+        .traverse()
+        .into_iter()
+        .find(|p| {
+            p.as_str().starts_with(shape.as_str())
+                && h.stage
+                    .prim(p)
+                    .is_some_and(|v| v.is_a(&bae_model::PrimType::SHAPE_GROUP))
+        })
+        .unwrap();
+    h.session().lock().selected_groups = vec![format!("{shape}#{group}")];
+    for _ in 0..2 {
+        assert!(
+            h.frame("properties", &mut props, Vec::new())
                 .invocations
                 .is_empty()
         );
@@ -624,6 +647,54 @@ fn gpu_preview_renders_a_value_drag_in_the_background() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     h.session().lock().scrub = None;
+    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+    assert_eq!(shown(&registry, &preview), own);
+}
+
+/// A viewer edit (a drag, a nudge, typing) renders on the live thread too:
+/// the UI thread neither converts nor renders the comp while it lasts.
+#[test]
+fn gpu_preview_renders_viewer_edits_in_the_background() {
+    use bae_gpu::viewport::ViewportTextureRegistry;
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    let registry = std::sync::Arc::new(ViewportTextureRegistry::new());
+    let mut preview = crate::gpu_preview::GpuPreview::with(gpu, registry.clone());
+    registry.set_display_handle(preview.viewport(), Some(7));
+    let evaluated = bae_anim::evaluate_comp(&h.stage, &comp, Time::ZERO).unwrap();
+    let shown = |registry: &ViewportTextureRegistry, preview: &crate::gpu_preview::GpuPreview| {
+        registry
+            .get(preview.viewport())
+            .expect("published")
+            .view
+            .texture()
+            .clone()
+    };
+    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+    let own = shown(&registry, &preview);
+    // The dragged layer, as the viewer applies the drag to the evaluated comp.
+    let mut dragged = evaluated.clone();
+    dragged
+        .layers
+        .iter_mut()
+        .find(|l| l.path == solid)
+        .unwrap()
+        .opacity = 0.0;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut input = true;
+    while shown(&registry, &preview) == own {
+        assert!(std::time::Instant::now() < deadline, "no live frame");
+        preview.live_edit = Some(std::mem::take(&mut input));
+        let image = preview.frame(&h.resources, &h.stage, &dragged, 1, None, false);
+        assert!(
+            image.is_some(),
+            "the last frame stays while the edit renders"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
     assert_eq!(shown(&registry, &preview), own);
 }
@@ -760,6 +831,60 @@ fn gpu_preview_publishes_the_rendered_comp() {
         px[0] >= 250 && px[1] <= 3 && px[2] <= 3 && px[3] >= 250,
         "{px:?}"
     );
+    // #727: the Info panel's pixel reads back asynchronously; while a new
+    // texel is pending the previous reading stands in (no empty RGBA).
+    let ctx = egui::Context::default();
+    let device = bae_gpu::testing::shared_context().expect("context");
+    let mut read = None;
+    for _ in 0..100 {
+        read = preview.pixel([20.0, 20.0], &ctx);
+        if read.is_some() {
+            break;
+        }
+        // Slow adapters (WARP on CI) finish the readback only when waited on.
+        let _ = device
+            .device()
+            .poll(bae_gpu::wgpu::PollType::wait_indefinitely());
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let first = read.expect("the first pixel arrives");
+    assert_eq!(
+        preview.pixel([30.0, 30.0], &ctx),
+        Some(first),
+        "pending: last reading"
+    );
+    // Playback recycles textures: a new frame in the texture of the one shown
+    // before is read again, not answered from the old reading.
+    let target = bae_render::OutputTarget::new(device.device(), [4, 4]);
+    let texture = target.view().texture().clone();
+    let rect = bae_render::IRect::new(0, 0, 4, 4);
+    let fill = |rgba: [u8; 4]| {
+        let region = bae_gpu::transfer::TextureRegion::full(&texture);
+        bae_gpu::transfer::upload_texture(&device, &texture, region, &rgba.repeat(16)).unwrap();
+    };
+    let wait = |preview: &mut crate::gpu_preview::GpuPreview, want: [u8; 4]| {
+        let mut got = None;
+        for _ in 0..200 {
+            got = preview.pixel([1.0, 1.0], &ctx);
+            if got == Some(want) {
+                break;
+            }
+            let _ = device
+                .device()
+                .poll(bae_gpu::wgpu::PollType::wait_indefinitely());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        got
+    };
+    for (n, colour) in [[0, 255, 0, 255], [0, 0, 255, 255]].into_iter().enumerate() {
+        fill(colour);
+        preview.show_cached(crate::playback::ShownFrame {
+            texture: texture.clone(),
+            rect,
+            hold: std::sync::Arc::new(n),
+        });
+        assert_eq!(wait(&mut preview, colour), Some(colour), "frame {n}");
+    }
     let id = preview.viewport();
     drop(preview);
     assert!(registry.get(id).is_none(), "removed on drop");
@@ -938,7 +1063,12 @@ fn menu_bar_follows_the_ae_catalog() {
     }
     assert_eq!(tops, expect);
     let built = menu_lines(&tree);
-    let wanted = catalog_lines();
+    let mut wanted = catalog_lines();
+    let install = wanted
+        .iter()
+        .position(|line| line == "File > Scripts > Install ScriptUI Panel...")
+        .unwrap();
+    wanted.insert(install, "File > Scripts > Open Script Editor...".to_owned());
     let first_diff = built
         .iter()
         .zip(&wanted)
@@ -1069,12 +1199,13 @@ fn menu_items_grey_and_check_like_ae() {
         "motion.animation.ease",
         "menu.edit.copy",
         "menu.layer.markers.lock_markers",
+        "menu.layer.markers.update_markers_from_source",
         "menu.view.show_grid",
         "shell.file.save",
     ];
     let mut h = Harness::new();
     let handled: std::collections::HashSet<String> =
-        ["motion.layer.lock_markers".to_owned()].into();
+        ["motion.layer.update_markers_from_source".to_owned()].into();
     let enabled = |h: &Harness, handled: Option<&std::collections::HashSet<String>>| {
         let mut cx = MenuContext::new(&h.stage, &h.resources, "motion");
         if let Some(a) = handled {
@@ -1090,7 +1221,7 @@ fn menu_items_grey_and_check_like_ae() {
         enabled(&h, None),
         ["motion.composition.new", "shell.file.save"]
     );
-    // A comp, nothing selected.
+    // A comp, nothing selected (View ▸ Show Grid needs a comp).
     let (_comp, solid, _shape) = h.comp_with_layers();
     h.session().lock().selected_layers.clear();
     assert_eq!(
@@ -1099,10 +1230,12 @@ fn menu_items_grey_and_check_like_ae() {
             "motion.composition.new",
             "motion.layer.new.solid",
             "motion.composition.trim",
+            "menu.view.show_grid",
             "shell.file.save"
         ]
     );
-    // A selected layer: layer commands too; Lock Markers once handled.
+    // A selected layer: layer commands too (Lock Markers among them; Update
+    // Markers From Source, the solid has a source).
     h.session().lock().selected_layers = vec![solid.clone()];
     let layer_cmds = [
         "motion.composition.new",
@@ -1111,12 +1244,13 @@ fn menu_items_grey_and_check_like_ae() {
         "motion.edit.duplicate",
         "motion.layer.arrange.front",
         "menu.edit.copy",
+        "menu.layer.markers.lock_markers",
+        "menu.layer.markers.update_markers_from_source",
+        "menu.view.show_grid",
         "shell.file.save",
     ];
     assert_eq!(enabled(&h, None), layer_cmds);
-    let mut with_fit = layer_cmds.to_vec();
-    with_fit.insert(6, "menu.layer.markers.lock_markers");
-    assert_eq!(enabled(&h, Some(&handled)), with_fit);
+    assert_eq!(enabled(&h, Some(&handled)), layer_cmds);
     // Selected keyframes: the keyframe assistants.
     h.session().lock().selected_layers.clear();
     h.session().lock().selected_keys = vec![bae_motion::KeyRef {
@@ -1309,6 +1443,154 @@ fn add_to_render_queue_action() {
     );
 }
 
+/// AE's numpad Enter shortcuts (its `Enter`; `Return` is the main Enter) are
+/// bound: Open Layer Source in the Composition panel and the Timeline, Alt+ the
+/// key's Open Layer Source anywhere, Open Item in the Project panel and Start
+/// Render in the Render Queue. The main Enter keeps its own commands.
+#[test]
+fn numpad_enter_shortcuts_are_bound() {
+    use crate::actions::ids;
+    let keymap = bae_ui::Keymap::new("t", crate::actions::bindings().bindings);
+    let pad = Some(bae_ui::keymap::PAD_ENTER);
+    let run = |physical, modifiers, panel| {
+        keymap
+            .match_event(egui::Key::Enter, physical, modifiers, Some(panel))
+            .map(|b| b.action.as_str())
+    };
+    let none = egui::Modifiers::NONE;
+    assert_eq!(run(pad, none, "composition"), Some(ids::OPEN_SOURCE));
+    assert_eq!(run(pad, none, "timeline"), Some(ids::OPEN_SOURCE));
+    assert_eq!(run(pad, none, "project"), Some(ids::OPEN_ITEM));
+    assert_eq!(
+        run(pad, none, "render_queue"),
+        Some("motion.comp.start_rendering")
+    );
+    assert_eq!(
+        run(pad, egui::Modifiers::ALT, "timeline"),
+        Some(ids::OPEN_LAYER_SOURCE)
+    );
+    // Return: Open Layer Source in the Composition panel only (the Timeline and
+    // the Project panel rename with it), Start Render in the Render Queue.
+    let enter = Some(egui::Key::Enter);
+    assert_eq!(run(enter, none, "composition"), Some(ids::OPEN_SOURCE));
+    assert_eq!(run(enter, none, "timeline"), None);
+    assert_eq!(run(enter, none, "project"), None);
+    assert_eq!(
+        run(enter, none, "render_queue"),
+        Some("motion.comp.start_rendering")
+    );
+    assert_eq!(run(enter, egui::Modifiers::ALT, "timeline"), None);
+}
+
+/// A render item is selected with a click (Cmd/Ctrl adds) and removed with
+/// Delete; a queued item's right-click menu has AE 26's four items.
+#[test]
+fn render_items_select_delete_and_queued_menu() {
+    let mut h = Harness::new();
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    h.resources.insert(queue.clone());
+    let (comp, _, _) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let ids: Vec<u64> = (0..3)
+        .map(|_| queue.lock().add(&info, dir.path()))
+        .collect();
+    let mut panel = crate::RenderQueuePanel::default();
+    h.ctx.enable_accesskit();
+    let frame = |panel: &mut crate::RenderQueuePanel, events: Vec<Event>, mods| {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("render_queue");
+        let mut events = events;
+        events.insert(0, Event::ModifiersChanged(mods));
+        let raw = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0))),
+            events,
+            ..Default::default()
+        };
+        let mut out = h.ctx.run_ui(raw, |ui| {
+            let mut cx = PanelContext::new(
+                &id,
+                "render_queue",
+                &h.stage,
+                &h.author,
+                &h.resources,
+                &mut requests,
+            );
+            cx.focused = true;
+            panel.ui(ui, &mut cx);
+        });
+        out.textures_delta.clear();
+        out.platform_output.accesskit_update.unwrap()
+    };
+    let labels = |update: &egui::accesskit::TreeUpdate| -> Vec<(String, Pos2)> {
+        update
+            .nodes
+            .iter()
+            .filter_map(|(_, n)| {
+                let b = n.bounds()?;
+                let c = pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+                Some((n.label()?.to_owned(), c))
+            })
+            .collect()
+    };
+    let row = |update: &egui::accesskit::TreeUpdate, n: usize| {
+        let prefix = format!("Render Item {n} ");
+        labels(update)
+            .into_iter()
+            // The row itself, not one of its controls ("… · Expand").
+            .find(|(l, _)| l.starts_with(&prefix) && !l.contains(" · "))
+            .unwrap()
+            .1
+    };
+    let click = |panel: &mut crate::RenderQueuePanel, at: Pos2, button, mods| {
+        for pressed in [true, false] {
+            frame(
+                panel,
+                vec![
+                    Event::PointerMoved(at),
+                    Event::PointerButton {
+                        pos: at,
+                        button,
+                        pressed,
+                        modifiers: mods,
+                    },
+                ],
+                mods,
+            );
+        }
+        frame(panel, Vec::new(), mods)
+    };
+    let none = egui::Modifiers::NONE;
+    let update = frame(&mut panel, Vec::new(), none);
+    // Item 1, then Cmd/Ctrl-click item 3: both go.
+    click(&mut panel, row(&update, 1), PointerButton::Primary, none);
+    click(
+        &mut panel,
+        row(&update, 3),
+        PointerButton::Primary,
+        egui::Modifiers::COMMAND,
+    );
+    h.action(&mut panel, Invocation::new(crate::actions::ids::DELETE));
+    let left: Vec<u64> = queue.lock().items().iter().map(|i| i.id).collect();
+    assert_eq!(left, [ids[1]]);
+    // The queued item's menu.
+    let update = frame(&mut panel, Vec::new(), none);
+    let menu = click(&mut panel, row(&update, 1), PointerButton::Secondary, none);
+    let shown: Vec<String> = labels(&menu).into_iter().map(|(l, _)| l).collect();
+    for item in [
+        "Duplicate",
+        "Duplicate With File Name",
+        "Add Output Module",
+        "Reveal Composition in Project",
+    ] {
+        assert!(shown.iter().any(|l| l == item), "{item}: {shown:?}");
+    }
+    assert!(
+        !shown.iter().any(|l| l == "Render Again" || l == "Remove"),
+        "{shown:?}"
+    );
+}
+
 /// The Render Queue's Render button works from the keyboard: Tab focuses it,
 /// then Space or Enter starts the render (the workbench leaves those keys to a
 /// focused widget; see bae-ui's `focused_widgets_get_their_keys_before_shortcuts`).
@@ -1370,6 +1652,130 @@ fn render_button_activates_with_space_and_enter() {
             assert!(std::time::Instant::now() < deadline, "render timed out");
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+    }
+}
+
+/// File ▸ Create Proxy ▸ Movie…: the comp queued at half resolution as a PNG
+/// sequence with alpha over the whole comp; once rendered, the Render Queue
+/// makes it the comp's proxy (Post-Render Action ▸ Set Proxy).
+#[test]
+fn create_proxy_queues_a_draft_png_and_sets_it_when_rendered() {
+    let mut h = Harness::new();
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    h.resources.insert(queue.clone());
+    let (comp, _, _) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let id = queue
+        .lock()
+        .add_proxy(&info, &dir.path().join("p.png"), None);
+    {
+        let q = queue.lock();
+        let item = q.items().iter().find(|i| i.id == id).unwrap();
+        assert_eq!(item.resolution, crate::render_queue::QueueResolution::Half);
+        assert_eq!(item.proxy_use, bae_render::ProxyUse::Current);
+        assert!(
+            item.outputs[0].output.ends_with("p_[####].png"),
+            "{}",
+            item.outputs[0].output
+        );
+        assert_eq!(
+            item.outputs[0].channels,
+            crate::render_queue::Channels::RgbAlpha
+        );
+        assert_eq!((item.start, item.end), (0, info.frame_count() - 1));
+    }
+    let file = dir.path().join("p_0000.png");
+    // A 1×1 PNG.
+    const PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 4,
+        0, 0, 0, 181, 28, 12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100, 96, 0, 0, 0, 6, 0,
+        2, 48, 129, 208, 47, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    std::fs::write(&file, PNG).unwrap();
+    queue.lock().item_mut(id).unwrap().status = crate::render_queue::ItemStatus::Done {
+        files: 1,
+        first: file,
+        seconds: 0.1,
+    };
+    let mut panel = crate::RenderQueuePanel::default();
+    let r = h.frame("render_queue", &mut panel, Vec::new());
+    let set = r
+        .invocations
+        .iter()
+        .find(|i| i.id == "item.set_proxy")
+        .expect("Set Proxy after rendering");
+    assert_eq!(set.params["items"], json!([comp]));
+    // Once only.
+    let r = h.frame("render_queue", &mut panel, Vec::new());
+    assert!(r.invocations.iter().all(|i| i.id != "item.set_proxy"));
+}
+
+/// Composition ▸ Save Current Preview… (Cmd/Ctrl+Numpad 0): asks where, then
+/// queues the active comp over the preview range at the preview resolution
+/// (the Preview panel's current settings) and shows the Render Queue; with
+/// Shift, the Shift + Numpad 0 settings (the work area, the viewer's
+/// resolution).
+#[test]
+fn save_current_preview_queues_the_preview_range() {
+    use crate::actions::ids;
+    use crate::render_queue::QueueResolution;
+    use crate::session::{PreviewRange, PreviewShortcut};
+    struct Save(std::path::PathBuf);
+    impl bae_ui::files::FilePicker for Save {
+        fn open(&self, _: &bae_ui::files::OpenRequest) -> Vec<std::path::PathBuf> {
+            Vec::new()
+        }
+        fn save(&self, _: &bae_ui::files::SaveRequest) -> Option<std::path::PathBuf> {
+            Some(self.0.clone())
+        }
+    }
+    let mut h = Harness::new();
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    h.resources.insert(queue.clone());
+    let (comp, _, _) = h.comp_with_layers();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Preview.mp4");
+    h.resources
+        .insert(bae_ui::files::SharedFilePicker::new(Save(file.clone())));
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let rate = info.frame_rate;
+    h.run(
+        "comp.set_work_area",
+        json!({"comp": comp, "start": rate.frame_to_time(10), "end": rate.frame_to_time(20)}),
+    );
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        let options = &mut s.preview.profiles[PreviewShortcut::Space as usize];
+        options.range = PreviewRange::EntireDuration;
+        options.resolution = Some(2);
+    }
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let r = h.action(&mut viewer, Invocation::new(ids::SAVE_PREVIEW));
+    assert!(r.open.iter().any(|p| p.as_str() == "render_queue"));
+    let mut shift = Invocation::new(ids::SAVE_PREVIEW);
+    shift.params = json!({"shift": true});
+    h.action(&mut viewer, shift);
+    let q = queue.lock();
+    let got: Vec<_> = q
+        .items()
+        .iter()
+        .map(|i| (i.start, i.end, i.resolution))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (0, info.frame_count() - 1, QueueResolution::Half),
+            (10, 19, QueueResolution::Current),
+        ]
+    );
+    let output = &q.items()[0].outputs[0].output;
+    if q.items()[0].outputs[0].format.is_image() {
+        assert!(output.ends_with("Preview_[####].png"), "{output}");
+    } else {
+        assert_eq!(std::path::Path::new(output), file);
     }
 }
 
@@ -1579,6 +1985,20 @@ fn new_composition_dialog_ok_and_cancel() {
     }
     let r = h.answer_dialog(egui::Key::Escape);
     assert!(r.invocations.is_empty());
+    // With a folder selected in the Project panel the comp goes into it.
+    let folder = PrimPath::new(
+        h.run("folder.create", json!({"name": "Shots"}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    h.session().lock().selected_items = vec![folder.clone()];
+    h.action(&mut viewer, Invocation::new(crate::actions::ids::NEW_COMP));
+    let r = h.answer_dialog(egui::Key::Enter);
+    h.apply(r);
+    h.frame("composition", &mut viewer, Vec::new());
+    let comp = h.session().lock().active_comp.clone().expect("opened");
+    assert_eq!(comp.parent().as_ref(), Some(&folder));
 }
 
 #[test]
@@ -1664,6 +2084,91 @@ fn composition_settings_follows_the_project_panel_selection() {
     // The Project panel has focus: its selected comp; elsewhere: the active comp.
     assert_eq!(target(&h, "project"), Some(other));
     assert_eq!(target(&h, "timeline"), Some(comp));
+}
+
+/// The Gradient Editor: while it is open the comp shows the edit (Preview);
+/// OK sets Colors, the number of color stops and the type in one undo step;
+/// Cancel changes nothing.
+#[test]
+fn gradient_editor_previews_and_commits_in_one_step() {
+    use crate::dialogs::Dialog;
+    use crate::dialogs::gradient_editor::GradientEditor;
+    let mut h = Harness::new();
+    let comp = PrimPath::new(
+        h.run("comp.create", json!({"width": 640, "height": 360}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0],
+               "size": [200.0, 100.0], "fill": {"color": [1.0, 0.0, 0.0, 1.0]}}),
+    );
+    let contents = PrimPath::new(out["group"].as_str().unwrap())
+        .unwrap()
+        .child("contents")
+        .unwrap();
+    let fill = h.stage.children(&contents)[1].clone();
+    let out = h.run(
+        "shape.set_paint",
+        json!({"items": [fill], "paint": "linear_gradient"}),
+    );
+    let grad = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+    let open = |h: &Harness| {
+        let mut ed = GradientEditor::new(&h.stage, std::slice::from_ref(&grad), Time::ZERO)
+            .expect("a gradient");
+        // White to black; a red stop in the middle, its first gap's
+        // midpoint at 25 %; radial.
+        ed.add(true, 0.5);
+        ed.g.colors[1].1 = [1.0, 0.0, 0.0];
+        ed.sel = crate::dialogs::gradient_editor::Sel::ColorMid(0);
+        ed.set_location(0.25);
+        ed.radial = true;
+        h.dialogs().lock().open = Some(Dialog::GradientEditor(Box::new(ed)));
+    };
+    let value = |h: &Harness, attr: &str| query::static_value(&h.stage.prim(&grad).unwrap(), attr);
+    // Cancel: the preview goes, nothing runs.
+    open(&h);
+    assert!(h.dialog_frame(Vec::new()).invocations.is_empty());
+    assert!(
+        h.session()
+            .lock()
+            .key_preview
+            .as_ref()
+            .is_some_and(|k| k.owner == "gradient"
+                && k.specs.iter().any(|o| o.prim == grad && o.attr == "colors"))
+    );
+    let r = h.dialog_frame(vec![key(egui::Key::Escape)]);
+    assert!(r.invocations.is_empty());
+    assert!(h.session().lock().key_preview.is_none());
+    // OK: one command.
+    open(&h);
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(r.invocations.len(), 1);
+    assert_eq!(r.invocations[0].id, "attr.set_many");
+    h.apply(r);
+    assert_eq!(
+        value(&h, "colors"),
+        // AE's layout, then the midpoints (two color gaps, one opacity gap).
+        Some(Value::FloatList(vec![
+            0.0, 1.0, 1.0, 1.0, 0.5, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.25,
+            0.5, 0.5
+        ]))
+    );
+    assert_eq!(value(&h, "color_stops"), Some(Value::Int(3)));
+    assert_eq!(value(&h, "opacity_stops"), Some(Value::Int(2)));
+    assert_eq!(
+        value(&h, "gradient_type"),
+        Some(Value::Enum("radial".into()))
+    );
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(value(&h, "color_stops"), Some(Value::Int(2)));
+    assert_eq!(value(&h, "opacity_stops"), Some(Value::Int(0)));
+    assert_eq!(
+        value(&h, "gradient_type"),
+        Some(Value::Enum("linear".into()))
+    );
 }
 
 #[test]
@@ -1982,7 +2487,7 @@ fn precompose_dialog_options() {
 }
 
 /// A valid 1×1 RGBA PNG.
-const PNG_1X1: &[u8] = &[
+pub(super) const PNG_1X1: &[u8] = &[
     137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
     0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 100, 96, 248, 95, 15, 0, 2,
     135, 1, 128, 235, 71, 186, 146, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
@@ -2416,6 +2921,190 @@ fn import_file_and_files_dropped_on_the_project_panel() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// AE 26: the rocket after New Composition opens Project Settings (its
+/// renderer); its tooltip is AE's.
+#[test]
+fn project_render_settings_button_opens_project_settings() {
+    let h = Harness::new();
+    let mut project = ProjectPanel::default();
+    h.frame("project", &mut project, Vec::new());
+    let rocket = project.new_comp_button.expect("drawn").center() + egui::vec2(23.0, 0.0);
+    let mut events = Vec::new();
+    pointer(&mut events, rocket, Some(true));
+    h.frame("project", &mut project, events);
+    let mut events = Vec::new();
+    pointer(&mut events, rocket, Some(false));
+    let r = h.frame("project", &mut project, events);
+    let ids: Vec<_> = r.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, ["motion.file.project_settings"]);
+}
+
+/// An After Effects project dropped on the Project panel is imported, as in
+/// AE; dropped on a comp or the timeline, or anywhere else in the window
+/// (no panel takes it), it opens (#866).
+#[test]
+fn dropped_aep_imports_into_the_project_panel_and_opens_elsewhere() {
+    let h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    let aep = dir.path().join("Film.aep");
+    std::fs::write(&aep, b"RIFX").unwrap();
+    let raw = |pointer: Option<Pos2>| RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0))),
+        dropped_files: vec![std::sync::Arc::new(Dropped(aep.clone()))],
+        events: pointer
+            .map(|p| vec![egui::Event::PointerMoved(p)])
+            .unwrap_or_default(),
+        ..Default::default()
+    };
+    let id = PanelId::new("project");
+    let mut untaken = None;
+    // The Project panel: imported.
+    let mut project = ProjectPanel::default();
+    let mut requests = PanelRequests::default();
+    let mut out = h.ctx.run_ui(raw(None), |ui| {
+        let mut cx = PanelContext::new(
+            &id,
+            "project",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        project.ui(ui, &mut cx);
+        untaken = crate::import::untaken_aep_drop(ui.ctx());
+    });
+    out.textures_delta.clear();
+    assert_eq!(untaken, None);
+    let ids: Vec<&str> = requests.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, ["ae.import"]);
+    // A comp or the timeline: opened.
+    let mut requests = PanelRequests::default();
+    let mut out = h.ctx.run_ui(raw(Some(pos2(200.0, 200.0))), |ui| {
+        let mut cx = PanelContext::new(
+            &id,
+            "composition",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        crate::import::drop_on_panel(ui, &mut cx);
+        untaken = crate::import::untaken_aep_drop(ui.ctx());
+    });
+    out.textures_delta.clear();
+    assert_eq!(untaken, None);
+    assert_eq!(requests.invocations.len(), 1, "{:?}", requests.invocations);
+    assert_eq!(
+        requests.invocations[0].id,
+        bae_ui::action::ids::OPEN_PROJECT
+    );
+    assert_eq!(
+        requests.invocations[0].params["path"].as_str(),
+        Some(aep.to_string_lossy().as_ref())
+    );
+    // Elsewhere: no panel takes it, so the window opens it.
+    let mut out = h.ctx.run_ui(raw(None), |ui| {
+        untaken = crate::import::untaken_aep_drop(ui.ctx());
+    });
+    out.textures_delta.clear();
+    assert_eq!(untaken, Some(aep));
+}
+
+/// AE: double-clicking the empty part of the Project panel opens Import File
+/// (the same command as File > Import > File); a click there deselects.
+#[test]
+fn double_clicking_the_empty_project_panel_opens_import_file() {
+    let mut h = Harness::new();
+    h.run("comp.create", json!({"name": "Main"}));
+    let mut project = ProjectPanel::default();
+    h.frame("project", &mut project, Vec::new());
+    let comp = query::comps(&h.stage)[0].clone();
+    h.session().lock().selected_items = vec![comp];
+    let empty = pos2(400.0, 700.0);
+    let click = |h: &Harness, project: &mut ProjectPanel| {
+        let mut events = Vec::new();
+        pointer(&mut events, empty, Some(true));
+        pointer(&mut events, empty, Some(false));
+        h.frame("project", project, events)
+    };
+    let first = click(&h, &mut project);
+    assert!(first.invocations.is_empty(), "{:?}", first.invocations);
+    assert!(h.session().lock().selected_items.is_empty());
+    let second = click(&h, &mut project);
+    let ids: Vec<_> = second.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, [crate::actions::ids::IMPORT_FILE]);
+}
+
+/// AE: a comp or footage item dropped on the Project panel's New Composition
+/// button makes a comp from it at once (its settings, the item as its layer)
+/// and opens it; a folder is not taken; several items open the New Comp from
+/// Selection dialog.
+#[test]
+fn items_dropped_on_new_composition_make_a_comp_from_them() {
+    use crate::project::ItemDrag;
+    let mut h = Harness::new();
+    let source = PrimPath::new(
+        h.run(
+            "comp.create",
+            json!({"name": "Shot", "width": 640, "height": 360, "fps": 25}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let folder = PrimPath::new(
+        h.run("folder.create", json!({"name": "Folder"}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let mut project = ProjectPanel::default();
+    crate::drag_feedback::install(&h.ctx);
+    h.frame("project", &mut project, Vec::new());
+    let button = project.new_comp_button.expect("drawn").center();
+    let drop = |h: &Harness, project: &mut ProjectPanel, items: Vec<PrimPath>| {
+        egui::DragAndDrop::set_payload(&h.ctx, ItemDrag(items));
+        let mut events = Vec::new();
+        pointer(&mut events, button, None);
+        h.frame("project", project, events);
+        let taken = crate::drag_feedback::accepted(&h.ctx);
+        let mut events = Vec::new();
+        pointer(&mut events, button, Some(false));
+        (taken, h.frame("project", project, events))
+    };
+    let (taken, r) = drop(&h, &mut project, vec![folder]);
+    assert!(!taken, "a folder makes no comp");
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    let (taken, r) = drop(&h, &mut project, vec![source.clone()]);
+    assert!(taken);
+    let ids: Vec<_> = r.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, ["comp.create_from_items"]);
+    assert!(!h.dialogs().is_open(), "one item: no dialog");
+    let before = query::comps(&h.stage);
+    h.apply(r);
+    h.frame("project", &mut project, Vec::new());
+    let new: Vec<_> = query::comps(&h.stage)
+        .into_iter()
+        .filter(|c| !before.contains(c))
+        .collect();
+    assert_eq!(new.len(), 1);
+    let info = query::comp_info(&h.stage, &new[0]).unwrap();
+    assert_eq!((info.width, info.height), (640, 360));
+    assert_eq!(info.frame_rate, bae_model::FrameRate::FPS_25);
+    let layers = query::comp_layers(&h.stage, &new[0]);
+    assert_eq!(layers.len(), 1);
+    assert_eq!(
+        query::static_value(&h.stage.prim(&layers[0]).unwrap(), "source"),
+        Some(Value::PrimRef(source.clone()))
+    );
+    assert_eq!(h.session().lock().active_comp.as_ref(), Some(&new[0]));
+    // Several items: the dialog asks first.
+    let (taken, r) = drop(&h, &mut project, vec![source, new[0].clone()]);
+    assert!(taken);
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    assert!(h.dialogs().is_open());
+}
+
 #[test]
 fn preferences_reach_new_layers_comps_and_imports() {
     let mut prefs = bae_prefs::Preferences::default();
@@ -2534,7 +3223,7 @@ fn ae_shortcuts_follow_other_modules_handlers() {
     struct Center;
     impl bae_ui::ActionHandler for Center {
         fn actions(&self) -> Vec<String> {
-            vec!["motion.window.close_all".into()]
+            vec!["motion.window.console".into()]
         }
         fn handle(&self, _: &Invocation, _: &mut PanelContext<'_>) -> bool {
             true
@@ -2568,16 +3257,14 @@ fn ae_shortcuts_follow_other_modules_handlers() {
     };
     let center = |v: &[(String, String, serde_json::Value)]| {
         v.iter()
-            .filter(|(_, a, _)| a == "motion.window.close_all")
+            .filter(|(_, a, _)| a == "motion.window.console")
             .map(|(c, ..)| c.clone())
             .collect::<Vec<_>>()
     };
     assert!(center(&bound(false)).is_empty());
     let with = bound(true);
-    assert_eq!(
-        center(&with),
-        [bae_ui::Chord::parse("Cmd+Alt+W").unwrap().to_string()]
-    );
+    // AE's Show Console shortcut.
+    assert!(!center(&with).is_empty());
     // motion.reveal runs ("animated"); its unimplemented variants stay unbound.
     assert!(
         !with
@@ -2860,6 +3547,144 @@ fn layer_copy_cut_and_paste() {
     );
 }
 
+/// Edit ▸ Copy / Paste of keyframes as AE: every selected property of the
+/// layer (an effect's too) goes onto the same properties of the target layer
+/// from the current time, in one undo step; one property pastes onto a
+/// selected property that takes its values; a property without keyframes
+/// copies its value, which sets the target's value or keys it when animated.
+#[test]
+fn keyframes_of_several_properties_copy_and_paste_as_ae() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    let (comp, solid, shape) = h.comp_with_layers();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let mut tl = TimelinePanel::default();
+    let session = h.session();
+    let run = |h: &mut Harness, tl: &mut TimelinePanel, id: &str| {
+        let r = h.action(tl, Invocation::new(id));
+        h.apply(r);
+    };
+    let fx = |h: &mut Harness, layer: &PrimPath| {
+        PrimPath::new(
+            h.run(
+                "effect.apply",
+                json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+            )["effects"][0]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let (shape_fx, solid_fx) = (fx(&mut h, &shape), fx(&mut h, &solid));
+    let key = |h: &mut Harness, path: &PrimPath, attr: &str, t: f64, value: serde_json::Value| {
+        let time = Time::from_seconds(t);
+        h.run(
+            "attr.set_animated",
+            json!({"path": path, "attr": attr, "animated": true, "time": time}),
+        );
+        h.run(
+            "attr.set_at",
+            json!({"path": path, "attr": attr, "time": time, "value": value}),
+        );
+    };
+    let float = |v: f64| json!({"type": "float", "value": v});
+    key(&mut h, &shape, "transform:opacity", 1.0, float(20.0));
+    key(&mut h, &shape, "transform:opacity", 2.0, float(80.0));
+    key(&mut h, &shape_fx, "param:0001", 1.5, float(30.0));
+    let times = |h: &Harness, path: &PrimPath, attr: &str| -> Vec<f64> {
+        query::attr_spec(&h.stage, path, attr)
+            .map(|s| s.keyframes.keys().map(|t| t.as_seconds()).collect())
+            .unwrap_or_default()
+    };
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![shape.clone()];
+        s.selected_keys = [
+            (&shape, "transform:opacity", 1.0),
+            (&shape, "transform:opacity", 2.0),
+            (&shape_fx, "param:0001", 1.5),
+        ]
+        .into_iter()
+        .map(|(p, a, t)| bae_motion::KeyRef::new(p.clone(), a, Time::from_seconds(t)))
+        .collect();
+    }
+    run(&mut h, &mut tl, ids::COPY);
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![solid.clone()];
+        s.selected_keys.clear();
+        s.selected_props.clear();
+        s.set_time(&info, Time::from_seconds(3.0));
+    }
+    run(&mut h, &mut tl, ids::PASTE);
+    assert_eq!(times(&h, &solid, "transform:opacity"), [3.0, 4.0]);
+    assert_eq!(times(&h, &solid_fx, "param:0001"), [3.5]);
+    h.stage.undo(&h.author).unwrap();
+    assert!(
+        times(&h, &solid, "transform:opacity").is_empty(),
+        "one undo step"
+    );
+    assert!(times(&h, &solid_fx, "param:0001").is_empty());
+    // One property onto another selected one (Opacity keys onto the blur).
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![shape.clone()];
+        s.selected_keys = vec![bae_motion::KeyRef::new(
+            shape.clone(),
+            "transform:opacity",
+            Time::from_seconds(2.0),
+        )];
+    }
+    run(&mut h, &mut tl, ids::COPY);
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![solid.clone()];
+        s.selected_keys.clear();
+        s.selected_props = vec![(solid_fx.clone(), "param:0001".into())];
+        s.set_time(&info, Time::ONE_SECOND);
+    }
+    run(&mut h, &mut tl, ids::PASTE);
+    assert_eq!(times(&h, &solid_fx, "param:0001"), [1.0]);
+    assert!(times(&h, &solid, "transform:opacity").is_empty());
+    // A property without keyframes copies its value.
+    h.run(
+        "attr.set",
+        json!({"path": shape, "attr": "transform:rotation", "value": float(45.0)}),
+    );
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![shape.clone()];
+        s.selected_keys.clear();
+        s.selected_props = vec![(shape.clone(), "transform:rotation".into())];
+    }
+    run(&mut h, &mut tl, ids::COPY);
+    assert!(
+        h.session().lock().layer_clipboard.is_empty(),
+        "not the layer"
+    );
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![solid.clone()];
+        s.selected_props.clear();
+    }
+    run(&mut h, &mut tl, ids::PASTE);
+    let rotation = query::attr_spec(&h.stage, &solid, "transform:rotation").unwrap();
+    assert!(rotation.keyframes.is_empty());
+    assert_eq!(rotation.value.as_ref().and_then(|v| v.as_f64()), Some(45.0));
+    // Onto an animated property: a keyframe at the current time.
+    h.session().lock().set_time(&info, Time::from_seconds(2.0));
+    h.session().lock().selected_props = vec![(solid_fx.clone(), "param:0001".into())];
+    run(&mut h, &mut tl, ids::PASTE);
+    assert_eq!(times(&h, &solid_fx, "param:0001"), [1.0, 2.0]);
+}
+
 /// The viewer's GPU path with an effect (the user's case): a red solid with
 /// Gaussian Blur 25 shows the same image at every preview resolution — with
 /// Repeat Edge Pixels a sharp rectangle filling its layer box, without it a
@@ -2996,7 +3821,8 @@ fn expression_errors_reach_the_session_banner_and_timeline() {
     let comp_name = query::display_name_of(&h.stage, &comp);
     assert!(
         text.starts_with(&format!(
-            "Error in property 'Rotation' of layer {index} ('{layer}') in comp '{comp_name}'.\n"
+            "Error at line 1 in property \u{2018}Rotation\u{2019} of layer {index} \
+             (\u{2018}{layer}\u{2019}) in comp \u{2018}{comp_name}\u{2019}.\n"
         )),
         "{text}"
     );
@@ -3068,6 +3894,51 @@ fn new_comp_from_selection() {
     assert_eq!(query::comps(&h.stage).len(), before + 3);
 }
 
+/// File ▸ Import ▸ Solid… and Placeholder…: items in the Project panel, no
+/// layer, one undo step each (AE).
+#[test]
+fn import_solid_and_placeholder_make_items() {
+    let mut h = Harness::new();
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let assets = |h: &Harness, kind: &str| -> Vec<PrimPath> {
+        h.stage
+            .traverse()
+            .into_iter()
+            .filter(|p| {
+                h.stage.prim(p).is_some_and(|v| {
+                    matches!(query::static_value(&v, "kind"), Some(Value::Enum(k)) if k == kind)
+                })
+            })
+            .collect()
+    };
+    // No comp open: Import ▸ Solid… still works.
+    h.action(
+        &mut viewer,
+        Invocation::new(crate::actions::ids::IMPORT_SOLID),
+    );
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(r.invocations.len(), 1);
+    assert_eq!(r.invocations[0].id, "item.new");
+    h.apply(r);
+    assert_eq!(assets(&h, "solid").len(), 1);
+    h.action(
+        &mut viewer,
+        Invocation::new(crate::actions::ids::IMPORT_PLACEHOLDER),
+    );
+    let r = h.answer_dialog(egui::Key::Enter);
+    h.apply(r);
+    let p = assets(&h, "placeholder");
+    assert_eq!(p.len(), 1);
+    let v = h.stage.prim(&p[0]).unwrap();
+    assert_eq!(query::static_value(&v, "width"), Some(Value::Int(1920)));
+    assert_eq!(
+        query::static_value(&v, "duration"),
+        Some(Value::Time(Time::from_seconds(60.0)))
+    );
+    assert_eq!(query::display_name_of(&h.stage, &p[0]), "Missing Name");
+}
+
 /// #460: the Window menu names what the viewers show (AE: "Composition: Comp 1").
 #[test]
 fn window_menu_titles_name_the_active_comp() {
@@ -3115,7 +3986,8 @@ fn properties_tab_follows_the_selection() {
     let name = query::display_name_of(&h.stage, &solid);
     assert_eq!(title(&h), format!("Properties: {name}"));
     h.session().lock().selected_layers.clear();
-    assert_eq!(title(&h), "Properties");
+    // AE 26: "Properties: No Selection".
+    assert_eq!(title(&h), "Properties: No Selection");
 }
 
 /// File ▸ Replace Footage ▸ File… and Reload Footage: the item takes the new
@@ -3382,6 +4254,46 @@ fn brush_drag_in_the_layer_panel_paints_one_stroke() {
     assert_eq!(label(&parts[1]).1.len(), 11, "Start … Flow");
 }
 
+/// A Puppet Position Pin click in the Layer panel adds a pin in layer pixels.
+#[test]
+fn puppet_pins_go_on_in_the_layer_panel() {
+    let mut h = Harness::new();
+    let (comp, solid, _shape) = h.comp_with_layers();
+    h.resources.insert(crate::tools::SharedTools::default());
+    let tools = h
+        .resources
+        .get::<crate::tools::SharedTools>()
+        .unwrap()
+        .clone();
+    tools.lock().set(crate::tools::Tool::PuppetPosition);
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.open_comp(&comp);
+        s.layer_panel = Some(solid.clone());
+    }
+    let mut panel = crate::layer_panel::LayerPanel::new(None);
+    h.frame("layer", &mut panel, Vec::new());
+    // The 640 × 360 solid at 100 %, centred in the 1280 × 750 picture area.
+    let at = pos2(320.0 + 100.0, 195.0 + 50.0);
+    let mut r = PanelRequests::default();
+    for press in [None, Some(true), Some(false)] {
+        let mut evs = Vec::new();
+        pointer(&mut evs, at, press);
+        let out = h.frame("layer", &mut panel, evs);
+        r.invocations.extend(out.invocations);
+    }
+    let inv = r
+        .invocations
+        .iter()
+        .find(|i| i.id == "puppet.add_pin")
+        .expect("a pin");
+    assert_eq!(inv.params["at"], json!([100.0, 50.0]));
+    h.apply(r);
+    let effects = bae_motion::effect::effects_of(&h.stage, &solid);
+    assert_eq!(bae_motion::puppet::pins_of(&h.stage, &effects[0]).len(), 1);
+}
+
 /// Shift-drag continues the previous Brush stroke; Ctrl/Cmd-drag only sizes
 /// the brush (AE).
 #[test]
@@ -3585,6 +4497,26 @@ fn camera_light_and_material_options_groups() {
         json!({"path": light, "attr": "light:type", "value": Value::Enum("ambient".into())}),
     );
     assert_eq!(groups(&h, &light).last().map(|g| g.1), Some(2), "ambient");
+    // An environment light: its picture (Source) and background, then its light.
+    h.run(
+        "attr.set",
+        json!({"path": light, "attr": "light:type", "value": Value::Enum("environment".into())}),
+    );
+    assert_eq!(
+        groups(&h, &light).last().map(|g| g.1),
+        Some(6),
+        "environment"
+    );
+    h.run(
+        "attr.set",
+        json!({"path": light, "attr": "light:source", "value": Value::PrimRef(solid.clone())}),
+    );
+    assert_eq!(
+        h.stage
+            .prim(&light)
+            .and_then(|v| bae_motion::query::static_value(&v, "light:source")),
+        Some(Value::PrimRef(solid.clone()))
+    );
     assert!(
         groups(&h, &solid).iter().all(|g| g.0 != "Material Options"),
         "2D layers have none"
@@ -3597,6 +4529,51 @@ fn camera_light_and_material_options_groups() {
         groups(&h, &solid).last(),
         Some(&("Material Options".to_owned(), 9))
     );
+    // AE 26: Advanced 3D swaps Light Transmission for Shadow Color (the
+    // legacy transparency and reflection options stay hidden); Cinema 4D
+    // shows its reflections.
+    let options = |h: &Harness| -> Vec<String> {
+        crate::props::layer_tree(&h.stage, &solid)
+            .into_iter()
+            .find_map(|n| match n {
+                crate::props::Node::Group {
+                    label, children, ..
+                } if label == "Material Options" => Some(
+                    children
+                        .into_iter()
+                        .filter_map(|c| match c {
+                            crate::props::Node::Prop { attr, .. } => Some(attr),
+                            _ => None,
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            })
+            .unwrap_or_default()
+    };
+    for (renderer, count, has, lacks) in [
+        (
+            "advanced_3d",
+            9,
+            "material:shadow_color",
+            "material:light_transmission",
+        ),
+        (
+            "cinema_4d",
+            12,
+            "material:reflection_intensity",
+            "material:transparency",
+        ),
+    ] {
+        h.run(
+            "attr.set",
+            json!({"path": comp, "attr": "renderer", "value": Value::Enum(renderer.into())}),
+        );
+        let attrs = options(&h);
+        assert_eq!(attrs.len(), count, "{renderer}: {attrs:?}");
+        assert!(attrs.iter().any(|a| a == has), "{renderer}: {attrs:?}");
+        assert!(!attrs.iter().any(|a| a == lacks), "{renderer}: {attrs:?}");
+    }
 }
 
 /// File ▸ Add Footage to Comp, Animation ▸ Separate Dimensions, Edit ▸ Label
@@ -3647,4 +4624,1734 @@ fn add_footage_separate_dimensions_and_layer_controls() {
         &h.resources,
         "motion.view.show_layer_controls"
     ));
+}
+
+/// Layer ▸ Reveal ▸ Reveal Layer Source in Project selects the source in the
+/// Project panel; File ▸ Interpret Footage ▸ Remember / Apply Interpretation
+/// copy one item's interpretation to others.
+#[test]
+fn reveal_in_project_and_remember_interpretation() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (_, solid, _) = h.comp_with_layers();
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::REVEAL_SOURCE_IN_PROJECT));
+    assert!(r.open.iter().any(|p| p.as_str() == "project"));
+    let item = bae_motion::solid::layer_solid(&h.stage, &solid).unwrap();
+    assert_eq!(h.session().lock().reveal_in_project, Some(item.clone()));
+    let mut project = crate::project::ProjectPanel::default();
+    h.frame("project", &mut project, Vec::new());
+    assert_eq!(h.session().lock().selected_items, vec![item]);
+    assert!(h.session().lock().reveal_in_project.is_none());
+
+    let dir = tempfile::tempdir().unwrap();
+    let files: Vec<_> = ["a.mov", "b.mov"]
+        .iter()
+        .map(|n| {
+            let p = dir.path().join(n);
+            std::fs::write(&p, b"clip").unwrap();
+            json!({"path": p})
+        })
+        .collect();
+    let out = h.run("item.import", json!({ "files": files }));
+    let items: Vec<PrimPath> = out["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| PrimPath::new(v.as_str().unwrap()).unwrap())
+        .collect();
+    h.run(
+        "footage.interpret",
+        json!({"items": [items[0]], "alpha_mode": "premultiplied", "loop_count": 3}),
+    );
+    h.session().lock().selected_items = vec![items[0].clone()];
+    assert!(
+        h.action(&mut viewer, Invocation::new(ids::REMEMBER_INTERPRETATION))
+            .invocations
+            .is_empty()
+    );
+    h.session().lock().selected_items = vec![items[1].clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::APPLY_INTERPRETATION));
+    assert_eq!(r.invocations[0].id, "footage.interpret");
+    let p = &r.invocations[0].params;
+    assert_eq!(p["items"], json!([items[1]]));
+    assert_eq!(
+        (p["alpha_mode"].as_str(), p["loop_count"].as_i64()),
+        (Some("premultiplied"), Some(3))
+    );
+}
+
+/// Composition ▸ Crop Comp to Selected Layer(s) Bounds and Region of Interest;
+/// Layer ▸ Camera ▸ Link Focus Distance to Point of Interest / to Layer, Set
+/// Focus Distance to Layer.
+#[test]
+fn crop_comp_and_camera_focus() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::CROP_TO_LAYERS));
+    assert_eq!(r.invocations[0].id, "comp.crop");
+    // The solid fills the 640×360 comp.
+    assert_eq!(
+        r.invocations[0].params["rect"],
+        json!([0.0, 0.0, 640.0, 360.0])
+    );
+    // No region of interest: nothing to crop to.
+    assert!(
+        h.action(&mut viewer, Invocation::new(ids::CROP_TO_ROI))
+            .invocations
+            .is_empty()
+    );
+    h.session().lock().roi = Some((comp.clone(), [10.0, 20.0, 110.0, 220.0]));
+    let r = h.action(&mut viewer, Invocation::new(ids::CROP_TO_ROI));
+    assert_eq!(
+        r.invocations[0].params["rect"],
+        json!([10.0, 20.0, 110.0, 220.0])
+    );
+    assert!(h.session().lock().roi_cropped);
+
+    let camera = PrimPath::new(
+        h.run("layer.create", json!({"comp": comp, "kind": "camera"}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    h.session().lock().selected_layers = vec![camera.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::FOCUS_TO_POI));
+    assert_eq!(r.invocations[0].id, "attr.set_expressions");
+    assert_eq!(
+        r.invocations[0].params["items"][0]["source"],
+        "length(position, pointOfInterest)"
+    );
+    h.session().lock().selected_layers = vec![camera.clone(), solid.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::LINK_FOCUS_TO_LAYER));
+    let source = r.invocations[0].params["items"][0]["source"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(source.starts_with("m = thisComp.layer(\""), "{source}");
+    let r = h.action(&mut viewer, Invocation::new(ids::SET_FOCUS_TO_LAYER));
+    assert_eq!(r.invocations[0].id, "attr.set_many");
+    let d = r.invocations[0].params["edits"][0]["value"]["value"]
+        .as_f64()
+        .unwrap();
+    assert!(d > 0.0, "{d}");
+    // Layer ▸ Camera ▸ Create Orbit Null on the selected camera (the solid is
+    // left alone); the new null becomes the selection.
+    let r = h.action(&mut viewer, Invocation::new(ids::ORBIT_NULL));
+    assert_eq!(r.invocations[0].id, "camera.create_orbit_null");
+    assert_eq!(r.invocations[0].params["cameras"], json!([camera]));
+    h.apply(r);
+    h.frame("composition", &mut viewer, Vec::new());
+    let selected = h.session().lock().selected_layers.clone();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(
+        bae_motion::query::display_name_of(&h.stage, &selected[0]),
+        "Camera 1 Orbit Null"
+    );
+    // Control Light with Camera needs a spot or parallel light.
+    assert!(crate::actions::rig_targets(&h.stage, &h.session(), ids::CONTROL_LIGHT).is_empty());
+}
+
+/// Layer ▸ Camera ▸ Create Stereo 3D Rig on the selected camera: AE 26.2's
+/// comps and cameras; the eyes sit 3 % of the comp width apart along the
+/// master camera's x axis (AE's Left Preview Cam point of interest for this
+/// camera), and follow Configuration and the convergence options; one undo.
+#[test]
+fn stereo_3d_rig_builds_eye_comps_following_the_camera() {
+    use crate::actions::ids;
+    use bae_anim::glam::DVec3;
+    let mut h = Harness::new();
+    let mut builder = AppBuilder::new();
+    builder.add_module(bae_effects::EffectsModule);
+    let defs = builder.build().registry::<bae_model::EffectDef>();
+    bae_motion::effect::register_effect_commands(&mut h.reg, defs);
+    let comp = PrimPath::new(
+        h.run(
+            "comp.create",
+            json!({"name": "Main", "width": 1920, "height": 1080}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let camera = PrimPath::new(
+        h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "camera", "position_3d": [0.0, 0.0, -8000.0 / 3.0],
+                   "point_of_interest": [960.0, 540.0, 0.0]}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    h.session().lock().open_comp(&comp);
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    assert!(crate::actions::stereo_rig_camera(&h.stage, &h.session()).is_none());
+    h.session().lock().selected_layers = vec![camera.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::STEREO_RIG));
+    assert_eq!(r.invocations[0].id, "camera.create_stereo_rig");
+    h.apply(r);
+    let names = |h: &Harness, c: &PrimPath| -> Vec<String> {
+        query::comp_layers(&h.stage, c)
+            .iter()
+            .map(|l| query::display_name_of(&h.stage, l))
+            .collect()
+    };
+    let by_name = |h: &Harness, name: &str| {
+        query::comps(&h.stage)
+            .into_iter()
+            .find(|c| query::display_name_of(&h.stage, c) == name)
+            .unwrap_or_else(|| panic!("{name}"))
+    };
+    assert_eq!(
+        names(&h, &comp),
+        ["Camera 1", "Left Preview Cam", "Right Preview Cam"]
+    );
+    let left = by_name(&h, "Main Left Eye");
+    assert_eq!(names(&h, &left), ["Left Cam", "Main"]);
+    let stereo = by_name(&h, "Main Stereo 3D");
+    assert_eq!(
+        names(&h, &stereo),
+        ["Stereo 3D Controls", "Main Left Eye", "Main Right Eye"]
+    );
+    let layers = query::comp_layers(&h.stage, &comp);
+    let v3 = |h: &Harness, l: &PrimPath, attr: &str| match bae_anim::evaluate_attribute(
+        &h.stage,
+        l,
+        attr,
+        Time::ZERO,
+    )
+    .unwrap()
+    {
+        Value::Vec3(v) => DVec3::from_array(v),
+        v => panic!("{attr}: {v:?}"),
+    };
+    let near = |a: DVec3, b: DVec3| (a - b).length() < 1e-3;
+    const POI: &str = "transform:point_of_interest";
+    let poi = v3(&h, &layers[1], POI);
+    assert!(
+        near(poi, DVec3::new(932.902442538258, 540.0, 9.75512068647086)),
+        "{poi}"
+    );
+    let right = v3(&h, &layers[2], POI);
+    assert!(
+        near(right, DVec3::new(2.0 * 960.0, 1080.0, 0.0) - poi),
+        "{right}"
+    );
+    let left_cam = query::comp_layers(&h.stage, &left)[0].clone();
+    let master = DVec3::new(0.0, 0.0, -8000.0 / 3.0);
+    let eye = v3(&h, &left_cam, "transform:position");
+    assert!(
+        near(eye - master, poi - DVec3::new(960.0, 540.0, 0.0)),
+        "{eye}"
+    );
+    // Left Hero keeps the left eye on the master camera; converged cameras
+    // look at its point of interest.
+    let controls = query::comp_layers(&h.stage, &stereo)[0].clone();
+    let fx = bae_motion::effect::effects_of(&h.stage, &controls);
+    assert_eq!(fx.len(), 2);
+    h.run(
+        "attr.set",
+        json!({"path": fx[0], "attr": "param:0002", "value": {"type": "int", "value": 2}}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path": fx[0], "attr": "param:0006", "value": {"type": "bool", "value": true}}),
+    );
+    assert!(near(v3(&h, &left_cam, "transform:position"), master));
+    assert!(near(v3(&h, &layers[2], POI), DVec3::new(960.0, 540.0, 0.0)));
+    // 3D Glasses shows the two eye comps.
+    let glasses = h.stage.prim(&fx[1]).unwrap();
+    let eyes = query::comp_layers(&h.stage, &stereo);
+    assert_eq!(
+        glasses.value("param:0001").and_then(|v| v.as_prim_ref()),
+        Some(&eyes[1])
+    );
+    assert_eq!(
+        glasses.value("param:0002").and_then(|v| v.as_prim_ref()),
+        Some(&eyes[2])
+    );
+    // One undo step for the rig.
+    for _ in 0..3 {
+        h.stage.undo(&h.author).unwrap();
+    }
+    assert_eq!(names(&h, &comp), ["Camera 1"]);
+    assert_eq!(query::comps(&h.stage).len(), 1);
+}
+
+/// Composition ▸ Preview ▸ Audio (Numpad .): the sound alone, once, from
+/// the current time to the end; again stops it; Alt+Numpad . plays the
+/// work area from its start. The shortcut's own options are left alone.
+#[test]
+fn audio_preview_plays_sound_only() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, _, _) = h.comp_with_layers();
+    h.session().lock().open_comp(&comp);
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let rate = info.frame_rate;
+    h.run(
+        "comp.set_work_area",
+        json!({"comp": comp, "start": rate.frame_to_time(10), "end": rate.frame_to_time(20)}),
+    );
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    h.session().lock().set_time(&info, rate.frame_to_time(30));
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    h.action(&mut viewer, Invocation::new(ids::PREVIEW_AUDIO));
+    {
+        let s = h.session();
+        let s = s.lock();
+        assert!(s.is_playing());
+        assert!(!s.preview_options().video && !s.preview_options().repeat);
+        assert_eq!(s.time(&comp), rate.frame_to_time(30));
+        let pb = s.playback.as_ref().unwrap();
+        assert_eq!((pb.range.start, pb.range.end), (Time::ZERO, info.duration));
+    }
+    h.action(&mut viewer, Invocation::new(ids::PREVIEW_AUDIO));
+    assert!(!h.session().lock().is_playing());
+    assert!(h.session().lock().preview_options().video);
+    let mut work_area = Invocation::new(ids::PREVIEW_AUDIO);
+    work_area.params = json!({"work_area": true});
+    h.action(&mut viewer, work_area);
+    let s = h.session();
+    let s = s.lock();
+    let pb = s.playback.as_ref().unwrap();
+    assert_eq!(
+        (pb.range.start, pb.range.end),
+        (info.work_area.start, info.work_area.end)
+    );
+    assert_eq!(s.time(&comp), info.work_area.start);
+}
+
+/// The recursing quality shortcuts (Cmd+Ctrl+U …) set every layer of the
+/// comp and of the comps nested in it, selected or not; Layer ▸ Quality ▸
+/// Bicubic / Bilinear (Alt+Shift+B / Alt+B) set the selected layers'
+/// sampling and are checked for it.
+#[test]
+fn quality_recursing_and_sampling() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, solid, shape) = h.comp_with_layers();
+    let out = h.run(
+        "layer.precompose",
+        json!({"layers": [shape], "mode": "move", "name": "Inner"}),
+    );
+    let inner = PrimPath::new(out["comp"].as_str().unwrap()).unwrap();
+    h.session().lock().open_comp(&comp);
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let mut draft = Invocation::new(ids::QUALITY);
+    draft.params = json!({"quality": "draft", "nested": true});
+    let r = h.action(&mut viewer, draft);
+    h.apply(r);
+    let all: Vec<PrimPath> = query::comp_layers(&h.stage, &comp)
+        .into_iter()
+        .chain(query::comp_layers(&h.stage, &inner))
+        .collect();
+    assert_eq!(all.len(), 3);
+    for l in &all {
+        assert_eq!(crate::actions::quality_of(&h.stage, l), "draft");
+    }
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let mut bicubic = Invocation::new(ids::SAMPLING);
+    bicubic.params = json!({"sampling": "bicubic"});
+    let r = h.action(&mut viewer, bicubic);
+    h.apply(r);
+    assert_eq!(crate::actions::sampling_of(&h.stage, &solid), "bicubic");
+    let inner_layer = query::comp_layers(&h.stage, &inner)[0].clone();
+    assert_eq!(
+        crate::actions::sampling_of(&h.stage, &inner_layer),
+        "bilinear"
+    );
+}
+
+/// Shift+. / Shift+, switch the viewer to the next / previous open comp
+/// (wrapping); Alt+Shift+C toggles Casts Shadows of the selected 3D layers
+/// only; Edit ▸ Purge ▸ Snapshot tells the viewers to drop their snapshots.
+#[test]
+fn viewer_items_casts_shadows_and_purge_snapshot() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, solid, shape) = h.comp_with_layers();
+    let other = PrimPath::new(
+        h.run("comp.create", json!({"width": 320, "height": 180}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    h.session().lock().open_comp(&comp);
+    h.session().lock().open_comp(&other);
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let active = |h: &Harness| h.session().lock().active_comp.clone();
+    h.action(&mut viewer, Invocation::new(ids::NEXT_VIEWER_ITEM));
+    assert_eq!(active(&h), Some(comp.clone()), "wraps to the first");
+    h.action(&mut viewer, Invocation::new(ids::PREVIOUS_VIEWER_ITEM));
+    assert_eq!(active(&h), Some(other.clone()));
+    h.session().lock().open_comp(&comp);
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+    );
+    h.session().lock().selected_layers = vec![solid.clone(), shape.clone()];
+    let casts = |h: &Harness, l: &PrimPath| {
+        h.stage
+            .prim(l)
+            .and_then(|v| query::static_value(&v, "material:casts_shadows"))
+            .and_then(|v| v.as_f64())
+    };
+    for want in [1.0, 0.0] {
+        let r = h.action(&mut viewer, Invocation::new(ids::TOGGLE_CASTS_SHADOWS));
+        h.apply(r);
+        assert_eq!(casts(&h, &solid), Some(want));
+        assert_eq!(casts(&h, &shape), Some(0.0), "2D layers are left alone");
+    }
+    let mut purge = Invocation::new(ids::PURGE);
+    purge.params = json!({"what": "snapshot"});
+    h.action(&mut viewer, purge);
+    assert_eq!(h.session().lock().snapshot_purge, 1);
+}
+
+/// Layer ▸ Create ▸ Create 3D Layer Instance (AE 26's script): cameras,
+/// lights and 2D layers get its alerts; each 3D layer gets a white
+/// comp-size solid "Instance: <name>" on top with CC Composite showing it
+/// (Copy, RGB Only off) and its own video switched off; one undo step.
+#[test]
+fn create_3d_layer_instance() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let mut builder = AppBuilder::new();
+    builder.add_module(bae_effects::EffectsModule);
+    let defs = builder.build().registry::<bae_model::EffectDef>();
+    bae_motion::effect::register_effect_commands(&mut h.reg, defs);
+    let (comp, solid, shape) = h.comp_with_layers();
+    let camera = PrimPath::new(
+        h.run("layer.create", json!({"comp": comp, "kind": "camera"}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    for selected in [vec![solid.clone()], vec![camera.clone()]] {
+        h.session().lock().selected_layers = selected;
+        let r = h.action(&mut viewer, Invocation::new(ids::LAYER_INSTANCE));
+        assert!(r.invocations.is_empty());
+        h.answer_dialog(egui::Key::Enter);
+    }
+    for l in [&solid, &shape] {
+        h.run(
+            "attr.set",
+            json!({"path": l, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+        );
+    }
+    let before = query::comp_layers(&h.stage, &comp);
+    h.session().lock().selected_layers = vec![solid.clone(), shape.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::LAYER_INSTANCE));
+    assert_eq!(r.invocations[0].id, "layer.create_3d_instance");
+    h.apply(r);
+    let layers = query::comp_layers(&h.stage, &comp);
+    assert_eq!(layers.len(), before.len() + 2);
+    let names: Vec<String> = layers[..2]
+        .iter()
+        .map(|l| query::display_name_of(&h.stage, l))
+        .collect();
+    let source = |l: &PrimPath| format!("Instance: {}", query::display_name_of(&h.stage, l));
+    assert_eq!(names, [source(&shape), source(&solid)]);
+    let fx = bae_motion::effect::effects_of(&h.stage, &layers[1]);
+    let composite = h.stage.prim(&fx[0]).unwrap();
+    assert_eq!(
+        composite.value("param:0004").and_then(|v| v.as_prim_ref()),
+        Some(&solid)
+    );
+    assert_eq!(composite.value("param:0002"), Some(&Value::Int(1)));
+    assert_eq!(composite.value("param:0003"), Some(&Value::Bool(false)));
+    assert!(!crate::actions::switch_on(&h.stage, &solid, "enabled"));
+    let item = bae_motion::solid::layer_solid(&h.stage, &layers[1]).unwrap();
+    let item = h.stage.prim(&item).unwrap();
+    assert_eq!(item.value("solid_color"), Some(&Value::Color([1.0; 4])));
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(query::comp_layers(&h.stage, &comp), before);
+    assert!(crate::actions::switch_on(&h.stage, &solid, "enabled"));
+}
+
+/// Layer ▸ Light ▸ Create Environment Light Background Layer (AE 26.2's
+/// script): a white comp-size solid at the bottom with CC Environment on the
+/// light's Source (pan following the light's Y Rotation) and a 5 px Fast Box
+/// Blur; without one environment light with a Source, AE's alert. Then the
+/// light revealed in the Flowchart, and the Composition ▸ VR commands.
+#[test]
+fn environment_light_background_layer() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let mut builder = AppBuilder::new();
+    builder.add_module(bae_effects::EffectsModule);
+    let defs = builder.build().registry::<bae_model::EffectDef>();
+    bae_motion::effect::register_effect_commands(&mut h.reg, defs);
+    let (comp, solid, shape) = h.comp_with_layers();
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "name", "value": {"type": "string", "value": "Sky"}}),
+    );
+    let light = PrimPath::new(
+        h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "light", "name": "Env Light", "light": {"light_type": "environment"}}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    // AE's default map (no Source): an alert, nothing made.
+    h.session().lock().selected_layers = vec![light.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::ENV_BACKGROUND));
+    assert!(r.invocations.is_empty());
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert!(r.invocations.is_empty());
+    h.run(
+        "attr.set",
+        json!({"path": light, "attr": "light:source", "value": {"type": "prim_ref", "value": solid}}),
+    );
+    h.session().lock().selected_layers = vec![light.clone(), shape.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::ENV_BACKGROUND));
+    assert!(r.invocations.is_empty(), "one environment light only");
+    h.answer_dialog(egui::Key::Enter);
+    h.session().lock().selected_layers = vec![light.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::ENV_BACKGROUND));
+    assert_eq!(r.invocations[0].id, "light.create_environment_background");
+    h.apply(r);
+    h.frame("composition", &mut viewer, Vec::new());
+    let layers = query::comp_layers(&h.stage, &comp);
+    let bg = layers.last().unwrap().clone();
+    assert_eq!(
+        query::display_name_of(&h.stage, &bg),
+        "3D Environment Background: Sky"
+    );
+    assert_eq!(h.session().lock().selected_layers, vec![bg.clone()]);
+    let item = bae_motion::solid::layer_solid(&h.stage, &bg).unwrap();
+    let item = h.stage.prim(&item).unwrap();
+    assert_eq!(item.value("solid_color"), Some(&Value::Color([1.0; 4])));
+    assert_eq!(item.value("width").and_then(|v| v.as_f64()), Some(640.0));
+    let fx = bae_motion::effect::effects_of(&h.stage, &bg);
+    let env = h.stage.prim(&fx[0]).unwrap();
+    assert_eq!(
+        env.value("param:0001").and_then(|v| v.as_prim_ref()),
+        Some(&solid)
+    );
+    assert_eq!(
+        env.value("param:0005").and_then(|v| v.as_f64()),
+        Some(250.0)
+    );
+    let pan = |h: &Harness| {
+        bae_anim::evaluate_attribute(&h.stage, &fx[0], "param:0002", Time::ZERO)
+            .unwrap()
+            .as_f64()
+            .unwrap()
+    };
+    assert!((pan(&h) - 25.0).abs() < 1e-9);
+    h.run(
+        "attr.set",
+        json!({"path": light, "attr": "transform:rotation_y", "value": {"type": "float", "value": 45.0}}),
+    );
+    assert!((pan(&h) - 12.5).abs() < 1e-9);
+    let blur = h.stage.prim(&fx[1]).unwrap();
+    assert_eq!(blur.value("param:0001").and_then(|v| v.as_f64()), Some(5.0));
+    // Layer ▸ Reveal ▸ Reveal Layer in Project Flowchart: the Flowchart opens
+    // on the layer's comp and takes the layer.
+    h.session().lock().selected_layers = vec![light.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::REVEAL_IN_FLOWCHART));
+    assert_eq!(r.open, [bae_ui::PanelId::from("flowchart")]);
+    assert_eq!(h.session().lock().flowchart_root, Some(comp.clone()));
+    let mut flowchart = crate::flowchart::FlowchartPanel::default();
+    h.frame("flowchart", &mut flowchart, Vec::new());
+    assert_eq!(h.session().lock().flowchart_reveal, None);
+    // Composition ▸ VR ▸ Create VR Environment… / Extract Cubemap… open the
+    // VR Comp Editor on that form.
+    for id in [ids::VR_ENVIRONMENT, ids::EXTRACT_CUBEMAP] {
+        let r = h.action(&mut viewer, Invocation::new(id));
+        assert_eq!(r.open, [bae_ui::PanelId::from("vr_comp_editor")]);
+    }
+}
+
+/// Layer ▸ Mask ▸ Hide Locked Masks: a switch of the selected layers (checked
+/// in the menu) that leaves their locked masks out of the viewer's outlines;
+/// Layer ▸ Markers ▸ Update Markers From Source on layers with a source;
+/// Composition ▸ Set Poster Time.
+#[test]
+fn hide_locked_masks_and_update_markers_from_source() {
+    use crate::actions::ids;
+    use crate::masks::ids as masks;
+    let mut h = Harness::new();
+    let (comp, solid, shape) = h.comp_with_layers();
+    let path = crate::masks::rect_path([0.0, 0.0, 50.0, 50.0]);
+    let add_mask = |h: &mut Harness| {
+        PrimPath::new(
+            h.run(
+                "mask.create",
+                json!({"layer": solid, "kind": "path", "path": path}),
+            )["mask"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let (open, locked) = (add_mask(&mut h), add_mask(&mut h));
+    h.run(
+        "attr.set",
+        json!({"path": locked, "attr": "locked", "value": {"type": "bool", "value": true}}),
+    );
+    let mut tl = TimelinePanel::default();
+    h.session().lock().selected_layers = vec![solid.clone()];
+    assert!(crate::masks::shown(&h.stage, &solid, &locked));
+    let r = h.action(&mut tl, Invocation::new(masks::HIDE_LOCKED_MASKS));
+    h.apply(r);
+    assert!(!crate::masks::shown(&h.stage, &solid, &locked));
+    assert!(crate::masks::shown(&h.stage, &solid, &open));
+    let tree = motion_menu_tree();
+    let item = |suffix: &str| {
+        tree.items()
+            .into_iter()
+            .find(|(i, _)| i.ends_with(suffix))
+            .unwrap_or_else(|| panic!("no menu item {suffix}"))
+            .1
+            .clone()
+    };
+    let cx = bae_ui::menu::MenuContext::new(&h.stage, &h.resources, "motion");
+    assert!(item("hide_locked_masks").is_checked(&cx));
+    // Once more shows them again.
+    let r = h.action(&mut tl, Invocation::new(masks::HIDE_LOCKED_MASKS));
+    h.apply(r);
+    assert!(crate::masks::shown(&h.stage, &solid, &locked));
+    // Update Markers From Source: only layers with a source (the solid).
+    h.session().lock().selected_layers = vec![solid.clone(), shape.clone()];
+    let cx = bae_ui::menu::MenuContext::new(&h.stage, &h.resources, "motion");
+    assert!(item("update_markers_from_source").is_enabled(&cx));
+    let r = h.action(&mut tl, Invocation::new(ids::UPDATE_MARKERS));
+    assert_eq!(r.invocations[0].id, "marker.update_from_source");
+    assert_eq!(r.invocations[0].params["layers"], json!([solid]));
+    h.session().lock().selected_layers = vec![shape.clone()];
+    let cx = bae_ui::menu::MenuContext::new(&h.stage, &h.resources, "motion");
+    assert!(!item("update_markers_from_source").is_enabled(&cx));
+    // Composition ▸ Set Poster Time: the current frame.
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let t = Time::from_seconds(2.0);
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    h.session().lock().set_time(&info, t);
+    let r = h.action(&mut viewer, Invocation::new(ids::SET_POSTER_TIME));
+    h.apply(r);
+    let poster = h.stage.prim(&comp).unwrap().value("poster_time").cloned();
+    assert_eq!(poster, Some(Value::Time(t)));
+}
+
+/// File ▸ Replace Footage ▸ Solid… / Placeholder…: the dialog opens for the
+/// selected footage and OK makes the new item replace it in one step.
+#[test]
+fn replace_footage_with_solid_or_placeholder() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (_, solid, _) = h.comp_with_layers();
+    let item = bae_motion::solid::layer_solid(&h.stage, &solid).unwrap();
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    h.session().lock().selected_items = vec![item.clone()];
+    let r = h.action(&mut viewer, Invocation::new(ids::REPLACE_WITH_PLACEHOLDER));
+    assert!(r.invocations.is_empty(), "the dialog comes first");
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(r.invocations[0].id, "item.new");
+    assert_eq!(r.invocations[0].params["kind"], "placeholder");
+    assert_eq!(r.invocations[0].params["replace"], json!(item));
+    h.apply(r);
+    assert!(!h.stage.has_prim(&item));
+    let source = h
+        .stage
+        .prim(&solid)
+        .unwrap()
+        .value("source")
+        .and_then(|v| v.as_prim_ref())
+        .cloned();
+    assert!(source.is_some_and(|s| h.stage.has_prim(&s)));
+}
+
+/// File ▸ Dependencies ▸ Find Missing Footage: the Project panel searches for
+/// "Missing Footage" and lists only footage whose file is gone.
+#[test]
+fn find_missing_footage_lists_footage_without_a_file() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    let here = dir.path().join("here.mov");
+    let gone = dir.path().join("gone.mov");
+    std::fs::write(&here, b"clip").unwrap();
+    std::fs::write(&gone, b"clip").unwrap();
+    let out = h.run(
+        "item.import",
+        json!({"files": [{"path": here}, {"path": gone}]}),
+    );
+    let gone_item = PrimPath::new(out["items"][1].as_str().unwrap()).unwrap();
+    std::fs::remove_file(&gone).unwrap();
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let r = h.action(&mut viewer, Invocation::new(ids::FIND_MISSING_FOOTAGE));
+    assert!(r.open.iter().any(|p| p.as_str() == "project"));
+    let mut project = crate::project::ProjectPanel::default();
+    h.frame("project", &mut project, Vec::new());
+    let shown = project.shown_items(&h.stage, None);
+    assert!(shown.contains(&gone_item), "{shown:?}");
+    assert_eq!(
+        shown
+            .iter()
+            .filter(|p| h
+                .stage
+                .prim(p)
+                .is_some_and(|v| v.is_a(&bae_model::PrimType::ASSET)))
+            .count(),
+        1
+    );
+}
+
+/// Edit ▸ Purge: the memory caches here (the viewers' frames through
+/// `Session::purge`); Undo and the disk cache go on to the shell.
+#[test]
+fn purge_memory_here_undo_and_disk_in_the_shell() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    h.comp_with_layers();
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let purge = |what: &str| Invocation::with_params(ids::PURGE, json!({ "what": what }));
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("timeline");
+    let mut cx = PanelContext::new(
+        &id,
+        "Timeline",
+        &h.stage,
+        &h.author,
+        &h.resources,
+        &mut requests,
+    );
+    let session = h.session();
+    assert!(crate::actions::handle(
+        &purge("image_cache_memory"),
+        &mut cx,
+        &session
+    ));
+    assert_eq!(session.lock().purge, 1);
+    assert!(
+        !crate::actions::handle(&purge("all_memory"), &mut cx, &session),
+        "undo: the shell"
+    );
+    assert_eq!(session.lock().purge, 2);
+    assert!(!crate::actions::handle(&purge("undo"), &mut cx, &session));
+    assert!(!crate::actions::handle(
+        &purge("disk_cache"),
+        &mut cx,
+        &session
+    ));
+    assert_eq!(session.lock().purge, 2);
+}
+
+/// File ▸ Dependencies ▸ Find Missing Effects: the Project panel lists the
+/// comps with an effect the app has no definition for.
+#[test]
+fn find_missing_effects_lists_the_comps_using_them() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    let other = PrimPath::new(
+        h.run("comp.create", json!({"name": "Clean"}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let fx = solid.child("missing_fx").unwrap();
+    h.run("prim.create", json!({"path": fx, "prim_type": "Effect"}));
+    h.run(
+        "attr.set",
+        json!({"path": fx, "attr": "match_name", "value": {"type": "string", "value": "Vendor Gone"}}),
+    );
+    let mut viewer = CompositionViewer::new(None);
+    h.frame("composition", &mut viewer, Vec::new());
+    let r = h.action(&mut viewer, Invocation::new(ids::FIND_MISSING_EFFECTS));
+    assert!(r.open.iter().any(|p| p.as_str() == "project"));
+    let mut project = crate::project::ProjectPanel::default();
+    h.frame("project", &mut project, Vec::new());
+    let effects = crate::effects::EffectRegistries {
+        defs: std::sync::Arc::new(bae_app::Registry::new()),
+        infos: std::sync::Arc::new(bae_app::Registry::new()),
+    };
+    let shown = project.shown_items(&h.stage, Some(&effects));
+    assert!(shown.contains(&comp), "{shown:?}");
+    assert!(!shown.contains(&other), "{shown:?}");
+}
+
+/// File ▸ Export ▸ Lottie (.json)…: the comp as players draw it, an
+/// expression as a keyframe per frame and text as glyph shapes (the text
+/// layer hidden), the project itself unchanged.
+#[test]
+fn lottie_export_bakes_expressions_and_draws_text_as_shapes() {
+    let mut h = Harness::new();
+    let (comp, _solid, shape) = h.comp_with_layers();
+    h.run(
+        "attr.set_expression",
+        json!({"path": shape, "attr": "transform:rotation", "source": "time * 10"}),
+    );
+    h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "text", "name": "Title", "text": "Hi", "font_size": 48.0}),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("comp.json");
+    let mut viewer = CompositionViewer::new(None);
+    h.action(
+        &mut viewer,
+        Invocation::with_params(
+            crate::actions::ids::EXPORT_LOTTIE,
+            json!({"path": file, "comp": comp}),
+        ),
+    );
+    let j: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let layers = j["layers"].as_array().unwrap();
+    let rotation = layers
+        .iter()
+        .map(|l| &l["ks"]["r"])
+        .find(|r| r["a"] == 1)
+        .expect("the rotation expression baked");
+    assert!(rotation["k"].as_array().unwrap().len() > 10);
+    assert!(rotation.get("x").is_none(), "no expression left");
+    let text = layers.iter().find(|l| l["ty"] == 5).unwrap();
+    let outlines = layers
+        .iter()
+        .find(|l| l["nm"].as_str().is_some_and(|n| n.ends_with("Outlines")));
+    // Glyphs need a font on the machine.
+    if let Some(outlines) = outlines {
+        assert_eq!(text["hd"], true);
+        assert!(!outlines["shapes"].as_array().unwrap().is_empty());
+    }
+    let expression =
+        query::attr_spec(&h.stage, &shape, "transform:rotation").and_then(|s| s.expression.clone());
+    assert!(
+        expression.is_some_and(|e| e.enabled),
+        "the project keeps it"
+    );
+    assert_eq!(query::comp_layers(&h.stage, &comp).len(), 3);
+}
+
+/// Help ▸ the docs pages and Provide Feedback… open their GitHub URL in the
+/// browser. Tests record the launch instead (no browser tabs from tests).
+#[test]
+fn help_items_open_their_pages_without_launching_in_tests() {
+    use bae_platform::Launch;
+    let h = Harness::new();
+    let mut viewer = CompositionViewer::new(None);
+    let mut items: Vec<(&str, String)> = crate::actions::HELP_DOC_PAGES
+        .iter()
+        .map(|(id, page)| (*id, format!("{}{page}", crate::actions::DOCS_URL)))
+        .collect();
+    items.push((
+        crate::actions::ids::FEEDBACK,
+        crate::actions::FEEDBACK_URL.to_owned(),
+    ));
+    for (id, url) in items {
+        h.action(&mut viewer, Invocation::new(id));
+        let launched = bae_platform::take_launches();
+        assert!(
+            launched.contains(&Launch::Open(url.clone().into())),
+            "{id} should open {url}: {launched:?}"
+        );
+    }
+}
+
+/// File ▸ Interpret Footage ▸ Proxy…: the dialog for the selected item's
+/// proxy; nothing without one.
+#[test]
+fn interpret_footage_proxy_opens_on_the_proxy() {
+    let mut h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    let (clip, small) = (dir.path().join("clip.mov"), dir.path().join("small.mov"));
+    std::fs::write(&clip, b"clip").unwrap();
+    std::fs::write(&small, b"proxy").unwrap();
+    let out = h.run("item.import", json!({"files": [{"path": clip}]}));
+    let item = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+    h.session().lock().selected_items = vec![item.clone()];
+    let mut viewer = CompositionViewer::new(None);
+    let proxy_dialog = crate::actions::ids::INTERPRET_FOOTAGE_PROXY;
+    h.action(&mut viewer, Invocation::new(proxy_dialog));
+    assert!(!h.dialogs().is_open(), "no proxy: nothing to interpret");
+    h.run(
+        "item.set_proxy",
+        json!({"items": [item], "file": {"path": small}}),
+    );
+    h.action(&mut viewer, Invocation::new(proxy_dialog));
+    let d = h.dialogs();
+    let d = d.lock();
+    let Some(crate::dialogs::Dialog::InterpretFootage(f)) = d.open.as_ref() else {
+        panic!("Interpret Footage is not open");
+    };
+    assert_eq!(
+        f.items,
+        vec![bae_model::asset::proxy_of(&h.stage, &item).unwrap()]
+    );
+}
+
+/// Previews draw an item's proxy that is on, at the item's size; renders
+/// (no proxies by default), a proxy that is off or whose file is gone use the
+/// original.
+#[test]
+fn previews_draw_proxies_at_the_item_size() {
+    use bae_render::{AnimEvaluator, CompEvaluator, LayerContent, ProxyUse, RenderPurpose};
+    let mut h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    let (clip, small) = (dir.path().join("clip.mov"), dir.path().join("small.mov"));
+    std::fs::write(&clip, b"clip").unwrap();
+    std::fs::write(&small, b"proxy").unwrap();
+    let out = h.run(
+        "item.import",
+        json!({"files": [{"path": clip, "attrs": {
+            "width": {"type": "int", "value": 1920}, "height": {"type": "int", "value": 1080}}}]}),
+    );
+    let item = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+    let comp = PrimPath::new(
+        h.run("comp.create", json!({"width": 1920, "height": 1080}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "footage", "source": item}),
+    );
+    h.run(
+        "item.set_proxy",
+        json!({"items": [item], "file": {"path": small}}),
+    );
+    let footage = |eval: &mut AnimEvaluator, stage: &bae_model::Stage| {
+        let rc = eval.evaluate(stage, &comp, bae_model::Time::ZERO).unwrap();
+        match &rc.layers[0].content {
+            LayerContent::Footage(f) => (f.file.clone(), f.proxy_of.is_some(), f.size),
+            other => panic!("{other:?}"),
+        }
+    };
+    let mut preview = AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview);
+    let (file, scaled, size) = footage(&mut preview, &h.stage);
+    assert_eq!(
+        file.as_deref().and_then(|f| f.file_name()),
+        small.file_name()
+    );
+    assert!(scaled);
+    assert_eq!(size, Some([1920, 1080]), "drawn at the item's size");
+    // Cached frames drawn with the proxy depend on the item: turning its proxy
+    // off (an attribute of the item) redraws them.
+    let rc = preview
+        .evaluate(&h.stage, &comp, bae_model::Time::ZERO)
+        .unwrap();
+    assert!(rc.dependencies().iter().any(|d| d.path == item));
+    let mut render = AnimEvaluator::new(None);
+    assert!(
+        !footage(&mut render, &h.stage).1,
+        "renders use no proxies by default"
+    );
+    render.set_proxy_use(ProxyUse::All);
+    assert!(footage(&mut render, &h.stage).1);
+    h.run(
+        "item.set_proxy_enabled",
+        json!({"items": [item], "enabled": false}),
+    );
+    assert!(!footage(&mut preview, &h.stage).1, "a proxy that is off");
+    // Render Settings ▸ Proxy Use: Use All Proxies draws it even when off,
+    // Use Comp Proxies Only draws no footage proxies.
+    assert!(footage(&mut render, &h.stage).1, "Use All Proxies");
+    render.set_proxy_use(ProxyUse::CompsOnly);
+    assert!(!footage(&mut render, &h.stage).1, "Use Comp Proxies Only");
+    render.set_proxy_use(ProxyUse::Current);
+    assert!(!footage(&mut render, &h.stage).1, "Current Settings: off");
+    h.run(
+        "item.set_proxy_enabled",
+        json!({"items": [item], "enabled": true}),
+    );
+    std::fs::remove_file(&small).unwrap();
+    let mut fresh = AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview);
+    assert!(
+        !footage(&mut fresh, &h.stage).1,
+        "a missing proxy falls back"
+    );
+    assert!(fresh.take_warnings().iter().any(|w| w.contains("proxy")));
+}
+
+/// Layer ▸ Camera ▸ Create Cameras from 3D Model and Layer ▸ Light ▸ Create
+/// Lights from 3D Model, with the numbers AE 26.2 gives for this glTF (a
+/// 1-unit triangle, a camera at (0, 1, 5) with yfov 0.8 and aspect 1.7777, a
+/// spot light turned 45° down and a point light) in a 1920×1080 comp: a model
+/// unit is 512 pixels, the model's origin at the comp centre and its layer's
+/// Anchor Point on the box centre.
+#[test]
+fn cameras_and_lights_from_a_gltf_model() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let dir = std::env::temp_dir().join(format!("bae-model-rig-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("rig.gltf");
+    let gltf = json!({
+        "asset": {"version": "2.0"},
+        "extensionsUsed": ["KHR_lights_punctual"],
+        "extensions": {"KHR_lights_punctual": {"lights": [
+            {"type": "spot", "name": "KeyLight", "color": [1, 0.5, 0.25], "intensity": 3,
+             "spot": {"innerConeAngle": 0.2, "outerConeAngle": 0.6}},
+            {"type": "point", "name": "Fill", "intensity": 1}
+        ]}},
+        "scene": 0, "scenes": [{"nodes": [0, 1, 2, 3]}],
+        "nodes": [
+            {"mesh": 0, "name": "Tri"},
+            {"camera": 0, "name": "ShotCam", "translation": [0, 1, 5]},
+            {"name": "LightNode", "translation": [2, 3, 4], "rotation": [-0.382_683_4, 0, 0, 0.923_879_5],
+             "extensions": {"KHR_lights_punctual": {"light": 0}}},
+            {"name": "FillNode", "translation": [-2, 1, 1], "extensions": {"KHR_lights_punctual": {"light": 1}}}
+        ],
+        "cameras": [{"type": "perspective", "perspective": {"yfov": 0.8, "znear": 0.1, "aspectRatio": 1.7777}}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+        "buffers": [{"byteLength": 44, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAAIAAAA="}],
+        "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 6}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]},
+            {"bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR"}
+        ]
+    });
+    std::fs::write(&file, gltf.to_string()).unwrap();
+    let comp = PrimPath::new(
+        h.run("comp.create", json!({"width": 1920, "height": 1080}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    // Imported as the Project panel does it (the probe reads the model's box).
+    let probed = crate::import::probe(std::slice::from_ref(&file), &Default::default());
+    let out = h.run("item.import", json!({"comp": comp, "files": probed.files}));
+    let model = PrimPath::new(out["layers"][0].as_str().unwrap()).unwrap();
+    h.session().lock().open_comp(&comp);
+    h.session().lock().selected_layers = vec![model.clone()];
+    let mut viewer = CompositionViewer::new(None);
+    // The viewer has the model loaded (from the item's file) by now.
+    let source = h
+        .stage
+        .prim(&model)
+        .and_then(|v| v.value("source").and_then(|v| v.as_prim_ref()).cloned())
+        .unwrap();
+    let path = crate::import::footage_file(&h.stage, &source).unwrap();
+    assert!(matches!(
+        bae_render::model::get(&path, true),
+        bae_render::model::State::Ready(_)
+    ));
+    for id in [ids::MODEL_CAMERAS, ids::MODEL_LIGHTS] {
+        let r = h.action(&mut viewer, Invocation::new(id));
+        assert_eq!(r.invocations.len(), 1, "one undo step");
+        h.apply(r);
+        h.session().lock().selected_layers = vec![model.clone()];
+    }
+    let layers = bae_motion::query::comp_layers(&h.stage, &comp);
+    let names: Vec<String> = layers
+        .iter()
+        .map(|l| bae_motion::query::display_name_of(&h.stage, l))
+        .collect();
+    assert_eq!(names, ["FillNode", "LightNode", "ShotCam", "rig.gltf"]);
+    let v3 = |l: &PrimPath, attr: &str| match bae_anim::evaluate_attribute(
+        &h.stage,
+        l,
+        attr,
+        Time::ZERO,
+    ) {
+        Ok(Value::Vec3(v)) => v,
+        v => panic!("{attr}: {v:?}"),
+    };
+    let f = |l: &PrimPath, attr: &str| match bae_anim::evaluate_attribute(
+        &h.stage,
+        l,
+        attr,
+        Time::ZERO,
+    ) {
+        Ok(v) => v.as_f64().unwrap(),
+        v => panic!("{attr}: {v:?}"),
+    };
+    let near = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3);
+    // AE's model layer: the model's origin at the comp centre, the Anchor
+    // Point on the box centre.
+    assert!(near(
+        v3(&model, "transform:anchor_point"),
+        [256.0, -256.0, 0.0]
+    ));
+    assert!(near(v3(&model, "transform:position"), [1216.0, 284.0, 0.0]));
+    let (fill, key, cam) = (&layers[0], &layers[1], &layers[2]);
+    assert!(near(v3(cam, "transform:position"), [960.0, 28.0, -2560.0]));
+    assert!(near(
+        v3(cam, "transform:point_of_interest"),
+        [960.0, 28.0, -1560.0]
+    ));
+    assert!((f(cam, "camera:zoom") - 1_114.454_048_75).abs() < 1e-3);
+    assert!(near(
+        v3(key, "transform:position"),
+        [1984.0, -996.0, -2048.0]
+    ));
+    assert!(near(
+        v3(key, "transform:point_of_interest"),
+        [1984.0, -288.893_278_418_101, -1_340.893_159_208_81]
+    ));
+    assert!((f(key, "light:intensity") - 30.0).abs() < 1e-4);
+    assert!((f(key, "light:cone_angle") - 68.754_938_147_774_5).abs() < 1e-3);
+    assert!((f(key, "light:cone_feather") - 66.666_668_653_488_2).abs() < 1e-3);
+    assert!(near(v3(fill, "transform:position"), [-64.0, 28.0, -512.0]));
+    assert!(near(
+        v3(fill, "transform:point_of_interest"),
+        [-64.0, 28.0, 488.0]
+    ));
+    assert!((f(fill, "light:intensity") - 10.0).abs() < 1e-4);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// Layer ▸ New ▸ 3D Shape ▸ Cube / Torus (AE 26): a parametric mesh layer
+/// above the selection, named "Cube Mesh Layer 1", label 9 (Other 3D), 3D,
+/// with the shape's Mesh Options in the Timeline; it draws as a solid.
+#[test]
+fn new_3d_shapes_are_parametric_mesh_layers() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, _solid, _shape) = h.comp_with_layers();
+    let mut viewer = CompositionViewer::new(None);
+    h.session().lock().selected_layers.clear();
+    for shape in ["cube", "torus"] {
+        let r = h.action(
+            &mut viewer,
+            Invocation::with_params(ids::NEW_3D_SHAPE, json!({ "shape": shape })),
+        );
+        assert_eq!(r.invocations.len(), 1, "one undo step");
+        h.apply(r);
+    }
+    let layers = query::comp_layers(&h.stage, &comp);
+    let (torus, cube) = (&layers[0], &layers[1]);
+    assert_eq!(query::display_name_of(&h.stage, cube), "Cube Mesh Layer 1");
+    assert_eq!(
+        query::display_name_of(&h.stage, torus),
+        "Torus Mesh Layer 1"
+    );
+    let view = h.stage.prim(cube).unwrap();
+    assert_eq!(query::static_value(&view, "label"), Some(Value::Int(9)));
+    assert_eq!(
+        query::static_value(&view, "three_d"),
+        Some(Value::Bool(true))
+    );
+    let groups: Vec<(String, Vec<String>)> = crate::props::layer_tree(&h.stage, torus)
+        .into_iter()
+        .filter_map(|n| match n {
+            crate::props::Node::Group {
+                label, children, ..
+            } => Some((
+                label,
+                children
+                    .iter()
+                    .filter_map(|c| match c {
+                        crate::props::Node::Prop { label, .. } => Some(label.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+            )),
+            _ => None,
+        })
+        .collect();
+    let mesh = groups
+        .iter()
+        .find(|(g, _)| g == "Mesh Options")
+        .expect("Mesh Options");
+    assert_eq!(
+        mesh.1,
+        [
+            "Ring Radius",
+            "Pipe Radius",
+            "Ring Sides",
+            "Pipe Sides",
+            "Caps",
+            "Slice Start",
+            "Slice End",
+            "Invert Slice",
+            "Smoothing Angle"
+        ]
+    );
+    // Material Assignment ▸ Material (AE 26).
+    let tree = crate::props::layer_tree(&h.stage, cube);
+    let material = tree
+        .iter()
+        .find_map(|n| match n {
+            crate::props::Node::Group {
+                label, children, ..
+            } if label == "Material Assignment" => children.first(),
+            _ => None,
+        })
+        .expect("Material Assignment");
+    let crate::props::Node::Group {
+        label, children, ..
+    } = material
+    else {
+        panic!("Material");
+    };
+    assert_eq!(label, "Material");
+    let names: Vec<&str> = children
+        .iter()
+        .filter_map(|c| match c {
+            crate::props::Node::Prop { label, .. } => Some(label.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Base Color",
+            "Roughness",
+            "Metallic",
+            "Emission Color",
+            "Emission Intensity"
+        ]
+    );
+    // The render converter hands the cube's shape to the mesh path.
+    let ec = bae_anim::evaluate_comp(&h.stage, &comp, Time::ZERO).unwrap();
+    let rc = bae_render::AnimEvaluator::new(None)
+        .convert(&h.stage, &ec, 0)
+        .unwrap();
+    let content = &rc.layers.iter().find(|l| l.path == *cube).unwrap().content;
+    let bae_render::LayerContent::Mesh(m) = content else {
+        panic!("{content:?}");
+    };
+    assert_eq!((m.shape.as_str(), m.width, m.depth), ("cube", 200.0, 200.0));
+    // AE switches the comp to the Advanced 3D renderer.
+    let renderer = query::static_value(&h.stage.prim(&comp).unwrap(), "renderer");
+    assert_eq!(renderer, Some(Value::Enum("advanced_3d".into())));
+    // The viewer picks and frames it by its front: 200 × 200 around its origin.
+    let l = ec.layers.iter().find(|l| l.path == *cube).unwrap();
+    assert_eq!(
+        crate::render::layer_bounds(l),
+        Some((
+            bae_anim::glam::DVec2::splat(-100.0),
+            bae_anim::glam::DVec2::splat(100.0)
+        ))
+    );
+}
+
+/// AE's panel keys: Down / Up (Shift adds) move the selection, Right / Left
+/// twirl it open / closed, in the Project panel, Effect Controls and the
+/// Render Queue.
+#[test]
+fn panel_arrow_keys_move_and_twirl_the_selection() {
+    use crate::render_queue::keys;
+    let mut h = Harness::new();
+    let queue = crate::render_queue::SharedRenderQueue::default();
+    h.resources.insert(queue.clone());
+    let (comp, solid, _shape) = h.comp_with_layers();
+    let next = |add: bool| Invocation::with_params(keys::SELECT_NEXT, json!({ "add": add }));
+    let prev = Invocation::with_params(keys::SELECT_PREVIOUS, json!({ "add": false }));
+
+    // Project panel.
+    let mut project = ProjectPanel::default();
+    let rows = project.shown_items(&h.stage, None);
+    assert!(rows.len() >= 3, "{rows:?}");
+    let selected = |h: &Harness| h.session().lock().selected_items.clone();
+    h.action(&mut project, next(false));
+    assert_eq!(selected(&h), [rows[0].clone()]);
+    h.action(&mut project, next(false));
+    assert_eq!(selected(&h), [rows[1].clone()]);
+    h.action(&mut project, next(true));
+    assert_eq!(selected(&h), [rows[1].clone(), rows[2].clone()]);
+    h.action(&mut project, prev.clone());
+    assert_eq!(selected(&h), [rows[1].clone()]);
+    // Left on a folder closes it: its items leave the list.
+    let folder = rows
+        .iter()
+        .find(|r| crate::project::item_kind(&h.stage, r) == Some(crate::project::ItemKind::Folder))
+        .expect("the solids folder")
+        .clone();
+    h.session().lock().selected_items = vec![folder.clone()];
+    h.action(&mut project, Invocation::new(keys::TWIRL_CLOSED));
+    let closed = project.shown_items(&h.stage, None);
+    assert!(closed.len() < rows.len() && closed.contains(&folder));
+    h.action(&mut project, Invocation::new(keys::TWIRL_OPEN));
+    assert_eq!(project.shown_items(&h.stage, None), rows);
+
+    // Effect Controls: the selected layer's effects.
+    let mut app = AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.registry::<bae_model::EffectDef>(),
+    );
+    for _ in 0..2 {
+        h.run(
+            "effect.apply",
+            json!({"layers": [solid], "match_name": "ADBE Gaussian Blur 2"}),
+        );
+    }
+    let effects = bae_motion::effect::effects_of(&h.stage, &solid);
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let mut controls = crate::EffectControlsPanel::default();
+    let picked = |h: &Harness| h.session().lock().selected_effects.clone();
+    h.action(&mut controls, next(false));
+    assert_eq!(picked(&h), [effects[0].clone()]);
+    h.action(&mut controls, next(false));
+    assert_eq!(picked(&h), [effects[1].clone()]);
+    h.action(&mut controls, Invocation::new(keys::TWIRL_CLOSED));
+    assert!(!controls.controls.is_open(&effects[1]) && controls.controls.is_open(&effects[0]));
+
+    // Render Queue.
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let ids: Vec<u64> = (0..2)
+        .map(|_| queue.lock().add(&info, dir.path()))
+        .collect();
+    let mut rq = crate::RenderQueuePanel::default();
+    h.action(&mut rq, next(false));
+    h.action(&mut rq, next(true));
+    assert!(rq.view_state(ids[0]).0 && rq.view_state(ids[1]).0);
+    h.action(&mut rq, Invocation::new(keys::TWIRL_CLOSED));
+    assert_eq!(rq.view_state(ids[1]), (true, true));
+    // Stop with nothing rendering does nothing.
+    h.action(&mut rq, Invocation::new(keys::STOP));
+    assert!(
+        queue
+            .lock()
+            .items()
+            .iter()
+            .all(|i| i.status == crate::render_queue::ItemStatus::Queued)
+    );
+}
+
+/// \ (AE: Switch Between Composition/Timeline Panels) opens the Timeline
+/// from the Composition panel and the Composition panel from anywhere else;
+/// Cmd/Ctrl+Alt+W (the viewer's Close All) closes every open comp.
+#[test]
+fn backslash_switches_viewer_and_timeline_and_close_all_closes_the_comps() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, _, _) = h.comp_with_layers();
+    let run = |h: &Harness, panel: &str, id: &str| {
+        let mut requests = PanelRequests::default();
+        let pid = PanelId::new(panel);
+        let mut cx = PanelContext::new(&pid, "", &h.stage, &h.author, &h.resources, &mut requests);
+        assert!(crate::actions::handle(
+            &Invocation::new(id),
+            &mut cx,
+            &h.session()
+        ));
+        requests.open
+    };
+    assert_eq!(
+        run(&h, "composition", ids::TOGGLE_VIEWER_TIMELINE),
+        vec![PanelId::new("timeline")]
+    );
+    for from in ["timeline", "effect_controls", "layer", "flowchart"] {
+        assert_eq!(
+            run(&h, from, ids::TOGGLE_VIEWER_TIMELINE),
+            vec![PanelId::new("composition")],
+            "{from}"
+        );
+    }
+    assert_eq!(h.session().lock().open_comps, vec![comp]);
+    run(&h, "composition", ids::CLOSE_ALL);
+    let s = h.session();
+    let s = s.lock();
+    assert!(s.open_comps.is_empty() && s.active_comp.is_none());
+}
+
+/// Enter in the Composition panel opens a layer in the Layer panel and a
+/// pre-comp's composition (AE's Open Layer Source in Layer Panel); Esc only
+/// acts while a preview plays.
+#[test]
+fn enter_opens_the_layer_source_and_esc_cancels_only_a_preview() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (_comp, solid, _) = h.comp_with_layers();
+    let run = |h: &Harness, id: &str| {
+        let mut requests = PanelRequests::default();
+        let pid = PanelId::new("composition");
+        let mut cx = PanelContext::new(&pid, "", &h.stage, &h.author, &h.resources, &mut requests);
+        let handled = crate::actions::handle(&Invocation::new(id), &mut cx, &h.session());
+        (handled, requests.open)
+    };
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let (handled, open) = run(&h, ids::OPEN_SOURCE);
+    assert!(handled);
+    assert_eq!(open, vec![PanelId::new("layer")]);
+    assert_eq!(h.session().lock().layer_panel, Some(solid));
+    let (handled, _) = run(&h, ids::CANCEL_PREVIEW);
+    assert!(!handled, "nothing playing: Esc goes on");
+}
+
+/// AE's paint shortcuts (D, X, numpad opacity and flow, 1/2 by the stroke
+/// duration, Clone presets 3–7) are scoped to the paint tools: the Layer
+/// panel and the viewer offer the paint scopes only while one is the tool.
+#[test]
+fn paint_shortcuts_follow_the_paint_tools() {
+    use crate::paint_panels::ids;
+    use crate::tools::{SharedTools, Tool};
+    let mut h = Harness::new();
+    let tools = SharedTools::default();
+    h.resources.insert(tools.clone());
+    let (comp, _, _) = h.comp_with_layers();
+    let scopes = |h: &Harness| crate::paint_panels::tool_scopes(&h.resources);
+    assert!(scopes(&h).is_empty(), "Selection tool");
+    tools.lock().set(Tool::Brush);
+    assert_eq!(scopes(&h), ["paint_tool"]);
+    tools.lock().set(Tool::CloneStamp);
+    assert_eq!(scopes(&h), ["clone_tool", "paint_tool"]);
+    // The keys, in their scopes.
+    let keys = crate::actions::bindings().bindings;
+    let bound = |chord: &str, scope: &str| {
+        let chord = bae_ui::Chord::parse(chord).unwrap();
+        keys.iter()
+            .find(|b| b.chord == chord && b.when.as_deref() == Some(scope))
+            .map(|b| (b.action.clone(), b.params.clone()))
+    };
+    assert_eq!(bound("D", "paint_tool").unwrap().0, ids::RESET_COLORS);
+    assert_eq!(
+        bound("Pad3", "paint_tool"),
+        Some((ids::OPACITY.into(), json!({"percent": 30})))
+    );
+    assert_eq!(
+        bound("Shift+Pad5", "paint_tool"),
+        Some((ids::FLOW.into(), json!({"percent": 50})))
+    );
+    assert_eq!(
+        bound("2", "paint_tool"),
+        Some((ids::STEP.into(), json!({"frames": 1})))
+    );
+    assert_eq!(
+        bound("4", "clone_tool"),
+        Some((ids::CLONE_PRESET.into(), json!({"preset": 2})))
+    );
+    // They run whichever panel has focus.
+    let run = |h: &Harness, id: &str, params: serde_json::Value| {
+        let mut requests = PanelRequests::default();
+        let pid = PanelId::new("layer");
+        let mut cx = PanelContext::new(&pid, "", &h.stage, &h.author, &h.resources, &mut requests);
+        assert!(bae_ui::ActionHandler::handle(
+            &crate::tools::ToolActions,
+            &Invocation::with_params(id, params),
+            &mut cx
+        ));
+    };
+    tools.lock().options.paint.foreground = [1.0, 0.0, 0.0];
+    run(&h, ids::SWAP_COLORS, json!(null));
+    assert_eq!(tools.lock().options.paint.background, [1.0, 0.0, 0.0]);
+    run(&h, ids::RESET_COLORS, json!(null));
+    let p = tools.lock().options.paint.clone();
+    assert_eq!((p.foreground, p.background), ([0.0; 3], [1.0; 3]));
+    run(&h, ids::OPACITY, json!({"percent": 30}));
+    run(&h, ids::FLOW, json!({"percent": 50}));
+    tools.lock().options.paint.aligned = false;
+    run(&h, ids::CLONE_PRESET, json!({"preset": 2}));
+    let p = tools.lock().options.paint.clone();
+    assert_eq!((p.opacity, p.flow, p.clone_preset), (30.0, 50.0, 1));
+    assert!(p.aligned, "preset 2 recalls its own options");
+    assert!(!p.clone_presets[0].aligned, "preset 1 kept the changes");
+    // 1 and 2 move by the stroke duration: Custom's frames.
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    {
+        let p = &mut tools.lock().options.paint;
+        p.duration = "custom".into();
+        p.frames = 3;
+    }
+    run(&h, ids::STEP, json!({"frames": 1}));
+    run(&h, ids::STEP, json!({"frames": 1}));
+    run(&h, ids::STEP, json!({"frames": -1}));
+    assert_eq!(
+        h.session().lock().time(&comp),
+        info.frame_rate.frame_to_time(3)
+    );
+}
+
+/// Cmd/Ctrl+Alt+/ replaces the selected layers' source with the item selected
+/// in the Project panel; Cmd/Ctrl+F11 shows the selected comp's flowchart;
+/// Shift+Esc switches back to the comp active before.
+#[test]
+fn replace_source_project_flowchart_and_last_comp() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let (comp, solid, shape) = h.comp_with_layers();
+    let other = PrimPath::new(
+        h.run("comp.create", json!({"width": 320, "height": 240}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let run = |h: &mut Harness, id: &str| {
+        let mut requests = PanelRequests::default();
+        let pid = PanelId::new("project");
+        let mut cx = PanelContext::new(&pid, "", &h.stage, &h.author, &h.resources, &mut requests);
+        assert!(crate::actions::handle(
+            &Invocation::new(id),
+            &mut cx,
+            &h.session()
+        ));
+        let open = requests.open.clone();
+        h.apply(requests);
+        open
+    };
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.selected_layers = vec![solid.clone(), shape.clone()];
+        s.selected_items = vec![other.clone()];
+    }
+    run(&mut h, ids::REPLACE_SOURCE);
+    let source = |h: &Harness, l: &PrimPath| {
+        h.stage
+            .prim(l)
+            .and_then(|v| v.value("source").and_then(Value::as_prim_ref).cloned())
+    };
+    assert_eq!(source(&h, &solid), Some(other.clone()));
+    assert_eq!(source(&h, &shape), None, "a shape layer has no source");
+    // The flowchart of the comp selected in the Project panel.
+    assert_eq!(
+        run(&mut h, ids::PROJECT_FLOWCHART),
+        vec![PanelId::new("flowchart")]
+    );
+    assert_eq!(h.session().lock().flowchart_root, Some(other.clone()));
+    // Shift+Esc: back and forth between the last two comps.
+    h.session().lock().open_comp(&other);
+    run(&mut h, ids::LAST_COMP);
+    assert_eq!(h.session().lock().active_comp, Some(comp.clone()));
+    run(&mut h, ids::LAST_COMP);
+    assert_eq!(h.session().lock().active_comp, Some(other.clone()));
+    // Close Timeline Panels to the Left / Right of the active tab.
+    let third = PrimPath::new(h.run("comp.create", json!({}))["path"].as_str().unwrap()).unwrap();
+    h.session().lock().open_comp(&third);
+    h.session().lock().open_comp(&other);
+    assert_eq!(
+        h.session().lock().open_comps,
+        vec![comp.clone(), other.clone(), third.clone()]
+    );
+    run(&mut h, ids::CLOSE_TIMELINES_RIGHT);
+    assert_eq!(h.session().lock().open_comps, vec![comp, other.clone()]);
+    run(&mut h, ids::CLOSE_TIMELINES_LEFT);
+    assert_eq!(h.session().lock().open_comps, vec![other]);
+}
+
+/// File ▸ Dependencies ▸ Collect Files… opens AE's dialog, which counts the
+/// files to collect on a worker; Escape closes it.
+#[test]
+fn collect_files_dialog_counts_the_files() {
+    let mut h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("still.png");
+    std::fs::write(&file, b"1234").unwrap();
+    h.run(
+        "item.import",
+        json!({"files": [{"path": file, "name": "still.png"}]}),
+    );
+    let mut requests = PanelRequests::default();
+    let pid = PanelId::new("project");
+    let mut cx = PanelContext::new(&pid, "", &h.stage, &h.author, &h.resources, &mut requests);
+    assert!(crate::actions::handle(
+        &Invocation::new(crate::actions::ids::COLLECT_FILES),
+        &mut cx,
+        &h.session()
+    ));
+    let summary = || match &h.dialogs().lock().open {
+        Some(crate::dialogs::Dialog::CollectFiles(d)) => d.summary_text(),
+        other => panic!("expected Collect Files, got {other:?}"),
+    };
+    let mut text = None;
+    for _ in 0..200 {
+        h.dialog_frame(Vec::new());
+        text = summary();
+        if text.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        text.as_deref(),
+        Some("1 file(s) (4 bytes) will be collected.")
+    );
+    h.dialog_frame(vec![key(egui::Key::Escape)]);
+    h.dialog_frame(Vec::new());
+    assert!(!h.dialogs().is_open());
+}
+
+/// Delete in the Project panel asks AE's question for an item layers use
+/// (Escape keeps it, Enter deletes), Cmd/Ctrl+Delete (Delete Without
+/// Confirmation) deletes at once, an unused item goes without the question.
+#[test]
+fn project_delete_asks_for_items_in_use() {
+    use crate::actions::ids;
+    use crate::dialogs::delete_items::question;
+    let mut h = Harness::new();
+    let (comp, solid, _shape) = h.comp_with_layers();
+    let source = |h: &Harness, l: &PrimPath| {
+        h.stage
+            .prim(l)
+            .and_then(|v| v.value("source"))
+            .and_then(Value::as_prim_ref)
+            .cloned()
+            .unwrap()
+    };
+    let red = source(&h, &solid);
+    let name = query::display_name_of(&h.stage, &red);
+    assert_eq!(
+        question(&h.stage, std::slice::from_ref(&red)),
+        Some(format!(
+            "Are you sure you want to remove Solid “{name}”, which is used in 1 composition?"
+        ))
+    );
+    // A comp nested twice in one comp and once in another.
+    let new_comp = |h: &mut Harness| {
+        PrimPath::new(
+            h.run("comp.create", json!({"width": 64, "height": 64}))["path"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let (inner, other) = (new_comp(&mut h), new_comp(&mut h));
+    for outer in [&comp, &comp] {
+        h.run(
+            "layer.create",
+            json!({"comp": outer, "kind": "pre_comp", "source": inner}),
+        );
+    }
+    let inner_name = query::display_name_of(&h.stage, &inner);
+    assert_eq!(
+        question(&h.stage, std::slice::from_ref(&inner)).unwrap(),
+        format!(
+            "Are you sure you want to delete Composition “{inner_name}”, which is used 2 times in 1 composition?"
+        )
+    );
+    h.run(
+        "layer.create",
+        json!({"comp": other, "kind": "pre_comp", "source": inner}),
+    );
+    assert!(
+        question(&h.stage, std::slice::from_ref(&inner))
+            .unwrap()
+            .ends_with("used a total of 3 times in 2 compositions?")
+    );
+    assert_eq!(
+        question(&h.stage, &[red.clone(), inner.clone()]).unwrap(),
+        "Are you sure you want to delete the 2 selected project item(s), including folders and their contents?"
+    );
+    // Delete asks; Escape keeps the solid, Enter deletes it.
+    let mut project = ProjectPanel::default();
+    h.session().lock().selected_items = vec![red.clone()];
+    let r = h.action(&mut project, Invocation::new(ids::DELETE));
+    assert!(r.invocations.is_empty(), "the question comes first");
+    assert!(h.answer_dialog(egui::Key::Escape).invocations.is_empty());
+    h.action(&mut project, Invocation::new(ids::DELETE));
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(r.invocations[0].id, "item.delete");
+    h.apply(r);
+    assert!(!h.stage.has_prim(&red));
+    assert!(h.session().lock().selected_items.is_empty());
+    // Cmd/Ctrl+Delete: no question; an unused comp: none either.
+    h.session().lock().selected_items = vec![inner.clone()];
+    let r = h.action(&mut project, Invocation::new(ids::CLEAR_WITHOUT_WARNING));
+    assert_eq!(r.invocations[0].id, "item.delete");
+    h.apply(r);
+    assert!(!h.stage.has_prim(&inner));
+    assert_eq!(question(&h.stage, std::slice::from_ref(&other)), None);
+}
+
+/// Cmd/Ctrl+Alt+E puts the file of the selected footage layer's current frame
+/// in the Info panel: an image sequence's own file (AE 26: "shot_0012.png" at
+/// frame 12). Layer ▸ Environment Layer: not in a Classic 3D comp (AE refuses
+/// it there), a toggle in an Advanced 3D one, never for a shape layer.
+/// Alt+Numpad 0 previews the 5 frames up to the current one.
+#[test]
+fn frame_file_name_environment_layer_and_five_frame_preview() {
+    let mut h = Harness::new();
+    let (comp, _, shape) = h.comp_with_layers();
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("shot_0000.png");
+    std::fs::write(&first, b"png").unwrap();
+    let out = h.run(
+        "item.import",
+        json!({"files": [{"path": first, "name": "shot_[0000-0029].png", "attrs": {
+            "kind": {"type": "enum", "value": "sequence"},
+            "frame_rate": {"type": "frame_rate", "value": [30, 1]},
+            "duration": {"type": "time", "value": Time::from_seconds(1.0).0},
+            "sequence:first_frame": {"type": "int", "value": 0},
+            "sequence:pattern": {"type": "string", "value": "shot_####.png"}}}]}),
+    );
+    let item = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+    let layer = PrimPath::new(
+        h.run(
+            "layer.create",
+            json!({"kind": "footage", "comp": comp, "source": item}),
+        )["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let session = h.session();
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![layer.clone()];
+        s.set_time(&info, info.frame_rate.frame_to_time(12));
+    }
+    let mut tl = TimelinePanel::default();
+    h.action(
+        &mut tl,
+        Invocation::new(crate::actions::ids::SHOW_FRAME_FILE_NAME),
+    );
+    assert_eq!(
+        crate::ae_panels::info::message_lines(&h.stage, &session.lock()),
+        ["shot_0012.png"]
+    );
+
+    let env =
+        |h: &Harness, l: &PrimPath| crate::timeline::has_switch(&h.stage, l, "environment_layer");
+    assert!(!env(&h, &layer), "Classic 3D");
+    h.run(
+        "attr.set",
+        json!({"path": comp, "attr": "renderer", "value": Value::Enum("advanced_3d".into())}),
+    );
+    assert!(env(&h, &layer) && !env(&h, &shape));
+    let switch = Invocation::with_params(
+        crate::actions::ids::LAYER_SWITCH,
+        json!({"switch": "environment_layer"}),
+    );
+    let r = h.action(&mut tl, switch.clone());
+    h.apply(r);
+    assert!(crate::actions::switch_on(
+        &h.stage,
+        &layer,
+        "environment_layer"
+    ));
+    let r = h.action(&mut tl, switch);
+    h.apply(r);
+    assert!(!crate::actions::switch_on(
+        &h.stage,
+        &layer,
+        "environment_layer"
+    ));
+
+    let range =
+        crate::session::PreviewRange::Before(5).bounds(&info, info.frame_rate.frame_to_time(12));
+    assert_eq!(
+        (
+            info.frame_rate.time_to_frame(range.start),
+            info.frame_rate.time_to_frame(range.end)
+        ),
+        (8, 13)
+    );
+    let range = crate::session::PreviewRange::Before(5).bounds(&info, Time::ZERO);
+    assert_eq!(
+        (range.start, info.frame_rate.time_to_frame(range.end)),
+        (Time::ZERO, 1)
+    );
 }

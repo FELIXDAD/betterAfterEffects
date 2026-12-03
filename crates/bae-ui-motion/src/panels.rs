@@ -12,6 +12,9 @@ use egui::{Align2, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
 
 pub(crate) mod audio;
+mod properties;
+
+pub use properties::PropertiesPanel;
 
 use crate::actions::{self, ids};
 use crate::common::{self, EvalCache};
@@ -75,6 +78,277 @@ fn prop_line(
     }
 }
 
+// AE 26's Properties panel, measured from the panel's left edge.
+const PROP_ROW_H: f32 = 20.0;
+/// Section titles ("Layer Transform").
+const PROP_TITLE: f32 = 12.0;
+/// The stopwatch button (its icon centered 29.5 pt in).
+const PROP_STOPWATCH: f32 = 21.5;
+const PROP_NAME: f32 = 59.0;
+/// Scale's constrain-proportions link.
+const PROP_LINK: f32 = 129.0;
+/// The first value field; "Reset" lines up with its text.
+const PROP_VALUE: f32 = 150.0;
+/// Field width and the step to the next field.
+const PROP_FIELD: (f32, f32) = (39.0, 51.0);
+/// Room right of a dropdown that runs to the panel's edge.
+const PROP_MARGIN: f32 = 6.0;
+
+/// A choice (Light Type, Falloff, Iris Shape, a star's Type) as a dropdown
+/// from the value column to the panel's edge; `None` for other values.
+#[allow(clippy::too_many_arguments)]
+fn choice(
+    ui: &mut Ui,
+    id: egui::Id,
+    stage: &Stage,
+    path: &PrimPath,
+    attr: &str,
+    value: &Value,
+    label: &str,
+    right: f32,
+) -> Option<common::Edit> {
+    let width = (right - ui.cursor().left()).max(60.0);
+    if let Some(choices) = common::int_choices(attr) {
+        let cur = match value {
+            Value::Bool(on) => i64::from(*on),
+            v => v.as_f64().map_or(0, |n| n.round() as i64),
+        };
+        let names: Vec<&str> = choices.iter().map(|(_, n)| tr(n)).collect();
+        let mut sel = choices.iter().position(|(v, _)| *v == cur).unwrap_or(0);
+        let before = sel;
+        widgets::dropdown(ui, id.with("int_choice"), &mut sel, &names, width).labeled_value(
+            egui::WidgetType::ComboBox,
+            tr(label),
+            names[sel],
+        );
+        return Some(if sel != before {
+            common::Edit::Commit(Value::Int(choices[sel].0))
+        } else {
+            common::Edit::None
+        });
+    }
+    let Value::Enum(cur) = value else {
+        return None;
+    };
+    let options = stage
+        .prim(path)
+        .and_then(|v| v.prim_type().cloned())
+        .and_then(|t| bae_model::schema::attr_def(&t, attr))
+        .map(|d| d.options)
+        .filter(|o| !o.is_empty())?;
+    let names: Vec<&str> = options.iter().map(|o| tr(choice_label(o))).collect();
+    let mut sel = options.iter().position(|o| o == cur).unwrap_or(0);
+    let before = sel;
+    widgets::dropdown(ui, id.with("choice"), &mut sel, &names, width).labeled_value(
+        egui::WidgetType::ComboBox,
+        tr(label),
+        names[sel],
+    );
+    Some(if sel != before {
+        common::Edit::Commit(Value::Enum(options[sel].into()))
+    } else {
+        common::Edit::None
+    })
+}
+
+/// AE's name for a choice token.
+fn choice_label(token: &str) -> &str {
+    const NAMES: [(&str, &str); 10] = [
+        ("parallel", "Parallel"),
+        ("spot", "Spot"),
+        ("point", "Point"),
+        ("ambient", "Ambient"),
+        ("environment", "Environment"),
+        ("none", "None"),
+        ("smooth", "Smooth"),
+        ("inverse_square_clamped", "Inverse Square Clamped"),
+        ("star", "Star"),
+        ("polygon", "Polygon"),
+    ];
+    NAMES
+        .iter()
+        .find(|(t, _)| *t == token)
+        .map_or(token, |(_, n)| n)
+}
+
+/// A Properties section title ("Layer Transform"), AE's semibold, with an
+/// optional blue action at the value column. Returns whether it was clicked.
+fn prop_section(ui: &mut Ui, title: &str, action: Option<&str>) -> bool {
+    prop_section_sized(ui, title, action, PROP_ROW_H)
+}
+
+/// [`prop_section`] in a row `height` tall, its text where a 20 pt row
+/// would center it (the first title sits 5 pt higher, AE).
+fn prop_section_sized(ui: &mut Ui, title: &str, action: Option<&str>, height: f32) -> bool {
+    let left = ui.max_rect().left();
+    let size = vec2(ui.available_width(), height);
+    ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Min), |ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.set_min_size(size);
+        let row_top = ui.cursor().top();
+        common::goto(ui, left + PROP_TITLE);
+        // AE's semibold runs a little wider.
+        let mut job = egui::text::LayoutJob::default();
+        job.append(
+            title,
+            0.0,
+            egui::TextFormat {
+                font_id: theme::body(),
+                color: color::TEXT,
+                extra_letter_spacing: 0.25,
+                ..Default::default()
+            },
+        );
+        let galley = ui.painter().layout_job(job);
+        let lift = PROP_ROW_H - height;
+        let text_top = row_top + (PROP_ROW_H - galley.size().y) / 2.0 - lift;
+        let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x, height), Sense::hover());
+        resp.labeled(egui::WidgetType::Label, title);
+        let r = Rect::from_min_size(pos2(r.left(), text_top), galley.size());
+        // The UI font has one weight: a faint half-point second strike
+        // reads as AE's semibold.
+        let p = ui.painter();
+        p.galley(r.min, galley.clone(), color::TEXT);
+        p.galley_with_override_text_color(
+            r.min + vec2(0.5, 0.0),
+            galley,
+            color::TEXT.gamma_multiply(0.55),
+        );
+        action.is_some_and(|a| {
+            common::goto(ui, left + PROP_VALUE + 2.5);
+            let link = ui
+                .painter()
+                .layout_no_wrap(a.to_owned(), theme::body(), color::ACCENT);
+            let at = pos2(ui.cursor().left(), text_top);
+            let resp = ui
+                .interact(
+                    Rect::from_min_size(at, link.size()),
+                    ui.id().with(("prop-action", title, a)),
+                    Sense::click(),
+                )
+                .labeled(egui::WidgetType::Link, a);
+            let c = if resp.hovered() {
+                color::ACCENT_HOVER
+            } else {
+                color::ACCENT
+            };
+            ui.painter().galley_with_override_text_color(at, link, c);
+            resp.clicked()
+        })
+    })
+    .inner
+}
+
+/// One Properties row (AE 26): stopwatch, name, the values in underlined
+/// fields at AE's columns, a choice in a dropdown. `mixed` marks the
+/// components that differ across the selection ("–"); `also` are the same
+/// property of the other shapes selected, which an edit changes too.
+#[allow(clippy::too_many_arguments)]
+fn prop_row(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    eval: &mut EvalCache,
+    path: &PrimPath,
+    attr: &str,
+    label: &str,
+    now: Time,
+    dims: usize,
+    mixed: u8,
+    also: &[PrimPath],
+) {
+    let stage = cx.stage;
+    let spec = query::attr_spec(stage, path, attr)
+        .cloned()
+        .unwrap_or_default();
+    let left = ui.max_rect().left();
+    let size = vec2(ui.available_width(), PROP_ROW_H);
+    let row = ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.spacing_mut().interact_size.y = 17.0;
+            ui.set_min_size(size);
+            let animatable = stage
+                .prim(path)
+                .map(|v| bae_model::schema::is_animatable(v.prim_type(), attr))
+                .unwrap_or(false);
+            if animatable {
+                common::goto(ui, left + PROP_STOPWATCH);
+                let mut on = spec.is_animated();
+                if widgets::stopwatch_for(ui, &mut on, tr(label)).clicked() {
+                    for p in std::iter::once(path).chain(also) {
+                        cx.invoke_with(
+                            "attr.set_animated",
+                            json!({"path": p, "attr": attr, "animated": !spec.is_animated(),
+                                "time": query::to_key_time(stage, p, now)}),
+                        );
+                    }
+                }
+            }
+            common::goto(ui, left + PROP_NAME);
+            // Scale's and a rectangle's or ellipse's Size's link (AE).
+            let linked = attr.ends_with("scale") || attr == "size";
+            let name_end = if linked { PROP_LINK } else { PROP_VALUE } - 4.0;
+            let (r, _) = ui.allocate_exact_size(
+                vec2((left + name_end - ui.cursor().left()).max(0.0), PROP_ROW_H),
+                Sense::hover(),
+            );
+            widgets::clipped_text(
+                ui.painter(),
+                pos2(r.left(), r.center().y),
+                label,
+                theme::body(),
+                color::TEXT,
+                r.width(),
+            );
+            if linked {
+                // AE's Constrain Proportions link (BAE's scale stays linked).
+                common::goto(ui, left + PROP_LINK);
+                let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
+                icons::paint(ui.painter(), r, Icon::Link, color::ACCENT);
+            }
+            common::goto(ui, left + PROP_VALUE);
+            let value = session
+                .lock()
+                .scrub
+                .as_ref()
+                .and_then(|s| s.value_for(path, attr))
+                .cloned()
+                .or_else(|| common::current_value(eval.get(cx.stage), stage, path, attr, now));
+            if let Some(v) = value {
+                let id = ui.id().with(("prop", path.as_str(), attr));
+                let expression = spec.expression.as_ref().is_some_and(|e| e.enabled);
+                let style = common::NumStyle {
+                    field: Some(PROP_FIELD),
+                    trim: true,
+                    mixed,
+                };
+                let right = left + size.x - PROP_MARGIN;
+                let edit = match choice(ui, id, stage, path, attr, &v, label, right) {
+                    Some(edit) => edit,
+                    None => common::value_editor_styled(
+                        ui,
+                        id,
+                        attr,
+                        &v,
+                        dims,
+                        tr(label),
+                        expression,
+                        style,
+                    ),
+                };
+                common::apply_edit_with(cx, session, path, attr, now, edit, also);
+            }
+        },
+    );
+    // An expression pick whip dragged from the Timeline.
+    if let Some(whip) = row.response.dnd_release_payload::<crate::expr::Whip>() {
+        crate::expr::link(cx, eval.get(cx.stage), &whip, path, Some(attr), now);
+    }
+}
+
 fn section(ui: &mut Ui, title: &str) {
     ui.add_space(6.0);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
@@ -108,202 +382,31 @@ impl EffectControlsPanel {
             .cloned()
             .or_else(|| selected_layer(stage, session))
     }
-    /// AE's line under the tab: the lock, the layer's label color and
-    /// "<comp> • <layer>".
-    fn layer_header(&mut self, ui: &mut Ui, stage: &Stage, layer: &PrimPath) {
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
-            let locked = self.locked.is_some();
-            let lock = icons::button(ui, Icon::Lock, 14.0, locked).labeled_toggle(
-                egui::WidgetType::Checkbox,
-                tr("Lock"),
-                locked,
-            );
-            if lock.clicked() {
-                self.locked = if locked { None } else { Some(layer.clone()) };
-            }
-            let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-            icons::swatch(
-                ui.painter(),
-                r.center(),
-                9.0,
-                theme::label_color(actions::label_of(stage, layer).max(0) as usize),
-            );
-            let comp = query::owning_comp(stage, layer)
-                .map(|c| query::display_name_of(stage, &c))
-                .unwrap_or_default();
-            ui.label(
-                egui::RichText::new(format!("{comp} • {}", query::display_name_of(stage, layer)))
-                    .color(color::TEXT_DIM),
-            );
-        });
-        ui.separator();
-    }
-}
-
-// ---------------------------------------------------------------------------
-
-#[derive(Default)]
-pub struct PropertiesPanel {
-    eval: EvalCache,
-}
-
-impl Panel for PropertiesPanel {
-    /// "Properties: <layer>" for the layer selected now, even while the panel
-    /// is not drawn (a collapsed or background tab, #465).
-    fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
-        match selected_layer(cx.stage, &common::session(cx.resources)) {
-            Some(layer) => TabInfo::new(format!(
-                "{}: {}",
-                tr("Properties"),
-                query::display_name_of(cx.stage, &layer)
-            )),
-            None => TabInfo::new(tr("Properties")),
-        }
-    }
-
-    fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
-        let session = common::session(cx.resources);
-        actions::handle(action, cx, &session)
-    }
-
-    fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
-        let session = common::session(cx.resources);
-        session.lock().sync(cx.stage);
-        let stage = cx.stage;
-        let Some(layer) = selected_layer(stage, &session) else {
-            common::empty_hint(
-                ui,
-                tr("No layer selected"),
-                tr("Select a layer to see its properties."),
-            );
-            return;
-        };
-        let now = session.lock().active_time();
-        let dims = if common::is_3d(stage, &layer) { 3 } else { 2 };
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                section_title(ui, tr("Layer Transform"));
-                if widgets::link(ui, tr("Reset")).clicked() {
-                    for attr in props::transform_attrs(stage, &layer) {
-                        cx.invoke_with("attr.clear", json!({"path": layer, "attr": attr}));
-                    }
-                }
-            });
-            let three_d = common::is_3d(stage, &layer);
-            for attr in props::transform_attrs(stage, &layer) {
-                let label = common::attr_label(None, attr, three_d);
-                prop_line(ui, cx, &session, &mut self.eval, &layer, attr, &label, now, dims);
-            }
-            // Text.
-            if query::layer_kind(stage, &layer).as_deref() == Some("text") {
-                section(ui, tr("Text"));
-                let doc = common::current_value(self.eval.get(cx.stage), stage, &layer, "text:source", now);
-                if let Some(Value::TextDocument(doc)) = doc {
-                    let key = ui.id().with(("text_src", layer.as_str()));
-                    let mut text = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(|| doc.text.clone());
-                    let value = text.clone();
-                    let r = ui
-                        .add(egui::TextEdit::multiline(&mut text).desired_rows(2).desired_width(f32::INFINITY))
-                        .labeled_value(egui::WidgetType::TextEdit, tr("Source Text"), &value);
-                    if r.changed() {
-                        ui.data_mut(|d| d.insert_temp(key, text.clone()));
-                    }
-                    let range=session.lock().text_range(Some(&layer));
-                    let selected=common::SelectedStyles{doc:&doc,range:range.clone().unwrap_or(0..usize::MAX)};
-                    let mut change=json!({});
-                    if r.lost_focus() {
-                        ui.data_mut(|d| d.remove::<String>(key));
-                        if text != doc.text {
-                            cx.invoke_with("text.set_text",json!({"layer":layer,"text":text,"time":query::to_key_time(stage,&layer,now)}));
-                        }
-                    }
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(tr("Font Size")).color(color::TEXT));
-                        if let Some(v)=crate::ae_panels::character::number(ui,key.with("size"),selected.character(|s|s.font_size),tr("px"),0.1..=1296.,1,tr("Font Size")) {
-                            change["font_size"]=json!(v);
-                        }
-                    });
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(tr("Fill Color")).color(color::TEXT));
-                        let fill=selected.character(|s|s.fill_color);
-                        let mut c=fill.unwrap_or([0.;4]);
-                        let edit=ui.scope(|ui|bae_ui::color_picker::color_button(ui,key.with("fill"),&mut c,egui::vec2(30.,16.),tr("Fill Color"),tr("Fill Color")));
-                        if fill.is_none() {
-                            ui.painter().rect_filled(edit.response.rect.shrink(1.),0.,color::PANEL);
-                        }
-                        if let bae_ui::color_picker::ColorEdit::Commit(c)=edit.inner { change["fill_color"]=json!(c); }
-                    });
-                    // Paragraph alignment.
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(tr("Paragraph")).color(color::TEXT));
-                        for (icon, value, name) in [
-                            (Icon::TextAlignLeft, "left", "Left Align Text"),
-                            (Icon::TextAlignCenter, "center", "Center Text"),
-                            (Icon::TextAlignRight, "right", "Right Align Text"),
-                        ] {
-                            let on = selected.paragraph(|p|p.justification.clone()).as_deref()==Some(value);
-                            let r = icons::button(ui, icon, 20.0, on)
-                                .labeled_toggle(egui::WidgetType::Button, tr(name), on)
-                                .on_hover_text(tr(name));
-                            if r.clicked() && !on {
-                                change["justification"]=json!(value);
-                            }
-                        }
-                    });
-                    if change.as_object().is_some_and(|o|!o.is_empty()) {
-                        cx.invoke_with("text.set_style",json!({"layers":[layer],"time":now,"range":range,"style":change}));
-                    }
-                }
-            }
-            // Shape contents: fills and strokes of the layer's groups.
-            let tree = props::layer_tree(stage, &layer);
-            if let Some(Node::Group { children, .. }) = tree.iter().find(|n| matches!(n, Node::Group { id, .. } if id.ends_with("#contents"))) {
-                section(ui, tr("Layer Contents"));
-                let mut flat = Vec::new();
-                collect_props(children, &mut flat);
-                for (path, attr, label) in flat.into_iter().filter(|(_, a, _)| a == "color" || a == "size" || a == "width") {
-                    let owner = query::display_name_of(stage, &path);
-                    prop_line(ui, cx, &session, &mut self.eval, &path, &attr, &format!("{owner} · {label}"), now, 2);
-                }
-            }
-            // Effects: each effect's controls, in stacking order (AE).
-            let effects = props::effect_nodes(stage, &layer);
-            if !effects.is_empty() {
-                section(ui, tr("Effects"));
-                for effect in &effects {
-                    let Node::Group { label, children, .. } = effect else {
-                        continue;
-                    };
-                    ui.label(egui::RichText::new(label).color(color::TEXT_STRONG));
-                    let mut flat = Vec::new();
-                    collect_props(children, &mut flat);
-                    for (path, attr, label) in flat {
-                        prop_line(ui, cx, &session, &mut self.eval, &path, &attr, &label, now, dims);
-                    }
-                }
-            }
-        });
-    }
-}
-
-fn section_title(ui: &mut Ui, title: &str) {
-    ui.label(
-        egui::RichText::new(title)
-            .color(color::TEXT_STRONG)
-            .font(theme::body()),
-    );
-}
-
-fn collect_props(nodes: &[Node], out: &mut Vec<(PrimPath, String, String)>) {
-    for n in nodes {
-        match n {
-            Node::Group { children, .. } => collect_props(children, out),
-            Node::Prop { path, attr, label } => {
-                out.push((path.clone(), attr.clone(), label.clone()))
-            }
-        }
+    /// AE 26's line under the tab: "<comp> • <layer>" over a dark rule (the
+    /// lock is on the tab).
+    fn layer_header(ui: &mut Ui, stage: &Stage, layer: &PrimPath) {
+        let comp = query::owning_comp(stage, layer)
+            .map(|c| query::display_name_of(stage, &c))
+            .unwrap_or_default();
+        let text = format!("{comp} • {}", query::display_name_of(stage, layer));
+        // AE: the line's rule is 43 pt under the panel's top (15 pt here,
+        // under BAE's 28 pt tab bar), its text a little above center.
+        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
+        resp.labeled(egui::WidgetType::Label, &text);
+        let p = ui.painter();
+        widgets::clipped_text(
+            p,
+            pos2(r.left() + 4.0, r.top() + 5.5),
+            &text,
+            theme::body(),
+            color::TEXT,
+            r.width() - 8.0,
+        );
+        p.rect_filled(
+            Rect::from_min_max(pos2(r.left(), r.bottom() - 1.0), r.max),
+            0.0,
+            color::SEPARATOR,
+        );
     }
 }
 
@@ -312,10 +415,12 @@ fn collect_props(nodes: &[Node], out: &mut Vec<(PrimPath, String, String)>) {
 #[derive(Default)]
 pub struct EffectControlsPanel {
     eval: EvalCache,
-    controls: crate::effects::controls::ControlsState,
-    /// The layer the panel is locked to (its lock button, AE): it stays on it
+    pub(crate) controls: crate::effects::controls::ControlsState,
+    /// The layer the panel is locked to (the tab's lock, AE): it stays on it
     /// whatever is selected.
     locked: Option<PrimPath>,
+    /// The layer shown last (what the tab's lock locks to).
+    shown: Option<PrimPath>,
 }
 
 impl Panel for EffectControlsPanel {
@@ -327,12 +432,62 @@ impl Panel for EffectControlsPanel {
                 &layer,
                 &query::display_name_of(cx.stage, &layer),
             ),
-            None => TabInfo::new(tr("Effect Controls")),
+            // AE: "Effect Controls (none)".
+            None => {
+                return TabInfo::new(format!("{} {}", tr("Effect Controls"), tr("(none)")));
+            }
         }
+        // AE: the lock sits on the tab.
+        .locked(self.locked.is_some())
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        self.locked = if locked { self.shown.clone() } else { None };
     }
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         let session = common::session(cx.resources);
+        use crate::render_queue::keys;
+        // Down / Up (Shift adds): the next / previous effect; Right / Left:
+        // twirl the selected effects open / closed (AE).
+        if matches!(
+            action.id.as_str(),
+            keys::SELECT_NEXT | keys::SELECT_PREVIOUS | keys::TWIRL_OPEN | keys::TWIRL_CLOSED
+        ) {
+            let Some(layer) = self.layer(cx.stage, &session) else {
+                return true;
+            };
+            let effects = bae_motion::effect::effects_of(cx.stage, &layer);
+            let selected = session.lock().selected_effects.clone();
+            match action.id.as_str() {
+                keys::TWIRL_OPEN | keys::TWIRL_CLOSED => {
+                    for e in effects.iter().filter(|e| selected.contains(e)) {
+                        self.controls.set_open(e, action.id == keys::TWIRL_OPEN);
+                    }
+                }
+                _ => {
+                    let at = effects.iter().rposition(|e| selected.contains(e));
+                    let next = match (at, action.id == keys::SELECT_NEXT) {
+                        (Some(i), true) => (i + 1).min(effects.len().saturating_sub(1)),
+                        (Some(i), false) => i.saturating_sub(1),
+                        (None, true) => 0,
+                        (None, false) => effects.len().saturating_sub(1),
+                    };
+                    if let Some(target) = effects.get(next).cloned() {
+                        let mut picked = if action.params["add"].as_bool() == Some(true) {
+                            selected
+                        } else {
+                            Vec::new()
+                        };
+                        if !picked.contains(&target) {
+                            picked.push(target);
+                        }
+                        session.lock().select_effects(picked);
+                    }
+                }
+            }
+            return true;
+        }
         if action.id == ids::DUPLICATE
             && let Some(layer) = self.layer(cx.stage, &session)
         {
@@ -377,7 +532,8 @@ impl Panel for EffectControlsPanel {
         if self.locked.as_ref().is_some_and(|l| !stage.has_prim(l)) {
             self.locked = None;
         }
-        let Some(layer) = self.layer(stage, &session) else {
+        self.shown = self.layer(stage, &session);
+        let Some(layer) = self.shown.clone() else {
             common::empty_hint(
                 ui,
                 tr("No layer selected"),
@@ -385,7 +541,21 @@ impl Panel for EffectControlsPanel {
             );
             return;
         };
-        self.layer_header(ui, stage, &layer);
+        // An effect or preset dragged in from Effects & Presets: the copy
+        // pointer (AE 26 marks nothing else); a drop applies it to the layer
+        // shown.
+        let area = ui.max_rect();
+        if let Some(fx) = egui::DragAndDrop::payload::<crate::effects::EffectDrag>(ui.ctx())
+            && ui.rect_contains_pointer(area)
+        {
+            crate::drag_feedback::accept(ui.ctx());
+            if ui.input(|i| i.pointer.primary_released()) {
+                fx.apply(cx, std::slice::from_ref(&layer));
+            }
+        }
+        // AE's rows touch: 17 pt each, a dark rule between them.
+        ui.spacing_mut().item_spacing.y = 0.0;
+        Self::layer_header(ui, stage, &layer);
         let now = session.lock().active_time();
         let effects = props::effect_nodes(stage, &layer);
         if effects.is_empty() {
@@ -441,15 +611,22 @@ impl Panel for EffectControlsPanel {
 // ---------------------------------------------------------------------------
 
 #[derive(Default)]
-pub struct PreviewPanel;
+pub struct PreviewPanel {
+    session: SharedSession,
+}
 
-/// Content size the Preview panel needs (transport row with Loop, timecode).
-const PREVIEW_MIN_W: f32 = 210.0;
-const PREVIEW_MIN_H: f32 = 56.0;
-/// Height the Preview options need under the transport row.
-const PREVIEW_OPTIONS_H: f32 = 240.0;
+/// Content size the Preview panel needs: AE's Default workspace gives it
+/// 52 pt with the tab row, the transport row only.
+const PREVIEW_MIN_W: f32 = 200.0;
+const PREVIEW_MIN_H: f32 = 24.0;
+/// Leave the transport-only layout intact until one option row fits below it.
+const PREVIEW_OPTIONS_H: f32 = 36.0;
 
 impl Panel for PreviewPanel {
+    fn save_state(&self) -> Option<serde_json::Value> {
+        serde_json::to_value(&self.session.lock().preview).ok()
+    }
+
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let session = common::session(cx.resources);
         if ui
@@ -482,86 +659,95 @@ impl Panel for PreviewPanel {
             session.lock().update_preview(cx, info);
         }
         let playing = session.lock().is_playing();
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            let buttons: [(Icon, &str, Invocation); 5] = [
-                (
-                    Icon::FirstFrame,
-                    "First Frame",
-                    Invocation::new(ids::GO_START),
-                ),
-                (
-                    Icon::PrevFrame,
-                    "Previous Frame",
-                    Invocation::with_params(ids::STEP, json!({"frames": -1})),
-                ),
-                (
-                    if playing { Icon::Pause } else { Icon::Play },
-                    "Play/Stop",
-                    Invocation::new(ids::PLAY),
-                ),
-                (
-                    Icon::NextFrame,
-                    "Next Frame",
-                    Invocation::with_params(ids::STEP, json!({"frames": 1})),
-                ),
-                (Icon::LastFrame, "Last Frame", Invocation::new(ids::GO_END)),
-            ];
-            for (icon, tip, inv) in buttons {
-                if icons::button(ui, icon, 24.0, false)
-                    .labeled(egui::WidgetType::Button, tr(tip))
-                    .on_hover_text(tr(tip))
-                    .clicked()
-                {
-                    actions::handle(&inv, cx, &session);
-                }
+        // AE 26: the five buttons 24 pt apart, centered 100 pt from the
+        // panel's left edge, their centers 9 pt below the tab row.
+        let top = ui.max_rect().top();
+        let left = ui.max_rect().left();
+        let buttons: [(Icon, &str, Invocation); 5] = [
+            (
+                Icon::FirstFrame,
+                "First Frame",
+                Invocation::new(ids::GO_START),
+            ),
+            (
+                Icon::PrevFrame,
+                "Previous Frame",
+                Invocation::with_params(ids::STEP, json!({"frames": -1})),
+            ),
+            (
+                if playing { Icon::Pause } else { Icon::Play },
+                "Play/Stop",
+                Invocation::with_params(ids::PLAY, json!({"preview":"panel"})),
+            ),
+            (
+                Icon::NextFrame,
+                "Next Frame",
+                Invocation::with_params(ids::STEP, json!({"frames": 1})),
+            ),
+            (Icon::LastFrame, "Last Frame", Invocation::new(ids::GO_END)),
+        ];
+        for (k, (icon, tip, inv)) in buttons.into_iter().enumerate() {
+            let center = egui::pos2(left + 52.0 + 24.0 * k as f32, top + 9.0);
+            let rect = Rect::from_center_size(center, egui::vec2(22.0, 18.0));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            if icons::button(&mut child, icon, 18.0, false)
+                .labeled(egui::WidgetType::Button, tr(tip))
+                .on_hover_text(tr(tip))
+                .clicked()
+            {
+                actions::handle(&inv, cx, &session);
             }
-            ui.add_space(8.0);
-            let mut l = session.lock().loop_playback;
-            if widgets::checkbox(ui, &mut l, tr("Loop")).changed() {
-                session.lock().loop_playback = l;
-            }
-        });
+        }
+        ui.advance_cursor_after_rect(Rect::from_min_size(
+            egui::pos2(left, top),
+            egui::vec2(PREVIEW_MIN_W, PREVIEW_MIN_H),
+        ));
         // The options below the transport row show when the panel has room for
         // them (AE's Default workspace shows the transport row only).
         if ui.available_height() >= PREVIEW_OPTIONS_H {
-            preview_options(ui, &session, info.as_ref());
+            egui::ScrollArea::vertical()
+                .id_salt("preview-options")
+                .show(ui, |ui| preview_options(ui, &session, info.as_ref()));
         }
-        let _ = Rect::NOTHING;
     }
 }
 
-/// AE's Preview panel options under the transport row: Shortcut, Include,
-/// Cache Before Playback, Range, Play From, Frame Rate, Skip, Resolution,
-/// Full Screen and what Spacebar does on stop. Range, Play From, Frame Rate,
-/// Skip, Resolution and Move Time To Preview Time drive playback; the others
-/// show AE's values, greyed.
+/// Each shortcut has its own playback settings.
 fn preview_options(ui: &mut Ui, session: &SharedSession, info: Option<&query::CompInfo>) {
-    use crate::session::PreviewRange;
+    use crate::session::{PreviewRange, PreviewShortcut};
     const RATES: [f64; 12] = [
         8.0, 10.0, 12.0, 15.0, 23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0,
     ];
-    let mut o = session.lock().preview.clone();
-    let before = o.clone();
     let lw = 82.0;
+    let mut shortcut = session.lock().preview.selected;
     ui.add_space(4.0);
-    ui.add_enabled_ui(false, |ui| {
-        bae_ui::dialog::row(ui, lw, tr("Shortcut"), |ui| {
-            let mut i = 0;
-            widgets::dropdown(ui, "preview-shortcut", &mut i, &[tr("Spacebar")], 120.0);
-        });
-        bae_ui::dialog::row(ui, lw, tr("Include:"), |ui| {
-            for (icon, tip) in [
-                (Icon::Eye, "Include Video"),
-                (Icon::Speaker, "Include Audio"),
-            ] {
-                icons::button(ui, icon, 18.0, true).on_hover_text(tr(tip));
-            }
-        });
-        let mut cache = false;
-        widgets::checkbox(ui, &mut cache, tr("Cache Before Playback"));
+    bae_ui::dialog::row(ui, lw, tr("Shortcut"), |ui| {
+        let mut i = shortcut as usize;
+        let names = PreviewShortcut::ALL.map(|s| tr(s.name()));
+        if widgets::dropdown(ui, "preview-shortcut", &mut i, &names, 145.0).changed() {
+            shortcut = PreviewShortcut::ALL[i];
+            session.lock().preview.selected = shortcut;
+        }
     });
+    let mut o = session.lock().preview.profiles[shortcut as usize].clone();
+    let before = o.clone();
+    widgets::checkbox(ui, &mut o.repeat, tr("Loop"));
+    bae_ui::dialog::row(ui, lw, tr("Include:"), |ui| {
+        for (icon, name, on) in [
+            (Icon::Eye, "Include Video", &mut o.video),
+            (Icon::Speaker, "Include Audio", &mut o.audio),
+        ] {
+            if icons::button(ui, icon, 18.0, *on)
+                .labeled_toggle(egui::WidgetType::Checkbox, tr(name), *on)
+                .on_hover_text(tr(name))
+                .clicked()
+            {
+                *on = !*on;
+            }
+        }
+    });
+    widgets::checkbox(ui, &mut o.cache_before, tr("Cache Before Playback"));
+    widgets::checkbox(ui, &mut o.cache_from_current, tr("Cache From Current Time"));
     bae_ui::dialog::row(ui, lw, tr("Range"), |ui| {
         let names = [
             tr("Work Area"),
@@ -631,21 +817,18 @@ fn preview_options(ui: &mut Ui, session: &SharedSession, info: Option<&query::Co
             }
         });
     });
-    ui.add_enabled_ui(false, |ui| {
-        let mut full = false;
-        widgets::checkbox(ui, &mut full, tr("Full Screen"));
-    });
+    widgets::checkbox(ui, &mut o.fullscreen, tr("Full Screen"));
     ui.add_space(2.0);
-    ui.label(tr("On (Spacebar) Stop:"));
+    ui.label(tr("On ({shortcut}) Stop:").replace("{shortcut}", tr(shortcut.name())));
     ui.indent("preview-stop", |ui| {
-        ui.add_enabled_ui(false, |ui| {
-            let mut cached = true;
-            widgets::checkbox(ui, &mut cached, tr("If caching, play cached frames"));
-        });
+        widgets::checkbox(ui, &mut o.play_cached, tr("If caching, play cached frames"));
         widgets::checkbox(ui, &mut o.move_time, tr("Move time to preview time"));
     });
+    if ui.button(tr("Reset")).clicked() {
+        o = shortcut.defaults();
+    }
     if o != before {
-        session.lock().preview = o;
+        session.lock().apply_preview_options(shortcut, o, info);
     }
 }
 
@@ -672,13 +855,17 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Start of Range", "范围开头"),
     ("Skip", "跳过"),
     ("Full Screen", "全屏"),
-    ("On (Spacebar) Stop:", "点击 (空格键) 停止："),
+    ("On ({shortcut}) Stop:", "点击 ({shortcut}) 停止："),
+    ("Numpad 0", "数字小键盘 0"),
+    ("Shift + Numpad 0", "Shift + 数字小键盘 0"),
+    ("Cache From Current Time", "从当前时间缓存"),
     ("If caching, play cached frames", "如果缓存，则播放缓存的帧"),
     ("Move time to preview time", "将时间移到预览时间"),
     // Properties
     ("Transform", "变换"),
     ("Layer Transform", "图层变换"),
     ("Layer Contents", "图层内容"),
+    ("Path...", "路径..."),
     ("Contents", "内容"),
     ("Masks", "蒙版"),
     ("Effects", "效果"),
@@ -728,6 +915,40 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Intensity", "强度"),
     ("Camera Options", "摄像机选项"),
     ("Light Options", "灯光选项"),
+    // AE 26 zh_CN: BEE/LStr/0968 and BEE/ParametricLayer/Parameter/*.
+    ("Mesh Options", "网格选项"),
+    ("Length", "长度"),
+    ("Sides", "边"),
+    ("Ring Radius", "圆环半径"),
+    ("Pipe Radius", "管道半径"),
+    ("Ring Sides", "环形边"),
+    ("Pipe Sides", "管道边"),
+    ("Top Radius", "顶部半径"),
+    ("Bottom Radius", "底部半径"),
+    ("Slice Start", "切片开始"),
+    ("Slice End", "切片结束"),
+    ("Invert Slice", "反转切片"),
+    ("Smoothing Angle", "平滑角度"),
+    ("Corner Radius", "角半径"),
+    ("Corner Sides", "角边"),
+    // BEE/LStr/0969, ParametricLayer/Parameter/ConeBevelTopSides …
+    ("Bevel Options", "斜面选项"),
+    ("Top Sides", "顶边"),
+    ("Bottom Sides", "底边"),
+    // AE 26's zh_CN dictionary has no names for the caps: literal
+    // translations of AE's English.
+    ("Top Cap", "顶部端盖"),
+    ("Bottom Cap", "底部端盖"),
+    ("Slice Caps", "切片端盖"),
+    ("Caps", "端盖"),
+    // AE 26 zh_CN BEE/LStr/0971, 0952, 0953, 0988, 0989, 0975, 0976.
+    ("Material Assignment", "素材分配"),
+    ("Material", "素材"),
+    ("Base Color", "基准颜色"),
+    ("Roughness", "粗糙度"),
+    ("Metallic", "金属质感"),
+    ("Emission Color", "散发颜色"),
+    ("Emission Intensity", "散发强度"),
     ("Material Options", "材质选项"),
     ("Depth of Field", "景深"),
     ("Iris Shape", "光圈形状"),
@@ -741,6 +962,32 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Light Transmission", "透光率"),
     ("Accepts Shadows", "接受阴影"),
     ("Accepts Lights", "接受灯光"),
+    // Advanced 3D Material Options (AE 26's zh terms).
+    ("Shadow Color", "阴影颜色"),
+    ("Appears in Reflections", "在反射中显示"),
+    ("Reflection Intensity", "反射强度"),
+    ("Reflection Sharpness", "反射锐度"),
+    ("Reflection Rolloff", "反射衰减"),
+    ("Transparency", "透明度"),
+    ("Transparency Rolloff", "透明度衰减"),
+    ("Index of Refraction", "折射率"),
+    // Advanced 3D Geometry Options.
+    ("Geometry Options", "几何选项"),
+    ("Bevel Style", "斜面样式"),
+    ("Bevel Direction", "斜面方向"),
+    ("Bevel Depth", "斜面深度"),
+    ("Hole Bevel Depth", "洞斜面深度"),
+    ("Extrusion Depth", "凸出深度"),
+    ("Angular", "尖角"),
+    ("Concave", "凹面"),
+    ("Convex", "凸面"),
+    ("Outward", "向外"),
+    ("Inward", "向内"),
+    // Environment light (AE 26's zh terms).
+    ("Source", "源"),
+    ("Background Visible", "背景可见"),
+    ("Background Opacity", "背景不透明度"),
+    ("Background Blur", "背景模糊"),
     ("Diffuse", "漫射"),
     ("Specular Intensity", "镜面强度"),
     ("Specular Shininess", "镜面反光度"),
@@ -756,6 +1003,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Nonagon", "九边形"),
     ("Decagon", "十边形"),
     ("No layer selected", "未选择图层"),
+    // AE 26 zh_CN: $$$/AE/Selectron/no_selection, $$$/AE/EGG/LStr/1116.
+    ("No Selection", "无选择项"),
+    ("{n} layers selected", "已选择 {n} 个图层"),
     ("No effects applied", "未应用效果"),
     (
         "Select a layer to see its effects.",
@@ -786,6 +1036,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 /// Registers this module's Chinese strings and panels (`MotionUiModule::build`).
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
+    bae_ui::i18n::register(properties::ZH);
     crate::register_panel(
         app,
         "audio",
@@ -813,6 +1064,15 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     crate::register_panel(
         app,
         "preview",
-        bae_ui::PanelKind::new("Preview", |_| Box::new(PreviewPanel)),
+        bae_ui::PanelKind::new("Preview", |spawn| {
+            let session = common::session(spawn.resources);
+            if let Some(saved) = spawn
+                .state
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+            {
+                session.lock().preview = saved;
+            }
+            Box::new(PreviewPanel { session })
+        }),
     );
 }

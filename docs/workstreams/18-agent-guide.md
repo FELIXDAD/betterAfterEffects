@@ -58,7 +58,8 @@
 - [x] 按实际工具名核对（`tools.md`、正文、配方、Skill、MCP instructions、评测检查项）：工具名改用 `bae mcp` 的下划线形式；事务改为 `command_batch`；时间参数写明 flicks / 帧号；值和关键帧按 02 的 JSON；标题出场配方改成可以照抄的调用序列；`en.md` / `zh.md` 通过 17 的 `guide_instructions` 测试
 - [x] 时间参数按 #55 写成帧号字符串 `"12f"`（整数仍是 flicks）：`tools.md` 第 7 节、配方、Skill、instructions
 - [x] 12 的领域命令、21 的打包命令标为可用；instructions 提到 `key_ease`
-- [ ] `attribute_evaluate`、`proposal_describe`、`comment_add`、`marker_add` 等提供后，去掉正文里的替代做法
+- [x] `attribute_evaluate`、`selection_get` 已提供（17，2026-12-02）：tools.md、02、03、配方索引去掉了替代做法；新增 [用 Claude Code 连接 BAE](../agent-guide/connect-claude-code.md)，README 第 2 条写明连接正在运行的 BAE 时以用户身份写入
+- [ ] `proposal_describe`、`comment_add`、`marker_add` 等提供后，去掉正文里的替代做法
 - [ ] 评测脚本（依赖 17 的审计日志和工具；可以由 17 或 18 实现）
 - [ ] 动效设计师审阅动画规范（验收条件之一）
 

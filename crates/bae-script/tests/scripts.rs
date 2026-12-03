@@ -10,6 +10,19 @@ use serde_json::{Value as Json, json};
 
 const SEC: i64 = Time::FLICKS_PER_SECOND;
 
+#[test]
+fn original_compatibility_scripts_run_as_files() {
+    for (name, source) in [
+        ("precompose", include_str!("compat/precompose.jsx")),
+        ("ease", include_str!("compat/ease.jsx")),
+        ("markers", include_str!("compat/markers.jsx")),
+        ("mask-shape", include_str!("compat/mask-shape.jsx")),
+    ] {
+        let report = Fx::new().script(source, json!({}));
+        assert_eq!(report.error, None, "{name}");
+    }
+}
+
 struct Fx {
     stage: Stage,
     reg: CommandRegistry,
@@ -440,7 +453,8 @@ fn example_scripts_run() {
     assert_eq!(keys.len(), 2);
     let last = keys.values().last().unwrap();
     assert_eq!(last.interp_in, bae_model::Interpolation::Bezier);
-    assert_eq!(fx.stage.undo_label(&fx.author), Some("Run Script"));
+    // The step is named after the script's undo group, as in AE.
+    assert_eq!(fx.stage.undo_label(&fx.author), Some("Create Lower Third"));
 
     let ctx =
         json!({ "active_comp": comp, "selected_layers": [layers[1], layers[2]], "time": 1.0 });
@@ -537,4 +551,26 @@ fn effect_loops_read_each_snapshot_once() {
         [(calls.effects || 0) <= 1, calls.effect, params > 0]
     "#);
     assert_eq!(out, norm(json!([true, 2, true])));
+}
+
+/// Generic attribute commands cannot write an Asset's file reference: a
+/// script could otherwise point footage at any file outside the folder the
+/// user granted it.
+#[test]
+fn commands_cannot_point_footage_at_a_file() {
+    let mut fx = Fx::new();
+    fx.ok(r#"bae.commands.invoke("prim.create", { path: "/clip", prim_type: "Asset" })"#);
+    for call in [
+        r#"bae.commands.invoke("attr.set", { path: "/clip", attr: "file:original", value: { type: "string", value: "/etc/hosts" } })"#,
+        r#"bae.commands.invoke("attr.clear", { path: "/clip", attr: "file:relative" })"#,
+    ] {
+        let error = fx.script(call, json!({})).error.expect("refused");
+        assert!(error.contains("file reference"), "{error}");
+    }
+    let clip: PrimPath = "/clip".parse().unwrap();
+    assert!(
+        fx.stage
+            .prim(&clip)
+            .is_some_and(|p| p.value("file:original").is_none())
+    );
 }

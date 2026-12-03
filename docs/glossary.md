@@ -86,7 +86,7 @@
 | Agent Activity（BAE） | Agent 活动 |
 | Proposals（BAE） | 提案 |
 | Work Area | 工作区域。以 AE 各处原文为准：合成菜单里是“将合成裁剪到工作区”（`MenuID/0005`），时间轴工作区域右键菜单里是“将合成修剪至工作区域”“提升工作区域”“提取工作区域”（`MenuID/0171`）；Workspace 是“工作区” |
-| Trim | 以 AE 各处原文为准：多数是“修剪”（“将入点修剪到当前时间”、工作区域右键菜单的“将合成修剪至工作区域”），合成菜单那一项是“将合成裁剪到工作区”；Crop 是“裁剪” / “裁切”（同样照 AE 原文） |
+| Trim | 以 AE 各处原文为准：多数是“修剪”（“修剪图层入点至当前时间”、工作区域右键菜单的“将合成修剪至工作区域”），合成菜单那一项是“将合成裁剪到工作区”；Crop 是“裁剪” / “裁切”（同样照 AE 原文） |
 | Bring Layer to Front / Bring Layer Forward | 置于顶层 / 前移一层（AE 26 图层 ▸ 排列，也是通用叫法） |
 | Send Layer Backward / Send Layer to Back | 后移一层 / 置于底层 |
 | Add to Render Queue | 添加到渲染队列 |
@@ -110,7 +110,7 @@
 | Brush Tool | 画笔工具 |
 | Clone Stamp Tool | 仿制图章工具 |
 | Eraser Tool | 橡皮擦工具 |
-| Roto Brush Tool | Roto 笔刷工具 |
+| Object Matte Tool | 对象遮罩工具 |
 | Puppet Position Pin Tool | 人偶位置控点工具 |
 | Local Axis Mode / World Axis Mode / View Axis Mode | 本地轴模式 / 世界轴模式 / 视图轴模式 |
 | Snapping | 对齐 |

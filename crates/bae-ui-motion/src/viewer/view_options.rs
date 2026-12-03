@@ -149,8 +149,8 @@ impl Default for PanelBackground {
     }
 }
 
-/// The default pasteboard (AE's Medium Gray).
-const MEDIUM_GRAY: [u8; 3] = [35, 35, 35];
+/// The default pasteboard (AE's Medium Gray: #1d1d1d measured in AE 26).
+const MEDIUM_GRAY: [u8; 3] = [29, 29, 29];
 
 impl PanelBackground {
     pub fn color(self) -> Color32 {
@@ -210,12 +210,44 @@ pub(crate) fn background_checked(resources: &Resources, key: &str) -> bool {
     Background::parse(key) == Some(panel_background(resources).choice)
 }
 
+/// View ▸ Resolution's check marks: whether the active comp renders every
+/// `factor`-th pixel (1 Full … 4 Quarter; `None`: Custom). Nothing is checked
+/// while the viewer picks the resolution (Auto).
+pub(crate) fn resolution_checked(
+    stage: &bae_model::Stage,
+    resources: &Resources,
+    factor: Option<u32>,
+) -> bool {
+    let comp = {
+        let session = common::session(resources);
+        let s = session.lock();
+        match (&s.active_comp, s.fixed_resolution) {
+            (Some(c), true) => c.clone(),
+            _ => return false,
+        }
+    };
+    let steps = super::comp_steps(stage, &comp);
+    let custom = steps[0] != steps[1] || steps[0] > 4;
+    match factor {
+        Some(f) => !custom && steps[0] == f,
+        None => custom,
+    }
+}
+
 /// Runs the view option commands; `false` for other actions.
 pub(crate) fn handle(inv: &Invocation, cx: &PanelContext<'_>) -> bool {
     match inv.id.as_str() {
         ids::VIEW_OPTIONS => {
             let current = layer_controls(cx.resources);
-            dialogs::open(cx.resources, Dialog::ViewOptions(Box::new(current)));
+            // AE's Layer Controls checkbox is View > Show Layer Controls.
+            let shown = common::session(cx.resources)
+                .lock()
+                .view_options
+                .layer_controls;
+            dialogs::open(
+                cx.resources,
+                Dialog::ViewOptions(Box::new((current, shown))),
+            );
         }
         ids::PANEL_BACKGROUND => {
             let key = inv.params.get("color").and_then(|v| v.as_str());
@@ -245,17 +277,20 @@ pub(crate) fn handle(inv: &Invocation, cx: &PanelContext<'_>) -> bool {
 pub(crate) fn view_options_ui(
     ctx: &egui::Context,
     cx: &PanelContext<'_>,
-    v: &mut LayerControls,
+    v: &mut (LayerControls, bool),
 ) -> bool {
     let id = Id::new("bae-ui-motion.view-options");
     let shown = dialog::window(ctx, id, tr("View Options"), |ui| {
-        view_options_body(ui, id, v)
+        view_options_body(ui, id, &mut v.0, &mut v.1)
     });
     match outcome(ctx, id, shown) {
         Outcome::None => true,
         Outcome::Cancel => false,
         Outcome::Ok => {
-            common::session(cx.resources).lock().layer_controls = *v;
+            let session = common::session(cx.resources);
+            let mut s = session.lock();
+            s.layer_controls = v.0;
+            s.view_options.layer_controls = v.1;
             false
         }
     }
@@ -269,39 +304,47 @@ fn outcome(ctx: &egui::Context, id: Id, shown: Option<Outcome>) -> Outcome {
     }
 }
 
-fn view_options_body(ui: &mut Ui, id: Id, v: &mut LayerControls) -> Outcome {
-    ui.set_width(300.0);
+fn view_options_body(ui: &mut Ui, id: Id, v: &mut LayerControls, shown: &mut bool) -> Outcome {
+    ui.set_width(340.0);
     let check = |ui: &mut Ui, on: &mut bool, label: &str| {
         bae_ui::widgets::checkbox(ui, on, tr(label));
     };
-    dialog::group(ui, tr("Layer Controls"), |ui| {
-        check(ui, &mut v.handles, "Handles");
-        check(ui, &mut v.masks, "Masks");
-        ui.indent(id.with("feather"), |ui| {
-            ui.add_enabled_ui(v.masks, |ui| {
-                check(ui, &mut v.mask_feather, "Mask Feather Boundaries");
+    // AE 26: the group's title is the Layer Controls checkbox (View > Show
+    // Layer Controls); two columns of controls under it, disabled while off.
+    dialog::group_box(
+        ui,
+        dialog::GroupTitle::Check(tr("Layer Controls"), shown),
+        |ui| {
+            ui.columns(2, |cols| {
+                check(&mut cols[0], &mut v.handles, "Handles");
+                check(&mut cols[0], &mut v.effect_controls, "Effect Controls");
+                check(&mut cols[0], &mut v.masks, "Masks");
+                cols[0].indent(id.with("feather"), |ui| {
+                    ui.add_enabled_ui(v.masks, |ui| {
+                        check(ui, &mut v.mask_feather, "Mask Feather Boundaries");
+                    });
+                });
+                check(&mut cols[1], &mut v.keyframes, "Keyframes");
+                check(&mut cols[1], &mut v.motion_paths, "Motion Paths");
+                check(&mut cols[1], &mut v.tangents, "Motion Path Tangents");
+                check(&mut cols[1], &mut v.gizmo_3d, "3D Transform Gizmos");
             });
-        });
-        check(ui, &mut v.effect_controls, "Effect Controls");
-        check(ui, &mut v.keyframes, "Keyframes");
-        check(ui, &mut v.motion_paths, "Motion Paths");
-        check(ui, &mut v.tangents, "Motion Path Tangents");
-        check(ui, &mut v.gizmo_3d, "3D Transform Gizmo");
-        ui.add_space(4.0);
-        for (label, w, key) in [
-            ("Camera Wireframes -", &mut v.cameras, "cameras"),
-            ("Spot Light Wireframes -", &mut v.lights, "lights"),
-        ] {
-            ui.horizontal(|ui| {
-                ui.label(tr(label));
-                let titles: Vec<&str> = Wireframes::ALL.iter().map(|w| tr(w.title())).collect();
-                let mut i = Wireframes::ALL.iter().position(|x| x == w).unwrap_or(2);
-                if bae_ui::widgets::dropdown(ui, id.with(key), &mut i, &titles, 110.0).changed() {
-                    *w = Wireframes::ALL[i];
-                }
-            });
-        }
-    });
+            ui.add_space(4.0);
+            for (label, w, key) in [
+                ("Camera Wireframes:", &mut v.cameras, "cameras"),
+                ("Spotlight Wireframes:", &mut v.lights, "lights"),
+            ] {
+                dialog::row(ui, 130.0, tr(label), |ui| {
+                    let titles: Vec<&str> = Wireframes::ALL.iter().map(|w| tr(w.title())).collect();
+                    let mut i = Wireframes::ALL.iter().position(|x| x == w).unwrap_or(2);
+                    if bae_ui::widgets::dropdown(ui, id.with(key), &mut i, &titles, 140.0).changed()
+                    {
+                        *w = Wireframes::ALL[i];
+                    }
+                });
+            }
+        },
+    );
     dialog::group(ui, tr("View"), |ui| {
         check(ui, &mut v.pixel_aspect, "Pixel Aspect Ratio Correction");
     });
@@ -343,7 +386,7 @@ pub(crate) fn custom_resolution_ui(
     let id = Id::new("bae-ui-motion.custom-resolution");
     let shown = dialog::window(ctx, id, tr("Custom Resolution"), |ui| {
         ui.set_width(300.0);
-        for (i, label) in [(0, "pixels horizontally."), (1, "pixels vertically.")] {
+        for (i, label) in [(0, "pixel(s) horizontally."), (1, "pixel(s) vertically.")] {
             ui.horizontal(|ui| {
                 ui.label(tr("Render every"));
                 let mut n = f64::from(steps[i]);
@@ -379,9 +422,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Keyframes", "关键帧"),
     ("Motion Paths", "运动路径"),
     ("Motion Path Tangents", "运动路径切线"),
-    ("3D Transform Gizmo", "3D 变换小工具"),
-    ("Camera Wireframes -", "摄像机线框 -"),
-    ("Spot Light Wireframes -", "点光线框 -"),
+    ("3D Transform Gizmos", "3D 变换小工具"),
+    ("Camera Wireframes:", "摄像机线框："),
+    ("Spotlight Wireframes:", "点光线框："),
     ("On", "开"),
     ("Off", "关"),
     ("When Selected", "选定时"),
@@ -401,6 +444,6 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "将“合成分辨率”设置为“自定义”，以便对嵌套在其中的焦点合成和预合成进行处理",
     ),
     ("Render every", "渲染每"),
-    ("pixels horizontally.", "个像素（水平）。"),
-    ("pixels vertically.", "个像素（垂直）。"),
+    ("pixel(s) horizontally.", "个像素（水平）。"),
+    ("pixel(s) vertically.", "个像素（垂直）。"),
 ];

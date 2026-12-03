@@ -338,9 +338,10 @@ impl<'a> MockPass<'a> {
             out.track_matte = string(layer, "track_matte", local)
                 .and_then(|t| TrackMatteMode::from_token(&t))
                 .and_then(|mode| {
+                    // Without a matte layer the type does nothing (AE 2023+).
                     let matte_index = match sample(layer, "track_matte_layer", local) {
                         Some(Value::PrimRef(p)) => layer_paths.iter().position(|lp| *lp == p),
-                        _ => index.checked_sub(1),
+                        _ => None,
                     };
                     matte_index.map(|layer| TrackMatte { layer, mode })
                 });
@@ -465,7 +466,7 @@ impl<'a> MockPass<'a> {
                 width: w,
                 height: h,
             }),
-            "footage" | "sequence" => {
+            "footage" | "sequence" | "placeholder" => {
                 let file = match self.assets.file(&src) {
                     Ok(file) => file,
                     Err(message) => {
@@ -474,12 +475,15 @@ impl<'a> MockPass<'a> {
                     }
                 };
                 Ok(LayerContent::Footage(FootageRef {
+                    name: crate::input::item_name(&src),
                     asset: source,
                     file_revision: bae_model::asset::file_revision(&src),
                     psd_layer: bae_model::psd::LayerImage::from_asset(&src),
                     file,
                     size: (w > 0 && h > 0).then_some([w, h]),
-                    source_time: local,
+                    // A packaged trimmed clip starts later in the item's time.
+                    source_time: bae_model::AssetFile::from_prim(&src)
+                        .map_or(local, |f| f.file_time(local)),
                     sequence: (asset_kind == "sequence").then(|| match src.value("frame_rate") {
                         Some(Value::FrameRate(rate)) => *rate,
                         _ => FrameRate::FPS_30,
@@ -489,6 +493,7 @@ impl<'a> MockPass<'a> {
                         .and_then(|v| v.as_str())
                         .is_some_and(|s| s.starts_with("*.")),
                     blend: None,
+                    proxy_of: None,
                 }))
             }
             _ => Ok(LayerContent::None),
@@ -514,21 +519,6 @@ impl<'a> MockPass<'a> {
             })
             .collect();
         let effect = string(&fx, "match_name", local).unwrap_or_default();
-        if effect == "CC Ripple Pulse"
-            && fx
-                .attr("param:0002")
-                .is_some_and(|p| !p.keyframes.is_empty())
-        {
-            let span = sample(&fx, "param:0003", local)
-                .and_then(|v| v.as_f64())
-                .unwrap_or(1.0);
-            let profile = bae_anim::effect_history::ripple_profile(local, span, |t| {
-                sample(&fx, "param:0002", t)
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(100.0)
-            });
-            params.push((bae_anim::effect_history::HISTORY_PARAM, profile));
-        }
         params.sort_by_key(|(id, _)| *id);
         Some(RenderEffect {
             effect,
@@ -557,6 +547,9 @@ impl<'a> MockPass<'a> {
                     opacity: (float(&m, "opacity", local).unwrap_or(100.0) / 100.0) as f32,
                     feather: [feather.x as f32, feather.y as f32],
                     expansion: float(&m, "expansion", local).unwrap_or(0.0) as f32,
+                    linear_falloff: string(&m, "feather_falloff", local).as_deref()
+                        == Some("linear"),
+                    motion: Vec::new(),
                     path,
                 })
             })

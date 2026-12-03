@@ -33,6 +33,7 @@ struct Slot {
     token: Arc<()>,
     last_used: u64,
     bytes: u64,
+    idle_charge: Option<crate::cache::RetainedGpuBytes>,
 }
 
 impl Slot {
@@ -174,11 +175,13 @@ impl TexturePool {
                     size,
                     token: Arc::new(()),
                     last_used: frame,
+                    idle_charge: None,
                     bytes: u64::from(size[0]) * u64::from(size[1]) * bytes_per_texel(format),
                 });
                 self.slots.last_mut().expect("just pushed")
             }
         };
+        slot.idle_charge = None;
         slot.last_used = frame;
         Ok(GpuImage::pooled(
             slot.texture.clone(),
@@ -215,6 +218,20 @@ impl TexturePool {
             };
             idle -= self.slots.swap_remove(i).bytes;
         }
+        self.slots.retain_mut(|s| {
+            if !s.is_free() {
+                return true;
+            }
+            if s.idle_charge.is_none() {
+                s.idle_charge = crate::cache::RetainedGpuBytes::claim(s.bytes);
+            }
+            s.idle_charge.is_some() && crate::cache::RetainedGpuBytes::within_budget()
+        });
+    }
+
+    /// Changes how many idle bytes are kept (from the next frame's end).
+    pub fn set_idle_budget(&mut self, bytes: u64) {
+        self.idle_budget = bytes;
     }
 
     /// Drops every free texture.

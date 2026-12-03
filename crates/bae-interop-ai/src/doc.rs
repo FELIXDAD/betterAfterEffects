@@ -64,6 +64,17 @@ pub struct Artboard {
 }
 
 impl Artboard {
+    /// The artboard's visible vector artwork (every visible layer, topmost
+    /// first) as one bae-vector shape tree in artboard space: what the
+    /// artboard looks like as footage, without text and clipping.
+    pub fn to_shape_group(&self) -> ShapeGroup {
+        let mut root = ShapeGroup::new();
+        for layer in self.layers.iter().filter(|l| l.visible) {
+            root.items.push(ShapeItem::Group(layer.to_shape_group()));
+        }
+        root
+    }
+
     /// An empty artboard at the document origin.
     pub fn new(name: impl Into<String>, size: [f64; 2]) -> Self {
         Self {

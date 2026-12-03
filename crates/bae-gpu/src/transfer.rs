@@ -242,32 +242,28 @@ impl PendingReadback {
     /// Blocks until the GPU finished the copy and keeps the staging buffer
     /// mapped, to read the rows in place instead of copying them out.
     pub fn wait_mapped(self, ctx: &GpuContext) -> Result<MappedReadback, GpuError> {
-        loop {
-            if let Some(status) = self.status.lock().take() {
-                status.map_err(GpuError::Map)?;
-                return Ok(MappedReadback {
-                    buffer: self.buffer,
-                    layout: self.layout,
-                });
-            }
-            if let Some(info) = ctx.lost_info() {
-                return Err(GpuError::DeviceLost(info));
-            }
-            ctx.device().poll(wgpu::PollType::wait_indefinitely())?;
-        }
+        let mut status = None;
+        // Without holding the device lock between polls (see `wait_idle`).
+        ctx.wait_until(|| {
+            status = self.status.lock().take();
+            status.is_some()
+        })?;
+        status.expect("ready").map_err(GpuError::Map)?;
+        Ok(MappedReadback {
+            buffer: self.buffer,
+            layout: self.layout,
+        })
     }
 
     /// Blocks until the GPU finished the copy and returns the pixels.
     pub fn wait(self, ctx: &GpuContext) -> Result<ImageData, GpuError> {
-        loop {
-            if let Some(result) = self.try_finish() {
-                return result;
-            }
-            if let Some(info) = ctx.lost_info() {
-                return Err(GpuError::DeviceLost(info));
-            }
-            ctx.device().poll(wgpu::PollType::wait_indefinitely())?;
-        }
+        let mut result = None;
+        // Without holding the device lock between polls (see `wait_idle`).
+        ctx.wait_until(|| {
+            result = self.try_finish();
+            result.is_some()
+        })?;
+        result.expect("ready")
     }
 
     fn copy_out(&self) -> Result<ImageData, GpuError> {

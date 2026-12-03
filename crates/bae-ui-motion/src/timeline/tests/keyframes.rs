@@ -548,7 +548,8 @@ fn sequence_layers_dialog_and_cti_snap() {
         .find(|(s, _)| s == bae_ui::tr("Source Name"))
         .map(|(_, r)| r.center().y)
         .expect("column header");
-    let p = pos2(x_of(&tl, 1.0) + 5.0, header_y);
+    // On the ruler, above the column titles (their row holds the work area, AE).
+    let p = pos2(x_of(&tl, 1.0) + 5.0, header_y - 18.0);
     h.click(&mut tl, p, Modifiers::SHIFT);
     assert_eq!(h.session().lock().time(&comp), Time(SEC), "snapped");
     h.click(&mut tl, p, Modifiers::NONE);
@@ -704,4 +705,70 @@ fn layer_selection_and_nudge_shortcuts() {
             .and_then(|v| query::static_value(&v, "transform:opacity")),
         Some(Value::Float(99.0))
     );
+}
+
+/// Edit ▸ Paste Reversed Keyframes (Mac Cmd+Shift+V): the copied keyframes
+/// pasted at the current time in reverse order.
+#[test]
+fn paste_reversed_keyframes_reverses_the_copied_keys() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    h.keys(ROT, &[(0.0, float(10.0)), (1.0, float(90.0))]);
+    let mut tl = h.bars();
+    {
+        let session = h.session();
+        let mut s = session.lock();
+        s.selected_layers = vec![layer.clone()];
+        s.selected_keys = vec![h.key(ROT, 0.0), h.key(ROT, 1.0)];
+    }
+    h.action(&mut tl, Invocation::new(ids::COPY));
+    {
+        let session = h.session();
+        let mut s = session.lock();
+        s.selected_keys.clear();
+        let info = query::comp_info(&h.stage, &h.comp).unwrap();
+        s.set_time(&info, Time::from_seconds(3.0));
+    }
+    let r = h.action(&mut tl, Invocation::new(ids::PASTE_REVERSED));
+    h.apply(&r);
+    let keys = h.spec(ROT).keyframes;
+    assert_eq!(keys[&Time::from_seconds(3.0)].value, Value::Float(90.0));
+    assert_eq!(keys[&Time::from_seconds(4.0)].value, Value::Float(10.0));
+}
+
+/// AE's "Add and Reveal a New Position Keyframe" (Mac Option+P): a key at the
+/// current time, never removed when one is there, and only Position shown.
+#[test]
+fn add_and_reveal_a_new_keyframe_only_adds() {
+    use crate::actions::ids;
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    let mut tl = h.bars();
+    {
+        let session = h.session();
+        let mut s = session.lock();
+        s.selected_layers = vec![layer.clone()];
+        s.reveal.insert(
+            layer.clone(),
+            crate::session::Reveal::Attrs(vec![ROT.to_owned()]),
+        );
+    }
+    let only = Invocation::with_params(ids::TOGGLE_KEY, json!({"attr": POS, "only": true}));
+    for _ in 0..2 {
+        let r = h.action(&mut tl, only.clone());
+        h.apply(&r);
+        assert_eq!(h.spec(POS).keyframes.len(), 1, "added once, then kept");
+    }
+    assert!(matches!(
+        h.session().lock().reveal.get(&layer),
+        Some(crate::session::Reveal::Attrs(a)) if a == &[POS.to_owned()]
+    ));
+    // The toggle (Alt+Shift+P) still removes it.
+    let r = h.action(
+        &mut tl,
+        Invocation::with_params(ids::TOGGLE_KEY, json!({"attr": POS})),
+    );
+    h.apply(&r);
+    assert!(h.spec(POS).keyframes.is_empty());
 }

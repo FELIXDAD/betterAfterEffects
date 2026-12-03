@@ -16,8 +16,11 @@
 //!
 //! See `docs/spec/app-shell.md`.
 
+mod ae_open;
 pub(crate) mod builtin_scripts;
 mod dialogs;
+#[cfg(any(target_os = "macos", windows, test))]
+mod import_options;
 #[cfg(target_os = "macos")]
 mod mac_panels;
 mod menu;
@@ -27,6 +30,8 @@ mod open_documents;
 #[cfg(any(windows, test))]
 mod save_guard;
 mod script_bindings;
+#[cfg(windows)]
+mod win_import;
 #[cfg(any(windows, test))]
 mod win_keys;
 #[cfg(windows)]
@@ -58,9 +63,15 @@ use winit::window::{Window, WindowId};
 
 use crate::document::{Document, Outcome};
 use crate::files::{self, CommitGate, FileDialogs, NoDialogs};
-use crate::ui::{self, PlaceholderViewer, StatusInfo, UiOutput, UiRenderer, Workspace};
+use crate::ui::{
+    self, PendingAlert, PlaceholderViewer, StatusInfo, UiOutput, UiRenderer, Workspace,
+};
 use bae_ui::Invocation;
 use bae_ui::action::ids;
+use bae_ui::dialog::{Alert, AlertButton, AlertKind};
+
+/// The alert after a failed GPU allocation.
+pub(crate) const GPU_MEMORY_NOTICE: &str = "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.";
 use bae_ui::history::HistoryLog;
 use window_state::{WindowState, WorkbenchSettings};
 
@@ -78,10 +89,14 @@ impl AppModule for ShellModule {
         app.add_module(bae_ui::UiModule);
         script_bindings::install(app);
         // Agent panels: tool-call log and proposals (bae-agent, workstream 17).
+        // The MCP endpoint agents connect to (started by the shell).
         let audit = Arc::new(bae_agent::AuditLog::new());
-        let feed: Arc<dyn bae_ui::agent::AgentFeed> =
-            Arc::new(crate::agent_feed::BaeAgentFeed::new(audit.clone()));
+        let service = Arc::new(crate::agent_host::AgentService::new(audit.clone()));
+        let feed: Arc<dyn bae_ui::agent::AgentFeed> = Arc::new(
+            crate::agent_feed::BaeAgentFeed::new(audit.clone()).with_endpoint(service.clone()),
+        );
         app.insert_resource(audit);
+        app.insert_resource(service);
         app.insert_resource(feed);
     }
 
@@ -122,11 +137,34 @@ pub fn file_menu_titles() -> Vec<String> {
         .collect()
 }
 
+/// What the user has selected, for agents (`selection_get`).
+fn agent_selection(s: &bae_ui_motion::Session) -> bae_agent::Selection {
+    bae_agent::Selection {
+        comp: s.active_comp.clone(),
+        time: s.active_comp.as_ref().map(|c| s.time(c)),
+        layers: s.selected_layers.clone(),
+        properties: s.selected_props.clone(),
+        keyframes: s
+            .selected_keys
+            .iter()
+            .map(|k| (k.path.clone(), k.attr.clone(), k.time))
+            .collect(),
+        effects: s.selected_effects.clone(),
+        project_items: s.selected_items.clone(),
+    }
+}
+
 /// Events delivered to the event loop from other threads.
 #[derive(Debug)]
 enum UserEvent {
     /// egui asked for a repaint after `delay`.
-    Repaint { delay: Duration },
+    Repaint {
+        delay: Duration,
+    },
+    CacheVolume {
+        dir: std::path::PathBuf,
+        free: u64,
+    },
     /// A native menu item was chosen; with the modifiers of the key press when
     /// its key equivalent fired ([`menu::key_equivalent_modifiers`]).
     Menu(muda::MenuEvent, Option<egui::Modifiers>),
@@ -141,12 +179,49 @@ enum UserEvent {
     OpenFiles(Vec<std::path::PathBuf>),
     #[cfg(target_os = "macos")]
     Render(bae_ui_motion::render_queue::RenderEvent),
+    /// An agent's tool calls wait in the MCP mailbox (`agent_host`).
+    Agent,
+    /// The default app for After Effects projects was read (Preferences ▸
+    /// File Association).
+    AepDefault(crate::file_association::AepDefault),
 }
 
 impl From<egui_winit::accesskit_winit::Event> for UserEvent {
     fn from(event: egui_winit::accesskit_winit::Event) -> Self {
         UserEvent::AccessKit(event)
     }
+}
+
+pub(crate) fn media_folders(
+    p: &bae_prefs::Preferences,
+    root: &std::path::Path,
+) -> bae_media::conform::CacheFolders {
+    let folder = |key| {
+        if p.str(key).is_empty() {
+            root.to_owned()
+        } else {
+            std::path::PathBuf::from(p.str(key))
+        }
+    };
+    bae_media::conform::CacheFolders::new(
+        &folder("disk.media_cache_database_folder"),
+        &folder("disk.media_cache_folder"),
+    )
+}
+
+/// Quit, then start again in Safe Mode (installed plugins off).
+fn restart_in_safe_mode() -> Invocation {
+    Invocation::with_params(ids::QUIT, serde_json::json!({ "restart_safe": true }))
+}
+
+fn measure_cache_volume(proxy: EventLoopProxy<UserEvent>, dir: std::path::PathBuf) {
+    let _ = std::thread::Builder::new()
+        .name("bae-cache-volume".into())
+        .spawn(move || {
+            if let Some(free) = bae_platform::disk::available_bytes(&dir) {
+                let _ = proxy.send_event(UserEvent::CacheVolume { dir, free });
+            }
+        });
 }
 
 /// A smoke test stops as failed if no frame completes for this long.
@@ -160,7 +235,7 @@ const COMMIT_WAIT: Duration = Duration::from_millis(300);
 const MAX_DEVICE_RECOVERIES: u32 = 3;
 
 /// Runs the GUI until the window closes. Returns the process exit code.
-pub fn run(mut app: App, global: &GlobalOptions) -> ExitCode {
+pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStore>) -> ExitCode {
     // The UI's system fonts load while the window and GPU are being set up.
     bae_ui::theme::prefetch_system_ui_fonts();
     crate::i18n::init_from_env();
@@ -244,19 +319,9 @@ pub fn run(mut app: App, global: &GlobalOptions) -> ExitCode {
             )
         });
     let loaded = workbench_file.as_ref().map(|file| file.load());
-    // First launch: no saved workspaces yet, so ask for the user's role.
-    let first_run = loaded
-        .as_ref()
-        .is_some_and(|l| l.status == bae_platform::settings::LoadStatus::Missing);
     let workbench_state = loaded.map(|l| l.value.0).unwrap_or_default();
     let mut document = Document::new(app.resource::<Arc<HistoryLog>>().cloned());
     document.add_module_commands(&app);
-    let prefs = Arc::new(match &dirs {
-        Some(dirs) if global.smoke_test.is_none() => {
-            bae_prefs::PrefsStore::open(dirs.config_file(bae_prefs::FILE_NAME)).0
-        }
-        _ => bae_prefs::PrefsStore::default(),
-    });
     // `bae <project>`: open it now. One project at a time, like AE.
     let mut startup_error = None;
     let settings = prefs.current();
@@ -267,7 +332,14 @@ pub fn run(mut app: App, global: &GlobalOptions) -> ExitCode {
             files::template_path(&settings)
         }
     });
-    if let Some(path) = startup {
+    // `bae Film.aep` (and double-clicking one): read like File > Open
+    // Project, on a worker once the window is up.
+    let startup_ae = global
+        .open
+        .first()
+        .filter(|p| files::is_ae_project(p))
+        .map(|p| open_files_invocation(std::slice::from_ref(p)));
+    if let Some(path) = startup.filter(|_| startup_ae.is_none()) {
         if global.open.len() > 1 {
             tracing::warn!("only the first project is opened: {}", path.display());
         }
@@ -278,10 +350,13 @@ pub fn run(mut app: App, global: &GlobalOptions) -> ExitCode {
         };
         match result {
             Ok(()) => {
-                #[cfg(target_os = "macos")]
                 if global.smoke_test.is_none()
                     && let Some(path) = document.location()
                 {
+                    if let Some(dirs) = app.resource::<AppDirs>() {
+                        crate::recent::note(dirs, path);
+                    }
+                    #[cfg(target_os = "macos")]
                     open_documents::note_recent(path);
                 }
                 tracing::info!("opened {}", path.display());
@@ -312,10 +387,34 @@ pub fn run(mut app: App, global: &GlobalOptions) -> ExitCode {
             }
         }
     }
+    prefs.update_capacity(bae_platform::memory::total_bytes(), None);
     app.insert_resource(prefs.clone());
-    let project_file = bae_ui::files::ProjectFile::default();
+    if let Some(dirs) = dirs.as_ref().filter(|_| global.smoke_test.is_none()) {
+        let root = dirs.cache.clone();
+        let cache = Arc::new(bae_media::conform::ConformedAudio::new(media_folders(
+            &prefs.current(),
+            &root,
+        )));
+        let weak = Arc::downgrade(&cache);
+        prefs.subscribe(move |p| {
+            if let Some(cache) = weak.upgrade() {
+                cache.configure(media_folders(p, &root));
+            }
+        });
+        app.insert_resource(cache);
+        measure_cache_volume(
+            proxy.clone(),
+            prefs.current().preview_cache_dir(&dirs.cache),
+        );
+        app.insert_resource(bae_ui_motion::disk_frames::DiskFrames::new(
+            dirs.cache.clone(),
+            &prefs,
+        ));
+    }
+    let project_file = app
+        .resource::<bae_ui::files::ProjectFile>()
+        .expect("script project location");
     project_file.set(document.location().map(std::path::Path::to_owned));
-    app.insert_resource(project_file);
     crate::i18n::apply_setting(prefs.current().str(bae_prefs::keys::LANGUAGE));
     bae_ui::settings::apply(&prefs.current());
     document.set_undo_limit(prefs.current().levels_of_undo());
@@ -326,8 +425,14 @@ pub fn run(mut app: App, global: &GlobalOptions) -> ExitCode {
         prefs.current().bool("composition.use_system_shortcut_keys"),
     );
     workspace.set_extra_commands(document.command_titles());
+    // The last session crashed: Crash Repair Options come first (Home after).
+    if global.smoke_test.is_none()
+        && let Some(crash) = app.remove_resource::<crate::emergency::PreviousCrash>()
+    {
+        workspace.offer_crash_repair(crash.copy);
+    }
     if startup.is_none() && global.smoke_test.is_none() && !global.safe_mode {
-        workspace.start_without_project(first_run);
+        workspace.start_without_project();
     }
 
     let mut shell = Shell {
@@ -354,32 +459,51 @@ pub fn run(mut app: App, global: &GlobalOptions) -> ExitCode {
         ui_passes: 0,
         accesskit_active: false,
         exit_code: ExitCode::SUCCESS,
+        restart: false,
         restart_safe: false,
         prefs_generation: prefs.generation(),
         prefs,
         menu_lang: bae_ui::i18n::lang(),
         menu_registry_generation: 0,
         autosave: crate::autosave::AutoSave::default(),
+        emergency: None,
+        agents: None,
+        ae_open: None,
     };
+    shell.pending.extend(startup_ae.flatten());
+    if global.smoke_test.is_none() {
+        crate::file_association::register_open_with();
+        shell.start_agent_endpoint();
+        shell.emergency = Some(crate::emergency::Emergency::install(
+            crate::headless::recovery_dir(&shell.app),
+        ));
+    }
     if let Err(error) = event_loop.run_app(&mut shell) {
         tracing::error!("event loop error: {error}");
         return ExitCode::FAILURE;
     }
     muda::MenuEvent::set_event_handler(None::<fn(muda::MenuEvent)>);
     let exit_code = shell.exit_code;
-    if shell.restart_safe {
+    if shell.restart || shell.restart_safe {
+        let safe = shell.restart_safe;
         let project = shell.document.location().map(std::path::Path::to_owned);
         drop(shell);
         drop(_instance);
         let launched = std::env::current_exe().and_then(|exe| {
-            std::process::Command::new(exe)
-                .arg("--safe-mode")
-                .args(project)
-                .spawn()
+            let mut command = std::process::Command::new(exe);
+            if safe {
+                command.arg("--safe-mode");
+            }
+            command.args(project).spawn()
         });
+        // The window is gone: the system's message box says why.
         if let Err(error) = launched {
             rfd::MessageDialog::new()
-                .set_title(tr("Start in Safe Mode..."))
+                .set_title(if safe {
+                    tr("Start in Safe Mode...")
+                } else {
+                    bae_platform::APP_NAME
+                })
                 .set_description(error.to_string())
                 .show();
             return ExitCode::FAILURE;
@@ -414,6 +538,8 @@ struct Shell {
     prefs: Arc<bae_prefs::PrefsStore>,
     prefs_generation: u64,
     autosave: crate::autosave::AutoSave,
+    /// The crash recovery copy of the open project (not for smoke tests).
+    emergency: Option<crate::emergency::Emergency>,
     app: App,
     proxy: EventLoopProxy<UserEvent>,
     smoke: Option<SmokeTest>,
@@ -449,7 +575,13 @@ struct Shell {
     /// A screen reader / automation client is reading the accesskit tree.
     accesskit_active: bool,
     exit_code: ExitCode,
+    /// Start again after the window closes (Effect Manager's Restart).
+    restart: bool,
     restart_safe: bool,
+    /// The MCP endpoint agents connect to (not for smoke tests).
+    agents: Option<Arc<crate::agent_host::AgentService>>,
+    /// An After Effects project Open Project is reading (#866).
+    ae_open: Option<ae_open::AeOpen>,
 }
 
 /// Everything tied to the window and the current GPU device.
@@ -459,6 +591,7 @@ struct WindowView {
     control_click: bool,
     gpu: Arc<GpuContext>,
     surface: WindowSurface,
+    refresh: Option<(Instant, Option<u32>)>,
     egui_ctx: egui::Context,
     egui_state: egui_winit::State,
     viewport_info: egui::ViewportInfo,
@@ -539,14 +672,34 @@ impl Shell {
             })
         };
         self.app.insert_resource(gpu.clone());
+        #[cfg(windows)]
+        crate::view_state::prepare_project_effects(&self.app, &self.document);
+        if let Some(frames) = self.app.resource::<Arc<crate::agent_render::GpuFrames>>() {
+            frames.set_gpu(gpu.clone());
+        }
         // The UI thread never waits for the warm-up (see `warm_up`).
         bae_render::set_interactive_thread(true);
         {
-            let tasks = self
+            let mut tasks: Vec<Arc<dyn bae_gpu::WarmUp>> = self
                 .app
                 .get_registry::<dyn bae_gpu::WarmUp>()
                 .map(|r| r.snapshot().iter().map(|e| e.item().clone()).collect())
                 .unwrap_or_default();
+            if let Some(cache) = self
+                .app
+                .resource::<Arc<bae_media::conform::ConformedAudio>>()
+            {
+                tasks.push(cache.clone());
+            }
+            if let Some(disk) = self
+                .app
+                .resource::<Arc<bae_ui_motion::disk_frames::DiskFrames>>()
+            {
+                tasks.push(disk.clone());
+            }
+            if let Some(frames) = self.app.resource::<Arc<crate::agent_render::GpuFrames>>() {
+                tasks.push(frames.clone());
+            }
             // Frames drawn without something still warming up are incomplete
             // (not remembered by the viewers): repaint when work finishes.
             let proxy = std::sync::Mutex::new(self.proxy.clone());
@@ -565,6 +718,9 @@ impl Shell {
         // Double-clicks follow the system setting, as in AE (egui's 0.3 s,
         // measured between frames, missed ordinary double-clicks, #735).
         egui_ctx.options_mut(|o| o.input_options.max_double_click_delay = double_click_time());
+        // Clicks are counted as the system counts them, across the whole app
+        // (egui called select-then-double-click a triple-click).
+        bae_ui::clicks::configure(&egui_ctx, double_click_distance());
         // Extra egui viewports (floating panels) render embedded in the main
         // window until native multi-window support lands.
         egui_ctx.set_embed_viewports(true);
@@ -614,7 +770,6 @@ impl Shell {
         }
 
         let status = StatusInfo {
-            gpu: ui::gpu_summary(&gpu),
             size_px: [size.width, size.height],
             pixels_per_point: window.scale_factor() as f32,
             ..StatusInfo::default()
@@ -625,6 +780,7 @@ impl Shell {
             window,
             gpu,
             surface,
+            refresh: None,
             egui_ctx,
             egui_state,
             viewport_info,
@@ -688,7 +844,7 @@ impl Shell {
         };
         match inv.id.as_str() {
             ids::QUIT => {
-                self.quit(event_loop);
+                self.quit(event_loop, &inv);
                 return;
             }
             ids::ABOUT => self.workspace.show_about(),
@@ -702,25 +858,31 @@ impl Shell {
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
             id if files::is_file_command(id) => {
                 // Saves record the open comps; another project restores its own.
-                let mut dialogs = self.dialogs();
-                let outcome = crate::view_state::run_file_command(
-                    &mut self.app,
-                    &mut self.document,
-                    &mut self.workspace,
-                    &mut *dialogs,
-                    &inv,
-                );
-                if cfg!(target_os = "macos")
-                    && self.smoke.is_none()
+                let outcome = self.with_dialogs(&inv, |shell, dialogs| {
+                    crate::view_state::run_file_command(
+                        &mut shell.app,
+                        &mut shell.document,
+                        &mut shell.workspace,
+                        dialogs,
+                        &inv,
+                    )
+                });
+                if let Some(files::FileOutcome::ReadAe(path)) = &outcome {
+                    self.start_ae_open(path.clone());
+                }
+                if self.smoke.is_none()
                     && inv.id != ids::SAVE_A_COPY
                     && matches!(
                         outcome,
                         Some(files::FileOutcome::Saved | files::FileOutcome::Replaced)
                     )
-                    && let Some(_path) = self.document.location()
+                    && let Some(path) = self.document.location()
                 {
+                    if let Some(dirs) = self.app.resource::<AppDirs>() {
+                        crate::recent::note(dirs, path);
+                    }
                     #[cfg(target_os = "macos")]
-                    open_documents::note_recent(_path);
+                    open_documents::note_recent(path);
                 }
                 // A save or another project restarts the auto-save interval.
                 self.autosave.reset();
@@ -733,7 +895,30 @@ impl Shell {
                     view.window.set_minimized(true);
                 }
             }
+            ids::MAXIMIZE_WINDOW => {
+                if let Some(view) = &self.view {
+                    view.window.set_maximized(!view.window.is_maximized());
+                }
+            }
+            ids::MAXIMIZE_ON_MAIN_MONITOR => {
+                if let Some(view) = &self.view {
+                    let window = &view.window;
+                    if let Some(main) = window
+                        .primary_monitor()
+                        .or_else(|| window.available_monitors().next())
+                    {
+                        // Restored first: a window maximized on another
+                        // monitor moves only as its normal size.
+                        window.set_maximized(false);
+                        window.set_outer_position(main.position());
+                        window.set_maximized(true);
+                    }
+                }
+            }
             ids::HELP => tracing::info!("`{}` is not implemented yet", inv.id),
+            // Edit ▸ Purge: the motion module empties the memory caches; the
+            // undo steps and the disk cache belong to the shell.
+            "motion.edit.purge" => self.purge(inv.params.get("what").and_then(|w| w.as_str())),
             _ => match self.document.run(&inv) {
                 Outcome::Changed => self.set_notice(String::new()),
                 Outcome::Unchanged => {}
@@ -770,6 +955,83 @@ impl Shell {
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
         }
+        self.apply_agent_endpoint();
+        self.request_redraw();
+    }
+
+    /// Start the MCP endpoint (if Preferences allow it) and let agents' calls
+    /// wake the event loop.
+    fn start_agent_endpoint(&mut self) {
+        let Some(service) = self
+            .app
+            .resource::<Arc<crate::agent_host::AgentService>>()
+            .cloned()
+        else {
+            return;
+        };
+        // Frames for agents: the compositor, its GPU given by the warm-up.
+        let frames = Arc::new(crate::agent_render::GpuFrames::for_app(
+            &self.app,
+            self.prefs.clone(),
+        ));
+        service.set_renderer(frames.clone());
+        self.app.insert_resource(frames);
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        service.set_wake(move || {
+            let proxy = proxy
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = proxy.send_event(UserEvent::Agent);
+        });
+        self.agents = Some(service);
+        self.apply_agent_endpoint();
+    }
+
+    /// Preferences > Allow Agents to Connect (MCP): start or stop the endpoint.
+    fn apply_agent_endpoint(&self) {
+        if let Some(service) = &self.agents {
+            let state = self.app.resource::<AppDirs>().map(|d| d.state.clone());
+            service.apply(
+                self.prefs
+                    .current()
+                    .bool(bae_prefs::keys::AGENT_MCP_ENDPOINT),
+                state.as_deref(),
+            );
+        }
+    }
+
+    /// Run the tool calls agents posted, on the open project as the user would
+    /// (one undo step each, "<agent>: <command>" in History and Edit > Undo).
+    /// The last change shows as a notice while an agent edits.
+    fn run_agent_calls(&mut self) {
+        let Some(service) = self.agents.clone() else {
+            return;
+        };
+        let jobs = service.mailbox().take();
+        if jobs.is_empty() {
+            return;
+        }
+        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let selection = || {
+            session
+                .map(|s| agent_selection(&s.lock()))
+                .unwrap_or_default()
+        };
+        let ((), labels) = self.document.with_agent_workspace(&selection, |ws| {
+            for job in jobs {
+                job(ws);
+            }
+        });
+        if let Some(label) = labels.last() {
+            let text = match label.split_once(": ") {
+                Some((agent, title)) => format!("{agent}: {}", crate::i18n::tr(title)),
+                None => label.clone(),
+            };
+            self.set_notice(text);
+        }
+        if let Some(menu) = &mut self.menu {
+            menu.set_undo_state(self.document.undo_state());
+        }
         self.request_redraw();
     }
 
@@ -793,6 +1055,22 @@ impl Shell {
         self.request_redraw();
     }
 
+    /// Edit ▸ Purge ▸ Undo, All Memory (undo steps too) and the cache items
+    /// (All Cache..., All Memory & Disk Cache..., All Disk Cache..., All 3D
+    /// Cache...: AE's Clear Disk Cache / Clear 3D Cache question first).
+    fn purge(&mut self, what: Option<&str>) {
+        if matches!(what, Some("undo" | "all_memory" | "memory_and_disk_cache")) {
+            self.document.clear_undo();
+            if let Some(menu) = &mut self.menu {
+                menu.set_undo_state(self.document.undo_state());
+            }
+        }
+        if let Some(purge) = what.and_then(crate::ui::clear_cache::Purge::of) {
+            self.workspace.ask_clear_cache(purge);
+            self.request_redraw();
+        }
+    }
+
     /// Builds the menu bar from the registered menus in the current language and
     /// attaches it in place of the previous one.
     fn build_menu(&mut self) {
@@ -812,6 +1090,8 @@ impl Shell {
             Ok(mut menu) => {
                 menu.set_undo_state(self.document.undo_state());
                 menu.attach(&view.window);
+                #[cfg(windows)]
+                menu.sync_preview_visibility(&view.window, self.app.resources());
                 #[cfg(target_os = "macos")]
                 mac_panels::system_shortcuts(
                     self.prefs
@@ -826,31 +1106,65 @@ impl Shell {
 
     /// Buttons of the Preferences window that need the system.
     fn run_settings_requests(&mut self, event_loop: &ActiveEventLoop) {
-        for request in self.workspace.take_settings_requests() {
-            if let Some((title, body)) =
+        let mut requests = self.workspace.take_settings_requests();
+        if self.workspace.take_aep_query() {
+            requests.push(crate::file_association::QUERY.to_owned());
+        }
+        for request in requests {
+            #[cfg(windows)]
+            let parent = self
+                .view
+                .as_ref()
+                .and_then(|v| dialogs::hwnd(&v.window))
+                .map(|h| h.0 as isize);
+            #[cfg(not(windows))]
+            let parent = None;
+            let proxy = self.proxy.clone();
+            if crate::file_association::run(&request, parent, move |state| {
+                let _ = proxy.send_event(UserEvent::AepDefault(state));
+            }) {
+                continue;
+            }
+            if request == "disk.clean_database_and_cache" {
+                if let (Some(cache), Some(dirs)) = (
+                    self.app
+                        .resource::<Arc<bae_media::conform::ConformedAudio>>(),
+                    self.app.resource::<AppDirs>(),
+                ) {
+                    cache.clean(media_folders(self.workspace.settings_draft(), &dirs.cache));
+                }
+                continue;
+            }
+            if request == "disk.measure_free_space" {
+                if let Some(dirs) = self.app.resource::<AppDirs>() {
+                    measure_cache_volume(
+                        self.proxy.clone(),
+                        self.workspace
+                            .settings_draft()
+                            .preview_cache_dir(&dirs.cache),
+                    );
+                }
+            } else if let Some((title, body)) =
                 crate::ui::hardware_information(&request, self.app.resources())
             {
-                let mut dialog = rfd::MessageDialog::new()
-                    .set_title(title)
-                    .set_description(body);
-                if let Some(view) = &self.view {
-                    dialog = dialog.set_parent(&*view.window);
-                }
-                dialog.show();
+                let mut alert = Alert::ok(AlertKind::Info, body);
+                alert.title = title.to_owned();
+                self.workspace.alert(PendingAlert::new(alert));
+            } else if request == crate::ui::crash_repair::START_IN_SAFE_MODE {
+                // Crash Repair Options: the user chose it, no second question.
+                self.quit(event_loop, &restart_in_safe_mode());
             } else if request == "startup_repair.start_in_safe_mode" {
-                let mut dialog = rfd::MessageDialog::new()
-                    .set_title(tr("Start in Safe Mode..."))
-                    .set_description(tr(
-                        "Restart BAE with installed plugins disabled for this session?",
-                    ))
-                    .set_buttons(rfd::MessageButtons::OkCancel);
-                if let Some(view) = &self.view {
-                    dialog = dialog.set_parent(&*view.window);
-                }
-                if dialog.show() == rfd::MessageDialogResult::Ok {
-                    self.quit(event_loop);
-                    self.restart_safe = event_loop.exiting();
-                }
+                self.workspace.alert(PendingAlert {
+                    alert: Alert::new(
+                        AlertKind::Warning,
+                        tr("Restart BAE with installed plugins disabled for this session?"),
+                        vec![
+                            AlertButton::new(tr("OK")).default(),
+                            AlertButton::new(tr("Cancel")).cancel(),
+                        ],
+                    ),
+                    then: vec![Some(restart_in_safe_mode()), None],
+                });
             } else if request == crate::ui::REVEAL_PREFERENCES {
                 if let Some(dirs) = self.app.resource::<AppDirs>() {
                     reveal(&dirs.config_file(bae_prefs::FILE_NAME));
@@ -864,6 +1178,18 @@ impl Shell {
                     let mut dialog = rfd::FileDialog::new();
                     if let Some(view) = &self.view {
                         dialog = dialog.set_parent(&*view.window);
+                    }
+                    if matches!(
+                        key,
+                        "disk.media_cache_database_folder" | "disk.media_cache_folder"
+                    ) && let Some(dirs) = self.app.resource::<AppDirs>()
+                    {
+                        let chosen = self.workspace.settings_draft().str(key);
+                        dialog = dialog.set_directory(if chosen.is_empty() {
+                            dirs.cache.as_path()
+                        } else {
+                            std::path::Path::new(chosen)
+                        });
                     }
                     dialog.pick_folder()
                 };
@@ -906,9 +1232,21 @@ impl Shell {
         }
     }
 
-    /// Show `text` in the status bar (empty clears it).
+    /// A GPU allocation failed (once per run): caches already gave memory
+    /// back, BAE goes on; the user learns why frames may have gone missing.
+    fn show_gpu_memory_notice(&mut self) {
+        if bae_media::memory::take_notice() {
+            self.workspace.alert(PendingAlert::new(Alert::ok(
+                AlertKind::Warning,
+                tr(GPU_MEMORY_NOTICE),
+            )));
+        }
+    }
+
+    /// Show `text` as a notice for a few seconds (empty clears it).
     fn set_notice(&mut self, text: String) {
         if let Some(view) = &mut self.view {
+            view.status.notice_at = (!text.is_empty()).then(std::time::Instant::now);
             view.status.notice = text;
         }
     }
@@ -975,8 +1313,74 @@ impl Shell {
         }
     }
 
-    /// The dialogs file commands use: native ones owned by the window, none in
-    /// smoke tests (they must never block).
+    /// Open Project on an After Effects project: read it on a worker (the
+    /// progress window shows meanwhile), [`Shell::finish_ae_open`] opens it.
+    fn start_ae_open(&mut self, path: std::path::PathBuf) {
+        self.workspace.project_opening();
+        let proxy = self.proxy.clone();
+        self.ae_open = Some(ae_open::AeOpen::start(
+            path,
+            self.app.resources(),
+            move || {
+                let _ = proxy.send_event(UserEvent::Repaint {
+                    delay: Duration::ZERO,
+                });
+            },
+        ));
+        self.request_redraw();
+    }
+
+    /// The After Effects project is read: it becomes the open project (an
+    /// untitled one named after the `.aep`; the unsaved-changes question was
+    /// answered before the read, and the progress window blocks the UI while
+    /// it runs), with AE's warnings about what is missing; or the error is
+    /// reported.
+    fn finish_ae_open(&mut self) {
+        let Some(read) = self.ae_open.as_ref().and_then(ae_open::AeOpen::poll) else {
+            return;
+        };
+        let Some(job) = self.ae_open.take() else {
+            return;
+        };
+        match read {
+            Ok((opened, report)) => {
+                crate::view_state::open_ae_project(
+                    &mut self.app,
+                    &mut self.document,
+                    &mut self.workspace,
+                    &job.path,
+                    opened,
+                );
+                if self.smoke.is_none() {
+                    if let Some(dirs) = self.app.resource::<AppDirs>() {
+                        crate::recent::note(dirs, &job.path);
+                    }
+                    #[cfg(target_os = "macos")]
+                    open_documents::note_recent(&job.path);
+                }
+                self.autosave.reset();
+                if let Some(shared) = self.app.resource::<bae_ui_motion::SharedDialogs>() {
+                    shared.ae_project_opened(report);
+                }
+            }
+            Err(error) => {
+                let message = format!(
+                    "{}\n\n{}",
+                    tr("Could not open the project."),
+                    crate::file_error::describe_open(&job.path, &error)
+                );
+                self.workspace
+                    .alert(crate::ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
+                        bae_ui::dialog::AlertKind::Error,
+                        message,
+                    )));
+            }
+        }
+        self.request_redraw();
+    }
+
+    /// The file pickers outside the file commands (Preferences' Choose…
+    /// buttons): native ones owned by the window, none in smoke tests.
     fn dialogs(&self) -> Box<dyn FileDialogs> {
         if self.smoke.is_some() {
             Box::new(NoDialogs)
@@ -987,23 +1391,52 @@ impl Shell {
         }
     }
 
+    /// Runs `run` with the file dialogs for `inv`: none in smoke tests (they
+    /// must never block), else the native pickers with AE-style alerts for the
+    /// questions and errors ([`files::Asking`]: an unanswered question stops
+    /// the run, and the alert's buttons run `inv` again with the answer).
+    fn with_dialogs<T>(
+        &mut self,
+        inv: &Invocation,
+        run: impl FnOnce(&mut Self, &mut dyn FileDialogs) -> T,
+    ) -> T {
+        if self.smoke.is_some() {
+            return run(self, &mut NoDialogs);
+        }
+        let mut pickers = dialogs::Native::new(self.view.as_ref().map(|v| v.window.clone()));
+        let mut asking = files::Asking::new(&mut pickers, inv);
+        let out = run(self, &mut asking);
+        for alert in asking.alerts(inv) {
+            self.workspace.alert(alert);
+        }
+        self.request_redraw();
+        out
+    }
+
     /// Quit (menu, Cmd/Ctrl+Q, closing the window) unless the user keeps the
-    /// project open at the unsaved-changes question.
-    fn quit(&mut self, event_loop: &ActiveEventLoop) {
+    /// project open at the unsaved-changes question. `{"restart": true}`: then
+    /// start again; `{"restart_safe": true}`: again in Safe Mode.
+    fn quit(&mut self, event_loop: &ActiveEventLoop, inv: &Invocation) {
         if self.smoke.is_none() {
-            let mut dialogs = self.dialogs();
-            if !crate::view_state::confirm_quit(
-                &self.app,
-                &mut self.document,
-                &self.workspace,
-                &mut *dialogs,
-            ) {
-                self.request_redraw();
+            let go = self.with_dialogs(inv, |shell, dialogs| {
+                crate::view_state::confirm_quit(
+                    &shell.app,
+                    &mut shell.document,
+                    &shell.workspace,
+                    dialogs,
+                )
+            });
+            if !go {
                 return;
             }
         }
         self.save_window_state();
         event_loop.exit();
+        let flag = |key: &str| inv.params.get(key).and_then(|v| v.as_bool()) == Some(true);
+        self.restart = flag("restart") && event_loop.exiting();
+        if flag("restart_safe") {
+            self.restart_safe = event_loop.exiting();
+        }
     }
 
     /// Keeps the native window title in step with the project name and the
@@ -1066,6 +1499,7 @@ impl Shell {
 
     fn redraw(&mut self, event_loop: &ActiveEventLoop) {
         self.show_plugin_notices();
+        self.show_gpu_memory_notice();
         let Some(view) = self.view.as_mut() else {
             return;
         };
@@ -1078,7 +1512,9 @@ impl Shell {
             }
         }
         let frame_start = Instant::now();
-        tracing::trace!(frame = view.status.frames, "redraw");
+        tracing::trace!(target: "bae_preview_clock", ui_frame = self.ui_passes + 1,
+            since_present_us = self.last_present.map(|t| frame_start.saturating_duration_since(t).as_micros() as u64),
+            "redraw started");
 
         egui_winit::update_viewport_info(
             &mut view.viewport_info,
@@ -1115,13 +1551,52 @@ impl Shell {
         view.viewport_info.events.clear();
 
         let registry = self.app.resource::<Arc<ViewportTextureRegistry>>().cloned();
+        // A RAM upload completed before this redraw can be picked in this
+        // pass. Keep the post-layout sync for textures published by panels.
+        if let Some(registry) = registry.as_deref() {
+            view.renderer.sync_viewports(&view.gpu, registry);
+        }
+        if self.smoke.is_none()
+            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+        {
+            let ordered = session.lock().ordered_preview();
+            let refresh = if ordered {
+                view.surface
+                    .set_present_mode(PresentModePreference::Ordered);
+                if view
+                    .refresh
+                    .is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(2))
+                {
+                    view.refresh = Some((
+                        frame_start,
+                        view.window
+                            .current_monitor()
+                            .and_then(|m| m.refresh_rate_millihertz()),
+                    ));
+                }
+                view.refresh.and_then(|(_, refresh)| refresh)
+            } else {
+                view.surface
+                    .set_present_mode(PresentModePreference::LowLatency);
+                None
+            };
+            session.lock().set_preview_refresh(refresh);
+        }
         let workspace = &mut self.workspace;
         let status = &view.status;
         let document = &self.document;
         let resources = self.app.resources();
         let mut invocations = Vec::new();
+        let opening = self.ae_open.as_ref().map(|job| job.path.as_path());
         let output = view.egui_ctx.run_ui(input, |ui| {
             invocations = workspace.ui(ui, status, document, resources);
+            // An .aep dropped where no panel took it opens (#866).
+            if let Some(path) = bae_ui_motion::import::untaken_aep_drop(ui.ctx()) {
+                invocations.extend(open_files_invocation(&[path]));
+            }
+            if let Some(path) = opening {
+                ae_open::progress(ui.ctx(), path);
+            }
         });
         self.ui_passes += 1;
         if let Some(menu) = &mut self.menu {
@@ -1134,6 +1609,8 @@ impl Shell {
             .with_open_panels(&open);
             menu.sync(workspace.keymap(), &cx, view.egui_ctx.text_edit_focused());
             menu.sync_workspace_titles(workspace);
+            #[cfg(windows)]
+            menu.sync_preview_visibility(&view.window, resources);
         }
         view.egui_state.handle_platform_output_with_event_loop(
             &view.window,
@@ -1195,9 +1672,11 @@ impl Shell {
 
         let mut presented = false;
         let mut device_lost = false;
+        let acquiring = Instant::now();
         match view.surface.acquire() {
             Ok(Some(frame)) => {
-                view.renderer.render(
+                let acquired = Instant::now();
+                let draw = view.renderer.render(
                     &view.gpu,
                     &view.egui_ctx,
                     ui_output,
@@ -1207,9 +1686,28 @@ impl Shell {
                 );
                 view.window.pre_present_notify();
                 let suboptimal = frame.is_suboptimal();
+                let submitting = Instant::now();
                 frame.present();
-                if let Some(session) = session {
-                    session.lock().frame_presented(Instant::now());
+                let presented_at = Instant::now();
+                tracing::debug!(target: "bae_frame", ui_frame = self.ui_passes, ui_us = (acquiring-frame_start).as_micros() as u64,
+                    acquire_us = (acquired-acquiring).as_micros() as u64,
+                    draw_us = (submitting-acquired).as_micros() as u64, present_us = (presented_at-submitting).as_micros() as u64,
+                    mode = ?view.surface.config().present_mode, "native presentation");
+                let picture = session.and_then(|s| s.lock().record_presentation(presented_at));
+                let ack = presented_at.elapsed();
+                if let Some((ordinal, frame, interval)) = picture
+                    && interval.max(ack) >= Duration::from_millis(12)
+                {
+                    tracing::debug!(target: "bae_preview_sample", ui_frame = self.ui_passes, ordinal, frame,
+                        interval_us = interval.as_micros() as u64, acknowledge_us = ack.as_micros() as u64,
+                        before_redraw_us = interval.saturating_sub(presented_at - frame_start).as_micros() as u64,
+                        ui_us = (acquiring-frame_start).as_micros() as u64,
+                        acquire_us = (acquired-acquiring).as_micros() as u64,
+                        draw_us = (submitting-acquired).as_micros() as u64,
+                        textures_us = draw.textures, tessellate_us = draw.tessellate,
+                        buffers_us = draw.buffers, encode_us = draw.encode,
+                        queue_submit_us = draw.submit, free_us = draw.free,
+                        present_us = (presented_at-submitting).as_micros() as u64, "slow preview presentation");
                 }
                 if suboptimal {
                     view.surface.handle_suboptimal();
@@ -1273,6 +1771,9 @@ impl Shell {
         if presented {
             self.last_present = Some(Instant::now());
             let ms = frame_start.elapsed().as_secs_f32() * 1000.0;
+            // `BAE_LOG=bae_frame=debug`: every frame's time, for measuring
+            // that the UI never stalls.
+            tracing::debug!(target: "bae_frame", ms);
             let status = &mut view.status;
             status.frame_ms = if status.frames == 0 {
                 ms
@@ -1432,6 +1933,29 @@ fn double_click_time() -> f64 {
     0.5
 }
 
+/// How far apart (physical pixels, either way) the clicks of a double-click
+/// may be: half of Windows' double-click rectangle (4 px by default). macOS
+/// has no such setting; egui's click distance applies.
+fn double_click_distance() -> Option<f32> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, SM_CXDOUBLECLK, SM_CYDOUBLECLK,
+        };
+        // SAFETY: reads system metrics; no preconditions.
+        let (w, h) = unsafe {
+            (
+                GetSystemMetrics(SM_CXDOUBLECLK),
+                GetSystemMetrics(SM_CYDOUBLECLK),
+            )
+        };
+        if w > 0 && h > 0 {
+            return Some(w.max(h) as f32 / 2.0);
+        }
+    }
+    None
+}
+
 /// The command for projects Finder asked to open: one project at a time, like AE and
 /// like `bae <project>`, so only the first is opened. Goes through the normal
 /// `file.open_project` (unsaved-changes question, error dialog).
@@ -1498,7 +2022,9 @@ impl ApplicationHandler<UserEvent> for Shell {
                     self.build_menu();
                 }
                 if let Some(message) = self.startup_error.take() {
-                    self.dialogs().error(&message);
+                    tracing::error!("{message}");
+                    self.workspace
+                        .alert(PendingAlert::new(Alert::ok(AlertKind::Error, message)));
                 }
             }
             Err(error) => self.fail(event_loop, &error),
@@ -1514,15 +2040,6 @@ impl ApplicationHandler<UserEvent> for Shell {
             // honouring that would redraw forever (no idle).
             self.redraw(event_loop);
             return;
-        }
-        // egui reports keypad Enter as Enter; AE tells them apart.
-        if let WindowEvent::KeyboardInput { event: key, .. } = &event
-            && key.state.is_pressed()
-            && let winit::keyboard::PhysicalKey::Code(
-                code @ (winit::keyboard::KeyCode::Enter | winit::keyboard::KeyCode::NumpadEnter),
-            ) = key.physical_key
-        {
-            bae_ui::set_keypad_enter(code == winit::keyboard::KeyCode::NumpadEnter);
         }
         #[cfg(target_os = "macos")]
         if matches!(
@@ -1545,10 +2062,12 @@ impl ApplicationHandler<UserEvent> for Shell {
         }
         let before = view.egui_state.egui_input().events.len();
         let response = view.egui_state.on_window_event(&view.window, &event);
-        // Shift+numpad navigation keys (Windows drops Shift around them, #468).
+        // Shift+numpad navigation keys (Windows drops Shift around them, #468);
+        // the numpad Enter is its own key for shortcuts.
         if let WindowEvent::KeyboardInput { event: key, .. } = &event
             && let winit::keyboard::PhysicalKey::Code(code) = key.physical_key
         {
+            numpad::mark_pad_enter(&mut view.egui_state.egui_input_mut().events, before, code);
             numpad::restore_shift(
                 &mut view.egui_state.egui_input_mut().events,
                 before,
@@ -1607,6 +2126,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Occluded(false) => {
                 view.window.request_redraw();
             }
+            WindowEvent::Focused(true) => {
+                self.workspace.window_focused();
+                view.window.request_redraw();
+            }
             _ => {}
         }
     }
@@ -1614,6 +2137,22 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::Repaint { delay } => self.schedule_repaint(delay),
+            UserEvent::Agent => self.run_agent_calls(),
+            UserEvent::AepDefault(state) => {
+                self.workspace.set_aep_default(&state);
+                self.request_redraw();
+            }
+            UserEvent::CacheVolume { dir, free } => {
+                if self
+                    .app
+                    .resource::<AppDirs>()
+                    .is_some_and(|d| self.prefs.current().preview_cache_dir(&d.cache) == dir)
+                {
+                    self.prefs.update_capacity(None, Some(free));
+                }
+                self.workspace.cache_free_space(&dir, free);
+                self.request_redraw();
+            }
             UserEvent::Menu(event, keys) => {
                 let id = event.id.as_ref();
                 // The key equivalent fired on a chord with more modifiers than
@@ -1684,6 +2223,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::OpenFiles(paths) => {
                 // A file command like File > Open: `dispatch` runs it through
                 // `view_state::run_file_command`, so the project's comps are restored.
+                // Home goes now, not a frame later.
+                if !paths.is_empty() {
+                    self.workspace.project_opening();
+                }
                 if let Some(inv) = open_documents::invocation(&paths) {
                     self.pending.push(inv);
                 }
@@ -1713,6 +2256,7 @@ impl ApplicationHandler<UserEvent> for Shell {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.run_pending(event_loop);
+        self.finish_ae_open();
         self.sync_prefs();
         self.sync_language();
         self.run_settings_requests(event_loop);
@@ -1721,6 +2265,9 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.save_window_state();
         }
         let autosave_at = self.run_autosave();
+        if let Some(emergency) = self.emergency.as_mut() {
+            emergency.track(&self.document, &self.prefs.current());
+        }
         // Every project change goes through the dispatch above.
         self.sync_window_title();
         if let Some(smoke) = &self.smoke {
@@ -1765,6 +2312,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             .and_then(|s| s.lock().playback_deadline())
         {
             if at <= now {
+                tracing::trace!(target: "bae_preview_clock", "playback requested redraw");
                 self.request_redraw();
             } else {
                 deadline = Some(deadline.map_or(at, |d| d.min(at)));
@@ -1784,6 +2332,9 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(service) = &self.agents {
+            service.shutdown();
+        }
         self.save_window_state();
         // Drop GPU objects while the window still exists.
         self.view = None;

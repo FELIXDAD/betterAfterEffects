@@ -221,6 +221,11 @@ impl DefBuilder {
         self
     }
 
+    /// Hides the last parameter from Effect Controls (data the effect keeps).
+    pub(crate) fn hide_last(&mut self) {
+        self.def.params.last_mut().unwrap().flags.hidden = true;
+    }
+
     /// Marks the last parameter as static, as for AE path selectors.
     pub(crate) fn static_param(mut self) -> Self {
         let flags = &mut self.def.params.last_mut().unwrap().flags;
@@ -275,6 +280,27 @@ pub(crate) const fn layer_stage_id(layer_id: u32) -> u32 {
 pub fn options_zh(match_name: &str, param_id: u32) -> Option<&'static [&'static str]> {
     Some(match (match_name, param_id) {
         (_, 0x10001..=0x1ffff) => &["源", "蒙版", "效果和蒙版"],
+        ("ADBE Samurai", 1) => &["1.0（经典）", "2.0", "3.0"],
+        ("ADBE 3D Glasses2", 8) => &["像素", "源的 %"],
+        ("ADBE Stereo 3D Controls", 2) => &["中央", "左边对象", "右边对象"],
+        ("ADBE Stereo 3D Controls", 7) => &["摄像机位置", "摄像机目标点", "焦距"],
+        ("ADBE 3D Glasses2", 5) => &[
+            "立体图像对（并排）",
+            "上下",
+            "隔行交错高场在左，低场在右",
+            "差值",
+            "(-",
+            "左红右绿",
+            "左红右蓝",
+            "(-",
+            "平衡左红右绿",
+            "平衡左红右蓝",
+            "(-",
+            "平衡红蓝染色",
+        ],
+        ("ADBE Samurai", 2) => &["标准", "最佳"],
+        ("ADBE Samurai", 9) => &["预测边缘优先", "平衡", "当前边缘优先"],
+        ("ADBE Samurai", 28) => &["关闭", "(-", "更详细", "更平滑（更慢）"],
         ("ADBE Echo", 5) => &[
             "相加",
             "最大值",

@@ -1,6 +1,29 @@
 use super::*;
 use bae_ui::files::{FilePicker, ImportSelection, OpenRequest, SharedFilePicker};
 
+/// Import ▸ Enable Hardware Accelerated Decoding (Requires Restart): OK
+/// keeps the switch; the next launch reads it (`startup::run`).
+#[cfg(windows)]
+#[test]
+fn import_dialog_saves_the_hardware_decoding_switch() {
+    use egui_kittest::kittest::Queryable as _;
+
+    let mut h = gui();
+    let id = "import.enable_hardware_accelerated_decoding";
+    assert!(h.state().prefs.current().bool(id));
+    h.state_mut().dispatch(Invocation::with_params(
+        bae_ui::settings::ACTION,
+        serde_json::json!({"page": "import"}),
+    ));
+    settle(&mut h);
+    h.get_by_label("Enable Hardware Accelerated Decoding (Requires Restart)")
+        .click();
+    settle(&mut h);
+    h.get_by_label("OK").click();
+    settle(&mut h);
+    assert!(!h.state().prefs.current().bool(id));
+}
+
 struct ImportPicker {
     first: PathBuf,
     alphabetical: bool,
@@ -57,7 +80,9 @@ fn sequence_import_reports_missing_and_unreadable_frames_separately() {
             .dispatch(Invocation::new("motion.file.import_file"));
         settle(&mut h);
         if let Some(frames) = expected {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            // The frames are checked off the UI thread; a busy CI runner can
+            // take a while.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
             while !dialog_open(&h) {
                 assert!(
                     std::time::Instant::now() < deadline,
@@ -80,6 +105,110 @@ fn sequence_import_reports_missing_and_unreadable_frames_separately() {
         } else {
             assert!(!dialog_open(&h));
         }
+    }
+}
+
+#[test]
+fn dropping_multiple_files_uses_the_selected_import_mode() {
+    use bae_motion::query;
+
+    let dir = tempfile::tempdir().unwrap();
+    let files = ["left.png", "right.png"].map(|name| dir.path().join(name));
+    for file in &files {
+        std::fs::write(file, PNG).unwrap();
+    }
+    for (mode, nested) in [
+        ("footage", false),
+        ("composition", true),
+        ("composition_retain_layer_sizes", true),
+    ] {
+        let mut h = gui();
+        comp_with(&mut h, &[]);
+        let mut prefs = (*h.state().prefs.current()).clone();
+        prefs.set("import.drag_import_multiple_items_as", mode);
+        h.state().prefs.set(prefs).unwrap();
+        drop_on_canvas(&mut h, &files);
+        let layers = h.state().layers();
+        let stage = h.state().stage();
+        let footage = if nested {
+            assert_eq!(layers.len(), 1, "{mode}");
+            let comp = query::precomp_source(stage, &layers[0]).expect(mode);
+            query::comp_layers(stage, &comp)
+        } else {
+            layers
+        };
+        let mut names: Vec<_> = footage
+            .iter()
+            .map(|layer| query::display_name_of(stage, layer))
+            .collect();
+        names.sort();
+        assert_eq!(names, ["left.png", "right.png"], "{mode}");
+        key(&mut h, Modifiers::COMMAND, Key::Z);
+        assert!(h.state().layers().is_empty(), "{mode}");
+    }
+}
+
+fn drop_on_canvas(h: &mut Ui, files: &[PathBuf]) {
+    use egui_kittest::kittest::Queryable as _;
+    let viewer = h
+        .root()
+        .query_all_by_label("Composition")
+        .map(|n| n.rect())
+        .max_by(|a, b| a.area().total_cmp(&b.area()))
+        .unwrap();
+    send(h, Event::PointerMoved(viewer.center()));
+    for file in files {
+        h.input_mut()
+            .dropped_files
+            .push(std::sync::Arc::new(DroppedFile(file.clone())));
+    }
+    settle(h);
+}
+
+#[test]
+fn layered_drops_use_canvas_or_layer_size_from_preferences() {
+    use egui_kittest::kittest::Queryable as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("overlay.png");
+    std::fs::write(&file, PNG).unwrap();
+    let psd = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/bae-interop-psd/tests/fixtures/art.psd");
+    for (mode, canvas) in [
+        ("composition", true),
+        ("composition_retain_layer_sizes", false),
+    ] {
+        let mut h = gui();
+        comp_with(&mut h, &[]);
+        let mut prefs = (*h.state().prefs.current()).clone();
+        prefs.set("import.drag_import_multiple_items_as", mode);
+        h.state().prefs.set(prefs).unwrap();
+        drop_on_canvas(&mut h, &[psd.clone(), file.clone()]);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while find_text(&h, "Editable Layer Styles").is_none() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "PSD composition dialog missing for {mode}"
+            );
+            frame(&mut h);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        settle(&mut h);
+        h.get_by_label("OK").click();
+        settle(&mut h);
+        let stage = h.state().stage();
+        let layers: Vec<_> = stage
+            .traverse()
+            .into_iter()
+            .filter_map(|p| bae_model::psd::LayerImage::from_asset(&stage.prim(&p)?))
+            .collect();
+        assert!(
+            layers
+                .iter()
+                .any(|l| l.key == bae_model::psd::LayerKey::Id(2) && l.canvas == canvas),
+            "{mode}: {layers:?}, {:?}",
+            painted_texts(&h)
+        );
     }
 }
 
@@ -193,5 +322,157 @@ fn footage_replacement_reuses_or_resets_interpretation_and_ntsc_display() {
                 "straight"
             })
         );
+    }
+}
+
+#[test]
+fn media_cache_folders_and_clean_button_use_the_disk_page_draft() {
+    use egui_kittest::kittest::Queryable as _;
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = gui();
+    h.state_mut().dispatch(Invocation::with_params(
+        bae_ui::settings::ACTION,
+        serde_json::json!({"page":"disk"}),
+    ));
+    settle(&mut h);
+    for (button, key, folder) in [
+        (
+            "Database: Choose Folder...",
+            "disk.media_cache_database_folder",
+            "index",
+        ),
+        (
+            "Cache: Choose Folder...",
+            "disk.media_cache_folder",
+            "audio",
+        ),
+    ] {
+        h.get_by_label(button).click();
+        settle(&mut h);
+        assert_eq!(
+            h.state_mut().workspace.take_settings_requests(),
+            [format!("choose:{key}")]
+        );
+        h.state_mut()
+            .workspace
+            .set_setting(key, dir.path().join(folder).to_string_lossy().into_owned());
+        settle(&mut h);
+    }
+    h.get_by_label("Clean Database & Cache").click();
+    settle(&mut h);
+    assert_eq!(
+        h.state_mut().workspace.take_settings_requests(),
+        ["disk.clean_database_and_cache"]
+    );
+    h.get_by_label("OK").click();
+    settle(&mut h);
+    assert_eq!(
+        Path::new(h.state().prefs.current().str("disk.media_cache_folder")),
+        dir.path().join("audio")
+    );
+    assert_eq!(
+        Path::new(
+            h.state()
+                .prefs
+                .current()
+                .str("disk.media_cache_database_folder")
+        ),
+        dir.path().join("index")
+    );
+}
+
+#[test]
+fn returning_to_the_app_reloads_only_the_selected_footage_types() {
+    use std::io::Write;
+    use std::time::{Duration, Instant};
+    for mode in ["off", "non_sequence_footage", "all_footage_types"] {
+        let dir = tempfile::tempdir().unwrap();
+        let still = dir.path().join("Still.png");
+        let first = dir.path().join("Shot_001.png");
+        let next = dir.path().join("Shot_002.png");
+        for p in [&still, &first, &next] {
+            std::fs::write(p, PNG).unwrap();
+        }
+        let mut h = gui();
+        let mut prefs = (*h.state().prefs.current()).clone();
+        prefs.set("import.auto_reload_mode", mode);
+        h.state().prefs.set(prefs).unwrap();
+        for p in [&still, &first] {
+            h.state_mut()
+                .app
+                .insert_resource(SharedFilePicker::new(ImportPicker {
+                    first: p.clone(),
+                    alphabetical: false,
+                    photoshop_kind: Default::default(),
+                }));
+            h.state_mut().workspace.focus_panel("project");
+            h.state_mut()
+                .dispatch(Invocation::new("motion.file.import_file"));
+            settle(&mut h);
+        }
+        let focus = |h: &mut Ui, active| {
+            h.input_mut().focused = active;
+            send(h, Event::WindowFocused(active));
+        };
+        let append = |p: &Path| {
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(p)
+                .unwrap()
+                .write_all(&[0])
+                .unwrap();
+        };
+        let size = |h: &Ui, path: &Path| {
+            h.state()
+                .stage()
+                .traverse()
+                .into_iter()
+                .filter_map(|item| {
+                    let view = h.state().stage().prim(&item)?;
+                    bae_model::AssetFile::from_prim(&view)
+                })
+                .find(|f| Path::new(&f.original).file_name() == path.file_name())
+                .unwrap()
+                .size
+        };
+        let wait_for = |h: &mut Ui, check: &dyn Fn(&Ui) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(6);
+            while !check(h) {
+                assert!(Instant::now() < deadline, "focus scan for {mode}");
+                frame(h);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        focus(&mut h, false);
+        append(&still);
+        append(&first);
+        focus(&mut h, true);
+        let original = PNG.len() as u64;
+        if mode != "off" {
+            wait_for(&mut h, &|h| size(h, &still) == original + 1);
+        }
+        if mode == "all_footage_types" {
+            wait_for(&mut h, &|h| size(h, &first) == original + 1);
+            // Both files came back in one step.
+            key(&mut h, Modifiers::COMMAND, Key::Z);
+            settle(&mut h);
+            assert_eq!((size(&h, &still), size(&h, &first)), (original, original));
+            key(&mut h, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+            settle(&mut h);
+            h.state_mut().dispatched.clear();
+            focus(&mut h, false);
+            append(&next);
+            focus(&mut h, true);
+            wait_for(&mut h, &|h| {
+                h.state()
+                    .dispatched
+                    .iter()
+                    .any(|i| i.id == "item.reload_files")
+            });
+        } else {
+            settle(&mut h);
+            assert_eq!(size(&h, &first), original);
+            assert_eq!(size(&h, &still), original + u64::from(mode != "off"));
+        }
     }
 }

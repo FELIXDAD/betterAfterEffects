@@ -99,6 +99,22 @@ pub struct Light {
     /// `None` lights every 3D layer of the comp. A layer no light reaches is
     /// unlit (not dark; measured in AE 26.2.1).
     pub scope_below: Option<usize>,
+    /// Environment lights with an image (AE's Advanced 3D): the source layer
+    /// lights 3D models from every direction ([`EnvironmentSource`]).
+    pub environment: Option<EnvironmentSource>,
+}
+
+/// The image of an environment light: an equirectangular (latitude /
+/// longitude) picture of everything around the scene, turned by the light's
+/// rotation. It lights 3D models (diffuse and reflections) and can show
+/// behind the layers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EnvironmentSource {
+    /// The source layer: its index in [`crate::RenderComp::layers`].
+    pub layer: usize,
+    /// Background Visible: the image's opacity and blur behind the layers
+    /// (both 0–1).
+    pub background: Option<[f32; 2]>,
 }
 
 impl Light {
@@ -139,6 +155,27 @@ pub struct Lighting {
     /// Its receiver-space shadow map ([`crate::graph::ShadowMapNode`]): lit
     /// draws sample it instead of testing the casters.
     pub shadow_map: Option<crate::graph::NodeId>,
+    /// 3D models of its group that cast shadows on it (drawn into its shadow
+    /// map only: a layer with model casters always uses the map).
+    pub models: Arc<[ModelCaster]>,
+}
+
+/// A 3D model layer casting shadows on a lit layer.
+#[derive(Clone, Debug)]
+pub struct ModelCaster {
+    pub model: Arc<crate::model::Model>,
+    /// Model space → comp space.
+    pub matrix: DMat4,
+    /// Advanced 3D Shadow Color (straight RGB).
+    pub shadow_color: [f32; 3],
+}
+
+impl PartialEq for ModelCaster {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.model, &other.model)
+            && self.matrix == other.matrix
+            && self.shadow_color == other.shadow_color
+    }
 }
 
 /// Largest side of a shadow map slot, in texels.
@@ -198,6 +235,9 @@ pub struct ShadowCaster {
     pub transmission: f32,
     /// What blocks the light.
     pub pixels: CasterPixels,
+    /// Advanced 3D Shadow Color (straight RGB; black by default): what the
+    /// shadow turns the light into where the caster blocks it.
+    pub shadow_color: [f32; 3],
     /// Per light of the receiver it is attached to: where its shadow can
     /// fall on the receiver (receiver layer pixels, the softest edge
     /// included; empty: nowhere). Missing: anywhere.
@@ -223,7 +263,7 @@ pub(crate) const HEADER_VEC4S: usize = 7;
 /// Vec4s per light in a lighting record.
 pub(crate) const LIGHT_VEC4S: usize = 5;
 /// Vec4s per shadow caster in a lighting record.
-pub(crate) const CASTER_VEC4S: usize = 8;
+pub(crate) const CASTER_VEC4S: usize = 9;
 
 impl Lighting {
     /// Vec4s of the GPU records (one per motion-blur sample when sampled).
@@ -318,11 +358,12 @@ impl Lighting {
                 l.falloff_distance,
                 map_h as f32,
             ]);
-            let darkness = if l.casts_shadows && !self.casters.is_empty() {
-                l.shadow_darkness.clamp(0.0, 100.0) / 100.0
-            } else {
-                0.0
-            };
+            let darkness =
+                if l.casts_shadows && !(self.casters.is_empty() && self.models.is_empty()) {
+                    l.shadow_darkness.clamp(0.0, 100.0) / 100.0
+                } else {
+                    0.0
+                };
             // z: the light's shadow map slot (−1: test the casters), w: the
             // slot width in texels (the height is in the previous row's w).
             out.push([darkness, l.shadow_diffusion.max(0.0), slot, map_w as f32]);
@@ -370,6 +411,8 @@ impl Lighting {
                 px_per_world as f32,
                 kind,
             ]);
+            let [r, g, b] = c.shadow_color;
+            out.push([r, g, b, 0.0]);
             // Per light: the footprint in input texels (the shader skips the
             // caster outside it).
             let mut feet = Vec::with_capacity(self.lights.len());
@@ -605,7 +648,10 @@ fn shadow(point: DVec3, l: &Light, casters: &[ShadowCaster], pixel: f64) -> DVec
             f64::from(color[1]),
             f64::from(color[2]),
         );
-        f *= DVec3::ONE - darkness * a * (DVec3::ONE - tr * col);
+        let [r, g, b] = c.shadow_color.map(f64::from);
+        // What passes: the transmitted colour, else the shadow colour.
+        let pass = tr * col + (1.0 - tr) * DVec3::new(r, g, b);
+        f *= DVec3::ONE - darkness * a * (DVec3::ONE - pass);
     }
     f
 }
@@ -658,6 +704,8 @@ pub struct Material {
     pub specular_shininess: f32,
     /// Metal in percent (AE default 100).
     pub metal: f32,
+    /// Advanced 3D: Shadow Color (straight RGB, default black).
+    pub shadow_color: [f32; 3],
 }
 
 impl Default for Material {
@@ -672,6 +720,7 @@ impl Default for Material {
             specular_intensity: 50.0,
             specular_shininess: 5.0,
             metal: 100.0,
+            shadow_color: [0.0; 3],
         }
     }
 }
@@ -696,6 +745,7 @@ mod tests {
             shadow_darkness: 100.0,
             shadow_diffusion: 0.0,
             scope_below: None,
+            environment: None,
         }
     }
 

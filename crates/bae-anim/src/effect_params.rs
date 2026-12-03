@@ -1,0 +1,33 @@
+//! Effect parameter names for expressions: `effect("Gaussian Blur")("Blurriness")`.
+//! The model stores parameters by id (`param:0001`); their names live in the
+//! effect definitions, which other crates own: the app registers an
+//! [`EffectParams`] once (bae-ui-motion's effect registries).
+
+use std::sync::{Arc, RwLock};
+
+/// What expressions ask about an effect's parameters.
+pub trait EffectParams: Send + Sync {
+    /// The id of the parameter of effect `match_name` that `name` names: its
+    /// English or localized name, or its own match name.
+    fn id(&self, match_name: &str, name: &str) -> Option<u32>;
+    /// The parameter's AE name (English).
+    fn name(&self, match_name: &str, id: u32) -> Option<String>;
+    /// How many parameters the effect has.
+    fn count(&self, match_name: &str) -> Option<usize>;
+}
+
+static PARAMS: RwLock<Option<Arc<dyn EffectParams>>> = RwLock::new(None);
+
+/// Registers where parameter names come from (once, at startup).
+pub fn set_effect_params(params: Arc<dyn EffectParams>) {
+    *PARAMS
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(params);
+}
+
+pub(crate) fn effect_params() -> Option<Arc<dyn EffectParams>> {
+    PARAMS
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}

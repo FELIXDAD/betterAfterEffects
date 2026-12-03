@@ -161,6 +161,8 @@ const ZH: &[(&str, &str)] = &[
     ("Num 7", "数字小键盘 7"),
     ("Num 8", "数字小键盘 8"),
     ("Num 9", "数字小键盘 9"),
+    // AE zh leaves it in English ($$$/AE/EGG/LStr/1990).
+    ("Numpad Enter", "Numpad Enter"),
     // Dock and panel menu
     ("Close Panel", "关闭面板"),
     ("Undock Panel", "浮动面板"),
@@ -170,7 +172,21 @@ const ZH: &[(&str, &str)] = &[
     ("Panel Group Settings", "面板组设置"),
     ("Close Panel Group", "关闭面板组"),
     ("Undock Panel Group", "浮动面板组"),
+    // AE 26: $$$/AE/KB/S/GeneralPanel/Window/ToggleTabPanelMaximize.
+    ("Maximize Panel", "最大化面板"),
     ("Maximize Panel Group", "最大化面板组"),
+    // $$$/AE/KB/S/GeneralPanel/Window/*, General/CloseWindow.
+    ("Select Next Panel in Frame", "选择帧中的下一个面板"),
+    ("Select Previous Panel in Frame", "选择帧中的上一个面板"),
+    (
+        "Close Current Viewer or All Viewers of Same Type",
+        "关闭当前查看器或相同类型的所有查看器",
+    ),
+    ("Maximize App Window", "最大化应用窗口"),
+    (
+        "Maximize App Window on Main Monitor",
+        "最大化主要监视器上的应用窗口",
+    ),
     ("Restore Panel Group Size", "恢复面板组大小"),
     ("Stacked Panel Group", "堆叠的面板组"),
     ("Solo Panels in Stack", "堆栈中的单独面板"),
@@ -205,13 +221,6 @@ const ZH: &[(&str, &str)] = &[
     ("Welcome to BAE", "欢迎使用 BAE"),
     ("Close", "关闭"),
     ("Close Window", "关闭窗口"),
-    (
-        "What do you do? BAE opens the matching workspace; you can switch any time in the workspace bar.",
-        "你主要做什么？BAE 会打开对应的工作区，之后随时可以在工作区栏切换。",
-    ),
-    ("Storyboard", "分镜"),
-    ("Editing", "剪辑"),
-    ("coming later", "以后提供"),
     (
         "Compositions, layers, keyframes, expressions and effects, laid out like After Effects.",
         "合成、图层、关键帧、表达式和效果，界面与 After Effects 一致。",
@@ -248,6 +257,12 @@ const ZH: &[(&str, &str)] = &[
     ("No agent is connected.", "没有连接 Agent。"),
     ("No agent activity yet.", "还没有 Agent 活动。"),
     ("Only Errors", "只显示错误"),
+    ("Allow Agents to Connect (MCP)", "允许 Agent 连接（MCP）"),
+    ("MCP On", "MCP 已开启"),
+    ("MCP Off", "MCP 已关闭"),
+    ("MCP could not start", "MCP 无法启动"),
+    ("Port", "端口"),
+    ("Connected", "已连接"),
     ("changes", "处更改"),
     ("No proposals.", "没有提案。"),
     ("prims", "个节点"),
@@ -271,6 +286,12 @@ const ZH: &[(&str, &str)] = &[
     ("Replace", "替换"),
     ("Remove", "移除"),
     ("After Effects", "After Effects"),
+    // Essential Graphics command titles (AE 26's undo names)
+    ("Add Group", "添加组"),
+    ("Add Comment", "添加注释"),
+    ("Rename Essential Property", "重命名基本属性"),
+    ("Reorder Essential Properties", "将基本属性重新排序"),
+    ("Remove Essential Property", "移除基本属性"),
     // bae-model built-in command titles
     ("Create Prim", "创建节点"),
     ("Create Text Animator", "创建文字动画器"),
@@ -324,7 +345,8 @@ const ZH: &[(&str, &str)] = &[
     ("Brush Tool", "画笔工具"),
     ("Clone Stamp Tool", "仿制图章工具"),
     ("Eraser Tool", "橡皮擦工具"),
-    ("Roto Brush Tool", "Roto 笔刷工具"),
+    // AE 26 (Tool_Palette/LStr/0072).
+    ("Object Matte Tool", "对象遮罩工具"),
     ("Puppet Position Pin Tool", "人偶位置控点工具"),
     ("Minimize", "最小化"),
     ("Zoom", "缩放"),
@@ -334,12 +356,12 @@ const ZH: &[(&str, &str)] = &[
     ("Lock", "锁定"),
     ("Workspace Menu", "工作区菜单"),
     ("Time-Vary Stopwatch", "时间变化秒表"),
-    ("Go to Previous Keyframe", "转到上一个关键帧"),
+    ("Go to Previous Keyframe", "转到上一关键帧"),
     (
         "Add or Remove Keyframe at Current Time",
         "在当前时间添加或移除关键帧",
     ),
-    ("Go to Next Keyframe", "转到下一个关键帧"),
+    ("Go to Next Keyframe", "转到下一关键帧"),
     ("Expand", "展开"),
     ("Collapse", "折叠"),
     ("Color", "颜色"),

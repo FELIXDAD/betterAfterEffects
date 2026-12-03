@@ -12,13 +12,19 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bae-vision.workspace = true
+half.workspace = true
+png.workspace = true
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+bae-interop-ae.workspace = true
 bae-interop-psd.workspace = true
 bae-effects.workspace = true
 bae-app.workspace = true
 bae-model.workspace = true
 bae-anim.workspace = true
 bae-motion.workspace = true
+# File > Dependencies > Collect Files (scan and copy of the project's files).
+bae-package.workspace = true
 bae-script.workspace = true
 bae-prefs.workspace = true
 bae-ui.workspace = true
@@ -27,25 +33,36 @@ flate2.workspace = true
 bae-gpu.workspace = true
 bae-color.workspace = true
 bae-platform.workspace = true
-# The app enables `media`; the viewer itself does not need it.
-bae-render = { workspace = true, default-features = false }
+# The viewer shares its GPU and system RAM budgets with the media renderer.
+bae-render = { workspace = true, features = ["media"] }
 # Probing files for File > Import (the app links bae-media through bae-render's
 # `media` feature already).
 bae-media.workspace = true
+# Same XML parser as bae-effects, for XMP sidecar fields on import.
+roxmltree = "0.21.2"
 # The installed font list of the Character panel (the app links bae-text already).
-bae-text.workspace = true
+bae-text = { workspace = true, features = ["render"] }
 egui.workspace = true
+# Illustrator / PDF files imported as vector footage (their artboard size).
+bae-interop-ai.workspace = true
+# Layer > Auto-trace's outline tracer (geometry only).
+bae-vector.workspace = true
+# Reads the system clipboard's text for Edit ▸ Paste Text and Match Formatting
+# (the same arboard egui-winit links) and puts Copy Frame to Clipboard's image
+# on it (`image-data`: the `image` crate the app already links).
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 serde.workspace = true
 serde_json.workspace = true
+# Tip of the Day (assets/tips/tips.toml); the app links toml through bae-effects.
+toml.workspace = true
 tracing.workspace = true
+tempfile.workspace = true
 
 [build-dependencies]
+serde_json.workspace = true
 # build.rs deflates the catalog tables into $OUT_DIR/catalog.bin.
 flate2.workspace = true
 
 [dev-dependencies]
 egui-wgpu.workspace = true
 bae-vector = { workspace = true, features = ["render"] }
-# Render queue tests write TIFF too (bae-media encoders).
-bae-render = { workspace = true, features = ["media"] }
-tempfile.workspace = true

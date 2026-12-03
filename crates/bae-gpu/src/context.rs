@@ -266,6 +266,14 @@ impl LostState {
     }
 }
 
+static OUT_OF_MEMORY: AtomicU64 = AtomicU64::new(0);
+
+/// GPU allocations that failed for lack of memory (wgpu's out-of-memory
+/// errors no error scope caught), on every device of the process.
+pub fn out_of_memory_errors() -> u64 {
+    OUT_OF_MEMORY.load(Ordering::Relaxed)
+}
+
 /// Handle returned by [`GpuContext::on_device_lost`]; pass it to
 /// [`GpuContext::remove_device_lost_callback`] to unsubscribe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -511,6 +519,13 @@ impl GpuContext {
             let panic = desc.panic_on_uncaptured_error;
             device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
                 counter.fetch_add(1, Ordering::Relaxed);
+                if matches!(error, wgpu::Error::OutOfMemory { .. }) {
+                    // Not a bug: caches give memory back and BAE goes on
+                    // (bae_media::memory watches the count).
+                    OUT_OF_MEMORY.fetch_add(1, Ordering::Relaxed);
+                    tracing::error!("GPU out of memory: {error}");
+                    return;
+                }
                 if panic {
                     panic!("uncaptured wgpu error: {error}");
                 }
@@ -621,6 +636,37 @@ impl GpuContext {
         self.lost.info.lock().clone()
     }
 
+    /// Why the driver removed the device, for error messages: D3D12's
+    /// `GetDeviceRemovedReason` (`DXGI_ERROR_DEVICE_HUNG`: a submission ran
+    /// past the system's timeout, about two seconds). `None` while the device
+    /// works and on other backends.
+    pub fn removed_reason(&self) -> Option<String> {
+        #[cfg(windows)]
+        {
+            if self.info.backend != wgpu::Backend::Dx12 {
+                return None;
+            }
+            // SAFETY: only reads the device's removal status; the guard is
+            // dropped before returning.
+            let device = unsafe { self.device().as_hal::<wgpu::hal::api::Dx12>() }?;
+            // SAFETY: a status query on the live COM pointer `device` holds.
+            let error = unsafe { device.raw_device().GetDeviceRemovedReason() }.err()?;
+            let code = error.code().0 as u32;
+            let name = match code {
+                0x887A_0005 => "DXGI_ERROR_DEVICE_REMOVED",
+                0x887A_0006 => "DXGI_ERROR_DEVICE_HUNG",
+                0x887A_0007 => "DXGI_ERROR_DEVICE_RESET",
+                0x887A_0020 => "DXGI_ERROR_DRIVER_INTERNAL_ERROR",
+                0x887A_0001 => "DXGI_ERROR_INVALID_CALL",
+                0x8007_000E => "E_OUTOFMEMORY",
+                _ => "",
+            };
+            Some(format!("{name} (0x{code:08X})").trim_start().to_owned())
+        }
+        #[cfg(not(windows))]
+        None
+    }
+
     /// Number of uncaptured wgpu errors so far (logged unless
     /// [`GpuContextDescriptor::panic_on_uncaptured_error`]).
     pub fn uncaptured_error_count(&self) -> u64 {
@@ -653,9 +699,39 @@ impl GpuContext {
     }
 
     /// Blocks until all submitted work has finished.
+    ///
+    /// Not `poll(Wait)`: wgpu holds the device's snatch lock for the whole
+    /// wait, and every present needs that lock exclusively, so a heavy frame
+    /// waited for on a worker thread froze the UI thread for its GPU time
+    /// (measured: 200–600 ms UI frames while scrubbing a comp with many
+    /// effects). Waiting for the queue's work-done callback with short
+    /// non-blocking polls keeps the lock free between them.
     pub fn wait_idle(&self) -> Result<(), GpuError> {
-        self.device.poll(wgpu::PollType::wait_indefinitely())?;
-        Ok(())
+        let done = Arc::new(AtomicBool::new(false));
+        let flag = done.clone();
+        self.queue
+            .on_submitted_work_done(move || flag.store(true, Ordering::Release));
+        self.wait_until(|| done.load(Ordering::Acquire))
+    }
+
+    /// Polls without blocking, sleeping briefly in between, until `ready`
+    /// (e.g. a map callback ran). The device lock is only held during each
+    /// poll, so presents on other threads are never held up.
+    pub fn wait_until(&self, mut ready: impl FnMut() -> bool) -> Result<(), GpuError> {
+        let mut round = 0u32;
+        loop {
+            self.device.poll(wgpu::PollType::Poll)?;
+            if ready() {
+                return Ok(());
+            }
+            if let Some(info) = self.lost_info() {
+                return Err(GpuError::DeviceLost(info));
+            }
+            // Short waits first (most work finishes within a frame).
+            let micros = if round < 50 { 100 } else { 500 };
+            std::thread::sleep(std::time::Duration::from_micros(micros));
+            round = round.saturating_add(1);
+        }
     }
 
     /// Processes finished work (map callbacks, resource cleanup) without blocking.

@@ -44,7 +44,16 @@ pub(crate) fn describe(stage: &Stage, e: &AttrError) -> String {
         p.map(|p| query::display_name_of(stage, p))
             .unwrap_or_default()
     };
-    let head = tr("Error in property '{prop}' of layer {index} ('{layer}') in comp '{comp}'.")
+    // AE 26: "Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’."
+    let head = match e.line {
+        Some(line) => tr(
+            "Error at line {line} in property \u{2018}{prop}\u{2019} of layer {index} (\u{2018}{layer}\u{2019}) in comp \u{2018}{comp}\u{2019}.",
+        )
+        .replace("{line}", &line.to_string()),
+        None => tr("Error in property '{prop}' of layer {index} ('{layer}') in comp '{comp}'.")
+            .to_owned(),
+    };
+    let head = head
         .replace(
             "{prop}",
             tr(&crate::common::attr_label(None, &e.attr, three_d)),

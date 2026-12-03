@@ -292,6 +292,59 @@ pub trait LayerSource: Send + Sync {
         ctx: &mut EncodeContext<'_>,
         request: &SourceRequest,
     ) -> Result<GpuImage, RenderError>;
+
+    /// `request` will be rendered shortly: a source that waits for something
+    /// (a video decoder) may start on it in the background, so the sources
+    /// of one frame wait in parallel. Called for every source of a frame
+    /// before the first is rendered; must return at once.
+    fn prefetch(&self, request: &SourceRequest) {
+        let _ = request;
+    }
+}
+
+/// A proxy's frames drawn at the size of the item it stands in for (AE File ▸
+/// Set Proxy): the layer keeps its size, the texels cover more layer pixels.
+pub(crate) struct ScaledSource {
+    pub inner: Arc<dyn LayerSource>,
+    /// The item's size, layer pixels.
+    pub size: [u32; 2],
+}
+
+impl LayerSource for ScaledSource {
+    fn size(&self) -> [u32; 2] {
+        self.size
+    }
+
+    fn content_hash(&self, time: Time) -> u64 {
+        let mut h = rustc_hash::FxHasher::default();
+        std::hash::Hash::hash(&(self.inner.content_hash(time), self.size), &mut h);
+        std::hash::Hasher::finish(&h)
+    }
+
+    fn frame_rate(&self) -> Option<bae_model::FrameRate> {
+        self.inner.frame_rate()
+    }
+
+    fn prefetch(&self, request: &SourceRequest) {
+        self.inner.prefetch(request);
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        request: &SourceRequest,
+    ) -> Result<GpuImage, RenderError> {
+        let [w, h] = self.inner.size();
+        let full = SourceRequest {
+            roi: IRect::from_size(w, h),
+            ..*request
+        };
+        let mut image = self.inner.render(ctx, &full)?;
+        let scale = f64::from(self.size[0].max(1)) / f64::from(image.texture.width().max(1));
+        image.pixel_scale = scale;
+        image.rect = IRect::from_size(self.size[0], self.size[1]);
+        Ok(image)
+    }
 }
 
 impl fmt::Debug for dyn LayerSource {
@@ -309,6 +362,44 @@ pub trait SourceProvider: Send + Sync {
 
     /// The source for `content`. Providers may cache by `content.hash`.
     fn source(&self, content: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError>;
+
+    /// The filled outlines of `content` in layer pixels, for 3D extrusion
+    /// (AE's Advanced 3D Geometry Options); `None` when the provider has
+    /// none. Read-only: drawing does not depend on it.
+    fn outlines(&self, _content: &CustomContent) -> Option<Arc<Outlines>> {
+        None
+    }
+
+    /// `content` drawn as several 3D planes instead of one (a text layer's
+    /// Per-character 3D); `None` when it is one plane.
+    fn planes(&self, _content: &CustomContent) -> Option<Arc<[ContentPlane]>> {
+        None
+    }
+}
+
+/// One of the 3D planes a layer's content is drawn as (Per-character 3D: a
+/// character).
+#[derive(Clone, Debug)]
+pub struct ContentPlane {
+    /// The plane in the layer's space: applied before the layer's matrix.
+    pub matrix: glam::DMat4,
+    /// What the plane draws, in layer space.
+    pub content: CustomContent,
+}
+
+/// The filled outlines of a source (layer pixels), by fill.
+#[derive(Clone, Debug, Default)]
+pub struct Outlines {
+    pub fills: Vec<OutlineFill>,
+}
+
+/// One fill's outlines.
+#[derive(Clone, Debug)]
+pub struct OutlineFill {
+    /// Straight RGBA (display-encoded, like solid colours).
+    pub color: [f32; 4],
+    /// Closed polylines (the last point joins the first), nonzero winding.
+    pub contours: Vec<Vec<[f64; 2]>>,
 }
 
 /// Source providers by ID (built-in and plugin providers alike).

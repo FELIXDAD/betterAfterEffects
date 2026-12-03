@@ -190,3 +190,158 @@ fn square_position_and_opacity_match_ae_frames() {
         assert!((animated[i].1 - ae[i].1).abs() <= 1);
     }
 }
+
+/// Expression Selector values (from the evaluator) per unit, combined in
+/// Intersect mode with a Range Selector above (AE-TXT-069, AE-TXT-076).
+#[test]
+fn expression_selector_values_intersect_the_range_above() {
+    let mut fonts = FontSystem::new();
+    let mut layout = layout_text(&mut fonts, &TextDocument::new("ABC", "ArialMT", 40.0));
+    let mut group = prim(
+        PrimType::TEXT_ANIMATOR,
+        &[("animator:position", Value::Vec3([0.0, 20.0, 0.0]))],
+    );
+    let expression = prim(
+        PrimType::TEXT_SELECTOR,
+        &[
+            ("selector_type", Value::Enum("expression".into())),
+            ("mode", Value::Enum("intersect".into())),
+            (
+                "values",
+                Value::FloatList(vec![0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 0.25, 0.25, 0.25]),
+            ),
+        ],
+    );
+    // The range selects the first two characters.
+    group.children = vec![selector("characters", 0.0, 2.0, 0.0), expression].into();
+    apply_animators(&mut layout, std::slice::from_ref(&group));
+    let delta: Vec<f64> = layout
+        .styles
+        .iter()
+        .zip(&layout.chars)
+        .map(|(s, c)| (s.transform * c.origin).y - c.origin.y)
+        .collect();
+    assert_eq!(delta, [10.0, 20.0, 0.0]);
+}
+
+/// Anchor Point, Skew, Fill Hue / Opacity, Stroke Width and Line Spacing
+/// (AE-TXT-055, 058, 062, 063, 065) on fully selected characters.
+#[test]
+fn transform_colour_stroke_and_line_spacing_properties() {
+    let mut fonts = FontSystem::new();
+    let mut doc = TextDocument::new("A\rB", "ArialMT", 40.0);
+    doc.style.fill_color = [1.0, 0.0, 0.0, 1.0];
+    doc.style.stroke_color = Some([0.0, 0.0, 1.0, 1.0]);
+    doc.style.stroke_width = 2.0;
+    let mut layout = layout_text(&mut fonts, &doc);
+    let base = layout.chars.iter().map(|c| c.paint).collect::<Vec<_>>();
+    let all = || selector("characters", 0.0, 100.0, 0.0);
+    let run = |layout: &mut TextLayout, attrs: &[(&str, Value)]| {
+        let mut group = prim(PrimType::TEXT_ANIMATOR, attrs);
+        group.children = vec![all()].into();
+        apply_animators(layout, std::slice::from_ref(&group));
+    };
+    // Anchor point: the character moves the other way.
+    run(
+        &mut layout,
+        &[("animator:anchor_point", Value::Vec3([5.0, 0.0, 0.0]))],
+    );
+    let o = layout.chars[0].origin;
+    assert!(((layout.styles[0].transform * o).x - (o.x - 5.0)).abs() < 1e-9);
+    // Skew 45° leans tops (y < 0 above the baseline) to the right.
+    run(&mut layout, &[("animator:skew", 45.0.into())]);
+    let top = o + Vec2::new(0.0, -10.0);
+    let moved = layout.styles[0].transform * top - layout.styles[0].transform * o;
+    assert!((moved.x - 10.0).abs() < 1e-6, "{moved:?}");
+    // Fill Hue 120°: red turns green; Fill Opacity 50% halves the fill alpha.
+    run(
+        &mut layout,
+        &[
+            ("animator:fill_hue", 120.0.into()),
+            ("animator:fill_opacity", 50.0.into()),
+        ],
+    );
+    let fill = layout.styles[0].paint.fill.unwrap();
+    assert!(
+        fill[1] > 0.99 && fill[0] < 0.01 && (fill[3] - 0.5).abs() < 1e-6,
+        "{fill:?}"
+    );
+    // Stroke Width adds to the document's.
+    run(&mut layout, &[("animator:stroke_width", 3.0.into())]);
+    let width = layout.styles[0].paint.stroke.unwrap().width;
+    assert_eq!(width, base[0].stroke.unwrap().width + 3.0);
+    // Line Spacing moves the second line only.
+    run(
+        &mut layout,
+        &[("animator:line_spacing", Value::Vec2([0.0, 30.0]))],
+    );
+    let dy: Vec<f64> = layout
+        .styles
+        .iter()
+        .zip(&layout.chars)
+        .filter(|(_, c)| c.kind == bae_text::CharKind::Glyph)
+        .map(|(s, c)| (s.transform * c.origin).y - c.origin.y)
+        .collect();
+    assert_eq!(dy, [0.0, 30.0]);
+}
+
+/// Line Anchor 100% (AE-TXT-064): the line grows from its end, so the last
+/// character stays where it was and the first moves back.
+#[test]
+fn line_anchor_keeps_its_share_of_the_line_in_place() {
+    let mut fonts = FontSystem::new();
+    let mut layout = layout_text(&mut fonts, &TextDocument::new("AB", "ArialMT", 40.0));
+    let mut group = prim(
+        PrimType::TEXT_ANIMATOR,
+        &[
+            ("animator:tracking", 10.0.into()),
+            ("animator:line_anchor", 100.0.into()),
+        ],
+    );
+    group.children = vec![selector("characters", 0.0, 2.0, 0.0)].into();
+    apply_animators(&mut layout, std::slice::from_ref(&group));
+    let dx: Vec<f64> = layout
+        .styles
+        .iter()
+        .zip(&layout.chars)
+        .map(|(s, c)| (s.transform * c.origin).x - c.origin.x)
+        .collect();
+    assert_eq!(dx, [-10.0, 0.0]);
+}
+
+/// Variable Font Axes (AE: Font Axis, an offset from the font's own value):
+/// STIX Two Text's Weight moved by +200 on the second half (a Range Selector
+/// from 50 %) makes those characters heavier and wider; the first half keeps
+/// its advances, and 0 changes nothing.
+#[test]
+fn font_axis_offsets_reshape_the_selected_characters() {
+    let mut fonts = FontSystem::new();
+    if fonts.axes("STIX Two Text").is_empty() {
+        return;
+    }
+    let doc = TextDocument::new("HHHH", "STIX Two Text", 60.0);
+    let shape = |fonts: &mut FontSystem, weight: f64| {
+        let mut group = prim(
+            PrimType::TEXT_ANIMATOR,
+            &[("animator:axis:wght", weight.into())],
+        );
+        group.children = vec![prim(
+            PrimType::TEXT_SELECTOR,
+            &[("start", 50.0.into()), ("end", 100.0.into())],
+        )]
+        .into();
+        bae_text::animator::layout_animated(fonts, &doc, &[group])
+    };
+    let advances = |l: &TextLayout| l.chars.iter().map(|c| c.advance).collect::<Vec<_>>();
+    let plain = shape(&mut fonts, 0.0);
+    let bold = shape(&mut fonts, 200.0);
+    let (a, b) = (advances(&plain), advances(&bold));
+    assert!(
+        (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3,
+        "{a:?} {b:?}"
+    );
+    assert!(b[2] > a[2] + 1.0 && b[3] > a[3] + 1.0, "{a:?} {b:?}");
+    // The heavier glyphs come in a run with their own coordinates.
+    let coords: Vec<&Vec<i16>> = bold.runs.iter().map(|r| &r.normalized_coords).collect();
+    assert!(coords.windows(2).any(|w| w[0] != w[1]), "{coords:?}");
+}

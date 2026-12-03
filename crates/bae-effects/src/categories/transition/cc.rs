@@ -43,10 +43,7 @@ static WARPOMATIC: Shader = Shader {
 };
 
 pub(super) fn register(registry: &mut Registry) {
-    registry.prewarm.push(prewarm);
-    registry
-        .effects
-        .extend([cc_glass_wipe(), cc_twister(), cc_warpomatic()]);
+    registry.native(prewarm, [cc_glass_wipe(), cc_twister(), cc_warpomatic()]);
 }
 
 fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
@@ -98,6 +95,7 @@ fn cc_glass_wipe() -> Builtin {
     rust_builtin(
         (
             Arc::new(Sampled {
+                lights: None,
                 def,
                 shader: &GLASS_WIPE,
                 mode: 0,
@@ -145,6 +143,7 @@ fn cc_twister() -> Builtin {
     rust_builtin(
         (
             Arc::new(Sampled {
+                lights: None,
                 def,
                 shader: &TWISTER,
                 mode: 1,
@@ -228,6 +227,7 @@ fn cc_warpomatic() -> Builtin {
     rust_builtin(
         (
             Arc::new(Sampled {
+                lights: None,
                 def,
                 shader: &WARPOMATIC,
                 mode: 2,

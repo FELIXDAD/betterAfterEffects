@@ -17,7 +17,7 @@
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
-use bae_model::{BaselineOption, TextDocument, TextStyle};
+use bae_model::{BaselineOption, TextDocument, TextJoin, TextStyle};
 use bae_vector::paint::{LineJoin, Rgba, paint_color};
 use kurbo::{Affine, Point, Rect, Vec2};
 
@@ -230,9 +230,12 @@ impl TextLayout {
     /// Nearest insertion point in source-character coordinates, including RTL runs.
     pub fn cursor_at(&self, x: f64, y: f64) -> Option<usize> {
         let distance = |l: &TextLine| {
-            (l.baseline - l.ascent - y)
-                .max(y - l.baseline - l.descent)
-                .max(0.)
+            let r = self.line_rect(l);
+            if self.vertical() {
+                (r.x0 - x).max(x - r.x1).max(0.)
+            } else {
+                (r.y0 - y).max(y - r.y1).max(0.)
+            }
         };
         let line = self
             .lines
@@ -252,9 +255,14 @@ impl TextLayout {
                 } else {
                     right
                 };
-                [(c.origin.x, left), (c.origin.x + c.advance, right)]
+                [(false, left), (true, right)].map(|(end, index)| {
+                    let [a, b] = self.caret_edge(c, end);
+                    let dx = (a.x.min(b.x) - x).max(x - a.x.max(b.x)).max(0.);
+                    let dy = (a.y.min(b.y) - y).max(y - a.y.max(b.y)).max(0.);
+                    (dx * dx + dy * dy, index)
+                })
             })
-            .min_by(|a, b| (x - a.0).abs().total_cmp(&(x - b.0).abs()))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, i)| i)
             .or_else(|| {
                 self.chars
@@ -393,10 +401,151 @@ impl TextLayout {
         for style in &self.styles {
             style.opacity.to_bits().hash(&mut h);
             style.transform.as_coeffs().map(f64::to_bits).hash(&mut h);
+            if let Some(m) = style.matrix_3d {
+                m.to_cols_array().map(f64::to_bits).hash(&mut h);
+            }
+            style.blur.map(f32::to_bits).hash(&mut h);
             hash_paint(&style.paint, &mut h);
         }
         h.finish()
     }
+
+    /// The layout with only the glyphs of the characters `keep` takes.
+    pub fn subset(&self, keep: impl Fn(usize) -> bool) -> TextLayout {
+        let mut out = self.clone();
+        for run in &mut out.runs {
+            run.glyphs.retain(|g| keep(g.char_index));
+        }
+        out.runs.retain(|r| !r.glyphs.is_empty());
+        out
+    }
+
+    /// The characters' Blur (Animate Text > Blur), per character; empty when
+    /// none is blurred.
+    pub fn blurs(&self) -> Vec<[f32; 2]> {
+        if self.styles.iter().all(|s| s.blur == [0.0; 2]) {
+            return Vec::new();
+        }
+        self.styles.iter().map(|s| s.blur).collect()
+    }
+
+    /// Per-character 3D: the layout as 3D planes, `(plane → layer space,
+    /// what it draws)`: each character that leaves the layer's plane on its
+    /// own (drawn untransformed, its matrix doing all of it), the others
+    /// together in the layer's plane. `None` when every character stays in
+    /// the layer's plane.
+    pub fn planes_3d(&self) -> Option<Vec<(bae_anim::glam::DMat4, TextLayout)>> {
+        let three_d = |i: usize| self.styles.get(i).and_then(|s| s.matrix_3d);
+        if !(0..self.chars.len()).any(|i| three_d(i).is_some()) {
+            return None;
+        }
+        let mut out = Vec::new();
+        // The characters in the layer's plane, behind the others in stacking
+        // order (depth sorts them anyway).
+        let flat = self.subset(|i| three_d(i).is_none());
+        if !flat.runs.is_empty() {
+            out.push((bae_anim::glam::DMat4::IDENTITY, flat));
+        }
+        for (index, c) in self.chars.iter().enumerate() {
+            let Some(matrix) = three_d(index) else {
+                continue;
+            };
+            let runs: Vec<GlyphRun> = self
+                .runs
+                .iter()
+                .filter_map(|run| {
+                    let glyphs: Vec<PositionedGlyph> = run
+                        .glyphs
+                        .iter()
+                        .filter(|g| g.char_index == index)
+                        .map(|g| PositionedGlyph {
+                            char_index: 0,
+                            ..*g
+                        })
+                        .collect();
+                    (!glyphs.is_empty()).then(|| GlyphRun {
+                        glyphs,
+                        ..run.clone()
+                    })
+                })
+                .collect();
+            if runs.is_empty() {
+                continue;
+            }
+            let mut style = self.styles[index];
+            style.transform = Affine::IDENTITY;
+            style.matrix_3d = None;
+            out.push((
+                matrix,
+                TextLayout {
+                    runs,
+                    chars: vec![c.clone()],
+                    styles: vec![style],
+                    ..TextLayout::empty(self.paint)
+                },
+            ));
+        }
+        Some(out)
+    }
+}
+
+/// Per source character (`chars` of them): variation settings moving its
+/// font's axes by `offsets` (`(tag, offset per source character)`) from where
+/// `layout` has them, within each axis's range. Characters without an offset,
+/// and axes their font does not have, get none.
+pub(crate) fn axis_targets(
+    layout: &TextLayout,
+    chars: usize,
+    offsets: &[([u8; 4], Vec<f64>)],
+) -> Vec<Vec<parley::FontVariation>> {
+    let mut out = vec![Vec::new(); chars];
+    let mut seen = vec![false; chars];
+    for run in &layout.runs {
+        let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index) else {
+            continue;
+        };
+        let axes = font.axes();
+        for g in &run.glyphs {
+            for i in layout.chars[g.char_index].source.clone() {
+                if i >= chars || std::mem::replace(&mut seen[i], true) {
+                    continue;
+                }
+                for (tag, offs) in offsets {
+                    let d = offs.get(i).copied().unwrap_or(0.0);
+                    let Some(axis) = axes.iter().find(|a| a.tag().to_be_bytes() == *tag) else {
+                        continue;
+                    };
+                    if d == 0.0 {
+                        continue;
+                    }
+                    let n = run
+                        .normalized_coords
+                        .get(axis.index())
+                        .map_or(NormalizedCoord::ZERO, |b| NormalizedCoord::from_bits(*b));
+                    // The axis value the run has: its normalized coordinate
+                    // mapped back (avar included), by bisection.
+                    let skrifa_tag = axis.tag();
+                    let (mut lo, mut hi) = (axis.min_value(), axis.max_value());
+                    for _ in 0..24 {
+                        let mid = (lo + hi) / 2.0;
+                        let at = axes.location([(skrifa_tag, mid)]);
+                        if at.coords().get(axis.index()).copied().unwrap_or_default() < n {
+                            lo = mid;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    let value =
+                        ((lo + hi) / 2.0 + d as f32).clamp(axis.min_value(), axis.max_value());
+                    out[i].push(parley::FontVariation::new(
+                        parley::setting::Tag::new(tag),
+                        value,
+                    ));
+                }
+            }
+        }
+    }
+    out
 }
 
 fn hash_paint(p: &TextPaint, h: &mut FxHasher) {
@@ -418,7 +567,11 @@ pub fn document_paint(doc: &TextStyle) -> TextPaint {
         .map(|c| TextStroke {
             color: paint_color(c),
             width: doc.stroke_width,
-            join: LineJoin::Miter,
+            join: match doc.line_join {
+                TextJoin::Miter => LineJoin::Miter,
+                TextJoin::Round => LineJoin::Round,
+                TextJoin::Bevel => LineJoin::Bevel,
+            },
             miter_limit: 4.0,
         });
     TextPaint {
@@ -457,6 +610,11 @@ impl DisplayText {
                 }
                 '\r' | '\n' => push('\n', &mut text),
                 '\u{3}' => push('\u{2028}', &mut text),
+                // Hindi Digits: Arabic-Indic digits for 0-9.
+                '0'..='9' if doc.style_at(start + i).hindi_digits => push(
+                    char::from_u32(0x0660 + c as u32 - '0' as u32).unwrap_or(c),
+                    &mut text,
+                ),
                 _ if doc.style_at(start + i).all_caps => {
                     for u in c.to_uppercase() {
                         push(u, &mut text);
@@ -516,6 +674,17 @@ pub(crate) fn shape_text(
     doc: &TextDocument,
     individual_chars: bool,
 ) -> TextLayout {
+    shape_text_varied(fonts, doc, individual_chars, &[])
+}
+
+/// [`shape_text`] with font variation settings per source character (an
+/// empty list leaves the character's instance as its face makes it).
+pub(crate) fn shape_text_varied(
+    fonts: &mut FontSystem,
+    doc: &TextDocument,
+    individual_chars: bool,
+    variations: &[Vec<parley::FontVariation>],
+) -> TextLayout {
     let mut out = TextLayout::empty(document_paint(&doc.style));
     out.orientation = doc.line_orientation;
     out.box_rect = box_rect(doc);
@@ -544,6 +713,7 @@ pub(crate) fn shape_text(
             &display,
             start..start + count,
             individual_chars,
+            variations,
             &mut out,
         );
         if out.overset {
@@ -567,6 +737,18 @@ fn size(style: &TextStyle) -> f64 {
         }
 }
 
+/// Horizontal scale as a factor.
+fn h_scale(style: &TextStyle) -> f64 {
+    (style.horizontal_scale / 100.).clamp(0.01, 100.)
+}
+
+/// The glyph basis of a run shaped at `h_scale` × the size: back to the
+/// vertical scale.
+fn scale_basis(style: &TextStyle) -> Affine {
+    let v = (style.vertical_scale / 100.).clamp(0.01, 100.);
+    Affine::scale_non_uniform(1., v / h_scale(style))
+}
+
 fn spacing(style: &TextStyle) -> f64 {
     size(style)
         * (style.tracking / 1000.
@@ -583,6 +765,7 @@ fn shape_paragraph(
     display: &DisplayText,
     source: Range<usize>,
     individual_chars: bool,
+    variations: &[Vec<parley::FontVariation>],
     out: &mut TextLayout,
 ) {
     let doc_len = source.end;
@@ -640,7 +823,13 @@ fn shape_paragraph(
                 range.clone(),
             );
         }
-        builder.push(StyleProperty::FontSize(size(style) as f32), range.clone());
+        // Horizontal scale: shaped at that much larger a size (advances,
+        // line breaks and alignment follow); the glyphs are then drawn
+        // squeezed back vertically (`scale_basis`).
+        builder.push(
+            StyleProperty::FontSize((size(style) * h_scale(style)) as f32),
+            range.clone(),
+        );
         builder.push(
             StyleProperty::LetterSpacing(spacing(style) as f32),
             range.clone(),
@@ -650,7 +839,7 @@ fn shape_paragraph(
             range.clone(),
         );
         let features = match (
-            individual_chars || faces.len() > 1 || out.vertical(),
+            individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures,
             style.small_caps,
         ) {
             (true, true) => Some(r#""liga" 0, "clig" 0, "dlig" 0, "smcp" 1"#),
@@ -684,6 +873,28 @@ fn shape_paragraph(
             builder.push(StyleProperty::FontFeatures(f.into()), range);
         }
     }
+    // Variable font axes animated per character (Animate Text > Variable
+    // Font Axes): runs of characters with the same settings.
+    let byte = |index| {
+        display
+            .map
+            .get(display.map.partition_point(|(_, c)| *c < index))
+            .map_or(display.text.len(), |(b, _)| *b)
+    };
+    let mut i = source.start;
+    while i < source.end && !variations.is_empty() {
+        let mut j = i + 1;
+        while j < source.end && variations.get(j) == variations.get(i) {
+            j += 1;
+        }
+        if let Some(v) = variations.get(i).filter(|v| !v.is_empty()) {
+            builder.push(
+                StyleProperty::FontVariations(parley::FontVariations::List(v.clone().into())),
+                byte(i)..byte(j),
+            );
+        }
+        i = j;
+    }
     let mut layout = builder.build(&display.text);
     layout.set_text_indent(p.first_line_indent as f32, Default::default());
     let box_width = paragraph.map(|r| (r.width() - p.left_indent - p.right_indent).max(1.) as f32);
@@ -704,7 +915,17 @@ fn shape_paragraph(
     } else {
         layout.set_alignment(Alignment::Left, AlignmentOptions::default());
     }
-    layout.break_all_lines(box_width);
+    if base.no_break {
+        layout.break_all_lines(None);
+    } else {
+        layout.break_all_lines(box_width);
+        if p.every_line
+            && let Some(width) = box_width
+            && layout.len() > 1
+        {
+            balance_lines(&mut layout, width);
+        }
+    }
 
     let mut word = out.chars.last().map_or(0, |c| c.word);
     let mut prev_breaks_word = true;
@@ -736,11 +957,19 @@ fn shape_paragraph(
             .next_back()
             .map_or(0., |(i, _)| spacing(line_style(bytes.start + i)));
         let m = line.metrics();
-        let ascent = f64::from(m.baseline - m.content_block_min_coord).max(0.0);
-        let descent = f64::from(m.content_block_max_coord - m.baseline).max(0.0);
+        // Metrics of fonts shaped at the horizontal scale, back to the
+        // vertical one.
+        let k = scale_basis(line_style(bytes.start)).as_coeffs()[3];
+        let ascent = f64::from(m.baseline - m.content_block_min_coord).max(0.0) * k;
+        let descent = f64::from(m.content_block_max_coord - m.baseline).max(0.0) * k;
         let baseline = match (line_index, paragraph) {
             (0, Some(b)) => b.y0 + ascent,
             (0, None) => 0.0,
+            // Top-to-Top: the leading runs from the previous line's top.
+            _ if p.top_leading => {
+                let prev = &out.lines[line_index - 1];
+                prev.baseline + leading + ascent - prev.ascent
+            }
             _ => out.lines[line_index - 1].baseline + leading,
         } + if local_line == 0 {
             p.space_before
@@ -762,8 +991,25 @@ fn shape_paragraph(
         // Width for alignment: trailing spaces hang, trailing tracking is excluded.
         let visible = f64::from(m.advance - m.hanging_advance);
         let has_glyphs = line.runs().any(|r| !r.is_empty());
+        // Roman Hanging Punctuation: punctuation at either end sits outside
+        // the margin, so the rest of the line aligns to it.
+        let (left_hang, right_hang) = if p.hanging_punctuation {
+            let mut clusters = line
+                .runs()
+                .flat_map(|r| r.visual_clusters().collect::<Vec<_>>())
+                .filter(|c| !c.is_space_or_nbsp() && !c.is_hard_line_break());
+            let first = clusters.next();
+            let last = clusters.last();
+            let left = first.as_ref().map_or(0., |c| hanging_advance(display, c));
+            (
+                left,
+                last.as_ref().map_or(left, |c| hanging_advance(display, c)),
+            )
+        } else {
+            (0., 0.)
+        };
         let width = if has_glyphs {
-            (visible - letter_spacing).max(0.0)
+            (visible - letter_spacing - left_hang - right_hang).max(0.0)
         } else {
             0.0
         };
@@ -793,7 +1039,7 @@ fn shape_paragraph(
         };
         // parley positions are relative to its own line origin (offset included
         // when justifying); place them at (x, baseline).
-        let mut pen = x;
+        let mut pen = if justified_line { x } else { x - left_hang };
         let line_chars_start = out.chars.len();
         for run in line.runs() {
             let synthesis = run.synthesis();
@@ -808,7 +1054,7 @@ fn shape_paragraph(
                         BaselineOption::Subscript => -style.font_size * 0.2,
                     };
                 let mut out_run = GlyphRun {
-                    basis: Affine::IDENTITY,
+                    basis: scale_basis(style),
                     paint,
                     font: run.font().clone(),
                     font_size: run.font_size(),
@@ -892,6 +1138,66 @@ fn shape_paragraph(
 }
 
 /// Whether a cluster is a paragraph break or soft return in the display text.
+/// The advance a punctuation cluster hangs by (Roman Hanging Punctuation).
+fn hanging_advance<B: parley::Brush>(
+    display: &DisplayText,
+    cluster: &parley::Cluster<'_, B>,
+) -> f64 {
+    let hangs = |c: char| {
+        matches!(
+            c,
+            ',' | '.'
+                | ':'
+                | ';'
+                | '!'
+                | '?'
+                | '\''
+                | '"'
+                | '('
+                | ')'
+                | '['
+                | ']'
+                | '\u{2018}'
+                | '\u{2019}'
+                | '\u{201c}'
+                | '\u{201d}'
+                | '\u{ab}'
+                | '\u{bb}'
+        )
+    };
+    let text = &display.text[cluster.text_range()];
+    if !text.is_empty() && text.chars().all(hangs) {
+        f64::from(cluster.advance())
+    } else {
+        0.0
+    }
+}
+
+/// Adobe Every-line Composer: the narrowest width that keeps the line count,
+/// so words spread evenly over the paragraph's lines.
+fn balance_lines<B: parley::Brush>(layout: &mut parley::Layout<B>, width: f32) {
+    let lines = layout.len();
+    let (mut low, mut high) = (0.0, width);
+    for _ in 0..8 {
+        let middle = (low + high) * 0.5;
+        layout.break_all_lines(Some(middle));
+        if layout.len() > lines {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    // Break at that width but keep the box as the layout width, so justified
+    // lines still fill the box.
+    let mut breaker = layout.break_lines();
+    breaker.state_mut().set_layout_max_advance(width);
+    breaker.state_mut().set_line_max_advance(high);
+    while breaker.break_next().is_some() {
+        breaker.state_mut().set_line_max_advance(high);
+    }
+    breaker.finish();
+}
+
 fn is_break<B: parley::Brush>(display: &DisplayText, cluster: &parley::Cluster<'_, B>) -> bool {
     display.text[cluster.text_range()]
         .chars()
@@ -928,6 +1234,24 @@ mod tests {
         assert_eq!(t.source_at(t.text.len() - 1), 8);
         assert_eq!(t.source_at(2), 2, "CRLF break maps to the CR");
         assert_eq!(t.source_range(3..4, 9), 4..5, "C after CRLF is char 4");
+    }
+
+    /// Character panel menu: Hindi Digits keep their source indices; Line
+    /// Join reaches the stroke.
+    #[test]
+    fn hindi_digits_and_line_join() {
+        let mut d = doc("A19");
+        d.style.hindi_digits = true;
+        d.style.line_join = TextJoin::Round;
+        d.style.stroke_color = Some([1.; 4]);
+        d.style.stroke_width = 2.;
+        let t = DisplayText::new(&d, &d.text, 0);
+        assert_eq!(t.text, "A\u{661}\u{669}");
+        assert_eq!(t.source_at(3), 2);
+        assert_eq!(
+            document_paint(&d.style).stroke.unwrap().join,
+            LineJoin::Round
+        );
     }
 
     #[test]

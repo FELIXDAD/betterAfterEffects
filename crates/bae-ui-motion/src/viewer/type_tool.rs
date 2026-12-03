@@ -1,17 +1,19 @@
-//! Horizontal Type tool in the Composition viewer.
+//! Horizontal and Vertical Type tools in the Composition viewer.
 //!
 //! Click: new point text at the click (the first baseline starts there); drag: a
 //! paragraph text box; click a text layer: edit its text. Typing goes into an
 //! egui `TextEdit` laid over the viewer, so input methods work (the candidate
-//! window follows the caret through the workbench, see 11's IME report). Esc,
-//! switching tools, or clicking away commits: one `text.create` for new text or
-//! one `text.set_text` for an edit (one undo step). Empty new text creates
-//! nothing. Layer > New > Text (E) starts editing through
+//! window follows the caret through the workbench, see 11's IME report).
+//! Cmd/Ctrl+Return, the numpad Enter, switching tools, or clicking away
+//! commits: one `text.create` for new text or one `text.set_text` for an edit
+//! (one undo step); Esc cancels (AE). Empty new text creates nothing. Layer > New > Text (E) starts editing through
 //! [`crate::tools::ToolState::edit_text_request`].
 
+use crate::render::vertical_text::Preview;
 use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2, DVec3};
-use bae_model::PrimPath;
+use bae_model::{LineOrientation, PrimPath, TextDocument};
+mod vertical;
 use bae_motion::query::{self, CompInfo};
 use bae_motion::text::{DEFAULT_SIZE, TextReplacement};
 use bae_ui::PanelContext;
@@ -39,6 +41,12 @@ pub(crate) struct Editing {
     selection: Option<std::ops::Range<usize>>,
     drag_end: Option<Pos2>,
     source_cursors: Option<(usize, usize)>,
+    tool: Tool,
+    orientation: LineOrientation,
+    preview: Option<std::sync::Arc<Preview>>,
+    /// What the vertical preview was last built from: the template document,
+    /// the text, the screen scale (rebuilt only when one changes).
+    preview_key: Option<(Option<TextDocument>, String, f32)>,
     font_size: f64,
     align: egui::Align,
     color: Color32,
@@ -91,6 +99,7 @@ fn edit_layer(
     info: &CompInfo,
     layer: &PrimPath,
     caret_at: Option<Pos2>,
+    tool: Tool,
 ) -> Option<Editing> {
     let l = comp.layer(layer)?;
     let doc = l.text.as_ref()?;
@@ -108,6 +117,10 @@ fn edit_layer(
         selection: None,
         drag_end: None,
         source_cursors: None,
+        tool,
+        orientation: doc.line_orientation,
+        preview: None,
+        preview_key: None,
         font_size: doc.style.font_size,
         align: text_align(doc),
         color: color32(doc.style.fill_color),
@@ -122,6 +135,7 @@ fn new_text(
     origin: DVec2,
     text_box: Option<[f64; 2]>,
     defaults: Option<&bae_model::TextDocument>,
+    tool: Tool,
 ) -> Editing {
     // The Character panel's settings for new text (AE), else the defaults.
     let (font_size, color) = defaults.map_or((DEFAULT_SIZE, Color32::WHITE), |d| {
@@ -143,6 +157,14 @@ fn new_text(
         selection: None,
         drag_end: None,
         source_cursors: None,
+        tool,
+        orientation: if tool == Tool::TypeVertical {
+            LineOrientation::Vertical
+        } else {
+            LineOrientation::Horizontal
+        },
+        preview: None,
+        preview_key: None,
         font_size,
         align: defaults.map_or(egui::Align::Min, text_align),
         color,
@@ -168,6 +190,9 @@ impl Editing {
     fn rect(&self, view: &View, area: Rect) -> Rect {
         let s = self.scale(view);
         let size = (self.font_size as f32 * s).max(4.0);
+        if self.orientation == LineOrientation::Vertical {
+            return self.vertical_field(view);
+        }
         match self.text_box {
             Some((pos, b)) => {
                 let a = self.screen(view, pos);
@@ -239,7 +264,7 @@ impl Editing {
                 };
                 let mut params = json!({
                     "comp": self.comp, "text": self.buffer, "name": name,
-                    "position": [origin.x, origin.y], "index": index,
+                    "position": [origin.x, origin.y], "index": index, "line_orientation": self.orientation,
                 });
                 if let Some((_, b)) = self.text_box {
                     params["box_size"] = json!(b);
@@ -253,11 +278,10 @@ impl Editing {
                         &mut params,
                     );
                 }
+                // The Character and Paragraph panels' settings for new text.
                 if let Some(d) = session.lock().text_defaults.clone() {
-                    params["font"] = json!(d.style.font);
-                    params["font_size"] = json!(d.style.font_size);
-                    params["fill_color"] = json!(d.style.fill_color);
-                    params["justification"] = json!(d.paragraph.justification);
+                    params["style"] = json!(d.style);
+                    params["paragraph"] = json!(d.paragraph);
                 }
                 cx.invoke_with("text.create", params);
                 if let Ok(path) = folder.child(&query::unique_child_name(stage, &folder, &name)) {
@@ -288,16 +312,17 @@ fn hit_text(
             && l.visible
             && !l.switches.guide
             && !query::is_locked(stage, &l.path)
-            && (!doc.runs.is_empty() || doc.box_size.is_some() || doc.text.contains(['\r', '\n']))
+            && (doc.line_orientation == LineOrientation::Vertical
+                || !doc.runs.is_empty()
+                || doc.box_size.is_some()
+                || doc.text.contains(['\r', '\n']))
             && let Some(layout) = crate::ae_panels::character::hit_layout(doc)
         {
             let p = l.world_matrix.inverse().transform_point3(comp_point);
-            let inside = layout.lines.iter().any(|line| {
-                p.x >= line.x
-                    && p.x <= line.x + line.width
-                    && p.y >= line.baseline - line.ascent
-                    && p.y <= line.baseline + line.descent
-            });
+            let inside = layout
+                .lines
+                .iter()
+                .any(|line| layout.line_rect(line).contains((p.x, p.y)));
             if inside || top.as_ref() == Some(&l.path) {
                 *hit_layout = Some(layout);
                 return Some(l.path.clone());
@@ -401,21 +426,33 @@ pub(super) fn frame(
         if let Some(e) = state.editing.take() {
             e.commit(cx, session);
         }
-        if let Some(e) = edit_layer(comp, info, &layer, None) {
-            tools.lock().set(Tool::TypeHorizontal);
+        let direction = comp
+            .layer(&layer)
+            .and_then(|l| l.text.as_ref())
+            .map(|d| d.line_orientation);
+        let requested_tool = if direction == Some(LineOrientation::Vertical) {
+            Tool::TypeVertical
+        } else {
+            Tool::TypeHorizontal
+        };
+        if let Some(e) = edit_layer(comp, info, &layer, None, requested_tool) {
+            tools.lock().set(requested_tool);
             session.lock().selected_layers = vec![layer];
             state.editing = Some(e);
         }
     }
     let current = tools.lock().current();
-    if current != Tool::TypeHorizontal || request_started {
+    if !current.is_type() || request_started {
         session.lock().text_selection = None;
+    }
+    if state.editing.is_none() {
+        session.lock().text_paste = None;
     }
     // Switching tools or comps commits.
     if state
         .editing
         .as_ref()
-        .is_some_and(|e| current != Tool::TypeHorizontal || e.comp != info.path)
+        .is_some_and(|e| current != e.tool || e.comp != info.path)
     {
         let e = state.editing.take().expect("checked above");
         if e.comp == info.path {
@@ -432,7 +469,7 @@ pub(super) fn frame(
     let field = state.editing.as_ref().map(|e| e.rect(view, area));
     let pressed = ui.input(|i| i.pointer.primary_pressed());
     let press_pos = ui.input(|i| i.pointer.press_origin());
-    if tool == Tool::TypeHorizontal
+    if tool.is_type()
         && pressed
         && resp.hovered()
         && let Some(pos) = press_pos
@@ -475,7 +512,7 @@ pub(super) fn frame(
             state.editing = match hit {
                 Some(layer) => {
                     session.lock().selected_layers = vec![layer.clone()];
-                    edit_layer(comp, info, &layer, Some(origin)).map(|mut e| {
+                    edit_layer(comp, info, &layer, Some(origin), tool).map(|mut e| {
                         e.drag_end = pointer.filter(|p| p.distance(origin) > 3.);
                         if let Some(layout) = hit_layout {
                             let inverse = e.to_comp.inverse();
@@ -499,9 +536,10 @@ pub(super) fn frame(
                                 lo,
                                 Some([hi.x - lo.x, hi.y - lo.y]),
                                 defaults.as_ref(),
+                                tool,
                             )
                         }
-                        None => new_text(info, a, None, defaults.as_ref()),
+                        None => new_text(info, a, None, defaults.as_ref(), tool),
                     })
                 }
             };
@@ -525,13 +563,44 @@ pub(super) fn frame(
             Stroke::new(1.0, Color32::from_gray(160)),
         ));
     }
+    // Edit ▸ Paste Text and Match Formatting: the clipboard's plain text typed
+    // at the insertion point takes the formatting there (AE 25+).
+    let paste = session.lock().text_paste.take();
+    if let Some(text) = paste
+        && ui.memory(|m| m.has_focus(text_id()))
+    {
+        ui.input_mut(|i| i.events.push(egui::Event::Paste(text)));
+    }
     // Read before the field sees the keys (it would type the Enter).
-    let (escape, command_enter) = ui.input_mut(|i| {
+    // Cmd/Ctrl+Return or the numpad Enter commits (AE: TextCommit).
+    let (escape, commit_key) = ui.input_mut(|i| {
         (
             i.key_pressed(Key::Escape),
-            i.consume_key(egui::Modifiers::COMMAND, Key::Enter),
+            i.consume_key(egui::Modifiers::COMMAND, Key::Enter)
+                || bae_ui::keymap::consume_pad_enter(i, egui::Modifiers::NONE),
         )
     });
+    // Character panel menu ▸ Use Smart Quotes (on by default, as in AE):
+    // typed straight quotes become curly ones.
+    if !session.lock().straight_quotes && ui.memory(|m| m.has_focus(text_id())) {
+        let caret = egui::text_edit::TextEditState::load(ui.ctx(), text_id())
+            .and_then(|s| s.cursor.char_range())
+            .map_or_else(
+                || e.buffer.chars().count(),
+                |r| usize::from(r.primary.index.min(r.secondary.index)),
+            );
+        let mut prior = caret.checked_sub(1).and_then(|i| e.buffer.chars().nth(i));
+        ui.input_mut(|i| {
+            for event in &mut i.events {
+                if let egui::Event::Text(txt) = event {
+                    if txt == "\"" || txt == "'" {
+                        *txt = smart_quote(txt == "\"", prior).into();
+                    }
+                    prior = txt.chars().last().or(prior);
+                }
+            }
+        });
+    }
     let size = (e.font_size as f32 * e.scale(view)).max(4.0);
     let scale = e.scale(view);
     let template = e
@@ -539,8 +608,34 @@ pub(super) fn frame(
         .as_ref()
         .and_then(|layer| comp.layer(layer))
         .and_then(|l| l.text.as_deref());
+    // Copying or cutting characters copies their formatting too (Edit ▸ Paste
+    // Text Formatting Only).
+    if let (Some(range), Some(doc)) = (e.selection.clone(), template)
+        && ui.input(|i| {
+            i.events
+                .iter()
+                .any(|ev| matches!(ev, egui::Event::Copy | egui::Event::Cut))
+        })
+    {
+        session.lock().text_format_clipboard = Some((
+            doc.style_at(range.start).clone(),
+            doc.paragraph_at(range.start).clone(),
+        ));
+    }
+    let vertical = e.orientation == LineOrientation::Vertical;
+    // New text starts from the Character panel's settings (cloned only then).
+    let defaults = if vertical && template.is_none() {
+        session.lock().text_defaults.clone()
+    } else {
+        None
+    };
+    let screen_scale = e.scale(view) * ui.ctx().pixels_per_point();
+    if vertical {
+        e.update_preview(template.or(defaults.as_ref()), painter, screen_scale);
+        e.vertical_navigation(ui);
+    }
     let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, width: f32| {
-        let mut job = match template {
+        let mut job = match template.filter(|_| !vertical) {
             Some(doc) if doc.text == buffer.as_str() => {
                 crate::render::text_job(doc, scale, 1., &FontId::proportional)
             }
@@ -574,8 +669,18 @@ pub(super) fn frame(
         .desired_width(rect.width())
         .desired_rows(1)
         .margin(egui::Margin::ZERO);
+    let edit = if vertical {
+        edit.min_size(rect.size())
+    } else {
+        edit
+    };
     let shown = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| edit.show(ui))
+        .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            if vertical {
+                ui.set_opacity(0.);
+            }
+            edit.show(ui)
+        })
         .inner;
     let out = shown.response.response.clone();
     if !e.focused_once {
@@ -584,13 +689,33 @@ pub(super) fn frame(
     }
     // AE puts the insertion point where the text was clicked (otherwise at
     // the end).
-    let initial = e.caret_at.take().map(|p| {
-        let anchor = shown.galley.cursor_from_pos(p - shown.galley_pos);
-        let end = e.drag_end.take().map_or(anchor, |p| {
-            shown.galley.cursor_from_pos(p - shown.galley_pos)
-        });
-        egui::text::CCursorRange::two(anchor, end)
-    });
+    let initial = if vertical {
+        e.preview.as_ref().and_then(|preview| {
+            let at = |pos| {
+                let p = e
+                    .to_comp
+                    .inverse()
+                    .transform_point3(view.to_comp(pos).extend(0.));
+                preview
+                    .layout
+                    .cursor_at(p.x, p.y)
+                    .map(egui::text::CCursor::new)
+            };
+            let origin = e.caret_at.take()?;
+            Some(egui::text::CCursorRange::two(
+                at(origin)?,
+                at(e.drag_end.take().unwrap_or(origin))?,
+            ))
+        })
+    } else {
+        e.caret_at.take().map(|p| {
+            let anchor = shown.galley.cursor_from_pos(p - shown.galley_pos);
+            let end = e.drag_end.take().map_or(anchor, |p| {
+                shown.galley.cursor_from_pos(p - shown.galley_pos)
+            });
+            egui::text::CCursorRange::two(anchor, end)
+        })
+    };
     let initial = e
         .source_cursors
         .take()
@@ -598,6 +723,12 @@ pub(super) fn frame(
             egui::text::CCursorRange::two(egui::text::CCursor::new(a), egui::text::CCursor::new(b))
         })
         .or(initial);
+    let pointer_cursors = if vertical && e.focused_once {
+        e.vertical_drag(ui, view, rect)
+    } else {
+        None
+    };
+    let initial = pointer_cursors.or(initial);
     let cursor = initial.or(shown.cursor_range);
     if initial.is_some() || (cursor.is_none() && out.has_focus()) {
         let mut state = shown.state;
@@ -621,7 +752,13 @@ pub(super) fn frame(
                 .map(|range| (layer.clone(), s.active_time(), range));
         }
     }
-    if e.refocus && !escape && !command_enter && !out.has_focus() {
+    if vertical {
+        if out.changed() {
+            e.update_preview(template.or(defaults.as_ref()), painter, screen_scale);
+        }
+        e.paint_vertical(ui, painter, view, cursor);
+    }
+    if e.refocus && !escape && !commit_key && !out.has_focus() {
         // Clicked elsewhere in the viewer: keep typing.
         out.request_focus();
         if !ui.input(|i| i.pointer.any_down()) {
@@ -631,9 +768,9 @@ pub(super) fn frame(
         session.lock().text_selection = None;
         // Esc cancels (AE): new text is not created, edits are dropped (#573).
         state.editing = None;
-    } else if command_enter || (out.lost_focus() && !out.has_focus()) {
+    } else if commit_key || (out.lost_focus() && !out.has_focus()) {
         let mut e = state.editing.take().expect("editing");
-        if command_enter && e.buffer.ends_with('\n') {
+        if commit_key && e.buffer.ends_with('\n') {
             // The Enter of Cmd/Ctrl+Enter is not part of the text.
             let n = e.buffer.chars().count();
             e.buffer.pop();
@@ -642,7 +779,7 @@ pub(super) fn frame(
                 text: String::new(),
             });
         }
-        if command_enter {
+        if commit_key {
             session.lock().text_selection = None;
             e.selection = None;
         }
@@ -672,5 +809,210 @@ mod replace_tests {
             (edits[0].range.clone(), edits[0].text.as_str()),
             (6..12, "")
         );
+    }
+}
+
+/// The curly quote for a typed straight one: opening after a space, an
+/// opening bracket or at the start, else closing.
+fn smart_quote(double: bool, prior: Option<char>) -> &'static str {
+    let opening = prior.is_none_or(|c| {
+        c.is_whitespace() || matches!(c, '(' | '[' | '{' | '\u{2014}' | '\u{201c}' | '\u{2018}')
+    });
+    match (double, opening) {
+        (true, true) => "\u{201c}",
+        (true, false) => "\u{201d}",
+        (false, true) => "\u{2018}",
+        (false, false) => "\u{2019}",
+    }
+}
+
+#[cfg(test)]
+mod smart_quote_tests {
+    #[test]
+    fn quotes_open_after_spaces_and_brackets_and_close_after_text() {
+        assert_eq!(super::smart_quote(true, None), "\u{201c}");
+        assert_eq!(super::smart_quote(true, Some('a')), "\u{201d}");
+        assert_eq!(super::smart_quote(false, Some('(')), "\u{2018}");
+        assert_eq!(super::smart_quote(false, Some('t')), "\u{2019}");
+    }
+}
+
+/// AE's text shortcuts while editing (`TextLayerUI`): the selected
+/// characters' formatting, or for alignment, justification and the
+/// composer every paragraph, of the text layer being edited, as one
+/// `text.set_style`. Typing so far is committed first so the change lands on
+/// the text as shown.
+pub(crate) const TEXT_ACTIONS: &[&str] = &[
+    "motion.tool.text_align_left",
+    "motion.tool.text_align_center",
+    "motion.tool.text_align_right",
+    "motion.tool.text_justify_left",
+    "motion.tool.text_justify_right",
+    "motion.tool.text_justify_all",
+    "motion.tool.text_all_caps",
+    "motion.tool.text_small_caps",
+    "motion.tool.text_auto_leading",
+    "motion.tool.text_increase_font_size",
+    "motion.tool.text_increase_font_size_a_lot",
+    "motion.tool.text_decrease_font_size",
+    "motion.tool.text_decrease_font_size_a_lot",
+    "motion.tool.text_increase_leading",
+    "motion.tool.text_increase_leading_a_lot",
+    "motion.tool.text_decrease_leading",
+    "motion.tool.text_decrease_leading_a_lot",
+    "motion.tool.text_increase_baseline_shift",
+    "motion.tool.text_increase_baseline_shift_a_lot",
+    "motion.tool.text_decrease_baseline_shift",
+    "motion.tool.text_decrease_baseline_shift_a_lot",
+    "motion.tool.text_increase_kerning",
+    "motion.tool.text_increase_kerning_a_lot",
+    "motion.tool.text_decrease_kerning",
+    "motion.tool.text_decrease_kerning_a_lot",
+    "motion.tool.text_reset_tracking",
+    "motion.tool.text_reset_horizontal_scale",
+    "motion.tool.text_reset_vertical_scale",
+    "motion.tool.text_super_script",
+    "motion.tool.text_sub_script",
+    "motion.tool.text_toggle_composer",
+];
+
+impl TypeState {
+    /// Whether text is being typed or edited (the viewer's shortcut scope is
+    /// then AE's text editing one).
+    pub(crate) fn is_editing(&self) -> bool {
+        self.editing.is_some()
+    }
+
+    /// Runs one of [`TEXT_ACTIONS`] on the text being edited.
+    pub(crate) fn format(
+        &mut self,
+        action: &str,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+    ) -> bool {
+        let Some(e) = self.editing.as_mut() else {
+            return false;
+        };
+        // New text has no layer yet to format.
+        let Some(layer) = e.layer.clone() else {
+            return true;
+        };
+        let stage = cx.stage;
+        let time = session.lock().time(&e.comp);
+        let key_time = query::to_key_time(stage, &layer, time);
+        if (!e.edits.is_empty() || e.buffer != e.original) && stage.has_prim(&layer) {
+            cx.invoke_with(
+                "text.set_text",
+                json!({"layer": layer, "text": e.buffer, "edits": e.edits, "time": key_time}),
+            );
+            e.original = e.buffer.clone();
+            e.edits.clear();
+        }
+        let Some(bae_model::Value::TextDocument(doc)) =
+            query::sample_attr(stage, &layer, "text:source", key_time)
+        else {
+            return true;
+        };
+        let caret = e.selection.clone();
+        let selection = caret.clone().filter(|r| r.start < r.end);
+        let at = selection.as_ref().map_or(0, |r| r.start);
+        let style = doc.style_at(at);
+        let step = |small: f64, big: f64| {
+            if action.ends_with("_a_lot") {
+                big
+            } else {
+                small
+            }
+        };
+        let name = action.trim_start_matches("motion.tool.text_");
+        let base = name.trim_end_matches("_a_lot");
+        // Paragraph changes apply to every paragraph; character changes to the
+        // selected characters only.
+        let (change, paragraph) = match base {
+            "align_left" => (json!({"justification": "left"}), true),
+            "align_center" => (json!({"justification": "center"}), true),
+            "align_right" => (json!({"justification": "right"}), true),
+            "justify_left" => (json!({"justification": "justify_last_left"}), true),
+            "justify_right" => (json!({"justification": "justify_last_right"}), true),
+            "justify_all" => (json!({"justification": "justify_all"}), true),
+            "toggle_composer" => (
+                json!({"every_line": !doc.paragraph_at(at).every_line}),
+                true,
+            ),
+            "all_caps" => (json!({"all_caps": !style.all_caps}), false),
+            "small_caps" => (json!({"small_caps": !style.small_caps}), false),
+            "auto_leading" => (json!({"auto_leading": true}), false),
+            "increase_font_size" | "decrease_font_size" => {
+                let d = step(2.0, 10.0)
+                    * if base.starts_with("increase") {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                (json!({"font_size": (style.font_size + d).max(1.0)}), false)
+            }
+            // Alt+Down increases leading, Alt+Up decreases it (AE).
+            "increase_leading" | "decrease_leading" => {
+                let d = step(2.0, 10.0)
+                    * if base.starts_with("increase") {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                let leading = style.leading.unwrap_or(style.font_size * 1.2);
+                (json!({"leading": (leading + d).max(0.0)}), false)
+            }
+            "increase_baseline_shift" | "decrease_baseline_shift" => {
+                let d = step(2.0, 10.0)
+                    * if base.starts_with("increase") {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                (json!({"baseline_shift": style.baseline_shift + d}), false)
+            }
+            // With characters selected, Alt+Left / Right change their tracking.
+            "increase_kerning" | "decrease_kerning" => {
+                let d = step(20.0, 100.0)
+                    * if base.starts_with("increase") {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                (json!({"tracking": style.tracking + d}), false)
+            }
+            "reset_tracking" => (json!({"tracking": 0.0}), false),
+            "reset_horizontal_scale" => (json!({"horizontal_scale": 100.0}), false),
+            "reset_vertical_scale" => (json!({"vertical_scale": 100.0}), false),
+            "super_script" | "sub_script" => {
+                let want = if base == "super_script" {
+                    bae_model::BaselineOption::Superscript
+                } else {
+                    bae_model::BaselineOption::Subscript
+                };
+                let option = if style.baseline_option == want {
+                    bae_model::BaselineOption::Normal
+                } else {
+                    want
+                };
+                (json!({ "baseline_option": option }), false)
+            }
+            _ => return false,
+        };
+        // Paragraph changes: the paragraphs the selection or the insertion
+        // point touches; character changes: the selected characters.
+        let range = if paragraph {
+            caret.map(|r| r.start.min(r.end)..r.start.max(r.end).max(r.start.min(r.end) + 1))
+        } else {
+            match selection {
+                Some(r) => Some(r),
+                None => return true,
+            }
+        };
+        cx.invoke_with(
+            "text.set_style",
+            json!({"layers": [layer], "time": time, "style": change, "range": range}),
+        );
+        true
     }
 }

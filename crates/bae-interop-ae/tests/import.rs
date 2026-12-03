@@ -1,0 +1,871 @@
+//! `ae.import` on the exporter's golden files: the real AE 26.2.1 export and
+//! the mock project.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use bae_interop_ae::{EntryKind, ImportReport};
+use bae_model::effect::{EffectDef, EffectParamDef, ParamKind};
+use bae_model::{AuthorId, CommandRegistry, FrameRate, PrimPath, Stage, Time, Value};
+
+fn golden(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../bridges/ae/examples")
+        .join(name)
+}
+
+fn param(id: u32, name: &str, kind: ParamKind) -> EffectParamDef {
+    EffectParamDef {
+        id,
+        name: name.into(),
+        match_name: None,
+        kind,
+        default: None,
+        flags: Default::default(),
+    }
+}
+
+/// BAE knows Gaussian Blur (slider, popup, checkbox) and Set Matte (a layer).
+fn effects(m: &str) -> Option<EffectDef> {
+    let def = |match_name: &str, name: &str, params| EffectDef {
+        match_name: match_name.into(),
+        name: name.into(),
+        category: String::new(),
+        plugin: None,
+        params,
+        thread_safe: true,
+        gpu: true,
+    };
+    let slider = ParamKind::Slider {
+        valid_min: 0.0,
+        valid_max: 1000.0,
+        slider_min: 0.0,
+        slider_max: 50.0,
+        precision: 1,
+        integer: false,
+        display: "none".into(),
+    };
+    match m {
+        "ADBE Gaussian Blur 2" => Some(def(
+            m,
+            "Gaussian Blur",
+            vec![
+                param(1, "Blurriness", slider),
+                param(
+                    2,
+                    "Blur Dimensions",
+                    ParamKind::Popup {
+                        options: vec!["a".into(), "b".into(), "c".into()],
+                    },
+                ),
+                param(3, "Repeat Edge Pixels", ParamKind::Checkbox),
+            ],
+        )),
+        "ADBE Set Matte3" => Some(def(
+            m,
+            "Set Matte",
+            vec![param(1, "Take Matte From Layer", ParamKind::Layer)],
+        )),
+        _ => None,
+    }
+}
+
+struct Run {
+    stage: Stage,
+    reg: CommandRegistry,
+    author: AuthorId,
+}
+
+impl Run {
+    fn new() -> Self {
+        let mut reg = CommandRegistry::with_builtins();
+        bae_interop_ae::register_commands(&mut reg, Arc::new(effects)).unwrap();
+        Run {
+            stage: Stage::new(),
+            reg,
+            author: AuthorId::new("user:test").unwrap(),
+        }
+    }
+
+    fn import(&mut self, file: &Path) -> ImportReport {
+        let out = self
+            .reg
+            .execute(
+                &mut self.stage,
+                &self.author,
+                "ae.import",
+                serde_json::json!({"file": file.to_string_lossy()}),
+            )
+            .unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+            .output;
+        serde_json::from_value(out).unwrap()
+    }
+
+    fn value(&self, path: &str, attr: &str) -> Option<Value> {
+        self.stage
+            .prim(&PrimPath::new(path).unwrap())?
+            .value(attr)
+            .cloned()
+    }
+
+    fn keys(&self, path: &str, attr: &str) -> Vec<Time> {
+        self.stage
+            .prim(&PrimPath::new(path).unwrap())
+            .and_then(|v| v.attr(attr).map(|a| a.keyframes.keys().copied().collect()))
+            .unwrap_or_default()
+    }
+}
+
+#[test]
+fn real_ae_export_imports_into_one_folder_as_one_step() {
+    let mut r = Run::new();
+    let report = r.import(&golden("ae26-fixture.bae-interchange.json"));
+    // A folder named after the file (the export has no project name), AE's
+    // folders inside it, comps and solids in their folders.
+    assert_eq!(report.folder.as_str(), "/ae26-fixture");
+    let top = "/ae26-fixture";
+    assert_eq!(
+        r.value(top, "name"),
+        Some(Value::String("ae26-fixture".into()))
+    );
+    let main = format!("{top}/BAE_AE_test/Main_Comp");
+    assert!(r.value(&main, "width").is_some(), "{report:#?}");
+    assert!(
+        r.value(&format!("{top}/Solids/Red_Solid_1"), "kind")
+            .is_some()
+    );
+    assert_eq!(report.comps.len(), 4);
+    assert_eq!(report.counts.layers, 9);
+    // 29.97 (AE's 2997/100) became true NTSC.
+    assert_eq!(
+        r.value(&main, "frame_rate"),
+        Some(Value::FrameRate(FrameRate::FPS_29_97))
+    );
+    // Transform attributes have BAE names; AE frame 60 is BAE frame 60.
+    let box_layer = format!("{main}/layers/Box");
+    let keys = r.keys(&box_layer, "transform:position");
+    assert_eq!(keys.len(), 3);
+    assert_eq!(keys[2], FrameRate::FPS_29_97.frame_to_time(60));
+    assert!(
+        r.value(&box_layer, "ae:ADBE_Transform_Group:ADBE_Position")
+            .is_none()
+    );
+    assert!(
+        r.stage
+            .prim(&PrimPath::new(&box_layer).unwrap())
+            .unwrap()
+            .attr("transform:rotation")
+            .unwrap()
+            .expression
+            .is_some()
+    );
+    // Key times: comp time in the file, layer time in BAE.
+    let start = format!("{top}/BAE_AE_test/T4_start_1s/layers/Null_2");
+    assert_eq!(r.keys(&start, "transform:rotation"), [Time::ONE_SECOND]);
+    let stretch = format!("{top}/BAE_AE_test/T4_stretch_200/layers/Null_3");
+    assert_eq!(
+        r.keys(&stretch, "transform:rotation"),
+        [Time(Time::ONE_SECOND.0 / 2)]
+    );
+    // Sources follow the items.
+    let solid = r.value(&format!("{main}/layers/Red_Solid_1"), "source");
+    assert_eq!(
+        solid,
+        Some(Value::PrimRef(
+            PrimPath::new(&format!("{top}/Solids/Red_Solid_1")).unwrap()
+        ))
+    );
+    // Effects: values typed like BAE's definitions; references followed.
+    let blur = format!("{main}/layers/Red_Solid_1/effects/Gaussian_Blur");
+    assert_eq!(r.value(&blur, "param:0002"), Some(Value::Int(1)));
+    assert_eq!(r.value(&blur, "param:0003"), Some(Value::Bool(true)));
+    let matte = r.value(
+        &format!("{main}/layers/Red_Solid_1/effects/Set_Matte"),
+        "param:0001",
+    );
+    assert_eq!(
+        matte,
+        Some(Value::PrimRef(
+            PrimPath::new(&format!("{main}/layers/Controller")).unwrap()
+        ))
+    );
+    // Curves is not in this BAE: a placeholder, reported; so are the
+    // exporter's own gaps.
+    let effects: Vec<_> = report
+        .of(EntryKind::Effect)
+        .map(|e| e.what.as_str())
+        .collect();
+    assert_eq!(effects, ["ADBE CurvesCustom"]);
+    let gaps: Vec<_> = report.of(EntryKind::Export).collect();
+    assert!(
+        gaps.iter().any(|e| e.detail.contains("gradient")),
+        "{gaps:#?}"
+    );
+    // One undo step removes everything.
+    assert!(r.stage.undo(&r.author).is_some());
+    assert!(r.value(top, "name").is_none());
+}
+
+#[test]
+fn imported_comps_evaluate_like_ae() {
+    let mut r = Run::new();
+    let report = r.import(&golden("ae26-fixture.bae-interchange.json"));
+    let comp = |name: &str| {
+        report
+            .comps
+            .iter()
+            .find(|c| c.name() == name)
+            .unwrap()
+            .clone()
+    };
+    // T4: the rotation key AE reports at comp time 2 s holds there in BAE,
+    // with the layer starting at 1 s, and stretched 200 %.
+    for name in ["T4_start_1s", "T4_stretch_200"] {
+        let c = comp(name);
+        let at = |s: f64| {
+            bae_anim::evaluate_comp(&r.stage, &c, Time::from_seconds(s))
+                .unwrap()
+                .layers[0]
+                .transform
+                .rotation
+                .z
+        };
+        let key = r.stage.prim(&c.child("layers").unwrap()).unwrap();
+        let layer = key.children()[0].clone();
+        let v = r
+            .stage
+            .prim(&layer)
+            .unwrap()
+            .attr("transform:rotation")
+            .unwrap()
+            .keyframes
+            .values()
+            .next()
+            .unwrap()
+            .value
+            .as_f64()
+            .unwrap();
+        assert!((at(2.0) - v).abs() < 1e-6, "{name}: {} vs {v}", at(2.0));
+    }
+    // Box: the third position key at AE frame 60 (2.002 s).
+    let main = comp("Main_Comp");
+    let ec =
+        bae_anim::evaluate_comp(&r.stage, &main, FrameRate::FPS_29_97.frame_to_time(60)).unwrap();
+    let b = ec.layers.iter().find(|l| l.path.name() == "Box").unwrap();
+    let want = match r
+        .stage
+        .prim(&b.path)
+        .unwrap()
+        .attr("transform:position")
+        .unwrap()
+        .keyframes
+        .values()
+        .nth(2)
+        .unwrap()
+        .value
+    {
+        Value::Vec3(v) => v,
+        ref other => panic!("{other:?}"),
+    };
+    let got = b.transform.position;
+    assert!(
+        (got.x - want[0]).abs() < 1e-6 && (got.y - want[1]).abs() < 1e-6,
+        "{got:?} vs {want:?}"
+    );
+}
+
+#[test]
+fn mock_project_reports_missing_footage_and_unknown_effects() {
+    let mut r = Run::new();
+    let report = r.import(&golden("mock-project.bae-interchange.json"));
+    // Named after the .aep, as AE names an imported project's folder.
+    assert_eq!(report.folder.as_str(), "/demo_aep");
+    assert_eq!(
+        r.value("/demo_aep", "name"),
+        Some(Value::String("demo.aep".into()))
+    );
+    // The test machine has none of the footage.
+    let missing: Vec<_> = report
+        .of(EntryKind::Footage)
+        .map(|e| e.what.clone())
+        .collect();
+    assert!(
+        missing.iter().any(|p| p.ends_with("clip.mov")),
+        "{missing:?}"
+    );
+    assert!(
+        missing.iter().any(|p| p == "D:/shots/missing.mov"),
+        "{missing:?}"
+    );
+    assert_eq!(report.counts.footage_found, 0);
+    let clip = "/demo_aep/Footage/clip_mov";
+    assert_eq!(
+        r.value(clip, "file:original"),
+        Some(Value::String("/Users/test/footage/clip.mov".into()))
+    );
+    assert!(r.value(clip, "file:relative").is_none());
+    // A pseudo effect stays a placeholder with its data, references followed.
+    let effects: Vec<_> = report
+        .of(EntryKind::Effect)
+        .map(|e| e.what.as_str())
+        .collect();
+    assert!(effects.contains(&"Pseudo/my_ctrl"), "{effects:?}");
+    let ctrl = "/demo_aep/Main_Comp/layers/Red_Solid_1/effects/My_Controls";
+    assert_eq!(
+        r.value(ctrl, "match_name"),
+        Some(Value::String("Pseudo/my_ctrl".into()))
+    );
+    match r.value(ctrl, "param:0002") {
+        Some(Value::PrimRef(p)) => assert!(p.as_str().starts_with("/demo_aep/Main_Comp/"), "{p}"),
+        other => panic!("{other:?}"),
+    }
+    // A second import goes next to the first.
+    let again = r.import(&golden("mock-project.bae-interchange.json"));
+    assert_eq!(again.folder.as_str(), "/demo_aep_2");
+}
+
+#[test]
+fn footage_is_relinked_from_the_manifest() {
+    // The interchange file next to a copy of the footage, at the relative
+    // path the manifest records.
+    let dir = tempdir();
+    let doc_path = dir.join("export/demo.bae-interchange.json");
+    std::fs::create_dir_all(doc_path.parent().unwrap()).unwrap();
+    let mut doc: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(golden("mock-project.bae-interchange.json")).unwrap(),
+    )
+    .unwrap();
+    let rel = doc["assets"][0]["path_relative"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let footage = doc_path.parent().unwrap().join(&rel);
+    std::fs::create_dir_all(footage.parent().unwrap()).unwrap();
+    std::fs::write(&footage, vec![0u8; 16]).unwrap();
+    doc["assets"][0]["size"] = 16.into();
+    std::fs::write(&doc_path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&doc_path);
+    assert_eq!(report.counts.footage_found, 1, "{report:#?}");
+    let original = r.value("/demo_aep/Footage/clip_mov", "file:original");
+    let want = bae_model::asset::to_slash(&std::fs::canonicalize(&footage).unwrap());
+    assert_eq!(original, Some(Value::String(want)));
+    assert_eq!(
+        r.value("/demo_aep/Footage/clip_mov", "file:size"),
+        Some(Value::Int(16))
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+fn tempdir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "bae-interop-ae-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Imports `tests/aep/<name>.aep.gz` as a `.aep` file.
+fn import_aep(r: &mut Run, name: &str) -> ImportReport {
+    use std::io::Read as _;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/aep/{name}.aep.gz"));
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    // Its own folder: tests importing the same fixture run in parallel.
+    let dir = tempdir();
+    let file = dir.join(format!("{name}.aep"));
+    std::fs::write(&file, bytes).unwrap();
+    let report = r.import(&file);
+    std::fs::remove_dir_all(&dir).ok();
+    report
+}
+
+#[test]
+fn aep_effects_import_as_bae_effects() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t4");
+    let layers = "/t4_aep/Effects/layers";
+    // Gaussian Blur: its keyed Blurriness, its popup as BAE's integer.
+    let blur = format!("{layers}/blurred/effects/Gaussian_Blur");
+    assert_eq!(r.keys(&blur, "param:0001").len(), 2, "{report:#?}");
+    assert_eq!(r.value(&blur, "param:0002"), Some(Value::Int(2)));
+    // Set Matte's layer follows the layer into the import folder.
+    assert_eq!(
+        r.value(&format!("{layers}/matted/effects/Set_Matte"), "param:0001"),
+        Some(Value::PrimRef(
+            PrimPath::new(&format!("{layers}/matte")).unwrap()
+        ))
+    );
+    // A disabled effect stays off; effects BAE lacks are placeholders.
+    assert_eq!(
+        r.value(&format!("{layers}/blurred/effects/Glow"), "enabled"),
+        Some(Value::Bool(false))
+    );
+    assert!(
+        report
+            .of(EntryKind::Effect)
+            .any(|e| e.what == "ADBE CurvesCustom"),
+        "{report:#?}"
+    );
+}
+
+#[test]
+fn aep_masks_import_as_bae_masks() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t5");
+    let masks = "/t5_aep/Masks/layers/masked/masks";
+    assert_eq!(
+        r.keys(&format!("{masks}/keyed"), "path").len(),
+        3,
+        "{report:#?}"
+    );
+    assert_eq!(r.keys(&format!("{masks}/keyed"), "feather").len(), 2);
+    let curved = format!("{masks}/curved");
+    assert_eq!(r.value(&curved, "inverted"), Some(Value::Bool(true)));
+    assert_eq!(r.value(&curved, "expansion"), Some(Value::Float(-5.0)));
+    assert_eq!(
+        r.value(&format!("{masks}/m_SUBTRACT"), "mode"),
+        Some(Value::Enum("subtract".into()))
+    );
+}
+
+#[test]
+fn aep_text_animators_import_as_bae_animators() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t7");
+    let fly = "/t7_aep/Animators/layers/animated/animators/Fly_in";
+    assert_eq!(
+        r.value(fly, "name"),
+        Some(Value::String("Fly in".into())),
+        "{report:#?}"
+    );
+    assert_eq!(
+        r.value(fly, "animator:position"),
+        Some(Value::Vec3([0.0, -50.0, 0.0]))
+    );
+    assert_eq!(
+        r.value(&format!("{fly}/selectors/Range_Selector_1"), "match_name"),
+        Some(Value::String("ADBE Text Selector".into()))
+    );
+}
+
+#[test]
+fn aep_shape_layers_import_with_their_contents() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t8");
+    let boxed = "/t8_aep/Shapes/layers/shapes/contents/Box";
+    assert_eq!(
+        r.value(&format!("{boxed}/contents/Rectangle_Path_1"), "match_name"),
+        Some(Value::String("ADBE Vector Shape - Rect".into())),
+        "{report:#?}"
+    );
+    let path = "/t8_aep/Shapes/layers/shapes/contents/Group_1/contents/Path_1";
+    assert_eq!(r.keys(path, "path").len(), 2, "{report:#?}");
+}
+
+#[test]
+fn aep_markers_and_time_remapping_import() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t9");
+    let layer = "/t9_aep/Main/layers/remapped";
+    assert_eq!(r.keys(layer, "time_remap").len(), 4, "{report:#?}");
+    assert_eq!(
+        r.value(&format!("{layer}/markers/marker_1"), "comment"),
+        Some(Value::String("Hit".into()))
+    );
+    assert_eq!(
+        r.value("/t9_aep/Main/markers/marker_1", "comment"),
+        Some(Value::String("Intro".into()))
+    );
+}
+
+#[test]
+fn aep_gradient_colors_import_as_bae_colors() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t10");
+    // The linear fill (build_t10.jsx): red, green at 0.4, blue.
+    let fill = "/t10_aep/Gradients/layers/gradients/contents/Group_3/contents/Gradient_Fill_1";
+    assert_eq!(
+        r.value(fill, "color_stops"),
+        Some(Value::Int(3)),
+        "{report:#?}"
+    );
+    let Some(Value::FloatList(colors)) = r.value(fill, "colors") else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(colors.len(), 18);
+    assert!(
+        (colors[4] - 0.4).abs() < 1e-6 && colors[6] == 1.0,
+        "{colors:?}"
+    );
+}
+
+#[test]
+fn aep_gradient_midpoints_import_and_draw_as_in_ae() {
+    use bae_model::gradient::GradientColors;
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t16");
+    // build_t16.jsx: black / white at 0.5 / black, midpoints 25 % and 75 %;
+    // opacity 100 % to 50 %, midpoint 30 %.
+    let stroke = "/t16_aep/Midpoints/layers/stroke/contents/Group_1/contents/Gradient_Stroke_1";
+    let Some(Value::FloatList(colors)) = r.value(stroke, "colors") else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(r.value(stroke, "color_stops"), Some(Value::Int(3)));
+    assert_eq!(r.value(stroke, "opacity_stops"), Some(Value::Int(2)));
+    let g = GradientColors::parse(&colors, 3, 2);
+    // AE stores them as 32-bit floats.
+    let mids: Vec<f32> = g
+        .color_mids
+        .iter()
+        .chain(&g.alpha_mids)
+        .map(|m| *m as f32)
+        .collect();
+    assert_eq!(mids, [0.25, 0.75, 0.3]);
+    // What AE 26.2 draws (t16.png from the build script, 8-bit): color 207
+    // a quarter of the way, opacity 200 there and 160 half way.
+    assert!((g.color_at(0.25)[0] * 255.0 - 207.0).abs() < 1.5);
+    assert!((g.alpha_at(0.25) * 255.0 - 200.0).abs() < 1.5);
+    assert!((g.alpha_at(0.5) * 255.0 - 160.0).abs() < 1.5);
+    assert!(
+        !report.entries.iter().any(|e| e.detail.contains("midpoint")),
+        "{report:#?}"
+    );
+    // Lottie has no midpoints: the curved gaps get stops on AE's curve.
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    let gz = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t16.aep.gz");
+    flate2::read::GzDecoder::new(std::fs::File::open(gz).unwrap())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let doc = bae_interop_ae::aep::read_aep(&bytes, "t16.aep").unwrap();
+    let lottie = bae_interop_ae::lottie::to_lottie(&doc, None).unwrap();
+    fn find<'a>(j: &'a serde_json::Value, ty: &str) -> Option<&'a serde_json::Value> {
+        match j {
+            serde_json::Value::Object(m) if m.get("ty").is_some_and(|t| t == ty) => Some(j),
+            serde_json::Value::Object(m) => m.values().find_map(|v| find(v, ty)),
+            serde_json::Value::Array(a) => a.iter().find_map(|v| find(v, ty)),
+            _ => None,
+        }
+    }
+    let gs = find(&lottie.json, "gs").expect("gradient stroke");
+    let n = gs["g"]["p"].as_u64().unwrap() as usize;
+    let k: Vec<f64> = serde_json::from_value(gs["g"]["k"]["k"].clone()).unwrap();
+    let flat = GradientColors::parse(&k, n, 0);
+    for t in [0.1, 0.25, 0.4, 0.6, 0.9] {
+        assert!((flat.color_at(t)[0] - g.color_at(t)[0]).abs() < 0.02, "{t}");
+        assert!((flat.alpha_at(t) - g.alpha_at(t)).abs() < 0.02, "{t}");
+    }
+}
+
+#[test]
+fn aep_curves_and_levels_import_as_bae_parameters() {
+    // The test's registry lacks both effects: they come in as placeholders
+    // that keep their parameters.
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t11");
+    let layers = "/t11_aep/Curves/layers";
+    let Some(Value::FloatList(points)) = r.value(
+        &format!("{layers}/Grayscale_4/effects/Curves"),
+        "param:0001",
+    ) else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(points.len(), 12);
+    let Some(Value::Float(black)) =
+        r.value(&format!("{layers}/levels/effects/Levels"), "param:0003")
+    else {
+        panic!("{report:#?}");
+    };
+    assert!((black - 0.09).abs() < 1e-6);
+}
+
+#[test]
+fn aep_text_paths_import_as_mask_references() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t12");
+    let layer = "/t12_aep/Path_text/layers/on_arc";
+    assert_eq!(
+        r.value(layer, "text:path"),
+        Some(Value::PrimRef(
+            PrimPath::new(&format!("{layer}/masks/Arc")).unwrap()
+        )),
+        "{report:#?}"
+    );
+    assert_eq!(r.value(layer, "text:reverse_path"), Some(Value::Bool(true)));
+}
+
+#[test]
+fn aep_essential_graphics_import_and_render_per_layer() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t13");
+    let template = PrimPath::new("/t13_aep/Template").unwrap();
+    let listed = bae_model::essential::properties(&r.stage, &template);
+    let attrs: Vec<&str> = listed.iter().map(|p| p.attr.as_str()).collect();
+    assert_eq!(
+        attrs,
+        [
+            "transform:position",
+            "param:0002",
+            "transform:opacity",
+            "text:source"
+        ],
+        "{report:#?}"
+    );
+    // instance A: opacity 40 %; instance B: 50 + 10 * time.
+    let main = PrimPath::new("/t13_aep/Main").unwrap();
+    let e = bae_anim::evaluate_comp(&r.stage, &main, Time::ZERO).unwrap();
+    let opacity = |name: &str| {
+        let l = e.layers.iter().find(|l| l.path.name() == name).unwrap();
+        let bae_anim::LayerSource::Comp { nested, .. } = &l.source else {
+            panic!()
+        };
+        let nested = nested.as_ref().unwrap();
+        nested
+            .layers
+            .iter()
+            .find(|l| l.path.name() == "bg")
+            .unwrap()
+            .opacity
+    };
+    assert!((opacity("instance_A") - 0.4).abs() < 1e-6);
+    assert!((opacity("instance_B") - 0.5).abs() < 1e-6);
+}
+
+/// .aep → BAE → AE script: the list in AE's words, the layers' values in
+/// AE's units (BAE_ESSENTIAL_JSX=<file> also writes the script, to run in AE).
+#[test]
+fn essential_graphics_export_back_to_ae() {
+    let mut r = Run::new();
+    import_aep(&mut r, "t13");
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    if let Ok(out) = std::env::var("BAE_ESSENTIAL_JSX") {
+        std::fs::write(out, bae_interop_ae::jsx::to_jsx(&doc)).unwrap();
+    }
+    fn find<'a>(trees: &'a [bae_model::PrimTree], name: &str) -> Option<&'a bae_model::PrimTree> {
+        trees.iter().find_map(|t| {
+            if t.name == name {
+                Some(t)
+            } else {
+                find(&t.children, name)
+            }
+        })
+    }
+    let template = find(&doc.prims, "Template").unwrap();
+    let list = template
+        .children
+        .iter()
+        .find(|c| c.name == "essential")
+        .unwrap();
+    let attrs: Vec<&str> = list
+        .children
+        .iter()
+        .map(|e| {
+            e.spec.attrs["target_attr"]
+                .value
+                .as_ref()
+                .unwrap()
+                .as_str()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(
+        attrs,
+        [
+            "ae:ADBE_Transform_Group:ADBE_Position",
+            "param:0002",
+            "ae:ADBE_Transform_Group:ADBE_Opacity",
+            "ae:ADBE_Text_Properties:ADBE_Text_Document"
+        ]
+    );
+    let a = find(&doc.prims, "instance_A").unwrap();
+    let opacity = &a.spec.attrs["essential:Property_3"];
+    assert_eq!(opacity.value, Some(Value::Float(40.0)));
+    assert_eq!(a.spec.attrs["essential:Property_2"].keyframes.len(), 2);
+}
+
+#[test]
+fn aep_files_import_directly() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t1");
+    // AE names the folder of an imported project after the file ("t1.aep").
+    assert_eq!(report.folder.as_str(), "/t1_aep");
+    assert_eq!(
+        r.value("/t1_aep", "name"),
+        Some(Value::String("t1.aep".into()))
+    );
+    assert_eq!(report.comps.len(), 3, "{report:#?}");
+    assert!(report.counts.keyframes >= 10, "{report:#?}");
+    // Everything in T1 is read from the file.
+    assert_eq!(report.of(EntryKind::Export).count(), 0, "{report:#?}");
+    // The title's text came in as BAE's Source Text.
+    let Some(Value::TextDocument(title)) =
+        r.value("/t1_aep/Top_Folder/Main_Comp/layers/Title", "text:source")
+    else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(title.text, "Hello BAE");
+}
+
+/// Files from AE export scripts before 0.2.1 have AE's fractions for text
+/// scales (T6 was exported by 0.2.0); the .aep reader gives percent too
+/// (BAE_TEXT_JSX=<file> writes the .aep's script back to AE, to run in AE).
+#[test]
+fn text_scales_import_in_percent() {
+    use std::io::Read as _;
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t6.bae-interchange.json.gz");
+    let mut json = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
+        .read_to_end(&mut json)
+        .unwrap();
+    let dir = tempdir();
+    let file = dir.join("t6.bae-interchange.json");
+    std::fs::write(&file, json).unwrap();
+    let mut from_script = Run::new();
+    let script_top = from_script.import(&file).folder;
+    std::fs::remove_dir_all(&dir).ok();
+    let mut from_aep = Run::new();
+    let aep_top = import_aep(&mut from_aep, "t6").folder;
+    if let Ok(out) = std::env::var("BAE_TEXT_JSX") {
+        let doc = bae_interop_ae::export::export(&from_aep.stage, &Default::default());
+        std::fs::write(out, bae_interop_ae::jsx::to_jsx(&doc)).unwrap();
+    }
+    let scales = |r: &Run, layer: &str| {
+        let Some(Value::TextDocument(d)) = r.value(layer, "text:source") else {
+            panic!("{layer}")
+        };
+        (d.style.horizontal_scale, d.style.vertical_scale)
+    };
+    // build_t6.jsx: 1.5 and 0.75 on "scale", AE's defaults elsewhere.
+    for (r, top) in [(&from_script, script_top), (&from_aep, aep_top)] {
+        assert_eq!(
+            scales(r, &format!("{top}/Text/layers/scale")),
+            (150.0, 75.0)
+        );
+        assert_eq!(
+            scales(r, &format!("{top}/Text/layers/base")),
+            (100.0, 100.0)
+        );
+    }
+}
+
+/// The mock project's clip with `path` as the absolute path AE recorded and
+/// no relative paths, written next to `interchange`.
+fn clip_recorded_at(interchange: &Path, path: &str, relative: Option<&str>) {
+    let mut doc: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(golden("mock-project.bae-interchange.json")).unwrap(),
+    )
+    .unwrap();
+    fn walk(v: &mut serde_json::Value, path: &str) {
+        match v {
+            serde_json::Value::String(s) if s == "/Users/test/footage/clip.mov" => {
+                *s = path.to_owned();
+            }
+            serde_json::Value::Object(m) => {
+                m.remove("file:relative");
+                for v in m.values_mut() {
+                    walk(v, path);
+                }
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(|v| walk(v, path)),
+            _ => {}
+        }
+    }
+    walk(&mut doc, path);
+    let clip = &mut doc["assets"][0];
+    clip["path_relative"] = relative.into();
+    clip["aep_relative"] = serde_json::Value::Null;
+    clip["size"] = 16.into();
+    std::fs::create_dir_all(interchange.parent().unwrap()).unwrap();
+    std::fs::write(interchange, serde_json::to_vec(&doc).unwrap()).unwrap();
+}
+
+fn imported_original(r: &Run) -> Option<String> {
+    r.value("/demo_aep/Footage/clip_mov", "file:original")
+        .and_then(|v| v.as_str().map(str::to_owned))
+}
+
+/// AE's order: the absolute path first (even when a relative copy exists),
+/// then the project's folder; a project moved together with its footage
+/// (from a Windows share, #868) finds the footage by the recorded path's last
+/// folders under the folders above the project.
+#[test]
+fn footage_is_found_in_ae_order() {
+    let dir = std::fs::canonicalize(tempdir()).unwrap();
+    // Absolute path present: it wins over the relative copy.
+    let absolute = dir.join("abs/clip.mov");
+    std::fs::create_dir_all(absolute.parent().unwrap()).unwrap();
+    std::fs::write(&absolute, vec![1u8; 16]).unwrap();
+    let doc_path = dir.join("one/demo.bae-interchange.json");
+    clip_recorded_at(
+        &doc_path,
+        &absolute.to_string_lossy(),
+        Some("footage/clip.mov"),
+    );
+    let copy = dir.join("one/footage/clip.mov");
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::write(&copy, vec![2u8; 16]).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&doc_path);
+    assert_eq!(report.counts.footage_found, 1, "{report:#?}");
+    assert_eq!(
+        imported_original(&r),
+        Some(bae_model::asset::to_slash(&absolute))
+    );
+
+    // Recorded on a Windows share; the project folder now sits elsewhere
+    // with its footage folder next to the AE project's folder.
+    let doc_path = dir.join("Film/ae/demo.bae-interchange.json");
+    clip_recorded_at(&doc_path, r"\\nas\projects\Film\footage\clip.mov", None);
+    let moved = dir.join("Film/footage/clip.mov");
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    std::fs::write(&moved, vec![3u8; 16]).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&doc_path);
+    assert_eq!(report.counts.footage_found, 1, "{report:#?}");
+    assert_eq!(
+        imported_original(&r),
+        Some(bae_model::asset::to_slash(&moved))
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// File ▸ Open Project on an `.aep`: AE's items at the root (no folder named
+/// after the file), AE's project settings taken, nothing to undo.
+#[test]
+fn aep_files_open_at_the_root() {
+    use std::io::Read as _;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t1.aep.gz");
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let dir = tempdir();
+    let file = dir.join("t1.aep");
+    std::fs::write(&file, bytes).unwrap();
+    let mut stage = Stage::new();
+    let report = bae_interop_ae::open_project_into(&file, &mut stage, &effects).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(report.comps.len(), 3, "{report:#?}");
+    let at = |p: &str| stage.has_prim(&PrimPath::new(p).unwrap());
+    assert!(at("/Top_Folder/Main_Comp/layers/Title"), "{report:#?}");
+    assert!(!at("/t1_aep"));
+    // Taken, not compared.
+    assert_eq!(report.of(EntryKind::Setting).count(), 0, "{report:#?}");
+    assert!(!stage.can_undo(&AuthorId::system()));
+    let Some(Value::TextDocument(title)) = stage
+        .prim(&PrimPath::new("/Top_Folder/Main_Comp/layers/Title").unwrap())
+        .and_then(|v| v.value("text:source").cloned())
+    else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(title.text, "Hello BAE");
+}

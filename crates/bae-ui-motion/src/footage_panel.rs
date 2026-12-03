@@ -3,6 +3,8 @@
 //! drawn by the compositor like a layer would be (same decoders and caches):
 //! a one-layer comp the size of the footage, published as a GPU texture. Movies
 //! and sequences get AE's time ruler and current time below the image.
+//! Spacebar with the panel focused plays the footage here, with its own sound
+//! (AE: the preview plays in the focused viewer).
 
 use std::sync::Arc;
 
@@ -14,11 +16,13 @@ use bae_render::{
     AssetFiles, FootageRef, LayerContent, OutputAlpha, RenderComp, RenderLayer, RenderPurpose,
     RenderRequest, Renderer, RendererConfig,
 };
+use bae_ui::Accessible as _;
 use bae_ui::theme::{self, color};
-use bae_ui::{Panel, PanelContext, PanelKind, TabInfo, tr};
+use bae_ui::{Invocation, Panel, PanelContext, PanelKind, TabInfo, tr};
 use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::common;
+use crate::session::SharedSession;
 
 /// Height of the time ruler and of the bottom bar.
 const RULER: f32 = 22.0;
@@ -33,6 +37,7 @@ struct Footage {
     size: [u32; 2],
     frame_rate: Option<FrameRate>,
     duration: Option<Time>,
+    marks: (Time, Time),
     start_frame: u64,
     drop_frame: bool,
 }
@@ -45,10 +50,11 @@ impl Footage {
             Some(Value::String(s) | Value::Enum(s)) => s,
             _ => "footage".into(),
         };
-        if !matches!(kind.as_str(), "footage" | "sequence" | "solid") {
+        if !matches!(kind.as_str(), "footage" | "sequence" | "solid" | "data") {
             return None;
         }
         let dim = |attr: &str| get(attr).and_then(|v| v.as_f64()).unwrap_or(0.0).max(0.0) as u32;
+        let duration = get("duration").and_then(|v| v.as_time());
         Some(Footage {
             asset: asset.clone(),
             name: bae_motion::query::display_name_of(stage, asset),
@@ -58,6 +64,8 @@ impl Footage {
                 Some(v) => v.as_f64().filter(|f| *f > 0.0).map(FrameRate::from_fps),
                 None => None,
             },
+            duration,
+            marks: bae_motion::query::footage_range(stage, asset, duration.unwrap_or(Time::ZERO)),
             start_frame: match get("timecode:start_frame") {
                 Some(Value::Int(n)) => n.max(0) as u64,
                 _ => 0,
@@ -65,10 +73,6 @@ impl Footage {
             drop_frame: get("timecode:drop_frame")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false),
-            duration: match get("duration") {
-                Some(Value::Time(t)) => Some(t),
-                _ => None,
-            },
             kind,
         })
     }
@@ -137,11 +141,14 @@ impl Gpu {
                 },
                 None => LayerContent::Footage(FootageRef {
                     asset: footage.asset.clone(),
+                    name: bae_render::input::item_name(&view),
                     file_revision: bae_model::asset::file_revision(&view),
                     psd_layer: bae_model::psd::LayerImage::from_asset(&view),
                     file,
                     size: (w > 0 && h > 0).then_some([w, h]),
-                    source_time: time,
+                    // A packaged trimmed clip starts later in the item's time.
+                    source_time: bae_model::AssetFile::from_prim(&view)
+                        .map_or(time, |f| f.file_time(time)),
                     alphabetical: view
                         .value("sequence:pattern")
                         .and_then(|v| v.as_str())
@@ -149,6 +156,7 @@ impl Gpu {
                     sequence: (footage.kind == "sequence").then(|| footage.rate()),
                     // The footage panel shows source frames as they are.
                     blend: None,
+                    proxy_of: None,
                 }),
             };
             let mut layer = RenderLayer::new(footage.asset.clone(), content);
@@ -224,6 +232,19 @@ pub struct FootagePanel {
     time: Time,
     /// The footage the time belongs to.
     shown: Option<PrimPath>,
+    /// Playing here (Spacebar with the panel focused).
+    playing: Option<Playing>,
+    /// Rulers, guides and their drags (Choose Grid and Guide Options).
+    rulers: crate::viewer::guides::Rulers,
+    /// AE's viewer lock: the footage a locked panel keeps showing.
+    locked: bool,
+    pinned: Option<PrimPath>,
+}
+
+struct Playing {
+    started: std::time::Instant,
+    from: Time,
+    repeat: bool,
 }
 
 impl FootagePanel {
@@ -249,8 +270,67 @@ impl FootagePanel {
         Some(gpu)
     }
 
-    fn footage(cx: &PanelContext<'_>) -> Option<Footage> {
-        let asset = common::session(cx.resources).lock().footage_view.clone()?;
+    /// Spacebar: play the footage from the current time (from the start when
+    /// at its end), with its sound; the composition stops.
+    fn play(&mut self, cx: &PanelContext<'_>, f: &Footage) {
+        let session = common::session(cx.resources);
+        let mut s = session.lock();
+        s.stop();
+        let duration = f.duration.unwrap_or(Time::ZERO);
+        let from = if self.time + f.rate().frame_to_time(1) >= duration {
+            Time::ZERO
+        } else {
+            self.time
+        };
+        let repeat = s.preview.profiles[crate::session::PreviewShortcut::Space as usize].repeat;
+        s.sound_footage(cx, &f.asset, from, duration, repeat);
+        self.time = from;
+        self.playing = Some(Playing {
+            started: std::time::Instant::now(),
+            from,
+            repeat,
+        });
+    }
+
+    fn stop(&mut self, session: &SharedSession) {
+        if self.playing.take().is_some() {
+            session.lock().stop_footage_sound();
+        }
+    }
+
+    /// Advance the playing time; stops at the end unless the preview loops,
+    /// and when the composition starts playing.
+    fn advance(&mut self, ui: &Ui, session: &SharedSession, f: &Footage) {
+        let Some(play) = &self.playing else {
+            return;
+        };
+        let duration = f.duration.unwrap_or(Time::ZERO);
+        if session.lock().is_playing() || duration <= Time::ZERO {
+            self.stop(session);
+            return;
+        }
+        let mut t = play.from + Time::from_seconds(play.started.elapsed().as_secs_f64());
+        if t >= duration {
+            if play.repeat {
+                t = Time(t.0 % duration.0);
+            } else {
+                self.time = duration - f.rate().frame_to_time(1);
+                self.stop(session);
+                return;
+            }
+        }
+        let rate = f.rate();
+        self.time = rate.frame_to_time(rate.time_to_frame(t));
+        ui.ctx().request_repaint();
+    }
+
+    /// The footage shown: the one the panel is locked to, else the one
+    /// opened last.
+    fn footage(&self, cx: &PanelContext<'_>) -> Option<Footage> {
+        let asset = match self.pinned.clone().filter(|_| self.locked) {
+            Some(asset) => asset,
+            None => common::session(cx.resources).lock().footage_view.clone()?,
+        };
         Footage::of(cx.stage, &asset)
     }
 }
@@ -260,32 +340,86 @@ impl Panel for FootagePanel {
         self.display.menu(ui);
     }
 
+    fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        if action.id != crate::actions::ids::PLAY {
+            return false;
+        }
+        // A still has nothing to play (AE).
+        if let Some(f) = self.footage(cx).filter(Footage::timed) {
+            if self.playing.is_some() {
+                self.stop(&common::session(cx.resources));
+            } else {
+                self.play(cx, &f);
+            }
+        }
+        true
+    }
+
+    fn on_close(&mut self, cx: &mut PanelContext<'_>) {
+        self.stop(&common::session(cx.resources));
+    }
+
     fn save_state(&self) -> Option<serde_json::Value> {
         serde_json::to_value(&self.display).ok()
     }
 
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
         // AE: "Footage <name>", "Footage (none)" when empty.
-        match Self::footage(cx) {
+        match self.footage(cx) {
             Some(f) => common::related_tab(cx, "Footage", &f.asset, &f.name),
             None => TabInfo::new(format!("{} {}", tr("Footage"), tr("(none)"))),
         }
+        .viewer()
+        .locked(self.locked)
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let full = ui.max_rect();
+        if !self.locked {
+            self.pinned = None;
+        } else if self.pinned.is_none() {
+            self.pinned = common::session(cx.resources).lock().footage_view.clone();
+        }
+        let footage = self.footage(cx);
+        // Data footage (JSON, CSV, TSV, mgJSON): its contents, no picture.
+        if let Some(f) = footage.as_ref().filter(|f| f.kind == "data") {
+            data_view(ui, full, cx.stage, &f.asset);
+            return;
+        }
         ui.allocate_rect(full, Sense::hover());
-        let footage = Self::footage(cx);
+        let session = common::session(cx.resources);
         if footage.as_ref().map(|f| &f.asset) != self.shown.as_ref() {
+            self.stop(&session);
             self.shown = footage.as_ref().map(|f| f.asset.clone());
             self.time = Time::ZERO;
+        }
+        if let Some(f) = &footage {
+            self.advance(ui, &session, f);
         }
         let timed = footage.as_ref().is_some_and(Footage::timed);
         let bottom = BAR + if timed { RULER } else { 0.0 };
         let view = Rect::from_min_max(full.min, pos2(full.max.x, full.max.y - bottom));
+        if timed && let Some(f) = &footage {
+            let ruler =
+                Rect::from_min_size(pos2(full.min.x, view.max.y), vec2(full.width(), RULER));
+            if self.ruler(ui, ruler, f) {
+                self.stop(&session);
+            }
+        }
+        // Choose Grid and Guide Options: this viewer's own; guides belong to
+        // the footage item.
+        let item = footage.as_ref().map(|f| f.asset.clone());
+        let mut opts =
+            crate::viewer::guides::source_view(cx.resources, cx.panel.as_str(), item.as_ref());
+        let (rulers, view) = crate::viewer::guides::layout(view, opts.rulers);
         let p = ui.painter_at(full);
         p.rect_filled(view, 0.0, self.display.background(ui));
         let mut zoom = None;
+        let mut shown = None;
         if let Some(f) = &footage {
             let stage = cx.stage;
             let time = self.time;
@@ -308,22 +442,52 @@ impl Panel for FootagePanel {
                     Color32::WHITE,
                 );
                 zoom = Some(scale);
+                shown = Some((r, w / f.size[0].max(1) as f32));
             }
+        } else {
+            // AE 26 offers the empty Composition panel's buttons and tip here.
+            crate::viewer::start::show(ui, view, cx, &session);
         }
-        if timed && let Some(f) = &footage {
-            let ruler =
-                Rect::from_min_size(pos2(full.min.x, view.max.y), vec2(full.width(), RULER));
-            self.ruler(ui, ruler, f);
+        // Grids, safe zones, rulers and guides over the footage (item pixels).
+        if let Some((r, aspect)) = shown {
+            let scale = zoom.unwrap_or(1.0);
+            let item_view = crate::render::View {
+                origin: r.min,
+                scale,
+                aspect,
+                point: 0.0,
+                camera: None,
+            };
+            let clip = ui.painter_at(view);
+            crate::viewer::guides::paint_overlays(cx.resources, &clip, &clip, r, scale, &opts);
+            let selection =
+                crate::tools::shared(cx.resources).current() == crate::tools::Tool::Selection;
+            crate::viewer::guides::frame(
+                &mut self.rulers,
+                ui,
+                cx,
+                item.as_ref(),
+                &item_view,
+                view,
+                rulers,
+                &opts,
+                selection,
+            );
         }
         let bar = Rect::from_min_max(pos2(full.min.x, full.max.y - BAR), full.max);
-        self.bar(ui, bar, footage.as_ref(), zoom);
+        let before = opts;
+        self.bar(ui, cx, bar, footage.as_ref(), zoom, &mut opts);
+        if opts != before {
+            crate::viewer::guides::set_source_view(cx.resources, cx.panel.as_str(), opts);
+        }
     }
 }
 
 impl FootagePanel {
     /// AE's time ruler: the footage's duration with the current-time indicator,
     /// click or drag to move it.
-    fn ruler(&mut self, ui: &Ui, r: Rect, f: &Footage) {
+    /// Returns whether the pointer moved the time (that stops playback).
+    fn ruler(&mut self, ui: &Ui, r: Rect, f: &Footage) -> bool {
         let resp = ui.interact(r, ui.id().with("footage-ruler"), Sense::click_and_drag());
         let p = ui.painter_at(r);
         p.rect_filled(r, 0.0, color::PANEL);
@@ -331,11 +495,26 @@ impl FootagePanel {
         let rate = f.rate();
         let duration = f.duration.unwrap_or(Time::ZERO);
         let last = rate.time_to_frame(duration).max(1) - 1;
-        if let Some(pos) = resp.interact_pointer_pos() {
+        let xpos = |t: Time| {
+            track.left()
+                + track.width() * (t.as_seconds() / duration.as_seconds()).clamp(0.0, 1.0) as f32
+        };
+        p.rect_filled(
+            Rect::from_min_max(
+                pos2(xpos(f.marks.0), track.bottom() - 3.0),
+                pos2(xpos(f.marks.1), track.bottom()),
+            ),
+            0.0,
+            color::ACCENT_DIM,
+        );
+        let moved = if let Some(pos) = resp.interact_pointer_pos() {
             let t = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
             let frame = (t * last as f32).round() as i64;
             self.time = rate.frame_to_time(frame);
-        }
+            true
+        } else {
+            false
+        };
         // Ticks: one per second.
         let seconds = duration.as_seconds().max(0.0);
         let step = (seconds / 20.0).ceil().max(1.0);
@@ -363,12 +542,31 @@ impl FootagePanel {
             color::ACCENT,
             Stroke::NONE,
         ));
+        moved
     }
 
     /// The bottom bar: magnification and, for movies, the current time.
-    fn bar(&self, ui: &Ui, r: Rect, f: Option<&Footage>, zoom: Option<f32>) {
+    fn bar(
+        &self,
+        ui: &mut Ui,
+        cx: &mut PanelContext<'_>,
+        r: Rect,
+        f: Option<&Footage>,
+        zoom: Option<f32>,
+        opts: &mut crate::viewer::guides::ViewOptions,
+    ) {
         let p = ui.painter_at(r);
         p.rect_filled(r, 0.0, color::PANEL);
+        // Choose grid and guide options, after the magnification.
+        let mut grid = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(Rect::from_min_max(
+                    pos2(r.left() + 52.0, r.top()),
+                    pos2((r.left() + 76.0).min(r.right()), r.bottom()),
+                ))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        crate::viewer::guides::options_button(&mut grid, opts, false);
         let font = theme::body();
         let y = r.center().y;
         let zoom = zoom.map_or_else(
@@ -394,14 +592,55 @@ impl FootagePanel {
                 f.drop_frame,
             );
             p.text(
-                pos2(r.left() + 70.0, y),
+                pos2(r.left() + 84.0, y),
                 Align2::LEFT_CENTER,
                 code,
                 font.clone(),
                 color::ACCENT,
             );
+            let mut controls = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(Rect::from_min_max(
+                        pos2((r.left() + 162.0).min(r.right()), r.top()),
+                        r.max,
+                    ))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            let step = rate.frame_to_time(1);
+            let (first, end) = f.marks;
+            for (button, tip, attr, value, enabled, shown) in [
+                (
+                    "{",
+                    "Set In Point to Current Time",
+                    "footage:in",
+                    self.time,
+                    self.time < end,
+                    first,
+                ),
+                (
+                    "}",
+                    "Set Out Point to Current Time",
+                    "footage:out",
+                    (self.time + step).min(f.duration.unwrap_or(end)),
+                    self.time >= first,
+                    (end - step).max(first),
+                ),
+            ] {
+                if controls
+                    .add_enabled(enabled, egui::Button::new(button).small())
+                    .labeled(egui::WidgetType::Button, tr(tip))
+                    .on_hover_text(tr(tip))
+                    .clicked()
+                {
+                    cx.invoke_with("attr.set", serde_json::json!({"path": f.asset, "attr": attr, "value": Value::Time(value)}));
+                }
+                controls.small(bae_ui::widgets::timecode(
+                    rate.time_to_frame(shown),
+                    rate.as_f64(),
+                ));
+            }
         }
-        if let Some(f) = f {
+        if let Some(f) = f.filter(|f| !f.timed() || r.width() >= 460.0) {
             let info = format!("{} × {}", f.size[0], f.size[1]);
             p.text(
                 pos2(r.right() - 8.0, y),
@@ -412,4 +651,60 @@ impl FootagePanel {
             );
         }
     }
+}
+
+/// A data footage item in the Footage panel: CSV / TSV as a table (header
+/// first), JSON and mgJSON as their text.
+fn data_view(ui: &mut Ui, rect: Rect, stage: &Stage, asset: &PrimPath) {
+    /// Lines (or rows) shown; the rest is cut off.
+    const MAX: usize = 2000;
+    let Some(view) = stage.prim(asset) else {
+        return;
+    };
+    let text = view
+        .value(bae_model::data::SOURCE)
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let format = view
+        .value(bae_model::data::FORMAT)
+        .and_then(Value::as_str)
+        .and_then(bae_model::data::DataFormat::from_token);
+    ui.painter().rect_filled(rect, 0.0, color::PANEL);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink(6.0)));
+    egui::ScrollArea::both()
+        .auto_shrink([false, false])
+        .show(&mut child, |ui| {
+            let mono = egui::FontId::monospace(11.0);
+            match format {
+                Some(f @ (bae_model::data::DataFormat::Csv | bae_model::data::DataFormat::Tsv)) => {
+                    let sep = if f == bae_model::data::DataFormat::Csv {
+                        ','
+                    } else {
+                        '\t'
+                    };
+                    egui::Grid::new("data-table")
+                        .striped(true)
+                        .spacing(vec2(14.0, 2.0))
+                        .show(ui, |ui| {
+                            for (i, line) in text.lines().take(MAX).enumerate() {
+                                for cell in line.split(sep) {
+                                    let t = egui::RichText::new(cell.trim_matches('"'))
+                                        .font(mono.clone());
+                                    ui.label(if i == 0 { t.strong() } else { t });
+                                }
+                                ui.end_row();
+                            }
+                        });
+                }
+                _ => {
+                    for line in text.lines().take(MAX) {
+                        ui.label(
+                            egui::RichText::new(line)
+                                .font(mono.clone())
+                                .color(color::TEXT),
+                        );
+                    }
+                }
+            }
+        });
 }

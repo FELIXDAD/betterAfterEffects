@@ -28,18 +28,26 @@ mod assist;
 mod audio_analysis;
 pub mod catalog;
 mod common;
+mod content_aware_fill;
 mod context_menu;
+mod data_layers;
 pub mod demo;
 pub mod dialogs;
+pub mod disk_frames;
+mod display_color;
+mod drag_feedback;
 pub mod effects;
+mod essential_graphics;
 mod expr;
 mod expr_menu;
 mod flowchart;
 pub mod footage_panel;
+mod footage_status;
 mod gpu_preview;
 mod graph;
 mod i18n;
 pub mod import;
+mod interop;
 mod layer_panel;
 mod layer_styles;
 mod live_preview;
@@ -49,11 +57,14 @@ pub mod menus;
 mod paint_panels;
 mod panel_columns;
 mod panels;
+mod path_menu;
 mod path_nulls;
 mod playback;
 mod prefs;
 mod presets;
+mod vision_bake;
 pub use presets::register_preset_index;
+pub use vision_bake::last_failure as generation_failure;
 mod preview_snapshot;
 pub mod progress_metadata;
 mod project;
@@ -61,9 +72,12 @@ mod props;
 mod render;
 pub mod render_queue;
 pub mod scopes;
+pub mod script_services;
 pub mod scripts;
+mod scriptui;
 pub mod session;
 mod source_view_menu;
+mod text_outlines;
 mod timeline;
 pub mod tools;
 mod tracker;
@@ -74,6 +88,7 @@ mod workspaces;
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::{ActionHandler, ActionInfo, KeymapBindings, MenuItemSpec, PanelKind};
 
+pub use dialogs::ae_import::ae_effect_lookup;
 pub use dialogs::{MotionDialogs, SharedDialogs};
 pub use gpu_preview::{PreviewEffects, PreviewSources};
 pub use panels::{EffectControlsPanel, PreviewPanel, PropertiesPanel};
@@ -95,8 +110,10 @@ const MODULES: &[fn(&mut AppBuilder)] = &[
     timeline::register,
     panels::register,
     effects::register,
+    essential_graphics::register,
     render_queue::register,
     layer_panel::register,
+    content_aware_fill::register,
     tracker::register,
     ae_panels::register,
     presets::register,
@@ -141,6 +158,7 @@ impl AppModule for MotionUiModule {
         app.add_module(bae_motion::MotionModule);
         app.add_module(bae_script::ScriptModule);
         bae_ui::i18n::register(scripts::ZH);
+        bae_ui::i18n::register(scriptui::ZH);
         // Every module registers its own Chinese strings and panels.
         for register in MODULES {
             register(app);
@@ -152,6 +170,10 @@ impl AppModule for MotionUiModule {
         // The Character panel's font list, scanned before it is first opened.
         ae_panels::character::prewarm();
         effects::register_i18n();
+        bae_ui::i18n::register(text_outlines::ZH);
+        bae_ui::i18n::register(dialogs::auto_trace::ZH);
+        bae_ui::i18n::register(dialogs::photoshop_layers::ZH);
+        bae_ui::i18n::register(data_layers::ZH);
         layer_styles::register_i18n();
         if app.resource::<SharedSession>().is_none() {
             app.insert_resource(SharedSession::default());
@@ -160,14 +182,15 @@ impl AppModule for MotionUiModule {
             .resource::<SharedSession>()
             .expect("motion session")
             .clone();
+        // Weak: `script.run` keeps it, and the session owns the audio output.
         app.insert_resource::<std::sync::Arc<dyn bae_script::ScriptView>>(std::sync::Arc::new(
-            session.clone(),
+            session.downgrade(),
         ));
         // Space should play sound as soon as the window is up, GPU or not.
         session.start_audio();
         let _ = app.register_arc::<dyn bae_gpu::WarmUp>(
             "bae.media/audio-output",
-            std::sync::Arc::new(session),
+            std::sync::Arc::new(session.downgrade()),
         );
         if app.resource::<SharedTools>().is_none() {
             app.insert_resource(SharedTools::default());
@@ -185,7 +208,11 @@ impl AppModule for MotionUiModule {
         ae_shells::register(app);
         let actions = app.registry::<ActionInfo>();
         actions.batch(|tx| {
-            for (id, title) in actions::ACTIONS.iter().chain(effects::ACTIONS) {
+            for (id, title) in actions::ACTIONS
+                .iter()
+                .chain(effects::ACTIONS)
+                .chain(text_outlines::TITLES)
+            {
                 if !tx.contains(id) {
                     let _ = tx.register(owner.clone(), *id, ActionInfo::new(*title));
                 }
@@ -230,6 +257,14 @@ impl AppModule for MotionUiModule {
             "bae-ui-motion.layer-styles",
             std::sync::Arc::new(layer_styles::Actions),
         );
+        let _ = app.register_arc::<dyn ActionHandler>(
+            "bae-ui-motion.text-outlines",
+            std::sync::Arc::new(text_outlines::Actions),
+        );
+        let _ = app.register_arc::<dyn ActionHandler>(
+            "bae-ui-motion.data-layers",
+            std::sync::Arc::new(data_layers::Actions),
+        );
         let effect_actions: std::sync::Arc<dyn ActionHandler> =
             std::sync::Arc::new(effects::EffectActions);
         let _ = app.register_arc::<dyn ActionHandler>("bae-ui-motion.effects", effect_actions);
@@ -237,15 +272,41 @@ impl AppModule for MotionUiModule {
         let scripts_dir = app
             .resource::<bae_platform::AppDirs>()
             .map(|d| d.data.join("Scripts"));
+        scriptui::install(app, scripts_dir.as_deref());
+        script_services::install(app);
         let menu = app.registry::<MenuItemSpec>();
         if let Some(dir) = &scripts_dir {
             scripts::register_menu(&menu, &owner, dir);
         }
+        let _ = app.register("script_editor", scripts::editor_panel());
+        let editor = MenuItemSpec::new(
+            &["File", "Scripts"],
+            "Open Script Editor...",
+            "motion.file.script_editor",
+        )
+        .workspace(menus::WORKSPACE)
+        .at(vec![
+            bae_ui::menu::MenuPos::new(i32::MAX, i32::MAX),
+            bae_ui::menu::MenuPos::new(0, 3),
+        ]);
+        let _ = app.register("motion.file.script_editor", editor);
+        let recent = scripts::RecentScripts::load(
+            app.resource::<bae_platform::AppDirs>()
+                .map(|d| d.config_file("recent-scripts.json")),
+        );
+        recent.publish(&menu, &owner);
+        recent.check_files();
         let script_actions: std::sync::Arc<dyn ActionHandler> =
             std::sync::Arc::new(scripts::ScriptActions {
+                recent: std::sync::Mutex::new(recent),
                 dir: scripts_dir,
                 menu,
                 owner: owner.clone(),
+                panels: app.registry::<PanelKind>(),
+                windows: app
+                    .resource::<bae_script::ScriptWindows>()
+                    .cloned()
+                    .unwrap_or_default(),
             });
         let _ = app.register_arc::<dyn ActionHandler>("bae-ui-motion.scripts", script_actions);
         let menu = app.registry::<MenuItemSpec>();

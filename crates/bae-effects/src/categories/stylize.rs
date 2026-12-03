@@ -10,12 +10,15 @@ pub(crate) fn register(registry: &mut Registry) {
         &[embedded!("stylize", ["shaders/cc_burn_film.wgsl"])],
     );
     cc::register(registry);
-    registry.effects.extend(filters::entries());
-    registry.prewarm.push(filters::prewarm);
-    registry
-        .effects
-        .push(crate::effects::color::lumetri::cc_vignette());
-    registry.effects.push(crate::effects::compound::texturize());
+    registry.native(filters::prewarm, filters::entries());
+    registry.native(
+        crate::effects::color::lumetri::prewarm,
+        [crate::effects::color::lumetri::cc_vignette()],
+    );
+    registry.native(
+        crate::effects::compound::prewarm,
+        [crate::effects::compound::texturize()],
+    );
     packages(
         registry,
         &[
@@ -37,8 +40,6 @@ pub(crate) fn register(registry: &mut Registry) {
             embedded!("strobe", ["shaders/strobe.wgsl"]),
         ],
     );
-    registry.effects.extend(spatial::definitions::stylize());
-    registry
-        .effects
-        .extend(spatial::stylize::stylize_builtins());
+    registry.native(spatial::prewarm, spatial::definitions::stylize());
+    registry.native(spatial::prewarm, spatial::stylize::stylize_builtins());
 }

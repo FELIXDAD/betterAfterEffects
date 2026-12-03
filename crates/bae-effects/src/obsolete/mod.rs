@@ -170,6 +170,7 @@ impl Definition {
         Builtin {
             info: self.info,
             implementation: target.implementation.clone(),
+            prepare: target.prepare,
             alias: Some(Arc::new(Alias {
                 def: self.def,
                 target: target.effect(),

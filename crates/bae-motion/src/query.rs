@@ -22,6 +22,19 @@ pub const CONTENTS: &str = "contents";
 /// Child folder of a comp or layer holding its markers.
 pub const MARKERS: &str = "markers";
 
+/// The source interval used when adding footage to a composition. The end is exclusive.
+pub fn footage_range(stage: &Stage, asset: &PrimPath, duration: Time) -> (Time, Time) {
+    let view = stage.prim(asset);
+    let mark = |attr| view.as_ref().and_then(|v| static_value(v, attr)?.as_time());
+    let first = mark("footage:in").unwrap_or(Time::ZERO);
+    let end = mark("footage:out").unwrap_or(duration).min(duration);
+    if first >= Time::ZERO && first < end {
+        (first, end)
+    } else {
+        (Time::ZERO, duration)
+    }
+}
+
 /// The settings of a comp that the timeline and viewer need.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompInfo {
@@ -389,8 +402,21 @@ pub fn sample_attr(stage: &Stage, path: &PrimPath, attr: &str, t: Time) -> Optio
                 bae_anim::Curve::new(&spec.keyframes, bae_anim::schema::curve_kind(attr, spec))?;
             Some(curve.sample(t))
         }
+        None if attr.starts_with(bae_model::essential::OVERRIDE_PREFIX) => {
+            essential_default(stage, path, attr, t)
+        }
         _ => static_value(&view, attr),
     }
+}
+
+/// A pre-comp layer's Essential Property without a value of its own: the
+/// published property's value at layer time `t` (the pre-comp's time).
+pub fn essential_default(stage: &Stage, layer: &PrimPath, attr: &str, t: Time) -> Option<Value> {
+    let comp = bae_model::essential::layer_comp(stage, layer)?;
+    let p = bae_model::essential::properties(stage, &comp)
+        .into_iter()
+        .find(|p| p.override_attr() == attr)?;
+    sample_attr(stage, &p.target, &p.attr, to_key_time(stage, &p.target, t))
 }
 
 #[cfg(test)]

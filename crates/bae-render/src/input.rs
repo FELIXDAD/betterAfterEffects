@@ -160,6 +160,11 @@ impl RenderComp {
                     }));
             any_blur |= !layer.motion_samples.is_empty();
         }
+        // An environment light's image can show behind every layer.
+        scene_used |= self
+            .lights
+            .iter()
+            .any(|l| l.environment.is_some_and(|e| e.background.is_some()));
         if scene_used {
             hash_camera(&self.camera, h);
             self.lights.len().hash(h);
@@ -213,9 +218,15 @@ impl RenderComp {
             });
             match &layer.content {
                 LayerContent::Comp(nested) => nested.collect_dependencies(out),
+                // A proxy depends on the item it stands in for (its Use Proxy
+                // switch; the proxy is a child of the item, so it is covered).
                 LayerContent::Footage(f) => out.push(Dependency {
-                    path: f.asset.clone(),
+                    path: f.proxy_of.as_ref().unwrap_or(&f.asset).clone(),
                     time: f.source_time,
+                }),
+                LayerContent::Model(m) => out.push(Dependency {
+                    path: m.asset.clone(),
+                    time: Time::ZERO,
                 }),
                 LayerContent::Custom(c) if c.prim != layer.path => out.push(Dependency {
                     path: c.prim.clone(),
@@ -283,6 +294,13 @@ pub struct RenderLayer {
     pub blend_mode: BlendMode,
     /// Layer sampling quality after any nested quality limit.
     pub quality: bae_anim::LayerQuality,
+    /// Layer > Quality > Sampling > Bicubic (`false`: Bilinear, AE's default).
+    pub bicubic: bool,
+    /// Advanced 3D Extrusion Depth of a 3D text or shape layer, in layer
+    /// pixels (0: flat): drawn as a solid ([`crate::model::extrude`]).
+    pub extrusion: f64,
+    /// Its bevel (Geometry Options), when extruded.
+    pub bevel: Option<crate::model::extrude::Bevel>,
     /// 保留基础透明度: the layer only shows where the layers below are opaque.
     pub preserve_transparency: bool,
     /// Track matte (AE 23.0+ model: any layer of the same comp).
@@ -358,6 +376,7 @@ impl RenderLayer {
         };
         let footage = FootageRef {
             asset: mask.path.clone(),
+            name: mask.path.name().to_owned(),
             file: assets.file(&view).ok().flatten(),
             size: Some(size),
             source_time: Time::ZERO,
@@ -366,6 +385,7 @@ impl RenderLayer {
             file_revision: bae_model::asset::file_revision(&view),
             psd_layer: Some(selection),
             blend: None,
+            proxy_of: None,
         };
         let mut stencil = Self::new(mask.path, LayerContent::Footage(footage));
         stencil.blend_mode = BlendMode::StencilAlpha;
@@ -411,6 +431,8 @@ impl RenderLayer {
                     opacity: 1.,
                     feather: [0.; 2],
                     expansion: 0.,
+                    linear_falloff: false,
+                    motion: Vec::new(),
                 });
             }
         }
@@ -451,6 +473,9 @@ impl RenderLayer {
             opacity: 1.0,
             blend_mode: BlendMode::Normal,
             quality: bae_anim::LayerQuality::Best,
+            bicubic: false,
+            extrusion: 0.0,
+            bevel: None,
             preserve_transparency: false,
             track_matte: None,
             visible: true,
@@ -503,6 +528,12 @@ impl RenderLayer {
         self.opacity.to_bits().hash(h);
         self.blend_mode.hash(h);
         self.quality.hash(h);
+        self.bicubic.hash(h);
+        self.extrusion.to_bits().hash(h);
+        if let Some(b) = &self.bevel {
+            (b.style, b.inward).hash(h);
+            [b.depth, b.hole_scale].map(f64::to_bits).hash(h);
+        }
         self.preserve_transparency.hash(h);
         self.track_matte.hash(h);
         self.visible.hash(h);
@@ -524,6 +555,7 @@ impl RenderLayer {
                     mat.metal,
                 ]
                 .map(f32::to_bits),
+                mat.shadow_color.map(f32::to_bits),
             )
                 .hash(h);
         }
@@ -547,6 +579,10 @@ fn hash_mat4(m: &DMat4, h: &mut impl Hasher) {
 
 pub(crate) fn hash_light(l: &Light, h: &mut impl Hasher) {
     (l.kind, l.falloff, l.casts_shadows, l.scope_below).hash(h);
+    if let Some(e) = &l.environment {
+        e.layer.hash(h);
+        e.background.map(|b| b.map(f32::to_bits)).hash(h);
+    }
     hash_mat4(&l.world, h);
     l.point_of_interest.to_array().map(f64::to_bits).hash(h);
     l.color.map(f32::to_bits).hash(h);
@@ -625,6 +661,34 @@ pub enum LayerContent {
     /// Content drawn by a registered [`crate::source::SourceProvider`] (shapes and
     /// text from 05, plugin generators …).
     Custom(CustomContent),
+    /// A 3D model (glTF / GLB / OBJ, [`crate::model`]), drawn through the
+    /// camera with a depth buffer.
+    Model(ModelRef),
+    /// A parametric mesh (AE 26's 3D shapes, [`crate::model::shapes`]), drawn
+    /// like a model.
+    Mesh(Box<bae_anim::MeshState>),
+}
+
+/// A 3D model layer's source.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ModelRef {
+    /// The `Asset` prim.
+    pub asset: PrimPath,
+    /// The resolved file (`None` when missing: colour bars are drawn).
+    pub file: Option<PathBuf>,
+}
+
+/// Provider ID of vector footage: Illustrator and PDF files imported as
+/// footage (their first artboard, drawn as vectors at any scale).
+pub const VECTOR_FOOTAGE_PROVIDER: &str = "bae.vector-footage";
+
+/// What [`VECTOR_FOOTAGE_PROVIDER`] draws (`CustomContent::data`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct VectorFootageRef {
+    /// The `Asset` prim.
+    pub asset: PrimPath,
+    /// The resolved file (`None` when missing; draws nothing).
+    pub file: Option<PathBuf>,
 }
 
 impl LayerContent {
@@ -636,6 +700,7 @@ impl LayerContent {
             LayerContent::Footage(f) => f.size,
             LayerContent::Comp(c) => Some([c.width, c.height]),
             LayerContent::Custom(c) => c.size,
+            LayerContent::Model(_) | LayerContent::Mesh(_) => None,
         }
     }
 
@@ -660,6 +725,9 @@ impl LayerContent {
                 f.psd_layer.hash(h);
                 f.file_revision.hash(h);
                 f.blend.hash(h);
+                if f.proxy_of.is_some() {
+                    f.size.hash(h);
+                }
             }
             LayerContent::Comp(c) => c.hash_content(h, effects),
             LayerContent::Custom(c) => {
@@ -667,8 +735,25 @@ impl LayerContent {
                 c.prim.hash(h);
                 c.hash.hash(h);
             }
+            LayerContent::Model(m) => m.hash(h),
+            LayerContent::Mesh(m) => crate::model::shapes::hash_shape(m, h),
         }
     }
+}
+
+/// An item's name: its `name` attribute, else its prim name.
+pub fn item_name(view: &bae_model::PrimView<'_>) -> String {
+    match view.value("name") {
+        Some(bae_model::Value::String(s)) if !s.is_empty() => s.clone(),
+        _ => view.name().to_owned(),
+    }
+}
+
+/// The name of the item at `path` (its prim name when it does not exist).
+pub fn item_name_of(stage: &bae_model::Stage, path: &PrimPath) -> String {
+    stage
+        .prim(path)
+        .map_or_else(|| path.name().to_owned(), |v| item_name(&v))
 }
 
 /// A footage frame (image file, image sequence or video frame).
@@ -676,6 +761,9 @@ impl LayerContent {
 pub struct FootageRef {
     /// The `Asset` prim.
     pub asset: PrimPath,
+    /// The item's name (AE writes it on the colour bars drawn when the file
+    /// is missing or cannot be read).
+    pub name: String,
     /// The resolved file (`None` when missing; renders nothing and warns).
     pub file: Option<PathBuf>,
     /// Pixel size if the evaluator knows it (from asset metadata); otherwise the
@@ -692,6 +780,10 @@ pub struct FootageRef {
     pub psd_layer: Option<bae_model::psd::LayerImage>,
     /// Frame blending, when the comp and layer switches are on.
     pub blend: Option<FrameBlend>,
+    /// The footage item or comp this proxy stands in for (AE File ▸ Set
+    /// Proxy): `file` is the proxy, drawn at `size`, the item's own size,
+    /// whatever the proxy's resolution.
+    pub proxy_of: Option<PrimPath>,
 }
 
 /// Frame blending of a footage layer (AE-CMP-065): the source frames one comp
@@ -749,6 +841,13 @@ pub struct RenderMask {
     pub feather: [f32; 2],
     /// Expansion in pixels (negative contracts).
     pub expansion: f32,
+    /// Feather Falloff Linear (AE-CMP-042); `false`: Smooth, AE's default. Only
+    /// variable-width feather points use it (checked in AE 26.2.1).
+    pub linear_falloff: bool,
+    /// The path at each motion-blur sample time (Layer > Mask > Motion Blur,
+    /// AE-CMP-046): the coverage is their average. Empty: the path at the
+    /// frame time.
+    pub motion: Vec<BezierPath>,
 }
 
 impl RenderMask {
@@ -760,6 +859,11 @@ impl RenderMask {
         self.opacity.to_bits().hash(h);
         self.feather.map(f32::to_bits).hash(h);
         self.expansion.to_bits().hash(h);
+        self.linear_falloff.hash(h);
+        self.motion.len().hash(h);
+        for p in &self.motion {
+            hash_bezier(p, h);
+        }
     }
 }
 
@@ -904,6 +1008,7 @@ mod tests {
             p("/comps/main/layers/img"),
             LayerContent::Footage(FootageRef {
                 asset: p("/assets/img"),
+                name: "img".into(),
                 file: None,
                 size: None,
                 source_time: Time::ZERO,
@@ -912,6 +1017,7 @@ mod tests {
                 psd_layer: None,
                 file_revision: 0,
                 blend: None,
+                proxy_of: None,
             }),
         ));
         let deps = comp.dependencies();

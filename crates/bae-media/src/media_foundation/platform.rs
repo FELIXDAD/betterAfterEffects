@@ -4,8 +4,13 @@
 use std::path::Path;
 
 use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN};
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_MEMORY_SEGMENT_GROUP_LOCAL,
+    DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter, IDXGIAdapter1, IDXGIAdapter3, IDXGIDevice,
+    IDXGIFactory1,
+};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::*;
@@ -128,6 +133,18 @@ impl Platform {
         }
     }
 
+    /// A copy of `ty` with all of its attributes.
+    pub fn copy_type(&self, ty: &IMFMediaType) -> windows::core::Result<IMFMediaType> {
+        // SAFETY: valid out parameter; both media types are live.
+        unsafe {
+            let mut copy = None;
+            (self.media_type)(&mut copy).ok()?;
+            let copy = copy.unwrap();
+            ty.CopyAllItems(&copy)?;
+            Ok(copy)
+        }
+    }
+
     pub fn device_manager(&self) -> windows::core::Result<IMFDXGIDeviceManager> {
         // SAFETY: hardware device on the default adapter, retained by the DXGI manager.
         unsafe {
@@ -139,6 +156,88 @@ impl Platform {
             manager.ResetDevice(&device, token)?;
             Ok(manager)
         }
+    }
+
+    /// The registered decoders for `subtype`, best first (the order the
+    /// Source Reader tries them in).
+    fn decoder_activates(
+        &self,
+        subtype: GUID,
+        hardware: bool,
+    ) -> windows::core::Result<Vec<IMFActivate>> {
+        let input = MFT_REGISTER_TYPE_INFO {
+            guidMajorType: MFMediaType_Video,
+            guidSubtype: subtype,
+        };
+        let mut flags =
+            MFT_ENUM_FLAG_SORTANDFILTER | MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT;
+        if hardware {
+            flags |= MFT_ENUM_FLAG_HARDWARE;
+        }
+        let mut list = std::ptr::null_mut();
+        let mut count = 0;
+        // SAFETY: MFTEnumEx gives us an array of owned activation objects;
+        // they are moved out and the array is freed.
+        unsafe {
+            (self.enumerate)(
+                MFT_CATEGORY_VIDEO_DECODER,
+                flags,
+                &input,
+                std::ptr::null(),
+                &mut list,
+                &mut count,
+            )
+            .ok()?;
+            if list.is_null() {
+                return Ok(Vec::new());
+            }
+            let items = std::slice::from_raw_parts_mut(list, count as usize);
+            let activates = items.iter_mut().filter_map(Option::take).collect();
+            CoTaskMemFree(Some(list.cast()));
+            Ok(activates)
+        }
+    }
+
+    pub fn warm_decoder(&self, subtype: GUID, hardware: bool) -> windows::core::Result<()> {
+        // SAFETY: the preferred available decoder is activated on the warm-up
+        // MTA thread and shut down again.
+        unsafe {
+            if let Some(decoder) = self.decoder_activates(subtype, hardware)?.first() {
+                let transform: IMFTransform = decoder.ActivateObject()?;
+                let _ = transform.GetInputAvailableType(0, 0);
+                decoder.ShutdownObject()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Friendly name and class of each decoder registered for `subtype`,
+    /// best first. Enumerated once per codec (every new decoder reports its
+    /// setup on its first frame, during playback).
+    pub fn decoder_names(&self, subtype: GUID, hardware: bool) -> Vec<(String, Option<GUID>)> {
+        type Names = Vec<((u128, bool), Vec<(String, Option<GUID>)>)>;
+        static NAMES: std::sync::Mutex<Names> = std::sync::Mutex::new(Vec::new());
+        let key = (subtype.to_u128(), hardware);
+        let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, found)) = names.iter().find(|(k, _)| *k == key) {
+            return found.clone();
+        }
+        let activates = self
+            .decoder_activates(subtype, hardware)
+            .unwrap_or_default();
+        let found: Vec<_> = activates
+            .iter()
+            .map(|activate| {
+                // SAFETY: attribute reads on live activation objects.
+                unsafe {
+                    let name = super::string(activate, &MFT_FRIENDLY_NAME_Attribute)
+                        .unwrap_or_else(|| "unnamed decoder".into());
+                    (name, activate.GetGUID(&MFT_TRANSFORM_CLSID_Attribute).ok())
+                }
+            })
+            .collect();
+        names.push((key, found.clone()));
+        found
     }
 
     pub fn open_url<T: Interface>(
@@ -155,14 +254,102 @@ impl Platform {
     }
 }
 
+/// PCI vendor and device id of the GPU wgpu renders on (`None` until known).
+static ADAPTER: std::sync::Mutex<Option<(u32, u32)>> = std::sync::Mutex::new(None);
+
+/// Decode on the GPU with these PCI ids (wgpu's adapter), so frames are
+/// decoded where they are drawn, not on whichever GPU Windows lists first
+/// (an integrated one without 10-bit HEVC, say). Readers opened later use it.
+pub(crate) fn use_adapter(vendor: u32, device: u32) {
+    *ADAPTER.lock().unwrap_or_else(|e| e.into_inner()) = Some((vendor, device));
+}
+
+/// The hardware DXGI adapter with these PCI ids.
+fn find_adapter(vendor: u32, device: u32) -> Option<IDXGIAdapter> {
+    // SAFETY: plain DXGI enumeration; adapters are reference counted.
+    unsafe {
+        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+        (0..)
+            .map_while(|i| factory.EnumAdapters1(i).ok())
+            .find(|adapter: &IDXGIAdapter1| {
+                adapter.GetDesc1().is_ok_and(|desc| {
+                    desc.VendorId == vendor
+                        && desc.DeviceId == device
+                        && desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0
+                })
+            })
+            .and_then(|adapter| adapter.cast().ok())
+    }
+}
+
+type CachedDevice = Option<(ID3D11Device, Option<(u32, u32)>)>;
+/// The decoders' D3D11 device and the PCI ids it was made for.
+static DEVICE: std::sync::Mutex<CachedDevice> = std::sync::Mutex::new(None);
+
+/// This process's use of the rendering GPU's own memory and the budget
+/// Windows gives it (DXGI; covers wgpu's D3D12 and the decoders' D3D11
+/// allocations). `None` before the GPU is known.
+pub(crate) fn video_memory() -> Option<crate::GpuMemory> {
+    let device = DEVICE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|(device, _)| device.clone());
+    // SAFETY: plain DXGI queries on live, reference-counted objects.
+    unsafe {
+        let adapter: IDXGIAdapter = match device {
+            Some(device) => device.cast::<IDXGIDevice>().ok()?.GetAdapter().ok()?,
+            None => {
+                let (vendor, device) = (*ADAPTER.lock().unwrap_or_else(|e| e.into_inner()))?;
+                find_adapter(vendor, device)?
+            }
+        };
+        let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        adapter
+            .cast::<IDXGIAdapter3>()
+            .ok()?
+            .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
+            .ok()?;
+        let total = adapter
+            .GetDesc()
+            .map_or(info.Budget, |desc| desc.DedicatedVideoMemory as u64);
+        (info.Budget > 0).then_some(crate::GpuMemory {
+            used: info.CurrentUsage,
+            budget: info.Budget,
+            total: total.max(info.Budget),
+        })
+    }
+}
+
 pub(super) fn video_device() -> windows::core::Result<ID3D11Device> {
-    // SAFETY: request the default hardware adapter and protect its immediate
-    // context before passing it to Media Foundation's worker threads.
+    let wanted = *ADAPTER.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cached = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((device, made_for)) = cached.as_ref() {
+        // SAFETY: GetDeviceRemovedReason only queries the current device.
+        let removed = unsafe { device.GetDeviceRemovedReason() };
+        if removed.is_ok() && *made_for == wanted {
+            return Ok(device.clone());
+        }
+    }
+    let adapter = wanted.and_then(|(vendor, device)| find_adapter(vendor, device));
+    if adapter.is_none() && wanted.is_some() {
+        tracing::warn!(
+            ?wanted,
+            "rendering GPU not found for decoding; using the default adapter"
+        );
+    }
+    // SAFETY: create on the rendering GPU (else the default hardware adapter)
+    // and protect its immediate context before passing it to Media
+    // Foundation's worker threads.
     unsafe {
         let mut device = None;
         D3D11CreateDevice(
-            None,
-            D3D_DRIVER_TYPE_HARDWARE,
+            adapter.as_ref(),
+            if adapter.is_some() {
+                D3D_DRIVER_TYPE_UNKNOWN
+            } else {
+                D3D_DRIVER_TYPE_HARDWARE
+            },
             HMODULE::default(),
             D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             None,
@@ -175,6 +362,7 @@ pub(super) fn video_device() -> windows::core::Result<ID3D11Device> {
         let _ = device
             .cast::<ID3D11Multithread>()?
             .SetMultithreadProtected(true);
+        *cached = Some((device.clone(), wanted));
         Ok(device)
     }
 }

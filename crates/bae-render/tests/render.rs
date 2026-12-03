@@ -484,6 +484,7 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
         p("/comps/main/layers/img"),
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/img"),
+            name: "img".into(),
             psd_layer: None,
             file_revision: 0,
             file: Some(path),
@@ -492,6 +493,7 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
             source_time: Time::ZERO,
             sequence: None,
             blend: None,
+            proxy_of: None,
         }),
     );
     l.transform = DAffine2::from_translation(DVec2::new(2.0, 1.0));
@@ -512,6 +514,176 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
     assert_eq!(img.px(1, 1), [0, 0, 0, 0]);
 }
 
+/// A movie decodes at half size at Half resolution (each texel two layer
+/// pixels) and lands where it does at Full.
+#[cfg(all(feature = "media", any(target_vendor = "apple", windows)))]
+#[test]
+fn movie_footage_decodes_downscaled_at_half_resolution() {
+    use bae_media::{
+        AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, MediaEncoders, PixelAspect,
+        PixelFormat, VideoCodec,
+    };
+    let Some(gpu) = gpu() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(if cfg!(windows) {
+        "clip.mp4"
+    } else {
+        "clip.mov"
+    });
+    // 128×64: left half red, right half blue.
+    let (w, h) = (128u32, 64u32);
+    let settings = EncodeSettings::new(&path, VideoCodec::H264, w, h, FrameRate::new(30, 1));
+    let mut writer = MediaEncoders::builtin().create(&settings).unwrap();
+    let data: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            if i % w < w / 2 {
+                [0, 0, 255, 255]
+            } else {
+                [255, 0, 0, 255]
+            }
+        })
+        .collect();
+    for _ in 0..2 {
+        writer
+            .push_frame_owned(CpuFrame {
+                width: w,
+                height: h,
+                format: PixelFormat::Bgra8,
+                data: data.clone(),
+                alpha: AlphaMode::Opaque,
+                color: ColorInfo::srgb(),
+                pixel_aspect: PixelAspect::SQUARE,
+            })
+            .unwrap();
+    }
+    writer.finish().unwrap();
+    let mut r = Renderer::new(gpu);
+    let mut comp = RenderComp::new(p("/comps/main"), w, h);
+    comp.layers.push(RenderLayer::new(
+        p("/comps/main/layers/clip"),
+        LayerContent::Footage(bae_render::FootageRef {
+            asset: p("/assets/clip"),
+            name: "clip".into(),
+            psd_layer: None,
+            file_revision: 0,
+            file: Some(path),
+            size: None,
+            alphabetical: false,
+            source_time: Time::ZERO,
+            sequence: None,
+            blend: None,
+            proxy_of: None,
+        }),
+    ));
+    for (resolution, s) in [(Resolution::Full, 1), (Resolution::Half, 2)] {
+        let req = RenderRequest {
+            resolution,
+            ..RenderRequest::full()
+        };
+        let frame = r.render_frame(&comp, &req).unwrap();
+        assert!(frame.warnings.is_empty(), "{:?}", frame.warnings);
+        let img = r.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        assert_eq!((img.width, img.height), (w / s, h / s));
+        let img = Image {
+            w: img.width,
+            data: img.data,
+        };
+        for (x, expected) in [(8, [255, 0, 0, 255]), (w - 8, [0, 0, 255, 255])] {
+            let px = img.px(x / s, h / 2 / s);
+            assert!(close(px, expected, 40), "{resolution:?} x={x}: {px:?}");
+        }
+    }
+}
+
+/// Renderers on one GPU (the viewer, playback, the live preview) decode
+/// footage through one library: one set of movie decoders and one frame
+/// cache, not one of each per renderer.
+#[cfg(all(feature = "media", any(target_vendor = "apple", windows)))]
+#[test]
+fn renderers_on_one_gpu_share_footage_decoders() {
+    use bae_media::{
+        AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, MediaEncoders, OpenOptions,
+        PixelAspect, PixelFormat, VideoCodec,
+    };
+    let Some(gpu) = gpu() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    // 128×64: Media Foundation's H.264 encoder takes no smaller frames.
+    let (w, h, rate) = (128u32, 64u32, FrameRate::new(30, 1));
+    let mut paths = Vec::new();
+    for i in 0..3 {
+        let path = dir.path().join(format!(
+            "clip{i}.{}",
+            if cfg!(windows) { "mp4" } else { "mov" }
+        ));
+        let settings = EncodeSettings::new(&path, VideoCodec::H264, w, h, rate);
+        let mut writer = match MediaEncoders::builtin().create(&settings) {
+            Ok(writer) => writer,
+            Err(error) => {
+                println!("skipped: the platform cannot write the test movie ({error})");
+                return;
+            }
+        };
+        for frame in 0..30u8 {
+            writer
+                .push_frame_owned(CpuFrame {
+                    width: w,
+                    height: h,
+                    format: PixelFormat::Bgra8,
+                    data: vec![frame * 8; (w * h * 4) as usize],
+                    alpha: AlphaMode::Opaque,
+                    color: ColorInfo::srgb(),
+                    pixel_aspect: PixelAspect::SQUARE,
+                })
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        paths.push(path);
+    }
+    let comp_at = |frame: i64| {
+        let mut comp = RenderComp::new(p("/comps/main"), w, h);
+        for (i, path) in paths.iter().enumerate() {
+            comp.layers.push(RenderLayer::new(
+                p(&format!("/comps/main/layers/clip{i}")),
+                LayerContent::Footage(bae_render::FootageRef {
+                    asset: p(&format!("/assets/clip{i}")),
+                    name: format!("clip{i}"),
+                    psd_layer: None,
+                    file_revision: 0,
+                    file: Some(path.clone()),
+                    size: None,
+                    alphabetical: false,
+                    source_time: rate.frame_to_time(frame),
+                    sequence: None,
+                    blend: None,
+                    proxy_of: None,
+                }),
+            ));
+        }
+        comp
+    };
+    // The viewer, playback and the live preview, each at its own time.
+    let mut renderers: Vec<Renderer> = (0..3).map(|_| Renderer::new(gpu.clone())).collect();
+    for (k, r) in renderers.iter_mut().enumerate() {
+        for frame in [k as i64 * 6, k as i64 * 6 + 1] {
+            let frame = r
+                .render_frame(&comp_at(frame), &RenderRequest::full())
+                .unwrap();
+            assert!(frame.warnings.is_empty(), "{:?}", frame.warnings);
+        }
+    }
+    let library = renderers[0].media_library().clone();
+    assert!(
+        renderers
+            .iter()
+            .all(|r| Arc::ptr_eq(r.media_library(), &library))
+    );
+    // Frames 0, 6 and 12 are within a second: one decoder reads on through
+    // them (one per renderer before, nine in all).
+    for path in &paths {
+        assert_eq!(library.decoder_count(path, &OpenOptions::default()), 1);
+    }
+}
+
 #[cfg(feature = "media")]
 #[test]
 fn photoshop_masks_reach_the_frame_cache_and_gpu() {
@@ -525,6 +697,7 @@ fn photoshop_masks_reach_the_frame_cache_and_gpu() {
     let footage = |id, mask| {
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/art"),
+            name: "art".into(),
             file: Some(path.clone()),
             size: Some([3, 2]),
             source_time: Time::ZERO,
@@ -537,6 +710,7 @@ fn photoshop_masks_reach_the_frame_cache_and_gpu() {
                 mask,
             }),
             blend: None,
+            proxy_of: None,
         })
     };
     comp.layers.push(RenderLayer::new(
@@ -609,6 +783,7 @@ fn frame_mix_blends_neighbouring_sequence_frames() {
     let footage = |blend| {
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/seq"),
+            name: "seq".into(),
             psd_layer: None,
             file_revision: 0,
             file: Some(dir.path().join("seq_0000.png")),
@@ -617,6 +792,7 @@ fn frame_mix_blends_neighbouring_sequence_frames() {
             source_time: fps.frame_to_time(1),
             sequence: Some(fps),
             blend,
+            proxy_of: None,
         })
     };
     comp.layers
@@ -770,5 +946,196 @@ fn float_arithmetic_preserves_hdr_and_negative_values() {
                 "{mode}: {got:?} vs {want:?}"
             );
         }
+    }
+}
+
+/// Viewer display colour management: a linear-light working space's 0.5 is
+/// shown display-encoded (≈ 188 on an sRGB display); without a transform the
+/// numbers are shown as they are. The pipeline compiles in the background
+/// the first time, so the frame is unconverted until it is ready.
+#[test]
+fn viewers_apply_the_display_transform() {
+    use bae_color::{ColorContext, WorkingSpace, builtin};
+    let Some(gpu) = gpu() else { return };
+    let mut renderer = Renderer::with_config(
+        gpu.clone(),
+        bae_render::RendererConfig {
+            frame_cache_bytes: 0,
+            ..Default::default()
+        },
+    );
+    let mut comp = RenderComp::new(p("/comps/main"), 16, 16);
+    comp.layers = vec![bae_render::RenderLayer::new(
+        p("/comps/main/layers/grey"),
+        bae_render::LayerContent::Solid {
+            color: [0.5, 0.5, 0.5, 1.0],
+            width: 16,
+            height: 16,
+        },
+    )];
+    let shown = |renderer: &mut Renderer| {
+        let (_, target) = renderer
+            .render_frame_output(
+                &comp,
+                &RenderRequest::full(),
+                None,
+                OutputAlpha::Premultiplied,
+                None,
+            )
+            .unwrap();
+        let pixels = bae_gpu::transfer::read_texture(&gpu, target.view().texture()).unwrap();
+        let px: [u8; 4] = pixels.pixel(8, 8).try_into().unwrap();
+        px
+    };
+    let raw = shown(&mut renderer);
+    assert!((i32::from(raw[0]) - 128).abs() <= 1, "{raw:?}");
+    let linear = ColorContext::new(WorkingSpace::managed(builtin::SRGB).linearized(true))
+        .display_transform()
+        .unwrap();
+    renderer.set_display_transform(Some(&linear));
+    let start = std::time::Instant::now();
+    let mut px = shown(&mut renderer);
+    while px == raw && start.elapsed().as_secs() < 10 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        px = shown(&mut renderer);
+    }
+    assert!(
+        (i32::from(px[0]) - 188).abs() <= 2 && px[0] == px[2],
+        "{px:?}"
+    );
+    renderer.set_display_transform(None);
+    assert_eq!(shown(&mut renderer), raw);
+}
+
+/// Layer > Quality > Sampling against AE 26.2.1: an 8×4 step image (0 0 0 255
+/// 255 0 0 0) at 1000 %; row 20 across the rising edge. Bilinear ramps
+/// linearly; Bicubic is Keys' cubic with a = −0.75 (AE's values exactly).
+#[cfg(feature = "media")]
+#[test]
+fn bicubic_sampling_matches_ae() {
+    let Some(gpu) = gpu() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("step.png");
+    let mut data = Vec::new();
+    for _ in 0..4 {
+        for v in [0u8, 0, 0, 255, 255, 0, 0, 0] {
+            data.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    bae_render::png_out::write_rgba8(
+        &path,
+        &bae_gpu::transfer::ImageData {
+            width: 8,
+            height: 4,
+            format: bae_gpu::wgpu::TextureFormat::Rgba8Unorm,
+            bytes_per_row: 32,
+            data,
+        },
+    )
+    .unwrap();
+    const AE_BILINEAR: [i32; 10] = [13, 38, 64, 89, 115, 140, 166, 191, 217, 242];
+    const AE_BICUBIC: [i32; 10] = [10, 33, 58, 85, 113, 142, 170, 197, 222, 245];
+    let mut r = Renderer::new(gpu);
+    for (bicubic, ae) in [(false, AE_BILINEAR), (true, AE_BICUBIC)] {
+        let mut comp = RenderComp::new(p("/comps/main"), 80, 40);
+        comp.background = [0.0, 0.0, 0.0, 1.0];
+        let mut l = RenderLayer::new(
+            p("/comps/main/layers/img"),
+            LayerContent::Footage(bae_render::FootageRef {
+                asset: p("/assets/img"),
+                name: "img".into(),
+                psd_layer: None,
+                file_revision: 0,
+                file: Some(path.clone()),
+                size: None,
+                alphabetical: false,
+                source_time: Time::ZERO,
+                sequence: None,
+                blend: None,
+                proxy_of: None,
+            }),
+        );
+        l.transform = DAffine2::from_scale(DVec2::splat(10.0));
+        l.bicubic = bicubic;
+        comp.layers.push(l);
+        let frame = r.render_frame(&comp, &RenderRequest::full()).unwrap();
+        let img = r.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        let img = Image {
+            w: img.width,
+            data: img.data,
+        };
+        if let Some(dir) = std::env::var_os("BAE_SHOTS") {
+            let name = if bicubic {
+                "bae_bicubic.png"
+            } else {
+                "bae_bilinear.png"
+            };
+            let f = std::fs::File::create(std::path::Path::new(&dir).join(name)).unwrap();
+            let mut e = png::Encoder::new(f, 80, 40);
+            e.set_color(png::ColorType::Rgba);
+            e.write_header()
+                .unwrap()
+                .write_image_data(&img.data)
+                .unwrap();
+        }
+        let got: Vec<i32> = (25..35).map(|x| i32::from(img.px(x, 20)[0])).collect();
+        for (g, a) in got.iter().zip(ae) {
+            assert!(
+                (g - a).abs() <= 2,
+                "bicubic={bicubic}: {got:?} vs AE {ae:?}"
+            );
+        }
+    }
+}
+
+/// AE draws colour bars at the item's size for footage whose file is
+/// missing; BAE draws them too for a file it cannot read (#869), never
+/// nothing, and says why.
+#[test]
+fn missing_and_unreadable_footage_draws_colour_bars() {
+    let Some(gpu) = gpu() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let unreadable = dir.path().join("clip.mov");
+    std::fs::write(&unreadable, b"not a movie").unwrap();
+    let size = [70, 36];
+    let bars = bae_render::bars::color_bars(size, None);
+    for file in [None, Some(unreadable)] {
+        let mut r = Renderer::new(gpu.clone());
+        let mut comp = RenderComp::new(p("/comps/main"), 80, 40);
+        comp.layers.push(RenderLayer::new(
+            p("/comps/main/layers/clip"),
+            LayerContent::Footage(bae_render::FootageRef {
+                asset: p("/assets/clip"),
+                name: "clip.mov".into(),
+                psd_layer: None,
+                file_revision: 0,
+                file: file.clone(),
+                size: Some(size),
+                alphabetical: false,
+                source_time: Time::ZERO,
+                sequence: None,
+                blend: None,
+                proxy_of: None,
+            }),
+        ));
+        let frame = r.render_frame(&comp, &RenderRequest::full()).unwrap();
+        assert!(
+            frame.warnings.iter().any(|w| w.contains("colour bars")),
+            "{file:?}: {:?}",
+            frame.warnings
+        );
+        let img = render(&mut r, &comp, &RenderRequest::full(), OutputAlpha::Straight);
+        for (x, y) in [(3, 3), (15, 10), (69, 20), (5, 26), (30, 30), (66, 33)] {
+            let [r, g, b, a] = bars[(y * size[0] + x) as usize];
+            assert!(
+                close(img.px(x, y), [r, g, b, a], 1),
+                "{file:?} at {x},{y}: {:?} not {:?}",
+                img.px(x, y),
+                [r, g, b, a]
+            );
+        }
+        // The item's size, not the comp's.
+        assert_eq!(img.px(75, 10)[3], 0);
+        assert_eq!(img.px(10, 38)[3], 0);
     }
 }

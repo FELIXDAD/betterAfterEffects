@@ -157,7 +157,8 @@ impl LightSettings {
             advanced_3d: renderer_is_advanced(stage, &comp.path),
             name_edited: false,
             name_focused: false,
-            preview: true,
+            // AE: a new light has nothing to preview.
+            preview: false,
         })
     }
 
@@ -394,7 +395,7 @@ impl LightSettings {
                     tr("Radius:"),
                     &mut v.radius,
                     0.0..=1.0e6,
-                    tr("px"),
+                    "",
                     tr("Radius"),
                 );
             });
@@ -404,12 +405,15 @@ impl LightSettings {
                     tr("Falloff Distance:"),
                     &mut v.falloff_distance,
                     0.0..=1.0e6,
-                    tr("px"),
+                    "",
                     tr("Falloff Distance"),
                 );
             });
+            // In the values' column (AE).
             ui.add_enabled_ui(shadows, |ui| {
-                bae_ui::widgets::checkbox(ui, &mut v.casts_shadows, tr("Casts Shadows"));
+                dialog::row(ui, LW, "", |ui| {
+                    bae_ui::widgets::checkbox(ui, &mut v.casts_shadows, tr("Casts Shadows"));
+                });
             });
             ui.add_enabled_ui(shadows && v.casts_shadows, |ui| {
                 number(
@@ -429,6 +433,13 @@ impl LightSettings {
                     tr("Shadow Diffusion"),
                 );
             });
+            ui.add_space(6.0);
+            ui.add(
+                egui::Label::new(tr(
+                    "Note: Shadows are only cast from layers with 'Cast Shadows' enabled to layers with 'Accepts Shadows' enabled.",
+                ))
+                .wrap(),
+            );
         });
         // A new light's default name follows its type until it is typed.
         if retyped
@@ -501,5 +512,6 @@ pub(crate) const STRINGS: &[&str] = &[
     "Shadow Darkness",
     "Shadow Diffusion:",
     "Shadow Diffusion",
+    "Note: Shadows are only cast from layers with 'Cast Shadows' enabled to layers with 'Accepts Shadows' enabled.",
     "Preview",
 ];

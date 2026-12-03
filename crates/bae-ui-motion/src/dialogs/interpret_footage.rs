@@ -22,7 +22,7 @@ const ALPHA: [(&str, &str); 3] = [
 /// The open Interpret Footage dialog.
 #[derive(Clone, Debug)]
 pub struct InterpretFootage {
-    items: Vec<PrimPath>,
+    pub(crate) items: Vec<PrimPath>,
     name: String,
     tab: usize,
     alpha: String,
@@ -80,6 +80,28 @@ impl InterpretFootage {
         })
     }
 
+    /// The interpretation as `footage.interpret` parameters, without `items`
+    /// (also what Remember Interpretation keeps).
+    pub(crate) fn settings(&self) -> serde_json::Value {
+        let mut params = json!({
+            "alpha_mode": self.alpha,
+            "premultiply_color": self.matte,
+            "pixel_aspect": self.pixel_aspect,
+            "loop_count": self.loops.round().max(1.0) as i64,
+        });
+        if self.assume {
+            params["frame_rate"] = json!(self.fps);
+        } else {
+            params["use_file_frame_rate"] = json!(true);
+        }
+        params
+    }
+
+    /// The footage items of `selected` the interpretation applies to.
+    pub(crate) fn items(&self) -> &[PrimPath] {
+        &self.items
+    }
+
     /// Draw the dialog; returns whether it stays open.
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         let id = Id::new("bae-ui-motion.interpret-footage");
@@ -94,18 +116,8 @@ impl InterpretFootage {
             Outcome::None => true,
             Outcome::Cancel => false,
             Outcome::Ok => {
-                let mut params = json!({
-                    "items": self.items,
-                    "alpha_mode": self.alpha,
-                    "premultiply_color": self.matte,
-                    "pixel_aspect": self.pixel_aspect,
-                    "loop_count": self.loops.round().max(1.0) as i64,
-                });
-                if self.assume {
-                    params["frame_rate"] = json!(self.fps);
-                } else {
-                    params["use_file_frame_rate"] = json!(true);
-                }
+                let mut params = self.settings();
+                params["items"] = json!(self.items);
                 cx.invoke_with("footage.interpret", params);
                 false
             }
@@ -151,7 +163,7 @@ impl InterpretFootage {
         ui.indent(id.with("alpha"), |ui| {
             for (value, label) in ALPHA {
                 ui.horizontal(|ui| {
-                    if ui.radio(self.alpha == value, tr(label)).clicked() {
+                    if bae_ui::widgets::radio(ui, self.alpha == value, tr(label)).clicked() {
                         self.alpha = value.to_owned();
                     }
                     if value == "premultiplied" {
@@ -176,13 +188,11 @@ impl InterpretFootage {
         ui.indent(id.with("rate"), |ui| {
             let file = tr("Use frame rate from file:").to_owned()
                 + &format!(" ({:.3} fps)", self.file_fps);
-            if ui.radio(!self.assume, file).clicked() {
+            if bae_ui::widgets::radio(ui, !self.assume, &file).clicked() {
                 self.assume = false;
             }
             ui.horizontal(|ui| {
-                if ui
-                    .radio(self.assume, tr("Assume this frame rate:"))
-                    .clicked()
+                if bae_ui::widgets::radio(ui, self.assume, tr("Assume this frame rate:")).clicked()
                 {
                     self.assume = true;
                 }
@@ -194,8 +204,8 @@ impl InterpretFootage {
         ui.add_enabled_ui(false, |ui| {
             group(ui, "Start Timecode");
             ui.indent(id.with("tc"), |ui| {
-                let _ = ui.radio(true, tr("Use Source Timecode from File:"));
-                let _ = ui.radio(false, tr("Override Start Timecode:"));
+                let _ = bae_ui::widgets::radio(ui, true, tr("Use Source Timecode from File:"));
+                let _ = bae_ui::widgets::radio(ui, false, tr("Override Start Timecode:"));
             });
             group(ui, "Fields and Pulldown");
             ui.indent(id.with("fields"), |ui| {

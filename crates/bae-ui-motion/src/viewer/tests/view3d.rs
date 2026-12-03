@@ -69,6 +69,8 @@ fn three_d_views_switch_and_3d_layers_are_seen_through_their_camera() {
     };
     let pick = |h: &mut H, x: f64| {
         h.session().lock().selected_layers.clear();
+        // A second apart: two picks at one point are not a double-click.
+        h.time += 1.0;
         h.click(x, 180.0, Modifiers::NONE);
         !h.session().lock().selected_layers.is_empty()
     };
@@ -111,6 +113,12 @@ fn three_d_views_switch_and_3d_layers_are_seen_through_their_camera() {
         "menu closed"
     );
     assert!(h.action(ids::LAST));
+    assert_eq!(view(&h), View3d::Active);
+    // During a preview Esc cancels it (AE) and leaves the view alone.
+    let info = bae_motion::query::comp_info(&h.stage, &h.comp).unwrap();
+    h.session().lock().play(&info);
+    assert!(h.action(ids::LAST));
+    assert!(!h.session().lock().is_playing());
     assert_eq!(view(&h), View3d::Active);
     // Assign 3D View Shortcut ▸ A: F10 goes to the current view from now on.
     tool_action(&h, ids::SWITCH, json!({"view": "custom_2"}));
@@ -223,6 +231,113 @@ fn three_d_scale_gizmo_scales_along_one_axis() {
     h.apply(&done);
     let s = h.v3(&l, "transform:scale");
     assert!((s[0] - 200.0).abs() < 1.0 && s[1] == 100.0, "{s:?}");
+    // The triangle's bar between the X and Y ends: X and Y double, Z stays.
+    let done = h.drag(
+        (320.0 + 0.5 * r, 180.0 + 0.5 * r),
+        (320.0 + r, 180.0 + r),
+        Modifiers::NONE,
+    );
+    h.apply(&done);
+    let s = h.v3(&l, "transform:scale");
+    assert!(
+        (s[0] - 400.0).abs() < 1.0 && (s[1] - 200.0).abs() < 1.0 && s[2] == 100.0,
+        "{s:?}"
+    );
+    // The centre knob: dragged right by the gizmo's size, all three double.
+    let done = h.drag((320.0, 180.0), (320.0 + r, 180.0), Modifiers::NONE);
+    h.apply(&done);
+    let s = h.v3(&l, "transform:scale");
+    assert!(
+        (s[0] - 800.0).abs() < 1.0 && (s[1] - 400.0).abs() < 1.0 && (s[2] - 200.0).abs() < 1.0,
+        "{s:?}"
+    );
+    // 4: Position; the square in the XY plane moves the layer in that plane.
+    tool_action(&h, "motion.tool.gizmo_position", json!({}));
+    h.frame(Vec::new(), Modifiers::NONE);
+    let done = h.drag(
+        (320.0 + 0.3 * r, 180.0 + 0.3 * r),
+        (340.0 + 0.3 * r, 190.0 + 0.3 * r),
+        Modifiers::NONE,
+    );
+    h.apply(&done);
+    let p = h.v3(&l, "transform:position");
+    assert!(
+        (p[0] - 340.0).abs() < 0.5 && (p[1] - 190.0).abs() < 0.5 && p[2].abs() < 1e-6,
+        "{p:?}"
+    );
+}
+
+/// Universal, AE 26's default 3D Gizmo mode: the arrows move, the squares
+/// scale and the arcs turn Orientation, Shift in 15° steps; turning shows
+/// only the ring turned, magenta lines and the angle.
+#[test]
+fn three_d_universal_gizmo_moves_scales_and_turns() {
+    let mut h = H::new();
+    let l = h.solid([100.0, 100.0], [320.0, 180.0]);
+    h.run(
+        "attr.set",
+        json!({"path": l, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+    );
+    h.select(&[&l]);
+    assert_eq!(
+        h.tools().lock().options.gizmo,
+        crate::tools::GizmoMode::Universal
+    );
+    h.frame(Vec::new(), Modifiers::NONE);
+    let r = 70.0 / f64::from(h.viewer.last_view.unwrap().scale);
+    // The X square, at the arcs' radius: Scale X.
+    let done = h.drag(
+        (320.0 + 0.6 * r, 180.0),
+        (320.0 + 1.2 * r, 190.0),
+        Modifiers::NONE,
+    );
+    h.apply(&done);
+    let s = h.v3(&l, "transform:scale");
+    assert!(
+        (s[0] - 200.0).abs() < 1.0 && s[1] == 100.0 && s[2] == 100.0,
+        "{s:?}"
+    );
+    // The X arrow past the square: Position X.
+    let done = h.drag(
+        (320.0 + 0.85 * r, 180.0),
+        (370.0 + 0.85 * r, 210.0),
+        Modifiers::NONE,
+    );
+    h.apply(&done);
+    let p = h.v3(&l, "transform:position");
+    assert!((p[0] - 370.0).abs() < 0.5 && p[1] == 180.0, "{p:?}");
+    // The dot of the arc between X and Y: a clockwise drag of 30° turns
+    // Orientation Z.
+    let at = |deg: f64| {
+        let a = deg.to_radians();
+        (370.0 + 0.6 * r * a.cos(), 180.0 + 0.6 * r * a.sin())
+    };
+    h.drag_to(at(45.0), at(75.0), Modifiers::NONE);
+    let magenta = egui::Color32::from_rgb(0xff, 0x40, 0xff);
+    assert!(h.shapes.iter().any(|s| matches!(&s.shape,
+        egui::Shape::LineSegment { stroke, .. } if stroke.color == magenta)));
+    assert!(h.shapes.iter().any(|s| matches!(&s.shape,
+        egui::Shape::Text(t) if t.galley.text() == "30.0°")));
+    let done = h.release(at(75.0), Modifiers::NONE);
+    h.apply(&done);
+    let o = h.v3(&l, "transform:orientation");
+    assert!((o[2] - 30.0).abs() < 0.5 && o[0] == 0.0, "{o:?}");
+    // Shift: the result in 15° steps (30 + 22 → 45).
+    h.frame(Vec::new(), Modifiers::NONE);
+    let dot = |deg: f64| {
+        let a = (deg + 30.0).to_radians();
+        (370.0 + 0.6 * r * a.cos(), 180.0 + 0.6 * r * a.sin())
+    };
+    let done = h.drag(dot(45.0), dot(67.0), Modifiers::SHIFT);
+    h.apply(&done);
+    let o = h.v3(&l, "transform:orientation");
+    assert!((o[2] - 45.0).abs() < 1e-6, "{o:?}");
+    // Shift+V goes on to Position.
+    tool_action(&h, "motion.tool.gizmo_toggle", json!({}));
+    assert_eq!(
+        h.tools().lock().options.gizmo,
+        crate::tools::GizmoMode::Position
+    );
 }
 
 /// In a 3D view, a click on a camera selects it and a drag moves it in the
@@ -370,4 +485,152 @@ fn view_layouts_show_more_views_and_a_click_makes_one_active() {
     assert_eq!(panes(&h).0[0], View3d::Custom(2));
     tool_action(&h, ids::LAYOUT, json!({"views": 1}));
     assert_eq!(panes(&h), (vec![View3d::Custom(2)], 0));
+}
+
+/// Share View Options (on by default): off, each view of the layout keeps its
+/// own View menu toggles; a click on a view brings its own back.
+#[test]
+fn unshared_views_keep_their_own_view_options() {
+    use crate::viewer::view3d::ids;
+    let mut h = H::new();
+    h.frame(Vec::new(), Modifiers::NONE);
+    tool_action(&h, ids::LAYOUT, json!({"views": 2}));
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(crate::viewer::view3d::shares_options(&h.resources));
+    tool_action(&h, ids::SHARE, json!({}));
+    assert!(!crate::viewer::view3d::shares_options(&h.resources));
+    // Show Grid in the active (right) view only.
+    tool_action(&h, "motion.view.show_grid", json!({}));
+    assert!(h.session().lock().view_options.grid);
+    // A click in the left view: its own options, no grid.
+    let left = Pos2::new(300.0, 400.0);
+    h.move_to(left, Modifiers::NONE, Vec::new());
+    h.pointer_button(left, true, Modifiers::NONE);
+    h.pointer_button(left, false, Modifiers::NONE);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let comp = h.comp.clone();
+    assert_eq!(h.session().lock().views3d[&comp].active(), 0);
+    assert!(!h.session().lock().view_options.grid, "the left view's own");
+    // Back to the right view: its grid again.
+    let right = Pos2::new(980.0, 400.0);
+    h.move_to(right, Modifiers::NONE, Vec::new());
+    h.pointer_button(right, true, Modifiers::NONE);
+    h.pointer_button(right, false, Modifiers::NONE);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(h.session().lock().view_options.grid);
+    // Sharing again: one set for all views.
+    tool_action(&h, ids::SHARE, json!({}));
+    assert!(crate::viewer::view3d::shares_options(&h.resources));
+}
+
+/// View ▸ Split with New Locked Viewer: a new Composition viewer to the right
+/// of the viewer, locked to the active comp. It keeps showing that comp when
+/// another one becomes active; working in it makes its comp active again.
+#[test]
+fn split_with_new_locked_viewer() {
+    use bae_ui::Panel as _;
+    let mut h = H::new();
+    let r = tool_action(&h, crate::tools::ids::SPLIT_LOCKED, json!({}));
+    assert_eq!(r.split.len(), 1, "{:?}", r.split);
+    let (id, beside) = &r.split[0];
+    assert_eq!(id.kind(), "composition");
+    assert_eq!(beside.as_str(), "composition");
+    let comp = h.comp.clone();
+    assert_eq!(h.session().lock().viewer_pins.get(id.as_str()), Some(&comp));
+    // The harness viewer stands in for the new one.
+    let pin = h.session().lock().viewer_pins.remove(id.as_str()).unwrap();
+    h.session()
+        .lock()
+        .viewer_pins
+        .insert("composition".into(), pin);
+    h.viewer = CompositionViewer::new(None);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let other = path(
+        &h.run(
+            "comp.create",
+            json!({"width": 320, "height": 180, "name": "Other"}),
+        )["path"],
+    );
+    h.session().lock().open_comp(&other);
+    let title = {
+        let mut requests = PanelRequests::default();
+        let pid = PanelId::new("composition");
+        let cx = PanelContext::new(
+            &pid,
+            "Composition",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        h.viewer.tab(&cx).title
+    };
+    assert!(!title.contains("Other"), "still its own comp: {title}");
+    // A frame with the viewer focused makes its comp the active one.
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert_eq!(h.session().lock().active_comp.as_ref(), Some(&comp));
+    // Saved and restored locked to it.
+    let state = h.viewer.save_state().unwrap();
+    assert_eq!(state["pinned"], json!(comp));
+}
+
+/// The 3D View popup ends with the active camera layer's settings
+/// ("Camera 1 Settings...", AE), which open Camera Settings for it.
+#[test]
+fn the_3d_view_popup_opens_the_active_cameras_settings() {
+    let mut h = H::new();
+    let camera = h.layer("camera");
+    h.frame(Vec::new(), Modifiers::NONE);
+    let name = h.name(&camera);
+    let field = h.labeled("Active Camera").expect("the 3D View popup");
+    h.move_to(field, Modifiers::NONE, Vec::new());
+    h.pointer_button(field, true, Modifiers::NONE);
+    h.pointer_button(field, false, Modifiers::NONE);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.choose(&format!("{name} Settings..."));
+    let open = crate::dialogs::shared(&h.resources).lock().open.is_some();
+    assert!(open, "Camera Settings for {name}");
+}
+
+/// New Viewer (Opt/Alt+Shift+N): a Composition viewer tab beside the viewer,
+/// following the active comp; the viewer locks to its comp (opposite lock
+/// states, as AE).
+#[test]
+fn new_viewer_opens_a_tab_and_locks_the_viewer() {
+    let h = H::new();
+    let r = tool_action(&h, crate::tools::ids::NEW_VIEWER, json!({}));
+    assert_eq!(r.open.len(), 1, "{:?}", r.open);
+    assert_eq!(r.open[0].kind(), "composition");
+    assert_ne!(r.open[0].as_str(), "composition");
+    let session = h.session();
+    let s = session.lock();
+    assert_eq!(s.viewer_pins.get("composition"), Some(&h.comp));
+    assert!(!s.viewer_pins.contains_key(r.open[0].as_str()));
+}
+
+/// With a camera tool, AE's camera-tool keys: F is Look at Selected Layers
+/// and Cmd/Ctrl+Shift+F Look at All Layers (they move the active camera
+/// layer); with other tools they stay Mask Feather.
+#[test]
+fn camera_tool_keys_look_at_layers() {
+    let mut h = H::new();
+    let solid = h.solid([100.0, 100.0], [500.0, 100.0]);
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+    );
+    h.layer("camera");
+    h.frame(Vec::new(), Modifiers::NONE);
+    let feather = |h: &mut H| {
+        h.action_with(crate::masks::ids::MASK_FEATHER, json!({}))
+            .invocations
+    };
+    // Selection tool: Mask Feather (not a camera move).
+    assert!(!feather(&mut h).iter().any(|i| i.id == "attr.set_many"));
+    h.tools().lock().set(Tool::OrbitCursor);
+    let moved = feather(&mut h);
+    assert!(
+        moved.iter().any(|i| i.id == "attr.set_many"),
+        "Look at All Layers moves the camera: {moved:?}"
+    );
 }

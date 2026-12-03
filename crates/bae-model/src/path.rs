@@ -129,6 +129,24 @@ impl PrimPath {
     }
 
     /// Replace the prefix `from` with `to`. `None` if `from` is not a prefix of `self`.
+    /// An ancestor string from [`Self::self_and_ancestors`] as a path again
+    /// (a prefix of a valid path needs no checking).
+    pub(crate) fn from_ancestor(s: &str) -> PrimPath {
+        PrimPath(Arc::from(s))
+    }
+
+    /// This path and its ancestors, nearest first, as strings (the root
+    /// excluded): `/a/b/c`, `/a/b`, `/a`. No allocation.
+    pub fn self_and_ancestors(&self) -> impl Iterator<Item = &str> {
+        let mut rest = (!self.is_root()).then_some(&*self.0);
+        std::iter::from_fn(move || {
+            let here = rest?;
+            let i = here.rfind('/').expect("absolute path");
+            rest = (i > 0).then(|| &here[..i]);
+            Some(here)
+        })
+    }
+
     pub fn reparent(&self, from: &PrimPath, to: &PrimPath) -> Option<PrimPath> {
         if !from.is_prefix_of(self) {
             return None;
@@ -215,8 +233,28 @@ impl JsonSchema for PrimPath {
     }
 }
 
+/// Maps keyed by `PrimPath` can be read with a `&str` (same hash and order:
+/// both are the string's).
+impl std::borrow::Borrow<str> for PrimPath {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn self_and_ancestors_are_prefixes_nearest_first() {
+        let p = PrimPath::new("/comps/main/layers").unwrap();
+        let all: Vec<&str> = p.self_and_ancestors().collect();
+        assert_eq!(all, ["/comps/main/layers", "/comps/main", "/comps"]);
+        assert_eq!(PrimPath::root().self_and_ancestors().count(), 0);
+        let mut map = std::collections::HashMap::new();
+        map.insert(p.clone(), 1);
+        assert_eq!(map.get("/comps/main/layers"), Some(&1));
+    }
+
     use super::*;
 
     fn p(s: &str) -> PrimPath {

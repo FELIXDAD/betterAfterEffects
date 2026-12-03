@@ -83,7 +83,8 @@ impl Platform {
 /// One AE menu item.
 #[derive(Clone, Copy, Debug)]
 pub struct Item {
-    /// AE's Win32 menu command id (`menus.json`); 0 for run-time list placeholders.
+    /// AE's Win32 menu command id (`menus.json`); 0 for run-time list
+    /// placeholders, [`BAE_ONLY`] for BAE's own items (not in AE's menus).
     pub ae: u32,
     /// English title (AE's), translated through `bae_ui::tr`.
     pub title: &'static str,
@@ -99,6 +100,10 @@ pub struct Item {
     /// alphabetically in English, by code point in Chinese.
     pub sorted: bool,
 }
+
+/// [`Item::ae`] of an item AE does not have (BAE's own features, such as
+/// File ▸ Import ▸ AE Project): the checks against AE's menus skip it.
+pub const BAE_ONLY: u32 = u32::MAX;
 
 /// A submenu.
 #[derive(Clone, Copy, Debug)]

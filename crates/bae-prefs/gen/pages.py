@@ -40,6 +40,58 @@ BAE_ITEMS = {
     ),
 }
 
+# BAE's own groups (not in AE), last on their page. File Association: which
+# app opens After Effects projects by default (the host fills
+# <AepDefaultApp> and runs the buttons; docs/ui/settings.md). Windows lets
+# only the user change it, in Settings, which the buttons open.
+BAE_GROUPS = {
+    "memory_cpu": (
+        'Item::Group("GPU Memory", &['
+        'Item::P(int("memory_cpu.max_gpu_memory_percent", "Maximum GPU Memory Usage:", 80, 20, 95)'
+        '.unit("%")), '
+        'Item::Info("GPU Memory Available for BAE:", "<GpuMemoryForBAE> GB"), '
+        'Item::Info("GPU Memory on This Graphics Card:", "<GpuMemoryTotal> GB"), '
+        'Item::Info("When BAE nears this limit, cached frames are dropped and idle movie '
+        'decoders are closed.", "")])',
+        {
+            "GPU Memory": "显存",
+            "Maximum GPU Memory Usage:": "最大显存占用:",
+            "GPU Memory Available for BAE:": "BAE 可用的显存:",
+            "GPU Memory on This Graphics Card:": "此显卡的显存:",
+            "When BAE nears this limit, cached frames are dropped and idle movie decoders are closed.":
+                "BAE 接近此上限时，会丢弃缓存的帧并关闭闲置的影片解码器。",
+        },
+    ),
+    "startup_repair": (
+        'Item::Group("File Association", &['
+        'Item::Info("Opens After Effects Projects (.aep):", "<AepDefaultApp>"), '
+        'Item::Row(&[Item::Button("startup_repair.aep_set_bae", "Set to BAE"), '
+        'Item::Button("startup_repair.aep_restore_ae", "Restore to After Effects")]), '
+        'Item::Only(Os::Windows, &Item::Info("Windows requires changing default apps in the '
+        'system settings.", "")), '
+        'Item::Only(Os::Windows, &Item::Info("In the page that opens, click .aep and choose an '
+        'app.", ""))])',
+        {
+            "File Association": "文件关联",
+            "Opens After Effects Projects (.aep):": "打开 After Effects 项目 (.aep) 的应用:",
+            "Set to BAE": "设为 BAE",
+            "Restore to After Effects": "恢复为 After Effects",
+            "Windows requires changing default apps in the system settings.": "Windows 要求在系统设置中更改默认应用。",
+            "In the page that opens, click .aep and choose an app.": "在打开的页面中点 .aep，选择应用。",
+        },
+    ),
+}
+
+# Controls AE 26.2 (macOS) has that R1's 26.0 data lacks, each after the control
+# it follows: (page, control id) -> (item, {English: Chinese}).
+AFTER = {
+    ("startup_repair", "enable_home_screen"): (
+        'Item::P(b("startup_repair.show_tip_of_the_day", "Show Tip of the Day", true)'
+        '.ae("General Section/Show Tip of the Day"))',
+        {"Show Tip of the Day": "显示每日提示"},
+    ),
+}
+
 zh = {}
 same = set()
 conflicts = []
@@ -86,6 +138,9 @@ def opts(options):
     return "&[" + ", ".join(out) + "]"
 
 
+# BAE's defaults where they differ from R1's data: macOS shortcuts the system
+# owns (Cmd+H, Cmd+Q, ...) stay the system's unless the user turns it off.
+DEFAULTS = {"composition.use_system_shortcut_keys": True}
 # Settings BAE shows but does not do yet: the dialog draws them greyed.
 UNSUPPORTED = {"project.dynamic_link_highest_number", "export.preview_output_during_render_queue"}
 UNSUPPORTED_GROUPS = {"Mercury Transmit"}
@@ -101,7 +156,8 @@ def pref(page, c):
     label = c.get("labelEn", "")
     tr(label, c.get("labelZh", ""))
     if t == "checkbox":
-        e = f"b({s(key)}, {s(label)}, {str(bool(c.get('default'))).lower()})"
+        on = DEFAULTS.get(key, bool(c.get("default")))
+        e = f"b({s(key)}, {s(label)}, {str(on).lower()})"
     elif t in ("number_input",):
         r = c.get("range", {})
         lo, hi, dv = r.get("min", 0), r.get("max", DYNAMIC_MAX), c.get("default")
@@ -166,6 +222,9 @@ def item(page, c):
     cid = c["id"]
     label = c.get("labelEn", "")
     tr(label, c.get("labelZh", ""))
+    if cid in {"media_cache_database_choose", "media_cache_choose"}:
+        key = "disk." + cid.removesuffix("_choose") + "_folder"
+        return f'Item::Row(&[Item::Button({s("choose:" + key)}, {s(label)}), Item::P(path({s(key)}, {s(label)}).quiet())])'
     if cid in PATHS:
         key = PATHS[cid][0]
         e = f"path({s(key)}, {s(label)}).quiet()"
@@ -242,6 +301,11 @@ def group_items(page, g):
             cols.setdefault(str(col), []).append(e)
         else:
             out.append(e)
+            if (page, cid) in AFTER:
+                extra, strings = AFTER[(page, cid)]
+                out.append(extra)
+                for en, cn in strings.items():
+                    tr(en, cn)
     if cols:
         order = sorted(cols, key=lambda k: {"left": "0", "right": "1"}.get(k, k))
         cols_item = "Item::Cols(&[" + ", ".join("&[" + ", ".join(cols[k]) + "]" for k in order) + "])"
@@ -277,11 +341,16 @@ def main():
             if pid == "memory_cpu" and g["titleEn"] == "Memory":
                 label = "GPU Preview Cache (MB)"
                 tr(label, "显存预览缓存（MB）")
-                inner.append(f'Item::P(int("memory_cpu.preview_cache_mib", {s(label)}, 1024, 0, 32768))')
+                inner.append(f'Item::P(int("memory_cpu.preview_cache_mib", {s(label)}, 512, 0, 32768))')
             sub = [c for c in g["controls"] if c.get("subgroupEn")]
             for c in sub:
                 tr(c["subgroupEn"], c.get("subgroupZh", ""))
             items.append(f"Item::Group({s(g['titleEn'])}, &[{', '.join(inner)}])")
+        if pid in BAE_GROUPS:
+            extra, strings = BAE_GROUPS[pid]
+            items.append(extra)
+            for en, cn in strings.items():
+                tr(en, cn)
         for c in p.get("footerControls") or []:
             tr(c.get("labelEn", ""), c.get("labelZh", ""))
             items.append(f"Item::Info({s(c['labelEn'])}, \"\")")

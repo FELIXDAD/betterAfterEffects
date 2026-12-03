@@ -15,20 +15,29 @@
 //!   ([`SyncSession::set_presence`], [`SyncSession::presence`]).
 //! - `HubTransport` (feature `hub`): WebSocket connection to the collaboration hub.
 //! - [`Relay`]: the hub side (fan-out between clients), used by `services/bae-hub`.
+//! - [`Connection`]: what the app and agents use to share or join a project
+//!   (shared folder or hub) from the stage thread: background connect,
+//!   reconnect with backoff, access level, status, presence, clean close.
 //! - [`History`]: named versions ([`Checkpoint`]), read-only views of any version
 //!   ([`history::view_at`]) and per-prim differences with authors
 //!   ([`history::diff`]). Sync it with the stage through [`ProjectDocs`].
+//!   [`AutoSnapshots`] makes automatic snapshots in it while the project
+//!   changes, pruned by a [`Retention`] policy.
 //!
 //! This crate has no GPU, window or platform dependencies.
 
 mod client;
 mod commands;
+mod conflicts;
+mod connection;
 mod dir;
 mod docs;
 mod error;
 pub mod history;
 #[cfg(feature = "hub")]
 mod hub;
+mod identity;
+mod ops;
 mod presence;
 mod protocol;
 mod relay;
@@ -38,18 +47,28 @@ mod transport;
 
 pub use client::ClientId;
 pub use commands::{RevertOutput, RevertParams, register_commands};
+pub use conflicts::{
+    CaughtUp, CaughtUpDetached, ConcurrentEdit, ConflictConfig, ConflictOutcome, ConflictStats,
+    ConflictTracker, DetachedMerge, Element, ElementValue, MergeSummary, OfflineEdit, OfflinePrim,
+    OfflinePrimChange, merge_summary,
+};
+pub use connection::{
+    Backoff, Closing, Connection, ConnectionConfig, ConnectionOutcome, ConnectionState,
+    ConnectionStatus, FOLDER_SEND_INTERVAL, Failure, Target,
+};
 pub use dir::{DirConfig, DirStats, DirTransport, LOG_FORMAT, LOG_VERSION};
 pub use docs::{DocSet, Imported, MemDocs};
 pub use error::SyncError;
 pub use history::{
-    Checkpoint, CheckpointId, History, PrimChange, PrimDiff, ProjectDocs, ProjectVersion,
-    RevertScope, VersionJson, VersionView,
+    AutoSnapshotStats, AutoSnapshots, Checkpoint, CheckpointId, CheckpointKind, History,
+    PrimChange, PrimDiff, ProjectDocs, ProjectVersion, Retention, RetentionTier, RevertScope,
+    VersionJson, VersionView,
 };
 #[cfg(feature = "hub")]
-pub use hub::HubTransport;
+pub use hub::{ACCESS_HEADER, HubLimits, HubTransport};
 pub use presence::{PeerPresence, Playhead, PresenceState};
 pub use protocol::{DocKey, Message, PROTOCOL_VERSION};
 pub use relay::{PeerHandle, Relay, RelayOutcome};
 pub use session::{PumpOutcome, SessionConfig, SyncSession, SyncStats};
 pub use threaded::ThreadedTransport;
-pub use transport::{MemoryTransport, Transport};
+pub use transport::{Access, LinkNotes, MemoryTransport, Transport};

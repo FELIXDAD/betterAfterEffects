@@ -25,6 +25,83 @@ pub(crate) enum Node {
     },
 }
 
+/// A mesh layer's Mesh Options, by its shape (AE 26's order).
+fn mesh_shape(stage: &Stage, layer: &PrimPath) -> String {
+    stage
+        .prim(layer)
+        .and_then(|v| bae_motion::query::static_value(&v, "mesh:shape"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// A mesh layer's Mesh Options, by its shape (AE 26's order).
+fn mesh_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
+    const SLICE: [&str; 4] = [
+        "mesh:slice_start",
+        "mesh:slice_end",
+        "mesh:invert_slice",
+        "mesh:smoothing_angle",
+    ];
+    let sizes: &[&'static str] = match mesh_shape(stage, layer).as_str() {
+        "sphere" => &["mesh:radius", "mesh:sides", "mesh:slice_caps"],
+        "plane" => {
+            return vec![
+                "mesh:width",
+                "mesh:length",
+                "mesh:corner_radius",
+                "mesh:corner_sides",
+            ];
+        }
+        "torus" => &[
+            "mesh:ring_radius",
+            "mesh:pipe_radius",
+            "mesh:ring_sides",
+            "mesh:pipe_sides",
+            "mesh:caps",
+        ],
+        "cone" => &[
+            "mesh:top_radius",
+            "mesh:bottom_radius",
+            "mesh:height",
+            "mesh:sides",
+            "mesh:top_cap",
+            "mesh:bottom_cap",
+            "mesh:slice_caps",
+        ],
+        "cylinder" => &[
+            "mesh:radius",
+            "mesh:height",
+            "mesh:sides",
+            "mesh:top_cap",
+            "mesh:bottom_cap",
+            "mesh:slice_caps",
+        ],
+        _ => {
+            return vec![
+                "mesh:width",
+                "mesh:height",
+                "mesh:depth",
+                "mesh:smoothing_angle",
+            ];
+        }
+    };
+    sizes.iter().copied().chain(SLICE).collect()
+}
+
+/// A mesh layer's Bevel Options (cube, cone, cylinder; AE 26's order).
+fn mesh_bevel_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
+    match mesh_shape(stage, layer).as_str() {
+        "cube" | "cylinder" | "" => vec!["mesh:bevel_radius", "mesh:bevel_sides"],
+        "cone" => vec![
+            "mesh:bevel_top_radius",
+            "mesh:bevel_top_sides",
+            "mesh:bevel_bottom_radius",
+            "mesh:bevel_bottom_sides",
+        ],
+        _ => Vec::new(),
+    }
+}
+
 fn prop(stage: &Stage, path: &PrimPath, attr: &str, three_d: bool) -> Node {
     let ty = stage.prim(path).and_then(|v| v.prim_type().cloned());
     Node::Prop {
@@ -130,8 +207,27 @@ fn shape_item_attrs(ty: &PrimType) -> &'static [&'static str] {
         &["color", "opacity"]
     } else if *ty == PrimType::STROKE {
         &["color", "opacity", "width"]
-    } else if *ty == PrimType::GRADIENT_FILL || *ty == PrimType::GRADIENT_STROKE {
-        &["start_point", "end_point", "opacity"]
+    } else if *ty == PrimType::GRADIENT_FILL {
+        &[
+            "gradient_type",
+            "start_point",
+            "end_point",
+            "highlight_length",
+            "highlight_angle",
+            "colors",
+            "opacity",
+        ]
+    } else if *ty == PrimType::GRADIENT_STROKE {
+        &[
+            "gradient_type",
+            "start_point",
+            "end_point",
+            "highlight_length",
+            "highlight_angle",
+            "colors",
+            "opacity",
+            "width",
+        ]
     } else {
         &[]
     }
@@ -187,7 +283,14 @@ fn shape_nodes(stage: &Stage, parent: &PrimPath, layer: &PrimPath, out: &mut Vec
                 }
             }
         } else {
+            // AE shows a gradient's Highlight Length and Angle only when it is
+            // radial.
+            let linear = query::static_value(&view, "gradient_type")
+                .is_some_and(|v| v.as_str() == Some("linear"));
             for a in shape_item_attrs(&ty) {
+                if linear && a.starts_with("highlight_") {
+                    continue;
+                }
                 children.push(prop(stage, &c, a, false));
             }
         }
@@ -305,6 +408,16 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             children: effects,
         });
     }
+    // A pre-comp layer: the properties its comp publishes (AE 26: after
+    // Effects), in the Essential Graphics list's order and groups.
+    let essential = essential_nodes(stage, layer);
+    if !essential.is_empty() {
+        out.push(Node::Group {
+            id: format!("{layer}#essential"),
+            label: tr("Essential Properties").to_owned(),
+            children: essential,
+        });
+    }
     if bae_media::audio::layer_file(stage, layer).is_some() {
         out.push(Node::Group {
             id: format!("{layer}#audio"),
@@ -312,6 +425,9 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             children: vec![prop(stage, layer, "audio:levels", false)],
         });
     }
+    // A data layer (JSON, CSV, TSV, mgJSON footage): its values (AE: after
+    // Audio).
+    out.extend(data_node(stage, layer));
     out.push(Node::Group {
         id: format!("{layer}#transform"),
         label: tr("Transform").to_owned(),
@@ -333,10 +449,68 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
         _ if three_d => Some((
             "material_options",
             "Material Options",
-            MATERIAL_OPTIONS.to_vec(),
+            material_options(stage, layer),
         )),
         _ => None,
     };
+    // AE 26's parametric meshes: their Mesh Options (the properties of the
+    // layer's shape).
+    if kind == "mesh" {
+        out.push(Node::Group {
+            id: format!("{layer}#mesh_options"),
+            label: tr("Mesh Options").to_owned(),
+            children: mesh_options(stage, layer)
+                .into_iter()
+                .map(|a| prop(stage, layer, a, three_d))
+                .collect(),
+        });
+        let bevel = mesh_bevel_options(stage, layer);
+        if !bevel.is_empty() {
+            out.push(Node::Group {
+                id: format!("{layer}#bevel_options"),
+                label: tr("Bevel Options").to_owned(),
+                children: bevel
+                    .into_iter()
+                    .map(|a| prop(stage, layer, a, three_d))
+                    .collect(),
+            });
+        }
+        // Material Assignment > Material (AE 26's order).
+        let material = [
+            "mesh:base_color",
+            "mesh:roughness",
+            "mesh:metallic",
+            "mesh:emission_color",
+            "mesh:emission_intensity",
+        ];
+        out.push(Node::Group {
+            id: format!("{layer}#material_assignment"),
+            label: tr("Material Assignment").to_owned(),
+            children: vec![Node::Group {
+                id: format!("{layer}#material_assignment/material"),
+                label: tr("Material").to_owned(),
+                children: material
+                    .into_iter()
+                    .map(|a| prop(stage, layer, a, three_d))
+                    .collect(),
+            }],
+        });
+    }
+    // Advanced 3D and Cinema 4D: text and shape layers' Geometry Options,
+    // before their Material Options.
+    if three_d
+        && matches!(kind.as_str(), "text" | "shape")
+        && matches!(renderer(stage, layer).as_str(), "advanced_3d" | "cinema_4d")
+    {
+        out.push(Node::Group {
+            id: format!("{layer}#geometry_options"),
+            label: tr("Geometry Options").to_owned(),
+            children: GEOMETRY_OPTIONS
+                .into_iter()
+                .map(|a| prop(stage, layer, a, three_d))
+                .collect(),
+        });
+    }
     if let Some((id, label, attrs)) = options {
         out.push(Node::Group {
             id: format!("{layer}#{id}"),
@@ -351,7 +525,7 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
 }
 
 /// A camera's Camera Options, in AE's order.
-const CAMERA_OPTIONS: [&str; 13] = [
+pub(crate) const CAMERA_OPTIONS: [&str; 13] = [
     "camera:zoom",
     "camera:depth_of_field",
     "camera:focus_distance",
@@ -380,16 +554,85 @@ const MATERIAL_OPTIONS: [&str; 9] = [
     "material:metal",
 ];
 
+/// The Advanced 3D renderer's Material Options, in AE 26's order: Shadow
+/// Color in place of Light Transmission. (AE hides the legacy transparency,
+/// refraction and reflection options with it; their values stay in the
+/// project.)
+const ADVANCED_3D_MATERIAL_OPTIONS: [&str; 9] = [
+    "material:casts_shadows",
+    "material:accepts_shadows",
+    "material:accepts_lights",
+    "material:shadow_color",
+    "material:ambient",
+    "material:diffuse",
+    "material:specular_intensity",
+    "material:specular_shininess",
+    "material:metal",
+];
+
+/// The Cinema 4D renderer's Material Options, in AE 26's order.
+const CINEMA_4D_MATERIAL_OPTIONS: [&str; 12] = [
+    "material:casts_shadows",
+    "material:accepts_shadows",
+    "material:accepts_lights",
+    "material:appears_in_reflections",
+    "material:ambient",
+    "material:diffuse",
+    "material:specular_intensity",
+    "material:specular_shininess",
+    "material:metal",
+    "material:reflection_intensity",
+    "material:reflection_sharpness",
+    "material:reflection_rolloff",
+];
+
+/// Advanced 3D Geometry Options of text and shape layers, in AE's order.
+const GEOMETRY_OPTIONS: [&str; 5] = [
+    "geometry:bevel_style",
+    "geometry:bevel_direction",
+    "geometry:bevel_depth",
+    "geometry:hole_bevel_depth",
+    "geometry:extrusion_depth",
+];
+
+/// `layer`'s comp's 3D renderer token (`classic_3d` when unset).
+fn renderer(stage: &Stage, layer: &PrimPath) -> String {
+    query::owning_comp(stage, layer)
+        .and_then(|c| stage.prim(&c))
+        .and_then(|v| query::static_value(&v, "renderer"))
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "classic_3d".into())
+}
+
+fn material_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
+    match renderer(stage, layer).as_str() {
+        "advanced_3d" => ADVANCED_3D_MATERIAL_OPTIONS.to_vec(),
+        "cinema_4d" => CINEMA_4D_MATERIAL_OPTIONS.to_vec(),
+        _ => MATERIAL_OPTIONS.to_vec(),
+    }
+}
+
 /// A light's Light Options for its type, in AE's order: ambient lights have
 /// only intensity and colour, parallel lights no falloff, spots a cone.
-fn light_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
+pub(crate) fn light_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
     let ty = stage
         .prim(layer)
         .and_then(|v| query::static_value(&v, "light:type"))
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_else(|| "spot".into());
+    if ty == "environment" {
+        // AE's order: the picture and how it shows, then its light.
+        return vec![
+            "light:source",
+            "light:background_visible",
+            "light:background_opacity",
+            "light:background_blur",
+            "light:intensity",
+            "light:color",
+        ];
+    }
     let mut attrs = vec!["light:intensity", "light:color"];
-    if ty == "ambient" || ty == "environment" {
+    if ty == "ambient" {
         return attrs;
     }
     if ty == "spot" {
@@ -407,63 +650,124 @@ fn light_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
 }
 
 /// Animator properties in AE's order.
-const ANIMATOR_ATTRS: [&str; 12] = [
+const ANIMATOR_ATTRS: [&str; 27] = [
     "animator:anchor_point",
     "animator:position",
     "animator:scale",
     "animator:skew",
+    "animator:skew_axis",
+    "animator:rotation_x",
+    "animator:rotation_y",
     "animator:rotation",
     "animator:opacity",
     "animator:fill_color",
+    "animator:fill_hue",
+    "animator:fill_saturation",
+    "animator:fill_brightness",
+    "animator:fill_opacity",
     "animator:stroke_color",
+    "animator:stroke_hue",
+    "animator:stroke_saturation",
+    "animator:stroke_brightness",
+    "animator:stroke_opacity",
     "animator:stroke_width",
     "animator:tracking",
+    "animator:line_anchor",
     "animator:line_spacing",
+    "animator:character_range",
+    "animator:character_value",
+    "animator:character_offset",
     "animator:blur",
 ];
 
 /// "Animator N" (AE: 动画制作工具 N): its Range Selectors, then the properties it
 /// was given. The group id ends in `#animator` (the Timeline's Add menu reads it).
 fn animator_node(stage: &Stage, animator: &PrimPath, n: usize) -> Node {
+    use bae_motion::text_animators::selector_kind;
     use bae_motion::text_animators::selectors_of;
-    let mut children: Vec<Node> = selectors_of(stage, animator)
+    let selectors = selectors_of(stage, animator);
+    let mut children: Vec<Node> = selectors
         .iter()
         .enumerate()
-        .map(|(j, sel)| Node::Group {
-            id: format!("{sel}#selector"),
-            label: format!("{} {}", tr("Range Selector"), j + 1),
-            children: vec![
-                prop(stage, sel, "start", false),
-                prop(stage, sel, "end", false),
-                prop(stage, sel, "offset", false),
-                Node::Group {
-                    id: format!("{sel}#advanced"),
-                    label: tr("Advanced").to_owned(),
-                    children: [
-                        "units",
-                        "based_on",
+        .map(|(j, sel)| {
+            let kind = selector_kind(stage, sel);
+            // AE numbers each kind on its own: Range Selector 1, Wiggly Selector 1.
+            let n = selectors[..j]
+                .iter()
+                .filter(|s| selector_kind(stage, s) == kind)
+                .count()
+                + 1;
+            let props = |attrs: &[&str]| -> Vec<Node> {
+                attrs.iter().map(|a| prop(stage, sel, a, false)).collect()
+            };
+            let (title, children) = match kind.as_str() {
+                // AE-TXT-075's order.
+                "wiggly" => (
+                    "Wiggly Selector",
+                    props(&[
                         "mode",
-                        "amount",
-                        "shape",
-                        "smoothness",
-                        "ease_high",
-                        "ease_low",
-                        "randomize_order",
+                        "max_amount",
+                        "min_amount",
+                        "based_on",
+                        "wiggles_per_second",
+                        "correlation",
+                        "temporal_phase",
+                        "spatial_phase",
+                        "lock_dimensions",
                         "random_seed",
-                    ]
-                    .iter()
-                    .map(|a| prop(stage, sel, a, false))
-                    .collect(),
-                },
-            ],
+                    ]),
+                ),
+                "expression" => ("Expression Selector", props(&["based_on", "amount"])),
+                _ => (
+                    "Range Selector",
+                    vec![
+                        prop(stage, sel, "start", false),
+                        prop(stage, sel, "end", false),
+                        prop(stage, sel, "offset", false),
+                        Node::Group {
+                            id: format!("{sel}#advanced"),
+                            label: tr("Advanced").to_owned(),
+                            children: props(&[
+                                "units",
+                                "based_on",
+                                "mode",
+                                "amount",
+                                "shape",
+                                "smoothness",
+                                "ease_high",
+                                "ease_low",
+                                "randomize_order",
+                                "random_seed",
+                            ]),
+                        },
+                    ],
+                ),
+            };
+            Node::Group {
+                id: format!("{sel}#selector"),
+                label: format!("{} {n}", tr(title)),
+                children,
+            }
         })
         .collect();
+    // Per-character 3D: Rotation is Z Rotation (AE).
+    let per_char_3d = query::owning_layer(stage, animator)
+        .is_some_and(|l| bae_motion::text_outlines::per_character_3d(stage, &l));
     children.extend(
         ANIMATOR_ATTRS
             .iter()
             .filter(|a| query::attr_spec(stage, animator, a).is_some())
-            .map(|a| prop(stage, animator, a, false)),
+            .map(|a| prop(stage, animator, a, per_char_3d)),
     );
+    // Variable Font Axes come last (AE's Font Axis properties).
+    if let Some(view) = stage.prim(animator) {
+        children.extend(
+            view.attr_names()
+                .into_iter()
+                .filter(|a| a.starts_with(bae_model::schema::TEXT_AXIS_PREFIX))
+                .map(|a| prop(stage, animator, a, false)),
+        );
+    }
     let name = stage
         .prim(animator)
         .and_then(|v| query::static_value(&v, "name"))
@@ -490,10 +794,16 @@ pub(crate) fn effect_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             if !v.is_a(&PrimType::EFFECT) {
                 return None;
             }
+            let match_name_of = query::static_value(&v, "match_name")
+                .and_then(|m| m.as_str().map(str::to_owned))
+                .unwrap_or_default();
             let mut params: Vec<&str> = v
                 .attr_names()
                 .into_iter()
                 .filter(|n| n.starts_with("param:"))
+                // The Puppet effect's traced outline is data, shown as its
+                // Mesh group (AE's Auto-traced Shapes has no value).
+                .filter(|n| !(match_name_of == bae_motion::puppet::PUPPET && *n == "param:0006"))
                 .collect();
             params.sort_unstable();
             let match_name = query::static_value(&v, "match_name")
@@ -511,6 +821,9 @@ pub(crate) fn effect_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
                         }),
                 })
                 .collect();
+            if match_name == bae_motion::puppet::PUPPET {
+                children.extend(puppet_mesh(stage, layer, &e));
+            }
             if match_name == bae_motion::paint::PAINT {
                 children.extend(paint_strokes(stage, layer, &e));
             }
@@ -523,6 +836,18 @@ pub(crate) fn effect_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
         .collect()
 }
 
+/// A pin's name as AE shows it in the UI language ("Puppet Pin 1" → "操控点 1").
+fn pin_label(stage: &Stage, pin: &PrimPath) -> String {
+    let name = query::display_name_of(stage, pin);
+    ["Puppet Pin", "Overlap", "Starch"]
+        .into_iter()
+        .find_map(|base| {
+            let n = name.strip_prefix(base)?.strip_prefix(' ')?;
+            n.parse::<u32>().ok().map(|n| format!("{} {n}", tr(base)))
+        })
+        .unwrap_or(name)
+}
+
 /// A stroke's name as AE shows it in the UI language ("Brush 1" → "画笔 1").
 fn stroke_label(stage: &Stage, stroke: &PrimPath) -> String {
     let name = query::display_name_of(stage, stroke);
@@ -533,6 +858,91 @@ fn stroke_label(stage: &Stage, stroke: &PrimPath) -> String {
             n.parse::<u32>().ok().map(|n| format!("{} {n}", tr(base)))
         })
         .unwrap_or(name)
+}
+
+/// The Puppet effect's Mesh 1 group (AE): Deform with the Position, Bend and
+/// Advanced pins, then Overlap and Starch with theirs.
+fn puppet_mesh(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Option<Node> {
+    let pins = bae_motion::puppet::pins_of(stage, effect);
+    if pins.is_empty() {
+        return None;
+    }
+    let kind = |p: &PrimPath| {
+        stage
+            .prim(p)
+            .and_then(|v| query::static_value(&v, "pin_type"))
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_else(|| "position".to_owned())
+    };
+    let pin_node = |p: &PrimPath, attrs: &[(&str, &str)]| Node::Group {
+        id: format!("{layer}#{p}"),
+        label: pin_label(stage, p),
+        children: attrs
+            .iter()
+            .map(|(attr, label)| Node::Prop {
+                path: p.clone(),
+                attr: (*attr).to_owned(),
+                label: tr(label).to_owned(),
+            })
+            .collect(),
+    };
+    // Bend and Advanced pins also turn and scale.
+    const TURNED: &[(&str, &str)] = &[
+        ("position", "Position"),
+        ("scale", "Scale"),
+        ("rotation", "Rotation"),
+    ];
+    let group = |id: &str, label: &str, kinds: &[&str], attrs: &[(&str, &str)]| {
+        let children: Vec<Node> = pins
+            .iter()
+            .filter(|p| kinds.contains(&kind(p).as_str()))
+            .map(|p| match kind(p).as_str() {
+                "bend" | "advanced" => pin_node(p, TURNED),
+                _ => pin_node(p, attrs),
+            })
+            .collect();
+        (!children.is_empty()).then(|| Node::Group {
+            id: format!("{layer}#{effect}#{id}"),
+            label: tr(label).to_owned(),
+            children,
+        })
+    };
+    let children: Vec<Node> = [
+        group(
+            "deform",
+            "Deform",
+            &["position", "bend", "advanced"],
+            &[("position", "Position")],
+        ),
+        group(
+            "overlap",
+            "Overlap",
+            &["overlap"],
+            &[
+                ("position", "Position"),
+                ("in_front", "In Front"),
+                ("extent", "Extent"),
+            ],
+        ),
+        group(
+            "starch",
+            "Starch",
+            &["starch"],
+            &[
+                ("position", "Position"),
+                ("amount", "Amount"),
+                ("extent", "Extent"),
+            ],
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    Some(Node::Group {
+        id: format!("{layer}#{effect}#mesh"),
+        label: format!("{} 1", tr("Mesh")),
+        children,
+    })
 }
 
 /// The Paint effect's strokes, newest first (AE): each with its Path, Stroke
@@ -597,6 +1007,34 @@ fn paint_strokes(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Vec<Node
         .collect()
 }
 
+/// The Timeline name of property `attr` of `path` ("Position", an effect
+/// parameter's name).
+pub(crate) fn prop_label(stage: &Stage, path: &PrimPath, attr: &str) -> Option<String> {
+    let layer = query::owning_layer(stage, path)?;
+    let mut all = Vec::new();
+    flatten_props(&layer_tree(stage, &layer), &mut all);
+    all.into_iter().find_map(|n| match n {
+        Node::Prop {
+            path: p,
+            attr: a,
+            label,
+        } if p == *path && a == attr => Some(label),
+        _ => None,
+    })
+}
+
+/// Every property of `layer` (`path`, `attr`), in the Timeline's order.
+pub(crate) fn all_props(stage: &Stage, layer: &PrimPath) -> Vec<(PrimPath, String)> {
+    let mut all = Vec::new();
+    flatten_props(&layer_tree(stage, layer), &mut all);
+    all.into_iter()
+        .filter_map(|n| match n {
+            Node::Prop { path, attr, .. } => Some((path, attr)),
+            Node::Group { .. } => None,
+        })
+        .collect()
+}
+
 fn flatten_props(nodes: &[Node], out: &mut Vec<Node>) {
     for n in nodes {
         match n {
@@ -635,6 +1073,17 @@ pub(crate) fn revealed_mask_attrs(list: &[String]) -> Vec<&'static str> {
 }
 
 pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<Node> {
+    // Groups the timeline opens itself (E, M, MM, F, LL): no layer property.
+    if let Reveal::Attrs(list) = reveal
+        && list.iter().all(|a| {
+            matches!(
+                a.as_str(),
+                "effects" | "masks" | "mask_path" | "mask_feather" | "audio:waveform"
+            )
+        })
+    {
+        return Vec::new();
+    }
     let mut all = Vec::new();
     flatten_props(&layer_tree(stage, layer), &mut all);
     all.into_iter()
@@ -642,10 +1091,12 @@ pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<
             let Node::Prop { path, attr, .. } = n else {
                 return false;
             };
-            let spec = query::attr_spec(stage, path, attr);
+            let spec = || query::attr_spec(stage, path, attr);
             match reveal {
-                Reveal::Animated => spec.is_some_and(|s| s.is_animated() || s.expression.is_some()),
-                Reveal::Modified => spec.is_some_and(|s| !s.is_empty()),
+                Reveal::Animated => {
+                    spec().is_some_and(|s| s.is_animated() || s.expression.is_some())
+                }
+                Reveal::Modified => spec().is_some_and(|s| !s.is_empty()),
                 Reveal::Props(list) => list.iter().any(|(p, a)| p == path && a == attr),
                 Reveal::Attrs(list) => {
                     path == layer
@@ -658,4 +1109,87 @@ pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<
             }
         })
         .collect()
+}
+
+/// A data layer's Data group: Number of Rows (CSV / TSV), then Outline with
+/// the file's values as AE names them (`bae_model::data`).
+pub(crate) fn data_node(stage: &Stage, layer: &PrimPath) -> Option<Node> {
+    use bae_model::data::{NodeKind, OutlineNode};
+    let (_, data) = bae_motion::data::layer_data(stage, layer)?;
+    fn walk(layer: &PrimPath, nodes: &[OutlineNode]) -> Vec<Node> {
+        nodes
+            .iter()
+            .map(|n| match &n.kind {
+                NodeKind::Group(children) => Node::Group {
+                    id: format!("{layer}#{}", bae_motion::data::stream_attr(&n.path)),
+                    label: n.name.clone(),
+                    children: walk(layer, children),
+                },
+                _ => Node::Prop {
+                    path: layer.clone(),
+                    attr: bae_motion::data::stream_attr(&n.path),
+                    label: n.name.clone(),
+                },
+            })
+            .collect()
+    }
+    let mut children = Vec::new();
+    if data.rows().is_some() {
+        children.push(Node::Prop {
+            path: layer.clone(),
+            attr: bae_motion::data::ROWS.into(),
+            label: tr("Number of Rows").into(),
+        });
+    }
+    children.push(Node::Group {
+        id: format!("{layer}#data/outline"),
+        label: "Outline".into(),
+        children: walk(layer, &data.outline()),
+    });
+    Some(Node::Group {
+        id: format!("{layer}#data"),
+        label: tr("Data").into(),
+        children,
+    })
+}
+
+/// A pre-comp layer's Essential Properties: one row per property its comp
+/// publishes (the layer's `essential:` attribute), groups as groups.
+pub(crate) fn essential_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
+    use bae_model::essential;
+    let Some(comp) = essential::layer_comp(stage, layer) else {
+        return Vec::new();
+    };
+    let Some(folder) = essential::folder(&comp) else {
+        return Vec::new();
+    };
+    fn walk(stage: &Stage, layer: &PrimPath, parent: &PrimPath) -> Vec<Node> {
+        let mut out = Vec::new();
+        for entry in stage.children(parent) {
+            let Some(view) = stage.prim(&entry) else {
+                continue;
+            };
+            let name = bae_motion::query::static_value(&view, "name")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_else(|| entry.name().to_owned());
+            if view.is_a(&PrimType::ESSENTIAL_GROUP) {
+                let children = walk(stage, layer, &entry);
+                if !children.is_empty() {
+                    out.push(Node::Group {
+                        id: format!("{layer}#essential/{}", entry.name()),
+                        label: name,
+                        children,
+                    });
+                }
+            } else if view.is_a(&PrimType::ESSENTIAL_PROPERTY) {
+                out.push(Node::Prop {
+                    path: layer.clone(),
+                    attr: essential::override_attr(&entry),
+                    label: name,
+                });
+            }
+        }
+        out
+    }
+    walk(stage, layer, &folder)
 }

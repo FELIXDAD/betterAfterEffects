@@ -42,36 +42,159 @@ impl Span {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Render {
+    pub span: Span,
+    pub resolution: QueueResolution,
+    /// Proxy Use; templates saved before it was stored use none.
+    #[serde(default, with = "proxy_use")]
+    pub proxy_use: ProxyUse,
+}
+
+/// [`ProxyUse`] in template files: `none`, `comps`, `all`, `current`.
+mod proxy_use {
+    use super::ProxyUse;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    const IDS: [(ProxyUse, &str); 4] = [
+        (ProxyUse::None, "none"),
+        (ProxyUse::CompsOnly, "comps"),
+        (ProxyUse::All, "all"),
+        (ProxyUse::Current, "current"),
+    ];
+
+    pub fn serialize<S: Serializer>(v: &ProxyUse, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(
+            IDS.iter()
+                .find(|(p, _)| p == v)
+                .map_or("none", |(_, id)| id),
+        )
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<ProxyUse, D::Error> {
+        let id = String::deserialize(d)?;
+        Ok(IDS
+            .iter()
+            .find(|(_, i)| *i == id)
+            .map_or(ProxyUse::None, |(p, _)| *p))
+    }
+}
+
+impl Render {
+    pub fn capture(item: &QueueItem, comp: &CompInfo) -> Self {
+        Self {
+            span: Span::capture(item, comp),
+            resolution: item.resolution,
+            proxy_use: item.proxy_use,
+        }
+    }
+
+    pub fn apply(&self, item: &mut QueueItem, comp: &CompInfo) {
+        (item.start, item.end) = self.span.range(comp);
+        item.resolution = self.resolution;
+        item.proxy_use = self.proxy_use;
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Output {
     format: String,
     alpha: bool,
     mbps: f64,
+    /// Templates saved before it was stored wrote PCM, like new modules.
+    #[serde(default = "pcm_by_default")]
+    pub pcm_audio: bool,
+    /// Channels: Alpha (with `alpha`).
+    #[serde(default)]
+    alpha_only: bool,
+    /// Bits per channel; older templates: the format's default.
+    #[serde(default)]
+    bits: Option<u8>,
+    /// Color: Straight (Unmatted).
+    #[serde(default)]
+    straight: bool,
+    #[serde(default)]
+    compression: Option<String>,
+    /// Resize and Crop.
+    #[serde(default)]
+    geometry: OutputGeometry,
+    /// Sound; older templates: the format's default.
+    #[serde(default)]
+    audio: Option<QueueAudio>,
+}
+
+fn pcm_by_default() -> bool {
+    true
 }
 
 impl Output {
     pub fn capture(module: &QueueOutput) -> Self {
         Self {
             format: module.format.name().into(),
-            alpha: module.channels == Channels::RgbAlpha,
+            alpha: module.channels != Channels::Rgb,
             mbps: module.bit_rate_mbps,
+            pcm_audio: module.pcm_audio,
+            alpha_only: module.channels == Channels::Alpha,
+            bits: Some(module.bits),
+            straight: module.straight,
+            compression: module.compression.clone(),
+            geometry: module.geometry.clone(),
+            audio: Some(module.audio),
         }
     }
 
     pub fn settings(&self) -> Option<OmSettings> {
         let format = ExportFormat::parse(&self.format)?;
-        let channels = if self.alpha && supports_alpha(format) {
-            Channels::RgbAlpha
-        } else {
-            Channels::Rgb
+        let channels = match (self.alpha && supports_alpha(format), self.alpha_only) {
+            (false, _) => Channels::Rgb,
+            (true, true) => Channels::Alpha,
+            (true, false) => Channels::RgbAlpha,
         };
         Some((format, channels, self.mbps))
+    }
+
+    /// The template's settings on `module` (its file name stays).
+    pub fn apply(&self, module: &mut QueueOutput) {
+        let Some((format, channels, rate)) = self.settings() else {
+            return;
+        };
+        module.set_format(format);
+        module.channels = channels;
+        module.bit_rate_mbps = rate;
+        module.pcm_audio = self.pcm_audio;
+        module.bits = self
+            .bits
+            .filter(|b| depths(format).contains(b))
+            .unwrap_or_else(|| default_bits(format));
+        module.straight = self.straight;
+        module.compression = self.compression.clone();
+        module.geometry = self.geometry.clone();
+        module.audio = self
+            .audio
+            .filter(|a| audio_rates(format, module.pcm_audio).contains(&a.rate))
+            .unwrap_or_else(|| QueueAudio::for_format(format));
+    }
+
+    /// `module` has exactly these settings.
+    pub fn matches(&self, module: &QueueOutput) -> bool {
+        let mut copy = module.clone();
+        self.apply(&mut copy);
+        copy.format == module.format
+            && copy.channels == module.channels
+            && (!has_bit_rate(module.format)
+                || (copy.bit_rate_mbps - module.bit_rate_mbps).abs() < 1e-6)
+            && (!module.format.is_quicktime() || copy.pcm_audio == module.pcm_audio)
+            && copy.bits == module.bits
+            && copy.straight == module.straight
+            && copy.compression == module.compression
+            && copy.geometry == module.geometry
+            && (module.format.is_image() || copy.audio == module.audio)
     }
 }
 
 #[derive(Debug)]
 pub(super) enum Template {
-    Render(Span),
+    Render(Render),
     Output(Output),
     Filename(String),
     DefaultFilename(String),
@@ -80,7 +203,7 @@ pub(super) enum Template {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Library {
-    pub render: BTreeMap<String, Span>,
+    pub render: BTreeMap<String, Render>,
     pub outputs: BTreeMap<String, Output>,
     pub names: BTreeMap<String, String>,
     pub default_name: Option<String>,
@@ -88,7 +211,23 @@ pub(super) struct Library {
 
 impl VersionedSettings for Library {
     const KIND: &'static str = "render-queue-templates";
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
+
+    /// Version 1 stored a render template as its time span only: it rendered
+    /// at full resolution.
+    fn migrate(from: u32, mut data: serde_json::Value) -> Result<serde_json::Value, String> {
+        if from == 1
+            && let Some(render) = data.get_mut("render").and_then(|r| r.as_object_mut())
+        {
+            for template in render.values_mut() {
+                *template = serde_json::json!({
+                    "span": template.take(),
+                    "resolution": QueueResolution::Full,
+                });
+            }
+        }
+        Ok(data)
+    }
 }
 
 #[derive(Debug)]
@@ -140,7 +279,7 @@ impl Store {
 
 impl bae_gpu::WarmUp for Store {
     fn name(&self) -> &str {
-        "render queue templates and output formats"
+        "render queue templates"
     }
     fn run(&self, _: &Arc<GpuContext>) -> Result<(), String> {
         if self.snapshot().is_none()
@@ -152,9 +291,6 @@ impl bae_gpu::WarmUp for Store {
                 .unwrap_or_else(|e| e.into_inner())
                 .get_or_insert_with(|| Arc::new(saved));
         }
-        #[cfg(windows)]
-        MOVIE_ENCODERS
-            .get_or_init(|| [ExportFormat::H264, ExportFormat::Hevc].map(format_available));
         Ok(())
     }
 }
@@ -202,7 +338,7 @@ impl NameDialog {
                     match &self.value {
                         Template::Filename(_) | Template::DefaultFilename(_) => false,
                         Template::Render(_) => {
-                            !RS_TEMPLATES.iter().any(|s| reserved(s))
+                            !RS_TEMPLATES.iter().any(|(s, ..)| reserved(s))
                                 && !library.render.keys().any(|s| taken(s))
                         }
                         Template::Output(_) => {

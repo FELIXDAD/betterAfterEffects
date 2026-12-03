@@ -48,7 +48,9 @@ pub fn prewarm_audio_analysis() {
 struct NestedSwitches {
     quality: bae_anim::LayerQuality,
     effects_off: bool,
-    frame_blending_off: bool,
+    /// Frame blending for a nested comp's footage, set by the comps and
+    /// pre-comp layers above; `None`: the comp's own Enable Frame Blending.
+    frame_blending: Option<bool>,
     motion_blur_off: bool,
 }
 
@@ -57,12 +59,37 @@ impl NestedSwitches {
         Self {
             quality: self.quality.min(layer.switches.quality),
             effects_off: self.effects_off || !layer.switches.effects,
-            frame_blending_off: self.frame_blending_off || !comp.frame_blending,
+            // Measured in AE 26.2: nested footage blends when the comp above
+            // enables frame blending or the pre-comp layer's switch is on
+            // (also with that comp's switch off); the nested comp's own
+            // switch does not count. A pre-comp's frames are never mixed.
+            frame_blending: Some(
+                self.frame_blending(comp) || layer.switches.frame_blending != FrameBlending::Off,
+            ),
             motion_blur_off: self.motion_blur_off
                 || !comp.motion_blur.enabled
                 || !layer.switches.motion_blur,
         }
     }
+
+    /// Whether `comp`'s footage layers with the switch on blend.
+    fn frame_blending(self, comp: &EvaluatedComp) -> bool {
+        self.frame_blending.unwrap_or(comp.frame_blending)
+    }
+}
+
+/// Which proxies a conversion draws (AE Render Settings ▸ Proxy Use).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ProxyUse {
+    /// Use No Proxies (renders, unless their settings say otherwise).
+    #[default]
+    None,
+    /// Use Comp Proxies Only: comps' proxies, on or off.
+    CompsOnly,
+    /// Use All Proxies: every proxy, on or off.
+    All,
+    /// Current Settings: the proxies that are on (previews).
+    Current,
 }
 
 /// [`CompEvaluator`] backed by `bae_anim::Evaluator` (keeps compiled comps across
@@ -81,6 +108,7 @@ pub struct AnimEvaluator {
     assets: AssetFiles,
     purpose: RenderPurpose,
     propagate_switches: bool,
+    proxies: ProxyUse,
     warnings: Vec<String>,
     /// Shape and text layers' content of the previous conversion, by layer:
     /// reused while what the provider draws is unchanged, so a layer that only
@@ -106,6 +134,7 @@ impl AnimEvaluator {
             assets: AssetFiles::new(base_dir),
             purpose: RenderPurpose::Final,
             propagate_switches: true,
+            proxies: ProxyUse::None,
             warnings: Vec::new(),
             customs: rustc_hash::FxHashMap::default(),
         }
@@ -128,7 +157,81 @@ impl AnimEvaluator {
     #[must_use]
     pub fn with_purpose(mut self, purpose: RenderPurpose) -> Self {
         self.purpose = purpose;
+        // AE previews draw every proxy that is on; renders none by default.
+        if purpose == RenderPurpose::Preview {
+            self.proxies = ProxyUse::Current;
+        }
         self
+    }
+
+    /// Which proxies to draw (Render Settings ▸ Proxy Use).
+    pub fn set_proxy_use(&mut self, proxies: ProxyUse) {
+        self.proxies = proxies;
+    }
+
+    /// The proxy of `item` to draw and its file, when proxies of its kind are
+    /// used, it has one (that is on, for Current Settings) and the file is there (else the original
+    /// is drawn, with a warning).
+    fn proxy_for(
+        &mut self,
+        stage: &Stage,
+        item: &PrimPath,
+        comp: bool,
+    ) -> Option<(PrimPath, Option<PathBuf>)> {
+        let proxy = match self.proxies {
+            ProxyUse::None => return None,
+            ProxyUse::CompsOnly if !comp => return None,
+            ProxyUse::Current => bae_model::asset::proxy_in_use(stage, item)?,
+            ProxyUse::CompsOnly | ProxyUse::All => bae_model::asset::proxy_of(stage, item)?,
+        };
+        let view = stage.prim(&proxy)?;
+        match self.assets.file(&view) {
+            Ok(Some(file)) => Some((proxy, Some(file))),
+            _ => {
+                self.warn(format!(
+                    "{item}: the proxy file is missing; the original is used"
+                ));
+                None
+            }
+        }
+    }
+
+    /// Footage drawing `proxy` (with `file`) for `item` at `size` from
+    /// `source_time`.
+    fn proxy_footage(
+        stage: &Stage,
+        item: &PrimPath,
+        proxy: PrimPath,
+        file: Option<PathBuf>,
+        size: [u32; 2],
+        source_time: Time,
+    ) -> FootageRef {
+        let view = stage.prim(&proxy);
+        let kind = view
+            .as_ref()
+            .and_then(|v| v.value("kind").and_then(|k| k.as_str().map(str::to_owned)));
+        FootageRef {
+            name: crate::input::item_name_of(stage, item),
+            file_revision: view.as_ref().map_or(0, bae_model::asset::file_revision),
+            psd_layer: None,
+            file,
+            size: (size[0] > 0 && size[1] > 0).then_some(size),
+            source_time,
+            alphabetical: view.as_ref().is_some_and(|v| {
+                v.value("sequence:pattern")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|s| s.starts_with("*."))
+            }),
+            sequence: (kind.as_deref() == Some("sequence")).then(|| {
+                match view.as_ref().and_then(|v| v.value("frame_rate")) {
+                    Some(bae_model::Value::FrameRate(rate)) => *rate,
+                    _ => bae_model::FrameRate::FPS_30,
+                }
+            }),
+            blend: None,
+            proxy_of: Some(item.clone()),
+            asset: proxy,
+        }
     }
 
     /// Apply composition switches recursively when rendering nested comp instances.
@@ -206,15 +309,18 @@ impl AnimEvaluator {
         ec: &EvaluatedComp,
         depth: usize,
     ) -> Result<RenderComp, RenderError> {
-        self.convert_nested(stage, ec, depth, NestedSwitches::default())
+        self.convert_nested(stage, ec, depth, NestedSwitches::default(), None)
     }
 
+    /// `instance`: the pre-comp layer showing `ec` and its layer time (its
+    /// Essential Properties apply to the motion-blur samples too).
     fn convert_nested(
         &mut self,
         stage: &Stage,
         ec: &EvaluatedComp,
         depth: usize,
         inherited: NestedSwitches,
+        instance: Option<(&PrimPath, Time)>,
     ) -> Result<RenderComp, RenderError> {
         #[cfg(feature = "media")]
         if depth == 0
@@ -239,11 +345,21 @@ impl AnimEvaluator {
             lights: comp_lights(ec).to_vec(),
             motion_blur: None,
         };
-        let mut samples = match if inherited.motion_blur_off {
-            None
+        // AE's Draft 3D (AE-CMP-409): previews of a comp with the switch on
+        // draw its 3D layers unlit, without shadows or depth of field; renders
+        // never change.
+        if self.purpose == RenderPurpose::Preview && draft_3d(stage, &ec.path) {
+            rc.lights.clear();
+            if let Some(camera) = rc.camera.as_mut() {
+                camera.depth_of_field = false;
+            }
+        }
+        let (blur, mut mask_motion) = if inherited.motion_blur_off {
+            (None, Vec::new())
         } else {
-            self.motion_samples(stage, ec)?
-        } {
+            self.motion_samples(stage, ec, instance)?
+        };
+        let mut samples = match blur {
             Some((mb, samples)) => {
                 rc.motion_blur = Some(Arc::new(mb));
                 samples
@@ -255,6 +371,14 @@ impl AnimEvaluator {
             if let Some(s) = samples.get_mut(i) {
                 out.motion_samples = std::mem::take(s).into();
             }
+            // Layer > Mask > Motion Blur: the mask paths across the shutter.
+            if let Some(masks) = mask_motion.get_mut(i) {
+                for (path, shapes) in masks.drain(..) {
+                    if let Some(m) = out.masks.iter_mut().find(|m| m.path == path) {
+                        m.motion = shapes;
+                    }
+                }
+            }
             rc.layers.push(out);
         }
         rc.photoshop_clipping_visibility(stage);
@@ -262,12 +386,14 @@ impl AnimEvaluator {
         // hidden, not a parent or an active layer's matte): the frame does not
         // depend on their content (cache invalidation, `RenderLayer::inert`).
         let parents: Vec<usize> = ec.layers.iter().filter_map(|l| l.parent).collect();
-        let mattes: Vec<usize> = rc
+        let mut mattes: Vec<usize> = rc
             .layers
             .iter()
             .filter(|l| l.active)
             .filter_map(|l| l.track_matte.map(|m| m.layer))
             .collect();
+        // Environment lights read their source layer even when it is hidden.
+        mattes.extend(rc.lights.iter().filter_map(|l| Some(l.environment?.layer)));
         for (i, l) in rc.layers.iter_mut().enumerate() {
             l.inert = !(l.active && l.visible) && !parents.contains(&i) && !mattes.contains(&i);
         }
@@ -281,13 +407,23 @@ impl AnimEvaluator {
     /// The comp evaluated at its motion-blur sample times (AE-ANI-103): 03 puts
     /// the times on every blurred layer (both switches on); all layers of a comp
     /// share them. Returns the comp's samples and, per layer, its placement at
-    /// each time (empty for layers that are not blurred).
+    /// each time (empty for layers that are not blurred); and, per layer, the
+    /// paths of its masks whose own animation is blurred (Layer > Mask >
+    /// Motion Blur, AE-CMP-046: Same As Layer with the layer's switch, On with
+    /// the comp's alone) at those times, for masks that move in the shutter.
     #[allow(clippy::type_complexity)]
     fn motion_samples(
         &mut self,
         stage: &Stage,
         ec: &EvaluatedComp,
-    ) -> Result<Option<(CompMotionBlur, Vec<Vec<LayerSample>>)>, RenderError> {
+        instance: Option<(&PrimPath, Time)>,
+    ) -> Result<
+        (
+            Option<(CompMotionBlur, Vec<Vec<LayerSample>>)>,
+            Vec<Vec<(PrimPath, Vec<bae_model::BezierPath>)>>,
+        ),
+        RenderError,
+    > {
         let blurred = |l: &EvaluatedLayer| {
             l.active
                 && !l.motion_blur_times.is_empty()
@@ -296,14 +432,47 @@ impl AnimEvaluator {
                     LayerKind::Camera | LayerKind::Light | LayerKind::Audio
                 )
         };
-        let Some(times) = ec
+        let blurs_mask = |l: &EvaluatedLayer, m: &bae_anim::EvaluatedMask| match m.motion_blur {
+            bae_anim::MaskMotionBlur::SameAsLayer => blurred(l),
+            bae_anim::MaskMotionBlur::On => {
+                ec.motion_blur.enabled
+                    && l.active
+                    && !matches!(
+                        l.kind,
+                        LayerKind::Camera | LayerKind::Light | LayerKind::Audio
+                    )
+            }
+            bae_anim::MaskMotionBlur::Off => false,
+        };
+        let layer_times = ec
             .layers
             .iter()
             .find(|l| blurred(l))
-            .map(|l| l.motion_blur_times.clone())
-        else {
-            return Ok(None);
+            .map(|l| l.motion_blur_times.clone());
+        let any_layer = layer_times.is_some();
+        let masks_wanted = ec
+            .layers
+            .iter()
+            .any(|l| l.masks.iter().any(|m| blurs_mask(l, m)));
+        let Some(times) = layer_times.or_else(|| {
+            masks_wanted.then(|| {
+                ec.motion_blur
+                    .sample_times(ec.time, ec.frame_rate, ec.motion_blur.samples.max(1))
+            })
+        }) else {
+            return Ok((None, Vec::new()));
         };
+        let mut mask_paths: Vec<Vec<(PrimPath, Vec<bae_model::BezierPath>)>> = ec
+            .layers
+            .iter()
+            .map(|l| {
+                l.masks
+                    .iter()
+                    .filter(|m| blurs_mask(l, m))
+                    .map(|m| (m.path.clone(), Vec::with_capacity(times.len())))
+                    .collect()
+            })
+            .collect();
         let mut layers: Vec<Vec<LayerSample>> = vec![Vec::new(); ec.layers.len()];
         let mut cameras = Vec::with_capacity(times.len());
         let mut lights = Vec::with_capacity(times.len());
@@ -311,14 +480,21 @@ impl AnimEvaluator {
             // Transform-only sampling would be cheaper; 03 evaluates whole comps.
             let at = self
                 .inner
-                .evaluate_comp(stage, &ec.path, t)
+                .evaluate_comp_as(stage, &ec.path, t, instance)
                 .map_err(|e| RenderError::Other(format!("{}: {e}", ec.path)))?;
             if at.layers.len() != ec.layers.len() {
                 self.warn(format!(
                     "{}: layers changed between motion-blur samples",
                     ec.path
                 ));
-                return Ok(None);
+                return Ok((None, Vec::new()));
+            }
+            for (i, wanted) in mask_paths.iter_mut().enumerate() {
+                for (path, shapes) in wanted.iter_mut() {
+                    if let Some(m) = at.layers[i].masks.iter().find(|m| &m.path == path) {
+                        shapes.push(m.shape.clone());
+                    }
+                }
             }
             cameras.push(active_camera(&at));
             lights.push(comp_lights(&at));
@@ -332,7 +508,11 @@ impl AnimEvaluator {
                 }
             }
         }
-        Ok(Some((
+        // Masks that do not move within the shutter draw once.
+        for wanted in &mut mask_paths {
+            wanted.retain(|(_, shapes)| shapes.len() > 1 && shapes.iter().any(|p| p != &shapes[0]));
+        }
+        let blur = any_layer.then_some((
             CompMotionBlur {
                 times,
                 cameras,
@@ -340,7 +520,8 @@ impl AnimEvaluator {
                 adaptive_limit: ec.motion_blur.adaptive_limit,
             },
             layers,
-        )))
+        ));
+        Ok((blur, mask_paths))
     }
 
     fn layer(
@@ -355,10 +536,35 @@ impl AnimEvaluator {
         let mut out = RenderLayer::new(l.path.clone(), LayerContent::None);
         // The render queue renders at Best Settings (every layer, nested
         // ones too, at Best); the Quality switches only change previews.
+        // Advanced 3D extrudes 3D text and shape layers.
+        out.extrusion = match (&l.geometry, ec.advanced_3d, l.switches.three_d) {
+            (Some(g), true, true) => g.extrusion_depth,
+            _ => 0.0,
+        };
+        out.bevel = l
+            .geometry
+            .as_ref()
+            .filter(|_| out.extrusion > 0.0)
+            .and_then(|g| {
+                use crate::model::extrude::{Bevel, BevelStyle};
+                let style = match g.bevel_style {
+                    2 => BevelStyle::Angular,
+                    3 => BevelStyle::Concave,
+                    4 => BevelStyle::Convex,
+                    _ => return None,
+                };
+                (g.bevel_depth > 0.0).then_some(Bevel {
+                    style,
+                    depth: g.bevel_depth,
+                    hole_scale: g.hole_bevel_depth / 100.0,
+                    inward: g.bevel_direction == 2,
+                })
+            });
         out.quality = match self.purpose {
             RenderPurpose::Final => bae_anim::LayerQuality::Best,
             _ => inherited.quality.min(l.switches.quality),
         };
+        out.bicubic = l.switches.bicubic;
         out.time = l.layer_time;
         out.start_time = l.timing.start_time;
         out.time_scale = l.timing.stretch_percent() / 100.;
@@ -371,7 +577,7 @@ impl AnimEvaluator {
         if out.matrix_3d.is_some()
             && let Some(m) = &l.material
         {
-            out.material = material(m);
+            out.material = material(m, ec.advanced_3d);
         }
         out.opacity = l.opacity.clamp(0.0, 1.0) as f32;
         out.blend_mode = BlendMode::from_token(&l.blend_mode).unwrap_or_else(|| {
@@ -397,6 +603,8 @@ impl AnimEvaluator {
                     opacity: m.opacity.clamp(0.0, 1.0) as f32,
                     feather: m.feather.map(|v| v as f32),
                     expansion: m.expansion as f32,
+                    linear_falloff: m.linear_falloff,
+                    motion: Vec::new(),
                 })
                 .collect();
             out.layer_styles =
@@ -429,6 +637,11 @@ impl AnimEvaluator {
                         let strokes = crate::paint::strokes(&e.children, l.layer_time);
                         params.push((crate::paint::STROKES_PARAM, crate::paint::pack(&strokes)));
                         params.extend(crate::paint::source_params(&strokes));
+                    }
+                    // The Puppet effect's pins at this frame.
+                    if e.match_name == crate::puppet::PUPPET_EFFECT {
+                        let pins = crate::puppet::pins(&e.children);
+                        params.push((crate::puppet::PINS_PARAM, crate::puppet::pack(&pins)));
                     }
                     RenderEffect {
                         path: e.path.clone(),
@@ -504,7 +717,11 @@ impl AnimEvaluator {
             .and_then(|v| v.value("duration"))
             .and_then(Value::as_time)
             .unwrap_or(Time::MAX);
-        let timing = bae_anim::layer_timing(&view, comp_duration);
+        let mut timing = bae_anim::layer_timing(&view, comp_duration);
+        // A packaged trimmed clip: layer time `trim_start` is the file's start.
+        if let Some(start) = bae_model::AssetFile::from_prim(&asset).and_then(|f| f.trim_start) {
+            timing.start_time = timing.comp_time(start);
+        }
         let count = (duration * f64::from(RATE)).round().max(1.0) as usize;
         let samples = if let Some(preview) = &mut self.preview_audio {
             match preview.source(&asset, timing.layer_time(ec.time), &mut self.spectrum_plans) {
@@ -590,6 +807,9 @@ impl AnimEvaluator {
         ) {
             return Ok(LayerContent::None);
         }
+        if let Some(mesh) = &l.mesh {
+            return Ok(LayerContent::Mesh(Box::new(mesh.clone())));
+        }
         match &l.source {
             // Shape and text layers are drawn by 05's providers from the
             // evaluated layer (contents, source text, animators).
@@ -608,6 +828,8 @@ impl AnimEvaluator {
                         serde_json::to_vec(doc).unwrap_or_default().hash(h);
                     }
                     hash_prims(&l.text_animators, h);
+                    // Per-character 3D draws the characters as planes.
+                    l.switches.per_char_3d.hash(h);
                     // Text on a path: its options and the mask's shape.
                     if let Some(tp) = &l.text_path {
                         serde_json::to_vec(tp).unwrap_or_default().hash(h);
@@ -618,6 +840,21 @@ impl AnimEvaluator {
                 })
             })),
             LayerSource::None => Ok(LayerContent::None),
+            LayerSource::Comp { comp, time, .. }
+                if let Some((proxy, file)) = self.proxy_for(stage, comp, true) =>
+            {
+                // A comp proxy stands in for the whole nested comp.
+                let dim = |a: &str| {
+                    stage
+                        .prim(comp)
+                        .and_then(|v| v.value(a).and_then(|v| v.as_f64()))
+                        .map_or(0, |v| v.max(0.0) as u32)
+                };
+                let size = [dim("width"), dim("height")];
+                Ok(LayerContent::Footage(Self::proxy_footage(
+                    stage, comp, proxy, file, size, *time,
+                )))
+            }
             LayerSource::Comp { comp, nested, .. } => match nested {
                 // bae-anim evaluates nested comps itself (at the mapped time).
                 Some(nested) => {
@@ -626,7 +863,13 @@ impl AnimEvaluator {
                     } else {
                         NestedSwitches::default()
                     };
-                    let rc = self.convert_nested(stage, nested, depth + 1, switches)?;
+                    let rc = self.convert_nested(
+                        stage,
+                        nested,
+                        depth + 1,
+                        switches,
+                        Some((&l.path, l.layer_time)),
+                    )?;
                     Ok(LayerContent::Comp(Arc::new(rc)))
                 }
                 None => {
@@ -643,8 +886,23 @@ impl AnimEvaluator {
                     width: info.width,
                     height: info.height,
                 },
-                "footage" | "sequence" => LayerContent::Footage(FootageRef {
+                "footage" | "sequence" | "placeholder"
+                    if let Some((proxy, file)) = self.proxy_for(stage, asset, false) =>
+                {
+                    LayerContent::Footage(Self::proxy_footage(
+                        stage,
+                        asset,
+                        proxy,
+                        file,
+                        [info.width, info.height],
+                        *time,
+                    ))
+                }
+                // A placeholder (AE File ▸ Import ▸ Placeholder) has no file:
+                // AE's colour bars.
+                "footage" | "sequence" | "placeholder" => LayerContent::Footage(FootageRef {
                     asset: asset.clone(),
+                    name: crate::input::item_name_of(stage, asset),
                     file_revision: stage
                         .prim(asset)
                         .map_or(0, |v| bae_model::asset::file_revision(&v)),
@@ -660,7 +918,11 @@ impl AnimEvaluator {
                         None => None,
                     },
                     size: (info.width > 0 && info.height > 0).then_some([info.width, info.height]),
-                    source_time: *time,
+                    // A packaged trimmed clip starts later in the item's time.
+                    source_time: stage
+                        .prim(asset)
+                        .and_then(|v| bae_model::AssetFile::from_prim(&v))
+                        .map_or(*time, |f| f.file_time(*time)),
                     alphabetical: stage.prim(asset).is_some_and(|view| {
                         view.value("sequence:pattern")
                             .and_then(|v| v.as_str())
@@ -670,11 +932,52 @@ impl AnimEvaluator {
                         .then(|| info.frame_rate.unwrap_or(bae_model::FrameRate::FPS_30)),
                     blend: l
                         .frame_blend_span
-                        .filter(|_| !inherited.frame_blending_off)
+                        .filter(|_| inherited.frame_blending(ec))
                         .map(|span| FrameBlend {
                             span,
                             pixel_motion: l.switches.frame_blending == FrameBlending::PixelMotion,
                         }),
+                    proxy_of: None,
+                }),
+                // Illustrator / PDF footage: vectors drawn by its provider.
+                "vector" => {
+                    let file = match stage.prim(asset).map(|view| self.assets.file(&view)) {
+                        Some(Ok(file)) => file,
+                        Some(Err(message)) => {
+                            self.warn(format!("{}: {message}", l.path));
+                            None
+                        }
+                        None => None,
+                    };
+                    let mut h = FxHasher::default();
+                    crate::input::VECTOR_FOOTAGE_PROVIDER.hash(&mut h);
+                    file.hash(&mut h);
+                    stage
+                        .prim(asset)
+                        .map_or(0, |v| bae_model::asset::file_revision(&v))
+                        .hash(&mut h);
+                    LayerContent::Custom(CustomContent {
+                        provider: crate::input::VECTOR_FOOTAGE_PROVIDER.to_owned(),
+                        prim: l.path.clone(),
+                        size: (info.width > 0 && info.height > 0)
+                            .then_some([info.width, info.height]),
+                        hash: h.finish(),
+                        data: Arc::new(crate::input::VectorFootageRef {
+                            asset: asset.clone(),
+                            file,
+                        }),
+                    })
+                }
+                "model" => LayerContent::Model(crate::input::ModelRef {
+                    asset: asset.clone(),
+                    file: match stage.prim(asset).map(|view| self.assets.file(&view)) {
+                        Some(Ok(file)) => file,
+                        Some(Err(message)) => {
+                            self.warn(format!("{}: {message}", l.path));
+                            None
+                        }
+                        None => None,
+                    },
                 }),
                 _ => LayerContent::None,
             }),
@@ -817,6 +1120,7 @@ fn same_drawing(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
             }
             LayerKind::Text => {
                 a.text == b.text
+                    && a.switches.per_char_3d == b.switches.per_char_3d
                     && a.text_animators == b.text_animators
                     && a.text_path == b.text_path
                     && (b.text_path.is_none() || a.masks == b.masks)
@@ -869,6 +1173,14 @@ fn matte_mode(m: bae_anim::TrackMatte) -> Option<TrackMatteMode> {
 fn matrix_3d(l: &EvaluatedLayer) -> Option<DMat4> {
     (l.switches.three_d && !matches!(l.kind, LayerKind::Camera | LayerKind::Light))
         .then_some(l.world_matrix)
+}
+
+/// The comp's Draft 3D switch.
+fn draft_3d(stage: &Stage, comp: &PrimPath) -> bool {
+    stage
+        .prim(comp)
+        .and_then(|v| v.value("draft_3d").and_then(|v| v.as_bool()))
+        .unwrap_or(false)
 }
 
 /// The comp's active camera (03 picks it, AE-CMP-423).
@@ -958,6 +1270,9 @@ fn collapse_3d_precomps(ec: &EvaluatedComp, rc: &mut RenderComp) {
             if let Some(index) = &mut light.scope_below {
                 shift(index);
             }
+            if let Some(e) = &mut light.environment {
+                shift(&mut e.layer);
+            }
         }
         rc.layers.splice(i..=i, inner);
         i += n.max(1);
@@ -980,11 +1295,11 @@ fn comp_lights(ec: &EvaluatedComp) -> Arc<[Light]> {
         .iter()
         .enumerate()
         .filter(|(_, l)| l.switches.enabled && l.active)
-        .filter_map(|(i, l)| Some(light(i, l, l.light.as_ref()?)))
+        .filter_map(|(i, l)| Some(light(ec, i, l, l.light.as_ref()?)))
         .collect()
 }
 
-fn light(index: usize, l: &EvaluatedLayer, s: &LightState) -> Light {
+fn light(ec: &EvaluatedComp, index: usize, l: &EvaluatedLayer, s: &LightState) -> Light {
     use bae_anim::{LightFalloff, LightType};
     Light {
         kind: match s.light_type {
@@ -1011,11 +1326,27 @@ fn light(index: usize, l: &EvaluatedLayer, s: &LightState) -> Light {
         shadow_darkness: s.shadow_darkness as f32,
         shadow_diffusion: s.shadow_diffusion as f32,
         scope_below: l.switches.adjustment.then_some(index),
+        // The source is a 2D layer of the same comp (AE refuses 3D layers).
+        environment: (s.light_type == LightType::Environment)
+            .then_some(s.source)
+            .flatten()
+            .filter(|&src| ec.layers.get(src).is_some_and(|l| !l.switches.three_d))
+            .map(|layer| crate::light::EnvironmentSource {
+                layer,
+                background: s.background_visible.then(|| {
+                    [
+                        (s.background_opacity / 100.0).clamp(0.0, 1.0) as f32,
+                        (s.background_blur / 100.0).clamp(0.0, 1.0) as f32,
+                    ]
+                }),
+            }),
     }
 }
 
-/// Material Options of a 3D layer, as 03 evaluated them.
-fn material(m: &bae_anim::MaterialState) -> Material {
+/// Material Options of a 3D layer, as 03 evaluated them: what its comp's
+/// renderer shows (AE 26: Advanced 3D has Shadow Color and no Light
+/// Transmission; the legacy transparency and reflections no renderer draws).
+fn material(m: &bae_anim::MaterialState, advanced_3d: bool) -> Material {
     let mode = |v: u8| match v {
         1 => ShadowMode::On,
         2 => ShadowMode::Only,
@@ -1024,7 +1355,11 @@ fn material(m: &bae_anim::MaterialState) -> Material {
     let percent = |v: f64| v.clamp(0.0, 100.0) as f32;
     Material {
         casts_shadows: mode(m.casts_shadows),
-        light_transmission: percent(m.light_transmission),
+        light_transmission: if advanced_3d {
+            0.0
+        } else {
+            percent(m.light_transmission)
+        },
         accepts_shadows: mode(m.accepts_shadows),
         accepts_lights: m.accepts_lights,
         ambient: percent(m.ambient),
@@ -1032,6 +1367,12 @@ fn material(m: &bae_anim::MaterialState) -> Material {
         specular_intensity: percent(m.specular_intensity),
         specular_shininess: percent(m.specular_shininess),
         metal: percent(m.metal),
+        shadow_color: if advanced_3d {
+            let [r, g, b, _] = m.shadow_color;
+            [r as f32, g as f32, b as f32]
+        } else {
+            [0.0; 3]
+        },
     }
 }
 

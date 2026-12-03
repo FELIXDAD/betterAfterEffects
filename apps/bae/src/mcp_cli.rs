@@ -1,4 +1,5 @@
-//! `bae mcp`: serve a project to an agent over MCP (stdio).
+//! `bae mcp`: serve a project to an agent over MCP (stdio), or with `--attach`
+//! connect the agent to the running BAE (its MCP endpoint, `agent_host`).
 //!
 //! Lives in the app (like `export-json`) because `bae-agent` defines commands and so
 //! must not depend on `bae-platform`, where the CLI registry is. The server itself is
@@ -65,6 +66,13 @@ impl AppModule for McpCliModule {
                     .help("Do not save the project after every edit"),
             )
             .arg(
+                Arg::new("attach")
+                    .long("attach")
+                    .action(ArgAction::SetTrue)
+                    .conflicts_with_all(["project", "create", "name", "audit-log", "no-autosave"])
+                    .help("Connect to the running BAE instead: the agent edits the project open there, as you (relays stdin/stdout to its MCP endpoint)"),
+            )
+            .arg(
                 Arg::new("instructions")
                     .long("instructions")
                     .value_name("LANG")
@@ -75,6 +83,14 @@ impl AppModule for McpCliModule {
         })
         .with_run(|ctx| {
             let m = ctx.matches;
+            if m.get_flag("attach") {
+                let dirs = ctx
+                    .app
+                    .resource::<AppDirs>()
+                    .ok_or_else(|| anyhow::anyhow!("no state folder"))?;
+                attach(&dirs.state)?;
+                return Ok(ExitCode::SUCCESS);
+            }
             let project = match m.get_one::<PathBuf>("project") {
                 Some(path) if !path.exists() && m.get_flag("create") => {
                     let mut project = Project::new();
@@ -116,7 +132,7 @@ impl AppModule for McpCliModule {
                 permission,
                 autosave: !m.get_flag("no-autosave"),
                 lang,
-                instructions: None,
+                ..McpOptions::default()
             };
             if let Some(name) = &options.agent_name {
                 bae_agent::AgentIdentity::new(name)?;
@@ -130,8 +146,11 @@ impl AppModule for McpCliModule {
                 .iter()
                 .map(|e| e.item().clone())
                 .collect();
+            // Real frames for render_frame (a headless GPU made on first use).
+            let frames = Arc::new(crate::agent_render::GpuFrames::headless(ctx.app, &project));
             let workspace = Workspace::with_commands(project, module_commands);
             let server = BaeMcpServer::new(workspace.shared(), options)
+                .with_renderer(frames)
                 .with_audit_log(Arc::new(audit))
                 // Autosave failures in the app's words (issue #111).
                 .with_save_error_text(Arc::new(|path, error| {
@@ -144,4 +163,24 @@ impl AppModule for McpCliModule {
             tracing::warn!("mcp not registered: {error}");
         }
     }
+}
+
+/// `bae mcp --attach`: relay stdin/stdout to the endpoint of the BAE running for
+/// this user.
+fn attach(state_dir: &std::path::Path) -> anyhow::Result<()> {
+    let not_running = || {
+        anyhow::anyhow!("BAE is not running, or Preferences do not allow agents to connect (MCP)")
+    };
+    let info = crate::agent_host::read_endpoint_file(state_dir).map_err(|error| {
+        tracing::debug!("endpoint file: {error}");
+        not_running()
+    })?;
+    std::net::TcpStream::connect(("127.0.0.1", info.port)).map_err(|_| not_running())?;
+    bae_agent::http::relay(
+        info.port,
+        &info.token,
+        std::io::stdin().lock(),
+        std::io::stdout().lock(),
+    )?;
+    Ok(())
 }

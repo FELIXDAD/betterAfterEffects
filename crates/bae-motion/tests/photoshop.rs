@@ -1,3 +1,4 @@
+use bae_anim::glam::DVec3;
 use bae_interop_psd::{format::PsdFile, import::describe};
 use bae_model::{
     AuthorId, CommandRegistry, PrimPath, Stage, Value,
@@ -105,7 +106,33 @@ fn import_preserves_stack_masks_type_and_source_styles_and_undoes_once() {
     );
     let layers = stage.children(&comp.child("layers").unwrap());
     assert_eq!(layers.len(), 2);
+    // Type comes in as its pixels (AE); Layer > Create > Convert to Editable
+    // Text makes it a text layer with the type, the baseline where it was.
     let title = stage.prim(&layers[0]).unwrap();
+    assert_eq!(title.value("kind").and_then(Value::as_str), Some("footage"));
+    let world = |stage: &Stage, local: DVec3| {
+        let e = bae_anim::evaluate_comp(stage, &comp, bae_model::Time::ZERO).unwrap();
+        e.layer(&layers[0])
+            .unwrap()
+            .world_matrix
+            .transform_point3(local)
+    };
+    let (_, [ox, oy]) = bae_motion::text_convert::photoshop_text(&stage, &layers[0]).unwrap();
+    let baseline = world(&stage, DVec3::new(ox, oy, 0.0));
+    let converted = registry
+        .execute(
+            &mut stage,
+            &author,
+            "layer.convert_to_editable_text",
+            json!({"layers": [layers[0]]}),
+        )
+        .unwrap()
+        .output;
+    assert_eq!(converted["layers"][0].as_str(), Some(layers[0].as_str()));
+    assert!(world(&stage, DVec3::ZERO).abs_diff_eq(baseline, 1e-9));
+    let title = stage.prim(&layers[0]).unwrap();
+    assert_eq!(title.value("kind").and_then(Value::as_str), Some("text"));
+    assert!(title.value("source").is_none());
     let Some(Value::TextDocument(text)) = title.value("text:source") else {
         panic!("expected an editable point text layer")
     };
@@ -145,6 +172,7 @@ fn import_preserves_stack_masks_type_and_source_styles_and_undoes_once() {
         let style = stage.prim(&owner.child("layer_styles").unwrap()).unwrap();
         assert_eq!(style.value(&param_attr(106)), Some(&Value::Float(17.5)));
     }
+    assert!(stage.undo(&author).is_some(), "the conversion");
     assert!(stage.undo(&author).is_some());
     assert!(!stage.has_prim(&comp));
     assert!(stage.children(&target_layers).is_empty());

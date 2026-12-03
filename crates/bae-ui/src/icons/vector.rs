@@ -278,6 +278,78 @@ impl Raster {
     }
 }
 
+/// Strokes the contours of `icon` centred in `rect` (curves flattened),
+/// instead of filling them.
+pub(super) fn outline(painter: &Painter, rect: Rect, icon: Icon, stroke: egui::Stroke) {
+    let Some(Some(data)) = table().get(icon as usize) else {
+        return;
+    };
+    let side = rect.width().min(rect.height());
+    let scale = side / (data.view * FIXED);
+    let origin = rect.center() - Vec2::splat(side / 2.0);
+    let mut contours: Vec<Vec<Pos2>> = Vec::new();
+    for layer in &data.layers {
+        let mut words = layer.words();
+        let next = |words: &mut dyn Iterator<Item = i16>| -> Option<Pos2> {
+            let x = words.next()?;
+            let y = words.next()?;
+            Some(origin + Vec2::new(f32::from(x), f32::from(y)) * scale)
+        };
+        let mut cur: Vec<Pos2> = Vec::new();
+        let curve = |cur: &mut Vec<Pos2>, c1: Pos2, c2: Pos2, p: Pos2| {
+            let a = *cur.last().unwrap_or(&p);
+            for i in 1..=8 {
+                let t = i as f32 / 8.0;
+                let u = 1.0 - t;
+                let q = a.to_vec2() * (u * u * u)
+                    + c1.to_vec2() * (3.0 * u * u * t)
+                    + c2.to_vec2() * (3.0 * u * t * t)
+                    + p.to_vec2() * (t * t * t);
+                cur.push(q.to_pos2());
+            }
+        };
+        while let Some(op) = words.next() {
+            match op {
+                OP_MOVE => {
+                    contours.push(std::mem::take(&mut cur));
+                    let Some(p) = next(&mut words) else { break };
+                    cur.push(p);
+                }
+                OP_LINE => {
+                    let Some(p) = next(&mut words) else { break };
+                    cur.push(p);
+                }
+                OP_QUAD => {
+                    let (Some(c), Some(p)) = (next(&mut words), next(&mut words)) else {
+                        break;
+                    };
+                    let a = *cur.last().unwrap_or(&p);
+                    curve(
+                        &mut cur,
+                        a + (c - a) * (2.0 / 3.0),
+                        p + (c - p) * (2.0 / 3.0),
+                        p,
+                    );
+                }
+                OP_CUBIC => {
+                    let (Some(c1), Some(c2), Some(p)) =
+                        (next(&mut words), next(&mut words), next(&mut words))
+                    else {
+                        break;
+                    };
+                    curve(&mut cur, c1, c2, p);
+                }
+                OP_CLOSE => contours.push(std::mem::take(&mut cur)),
+                _ => break,
+            }
+        }
+        contours.push(cur);
+    }
+    for contour in contours.into_iter().filter(|c| c.len() > 1) {
+        painter.add(egui::epaint::PathShape::closed_line(contour, stroke));
+    }
+}
+
 /// Rasterizes one layer into a `px`×`px` coverage mask.
 fn rasterize(layer: &Layer, view: f32, px: usize) -> Vec<u8> {
     let scale = px as f32 / (view * FIXED);

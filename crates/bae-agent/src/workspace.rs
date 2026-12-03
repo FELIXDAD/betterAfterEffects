@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use bae_model::{CommandRegistry, DynCommand, Project};
+use bae_model::{AuthorId, CommandRegistry, DynCommand, PrimPath, Project, Time};
 use bae_sync::{History, SyncError};
 use parking_lot::Mutex;
 
@@ -38,27 +38,11 @@ impl Workspace {
         project: Project,
         extra: impl IntoIterator<Item = Arc<dyn DynCommand>>,
     ) -> Self {
-        let mut registry = CommandRegistry::with_builtins();
-        crate::register_commands(&mut registry);
-        bae_package::register_commands(&mut registry);
-        bae_sync::register_commands(&mut registry);
-        for cmd in extra {
-            let id = cmd.info().id.clone();
-            if registry.register_dyn(cmd).is_err() {
-                tracing::debug!("module command {id} is already registered");
-            }
-        }
-        Self::with_registry(project, registry)
+        Self::with_registry(project, agent_registry(extra))
     }
 
     pub fn with_registry(project: Project, registry: CommandRegistry) -> Self {
-        let history = match history_dir(&project) {
-            Some(dir) => History::load(&dir).unwrap_or_else(|e| {
-                tracing::warn!("named versions in {} unreadable: {e}", dir.display());
-                History::new()
-            }),
-            None => History::new(),
-        };
+        let history = named_versions(&project);
         Workspace {
             project,
             registry,
@@ -70,13 +54,128 @@ impl Workspace {
         Arc::new(Mutex::new(self))
     }
 
+    /// The workspace as tool calls see it (`bae mcp`: no user side).
+    pub fn view(&mut self) -> WorkspaceMut<'_> {
+        WorkspaceMut {
+            project: &mut self.project,
+            registry: &self.registry,
+            history: &mut self.history,
+            user: None,
+        }
+    }
+
     /// Save the named versions next to the project. `Ok(false)` when they cannot
     /// be persisted (unsaved project or a `.baez` file): they live in memory only.
     pub fn save_history(&self) -> Result<bool, SyncError> {
-        match history_dir(&self.project) {
-            Some(dir) => self.history.save(dir).map(|()| true),
-            None => Ok(false),
+        save_history(&self.project, &self.history)
+    }
+}
+
+/// What one tool call works on: the project, its commands and named versions,
+/// borrowed from their owner (a [`Workspace`] for `bae mcp`, the open document
+/// in the desktop app).
+pub struct WorkspaceMut<'a> {
+    pub project: &'a mut Project,
+    pub registry: &'a CommandRegistry,
+    pub history: &'a mut History,
+    /// The desktop app's side: agents that act as the user write with its author.
+    pub user: Option<UserSide<'a>>,
+}
+
+/// The person at the desktop app (see [`WorkspaceMut::user`]).
+pub struct UserSide<'a> {
+    /// Their author: undo steps written with it are on their undo stack.
+    pub author: &'a AuthorId,
+    /// Called with an undo label just before the step is written (the app's
+    /// History panel labels its next entry with it).
+    pub label_next: &'a dyn Fn(&str),
+    /// What they have selected (`selection.get`).
+    pub selection: &'a dyn Fn() -> Selection,
+}
+
+/// What the user has selected in the desktop app.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Selection {
+    /// The comp shown in the Composition panel and the Timeline.
+    pub comp: Option<PrimPath>,
+    /// Its current time.
+    pub time: Option<Time>,
+    pub layers: Vec<PrimPath>,
+    /// Properties selected in the Timeline (`prim`, attribute).
+    pub properties: Vec<(PrimPath, String)>,
+    /// Keyframes (`prim`, attribute, time in the prim's time base).
+    pub keyframes: Vec<(PrimPath, String, Time)>,
+    /// Effects selected in Effect Controls.
+    pub effects: Vec<PrimPath>,
+    /// Items selected in the Project panel.
+    pub project_items: Vec<PrimPath>,
+}
+
+impl WorkspaceMut<'_> {
+    /// [`Workspace::save_history`] for the borrowed parts.
+    pub fn save_history(&self) -> Result<bool, SyncError> {
+        save_history(self.project, self.history)
+    }
+}
+
+/// Runs tool calls against the workspace on the thread that owns it. The
+/// desktop app queues them for its UI thread; a [`SharedWorkspace`] runs them
+/// at once under its lock.
+pub trait Host: Send + Sync {
+    /// Run `job` with exclusive access to the workspace (now or later, on any
+    /// thread); `Err` when it cannot run at all (the app is closing, …).
+    fn run(&self, job: Job) -> Result<(), HostError>;
+}
+
+/// A tool call's work, run by a [`Host`].
+pub type Job = Box<dyn FnOnce(&mut WorkspaceMut<'_>) + Send>;
+
+/// Why a [`Host`] could not run a job.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error("{0}")]
+pub struct HostError(pub String);
+
+impl Host for Mutex<Workspace> {
+    fn run(&self, job: Job) -> Result<(), HostError> {
+        job(&mut self.lock().view());
+        Ok(())
+    }
+}
+
+/// The commands agents may call: the built-in model commands, this crate's
+/// (`proposal.*`), the packaging commands (`package.*`, `asset.relink`, …),
+/// `version.revert` and `extra` (a command whose ID is already registered is
+/// skipped).
+pub fn agent_registry(extra: impl IntoIterator<Item = Arc<dyn DynCommand>>) -> CommandRegistry {
+    let mut registry = CommandRegistry::with_builtins();
+    crate::register_commands(&mut registry);
+    bae_package::register_commands(&mut registry);
+    bae_sync::register_commands(&mut registry);
+    for cmd in extra {
+        let id = cmd.info().id.clone();
+        if registry.register_dyn(cmd).is_err() {
+            tracing::debug!("module command {id} is already registered");
         }
+    }
+    registry
+}
+
+/// The project's named versions (`history.loro` in its `.bae` folder); empty
+/// for an unsaved project, a `.baez` file or an unreadable file.
+pub fn named_versions(project: &Project) -> History {
+    match history_dir(project) {
+        Some(dir) => History::load(&dir).unwrap_or_else(|e| {
+            tracing::warn!("named versions in {} unreadable: {e}", dir.display());
+            History::new()
+        }),
+        None => History::new(),
+    }
+}
+
+fn save_history(project: &Project, history: &History) -> Result<bool, SyncError> {
+    match history_dir(project) {
+        Some(dir) => history.save(dir).map(|()| true),
+        None => Ok(false),
     }
 }
 

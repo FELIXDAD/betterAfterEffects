@@ -47,6 +47,14 @@
 //! | `text.create` | typing new point or paragraph text with the Type tool |
 //! | `text.set_text` | editing a text layer's characters with the Type tool |
 //! | `text.set_style` | Character / Paragraph panel settings on text layers |
+//! | `text.create_shapes` | Layer > Create > Create Shapes from Text |
+//! | `text.create_masks` | Layer > Create > Create Masks from Text |
+//! | `text.per_character_3d` | Animation > Animate Text > Enable Per-character 3D |
+//! | `text.paste_formatting` | Edit > Paste Text Formatting Only |
+//! | `layer.convert_to_editable_text` | Layer > Create > Convert to Editable Text (Photoshop type) |
+//! | `layer.create_shapes_from_vector` | Layer > Create > Create Shapes from Vector Layer (Illustrator / PDF footage) |
+//! | `mask.auto_trace` | Layer > Auto-trace (masks from outlines the UI traced) |
+//! | `data.create_keyframes` | Animation > Keyframe Assistant > Create Keyframes from Data |
 //! | `effect.apply` | Effect menu; double-click or drag in Effects & Presets |
 //! | `effect.remove`, `effect.remove_all` | Delete with effects selected; Effect > Remove All |
 //! | `effect.reorder` | dragging effects in Effect Controls or the timeline |
@@ -68,18 +76,27 @@
 //! [`MotionModule`] to the app: it publishes them in `bae_app::Registry<dyn DynCommand>`
 //! (id = command id), from which the application builds its command registry.
 
+pub mod auto_trace;
 pub mod camera;
+pub mod camera_rig;
+pub mod camera_track;
+pub mod cleanup;
 pub mod comp;
 pub mod comp_from_items;
 pub mod content;
+pub mod data;
 pub mod dimensions;
 pub mod effect;
+pub mod essential;
 pub mod expressions;
+pub mod fill;
 pub mod import;
 pub mod interpret;
 pub mod keys;
 pub mod layer;
+pub mod layer_instance;
 pub mod layer_styles;
+pub mod light_background;
 pub mod markers;
 pub mod matte;
 pub mod names;
@@ -87,17 +104,30 @@ pub mod orient;
 pub mod paint;
 pub mod path;
 pub mod photoshop;
+pub mod point_nulls;
 pub mod precompose;
 pub mod project_settings;
+pub mod proxy;
+pub mod puppet;
 pub mod query;
+pub mod replace_source;
+mod roto;
+pub mod scene_edit;
 pub mod shape;
+pub mod shape_paint;
 pub mod solid;
+pub mod stereo_rig;
 pub mod text;
 pub mod text_animators;
+pub mod text_convert;
+pub mod text_outlines;
+pub mod text_paste;
 pub mod text_path;
 pub mod time;
 pub mod tracker;
 mod util;
+pub mod vector_outlines;
+pub mod work_area;
 
 use std::sync::Arc;
 
@@ -106,18 +136,24 @@ use bae_model::{CommandRegistry, DynCommand};
 
 pub use camera::{CameraSettings, LightSettings, SetCameraSettings, SetLightSettings};
 pub use comp::{
-    CompOutput, CreateComp, CreateFolder, ResizeAnchor, SetCompSettings, SetWorkArea,
-    TrimCompToWorkArea,
+    CompOutput, CreateComp, CreateFolder, CropComp, MoveItems, ResizeAnchor, SetCompSettings,
+    SetPosterTime, SetWorkArea, TrimCompToWorkArea,
 };
-pub use content::{CopiedContent, DeleteContent, DuplicateContent, PasteContent, copy_content};
+pub use content::{
+    CopiedContent, DeleteContent, DuplicateContent, GroupShapes, PasteContent, UngroupShapes,
+    copy_content,
+};
 pub use dimensions::SeparateDimensions;
 pub use expressions::{BakeExpression, ExpressionEdit, SetExpressions};
-pub use import::{ImportFile, ImportItems, ImportOutput, ReplaceFile};
+pub use import::{
+    ImportFile, ImportItems, ImportOutput, NewItem, NewItemKind, ReloadFiles, ReloadItem,
+    ReplaceFile,
+};
 pub use interpret::InterpretFootage;
 pub use keys::{
     CopiedKey, DeleteKeys, EaseKeys, EaseMode, EditKeys, ExponentialScale, KeyEdit, KeyRef,
-    KeysOutput, MoveKeys, PasteKeys, ReverseKeys, SetAnimated, SetAt, SetInterpolation, SetMany,
-    ValueEdit, apply_key_edits, set_default_spatial_linear,
+    KeysOutput, MoveKeys, PasteKeys, PasteKeysItem, PasteKeysMany, ReverseKeys, SetAnimated, SetAt,
+    SetInterpolation, SetMany, ValueEdit, apply_key_edits, set_default_spatial_linear,
 };
 pub use layer::{
     CopiedLayer, CreateLayer, DeleteItems, DeleteLayers, DuplicateLayers, LAYER_SWITCH_ATTRS,
@@ -125,15 +161,19 @@ pub use layer::{
     SetLayerAttr, SetParent, ShapePreset, ShiftLayers, SlipLayers, SplitLayers, TrimLayers,
     copy_layers,
 };
-pub use markers::{AddMarker, DeleteMarkers, EditMarker, MarkerFields, MarkerOutput, MoveMarkers};
+pub use markers::{
+    AddMarker, DeleteMarkers, EditMarker, LockMarkers, MarkerFields, MarkerOutput, MoveMarkers,
+    UpdateMarkersFromSource,
+};
 pub use matte::SetTrackMatte;
 pub use orient::AutoOrient;
-pub use path::{DeleteVertex, InsertVertex, SetVertices};
+pub use path::{DeleteVertex, EditWhole, InsertVertex, SetVertices};
 pub use precompose::{Precompose, PrecomposeMode, PrecomposeOutput};
 pub use project_settings::SetProjectSettings;
 pub use shape::{AddShape, AddShapeItem, CreateMask, Geometry, ShapeKind, add_item_ids};
+pub use shape_paint::{Paint, SetShapePaint};
 pub use solid::{SetSolidSettings, SolidInfo, SolidOutput};
-pub use text::{CreateText, SetText, SetTextStyle, TextStyleChange};
+pub use text::{ConvertTextOrientation, CreateText, SetText, SetTextStyle, TextStyleChange};
 pub use text_animators::{AddTextSelector, AnimateText, RemoveTextAnimators};
 pub use text_path::SetTextPath;
 pub use time::{
@@ -144,27 +184,57 @@ pub use time::{
 pub fn register_commands(r: &mut CommandRegistry) {
     let results = [
         r.register(CreateComp),
+        r.register(essential::AddProperty),
+        r.register(essential::AddGroup),
+        r.register(essential::AddComment),
+        r.register(essential::Rename),
+        r.register(essential::Move),
+        r.register(essential::Remove),
         r.register(comp_from_items::CompFromItems),
         r.register(paint::AddStroke),
+        r.register(roto::Freeze),
+        r.register(fill::AddFillLayer),
+        r.register(fill::AddReferenceFrame),
+        r.register(fill::DeleteUnusedFills),
+        r.register(puppet::AddPin),
+        r.register(puppet::DeletePins),
+        r.register(puppet::SetMesh),
         r.register(paint::ExtendStroke),
         r.register(tracker::CreateTracker),
+        r.register(camera_track::Record),
+        r.register(camera_track::attach::Attach),
         r.register(tracker::AddPoint),
         r.register(tracker::ConfigureTracker),
         r.register(tracker::RecordTrack),
+        r.register(tracker::RecordStabilization),
         r.register(tracker::ResetTracker),
         r.register(SetCompSettings),
+        r.register(CropComp),
+        r.register(cleanup::RemoveUnusedFootage),
+        r.register(cleanup::ConsolidateFootage),
+        r.register(cleanup::ReduceProject),
+        r.register(proxy::SetProxy),
+        r.register(proxy::SetProxyEnabled),
         r.register(SetWorkArea),
+        r.register(SetPosterTime),
         r.register(TrimCompToWorkArea),
         r.register(CreateFolder),
+        r.register(MoveItems),
         r.register(ImportItems),
+        r.register(NewItem),
         r.register(photoshop::ImportPhotoshop),
         r.register(ReplaceFile),
+        r.register(ReloadFiles),
         r.register(CreateLayer),
+        r.register(layer::CreateLayers),
+        r.register(layer::CreateMesh),
         r.register(Precompose),
         r.register(precompose::ReplaceWithPrecomp),
         r.register(SetSolidSettings),
         r.register(SetCameraSettings),
         r.register(SetLightSettings),
+        r.register(camera_rig::CreateOrbitNull),
+        r.register(camera_rig::ControlLightWithCamera),
         r.register(ReorderLayers),
         r.register(DuplicateLayers),
         r.register(PasteLayers),
@@ -189,33 +259,54 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(ReverseKeys),
         r.register(ExponentialScale),
         r.register(PasteKeys),
+        r.register(PasteKeysMany),
         r.register(EditKeys),
         r.register(SeparateDimensions),
         r.register(AddMarker),
         r.register(EditMarker),
         r.register(MoveMarkers),
         r.register(DeleteMarkers),
+        r.register(LockMarkers),
+        r.register(UpdateMarkersFromSource),
+        r.register(scene_edit::ApplySceneEdits),
+        r.register(replace_source::ReplaceSource),
         r.register(AddShape),
         r.register(AddShapeItem),
+        r.register(SetShapePaint),
         r.register(CreateMask),
         r.register(SetVertices),
         r.register(InsertVertex),
         r.register(DeleteVertex),
+        r.register(EditWhole),
         r.register(CreateText),
+        r.register(ConvertTextOrientation),
         r.register(InterpretFootage),
         r.register(AutoOrient),
         r.register(SetProjectSettings),
+        r.register(project_settings::SetMetadata),
         r.register(SetText),
         r.register(SetTextStyle),
         r.register(SetExpressions),
         r.register(DuplicateContent),
         r.register(PasteContent),
         r.register(DeleteContent),
+        r.register(GroupShapes),
+        r.register(UngroupShapes),
+        r.register(shape::ConvertToPath),
         r.register(BakeExpression),
+        r.register(work_area::LiftWorkArea),
         r.register(AnimateText),
         r.register(AddTextSelector),
         r.register(RemoveTextAnimators),
         r.register(SetTextPath),
+        r.register(text_outlines::CreateShapesFromText),
+        r.register(text_outlines::CreateMasksFromText),
+        r.register(text_outlines::PerCharacter3d),
+        r.register(text_paste::PasteTextFormatting),
+        r.register(text_convert::ConvertToEditableText),
+        r.register(vector_outlines::CreateShapesFromVectorLayer),
+        r.register(auto_trace::AutoTrace),
+        r.register(data::CreateKeyframesFromData),
         r.register(SetTimeRemap),
         r.register(TimeStretch),
         r.register(TimeReverse),

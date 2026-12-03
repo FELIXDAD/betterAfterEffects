@@ -498,3 +498,61 @@ fn add_menu_items_go_after_the_selection() {
         .is_err()
     );
 }
+
+/// The Properties panel's paint menu (`shape.set_paint`): None turns a fill
+/// off; Linear Gradient puts a Gradient Fill in its place, keeping its
+/// opacity; Radial switches it in place; one undo step each.
+#[test]
+fn paint_menu_turns_fills_off_or_into_gradients() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let out = fx.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0],
+               "size": [200.0, 100.0], "fill": fill(), "stroke": stroke()}),
+    );
+    let group = p(out["group"].as_str().unwrap());
+    let contents = fx.contents(&group);
+    let fill1 = fx.stage.children(&contents)[2].clone();
+    fx.run(
+        "attr.set",
+        json!({"path": fill1, "attr": "opacity", "value": Value::Float(40.0)}),
+    );
+    fx.run(
+        "shape.set_paint",
+        json!({"items": [fill1], "paint": "none"}),
+    );
+    assert_eq!(fx.value(&fill1, "enabled"), Some(Value::Bool(false)));
+    let out = fx.run(
+        "shape.set_paint",
+        json!({"items": [fill1], "paint": "linear_gradient"}),
+    );
+    let grad = p(out["items"][0].as_str().unwrap());
+    assert_eq!(
+        fx.names(&contents),
+        ["Rectangle Path 1", "Stroke 1", "Gradient Fill 1"]
+    );
+    assert_eq!(fx.value(&grad, "opacity"), Some(Value::Float(40.0)));
+    assert_eq!(fx.value(&grad, "enabled"), Some(Value::Bool(true)));
+    fx.run(
+        "shape.set_paint",
+        json!({"items": [grad], "paint": "radial_gradient"}),
+    );
+    assert_eq!(
+        fx.value(&grad, "gradient_type"),
+        Some(Value::Enum("radial".into()))
+    );
+    fx.stage.undo(&fx.author).unwrap();
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(
+        fx.names(&contents),
+        ["Rectangle Path 1", "Stroke 1", "Fill 1"]
+    );
+    assert!(
+        fx.try_run(
+            "shape.set_paint",
+            json!({"items": [contents.child("rectangle_path_1").unwrap()], "paint": "solid"})
+        )
+        .is_err()
+    );
+}

@@ -55,6 +55,9 @@ pub struct ImportParams {
     /// Timeline panel (AE), in the same undo step.
     #[serde(default)]
     pub comp: Option<PrimPath>,
+    /// Put multiple dropped footage layers into one nested composition.
+    #[serde(default)]
+    pub precompose: bool,
     /// Create a composition matching the first imported source.
     #[serde(default)]
     pub create_comp: bool,
@@ -76,6 +79,10 @@ const ATTRS: &[&str] = &[
     bae_model::psd::LayerImage::CANVAS,
     "psd:ignore_styles",
     "psd:layer_name",
+    crate::text_convert::PSD_TEXT,
+    crate::text_convert::PSD_TEXT_ORIGIN,
+    bae_model::data::SOURCE,
+    bae_model::data::FORMAT,
     "kind",
     "width",
     "height",
@@ -92,7 +99,13 @@ const ATTRS: &[&str] = &[
     "color_space",
     "timecode:start_frame",
     "timecode:drop_frame",
+    "model:anchor",
 ];
+
+/// Whether an importer (or File ▸ Set Proxy) may set `attr` on a footage item.
+pub(crate) fn footage_attr_allowed(attr: &str) -> bool {
+    ATTRS.contains(&attr) || crate::project_settings::is_metadata_field(attr)
+}
 
 /// The folder `rel` (`a/b`) under `parent`, created as needed (matched by
 /// display name, like the Project panel shows it).
@@ -167,7 +180,11 @@ impl Command for ImportItems {
             let path = Path::new(&f.path);
             let file = AssetFile::from_path(path, None, false)
                 .map_err(|e| fail(format!("cannot import {}: {e}", f.path)))?;
-            if let Some(bad) = f.attrs.keys().find(|k| !ATTRS.contains(&k.as_str())) {
+            if let Some((bad, _)) = f.attrs.iter().find(|(k, v)| {
+                !(ATTRS.contains(&k.as_str())
+                    || (crate::project_settings::is_metadata_field(k)
+                        && matches!(v, Value::String(_))))
+            }) {
                 return Err(fail(format!("{bad} is not a footage attribute")));
             }
             let folder = match f.folder.as_deref() {
@@ -212,8 +229,172 @@ impl Command for ImportItems {
                 };
                 layers.insert(0, add_imported_layer(tx, &comp, kind, &item)?);
             }
+            if p.precompose && layers.len() > 1 {
+                let result = crate::precompose::Precompose.run(
+                    tx,
+                    crate::precompose::PrecomposeParams {
+                        layers,
+                        name: None,
+                        mode: Default::default(),
+                        adjust_duration: false,
+                        time: None,
+                    },
+                )?;
+                layers = vec![result.layer];
+            }
         }
         Ok(ImportOutput { items, layers })
+    }
+}
+
+/// A new solid or placeholder item of the Project panel, no layer
+/// (File ▸ Import ▸ Solid… / Placeholder…).
+pub struct NewItem;
+
+/// What [`NewItem`] makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NewItemKind {
+    Solid,
+    Placeholder,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct NewItemParams {
+    pub kind: NewItemKind,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub pixel_aspect: Option<f64>,
+    /// Solid color (solids).
+    #[serde(default)]
+    pub color: Option<[f64; 4]>,
+    /// Frames per second (placeholders).
+    #[serde(default)]
+    pub frame_rate: Option<f64>,
+    /// Length (placeholders).
+    #[serde(default)]
+    pub duration: Option<bae_model::Time>,
+    /// The folder to put it in (default: Solids for a solid, the items folder
+    /// for a placeholder; with `replace`, that item's folder).
+    #[serde(default)]
+    pub parent: Option<PrimPath>,
+    /// File ▸ Replace Footage ▸ Solid… / Placeholder…: this item's layers use
+    /// the new item, and this item goes.
+    #[serde(default)]
+    pub replace: Option<PrimPath>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct NewItemOutput {
+    pub item: PrimPath,
+}
+
+impl Command for NewItem {
+    type Params = NewItemParams;
+    type Output = NewItemOutput;
+    const ID: &'static str = "item.new";
+    const TITLE: &'static str = "New Item";
+    const DESCRIPTION: &'static str = "A solid (color, size, pixel aspect) or placeholder (size, frame rate, duration) item in the Project panel without a layer: AE File > Import > Solid... and Placeholder.... One undo step.";
+
+    fn run(
+        &self,
+        tx: &mut Transaction<'_>,
+        p: Self::Params,
+    ) -> Result<NewItemOutput, CommandError> {
+        if !(1..=30000).contains(&p.width) || !(1..=30000).contains(&p.height) {
+            return Err(fail("size must be 1–30000 pixels"));
+        }
+        let name = p.name.trim().to_owned();
+        if name.is_empty() {
+            return Err(fail("the item needs a name"));
+        }
+        if let Some(old) = &p.replace {
+            tx.stage().require_prim(old)?;
+        }
+        let parent = match p
+            .parent
+            .or_else(|| p.replace.as_ref().and_then(PrimPath::parent))
+        {
+            Some(parent) => {
+                tx.stage().require_prim(&parent)?;
+                parent
+            }
+            None => {
+                let folder = match p.kind {
+                    NewItemKind::Solid => query::SOLIDS_FOLDER,
+                    NewItemKind::Placeholder => ASSETS_FOLDER,
+                };
+                let folder = PrimPath::new(folder).expect("valid");
+                ensure_folder(tx, &folder)?;
+                folder
+            }
+        };
+        let item = child(
+            &parent,
+            &query::unique_child_name(tx.stage(), &parent, &name),
+        )?;
+        create(tx, &item, PrimType::ASSET, None)?;
+        set(tx, &item, "name", Value::String(name))?;
+        set(tx, &item, "width", Value::Int(i64::from(p.width)))?;
+        set(tx, &item, "height", Value::Int(i64::from(p.height)))?;
+        if let Some(par) = p.pixel_aspect {
+            if !(par.is_finite() && (0.01..=100.0).contains(&par)) {
+                return Err(fail("pixel aspect ratio must be between 0.01 and 100"));
+            }
+            if par != 1.0 {
+                set(tx, &item, "pixel_aspect", Value::Float(par))?;
+            }
+        }
+        match p.kind {
+            NewItemKind::Solid => {
+                set(tx, &item, "kind", Value::Enum("solid".into()))?;
+                let color = p.color.unwrap_or([0.5, 0.5, 0.5, 1.0]);
+                set(tx, &item, "solid_color", Value::Color(color))?;
+            }
+            NewItemKind::Placeholder => {
+                set(tx, &item, "kind", Value::Enum("placeholder".into()))?;
+                let fps = p.frame_rate.unwrap_or(30.0);
+                if !(1.0..=999.0).contains(&fps) {
+                    return Err(fail("frame rate must be 1–999"));
+                }
+                set(
+                    tx,
+                    &item,
+                    "frame_rate",
+                    Value::FrameRate(bae_model::FrameRate::from_fps(fps)),
+                )?;
+                let duration = p.duration.unwrap_or(bae_model::Time::from_seconds(60.0));
+                if duration <= bae_model::Time::ZERO {
+                    return Err(fail("duration must be positive"));
+                }
+                set(tx, &item, "duration", Value::Time(duration))?;
+            }
+        }
+        if let Some(old) = p.replace {
+            // Every layer showing the old item shows the new one (AE keeps
+            // the layers, locked ones too), then the old item goes.
+            let users: Vec<PrimPath> = query::comps(tx.stage())
+                .into_iter()
+                .flat_map(|c| query::comp_layers(tx.stage(), &c))
+                .filter(|l| {
+                    tx.stage()
+                        .prim(l)
+                        .and_then(|v| query::static_value(&v, "source"))
+                        == Some(Value::PrimRef(old.clone()))
+                })
+                .collect();
+            tx.allow_locked(|tx| -> Result<(), CommandError> {
+                for layer in &users {
+                    set(tx, layer, "source", Value::PrimRef(item.clone()))?;
+                }
+                Ok(())
+            })?;
+            crate::layer::DeleteItems
+                .run(tx, crate::layer::DeleteItemsParams { paths: vec![old] })?;
+        }
+        Ok(NewItemOutput { item })
     }
 }
 
@@ -227,6 +408,45 @@ pub(crate) fn add_imported_layer(
     params.name = Some(query::display_name_of(tx.stage(), item));
     params.index = Some(0);
     Ok(CreateLayer.run(tx, params)?.path)
+}
+
+/// File ▸ Reload Footage, or files changed while the app was in the background:
+/// several items read their files again as one undo step.
+pub struct ReloadFiles;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ReloadFilesParams {
+    pub items: Vec<ReloadItem>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct ReloadItem {
+    pub item: PrimPath,
+    /// The file probed again (as for `item.replace_file`).
+    pub file: ImportFile,
+}
+
+impl Command for ReloadFiles {
+    type Params = ReloadFilesParams;
+    type Output = ();
+    const ID: &'static str = "item.reload_files";
+    const TITLE: &'static str = "Reload Footage";
+    const DESCRIPTION: &'static str = "Read footage items' files again (AE File > Reload Footage; also run when files changed while BAE was in the background): each item keeps its name and interpretation. One undo step for all items.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        for ReloadItem { item, file } in p.items {
+            ReplaceFile.run(
+                tx,
+                ReplaceFileParams {
+                    item,
+                    file,
+                    keep_name: true,
+                    keep_interpretation: true,
+                },
+            )?;
+        }
+        Ok(())
+    }
 }
 
 /// File ▸ Replace Footage ▸ File… (Cmd/Ctrl+H): a footage or placeholder item
@@ -263,8 +483,14 @@ impl Command for ReplaceFile {
             return Err(fail(format!("{} is not a footage item", p.item)));
         }
         let path = Path::new(&p.file.path);
-        let file = AssetFile::from_path(path, None, false)
+        let mut file = AssetFile::from_path(path, None, false)
             .map_err(|e| fail(format!("cannot use {}: {e}", p.file.path)))?;
+        if p.keep_name
+            && let Some(old) = AssetFile::from_prim(&view)
+            && old.file_name() == file.file_name()
+        {
+            file.relative = old.relative;
+        }
         if let Some(bad) = p.file.attrs.keys().find(|k| !ATTRS.contains(&k.as_str())) {
             return Err(fail(format!("{bad} is not a footage attribute")));
         }

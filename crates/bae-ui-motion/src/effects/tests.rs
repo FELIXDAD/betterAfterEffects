@@ -166,8 +166,17 @@ fn commands(r: PanelRequests) -> Vec<Invocation> {
         .collect()
 }
 
+/// Effect ▸ Last Effect is process-wide: tests applying effects through the
+/// Effect menu take turns (in parallel one would change the other's).
+static LAST_EFFECT_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn last_effect() -> std::sync::MutexGuard<'static, ()> {
+    LAST_EFFECT_TURN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[test]
 fn apply_last_effect_and_remove_all() {
+    let _last = last_effect();
     let mut fx = Fx::new();
     let layer = fx.comp_with_layer();
     let r = fx.handle(Invocation::with_params(
@@ -770,4 +779,114 @@ fn effect_controls_flyout_uses_only_the_measured_panel_commands() {
         bae_ui::i18n::translation("Manage Effects..."),
         Some("管理效果...")
     );
+}
+
+/// Effects go only onto layers that take them: a light or camera alone gets
+/// AE's message, mixed with others it is left out.
+#[test]
+fn effects_skip_lights_and_cameras() {
+    let _last = last_effect();
+    let mut fx = Fx::new();
+    let solid = fx.comp_with_layer();
+    let comp = fx
+        .resources
+        .get::<SharedSession>()
+        .unwrap()
+        .lock()
+        .active_comp
+        .clone()
+        .unwrap();
+    let out = fx.run("layer.create", json!({"comp": comp, "kind": "camera"}));
+    let camera = PrimPath::new(out["path"].as_str().unwrap()).unwrap();
+    let apply = |fx: &Fx, layers: Vec<PrimPath>| {
+        fx.resources
+            .get::<SharedSession>()
+            .unwrap()
+            .lock()
+            .selected_layers = layers;
+        let inv = Invocation::with_params(APPLY, json!({"match_name": "ADBE Gaussian Blur 2"}));
+        fx.handle(inv)
+            .invocations
+            .into_iter()
+            .find(|i| i.id == "effect.apply")
+            .map(|i| i.params["layers"].clone())
+    };
+    assert_eq!(apply(&fx, vec![camera.clone()]), None);
+    let dialogs = crate::dialogs::shared(&fx.resources);
+    assert!(dialogs.lock().open.is_some(), "AE's message");
+    dialogs.lock().open = None;
+    assert_eq!(
+        apply(&fx, vec![camera, solid.clone()]),
+        Some(json!([solid]))
+    );
+}
+
+#[test]
+fn delete_removes_the_effect_selected_in_effect_controls() {
+    // AE: with an effect selected (its layer too), Edit > Clear removes the
+    // effect, not the layer.
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    for _ in 0..2 {
+        fx.run(
+            "effect.apply",
+            json!({"layers": [layer], "match_name": "ADBE Tint"}),
+        );
+    }
+    let effects = bae_motion::effect::effects_of(&fx.stage, &layer);
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().select_effects(vec![effects[0].clone()]);
+    assert_eq!(session.lock().selected_layers, std::slice::from_ref(&layer));
+    let mut requests = PanelRequests::default();
+    {
+        let id = PanelId::new("effect_controls");
+        let mut cx = PanelContext::new(
+            &id,
+            "Effect Controls",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        let delete = Invocation::new(crate::actions::ids::DELETE);
+        assert!(crate::actions::handle(&delete, &mut cx, &session));
+    }
+    fx.exec_all(requests);
+    assert!(fx.stage.has_prim(&layer));
+    assert_eq!(
+        bae_motion::effect::effects_of(&fx.stage, &layer),
+        [effects[1].clone()]
+    );
+}
+
+/// Animation ▸ Browse Presets… (AE opens Bridge on the presets): the Effects
+/// & Presets panel comes up with * Animation Presets open and unfiltered.
+#[test]
+fn browse_presets_opens_the_animation_presets() {
+    let fx = Fx::new();
+    let mut panel = browser::EffectsPanel::default();
+    let user_presets = |fx: &Fx, panel: &mut browser::EffectsPanel| {
+        drawn_texts(fx, panel)
+            .iter()
+            .any(|t| t == bae_ui::tr("User Presets"))
+    };
+    assert!(!user_presets(&fx, &mut panel), "closed at first");
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("timeline");
+    let mut cx = PanelContext::new(
+        &id,
+        "Timeline",
+        &fx.stage,
+        &fx.author,
+        &fx.resources,
+        &mut requests,
+    );
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    assert!(crate::actions::handle(
+        &Invocation::new(crate::actions::ids::BROWSE_PRESETS),
+        &mut cx,
+        &session,
+    ));
+    assert_eq!(requests.open, vec![PanelId::new("effects")]);
+    assert!(user_presets(&fx, &mut panel));
 }

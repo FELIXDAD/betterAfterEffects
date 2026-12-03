@@ -26,7 +26,8 @@ pub enum UnsavedChoice {
 /// The dialogs the file commands need.
 pub trait FileDialogs {
     /// Choose a project to open: a `.bae` folder or a `.baez` file (or the
-    /// `project.json` inside a `.bae` folder). `None` = cancelled.
+    /// `project.json` inside a `.bae` folder), or an After Effects project
+    /// (`.aep`). `None` = cancelled.
     fn pick_project(&mut self) -> Option<PathBuf>;
     /// Choose where to save; `name` is the suggested file name, `dir` the folder
     /// to start in. `None` = cancelled.
@@ -84,12 +85,211 @@ impl FileDialogs for NoDialogs {
     }
 }
 
+/// One answer of a file command's run, kept in the command's `answers`
+/// parameter so the command runs again up to where it stopped.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    /// A file dialog's path (`None`: cancelled).
+    Picked(Option<PathBuf>),
+    Save,
+    DontSave,
+    Replace,
+    Revert,
+}
+
+/// The question a run stopped at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Question {
+    /// Save changes to the project before closing?
+    Unsaved(String),
+    /// Replace the existing project of that name?
+    Replace(String),
+    /// Revert to the last saved version?
+    Revert,
+}
+
+/// The parameter that carries a command's [`Answer`]s.
+pub const ANSWERS: &str = "answers";
+
+/// The app's file dialogs: the file pickers are `pickers`' (native), every
+/// question is an AE-style alert ([`bae_ui::dialog::alert`]). The UI cannot wait
+/// for an answer, so a run with no answer yet stops there as if cancelled (no
+/// flow changes anything before it asks) and [`Self::alerts`] gives the alert,
+/// whose buttons run the command again with the answers so far plus theirs:
+/// paths already picked are not asked for again. Errors become OK alerts.
+pub struct Asking<'a> {
+    pickers: &'a mut dyn FileDialogs,
+    replay: std::collections::VecDeque<Answer>,
+    answered: Vec<Answer>,
+    asked: Option<Question>,
+    errors: Vec<String>,
+}
+
+impl<'a> Asking<'a> {
+    /// The dialogs for a run of `inv` (with the answers it carries).
+    pub fn new(pickers: &'a mut dyn FileDialogs, inv: &Invocation) -> Self {
+        let replay = inv
+            .params
+            .get(ANSWERS)
+            .and_then(|a| serde_json::from_value::<Vec<Answer>>(a.clone()).ok())
+            .unwrap_or_default();
+        Asking {
+            pickers,
+            replay: replay.into(),
+            answered: Vec::new(),
+            asked: None,
+            errors: Vec::new(),
+        }
+    }
+
+    /// The next replayed answer when `matches` it; else the question is
+    /// asked (`None`). A replay that no longer fits is dropped.
+    fn answer(&mut self, question: Question, matches: impl Fn(&Answer) -> bool) -> Option<Answer> {
+        if self.asked.is_some() {
+            return None;
+        }
+        match self.replay.pop_front() {
+            Some(answer) if matches(&answer) => {
+                self.answered.push(answer.clone());
+                Some(answer)
+            }
+            _ => {
+                self.replay.clear();
+                self.asked = Some(question);
+                None
+            }
+        }
+    }
+
+    fn pick(
+        &mut self,
+        show: impl FnOnce(&mut dyn FileDialogs) -> Option<PathBuf>,
+    ) -> Option<PathBuf> {
+        if self.asked.is_some() {
+            return None;
+        }
+        let path = match self.replay.pop_front() {
+            Some(Answer::Picked(path)) => path,
+            _ => {
+                self.replay.clear();
+                show(&mut *self.pickers)
+            }
+        };
+        self.answered.push(Answer::Picked(path.clone()));
+        path
+    }
+
+    /// What to show after the run: an alert per error, then the question with
+    /// the command again for each button that goes on (Cancel: nothing).
+    pub fn alerts(self, inv: &Invocation) -> Vec<crate::ui::PendingAlert> {
+        use bae_ui::dialog::{Alert, AlertButton, AlertKind};
+        let mut out: Vec<crate::ui::PendingAlert> = self
+            .errors
+            .iter()
+            .map(|message| {
+                crate::ui::PendingAlert::new(Alert::ok(AlertKind::Error, message.as_str()))
+            })
+            .collect();
+        let Some(question) = self.asked else {
+            return out;
+        };
+        let cancel = || AlertButton::new(tr("Cancel")).cancel();
+        let (message, buttons, answers) = match &question {
+            Question::Unsaved(name) => (
+                tr("Save changes to “{}” before closing?").replace("{}", name),
+                vec![
+                    AlertButton::new(tr("Save")).key('S').default(),
+                    AlertButton::new(tr("Don't Save")).key('D'),
+                    cancel(),
+                ],
+                vec![Some(Answer::Save), Some(Answer::DontSave), None],
+            ),
+            Question::Replace(name) => (
+                format!(
+                    "{}\n\n{}",
+                    tr("“{}” already exists. Do you want to replace it?").replace("{}", name),
+                    tr("The existing project is replaced. This cannot be undone.")
+                ),
+                vec![AlertButton::new(tr("Replace")).key('R').default(), cancel()],
+                vec![Some(Answer::Replace), None],
+            ),
+            Question::Revert => (
+                tr("Revert the project to the last saved version? All changes will be lost.")
+                    .to_owned(),
+                vec![AlertButton::new(tr("Revert")).key('R').default(), cancel()],
+                vec![Some(Answer::Revert), None],
+            ),
+        };
+        let then = answers
+            .into_iter()
+            .map(|answer| {
+                let mut answered = self.answered.clone();
+                answered.push(answer?);
+                let mut again = inv.clone();
+                if !again.params.is_object() {
+                    again.params = serde_json::json!({});
+                }
+                again.params[ANSWERS] = serde_json::to_value(answered).ok()?;
+                Some(again)
+            })
+            .collect();
+        out.push(crate::ui::PendingAlert {
+            alert: Alert::new(AlertKind::Warning, message, buttons),
+            then,
+        });
+        out
+    }
+}
+
+impl FileDialogs for Asking<'_> {
+    fn pick_project(&mut self) -> Option<PathBuf> {
+        self.pick(|d| d.pick_project())
+    }
+
+    fn pick_save_path(&mut self, name: &str, dir: Option<&Path>) -> Option<PathBuf> {
+        self.pick(|d| d.pick_save_path(name, dir))
+    }
+
+    fn ask_unsaved(&mut self, name: &str) -> UnsavedChoice {
+        let question = Question::Unsaved(name.to_owned());
+        match self.answer(question, |a| matches!(a, Answer::Save | Answer::DontSave)) {
+            Some(Answer::Save) => UnsavedChoice::Save,
+            Some(_) => UnsavedChoice::DontSave,
+            None => UnsavedChoice::Cancel,
+        }
+    }
+
+    fn confirm_replace(&mut self, name: &str) -> bool {
+        let question = Question::Replace(name.to_owned());
+        self.answer(question, |a| *a == Answer::Replace).is_some()
+    }
+
+    fn save_dialog_confirms_replace(&self) -> bool {
+        self.pickers.save_dialog_confirms_replace()
+    }
+
+    fn confirm_revert(&mut self) -> bool {
+        self.answer(Question::Revert, |a| *a == Answer::Revert)
+            .is_some()
+    }
+
+    fn error(&mut self, message: &str) {
+        tracing::error!("{message}");
+        self.errors.push(message.to_owned());
+    }
+}
+
 /// What a file command did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileOutcome {
     /// Another project is open now (new, open, close): the shell resets the
     /// session state that belonged to the old one.
     Replaced,
+    /// Open Project on an After Effects project: the unsaved changes were
+    /// dealt with; the shell reads it on a worker and opens it when ready
+    /// ([`crate::document::Document::load_ae`]).
+    ReadAe(PathBuf),
     /// The project was written.
     Saved,
     /// The user cancelled a dialog or the unsaved-changes question.
@@ -269,7 +469,22 @@ pub fn open(
     let Some(path) = path.or_else(|| dialogs.pick_project()) else {
         return FileOutcome::Cancelled;
     };
+    if is_ae_project(&path) {
+        // AE asks about the unsaved changes before it reads the project.
+        if !confirm_discard(doc, dialogs) {
+            return FileOutcome::Cancelled;
+        }
+        return FileOutcome::ReadAe(path);
+    }
     replace_from_disk(doc, dialogs, &path, Document::load)
+}
+
+/// An After Effects project (`.aep`), which Open Project reads as a new,
+/// untitled project.
+pub fn is_ae_project(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
+        && !path.is_dir()
 }
 
 pub fn template_path(prefs: &bae_prefs::Preferences) -> Option<&Path> {
@@ -320,17 +535,37 @@ pub fn save(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
 /// Ask for a location and save there (`.bae` folder, or `.baez` when chosen).
 pub fn save_as(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
     let location = doc.location().map(Path::to_owned);
-    let name = match &location {
-        Some(path) => path
+    let origin = doc.origin().map(Path::to_owned);
+    let name = match (&location, &origin) {
+        (Some(path), _) => path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        None => format!("{}.bae", tr("Untitled Project")),
+        // Opened from an .aep: <name>.bae next to it (never the .aep).
+        (None, Some(aep)) => format!(
+            "{}.bae",
+            aep.file_stem().unwrap_or_default().to_string_lossy()
+        ),
+        (None, None) => format!("{}.bae", tr("Untitled Project")),
     };
-    let dir = location.as_deref().and_then(Path::parent);
+    let dir = location
+        .as_deref()
+        .or(origin.as_deref())
+        .and_then(Path::parent);
     let Some(picked) = dialogs.pick_save_path(&name, dir) else {
         return FileOutcome::Cancelled;
     };
+    let native_confirmed = dialogs.save_dialog_confirms_replace();
+    save_picked(doc, dialogs, picked, native_confirmed)
+}
+
+pub(crate) fn save_picked(
+    doc: &mut Document,
+    dialogs: &mut dyn FileDialogs,
+    picked: PathBuf,
+    native_confirmed: bool,
+) -> FileOutcome {
+    let location = doc.location().map(Path::to_owned);
     let picked = with_project_extension(picked);
     // Issue #126: a path inside an existing `.bae` project folder (Windows save
     // dialogs walk into such folders) means that project — never a project
@@ -340,7 +575,7 @@ pub fn save_as(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome
         .as_deref()
         .is_some_and(|l| crate::document::same_path(l, &path));
     let result = if is_bae_project_dir(&path) && !is_open_project {
-        let native_asked = path == picked && dialogs.save_dialog_confirms_replace();
+        let native_asked = path == picked && native_confirmed;
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -556,6 +791,8 @@ mod tests {
         answers: VecDeque<UnsavedChoice>,
         asked: Vec<String>,
         suggested: Vec<String>,
+        /// The folders the save dialog started in.
+        save_dirs: Vec<Option<PathBuf>>,
         errors: Vec<String>,
         /// Answers to "replace the existing project?" and who was asked.
         replace: VecDeque<bool>,
@@ -568,8 +805,9 @@ mod tests {
         fn pick_project(&mut self) -> Option<PathBuf> {
             self.open.pop_front().expect("unexpected open dialog")
         }
-        fn pick_save_path(&mut self, name: &str, _dir: Option<&Path>) -> Option<PathBuf> {
+        fn pick_save_path(&mut self, name: &str, dir: Option<&Path>) -> Option<PathBuf> {
             self.suggested.push(name.to_owned());
+            self.save_dirs.push(dir.map(Path::to_owned));
             self.save.pop_front().expect("unexpected save dialog")
         }
         fn ask_unsaved(&mut self, name: &str) -> UnsavedChoice {
@@ -606,6 +844,101 @@ mod tests {
 
     fn cmd(doc: &mut Document, d: &mut Script, id: &str) -> FileOutcome {
         run(doc, d, &Invocation::new(id), None).expect("file command")
+    }
+
+    /// bae-interop-ae's `.aep` fixture `name` written to `path`.
+    fn aep_fixture(name: &str, path: &Path) {
+        use std::io::Read as _;
+        let gz = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../crates/bae-interop-ae/tests/aep")
+            .join(format!("{name}.aep.gz"));
+        let mut bytes = Vec::new();
+        flate2::read::GzDecoder::new(fs::File::open(gz).unwrap())
+            .read_to_end(&mut bytes)
+            .unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+
+    /// Open Project on an After Effects project (#866): the unsaved-changes
+    /// question comes first (Cancel keeps the project); it is read as an
+    /// untitled project named after the `.aep`, its items at the root; Save
+    /// asks where, suggesting `<name>.bae` next to the `.aep`, which is never
+    /// written. Opened again from the recent list, it is read again.
+    #[test]
+    fn after_effects_projects_open_untitled_and_save_as_bae() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Film.aep");
+        aep_fixture("t1", &aep);
+        let original = fs::read(&aep).unwrap();
+        let mut doc = Document::new(None);
+        let mut d = Script::default();
+        edit(&mut doc, "/Comp1");
+
+        d.open.push_back(Some(aep.clone()));
+        d.answers.push_back(UnsavedChoice::Cancel);
+        assert_eq!(
+            cmd(&mut doc, &mut d, ids::OPEN_PROJECT),
+            FileOutcome::Cancelled
+        );
+        assert_eq!(d.asked, ["Untitled Project"]);
+        assert!(has(&doc, "/Comp1"));
+
+        d.open.push_back(Some(aep.clone()));
+        d.answers.push_back(UnsavedChoice::DontSave);
+        assert_eq!(
+            cmd(&mut doc, &mut d, ids::OPEN_PROJECT),
+            FileOutcome::ReadAe(aep.clone())
+        );
+        // The shell reads it on a worker, then opens it.
+        let (opened, report) = Document::load_ae(&aep, &|_| None).unwrap();
+        assert_eq!(report.comps.len(), 3);
+        doc.replace_from_ae(opened, &aep);
+        assert!(has(&doc, "/Top_Folder/Main_Comp") && !has(&doc, "/Comp1"));
+        assert_eq!(doc.display_name(), "Film.aep");
+        assert!(doc.title().ends_with("Film.aep"), "{}", doc.title());
+        assert!(!doc.is_dirty() && doc.location().is_none());
+        assert_eq!(doc.origin(), Some(aep.as_path()));
+
+        d.save.push_back(Some(dir.path().join("Film.bae")));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE), FileOutcome::Saved);
+        assert_eq!(d.suggested.last().map(String::as_str), Some("Film.bae"));
+        assert_eq!(d.save_dirs.last(), Some(&Some(dir.path().to_owned())));
+        assert_eq!(doc.location(), Some(dir.path().join("Film.bae").as_path()));
+        assert_eq!(doc.display_name(), "Film.bae");
+        assert_eq!(
+            fs::read(&aep).unwrap(),
+            original,
+            "the .aep is never written"
+        );
+        // Saving onto the .aep's name writes a .bae beside it.
+        d.save.push_back(Some(aep.clone()));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Saved);
+        assert_eq!(fs::read(&aep).unwrap(), original);
+        assert!(is_bae_project_dir(&dir.path().join("Film.aep.bae")));
+
+        // From the recent list (a path, no dialog): read again.
+        let inv = Invocation::with_params(
+            ids::OPEN_PROJECT,
+            serde_json::json!({ "path": aep.to_string_lossy() }),
+        );
+        assert_eq!(
+            run(&mut doc, &mut d, &inv, None),
+            Some(FileOutcome::ReadAe(aep.clone()))
+        );
+        assert!(d.errors.is_empty(), "{:?}", d.errors);
+
+        // In the app the question is an alert: Don't Save runs Open Project
+        // again with the .aep already picked, and it is read.
+        edit(&mut doc, "/Comp2");
+        d.open.push_back(Some(aep.clone()));
+        let (outcome, alerts) = ask(&mut doc, &mut d, &Invocation::new(ids::OPEN_PROJECT));
+        assert_eq!(outcome, FileOutcome::Cancelled);
+        let dont = alerts[0].then[1].clone().expect("Don't Save");
+        assert_eq!(
+            ask(&mut doc, &mut d, &dont).0,
+            FileOutcome::ReadAe(aep.clone())
+        );
+        assert!(d.open.is_empty(), "the .aep is picked once");
     }
 
     /// Increment and Save goes on in “Film 2.bae”, then “Film 3.bae”; Revert
@@ -902,5 +1235,109 @@ mod tests {
             with_project_extension("a.v2".into()),
             PathBuf::from("a.v2.bae")
         );
+    }
+
+    /// One run of `inv` with the app's alert dialogs: the outcome and the
+    /// alerts it leaves.
+    fn ask(
+        doc: &mut Document,
+        d: &mut Script,
+        inv: &Invocation,
+    ) -> (FileOutcome, Vec<crate::ui::PendingAlert>) {
+        let mut asking = Asking::new(d, inv);
+        let outcome = run(doc, &mut asking, inv, None).expect("file command");
+        (outcome, asking.alerts(inv))
+    }
+
+    /// The app asks in an alert: the run stops at the question (nothing
+    /// closes), and the alert's Save / Don't Save run the command again with
+    /// the answer; Cancel runs nothing. The save dialog is not shown twice.
+    #[test]
+    fn alerts_ask_and_run_the_command_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = Document::new(None);
+        let mut d = Script::default();
+        edit(&mut doc, "/Keep");
+
+        let close = Invocation::new(ids::CLOSE_PROJECT);
+        let (outcome, alerts) = ask(&mut doc, &mut d, &close);
+        assert_eq!(outcome, FileOutcome::Cancelled);
+        assert!(has(&doc, "/Keep") && doc.is_dirty());
+        let [question] = alerts.as_slice() else {
+            panic!("one alert: {alerts:?}")
+        };
+        assert_eq!(
+            question.alert.message,
+            "Save changes to “Untitled Project” before closing?"
+        );
+        let labels: Vec<_> = question
+            .alert
+            .buttons
+            .iter()
+            .map(|b| b.label.as_str())
+            .collect();
+        assert_eq!(labels, ["Save", "Don't Save", "Cancel"]);
+        assert!(question.alert.buttons[0].default && question.alert.buttons[2].cancel);
+        assert!(question.then[2].is_none(), "Cancel runs nothing");
+
+        // Save: an untitled project asks where, once, then closes.
+        let save = question.then[0].clone().expect("Save runs the command");
+        d.save.push_back(Some(dir.path().join("Kept")));
+        let (outcome, alerts) = ask(&mut doc, &mut d, &save);
+        assert_eq!(outcome, FileOutcome::Replaced);
+        assert!(alerts.is_empty());
+        assert!(dir.path().join("Kept.bae").exists() && !has(&doc, "/Keep"));
+
+        // Save As onto it: the replace question, then the same path again
+        // without a second save dialog.
+        edit(&mut doc, "/Other");
+        d.save.push_back(Some(dir.path().join("Kept.bae")));
+        let save_as = Invocation::new(ids::SAVE_AS);
+        let (outcome, alerts) = ask(&mut doc, &mut d, &save_as);
+        assert_eq!(outcome, FileOutcome::Cancelled);
+        assert_eq!(alerts.len(), 1);
+        assert!(
+            alerts[0]
+                .alert
+                .message
+                .starts_with("“Kept.bae” already exists.")
+        );
+        let replace = alerts[0].then[0].clone().expect("Replace");
+        let (outcome, alerts) = ask(&mut doc, &mut d, &replace);
+        assert_eq!(outcome, FileOutcome::Saved);
+        assert!(alerts.is_empty() && d.save.is_empty());
+        assert_eq!(d.suggested.len(), 2, "one save dialog per Save As");
+
+        // Don't Save drops the changes.
+        edit(&mut doc, "/Dropped");
+        let (_, alerts) = ask(&mut doc, &mut d, &Invocation::new(ids::NEW_PROJECT));
+        let dont = alerts[0].then[1].clone().expect("Don't Save");
+        assert_eq!(ask(&mut doc, &mut d, &dont).0, FileOutcome::Replaced);
+        assert!(!has(&doc, "/Dropped"));
+    }
+
+    /// Errors are OK alerts (AE: "Could not open the project.").
+    #[test]
+    fn errors_are_alerts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = Document::new(None);
+        let mut d = Script::default();
+        let open = Invocation::with_params(
+            ids::OPEN_PROJECT,
+            serde_json::json!({ "path": dir.path().join("Missing.bae") }),
+        );
+        let (outcome, alerts) = ask(&mut doc, &mut d, &open);
+        assert_eq!(outcome, FileOutcome::Failed);
+        let [error] = alerts.as_slice() else {
+            panic!("one alert: {alerts:?}")
+        };
+        assert_eq!(error.alert.kind, bae_ui::dialog::AlertKind::Error);
+        assert!(
+            error.alert.message.contains("Missing.bae"),
+            "{}",
+            error.alert.message
+        );
+        assert_eq!(error.alert.buttons.len(), 1);
+        assert!(error.then.iter().all(Option::is_none));
     }
 }

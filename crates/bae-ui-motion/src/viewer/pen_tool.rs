@@ -198,7 +198,9 @@ pub(super) fn frame(
     let tools = crate::tools::shared(cx.resources);
     let current = tools.lock().current();
     let selected = session.lock().selected_layers.clone();
-    sync_open_path(state, stage, info, current, &selected);
+    if let Some(path) = sync_open_path(state, stage, info, current, &selected) {
+        super::select_tool::target_path(stage, &mut session.lock(), &path);
+    }
     if !tool.is_pen() {
         state.convert = None;
         if let Some(d) = &state.drawing {
@@ -408,16 +410,17 @@ pub(super) fn frame(
 /// End the open path when it no longer applies: the Pen is not the tool any
 /// more, another comp is active, its layer was deselected, or it was undone.
 /// Otherwise pick up the created prim and follow the model (undo of a vertex).
+/// Returns a shape path the Pen just created: AE selects it, so the
+/// Selection tool edits its points right away.
 fn sync_open_path(
     state: &mut PenState,
     stage: &bae_model::Stage,
     info: &CompInfo,
     current: Tool,
     selected: &[PrimPath],
-) {
-    let Some(d) = state.drawing.as_mut() else {
-        return;
-    };
+) -> Option<PrimPath> {
+    let d = state.drawing.as_mut()?;
+    let mut created = None;
     if d.prim.is_none()
         && let Some((container, before)) = &d.awaiting
         && let Some(new) = stage
@@ -429,6 +432,9 @@ fn sync_open_path(
             Target::Mask(_) => Some(new),
             _ => path_prim_of_group(stage, &new),
         };
+        if !matches!(d.target, Target::Mask(_)) {
+            created.clone_from(&d.prim);
+        }
         d.awaiting = None;
     }
     let mut end = current != Tool::Pen || d.comp != info.path;
@@ -456,6 +462,7 @@ fn sync_open_path(
     if end {
         state.drawing = None;
     }
+    created
 }
 
 /// A Pen press at `pos`: close the open path on its first vertex, add a vertex
@@ -503,7 +510,7 @@ fn start_vertex(
     let selected = session.lock().selected_layers.clone();
     let target = Target::of(cx.stage, &info.path, &selected, mask);
     let to_comp = shape_tool::target_matrix(info, comp, &target);
-    let color = shape_tool::preview_color(cx.stage, &target);
+    let color = shape_tool::preview_color(cx, &target, info, session.lock().info.color);
     let center_new_anchor = matches!(target, Target::NewLayer)
         && super::prefs::ViewerPrefs::current(cx.resources).center_shape_anchor;
     let mut d = PenPath {
@@ -606,7 +613,8 @@ fn commit(
         Target::Mask(_) => "masks",
         _ => query::CONTENTS,
     };
-    let Some(layer) = shape_tool::run(cx, session, info, &d.target, g, false, options) else {
+    let Some(layer) = shape_tool::run(cx, session, info, &d.target, g, false, options, d.color)
+    else {
         return;
     };
     if let Ok(container) = layer.child(container_name) {

@@ -168,10 +168,10 @@ impl PhotoshopDialog {
                 });
             if self.kind == ImportKind::Footage {
                 ui.add_enabled_ui(doc.merged, |ui| {
-                    ui.radio_value(&mut self.single, false, tr("Merged Layers"));
+                    bae_ui::widgets::radio_value(ui, &mut self.single, false, tr("Merged Layers"));
                 });
                 ui.add_enabled_ui(!layers.is_empty(), |ui| {
-                    ui.radio_value(&mut self.single, true, tr("Choose Layer"));
+                    bae_ui::widgets::radio_value(ui, &mut self.single, true, tr("Choose Layer"));
                 });
                 if self.single {
                     egui::ComboBox::from_label(tr("Layer"))
@@ -186,17 +186,29 @@ impl PhotoshopDialog {
                                 ui.selectable_value(&mut self.key, Some(l.key), &l.name);
                             }
                         });
-                    ui.radio_value(
+                    bae_ui::widgets::radio_value(
+                        ui,
                         &mut self.ignore,
                         false,
                         tr("Merge Layer Styles into Footage"),
                     );
-                    ui.radio_value(&mut self.ignore, true, tr("Ignore Layer Styles"));
+                    bae_ui::widgets::radio_value(
+                        ui,
+                        &mut self.ignore,
+                        true,
+                        tr("Ignore Layer Styles"),
+                    );
                 }
             } else {
                 ui.label(tr("Layer Styles"));
-                ui.radio_value(&mut self.editable, true, tr("Editable Layer Styles"));
-                ui.radio_value(
+                bae_ui::widgets::radio_value(
+                    ui,
+                    &mut self.editable,
+                    true,
+                    tr("Editable Layer Styles"),
+                );
+                bae_ui::widgets::radio_value(
+                    ui,
                     &mut self.editable,
                     false,
                     tr("Merge Layer Styles into Footage"),

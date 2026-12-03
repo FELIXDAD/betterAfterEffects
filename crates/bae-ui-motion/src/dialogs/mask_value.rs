@@ -18,6 +18,7 @@ use super::fields;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Shape,
+    ShapePath,
     Feather,
     Opacity,
     Expansion,
@@ -27,6 +28,7 @@ impl Kind {
     fn title(self) -> &'static str {
         match self {
             Kind::Shape => "Mask Shape",
+            Kind::ShapePath => "Path",
             Kind::Feather => "Mask Feather",
             Kind::Opacity => "Mask Opacity",
             Kind::Expansion => "Mask Expansion",
@@ -79,6 +81,9 @@ pub struct MaskValue {
     unit: Unit,
     reset: bool,
     ellipse: bool,
+    /// The first value opens edited (AE); Preview (live preview not yet).
+    first: bool,
+    preview: bool,
 }
 
 impl MaskValue {
@@ -90,7 +95,7 @@ impl MaskValue {
         kind: Kind,
     ) -> Option<Self> {
         let first = masks.first()?;
-        let masks: Vec<(PrimPath, Time)> = if kind == Kind::Shape {
+        let masks: Vec<(PrimPath, Time)> = if matches!(kind, Kind::Shape | Kind::ShapePath) {
             vec![(first.clone(), query::to_key_time(stage, first, now))]
         } else {
             masks
@@ -107,7 +112,7 @@ impl MaskValue {
             },
             Kind::Opacity => [num("opacity", 100.0), 0.0],
             Kind::Expansion => [num("expansion", 0.0), 0.0],
-            Kind::Shape => [0.0, 0.0],
+            Kind::Shape | Kind::ShapePath => [0.0, 0.0],
         };
         let path = match sample("path") {
             Some(Value::Bezier(p)) => Some(p),
@@ -127,6 +132,8 @@ impl MaskValue {
             unit: Unit::Pixels,
             reset: false,
             ellipse: false,
+            first: true,
+            preview: true,
         })
     }
 
@@ -160,22 +167,37 @@ impl MaskValue {
         }
     }
 
+    /// The unit after a value ("100 px").
+    fn suffix(&self) -> &'static str {
+        match self.unit {
+            Unit::Pixels => "px",
+            Unit::Inches => "in",
+            Unit::Millimeters => "mm",
+            Unit::OfSource => "%",
+        }
+    }
+
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        ui.set_min_width(300.0);
+        ui.set_min_width(220.0);
         const LW: f32 = 80.0;
+        let mut first_value = std::mem::take(&mut self.first);
+        let first = &mut first_value;
+        // AE: Mask Feather and Mask Shape have no Preview.
+        let mut preview = None;
         match self.kind {
             Kind::Feather => {
                 let old = self.values;
                 for (i, label) in ["Horizontal:", "Vertical:"].into_iter().enumerate() {
                     dialog::row(ui, LW, tr(label), |ui| {
                         let name = label.trim_end_matches(':');
-                        fields::number(
+                        fields::value(
                             ui,
                             &mut self.values[i],
                             0.0..=32000.0,
                             1,
                             tr("px"),
                             tr(name),
+                            first,
                         );
                     });
                 }
@@ -186,45 +208,74 @@ impl MaskValue {
                         self.values[0] = self.values[1];
                     }
                 }
-                bae_ui::widgets::checkbox(ui, &mut self.lock, tr("Lock"));
+                // Under the values (AE).
+                dialog::row(ui, LW, "", |ui| {
+                    bae_ui::widgets::checkbox(ui, &mut self.lock, tr("Lock"));
+                });
             }
             Kind::Opacity => {
                 dialog::row(ui, LW, tr("Opacity:"), |ui| {
-                    fields::number(ui, &mut self.values[0], 0.0..=100.0, 0, "%", tr("Opacity"));
+                    fields::value(
+                        ui,
+                        &mut self.values[0],
+                        0.0..=100.0,
+                        1,
+                        "",
+                        tr("Opacity"),
+                        first,
+                    );
                 });
+                preview = Some(());
             }
             Kind::Expansion => {
                 dialog::row(ui, LW, tr("Expansion:"), |ui| {
-                    fields::number(
+                    fields::value(
                         ui,
                         &mut self.values[0],
                         -32000.0..=32000.0,
                         1,
-                        tr("px"),
+                        "",
                         tr("Expansion"),
+                        first,
                     );
                 });
+                preview = Some(());
             }
-            Kind::Shape => {
+            Kind::Shape | Kind::ShapePath => {
+                let suffix = tr(self.suffix()).to_owned();
                 dialog::group(ui, tr("Bounding Box"), |ui| {
-                    // AE: Top and Bottom, Left and Right in pairs.
-                    for (i, label, x) in [
-                        (1, "Top:", false),
-                        (0, "Left:", true),
-                        (2, "Right:", true),
-                        (3, "Bottom:", false),
-                    ] {
+                    // AE: Top above, Left and Right on one row, Bottom below.
+                    let mut side = |ui: &mut Ui,
+                                    i: usize,
+                                    label: &str,
+                                    x: bool,
+                                    first: &mut bool| {
                         let k = self.per_unit(x);
                         let mut shown = self.bbox[i] / k;
-                        dialog::row(ui, LW, tr(label), |ui| {
-                            let name = label.trim_end_matches(':');
-                            if fields::number(ui, &mut shown, -1e6..=1e6, 1, "", tr(name)).changed()
-                            {
-                                self.bbox[i] = shown * k;
-                            }
+                        ui.label(tr(label));
+                        let name = label.trim_end_matches(':');
+                        if fields::value(ui, &mut shown, -1e6..=1e6, 1, &suffix, tr(name), first)
+                            .changed()
+                        {
+                            self.bbox[i] = shown * k;
+                        }
+                    };
+                    egui::Grid::new(id.with("bbox"))
+                        .num_columns(3)
+                        .spacing([8.0, 6.0])
+                        .show(ui, |ui| {
+                            ui.label("");
+                            ui.horizontal(|ui| side(ui, 1, "Top:", false, &mut false));
+                            ui.end_row();
+                            ui.horizontal(|ui| side(ui, 0, "Left:", true, first));
+                            ui.label("");
+                            ui.horizontal(|ui| side(ui, 2, "Right:", true, &mut false));
+                            ui.end_row();
+                            ui.label("");
+                            ui.horizontal(|ui| side(ui, 3, "Bottom:", false, &mut false));
+                            ui.end_row();
                         });
-                    }
-                    dialog::row(ui, LW, tr("Units:"), |ui| {
+                    dialog::row(ui, 60.0, tr("Units:"), |ui| {
                         let items: Vec<Option<String>> = UNITS
                             .iter()
                             .map(|u| Some(tr(u.name()).to_owned()))
@@ -244,33 +295,36 @@ impl MaskValue {
                 dialog::group(ui, tr("Shape"), |ui| {
                     ui.horizontal(|ui| {
                         bae_ui::widgets::checkbox(ui, &mut self.reset, tr("Reset To:"));
-                        ui.add_enabled_ui(self.reset, |ui| {
-                            let items = [
-                                Some(tr("Rectangle").to_owned()),
-                                Some(tr("Ellipse").to_owned()),
-                            ];
-                            let current = if self.ellipse {
-                                tr("Ellipse")
-                            } else {
-                                tr("Rectangle")
-                            };
-                            if let Some(i) = menu_field(
-                                ui,
-                                id.with("shape"),
-                                current,
-                                &items,
-                                120.0,
-                                tr("Shape"),
-                            ) {
-                                self.ellipse = i == 1;
-                            }
-                        });
+                        // AE keeps the shape menu enabled; choosing one does
+                        // not tick Reset To.
+                        let items = [
+                            Some(tr("Rectangle").to_owned()),
+                            Some(tr("Ellipse").to_owned()),
+                        ];
+                        let current = if self.ellipse {
+                            tr("Ellipse")
+                        } else {
+                            tr("Rectangle")
+                        };
+                        if let Some(i) = menu_field(
+                            ui,
+                            id.with("reset-to"),
+                            current,
+                            &items,
+                            150.0,
+                            tr("Reset To"),
+                        ) {
+                            self.ellipse = i == 1;
+                        }
                     });
                 });
             }
         }
         ui.add_space(6.0);
-        dialog::buttons(ui, true)
+        match preview {
+            Some(()) => fields::preview_and_buttons(ui, &mut self.preview, true),
+            None => dialog::buttons(ui, true),
+        }
     }
 
     /// The new mask path: Reset To's rectangle / ellipse in the box, else the
@@ -311,7 +365,7 @@ impl MaskValue {
             Kind::Feather => ("feather", Value::Vec2(self.values)),
             Kind::Opacity => ("opacity", Value::Float(self.values[0].clamp(0.0, 100.0))),
             Kind::Expansion => ("expansion", Value::Float(self.values[0])),
-            Kind::Shape => match self.shape_path() {
+            Kind::Shape | Kind::ShapePath => match self.shape_path() {
                 Some(p) => ("path", Value::Bezier(p)),
                 None => return Vec::new(),
             },

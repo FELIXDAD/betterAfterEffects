@@ -16,13 +16,15 @@ pub mod color {
 
     /// Gaps between panels and the window background.
     pub const APP_BG: Color32 = rgb(0x00, 0x00, 0x00);
-    pub const TITLE_BAR: Color32 = rgb(0x32, 0x35, 0x36);
-    pub const TITLE_TEXT: Color32 = rgb(0xaf, 0xb2, 0xb2);
+    pub const TITLE_BAR: Color32 = rgb(0x22, 0x28, 0x2b);
+    /// The line under AE's title bar.
+    pub const TITLE_LINE: Color32 = rgb(0x23, 0x23, 0x23);
+    pub const TITLE_TEXT: Color32 = rgb(0x9e, 0xa4, 0xa7);
     /// 1px highlight along the top edge of the title bar.
-    pub const TITLE_HIGHLIGHT: Color32 = rgb(0x4f, 0x52, 0x53);
-    pub const TRAFFIC_CLOSE: Color32 = rgb(0xeb, 0x69, 0x5d);
-    pub const TRAFFIC_MIN: Color32 = rgb(0xf4, 0xbf, 0x4f);
-    pub const TRAFFIC_ZOOM: Color32 = rgb(0x60, 0xc4, 0x53);
+    pub const TITLE_HIGHLIGHT: Color32 = rgb(0x4d, 0x54, 0x57);
+    pub const TRAFFIC_CLOSE: Color32 = rgb(0xff, 0x5c, 0x5f);
+    pub const TRAFFIC_MIN: Color32 = rgb(0xfa, 0xc8, 0x00);
+    pub const TRAFFIC_ZOOM: Color32 = rgb(0x34, 0xc7, 0x59);
     pub const TRAFFIC_IDLE: Color32 = rgb(0x5a, 0x5d, 0x5e);
     pub const PANEL: Color32 = rgb(0x1d, 0x1d, 0x1d);
     /// Darker wells: search fields, dropdowns, list separators.
@@ -37,17 +39,17 @@ pub mod color {
     pub const ICON: Color32 = rgb(0xb1, 0xb1, 0xb1);
     pub const ICON_DIM: Color32 = rgb(0x7a, 0x7a, 0x7a);
     /// Focus border, hot text, current-time indicator, links.
-    pub const ACCENT: Color32 = rgb(0x58, 0x95, 0xed);
+    pub const ACCENT: Color32 = rgb(0x40, 0x96, 0xf3);
     pub const ACCENT_DIM: Color32 = rgb(0x28, 0x59, 0xa8);
-    pub const ACCENT_HOVER: Color32 = rgb(0x7d, 0xae, 0xf3);
+    pub const ACCENT_HOVER: Color32 = rgb(0x6c, 0xae, 0xf6);
     /// 1pt border of the focused panel frame.
-    pub const FOCUS: Color32 = rgb(0x57, 0x94, 0xec);
+    pub const FOCUS: Color32 = rgb(0x40, 0x96, 0xf3);
+    /// AE's frame count under the Timeline's current time.
+    pub const ACCENT_DARK: Color32 = rgb(0x1a, 0x66, 0xc0);
     /// Gray rule under hot text fields in the Properties panel.
     pub const UNDERLINE: Color32 = rgb(0x6a, 0x6a, 0x6a);
     /// Keyframe navigator diamond when the playhead is not on a key.
     pub const KEY_OFF: Color32 = rgb(0x8c, 0x8c, 0x8c);
-    /// Dropdown fields (Parent & Link, viewer resolution).
-    pub const DROPDOWN: Color32 = rgb(0x00, 0x00, 0x00);
     pub const FIELD_HOVER: Color32 = rgb(0x16, 0x16, 0x16);
     /// Empty switch cells in the timeline.
     pub const SWITCH_BG: Color32 = rgb(0x0e, 0x0e, 0x0e);
@@ -66,6 +68,8 @@ pub mod color {
     pub const TIMELINE_BG: Color32 = rgb(0x26, 0x26, 0x26);
     pub const ROW: Color32 = rgb(0x30, 0x30, 0x30);
     pub const ROW_SELECTED: Color32 = rgb(0x4b, 0x4b, 0x4b);
+    /// Text on AE 26's light selection field (a selected item's name).
+    pub const PANEL_DARK_TEXT: Color32 = rgb(0x1e, 0x1e, 0x1e);
     pub const NAVIGATOR: Color32 = rgb(0x65, 0x66, 0x66);
     pub const WORK_AREA: Color32 = rgb(0x5e, 0x5f, 0x5f);
     pub const CACHE_GREEN: Color32 = rgb(0x10, 0xbf, 0x20);
@@ -139,11 +143,16 @@ pub fn label_name(index: usize) -> String {
     }
 }
 
-/// Layer bar color in the timeline: the label color pulled toward the timeline background.
+/// Layer bar color in the timeline (AE 26): the label color pulled toward the
+/// timeline background, the label color itself when the layer is selected
+/// (Red: #753737, selected #a94747).
 pub fn layer_bar_color(label: usize, selected: bool) -> Color32 {
     let c = label_color(label);
-    let t = if selected { 0.86 } else { 0.55 };
-    lerp(color::TIMELINE_BG, c, t)
+    if selected {
+        brighten(c, 2)
+    } else {
+        lerp(color::TIMELINE_BG, c, 0.62)
+    }
 }
 
 pub fn lerp(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -183,13 +192,60 @@ impl Appearance {
     }
 }
 
+static GRADIENTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub(crate) fn set_gradients(enabled: bool) {
+    GRADIENTS.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Surface of a panel header or title bar. AE 26 draws them flat even with
+/// Use Gradients on (measured: tab rows #1d1d1d top to bottom), so the
+/// preference only reaches buttons.
+pub(crate) fn bar_fill(painter: &egui::Painter, rect: egui::Rect, base: Color32) {
+    painter.rect_filled(rect, 0.0, base);
+}
+
+/// Preferences > Appearance > Use Gradients.
+pub fn gradients() -> bool {
+    GRADIENTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static APPEARANCE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
+/// Preferences > Appearance > Accessibility Color Contrast (AE 26: off by default).
 static ACCESSIBLE_CONTRAST: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(true);
+    std::sync::atomic::AtomicBool::new(false);
 
+/// Turns Accessibility Color Contrast on or off from the next frame on.
 pub fn set_accessible_contrast(enabled: bool) {
     ACCESSIBLE_CONTRAST.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether Accessibility Color Contrast is on.
+pub fn accessible_contrast() -> bool {
+    ACCESSIBLE_CONTRAST.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Border of fields, dropdowns and buttons: AE's dim #303030, or #8d8d8d with
+/// Accessibility Color Contrast on (measured in AE 26.2).
+pub fn field_border() -> Color32 {
+    if accessible_contrast() {
+        rgb(0x8d, 0x8d, 0x8d)
+    } else {
+        color::FIELD_BORDER
+    }
+}
+
+/// Keeps egui's own widgets (buttons, text fields, combo boxes) on
+/// [`field_border`]. Call once per frame before drawing.
+pub fn sync_contrast(ui: &mut egui::Ui) {
+    let border = field_border();
+    if ui.visuals().widgets.inactive.bg_stroke.color == border {
+        return;
+    }
+    ui.ctx()
+        .all_styles_mut(|style| style.visuals.widgets.inactive.bg_stroke.color = border);
+    ui.visuals_mut().widgets.inactive.bg_stroke.color = border;
 }
 
 /// Uses `a` from the next frame on.
@@ -209,16 +265,38 @@ pub fn appearance() -> Appearance {
 /// `c` (premultiplied) as drawn with appearance `a`: only grays change; accent,
 /// label and image colors keep their values.
 pub fn adjust(c: Color32, a: Appearance) -> Color32 {
-    adjust_ui_color(
-        c,
-        a,
-        ACCESSIBLE_CONTRAST.load(std::sync::atomic::Ordering::Relaxed),
-    )
+    map_gray(c, |v| theme_gray(v, a))
 }
 
-fn adjust_ui_color(c: Color32, a: Appearance, accessible: bool) -> Color32 {
+/// A Darkest gray as drawn with appearance `a`.
+fn theme_gray(v: f32, a: Appearance) -> f32 {
+    match a {
+        Appearance::Darkest => v,
+        Appearance::Dark => v + (255.0 - v) * 0.09,
+        Appearance::Light => 240.0 - v * 0.8,
+    }
+}
+
+/// Text gray with Accessibility Color Contrast on, as AE 26 draws it: body
+/// text #b0 becomes #eb, strong text #d0 white; dim and disabled text (#6a
+/// and below) stay.
+fn contrast_text_gray(v: f32) -> f32 {
+    const DIM: f32 = 106.0;
+    const BODY: (f32, f32) = (176.0, 235.0);
+    const STRONG: f32 = 208.0;
+    if v <= DIM {
+        v
+    } else if v <= BODY.0 {
+        DIM + (v - DIM) * (BODY.1 - DIM) / (BODY.0 - DIM)
+    } else {
+        (BODY.1 + (v - BODY.0) * (255.0 - BODY.1) / (STRONG - BODY.0)).min(255.0)
+    }
+}
+
+/// Applies `f` to `c` (premultiplied) when it is a gray; other colors stay.
+fn map_gray(c: Color32, f: impl Fn(f32) -> f32) -> Color32 {
     let alpha = c.a();
-    if alpha == 0 || (a == Appearance::Darkest && accessible) {
+    if alpha == 0 {
         return c;
     }
     let un = |v: u8| (f32::from(v) * 255.0 / f32::from(alpha)).min(255.0);
@@ -226,30 +304,18 @@ fn adjust_ui_color(c: Color32, a: Appearance, accessible: bool) -> Color32 {
     if r.max(g).max(b) - r.min(g).min(b) > 6.0 {
         return c;
     }
-    let map = |v: f32| match a {
-        Appearance::Dark => v + (255.0 - v) * 0.09,
-        Appearance::Light => 240.0 - v * 0.8,
-        Appearance::Darkest => v,
-    };
-    let q = |v: f32| {
-        let shade = map(v);
-        let shade = if accessible {
-            shade
-        } else {
-            (shade - 128.0) * 0.85 + 128.0
-        };
-        (shade * f32::from(alpha) / 255.0).round().clamp(0.0, 255.0) as u8
-    };
+    let q = |v: f32| (f(v) * f32::from(alpha) / 255.0).round().clamp(0.0, 255.0) as u8;
     Color32::from_rgba_premultiplied(q(r), q(g), q(b), alpha)
 }
 
-/// Applies the current [`Appearance`] to a tessellated frame. Only meshes drawn
-/// with egui's own texture (shapes and text) change; images and the viewer are
-/// left alone. The default Darkest palette already uses accessible contrast.
+/// Applies the current [`Appearance`] and Accessibility Color Contrast to a
+/// tessellated frame. Only meshes drawn with egui's own texture (shapes and
+/// text) change; images and the viewer are left alone. Darkest without
+/// accessible contrast (AE's default) is drawn as measured.
 pub fn apply_appearance(prims: &mut [egui::ClippedPrimitive]) {
     let a = appearance();
-    let accessible = ACCESSIBLE_CONTRAST.load(std::sync::atomic::Ordering::Relaxed);
-    if a == Appearance::Darkest && accessible {
+    let accessible = accessible_contrast();
+    if a == Appearance::Darkest && !accessible {
         return;
     }
     for prim in prims {
@@ -257,14 +323,18 @@ pub fn apply_appearance(prims: &mut [egui::ClippedPrimitive]) {
             && mesh.texture_id == egui::TextureId::default()
         {
             for v in &mut mesh.vertices {
-                v.color = adjust_ui_color(v.color, a, accessible);
+                // Glyphs sample the font atlas; shapes use its white texel.
+                let text = accessible && v.uv != egui::epaint::WHITE_UV;
+                v.color = map_gray(v.color, |g| {
+                    theme_gray(if text { contrast_text_gray(g) } else { g }, a)
+                });
             }
         }
     }
 }
 
 pub mod metrics {
-    pub const TITLE_BAR_H: f32 = 19.0;
+    pub const TITLE_BAR_H: f32 = 24.0;
     pub const TOOLBAR_H: f32 = 40.0;
     pub const PANEL_GAP: f32 = 4.0;
     pub const TOOLBAR_GAP: f32 = 2.0;
@@ -311,6 +381,8 @@ pub struct SystemFont {
     pub family: &'static str,
     pub data: &'static [u8],
     pub index: u32,
+    /// A variable font's `wght` for this face (`None`: the face as it is).
+    pub weight: Option<f32>,
 }
 
 /// The UI's fonts, in fallback order. Nothing is bundled (egui's own fonts are off):
@@ -444,9 +516,68 @@ fn find_system_ui_fonts_uncached() -> Vec<SystemFont> {
             family: Box::leak(family.name().to_owned().into_boxed_str()),
             data: blob.data(),
             index: font.index(),
+            weight: None,
+        });
+    }
+    // The semibold faces of the UI and Chinese fonts (AE's bold labels): a
+    // static Semibold / Bold face (Segoe UI Semibold, PingFang SC Semibold,
+    // Hiragino Sans GB W6, Microsoft YaHei UI Bold), or the variable font at
+    // wght 600 (SF Pro). The Chinese fallback may lack one (Heiti SC).
+    let bold_cjk = named(
+        &mut collection,
+        &[
+            "PingFang SC",
+            "Hiragino Sans GB",
+            "Microsoft YaHei UI",
+            "Microsoft YaHei",
+        ],
+    )
+    .or(cjk);
+    for (name, id) in [(BOLD_TEXT, ui), (BOLD_CJK, bold_cjk)] {
+        let Some(family) = id.and_then(|id| collection.family(id)) else {
+            continue;
+        };
+        let Some(font) = family.match_font(
+            fontique::FontWidth::NORMAL,
+            fontique::FontStyle::Normal,
+            fontique::FontWeight::SEMI_BOLD,
+            false,
+        ) else {
+            continue;
+        };
+        let weight = if font.weight().value() >= 550.0 {
+            None
+        } else if font.has_weight_axis() {
+            Some(600.0)
+        } else {
+            continue;
+        };
+        let Some(blob) = font.load(Some(&mut cache)) else {
+            continue;
+        };
+        let blob: &'static fontique::Blob<u8> = Box::leak(Box::new(blob));
+        out.push(SystemFont {
+            name,
+            family: Box::leak(family.name().to_owned().into_boxed_str()),
+            data: blob.data(),
+            index: font.index(),
+            weight,
         });
     }
     out
+}
+
+const BOLD_TEXT: &str = "ui-text-bold";
+const BOLD_CJK: &str = "ui-cjk-bold";
+/// The egui family of [`bold`].
+const BOLD_FAMILY: &str = "ui-bold";
+
+/// The UI font's semibold weight at `size` (AE's bold labels), when the
+/// system has one and `ctx` uses the UI fonts.
+pub fn bold(ctx: &Context, size: f32) -> Option<FontId> {
+    let family = FontFamily::Name(BOLD_FAMILY.into());
+    ctx.fonts(|f| f.definitions().families.contains_key(&family))
+        .then(|| FontId::new(size, family))
 }
 
 /// Installs [`ui_font_definitions`] in `ctx`.
@@ -459,14 +590,27 @@ pub fn install_fonts(ctx: &Context) {
 pub fn ui_font_definitions() -> FontDefinitions {
     let mut defs = FontDefinitions::empty();
     let mut names = Vec::new();
+    let mut bold = Vec::new();
     for font in system_ui_fonts() {
         let mut data = FontData::from_static(font.data);
         data.index = font.index;
+        if let Some(w) = font.weight {
+            data.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", w)]);
+        }
         defs.font_data.insert(font.name.to_owned(), data.into());
-        names.push(font.name.to_owned());
+        if matches!(font.name, BOLD_TEXT | BOLD_CJK) {
+            bold.push(font.name.to_owned());
+        } else {
+            names.push(font.name.to_owned());
+        }
     }
     for family in [FontFamily::Proportional, FontFamily::Monospace] {
         defs.families.insert(family, names.clone());
+    }
+    if bold.iter().any(|n| n == BOLD_TEXT) {
+        bold.extend(names.iter().cloned());
+        defs.families
+            .insert(FontFamily::Name(BOLD_FAMILY.into()), bold);
     }
     defs
 }
@@ -474,6 +618,7 @@ pub fn ui_font_definitions() -> FontDefinitions {
 /// Apply the AE dark look to egui's built-in widgets.
 pub fn apply(ctx: &Context) {
     install_fonts(ctx);
+    crate::clicks::configure(ctx, None);
     ctx.all_styles_mut(|style| {
         style.text_styles = [
             (TextStyle::Small, small()),
@@ -526,17 +671,25 @@ pub fn apply(ctx: &Context) {
 
 #[cfg(test)]
 #[test]
-fn accessible_palette_has_higher_text_contrast_in_each_theme() {
+fn accessible_contrast_brightens_text_like_ae() {
+    let gray = |v: f32| contrast_text_gray(v).round() as u8;
+    // AE 26.2 with Accessibility Color Contrast on: body text #b0 -> #eb,
+    // strong text #d0 -> #ff, dim text #6a unchanged.
+    assert_eq!(gray(176.0), 0xeb);
+    assert_eq!(gray(208.0), 0xff);
+    assert_eq!(gray(106.0), 0x6a);
+    assert_eq!(gray(29.0), 29);
     for theme in [Appearance::Darkest, Appearance::Dark, Appearance::Light] {
         let difference = |accessible| {
-            let text = adjust_ui_color(Color32::from_gray(205), theme, accessible);
-            let panel = adjust_ui_color(Color32::from_gray(35), theme, accessible);
-            text.r().abs_diff(panel.r())
+            let text = if accessible {
+                contrast_text_gray(177.0)
+            } else {
+                177.0
+            };
+            (theme_gray(text, theme) - theme_gray(29.0, theme)).abs()
         };
         assert!(difference(true) > difference(false), "{theme:?}");
-        assert_eq!(
-            adjust_ui_color(Color32::RED, theme, true),
-            adjust_ui_color(Color32::RED, theme, false)
-        );
+        assert_eq!(adjust(Color32::RED, theme), Color32::RED);
     }
+    assert_eq!(adjust(color::PANEL, Appearance::Darkest), color::PANEL);
 }
