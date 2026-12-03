@@ -44,6 +44,8 @@
 
 ## 进度
 
+- 2026-12-03：Agent 渲染测试改为复用进程内的测试 GPU。Windows 同时执行对象遮罩冻结验收时，两者使用同一 D3D12 设备和调试层设置。
+
 - [x] 工作区与工具链：虚拟工作区（`apps/*`、`crates/*`、`services/*`、`xtask`、`tools/dep-probe`）、统一依赖版本（见 `docs/spec/dependencies.md`）、`rust-toolchain.toml`（1.100）、dev/release/bench 配置。
 - [x] bae-platform：目录（含用户级/系统级插件目录）、日志（stderr + 会话文件、轮转）、崩溃报告与紧急保存、单实例、版本化设置、可扩展的命令行子命令注册表。
 - [x] bae-gpu：共享 `GpuContext`、适配器选择与软件回退、可选特性、设备丢失回调与重建、窗口表面（呈现模式、帧延迟、HDR/广色域格式发现）、GPU 计时、异步回读与上传、Metal/D3D12 原生句柄、视口纹理注册表、`bae gpu-info`。

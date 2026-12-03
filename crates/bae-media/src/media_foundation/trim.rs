@@ -21,7 +21,7 @@ use windows::Win32::Media::MediaFoundation::*;
 use windows::core::GUID;
 
 use super::Source;
-use super::encode::Writer;
+use super::encode::{VideoInput, Writer};
 use super::platform::{Platform, frame_index, timestamp};
 use crate::trim::{TrimMode, TrimPlan, TrimRequest, TrimResult, Trimmer, plan_trim};
 use crate::{
@@ -114,16 +114,28 @@ fn reencode(source: &mut Source, request: &TrimRequest, plan: &TrimPlan) -> Resu
     // 1080p30), capped at H.264 level 5.2.
     let pixel_rate = f64::from(video.width) * f64::from(video.height) * source.rate.as_f64();
     settings.bit_rate = Some((0.5 * pixel_rate).clamp(20e6, 240e6) as u64);
-    let mut encoder: Box<dyn Encoder> = Box::new(Writer::new(&settings)?);
+    // Preserve the decoder's chroma when the source already matches the
+    // encoder's 8-bit video range. Passing it through RGB rounds it twice.
+    let input = if source.layout.bits == 8
+        && settings.color.range == crate::ColorRange::Limited
+        && video.width.is_multiple_of(2)
+        && video.height.is_multiple_of(2)
+    {
+        VideoInput::LimitedNv12
+    } else {
+        VideoInput::Bgra
+    };
+    let mut encoder = Box::new(Writer::new(&settings, input)?);
     for index in plan.first_frame..=plan.last_frame {
-        let frame = match source.decode_cpu(&FrameRequest::new(index)) {
-            Ok(frame) => frame,
-            Err(error) => {
-                encoder.abort();
-                return Err(error);
-            }
+        let result = match input {
+            VideoInput::LimitedNv12 => source
+                .visible_nv12(index, video.width, video.height)
+                .and_then(|bytes| encoder.write_video(&bytes)),
+            VideoInput::Bgra => source
+                .decode_cpu(&FrameRequest::new(index))
+                .and_then(|frame| encoder.push_frame(&frame)),
         };
-        if let Err(error) = encoder.push_frame(&frame) {
+        if let Err(error) = result {
             encoder.abort();
             return Err(error);
         }
@@ -132,6 +144,34 @@ fn reencode(source: &mut Source, request: &TrimRequest, plan: &TrimPlan) -> Resu
 }
 
 impl Source {
+    /// The encoder takes packed planes at the display size. Decoders can
+    /// return larger coded planes, with padding after each row or plane.
+    fn visible_nv12(&mut self, index: i64, width: u32, height: u32) -> Result<Vec<u8>, MediaError> {
+        let sample = self.sample(index)?;
+        let layout = self.layout;
+        if layout.bits != 8 || width > layout.width || height > layout.height {
+            return Err(MediaError::decode(
+                &self.info.path,
+                "unexpected NV12 frame layout",
+            ));
+        }
+        let data = self.pixels(&sample)?;
+        if (width, height) == (layout.width, layout.height) {
+            return Ok(data);
+        }
+        let (y, uv) = data.split_at(layout.luma_len());
+        let mut picture = Vec::with_capacity(width as usize * height as usize * 3 / 2);
+        for (plane, stride, rows) in [
+            (y, layout.width, height),
+            (uv, 2 * layout.chroma_size().0, height / 2),
+        ] {
+            for row in plane.chunks_exact(stride as usize).take(rows as usize) {
+                picture.extend_from_slice(&row[..width as usize]);
+            }
+        }
+        Ok(picture)
+    }
+
     /// Copies the compressed samples of frames `plan.first_frame ..=
     /// plan.last_frame` (whole GOPs) and the first audio stream's samples of
     /// that time into `output`.

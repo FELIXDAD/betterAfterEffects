@@ -281,25 +281,37 @@ mod tests {
     #[test]
     fn missing_and_unreadable_footage_is_found() {
         let dir = tempfile::tempdir().unwrap();
-        let file = |name: &str, bytes: &[u8]| {
+        let assets = bae_render::AssetFiles::new(None);
+        let file = |name: &str| {
             let path = dir.path().join(name);
-            std::fs::write(&path, bytes).unwrap();
+            bae_render::fixture::write_label_png(&path, 8, 8, 0.0).unwrap();
             let file = AssetFile::from_path(&path, None, false).unwrap();
-            (std::fs::canonicalize(&path).unwrap(), file)
+            // The media library keys decoder errors by the path the renderer opens.
+            let location = assets.locator().locate(&file);
+            (location.path().unwrap().to_owned(), file)
         };
-        let (gone, gone_file) = file("gone.png", b"x");
+        let (gone, gone_file) = file("gone.png");
         std::fs::remove_file(&gone).unwrap();
-        let (bad, bad_file) = file("clip.mov", b"not a movie");
-        let (_, good_file) = file("good.txt", b"fine");
+        let (bad, bad_file) = file("clip.png");
+        // Truncate an imported PNG to its signature.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&bad)
+            .unwrap()
+            .set_len(8)
+            .unwrap();
+        let (good, good_file) = file("good.png");
         let library = bae_media::MediaLibrary::new(
             bae_media::MediaFormats::builtin(),
             Arc::new(bae_media::FrameCache::new(1 << 20)),
         );
+        let options = bae_media::OpenOptions::default();
+        let error = library.info(&bad, &options).unwrap_err();
         assert!(
-            library
-                .info(&bad, &bae_media::OpenOptions::default())
-                .is_err()
+            matches!(error, bae_media::MediaError::Decode { .. }),
+            "{error}"
         );
+        library.info(&good, &options).unwrap();
         let p = |s: &str| PrimPath::new(s).unwrap();
         let found = check(
             None,
@@ -312,10 +324,10 @@ mod tests {
             ],
         );
         assert_eq!(found.get(&p("/assets/gone")), Some(&Unavailable::Missing));
-        assert!(matches!(
+        assert_eq!(
             found.get(&p("/assets/clip")),
-            Some(Unavailable::Unreadable(_))
-        ));
+            Some(&Unavailable::Unreadable(error.to_string()))
+        );
         assert_eq!(found.get(&p("/assets/good")), None);
         assert_eq!(
             found.get(&p("/assets/placeholder")),
