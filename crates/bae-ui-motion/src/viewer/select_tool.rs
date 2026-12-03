@@ -6,7 +6,8 @@
 //! inverts it while held); drag a bounding-box handle to scale (Shift keeps the
 //! proportions); drag in empty space for a marquee (Shift adds); click and drag
 //! mask vertices and handles of the selected layers ([`super::path_edit`]).
-//! The layer under the pointer gets a thin outline.
+//! The layer a click would pick, and those a marquee touches, show their
+//! corners ([`super::outlines`]); a marquee selects when the button goes up.
 //!
 //! Rotation tool (W): drag a layer to rotate the selected layers around their
 //! anchor points, Shift in 45° steps (a 3D layer's rings in 15° steps). Pan Behind tool (Y): drag the anchor point
@@ -61,6 +62,9 @@ struct Marquee {
     origin: Pos2,
     /// Selection when the marquee started (kept with Shift).
     base: Vec<PrimPath>,
+    /// The selection it makes when the button goes up (AE: until then the
+    /// layers it touches only show their corners).
+    hits: Vec<PrimPath>,
 }
 
 /// A marquee around path vertices.
@@ -946,9 +950,16 @@ pub(super) fn frame(
                 state.drag = Some(primary_first(drag, &layer));
             }
             Press::Empty if tool == Tool::Selection => {
+                let base = if shift { selected.clone() } else { Vec::new() };
+                if !shift {
+                    let mut s = session.lock();
+                    s.selected_layers.clear();
+                    s.selected_keys.clear();
+                }
                 state.marquee = Some(Marquee {
                     origin,
-                    base: if shift { selected.clone() } else { Vec::new() },
+                    hits: base.clone(),
+                    base,
                 });
             }
             Press::Empty => {}
@@ -1007,7 +1018,7 @@ pub(super) fn frame(
     {
         f.update(view, pos, shift);
     }
-    if let Some(m) = &state.marquee
+    if let Some(m) = state.marquee.as_mut()
         && let Some(pos) = pointer
     {
         let r = Rect::from_two_pos(m.origin, pos);
@@ -1017,18 +1028,18 @@ pub(super) fn frame(
             if query::is_locked(stage, &l.path) || sel.contains(&l.path) {
                 continue;
             }
-            if render::bounds_quad(l, view, &outer).is_some_and(|q| quad_overlaps(&q, r)) {
+            if let Some(q) = render::bounds_quad(l, view, &outer)
+                && quad_overlaps(&q, r)
+            {
                 sel.push(l.path.clone());
+                let c = prefs.handle_color(label_color(stage, &l.path));
+                super::outlines::paint_marks(painter, &q, c);
             }
         }
         // Keep the comp's stacking order.
         let order = query::comp_layers(stage, &info.path);
         sel.sort_by_key(|l| order.iter().position(|x| x == l));
-        let mut s = session.lock();
-        if s.selected_layers != sel {
-            s.selected_layers = sel;
-            s.selected_keys.clear();
-        }
+        m.hits = sel;
         transform::paint_marquee(painter, r);
     }
     if let Some(m) = &state.points_marquee
@@ -1083,7 +1094,13 @@ pub(super) fn frame(
         if let Some(f) = state.free.as_mut() {
             f.release(cx, session, info);
         }
-        state.marquee = None;
+        if let Some(m) = state.marquee.take() {
+            let mut s = session.lock();
+            if s.selected_layers != m.hits {
+                s.selected_layers = m.hits;
+                s.selected_keys.clear();
+            }
+        }
         // A marquee around no point leaves point editing (AE).
         if state.points_marquee.take().is_some() && state.vertices.is_empty() {
             state.vertices.clear();
@@ -1195,9 +1212,16 @@ pub(super) fn frame(
     {
         match target(pos, state) {
             Press::Handle(_, h) => cursor = Some(handle_cursor(h)),
-            Press::Layer(l) if !selected.contains(&l) && tool == Tool::Selection => {
+            // AE: the layer a click would pick shows its corners (Selection
+            // and Rotation tools, not with Alt held).
+            Press::Layer(l)
+                if !selected.contains(&l)
+                    && matches!(tool, Tool::Selection | Tool::Rotation)
+                    && !ui.input(|i| i.modifiers.alt) =>
+            {
                 if let Some(el) = comp.layer(&l) {
-                    transform::hover_outline(painter, el, view, label_color(stage, &l));
+                    let c = prefs.handle_color(label_color(stage, &l));
+                    super::outlines::paint_layer_marks(painter, el, view, c);
                 }
             }
             _ => {}

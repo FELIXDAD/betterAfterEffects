@@ -793,16 +793,6 @@ pub(crate) fn nudge_layers(
     true
 }
 
-/// The thin outline AE shows around the layer under the pointer.
-pub(super) fn hover_outline(painter: &Painter, l: &EvaluatedLayer, view: &View, color: Color32) {
-    if let Some(q) = render::bounds_quad(l, view, &Affine::new(DMat4::IDENTITY)) {
-        painter.add(egui::Shape::closed_line(
-            q.to_vec(),
-            Stroke::new(1.0, color.gamma_multiply(0.7)),
-        ));
-    }
-}
-
 /// The marquee rectangle.
 pub(super) fn paint_marquee(painter: &Painter, r: Rect) {
     painter.rect_filled(r, 0.0, Color32::from_white_alpha(18));

@@ -39,6 +39,7 @@ mod menu;
 mod motion_path;
 mod motion_sketch;
 mod navigator;
+mod outlines;
 mod overlay;
 mod particle_guides;
 mod path_edit;
@@ -1824,6 +1825,19 @@ impl Panel for CompositionViewer {
         // View ▸ Show Layer Controls off: the tools still work, unseen.
         let hidden = painter.with_clip_rect(Rect::NOTHING);
         let painter = if opts.layer_controls { painter } else { hidden };
+        // AE: nulls and the parts of layers on the pasteboard, dotted (not in
+        // the other 3D views, which show no comp frame).
+        if view_camera.is_none() && opts.layer_controls {
+            let prefs = self.prefs;
+            outlines::paint_outlines(
+                &painter,
+                &comp,
+                &view,
+                render::comp_rect(&view, info.width, info.height),
+                &selected,
+                |l| prefs.handle_color(layer_label_color(cx.stage, l)),
+            );
+        }
         for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
             let c = self
                 .prefs

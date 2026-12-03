@@ -455,6 +455,21 @@ impl H {
     }
 }
 
+/// The corners of each layer outlined AE's way in the last frame (four
+/// open three-point lines per layer, [`super::outlines`]): how many layers.
+fn corner_marks(h: &H) -> usize {
+    fn count(shape: &egui::Shape) -> usize {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().map(count).sum(),
+            egui::Shape::Path(p) if !p.closed && p.points.len() == 3 => 1,
+            _ => 0,
+        }
+    }
+    let lines: usize = h.shapes.iter().map(|s| count(&s.shape)).sum();
+    assert_eq!(lines % 4, 0, "{lines} corner lines");
+    lines / 4
+}
+
 fn tool_action(h: &H, id: &str, params: serde_json::Value) -> PanelRequests {
     use bae_ui::ActionHandler as _;
     let mut requests = PanelRequests::default();
@@ -485,6 +500,7 @@ mod masks;
 mod motion_sketch;
 mod navigation;
 mod navigator;
+mod outlines;
 mod parity;
 mod pen;
 mod puppet;
