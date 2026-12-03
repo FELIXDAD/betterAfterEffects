@@ -482,6 +482,7 @@ pub struct Session {
     /// opened through (double-clicking pre-comp layers), the containing comp
     /// first.
     pub(crate) comp_flow: Vec<PrimPath>,
+    pub(crate) mini_flow_options: crate::timeline::navigation::FlowOptions,
     pub(crate) mini_flow: Option<crate::timeline::navigation::MiniFlow>,
     times: HashMap<PrimPath, Time>,
     pub selected_layers: Vec<PrimPath>,

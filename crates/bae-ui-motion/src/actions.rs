@@ -1548,7 +1548,6 @@ pub fn bindings() -> KeymapBindings {
     let mut v = without_base(crate::catalog::ae_bindings(crate::catalog::keys(), &|k| {
         k.status.works()
     }));
-    v.push(Binding::new("Tab", ids::MINI_FLOW).when("timeline"));
     // Return opens the layer source in the Composition panel only. AE's
     // context for it is application-wide in BAE's mapping, but the Timeline
     // and the Project panel rename with Return (their own Enter, which yields
@@ -3657,7 +3656,6 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             s.mini_flow = Some(crate::timeline::navigation::MiniFlow::new(
                 stage, &info.path,
             ));
-            cx.open_panel("timeline");
         }
         ids::GO_START => s.set_time(&info, Time::ZERO),
         ids::GO_END => s.set_time(&info, info.duration),
