@@ -117,6 +117,32 @@ fn point_text_alignment_and_lines() {
 }
 
 #[test]
+fn box_first_baseline_uses_the_largest_nominal_ascender_on_the_first_line() {
+    let mut fonts = FontSystem::new();
+    let Some(font) = latin(&mut fonts) else {
+        return;
+    };
+    let mut probe = doc("d", &font);
+    let ascender = -layout_text(&mut fonts, &probe).bounds(false).unwrap().y0;
+    probe.box_size = Some([600., 300.]);
+    probe.box_position = Some([10., -80.]);
+    probe.text = "xx\rx".into();
+    probe.paragraph.justification = "right".into();
+    probe.paragraph.first_line_indent = 12.;
+    probe.style.horizontal_scale = 75.;
+    probe.style.vertical_scale = 50.;
+    probe.style.leading = Some(110.);
+    probe.edit_styles(1..2, |style| {
+        style.font_size *= 1.5;
+        style.horizontal_scale = 50.;
+    });
+    let layout = layout_text(&mut fonts, &probe);
+    let expected = -80. + ascender * 1.5;
+    assert!((layout.lines[0].baseline - expected).abs() < 0.1);
+    assert!((layout.lines[1].baseline - expected - 110.).abs() < 0.1);
+}
+
+#[test]
 fn tracking_widens_lines_but_not_their_trailing_edge() {
     let mut fonts = FontSystem::new();
     let Some(font) = latin(&mut fonts) else {
@@ -229,9 +255,10 @@ fn chinese_paragraph_text_wraps_with_kinsoku() {
         assert!((line.x + 125.0).abs() < 1e-6);
         assert!(line.width <= 250.0 + 0.5, "{}", line.width);
     }
-    // First baseline: box top + ascent.
-    let first = &l.lines[0];
-    assert!((first.baseline - (-40.0 + first.ascent)).abs() < 1e-6);
+    // Moving the box moves the baseline of the same shaped CJK text with it.
+    d.box_position = Some([-125.0, 0.0]);
+    let moved = layout_text(&mut fonts, &d);
+    assert!((moved.lines[0].baseline - l.lines[0].baseline - 40.).abs() < 1e-6);
     assert!(!l.overset);
 
     // A short box oversets: later lines are not composed.
