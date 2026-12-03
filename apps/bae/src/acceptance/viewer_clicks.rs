@@ -207,3 +207,122 @@ fn clicks_with_a_shaky_pointer_or_a_busy_frame() {
         }
     }
 }
+
+#[test]
+fn timeline_text_double_click_enters_and_the_next_double_click_finishes_the_edit() {
+    let mut h = gui();
+    comp_with(&mut h, &[]);
+    let comp = h.state().active_comp().unwrap();
+    h.state_mut().invoke(Invocation::with_params(
+        "text.create",
+        serde_json::json!({"comp":comp,"name":"Title","text":"Title","position":[100.,200.]}),
+    ));
+    settle(&mut h);
+    let layer = h.state().layers()[0].clone();
+    let source = |h: &Ui| {
+        let Some(bae_model::Value::TextDocument(doc)) = bae_motion::query::sample_attr(
+            h.state().stage(),
+            &layer,
+            "text:source",
+            bae_model::Time::ZERO,
+        ) else {
+            panic!("missing Source Text")
+        };
+        doc.text
+    };
+    let row = bae_ui::a11y::layer(Some(1), "Title");
+    let at = h.root().get_by_label(&row).rect().center();
+    send(&mut h, Event::PointerMoved(at));
+    h.state_mut().invoke(Invocation::new(ids::MAXIMIZE_FRAME));
+    settle(&mut h);
+    let at = h.root().get_by_label(&row).rect().center();
+    send(&mut h, Event::PointerMoved(at));
+    for pressed in [true, false, true, false] {
+        send(&mut h, button(at, pressed));
+    }
+    // The viewer has only just been revealed. V already belongs to the
+    // editor on the next input pass, even before it first draws its widget.
+    let [_, down, up, _] = key_events(Modifiers::NONE, Key::V);
+    send_batch(&mut h, vec![down, Event::Text("v".into()), up]);
+    assert!(h.ctx.text_edit_focused());
+    assert!(h.state().session().lock().opened_layer().is_none());
+    let at = h.root().get_by_label(&row).rect().center();
+    double_click_at(&mut h, at);
+    assert!(
+        !h.ctx.text_edit_focused(),
+        "click two reopened the old field"
+    );
+    assert_eq!(source(&h), "Titlev");
+    assert_eq!(h.state().layers(), vec![layer.clone()]);
+    assert_eq!(
+        h.state().workspace.focused_kind().as_deref(),
+        Some("timeline")
+    );
+    let command = Modifiers {
+        ctrl: !cfg!(target_os = "macos"),
+        ..Modifiers::COMMAND
+    };
+    key(&mut h, command, Key::Z);
+    assert_eq!(source(&h), "Title");
+    key(&mut h, command | Modifiers::SHIFT, Key::Z);
+    assert_eq!(source(&h), "Titlev");
+    double_click_at(&mut h, at);
+    assert!(h.ctx.text_edit_focused());
+    let preedit = |text: &str| {
+        Event::Ime(egui::ImeEvent::Preedit {
+            text: text.into(),
+            active_range_chars: None,
+        })
+    };
+    send(&mut h, preedit("ni"));
+    let search = h
+        .root()
+        .query_all_by_label("Search")
+        .min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+        .expect("Project search")
+        .rect()
+        .center();
+    pause(&mut h);
+    send(&mut h, Event::PointerMoved(search));
+    send_batch(
+        &mut h,
+        vec![
+            preedit(""),
+            Event::Ime(egui::ImeEvent::Commit("你".into())),
+            button(search, true),
+            button(search, false),
+        ],
+    );
+    send(&mut h, button(search, true));
+    send(&mut h, button(search, false));
+    type_text(&mut h, "filter");
+    assert_eq!(source(&h), "Titlev你");
+    assert!(
+        h.root()
+            .query_all_by_label("Search")
+            .any(|n| n.value().as_deref() == Some("filter"))
+    );
+    assert_eq!(
+        h.state().workspace.focused_kind().as_deref(),
+        Some("project")
+    );
+
+    // A different maximized panel can cover the viewer completely. The
+    // application can also be in a full-screen viewport while editing.
+    h.input_mut()
+        .viewports
+        .get_mut(&egui::ViewportId::ROOT)
+        .unwrap()
+        .fullscreen = Some(true);
+    let at = h.root().get_by_label(&row).rect().center();
+    double_click_at(&mut h, at);
+    type_text(&mut h, " B");
+    send(&mut h, Event::PointerMoved(at));
+    h.state_mut().invoke(Invocation::new(ids::MAXIMIZE_FRAME));
+    settle(&mut h);
+    let blank = h.root().get_by_label(&row).rect().center() + egui::vec2(0., 70.);
+    double_click_at(&mut h, blank);
+    assert_eq!(source(&h), "Titlev你 B");
+    assert!(!h.ctx.text_edit_focused());
+    assert_eq!(h.state().layers().len(), 1);
+}

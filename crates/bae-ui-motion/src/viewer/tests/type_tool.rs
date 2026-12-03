@@ -3,6 +3,126 @@
 use super::*;
 
 #[test]
+fn double_click_edits_selects_a_word_and_commits_outside_point_text() {
+    let mut h = H::new();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({
+                "comp":h.comp, "text":"Hello world", "position":[70.,150.], "font_size":32
+            }),
+        )["path"],
+    );
+    let click = |h: &mut H, x, y| h.click(x, y, Modifiers::NONE);
+    click(&mut h, 85., 138.);
+    click(&mut h, 85., 138.);
+    // Input can arrive in the very frame in which the viewer opens the field.
+    h.type_text(vec![Event::Text("!".into())]);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    assert_eq!(
+        h.viewer.type_tool.editing.as_ref().unwrap().buffer,
+        "Hello world!"
+    );
+    h.time += 1.;
+    click(&mut h, 85., 138.);
+    click(&mut h, 85., 138.);
+    assert_eq!(h.session().lock().text_range(Some(&layer)), Some(0..5));
+    h.type_text(vec![Event::Ime(egui::ImeEvent::Preedit {
+        text: "nihao".into(),
+        active_range_chars: None,
+    })]);
+    // The unused width on the same line is inside egui's growing input widget.
+    let at = h.screen(535., 138.);
+    let button = |pressed| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    h.time += 1.;
+    assert!(
+        h.frame(
+            vec![Event::PointerMoved(at), button(true), button(false)],
+            Modifiers::NONE
+        )
+        .invocations
+        .is_empty()
+    );
+    let r = h.frame(
+        vec![
+            button(true),
+            Event::Ime(egui::ImeEvent::Preedit {
+                text: String::new(),
+                active_range_chars: None,
+            }),
+            Event::Ime(egui::ImeEvent::Commit("你好".into())),
+            button(false),
+        ],
+        Modifiers::NONE,
+    );
+    assert_eq!(one(&r, "text.set_text")["text"], "你好 world!");
+    assert!(h.viewer.key_scope().is_none());
+    assert!(h.session().lock().text_selection.is_none());
+    assert!(!h.ctx.text_edit_focused());
+    h.apply(&r);
+    assert_eq!(h.doc(&layer).text, "你好 world!");
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!(h.doc(&layer).text, "Hello world");
+    h.stage.redo(&h.author).unwrap();
+    assert_eq!(h.doc(&layer).text, "你好 world!");
+    assert_eq!(query::comp_layers(&h.stage, &h.comp), vec![layer.clone()]);
+    click(&mut h, 85., 138.);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+}
+
+#[test]
+fn rotated_paragraph_keeps_its_empty_area_and_finishes_over_another_layer() {
+    let mut h = H::new();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({
+                "comp":h.comp, "text":"Box\n\n", "position":[190.,130.],
+                "font_size":20, "box_size":[160.,80.]
+            }),
+        )["path"],
+    );
+    h.run(
+        "attr.set",
+        json!({"path":layer,"attr":"transform:rotation","value":Value::Float(45.)}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path":layer,"attr":"transform:scale","value":Value::Vec3([140.,80.,100.])}),
+    );
+    let other = h.solid([20., 20.], [190., 224.]);
+    h.viewer.zoom = Some(1.25);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let double = |h: &mut H, x, y| {
+        h.time += 1.;
+        assert!(h.click(x, y, Modifiers::NONE).invocations.is_empty());
+        h.click(x, y, Modifiers::NONE)
+    };
+    double(&mut h, 270., 170.);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    // Towards the far corner of the rotated paragraph, below its text.
+    double(&mut h, 320., 249.);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    h.type_text(vec![Event::Text("X".into())]);
+    // Within the projected box's axis-aligned bounds, outside its four edges.
+    let r = double(&mut h, 190., 224.);
+    assert!(
+        one(&r, "text.set_text")["text"]
+            .as_str()
+            .unwrap()
+            .contains('X')
+    );
+    assert!(!h.viewer.type_tool.is_editing());
+    assert_eq!(h.session().lock().selected_layers, vec![other]);
+}
+
+#[test]
 fn type_tool_click_and_type_makes_point_text() {
     let mut h = H::new();
     h.tools().lock().set(Tool::TypeHorizontal);

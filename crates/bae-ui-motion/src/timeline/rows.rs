@@ -324,16 +324,13 @@ impl TimelinePanel {
                     if resp.clicked() {
                         select_layer(session, stage, layer, ui.input(|i| i.modifiers));
                     }
-                    if bae_ui::clicks::double_clicked(&resp) {
-                        crate::layer_panel::open_clicked(
-                            cx,
-                            session,
-                            layer,
-                            ui.input(|i| i.modifiers.alt),
-                            crate::tools::shared(cx.resources).current(),
-                            &mut self.eval,
-                        );
-                    }
+                    crate::layer_panel::timeline_double_click(
+                        &resp,
+                        cx,
+                        session,
+                        layer,
+                        &mut self.eval,
+                    );
                     if resp.drag_started() && !locked {
                         if !layer_selected {
                             select_layer(session, stage, layer, egui::Modifiers::NONE);
