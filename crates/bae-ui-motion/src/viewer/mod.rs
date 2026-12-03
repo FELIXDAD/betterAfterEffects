@@ -1450,6 +1450,43 @@ impl Panel for CompositionViewer {
                 gpu.playback.publish_ranges(&session, info.frame_rate);
             }
         }
+        // On project open, give the event loop back to the OS while the preview
+        // worker restores, evaluates and renders the first picture. The interactive
+        // overlay evaluator is needed only after this frame is available.
+        let opening = session.lock().opening_frame.clone();
+        if let Some((_, started)) = opening.filter(|(path, _)| *path == info.path) {
+            if let Some(gpu) = &self.gpu
+                && !editing
+                && playback.is_none()
+            {
+                if let Some(image) = completed {
+                    paint_image(&clip, &view, image, cx.resources, false);
+                    tracing::info!(target: "bae_open", comp = %info.path, ms_since_install = started.elapsed().as_millis() as u64, "first frame drawn");
+                    session.lock().opening_frame = None;
+                    ui.ctx().request_repaint();
+                } else if let Some(reason) = gpu.playback.failure(time) {
+                    let message =
+                        format!("{}\n{}", tr("Could not display the first frame."), reason);
+                    painter.text(
+                        area.center(),
+                        Align2::CENTER_CENTER,
+                        message,
+                        theme::body(),
+                        color::TEXT_STRONG,
+                    );
+                } else {
+                    let step = if gpu.playback.preparing() {
+                        "Preparing first frame"
+                    } else {
+                        "Rendering first frame"
+                    };
+                    paint_preparing(ui, &painter, area, tr(step));
+                }
+                bar::bottom_bar(ui, cx, bar, self, &info, time, mag, &session, None);
+                return;
+            }
+            session.lock().opening_frame = None;
+        }
         if self.gpu.is_none() && playback.as_ref().is_some_and(|pb| pb.caching.is_some()) {
             session.lock().finish_cache(&info, false);
         }
@@ -1848,7 +1885,7 @@ impl Panel for CompositionViewer {
         crate::tracker::stabilizer::banner(cx, &info.path, &painter, comp_rect.intersect(area));
         if preparing && !self.on_gpu {
             // Nothing to show yet: in the middle, with a spinner.
-            paint_preparing(ui, &painter, comp_rect.intersect(area));
+            paint_preparing(ui, &painter, comp_rect.intersect(area), tr("Preparing…"));
         } else if preparing {
             painter.text(
                 area.right_bottom() + vec2(-8.0, -8.0),
@@ -2433,7 +2470,7 @@ pub(crate) fn look_at_enabled(resources: &bae_app::Resources, all: bool) -> bool
 }
 
 /// A turning arc over "Preparing…" in the middle of `rect`.
-fn paint_preparing(ui: &Ui, painter: &egui::Painter, rect: Rect) {
+fn paint_preparing(ui: &Ui, painter: &egui::Painter, rect: Rect, label: &str) {
     let center = rect.center();
     let radius = 10.0;
     let start = ui.input(|i| i.time) as f32 * 6.0;
@@ -2447,7 +2484,7 @@ fn paint_preparing(ui: &Ui, painter: &egui::Painter, rect: Rect) {
     painter.text(
         center + vec2(0.0, radius + 8.0),
         Align2::CENTER_TOP,
-        tr("Preparing…"),
+        label,
         theme::body(),
         color::TEXT_STRONG,
     );

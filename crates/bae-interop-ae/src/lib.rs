@@ -40,24 +40,37 @@ pub use command::{Effects, ImportAe, ImportAeParams, register_commands};
 pub use error::Error;
 pub use format::{AssetEntry, ExportReport, Interchange, ReportItem};
 pub use import::{
-    COMPARED_SETTINGS, EffectLookup, ImportOptions, ImportPlan, open_project_into, plan_import,
-    preview_import,
+    COMPARED_SETTINGS, EffectLookup, ImportOptions, ImportPlan, open_project_into,
+    open_project_into_with_progress, plan_import, preview_import,
 };
 pub use report::{Counts, EntryKind, ImportReport, ReportEntry};
 
 /// Reads an After Effects project (`.aep`) or an interchange file the export
 /// script wrote, by content.
 pub fn read_project(path: &std::path::Path) -> Result<Interchange, Error> {
-    let bytes = std::fs::read(path).map_err(|source| Error::Io {
+    read_with_progress(path, &|_, _, _| Ok(()))
+}
+
+fn read_with_progress(
+    path: &std::path::Path,
+    progress: &bae_model::project::LoadObserver<'_>,
+) -> Result<Interchange, Error> {
+    let io_err = |source| Error::Io {
         path: path.to_owned(),
         source,
-    })?;
+    };
+    let file = std::fs::File::open(path).map_err(io_err)?;
+    let size = file.metadata().map_err(io_err)?.len();
+    let bytes =
+        bae_model::project::read_project_bytes(file, size, &path.to_string_lossy(), progress)
+            .map_err(io_err)?;
+    progress("Parsing project structure", &path.to_string_lossy(), None)?;
     if aep::is_aep(&bytes) {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        return aep::read_aep(&bytes, &name);
+        return aep::read_with_progress(&bytes, &name, progress);
     }
     Interchange::from_slice(&bytes)
 }

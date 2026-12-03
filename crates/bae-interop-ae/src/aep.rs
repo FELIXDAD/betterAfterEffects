@@ -479,6 +479,14 @@ fn param_types(chunks: &[Chunk<'_>], out: &mut HashMap<String, u8>) {
 /// Reads an `.aep` file's bytes as an interchange document; `file_name`
 /// names the project (the folder it is imported into).
 pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
+    read_with_progress(bytes, file_name, &|_, _, _| Ok(()))
+}
+
+pub(crate) fn read_with_progress(
+    bytes: &[u8],
+    file_name: &str,
+    progress: &bae_model::project::LoadObserver<'_>,
+) -> Result<Interchange, Error> {
     if !is_aep(bytes) {
         return Err(format_error(
             "not an After Effects project (no RIFX/Egg! header)",
@@ -522,7 +530,7 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     });
     let folders = reader.folders();
     let assets = reader.assets();
-    let comps = reader.comps();
+    let comps = reader.comps(progress)?;
     for (name, list) in [("folders", folders), ("assets", assets), ("comps", comps)] {
         if !list.is_empty() {
             doc.prims.push(container(name, list));
@@ -630,17 +638,24 @@ impl<'a> Reader<'a> {
         unsupported(&mut self.report, path, what, message);
     }
 
-    fn comps(&mut self) -> Vec<PrimTree> {
+    fn comps(
+        &mut self,
+        progress: &bae_model::project::LoadObserver<'_>,
+    ) -> Result<Vec<PrimTree>, Error> {
         let mut out = Vec::new();
         for i in 0..self.items.len() {
             if self.items[i].kind == ItemKind::Comp {
-                out.push(self.comp(i));
+                out.push(self.comp(i, progress)?);
             }
         }
-        out
+        Ok(out)
     }
 
-    fn comp(&mut self, index: usize) -> PrimTree {
+    fn comp(
+        &mut self,
+        index: usize,
+        progress: &bae_model::project::LoadObserver<'_>,
+    ) -> Result<PrimTree, Error> {
         let it = &self.items[index];
         let chunk = it.chunk;
         let it_id = it.id;
@@ -718,6 +733,11 @@ impl<'a> Reader<'a> {
             .iter()
             .filter(|c| c.is_list(b"Layr"))
             .collect();
+        progress(
+            "Reading composition layers",
+            &path,
+            Some((0, lists.len() as u64)),
+        )?;
         let mut names: Vec<String> = Vec::new();
         let mut ids: HashMap<u32, String> = HashMap::new();
         let infos: Vec<LayerInfo> = lists
@@ -747,6 +767,11 @@ impl<'a> Reader<'a> {
                 comp_size,
                 &mut report,
             ));
+            progress(
+                "Reading composition layers",
+                &layer_path,
+                Some((layers.len() as u64, lists.len() as u64)),
+            )?;
         }
         // Comp markers: on the comp's marker layer (`SecL`).
         if let Some(secl) = chunk.children.iter().find(|c| c.is_list(b"SecL")) {
@@ -801,7 +826,7 @@ impl<'a> Reader<'a> {
         if !layers.is_empty() {
             t.children.push(container("layers", layers));
         }
-        t
+        Ok(t)
     }
 
     #[allow(clippy::too_many_arguments)]

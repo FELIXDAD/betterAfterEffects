@@ -72,6 +72,34 @@ impl Replicas {
     }
 }
 
+/// First preview of a freshly opened document. Export its pinned version on the
+/// reader while the UI still owns the old document. Exporting it later can hold
+/// the live Loro lock while the window is querying that same document.
+#[derive(Clone)]
+pub struct OpeningPreview {
+    revision: u64,
+    state: std::sync::Arc<Mutex<Option<States>>>,
+}
+
+impl OpeningPreview {
+    pub fn capture(stage: &Stage) -> Result<Self, String> {
+        let state = PreviewSnapshot::take(stage).states_with(&mut Replicas::shared())?;
+        Ok(Self {
+            revision: stage.revision(),
+            state: std::sync::Arc::new(Mutex::new(Some(state))),
+        })
+    }
+
+    pub(crate) fn matches(&self, stage: &Stage) -> bool {
+        self.revision == stage.revision()
+    }
+
+    pub(crate) fn restore(&self) -> Option<Result<Stage, String>> {
+        let states = self.state.lock().unwrap().take()?;
+        Some(states.build())
+    }
+}
+
 pub(crate) struct PreviewSnapshot {
     layers: Vec<(SublayerId, LoroDoc, Frontiers)>,
     external: Vec<(String, Self)>,

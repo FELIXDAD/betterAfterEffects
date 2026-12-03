@@ -408,6 +408,16 @@ impl Workspace {
         }
     }
 
+    pub fn dismiss_open_confirmation(&mut self) {
+        self.alerts.retain(|pending| {
+            !pending
+                .then
+                .iter()
+                .flatten()
+                .any(|inv| inv.id == crate::files::FINISH_OPEN)
+        });
+    }
+
     /// The alert showing, if any (the macOS acceptance tests).
     #[cfg(all(test, target_os = "macos"))]
     pub fn current_alert(&self) -> Option<&bae_ui::dialog::Alert> {

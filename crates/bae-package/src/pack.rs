@@ -1485,7 +1485,17 @@ impl OpenedProject {
 
 /// Open a `.bae` folder or `.baez` file together with its asset locator.
 pub fn open_project(path: impl AsRef<Path>) -> Result<OpenedProject, PackageError> {
-    let project = Project::open_with(path, &OpenOptions::default())?;
+    open_project_with_progress(path, &|_, _, _| Ok(()))
+}
+
+/// Open an editable project and its package index, reporting actual work.
+pub fn open_project_with_progress(
+    path: impl AsRef<Path>,
+    progress: &bae_model::project::LoadObserver<'_>,
+) -> Result<OpenedProject, PackageError> {
+    let path = path.as_ref();
+    let project = Project::open_with_progress(path, &OpenOptions::default(), progress)?;
+    progress("Opening asset index", &path.to_string_lossy(), None).map_err(io_err(path))?;
     let assets = AssetLocator::for_project(&project)?;
     Ok(OpenedProject { project, assets })
 }

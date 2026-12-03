@@ -460,6 +460,9 @@ pub enum Pending {
 
 #[derive(Debug, Default)]
 pub struct Session {
+    /// Initial picture requested by a newly installed desktop document.
+    pub(crate) opening_frame: Option<(PrimPath, Instant)>,
+
     pub(crate) loading_lut: Option<crate::effects::lut::Load>,
     /// Automatically key animatable UI value edits.
     pub auto_key: bool,
@@ -1067,9 +1070,15 @@ impl Session {
         at
     }
 
+    /// Track the first actual picture for the restored composition.
+    pub fn await_opening_frame(&mut self) {
+        self.opening_frame = self.active_comp.clone().map(|p| (p, Instant::now()));
+    }
+
     /// Make `comp` the active comp (opening a timeline tab for it).
     pub fn open_comp(&mut self, comp: &PrimPath) {
         if self.active_comp.as_ref() != Some(comp) {
+            self.opening_frame = None;
             self.last_comp = self.active_comp.clone();
             self.mini_flow = None;
             self.selected_layers.clear();

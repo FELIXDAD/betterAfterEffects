@@ -96,6 +96,7 @@ impl SceneKey {
 struct Scene {
     key: SceneKey,
     snapshot: PreviewSnapshot,
+    opening: Option<crate::OpeningPreview>,
     sources: Option<PreviewSources>,
     effects: Option<PreviewEffects>,
 }
@@ -307,7 +308,7 @@ struct Mailbox {
     demand: Option<Demand>,
     ready: VecDeque<Arc<Slot>>,
     queued: Vec<Time>,
-    failed: Vec<Time>,
+    failed: std::collections::BTreeMap<Time, String>,
     epoch: u64,
     shutdown: bool,
     /// The worker is restoring the project (seconds on a large one).
@@ -335,7 +336,7 @@ impl Mailbox {
             } else {
                 self.cache.ram.contains(&key) || self.cache.uncached.contains(&t)
             };
-            !available && !self.queued.contains(&t) && !self.failed.contains(&t)
+            !available && !self.queued.contains(&t) && !self.failed.contains_key(&t)
         };
         if let Some((_, &time)) = d
             .times
@@ -479,7 +480,7 @@ impl PlaybackPreview {
                 break;
             }
             let t = rate.frame_to_time(pass.frame(pass.next));
-            if state.failed.contains(&t) || state.cache.uncached.contains(&t) {
+            if state.failed.contains_key(&t) || state.cache.uncached.contains(&t) {
                 unavailable = true;
                 break;
             }
@@ -509,7 +510,7 @@ impl PlaybackPreview {
             } else if unavailable
                 && state
                     .failed
-                    .contains(&rate.frame_to_time(pass.frame(pass.next)))
+                    .contains_key(&rate.frame_to_time(pass.frame(pass.next)))
             {
                 CacheEnd::Unavailable
             } else {
@@ -574,7 +575,11 @@ impl PlaybackPreview {
     }
 
     pub(super) fn failed_at(&self, time: Time) -> bool {
-        self.shared.state.lock().unwrap().failed.contains(&time)
+        self.shared.state.lock().unwrap().failed.contains_key(&time)
+    }
+
+    pub(super) fn failure(&self, time: Time) -> Option<String> {
+        self.shared.state.lock().unwrap().failed.get(&time).cloned()
     }
 
     pub(super) fn invalidate_source(&mut self, event: &bae_model::StageEvent) {
@@ -694,6 +699,10 @@ impl PlaybackPreview {
                 scene: Arc::new(Scene {
                     key,
                     snapshot: PreviewSnapshot::take(stage),
+                    opening: resources
+                        .get::<crate::OpeningPreview>()
+                        .filter(|p| p.matches(stage))
+                        .cloned(),
                     sources: sources.cloned(),
                     effects: effects.cloned(),
                 }),
@@ -759,7 +768,7 @@ impl PlaybackPreview {
                 state.ready.retain(|slot| times.contains(&slot.time));
                 self.shown = None;
             }
-            state.failed.retain(|t| times.contains(t));
+            state.failed.retain(|t, _| times.contains(t));
             state.cache.uncached.retain(|t| times.contains(t));
             self.shared.changed.notify_one();
         }
@@ -840,7 +849,7 @@ impl PlaybackPreview {
                 .map(|d| times(&mut d.times.iter().copied())),
             times(&mut s.queued.iter().copied()),
             times(&mut s.ready.iter().map(|r| r.time)),
-            times(&mut s.failed.iter().copied()),
+            times(&mut s.failed.keys().copied()),
             self.shown
                 .as_ref()
                 .map(|r| (r.time.0, r.rect, r.image().is_some())),
@@ -928,7 +937,11 @@ const SAMPLE_ROUNDS: usize = 4;
 
 impl Evaluate {
     fn new(scene: Arc<Scene>, gpu: Arc<GpuContext>) -> Result<Self, String> {
-        let stage = scene.snapshot.restore()?;
+        let stage = scene
+            .opening
+            .as_ref()
+            .and_then(crate::OpeningPreview::restore)
+            .unwrap_or_else(|| scene.snapshot.restore())?;
         let dynamic = dynamic(&stage);
         let samples = Arc::new(bae_anim::ImageSamples::new());
         let mut eval = Evaluator::new();
@@ -1200,7 +1213,7 @@ fn failed(shared: &Shared, epoch: u64, time: Time, error: &str) {
     tracing::warn!("playback: {error}");
     let mut state = shared.state.lock().unwrap();
     if state.epoch == epoch {
-        state.failed.push(time);
+        state.failed.insert(time, error.to_owned());
         state.queued.retain(|t| *t != time);
         let repaint = state.demand.as_ref().map(|d| d.repaint.clone());
         drop(state);

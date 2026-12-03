@@ -1,7 +1,7 @@
 //! Fonts used in the newly opened document, including mixed styles and Source Text keys.
 use super::{Dialog, SharedDialogs};
 use crate::ae_panels::character;
-use bae_model::{Stage, Value};
+use bae_model::Value;
 use bae_ui::tr;
 use std::collections::BTreeSet;
 
@@ -28,40 +28,33 @@ pub(crate) fn selected(resources: &bae_app::Resources, family: &str) {
 impl SharedDialogs {
     /// Start a fresh font check for this document. The native font catalog is
     /// prepared independently at application startup.
-    pub fn check_project_fonts(&self, stage: &Stage, warn: bool) {
+    pub fn set_project_fonts(&self, names: Vec<String>) {
         let mut d = self.lock();
-        d.pending_fonts.clear();
+        d.pending_fonts = names;
         if matches!(d.open, Some(Dialog::MissingFonts(_))) {
             d.open = None;
         }
-        if !warn {
-            return;
-        }
-        let mut names = BTreeSet::new();
-        for path in stage.traverse() {
-            let Some(source) = stage
-                .prim(&path)
-                .and_then(|p| p.attr(bae_motion::text::SOURCE))
-            else {
-                continue;
-            };
-            for value in source
-                .value
-                .iter()
-                .chain(source.keyframes.values().map(|key| &key.value))
+    }
+}
+
+pub(crate) fn collect_fonts(prim: &bae_model::PrimView<'_>, names: &mut BTreeSet<String>) {
+    let Some(source) = prim.attr(bae_motion::text::SOURCE) else {
+        return;
+    };
+    for value in source
+        .value
+        .iter()
+        .chain(source.keyframes.values().map(|key| &key.value))
+    {
+        if let Value::TextDocument(doc) = value {
+            for name in
+                std::iter::once(&doc.style.font).chain(doc.runs.iter().map(|run| &run.style.font))
             {
-                if let Value::TextDocument(doc) = value {
-                    for name in std::iter::once(&doc.style.font)
-                        .chain(doc.runs.iter().map(|run| &run.style.font))
-                    {
-                        if !name.is_empty() {
-                            names.insert(name.clone());
-                        }
-                    }
+                if !name.is_empty() {
+                    names.insert(name.clone());
                 }
             }
         }
-        d.pending_fonts = names.into_iter().collect();
     }
 }
 

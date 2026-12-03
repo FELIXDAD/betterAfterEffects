@@ -94,6 +94,8 @@ bae render | mcp …          其他工作流实现
   - `OnOverwrite` 遇到工程目录时直接接受，不弹系统的覆盖提示（我们自己会问）；已有的 `.baez` 文件仍然由系统提示覆盖。
   - macOS 保持用 rfd。
 - 对话框都在 `files::FileDialogs` trait 后面：外壳用 `shell::dialogs::Native`（rfd），冒烟测试用 `files::NoDialogs`（从不阻塞），测试注入路径和回答。
+- 桌面打开 `.bae`、`.baez`、`.aep` 时，窗口先出现。文件菜单、最近项目、启动参数和系统文件关联共用后台读取流程。进度窗显示当前文件或项目项；读取字节、恢复工程层及其项目项、解析 AE 图层和定位素材时显示已完成数与总数。解析文件结构、准备预览等耗时未知的步骤显示活动指示。
+- 取消、读取错误或后一次打开会丢弃候选项目。原工程在读取成功且确认放弃或保存修改后才被替换。错误提示包括失败阶段、路径和具体原因。编辑器恢复合成后，查看器指示首帧的准备、渲染或失败原因。设置 `BAE_LOG=info,bae_open=debug,bae_frame=debug` 可从日志核对开始、阶段进度、工程装入、首帧绘制及系统窗口送显的时间。
 - 命令行：`bae <工程>` 启动时打开；打不开时窗口出来后弹错误提示，`--smoke-test` 时直接以 1 退出。`bae --headless <工程>` 打开并打印一行摘要；`bae --headless --smoke-test N <工程>` 带着这个工程渲染界面。
 - 打开另一个工程时清空历史记录面板，并重置动效工作区的会话状态（选择、播放）。打开的合成按 AE 的做法恢复：保存时把打开着的合成和各自的当前时间记在 `project.json` 的 `view` 里（`view_state.rs`），打开时恢复；没有记录（或记录里的合成都不在了）就打开第一个合成。
 - 打不开的工程（`open_error.rs`）：提示写明是哪个文件、出了什么问题——不存在、文件夹里没有 project.json、不是 BAE 项目、.baez 已损坏、project.json 已损坏、更新版本保存的、工程层数据缺失或损坏、没有读取权限——中英文都有，下面一行是技术原因。打开对话框、`bae <工程>`、`bae --headless <工程>`、`bae export-json`、`bae pack`、`bae mcp` 都用它；`bae render`（在 bae-render 里打开工程）通过应用放进去的 `bae_platform::cli::ProjectOpenError` 资源用同一套说法。`acceptance_cli::every_entry_point_explains_open_failures_the_same_way` 逐个入口检查。

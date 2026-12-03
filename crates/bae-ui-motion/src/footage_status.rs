@@ -37,6 +37,58 @@ impl Unavailable {
 
 type Items = Arc<HashMap<PrimPath, Unavailable>>;
 
+type Footage = Vec<(PrimPath, Option<AssetFile>)>;
+
+/// The data used by the project and timeline panels when a new project opens.
+/// Build it on the reader's thread while it still owns the incoming stage.
+pub struct OpenedProjectIndex {
+    revision: u64,
+    footage: Arc<Footage>,
+    pub first_comp: Option<PrimPath>,
+    pub fonts: Vec<String>,
+}
+
+impl OpenedProjectIndex {
+    pub fn read(
+        stage: &Stage,
+        check_fonts: bool,
+        progress: &bae_model::project::LoadObserver<'_>,
+    ) -> std::io::Result<Self> {
+        progress("Indexing project items", "", None)?;
+        let paths = stage.traverse();
+        let total = paths.len() as u64;
+        let mut fonts = std::collections::BTreeSet::new();
+        let mut footage = Vec::new();
+        let mut first_comp = None;
+        for (i, path) in paths.into_iter().enumerate() {
+            if i % 64 == 0 {
+                progress(
+                    "Indexing project items",
+                    path.as_str(),
+                    Some((i as u64, total)),
+                )?;
+            }
+            if let Some(prim) = stage.prim(&path) {
+                if check_fonts {
+                    crate::dialogs::project_fonts::collect_fonts(&prim, &mut fonts);
+                }
+                if let Some(file) = footage_file(&prim) {
+                    footage.push((path, file));
+                } else if first_comp.is_none() && prim.is_a(&bae_model::PrimType::COMP) {
+                    first_comp = Some(path);
+                }
+            }
+        }
+        progress("Indexing project items", "", Some((total, total)))?;
+        Ok(Self {
+            revision: stage.revision(),
+            footage: Arc::new(footage),
+            first_comp,
+            fonts: fonts.into_iter().collect(),
+        })
+    }
+}
+
 /// How often the files are looked up again while nothing changes.
 const RECHECK: Duration = Duration::from_secs(4);
 
@@ -64,7 +116,11 @@ impl FootageStatus {
             Some((revision, at)) => revision != stage.revision() || at.elapsed() >= RECHECK,
         };
         if due && !state.running {
-            let files = footage_files(stage);
+            let files = resources
+                .get::<OpenedProjectIndex>()
+                .filter(|idx| idx.revision == stage.revision())
+                .map(|idx| idx.footage.clone())
+                .unwrap_or_else(|| Arc::new(footage_files(stage)));
             if files.is_empty() {
                 state.items = Items::default();
                 state.started = Some((stage.revision(), Instant::now()));
@@ -80,7 +136,7 @@ impl FootageStatus {
                 let spawned = std::thread::Builder::new()
                     .name("bae-footage-status".into())
                     .spawn(move || {
-                        let items = Arc::new(check(project, library.as_deref(), files));
+                        let items = Arc::new(check(project, library.as_deref(), &files));
                         let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
                         if *state.items != *items {
                             ctx.request_repaint();
@@ -105,23 +161,27 @@ fn footage_files(stage: &Stage) -> Vec<(PrimPath, Option<AssetFile>)> {
         .into_iter()
         .filter_map(|item| {
             let prim = stage.prim(&item)?;
-            if !prim.is_a(&bae_model::PrimType::ASSET) {
-                return None;
-            }
-            let kind = prim.value("kind").and_then(bae_model::Value::as_str);
-            if matches!(kind, Some("solid" | "audio" | "vector" | "model")) {
-                return None;
-            }
-            Some((item, AssetFile::from_prim(&prim)))
+            footage_file(&prim).map(|file| (item, file))
         })
         .collect()
+}
+
+fn footage_file(prim: &bae_model::PrimView<'_>) -> Option<Option<AssetFile>> {
+    if !prim.is_a(&bae_model::PrimType::ASSET) {
+        return None;
+    }
+    let kind = prim.value("kind").and_then(bae_model::Value::as_str);
+    if matches!(kind, Some("solid" | "audio" | "vector" | "model")) {
+        return None;
+    }
+    Some(AssetFile::from_prim(prim))
 }
 
 /// Looks the files up as the renderer does.
 fn check(
     project: Option<PathBuf>,
     library: Option<&bae_media::MediaLibrary>,
-    files: Vec<(PrimPath, Option<AssetFile>)>,
+    files: &[(PrimPath, Option<AssetFile>)],
 ) -> HashMap<PrimPath, Unavailable> {
     let assets = match &project {
         Some(path) => match bae_render::AssetFiles::for_location(path, vec![]) {
@@ -133,17 +193,17 @@ fn check(
     let mut out = HashMap::new();
     for (item, file) in files {
         let Some(file) = file else {
-            out.insert(item, Unavailable::Missing);
+            out.insert(item.clone(), Unavailable::Missing);
             continue;
         };
-        let location = assets.locator().locate(&file);
+        let location = assets.locator().locate(file);
         match location.path() {
             None => {
-                out.insert(item, Unavailable::Missing);
+                out.insert(item.clone(), Unavailable::Missing);
             }
             Some(path) => {
                 if let Some(why) = library.and_then(|l| l.open_error(path)) {
-                    out.insert(item, Unavailable::Unreadable(why));
+                    out.insert(item.clone(), Unavailable::Unreadable(why));
                 }
             }
         }
@@ -229,7 +289,7 @@ mod tests {
         let found = check(
             None,
             Some(&library),
-            vec![
+            &[
                 (p("/assets/gone"), Some(gone_file)),
                 (p("/assets/clip"), Some(bad_file)),
                 (p("/assets/good"), Some(good_file)),
