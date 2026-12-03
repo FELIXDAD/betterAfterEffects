@@ -7,10 +7,9 @@ fn roto_brush_layer_strokes_and_undo() {
     comp_with(&mut h, &["motion.layer.new.solid"]);
     let layer = h.state().layers()[0].clone();
     key(&mut h, Modifiers::ALT, Key::W);
-    h.state_mut().invoke(Invocation::with_params(
-        "window.panel",
-        serde_json::json!({"id":"layer"}),
-    ));
+    // Layer ▸ Open Layer (AE: the Layer panel shows a layer only once opened).
+    h.state_mut()
+        .invoke(Invocation::new(bae_ui_motion::actions::ids::OPEN_LAYER));
     settle(&mut h);
     let center = h.root().get_by_label("Object Matte Canvas").rect().center();
     drag(
@@ -98,10 +97,9 @@ fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
         "path":fx,"attr":"param:50001","time":0,"value":bae_model::Value::Vec2([0.,(2*dt) as f64])
     })));
     key(&mut h, Modifiers::ALT, Key::W);
-    h.state_mut().invoke(Invocation::with_params(
-        "window.panel",
-        serde_json::json!({"id":"layer"}),
-    ));
+    // Layer ▸ Open Layer (AE: the Layer panel shows a layer only once opened).
+    h.state_mut()
+        .invoke(Invocation::new(bae_ui_motion::actions::ids::OPEN_LAYER));
     settle(&mut h);
     h.state_mut().dispatch(Invocation::with_params(
         "project.set_settings",

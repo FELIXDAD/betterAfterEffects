@@ -1934,6 +1934,18 @@ impl Panel for CompositionViewer {
         } else {
             tool
         };
+        // AE: paint and Roto Brush work in the Layer panel. Here a click
+        // selects the layer under the pointer (or nothing) and a drag warns
+        // (once a session); a double-click opens the layer (below).
+        if effective.is_layer_paint() {
+            if resp.clicked_by(egui::PointerButton::Primary) {
+                let hit =
+                    pointer.and_then(|pos| select_tool::hit_layer(cx.stage, &comp, &view, pos));
+                session.lock().selected_layers = hit.into_iter().collect();
+            } else if resp.drag_started_by(egui::PointerButton::Primary) {
+                crate::dialogs::warn_layer_panel_tools(cx.resources);
+            }
+        }
         if bae_ui::clicks::double_clicked(&resp)
             && effective.is_layer_paint()
             && crate::prefs::current(cx.resources)

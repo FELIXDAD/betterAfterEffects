@@ -198,12 +198,10 @@ fn camera_or_light(stage: &bae_model::Stage, layer: &PrimPath) -> bool {
     )
 }
 
-/// The layer the panel shows: the one opened last, or the selected one.
+/// The layer the panel shows: the one opened last (a double-click or Open
+/// Layer). AE: "Layer (none)" until then, whatever is selected.
 fn shown_layer(session: &SharedSession) -> Option<PrimPath> {
-    let s = session.lock();
-    s.layer_panel
-        .clone()
-        .or_else(|| s.selected_layers.first().cloned())
+    session.lock().layer_panel.clone()
 }
 
 /// `layer` alone in a comp the size of its bounds, at the origin, with its
@@ -511,7 +509,7 @@ impl Panel for LayerPanel {
 
 impl LayerPanel {
     /// The layer shown: the one the panel is locked to, else the one opened
-    /// last or the selected one.
+    /// last.
     fn layer(&self, session: &SharedSession) -> Option<PrimPath> {
         self.pinned
             .clone()

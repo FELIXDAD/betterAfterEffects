@@ -431,10 +431,14 @@ fn numpad_enter_opens_the_layer_instead_of_renaming() {
     let layer = h.state().layers()[0].clone();
     let at = layer_row(&h, "Dark Gray Solid 1");
     click_at(&mut h, at);
-    // The Layer tab names the selected layer until one is opened: what was
-    // opened is the session's.
+    // AE: selecting a layer does not open it.
     let opened = |h: &Ui| h.state().session().lock().opened_layer().cloned();
     assert_eq!(opened(&h), None);
+    assert!(
+        find_text(&h, "Layer (none)").is_some(),
+        "{:?}",
+        painted_texts(&h)
+    );
     for pressed in [true, false] {
         send(
             &mut h,
@@ -551,7 +555,14 @@ fn enter_on_a_focused_button_does_not_start_a_rename() {
 #[test]
 fn double_click_on_a_layer_name_opens_the_layer_panel() {
     let mut h = comp_with_solid();
+    let layer = h.state().layers()[0].clone();
     let at = layer_row(&h, "Dark Gray Solid 1");
+    // AE: "Layer (none)" until a layer is opened.
+    assert!(
+        find_text(&h, "Layer (none)").is_some(),
+        "{:?}",
+        painted_texts(&h)
+    );
     double_click_at(&mut h, at);
     assert_eq!(rename_field_value(&h), None, "no rename field");
     assert!(
@@ -561,6 +572,15 @@ fn double_click_on_a_layer_name_opens_the_layer_panel() {
             .iter()
             .any(|p| p.kind() == "layer"),
         "the Layer panel opened"
+    );
+    assert_eq!(
+        h.state().session().lock().opened_layer().cloned(),
+        Some(layer)
+    );
+    assert!(
+        find_text(&h, "Layer Dark Gray Solid 1").is_some(),
+        "{:?}",
+        painted_texts(&h)
     );
 }
 

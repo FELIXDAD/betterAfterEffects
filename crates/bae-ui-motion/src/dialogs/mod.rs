@@ -123,6 +123,11 @@ pub enum Dialog {
     PhotoshopLayers(photoshop_layers::PhotoshopLayersDialog),
     /// Delete's question for project items in use (Project panel, Flowchart).
     DeleteItems(Box<delete_items::DeleteItems>),
+    /// AE's warning after a paint or Roto Brush drag in the Composition panel
+    /// (`never`: Show Warning: Never Again is chosen).
+    LayerPanelTools {
+        never: bool,
+    },
 }
 
 /// Open dialog and remembered values.
@@ -151,6 +156,10 @@ pub struct Dialogs {
     pub precompose: PrecomposeMemory,
     /// File ▸ Import ▸ AE Project: the report being worked out.
     pub(crate) ae_report: Option<ae_import::Pending>,
+    /// The paint tools' warning was shown this session (AE: Once Per Session).
+    pub(crate) layer_panel_tools_warned: bool,
+    /// Its Never Again (remembered across runs).
+    pub(crate) layer_panel_tools_never: bool,
 }
 
 /// The dialogs as an app resource (inserted by [`crate::MotionUiModule`]).
@@ -361,6 +370,58 @@ fn alert_ui(ctx: &egui::Context, title: &str, message: &str) -> bool {
         Some(done) => !done,
         None => !dialog::closed_by_title_bar(ctx, id),
     }
+}
+
+/// AE's message for a paint or Roto Brush drag in the Composition panel.
+pub(crate) const LAYER_PANEL_TOOLS: &str = "Use the paint and Object Matte tools in a Layer panel. With these tools, double-click a layer to open it in a Layer panel.";
+
+/// A paint or Roto Brush drag in the Composition panel: AE's warning, once a
+/// session (for all these tools together) unless Never Again was chosen.
+pub(crate) fn warn_layer_panel_tools(resources: &Resources) {
+    let dialogs = shared(resources);
+    let mut d = dialogs.lock();
+    remember(resources, &mut d);
+    if d.open.is_some() || d.layer_panel_tools_warned || d.layer_panel_tools_never {
+        return;
+    }
+    d.layer_panel_tools_warned = true;
+    d.open = Some(Dialog::LayerPanelTools { never: false });
+}
+
+/// AE's Warning box: the message, Show Warning: Once Per Session / Never
+/// Again, and OK. Returns whether it stays open.
+fn layer_panel_tools_ui(ctx: &egui::Context, never: &mut bool, dialogs: &SharedDialogs) -> bool {
+    use bae_ui::dialog::{self, Outcome};
+    use bae_ui::tr;
+    let id = egui::Id::new("bae-ui-motion.layer_panel_tools");
+    let shown = dialog::window(ctx, id, tr("Warning"), |ui| {
+        ui.set_max_width(400.0);
+        ui.label(tr(LAYER_PANEL_TOOLS));
+        ui.add_space(36.0);
+        let mut ok = false;
+        ui.horizontal(|ui| {
+            ui.label(tr("Show Warning:"));
+            ui.vertical(|ui| {
+                bae_ui::widgets::radio_value(ui, never, false, tr("Once Per Session"));
+                bae_ui::widgets::radio_value(ui, never, true, tr("Never Again"));
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
+                ok = dialog::pill(ui, tr("OK"), true, true).clicked();
+            });
+        });
+        // Enter and Esc both close it.
+        ok || dialog::keys(ui.ctx(), true) != Outcome::None
+    });
+    let done = match shown {
+        Some(done) => done,
+        None => dialog::closed_by_title_bar(ctx, id),
+    };
+    if done && *never {
+        let mut d = dialogs.lock();
+        d.layer_panel_tools_never = true;
+        memory::save(&d);
+    }
+    !done
 }
 
 /// Open Pre-compose for `layers` (unlocked layers of one comp).
@@ -672,6 +733,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::PackageProject(d) => d.ui(ctx, cx),
             Dialog::PhotoshopLayers(d) => d.ui(ctx, cx),
             Dialog::DeleteItems(d) => d.ui(ctx, cx),
+            Dialog::LayerPanelTools { never } => layer_panel_tools_ui(ctx, never, &dialogs),
         };
         let mut lock = dialogs.lock();
         if keep && lock.open.is_none() {

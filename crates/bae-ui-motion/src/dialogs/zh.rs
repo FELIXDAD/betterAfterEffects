@@ -607,4 +607,13 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Bottom:", "底部:"),
     ("Shape", "形状"),
     ("Reset To:", "重置为:"),
+    // The paint tools' warning (AE: $$$/AE/EGG/LStr/2224, Dialogs/Warning).
+    ("Warning", "警告"),
+    (
+        "Use the paint and Object Matte tools in a Layer panel. With these tools, double-click a layer to open it in a Layer panel.",
+        "在图层面板中使用绘画和对象遮罩工具。使用这些工具时，双击图层将在图层面板中打开它。",
+    ),
+    ("Show Warning:", "显示警告:"),
+    ("Once Per Session", "每次会话"),
+    ("Never Again", "不再"),
 ];
