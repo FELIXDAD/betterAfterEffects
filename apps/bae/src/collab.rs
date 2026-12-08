@@ -1,0 +1,247 @@
+//! Sharing a project through a folder (workstream 09's `bae_sync::Connection`
+//! on the project's `.bae` folder, usually on a NAS share): File ▸
+//! Collaborate ▸ Share Project to Folder… / Join Shared Project… / Stop
+//! Sharing, the connection's state in the toolbar, and its texts in the UI
+//! language (the engine's own error texts only under Details).
+//!
+//! Everyone who opens the same `.bae` folder edits the same project: each
+//! BAE appends its edits to its own log in the folder and reads the others'
+//! (spec §4), so edits show up on the other machines within about a second.
+//! A project that was shared once opens shared again.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use bae_sync::{Access, ClientId, ConnectionState, ConnectionStatus, Failure};
+use bae_ui::{Invocation, ToolbarBadge};
+use egui::{Color32, Ui};
+
+use crate::i18n::tr;
+
+/// Invocations the shell runs.
+pub mod ids {
+    /// File ▸ Collaborate ▸ Share Project to Folder…: the project's `.bae`
+    /// folder is shared (an untitled project is saved as one first).
+    pub const SHARE: &str = "collab.share";
+    /// File ▸ Collaborate ▸ Join Shared Project…: open a shared `.bae` folder.
+    pub const JOIN: &str = "collab.join";
+    /// File ▸ Collaborate ▸ Stop Sharing.
+    pub const STOP: &str = "collab.stop";
+    /// The status popup's Retry.
+    pub const RETRY: &str = "collab.retry";
+}
+
+pub fn is_command(id: &str) -> bool {
+    matches!(id, ids::SHARE | ids::JOIN | ids::STOP | ids::RETRY)
+}
+
+/// A folder that has been shared: the logs of the people editing it
+/// (`Document::share` makes the folder for them).
+pub fn was_shared(project: &Path) -> bool {
+    project.join("updates").is_dir()
+}
+
+/// This installation's ID in shared folders, kept in the state folder so
+/// every launch writes the same log (`BAE_HOME` gives a second BAE on the
+/// same machine its own).
+pub fn client_id(state: Option<&Path>) -> ClientId {
+    let file = state.map(|dir| dir.join("collab-client-id"));
+    if let Some(id) = file
+        .as_ref()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|s| ClientId::new(s.trim()).ok())
+    {
+        return id;
+    }
+    let id = ClientId::random();
+    if let Some(file) = &file
+        && let Err(error) = std::fs::write(file, id.as_str())
+    {
+        tracing::warn!("{}: {error}", file.display());
+    }
+    id
+}
+
+/// The shared project as the toolbar shows it.
+#[derive(Clone, Debug)]
+pub struct SyncView {
+    pub folder: PathBuf,
+    pub status: ConnectionStatus,
+    /// The link's last skipped problem (the engine's text).
+    pub last_error: Option<String>,
+    /// Sublayers whose edits the folder does not take (a newer BAE wrote it).
+    pub not_written: usize,
+}
+
+/// The shared project, if any (an app resource the shell updates).
+#[derive(Clone, Default)]
+pub struct SharedSync(Arc<Mutex<Option<SyncView>>>);
+
+impl SharedSync {
+    pub fn set(&self, view: Option<SyncView>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = view;
+    }
+
+    pub fn get(&self) -> Option<SyncView> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn is_sharing(&self) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+}
+
+const GREEN: Color32 = Color32::from_rgb(0x3c, 0xb4, 0x4b);
+const AMBER: Color32 = Color32::from_rgb(0xe8, 0xa5, 0x2a);
+const RED: Color32 = Color32::from_rgb(0xe3, 0x4b, 0x4b);
+
+/// One line for the toolbar and its dot's color.
+pub fn status_line(status: &ConnectionStatus) -> (String, Color32) {
+    match &status.state {
+        ConnectionState::Connecting => (tr("Connecting…").to_owned(), AMBER),
+        ConnectionState::Unresponsive { .. } => {
+            (tr("Shared folder not responding").to_owned(), AMBER)
+        }
+        ConnectionState::Online { .. } if status.access == Access::Read => {
+            (tr("Shared (read-only)").to_owned(), AMBER)
+        }
+        ConnectionState::Online { .. } if status.unsynced => (tr("Syncing…").to_owned(), AMBER),
+        ConnectionState::Online { .. } if status.peers > 0 => (
+            tr("Shared · {n} online").replace("{n}", &status.peers.to_string()),
+            GREEN,
+        ),
+        ConnectionState::Online { .. } => (tr("Shared").to_owned(), GREEN),
+        ConnectionState::Offline { retry_in, .. } => (
+            tr("Offline, retrying in {n} s").replace("{n}", &retry_in.as_secs().max(1).to_string()),
+            RED,
+        ),
+        ConnectionState::Failed { failure, .. } => (failure_text(*failure).to_owned(), RED),
+    }
+}
+
+/// Why the connection stopped trying, for the user.
+pub fn failure_text(failure: Failure) -> &'static str {
+    match failure {
+        Failure::ClientIdInUse => {
+            tr("Another BAE on this computer is already connected to this project.")
+        }
+        Failure::BadToken => tr("The hub did not accept the token."),
+        Failure::NoAccess => tr("This token cannot open this project."),
+        Failure::NoSuchProject => tr("The hub has no such project."),
+        Failure::Refused(_) => tr("The hub refused the connection."),
+        Failure::BadTarget => tr("The shared folder cannot be used."),
+    }
+}
+
+/// The engine's own text of what went wrong, for Details.
+fn details(view: &SyncView) -> Option<String> {
+    match &view.status.state {
+        ConnectionState::Offline { error, .. } => Some(error.clone()),
+        ConnectionState::Failed { reason, .. } => Some(reason.clone()),
+        _ => view.last_error.clone(),
+    }
+}
+
+/// The connection's state in the toolbar, left of the workspaces; a click
+/// shows the folder, Details, Retry and Stop Sharing.
+pub struct Badge;
+
+impl ToolbarBadge for Badge {
+    fn ui(&self, ui: &mut Ui, resources: &bae_app::Resources) -> Option<Invocation> {
+        let view = resources.get::<SharedSync>()?.get()?;
+        let (text, dot) = status_line(&view.status);
+        let galley = ui.painter().layout_no_wrap(
+            text.clone(),
+            bae_ui::theme::body(),
+            bae_ui::theme::color::TEXT,
+        );
+        let size = egui::vec2(galley.size().x + 26.0, 22.0);
+        let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+        let p = ui.painter();
+        if resp.hovered() {
+            p.rect_filled(rect, 4.0, bae_ui::theme::color::HOVER);
+        }
+        p.circle_filled(egui::pos2(rect.left() + 9.0, rect.center().y), 4.0, dot);
+        p.galley(
+            egui::pos2(rect.left() + 19.0, rect.center().y - galley.size().y / 2.0),
+            galley,
+            bae_ui::theme::color::TEXT,
+        );
+        let resp = bae_ui::Accessible::labeled(resp, egui::WidgetType::Button, &text);
+        let mut out = None;
+        egui::Popup::menu(&resp).show(|ui| {
+            ui.set_min_width(300.0);
+            ui.label(egui::RichText::new(tr("Shared Folder")).strong());
+            ui.label(view.folder.display().to_string());
+            ui.add_space(4.0);
+            ui.label(&text);
+            if view.not_written > 0 {
+                ui.label(tr(
+                    "Edits to some layers are not written to the shared folder: open it with a newer BAE.",
+                ));
+            }
+            if let Some(details) = details(&view) {
+                egui::CollapsingHeader::new(tr("Details"))
+                    .id_salt("collab-details")
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new(details).small());
+                    });
+            }
+            ui.separator();
+            let retry = matches!(
+                view.status.state,
+                ConnectionState::Offline { .. } | ConnectionState::Failed { .. }
+            );
+            if retry && ui.button(tr("Retry")).clicked() {
+                out = Some(Invocation::new(ids::RETRY));
+                ui.close();
+            }
+            if ui.button(tr("Stop Sharing")).clicked() {
+                out = Some(Invocation::new(ids::STOP));
+                ui.close();
+            }
+        });
+        out
+    }
+}
+
+/// Chinese strings.
+pub const ZH: &[(&str, &str)] = &[
+    ("Collaborate", "协作"),
+    ("Share Project to Folder...", "共享项目到文件夹..."),
+    ("Join Shared Project...", "加入共享项目..."),
+    ("Stop Sharing", "停止共享"),
+    ("Connecting…", "正在连接…"),
+    ("Shared folder not responding", "共享文件夹无响应"),
+    ("Shared (read-only)", "已共享（只读）"),
+    ("Syncing…", "正在同步…"),
+    ("Shared · {n} online", "已共享 · {n} 人在线"),
+    ("Shared", "已共享"),
+    ("Offline, retrying in {n} s", "离线，{n} 秒后重试"),
+    (
+        "Another BAE on this computer is already connected to this project.",
+        "这台电脑上的另一个 BAE 已经连接了此项目。",
+    ),
+    ("The hub did not accept the token.", "服务器不接受此令牌。"),
+    (
+        "This token cannot open this project.",
+        "此令牌无法打开此项目。",
+    ),
+    ("The hub has no such project.", "服务器上没有此项目。"),
+    ("The hub refused the connection.", "服务器拒绝了连接。"),
+    (
+        "The shared folder cannot be used.",
+        "无法使用此共享文件夹。",
+    ),
+    ("Shared Folder", "共享文件夹"),
+    (
+        "Edits to some layers are not written to the shared folder: open it with a newer BAE.",
+        "部分图层的修改没有写入共享文件夹：请用新版本的 BAE 打开。",
+    ),
+    ("Details", "详细信息"),
+    ("Retry", "重试"),
+    (
+        "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
+        "只有项目文件夹 (.bae) 可以共享。请先将项目存储为 .bae 文件夹。",
+    ),
+];
