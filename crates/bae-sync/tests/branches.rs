@@ -12,9 +12,9 @@ use bae_model::{
 use bae_sync::history::diff;
 use bae_sync::{
     AutoSnapshots, ClientId, ConflictKind, Connection, ConnectionConfig, DirConfig, DocKey, DocSet,
-    History, Line, Lines, MemoryTransport, MergeChoices, Message, NotWritten, Prefer, ProjectDocs,
-    ProjectVersion, SessionConfig, SyncSession, Target, Transport, apply_merge, fork,
-    prepare_merge,
+    History, Line, Lines, MemDocs, MemoryTransport, MergeChoices, Message, NotWritten, Prefer,
+    ProjectDocs, ProjectVersion, SessionConfig, SyncError, SyncSession, Target, Transport,
+    apply_merge, fork, prepare_merge,
 };
 use common::*;
 
@@ -1014,4 +1014,123 @@ fn each_conflict_can_keep_its_own_side() {
     .unwrap();
     assert_eq!(value(&proj.stage, &layer("title"), "opacity"), f(20.0));
     assert_eq!(value(&proj.stage, &layer("logo"), "opacity"), f(80.0));
+}
+
+/// A link that refuses messages over `max`, as a hub link does.
+struct Capped {
+    link: MemoryTransport,
+    max: usize,
+}
+
+impl Transport for Capped {
+    fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+        let size = msg.encoded_len();
+        if size > self.max {
+            return Err(SyncError::MessageTooLarge {
+                doc: msg.doc().cloned(),
+                size,
+                max: self.max,
+            });
+        }
+        self.link.send(msg)
+    }
+
+    fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+        self.link.recv()
+    }
+
+    fn max_message_size(&self) -> Option<usize> {
+        Some(self.max)
+    }
+}
+
+/// A branch document's first transfer to a remote that never forks it
+/// itself (a hub, whose store holds plain documents; a shared folder) is
+/// the whole forked history up to the base, in one message: the remote
+/// knows nothing of the new `@branch` key. A layer that grew in small steps
+/// past the link's largest message (the hub's `max_message`, lowered to
+/// 64 KiB here) syncs on the main line, but none of its branches does: the
+/// branch document is skipped and listed by `too_large`, while main-line
+/// edits of the same layer go on syncing (spec 5.7). Documents what the
+/// protocol does today; changing it is an open question.
+#[test]
+fn a_branch_of_a_layer_larger_than_a_message_is_too_large_while_its_main_line_syncs() {
+    const MAX: usize = 64 << 10;
+    let mut proj = Project::new(base(), "alice");
+    let mut hub = MemDocs::new();
+    let (la, lb) = MemoryTransport::pair();
+    let mut la = Capped { link: la, max: MAX };
+    let mut lb = Capped { link: lb, max: MAX };
+    let session = |n: &str| {
+        let mut c = SessionConfig::new(ClientId::new(n).unwrap());
+        c.hello_interval = None;
+        SyncSession::new(c)
+    };
+    let mut sa = session("alice");
+    let mut sh = session("hub");
+    // Both pump until nothing moves: Alice's errors, then what her session
+    // says does not fit and is unsynced.
+    let mut settle = |proj: &mut Project, hub: &mut MemDocs| {
+        let mut errors = Vec::new();
+        for _ in 0..6 {
+            errors.extend(sa.pump(&mut proj.docs(), &mut la).unwrap().errors);
+            let out = sh.pump(hub, &mut lb).unwrap();
+            assert!(out.errors.is_empty(), "{:?}", out.errors);
+        }
+        let docs = proj.docs();
+        (errors, sa.too_large(&docs), sa.unsynced(&docs))
+    };
+    let root = DocKey::sublayer(&SublayerId::root());
+    assert!(settle(&mut proj, &mut hub).0.is_empty());
+
+    // The layer grows in small steps, each of which fits.
+    for step in 0..12 {
+        let mut rng = Rng::new(step);
+        let text: String = (0..8 << 10)
+            .map(|_| char::from(b'a' + rng.below(26) as u8))
+            .collect();
+        proj.edit(Op::SetValue {
+            path: p("/comps/main"),
+            attr: "note".into(),
+            value: Some(Value::String(text)),
+        });
+        let (errors, ..) = settle(&mut proj, &mut hub);
+        assert!(errors.is_empty(), "step {step}: {errors:?}");
+    }
+    let whole = proj
+        .docs()
+        .export_updates(&root, &VersionVector::default())
+        .unwrap();
+    assert!(whole.len() > MAX, "{} bytes", whole.len());
+    assert_eq!(hub.version(&root), proj.docs().version(&root));
+
+    // Its branch is all of that history at once, even with one small edit.
+    let line = proj.branch("A");
+    let branch_doc = DocKey::in_line(&line, &SublayerId::root());
+    proj.edit(set(&layer("title"), "opacity", 20.0));
+    let (errors, too_large, unsynced) = settle(&mut proj, &mut hub);
+    assert!(
+        matches!(
+            &errors[..],
+            [SyncError::MessageTooLarge { doc: Some(d), .. }] if *d == branch_doc
+        ),
+        "{errors:?}"
+    );
+    assert_eq!(too_large, std::slice::from_ref(&branch_doc));
+    assert!(unsynced.contains(&branch_doc));
+    assert!(hub.version(&branch_doc).is_none());
+    assert!(
+        hub.version(&DocKey::History).is_some(),
+        "the branch is listed"
+    );
+
+    // Small main-line edits of the same layer still sync; the branch is not
+    // exported again (it cannot have become smaller).
+    proj.switch(&Line::Main);
+    proj.edit(set(&layer("title"), "opacity", 50.0));
+    let (errors, too_large, _) = settle(&mut proj, &mut hub);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(hub.version(&root), proj.docs().version(&root));
+    assert_eq!(too_large, std::slice::from_ref(&branch_doc));
+    assert!(hub.version(&branch_doc).is_none());
 }
