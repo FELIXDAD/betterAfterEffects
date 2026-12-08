@@ -313,10 +313,7 @@ impl AppMenu {
                 }
             };
             match changed {
-                Ok(()) => {
-                    self.hidden_for_preview = hide;
-                    tracing::debug!(hidden = hide, "full-screen preview menu visibility");
-                }
+                Ok(()) => self.hidden_for_preview = hide,
                 Err(error) => tracing::warn!("cannot change the native menu visibility: {error}"),
             }
         }

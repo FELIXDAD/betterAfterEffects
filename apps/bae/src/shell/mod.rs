@@ -1562,9 +1562,7 @@ impl Shell {
             }
         }
         let frame_start = Instant::now();
-        tracing::trace!(target: "bae_preview_clock", ui_frame = self.ui_passes + 1,
-            since_present_us = self.last_present.map(|t| frame_start.saturating_duration_since(t).as_micros() as u64),
-            "redraw started");
+        tracing::trace!(frame = view.status.frames, "redraw");
 
         egui_winit::update_viewport_info(
             &mut view.viewport_info,
@@ -1724,11 +1722,9 @@ impl Shell {
 
         let mut presented = false;
         let mut device_lost = false;
-        let acquiring = Instant::now();
         match view.surface.acquire() {
             Ok(Some(frame)) => {
-                let acquired = Instant::now();
-                let draw = view.renderer.render(
+                view.renderer.render(
                     &view.gpu,
                     &view.egui_ctx,
                     ui_output,
@@ -1738,28 +1734,9 @@ impl Shell {
                 );
                 view.window.pre_present_notify();
                 let suboptimal = frame.is_suboptimal();
-                let submitting = Instant::now();
                 frame.present();
-                let presented_at = Instant::now();
-                tracing::debug!(target: "bae_frame", ui_frame = self.ui_passes, ui_us = (acquiring-frame_start).as_micros() as u64,
-                    acquire_us = (acquired-acquiring).as_micros() as u64,
-                    draw_us = (submitting-acquired).as_micros() as u64, present_us = (presented_at-submitting).as_micros() as u64,
-                    mode = ?view.surface.config().present_mode, "native presentation");
-                let picture = session.and_then(|s| s.lock().record_presentation(presented_at));
-                let ack = presented_at.elapsed();
-                if let Some((ordinal, frame, interval)) = picture
-                    && interval.max(ack) >= Duration::from_millis(12)
-                {
-                    tracing::debug!(target: "bae_preview_sample", ui_frame = self.ui_passes, ordinal, frame,
-                        interval_us = interval.as_micros() as u64, acknowledge_us = ack.as_micros() as u64,
-                        before_redraw_us = interval.saturating_sub(presented_at - frame_start).as_micros() as u64,
-                        ui_us = (acquiring-frame_start).as_micros() as u64,
-                        acquire_us = (acquired-acquiring).as_micros() as u64,
-                        draw_us = (submitting-acquired).as_micros() as u64,
-                        textures_us = draw.textures, tessellate_us = draw.tessellate,
-                        buffers_us = draw.buffers, encode_us = draw.encode,
-                        queue_submit_us = draw.submit, free_us = draw.free,
-                        present_us = (presented_at-submitting).as_micros() as u64, "slow preview presentation");
+                if let Some(session) = session {
+                    session.lock().frame_presented(Instant::now());
                 }
                 if suboptimal {
                     view.surface.handle_suboptimal();
@@ -2389,7 +2366,6 @@ impl ApplicationHandler<UserEvent> for Shell {
             .and_then(|s| s.lock().playback_deadline())
         {
             if at <= now {
-                tracing::trace!(target: "bae_preview_clock", "playback requested redraw");
                 self.request_redraw();
             } else {
                 deadline = Some(deadline.map_or(at, |d| d.min(at)));
