@@ -192,3 +192,40 @@ fn precomps_parents_mattes(eval: &mut dyn CompEvaluator) {
             .any(|d| d.path == PrimPath::new("/comps/inner").unwrap() && d.time == t(1.0))
     );
 }
+
+/// A text layer's More Options > Fill & Stroke changes how its glyphs are
+/// drawn: its content hash follows it, so a cached drawing is not reused.
+#[test]
+fn text_fill_and_stroke_order_changes_the_content_hash() {
+    let mut b = SceneBuilder::new();
+    let comp = b
+        .comp("main", 200, 100, FrameRate::FPS_30, Time::from_flicks(S))
+        .unwrap();
+    let text = b.layer(&comp, "text", "text", None).unwrap();
+    b.set(
+        &text,
+        "text:source",
+        Value::TextDocument(Box::new(bae_model::TextDocument::new(
+            "Hi", "ArialMT", 40.0,
+        ))),
+    )
+    .unwrap();
+    // A fresh evaluator each time (the app invalidates the compiled layer).
+    let hash = |b: &SceneBuilder| {
+        let frame = AnimEvaluator::new(None)
+            .evaluate(b.stage(), &comp, Time::ZERO)
+            .unwrap();
+        match &frame.layers[0].content {
+            LayerContent::Custom(c) => c.hash,
+            other => panic!("{other:?}"),
+        }
+    };
+    let per_character = hash(&b);
+    b.set(
+        &text,
+        "text:fill_and_stroke",
+        Value::Enum("all_strokes_over_all_fills".into()),
+    )
+    .unwrap();
+    assert_ne!(hash(&b), per_character);
+}
