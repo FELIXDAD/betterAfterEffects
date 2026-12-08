@@ -1,0 +1,374 @@
+//! Talking to `bae-aex-runner`, the process AE plug-ins run in (spec §2.4).
+//!
+//! * Control: length-prefixed JSON over the runner's stdin/stdout
+//!   ([`bae_ipc`]), one request in flight.
+//! * Frames: input and output pixels in shared memory the runner maps
+//!   (grown on demand, reused); the input first, the output right after it.
+//! * Crashes and hangs: the runner's end of the channel closing, or no reply
+//!   in time, fails the call and stops the runner.
+
+use std::io;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream as RunnerInput;
+use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::process::ChildStdin as RunnerInput;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::Duration;
+
+use bae_ipc::shm::{Shm, ShmSpec};
+use bae_ipc::{read_message, write_message};
+use serde::{Deserialize, Serialize};
+
+use crate::params::{ParamDescriptor, ParamValue};
+
+/// How long loading (global and parameter setup) may take.
+pub const LOAD_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a frame may take.
+pub const RENDER_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Bits per channel of the frames an effect renders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Depth {
+    /// 8-bit ARGB.
+    Eight,
+    /// 16-bit ARGB, 0–32768.
+    Sixteen,
+}
+
+impl Depth {
+    /// Bytes per pixel.
+    pub fn pixel_bytes(self) -> usize {
+        match self {
+            Depth::Eight => 4,
+            Depth::Sixteen => 8,
+        }
+    }
+}
+
+/// When a frame is: `time / scale` seconds, frames `step` apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrameTime {
+    /// Time in `scale` units.
+    pub time: i32,
+    /// Frame duration in `scale` units.
+    pub step: i32,
+    /// Units per second.
+    pub scale: u32,
+}
+
+/// The size and depth of a frame (rows of pixels, no padding).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Frame {
+    /// Pixels across.
+    pub width: u32,
+    /// Rows.
+    pub height: u32,
+    /// Bits per channel.
+    pub depth: Depth,
+}
+
+impl Frame {
+    /// Bytes of pixels.
+    pub fn len(&self) -> usize {
+        self.width as usize * self.height as usize * self.depth.pixel_bytes()
+    }
+
+    /// No pixels.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// What an effect is, after its global and parameter setup.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EffectInfo {
+    /// Display name.
+    pub name: String,
+    /// Effects-menu category.
+    pub category: String,
+    /// AE's identity of the effect.
+    pub match_name: String,
+    /// Out flags reported at global setup.
+    pub out_flags: u32,
+    /// Second word of out flags.
+    pub out_flags2: u32,
+    /// Its parameters (the input layer left out).
+    pub params: Vec<ParamDescriptor>,
+}
+
+/// A request to the runner.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Request {
+    /// Every effect of a plug-in file (a scan: each is set up, then let go).
+    Describe {
+        /// `.plugin` bundle or `.aex`.
+        plugin: PathBuf,
+    },
+    /// Load one effect; the runner serves it until it exits.
+    Load {
+        /// `.plugin` bundle or `.aex`.
+        plugin: PathBuf,
+        /// Which of the file's effects (PiPL order).
+        effect: u32,
+    },
+    /// Render a frame of an instance (set up on first use).
+    Render {
+        /// Which use of the effect.
+        instance: u64,
+        /// When.
+        at: FrameTime,
+        /// One value per parameter.
+        values: Vec<ParamValue>,
+        /// Input and output frame.
+        frame: Frame,
+        /// Shared memory to map first (the first frame, or after growing).
+        shm: Option<ShmSpec>,
+    },
+    /// An instance is no longer used.
+    Forget {
+        /// Which.
+        instance: u64,
+    },
+}
+
+/// The runner's answer.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Reply {
+    /// [`Request::Describe`]: each effect, or why it could not be set up.
+    Described(Vec<Result<EffectInfo, String>>),
+    /// [`Request::Load`].
+    Loaded(EffectInfo),
+    /// The output is in the shared memory.
+    Rendered,
+    /// Done.
+    Done,
+    /// The plug-in or the runner failed.
+    Failed(String),
+}
+
+/// Why a call did not complete.
+#[derive(Debug)]
+pub enum RunnerError {
+    /// The runner could not be started.
+    Start(String),
+    /// The runner exited (the plug-in crashed) or did not answer in time;
+    /// it has been stopped.
+    Crashed(String),
+    /// The plug-in reported an error.
+    Failed(String),
+}
+
+impl std::fmt::Display for RunnerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RunnerError::Start(m) => write!(f, "cannot start the plug-in runner: {m}"),
+            RunnerError::Crashed(m) | RunnerError::Failed(m) => write!(f, "{m}"),
+        }
+    }
+}
+
+impl std::error::Error for RunnerError {}
+
+/// A running `bae-aex-runner`.
+pub struct Runner {
+    child: Child,
+    stdin: RunnerInput,
+    replies: Receiver<io::Result<Vec<u8>>>,
+    shm: Option<Shm>,
+    /// The runner mapped the current `shm`.
+    mapped: bool,
+    alive: bool,
+}
+
+impl Runner {
+    /// Starts `program` (the runner executable).
+    pub fn start(program: &Path) -> Result<Runner, RunnerError> {
+        let mut cmd = Command::new(program);
+        cmd.stdout(Stdio::piped()).stderr(Stdio::inherit());
+        #[cfg(unix)]
+        let stdin = {
+            use std::os::fd::OwnedFd;
+            let (host, child) =
+                RunnerInput::pair().map_err(|e| RunnerError::Start(e.to_string()))?;
+            cmd.stdin(Stdio::from(OwnedFd::from(child)));
+            host
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.stdin(Stdio::piped()).creation_flags(CREATE_NO_WINDOW);
+        }
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| RunnerError::Start(format!("{}: {e}", program.display())))?;
+        #[cfg(windows)]
+        let stdin = child.stdin.take().expect("piped stdin");
+        let mut stdout = child.stdout.take().expect("piped stdout");
+        let (tx, replies) = channel();
+        std::thread::Builder::new()
+            .name("bae-aex-runner-reader".into())
+            .spawn(move || {
+                loop {
+                    let message = read_message(&mut stdout);
+                    let end = message.is_err();
+                    if tx.send(message).is_err() || end {
+                        break;
+                    }
+                }
+            })
+            .map_err(|e| RunnerError::Start(e.to_string()))?;
+        Ok(Runner {
+            child,
+            stdin,
+            replies,
+            shm: None,
+            mapped: false,
+            alive: true,
+        })
+    }
+
+    /// Whether the runner is still serving (it is stopped after a crash or
+    /// a hang).
+    pub fn alive(&self) -> bool {
+        self.alive
+    }
+
+    fn stop(&mut self, why: String) -> RunnerError {
+        self.alive = false;
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        RunnerError::Crashed(why)
+    }
+
+    fn exchange(&mut self, request: &Request, timeout: Duration) -> Result<Reply, RunnerError> {
+        if !self.alive {
+            return Err(RunnerError::Crashed(
+                "the plug-in runner has stopped".into(),
+            ));
+        }
+        if let Err(e) = write_message(&mut self.stdin, request) {
+            return Err(self.stop(format!("the plug-in runner is gone: {e}")));
+        }
+        #[cfg(unix)]
+        if let (Request::Render { shm: Some(_), .. }, Some(shm)) = (request, &self.shm)
+            && let Err(e) = shm.send_fd(&self.stdin)
+        {
+            return Err(self.stop(format!("cannot share the frame memory: {e}")));
+        }
+        let reply = match self.replies.recv_timeout(timeout) {
+            Ok(Ok(bytes)) => serde_json::from_slice::<Reply>(&bytes)
+                .map_err(|e| self.stop(format!("bad reply from the plug-in runner: {e}")))?,
+            Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => {
+                return Err(self.stop("the plug-in crashed".into()));
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                return Err(self.stop(format!(
+                    "the plug-in did not answer within {} s and was stopped",
+                    timeout.as_secs()
+                )));
+            }
+        };
+        match reply {
+            Reply::Failed(m) => Err(RunnerError::Failed(m)),
+            r => Ok(r),
+        }
+    }
+
+    /// Every effect of a plug-in file.
+    pub fn describe(
+        &mut self,
+        plugin: &Path,
+    ) -> Result<Vec<Result<EffectInfo, String>>, RunnerError> {
+        let request = Request::Describe {
+            plugin: plugin.to_owned(),
+        };
+        match self.exchange(&request, LOAD_TIMEOUT)? {
+            Reply::Described(e) => Ok(e),
+            other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
+        }
+    }
+
+    /// Loads effect `effect` of `plugin` to render with.
+    pub fn load(&mut self, plugin: &Path, effect: u32) -> Result<EffectInfo, RunnerError> {
+        let request = Request::Load {
+            plugin: plugin.to_owned(),
+            effect,
+        };
+        match self.exchange(&request, LOAD_TIMEOUT)? {
+            Reply::Loaded(e) => Ok(e),
+            other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
+        }
+    }
+
+    /// Renders `input` (`frame.len()` bytes) for `instance`; the output is
+    /// in the returned slice until the next call.
+    pub fn render(
+        &mut self,
+        instance: u64,
+        at: FrameTime,
+        values: &[ParamValue],
+        frame: Frame,
+        input: &[u8],
+    ) -> Result<&[u8], RunnerError> {
+        let len = frame.len();
+        if self.shm.as_ref().is_none_or(|s| s.map.len() < 2 * len) {
+            let shm = Shm::create((2 * len).max(1))
+                .map_err(|e| RunnerError::Failed(format!("cannot make frame memory: {e}")))?;
+            self.shm = Some(shm);
+            self.mapped = false;
+        }
+        let shm = self.shm.as_mut().unwrap();
+        shm.map[..len].copy_from_slice(input);
+        let request = Request::Render {
+            instance,
+            at,
+            values: values.to_vec(),
+            frame,
+            shm: (!self.mapped).then(|| shm.spec()),
+        };
+        match self.exchange(&request, RENDER_TIMEOUT)? {
+            Reply::Rendered => {
+                self.mapped = true;
+                Ok(&self.shm.as_ref().unwrap().map[len..2 * len])
+            }
+            other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
+        }
+    }
+
+    /// `instance` is no longer used.
+    pub fn forget(&mut self, instance: u64) -> Result<(), RunnerError> {
+        self.exchange(&Request::Forget { instance }, LOAD_TIMEOUT)
+            .map(drop)
+    }
+}
+
+impl Drop for Runner {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A runner that exits at once is a crash: the call fails, the runner is
+    /// stopped and later calls fail without waiting.
+    #[test]
+    fn a_runner_that_exits_is_a_crash() {
+        let mut runner = Runner::start(Path::new("/usr/bin/true")).unwrap();
+        assert!(matches!(
+            runner.describe(Path::new("x.plugin")),
+            Err(RunnerError::Crashed(_))
+        ));
+        assert!(!runner.alive());
+        assert!(matches!(
+            runner.load(Path::new("x.plugin"), 0),
+            Err(RunnerError::Crashed(_))
+        ));
+    }
+}

@@ -22,7 +22,6 @@
 pub mod library;
 pub mod pixels;
 pub mod runner;
-mod shm;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

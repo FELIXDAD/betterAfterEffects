@@ -1,0 +1,25 @@
+[package]
+name = "bae-ipc"
+description = "What BAE's helper processes share with BAE: length-prefixed JSON messages over stdio and frames in shared memory."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+memmap2.workspace = true
+rustix.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+uuid.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Console", "Win32_System_Memory"] }
+
+[lints]
+workspace = true

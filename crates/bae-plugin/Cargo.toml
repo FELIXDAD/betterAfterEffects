@@ -23,6 +23,7 @@ doc = false
 anyhow.workspace = true
 bae-app.workspace = true
 bae-gpu.workspace = true
+bae-ipc.workspace = true
 bae-model.workspace = true
 bae-platform.workspace = true
 bae-plugin-sdk.workspace = true

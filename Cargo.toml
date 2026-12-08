@@ -74,6 +74,8 @@ bae-ui = { path = "crates/bae-ui" }
 bae-color = { path = "crates/bae-color" }
 bae-plugin = { path = "crates/bae-plugin" }
 bae-plugin-sdk = { path = "crates/bae-plugin-sdk" }
+bae-aex-host = { path = "crates/bae-aex-host" }
+bae-ipc = { path = "crates/bae-ipc" }
 bae-script = { path = "crates/bae-script" }
 bae-package = { path = "crates/bae-package" }
 bae-motion = { path = "crates/bae-motion" }
@@ -186,6 +188,8 @@ tungstenite = { version = "0.30.0", default-features = false, features = ["hands
 # Native plugins (bae-plugin). 0.8 (not 0.9): the version wgpu-hal already links on
 # Windows, so no second copy.
 libloading = "0.8.9"
+# AE plug-in ABI: bindings generated from the AE SDK, shipped in the crate (bae-aex-runner only).
+after-effects-sys = "=0.4.0"
 # Shared memory for out-of-process native plugins (bae-plugin); the version fontique
 # already links.
 memmap2 = "0.9.12"

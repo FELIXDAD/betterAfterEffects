@@ -4,13 +4,13 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
-pub(super) struct ShmSpec {
+pub struct ShmSpec {
     len: usize,
     #[cfg(windows)]
     name: String,
 }
 
-pub(super) use platform::{Mapping, Shm};
+pub use platform::{Mapping, Shm};
 
 #[cfg(unix)]
 mod platform {
@@ -28,15 +28,15 @@ mod platform {
     use rustix::shm::{self, Mode, OFlags};
 
     use super::ShmSpec;
-    pub(crate) type Mapping = memmap2::MmapMut;
+    pub type Mapping = memmap2::MmapMut;
 
-    pub(crate) struct Shm {
+    pub struct Shm {
         file: File,
-        pub(crate) map: Mapping,
+        pub map: Mapping,
     }
 
     impl Shm {
-        pub(crate) fn create(len: usize) -> io::Result<Self> {
+        pub fn create(len: usize) -> io::Result<Self> {
             static NEXT: AtomicU32 = AtomicU32::new(0);
             let name = format!(
                 "/bae-{:x}-{:x}",
@@ -56,14 +56,14 @@ mod platform {
             Ok(Self { file, map })
         }
 
-        pub(crate) fn spec(&self) -> ShmSpec {
+        pub fn spec(&self) -> ShmSpec {
             ShmSpec {
                 len: self.map.len(),
             }
         }
 
         /// Send the descriptor just after the Render message on the stdin socket.
-        pub(crate) fn send_fd(&self, socket: &UnixStream) -> io::Result<()> {
+        pub fn send_fd(&self, socket: &UnixStream) -> io::Result<()> {
             let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
             let fds = [self.file.as_fd()];
             let mut control = SendAncillaryBuffer::new(&mut space);
@@ -80,7 +80,7 @@ mod platform {
     }
 
     impl ShmSpec {
-        pub(crate) fn open(&self) -> io::Result<Mapping> {
+        pub fn open(&self) -> io::Result<Mapping> {
             let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
             let mut control = RecvAncillaryBuffer::new(&mut space);
             recvmsg(
@@ -117,7 +117,7 @@ mod platform {
 
     use super::ShmSpec;
 
-    pub(crate) struct Mapping {
+    pub struct Mapping {
         _section: OwnedHandle,
         base: NonNull<u8>,
         len: usize,
@@ -166,9 +166,9 @@ mod platform {
         }
     }
 
-    pub(crate) struct Shm {
+    pub struct Shm {
         name: String,
-        pub(crate) map: Mapping,
+        pub map: Mapping,
     }
 
     fn wide(name: &str) -> Vec<u16> {
@@ -176,7 +176,7 @@ mod platform {
     }
 
     impl Shm {
-        pub(crate) fn create(len: usize) -> io::Result<Self> {
+        pub fn create(len: usize) -> io::Result<Self> {
             let name = format!(r"Local\betterAfterEffects-{}", uuid::Uuid::new_v4());
             let wide_name = wide(&name);
             // SAFETY: a pagefile-backed section, default security, live UTF-16 name.
@@ -201,7 +201,7 @@ mod platform {
             })
         }
 
-        pub(crate) fn spec(&self) -> ShmSpec {
+        pub fn spec(&self) -> ShmSpec {
             ShmSpec {
                 name: self.name.clone(),
                 len: self.map.len(),
@@ -210,7 +210,7 @@ mod platform {
     }
 
     impl ShmSpec {
-        pub(crate) fn open(&self) -> io::Result<Mapping> {
+        pub fn open(&self) -> io::Result<Mapping> {
             let wide_name = wide(&self.name);
             // SAFETY: the name is NUL-terminated and valid for the call.
             let raw = unsafe { OpenFileMappingW(FILE_MAP_WRITE, 0, wide_name.as_ptr()) };
