@@ -227,12 +227,6 @@ pub struct PendingReadback {
 }
 
 impl PendingReadback {
-    /// `true` once the data can be taken without blocking. Mapping only progresses
-    /// when the device is polled ([`GpuContext::poll`]).
-    pub fn is_ready(&self) -> bool {
-        self.status.lock().is_some()
-    }
-
     /// Returns the pixels if the mapping completed, without blocking.
     pub fn try_finish(&self) -> Option<Result<ImageData, GpuError>> {
         let status = self.status.lock().take()?;

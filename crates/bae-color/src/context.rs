@@ -28,7 +28,6 @@
 
 use std::hash::{Hash, Hasher};
 
-use rustc_hash::FxHasher;
 use serde::{Deserialize, Serialize};
 
 use crate::ColorError;
@@ -363,16 +362,6 @@ impl ColorContext {
         self
     }
 
-    /// See [`WorkingSpace::blend_space`].
-    pub fn blend_space(&self) -> BlendSpace {
-        self.working.blend_space()
-    }
-
-    /// See [`WorkingSpace::blend_linearization`].
-    pub fn blend_linearization(&self) -> Option<BlendLinearization> {
-        self.working.blend_linearization()
-    }
-
     /// Footage in `footage_space` → buffer values. Unmanaged projects pass
     /// numbers through. Prefer [`crate::interpret::input_transform`], which
     /// also applies the footage's Interpret Footage settings.
@@ -420,15 +409,6 @@ impl ColorContext {
     /// viewer shows, for UI swatches that must match the image.
     pub fn display_rgb(&self, working_rgb: [f32; 3]) -> Result<[f32; 3], ColorError> {
         Ok(self.display_transform()?.apply(working_rgb))
-    }
-
-    /// Hash of everything that changes rendered (pre-display) pixels: the
-    /// frame-cache key part contributed by colour. The display and view are not
-    /// included because they never touch cached frames.
-    pub fn render_fingerprint(&self) -> u64 {
-        let mut h = FxHasher::default();
-        self.working.hash(&mut h);
-        h.finish()
     }
 }
 

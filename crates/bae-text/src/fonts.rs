@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use fontique::{Blob, Collection, CollectionOptions, FontStyle, SourceCache, SourceKind};
 use parley::{FontContext, LayoutContext};
 use rustc_hash::FxHashMap;
-use skrifa::raw::TableProvider;
 use skrifa::{MetadataProvider, string::StringId};
 
 /// One installed font face.
@@ -214,12 +213,6 @@ pub fn chinese_family_name(data: &[u8], index: u32) -> Option<String> {
                 .max_by_key(|(rank, _)| *rank)
                 .map(|(_, name)| name)
         })
-}
-
-/// `unitsPerEm` of face `index` in `data`.
-pub fn units_per_em(data: &[u8], index: u32) -> Option<u16> {
-    let font = skrifa::FontRef::from_index(data, index).ok()?;
-    font.head().ok().map(|h| h.units_per_em())
 }
 
 fn squash(s: &str) -> String {

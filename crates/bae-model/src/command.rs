@@ -171,10 +171,6 @@ impl CommandRegistry {
         Ok(())
     }
 
-    pub fn unregister(&mut self, id: &str) -> bool {
-        self.commands.shift_remove(id).is_some()
-    }
-
     /// Remove every command a plugin registered; returns how many.
     pub fn unregister_owner(&mut self, owner: &str) -> usize {
         let before = self.commands.len();

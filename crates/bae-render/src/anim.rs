@@ -156,12 +156,6 @@ impl AnimEvaluator {
         }
     }
 
-    /// An evaluator for an open project: footage is found like `bae_package`
-    /// does, including assets embedded in the `.baez` it was opened from.
-    pub fn for_project(project: &bae_model::Project) -> Result<Self, RenderError> {
-        Ok(Self::new(None).with_assets(AssetFiles::for_project(project)?))
-    }
-
     /// Uses `assets` to find footage files.
     #[must_use]
     pub fn with_assets(mut self, assets: AssetFiles) -> Self {
