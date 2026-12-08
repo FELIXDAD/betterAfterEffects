@@ -247,7 +247,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let dirs = app.resource::<AppDirs>().cloned();
 
     // One GUI per user, except for smoke tests (CI, or next to a running instance).
-    let _instance = match (&dirs, global.smoke_test) {
+    let mut instance = match (&dirs, global.smoke_test) {
         (Some(dirs), None) => match SingleInstance::acquire(&dirs.state, INSTANCE) {
             Ok(guard) => Some(guard),
             Err(SingleInstanceError::AlreadyRunning { pid }) => {
@@ -306,7 +306,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             let _ = proxy.send_event(UserEvent::Menu(event, keys));
         }));
     }
-    if let Some(instance) = &_instance {
+    if let Some(instance) = &mut instance {
         let proxy = std::sync::Mutex::new(proxy.clone());
         let served = instance.serve(move |paths| {
             let proxy = proxy
@@ -523,7 +523,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         let safe = shell.restart_safe;
         let project = shell.document.location().map(std::path::Path::to_owned);
         drop(shell);
-        drop(_instance);
+        drop(instance);
         let launched = std::env::current_exe().and_then(|exe| {
             let mut command = std::process::Command::new(exe);
             if safe {
