@@ -207,24 +207,29 @@ pub fn project_opened(app: &mut App, doc: &Document, workspace: &mut crate::ui::
     }
 }
 
-/// Open Project on an After Effects project, once it was read
-/// ([`Document::load_ae`]; the unsaved-changes question came before the
-/// read): it becomes the open project.
-pub fn open_ae_project(
+/// Open Project, once the project was read ([`files::read_project`]; the
+/// unsaved-changes question came before the read): it becomes the open
+/// project. An After Effects one (`from_ae`) opens untitled.
+pub fn open_read_project(
     app: &mut App,
     doc: &mut Document,
     workspace: &mut crate::ui::Workspace,
-    origin: &std::path::Path,
+    path: &std::path::Path,
     opened: bae_package::OpenedProject,
+    from_ae: bool,
 ) {
     remember(app, doc);
     workspace.remember_project_workspace(doc);
-    doc.replace_from_ae(opened, origin);
+    if from_ae {
+        doc.replace_from_ae(opened, path);
+    } else {
+        doc.replace(opened);
+    }
     if let Some(location) = app.resource::<bae_ui::files::ProjectFile>() {
-        location.set(None);
+        location.set(doc.location().map(std::path::Path::to_owned));
     }
     project_opened(app, doc, workspace);
-    tracing::info!("opened {}", origin.display());
+    tracing::info!("opened {}", path.display());
 }
 
 /// The unsaved-changes question before quitting (a Save there keeps the view).

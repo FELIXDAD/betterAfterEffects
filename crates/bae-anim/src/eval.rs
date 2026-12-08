@@ -358,6 +358,42 @@ pub(crate) enum CompiledSource {
     },
 }
 
+/// AE transforms layers in square pixels: a layer's matrix in pixels of
+/// aspect `parent` (the comp's, or its parent layer's) is its square-pixel
+/// matrix between those and its own pixels of aspect `own`. A layer whose
+/// pixels are wider than the comp's is squeezed about its anchor point, and
+/// one turned out of the comp's plane turns as it looks.
+#[derive(Clone, Copy)]
+struct SquarePixels {
+    parent: f64,
+    own: f64,
+}
+
+impl SquarePixels {
+    /// `local`, built from `tf` as if every pixel were square, in pixels
+    /// (cameras and lights have no anchor point: `camera`).
+    fn matrix(self, tf: &Transform, local: DMat4, camera: bool) -> DMat4 {
+        if self.parent == 1.0 && self.own == 1.0 {
+            return local;
+        }
+        let shape = |aspect: f64| DMat4::from_scale(DVec3::new(aspect, 1.0, 1.0));
+        let p = tf.position;
+        let a = if camera { DVec3::ZERO } else { tf.anchor_point };
+        DMat4::from_translation(p)
+            * shape(1.0 / self.parent)
+            * DMat4::from_translation(-p)
+            * local
+            * DMat4::from_translation(a)
+            * shape(self.own)
+            * DMat4::from_translation(-a)
+    }
+
+    /// A direction in the parent's pixels, in square pixels.
+    fn dir(self, d: DVec3) -> DVec3 {
+        DVec3::new(d.x * self.parent, d.y, d.z)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct CompiledMask {
     pub(crate) path: PrimPath,
@@ -526,6 +562,9 @@ pub(crate) struct CompiledLayer {
     pub(crate) timing: LayerTiming,
     pub(crate) switches: LayerSwitches,
     pub(crate) source: CompiledSource,
+    /// The aspect ratio of the source's pixels (footage, solids, pre-comps);
+    /// layers without a source have the comp's.
+    pub(crate) pixel_aspect: Option<f64>,
     pub(crate) time_remap: Option<Prop>,
     /// Audio Levels (dB, left/right) of layers that can carry audio.
     pub(crate) audio_levels: Option<Prop>,
@@ -896,6 +935,16 @@ fn compile_layer(
         },
         None => CompiledSource::None,
     };
+    let pixel_aspect = match &source {
+        CompiledSource::Asset(_, info) => Some(info.pixel_aspect),
+        CompiledSource::Comp { path, .. } => Some(
+            stage
+                .prim(path)
+                .and_then(|sv| setting_f64(&sv, &PrimType::COMP, c::PIXEL_ASPECT))
+                .unwrap_or(1.0),
+        ),
+        CompiledSource::None => None,
+    };
     let time_remap = setting_bool(v, lt, l::TIME_REMAP_ENABLED)
         .then(|| {
             spec_of(v, l::TIME_REMAP).and_then(|s| Prop::from_spec(&s, ty, v.path(), l::TIME_REMAP))
@@ -1200,6 +1249,7 @@ fn compile_layer(
         timing: layer_timing(v, comp_duration),
         switches,
         source,
+        pixel_aspect,
         time_remap,
         audio_levels,
         parent: None,
@@ -1826,6 +1876,16 @@ impl CompiledComp {
         }
     }
 
+    /// How layer `i`'s pixels and those of the space its position is in (the
+    /// comp's, or its parent's) are shaped.
+    fn square_pixels(&self, i: usize) -> SquarePixels {
+        let own = |i: usize| self.layers[i].pixel_aspect.unwrap_or(self.pixel_aspect);
+        SquarePixels {
+            parent: self.layers[i].parent.map_or(self.pixel_aspect, own),
+            own: own(i),
+        }
+    }
+
     /// World matrix of layer `i` (memoised in `world`; parent cycles are cut).
     #[allow(clippy::too_many_arguments)]
     fn world_matrix(
@@ -1858,11 +1918,12 @@ impl CompiledComp {
         };
         let three_d = out[i].switches.three_d;
         let mut tf = out[i].transform;
+        let square = self.square_pixels(i);
         tf.auto_orient = match (layer.auto_orient, layer.kind) {
             (AutoOrient::Off, _) => AutoOrientRotation::None,
             (AutoOrient::AlongPath, _) => along_path(layer, &cx, three_d, self.tick()),
             (AutoOrient::Towards, LayerKind::Camera | LayerKind::Light) => {
-                look_along(layer.transform.point_of_interest.vec3(&cx) - tf.position)
+                look_along(square.dir(layer.transform.point_of_interest.vec3(&cx) - tf.position))
             }
             (AutoOrient::Towards, _) if three_d => {
                 // Orient towards the active camera (AE-ANI-021), in the parent's space.
@@ -1876,14 +1937,20 @@ impl CompiledComp {
                 let to_parent = parent_world.map_or(DMat4::IDENTITY, |m| m.inverse());
                 let cam_local = to_parent.transform_point3(cam_pos);
                 // The layer's front (local -z) faces the camera: +z points away.
-                look_along(tf.position - cam_local)
+                look_along(square.dir(tf.position - cam_local))
             }
             _ => AutoOrientRotation::None,
         };
-        let local = match layer.kind {
-            LayerKind::Camera | LayerKind::Light => tf.camera_matrix(),
-            _ => tf.matrix(three_d),
-        };
+        let camera = matches!(layer.kind, LayerKind::Camera | LayerKind::Light);
+        let local = square.matrix(
+            &tf,
+            if camera {
+                tf.camera_matrix()
+            } else {
+                tf.matrix(three_d)
+            },
+            camera,
+        );
         let m = match parent_world {
             Some(p) if three_d => p * local,
             // A 2D layer sees every ancestor as a 2D transform (position xy, Z rotation,
@@ -1901,7 +1968,8 @@ impl CompiledComp {
                 }
                 let mut m2 = DMat4::IDENTITY;
                 for &k in chain.iter().rev() {
-                    m2 *= out[k].transform.matrix(false);
+                    let t = &out[k].transform;
+                    m2 *= self.square_pixels(k).matrix(t, t.matrix(false), false);
                 }
                 m2 * local
             }
@@ -3061,18 +3129,21 @@ impl CompiledComp {
         };
         let three_d = layer.switches.three_d;
         let mut tf = sample_transform(layer, &cx);
+        let square = self.square_pixels(i);
         tf.auto_orient = match (layer.auto_orient, layer.kind) {
             (AutoOrient::AlongPath, _) => along_path(layer, &cx, three_d, self.tick()),
             (AutoOrient::Towards, LayerKind::Camera | LayerKind::Light) => {
-                look_along(layer.transform.point_of_interest.vec3(&cx) - tf.position)
+                look_along(square.dir(layer.transform.point_of_interest.vec3(&cx) - tf.position))
             }
             _ => AutoOrientRotation::None,
         };
+        let camera = !flat && matches!(layer.kind, LayerKind::Camera | LayerKind::Light);
         let local = match layer.kind {
-            LayerKind::Camera | LayerKind::Light => tf.camera_matrix(),
+            _ if flat => tf.matrix(false),
+            _ if camera => tf.camera_matrix(),
             _ => tf.matrix(three_d),
         };
-        let local = if flat { tf.matrix(false) } else { local };
+        let local = square.matrix(&tf, local, camera);
         let m = match layer.parent {
             Some(p) if !visiting.contains(&p) => {
                 self.world_at_inner(p, ct, comp_id, js, flat || !three_d, visiting) * local

@@ -362,14 +362,39 @@ impl Gui {
                     dialogs,
                     ..
                 } = self;
-                if self.alerts {
+                let outcome = if self.alerts {
                     let mut asking = files::Asking::new(dialogs, &inv);
-                    crate::view_state::run_file_command(app, doc, workspace, &mut asking, &inv);
+                    let outcome =
+                        crate::view_state::run_file_command(app, doc, workspace, &mut asking, &inv);
                     for alert in asking.alerts(&inv) {
                         workspace.alert(alert);
                     }
+                    outcome
                 } else {
-                    crate::view_state::run_file_command(app, doc, workspace, dialogs, &inv);
+                    crate::view_state::run_file_command(app, doc, workspace, dialogs, &inv)
+                };
+                // As `Shell::start_read` and `finish_read`, read at once.
+                if let Some(files::FileOutcome::Read(path)) = outcome {
+                    let lookup = bae_ui_motion::ae_effect_lookup(app.resources());
+                    match files::read_project(&path, &lookup) {
+                        Ok((opened, report)) => crate::view_state::open_read_project(
+                            app,
+                            doc,
+                            workspace,
+                            &path,
+                            opened,
+                            report.is_some(),
+                        ),
+                        Err(error) if self.alerts => workspace.alert(crate::ui::PendingAlert::new(
+                            bae_ui::dialog::Alert::ok(
+                                bae_ui::dialog::AlertKind::Error,
+                                files::open_error(&path, &error),
+                            ),
+                        )),
+                        Err(error) => {
+                            files::FileDialogs::error(dialogs, &files::open_error(&path, &error))
+                        }
+                    }
                 }
             }
             ids::HELP => {}

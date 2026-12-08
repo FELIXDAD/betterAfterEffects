@@ -418,6 +418,10 @@ fn finder_open_goes_through_the_open_flow() {
     let notes = dir.join("说明.txt");
     fs::write(&notes, "not a project").unwrap();
     h.state_mut()
+        .dialogs
+        .answers
+        .push_back(UnsavedChoice::DontSave);
+    h.state_mut()
         .invoke(open_files_invocation(std::slice::from_ref(&notes)).unwrap());
     settle(&mut h);
     assert_eq!(
@@ -736,7 +740,12 @@ fn broken_files_are_reported_without_touching_the_open_project() {
     let mine = export(&h);
     let mut report = Vec::new();
     for (label, path) in &cases {
+        // AE asks about the changes before it reads the file.
         h.state_mut().dialogs.open.push_back(Some(path.clone()));
+        h.state_mut()
+            .dialogs
+            .answers
+            .push_back(UnsavedChoice::DontSave);
         key(&mut h, Modifiers::COMMAND, Key::O);
         let g = h.state();
         assert_eq!(g.dialogs.errors.len(), 1, "{label}: {:?}", g.dialogs.errors);
@@ -758,14 +767,12 @@ fn broken_files_are_reported_without_touching_the_open_project() {
             _ => "(project.json) in",
         };
         assert!(message.contains(why), "{label}: {message}");
-        assert!(
-            g.dialogs.asked.is_empty(),
-            "{label}: asked before reading the file"
-        );
+        assert_eq!(g.dialogs.asked.len(), 1, "{label}: one question");
         assert_eq!(export(&h), mine, "{label}: open project changed");
         assert!(g.doc.is_dirty());
         report.push(format!("{label}: {}", message.replace('\n', " ")));
         h.state_mut().dialogs.errors.clear();
+        h.state_mut().dialogs.asked.clear();
     }
     println!("ERROR MESSAGES\n{}", report.join("\n"));
     // The app still works.
@@ -1016,6 +1023,10 @@ fn broken_files_are_explained_in_chinese_too() {
     let mut report = Vec::new();
     for (label, path, why) in &cases {
         h.state_mut().dialogs.open.push_back(Some(path.clone()));
+        h.state_mut()
+            .dialogs
+            .answers
+            .push_back(UnsavedChoice::DontSave);
         key(&mut h, Modifiers::COMMAND, Key::O);
         let errors = std::mem::take(&mut h.state_mut().dialogs.errors);
         assert_eq!(errors.len(), 1, "{label}: {errors:?}");
@@ -1612,5 +1623,94 @@ fn questions_and_errors_are_ae_alerts() {
         h.state().dialogs.unexpected.is_empty(),
         "{:?}",
         h.state().dialogs.unexpected
+    );
+}
+
+/// Opening another project while one is open, as the shell runs it (the
+/// question is an alert; its buttons run the open again with the answer):
+/// Save saves then opens, Don't Save opens, Cancel keeps the project, and an
+/// unchanged project gives way without a question.
+#[test]
+fn opening_another_project_asks_then_opens_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let other = dir.path().join("Other.bae");
+    {
+        let mut h = gui();
+        comp_with(&mut h, &["motion.layer.new.null"]);
+        save_as(&mut h, other.clone());
+    }
+    let open =
+        || Invocation::with_params(bae_ui::action::ids::OPEN_PROJECT, json!({ "path": other }));
+    for (i, answer) in [Key::D, Key::Enter, Key::Escape].into_iter().enumerate() {
+        let case = format!("{answer:?}");
+        let mut gui = Gui::new();
+        gui.alerts = true;
+        let mut h = gui_with(gui);
+        comp_with(&mut h, &["motion.layer.new.solid"]);
+        let mine = dir.path().join(format!("Mine {i}.bae"));
+        save_as(&mut h, mine.clone());
+        let saved = export_file(&mine);
+        new_solid(&mut h);
+        assert!(h.state().doc.is_dirty(), "{case}");
+        h.state_mut().invoke(open());
+        settle(&mut h);
+        assert!(
+            find_text(
+                &h,
+                &format!("Save changes to “Mine {i}.bae” before closing?")
+            )
+            .is_some(),
+            "{case}: no question"
+        );
+        key(&mut h, Modifiers::NONE, answer);
+        settle(&mut h);
+        assert!(h.state().workspace.current_alert().is_none(), "{case}");
+        if answer == Key::Escape {
+            assert_eq!(h.state().doc.location(), Some(mine.as_path()), "{case}");
+            assert!(h.state().doc.is_dirty(), "{case}");
+            continue;
+        }
+        assert_eq!(h.state().doc.location(), Some(other.as_path()), "{case}");
+        assert!(!h.state().doc.is_dirty(), "{case}");
+        assert!(find_text(&h, "Null 1").is_some(), "{case}: not shown");
+        // Save wrote the edit first; Don't Save left the file as it was.
+        assert_eq!(export_file(&mine) != saved, answer == Key::Enter, "{case}");
+    }
+    // Unchanged: no question.
+    let mut gui = Gui::new();
+    gui.alerts = true;
+    let mut h = gui_with(gui);
+    h.state_mut().invoke(open());
+    settle(&mut h);
+    assert!(h.state().workspace.current_alert().is_none());
+    assert_eq!(h.state().doc.location(), Some(other.as_path()));
+
+    // An After Effects project: the question comes before it is read; it
+    // opens as a new, untitled project.
+    let aep = dir.path().join("Film.aep");
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/bae-interop-ae/tests/aep/t1.aep.gz");
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(
+        &mut flate2::read::GzDecoder::new(fs::File::open(fixture).unwrap()),
+        &mut bytes,
+    )
+    .unwrap();
+    fs::write(&aep, bytes).unwrap();
+    new_solid(&mut h);
+    assert!(h.state().doc.is_dirty());
+    h.state_mut().invoke(Invocation::with_params(
+        bae_ui::action::ids::OPEN_PROJECT,
+        json!({ "path": aep }),
+    ));
+    settle(&mut h);
+    assert!(find_text(&h, "Save changes to “Other.bae” before closing?").is_some());
+    key(&mut h, Modifiers::NONE, Key::D);
+    settle(&mut h);
+    assert!(h.state().workspace.current_alert().is_none());
+    assert_eq!(h.state().doc.location(), None, "an .aep opens untitled");
+    assert!(
+        h.state().active_comp().is_some(),
+        "the .aep's comp is not open"
     );
 }

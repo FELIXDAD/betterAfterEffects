@@ -286,10 +286,11 @@ pub enum FileOutcome {
     /// Another project is open now (new, open, close): the shell resets the
     /// session state that belonged to the old one.
     Replaced,
-    /// Open Project on an After Effects project: the unsaved changes were
-    /// dealt with; the shell reads it on a worker and opens it when ready
-    /// ([`crate::document::Document::load_ae`]).
-    ReadAe(PathBuf),
+    /// Open Project: the unsaved changes were dealt with (AE asks before it
+    /// reads); the shell reads the project on a worker ([`read_project`])
+    /// and opens it when ready. One that does not open leaves the open
+    /// project as it is.
+    Read(PathBuf),
     /// The project was written.
     Saved,
     /// The user cancelled a dialog or the unsaved-changes question.
@@ -458,9 +459,8 @@ pub fn confirm_discard(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> boo
     }
 }
 
-/// Open a project (asking for it when `path` is `None`). The file is read first,
-/// so a broken one is reported without touching the open project; then the
-/// unsaved-changes question; then the switch.
+/// Open a project (asking for it when `path` is `None`): the unsaved-changes
+/// question, then [`FileOutcome::Read`].
 pub fn open(
     doc: &mut Document,
     dialogs: &mut dyn FileDialogs,
@@ -469,14 +469,36 @@ pub fn open(
     let Some(path) = path.or_else(|| dialogs.pick_project()) else {
         return FileOutcome::Cancelled;
     };
-    if is_ae_project(&path) {
-        // AE asks about the unsaved changes before it reads the project.
-        if !confirm_discard(doc, dialogs) {
-            return FileOutcome::Cancelled;
-        }
-        return FileOutcome::ReadAe(path);
+    if !confirm_discard(doc, dialogs) {
+        return FileOutcome::Cancelled;
     }
-    replace_from_disk(doc, dialogs, &path, Document::load)
+    FileOutcome::Read(path)
+}
+
+/// Reads the project Open Project chose ([`FileOutcome::Read`]): a BAE one,
+/// or an After Effects one with the report of what it could not bring over.
+pub fn read_project(
+    path: &Path,
+    effects: bae_interop_ae::EffectLookup<'_>,
+) -> anyhow::Result<(
+    bae_package::OpenedProject,
+    Option<bae_interop_ae::ImportReport>,
+)> {
+    if is_ae_project(path) {
+        let (opened, report) = Document::load_ae(path, effects)?;
+        Ok((opened, Some(report)))
+    } else {
+        Ok((Document::load(path)?, None))
+    }
+}
+
+/// The alert text when `path` does not open.
+pub fn open_error(path: &Path, error: &anyhow::Error) -> String {
+    format!(
+        "{}\n\n{}",
+        tr("Could not open the project."),
+        crate::file_error::describe_open(path, error)
+    )
 }
 
 /// An After Effects project (`.aep`), which Open Project reads as a new,
@@ -490,31 +512,6 @@ pub fn is_ae_project(path: &Path) -> bool {
 pub fn template_path(prefs: &bae_prefs::Preferences) -> Option<&Path> {
     let path = prefs.str("project.project_template");
     (prefs.bool("project.new_project_loads_template") && !path.is_empty()).then(|| Path::new(path))
-}
-
-fn replace_from_disk(
-    doc: &mut Document,
-    dialogs: &mut dyn FileDialogs,
-    path: &Path,
-    load: fn(&Path) -> anyhow::Result<bae_package::OpenedProject>,
-) -> FileOutcome {
-    let opened = match load(path) {
-        Ok(opened) => opened,
-        Err(error) => {
-            dialogs.error(&format!(
-                "{}\n\n{}",
-                tr("Could not open the project."),
-                crate::file_error::describe_open(path, &error)
-            ));
-            return FileOutcome::Failed;
-        }
-    };
-    if !confirm_discard(doc, dialogs) {
-        return FileOutcome::Cancelled;
-    }
-    doc.replace(opened);
-    tracing::info!("opened {}", path.display());
-    FileOutcome::Replaced
 }
 
 /// Save to the current location; an untitled project asks where (Save As).
@@ -712,11 +709,7 @@ pub fn revert(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome 
             FileOutcome::Replaced
         }
         Err(error) => {
-            dialogs.error(&format!(
-                "{}\n\n{}",
-                tr("Could not open the project."),
-                crate::file_error::describe_open(&path, &error)
-            ));
+            dialogs.error(&open_error(&path, &error));
             FileOutcome::Failed
         }
     }
@@ -842,8 +835,27 @@ mod tests {
         doc.stage().prim(&path.parse().unwrap()).is_some()
     }
 
+    /// `id` as the shell runs it: an opened project is read and replaces
+    /// the open one ([`finish`]).
     fn cmd(doc: &mut Document, d: &mut Script, id: &str) -> FileOutcome {
-        run(doc, d, &Invocation::new(id), None).expect("file command")
+        let outcome = run(doc, d, &Invocation::new(id), None).expect("file command");
+        finish(doc, d, outcome)
+    }
+
+    /// What the shell does with [`FileOutcome::Read`] (on a worker there).
+    fn finish(doc: &mut Document, d: &mut dyn FileDialogs, outcome: FileOutcome) -> FileOutcome {
+        let FileOutcome::Read(path) = outcome else {
+            return outcome;
+        };
+        match read_project(&path, &|_| None) {
+            Ok((opened, Some(_))) => doc.replace_from_ae(opened, &path),
+            Ok((opened, None)) => doc.replace(opened),
+            Err(error) => {
+                d.error(&open_error(&path, &error));
+                return FileOutcome::Failed;
+            }
+        }
+        FileOutcome::Replaced
     }
 
     /// bae-interop-ae's `.aep` fixture `name` written to `path`.
@@ -887,12 +899,10 @@ mod tests {
         d.answers.push_back(UnsavedChoice::DontSave);
         assert_eq!(
             cmd(&mut doc, &mut d, ids::OPEN_PROJECT),
-            FileOutcome::ReadAe(aep.clone())
+            FileOutcome::Replaced
         );
-        // The shell reads it on a worker, then opens it.
-        let (opened, report) = Document::load_ae(&aep, &|_| None).unwrap();
-        assert_eq!(report.comps.len(), 3);
-        doc.replace_from_ae(opened, &aep);
+        let (_, report) = read_project(&aep, &|_| None).unwrap();
+        assert_eq!(report.unwrap().comps.len(), 3);
         assert!(has(&doc, "/Top_Folder/Main_Comp") && !has(&doc, "/Comp1"));
         assert_eq!(doc.display_name(), "Film.aep");
         assert!(doc.title().ends_with("Film.aep"), "{}", doc.title());
@@ -923,7 +933,7 @@ mod tests {
         );
         assert_eq!(
             run(&mut doc, &mut d, &inv, None),
-            Some(FileOutcome::ReadAe(aep.clone()))
+            Some(FileOutcome::Read(aep.clone()))
         );
         assert!(d.errors.is_empty(), "{:?}", d.errors);
 
@@ -936,7 +946,7 @@ mod tests {
         let dont = alerts[0].then[1].clone().expect("Don't Save");
         assert_eq!(
             ask(&mut doc, &mut d, &dont).0,
-            FileOutcome::ReadAe(aep.clone())
+            FileOutcome::Read(aep.clone())
         );
         assert!(d.open.is_empty(), "the .aep is picked once");
     }
@@ -1060,10 +1070,9 @@ mod tests {
             ids::OPEN_PROJECT,
             serde_json::json!({ "path": dir.path().join("Film.baez") }),
         );
-        assert_eq!(
-            run(&mut other, &mut d, &inv, None),
-            Some(FileOutcome::Replaced)
-        );
+        let outcome = run(&mut other, &mut d, &inv, None).unwrap();
+        assert_eq!(outcome, FileOutcome::Read(dir.path().join("Film.baez")));
+        assert_eq!(finish(&mut other, &mut d, outcome), FileOutcome::Replaced);
         assert!(has(&other, "/Comp2"));
         assert!(d.errors.is_empty(), "{:?}", d.errors);
         assert_eq!(
@@ -1129,16 +1138,18 @@ mod tests {
         check.open(&saved).unwrap();
         assert!(has(&check, "/Keep"));
 
-        // Don't Save discards; opening asks only after the file was read.
+        // AE asks before it reads: a file that does not open is reported
+        // after the question, and the open project stays as it was.
         edit(&mut doc, "/Scratch");
         d.open.push_back(Some(dir.path().join("missing.bae")));
+        d.answers.push_back(UnsavedChoice::DontSave);
         assert_eq!(
             cmd(&mut doc, &mut d, ids::OPEN_PROJECT),
             FileOutcome::Failed
         );
         assert_eq!(d.errors.len(), 1);
-        assert_eq!(d.asked.len(), 3, "a broken file is reported before asking");
-        assert!(has(&doc, "/Scratch"));
+        assert_eq!(d.asked.len(), 4);
+        assert!(has(&doc, "/Scratch") && doc.is_dirty());
         d.open.push_back(Some(saved.clone()));
         d.answers.push_back(UnsavedChoice::DontSave);
         assert_eq!(
@@ -1154,7 +1165,7 @@ mod tests {
             cmd(&mut doc, &mut d, ids::OPEN_PROJECT),
             FileOutcome::Cancelled
         );
-        assert_eq!(d.asked.len(), 4);
+        assert_eq!(d.asked.len(), 5);
 
         // Quit: the same question; Save writes in place (the project has a location).
         d.answers.push_back(UnsavedChoice::Save);
@@ -1164,6 +1175,7 @@ mod tests {
         assert_eq!(
             d.asked,
             [
+                "Untitled Project",
                 "Untitled Project",
                 "Untitled Project",
                 "Untitled Project",
@@ -1326,8 +1338,10 @@ mod tests {
             ids::OPEN_PROJECT,
             serde_json::json!({ "path": dir.path().join("Missing.bae") }),
         );
-        let (outcome, alerts) = ask(&mut doc, &mut d, &open);
-        assert_eq!(outcome, FileOutcome::Failed);
+        let mut asking = Asking::new(&mut d, &open);
+        let outcome = run(&mut doc, &mut asking, &open, None).unwrap();
+        assert_eq!(finish(&mut doc, &mut asking, outcome), FileOutcome::Failed);
+        let alerts = asking.alerts(&open);
         let [error] = alerts.as_slice() else {
             panic!("one alert: {alerts:?}")
         };
