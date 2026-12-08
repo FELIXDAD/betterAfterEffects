@@ -380,9 +380,15 @@ const STUB_SLOTS: usize = 96;
 type Stub = unsafe extern "C" fn() -> ae::PF_Err;
 
 unsafe extern "C" fn stub<const S: usize, const I: usize>() -> ae::PF_Err {
-    let name = STUBBED_SUITES[S];
+    stub_called(S, I)
+}
+
+/// What every stub does (one copy, so each stub is only a jump here).
+#[inline(never)]
+fn stub_called(suite: usize, slot: usize) -> ae::PF_Err {
+    let name = STUBBED_SUITES[suite];
     eprintln!(
-        "bae-aex-runner: callback not provided: {} #{I}",
+        "bae-aex-runner: callback not provided: {} #{slot}",
         String::from_utf8_lossy(&name[..name.len() - 1])
     );
     ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
