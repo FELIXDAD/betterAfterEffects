@@ -5,9 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use bae_aex_host::ipc::{Depth, Frame, FrameTime, Rect, Runner};
+use bae_aex_host::ipc::{Depth, Frame, FrameTime, LayerTimes, Rect, Runner};
 use bae_aex_host::params::{ParamKind, ParamValue};
-use bae_aex_runner::host::{Module, World};
+use bae_aex_runner::host::{Module, When, World};
 
 fn sample(name: &str) -> Option<PathBuf> {
     let ext = if cfg!(windows) { "aex" } else { "plugin" };
@@ -64,6 +64,20 @@ const AT: FrameTime = FrameTime {
     scale: 30,
 };
 
+const LAYER: LayerTimes = LayerTimes {
+    start: 0.0,
+    in_point: 0.0,
+    out_point: 10.0,
+    stretch: 1.0,
+};
+
+const WHEN: When = When {
+    at: AT,
+    scale: 1.0,
+    layer: LAYER,
+    linear: false,
+};
+
 #[test]
 fn simplest_sets_up_its_slider_and_scales_alpha() {
     let Some(plugin) = sample("Simplest") else {
@@ -95,8 +109,7 @@ fn simplest_sets_up_its_slider_and_scales_alpha() {
         module
             .render(
                 &mut instance,
-                AT,
-                1.0,
+                &WHEN,
                 &[ParamValue::Float(50.0)],
                 &mut world(&mut pixels),
                 &mut world(&mut out),
@@ -128,6 +141,8 @@ fn simplest_renders_in_the_runner_process() {
             scale: 1.0,
             origin: [0, 0],
             output: Rect::sized(4, 2),
+            layer: LAYER,
+            linear: false,
         };
         let out = runner
             .render(7, AT, &[ParamValue::Float(25.0)], frame, &input(depth))
@@ -161,8 +176,7 @@ fn sdk_noise_renders_as_smartfx_at_every_depth() {
             module
                 .render(
                     &mut instance,
-                    AT,
-                    1.0,
+                    &WHEN,
                     &[ParamValue::Float(noise)],
                     &mut world(&mut pixels),
                     &mut world(&mut out),
@@ -231,8 +245,7 @@ fn every_sample_renders_with_its_defaults() {
             };
             if let Err(e) = module.render(
                 &mut instance,
-                AT,
-                1.0,
+                &WHEN,
                 &values,
                 &mut world(&mut pixels),
                 &mut world(&mut out),
@@ -257,7 +270,7 @@ fn resizer_output_reaches_past_its_input() {
     let values = vec![ParamValue::None; module.params().len()];
     let input_rect = Rect::sized(4, 2);
     let bounds = module
-        .bounds(&instance, AT, 1.0, &values, input_rect, Depth::Eight)
+        .bounds(&instance, &WHEN, &values, input_rect, Depth::Eight)
         .unwrap();
     assert!(
         bounds.left < 0 && bounds.top < 0 && bounds.right >= 4 && bounds.bottom >= 2,
@@ -268,8 +281,7 @@ fn resizer_output_reaches_past_its_input() {
     module
         .render(
             &mut instance,
-            AT,
-            1.0,
+            &WHEN,
             &values,
             &mut World {
                 width: 4,
@@ -294,5 +306,51 @@ fn resizer_output_reaches_past_its_input() {
     // The layer's corner keeps its pixels; the border has Resizer's colour.
     assert_eq!(pixel(0, 0), &[255, 10, 20, 30]);
     assert_eq!(pixel(bounds.left, bounds.top), &[255, 128, 255, 255]);
+    module.forget(instance);
+}
+
+/// ColorGrid keeps its grid's colours in arbitrary data: describing it
+/// flattens the default, and the data a render gets is what it draws (each
+/// box averages the input with the box's colour).
+#[test]
+fn arbitrary_data_reaches_the_plugin() {
+    let Some(plugin) = sample("ColorGrid") else {
+        return;
+    };
+    let module = Module::load(&plugin, 0).unwrap();
+    let ParamKind::ArbitraryData { default_flat, .. } = &module.params()[0].kind else {
+        panic!("{:?}", module.params()[0].kind);
+    };
+    let floats = |v: [f32; 4]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+    // The first box, ARGB: orange.
+    assert_eq!(&default_flat[..16], floats([1.0, 1.0, 0.5, 0.0]));
+    let mut blue = default_flat.clone();
+    blue[..16].copy_from_slice(&floats([1.0, 0.0, 0.0, 1.0]));
+    let mut instance = module.instance().unwrap();
+    for (flat, want) in [
+        (default_flat.clone(), [255, 191, 127, 64]),
+        (blue, [255, 64, 64, 191]),
+    ] {
+        let mut pixels = [255u8, 128, 128, 128].repeat(64 * 64);
+        let mut out = vec![0; pixels.len()];
+        let world = |pixels| World {
+            width: 64,
+            height: 64,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels,
+        };
+        module
+            .render(
+                &mut instance,
+                &WHEN,
+                &[ParamValue::Arbitrary(flat)],
+                &mut world(&mut pixels),
+                &mut world(&mut out),
+            )
+            .unwrap();
+        let at = (2 * 64 + 2) * 4;
+        assert_eq!(&out[at..at + 4], &want);
+    }
     module.forget(instance);
 }

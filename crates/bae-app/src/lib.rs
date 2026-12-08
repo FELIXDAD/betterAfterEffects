@@ -39,10 +39,12 @@
 //! including headless domain crates — can implement [`AppModule`].
 
 mod builder;
+mod pending;
 mod registry;
 mod resources;
 
 pub use builder::{App, AppBuilder, AppModule, ModuleInfo};
+pub use pending::{PendingRegistrations, Registering};
 pub use registry::{
     AnyRegistry, Entry, Owner, Registry, RegistryChange, RegistryError, RegistryEvent,
     RegistrySnapshot, RegistryTransaction, SubscriptionId,

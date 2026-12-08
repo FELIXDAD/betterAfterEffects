@@ -71,7 +71,7 @@ pub struct Property {
     pub vendor: [u8; 4],
     /// What the property is (`name`, `eMNA`, `eGLO` …).
     pub key: [u8; 4],
-    /// Its value, without the macOS padding.
+    /// Its value, without the padding after it.
     pub data: Vec<u8>,
 }
 
@@ -91,11 +91,10 @@ pub fn properties(bytes: &[u8], order: Order) -> Result<Vec<Property>> {
         let _id = r.u32()?;
         let len = r.u32()? as usize;
         let data = r.take(len)?.to_vec();
-        // macOS pads each property's data to four bytes (Windows pads the
-        // strings inside instead).
-        if order == Order::Big {
-            r.at += (4 - len % 4) % 4;
-        }
+        // Each property's data is padded to four bytes, after its length
+        // (Adobe's PiPL tools; the after-effects crate pads Windows strings
+        // inside the length instead, which comes to the same).
+        r.at += (4 - len % 4) % 4;
         out.push(Property { vendor, key, data });
     }
     Ok(out)
@@ -244,7 +243,8 @@ pub fn mac_resources<'a>(file: &'a [u8], ty: &[u8; 4]) -> Result<Vec<(i16, &'a [
     Ok(out)
 }
 
-/// The resources whose type is the name `ty` in a Windows DLL: id and data.
+/// The resources whose type is the name `ty` (any case) in a Windows DLL:
+/// id and data.
 pub fn pe_resources<'a>(dll: &'a [u8], ty: &str) -> Result<Vec<(u32, &'a [u8])>> {
     let le32 = |at: usize| -> Result<usize> {
         let b: [u8; 4] = dll
@@ -314,7 +314,12 @@ pub fn pe_resources<'a>(dll: &'a [u8], ty: &str) -> Result<Vec<(u32, &'a [u8])>>
     const DIR: usize = 0x8000_0000;
     let mut out = Vec::new();
     for (type_name, sub) in entries(root)? {
-        if type_name & DIR == 0 || sub & DIR == 0 || name(type_name & !DIR)? != ty {
+        // Resource type names are matched ignoring case: rc.exe stores
+        // "PiPL" as "PIPL".
+        if type_name & DIR == 0
+            || sub & DIR == 0
+            || !name(type_name & !DIR)?.eq_ignore_ascii_case(ty)
+        {
             continue;
         }
         for (id, langs) in entries(root + (sub & !DIR))? {
@@ -396,6 +401,84 @@ pub fn read_plugin(path: &Path) -> std::result::Result<PluginFile, String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::pipl::{CodeArch, EntryPoint, PluginKind};
+
+    /// Windows PiPLs from Adobe's tools give each property's length without
+    /// its padding; the after-effects crate pads strings inside the length.
+    /// Both read the same.
+    #[test]
+    fn windows_properties_read_the_same_padded_either_way() {
+        let pipl = |inside: bool| {
+            let mut b = vec![1, 0];
+            b.extend(0u32.to_le_bytes());
+            b.extend(2u32.to_le_bytes());
+            for (key, value) in [(b"name", "Glow"), (b"catg", "Vendor")] {
+                let mut data = vec![value.len() as u8];
+                data.extend(value.as_bytes());
+                let pad = (4 - data.len() % 4) % 4;
+                let len = if inside { data.len() + pad } else { data.len() };
+                b.extend(b"MIB8");
+                b.extend(key.iter().rev());
+                b.extend(0u32.to_le_bytes());
+                b.extend((len as u32).to_le_bytes());
+                b.extend(&data);
+                b.extend(std::iter::repeat_n(0, pad));
+            }
+            b
+        };
+        let read = |b: &[u8]| -> Vec<(String, Option<String>)> {
+            properties(b, Order::Little)
+                .unwrap()
+                .iter()
+                .map(|p| {
+                    (
+                        String::from_utf8_lossy(&p.key).into_owned(),
+                        pascal(&p.data),
+                    )
+                })
+                .collect()
+        };
+        let want = vec![
+            ("name".to_owned(), Some("Glow".to_owned())),
+            ("catg".to_owned(), Some("Vendor".to_owned())),
+        ];
+        assert_eq!(read(&pipl(false)), want);
+        assert_eq!(read(&pipl(true)), want);
+    }
+
+    /// A Windows plug-in built as rc.exe and the linker build them
+    /// (`tests/data/make_glow_aex.sh`).
+    #[test]
+    fn windows_plugins_are_read_from_their_dll_resources() {
+        let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/glow.aex"));
+        let file = read_plugin(path).unwrap();
+        assert_eq!(file.effects.len(), 1);
+        let d = &file.effects[0];
+        assert_eq!(
+            (
+                &d.kind,
+                d.name.as_str(),
+                d.category.as_str(),
+                d.match_name.as_str()
+            ),
+            (&PluginKind::Effect, "Glow", "Vendor", "Vendor Glow")
+        );
+        assert_eq!(
+            d.entry_points,
+            [EntryPoint {
+                arch: CodeArch::WindowsX64,
+                symbol: "EffectMain".into()
+            }]
+        );
+        assert_eq!(
+            (d.version.major, d.spec_version.major, d.spec_version.minor),
+            (2, 13, 28)
+        );
+        assert_eq!(
+            (d.declared_flags.flags, d.declared_flags.flags2),
+            (0x0200_0000, 0x1400)
+        );
+    }
 
     /// A PiPL as macOS stores it.
     pub(crate) fn pipl_props(props: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {

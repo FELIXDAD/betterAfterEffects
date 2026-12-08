@@ -280,6 +280,8 @@ pub struct RenderLayer {
     pub start_time: Time,
     /// Earliest comp time at which this layer is active.
     pub in_point: Time,
+    /// Comp time after the last at which it is active (its out point).
+    pub out_point: Time,
     /// Comp-time seconds per layer-time second (AE time stretch).
     pub time_scale: f64,
     /// What the layer draws.
@@ -468,6 +470,7 @@ impl RenderLayer {
             start_time: Time::ZERO,
             time_scale: 1.0,
             in_point: Time::ZERO,
+            out_point: Time::MAX,
             content,
             transform: DAffine2::IDENTITY,
             opacity: 1.0,

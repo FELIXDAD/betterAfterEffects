@@ -105,7 +105,7 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     // logged.
     if !global.safe_mode {
         bae_plugin::load_installed(&app);
-        bae_aex::load_installed(&app, is_subcommand);
+        bae_aex::load_installed(&mut app, is_subcommand);
     }
     let packages = app
         .resource::<bae_plugin::PluginRuntime>()

@@ -44,6 +44,7 @@ impl Builder<'_, '_> {
             layer_start_time: layer.start_time,
             layer_time_scale: layer.time_scale,
             layer_in: layer.in_point,
+            layer_out: layer.out_point,
             scale: 1. / scale,
             layer_bounds: comp.rect().round_out(),
             frame_rate: comp.frame_rate,
