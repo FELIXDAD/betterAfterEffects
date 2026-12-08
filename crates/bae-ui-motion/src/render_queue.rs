@@ -33,8 +33,11 @@ mod filenames;
 mod item_menu;
 pub(crate) use filenames::add as add_to_queue;
 mod templates;
+mod templates_dialog;
 use item_menu::{ItemAction, LogMode, RenderLog};
-use templates::{Library, NameDialog, Span, Store, Template};
+pub(crate) use templates::Kind as TemplateKind;
+use templates::{Kind, Library, NameDialog, Span, Store, Template, Value};
+pub(crate) use templates_dialog::TemplatesDialog;
 
 /// Formats offered in the panel and by `bae render --format`.
 /// WAV comes last, as in AE's Format menu.
@@ -1764,7 +1767,14 @@ pub(crate) fn create_proxy(cx: &mut PanelContext<'_>, session: &crate::SharedSes
         let t = session.lock().time(&info.path);
         info.frame_rate.time_to_frame(t)
     });
-    shared(cx.resources).lock().add_proxy(&info, &path, frame);
+    let mut queue = shared(cx.resources).lock();
+    let id = queue.add_proxy(&info, &path, frame);
+    let new = match frame {
+        Some(_) => NewItem::StillProxy,
+        None => NewItem::MovieProxy,
+    };
+    apply_defaults(cx.resources, &mut queue, id, &info, new);
+    drop(queue);
     cx.open_panel("render_queue");
 }
 
@@ -2521,30 +2531,22 @@ fn item_ui(
             );
             row_title(ui, tr("Render Settings:"), title_w);
             let render = comp.map(|comp| templates::Render::capture(item, comp));
-            let mut rs: Vec<_> = RS_TEMPLATES
+            let entries = template_list(library, Kind::Render);
+            let rs: Vec<_> = entries
                 .iter()
-                .map(|(label, resolution, _)| (tr(label), resolution.is_some() && comp.is_some()))
+                .map(|(name, value)| (tr(name), value.is_some() && comp.is_some()))
                 .collect();
-            if let Some(lib) = library {
-                rs.extend(lib.render.keys().map(|n| (n.as_str(), comp.is_some())));
-            }
+            let same = |value: &Option<Value>| {
+                render.is_some() && value.as_ref().and_then(Value::render) == render.as_ref()
+            };
+            // The template picked last while the settings are still its,
+            // else the first whose settings they are.
             let selected = item
                 .render_template
                 .as_deref()
-                .filter(|n| {
-                    library
-                        .and_then(|l| l.render.get(*n))
-                        .is_some_and(|s| Some(s) == render.as_ref())
-                })
-                .or_else(|| {
-                    let settings = render.as_ref()?;
-                    RS_TEMPLATES.iter().find_map(|(name, resolution, proxies)| {
-                        (settings.span == Span::WorkArea
-                            && *resolution == Some(settings.resolution)
-                            && *proxies == settings.proxy_use)
-                            .then(|| tr(name))
-                    })
-                });
+                .and_then(|n| entries.iter().find(|(e, v)| e == n && same(v)))
+                .or_else(|| entries.iter().find(|(_, v)| same(v)))
+                .map(|(name, _)| tr(name));
             let render_label = selected.unwrap_or_else(|| tr("Custom")).to_owned();
             let id = egui::Id::new(("rq-rs-templates", item.id));
             match template_menu(
@@ -2556,23 +2558,12 @@ fn item_ui(
                 library.is_some() && render.is_some(),
             ) {
                 Some(TemplatePick::Name(n)) => {
-                    if let Some(comp) = comp {
-                        if let Some(preset) = library.and_then(|l| l.render.get(&n)) {
-                            preset.apply(item, comp);
-                            item.render_template = Some(n);
-                        } else if let Some((resolution, proxy_use)) =
-                            RS_TEMPLATES.iter().find_map(|(label, r, proxies)| {
-                                (tr(label) == n).then(|| r.map(|r| (r, *proxies))).flatten()
-                            })
-                        {
-                            templates::Render {
-                                span: Span::WorkArea,
-                                resolution,
-                                proxy_use,
-                            }
-                            .apply(item, comp);
-                            item.render_template = None;
-                        }
+                    if let Some(comp) = comp
+                        && let Some((name, Some(Value::Render(r)))) =
+                            entries.iter().find(|(e, _)| tr(e) == n)
+                    {
+                        r.apply(item, comp);
+                        item.render_template = Some(name.clone());
                     }
                 }
                 Some(TemplatePick::Custom) => *open = Some((item.id, QueueLink::RenderSettings)),
@@ -2648,27 +2639,30 @@ fn item_ui(
                         }
                     }
                     row_title(ui, tr("Output Module:"), title_w);
-                    let mut om: Vec<_> = OM_TEMPLATES
+                    let entries = template_list(library, Kind::Output);
+                    let writable = |value: &Option<Value>| {
+                        value
+                            .as_ref()
+                            .and_then(Value::output)
+                            .and_then(templates::Output::settings)
+                            .is_some_and(|(f, ..)| ui_format_available(f))
+                    };
+                    let om: Vec<_> = entries
                         .iter()
-                        .map(|(n, t)| (tr(n), t.is_some_and(|(f, ..)| ui_format_available(f))))
+                        .map(|(name, value)| (tr(name), writable(value)))
                         .collect();
-                    if let Some(lib) = library {
-                        om.extend(lib.outputs.iter().map(|(name, p)| {
-                            (
-                                name.as_str(),
-                                p.settings().is_some_and(|(f, ..)| ui_format_available(f)),
-                            )
-                        }));
-                    }
+                    let same = |value: &Option<Value>| {
+                        value
+                            .as_ref()
+                            .and_then(Value::output)
+                            .is_some_and(|o| o.matches(module))
+                    };
                     let selected = module
                         .template
                         .as_deref()
-                        .filter(|n| {
-                            library
-                                .and_then(|l| l.outputs.get(*n))
-                                .is_some_and(|p| p.matches(module))
-                        })
-                        .or_else(|| om_template(module).map(tr));
+                        .and_then(|n| entries.iter().find(|(e, v)| e == n && same(v)))
+                        .or_else(|| entries.iter().find(|(_, v)| same(v)))
+                        .map(|(name, _)| tr(name));
                     let format = tr(format_label(module.format));
                     let output_label = match selected {
                         Some(name) if module.format == ExportFormat::Png => {
@@ -2695,25 +2689,13 @@ fn item_ui(
                                 ),
                             ))
                         }
-                        Some(TemplatePick::Name(name)) => {
-                            let user = library.and_then(|l| l.outputs.get(&name));
-                            if let Some(user) = user.filter(|p| p.settings().is_some()) {
-                                user.apply(module);
-                                module.template = Some(name);
-                            } else if let Some((f, c, rate)) = OM_TEMPLATES
-                                .iter()
-                                .find(|(n, _)| tr(n) == name)
-                                .and_then(|(_, s)| *s)
+                        Some(TemplatePick::Name(picked)) => {
+                            if let Some((name, Some(Value::Output(o)))) =
+                                entries.iter().find(|(e, _)| tr(e) == picked)
+                                && o.settings().is_some()
                             {
-                                module.set_format(f);
-                                module.channels = c;
-                                module.bit_rate_mbps = rate;
-                                module.pcm_audio = true;
-                                module.straight = false;
-                                module.start_number = None;
-                                module.geometry = OutputGeometry::default();
-                                module.audio = QueueAudio::for_format(f);
-                                module.template = None;
+                                o.apply(module);
+                                module.template = Some(name.clone());
                             }
                         }
                         None => {}
@@ -3030,12 +3012,111 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
 ];
 
+/// Every template of `kind` (AE's alone until the library is loaded).
+fn template_list(library: Option<&Library>, kind: Kind) -> Vec<templates::Entry> {
+    library.map_or_else(|| Library::default().list(kind), |l| l.list(kind))
+}
+
+/// What a new render item is for: Edit ▸ Templates' Defaults give its
+/// templates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NewItem {
+    /// Composition ▸ Add to Render Queue.
+    Movie,
+    /// Composition ▸ Save Frame As ▸ File….
+    Frame,
+    /// Composition ▸ Save Current Preview….
+    SavePreview,
+    /// File ▸ Create Proxy ▸ Movie….
+    MovieProxy,
+    /// File ▸ Create Proxy ▸ Still….
+    StillProxy,
+}
+
+impl NewItem {
+    /// Its Render Settings and Output Module Defaults roles.
+    fn roles(self) -> (Option<&'static str>, Option<&'static str>) {
+        match self {
+            Self::Movie => (Some("movie"), Some("movie")),
+            Self::Frame => (Some("frame"), Some("frame")),
+            Self::SavePreview => (None, Some("save_preview")),
+            Self::MovieProxy => (Some("movie_proxy"), Some("movie_proxy")),
+            Self::StillProxy => (Some("still_proxy"), None),
+        }
+    }
+}
+
+/// The Defaults' templates for `new` on item `id` of `comp` (AE's until the
+/// library is loaded). A template BAE does not write, or whose format this
+/// system cannot encode, leaves the item as it is; so does AE's Movie Proxy
+/// Default (BAE's proxies are PNG with alpha) until another is chosen. Only
+/// a movie takes the Render Settings' time span.
+pub(crate) fn apply_defaults(
+    resources: &bae_app::Resources,
+    queue: &mut RenderQueue,
+    id: u64,
+    comp: &CompInfo,
+    new: NewItem,
+) {
+    let library = resources
+        .get::<Arc<Store>>()
+        .and_then(|s| s.snapshot())
+        .map_or_else(Library::default, |l| (*l).clone());
+    let Some(item) = queue.item_mut(id) else {
+        return;
+    };
+    let (rs, om) = new.roles();
+    if let Some(role) = rs
+        && let Some((name, Value::Render(r))) = library.role_value(Kind::Render, role)
+    {
+        if new == NewItem::Movie {
+            r.apply(item, comp);
+        } else {
+            item.resolution = r.resolution;
+            item.proxy_use = r.proxy_use;
+        }
+        item.render_template = Some(name);
+    }
+    let om = om.filter(|role| {
+        new != NewItem::MovieProxy || library.role_chosen(Kind::Output, role)
+    });
+    if let Some(role) = om
+        && let Some((name, Value::Output(o))) = library.role_value(Kind::Output, role)
+        && o.settings().is_some_and(|(f, ..)| ui_format_available(f))
+        && let Some(module) = item.outputs.first_mut()
+    {
+        o.apply(module);
+        module.template = Some(name);
+    }
+}
+
+/// The format Save Current Preview… asks a file for: its Defaults'
+/// template's when this system writes it, else H.264 (macOS) or PNG.
+pub(crate) fn save_preview_format(resources: &bae_app::Resources) -> ExportFormat {
+    let library = resources.get::<Arc<Store>>().and_then(|s| s.snapshot());
+    library
+        .as_deref()
+        .map_or_else(
+            || Library::default().role_value(Kind::Output, "save_preview"),
+            |l| l.role_value(Kind::Output, "save_preview"),
+        )
+        .and_then(|(_, v)| v.output().and_then(templates::Output::settings))
+        .map(|(f, ..)| f)
+        .filter(|f| ui_format_available(*f))
+        .unwrap_or(if cfg!(target_os = "macos") {
+            ExportFormat::H264
+        } else {
+            ExportFormat::Png
+        })
+}
+
 /// Registers this module's Chinese strings and panel (`MotionUiModule::build`).
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     #[cfg(windows)]
     probe_movie_formats();
     bae_ui::i18n::register(ZH);
     templates::register(app);
+    templates_dialog::register(app);
     crate::register_panel(
         app,
         "render_queue",

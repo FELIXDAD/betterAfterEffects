@@ -2692,11 +2692,8 @@ fn save_current_preview(cx: &mut PanelContext<'_>, session: &SharedSession, shif
     // The range's end is exclusive.
     let end = rate.time_to_frame(range.end - Time(1)).max(start);
     let queue = crate::render_queue::shared(cx.resources);
-    let format = if cfg!(target_os = "macos") {
-        bae_render::ExportFormat::H264
-    } else {
-        bae_render::ExportFormat::Png
-    };
+    // Edit ▸ Templates ▸ Output Module's Save Current Preview Default.
+    let format = crate::render_queue::save_preview_format(cx.resources);
     let name = info.name.replace(['/', '\\', ':'], "_");
     let request = bae_ui::files::SaveRequest {
         title: bae_ui::tr("Output Movie To").to_owned(),
@@ -2714,9 +2711,17 @@ fn save_current_preview(cx: &mut PanelContext<'_>, session: &SharedSession, shif
     else {
         return;
     };
-    queue
-        .lock()
-        .add_preview(&info, &path, (start, end), resolution);
+    {
+        let mut q = queue.lock();
+        let id = q.add_preview(&info, &path, (start, end), resolution);
+        crate::render_queue::apply_defaults(
+            cx.resources,
+            &mut q,
+            id,
+            &info,
+            crate::render_queue::NewItem::SavePreview,
+        );
+    }
     if !queue.lock().is_running()
         && let Err(e) = crate::render_queue::start(&queue, cx.stage, cx.resources)
     {

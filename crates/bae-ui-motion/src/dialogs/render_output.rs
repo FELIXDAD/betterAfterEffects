@@ -4,7 +4,8 @@
 //! BAE's renderer follows is editable — Resolution, Proxy Use, Time Span,
 //! Format, Channels, Post-Render Action ▸ Set Proxy, the H.264 bit rate, the
 //! QuickTime codec and sound; AE's other settings show what BAE does,
-//! greyed. OK changes the queue item.
+//! greyed. OK changes the queue item. Edit ▸ Templates opens both on a
+//! template instead: no comp, its own title, OK hands the settings back.
 
 use bae_model::{PrimPath, Stage};
 use bae_motion::query::{self, CompInfo};
@@ -18,7 +19,7 @@ use crate::render_queue::{self, Channels, QueueResolution, SharedRenderQueue};
 
 /// Render Settings ▸ Time Span.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Span {
+pub(crate) enum Span {
     Comp,
     WorkArea,
     Custom,
@@ -70,8 +71,9 @@ fn column(ui: &mut Ui, x: f32, width: f32, add: impl FnOnce(&mut Ui)) -> f32 {
 /// The open Render Settings dialog.
 #[derive(Clone, Debug)]
 pub struct RenderSettings {
-    item: u64,
-    comp: PrimPath,
+    /// The queue item and its comp; `None`: a template (Edit ▸ Templates).
+    item: Option<(u64, PrimPath)>,
+    /// The comp's or the template's name.
     title: String,
     span: Span,
     resolution: QueueResolution,
@@ -99,8 +101,7 @@ impl RenderSettings {
             Span::Custom
         };
         Some(RenderSettings {
-            item,
-            comp: it.comp.clone(),
+            item: Some((item, it.comp.clone())),
             title: it.comp_name.clone(),
             resolution: it.resolution,
             proxy_use: it.proxy_use,
@@ -111,12 +112,54 @@ impl RenderSettings {
         })
     }
 
+    /// Render Settings on template `name` (Edit ▸ Templates ▸ New… / Edit…).
+    pub(crate) fn for_template(
+        name: &str,
+        span: Span,
+        resolution: QueueResolution,
+        proxy_use: bae_render::ProxyUse,
+    ) -> Self {
+        RenderSettings {
+            item: None,
+            title: name.to_owned(),
+            span,
+            resolution,
+            proxy_use,
+            start: 0,
+            end: 0,
+            custom: None,
+        }
+    }
+
+    /// A template's settings as set: Time Span, Resolution, Proxy Use.
+    pub(crate) fn template_values(&self) -> (Span, QueueResolution, bae_render::ProxyUse) {
+        (self.span, self.resolution, self.proxy_use)
+    }
+
+    /// The dialog on a template: `Some(true)` on OK, `Some(false)` on
+    /// Cancel, `None` while it is open.
+    pub(crate) fn template_ui(&mut self, ctx: &egui::Context) -> Option<bool> {
+        let id = Id::new("bae-ui-motion.render-settings");
+        let shown = dialog::window(ctx, id, tr("Render Settings"), |ui| {
+            self.body(ui, None, 1)
+        });
+        match shown {
+            Some(Outcome::Ok) => Some(true),
+            Some(Outcome::Cancel) => Some(false),
+            Some(Outcome::None) => None,
+            None => dialog::closed_by_title_bar(ctx, id).then_some(false),
+        }
+    }
+
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &PanelContext<'_>) -> bool {
-        let Some(info) = query::comp_info(cx.stage, &self.comp) else {
+        let Some((item, comp)) = self.item.clone() else {
+            return false;
+        };
+        let Some(info) = query::comp_info(cx.stage, &comp) else {
             return false;
         };
         let id = Id::new("bae-ui-motion.render-settings");
-        let comp_factor = crate::viewer::comp_resolution(cx.stage, &self.comp);
+        let comp_factor = crate::viewer::comp_resolution(cx.stage, &comp);
         // Custom Time Span over this dialog: drawn first, it takes Enter/Esc.
         let custom_open = self.custom.is_some();
         if let Some((custom, back)) = &mut self.custom {
@@ -133,7 +176,7 @@ impl RenderSettings {
             }
         }
         let shown = dialog::window(ctx, id, tr("Render Settings"), |ui| {
-            self.body(ui, &info, comp_factor)
+            self.body(ui, Some(&info), comp_factor)
         });
         if custom_open {
             return true;
@@ -142,7 +185,7 @@ impl RenderSettings {
             Some(Outcome::Ok) => {
                 let (start, end) = self.range(&info);
                 let queue = render_queue::shared(cx.resources);
-                if let Some(it) = queue.lock().item_mut(self.item) {
+                if let Some(it) = queue.lock().item_mut(item) {
                     it.start = start;
                     it.end = end;
                     it.resolution = self.resolution;
@@ -177,15 +220,21 @@ impl RenderSettings {
 
     /// AE 26's layout (window 641 × 606 pt): two columns of menus in the
     /// Composition group, Time Sampling with the Frame Rate box, Options.
-    fn body(&mut self, ui: &mut Ui, info: &CompInfo, comp_factor: u32) -> Outcome {
+    /// A template (`info` None) has no size, comp frame rate or times.
+    fn body(&mut self, ui: &mut Ui, info: Option<&CompInfo>, comp_factor: u32) -> Outcome {
         ui.set_width(601.0);
         ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-        let title = tr("Composition \"{name}\"").replace("{name}", &self.title);
+        let title = match info {
+            Some(_) => tr("Composition \"{name}\""),
+            None => tr("Render Settings \"{name}\""),
+        }
+        .replace("{name}", &self.title);
         dialog::group_box(ui, GroupTitle::Text(&title), |ui| {
-            let [w, h] = self
-                .resolution
-                .resolve(comp_factor)
-                .scaled_size(info.width, info.height);
+            let size = info.map(|info| {
+                self.resolution
+                    .resolve(comp_factor)
+                    .scaled_size(info.width, info.height)
+            });
             let left = column(ui, 0.0, 300.0, |ui| {
                 settings_row(ui, 80.0, tr("Quality:"), |ui| {
                     fixed_menu(ui, "rs-quality", QUALITY, 2, 200.0);
@@ -209,9 +258,11 @@ impl RenderSettings {
                 });
                 ui.add_space(12.0);
                 dialog::line(ui, 18.0, |ui| {
-                    dialog::label_to(ui, 80.0, tr("Size:"));
-                    dialog::at_x(ui, 88.0);
-                    ui.label(format!("{w} x {h}"));
+                    if let Some([w, h]) = size {
+                        dialog::label_to(ui, 80.0, tr("Size:"));
+                        dialog::at_x(ui, 88.0);
+                        ui.label(format!("{w} x {h}"));
+                    }
                 });
                 ui.add_space(11.0);
                 settings_row(ui, 80.0, tr("Disk Cache:"), |ui| {
@@ -250,7 +301,7 @@ impl RenderSettings {
             ));
         });
         ui.add_space(13.0);
-        let (s, e) = self.range(info);
+        let times = info.map(|info| (info, self.range(info)));
         dialog::group_box(ui, GroupTitle::Text(tr("Time Sampling")), |ui| {
             let left = column(ui, 0.0, 310.0, |ui| {
                 for (i, (label, id, entries, selected)) in [
@@ -281,40 +332,53 @@ impl RenderSettings {
                 ui.add_space(12.0);
                 settings_row(ui, 80.0, tr("Time Span:"), |ui| {
                     let spans = [Span::Comp, Span::WorkArea, Span::Custom];
+                    // A template has no comp to pick the custom times in.
                     let choices = [
                         Choice::Item(tr("Length of Comp")),
                         Choice::Item(tr("Work Area Only")),
                         Choice::Separator,
-                        Choice::Item(tr("Custom...")),
+                        if info.is_some() {
+                            Choice::Item(tr("Custom..."))
+                        } else {
+                            Choice::Disabled(tr("Custom..."))
+                        },
                     ];
                     let mut i = spans.iter().position(|s| *s == self.span).unwrap_or(1);
                     if dialog::dropdown(ui, "rs-time-span", &mut i, &choices, 219.0).changed() {
                         let back = self.span;
                         self.span = spans[i];
-                        if self.span == Span::Custom {
+                        if let Some(info) = info
+                            && self.span == Span::Custom
+                        {
                             self.open_custom(info, back);
                         }
                     }
                 });
             });
             let right = column(ui, 319.0, 262.0, |ui| {
-                let rate = info.frame_rate.as_f64();
+                let rate = info.map(|info| info.frame_rate.as_f64());
                 dialog::group_box(ui, GroupTitle::Text(tr("Frame Rate")), |ui| {
                     dialog::line(ui, dialog::CONTROL_H, |ui| {
                         dialog::at_x(ui, 3.0);
                         let _ = bae_ui::widgets::radio(ui, true, tr("Use comp's frame rate"));
-                        dialog::at_x(ui, 141.0);
-                        ui.label(format!("{rate:.2}"));
+                        if let Some(rate) = rate {
+                            dialog::at_x(ui, 141.0);
+                            ui.label(format!("{rate:.2}"));
+                        }
                     });
                     dialog::enabled_ui(ui, false, |ui| {
                         dialog::line(ui, dialog::CONTROL_H, |ui| {
                             dialog::at_x(ui, 3.0);
                             let _ = bae_ui::widgets::radio(ui, false, tr("Use this frame rate:"));
                             dialog::at_x(ui, 129.0);
-                            ui.label(mbps(rate));
+                            // A template's: AE's 30.
+                            ui.label(mbps(rate.unwrap_or(30.0)));
                         });
                     });
                 });
+                let Some((info, (s, e))) = times else {
+                    return;
+                };
                 ui.add_space(14.0);
                 let lines = [
                     tr("Start: {time}").replace("{time}", &shown(info, s)),
@@ -746,6 +810,9 @@ enum SubDialog {
     Wav,
 }
 
+/// What a template's Output Module Settings show as its size (AE).
+const TEMPLATE_SIZE: [u32; 2] = [320, 240];
+
 /// Post-Render Action ▸ Set Proxy (after None, a separator, Import and
 /// Import & Replace Usage).
 const POST_SET_PROXY: usize = 3;
@@ -756,6 +823,8 @@ pub struct OutputModule {
     item: u64,
     module: usize,
     comp: PrimPath,
+    /// Edit ▸ Templates: the template's name (no queue item or comp).
+    template: Option<String>,
     resolution: QueueResolution,
     /// The first frame rendered (Starting # with Use Comp Frame Number).
     first: i64,
@@ -830,6 +899,7 @@ impl OutputModule {
             item,
             module,
             comp: it.comp.clone(),
+            template: None,
             resolution: it.resolution,
             first: it.start,
             o: Opts {
@@ -856,6 +926,109 @@ impl OutputModule {
         })
     }
 
+    /// Output Module Settings on template `name` with `out`'s settings
+    /// (Edit ▸ Templates ▸ New… / Edit…).
+    pub(crate) fn for_template(name: &str, out: &render_queue::QueueOutput) -> Self {
+        OutputModule {
+            item: 0,
+            module: 0,
+            comp: PrimPath::root(),
+            template: Some(name.to_owned()),
+            resolution: QueueResolution::Full,
+            first: 0,
+            o: Opts {
+                format: out.format,
+                bit_rate: out.bit_rate_mbps,
+                pcm_audio: out.pcm_audio,
+                bits: out.bits,
+                compression: out.compression.clone(),
+                audio: out.audio,
+            },
+            channels: out.channels,
+            straight: out.straight,
+            start: None,
+            geo: out.geometry.clone(),
+            comp_size: [0; 2],
+            roi: None,
+            post: 0,
+            tab: 0,
+            sub: None,
+        }
+    }
+
+    /// The dialog on a template: `Some(true)` on OK (then
+    /// [`OutputModule::write`] the settings), `Some(false)` on Cancel,
+    /// `None` while it is open.
+    pub(crate) fn template_ui(&mut self, ctx: &egui::Context) -> Option<bool> {
+        let id = Id::new("bae-ui-motion.output-module");
+        let sub_open = self.sub.is_some();
+        self.sub_ui(ctx, None, None);
+        let shown = dialog::window(ctx, id, tr("Output Module Settings"), |ui| {
+            self.body(ui, None)
+        });
+        if sub_open {
+            return None;
+        }
+        match shown {
+            Some(Outcome::Ok) => Some(true),
+            Some(Outcome::Cancel) => Some(false),
+            Some(Outcome::None) => None,
+            None => dialog::closed_by_title_bar(ctx, id).then_some(false),
+        }
+    }
+
+    /// The open Format Options dialog over this one: drawn first, it takes
+    /// Enter and Esc.
+    fn sub_ui(&mut self, ctx: &egui::Context, size: Option<[u32; 2]>, fps: Option<f64>) {
+        if let Some((sub, opts)) = &mut self.sub {
+            let done = sub_dialog(ctx, sub, opts, size, fps);
+            let picked = opts.clone();
+            match done {
+                Some(true) => {
+                    self.o = picked;
+                    if !render_queue::supports_alpha(self.o.format) {
+                        self.channels = Channels::Rgb;
+                    }
+                    self.sub = None;
+                }
+                Some(false) => self.sub = None,
+                None => {}
+            }
+        }
+    }
+
+    /// The settings as set on `it`.
+    pub(crate) fn write(&self, it: &mut render_queue::QueueOutput) {
+        let o = &self.o;
+        if it.format != o.format {
+            it.set_format(o.format);
+        }
+        it.channels = if render_queue::supports_alpha(o.format) {
+            self.channels
+        } else {
+            Channels::Rgb
+        };
+        it.pcm_audio = o.pcm_audio;
+        it.bit_rate_mbps = o.bit_rate;
+        it.bits = if render_queue::depths(o.format).contains(&o.bits) {
+            o.bits
+        } else {
+            render_queue::default_bits(o.format)
+        };
+        it.compression = o.compression.clone();
+        it.straight = self.straight;
+        it.start_number = self.start.filter(|_| o.format.is_image());
+        it.geometry = self.geo.clone();
+        // A template resized without a size typed: the 320 × 240 shown.
+        if self.template.is_some() && it.geometry.resize && it.geometry.size.is_none() {
+            it.geometry.size = Some(TEMPLATE_SIZE);
+        }
+        it.audio = o.audio;
+        if !render_queue::audio_rates(o.format, o.pcm_audio).contains(&o.audio.rate) {
+            it.audio.rate = 48_000;
+        }
+    }
+
     pub(crate) fn ui(
         &mut self,
         ctx: &egui::Context,
@@ -878,24 +1051,8 @@ impl OutputModule {
                 .scaled_size(info.width, info.height)
         });
         let fps = info.as_ref().map(|i| i.frame_rate.as_f64());
-        // The Format Options dialog over this one is drawn first: it takes
-        // Enter and Esc.
         let sub_open = self.sub.is_some();
-        if let Some((sub, opts)) = &mut self.sub {
-            let done = sub_dialog(ctx, sub, opts, size, fps);
-            let picked = opts.clone();
-            match done {
-                Some(true) => {
-                    self.o = picked;
-                    if !render_queue::supports_alpha(self.o.format) {
-                        self.channels = Channels::Rgb;
-                    }
-                    self.sub = None;
-                }
-                Some(false) => self.sub = None,
-                None => {}
-            }
-        }
+        self.sub_ui(ctx, size, fps);
         let shown = dialog::window(ctx, id, tr("Output Module Settings"), |ui| {
             self.body(ui, size)
         });
@@ -909,31 +1066,7 @@ impl OutputModule {
                 if let Some(item) = q.item_mut(self.item) {
                     item.set_proxy = (self.post == POST_SET_PROXY).then(|| item.comp.clone());
                     if let Some(it) = item.outputs.get_mut(self.module) {
-                        let o = &self.o;
-                        if it.format != o.format {
-                            it.set_format(o.format);
-                        }
-                        it.channels = if render_queue::supports_alpha(o.format) {
-                            self.channels
-                        } else {
-                            Channels::Rgb
-                        };
-                        it.pcm_audio = o.pcm_audio;
-                        it.bit_rate_mbps = o.bit_rate;
-                        it.bits = if render_queue::depths(o.format).contains(&o.bits) {
-                            o.bits
-                        } else {
-                            render_queue::default_bits(o.format)
-                        };
-                        it.compression = o.compression.clone();
-                        it.straight = self.straight;
-                        it.start_number = self.start.filter(|_| o.format.is_image());
-                        it.geometry = self.geo.clone();
-                        it.audio = o.audio;
-                        if !render_queue::audio_rates(o.format, o.pcm_audio).contains(&o.audio.rate)
-                        {
-                            it.audio.rate = 48_000;
-                        }
+                        self.write(it);
                     }
                 }
                 false
@@ -972,7 +1105,17 @@ impl OutputModule {
     fn main_options(&mut self, ui: &mut Ui, size: Option<[u32; 2]>) {
         let menu = format_menu(self.o.format);
         let movie = !self.o.format.is_image();
-        dialog::group_box(ui, GroupTitle::None, |ui| {
+        let template = self.template.as_ref().map(|name| {
+            tr("Output Module \"{name}\"").replace("{name}", name)
+        });
+        let title = template.as_deref().map_or(GroupTitle::None, GroupTitle::Text);
+        // A template keeps no Post-Render Action.
+        let set_proxy = if self.template.is_none() {
+            Choice::Item(tr("Set Proxy"))
+        } else {
+            Choice::Disabled(tr("Set Proxy"))
+        };
+        dialog::group_box(ui, title, |ui| {
             dialog::line(ui, 24.0, |ui| {
                 dialog::label_to(ui, 97.0, tr("Format:"));
                 dialog::at_x(ui, 105.0);
@@ -1016,7 +1159,7 @@ impl OutputModule {
                         Choice::Separator,
                         Choice::Disabled(tr("Import")),
                         Choice::Disabled(tr("Import & Replace Usage")),
-                        Choice::Item(tr("Set Proxy")),
+                        set_proxy,
                     ],
                     200.0,
                 );
@@ -1038,7 +1181,9 @@ impl OutputModule {
     }
 
     fn video_output(&mut self, ui: &mut Ui, size: Option<[u32; 2]>) {
-        let [w, h] = size.unwrap_or([0, 0]);
+        // A template has no rendered size: AE shows 320 × 240.
+        let template = self.template.is_some();
+        let [w, h] = size.unwrap_or(if template { TEMPLATE_SIZE } else { [0, 0] });
         let format = self.o.format;
         dialog::line(ui, 24.0, |ui| {
             dialog::label_to(ui, 97.0, tr("Channels:"));
@@ -1128,7 +1273,8 @@ impl OutputModule {
             }
         });
         ui.add_space(5.0);
-        let sequence = format.is_image();
+        // A template numbers frames from the comp's.
+        let sequence = format.is_image() && !template;
         dialog::line(ui, 24.0, |ui| {
             let numbering = sequence && self.start.is_some();
             dialog::enabled_ui(ui, numbering, |ui| {
@@ -1178,6 +1324,9 @@ impl OutputModule {
                 });
                 ui.add_space(10.0);
                 dialog::line(ui, 18.0, |ui| {
+                    if template {
+                        return;
+                    }
                     dialog::label_to(ui, 85.0, tr("Rendering at:"));
                     dialog::at_x(ui, 96.0);
                     ui.label(w.to_string());
@@ -1222,19 +1371,21 @@ impl OutputModule {
                 });
                 ui.add_space(3.0);
                 dialog::line(ui, 24.0, |ui| {
-                    dialog::label_to(ui, 85.0, tr("Resize %:"));
                     let percent = |part: u32, whole: u32| {
                         format!("{:.2}", f64::from(part) * 100.0 / f64::from(whole.max(1)))
                     };
-                    if resize_on {
-                        dialog::at_x(ui, 96.0);
-                        ui.label(percent(size[0], w));
-                    }
-                    dialog::at_x(ui, 162.0);
-                    ui.label("x");
-                    if resize_on {
-                        dialog::at_x(ui, 179.0);
-                        ui.label(percent(size[1], h));
+                    if !template {
+                        dialog::label_to(ui, 85.0, tr("Resize %:"));
+                        if resize_on {
+                            dialog::at_x(ui, 96.0);
+                            ui.label(percent(size[0], w));
+                        }
+                        dialog::at_x(ui, 162.0);
+                        ui.label("x");
+                        if resize_on {
+                            dialog::at_x(ui, 179.0);
+                            ui.label(percent(size[1], h));
+                        }
                     }
                     dialog::label_to(ui, 406.0, tr("Resize Quality:"));
                     dialog::at_x(ui, 415.0);
@@ -1261,11 +1412,17 @@ impl OutputModule {
             dialog::enabled_ui(ui, crop_on, |ui| {
                 dialog::line(ui, 24.0, |ui| {
                     dialog::at_x(ui, 22.0);
-                    if bae_ui::widgets::checkbox(ui, &mut g.roi, tr("Use Region of Interest"))
-                        .changed()
+                    // A template has no comp viewer to take the region from.
+                    if dialog::enabled_ui(ui, !template, |ui| {
+                        bae_ui::widgets::checkbox(ui, &mut g.roi, tr("Use Region of Interest"))
+                    })
+                    .changed()
                         && g.roi
                     {
                         g.edges = roi.map_or([0; 4], |r| scaled_edges(r, comp_size, resized));
+                    }
+                    if template {
+                        return;
                     }
                     let [top, left, bottom, right] = if crop_on { g.edges } else { [0; 4] };
                     let fw = i64::from(resized[0]) - i64::from(left) - i64::from(right);

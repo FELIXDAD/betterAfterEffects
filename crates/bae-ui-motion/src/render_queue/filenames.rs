@@ -373,6 +373,11 @@ pub(crate) fn add(cx: &PanelContext<'_>, comp: &CompInfo, frame: Option<i64>) {
         Some(frame) => q.add_frame(comp, &dir, frame),
         None => q.add(comp, &dir),
     };
+    let new = match frame {
+        Some(_) => super::NewItem::Frame,
+        None => super::NewItem::Movie,
+    };
+    super::apply_defaults(cx.resources, &mut q, id, comp, new);
     q.assign_output(
         crate::prefs::current(cx.resources).bool("export.use_default_filename_and_folder"),
     );
