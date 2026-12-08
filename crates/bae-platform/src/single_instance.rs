@@ -6,12 +6,14 @@
 //! happen. The owner's PID is written to a separate `<name>.pid` file because a
 //! locked file is not readable by other processes on Windows.
 //!
-//! Forwarding the second launch's arguments (e.g. a project path) to the running
-//! instance is planned on top of this (local socket); for now the second launch
-//! reports the running PID and exits.
+//! A later launch hands its paths to the running instance and exits
+//! ([`forward`]; the running one listens with [`SingleInstance::serve`]): a
+//! local socket `<state dir>/<name>.sock` on Unix, a named pipe for the
+//! current session on Windows. Paths travel as the OS stores them (bytes on
+//! Unix, UTF-16 on Windows), each followed by a 0.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read as _, Write};
 use std::path::{Path, PathBuf};
 
 /// Errors acquiring the instance lock.
@@ -39,6 +41,8 @@ pub struct SingleInstance {
     _lock: File,
     lock_path: PathBuf,
     pid_path: PathBuf,
+    /// Where later launches reach this one.
+    channel: Channel,
 }
 
 impl SingleInstance {
@@ -76,7 +80,14 @@ impl SingleInstance {
             _lock: lock,
             lock_path,
             pid_path,
+            channel: Channel::new(dir, name),
         })
+    }
+
+    /// Hands every later launch's paths to `open` on a background thread
+    /// (empty when it was started without any: bring the window forward).
+    pub fn serve(&self, open: impl Fn(Vec<PathBuf>) + Send + 'static) -> io::Result<()> {
+        self.channel.serve(Box::new(open))
     }
 
     /// Path of the lock file.
@@ -88,8 +99,215 @@ impl SingleInstance {
 impl Drop for SingleInstance {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.pid_path);
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(&self.channel.0);
         // The lock itself is released when `_lock` is closed.
     }
+}
+
+/// Gives `paths` (absolute) to the instance running for `dir` and `name`,
+/// which opens them and comes to the front.
+pub fn forward(dir: &Path, name: &str, paths: &[PathBuf]) -> io::Result<()> {
+    #[cfg(windows)]
+    allow_foreground(dir, name);
+    Channel::new(dir, name).send(&encode(paths))
+}
+
+type Open = Box<dyn Fn(Vec<PathBuf>) + Send>;
+
+/// The running instance's address.
+#[derive(Debug)]
+struct Channel(
+    /// Unix: the socket file. Windows: the pipe name.
+    #[cfg(unix)]
+    PathBuf,
+    #[cfg(windows)] Vec<u16>,
+);
+
+#[cfg(unix)]
+impl Channel {
+    fn new(dir: &Path, name: &str) -> Self {
+        Channel(dir.join(format!("{name}.sock")))
+    }
+
+    fn serve(&self, open: Open) -> io::Result<()> {
+        use std::os::unix::net::UnixListener;
+        // Left by an instance that crashed: this one holds the lock now.
+        let _ = std::fs::remove_file(&self.0);
+        let listener = UnixListener::bind(&self.0)?;
+        std::thread::Builder::new()
+            .name("bae-single-instance".into())
+            .spawn(move || {
+                for mut stream in listener.incoming().flatten() {
+                    let mut message = Vec::new();
+                    if stream.read_to_end(&mut message).is_ok() {
+                        open(decode(&message));
+                    }
+                }
+            })?;
+        Ok(())
+    }
+
+    fn send(&self, message: &[u8]) -> io::Result<()> {
+        std::os::unix::net::UnixStream::connect(&self.0)?.write_all(message)
+    }
+}
+
+#[cfg(unix)]
+fn encode(paths: &[PathBuf]) -> Vec<u8> {
+    use std::os::unix::ffi::OsStrExt as _;
+    paths
+        .iter()
+        .flat_map(|p| p.as_os_str().as_bytes().iter().copied().chain([0]))
+        .collect()
+}
+
+#[cfg(unix)]
+fn decode(message: &[u8]) -> Vec<PathBuf> {
+    use std::os::unix::ffi::OsStrExt as _;
+    message
+        .split(|&b| b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| PathBuf::from(std::ffi::OsStr::from_bytes(p)))
+        .collect()
+}
+
+#[cfg(windows)]
+impl Channel {
+    /// A pipe per state folder (instances with their own `BAE_HOME` do not
+    /// meet), in the session's namespace.
+    fn new(dir: &Path, name: &str) -> Self {
+        use std::os::windows::ffi::OsStrExt as _;
+        // FNV-1a of the folder, case-insensitive like the file system.
+        let hash = dir
+            .as_os_str()
+            .to_ascii_lowercase()
+            .encode_wide()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |h, c| {
+                (h ^ u64::from(c)).wrapping_mul(0x0100_0000_01b3)
+            });
+        let pipe = format!(r"\\.\pipe\{name}-{hash:016x}");
+        Channel(pipe.encode_utf16().chain([0]).collect())
+    }
+
+    fn serve(&self, open: Open) -> io::Result<()> {
+        let pipe = self.0.clone();
+        let first = create_pipe(&pipe)?;
+        std::thread::Builder::new()
+            .name("bae-single-instance".into())
+            .spawn(move || {
+                let mut next = first;
+                loop {
+                    let current = next;
+                    let connected = connect_pipe(&current);
+                    // The next client finds a pipe while this one is read.
+                    next = match create_pipe(&pipe) {
+                        Ok(next) => next,
+                        Err(error) => {
+                            tracing::warn!("later launches cannot reach BAE any more: {error}");
+                            return;
+                        }
+                    };
+                    let mut message = Vec::new();
+                    if connected && File::from(current).read_to_end(&mut message).is_ok() {
+                        let wide: Vec<u16> = message
+                            .as_chunks::<2>()
+                            .0
+                            .iter()
+                            .map(|&c| u16::from_le_bytes(c))
+                            .collect();
+                        open(decode(&wide));
+                    }
+                }
+            })?;
+        Ok(())
+    }
+
+    fn send(&self, message: &[u8]) -> io::Result<()> {
+        let name = String::from_utf16_lossy(&self.0[..self.0.len() - 1]);
+        OpenOptions::new()
+            .write(true)
+            .open(name)?
+            .write_all(message)
+    }
+}
+
+/// A new instance of the pipe, waiting for a client.
+#[cfg(windows)]
+fn create_pipe(pipe: &[u16]) -> io::Result<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::FromRawHandle as _;
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::PIPE_ACCESS_INBOUND;
+    use windows_sys::Win32::System::Pipes::{
+        CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+        PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    };
+    // SAFETY: `pipe` is a NUL-terminated name; the default security gives the
+    // current user write access, other users none.
+    let handle = unsafe {
+        CreateNamedPipeW(
+            pipe.as_ptr(),
+            PIPE_ACCESS_INBOUND,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            PIPE_UNLIMITED_INSTANCES,
+            0,
+            64 * 1024,
+            0,
+            std::ptr::null(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: a valid handle this function owns.
+    Ok(unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(handle) })
+}
+
+/// Waits for a client on `pipe`; `false` when the connection failed.
+#[cfg(windows)]
+fn connect_pipe(pipe: &std::os::windows::io::OwnedHandle) -> bool {
+    use std::os::windows::io::AsRawHandle as _;
+    use windows_sys::Win32::Foundation::{ERROR_PIPE_CONNECTED, GetLastError};
+    use windows_sys::Win32::System::Pipes::ConnectNamedPipe;
+    // SAFETY: a live pipe handle, synchronous (no OVERLAPPED).
+    unsafe {
+        ConnectNamedPipe(pipe.as_raw_handle(), std::ptr::null_mut()) != 0
+            || GetLastError() == ERROR_PIPE_CONNECTED
+    }
+}
+
+/// Lets the running instance take the foreground: Windows gives it only to
+/// the process the user just started (this one).
+#[cfg(windows)]
+fn allow_foreground(dir: &Path, name: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+    let pid = std::fs::read_to_string(dir.join(format!("{name}.pid")))
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok());
+    if let Some(pid) = pid {
+        // SAFETY: plain call with a process id.
+        unsafe { AllowSetForegroundWindow(pid) };
+    }
+}
+
+#[cfg(windows)]
+fn encode(paths: &[PathBuf]) -> Vec<u8> {
+    use std::os::windows::ffi::OsStrExt as _;
+    paths
+        .iter()
+        .flat_map(|p| p.as_os_str().encode_wide().chain([0]))
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+#[cfg(windows)]
+fn decode(message: &[u16]) -> Vec<PathBuf> {
+    use std::os::windows::ffi::OsStringExt as _;
+    message
+        .split(|&c| c == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| PathBuf::from(std::ffi::OsString::from_wide(p)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -110,5 +328,23 @@ mod tests {
         drop(first);
         let again = SingleInstance::acquire(dir.path(), "bae-test");
         assert!(again.is_ok(), "{again:?}");
+    }
+
+    /// A later launch's paths (Chinese, spaces, none) reach the running
+    /// instance in order.
+    #[test]
+    fn later_launches_forward_their_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let running = SingleInstance::acquire(dir.path(), "bae-test").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        running.serve(move |paths| tx.send(paths).unwrap()).unwrap();
+        let paths = [dir.path().join("工程 一.bae"), dir.path().join("Film.aep")];
+        forward(dir.path(), "bae-test", &paths).unwrap();
+        let timeout = std::time::Duration::from_secs(5);
+        assert_eq!(rx.recv_timeout(timeout).unwrap(), paths);
+        forward(dir.path(), "bae-test", &[]).unwrap();
+        assert_eq!(rx.recv_timeout(timeout).unwrap(), Vec::<PathBuf>::new());
+        drop(running);
+        assert!(forward(dir.path(), "bae-test", &paths).is_err());
     }
 }

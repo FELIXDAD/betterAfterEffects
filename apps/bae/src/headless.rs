@@ -254,9 +254,23 @@ fn render_offscreen(
             if crate::files::is_file_command(&rest.id) {
                 let mut none = crate::files::NoDialogs;
                 let mut asking = crate::files::Asking::new(&mut none, &rest);
-                crate::files::run(&mut document, &mut asking, &rest, None);
+                let outcome = crate::files::run(&mut document, &mut asking, &rest, None);
                 for alert in asking.alerts(&rest) {
                     workspace.alert(alert);
+                }
+                // As the shell, read at once (no worker).
+                if let Some(crate::files::FileOutcome::Read(path)) = outcome {
+                    let lookup = bae_ui_motion::ae_effect_lookup(resources);
+                    match crate::files::read_project(&path, &lookup) {
+                        Ok((opened, Some(_))) => document.replace_from_ae(opened, &path),
+                        Ok((opened, None)) => document.replace(opened),
+                        Err(error) => workspace.alert(crate::ui::PendingAlert::new(
+                            bae_ui::dialog::Alert::ok(
+                                bae_ui::dialog::AlertKind::Error,
+                                crate::files::open_error(&path, &error),
+                            ),
+                        )),
+                    }
                 }
                 continue;
             }
