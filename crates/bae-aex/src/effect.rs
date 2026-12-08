@@ -6,12 +6,11 @@
 //! on the next frame. Three crashes within a minute disable the effect for
 //! the session, as AE does.
 
-use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use bae_aex_host::caps::EffectCaps;
-use bae_aex_host::ipc::{Depth, Frame, FrameTime, Runner, RunnerError};
+use bae_aex_host::ipc::{Depth, Frame, FrameTime, Rect, Runner, RunnerError};
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_gpu::transfer::{self, TextureReadback, TextureRegion};
 use bae_gpu::wgpu;
@@ -73,15 +72,12 @@ impl Plugin {
         });
     }
 
-    /// Renders `input` in the runner; the output frame, or why not.
-    fn render(
+    /// Runs `call` with the effect's runner, started and loaded when there
+    /// is none: a crash is noted (three in a minute disable the effect).
+    fn with_runner<T>(
         &self,
-        instance: u64,
-        at: FrameTime,
-        values: &[ParamValue],
-        frame: Frame,
-        input: &[u8],
-    ) -> Result<Vec<u8>, String> {
+        call: impl FnOnce(&mut Runner) -> Result<T, RunnerError>,
+    ) -> Result<T, String> {
         let mut state = self.state.lock();
         if state.disabled {
             return Err("disabled".into());
@@ -95,9 +91,8 @@ impl Plugin {
             }
             state.runner = Some(runner);
         }
-        let runner = state.runner.as_mut().unwrap();
-        match runner.render(instance, at, values, frame, input) {
-            Ok(out) => Ok(out.to_vec()),
+        match call(state.runner.as_mut().unwrap()) {
+            Ok(v) => Ok(v),
             Err(RunnerError::Crashed(why)) => {
                 state.runner = None;
                 let now = Instant::now();
@@ -173,33 +168,82 @@ impl AexEffect {
             .collect()
     }
 
+    /// The project's depth, or the deepest below it the plug-in renders
+    /// (float needs SmartFX).
+    fn depth(&self, params: &EffectParams<'_>) -> Depth {
+        if params.float && self.caps.float_color && self.caps.smart_render {
+            Depth::Float
+        } else if (params.float || params.sixteen_bpc) && self.caps.deep_color {
+            Depth::Sixteen
+        } else {
+            Depth::Eight
+        }
+    }
+
+    fn at(params: &EffectParams<'_>) -> FrameTime {
+        let rate = params.frame_rate;
+        FrameTime {
+            time: (params.time.as_seconds() * f64::from(rate.num)).round() as i32,
+            step: rate.den as i32,
+            scale: rate.num,
+        }
+    }
+
     fn render_cpu(
         &self,
         ctx: &mut EncodeContext<'_>,
         params: &EffectParams<'_>,
         input: &GpuImage,
+        output_roi: IRect,
     ) -> Result<GpuImage, String> {
         let [w, h] = input.texel_size();
-        if w == 0 || h == 0 {
+        if w == 0 || h == 0 || output_roi.is_empty() {
             return Ok(input.clone());
         }
         let working = input.texture.format();
         if !convert::supported(working) {
             return Err(format!("working format {working:?} is not supported"));
         }
+        // The input in AE's layer pixels at this scale (`s` layer pixels
+        // each); a SmartFX effect renders the requested output, others draw
+        // over their input.
+        let s = input.pixel_scale;
+        let origin = [input.rect.x0, input.rect.y0].map(|v| (f64::from(v) / s).floor() as i32);
+        let out = if self.caps.smart_render {
+            output_roi
+        } else {
+            IRect::new(
+                origin[0],
+                origin[1],
+                origin[0] + w as i32,
+                origin[1] + h as i32,
+            )
+        };
+        let mut image = ctx
+            .allocate(
+                IRect::new(
+                    (f64::from(out.x0) * s).round() as i32,
+                    (f64::from(out.y0) * s).round() as i32,
+                    (f64::from(out.x1) * s).round() as i32,
+                    (f64::from(out.y1) * s).round() as i32,
+                ),
+                s,
+            )
+            .map_err(|e| e.to_string())?;
+        let [ow, oh] = image.texel_size();
         // Read the input back: submit what the frame recorded so far.
         let gpu = ctx.gpu.clone();
-        let region = TextureRegion {
+        let region = |width, height| TextureRegion {
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             size: wgpu::Extent3d {
-                width: w,
-                height: h,
+                width,
+                height,
                 depth_or_array_layers: 1,
             },
         };
         let readback =
-            TextureReadback::record_reusing(&gpu, ctx.encoder, &input.texture, region, None)
+            TextureReadback::record_reusing(&gpu, ctx.encoder, &input.texture, region(w, h), None)
                 .map_err(|e| format!("input readback: {e}"))?;
         let fresh = gpu
             .device()
@@ -212,8 +256,7 @@ impl AexEffect {
             .map()
             .wait_mapped(&gpu)
             .map_err(|e| format!("input readback: {e}"))?;
-        let deep = self.caps.deep_color && (params.sixteen_bpc || params.float);
-        let depth = if deep { Depth::Sixteen } else { Depth::Eight };
+        let depth = self.depth(params);
         let mut frame_in = Vec::new();
         data.with_rows(|rows, stride| {
             convert::to_frame(
@@ -227,32 +270,33 @@ impl AexEffect {
             );
         })
         .map_err(|e| format!("input readback: {e}"))?;
-        let s = input.pixel_scale;
-        let rate = params.frame_rate;
-        let at = FrameTime {
-            time: (params.time.as_seconds() * f64::from(rate.num)).round() as i32,
-            step: rate.den as i32,
-            scale: rate.num,
-        };
         let frame = Frame {
             width: w,
             height: h,
+            origin,
             depth,
             scale: 1.0 / s,
+            output: Rect {
+                left: out.x0,
+                top: out.y0,
+                right: out.x0 + ow as i32,
+                bottom: out.y0 + oh as i32,
+            },
         };
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        params.effect.path.as_str().hash(&mut hasher);
-        let out = self.plugin.render(
-            hasher.finish(),
-            at,
-            &self.values(params, s),
-            frame,
-            &frame_in,
-        )?;
-        let mut image = ctx.allocate(input.rect, s).map_err(|e| e.to_string())?;
+        let values = self.values(params, s);
+        let pixels = self.plugin.with_runner(|r| {
+            r.render(params.seed, Self::at(params), &values, frame, &frame_in)
+                .map(<[u8]>::to_vec)
+        })?;
         let mut upload = Vec::new();
-        convert::from_frame(&out, depth, [w, h], image.texture.format(), &mut upload);
-        transfer::upload_texture(&gpu, &image.texture, region, &upload)
+        convert::from_frame(
+            &pixels,
+            depth,
+            [ow, oh],
+            image.texture.format(),
+            &mut upload,
+        );
+        transfer::upload_texture(&gpu, &image.texture, region(ow, oh), &upload)
             .map_err(|e| format!("output upload: {e}"))?;
         image.alpha = ImageAlpha::Premultiplied;
         Ok(image)
@@ -264,14 +308,52 @@ impl Effect for AexEffect {
         &self.def
     }
 
+    /// SmartFX effects say what they cover (SMART_PRE_RENDER), in the same
+    /// layer pixels at the render scale as BAE's bounds.
+    fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
+        if !self.caps.smart_render || input.is_empty() {
+            return input;
+        }
+        let frame = Frame {
+            width: input.width(),
+            height: input.height(),
+            origin: [input.x0, input.y0],
+            depth: self.depth(params),
+            scale: params.scale,
+            output: Rect::default(),
+        };
+        let values = self.values(params, 1.0 / params.scale);
+        match self
+            .plugin
+            .with_runner(|r| r.bounds(params.seed, Self::at(params), &values, frame))
+        {
+            Ok(r) => IRect::new(r.left, r.top, r.right, r.bottom),
+            // The render fails the same way and passes its input through.
+            Err(e) => {
+                tracing::warn!("{}: {e}", self.def.name);
+                input
+            }
+        }
+    }
+
+    /// Plug-ins get their whole input, as in AE.
+    fn required_input(
+        &self,
+        _params: &EffectParams<'_>,
+        _output: IRect,
+        available: IRect,
+    ) -> IRect {
+        available
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
         params: &EffectParams<'_>,
         input: &GpuImage,
-        _output_roi: IRect,
+        output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        match self.render_cpu(ctx, params, input) {
+        match self.render_cpu(ctx, params, input, output_roi) {
             Ok(image) => Ok(image),
             Err(e) => {
                 tracing::warn!("{}: {e}", self.def.name);

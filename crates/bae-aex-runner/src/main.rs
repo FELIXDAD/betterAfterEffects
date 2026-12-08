@@ -1,6 +1,7 @@
 //! `bae-aex-runner`: serves one AE plug-in to BAE over stdin/stdout
 //! (`bae_aex_host::ipc`). `bae-aex-runner describe <plugin>` prints what a
 //! plug-in's effects are and the parameters they set up; `bae-aex-runner
+//! try <plugin>` renders a test frame with each effect; `bae-aex-runner
 //! scan`, the effects BAE finds in AE's plug-in folders.
 
 use std::collections::HashMap;
@@ -10,7 +11,8 @@ use std::io;
 use std::path::Path;
 use std::process::ExitCode;
 
-use bae_aex_host::ipc::{EffectInfo, Reply, Request};
+use bae_aex_host::ipc::{Depth, EffectInfo, FrameTime, Rect, Reply, Request};
+use bae_aex_host::params::ParamValue;
 use bae_aex_runner::host::{Instance, Module, World, read_plugin};
 use bae_ipc::shm::Mapping;
 use bae_ipc::{protocol_output, read_message, write_message};
@@ -20,9 +22,10 @@ fn main() -> ExitCode {
     match &args[..] {
         [] => serve(),
         [command, plugin] if command == "describe" => describe_cli(Path::new(plugin)),
+        [command, plugin] if command == "try" => try_cli(Path::new(plugin)),
         [command] if command == "scan" => scan_cli(),
         _ => {
-            eprintln!("usage: bae-aex-runner [describe <plugin> | scan]");
+            eprintln!("usage: bae-aex-runner [describe <plugin> | try <plugin> | scan]");
             ExitCode::FAILURE
         }
     }
@@ -73,6 +76,131 @@ fn describe_cli(path: &Path) -> ExitCode {
     }
 }
 
+/// A 64 × 64 grey frame at `depth`, opaque.
+fn grey(depth: Depth) -> Vec<u8> {
+    let pixel: Vec<u8> = match depth {
+        Depth::Eight => vec![255, 128, 128, 128],
+        Depth::Sixteen => [32768u16, 16384, 16384, 16384]
+            .iter()
+            .flat_map(|v| v.to_ne_bytes())
+            .collect(),
+        Depth::Float => [1.0f32, 0.5, 0.5, 0.5]
+            .iter()
+            .flat_map(|v| v.to_ne_bytes())
+            .collect(),
+    };
+    pixel.repeat(64 * 64)
+}
+
+/// Loads each effect of `path` and renders a grey 64 × 64 frame with its
+/// defaults at every depth it supports; says what worked. What the plug-in
+/// asked for that the runner does not give goes to stderr.
+fn try_cli(path: &Path) -> ExitCode {
+    let file = match read_plugin(path) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let at = FrameTime {
+        time: 0,
+        step: 1,
+        scale: 30,
+    };
+    let mut failed = false;
+    for i in 0..file.effects.len() {
+        let module = match Module::load(path, i) {
+            Ok(m) => m,
+            Err(e) => {
+                println!("effect {i}: {e}");
+                failed = true;
+                continue;
+            }
+        };
+        let caps = module.caps();
+        println!(
+            "{} ({}): SmartFX {}, 16-bit {}, 32-bit {}",
+            module.descriptor.name,
+            module.descriptor.match_name.as_str(),
+            caps.smart_render,
+            caps.deep_color,
+            caps.float_color
+        );
+        let mut instance = match module.instance() {
+            Ok(i) => i,
+            Err(e) => {
+                println!("  {e}");
+                failed = true;
+                continue;
+            }
+        };
+        let values = vec![ParamValue::None; module.params().len()];
+        let mut depths = vec![Depth::Eight];
+        if caps.deep_color {
+            depths.push(Depth::Sixteen);
+        }
+        if caps.float_color && caps.smart_render {
+            depths.push(Depth::Float);
+        }
+        for depth in depths {
+            let input_rect = Rect::sized(64, 64);
+            let rendered = module
+                .bounds(&instance, at, 1.0, &values, input_rect, depth)
+                .and_then(|bounds| {
+                    let mut pixels = grey(depth);
+                    let mut out = vec![
+                        0;
+                        bounds.width() as usize
+                            * bounds.height() as usize
+                            * depth.pixel_bytes()
+                    ];
+                    module
+                        .render(
+                            &mut instance,
+                            at,
+                            1.0,
+                            &values,
+                            &mut World {
+                                width: 64,
+                                height: 64,
+                                depth,
+                                origin: [0, 0],
+                                pixels: &mut pixels,
+                            },
+                            &mut World {
+                                width: bounds.width(),
+                                height: bounds.height(),
+                                depth,
+                                origin: [bounds.left, bounds.top],
+                                pixels: &mut out,
+                            },
+                        )
+                        .map(|()| bounds)
+                });
+            match rendered {
+                Ok(b) => println!(
+                    "  {depth:?}: rendered {}×{} at ({}, {})",
+                    b.width(),
+                    b.height(),
+                    b.left,
+                    b.top
+                ),
+                Err(e) => {
+                    println!("  {depth:?}: {e}");
+                    failed = true;
+                }
+            }
+        }
+        module.forget(instance);
+    }
+    if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
 /// The effects BAE finds in AE's plug-in folders.
 fn scan_cli() -> ExitCode {
     let folders = bae_aex_host::scan::ae_folders();
@@ -106,6 +234,18 @@ struct State {
 }
 
 impl State {
+    /// The loaded effect and instance `id` (set up on first use).
+    fn instance(&mut self, id: u64) -> Result<(&Module, &mut Instance), String> {
+        let module = self.module.as_ref().ok_or("no effect loaded")?;
+        let instance = match self.instances.entry(id) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(module.instance().map_err(|e| e.to_string())?)
+            }
+        };
+        Ok((module, instance))
+    }
+
     fn handle(&mut self, request: Request) -> Reply {
         match request {
             Request::Describe { plugin } => match describe(&plugin) {
@@ -133,37 +273,61 @@ impl State {
                         Err(e) => return Reply::Failed(format!("cannot map frame memory: {e}")),
                     }
                 }
-                let (Some(module), Some(mem)) = (self.module.as_ref(), self.shm.as_mut()) else {
-                    return Reply::Failed("no effect loaded or no frame memory".into());
+                let mut shm = match self.shm.take() {
+                    Some(m) => m,
+                    None => return Reply::Failed("no frame memory".into()),
                 };
-                let len = frame.len();
-                if mem.len() < 2 * len {
-                    return Reply::Failed("the frame does not fit the frame memory".into());
-                }
-                let instance = match self.instances.entry(instance) {
-                    std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(e) => match module.instance() {
-                        Ok(i) => e.insert(i),
-                        Err(err) => return Reply::Failed(err.to_string()),
-                    },
+                let (len, out_len) = (frame.input_len(), frame.output_len());
+                let reply = if shm.len() < len + out_len {
+                    Reply::Failed("the frame does not fit the frame memory".into())
+                } else {
+                    let (input, rest) = shm.split_at_mut(len);
+                    let mut input = World {
+                        width: frame.width,
+                        height: frame.height,
+                        depth: frame.depth,
+                        origin: frame.origin,
+                        pixels: input,
+                    };
+                    let o = frame.output;
+                    let mut output = World {
+                        width: o.width(),
+                        height: o.height(),
+                        depth: frame.depth,
+                        origin: [o.left, o.top],
+                        pixels: &mut rest[..out_len],
+                    };
+                    match self.instance(instance).and_then(|(module, instance)| {
+                        module
+                            .render(instance, at, frame.scale, &values, &mut input, &mut output)
+                            .map_err(|e| e.to_string())
+                    }) {
+                        Ok(()) => Reply::Rendered,
+                        Err(e) => Reply::Failed(e),
+                    }
                 };
-                let (input, rest) = mem.split_at_mut(len);
-                let world = |pixels| World {
-                    width: frame.width,
-                    height: frame.height,
-                    depth: frame.depth,
-                    pixels,
+                self.shm = Some(shm);
+                reply
+            }
+            Request::Bounds {
+                instance,
+                at,
+                values,
+                frame,
+            } => {
+                let input = Rect {
+                    left: frame.origin[0],
+                    top: frame.origin[1],
+                    right: frame.origin[0] + frame.width as i32,
+                    bottom: frame.origin[1] + frame.height as i32,
                 };
-                match module.render(
-                    instance,
-                    at,
-                    frame.scale,
-                    &values,
-                    &mut world(input),
-                    &mut world(&mut rest[..len]),
-                ) {
-                    Ok(()) => Reply::Rendered,
-                    Err(e) => Reply::Failed(e.to_string()),
+                match self.instance(instance).and_then(|(module, instance)| {
+                    module
+                        .bounds(instance, at, frame.scale, &values, input, frame.depth)
+                        .map_err(|e| e.to_string())
+                }) {
+                    Ok(r) => Reply::Bounds(r),
+                    Err(e) => Reply::Failed(e),
                 }
             }
             Request::Forget { instance } => {

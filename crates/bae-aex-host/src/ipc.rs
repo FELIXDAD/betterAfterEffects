@@ -36,6 +36,8 @@ pub enum Depth {
     Eight,
     /// 16-bit ARGB, 0–32768.
     Sixteen,
+    /// 32-bit float ARGB, 0–1 (brighter than white allowed).
+    Float,
 }
 
 impl Depth {
@@ -44,6 +46,7 @@ impl Depth {
         match self {
             Depth::Eight => 4,
             Depth::Sixteen => 8,
+            Depth::Float => 16,
         }
     }
 }
@@ -59,28 +62,69 @@ pub struct FrameTime {
     pub scale: u32,
 }
 
-/// The size and depth of a frame (rows of pixels, no padding).
+/// Pixels `left..right` × `top..bottom`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rect {
+    /// First column.
+    pub left: i32,
+    /// First row.
+    pub top: i32,
+    /// Column after the last.
+    pub right: i32,
+    /// Row after the last.
+    pub bottom: i32,
+}
+
+impl Rect {
+    /// `width × height` at the origin.
+    pub fn sized(width: u32, height: u32) -> Rect {
+        Rect {
+            left: 0,
+            top: 0,
+            right: width as i32,
+            bottom: height as i32,
+        }
+    }
+
+    /// Columns.
+    pub fn width(&self) -> u32 {
+        (self.right - self.left).max(0) as u32
+    }
+
+    /// Rows.
+    pub fn height(&self) -> u32 {
+        (self.bottom - self.top).max(0) as u32
+    }
+}
+
+/// The input and output of a frame (rows of pixels, no padding), placed in
+/// AE's layer pixels at the render scale.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
-    /// Pixels across.
+    /// Input pixels across.
     pub width: u32,
-    /// Rows.
+    /// Input rows.
     pub height: u32,
+    /// Where the input's first pixel is (not the layer's corner when an
+    /// effect before this one grew the layer).
+    pub origin: [i32; 2],
     /// Bits per channel.
     pub depth: Depth,
     /// Render scale: 0.5 at half resolution (AE's downsample factor).
     pub scale: f64,
+    /// The output: it may reach outside the input (a glow).
+    pub output: Rect,
 }
 
 impl Frame {
-    /// Bytes of pixels.
-    pub fn len(&self) -> usize {
+    /// Bytes of input pixels.
+    pub fn input_len(&self) -> usize {
         self.width as usize * self.height as usize * self.depth.pixel_bytes()
     }
 
-    /// No pixels.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
+    /// Bytes of output pixels.
+    pub fn output_len(&self) -> usize {
+        self.output.width() as usize * self.output.height() as usize * self.depth.pixel_bytes()
     }
 }
 
@@ -127,6 +171,18 @@ pub enum Request {
         /// Shared memory to map first (the first frame, or after growing).
         shm: Option<ShmSpec>,
     },
+    /// What an instance's output covers for the whole input `frame` at
+    /// this time (`frame.output` is ignored).
+    Bounds {
+        /// Which use of the effect.
+        instance: u64,
+        /// When.
+        at: FrameTime,
+        /// One value per parameter.
+        values: Vec<ParamValue>,
+        /// The input.
+        frame: Frame,
+    },
     /// An instance is no longer used.
     Forget {
         /// Which.
@@ -143,6 +199,8 @@ pub enum Reply {
     Loaded(EffectInfo),
     /// The output is in the shared memory.
     Rendered,
+    /// [`Request::Bounds`].
+    Bounds(Rect),
     /// Done.
     Done,
     /// The plug-in or the runner failed.
@@ -304,8 +362,28 @@ impl Runner {
         }
     }
 
-    /// Renders `input` (`frame.len()` bytes) for `instance`; the output is
-    /// in the returned slice until the next call.
+    /// What `instance`'s output covers for the whole input `frame`.
+    pub fn bounds(
+        &mut self,
+        instance: u64,
+        at: FrameTime,
+        values: &[ParamValue],
+        frame: Frame,
+    ) -> Result<Rect, RunnerError> {
+        let request = Request::Bounds {
+            instance,
+            at,
+            values: values.to_vec(),
+            frame,
+        };
+        match self.exchange(&request, RENDER_TIMEOUT)? {
+            Reply::Bounds(r) => Ok(r),
+            other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
+        }
+    }
+
+    /// Renders `input` (`frame.input_len()` bytes) for `instance`; the
+    /// output is in the returned slice until the next call.
     pub fn render(
         &mut self,
         instance: u64,
@@ -314,9 +392,13 @@ impl Runner {
         frame: Frame,
         input: &[u8],
     ) -> Result<&[u8], RunnerError> {
-        let len = frame.len();
-        if self.shm.as_ref().is_none_or(|s| s.map.len() < 2 * len) {
-            let shm = Shm::create((2 * len).max(1))
+        let (len, out_len) = (frame.input_len(), frame.output_len());
+        if self
+            .shm
+            .as_ref()
+            .is_none_or(|s| s.map.len() < len + out_len)
+        {
+            let shm = Shm::create((len + out_len).max(1))
                 .map_err(|e| RunnerError::Failed(format!("cannot make frame memory: {e}")))?;
             self.shm = Some(shm);
             self.mapped = false;
@@ -333,7 +415,7 @@ impl Runner {
         match self.exchange(&request, RENDER_TIMEOUT)? {
             Reply::Rendered => {
                 self.mapped = true;
-                Ok(&self.shm.as_ref().unwrap().map[len..2 * len])
+                Ok(&self.shm.as_ref().unwrap().map[len..len + out_len])
             }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
