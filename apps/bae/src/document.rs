@@ -11,6 +11,11 @@
 //! version of every sublayer (Loro's version vector, advanced by every committed
 //! change, undo, redo and remote import) and the layer stack with the ones recorded
 //! when the project was last opened or saved.
+//!
+//! A project in a `.bae` folder can be shared (File ▸ Collaborate): the
+//! document then keeps a `bae_sync::Connection` to the folder, and while it
+//! is shared the folder is where the project is saved, so "unsaved changes"
+//! are only the local edits not yet in the folder.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -20,6 +25,9 @@ use anyhow::Context as _;
 use bae_model::loro::VersionVector;
 use bae_model::{AuthorId, BaezAsset, CommandError, CommandRegistry, Project, Stage, SublayerId};
 use bae_package::{AssetLocator, OpenedProject};
+use bae_sync::{
+    ClientId, Closing, Connection, ConnectionConfig, ConnectionOutcome, DocKey, Target,
+};
 use bae_ui::Invocation;
 use bae_ui::action::ids;
 use bae_ui::history::HistoryLog;
@@ -58,6 +66,14 @@ pub struct Document {
     /// title shows it and Save asks where to save `<name>.bae` next to it. The
     /// `.aep` itself is never written.
     origin: Option<PathBuf>,
+    /// The connection to the project's shared folder.
+    sharing: Option<Sharing>,
+}
+
+/// A shared project's link to its folder.
+pub struct Sharing {
+    pub folder: PathBuf,
+    pub connection: Connection,
 }
 
 /// What [`Document::run`] did with an invocation.
@@ -115,6 +131,7 @@ impl Document {
             agent_commands: None,
             versions: None,
             origin: None,
+            sharing: None,
         };
         doc.watch_history();
         doc
@@ -175,9 +192,13 @@ impl Document {
         }
     }
 
-    /// Whether the project changed since it was opened or last saved.
+    /// Whether the project changed since it was opened or last saved; while
+    /// it is shared, whether some local edits are not in the folder yet.
     pub fn is_dirty(&self) -> bool {
-        SavePoint::of(&self.project.stage) != self.saved
+        match &self.sharing {
+            Some(s) => s.connection.status().unsynced,
+            None => SavePoint::of(&self.project.stage) != self.saved,
+        }
     }
 
     /// Project name: the file name (the `.aep` it was opened from until it is
@@ -382,8 +403,9 @@ impl Document {
     }
 
     /// Replace the open project with a loaded one (unsaved changes are dropped:
-    /// ask first).
+    /// ask first). A shared project stops being shared.
     pub fn replace(&mut self, opened: OpenedProject) {
+        self.stop_sharing();
         // A package's own fonts win over installed ones (workstream 21).
         bae_text::add_project_fonts(opened.font_data());
         self.origin = None;
@@ -673,6 +695,81 @@ impl Document {
         Ok(())
     }
 
+    // ---- sharing ----
+
+    /// Share the project with everyone who opens its `.bae` folder: edits
+    /// go out to the folder and come in from it as they happen. `wake` is
+    /// called on a background thread whenever [`Document::pump_sync`] should
+    /// run soon.
+    pub fn share(
+        &mut self,
+        client: ClientId,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> anyhow::Result<()> {
+        let folder = self
+            .location()
+            .filter(|p| p.is_dir())
+            .map(Path::to_owned)
+            .context(tr(
+                "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
+            ))?;
+        self.stop_sharing();
+        // The mark of a shared folder, made now (with the save before it)
+        // rather than by the connection's thread: quitting right after
+        // sharing still opens shared next time.
+        let updates = folder.join("updates");
+        fs::create_dir_all(&updates).with_context(|| updates.display().to_string())?;
+        let mut config = ConnectionConfig::new(client, wake);
+        // Who is here (names and colors come with the collaborator list).
+        config.presence = Some(bae_sync::PresenceState {
+            user: Some(self.author.clone()),
+            name: self.author.as_str().trim_start_matches("user:").to_owned(),
+            ..Default::default()
+        });
+        let connection = Connection::start(Target::Folder(folder.clone()), config);
+        self.sharing = Some(Sharing { folder, connection });
+        Ok(())
+    }
+
+    /// The shared folder's link, while the project is shared.
+    pub fn sharing(&self) -> Option<&Sharing> {
+        self.sharing.as_ref()
+    }
+
+    pub fn sharing_mut(&mut self) -> Option<&mut Sharing> {
+        self.sharing.as_mut()
+    }
+
+    /// Stop sharing: what is still to send goes out on a background thread
+    /// ([`Closing::wait`] for it at exit).
+    pub fn stop_sharing(&mut self) -> Option<Closing> {
+        let sharing = self.sharing.take()?;
+        let closing = sharing.connection.close(&mut self.project.stage);
+        // The folder has the edits: the project is as it is on disk.
+        self.saved = SavePoint::of(&self.project.stage);
+        Some(closing)
+    }
+
+    /// Exchange edits with the shared folder (call when woken, and about
+    /// once a second). A sublayer a collaborator created joins the stack at
+    /// its bottom (stacks are not shared, spec 2.5).
+    pub fn pump_sync(&mut self) -> Option<ConnectionOutcome> {
+        let sharing = self.sharing.as_mut()?;
+        let outcome = sharing.connection.pump(&mut self.project.stage);
+        for doc in &outcome.unknown_docs {
+            if let DocKey::Sublayer(id) = doc
+                && self.project.stage.sublayer(id).is_none()
+                && let Err(error) = self
+                    .project
+                    .stage
+                    .insert_sublayer(bae_model::Sublayer::new(id.clone()), usize::MAX)
+            {
+                tracing::warn!("collaborator's sublayer {id}: {error}");
+            }
+        }
+        Some(outcome)
+    }
+
     fn watch_history(&mut self) {
         if let Some(log) = self.history.clone() {
             self.project.stage.subscribe(move |event| log.record(event));
@@ -796,6 +893,65 @@ mod tests {
 
     fn has(doc: &Document, path: &str) -> bool {
         doc.stage().prim(&path.parse().unwrap()).is_some()
+    }
+
+    /// Pumps both shared documents until `done` (a minute at most).
+    fn sync_until(a: &mut Document, b: &mut Document, done: impl Fn(&Document, &Document) -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !done(a, b) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the shared documents did not converge"
+            );
+            a.pump_sync();
+            b.pump_sync();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// Two BAEs that open the same shared `.bae` folder (File ▸ Collaborate)
+    /// see each other's edits; once everything is in the folder neither has
+    /// unsaved changes, and stopping sends what is left.
+    #[test]
+    fn two_documents_sharing_a_folder_see_each_others_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+        assert!(crate::collab::was_shared(&path));
+
+        create(&mut alice, "/Comp2");
+        sync_until(&mut alice, &mut bob, |_, b| has(b, "/Comp2"));
+        create(&mut bob, "/Comp3");
+        sync_until(&mut alice, &mut bob, |a, _| has(a, "/Comp3"));
+        sync_until(&mut alice, &mut bob, |a, b| !a.is_dirty() && !b.is_dirty());
+        for doc in [&alice, &bob] {
+            assert!(has(doc, "/Comp1") && has(doc, "/Comp2") && has(doc, "/Comp3"));
+        }
+
+        // Bob's last edit goes out when he stops; Alice still gets it.
+        create(&mut bob, "/Comp4");
+        let mut closing = bob.stop_sharing().unwrap();
+        assert!(matches!(
+            closing.wait(std::time::Duration::from_secs(10)),
+            Some(Ok(()))
+        ));
+        let mut idle = Document::new(None);
+        sync_until(&mut alice, &mut idle, |a, _| has(a, "/Comp4"));
+        let mut closing = alice.stop_sharing().unwrap();
+        assert!(closing.unsynced().is_empty());
+        assert!(matches!(
+            closing.wait(std::time::Duration::from_secs(10)),
+            Some(Ok(()))
+        ));
     }
 
     #[test]
