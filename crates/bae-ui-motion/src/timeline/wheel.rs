@@ -70,9 +70,6 @@ pub(super) fn zoom_notches(ui: &Ui, rect: Rect) -> f32 {
     let pass = ctx.cumulative_pass_nr();
     let rect = ui.clip_rect().intersect(rect);
     let layer = ui.layer_id();
-    let rect = ctx
-        .layer_transform_to_global(layer)
-        .map_or(rect, |t| t * rect);
     let plugin = ctx.plugin_or_default::<ZoomWheel>();
     let mut wheel = plugin.lock();
     if let Some(target) = wheel.targets.iter_mut().find(|t| t.panel == panel) {
