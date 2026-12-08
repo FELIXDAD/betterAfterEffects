@@ -112,6 +112,9 @@ const BAE_ONLY: &[&str] = &[
     "shell.file.collaborate.join",
     "shell.file.collaborate.stop",
     "shell.window.collaborators",
+    // Window ▸ Version History, File ▸ Save Version….
+    "shell.window.version_history",
+    "shell.file.save_version",
 ];
 
 /// The rest of AE's menu bar (`menu.*` ids) comes from the AE command catalog,

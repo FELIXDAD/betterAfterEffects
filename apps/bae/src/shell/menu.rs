@@ -152,6 +152,19 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
         ),
         ("shell.window.history", panel("history", "History", 1)),
         (
+            "shell.window.version_history",
+            panel("version_history", "Version History", 5),
+        ),
+        (
+            "shell.file.save_version",
+            MenuItemSpec::new(
+                &["File"],
+                "Save Version...",
+                bae_ui_collab::ids::SAVE_VERSION,
+            )
+            .at(vec![MenuPos::new(1, 13)]),
+        ),
+        (
             "shell.window.collaborators",
             panel("collaborators", "Collaborators", 4),
         ),

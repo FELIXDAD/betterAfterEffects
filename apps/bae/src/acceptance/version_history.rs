@@ -1,0 +1,87 @@
+//! File ▸ Save Version… and Window ▸ Version History through the UI: the
+//! dialog names the version, the panel lists it with its author and time,
+//! shows what changed since it by layer, View shows it read-only and
+//! Restore (after its question) puts the project back in one undo step.
+
+use egui::{Key, Modifiers};
+
+use super::*;
+
+fn named(h: &Ui) -> Vec<bae_sync::Checkpoint> {
+    h.state().doc.versions().lock().history.named_checkpoints()
+}
+
+#[test]
+fn save_version_view_and_restore_through_the_ui() {
+    let mut h = gui();
+    new_comp(&mut h);
+    assert!(h.state_mut().menu("shell.file.save_version"));
+    settle(&mut h);
+    assert!(
+        find_text(&h, "Save Version").is_some(),
+        "no Save Version dialog"
+    );
+    // The default name is selected: typing replaces it.
+    type_text(&mut h, "Before notes");
+    // Enter ends the typing, the next one is OK.
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    let versions = named(&h);
+    assert_eq!(versions.len(), 1, "no version saved");
+    assert_eq!(versions[0].name, "Before notes");
+    assert_eq!(&versions[0].author, h.state().doc.author());
+
+    new_solid(&mut h);
+    let solid = h.state().layer_names()[0].clone();
+    assert!(h.state_mut().menu("shell.window.version_history"));
+    settle(&mut h);
+    to_front(&mut h, "version_history");
+    let row = find_text(&h, "Before notes").expect("the version in the panel");
+    assert!(find_text(&h, "Current Version").is_some());
+    let author =
+        bae_ui::history::author_label(Some(h.state().doc.author()), h.state().doc.author()).0;
+    assert!(find_text(&h, &author).is_some(), "no author column");
+    click_at(&mut h, row.center());
+    settle(&mut h);
+    assert!(
+        find_text(&h, "Changes since this version:").is_some(),
+        "no changes listed"
+    );
+    assert!(
+        find_text(&h, &solid).is_some(),
+        "the new solid's layer is not listed"
+    );
+
+    // View: the version, read-only; a double-click on Current Version returns.
+    double_click_at(&mut h, row.center());
+    settle(&mut h);
+    assert!(h.state().doc.title().contains("Before notes"));
+    assert!(h.state().layer_names().is_empty());
+    let current = find_text(&h, "Current Version").expect("current version row");
+    double_click_at(&mut h, current.center());
+    settle(&mut h);
+    assert_eq!(h.state().layer_names(), std::slice::from_ref(&solid));
+
+    // Restore asks first; one undo brings the solid back.
+    let row = find_text(&h, "Before notes").expect("the version in the panel");
+    click_at(&mut h, row.center());
+    settle(&mut h);
+    let restore = find_text(&h, "Restore...").expect("Restore button");
+    click_at(&mut h, restore.center());
+    settle(&mut h);
+    assert_eq!(
+        h.state().layer_names(),
+        std::slice::from_ref(&solid),
+        "restored without asking"
+    );
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    settle(&mut h);
+    assert!(h.state().layer_names().is_empty());
+    assert_eq!(
+        h.state().doc.undo_state().0.as_deref(),
+        Some("Restore “Before notes”")
+    );
+    let (m, k) = cmd(Key::Z);
+    key(&mut h, m, k);
+    assert_eq!(h.state().layer_names(), [solid]);
+}
