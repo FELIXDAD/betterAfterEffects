@@ -340,6 +340,20 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.blake3]
 opt-level = "s"
+# CEP panels: the bridge answers a page's calls, the system WebView renders;
+# nothing here is per frame.
+[profile.release.package.bae-cep]
+opt-level = "s"
+[profile.release.package.wry]
+opt-level = "s"
+[profile.release.package.webview2-com]
+opt-level = "s"
+[profile.release.package.webview2-com-sys]
+opt-level = "s"
+[profile.release.package.cookie]
+opt-level = "s"
+[profile.release.package.time]
+opt-level = "s"
 [profile.release.package.muda]
 opt-level = "s"
 [profile.release.package.arboard]
