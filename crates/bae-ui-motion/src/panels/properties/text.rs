@@ -137,8 +137,10 @@ fn text_section(
     ui.add_space(4.0);
     // Font family and style.
     let font = styles.character(|s| s.font.clone()).unwrap_or_default();
-    let catalog = font_menu::CATALOG.get();
-    let active = catalog.and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
+    let catalog = font_menu::catalog();
+    let active = catalog
+        .as_deref()
+        .and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
     let family = active.map_or(font.as_str(), |(f, _)| f.name.as_str());
     let english =
         crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);

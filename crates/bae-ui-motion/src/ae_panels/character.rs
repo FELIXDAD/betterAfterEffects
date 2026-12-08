@@ -47,6 +47,20 @@ pub(crate) fn prewarm() {
     });
 }
 
+/// The installed fonts changed (the app hears it from the OS): they are
+/// scanned again in the background, then text is laid out and drawn again
+/// (a missing font that is now installed draws) and the font menu lists the
+/// families anew.
+pub fn installed_fonts_changed() {
+    bae_text::reload_system_fonts(|| {
+        bae_gpu::warm_up::request_redraw();
+        // This thread goes on drawing the menu's sample pages.
+        if let Some(fonts) = FONTS.get() {
+            font_menu::index(fonts);
+        }
+    });
+}
+
 /// Use the warmed font collection for a pointer hit without waiting for a font scan.
 pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     // The viewer asks every frame (bounds, hit tests, the vertical preview):
@@ -209,8 +223,10 @@ impl Panel for CharacterPanel {
         let mut change = json!({});
         let mut gesture = Gesture::None;
         let id = ui.id().with("character");
-        let catalog = font_menu::CATALOG.get();
-        let active = catalog.and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
+        let catalog = font_menu::catalog();
+        let active = catalog
+            .as_deref()
+            .and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
         let family = active.map_or(font.as_str(), |(f, _)| f.name.as_str());
         let english =
             crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);
@@ -790,9 +806,9 @@ pub(crate) fn family_menu(
     english: bool,
     change: &mut Json,
 ) {
-    let catalog = font_menu::CATALOG.get();
+    let catalog = font_menu::catalog();
     egui::Popup::menu(resp).id(id).show(|ui| {
-        let Some(catalog) = catalog else {
+        let Some(catalog) = catalog.as_deref() else {
             ui.spinner();
             return;
         };
