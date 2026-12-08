@@ -799,6 +799,11 @@ fn speed_against_ae() {
             21_220_346,
             "var a = []; for (var i = 0; i < 100000; i++) a.push(i); a.length",
         ),
+        (
+            "regex exec 100k",
+            282_276,
+            "var re = /(\\d+)-(\\w+)/, s = 'item 123-abc end', n = 0; for (var i = 0; i < 100000; i++) if (re.exec(s)) n++; n",
+        ),
     ] {
         // Best of five runs, so other load on the machine counts less.
         let us = (0..5)
