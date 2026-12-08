@@ -50,6 +50,8 @@ const PNG: &[u8] = &[
     135, 1, 128, 235, 71, 186, 146, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
 ];
 
+mod locate_footage;
+
 #[test]
 fn sequence_import_reports_missing_and_unreadable_frames_separately() {
     let dir = tempfile::tempdir().unwrap();

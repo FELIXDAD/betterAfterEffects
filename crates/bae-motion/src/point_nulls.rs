@@ -173,7 +173,7 @@ function __toGroup(t, q) {
 /// The expression that makes the point follow the null its layer's
 /// `control` Layer Control points at.
 pub fn link_expression(stage: &bae_model::Stage, kind: &PointKind, control: &str) -> String {
-    let control = serde_json::to_string(control).unwrap_or_default();
+    let control = serde_json::to_string(control).unwrap();
     match kind {
         PointKind::Transform => format!(
             "var n = effect({control})(1);\nvar p = n.toWorld(n.anchorPoint);\nhasParent ? parent.fromWorld(p) : p"
@@ -190,8 +190,7 @@ pub fn link_expression(stage: &bae_model::Stage, kind: &PointKind, control: &str
             );
             let mut chain = String::new();
             for g in groups {
-                let name =
-                    serde_json::to_string(&query::display_name_of(stage, g)).unwrap_or_default();
+                let name = serde_json::to_string(&query::display_name_of(stage, g)).unwrap();
                 if !chain.is_empty() {
                     chain.push('.');
                 }

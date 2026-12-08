@@ -389,7 +389,7 @@ fn camera_tools_move_the_default_view_or_the_camera_layer() {
         let v = s.views3d.get(&h.comp).cloned().unwrap_or_default();
         (
             v.current,
-            v.view_camera(v.current, bae_anim::glam::DVec2::new(640.0, 360.0)),
+            v.view_camera(v.current, bae_anim::glam::DVec2::new(640.0, 360.0), 1.0),
         )
     };
     // No camera layer: Pan Under Cursor switches to Default and pans it (z = 0
@@ -632,5 +632,30 @@ fn camera_tool_keys_look_at_layers() {
     assert!(
         moved.iter().any(|i| i.id == "attr.set_many"),
         "Look at All Layers moves the camera: {moved:?}"
+    );
+}
+
+/// In a comp of non-square pixels the Default view is the comp's default
+/// camera: zoom from the square-pixel width (AE).
+#[test]
+fn the_default_view_of_a_non_square_comp_is_its_default_camera() {
+    use crate::viewer::view3d::{View3d, ViewCamera};
+    let par = 4.0 / 3.0;
+    let size = bae_anim::glam::DVec2::new(1440.0, 1080.0);
+    let view = ViewCamera::initial(View3d::Default, size, par).camera(View3d::Default);
+    let default = bae_render::camera::Camera::default_for(1440, 1080, par);
+    assert!(
+        (view.zoom - default.zoom).abs() < 1e-9,
+        "{} {}",
+        view.zoom,
+        default.zoom
+    );
+    assert!((view.zoom - 1440.0 * par * 50.0 / 36.0).abs() < 1e-9);
+    assert!(
+        view.world
+            .w_axis
+            .truncate()
+            .distance(default.world.w_axis.truncate())
+            < 1e-9
     );
 }

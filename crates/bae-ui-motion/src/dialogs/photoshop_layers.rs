@@ -272,15 +272,13 @@ impl Frames<'_> {
         let readback = self
             .readback
             .get_or_insert_with(|| ExportReadback::new(self.renderer.gpu().clone(), 1));
-        readback
-            .submit(
-                self.renderer,
-                &frame,
-                OutputAlpha::Straight,
-                ReadbackFormat::Rgba32Float,
-                0,
-            )
-            .map_err(|e| e.to_string())?;
+        readback.submit(
+            self.renderer,
+            &frame,
+            OutputAlpha::Straight,
+            ReadbackFormat::Rgba32Float,
+            0,
+        );
         let read = readback
             .wait_next()
             .ok_or("no frame read back")?
@@ -429,7 +427,7 @@ pub struct PhotoshopLayersDialog(Arc<Mutex<Progress>>);
 
 impl PhotoshopLayersDialog {
     pub(crate) fn ui(&self, ctx: &egui::Context, cx: &PanelContext<'_>) -> bool {
-        let mut job = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut job = self.0.lock().unwrap();
         loop {
             match job.updates.try_recv() {
                 Ok(Update::Layer(n)) => job.done = n,
@@ -493,7 +491,7 @@ pub(crate) fn run(cx: &PanelContext<'_>) {
     }
     let dir = LAST_DIR
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap()
         .clone()
         .unwrap_or_else(crate::render_queue::default_output_dir);
     let request = SaveRequest {
@@ -509,7 +507,7 @@ pub(crate) fn run(cx: &PanelContext<'_>) {
         path.set_extension("psd");
     }
     if let Some(parent) = path.parent() {
-        *LAST_DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some(parent.to_owned());
+        *LAST_DIR.lock().unwrap() = Some(parent.to_owned());
     }
     match start(cx, &info, time, path) {
         Ok(progress) => super::open(cx.resources, super::Dialog::PhotoshopLayers(progress)),

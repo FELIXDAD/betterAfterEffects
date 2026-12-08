@@ -713,7 +713,6 @@ fn feather_falloff_matches_ae_on_a_feather_point() {
             corner_angle: 0.0,
         }],
     };
-    let shots = std::env::var_os("BAE_SHOTS").map(std::path::PathBuf::from);
     for (linear, ae) in [(false, AE_SMOOTH), (true, AE_LINEAR)] {
         let mut m = mask(MaskMode::Add, shape.clone());
         m.linear_falloff = linear;
@@ -723,20 +722,6 @@ fn feather_falloff_matches_ae_on_a_feather_point() {
             &RenderRequest::full(),
         );
         let got: Vec<i32> = (120..151).map(|x| i32::from(img.alpha(x, 50))).collect();
-        if let Some(dir) = &shots {
-            let f = std::fs::File::create(dir.join(if linear {
-                "bae_linear.png"
-            } else {
-                "bae_smooth.png"
-            }))
-            .unwrap();
-            let mut e = png::Encoder::new(f, 200, 100);
-            e.set_color(png::ColorType::Rgba);
-            e.write_header()
-                .unwrap()
-                .write_image_data(&img.data)
-                .unwrap();
-        }
         for (i, (g, a)) in got.iter().zip(ae).enumerate() {
             assert!(
                 (g - a).abs() <= 10,
@@ -757,7 +742,6 @@ fn mask_motion_blur_matches_ae() {
     let mut r = Renderer::new(gpu);
     // Left edge, x 75..85; AE: same for Same As Layer (switch on) and On (off).
     const AE_BLURRED: [i32; 11] = [22, 46, 72, 98, 122, 149, 173, 199, 225, 249, 255];
-    let shots = std::env::var_os("BAE_SHOTS").map(std::path::PathBuf::from);
     for (mode, layer_switch, blurred) in [
         ("same_as_layer", true, true),
         ("on", false, true),
@@ -799,16 +783,6 @@ fn mask_motion_blur_matches_ae() {
             .evaluate(&stage, &comp, Time::from_seconds(0.12))
             .unwrap();
         let img = render(&mut r, &rc, &RenderRequest::default());
-        if let Some(dir) = &shots {
-            let f =
-                std::fs::File::create(dir.join(format!("bae_{mode}_{layer_switch}.png"))).unwrap();
-            let mut e = png::Encoder::new(f, 200, 100);
-            e.set_color(png::ColorType::Rgba);
-            e.write_header()
-                .unwrap()
-                .write_image_data(&img.data)
-                .unwrap();
-        }
         let got: Vec<i32> = (75..86).map(|x| i32::from(img.alpha(x, 50))).collect();
         if blurred {
             for (g, a) in got.iter().zip(AE_BLURRED) {

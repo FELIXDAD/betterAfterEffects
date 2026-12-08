@@ -74,12 +74,8 @@ fn output_targets_reuse_only_the_returned_storage() {
     let frame = renderer
         .render_frame(&comp, &RenderRequest::full())
         .unwrap();
-    let target = renderer
-        .output_texture(&frame, OutputAlpha::Over([1.0, 0.0, 0.0]), None)
-        .unwrap();
-    let spare = renderer
-        .output_texture(&frame, OutputAlpha::Straight, None)
-        .unwrap();
+    let target = renderer.output_texture(&frame, OutputAlpha::Over([1.0, 0.0, 0.0]), None);
+    let spare = renderer.output_texture(&frame, OutputAlpha::Straight, None);
     let storage = spare.view().texture().clone();
     let (_, spare) = renderer
         .render_frame_output(
@@ -108,9 +104,7 @@ fn output_targets_reuse_only_the_returned_storage() {
             },
         )
         .unwrap();
-    let resized = renderer
-        .output_texture(&half, OutputAlpha::Straight, Some(spare))
-        .unwrap();
+    let resized = renderer.output_texture(&half, OutputAlpha::Straight, Some(spare));
     assert_eq!(resized.size(), [32, 24]);
     assert_ne!(resized.view().texture(), &storage);
     assert_eq!(renderer.frame_cache().stats().entries, 0);
@@ -1070,20 +1064,6 @@ fn bicubic_sampling_matches_ae() {
             w: img.width,
             data: img.data,
         };
-        if let Some(dir) = std::env::var_os("BAE_SHOTS") {
-            let name = if bicubic {
-                "bae_bicubic.png"
-            } else {
-                "bae_bilinear.png"
-            };
-            let f = std::fs::File::create(std::path::Path::new(&dir).join(name)).unwrap();
-            let mut e = png::Encoder::new(f, 80, 40);
-            e.set_color(png::ColorType::Rgba);
-            e.write_header()
-                .unwrap()
-                .write_image_data(&img.data)
-                .unwrap();
-        }
         let got: Vec<i32> = (25..35).map(|x| i32::from(img.px(x, 20)[0])).collect();
         for (g, a) in got.iter().zip(ae) {
             assert!(
@@ -1172,15 +1152,13 @@ fn rectangular_preview_cells_preserve_the_origin_and_partial_edge_coverage() {
                 },
             )
             .unwrap();
-        let target = renderer
-            .output_texture_on_grid(
-                &frame,
-                OutputAlpha::Premultiplied,
-                Default::default(),
-                Some(grid),
-                None,
-            )
-            .unwrap();
+        let target = renderer.output_texture_on_grid(
+            &frame,
+            OutputAlpha::Premultiplied,
+            Default::default(),
+            Some(grid),
+            None,
+        );
         let rect = target.rect();
         let [sx, sy] = steps.map(|s| s as i32);
         assert_eq!(

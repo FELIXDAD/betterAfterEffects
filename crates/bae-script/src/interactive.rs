@@ -74,7 +74,7 @@ impl ScriptWindows {
     pub fn windows(&self) -> Vec<ScriptWindow> {
         self.0
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap()
             .pending
             .values()
             .map(|(_, window, _)| window.clone())
@@ -82,11 +82,7 @@ impl ScriptWindows {
     }
 
     pub fn dismiss(&self, id: u64) {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .pending
-            .remove(&id);
+        self.0.lock().unwrap().pending.remove(&id);
     }
 
     pub(crate) fn start(
@@ -96,7 +92,7 @@ impl ScriptWindows {
         panel: Option<String>,
     ) -> Reply {
         let (id, source) = {
-            let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            let mut s = self.0.lock().unwrap();
             if s.pending.len() >= 32 {
                 return Err("close a script window before opening another".into());
             }
@@ -140,13 +136,7 @@ impl ScriptWindows {
     }
 
     pub(crate) fn resume(&self, state: &mut RunState<'_, '_, '_>, id: u64, event: Value) -> Reply {
-        let Some((worker, window, undo)) = self
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .pending
-            .remove(&id)
-        else {
+        let Some((worker, window, undo)) = self.0.lock().unwrap().pending.remove(&id) else {
             return Err("script window is closed".into());
         };
         // A script waiting in a modal dialog (`confirm`, `prompt` too) or for
@@ -206,21 +196,17 @@ impl ScriptWindows {
                         panel,
                         tree: Arc::new(tree),
                     };
-                    self.0
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .pending
-                        .insert(
-                            id,
-                            (
-                                worker,
-                                window,
-                                RunUndo {
-                                    group: undo.group,
-                                    state: state.undo,
-                                },
-                            ),
-                        );
+                    self.0.lock().unwrap().pending.insert(
+                        id,
+                        (
+                            worker,
+                            window,
+                            RunUndo {
+                                group: undo.group,
+                                state: state.undo,
+                            },
+                        ),
+                    );
                     return error.map_or(Ok(json!(null)), Err);
                 }
             }

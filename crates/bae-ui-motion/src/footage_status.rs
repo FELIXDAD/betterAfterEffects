@@ -58,7 +58,7 @@ impl FootageStatus {
     /// The items known to be unavailable; starts a new check when the
     /// project changed or a few seconds passed.
     pub(crate) fn items(&self, stage: &Stage, resources: &Resources, ctx: &egui::Context) -> Items {
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = self.state.lock().unwrap();
         let due = match state.started {
             None => true,
             Some((revision, at)) => revision != stage.revision() || at.elapsed() >= RECHECK,
@@ -81,7 +81,7 @@ impl FootageStatus {
                     .name("bae-footage-status".into())
                     .spawn(move || {
                         let items = Arc::new(check(project, library.as_deref(), files));
-                        let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut state = shared.lock().unwrap();
                         if *state.items != *items {
                             ctx.request_repaint();
                         }

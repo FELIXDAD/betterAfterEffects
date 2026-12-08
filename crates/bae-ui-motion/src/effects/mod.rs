@@ -100,7 +100,7 @@ static GLOBAL: RwLock<Option<EffectRegistries>> = RwLock::new(None);
 
 pub(crate) fn set_global(registries: EffectRegistries) {
     bae_anim::set_effect_params(Arc::new(ParamNames(registries.defs.clone())));
-    *GLOBAL.write().unwrap_or_else(|e| e.into_inner()) = Some(registries);
+    *GLOBAL.write().unwrap() = Some(registries);
 }
 
 /// Parameter names for expressions (`effect("Gaussian Blur")("Blurriness")`,
@@ -136,7 +136,7 @@ pub(crate) fn registries(resources: &Resources) -> Option<EffectRegistries> {
 }
 
 fn global() -> Option<EffectRegistries> {
-    GLOBAL.read().unwrap_or_else(|e| e.into_inner()).clone()
+    GLOBAL.read().unwrap().clone()
 }
 
 /// Whether the UI shows Chinese.

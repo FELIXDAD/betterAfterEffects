@@ -278,7 +278,7 @@ mod imp {
     fn shared_library(gpu: &Arc<GpuContext>) -> (Arc<MediaLibrary>, Arc<MediaGpu>) {
         type Shared = (Weak<GpuContext>, Weak<MediaLibrary>, Weak<MediaGpu>);
         static SHARED: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
-        let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        let mut shared = SHARED.lock().unwrap();
         shared.retain(|(ctx, library, media)| {
             ctx.strong_count() > 0 && library.strong_count() > 0 && media.strong_count() > 0
         });

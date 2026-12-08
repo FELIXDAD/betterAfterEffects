@@ -561,6 +561,7 @@ dependencies = [
  "bae-prefs",
  "bae-render",
  "bae-script",
+ "bae-sync",
  "bae-text",
  "bae-ui",
  "bae-ui-motion",
@@ -732,6 +733,10 @@ dependencies = [
  "toml",
  "tracing",
 ]
+
+[[package]]
+name = "bae-extendscript"
+version = "0.1.0"
 
 [[package]]
 name = "bae-gpu"
@@ -1019,6 +1024,7 @@ version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-app",
+ "bae-extendscript",
  "bae-model",
  "bae-motion",
  "rquickjs",

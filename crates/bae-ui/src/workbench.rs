@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::a11y::Accessible as _;
 use crate::action::{ActionHandler, ActionInfo, Invocation, ids};
-use crate::dock::{Dock, Layout, PanelHost, PanelId, TabInfo};
+use crate::dock::{Dock, DocumentTab, DocumentTabAction, Layout, PanelHost, PanelId, TabInfo};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::keymap::{Chord, Keymap, KeymapBindings, KeymapOverrides};
@@ -94,6 +94,15 @@ pub struct WorkbenchContext<'a> {
     pub title: &'a str,
     /// Unsaved changes (dot in the close button).
     pub dirty: bool,
+}
+
+/// What the host shows in the toolbar, right-aligned against the workspace
+/// bar (BAE: the shared project's connection status). An app resource,
+/// `Arc<dyn ToolbarBadge>`; the tools stop short of what it draws.
+pub trait ToolbarBadge: Send + Sync {
+    /// Draws into `ui` (the toolbar's height, laid out right to left);
+    /// returns what to run.
+    fn ui(&self, ui: &mut Ui, resources: &Resources) -> Option<Invocation>;
 }
 
 /// The tools shown in the toolbar of AE-keymap workspaces when no module registers
@@ -745,11 +754,29 @@ impl Workbench {
             toolbar.y_range(),
             egui::Stroke::new(1.0, color::APP_BG),
         );
+        let mut tools_right = ws_rect.left();
+        if let Some(badge) = cx.resources.get::<Arc<dyn ToolbarBadge>>().cloned() {
+            let area = Rect::from_min_max(
+                pos2(toolbar.center().x, toolbar.top()),
+                pos2(ws_rect.left() - 8.0, toolbar.bottom()),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(area)
+                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
+            );
+            if let Some(inv) = badge.ui(&mut child, cx.resources) {
+                self.requests.invocations.push(inv);
+            }
+            if child.min_rect().width() > 0.0 {
+                tools_right = child.min_rect().left() - 8.0;
+            }
+        }
         let keymap_id = self.keymap_id();
         if let Some(tb) = self.toolbars.get(&keymap_id) {
-            self.module_toolbar(ui, cx, &*tb, &keymap_id, toolbar, ws_rect.left());
+            self.module_toolbar(ui, cx, &*tb, &keymap_id, toolbar, tools_right);
         } else if keymap_id == "ae" {
-            self.tools(ui, toolbar, ws_rect.left());
+            self.tools(ui, toolbar, tools_right);
         }
         self.workspace_bar(ui, ws_rect);
 
@@ -1523,6 +1550,14 @@ impl PanelHost for Host<'_, '_> {
             return TabInfo::new(panel.as_str());
         }
         self.with_panel(panel, |p, cx| p.tab(cx))
+    }
+
+    fn document_tabs(&mut self, panel: &PanelId) -> Vec<DocumentTab> {
+        self.with_panel(panel, |p, cx| p.document_tabs(cx))
+    }
+
+    fn document_tab_action(&mut self, panel: &PanelId, key: &str, action: DocumentTabAction) {
+        self.with_panel(panel, |p, cx| p.document_tab_action(key, action, cx));
     }
 
     fn ui(&mut self, ui: &mut Ui, panel: &PanelId) {

@@ -96,9 +96,6 @@ mod platform {
                     _ => None,
                 })
                 .ok_or_else(|| io::Error::other("missing shared memory descriptor"))?;
-            if file.metadata()?.len() != self.len as u64 {
-                return Err(io::Error::other("shared memory length mismatch"));
-            }
             // SAFETY: the host sized this object once. It waits for our reply before reuse.
             unsafe { Mapping::map_mut(&file) }
         }
@@ -112,9 +109,7 @@ mod platform {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::ptr::NonNull;
 
-    use windows_sys::Win32::Foundation::{
-        ERROR_ALREADY_EXISTS, GetLastError, INVALID_HANDLE_VALUE,
-    };
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::System::Memory::{
         CreateFileMappingW, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
         OpenFileMappingW, PAGE_READWRITE, UnmapViewOfFile,
@@ -200,10 +195,6 @@ mod platform {
             }
             // SAFETY: successful CreateFileMappingW gives us an owned handle.
             let section = unsafe { OwnedHandle::from_raw_handle(raw) };
-            // SAFETY: reads this thread's result from CreateFileMappingW.
-            if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-                return Err(io::ErrorKind::AlreadyExists.into());
-            }
             Ok(Self {
                 name,
                 map: Mapping::view(section, len)?,

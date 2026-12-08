@@ -201,7 +201,7 @@ impl RenderEngine {
                 display,
                 sampled,
                 reuse,
-            )?;
+            );
             (frame, target)
         };
         if !frame.from_cache {

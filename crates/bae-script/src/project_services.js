@@ -209,19 +209,25 @@
     var data=host("queueItems").find(function (r) {return r.id === id;});
     if (!data) throw Error("render queue item was removed");return data;
   }
+  function RenderQueue() {}
+  function RenderQueueItem() {}
+  function OutputModule() {}
+  g.RenderQueue = RenderQueue;
+  g.RenderQueueItem = RenderQueueItem;
+  g.OutputModule = OutputModule;
   function queueItem(id) {
-    return {
+    return Object.setPrototypeOf({
       get comp() {return new CompItem(row(id).comp);},
       get render() {return row(id).render;},
       set render(v) {host("queueSet",{id:id,render:!!v});},
       get numOutputModules() {return row(id).outputs.length;},
       outputModule:function (i) {
         if (!Number.isInteger(i) || i < 1 || i > this.numOutputModules) throw RangeError("invalid output module index");
-        return {get file() {var p=row(id).outputs[i-1];return p ? new File(p) : null;},
-          set file(v) {host("queueSet",{id:id,module:i-1,path:v.fsName});}};
+        return Object.setPrototypeOf({get file() {var p=row(id).outputs[i-1];return p ? new File(p) : null;},
+          set file(v) {host("queueSet",{id:id,module:i-1,path:v.fsName});}}, OutputModule.prototype);
       },
       remove:function () {host("queueRemove",{id:id});}
-    };
+    }, RenderQueueItem.prototype);
   }
   var queue = {
     get rendering() {return host("queueRunning");},
@@ -233,5 +239,6 @@
         get length() {return queue.numItems;}},{get:function (t,k) {return typeof k === "string" && /^[0-9]+$/.test(k) ? queue.item(Number(k)) : t[k];}});
     }
   };
+  Object.setPrototypeOf(queue, RenderQueue.prototype);
   project.renderQueue = queue;
 })(globalThis);

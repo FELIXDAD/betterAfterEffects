@@ -1,4 +1,4 @@
-//! Comp tabs, the time header (current time, ruler, work area, CTI) and the footer.
+//! The time header (current time, ruler, work area, CTI) and the footer.
 
 use super::*;
 
@@ -85,76 +85,6 @@ pub(super) fn ruler_label(frame: i64, info: &CompInfo, step: i64) -> String {
         format!("{sec}:{f:02}f")
     } else {
         format!("{sec}s")
-    }
-}
-
-pub(super) fn comp_tabs(ui: &Ui, rect: Rect, stage: &Stage, session: &SharedSession) {
-    let (open, active) = {
-        let s = session.lock();
-        (s.open_comps.clone(), s.active_comp.clone())
-    };
-    let mut x = rect.left() + 6.0;
-    let mut close = None;
-    let mut activate = None;
-    for c in &open {
-        let name = query::display_name_of(stage, c);
-        let galley = ui
-            .painter()
-            .layout_no_wrap(name.clone(), theme::body(), color::TEXT);
-        let w = galley.size().x + 34.0;
-        let tab = Rect::from_min_size(pos2(x, rect.top() + 2.0), vec2(w, rect.height() - 2.0));
-        let is_active = active.as_ref() == Some(c);
-        let resp = ui
-            .interact(tab, ui.id().with(("comp_tab", c.as_str())), Sense::click())
-            .labeled_toggle(egui::WidgetType::SelectableLabel, &name, is_active);
-        let p = ui.painter();
-        icons::paint(
-            p,
-            Rect::from_center_size(pos2(tab.left() + 9.0, tab.center().y), vec2(12.0, 12.0)),
-            Icon::Composition,
-            color::ICON_DIM,
-        );
-        p.text(
-            pos2(tab.left() + 18.0, tab.center().y),
-            Align2::LEFT_CENTER,
-            &name,
-            theme::body(),
-            if is_active {
-                color::TAB_ACTIVE
-            } else {
-                color::TAB_INACTIVE
-            },
-        );
-        if is_active {
-            p.hline(
-                tab.x_range(),
-                tab.bottom() - 1.0,
-                Stroke::new(1.5, color::TAB_ACTIVE),
-            );
-        }
-        let xr = Rect::from_center_size(pos2(tab.right() - 8.0, tab.center().y), vec2(10.0, 10.0));
-        let xresp = ui
-            .interact(xr, ui.id().with(("comp_tab_x", c.as_str())), Sense::click())
-            .labeled(
-                egui::WidgetType::Button,
-                &bae_ui::a11y::context(&[&name, tr("Close")]),
-            );
-        if resp.hovered() || is_active {
-            icons::paint(ui.painter(), xr, Icon::Close, color::TAB_CLOSE);
-        }
-        if xresp.clicked() {
-            close = Some(c.clone());
-        } else if resp.clicked() {
-            activate = Some(c.clone());
-        }
-        x += w + 4.0;
-    }
-    let mut s = session.lock();
-    if let Some(c) = close {
-        s.close_comp(&c);
-    }
-    if let Some(c) = activate {
-        s.open_comp(&c);
     }
 }
 
