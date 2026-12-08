@@ -75,7 +75,7 @@ bae render | mcp …          其他工作流实现
 | 命令 | 快捷键（同 AE） | 行为 |
 |---|---|---|
 | `file.new_project` 新建项目 | Cmd/Ctrl+Alt+N | 有未保存的修改时先问；换成未命名的空工程 |
-| `file.open_project` 打开项目… | Cmd/Ctrl+O | 原生打开对话框；先读文件（坏文件直接报错，不动当前工程），再问未保存的修改，再切换。参数 `{"path": …}` 跳过对话框 |
+| `file.open_project` 打开项目… | Cmd/Ctrl+O | 原生打开对话框；照 AE 的顺序，先问未保存的修改（保存 / 不保存 / 取消），再在工作线程上读（读的时候显示「打开项目」进度窗口，界面照常绘制），读完才替换当前工程；打不开时报错，当前工程原样保留（包括没保存的修改）。`.aep` 也一样，打开成未命名工程。参数 `{"path": …}` 跳过对话框 |
 | `file.close_project` 关闭项目 | 无（AE 没有默认快捷键） | 先问；留下一个未命名的空工程（同 AE） |
 | `file.save` 保存 | Cmd/Ctrl+S | 写回原位置；未命名工程走"另存为" |
 | `file.save_as` 另存为… | Cmd/Ctrl+Shift+S | 原生保存对话框，格式可选 `.bae`（目录）或 `.baez`（单文件） |
@@ -94,10 +94,12 @@ bae render | mcp …          其他工作流实现
   - `OnOverwrite` 遇到工程目录时直接接受，不弹系统的覆盖提示（我们自己会问）；已有的 `.baez` 文件仍然由系统提示覆盖。
   - macOS 保持用 rfd。
 - 对话框都在 `files::FileDialogs` trait 后面：外壳用 `shell::dialogs::Native`（rfd），冒烟测试用 `files::NoDialogs`（从不阻塞），测试注入路径和回答。
+- 单实例（AE 的做法）：同一用户只运行一个 BAE。再次启动（资源管理器 / 访达里双击 `.bae`、`.baez`、`.aep`，命令行 `bae <工程>`，或者不带参数再开一次）时，新进程把路径交给正在运行的实例后退出：macOS / Linux 走状态目录里的 `bae-gui.sock`，Windows 走当前会话的命名管道（按状态目录区分，`BAE_HOME` 不同的实例互不相干），见 `bae_platform::single_instance`。正在运行的实例把窗口提到前面（Windows 上新进程先 `AllowSetForegroundWindow`），再走下面的 `file.open_project`。
+- 所有入口都走同一个打开：菜单「打开项目…」、文件 ▸ 打开最近的文件 ▸（列出主屏幕同一份最近工程）、主屏幕、拖到窗口上（`.bae` / `.baez` 在哪里放下都打开；`.aep` 放在项目面板里是导入，放在别处是打开，同 AE）、拖到程序坞图标、访达 / 资源管理器双击、命令行，都变成 `file.open_project`，开始打开时调用 `Workspace::project_opening`（主屏幕让开）。
 - 命令行：`bae <工程>` 启动时打开；打不开时窗口出来后弹错误提示，`--smoke-test` 时直接以 1 退出。`bae --headless <工程>` 打开并打印一行摘要；`bae --headless --smoke-test N <工程>` 带着这个工程渲染界面。
 - 打开另一个工程时清空历史记录面板，并重置动效工作区的会话状态（选择、播放）。打开的合成按 AE 的做法恢复：保存时把打开着的合成和各自的当前时间记在 `project.json` 的 `view` 里（`view_state.rs`），打开时恢复；没有记录（或记录里的合成都不在了）就打开第一个合成。
 - 打不开的工程（`open_error.rs`）：提示写明是哪个文件、出了什么问题——不存在、文件夹里没有 project.json、不是 BAE 项目、.baez 已损坏、project.json 已损坏、更新版本保存的、工程层数据缺失或损坏、没有读取权限——中英文都有，下面一行是技术原因。打开对话框、`bae <工程>`、`bae --headless <工程>`、`bae export-json`、`bae pack`、`bae mcp` 都用它；`bae render`（在 bae-render 里打开工程）通过应用放进去的 `bae_platform::cli::ProjectOpenError` 资源用同一套说法。`acceptance_cli::every_entry_point_explains_open_failures_the_same_way` 逐个入口检查。
-- 从访达打开（macOS）：`BAE.app` 的 Info.plist 声明了 `.bae`（UTI `io.github.felixdad.bae.project`，作为包显示成一个文档）和 `.baez`（`io.github.felixdad.bae.package`）两种文档类型，见 `xtask/src/dist.rs`。双击、拖到程序坞图标、`open 工程.bae` 都不是命令行参数，而是 Apple 事件，由 `NSApplication` 交给代理的 `application:openURLs:`。winit 0.30 的代理（`WinitApplicationDelegate`）没有实现这个方法，`shell::open_documents` 在事件循环创建后、`run_app` 之前把它加到这个类上（winit 自己也是这样替换 `sendEvent:` 的），所以双击工程启动 BAE 的那一次也收得到。路径变成 `UserEvent::OpenFiles`，再变成普通的 `file.open_project`（经 `view_state::run_file_command`）：未保存的修改照常先问，坏文件照常报错（`open_error.rs`），打开后恢复上次打开的合成，一次只开第一个。BAE 已经在运行时，macOS 把事件发给正在运行的实例。Windows 的双击打开要靠安装器写文件关联，0.0.1 没有安装器，暂时只能在 BAE 里打开或用 `bae <工程>`。
+- 从访达打开（macOS）：`BAE.app` 的 Info.plist 声明了 `.bae`（UTI `io.github.felixdad.bae.project`，作为包显示成一个文档）和 `.baez`（`io.github.felixdad.bae.package`）两种文档类型，见 `xtask/src/dist.rs`。双击、拖到程序坞图标、`open 工程.bae` 都不是命令行参数，而是 Apple 事件，由 `NSApplication` 交给代理的 `application:openURLs:`。winit 0.30 的代理（`WinitApplicationDelegate`）没有实现这个方法，`shell::open_documents` 在事件循环创建后、`run_app` 之前把它加到这个类上（winit 自己也是这样替换 `sendEvent:` 的），所以双击工程启动 BAE 的那一次也收得到。路径变成 `UserEvent::OpenFiles`，再变成普通的 `file.open_project`（经 `view_state::run_file_command`）：未保存的修改照常先问，坏文件照常报错（`open_error.rs`），打开后恢复上次打开的合成，一次只开第一个。BAE 已经在运行时，macOS 把事件发给正在运行的实例；Windows 的双击由新进程交给正在运行的实例（见上面的单实例）。
 
 ### 设备丢失
 

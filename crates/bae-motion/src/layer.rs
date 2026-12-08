@@ -431,7 +431,7 @@ impl Command for CreateLayer {
             }
             LayerKind::Camera | LayerKind::Light => {
                 set(tx, &path, "three_d", Value::Bool(true))?;
-                let zoom = bae_anim::default_camera_zoom(info.width);
+                let zoom = bae_anim::default_camera_zoom(info.width, info.pixel_aspect);
                 position = [pos[0], pos[1], -zoom];
                 if kind == LayerKind::Camera {
                     set(tx, &path, "camera:zoom", Value::Float(zoom))?;

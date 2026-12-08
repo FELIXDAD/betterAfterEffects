@@ -400,6 +400,21 @@ impl H {
             other => panic!("{other:?}"),
         }
     }
+
+    /// Waits for the font scan: the type tool places the insertion point by
+    /// the laid out text.
+    fn fonts(&self) {
+        crate::ae_panels::character::prewarm();
+        let doc = bae_model::TextDocument::new("A", bae_motion::text::DEFAULT_FONT, 12.);
+        let start = std::time::Instant::now();
+        while crate::ae_panels::character::hit_layout(&doc).is_none() {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(15),
+                "font scan"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
 }
 
 impl H {

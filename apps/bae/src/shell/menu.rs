@@ -36,6 +36,10 @@ pub fn invocation(menu_id: &str) -> Invocation {
 
 /// Prefix of the ids of items modules contribute (`Registry<MenuItemSpec>`).
 const CONTRIBUTED: &str = "bae.menu:";
+/// Prefix of File ▸ Open Recent's items (then their index in the list).
+const RECENT: &str = "bae.recent:";
+/// The File submenu that lists the recent projects.
+const OPEN_RECENT: &str = "Open Recent";
 
 /// Actions a focused text field takes over from the Edit menu (their native key
 /// equivalents would otherwise never reach it).
@@ -199,6 +203,8 @@ pub struct AppMenu {
     /// Window ▸ Workspace ▸ Reset "<workspace>" to Saved Layout: id and text.
     reset: Option<(String, String)>,
     assign: Option<Submenu>,
+    /// File ▸ Open Recent and the projects it lists.
+    recent: Option<(Submenu, Vec<std::path::PathBuf>)>,
     assign_slots: Vec<(String, &'static str, Chord)>,
     /// Action ids modules handle (`bae_ui::menu::handled_actions`).
     actions: HashSet<String>,
@@ -217,19 +223,19 @@ impl AppMenu {
     pub fn new(contributed: &MenuTree, actions: HashSet<String>) -> muda::Result<Self> {
         let menu = Menu::new();
         let mut items: HashMap<String, Contributed> = HashMap::new();
-        let mut assign = None;
+        let mut special = Special::default();
         for (title, entries) in &contributed.menus {
             if title == APP_MENU {
                 // The macOS application menu, under the application's name.
                 if cfg!(target_os = "macos") {
                     let app = Submenu::new(bae_platform::APP_NAME, true);
-                    append_entries(&app, entries, &mut items, &mut assign)?;
+                    append_entries(&app, entries, &mut items, &mut special)?;
                     menu.append(&app)?;
                 }
                 continue;
             }
             let sub = Submenu::new(menu_text(tr(title), menu_mnemonic(title)), true);
-            append_entries(&sub, entries, &mut items, &mut assign)?;
+            append_entries(&sub, entries, &mut items, &mut special)?;
             #[cfg(target_os = "macos")]
             if title == "View" {
                 sub.append(&PredefinedMenuItem::separator())?;
@@ -267,7 +273,8 @@ impl AppMenu {
             undo,
             redo,
             reset,
-            assign,
+            assign: special.assign,
+            recent: special.recent.map(|sub| (sub, Vec::new())),
             assign_slots,
             actions,
             generation: 0,
@@ -318,8 +325,33 @@ impl AppMenu {
     /// The invocation of a contributed item (`None` for ids this menu did not
     /// make, which [`invocation`] decodes).
     pub fn contributed_invocation(&self, menu_id: &str) -> Option<Invocation> {
+        if menu_id.starts_with(RECENT) {
+            return recent_invocation(&self.recent.as_ref()?.1, menu_id);
+        }
         let id = menu_id.strip_prefix(CONTRIBUTED)?;
         self.contributed.get(id).map(|c| c.spec.invocation())
+    }
+
+    /// File ▸ Open Recent lists `paths` (newest first), greyed when empty.
+    pub fn set_recent(&mut self, paths: Vec<std::path::PathBuf>) {
+        let Some((sub, shown)) = &mut self.recent else {
+            return;
+        };
+        if *shown == paths {
+            return;
+        }
+        while sub.remove_at(0).is_some() {}
+        for (i, path) in paths.iter().enumerate() {
+            let item = MenuItem::with_id(
+                format!("{RECENT}{i}"),
+                native_text(&path.display().to_string()),
+                true,
+                None,
+            );
+            let _ = sub.append(&item);
+        }
+        sub.set_enabled(!paths.is_empty());
+        *shown = paths;
     }
 
     /// The shortcut shown on a contributed item (its native key equivalent).
@@ -587,11 +619,25 @@ fn predefined(spec: &MenuItemSpec) -> Option<PredefinedMenuItem> {
 }
 
 /// Appends resolved menu entries (items, separators, submenus) to `menu`.
+/// Open Project on the recent project File ▸ Open Recent's item `menu_id`
+/// stands for.
+fn recent_invocation(paths: &[std::path::PathBuf], menu_id: &str) -> Option<Invocation> {
+    let index = menu_id.strip_prefix(RECENT)?.parse::<usize>().ok()?;
+    crate::shell::open_files_invocation(std::slice::from_ref(paths.get(index)?))
+}
+
+/// Submenus the menu bar fills itself.
+#[derive(Default)]
+struct Special {
+    assign: Option<Submenu>,
+    recent: Option<Submenu>,
+}
+
 fn append_entries(
     menu: &Submenu,
     entries: &[MenuEntry],
     items: &mut HashMap<String, Contributed>,
-    assign: &mut Option<Submenu>,
+    special: &mut Special,
 ) -> muda::Result<()> {
     for e in entries {
         match e {
@@ -641,9 +687,14 @@ fn append_entries(
                     !entries.is_empty(),
                 );
                 if title == "Assign Shortcut to Workspace" {
-                    *assign = Some(sub.clone());
+                    special.assign = Some(sub.clone());
                 }
-                append_entries(&sub, entries, items, assign)?;
+                if title == OPEN_RECENT {
+                    // Its items are the recent projects (AppMenu::set_recent).
+                    special.recent = Some(sub.clone());
+                } else {
+                    append_entries(&sub, entries, items, special)?;
+                }
                 menu.append(&sub)?;
             }
         }
@@ -889,6 +940,21 @@ mod tests {
             parse("F3")
         );
         assert_eq!(shown(ids::OPEN_PANEL, panel("timeline")), None);
+    }
+
+    /// File ▸ Open Recent's items open their project like File ▸ Open
+    /// Project (the same command, so the same unsaved-changes question).
+    #[test]
+    fn open_recent_items_open_their_project() {
+        let paths = [
+            std::path::PathBuf::from("/work/新片.bae"),
+            std::path::PathBuf::from("/work/Film.aep"),
+        ];
+        let inv = recent_invocation(&paths, &format!("{RECENT}1")).unwrap();
+        assert_eq!(inv.id, ids::OPEN_PROJECT);
+        assert_eq!(inv.params["path"], "/work/Film.aep");
+        assert!(recent_invocation(&paths, &format!("{RECENT}2")).is_none());
+        assert!(recent_invocation(&paths, "bae.menu:x").is_none());
     }
 
     /// The File menu is AE's (New ▸, Open Project…, Open Recent ▸ …) with AE's

@@ -31,6 +31,11 @@ pub fn load(dirs: &bae_platform::AppDirs) -> Vec<RecentProject> {
         .collect()
 }
 
+/// The paths of [`load`] (File ▸ Open Recent).
+pub fn paths(dirs: &bae_platform::AppDirs) -> Vec<PathBuf> {
+    load(dirs).into_iter().map(|r| r.path).collect()
+}
+
 fn read(file: &Path) -> Vec<RecentProject> {
     std::fs::read_to_string(file)
         .ok()

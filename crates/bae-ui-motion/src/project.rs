@@ -1200,9 +1200,21 @@ impl Panel for ProjectPanel {
                     .find(|(r, _)| r.contains(p))
                     .map(|(_, f)| f.clone())
             });
-            // AE projects dropped here are imported, as in AE.
+            // AE projects dropped here are imported, as in AE; a BAE
+            // project opens.
             crate::import::take_drop(ui.ctx());
-            crate::import::drop_paths(cx, &dropped, folder, None);
+            let (projects, files): (Vec<_>, Vec<_>) = dropped
+                .into_iter()
+                .partition(|p| crate::import::is_bae_project(p));
+            if let Some(project) = projects.first() {
+                cx.invoke_with(
+                    bae_ui::action::ids::OPEN_PROJECT,
+                    serde_json::json!({ "path": project }),
+                );
+            }
+            if !files.is_empty() {
+                crate::import::drop_paths(cx, &files, folder, None);
+            }
         }
         // Footage and comps dragged onto New Composition: New Comp from
         // Selection with them (AE: one item makes its comp and opens it).

@@ -1,7 +1,8 @@
-//! File ▸ Open Project on an After Effects project (`.aep`, #866): read on a
-//! worker, since a big project takes seconds; a progress window meanwhile
-//! (the UI keeps drawing); then it replaces the open project as an untitled
-//! one named after the `.aep` (`view_state::open_ae_project`).
+//! File ▸ Open Project, once the unsaved changes were dealt with: the
+//! project is read on a worker, since a big one takes seconds, with AE's
+//! progress window meanwhile (the UI keeps drawing); then it replaces the
+//! open project (`view_state::open_read_project`). After Effects projects
+//! (`.aep`, #866) open as an untitled project named after the file.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -9,18 +10,17 @@ use std::sync::mpsc;
 use bae_interop_ae::ImportReport;
 use bae_package::OpenedProject;
 
-use crate::document::Document;
 use crate::i18n::tr;
 
-type Read = anyhow::Result<(OpenedProject, ImportReport)>;
+type Read = anyhow::Result<(OpenedProject, Option<ImportReport>)>;
 
-/// An After Effects project being read.
-pub(super) struct AeOpen {
+/// A project being read.
+pub(super) struct ProjectRead {
     pub path: PathBuf,
     rx: mpsc::Receiver<Read>,
 }
 
-impl AeOpen {
+impl ProjectRead {
     /// Starts reading `path`; `wake` runs on the worker when it is done.
     pub fn start(
         path: PathBuf,
@@ -32,15 +32,15 @@ impl AeOpen {
         let file = path.clone();
         let failed = tx.clone();
         let spawned = std::thread::Builder::new()
-            .name("bae-open-aep".into())
+            .name("bae-open-project".into())
             .spawn(move || {
-                let _ = tx.send(Document::load_ae(&file, &lookup));
+                let _ = tx.send(crate::files::read_project(&file, &lookup));
                 wake();
             });
         if let Err(error) = spawned {
             let _ = failed.send(Err(error.into()));
         }
-        AeOpen { path, rx }
+        ProjectRead { path, rx }
     }
 
     /// The project once it is read.
@@ -57,7 +57,7 @@ impl AeOpen {
 
 /// AE's "Open Project" progress window while the project is read.
 pub(super) fn progress(ctx: &egui::Context, path: &Path) {
-    let id = egui::Id::new("bae.open-ae-project");
+    let id = egui::Id::new("bae.open-project");
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

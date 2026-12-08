@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use bae_anim::EvaluatedLayer;
 use bae_gpu::GpuContext;
-use bae_model::{TextDocument, Time};
+use bae_model::{FillAndStroke, TextDocument, Time};
 use bae_render::{
     ContentPlane, CustomContent, EncodeContext, GpuImage, IRect, LayerSource, RenderError,
     SourceProvider, SourceRequest,
@@ -64,27 +64,62 @@ fn encode_clipped(
     transform: Affine,
     mut viewport: Option<Rect>,
 ) {
-    for run in &text.runs {
-        for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
-            if opacity < 1.0 {
-                let clip = viewport.get_or_insert_with(|| {
-                    transform
-                        .transform_rect_bbox(text.bounds(true).unwrap_or_default())
-                        .inflate(1.0, 1.0)
-                });
-                scene.push_layer(
-                    peniko::Fill::NonZero,
-                    peniko::Mix::Normal,
-                    opacity,
-                    Affine::IDENTITY,
-                    clip,
-                );
-            }
-            encode_batch(scene, run, matrix, glyphs, paint);
-            if opacity < 1.0 {
-                scene.pop_layer();
-            }
-        });
+    for &pass in Pass::of(text.fill_and_stroke) {
+        for run in &text.runs {
+            for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
+                let paint = pass.keep(paint);
+                if paint.fill.is_none() && paint.stroke.is_none() {
+                    return;
+                }
+                if opacity < 1.0 {
+                    let clip = viewport.get_or_insert_with(|| {
+                        transform
+                            .transform_rect_bbox(text.bounds(true).unwrap_or_default())
+                            .inflate(1.0, 1.0)
+                    });
+                    scene.push_layer(
+                        peniko::Fill::NonZero,
+                        peniko::Mix::Normal,
+                        opacity,
+                        Affine::IDENTITY,
+                        clip,
+                    );
+                }
+                encode_batch(scene, run, matrix, glyphs, paint);
+                if opacity < 1.0 {
+                    scene.pop_layer();
+                }
+            });
+        }
+    }
+}
+
+/// What one pass over the glyphs paints: fill and stroke character by
+/// character, or (More Options > Fill & Stroke) every stroke in one pass
+/// and every fill in another.
+#[derive(Clone, Copy)]
+enum Pass {
+    Both,
+    Fills,
+    Strokes,
+}
+
+impl Pass {
+    fn of(order: FillAndStroke) -> &'static [Pass] {
+        match order {
+            FillAndStroke::PerCharacter => &[Pass::Both],
+            FillAndStroke::AllFillsOverAllStrokes => &[Pass::Strokes, Pass::Fills],
+            FillAndStroke::AllStrokesOverAllFills => &[Pass::Fills, Pass::Strokes],
+        }
+    }
+
+    fn keep(self, mut paint: TextPaint) -> TextPaint {
+        match self {
+            Pass::Both => {}
+            Pass::Fills => paint.stroke = None,
+            Pass::Strokes => paint.fill = None,
+        }
+        paint
     }
 }
 
@@ -406,53 +441,61 @@ impl VectorDraw for TextLayout {
 /// order. Colour (COLR/bitmap) glyphs are drawn as their outlines.
 pub fn draw_cpu(ctx: &mut vello_cpu::RenderContext, text: &TextLayout, transform: Affine) {
     ctx.set_fill_rule(peniko::Fill::NonZero);
-    for run in &text.runs {
-        let outlines = glyph_outlines(run);
-        let mut paths = outlines.iter();
-        for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
-            if opacity < 1.0 {
-                ctx.push_layer(None, None, Some(opacity), None, None);
-            }
-            ctx.set_transform(matrix);
-            let fill = paint
-                .fill
-                .map(|c| cpu_paint(peniko::Brush::Solid(Color::new(c))));
-            let stroke = paint.stroke.map(|s| {
-                let style = bae_vector::StrokeStyle {
-                    width: s.width,
-                    join: s.join,
-                    miter_limit: s.miter_limit,
-                    ..bae_vector::StrokeStyle::default()
+    let outlines: Vec<_> = text.runs.iter().map(glyph_outlines).collect();
+    for &pass in Pass::of(text.fill_and_stroke) {
+        for (run, outlines) in text.runs.iter().zip(&outlines) {
+            let mut paths = outlines.iter();
+            for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
+                let paths = paths.by_ref().take(glyphs.len());
+                let paint = pass.keep(paint);
+                if paint.fill.is_none() && paint.stroke.is_none() {
+                    paths.for_each(drop);
+                    return;
                 }
-                .to_kurbo();
-                (style, cpu_paint(peniko::Brush::Solid(Color::new(s.color))))
+                if opacity < 1.0 {
+                    ctx.push_layer(None, None, Some(opacity), None, None);
+                }
+                ctx.set_transform(matrix);
+                let fill = paint
+                    .fill
+                    .map(|c| cpu_paint(peniko::Brush::Solid(Color::new(c))));
+                let stroke = paint.stroke.map(|s| {
+                    let style = bae_vector::StrokeStyle {
+                        width: s.width,
+                        join: s.join,
+                        miter_limit: s.miter_limit,
+                        ..bae_vector::StrokeStyle::default()
+                    }
+                    .to_kurbo();
+                    (style, cpu_paint(peniko::Brush::Solid(Color::new(s.color))))
+                });
+                for path in paths.flatten() {
+                    let paint_fill = |ctx: &mut vello_cpu::RenderContext| {
+                        if let Some(f) = &fill {
+                            ctx.set_paint(f.clone());
+                            ctx.fill_path(path);
+                        }
+                    };
+                    let paint_stroke = |ctx: &mut vello_cpu::RenderContext| {
+                        if let Some((style, brush)) = &stroke {
+                            ctx.set_paint(brush.clone());
+                            ctx.set_stroke(style.clone());
+                            ctx.stroke_path(path);
+                        }
+                    };
+                    if paint.stroke_over_fill {
+                        paint_fill(ctx);
+                        paint_stroke(ctx);
+                    } else {
+                        paint_stroke(ctx);
+                        paint_fill(ctx);
+                    }
+                }
+                if opacity < 1.0 {
+                    ctx.pop_layer();
+                }
             });
-            for path in paths.by_ref().take(glyphs.len()).flatten() {
-                let paint_fill = |ctx: &mut vello_cpu::RenderContext| {
-                    if let Some(f) = &fill {
-                        ctx.set_paint(f.clone());
-                        ctx.fill_path(path);
-                    }
-                };
-                let paint_stroke = |ctx: &mut vello_cpu::RenderContext| {
-                    if let Some((style, brush)) = &stroke {
-                        ctx.set_paint(brush.clone());
-                        ctx.set_stroke(style.clone());
-                        ctx.stroke_path(path);
-                    }
-                };
-                if paint.stroke_over_fill {
-                    paint_fill(ctx);
-                    paint_stroke(ctx);
-                } else {
-                    paint_stroke(ctx);
-                    paint_fill(ctx);
-                }
-            }
-            if opacity < 1.0 {
-                ctx.pop_layer();
-            }
-        });
+        }
     }
 }
 

@@ -285,11 +285,8 @@ fn text_section(
         fill_on,
         fill,
         change,
-        |on, c| {
-            let mut c = c.unwrap_or([1.0, 1.0, 1.0, 1.0]);
-            c[3] = if on { 1.0 } else { 0.0 };
-            json!({ "fill_color": c })
-        },
+        // Each character keeps its own color.
+        |on, _| json!({ "fill": on }),
         |c| json!({ "fill_color": c }),
     );
     let stroke = styles.character(|s| s.stroke_color);

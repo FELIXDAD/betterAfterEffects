@@ -352,7 +352,7 @@ pub(crate) fn active_camera(comp: &EvaluatedComp, size: DVec2) -> Camera {
     comp.camera
         .and_then(|i| comp.layers.get(i)?.camera.as_ref())
         .map_or_else(
-            || Camera::default_for(size.x as u32, size.y as u32),
+            || Camera::default_for(size.x as u32, size.y as u32, comp.pixel_aspect),
             |c| Camera::new(c.world_matrix, c.zoom),
         )
 }

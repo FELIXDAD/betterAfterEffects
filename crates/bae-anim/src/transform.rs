@@ -113,6 +113,16 @@ impl Transform {
     }
 }
 
+/// AE's camera for a comp without a camera layer (AE-CMP-403): the
+/// [`default_camera_zoom`](crate::default_camera_zoom) (2666.67 for 1920 ×
+/// 1080, and for 1440 × 1080 at 4:3 pixels) at `(W/2, H/2, −zoom)` looking
+/// along +z, so z = 0 shows as in 2D. Camera space → comp space, and the zoom.
+pub fn default_camera(width: u32, height: u32, pixel_aspect: f64) -> (DMat4, f64) {
+    let zoom = crate::default_camera_zoom(width, pixel_aspect);
+    let position = DVec3::new(f64::from(width) / 2.0, f64::from(height) / 2.0, -zoom);
+    (DMat4::from_translation(position), zoom)
+}
+
 /// `Rx(x) · Ry(y) · Rz(z)`: Z is applied first, then Y, then X.
 fn xyz_rotation(r: DVec3) -> DMat4 {
     DMat4::from_rotation_x(r.x.to_radians())
