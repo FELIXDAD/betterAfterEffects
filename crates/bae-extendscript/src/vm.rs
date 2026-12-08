@@ -16,6 +16,7 @@ use crate::ast::{BinaryOp, UnaryOp};
 use crate::compile::{Code, Op, Reg, Slot};
 use crate::heap::*;
 use crate::number::{number_to_string, string_to_number};
+use crate::regexp::{Captures, Failed, Flags, Regex, Regexps};
 
 /// A native function: `this`, the arguments, whether called with `new`.
 pub type NativeFn = fn(&mut Vm, &NativeCall) -> Result<Value, Value>;
@@ -86,6 +87,9 @@ pub struct Realm {
     pub boolean_proto: Obj,
     pub error_protos: [Obj; 9],
     pub eval: Obj,
+    pub regexp_proto: Obj,
+    pub regexp_ctor: Obj,
+    pub date_proto: Obj,
 }
 
 /// Atoms the VM uses itself.
@@ -102,7 +106,15 @@ pub struct Names {
     pub value_of: Atom,
     pub arguments: Atom,
     pub number: Atom,
+    pub last_index: Atom,
+    /// The operator method names, as [`OPERATORS`].
+    pub operators: [Atom; OPERATORS.len()],
 }
+
+/// Operators a class can define as methods (`V.prototype["+"]`).
+pub const OPERATORS: [&str; 16] = [
+    "+", "-", "*", "/", "%", "^", "<<", ">>", ">>>", "&", "|", "==", "===", "<", "<=", "~",
+];
 
 struct Frame {
     code: Rc<Code>,
@@ -136,6 +148,12 @@ pub struct Vm {
     /// The top frame's program counter (`Frame::pc` holds it for the
     /// frames below).
     pc: usize,
+    /// libregexp's runtime, made at the first regular expression.
+    regexps: Option<Regexps>,
+    /// The last successful match (`RegExp.$1`, `RegExp.lastMatch` …).
+    pub last_match: Option<(Str, Captures)>,
+    /// `$.locale` (`localize` picks texts by it).
+    pub locale: String,
     reentry: u32,
     /// Set from another thread to stop the running script.
     pub interrupt: Arc<AtomicBool>,
@@ -167,6 +185,8 @@ impl Vm {
             value_of: atoms.intern_str("valueOf"),
             arguments: atoms.intern_str("arguments"),
             number: atoms.intern_str("number"),
+            last_index: atoms.intern_str("lastIndex"),
+            operators: OPERATORS.map(|o| atoms.intern_str(o)),
         };
         let mut heap = Heap::default();
         let object_proto = heap.alloc(Object::new(None, Class::Object, Kind::Ordinary));
@@ -184,6 +204,8 @@ impl Vm {
         let number_proto = proto(Class::Number, Kind::Number(0.0));
         let boolean_proto = proto(Class::Boolean, Kind::Boolean(false));
         let global = proto(Class::Global, Kind::Ordinary);
+        let regexp_proto = proto(Class::Object, Kind::Ordinary);
+        let date_proto = proto(Class::Date, Kind::Date(f64::NAN));
         let base_error = proto(Class::Error, Kind::Ordinary);
         let mut error_protos = [base_error; 9];
         for p in error_protos.iter_mut().skip(1) {
@@ -199,6 +221,9 @@ impl Vm {
             boolean_proto,
             error_protos,
             eval: global,
+            regexp_proto,
+            regexp_ctor: global,
+            date_proto,
         };
         let mut vm = Vm {
             heap,
@@ -212,6 +237,9 @@ impl Vm {
             deadline: None,
             ticks: 0,
             pc: 0,
+            regexps: None,
+            last_match: None,
+            locale: "en_US".into(),
             file: Rc::from(""),
             throw_line: 0,
         };
@@ -364,14 +392,14 @@ impl Vm {
             Value::Number(_) => "number",
             Value::String(_) => "string",
             Value::Object(o) => match self.heap.get(*o).kind {
-                Kind::Closure { .. } | Kind::Native { .. } => "function",
+                Kind::Closure { .. } | Kind::Native { .. } | Kind::RegExp(_) => "function",
                 _ => "object",
             },
         }
     }
 
     pub fn is_callable(&self, v: &Value) -> bool {
-        matches!(v, Value::Object(o) if matches!(self.heap.get(*o).kind, Kind::Closure { .. } | Kind::Native { .. }))
+        matches!(v, Value::Object(o) if matches!(self.heap.get(*o).kind, Kind::Closure { .. } | Kind::Native { .. } | Kind::RegExp(_)))
     }
 
     pub fn to_boolean(&self, v: &Value) -> bool {
@@ -382,6 +410,11 @@ impl Vm {
             Value::String(s) => !s.units.is_empty(),
             Value::Object(_) => true,
         }
+    }
+
+    /// Dates convert with the string hint where no hint is given (`+`, `==`).
+    fn is_date(&self, v: &Value) -> bool {
+        matches!(v, Value::Object(o) if matches!(self.heap.get(*o).kind, Kind::Date(_)))
     }
 
     /// ToPrimitive; `string_hint` prefers toString (else valueOf first).
@@ -501,6 +534,12 @@ impl Vm {
 
     /// `o[key]`, along the prototype chain.
     pub fn get(&mut self, o: Obj, key: Key) -> Result<Value, Value> {
+        if o == self.realm.regexp_ctor
+            && let Key::Atom(a) = key
+            && let Some(v) = crate::builtins::regexp_static(self, a)
+        {
+            return Ok(v);
+        }
         let mut cur = Some(o);
         while let Some(c) = cur {
             if let Some(v) = self.get_own(c, key) {
@@ -798,8 +837,8 @@ impl Vm {
         if let (Value::Number(x), Value::Number(y)) = (a, b) {
             return Ok(Value::Number(x + y));
         }
-        let pa = self.to_primitive(a, false)?;
-        let pb = self.to_primitive(b, false)?;
+        let pa = self.to_primitive(a, self.is_date(a))?;
+        let pb = self.to_primitive(b, self.is_date(b))?;
         if matches!(pa, Value::String(_)) || matches!(pb, Value::String(_)) {
             let sa = self.to_str(&pa)?;
             let sb = self.to_str(&pb)?;
@@ -839,11 +878,11 @@ impl Vm {
                 self.loose_equals(a, &n)?
             }
             (Object(_), Number(_) | String(_)) => {
-                let p = self.to_primitive(a, false)?;
+                let p = self.to_primitive(a, self.is_date(a))?;
                 self.loose_equals(&p, b)?
             }
             (Number(_) | String(_), Object(_)) => {
-                let p = self.to_primitive(b, false)?;
+                let p = self.to_primitive(b, self.is_date(b))?;
                 self.loose_equals(a, &p)?
             }
             _ => self.strict_equals(a, b),
@@ -885,8 +924,59 @@ impl Vm {
         Ok(false)
     }
 
+    /// An operator method of either operand (ExtendScript's operator
+    /// overloading): the left one's with `(right, false)`, else the right
+    /// one's with `(left, true)`; `>` and `>=` swap into `<` and `<=`, `!=`
+    /// and `!==` negate `==` and `===`.
+    fn overloaded(&mut self, op: BinaryOp, a: &Value, b: &Value) -> Result<Option<Value>, Value> {
+        use BinaryOp::*;
+        let (i, a, b, negate) = match op {
+            Add => (0, a, b, false),
+            Sub => (1, a, b, false),
+            Mul => (2, a, b, false),
+            Div => (3, a, b, false),
+            Mod => (4, a, b, false),
+            BitXor => (5, a, b, false),
+            Shl => (6, a, b, false),
+            Shr => (7, a, b, false),
+            UShr => (8, a, b, false),
+            BitAnd => (9, a, b, false),
+            BitOr => (10, a, b, false),
+            Eq => (11, a, b, false),
+            Ne => (11, a, b, true),
+            StrictEq => (12, a, b, false),
+            StrictNe => (12, a, b, true),
+            Lt => (13, a, b, false),
+            Gt => (13, b, a, false),
+            Le => (14, a, b, false),
+            Ge => (14, b, a, false),
+            _ => return Ok(None),
+        };
+        let name = Key::Atom(self.names.operators[i]);
+        for (object, other, reversed) in [(a, b, false), (b, a, true)] {
+            if let Value::Object(o) = object {
+                let f = self.get(*o, name)?;
+                if self.is_callable(&f) {
+                    let args = vec![other.clone(), Value::Bool(reversed)];
+                    let r = self.call(&f, object.clone(), args)?;
+                    return Ok(Some(if negate {
+                        Value::Bool(!self.to_boolean(&r))
+                    } else {
+                        r
+                    }));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     fn binary(&mut self, op: BinaryOp, a: &Value, b: &Value) -> Result<Value, Value> {
         use BinaryOp::*;
+        if (matches!(a, Value::Object(_)) || matches!(b, Value::Object(_)))
+            && let Some(r) = self.overloaded(op, a, b)?
+        {
+            return Ok(r);
+        }
         if let (Value::Number(x), Value::Number(y)) = (a, b) {
             let (x, y) = (*x, *y);
             let n = match op {
@@ -958,6 +1048,14 @@ impl Vm {
     }
 
     fn unary(&mut self, op: UnaryOp, v: &Value) -> Result<Value, Value> {
+        // Operator methods: unary `-` and `~` are called without arguments.
+        if let (Value::Object(o), UnaryOp::Neg | UnaryOp::BitNot) = (v, op) {
+            let i = if op == UnaryOp::Neg { 1 } else { 15 };
+            let f = self.get(*o, Key::Atom(self.names.operators[i]))?;
+            if self.is_callable(&f) {
+                return self.call(&f, v.clone(), Vec::new());
+            }
+        }
         Ok(match op {
             UnaryOp::Neg => Value::Number(-self.to_number(v)?),
             UnaryOp::Plus => Value::Number(self.to_number(v)?),
@@ -1089,6 +1187,15 @@ impl Vm {
                     },
                 )
             }
+            Kind::RegExp(_) => crate::builtins::regexp_exec(
+                self,
+                &NativeCall {
+                    this: Value::Object(o),
+                    args,
+                    construct: false,
+                    callee: o,
+                },
+            ),
             Kind::Closure { .. } => {
                 if self.reentry >= MAX_REENTRY {
                     return self.throw(ErrorKind::Internal, "Stack overrun");
@@ -1687,11 +1794,17 @@ impl Vm {
                     reg!(d) = Value::Object(self.new_array(elems));
                 }
                 Op::Hole(r) => reg!(r) = Value::Hole,
-                Op::RegExp(_, _) => {
-                    return self.throw(
-                        ErrorKind::Syntax,
-                        "Regular expressions are not supported yet",
-                    );
+                Op::RegExp(d, i) => {
+                    let literal = &code.regexps[i as usize];
+                    let re = match literal.compiled.get() {
+                        Some(re) => re.clone(),
+                        None => {
+                            let (pattern, flags) = (literal.pattern.clone(), literal.flags.clone());
+                            let re = self.compile_regexp(pattern, &flags.units)?;
+                            literal.compiled.get_or_init(|| re).clone()
+                        }
+                    };
+                    reg!(d) = Value::Object(self.regexp_object(re));
                 }
                 Op::Closure(d, i) => {
                     let scope = self.frames.last().unwrap().scope;
@@ -1981,18 +2094,83 @@ impl Vm {
                 self.enter_closure(o, this, &args, construct, Some(dst), false)?;
                 Ok(None)
             }
+            Kind::RegExp(_) if !construct => {
+                let call = NativeCall {
+                    this: Value::Object(o),
+                    args,
+                    construct,
+                    callee: o,
+                };
+                self.reentry += 1;
+                let r = crate::builtins::regexp_exec(self, &call);
+                self.reentry -= 1;
+                self.stack[dst] = r?;
+                Ok(None)
+            }
             _ => fail(self, f),
+        }
+    }
+
+    /// Compiles a regular expression (`flags` from "gim").
+    pub fn compile_regexp(&mut self, source: Str, flags: &[u16]) -> Result<Rc<Regex>, Value> {
+        let Some(flags) = Flags::parse(flags) else {
+            let text = String::from_utf16_lossy(flags);
+            return self.throw(
+                ErrorKind::Syntax,
+                &format!("Invalid regular expression flags {text}"),
+            );
+        };
+        let interrupt = self.interrupt.clone();
+        let regexps = self.regexps.get_or_insert_with(|| Regexps::new(interrupt));
+        match regexps.compile(source, flags) {
+            Ok(re) => Ok(Rc::new(re)),
+            Err(message) => self.throw(ErrorKind::Syntax, &message),
+        }
+    }
+
+    /// A new RegExp object for `re` (`lastIndex` 0).
+    pub fn regexp_object(&mut self, re: Rc<Regex>) -> Obj {
+        let proto = self.realm.regexp_proto;
+        let fixed = READ_ONLY | DONT_ENUM | DONT_DELETE;
+        let source = Value::String(re.source.clone());
+        let flags = re.flags;
+        let o = self
+            .heap
+            .alloc(Object::new(Some(proto), Class::RegExp, Kind::RegExp(re)));
+        self.define(o, "source", source, fixed);
+        self.define(o, "global", Value::Bool(flags.global), fixed);
+        self.define(o, "ignoreCase", Value::Bool(flags.ignore_case), fixed);
+        self.define(o, "multiline", Value::Bool(flags.multiline), fixed);
+        self.define(o, "lastIndex", Value::Number(0.0), DONT_ENUM | DONT_DELETE);
+        o
+    }
+
+    /// The first match of `re` in `text` at or after `start`; a match
+    /// becomes `RegExp.lastMatch` and the rest.
+    pub fn regexp_match(
+        &mut self,
+        re: &Regex,
+        text: &Str,
+        start: usize,
+    ) -> Result<Option<Captures>, Value> {
+        let interrupt = self.interrupt.clone();
+        let regexps = self.regexps.get_or_insert_with(|| Regexps::new(interrupt));
+        match regexps.exec(re, &text.units, start, self.deadline) {
+            Ok(Some(m)) => {
+                self.last_match = Some((text.clone(), m.clone()));
+                Ok(Some(m))
+            }
+            Ok(None) => Ok(None),
+            Err(Failed::Stopped) => self.throw(ErrorKind::Internal, "Execution halted"),
+            Err(Failed::OutOfMemory) => self.throw(ErrorKind::Internal, "Out of memory"),
         }
     }
 
     /// Source-like text for the value op `at` reads from `reg`
     /// (`app.project.item()`), rebuilt from the instructions that loaded
-    /// it; `None` for code read from JSXBIN, or a value that is not a
-    /// name, property or call chain.
+    /// it, as AE writes it in error messages (for JSXBIN code too); `None`
+    /// for a value that is not a name, property or call chain.
     fn describe(&self, code: &Code, at: usize, reg: Reg) -> Option<String> {
-        if code.hidden {
-            return None;
-        }
         let writer = writer_of(code, at, reg)?;
         let name = |a: Atom| self.atoms.name(a).to_rust();
         Some(match code.ops[writer] {
@@ -2100,7 +2278,7 @@ impl Vm {
             Ok(s) => s,
             Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
         };
-        let code = match crate::compile::compile_script(&script, &mut self.atoms, false) {
+        let code = match crate::compile::compile_script(&script, &mut self.atoms) {
             Ok(c) => c,
             Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
         };
