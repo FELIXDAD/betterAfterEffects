@@ -654,12 +654,9 @@ impl ExprEnv for Env<'_> {
     fn input_aspect(&self) -> f64 {
         self.values.aspect
     }
+    /// `index` counts the scalar parameters, as the expressions were parsed.
     fn param(&self, index: usize) -> f64 {
-        self.effect
-            .scalar_slots
-            .get(index)
-            .and_then(|&s| self.values.slots.get(s))
-            .map_or(0.0, |v| v[0])
+        self.values.slots[self.effect.scalar_slots[index]][0]
     }
 
     fn downsample(&self) -> [f64; 2] {
