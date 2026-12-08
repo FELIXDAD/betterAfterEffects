@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::a11y::Accessible as _;
 use crate::action::{ActionHandler, ActionInfo, Invocation, ids};
-use crate::dock::{Dock, Layout, PanelHost, PanelId, TabInfo};
+use crate::dock::{Dock, DocumentTab, DocumentTabAction, Layout, PanelHost, PanelId, TabInfo};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::keymap::{Chord, Keymap, KeymapBindings, KeymapOverrides};
@@ -1523,6 +1523,14 @@ impl PanelHost for Host<'_, '_> {
             return TabInfo::new(panel.as_str());
         }
         self.with_panel(panel, |p, cx| p.tab(cx))
+    }
+
+    fn document_tabs(&mut self, panel: &PanelId) -> Vec<DocumentTab> {
+        self.with_panel(panel, |p, cx| p.document_tabs(cx))
+    }
+
+    fn document_tab_action(&mut self, panel: &PanelId, key: &str, action: DocumentTabAction) {
+        self.with_panel(panel, |p, cx| p.document_tab_action(key, action, cx));
     }
 
     fn ui(&mut self, ui: &mut Ui, panel: &PanelId) {

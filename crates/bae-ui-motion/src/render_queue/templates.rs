@@ -243,14 +243,11 @@ impl Store {
     }
 
     pub fn snapshot(&self) -> Option<Arc<Library>> {
-        self.library
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.library.read().unwrap().clone()
     }
 
     pub(super) fn save(&self, name: &str, value: &Template) -> Result<(), String> {
-        let mut current = self.library.write().unwrap_or_else(|e| e.into_inner());
+        let mut current = self.library.write().unwrap();
         let mut library = current
             .as_deref()
             .cloned()
@@ -288,7 +285,7 @@ impl bae_gpu::WarmUp for Store {
             let saved = SettingsFile::<Library>::new(file).load().value;
             self.library
                 .write()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap()
                 .get_or_insert_with(|| Arc::new(saved));
         }
         Ok(())

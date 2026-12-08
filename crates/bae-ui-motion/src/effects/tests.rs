@@ -171,7 +171,7 @@ fn commands(r: PanelRequests) -> Vec<Invocation> {
 static LAST_EFFECT_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn last_effect() -> std::sync::MutexGuard<'static, ()> {
-    LAST_EFFECT_TURN.lock().unwrap_or_else(|e| e.into_inner())
+    LAST_EFFECT_TURN.lock().unwrap()
 }
 
 #[test]

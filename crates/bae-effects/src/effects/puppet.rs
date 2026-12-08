@@ -382,7 +382,7 @@ fn advance(trace: &mut Trace) -> bool {
 pub fn tracing() -> bool {
     TRACES
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap()
         .values()
         .any(|t| matches!(t, Trace::Pending { .. }))
 }
@@ -391,7 +391,7 @@ pub fn tracing() -> bool {
 /// taken: the value for Auto-traced Shapes (the viewer stores it, asking
 /// every frame, which also moves the read-back along).
 pub fn take_trace(effect: &PrimPath) -> Option<Value> {
-    let mut traces = TRACES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut traces = TRACES.lock().unwrap();
     if let Some(t) = traces.get_mut(effect)
         && advance(t)
     {
@@ -822,7 +822,7 @@ impl Puppet {
             mesh_key.extend(f.iter().map(|v| v.to_bits()));
         }
         let rounds = v.f(REFINEMENT).round().clamp(1.0, 20.0) as usize;
-        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = self.cache.lock().unwrap();
         let mesh = match &cache.mesh {
             Some((key, mesh)) if *key == mesh_key => mesh.clone(),
             _ => {
@@ -1038,7 +1038,7 @@ fn trace(
     let effect = &p.effect.path;
     let bounds = p.layer_bounds;
     let rt = gpu::runtime(target.gpu());
-    let mut traces = TRACES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut traces = TRACES.lock().unwrap();
     let same = |t: &Trace| match t {
         Trace::Pending { bounds: b, .. }
         | Trace::Ready { bounds: b, .. }

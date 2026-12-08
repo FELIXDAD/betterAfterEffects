@@ -95,7 +95,7 @@ impl AudioOptionsDialog {
             },
         );
         if outcome == Some(Outcome::Ok) {
-            *self.current.lock().unwrap_or_else(|e| e.into_inner()) = self.draft;
+            *self.current.lock().unwrap() = self.draft;
         }
         !matches!(outcome, Some(Outcome::Ok | Outcome::Cancel))
     }
@@ -119,7 +119,7 @@ impl AudioPanel {
     }
 
     fn options(&self) -> Options {
-        *self.options.lock().unwrap_or_else(|e| e.into_inner())
+        *self.options.lock().unwrap()
     }
 }
 

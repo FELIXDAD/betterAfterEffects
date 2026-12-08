@@ -107,7 +107,7 @@ impl Facts {
             return Facts::compute(cx);
         }
         let key = (cx.generation, std::ptr::from_ref(cx.stage) as usize);
-        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = CACHE.lock().unwrap();
         match *cache {
             Some((g, s, facts)) if (g, s) == key => facts,
             _ => {

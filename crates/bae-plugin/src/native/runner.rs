@@ -240,12 +240,11 @@ fn serve(request: Request, library: &mut Option<Library>, shm: &mut Option<Mappi
                 Err(e) => internal(e),
             }
         }
-        Request::PreRender(frame) => match library {
-            Some(lib) => lib
-                .pre_render(&frame)
-                .map_or_else(failed, Reply::PreRendered),
-            None => internal("no library loaded".into()),
-        },
+        Request::PreRender(frame) => library
+            .as_ref()
+            .expect("the host loads the library first")
+            .pre_render(&frame)
+            .map_or_else(failed, Reply::PreRendered),
         Request::Render {
             frame,
             shm: spec,
@@ -257,17 +256,12 @@ fn serve(request: Request, library: &mut Option<Library>, shm: &mut Option<Mappi
                     Err(e) => return internal(format!("cannot map shared memory: {e}")),
                 }
             }
-            let (Some(lib), Some(mem)) = (library.as_ref(), shm.as_mut()) else {
-                return internal("no library or shared memory".into());
-            };
+            // The host loads first, maps the memory with the first render and
+            // sizes it for the frame.
+            let lib = library.as_ref().expect("the host loads the library first");
+            let mem = shm.as_mut().expect("the first render maps the memory");
             let input_len = pixels::image_len(frame.format, rect(frame.input));
             let output_len = pixels::image_len(frame.format, rect(frame.request));
-            if output_offset < input_len
-                || output_offset > mem.len()
-                || output_len > mem.len() - output_offset
-            {
-                return internal("frame does not fit the shared memory".into());
-            }
             let (input, rest) = mem.split_at_mut(output_offset);
             lib.render(&frame, &input[..input_len], &mut rest[..output_len])
                 .map_or_else(failed, Reply::Rendered)
@@ -288,9 +282,11 @@ struct Runner {
 }
 
 impl Runner {
-    fn kill(mut self) {
+    /// Stops the process; its exit status. One that already exited keeps
+    /// its own (a crash's signal or code).
+    fn kill(mut self) -> Option<std::process::ExitStatus> {
         let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.child.wait().ok()
     }
 }
 
@@ -481,10 +477,7 @@ impl RunnerClient {
         request: &Request,
         timeout: Duration,
     ) -> Result<Reply, CallError> {
-        let runner = state
-            .runner
-            .as_mut()
-            .ok_or_else(|| CallError::Failed("runner not started".into()))?;
+        let runner = state.runner.as_mut().expect("started before the exchange");
         let sent = write_message(&mut runner.stdin, request);
         #[cfg(unix)]
         let sent = sent.and_then(|()| match request {
@@ -495,25 +488,15 @@ impl RunnerClient {
                 .send_fd(&runner.stdin),
             _ => Ok(()),
         });
+        let mut crashed = false;
         let outcome = match sent {
             Err(e) => Err(format!("the plugin process stopped ({e})")),
             Ok(()) => match runner.replies.recv_timeout(timeout) {
                 Ok(Ok(bytes)) => serde_json::from_slice::<Response>(&bytes)
                     .map_err(|e| format!("bad reply from the plugin process: {e}")),
                 Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => {
-                    // The channel closed: the process is exiting (give it a moment).
-                    let mut status = None;
-                    for _ in 0..50 {
-                        status = runner.child.try_wait().ok().flatten();
-                        if status.is_some() {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
-                    Err(match status {
-                        Some(s) => format!("the plugin process crashed ({s})"),
-                        None => "the plugin process crashed".to_owned(),
-                    })
+                    crashed = true;
+                    Err("the plugin process crashed".to_owned())
                 }
                 Err(RecvTimeoutError::Timeout) => Err(format!(
                     "the plugin did not respond within {} s and was stopped",
@@ -528,9 +511,11 @@ impl RunnerClient {
                 }
                 Ok(response.reply)
             }
-            Err(message) => {
-                if let Some(r) = state.runner.take() {
-                    r.kill();
+            Err(mut message) => {
+                let status = state.runner.take().and_then(Runner::kill);
+                // Its output closed as it exited: the status is the crash's.
+                if crashed && let Some(status) = status {
+                    message = format!("{message} ({status})");
                 }
                 Err(CallError::Crashed {
                     message,
@@ -547,13 +532,19 @@ impl RunnerClient {
         request: &Request,
         timeout: Duration,
     ) -> Result<Reply, CallError> {
+        self.ensure_running(state)?;
+        self.exchange(state, request, timeout)
+    }
+
+    /// Starts the runner when it is not running (unless crashes disabled it).
+    fn ensure_running(&self, state: &mut ClientState) -> Result<(), CallError> {
         if self.crashes.lock().disabled {
             return Err(CallError::Disabled);
         }
         if state.runner.is_none() {
             self.spawn(state)?;
         }
-        self.exchange(state, request, timeout)
+        Ok(())
     }
 
     /// `pre_render` in the runner.
@@ -574,16 +565,11 @@ impl RunnerClient {
     pub fn render<R>(
         &self,
         frame: &FrameRequest,
-        write_input: impl FnOnce(&mut [u8]),
+        write_input: impl FnOnce(&mut [u8]) -> Result<(), CallError>,
         read_output: impl FnOnce(RenderOut, &[u8]) -> R,
     ) -> Result<R, CallError> {
         let mut state = self.lane(frame.effect);
-        if self.crashes.lock().disabled {
-            return Err(CallError::Disabled);
-        }
-        if state.runner.is_none() {
-            self.spawn(&mut state)?;
-        }
+        self.ensure_running(&mut state)?;
         let input_len = pixels::image_len(frame.format, rect(frame.input));
         let output_offset = input_len;
         let output_len = pixels::image_len(frame.format, rect(frame.request));
@@ -599,7 +585,7 @@ impl RunnerClient {
         }
         let mapped = state.runner.as_ref().is_some_and(|r| r.shm_mapped);
         let shm = state.shm.as_mut().expect("created above");
-        write_input(&mut shm.map[..input_len]);
+        write_input(&mut shm.map[..input_len])?;
         let spec = (!mapped).then(|| shm.spec());
         let request = Request::Render {
             frame: frame.clone(),
