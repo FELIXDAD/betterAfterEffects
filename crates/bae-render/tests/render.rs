@@ -485,6 +485,7 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/img"),
             name: "img".into(),
+            exr_root_rgba: false,
             psd_layer: None,
             file_revision: 0,
             file: Some(path),
@@ -564,6 +565,7 @@ fn movie_footage_decodes_downscaled_at_half_resolution() {
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/clip"),
             name: "clip".into(),
+            exr_root_rgba: false,
             psd_layer: None,
             file_revision: 0,
             file: Some(path),
@@ -647,6 +649,7 @@ fn renderers_on_one_gpu_share_footage_decoders() {
                 LayerContent::Footage(bae_render::FootageRef {
                     asset: p(&format!("/assets/clip{i}")),
                     name: format!("clip{i}"),
+                    exr_root_rgba: false,
                     psd_layer: None,
                     file_revision: 0,
                     file: Some(path.clone()),
@@ -704,6 +707,7 @@ fn photoshop_masks_reach_the_frame_cache_and_gpu() {
             sequence: None,
             alphabetical: false,
             file_revision: 0,
+            exr_root_rgba: false,
             psd_layer: Some(LayerImage {
                 key: LayerKey::Id(id),
                 canvas: false,
@@ -784,6 +788,7 @@ fn frame_mix_blends_neighbouring_sequence_frames() {
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/seq"),
             name: "seq".into(),
+            exr_root_rgba: false,
             psd_layer: None,
             file_revision: 0,
             file: Some(dir.path().join("seq_0000.png")),
@@ -1044,6 +1049,7 @@ fn bicubic_sampling_matches_ae() {
             LayerContent::Footage(bae_render::FootageRef {
                 asset: p("/assets/img"),
                 name: "img".into(),
+                exr_root_rgba: false,
                 psd_layer: None,
                 file_revision: 0,
                 file: Some(path.clone()),
@@ -1107,6 +1113,7 @@ fn missing_and_unreadable_footage_draws_colour_bars() {
             LayerContent::Footage(bae_render::FootageRef {
                 asset: p("/assets/clip"),
                 name: "clip.mov".into(),
+                exr_root_rgba: false,
                 psd_layer: None,
                 file_revision: 0,
                 file: file.clone(),

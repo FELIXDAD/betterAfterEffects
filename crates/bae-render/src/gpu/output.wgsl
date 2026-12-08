@@ -53,7 +53,9 @@ fn fs_out(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     } else if all(p >= vec2<i32>(0)) && all(p < size) {
         c = textureLoad(t_in, p, 0);
     }
-    c.a = clamp(c.a, 0.0, 1.0);
+    if params.mode.y == 0u {
+        c.a = clamp(c.a, 0.0, 1.0);
+    }
     // Viewer display (AE Exposure, Show Channel): never in exports.
     if params.bg.w != 0.0 {
         c = vec4<f32>(c.rgb * exp2(params.bg.w), c.a);
@@ -80,9 +82,7 @@ fn fs_out(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     if ch == 0u || ch == 5u {
         c = display_color(c);
     }
-    if params.mode.y == 0u {
-        c = vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(c.a)), c.a);
-    }
+    // Clamp after alpha conversion. A premultiplied HDR highlight can exceed alpha.
     switch params.mode.x {
         case 1u: {
             if c.a > 0.0 {
