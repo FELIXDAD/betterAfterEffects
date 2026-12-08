@@ -195,7 +195,6 @@ pub struct DisplayGrid {
 impl DisplayGrid {
     /// Cover each partially intersected texel at either edge of the region.
     pub fn new(region: IRect, steps: [u32; 2]) -> Self {
-        let steps = steps.map(|v| v.max(1));
         if region.is_empty() {
             return Self {
                 rect: IRect::EMPTY,
