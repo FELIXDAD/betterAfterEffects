@@ -774,6 +774,69 @@ fn to_source_and_uneval() {
 }
 
 #[test]
+fn dollar_object() {
+    for (src, result) in [
+        (
+            "return [$.version, $.build, $.engineName, $.decimalPoint, $.global === this, $.fileName, $.buildDate.getFullYear()]",
+            "4.5.6,80.1060872,main,.,true,test.jsx,2016",
+        ),
+        ("var a = 1;\nreturn $.line", "2"),
+        (
+            "function inner() { return $.stack } return inner()",
+            "[test.jsx]\ninner()\n",
+        ),
+        (
+            "$.setenv('BAE_TEST_X', 'v'); return [$.getenv('BAE_TEST_X'), $.getenv('BAE_TEST_NOPE_42')]",
+            "v,",
+        ),
+        (
+            "$.hiresTimer; $.sleep(20); var t = $.hiresTimer; return t >= 15000 && t < 2000000",
+            "true",
+        ),
+        (
+            "$.gc(); return typeof $.os + typeof $.locale + typeof $.includePath",
+            "stringstringstring",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+    let mut e = Engine::new();
+    e.run("$.write('a', 1); $.writeln('b'); $.writeln()", "w.jsx")
+        .unwrap();
+    assert_eq!(e.vm.output, "a1b\n\n");
+}
+
+#[test]
+fn includes_and_eval_file() {
+    let dir = std::env::temp_dir().join(format!("bae-es-include-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("lib")).unwrap();
+    std::fs::write(
+        dir.join("lib/util.jsx"),
+        "function twice(x) { return 2 * x } var loadedFrom = $.fileName; 7",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("other.jsx"),
+        "\u{FEFF}var other = 'o'; other + '!'",
+    )
+    .unwrap();
+    let main = dir.join("main.jsx");
+    let mut e = Engine::new();
+    let v = e
+        .run(
+            "#targetengine 'panel'\n#includepath 'lib'\n#include 'util.jsx'\nreturn [twice(4), /util\\.jsx$/.test(loadedFrom), $.fileName === loadedFrom, $.engineName, $.evalFile('other.jsx'), other].join()",
+            &main.to_string_lossy(),
+        )
+        .unwrap();
+    assert_eq!(e.display(&v), "8,true,false,panel,o!,o");
+    let Err(err) = Engine::new().run("#include 'nope.jsx'\n1", &main.to_string_lossy()) else {
+        panic!("a missing include should fail");
+    };
+    assert!(err.message.contains("nope.jsx"), "{}", err.message);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn eval_with_and_globals() {
     assert_eq!(
         run("var o = eval('({a: 1, b: [2, 3]})'); return o.b[1]"),

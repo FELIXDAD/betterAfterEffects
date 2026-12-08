@@ -10,11 +10,13 @@ use crate::number::{
 use crate::vm::{ErrorKind, NativeCall, NativeFn, Vm, str_value};
 
 mod date;
+mod dollar;
 mod global;
 mod reflect;
 mod regexp;
 mod source;
 
+pub(crate) use dollar::{dollar_property, find_file, run_file};
 pub(crate) use reflect::reflection;
 pub(crate) use regexp::{regexp_exec, regexp_static};
 
@@ -77,6 +79,7 @@ pub fn install(vm: &mut Vm) {
     global::install(vm);
     reflect::install(vm);
     source::install(vm);
+    dollar::install(vm);
     number(vm);
     boolean(vm);
     math(vm);

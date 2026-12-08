@@ -356,6 +356,8 @@ pub struct Heap {
     /// Objects allocated since the last collection.
     pub allocated: usize,
     pub live: usize,
+    /// A collection was asked for (`$.gc()`).
+    pub requested: bool,
 }
 
 impl Heap {
@@ -384,11 +386,12 @@ impl Heap {
 
     /// Whether a collection is due.
     pub fn wants_gc(&self) -> bool {
-        self.allocated > 20_000.max(self.live)
+        self.requested || self.allocated > 20_000.max(self.live)
     }
 
     /// Marks everything reachable from `roots`, frees the rest.
     pub fn collect(&mut self, roots: impl Iterator<Item = Obj>) {
+        self.requested = false;
         let mut stack: Vec<Obj> = roots.collect();
         while let Some(o) = stack.pop() {
             let Some(object) = self.objects[o.0 as usize].as_mut() else {

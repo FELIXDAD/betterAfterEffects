@@ -93,6 +93,8 @@ pub struct Realm {
     /// `Object.prototype.toSource` (classes with their own write
     /// themselves in `uneval`).
     pub object_to_source: Obj,
+    /// `$`, whose `fileName`, `line`, `stack` … are read as they are now.
+    pub dollar: Obj,
 }
 
 /// Atoms the VM uses itself.
@@ -164,6 +166,20 @@ pub struct Vm {
     pub locale: String,
     /// Watched properties whose handler is running.
     watching: Vec<(Obj, Key)>,
+    /// What `$.write` and `$.writeln` wrote (the host shows and empties
+    /// it).
+    pub output: String,
+    /// `$.engineName` (`#targetengine`).
+    pub engine_name: String,
+    /// `$.os`.
+    pub os: String,
+    /// `$.setenv` values (this engine's; the process environment is
+    /// never changed).
+    pub env: std::collections::HashMap<String, String>,
+    /// When `$.hiresTimer` was last read.
+    pub timer: Instant,
+    /// `$.includePath` directories (`#includepath`).
+    pub include_path: Vec<std::path::PathBuf>,
     reentry: u32,
     /// Set from another thread to stop the running script.
     pub interrupt: Arc<AtomicBool>,
@@ -240,6 +256,7 @@ impl Vm {
             regexp_ctor: global,
             date_proto,
             object_to_source: global,
+            dollar: global,
         };
         let mut vm = Vm {
             heap,
@@ -257,6 +274,16 @@ impl Vm {
             last_match: None,
             locale: "en_US".into(),
             watching: Vec::new(),
+            output: String::new(),
+            engine_name: "main".into(),
+            os: if cfg!(windows) {
+                "Windows/64".into()
+            } else {
+                "Macintosh OS/64".into()
+            },
+            env: std::collections::HashMap::new(),
+            timer: Instant::now(),
+            include_path: Vec::new(),
             file: Rc::from(""),
             throw_line: 0,
         };
@@ -390,6 +417,24 @@ impl Vm {
             (_, Some(text)) => text,
             (v, None) => self.primitive_text(v),
         }
+    }
+
+    /// `$.stack`: the calls from the script down, one per line: the script
+    /// as `[file]`, functions as `name()`.
+    pub fn stack_text(&self) -> String {
+        let mut out = String::new();
+        for f in &self.frames {
+            if f.code.is_script {
+                out.push_str(&format!("[{}]\n", self.file));
+            } else {
+                let name = f
+                    .code
+                    .name
+                    .map_or_else(|| "anonymous".into(), |a| self.atoms.name(a).to_rust());
+                out.push_str(&format!("{name}()\n"));
+            }
+        }
+        out
     }
 
     /// The line the innermost script frame is at.
@@ -551,11 +596,17 @@ impl Vm {
 
     /// `o[key]`, along the prototype chain.
     pub fn get(&mut self, o: Obj, key: Key) -> Result<Value, Value> {
-        if o == self.realm.regexp_ctor
-            && let Key::Atom(a) = key
-            && let Some(v) = crate::builtins::regexp_static(self, a)
-        {
-            return Ok(v);
+        if let Key::Atom(a) = key {
+            if o == self.realm.regexp_ctor
+                && let Some(v) = crate::builtins::regexp_static(self, a)
+            {
+                return Ok(v);
+            }
+            if o == self.realm.dollar
+                && let Some(v) = crate::builtins::dollar_property(self, a)
+            {
+                return Ok(v);
+            }
         }
         let mut cur = Some(o);
         while let Some(c) = cur {
@@ -1636,6 +1687,11 @@ impl Vm {
             self.realm.number_proto,
             self.realm.boolean_proto,
             self.realm.eval,
+            self.realm.regexp_proto,
+            self.realm.regexp_ctor,
+            self.realm.date_proto,
+            self.realm.object_to_source,
+            self.realm.dollar,
         ];
         roots.extend(self.realm.error_protos);
         for v in &self.stack {
@@ -2398,7 +2454,13 @@ impl Vm {
             Ok(s) => s,
             Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
         };
-        let code = match crate::compile::compile_script(&script, &mut self.atoms) {
+        self.run_global(&script)
+    }
+
+    /// Runs a script at global scope from inside another (`$.evalFile`,
+    /// `#include`): its result.
+    pub fn run_global(&mut self, script: &crate::ast::Script) -> Result<Value, Value> {
+        let code = match crate::compile::compile_script(script, &mut self.atoms) {
             Ok(c) => c,
             Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
         };
