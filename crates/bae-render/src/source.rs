@@ -59,7 +59,7 @@ pub struct GpuImage {
     /// Space pixels per texel (1 at full resolution, 2 at half …).
     pub pixel_scale: f64,
     /// Pool lease: the pooled texture is reused once every clone is dropped.
-    lease: Option<Arc<()>>,
+    _lease: Option<Arc<()>>,
 }
 
 impl GpuImage {
@@ -85,7 +85,7 @@ impl GpuImage {
             rect,
             alpha,
             pixel_scale,
-            lease: None,
+            _lease: None,
             channels: None,
         }
     }
@@ -99,14 +99,9 @@ impl GpuImage {
         lease: Arc<()>,
     ) -> Self {
         Self {
-            lease: Some(lease),
+            _lease: Some(lease),
             ..Self::new(texture, view, rect, alpha, pixel_scale)
         }
-    }
-
-    /// True when the texture belongs to the renderer's pool.
-    pub fn is_pooled(&self) -> bool {
-        self.lease.is_some()
     }
 
     /// Stable identity for derived surfaces. Untracked external textures have no key.
@@ -426,11 +421,6 @@ impl SourceProviders {
         provider: Arc<dyn SourceProvider>,
     ) -> Option<Arc<dyn SourceProvider>> {
         self.providers.insert(provider.id().to_owned(), provider)
-    }
-
-    /// Removes a provider.
-    pub fn unregister(&mut self, id: &str) -> Option<Arc<dyn SourceProvider>> {
-        self.providers.remove(id)
     }
 
     /// The provider for `id`.

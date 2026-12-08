@@ -289,14 +289,6 @@ impl BaeMcpServer {
         self
     }
 
-    pub fn audit_log(&self) -> &Arc<AuditLog> {
-        &self.audit
-    }
-
-    pub fn options(&self) -> &McpOptions {
-        &self.options
-    }
-
     /// The connected agent's name, once it has introduced itself.
     pub fn agent_name(&self) -> Option<String> {
         self.session

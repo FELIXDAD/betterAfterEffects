@@ -589,18 +589,6 @@ pub mod builtin {
         RAW,
     ];
 
-    /// The working spaces AE offers that BAE supports (ARCHITECTURE §6).
-    pub const WORKING_SPACES: [ColorSpace; 8] = [
-        SRGB,
-        SRGB_LINEAR,
-        REC709,
-        REC709_GAMMA24,
-        ACESCG,
-        REC2020_LINEAR,
-        DISPLAY_P3,
-        P3_D65_LINEAR,
-    ];
-
     /// Looks a built-in space up by id (also accepts a few common aliases and
     /// the `<id>~linear` / `<id>~<curve>` forms produced by
     /// [`ColorSpace::with_transfer`]).

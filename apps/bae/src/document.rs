@@ -368,7 +368,7 @@ impl Document {
     /// file, or the `project.json` inside a `.bae` folder.
     pub fn load(path: &Path) -> anyhow::Result<OpenedProject> {
         let path = project_path(path);
-        bae_package::open_project(&path).map_err(|error| {
+        let opened = bae_package::open_project(&path).map_err(|error| {
             // Name the file unless the error already does.
             let shown = path.display().to_string();
             if error.to_string().contains(&shown) {
@@ -376,7 +376,11 @@ impl Document {
             } else {
                 anyhow::Error::new(error).context(shown)
             }
-        })
+        })?;
+        if path.is_dir() {
+            crate::file_association::mark_project_folder(&path);
+        }
+        Ok(opened)
     }
 
     /// Read an After Effects project as a new, untitled project (File ▸ Open
@@ -533,12 +537,13 @@ impl Document {
         let mut copy = self.detached_copy()?;
         copy.save_as(path)
             .with_context(|| path.display().to_string())?;
-        if path.is_dir()
-            && let Some(pkg) = self.assets.package()
-        {
-            for entry in pkg.entries() {
-                pkg.extract_entry(&entry.name, &path.join(native(&entry.name)))?;
+        if path.is_dir() {
+            if let Some(pkg) = self.assets.package() {
+                for entry in pkg.entries() {
+                    pkg.extract_entry(&entry.name, &path.join(native(&entry.name)))?;
+                }
             }
+            crate::file_association::mark_project_folder(path);
         }
         Ok(())
     }
@@ -551,6 +556,7 @@ impl Document {
         self.write_copy(target, true)?;
         let context = || target.display().to_string();
         self.project.save_as(target).with_context(context)?;
+        crate::file_association::mark_project_folder(target);
         self.saved = SavePoint::of(&self.project.stage);
         self.assets = AssetLocator::for_project(&self.project).with_context(context)?;
         Ok(())
@@ -692,6 +698,7 @@ impl Document {
                         .with_context(context)?;
                 }
             }
+            crate::file_association::mark_project_folder(target);
         }
         self.saved = SavePoint::of(&self.project.stage);
         // New base directory, or new entry offsets in a rewritten `.baez`.

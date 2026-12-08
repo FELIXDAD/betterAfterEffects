@@ -326,25 +326,6 @@ impl<'a> PanelContext<'a> {
             .grow
             .push((self.panel.clone(), [delta.x, delta.y]));
     }
-
-    /// Close this panel after this frame.
-    pub fn close(&mut self) {
-        self.requests.close.push(self.panel.clone());
-    }
-
-    /// Short-lived access to the request queue for nested contexts.
-    pub fn reborrow(&mut self) -> PanelContext<'_> {
-        PanelContext {
-            panel: self.panel,
-            kind_title: self.kind_title,
-            focused: self.focused,
-            focused_panel: self.focused_panel,
-            stage: self.stage,
-            author: self.author,
-            resources: self.resources,
-            requests: self.requests,
-        }
-    }
 }
 
 struct Placeholder;

@@ -97,6 +97,8 @@ const ZH: &[(&str, &str)] = &[
     ("Continue", "继续"),
     ("Save As", "另存为"),
     ("BAE Project", "BAE 项目"),
+    // Windows Explorer: the default verb of `.bae` project folders.
+    ("Open in BAE", "用 BAE 打开"),
     ("BAE Package", "BAE 打包项目"),
     (
         "BAE Project (.baez, project.json)",

@@ -454,6 +454,214 @@ fn strings_numbers_and_math() {
 }
 
 #[test]
+fn regular_expressions() {
+    for (src, result) in [
+        (
+            "var m = /(\\d+)-(\\w+)/.exec('ab 12-cd ef'); return [m.join('|'), m.index, m.input]",
+            "12-cd|12|cd,3,ab 12-cd ef",
+        ),
+        (
+            "var re = /a(\\d)/g, s = 'a1 a2 a3', out = [], m; while ((m = re.exec(s)) != null) out.push(m[1] + '@' + re.lastIndex); return out.join() + ' ' + re.lastIndex",
+            "1@2,2@5,3@8 0",
+        ),
+        (
+            "return [/^x/i.test('Xy'), /^x/.test('Xy'), /b$/m.test('ab\\nc')]",
+            "true,false,true",
+        ),
+        (
+            "return 'a1b22c333'.match(/\\d+/g).join() + ' ' + 'a1b2'.match(/(\\d)/).index + ' ' + 'ab'.match(/x/g)",
+            "1,22,333 1 null",
+        ),
+        (
+            "return ['abc'.search(/c/), 'abc'.search('z'), 'a.c'.search('.')]",
+            "2,-1,0",
+        ),
+        (
+            "return 'John Smith'.replace(/(\\w+)\\s(\\w+)/, '$2, $1')",
+            "Smith, John",
+        ),
+        (
+            "return 'aaa'.replace(/a/g, 'b') + 'aaa'.replace('a', 'b') + 'x'.replace('x', '$&$&$$')",
+            "bbbbaaxx$",
+        ),
+        (
+            "return 'a-b'.replace(/(\\w)/g, function (m, p1, off, s) { return p1.toUpperCase() + off + s.length })",
+            "A03-B23",
+        ),
+        (
+            "return 'abc'.replace(/b/, \"$'$`\") + 'a'.replace(/(x)?a/, '[$1]') + 'ab'.replace(/(?:)/g, '-')",
+            "acac[]-a-b-",
+        ),
+        (
+            "return ['a1b2c'.split(/\\d/), 'a1b2c'.split(/(\\d)/), 'abc'.split(/(?:)/), 'a,b,c'.split(',', 2)].join('|')",
+            "a,b,c|a,1,b,2,c|a,b,c|a,b",
+        ),
+        (
+            "return [''.split(/x/).length, ''.split(/(?:)/).length, 'ab'.split().length]",
+            "1,0,1",
+        ),
+        (
+            "/(b)(c)/.exec('abcd'); return [RegExp.$1, RegExp.$2, RegExp.lastMatch, RegExp.leftContext, RegExp.rightContext, RegExp.lastParen, RegExp['$&'], RegExp.$3 === ''].join()",
+            "b,c,bc,a,d,c,bc,true",
+        ),
+        (
+            "return [/b/('abc')[0], typeof /x/, String(/a\\/b/gi), /x/g.global + '' + /x/.ignoreCase]",
+            "b,function,/a\\/b/gi,truefalse",
+        ),
+        (
+            "var a = /x/g, b = RegExp(a), c = new RegExp(a); return [a === b, a === c, new RegExp('a+', 'mg').source, RegExp('q', 'i').ignoreCase, new RegExp().test('z')]",
+            "true,false,a+,true,true",
+        ),
+        (
+            "try { new RegExp('a(') } catch (e) { return e.name }",
+            "SyntaxError",
+        ),
+        (
+            "try { new RegExp('a', 'gg') } catch (e) { return e.name }",
+            "SyntaxError",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+}
+
+#[test]
+fn dates() {
+    for (src, result) in [
+        (
+            "var d = new Date(2020, 0, 2, 3, 4, 5, 678); return [d.getFullYear(), d.getMonth(), d.getDate(), d.getDay(), d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds(), d.getYear()]",
+            "2020,0,2,4,3,4,5,678,120",
+        ),
+        (
+            "return /^Thu Jan 02 2020 03:04:05 GMT[+-]\\d{4}$/.test(new Date(2020, 0, 2, 3, 4, 5).toString())",
+            "true",
+        ),
+        (
+            "return new Date(Date.UTC(2020, 0, 2)).toUTCString()",
+            "Thursday, 02 Jan 2020 00:00:00 GMT",
+        ),
+        (
+            "return [Date.UTC(2020, 0, 2), Date.UTC(99, 0), new Date(0).getTime(), new Date(-1).getUTCFullYear()]",
+            "1577923200000,915148800000,0,1969",
+        ),
+        (
+            "return [String(new Date(NaN)), new Date(8.64e15 + 1).getTime(), isNaN(new Date(NaN).getMonth())]",
+            "Invalid Date,NaN,true",
+        ),
+        (
+            "var d = new Date(2020, 13, 31); return [d.getFullYear(), d.getMonth(), d.getDate()]",
+            "2021,2,3",
+        ),
+        (
+            "return [new Date(99, 0).getFullYear(), typeof Date(), typeof Date.now(), new Date(1e12).valueOf()]",
+            "1999,string,number,1000000000000",
+        ),
+        (
+            "var d = new Date(2020, 0, 31); d.setMonth(1); var a = [d.getMonth(), d.getDate()]; d.setFullYear(2021, 5, 15); d.setHours(25, 61); d.setYear(95); return a.concat(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes())",
+            "2,2,1995,5,16,2,1",
+        ),
+        (
+            "var d = new Date(NaN); d.setFullYear(2000); return d.getFullYear() + ' ' + isNaN(new Date(NaN).setMonth(1))",
+            "2000 true",
+        ),
+        (
+            "var d = new Date(2020, 0, 2); return [d.getTimezoneOffset() === -(new Date(2020, 0, 2).getHours() - new Date(2020, 0, 2).getUTCHours()) * 60 || d.getTimezoneOffset() % 15 === 0]",
+            "true",
+        ),
+        (
+            "var d = new Date(2020, 0, 2); return [typeof (d + 1), d - d, d == d.toString(), d < new Date(2021, 0)]",
+            "string,0,true,true",
+        ),
+        (
+            "return [Date.parse('Jan 2, 2020') === new Date(2020, 0, 2).getTime(), Date.parse('January 2, 2020 10:20:30') === new Date(2020, 0, 2, 10, 20, 30).getTime()]",
+            "true,true",
+        ),
+        (
+            "return [Date.parse('2020/01/02') === new Date(2020, 0, 2).getTime(), Date.parse('01/02/2020') === new Date(2020, 0, 2).getTime(), Date.parse('1/2/2020 3:04 PM') === new Date(2020, 0, 2, 15, 4).getTime()]",
+            "true,true,true",
+        ),
+        (
+            "return [Date.parse('Thu, 02 Jan 2020 00:00:00 GMT'), Date.parse('Thu Jan 02 2020 03:04:05 GMT-0800'), Date.parse('Thursday, 02 Jan 2020 00:00:00 GMT')]",
+            "1577923200000,1577963045000,1577923200000",
+        ),
+        (
+            "return [isNaN(Date.parse('garbage')), isNaN(Date.parse('')), Date.parse(new Date(2020, 5, 6, 7, 8, 9).toString()) === new Date(2020, 5, 6, 7, 8, 9).getTime()]",
+            "true,true,true",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+}
+
+#[test]
+fn global_functions() {
+    for (src, result) in [
+        (
+            "return encodeURIComponent('a b/é?') + ' ' + encodeURI('a b/é?x=1#y')",
+            "a%20b%2F%C3%A9%3F a%20b/%C3%A9?x=1#y",
+        ),
+        (
+            "return decodeURIComponent('a%20b%2F%C3%A9') + ' ' + decodeURI('%2F%20')",
+            "a b/é %2F ",
+        ),
+        (
+            "try { decodeURIComponent('%') } catch (e) { return e.name }",
+            "URIError",
+        ),
+        (
+            "return escape('a b+é/€') + ' ' + unescape('%u20AC%20%E9%zz')",
+            "a%20b+%E9/%u20AC € é%zz",
+        ),
+        (
+            "return [isXMLName('a'), isXMLName('1a'), isXMLName('a:b-c.d'), isXMLName('')]",
+            "true,false,true,false",
+        ),
+        (
+            "return localize('x %1 %2 %3', 'y', 3) + ' ' + localize({en: 'E', de: 'D'}) + localize({en_US: 'U', en: 'E'})",
+            "x y 3 %3 EU",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+}
+
+#[test]
+fn operator_overloading() {
+    let class = "function V(x) { this.x = x }
+        function val(o) { return o instanceof V ? o.x : o }
+        V.prototype['+'] = function (o, rev) { return 'plus(' + this.x + ',' + val(o) + ',' + rev + ')' };
+        V.prototype['-'] = function (o, rev) { return arguments.length ? 'minus' : 'neg' };
+        V.prototype['=='] = function (o) { return this.x == val(o) };
+        V.prototype['<'] = function (o, rev) { return this.x < val(o) };
+        V.prototype['<='] = function (o, rev) { return this.x <= val(o) };";
+    for (src, result) in [
+        ("new V(1) + new V(2)", "plus(1,2,false)"),
+        ("5 + new V(1)", "plus(1,5,true)"),
+        ("'s' + new V(1)", "plus(1,s,true)"),
+        ("[new V(3) - 1, -new V(3)]", "minus,neg"),
+        (
+            "[new V(1) == new V(1), new V(1) != new V(1), new V(1) == 1]",
+            "true,false,true",
+        ),
+        (
+            "[new V(1) < new V(2), new V(1) > new V(2), new V(2) >= new V(2), new V(3) <= new V(2)]",
+            "true,false,true,false",
+        ),
+        (
+            "(function () { var v = new V(1); v += 2; return v })()",
+            "plus(1,2,false)",
+        ),
+        ("new V(4) / 2", "NaN"),
+        (
+            "(function () { var o = {}; o['+'] = function () { return 'own' }; return o + 1 })()",
+            "own",
+        ),
+    ] {
+        assert_eq!(run(&format!("{class} return {src}")), result, "{src}");
+    }
+}
+
+#[test]
 fn eval_with_and_globals() {
     assert_eq!(
         run("var o = eval('({a: 1, b: [2, 3]})'); return o.b[1]"),
@@ -590,6 +798,11 @@ fn speed_against_ae() {
             "array push 100k",
             21_220_346,
             "var a = []; for (var i = 0; i < 100000; i++) a.push(i); a.length",
+        ),
+        (
+            "regex exec 100k",
+            282_276,
+            "var re = /(\\d+)-(\\w+)/, s = 'item 123-abc end', n = 0; for (var i = 0; i < 100000; i++) if (re.exec(s)) n++; n",
         ),
     ] {
         // Best of five runs, so other load on the machine counts less.

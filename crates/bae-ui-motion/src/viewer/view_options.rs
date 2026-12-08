@@ -60,15 +60,6 @@ impl Wireframes {
             Wireframes::WhenSelected => "When Selected",
         }
     }
-
-    /// Whether a camera or light drawn `selected` shows its wireframe.
-    pub fn shows(self, selected: bool) -> bool {
-        match self {
-            Wireframes::On => true,
-            Wireframes::Off => false,
-            Wireframes::WhenSelected => selected,
-        }
-    }
 }
 
 /// View Options: the layer controls the Composition panel draws (AE's

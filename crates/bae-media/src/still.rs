@@ -844,9 +844,3 @@ pub(crate) fn formats() -> Vec<Arc<dyn MediaFormat>> {
         Arc::new(ExrFormat),
     ]
 }
-
-/// Opens `path` with `format` and decodes its picture (convenience for tests and
-/// thumbnails).
-pub fn decode_still(format: &dyn MediaFormat, path: &Path) -> Result<CpuFrame, MediaError> {
-    format.open(path)?.decode_cpu(&FrameRequest::new(0))
-}

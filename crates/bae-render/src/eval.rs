@@ -204,13 +204,6 @@ impl MockEvaluator {
         }
     }
 
-    /// Uses `assets` to find footage files (e.g. [`AssetFiles::for_project`]).
-    #[must_use]
-    pub fn with_assets(mut self, assets: AssetFiles) -> Self {
-        self.assets = assets;
-        self
-    }
-
     /// Preview or final (guide layers render only in a top-level preview).
     #[must_use]
     pub fn with_purpose(mut self, purpose: RenderPurpose) -> Self {
