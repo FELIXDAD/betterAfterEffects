@@ -196,3 +196,18 @@ fn a_branch_is_made_merged_and_undone_through_the_ui() {
     key(&mut h, m, k);
     assert_eq!(name_of(&h, &comp), "Main cut");
 }
+
+/// File ▸ Collaborate ▸ Share Project to Hub… asks for the hub's address,
+/// the project and a token; Escape closes it.
+#[test]
+fn the_hub_dialog_asks_for_address_project_and_token() {
+    let mut h = gui();
+    assert!(h.state_mut().menu("shell.file.collaborate.share_hub"));
+    settle(&mut h);
+    for label in ["Share Project to Hub", "Address:", "Project:", "Token:"] {
+        assert!(find_text(&h, label).is_some(), "no {label}");
+    }
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    settle(&mut h);
+    assert!(find_text(&h, "Share Project to Hub").is_none());
+}

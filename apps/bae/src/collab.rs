@@ -9,7 +9,7 @@
 //! (spec §4), so edits show up on the other machines within about a second.
 //! A project that was shared once opens shared again.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use bae_model::{AuthorId, PrimPath};
@@ -40,9 +40,10 @@ pub mod ids {
 }
 
 pub fn is_command(id: &str) -> bool {
+    use bae_ui_collab::ids::{JOIN_HUB, SHARE_HUB};
     matches!(
         id,
-        ids::SHARE | ids::JOIN | ids::STOP | ids::RETRY | ids::OFFLINE
+        ids::SHARE | ids::JOIN | ids::STOP | ids::RETRY | ids::OFFLINE | SHARE_HUB | JOIN_HUB
     )
 }
 
@@ -385,7 +386,7 @@ pub fn collaborator(
 /// The shared project as the toolbar shows it.
 #[derive(Clone, Debug)]
 pub struct SyncView {
-    pub folder: PathBuf,
+    pub place: crate::document::SharedPlace,
     /// `None`: working offline.
     pub status: Option<ConnectionStatus>,
     /// The link's last skipped problem (the engine's text).
@@ -426,12 +427,21 @@ const AMBER: Color32 = Color32::from_rgb(0xe8, 0xa5, 0x2a);
 const RED: Color32 = Color32::from_rgb(0xe3, 0x4b, 0x4b);
 
 /// One line for the toolbar and its dot's color.
-pub fn status_line(status: &ConnectionStatus) -> (String, Color32) {
+pub fn status_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
+    let (unresponsive, offline) = if hub {
+        (
+            tr("The hub is not responding"),
+            tr("The hub cannot be reached, retrying in {n} s"),
+        )
+    } else {
+        (
+            tr("Shared folder not responding"),
+            tr("Shared folder not responding, retrying in {n} s"),
+        )
+    };
     match &status.state {
         ConnectionState::Connecting => (tr("Connecting…").to_owned(), AMBER),
-        ConnectionState::Unresponsive { .. } => {
-            (tr("Shared folder not responding").to_owned(), AMBER)
-        }
+        ConnectionState::Unresponsive { .. } => (unresponsive.to_owned(), AMBER),
         ConnectionState::Online { .. } if status.access == Access::Read => {
             (tr("Shared (read-only)").to_owned(), AMBER)
         }
@@ -442,16 +452,15 @@ pub fn status_line(status: &ConnectionStatus) -> (String, Color32) {
         ),
         ConnectionState::Online { .. } => (tr("Shared").to_owned(), GREEN),
         ConnectionState::Offline { retry_in, .. } => (
-            tr("Shared folder not responding, retrying in {n} s")
-                .replace("{n}", &retry_in.as_secs().max(1).to_string()),
+            offline.replace("{n}", &retry_in.as_secs().max(1).to_string()),
             RED,
         ),
-        ConnectionState::Failed { failure, .. } => (failure_text(*failure).to_owned(), RED),
+        ConnectionState::Failed { failure, .. } => (failure_text(*failure, hub).to_owned(), RED),
     }
 }
 
 /// Why the connection stopped trying, for the user.
-pub fn failure_text(failure: Failure) -> &'static str {
+pub fn failure_text(failure: Failure, hub: bool) -> &'static str {
     match failure {
         Failure::ClientIdInUse => {
             tr("Another BAE on this computer is already connected to this project.")
@@ -460,6 +469,7 @@ pub fn failure_text(failure: Failure) -> &'static str {
         Failure::NoAccess => tr("This token cannot open this project."),
         Failure::NoSuchProject => tr("The hub has no such project."),
         Failure::Refused(_) => tr("The hub refused the connection."),
+        Failure::BadTarget if hub => tr("The hub address cannot be used."),
         Failure::BadTarget => tr("The shared folder cannot be used."),
     }
 }
@@ -481,7 +491,10 @@ impl ToolbarBadge for Badge {
     fn ui(&self, ui: &mut Ui, resources: &bae_app::Resources) -> Option<Invocation> {
         let view = resources.get::<SharedSync>()?.get()?;
         let (text, dot) = match &view.status {
-            Some(status) => status_line(status),
+            Some(status) => status_line(
+                status,
+                matches!(view.place, crate::document::SharedPlace::Hub { .. }),
+            ),
             None => (tr("Working Offline").to_owned(), AMBER),
         };
         let galley = ui.painter().layout_no_wrap(
@@ -505,8 +518,16 @@ impl ToolbarBadge for Badge {
         let mut out = None;
         egui::Popup::menu(&resp).show(|ui| {
             ui.set_min_width(300.0);
-            ui.label(egui::RichText::new(tr("Shared Folder")).strong());
-            ui.label(view.folder.display().to_string());
+            match &view.place {
+                crate::document::SharedPlace::Folder(folder) => {
+                    ui.label(egui::RichText::new(tr("Shared Folder")).strong());
+                    ui.label(folder.display().to_string());
+                }
+                crate::document::SharedPlace::Hub { address, project } => {
+                    ui.label(egui::RichText::new(tr("Hub")).strong());
+                    ui.label(format!("{address} · {project}"));
+                }
+            }
             ui.add_space(4.0);
             ui.label(&text);
             if view.not_written > 0 {
@@ -560,6 +581,13 @@ pub const ZH: &[(&str, &str)] = &[
     ("Stop Sharing", "停止共享"),
     ("Connecting…", "正在连接…"),
     ("Shared folder not responding", "共享文件夹无响应"),
+    ("The hub is not responding", "Hub 无响应"),
+    (
+        "The hub cannot be reached, retrying in {n} s",
+        "无法连接 Hub，{n} 秒后重试",
+    ),
+    ("The hub address cannot be used.", "无法使用这个 Hub 地址。"),
+    ("Hub", "Hub"),
     ("Shared (read-only)", "已共享（只读）"),
     ("Syncing…", "正在同步…"),
     ("Shared · {n} online", "已共享 · {n} 人在线"),
@@ -610,6 +638,8 @@ pub const ZH: &[(&str, &str)] = &[
     ("Merge...", "合并..."),
     ("Rename Branch...", "重命名分支..."),
     ("Delete Branch...", "删除分支..."),
+    ("Share Project to Hub...", "共享工程到 Hub..."),
+    ("Join Hub Project...", "加入 Hub 上的工程..."),
     (
         "The branch you were working on was deleted. You are on the main line now.",
         "你正在使用的分支已被删除，现在回到主线。",
