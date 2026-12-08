@@ -1,0 +1,20 @@
+[package]
+name = "bae-cep"
+description = "After Effects CEP extension panels: discovery, manifest.xml, AE's load rules and the __adobe_cep__ bridge script (the WebView lives in the app)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+roxmltree = "0.21.2"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

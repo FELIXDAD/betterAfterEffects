@@ -1,0 +1,188 @@
+//! The page side of a panel: the script that gives it `window.__adobe_cep__`
+//! ([`bootstrap`], run before the page's own scripts), what the page asks
+//! BAE ([`Message`], posted through `window.ipc`), and the calls back into
+//! the page ([`reply`], [`dispatch`], [`set_environment`]).
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+const BRIDGE: &str = include_str!("bridge.js");
+
+/// What the page knows from the start (synchronous CSInterface calls).
+#[derive(Clone, Debug)]
+pub struct PageConstants {
+    pub extension_id: String,
+    /// [`crate::host::environment`].
+    pub host_environment: String,
+    /// [`crate::host::system_paths`].
+    pub system_paths: Value,
+    /// [`crate::host::extension_info`] of every loaded extension.
+    pub extensions: Vec<Value>,
+    /// The bundle's `messages.properties` (`initResourceBundle`).
+    pub resource_bundle: Value,
+    /// The panel's title.
+    pub title: String,
+}
+
+/// The script to run in the page before its own scripts.
+pub fn bootstrap(page: &PageConstants) -> String {
+    let constants = json!({
+        "extensionId": page.extension_id,
+        "hostEnvironment": page.host_environment,
+        "systemPaths": page.system_paths,
+        "extensions": page.extensions,
+        "resourceBundle": page.resource_bundle,
+        "apiVersion": crate::host::api_version(),
+        "title": page.title,
+    });
+    BRIDGE.replace("BAE_CONSTANTS", &constants.to_string())
+}
+
+/// A CSXS event (`CSEvent`), between panels and from the host.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Event {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub scope: String,
+    pub app_id: String,
+    pub extension_id: String,
+    pub data: String,
+}
+
+/// The theme changed (`CSInterface.THEME_COLOR_CHANGED_EVENT`).
+pub const THEME_COLOR_CHANGED: &str = "com.adobe.csxs.events.ThemeColorChanged";
+
+/// What a page asks BAE.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum Message {
+    /// `evalScript(script, callback)`: run `script` in ExtendScript, answer
+    /// [`reply`] `id` (0: no callback).
+    Eval { id: u64, script: String },
+    /// `dispatchEvent(event)`: to every panel listening for its type.
+    Event { event: Event },
+    /// `requestOpenExtension(id, params)`.
+    Open { extension: String, params: String },
+    /// `closeExtension()`.
+    Close,
+    /// `setWindowTitle(title)`.
+    Title { title: String },
+}
+
+impl Message {
+    /// Parses what the page posted.
+    pub fn parse(text: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(text)
+    }
+}
+
+/// The result of an `evalScript` as the callback gets it: ExtendScript's
+/// string conversion of the script's value, or `EvalScript error.` when it
+/// failed.
+pub fn eval_result(value: Result<&Value, ()>) -> String {
+    match value {
+        Err(()) => "EvalScript error.".to_owned(),
+        Ok(Value::String(text)) => text.clone(),
+        Ok(Value::Null) => "undefined".to_owned(),
+        Ok(Value::Bool(b)) => b.to_string(),
+        Ok(Value::Number(n)) => match n.as_f64() {
+            Some(f) if f.fract() == 0.0 && f.abs() < 1e21 => format!("{}", f as i64),
+            _ => n.to_string(),
+        },
+        Ok(Value::Array(items)) => items
+            .iter()
+            .map(|v| eval_result(Ok(v)))
+            .collect::<Vec<_>>()
+            .join(","),
+        Ok(Value::Object(_)) => "[object Object]".to_owned(),
+    }
+}
+
+/// Script answering `evalScript` callback `id` with `result`.
+pub fn reply(id: u64, result: &str) -> String {
+    format!("window.__bae_cep.reply({id}, {});", json!(result))
+}
+
+/// Script delivering `event` to the page's listeners.
+pub fn dispatch(event: &Event) -> String {
+    format!("window.__bae_cep.dispatch({});", json!(event))
+}
+
+/// Script giving the page a new host environment (the theme changed), then
+/// the theme event.
+pub fn set_environment(environment: &str, extension_id: &str) -> String {
+    let event = Event {
+        kind: THEME_COLOR_CHANGED.to_owned(),
+        scope: "APPLICATION".to_owned(),
+        app_id: crate::HOST.to_owned(),
+        extension_id: extension_id.to_owned(),
+        data: String::new(),
+    };
+    format!(
+        "window.__bae_cep.environment({});{}",
+        json!(environment),
+        dispatch(&event)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn messages_from_the_page() {
+        assert_eq!(
+            Message::parse(r#"{"op":"eval","id":3,"script":"1+1"}"#).unwrap(),
+            Message::Eval {
+                id: 3,
+                script: "1+1".into()
+            }
+        );
+        let event = Message::parse(
+            r#"{"op":"event","event":{"type":"my.ping","scope":"APPLICATION","appId":"","extensionId":"a","data":"{\"n\":1}"}}"#,
+        )
+        .unwrap();
+        let Message::Event { event } = event else {
+            panic!()
+        };
+        assert_eq!(
+            (event.kind.as_str(), event.data.as_str()),
+            ("my.ping", r#"{"n":1}"#)
+        );
+        assert_eq!(Message::parse(r#"{"op":"close"}"#).unwrap(), Message::Close);
+        assert!(Message::parse(r#"{"op":"nope"}"#).is_err());
+    }
+
+    #[test]
+    fn eval_results_convert_like_extendscript() {
+        assert_eq!(eval_result(Ok(&json!("hi"))), "hi");
+        assert_eq!(eval_result(Ok(&json!(3.0))), "3");
+        assert_eq!(eval_result(Ok(&json!(0.5))), "0.5");
+        assert_eq!(eval_result(Ok(&json!(true))), "true");
+        assert_eq!(eval_result(Ok(&json!(null))), "undefined");
+        assert_eq!(eval_result(Ok(&json!([1, "a"]))), "1,a");
+        assert_eq!(eval_result(Ok(&json!({"a": 1}))), "[object Object]");
+        assert_eq!(eval_result(Err(())), "EvalScript error.");
+    }
+
+    #[test]
+    fn bootstrap_and_calls_are_javascript_strings() {
+        let page = PageConstants {
+            extension_id: "com.a.panel".into(),
+            host_environment: r#"{"appName":"AEFT"}"#.into(),
+            system_paths: json!({"extension": "file:///x"}),
+            extensions: vec![json!({"id": "com.a.panel"})],
+            resource_bundle: json!({}),
+            title: "面板 \"A\"".into(),
+        };
+        let script = bootstrap(&page);
+        assert!(!script.contains("BAE_CONSTANTS"));
+        assert!(script.contains(r#""extensionId":"com.a.panel""#));
+        assert_eq!(
+            reply(7, "a\"b\n"),
+            r#"window.__bae_cep.reply(7, "a\"b\n");"#
+        );
+        assert!(set_environment("{}", "com.a.panel").contains(THEME_COLOR_CHANGED));
+    }
+}
