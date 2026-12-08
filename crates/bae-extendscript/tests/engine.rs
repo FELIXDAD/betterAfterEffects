@@ -1,0 +1,611 @@
+//! Scripts run on the engine: ES3 semantics as AE's ExtendScript has them.
+
+use bae_extendscript::Engine;
+
+/// The script's completion (its `return`) as text.
+fn run(src: &str) -> String {
+    let mut e = Engine::new();
+    match e.run(src, "test.jsx") {
+        Ok(v) => e.display(&v),
+        Err(err) => panic!("{src}\n=> {err}"),
+    }
+}
+
+fn error(src: &str) -> bae_extendscript::ScriptError {
+    let mut e = Engine::new();
+    match e.run(src, "test.jsx") {
+        Ok(v) => panic!("{src} returned {}", e.display(&v)),
+        Err(err) => err,
+    }
+}
+
+#[test]
+fn arithmetic_strings_and_conversions() {
+    assert_eq!(run("return 1 + 2 * 3"), "7");
+    assert_eq!(run("return '1' + 2"), "12");
+    assert_eq!(run("return '6' / '2'"), "3");
+    // AE prints at most 15 significant digits.
+    assert_eq!(run("return 0.1 + 0.2"), "0.3");
+    assert_eq!(
+        run("return [1 / 3, 0.1 + 0.2 == 0.3, Math.PI]"),
+        "0.33333333333333,false,3.14159265358979"
+    );
+    assert_eq!(run("return 7 % 3 + -7 % 3"), "0");
+    assert_eq!(
+        run("return (5 >> 1) + (-1 >>> 28) + (3 << 2) + (5 & 3) + (5 | 3) + (5 ^ 3)"),
+        "43"
+    );
+    assert_eq!(
+        run(
+            "return [typeof 1, typeof 'a', typeof null, typeof undefined, typeof {}, typeof function(){}, typeof nosuch].join()"
+        ),
+        "number,string,object,undefined,object,function,undefined"
+    );
+    assert_eq!(
+        run("return 1/0 + ' ' + -1/0 + ' ' + (0/0)"),
+        "Infinity -Infinity NaN"
+    );
+    assert_eq!(
+        run("return [1 == '1', null == undefined, NaN == NaN, '' == 0, 1 === 1, '1' === 1].join()"),
+        "true,true,false,true,true,false"
+    );
+    assert_eq!(
+        run("return ['b' < 'a', 2 < 10, '2' < '10', null < 1].join()"),
+        "false,true,false,true"
+    );
+    assert_eq!(run("var x = 5; x += 2; x *= 3; x -= 1; return x"), "20");
+    assert_eq!(
+        run("var i = 1; var a = i++; var b = ++i; return [a, b, i].join()"),
+        "1,3,3"
+    );
+    assert_eq!(
+        run("return !!'' + ',' + !!'0' + ',' + !!{}"),
+        "false,true,true"
+    );
+}
+
+#[test]
+fn control_flow() {
+    assert_eq!(
+        run(
+            "var s = 0; for (var i = 0; i < 10; i++) { if (i == 5) continue; if (i == 8) break; s += i; } return s"
+        ),
+        "23"
+    );
+    assert_eq!(
+        run("var n = 0; while (n < 5) n++; do { n += 10 } while (n < 30); return n"),
+        "35"
+    );
+    assert_eq!(
+        run(
+            "var out = []; outer: for (var i = 0; i < 3; i++) { for (var j = 0; j < 3; j++) { if (j == 1) continue outer; if (i == 2) break outer; out.push(i + '' + j); } } return out.join()"
+        ),
+        "00,10"
+    );
+    assert_eq!(
+        run(
+            "function f(x) { switch (x) { case 1: return 'one'; case 'a': case 'b': return 'ab'; default: return 'other'; case 3: return 'three' } } return [f(1), f('b'), f(3), f(9)].join()"
+        ),
+        "one,ab,three,other"
+    );
+    assert_eq!(
+        run(
+            "var s = ''; switch (2) { case 1: s += 1; case 2: s += 2; case 3: s += 3; break; case 4: s += 4 } return s"
+        ),
+        "23"
+    );
+    assert_eq!(
+        run("var a = 1, b = 0; return (a && 'x') + (b || 'y') + (a ? 'T' : 'F')"),
+        "xyT"
+    );
+    assert_eq!(
+        run("blk: { if (true) break blk; return 'no' } return 'yes'"),
+        "yes"
+    );
+    // Conditions: NaN compares false both ways; && / || / ! decide jumps.
+    assert_eq!(
+        run(
+            "var n = NaN, out = ''; if (!(n < 1)) out += 'a'; if (!(n >= 1)) out += 'b'; if (n != n) out += 'c'; if ('10' < '9') out += 'd'; if (1 < 2 && !(2 < 1) || x()) out += 'e'; if (0 || null || '') out += 'no'; if (!(1 && 0)) out += 'f'; return out"
+        ),
+        "abcdef"
+    );
+    assert_eq!(
+        run(
+            "var i = 0, s = ''; for (;;) { if (++i > 3) break; s += i } while (i < 6) { i++; if (i % 2) continue; s += i } return s + (i > 5 ? '!' : '?')"
+        ),
+        "1236!"
+    );
+    assert_eq!(
+        run(
+            "var c = 0; for (var k = 0; k < 3; k++) for (var j = 0; k + j < 4 && j < 9; j++) c++; return c"
+        ),
+        "9"
+    );
+}
+
+#[test]
+fn functions_closures_and_this() {
+    assert_eq!(
+        run("function add(a, b) { return a + b } return add(2, 3)"),
+        "5"
+    );
+    assert_eq!(
+        run(
+            "function counter() { var n = 0; return function () { return ++n } } var c = counter(); c(); c(); return c()"
+        ),
+        "3"
+    );
+    assert_eq!(
+        run(
+            "var fs = []; for (var i = 0; i < 3; i++) fs.push(function () { return i }); return fs[0]() + fs[2]()"
+        ),
+        "6"
+    );
+    assert_eq!(
+        run(
+            "function outer() { var a = 1; function mid() { var b = 2; return function () { return a + b } } return mid()() } return outer()"
+        ),
+        "3"
+    );
+    assert_eq!(
+        run("return hoisted(); function hoisted() { return 'up' }"),
+        "up"
+    );
+    assert_eq!(
+        run("var f = function fact(n) { return n <= 1 ? 1 : n * fact(n - 1) }; return f(5)"),
+        "120"
+    );
+    assert_eq!(
+        run(
+            "function P(x) { this.x = x } P.prototype.get = function () { return this.x }; var p = new P(4); return '' + p.get() + (p instanceof P) + p.constructor.name"
+        ),
+        "4trueP"
+    );
+    assert_eq!(
+        run("var o = { v: 3, f: function () { return this.v } }; return o.f() + o['f']()"),
+        "6"
+    );
+    assert_eq!(
+        run("function f() { return arguments.length + ':' + arguments[1] } return f(1, 'b', 3)"),
+        "3:b"
+    );
+    assert_eq!(
+        run("function f(a) { arguments[0] = 9; return a } return f(1)"),
+        "9"
+    );
+    assert_eq!(
+        run("function f() { return this === undefined ? 'u' : typeof this } return f()"),
+        "object"
+    );
+    assert_eq!(
+        run(
+            "function sum() { var s = 0; for (var i = 0; i < arguments.length; i++) s += arguments[i]; return s } return sum.apply(null, [1, 2, 3]) + sum.call(null, 4, 5)"
+        ),
+        "15"
+    );
+    assert_eq!(
+        run(
+            "function f() {} f.prototype.k = 1; function C() {} C.prototype = new f(); return new C().k"
+        ),
+        "1"
+    );
+    assert_eq!(
+        run("function R() { return { r: 1 } } return new R().r"),
+        "1"
+    );
+    assert_eq!(
+        run("function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2) } return fib(20)"),
+        "6765"
+    );
+}
+
+#[test]
+fn exceptions() {
+    assert_eq!(
+        run("try { throw 'x' } catch (e) { return 'caught ' + e }"),
+        "caught x"
+    );
+    assert_eq!(
+        run(
+            "var s = ''; try { s += 'a'; nosuch(); } catch (e) { s += e.name } finally { s += 'f' } return s"
+        ),
+        "aReferenceErrorf"
+    );
+    assert_eq!(
+        run(
+            "function f() { try { return 'try' } finally { log = 'fin' } } var log; return f() + log"
+        ),
+        "tryfin"
+    );
+    assert_eq!(
+        run(
+            "var s = ''; for (var i = 0; i < 3; i++) { try { if (i == 1) continue; s += i } finally { s += 'f' } } return s"
+        ),
+        "0ff2f"
+    );
+    assert_eq!(
+        run(
+            "try { try { throw new TypeError('inner') } finally { x = 1 } } catch (e) { return e.message + x } var x;"
+        ),
+        "inner1"
+    );
+    assert_eq!(
+        run(
+            "try { throw new RangeError('r') } catch (e if e instanceof TypeError) { return 'type' } catch (e if e instanceof RangeError) { return 'range' }"
+        ),
+        "range"
+    );
+    assert_eq!(
+        run(
+            "function f() { throw new Error('deep') } function g() { f() } try { g() } catch (e) { return e.message + ' ' + e.line }"
+        ),
+        "deep 1"
+    );
+    assert_eq!(
+        run("try { null.x } catch (e) { return e instanceof TypeError }"),
+        "true"
+    );
+    assert_eq!(
+        run("var e = new Error('m'); return e.toString() + '|' + String(new TypeError())"),
+        "Error: m|TypeError"
+    );
+    let err = error("var a = 1;\nnosuch();");
+    assert_eq!(
+        (err.message.as_str(), err.line),
+        ("ReferenceError: Function nosuch is undefined", 2)
+    );
+    let err = error("throw 5");
+    assert_eq!(err.message, "Uncaught exception 5");
+    // AE 26.2's messages and error numbers.
+    for (src, message) in [
+        (
+            "var o = {}; o.foo()",
+            "ReferenceError: Function o.foo is undefined #24",
+        ),
+        (
+            "var o = {x: 5}; o.x()",
+            "ReferenceError: Function o.x is undefined #24",
+        ),
+        (
+            "var o = {p: {}}; o.p()",
+            "ReferenceError: Function Object is undefined #24",
+        ),
+        (
+            "(function () { var x = 5; x() })()",
+            "ReferenceError: Function x is undefined #24",
+        ),
+        ("nope()", "ReferenceError: Function nope is undefined #24"),
+        ("nope + 1", "ReferenceError: nope is undefined #2"),
+        (
+            "var o = {}; new o.foo()",
+            "ReferenceError: o.foo does not have a constructor #22",
+        ),
+        (
+            "var o = {a: {f: function () { return {} }}}; o.a.f().g()",
+            "ReferenceError: Function o.a.f().g is undefined #24",
+        ),
+        (
+            "var o = {}; o['k']()",
+            "ReferenceError: Function o.k is undefined #24",
+        ),
+        (
+            "var o = {}, i = 3; o[i]()",
+            "ReferenceError: Function o[i] is undefined #24",
+        ),
+        (
+            "this.zz()",
+            "ReferenceError: Function this.zz is undefined #24",
+        ),
+        (
+            "Math.nope(1, 2)",
+            "ReferenceError: Function Math.nope is undefined #24",
+        ),
+        (
+            "var o = {a: {}}; o.a.b.c()",
+            "TypeError: undefined is not an object #21",
+        ),
+        ("var n = null; n.x", "TypeError: null is not an object #21"),
+        (
+            "Function.prototype.call.call(5)",
+            "Error: Function Function.call() cannot work with this class #26",
+        ),
+    ] {
+        assert_eq!(
+            run(&format!(
+                "try {{ {src} }} catch (e) {{ return e.name + ': ' + e.message + ' #' + e.number }}"
+            )),
+            message,
+            "{src}"
+        );
+    }
+}
+
+#[test]
+fn objects_arrays_and_for_in() {
+    assert_eq!(
+        run(
+            "var o = {b: 1, a: 2, 10: 3, 2: 4}; var k = []; for (var p in o) k.push(p); return k.join()"
+        ),
+        "b,a,10,2"
+    );
+    assert_eq!(
+        run("var a = [1, 2, 3]; a[5] = 6; return a.length + ':' + a.join('-')"),
+        "6:1-2-3---6"
+    );
+    assert_eq!(
+        run(
+            "var a = [3, 1, 2]; a.sort(); a.reverse(); return a.join() + '|' + [10, 9, 1].sort() + '|' + [10, 9, 1].sort(function (x, y) { return x - y })"
+        ),
+        "3,2,1|1,10,9|1,9,10"
+    );
+    assert_eq!(
+        run(
+            "var a = [1, 2, 3, 4, 5]; var r = a.splice(1, 2, 'x'); return a + '|' + r + '|' + a.slice(-2) + '|' + a.concat([7], 8)"
+        ),
+        "1,x,4,5|2,3|4,5|1,x,4,5,7,8"
+    );
+    assert_eq!(
+        run(
+            "var a = []; a.push(1, 2); a.unshift(0); var p = a.pop(); var s = a.shift(); return [a, p, s].join('/')"
+        ),
+        "1/2/0"
+    );
+    assert_eq!(
+        run("var a = [1,2,3]; a.length = 1; return a + ':' + a.length"),
+        "1:1"
+    );
+    assert_eq!(
+        run("var o = {x: 1}; delete o.x; return ('x' in o) + ',' + o.hasOwnProperty('x')"),
+        "false,false"
+    );
+    assert_eq!(
+        run("var a = ['a', 'b']; var v = []; for each (var x in a) v.push(x); return v.join()"),
+        "a,b"
+    );
+    assert_eq!(
+        run(
+            "var o = {a: 1, b: 2}; var seen = []; for (var k in o) { delete o.b; seen.push(k) } return seen.join()"
+        ),
+        "a"
+    );
+    assert_eq!(
+        run("return Object.prototype.toString.call([]) + Object.prototype.toString.call(Math)"),
+        "[object Array][object Math]"
+    );
+    assert_eq!(
+        run(
+            "return [typeof [].indexOf, typeof [].forEach, typeof Object.keys, typeof JSON, typeof ''.trim].join()"
+        ),
+        "undefined,undefined,undefined,undefined,undefined"
+    );
+    assert_eq!(
+        run("var a = new Array(3); return a.length + String(a[0])"),
+        "3undefined"
+    );
+    assert_eq!(
+        run(
+            "Array.prototype.indexOf = function (x) { for (var i = 0; i < this.length; i++) if (this[i] === x) return i; return -1 }; return [5, 6].indexOf(6)"
+        ),
+        "1"
+    );
+}
+
+#[test]
+fn strings_numbers_and_math() {
+    assert_eq!(
+        run("return 'abc'.charAt(1) + 'abc'.charCodeAt(0) + 'abc'.length + 'abc'[2]"),
+        "b973c"
+    );
+    assert_eq!(
+        run(
+            "return 'a,b,,c'.split(',').length + '|' + 'abc'.split('') + '|' + 'aXbXc'.split('X', 2)"
+        ),
+        "4|a,b,c|a,b"
+    );
+    assert_eq!(
+        run(
+            "return 'Hello'.substring(1, 3) + 'Hello'.substr(-3, 2) + 'Hello'.slice(-2) + 'Hello'.indexOf('l') + 'Hello'.lastIndexOf('l')"
+        ),
+        "ellllo23"
+    );
+    assert_eq!(
+        run(
+            "return 'a-b'.replace('-', '[$&]') + 'x'.replace('x', function (m) { return m.toUpperCase() })"
+        ),
+        "a[-]bX"
+    );
+    assert_eq!(
+        run("return 'ABC'.toLowerCase() + 'def'.toUpperCase() + String.fromCharCode(72, 105)"),
+        "abcDEFHi"
+    );
+    assert_eq!(
+        run(
+            "return (255).toString(16) + (3.14159).toFixed(2) + (1234.5).toExponential(2) + (0.000123).toPrecision(2)"
+        ),
+        "ff3.141.23e+30.00012"
+    );
+    assert_eq!(
+        run(
+            "var r = []; try { (1).toPrecision() } catch (e) { r.push(e.name + ': ' + e.message) } return r.concat((0.5).toFixed(0), (2.5).toFixed(0), (0).toExponential(), (255.5).toString(16)).join()"
+        ),
+        "RangeError: undefined is out of range,0,2,0e+00,ff"
+    );
+    assert_eq!(
+        run("return parseInt('42px') + parseFloat('3.5e1x') + Number('0x10') + Number('')"),
+        "93"
+    );
+    assert_eq!(
+        run("return isNaN('abc') + ',' + isFinite('12')"),
+        "true,true"
+    );
+    assert_eq!(
+        run(
+            "return Math.max(1, 5, 3) + Math.min(2, -1) + Math.abs(-3) + Math.floor(2.7) + Math.round(-2.5) + Math.pow(2, 10)"
+        ),
+        "1031"
+    );
+    assert_eq!(run("var r = Math.random(); return r >= 0 && r < 1"), "true");
+    assert_eq!(
+        run(
+            "return new String('x') + new Number(2) + typeof new Boolean(false) + (new Boolean(false) ? 'T' : 'F')"
+        ),
+        "x2objectT"
+    );
+}
+
+#[test]
+fn eval_with_and_globals() {
+    assert_eq!(
+        run("var o = eval('({a: 1, b: [2, 3]})'); return o.b[1]"),
+        "3"
+    );
+    assert_eq!(
+        run("function f() { var x = 1; eval('x = x + 1; var y = 5'); return x + y } return f()"),
+        "7"
+    );
+    assert_eq!(
+        run("var o = {p: 'in'}; var p = 'out'; with (o) { var r = p } return r + p"),
+        "inout"
+    );
+    assert_eq!(
+        run("implicitGlobal = 3; return this.implicitGlobal + typeof implicitGlobal"),
+        "3number"
+    );
+    assert_eq!(
+        run("var f = new Function('a', 'b', 'return a * b'); return f(6, 7)"),
+        "42"
+    );
+    // eval and with inside a function see the variables around it.
+    assert_eq!(
+        run(
+            "function outer() { var x = 5, y = 1; function inner() { with ({}) { y = 2 } return eval('x') + y } return inner() + y } return outer()"
+        ),
+        "9"
+    );
+    // A closure keeps the catch parameter of the time it was made.
+    assert_eq!(
+        run(
+            "function f() { var fs = []; for (var i = 0; i < 3; i++) { try { throw i } catch (e) { fs.push(function () { return e }) } finally { fs.push(function () { return typeof e }) } } return fs[0]() + fs[2]() + fs[4]() + fs[1]() } return f()"
+        ),
+        "3undefined"
+    );
+    // A script's result: the last expression statement that ran, at any
+    // depth (not inside finally).
+    for (src, result) in [
+        (
+            "try { throw 3 } catch (e) { (function () { return e })() }",
+            "3",
+        ),
+        ("if (true) { 5 } else { 6 }", "5"),
+        ("try { 1 } finally { 2 }", "1"),
+        ("var i = 0; while (i < 3) { i++; i * 10 }", "30"),
+        ("7; while (false) {}", "7"),
+        ("var g = 1; g++", "1"),
+        ("var g = '1'; ++g", "2"),
+        ("var g = 1; g += 2", "3"),
+        (
+            "(function () { var l = 5; l--; return l })(); var k = 0; while (k < 3) k++",
+            "2",
+        ),
+        (
+            "eval('if (true) 1; else 2') + eval('do { 3; break } while (1)')",
+            "4",
+        ),
+    ] {
+        let mut e = Engine::new();
+        let v = e.run(src, "t.jsx").unwrap();
+        assert_eq!(e.display(&v), result, "{src}");
+    }
+    // Scripts share the global scope of their engine (AE's main engine).
+    let mut e = Engine::new();
+    e.run(
+        "var shared = 41; function inc() { return ++shared }",
+        "a.jsx",
+    )
+    .unwrap();
+    let v = e.run("return inc()", "b.jsx").unwrap();
+    assert_eq!(e.display(&v), "42");
+}
+
+#[test]
+fn runaway_scripts_stop() {
+    let mut e = Engine::new();
+    e.vm.deadline = Some(std::time::Instant::now() + std::time::Duration::from_millis(50));
+    let err = e.run("while (true) {}", "loop.jsx").err().expect("stopped");
+    assert!(err.message.contains("halted"), "{}", err.message);
+    let mut e = Engine::new();
+    let err = e
+        .run("function r() { return r() } r()", "rec.jsx")
+        .err()
+        .expect("overrun");
+    assert!(err.message.contains("Stack overrun"), "{}", err.message);
+}
+
+#[test]
+fn garbage_is_collected() {
+    let mut e = Engine::new();
+    e.run(
+        "var keep = []; for (var i = 0; i < 200000; i++) { var o = {i: i, next: {v: i}}; if (i % 1000 == 0) keep.push(o) } return keep.length",
+        "gc.jsx",
+    )
+    .unwrap();
+    e.vm.collect();
+    assert!(e.vm.heap.live < 20_000, "{} live objects", e.vm.heap.live);
+    let v = e.run("return keep[199].next.v", "gc.jsx").unwrap();
+    assert_eq!(e.display(&v), "199000");
+}
+
+/// The speed items of the design (§2.3), against AE 26.2's times there:
+/// `cargo test -p bae-extendscript --release --test engine speed -- --ignored --nocapture`.
+#[test]
+#[ignore = "benchmark: run in release"]
+fn speed_against_ae() {
+    for (name, ae_us, src) in [
+        (
+            "empty loop, 1M additions",
+            31_157,
+            "var s = 0; for (var i = 0; i < 1000000; i++) s += i; s",
+        ),
+        (
+            "empty loop in a function",
+            31_157,
+            "(function () { var s = 0; for (var i = 0; i < 1000000; i++) s += i; return s })()",
+        ),
+        (
+            "fib(24)",
+            50_703,
+            "function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2) } fib(24)",
+        ),
+        (
+            "string += 100k",
+            1_392_656,
+            "var s = ''; for (var i = 0; i < 100000; i++) s += 'x'; s.length",
+        ),
+        (
+            "100k new properties",
+            8_656_866,
+            "var o = {}; for (var i = 0; i < 100000; i++) o['p' + i] = i; 0",
+        ),
+        (
+            "array push 100k",
+            21_220_346,
+            "var a = []; for (var i = 0; i < 100000; i++) a.push(i); a.length",
+        ),
+    ] {
+        // Best of five runs, so other load on the machine counts less.
+        let us = (0..5)
+            .map(|_| {
+                let mut e = Engine::new();
+                let start = std::time::Instant::now();
+                e.run(src, "speed.jsx")
+                    .unwrap_or_else(|err| panic!("{name}: {err}"));
+                start.elapsed().as_micros()
+            })
+            .min()
+            .unwrap();
+        println!(
+            "{name}: {us} µs (AE {ae_us} µs, {:.1}× faster)",
+            ae_us as f64 / us as f64
+        );
+    }
+}

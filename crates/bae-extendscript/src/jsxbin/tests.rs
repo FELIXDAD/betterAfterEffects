@@ -335,7 +335,7 @@ fn damaged_data_is_an_error_not_a_panic() {
 }
 
 /// Reads every `.jsxbin` in `BAE_JSXBIN_CORPUS` (a local folder; nothing
-/// from it is in the repository) into the syntax tree.
+/// from it is in the repository) into the syntax tree and compiles it.
 #[test]
 fn local_corpus_reads() {
     let Ok(dir) = std::env::var("BAE_JSXBIN_CORPUS") else {
@@ -364,10 +364,21 @@ fn local_corpus_reads() {
                         &rest[..rest.find('"').unwrap_or(0)]
                     })
                     .collect();
+                let start = std::time::Instant::now();
+                let mut atoms = crate::heap::Atoms::default();
+                if let Err(e) = crate::compile::compile_script(&tree, &mut atoms, true) {
+                    failed.push(format!(
+                        "{}: line {}: {}",
+                        path.display(),
+                        e.line,
+                        e.message
+                    ));
+                }
                 eprintln!(
-                    "{}: {} statements, unsupported {unsupported:?}",
+                    "{}: {} statements, unsupported {unsupported:?}, compiled in {:?}",
                     path.display(),
-                    tree.body.len()
+                    tree.body.len(),
+                    start.elapsed()
                 );
             }
             Err(e) => failed.push(format!("{}: {e}", path.display())),

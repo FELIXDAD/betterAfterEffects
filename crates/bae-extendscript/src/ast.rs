@@ -5,6 +5,9 @@
 //! Strings are UTF-16 code units, as ExtendScript keeps them (unpaired
 //! surrogates included). Statements carry their source line for error
 //! messages; JSXBIN keeps the lines of the source it was compiled from.
+//!
+//! `Debug` exists only in tests: a decoded JSXBIN never reaches a log or a
+//! message.
 
 use std::sync::Arc;
 
@@ -16,14 +19,16 @@ pub type Name = Arc<str>;
 
 /// A whole script: its statements and the preprocessor directives
 /// (`#include`, `#targetengine` …) in source order.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Script {
     pub body: Vec<Stmt>,
     pub directives: Vec<Directive>,
 }
 
 /// A preprocessor directive: `#name argument` or `//@name argument`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Directive {
     pub name: String,
     /// The argument, without the quotes when it was quoted.
@@ -32,7 +37,8 @@ pub struct Directive {
 }
 
 /// A function: a declaration, an expression or a script's body.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Function {
     pub name: Option<Name>,
     pub params: Vec<Name>,
@@ -41,13 +47,15 @@ pub struct Function {
     pub line: u32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Stmt {
     pub line: u32,
     pub kind: StmtKind,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum StmtKind {
     Empty,
     Expr(Expr),
@@ -110,7 +118,8 @@ pub enum StmtKind {
     Debugger,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum ForInit {
     Var {
         constant: bool,
@@ -119,7 +128,8 @@ pub enum ForInit {
     Expr(Expr),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum ForInTarget {
     /// `for (var x in …)`, with the initializer ES3 allows.
     Var(Name, Option<Expr>),
@@ -127,7 +137,8 @@ pub enum ForInTarget {
     Expr(Expr),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Case {
     /// `None` for `default`.
     pub test: Option<Expr>,
@@ -135,7 +146,8 @@ pub struct Case {
     pub line: u32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Catch {
     pub param: Name,
     /// `catch (e if condition)`.
@@ -143,7 +155,8 @@ pub struct Catch {
     pub body: Vec<Stmt>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum Lit {
     Undefined,
     Null,
@@ -152,7 +165,8 @@ pub enum Lit {
     String(JsStr),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum Expr {
     Lit(Lit),
     Name(Name),
@@ -192,7 +206,8 @@ pub enum Expr {
     Unsupported(&'static str),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum UnaryOp {
     Neg,
     Plus,
@@ -203,7 +218,8 @@ pub enum UnaryOp {
     Delete,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum BinaryOp {
     Add,
     Sub,
@@ -228,7 +244,8 @@ pub enum BinaryOp {
     Instanceof,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum LogicalOp {
     And,
     Or,

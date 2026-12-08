@@ -92,7 +92,8 @@ fn read_here(source: &str) -> Result<Node, String> {
         .ok_or_else(|| "the JSXBIN script is empty".to_owned())
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
+#[cfg_attr(test, derive(Debug))]
 pub enum Lit {
     Undefined,
     Null,
@@ -102,14 +103,16 @@ pub enum Lit {
     Str(Vec<u16>),
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
+#[cfg_attr(test, derive(Debug))]
 pub struct LineInfo {
     pub line: u32,
     pub body: Option<Box<Node>>,
     pub labels: Vec<String>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Default)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Signature {
     /// (name, index): parameters have [`PARAMETER`] set.
     pub symbols: Vec<(String, u32)>,
@@ -118,14 +121,14 @@ pub struct Signature {
     pub wrapper: i64,
 }
 
-#[derive(Debug)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Catch {
     pub name: String,
     pub filter: Option<Node>,
     pub body: Option<Node>,
 }
 
-#[derive(Debug)]
+#[cfg_attr(test, derive(Debug))]
 pub enum Node {
     /// Call arguments, array elements, case values or a comma expression.
     Args(Vec<Option<Node>>),
