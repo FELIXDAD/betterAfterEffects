@@ -531,7 +531,8 @@ fn split_with_locked_viewer(cx: &mut PanelContext<'_>) {
     };
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_micros());
+        .unwrap()
+        .as_micros();
     let id = format!("composition:locked-{stamp}");
     session.lock().viewer_pins.insert(id.clone(), comp);
     let beside = cx
@@ -558,7 +559,8 @@ fn new_viewer(cx: &mut PanelContext<'_>) {
         .unwrap_or_else(|| bae_ui::PanelId::new("composition"));
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_micros());
+        .unwrap()
+        .as_micros();
     session
         .lock()
         .viewer_pins
@@ -1324,7 +1326,7 @@ impl ToolState {
             options: self.options.clone(),
             brushes: self.brushes.clone(),
         };
-        serde_json::to_value(saved).unwrap_or_default()
+        serde_json::to_value(saved).unwrap()
     }
 
     fn load(&mut self, value: &serde_json::Value) {

@@ -406,6 +406,9 @@ pub mod keys {
     pub const AUTO_SAVE_FOLDER: &str = "project.auto_save_folder";
     /// [`AUTO_SAVE_LOCATION`] value for a custom folder.
     pub const CUSTOM_LOCATION: &str = "custom_location";
+    /// BAE: the name collaborators see on a shared project (empty: the
+    /// account name).
+    pub const COLLABORATOR_NAME: &str = "project.collaborator_name";
     // Import
     pub const STILL_LENGTH: &str = "import.still_footage_duration_mode";
     pub const STILL_DURATION: &str = "import.still_footage_duration_timecode";

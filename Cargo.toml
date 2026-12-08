@@ -75,6 +75,7 @@ bae-color = { path = "crates/bae-color" }
 bae-plugin = { path = "crates/bae-plugin" }
 bae-extendscript = { path = "crates/bae-extendscript" }
 bae-plugin-sdk = { path = "crates/bae-plugin-sdk" }
+bae-aex = { path = "crates/bae-aex" }
 bae-aex-host = { path = "crates/bae-aex-host" }
 bae-ipc = { path = "crates/bae-ipc" }
 bae-script = { path = "crates/bae-script" }

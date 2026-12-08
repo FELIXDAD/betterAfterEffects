@@ -74,7 +74,7 @@ pub use lines::{BRANCHES_DIR, Lines, Refreshed, fork};
 pub use merge::{
     ConflictKind, MergeConflict, MergeReport, Prefer, PreparedMerge, apply_merge, prepare_merge,
 };
-pub use presence::{PeerPresence, Playhead, PresenceState};
+pub use presence::{PeerPresence, Playhead, PresenceState, PropertyRef};
 pub use protocol::{BRANCHES_SINCE, BranchDoc, DocKey, Message, PROTOCOL_VERSION};
 pub use relay::{PeerHandle, Relay, RelayOutcome};
 pub use session::{PumpOutcome, SessionConfig, SyncSession, SyncStats};

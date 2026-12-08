@@ -361,6 +361,8 @@ impl Builder {
                 Node::Effects => {
                     // One submenu per category, sorted by its localized name like
                     // AE, listing AE's effects (greyed unless BAE implements them).
+                    // Plug-in effects join them as they load.
+                    crate::effects::remember_menu(path, levels, pos.sorted());
                     for category in catalog::effect_categories() {
                         path.push(category);
                         let mut at = levels.to_vec();

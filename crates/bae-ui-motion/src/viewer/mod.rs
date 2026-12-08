@@ -790,7 +790,8 @@ impl Panel for CompositionViewer {
         // Read from the session every frame, so New / Open / Close Project
         // update the tab (and its accessible name) at once (issue #215).
         match self.shown_comp(cx.stage, &common::session(cx.resources)) {
-            Some(info) => common::related_tab(cx, "Composition", &info.path, &info.name),
+            Some(info) => common::related_tab(cx, "Composition", &info.path, &info.name)
+                .marks(crate::presence::tab_marks(cx.resources, &info.path)),
             None => TabInfo::new(format!("{} {}", tr("Composition"), tr("(none)"))),
         }
         .viewer()
@@ -1854,6 +1855,16 @@ impl Panel for CompositionViewer {
         }
 
         Self::paint_guides(cx, &painter, &clip, comp_rect, &view, opts);
+
+        // A shared project: the layers others selected, in their colors with
+        // their names (also with Show Layer Controls off).
+        for c in crate::presence::others(cx.resources).iter() {
+            for l in comp.layers.iter().filter(|l| c.selects(&l.path)) {
+                if let Some(q) = render::bounds_quad(l, &view, &Affine::new(DMat4::IDENTITY)) {
+                    crate::presence::mark_quad(&painter, q, c);
+                }
+            }
+        }
 
         // Selection: bounding boxes, handles, anchor points (AE draws them in the
         // layer's label color).

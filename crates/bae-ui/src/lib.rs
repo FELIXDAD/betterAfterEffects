@@ -30,6 +30,7 @@ pub mod icons;
 pub mod keymap;
 pub mod menu;
 pub mod panel;
+pub mod presence;
 pub mod presets;
 pub mod settings;
 pub mod testing;
@@ -54,7 +55,7 @@ pub use panel::{
     Panel, PanelContext, PanelKind, PanelRequests, PanelSpawn, modal_open, panel_key_pressed,
 };
 pub use toolbar::Toolbar;
-pub use workbench::{Workbench, WorkbenchContext, WorkbenchState};
+pub use workbench::{ToolbarBadge, Workbench, WorkbenchContext, WorkbenchState};
 pub use workspace::WorkspacePreset;
 
 /// Registers the shell's own actions and, after every module has built, a

@@ -250,7 +250,7 @@ pub fn confirm_quit(
 
 fn remember(app: &App, doc: &mut Document) {
     if let Some(view) = capture(app) {
-        doc.set_manifest_field(MANIFEST_KEY, serde_json::to_value(view).ok());
+        doc.set_manifest_field(MANIFEST_KEY, Some(serde_json::to_value(view).unwrap()));
     }
 }
 

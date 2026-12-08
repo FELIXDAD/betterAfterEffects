@@ -299,3 +299,35 @@ fn presence_through_the_shared_folder() {
     c.pump(&mut sc, &mut tc).unwrap();
     assert_eq!(names(&c), ["ghost"]);
 }
+
+/// The comps a user has open, the property being edited and the panel in
+/// front read back as written; a client that predates them passes them on
+/// in `extra` (an older build parses them as unknown fields).
+#[test]
+fn open_comps_property_and_panel_read_back() {
+    let comp: bae_model::PrimPath = "/Comp1".parse().unwrap();
+    let layer: bae_model::PrimPath = "/Comp1/layers/Title".parse().unwrap();
+    let mut s = state("alice");
+    s.open = vec![comp];
+    s.property = Some(bae_sync::PropertyRef {
+        path: layer,
+        attr: "transform:position".into(),
+    });
+    s.panel = Some("effect_controls".into());
+    let json = serde_json::to_value(&s).unwrap();
+    assert_eq!(json["property"]["attr"], "transform:position");
+    let back: PresenceState = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(back, s);
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Older {
+        name: String,
+        #[serde(flatten)]
+        extra: serde_json::Map<String, serde_json::Value>,
+    }
+    let older: Older = serde_json::from_value(json).unwrap();
+    let forwarded: PresenceState =
+        serde_json::from_value(serde_json::to_value(&older).unwrap()).unwrap();
+    assert_eq!(forwarded.open, s.open);
+    assert_eq!(forwarded.property, s.property);
+    assert_eq!(forwarded.panel, s.panel);
+}
