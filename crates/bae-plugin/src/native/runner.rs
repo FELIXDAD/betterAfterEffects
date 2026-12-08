@@ -404,7 +404,6 @@ impl RunnerClient {
     fn spawn(&self, state: &mut ClientState) -> Result<LibraryInfo, CallError> {
         let mut cmd = Command::new(&self.command.program);
         cmd.args(&self.command.args)
-            .env(super::RUNNER_CHILD_ENV, "1")
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
         #[cfg(unix)]

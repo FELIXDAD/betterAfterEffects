@@ -1751,7 +1751,6 @@ impl TimelinePanel {
             switches_x,
             render_time,
         );
-        navigation::show(ui, stage, &session);
         self.columns.scrollbar(ui, foot, cols);
 
         // Keyframe dialogs (modal; Enter and Esc are theirs).

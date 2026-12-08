@@ -311,6 +311,11 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
         let mut children = vec![
             prop(stage, layer, "text:source", three_d),
             path_options(stage, layer, three_d),
+            Node::Group {
+                id: format!("{layer}#more_options"),
+                label: tr("More Options").to_owned(),
+                children: vec![prop(stage, layer, "text:fill_and_stroke", three_d)],
+            },
         ];
         for (i, a) in bae_motion::text_animators::animators_of(stage, layer)
             .iter()

@@ -355,7 +355,6 @@ impl WindowSurface {
             self.config.present_mode = mode;
             self.reconfigure_if_active();
         }
-        tracing::debug!(?mode, ?preference, "surface presentation policy");
     }
 
     /// Changes the number of frames the CPU may run ahead (1..=3).

@@ -17,6 +17,8 @@ use crate::util::{ensure_unlocked, fail, set};
 
 /// The source text attribute of text layers.
 pub const SOURCE: &str = "text:source";
+/// More Options > Fill & Stroke ([`bae_model::FillAndStroke`]).
+pub const FILL_AND_STROKE: &str = "text:fill_and_stroke";
 
 /// Default font and size of new text until the Character panel provides the
 /// current settings (AE uses the panel's last settings; first-run values 待核).
@@ -339,6 +341,17 @@ pub struct TextStyleChange {
     pub hindi_digits: Option<bool>,
     pub no_break: Option<bool>,
     pub line_join: Option<bae_model::TextJoin>,
+    /// `false`: no fill (AE's applyFill off: transparent, the color kept);
+    /// `true`: the fill shows again.
+    pub fill: Option<bool>,
+    /// Swap Fill and Stroke: every character's fill and stroke trade colors
+    /// (a missing one included).
+    #[serde(default)]
+    pub swap_fill_and_stroke: bool,
+    /// The layers' More Options > Fill & Stroke (the Character panel's
+    /// stroke menu: its last two items; its first two set Per Character
+    /// Palette back).
+    pub fill_and_stroke: Option<bae_model::FillAndStroke>,
     /// Character panel menu ▸ Reset Character: the selected characters take
     /// the default character settings (first, before the other fields).
     #[serde(default)]
@@ -365,6 +378,14 @@ impl TextStyleChange {
         doc.edit_styles(range.clone(), |doc| {
             if self.reset_character {
                 doc.clone_from(&defaults.style);
+            }
+            if self.swap_fill_and_stroke {
+                let fill = (doc.fill_color[3] > 0.0).then_some(doc.fill_color);
+                match doc.stroke_color {
+                    Some(c) => doc.fill_color = c,
+                    None => doc.fill_color[3] = 0.0,
+                }
+                doc.stroke_color = fill;
             }
             if let Some(direction) = self.baseline_direction {
                 doc.baseline_direction = direction;
@@ -395,6 +416,9 @@ impl TextStyleChange {
             }
             if let Some(c) = self.fill_color {
                 doc.fill_color = c;
+            }
+            if let Some(on) = self.fill {
+                doc.fill_color[3] = if on { 1.0 } else { 0.0 };
             }
             if let Some(c) = self.stroke_color {
                 doc.stroke_color = Some(c);
@@ -503,6 +527,21 @@ impl Command for SetTextStyle {
             .collect();
         ensure_unlocked(tx.stage(), layers.iter())?;
         for layer in layers {
+            if let Some(order) = p.style.fill_and_stroke
+                && query::attr_spec(tx.stage(), &layer, FILL_AND_STROKE)
+                    .and_then(|s| s.value.as_ref()?.as_str())
+                    .map_or(bae_model::FillAndStroke::default(), |t| {
+                        bae_model::FillAndStroke::from_token(t)
+                    })
+                    != order
+            {
+                set(
+                    tx,
+                    &layer,
+                    FILL_AND_STROKE,
+                    Value::Enum(order.token().into()),
+                )?;
+            }
             let time = query::to_key_time(tx.stage(), &layer, p.time.unwrap_or(Time::ZERO));
             let spec = query::attr_spec(tx.stage(), &layer, SOURCE).cloned();
             let current = spec.as_ref().and_then(|s| {
@@ -568,5 +607,20 @@ mod style_tests {
             serde_json::from_value(serde_json::json!({"stroke": false})).unwrap();
         none.apply(&mut doc, 0..usize::MAX);
         assert_eq!(doc.style.stroke_color, None);
+        // Swap: the fill becomes the stroke, the missing stroke no fill (its
+        // color kept, transparent); swapping back restores both.
+        let swap: TextStyleChange =
+            serde_json::from_value(serde_json::json!({"swap_fill_and_stroke": true})).unwrap();
+        let fill = doc.style.fill_color;
+        swap.apply(&mut doc, 0..usize::MAX);
+        assert_eq!(doc.style.stroke_color, Some(fill));
+        assert_eq!(doc.style.fill_color[3], 0.0);
+        swap.apply(&mut doc, 0..usize::MAX);
+        assert_eq!((doc.style.fill_color, doc.style.stroke_color), (fill, None));
+        let off: TextStyleChange =
+            serde_json::from_value(serde_json::json!({"fill": false})).unwrap();
+        off.apply(&mut doc, 1..2);
+        assert_eq!(doc.style_at(1).fill_color, [fill[0], fill[1], fill[2], 0.0]);
+        assert_eq!(doc.style_at(0).fill_color, fill);
     }
 }

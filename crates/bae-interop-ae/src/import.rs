@@ -540,6 +540,15 @@ impl Importer<'_> {
         if !ty.is_empty() {
             self.rewrite_attrs(&mut t.spec, &ty, &crumbs, clock);
         }
+        // The interchange groups an animator's selectors as AE does; in BAE
+        // they are the animator's own children (docs/spec/data-model.md), the
+        // ones the renderer, expressions and the Timeline read.
+        if ty == "TextAnimator"
+            && let Some(i) = t.children.iter().position(|c| c.name == "selectors")
+        {
+            let group = t.children.remove(i);
+            t.children.extend(group.children);
+        }
         for c in &mut t.children {
             c.name = sanitize(&c.name, "item");
             self.rewrite_tree(c, &crumbs, clock);

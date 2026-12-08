@@ -68,15 +68,10 @@ impl Pending {
         slot: &Slot,
     ) -> Result<(RamFrame, Buffers), GpuError> {
         let mut buffers = Buffers::default();
-        let mut wait = std::time::Duration::ZERO;
-        let mut pack = std::time::Duration::ZERO;
-        let mut finish = |pending: transfer::PendingReadback,
-                          texture: &wgpu::Texture,
-                          spare: &mut Option<Buffer>| {
-            let start = std::time::Instant::now();
+        let finish = |pending: transfer::PendingReadback,
+                      texture: &wgpu::Texture,
+                      spare: &mut Option<Buffer>| {
             let mapped = pending.wait_mapped(gpu)?;
-            let mapped_at = std::time::Instant::now();
-            wait += mapped_at - start;
             let (width, height, format) = (texture.width(), texture.height(), texture.format());
             let bytes_per_row =
                 width * transfer::bytes_per_pixel(format).expect("validated by readback");
@@ -91,7 +86,6 @@ impl Pending {
                 }
                 data
             })?;
-            pack += mapped_at.elapsed();
             let buffer = mapped.into_buffer();
             *spare = bae_render::cache::RetainedGpuBytes::claim(buffer.size())
                 .map(|charge| (buffer, charge));
@@ -112,7 +106,6 @@ impl Pending {
                     .map(|data| (data, s.alpha, s.pixel_scale))
             })
             .transpose()?;
-        tracing::debug!(target: "bae_graph_timing", frame_time = slot.time.0, map_wait_us = wait.as_micros() as u64, pack_us = pack.as_micros() as u64, "RAM preview transfer");
         Ok((
             RamFrame {
                 pixels,

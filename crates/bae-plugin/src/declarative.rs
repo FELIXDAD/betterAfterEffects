@@ -20,10 +20,7 @@ use parking_lot::Mutex;
 
 use crate::diag::Diagnostic;
 use crate::expr::{Expr, ExprEnv};
-use crate::manifest::{
-    EffectClass, EffectDecl, ParamType, PluginInfo, RoiExtent, ShaderStyle, TextureFormat,
-    TextureRect,
-};
+use crate::manifest::{EffectDecl, ParamType, ShaderStyle, TextureFormat, TextureRect};
 use crate::package::{EffectPackage, Package, PackageSource};
 use crate::wgsl::{self, Source, SourceFile, UniformLayout, WorkingFormat};
 
@@ -51,7 +48,6 @@ pub struct DeclarativeEffect {
     margins: [Option<Expr>; 4],
     canvas_size: Option<[Expr; 2]>,
     whole_input: bool,
-    extent: RoiExtent,
     grows: bool,
     sources: Vec<Source>,
     programs: Mutex<Vec<(wgpu::TextureFormat, Arc<GpuProgram>)>>,
@@ -66,19 +62,11 @@ impl std::fmt::Debug for DeclarativeEffect {
 }
 
 impl DeclarativeEffect {
-    /// Builds the effect from a validated package entry. Shaders were checked
-    /// by [`Package::load`]; GPU pipelines are created on first use (or
-    /// [`DeclarativeEffect::prewarm`]).
-    pub fn new(plugin: &PluginInfo, effect: &EffectPackage) -> Result<Self, Vec<Diagnostic>> {
+    /// Builds the effect from a validated WGSL package entry. Shaders and
+    /// expressions were checked by [`Package::load`]; GPU pipelines are
+    /// created on first use (or [`DeclarativeEffect::prewarm`]).
+    fn new(effect: &EffectPackage) -> Self {
         let decl = effect.decl.clone();
-        let ctx = format!("effect \"{}\"", decl.id);
-        let err = |m: String| {
-            vec![Diagnostic::error(crate::manifest::MANIFEST_FILE, m).in_context(ctx.clone())]
-        };
-        if decl.implementation != crate::manifest::EffectImplementation::Wgsl {
-            return Err(err("not a declarative (wgsl) effect".into()));
-        }
-        let _ = plugin;
         let slots: Vec<Slot> = decl
             .params
             .iter()
@@ -112,37 +100,26 @@ impl DeclarativeEffect {
             .params
             .iter()
             .filter(|p| p.ty.is_scalar())
-            .map(|p| slots.iter().position(|s| s.id == p.id).unwrap_or(0))
+            .map(|p| {
+                slots
+                    .iter()
+                    .position(|s| s.id == p.id)
+                    .expect("scalar parameters have slots")
+            })
             .collect();
-        let parse =
-            |src: &str| Expr::parse(src, &scalar_keys).map_err(|e| err(format!("`{src}`: {e}")));
-        let identity = decl.identity_when.as_deref().map(parse).transpose()?;
-        let (margins, extent, grows) = match &decl.roi {
-            Some(roi) => {
-                let [l, t, r, b] = roi.margin_sources();
-                (
-                    [
-                        l.map(parse).transpose()?,
-                        t.map(parse).transpose()?,
-                        r.map(parse).transpose()?,
-                        b.map(parse).transpose()?,
-                    ],
-                    roi.extent,
-                    roi.grows,
-                )
-            }
-            None => ([None, None, None, None], None, false),
+        let parse = |src: &str| Expr::parse(src, &scalar_keys).expect("validated at load");
+        let identity = decl.identity_when.as_deref().map(parse);
+        let (margins, grows) = match &decl.roi {
+            Some(roi) => (roi.margin_sources().map(|m| m.map(parse)), roi.grows),
+            None => ([None, None, None, None], false),
         };
         let whole_input = decl.roi.as_ref().is_some_and(|r| r.whole_input);
-        let canvas_size = match decl.roi.as_ref().and_then(|r| r.size.as_ref()) {
-            Some([w, h]) => Some([parse(w)?, parse(h)?]),
-            None => None,
-        };
-        let extent = extent.unwrap_or(match decl.class {
-            EffectClass::Generator => RoiExtent::Layer,
-            _ => RoiExtent::Input,
-        });
-        Ok(Self {
+        let canvas_size = decl
+            .roi
+            .as_ref()
+            .and_then(|r| r.size.as_ref())
+            .map(|[w, h]| [parse(w), parse(h)]);
+        Self {
             def: effect.def.clone(),
             sources: wgsl::sources(&decl),
             decl,
@@ -153,19 +130,18 @@ impl DeclarativeEffect {
             whole_input,
             identity,
             margins,
-            extent,
             grows,
             programs: Mutex::new(Vec::new()),
-        })
+        }
     }
 
     /// All declarative effects of a loaded package.
-    pub fn from_package(package: &Package) -> Result<Vec<Arc<Self>>, Vec<Diagnostic>> {
+    pub fn from_package(package: &Package) -> Vec<Arc<Self>> {
         package
             .effects
             .iter()
             .filter(|e| e.decl.implementation == crate::manifest::EffectImplementation::Wgsl)
-            .map(|e| Self::new(&package.manifest.plugin, e).map(Arc::new))
+            .map(|e| Arc::new(Self::new(e)))
             .collect()
     }
 
@@ -189,12 +165,12 @@ impl DeclarativeEffect {
                 ),
             )]);
         }
-        package
+        Ok(package
             .effects
             .iter()
             .filter(|e| e.decl.implementation == crate::manifest::EffectImplementation::Wgsl)
             .map(|e| {
-                let mut fx = Self::new(&package.manifest.plugin, e)?;
+                let mut fx = Self::new(e);
                 fx.def.plugin = None;
                 if let Some(ae) = e.decl.ae_match_names.first() {
                     fx.def.match_name = ae.clone();
@@ -202,9 +178,9 @@ impl DeclarativeEffect {
                         param.match_name = Some(format!("{ae}-{:04}", param.id));
                     }
                 }
-                Ok(Arc::new(fx))
+                Arc::new(fx)
             })
-            .collect()
+            .collect())
     }
 
     /// The manifest declaration.
@@ -573,18 +549,15 @@ impl Effect for DeclarativeEffect {
         if let Some(canvas) = self.canvas(&values, input) {
             return canvas;
         }
-        match self.extent {
-            // Layer bounds are not in EffectParams yet (R04-11): the input
-            // extent is the layer's own extent for the first effect.
-            RoiExtent::Input | RoiExtent::Layer | RoiExtent::Infinite => {
-                if self.grows {
-                    let [l, t, r, b] = self.margins(&values);
-                    // Content read from the left spreads to the right, and so on.
-                    IRect::new(input.x0 - r, input.y0 - b, input.x1 + l, input.y1 + t)
-                } else {
-                    input
-                }
-            }
+        // Layer bounds are not in EffectParams yet (R04-11): the input
+        // extent is the layer's own extent for the first effect, whatever the
+        // manifest's `extent`.
+        if self.grows {
+            let [l, t, r, b] = self.margins(&values);
+            // Content read from the left spreads to the right, and so on.
+            IRect::new(input.x0 - r, input.y0 - b, input.x1 + l, input.y1 + t)
+        } else {
+            input
         }
     }
 
@@ -975,26 +948,29 @@ impl GpuProgram {
             let text: Vec<String> = d.iter().map(ToString::to_string).collect();
             RenderError::Other(format!("{}: {}", effect.def.match_name, text.join("; ")))
         })?;
+        // The prelude declares these.
         let first = &modules[0].module;
-        let frame = wgsl::uniform_layout(first, "BaeFrame")
-            .ok_or_else(|| RenderError::Other("prelude without BaeFrame".into()))?;
+        let frame = wgsl::uniform_layout(first, "BaeFrame").expect("prelude");
         let params = wgsl::uniform_layout(first, "BaeParams");
-        let sources = wgsl::uniform_layout(first, "BaeSources")
-            .ok_or_else(|| RenderError::Other("prelude without BaeSources".into()))?;
+        let sources = wgsl::uniform_layout(first, "BaeSources").expect("prelude");
         let param_offsets = effect
             .decl
             .params
             .iter()
             .filter(|p| p.ty.wgsl_type().is_some())
-            .map(|p| params.as_ref().and_then(|l| l.offset(&p.key)).unwrap_or(0))
+            .map(|p| {
+                params
+                    .as_ref()
+                    .and_then(|l| l.offset(&p.key))
+                    .expect("prelude")
+            })
             .collect();
         let source_offsets = effect
             .sources
             .iter()
-            .map(|s| sources.offset(s.name()).unwrap_or(0))
+            .map(|s| sources.offset(s.name()).expect("prelude"))
             .collect();
         let device = gpu.device();
-        let formats = wgsl::pass_target_formats(&effect.decl, working);
 
         let pixel = effect.decl.shader_style() == ShaderStyle::Pixel;
         let pass_specs: Vec<(String, PassTarget)> = if pixel {
@@ -1016,20 +992,20 @@ impl GpuProgram {
         };
         let mut passes = Vec::with_capacity(pass_specs.len());
         for (i, (entry, target)) in pass_specs.into_iter().enumerate() {
-            let compiled = &modules[i.min(modules.len() - 1)];
+            let compiled = &modules[i];
             let target_format = match target {
                 PassTarget::Output => format,
                 PassTarget::Texture(k) => texture_format(effect.decl.textures[k].format, format),
             };
-            debug_assert_eq!(formats.len(), modules.len());
-            let workgroup = compiled
+            // Entry points were checked at load; naga validated the sizes.
+            let size = compiled
                 .module
                 .entry_points
                 .iter()
                 .find(|e| e.name == entry)
-                .map_or([1, 1], |e| {
-                    [e.workgroup_size[0].max(1), e.workgroup_size[1].max(1)]
-                });
+                .expect("checked at load")
+                .workgroup_size;
+            let workgroup = [size[0], size[1]];
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(effect.def.match_name.as_str()),
                 source: wgpu::ShaderSource::Wgsl(Cow::Owned(compiled.assembled.source.clone())),

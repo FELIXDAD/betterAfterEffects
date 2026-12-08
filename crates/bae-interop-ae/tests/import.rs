@@ -451,9 +451,19 @@ fn aep_text_animators_import_as_bae_animators() {
         Some(Value::Vec3([0.0, -50.0, 0.0]))
     );
     assert_eq!(
-        r.value(&format!("{fly}/selectors/Range_Selector_1"), "match_name"),
+        r.value(&format!("{fly}/Range_Selector_1"), "match_name"),
         Some(Value::String("ADBE Text Selector".into()))
     );
+    // What the renderer evaluates: the animator's selector with its values.
+    let comp = PrimPath::new("/t7_aep/Animators").unwrap();
+    let frame = bae_anim::evaluate_comp(&r.stage, &comp, Time::ZERO).unwrap();
+    let group = &frame.layers[0].text_animators[0];
+    assert_eq!(group.children.len(), 1);
+    assert_eq!(
+        group.children[0].prim_type,
+        Some(bae_model::PrimType::TEXT_SELECTOR)
+    );
+    assert_eq!(group.children[0].f64("amount"), Some(80.0));
 }
 
 #[test]
@@ -563,6 +573,33 @@ fn aep_gradient_midpoints_import_and_draw_as_in_ae() {
         assert!((flat.color_at(t)[0] - g.color_at(t)[0]).abs() < 0.02, "{t}");
         assert!((flat.alpha_at(t) - g.alpha_at(t)).abs() < 0.02, "{t}");
     }
+}
+
+#[test]
+fn aep_text_fill_and_stroke_settings_import() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t18");
+    let layers = "/t18_aep/Paint/layers";
+    let style = |r: &Run, name: &str| match r.value(&format!("{layers}/{name}"), "text:source") {
+        Some(Value::TextDocument(d)) => d.style,
+        other => panic!("{name}: {other:?} {report:#?}"),
+    };
+    // build_t18.jsx: no fill keeps its red, transparent; the joins; More
+    // Options > Fill & Stroke.
+    assert_eq!(style(&r, "nofill").fill_color, [1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(style(&r, "round").line_join, bae_model::TextJoin::Round);
+    assert_eq!(style(&r, "bevel").line_join, bae_model::TextJoin::Bevel);
+    assert_eq!(style(&r, "nofill").line_join, bae_model::TextJoin::Miter);
+    let order = |r: &Run, name: &str| r.value(&format!("{layers}/{name}"), "text:fill_and_stroke");
+    assert_eq!(
+        order(&r, "fills_over"),
+        Some(Value::Enum("all_fills_over_all_strokes".into()))
+    );
+    assert_eq!(
+        order(&r, "strokes_over"),
+        Some(Value::Enum("all_strokes_over_all_fills".into()))
+    );
+    assert!(style(&r, "fills_over").stroke_over_fill);
 }
 
 #[test]
@@ -872,7 +909,8 @@ fn aep_files_open_at_the_root() {
 
 /// 3D layers of an imported project land where AE's camera puts them: the
 /// corners and anchor points of each 3D layer in `t17.aep` (two-node and
-/// one-node cameras, zooms, square, portrait and non-square-pixel comps, a
+/// one-node cameras, zooms, square, portrait and non-square-pixel comps with
+/// a square-pixel solid, a
 /// camera parented to a null, auto-orient along the path, 3D pre-comps)
 /// against AE's `toComp()` of the same points (`t17.ae-points.json`, written
 /// by `build_t17.jsx`).
@@ -905,11 +943,6 @@ fn aep_cameras_project_layers_where_ae_does() {
             let view = camera.inverse();
             let centre = DVec2::new(f64::from(ec.width), f64::from(ec.height)) / 2.0;
             for (layer_name, times) in layers.as_object().unwrap() {
-                // Rotated out of a non-square-pixel comp's plane: AE turns
-                // it in square pixels, BAE in comp pixels.
-                if format!("{comp_name}/{layer_name}") == "Default HDV/Far" {
-                    continue;
-                }
                 let l = ec
                     .layers
                     .iter()

@@ -6,13 +6,13 @@
 //! pre-comps are drawn as vector meshes in comp space. No effects, masks, mattes,
 //! blend modes or 3D perspective (3D layers are drawn orthographically).
 
-pub(crate) mod vertical_text;
+pub(crate) mod text_preview;
 
 use bae_anim::glam::{DMat4, DVec2, DVec3};
 use bae_anim::{EvaluatedComp, EvaluatedLayer, EvaluatedPrim, LayerSource};
 use bae_model::{BezierPath, LayerKind, PrimType, Value};
-use egui::epaint::{Mesh, PathShape, PathStroke, TextShape};
-use egui::{Color32, FontId, Pos2, Rect, Shape, Stroke, pos2};
+use egui::epaint::{Mesh, PathShape, PathStroke};
+use egui::{Color32, Pos2, Rect, Shape, Stroke, pos2};
 
 /// Comp space → screen.
 #[derive(Clone, Copy, Debug)]
@@ -76,11 +76,6 @@ impl Affine {
         let a = self.m.x_axis;
         let b = self.m.y_axis;
         (a.x * b.y - a.y * b.x).abs().sqrt()
-    }
-
-    /// Rotation angle in radians.
-    pub fn angle(&self) -> f64 {
-        self.m.x_axis.y.atan2(self.m.x_axis.x)
     }
 
     pub fn then(&self, inner: &DMat4) -> Affine {
@@ -494,7 +489,6 @@ pub(crate) fn paint_comp(
     outer: Affine,
     opacity: f64,
     view_scale: f64,
-    font: &dyn Fn(f32) -> FontId,
     shapes: &mut Vec<Shape>,
 ) {
     let solo = comp.has_solo();
@@ -536,9 +530,7 @@ pub(crate) fn paint_comp(
             LayerSource::Comp {
                 nested: Some(nested),
                 ..
-            } => paint_comp(
-                nested, painter, to_screen, xf, alpha, view_scale, font, shapes,
-            ),
+            } => paint_comp(nested, painter, to_screen, xf, alpha, view_scale, shapes),
             _ => {}
         }
         match layer.kind {
@@ -571,110 +563,26 @@ pub(crate) fn paint_comp(
                     }
                 }
             }
+            // The renderer's glyphs, rasterized off the UI thread.
             LayerKind::Text => {
                 if let Some(t) = &layer.text
                     && alpha > 0.
                 {
-                    if t.line_orientation == bae_model::LineOrientation::Vertical {
-                        let scale =
-                            (xf.scale() * view_scale) as f32 * painter.ctx().pixels_per_point();
-                        if let Some(preview) = vertical_text::Preview::get(
-                            painter,
-                            egui::Id::new(("vertical preview", &layer.path)),
-                            t,
-                            scale,
-                        ) {
-                            shapes.push(
-                                preview.shape(|p| screen(DVec2::from_array(p)), alpha as f32),
-                            );
-                        }
-                        continue;
-                    }
-                    shapes.push(text_shape(
+                    let scale = (xf.scale() * view_scale) as f32 * painter.ctx().pixels_per_point();
+                    if let Some(preview) = text_preview::Preview::get(
                         painter,
+                        egui::Id::new(("text preview", &layer.path)),
                         t,
-                        (xf.scale() * view_scale) as f32,
-                        alpha,
-                        xf,
-                        &screen,
-                        font,
-                    ));
+                        scale,
+                        true,
+                    ) {
+                        shapes.push(preview.shape(|p| screen(DVec2::from_array(p)), alpha as f32));
+                    }
                 }
             }
             _ => {}
         }
     }
-}
-
-/// TextEdit and the lightweight viewer use the same character advances for hit testing.
-pub(crate) fn text_job(
-    doc: &bae_model::TextDocument,
-    scale: f32,
-    alpha: f64,
-    font: &dyn Fn(f32) -> FontId,
-) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::default();
-    let mut chars = doc.text.char_indices().peekable();
-    let mut start = 0;
-    for (style, end) in std::iter::once(&doc.style)
-        .chain(doc.runs.iter().map(|r| &r.style))
-        .zip(
-            doc.runs
-                .iter()
-                .map(|r| r.start)
-                .chain(std::iter::once(usize::MAX)),
-        )
-    {
-        let from = chars.peek().map_or(doc.text.len(), |(i, _)| *i);
-        let n = chars.by_ref().take(end.saturating_sub(start)).count();
-        let to = chars.peek().map_or(doc.text.len(), |(i, _)| *i);
-        let size = style.font_size as f32 * scale;
-        let (factor, valign) = match style.baseline_option {
-            bae_model::BaselineOption::Normal => (1., egui::Align::BOTTOM),
-            bae_model::BaselineOption::Superscript => (0.6, egui::Align::TOP),
-            bae_model::BaselineOption::Subscript => (0.6, egui::Align::BOTTOM),
-        };
-        let mut format = egui::TextFormat::simple(
-            font((size * factor).max(1.)),
-            color32(style.fill_color, alpha),
-        );
-        format.italics = style.faux_italic;
-        format.valign = valign;
-        format.extra_letter_spacing = style.tracking as f32 / 1000. * size;
-        format.line_height = style.leading.map(|v| v as f32 * scale);
-        job.append(&doc.text[from..to], 0., format);
-        start += n;
-    }
-    job
-}
-
-fn text_shape(
-    painter: &egui::Painter,
-    t: &bae_model::TextDocument,
-    scale: f32,
-    alpha: f64,
-    xf: Affine,
-    screen: &dyn Fn(DVec2) -> Pos2,
-    font: &dyn Fn(f32) -> FontId,
-) -> Shape {
-    let size = t.style.font_size as f32 * scale;
-    let galley = painter.layout_job(text_job(t, scale, alpha, font));
-    let ascent = galley
-        .rows
-        .first()
-        .map_or(size * 0.8, |r| r.row.height() * 0.78);
-    let w = galley.size().x;
-    let dx = match t.paragraph.justification.as_str() {
-        "center" => -w / 2.0,
-        "right" => -w,
-        _ => 0.0,
-    };
-    // Baseline at the layer origin, rotated with the layer.
-    let angle = xf.angle() as f32;
-    let (sin, cos) = angle.sin_cos();
-    let off = egui::vec2(dx * cos + ascent * sin, dx * sin - ascent * cos);
-    let pos = screen(DVec2::ZERO) + off;
-    Shape::Text(TextShape::new(pos, galley, Color32::WHITE).with_angle(angle))
 }
 
 /// Screen-space quad of a layer's bounds (for selection outlines).

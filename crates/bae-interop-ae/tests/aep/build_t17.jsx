@@ -131,6 +131,11 @@
         "ADBE Position": [900, 600, 800],
         "ADBE Rotate Y": 30
     });
+    // Square pixels in the 4:3 comp: narrower than they are tall.
+    var sq = e.layers.addSolid([0, 0, 1], "Square Pixels", 300, 300, 1);
+    sq.threeDLayer = true;
+    sq.position.setValue([1100, 300, 200]);
+    sq.property("ADBE Transform Group").property("ADBE Rotate X").setValue(25);
 
     // Wide angle, cinemascope.
     var f = proj.items.addComp("Wide Scope", 2048, 858, 1, 5, 24);

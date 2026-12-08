@@ -128,6 +128,16 @@ fn tracking_widens_lines_but_not_their_trailing_edge() {
     let tracked = layout_text(&mut fonts, &d);
     let delta = tracked.lines[0].width - plain.lines[0].width;
     assert!((delta - 15.0).abs() < 0.01, "3 gaps × 5 px, got {delta}");
+    // AE scales the tracking with the characters' width (#876).
+    d.style.horizontal_scale = 75.;
+    let compressed = layout_text(&mut fonts, &d);
+    d.style.tracking = 0.;
+    let untracked = layout_text(&mut fonts, &d);
+    let delta = compressed.lines[0].width - untracked.lines[0].width;
+    assert!(
+        (delta - 11.25).abs() < 0.01,
+        "3 gaps × 3.75 px, got {delta}"
+    );
 }
 
 /// Character panel Horizontal / Vertical Scale: 200 % horizontal doubles the

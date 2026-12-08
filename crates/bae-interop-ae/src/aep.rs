@@ -319,6 +319,8 @@ struct Footage {
     placeholder: bool,
     width: u32,
     height: u32,
+    /// The pixels' width over their height (AE's Pixel Aspect Ratio).
+    pixel_aspect: f64,
     file: Option<FootageFile>,
     /// Movies: length in seconds and frame rate.
     duration: Option<f64>,
@@ -376,6 +378,10 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
     let kind = sspc.0.get(22..26)?;
     let width = sspc.u32(30)?;
     let height = sspc.u32(34)?;
+    let pixel_aspect = match (sspc.u32(136), sspc.u32(140)) {
+        (Some(n), Some(d)) if n > 0 && d > 0 => f64::from(n) / f64::from(d),
+        _ => 1.0,
+    };
     let opti = pin.child(b"opti").map(|c| Fields(c.data));
     if kind == b"Soli" {
         // ARGB floats after the "Soli" tag, then the solid's name.
@@ -386,6 +392,7 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             placeholder: false,
             width,
             height,
+            pixel_aspect,
             file: None,
             duration: None,
             fps: None,
@@ -404,6 +411,7 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
         placeholder: kind.iter().all(|b| *b == 0) && file.is_none(),
         width,
         height,
+        pixel_aspect,
         file,
         duration,
         fps,
@@ -645,6 +653,7 @@ impl<'a> Reader<'a> {
                 Some(f) => {
                     set(&mut t.spec, "width", Value::Int(i64::from(f.width)));
                     set(&mut t.spec, "height", Value::Int(i64::from(f.height)));
+                    set(&mut t.spec, "pixel_aspect", Value::Float(f.pixel_aspect));
                     if let Some(c) = f.solid {
                         set(&mut t.spec, "kind", Value::Enum("solid".into()));
                         set(&mut t.spec, "solid_color", Value::Color(c));

@@ -129,6 +129,17 @@ pub(crate) fn open_clicked(
     let prefs = crate::prefs::current(cx.resources);
     let paint =
         tool.is_layer_paint() && prefs.bool("composition.double_click_paint_roto_opens_layer");
+    // AE: a text layer is edited in the Composition panel, all its text
+    // selected.
+    if !paint && query::layer_kind(cx.stage, layer).as_deref() == Some("text") {
+        let tools = crate::tools::shared(cx.resources);
+        let mut t = tools.lock();
+        t.edit_text_request = Some(layer.clone());
+        t.edit_text_select_all = true;
+        drop(t);
+        cx.open_panel("composition");
+        return;
+    }
     if !paint {
         if let Some(source) = query::precomp_source(cx.stage, layer) {
             if (prefs.str("composition.double_click_comp_layer") == "source_comp_panel") != alt {
@@ -672,7 +683,6 @@ impl LayerPanel {
                 Affine::new(DMat4::IDENTITY),
                 1.0,
                 f64::from(view.scale),
-                &|s| egui::FontId::proportional(s),
                 &mut shapes,
             );
             painter.extend(shapes);
@@ -720,7 +730,6 @@ impl LayerPanel {
                         Affine::new(DMat4::IDENTITY),
                         1.0,
                         f64::from(scale),
-                        &|s| egui::FontId::proportional(s),
                         &mut shapes,
                     );
                     painter.extend(shapes);

@@ -1600,12 +1600,6 @@ impl Panel for CompositionViewer {
             ..view
         };
         self.last_view = Some(view);
-        // Text being edited is drawn by the text field, not the layer.
-        if let Some(edited) = self.type_tool.edited_layer()
-            && let Some(l) = comp.layers.iter_mut().find(|l| &l.path == edited)
-        {
-            l.visible = false;
-        }
         // Double-clicking a shape tool button: a layer- or comp-sized shape.
         let tools = crate::tools::shared(cx.resources);
         let fill = tools.lock().fill_request.take();
@@ -1833,7 +1827,6 @@ impl Panel for CompositionViewer {
                 Affine::new(DMat4::IDENTITY),
                 1.0,
                 f64::from(view.scale),
-                &|s| egui::FontId::proportional(s),
                 &mut shapes,
             );
             clip.extend(shapes);
@@ -2620,7 +2613,7 @@ fn paint_anchor_point(painter: &egui::Painter, ap: Pos2, c: egui::Color32) {
 }
 
 /// A layer's label color (Label 8 when it has none).
-fn layer_label_color(stage: &bae_model::Stage, layer: &PrimPath) -> egui::Color32 {
+pub(crate) fn layer_label_color(stage: &bae_model::Stage, layer: &PrimPath) -> egui::Color32 {
     let label = stage
         .prim(layer)
         .and_then(|v| query::static_value(&v, "label"))

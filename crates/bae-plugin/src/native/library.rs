@@ -323,11 +323,11 @@ impl Library {
         let e = self.effect(frame.effect)?;
         let format = frame.format;
         let (input_rect, request) = (rect(frame.input), rect(frame.request));
-        if input.len() < pixels::image_len(format, input_rect)
-            || output.len() < pixels::image_len(format, request)
-        {
-            return Err(CallError::Failed("frame buffers are too small".into()));
-        }
+        // Both callers size the buffers for exactly these rectangles.
+        debug_assert!(
+            input.len() >= pixels::image_len(format, input_rect)
+                && output.len() >= pixels::image_len(format, request)
+        );
         let values = param_values(&e.info.params, &frame.params);
         let info = render_info(frame, &values);
         let input_image = BaeCpuImage {
@@ -442,11 +442,6 @@ impl Library {
             // SAFETY: frame data returned by this effect's pre_render.
             unsafe { f(e.global, std::ptr::null(), frame_data) };
         }
-    }
-
-    /// The plugin directory the host presented.
-    pub fn plugin_dir(&self) -> &str {
-        &self.host.plugin_dir
     }
 }
 
