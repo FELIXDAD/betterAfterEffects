@@ -886,6 +886,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Force Alignment", "强制对齐"),
     ("First Margin", "首字边距"),
     ("Last Margin", "末字边距"),
+    ("More Options", "更多选项"),
+    ("Fill & Stroke", "填充和描边"),
     ("Roundness", "圆度"),
     ("Points", "点"),
     ("Inner Radius", "内径"),

@@ -102,19 +102,18 @@ impl RenderComp {
     /// camera for this comp size.
     pub fn view_camera(&self) -> Camera {
         self.camera
-            .unwrap_or_else(|| Camera::default_for(self.width, self.height))
+            .unwrap_or_else(|| Camera::default_for(self.width, self.height, self.pixel_aspect))
     }
 
     /// The camera at motion-blur sample `k` (the frame's camera when the comp
     /// has no samples).
     pub fn sample_camera(&self, k: usize) -> Camera {
         match &self.motion_blur {
-            Some(mb) => mb
-                .cameras
-                .get(k)
-                .copied()
-                .flatten()
-                .unwrap_or_else(|| Camera::default_for(self.width, self.height)),
+            Some(mb) => {
+                mb.cameras.get(k).copied().flatten().unwrap_or_else(|| {
+                    Camera::default_for(self.width, self.height, self.pixel_aspect)
+                })
+            }
             None => self.view_camera(),
         }
     }
@@ -383,6 +382,7 @@ impl RenderLayer {
             sequence: None,
             alphabetical: false,
             file_revision: bae_model::asset::file_revision(&view),
+            exr_root_rgba: false,
             psd_layer: Some(selection),
             blend: None,
             proxy_of: None,
@@ -723,6 +723,7 @@ impl LayerContent {
                 f.source_time.hash(h);
                 f.sequence.hash(h);
                 f.psd_layer.hash(h);
+                f.exr_root_rgba.hash(h);
                 f.file_revision.hash(h);
                 f.blend.hash(h);
                 if f.proxy_of.is_some() {
@@ -777,6 +778,8 @@ pub struct FootageRef {
     /// Sequence uses actual filenames sorted alphabetically.
     pub alphabetical: bool,
     pub file_revision: i64,
+    /// AE footage reads the unqualified RGBA channels of the first EXR part.
+    pub exr_root_rgba: bool,
     pub psd_layer: Option<bae_model::psd::LayerImage>,
     /// Frame blending, when the comp and layer switches are on.
     pub blend: Option<FrameBlend>,
@@ -1014,6 +1017,7 @@ mod tests {
                 source_time: Time::ZERO,
                 sequence: None,
                 alphabetical: false,
+                exr_root_rgba: false,
                 psd_layer: None,
                 file_revision: 0,
                 blend: None,

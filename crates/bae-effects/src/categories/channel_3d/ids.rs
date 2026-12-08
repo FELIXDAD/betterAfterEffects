@@ -1,6 +1,6 @@
 use super::*;
 use bae_model::ParamKind;
-use settings::{CryptoSelection, IdChannel, Routing};
+use settings::{CryptoSelection, IdChannel, Route, Routing};
 
 pub(super) fn entries() -> [Builtin; 4] {
     let mut matte = entry(
@@ -103,8 +103,10 @@ pub(super) fn uniforms(
     channels: &FootageChannels,
     params: Params<'_>,
     u: &mut gpu::UniformWriter,
-) {
-    let mut ids = [-1; 4];
+) -> Option<(Arc<bae_gpu::channels::ChannelPlanes>, Vec<u32>)> {
+    let mut ids = depth::planes(channels, method, params);
+    let mut ranks = &[][..];
+    let mut objects = Vec::new();
     match method {
         Method::IdMatte => {
             ids[0] = plane(
@@ -129,12 +131,14 @@ pub(super) fn uniforms(
         }
         Method::Routing => {
             let routing: Routing = settings::read(params.value(13));
-            ids = routing.channels.each_ref().map(|name| {
-                if name.is_empty() {
-                    -1
-                } else {
-                    plane(channels, &[name])
-                }
+            ids = std::array::from_fn(|lane| match &routing.channels[lane] {
+                Route::Copy => -1,
+                Route::Channel(name) => channels
+                    .info
+                    .channels
+                    .iter()
+                    .position(|c| c.name == *name)
+                    .map_or(if lane == 3 { -2 } else { -3 }, |index| index as i32),
             });
         }
         Method::Crypto => {
@@ -146,16 +150,35 @@ pub(super) fn uniforms(
                 groups.iter().find(|l| l.name == sel.layer)
             };
             if let Some(layer) = layer {
-                u.u32(256, sel.object.unwrap_or_default())
-                    .u32(260, layer.ranks.len() as u32);
-                for (i, rank) in layer.ranks.iter().enumerate() {
-                    let planes =
-                        rank.map(|c| usize::try_from(c).map_or(-1, |c| plane_id(channels, c)));
-                    u.i32s(272 + i * 16, &planes);
-                }
+                ranks = &layer.ranks;
+                objects.extend(sel.objects);
+                u.u32(256, objects.len() as u32)
+                    .u32(260, ranks.len() as u32);
+            }
+            ids = [-1; 4];
+        }
+        _ => {}
+    }
+    let requested: Vec<_> = ids
+        .iter()
+        .chain(ranks.iter().flatten())
+        .filter_map(|i| usize::try_from(*i).ok())
+        .collect();
+    let planes = channels.planes(&requested)?;
+    let mapped = |i: i32| {
+        if i >= 0 {
+            planes.indices[&(i as usize)]
+        } else {
+            match i {
+                -2 => i32::MAX,
+                -3 => i32::MAX - 1,
+                _ => -1,
             }
         }
-        _ => return,
+    };
+    for (i, rank) in ranks.iter().enumerate() {
+        u.i32s(272 + i * 16, &rank.map(mapped));
     }
-    u.i32s(80, &ids);
+    u.i32s(80, &ids.map(mapped));
+    Some((planes, objects))
 }

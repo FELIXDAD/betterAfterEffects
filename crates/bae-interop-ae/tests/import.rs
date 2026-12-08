@@ -451,9 +451,19 @@ fn aep_text_animators_import_as_bae_animators() {
         Some(Value::Vec3([0.0, -50.0, 0.0]))
     );
     assert_eq!(
-        r.value(&format!("{fly}/selectors/Range_Selector_1"), "match_name"),
+        r.value(&format!("{fly}/Range_Selector_1"), "match_name"),
         Some(Value::String("ADBE Text Selector".into()))
     );
+    // What the renderer evaluates: the animator's selector with its values.
+    let comp = PrimPath::new("/t7_aep/Animators").unwrap();
+    let frame = bae_anim::evaluate_comp(&r.stage, &comp, Time::ZERO).unwrap();
+    let group = &frame.layers[0].text_animators[0];
+    assert_eq!(group.children.len(), 1);
+    assert_eq!(
+        group.children[0].prim_type,
+        Some(bae_model::PrimType::TEXT_SELECTOR)
+    );
+    assert_eq!(group.children[0].f64("amount"), Some(80.0));
 }
 
 #[test]
@@ -563,6 +573,33 @@ fn aep_gradient_midpoints_import_and_draw_as_in_ae() {
         assert!((flat.color_at(t)[0] - g.color_at(t)[0]).abs() < 0.02, "{t}");
         assert!((flat.alpha_at(t) - g.alpha_at(t)).abs() < 0.02, "{t}");
     }
+}
+
+#[test]
+fn aep_text_fill_and_stroke_settings_import() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t18");
+    let layers = "/t18_aep/Paint/layers";
+    let style = |r: &Run, name: &str| match r.value(&format!("{layers}/{name}"), "text:source") {
+        Some(Value::TextDocument(d)) => d.style,
+        other => panic!("{name}: {other:?} {report:#?}"),
+    };
+    // build_t18.jsx: no fill keeps its red, transparent; the joins; More
+    // Options > Fill & Stroke.
+    assert_eq!(style(&r, "nofill").fill_color, [1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(style(&r, "round").line_join, bae_model::TextJoin::Round);
+    assert_eq!(style(&r, "bevel").line_join, bae_model::TextJoin::Bevel);
+    assert_eq!(style(&r, "nofill").line_join, bae_model::TextJoin::Miter);
+    let order = |r: &Run, name: &str| r.value(&format!("{layers}/{name}"), "text:fill_and_stroke");
+    assert_eq!(
+        order(&r, "fills_over"),
+        Some(Value::Enum("all_fills_over_all_strokes".into()))
+    );
+    assert_eq!(
+        order(&r, "strokes_over"),
+        Some(Value::Enum("all_strokes_over_all_fills".into()))
+    );
+    assert!(style(&r, "fills_over").stroke_over_fill);
 }
 
 #[test]
@@ -868,4 +905,79 @@ fn aep_files_open_at_the_root() {
         panic!("{report:#?}");
     };
     assert_eq!(title.text, "Hello BAE");
+}
+
+/// 3D layers of an imported project land where AE's camera puts them: the
+/// corners and anchor points of each 3D layer in `t17.aep` (two-node and
+/// one-node cameras, zooms, square, portrait and non-square-pixel comps with
+/// a square-pixel solid, a
+/// camera parented to a null, auto-orient along the path, 3D pre-comps)
+/// against AE's `toComp()` of the same points (`t17.ae-points.json`, written
+/// by `build_t17.jsx`).
+#[test]
+fn aep_cameras_project_layers_where_ae_does() {
+    use bae_anim::LayerSource;
+    use bae_anim::glam::{DVec2, DVec3};
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t17");
+    let ae: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t17.ae-points.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    let mut errors = Vec::new();
+    for (comp_name, layers) in ae.as_object().unwrap() {
+        let comp = report
+            .comps
+            .iter()
+            .find(|c| r.value(c.as_str(), "name") == Some(Value::String(comp_name.clone())))
+            .unwrap_or_else(|| panic!("{comp_name}"));
+        for t in ["0", "1.5"] {
+            let ec =
+                bae_anim::evaluate_comp(&r.stage, comp, Time::from_seconds(t.parse().unwrap()))
+                    .unwrap();
+            let (camera, zoom) = match ec.camera.and_then(|i| ec.layers[i].camera) {
+                Some(c) => (c.world_matrix, c.zoom),
+                None => bae_anim::default_camera(ec.width, ec.height, ec.pixel_aspect),
+            };
+            let view = camera.inverse();
+            let centre = DVec2::new(f64::from(ec.width), f64::from(ec.height)) / 2.0;
+            for (layer_name, times) in layers.as_object().unwrap() {
+                let l = ec
+                    .layers
+                    .iter()
+                    .find(|l| &*l.name == layer_name.as_str())
+                    .unwrap_or_else(|| panic!("{comp_name}/{layer_name}"));
+                let (w, h) = match &l.source {
+                    LayerSource::Asset { info, .. } => (info.width, info.height),
+                    LayerSource::Comp {
+                        nested: Some(n), ..
+                    } => (n.width, n.height),
+                    other => panic!("{layer_name}: {other:?}"),
+                };
+                let (w, h) = (f64::from(w), f64::from(h));
+                let local = [
+                    DVec3::ZERO,
+                    DVec3::new(w, 0.0, 0.0),
+                    DVec3::new(w, h, 0.0),
+                    DVec3::new(0.0, h, 0.0),
+                    l.transform.anchor_point,
+                ];
+                for (i, (p, want)) in local.iter().zip(times[t].as_array().unwrap()).enumerate() {
+                    let c = view.transform_point3(l.world_matrix.transform_point3(*p));
+                    let got = centre + zoom * DVec2::new(c.x, c.y) / c.z;
+                    let want = DVec2::new(want[0].as_f64().unwrap(), want[1].as_f64().unwrap());
+                    // Points near the camera's plane project far out; compare
+                    // those relative to their distance from the centre.
+                    let tolerance = 0.5_f64.max((want - centre).length() * 3e-4);
+                    if (got - want).length() > tolerance {
+                        errors.push(format!(
+                            "{comp_name}/{layer_name} @{t}s point {i}: BAE {got:.2?}, AE {want:.2?}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }

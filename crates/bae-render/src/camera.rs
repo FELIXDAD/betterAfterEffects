@@ -161,13 +161,11 @@ impl Camera {
             ..Self::new(world, 1.0)
         }
     }
-    /// AE's default comp camera for a `width × height` comp (AE-CMP-403): a 50 mm
-    /// lens on 36 mm film (`zoom = W · 50 / 36`) at `(W/2, H/2, −zoom)` looking
-    /// along +z, so z = 0 maps 1:1 onto the comp.
-    pub fn default_for(width: u32, height: u32) -> Self {
-        let zoom = default_zoom(width);
-        let position = DVec3::new(f64::from(width) / 2.0, f64::from(height) / 2.0, -zoom);
-        Self::new(DMat4::from_translation(position), zoom)
+    /// AE's default comp camera for a `width × height` comp of `pixel_aspect`
+    /// pixels ([`bae_anim::default_camera`], AE-CMP-403).
+    pub fn default_for(width: u32, height: u32, pixel_aspect: f64) -> Self {
+        let (world, zoom) = bae_anim::default_camera(width, height, pixel_aspect);
+        Self::new(world, zoom)
     }
 
     /// A camera built from its transform properties (AE-ANI-009/022): Position,
@@ -378,7 +376,7 @@ mod tests {
 
     #[test]
     fn default_camera_is_identity_at_z0() {
-        let cam = Camera::default_for(1920, 1080);
+        let cam = Camera::default_for(1920, 1080, 1.0);
         close(cam.zoom, 2_666.666_666_666_667, 1e-9);
         // A layer at z = 0 with an arbitrary 2D placement projects 1:1.
         let layer = DMat4::from_translation(DVec3::new(100.0, 50.0, 0.0))
@@ -398,7 +396,7 @@ mod tests {
 
     #[test]
     fn depth_scales_about_the_comp_centre() {
-        let cam = Camera::default_for(1920, 1080);
+        let cam = Camera::default_for(1920, 1080, 1.0);
         // At z = zoom the distance to the camera doubles: half size.
         let p = cam
             .project(DVec3::new(1960.0, 540.0, cam.zoom), SIZE)

@@ -134,6 +134,7 @@ fn type_tool_drag_makes_paragraph_text() {
 #[test]
 fn type_tool_edits_an_existing_text_layer() {
     let mut h = H::new();
+    h.fonts();
     let layer = path(
         &h.run(
             "text.create",
@@ -154,12 +155,35 @@ fn type_tool_edits_an_existing_text_layer() {
         std::slice::from_ref(&layer)
     );
     h.type_text(vec![Event::Text("!".into())]);
+    // The renderer draws the typed text in the layer's own formatting (the
+    // same font and layout before, while and after editing).
+    let shown = |h: &H| {
+        h.session()
+            .lock()
+            .live_overrides(&h.stage)
+            .into_iter()
+            .find(|o| o.prim == layer && o.attr == "text:source")
+            .and_then(|o| match o.spec.value {
+                Some(Value::TextDocument(d)) => Some(*d),
+                _ => None,
+            })
+    };
+    let typed = shown(&h).expect("the edit renders");
+    let stored = h.doc(&layer);
+    assert_eq!(typed.text, "!Hello");
+    assert_eq!(
+        (&typed.style, &typed.paragraph),
+        (&stored.style, &stored.paragraph)
+    );
     let r = h.commit_text();
+    assert!(shown(&h).is_some(), "until the commit has run");
     let p = one(&r, "text.set_text");
     assert_eq!(p["layer"], json!(layer));
     let text = p["text"].as_str().unwrap().to_owned();
     assert_eq!(text, "!Hello");
     h.apply(&r);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(shown(&h).is_none());
     assert_eq!(h.doc(&layer).text, text);
     assert_eq!(h.doc(&layer).style.font_size, 72.0, "style kept");
     h.stage.undo(&h.author).unwrap();
@@ -177,9 +201,35 @@ fn type_tool_edits_an_existing_text_layer() {
     assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
 }
 
+/// The Timeline's double-click on a text layer: editing starts with all the
+/// text selected.
+#[test]
+fn an_edit_request_can_select_all_the_text() {
+    let mut h = H::new();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp":h.comp,"text":"Hello","position":[100.0,200.0]}),
+        )["path"],
+    );
+    {
+        let tools = h.tools();
+        let mut t = tools.lock();
+        t.edit_text_request = Some(layer.clone());
+        t.edit_text_select_all = true;
+    }
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    assert_eq!(h.session().lock().text_range(Some(&layer)), Some(0..5));
+    let r = h.type_text(vec![Event::Text("Bye".into())]);
+    assert!(r.invocations.is_empty());
+    assert_eq!(one(&h.commit_text(), "text.set_text")["text"], "Bye");
+}
+
 #[test]
 fn type_selection_drags_and_extends_by_character_then_styles_once() {
     let mut h = H::new();
+    h.fonts();
     let layer = path(
         &h.run(
             "text.create",
@@ -225,18 +275,7 @@ fn vertical_box_and_selected_range_survive_editing() {
     let d = h.doc(&layer);
     assert_eq!(d.line_orientation, bae_model::LineOrientation::Vertical);
     assert_eq!(d.box_size, Some([200., 200.]));
-    crate::ae_panels::character::prewarm();
-    let start = std::time::Instant::now();
-    let layout = loop {
-        if let Some(l) = crate::ae_panels::character::hit_layout(&d) {
-            break l;
-        }
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(15),
-            "font scan"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    };
+    let layout = h.layout(&d);
     let pos = h.v3(&layer, "transform:position");
     let at = |i: usize, t: f64| {
         let c = &layout.chars[i];
@@ -318,6 +357,7 @@ fn the_text_menu_sets_the_writing_direction() {
 #[test]
 fn text_shortcuts_format_the_selection_while_editing() {
     let mut h = H::new();
+    h.fonts();
     let layer = path(
         &h.run(
             "text.create",

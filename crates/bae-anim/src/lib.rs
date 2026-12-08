@@ -52,7 +52,7 @@ pub use expr::rewrite::{ExpressionToken, expression_tokens};
 pub use reads::{ExprRead, ReadKind, reads_touched};
 pub use samples::{ImageSamples, SampleKey, SampleRequests};
 pub use time::{LayerTiming, MotionBlur};
-pub use transform::{AutoOrientRotation, Transform};
+pub use transform::{AutoOrientRotation, Transform, default_camera};
 
 /// Re-exported so consumers use the same `glam` as the matrices in [`EvaluatedLayer`].
 pub use glam;
@@ -87,8 +87,9 @@ pub fn evaluate_attribute(
     Evaluator::new().evaluate_attribute(stage, prim, attr, time)
 }
 
-/// AE's default comp camera zoom when no camera layer is active: a 50 mm lens on
-/// 36 mm film, `width * 50 / 36` pixels (AE-CMP-403).
-pub fn default_camera_zoom(comp_width: u32) -> f64 {
-    comp_width as f64 * 50.0 / 36.0
+/// AE's camera zoom for a comp `comp_width` pixels of `pixel_aspect` wide
+/// (the default camera, a new camera layer): a 50 mm lens on 36 mm film
+/// across the width in square pixels, `width · aspect · 50 / 36` (AE-CMP-403).
+pub fn default_camera_zoom(comp_width: u32, pixel_aspect: f64) -> f64 {
+    f64::from(comp_width) * pixel_aspect * 50.0 / 36.0
 }

@@ -228,9 +228,13 @@ fn crypto_pick(
 ) -> Option<PointsFrame> {
     use bae_effects::exr_controls::{self, CryptoSelection};
     let pos = resp.hover_pos()?;
-    let (selected, frame) = {
+    let (selected, effects, frame) = {
         let s = session.lock();
-        (s.selected_layers.clone(), s.channel_frame.clone()?)
+        (
+            s.selected_layers.clone(),
+            s.selected_effects.clone(),
+            s.channel_frame.clone()?,
+        )
     };
     if frame.comp != comp.path || frame.time != now {
         return None;
@@ -239,11 +243,11 @@ fn crypto_pick(
         let Some(info) = frame.layers.get(&layer.path) else {
             continue;
         };
-        let Some(effect) = layer.effects.iter().find(|e| {
-            e.enabled
-                && e.match_name == "Cryptomatte"
-                && matches!(e.param(3), Some(Value::Bool(true) | Value::Int(1)))
-        }) else {
+        let Some(effect) = layer
+            .effects
+            .iter()
+            .find(|e| e.enabled && e.match_name == "Cryptomatte" && effects.contains(&e.path))
+        else {
             continue;
         };
         let mut sel: CryptoSelection = exr_controls::read(effect.param(1));
@@ -271,7 +275,15 @@ fn crypto_pick(
                 && let Some(id) = info.pick(group, [q.x.floor() as i32, q.y.floor() as i32])
             {
                 sel.layer = group.name.clone();
-                sel.object = Some(id);
+                let modifiers = ui.input(|i| i.modifiers);
+                if modifiers.alt {
+                    sel.objects.remove(&id);
+                } else {
+                    if !modifiers.shift {
+                        sel.objects.clear();
+                    }
+                    sel.objects.insert(id);
+                }
                 common::apply_edit(
                     cx,
                     session,

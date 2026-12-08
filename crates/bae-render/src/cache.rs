@@ -216,7 +216,8 @@ impl<T> FrameCache<T> {
         }
     }
 
-    /// Whether `bytes` more fit in the shared budget.
+    /// Claims `bytes` in the shared budget; `false` when they do not fit.
+    #[cfg_attr(not(feature = "media"), allow(clippy::needless_pass_by_ref_mut))]
     fn reserve(&mut self, bytes: u64) -> bool {
         #[cfg(feature = "media")]
         {

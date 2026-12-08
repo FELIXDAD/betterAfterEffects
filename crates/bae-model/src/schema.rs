@@ -332,6 +332,13 @@ const LAYER: &[AttrDef] = &[
     float("text:last_margin", 0.0)
         .kinds(&["text"])
         .doc("Pixels along the path after the text."),
+    choice(
+        "text:fill_and_stroke",
+        "per_character",
+        crate::FillAndStroke::TOKENS,
+    )
+    .kinds(&["text"])
+    .doc("Text > More Options > Fill & Stroke: each character's own order, or every fill over every stroke (or under)."),
     choice("camera:type", "two_node", &["one_node", "two_node"]).kinds(&["camera"]),
     float("camera:zoom", 1777.8)
         .kinds(&["camera"])

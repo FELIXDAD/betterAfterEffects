@@ -1,8 +1,8 @@
-//! The editor and the lightweight viewer paint the same glyphs as the
-//! compositor: the layout rasterized off the UI thread at the screen's scale
-//! (rounded up to a power of two, so zooming re-rasterizes only now and then).
-//! Until a new image is ready the previous one stays on screen, so typing
-//! does not flicker.
+//! The text field and the lightweight viewer use the compositor's layout and
+//! glyphs: the layout from the same fonts, rasterized off the UI thread at
+//! the screen's scale (rounded up to a power of two, so zooming
+//! re-rasterizes only now and then). Until a new image is ready the previous
+//! one stays on screen, so typing does not flicker.
 use std::sync::{Arc, OnceLock, Weak, mpsc};
 
 use bae_model::TextDocument;
@@ -48,7 +48,7 @@ pub(crate) fn start_worker(init_fonts: impl FnOnce() + Send + 'static) {
                             image.data_as_u8_slice(),
                         );
                         let texture =
-                            ctx.load_texture("vertical text", pixels, egui::TextureOptions::LINEAR);
+                            ctx.load_texture("text preview", pixels, egui::TextureOptions::LINEAR);
                         let _ = preview.image.set((texture, [b.x0, b.y0, b.x1, b.y1]));
                         ctx.request_repaint();
                     }
@@ -64,8 +64,15 @@ fn bucket(scale: f32) -> f32 {
 }
 
 impl Preview {
-    /// The preview of `doc` drawn at `scale` screen pixels per layer pixel.
-    pub fn get(painter: &Painter, id: Id, doc: &TextDocument, scale: f32) -> Option<Arc<Self>> {
+    /// The preview of `doc` drawn at `scale` screen pixels per layer pixel;
+    /// without `raster` only its layout (the renderer draws the glyphs).
+    pub fn get(
+        painter: &Painter,
+        id: Id,
+        doc: &TextDocument,
+        scale: f32,
+        raster: bool,
+    ) -> Option<Arc<Self>> {
         let scale = bucket(scale);
         let previous = painter.ctx().data(|d| d.get_temp::<Arc<Self>>(id));
         if let Some(p) = &previous
@@ -95,7 +102,7 @@ impl Preview {
             image: OnceLock::new(),
             fallback,
         });
-        if let Some(queue) = QUEUE.get() {
+        if raster && let Some(queue) = QUEUE.get() {
             let _ = queue.send((Arc::downgrade(&preview), painter.ctx().clone()));
         }
         painter

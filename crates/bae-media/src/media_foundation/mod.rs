@@ -525,7 +525,6 @@ impl Source {
         if let Some((frame, sample)) = &self.current
             && *frame == index
         {
-            tracing::trace!(target: "bae_movie_request", index, "reusing native movie picture");
             return Ok(sample.clone());
         }
         self.current = None;

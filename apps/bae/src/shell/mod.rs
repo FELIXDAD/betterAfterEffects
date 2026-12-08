@@ -16,7 +16,6 @@
 //!
 //! See `docs/spec/app-shell.md`.
 
-mod ae_open;
 pub(crate) mod builtin_scripts;
 mod dialogs;
 #[cfg(any(target_os = "macos", windows, test))]
@@ -27,6 +26,7 @@ mod menu;
 mod numpad;
 #[cfg(target_os = "macos")]
 mod open_documents;
+mod project_read;
 #[cfg(any(windows, test))]
 mod save_guard;
 mod script_bindings;
@@ -175,9 +175,9 @@ enum UserEvent {
     /// A screen reader or UI automation client asked for the accessibility
     /// tree or for an action (accesskit).
     AccessKit(egui_winit::accesskit_winit::Event),
-    /// Finder asked to open projects (double-click, Dock drop, `open`): macOS only,
-    /// see `open_documents`.
-    #[cfg(target_os = "macos")]
+    /// Files to open from outside: Finder (double-click, Dock drop, `open`,
+    /// see `open_documents`) or a later launch of BAE (Explorer, the command
+    /// line), which hands them over and exits. Empty: just come forward.
     OpenFiles(Vec<std::path::PathBuf>),
     #[cfg(target_os = "macos")]
     Render(bae_ui_motion::render_queue::RenderEvent),
@@ -236,6 +236,9 @@ const COMMIT_WAIT: Duration = Duration::from_millis(300);
 /// How often device recovery is attempted before giving up.
 const MAX_DEVICE_RECOVERIES: u32 = 3;
 
+/// The single-instance lock and channel of the GUI.
+const INSTANCE: &str = "bae-gui";
+
 /// Runs the GUI until the window closes. Returns the process exit code.
 pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStore>) -> ExitCode {
     // The UI's system fonts load while the window and GPU are being set up.
@@ -244,13 +247,31 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let dirs = app.resource::<AppDirs>().cloned();
 
     // One GUI per user, except for smoke tests (CI, or next to a running instance).
-    let _instance = match (&dirs, global.smoke_test) {
-        (Some(dirs), None) => match SingleInstance::acquire(&dirs.state, "bae-gui") {
+    let mut instance = match (&dirs, global.smoke_test) {
+        (Some(dirs), None) => match SingleInstance::acquire(&dirs.state, INSTANCE) {
             Ok(guard) => Some(guard),
             Err(SingleInstanceError::AlreadyRunning { pid }) => {
-                let pid = pid.map(|p| format!(" (pid {p})")).unwrap_or_default();
-                eprintln!("{} is already running{pid}", bae_platform::APP_NAME);
-                return ExitCode::FAILURE;
+                // AE's single instance: the running one opens the projects
+                // (asking about its unsaved changes) and comes forward.
+                let forwarded = global
+                    .open
+                    .iter()
+                    .map(std::path::absolute)
+                    .collect::<std::io::Result<Vec<_>>>()
+                    .and_then(|paths| {
+                        bae_platform::single_instance::forward(&dirs.state, INSTANCE, &paths)
+                    });
+                return match forwarded {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(error) => {
+                        let pid = pid.map(|p| format!(" (pid {p})")).unwrap_or_default();
+                        eprintln!(
+                            "{} is already running{pid} and did not answer: {error}",
+                            bae_platform::APP_NAME
+                        );
+                        ExitCode::FAILURE
+                    }
+                };
             }
             Err(error) => {
                 tracing::warn!("single-instance check skipped: {error}");
@@ -284,6 +305,18 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             let keys = menu::key_equivalent_modifiers();
             let _ = proxy.send_event(UserEvent::Menu(event, keys));
         }));
+    }
+    if let Some(instance) = &mut instance {
+        let proxy = std::sync::Mutex::new(proxy.clone());
+        let served = instance.serve(move |paths| {
+            let proxy = proxy
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = proxy.send_event(UserEvent::OpenFiles(paths));
+        });
+        if let Err(error) = served {
+            tracing::warn!("projects opened while BAE runs cannot reach it: {error}");
+        }
     }
     // After the event loop exists (it registers winit's app delegate class), before
     // `run_app` (so a project double-clicked to launch BAE is not missed).
@@ -470,7 +503,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         autosave: crate::autosave::AutoSave::default(),
         emergency: None,
         agents: None,
-        ae_open: None,
+        reading: None,
     };
     shell.pending.extend(startup_ae.flatten());
     if global.smoke_test.is_none() {
@@ -490,7 +523,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         let safe = shell.restart_safe;
         let project = shell.document.location().map(std::path::Path::to_owned);
         drop(shell);
-        drop(_instance);
+        drop(instance);
         let launched = std::env::current_exe().and_then(|exe| {
             let mut command = std::process::Command::new(exe);
             if safe {
@@ -582,8 +615,8 @@ struct Shell {
     restart_safe: bool,
     /// The MCP endpoint agents connect to (not for smoke tests).
     agents: Option<Arc<crate::agent_host::AgentService>>,
-    /// An After Effects project Open Project is reading (#866).
-    ae_open: Option<ae_open::AeOpen>,
+    /// The project Open Project is reading.
+    reading: Option<project_read::ProjectRead>,
 }
 
 /// Everything tied to the window and the current GPU device.
@@ -855,6 +888,11 @@ impl Shell {
                     bae_platform::reveal(path);
                 }
             }
+            ids::OPEN_RECENT => {
+                if let Some(dirs) = self.app.resource::<AppDirs>() {
+                    self.pending.extend(crate::recent::open_most_recent(dirs));
+                }
+            }
             bae_ui::settings::ACTION => self
                 .workspace
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
@@ -869,8 +907,8 @@ impl Shell {
                         &inv,
                     )
                 });
-                if let Some(files::FileOutcome::ReadAe(path)) = &outcome {
-                    self.start_ae_open(path.clone());
+                if let Some(files::FileOutcome::Read(path)) = &outcome {
+                    self.start_read(path.clone());
                 }
                 if self.smoke.is_none()
                     && inv.id != ids::SAVE_A_COPY
@@ -882,6 +920,9 @@ impl Shell {
                 {
                     if let Some(dirs) = self.app.resource::<AppDirs>() {
                         crate::recent::note(dirs, path);
+                        if let Some(menu) = &mut self.menu {
+                            menu.set_recent(crate::recent::paths(dirs));
+                        }
                     }
                     #[cfg(target_os = "macos")]
                     open_documents::note_recent(path);
@@ -1091,6 +1132,9 @@ impl Shell {
         match menu::AppMenu::new(&contributed, actions) {
             Ok(mut menu) => {
                 menu.set_undo_state(self.document.undo_state());
+                if let Some(dirs) = self.app.resource::<AppDirs>() {
+                    menu.set_recent(crate::recent::paths(dirs));
+                }
                 menu.attach(&view.window);
                 #[cfg(windows)]
                 menu.sync_preview_visibility(&view.window, self.app.resources());
@@ -1315,12 +1359,13 @@ impl Shell {
         }
     }
 
-    /// Open Project on an After Effects project: read it on a worker (the
-    /// progress window shows meanwhile), [`Shell::finish_ae_open`] opens it.
-    fn start_ae_open(&mut self, path: std::path::PathBuf) {
+    /// Open Project, the unsaved changes dealt with: read the project on a
+    /// worker (the progress window shows meanwhile), [`Shell::finish_read`]
+    /// opens it.
+    fn start_read(&mut self, path: std::path::PathBuf) {
         self.workspace.project_opening();
         let proxy = self.proxy.clone();
-        self.ae_open = Some(ae_open::AeOpen::start(
+        self.reading = Some(project_read::ProjectRead::start(
             path,
             self.app.resources(),
             move || {
@@ -1332,49 +1377,52 @@ impl Shell {
         self.request_redraw();
     }
 
-    /// The After Effects project is read: it becomes the open project (an
-    /// untitled one named after the `.aep`; the unsaved-changes question was
-    /// answered before the read, and the progress window blocks the UI while
-    /// it runs), with AE's warnings about what is missing; or the error is
-    /// reported.
-    fn finish_ae_open(&mut self) {
-        let Some(read) = self.ae_open.as_ref().and_then(ae_open::AeOpen::poll) else {
+    /// The project is read: it becomes the open project (an After Effects
+    /// one untitled, with AE's warnings about what is missing); or the error
+    /// is reported and the open project stays.
+    fn finish_read(&mut self) {
+        let Some(read) = self
+            .reading
+            .as_ref()
+            .and_then(project_read::ProjectRead::poll)
+        else {
             return;
         };
-        let Some(job) = self.ae_open.take() else {
-            return;
-        };
+        let job = self.reading.take().expect("the read just polled");
         match read {
             Ok((opened, report)) => {
-                crate::view_state::open_ae_project(
+                crate::view_state::open_read_project(
                     &mut self.app,
                     &mut self.document,
                     &mut self.workspace,
                     &job.path,
                     opened,
+                    report.is_some(),
                 );
                 if self.smoke.is_none() {
+                    // A BAE project by its folder or package, an AE one by its file.
+                    let recent = self.document.location().unwrap_or(&job.path).to_owned();
                     if let Some(dirs) = self.app.resource::<AppDirs>() {
-                        crate::recent::note(dirs, &job.path);
+                        crate::recent::note(dirs, &recent);
+                        if let Some(menu) = &mut self.menu {
+                            menu.set_recent(crate::recent::paths(dirs));
+                        }
                     }
                     #[cfg(target_os = "macos")]
-                    open_documents::note_recent(&job.path);
+                    open_documents::note_recent(&recent);
                 }
                 self.autosave.reset();
-                if let Some(shared) = self.app.resource::<bae_ui_motion::SharedDialogs>() {
+                if let Some(report) = report
+                    && let Some(shared) = self.app.resource::<bae_ui_motion::SharedDialogs>()
+                {
                     shared.ae_project_opened(report);
                 }
             }
             Err(error) => {
-                let message = format!(
-                    "{}\n\n{}",
-                    tr("Could not open the project."),
-                    crate::file_error::describe_open(&job.path, &error)
-                );
                 self.workspace
                     .alert(crate::ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
                         bae_ui::dialog::AlertKind::Error,
-                        message,
+                        files::open_error(&job.path, &error),
                     )));
             }
         }
@@ -1514,9 +1562,7 @@ impl Shell {
             }
         }
         let frame_start = Instant::now();
-        tracing::trace!(target: "bae_preview_clock", ui_frame = self.ui_passes + 1,
-            since_present_us = self.last_present.map(|t| frame_start.saturating_duration_since(t).as_micros() as u64),
-            "redraw started");
+        tracing::trace!(frame = view.status.frames, "redraw");
 
         egui_winit::update_viewport_info(
             &mut view.viewport_info,
@@ -1589,15 +1635,15 @@ impl Shell {
         let document = &self.document;
         let resources = self.app.resources();
         let mut invocations = Vec::new();
-        let opening = self.ae_open.as_ref().map(|job| job.path.as_path());
+        let opening = self.reading.as_ref().map(|job| job.path.as_path());
         let output = view.egui_ctx.run_ui(input, |ui| {
             invocations = workspace.ui(ui, status, document, resources);
-            // An .aep dropped where no panel took it opens (#866).
-            if let Some(path) = bae_ui_motion::import::untaken_aep_drop(ui.ctx()) {
+            // A project dropped where no panel took it opens (#866).
+            if let Some(path) = bae_ui_motion::import::untaken_project_drop(ui.ctx()) {
                 invocations.extend(open_files_invocation(&[path]));
             }
             if let Some(path) = opening {
-                ae_open::progress(ui.ctx(), path);
+                project_read::progress(ui.ctx(), path);
             }
         });
         self.ui_passes += 1;
@@ -1676,11 +1722,9 @@ impl Shell {
 
         let mut presented = false;
         let mut device_lost = false;
-        let acquiring = Instant::now();
         match view.surface.acquire() {
             Ok(Some(frame)) => {
-                let acquired = Instant::now();
-                let draw = view.renderer.render(
+                view.renderer.render(
                     &view.gpu,
                     &view.egui_ctx,
                     ui_output,
@@ -1690,28 +1734,9 @@ impl Shell {
                 );
                 view.window.pre_present_notify();
                 let suboptimal = frame.is_suboptimal();
-                let submitting = Instant::now();
                 frame.present();
-                let presented_at = Instant::now();
-                tracing::debug!(target: "bae_frame", ui_frame = self.ui_passes, ui_us = (acquiring-frame_start).as_micros() as u64,
-                    acquire_us = (acquired-acquiring).as_micros() as u64,
-                    draw_us = (submitting-acquired).as_micros() as u64, present_us = (presented_at-submitting).as_micros() as u64,
-                    mode = ?view.surface.config().present_mode, "native presentation");
-                let picture = session.and_then(|s| s.lock().record_presentation(presented_at));
-                let ack = presented_at.elapsed();
-                if let Some((ordinal, frame, interval)) = picture
-                    && interval.max(ack) >= Duration::from_millis(12)
-                {
-                    tracing::debug!(target: "bae_preview_sample", ui_frame = self.ui_passes, ordinal, frame,
-                        interval_us = interval.as_micros() as u64, acknowledge_us = ack.as_micros() as u64,
-                        before_redraw_us = interval.saturating_sub(presented_at - frame_start).as_micros() as u64,
-                        ui_us = (acquiring-frame_start).as_micros() as u64,
-                        acquire_us = (acquired-acquiring).as_micros() as u64,
-                        draw_us = (submitting-acquired).as_micros() as u64,
-                        textures_us = draw.textures, tessellate_us = draw.tessellate,
-                        buffers_us = draw.buffers, encode_us = draw.encode,
-                        queue_submit_us = draw.submit, free_us = draw.free,
-                        present_us = (presented_at-submitting).as_micros() as u64, "slow preview presentation");
+                if let Some(session) = session {
+                    session.lock().frame_presented(Instant::now());
                 }
                 if suboptimal {
                     view.surface.handle_suboptimal();
@@ -1964,6 +1989,28 @@ fn double_click_distance() -> Option<f32> {
 /// like `bae <project>`, so only the first is opened. Goes through the normal
 /// `file.open_project` (unsaved-changes question, error dialog).
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+/// Files opened from outside (Finder, Explorer, a later launch): the first
+/// project opens, else every file is imported.
+pub(crate) fn open_paths_invocation(paths: &[std::path::PathBuf]) -> Option<bae_ui::Invocation> {
+    // A project opens (an After Effects one too, as in AE); other files are
+    // imported.
+    if let Some(project) = paths.iter().find(|p| {
+        p.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("bae") || ext.eq_ignore_ascii_case("baez"))
+            || p.file_name().is_some_and(|n| n == "project.json")
+            || crate::files::is_ae_project(p)
+    }) {
+        open_files_invocation(std::slice::from_ref(project))
+    } else if paths.is_empty() {
+        None
+    } else {
+        Some(bae_ui::Invocation::with_params(
+            bae_ui_motion::actions::ids::IMPORT_FILE,
+            serde_json::json!({"paths": paths}),
+        ))
+    }
+}
+
 pub(crate) fn open_files_invocation(paths: &[std::path::PathBuf]) -> Option<Invocation> {
     let (first, rest) = paths.split_first()?;
     if !rest.is_empty() {
@@ -2223,15 +2270,18 @@ impl ApplicationHandler<UserEvent> for Shell {
                     .current()
                     .bool("export.auto_enable_render_notifications"),
             ),
-            #[cfg(target_os = "macos")]
             UserEvent::OpenFiles(paths) => {
+                if let Some(view) = &self.view {
+                    view.window.set_minimized(false);
+                    view.window.focus_window();
+                }
                 // A file command like File > Open: `dispatch` runs it through
                 // `view_state::run_file_command`, so the project's comps are restored.
                 // Home goes now, not a frame later.
                 if !paths.is_empty() {
                     self.workspace.project_opening();
                 }
-                if let Some(inv) = open_documents::invocation(&paths) {
+                if let Some(inv) = open_paths_invocation(&paths) {
                     self.pending.push(inv);
                 }
             }
@@ -2260,7 +2310,7 @@ impl ApplicationHandler<UserEvent> for Shell {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.run_pending(event_loop);
-        self.finish_ae_open();
+        self.finish_read();
         self.sync_prefs();
         self.sync_language();
         self.run_settings_requests(event_loop);
@@ -2316,7 +2366,6 @@ impl ApplicationHandler<UserEvent> for Shell {
             .and_then(|s| s.lock().playback_deadline())
         {
             if at <= now {
-                tracing::trace!(target: "bae_preview_clock", "playback requested redraw");
                 self.request_redraw();
             } else {
                 deadline = Some(deadline.map_or(at, |d| d.min(at)));

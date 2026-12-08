@@ -241,6 +241,7 @@ const ZH: &[(&str, &str)] = &[
     ("Keyboard Shortcuts", "键盘快捷键"),
     ("New Project", "新建项目"),
     ("Open Project...", "打开项目..."),
+    ("Open Most Recent Project", "打开最近的项目"),
     ("Close Project", "关闭项目"),
     ("Save", "保存"),
     ("Save As...", "另存为..."),

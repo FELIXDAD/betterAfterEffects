@@ -625,7 +625,7 @@ fn gpu_preview_renders_a_value_drag_in_the_background() {
             .texture()
             .clone()
     };
-    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+    preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false);
     let own = shown(&registry, &preview);
     h.session().lock().scrub = Some(crate::session::Scrub {
         auto_key: false,
@@ -639,7 +639,7 @@ fn gpu_preview_renders_a_value_drag_in_the_background() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while shown(&registry, &preview) == own {
         assert!(std::time::Instant::now() < deadline, "no live frame");
-        let image = preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+        let image = preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false);
         assert!(
             image.is_some(),
             "the last frame stays while the live one renders"
@@ -647,7 +647,7 @@ fn gpu_preview_renders_a_value_drag_in_the_background() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     h.session().lock().scrub = None;
-    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+    preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false);
     assert_eq!(shown(&registry, &preview), own);
 }
 
@@ -673,7 +673,7 @@ fn gpu_preview_renders_viewer_edits_in_the_background() {
             .texture()
             .clone()
     };
-    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+    preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false);
     let own = shown(&registry, &preview);
     // The dragged layer, as the viewer applies the drag to the evaluated comp.
     let mut dragged = evaluated.clone();
@@ -688,14 +688,14 @@ fn gpu_preview_renders_viewer_edits_in_the_background() {
     while shown(&registry, &preview) == own {
         assert!(std::time::Instant::now() < deadline, "no live frame");
         preview.live_edit = Some(std::mem::take(&mut input));
-        let image = preview.frame(&h.resources, &h.stage, &dragged, 1, None, false);
+        let image = preview.frame(&h.resources, &h.stage, &dragged, [1; 2], None, false);
         assert!(
             image.is_some(),
             "the last frame stays while the edit renders"
         );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, false);
+    preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false);
     assert_eq!(shown(&registry, &preview), own);
 }
 
@@ -750,7 +750,7 @@ fn value_drag_reads_samples_on_the_live_thread() {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
         let (ec, r) = rotation(&mut eval, &h);
-        preview.frame(&h.resources, &h.stage, &ec, 1, None, false);
+        preview.frame(&h.resources, &h.stage, &ec, [1; 2], None, false);
         // The solid is opaque where it is sampled: 1 × 90 once read back.
         if !preview.samples().is_waiting() && (r - 90.0).abs() < 1e-3 {
             break;
@@ -792,7 +792,7 @@ fn gpu_preview_publishes_the_rendered_comp() {
     // No display handle until the shell registers the texture.
     assert!(
         preview
-            .frame(&h.resources, &h.stage, &evaluated, 1, None, false)
+            .frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false)
             .is_none()
     );
     let published = registry.get(preview.viewport()).expect("published");
@@ -800,7 +800,7 @@ fn gpu_preview_publishes_the_rendered_comp() {
     assert_eq!(published.format, wgpu::TextureFormat::Rgba8Unorm);
     registry.set_display_handle(preview.viewport(), Some(7));
     let img = preview
-        .frame(&h.resources, &h.stage, &evaluated, 1, None, false)
+        .frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false)
         .expect("image");
     assert_eq!(img.handle, 7);
     assert_eq!(
@@ -808,12 +808,12 @@ fn gpu_preview_publishes_the_rendered_comp() {
         (640, 360)
     );
     // Half resolution publishes a half-size texture.
-    preview.frame(&h.resources, &h.stage, &evaluated, 2, None, true);
+    preview.frame(&h.resources, &h.stage, &evaluated, [2; 2], None, true);
     let samples = h.session().lock().layer_times.clone();
     assert!(samples.contains_key(&solid));
-    preview.frame(&h.resources, &h.stage, &evaluated, 1, None, true);
+    preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, true);
     assert_eq!(h.session().lock().layer_times, samples);
-    preview.frame(&h.resources, &h.stage, &evaluated, 2, None, true);
+    preview.frame(&h.resources, &h.stage, &evaluated, [2; 2], None, true);
     assert_eq!(registry.get(preview.viewport()).unwrap().size, [320, 180]);
     // The pixels: the full-comp red solid shows where the star is not.
     let mut anim = bae_render::AnimEvaluator::new(None);
@@ -2971,7 +2971,7 @@ fn dropped_aep_imports_into_the_project_panel_and_opens_elsewhere() {
             &mut requests,
         );
         project.ui(ui, &mut cx);
-        untaken = crate::import::untaken_aep_drop(ui.ctx());
+        untaken = crate::import::untaken_project_drop(ui.ctx());
     });
     out.textures_delta.clear();
     assert_eq!(untaken, None);
@@ -2989,7 +2989,7 @@ fn dropped_aep_imports_into_the_project_panel_and_opens_elsewhere() {
             &mut requests,
         );
         crate::import::drop_on_panel(ui, &mut cx);
-        untaken = crate::import::untaken_aep_drop(ui.ctx());
+        untaken = crate::import::untaken_project_drop(ui.ctx());
     });
     out.textures_delta.clear();
     assert_eq!(untaken, None);
@@ -3004,10 +3004,81 @@ fn dropped_aep_imports_into_the_project_panel_and_opens_elsewhere() {
     );
     // Elsewhere: no panel takes it, so the window opens it.
     let mut out = h.ctx.run_ui(raw(None), |ui| {
-        untaken = crate::import::untaken_aep_drop(ui.ctx());
+        untaken = crate::import::untaken_project_drop(ui.ctx());
     });
     out.textures_delta.clear();
     assert_eq!(untaken, Some(aep));
+}
+
+/// A BAE project dropped anywhere opens, the Project panel included (BAE
+/// does not import its own projects).
+#[test]
+fn dropped_bae_project_opens_wherever_it_lands() {
+    let h = Harness::new();
+    let dir = tempfile::tempdir().unwrap();
+    let baez = dir.path().join("片子.baez");
+    std::fs::write(&baez, b"PK").unwrap();
+    let raw = |pointer: Option<Pos2>| RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0))),
+        dropped_files: vec![std::sync::Arc::new(Dropped(baez.clone()))],
+        events: pointer
+            .map(|p| vec![egui::Event::PointerMoved(p)])
+            .unwrap_or_default(),
+        ..Default::default()
+    };
+    let opens = |requests: &PanelRequests| {
+        let ids: Vec<_> = requests
+            .invocations
+            .iter()
+            .map(|i| (i.id.as_str(), i.params["path"].as_str()))
+            .collect();
+        assert_eq!(
+            ids,
+            [(bae_ui::action::ids::OPEN_PROJECT, baez.to_str())],
+            "{:?}",
+            requests.invocations
+        );
+    };
+    let id = PanelId::new("project");
+    let mut untaken = None;
+    let mut project = ProjectPanel::default();
+    let mut requests = PanelRequests::default();
+    let mut out = h.ctx.run_ui(raw(None), |ui| {
+        let mut cx = PanelContext::new(
+            &id,
+            "project",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        project.ui(ui, &mut cx);
+        untaken = crate::import::untaken_project_drop(ui.ctx());
+    });
+    out.textures_delta.clear();
+    assert_eq!(untaken, None);
+    opens(&requests);
+    let mut requests = PanelRequests::default();
+    let mut out = h.ctx.run_ui(raw(Some(pos2(200.0, 200.0))), |ui| {
+        let mut cx = PanelContext::new(
+            &id,
+            "composition",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        crate::import::drop_on_panel(ui, &mut cx);
+        untaken = crate::import::untaken_project_drop(ui.ctx());
+    });
+    out.textures_delta.clear();
+    assert_eq!(untaken, None);
+    opens(&requests);
+    let mut out = h.ctx.run_ui(raw(None), |ui| {
+        untaken = crate::import::untaken_project_drop(ui.ctx());
+    });
+    out.textures_delta.clear();
+    assert_eq!(untaken, Some(baez));
 }
 
 /// AE: double-clicking the empty part of the Project panel opens Import File
@@ -3734,9 +3805,23 @@ fn gpu_preview_keeps_blurred_solids_in_their_box() {
     // returns the comp-pixel box of texels more than half opaque.
     let mut shown = |h: &Harness, resolution: u32| {
         let evaluated = bae_anim::evaluate_comp(&h.stage, &comp, Time::ZERO).unwrap();
-        preview.frame(&h.resources, &h.stage, &evaluated, resolution, None, false);
+        preview.frame(
+            &h.resources,
+            &h.stage,
+            &evaluated,
+            [resolution; 2],
+            None,
+            false,
+        );
         let img = preview
-            .frame(&h.resources, &h.stage, &evaluated, resolution, None, false)
+            .frame(
+                &h.resources,
+                &h.stage,
+                &evaluated,
+                [resolution; 2],
+                None,
+                false,
+            )
             .expect("image");
         let rc = bae_render::AnimEvaluator::new(None)
             .with_purpose(bae_render::RenderPurpose::Preview)
@@ -6353,5 +6438,49 @@ fn frame_file_name_environment_layer_and_five_frame_preview() {
     assert_eq!(
         (range.start, info.frame_rate.time_to_frame(range.end)),
         (Time::ZERO, 1)
+    );
+}
+
+/// R (AE): Rotation on a 2D layer; Orientation and X / Y / Z Rotation on a 3D
+/// layer and a camera. A on a camera: its Point of Interest.
+#[test]
+fn r_reveals_every_rotation_of_3d_layers_and_cameras() {
+    use crate::session::Reveal;
+    let mut h = Harness::new();
+    let (comp, solid, shape) = h.comp_with_layers();
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+    );
+    let camera = PrimPath::new(
+        h.run("layer.create", json!({"comp": comp, "kind": "camera"}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let shown = |h: &Harness, layer: &PrimPath, attr: &str| -> Vec<String> {
+        crate::props::revealed(&h.stage, layer, &Reveal::Attrs(vec![attr.into()]))
+            .into_iter()
+            .filter_map(|n| match n {
+                crate::props::Node::Prop { attr, .. } => Some(attr),
+                _ => None,
+            })
+            .collect()
+    };
+    let all = [
+        "transform:orientation",
+        "transform:rotation_x",
+        "transform:rotation_y",
+        "transform:rotation",
+    ];
+    assert_eq!(
+        shown(&h, &shape, "transform:rotation"),
+        ["transform:rotation"]
+    );
+    assert_eq!(shown(&h, &solid, "transform:rotation"), all);
+    assert_eq!(shown(&h, &camera, "transform:rotation"), all);
+    assert_eq!(
+        shown(&h, &camera, "transform:anchor_point"),
+        ["transform:point_of_interest"]
     );
 }

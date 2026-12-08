@@ -1156,6 +1156,9 @@ pub struct ToolState {
     /// Edit this text layer in the viewer now (Layer > New > Text): the viewer
     /// switches to the Horizontal Type tool and puts the caret in it.
     pub edit_text_request: Option<bae_model::PrimPath>,
+    /// With [`Self::edit_text_request`]: all its text selected (AE's
+    /// double-click on a text layer in the Timeline).
+    pub edit_text_select_all: bool,
     /// Free Transform Points was chosen: the viewer puts a box on the selected
     /// mask path (its selected vertices, or all).
     pub free_transform_request: bool,
@@ -1175,6 +1178,7 @@ impl Default for ToolState {
             fill_request: None,
             center_anchor_request: false,
             edit_text_request: None,
+            edit_text_select_all: false,
             free_transform_request: false,
             magnification: 1.0,
         }

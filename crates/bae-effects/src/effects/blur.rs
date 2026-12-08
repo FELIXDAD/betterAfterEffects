@@ -163,6 +163,10 @@ fn grown(input: IRect, reach: [i32; 2], edge: Edge) -> IRect {
 }
 
 impl Effect for GaussianBlur {
+    fn filters_transformed_vectors(&self) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }
@@ -312,6 +316,10 @@ impl Default for BoxBlur {
 }
 
 impl Effect for BoxBlur {
+    fn filters_transformed_vectors(&self) -> bool {
+        true
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }
@@ -356,11 +364,16 @@ impl TargetEffect for BoxBlur {
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let (r, n, edge) = self.setup(params);
-        let out = output_roi.intersect(&grown(input.rect, Self::reach(r, n), edge));
-        if r == [0.0, 0.0] || out.is_empty() {
+        if r == [0.0, 0.0] || output_roi.is_empty() {
             return Ok(input.clone());
         }
-        let input = crate::common::premultiplied(target, input)?;
-        blur::plan_box(input.rect, r, n, edge, out).encode(target, &input)
+        crate::target::in_texel_space(target, params, input, output_roi, |target, input, roi| {
+            let out = roi.intersect(&grown(input.rect, Self::reach(r, n), edge));
+            if out.is_empty() {
+                return Ok(input.clone());
+            }
+            let input = crate::common::premultiplied(target, input)?;
+            blur::plan_box(input.rect, r, n, edge, out).encode(target, &input)
+        })
     }
 }

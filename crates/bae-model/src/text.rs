@@ -41,6 +41,43 @@ pub enum TextJoin {
     Bevel,
 }
 
+/// The order of a text layer's fills and strokes (AE: Text > More Options >
+/// Fill & Stroke, also the last two items of the Character panel's stroke
+/// menu); the layer attribute `text:fill_and_stroke`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FillAndStroke {
+    /// Each character's own order (its `stroke_over_fill`), character by
+    /// character (AE: Per Character Palette).
+    #[default]
+    PerCharacter,
+    /// Every character's stroke first, then every fill.
+    AllFillsOverAllStrokes,
+    /// Every fill first, then every stroke.
+    AllStrokesOverAllFills,
+}
+
+impl FillAndStroke {
+    /// The attribute's tokens, in AE's menu order.
+    pub const TOKENS: &[&str] = &[
+        "per_character",
+        "all_fills_over_all_strokes",
+        "all_strokes_over_all_fills",
+    ];
+
+    pub fn from_token(token: &str) -> Self {
+        match token {
+            "all_fills_over_all_strokes" => FillAndStroke::AllFillsOverAllStrokes,
+            "all_strokes_over_all_fills" => FillAndStroke::AllStrokesOverAllFills,
+            _ => FillAndStroke::PerCharacter,
+        }
+    }
+
+    pub fn token(self) -> &'static str {
+        Self::TOKENS[self as usize]
+    }
+}
+
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }

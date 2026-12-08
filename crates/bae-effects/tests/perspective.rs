@@ -48,7 +48,7 @@ fn environment_pan_rotates_the_sampled_longitude() {
 
 #[test]
 fn environment_tracks_the_comp_camera() {
-    let mut camera = bae_render::camera::Camera::default_for(64, 32);
+    let mut camera = bae_render::camera::Camera::default_for(64, 32, 1.0);
     camera.world *= glam::DMat4::from_rotation_y(std::f64::consts::FRAC_PI_2);
     let Some(out) = environment(vec![], Some(camera)) else {
         return;
