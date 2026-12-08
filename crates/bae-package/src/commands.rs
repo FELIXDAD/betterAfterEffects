@@ -104,6 +104,9 @@ pub struct SetAssetFiles;
 pub struct SetAssetFilesParams {
     /// Asset prims and their new file references.
     pub assets: Vec<Relink>,
+    /// Reject an asynchronous result if a different document state is current.
+    #[serde(default)]
+    pub revision: Option<u64>,
 }
 
 impl Command for SetAssetFiles {
@@ -115,6 +118,13 @@ impl Command for SetAssetFiles {
     const DESCRIPTION: &'static str = "Set the file references (relative path, original path, fingerprint) of several Asset prims as one undo step. Each value is written in the sublayer whose opinion currently wins.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        if p.revision
+            .is_some_and(|revision| revision != tx.stage().revision())
+        {
+            return Err(CommandError::Failed(
+                "Project changed while locating footage.".into(),
+            ));
+        }
         for r in &p.assets {
             write_asset_file(tx, &r.path, &r.file)?;
         }
