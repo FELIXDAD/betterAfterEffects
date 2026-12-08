@@ -79,6 +79,9 @@
     - SDK_Noise：8 / 16 / 32 位都能渲染，32 位工程里亮度 2.0 原样通过。
     - Resizer：结果范围超出图层，边框是插件的颜色，图层原样留在里面。
     - 另有一个测试把文件夹里每个示例按默认值在它支持的每种位深各渲染一遍。
+  - `bae-aex-runner try <插件>`：载入插件里的每个效果，按默认值在它支持的每种位深各渲染一帧 64×64 灰图，打印结果。辅助进程没提供的 suite 和回调打印到 stderr。在别的机器上排查真实插件时，只需要回传文字。
+    - AE 自带的 Mocha AE：在 SEQUENCE_SETUP 失败，之前要过 AEGP Stream、Keyframe、Dynamic Stream、Comp 和 PF Color Settings。
+    - mocha shape：要 PF AE Private Effect Suite。
   - 还没做：Paramarama 要 PF_CONVOLVE，Supervisor 要 AEGP Utility / App / Param Utils，等真实插件用到时再补。不是 SmartFX 的老式扩展缓冲（FRAME_SETUP 改输出尺寸）也还没做。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；AEGP 常用 suite（Mocha AE 要用：Utility、Stream、Keyframe、Comp、Memory 等）；其他时间的参数和像素。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
