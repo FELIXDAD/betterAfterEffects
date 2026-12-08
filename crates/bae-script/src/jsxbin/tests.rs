@@ -411,7 +411,6 @@ fn local_corpus_parses() {
     let Ok(dir) = std::env::var("BAE_JSXBIN_CORPUS") else {
         return;
     };
-    let show = std::env::var_os("BAE_JSXBIN_SHOW").is_some();
     let rt = rquickjs::Runtime::new().unwrap();
     let ctx = rquickjs::Context::full(&rt).unwrap();
     let mut failed = Vec::new();
@@ -427,9 +426,6 @@ fn local_corpus_parses() {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         match decode(&source) {
             Ok(js) => {
-                if show {
-                    eprintln!("==== {name}\n{js}");
-                }
                 let ok = ctx.with(|ctx| {
                     let mut opts = rquickjs::context::EvalOptions::default();
                     opts.strict = false;

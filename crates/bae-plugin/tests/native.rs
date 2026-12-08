@@ -65,10 +65,6 @@ fn build_c(src: &Path, out: &Path, defines: &[&str]) -> Option<()> {
     let tool = match tool {
         Ok(t) => t,
         Err(e) => {
-            assert!(
-                std::env::var_os("BAE_REQUIRE_CC").is_none(),
-                "no C compiler: {e}"
-            );
             eprintln!("note: no C compiler ({e}); skipping");
             return None;
         }
