@@ -65,6 +65,7 @@ mod presets;
 mod vision_bake;
 pub use presets::register_preset_index;
 pub use vision_bake::last_failure as generation_failure;
+pub mod presence;
 mod preview_snapshot;
 pub mod progress_metadata;
 mod project;
@@ -175,6 +176,17 @@ impl AppModule for MotionUiModule {
         bae_ui::i18n::register(dialogs::auto_trace::ZH);
         bae_ui::i18n::register(dialogs::photoshop_layers::ZH);
         bae_ui::i18n::register(data_layers::ZH);
+        // A shared project's other people: marks in the panels, Window ▸
+        // Collaborators.
+        bae_ui::i18n::register(presence::ZH);
+        if app.resource::<bae_ui::presence::Collaborators>().is_none() {
+            app.insert_resource(bae_ui::presence::Collaborators::default());
+        }
+        register_panel(
+            app,
+            "collaborators",
+            PanelKind::new("Collaborators", |_| Box::new(presence::CollaboratorsPanel)),
+        );
         layer_styles::register_i18n();
         if app.resource::<SharedSession>().is_none() {
             app.insert_resource(SharedSession::default());
@@ -317,6 +329,14 @@ impl AppModule for MotionUiModule {
                     let _ = tx.register(owner.clone(), id, item);
                 }
             }
+        });
+        // Plug-in effects load after startup (AE plug-ins in the background):
+        // the Effect menu follows the effect registry.
+        let defs = app.registry::<bae_model::EffectDef>();
+        effects::publish_plugin_menu(&defs, &menu, &owner, menus::WORKSPACE);
+        let watched = defs.clone();
+        defs.subscribe(move |_| {
+            effects::publish_plugin_menu(&watched, &menu, &owner, menus::WORKSPACE);
         });
     }
 

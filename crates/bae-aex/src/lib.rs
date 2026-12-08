@@ -1,0 +1,75 @@
+//! # bae-aex — After Effects effect plug-ins in BAE
+//!
+//! The effects installed for AE (`.plugin` / `.bundle` on macOS, `.aex` on
+//! Windows) are found in AE's plug-in folders, described once by
+//! `bae-aex-runner` (their parameters), and registered in BAE's effect
+//! registries like BAE's own effects: they appear in Effects & Presets and
+//! the Effects menu, their parameters in Effect Controls. Each frame renders
+//! in the runner process (docs/spec/aex-compat.md).
+
+pub mod catalog;
+pub mod convert;
+pub mod effect;
+
+use std::path::PathBuf;
+
+/// Environment variable naming the runner executable (development, tests).
+pub const RUNNER_ENV: &str = "BAE_AEX_RUNNER";
+/// Environment variable with more folders to find AE plug-ins in (a path
+/// list, searched after AE's own folders).
+pub const PLUGIN_PATH_ENV: &str = "BAE_AEX_PLUGIN_PATH";
+
+/// The folders AE plug-ins are found in: AE's, then [`PLUGIN_PATH_ENV`].
+pub fn plugin_folders() -> Vec<PathBuf> {
+    let mut folders = bae_aex_host::scan::ae_folders();
+    if let Some(extra) = std::env::var_os(PLUGIN_PATH_ENV) {
+        folders.extend(std::env::split_paths(&extra).filter(|p| !p.as_os_str().is_empty()));
+    }
+    folders
+}
+
+/// The `bae-aex-runner` executable: [`RUNNER_ENV`], or the one next to BAE.
+pub fn runner_exe() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os(RUNNER_ENV) {
+        return Some(path.into());
+    }
+    let name = format!("bae-aex-runner{}", std::env::consts::EXE_SUFFIX);
+    let path = std::env::current_exe().ok()?.parent()?.join(name);
+    path.is_file().then_some(path)
+}
+
+/// Registers the installed AE effects: in the background for the app
+/// (startup must not wait for plug-ins to be described), before returning
+/// with `wait` (a command-line render needs them). Needs the plugin runtime
+/// and the app's folders in the resources.
+pub fn load_installed(app: &bae_app::App, wait: bool) {
+    let (Some(runtime), Some(dirs)) = (
+        app.resource::<bae_plugin::PluginRuntime>(),
+        app.resource::<bae_platform::AppDirs>(),
+    ) else {
+        return;
+    };
+    let Some(runner) = runner_exe() else {
+        tracing::info!("bae-aex-runner not found: AE plug-ins are not loaded");
+        return;
+    };
+    let registries = runtime.registries().clone();
+    let notices = runtime.with_host(|h| h.notices().clone());
+    let cache = dirs.cache.join("aex-plugins.json");
+    let register = move || {
+        let folders = plugin_folders();
+        let done = catalog::register_installed(&registries, &notices, &runner, &cache, &folders);
+        for p in &done.problems {
+            tracing::info!("AE plug-in not loaded: {p}");
+        }
+        tracing::info!("AE plug-ins: {} effects", done.effects);
+    };
+    if wait {
+        register();
+    } else if let Err(e) = std::thread::Builder::new()
+        .name("bae-aex-scan".into())
+        .spawn(register)
+    {
+        tracing::warn!("AE plug-ins are not loaded: {e}");
+    }
+}

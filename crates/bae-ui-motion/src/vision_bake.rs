@@ -564,15 +564,13 @@ pub(super) fn start(
                     // 16-bit samples are big-endian in PNG.
                     let (width, height, depth, data) = match readback.as_mut() {
                         Some(readback) => {
-                            readback
-                                .submit(
-                                    &mut renderer,
-                                    &frame,
-                                    OutputAlpha::Straight,
-                                    ReadbackFormat::Rgba16Float,
-                                    0,
-                                )
-                                .map_err(|e| e.to_string())?;
+                            readback.submit(
+                                &mut renderer,
+                                &frame,
+                                OutputAlpha::Straight,
+                                ReadbackFormat::Rgba16Float,
+                                0,
+                            );
                             let read = readback
                                 .wait_next()
                                 .ok_or("Frame readback failed")?

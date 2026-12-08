@@ -15,6 +15,7 @@ workspace = true
 # the app, in `bae --headless` and through MCP alike.
 [dependencies]
 bae-anim.workspace = true
+bae-extendscript.workspace = true
 bae-app.workspace = true
 bae-model.workspace = true
 bae-motion.workspace = true

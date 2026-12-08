@@ -530,6 +530,9 @@ sum     := BLAKE3(payload) 的前 8 字节
 | `playhead` | `{comp, time}`：哪个合成、播放头时间（flicks） |
 | `workspace` | 正在用的工作区，例如 `motion`、`storyboard`、`edit`、`review` |
 | `editing` | **建议性锁**：声明"我在改这些 Prim"（通常是合成）。只提示，不阻止任何人修改。 |
+| `open` | 查看器和时间轴里打开的合成 |
+| `property` | `{path, attr}`：正在改（或最后改过）的属性 |
+| `panel` | 前面的面板（应用的面板种类，例如 `effect_controls`） |
 
 ### 6.2 规则
 
