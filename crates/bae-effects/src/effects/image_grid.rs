@@ -113,6 +113,47 @@ pub(crate) fn kernel_at(
     })
 }
 
+/// Re-samples a source at the layer-aligned render texel centres. The returned
+/// image is addressed in render texels even when the source has a cropped ROI.
+pub(crate) fn sample_grid(
+    target: &mut dyn crate::EffectTarget,
+    input: &GpuImage,
+    rect: IRect,
+    grid: f64,
+) -> Result<GpuImage, RenderError> {
+    let rt = gpu::runtime(target.gpu());
+    let k = kernel_with_inputs(
+        &rt,
+        target.format(),
+        "bae.effects.sample_grid",
+        include_str!("../shaders/sample_grid.wgsl"),
+        48,
+        1,
+    )?;
+    let out = target.allocate(rect, 1.)?;
+    let mut params = UniformWriter::with_size(48);
+    image_coords(&mut params, 0, input, grid);
+    params.i32s(32, &rect4(rect));
+    let offset = gpu::push_uniform(&rt, &params);
+    let group = rt.bind_group(
+        &k,
+        &[
+            gpu::Resource::Uniform,
+            gpu::Resource::View(&input.view),
+            gpu::Resource::View(&out.view),
+        ],
+    );
+    let mut pass = target
+        .encoder()
+        .begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("bae.effects.sample_grid"),
+            timestamp_writes: None,
+        });
+    gpu::dispatch(&mut pass, &k, &group, &[offset], rect.size());
+    drop(pass);
+    Ok(out)
+}
+
 /// Reduce a premultiplied texture on a layer-aligned two-by-two grid.
 pub(crate) fn half_level(
     target: &mut dyn crate::EffectTarget,
