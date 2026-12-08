@@ -1987,12 +1987,9 @@ impl Vm {
 
     /// Source-like text for the value op `at` reads from `reg`
     /// (`app.project.item()`), rebuilt from the instructions that loaded
-    /// it; `None` for code read from JSXBIN, or a value that is not a
-    /// name, property or call chain.
+    /// it, as AE writes it in error messages (for JSXBIN code too); `None`
+    /// for a value that is not a name, property or call chain.
     fn describe(&self, code: &Code, at: usize, reg: Reg) -> Option<String> {
-        if code.hidden {
-            return None;
-        }
         let writer = writer_of(code, at, reg)?;
         let name = |a: Atom| self.atoms.name(a).to_rust();
         Some(match code.ops[writer] {
@@ -2100,7 +2097,7 @@ impl Vm {
             Ok(s) => s,
             Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
         };
-        let code = match crate::compile::compile_script(&script, &mut self.atoms, false) {
+        let code = match crate::compile::compile_script(&script, &mut self.atoms) {
             Ok(c) => c,
             Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
         };

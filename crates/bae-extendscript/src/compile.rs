@@ -184,8 +184,6 @@ pub struct Code {
     pub is_script: bool,
     /// Eval code: its variables go to the caller's variable object.
     pub is_eval: bool,
-    /// Read from JSXBIN: names stay out of error messages.
-    pub hidden: bool,
     /// Names of the variables kept in registers (for error messages).
     pub locals: Vec<(Reg, Atom)>,
 }
@@ -588,15 +586,14 @@ fn error<T>(line: u32, message: &str) -> R<T> {
 }
 
 /// Compiles a whole script (its variables are global properties).
-/// `hidden`: the script was read from JSXBIN.
-pub fn compile_script(script: &Script, atoms: &mut Atoms, hidden: bool) -> R<Rc<Code>> {
+pub fn compile_script(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
     let f = Function {
         name: None,
         params: Vec::new(),
         body: script.body.clone(),
         line: script.body.first().map_or(1, |s| s.line),
     };
-    compile_function(&f, atoms, &[], true, false, hidden)
+    compile_function(&f, atoms, &[], true, false)
 }
 
 /// Compiles eval code running in a caller's scope (looked up by name).
@@ -607,7 +604,7 @@ pub fn compile_eval(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
         body: script.body.clone(),
         line: script.body.first().map_or(1, |s| s.line),
     };
-    compile_function(&f, atoms, &[], false, true, false)
+    compile_function(&f, atoms, &[], false, true)
 }
 
 fn compile_function(
@@ -616,7 +613,6 @@ fn compile_function(
     outer: &[Scope],
     is_script: bool,
     is_eval: bool,
-    hidden: bool,
 ) -> R<Rc<Code>> {
     let info = analyze(&f.params, &f.body);
     let dynamic = info.dynamic || is_eval || outer.last().is_some_and(|s| s.dynamic);
@@ -644,7 +640,6 @@ fn compile_function(
             line: f.line,
             is_script,
             is_eval,
-            hidden,
             locals: Vec::new(),
         },
         atoms,
@@ -882,7 +877,7 @@ impl FnCompiler<'_> {
                 });
             }
         }
-        let code = compile_function(f, self.atoms, &scopes, false, false, self.code.hidden)?;
+        let code = compile_function(f, self.atoms, &scopes, false, false)?;
         self.code.functions.push(code);
         Ok(self.code.functions.len() as u32 - 1)
     }
