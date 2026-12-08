@@ -569,6 +569,10 @@ pub struct EffectFrame {
     pub layer_in: Time,
     /// Comp time after the layer's last active frame (its out point).
     pub layer_out: Time,
+    /// The layer is an adjustment layer.
+    pub layer_adjustment: bool,
+    /// The layer is 3D.
+    pub layer_3d: bool,
     /// Comp-time seconds per layer-time second.
     pub layer_time_scale: f64,
     /// Resolution scale.
@@ -603,6 +607,8 @@ impl EffectFrame {
             comp_time: self.comp_time,
             layer_in: self.layer_in,
             layer_out: self.layer_out,
+            layer_adjustment: self.layer_adjustment,
+            layer_3d: self.layer_3d,
             layer_time_scale: self.layer_time_scale,
             scale: self.scale,
             layer_bounds: self.layer_bounds,
@@ -2197,6 +2203,8 @@ impl Builder<'_, '_> {
             layer_time_scale: layer.time_scale,
             layer_in: layer.in_point,
             layer_out: layer.out_point,
+            layer_adjustment: layer.adjustment,
+            layer_3d: layer.matrix_3d.is_some(),
             scale: 1.0 / scale,
             // The implicit Transform anchor/position is the composition centre
             // on continuous vectors, even when only a small ink ROI is needed.
@@ -2968,6 +2976,8 @@ impl Builder<'_, '_> {
             layer_time_scale: layer.time_scale,
             layer_in: layer.in_point,
             layer_out: layer.out_point,
+            layer_adjustment: layer.adjustment,
+            layer_3d: layer.matrix_3d.is_some(),
             scale: 1.0 / scale,
             layer_bounds: comp_px.round_out(),
             frame_rate: comp.frame_rate,
@@ -3447,6 +3457,8 @@ impl Builder<'_, '_> {
                 layer_time_scale: layer.time_scale,
                 layer_in: layer.in_point,
                 layer_out: layer.out_point,
+                layer_adjustment: layer.adjustment,
+                layer_3d: layer.matrix_3d.is_some(),
                 scale: 1.0 / scale,
                 layer_bounds: content_rect.round_out(),
                 frame_rate: comp.frame_rate,

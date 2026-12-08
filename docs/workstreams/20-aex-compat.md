@@ -105,6 +105,17 @@
     - iterate_origin 和 iterate_origin_non_clip_src（8、16、浮点）。
     - 同时修了一个越界：源图比目标小时，以前的 iterate 会读到源图外面；现在像 AE 一样跳过（non_clip 则给透明像素）。
   - 测试示例新增 ColorGrid（自定义数据）：默认值展开后，第一个格子是橙色；改成蓝色后，辅助进程和 BAE 的 GPU 渲染里那个格子都变蓝。
+- [x] P3b 第五批（2026-12-08）：5090 实测之后补的 suite。
+  - 5090 的结果：Windows 上 387 个插件全部认出（Sapphire、CycoreFX、Deep Glow 2、AI Relight、Mocha、FilmConvert、用户自己的 FMT 插件等），Mocha AE 在 Windows 上 8 / 16 / 32 位都能渲染。Deep Glow 2 和 AI Relight 在 SMART_PRE_RENDER 失败，原因是缺下面这些。
+  - 辅助进程的 AEGP 部分拆到 `aegp.rs`。按插件要的版本号选表：同一个 suite 不同版本的函数顺序可能不同，例如 Utility v11 和 v13 的第 7 个函数不一样。每个 suite 的每个版本第一次被要时记一行日志，这样存根报出的序号能对上结构体。
+  - 新增：
+    - Persistent Data v3 / v4：插件的首选项按 section 和 key 存，读不到时先存入默认值再返回，和 AE 一样。只在这次运行期间保留。
+    - Utility v11 / v13：ReportInfo（写日志）、静默错误、撤销组（空操作）、RegisterWithAEGP。
+    - PF AE App Suite v6：界面颜色、个人信息（空）、PF_IsRenderEngine（否）。
+    - AEGP_GetLayerFlags：图层开着、效果开着，调整图层和 3D 图层照 BAE 的设置。为此 `EffectParams` 新增 `layer_adjustment` 和 `layer_3d`，协议里的 `LayerTimes` 改名为 `LayerInfo`。
+    - AEGP_GetNewEffectForEffect、AEGP_DisposeEffect、AEGP_GetEffectParamUnionByIndex（读正在渲染的这一帧的参数）。
+    - get_platform_data 的 0（主窗口：没有，给空）和 1、2（插件路径的窄字符串）。
+  - Windows 测试用的 `.aex` 改成和 Deep Glow 2 一样的真实布局：字符串的补齐算在 length 里，eINF 两个字节，补齐在 length 后面。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

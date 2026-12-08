@@ -220,6 +220,10 @@ pub struct EffectParams<'a> {
     pub layer_in: Time,
     /// Comp time after its last visible frame (the layer's out point).
     pub layer_out: Time,
+    /// The effect's layer is an adjustment layer.
+    pub layer_adjustment: bool,
+    /// The effect's layer is 3D.
+    pub layer_3d: bool,
     /// Ordered, evaluated masks requested through [`Effect::path_dependencies`].
     pub mask_paths: &'a [RenderMask],
     /// Evaluated parameters requested through [`Effect::parameter_sample_times`].
@@ -277,6 +281,8 @@ impl<'a> EffectParams<'a> {
             comp_time: Time::ZERO,
             layer_in: Time::ZERO,
             layer_out: Time::MAX,
+            layer_adjustment: false,
+            layer_3d: false,
             mask_paths: &[],
             history: &[],
             layer_time_scale: 1.0,
