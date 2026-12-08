@@ -111,6 +111,7 @@ const BAE_ONLY: &[&str] = &[
     "shell.file.collaborate.share",
     "shell.file.collaborate.join",
     "shell.file.collaborate.stop",
+    "shell.window.collaborators",
 ];
 
 /// The rest of AE's menu bar (`menu.*` ids) comes from the AE command catalog,

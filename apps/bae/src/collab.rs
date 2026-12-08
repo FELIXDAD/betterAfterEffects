@@ -12,7 +12,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use bae_sync::{Access, ClientId, ConnectionState, ConnectionStatus, Failure};
+use bae_model::{AuthorId, PrimPath};
+use bae_sync::{
+    Access, ClientId, ConnectionState, ConnectionStatus, Failure, PeerPresence, Playhead,
+    PresenceState, PropertyRef,
+};
+use bae_ui::presence::Collaborator;
 use bae_ui::{Invocation, ToolbarBadge};
 use egui::{Color32, Ui};
 
@@ -62,6 +67,91 @@ pub fn client_id(state: Option<&Path>) -> ClientId {
     id
 }
 
+/// This installation's color for the others: one of the label colors,
+/// picked by its client ID, so it stays the same.
+pub fn color_of(client: &ClientId) -> Color32 {
+    // FNV-1a: stable across runs and platforms.
+    let hash = client
+        .as_str()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+    bae_ui::theme::label_color(1 + (hash % 16) as usize)
+}
+
+/// What this user shows the others: who, in which color, what they selected
+/// and have open, their comp and time, the property they edit (`edited`,
+/// else the one selected in the Timeline) and the panel in front.
+pub fn local_presence(
+    author: &AuthorId,
+    name: &str,
+    color: Color32,
+    session: Option<&bae_ui_motion::SharedSession>,
+    edited: Option<(PrimPath, String)>,
+    panel: Option<String>,
+    workspace: &str,
+) -> PresenceState {
+    let mut state = PresenceState {
+        user: Some(author.clone()),
+        name: name.to_owned(),
+        color: [color.r(), color.g(), color.b()],
+        panel,
+        workspace: Some(workspace.to_owned()),
+        property: edited.map(|(path, attr)| PropertyRef { path, attr }),
+        ..Default::default()
+    };
+    if let Some(session) = session {
+        let s = session.lock();
+        state.selection = s.selected_layers.clone();
+        state.open = s.open_comps.clone();
+        state.playhead = s.active_comp.clone().map(|comp| Playhead {
+            time: s.time(&comp),
+            comp,
+        });
+        // The advisory lock: the comp being worked on.
+        state.editing = s.active_comp.clone().into_iter().collect();
+        if state.property.is_none() {
+            state.property = s.selected_props.first().map(|(path, attr)| PropertyRef {
+                path: path.clone(),
+                attr: attr.clone(),
+            });
+        }
+    }
+    state
+}
+
+/// Whether two of this user's states differ only in the playhead's time
+/// (sent at most a few times a second during playback).
+pub fn only_time_differs(a: &PresenceState, b: &PresenceState) -> bool {
+    let comp = |s: &PresenceState| s.playhead.as_ref().map(|p| p.comp.clone());
+    let mut a = a.clone();
+    a.playhead = b.playhead.clone();
+    a == *b && comp(&a) == comp(b)
+}
+
+/// Someone else on the project as the panels show them.
+pub fn collaborator(peer: PeerPresence) -> Collaborator {
+    let s = peer.state;
+    let name = if s.name.is_empty() {
+        s.user.as_ref().map_or_else(String::new, |u| {
+            u.as_str().trim_start_matches("user:").to_owned()
+        })
+    } else {
+        s.name
+    };
+    Collaborator {
+        id: peer.client.as_str().to_owned(),
+        name,
+        color: Color32::from_rgb(s.color[0], s.color[1], s.color[2]),
+        selection: s.selection,
+        open: s.open,
+        playhead: s.playhead.map(|p| (p.comp, p.time)),
+        property: s.property.map(|p| (p.path, p.attr)),
+        panel: s.panel,
+    }
+}
+
 /// The shared project as the toolbar shows it.
 #[derive(Clone, Debug)]
 pub struct SyncView {
@@ -79,15 +169,15 @@ pub struct SharedSync(Arc<Mutex<Option<SyncView>>>);
 
 impl SharedSync {
     pub fn set(&self, view: Option<SyncView>) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = view;
+        *self.0.lock().unwrap() = view;
     }
 
     pub fn get(&self) -> Option<SyncView> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.0.lock().unwrap().clone()
     }
 
     pub fn is_sharing(&self) -> bool {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+        self.0.lock().unwrap().is_some()
     }
 }
 

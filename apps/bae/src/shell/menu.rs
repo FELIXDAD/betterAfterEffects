@@ -152,6 +152,10 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
         ),
         ("shell.window.history", panel("history", "History", 1)),
         (
+            "shell.window.collaborators",
+            panel("collaborators", "Collaborators", 4),
+        ),
+        (
             "shell.window.agent_activity",
             panel("agent_activity", "Agent Activity", 2),
         ),

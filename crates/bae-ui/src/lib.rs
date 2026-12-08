@@ -30,6 +30,7 @@ pub mod icons;
 pub mod keymap;
 pub mod menu;
 pub mod panel;
+pub mod presence;
 pub mod presets;
 pub mod settings;
 pub mod testing;

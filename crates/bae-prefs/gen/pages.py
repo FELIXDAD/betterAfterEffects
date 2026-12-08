@@ -45,6 +45,17 @@ BAE_ITEMS = {
 # <AepDefaultApp> and runs the buttons; docs/ui/settings.md). Windows lets
 # only the user change it, in Settings, which the buttons open.
 BAE_GROUPS = {
+    # File > Collaborate: the name collaborators see (empty: the account name).
+    "project": (
+        'Item::Group("Collaboration", &['
+        'Item::P(text("project.collaborator_name", "Your Name for Collaborators:", "")), '
+        'Item::Info("Leave it empty to use your account name.", "")])',
+        {
+            "Collaboration": "协作",
+            "Your Name for Collaborators:": "协作者看到的您的名字:",
+            "Leave it empty to use your account name.": "留空则使用您的账户名。",
+        },
+    ),
     "memory_cpu": (
         'Item::Group("GPU Memory", &['
         'Item::P(int("memory_cpu.max_gpu_memory_percent", "Maximum GPU Memory Usage:", 80, 20, 95)'

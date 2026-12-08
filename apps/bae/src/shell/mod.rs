@@ -249,6 +249,10 @@ const LIVE_RESIZE_SETTLE: Duration = Duration::from_millis(250);
 const SYNC_FALLBACK: Duration = Duration::from_secs(1);
 /// How long quitting waits for the last edits to reach the shared folder.
 const SYNC_CLOSE_WAIT: Duration = Duration::from_secs(5);
+/// A playhead that only moved is sent to the others at most this often.
+const PRESENCE_TIME_STEP: Duration = Duration::from_millis(250);
+/// The property last changed counts as being edited this long.
+const EDITING_SHOWN_FOR: Duration = Duration::from_secs(10);
 /// How long file commands wait for the frame that commits a value being typed
 /// before they run anyway (a window that does not redraw, e.g. minimized).
 const COMMIT_WAIT: Duration = Duration::from_millis(300);
@@ -522,6 +526,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         reading: None,
         closings: Vec::new(),
         join_read: false,
+        presence_sent: None,
+        presence_due: None,
+        collab_client: None,
     };
     shell.pending.extend(startup_ae.flatten());
     if global.smoke_test.is_none() {
@@ -591,6 +598,12 @@ struct Shell {
     closings: Vec<bae_sync::Closing>,
     /// File ▸ Collaborate ▸ Join: share the project being read once it is open.
     join_read: bool,
+    /// The presence last sent to the shared folder and when; a playhead
+    /// that only moved waits until `presence_due`.
+    presence_sent: Option<(bae_sync::PresenceState, Instant)>,
+    presence_due: Option<Instant>,
+    /// This installation's ID in shared folders (read when first sharing).
+    collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
     prefs: Arc<bae_prefs::PrefsStore>,
     prefs_generation: u64,
@@ -1043,6 +1056,7 @@ impl Shell {
                 if let Some(closing) = self.document.stop_sharing() {
                     self.closings.push(closing);
                 }
+                self.publish_collaborators();
             }
             crate::collab::ids::RETRY => {
                 if let Some(sharing) = self.document.sharing_mut() {
@@ -1057,7 +1071,10 @@ impl Shell {
     /// Share the open project's folder; the link wakes the event loop.
     fn start_sharing(&mut self) {
         let state = self.app.resource::<AppDirs>().map(|d| d.state.clone());
-        let client = crate::collab::client_id(state.as_deref());
+        let client = self
+            .collab_client
+            .get_or_insert_with(|| crate::collab::client_id(state.as_deref()))
+            .clone();
         let proxy = std::sync::Mutex::new(self.proxy.clone());
         let wake = Arc::new(move || {
             let proxy = proxy
@@ -1078,9 +1095,13 @@ impl Shell {
     /// Exchange edits with the shared folder; redraw when something came in
     /// or the link's state changed.
     fn pump_sync(&mut self) {
+        self.publish_presence();
         let Some(outcome) = self.document.pump_sync() else {
             return;
         };
+        if outcome.presence_changed || outcome.status_changed {
+            self.publish_collaborators();
+        }
         for error in &outcome.errors {
             tracing::debug!("shared folder: {error}");
         }
@@ -1092,6 +1113,72 @@ impl Shell {
             self.request_redraw();
         }
         self.publish_sync();
+    }
+
+    /// Tell the others what this user selected, has open and edits, when it
+    /// changed (a playhead that only moved at most every
+    /// [`PRESENCE_TIME_STEP`]).
+    fn publish_presence(&mut self) {
+        if self.document.sharing().is_none() {
+            self.presence_sent = None;
+            self.presence_due = None;
+            return;
+        }
+        let Some(client) = self.collab_client.clone() else {
+            return;
+        };
+        let chosen = self
+            .prefs
+            .current()
+            .str(bae_prefs::keys::COLLABORATOR_NAME)
+            .trim()
+            .to_owned();
+        let name = if chosen.is_empty() {
+            self.document
+                .author()
+                .as_str()
+                .trim_start_matches("user:")
+                .to_owned()
+        } else {
+            chosen
+        };
+        let now = Instant::now();
+        let presence = crate::collab::local_presence(
+            self.document.author(),
+            &name,
+            crate::collab::color_of(&client),
+            self.app.resource::<bae_ui_motion::SharedSession>(),
+            self.document.edited(EDITING_SHOWN_FOR),
+            self.workspace.focused_kind(),
+            self.workspace.active_workspace(),
+        );
+        if let Some((sent, at)) = &self.presence_sent {
+            if *sent == presence {
+                return;
+            }
+            if crate::collab::only_time_differs(sent, &presence) && now < *at + PRESENCE_TIME_STEP {
+                self.presence_due = Some(*at + PRESENCE_TIME_STEP);
+                return;
+            }
+        }
+        if let Some(sharing) = self.document.sharing_mut() {
+            sharing.connection.set_presence(presence.clone());
+        }
+        self.presence_sent = Some((presence, now));
+        self.presence_due = None;
+    }
+
+    /// The others, for the panels' marks and Window ▸ Collaborators.
+    fn publish_collaborators(&self) {
+        let Some(collaborators) = self.app.resource::<bae_ui::presence::Collaborators>() else {
+            return;
+        };
+        let peers = self
+            .document
+            .sharing()
+            .map(|s| s.connection.presence())
+            .unwrap_or_default();
+        collaborators.set(peers.into_iter().map(crate::collab::collaborator).collect());
     }
 
     /// What the toolbar shows of the shared project.
@@ -2522,7 +2609,9 @@ impl ApplicationHandler<UserEvent> for Shell {
         // when no frame is drawn (minimized window): the link's own wake-ups
         // come through `UserEvent::Sync`.
         if self.document.sharing().is_some() {
-            let at = now + SYNC_FALLBACK;
+            let at = self.presence_due.map_or(now + SYNC_FALLBACK, |due| {
+                due.max(now).min(now + SYNC_FALLBACK)
+            });
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         if let Some(at) = self

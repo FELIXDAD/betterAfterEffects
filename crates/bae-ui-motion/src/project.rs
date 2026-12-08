@@ -848,6 +848,8 @@ impl Panel for ProjectPanel {
             .show(ui, |ui| {
                 // Rows touch: each is 18 pt plus its line (AE).
                 ui.spacing_mut().item_spacing.y = 0.0;
+                // A shared project: dots on the comps others have open.
+                let people = crate::presence::others(cx.resources);
                 for (i, row) in rows.iter().enumerate() {
                     let (_, rect) = ui.allocate_space(vec2(width, ROW_H));
                     // Keyed by the item, so a press and its release (and the
@@ -976,6 +978,12 @@ impl Panel for ProjectPanel {
                     } else {
                         name_text(p, pos2(x, rect.center().y), &name, color::TEXT, rect.left() + name_right - x - 4.0, unavailable.is_some());
                     }
+                    crate::presence::dots(
+                        ui.painter(),
+                        pos2(rect.left() + name_right - 6.0, rect.center().y),
+                        &people,
+                        &row.path,
+                    );
                     if let Some(why) = unavailable
                         && resp.hovered()
                     {
