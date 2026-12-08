@@ -247,12 +247,19 @@ impl Document {
 
     /// Run a command id: undo/redo or a registered model command.
     pub fn run(&mut self, inv: &Invocation) -> Outcome {
+        self.run_with_output(inv).0
+    }
+
+    /// [`Self::run`], with what the command returned (`null` for undo and
+    /// redo, and when it did not run).
+    pub fn run_with_output(&mut self, inv: &Invocation) -> (Outcome, serde_json::Value) {
         let stage = &mut self.project.stage;
         let label = |text: Option<&str>| {
             if let (Some(log), Some(text)) = (&self.history, text) {
                 log.label_next(text);
             }
         };
+        let mut output = serde_json::Value::Null;
         let changed = match inv.id.as_str() {
             ids::UNDO => {
                 label(stage.undo_label(&self.author));
@@ -269,7 +276,7 @@ impl Document {
                     .cloned()
                     .or_else(|| self.module_commands.as_ref()?.get(id))
                 else {
-                    return Outcome::Unknown;
+                    return (Outcome::Unknown, output);
                 };
                 let params = if inv.params.is_null() {
                     serde_json::json!({})
@@ -290,16 +297,20 @@ impl Document {
                 // `CommandRegistry::execute` with our label (same transaction, same
                 // lock and write checks inside `Stage::transact`).
                 match stage.transact(&self.author, &text, |tx| cmd.run_json(tx, params)) {
-                    Ok((_, event)) => !event.is_empty(),
-                    Err(error) => return Outcome::Failed(error),
+                    Ok((value, event)) => {
+                        output = value;
+                        !event.is_empty()
+                    }
+                    Err(error) => return (Outcome::Failed(error), output),
                 }
             }
         };
-        if changed {
+        let outcome = if changed {
             Outcome::Changed
         } else {
             Outcome::Unchanged
-        }
+        };
+        (outcome, output)
     }
 
     /// Run `f` on the project as an agent connected over MCP sees it: every

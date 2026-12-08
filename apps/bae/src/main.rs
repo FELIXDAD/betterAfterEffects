@@ -18,6 +18,7 @@ mod agent_feed;
 mod agent_host;
 mod agent_render;
 mod autosave;
+mod cep;
 mod collab;
 mod document;
 mod emergency;

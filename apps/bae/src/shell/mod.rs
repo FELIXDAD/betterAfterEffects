@@ -17,6 +17,8 @@
 //! See `docs/spec/app-shell.md`.
 
 pub(crate) mod builtin_scripts;
+#[cfg(any(target_os = "macos", windows))]
+mod cep_views;
 mod dialogs;
 #[cfg(any(target_os = "macos", windows))]
 mod font_changes;
@@ -110,6 +112,7 @@ impl AppModule for ShellModule {
 
     fn finish(&self, app: &mut AppBuilder) {
         builtin_scripts::register(app);
+        crate::cep::install(app);
         #[cfg(target_os = "macos")]
         let _ = app.register_arc::<dyn bae_gpu::WarmUp>(
             "bae.macos.notifications",
@@ -529,6 +532,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         presence_sent: None,
         presence_due: None,
         collab_client: None,
+        #[cfg(any(target_os = "macos", windows))]
+        cep: Default::default(),
     };
     shell.pending.extend(startup_ae.flatten());
     if global.smoke_test.is_none() {
@@ -652,6 +657,9 @@ struct Shell {
     agents: Option<Arc<crate::agent_host::AgentService>>,
     /// The project Open Project is reading.
     reading: Option<project_read::ProjectRead>,
+    /// The WebViews of open CEP panels (`crate::cep`).
+    #[cfg(any(target_os = "macos", windows))]
+    cep: cep_views::CepViews,
 }
 
 /// Everything tied to the window and the current GPU device.
@@ -1307,10 +1315,21 @@ impl Shell {
         if lang == self.menu_lang && generation == self.menu_registry_generation {
             return;
         }
+        let language_changed = self.menu_lang != lang;
         self.menu_lang = lang;
         bae_motion::names::set_chinese(lang == bae_ui::Lang::Zh);
         if self.menu.is_some() {
             self.build_menu();
+        }
+        // CEP pages: the host environment (its UI locale) changed, with
+        // AE's theme event.
+        #[cfg(any(target_os = "macos", windows))]
+        if language_changed
+            && let Some(extensions) = self.app.resource::<Arc<crate::cep::Extensions>>()
+        {
+            let environment = crate::cep::PageInfo::new(extensions.clone()).environment();
+            self.cep
+                .broadcast(|id| bae_cep::bridge::set_environment(&environment, id));
         }
         self.request_redraw();
     }
@@ -1573,6 +1592,118 @@ impl Shell {
         }
         for inv in admitted.run {
             self.dispatch(event_loop, inv);
+        }
+    }
+
+    /// After the frames drawn since the last call: the CEP panels' pages
+    /// over their areas.
+    #[cfg(any(target_os = "macos", windows))]
+    fn sync_cep(&mut self) {
+        let (Some(placements), Some(extensions)) = (
+            self.app.resource::<Arc<crate::cep::Placements>>(),
+            self.app.resource::<Arc<crate::cep::Extensions>>().cloned(),
+        ) else {
+            return;
+        };
+        let placements = placements.take();
+        if placements.is_empty() && self.cep.is_empty() {
+            return;
+        }
+        let Some(view) = self.view.as_ref() else {
+            return;
+        };
+        let open = self.workspace.open_panels();
+        let proxy = self.proxy.clone();
+        let wake: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || {
+            let _ = proxy.send_event(UserEvent::Repaint {
+                delay: Duration::ZERO,
+            });
+        });
+        let pages = crate::cep::PageInfo::new(extensions);
+        self.cep.sync(
+            &view.window,
+            view.egui_ctx.zoom_factor(),
+            placements,
+            &open,
+            &pages,
+            &wake,
+        );
+    }
+
+    /// What CEP pages asked: `evalScript` runs in ExtendScript, events go to
+    /// every page, panels open and close.
+    #[cfg(any(target_os = "macos", windows))]
+    fn run_cep_messages(&mut self) {
+        use bae_cep::bridge::{self, Message};
+        for (panel, loaded, message) in self.cep.take() {
+            match message {
+                Message::Eval { id, script } => {
+                    let result = self.cep_eval(&loaded, &script);
+                    if id != 0 {
+                        self.cep.run(&panel, &bridge::reply(id, &result));
+                    }
+                }
+                Message::Event { event } => {
+                    let script = bridge::dispatch(&event);
+                    self.cep.broadcast(|_| script.clone());
+                }
+                Message::Open { extension, .. } => {
+                    let target = self
+                        .app
+                        .resource::<Arc<crate::cep::Extensions>>()
+                        .and_then(|e| e.by_id(&extension).map(|l| l.key.clone()));
+                    if let Some(key) = target {
+                        self.pending.push(Invocation::with_params(
+                            ids::OPEN_PANEL,
+                            serde_json::json!({ "id": key }),
+                        ));
+                    }
+                }
+                Message::Close => self.pending.push(Invocation::with_params(
+                    ids::OPEN_PANEL,
+                    serde_json::json!({ "id": panel.as_str(), "toggle": true }),
+                )),
+                Message::Title { .. } => {}
+            }
+        }
+    }
+
+    /// Runs `code` from `loaded`'s page in ExtendScript on the open project
+    /// (one undo step, like a script run) and gives the callback's string.
+    #[cfg(any(target_os = "macos", windows))]
+    fn cep_eval(&mut self, loaded: &crate::cep::Loaded, code: &str) -> String {
+        let inv = Invocation::with_params(
+            bae_script::RUN_SCRIPT,
+            serde_json::json!({
+                "source": crate::cep::eval_source(loaded, code),
+                "name": loaded.extension.id,
+                "file": loaded.extension.script_path,
+            }),
+        );
+        let (outcome, output) = self.document.run_with_output(&inv);
+        if matches!(outcome, Outcome::Changed) {
+            if let Some(menu) = &mut self.menu {
+                menu.set_undo_state(self.document.undo_state());
+            }
+            self.request_redraw();
+        }
+        let report = serde_json::from_value::<bae_script::ScriptReport>(output).ok();
+        for alert in report.iter().flat_map(|r| &r.alerts) {
+            self.workspace.alert(PendingAlert::new(Alert::ok(
+                AlertKind::Warning,
+                alert.as_str(),
+            )));
+        }
+        match report {
+            Some(report) if report.error.is_none() => {
+                bae_cep::bridge::eval_result(Ok(&report.result))
+            }
+            report => {
+                if let Some(error) = report.and_then(|r| r.error) {
+                    tracing::info!("CEP panel {}: {error}", loaded.extension.id);
+                }
+                bae_cep::bridge::eval_result(Err(()))
+            }
         }
     }
 
@@ -2554,6 +2685,11 @@ impl ApplicationHandler<UserEvent> for Shell {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.pump_sync();
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            self.sync_cep();
+            self.run_cep_messages();
+        }
         self.run_pending(event_loop);
         self.finish_read();
         self.sync_prefs();

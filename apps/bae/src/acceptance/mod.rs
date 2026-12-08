@@ -30,6 +30,7 @@ mod audio_stop;
 mod builtin_scripts;
 mod camera_preferences;
 mod camera_tracker;
+mod cep;
 mod classic_effects;
 mod comp_navigation;
 #[cfg(target_os = "macos")]

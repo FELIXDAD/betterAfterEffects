@@ -29,6 +29,7 @@ bae-prefs = { workspace = true, features = ["file"] }
 bae-aex.workspace = true
 bae-plugin.workspace = true
 bae-script.workspace = true
+bae-cep.workspace = true
 bae-ui.workspace = true
 bae-render = { workspace = true, features = ["media"] }
 bae-vector = { workspace = true, features = ["render"] }
@@ -56,6 +57,8 @@ bae-anim.workspace = true
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 rfd.workspace = true
+# CEP panels (`shell::cep_views`): the system WebView, no bundled browser.
+wry.workspace = true
 
 # Save As on Windows drives IFileSaveDialog itself (`shell::win_save`, issue #126).
 # Same 0.62 line wgpu-hal already links; only the shell dialog bindings are added.
@@ -68,7 +71,7 @@ windows-core = { workspace = true, features = ["std"] }
 # crates are already linked through winit / wgpu-hal / muda.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
-objc2-foundation = { workspace = true, features = ["NSArray", "NSGeometry", "objc2-core-foundation", "NSLocale", "NSString", "NSURL"] }
+objc2-foundation = { workspace = true, features = ["NSArray", "NSGeometry", "objc2-core-foundation", "NSLocale", "NSString", "NSURL", "NSUserDefaults"] }
 
 [build-dependencies]
 cc.workspace = true
