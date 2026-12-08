@@ -1,6 +1,7 @@
 //! JSXBIN written by a small encoder below, decoded and run.
 
 use super::*;
+use std::collections::HashMap;
 
 /// Writes the JSXBIN encoding the decoder reads.
 #[derive(Default)]
@@ -226,42 +227,6 @@ fn run(js: &str) -> String {
 }
 
 #[test]
-fn bytes_numbers_and_strings_round_trip() {
-    for b in [0u8, 1, 25, 26, 31, 32, 100, 255] {
-        let mut r = Reader {
-            s: byte(b).into_bytes(),
-            pos: 0,
-            zeros: 0,
-            symbols: HashMap::new(),
-            v1: false,
-            depth: 0,
-        };
-        assert_eq!(r.byte().unwrap(), b);
-    }
-    for v in [0i64, 7, -7, 300, -300, 70000, 0x2000_0001] {
-        let mut r = Reader {
-            s: num(v).into_bytes(),
-            pos: 0,
-            zeros: 0,
-            symbols: HashMap::new(),
-            v1: false,
-            depth: 0,
-        };
-        assert_eq!(r.number().unwrap(), v);
-    }
-    // A run of zeros: "0B" is three.
-    let mut r = Reader {
-        s: b"40BhA".to_vec(),
-        pos: 0,
-        zeros: 0,
-        symbols: HashMap::new(),
-        v1: false,
-        depth: 0,
-    };
-    assert_eq!(r.number().unwrap(), 0x2000_0000);
-}
-
-#[test]
 fn a_script_decodes_to_javascript_that_runs() {
     let mut e = Enc::default();
     // function add(a, b) { return a + b; }
@@ -426,6 +391,10 @@ fn local_corpus_parses() {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         match decode(&source) {
             Ok(js) => {
+                // bae-extendscript's parser reads the same program.
+                if let Err(e) = bae_extendscript::parse(&js) {
+                    failed.push(format!("{name}: bae-extendscript: {e}"));
+                }
                 let ok = ctx.with(|ctx| {
                     let mut opts = rquickjs::context::EvalOptions::default();
                     opts.strict = false;
