@@ -142,7 +142,10 @@ fn text_section(
     let family = active.map_or(font.as_str(), |(f, _)| f.name.as_str());
     let english =
         crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);
-    let family_shown = active.map_or(font.as_str(), |(f, _)| f.shown(english));
+    let missing = character::missing_label(catalog.is_some(), active.is_none(), &font);
+    let family_shown = missing
+        .as_deref()
+        .unwrap_or_else(|| active.map_or(font.as_str(), |(f, _)| f.shown(english)));
     let face_style = active
         .and_then(|(_, face)| face)
         .map(character::style_name)

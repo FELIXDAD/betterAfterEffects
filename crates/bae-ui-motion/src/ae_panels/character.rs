@@ -150,6 +150,12 @@ fn current_doc(
     }
 }
 
+/// A missing font as the font menu shows it: its name in brackets (AE),
+/// once the installed fonts are known (`scanned`). Mixed fonts show nothing.
+pub(crate) fn missing_label(scanned: bool, not_installed: bool, font: &str) -> Option<String> {
+    (scanned && not_installed && !font.is_empty()).then(|| format!("[{font}]"))
+}
+
 /// The style name of a face for the style menu (`Helvetica-BoldOblique` → "Bold Oblique").
 pub(crate) fn style_name(face: &bae_text::FontFace) -> String {
     let suffix = face
@@ -208,7 +214,10 @@ impl Panel for CharacterPanel {
         let family = active.map_or(font.as_str(), |(f, _)| f.name.as_str());
         let english =
             crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);
-        let family_shown = active.map_or(font.as_str(), |(f, _)| f.shown(english));
+        let missing = missing_label(catalog.is_some(), active.is_none(), &font);
+        let family_shown = missing
+            .as_deref()
+            .unwrap_or_else(|| active.map_or(font.as_str(), |(f, _)| f.shown(english)));
         let face_style = active
             .and_then(|(_, face)| face)
             .map(style_name)

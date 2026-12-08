@@ -104,6 +104,9 @@ pub struct FontSystem {
     postscript_index: Option<FxHashMap<String, FontFace>>,
     /// How many of the project fonts are registered.
     project_fonts: usize,
+    /// Per character: the family that draws it when its font is missing
+    /// ([`Self::substitute`]); `None`: no font has it.
+    substitutes: FxHashMap<char, Option<String>>,
 }
 
 impl std::fmt::Debug for FontSystem {
@@ -217,6 +220,7 @@ impl FontSystem {
             resolved: FxHashMap::default(),
             postscript_index: None,
             project_fonts: 0,
+            substitutes: FxHashMap::default(),
         }
     }
 
@@ -232,6 +236,54 @@ impl FontSystem {
         }
         self.resolved.clear();
         self.postscript_index = None;
+        self.substitutes.clear();
+    }
+
+    /// The family that draws `ch` in place of a missing font: the system's
+    /// sans serif or its fallback for the character's script and the locale,
+    /// else any font that has the glyph (AE draws missing fonts with a
+    /// substitute and keeps the font's name).
+    pub(crate) fn substitute(&mut self, ch: char) -> Option<&str> {
+        if !self.substitutes.contains_key(&ch) {
+            use fontique::{FallbackKey, GenericFamily, Query, QueryStatus};
+            use icu_properties::{CodePointMapData, PropertyNamesShort, props::Script};
+            let script = CodePointMapData::<Script>::new().get(ch);
+            let tag = PropertyNamesShort::<Script>::new()
+                .get(script)
+                .and_then(|name| name.as_bytes().try_into().ok())
+                .unwrap_or(*b"Zyyy");
+            let locale = fontique::Language::parse(&self.locale).ok();
+            let key = FallbackKey::new(fontique::Script::from_bytes(tag), locale.as_ref());
+            let has_glyph = |query: &mut Query<'_>| {
+                let mut found = None;
+                query.matches_with(|f| {
+                    if f.charmap().and_then(|m| m.map(ch)).is_some_and(|g| g != 0) {
+                        found = Some(f.family.0);
+                        QueryStatus::Stop
+                    } else {
+                        QueryStatus::Continue
+                    }
+                });
+                found
+            };
+            let fcx = &mut self.fcx;
+            let mut query = fcx.collection.query(&mut fcx.source_cache);
+            query.set_families([GenericFamily::SansSerif]);
+            query.set_fallbacks(key);
+            let native = has_glyph(&mut query);
+            drop(query);
+            let family = native.or_else(|| {
+                let all: Vec<_> = fcx.collection.family_ids().collect();
+                let mut query = fcx.collection.query(&mut fcx.source_cache);
+                query.set_families(all);
+                has_glyph(&mut query)
+            });
+            let name = family
+                .and_then(|id| fcx.collection.family_name(id))
+                .map(str::to_owned);
+            self.substitutes.insert(ch, name);
+        }
+        self.substitutes[&ch].as_deref()
     }
 
     /// The locale used to pick fallback fonts (BCP 47, e.g. `zh-Hans`, `zh-Hant`, `ja`).
@@ -242,6 +294,7 @@ impl FontSystem {
     /// Changes the fallback locale.
     pub fn set_locale(&mut self, locale: &str) {
         self.locale = locale.to_owned();
+        self.substitutes.clear();
     }
 
     /// Adds font files (TTF/OTF/TTC data); returns the faces they contain.
@@ -250,6 +303,7 @@ impl FontSystem {
         let registered = self.fcx.collection.register_fonts(blob, None);
         self.resolved.clear();
         self.postscript_index = None;
+        self.substitutes.clear();
         let mut out = Vec::new();
         for (family_id, _) in registered {
             let Some(family) = self.fcx.collection.family(family_id) else {
