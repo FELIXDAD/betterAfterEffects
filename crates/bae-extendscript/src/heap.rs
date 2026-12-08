@@ -1,0 +1,401 @@
+//! Values, strings, property keys and the object heap.
+//!
+//! Strings are immutable UTF-16, reference counted (they cannot form
+//! cycles). Objects live in an indexed heap and are collected by
+//! mark-and-sweep from the VM's roots; they never move. Property keys are
+//! interned ([`Atom`]) or array indices; an object's properties keep their
+//! insertion order, numeric keys included (AE does).
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::compile::Code;
+use crate::vm::NativeFn;
+
+/// An immutable UTF-16 string.
+pub struct JsString {
+    pub units: Box<[u16]>,
+}
+
+pub type Str = Rc<JsString>;
+
+impl JsString {
+    pub fn new(units: impl Into<Box<[u16]>>) -> Str {
+        Rc::new(JsString {
+            units: units.into(),
+        })
+    }
+
+    pub fn of(s: &str) -> Str {
+        Self::new(s.encode_utf16().collect::<Vec<_>>())
+    }
+
+    /// Lossy Rust text (unpaired surrogates become U+FFFD).
+    pub fn to_rust(&self) -> String {
+        String::from_utf16_lossy(&self.units)
+    }
+}
+
+/// An object handle.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Obj(pub(crate) u32);
+
+/// An interned property name.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Atom(pub(crate) u32);
+
+#[derive(Clone)]
+pub enum Value {
+    Undefined,
+    Null,
+    Bool(bool),
+    Number(f64),
+    String(Str),
+    Object(Obj),
+    /// An array hole; never visible to scripts (reads give undefined).
+    Hole,
+}
+
+impl Value {
+    pub fn is_undefined(&self) -> bool {
+        matches!(self, Value::Undefined | Value::Hole)
+    }
+
+    pub fn as_object(&self) -> Option<Obj> {
+        match self {
+            Value::Object(o) => Some(*o),
+            _ => None,
+        }
+    }
+}
+
+/// A property key: an interned name or an array index (`0 ..= 2^32 - 2`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Key {
+    Atom(Atom),
+    Index(u32),
+}
+
+/// Property attributes (ES3).
+pub const READ_ONLY: u8 = 1;
+pub const DONT_ENUM: u8 = 2;
+pub const DONT_DELETE: u8 = 4;
+
+#[derive(Clone)]
+pub struct Prop {
+    pub value: Value,
+    pub flags: u8,
+}
+
+/// Properties in insertion order; a hash index once there are many.
+#[derive(Default)]
+pub struct Props {
+    keys: Vec<Key>,
+    props: Vec<Prop>,
+    index: Option<HashMap<Key, usize>>,
+}
+
+const INDEX_FROM: usize = 12;
+
+impl Props {
+    fn position(&self, key: Key) -> Option<usize> {
+        match &self.index {
+            Some(index) => index.get(&key).copied(),
+            None => self.keys.iter().position(|k| *k == key),
+        }
+    }
+
+    pub fn get(&self, key: Key) -> Option<&Prop> {
+        self.position(key).map(|i| &self.props[i])
+    }
+
+    pub fn get_mut(&mut self, key: Key) -> Option<&mut Prop> {
+        self.position(key).map(|i| &mut self.props[i])
+    }
+
+    /// Sets the value (adding the property with `flags` when new).
+    pub fn set(&mut self, key: Key, value: Value, flags: u8) {
+        match self.position(key) {
+            Some(i) => self.props[i].value = value,
+            None => {
+                self.keys.push(key);
+                self.props.push(Prop { value, flags });
+                if let Some(index) = &mut self.index {
+                    index.insert(key, self.keys.len() - 1);
+                } else if self.keys.len() > INDEX_FROM {
+                    self.index = Some(self.keys.iter().enumerate().map(|(i, k)| (*k, i)).collect());
+                }
+            }
+        }
+    }
+
+    pub fn remove(&mut self, key: Key) -> bool {
+        let Some(i) = self.position(key) else {
+            return false;
+        };
+        self.keys.remove(i);
+        self.props.remove(i);
+        if self.index.is_some() {
+            self.index = Some(self.keys.iter().enumerate().map(|(i, k)| (*k, i)).collect());
+        }
+        true
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (Key, &Prop)> {
+        self.keys.iter().copied().zip(&self.props)
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &Prop> {
+        self.props.iter()
+    }
+}
+
+/// `Object.prototype.toString`'s class name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Class {
+    Object,
+    Array,
+    Function,
+    Error,
+    Boolean,
+    Number,
+    String,
+    Math,
+    Arguments,
+    Global,
+    Date,
+    RegExp,
+}
+
+impl Class {
+    pub fn name(self) -> &'static str {
+        match self {
+            Class::Object => "Object",
+            Class::Array => "Array",
+            Class::Function => "Function",
+            Class::Error => "Error",
+            Class::Boolean => "Boolean",
+            Class::Number => "Number",
+            Class::String => "String",
+            Class::Math => "Math",
+            Class::Arguments => "Arguments",
+            Class::Global => "global",
+            Class::Date => "Date",
+            Class::RegExp => "RegExp",
+        }
+    }
+}
+
+pub enum Kind {
+    Ordinary,
+    /// Elements `0 .. elems.len()` dense (holes allowed); `length` may be
+    /// larger. A sparse array keeps its elements in the properties.
+    Array {
+        elems: Vec<Value>,
+        length: u32,
+        sparse: bool,
+    },
+    /// A script function and the environment it closes over.
+    Closure {
+        code: Rc<Code>,
+        env: Option<Obj>,
+    },
+    Native {
+        f: NativeFn,
+        /// Called with `new` (a constructor), else not constructible.
+        constructor: bool,
+    },
+    /// Captured variables of a function activation; `parent` is the
+    /// enclosing activation's.
+    Env {
+        slots: Vec<Value>,
+        parent: Option<Obj>,
+    },
+    /// A `with` object or a dynamic activation (functions using `eval` or
+    /// `with` keep their variables as properties) on the scope chain.
+    Scope {
+        object: Obj,
+        parent: Option<Obj>,
+    },
+    /// `arguments`: `mapped[i]` is the environment slot parameter `i`
+    /// aliases.
+    Arguments {
+        env: Option<Obj>,
+        mapped: Vec<Option<u32>>,
+    },
+    Boolean(bool),
+    Number(f64),
+    String(Str),
+    /// A for-in walk: the keys left.
+    Keys(Vec<Value>, usize),
+}
+
+pub struct Object {
+    pub proto: Option<Obj>,
+    pub class: Class,
+    pub props: Props,
+    pub kind: Kind,
+    marked: bool,
+}
+
+impl Object {
+    pub fn new(proto: Option<Obj>, class: Class, kind: Kind) -> Self {
+        Self {
+            proto,
+            class,
+            props: Props::default(),
+            kind,
+            marked: false,
+        }
+    }
+}
+
+/// Interned property names.
+#[derive(Default)]
+pub struct Atoms {
+    map: HashMap<Box<[u16]>, Atom>,
+    names: Vec<Str>,
+}
+
+impl Atoms {
+    pub fn intern(&mut self, units: &[u16]) -> Atom {
+        if let Some(a) = self.map.get(units) {
+            return *a;
+        }
+        let a = Atom(self.names.len() as u32);
+        self.names.push(JsString::new(units.to_vec()));
+        self.map.insert(units.into(), a);
+        a
+    }
+
+    pub fn intern_str(&mut self, s: &str) -> Atom {
+        let units: Vec<u16> = s.encode_utf16().collect();
+        self.intern(&units)
+    }
+
+    pub fn name(&self, a: Atom) -> &Str {
+        &self.names[a.0 as usize]
+    }
+}
+
+/// The key of property name `units`: an array index when it is one.
+pub fn key_of(atoms: &mut Atoms, units: &[u16]) -> Key {
+    match array_index(units) {
+        Some(i) => Key::Index(i),
+        None => Key::Atom(atoms.intern(units)),
+    }
+}
+
+/// `units` as an array index: canonical decimal below 2^32 - 1.
+pub fn array_index(units: &[u16]) -> Option<u32> {
+    if units.is_empty() || units.len() > 10 || (units.len() > 1 && units[0] == u16::from(b'0')) {
+        return None;
+    }
+    let mut v: u64 = 0;
+    for &u in units {
+        if !(u16::from(b'0')..=u16::from(b'9')).contains(&u) {
+            return None;
+        }
+        v = v * 10 + u64::from(u - u16::from(b'0'));
+    }
+    (v < u64::from(u32::MAX)).then_some(v as u32)
+}
+
+#[derive(Default)]
+pub struct Heap {
+    objects: Vec<Option<Object>>,
+    free: Vec<u32>,
+    /// Objects allocated since the last collection.
+    pub allocated: usize,
+    pub live: usize,
+}
+
+impl Heap {
+    pub fn alloc(&mut self, object: Object) -> Obj {
+        self.allocated += 1;
+        self.live += 1;
+        match self.free.pop() {
+            Some(i) => {
+                self.objects[i as usize] = Some(object);
+                Obj(i)
+            }
+            None => {
+                self.objects.push(Some(object));
+                Obj(self.objects.len() as u32 - 1)
+            }
+        }
+    }
+
+    pub fn get(&self, o: Obj) -> &Object {
+        self.objects[o.0 as usize].as_ref().expect("live object")
+    }
+
+    pub fn get_mut(&mut self, o: Obj) -> &mut Object {
+        self.objects[o.0 as usize].as_mut().expect("live object")
+    }
+
+    /// Whether a collection is due.
+    pub fn wants_gc(&self) -> bool {
+        self.allocated > 20_000.max(self.live)
+    }
+
+    /// Marks everything reachable from `roots`, frees the rest.
+    pub fn collect(&mut self, roots: impl Iterator<Item = Obj>) {
+        let mut stack: Vec<Obj> = roots.collect();
+        while let Some(o) = stack.pop() {
+            let Some(object) = self.objects[o.0 as usize].as_mut() else {
+                continue;
+            };
+            if object.marked {
+                continue;
+            }
+            object.marked = true;
+            let push_value = |v: &Value, stack: &mut Vec<Obj>| {
+                if let Value::Object(o) = v {
+                    stack.push(*o);
+                }
+            };
+            if let Some(p) = object.proto {
+                stack.push(p);
+            }
+            for prop in object.props.values() {
+                push_value(&prop.value, &mut stack);
+            }
+            match &object.kind {
+                Kind::Array { elems, .. } => elems.iter().for_each(|v| push_value(v, &mut stack)),
+                Kind::Closure { env, .. } => stack.extend(env.iter().copied()),
+                Kind::Env { slots, parent } => {
+                    slots.iter().for_each(|v| push_value(v, &mut stack));
+                    stack.extend(parent.iter().copied());
+                }
+                Kind::Scope { object, parent } => {
+                    stack.push(*object);
+                    stack.extend(parent.iter().copied());
+                }
+                Kind::Arguments { env, .. } => stack.extend(env.iter().copied()),
+                Kind::Keys(keys, _) => keys.iter().for_each(|v| push_value(v, &mut stack)),
+                Kind::Ordinary
+                | Kind::Native { .. }
+                | Kind::Boolean(_)
+                | Kind::Number(_)
+                | Kind::String(_) => {}
+            }
+        }
+        let mut live = 0;
+        for (i, slot) in self.objects.iter_mut().enumerate() {
+            match slot {
+                Some(object) if object.marked => {
+                    object.marked = false;
+                    live += 1;
+                }
+                Some(_) => {
+                    *slot = None;
+                    self.free.push(i as u32);
+                }
+                None => {}
+            }
+        }
+        self.live = live;
+        self.allocated = 0;
+    }
+}
