@@ -8,7 +8,7 @@
 //! Like a decoder's own RGB output the result stays in the source's transfer
 //! curve and primaries, full range and clipped to `0..1`.
 
-use crate::frame::PixelFormat;
+use crate::frame::{CpuFrame, PixelFormat};
 use crate::meta::{ColorInfo, ColorRange, MatrixCoefficients};
 
 /// The layout of a 4:2:0 frame in memory, rows tightly packed: `width ×
@@ -69,12 +69,7 @@ impl YuvTransform {
     /// picture (untagged video is BT.601 at SD sizes, BT.709 above, as
     /// decoders assume).
     pub fn new(color: &ColorInfo, bits: u8, width: u32, height: u32) -> Self {
-        let (kr, kb) = match color.matrix {
-            MatrixCoefficients::Bt601 => (0.299, 0.114),
-            MatrixCoefficients::Bt2020Ncl | MatrixCoefficients::Bt2020Cl => (0.2627, 0.0593),
-            MatrixCoefficients::Unspecified if width <= 720 && height <= 576 => (0.299, 0.114),
-            _ => (0.2126, 0.0722),
-        };
+        let (kr, kb) = luma_weights(color, width, height);
         let kg = 1.0 - kr - kb;
         let rows = [
             [1.0, 0.0, 2.0 * (1.0 - kr)],
@@ -117,6 +112,69 @@ impl YuvTransform {
         self.rows
             .map(|r| (r[0] * v[0] + r[1] * v[1] + r[2] * v[2]).clamp(0.0, 1.0))
     }
+}
+
+/// The red and blue weights of luma (Kr, Kb) for video tagged `color` in a
+/// `width × height` picture.
+fn luma_weights(color: &ColorInfo, width: u32, height: u32) -> (f32, f32) {
+    match color.matrix {
+        MatrixCoefficients::Bt601 => (0.299, 0.114),
+        MatrixCoefficients::Bt2020Ncl | MatrixCoefficients::Bt2020Cl => (0.2627, 0.0593),
+        MatrixCoefficients::Unspecified if width <= 720 && height <= 576 => (0.299, 0.114),
+        _ => (0.2126, 0.0722),
+    }
+}
+
+/// `frame` (opaque R'G'B') as a P010 frame for an encoder: 10-bit limited
+/// range with `color`'s matrix, chroma sited as [`to_rgb`] reads it (with
+/// the even luma columns, between two luma rows). The layout is
+/// `frame.width × frame.height`, 10 bits.
+#[cfg_attr(not(windows), allow(dead_code))] // Windows 10-bit HEVC; tested everywhere
+pub(crate) fn to_p010(frame: &CpuFrame, color: &ColorInfo) -> Vec<u8> {
+    let (width, height) = (frame.width, frame.height);
+    let (kr, kb) = luma_weights(color, width, height);
+    let kg = 1.0 - kr - kb;
+    let layout = YuvLayout {
+        width,
+        height,
+        bits: 10,
+    };
+    let ycbcr = |x: u32, y: u32| {
+        let [r, g, b, _] = frame.pixel_f32(x, y).map(|v| v.clamp(0.0, 1.0));
+        let luma = kr * r + kg * g + kb * b;
+        [
+            luma,
+            (b - luma) / (2.0 * (1.0 - kb)),
+            (r - luma) / (2.0 * (1.0 - kr)),
+        ]
+    };
+    let mut out = Vec::with_capacity(layout.len());
+    let mut push = |code: f32| {
+        out.extend_from_slice(&((code.round().clamp(0.0, 1023.0) as u16) << 6).to_le_bytes());
+    };
+    for y in 0..height {
+        for x in 0..width {
+            push(64.0 + 876.0 * ycbcr(x, y)[0]);
+        }
+    }
+    let (cw, ch) = layout.chroma_size();
+    for j in 0..ch {
+        let rows = [2 * j, (2 * j + 1).min(height - 1)];
+        for i in 0..cw {
+            let mut c = [0.0; 2];
+            for (dx, weight) in [(-1, 0.125), (0, 0.25), (1, 0.125)] {
+                let x = (2 * i as i64 + dx).clamp(0, i64::from(width) - 1) as u32;
+                for row in rows {
+                    let [_, cb, cr] = ycbcr(x, row);
+                    c[0] += cb * weight;
+                    c[1] += cr * weight;
+                }
+            }
+            push(512.0 + 896.0 * c[0]);
+            push(512.0 + 896.0 * c[1]);
+        }
+    }
+    out
 }
 
 /// The two chroma rows for luma row `y` and the weight of the first: chroma
@@ -300,6 +358,56 @@ mod tests {
         // Column 0, first row: black, neutral chroma.
         assert_eq!(&rgb8[..4], &[0, 0, 0, 255]);
         assert!(to_rgb(&data8[..10], layout8, 4, 4, &t8).is_none());
+    }
+
+    /// RGB → P010 (the encoder's input) → RGB comes back (smooth content;
+    /// 4:2:0 keeps chroma at half resolution).
+    #[test]
+    fn p010_for_encoders_round_trips() {
+        let (w, h) = (16, 8);
+        let data: Vec<u8> = (0..h)
+            .flat_map(|y| (0..w).flat_map(move |x| [20 + x * 4, 60 + y * 5, 200 - x * 3, 255]))
+            .map(|v: u32| v as u8)
+            .collect();
+        let frame = CpuFrame {
+            width: w,
+            height: h,
+            format: PixelFormat::Rgba8,
+            data,
+            alpha: crate::AlphaMode::Opaque,
+            color: ColorInfo::srgb(),
+            pixel_aspect: crate::PixelAspect::SQUARE,
+        };
+        for matrix in [MatrixCoefficients::Bt709, MatrixCoefficients::Bt2020Ncl] {
+            let color = limited(matrix);
+            let p010 = to_p010(&frame, &color);
+            let layout = YuvLayout {
+                width: w,
+                height: h,
+                bits: 10,
+            };
+            assert_eq!(p010.len(), layout.len());
+            let t = YuvTransform::new(&color, 10, w, h);
+            let (format, rgb) = to_rgb(&p010, layout, w, h, &t).unwrap();
+            assert_eq!(format, PixelFormat::Rgba16);
+            for y in 0..h {
+                for x in 1..w - 1 {
+                    let i = ((y * w + x) * 8) as usize;
+                    let got = |c: usize| {
+                        f32::from(u16::from_ne_bytes([rgb[i + 2 * c], rgb[i + 2 * c + 1]]))
+                            / 65535.0
+                    };
+                    let want = frame.pixel_f32(x, y);
+                    for (c, want) in want.into_iter().take(3).enumerate() {
+                        assert!(
+                            (got(c) - want).abs() < 0.02,
+                            "{matrix:?} ({x}, {y}) channel {c}: {} vs {want}",
+                            got(c),
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

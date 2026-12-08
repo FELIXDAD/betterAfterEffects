@@ -113,15 +113,26 @@ impl Writer {
         settings.validate()?;
         let subtype = subtype(settings.codec)
             .ok_or_else(|| MediaError::Unsupported(format!("{:?}", settings.codec)))?;
-        if settings.bit_depth != 8 || settings.has_alpha() {
+        // 10-bit: HEVC Main 10 from P010 frames (hardware encoders).
+        let deep = settings.bit_depth == 10 && settings.codec == VideoCodec::Hevc;
+        if !(settings.bit_depth == 8 || deep) || settings.has_alpha() {
             return Err(MediaError::Unsupported(
-                "Media Foundation MP4 output requires opaque 8-bit video".into(),
+                "Media Foundation MP4 output requires opaque 8-bit video (or 10-bit HEVC)".into(),
+            ));
+        }
+        if deep && !(settings.width.is_multiple_of(2) && settings.height.is_multiple_of(2)) {
+            return Err(MediaError::Unsupported(
+                "10-bit HEVC needs an even frame size".into(),
             ));
         }
         let platform = Platform::new()?;
         let attrs = platform.attributes()?;
         let output = platform.video_type(&subtype)?;
-        let input = platform.video_type(&MFVideoFormat_RGB32)?;
+        let input = platform.video_type(if deep {
+            &MFVideoFormat_P010
+        } else {
+            &MFVideoFormat_RGB32
+        })?;
         // SAFETY: MF media types and attributes remain live through negotiation.
         unsafe {
             attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
@@ -138,10 +149,20 @@ impl Writer {
                 )?;
                 ty.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
             }
-            input.SetUINT32(&MF_MT_DEFAULT_STRIDE, settings.width * 4)?;
             super::color::write(&output, &settings.color)?;
             super::color::write(&input, &settings.color)?;
-            input.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_0_255.0 as u32)?;
+            if deep {
+                // Luma rows of two-byte samples; limited range like the output.
+                input.SetUINT32(&MF_MT_DEFAULT_STRIDE, settings.width * 2)?;
+                input.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
+                output.SetUINT32(
+                    &MF_MT_MPEG2_PROFILE,
+                    eAVEncH265VProfile_Main_420_10.0 as u32,
+                )?;
+            } else {
+                input.SetUINT32(&MF_MT_DEFAULT_STRIDE, settings.width * 4)?;
+                input.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_0_255.0 as u32)?;
+            }
             output.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
             output.SetUINT32(
                 &MF_MT_AVG_BITRATE,
@@ -236,7 +257,14 @@ impl Encoder for Writer {
         self.frames
     }
     fn input_format(&self) -> Option<(PixelFormat, AlphaMode)> {
-        Some((PixelFormat::Bgra8, AlphaMode::Opaque))
+        Some((
+            if self.settings.bit_depth > 8 {
+                PixelFormat::Rgba16
+            } else {
+                PixelFormat::Bgra8
+            },
+            AlphaMode::Opaque,
+        ))
     }
     fn push_frame(&mut self, frame: &CpuFrame) -> Result<(), MediaError> {
         if (frame.width, frame.height) != (self.settings.width, self.settings.height)
@@ -246,15 +274,17 @@ impl Encoder for Writer {
                 "invalid MP4 input frame dimensions or length".into(),
             ));
         }
-        let frame = convert_frame_cow(frame, PixelFormat::Bgra8, AlphaMode::Opaque);
         let rate = self.settings.frame_rate;
         let pts = timestamp(self.frames as i64, rate);
-        self.write_sample(
-            self.stream,
-            &frame.data,
-            pts,
-            timestamp(self.frames as i64 + 1, rate) - pts,
-        )?;
+        let duration = timestamp(self.frames as i64 + 1, rate) - pts;
+        if self.settings.bit_depth > 8 {
+            let frame = convert_frame_cow(frame, PixelFormat::Rgba16, AlphaMode::Opaque);
+            let p010 = crate::yuv::to_p010(&frame, &self.settings.color);
+            self.write_sample(self.stream, &p010, pts, duration)?;
+        } else {
+            let frame = convert_frame_cow(frame, PixelFormat::Bgra8, AlphaMode::Opaque);
+            self.write_sample(self.stream, &frame.data, pts, duration)?;
+        }
         self.frames += 1;
         Ok(())
     }
