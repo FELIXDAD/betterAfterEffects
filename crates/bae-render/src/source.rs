@@ -278,6 +278,12 @@ pub trait LayerSource: Send + Sync {
     /// Hash of everything that affects the pixels at `time` (cache key part).
     fn content_hash(&self, time: Time) -> u64;
 
+    /// A continuous source may rasterize its outlines directly in composition
+    /// coordinates. `bounds` encloses the placed source on the preview grid.
+    fn placed(&self, _transform: [f64; 6], _bounds: IRect) -> Option<Arc<dyn LayerSource>> {
+        None
+    }
+
     /// Frame rate of a time-based source (footage), for frame blending; `None`
     /// for stills and generated content.
     fn frame_rate(&self) -> Option<bae_model::FrameRate> {
