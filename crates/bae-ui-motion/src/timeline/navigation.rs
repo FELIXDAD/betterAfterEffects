@@ -25,8 +25,7 @@ impl Node {
         let label = stage
             .prim(&path)
             .and_then(|v| v.value("label").and_then(|l| l.as_f64()))
-            .unwrap_or_default()
-            .clamp(0.0, 16.0) as usize;
+            .unwrap_or_default() as usize;
         Self { path, name, label }
     }
 }
@@ -330,12 +329,10 @@ pub(crate) fn show(ctx: &Context, session: &SharedSession) {
         2.0 * EDGE + space(lw) + current_width + space(rw),
         left.len().max(right.len()).max(1) as f32 * ROW + CAP * 2.0,
     );
-    let visible = size
-        .min(vec2(
-            screen.width() - 2.0,
-            (screen.height() - 2.0).min(380.0),
-        ))
-        .max(vec2(1.0, 1.0));
+    let visible = size.min(vec2(
+        screen.width() - 2.0,
+        (screen.height() - 2.0).min(380.0),
+    ));
     let opening = flow.anchor.is_none();
     let center_x = EDGE + space(lw) + current_width * 0.5;
     let scroll = vec2(

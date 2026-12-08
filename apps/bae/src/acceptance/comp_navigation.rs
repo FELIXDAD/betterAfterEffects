@@ -393,11 +393,6 @@ fn mini_flow_menu_fits_its_labels_and_flips_only_at_the_edge() {
         );
         let longest = find_text(&h, tr("Toggle Sort Mode  (S)")).unwrap();
         let row = button(&h, tr("Layer Order"));
-        eprintln!(
-            "{}: border {outer:?}, trigger {trigger:?}, text {longest:?}, {} px/pt",
-            tr("Layer Order"),
-            h.ctx.pixels_per_point()
-        );
         assert!(outer.contains_rect(row) && screen.contains_rect(outer));
         assert!(outer.width() < longest.width() + 3.0 * row.height());
         if at == screen.center() {
