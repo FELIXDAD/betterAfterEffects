@@ -1,43 +1,113 @@
-//! Numbers and strings converted as ECMAScript 3 does it (9.3.1, 9.8.1).
+//! Numbers and strings converted as ExtendScript does it: ES3 (9.3.1,
+//! 9.8.1) with AE's way of printing numbers (measured in AE 26.2).
 
-/// ES `ToString(Number)`: the shortest digits that read back the same
-/// number, laid out per ES 9.8.1.
+/// ES `ToString(Number)` as AE prints numbers: at most 15 significant
+/// digits (the 0 of "0.x" counts as one); integers from 1e15 to 1e21 with
+/// their first 17 digits and zeros after; exponent form below 1e-6 and
+/// from 1e21.
 pub fn number_to_string(n: f64) -> String {
     if n.is_nan() {
         return "NaN".into();
     }
-    if n == 0.0 {
-        return "0".into();
-    }
     if n.is_infinite() {
         return if n > 0.0 { "Infinity" } else { "-Infinity" }.into();
+    }
+    // AE prints subnormal numbers (and -0) as 0.
+    if n.abs() < f64::MIN_POSITIVE {
+        return "0".into();
     }
     if n < 0.0 {
         return format!("-{}", number_to_string(-n));
     }
-    // Rust's `{:e}` gives the shortest round-trip digits: "d.ddde±x".
-    let text = format!("{n:e}");
-    let (mantissa, exponent) = text.split_once('e').expect("exponent form");
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    let k = digits.len() as i32;
-    let e: i32 = exponent.parse().expect("exponent");
-    let point = e + 1;
-    if k <= point && point <= 21 {
-        format!("{digits}{}", "0".repeat((point - k) as usize))
-    } else if 0 < point && point <= 21 {
-        let (a, b) = digits.split_at(point as usize);
-        format!("{a}.{b}")
-    } else if -6 < point && point <= 0 {
-        format!("0.{}{digits}", "0".repeat((-point) as usize))
-    } else {
-        let sign = if point - 1 < 0 { '-' } else { '+' };
-        let exp = (point - 1).abs();
-        if k == 1 {
-            format!("{digits}e{sign}{exp}")
-        } else {
-            format!("{}.{}e{sign}{exp}", &digits[..1], &digits[1..])
-        }
+    if !(1e-6..1e21).contains(&n) {
+        return exponent_form(n);
     }
+    if n >= 1e15 {
+        let digits = (n.trunc() as u128).to_string();
+        let kept = digits.len().min(17);
+        return format!("{}{}", &digits[..kept], "0".repeat(digits.len() - kept));
+    }
+    trim_fraction(format!("{n:.*}", kept_decimals(n)))
+}
+
+/// Digits after the point AE keeps for `x` (not negative): 15 significant
+/// digits in all, the 0 of "0.x" counting as one.
+fn kept_decimals(x: f64) -> usize {
+    let int_digits = if x < 1.0 {
+        1
+    } else {
+        (x.trunc() as u128).to_string().len()
+    };
+    15usize.saturating_sub(int_digits)
+}
+
+/// `d.ddde±x` with 15 significant digits (17 when rounding to 15 would
+/// pass the largest number, as AE does).
+fn exponent_form(n: f64) -> String {
+    let mut text = format!("{n:.14e}");
+    if text.parse::<f64>().is_ok_and(f64::is_infinite) {
+        text = format!("{n:e}");
+    }
+    let (mantissa, exponent) = text.split_once('e').expect("exponent form");
+    es_exponent(&format!(
+        "{}e{exponent}",
+        trim_fraction(mantissa.to_owned())
+    ))
+}
+
+fn trim_fraction(mut s: String) -> String {
+    if s.contains('.') {
+        let end = s.trim_end_matches('0').trim_end_matches('.').len();
+        s.truncate(end);
+    }
+    s
+}
+
+/// Rust's `1.5e3` as ES `1.5e+3`.
+fn es_exponent(text: &str) -> String {
+    match text.split_once('e') {
+        Some((m, e)) if !e.starts_with('-') => format!("{m}e+{e}"),
+        _ => text.to_owned(),
+    }
+}
+
+/// `n.toFixed(digits)` (finite, below 1e21): AE rounds half to even and
+/// shows digits past the 15th significant one as zeros.
+pub fn to_fixed(n: f64, digits: usize) -> String {
+    let kept = digits.min(kept_decimals(n.abs()));
+    let mut text = format!("{n:.kept$}");
+    if digits > kept {
+        if kept == 0 {
+            text.push('.');
+        }
+        text.push_str(&"0".repeat(digits - kept));
+    }
+    text
+}
+
+/// `n.toPrecision(p)` (finite) as AE: exponent form only when the
+/// integer part has more than `p` digits; a power of ten below 1 gets one
+/// digit more.
+pub fn to_precision(n: f64, p: usize) -> String {
+    let x = n.abs();
+    let rounded = format!("{x:.*e}", p - 1);
+    let mut e: i32 = rounded.split_once('e').unwrap().1.parse().unwrap();
+    if x > 0.0 && x < 1.0 && x.log10().fract() == 0.0 {
+        e -= 1;
+    }
+    if e >= p as i32 {
+        es_exponent(&format!("{n:.*e}", p - 1))
+    } else {
+        to_fixed(n, (p as i32 - 1 - e) as usize)
+    }
+}
+
+/// `n.toExponential(digits)` (finite); AE writes zero as `0e+00`.
+pub fn to_exponential(n: f64, digits: usize) -> String {
+    if n == 0.0 {
+        return format!("{:.digits$}e+00", 0.0);
+    }
+    es_exponent(&format!("{n:.digits$e}"))
 }
 
 fn is_js_space(u: u16) -> bool {
@@ -222,7 +292,8 @@ pub fn parse_int(units: &[u16], radix: i32) -> f64 {
     if any { sign * v } else { f64::NAN }
 }
 
-/// `n.toString(radix)` for radix other than 10.
+/// `n.toString(radix)` for radix other than 10: AE converts the integer
+/// part only.
 pub fn to_radix(n: f64, radix: u32) -> String {
     if n.is_nan() {
         return "NaN".into();
@@ -230,33 +301,20 @@ pub fn to_radix(n: f64, radix: u32) -> String {
     if n.is_infinite() {
         return if n > 0.0 { "Infinity" } else { "-Infinity" }.into();
     }
-    let negative = n < 0.0;
     let mut int = n.abs().trunc();
-    let mut frac = n.abs() - int;
-    let mut digits = Vec::new();
     if int == 0.0 {
-        digits.push('0');
+        return "0".into();
     }
+    let mut digits = Vec::new();
     while int >= 1.0 {
         let d = (int % f64::from(radix)) as u32;
         digits.push(char::from_digit(d, radix).unwrap());
         int = (int / f64::from(radix)).trunc();
     }
-    digits.reverse();
-    let mut out: String = digits.into_iter().collect();
-    if frac > 0.0 {
-        out.push('.');
-        for _ in 0..52 {
-            frac *= f64::from(radix);
-            let d = frac.trunc() as u32;
-            out.push(char::from_digit(d, radix).unwrap());
-            frac -= f64::from(d);
-            if frac == 0.0 {
-                break;
-            }
-        }
+    if n < 0.0 {
+        digits.push('-');
     }
-    if negative { format!("-{out}") } else { out }
+    digits.iter().rev().collect()
 }
 
 #[cfg(test)]
@@ -267,25 +325,61 @@ mod tests {
         s.encode_utf16().collect()
     }
 
+    /// Results measured in AE 26.2.
     #[test]
-    fn numbers_print_as_es3() {
+    fn numbers_print_as_ae() {
         for (n, s) in [
-            (1.0, "1"),
-            (0.5, "0.5"),
-            (123.456, "123.456"),
-            (1e21, "1e+21"),
+            (0.1 + 0.2, "0.3"),
+            (1.0 / 3.0, "0.33333333333333"),
+            (2.0 / 3.0, "0.66666666666667"),
+            (100.0 / 3.0, "33.3333333333333"),
+            (1e15 / 3.0, "333333333333333"),
+            (std::f64::consts::PI, "3.14159265358979"),
+            (123456789012345.6, "123456789012346"),
+            (1234567890123456.7, "1234567890123456"),
+            (1234567890123456789.0, "1234567890123456700"),
+            (1152921504606846976.0, "1152921504606846900"),
+            (1e17 + 1e3, "100000000000000990"),
             (1e20, "100000000000000000000"),
-            (0.000001, "0.000001"),
+            (1e21, "1e+21"),
+            (123456789e15, "1.23456789e+23"),
+            (f64::MAX, "1.7976931348623157e+308"),
+            (1e22 / 3.0, "3.33333333333333e+21"),
+            (1e-6, "0.000001"),
             (1e-7, "1e-7"),
-            (1.5e-7, "1.5e-7"),
-            (-2.0, "-2"),
-            (0.1 + 0.2, "0.30000000000000004"),
+            (1e-7 / 3.0, "3.33333333333333e-8"),
+            (1e-5 / 3.0, "0.00000333333333"),
+            (0.1 / 3.0, "0.03333333333333"),
+            (99999999999999.99, "100000000000000"),
+            (0.9999999999999999, "1"),
+            (1e14 + 0.5, "100000000000000"),
+            (-1.0 / 3.0, "-0.33333333333333"),
+            (5e-324, "0"),
+            (-0.0, "0"),
             (f64::NAN, "NaN"),
             (f64::NEG_INFINITY, "-Infinity"),
-            (-0.0, "0"),
         ] {
             assert_eq!(number_to_string(n), s, "{n}");
         }
+        assert_eq!(to_fixed(1.005, 2), "1.00");
+        assert_eq!(to_fixed(0.5, 0), "0");
+        assert_eq!(to_fixed(2.5, 0), "2");
+        assert_eq!(to_fixed(-1.5, 0), "-2");
+        assert_eq!(to_fixed(1.0 / 3.0, 20), "0.33333333333333000000");
+        assert_eq!(to_fixed(0.000001, 7), "0.0000010");
+        assert_eq!(to_precision(123.456, 4), "123.5");
+        assert_eq!(to_precision(0.00001234, 2), "0.000012");
+        assert_eq!(to_precision(123456.0, 2), "1.2e+5");
+        assert_eq!(to_precision(1e21, 3), "1.00e+21");
+        assert_eq!(to_precision(0.000001, 2), "0.00000100");
+        assert_eq!(to_precision(1.0 / 3.0, 20), "0.33333333333333000000");
+        assert_eq!(to_exponential(123.456, 2), "1.23e+2");
+        assert_eq!(to_exponential(0.0, 0), "0e+00");
+        assert_eq!(to_exponential(1.0 / 3.0, 0), "3e-1");
+        assert_eq!(to_radix(255.5, 16), "ff");
+        assert_eq!(to_radix(0.1, 2), "0");
+        assert_eq!(to_radix(-255.0, 16), "-ff");
+        assert_eq!(to_radix(1e21, 16), "3635c9adc5dea00000");
     }
 
     #[test]
@@ -303,7 +397,5 @@ mod tests {
         assert_eq!(parse_int(&u("010"), 0), 8.0);
         assert_eq!(parse_int(&u("12abc"), 10), 12.0);
         assert!(parse_int(&u("abc"), 10).is_nan());
-        assert_eq!(to_radix(255.0, 16), "ff");
-        assert_eq!(to_radix(-5.0, 2), "-101");
     }
 }

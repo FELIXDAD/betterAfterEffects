@@ -101,6 +101,7 @@ pub struct Names {
     pub to_string: Atom,
     pub value_of: Atom,
     pub arguments: Atom,
+    pub number: Atom,
 }
 
 struct Frame {
@@ -165,6 +166,7 @@ impl Vm {
             to_string: atoms.intern_str("toString"),
             value_of: atoms.intern_str("valueOf"),
             arguments: atoms.intern_str("arguments"),
+            number: atoms.intern_str("number"),
         };
         let mut heap = Heap::default();
         let object_proto = heap.alloc(Object::new(None, Class::Object, Kind::Ordinary));
@@ -299,6 +301,52 @@ impl Vm {
         Err(self.new_error(kind, message))
     }
 
+    /// Throws an error with its ExtendScript error number (`e.number`).
+    pub fn throw_numbered<T>(
+        &mut self,
+        kind: ErrorKind,
+        number: u32,
+        message: &str,
+    ) -> Result<T, Value> {
+        let e = self.new_error(kind, message);
+        if let Value::Object(o) = e {
+            let key = Key::Atom(self.names.number);
+            self.heap
+                .get_mut(o)
+                .props
+                .set(key, Value::Number(f64::from(number)), DONT_ENUM);
+        }
+        Err(e)
+    }
+
+    /// AE's error for calling what is not a function: `Function o.f is
+    /// undefined` (an object shows its class).
+    fn not_callable<T>(&mut self, f: &Value, callee: Option<String>) -> Result<T, Value> {
+        let text = self.callee_text(f, callee);
+        self.throw_numbered(
+            ErrorKind::Reference,
+            24,
+            &format!("Function {text} is undefined"),
+        )
+    }
+
+    fn not_constructor<T>(&mut self, f: &Value, callee: Option<String>) -> Result<T, Value> {
+        let text = self.callee_text(f, callee);
+        self.throw_numbered(
+            ErrorKind::Reference,
+            22,
+            &format!("{text} does not have a constructor"),
+        )
+    }
+
+    fn callee_text(&self, f: &Value, callee: Option<String>) -> String {
+        match (f, callee) {
+            (Value::Object(o), _) => self.heap.get(*o).class.name().to_owned(),
+            (_, Some(text)) => text,
+            (v, None) => self.primitive_text(v),
+        }
+    }
+
     /// The line the innermost script frame is at.
     pub fn current_line(&self) -> u32 {
         self.frames
@@ -404,7 +452,11 @@ impl Vm {
             Value::Object(o) => return Ok(*o),
             Value::Undefined | Value::Hole | Value::Null => {
                 let text = self.primitive_text(v);
-                return self.throw(ErrorKind::Type, &format!("{text} is not an object"));
+                return self.throw_numbered(
+                    ErrorKind::Type,
+                    21,
+                    &format!("{text} is not an object"),
+                );
             }
             Value::Bool(b) => (self.realm.boolean_proto, Class::Boolean, Kind::Boolean(*b)),
             Value::Number(n) => (self.realm.number_proto, Class::Number, Kind::Number(*n)),
@@ -531,12 +583,11 @@ impl Vm {
             Value::Number(_) => self.realm.number_proto,
             Value::Bool(_) => self.realm.boolean_proto,
             Value::Undefined | Value::Hole | Value::Null => {
-                let what = self.key_value(key);
-                let what = self.primitive_text(&what);
                 let base = self.primitive_text(v);
-                return self.throw(
+                return self.throw_numbered(
                     ErrorKind::Type,
-                    &format!("{base} is not an object (reading {what})"),
+                    21,
+                    &format!("{base} is not an object"),
                 );
             }
         };
@@ -677,13 +728,8 @@ impl Vm {
         match v {
             Value::Object(o) => self.put(*o, key, value),
             Value::Undefined | Value::Hole | Value::Null => {
-                let what = self.key_value(key);
-                let what = self.primitive_text(&what);
                 let base = self.primitive_text(v);
-                self.throw(
-                    ErrorKind::Type,
-                    &format!("{base} is not an object (writing {what})"),
-                )
+                self.throw_numbered(ErrorKind::Type, 21, &format!("{base} is not an object"))
             }
             _ => Ok(()),
         }
@@ -929,9 +975,10 @@ impl Vm {
     fn find_name(&self, mut scope: Option<Obj>, name: Atom) -> Option<NameRef> {
         while let Some(s) = scope {
             match &self.heap.get(s).kind {
-                Kind::Env { parent, .. } => {
-                    // Environments of functions that do not look names up
-                    // are skipped: their names are only reached by slot.
+                Kind::Env { names, parent, .. } => {
+                    if let Some(i) = names.iter().position(|n| *n == name) {
+                        return Some(NameRef::Env(s, i));
+                    }
                     scope = *parent;
                 }
                 Kind::Scope { object, parent } => {
@@ -949,6 +996,12 @@ impl Vm {
     fn get_name(&mut self, scope: Option<Obj>, name: Atom, typeof_: bool) -> Result<Value, Value> {
         match self.find_name(scope, name) {
             Some(NameRef::Object(o)) => self.get(o, Key::Atom(name)),
+            Some(NameRef::Env(e, i)) => {
+                let Kind::Env { slots, .. } = &self.heap.get(e).kind else {
+                    unreachable!()
+                };
+                Ok(slots[i].clone())
+            }
             None => {
                 let g = self.realm.global;
                 if self.has_property(g, Key::Atom(name)) {
@@ -957,7 +1010,7 @@ impl Vm {
                     Ok(Value::Undefined)
                 } else {
                     let n = self.atoms.name(name).to_rust();
-                    self.throw(ErrorKind::Reference, &format!("{n} is undefined"))
+                    self.throw_numbered(ErrorKind::Reference, 2, &format!("{n} is undefined"))
                 }
             }
         }
@@ -966,6 +1019,13 @@ impl Vm {
     fn set_name(&mut self, scope: Option<Obj>, name: Atom, v: Value) -> Result<(), Value> {
         match self.find_name(scope, name) {
             Some(NameRef::Object(o)) => self.put(o, Key::Atom(name), v),
+            Some(NameRef::Env(e, i)) => {
+                let Kind::Env { slots, .. } = &mut self.heap.get_mut(e).kind else {
+                    unreachable!()
+                };
+                slots[i] = v;
+                Ok(())
+            }
             None => {
                 let g = self.realm.global;
                 self.put(g, Key::Atom(name), v)
@@ -1013,8 +1073,7 @@ impl Vm {
     /// Calls `f` from Rust (or a native function).
     pub fn call(&mut self, f: &Value, this: Value, args: Vec<Value>) -> Result<Value, Value> {
         let Value::Object(o) = f else {
-            let text = self.primitive_text(f);
-            return self.throw(ErrorKind::Type, &format!("{text} is not a function"));
+            return self.not_callable(f, None);
         };
         let o = *o;
         match &self.heap.get(o).kind {
@@ -1041,22 +1100,25 @@ impl Vm {
                 self.reentry -= 1;
                 r
             }
-            _ => self.throw(ErrorKind::Type, "not a function"),
+            _ => self.not_callable(f, None),
         }
     }
 
     /// `new f(args)` from Rust.
     pub fn construct(&mut self, f: &Value, args: Vec<Value>) -> Result<Value, Value> {
         let Value::Object(o) = f else {
-            return self.throw(ErrorKind::Type, "not a constructor");
+            return self.not_constructor(f, None);
         };
         let o = *o;
         match &self.heap.get(o).kind {
-            Kind::Native { f, constructor } => {
+            Kind::Native {
+                f: native,
+                constructor,
+            } => {
                 if !constructor {
-                    return self.throw(ErrorKind::Type, "not a constructor");
+                    return self.not_constructor(f, None);
                 }
-                let f = *f;
+                let f = *native;
                 f(
                     self,
                     &NativeCall {
@@ -1076,7 +1138,7 @@ impl Vm {
                 self.reentry -= 1;
                 r
             }
-            _ => self.throw(ErrorKind::Type, "not a constructor"),
+            _ => self.not_constructor(f, None),
         }
     }
 
@@ -1176,6 +1238,7 @@ impl Vm {
                 Class::Object,
                 Kind::Env {
                     slots: vec![Value::Undefined; code.env_names.len()],
+                    names: code.env_names.clone(),
                     parent: env,
                 },
             ));
@@ -1421,8 +1484,9 @@ impl Vm {
         }
     }
 
-    /// A global variable, found through an instruction's inline `cache`.
-    fn get_global(&mut self, cache: &Cell<u32>, a: Atom) -> Result<Value, Value> {
+    /// A global variable, found through an instruction's inline `cache`;
+    /// undefined when missing if `missing_ok`.
+    fn get_global(&mut self, cache: &Cell<u32>, a: Atom, missing_ok: bool) -> Result<Value, Value> {
         let key = Key::Atom(a);
         let props = &mut self.heap.get_mut(self.realm.global).props;
         if let Some(p) = props.at(cache.get() as usize, key) {
@@ -1432,7 +1496,7 @@ impl Vm {
             cache.set(i as u32);
             return Ok(props.at(i, key).unwrap().value.clone());
         }
-        self.get_name(None, a, false)
+        self.get_name(None, a, missing_ok)
     }
 
     fn set_global(&mut self, cache: &Cell<u32>, a: Atom, v: Value) -> Result<(), Value> {
@@ -1508,22 +1572,30 @@ impl Vm {
                     let v = reg!(r).clone();
                     self.store(Slot::Env { depth, index }, v)?;
                 }
-                Op::GetGlobal(r, a) => reg!(r) = self.get_global(&code.cache[pc - 1], a)?,
+                Op::GetGlobal(r, a) => reg!(r) = self.get_global(&code.cache[pc - 1], a, false)?,
+                Op::GetGlobalCallee(r, a) => {
+                    reg!(r) = self.get_global(&code.cache[pc - 1], a, true)?;
+                }
+                Op::GetNameCallee(r, a) => {
+                    let scope = self.frames.last().unwrap().scope;
+                    reg!(r) = self.get_name(scope, a, true)?;
+                }
                 Op::SetGlobal(a, r) => {
                     let v = reg!(r).clone();
                     self.set_global(&code.cache[pc - 1], a, v)?;
                 }
-                Op::IncGlobal(a) | Op::DecGlobal(a) => {
-                    let delta = if matches!(op, Op::IncGlobal(_)) {
+                Op::IncGlobal(a, r) | Op::DecGlobal(a, r) => {
+                    let delta = if matches!(op, Op::IncGlobal(..)) {
                         1.0
                     } else {
                         -1.0
                     };
                     let cache = &code.cache[pc - 1];
-                    let n = match self.get_global(cache, a)? {
+                    let n = match self.get_global(cache, a, false)? {
                         Value::Number(n) => n,
                         other => self.to_number(&other)?,
                     };
+                    reg!(r) = Value::Number(n);
                     self.set_global(cache, a, Value::Number(n + delta))?;
                 }
                 Op::SetGlobalBinary(op, a, x, y) => {
@@ -1536,6 +1608,7 @@ impl Vm {
                             self.binary(op, &x, &y)?
                         }
                     };
+                    reg!(x) = v.clone();
                     self.set_global(&code.cache[pc - 1], a, v)?;
                 }
                 Op::GetName(r, a) => {
@@ -1556,6 +1629,8 @@ impl Vm {
                     let scope = self.frames.last().unwrap().scope;
                     let deleted = match self.find_name(scope, a) {
                         Some(NameRef::Object(o)) => self.delete(o, Key::Atom(a)),
+                        // Variables cannot be deleted.
+                        Some(NameRef::Env(..)) => false,
                         None => {
                             let g = self.realm.global;
                             self.delete(g, Key::Atom(a))
@@ -1828,6 +1903,19 @@ impl Vm {
                     ));
                     self.frames.last_mut().unwrap().scope = Some(s);
                 }
+                Op::PushEnv(a, r) => {
+                    let parent = self.frames.last().unwrap().scope;
+                    let e = self.heap.alloc(Object::new(
+                        None,
+                        Class::Object,
+                        Kind::Env {
+                            slots: vec![reg!(r).clone()],
+                            names: Rc::from([a]),
+                            parent,
+                        },
+                    ));
+                    self.frames.last_mut().unwrap().scope = Some(e);
+                }
                 Op::Unsupported(i) => {
                     let what = code.unsupported[i as usize];
                     return self.throw(ErrorKind::Syntax, &format!("{what} is not supported yet"));
@@ -1849,18 +1937,27 @@ impl Vm {
         code: &Code,
         func_reg: Reg,
     ) -> Result<Option<Value>, Value> {
+        let fail = |vm: &mut Self, f: &Value| {
+            let callee = vm.describe(code, vm.pc - 1, func_reg);
+            if construct {
+                vm.not_constructor(f, callee)
+            } else {
+                vm.not_callable(f, callee)
+            }
+        };
         let Value::Object(o) = f else {
-            let what = callee_name(code, func_reg);
-            let text = self.primitive_text(f);
-            return self.throw(ErrorKind::Type, &format!("{what}{text} is not a function"));
+            return fail(self, f);
         };
         let o = *o;
         match &self.heap.get(o).kind {
-            Kind::Native { f, constructor } => {
+            Kind::Native {
+                f: native,
+                constructor,
+            } => {
                 if construct && !constructor {
-                    return self.throw(ErrorKind::Type, "not a constructor");
+                    return fail(self, f);
                 }
-                let f = *f;
+                let f = *native;
                 self.reentry += 1;
                 let r = f(
                     self,
@@ -1884,8 +1981,50 @@ impl Vm {
                 self.enter_closure(o, this, &args, construct, Some(dst), false)?;
                 Ok(None)
             }
-            _ => self.throw(ErrorKind::Type, "not a function"),
+            _ => fail(self, f),
         }
+    }
+
+    /// Source-like text for the value op `at` reads from `reg`
+    /// (`app.project.item()`), rebuilt from the instructions that loaded
+    /// it; `None` for code read from JSXBIN, or a value that is not a
+    /// name, property or call chain.
+    fn describe(&self, code: &Code, at: usize, reg: Reg) -> Option<String> {
+        if code.hidden {
+            return None;
+        }
+        let writer = writer_of(code, at, reg)?;
+        let name = |a: Atom| self.atoms.name(a).to_rust();
+        Some(match code.ops[writer] {
+            Op::GetGlobal(_, a)
+            | Op::GetName(_, a)
+            | Op::GetGlobalCallee(_, a)
+            | Op::GetNameCallee(_, a) => name(a),
+            Op::This(_) => "this".into(),
+            Op::Move(_, s) => match code.locals.iter().find(|(r, _)| *r == s) {
+                Some((_, a)) => name(*a),
+                None => self.describe(code, writer, s)?,
+            },
+            Op::GetEnv(_, depth, index) => {
+                let e = self.env_at(self.frames.last()?.scope, depth);
+                let Kind::Env { names, .. } = &self.heap.get(e).kind else {
+                    unreachable!()
+                };
+                name(names[index as usize])
+            }
+            Op::GetProp(_, o, a) => format!("{}.{}", self.describe(code, writer, o)?, name(a)),
+            // AE writes a string key as a property: `o["k"]` is `o.k`.
+            Op::GetIndex(_, o, k) => {
+                let object = self.describe(code, writer, o)?;
+                match code.ops[writer_of(code, writer, k)?] {
+                    Op::String(_, i) => format!("{object}.{}", code.strings[i as usize].to_rust()),
+                    Op::Number(_, n) => format!("{object}[{}]", number_to_string(n)),
+                    _ => format!("{object}[{}]", self.describe(code, writer, k)?),
+                }
+            }
+            Op::Call { func, .. } => format!("{}()", self.describe(code, writer, func)?),
+            _ => return None,
+        })
     }
 
     fn resume_caller(&mut self) {
@@ -1961,7 +2100,7 @@ impl Vm {
             Ok(s) => s,
             Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
         };
-        let code = match crate::compile::compile_script(&script, &mut self.atoms) {
+        let code = match crate::compile::compile_script(&script, &mut self.atoms, false) {
             Ok(c) => c,
             Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
         };
@@ -1993,13 +2132,20 @@ impl Default for Vm {
 
 enum NameRef {
     Object(Obj),
+    /// A variable in an environment: its slot.
+    Env(Obj, usize),
 }
 
-/// A call's callee for messages: `name ` when the register was loaded from
-/// a name or property in the instruction before.
-fn callee_name(code: &Code, func: Reg) -> String {
-    let _ = (code, func);
-    String::new()
+/// The op that last wrote `reg` before op `at`, when no jump can skip it.
+fn writer_of(code: &Code, at: usize, reg: Reg) -> Option<usize> {
+    let writer = (0..at).rev().find(|&pc| code.ops[pc].dst() == Some(reg))?;
+    let skipped = code.ops.iter().enumerate().any(|(pc, op)| {
+        (pc < writer || pc >= at)
+            && op
+                .target()
+                .is_some_and(|t| writer < t as usize && t as usize <= at)
+    });
+    (!skipped).then_some(writer)
 }
 
 pub fn to_uint32(n: f64) -> u32 {

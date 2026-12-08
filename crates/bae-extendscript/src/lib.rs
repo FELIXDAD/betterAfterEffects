@@ -57,7 +57,8 @@ impl Engine {
     /// Runs a script (`.jsx` source or JSXBIN); its completion is the value
     /// of its last `return` (or undefined).
     pub fn run(&mut self, source: &str, file: &str) -> Result<Value, ScriptError> {
-        let script = if jsxbin::is_jsxbin(source) {
+        let hidden = jsxbin::is_jsxbin(source);
+        let script = if hidden {
             jsxbin::read(source).map_err(|message| ScriptError {
                 message,
                 line: 0,
@@ -70,12 +71,13 @@ impl Engine {
                 file: file.to_owned(),
             })?
         };
-        let code =
-            compile::compile_script(&script, &mut self.vm.atoms).map_err(|e| ScriptError {
+        let code = compile::compile_script(&script, &mut self.vm.atoms, hidden).map_err(|e| {
+            ScriptError {
                 message: format!("SyntaxError: {}", e.message),
                 line: e.line,
                 file: file.to_owned(),
-            })?;
+            }
+        })?;
         self.vm.file = file.into();
         self.vm
             .run_script(code)

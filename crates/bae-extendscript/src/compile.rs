@@ -49,10 +49,15 @@ pub enum Op {
     SetEnv(u16, u16, Reg),
     GetGlobal(Reg, Atom),
     SetGlobal(Atom, Reg),
-    /// `name++` / `name--` on a global, as a statement.
-    IncGlobal(Atom),
-    DecGlobal(Atom),
-    /// `global = a op b` (a compound assignment statement).
+    /// A called name: undefined when missing, so the call reports it.
+    GetGlobalCallee(Reg, Atom),
+    GetNameCallee(Reg, Atom),
+    /// `name++` / `name--` on a global, as a statement; the register
+    /// gets the number it had.
+    IncGlobal(Atom, Reg),
+    DecGlobal(Atom, Reg),
+    /// `global = a op b` (a compound assignment statement); `a` gets the
+    /// result too.
     SetGlobalBinary(BinaryOp, Atom, Reg, Reg),
     GetName(Reg, Atom),
     SetName(Atom, Reg),
@@ -126,6 +131,9 @@ pub enum Op {
     /// Pushes a scope object holding one variable (a catch parameter in a
     /// function that looks names up).
     PushVar(Atom, Reg),
+    /// Pushes an environment holding one variable (a catch parameter that
+    /// functions inside capture).
+    PushEnv(Atom, Reg),
     /// Throws "this syntax is not supported yet" with its name.
     Unsupported(u32),
 }
@@ -176,6 +184,83 @@ pub struct Code {
     pub is_script: bool,
     /// Eval code: its variables go to the caller's variable object.
     pub is_eval: bool,
+    /// Read from JSXBIN: names stay out of error messages.
+    pub hidden: bool,
+    /// Names of the variables kept in registers (for error messages).
+    pub locals: Vec<(Reg, Atom)>,
+}
+
+impl Op {
+    /// The register the op writes, if any.
+    pub fn dst(&self) -> Option<Reg> {
+        match *self {
+            Op::Undefined(r)
+            | Op::Null(r)
+            | Op::Bool(r, _)
+            | Op::Number(r, _)
+            | Op::String(r, _)
+            | Op::This(r)
+            | Op::Move(r, _)
+            | Op::GetEnv(r, _, _)
+            | Op::GetGlobal(r, _)
+            | Op::GetName(r, _)
+            | Op::GetGlobalCallee(r, _)
+            | Op::GetNameCallee(r, _)
+            | Op::TypeofName(r, _)
+            | Op::DeleteName(r, _)
+            | Op::GetProp(r, _, _)
+            | Op::GetIndex(r, _, _)
+            | Op::DeleteProp(r, _, _)
+            | Op::DeleteIndex(r, _, _)
+            | Op::NewObject(r)
+            | Op::NewArray(r, _, _)
+            | Op::Hole(r)
+            | Op::RegExp(r, _)
+            | Op::Closure(r, _)
+            | Op::Unary(_, r, _)
+            | Op::ToNumber(r, _)
+            | Op::Inc(r)
+            | Op::Dec(r)
+            | Op::Binary(_, r, _, _)
+            | Op::Keys(r, _)
+            | Op::NextKey(r, _, _)
+            | Op::SaveScope(r)
+            | Op::IncGlobal(_, r)
+            | Op::DecGlobal(_, r)
+            | Op::SetGlobalBinary(_, _, r, _) => Some(r),
+            Op::Call { dst, .. } | Op::Eval { dst, .. } | Op::New { dst, .. } => Some(dst),
+            Op::SetEnv(..)
+            | Op::SetGlobal(..)
+            | Op::SetName(..)
+            | Op::SetProp(..)
+            | Op::SetIndex(..)
+            | Op::InitProp(..)
+            | Op::InitIndex(..)
+            | Op::Jump(_)
+            | Op::JumpIfTrue(..)
+            | Op::JumpIfFalse(..)
+            | Op::Branch { .. }
+            | Op::Return(_)
+            | Op::Throw(_)
+            | Op::RestoreScope(_)
+            | Op::PushWith(_)
+            | Op::PushVar(..)
+            | Op::PushEnv(..)
+            | Op::Unsupported(_) => None,
+        }
+    }
+
+    /// Where the op can jump to.
+    pub fn target(&self) -> Option<u32> {
+        match *self {
+            Op::Jump(t)
+            | Op::JumpIfTrue(_, t)
+            | Op::JumpIfFalse(_, t)
+            | Op::NextKey(_, _, t)
+            | Op::Branch { target: t, .. } => Some(t),
+            _ => None,
+        }
+    }
 }
 
 impl Code {
@@ -205,6 +290,9 @@ struct Info {
     dynamic: bool,
     /// Names nested functions reference that are not their own.
     free_in_nested: HashSet<Name>,
+    /// A function nested in this one (at any depth) uses `with` or a
+    /// direct `eval`, so it can look up any of these variables by name.
+    nested_dynamic: bool,
     /// Number literals used as operands of binary operators.
     numbers: Vec<f64>,
 }
@@ -360,6 +448,7 @@ fn stmt_info(s: &Stmt, info: &mut Info) {
 fn nested_info(f: &Function, info: &mut Info) {
     // Free names of a nested function (and of the ones inside it).
     let inner = analyze(&f.params, &f.body);
+    info.nested_dynamic |= inner.dynamic || inner.nested_dynamic;
     let own: HashSet<&Name> = inner
         .params
         .iter()
@@ -455,8 +544,9 @@ enum Exit {
         labels: Vec<Name>,
         breaks: Vec<usize>,
     },
-    /// Leaving runs this `finally` first.
-    Finally(Arc<[Stmt]>),
+    /// Leaving runs this `finally` first (it sees the catch parameters
+    /// that were in scope at its `try`: the first `n`).
+    Finally(Arc<[Stmt]>, usize),
     /// Leaving a `with` or catch scope restores the scope chain.
     Scope(Reg),
     /// A handler region (its ranges pause while a `finally` runs inline).
@@ -469,8 +559,12 @@ struct FnCompiler<'a> {
     /// Enclosing functions, innermost last; this one is the last.
     scopes: &'a [Scope],
     names: HashMap<Name, Slot>,
-    /// Block-scoped catch parameters, innermost last.
+    /// Block-scoped catch parameters, innermost last. A captured one is
+    /// `Slot::Env` with its environment's nesting level as `depth`.
     catch_names: Vec<(Name, Slot)>,
+    /// Variables functions inside can reach (see [`Info`]).
+    free_in_nested: HashSet<Name>,
+    nested_dynamic: bool,
     next_reg: Reg,
     exits: Vec<Exit>,
     /// Handlers being compiled: their open range starts.
@@ -479,6 +573,9 @@ struct FnCompiler<'a> {
     is_script: bool,
     has_env: bool,
     pending_labels: Vec<Name>,
+    /// Script and eval code: where expression statements leave their
+    /// value (the script's result), while it can still matter.
+    completion: Option<Reg>,
 }
 
 type R<T> = Result<T, SyntaxError>;
@@ -491,14 +588,15 @@ fn error<T>(line: u32, message: &str) -> R<T> {
 }
 
 /// Compiles a whole script (its variables are global properties).
-pub fn compile_script(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
+/// `hidden`: the script was read from JSXBIN.
+pub fn compile_script(script: &Script, atoms: &mut Atoms, hidden: bool) -> R<Rc<Code>> {
     let f = Function {
         name: None,
         params: Vec::new(),
         body: script.body.clone(),
         line: script.body.first().map_or(1, |s| s.line),
     };
-    compile_function(&f, atoms, &[], true, false)
+    compile_function(&f, atoms, &[], true, false, hidden)
 }
 
 /// Compiles eval code running in a caller's scope (looked up by name).
@@ -509,7 +607,7 @@ pub fn compile_eval(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
         body: script.body.clone(),
         line: script.body.first().map_or(1, |s| s.line),
     };
-    compile_function(&f, atoms, &[], false, true)
+    compile_function(&f, atoms, &[], false, true, false)
 }
 
 fn compile_function(
@@ -518,6 +616,7 @@ fn compile_function(
     outer: &[Scope],
     is_script: bool,
     is_eval: bool,
+    hidden: bool,
 ) -> R<Rc<Code>> {
     let info = analyze(&f.params, &f.body);
     let dynamic = info.dynamic || is_eval || outer.last().is_some_and(|s| s.dynamic);
@@ -545,11 +644,15 @@ fn compile_function(
             line: f.line,
             is_script,
             is_eval,
+            hidden,
+            locals: Vec::new(),
         },
         atoms,
         scopes: outer,
         names: HashMap::new(),
         catch_names: Vec::new(),
+        free_in_nested: info.free_in_nested.clone(),
+        nested_dynamic: info.nested_dynamic,
         next_reg: 0,
         exits: Vec::new(),
         open: Vec::new(),
@@ -557,6 +660,7 @@ fn compile_function(
         is_script,
         has_env: false,
         pending_labels: Vec::new(),
+        completion: None,
     };
     if is_script || dynamic {
         // Variables are properties: global ones for a script, of the
@@ -592,7 +696,7 @@ fn compile_function(
     } else {
         // Captured: what nested functions use, all parameters when
         // `arguments` aliases them.
-        let captured = |n: &Name| info.free_in_nested.contains(n);
+        let captured = |n: &Name| info.nested_dynamic || info.free_in_nested.contains(n);
         let mut env: Vec<Atom> = Vec::new();
         let mut place = |c: &mut FnCompiler<'_>, n: &Name, force_env: bool| -> Slot {
             if let Some(s) = c.names.get(n) {
@@ -607,6 +711,8 @@ fn compile_function(
             } else {
                 let r = c.next_reg;
                 c.next_reg += 1;
+                let a = c.atoms.intern_str(n);
+                c.code.locals.push((r, a));
                 Slot::Reg(r)
             };
             c.names.insert(n.clone(), s);
@@ -667,14 +773,14 @@ fn compile_function(
         c.emit(Op::Undefined(r));
         r
     });
-    for s in &body {
-        match (&s.kind, completion) {
-            (StmtKind::Expr(e), Some(r)) => {
-                c.at_line(s.line);
-                c.expr(e, r)?;
-            }
-            _ => c.statement(s)?,
-        }
+    for (i, s) in body.iter().enumerate() {
+        // A later top-level expression statement replaces whatever this
+        // one leaves.
+        let replaced = body[i + 1..]
+            .iter()
+            .any(|t| matches!(t.kind, StmtKind::Expr(_)));
+        c.completion = completion.filter(|_| !replaced);
+        c.statement(s)?;
     }
     let r = match completion {
         Some(r) => r,
@@ -766,25 +872,53 @@ impl FnCompiler<'_> {
             dynamic: self.dynamic,
             is_script: self.is_script,
         });
-        let code = compile_function(f, self.atoms, &scopes, false, false)?;
+        for (n, s) in &self.catch_names {
+            if let Slot::Env { .. } = s {
+                scopes.push(Scope {
+                    names: HashMap::from([(n.clone(), Slot::Env { depth: 0, index: 0 })]),
+                    has_env: true,
+                    dynamic: false,
+                    is_script: false,
+                });
+            }
+        }
+        let code = compile_function(f, self.atoms, &scopes, false, false, self.code.hidden)?;
         self.code.functions.push(code);
         Ok(self.code.functions.len() as u32 - 1)
     }
 
     /// Where `n` is from here.
     fn resolve(&mut self, n: &Name) -> Slot {
+        // Captured catch parameters' environments sit inside this
+        // function's own.
+        let blocks = self.block_envs();
         if let Some((_, s)) = self.catch_names.iter().rev().find(|(m, _)| m == n) {
-            return *s;
+            return match *s {
+                Slot::Env {
+                    depth: level,
+                    index,
+                } => Slot::Env {
+                    depth: blocks - 1 - level,
+                    index,
+                },
+                s => s,
+            };
         }
         if self.dynamic {
             return Slot::Dynamic(self.atom(n));
         }
         if let Some(s) = self.names.get(n) {
-            return *s;
+            return match *s {
+                Slot::Env { depth, index } => Slot::Env {
+                    depth: depth + blocks,
+                    index,
+                },
+                s => s,
+            };
         }
         // Enclosing functions: environment slots, counting the
         // environments between.
-        let mut depth = u16::from(self.has_env);
+        let mut depth = u16::from(self.has_env) + blocks;
         for scope in self.scopes.iter().rev() {
             if scope.is_script {
                 break;
@@ -798,6 +932,13 @@ impl FnCompiler<'_> {
             depth += u16::from(scope.has_env);
         }
         Slot::Global(self.atom(n))
+    }
+
+    fn block_envs(&self) -> u16 {
+        self.catch_names
+            .iter()
+            .filter(|(_, s)| matches!(s, Slot::Env { .. }))
+            .count() as u16
     }
 
     fn load(&mut self, dst: Reg, slot: Slot) {
@@ -846,7 +987,7 @@ impl FnCompiler<'_> {
         let labels = std::mem::take(&mut self.pending_labels);
         match &s.kind {
             StmtKind::Empty | StmtKind::Debugger | StmtKind::Function(_) => {}
-            StmtKind::Expr(e) => self.effect(e)?,
+            StmtKind::Expr(e) => self.effect(e, self.completion)?,
             StmtKind::Var { decls, .. } => self.declarations(decls)?,
             StmtKind::Block(body) => {
                 if labels.is_empty() {
@@ -927,7 +1068,7 @@ impl FnCompiler<'_> {
                 let cont = self.pc();
                 self.at_line(s.line);
                 if let Some(u) = update {
-                    self.effect(u)?;
+                    self.effect(u, None)?;
                 }
                 match (test, enter) {
                     (Some(t), Some(enter)) => {
@@ -1228,16 +1369,16 @@ impl FnCompiler<'_> {
         while i > from {
             i -= 1;
             match &self.exits[i] {
-                Exit::Finally(body) => {
-                    let body = body.clone();
+                Exit::Finally(body, names) => {
+                    let (body, names) = (body.clone(), *names);
                     // The finally code is not protected by the handlers of
                     // the try it belongs to and the ones inside it.
                     let paused = self.pause_handlers(i);
                     let prefix: Vec<Exit> = self.exits[..i].iter().map(clone_exit).collect();
                     let saved = std::mem::replace(&mut self.exits, prefix);
-                    for s in body.iter() {
-                        self.statement(s)?;
-                    }
+                    let inner_names = self.catch_names.split_off(names);
+                    self.finally_body(&body)?;
+                    self.catch_names.extend(inner_names);
                     let inner = std::mem::replace(&mut self.exits, saved);
                     self.merge_exits(i, inner);
                     self.resume_handlers(paused);
@@ -1336,7 +1477,8 @@ impl FnCompiler<'_> {
         let exception = self.temp();
         // try { try { B } catch { C } } finally { F }
         let finally_handler = finally.map(|f| {
-            self.exits.push(Exit::Finally(f.to_vec().into()));
+            self.exits
+                .push(Exit::Finally(f.to_vec().into(), self.catch_names.len()));
             self.open_handler(exception, scope)
         });
         let catch_handler = (!catches.is_empty()).then(|| self.open_handler(exception, scope));
@@ -1358,19 +1500,25 @@ impl FnCompiler<'_> {
         if let (Some(h), Some(body)) = (finally_handler, finally) {
             self.close_handler(h);
             self.exits.pop(); // the Finally
-            for s in body {
-                self.statement(s)?;
-            }
+            self.finally_body(body)?;
             let over = self.emit(Op::Jump(0));
             let target = self.pc();
             self.code.handlers[h].target = target;
-            for s in body {
-                self.statement(s)?;
-            }
+            self.finally_body(body)?;
             self.emit(Op::Throw(exception));
             let at = self.pc();
             self.patch(over, at);
         }
+        Ok(())
+    }
+
+    /// A `finally` block leaves the try's result as it was.
+    fn finally_body(&mut self, body: &[Stmt]) -> R<()> {
+        let completion = self.completion.take();
+        for s in body {
+            self.statement(s)?;
+        }
+        self.completion = completion;
         Ok(())
     }
 
@@ -1380,11 +1528,25 @@ impl FnCompiler<'_> {
         let mut ends = Vec::new();
         for c in catches {
             let mark = self.next_reg;
-            let (pushed, saved) = if self.dynamic {
+            let captured =
+                !self.dynamic && (self.nested_dynamic || self.free_in_nested.contains(&c.param));
+            let (pushed, saved) = if self.dynamic || captured {
                 let saved = self.temp();
                 self.emit(Op::SaveScope(saved));
                 let a = self.atom(&c.param);
-                self.emit(Op::PushVar(a, exception));
+                if captured {
+                    self.emit(Op::PushEnv(a, exception));
+                    let level = self.block_envs();
+                    self.catch_names.push((
+                        c.param.clone(),
+                        Slot::Env {
+                            depth: level,
+                            index: 0,
+                        },
+                    ));
+                } else {
+                    self.emit(Op::PushVar(a, exception));
+                }
                 self.exits.push(Exit::Scope(saved));
                 (true, saved)
             } else {
@@ -1407,7 +1569,8 @@ impl FnCompiler<'_> {
             if pushed {
                 self.exits.pop();
                 self.emit(Op::RestoreScope(saved));
-            } else {
+            }
+            if !self.dynamic {
                 self.catch_names.pop();
             }
             ends.push(self.emit(Op::Jump(0)));
@@ -1521,15 +1684,24 @@ impl FnCompiler<'_> {
         Ok(r)
     }
 
-    /// Evaluates `e` for its effects only (an expression statement).
-    fn effect(&mut self, e: &Expr) -> R<()> {
+    /// Runs an expression statement; `result`: where its value goes (a
+    /// script's result), when it can still matter.
+    fn effect(&mut self, e: &Expr, result: Option<Reg>) -> R<()> {
         let mark = self.next_reg;
         match e {
             Expr::Update {
-                increment, target, ..
+                increment,
+                prefix,
+                target,
             } if self.local(target).is_some() => {
                 let r = self.local(target).unwrap();
+                if let (Some(c), false) = (result, prefix) {
+                    self.emit(Op::ToNumber(c, r));
+                }
                 self.emit(if *increment { Op::Inc(r) } else { Op::Dec(r) });
+                if let (Some(c), true) = (result, prefix) {
+                    self.emit(Op::Move(c, r));
+                }
             }
             Expr::Assign {
                 op: Some(op),
@@ -1539,6 +1711,9 @@ impl FnCompiler<'_> {
                 let r = self.local(target).unwrap();
                 let v = self.operand(value, None)?;
                 self.emit(Op::Binary(*op, r, r, v));
+                if let Some(c) = result {
+                    self.emit(Op::Move(c, r));
+                }
             }
             Expr::Assign {
                 op: None,
@@ -1547,16 +1722,32 @@ impl FnCompiler<'_> {
             } if self.local(target).is_some() => {
                 let r = self.local(target).unwrap();
                 self.expr(value, r)?;
+                if let Some(c) = result {
+                    self.emit(Op::Move(c, r));
+                }
             }
             Expr::Update {
-                increment, target, ..
+                increment,
+                prefix,
+                target,
             } if self.global(target).is_some() => {
                 let a = self.global(target).unwrap();
+                let old = match result {
+                    Some(c) => c,
+                    None => self.temp(),
+                };
                 self.emit(if *increment {
-                    Op::IncGlobal(a)
+                    Op::IncGlobal(a, old)
                 } else {
-                    Op::DecGlobal(a)
+                    Op::DecGlobal(a, old)
                 });
+                if *prefix && result.is_some() {
+                    self.emit(if *increment {
+                        Op::Inc(old)
+                    } else {
+                        Op::Dec(old)
+                    });
+                }
             }
             Expr::Assign {
                 op: Some(op),
@@ -1564,19 +1755,30 @@ impl FnCompiler<'_> {
                 value,
             } if self.global(target).is_some() => {
                 let a = self.global(target).unwrap();
-                let old = self.temp();
+                let old = match result {
+                    Some(c) => c,
+                    None => self.temp(),
+                };
                 self.emit(Op::GetGlobal(old, a));
                 let v = self.operand(value, None)?;
                 self.emit(Op::SetGlobalBinary(*op, a, old, v));
             }
             Expr::Update {
-                increment, target, ..
+                increment,
+                prefix,
+                target,
             } => {
                 let place = self.place(target)?;
                 let v = self.temp();
                 self.read_place(&place, v);
+                if let (Some(c), false) = (result, prefix) {
+                    self.emit(Op::ToNumber(c, v));
+                }
                 self.emit(if *increment { Op::Inc(v) } else { Op::Dec(v) });
                 self.write_place(&place, v);
+                if let (Some(c), true) = (result, prefix) {
+                    self.emit(Op::Move(c, v));
+                }
             }
             Expr::Assign {
                 op: Some(op),
@@ -1589,9 +1791,15 @@ impl FnCompiler<'_> {
                 let v = self.operand(value, None)?;
                 self.emit(Op::Binary(*op, old, old, v));
                 self.write_place(&place, old);
+                if let Some(c) = result {
+                    self.emit(Op::Move(c, old));
+                }
             }
             other => {
-                let r = self.temp();
+                let r = match result {
+                    Some(c) => c,
+                    None => self.temp(),
+                };
                 self.expr(other, r)?;
             }
         }
@@ -1829,6 +2037,18 @@ impl FnCompiler<'_> {
                 self.expr(i, k)?;
                 self.emit(Op::GetIndex(f, this, k));
             }
+            Expr::Name(n) => {
+                match self.resolve(n) {
+                    Slot::Global(a) => {
+                        self.emit(Op::GetGlobalCallee(f, a));
+                    }
+                    Slot::Dynamic(a) => {
+                        self.emit(Op::GetNameCallee(f, a));
+                    }
+                    slot => self.load(f, slot),
+                }
+                self.emit(Op::Undefined(this));
+            }
             other => {
                 self.expr(other, f)?;
                 self.emit(Op::Undefined(this));
@@ -1989,7 +2209,7 @@ fn clone_exit(e: &Exit) -> Exit {
             labels: labels.clone(),
             breaks: Vec::new(),
         },
-        Exit::Finally(b) => Exit::Finally(b.clone()),
+        Exit::Finally(b, n) => Exit::Finally(b.clone(), *n),
         Exit::Scope(r) => Exit::Scope(*r),
         Exit::Handler(h) => Exit::Handler(*h),
     }

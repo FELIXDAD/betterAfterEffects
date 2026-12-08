@@ -24,7 +24,12 @@ fn arithmetic_strings_and_conversions() {
     assert_eq!(run("return 1 + 2 * 3"), "7");
     assert_eq!(run("return '1' + 2"), "12");
     assert_eq!(run("return '6' / '2'"), "3");
-    assert_eq!(run("return 0.1 + 0.2"), "0.30000000000000004");
+    // AE prints at most 15 significant digits.
+    assert_eq!(run("return 0.1 + 0.2"), "0.3");
+    assert_eq!(
+        run("return [1 / 3, 0.1 + 0.2 == 0.3, Math.PI]"),
+        "0.33333333333333,false,3.14159265358979"
+    );
     assert_eq!(run("return 7 % 3 + -7 % 3"), "0");
     assert_eq!(
         run("return (5 >> 1) + (-1 >>> 28) + (3 << 2) + (5 & 3) + (5 | 3) + (5 ^ 3)"),
@@ -247,10 +252,72 @@ fn exceptions() {
     let err = error("var a = 1;\nnosuch();");
     assert_eq!(
         (err.message.as_str(), err.line),
-        ("ReferenceError: nosuch is undefined", 2)
+        ("ReferenceError: Function nosuch is undefined", 2)
     );
     let err = error("throw 5");
     assert_eq!(err.message, "Uncaught exception 5");
+    // AE 26.2's messages and error numbers.
+    for (src, message) in [
+        (
+            "var o = {}; o.foo()",
+            "ReferenceError: Function o.foo is undefined #24",
+        ),
+        (
+            "var o = {x: 5}; o.x()",
+            "ReferenceError: Function o.x is undefined #24",
+        ),
+        (
+            "var o = {p: {}}; o.p()",
+            "ReferenceError: Function Object is undefined #24",
+        ),
+        (
+            "(function () { var x = 5; x() })()",
+            "ReferenceError: Function x is undefined #24",
+        ),
+        ("nope()", "ReferenceError: Function nope is undefined #24"),
+        ("nope + 1", "ReferenceError: nope is undefined #2"),
+        (
+            "var o = {}; new o.foo()",
+            "ReferenceError: o.foo does not have a constructor #22",
+        ),
+        (
+            "var o = {a: {f: function () { return {} }}}; o.a.f().g()",
+            "ReferenceError: Function o.a.f().g is undefined #24",
+        ),
+        (
+            "var o = {}; o['k']()",
+            "ReferenceError: Function o.k is undefined #24",
+        ),
+        (
+            "var o = {}, i = 3; o[i]()",
+            "ReferenceError: Function o[i] is undefined #24",
+        ),
+        (
+            "this.zz()",
+            "ReferenceError: Function this.zz is undefined #24",
+        ),
+        (
+            "Math.nope(1, 2)",
+            "ReferenceError: Function Math.nope is undefined #24",
+        ),
+        (
+            "var o = {a: {}}; o.a.b.c()",
+            "TypeError: undefined is not an object #21",
+        ),
+        ("var n = null; n.x", "TypeError: null is not an object #21"),
+        (
+            "Function.prototype.call.call(5)",
+            "Error: Function Function.call() cannot work with this class #26",
+        ),
+    ] {
+        assert_eq!(
+            run(&format!(
+                "try {{ {src} }} catch (e) {{ return e.name + ': ' + e.message + ' #' + e.number }}"
+            )),
+            message,
+            "{src}"
+        );
+    }
 }
 
 #[test]
@@ -358,6 +425,12 @@ fn strings_numbers_and_math() {
         "ff3.141.23e+30.00012"
     );
     assert_eq!(
+        run(
+            "var r = []; try { (1).toPrecision() } catch (e) { r.push(e.name + ': ' + e.message) } return r.concat((0.5).toFixed(0), (2.5).toFixed(0), (0).toExponential(), (255.5).toString(16)).join()"
+        ),
+        "RangeError: undefined is out of range,0,2,0e+00,ff"
+    );
+    assert_eq!(
         run("return parseInt('42px') + parseFloat('3.5e1x') + Number('0x10') + Number('')"),
         "93"
     );
@@ -402,6 +475,47 @@ fn eval_with_and_globals() {
         run("var f = new Function('a', 'b', 'return a * b'); return f(6, 7)"),
         "42"
     );
+    // eval and with inside a function see the variables around it.
+    assert_eq!(
+        run(
+            "function outer() { var x = 5, y = 1; function inner() { with ({}) { y = 2 } return eval('x') + y } return inner() + y } return outer()"
+        ),
+        "9"
+    );
+    // A closure keeps the catch parameter of the time it was made.
+    assert_eq!(
+        run(
+            "function f() { var fs = []; for (var i = 0; i < 3; i++) { try { throw i } catch (e) { fs.push(function () { return e }) } finally { fs.push(function () { return typeof e }) } } return fs[0]() + fs[2]() + fs[4]() + fs[1]() } return f()"
+        ),
+        "3undefined"
+    );
+    // A script's result: the last expression statement that ran, at any
+    // depth (not inside finally).
+    for (src, result) in [
+        (
+            "try { throw 3 } catch (e) { (function () { return e })() }",
+            "3",
+        ),
+        ("if (true) { 5 } else { 6 }", "5"),
+        ("try { 1 } finally { 2 }", "1"),
+        ("var i = 0; while (i < 3) { i++; i * 10 }", "30"),
+        ("7; while (false) {}", "7"),
+        ("var g = 1; g++", "1"),
+        ("var g = '1'; ++g", "2"),
+        ("var g = 1; g += 2", "3"),
+        (
+            "(function () { var l = 5; l--; return l })(); var k = 0; while (k < 3) k++",
+            "2",
+        ),
+        (
+            "eval('if (true) 1; else 2') + eval('do { 3; break } while (1)')",
+            "4",
+        ),
+    ] {
+        let mut e = Engine::new();
+        let v = e.run(src, "t.jsx").unwrap();
+        assert_eq!(e.display(&v), result, "{src}");
+    }
     // Scripts share the global scope of their engine (AE's main engine).
     let mut e = Engine::new();
     e.run(

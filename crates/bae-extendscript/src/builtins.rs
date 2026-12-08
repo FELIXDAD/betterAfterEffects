@@ -4,7 +4,9 @@
 //! `Object.keys`, `JSON` …) is absent on purpose: scripts test for it.
 
 use crate::heap::*;
-use crate::number::{number_to_string, parse_float, parse_int, to_radix};
+use crate::number::{
+    number_to_string, parse_float, parse_int, to_exponential, to_fixed, to_precision, to_radix,
+};
 use crate::vm::{ErrorKind, NativeCall, NativeFn, Vm, str_value};
 
 type R = Result<Value, Value>;
@@ -141,11 +143,13 @@ fn function(vm: &mut Vm) {
     };
     constructor(vm, "Function", 1, function_ctor, proto);
     method(vm, proto, "call", 1, |vm, c| {
+        this_function(vm, c, "call")?;
         let this = c.arg(0);
         let args = c.args.iter().skip(1).cloned().collect();
         vm.call(&c.this, this, args)
     });
     method(vm, proto, "apply", 2, |vm, c| {
+        this_function(vm, c, "apply")?;
         let this = c.arg(0);
         let args = match c.arg(1) {
             Value::Undefined | Value::Null | Value::Hole => Vec::new(),
@@ -155,8 +159,9 @@ fn function(vm: &mut Vm) {
         vm.call(&c.this, this, args)
     });
     method(vm, proto, "toString", 0, |vm, c| {
+        this_function(vm, c, "toString")?;
         let Value::Object(o) = &c.this else {
-            return vm.throw(ErrorKind::Type, "not a function");
+            unreachable!()
         };
         let n = vm.get(*o, Key::Atom(vm.names.name))?;
         let n = vm.to_str(&n)?.to_rust();
@@ -165,6 +170,19 @@ fn function(vm: &mut Vm) {
             "function {n}() {{\n    [native code]\n}}"
         )))
     });
+}
+
+/// AE's error for a `Function.prototype` method used on what is not a
+/// function.
+fn this_function(vm: &mut Vm, c: &NativeCall, method: &str) -> Result<(), Value> {
+    if vm.is_callable(&c.this) {
+        return Ok(());
+    }
+    vm.throw_numbered(
+        ErrorKind::Error,
+        26,
+        &format!("Function Function.{method}() cannot work with this class"),
+    )
 }
 
 fn function_ctor(vm: &mut Vm, c: &NativeCall) -> R {
@@ -760,65 +778,44 @@ fn number(vm: &mut Vm) {
     });
     method(vm, proto, "toFixed", 1, |vm, c| {
         let n = this_number(vm, &c.this)?;
-        let digits = vm.to_number(&c.arg(0))?;
-        let digits = if digits.is_nan() { 0.0 } else { digits.trunc() };
-        if !(0.0..=20.0).contains(&digits) {
-            return vm.throw(ErrorKind::Range, "Bad precision");
-        }
+        let digits = digits_arg(vm, &c.arg(0), 0)?;
         if !n.is_finite() || n.abs() >= 1e21 {
             return Ok(str_value(&number_to_string(n)));
         }
-        Ok(str_value(&format!("{:.*}", digits as usize, n)))
+        Ok(str_value(&to_fixed(n, digits)))
     });
     method(vm, proto, "toExponential", 1, |vm, c| {
         let n = this_number(vm, &c.this)?;
+        // AE: no argument means no digits after the point.
+        let digits = digits_arg(vm, &c.arg(0), 0)?;
         if !n.is_finite() {
             return Ok(str_value(&number_to_string(n)));
         }
-        let text = match c.arg(0) {
-            Value::Undefined | Value::Hole => format!("{n:e}"),
-            v => {
-                let d = vm.to_number(&v)?.trunc();
-                if !(0.0..=20.0).contains(&d) {
-                    return vm.throw(ErrorKind::Range, "Bad precision");
-                }
-                format!("{:.*e}", d as usize, n)
-            }
-        };
-        Ok(str_value(&es_exponent(&text)))
+        Ok(str_value(&to_exponential(n, digits)))
     });
     method(vm, proto, "toPrecision", 1, |vm, c| {
         let n = this_number(vm, &c.this)?;
-        let p = match c.arg(0) {
-            Value::Undefined | Value::Hole => return Ok(str_value(&number_to_string(n))),
-            v => vm.to_number(&v)?.trunc(),
-        };
+        // AE requires the argument.
+        let p = digits_arg(vm, &c.arg(0), 1)?;
         if !n.is_finite() {
             return Ok(str_value(&number_to_string(n)));
         }
-        if !(1.0..=21.0).contains(&p) {
-            return vm.throw(ErrorKind::Range, "Bad precision");
-        }
-        let p = p as usize;
-        let e = if n == 0.0 {
-            0
-        } else {
-            n.abs().log10().floor() as i32
-        };
-        Ok(str_value(&if e < -6 || e >= p as i32 {
-            es_exponent(&format!("{:.*e}", p - 1, n))
-        } else {
-            format!("{:.*}", (p as i32 - 1 - e).max(0) as usize, n)
-        }))
+        Ok(str_value(&to_precision(n, p)))
     });
 }
 
-/// Rust's `1.5e3` as ES `1.5e+3`.
-fn es_exponent(text: &str) -> String {
-    match text.split_once('e') {
-        Some((m, e)) if !e.starts_with('-') => format!("{m}e+{e}"),
-        _ => text.to_owned(),
+/// A digit count argument of `toFixed` and the like: `min` to 20 (21 for
+/// `toPrecision`), else AE's RangeError.
+fn digits_arg(vm: &mut Vm, v: &Value, min: usize) -> Result<usize, Value> {
+    let d = vm.to_number(v)?.trunc();
+    // ES ToInteger: NaN (and so a missing argument) is 0.
+    let d = if d.is_nan() && min == 0 { 0.0 } else { d };
+    let max = if min == 1 { 21.0 } else { 20.0 };
+    if d.is_nan() || d < min as f64 || d > max {
+        let text = vm.primitive_text(v);
+        return vm.throw(ErrorKind::Range, &format!("{text} is out of range"));
     }
+    Ok(d as usize)
 }
 
 fn number_ctor(vm: &mut Vm, c: &NativeCall) -> R {

@@ -243,10 +243,12 @@ pub enum Kind {
         /// Called with `new` (a constructor), else not constructible.
         constructor: bool,
     },
-    /// Captured variables of a function activation; `parent` is the
-    /// enclosing activation's.
+    /// Captured variables of a function activation (or one captured catch
+    /// parameter); `parent` is the enclosing environment. `names` are for
+    /// lookups by name from `eval` code and `with` blocks inside.
     Env {
         slots: Vec<Value>,
+        names: Rc<[Atom]>,
         parent: Option<Obj>,
     },
     /// A `with` object or a dynamic activation (functions using `eval` or
@@ -402,7 +404,7 @@ impl Heap {
             match &object.kind {
                 Kind::Array { elems, .. } => elems.iter().for_each(|v| push_value(v, &mut stack)),
                 Kind::Closure { env, .. } => stack.extend(env.iter().copied()),
-                Kind::Env { slots, parent } => {
+                Kind::Env { slots, parent, .. } => {
                     slots.iter().for_each(|v| push_value(v, &mut stack));
                     stack.extend(parent.iter().copied());
                 }
