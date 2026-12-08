@@ -15,6 +15,8 @@ use serde::Deserialize;
 pub const APP_PACKAGE: &str = "bae";
 /// Executable name of the desktop application (without `.exe`).
 pub const APP_BIN: &str = "bae";
+/// The process AE plug-ins run in; it ships next to the app binary.
+pub const AEX_RUNNER_BIN: &str = "bae-aex-runner";
 
 const MIB: f64 = 1024.0 * 1024.0;
 
@@ -124,23 +126,36 @@ impl Workspace {
     /// `cargo build --release -p bae --locked [--target <triple>]`.
     pub fn build_release_app(&self, target: &Target) -> Result<()> {
         let mut cmd = self.cargo();
-        cmd.args(["build", "--release", "--locked", "-p", APP_PACKAGE]);
+        cmd.args([
+            "build",
+            "--release",
+            "--locked",
+            "-p",
+            APP_PACKAGE,
+            "-p",
+            AEX_RUNNER_BIN,
+        ]);
         target.add_arg(&mut cmd);
         run(&mut cmd)
     }
 
-    /// `<target-dir>[/<triple>]/release/bae[.exe]`.
-    pub fn release_binary(&self, target: &Target) -> PathBuf {
+    /// `<target-dir>[/<triple>]/release/<name>[.exe]`.
+    pub fn release_binary_named(&self, target: &Target, name: &str) -> PathBuf {
         let mut dir = self.target_directory.clone();
         if target.explicit {
             dir.push(&target.triple);
         }
-        dir.join("release").join(target.exe_name(APP_BIN))
+        dir.join("release").join(target.exe_name(name))
     }
 
     /// Fails with a hint when a `--no-build` run finds no binary.
     pub fn existing_release_binary(&self, target: &Target) -> Result<PathBuf> {
-        let path = self.release_binary(target);
+        self.existing_release_binary_named(target, APP_BIN)
+    }
+
+    /// [`Self::existing_release_binary`] of `name`.
+    pub fn existing_release_binary_named(&self, target: &Target, name: &str) -> Result<PathBuf> {
+        let path = self.release_binary_named(target, name);
         if !path.is_file() {
             bail!(
                 "release binary not found at {} (run without --no-build first)",

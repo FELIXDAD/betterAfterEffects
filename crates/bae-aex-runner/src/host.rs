@@ -14,14 +14,16 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use after_effects_sys as ae;
-use bae_aex_host::binary::{self, Order};
+use bae_aex_host::binary::{self, PluginFile};
+use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{Depth, FrameTime};
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
     ValueDisplay, parse_popup_choices,
 };
-use bae_aex_host::pipl::{CodeArch, PluginDescriptor};
+use bae_aex_host::pipl::PluginDescriptor;
+use bae_aex_host::scan::ARCH;
 
 /// What went wrong.
 #[derive(Debug)]
@@ -61,64 +63,9 @@ fn load_error(e: impl fmt::Display) -> Error {
     Error::Load(e.to_string())
 }
 
-/// The architecture this runner was built for.
-const ARCH: CodeArch = if cfg!(windows) {
-    CodeArch::WindowsX64
-} else if cfg!(target_arch = "aarch64") {
-    CodeArch::MacArm64
-} else {
-    CodeArch::MacX64
-};
-
-/// A plug-in file: its code, and the effects its PiPLs describe.
-pub struct PluginFile {
-    pub library: PathBuf,
-    pub effects: Vec<PluginDescriptor>,
-}
-
 /// Reads a `.plugin` bundle or an `.aex` without running it.
 pub fn read_plugin(path: &Path) -> Result<PluginFile, Error> {
-    let mut effects = Vec::new();
-    let library = if path.is_dir() {
-        // macOS bundle: the executable its Info.plist names (else one named
-        // like the bundle); its PiPLs are in the resource files.
-        let plist = std::fs::read_to_string(path.join("Contents/Info.plist")).unwrap_or_default();
-        let name = match bundle_executable(&plist) {
-            Some(n) => n.into(),
-            None => path
-                .file_stem()
-                .ok_or_else(|| load_error("no bundle name"))?
-                .to_owned(),
-        };
-        let resources = path.join("Contents/Resources");
-        for entry in std::fs::read_dir(&resources).map_err(load_error)? {
-            let file = entry.map_err(load_error)?.path();
-            if file.extension().is_some_and(|e| e == "rsrc") {
-                let bytes = std::fs::read(&file).map_err(load_error)?;
-                for (_, pipl) in binary::mac_resources(&bytes, b"PiPL").map_err(load_error)? {
-                    let props = binary::properties(pipl, Order::Big).map_err(load_error)?;
-                    effects.push(binary::descriptor(&props, Order::Big).map_err(load_error)?);
-                }
-            }
-        }
-        path.join("Contents/MacOS").join(name)
-    } else {
-        let bytes = std::fs::read(path).map_err(load_error)?;
-        for (_, pipl) in binary::pe_resources(&bytes, "PiPL").map_err(load_error)? {
-            let props = binary::properties(pipl, Order::Little).map_err(load_error)?;
-            effects.push(binary::descriptor(&props, Order::Little).map_err(load_error)?);
-        }
-        path.to_owned()
-    };
-    Ok(PluginFile { library, effects })
-}
-
-/// `CFBundleExecutable` of an XML Info.plist.
-fn bundle_executable(plist: &str) -> Option<&str> {
-    let after = &plist[plist.find("<key>CFBundleExecutable</key>")? + 29..];
-    let start = after.find("<string>")? + 8;
-    let len = after[start..].find("</string>")?;
-    Some(after[start..start + len].trim())
+    binary::read_plugin(path).map_err(Error::Load)
 }
 
 // ---------------------------------------------------------------- handles
@@ -647,9 +594,12 @@ macro_rules! missing {
             );
             ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
         }
+        // The target is the type of whichever slot the stub fills.
+        #[allow(clippy::missing_transmute_annotations)]
         // SAFETY: every callback returns PF_Err in the return register and
         // its arguments are the caller's to clean up; the stub reads none.
-        Some(unsafe { std::mem::transmute::<unsafe extern "C" fn() -> ae::PF_Err, _>(stub) })
+        let slot = unsafe { std::mem::transmute::<unsafe extern "C" fn() -> ae::PF_Err, _>(stub) };
+        Some(slot)
     }};
 }
 
@@ -810,6 +760,58 @@ impl Module {
         Ok(module)
     }
 
+    /// What the effect can do, from the flags it reported at global setup.
+    pub fn caps(&self) -> EffectCaps {
+        let f = |bit| self.out_flags & bit as u32 != 0;
+        let g = |bit| self.out_flags2 & bit as u32 != 0;
+        EffectCaps {
+            smart_render: g(ae::PF_OutFlag2_SUPPORTS_SMART_RENDER),
+            deep_color: f(ae::PF_OutFlag_DEEP_COLOR_AWARE),
+            float_color: g(ae::PF_OutFlag2_FLOAT_COLOR_AWARE),
+            gpu_render_f32: g(ae::PF_OutFlag2_SUPPORTS_GPU_RENDER_F32),
+            gpu_directx: g(ae::PF_OutFlag2_SUPPORTS_DIRECTX_RENDERING),
+            threaded_rendering: g(ae::PF_OutFlag2_SUPPORTS_THREADED_RENDERING),
+            mutable_render_sequence_data: g(ae::PF_OutFlag2_MUTABLE_RENDER_SEQUENCE_DATA_SLOWER),
+            get_flattened_sequence_data: g(ae::PF_OutFlag2_SUPPORTS_GET_FLATTENED_SEQUENCE_DATA),
+            wide_time_input: f(ae::PF_OutFlag_WIDE_TIME_INPUT),
+            automatic_wide_time_input: g(ae::PF_OutFlag2_AUTOMATIC_WIDE_TIME_INPUT),
+            non_param_vary: f(ae::PF_OutFlag_NON_PARAM_VARY),
+            pixel_independent: f(ae::PF_OutFlag_PIX_INDEPENDENT),
+            uses_shutter_angle: f(ae::PF_OutFlag_I_USE_SHUTTER_ANGLE),
+            uses_3d_camera: g(ae::PF_OutFlag2_I_USE_3D_CAMERA),
+            uses_3d_lights: g(ae::PF_OutFlag2_I_USE_3D_LIGHTS),
+            uses_comp_timecode: g(ae::PF_OutFlag2_I_USE_TIMECODE),
+            depends_on_unreferenced_masks: g(ae::PF_OutFlag2_DEPENDS_ON_UNREFERENCED_MASKS),
+            mix_guid_dependencies: g(ae::PF_OutFlag2_I_MIX_GUID_DEPENDENCIES),
+            output_is_watermarked: g(ae::PF_OutFlag2_OUTPUT_IS_WATERMARKED),
+            reveals_zero_alpha: g(ae::PF_OutFlag2_REVEALS_ZERO_ALPHA),
+            preserves_fully_opaque_pixels: g(ae::PF_OutFlag2_PRESERVES_FULLY_OPAQUE_PIXELS),
+            doesnt_need_empty_pixels: g(ae::PF_OutFlag2_DOESNT_NEED_EMPTY_PIXELS),
+            query_dynamic_flags: g(ae::PF_OutFlag2_SUPPORTS_QUERY_DYNAMIC_FLAGS),
+            expands_buffer: f(ae::PF_OutFlag_I_EXPAND_BUFFER),
+            shrinks_buffer: f(ae::PF_OutFlag_I_SHRINK_BUFFER),
+            uses_output_extent: f(ae::PF_OutFlag_USE_OUTPUT_EXTENT),
+            writes_input_buffer: f(ae::PF_OutFlag_I_WRITE_INPUT_BUFFER),
+            custom_ui: f(ae::PF_OutFlag_CUSTOM_UI),
+            send_update_params_ui: f(ae::PF_OutFlag_SEND_UPDATE_PARAMS_UI),
+            has_dialog: f(ae::PF_OutFlag_I_DO_DIALOG),
+            param_group_start_collapsed: g(ae::PF_OutFlag2_PARAM_GROUP_START_COLLAPSED_FLAG),
+            keep_resource_open: f(ae::PF_OutFlag_KEEP_RESOURCE_OPEN),
+            has_external_dependencies: f(ae::PF_OutFlag_I_HAVE_EXTERNAL_DEPENDENCIES),
+            obsolete: f(ae::PF_OutFlag_I_AM_OBSOLETE),
+            deprecated: g(ae::PF_OutFlag2_I_AM_DEPRECATED),
+            strings_utf8: false,
+            audio: AudioCaps {
+                effect_too: f(ae::PF_OutFlag_AUDIO_EFFECT_TOO),
+                effect_only: f(ae::PF_OutFlag_AUDIO_EFFECT_ONLY),
+                float_only: f(ae::PF_OutFlag_AUDIO_FLOAT_ONLY),
+                iir: f(ae::PF_OutFlag_AUDIO_IIR),
+                synthesizes: f(ae::PF_OutFlag_I_SYNTHESIZE_AUDIO),
+                uses_audio: f(ae::PF_OutFlag_I_USE_AUDIO),
+            },
+        }
+    }
+
     /// The parameters BAE shows (the input layer left out).
     pub fn params(&self) -> Vec<ParamDescriptor> {
         self.params
@@ -918,6 +920,7 @@ impl Module {
         &self,
         instance: &mut Instance,
         at: FrameTime,
+        scale: f64,
         values: &[ParamValue],
         input: &mut World<'_>,
         output: &mut World<'_>,
@@ -937,6 +940,12 @@ impl Module {
         in_data.time_step = at.step;
         in_data.local_time_step = at.step;
         in_data.time_scale = at.scale;
+        let downsample = ae::PF_RationalScale {
+            num: (scale * 65536.0).round() as i32,
+            den: 65536,
+        };
+        in_data.downsample_x = downsample;
+        in_data.downsample_y = downsample;
         in_data.width = input.width as i32;
         in_data.height = input.height as i32;
         in_data.extent_hint = ae::PF_Rect {
