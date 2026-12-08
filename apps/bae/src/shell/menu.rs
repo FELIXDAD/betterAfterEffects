@@ -1049,13 +1049,14 @@ mod tests {
         assert_eq!(chord("shell.file.save_as").as_deref(), Some("Cmd+Shift+S"));
         let window = titles(menu("Window"));
         assert_eq!(
-            window[window.len() - 5..],
+            window[window.len() - 6..],
             [
                 "---",
                 "History",
                 "Agent Activity",
                 "Proposals",
-                "Collaborators"
+                "Collaborators",
+                "Version History"
             ]
         );
         let Some(MenuEntry::Submenu { entries, .. }) = menu("Window").first() else {
