@@ -163,11 +163,48 @@ impl Engine {
         r
     }
 
-    /// A function only host code sees (`__host` …).
-    pub fn define_host_function(&mut self, name: &str, length: u32, f: NativeFn) {
+    /// Runs a script (`.jsx` or JSXBIN) as the body of a function called
+    /// with `this` (a ScriptUI panel's script runs with the panel as
+    /// `this`); its variables are the function's.
+    pub fn run_with_this(
+        &mut self,
+        source: &str,
+        file: &str,
+        this: Value,
+    ) -> Result<Value, ScriptError> {
+        let jsxbin = jsxbin::is_jsxbin(source);
+        let error = |message: String, line: u32| ScriptError {
+            message,
+            line,
+            file: file.to_owned(),
+            number: None,
+            jsxbin,
+        };
+        let script = if jsxbin {
+            jsxbin::read(source).map_err(|message| error(message, 0))?
+        } else {
+            parse(source).map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?
+        };
+        let code = compile::compile_body(&script, &mut self.vm.atoms)
+            .map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?;
+        self.vm.file = file.into();
+        let f = Value::Object(self.vm.function_object(code, None));
+        self.vm
+            .call(&f, this, Vec::new())
+            .map_err(|thrown| self.script_error(&thrown, file, jsxbin))
+    }
+
+    /// A value as JSON text (none for undefined and functions), as the
+    /// host code's `JSON.stringify` writes it.
+    pub fn json(&mut self, v: &Value) -> Result<Option<String>, ScriptError> {
+        builtins::json_text(&mut self.vm, v).map_err(|thrown| self.script_error(&thrown, "", false))
+    }
+
+    /// A global function of the embedder's (`__host` …), not enumerable.
+    pub fn define_function(&mut self, name: &str, length: u32, f: NativeFn) {
         let fo = self.vm.new_native(name, length, f, false);
-        let a = self.vm.atoms.intern_str(name);
-        self.vm.host_lib.globals.insert(a, Value::Object(fo));
+        let g = self.vm.realm.global;
+        self.vm.define(g, name, Value::Object(fo), heap::DONT_ENUM);
     }
 
     /// A thrown value as an error: an Error's name, message, line and

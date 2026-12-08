@@ -704,6 +704,12 @@ impl JsonParser<'_> {
     }
 }
 
+/// `v` as JSON text; none for undefined and functions.
+pub fn json_text(vm: &mut Vm, v: &Value) -> Result<Option<String>, Value> {
+    let mut out = Vec::new();
+    Ok(stringify(vm, v, &mut out, &mut Vec::new())?.then(|| String::from_utf16_lossy(&out)))
+}
+
 fn json_stringify(vm: &mut Vm, c: &NativeCall) -> R {
     let mut out = Vec::new();
     Ok(if stringify(vm, &c.arg(0), &mut out, &mut Vec::new())? {

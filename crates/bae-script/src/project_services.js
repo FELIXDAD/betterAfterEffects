@@ -229,8 +229,8 @@
     get numItems() {return host("queueItems").length;},
     item:function (i) {var r=host("queueItems")[i-1];return r ? queueItem(r.id) : null;},
     get items() {
-      return new Proxy({add:function (comp) {return queueItem(host("queueAdd",{comp:comp.id}));},
-        get length() {return queue.numItems;}},{get:function (t,k) {return typeof k === "string" && /^[0-9]+$/.test(k) ? queue.item(Number(k)) : t[k];}});
+      return __lib.indexed({add:function (comp) {return queueItem(host("queueAdd",{comp:comp.id}));},
+        get length() {return queue.numItems;}},function (i) {return queue.item(i);});
     }
   };
   project.renderQueue = queue;

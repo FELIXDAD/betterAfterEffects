@@ -117,7 +117,7 @@ fn collection_loops_read_each_snapshot_once_and_refresh_after_edits() {
     "#);
     let out = fx.ok(r#"
         var calls = {}, host = __host;
-        globalThis.__host = function(m, args) {
+        $.global.__host = function(m, args) {
             calls[m] = (calls[m] || 0) + 1;
             return host(m, args);
         };
@@ -351,13 +351,13 @@ fn playheads_sample_expressions_and_expose_property_and_blend_enums() {
 fn logs_and_alerts_share_entry_and_utf8_byte_limits() {
     let mut fx = Fx::new();
     let r = fx.script(
-        "for (let i=0;i<200;i++){alert('x');console.log('y')}",
+        "for (var i=0;i<200;i++){alert('x');console.log('y')}",
         json!({}),
     );
     assert_eq!(r.error, None);
     assert_eq!((r.alerts.len(), r.log.len()), (128, 128));
     let r = fx.script(
-        "console.log('x'); alert('é'.repeat(40000)); console.log('z')",
+        "console.log('x'); alert(new Array(40001).join('é')); console.log('z')",
         json!({}),
     );
     assert_eq!(r.error, None);
@@ -537,7 +537,7 @@ fn effect_loops_read_each_snapshot_once() {
         s.property("Effects").addProperty("Gaussian Blur");
         s.property("Effects").addProperty("Gaussian Blur");
         var calls = {}, host = __host;
-        globalThis.__host = function(m, args) {
+        $.global.__host = function(m, args) {
             calls[m] = (calls[m] || 0) + 1;
             return host(m, args);
         };

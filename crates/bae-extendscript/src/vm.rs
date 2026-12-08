@@ -200,6 +200,16 @@ pub struct Vm {
     pub throw_line: u32,
 }
 
+/// Source text or JSXBIN (`eval("@JSXBIN@…")` runs it, as in AE) as a
+/// syntax tree.
+fn read_source(text: &str) -> Result<crate::ast::Script, String> {
+    if crate::jsxbin::is_jsxbin(text) {
+        crate::jsxbin::read(text)
+    } else {
+        crate::parser::parse(text).map_err(|e| e.message)
+    }
+}
+
 pub(crate) fn str_value(s: &str) -> Value {
     Value::String(JsString::of(s))
 }
@@ -1709,7 +1719,12 @@ impl Vm {
 
     /// Function `index` of `code`, closing over `scope`.
     fn closure(&mut self, code: &Code, index: u32, scope: Option<Obj>) -> Obj {
-        let fcode = code.functions[index as usize].clone();
+        self.function_object(code.functions[index as usize].clone(), scope)
+    }
+
+    /// A function object running `fcode` in `scope`.
+    pub fn function_object(&mut self, fcode: Rc<Code>, scope: Option<Obj>) -> Obj {
+        let host = fcode.host;
         let params = fcode.param_count;
         let name = fcode
             .name
@@ -1734,20 +1749,23 @@ impl Vm {
             .get_mut(prototype)
             .props
             .set(Key::Atom(ctor), Value::Object(f), DONT_ENUM);
+        // ES3 functions keep their name and length; host code (written
+        // for ES2015, as QuickJS runs it) may delete them.
+        let fixed = if host {
+            READ_ONLY | DONT_ENUM
+        } else {
+            READ_ONLY | DONT_ENUM | DONT_DELETE
+        };
         let object = self.heap.get_mut(f);
         object
             .props
             .set(Key::Atom(proto), Value::Object(prototype), DONT_DELETE);
-        object.props.set(
-            Key::Atom(len),
-            Value::Number(f64::from(params)),
-            READ_ONLY | DONT_ENUM | DONT_DELETE,
-        );
-        object.props.set(
-            Key::Atom(n),
-            name.unwrap_or_else(|| str_value("")),
-            READ_ONLY | DONT_ENUM | DONT_DELETE,
-        );
+        object
+            .props
+            .set(Key::Atom(len), Value::Number(f64::from(params)), fixed);
+        object
+            .props
+            .set(Key::Atom(n), name.unwrap_or_else(|| str_value("")), fixed);
         f
     }
 
@@ -2584,9 +2602,9 @@ impl Vm {
             return Ok(args.into_iter().next().unwrap_or(Value::Undefined));
         };
         let text = source.to_rust();
-        let script = match crate::parser::parse(&text) {
+        let script = match read_source(&text) {
             Ok(s) => s,
-            Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
+            Err(message) => return self.throw(ErrorKind::Syntax, &message),
         };
         let code = match crate::compile::compile_eval(&script, &mut self.atoms) {
             Ok(c) => c,
@@ -2613,9 +2631,9 @@ impl Vm {
 
     /// Runs eval code at global scope (indirect `eval`, `new Function`).
     pub fn global_eval(&mut self, text: &str) -> Result<Value, Value> {
-        let script = match crate::parser::parse(text) {
+        let script = match read_source(text) {
             Ok(s) => s,
-            Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
+            Err(message) => return self.throw(ErrorKind::Syntax, &message),
         };
         self.run_global(&script)
     }

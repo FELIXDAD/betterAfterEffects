@@ -19,7 +19,7 @@ mod source;
 mod unit_value;
 
 pub(crate) use dollar::{dollar_property, find_file, run_file};
-pub(crate) use host_lib::{HostLib, MapData};
+pub(crate) use host_lib::{HostLib, MapData, json_text};
 pub(crate) use reflect::reflection;
 pub(crate) use regexp::{regexp_exec, regexp_static};
 

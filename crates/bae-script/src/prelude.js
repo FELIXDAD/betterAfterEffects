@@ -26,7 +26,8 @@
     var cache = reads();
     if (!cache.project) {
       cache.project = H("items");
-      for (var row of cache.project) {
+      for (var r = 0; r < cache.project.length; r++) {
+        var row = cache.project[r];
         cache.itemRows.set(row.path, row);
         var parent = row.parent || "/";
         if (!cache.folders.has(parent)) cache.folders.set(parent, []);
@@ -149,16 +150,10 @@
   var collection = function (list, make, extra) {
     var base = { get length() { return list().length; } };
     for (var k in extra) Object.defineProperty(base, k, Object.getOwnPropertyDescriptor(extra, k));
-    return new Proxy(base, {
-      get: function (t, key) {
-        if (typeof key === "string" && /^[0-9]+$/.test(key)) {
-          var items = list();
-          var i = Number(key);
-          if (i < 1 || i > items.length) return undefined;
-          return make(items[i - 1]);
-        }
-        return t[key];
-      },
+    return __lib.indexed(base, function (i) {
+      var items = list();
+      if (i < 1 || i > items.length) return undefined;
+      return make(items[i - 1]);
     });
   };
 
@@ -792,7 +787,8 @@
   g.Shape = Shape;
   g.PropertyType = Object.freeze({ PROPERTY: 6212, INDEXED_GROUP: 6213, NAMED_GROUP: 6214 });
   var modes = {};
-  for (var mode of H("blendModes")) modes[mode.toUpperCase()] = mode;
+  var names = H("blendModes");
+  for (var m = 0; m < names.length; m++) modes[names[m].toUpperCase()] = names[m];
   modes.SILHOUETE_ALPHA = modes.SILHOUETTE_ALPHA;
   g.BlendingMode = Object.freeze(modes);
   g.KeyframeInterpolationType = KeyframeInterpolationType;
@@ -815,7 +811,8 @@
   g.prompt = function (msg, def) { return def === undefined ? null : def; };
   var log = function () { H("log", { text: text(arguments) }); };
   g.console = { log: log, info: log, warn: log, error: log, debug: log };
-  g.$ = {
+  // The native engine has its own `$`, AE's.
+  if (typeof $ === "undefined") g.$ = {
     writeln: log,
     write: log,
     sleep: function () {},
@@ -856,9 +853,3 @@
     },
   };
 })(globalThis);
-
-export const {
-  app, bae, Item, FolderItem, AVItem, FootageItem, CompItem, Layer, AVLayer,
-  TextLayer, ShapeLayer, CameraLayer, LightLayer, Property, PropertyGroup,
-  TextDocument, Shape, MarkerValue, KeyframeEase, KeyframeInterpolationType, PropertyType, BlendingMode,
-} = globalThis;

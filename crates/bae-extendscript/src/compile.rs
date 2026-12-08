@@ -199,6 +199,8 @@ pub struct Code {
     pub locals: Vec<(Reg, Atom)>,
     /// The function's `.jsx` text: the script source and its range.
     pub text: Option<(Arc<str>, std::ops::Range<usize>)>,
+    /// Host code ([`Script::host`]).
+    pub host: bool,
 }
 
 /// A regular expression literal, compiled the first time it runs.
@@ -633,6 +635,27 @@ pub fn compile_script(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
     )
 }
 
+/// Compiles a script's body as the body of a function (its variables are
+/// the function's), to call with a chosen `this`.
+pub fn compile_body(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
+    let f = Function {
+        name: None,
+        params: Vec::new(),
+        body: script.body.clone(),
+        line: script.body.first().map_or(1, |s| s.line),
+        text: None,
+    };
+    compile_function(
+        &f,
+        atoms,
+        &[],
+        false,
+        false,
+        script.source.as_ref(),
+        script.host,
+    )
+}
+
 /// Compiles eval code running in a caller's scope (looked up by name).
 pub fn compile_eval(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
     let f = Function {
@@ -690,6 +713,7 @@ fn compile_function(
             is_eval,
             locals: Vec::new(),
             text: source.cloned().zip(f.text.clone()),
+            host,
         },
         source: source.cloned(),
         host,
