@@ -148,12 +148,13 @@ fn locate_a_sequence_frame_restores_the_missing_sibling_as_one_edit() {
 fn open_locate_fixture(source: &std::path::Path) -> Ui {
     let (opened, _) = Document::load_ae(source, &|_| None).unwrap();
     let mut gui = Gui::new();
-    crate::view_state::open_ae_project(
+    crate::view_state::open_read_project(
         &mut gui.app,
         &mut gui.doc,
         &mut gui.workspace,
         source,
         opened,
+        true,
     );
     gui_with(gui)
 }

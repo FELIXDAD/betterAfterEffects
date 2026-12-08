@@ -276,7 +276,7 @@ impl Missing {
 }
 
 /// Whether a picker selection belongs to the saved numbered or alphabetical sequence.
-fn same_series(reference: &str, candidate: &Path, pattern: Option<&str>) -> bool {
+pub fn same_series(reference: &str, candidate: &Path, pattern: Option<&str>) -> bool {
     let Some(name) = candidate.file_name().and_then(|s| s.to_str()) else {
         return false;
     };

@@ -37,11 +37,17 @@ pub(super) fn start(cx: &PanelContext<'_>, item: &PrimPath, chosen: &Path) -> bo
     };
     let name = file.original.rsplit(['/', '\\']).next().unwrap_or_default();
     let sequence = view.value("kind").and_then(|v| v.as_str()) == Some("sequence");
-    if !sequence
-        && !chosen
+    // Only the same file (a frame of the same series) relinks; another one
+    // replaces the footage at once.
+    let same = if sequence {
+        let pattern = view.value("sequence:pattern").and_then(|v| v.as_str());
+        bae_package::resolve::same_series(name, chosen, pattern)
+    } else {
+        chosen
             .file_name()
             .is_some_and(|s| s.eq_ignore_ascii_case(name))
-    {
+    };
+    if !same {
         return false;
     }
     let session = crate::common::session(cx.resources);
@@ -116,7 +122,7 @@ pub(crate) fn poll(ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
     let Some(job) = &state.locating else {
         return false;
     };
-    if cx.stage.revision() != job.revision || job.project != project(cx) {
+    if job.project != project(cx) {
         state.locating = None;
         return false;
     }
