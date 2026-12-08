@@ -130,6 +130,16 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
             .get::<crate::collab::SharedSync>()
             .is_some_and(|s| s.is_sharing())
     };
+    // File ▸ Branches, after Save Version….
+    let branch = |title: &str, id: &str, group: i32, order: i32| {
+        MenuItemSpec::new(&["File", "Branches"], title, id)
+            .at(vec![MenuPos::new(1, 14), MenuPos::new(group, order)])
+    };
+    let on_branch = |cx: &MenuContext<'_>| {
+        cx.resources
+            .get::<bae_ui_collab::SharedVersions>()
+            .is_some_and(|v| v.lock().line != bae_sync::Line::Main)
+    };
     let panel = |panel: &str, title: &str, order: i32| {
         let open = panel.to_owned();
         MenuItemSpec::new(&["Window"], title, ids::OPEN_PANEL)
@@ -174,6 +184,34 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
                 bae_ui_collab::ids::SAVE_VERSION,
             )
             .at(vec![MenuPos::new(1, 13)]),
+        ),
+        (
+            "shell.file.branches.new",
+            branch("New Branch...", bae_ui_collab::ids::NEW_BRANCH, 0, 1),
+        ),
+        (
+            "shell.file.branches.merge",
+            branch("Merge...", bae_ui_collab::ids::MERGE_DIALOG, 0, 2),
+        ),
+        (
+            "shell.file.branches.rename",
+            branch(
+                "Rename Branch...",
+                bae_ui_collab::ids::RENAME_BRANCH_DIALOG,
+                1,
+                3,
+            )
+            .enabled_when(on_branch),
+        ),
+        (
+            "shell.file.branches.delete",
+            branch(
+                "Delete Branch...",
+                bae_ui_collab::ids::DELETE_BRANCH_DIALOG,
+                1,
+                4,
+            )
+            .enabled_when(on_branch),
         ),
         (
             "shell.window.collaborators",

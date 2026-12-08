@@ -544,6 +544,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         closings: Vec::new(),
         join_read: false,
         merging: None,
+        merge_preview: None,
         presence_sent: None,
         presence_due: None,
         collab_client: None,
@@ -629,6 +630,8 @@ struct Shell {
     join_read: bool,
     /// The offline merge being summarized on a worker.
     merging: Option<std::sync::mpsc::Receiver<Result<bae_sync::MergeSummary, bae_sync::SyncError>>>,
+    /// The merge dialog's preview being worked out.
+    merge_preview: Option<crate::collab::MergeJob>,
     /// The presence last sent to the shared folder and when; a playhead
     /// that only moved waits until `presence_due`.
     presence_sent: Option<(bae_sync::PresenceState, Instant)>,
@@ -1098,6 +1101,9 @@ impl Shell {
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
         }
+        // A switch to another line: the others' marks are of that line.
+        self.publish_collaborators();
+        self.request_redraw();
     }
 
     /// File ▸ Collaborate and the status popup's buttons.
@@ -1173,11 +1179,19 @@ impl Shell {
     /// Exchange edits with the shared folder; redraw when something came in
     /// or the link's state changed.
     fn pump_sync(&mut self) {
+        self.preview_merge();
         self.publish_presence();
         self.show_merge();
         let Some(pumped) = self.document.pump_sync() else {
             return;
         };
+        if pumped.branch_gone {
+            self.set_notice(
+                tr("The branch you were working on was deleted. You are on the main line now.")
+                    .to_owned(),
+            );
+            self.request_redraw();
+        }
         // Someone else's edit met one of ours: the newest says so.
         if let Some(edit) = pumped.notices.last() {
             let mut text =
@@ -1207,6 +1221,28 @@ impl Shell {
             self.request_redraw();
         }
         self.publish_sync();
+    }
+
+    /// The merge dialog's preview: worked out on a worker, handed over when
+    /// done.
+    fn preview_merge(&mut self) {
+        if self
+            .merge_preview
+            .as_ref()
+            .is_some_and(|job| job.deliver(&self.document))
+        {
+            self.merge_preview = None;
+            self.request_redraw();
+        }
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        let wake = move || {
+            let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
+        };
+        if let Some(job) =
+            crate::collab::start_merge_preview(&self.document, self.merge_preview.as_ref(), wake)
+        {
+            self.merge_preview = Some(job);
+        }
     }
 
     /// Back online after being offline: what merged is summarized on a
@@ -1274,6 +1310,10 @@ impl Shell {
             self.workspace.focused_kind(),
             self.workspace.active_workspace(),
         );
+        let presence = bae_sync::PresenceState {
+            line: self.document.line().branch().cloned(),
+            ..presence
+        };
         if let Some((sent, at)) = &self.presence_sent {
             if *sent == presence {
                 return;
@@ -1301,7 +1341,13 @@ impl Shell {
             .and_then(|s| s.connection())
             .map(bae_sync::Connection::presence)
             .unwrap_or_default();
-        collaborators.set(peers.into_iter().map(crate::collab::collaborator).collect());
+        let versions = self.document.versions().lock();
+        collaborators.set(
+            peers
+                .into_iter()
+                .map(|p| crate::collab::collaborator(p, &versions.line, &versions.history))
+                .collect(),
+        );
     }
 
     /// What the toolbar shows of the shared project.

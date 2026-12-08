@@ -8,7 +8,7 @@
 use std::time::{Duration, Instant};
 
 use bae_model::{PrimPath, Stage};
-use bae_sync::{Checkpoint, CheckpointId, Line, PrimChange, PrimDiff};
+use bae_sync::{Branch, Checkpoint, CheckpointId, Line, PrimChange, PrimDiff};
 use bae_ui::Accessible as _;
 use bae_ui::dialog::{self, Alert, AlertButton, AlertKind, Outcome};
 use bae_ui::theme::{self, color};
@@ -20,6 +20,8 @@ use crate::versions::{SharedVersions, ids, local_time};
 const ROW_H: f32 = 17.0;
 const HEADER_H: f32 = 20.0;
 const FOOTER_H: f32 = 28.0;
+/// The row with the line being edited (Branch: …).
+const LINE_BAR_H: f32 = 28.0;
 /// The name column; the date and author columns follow.
 const NAME_W: f32 = 0.5;
 const DATE_W: f32 = 112.0;
@@ -97,9 +99,14 @@ impl Panel for VersionHistory {
         let Some(versions) = cx.resources.get::<SharedVersions>().cloned() else {
             return;
         };
-        let (mut list, viewing) = {
+        let (mut list, viewing, line, branches) = {
             let v = versions.lock();
-            (v.history.checkpoints(&Line::Main), v.viewing.clone())
+            (
+                v.history.checkpoints(&v.line),
+                v.viewing.clone(),
+                v.line.clone(),
+                v.history.branches(),
+            )
         };
         list.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then(b.id.0.cmp(&a.id.0)));
         list.retain(|c| self.show_auto || !c.is_auto() || viewing.as_ref() == Some(&c.id));
@@ -114,7 +121,16 @@ impl Panel for VersionHistory {
         if viewing.is_none() {
             self.compare(ui, &versions, cx.stage);
         }
-        let full = ui.available_rect_before_wrap();
+        let whole = ui.available_rect_before_wrap();
+        let bar = Rect::from_min_size(whole.min, vec2(whole.width(), LINE_BAR_H));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar));
+        line_bar(&mut child, cx, &line, &branches);
+        let full = Rect::from_min_max(pos2(whole.left(), bar.bottom()), whole.max);
+        ui.painter().hline(
+            full.x_range(),
+            full.top(),
+            egui::Stroke::new(1.0, color::SEPARATOR),
+        );
         let footer = Rect::from_min_max(pos2(full.left(), full.bottom() - FOOTER_H), full.max);
         let details_h = (full.height() * 0.4).clamp(60.0, 240.0);
         let details = Rect::from_min_max(
@@ -134,7 +150,7 @@ impl Panel for VersionHistory {
             details.top(),
             egui::Stroke::new(1.0, color::SEPARATOR),
         );
-        ui.allocate_rect(full, Sense::hover());
+        ui.allocate_rect(whole, Sense::hover());
     }
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
@@ -147,6 +163,22 @@ impl Panel for VersionHistory {
         if ui.button(tr("Save Version...")).clicked() {
             cx.invoke(ids::SAVE_VERSION);
             ui.close();
+        }
+        ui.separator();
+        let on_branch = cx
+            .resources
+            .get::<SharedVersions>()
+            .is_some_and(|v| v.lock().line != Line::Main);
+        for (id, title, enabled) in [
+            (ids::NEW_BRANCH, tr("New Branch..."), true),
+            (ids::MERGE_DIALOG, tr("Merge..."), true),
+            (ids::RENAME_BRANCH_DIALOG, tr("Rename Branch..."), on_branch),
+            (ids::DELETE_BRANCH_DIALOG, tr("Delete Branch..."), on_branch),
+        ] {
+            if ui.add_enabled(enabled, egui::Button::new(title)).clicked() {
+                cx.invoke(id);
+                ui.close();
+            }
         }
     }
 
@@ -402,6 +434,49 @@ impl VersionHistory {
     }
 }
 
+/// The line being edited, which the list shows the versions of: a dropdown
+/// that switches to another line, and New Branch… and Merge….
+fn line_bar(ui: &mut Ui, cx: &mut PanelContext<'_>, line: &Line, branches: &[Branch]) {
+    let rect = ui.max_rect();
+    let mut row = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(vec2(8.0, 2.0)))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    row.spacing_mut().item_spacing.x = 6.0;
+    row.label(egui::RichText::new(tr("Branch:")).color(color::TEXT));
+    let main = tr("Main Line").to_owned();
+    let names: Vec<&str> = std::iter::once(main.as_str())
+        .chain(branches.iter().map(|b| b.name.as_str()))
+        .collect();
+    let choices: Vec<dialog::Choice<'_>> = names.iter().map(|n| dialog::Choice::Item(n)).collect();
+    let mut selected = line
+        .branch()
+        .and_then(|id| branches.iter().position(|b| b.id == *id))
+        .map_or(0, |i| i + 1);
+    if dialog::dropdown(
+        &mut row,
+        "version-history-line",
+        &mut selected,
+        &choices,
+        160.0,
+    )
+    .labeled(egui::WidgetType::ComboBox, tr("Branch:"))
+    .changed()
+    {
+        let to = selected
+            .checked_sub(1)
+            .map_or("", |i| branches[i].id.as_str());
+        cx.invoke_with(ids::SWITCH, serde_json::json!({ "line": to }));
+    }
+    if dialog::button(&mut row, tr("New Branch..."), 0.0).clicked() {
+        cx.invoke(ids::NEW_BRANCH);
+    }
+    if !branches.is_empty() && dialog::button(&mut row, tr("Merge..."), 0.0).clicked() {
+        cx.invoke(ids::MERGE_DIALOG);
+    }
+}
+
 /// A checkpoint's name in the list: an automatic snapshot by its kind (its
 /// stored name is only for older versions of BAE), dimmed.
 pub(crate) fn shown_name(c: &Checkpoint) -> (String, bool) {
@@ -426,6 +501,10 @@ fn row_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, c: &Checkpoint, shown: bool)
     }
     if ui.button(tr("Restore...")).clicked() {
         ask(cx, Ask::Restore(c.clone()));
+        ui.close();
+    }
+    if ui.button(tr("New Branch from This Version...")).clicked() {
+        ask(cx, Ask::NewBranch(Some(c.clone())));
         ui.close();
     }
     ui.separator();
@@ -532,6 +611,12 @@ pub(crate) enum Ask {
     Rename(Checkpoint),
     Restore(Checkpoint),
     Delete(Checkpoint),
+    /// A name and a note for a branch of the line being edited, or of a
+    /// version.
+    NewBranch(Option<Checkpoint>),
+    RenameBranch(Branch),
+    DeleteBranch(Branch),
+    Merge(crate::merge::MergeForm),
 }
 
 /// Opens a dialog of this crate (one at a time).
@@ -553,13 +638,24 @@ impl OpenDialog {
     pub(crate) fn new(what: Ask, versions: Option<&SharedVersions>) -> Self {
         let (name, note) = match &what {
             Ask::Save => {
-                let named =
-                    versions.map_or(0, |v| v.lock().history.named_checkpoints(&Line::Main).len());
+                let named = versions.map_or(0, |v| {
+                    let v = v.lock();
+                    v.history.named_checkpoints(&v.line).len()
+                });
                 (
                     tr("Version {n}").replace("{n}", &(named + 1).to_string()),
                     String::new(),
                 )
             }
+            Ask::NewBranch(_) => {
+                let n = versions.map_or(0, |v| v.lock().history.branches().len());
+                (
+                    tr("Branch {n}").replace("{n}", &(n + 1).to_string()),
+                    String::new(),
+                )
+            }
+            Ask::RenameBranch(b) => (b.name.clone(), b.note.clone()),
+            Ask::DeleteBranch(_) | Ask::Merge(_) => (String::new(), String::new()),
             Ask::Rename(c) if c.is_auto() => (
                 tr("Snapshot {time}").replace("{time}", &local_time(c.created_ms)),
                 c.note.clone(),
@@ -579,9 +675,29 @@ impl OpenDialog {
     pub(crate) fn ui(
         &mut self,
         ctx: &egui::Context,
+        cx: &PanelContext<'_>,
     ) -> Option<Option<(&'static str, serde_json::Value)>> {
         let id = egui::Id::new("bae-ui-collab.dialog");
-        match &self.what {
+        match &mut self.what {
+            Ask::Merge(form) => form.ui(ctx, id, cx),
+            Ask::DeleteBranch(b) => {
+                let alert = Alert::new(
+                    AlertKind::Warning,
+                    tr("Delete the branch “{name}” and its versions? This cannot be undone.")
+                        .replace("{name}", &b.name),
+                    vec![
+                        AlertButton::new(tr("Cancel")).cancel(),
+                        AlertButton::new(tr("Delete")).default(),
+                    ],
+                );
+                let answer = dialog::alert(ctx, id, &alert)?;
+                Some((answer == 1).then(|| {
+                    (
+                        ids::DELETE_BRANCH,
+                        serde_json::json!({ "id": b.id.as_str() }),
+                    )
+                }))
+            }
             Ask::Restore(c) => {
                 let alert = Alert::new(
                     AlertKind::Warning,
@@ -608,10 +724,12 @@ impl OpenDialog {
                 let answer = dialog::alert(ctx, id, &alert)?;
                 Some((answer == 1).then(|| (ids::DELETE, serde_json::json!({ "id": c.id.0 }))))
             }
-            Ask::Save | Ask::Rename(_) => {
+            Ask::Save | Ask::Rename(_) | Ask::NewBranch(_) | Ask::RenameBranch(_) => {
                 let title = match &self.what {
                     Ask::Save => tr("Save Version"),
                     Ask::Rename(c) if c.is_auto() => tr("Keep Snapshot"),
+                    Ask::NewBranch(_) => tr("New Branch"),
+                    Ask::RenameBranch(_) => tr("Rename Branch"),
                     _ => tr("Rename Version"),
                 };
                 let shown = dialog::window(ctx, id, title, |ui| self.form(ui));
@@ -623,6 +741,18 @@ impl OpenDialog {
                             Ask::Rename(c) => (
                                 ids::RENAME,
                                 serde_json::json!({ "id": c.id.0, "name": name, "note": note }),
+                            ),
+                            Ask::NewBranch(from) => (
+                                ids::CREATE_BRANCH,
+                                serde_json::json!({
+                                    "name": name,
+                                    "note": note,
+                                    "from": from.as_ref().map(|c| c.id.0.clone()),
+                                }),
+                            ),
+                            Ask::RenameBranch(b) => (
+                                ids::RENAME_BRANCH,
+                                serde_json::json!({ "id": b.id.as_str(), "name": name, "note": note }),
                             ),
                             _ => (
                                 ids::CREATE,

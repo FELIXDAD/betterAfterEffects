@@ -5,6 +5,7 @@
 //! is built from AE's own panel and dialog parts and wording.
 
 mod conflicts;
+mod merge;
 mod panel;
 mod versions;
 
@@ -16,7 +17,9 @@ use bae_ui::dialog::DialogHost;
 use bae_ui::{ActionHandler, ActionInfo, Invocation, PanelContext, PanelKind};
 
 pub use conflicts::notice_text;
-pub use versions::{DEFAULT_INTERVAL_MINUTES, SharedVersions, Versions, ids, local_time};
+pub use versions::{
+    DEFAULT_INTERVAL_MINUTES, MergePreview, SharedVersions, Versions, ids, line_name, local_time,
+};
 
 /// A checkpoint's name as the Version History panel lists it: an automatic
 /// snapshot's kind and local time (its stored name is only for older BAEs).
@@ -44,6 +47,7 @@ impl AppModule for CollabUiModule {
     fn build(&self, app: &mut AppBuilder) {
         bae_ui::i18n::register(ZH);
         bae_ui::i18n::register(conflicts::ZH);
+        bae_ui::i18n::register(merge::ZH);
         app.insert_resource(Arc::new(Dialogs::default()));
         // A registry refuses only an id already taken: these are this
         // module's own.
@@ -58,8 +62,16 @@ impl AppModule for CollabUiModule {
             .expect("bae-ui-collab registers one dialog host");
         app.register_arc::<dyn ActionHandler>("bae-ui-collab", Arc::new(Actions))
             .expect("bae-ui-collab registers one action handler");
-        app.register(ids::SAVE_VERSION, ActionInfo::new("Save Version..."))
-            .expect("File ▸ Save Version… is this module's action");
+        for (id, title) in [
+            (ids::SAVE_VERSION, "Save Version..."),
+            (ids::NEW_BRANCH, "New Branch..."),
+            (ids::MERGE_DIALOG, "Merge..."),
+            (ids::RENAME_BRANCH_DIALOG, "Rename Branch..."),
+            (ids::DELETE_BRANCH_DIALOG, "Delete Branch..."),
+        ] {
+            app.register(id, ActionInfo::new(title))
+                .expect("the version and branch dialogs are this module's actions");
+        }
     }
 }
 
@@ -114,9 +126,18 @@ impl DialogHost for Host {
         }
         drop(summary);
         let mut open = dialogs.0.lock().unwrap();
-        let Some(answer) = open.as_mut().and_then(|d| d.ui(ctx)) else {
+        let Some(answer) = open.as_mut().and_then(|d| d.ui(ctx, cx)) else {
             return;
         };
+        if matches!(open.as_ref().map(|d| &d.what), Some(panel::Ask::Merge(_)))
+            && let Some(v) = cx.resources.get::<SharedVersions>()
+        {
+            // The preview goes with the dialog, unless it is what to merge.
+            let mut v = v.lock();
+            if answer.is_none() {
+                v.merge = None;
+            }
+        }
         *open = None;
         drop(open);
         if let Some((id, params)) = answer {
@@ -125,19 +146,58 @@ impl DialogHost for Host {
     }
 }
 
-/// File ▸ Save Version… (the other version invocations are the shell's).
+/// File ▸ Save Version… and the branch dialogs (what they ask for is the
+/// shell's to do).
 struct Actions;
 
 impl ActionHandler for Actions {
     fn actions(&self) -> Vec<String> {
-        vec![ids::SAVE_VERSION.to_owned()]
+        [
+            ids::SAVE_VERSION,
+            ids::NEW_BRANCH,
+            ids::MERGE_DIALOG,
+            ids::RENAME_BRANCH_DIALOG,
+            ids::DELETE_BRANCH_DIALOG,
+        ]
+        .map(str::to_owned)
+        .to_vec()
     }
 
     fn handle(&self, inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
-        if inv.id != ids::SAVE_VERSION {
+        let Some(versions) = cx.resources.get::<SharedVersions>().cloned() else {
             return false;
-        }
-        panel::ask(cx, panel::Ask::Save);
+        };
+        let branch = || {
+            let v = versions.lock();
+            v.line.branch().and_then(|b| v.history.branch(b))
+        };
+        let what = match inv.id.as_str() {
+            ids::SAVE_VERSION => panel::Ask::Save,
+            ids::NEW_BRANCH => {
+                let from = inv
+                    .params
+                    .get("from")
+                    .and_then(|v| v.as_str())
+                    .and_then(|id| {
+                        versions
+                            .lock()
+                            .history
+                            .checkpoint(&bae_sync::CheckpointId(id.to_owned()))
+                    });
+                panel::Ask::NewBranch(from)
+            }
+            ids::MERGE_DIALOG => panel::Ask::Merge(merge::MergeForm::new(&versions.lock())),
+            ids::RENAME_BRANCH_DIALOG => match branch() {
+                Some(b) => panel::Ask::RenameBranch(b),
+                None => return true,
+            },
+            ids::DELETE_BRANCH_DIALOG => match branch() {
+                Some(b) => panel::Ask::DeleteBranch(b),
+                None => return true,
+            },
+            _ => return false,
+        };
+        panel::ask(cx, what);
         true
     }
 }
@@ -188,5 +248,19 @@ pub const ZH: &[(&str, &str)] = &[
     (
         "Delete “{name}”? The project stays as it is; this cannot be undone.",
         "删除“{name}”？项目本身不变；此操作无法撤消。",
+    ),
+    ("Branch:", "分支:"),
+    ("Main Line", "主线"),
+    ("New Branch...", "新建分支..."),
+    ("New Branch", "新建分支"),
+    ("New Branch from This Version...", "从此版本新建分支..."),
+    ("Merge...", "合并..."),
+    ("Rename Branch...", "重命名分支..."),
+    ("Rename Branch", "重命名分支"),
+    ("Delete Branch...", "删除分支..."),
+    ("Branch {n}", "分支 {n}"),
+    (
+        "Delete the branch “{name}” and its versions? This cannot be undone.",
+        "删除分支“{name}”及其版本？此操作无法撤消。",
     ),
 ];

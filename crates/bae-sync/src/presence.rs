@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use bae_model::{AuthorId, PrimPath, Time};
 use serde::{Deserialize, Serialize};
 
+use crate::branch::BranchId;
 use crate::client::ClientId;
 use crate::protocol::Message;
 
@@ -43,6 +44,10 @@ pub struct PresenceState {
     /// The panel in front (the app's panel kind, e.g. `effect_controls`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel: Option<String>,
+    /// The branch this user works on (`None`: the main line); where they
+    /// are only makes sense on the same line (`docs/spec/sync.md` §5.7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<BranchId>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }

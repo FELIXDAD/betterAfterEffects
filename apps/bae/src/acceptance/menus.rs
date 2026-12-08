@@ -116,6 +116,10 @@ const BAE_ONLY: &[&str] = &[
     // Window ▸ Version History, File ▸ Save Version….
     "shell.window.version_history",
     "shell.file.save_version",
+    "shell.file.branches.new",
+    "shell.file.branches.merge",
+    "shell.file.branches.rename",
+    "shell.file.branches.delete",
 ];
 
 /// The rest of AE's menu bar (`menu.*` ids) comes from the AE command catalog,
