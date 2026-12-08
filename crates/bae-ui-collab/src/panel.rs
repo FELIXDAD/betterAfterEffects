@@ -445,7 +445,7 @@ fn row_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, c: &Checkpoint, shown: bool)
 }
 
 /// The layer a changed prim belongs to (`…/layers/<layer>`), else the prim.
-fn owner(path: &PrimPath) -> PrimPath {
+pub(crate) fn owner(path: &PrimPath) -> PrimPath {
     let parts: Vec<&str> = path.as_str().split('/').collect();
     parts
         .iter()
@@ -456,7 +456,7 @@ fn owner(path: &PrimPath) -> PrimPath {
 }
 
 /// The changes grouped by [`owner`], in the order they first appear.
-fn by_layer(diffs: &[PrimDiff]) -> Vec<(PrimPath, Vec<&PrimDiff>)> {
+pub(crate) fn by_layer(diffs: &[PrimDiff]) -> Vec<(PrimPath, Vec<&PrimDiff>)> {
     let mut groups: Vec<(PrimPath, Vec<&PrimDiff>)> = Vec::new();
     for d in diffs {
         let o = owner(&d.path);
@@ -470,7 +470,7 @@ fn by_layer(diffs: &[PrimDiff]) -> Vec<(PrimPath, Vec<&PrimDiff>)> {
 
 /// An attribute's name for people: `transform:anchor_point` → "Anchor
 /// Point", in the UI language (AE's property names).
-fn attr_name(attr: &str) -> String {
+pub(crate) fn attr_name(attr: &str) -> String {
     let last = attr.rsplit(':').next().unwrap_or(attr);
     let words: Vec<String> = last
         .split('_')
@@ -485,7 +485,7 @@ fn attr_name(attr: &str) -> String {
 
 /// One line under a layer: what changed (a part of it, its properties) and
 /// who changed it.
-fn change_row(
+pub(crate) fn change_row(
     ui: &mut Ui,
     stage: &Stage,
     owner: &PrimPath,

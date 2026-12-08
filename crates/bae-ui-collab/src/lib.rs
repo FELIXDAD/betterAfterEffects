@@ -4,15 +4,18 @@
 //! document keeps it in ([`SharedVersions`]). AE has no such feature, so it
 //! is built from AE's own panel and dialog parts and wording.
 
+mod conflicts;
 mod panel;
 mod versions;
 
 use std::sync::{Arc, Mutex};
 
 use bae_app::{AppBuilder, AppModule, Resources};
+use bae_sync::MergeSummary;
 use bae_ui::dialog::DialogHost;
 use bae_ui::{ActionHandler, ActionInfo, Invocation, PanelContext, PanelKind};
 
+pub use conflicts::notice_text;
 pub use versions::{DEFAULT_INTERVAL_MINUTES, SharedVersions, Versions, ids, local_time};
 
 /// A checkpoint's name as the Version History panel lists it: an automatic
@@ -40,6 +43,7 @@ impl AppModule for CollabUiModule {
 
     fn build(&self, app: &mut AppBuilder) {
         bae_ui::i18n::register(ZH);
+        bae_ui::i18n::register(conflicts::ZH);
         app.insert_resource(Arc::new(Dialogs::default()));
         // A registry refuses only an id already taken: these are this
         // module's own.
@@ -59,9 +63,21 @@ impl AppModule for CollabUiModule {
     }
 }
 
-/// The dialog open over the workbench (an app resource).
+/// The dialog open over the workbench and the merge summary waiting to be
+/// shown (an app resource).
 #[derive(Default)]
-pub(crate) struct Dialogs(Mutex<Option<panel::OpenDialog>>);
+pub(crate) struct Dialogs(
+    Mutex<Option<panel::OpenDialog>>,
+    Mutex<Option<MergeSummary>>,
+);
+
+/// After a shared project's reconnect: the window saying what merged (shown
+/// over the workbench until OK).
+pub fn show_merge_summary(resources: &Resources, summary: MergeSummary) {
+    if let Some(dialogs) = resources.get::<Arc<Dialogs>>() {
+        *dialogs.1.lock().unwrap() = Some(summary);
+    }
+}
 
 impl Dialogs {
     fn open(&self, what: panel::Ask, resources: &Resources) {
@@ -81,13 +97,22 @@ impl DialogHost for Host {
     fn is_open(&self, resources: &Resources) -> bool {
         resources
             .get::<Arc<Dialogs>>()
-            .is_some_and(|d| d.0.lock().unwrap().is_some())
+            .is_some_and(|d| d.0.lock().unwrap().is_some() || d.1.lock().unwrap().is_some())
     }
 
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         let Some(dialogs) = cx.resources.get::<Arc<Dialogs>>().cloned() else {
             return;
         };
+        let mut summary = dialogs.1.lock().unwrap();
+        if let Some(s) = summary.as_ref() {
+            let id = egui::Id::new("bae-ui-collab.merge-summary");
+            if conflicts::summary_ui(ctx, id, s, cx.stage, cx.author).is_some() {
+                *summary = None;
+            }
+            return;
+        }
+        drop(summary);
         let mut open = dialogs.0.lock().unwrap();
         let Some(answer) = open.as_mut().and_then(|d| d.ui(ctx)) else {
             return;

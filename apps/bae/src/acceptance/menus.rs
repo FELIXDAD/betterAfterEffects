@@ -111,6 +111,7 @@ const BAE_ONLY: &[&str] = &[
     "shell.file.collaborate.share",
     "shell.file.collaborate.join",
     "shell.file.collaborate.stop",
+    "shell.file.collaborate.offline",
     "shell.window.collaborators",
     // Window ▸ Version History, File ▸ Save Version….
     "shell.window.version_history",

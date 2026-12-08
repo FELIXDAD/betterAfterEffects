@@ -90,3 +90,35 @@ fn save_version_view_and_restore_through_the_ui() {
     key(&mut h, m, k);
     assert_eq!(h.state().layer_names(), [solid]);
 }
+
+/// After a reconnect the window says what merged (here: another person's
+/// change of the comp's name) and OK (Enter) closes it.
+#[test]
+fn the_offline_merge_summary_shows_and_closes() {
+    let mut h = gui();
+    new_comp(&mut h);
+    let comp = h.state().active_comp().expect("a comp");
+    let summary = bae_sync::MergeSummary {
+        merged: vec![bae_sync::PrimDiff {
+            sublayer: bae_model::SublayerId::new("root").unwrap(),
+            path: comp,
+            change: bae_sync::PrimChange::Modified,
+            attrs: vec!["name".into()],
+            fields: Vec::new(),
+            authors: vec![bae_model::AuthorId::new("user:bob").unwrap()],
+            last_changed: 0,
+        }],
+        ..Default::default()
+    };
+    bae_ui_collab::show_merge_summary(h.state().app.resources(), summary);
+    settle(&mut h);
+    assert!(find_text(&h, "Changes While You Were Offline").is_some());
+    assert!(find_text(&h, "Changes by others").is_some());
+    assert!(
+        find_texts(&h, |t| t.contains("bob")).len() == 1,
+        "who changed it"
+    );
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    settle(&mut h);
+    assert!(find_text(&h, "Changes While You Were Offline").is_none());
+}

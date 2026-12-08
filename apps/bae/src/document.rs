@@ -33,7 +33,8 @@ use bae_model::{AuthorId, BaezAsset, CommandError, CommandRegistry, Project, Sta
 use bae_package::{AssetLocator, OpenedProject};
 use bae_sync::{CheckpointId, Line, ProjectDocs, RevertScope, VersionView};
 use bae_sync::{
-    ClientId, Closing, Connection, ConnectionConfig, ConnectionOutcome, DocKey, Target,
+    ClientId, Closing, ConcurrentEdit, ConflictConfig, ConflictTracker, Connection,
+    ConnectionConfig, ConnectionOutcome, DetachedMerge, DocKey, Target,
 };
 use bae_ui::Invocation;
 use bae_ui::action::ids;
@@ -82,12 +83,60 @@ pub struct Document {
     /// The property the local user changed last, and when (what a shared
     /// project tells the others they are editing).
     edited: Arc<std::sync::Mutex<Option<(bae_model::PrimPath, String, std::time::Instant)>>>,
+    /// While shared: the local events since the last pump (the conflict
+    /// tracker reads them in the same frame).
+    local_events: Arc<std::sync::Mutex<Option<Vec<bae_model::StageEvent>>>>,
 }
 
 /// A shared project's link to its folder.
 pub struct Sharing {
     pub folder: PathBuf,
-    pub connection: Connection,
+    /// `None` while working offline (File ▸ Collaborate ▸ Work Offline).
+    connection: Option<Connection>,
+    client: ClientId,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    /// Others' edits meeting ours, online and after a reconnect (spec 6.4).
+    conflicts: ConflictTracker,
+    /// The link was online at the last pump.
+    online: bool,
+}
+
+impl Sharing {
+    /// The link to the folder, unless working offline.
+    pub fn connection(&self) -> Option<&Connection> {
+        self.connection.as_ref()
+    }
+
+    pub fn connection_mut(&mut self) -> Option<&mut Connection> {
+        self.connection.as_mut()
+    }
+}
+
+/// The link to a shared folder; others see `author` online.
+fn connect(
+    folder: &Path,
+    client: ClientId,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    author: &AuthorId,
+) -> Connection {
+    let mut config = ConnectionConfig::new(client, wake);
+    // Who is here (names and colors come with the collaborator list).
+    config.presence = Some(bae_sync::PresenceState {
+        user: Some(author.clone()),
+        name: author.as_str().trim_start_matches("user:").to_owned(),
+        ..Default::default()
+    });
+    Connection::start(Target::Folder(folder.to_owned()), config)
+}
+
+/// What one [`Document::pump_sync`] brought.
+pub struct SyncPump {
+    pub outcome: ConnectionOutcome,
+    /// Our recent edits someone else's met.
+    pub notices: Vec<ConcurrentEdit>,
+    /// Back online and caught up after being offline: what merged, to
+    /// summarize on another thread ([`DetachedMerge::summarize`]).
+    pub merge: Option<DetachedMerge>,
 }
 
 /// A version shown read-only (Version History ▸ View).
@@ -157,6 +206,7 @@ impl Document {
             origin: None,
             sharing: None,
             edited: Arc::default(),
+            local_events: Arc::default(),
         };
         doc.watch_history();
         doc
@@ -231,8 +281,11 @@ impl Document {
     /// are not in the folder yet.
     pub fn is_dirty(&self) -> bool {
         match &self.sharing {
-            Some(s) => s.connection.status().unsynced,
-            None => self.project_changed() || self.versions.lock().unsaved(),
+            Some(Sharing {
+                connection: Some(c),
+                ..
+            }) => c.status().unsynced,
+            _ => self.project_changed() || self.versions.lock().unsaved(),
         }
     }
 
@@ -932,15 +985,16 @@ impl Document {
         // sharing still opens shared next time.
         let updates = folder.join("updates");
         fs::create_dir_all(&updates).with_context(|| updates.display().to_string())?;
-        let mut config = ConnectionConfig::new(client, wake);
-        // Who is here (names and colors come with the collaborator list).
-        config.presence = Some(bae_sync::PresenceState {
-            user: Some(self.author.clone()),
-            name: self.author.as_str().trim_start_matches("user:").to_owned(),
-            ..Default::default()
+        let connection = connect(&folder, client.clone(), wake.clone(), &self.author);
+        self.sharing = Some(Sharing {
+            folder,
+            connection: Some(connection),
+            client,
+            wake,
+            conflicts: ConflictTracker::new(&self.project.stage, ConflictConfig::default()),
+            online: false,
         });
-        let connection = Connection::start(Target::Folder(folder.clone()), config);
-        self.sharing = Some(Sharing { folder, connection });
+        *self.local_events.lock().unwrap() = Some(Vec::new());
         Ok(())
     }
 
@@ -953,34 +1007,121 @@ impl Document {
         self.sharing.as_mut()
     }
 
-    /// Stop sharing: what is still to send goes out on a background thread
-    /// ([`Closing::wait`] for it at exit).
-    pub fn stop_sharing(&mut self) -> Option<Closing> {
-        let sharing = self.sharing.take()?;
+    /// File ▸ Collaborate ▸ Work Offline: the link closes (what is left
+    /// goes out, [`Closing::wait`] for it at exit); edits stay here until
+    /// [`Document::work_online`], which reconnects and summarizes what
+    /// merged meanwhile.
+    pub fn work_offline(&mut self) -> Option<Closing> {
+        let sharing = self.sharing.as_mut()?;
+        let connection = sharing.connection.take()?;
         let mut versions = self.versions.lock();
-        let closing = sharing.connection.close(&mut ProjectDocs::new(
+        let closing = connection.close(&mut ProjectDocs::new(
             &mut self.project.stage,
             &mut versions.history,
         ));
         versions.mark_saved();
         drop(versions);
-        // The folder has the edits: the project is as it is on disk.
+        sharing.conflicts.connection_lost(&self.project.stage);
+        sharing.online = false;
         self.saved = SavePoint::of(&self.project.stage);
         Some(closing)
+    }
+
+    /// Back from working offline: the link reconnects.
+    pub fn work_online(&mut self) {
+        let author = self.author.clone();
+        if let Some(sharing) = self.sharing.as_mut()
+            && sharing.connection.is_none()
+        {
+            sharing.connection = Some(connect(
+                &sharing.folder,
+                sharing.client.clone(),
+                sharing.wake.clone(),
+                &author,
+            ));
+        }
+    }
+
+    /// Shared, and working offline.
+    pub fn is_offline(&self) -> bool {
+        self.sharing
+            .as_ref()
+            .is_some_and(|s| s.connection.is_none())
+    }
+
+    /// Stop sharing: what is still to send goes out on a background thread
+    /// ([`Closing::wait`] for it at exit).
+    pub fn stop_sharing(&mut self) -> Option<Closing> {
+        let sharing = self.sharing.take()?;
+        *self.local_events.lock().unwrap() = None;
+        let mut versions = self.versions.lock();
+        let closing = sharing.connection.map(|connection| {
+            connection.close(&mut ProjectDocs::new(
+                &mut self.project.stage,
+                &mut versions.history,
+            ))
+        });
+        versions.mark_saved();
+        drop(versions);
+        // The folder has the edits: the project is as it is on disk.
+        self.saved = SavePoint::of(&self.project.stage);
+        closing
     }
 
     /// Exchange edits with the shared folder (call when woken, and about
     /// once a second). A sublayer a collaborator created joins the stack at
     /// its bottom (stacks are not shared, spec 2.5).
-    pub fn pump_sync(&mut self) -> Option<ConnectionOutcome> {
+    ///
+    /// Our edits since the last pump go to the conflict tracker first; after
+    /// the pump it says which of them someone else's met. Leaving `Online`
+    /// marks the project offline; once back online and caught up, the merge
+    /// of what happened meanwhile comes out to be summarized.
+    pub fn pump_sync(&mut self) -> Option<SyncPump> {
         let sharing = self.sharing.as_mut()?;
+        let events = self
+            .local_events
+            .lock()
+            .unwrap()
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default();
+        let mut notices = Vec::new();
+        for event in &events {
+            notices.extend(sharing.conflicts.observe(&self.project.stage, event));
+        }
+        let Some(connection) = sharing.connection.as_mut() else {
+            // Working offline: the edits wait for the summary.
+            return Some(SyncPump {
+                outcome: ConnectionOutcome::default(),
+                notices,
+                merge: None,
+            });
+        };
         // The project and its versions (named and automatic, everyone's).
         let mut versions = self.versions.lock();
-        let outcome = sharing.connection.pump(&mut ProjectDocs::new(
+        let outcome = connection.pump(&mut ProjectDocs::new(
             &mut self.project.stage,
             &mut versions.history,
         ));
+        let online = connection.is_online();
+        if sharing.online && !online {
+            sharing.conflicts.connection_lost(&self.project.stage);
+        }
+        sharing.online = online;
+        let caught_up = online
+            && sharing.conflicts.offline_since().is_some()
+            && connection.session().is_caught_up(&ProjectDocs::new(
+                &mut self.project.stage,
+                &mut versions.history,
+            ));
         drop(versions);
+        let mut merge = None;
+        if caught_up && let Some(done) = sharing.conflicts.caught_up_detached(&self.project.stage) {
+            notices.extend(done.notices);
+            merge = Some(done.merge);
+        } else {
+            notices.extend(sharing.conflicts.check(&self.project.stage));
+        }
         for doc in &outcome.unknown_docs {
             if let DocKey::Sublayer(id) = doc
                 && self.project.stage.sublayer(id).is_none()
@@ -992,13 +1133,27 @@ impl Document {
                 tracing::warn!("collaborator's sublayer {id}: {error}");
             }
         }
-        Some(outcome)
+        Some(SyncPump {
+            outcome,
+            notices,
+            merge,
+        })
     }
 
     fn watch_history(&mut self) {
         if let Some(log) = self.history.clone() {
             self.project.stage.subscribe(move |event| log.record(event));
         }
+        // Local edits, undo and redo for the conflict tracker (while shared).
+        let queue = self.local_events.clone();
+        self.project.stage.subscribe(move |event| {
+            if event.origin != bae_model::EventOrigin::Remote
+                && event.origin != bae_model::EventOrigin::Stack
+                && let Some(events) = queue.lock().unwrap().as_mut()
+            {
+                events.push(event.clone());
+            }
+        });
         let edited = self.edited.clone();
         let me = self.author.clone();
         self.project.stage.subscribe(move |event| {
@@ -1176,6 +1331,145 @@ mod tests {
         }
     }
 
+    fn rename(doc: &mut Document, path: &str, name: &str) {
+        let inv = Invocation::with_params(
+            "attr.set",
+            serde_json::json!({"path": path, "attr": "name",
+                "value": {"type": "string", "value": name}}),
+        );
+        assert!(matches!(doc.run(&inv), Outcome::Changed));
+    }
+
+    fn name_of(doc: &Document, path: &str) -> String {
+        bae_motion::query::display_name_of(doc.stage(), &path.parse().unwrap())
+    }
+
+    /// Two people change the same property at the same time: one is told
+    /// their value was replaced, the other that theirs is used.
+    #[test]
+    fn simultaneous_edits_are_told_to_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+        sync_until(&mut alice, &mut bob, |a, b| {
+            a.sharing().unwrap().connection().unwrap().is_online()
+                && b.sharing().unwrap().connection().unwrap().is_online()
+        });
+
+        rename(&mut alice, "/Comp1", "Alice's");
+        rename(&mut bob, "/Comp1", "Bob's");
+        let mut outcomes = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while outcomes.len() < 2 || name_of(&alice, "/Comp1") != name_of(&bob, "/Comp1") {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no notices: {outcomes:?}"
+            );
+            for doc in [&mut alice, &mut bob] {
+                let pumped = doc.pump_sync().unwrap();
+                for edit in &pumped.notices {
+                    let text = bae_ui_collab::notice_text(doc.stage(), edit, doc.author());
+                    assert!(!text.is_empty());
+                    outcomes.push(edit.outcome);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        outcomes.sort_by_key(|o| format!("{o:?}"));
+        assert_eq!(
+            outcomes,
+            [
+                bae_sync::ConflictOutcome::Kept,
+                bae_sync::ConflictOutcome::Overridden
+            ]
+        );
+        for doc in [&mut alice, &mut bob] {
+            doc.stop_sharing()
+                .unwrap()
+                .wait(std::time::Duration::from_secs(10));
+        }
+    }
+
+    /// Work Offline, edit, Work Online: what merged meanwhile is
+    /// summarized (Alice's offline rename kept, Bob's rename merged).
+    #[test]
+    fn working_offline_then_online_summarizes_the_merge() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        create(&mut alice, "/Comp2");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+        let online = |d: &Document| d.sharing().unwrap().connection().unwrap().is_online();
+        sync_until(&mut alice, &mut bob, |a, b| online(a) && online(b));
+
+        let mut closing = alice.work_offline().unwrap();
+        assert!(matches!(
+            closing.wait(std::time::Duration::from_secs(10)),
+            Some(Ok(()))
+        ));
+        assert!(alice.is_offline() && !alice.is_dirty());
+        rename(&mut alice, "/Comp1", "Alice offline");
+        assert!(alice.is_dirty());
+        rename(&mut bob, "/Comp2", "Bob's");
+        sync_until(&mut alice, &mut bob, |_, b| !b.is_dirty());
+        assert_eq!(name_of(&alice, "/Comp2"), "Comp2");
+
+        alice.work_online();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let merge = loop {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no merge after Work Online"
+            );
+            bob.pump_sync();
+            if let Some(merge) = alice.pump_sync().unwrap().merge {
+                break merge;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        let summary = merge.summarize().unwrap();
+        assert!(
+            summary
+                .kept
+                .iter()
+                .any(|e| e.path.as_str() == "/Comp1" && e.attr == "name"),
+            "{summary:?}"
+        );
+        assert!(
+            summary
+                .merged
+                .iter()
+                .any(|d| d.path.as_str() == "/Comp2" && d.attrs.iter().any(|a| a == "name")),
+            "{summary:?}"
+        );
+        assert_eq!(name_of(&alice, "/Comp2"), "Bob's");
+        sync_until(&mut alice, &mut bob, |_, b| {
+            name_of(b, "/Comp1") == "Alice offline"
+        });
+        for doc in [&mut alice, &mut bob] {
+            doc.stop_sharing()
+                .unwrap()
+                .wait(std::time::Duration::from_secs(10));
+        }
+    }
+
     /// On a shared project everyone sees everyone's named versions and
     /// automatic snapshots; restoring one is one undo step; a version can
     /// be looked at read-only.
@@ -1308,11 +1602,27 @@ mod tests {
             Some("timeline".to_owned()),
             "motion",
         );
-        alice.sharing_mut().unwrap().connection.set_presence(state);
+        alice
+            .sharing_mut()
+            .unwrap()
+            .connection_mut()
+            .unwrap()
+            .set_presence(state);
         sync_until(&mut alice, &mut bob, |_, b| {
-            !b.sharing().unwrap().connection.presence().is_empty()
+            !b.sharing()
+                .unwrap()
+                .connection()
+                .unwrap()
+                .presence()
+                .is_empty()
         });
-        let peer = bob.sharing().unwrap().connection.presence().remove(0);
+        let peer = bob
+            .sharing()
+            .unwrap()
+            .connection()
+            .unwrap()
+            .presence()
+            .remove(0);
         let c = crate::collab::collaborator(peer);
         assert_eq!(c.name, "Alice");
         assert_eq!(c.color, egui::Color32::from_rgb(200, 60, 40));
