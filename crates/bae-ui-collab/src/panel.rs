@@ -8,7 +8,7 @@
 use std::time::{Duration, Instant};
 
 use bae_model::{PrimPath, Stage};
-use bae_sync::{Checkpoint, CheckpointId, PrimChange, PrimDiff};
+use bae_sync::{Checkpoint, CheckpointId, Line, PrimChange, PrimDiff};
 use bae_ui::Accessible as _;
 use bae_ui::dialog::{self, Alert, AlertButton, AlertKind, Outcome};
 use bae_ui::theme::{self, color};
@@ -99,7 +99,7 @@ impl Panel for VersionHistory {
         };
         let (mut list, viewing) = {
             let v = versions.lock();
-            (v.history.checkpoints(), v.viewing.clone())
+            (v.history.checkpoints(&Line::Main), v.viewing.clone())
         };
         list.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then(b.id.0.cmp(&a.id.0)));
         list.retain(|c| self.show_auto || !c.is_auto() || viewing.as_ref() == Some(&c.id));
@@ -553,7 +553,8 @@ impl OpenDialog {
     pub(crate) fn new(what: Ask, versions: Option<&SharedVersions>) -> Self {
         let (name, note) = match &what {
             Ask::Save => {
-                let named = versions.map_or(0, |v| v.lock().history.named_checkpoints().len());
+                let named =
+                    versions.map_or(0, |v| v.lock().history.named_checkpoints(&Line::Main).len());
                 (
                     tr("Version {n}").replace("{n}", &(named + 1).to_string()),
                     String::new(),

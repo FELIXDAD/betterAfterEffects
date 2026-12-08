@@ -31,7 +31,7 @@ use anyhow::Context as _;
 use bae_model::loro::VersionVector;
 use bae_model::{AuthorId, BaezAsset, CommandError, CommandRegistry, Project, Stage, SublayerId};
 use bae_package::{AssetLocator, OpenedProject};
-use bae_sync::{CheckpointId, ProjectDocs, RevertScope, VersionView};
+use bae_sync::{CheckpointId, Line, ProjectDocs, RevertScope, VersionView};
 use bae_sync::{
     ClientId, Closing, Connection, ConnectionConfig, ConnectionOutcome, DocKey, Target,
 };
@@ -361,6 +361,7 @@ impl Document {
     /// Name the project as it is now (File ▸ Save Version…).
     pub fn create_version(&self, name: &str, note: &str) -> anyhow::Result<()> {
         self.versions.lock().history.create_checkpoint(
+            &Line::Main,
             &self.project.stage,
             &self.author,
             name,
@@ -1196,7 +1197,7 @@ mod tests {
         create(&mut alice, "/Comp2");
         alice.create_version("Client v1", "first cut").unwrap();
         create(&mut alice, "/Comp3");
-        let named = |d: &Document| d.versions().lock().history.named_checkpoints();
+        let named = |d: &Document| d.versions().lock().history.named_checkpoints(&Line::Main);
         sync_until(&mut alice, &mut bob, |_, b| {
             has(b, "/Comp3") && named(b).len() == 1
         });
@@ -1233,7 +1234,11 @@ mod tests {
         create(&mut bob, "/Comp4");
         bob.tick_versions(std::time::Instant::now());
         sync_until(&mut alice, &mut bob, |a, _| {
-            !a.versions().lock().history.auto_snapshots().is_empty()
+            !a.versions()
+                .lock()
+                .history
+                .auto_snapshots(&Line::Main)
+                .is_empty()
         });
         for doc in [&mut alice, &mut bob] {
             let mut closing = doc.stop_sharing().unwrap();
@@ -1258,7 +1263,11 @@ mod tests {
         assert!(!doc.is_dirty());
         let mut reopened = Document::new(None);
         reopened.open(&path).unwrap();
-        let named = reopened.versions().lock().history.named_checkpoints();
+        let named = reopened
+            .versions()
+            .lock()
+            .history
+            .named_checkpoints(&Line::Main);
         assert_eq!(named.len(), 1);
         assert_eq!(named[0].name, "Before notes");
     }
