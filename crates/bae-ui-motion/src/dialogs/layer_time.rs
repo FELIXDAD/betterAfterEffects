@@ -32,6 +32,8 @@ pub struct TimeStretch {
     duration_text: String,
     hold: Hold,
     now: Time,
+    /// The factor opens edited (AE).
+    first: bool,
 }
 
 impl TimeStretch {
@@ -63,6 +65,7 @@ impl TimeStretch {
             stretch,
             hold: Hold::InPoint,
             now,
+            first: true,
         })
     }
 
@@ -93,21 +96,22 @@ impl TimeStretch {
         }
     }
 
-    fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        ui.set_width(360.0);
-        ui.label(egui::RichText::new(tr("Stretch")).strong());
-        ui.indent(id.with("stretch"), |ui| {
+    fn body(&mut self, ui: &mut Ui, _id: Id) -> Outcome {
+        ui.set_width(380.0);
+        // AE: one Stretch group, Hold in Place a group inside it.
+        dialog::group_box(ui, dialog::GroupTitle::Text(tr("Stretch")), |ui| {
             dialog::row(ui, 120.0, tr("Original Duration:"), |ui| {
                 ui.label(code(&self.comp, self.original));
             });
             dialog::row(ui, 120.0, tr("Stretch Factor:"), |ui| {
-                if fields::number(
+                if fields::value(
                     ui,
                     &mut self.stretch,
                     -9900.0..=9900.0,
                     4,
-                    "%",
+                    "",
                     tr("Stretch Factor"),
+                    &mut self.first,
                 )
                 .changed()
                 {
@@ -143,19 +147,18 @@ impl TimeStretch {
                         ),
                 );
             });
-        });
-        ui.add_space(4.0);
-        ui.label(egui::RichText::new(tr("Hold in Place")).strong());
-        ui.indent(id.with("hold"), |ui| {
-            for (hold, label) in [
-                (Hold::InPoint, "Layer In-point"),
-                (Hold::CurrentFrame, "Current Frame"),
-                (Hold::OutPoint, "Layer Out-point"),
-            ] {
-                if bae_ui::widgets::radio(ui, self.hold == hold, tr(label)).clicked() {
-                    self.hold = hold;
+            ui.add_space(4.0);
+            dialog::group_box(ui, dialog::GroupTitle::Text(tr("Hold in Place")), |ui| {
+                for (hold, label) in [
+                    (Hold::InPoint, "Layer In-point"),
+                    (Hold::CurrentFrame, "Current Frame"),
+                    (Hold::OutPoint, "Layer Out-point"),
+                ] {
+                    if bae_ui::widgets::radio(ui, self.hold == hold, tr(label)).clicked() {
+                        self.hold = hold;
+                    }
                 }
-            }
+            });
         });
         ui.add_space(6.0);
         dialog::buttons(ui, self.stretch != 0.0)

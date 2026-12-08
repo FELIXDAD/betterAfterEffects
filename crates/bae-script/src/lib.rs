@@ -31,6 +31,7 @@ mod convert;
 mod engine;
 mod host;
 mod interactive;
+pub mod jsxbin;
 mod panel_program;
 pub use interactive::{ScriptWindow, ScriptWindows};
 pub use panel_program::PanelProgram;
@@ -207,6 +208,7 @@ fn new_state<'a, 'e, 't>(
             ..ScriptReport::default()
         },
         undo: host::UndoRun::default(),
+        file: None,
     }
 }
 
@@ -268,11 +270,11 @@ pub struct ScriptConsole(Arc<Mutex<Option<ScriptReport>>>);
 impl ScriptConsole {
     /// Takes the last report.
     pub fn take(&self) -> Option<ScriptReport> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.0.lock().unwrap().take()
     }
 
     fn put(&self, report: ScriptReport) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(report);
+        *self.0.lock().unwrap() = Some(report);
     }
 }
 
@@ -294,6 +296,10 @@ pub struct RunScriptParams {
     /// Script name for messages, e.g. the file name.
     #[serde(default)]
     pub name: Option<String>,
+    /// The script file: `$.fileName`, and where `#include` and relative
+    /// `$.evalFile` paths start.
+    #[serde(default)]
+    pub file: Option<String>,
     /// The comp `app.project.activeItem` returns.
     #[serde(default)]
     pub active_comp: Option<PrimPath>,
@@ -396,6 +402,7 @@ impl bae_model::Command for RunScript {
         let name = p.name.unwrap_or_else(|| "script".to_owned());
         let mut state = new_state(tx, &env, &name, ProjectAccess::Write);
         state.application = self.application.as_deref();
+        state.file = p.file;
         let result = if let Some(windows) = self
             .windows
             .as_ref()

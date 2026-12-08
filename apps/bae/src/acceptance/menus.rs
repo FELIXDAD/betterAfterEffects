@@ -98,15 +98,13 @@ const AE_ITEMS: &[(&str, Option<&str>, &str)] = &[
     ("motion.window.render_queue", Some("Cmd+Alt+0"), "渲染队列"),
 ];
 
-/// BAE-only items (no AE counterpart): the History and Agent panels, the Agent
-/// workspace, and File ▸ Scripts ▸ Choose Script Folder… (the folder JSX
-/// File/Folder objects may use; AE scripts have the whole disk).
+/// BAE-only items (no AE counterpart): the History and Agent panels and the
+/// Agent workspace.
 const BAE_ONLY: &[&str] = &[
     "shell.window.history",
     "shell.window.agent_activity",
     "shell.window.agent_proposals",
     "shell.window.workspace.agent",
-    "motion.file.choose_script_directory",
     // File ▸ Scripts ▸ Open Script Editor... (#763).
     "motion.file.script_editor",
 ];
@@ -621,12 +619,12 @@ fn undo_redo_and_shell_items_show_their_keymap_chords() {
 }
 
 #[test]
-fn welcome_dialog_blocks_panel_keys_and_reports_modal() {
+fn home_blocks_panel_keys_and_reports_modal() {
     let mut g = Gui::new();
-    g.workspace.show_role_picker();
+    g.workspace.start_without_project();
     let mut h = gui_with(g);
     settle(&mut h);
-    // The first-run role picker is modal for native menu commands and keyboard events.
+    // Home is modal for keyboard events (native menu commands close it).
     assert!(h.state().workspace.modal_open(h.state().app.resources()));
     for (m, k) in [
         (Modifiers::COMMAND, Key::N),
@@ -930,9 +928,9 @@ fn walk_screens(h: &mut Ui, mut each: impl FnMut(&str, &Ui)) {
         settle(h);
         each(ws, h);
     }
-    h.state_mut().workspace.show_role_picker();
+    h.state_mut().workspace.start_without_project();
     settle(h);
-    each("welcome dialog", h);
+    each("home screen", h);
 }
 
 fn glyph_problems() -> Vec<String> {
@@ -1180,4 +1178,18 @@ fn shortcut_variant_rows_say_what_they_do() {
         wrong.is_empty() && raw.is_empty(),
         "{wrong:#?}\nraw ids: {raw:?}"
     );
+}
+
+/// AE's Open Most Recent Project: Ctrl+Alt+Shift+P (Cmd+Opt+Shift+P) runs
+/// the shell's `file.open_recent`.
+#[test]
+fn ctrl_alt_shift_p_opens_the_most_recent_project() {
+    let mut h = gui();
+    key(
+        &mut h,
+        Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT,
+        Key::P,
+    );
+    let ids: Vec<_> = h.state().dispatched.iter().map(|i| i.id.clone()).collect();
+    assert_eq!(ids, [bae_ui::action::ids::OPEN_RECENT], "{ids:?}");
 }

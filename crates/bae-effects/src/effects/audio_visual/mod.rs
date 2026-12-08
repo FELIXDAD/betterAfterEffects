@@ -115,7 +115,7 @@ impl TargetEffect for Display {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         // Written for full resolution: run on the input's texels.
-        crate::target::in_texel_space(target, input, roi, |target, input, roi| {
+        crate::target::in_texel_space(target, p, input, roi, |target, input, roi| {
             self.encode_texels(target, p, input, roi)
         })
     }
@@ -200,11 +200,11 @@ fn builtin(slug: &str, zh: &str, builder: DefBuilder, fixed: &[u32]) -> Builtin 
 mod spectrum;
 mod waveform;
 pub(crate) fn register(registry: &mut crate::Registry) {
-    registry.prewarm.push(|rt, format| {
-        bae_render::anim::prewarm_audio_analysis();
-        draw_kernel(rt, format).map(drop)
-    });
-    registry
-        .effects
-        .extend([waveform::effect(), spectrum::effect()]);
+    registry.native(
+        |rt, format| {
+            bae_render::anim::prewarm_audio_analysis();
+            draw_kernel(rt, format).map(drop)
+        },
+        [waveform::effect(), spectrum::effect()],
+    );
 }

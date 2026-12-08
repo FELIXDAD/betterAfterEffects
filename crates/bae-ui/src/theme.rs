@@ -118,25 +118,25 @@ static LABEL_NAMES: std::sync::RwLock<[Option<String>; 17]> =
 
 /// Uses `colors` for labels 0..=16 from now on (index 0, None, stays fixed).
 pub fn set_label_colors(colors: [Color32; 17]) {
-    let mut table = LABEL_COLORS.write().unwrap_or_else(|e| e.into_inner());
+    let mut table = LABEL_COLORS.write().unwrap();
     *table = colors;
     table[0] = LABELS[0].1;
 }
 
 /// Uses `names` for labels (`None` or the English default: the translated default).
 pub fn set_label_names(names: [Option<String>; 17]) {
-    *LABEL_NAMES.write().unwrap_or_else(|e| e.into_inner()) = names;
+    *LABEL_NAMES.write().unwrap() = names;
 }
 
 /// Color of label `index` (Preferences > Labels).
 pub fn label_color(index: usize) -> Color32 {
-    let table = LABEL_COLORS.read().unwrap_or_else(|e| e.into_inner());
+    let table = LABEL_COLORS.read().unwrap();
     table.get(index).copied().unwrap_or(table[0])
 }
 
 /// Name of label `index` as shown (the user's name or the translated default).
 pub fn label_name(index: usize) -> String {
-    let names = LABEL_NAMES.read().unwrap_or_else(|e| e.into_inner());
+    let names = LABEL_NAMES.read().unwrap();
     match names.get(index).and_then(Option::as_ref) {
         Some(name) => name.clone(),
         None => crate::i18n::tr(LABELS.get(index).map_or(LABELS[0].0, |l| l.0)).to_owned(),
@@ -268,6 +268,13 @@ pub fn adjust(c: Color32, a: Appearance) -> Color32 {
     map_gray(c, |v| theme_gray(v, a))
 }
 
+/// A text token as displayed in the workbench, including accessible contrast.
+pub fn adjust_text(c: Color32, a: Appearance, accessible: bool) -> Color32 {
+    map_gray(c, |g| {
+        theme_gray(if accessible { contrast_text_gray(g) } else { g }, a)
+    })
+}
+
 /// A Darkest gray as drawn with appearance `a`.
 fn theme_gray(v: f32, a: Appearance) -> f32 {
     match a {
@@ -325,9 +332,7 @@ pub fn apply_appearance(prims: &mut [egui::ClippedPrimitive]) {
             for v in &mut mesh.vertices {
                 // Glyphs sample the font atlas; shapes use its white texel.
                 let text = accessible && v.uv != egui::epaint::WHITE_UV;
-                v.color = map_gray(v.color, |g| {
-                    theme_gray(if text { contrast_text_gray(g) } else { g }, a)
-                });
+                v.color = adjust_text(v.color, a, text);
             }
         }
     }
@@ -381,6 +386,8 @@ pub struct SystemFont {
     pub family: &'static str,
     pub data: &'static [u8],
     pub index: u32,
+    /// A variable font's `wght` for this face (`None`: the face as it is).
+    pub weight: Option<f32>,
 }
 
 /// The UI's fonts, in fallback order. Nothing is bundled (egui's own fonts are off):
@@ -514,9 +521,68 @@ fn find_system_ui_fonts_uncached() -> Vec<SystemFont> {
             family: Box::leak(family.name().to_owned().into_boxed_str()),
             data: blob.data(),
             index: font.index(),
+            weight: None,
+        });
+    }
+    // The semibold faces of the UI and Chinese fonts (AE's bold labels): a
+    // static Semibold / Bold face (Segoe UI Semibold, PingFang SC Semibold,
+    // Hiragino Sans GB W6, Microsoft YaHei UI Bold), or the variable font at
+    // wght 600 (SF Pro). The Chinese fallback may lack one (Heiti SC).
+    let bold_cjk = named(
+        &mut collection,
+        &[
+            "PingFang SC",
+            "Hiragino Sans GB",
+            "Microsoft YaHei UI",
+            "Microsoft YaHei",
+        ],
+    )
+    .or(cjk);
+    for (name, id) in [(BOLD_TEXT, ui), (BOLD_CJK, bold_cjk)] {
+        let Some(family) = id.and_then(|id| collection.family(id)) else {
+            continue;
+        };
+        let Some(font) = family.match_font(
+            fontique::FontWidth::NORMAL,
+            fontique::FontStyle::Normal,
+            fontique::FontWeight::SEMI_BOLD,
+            false,
+        ) else {
+            continue;
+        };
+        let weight = if font.weight().value() >= 550.0 {
+            None
+        } else if font.has_weight_axis() {
+            Some(600.0)
+        } else {
+            continue;
+        };
+        let Some(blob) = font.load(Some(&mut cache)) else {
+            continue;
+        };
+        let blob: &'static fontique::Blob<u8> = Box::leak(Box::new(blob));
+        out.push(SystemFont {
+            name,
+            family: Box::leak(family.name().to_owned().into_boxed_str()),
+            data: blob.data(),
+            index: font.index(),
+            weight,
         });
     }
     out
+}
+
+const BOLD_TEXT: &str = "ui-text-bold";
+const BOLD_CJK: &str = "ui-cjk-bold";
+/// The egui family of [`bold`].
+const BOLD_FAMILY: &str = "ui-bold";
+
+/// The UI font's semibold weight at `size` (AE's bold labels), when the
+/// system has one and `ctx` uses the UI fonts.
+pub fn bold(ctx: &Context, size: f32) -> Option<FontId> {
+    let family = FontFamily::Name(BOLD_FAMILY.into());
+    ctx.fonts(|f| f.definitions().families.contains_key(&family))
+        .then(|| FontId::new(size, family))
 }
 
 /// Installs [`ui_font_definitions`] in `ctx`.
@@ -529,14 +595,27 @@ pub fn install_fonts(ctx: &Context) {
 pub fn ui_font_definitions() -> FontDefinitions {
     let mut defs = FontDefinitions::empty();
     let mut names = Vec::new();
+    let mut bold = Vec::new();
     for font in system_ui_fonts() {
         let mut data = FontData::from_static(font.data);
         data.index = font.index;
+        if let Some(w) = font.weight {
+            data.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", w)]);
+        }
         defs.font_data.insert(font.name.to_owned(), data.into());
-        names.push(font.name.to_owned());
+        if matches!(font.name, BOLD_TEXT | BOLD_CJK) {
+            bold.push(font.name.to_owned());
+        } else {
+            names.push(font.name.to_owned());
+        }
     }
     for family in [FontFamily::Proportional, FontFamily::Monospace] {
         defs.families.insert(family, names.clone());
+    }
+    if bold.iter().any(|n| n == BOLD_TEXT) {
+        bold.extend(names.iter().cloned());
+        defs.families
+            .insert(FontFamily::Name(BOLD_FAMILY.into()), bold);
     }
     defs
 }
@@ -544,6 +623,7 @@ pub fn ui_font_definitions() -> FontDefinitions {
 /// Apply the AE dark look to egui's built-in widgets.
 pub fn apply(ctx: &Context) {
     install_fonts(ctx);
+    crate::clicks::configure(ctx, None);
     ctx.all_styles_mut(|style| {
         style.text_styles = [
             (TextStyle::Small, small()),

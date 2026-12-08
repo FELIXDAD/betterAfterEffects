@@ -431,7 +431,7 @@ impl Command for CreateLayer {
             }
             LayerKind::Camera | LayerKind::Light => {
                 set(tx, &path, "three_d", Value::Bool(true))?;
-                let zoom = bae_anim::default_camera_zoom(info.width);
+                let zoom = bae_anim::default_camera_zoom(info.width, info.pixel_aspect);
                 position = [pos[0], pos[1], -zoom];
                 if kind == LayerKind::Camera {
                     set(tx, &path, "camera:zoom", Value::Float(zoom))?;
@@ -1626,6 +1626,8 @@ pub const LAYER_SWITCH_ATTRS: &[&str] = &[
     "label",
     "blend_mode",
     "preserve_transparency",
+    "guide",
+    "environment_layer",
 ];
 
 pub struct SetLayerAttr;
@@ -1636,7 +1638,8 @@ pub struct SetLayerAttrParams {
     pub layers: Vec<PrimPath>,
     /// One of the layer switches (`shy`, `locked`, `enabled` = Video,
     /// `effects_enabled` = Effect (fx), `audio_enabled`, `solo`, `collapse_transformation`, `motion_blur`,
-    /// `adjustment_layer`, `three_d`), `frame_blending` (`off` / `frame_mix` /
+    /// `adjustment_layer`, `three_d`, `preserve_transparency`, `guide`,
+    /// `environment_layer`), `frame_blending` (`off` / `frame_mix` /
     /// `pixel_motion`; the comp's `frame_blending` switch is set with `attr.set`), `quality` (`best` / `draft` /
     /// `wireframe`), `sampling` (`bilinear` / `bicubic`), `label` (0 = none, 1–16 = AE's label colours) or `blend_mode`
     /// (AE's 38 modes, `multiply` …).

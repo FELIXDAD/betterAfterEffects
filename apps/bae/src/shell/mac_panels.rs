@@ -6,11 +6,9 @@ use objc2_foundation::{NSArray, NSString, NSURL};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
-use crate::files::UnsavedChoice;
 use crate::i18n::tr;
 
 unsafe extern "C" {
-    fn bae_confirm_close(view: *mut AnyObject, labels: &NSArray<NSString>) -> isize;
     fn bae_import_panel(
         view: *mut AnyObject,
         labels: &NSArray<NSString>,
@@ -44,22 +42,6 @@ fn labels(text: &[&str]) -> Retained<NSArray<NSString>> {
             .map(|s| NSString::from_str(s))
             .collect::<Vec<_>>(),
     )
-}
-
-pub fn confirm(window: Option<&Window>, question: &str) -> UnsavedChoice {
-    let labels = labels(&[
-        question,
-        tr("If you don't save, your changes will be lost."),
-        tr("Save"),
-        tr("Cancel"),
-        tr("Don't Save"),
-    ]);
-    // SAFETY: the main-thread caller owns the window and strings throughout the modal call.
-    match unsafe { bae_confirm_close(view(window), &labels) } {
-        0 => UnsavedChoice::Save,
-        2 => UnsavedChoice::DontSave,
-        _ => UnsavedChoice::Cancel,
-    }
 }
 
 pub fn import(window: Option<&Window>, title: &str) -> ImportSelection {

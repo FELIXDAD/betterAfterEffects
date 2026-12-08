@@ -766,7 +766,9 @@
 
   var app = {
     get project() { return project; },
-    get version() { return H("context").version; },
+    // Scripts check the After Effects version they run in: BAE answers as the
+    // After Effects it matches (26.2.1); bae.version is BAE's own.
+    get version() { return "26.2.1x2"; },
     get buildName() { return "BAE " + H("context").version; },
     get isWatchFolder() { return false; },
     get isRenderEngine() { return false; },
@@ -819,10 +821,26 @@
     sleep: function () {},
     global: g,
     get os() { return "BAE"; },
-    get version() { return H("context").version; },
-    get fileName() { return ""; },
+    // ExtendScript's version in After Effects 26.
+    get version() { return "4.5.6"; },
+    get fileName() { return H("context").file || ""; },
+    // Runs a script file (.jsx or .jsxbin) in the global scope.
+    evalFile: function (file) {
+      var f = file instanceof g.File ? file : new g.File(String(file));
+      if (!f.open("r")) throw new Error("File or folder does not exist: " + f.fsName);
+      var source = f.read();
+      f.close();
+      return (0, eval)(H("scriptText", { source: source }));
+    },
+    // `#include "file"`: relative to the including script.
+    _include: function (path) {
+      var name = g.$.fileName;
+      var relative = !/^(?:[A-Za-z]:[\\/]|[\\/~])/.test(path);
+      return g.$.evalFile(relative && name ? new g.File(name).parent.fsName + "/" + path : path);
+    },
   };
   g.bae = {
+    get version() { return H("context").version; },
     copyLayersToComp: function (layers, comp) {
       return H("copyLayersToComp", {layers: layers, comp: comp});
     },

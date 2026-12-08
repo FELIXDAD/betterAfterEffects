@@ -68,6 +68,7 @@ impl Embedded {
             out.push(Builtin {
                 info,
                 implementation: Implementation::Declarative(fx),
+                prepare: None,
                 alias: None,
             });
         }

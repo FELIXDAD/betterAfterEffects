@@ -19,6 +19,7 @@
 pub mod a11y;
 pub mod action;
 pub mod agent;
+pub mod clicks;
 pub mod color_picker;
 pub mod dialog;
 pub mod dock;

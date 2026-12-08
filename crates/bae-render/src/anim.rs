@@ -115,6 +115,21 @@ pub struct AnimEvaluator {
     /// moves costs no deep clone, hash or JSON per frame. Swept after each
     /// top-level conversion.
     customs: rustc_hash::FxHashMap<PrimPath, (CustomContent, bool)>,
+    /// [`font_revision`] when `customs` were made.
+    fonts: u64,
+}
+
+/// Bumped when the fonts text can use change ([`fonts_changed`]).
+static FONT_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The installed fonts or a project's fonts changed: text layers are laid
+/// out and drawn again (their content hashes change).
+pub fn fonts_changed() {
+    FONT_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn font_revision() -> u64 {
+    FONT_REVISION.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 impl AnimEvaluator {
@@ -137,6 +152,7 @@ impl AnimEvaluator {
             proxies: ProxyUse::None,
             warnings: Vec::new(),
             customs: rustc_hash::FxHashMap::default(),
+            fonts: font_revision(),
         }
     }
 
@@ -211,7 +227,9 @@ impl AnimEvaluator {
             .as_ref()
             .and_then(|v| v.value("kind").and_then(|k| k.as_str().map(str::to_owned)));
         FootageRef {
+            name: crate::input::item_name_of(stage, item),
             file_revision: view.as_ref().map_or(0, bae_model::asset::file_revision),
+            exr_root_rgba: view.as_ref().is_some_and(bae_model::asset::exr_root_rgba),
             psd_layer: None,
             file,
             size: (size[0] > 0 && size[1] > 0).then_some(size),
@@ -326,6 +344,10 @@ impl AnimEvaluator {
             && let Some(preview) = &mut self.preview_audio
         {
             preview.begin(stage, ec);
+        }
+        if depth == 0 && self.fonts != font_revision() {
+            self.fonts = font_revision();
+            self.customs.clear();
         }
         for e in &ec.errors {
             self.warn(format!("{}.{}: {}", e.prim, e.attr, e.message));
@@ -716,7 +738,11 @@ impl AnimEvaluator {
             .and_then(|v| v.value("duration"))
             .and_then(Value::as_time)
             .unwrap_or(Time::MAX);
-        let timing = bae_anim::layer_timing(&view, comp_duration);
+        let mut timing = bae_anim::layer_timing(&view, comp_duration);
+        // A packaged trimmed clip: layer time `trim_start` is the file's start.
+        if let Some(start) = bae_model::AssetFile::from_prim(&asset).and_then(|f| f.trim_start) {
+            timing.start_time = timing.comp_time(start);
+        }
         let count = (duration * f64::from(RATE)).round().max(1.0) as usize;
         let samples = if let Some(preview) = &mut self.preview_audio {
             match preview.source(&asset, timing.layer_time(ec.time), &mut self.spectrum_plans) {
@@ -823,6 +849,8 @@ impl AnimEvaluator {
                         serde_json::to_vec(doc).unwrap_or_default().hash(h);
                     }
                     hash_prims(&l.text_animators, h);
+                    l.text_fill_and_stroke.hash(h);
+                    font_revision().hash(h);
                     // Per-character 3D draws the characters as planes.
                     l.switches.per_char_3d.hash(h);
                     // Text on a path: its options and the mask's shape.
@@ -881,7 +909,7 @@ impl AnimEvaluator {
                     width: info.width,
                     height: info.height,
                 },
-                "footage" | "sequence"
+                "footage" | "sequence" | "placeholder"
                     if let Some((proxy, file)) = self.proxy_for(stage, asset, false) =>
                 {
                     LayerContent::Footage(Self::proxy_footage(
@@ -893,11 +921,17 @@ impl AnimEvaluator {
                         *time,
                     ))
                 }
-                "footage" | "sequence" => LayerContent::Footage(FootageRef {
+                // A placeholder (AE File ▸ Import ▸ Placeholder) has no file:
+                // AE's colour bars.
+                "footage" | "sequence" | "placeholder" => LayerContent::Footage(FootageRef {
                     asset: asset.clone(),
+                    name: crate::input::item_name_of(stage, asset),
                     file_revision: stage
                         .prim(asset)
                         .map_or(0, |v| bae_model::asset::file_revision(&v)),
+                    exr_root_rgba: stage
+                        .prim(asset)
+                        .is_some_and(|v| bae_model::asset::exr_root_rgba(&v)),
                     psd_layer: stage
                         .prim(asset)
                         .and_then(|v| bae_model::psd::LayerImage::from_asset(&v)),
@@ -910,7 +944,11 @@ impl AnimEvaluator {
                         None => None,
                     },
                     size: (info.width > 0 && info.height > 0).then_some([info.width, info.height]),
-                    source_time: *time,
+                    // A packaged trimmed clip starts later in the item's time.
+                    source_time: stage
+                        .prim(asset)
+                        .and_then(|v| bae_model::AssetFile::from_prim(&v))
+                        .map_or(*time, |f| f.file_time(*time)),
                     alphabetical: stage.prim(asset).is_some_and(|view| {
                         view.value("sequence:pattern")
                             .and_then(|v| v.as_str())
@@ -1108,6 +1146,7 @@ fn same_drawing(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
             }
             LayerKind::Text => {
                 a.text == b.text
+                    && a.text_fill_and_stroke == b.text_fill_and_stroke
                     && a.switches.per_char_3d == b.switches.per_char_3d
                     && a.text_animators == b.text_animators
                     && a.text_path == b.text_path

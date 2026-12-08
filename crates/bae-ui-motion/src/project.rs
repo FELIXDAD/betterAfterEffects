@@ -137,6 +137,9 @@ pub struct ProjectPanel {
     /// frame, and walking every item (a heavy project has hundreds) took a
     /// tenth of the UI thread while scrubbing.
     rows_cache: std::cell::RefCell<Option<RowsCache>>,
+    /// Footage whose file is missing or cannot be read (AE's colour-bars
+    /// icon and italic name).
+    footage_status: crate::footage_status::FootageStatus,
 }
 
 struct RowsCache {
@@ -204,9 +207,7 @@ fn comps_missing_effects(
 /// Comps with a text layer using a font that is not installed (once the
 /// installed fonts are indexed; before that nothing counts as missing).
 fn comps_missing_fonts(stage: &Stage) -> HashSet<PrimPath> {
-    let Some(catalog) = crate::ae_panels::character::font_menu::CATALOG
-        .get()
-        .filter(|c| c.indexed())
+    let Some(catalog) = crate::ae_panels::character::font_menu::catalog().filter(|c| c.indexed())
     else {
         return HashSet::new();
     };
@@ -276,6 +277,35 @@ pub(crate) fn item_kind(stage: &Stage, path: &PrimPath) -> Option<ItemKind> {
     } else {
         None
     }
+}
+
+/// An item's name in its row, clipped with an ellipsis; italic for footage
+/// that cannot be shown (AE).
+fn name_text(
+    p: &egui::Painter,
+    pos: egui::Pos2,
+    name: &str,
+    color: egui::Color32,
+    max_w: f32,
+    italic: bool,
+) {
+    if !italic {
+        widgets::clipped_text(p, pos, name, theme::body(), color, max_w);
+        return;
+    }
+    let mut job = egui::text::LayoutJob::single_section(
+        name.to_owned(),
+        egui::TextFormat {
+            italics: true,
+            ..egui::TextFormat::simple(theme::body(), color)
+        },
+    );
+    job.wrap.max_width = max_w;
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('…');
+    let galley = p.layout_job(job);
+    p.galley(pos - vec2(0.0, galley.size().y / 2.0), galley, color);
 }
 
 /// AE 26: 18 pt rows, each above a 1 pt line.
@@ -426,12 +456,21 @@ impl ProjectPanel {
                 Some(ItemKind::Folder) => Icon::Folder,
                 _ => Icon::Footage,
             };
-            icons::paint(
-                p,
-                Rect::from_center_size(thumb.center(), vec2(20.0, 20.0)),
-                icon,
-                color::ICON_DIM,
-            );
+            // AE: a missing item's thumbnail is its colour bars.
+            if self
+                .footage_status
+                .items(stage, cx.resources, ui.ctx())
+                .contains_key(path)
+            {
+                crate::footage_status::paint_icon(p, thumb.shrink(1.0));
+            } else {
+                icons::paint(
+                    p,
+                    Rect::from_center_size(thumb.center(), vec2(20.0, 20.0)),
+                    icon,
+                    color::ICON_DIM,
+                );
+            }
             thumb.right() + 5.0
         };
         let mut y = rect.top() + 7.5;
@@ -738,6 +777,7 @@ impl Panel for ProjectPanel {
                 .is_some_and(|f| proxy_files.resolve(&f).is_missing())
         };
         let rows = self.rows(stage, base, effects.as_ref());
+        let unavailable = self.footage_status.items(stage, cx.resources, ui.ctx());
         let footer_h = 25.0;
         // The 20 pt header (with its lines) above the list, the column
         // scroll bar and the footer below it.
@@ -809,7 +849,11 @@ impl Panel for ProjectPanel {
                 // Rows touch: each is 18 pt plus its line (AE).
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (i, row) in rows.iter().enumerate() {
-                    let (id, rect) = ui.allocate_space(vec2(width, ROW_H));
+                    let (_, rect) = ui.allocate_space(vec2(width, ROW_H));
+                    // Keyed by the item, so a press and its release (and the
+                    // clicks of a double-click) land on the same row whatever
+                    // selecting it changes above.
+                    let id = ui.make_persistent_id(("project_row", row.path.as_str()));
                     if self.scroll_to.as_ref() == Some(&row.path) {
                         ui.scroll_to_rect(rect, Some(egui::Align::Center));
                         self.scroll_to = None;
@@ -892,7 +936,14 @@ impl Panel for ProjectPanel {
                     };
                     let p = ui.painter();
                     let icon_rect = Rect::from_center_size(pos2(x + 9.5, rect.center().y), vec2(15.0, 15.0));
-                    icons::paint(p, icon_rect, icon, color::ICON);
+                    // AE: footage that cannot be shown has the colour-bars
+                    // icon and an italic name.
+                    let unavailable = unavailable.get(&row.path);
+                    if unavailable.is_some() {
+                        crate::footage_status::paint_icon(p, icon_rect);
+                    } else {
+                        icons::paint(p, icon_rect, icon, color::ICON);
+                    }
                     x += 21.0;
                     // The outline a drag carries (AE): the icon and the name column.
                     let name_rect = Rect::from_min_max(
@@ -921,9 +972,14 @@ impl Panel for ProjectPanel {
                     } else if selected {
                         let field = Rect::from_min_max(pos2(x - 2.0, rect.top()), pos2(rect.left() + name_right - 2.0, rect.bottom() - 1.0));
                         p.rect_filled(field, 0.0, color::TEXT);
-                        widgets::clipped_text(p, pos2(x, rect.center().y), &name, theme::body(), color::PANEL_DARK_TEXT, rect.left() + name_right - x - 4.0);
+                        name_text(p, pos2(x, rect.center().y), &name, color::PANEL_DARK_TEXT, rect.left() + name_right - x - 4.0, unavailable.is_some());
                     } else {
-                        widgets::clipped_text(p, pos2(x, rect.center().y), &name, theme::body(), color::TEXT, rect.left() + name_right - x - 4.0);
+                        name_text(p, pos2(x, rect.center().y), &name, color::TEXT, rect.left() + name_right - x - 4.0, unavailable.is_some());
+                    }
+                    if let Some(why) = unavailable
+                        && resp.hovered()
+                    {
+                        resp.clone().on_hover_text(why.describe());
                     }
                     for &(col, x) in &cells {
                         if col.title == "Name" || col.title == "Label" { continue; }
@@ -947,7 +1003,7 @@ impl Panel for ProjectPanel {
                             s.selected_items = vec![row.path.clone()];
                         }
                     }
-                    if resp.double_clicked() {
+                    if bae_ui::clicks::double_clicked(&resp) {
                         match row.kind {
                             ItemKind::Comp => open_comp = Some(row.path.clone()),
                             // AE: footage and solids open in the Footage panel.
@@ -1008,7 +1064,7 @@ impl Panel for ProjectPanel {
                     if resp.clicked() {
                         session.lock().selected_items.clear();
                     }
-                    if resp.double_clicked() {
+                    if bae_ui::clicks::double_clicked(&resp) {
                         cx.invoke(crate::actions::ids::IMPORT_FILE);
                     }
                     common::context_menu(&resp, &mut |ui| {
@@ -1025,8 +1081,8 @@ impl Panel for ProjectPanel {
         }
 
         // Footer (AE 26): a black line, then at the left Interpret Footage,
-        // New Folder, New Composition, the project's color depth in a field
-        // and Delete.
+        // New Folder, New Composition, project render settings, the project's
+        // color depth in a field and Delete.
         let (foot, _) = ui.allocate_exact_size(vec2(width, footer_h), Sense::hover());
         ui.painter().hline(
             foot.x_range(),
@@ -1056,6 +1112,12 @@ impl Panel for ProjectPanel {
         }
         if new_comp_button.clicked() {
             menu_new_comp = true;
+        }
+        // AE 26: a rocket (the project's renderer) opens Project Settings.
+        const RENDER_TIP: &str =
+            "Click to open Project Settings and adjust project render settings.";
+        if button(ui, 82.0, Icon::Launch, RENDER_TIP).clicked() {
+            cx.invoke("motion.file.project_settings");
         }
         // AE: the project's color depth; a click opens Project Settings.
         let depth = project_depth(stage);
@@ -1092,10 +1154,8 @@ impl Panel for ProjectPanel {
         if menu_new_folder {
             crate::actions::new_folder(cx, &session);
         }
-        if !delete.is_empty() {
-            cx.invoke_with("item.delete", json!({"paths": delete}));
-            session.lock().selected_items.clear();
-        }
+        // AE asks first when the items are in use.
+        crate::dialogs::delete_items::delete(cx, delete, true);
         if let Some(asset) = open_footage {
             session.lock().footage_view = Some(asset);
             cx.invoke_with(
@@ -1138,7 +1198,21 @@ impl Panel for ProjectPanel {
                     .find(|(r, _)| r.contains(p))
                     .map(|(_, f)| f.clone())
             });
-            crate::import::drop_paths(cx, &dropped, folder, None);
+            // AE projects dropped here are imported, as in AE; a BAE
+            // project opens.
+            crate::import::take_drop(ui.ctx());
+            let (projects, files): (Vec<_>, Vec<_>) = dropped
+                .into_iter()
+                .partition(|p| crate::import::is_bae_project(p));
+            if let Some(project) = projects.first() {
+                cx.invoke_with(
+                    bae_ui::action::ids::OPEN_PROJECT,
+                    serde_json::json!({ "path": project }),
+                );
+            }
+            if !files.is_empty() {
+                crate::import::drop_paths(cx, &files, folder, None);
+            }
         }
         // Footage and comps dragged onto New Composition: New Comp from
         // Selection with them (AE: one item makes its comp and opens it).
@@ -1288,12 +1362,10 @@ impl Panel for ProjectPanel {
             }
             return true;
         }
-        if action.id == crate::actions::ids::DELETE {
+        let clear = action.id == crate::actions::ids::CLEAR_WITHOUT_WARNING;
+        if clear || action.id == crate::actions::ids::DELETE {
             let items = session.lock().selected_items.clone();
-            if !items.is_empty() {
-                cx.invoke_with("item.delete", json!({"paths": items}));
-                session.lock().selected_items.clear();
-            }
+            crate::dialogs::delete_items::delete(cx, items, !clear);
             return true;
         }
         crate::actions::handle(action, cx, &session)
@@ -1322,18 +1394,31 @@ fn describe(stage: &Stage, path: &PrimPath, kind: ItemKind) -> (String, String, 
                 (Some(w), Some(h)) => format!("{w} × {h}"),
                 _ => String::new(),
             };
-            let placeholder = v
-                .as_ref()
-                .and_then(|v| query::static_value(v, "kind"))
+            (
+                tr(type_name(stage, path, kind)).to_owned(),
+                size,
+                String::new(),
+            )
+        }
+    }
+}
+
+/// The Type column's text for an item (English, for `tr`).
+pub(crate) fn type_name(stage: &Stage, path: &PrimPath, kind: ItemKind) -> &'static str {
+    match kind {
+        ItemKind::Folder => "Folder",
+        ItemKind::Comp => "Composition",
+        ItemKind::Solid => "Solid",
+        ItemKind::Footage => {
+            let placeholder = stage
+                .prim(path)
+                .and_then(|v| query::static_value(&v, "kind"))
                 .is_some_and(|k| matches!(k, Value::Enum(k) if k == "placeholder"));
-            let ty = if kind == ItemKind::Solid {
-                "Solid"
-            } else if placeholder {
+            if placeholder {
                 "Placeholder"
             } else {
                 "Footage"
-            };
-            (tr(ty).to_owned(), size, String::new())
+            }
         }
     }
 }
@@ -1341,6 +1426,14 @@ fn describe(stage: &Stage, path: &PrimPath, kind: ItemKind) -> (String, String, 
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    (
+        "The file is missing. Colour bars are shown instead.",
+        "文件缺失，显示为彩条。",
+    ),
+    (
+        "BAE cannot read this file. Colour bars are shown instead.",
+        "BAE 无法读取此文件，显示为彩条。",
+    ),
     // Footer: the project color depth button opens Project Settings.
     // Project panel
     ("Name", "名称"),
@@ -1360,7 +1453,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("New Folder", "新建文件夹"),
     // Items dragged onto a folder (`item.move`).
     ("Move Items", "移动项目"),
-    ("Open in Timeline", "在时间轴中打开"),
+    ("Open in Timeline", "在时间轴内打开"),
     ("Rename", "重命名"),
     ("Delete", "删除"),
     ("Add to Composition", "添加到合成"),

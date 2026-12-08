@@ -76,11 +76,23 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     if !is_subcommand {
         bae_ui_motion::register_preset_index(&mut app, dirs.data.join("Presets"));
     }
-    let prefs = if global.smoke_test.is_some() {
+    let prefs = std::sync::Arc::new(if global.smoke_test.is_some() {
         bae_prefs::PrefsStore::default()
     } else {
         bae_prefs::PrefsStore::open(dirs.config_file(bae_prefs::FILE_NAME)).0
+    });
+    // Scripts run from the menus, `bae --headless` and MCP all write files
+    // only with "Allow Scripts to Write Files and Access Network".
+    if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
+        desktop.use_preferences(&prefs);
+    }
+    // Preferences ▸ Memory & CPU ▸ Maximum GPU Memory Usage, also when it
+    // changes.
+    let gpu_percent = |p: &bae_prefs::Preferences| {
+        p.int(bae_prefs::keys::MAX_GPU_MEMORY_PERCENT).clamp(0, 100) as u32
     };
+    bae_media::memory::set_max_percent(gpu_percent(&prefs.current()));
+    prefs.subscribe(move |p| bae_media::memory::set_max_percent(gpu_percent(p)));
     #[cfg(windows)]
     bae_media::media_foundation::set_hardware_decoding(
         prefs

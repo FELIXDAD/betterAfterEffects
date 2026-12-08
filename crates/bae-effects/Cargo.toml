@@ -8,6 +8,9 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+rayon.workspace = true
+
 [dependencies]
 bae-vision.workspace = true
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }

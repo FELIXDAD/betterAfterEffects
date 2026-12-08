@@ -34,7 +34,7 @@
 mod blur;
 pub mod catalog;
 mod categories;
-pub use categories::channel_3d::settings as exr_controls;
+pub use bae_model::effect::exr as exr_controls;
 mod common;
 pub mod effects;
 pub use categories::matte::fill::content_aware_fill;
@@ -42,6 +42,10 @@ mod gpu;
 mod module;
 mod obsolete;
 mod params;
+#[cfg(windows)]
+mod project_warmup;
+#[cfg(windows)]
+pub use project_warmup::{prepare_distribution, prepare_project};
 pub mod profile;
 mod target;
 
@@ -94,6 +98,7 @@ pub struct Builtin {
     pub info: EffectInfo,
     /// Implementation.
     pub implementation: Implementation,
+    prepare: Option<Prewarm>,
     alias: Option<Arc<obsolete::Alias>>,
 }
 
@@ -149,6 +154,10 @@ impl Builtin {
 struct Forward(Arc<dyn TargetEffect>);
 
 impl Effect for Forward {
+    fn filters_transformed_vectors(&self) -> bool {
+        self.0.filters_transformed_vectors()
+    }
+
     fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
         self.0.scene_lights(p)
     }
@@ -233,6 +242,22 @@ type Prewarm = fn(&gpu::Runtime, wgpu::TextureFormat) -> Result<(), RenderError>
 struct Registry {
     effects: Vec<Builtin>,
     prewarm: Vec<Prewarm>,
+}
+
+impl Registry {
+    fn native(&mut self, prepare: Prewarm, effects: impl IntoIterator<Item = Builtin>) {
+        if !self
+            .prewarm
+            .iter()
+            .any(|&f| std::ptr::fn_addr_eq(f, prepare))
+        {
+            self.prewarm.push(prepare);
+        }
+        self.effects.extend(effects.into_iter().map(|mut effect| {
+            effect.prepare = Some(prepare);
+            effect
+        }));
+    }
 }
 
 fn registry() -> &'static Registry {
@@ -365,6 +390,7 @@ fn rust_builtin(
             param_options_zh: rust_options_zh(def),
         },
         implementation: Implementation::Rust(fx),
+        prepare: None,
         alias: None,
     }
 }

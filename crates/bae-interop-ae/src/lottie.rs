@@ -14,13 +14,18 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
+use bae_model::gradient::GradientColors;
 use bae_model::{AttrSpec, Interpolation, Keyframe, PrimTree, PrimType, TextDocument, Time, Value};
 use serde_json::{Map, Value as Json, json};
 
-use crate::export::{GRAD_COLORS, GRAD_STOPS};
+use crate::export::{GRAD_COLORS, GRAD_OPACITY_STOPS, GRAD_STOPS};
 use crate::format::{Interchange, ReportItem};
 use crate::mapping;
 use crate::names::{self, Segment};
+
+/// Stops added in each gap of a gradient whose midpoint is not 50 % (Lottie
+/// has no midpoints).
+const MIDPOINT_STOPS: usize = 7;
 
 /// The animation and what it left out.
 pub struct Lottie {
@@ -454,11 +459,13 @@ impl<'a> Exporter<'a> {
             "luma_inverted" => Some(4),
             _ => None,
         };
-        if let Some(tt) = tt {
+        // Only with its matte layer: a type without one does nothing (AE
+        // 2023+), while Lottie would matte with the layer above.
+        if let Some(tt) = tt
+            && let Some(i) = prim_ref(layer, "track_matte_layer").and_then(|p| index.get(p))
+        {
             l.insert("tt".into(), json!(tt));
-            if let Some(i) = prim_ref(layer, "track_matte_layer").and_then(|p| index.get(p)) {
-                l.insert("tp".into(), json!(i));
-            }
+            l.insert("tp".into(), json!(i));
         }
         let masks = self.masks(layer, path, clock);
         if !masks.is_empty() {
@@ -911,14 +918,45 @@ impl<'a> Exporter<'a> {
                 s.insert(key.into(), v);
             }
         }
-        let stops = item
-            .spec
-            .attrs
-            .get(GRAD_STOPS)
-            .and_then(|a| a.value.as_ref())
-            .and_then(Value::as_f64)
-            .map_or(2, |n| n as i64);
+        let setting = |name: &str| {
+            item.spec
+                .attrs
+                .get(name)
+                .and_then(|a| a.value.as_ref())
+                .and_then(Value::as_f64)
+                .map(|n| n.max(0.0) as usize)
+        };
+        let mut stops = setting(GRAD_STOPS).unwrap_or(2);
+        let opacity = setting(GRAD_OPACITY_STOPS).unwrap_or(0);
         let colors = match prop(item, &[GRAD_COLORS]) {
+            // Lottie has no midpoints: gaps whose midpoint is not 50 % get
+            // stops on AE's curve.
+            Some(p) if opacity > 0 => {
+                let mut p = p.into_owned();
+                let parse = |v: &Value| match v {
+                    Value::FloatList(l) => Some(GradientColors::parse(l, stops, opacity)),
+                    _ => None,
+                };
+                let values = || p.value.iter().chain(p.keyframes.values().map(|k| &k.value));
+                // As many stops in every key.
+                let curved = values().filter_map(parse).any(|g| g.has_midpoints());
+                let extra = if curved { MIDPOINT_STOPS } else { 0 };
+                let mut baked = stops;
+                let mut bake = |v: &mut Value| {
+                    if let Some(g) = parse(v) {
+                        let (flat, n) = g.baked(extra);
+                        (*v, baked) = (Value::FloatList(flat), n);
+                    }
+                };
+                if let Some(v) = &mut p.value {
+                    bake(v);
+                }
+                for k in p.keyframes.values_mut() {
+                    bake(&mut k.value);
+                }
+                stops = baked;
+                self.animated(&p, clock, Kind::Plain, path)
+            }
             Some(p) => self.animated(&p, clock, Kind::Plain, path),
             None => {
                 self.left_out(path, "gradient colors (black to white used)");

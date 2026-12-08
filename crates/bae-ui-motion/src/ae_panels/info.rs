@@ -4,7 +4,7 @@
 //! name, duration and In / Out, or while a layer is moved its position and how
 //! far it moved. The panel menu picks how colors read (AE's eight modes).
 
-use bae_model::{PrimPath, Stage};
+use bae_model::{PrimPath, Stage, Time};
 use bae_ui::{Panel, PanelContext, tr};
 use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
@@ -38,6 +38,62 @@ pub fn expressions_note(pasted: bool, n: usize) -> String {
         (true, false) => "Pasted {n} Expressions",
     };
     tr(template).replace("{n}", &n.to_string())
+}
+
+/// AE's Cmd/Ctrl+Alt+E: the name of the file footage layer `layer` shows at
+/// `comp_time`; for an image sequence the frame's own file ("shot_0012.png").
+/// `None` for layers without a footage file.
+pub fn frame_file_name(stage: &Stage, layer: &PrimPath, comp_time: Time) -> Option<String> {
+    let view = stage.prim(layer)?;
+    let source = view.value("source")?.as_prim_ref()?.clone();
+    let item = stage.prim(&source)?;
+    let file = bae_model::asset::AssetFile::from_prim(&item)?;
+    let original = file.original.replace('\\', "/");
+    let name = original.rsplit('/').next().unwrap_or(&original).to_owned();
+    if item
+        .value("kind")
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .as_deref()
+        != Some("sequence")
+    {
+        return Some(name);
+    }
+    // The pattern numbers the frames (name_####.png); alphabetical sequences
+    // keep the first file's name.
+    let pattern = item
+        .value("sequence:pattern")
+        .and_then(|v| v.as_str().map(str::to_owned));
+    let Some((head, tail, width)) = pattern.as_deref().and_then(split_pattern) else {
+        return Some(name);
+    };
+    let source_time = if view.value("time_remap_enabled").and_then(|v| v.as_bool()) == Some(true) {
+        bae_anim::evaluate_attribute(stage, layer, "time_remap", comp_time)
+            .ok()
+            .and_then(|v| v.as_time())?
+    } else {
+        bae_motion::query::layer_timing(stage, layer).layer_time(comp_time)
+    };
+    let rate = match item.value("frame_rate") {
+        Some(bae_model::Value::FrameRate(r)) => *r,
+        _ => bae_model::FrameRate::FPS_30,
+    };
+    let count = item
+        .value("duration")
+        .and_then(|v| v.as_time())
+        .map_or(1, |d| rate.time_to_frame(d).max(1));
+    let index = rate.time_to_frame(source_time).clamp(0, count - 1);
+    let first = item
+        .value("sequence:first_frame")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0) as i64;
+    Some(format!("{head}{:0width$}{tail}", first + index))
+}
+
+/// A sequence pattern's parts around its run of `#`: (before, after, digits).
+fn split_pattern(pattern: &str) -> Option<(&str, &str, usize)> {
+    let start = pattern.find('#')?;
+    let width = pattern[start..].chars().take_while(|c| *c == '#').count();
+    Some((&pattern[..start], &pattern[start + width..], width))
 }
 
 /// How colors read (the panel menu, AE's order).

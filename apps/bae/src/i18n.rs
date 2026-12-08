@@ -31,6 +31,10 @@ const ZH: &[(&str, &str)] = &[
         "BAE is using software rendering. Check that a hardware GPU driver is available.",
         "BAE 正在使用软件渲染。请检查显卡驱动是否可用。",
     ),
+    (
+        "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.",
+        "BAE 的显存已用完。已丢弃缓存的帧，以便继续工作。如果再次出现，请在“首选项 > 内存和 CPU”中调低“最大显存占用”，或退出其他使用显卡的应用程序。",
+    ),
     ("Window", "窗口"),
     // File > Import > File: the options of the import dialog (AE 26's terms).
     ("{} Sequence", "{} 序列"),
@@ -62,6 +66,22 @@ const ZH: &[(&str, &str)] = &[
     ("English", "English"),
     // File commands and their dialogs
     ("Open Project", "打开项目"),
+    ("Opening project...", "正在打开项目..."),
+    ("After Effects Project (.aep)", "After Effects 项目 (.aep)"),
+    // Home screen (AE 26's com.adobe.ccx.start strings, zh_CN).
+    ("New project", "新建项目"),
+    ("Open project", "打开项目"),
+    ("Animate your compositions", "将合成内容制成动画"),
+    ("New file", "新文件"),
+    ("New Team Project", "新建团队项目"),
+    ("Open Team Project", "打开团队项目"),
+    ("BAE has no team projects yet.", "BAE 目前还没有团队项目。"),
+    ("Recent", "最近使用项"),
+    ("Just now", "刚刚"),
+    ("{n} min ago", "{n} 分钟前"),
+    ("{n} hr ago", "{n} 小时前"),
+    ("Yesterday", "昨天"),
+    ("{n} days ago", "{n} 天前"),
     // Crash Repair Options at the launch after a crash (AE 26's words; BAE's
     // Safe Mode only leaves out installed plugins).
     ("Crash Repair Options", "崩溃修复选项"),
@@ -83,13 +103,10 @@ const ZH: &[(&str, &str)] = &[
         "BAE 项目（.baez、project.json）",
     ),
     ("Format:", "格式："),
+    // AE 2026 zh_CN: SaveAlert.
     (
         "Save changes to “{}” before closing?",
-        "关闭前是否保存对“{}”的更改？",
-    ),
-    (
-        "If you don't save, your changes will be lost.",
-        "如果不保存，你的更改将会丢失。",
+        "是否在关闭前保存对“{}”所做的更改？",
     ),
     ("Don't Save", "不保存"),
     (
@@ -105,21 +122,25 @@ const ZH: &[(&str, &str)] = &[
         "“{file}” is a folder but not a BAE project. Choose another name.",
         "“{file}”是一个文件夹，但不是 BAE 项目。请换一个名字。",
     ),
-    ("Empty Disk Cache", "清空磁盘缓存"),
-    // AE 26: $$$/AE/Egg/Dialog/DiskCache/Emptying3DCache/Title, EmptyingAllCache/Title.
-    ("Empty 3D Cache", "清空 3D 缓存"),
-    ("Empty All Caches", "清空所有缓存"),
+    // Edit > Purge > All Cache... / All 3D Cache... (AE 26's Clear Disk Cache
+    // and Clear 3D Cache dialogs).
+    ("Clear Disk Cache", "清除磁盘缓存"),
+    ("Clear 3D Cache", "清除 3D 缓存"),
     (
-        "Delete everything in the 3D cache?",
-        "是否确实要删除 3D 缓存中的所有内容？",
+        "Are you sure you want to delete all files ({size}) from your disk cache?",
+        "是否确实要将磁盘缓存中的所有文件 ({size}) 删除？",
     ),
     (
-        "Delete cached preview frames and everything in the 3D cache?",
-        "是否确实要删除缓存的预览帧和 3D 缓存中的所有内容？",
+        "Are you sure you want to delete all files ({size}) from your 3D cache?",
+        "是否确实要将所有文件 ({size}) 从 3D 缓存中删除？",
     ),
     (
-        "Delete cached preview frames from this folder?",
-        "清除此文件夹中的预览帧缓存？",
+        "Clear disk cache for all versions.",
+        "清除所有版本的磁盘缓存。",
+    ),
+    (
+        "Clear 3D cache for all versions.",
+        "清除所有版本的 3D 缓存。",
     ),
     ("Could not open the project.", "无法打开项目。"),
     ("RAM Available for BAE:", "BAE 可用内存："),
@@ -190,6 +211,7 @@ const ZH: &[(&str, &str)] = &[
     // bae pack
     ("packed", "已打包"),
     ("asset file(s)", "个素材文件"),
+    ("trimmed", "已裁片"),
     ("warning", "警告"),
     (
         "“{file}” already exists; use --overwrite to replace it.",
@@ -319,9 +341,11 @@ mod tests {
                 "BAE Project",
                 "BAE Package",
                 "BAE Project (.baez, project.json)",
+                "All Acceptable Files",
+                "After Effects Project (.aep)",
+                "Opening project...",
                 "Format:",
                 "Save changes to “{}” before closing?",
-                "If you don't save, your changes will be lost.",
                 "Save",
                 "Don't Save",
                 "Cancel",

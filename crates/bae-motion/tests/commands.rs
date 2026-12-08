@@ -2367,6 +2367,24 @@ fn set_track_matte_sets_type_source_and_hides_the_matte() {
         "layer.set_track_matte",
         json!({"layers": [a], "matte": "alpha"}),
     );
+    // A type for a layer without a matte layer: the layer above, stored (a
+    // type alone does nothing, AE 2023+) and hidden.
+    let c = fx.layer(&comp, "solid", json!({}));
+    let order = query::comp_layers(&fx.stage, &comp);
+    let i = order.iter().position(|l| *l == c).unwrap();
+    let (below, above) = (order[i + 1].clone(), c.clone());
+    assert_eq!(fx.value(&below, "track_matte_layer"), None);
+    fx.run(
+        "layer.set_track_matte",
+        json!({"layers": [below], "matte": "luma"}),
+    );
+    assert_eq!(
+        fx.value(&below, "track_matte_layer"),
+        Some(Value::PrimRef(above.clone()))
+    );
+    assert_eq!(fx.value(&above, "enabled"), Some(Value::Bool(false)));
+    fx.stage.undo(&fx.author).unwrap();
+    fx.stage.undo(&fx.author).unwrap();
     assert_eq!(
         fx.value(&a, "track_matte_layer"),
         Some(Value::PrimRef(b.clone()))

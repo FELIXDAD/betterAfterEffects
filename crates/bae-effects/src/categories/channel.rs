@@ -5,10 +5,7 @@ use crate::Registry;
 use crate::effects;
 
 pub(crate) fn register(registry: &mut Registry) {
-    registry.effects.extend(filters::entries());
-    registry.prewarm.push(filters::prewarm);
-    registry.prewarm.push(set_matte::prewarm);
-    registry.prewarm.push(effects::morphology::prewarm);
+    registry.native(filters::prewarm, filters::entries());
     packages(
         registry,
         &[
@@ -23,6 +20,9 @@ pub(crate) fn register(registry: &mut Registry) {
             embedded!("shift-channels", ["shaders/shift_channels.wgsl"]),
         ],
     );
-    registry.effects.push(set_matte::builtin());
-    registry.effects.push(effects::morphology::minimax());
+    registry.native(set_matte::prewarm, [set_matte::builtin()]);
+    registry.native(
+        effects::morphology::prewarm,
+        [effects::morphology::minimax()],
+    );
 }

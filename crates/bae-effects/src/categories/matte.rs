@@ -7,11 +7,16 @@ pub(crate) mod fill;
 mod roto;
 
 pub(crate) fn register(registry: &mut Registry) {
-    registry.effects.push(roto::builtin());
-    registry.prewarm.push(roto::prewarm);
+    registry.native(roto::prewarm, [roto::builtin()]);
     registry.prewarm.push(fill::prewarm);
-    registry.effects.push(keyer::builtin(keyer::Kind::Soft));
-    registry.effects.push(keyer::builtin(keyer::Kind::Hard));
-    registry.effects.push(effects::morphology::simple_choker());
-    registry.effects.push(effects::spatial::choker::builtin());
+    registry.native(keyer::prewarm, [keyer::builtin(keyer::Kind::Soft)]);
+    registry.native(keyer::prewarm, [keyer::builtin(keyer::Kind::Hard)]);
+    registry.native(
+        effects::morphology::prewarm,
+        [effects::morphology::simple_choker()],
+    );
+    registry.native(
+        effects::spatial::prewarm,
+        [effects::spatial::choker::builtin()],
+    );
 }

@@ -207,8 +207,27 @@ fn shape_item_attrs(ty: &PrimType) -> &'static [&'static str] {
         &["color", "opacity"]
     } else if *ty == PrimType::STROKE {
         &["color", "opacity", "width"]
-    } else if *ty == PrimType::GRADIENT_FILL || *ty == PrimType::GRADIENT_STROKE {
-        &["start_point", "end_point", "opacity"]
+    } else if *ty == PrimType::GRADIENT_FILL {
+        &[
+            "gradient_type",
+            "start_point",
+            "end_point",
+            "highlight_length",
+            "highlight_angle",
+            "colors",
+            "opacity",
+        ]
+    } else if *ty == PrimType::GRADIENT_STROKE {
+        &[
+            "gradient_type",
+            "start_point",
+            "end_point",
+            "highlight_length",
+            "highlight_angle",
+            "colors",
+            "opacity",
+            "width",
+        ]
     } else {
         &[]
     }
@@ -264,7 +283,14 @@ fn shape_nodes(stage: &Stage, parent: &PrimPath, layer: &PrimPath, out: &mut Vec
                 }
             }
         } else {
+            // AE shows a gradient's Highlight Length and Angle only when it is
+            // radial.
+            let linear = query::static_value(&view, "gradient_type")
+                .is_some_and(|v| v.as_str() == Some("linear"));
             for a in shape_item_attrs(&ty) {
+                if linear && a.starts_with("highlight_") {
+                    continue;
+                }
                 children.push(prop(stage, &c, a, false));
             }
         }
@@ -285,6 +311,11 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
         let mut children = vec![
             prop(stage, layer, "text:source", three_d),
             path_options(stage, layer, three_d),
+            Node::Group {
+                id: format!("{layer}#more_options"),
+                label: tr("More Options").to_owned(),
+                children: vec![prop(stage, layer, "text:fill_and_stroke", three_d)],
+            },
         ];
         for (i, a) in bae_motion::text_animators::animators_of(stage, layer)
             .iter()
@@ -499,7 +530,7 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
 }
 
 /// A camera's Camera Options, in AE's order.
-const CAMERA_OPTIONS: [&str; 13] = [
+pub(crate) const CAMERA_OPTIONS: [&str; 13] = [
     "camera:zoom",
     "camera:depth_of_field",
     "camera:focus_distance",
@@ -588,7 +619,7 @@ fn material_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
 
 /// A light's Light Options for its type, in AE's order: ambient lights have
 /// only intensity and colour, parallel lights no falloff, spots a cone.
-fn light_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
+pub(crate) fn light_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str> {
     let ty = stage
         .prim(layer)
         .and_then(|v| query::static_value(&v, "light:type"))
@@ -1058,6 +1089,21 @@ pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<
     {
         return Vec::new();
     }
+    // R on a 3D layer, camera or light: Orientation and X / Y / Z Rotation;
+    // A on a camera or light: Point of Interest (AE keeps it where other
+    // layers keep the anchor point).
+    let kind = query::layer_kind(stage, layer).unwrap_or_default();
+    let aims = matches!(kind.as_str(), "camera" | "light");
+    let three_d = aims || common::is_3d(stage, layer);
+    let shown_by = |a: &str, attr: &str| match a {
+        "transform:position" => bae_motion::dimensions::COMPONENTS.contains(&attr),
+        "transform:rotation" if three_d => matches!(
+            attr,
+            "transform:orientation" | "transform:rotation_x" | "transform:rotation_y"
+        ),
+        "transform:anchor_point" if aims => attr == "transform:point_of_interest",
+        _ => false,
+    };
     let mut all = Vec::new();
     flatten_props(&layer_tree(stage, layer), &mut all);
     all.into_iter()
@@ -1073,12 +1119,7 @@ pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<
                 Reveal::Modified => spec().is_some_and(|s| !s.is_empty()),
                 Reveal::Props(list) => list.iter().any(|(p, a)| p == path && a == attr),
                 Reveal::Attrs(list) => {
-                    path == layer
-                        && list.iter().any(|a| {
-                            a == attr
-                                || (a == "transform:position"
-                                    && bae_motion::dimensions::COMPONENTS.contains(&attr.as_str()))
-                        })
+                    path == layer && list.iter().any(|a| a == attr || shown_by(a, attr))
                 }
             }
         })

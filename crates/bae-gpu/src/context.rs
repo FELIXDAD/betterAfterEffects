@@ -266,6 +266,14 @@ impl LostState {
     }
 }
 
+static OUT_OF_MEMORY: AtomicU64 = AtomicU64::new(0);
+
+/// GPU allocations that failed for lack of memory (wgpu's out-of-memory
+/// errors no error scope caught), on every device of the process.
+pub fn out_of_memory_errors() -> u64 {
+    OUT_OF_MEMORY.load(Ordering::Relaxed)
+}
+
 /// Handle returned by [`GpuContext::on_device_lost`]; pass it to
 /// [`GpuContext::remove_device_lost_callback`] to unsubscribe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -511,6 +519,13 @@ impl GpuContext {
             let panic = desc.panic_on_uncaptured_error;
             device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
                 counter.fetch_add(1, Ordering::Relaxed);
+                if matches!(error, wgpu::Error::OutOfMemory { .. }) {
+                    // Not a bug: caches give memory back and BAE goes on
+                    // (bae_media::memory watches the count).
+                    OUT_OF_MEMORY.fetch_add(1, Ordering::Relaxed);
+                    tracing::error!("GPU out of memory: {error}");
+                    return;
+                }
                 if panic {
                     panic!("uncaptured wgpu error: {error}");
                 }
@@ -619,6 +634,37 @@ impl GpuContext {
     /// Why the device was lost, if it was.
     pub fn lost_info(&self) -> Option<DeviceLostInfo> {
         self.lost.info.lock().clone()
+    }
+
+    /// Why the driver removed the device, for error messages: D3D12's
+    /// `GetDeviceRemovedReason` (`DXGI_ERROR_DEVICE_HUNG`: a submission ran
+    /// past the system's timeout, about two seconds). `None` while the device
+    /// works and on other backends.
+    pub fn removed_reason(&self) -> Option<String> {
+        #[cfg(windows)]
+        {
+            if self.info.backend != wgpu::Backend::Dx12 {
+                return None;
+            }
+            // SAFETY: only reads the device's removal status; the guard is
+            // dropped before returning.
+            let device = unsafe { self.device().as_hal::<wgpu::hal::api::Dx12>() }?;
+            // SAFETY: a status query on the live COM pointer `device` holds.
+            let error = unsafe { device.raw_device().GetDeviceRemovedReason() }.err()?;
+            let code = error.code().0 as u32;
+            let name = match code {
+                0x887A_0005 => "DXGI_ERROR_DEVICE_REMOVED",
+                0x887A_0006 => "DXGI_ERROR_DEVICE_HUNG",
+                0x887A_0007 => "DXGI_ERROR_DEVICE_RESET",
+                0x887A_0020 => "DXGI_ERROR_DRIVER_INTERNAL_ERROR",
+                0x887A_0001 => "DXGI_ERROR_INVALID_CALL",
+                0x8007_000E => "E_OUTOFMEMORY",
+                _ => "",
+            };
+            Some(format!("{name} (0x{code:08X})").trim_start().to_owned())
+        }
+        #[cfg(not(windows))]
+        None
     }
 
     /// Number of uncaptured wgpu errors so far (logged unless

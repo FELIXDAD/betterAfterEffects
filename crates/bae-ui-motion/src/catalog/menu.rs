@@ -175,7 +175,7 @@ const FILE: &[Node] = &[
     sub(
         "Open Recent",
         &[
-            it(0, "(recent projects)", "motion.file.open_recent", "", B, Dynamic),
+            it(0, "(recent projects)", "file.open_recent", "", B, Dynamic),
         ],
     ),
     it(131076, "Browse in Bridge...", "motion.file.browse_in_bridge", "", B, Adobe),
@@ -247,6 +247,7 @@ const FILE: &[Node] = &[
         "Dependencies",
         &[
             it(22806529, "Collect Files...", "motion.file.collect_files", "", B, Done),
+            it(super::BAE_ONLY, "Package Project...", "motion.file.package_project", "", B, Done),
             SEP,
             it(22806531, "Consolidate All Footage", "motion.file.consolidate_all_footage", "", B, Done),
             it(22806532, "Remove Unused Footage", "motion.file.remove_unused_footage", "", B, Done),
@@ -690,7 +691,7 @@ const LAYER: &[Node] = &[
     ),
     it(393231, "3D Layer", "motion.layer.switch", r#"{"switch":"three_d"}"#, B, Done),
     it(393232, "Guide Layer", "motion.layer.switch", r#"{"switch":"guide"}"#, B, Done),
-    it(393233, "Environment Layer", "motion.layer.switch", r#"{"switch":"environment"}"#, B, Later),
+    it(393233, "Environment Layer", "motion.layer.switch", r#"{"switch":"environment_layer"}"#, B, Done),
     sub(
         "Markers",
         &[

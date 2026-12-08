@@ -820,7 +820,9 @@
             try {
                 if (layer.setTrackMatte && matteLayer && this.layers[matteLayer]) {
                     layer.setTrackMatte(this.layers[matteLayer].layer, type);
-                } else {
+                } else if (!layer.setTrackMatte) {
+                    // Before AE 2023 the matte is the layer above. From 2023 a
+                    // type without a matte layer does nothing (as in BAE).
                     layer.trackMatteType = type;
                 }
             } catch (e2) {
@@ -1298,9 +1300,21 @@
                 }
             }
         }
-        td.applyFill = o.apply_fill !== false;
+        // BAE's fill without color is transparent (AE: applyFill off).
+        td.applyFill = o.apply_fill !== false && !(o.fill_color && o.fill_color[3] === 0);
         if (o.fill_color) {
             td.fillColor = rgb(o.fill_color);
+        }
+        if (o.line_join) {
+            try {
+                td.lineJoinType = {
+                    miter: LineJoinType.LINE_JOIN_MITER,
+                    round: LineJoinType.LINE_JOIN_ROUND,
+                    bevel: LineJoinType.LINE_JOIN_BEVEL
+                }[o.line_join];
+            } catch (e6) {
+                // Before AE 24.0: no line join.
+            }
         }
         td.applyStroke = !!o.stroke_color;
         if (o.stroke_color) {

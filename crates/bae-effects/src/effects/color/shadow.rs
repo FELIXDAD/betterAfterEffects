@@ -145,7 +145,7 @@ impl TargetEffect for ShadowHighlight {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         // Written for full resolution: run on the input's texels.
-        crate::target::in_texel_space(target, input, roi, |target, input, roi| {
+        crate::target::in_texel_space(target, p, input, roi, |target, input, roi| {
             self.encode_texels(target, p, input, roi)
         })
     }

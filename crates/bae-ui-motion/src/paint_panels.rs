@@ -560,7 +560,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Set Paint Flow", "设置绘画流量"),
     (
         "Paint Tools - Go by Stroke Duration",
-        "绘图工具 - 按照描边持续时间移动",
+        "绘图工具 - 按照描边持续时间前进",
     ),
     (
         "Paint Tools - Go Back by Stroke Duration",

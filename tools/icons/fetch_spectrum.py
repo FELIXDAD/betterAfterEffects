@@ -61,10 +61,14 @@ WORKFLOW = [
     "TextAlignJustify", "TextSpaceBefore", "TextSpaceAfter", "TextIndentIncrease",
     # The empty Composition panel's Tip of the Day.
     "Tips",
+    # The Project panel's project render settings button (AE: a rocket).
+    "Launch",
+    # The Properties panel.
+    "InfoOutline", "Settings", "Add",
 ]
-# Large art (the empty Composition panel's buttons): the 24 px set (dist/24), whose
+# Large art (the empty Composition panel's buttons, the Home screen's line art): the 24 px set (dist/24), whose
 # strokes are thinner for their size.
-WORKFLOW_24 = ["Graphic", "VideoOutline"]
+WORKFLOW_24 = ["Graphic", "VideoOutline", "VectorDraw", "Box", "MovieCamera", "DeviceDesktop", "Play"]
 # Spectrum 1 UI icons (React components in src/), medium scale.
 UI = ["CheckmarkMedium", "ChevronDownMedium", "ChevronLeftMedium", "ChevronRightMedium", "CrossMedium"]
 UI_BOX = 18

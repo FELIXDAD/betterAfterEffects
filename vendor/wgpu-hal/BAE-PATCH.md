@@ -45,10 +45,18 @@ D3DX11Core::CBuffer::Release:
 
 `crates/bae-gpu/tests/concurrent_pipelines.rs`：4 个线程在同一个设备上反复用同一个着色器建计算管线。平时的 CI 每个线程跑 50 次；崩溃复现 workflow（`.github/workflows/win-crash-repro.yml`，分支 `ci/win-crash-repro`）把次数调大，在 windows-latest（WARP + FXC）上对比去掉补丁和打上补丁两种情况，结果记在 #194。
 
-## 什么时候删掉
+## Windows FXC 磁盘缓存
+
+BAE 在创建 GPU 模块时将每用户缓存目录传给 `set_fxc_cache_directory`。`src/dx12/fxc_cache.rs` 管理缓存文件，`compile_fxc` 在调用系统编译器前读取字节码，成功编译后发布结果。键包含实际加载的 FXC DLL 版本资源、完整 HLSL、源文件名、入口、目标和编译标志。驱动版本不参与计算，驱动自行创建本机管线。
+
+缓存放在 `fxc/v1`。每条记录最多 4 MiB，总容量上限 64 MiB，超限时先清理最早写入的记录。读取时核对长度、DXBC 标识及与本条记录绑定的校验值。缺失、损坏、不可读的记录会重新编译。写入先落在同目录临时文件，再原子替换。只有发布和清理持有跨进程写锁。读取和 D3DCompile 可以并行。
+
+Windows 原生发布包还会在 `bae.exe` 同级的 `shaders/fxc/v1` 下携带合成、矢量绘制和常用效果的预编译记录。首次启动时，应用先查用户缓存，再按同一键和校验规则读取发布包。系统 FXC 版本、着色器或编译参数变化时，应用会在本机编译并写入用户缓存。发布包目录始终只读。
+
+## 升级 wgpu 时
 
 wgpu 升级时，看上游的 `wgpu-hal/src/dx12/device.rs` 的 `load_shader` 和 `shader_compilation.rs` 的 `compile_fxc`：
 
-- 如果上游已经不再跨线程共享 FXC blob（比如改成存字节，或者 clone 和释放都放在锁内），删掉这个目录和根 `Cargo.toml` 里 `[patch.crates-io]` 的 `wgpu-hal` 一行，同时去掉 `[workspace] exclude` 里的 `vendor/wgpu-hal`。
+- 上游修复 blob 的线程安全后可以去除字节拷贝补丁。另行核对上游 #10805 的管线缓存 API 能否覆盖 FXC 冷编译，迁移后比较空缓存、重启、损坏缓存和逐像素结果。两项都由上游覆盖后再删除 vendor 替换。
 - 如果还没改，把上面那处补丁带到新版本的拷贝上（同样分成原样拷贝和补丁两个提交），并重跑 `concurrent_pipelines` 的压力对比。
 - 如果 BAE 改用 DXC（`dxcompiler.dll`），这个补丁就不需要了。

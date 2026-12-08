@@ -168,6 +168,9 @@ pub mod ids {
     /// dialog); without it the shell shows the native open dialog.
     pub const NEW_PROJECT: &str = "file.new_project";
     pub const OPEN_PROJECT: &str = "file.open_project";
+    /// Open the first project of the recent list (AE's Open Most Recent
+    /// Project, Ctrl+Alt+Shift+P).
+    pub const OPEN_RECENT: &str = "file.open_recent";
     pub const CLOSE_PROJECT: &str = "file.close_project";
     pub const SAVE: &str = "file.save";
     pub const SAVE_AS: &str = "file.save_as";
@@ -209,6 +212,9 @@ pub mod ids {
     pub const CLOSE_SAME_KIND: &str = "window.close_same_kind";
     /// Maximize / restore the application window (AE: Cmd/Ctrl+\).
     pub const MAXIMIZE_WINDOW: &str = "window.maximize_window";
+    /// Move the application window to the main monitor and maximize it there
+    /// (AE: Cmd/Ctrl+Alt+Backslash).
+    pub const MAXIMIZE_ON_MAIN_MONITOR: &str = "window.maximize_on_main_monitor";
     /// Minimize the main window (macOS ⌘M, a system shortcut AE keeps without a
     /// menu item).
     pub const MINIMIZE: &str = "window.minimize";
@@ -227,6 +233,7 @@ pub(crate) const SHELL_ACTIONS: &[(&str, &str)] = &[
     (ids::KEYBOARD_SHORTCUTS, "Keyboard Shortcuts"),
     (ids::NEW_PROJECT, "New Project"),
     (ids::OPEN_PROJECT, "Open Project..."),
+    (ids::OPEN_RECENT, "Open Most Recent Project"),
     (ids::CLOSE_PROJECT, "Close Project"),
     (ids::SAVE, "Save"),
     (ids::SAVE_AS, "Save As..."),
@@ -245,7 +252,7 @@ pub(crate) const SHELL_ACTIONS: &[(&str, &str)] = &[
     (ids::EDIT_WORKSPACES, "Edit Workspaces..."),
     (ids::OPEN_PANEL, "Open Panel"),
     (ids::CLOSE_PANEL, "Close Panel"),
-    (ids::MAXIMIZE_FRAME, "Maximize Panel Group"),
+    (ids::MAXIMIZE_FRAME, "Maximize Panel"),
     (ids::NEXT_TAB, "Select Next Panel in Frame"),
     (ids::PREVIOUS_TAB, "Select Previous Panel in Frame"),
     (
@@ -253,6 +260,10 @@ pub(crate) const SHELL_ACTIONS: &[(&str, &str)] = &[
         "Close Current Viewer or All Viewers of Same Type",
     ),
     (ids::MAXIMIZE_WINDOW, "Maximize App Window"),
+    (
+        ids::MAXIMIZE_ON_MAIN_MONITOR,
+        "Maximize App Window on Main Monitor",
+    ),
     (ids::MINIMIZE, "Minimize"),
     (ids::SET_LANGUAGE, "Language"),
     (ids::HELP, "BAE Help"),

@@ -329,6 +329,7 @@ fn with_edges(target: &Builtin) -> Builtin {
     let Implementation::Declarative(key) = &target.implementation else {
         unreachable!("declarative key")
     };
+    result.prepare = Some(prewarm);
     result.implementation = Implementation::Rust(Arc::new(KeyEdges(key.clone())));
     result.info.form = Form::Rust;
     result

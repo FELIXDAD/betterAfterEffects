@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -62,11 +62,11 @@ impl Backlog {
     }
 
     fn stall(&self) -> std::sync::MutexGuard<'_, Stall> {
-        self.stall.lock().unwrap_or_else(PoisonError::into_inner)
+        self.stall.lock().unwrap()
     }
 
     fn notes(&self) -> std::sync::MutexGuard<'_, LinkNotes> {
-        self.notes.lock().unwrap_or_else(PoisonError::into_inner)
+        self.notes.lock().unwrap()
     }
 }
 

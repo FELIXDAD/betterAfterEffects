@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use bae_anim::EvaluatedLayer;
 use bae_gpu::GpuContext;
-use bae_model::{TextDocument, Time};
+use bae_model::{FillAndStroke, TextDocument, Time};
 use bae_render::{
     ContentPlane, CustomContent, EncodeContext, GpuImage, IRect, LayerSource, RenderError,
     SourceProvider, SourceRequest,
@@ -64,27 +64,62 @@ fn encode_clipped(
     transform: Affine,
     mut viewport: Option<Rect>,
 ) {
-    for run in &text.runs {
-        for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
-            if opacity < 1.0 {
-                let clip = viewport.get_or_insert_with(|| {
-                    transform
-                        .transform_rect_bbox(text.bounds(true).unwrap_or_default())
-                        .inflate(1.0, 1.0)
-                });
-                scene.push_layer(
-                    peniko::Fill::NonZero,
-                    peniko::Mix::Normal,
-                    opacity,
-                    Affine::IDENTITY,
-                    clip,
-                );
-            }
-            encode_batch(scene, run, matrix, glyphs, paint);
-            if opacity < 1.0 {
-                scene.pop_layer();
-            }
-        });
+    for &pass in Pass::of(text.fill_and_stroke) {
+        for run in &text.runs {
+            for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
+                let paint = pass.keep(paint);
+                if paint.fill.is_none() && paint.stroke.is_none() {
+                    return;
+                }
+                if opacity < 1.0 {
+                    let clip = viewport.get_or_insert_with(|| {
+                        transform
+                            .transform_rect_bbox(text.bounds(true).unwrap_or_default())
+                            .inflate(1.0, 1.0)
+                    });
+                    scene.push_layer(
+                        peniko::Fill::NonZero,
+                        peniko::Mix::Normal,
+                        opacity,
+                        Affine::IDENTITY,
+                        clip,
+                    );
+                }
+                encode_batch(scene, run, matrix, glyphs, paint);
+                if opacity < 1.0 {
+                    scene.pop_layer();
+                }
+            });
+        }
+    }
+}
+
+/// What one pass over the glyphs paints: fill and stroke character by
+/// character, or (More Options > Fill & Stroke) every stroke in one pass
+/// and every fill in another.
+#[derive(Clone, Copy)]
+enum Pass {
+    Both,
+    Fills,
+    Strokes,
+}
+
+impl Pass {
+    fn of(order: FillAndStroke) -> &'static [Pass] {
+        match order {
+            FillAndStroke::PerCharacter => &[Pass::Both],
+            FillAndStroke::AllFillsOverAllStrokes => &[Pass::Strokes, Pass::Fills],
+            FillAndStroke::AllStrokesOverAllFills => &[Pass::Fills, Pass::Strokes],
+        }
+    }
+
+    fn keep(self, mut paint: TextPaint) -> TextPaint {
+        match self {
+            Pass::Both => {}
+            Pass::Fills => paint.stroke = None,
+            Pass::Strokes => paint.fill = None,
+        }
+        paint
     }
 }
 
@@ -242,6 +277,7 @@ pub struct TextSource {
     bounds: IRect,
     hash: u64,
     memo: RenderMemo,
+    placed: Mutex<Option<Arc<PlacedText>>>,
     /// Per-character 3D: the characters as planes, made once.
     planes: std::sync::OnceLock<Option<Arc<[ContentPlane]>>>,
 }
@@ -254,6 +290,7 @@ impl TextSource {
             hash: layout.content_hash(),
             layout,
             memo: RenderMemo::default(),
+            placed: Mutex::default(),
             planes: std::sync::OnceLock::new(),
         }
     }
@@ -406,53 +443,61 @@ impl VectorDraw for TextLayout {
 /// order. Colour (COLR/bitmap) glyphs are drawn as their outlines.
 pub fn draw_cpu(ctx: &mut vello_cpu::RenderContext, text: &TextLayout, transform: Affine) {
     ctx.set_fill_rule(peniko::Fill::NonZero);
-    for run in &text.runs {
-        let outlines = glyph_outlines(run);
-        let mut paths = outlines.iter();
-        for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
-            if opacity < 1.0 {
-                ctx.push_layer(None, None, Some(opacity), None, None);
-            }
-            ctx.set_transform(matrix);
-            let fill = paint
-                .fill
-                .map(|c| cpu_paint(peniko::Brush::Solid(Color::new(c))));
-            let stroke = paint.stroke.map(|s| {
-                let style = bae_vector::StrokeStyle {
-                    width: s.width,
-                    join: s.join,
-                    miter_limit: s.miter_limit,
-                    ..bae_vector::StrokeStyle::default()
+    let outlines: Vec<_> = text.runs.iter().map(glyph_outlines).collect();
+    for &pass in Pass::of(text.fill_and_stroke) {
+        for (run, outlines) in text.runs.iter().zip(&outlines) {
+            let mut paths = outlines.iter();
+            for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
+                let paths = paths.by_ref().take(glyphs.len());
+                let paint = pass.keep(paint);
+                if paint.fill.is_none() && paint.stroke.is_none() {
+                    paths.for_each(drop);
+                    return;
                 }
-                .to_kurbo();
-                (style, cpu_paint(peniko::Brush::Solid(Color::new(s.color))))
+                if opacity < 1.0 {
+                    ctx.push_layer(None, None, Some(opacity), None, None);
+                }
+                ctx.set_transform(matrix);
+                let fill = paint
+                    .fill
+                    .map(|c| cpu_paint(peniko::Brush::Solid(Color::new(c))));
+                let stroke = paint.stroke.map(|s| {
+                    let style = bae_vector::StrokeStyle {
+                        width: s.width,
+                        join: s.join,
+                        miter_limit: s.miter_limit,
+                        ..bae_vector::StrokeStyle::default()
+                    }
+                    .to_kurbo();
+                    (style, cpu_paint(peniko::Brush::Solid(Color::new(s.color))))
+                });
+                for path in paths.flatten() {
+                    let paint_fill = |ctx: &mut vello_cpu::RenderContext| {
+                        if let Some(f) = &fill {
+                            ctx.set_paint(f.clone());
+                            ctx.fill_path(path);
+                        }
+                    };
+                    let paint_stroke = |ctx: &mut vello_cpu::RenderContext| {
+                        if let Some((style, brush)) = &stroke {
+                            ctx.set_paint(brush.clone());
+                            ctx.set_stroke(style.clone());
+                            ctx.stroke_path(path);
+                        }
+                    };
+                    if paint.stroke_over_fill {
+                        paint_fill(ctx);
+                        paint_stroke(ctx);
+                    } else {
+                        paint_stroke(ctx);
+                        paint_fill(ctx);
+                    }
+                }
+                if opacity < 1.0 {
+                    ctx.pop_layer();
+                }
             });
-            for path in paths.by_ref().take(glyphs.len()).flatten() {
-                let paint_fill = |ctx: &mut vello_cpu::RenderContext| {
-                    if let Some(f) = &fill {
-                        ctx.set_paint(f.clone());
-                        ctx.fill_path(path);
-                    }
-                };
-                let paint_stroke = |ctx: &mut vello_cpu::RenderContext| {
-                    if let Some((style, brush)) = &stroke {
-                        ctx.set_paint(brush.clone());
-                        ctx.set_stroke(style.clone());
-                        ctx.stroke_path(path);
-                    }
-                };
-                if paint.stroke_over_fill {
-                    paint_fill(ctx);
-                    paint_stroke(ctx);
-                } else {
-                    paint_stroke(ctx);
-                    paint_fill(ctx);
-                }
-            }
-            if opacity < 1.0 {
-                ctx.pop_layer();
-            }
-        });
+        }
     }
 }
 
@@ -484,6 +529,58 @@ pub fn preview_image(layout: &TextLayout, scale: f64) -> Option<(Rect, vello_cpu
     Some((rect, image))
 }
 
+/// Glyph outlines in composition coordinates. The final preview grid determines
+/// both the curve coverage and the ROI's texel origin.
+#[derive(Debug)]
+struct PlacedText {
+    layout: Arc<TextLayout>,
+    transform: Affine,
+    bounds: IRect,
+    hash: u64,
+    memo: Arc<RenderMemo>,
+}
+
+impl VectorDraw for PlacedText {
+    fn encode(&self, scene: &mut vello::Scene, to_texels: Affine, viewport: Rect) {
+        self.layout
+            .encode(scene, to_texels * self.transform, viewport);
+    }
+
+    fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, to_texels: Affine) {
+        self.layout.draw_cpu(ctx, to_texels * self.transform);
+    }
+}
+
+impl LayerSource for PlacedText {
+    fn size(&self) -> [u32; 2] {
+        self.bounds.size()
+    }
+    fn bounds(&self) -> IRect {
+        self.bounds
+    }
+    fn content_hash(&self, _: Time) -> u64 {
+        self.hash
+    }
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        request: &SourceRequest,
+    ) -> Result<GpuImage, RenderError> {
+        let roi = request.roi.intersect(&self.bounds);
+        let local = IRect::new(
+            roi.x0 - self.bounds.x0,
+            roi.y0 - self.bounds.y0,
+            roi.x1 - self.bounds.x0,
+            roi.y1 - self.bounds.y0,
+        );
+        let mut image = self.memo.get_or_render(ctx.gpu, local, request.scale, || {
+            VelloRenderer::shared(ctx.gpu)?.render_region(ctx.gpu, local, request.scale, self)
+        })?;
+        image.rect = roi;
+        Ok(image)
+    }
+}
+
 impl LayerSource for TextSource {
     fn size(&self) -> [u32; 2] {
         [self.bounds.x1.max(0) as u32, self.bounds.y1.max(0) as u32]
@@ -497,6 +594,39 @@ impl LayerSource for TextSource {
 
     fn content_hash(&self, _time: Time) -> u64 {
         self.hash
+    }
+
+    fn placed(&self, matrix: [f64; 6], bounds: IRect) -> Option<Arc<dyn LayerSource>> {
+        use std::hash::{Hash, Hasher};
+        if self.layout.styles.iter().any(|style| style.blur != [0.; 2]) {
+            return None;
+        }
+        let transform =
+            Affine::translate((-f64::from(bounds.x0), -f64::from(bounds.y0))) * Affine::new(matrix);
+        let mut cached = self.placed.lock();
+        if let Some(text) = cached.as_ref()
+            && text.transform == transform
+            && text.bounds == bounds
+        {
+            return Some(text.clone());
+        }
+        let mut h = rustc_hash::FxHasher::default();
+        ("placed glyphs", self.hash, matrix.map(f64::to_bits), bounds).hash(&mut h);
+        // A move by whole render texels only changes where the image is used.
+        let memo = cached
+            .as_ref()
+            .filter(|text| text.transform == transform)
+            .map(|text| text.memo.clone())
+            .unwrap_or_default();
+        let text = Arc::new(PlacedText {
+            layout: self.layout.clone(),
+            transform,
+            bounds,
+            hash: h.finish(),
+            memo,
+        });
+        *cached = Some(text.clone());
+        Some(text)
     }
 
     fn render(
@@ -604,6 +734,101 @@ impl TextProvider {
         Err(RenderError::Other(format!(
             "{}: `{}` content must be an EvaluatedLayer, a TextDocument or a TextLayout",
             content.prim, content.provider
+        )))
+    }
+}
+
+/// AE's colour bars for footage it cannot show, with the item's name
+/// ([`bae_render::PLACEHOLDER_PROVIDER`]).
+pub struct PlaceholderProvider {
+    fonts: SharedFonts,
+}
+
+impl PlaceholderProvider {
+    /// The provider with the system fonts (shared with [`TextProvider::shared`]).
+    pub fn shared() -> Arc<Self> {
+        Arc::new(Self {
+            fonts: crate::fonts::system_fonts(),
+        })
+    }
+
+    /// A provider using `fonts`.
+    pub fn with_fonts(fonts: FontSystem) -> Self {
+        Self {
+            fonts: Arc::new(Mutex::new(Some(fonts))),
+        }
+    }
+}
+
+/// AE writes the name in its interface font.
+const LABEL_FONT: &str = if cfg!(target_os = "windows") {
+    "Tahoma"
+} else {
+    "Lucida Grande"
+};
+
+/// The black box with `name` in white for bars `height` pixels tall.
+pub fn placeholder_label(fonts: &mut FontSystem, name: &str, height: u32) -> bae_render::Label {
+    let m = bae_render::LabelMetrics::new(height);
+    let doc = TextDocument::new(name, LABEL_FONT, f64::from(m.font_size));
+    let layout = layout_text(fonts, &doc);
+    let advance = layout.lines.first().map_or(0.0, |l| l.x + l.width);
+    let margin = f64::from(m.margin);
+    let width = (advance + 2.0 * margin)
+        .ceil()
+        .clamp(1.0, f64::from(u16::MAX)) as u16;
+    let box_height = m.height.min(u32::from(u16::MAX)) as u16;
+    let mut ctx = vello_cpu::RenderContext::new(width, box_height);
+    draw_cpu(
+        &mut ctx,
+        &layout,
+        Affine::translate((margin, f64::from(m.baseline))),
+    );
+    ctx.flush();
+    let mut pixmap = vello_cpu::Pixmap::new(width, box_height);
+    ctx.render(&mut pixmap, &mut vello_cpu::Resources::new());
+    bae_render::Label {
+        size: [u32::from(width), u32::from(box_height)],
+        coverage: pixmap
+            .data_as_u8_slice()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| pixel[3])
+            .collect(),
+    }
+}
+
+impl SourceProvider for PlaceholderProvider {
+    fn id(&self) -> &str {
+        bae_render::PLACEHOLDER_PROVIDER
+    }
+
+    fn source(&self, content: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
+        let placeholder = content
+            .data
+            .downcast_ref::<bae_render::PlaceholderRef>()
+            .ok_or_else(|| {
+                RenderError::Other(format!(
+                    "{}: `{}` content must be a PlaceholderRef",
+                    content.prim, content.provider
+                ))
+            })?;
+        // On an interactive thread it never waits for the warm-up still
+        // scanning the fonts (the bars are drawn again with the name later).
+        let mut fonts = if bae_render::is_interactive_thread() && bae_gpu::warm_up::is_running() {
+            match self.fonts.try_lock() {
+                Some(fonts) if fonts.is_some() => fonts,
+                _ => return Err(bae_render::warming_up("text layout")),
+            }
+        } else {
+            self.fonts.lock()
+        };
+        let fonts = fonts.get_or_insert_with(FontSystem::new);
+        let label = placeholder_label(fonts, &placeholder.name, placeholder.size[1]);
+        Ok(Arc::new(bae_render::ColorBars::new(
+            placeholder.size,
+            Some(label),
         )))
     }
 }
@@ -812,5 +1037,40 @@ mod outline_tests {
             hi - lo > 20.0 && hi - lo < 40.0,
             "an O 40 px high: {lo} … {hi}"
         );
+    }
+}
+
+#[cfg(test)]
+mod placeholder_tests {
+    use super::*;
+
+    /// AE writes the item's name in white on a black box at the top left of
+    /// its colour bars: 50 pixels tall on 360-pixel bars, 36-pixel type with
+    /// its baseline 41.5 pixels down (AE 26: "Placeholder Clip" inks x 7 to
+    /// 282 and y 14 to 48 in a 288-pixel box).
+    #[test]
+    fn the_name_is_written_in_the_box() {
+        let mut fonts = crate::FontSystem::new();
+        let label = placeholder_label(&mut fonts, "Placeholder Clip", 360);
+        assert_eq!(label.size[1], 50);
+        let [w, h] = label.size;
+        let ink: Vec<(u32, u32)> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| label.coverage[(y * w + x) as usize] > 128)
+            .collect();
+        if ink.is_empty() {
+            return; // no font here
+        }
+        // The text spans the box, a margin on each side.
+        let left = ink.iter().map(|p| p.0).min().unwrap();
+        let right = ink.iter().map(|p| p.0).max().unwrap();
+        assert!((3..=10).contains(&left), "left {left}");
+        assert!(w - right <= 10 && right > w / 2, "right {right} of {w}");
+        // Capitals and ascenders rise about 28 pixels above the baseline.
+        let top = ink.iter().map(|p| p.1).min().unwrap();
+        assert!((10..=18).contains(&top), "top {top}");
+        // Bars without a provider have no name; with it, the box is black.
+        let bars = bae_render::bars::color_bars([640, 360], Some(&label));
+        assert_eq!(bars[(45 * 640 + (w - 1)) as usize], [0, 0, 0, 255]);
     }
 }

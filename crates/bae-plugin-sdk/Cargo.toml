@@ -1,6 +1,6 @@
 [package]
 name = "bae-plugin-sdk"
-description = "BAE plugin SDK: the stable C ABI mirror, version negotiation and contribution kinds shared by plugins and the host."
+description = "BAE plugin SDK: the stable C ABI mirror and version negotiation shared by plugins and the host."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

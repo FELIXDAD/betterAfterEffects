@@ -208,7 +208,7 @@ fn transforms_match_after_effects() {
             // AE's default comp camera (no camera layer): eye at (w/2, h/2, -zoom),
             // zoom = width * 50 / 36, perspective onto z = 0.
             if layer.switches.three_d {
-                let zoom = bae_anim::default_camera_zoom(ec.width);
+                let zoom = bae_anim::default_camera_zoom(ec.width, ec.pixel_aspect);
                 let (cx, cy) = (ec.width as f64 / 2.0, ec.height as f64 / 2.0);
                 let f = zoom / (got.z + zoom);
                 check("comp", cx + (got.x - cx) * f, s.comp[0], 0);

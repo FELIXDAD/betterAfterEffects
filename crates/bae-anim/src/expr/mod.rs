@@ -87,17 +87,11 @@ static PREWARMED: std::sync::Mutex<Vec<Engine>> = std::sync::Mutex::new(Vec::new
 /// while the user waits (the app's warm-up runs this at startup).
 pub fn prewarm() {
     let engine = Engine::new();
-    PREWARMED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push(engine);
+    PREWARMED.lock().unwrap().push(engine);
 }
 
 fn take_or_new() -> Engine {
-    let ready = PREWARMED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .pop();
+    let ready = PREWARMED.lock().unwrap().pop();
     ready.unwrap_or_else(Engine::new)
 }
 
@@ -717,12 +711,14 @@ fn record_error(cx: &Cx<'_, '_>, e: &ExprProp, message: String) {
                 .iter()
                 .any(|(c, err)| *c == cx.comp && err.prim == e.prim && *err.attr == *e.attr);
             if !exists {
+                let (message, line) = split_line(message);
                 s.errors.push((
                     cx.comp,
                     AttrError {
                         prim: e.prim.clone(),
                         attr: e.attr.to_string(),
                         message,
+                        line,
                     },
                 ));
             }
@@ -971,6 +967,21 @@ fn call<'js>(
     .map_err(|e| describe(e))
 }
 
+/// "ReferenceError at line 2: x is not defined" → ("ReferenceError: x is not
+/// defined", Some(2)): AE puts the line in the banner's first sentence.
+fn split_line(message: String) -> (String, Option<u32>) {
+    let Some((name, rest)) = message.split_once(" at line ") else {
+        return (message, None);
+    };
+    let Some((line, text)) = rest.split_once(": ") else {
+        return (message, None);
+    };
+    match line.parse() {
+        Ok(n) if !name.contains(' ') => (format!("{name}: {text}"), Some(n)),
+        _ => (message, None),
+    }
+}
+
 fn describe(e: CaughtError<'_>) -> String {
     match e {
         CaughtError::Exception(ex) => {
@@ -1196,7 +1207,13 @@ fn property_chain(
         g.path = prim.to_owned();
         groups.push(g);
         groups.push(Group::named("Effects", "effects"));
-        attr.to_owned()
+        let id = attr.strip_prefix("param:").and_then(|i| i.parse().ok());
+        match control_param_names(&e.match_name) {
+            Some([name, _]) if attr == "param:0001" => name.to_owned(),
+            _ => id
+                .and_then(|id| crate::effect_params::effect_params()?.name(&e.match_name, id))
+                .unwrap_or_else(|| attr.to_owned()),
+        }
     } else {
         // Shape contents and text animators: every prim up to the layer; a
         // group's own transform sits in its "Transform: <group>" group.
@@ -1716,8 +1733,23 @@ fn own<'a>(prim: &'a str, layer: &'a crate::eval::CompiledLayer) -> &'a str {
     }
 }
 
+/// A vector through `m` as a surface normal: `m⁻ᵀ·v` (`forward`) or `mᵀ·v`.
+fn normal_xform(m: glam::DMat4, forward: bool, v: glam::DVec3) -> glam::DVec3 {
+    let linear = glam::DMat3::from_mat4(m);
+    if forward {
+        linear.inverse().transpose() * v
+    } else {
+        linear.transpose() * v
+    }
+}
+
 fn control_param_name(match_name: &str, name: &str) -> bool {
-    let aliases = match match_name {
+    control_param_names(match_name).is_some_and(|aliases| aliases.contains(&name))
+}
+
+/// An expression control's one parameter: its AE name in English and Chinese.
+fn control_param_names(match_name: &str) -> Option<[&'static str; 2]> {
+    Some(match match_name {
         "ADBE Slider Control" => ["Slider", "滑块"],
         "ADBE Point Control" => ["Point", "点"],
         "ADBE Point3D Control" => ["3D Point", "3D 点"],
@@ -1726,9 +1758,8 @@ fn control_param_name(match_name: &str, name: &str) -> bool {
         "ADBE Color Control" => ["Color", "颜色"],
         "ADBE Layer Control" => ["Layer", "图层"],
         "ADBE Dropdown Control" => ["Menu", "菜单"],
-        _ => return false,
-    };
-    aliases.contains(&name)
+        _ => return None,
+    })
 }
 
 fn property_value<'js>(
@@ -2163,6 +2194,8 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             o.set("parent", layer.parent.map_or(-1, |p| p as i32))?;
             o.set("enabled", layer.switches.enabled)?;
             o.set("kind", layer.kind.as_str())?;
+            o.set("threeD", layer.switches.three_d)?;
+            o.set("timeRemap", layer.time_remap.is_some())?;
             let (w, h) = layer.source_size(&comp);
             o.set("width", w)?;
             o.set("height", h)?;
@@ -2255,6 +2288,15 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 info.set("name", e.name.as_str())?;
                 info.set("active", e.enabled)?;
                 info.set("layerControl", e.match_name == "ADBE Layer Control")?;
+                // Its parameters plus Compositing Options and Masks (AE).
+                let params = if control_param_names(&e.match_name).is_some() {
+                    1
+                } else {
+                    crate::effect_params::effect_params()
+                        .and_then(|p| p.count(&e.match_name))
+                        .unwrap_or(e.params.len())
+                };
+                info.set("numProperties", params + 2)?;
                 Ok(Some(info))
             },
         )?,
@@ -2281,10 +2323,15 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                         .as_string()
                         .and_then(|s| s.to_string().ok())
                         .unwrap_or_default();
-                    // The model stores parameter IDs only. Recognize the expression
-                    // control names, and keep existing matchName and ID lookups.
+                    // The model stores parameter IDs only: names come from the
+                    // expression controls and the effect definitions; matchName
+                    // ("ADBE Gaussian Blur 2-0001") and ID lookups keep working.
                     if control_param_name(&e.match_name, &s) {
                         "0001".into()
+                    } else if let Some(id) =
+                        crate::effect_params::effect_params().and_then(|p| p.id(&e.match_name, &s))
+                    {
+                        format!("{id:04}")
                     } else {
                         s.rsplit('-').next().unwrap_or(&s).to_owned()
                     }
@@ -2356,7 +2403,18 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                         .unwrap_or_default();
                     masks.iter().find(|m| m.name == name)
                 };
-                Ok::<_, rquickjs::Error>(found.map(|m| m.path.to_string()))
+                let Some(m) = found else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                let info = Object::new(ctx.clone())?;
+                info.set("path", m.path.as_str())?;
+                info.set("name", m.name.as_str())?;
+                info.set(
+                    "index",
+                    masks.iter().position(|item| item.path == m.path).unwrap() + 1,
+                )?;
+                info.set("inverted", m.inverted)?;
+                Ok(Some(info))
             },
         )?,
     )?;
@@ -2438,17 +2496,24 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                         let (view, zoom) = comp.camera_at(ct, c as usize, Some(&ctx));
                         let pc = view.transform_point3(w);
                         let (cx, cy) = (comp.width as f64 / 2.0, comp.height as f64 / 2.0);
+                        // AE's third component is zoom · (1 − 1 / depth); a point
+                        // in the camera's plane is [0, 0, −1] (AE 26).
                         if pc.z.abs() < 1e-12 {
-                            glam::DVec3::new(cx, cy, 0.0)
+                            glam::DVec3::new(0.0, 0.0, -1.0)
                         } else {
-                            glam::DVec3::new(cx + pc.x * zoom / pc.z, cy + pc.y * zoom / pc.z, pc.z)
+                            glam::DVec3::new(
+                                cx + pc.x * zoom / pc.z,
+                                cy + pc.y * zoom / pc.z,
+                                zoom - zoom / pc.z,
+                            )
                         }
                     }
                     1 if three_d => {
                         let (view, zoom) = comp.camera_at(ct, c as usize, Some(&ctx));
-                        // A point at or behind the camera has no projection:
-                        // take it at the zoom distance (the comp plane).
-                        let depth = p.get(2).copied().filter(|d| *d > 0.0).unwrap_or(zoom);
+                        // The inverse of toComp's third component,
+                        // zoom · (1 − 1 / depth); a 2D point is at z 0, one
+                        // pixel in front of the camera (AE 26).
+                        let depth = zoom / (zoom - p.get(2).copied().unwrap_or(0.0));
                         let camera_point = glam::DVec3::new(
                             (v.x - f64::from(comp.width) / 2.0) * depth / zoom,
                             (v.y - f64::from(comp.height) / 2.0) * depth / zoom,
@@ -2456,27 +2521,19 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                         );
                         (view * m).inverse().transform_point3(camera_point)
                     }
+                    // Vectors transform as normals do (AE 26: toCompVec of a
+                    // layer scaled 50% doubles the vector): the inverse
+                    // transpose, and its inverse, the transpose.
                     2 | 3 if three_d => {
                         let (view, _) = comp.camera_at(ct, c as usize, Some(&ctx));
-                        let to_view = view * m;
-                        if kind == 2 {
-                            to_view.transform_vector3(v)
-                        } else {
-                            to_view.inverse().transform_vector3(v)
-                        }
+                        normal_xform(view * m, kind == 2, v)
                     }
                     0 | 4 => m.transform_point3(v),
                     1 | 5 => m.inverse().transform_point3(v),
-                    2 | 6 => m.transform_vector3(v),
-                    _ => m.inverse().transform_vector3(v),
+                    _ => normal_xform(m, matches!(kind, 2 | 6), v),
                 };
-                let dimensions = if kind == 8 {
-                    2
-                } else if three_d {
-                    3
-                } else {
-                    p.len()
-                };
+                // A 2D layer answers in 2D whatever it was given (AE 26).
+                let dimensions = if three_d && kind != 8 { 3 } else { 2 };
                 Ok::<_, rquickjs::Error>(r.to_array()[..dimensions].to_vec())
             },
         )?,

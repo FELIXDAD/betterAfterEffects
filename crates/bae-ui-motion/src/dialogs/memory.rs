@@ -20,6 +20,8 @@ pub struct Remembered {
     pub comp: CompSettingsMemory,
     pub solid: SolidSettingsMemory,
     pub recent_fonts: Vec<String>,
+    /// The paint tools' warning: Never Again.
+    pub layer_panel_tools_never: bool,
 }
 
 impl VersionedSettings for Remembered {
@@ -33,6 +35,7 @@ impl Remembered {
             comp: d.comp.clone(),
             solid: d.solid.clone(),
             recent_fonts: d.recent_fonts.clone(),
+            layer_panel_tools_never: d.layer_panel_tools_never,
         }
     }
 
@@ -40,6 +43,7 @@ impl Remembered {
         d.comp = self.comp;
         d.solid = self.solid;
         d.recent_fonts = self.recent_fonts;
+        d.layer_panel_tools_never = self.layer_panel_tools_never;
     }
 }
 

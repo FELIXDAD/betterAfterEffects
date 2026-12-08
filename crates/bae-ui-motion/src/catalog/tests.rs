@@ -936,11 +936,6 @@ fn mac_menu_bar_matches_ae_mac() {
         .into_iter()
         .filter(|l| !mac_compare_skip(l))
         .collect();
-    if let Some(dir) = std::env::var_os("BAE_DUMP_DIR") {
-        let dir = std::path::PathBuf::from(dir);
-        std::fs::write(dir.join("ours.txt"), ours.join("\n")).unwrap();
-        std::fs::write(dir.join("ae.txt"), ae.join("\n")).unwrap();
-    }
     let first = ours.iter().zip(&ae).position(|(a, b)| a != b);
     assert!(
         ours == ae,

@@ -1,10 +1,11 @@
 //! # bae-aex-host — reserved After Effects plug-in compatibility layer
 //!
-//! **Status: P1 design skeleton.** This crate loads nothing, calls nothing and
-//! links nothing from Adobe. It exists so that the *translation layer* between
+//! **Status: P3b, first runner.** This crate is the BAE side of running
 //! third-party After Effects effect plug-ins (Windows `.aex` DLLs, macOS
-//! `.plugin` bundles) and BAE's own interfaces is designed now, while the core
-//! (02 doc model, 04 render graph, 19 plug-in system) is still malleable.
+//! `.plugin` bundles): it reads their PiPLs ([`binary`]), maps their
+//! parameters onto BAE's effect model, and drives `bae-aex-runner`, the
+//! process that loads and calls them ([`ipc`]). It loads and links nothing
+//! from Adobe itself.
 //! The design (Chinese), the capability mapping table and the requests sent to
 //! other workstreams are in `docs/spec/aex-compat.md`.
 //!
@@ -58,6 +59,8 @@
 //! | [`suites`] | PICA suites, AEGP suites | versioned C ABI suites (19) |
 //! | [`process`] | (host choice) | in-process vs out-of-process hosting (19) |
 //! | [`resolve`] | effect match-name resolution on import | effect registry (19), placeholders (02) |
+//! | [`binary`] | PiPL resources in `.rsrc` files and DLLs | scanning installed plug-ins |
+//! | [`ipc`] | (host choice) the runner process and its protocol | `bae-aex-runner` |
 //! | [`error`] | `PF_Err_*` | host error model |
 //!
 //! [`shaders::CONVERT_WGSL`] is a WGSL compute shader that converts between
@@ -67,10 +70,12 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod binary;
 pub mod caps;
 pub mod error;
 pub mod geometry;
 pub mod gpu;
+pub mod ipc;
 pub mod model;
 pub mod params;
 pub mod pipl;

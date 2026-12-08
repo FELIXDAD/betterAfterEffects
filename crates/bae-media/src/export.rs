@@ -78,11 +78,21 @@ pub enum ExrCompression {
     Rle,
     /// Zlib, one scan line per block.
     Zips,
-    /// Zlib, 16 scan lines per block (AE's default).
+    /// Zlib, 16 scan lines per block.
     #[default]
     Zip,
-    /// Wavelet (good for grainy images).
+    /// Wavelet (good for grainy images; AE's default).
     Piz,
+    /// Lossy for 32-bit float (rounded to 24 bits), then zlib.
+    Pxr24,
+    /// Lossy, fixed rate, half-float channels in 4×4 blocks.
+    B44,
+    /// B44 with flat areas stored smaller.
+    B44a,
+    /// Lossy DCT, 32 scan lines per block.
+    Dwaa,
+    /// Lossy DCT, 256 scan lines per block.
+    Dwab,
 }
 
 /// TIFF compression.
@@ -131,12 +141,12 @@ pub enum VideoCodec {
     Png,
     /// Apple Animation (`rle `) in a QuickTime movie: lossless run-length
     /// coding, 8 bit, RGB or RGB + alpha, every frame a key frame; sound as
-    /// 24-bit PCM (AE's "Lossless" output modules). Written by
+    /// PCM (AE's "Lossless" output modules). Written by
     /// [`crate::mov_animation`] on every platform.
     Animation,
     /// OpenEXR image sequence (half or float).
     Exr(ExrCompression),
-    /// TIFF image sequence (8 or 16 bit).
+    /// TIFF image sequence (8 or 16 bit, or 32-bit float).
     Tiff(TiffCompression),
 }
 
@@ -164,9 +174,23 @@ pub struct AudioEncodeSettings {
     pub sample_rate: u32,
     /// Channels.
     pub channels: u16,
-    /// Codec name (`"aac"`, `"pcm_s24le"` …).
+    /// Codec name: `"aac"`, or a [`Pcm`](crate::pcm::Pcm) codec
+    /// (`"pcm_s16le"` …).
     pub codec: String,
 }
+
+/// Sample rates the platform's AAC encoder takes (Media Foundation's only
+/// 44.1 and 48 kHz).
+pub const AAC_SAMPLE_RATES: &[u32] = if cfg!(windows) {
+    &[44_100, 48_000]
+} else {
+    &[
+        8_000, 11_025, 12_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000,
+    ]
+};
+
+/// Sample rates of uncompressed movie sound.
+const PCM_SAMPLE_RATES: std::ops::RangeInclusive<u32> = 8_000..=192_000;
 
 impl AudioEncodeSettings {
     pub fn aac_stereo() -> Self {
@@ -339,7 +363,8 @@ impl EncodeSettings {
             return bad(format!("{:?} cannot carry alpha", self.codec));
         }
         let depth_ok = match self.codec {
-            VideoCodec::Png | VideoCodec::Tiff(_) => matches!(self.bit_depth, 8 | 16),
+            VideoCodec::Png => matches!(self.bit_depth, 8 | 16),
+            VideoCodec::Tiff(_) => matches!(self.bit_depth, 8 | 16 | 32),
             VideoCodec::Animation => self.bit_depth == 8,
             VideoCodec::Exr(_) => matches!(self.bit_depth, 16 | 32),
             VideoCodec::Hevc => matches!(self.bit_depth, 8 | 10),
@@ -357,19 +382,23 @@ impl EncodeSettings {
                 return bad("Animation movies are QuickTime (.mov) files".into());
             }
             if let Some(audio) = &self.audio
-                && (audio.codec != "pcm_s24le"
-                    || !matches!(audio.sample_rate, 44_100 | 48_000)
+                && (crate::pcm::Pcm::from_codec(&audio.codec).is_none()
+                    || !PCM_SAMPLE_RATES.contains(&audio.sample_rate)
                     || !(1..=2).contains(&audio.channels))
             {
-                return bad("Animation movies carry 24-bit PCM sound at 44.1 or 48 kHz".into());
+                return bad("Animation movies carry mono or stereo PCM sound".into());
             }
             return Ok(());
         }
         if let Some(audio) = &self.audio
-            && (!(audio.codec == "aac"
-                || (audio.codec == "pcm_s24le" && cfg!(target_os = "macos") && mov))
-                || !matches!(audio.sample_rate, 44_100 | 48_000)
-                || !(1..=2).contains(&audio.channels)
+            && (!(if audio.codec == "aac" {
+                AAC_SAMPLE_RATES.contains(&audio.sample_rate)
+            } else {
+                crate::pcm::Pcm::from_codec(&audio.codec).is_some()
+                    && cfg!(target_os = "macos")
+                    && mov
+                    && PCM_SAMPLE_RATES.contains(&audio.sample_rate)
+            }) || !(1..=2).contains(&audio.channels)
                 || !matches!(
                     self.codec,
                     VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::ProRes(_)
@@ -808,6 +837,7 @@ pub(crate) fn sequence_threads(requested: Option<usize>, frame_bytes: u64) -> us
 pub fn sequence_input_format(s: &EncodeSettings) -> (PixelFormat, AlphaMode) {
     let format = match (s.codec, s.bit_depth) {
         (VideoCodec::Png | VideoCodec::Tiff(_), 16) => PixelFormat::Rgba16,
+        (VideoCodec::Tiff(_), 32) => PixelFormat::Rgba32Float,
         (VideoCodec::Png | VideoCodec::Tiff(_), _) => PixelFormat::Rgba8,
         (VideoCodec::Exr(_), 16) => PixelFormat::Rgba16Float,
         _ => PixelFormat::Rgba32Float,
@@ -1088,9 +1118,12 @@ impl SequenceWriter {
         use tiff::tags::Tag;
         let s = &self.settings;
         let sixteen = s.bit_depth == 16;
+        let float = s.bit_depth == 32;
         let frame = convert_frame_cow(
             frame,
-            if sixteen {
+            if float {
+                PixelFormat::Rgba32Float
+            } else if sixteen {
                 PixelFormat::Rgba16
             } else {
                 PixelFormat::Rgba8
@@ -1115,7 +1148,25 @@ impl SequenceWriter {
         } else {
             2
         };
-        if sixteen {
+        if float {
+            let samples: std::borrow::Cow<'_, [f32]> = match bytemuck::try_cast_slice(&frame.data) {
+                Ok(slice) => std::borrow::Cow::Borrowed(slice),
+                Err(_) => std::borrow::Cow::Owned(bytemuck::pod_collect_to_vec(&frame.data)),
+            };
+            if s.has_alpha() {
+                let mut image = tiff
+                    .new_image::<colortype::RGBA32Float>(w, h)
+                    .map_err(err)?;
+                image
+                    .encoder()
+                    .write_tag(Tag::ExtraSamples, extra)
+                    .map_err(err)?;
+                image.write_data(&samples).map_err(err)?;
+            } else {
+                tiff.write_image::<colortype::RGB32Float>(w, h, &drop_alpha(&samples))
+                    .map_err(err)?;
+            }
+        } else if sixteen {
             // Native-endian samples; the encoder writes the matching byte order.
             let samples: std::borrow::Cow<'_, [u16]> = match bytemuck::try_cast_slice(&frame.data) {
                 Ok(slice) => std::borrow::Cow::Borrowed(slice),
@@ -1202,6 +1253,11 @@ impl SequenceWriter {
                 ExrCompression::Zips => exr::compression::Compression::ZIP1,
                 ExrCompression::Zip => exr::compression::Compression::ZIP16,
                 ExrCompression::Piz => exr::compression::Compression::PIZ,
+                ExrCompression::Pxr24 => exr::compression::Compression::PXR24,
+                ExrCompression::B44 => exr::compression::Compression::B44,
+                ExrCompression::B44a => exr::compression::Compression::B44A,
+                ExrCompression::Dwaa => exr::compression::Compression::DWAA(None),
+                ExrCompression::Dwab => exr::compression::Compression::DWAB(None),
             },
             blocks: Blocks::ScanLines,
             line_order: LineOrder::Increasing,

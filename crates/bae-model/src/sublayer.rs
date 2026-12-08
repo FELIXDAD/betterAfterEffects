@@ -234,19 +234,81 @@ impl Sublayer {
         self.by_path.get(path).copied()
     }
 
-    /// Import several update blobs, rebuilding the mirror once.
+    /// Import several update blobs, updating the mirror once.
     pub(crate) fn import_batch(&mut self, blobs: &[Vec<u8>]) -> Result<Vec<Change>> {
-        self.doc.import_batch(blobs)?;
+        self.import_with(|doc| doc.import_batch(blobs).map(drop))
+    }
+
+    pub(crate) fn import(&mut self, bytes: &[u8]) -> Result<Vec<Change>> {
+        self.import_with(|doc| doc.import(bytes).map(drop))
+    }
+
+    /// Runs `import` and updates the mirror: only the specs of the prims whose
+    /// contents changed are read again, unless prims were added, removed,
+    /// moved or renamed (then all of them are). On a large project a full
+    /// rebuild takes most of a second.
+    fn import_with(
+        &mut self,
+        import: impl FnOnce(&LoroDoc) -> std::result::Result<(), loro::LoroError>,
+    ) -> Result<Vec<Change>> {
+        // `None` once something other than a prim's own contents changed.
+        let touched = std::sync::Arc::new(std::sync::Mutex::new(Some(rustc_hash::FxHashSet::<
+            TreeID,
+        >::default())));
+        let subscription = {
+            let touched = touched.clone();
+            self.doc.subscribe_root(std::sync::Arc::new(
+                move |event: loro::event::DiffEvent<'_>| {
+                    let mut touched = touched.lock().unwrap();
+                    for diff in &event.events {
+                        let Some(set) = touched.as_mut() else {
+                            return;
+                        };
+                        let node = diff.path.iter().find_map(|(_, index)| match index {
+                            loro::Index::Node(id) => Some(*id),
+                            _ => None,
+                        });
+                        match node {
+                            Some(id) if !matches!(diff.diff, loro::event::Diff::Tree(_)) => {
+                                set.insert(id);
+                            }
+                            _ => *touched = None,
+                        }
+                    }
+                },
+            ))
+        };
+        let imported = import(&self.doc);
+        drop(subscription);
+        imported?;
+        let touched = touched.lock().unwrap().take();
+        if let Some(changes) = touched.and_then(|ids| self.reread(ids)) {
+            return Ok(changes);
+        }
         let old = std::mem::take(&mut self.nodes);
         self.rebuild();
         Ok(diff(&old, &self.nodes))
     }
 
-    pub(crate) fn import(&mut self, bytes: &[u8]) -> Result<Vec<Change>> {
-        self.doc.import(bytes)?;
-        let old = std::mem::take(&mut self.nodes);
-        self.rebuild();
-        Ok(diff(&old, &self.nodes))
+    /// Reads the specs of `ids` again; `None` (nothing changed) when one of
+    /// them is new or renamed, which needs a rebuild.
+    fn reread(&mut self, ids: rustc_hash::FxHashSet<TreeID>) -> Option<Vec<Change>> {
+        let mut old = FxHashMap::default();
+        let mut new = FxHashMap::default();
+        for id in ids {
+            let node = self.nodes.get(&id)?;
+            let meta = self.tree.get_meta(id).ok()?;
+            let (name, spec) = read_spec(&meta);
+            if name != node.path.name() {
+                return None;
+            }
+            let path = node.path.clone();
+            old.insert(id, node.clone());
+            new.insert(id, Node { path, spec });
+        }
+        let changes = diff(&old, &new);
+        self.nodes.extend(new);
+        Some(changes)
     }
 
     pub(crate) fn commit(&self, message: &str) {
@@ -656,6 +718,8 @@ impl Sublayer {
 
     /// Rebuild the mirror from the Loro document.
     fn rebuild(&mut self) {
+        #[cfg(test)]
+        REBUILDS.with(|r| r.set(r.get() + 1));
         self.by_path.clear();
         self.nodes.clear();
         let mut stack: Vec<(PrimPath, TreeParentId)> = vec![(PrimPath::root(), TreeParentId::Root)];
@@ -897,4 +961,115 @@ fn diff(old: &FxHashMap<TreeID, Node>, new: &FxHashMap<TreeID, Node>) -> Vec<Cha
         }
     }
     changes
+}
+
+#[cfg(test)]
+thread_local! {
+    static REBUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AuthorId, CommandRegistry, Stage, StageEvent};
+    use serde_json::json;
+
+    /// A collaborator's (or the playback copy's) import of attribute and
+    /// keyframe edits reads only the edited prims again; adding or renaming
+    /// a prim rebuilds the mirror.
+    #[test]
+    fn imported_edits_reread_only_their_prims() {
+        let reg = CommandRegistry::with_builtins();
+        let author = AuthorId::new("user:a").unwrap();
+        let run = |stage: &mut Stage, id: &str, params| {
+            reg.execute(stage, &author, id, params).unwrap();
+        };
+        let mut a = Stage::new();
+        for (path, prim_type) in [
+            ("/comp", "Comp"),
+            ("/comp/a", "Layer"),
+            ("/comp/b", "Layer"),
+        ] {
+            run(
+                &mut a,
+                "prim.create",
+                json!({"path": path, "prim_type": prim_type}),
+            );
+        }
+        let root = SublayerId::root();
+        let snapshot = a.sublayer(&root).unwrap().export_snapshot().unwrap();
+        let mut b = Stage::from_sublayers(vec![
+            Sublayer::from_snapshot(root.clone(), &snapshot).unwrap(),
+        ])
+        .unwrap();
+        let sync = |a: &Stage, b: &mut Stage| -> (StageEvent, usize) {
+            let since = b.sublayer(&root).unwrap().version();
+            let updates = a.sublayer(&root).unwrap().export_updates(&since).unwrap();
+            let before = REBUILDS.with(|r| r.get());
+            let event = b.import_updates(&root, &updates).unwrap();
+            (event, REBUILDS.with(|r| r.get()) - before)
+        };
+        let p = |s: &str| PrimPath::new(s).unwrap();
+
+        run(
+            &mut a,
+            "attr.set",
+            json!({"path": "/comp/a", "attr": "opacity", "value": {"type": "float", "value": 50.0}}),
+        );
+        let (event, rebuilds) = sync(&a, &mut b);
+        assert_eq!(rebuilds, 0);
+        assert!(
+            matches!(&event.changes[..], [Change::AttrChanged { path, attr, .. }] if *path == p("/comp/a") && attr == "opacity")
+        );
+        assert_eq!(
+            b.prim(&p("/comp/a")).unwrap().value("opacity"),
+            Some(&Value::Float(50.0))
+        );
+
+        run(
+            &mut a,
+            "key.set",
+            json!({"path": "/comp/b", "attr": "position", "time": 0, "keyframe": {"value": {"type": "vec2", "value": [1.0, 2.0]}}}),
+        );
+        run(
+            &mut a,
+            "attr.set",
+            json!({"path": "/comp/a", "attr": "opacity", "value": {"type": "float", "value": 25.0}}),
+        );
+        let (event, rebuilds) = sync(&a, &mut b);
+        assert_eq!(rebuilds, 0);
+        assert_eq!(event.changes.len(), 2);
+        assert_eq!(
+            b.prim(&p("/comp/b"))
+                .unwrap()
+                .attr("position")
+                .unwrap()
+                .keyframes
+                .len(),
+            1
+        );
+        assert_eq!(
+            b.prim(&p("/comp/a")).unwrap().value("opacity"),
+            Some(&Value::Float(25.0))
+        );
+
+        run(
+            &mut a,
+            "prim.create",
+            json!({"path": "/comp/c", "prim_type": "Layer"}),
+        );
+        assert_eq!(sync(&a, &mut b).1, 1);
+        assert!(b.has_prim(&p("/comp/c")));
+        run(
+            &mut a,
+            "prim.rename",
+            json!({"path": "/comp/a", "name": "x"}),
+        );
+        assert_eq!(sync(&a, &mut b).1, 1);
+        assert_eq!(
+            b.prim(&p("/comp/x")).unwrap().value("opacity"),
+            Some(&Value::Float(25.0))
+        );
+        assert!(!b.has_prim(&p("/comp/a")));
+    }
 }

@@ -140,7 +140,9 @@ fn wav_queue_respects_frame_ranges_with_short_and_long_audio_blocks() {
         ));
         let wav = std::fs::read(path).unwrap();
         assert_eq!(&wav[..4], b"RIFF");
-        assert_eq!(wav.len(), 44 + 6 * 1600 * 6);
+        // Six frames at 48 kHz (1600 sample frames each), 16-bit stereo:
+        // a new output module's audio is AE's 48 kHz, 16 Bit, Stereo.
+        assert_eq!(wav.len(), 44 + 6 * 1600 * 4);
         outputs.push(wav);
     }
     assert_eq!(outputs[0], outputs[1]);

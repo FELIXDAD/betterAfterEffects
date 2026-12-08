@@ -449,7 +449,7 @@ impl bae_gpu::WarmUp for ScopesWarmUp {
     }
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
         let ready = Gpu::new(gpu.clone(), self.registry.clone());
-        *self.gpu.lock().unwrap_or_else(|e| e.into_inner()) = Some(ready);
+        *self.gpu.lock().unwrap() = Some(ready);
         Ok(())
     }
 }

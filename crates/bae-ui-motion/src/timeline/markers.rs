@@ -155,7 +155,7 @@ impl TimelinePanel {
                     marker: m.path.clone(),
                 });
             }
-            if resp.double_clicked() && !pinned {
+            if bae_ui::clicks::double_clicked(&resp) && !pinned {
                 session.lock().key_dialog = MarkerDialog::edit(stage, info, &m.path)
                     .map(|d| KeyDialog::Marker(Box::new(d)));
             }

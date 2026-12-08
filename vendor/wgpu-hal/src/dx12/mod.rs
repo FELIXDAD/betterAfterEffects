@@ -88,6 +88,8 @@ mod instance;
 mod pipeline_desc;
 mod sampler;
 mod shader_compilation;
+mod fxc_cache;
+pub use fxc_cache::set_fxc_cache_directory;
 mod suballocation;
 mod types;
 mod view;

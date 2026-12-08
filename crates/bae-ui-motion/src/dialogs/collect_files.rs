@@ -5,14 +5,20 @@
 //! the project (`<name>.bae`, its files under `assets/`, through
 //! `bae_package::collect_files`) and AE's `<name> Report.txt`. The open
 //! project and its files are only read; the unsaved state is collected as it
-//! is (AE asks to save first). Scanning and copying run on worker threads.
+//! is (AE asks to save first). Scanning and copying run on worker threads;
+//! the progress window has Cancel. Reduce Project keeps only the comps
+//! collected for (and what they use) in the collected copy.
+//!
+//! What AE's dialog does not have (trimming footage, one `.baez`, fonts) is in
+//! File ▸ Dependencies ▸ Package Project… (`package_project`).
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
 use bae_model::{PrimPath, PrimType, Project, ProjectManifest, Stage};
 use bae_motion::query;
-use bae_package::{AssetStatus, PackOptions, PackSource, PackageReport};
+use bae_package::{AssetStatus, PackOptions, PackSource, PackageError, PackageReport};
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::{PanelContext, tr};
 use egui::Id;
@@ -97,6 +103,12 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // "None" (无) is the Timeline's.
     ("Comments:  ", "注释: "),
     ("Fonts:  ", "字体: "),
+    // $$$/AE/CollectFiles/CopyingFile
+    (
+        "Copying file “{file}” ({n})...",
+        "正在复制文件“{file}”({n})...",
+    ),
+    ("Collected with warnings:", "已收集，但有警告:"),
 ];
 
 /// Files, bytes and missing items a choice of sources collects.
@@ -120,11 +132,27 @@ type StageReader = Box<dyn FnOnce() -> bae_model::Result<Stage> + Send>;
 /// A worker's result.
 type Pending<T> = Arc<Mutex<Option<mpsc::Receiver<T>>>>;
 
+/// A collection under way: files done, files in all, the file at hand; and
+/// Cancel.
+#[derive(Debug, Default)]
+struct Progress {
+    at: Mutex<(usize, usize, String)>,
+    stop: AtomicBool,
+}
+
+/// What a collection wrote: the folder or report to reveal, and the
+/// packer's warnings.
+type Collected = (PathBuf, Vec<String>);
+
+/// A collection under way and its result.
+type Collecting = (Arc<Progress>, Pending<Result<Collected, String>>);
+
 /// The open Collect Files dialog (its options, then its progress).
 #[derive(Clone, Debug)]
 pub struct CollectFilesDialog {
     sources: Sources,
     report_only: bool,
+    reduce: bool,
     reveal: bool,
     comments: String,
     /// The Comments… window's text while it is open.
@@ -134,7 +162,7 @@ pub struct CollectFilesDialog {
     source: Source,
     summary: Option<(Sources, Summary)>,
     scanning: Option<(Sources, Pending<Result<Summary, String>>)>,
-    collecting: Option<Pending<Result<PathBuf, String>>>,
+    collecting: Option<Collecting>,
 }
 
 impl CollectFilesDialog {
@@ -158,6 +186,7 @@ impl CollectFilesDialog {
         PackOptions {
             roots,
             include_unused: sources == Sources::All,
+            reduce: self.reduce && reducible(sources),
             ..PackOptions::default()
         }
     }
@@ -219,6 +248,13 @@ impl CollectFilesDialog {
                 }
             });
             bae_ui::widgets::checkbox(ui, &mut self.report_only, tr("Generate Report Only"));
+            let sources = self.sources;
+            ui.add_enabled_ui(reducible(sources), |ui| {
+                let mut reduce = self.reduce && reducible(sources);
+                if bae_ui::widgets::checkbox(ui, &mut reduce, tr("Reduce Project")).changed() {
+                    self.reduce = reduce;
+                }
+            });
             let reveal = match (self.report_only, cfg!(windows)) {
                 (false, false) => "Reveal collected project in Finder when finished",
                 (false, true) => "Reveal collected project in Explorer when finished",
@@ -272,7 +308,7 @@ impl CollectFilesDialog {
         if let Some((sources, rx)) = &self.scanning {
             let got = rx
                 .lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap()
                 .as_ref()
                 .and_then(|rx| rx.try_recv().ok());
             match got {
@@ -351,12 +387,14 @@ impl CollectFilesDialog {
             return;
         };
         let (tx, rx) = mpsc::channel();
+        let progress = Arc::new(Progress::default());
         let job = Job {
             sources: self.sources,
             report_only: self.report_only,
             options: self.options(self.sources),
             comments: self.comments.clone(),
             folder,
+            progress: progress.clone(),
         };
         let source = self.source.clone();
         let read: StageReader = cx.stage.snapshot_reader();
@@ -371,24 +409,32 @@ impl CollectFilesDialog {
                 ui.request_repaint();
             });
         if spawned.is_ok() {
-            self.collecting = Some(Arc::new(Mutex::new(Some(rx))));
+            self.collecting = Some((progress, Arc::new(Mutex::new(Some(rx)))));
         }
     }
 
     fn progress(&self, ctx: &egui::Context, cx: &PanelContext<'_>) -> bool {
-        let got = self.collecting.as_ref().and_then(|rx| {
-            rx.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .as_ref()
-                .map(|rx| rx.try_recv())
-        });
+        let Some((progress, rx)) = &self.collecting else {
+            return false;
+        };
+        let got = rx.lock().unwrap().as_ref().map(|rx| rx.try_recv());
         match got {
-            Some(Ok(Ok(written))) => {
+            Some(Ok(Ok((written, warnings)))) => {
                 if self.reveal {
                     bae_platform::reveal(&written);
                 }
+                if !warnings.is_empty() {
+                    let mut message = tr("Collected with warnings:").to_owned();
+                    for w in warnings {
+                        message.push_str("\n• ");
+                        message.push_str(&w);
+                    }
+                    super::alert(cx, tr(TITLE), message);
+                }
                 return false;
             }
+            // Cancelled: the worker removed what it wrote.
+            Some(Ok(Err(_))) if progress.stop.load(Ordering::Acquire) => return false,
             Some(Ok(Err(message))) => {
                 super::alert(cx, tr(TITLE), format!("{}\n\n{message}", tr(FAILED)));
                 return false;
@@ -396,15 +442,35 @@ impl CollectFilesDialog {
             Some(Err(mpsc::TryRecvError::Disconnected)) | None => return false,
             Some(Err(mpsc::TryRecvError::Empty)) => {}
         }
+        let (done, total, file) = progress.at.lock().unwrap().clone();
         let id = Id::new("bae-ui-motion.collect-files.progress");
-        dialog::window(ctx, id, tr(TITLE), |ui| {
-            ui.set_min_width(320.0);
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(tr("Collect..."));
-            });
-            Outcome::None
+        let shown = dialog::window(ctx, id, tr(TITLE), |ui| {
+            ui.set_min_width(360.0);
+            if file.is_empty() {
+                ui.label(tr("Determining what to collect..."));
+            } else {
+                ui.label(
+                    tr("Copying file “{file}” ({n})...")
+                        .replace("{file}", &file)
+                        .replace("{n}", &format!("{}/{total}", done + 1)),
+                );
+            }
+            ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32));
+            ui.add_space(4.0);
+            let stopping = progress.stop.load(Ordering::Acquire);
+            ui.add_enabled_ui(!stopping, |ui| {
+                ui.allocate_ui_with_layout(
+                    egui::vec2(ui.available_width(), 24.0),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| ui.button(tr("Cancel")).clicked(),
+                )
+                .inner
+            })
+            .inner
         });
+        if shown == Some(true) || dialog::closed_by_title_bar(ctx, id) {
+            progress.stop.store(true, Ordering::Release);
+        }
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
         true
     }
@@ -416,10 +482,17 @@ fn pack_source<'a>(
     source: &'a Source,
 ) -> PackSource<'a> {
     PackSource {
-        stage,
         manifest,
-        location: source.location.as_deref(),
+        ..PackSource::stage(stage, source.location.as_deref())
     }
+}
+
+/// AE offers Reduce Project for the comp choices.
+fn reducible(sources: Sources) -> bool {
+    matches!(
+        sources,
+        Sources::AllComps | Sources::SelectedComps | Sources::QueuedComps
+    )
 }
 
 fn summary(report: &PackageReport) -> Summary {
@@ -437,19 +510,26 @@ struct Job {
     options: PackOptions,
     comments: String,
     folder: PathBuf,
+    progress: Arc<Progress>,
 }
 
 impl Job {
     /// Writes the collected project (unless Generate Report Only) and the
-    /// report into the folder; what to reveal when done.
-    fn run(&self, stage: &Stage, source: &Source) -> Result<PathBuf, String> {
+    /// report into the folder; what to reveal when done and the warnings.
+    fn run(&self, stage: &Stage, source: &Source) -> Result<Collected, String> {
         let err = |e: &dyn std::fmt::Display| e.to_string();
         std::fs::create_dir_all(&self.folder).map_err(|e| err(&e))?;
         let manifest = source
             .location
             .as_deref()
             .and_then(bae_package::read_manifest);
-        let from = pack_source(stage, manifest.as_ref(), source);
+        let at = &self.progress.at;
+        let report_progress = |done: usize, total: usize, file: &str| {
+            let name = file.rsplit('/').next().unwrap_or(file).to_owned();
+            *at.lock().unwrap() = (done, total, name);
+        };
+        let from = pack_source(stage, manifest.as_ref(), source)
+            .with_progress(&report_progress, &self.progress.stop);
         let project_dir = self.folder.join(format!("{}.bae", source.name));
         let report = match (self.report_only, self.sources) {
             (true, Sources::None) => None,
@@ -468,7 +548,7 @@ impl Job {
             }
             (false, _) => Some(
                 bae_package::collect_files(&from, &project_dir, &self.options)
-                    .map_err(|e| err(&e))?,
+                    .map_err(|e| cancelled_or(&e))?,
             ),
         };
         let text = report_text(stage, self, report.as_ref(), &project_dir);
@@ -476,7 +556,18 @@ impl Job {
             .folder
             .join(tr("{name} Report.txt").replace("{name}", &source.name));
         std::fs::write(&file, text).map_err(|e| err(&e))?;
-        Ok(if self.report_only { file } else { project_dir })
+        let warnings = report.map_or(Vec::new(), |r| {
+            r.warnings.iter().map(|w| w.message.clone()).collect()
+        });
+        Ok((if self.report_only { file } else { project_dir }, warnings))
+    }
+}
+
+/// The error text; empty for Cancel (nothing to tell).
+fn cancelled_or(e: &PackageError) -> String {
+    match e {
+        PackageError::Cancelled => String::new(),
+        other => other.to_string(),
     }
 }
 
@@ -642,6 +733,7 @@ pub(crate) fn open(cx: &PanelContext<'_>) {
         d.open = Some(super::Dialog::CollectFiles(Box::new(CollectFilesDialog {
             sources: Sources::All,
             report_only: false,
+            reduce: false,
             reveal: false,
             comments: String::new(),
             editing: None,
@@ -701,8 +793,9 @@ mod tests {
             options: PackOptions::default(),
             comments: "for the grade".into(),
             folder: out.clone(),
+            progress: Arc::default(),
         };
-        let written = job.run(&stage, &source).unwrap();
+        let (written, _) = job.run(&stage, &source).unwrap();
         assert_eq!(written, out.join("Shot.bae"));
         assert!(written.join("project.json").is_file());
         let copied: Vec<_> = walk(&written.join("assets"));
@@ -718,7 +811,7 @@ mod tests {
             ..job
         };
         assert_eq!(
-            job.run(&stage, &source).unwrap(),
+            job.run(&stage, &source).unwrap().0,
             only.join("Shot Report.txt")
         );
         assert!(!only.join("Shot.bae").exists());

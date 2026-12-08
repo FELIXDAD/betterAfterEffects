@@ -47,7 +47,7 @@
 
 **2026-11-21**
 
-- PR D：**没有显卡的 Windows 不再崩溃**。`VelloRenderer` 按适配器选后端：软件适配器（WARP）上不创建 Vello GPU 管线，改用 `vello_cpu`（epaint 已链接的同一版本，不新增 crate）栅格化后上传纹理；文字用 skrifa 字形轮廓走同一路径。`BAE_VECTOR_RENDERER=cpu|gpu` 可强制。CPU 与 Vello 在硬件适配器上逐像素对比（平均差 < 1%），CPU 测试在 WARP 上也跑。对比时发现并修好了 Vello 路径仿斜体方向反了（Vello 的字形变换在字体空间 y 向上）。应用里注册了 `TextProvider`（文字图层能在应用里画出来）。崩溃根因（Vello 还是 WARP 的着色器 JIT）待 Windows 实机用 `vello_gpu_stages` 诊断测试确认。
+- PR D：**没有显卡的 Windows 不再崩溃**。`VelloRenderer` 按适配器选后端：软件适配器（WARP）上不创建 Vello GPU 管线，改用 `vello_cpu`（epaint 已链接的同一版本，不新增 crate）栅格化后上传纹理；文字用 skrifa 字形轮廓走同一路径。CPU 与 Vello 在硬件适配器上逐像素对比（平均差 < 1%），CPU 测试在 WARP 上也跑。对比时发现并修好了 Vello 路径仿斜体方向反了（Vello 的字形变换在字体空间 y 向上）。应用里注册了 `TextProvider`（文字图层能在应用里画出来）。崩溃根因（Vello 还是 WARP 的着色器 JIT）待 Windows 实机用 `vello_gpu_stages` 诊断测试确认。
 - 下一步：#54（基准与样张）rebase、Ready；之后形状操作器（中继器、位移路径、圆角……）、路径布尔与命中测试 API（给 13/16）、文字动画器。
 
 - [x] Vello 图层源（形状）
@@ -63,3 +63,7 @@
 **2026-11-26 · 文字图层富文本**　源文本及其保持型关键帧保存字符样式区间和段落样式。排版、绘制和表达式范围接口见 #641。查看器选区接入 #407 的字符及段落面板，同一选区也用于属性面板。未选中文字时编辑整层。表达式补全接口已交给 47a46c16。
 
 ## 请求（其他工作流在这里留言）
+
+### 2026-12-03 · 变换文字的笔画与硬投影覆盖
+
+二维未加图层蒙版的文字按当前预览网格直接栅格化字形。整纹素平移复用纹理，亚像素平移重新计算轮廓覆盖。AE 26.2.1 从空工程运行 `crates/bae-effects/tests/ae/text_shadow_coverage.jsx` 可生成第 45 帧的透明、实黑和实白底对照。距离 21、方向 135°、柔和度 0 的投影在 Full、Half、Third 和 Quarter 每轴分别移动 14、7、4、3 个原生纹素。5090 上同编码的实拍合成第 45 帧，投影 Alpha 的阈值掩模交并比由 94.61% 提高到 99.50%，黑底开关投影改变的 RGB 像素数与 AE 均为 0。

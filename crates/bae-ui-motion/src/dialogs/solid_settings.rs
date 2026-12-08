@@ -410,6 +410,7 @@ impl SolidSettings {
             let (a, b, r) = frame_aspect(v.width, v.height, 1.0);
             let (cw, ch) = comp.map_or((v.width, v.height), |c| (c.0, c.1));
             let mut lock_rect = None;
+            let width_top = ui.cursor().top();
             dialog::row(ui, LW, tr("Width:"), |ui| {
                 if let Some(w) = unit_field(ui, v.width, units, cw, tr("Width")) {
                     v.width = w;
@@ -424,6 +425,7 @@ impl SolidSettings {
                     ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), Sense::hover());
                 lock_rect = Some(r);
             });
+            let height_top = ui.cursor().top();
             dialog::row(ui, LW, tr("Height:"), |ui| {
                 if let Some(h) = unit_field(ui, v.height, units, ch, tr("Height")) {
                     v.height = h;
@@ -433,6 +435,8 @@ impl SolidSettings {
                 }
             });
             if let Some(rect) = lock_rect {
+                // AE: halfway between the Width and Height rows.
+                let rect = rect.translate(egui::vec2(0.0, (height_top - width_top) / 2.0));
                 let mut row = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(rect)
@@ -492,24 +496,34 @@ impl SolidSettings {
                 }
             });
             ui.add_space(2.0);
-            let dim = |s: String| egui::RichText::new(s).color(color::TEXT_DIM);
-            // AE: a label column ("Width:") and the value ("100.0% of comp").
-            if let Some((cw, ch, _)) = comp {
-                let pct = |a: u32, b: u32| {
-                    tr("{pct}% of comp").replace(
-                        "{pct}",
-                        &format!("{:.1}", f64::from(a) / f64::from(b.max(1)) * 100.0),
-                    )
-                };
-                dialog::row(ui, LW, tr("Width:"), |ui| ui.label(dim(pct(v.width, cw))));
-                dialog::row(ui, LW, tr("Height:"), |ui| ui.label(dim(pct(v.height, ch))));
-            }
+            // AE: a label column ("Width:") and the value: a solid being
+            // edited in "% of comp", a new one in pixels ("1920.0 px").
+            let editing = matches!(self.target, Target::Edit { .. });
+            let readout = |a: u32, b: Option<u32>| match b {
+                Some(b) if editing => tr("{pct} % of comp").replace(
+                    "{pct}",
+                    &format!("{:.1}", f64::from(a) / f64::from(b.max(1)) * 100.0),
+                ),
+                _ => format!("{:.1} {}", f64::from(a), tr("px")),
+            };
+            let (rw, rh) = (
+                readout(v.width, comp.map(|c| c.0)),
+                readout(v.height, comp.map(|c| c.1)),
+            );
+            dialog::row(ui, LW, tr("Width:"), |ui| ui.label(rw));
+            dialog::row(ui, LW, tr("Height:"), |ui| ui.label(rh));
             dialog::row(ui, LW, tr("Frame Aspect Ratio:"), |ui| {
-                ui.label(dim(frame_aspect_text(v.width, v.height, v.pixel_aspect)))
+                ui.label(frame_aspect_text(v.width, v.height, v.pixel_aspect))
             });
-            ui.add_space(2.0);
-            ui.add_enabled_ui(comp.is_some(), |ui| {
-                if ui.button(tr("Make Comp Size")).clicked()
+            ui.add_space(6.0);
+            // A new solid opens at the comp's size: Make Comp Size waits for a
+            // change (AE); on a solid being edited it is always there.
+            let differs = comp.is_some_and(|(cw, ch, par)| {
+                (cw, ch) != (v.width, v.height) || (par - v.pixel_aspect).abs() > 1e-6
+            });
+            let enabled = comp.is_some() && (editing || differs);
+            ui.vertical_centered(|ui| {
+                if dialog::pill(ui, tr("Make Comp Size"), false, enabled).clicked()
                     && let Some((cw, ch, par)) = comp
                 {
                     v.width = cw;
@@ -522,7 +536,10 @@ impl SolidSettings {
         let mut recolored = false;
         dialog::group(ui, tr("Color"), |ui| {
             ui.set_width(ui.available_width());
+            // AE: the swatch and the eyedropper in the middle.
+            let side = (ui.available_width() - 48.0 - 8.0 - 24.0).max(0.0) / 2.0;
             ui.horizontal(|ui| {
+                ui.add_space(side);
                 let title = tr("Solid Color");
                 let v = &mut self.values;
                 if let ColorEdit::Commit(c) = color_picker::color_button(
@@ -691,7 +708,7 @@ pub(crate) const STRINGS: &[&str] = &[
     "in",
     "mm",
     "Pixel Aspect Ratio:",
-    "{pct}% of comp",
+    "{pct} % of comp",
     "Frame Aspect Ratio:",
     "Make Comp Size",
     "Color",

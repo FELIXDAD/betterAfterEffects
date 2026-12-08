@@ -20,11 +20,13 @@ pub type ParamIndex = u32;
 /// Stable parameter identity persisted with projects (`PF_ParamDef::uu.id`).
 /// BAE stores effect param Attributes keyed by this id, never by index, so
 /// a plug-in update that re-orders params keeps old projects working.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub struct DiskId(pub u32);
 
 /// Parameter display name, limited to 31 bytes (not characters) plus NUL.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ParamName(String);
 
 impl ParamName {
@@ -49,7 +51,9 @@ impl ParamName {
 }
 
 /// Behaviour flags (`PF_ParamFlag_*`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct ParamFlags {
     /// No keyframes (`CANNOT_TIME_VARY`).
     pub cannot_time_vary: bool,
@@ -76,7 +80,9 @@ pub struct ParamFlags {
 /// UI flags (`PF_PUI_*`). Some may change at runtime via the param-UI update
 /// callback; BAE stores the runtime UI state in the *session* sublayer (not
 /// saved, not synced) except where AE persists it (see spec R02-05).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct ParamUiFlags {
     /// Plug-in draws the topic (title row) itself (`TOPIC`).
     pub topic: bool,
@@ -102,7 +108,9 @@ pub struct ParamUiFlags {
 }
 
 /// Slider value display (`PF_ValueDisplayFlag_*`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct ValueDisplay {
     /// Show as percentage.
     pub percent: bool,
@@ -111,7 +119,7 @@ pub struct ValueDisplay {
 }
 
 /// One entry of a popup menu.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PopupChoice {
     /// A selectable item.
     Item(String),
@@ -134,7 +142,7 @@ pub fn parse_popup_choices(s: &str) -> Vec<PopupChoice> {
 }
 
 /// Parameter type with its definition-time data (`PF_Param_*`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ParamKind {
     /// Layer reference (`LAYER`); `default_self` = defaults to the layer the
     /// effect is on, otherwise "None".
@@ -246,7 +254,7 @@ pub enum ParamKind {
 }
 
 /// One parameter definition as received during `PARAM_SETUP`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ParamDescriptor {
     /// Index in `params[]` (≥ 1; index 0 is the implicit input layer).
     pub index: ParamIndex,
@@ -487,6 +495,27 @@ pub enum ArbCompare {
     More,
     /// Not equal, unordered.
     NotEqual,
+}
+
+/// A parameter's value at one time, as the host hands it to the plug-in.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum ParamValue {
+    /// No value (groups, buttons, layers checked out separately).
+    None,
+    /// Integer slider.
+    Int(i32),
+    /// Float, fixed-point slider or angle (degrees).
+    Float(f64),
+    /// Checkbox.
+    Bool(bool),
+    /// Colour, straight RGBA 0–1.
+    Color([f64; 4]),
+    /// 2D point in layer pixels.
+    Point([f64; 2]),
+    /// 3D point.
+    Point3([f64; 3]),
+    /// Popup choice, 1-based.
+    Choice(u32),
 }
 
 #[cfg(test)]

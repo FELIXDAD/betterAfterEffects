@@ -22,7 +22,6 @@
 pub mod library;
 pub mod pixels;
 pub mod runner;
-mod shm;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -32,8 +31,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bae_gpu::transfer::{self, TextureReadback, TextureRegion};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Value};
+use bae_plugin_sdk::HostApiSupport;
 use bae_plugin_sdk::abi::*;
-use bae_plugin_sdk::{ApiVersion, HostApiSupport};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -53,7 +52,6 @@ pub use runner::{RunnerClient, RunnerCommand, runner_main};
 pub const IN_PROCESS_ENV: &str = "BAE_PLUGIN_IN_PROCESS";
 /// A dedicated runner executable (no arguments) instead of `bae plugin runner`.
 pub const RUNNER_ENV: &str = "BAE_PLUGIN_RUNNER";
-const RUNNER_CHILD_ENV: &str = "BAE_PLUGIN_RUNNER_CHILD";
 
 /// How the host runs native plugins.
 #[derive(Clone, Debug, Default)]
@@ -62,8 +60,6 @@ pub struct NativeConfig {
     pub runner: Option<RunnerCommand>,
     /// Plugin ids trusted to run in process (`*` = every plugin).
     pub in_process: Vec<String>,
-    /// No UI (`BAE_HOST_CAP_HEADLESS`).
-    pub headless: bool,
 }
 
 impl NativeConfig {
@@ -81,7 +77,6 @@ impl NativeConfig {
                         .collect()
                 })
                 .unwrap_or_default(),
-            headless: false,
         }
     }
 
@@ -118,8 +113,7 @@ pub const HOST_API: HostApiSupport = HostApiSupport::SDK_DEFAULT;
 // ---------------------------------------------------------------------------
 
 /// What happened to a plugin (the UI words it, in its language).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoticeKind {
     /// The plugin could not be loaded; its effects show as missing.
     LoadFailed,
@@ -132,7 +126,7 @@ pub enum NoticeKind {
 }
 
 /// A message about a plugin for the user.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
     /// What happened.
     pub kind: NoticeKind,
@@ -389,11 +383,6 @@ impl std::fmt::Debug for NativePlugin {
 }
 
 impl NativePlugin {
-    /// Plugin id.
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
     /// What the library exported.
     pub fn info(&self) -> &LibraryInfo {
         &self.info
@@ -426,9 +415,6 @@ impl NativePlugin {
     }
 
     fn pre_render(&self, frame: &FrameRequest) -> Result<PreRenderOut, CallError> {
-        if self.is_disabled() {
-            return Err(CallError::Disabled);
-        }
         let out = match &self.backend {
             Backend::InProcess(lib) => lib.pre_render(frame),
             Backend::OutOfProcess(c) => c.pre_render(frame),
@@ -484,16 +470,8 @@ pub fn load_plugin(
     notices: &Notices,
 ) -> Result<Arc<NativePlugin>, Vec<Diagnostic>> {
     let err = |m: String| vec![Diagnostic::error(MANIFEST_FILE, m)];
-    if std::env::var_os(RUNNER_CHILD_ENV).is_some() {
-        return Err(err(
-            "a plugin runner cannot load nested native plugins".into()
-        ));
-    }
     let id = manifest.plugin.id.as_str();
-    let native = manifest
-        .native
-        .as_ref()
-        .ok_or_else(|| err("native effects need a [native] table".into()))?;
+    let native = manifest.native.as_ref().expect("validated manifest");
     let platform = crate::id::current_platform()
         .ok_or_else(|| err("native plugins are not supported on this platform".into()))?;
     let rel = native.libraries.get(platform).ok_or_else(|| {
@@ -507,7 +485,7 @@ pub fn load_plugin(
     }
     let presented = HOST_API
         .check(manifest.plugin.api)
-        .map_err(|e| err(e.to_string()))?;
+        .expect("validated manifest");
     let out_of_process = config.out_of_process(id, scope, native.isolation);
     let (backend, info) = if out_of_process {
         let command = config.runner_command().map_err(err)?;
@@ -515,12 +493,7 @@ pub fn load_plugin(
             .map_err(|e| err(format!("{rel}: {e}")))?;
         (Backend::OutOfProcess(client), info)
     } else {
-        let caps = if config.headless {
-            BAE_HOST_CAP_HEADLESS
-        } else {
-            0
-        };
-        let lib = Library::load(&path, id, root, presented.pack(), caps).map_err(err)?;
+        let lib = Library::load(&path, id, root, presented.pack(), 0).map_err(err)?;
         let info = lib.info().clone();
         (Backend::InProcess(lib), info)
     };
@@ -783,12 +756,19 @@ impl std::fmt::Debug for NativeEffect {
 }
 
 impl NativeEffect {
-    /// The effect `id` of a loaded plugin, with its definition `def`.
-    pub fn new(plugin: &Arc<NativePlugin>, id: &str, def: EffectDef) -> Option<Self> {
-        let index = plugin.info.effects.iter().position(|e| e.id == id)?;
+    /// The effect `id` of a loaded plugin (its exports were checked), with
+    /// its definition `def`.
+    fn new(plugin: &Arc<NativePlugin>, id: &str, def: EffectDef) -> Self {
+        let index = plugin
+            .info
+            .effects
+            .iter()
+            .position(|e| e.id == id)
+            .expect("checked exports");
         let info = plugin.info.effects[index].clone();
-        let format = pixels::choose_format(&info.cpu_formats)?;
-        Some(Self {
+        // `setup_effect` refused effects without a supported format.
+        let format = pixels::choose_format(&info.cpu_formats).expect("checked at setup");
+        Self {
             def,
             index: index as u32,
             info,
@@ -796,23 +776,13 @@ impl NativeEffect {
             plugin: plugin.clone(),
             scratch: Mutex::default(),
             queries: Mutex::default(),
-        })
-    }
-
-    /// The plugin.
-    pub fn plugin(&self) -> &Arc<NativePlugin> {
-        &self.plugin
-    }
-
-    /// The plugin's description of the effect.
-    pub fn info(&self) -> &EffectInfo {
-        &self.info
+        }
     }
 
     /// Evaluated values in definition order; points in render pixels at
     /// `1 / pixel_scale` per layer pixel.
     fn wire_params(&self, params: &EffectParams<'_>, pixel_scale: f64) -> Vec<ParamWire> {
-        let to_render = 1.0 / pixel_scale.max(1e-9);
+        let to_render = 1.0 / pixel_scale;
         let layer = params.layer_bounds;
         self.info
             .params
@@ -885,7 +855,7 @@ impl NativeEffect {
         request: BaeRect,
         input: BaeRect,
     ) -> FrameRequest {
-        let s = pixel_scale.max(1e-9);
+        let s = pixel_scale;
         let layer = params.layer_bounds;
         let layer = if layer.is_empty() {
             input
@@ -1017,6 +987,9 @@ impl NativeEffect {
             .map_err(|e| failed(format!("input readback: {e}")))?;
 
         let frame = self.frame(params, s, request, input_rect);
+        // The input can be a source's own format (8-bit footage); the output
+        // is a working image of the frame.
+        let out_format = ctx.format;
         let result = (|| {
             let FrameScratch {
                 input: input_buf,
@@ -1025,7 +998,7 @@ impl NativeEffect {
                 ..
             } = &mut scratch;
             let fill = |dst: &mut [u8]| {
-                let converted = data.with_rows(|rows, stride| {
+                data.with_rows(|rows, stride| {
                     pixels::from_working(
                         rows,
                         stride,
@@ -1036,10 +1009,8 @@ impl NativeEffect {
                         dst,
                         pixels::row_bytes(self.format, tw),
                     );
-                });
-                if let Err(e) = converted {
-                    tracing::warn!("native effect input readback: {e}");
-                }
+                })
+                .map_err(|e| failed(format!("input readback: {e}")))
             };
             let mut convert = |out, src: &[u8]| {
                 let RenderOut::Rendered(r) = out else {
@@ -1048,7 +1019,7 @@ impl NativeEffect {
                 let out_rect = rect(r).intersect(&request);
                 if out_rect.is_empty() {
                     upload.clear();
-                    upload.resize(working.block_copy_size(None).unwrap() as usize, 0);
+                    upload.resize(out_format.block_copy_size(None).unwrap() as usize, 0);
                 } else {
                     let stride = pixels::row_bytes(self.format, request.width());
                     let offset = (out_rect.y0 - request.y0) as usize * stride
@@ -1059,7 +1030,7 @@ impl NativeEffect {
                         stride,
                         self.format,
                         [out_rect.width(), out_rect.height()],
-                        working,
+                        out_format,
                         upload,
                     );
                 }
@@ -1070,7 +1041,7 @@ impl NativeEffect {
                 Backend::InProcess(lib) => {
                     input_buf.resize(pixels::image_len(self.format, input_rect));
                     output_buf.resize(pixels::image_len(self.format, request));
-                    fill(input_buf.as_mut_slice());
+                    fill(input_buf.as_mut_slice())?;
                     let out = lib.render(&frame, input_buf.as_slice(), output_buf.as_mut_slice());
                     self.plugin.logs();
                     convert(out?, output_buf.as_slice())
@@ -1121,7 +1092,7 @@ impl NativeEffect {
             return None;
         }
         let to = |r: IRect| BaeRect::new(r.x0, r.y0, r.x1, r.y1);
-        let frame = self.frame(params, 1.0 / params.scale.max(1e-9), to(request), to(input));
+        let frame = self.frame(params, 1.0 / params.scale, to(request), to(input));
         let bounds = request == UNBOUNDED;
         let cacheable = self.info.flags & BAE_EFFECT_FLAG_NON_DETERMINISTIC == 0;
         if cacheable && let Some(out) = self.queries.lock().get(&frame, bounds) {
@@ -1215,10 +1186,10 @@ impl Effect for NativeEffect {
 /// Builds the render-graph effects of a loaded native plugin, one per native
 /// manifest effect, with definitions from the manifest (listing copy checked)
 /// or from `define_params`.
-pub fn effects_of(
+pub fn effects_of<'a>(
     manifest: &PluginManifest,
     plugin: &Arc<NativePlugin>,
-    package_defs: &[(EffectDecl, EffectDef)],
+    package_defs: impl IntoIterator<Item = (&'a EffectDecl, &'a EffectDef)>,
 ) -> Result<Vec<Arc<NativeEffect>>, Vec<Diagnostic>> {
     let mut out = Vec::new();
     for (decl, def) in package_defs {
@@ -1232,7 +1203,7 @@ pub fn effects_of(
             .effects
             .iter()
             .find(|e| e.id == decl.id)
-            .ok_or_else(|| err("not exported by the library".into()))?;
+            .expect("checked exports");
         check_listing(decl, info).map_err(err)?;
         let mut def = if decl.params.is_empty() {
             let mut full = decl.clone();
@@ -1244,16 +1215,9 @@ pub fn effects_of(
         // global_setup is authoritative for threading (the manifest copy is informational).
         def.thread_safe = info.threading == BAE_THREADING_CONCURRENT;
         def.gpu = false;
-        let effect = NativeEffect::new(plugin, &decl.id, def)
-            .ok_or_else(|| err("no supported CPU pixel format".into()))?;
-        out.push(Arc::new(effect));
+        out.push(Arc::new(NativeEffect::new(plugin, &decl.id, def)));
     }
     Ok(out)
-}
-
-/// The API version a host presents to a plugin requiring `api`.
-pub fn presented_api(api: ApiVersion) -> Option<ApiVersion> {
-    HOST_API.check(api).ok()
 }
 
 #[cfg(test)]

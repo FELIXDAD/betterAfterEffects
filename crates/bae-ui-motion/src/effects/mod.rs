@@ -99,7 +99,35 @@ impl EffectRegistries {
 static GLOBAL: RwLock<Option<EffectRegistries>> = RwLock::new(None);
 
 pub(crate) fn set_global(registries: EffectRegistries) {
-    *GLOBAL.write().unwrap_or_else(|e| e.into_inner()) = Some(registries);
+    bae_anim::set_effect_params(Arc::new(ParamNames(registries.defs.clone())));
+    *GLOBAL.write().unwrap() = Some(registries);
+}
+
+/// Parameter names for expressions (`effect("Gaussian Blur")("Blurriness")`,
+/// `("模糊度")` as zh AE writes it) from the effect definitions.
+struct ParamNames(Arc<Registry<EffectDef>>);
+
+impl bae_anim::EffectParams for ParamNames {
+    fn id(&self, match_name: &str, name: &str) -> Option<u32> {
+        let def = self.0.get(&registry_id(match_name))?;
+        def.params
+            .iter()
+            .find(|p| {
+                p.name == name
+                    || i18n::translation(&p.name) == Some(name)
+                    || p.match_name.as_deref() == Some(name)
+            })
+            .map(|p| p.id)
+    }
+
+    fn name(&self, match_name: &str, id: u32) -> Option<String> {
+        let def = self.0.get(&registry_id(match_name))?;
+        def.param(id).map(|p| p.name.clone())
+    }
+
+    fn count(&self, match_name: &str) -> Option<usize> {
+        Some(self.0.get(&registry_id(match_name))?.params.len())
+    }
 }
 
 /// The effect registries of `resources`, or the process-wide ones.
@@ -108,7 +136,7 @@ pub(crate) fn registries(resources: &Resources) -> Option<EffectRegistries> {
 }
 
 fn global() -> Option<EffectRegistries> {
-    GLOBAL.read().unwrap_or_else(|e| e.into_inner()).clone()
+    GLOBAL.read().unwrap().clone()
 }
 
 /// Whether the UI shows Chinese.
@@ -416,8 +444,29 @@ fn menu_sort_key(title: &str) -> String {
     zh_sort_key(title)
 }
 
+/// Effect ▸ Immersive Video in Chinese, top to bottom as AE 26 lists it (read
+/// on zh AE 26 for Windows, #731): neither pinyin nor the English order, so it
+/// is fixed here. English AE sorts the group alphabetically like every other.
+const ZH_IMMERSIVE_VIDEO: [&str; 12] = [
+    "VR 球面到平面",
+    "VR 分形杂色",
+    "VR 锐化",
+    "VR 模糊",
+    "VR 转换器",
+    "VR 降噪",
+    "VR 数字故障",
+    "VR 色差",
+    "VR 平面到球面",
+    "VR 发光",
+    "VR 旋转球面",
+    "VR 颜色渐变",
+];
+
 /// [`menu_sort_key`] in Chinese.
 fn zh_sort_key(title: &str) -> String {
+    if let Some(i) = ZH_IMMERSIVE_VIDEO.iter().position(|n| *n == title) {
+        return format!("vr\u{1}{i:02}");
+    }
     let mut out = String::with_capacity(title.len() * 2);
     for c in title.chars() {
         match pinyin::PINYIN.binary_search_by_key(&c, |(k, _)| *k) {
@@ -490,6 +539,18 @@ mod directory_tests {
                 "雾 3D",
             ]
         );
+    }
+
+    /// #731: Effect ▸ Immersive Video in Chinese keeps AE 26's own order.
+    #[test]
+    fn chinese_immersive_video_keeps_aes_order() {
+        let mut names: Vec<&str> = directory()
+            .iter()
+            .filter(|e| e.category == "Immersive Video")
+            .map(|e| e.name_zh)
+            .collect();
+        names.sort_by_key(|n| zh_sort_key(n));
+        assert_eq!(names, ZH_IMMERSIVE_VIDEO);
     }
 
     #[test]

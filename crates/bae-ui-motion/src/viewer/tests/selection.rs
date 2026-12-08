@@ -83,13 +83,17 @@ fn marquee_selects_the_layers_it_touches() {
     let b = h.solid([100.0, 100.0], [100.0, 100.0]);
     let a = h.solid([200.0, 100.0], [320.0, 180.0]);
     h.tools().lock().set(Tool::Selection);
+    // AE: until the button goes up the layers it touches only show their
+    // corners.
     h.drag_to((10.0, 10.0), (160.0, 160.0), Modifiers::NONE);
-    assert_eq!(h.session().lock().selected_layers, std::slice::from_ref(&b));
+    assert!(h.session().lock().selected_layers.is_empty());
+    assert_eq!(corner_marks(&h), 1);
     h.move_to(h.screen(240.0, 140.0), Modifiers::NONE, Vec::new());
-    assert_eq!(h.session().lock().selected_layers, [a.clone(), b.clone()]);
+    assert!(h.session().lock().selected_layers.is_empty());
+    assert_eq!(corner_marks(&h), 2);
     let r = h.release((240.0, 140.0), Modifiers::NONE);
     assert!(r.invocations.is_empty());
-    assert_eq!(h.session().lock().selected_layers.len(), 2);
+    assert_eq!(h.session().lock().selected_layers, [a.clone(), b.clone()]);
     // Shift adds to the selection; a plain marquee in empty space replaces it.
     h.select(&[&a]);
     h.drag((10.0, 10.0), (60.0, 60.0), Modifiers::SHIFT);

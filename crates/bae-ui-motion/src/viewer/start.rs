@@ -26,10 +26,17 @@ const TIP_GAP: f32 = 24.0;
 /// The art's gray (both states).
 const ART: Color32 = Color32::from_rgb(0x88, 0x8a, 0x8c);
 
-/// Draws the empty panel into the rest of `ui`.
+/// Draws the empty Composition panel into the rest of `ui` (its bottom bar's
+/// room kept).
 pub(super) fn ui(ui: &Ui, cx: &mut PanelContext<'_>, session: &SharedSession) {
     let full = ui.available_rect_before_wrap();
     let body = Rect::from_min_max(full.min, pos2(full.right(), full.bottom() - BAR));
+    show(ui, body, cx, session);
+}
+
+/// The buttons and the tip centred in `body`: AE 26 shows them in the empty
+/// Composition, Footage and Layer panels alike.
+pub(crate) fn show(ui: &Ui, body: Rect, cx: &mut PanelContext<'_>, session: &SharedSession) {
     let width = TILE.x * 2.0 + GAP;
     let min = pos2(
         (body.center().x - width / 2.0).round(),

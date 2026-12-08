@@ -20,7 +20,7 @@ use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -420,7 +420,7 @@ static RELEASING: Mutex<Vec<(PathBuf, ClientId)>> = Mutex::new(Vec::new());
 static RELEASED: Condvar = Condvar::new();
 
 fn releasing() -> MutexGuard<'static, Vec<(PathBuf, ClientId)>> {
-    RELEASING.lock().unwrap_or_else(PoisonError::into_inner)
+    RELEASING.lock().unwrap()
 }
 
 /// One entry of [`RELEASING`] while it lives (nothing for hub targets).
@@ -444,7 +444,7 @@ impl Releasing {
     fn wait(path: &Path, client: &ClientId) {
         let mut list = releasing();
         while list.iter().any(|(p, c)| p == path && c == client) {
-            list = RELEASED.wait(list).unwrap_or_else(PoisonError::into_inner);
+            list = RELEASED.wait(list).unwrap();
         }
     }
 }
@@ -544,7 +544,7 @@ fn folder_writable_again(path: &Path, client: &ClientId) -> bool {
 #[cfg(test)]
 mod fault {
     use std::path::{Path, PathBuf};
-    use std::sync::{Mutex, MutexGuard, PoisonError};
+    use std::sync::{Mutex, MutexGuard};
 
     #[derive(Clone, Copy, Debug, Default)]
     pub(super) struct Denied {
@@ -559,7 +559,7 @@ mod fault {
     static FOLDERS: Mutex<Vec<(PathBuf, Denied)>> = Mutex::new(Vec::new());
 
     fn folders() -> MutexGuard<'static, Vec<(PathBuf, Denied)>> {
-        FOLDERS.lock().unwrap_or_else(PoisonError::into_inner)
+        FOLDERS.lock().unwrap()
     }
 
     pub(super) fn set(path: &Path, denied: Denied) {
@@ -727,7 +727,7 @@ struct Alarm {
 }
 
 fn lock_armed(armed: &Mutex<Option<Instant>>) -> MutexGuard<'_, Option<Instant>> {
-    armed.lock().unwrap_or_else(PoisonError::into_inner)
+    armed.lock().unwrap()
 }
 
 impl Alarm {

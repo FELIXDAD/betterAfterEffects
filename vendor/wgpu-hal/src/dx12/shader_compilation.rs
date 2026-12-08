@@ -153,6 +153,7 @@ type D3DCompileFn = unsafe extern "system" fn(
 
 #[derive(Debug)]
 struct FxcLib {
+    version: Option<blake3::Hash>,
     // `d3dcompile_fn` points into `_lib`, so `_lib` must be held for as long
     // as we want to keep compiling shaders with FXC.
     _lib: crate::dx12::DynLib,
@@ -169,6 +170,7 @@ impl FxcLib {
             let d3dcompile_fn: D3DCompileFn = *lib.get::<D3DCompileFn>(c"D3DCompile".to_bytes())?;
 
             Ok(Self {
+                version: super::fxc_cache::compiler_version(d3dcompile_fn as *const ()),
                 _lib: lib,
                 d3dcompile_fn,
             })
@@ -239,6 +241,12 @@ fn compile_fxc(
         compile_flags |= Fxc::D3DCOMPILE_DEBUG | Fxc::D3DCOMPILE_SKIP_OPTIMIZATION;
     }
 
+    let cached = fxc.version.and_then(|version| {
+        super::fxc_cache::Entry::new(version, source, source_name, raw_ep, full_stage, compile_flags)
+    });
+    if let Some(bytes) = cached.as_ref().and_then(|entry| entry.read()) {
+        return Ok(super::CompiledShader::Precompiled(bytes));
+    }
     let mut shader_data = None;
     let mut error = None;
     let hr = fxc.compile(
@@ -268,6 +276,11 @@ fn compile_fxc(
             }
             .to_vec();
             drop(shader_data);
+            if let Some(entry) = cached {
+                if let Err(error) = entry.store(&bytecode) {
+                    log::debug!("FXC cache write skipped: {error}");
+                }
+            }
             Ok(super::CompiledShader::Precompiled(bytecode))
         }
         Err(e) => {

@@ -28,6 +28,9 @@ pub(super) const ALLOWED: &[&str] = &[
     "Alpha",
     // AE's zh_CN keeps it: "3D 位置 Gizmo", "向前循环 3D Gizmo 模式" (KB/S/Tools).
     "Gizmo",
+    // AE's zh_CN keeps it: the Properties panel's "添加 Animator"
+    // ($$$/AE/Selectron/Layer/TextAnimation/AddAnimator).
+    "Animator",
     // Frame rate unit: AE zh_CN keeps it ("社交媒体纵向 HD • 1080x1920 • 30 fps",
     // docs/reference/ae/preferences.json); the timeline shows "(30.00 fps)".
     "fps",
@@ -39,6 +42,9 @@ pub(super) const ALLOWED: &[&str] = &[
     "Effects",
     "Roto",
     "Agent",
+    // AE's zh_CN keeps the company name ("Adobe Media Encoder 未安装。");
+    // the Review workspace's Frame.io panel says "使用 Adobe ID 登录".
+    "Adobe",
     // The protocol agents connect with (Agent panel: "MCP 已开启 · 端口 …").
     "MCP",
     // About: the license (SPDX id) and the platform the build is for.
@@ -122,6 +128,13 @@ pub(super) const ALLOWED: &[&str] = &[
 fn english(h: &Ui, allowed: &[String]) -> Vec<String> {
     let mut found = Vec::new();
     for text in super::i18n_retest::a11y_texts(h) {
+        // Color values (`#ffffff`) are not words.
+        if text.len() == 7
+            && text.starts_with('#')
+            && text[1..].chars().all(|c| c.is_ascii_hexdigit())
+        {
+            continue;
+        }
         let words: Vec<&str> = text
             .split(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '_')
             .filter(|w| !w.is_empty())

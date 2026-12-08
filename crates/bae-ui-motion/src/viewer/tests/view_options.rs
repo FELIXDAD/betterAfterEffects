@@ -13,7 +13,7 @@ fn view_options_background_custom_resolution_and_camera_from_view() {
     let mut h = H::new();
     let open = |h: &H| crate::dialogs::shared(&h.resources).lock().open.take();
     tool_action(&h, vo::VIEW_OPTIONS, json!({}));
-    assert!(matches!(open(&h), Some(Dialog::ViewOptions(v)) if v.handles && v.masks));
+    assert!(matches!(open(&h), Some(Dialog::ViewOptions(v)) if v.0.handles && v.0.masks && v.1));
     // Panel Background Color: the pasteboard and the menu's check mark.
     tool_action(&h, vo::PANEL_BACKGROUND, json!({"color": "white"}));
     assert_eq!(
@@ -76,7 +76,7 @@ fn view_options_background_custom_resolution_and_camera_from_view() {
     let size = DVec2::new(640.0, 360.0);
     let ViewCamera::Perspective {
         position, target, ..
-    } = ViewCamera::initial(View3d::Custom(1), size)
+    } = ViewCamera::initial(View3d::Custom(1), size, 1.0)
     else {
         panic!("perspective");
     };

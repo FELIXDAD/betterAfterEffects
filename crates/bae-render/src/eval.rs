@@ -338,9 +338,10 @@ impl<'a> MockPass<'a> {
             out.track_matte = string(layer, "track_matte", local)
                 .and_then(|t| TrackMatteMode::from_token(&t))
                 .and_then(|mode| {
+                    // Without a matte layer the type does nothing (AE 2023+).
                     let matte_index = match sample(layer, "track_matte_layer", local) {
                         Some(Value::PrimRef(p)) => layer_paths.iter().position(|lp| *lp == p),
-                        _ => index.checked_sub(1),
+                        _ => None,
                     };
                     matte_index.map(|layer| TrackMatte { layer, mode })
                 });
@@ -465,7 +466,7 @@ impl<'a> MockPass<'a> {
                 width: w,
                 height: h,
             }),
-            "footage" | "sequence" => {
+            "footage" | "sequence" | "placeholder" => {
                 let file = match self.assets.file(&src) {
                     Ok(file) => file,
                     Err(message) => {
@@ -474,12 +475,16 @@ impl<'a> MockPass<'a> {
                     }
                 };
                 Ok(LayerContent::Footage(FootageRef {
+                    name: crate::input::item_name(&src),
                     asset: source,
                     file_revision: bae_model::asset::file_revision(&src),
+                    exr_root_rgba: bae_model::asset::exr_root_rgba(&src),
                     psd_layer: bae_model::psd::LayerImage::from_asset(&src),
                     file,
                     size: (w > 0 && h > 0).then_some([w, h]),
-                    source_time: local,
+                    // A packaged trimmed clip starts later in the item's time.
+                    source_time: bae_model::AssetFile::from_prim(&src)
+                        .map_or(local, |f| f.file_time(local)),
                     sequence: (asset_kind == "sequence").then(|| match src.value("frame_rate") {
                         Some(Value::FrameRate(rate)) => *rate,
                         _ => FrameRate::FPS_30,

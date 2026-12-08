@@ -141,11 +141,15 @@ impl Gpu {
                 },
                 None => LayerContent::Footage(FootageRef {
                     asset: footage.asset.clone(),
+                    name: bae_render::input::item_name(&view),
                     file_revision: bae_model::asset::file_revision(&view),
+                    exr_root_rgba: bae_model::asset::exr_root_rgba(&view),
                     psd_layer: bae_model::psd::LayerImage::from_asset(&view),
                     file,
                     size: (w > 0 && h > 0).then_some([w, h]),
-                    source_time: time,
+                    // A packaged trimmed clip starts later in the item's time.
+                    source_time: bae_model::AssetFile::from_prim(&view)
+                        .map_or(time, |f| f.file_time(time)),
                     alphabetical: view
                         .value("sequence:pattern")
                         .and_then(|v| v.as_str())
@@ -233,6 +237,9 @@ pub struct FootagePanel {
     playing: Option<Playing>,
     /// Rulers, guides and their drags (Choose Grid and Guide Options).
     rulers: crate::viewer::guides::Rulers,
+    /// AE's viewer lock: the footage a locked panel keeps showing.
+    locked: bool,
+    pinned: Option<PrimPath>,
 }
 
 struct Playing {
@@ -318,8 +325,13 @@ impl FootagePanel {
         ui.ctx().request_repaint();
     }
 
-    fn footage(cx: &PanelContext<'_>) -> Option<Footage> {
-        let asset = common::session(cx.resources).lock().footage_view.clone()?;
+    /// The footage shown: the one the panel is locked to, else the one
+    /// opened last.
+    fn footage(&self, cx: &PanelContext<'_>) -> Option<Footage> {
+        let asset = match self.pinned.clone().filter(|_| self.locked) {
+            Some(asset) => asset,
+            None => common::session(cx.resources).lock().footage_view.clone()?,
+        };
         Footage::of(cx.stage, &asset)
     }
 }
@@ -334,7 +346,7 @@ impl Panel for FootagePanel {
             return false;
         }
         // A still has nothing to play (AE).
-        if let Some(f) = Self::footage(cx).filter(Footage::timed) {
+        if let Some(f) = self.footage(cx).filter(Footage::timed) {
             if self.playing.is_some() {
                 self.stop(&common::session(cx.resources));
             } else {
@@ -354,15 +366,26 @@ impl Panel for FootagePanel {
 
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
         // AE: "Footage <name>", "Footage (none)" when empty.
-        match Self::footage(cx) {
+        match self.footage(cx) {
             Some(f) => common::related_tab(cx, "Footage", &f.asset, &f.name),
             None => TabInfo::new(format!("{} {}", tr("Footage"), tr("(none)"))),
         }
+        .viewer()
+        .locked(self.locked)
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let full = ui.max_rect();
-        let footage = Self::footage(cx);
+        if !self.locked {
+            self.pinned = None;
+        } else if self.pinned.is_none() {
+            self.pinned = common::session(cx.resources).lock().footage_view.clone();
+        }
+        let footage = self.footage(cx);
         // Data footage (JSON, CSV, TSV, mgJSON): its contents, no picture.
         if let Some(f) = footage.as_ref().filter(|f| f.kind == "data") {
             data_view(ui, full, cx.stage, &f.asset);
@@ -422,6 +445,9 @@ impl Panel for FootagePanel {
                 zoom = Some(scale);
                 shown = Some((r, w / f.size[0].max(1) as f32));
             }
+        } else {
+            // AE 26 offers the empty Composition panel's buttons and tip here.
+            crate::viewer::start::show(ui, view, cx, &session);
         }
         // Grids, safe zones, rulers and guides over the footage (item pixels).
         if let Some((r, aspect)) = shown {

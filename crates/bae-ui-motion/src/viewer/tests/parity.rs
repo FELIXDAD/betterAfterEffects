@@ -57,6 +57,47 @@ fn paint_tools_and_the_selection_tool_open_the_layer_panel() {
     assert_eq!(h.session().lock().layer_panel, Some(solid));
 }
 
+/// AE 26.2 (measured): in the Composition panel a paint or Roto Brush click
+/// selects the layer under the pointer (or nothing); a drag paints nothing,
+/// opens no Layer panel and warns once a session, for all these tools.
+#[test]
+fn paint_tools_select_on_click_and_warn_once_on_drag() {
+    let mut h = H::new();
+    let solid = h.solid([200.0, 100.0], [320.0, 180.0]);
+    let open = |h: &H| crate::dialogs::shared(&h.resources).lock().open.take();
+    let idle = |h: &mut H| {
+        for _ in 0..40 {
+            h.frame(Vec::new(), Modifiers::NONE);
+        }
+    };
+    h.tools().lock().set(Tool::Brush);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.click(320.0, 180.0, Modifiers::NONE);
+    assert_eq!(h.session().lock().selected_layers, vec![solid.clone()]);
+    idle(&mut h);
+    h.click(20.0, 20.0, Modifiers::NONE);
+    assert!(h.session().lock().selected_layers.is_empty());
+    assert!(open(&h).is_none(), "a click does not warn");
+    idle(&mut h);
+    let r = h.drag((300.0, 170.0), (360.0, 200.0), Modifiers::NONE);
+    h.apply(&r);
+    assert!(matches!(
+        open(&h),
+        Some(crate::dialogs::Dialog::LayerPanelTools { never: false })
+    ));
+    assert!(h.session().lock().selected_layers.is_empty());
+    assert_eq!(h.session().lock().layer_panel, None);
+    assert!(h.children(&solid).is_empty(), "nothing painted");
+    // Once a session, for the other tools too.
+    for tool in [Tool::Eraser, Tool::CloneStamp, Tool::RotoBrush] {
+        idle(&mut h);
+        h.tools().lock().set(tool);
+        let r = h.drag((300.0, 170.0), (360.0, 200.0), Modifiers::NONE);
+        h.apply(&r);
+        assert!(open(&h).is_none(), "{tool:?} warned again");
+    }
+}
+
 /// Dragging a layer while previewing stops the preview and moves the layer
 /// (AE).
 #[test]

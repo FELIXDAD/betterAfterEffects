@@ -17,7 +17,7 @@
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
-use bae_model::{BaselineOption, TextDocument, TextJoin, TextStyle};
+use bae_model::{BaselineOption, FillAndStroke, TextDocument, TextJoin, TextStyle};
 use bae_vector::paint::{LineJoin, Rgba, paint_color};
 use kurbo::{Affine, Point, Rect, Vec2};
 
@@ -204,6 +204,8 @@ pub struct TextLayout {
     pub font: FontMatch,
     /// Paragraph text that did not fit in the box (AE-TXT-004).
     pub overset: bool,
+    /// The layer's More Options > Fill & Stroke.
+    pub fill_and_stroke: FillAndStroke,
 }
 
 impl TextLayout {
@@ -219,6 +221,7 @@ impl TextLayout {
             box_rect: None,
             font: FontMatch::Missing,
             overset: false,
+            fill_and_stroke: FillAndStroke::PerCharacter,
         }
     }
 
@@ -380,6 +383,7 @@ impl TextLayout {
     pub fn content_hash(&self) -> u64 {
         let mut h = FxHasher::default();
         self.orientation.hash(&mut h);
+        self.fill_and_stroke.hash(&mut h);
         for run in &self.runs {
             run.basis.as_coeffs().map(f64::to_bits).hash(&mut h);
             hash_paint(&run.paint, &mut h);
@@ -575,7 +579,8 @@ pub fn document_paint(doc: &TextStyle) -> TextPaint {
             miter_limit: 4.0,
         });
     TextPaint {
-        fill: Some(paint_color(doc.fill_color)),
+        // Transparent: no fill (AE's applyFill off); animators leave it so.
+        fill: (doc.fill_color[3] > 0.0).then(|| paint_color(doc.fill_color)),
         stroke,
         stroke_over_fill: doc.stroke_over_fill,
     }
@@ -751,7 +756,7 @@ fn scale_basis(style: &TextStyle) -> Affine {
 
 fn spacing(style: &TextStyle) -> f64 {
     size(style)
-        * (style.tracking / 1000.
+        * (style.tracking / 1000. * h_scale(style)
             + if style.faux_bold {
                 2. * FAUX_BOLD_OFFSET_EM
             } else {
@@ -779,6 +784,33 @@ fn shape_paragraph(
         .chain(doc.runs[relevant].iter().map(|r| (r.start, &r.style)))
         .map(|(start, style)| (start, style, fonts.resolve(&style.font)))
         .collect();
+    let byte = |index| {
+        display
+            .map
+            .get(display.map.partition_point(|(_, c)| *c < index))
+            .map_or(display.text.len(), |(b, _)| *b)
+    };
+    let range_of =
+        |i: usize| byte(faces[i].0)..faces.get(i + 1).map_or(display.text.len(), |f| byte(f.0));
+    // A missing font's characters: the families that have their glyphs.
+    let substitutes: Vec<Vec<String>> = (0..faces.len())
+        .map(|i| {
+            let mut names: Vec<String> = Vec::new();
+            if faces[i].2 == FontMatch::Missing {
+                for ch in display.text[range_of(i)]
+                    .chars()
+                    .filter(|c| !c.is_control())
+                {
+                    if let Some(name) = fonts.substitute(ch)
+                        && !names.iter().any(|n| n == name)
+                    {
+                        names.push(name.to_owned());
+                    }
+                }
+            }
+            names
+        })
+        .collect();
     let locale = fonts.locale().to_owned();
     let FontSystem { fcx, lcx, .. } = fonts;
     let mut builder = lcx.ranged_builder(fcx, &display.text, 1.0, false);
@@ -786,17 +818,8 @@ fn shape_paragraph(
         builder.push_default(StyleProperty::Locale(Some(lang)));
     }
     builder.push_default(StyleProperty::FontSize(size(base) as f32));
-    for (i, (start, style, face)) in faces.iter().enumerate() {
-        let byte = |index| {
-            display
-                .map
-                .get(display.map.partition_point(|(_, c)| *c < index))
-                .map_or(display.text.len(), |(b, _)| *b)
-        };
-        let range = byte(*start)
-            ..faces
-                .get(i + 1)
-                .map_or(display.text.len(), |(s, _, _)| byte(*s));
+    for (i, (_, style, face)) in faces.iter().enumerate() {
+        let range = range_of(i);
         if let FontMatch::Found(face) = face {
             builder.push(
                 StyleProperty::FontWeight(FontWeight::new(face.weight)),
@@ -818,6 +841,19 @@ fn shape_paragraph(
                 FontFamilyName::Named(face.family.as_str().into()),
                 FontFamilyName::Generic(GenericFamily::SansSerif),
             ];
+            builder.push(
+                StyleProperty::FontFamily(FontFamily::List(families.into())),
+                range.clone(),
+            );
+        } else {
+            let families: Vec<_> =
+                std::iter::once(FontFamilyName::Generic(GenericFamily::SansSerif))
+                    .chain(
+                        substitutes[i]
+                            .iter()
+                            .map(|n| FontFamilyName::Named(n.as_str().into())),
+                    )
+                    .collect();
             builder.push(
                 StyleProperty::FontFamily(FontFamily::List(families.into())),
                 range.clone(),

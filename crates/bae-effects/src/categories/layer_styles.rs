@@ -8,9 +8,8 @@ use bae_gpu::wgpu;
 use bae_render::RenderError;
 
 pub(crate) fn register(r: &mut Registry) {
-    r.effects.extend(photoshop::entries());
-    r.effects.push(native::builtin());
-    r.prewarm.push(prewarm);
+    r.native(prewarm, photoshop::entries());
+    r.native(prewarm, [native::builtin()]);
 }
 
 fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {

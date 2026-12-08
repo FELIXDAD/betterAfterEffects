@@ -136,6 +136,8 @@ gles = [
 ]
 ## Enables the DX12 backend when targeting Windows.
 dx12 = [
+    "dep:blake3",
+    "windows/Win32_System_LibraryLoader",
     "dep:arrayvec",
     "dep:bit-set",
     "dep:bytemuck",
@@ -267,6 +269,7 @@ drm = { version = "0.15", optional = true }
 #########################
 
 [target.'cfg(windows)'.dependencies]
+blake3 = { version = "1.8.7", optional = true }
 # Backend: Dx12 and GLES
 windows = { workspace = true, optional = true }
 windows-core = { workspace = true, optional = true }

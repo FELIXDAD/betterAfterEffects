@@ -209,16 +209,13 @@ impl EffectRegistrar for AppEffectRegistries {
     fn register(&mut self, plugin_id: &str, def: EffectDef, effect: Arc<dyn Effect>) {
         let owner = Owner::plugin(plugin_id);
         let id = def.match_name.clone();
-        // Conflicts were checked by the host; replace only our own entries.
-        if let Err(error) = self
-            .definitions
+        // Conflicts were checked by the host; match names are validated ids.
+        self.definitions
             .replace(owner.clone(), id.as_str(), Arc::new(def))
-        {
-            tracing::warn!("plugin {plugin_id}: effect definition `{id}` not registered: {error}");
-        }
-        if let Err(error) = self.effects.replace(owner, id.as_str(), effect) {
-            tracing::warn!("plugin {plugin_id}: effect `{id}` not registered: {error}");
-        }
+            .expect("valid match name");
+        self.effects
+            .replace(owner, id.as_str(), effect)
+            .expect("valid match name");
     }
 
     fn unregister(&mut self, plugin_id: &str, _match_names: &[String]) -> (usize, usize) {
@@ -259,11 +256,6 @@ impl PluginHost {
     /// How native plugins run.
     pub fn native_config(&self) -> &NativeConfig {
         &self.native
-    }
-
-    /// Changes how native plugins loaded from now on run.
-    pub fn set_native_config(&mut self, native: NativeConfig) {
-        self.native = native;
     }
 
     /// Plugin notices for the UI (load failures, crashes, disabled plugins).
@@ -428,7 +420,7 @@ impl PluginHost {
                 });
             }
         }
-        let effects = DeclarativeEffect::from_package(&package).map_err(LoadError::Invalid)?;
+        let effects = DeclarativeEffect::from_package(&package);
         let mut warnings = package.warnings.clone();
         let (native, native_effects) = match self.load_native(&package, scope) {
             Ok(n) => n,
@@ -506,12 +498,8 @@ impl PluginHost {
             &self.native,
             &self.notices,
         )?;
-        let defs: Vec<_> = package
-            .effects
-            .iter()
-            .map(|e| (e.decl.clone(), e.def.clone()))
-            .collect();
-        let effects = crate::native::effects_of(&package.manifest, &plugin, &defs)?;
+        let defs = package.effects.iter().map(|e| (&e.decl, &e.def));
+        let effects = crate::native::effects_of(&package.manifest, &plugin, defs)?;
         Ok((Some(plugin), effects))
     }
 

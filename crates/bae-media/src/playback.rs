@@ -39,6 +39,7 @@ struct Monitor {
     clock: clock::Clock,
     gain: AtomicU32,
     muted: AtomicBool,
+    video_wait: AtomicBool,
     /// Stereo peaks (f32 bits; non-negative, so they order like integers) since
     /// the meter last read them: every block raises them, the meter takes them.
     peaks: [AtomicU32; 2],
@@ -63,6 +64,10 @@ impl Sink {
             self.epoch = epoch;
             self.offset = 0;
             self.consumed = 0;
+        }
+        if self.monitor.video_wait.load(Ordering::Acquire) {
+            self.monitor.audible.store(false, Ordering::Relaxed);
+            return;
         }
         let gain = if self.monitor.muted.load(Ordering::Relaxed) {
             0.0
@@ -297,6 +302,7 @@ impl AudioOutput {
     }
     /// Start or seek within the prepared mix; retain its decoders.
     pub fn seek(&self, from: Time, range: TimeRange, repeat: bool) {
+        self.hold_for_video(false);
         self.set_loop(repeat);
         let epoch = self.monitor.epoch.fetch_add(1, Ordering::AcqRel) + 1;
         let _ = self.commands.send(producer::Command::Seek {
@@ -355,6 +361,12 @@ impl AudioOutput {
         self.monitor.muted.store(muted, Ordering::Relaxed);
     }
 
+    /// Pause consumption of the mix while the requested video frame is late.
+    /// The callback outputs silence and retains its exact position in the ring.
+    pub fn hold_for_video(&self, hold: bool) {
+        self.monitor.video_wait.store(hold, Ordering::Release);
+    }
+
     /// Change the monitor gain in linear amplitude.
     pub fn set_gain(&self, gain: f32) {
         self.monitor.gain.store(gain.to_bits(), Ordering::Relaxed);
@@ -377,6 +389,7 @@ impl AudioOutput {
 
     /// Silence queued audio while retaining the device and the prepared sources.
     pub fn stop(&self) {
+        self.hold_for_video(false);
         self.monitor.epoch.fetch_add(1, Ordering::AcqRel);
         let _ = self.commands.send(producer::Command::Stop);
     }

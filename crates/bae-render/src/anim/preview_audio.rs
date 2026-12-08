@@ -98,7 +98,8 @@ impl PreviewAudio {
                         && view.value("has_audio").and_then(Value::as_bool) == Some(true)
                         && let Some(file) = AssetFile::from_prim(&view)
                     {
-                        self.prepare(asset, file, *time);
+                        let at = file.file_time(*time);
+                        self.prepare(asset, file, at);
                     }
                 }
                 LayerSource::Comp {

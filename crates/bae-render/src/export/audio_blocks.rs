@@ -11,11 +11,14 @@ pub(super) struct ExportAudio {
     next_movie_frame: usize,
     first: i64,
     pcm: Vec<[f32; 2]>,
+    /// Output sample rate and channels (mono mixes left and right down).
+    rate: u32,
+    channels: u16,
+    /// Samples handed to the writer, interleaved by `channels`.
+    out: Vec<f32>,
 }
 
 impl ExportAudio {
-    pub(super) const RATE: u32 = 48_000;
-
     pub(super) fn new(job: &ExportJob<'_>) -> Self {
         // Bound working memory for exceptionally long user-entered durations.
         const MAX_SAMPLES: i64 = (32 << 20) / 8;
@@ -24,14 +27,18 @@ impl ExportAudio {
         } else {
             job.rate.frame_duration()
         };
+        let rate = job.settings.audio.rate.max(1);
         Self {
             mix: AudioMix::from_stage(job.stage, job.comp),
             times: job.times.iter().map(|&(_, t)| t).collect(),
             frame_duration: job.rate.frame_duration(),
-            block_samples: time_to_sample(duration, Self::RATE).clamp(1, MAX_SAMPLES),
+            block_samples: time_to_sample(duration, rate).clamp(1, MAX_SAMPLES),
             first: 0,
             next_movie_frame: 0,
             pcm: Vec::new(),
+            rate,
+            channels: job.settings.audio.channels.clamp(1, 2),
+            out: Vec::new(),
         }
     }
 
@@ -51,13 +58,14 @@ impl ExportAudio {
         if self.next_movie_frame >= end {
             return Ok(());
         }
+        let (sample_rate, channels) = (self.rate, self.channels);
         while self.next_movie_frame < end {
             self.frame(self.next_movie_frame, |samples| {
                 encoder
                     .push_audio(&bae_media::AudioBuffer {
-                        sample_rate: Self::RATE,
-                        channels: 2,
-                        samples: samples.as_flattened().to_vec(),
+                        sample_rate,
+                        channels,
+                        samples: samples.to_vec(),
                     })
                     .map_err(media_error)
             })?;
@@ -72,32 +80,40 @@ impl ExportAudio {
     pub(super) fn frame(
         &mut self,
         index: usize,
-        mut write: impl FnMut(&[[f32; 2]]) -> Result<(), RenderError>,
+        mut write: impl FnMut(&[f32]) -> Result<(), RenderError>,
     ) -> Result<(), RenderError> {
+        let rate = self.rate;
         let time = self.times[index];
-        let mut offset = time_to_sample(time, Self::RATE);
-        let end = time_to_sample(time + self.frame_duration, Self::RATE);
+        let mut offset = time_to_sample(time, rate);
+        let end = time_to_sample(time + self.frame_duration, rate);
         while offset < end {
             if !(self.first..self.first + self.pcm.len() as i64).contains(&offset) {
                 // Stop mixing at a cut or at the end of the selected work area.
                 let limit = offset + self.block_samples;
                 let mut until = time + self.frame_duration;
                 for &next in &self.times[index + 1..] {
-                    if time_to_sample(until, Self::RATE) >= limit || next != until {
+                    if time_to_sample(until, rate) >= limit || next != until {
                         break;
                     }
                     until += self.frame_duration;
                 }
-                let count = time_to_sample(until, Self::RATE).min(limit) - offset;
+                let count = time_to_sample(until, rate).min(limit) - offset;
                 self.pcm.resize(count as usize, [0.0; 2]);
                 self.mix
-                    .render(offset, Self::RATE, &mut self.pcm)
+                    .render(offset, rate, &mut self.pcm)
                     .map_err(media_error)?;
                 self.first = offset;
             }
             let start = (offset - self.first) as usize;
             let count = (self.pcm.len() - start).min((end - offset) as usize);
-            write(&self.pcm[start..start + count])?;
+            let block = &self.pcm[start..start + count];
+            self.out.clear();
+            if self.channels == 1 {
+                self.out.extend(block.iter().map(|[l, r]| (l + r) * 0.5));
+            } else {
+                self.out.extend_from_slice(block.as_flattened());
+            }
+            write(&self.out)?;
             offset += count as i64;
         }
         Ok(())
@@ -108,6 +124,8 @@ impl ExportAudio {
 mod tests {
     use super::*;
     use bae_model::FrameRate;
+
+    const RATE: u32 = 48_000;
 
     #[test]
     fn fractional_frames_share_blocks_and_stop_at_a_cut() {
@@ -122,12 +140,15 @@ mod tests {
             first: 0,
             next_movie_frame: 0,
             pcm: Vec::new(),
+            rate: RATE,
+            channels: 2,
+            out: Vec::new(),
         };
         let mut written = 0;
         for i in 0..4 {
             audio
                 .frame(i, |samples| {
-                    written += samples.len();
+                    written += samples.len() / 2;
                     Ok(())
                 })
                 .unwrap();
@@ -137,15 +158,11 @@ mod tests {
             if i == 2 {
                 assert_eq!(
                     audio.first + audio.pcm.len() as i64,
-                    time_to_sample(d + d + d, ExportAudio::RATE)
+                    time_to_sample(d + d + d, RATE)
                 );
             }
         }
-        let last =
-            time_to_sample(Time::ONE_SECOND + d, ExportAudio::RATE) - i64::from(ExportAudio::RATE);
-        assert_eq!(
-            written as i64,
-            time_to_sample(d + d + d, ExportAudio::RATE) + last
-        );
+        let last = time_to_sample(Time::ONE_SECOND + d, RATE) - i64::from(RATE);
+        assert_eq!(written as i64, time_to_sample(d + d + d, RATE) + last);
     }
 }

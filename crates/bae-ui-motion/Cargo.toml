@@ -12,7 +12,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-cap-std.workspace = true
 bae-vision.workspace = true
 half.workspace = true
 png.workspace = true
@@ -34,8 +33,8 @@ flate2.workspace = true
 bae-gpu.workspace = true
 bae-color.workspace = true
 bae-platform.workspace = true
-# The app enables `media`; the viewer itself does not need it.
-bae-render = { workspace = true, default-features = false }
+# The viewer shares its GPU and system RAM budgets with the media renderer.
+bae-render = { workspace = true, features = ["media"] }
 # Probing files for File > Import (the app links bae-media through bae-render's
 # `media` feature already).
 bae-media.workspace = true
@@ -49,8 +48,9 @@ bae-interop-ai.workspace = true
 # Layer > Auto-trace's outline tracer (geometry only).
 bae-vector.workspace = true
 # Reads the system clipboard's text for Edit ▸ Paste Text and Match Formatting
-# (the same arboard egui-winit links, no new code in the app).
-arboard = { version = "3.7", default-features = false }
+# (the same arboard egui-winit links) and puts Copy Frame to Clipboard's image
+# on it (`image-data`: the `image` crate the app already links).
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 serde.workspace = true
 serde_json.workspace = true
 # Tip of the Day (assets/tips/tips.toml); the app links toml through bae-effects.
@@ -66,5 +66,3 @@ flate2.workspace = true
 [dev-dependencies]
 egui-wgpu.workspace = true
 bae-vector = { workspace = true, features = ["render"] }
-# Render queue tests write TIFF too (bae-media encoders).
-bae-render = { workspace = true, features = ["media"] }

@@ -46,7 +46,7 @@ use bae_model::{AuthorId, Stage};
 use egui::Ui;
 
 use crate::action::Invocation;
-use crate::dock::{PanelId, TabInfo};
+use crate::dock::{DocumentTab, DocumentTabAction, PanelId, TabInfo};
 use crate::i18n::tr;
 
 /// The contents of one open panel. Lives on the UI thread (no `Send` bound).
@@ -54,6 +54,19 @@ pub trait Panel: 'static {
     /// What the tab shows (title, label color, lock). Default: the kind's title.
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
         TabInfo::new(tr(cx.kind_title))
+    }
+
+    /// Open documents to show in the dock in place of this panel's single tab.
+    fn document_tabs(&self, _cx: &PanelContext<'_>) -> Vec<DocumentTab> {
+        Vec::new()
+    }
+
+    fn document_tab_action(
+        &mut self,
+        _key: &str,
+        _action: DocumentTabAction,
+        _cx: &mut PanelContext<'_>,
+    ) {
     }
 
     /// Draw the panel contents. The `ui` is clipped to the panel.
@@ -228,6 +241,8 @@ pub struct PanelRequests {
     pub close: Vec<PanelId>,
     /// New panels to dock to the right of another one's frame (new, beside).
     pub split: Vec<(PanelId, PanelId)>,
+    /// Floating panels whose window should grow by (dx, dy) points.
+    pub grow: Vec<(PanelId, [f32; 2])>,
 }
 
 impl PanelRequests {
@@ -236,6 +251,7 @@ impl PanelRequests {
             && self.open.is_empty()
             && self.close.is_empty()
             && self.split.is_empty()
+            && self.grow.is_empty()
     }
 }
 
@@ -301,6 +317,14 @@ impl<'a> PanelContext<'a> {
     /// this frame (AE's View > Split with New Locked Viewer).
     pub fn split_open(&mut self, id: impl Into<PanelId>, beside: impl Into<PanelId>) {
         self.requests.split.push((id.into(), beside.into()));
+    }
+
+    /// Give this panel `delta` more room (points) by resizing its window, if
+    /// it floats; docked, nothing changes (AE's Zoom In and Resize).
+    pub fn grow_window(&mut self, delta: egui::Vec2) {
+        self.requests
+            .grow
+            .push((self.panel.clone(), [delta.x, delta.y]));
     }
 
     /// Close this panel after this frame.

@@ -227,8 +227,8 @@ pub struct EffectParams<'a> {
     /// Resolution scale (0.5 at half resolution): pixel-sized parameters such as a
     /// blur radius must be multiplied by it (AE `downsample_x/y`).
     pub scale: f64,
-    /// The layer's content bounds in layer pixels at full resolution, before any
-    /// effect (AE "layer bounds", `PF_InData::width/height` + origin).
+    /// Full-resolution effect coordinate space. For continuous 2D vectors
+    /// filtered after placement this is the composition rectangle.
     pub layer_bounds: IRect,
     /// Comp frame rate.
     pub frame_rate: FrameRate,
@@ -479,6 +479,12 @@ pub trait Effect: Send + Sync {
     /// Animated scalars for which the effect needs a random-access integral.
     fn integrated_parameters(&self) -> &'static [u32] {
         &[]
+    }
+
+    /// A spatial filter whose points, distances and directions follow composition axes
+    /// when applied to continuously rasterized 2D text or shapes.
+    fn filters_transformed_vectors(&self) -> bool {
+        false
     }
 
     /// Whether drawing this effect needs the whole output surface at once.

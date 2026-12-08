@@ -107,7 +107,7 @@ impl Facts {
             return Facts::compute(cx);
         }
         let key = (cx.generation, std::ptr::from_ref(cx.stage) as usize);
-        let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = CACHE.lock().unwrap();
         match *cache {
             Some((g, s, facts)) if (g, s) == key => facts,
             _ => {
@@ -590,7 +590,19 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
                 .iter()
                 .position(|(a, _)| *a == attr)
                 .map_or(0, |i| 1u16 << i);
-            spec.checked_when(move |cx| Facts::of(cx).switches & bit != 0)
+            let spec = spec.checked_when(move |cx| Facts::of(cx).switches & bit != 0);
+            if attr == "environment_layer" {
+                // AE: only for layers that can be one (renderer, footage).
+                spec.enabled_when(|cx| {
+                    let session = common::session(cx.resources);
+                    let layers = session.lock().selected_layers.clone();
+                    layers
+                        .iter()
+                        .any(|l| crate::timeline::has_switch(cx.stage, l, "environment_layer"))
+                })
+            } else {
+                spec
+            }
         }
         // Enabled with moving footage selected; checked when all of it has the
         // mode.

@@ -7,7 +7,7 @@ use bae_model::{PrimPath, Value};
 use bae_motion::query;
 use bae_ui_motion::{SharedTools, Tool};
 use egui::{Event, Key, Modifiers, PointerButton, Rect, vec2};
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use super::*;
 
@@ -220,20 +220,97 @@ fn shape_and_pen_tools_show_their_options() {
     for label in ["Fill Color", "Stroke Color", "Stroke Width", "Bezier Path"] {
         assert!(h.root().query_by_label(label).is_some(), "{label} shown");
     }
-    assert!(h.root().query_by_label("Tool Creates Mask").is_none());
+    // AE 26 shows Tool Creates Shape / Mask greyed out until a shape layer is selected.
+    assert!(
+        h.get_by_label("Tool Creates Mask")
+            .accesskit_node()
+            .is_disabled()
+    );
+    // Then Toggle the Properties panel and Auto-Open Panel.
+    for label in ["Toggle the Properties panel", "Auto-Open Panel"] {
+        assert!(h.root().query_by_label(label).is_some(), "{label} shown");
+    }
     key(&mut h, Modifiers::NONE, Key::G);
     assert!(h.root().query_by_label("RotoBezier").is_some());
     // With a shape layer selected: Tool Creates Shape / Mask.
     assert!(h.state_mut().menu("motion.layer.new.shape"));
     settle(&mut h);
     assert_eq!(h.state().selected_layers().len(), 1);
-    assert!(h.root().query_by_label("Tool Creates Shape").is_some());
+    assert!(
+        !h.get_by_label("Tool Creates Shape")
+            .accesskit_node()
+            .is_disabled()
+    );
     let at = button(&h, "Tool Creates Mask").center();
     click_at(&mut h, at);
     assert!(tools(&h).lock().options.creates_mask);
-    // The Selection tool shows no paint options.
+    // AE 26: the Selection tool shows fill, stroke and Add while a shape layer
+    // is selected, and no paint options otherwise.
     key(&mut h, Modifiers::NONE, Key::V);
+    for label in ["Fill Color", "Stroke Color", "Add", "Auto-Open Panel"] {
+        // (The Properties panel has an Add too.)
+        let shown = h.root().query_all_by_label(label).next().is_some();
+        assert!(shown, "{label} shown");
+    }
+    h.state().session().lock().selected_layers.clear();
+    settle(&mut h);
     assert!(h.root().query_by_label("Fill Color").is_none());
+}
+
+#[test]
+fn toolbar_fill_and_stroke_edit_the_selected_shape_layers() {
+    let mut h = gui();
+    comp_with(&mut h, &["shape:rect"]);
+    let layer = h.state().selected_layers()[0].clone();
+    h.state_mut().dispatch(bae_ui::Invocation::with_params(
+        "shape.add_item",
+        serde_json::json!({"targets": [layer], "item": "stroke", "width": 3.0}),
+    ));
+    settle(&mut h);
+    let item = |h: &Ui, t: bae_model::PrimType| {
+        let stage = h.state().stage();
+        stage
+            .traverse()
+            .into_iter()
+            .find(|p| {
+                p.as_str().starts_with(layer.as_str())
+                    && stage.prim(p).and_then(|v| v.prim_type().cloned()) == Some(t.clone())
+            })
+            .expect("shape item")
+    };
+    let (fill, stroke) = (
+        item(&h, bae_model::PrimType::FILL),
+        item(&h, bae_model::PrimType::STROKE),
+    );
+    let value = |h: &Ui, p: &PrimPath, attr: &str| {
+        h.state()
+            .stage()
+            .prim(p)
+            .and_then(|v| v.value(attr).cloned())
+    };
+    // The Fill swatch shows the layer's fill.
+    let Some(Value::Color(c)) = value(&h, &fill, "color") else {
+        panic!("fill color");
+    };
+    let u = |v: f64| (v * 255.0).round() as u8;
+    let hex = format!("#{:02x}{:02x}{:02x}", u(c[0]), u(c[1]), u(c[2]));
+    let shown = h.get_by_label("Fill Color").accesskit_node().value();
+    assert_eq!(shown.as_deref(), Some(hex.as_str()));
+    // Dragging Stroke Width changes the layer's stroke.
+    let field = h.get_by_label("Stroke Width").rect();
+    drag(
+        &mut h,
+        field.center(),
+        field.center() + vec2(40.0, 0.0),
+        Modifiers::NONE,
+    );
+    let Some(Value::Float(w)) = value(&h, &stroke, "width") else {
+        panic!("stroke width");
+    };
+    assert!(
+        w > 3.0,
+        "the toolbar edits the selected layer's stroke: {w}"
+    );
 }
 
 #[test]

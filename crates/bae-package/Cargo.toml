@@ -10,8 +10,10 @@ publish.workspace = true
 
 # No GPU, window or platform dependencies: packaging commands run headless
 # (agents, CI, the hub). Clip trimming (workstream 08's `bae-media::trim`,
-# which needs the GPU crate) will be injected through a trait, not a dependency.
+# which needs the GPU crate) is injected through the `ClipTrimmer` trait.
 [dependencies]
+# Layer timing and Time Remap evaluation (used source ranges); already in the app.
+bae-anim.workspace = true
 bae-model.workspace = true
 schemars.workspace = true
 serde.workspace = true

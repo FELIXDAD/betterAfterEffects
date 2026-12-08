@@ -114,6 +114,8 @@ pub struct EvaluatedLayer {
     pub text_animators: Arc<[EvaluatedPrim]>,
     /// Text layers on a path (AE: Text > Path Options with a mask chosen).
     pub text_path: Option<TextPathOptions>,
+    /// Text layers: More Options > Fill & Stroke.
+    pub text_fill_and_stroke: bae_model::FillAndStroke,
     pub camera: Option<CameraState>,
     pub light: Option<LightState>,
     /// 3D layers' Material Options.
@@ -574,5 +576,9 @@ pub enum LightFalloff {
 pub struct AttrError {
     pub prim: PrimPath,
     pub attr: String,
+    /// AE's message, e.g. "ReferenceError: x is not defined".
     pub message: String,
+    /// The expression line it happened on (AE names it in the error banner).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
 }

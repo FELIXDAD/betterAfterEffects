@@ -330,7 +330,7 @@ impl MediaBrowserPanel {
                     if resp.clicked() {
                         self.selected = Some(e.path.clone());
                     }
-                    if resp.double_clicked() {
+                    if bae_ui::clicks::double_clicked(&resp) {
                         open = Some(e.clone());
                     }
                 }
@@ -410,7 +410,7 @@ impl MediaBrowserPanel {
                                 if response.clicked() {
                                     self.selected = Some(e.path.clone());
                                 }
-                                if response.double_clicked() {
+                                if bae_ui::clicks::double_clicked(&response) {
                                     open = Some(e.clone());
                                 }
                                 response.on_hover_text(&e.name);

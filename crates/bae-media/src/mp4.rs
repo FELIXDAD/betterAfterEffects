@@ -9,6 +9,10 @@
 //!   AVAssetWriter, AE);
 //! * iTunes gapless info (`iTunSMPB` in `moov/udta/meta/ilst`): priming,
 //!   padding and the original sample count (afconvert, iTunes, many encoders).
+//!
+//! On Windows it also reads the video track's sample tables (keyframes and
+//! decode / presentation times, for trimming) and adds the edit list that
+//! Media Foundation's MPEG-4 sink leaves out.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -39,6 +43,11 @@ pub(crate) fn audio_trim(path: &Path, sample_rate: u32) -> Option<AudioTrim> {
 
 pub(crate) fn read_moov(path: &Path) -> Option<Vec<u8>> {
     let mut file = std::fs::File::open(path).ok()?;
+    locate_moov(&mut file).map(|(_, _, body)| body)
+}
+
+/// The top-level `moov` box: file offset, box size and body (at most 64 MB).
+fn locate_moov(file: &mut std::fs::File) -> Option<(u64, u64, Vec<u8>)> {
     let len = file.metadata().ok()?.len();
     let mut offset = 0_u64;
     while offset + 8 <= len {
@@ -62,7 +71,7 @@ pub(crate) fn read_moov(path: &Path) -> Option<Vec<u8>> {
             let body_len = usize::try_from(size - header_len).ok()?.min(64 << 20);
             let mut body = vec![0; body_len];
             file.read_exact(&mut body).ok()?;
-            return Some(body);
+            return Some((offset, size, body));
         }
         offset += size;
     }
@@ -133,10 +142,7 @@ fn is_sound(trak: &[u8]) -> bool {
 pub(crate) fn video_range(path: &Path) -> Option<(i64, i64)> {
     let moov = read_moov(path)?;
     let scale = mvhd_timescale(find(&moov, b"mvhd")?)?;
-    let (_, track) = children(&moov).find(|(kind, track)| {
-        kind == b"trak"
-            && find_path(track, &[b"mdia", b"hdlr"]).is_some_and(|h| h.get(8..12) == Some(b"vide"))
-    })?;
+    let track = video_track(&moov)?;
     let header = find(track, b"tkhd")?;
     let duration = if *header.first()? == 1 {
         be_u64(header, 28)?
@@ -177,6 +183,282 @@ fn first_edit(trak: &[u8]) -> Option<(u64, u64, u64)> {
         return Some((start, duration, media_time as u64));
     }
     None
+}
+
+#[cfg(any(windows, test))]
+fn is_video(trak: &[u8]) -> bool {
+    find_path(trak, &[b"mdia", b"hdlr"]).is_some_and(|hdlr| hdlr.get(8..12) == Some(b"vide"))
+}
+
+/// The first video `trak` body.
+#[cfg(any(windows, test))]
+fn video_track(moov: &[u8]) -> Option<&[u8]> {
+    children(moov)
+        .find(|(kind, trak)| kind == b"trak" && is_video(trak))
+        .map(|(_, trak)| trak)
+}
+
+/// The media time shown first: that of the track's only non-empty edit (0
+/// without an edit list). `None` when the edit list cuts the media into
+/// several pieces or changes its rate (no single offset maps media time to
+/// presentation time).
+#[cfg(any(windows, test))]
+fn media_start(trak: &[u8]) -> Option<i64> {
+    let Some(elst) = find_path(trak, &[b"edts", b"elst"]) else {
+        return Some(0);
+    };
+    let entry = if *elst.first()? == 1 { 20 } else { 12 };
+    let mut start = None;
+    for i in 0..be_u32(elst, 4)? as usize {
+        let at = i.checked_mul(entry)? + 8;
+        let (media_time, rate) = if entry == 20 {
+            (be_u64(elst, at + 8)? as i64, be_u32(elst, at + 16)?)
+        } else {
+            (
+                i64::from(be_u32(elst, at + 4)? as i32),
+                be_u32(elst, at + 8)?,
+            )
+        };
+        if media_time == -1 {
+            continue; // Empty edit.
+        }
+        if start.is_some() || media_time < 0 || rate != 0x0001_0000 {
+            return None;
+        }
+        start = Some(media_time);
+    }
+    start
+}
+
+/// Per-sample values of a run-length table (`stts`, `ctts`: entry count,
+/// then sample count / value pairs) and the number of samples it covers.
+#[cfg(any(windows, test))]
+fn runs(table: &[u8]) -> Option<(u64, impl Iterator<Item = u32> + '_)> {
+    let count = be_u32(table, 4)? as usize;
+    let entries = table.get(8..count.checked_mul(8)?.checked_add(8)?)?;
+    let entries = entries
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|&[a, b, c, d, e, f, g, h]| {
+            (
+                u32::from_be_bytes([a, b, c, d]),
+                u32::from_be_bytes([e, f, g, h]),
+            )
+        });
+    let total = entries.clone().map(|(n, _)| u64::from(n)).sum();
+    Some((
+        total,
+        entries.flat_map(|(n, value)| std::iter::repeat_n(value, n as usize)),
+    ))
+}
+
+/// One sample of a track, in the track's media timescale.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TableSample {
+    decode: i64,
+    composition: i64,
+    duration: i64,
+    sync: bool,
+}
+
+/// The samples of a sample table (`stbl`) in decode order, from `stts`
+/// (durations), `ctts` (composition offsets, read as signed like every
+/// muxer writes them) and `stss` (sync samples; all samples are sync
+/// samples without one). `None` when the tables disagree.
+#[cfg(any(windows, test))]
+fn sample_table(stbl: &[u8]) -> Option<impl Iterator<Item = TableSample> + '_> {
+    let (count, durations) = runs(find(stbl, b"stts")?)?;
+    let offsets = match find(stbl, b"ctts") {
+        Some(ctts) => {
+            let (covered, offsets) = runs(ctts)?;
+            (covered >= count).then_some(Some(offsets))?
+        }
+        None => None,
+    };
+    let mut sync = match find(stbl, b"stss") {
+        Some(stss) => {
+            let entries = be_u32(stss, 4)? as usize;
+            let numbers = stss.get(8..entries.checked_mul(4)?.checked_add(8)?)?;
+            let numbers = numbers
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&n| u64::from(u32::from_be_bytes(n)));
+            // Sample numbers are 1-based and ascending.
+            let mut previous = 0;
+            for n in numbers.clone() {
+                if n <= previous || n > count {
+                    return None;
+                }
+                previous = n;
+            }
+            (previous > 0).then_some(Some(numbers.peekable()))?
+        }
+        None => None,
+    };
+    let offsets = offsets.into_iter().flatten().chain(std::iter::repeat(0));
+    let mut decode = 0_i64;
+    Some(
+        durations
+            .zip(offsets)
+            .zip(1_u64..)
+            .map(move |((duration, offset), number)| {
+                let sample = TableSample {
+                    decode,
+                    composition: decode + i64::from(offset as i32),
+                    duration: i64::from(duration),
+                    sync: sync
+                        .as_mut()
+                        .is_none_or(|s| s.next_if_eq(&number).is_some()),
+                };
+                decode += i64::from(duration);
+                sample
+            }),
+    )
+}
+
+/// Decode and presentation time of a video sample, in Media Foundation's
+/// 100 ns units from the first frame shown (as [`video_range`]'s start).
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SampleTime {
+    pub decode: i64,
+    pub presentation: i64,
+    /// A sync sample (keyframe).
+    pub sync: bool,
+}
+
+/// The samples of the first video track in decode order. `None` for
+/// fragmented movies, edit lists that are not a plain offset
+/// ([`media_start`]) and inconsistent tables.
+#[cfg(any(windows, test))]
+pub(crate) fn video_samples(moov: &[u8]) -> Option<impl Iterator<Item = SampleTime> + '_> {
+    if find(moov, b"mvex").is_some() {
+        return None;
+    }
+    let track = video_track(moov)?;
+    let mdia = find(track, b"mdia")?;
+    let scale = find(mdia, b"mdhd")
+        .and_then(mvhd_timescale)
+        .filter(|&s| s > 0)?;
+    let start = media_start(track)?;
+    let ticks =
+        move |t: i64| (i128::from(t - start) * 10_000_000).div_euclid(i128::from(scale)) as i64;
+    let samples = sample_table(find_path(mdia, &[b"minf", b"stbl"])?)?;
+    Some(samples.map(move |s| SampleTime {
+        decode: ticks(s.decode),
+        presentation: ticks(s.composition),
+        sync: s.sync,
+    }))
+}
+
+/// Media Foundation's MPEG-4 sink writes no edit lists, so a video track with
+/// B-frames (decode times ahead of presentation times) shows its first frame
+/// late by the reorder delay. Adds the edit other muxers write — start
+/// presentation at the earliest composition time — to the first video track
+/// of `path`, whose `moov` must be the last box. Returns whether the file
+/// changed (`false`: no reordering, or the track has an edit list already).
+#[cfg(any(windows, test))]
+pub(crate) fn add_reorder_edit(path: &Path) -> std::io::Result<bool> {
+    use std::io::Write;
+    let invalid = |what: &str| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{}: {what}", path.display()),
+        )
+    };
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?;
+    let len = file.metadata()?.len();
+    let (offset, size, moov) = locate_moov(&mut file).ok_or_else(|| invalid("no movie box"))?;
+    if moov.len() as u64 + 8 != size {
+        return Err(invalid("movie box too large or with a 64-bit size"));
+    }
+    let Some(patched) = with_reorder_edit(&moov) else {
+        return Ok(false);
+    };
+    if offset + size != len {
+        return Err(invalid("the movie box is not the last box"));
+    }
+    file.set_len(offset)?;
+    file.seek(SeekFrom::Start(offset))?;
+    file.write_all(&boxed(b"moov", &patched))?;
+    Ok(true)
+}
+
+/// The `moov` body with an edit list in the first video track that starts at
+/// its earliest composition time, if that is after 0 and the track has no
+/// edit list. Every box on the way must use a 32-bit size.
+#[cfg(any(windows, test))]
+fn with_reorder_edit(moov: &[u8]) -> Option<Vec<u8>> {
+    let movie_scale = u128::from(find(moov, b"mvhd").and_then(mvhd_timescale)?);
+    let track = video_track(moov)?;
+    if find(track, b"edts").is_some() {
+        return None;
+    }
+    let mdia = find(track, b"mdia")?;
+    let media_scale = find(mdia, b"mdhd")
+        .and_then(mvhd_timescale)
+        .filter(|&s| s > 0)?;
+    let (first, duration) = sample_table(find_path(mdia, &[b"minf", b"stbl"])?)?
+        .fold((i64::MAX, 0_i64), |(first, duration), s| {
+            (first.min(s.composition), duration + s.duration)
+        });
+    if first <= 0 || first == i64::MAX {
+        return None;
+    }
+    let segment = u128::try_from(duration).ok()? * movie_scale / u128::from(media_scale);
+    let mut elst = Vec::with_capacity(28);
+    match (u32::try_from(segment), i32::try_from(first)) {
+        (Ok(segment), Ok(first)) => {
+            elst.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1]);
+            elst.extend_from_slice(&segment.to_be_bytes());
+            elst.extend_from_slice(&first.to_be_bytes());
+        }
+        _ => {
+            elst.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 1]);
+            elst.extend_from_slice(&u64::try_from(segment).ok()?.to_be_bytes());
+            elst.extend_from_slice(&first.to_be_bytes());
+        }
+    }
+    elst.extend_from_slice(&0x0001_0000_u32.to_be_bytes());
+    let edts = boxed(b"edts", &boxed(b"elst", &elst));
+    // Re-box every child; the length checks reject 64-bit / to-the-end sizes
+    // and trailing bytes, which re-boxing would change.
+    let mut out = Vec::with_capacity(moov.len() + edts.len());
+    let mut patched = false;
+    for (kind, body) in children(moov) {
+        if !patched && &kind == b"trak" && is_video(body) {
+            patched = true;
+            let mut trak = Vec::with_capacity(body.len() + edts.len());
+            for (kind, child) in children(body) {
+                trak.extend(boxed(&kind, child));
+                if &kind == b"tkhd" {
+                    trak.extend_from_slice(&edts);
+                }
+            }
+            if trak.len() != body.len() + edts.len() {
+                return None;
+            }
+            out.extend(boxed(b"trak", &trak));
+        } else {
+            out.extend(boxed(&kind, body));
+        }
+    }
+    (out.len() == moov.len() + edts.len()).then_some(out)
+}
+
+/// A box with a 32-bit size.
+#[cfg(any(windows, test))]
+fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+    out.extend_from_slice(kind);
+    out.extend_from_slice(body);
+    out
 }
 
 fn elst_trim(trak: &[u8], movie_timescale: u32, sample_rate: u32) -> Option<AudioTrim> {
@@ -221,13 +503,6 @@ fn itunsmpb(moov: &[u8]) -> Option<AudioTrim> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
-        let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
-        out.extend_from_slice(kind);
-        out.extend_from_slice(body);
-        out
-    }
 
     fn mvhd(timescale: u32) -> Vec<u8> {
         let mut body = vec![0_u8; 100];
@@ -332,5 +607,171 @@ mod tests {
         let junk = dir.path().join("junk.mp4");
         std::fs::write(&junk, [0xFF_u8; 64]).unwrap();
         assert_eq!(audio_trim(&junk, 44_100), None);
+    }
+
+    fn full(version: u8, body: &[u8]) -> Vec<u8> {
+        [&[version, 0, 0, 0], body].concat()
+    }
+
+    fn table(kind: &[u8; 4], entries: &[(u32, u32)]) -> Vec<u8> {
+        let mut body = (entries.len() as u32).to_be_bytes().to_vec();
+        for (count, value) in entries {
+            body.extend_from_slice(&count.to_be_bytes());
+            body.extend_from_slice(&value.to_be_bytes());
+        }
+        boxed(kind, &full(0, &body))
+    }
+
+    /// Six frames at 25 fps, B-frame order (presentation 0 3 1 2 | 4 5), one
+    /// frame of reorder delay, keyframes at samples 1 and 5.
+    fn video_trak(edits: &[(u32, i32)], ctts: bool, stss: Option<&[u32]>) -> Vec<u8> {
+        let mut hdlr = vec![0_u8; 24];
+        hdlr[8..12].copy_from_slice(b"vide");
+        let mut mdhd = vec![0_u8; 24];
+        mdhd[12..16].copy_from_slice(&25_u32.to_be_bytes());
+        let mut stbl = table(b"stts", &[(6, 1)]);
+        if ctts {
+            stbl.extend(table(b"ctts", &[(1, 1), (1, 3), (2, 0), (2, 1)]));
+        }
+        if let Some(numbers) = stss {
+            let mut body = (numbers.len() as u32).to_be_bytes().to_vec();
+            numbers
+                .iter()
+                .for_each(|n| body.extend_from_slice(&n.to_be_bytes()));
+            stbl.extend(boxed(b"stss", &full(0, &body)));
+        }
+        let minf = boxed(b"minf", &boxed(b"stbl", &stbl));
+        let mdia = [boxed(b"mdhd", &mdhd), boxed(b"hdlr", &hdlr), minf].concat();
+        let mut trak = boxed(b"tkhd", &[0; 84]);
+        if !edits.is_empty() {
+            let mut elst = (edits.len() as u32).to_be_bytes().to_vec();
+            for (duration, media_time) in edits {
+                elst.extend_from_slice(&duration.to_be_bytes());
+                elst.extend_from_slice(&media_time.to_be_bytes());
+                elst.extend_from_slice(&0x0001_0000_u32.to_be_bytes());
+            }
+            trak.extend(boxed(b"edts", &boxed(b"elst", &full(0, &elst))));
+        }
+        trak.extend(boxed(b"mdia", &mdia));
+        boxed(b"trak", &trak)
+    }
+
+    fn moov(traks: &[Vec<u8>]) -> Vec<u8> {
+        [mvhd(1000), traks.concat()].concat()
+    }
+
+    const FRAME: i64 = 400_000; // 100 ns units at 25 fps.
+
+    #[test]
+    fn video_sample_times_follow_ctts_and_edit() {
+        // An empty edit (MF reports it as the video start) and a media edit
+        // that skips the one frame of reorder delay.
+        let body = moov(&[
+            sound_trak(None, 48_000),
+            video_trak(&[(200, -1), (240, 1)], true, Some(&[1, 5])),
+        ]);
+        let samples: Vec<_> = video_samples(&body).unwrap().collect();
+        let frames: Vec<_> = samples.iter().map(|s| s.presentation / FRAME).collect();
+        assert_eq!(frames, [0, 3, 1, 2, 4, 5]);
+        assert!(samples.iter().all(|s| s.presentation % FRAME == 0));
+        let decode: Vec<_> = samples.iter().map(|s| s.decode / FRAME).collect();
+        assert_eq!(decode, [-1, 0, 1, 2, 3, 4]);
+        let sync: Vec<_> = samples.iter().map(|s| s.sync).collect();
+        assert_eq!(sync, [true, false, false, false, true, false]);
+
+        // No stss: every sample is a sync sample; no ctts / elst: in order.
+        let body = moov(&[video_trak(&[], false, None)]);
+        let samples: Vec<_> = video_samples(&body).unwrap().collect();
+        assert!(samples.iter().all(|s| s.sync && s.decode == s.presentation));
+        assert_eq!(samples[5].presentation, 5 * FRAME);
+    }
+
+    #[test]
+    fn unclear_sample_tables_have_no_times() {
+        let none = |trak: Vec<u8>| video_samples(&moov(&[trak])).is_none();
+        // Two pieces of media, a retimed edit, out-of-range and empty stss.
+        assert!(none(video_trak(&[(80, 1), (80, 4)], true, None)));
+        let mut retimed = video_trak(&[(240, 1)], true, None);
+        // elst: type, version/flags, count, then duration, media time, rate.
+        let rate = retimed.windows(4).position(|w| w == b"elst").unwrap() + 20;
+        retimed[rate..rate + 4].copy_from_slice(&0x0002_0000_u32.to_be_bytes());
+        assert!(none(retimed));
+        assert!(none(video_trak(&[], true, Some(&[1, 7]))));
+        assert!(none(video_trak(&[], true, Some(&[5, 1]))));
+        assert!(none(video_trak(&[], true, Some(&[]))));
+        // ctts shorter than stts.
+        let mut short = moov(&[video_trak(&[], true, None)]);
+        let at = short.windows(4).position(|w| w == b"ctts").unwrap() + 8;
+        short[at..at + 4].copy_from_slice(&1_u32.to_be_bytes());
+        assert!(video_samples(&short).is_none());
+        // Fragmented movie.
+        let fragmented = [moov(&[video_trak(&[], false, None)]), boxed(b"mvex", &[])].concat();
+        assert!(video_samples(&fragmented).is_none());
+    }
+
+    #[test]
+    fn fixture_keyframes() {
+        // 48 frames at 29.97 fps, GOP 12, two B-frames, video starting 0.5 s
+        // into the movie (tests/fixtures/generate_mf.py).
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+        let body = read_moov(&path).unwrap();
+        let frame = |t: i64| (t * 30_000 + 1001 * 5_000_000).div_euclid(1001 * 10_000_000);
+        let samples: Vec<_> = video_samples(&body).unwrap().collect();
+        let sync: Vec<_> = samples
+            .iter()
+            .filter(|s| s.sync)
+            .map(|s| frame(s.presentation))
+            .collect();
+        assert_eq!(sync, [0, 12, 24, 36]);
+        let mut frames: Vec<_> = samples.iter().map(|s| frame(s.presentation)).collect();
+        frames.sort_unstable();
+        assert_eq!(frames, (0..48).collect::<Vec<_>>());
+        assert!(samples.iter().all(|s| s.decode <= s.presentation));
+    }
+
+    #[test]
+    fn reorder_edit_starts_at_the_first_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.mp4");
+        let sound = sound_trak(None, 48_000);
+        let file = |video: Vec<u8>| {
+            [
+                boxed(b"ftyp", b"mp42\0\0\0\0"),
+                boxed(b"mdat", &[0; 16]),
+                boxed(b"moov", &moov(&[sound.clone(), video])),
+            ]
+            .concat()
+        };
+        let original = file(video_trak(&[], true, Some(&[1, 5])));
+        std::fs::write(&path, &original).unwrap();
+        assert!(add_reorder_edit(&path).unwrap());
+        let body = read_moov(&path).unwrap();
+        let video = video_track(&body).unwrap();
+        let elst = find_path(video, &[b"edts", b"elst"]).unwrap();
+        // 6 frames = 240 ms in the 1 kHz movie timescale, from media time 1.
+        assert_eq!(
+            elst,
+            full(0, &[0, 0, 0, 1, 0, 0, 0, 240, 0, 0, 0, 1, 0, 1, 0, 0]).as_slice()
+        );
+        let frames: Vec<_> = video_samples(&body)
+            .unwrap()
+            .map(|s| s.presentation / FRAME)
+            .collect();
+        assert_eq!(frames, [0, 3, 1, 2, 4, 5]);
+        // Everything else is kept.
+        let len = std::fs::metadata(&path).unwrap().len() as usize;
+        assert_eq!(len, original.len() + 8 + 8 + 4 + 4 + 12);
+        assert_eq!(std::fs::read(&path).unwrap()[..40], original[..40]);
+        assert_eq!(find(&body, b"trak"), Some(&sound[8..]));
+        // Already edited, or nothing to reorder: unchanged.
+        assert!(!add_reorder_edit(&path).unwrap());
+        std::fs::write(&path, file(video_trak(&[], false, None))).unwrap();
+        assert!(!add_reorder_edit(&path).unwrap());
+        // The movie box must be last to grow in place.
+        let mut trailing = original.clone();
+        trailing.extend(boxed(b"free", &[]));
+        std::fs::write(&path, &trailing).unwrap();
+        assert!(add_reorder_edit(&path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), trailing);
     }
 }

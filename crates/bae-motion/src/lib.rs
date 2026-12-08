@@ -114,6 +114,7 @@ pub mod replace_source;
 mod roto;
 pub mod scene_edit;
 pub mod shape;
+pub mod shape_paint;
 pub mod solid;
 pub mod stereo_rig;
 pub mod text;
@@ -170,6 +171,7 @@ pub use path::{DeleteVertex, EditWhole, InsertVertex, SetVertices};
 pub use precompose::{Precompose, PrecomposeMode, PrecomposeOutput};
 pub use project_settings::SetProjectSettings;
 pub use shape::{AddShape, AddShapeItem, CreateMask, Geometry, ShapeKind, add_item_ids};
+pub use shape_paint::{Paint, SetShapePaint};
 pub use solid::{SetSolidSettings, SolidInfo, SolidOutput};
 pub use text::{ConvertTextOrientation, CreateText, SetText, SetTextStyle, TextStyleChange};
 pub use text_animators::{AddTextSelector, AnimateText, RemoveTextAnimators};
@@ -270,6 +272,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(replace_source::ReplaceSource),
         r.register(AddShape),
         r.register(AddShapeItem),
+        r.register(SetShapePaint),
         r.register(CreateMask),
         r.register(SetVertices),
         r.register(InsertVertex),

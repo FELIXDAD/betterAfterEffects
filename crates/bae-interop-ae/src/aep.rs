@@ -26,6 +26,7 @@
 
 use std::collections::HashMap;
 
+use bae_model::gradient::{GradientColors, MIDPOINT_RANGE};
 use bae_model::{
     AttrSpec, BezierPath, Ease, Expression, FrameRate, Interpolation, Keyframe, KeyframeFlags,
     PrimSpec, PrimTree, PrimType, Specifier, Time, Value,
@@ -97,7 +98,6 @@ const TRANSFORM: &[&str] = &[
     "ADBE Rotate Y",
     "ADBE Rotate Z",
     "ADBE Opacity",
-    "ADBE Point of Interest",
 ];
 
 /// Layer property groups read the way the export script names them (only
@@ -315,12 +315,61 @@ struct Item<'a> {
 #[derive(Debug, Clone)]
 struct Footage {
     solid: Option<[f64; 4]>,
+    /// AE File ▸ Import ▸ Placeholder: no file, drawn as colour bars.
+    placeholder: bool,
     width: u32,
     height: u32,
-    file: Option<String>,
+    /// The pixels' width over their height (AE's Pixel Aspect Ratio).
+    pixel_aspect: f64,
+    file: Option<FootageFile>,
     /// Movies: length in seconds and frame rate.
     duration: Option<f64>,
     fps: Option<f64>,
+}
+
+#[derive(Debug, Clone)]
+struct FootageFile {
+    path: String,
+    sequence: Option<(u32, String)>,
+}
+
+fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
+    let alias_index = pin.children.iter().position(|c| c.is_list(b"Als2"))?;
+    let alias = pin.children[alias_index].child(b"alas")?;
+    let alias: serde_json::Value = serde_json::from_slice(alias.data).ok()?;
+    let path = alias.get("fullpath")?.as_str()?;
+    if alias.get("target_is_folder").and_then(|v| v.as_bool()) != Some(true) {
+        return Some(FootageFile {
+            path: path.to_owned(),
+            sequence: None,
+        });
+    }
+
+    // A numbered sequence stores a folder alias followed by the optional
+    // prefix and suffix. Its first number and digit width are in sspc,
+    // independent of the image format and of which frames are online.
+    let first = sspc.u32(172)?;
+    let digits = sspc.u32(180)? as usize;
+    if !(1..=18).contains(&digits) {
+        return None;
+    }
+    let mut names = pin.children[alias_index + 1..]
+        .iter()
+        .take_while(|c| c.is(b"Utf8"))
+        .map(|c| std::str::from_utf8(c.data).ok());
+    let mut part = |flag| match sspc.u8(flag)? {
+        0 => Some(""),
+        1 => names.next().flatten(),
+        _ => None,
+    };
+    let prefix = part(186)?;
+    let suffix = part(187)?;
+    let separator = if path.contains('\\') { '\\' } else { '/' };
+    let folder = path.trim_end_matches(['/', '\\']);
+    Some(FootageFile {
+        path: format!("{folder}{separator}{prefix}{first:0digits$}{suffix}"),
+        sequence: Some((first, format!("{prefix}{}{suffix}", "#".repeat(digits)))),
+    })
 }
 
 fn footage(item: &Chunk<'_>) -> Option<Footage> {
@@ -329,6 +378,10 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
     let kind = sspc.0.get(22..26)?;
     let width = sspc.u32(30)?;
     let height = sspc.u32(34)?;
+    let pixel_aspect = match (sspc.u32(136), sspc.u32(140)) {
+        (Some(n), Some(d)) if n > 0 && d > 0 => f64::from(n) / f64::from(d),
+        _ => 1.0,
+    };
     let opti = pin.child(b"opti").map(|c| Fields(c.data));
     if kind == b"Soli" {
         // ARGB floats after the "Soli" tag, then the solid's name.
@@ -336,18 +389,16 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
         let (a, r, g, b) = (o.f32(10)?, o.f32(14)?, o.f32(18)?, o.f32(22)?);
         return Some(Footage {
             solid: Some([f64::from(r), f64::from(g), f64::from(b), f64::from(a)]),
+            placeholder: false,
             width,
             height,
+            pixel_aspect,
             file: None,
             duration: None,
             fps: None,
         });
     }
-    let file = pin
-        .list_child(b"Als2")
-        .and_then(|a| a.child(b"alas"))
-        .and_then(|a| serde_json::from_slice::<serde_json::Value>(a.data).ok())
-        .and_then(|v| v.get("fullpath")?.as_str().map(str::to_owned));
+    let file = footage_file(pin, &sspc);
     // Movies: frames / rate, and the rate as 16.16 (stills: 0).
     let duration = sspc.ratio(38, 42).filter(|d| *d > 0.0);
     let fps = sspc
@@ -356,28 +407,37 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
         .filter(|f| *f > 0.0 && duration.is_some());
     Some(Footage {
         solid: None,
+        // No source tag and no file: a placeholder (its name is in `opti`).
+        placeholder: kind.iter().all(|b| *b == 0) && file.is_none(),
         width,
         height,
+        pixel_aspect,
         file,
         duration,
         fps,
     })
 }
 
-/// The name AE shows for an unnamed footage item: the solid's name, or the
-/// file name.
+/// The name AE shows for an unnamed footage item: the solid's or the
+/// placeholder's name, or the file name.
 fn footage_name(item: &Chunk<'_>, f: &Footage) -> String {
-    if f.solid.is_some()
-        && let Some(o) = item
-            .list_child(b"Pin ")
-            .and_then(|p| p.child(b"opti"))
-            .map(|c| Fields(c.data))
-    {
-        return o.cstr(26, 256);
+    let opti = item
+        .list_child(b"Pin ")
+        .and_then(|p| p.child(b"opti"))
+        .map(|c| Fields(c.data));
+    if let Some(o) = opti {
+        if f.solid.is_some() {
+            return o.cstr(26, 256);
+        }
+        if f.placeholder {
+            return o.cstr(10, 256);
+        }
     }
+    // A project saved on Windows has `\` paths (`\\server\share\…` too).
     f.file
-        .as_deref()
-        .and_then(|p| p.rsplit('/').next())
+        .as_ref()
+        .and_then(|f| f.path.rsplit(['/', '\\']).next())
+        .filter(|n| !n.is_empty())
         .unwrap_or("Footage")
         .to_owned()
 }
@@ -508,6 +568,20 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
         project_path: None,
         project_name: Some(file_name.to_owned()),
     });
+    if let Some(depth) = root
+        .iter()
+        .find(|c| c.is(b"nnhd"))
+        .and_then(|c| c.data.get(24))
+        .and_then(|&i| ["8", "16", "32"].get(usize::from(i)))
+    {
+        let mut spec = PrimSpec::def(PrimType::PROJECT);
+        set(&mut spec, "bit_depth", Value::Enum((*depth).to_owned()));
+        doc.prims.push(PrimTree {
+            name: "project".into(),
+            spec,
+            children: Vec::new(),
+        });
+    }
     let folders = reader.folders();
     let assets = reader.assets();
     let comps = reader.comps();
@@ -579,13 +653,48 @@ impl<'a> Reader<'a> {
                 Some(f) => {
                     set(&mut t.spec, "width", Value::Int(i64::from(f.width)));
                     set(&mut t.spec, "height", Value::Int(i64::from(f.height)));
+                    set(&mut t.spec, "pixel_aspect", Value::Float(f.pixel_aspect));
                     if let Some(c) = f.solid {
                         set(&mut t.spec, "kind", Value::Enum("solid".into()));
                         set(&mut t.spec, "solid_color", Value::Color(c));
                     } else {
-                        set(&mut t.spec, "kind", Value::Enum("footage".into()));
+                        let sequence = f.file.as_ref().and_then(|f| f.sequence.as_ref());
+                        let kind = if sequence.is_some() {
+                            "sequence"
+                        } else if f.placeholder {
+                            "placeholder"
+                        } else {
+                            "footage"
+                        };
+                        set(&mut t.spec, "kind", Value::Enum(kind.into()));
                         if let Some(file) = &f.file {
-                            set(&mut t.spec, "file:original", Value::String(file.clone()));
+                            if std::path::Path::new(&file.path)
+                                .extension()
+                                .is_some_and(|e| e.eq_ignore_ascii_case("exr"))
+                            {
+                                set(
+                                    &mut t.spec,
+                                    bae_model::asset::EXR_ROOT_RGBA,
+                                    Value::Bool(true),
+                                );
+                            }
+                            set(
+                                &mut t.spec,
+                                "file:original",
+                                Value::String(file.path.clone()),
+                            );
+                        }
+                        if let Some((first, pattern)) = sequence {
+                            set(
+                                &mut t.spec,
+                                "sequence:first_frame",
+                                Value::Int(i64::from(*first)),
+                            );
+                            set(
+                                &mut t.spec,
+                                "sequence:pattern",
+                                Value::String(pattern.clone()),
+                            );
                         }
                         if let Some(d) = f.duration {
                             set(&mut t.spec, "duration", time(d));
@@ -644,11 +753,11 @@ impl<'a> Reader<'a> {
             set(s, "width", Value::Int(i64::from(w)));
             set(s, "height", Value::Int(i64::from(h)));
         }
-        if let (Some(n), Some(d)) = (cd.u32(144), cd.u32(148))
-            && d > 0
-        {
-            set(s, "pixel_aspect", Value::Float(f64::from(n) / f64::from(d)));
-        }
+        let pixel_aspect = match (cd.u32(144), cd.u32(148)) {
+            (Some(n), Some(d)) if d > 0 => f64::from(n) / f64::from(d),
+            _ => 1.0,
+        };
+        set(s, "pixel_aspect", Value::Float(pixel_aspect));
         set(s, "frame_rate", Value::FrameRate(rate));
         let duration = ticks(44).unwrap_or(0.0);
         set(s, "duration", time(duration));
@@ -693,7 +802,10 @@ impl<'a> Reader<'a> {
             Some("ADBE Ernst") => set(s, "renderer", Value::Enum("cinema_4d".into())),
             _ => {}
         }
-        let comp_size = it.size.unwrap_or((0, 0));
+        let comp = CompFrame {
+            size: it.size.unwrap_or((0, 0)),
+            pixel_aspect,
+        };
 
         // Layers, topmost first; ids to prim names for parents and mattes.
         let lists: Vec<&Chunk<'_>> = chunk
@@ -727,7 +839,7 @@ impl<'a> Reader<'a> {
                 &path,
                 &ids,
                 clock,
-                comp_size,
+                comp,
                 &mut report,
             ));
         }
@@ -797,9 +909,10 @@ impl<'a> Reader<'a> {
         comp_path: &str,
         ids: &HashMap<u32, String>,
         clock: Clock,
-        comp_size: (u32, u32),
+        comp: CompFrame,
         report: &mut Vec<ReportItem>,
     ) -> PrimTree {
+        let comp_size = comp.size;
         let mut spec = PrimSpec::def(PrimType::LAYER);
         let s = &mut spec;
         set(s, "name", Value::String(info.name.clone()));
@@ -874,6 +987,15 @@ impl<'a> Reader<'a> {
                 "a blend mode BAE does not know",
             );
         }
+        let orient = if info.flags.along_path {
+            "along_path"
+        } else if info.flags.towards {
+            // Towards the camera; a camera or light: its point of interest.
+            "towards_point_of_interest"
+        } else {
+            "off"
+        };
+        set(s, "auto_orient", Value::Enum(orient.into()));
         if info.kind == "light"
             && let Some(t) = ["parallel", "spot", "point", "ambient"].get(usize::from(info.light))
         {
@@ -929,6 +1051,22 @@ impl<'a> Reader<'a> {
         if separated {
             set(s, "transform:separate_dimensions", Value::Bool(true));
         }
+        // AE leaves out a camera's zoom when it is the comp's default.
+        let zoom = (info.kind == "camera").then(|| {
+            let key = names::encode_names(&["ADBE Camera Options Group", "ADBE Camera Zoom"]);
+            let stored = s.attrs.get(&key).and_then(|a| {
+                a.value
+                    .as_ref()
+                    .or_else(|| a.keyframes.values().next().map(|k| &k.value))
+                    .and_then(Value::as_f64)
+            });
+            stored.unwrap_or_else(|| {
+                let zoom = comp.default_zoom();
+                s.attrs
+                    .insert(key, AttrSpec::with_value(Value::Float(zoom)));
+                zoom
+            })
+        });
         // A sourced layer's anchor point is stored as a fraction of the
         // source's size (x of the width, y and z of the height).
         let source_size = source.and_then(|src| {
@@ -950,7 +1088,9 @@ impl<'a> Reader<'a> {
             };
             let attr = match props.transform.remove(*mn) {
                 Some(raw) => raw.into_attr(mn, units, &clock, info, report, layer_path),
-                None => default_transform(mn, info, source, comp_size).map(AttrSpec::with_value),
+                None => {
+                    default_transform(mn, info, source, comp_size, zoom).map(AttrSpec::with_value)
+                }
             };
             if let Some(a) = attr {
                 s.attrs.insert(key, a);
@@ -1758,7 +1898,8 @@ fn shape_contents(
                     }
                 }
                 "ADBE Vector Grad Colors" if p.is_list(b"GCst") => {
-                    if let Some((a, stops)) = gradient_colors(p, cx.clock, cx.layer, &path, report)
+                    if let Some((a, stops, opacity)) =
+                        gradient_colors(p, cx.clock, cx.layer, &path, report)
                     {
                         spec.attrs.insert(names::encode_names(&[&m]), a);
                         set(
@@ -1766,6 +1907,13 @@ fn shape_contents(
                             crate::export::GRAD_STOPS,
                             Value::Int(stops as i64),
                         );
+                        if opacity > 0 {
+                            set(
+                                &mut spec,
+                                crate::export::GRAD_OPACITY_STOPS,
+                                Value::Int(opacity as i64),
+                            );
+                        }
                     }
                 }
                 _ if p.is_list(b"tdbs") => {
@@ -2027,16 +2175,18 @@ fn split_property(
 /// map in `GCky` with color stops `[position, midpoint, r, g, b, 1]` and
 /// opacity stops `[position, midpoint, alpha]`. They come in AE's flat
 /// layout (`[position, r, g, b]` per color stop, then `[position, alpha]`
-/// per opacity stop), with the number of color stops.
+/// per opacity stop), with the midpoints after them when some is not 50 %
+/// (`bae_model::gradient`); and the numbers of color stops and of opacity
+/// stops before the midpoints (0: no midpoints).
 fn gradient_colors(
     gcst: &Chunk<'_>,
     clock: &Clock,
     layer: &LayerInfo,
     path: &str,
     report: &mut Vec<ReportItem>,
-) -> Option<(AttrSpec, usize)> {
+) -> Option<(AttrSpec, usize, usize)> {
     const MN: &str = "ADBE Vector Grad Colors";
-    let parsed: Vec<Option<(Vec<f64>, usize, bool)>> = gcst
+    let parsed: Vec<Option<GradientColors>> = gcst
         .list_child(b"GCky")
         .map(|k| {
             k.children
@@ -2046,23 +2196,30 @@ fn gradient_colors(
                 .collect()
         })
         .unwrap_or_default();
-    if parsed.iter().flatten().any(|(_, _, midpoint)| *midpoint) {
+    let mut all = parsed.iter().flatten();
+    let first = all.next();
+    let stops = first.map_or(0, |g| g.colors.len());
+    let counts = |g: &GradientColors| (g.colors.len(), g.alphas.len());
+    // Midpoints are kept when every key has as many stops of each kind as
+    // the first (they share `color_stops` and `opacity_stops`).
+    let midpoints = parsed.iter().flatten().any(GradientColors::has_midpoints);
+    let keep = midpoints && first.is_some_and(|f| all.all(|g| counts(g) == counts(f)));
+    if midpoints && !keep {
         unsupported(
             report,
             path,
             Some(MN),
-            "gradient midpoints other than 50% are not kept: BAE blends the stops evenly",
+            "gradient midpoints other than 50% are not kept when the keys have different numbers of stops",
         );
     }
-    let stops = parsed
-        .iter()
-        .flatten()
-        .map(|(_, n, _)| *n)
-        .next()
-        .unwrap_or(0);
+    let opacity = if keep {
+        first.map_or(0, |g| g.alphas.len())
+    } else {
+        0
+    };
     let values: Vec<Option<Value>> = parsed
         .into_iter()
-        .map(|g| g.map(|(flat, _, _)| Value::FloatList(flat)))
+        .map(|g| g.map(|g| Value::FloatList(if keep { g.to_list().0 } else { g.flat() })))
         .collect();
     let attr = split_property(
         gcst.list_child(b"tdbs")?,
@@ -2073,12 +2230,11 @@ fn gradient_colors(
         MN,
         report,
     )?;
-    Some((attr, stops))
+    Some((attr, stops, opacity))
 }
 
-/// One gradient's XML: AE's flat layout, the number of color stops, and
-/// whether a midpoint is not 50 %.
-fn gradient(xml: &str) -> Option<(Vec<f64>, usize, bool)> {
+/// One gradient's XML. A stop's midpoint is the one of the gap after it.
+fn gradient(xml: &str) -> Option<GradientColors> {
     // The float arrays after each `<key>name</key>`.
     let arrays = |key: &str| -> Vec<Vec<f64>> {
         let tag = format!("<key>{key}</key>");
@@ -2110,19 +2266,22 @@ fn gradient(xml: &str) -> Option<(Vec<f64>, usize, bool)> {
         .collect();
     colors.sort_by(|a, b| a[0].total_cmp(&b[0]));
     alphas.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    let midpoint = colors
-        .iter()
-        .map(|c| c[1])
-        .chain(alphas.iter().map(|a| a[1]))
-        .any(|m| (m - 0.5).abs() > 1e-6);
-    let mut flat = Vec::with_capacity(colors.len() * 4 + alphas.len() * 2);
-    for c in &colors {
-        flat.extend([c[0], c[2], c[3], c[4]]);
-    }
-    for a in &alphas {
-        flat.extend([a[0], a[2]]);
-    }
-    Some((flat, colors.len(), midpoint))
+    let mid = |m: f64| m.clamp(MIDPOINT_RANGE.0, MIDPOINT_RANGE.1);
+    let gaps = |n: usize| n.saturating_sub(1);
+    Some(GradientColors {
+        color_mids: colors
+            .iter()
+            .take(gaps(colors.len()))
+            .map(|c| mid(c[1]))
+            .collect(),
+        alpha_mids: alphas
+            .iter()
+            .take(gaps(alphas.len()))
+            .map(|a| mid(a[1]))
+            .collect(),
+        colors: colors.iter().map(|c| (c[0], [c[2], c[3], c[4]])).collect(),
+        alphas: alphas.iter().map(|a| (a[0], a[2])).collect(),
+    })
 }
 
 /// One path (`shap`): a header with the closed flag and the bounding box
@@ -2304,6 +2463,21 @@ impl Effects<'_> {
         report: &mut Vec<ReportItem>,
     ) {
         match mn {
+            "Cryptomatte-0001" | "EXtractoR-0013" => {
+                if let Some(value) = exr_effects::decode(mn, data) {
+                    set(
+                        spec,
+                        if mn == "Cryptomatte-0001" {
+                            "param:0001"
+                        } else {
+                            "param:0013"
+                        },
+                        value,
+                    );
+                } else {
+                    unsupported(report, path, Some(mn), NOT_READ_YET);
+                }
+            }
             "ADBE CurvesCustom-0001" => match curve_points(data) {
                 Some(points) if points.is_empty() => {}
                 Some(points) => set(spec, "param:0001", Value::FloatList(points)),
@@ -2436,6 +2610,8 @@ impl Effects<'_> {
     }
 }
 
+mod exr_effects;
+
 /// Curves' data: a header, five 256-entry tables (AE's computed curve for
 /// RGB, red, green, blue, alpha), then per channel up to 16 points as u16
 /// (x, y) in 0–255, the point count and the selected point. BAE's points:
@@ -2522,8 +2698,20 @@ fn default_transform(
     info: &LayerInfo,
     source: Option<&Item<'_>>,
     comp: (u32, u32),
+    zoom: Option<f64>,
 ) -> Option<Value> {
     let center = |(w, h): (u32, u32)| Value::Vec3([f64::from(w) / 2.0, f64::from(h) / 2.0, 0.0]);
+    // A camera: `zoom` in front of the comp's centre, aimed at it (its Point
+    // of Interest is where other layers keep the anchor point).
+    if let Some(zoom) = zoom {
+        let (w, h) = (f64::from(comp.0), f64::from(comp.1));
+        match mn {
+            "ADBE Position" => return Some(Value::Vec3([w / 2.0, h / 2.0, -zoom])),
+            "ADBE Position_2" => return Some(Value::Float(-zoom)),
+            "ADBE Anchor Point" => return Some(center(comp)),
+            _ => {}
+        }
+    }
     Some(match mn {
         "ADBE Anchor Point" => match (info.kind, source) {
             ("solid" | "adjustment" | "footage" | "pre_comp", Some(src)) => {
@@ -2547,6 +2735,21 @@ fn default_transform(
         "ADBE Opacity" => Value::Float(if info.kind == "null" { 0.0 } else { 100.0 }),
         _ => return None,
     })
+}
+
+/// A comp's frame: its size in pixels and their aspect ratio.
+#[derive(Clone, Copy)]
+struct CompFrame {
+    size: (u32, u32),
+    pixel_aspect: f64,
+}
+
+impl CompFrame {
+    /// AE's camera zoom for the comp: a 50 mm lens on 36 mm film across
+    /// its width in square pixels.
+    fn default_zoom(self) -> f64 {
+        f64::from(self.size.0) * self.pixel_aspect * 50.0 / 36.0
+    }
 }
 
 /// A comp's clock: ticks per second and AE's (decimal) frame rate.
@@ -2580,6 +2783,10 @@ fn reduce(num: u32, den: u32) -> FrameRate {
 
 #[derive(Debug, Default, Clone, Copy)]
 struct LayerFlags {
+    /// Auto-Orient: along the path, or towards the camera (cameras and
+    /// lights: their point of interest).
+    along_path: bool,
+    towards: bool,
     enabled: bool,
     audio: bool,
     effects: bool,
@@ -2623,6 +2830,8 @@ impl LayerInfo {
     fn read(list: &Chunk<'_>, reader: &Reader<'_>) -> Self {
         let f = Fields(list.child(b"ldta").map_or(&[][..], |c| c.data));
         let flags = LayerFlags {
+            along_path: f.bit(38, 0),
+            towards: f.bit(38, 6),
             guide: f.bit(37, 1),
             null: f.bit(38, 7),
             solo: f.bit(38, 3),
@@ -3033,6 +3242,94 @@ mod tests {
         let mut fuzz = b"RIFX\0\0\0\x20Egg!LIST\0\0\0\x14FoldLIST\0\0\0\x08Item".to_vec();
         fuzz.extend_from_slice(&[0; 8]);
         assert!(read_aep(&fuzz, "x").is_ok());
+    }
+
+    /// An unnamed footage item is called by its file name, also when the
+    /// project was saved on Windows (its colour bars show only that, AE 26.0).
+    #[test]
+    fn footage_is_named_by_its_file_name_on_every_platform() {
+        let mut sspc = vec![0; 62];
+        sspc[22..26].copy_from_slice(b"MooV");
+        sspc[30..34].copy_from_slice(&3840u32.to_be_bytes());
+        sspc[34..38].copy_from_slice(&2160u32.to_be_bytes());
+        let leaf = |id: &[u8; 4], data| Chunk {
+            id: *id,
+            list: None,
+            data,
+            children: Vec::new(),
+        };
+        let list = |ty: &[u8; 4], children| Chunk {
+            id: *b"LIST",
+            list: Some(*ty),
+            data: &[],
+            children,
+        };
+        for (path, name) in [
+            (
+                r#"{"fullpath":"\\\\NAS-01\\项目素材\\2026\\镜头\\A001_C002_拍摄素材_final.mov"}"#,
+                "A001_C002_拍摄素材_final.mov",
+            ),
+            (r#"{"fullpath":"D:\\footage\\clip 1.mov"}"#, "clip 1.mov"),
+            (
+                r#"{"fullpath":"/Volumes/footage/clip 2.mov"}"#,
+                "clip 2.mov",
+            ),
+        ] {
+            let item = list(
+                b"Item",
+                vec![list(
+                    b"Pin ",
+                    vec![
+                        leaf(b"sspc", &sspc),
+                        list(b"Als2", vec![leaf(b"alas", path.as_bytes())]),
+                    ],
+                )],
+            );
+            let f = footage(&item).unwrap();
+            assert_eq!((f.width, f.height), (3840, 2160));
+            assert_eq!(footage_name(&item, &f), name);
+        }
+    }
+
+    #[test]
+    fn folder_alias_names_the_first_sequence_frame_even_when_offline() {
+        let leaf = |id, data| Chunk {
+            id,
+            data,
+            list: None,
+            children: vec![],
+        };
+        let alias = br#"{"fullpath":"\\\\server\\share\\seq","target_is_folder":true}"#;
+        for (prefix, first, digits, filename, pattern) in [
+            ("图_", 47_u32, 3_u32, "图_047.jpg", "图_###.jpg"),
+            ("", 0, 1, "0.jpg", "#.jpg"),
+            ("take-", 1234, 6, "take-001234.jpg", "take-######.jpg"),
+        ] {
+            // Fields and direct Utf8 chunks observed in AE 26 PNG, JPEG and TIFF sequences.
+            let mut fields = [0; 222];
+            fields[172..176].copy_from_slice(&first.to_be_bytes());
+            fields[180..184].copy_from_slice(&digits.to_be_bytes());
+            fields[186] = u8::from(!prefix.is_empty());
+            fields[187] = 1;
+            let mut pin = Chunk {
+                id: *b"LIST",
+                list: Some(*b"Pin "),
+                data: &[],
+                children: vec![Chunk {
+                    id: *b"LIST",
+                    list: Some(*b"Als2"),
+                    data: &[],
+                    children: vec![leaf(*b"alas", alias)],
+                }],
+            };
+            if !prefix.is_empty() {
+                pin.children.push(leaf(*b"Utf8", prefix.as_bytes()));
+            }
+            pin.children.push(leaf(*b"Utf8", b".jpg"));
+            let source = footage_file(&pin, &Fields(&fields)).unwrap();
+            assert_eq!(source.path, format!(r"\\server\share\seq\{filename}"));
+            assert_eq!(source.sequence, Some((first, pattern.to_owned())));
+        }
     }
 
     #[test]

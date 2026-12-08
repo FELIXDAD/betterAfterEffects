@@ -3,7 +3,7 @@
 //! Reports are plain data (JSON for agents and logs); the UI formats and
 //! localizes them.
 
-use bae_model::PrimPath;
+use bae_model::{PrimPath, Time};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +59,44 @@ pub struct AssetReport {
     pub files: u64,
     /// Bytes of those files.
     pub bytes: u64,
+    /// Packed as the part the project uses (video trimming).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trim: Option<TrimReport>,
+}
+
+/// A trimmed movie or image sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TrimReport {
+    /// Footage time of the packed clip's first frame (the asset's
+    /// `file:trim_start`). In a scan of a movie: the start of the range that
+    /// would be kept, before widening to keyframes.
+    pub start: Time,
+    /// Footage time where the packed clip ends.
+    pub end: Time,
+    /// Compressed samples were copied (`true`) or re-encoded; `None` in a scan
+    /// of a movie (the trimmer decides when it writes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passthrough: Option<bool>,
+    /// Bytes of the untrimmed file(s).
+    pub source_bytes: u64,
+}
+
+/// What happened to a font.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FontStatus {
+    /// Its file is in the package's `fonts/` folder.
+    Embedded,
+    /// Recorded by name only (fonts are not packed, or there is no way to
+    /// find font files here); the receiver needs it installed.
+    #[default]
+    Recorded,
+    /// Its license does not allow embedding (or it has no `OS/2` table).
+    NotEmbeddable,
+    /// A font of the operating system: not packed.
+    System,
+    /// Not installed here: text using it shows in a substitute font.
+    Missing,
 }
 
 /// A font in a report.
@@ -68,9 +106,16 @@ pub struct FontReport {
     pub name: String,
     /// Text layers using it.
     pub users: Vec<PrimPath>,
-    /// Font file packed (reserved; fonts are only recorded for now — the
-    /// receiver needs the font installed or gets a fallback).
+    /// Font file packed (`status` is [`FontStatus::Embedded`]).
     pub embedded: bool,
+    #[serde(default)]
+    pub status: FontStatus,
+    /// The license, when the file was looked at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embedding: Option<crate::fonts::Embedding>,
+    /// The font file in the package (`fonts/…`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packaged_as: Option<String>,
 }
 
 /// Totals.
@@ -90,6 +135,12 @@ pub struct PackageStats {
     /// Size of the written `.baez`, or of everything written into the folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_bytes: Option<u64>,
+    /// Assets packed trimmed.
+    #[serde(default)]
+    pub trimmed: usize,
+    /// What `asset_bytes` would be without trimming.
+    #[serde(default)]
+    pub untrimmed_bytes: u64,
 }
 
 /// The result of scanning, packing or collecting a project.
@@ -122,6 +173,13 @@ impl PackageReport {
             .filter(|a| a.status == AssetStatus::Missing)
     }
 
+    /// Fonts not installed here.
+    pub fn missing_fonts(&self) -> impl Iterator<Item = &FontReport> {
+        self.fonts
+            .iter()
+            .filter(|f| f.status == FontStatus::Missing)
+    }
+
     pub fn asset(&self, path: &PrimPath) -> Option<&AssetReport> {
         self.assets.iter().find(|a| &a.path == path)
     }
@@ -145,12 +203,22 @@ pub struct Warning {
 pub enum WarningCode {
     /// Some asset files are missing.
     MissingAssets,
-    /// Fonts are recorded by name only; mind font licenses before embedding.
+    /// Fonts are recorded by name only, or some could not be packed (license,
+    /// system fonts).
     FontsNotEmbedded,
+    /// Fonts the project uses are not installed here.
+    MissingFonts,
     /// Other projects are referenced and not packed.
     ExternalProjects,
-    /// Clip trimming was requested but is not available yet; full files were packed.
+    /// Some movies cannot be trimmed here (no trimmer for the format or
+    /// platform); they were packed whole.
     TrimNotAvailable,
+    /// Trimming a movie failed; it was packed whole.
+    TrimFailed,
+    /// The trimmed copy of a movie was not smaller than the file (a short
+    /// or lightly compressed movie re-encoded, or keyframes far apart); the
+    /// file was packed whole.
+    TrimNotSmaller,
 }
 
 impl Warning {

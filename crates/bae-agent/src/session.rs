@@ -11,7 +11,9 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use bae_model::{CommandError, DynCommand, ModelError, ProjectError, StageEvent, SublayerId};
+use bae_model::{
+    CommandError, DynCommand, ModelError, ProjectError, Stage, StageEvent, SublayerId,
+};
 use serde_json::Value as Json;
 
 use crate::identity::{AgentIdentity, Permission};
@@ -130,6 +132,16 @@ impl AgentSession {
         self.edit_target
             .as_ref()
             .unwrap_or_else(|| self.identity.proposal_layer())
+    }
+
+    /// Where this agent's next edit goes in `stage`: the user's edit target when
+    /// it acts as the user, else [`AgentSession::edit_target`].
+    pub fn writes_to<'a>(&'a self, stage: &'a Stage) -> &'a SublayerId {
+        if self.as_user {
+            stage.edit_target()
+        } else {
+            self.edit_target()
+        }
     }
 
     /// Whether this agent may write `id` at all.

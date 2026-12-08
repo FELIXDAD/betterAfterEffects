@@ -68,8 +68,10 @@ pub fn capture(app: &App) -> Option<ViewState> {
 /// project). The session object stays (with its open audio device).
 pub fn restore(app: &mut App, doc: &Document) {
     let stage = doc.stage();
+    #[cfg(windows)]
+    prepare_project_effects(app, doc);
     if let Some(dialogs) = app.resource::<bae_ui_motion::SharedDialogs>() {
-        let warn = doc.location().is_some()
+        let warn = (doc.location().is_some() || doc.origin().is_some())
             && !app
                 .resource::<std::sync::Arc<bae_prefs::PrefsStore>>()
                 .is_some_and(|prefs| prefs.current().bool("type.do_not_warn_missing_fonts"));
@@ -109,6 +111,28 @@ pub fn restore(app: &mut App, doc: &Document) {
     }
 }
 
+#[cfg(windows)]
+pub(crate) fn prepare_project_effects(app: &App, doc: &Document) {
+    use bae_gpu::{GpuContext, wgpu};
+    let Some(gpu) = app.resource::<std::sync::Arc<GpuContext>>() else {
+        return;
+    };
+    let stage = doc.stage();
+    let path = PrimPath::new(bae_motion::project_settings::PROJECT).unwrap();
+    let high_precision = stage
+        .prim(&path)
+        .and_then(|prim| prim.value("bit_depth"))
+        .and_then(|value| value.as_str())
+        == Some("32");
+    let features = wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::FLOAT32_BLENDABLE;
+    let format = if high_precision && gpu.features().contains(features) {
+        wgpu::TextureFormat::Rgba32Float
+    } else {
+        wgpu::TextureFormat::Rgba16Float
+    };
+    bae_effects::prepare_project(gpu.clone(), stage, format);
+}
+
 fn first_comp(stage: &Stage) -> Option<PrimPath> {
     query::comps(stage).into_iter().next()
 }
@@ -140,7 +164,9 @@ pub fn run_file_command(
         if files::save_target(target) != *target {
             Some(FileOutcome::Failed)
         } else {
-            Some(files::save_picked(doc, dialogs, target.clone(), false))
+            // A script's save replaces an existing file without asking (AE's
+            // `Project.save(file)`): nobody is there to answer an alert.
+            Some(files::save_picked(doc, dialogs, target.clone(), true))
         }
     } else {
         files::run(
@@ -153,7 +179,7 @@ pub fn run_file_command(
     if let Some((id, requests, _)) = script {
         requests.finish(
             id,
-            match outcome {
+            match &outcome {
                 Some(FileOutcome::Saved) => Ok(serde_json::Value::Null),
                 Some(FileOutcome::Cancelled) => Err("save cancelled".into()),
                 _ => Err("could not save the project".into()),
@@ -164,15 +190,46 @@ pub fn run_file_command(
         location.set(doc.location().map(std::path::Path::to_owned));
     }
     if outcome == Some(FileOutcome::Replaced) {
-        workspace.dismiss_home();
-        restore(app, doc);
-        workspace.restore_project_workspace(doc);
-        // The render queue belongs to the project (AE, #231).
-        if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
-            queue.lock().clear();
-        }
+        project_opened(app, doc, workspace);
     }
     outcome
+}
+
+/// Another project is open now: Home goes away, the project's view and
+/// workspace come back, and the render queue empties (it belongs to the
+/// project, AE #231).
+pub fn project_opened(app: &mut App, doc: &Document, workspace: &mut crate::ui::Workspace) {
+    workspace.dismiss_home();
+    restore(app, doc);
+    workspace.restore_project_workspace(doc);
+    if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
+        queue.lock().clear();
+    }
+}
+
+/// Open Project, once the project was read ([`files::read_project`]; the
+/// unsaved-changes question came before the read): it becomes the open
+/// project. An After Effects one (`from_ae`) opens untitled.
+pub fn open_read_project(
+    app: &mut App,
+    doc: &mut Document,
+    workspace: &mut crate::ui::Workspace,
+    path: &std::path::Path,
+    opened: bae_package::OpenedProject,
+    from_ae: bool,
+) {
+    remember(app, doc);
+    workspace.remember_project_workspace(doc);
+    if from_ae {
+        doc.replace_from_ae(opened, path);
+    } else {
+        doc.replace(opened);
+    }
+    if let Some(location) = app.resource::<bae_ui::files::ProjectFile>() {
+        location.set(doc.location().map(std::path::Path::to_owned));
+    }
+    project_opened(app, doc, workspace);
+    tracing::info!("opened {}", path.display());
 }
 
 /// The unsaved-changes question before quitting (a Save there keeps the view).

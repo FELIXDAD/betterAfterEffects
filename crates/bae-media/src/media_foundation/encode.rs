@@ -51,16 +51,25 @@ fn has_encoder(codec: VideoCodec) -> Result<bool, MediaError> {
     Ok(count != 0)
 }
 
-/// System H.264 encoder or hardware HEVC encoder, cached for the format menu.
-pub fn encoder_available(codec: VideoCodec) -> bool {
+fn availability(codec: VideoCodec) -> Option<&'static OnceLock<bool>> {
     static H264: OnceLock<bool> = OnceLock::new();
     static HEVC: OnceLock<bool> = OnceLock::new();
-    let cache = match codec {
-        VideoCodec::H264 => &H264,
-        VideoCodec::Hevc => &HEVC,
-        _ => return false,
-    };
-    *cache.get_or_init(|| has_encoder(codec).unwrap_or(false))
+    match codec {
+        VideoCodec::H264 => Some(&H264),
+        VideoCodec::Hevc => Some(&HEVC),
+        _ => None,
+    }
+}
+
+/// Last enumeration result. UI readers never wait for Media Foundation.
+pub fn cached_encoder_availability(codec: VideoCodec) -> Option<bool> {
+    availability(codec)?.get().copied()
+}
+
+/// System H.264 encoder or hardware HEVC encoder, cached for the format menu.
+pub fn encoder_available(codec: VideoCodec) -> bool {
+    availability(codec)
+        .is_some_and(|cache| *cache.get_or_init(|| has_encoder(codec).unwrap_or(false)))
 }
 
 /// MP4 encoder using the Media Foundation Sink Writer.
@@ -78,11 +87,17 @@ impl EncoderFormat for MfWriterFormat {
             })
     }
     fn create(&self, settings: &EncodeSettings) -> Result<Box<dyn Encoder>, MediaError> {
-        Ok(Box::new(Writer::new(settings)?))
+        Ok(Box::new(Writer::new(settings, VideoInput::Bgra)?))
     }
 }
 
-struct Writer {
+#[derive(Clone, Copy)]
+pub(super) enum VideoInput {
+    Bgra,
+    LimitedNv12,
+}
+
+pub(super) struct Writer {
     writer: IMFSinkWriter,
     stream: u32,
     audio_stream: Option<u32>,
@@ -100,7 +115,10 @@ fn pack(a: u32, b: u32) -> u64 {
 }
 
 impl Writer {
-    fn new(settings: &EncodeSettings) -> Result<Self, MediaError> {
+    pub(super) fn new(
+        settings: &EncodeSettings,
+        video_input: VideoInput,
+    ) -> Result<Self, MediaError> {
         settings.validate()?;
         let subtype = subtype(settings.codec)
             .ok_or_else(|| MediaError::Unsupported(format!("{:?}", settings.codec)))?;
@@ -112,7 +130,15 @@ impl Writer {
         let platform = Platform::new()?;
         let attrs = platform.attributes()?;
         let output = platform.video_type(&subtype)?;
-        let input = platform.video_type(&MFVideoFormat_RGB32)?;
+        let (input_subtype, stride, input_range) = match video_input {
+            VideoInput::Bgra => (
+                MFVideoFormat_RGB32,
+                settings.width * 4,
+                MFNominalRange_0_255,
+            ),
+            VideoInput::LimitedNv12 => (MFVideoFormat_NV12, settings.width, MFNominalRange_16_235),
+        };
+        let input = platform.video_type(&input_subtype)?;
         // SAFETY: MF media types and attributes remain live through negotiation.
         unsafe {
             attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
@@ -129,10 +155,10 @@ impl Writer {
                 )?;
                 ty.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
             }
-            input.SetUINT32(&MF_MT_DEFAULT_STRIDE, settings.width * 4)?;
+            input.SetUINT32(&MF_MT_DEFAULT_STRIDE, stride)?;
             super::color::write(&output, &settings.color)?;
             super::color::write(&input, &settings.color)?;
-            input.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_0_255.0 as u32)?;
+            input.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, input_range.0 as u32)?;
             output.SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)?;
             output.SetUINT32(
                 &MF_MT_AVG_BITRATE,
@@ -238,16 +264,7 @@ impl Encoder for Writer {
             ));
         }
         let frame = convert_frame_cow(frame, PixelFormat::Bgra8, AlphaMode::Opaque);
-        let rate = self.settings.frame_rate;
-        let pts = timestamp(self.frames as i64, rate);
-        self.write_sample(
-            self.stream,
-            &frame.data,
-            pts,
-            timestamp(self.frames as i64 + 1, rate) - pts,
-        )?;
-        self.frames += 1;
-        Ok(())
+        self.write_video(&frame.data)
     }
 
     fn push_audio(&mut self, pcm: &crate::AudioBuffer) -> Result<(), MediaError> {
@@ -302,6 +319,20 @@ impl Encoder for Writer {
 }
 
 impl Writer {
+    /// Writes a tightly packed frame in the negotiated input type.
+    pub(super) fn write_video(&mut self, data: &[u8]) -> Result<(), MediaError> {
+        let rate = self.settings.frame_rate;
+        let pts = timestamp(self.frames as i64, rate);
+        self.write_sample(
+            self.stream,
+            data,
+            pts,
+            timestamp(self.frames as i64 + 1, rate) - pts,
+        )?;
+        self.frames += 1;
+        Ok(())
+    }
+
     fn write_sample(
         &self,
         stream: u32,

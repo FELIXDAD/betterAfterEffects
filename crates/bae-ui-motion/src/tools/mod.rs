@@ -593,6 +593,10 @@ pub fn actions() -> impl Iterator<Item = (&'static str, &'static str)> {
             (ids::NEW_VIEWER, "New Viewer"),
             (crate::viewer::ZOOM_100, "Zoom to 100%"),
             (crate::viewer::FIT_UP_TO_100, "Fit up to 100%"),
+            (crate::viewer::ZOOM_IN_RESIZE, "Zoom In and Resize"),
+            (crate::viewer::ZOOM_OUT_RESIZE, "Zoom Out and Resize"),
+            (crate::viewer::ZOOM_100_RESIZE, "Zoom without Scrolling"),
+            (crate::viewer::COPY_FRAME, "Copy Frame to Clipboard"),
         ])
         .chain(crate::path_menu::ACTIONS.iter().copied())
         .chain(crate::viewer::view3d::ACTIONS.iter().copied())
@@ -976,7 +980,9 @@ impl Default for PaintOptions {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GizmoMode {
+    /// Arrows, scale squares and rotation arcs together (AE 26's default).
     #[default]
+    Universal,
     Position,
     Scale,
     Rotation,
@@ -1095,7 +1101,7 @@ impl Default for ToolOptions {
             snap_features: true,
             auto_open_panels: true,
             axis_mode: AxisMode::Local,
-            gizmo: GizmoMode::Position,
+            gizmo: GizmoMode::Universal,
             rotation_sets_orientation: true,
             roundness: 10.0,
             points: 5.0,
@@ -1118,6 +1124,9 @@ pub enum ViewRequest {
     Actual,
     /// View ▸ Fit up to 100% (Alt/Option+/).
     FitUpTo100,
+    /// Zoom in (true) or out by one step (Zoom In and Resize from another
+    /// panel).
+    Step(bool),
 }
 
 /// A double-click on a shape tool button (AE-SHP-054), applied by the viewer.
@@ -1147,6 +1156,9 @@ pub struct ToolState {
     /// Edit this text layer in the viewer now (Layer > New > Text): the viewer
     /// switches to the Horizontal Type tool and puts the caret in it.
     pub edit_text_request: Option<bae_model::PrimPath>,
+    /// With [`Self::edit_text_request`]: all its text selected (AE's
+    /// double-click on a text layer in the Timeline).
+    pub edit_text_select_all: bool,
     /// Free Transform Points was chosen: the viewer puts a box on the selected
     /// mask path (its selected vertices, or all).
     pub free_transform_request: bool,
@@ -1166,6 +1178,7 @@ impl Default for ToolState {
             fill_request: None,
             center_anchor_request: false,
             edit_text_request: None,
+            edit_text_select_all: false,
             free_transform_request: false,
             magnification: 1.0,
         }
@@ -1335,7 +1348,7 @@ pub struct SharedTools(Arc<Mutex<ToolState>>);
 
 impl SharedTools {
     pub fn lock(&self) -> MutexGuard<'_, ToolState> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.lock().unwrap()
     }
 
     /// The active tool.
@@ -1393,9 +1406,10 @@ impl ActionHandler for ToolActions {
             let mut t = tools.lock();
             let o = &mut t.options;
             o.gizmo = mode.unwrap_or(match o.gizmo {
+                GizmoMode::Universal => GizmoMode::Position,
                 GizmoMode::Position => GizmoMode::Scale,
                 GizmoMode::Scale => GizmoMode::Rotation,
-                GizmoMode::Rotation => GizmoMode::Position,
+                GizmoMode::Rotation => GizmoMode::Universal,
             });
             t.set(Tool::Selection);
             return true;
@@ -1403,8 +1417,13 @@ impl ActionHandler for ToolActions {
         if crate::viewer::look_at(inv, cx) {
             return true;
         }
-        if inv.id == crate::viewer::ZOOM_100 {
+        if inv.id == crate::viewer::ZOOM_100 || inv.id == crate::viewer::ZOOM_100_RESIZE {
             shared(cx.resources).lock().view_request = Some(ViewRequest::Actual);
+            return true;
+        }
+        if inv.id == crate::viewer::ZOOM_IN_RESIZE || inv.id == crate::viewer::ZOOM_OUT_RESIZE {
+            shared(cx.resources).lock().view_request =
+                Some(ViewRequest::Step(inv.id == crate::viewer::ZOOM_IN_RESIZE));
             return true;
         }
         if inv.id == crate::viewer::FIT_UP_TO_100 {
@@ -1529,8 +1548,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // Tool options (AE-UI-100).
     ("Tool Creates Shape", "工具创建形状"),
     ("Tool Creates Mask", "工具创建蒙版"),
-    ("Fill:", "填充："),
-    ("Stroke:", "描边："),
+    ("Fill:", "填充:"),
+    ("Stroke:", "描边:"),
     ("Fill Options", "填充选项"),
     ("Stroke Options", "描边选项"),
     ("Fill Color", "填充颜色"),
@@ -1548,18 +1567,38 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Snap to features inside collapsed compositions and text layers",
         "对齐并显示折叠合成和文本图层内的特性",
     ),
-    ("Auto-Open Panels", "自动打开面板"),
+    ("Auto-Open Panel", "自动打开面板"),
+    (
+        "Automatically open the utility panel for this tool.",
+        "自动打开此工具的实用程序面板。",
+    ),
+    ("Toggle the Properties panel", "切换属性面板"),
+    (
+        "Create new shape as a Bezier path",
+        "创建新形状作为贝塞尔曲线路径",
+    ),
     ("Local Axis Mode", "本地轴模式"),
     ("World Axis Mode", "世界轴模式"),
     ("View Axis Mode", "视图轴模式"),
     ("Set:", "设置："),
     ("Orientation", "方向"),
     ("Rotation", "旋转"),
-    ("Mesh:", "网格："),
+    ("Mesh:", "网格:"),
     ("Show", "显示"),
     ("Expansion", "扩展"),
     ("Density", "密度"),
-    ("Record Options...", "记录选项..."),
+    ("Expansion:", "扩展:"),
+    ("Density:", "密度:"),
+    (
+        "Expansion of intrinsic shape used for deformation",
+        "用于变形的内在形状扩展",
+    ),
+    ("Target mesh triangle density", "目标网格三角形密度"),
+    (
+        "Show the underlying structure used by the Puppet tool",
+        "显示操控工具使用的基础结构",
+    ),
+    ("Record Options", "记录选项"),
     // Puppet Record Options (AE's zh_CN dictionary: PuppetRecordOptions).
     ("Puppet Record Options", "操控录制选项"),
     ("Use Draft Deformation", "使用草图变形"),
@@ -1581,6 +1620,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "要记录固定点移动，请按住 Ctrl 键单击并拖动固定点",
     ),
     ("Add", "添加"),
+    ("Add:", "添加:"),
     ("None", "无"),
     ("Solid Color", "纯色"),
     ("Linear Gradient", "线性渐变"),

@@ -2,7 +2,9 @@
 //! timecode parsing (drop-frame aware) and a labeled hot number.
 
 use bae_ui::Accessible as _;
+use bae_ui::dialog::{self, Outcome};
 use bae_ui::theme::{self, color};
+use bae_ui::tr;
 use bae_ui::widgets::HotNumber;
 use egui::{CursorIcon, Id, Key, Response, Sense, TextEdit, Ui, vec2};
 
@@ -231,6 +233,81 @@ pub(crate) fn number(
         ui.label(egui::RichText::new(unit).color(color::TEXT));
     }
     r
+}
+
+/// AE's number in a value dialog: whole numbers without decimals ("960"),
+/// others with up to `decimals` ("960.5"), then the unit ("960 px"). `first`:
+/// the dialog's first value, which opens edited with its text selected (AE);
+/// cleared once drawn.
+pub(crate) fn value(
+    ui: &mut Ui,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    decimals: usize,
+    unit: &str,
+    label: &str,
+    first: &mut bool,
+) -> Response {
+    value_sized(ui, value, range, decimals, unit, label, first, 72.0)
+}
+
+/// [`value`] with a field `width` pt wide (short values: Auto-trace's).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn value_sized(
+    ui: &mut Ui,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    decimals: usize,
+    unit: &str,
+    label: &str,
+    first: &mut bool,
+    width: f32,
+) -> Response {
+    let display = move |v: f64| trimmed(v, decimals);
+    let parse = |t: &str| bae_ui::widgets::eval(t);
+    let r = ui.add(
+        HotNumber::new(value)
+            .range(range)
+            .decimals(decimals)
+            .text(&display, &parse)
+            .field_width(width)
+            .label(label)
+            .edit_now(std::mem::take(first)),
+    );
+    if !unit.is_empty() {
+        ui.label(egui::RichText::new(unit).color(color::TEXT));
+    }
+    r
+}
+
+/// `v` with up to `decimals` decimals and no trailing zeros ("960", "12.5").
+pub(crate) fn trimmed(v: f64, decimals: usize) -> String {
+    let s = format!("{v:.decimals$}");
+    if s.contains('.') {
+        let s = s.trim_end_matches('0').trim_end_matches('.');
+        if s == "-0" {
+            "0".to_owned()
+        } else {
+            s.to_owned()
+        }
+    } else {
+        s
+    }
+}
+
+/// AE's last row of a value dialog: Preview at the left (live preview is not
+/// implemented yet: shown checked and greyed), OK and Cancel at the right.
+pub(crate) fn preview_and_buttons(ui: &mut Ui, preview: &mut bool, ok_enabled: bool) -> Outcome {
+    let mut out = Outcome::None;
+    ui.horizontal(|ui| {
+        ui.add_enabled_ui(false, |ui| {
+            bae_ui::widgets::checkbox(ui, preview, tr("Preview"));
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            out = dialog::buttons(ui, ok_enabled);
+        });
+    });
+    out
 }
 
 /// A dialog's name field. The first time it is drawn it takes the focus with

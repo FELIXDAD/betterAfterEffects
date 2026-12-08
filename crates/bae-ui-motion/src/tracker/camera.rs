@@ -55,7 +55,7 @@ pub(super) fn register(app: &mut AppBuilder) {
         ),
         (
             "Solving camera (step 2 of 2)",
-            "正在解算摄像机（第 2 步，共 2 步）",
+            "解析摄像机（第 2 步，共 2 步）",
         ),
         ("Insufficient matching track points", "可匹配的跟踪点不足"),
         ("Could not recover camera depth", "无法求出摄像机深度"),

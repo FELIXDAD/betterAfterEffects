@@ -130,6 +130,11 @@ const FILL_RULE: &[(i64, &str)] = &[(1, "non_zero"), (2, "even_odd")];
 const COMPOSITE: &[(i64, &str)] = &[(1, "below"), (2, "above")];
 const LINE_CAP: &[(i64, &str)] = &[(1, "butt"), (2, "round"), (3, "projecting")];
 const LINE_JOIN: &[(i64, &str)] = &[(1, "miter"), (2, "round"), (3, "bevel")];
+const FILL_AND_STROKE: &[(i64, &str)] = &[
+    (1, "per_character"),
+    (2, "all_fills_over_all_strokes"),
+    (3, "all_strokes_over_all_fills"),
+];
 const GRADIENT: &[(i64, &str)] = &[(1, "linear"), (2, "radial")];
 const STAR: &[(i64, &str)] = &[(1, "star"), (2, "polygon")];
 const TRIM: &[(i64, &str)] = &[(1, "simultaneously"), (2, "individually")];
@@ -229,12 +234,6 @@ pub static PROPERTIES: &[PropertyMap] = &[
         "transform:opacity",
         Same,
     ),
-    p(
-        "Layer",
-        &[TRANSFORM, "ADBE Point of Interest"],
-        "transform:point_of_interest",
-        Same,
-    ),
     // Layer: Time Remap, Audio.
     p("Layer", &["ADBE Time Remapping"], "time_remap", Seconds),
     p(
@@ -280,6 +279,12 @@ pub static PROPERTIES: &[PropertyMap] = &[
         &[TEXT, TEXT_PATH, "ADBE Text Last Margin"],
         "text:last_margin",
         Same,
+    ),
+    p(
+        "Layer",
+        &[TEXT, "ADBE Text More Options", "ADBE Text Render Order"],
+        "text:fill_and_stroke",
+        Menu(FILL_AND_STROKE),
     ),
     // Layer: Camera Options.
     p("Layer", &[CAMERA, "ADBE Camera Zoom"], "camera:zoom", Same),
@@ -1207,6 +1212,9 @@ pub static SETTINGS: &[SettingMap] = &[
     // How many of the gradient colors are color stops (`crate::export::GRAD_STOPS`).
     s("GradientFill", "ae:gradientColorStops", "color_stops"),
     s("GradientStroke", "ae:gradientColorStops", "color_stops"),
+    // How many opacity stops come before the midpoints (`GRAD_OPACITY_STOPS`).
+    s("GradientFill", "ae:gradientOpacityStops", "opacity_stops"),
+    s("GradientStroke", "ae:gradientOpacityStops", "opacity_stops"),
     s("Comp", "ae:frameBlending", "frame_blending"),
     s("Comp", "ae:draft3d", "draft_3d"),
     s("Comp", "ae:hideShyLayers", "hide_shy_layers"),

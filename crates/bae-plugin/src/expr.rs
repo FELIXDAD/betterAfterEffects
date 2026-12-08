@@ -126,14 +126,6 @@ impl Expr {
         self.eval(env) != 0.0
     }
 
-    /// Indices of the parameters the expression reads.
-    pub fn params(&self) -> impl Iterator<Item = usize> + '_ {
-        self.nodes.iter().filter_map(|n| match n {
-            Node::Param(i) => Some(*i),
-            _ => None,
-        })
-    }
-
     fn node(&self, i: usize, env: &dyn ExprEnv) -> f64 {
         let b = |x: bool| f64::from(u8::from(x));
         match self.nodes[i] {
@@ -479,7 +471,6 @@ mod tests {
         }
         let e = Expr::parse("1 + params.radiuss", &keys).unwrap_err();
         assert_eq!(e.offset, 4);
-        let e = Expr::parse("params.radius + params.radius", &keys).unwrap();
-        assert_eq!(e.params().collect::<Vec<_>>(), vec![0, 0]);
+        Expr::parse("params.radius + params.radius", &keys).unwrap();
     }
 }

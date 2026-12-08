@@ -1,0 +1,528 @@
+# AE 26.2.1x2, engine extendscript
+global.time	0.5	
+global.time.late	1.25	
+global.thisComp	<object Main>	
+global.thisLayer	<object Probe>	
+global.thisLayer.index	1	
+global.thisProperty	<object Source Text>	
+global.value	"x"	
+global.comp	<object Other>	
+global.comp.width	640	
+global.comp.frameDuration	0.041667	
+global.comp.numLayers	0	
+global.comp.missing	ERR: #SpecialExpressionErrorGroupingTag#comp named ‘Nope’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+global.footage.missing	ERR: Bad argument: couldn’t find footage named ‘Nope.png’	
+global.colorDepth	8	
+global.posterizeTime	0.5	
+global.posterizeTime.zero	0	
+time.timeToFrames	15	
+time.timeToFrames.args	60	
+time.timeToFrames.fraction	15	
+time.timeToFrames.negative	-38	
+time.timeToFrames.duration	-38	
+time.framesToTime	1.5	
+time.framesToTime.fps	1.875	
+time.timeToTimecode	"00:00:00:15"	
+time.timeToTimecode.args	"01:02:05:12"	
+time.timeToTimecode.negative	"-00:00:01:15"	
+time.timeToTimecode.duration	"-00:00:01:15"	
+time.timeToTimecode.base60	"00:01:01:00"	
+time.timeToNTSCTimecode	"00:00:59:28"	
+time.timeToNTSCTimecode.drop	"00;00;59;28"	
+time.timeToNTSCTimecode.drop10	"00;10;00;00"	
+time.timeToFeetAndFrames	"0018+12"	
+time.timeToFeetAndFrames.args	"0015+00"	
+time.timeToFeetAndFrames.negative	"-001+-14"	
+time.timeToCurrentFormat	"00:00:00:15"	
+time.timeToCurrentFormat.args	"00:01:00:00"	
+time.timeToFeetAndFrames.small	"0000+-3"	
+time.timeToFeetAndFrames.duration	"0000+-3"	
+vec.add	[4,6]	
+vec.add.lengths	[2,2,3]	
+vec.add.scalars	3	
+vec.add.mixed	[6,2]	
+vec.sub	[4,3,-3]	
+vec.mul	[3,6]	
+vec.mul.swapped	[3,6]	
+vec.div	[1,2]	
+vec.div.zero	ERR: invalid numeric result (divide by zero?)	
+vec.clamp	3	
+vec.clamp.vector	[1,2]	
+vec.clamp.reversed	3	
+vec.clamp.mixed	[1,0]	
+vec.dot	11	
+vec.dot.3d	32	
+vec.cross	[0,0,1]	
+vec.cross.2d	[0,0,-2]	
+vec.normalize	[0.6,0.8]	
+vec.normalize.zero	[NaN,NaN]	
+vec.length	5	
+vec.length.points	5	
+vec.length.3d	13	
+vec.length.scalar	5	
+vec.lookAt.x	[0,90,0]	
+vec.lookAt.z	[0,0,0]	
+vec.lookAt.y	[-90,0,0]	
+vec.op.add	[4,6]	
+vec.op.sub	[-2,-2]	
+vec.op.mul	[2,4]	
+vec.op.mul.swapped	[2,4]	
+vec.op.div	[2,3]	
+vec.op.scalar	[6,2]	
+vec.op.lengths	[2,3,3]	
+vec.op.neg	[-1,-2]	
+vec.op.eq	false	
+vec.op.string	ERR: invalid numeric result (divide by zero?)	
+vec.op.div.zero	ERR: invalid numeric result (divide by zero?)	
+vec.div.scalarzero	ERR: invalid numeric result (divide by zero?)	
+vec.div.vectorzero	ERR: Bad method arguments: second argument to div() must be a scalar	
+vec.plain.divzero	Infinity	
+vec.op.mul.vectors	ERR: Bad argument: one argument to mul() must be a scalar	
+vec.op.div.vectors	ERR: Bad argument: second argument to div() must be a scalar	
+vec.op.div.numvec	ERR: Bad argument: second argument to div() must be a scalar	
+vec.mul.vectors	ERR: Bad method arguments: one argument to mul() must be a scalar	
+vec.op.mod	NaN	
+vec.op.sub.numvec	[4,-2]	
+vec.op.add.numvec	[6,2]	
+vec.op.div.prop	[100.000777,150.000777]	
+interp.linear	15	
+interp.linear.above	20	
+interp.linear.below	10	
+interp.linear.reversed	12.5	
+interp.linear.short	12.5	
+interp.linear.vector	[5,10]	
+interp.linear.dims	[5,10,15]	
+interp.linear.flat	10	
+interp.linear.time	25	
+interp.ease	15.625	
+interp.ease.short	15.625	
+interp.ease.vector	[5,5]	
+interp.easeIn	10.9375	
+interp.easeIn.short	10.9375	
+interp.easeIn.above	100	
+interp.easeOut	29.6875	
+interp.easeOut.short	29.6875	
+interp.easeOut.reversed	29.6875	
+interp.linear.flat.below	10	
+interp.ease.flat	10	
+color.rgbToHsl.red	[0,1,0.5,1]	
+color.rgbToHsl	[0.583333,0.5,0.399994,1]	
+color.rgbToHsl.gray	[0,0,0.498047,0.5]	
+color.rgbToHsl.three	ERR: Bad method arguments: argument 1 to rgbToHsl() must be of dimension 4	
+color.hslToRgb	[1,0,0,1]	
+color.hslToRgb.blue	[0.2,0.4,0.6,1]	
+color.hslToRgb.wrap	[1,0,0,1]	
+color.hslToRgb.three	ERR: Bad method arguments: argument 1 to hslToRgb() must be of dimension 4	
+color.hexToRgb	[1,0.501961,0,1]	
+color.hexToRgb.hash	[1,0.501961,0,1]	
+color.hexToRgb.0x	[1,0.501961,0,1]	
+color.hexToRgb.alpha	[1,0.501961,0,0.501961]	
+color.hexToRgb.short	[0,0.058824,0.501961,1]	
+color.hexToRgb.bad	ERR: Bad argument: Bad argument	
+color.hexToRgb.partial	ERR: Bad argument: Bad argument	
+color.hexToRgb.empty	[0.129412,0,0,1]	
+color.hexToRgb.number	ERR: Bad argument: Bad argument	
+color.hslToRgb.negative	[1,0,0,1]	
+color.hslToRgb.over	[0,1,1,1]	
+color.rgbToHsl.over	[0,1,0.5,1]	
+color.hexToRgb.seven	[0.058824,0.972549,0,0.031373]	
+color.hexToRgb.nine	[0.972549,0,0.031373,0.058824]	
+color.rgbToHsl.negative	[0.333333,1,0.249023,1]	
+math.degreesToRadians	3.141593	
+math.radiansToDegrees	180	
+math.degreesToRadians.string	1.570796	
+math.round.half	0	
+math.atan2	0.785398	
+math.max.empty	-Infinity	
+math.min.array	NaN	
+comp.numLayers	8	
+comp.width	1920	
+comp.height	1080	
+comp.duration	10	
+comp.frameDuration	0.033333	
+comp.ntscDropFrame	false	
+comp.displayStartTime	0	
+comp.shutterAngle	180	
+comp.shutterPhase	0	
+comp.bgColor	[0.101961,0.2,0.301961,1]	
+comp.pixelAspect	1	
+comp.name	"Main"	
+comp.layer.index	"Anim"	
+comp.layer.name	5	
+comp.layer.relative	"Late"	
+comp.layer.relative.up	"Parent"	
+comp.layer.relative.out	ERR: Bad argument: layer index 15 out of range	
+comp.layer.zero	ERR: Bad argument: layer index 0 out of range	
+comp.layer.beyond	ERR: Bad argument: layer index 99 out of range	
+comp.layer.missing	ERR: #SpecialExpressionErrorGroupingTag#layer named ‘Nope’ is missing or does not exist. It may have been renamed, moved, or deleted, or the name may have been mistyped	
+comp.layer.fraction	ERR: Bad method arguments: Incorrect type for argument 1 (expected: 'i'  provided: '1.5')	
+comp.layer.stringIndex	ERR: #SpecialExpressionErrorGroupingTag#layer named ‘2’ is missing or does not exist. It may have been renamed, moved, or deleted, or the name may have been mistyped	
+comp.activeCamera	"Cam"	
+comp.marker.numKeys	1	
+comp.marker.key	"c1"	
+comp.marker.byName	1	
+layer.width	200	
+layer.height	100	
+layer.index	5	
+layer.name	"Anim"	
+layer.hasParent	false	
+layer.parent.none	ERR: layer has no parent, can’t use .parent	
+layer.parent	"Parent"	
+layer.child.hasParent	true	
+layer.inPoint	2	
+layer.outPoint	8	
+layer.startTime	1	
+layer.active.before	false	
+layer.active.inside	true	
+layer.enabled	true	
+layer.hasVideo	true	
+layer.hasAudio	false	
+layer.audioActive	false	
+layer.source	"Anim"	
+layer.source.width	200	
+layer.source.text	ERR: this layer has no source	
+layer.null.width	100	
+layer.text.width	1920	
+layer.camera.width	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘width’ in Class ‘Camera’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+layer.sampleImage	[0,0,0,0]	
+layer.sampleImage.edge	[0,0,0,0]	
+layer.sampleImage.outside	[0,0,0,0]	
+prop.anchorPoint	<object Anchor Point>	
+prop.position	<object Position>	
+prop.position.transform	<object Position>	
+prop.scale	<object Scale>	
+prop.rotation	<object Rotation>	
+prop.opacity	<object Opacity>	
+prop.timeRemap	ERR: Layer doesn’t have time remapping on; can’t use timeRemap property	
+prop.audioLevels	<object Audio Levels>	
+prop.marker.numKeys	2	
+prop.orientation.2d	ERR: layer property named orientation only exists for 3D layers	
+prop.rotationX.2d	<object X Rotation>	
+prop.castsShadows	ERR: layer property named castsShadows only exists for 3D layers	
+prop.ambient	ERR: layer property named ambient only exists for 3D layers	
+prop.call.name	<object Rotation>	
+prop.call.matchName	<object Rotation>	
+prop.call.index	<object Anchor Point>	
+prop.position.length	2	
+prop.audioLevels.value	[0,0]	
+prop.acceptsLights.2d	ERR: layer property named acceptsLights only exists for 3D layers	
+prop.lightTransmission.2d	ERR: layer property named lightTransmission only exists for 3D layers	
+prop.rotationY.2d	<object Y Rotation>	
+prop.call.index.2	"Position"	
+prop.call.index.11	"Opacity"	
+prop.call.effects	42	
+prop.call.effects.index	"Point Control"	
+prop.call.effects.match	"Slider Control"	
+prop.call.masks	"Mask Path"	
+prop.call.transform.missing	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘Nope’ in Class ‘Group’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+prop.call.layer.missing	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘Nope’ in Class ‘Layer’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+prop.call.rotation.name	"Rotation"	
+space.toComp	[994.150635,530.849365]	
+space.toComp.anchor	[1003.30127,565]	
+space.fromComp	[-50,50]	
+space.toWorld	[994.150635,530.849365]	
+space.fromWorld	[-50,50]	
+space.toCompVec	[1.732051,1]	
+space.fromCompVec	[0.433013,-0.25]	
+space.toWorldVec	[1.732051,1]	
+space.fromWorldVec	[0.433013,-0.25]	
+space.toComp.time	[350,300]	
+space.toComp.3	[994.150635,530.849365]	
+space.fromCompToSurface	[-50,50]	
+space.toCompVec.3d	[0.980581,0,196.116135]	
+space.fromCompVec.3d	[1.21592,-0.188713,0.96225]	
+space.toWorldVec.3d	[0.980581,0,0.196116]	
+space.toCompVec.3d.y	[0.037743,0.981307,-188.712839]	
+space.toCompVec.3d.z	[-0.19245,0.19245,442.635206]	
+space.toWorld.3	[994.150635,530.849365]	
+space.toCompVec.3	[1.732051,1]	
+property.value	[200.001555,300.001555]	
+property.valueAtTime	[399.998445,300.001555]	
+property.valueAtTime.before	[100,200]	
+property.valueAtTime.after	[500,200]	
+property.velocity	[200,200]	
+property.velocityAtTime	[200,-200]	
+property.velocity.atKey	-45	
+property.velocity.static	0	
+property.speed	282.842712	
+property.speedAtTime	282.842712	
+property.speed.1d	90	
+property.numKeys	3	
+property.numKeys.none	0	
+property.key.value	[300,400]	
+property.key.time	1	
+property.key.index	3	
+property.key.zero	ERR: Bad method arguments: This property has no keyframe number 0	
+property.key.beyond	ERR: Bad method arguments: This property has no keyframe number 4	
+property.key.name	ERR: invalid numeric result (divide by zero?)	
+property.nearestKey	2	
+property.nearestKey.tie	1	
+property.nearestKey.none	ERR: Bad method arguments: This property has no keyframes	
+property.name	"Position"	
+property.active	true	
+property.enabled	true	
+property.propertyGroup	"Transform"	
+property.propertyGroup.2	"Anim"	
+property.propertyGroup.default	"Transform"	
+property.propertyIndex	10	
+property.propertyIndex.position	2	
+property.smooth	45	
+property.smooth.corner	85.95	
+property.smooth.samples1	90	
+property.wiggle.zero	45	
+property.wiggle.dims	2	
+property.temporalWiggle.zero	45	
+loop.out.cycle	45	
+loop.out.default	45	
+loop.out.pingpong	67.5	
+loop.out.offset	90	
+loop.out.continue	22.5	
+loop.out.cycle.n1	67.5	
+loop.out.cycle.far	78.75	
+loop.out.pingpong.far	67.5	
+loop.out.inside	45	
+loop.out.vector	[200.001555,300.001555]	
+loop.out.offset.vector	[600.001555,300.001555]	
+loop.out.nokeys	ERR: Bad method arguments: This property has no keyframes	
+loop.out.bad	ERR: Bad argument: bogus is not a legal value for argument 1 to loopOut	
+loop.out.case	45	
+loop.out.n.big	45	
+loop.in.cycle	67.5	
+loop.in.pingpong	45	
+loop.in.offset	22.5	
+loop.in.continue	-45	
+loop.in.n1	67.5	
+loop.outDuration	67.5	
+loop.outDuration.zero	45	
+loop.outDuration.long	0	
+loop.inDuration	67.5	
+marker.key.duration	0.5	
+marker.key.comment	"m2"	
+marker.key.time	1.5	
+marker.key.chapter	""	
+marker.key.url	""	
+marker.key.frameTarget	""	
+marker.key.eventCuePoint	true	
+marker.key.cuePointName	""	
+marker.key.parameters	<object>	
+marker.key.protectedRegion	false	
+marker.key.byName	0.5	
+marker.key.missing	ERR: Bad method arguments: No marker named 'nope'	
+marker.nearestKey	"m2"	
+marker.key.index	2	
+marker.key.value	<object Marker>	
+marker.key.keys	ERR: Function Object.keys is undefined	
+marker.key.value.keys	ERR: Function Object.keys is undefined	
+marker.key.eventCuePoint.comp	true	
+effect.slider	<object Slider>	
+effect.slider.value	42	
+effect.index	"Slider Control"	
+effect.active	true	
+effect.param.index	<object Slider>	
+effect.param.name	<object Slider>	
+effect.name	"Point Control"	
+effect.point	<object Point>	
+effect.color	<object Color>	
+effect.checkbox	<object Checkbox>	
+effect.angle	<object Angle>	
+effect.missing	ERR: #SpecialExpressionErrorGroupingTag#effect named ‘Nope’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+effect.beyond	ERR: Bad argument: effect() index out of range	
+effect.param.missing	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘Nope’ in Class ‘Effect’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+effect.blur.param	<object Blurriness>	
+effect.blur.value	5	
+effect.blur.index	"Blurriness"	
+effect.blur.second	"Blur Dimensions"	
+effect.blur.matchName	5	
+effect.blur.numProperties	5	
+effect.blur.dimensions	1	
+effect.matchName	<object Slider>	
+effect.slider.name	"Slider"	
+effect.point.name	"Point"	
+effect.param.propertyIndex	1	
+effect.param.propertyGroup	"Slider Control"	
+effect.numProperties	3	
+effect.propertyIndex	2	
+effect.toString.param	"[object Property]"	
+mask.name	"Mask 1"	
+mask.index	"Mask 1"	
+mask.opacity	<object Mask Opacity>	
+mask.feather	<object Mask Feather>	
+mask.expansion	<object Mask Expansion>	
+mask.invert	false	
+mask.missing	ERR: #SpecialExpressionErrorGroupingTag#mask named ‘Nope’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+mask.propertyIndex	1	
+mask.maskPath.name	"Mask Path"	
+mask.call.missing	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘Nope’ in Class ‘Mask’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+path.points	[[0,0],[100,0],[100,50],[0,50]]	
+path.inTangents	[[0,0],[0,0],[0,0],[0,0]]	
+path.outTangents	[[0,0],[0,0],[0,0],[0,0]]	
+path.isClosed	true	
+path.pointOnPath	[100,50]	
+path.pointOnPath.quarter	[75.002246,0]	
+path.pointOnPath.default	[100,50]	
+path.pointOnPath.over	[0,0]	
+path.tangentOnPath	[1,0]	
+path.normalOnPath	[0,1]	
+path.createPath	<object>	
+path.value	<object>	
+camera.pointOfInterest	<object Point of Interest>	
+camera.position	<object Position>	
+camera.orientation	<object Orientation>	
+camera.zoom	<object Zoom>	
+camera.depthOfField	<object Depth of Field>	
+camera.focusDistance	<object Focus Distance>	
+camera.aperture	<object Aperture>	
+camera.blurLevel	<object Blur Level>	
+camera.irisShape	<object Iris Shape>	
+camera.irisRotation	<object Iris Rotation>	
+camera.irisRoundness	<object Iris Roundness>	
+camera.irisAspectRatio	<object Iris Aspect Ratio>	
+camera.irisDiffractionFringe	<object Iris Diffraction Fringe>	
+camera.highlightGain	<object Highlight Gain>	
+camera.highlightThreshold	<object Highlight Threshold>	
+camera.highlightSaturation	<object Highlight Saturation>	
+camera.active	true	
+camera.toComp	[0,0,-1]	
+camera.toComp.front	[960,540,792]	
+camera.toWorld	[960,540,-900]	
+light.pointOfInterest	<object Point of Interest>	
+light.intensity	<object Intensity>	
+light.color	<object Color>	
+light.coneAngle	<object Cone Angle>	
+light.coneFeather	<object Cone Feather>	
+light.shadowDarkness	<object Shadow Darkness>	
+light.shadowDiffusion	<object Shadow Diffusion>	
+light.toComp	[1120,380,798.4]	
+light.toComp.behind	[-1268.512517,2768.512517,810.342563]	
+light.fromComp.roundtrip	[10,20,30]	
+light.fromComp.2	[-195.920019,188.524126,-441.672956]	
+light.fromComp.3	[-180.426844,173.615812,-365.65517]	
+light.toWorld	[1040.754991,459.245009,-403.774955]	
+project.fullPath	""	
+project.bitsPerChannel	8	
+project.linearBlending	false	
+text.sourceText	<object Source Text>	
+text.sourceText.value	"Hello World"	
+text.sourceText.length	11	
+text.sourceText.string	"Hello World!"	
+text.value	"x!"	
+text.style.font	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.fontSize	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.fillColor	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.applyFill	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.applyStroke	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.strokeWidth	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.isFauxBold	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.isFauxItalic	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.isAllCaps	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.isSmallCaps	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.tracking	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.autoLeading	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.baselineShift	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.getStyleAt	ERR: Function thisComp.layer().text.sourceText.getStyleAt is undefined	
+text.getStyleAt.beyond	ERR: Function thisComp.layer().text.sourceText.getStyleAt is undefined	
+text.createStyle.fontSize	ERR: Function thisComp.layer().text.sourceText.createStyle is undefined	
+text.createStyle.font	ERR: Function thisComp.layer().text.sourceText.createStyle is undefined	
+text.setFontSize	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.setFillColor	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.setTracking	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.setFauxBold	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.setAllCaps	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.setText	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.chain	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.setFontSize.range	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.sourceRectAtTime.keys	["number","number","number","number"]	
+text.createStyle.all	ERR: Function thisComp.layer().text.sourceText.createStyle is undefined	
+text.style.all	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.setText.text	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.leading.self	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.autoLeading.self	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+text.style.setLeading	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+js.map	ERR: Function [1,2,3].map is undefined	
+js.arrow	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / > does not have a value /  / 
+js.let	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Expected: ; /  / 
+js.template	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Syntax error /  / 
+js.keys	ERR: Function Object.keys is undefined	
+js.padStart	ERR: Function "7".padStart is undefined	
+js.includes	ERR: Function [1,2,3].includes is undefined	
+js.destructure	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Variable expected /  / 
+js.spread	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / .. does not have a value /  / 
+js.arrayFrom	ERR: Function Array.from is undefined	
+js.json	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘JSON’ in Class ‘global’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+js.isInteger	ERR: Function Number.isInteger is undefined	
+js.repeat	ERR: Function "ab".repeat is undefined	
+js.class	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Illegal use of reserved word /  / 
+js.optionalChaining	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / . does not have a value /  / 
+js.nullish	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / ? does not have a value /  / 
+js.exponent	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Expected: ) /  / 
+js.trailing	2	
+js.toFixed	"1.00"	
+js.dateType	"number"	
+js.destructure.object	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Variable expected /  / 
+js.defaultParam	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Expected: ) /  / 
+js.rest	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Variable expected /  / 
+js.forOf	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Expected: ; /  / 
+js.mapObject	ERR: Map does not have a constructor	
+js.setObject	ERR: Set does not have a constructor	
+js.symbol	ERR: Function Symbol is undefined	
+js.getter	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Expected: : /  / 
+js.generator	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Expected: ( /  / 
+js.regex	"ab"	
+js.bigint	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Expected: ) /  / 
+js.flat	ERR: Function [[1],[2]].flat is undefined	
+js.entries	ERR: Function Object.entries is undefined	
+js.numericSeparator	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Expected: ) /  / 
+js.logicalAssign	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Expected: ; /  / 
+js.arrayAt	ERR: Function [1,2,3].at is undefined	
+js.replaceAll	ERR: Function "aXbX".replaceAll is undefined	
+js.objectFromEntries	ERR: Function Object.fromEntries is undefined	
+js.vectorDestructure	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Variable expected /  / 
+js.vectorSpread	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / .. does not have a value /  / 
+error.reference	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘noSuchName’ in Class ‘global’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+error.nullRead	ERR: null is not an object	
+error.undefinedCall	ERR: Function o.f is undefined	
+error.throw	ERR: custom	
+error.throwString	x	Expression disabled. Error at line 35 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / property or method named ‘message’ in Class ‘String’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped
+error.range	ERR: -1 is out of range	
+error.undefinedRead	ERR: undefined is not an object	
+error.numberCall	ERR: Function f is undefined	
+error.constAssign	ERR: a redeclared	
+error.notIterable	x	Expression Disabled / Error at line 32 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Variable expected /  / 
+str.comp	"[object Comp]"	
+str.layer	"[object Layer]"	
+str.property	"[object Property]"	
+str.effect	"[object Effect]"	
+str.mask	"[object Mask]"	
+str.key	"[object Key]"	
+str.markerKey	"[object MarkerKey]"	
+str.style	ERR: #SpecialExpressionErrorGroupingTag#property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped	
+str.sourceText	"Hello World"	
+typeof.layer	"object"	
+typeof.comp	"object"	
+typeof.key	"object"	
+key.arith	[101,201]	
+!raw.number	5.5	
+!raw.array	1,2.5	
+!raw.bool	true	
+!raw.undefined	undefined	
+!raw.object	[object Comp]	
+!raw.statements	6	
+!raw.if	2	
+!raw.function	3	
+!raw.reference	x	Expression disabled. Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / property or method named ‘noSuchName’ in Class ‘global’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped
+!raw.layer.missing	x	Expression disabled. Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / layer named ‘Nope’ is missing or does not exist. It may have been renamed, moved, or deleted, or the name may have been mistyped
+!raw.effect.missing	x	Expression disabled. Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / effect named ‘Nope’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped
+!raw.syntax	x	Expression Disabled / Error at line 2 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / } does not have a value /  / 
+!raw.throw	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Uncaught JavaScript exception: custom /  / 
+!raw.key.zero	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Bad method arguments: This property has no keyframe number 0 /  / 
+!raw.loopOut.bad	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Bad argument: bogus is not a legal value for argument 1 to loopOut /  / 
+!raw.divzero	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / invalid numeric result (divide by zero?) /  / 
+!raw.style.other	x	Expression disabled. Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped
+!raw.style.setText	x	Expression disabled. Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped
+!raw.style.fontSize	x	Expression disabled. Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / property or method named ‘style’ in Class ‘TextProperty’ is missing or does not exist. It may have been renamed, moved, deleted, or the name may have been mistyped
+!raw.null	null	
+!raw.nan	NaN	
+!raw.string	plain	
+!raw.destructure	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Variable expected /  / 
+!raw.class	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Illegal use of reserved word /  / 
+!raw.letTop	x	Expression Disabled / Error at line 1 in property ‘Source Text’ of layer 1 (‘Probe’) in comp ‘Main’.  / Expected: ; /  / 

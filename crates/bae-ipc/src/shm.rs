@@ -4,13 +4,13 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize, Deserialize)]
-pub(super) struct ShmSpec {
+pub struct ShmSpec {
     len: usize,
     #[cfg(windows)]
     name: String,
 }
 
-pub(super) use platform::{Mapping, Shm};
+pub use platform::{Mapping, Shm};
 
 #[cfg(unix)]
 mod platform {
@@ -28,15 +28,15 @@ mod platform {
     use rustix::shm::{self, Mode, OFlags};
 
     use super::ShmSpec;
-    pub(crate) type Mapping = memmap2::MmapMut;
+    pub type Mapping = memmap2::MmapMut;
 
-    pub(crate) struct Shm {
+    pub struct Shm {
         file: File,
-        pub(crate) map: Mapping,
+        pub map: Mapping,
     }
 
     impl Shm {
-        pub(crate) fn create(len: usize) -> io::Result<Self> {
+        pub fn create(len: usize) -> io::Result<Self> {
             static NEXT: AtomicU32 = AtomicU32::new(0);
             let name = format!(
                 "/bae-{:x}-{:x}",
@@ -56,14 +56,14 @@ mod platform {
             Ok(Self { file, map })
         }
 
-        pub(crate) fn spec(&self) -> ShmSpec {
+        pub fn spec(&self) -> ShmSpec {
             ShmSpec {
                 len: self.map.len(),
             }
         }
 
         /// Send the descriptor just after the Render message on the stdin socket.
-        pub(crate) fn send_fd(&self, socket: &UnixStream) -> io::Result<()> {
+        pub fn send_fd(&self, socket: &UnixStream) -> io::Result<()> {
             let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
             let fds = [self.file.as_fd()];
             let mut control = SendAncillaryBuffer::new(&mut space);
@@ -80,7 +80,7 @@ mod platform {
     }
 
     impl ShmSpec {
-        pub(crate) fn open(&self) -> io::Result<Mapping> {
+        pub fn open(&self) -> io::Result<Mapping> {
             let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
             let mut control = RecvAncillaryBuffer::new(&mut space);
             recvmsg(
@@ -96,9 +96,6 @@ mod platform {
                     _ => None,
                 })
                 .ok_or_else(|| io::Error::other("missing shared memory descriptor"))?;
-            if file.metadata()?.len() != self.len as u64 {
-                return Err(io::Error::other("shared memory length mismatch"));
-            }
             // SAFETY: the host sized this object once. It waits for our reply before reuse.
             unsafe { Mapping::map_mut(&file) }
         }
@@ -112,9 +109,7 @@ mod platform {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::ptr::NonNull;
 
-    use windows_sys::Win32::Foundation::{
-        ERROR_ALREADY_EXISTS, GetLastError, INVALID_HANDLE_VALUE,
-    };
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::System::Memory::{
         CreateFileMappingW, FILE_MAP_WRITE, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile,
         OpenFileMappingW, PAGE_READWRITE, UnmapViewOfFile,
@@ -122,7 +117,7 @@ mod platform {
 
     use super::ShmSpec;
 
-    pub(crate) struct Mapping {
+    pub struct Mapping {
         _section: OwnedHandle,
         base: NonNull<u8>,
         len: usize,
@@ -171,9 +166,9 @@ mod platform {
         }
     }
 
-    pub(crate) struct Shm {
+    pub struct Shm {
         name: String,
-        pub(crate) map: Mapping,
+        pub map: Mapping,
     }
 
     fn wide(name: &str) -> Vec<u16> {
@@ -181,7 +176,7 @@ mod platform {
     }
 
     impl Shm {
-        pub(crate) fn create(len: usize) -> io::Result<Self> {
+        pub fn create(len: usize) -> io::Result<Self> {
             let name = format!(r"Local\betterAfterEffects-{}", uuid::Uuid::new_v4());
             let wide_name = wide(&name);
             // SAFETY: a pagefile-backed section, default security, live UTF-16 name.
@@ -200,17 +195,13 @@ mod platform {
             }
             // SAFETY: successful CreateFileMappingW gives us an owned handle.
             let section = unsafe { OwnedHandle::from_raw_handle(raw) };
-            // SAFETY: reads this thread's result from CreateFileMappingW.
-            if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-                return Err(io::ErrorKind::AlreadyExists.into());
-            }
             Ok(Self {
                 name,
                 map: Mapping::view(section, len)?,
             })
         }
 
-        pub(crate) fn spec(&self) -> ShmSpec {
+        pub fn spec(&self) -> ShmSpec {
             ShmSpec {
                 name: self.name.clone(),
                 len: self.map.len(),
@@ -219,7 +210,7 @@ mod platform {
     }
 
     impl ShmSpec {
-        pub(crate) fn open(&self) -> io::Result<Mapping> {
+        pub fn open(&self) -> io::Result<Mapping> {
             let wide_name = wide(&self.name);
             // SAFETY: the name is NUL-terminated and valid for the call.
             let raw = unsafe { OpenFileMappingW(FILE_MAP_WRITE, 0, wide_name.as_ptr()) };

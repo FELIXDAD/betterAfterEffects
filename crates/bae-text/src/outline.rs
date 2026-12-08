@@ -141,6 +141,7 @@ pub fn layout_layer(fonts: &mut FontSystem, layer: &EvaluatedLayer) -> TextLayou
         });
     };
     let mut layout = crate::animator::layout_animated(fonts, doc, &layer.text_animators);
+    layout.fill_and_stroke = layer.text_fill_and_stroke;
     // Text on a path (AE: Path Options with a mask chosen).
     if let Some(options) = &layer.text_path
         && let Some(mask) = layer.masks.iter().find(|m| m.path == options.mask)

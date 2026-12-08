@@ -87,7 +87,7 @@ impl AeToolbar {
     }
 
     fn view(&self) -> std::sync::MutexGuard<'_, ViewState> {
-        self.view.lock().unwrap_or_else(|e| e.into_inner())
+        self.view.lock().unwrap()
     }
 }
 
@@ -236,7 +236,7 @@ impl AeToolbar {
                 t.set(tool);
             }
         }
-        if resp.double_clicked() {
+        if bae_ui::clicks::double_clicked(&resp) {
             let modifiers = ui.input(|i| i.modifiers);
             self.double_click(cx, shown, modifiers);
         }
@@ -317,6 +317,7 @@ impl AeToolbar {
         let selected = session.lock().selected_layers.clone();
         let one_shape_layer = selected.len() == 1
             && query::layer_kind(cx.stage, &selected[0]).as_deref() == Some("shape");
+        let paint = SelectedPaint::of(cx.stage, &selected);
         match tool.group() {
             Group::Selection
             | Group::Rotation
@@ -331,13 +332,9 @@ impl AeToolbar {
                 if tool == Tool::Selection && any_3d {
                     divider_line(ui);
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    ui.add_enabled_ui(false, |ui| {
-                        icons::button(ui, Icon::Selection, BUTTON, false)
-                            .labeled(egui::WidgetType::Button, tr("Universal"))
-                            .on_disabled_hover_text(tr("Universal"));
-                    });
                     for (mode, icon, name) in [
-                        (GizmoMode::Position, Icon::Selection, "Position"),
+                        (GizmoMode::Universal, Icon::Selection, "Universal"),
+                        (GizmoMode::Position, Icon::PanCamera, "Position"),
                         (GizmoMode::Scale, Icon::Rectangle, "Scale"),
                         (GizmoMode::Rotation, Icon::Rotate, "Rotation"),
                     ] {
@@ -351,6 +348,7 @@ impl AeToolbar {
                         }
                     }
                     ui.label(small(tr(match o.gizmo {
+                        GizmoMode::Universal => "Universal",
                         GizmoMode::Position => "Position",
                         GizmoMode::Scale => "Scale",
                         GizmoMode::Rotation => "Rotation",
@@ -368,52 +366,76 @@ impl AeToolbar {
                 if !tool.is_camera() {
                     snapping(ui, &mut o);
                 }
+                // AE 26: with a shape layer in the selection, the Selection
+                // tool shows its fill, stroke and Add menu too.
+                if tool == Tool::Selection && !paint.is_empty() {
+                    divider_line(ui);
+                    selection_paint_controls(ui, cx, &o, &paint);
+                    add_menu(ui, cx, &o);
+                    auto_open(ui, cx, &mut o);
+                }
             }
             Group::Shape | Group::Pen => {
-                if one_shape_layer {
-                    creates_toggle(ui, &mut o);
-                }
+                // AE shows the toggle always, usable with one shape layer.
+                ui.add_enabled_ui(one_shape_layer, |ui| creates_toggle(ui, &mut o));
                 // Fill and stroke apply to shapes, not masks.
                 let shape_target = selected.is_empty() || (one_shape_layer && !o.creates_mask);
                 ui.add_enabled_ui(shape_target, |ui| {
-                    paint_controls(ui, &mut o);
+                    if paint.is_empty() {
+                        paint_controls(ui, &mut o, Mixed::default());
+                    } else {
+                        selection_paint_controls(ui, cx, &o, &paint);
+                    }
                 });
                 add_menu(ui, cx, &o);
                 if tool.is_pen() {
                     widgets::checkbox(ui, &mut o.roto_bezier, tr("RotoBezier"));
                 } else {
-                    widgets::checkbox(ui, &mut o.bezier_path, tr("Bezier Path"));
+                    widgets::checkbox(ui, &mut o.bezier_path, tr("Bezier Path"))
+                        .on_hover_text(tr("Create new shape as a Bezier path"));
                 }
                 snapping(ui, &mut o);
+                auto_open(ui, cx, &mut o);
             }
             Group::Type | Group::Brush | Group::CloneStamp | Group::Eraser => {
-                widgets::checkbox(ui, &mut o.auto_open_panels, tr("Auto-Open Panels"));
+                auto_open(ui, cx, &mut o);
             }
             Group::Puppet => {
                 // Mesh: Show draws the selected layers' meshes; Expansion and
                 // Density are the new Puppet effect's.
                 ui.label(small(tr("Mesh:")));
-                widgets::checkbox(ui, &mut o.puppet_show_mesh, tr("Show"));
-                for (value, label, range) in [
-                    (&mut o.puppet_expansion, "Expansion", 0.0..=100.0),
-                    (&mut o.puppet_density, "Density", 1.0..=100.0),
+                widgets::checkbox(ui, &mut o.puppet_show_mesh, tr("Show"))
+                    .on_hover_text(tr("Show the underlying structure used by the Puppet tool"));
+                for (value, label, tip, range) in [
+                    (
+                        &mut o.puppet_expansion,
+                        "Expansion:",
+                        "Expansion of intrinsic shape used for deformation",
+                        0.0..=100.0,
+                    ),
+                    (
+                        &mut o.puppet_density,
+                        "Density:",
+                        "Target mesh triangle density",
+                        1.0..=100.0,
+                    ),
                 ] {
-                    ui.label(small(tr(label)));
+                    ui.label(small(tr(label))).on_hover_text(tr(tip));
                     ui.add(
                         egui::DragValue::new(value)
                             .range(range)
                             .speed(0.25)
                             .max_decimals(0),
                     )
-                    .labeled(egui::WidgetType::DragValue, tr(label))
-                    .on_hover_text(tr(label));
+                    .labeled(egui::WidgetType::DragValue, tr(label.trim_end_matches(':')))
+                    .on_hover_text(tr(tip));
                 }
                 let tip = if cfg!(target_os = "macos") {
                     "To record pin motion, Command-click and drag pins"
                 } else {
                     "To record pin motion, Ctrl-click and drag pins"
                 };
-                if widgets::link(ui, tr("Record Options..."))
+                if widgets::link(ui, tr("Record Options"))
                     .on_hover_text(tr(tip))
                     .clicked()
                 {
@@ -487,7 +509,11 @@ pub(crate) fn add_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, o: &ToolOptions) 
     let targets = add_targets(cx.stage, &session);
     let mut picked = None;
     ui.add_enabled_ui(!targets.is_empty(), |ui| {
-        let resp = widgets::link(ui, tr("Add")).on_disabled_hover_text(tr("Add"));
+        ui.label(small(tr("Add:")));
+        let resp = icons::button(ui, Icon::PlayCircle, 20.0, false)
+            .labeled(egui::WidgetType::Button, tr("Add"))
+            .on_hover_text(tr("Add"))
+            .on_disabled_hover_text(tr("Add"));
         common::popup_menu(&resp, &mut |ui| {
             for entry in ADD_MENU {
                 match entry {
@@ -655,45 +681,179 @@ fn color32(c: [f64; 4]) -> Color32 {
     Color32::from_rgb(u(c[0]), u(c[1]), u(c[2]))
 }
 
+/// Which of the swatches stand for several different values (AE draws "?"
+/// and the width "-").
+#[derive(Clone, Copy, Default)]
+struct Mixed {
+    fill: bool,
+    stroke: bool,
+    width: bool,
+}
+
 /// Fill: [swatch] Stroke: [swatch] [width] px.
-fn paint_controls(ui: &mut Ui, o: &mut ToolOptions) {
-    paint_control(
-        ui,
-        "fill",
-        "Fill:",
-        "Fill Options",
-        "Fill Color",
-        &mut o.fill,
-        false,
-    );
-    paint_control(
-        ui,
-        "stroke",
-        "Stroke:",
-        "Stroke Options",
-        "Stroke Color",
-        &mut o.stroke,
-        true,
-    );
-    let w = egui::DragValue::new(&mut o.stroke_width)
+fn paint_controls(ui: &mut Ui, o: &mut ToolOptions, mixed: Mixed) {
+    paint_control(ui, &mut o.fill, false, mixed.fill);
+    paint_control(ui, &mut o.stroke, true, mixed.stroke);
+    let mut w = egui::DragValue::new(&mut o.stroke_width)
         .range(0.0..=1000.0)
         .speed(0.25)
         .max_decimals(1)
         .suffix(format!(" {}", tr("px")));
-    ui.add_enabled(o.stroke.kind != PaintKind::None, w)
+    if mixed.width {
+        w = w.custom_formatter(|_, _| "-".to_owned());
+    }
+    ui.add_enabled(mixed.width || o.stroke.kind != PaintKind::None, w)
         .labeled(egui::WidgetType::DragValue, tr("Stroke Width"))
         .on_hover_text(tr("Stroke Width"));
 }
 
-fn paint_control(
+/// The Fill and Stroke items of the selected shape layers: while one is
+/// selected, AE's swatches show them and edits change them.
+#[derive(Default)]
+struct SelectedPaint {
+    /// A shape layer is selected.
+    any: bool,
+    fills: Vec<PrimPath>,
+    strokes: Vec<PrimPath>,
+}
+
+impl SelectedPaint {
+    fn of(stage: &bae_model::Stage, layers: &[PrimPath]) -> Self {
+        let mut stack: Vec<PrimPath> = layers
+            .iter()
+            .filter(|l| query::layer_kind(stage, l).as_deref() == Some("shape"))
+            .cloned()
+            .collect();
+        let mut out = SelectedPaint {
+            any: !stack.is_empty(),
+            ..SelectedPaint::default()
+        };
+        while let Some(path) = stack.pop() {
+            let Some(prim) = stage.prim(&path) else {
+                continue;
+            };
+            match prim.prim_type() {
+                Some(t) if *t == bae_model::PrimType::FILL => out.fills.push(path),
+                Some(t) if *t == bae_model::PrimType::STROKE => out.strokes.push(path),
+                _ => stack.extend(prim.children().into_iter().rev()),
+            }
+        }
+        out
+    }
+
+    /// No shape layer is selected.
+    fn is_empty(&self) -> bool {
+        !self.any
+    }
+
+    /// The value every item in `items` has for `attr`, if they agree.
+    fn common(stage: &bae_model::Stage, items: &[PrimPath], attr: &str) -> Option<Value> {
+        let mut values = items
+            .iter()
+            .map(|p| stage.prim(p).and_then(|prim| prim.value(attr).cloned()));
+        let first = values.next()??;
+        values.all(|v| v.as_ref() == Some(&first)).then_some(first)
+    }
+}
+
+/// Fill and stroke of the selected shape layers: shows their common values
+/// ("?" when they differ or there are none) and writes an edit to every Fill
+/// or Stroke item of the selection as one undo step, as AE does.
+fn selection_paint_controls(
     ui: &mut Ui,
-    id: &str,
-    label: &str,
-    options: &str,
-    color_name: &str,
-    paint: &mut Paint,
-    stroke: bool,
+    cx: &mut PanelContext<'_>,
+    o: &ToolOptions,
+    paint: &SelectedPaint,
 ) {
+    let color = |items: &[PrimPath]| match SelectedPaint::common(cx.stage, items, "color") {
+        Some(Value::Color(c)) => Some(c),
+        _ => None,
+    };
+    let fill = color(&paint.fills);
+    let stroke = color(&paint.strokes);
+    let width = match SelectedPaint::common(cx.stage, &paint.strokes, "width") {
+        Some(Value::Float(w)) => Some(w),
+        // The default of a Stroke item without a width opinion.
+        None if !paint.strokes.is_empty()
+            && paint.strokes.iter().all(|p| {
+                cx.stage
+                    .prim(p)
+                    .is_some_and(|prim| prim.value("width").is_none())
+            }) =>
+        {
+            Some(2.0)
+        }
+        _ => None,
+    };
+    let mut shown = o.clone();
+    let solid = |c: Option<[f64; 4]>, base: &Paint| Paint {
+        kind: PaintKind::Solid,
+        color: c.unwrap_or(base.color),
+        ..base.clone()
+    };
+    shown.fill = solid(fill, &o.fill);
+    shown.stroke = solid(stroke, &o.stroke);
+    shown.stroke_width = width.unwrap_or(o.stroke_width);
+    let before = shown.clone();
+    paint_controls(
+        ui,
+        &mut shown,
+        Mixed {
+            fill: fill.is_none(),
+            stroke: stroke.is_none(),
+            width: width.is_none(),
+        },
+    );
+    let mut edits = Vec::new();
+    let time = common::session(cx.resources).lock().active_time();
+    let mut edit = |items: &[PrimPath], attr: &str, value: Value| {
+        for p in items {
+            edits.push(json!({
+                "path": p,
+                "attr": attr,
+                "time": query::to_key_time(cx.stage, p, time),
+                "value": value,
+            }));
+        }
+    };
+    if shown.fill.color != before.fill.color {
+        edit(&paint.fills, "color", Value::Color(shown.fill.color));
+    }
+    if shown.stroke.color != before.stroke.color {
+        edit(&paint.strokes, "color", Value::Color(shown.stroke.color));
+    }
+    if shown.stroke_width != before.stroke_width {
+        edit(&paint.strokes, "width", Value::Float(shown.stroke_width));
+    }
+    if !edits.is_empty() {
+        cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+    }
+}
+
+/// AE 26's last tool options: Toggle the Properties panel and Auto-Open Panel.
+fn auto_open(ui: &mut Ui, cx: &mut PanelContext<'_>, o: &mut ToolOptions) {
+    divider_line(ui);
+    let name = tr("Toggle the Properties panel");
+    if icons::button(ui, Icon::AutoOpen, BUTTON, false)
+        .labeled(egui::WidgetType::Button, name)
+        .on_hover_text(name)
+        .clicked()
+    {
+        cx.invoke_with(
+            bae_ui::action::ids::OPEN_PANEL,
+            json!({"id": "properties", "toggle": true}),
+        );
+    }
+    widgets::checkbox(ui, &mut o.auto_open_panels, tr("Auto-Open Panel"))
+        .on_hover_text(tr("Automatically open the utility panel for this tool."));
+}
+
+fn paint_control(ui: &mut Ui, paint: &mut Paint, stroke: bool, mixed: bool) {
+    let (id, label, options, color_name) = if stroke {
+        ("stroke", "Stroke:", "Stroke Options", "Stroke Color")
+    } else {
+        ("fill", "Fill:", "Fill Options", "Fill Color")
+    };
     // The label opens Fill / Stroke Options (type, blend mode, opacity).
     let lr = widgets::link(ui, tr(label)).on_hover_text(tr(options));
     common::popup_menu(&lr, &mut |ui| {
@@ -732,10 +892,12 @@ fn paint_control(
         let c = color32(paint.color);
         format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b())
     };
+    // Several different values: AE shows "?".
+    let value = if mixed { "?" } else { hex.as_str() };
     let resp = resp
-        .labeled_value(egui::WidgetType::ColorButton, tr(color_name), &hex)
+        .labeled_value(egui::WidgetType::ColorButton, tr(color_name), value)
         .on_hover_text(tr(color_name));
-    paint_swatch(ui, rect, paint, stroke, resp.hovered());
+    paint_swatch(ui, rect, paint, stroke, mixed, resp.hovered());
     let alt = ui.input(|i| i.modifiers.alt);
     if resp.clicked() && alt {
         paint.kind = match paint.kind {
@@ -764,10 +926,21 @@ fn paint_control(
     });
 }
 
-fn paint_swatch(ui: &Ui, rect: Rect, paint: &Paint, stroke: bool, hovered: bool) {
+fn paint_swatch(ui: &Ui, rect: Rect, paint: &Paint, stroke: bool, mixed: bool, hovered: bool) {
     let p = ui.painter();
     let c = color32(paint.color);
     match paint.kind {
+        // AE: the selection's items differ (or there are none).
+        _ if mixed => {
+            p.rect_filled(rect, 1.0, Color32::WHITE);
+            p.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "?",
+                egui::FontId::proportional(rect.height() - 2.0),
+                Color32::BLACK,
+            );
+        }
         PaintKind::None => {
             p.rect_filled(rect, 1.0, Color32::WHITE);
             p.line_segment(

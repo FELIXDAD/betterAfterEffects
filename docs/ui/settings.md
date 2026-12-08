@@ -16,6 +16,7 @@ python3 -I crates/bae-prefs/gen/pages.py docs/reference/ae/ui/preferences-dialog
 - "在资源管理器中显示首选项"在 macOS 上显示为"在访达中显示首选项"；"使用系统快捷键"只在 macOS 上显示。
 - 跟在复选框或单选项后面同一行的数值（"保存间隔"的分钟数等）、单选组，只把文字当作无障碍名称，不另外画出来，和 AE 一样。
 - AE 按机器算的默认值（最大磁盘缓存大小 = 卷的 10%、为其他应用保留的内存）先用 100 GB 和 6 GB。
+- "使用系统快捷键"（macOS）默认打开（生成脚本里的 `DEFAULTS`）。
 - R1 记录为英文的中文文字（表达式主题名、单位、"New Project"等）不注册翻译；界面已经有的译名（例如"新建项目"）优先。
 
 | 页面 id | 英文 | 中文 |
@@ -45,6 +46,16 @@ python3 -I crates/bae-prefs/gen/pages.py docs/reference/ae/ui/preferences-dialog
 - 模态：对话框打开时主窗口点不动、快捷键不生效，但不压暗。
 - 确定才保存；取消、Esc、关闭按钮都不保存。
 - 没有功能的按钮（在安全模式下启动、清空所有缓存、清空磁盘缓存、GPU 信息……）照 AE 放出来但置灰。
+
+## BAE 专有的项
+
+AE 没有这些项。生成脚本开头的 `BAE_ITEMS`（放在页首）和 `BAE_GROUPS`（放在页尾）添加它们：
+
+- 外观 ▸ 语言（Language / 语言）：跟随系统 / 简体中文 / English，切换后马上生效，不用重启。
+- 启动和修复 ▸ 文件关联（File Association）：显示现在由哪个应用打开 After Effects 项目 (.aep)，并有两个按钮："设为 BAE"、"恢复为 After Effects"。应用名和按钮状态由外壳读取（`apps/bae/src/file_association.rs`）：每次打开首选项都重读，读到之前两个按钮置灰；已经是默认的那一方置灰；没装 AE 时"恢复为 After Effects"置灰。
+  - macOS：用 LaunchServices（`NSWorkspace setDefaultApplicationAtURL:toOpenContentType:`）改默认应用。BAE 不是从 .app 包运行时，"设为 BAE"置灰。
+  - Windows：系统只允许用户自己在"设置"里改默认应用（Windows 10 起"打开方式"选择框只会弹一个"请到设置里改"的提示）。两个按钮都打开"设置 ▸ 应用 ▸ 默认应用"：Windows 11 直达 BAE 那一页（`ms-settings:defaultapps?registeredAppUser=BAE`，需要 `RegisteredApplications` 里的 BAE 注册），Windows 10 或深链接打不开时打开默认应用列表。按钮下有两行说明："Windows 要求在系统设置中更改默认应用。""在打开的页面中点 .aep，选择应用。"首选项开着时，BAE 窗口重新拿到焦点就重读并刷新显示。BAE 从不写 `UserChoice`。
+  - 安装和启动都不会改默认应用：macOS 的 `Info.plist` 以 Alternate 级别声明 .aep；Windows 启动时只为当前用户注册"打开方式"。
 
 ## 存储
 

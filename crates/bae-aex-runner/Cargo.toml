@@ -1,0 +1,24 @@
+[package]
+name = "bae-aex-runner"
+description = "Runs After Effects effect plug-ins (.aex / .plugin) for BAE in a process of their own, so a crashing plug-in cannot take BAE down."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# The only crate that knows AE's binary interface: it comes from
+# `after-effects-sys`, bindings generated from the AE SDK that the crate ships
+# (no SDK download; docs/spec/aex-compat.md §7.11). BAE itself never links
+# this crate: it starts the runner executable.
+
+[dependencies]
+after-effects-sys.workspace = true
+bae-aex-host.workspace = true
+bae-ipc.workspace = true
+libloading.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
