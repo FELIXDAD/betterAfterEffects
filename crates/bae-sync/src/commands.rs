@@ -82,7 +82,7 @@ impl Command for Revert {
         let plan = revert_edits(tx.stage(), &version, &scope)
             .map_err(|e| CommandError::Failed(e.to_string()))?;
         // Like undo, a rollback restores locked layers too.
-        let edits = tx.allow_locked(|tx| plan.apply(tx))?;
+        let edits = tx.allow_locked(|tx| plan.apply(tx))?.len();
         Ok(RevertOutput { edits })
     }
 }
