@@ -52,7 +52,10 @@ impl Dialogs {
     fn open(&self, what: panel::Ask, resources: &Resources) {
         let mut open = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if open.is_none() {
-            *open = Some(panel::OpenDialog::new(what, resources.get::<SharedVersions>()));
+            *open = Some(panel::OpenDialog::new(
+                what,
+                resources.get::<SharedVersions>(),
+            ));
         }
     }
 }
@@ -125,7 +128,10 @@ pub const ZH: &[(&str, &str)] = &[
     ("Rename...", "重命名..."),
     ("Delete...", "删除..."),
     ("Delete", "删除"),
-    ("Showing “{name}” (read-only).", "正在查看“{name}”（只读）。"),
+    (
+        "Showing “{name}” (read-only).",
+        "正在查看“{name}”（只读）。",
+    ),
     (
         "Return to the current version to see what changed since this one.",
         "返回当前版本后可查看此版本之后的更改。",

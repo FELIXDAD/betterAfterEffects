@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use bae_model::Stage;
 use bae_sync::{Checkpoint, CheckpointId, PrimChange, PrimDiff};
-use bae_ui::dialog::{self, Alert, AlertButton, AlertKind, Outcome};
 use bae_ui::Accessible as _;
+use bae_ui::dialog::{self, Alert, AlertButton, AlertKind, Outcome};
 use bae_ui::theme::{self, color};
 use bae_ui::{Panel, PanelContext, tr};
 use egui::{Align2, Rect, Sense, Ui, pos2, vec2};
@@ -124,7 +124,8 @@ impl Panel for VersionHistory {
         let list_rect = Rect::from_min_max(full.min, pos2(full.right(), details.top()));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list_rect));
         self.list_ui(&mut child, cx, &list, viewing.as_ref());
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(details.shrink2(vec2(8.0, 4.0))));
+        let mut child =
+            ui.new_child(egui::UiBuilder::new().max_rect(details.shrink2(vec2(8.0, 4.0))));
         self.details_ui(&mut child, &list, viewing.as_ref(), cx);
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(footer));
         self.footer_ui(&mut child, cx, &list, viewing.as_ref());
@@ -171,7 +172,11 @@ impl VersionHistory {
         ];
         let header = Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_H));
         let p = ui.painter();
-        p.hline(header.x_range(), header.bottom(), egui::Stroke::new(1.0, color::SEPARATOR));
+        p.hline(
+            header.x_range(),
+            header.bottom(),
+            egui::Stroke::new(1.0, color::SEPARATOR),
+        );
         for (x, title) in columns {
             p.text(
                 pos2(x, header.center().y),
@@ -190,7 +195,17 @@ impl VersionHistory {
                 let me = cx.author.clone();
                 // The current version first.
                 let current = tr("Current Version").to_owned();
-                if self.row(ui, &columns, None, &current, "", "", viewing.is_none(), false)
+                if self
+                    .row(
+                        ui,
+                        &columns,
+                        None,
+                        &current,
+                        "",
+                        "",
+                        viewing.is_none(),
+                        false,
+                    )
                     .double_clicked()
                     && viewing.is_some()
                 {
@@ -201,7 +216,8 @@ impl VersionHistory {
                     let author = bae_ui::history::author_label(Some(&c.author), &me).0;
                     let time = local_time(c.created_ms);
                     let shown = viewing == Some(&c.id);
-                    let resp = self.row(ui, &columns, Some(&c.id), &name, &time, &author, shown, dim);
+                    let resp =
+                        self.row(ui, &columns, Some(&c.id), &name, &time, &author, shown, dim);
                     if resp.double_clicked() && !shown {
                         cx.invoke_with(ids::VIEW, serde_json::json!({ "id": c.id.0 }));
                     }
@@ -227,7 +243,8 @@ impl VersionHistory {
         shown: bool,
         dim: bool,
     ) -> egui::Response {
-        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+        let (rect, resp) =
+            ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
         let selected = self.selected.as_ref() == id;
         if resp.clicked() || resp.secondary_clicked() {
             self.selected = id.cloned();
@@ -248,7 +265,9 @@ impl VersionHistory {
                 color::ACCENT,
             );
         }
-        let clip = |x: f32, next: f32| Rect::from_min_max(pos2(x, rect.top()), pos2(next - 6.0, rect.bottom()));
+        let clip = |x: f32, next: f32| {
+            Rect::from_min_max(pos2(x, rect.top()), pos2(next - 6.0, rect.bottom()))
+        };
         for (i, text) in [name, time, author].into_iter().enumerate() {
             let x = columns[i].0;
             let next = columns.get(i + 1).map_or(rect.right(), |c| c.0);
@@ -294,7 +313,9 @@ impl VersionHistory {
             ui.add_space(4.0);
         }
         if viewing.is_some() {
-            ui.weak(tr("Return to the current version to see what changed since this one."));
+            ui.weak(tr(
+                "Return to the current version to see what changed since this one.",
+            ));
             return;
         }
         let Some(compared) = self.compared.as_ref().filter(|x| x.id == c.id) else {
@@ -330,7 +351,11 @@ impl VersionHistory {
         viewing: Option<&CheckpointId>,
     ) {
         let rect = ui.max_rect();
-        ui.painter().hline(rect.x_range(), rect.top(), egui::Stroke::new(1.0, color::SEPARATOR));
+        ui.painter().hline(
+            rect.x_range(),
+            rect.top(),
+            egui::Stroke::new(1.0, color::SEPARATOR),
+        );
         let selected = self
             .selected
             .as_ref()
@@ -357,7 +382,9 @@ impl VersionHistory {
             if dialog::button(&mut row, tr("Restore..."), 0.0).clicked() {
                 ask(cx, Ask::Restore(c.clone()));
             }
-        } else if viewing.is_some() && dialog::button(&mut row, tr("Return to Current Version"), 0.0).clicked() {
+        } else if viewing.is_some()
+            && dialog::button(&mut row, tr("Return to Current Version"), 0.0).clicked()
+        {
             cx.invoke(ids::RETURN);
         }
     }
@@ -430,7 +457,11 @@ fn change_row(ui: &mut Ui, d: &PrimDiff, me: &bae_model::AuthorId) {
     if !who.is_empty() {
         line.push_str(&format!(" — {}", who.join(", ")));
     }
-    ui.label(egui::RichText::new(line).size(theme::metrics::SMALL_FONT_SIZE).color(color::TEXT));
+    ui.label(
+        egui::RichText::new(line)
+            .size(theme::metrics::SMALL_FONT_SIZE)
+            .color(color::TEXT),
+    );
 }
 
 /// A question or a name the panel asks for, in a dialog.
@@ -463,7 +494,10 @@ impl OpenDialog {
         let (name, note) = match &what {
             Ask::Save => {
                 let named = versions.map_or(0, |v| v.lock().history.named_checkpoints().len());
-                (tr("Version {n}").replace("{n}", &(named + 1).to_string()), String::new())
+                (
+                    tr("Version {n}").replace("{n}", &(named + 1).to_string()),
+                    String::new(),
+                )
             }
             Ask::Rename(c) if c.is_auto() => (
                 tr("Snapshot {time}").replace("{time}", &local_time(c.created_ms)),
@@ -481,7 +515,10 @@ impl OpenDialog {
     }
 
     /// Draws the dialog; `Some(invocation or none)` once it is answered.
-    pub(crate) fn ui(&mut self, ctx: &egui::Context) -> Option<Option<(&'static str, serde_json::Value)>> {
+    pub(crate) fn ui(
+        &mut self,
+        ctx: &egui::Context,
+    ) -> Option<Option<(&'static str, serde_json::Value)>> {
         let id = egui::Id::new("bae-ui-collab.dialog");
         match &self.what {
             Ask::Restore(c) => {
@@ -526,7 +563,10 @@ impl OpenDialog {
                                 ids::RENAME,
                                 serde_json::json!({ "id": c.id.0, "name": name, "note": note }),
                             ),
-                            _ => (ids::CREATE, serde_json::json!({ "name": name, "note": note })),
+                            _ => (
+                                ids::CREATE,
+                                serde_json::json!({ "name": name, "note": note }),
+                            ),
                         }))
                     }
                     Some(Outcome::Cancel) => Some(None),
@@ -555,10 +595,12 @@ impl OpenDialog {
                 r.request_focus();
                 if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), r.id) {
                     let end = egui::text::CCursor::new(self.name.chars().count());
-                    state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
-                        egui::text::CCursor::new(0),
-                        end,
-                    )));
+                    state
+                        .cursor
+                        .set_char_range(Some(egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(0),
+                            end,
+                        )));
                     state.store(ui.ctx(), r.id);
                 }
             }
