@@ -5,9 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use bae_aex_host::ipc::{Depth, Frame, FrameTime, Rect, Runner};
+use bae_aex_host::ipc::{Depth, Frame, FrameTime, LayerTimes, Rect, Runner};
 use bae_aex_host::params::{ParamKind, ParamValue};
-use bae_aex_runner::host::{Module, World};
+use bae_aex_runner::host::{Module, When, World};
 
 fn sample(name: &str) -> Option<PathBuf> {
     let ext = if cfg!(windows) { "aex" } else { "plugin" };
@@ -64,6 +64,20 @@ const AT: FrameTime = FrameTime {
     scale: 30,
 };
 
+const LAYER: LayerTimes = LayerTimes {
+    start: 0.0,
+    in_point: 0.0,
+    out_point: 10.0,
+    stretch: 1.0,
+};
+
+const WHEN: When = When {
+    at: AT,
+    scale: 1.0,
+    layer: LAYER,
+    linear: false,
+};
+
 #[test]
 fn simplest_sets_up_its_slider_and_scales_alpha() {
     let Some(plugin) = sample("Simplest") else {
@@ -95,8 +109,7 @@ fn simplest_sets_up_its_slider_and_scales_alpha() {
         module
             .render(
                 &mut instance,
-                AT,
-                1.0,
+                &WHEN,
                 &[ParamValue::Float(50.0)],
                 &mut world(&mut pixels),
                 &mut world(&mut out),
@@ -128,6 +141,8 @@ fn simplest_renders_in_the_runner_process() {
             scale: 1.0,
             origin: [0, 0],
             output: Rect::sized(4, 2),
+            layer: LAYER,
+            linear: false,
         };
         let out = runner
             .render(7, AT, &[ParamValue::Float(25.0)], frame, &input(depth))
@@ -161,8 +176,7 @@ fn sdk_noise_renders_as_smartfx_at_every_depth() {
             module
                 .render(
                     &mut instance,
-                    AT,
-                    1.0,
+                    &WHEN,
                     &[ParamValue::Float(noise)],
                     &mut world(&mut pixels),
                     &mut world(&mut out),
@@ -231,8 +245,7 @@ fn every_sample_renders_with_its_defaults() {
             };
             if let Err(e) = module.render(
                 &mut instance,
-                AT,
-                1.0,
+                &WHEN,
                 &values,
                 &mut world(&mut pixels),
                 &mut world(&mut out),
@@ -257,7 +270,7 @@ fn resizer_output_reaches_past_its_input() {
     let values = vec![ParamValue::None; module.params().len()];
     let input_rect = Rect::sized(4, 2);
     let bounds = module
-        .bounds(&instance, AT, 1.0, &values, input_rect, Depth::Eight)
+        .bounds(&instance, &WHEN, &values, input_rect, Depth::Eight)
         .unwrap();
     assert!(
         bounds.left < 0 && bounds.top < 0 && bounds.right >= 4 && bounds.bottom >= 2,
@@ -268,8 +281,7 @@ fn resizer_output_reaches_past_its_input() {
     module
         .render(
             &mut instance,
-            AT,
-            1.0,
+            &WHEN,
             &values,
             &mut World {
                 width: 4,
@@ -331,8 +343,7 @@ fn arbitrary_data_reaches_the_plugin() {
         module
             .render(
                 &mut instance,
-                AT,
-                1.0,
+                &WHEN,
                 &[ParamValue::Arbitrary(flat)],
                 &mut world(&mut pixels),
                 &mut world(&mut out),

@@ -218,6 +218,8 @@ pub struct EffectParams<'a> {
     pub comp_time: Time,
     /// Comp time at the first visible frame of the effect's layer.
     pub layer_in: Time,
+    /// Comp time after its last visible frame (the layer's out point).
+    pub layer_out: Time,
     /// Ordered, evaluated masks requested through [`Effect::path_dependencies`].
     pub mask_paths: &'a [RenderMask],
     /// Evaluated parameters requested through [`Effect::parameter_sample_times`].
@@ -274,6 +276,7 @@ impl<'a> EffectParams<'a> {
             time: Time::ZERO,
             comp_time: Time::ZERO,
             layer_in: Time::ZERO,
+            layer_out: Time::MAX,
             mask_paths: &[],
             history: &[],
             layer_time_scale: 1.0,

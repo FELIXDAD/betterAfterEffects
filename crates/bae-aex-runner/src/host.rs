@@ -17,7 +17,7 @@ use after_effects_sys as ae;
 use bae_aex_host::binary::{self, PluginFile};
 use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
-use bae_aex_host::ipc::{Depth, FrameTime, Rect};
+use bae_aex_host::ipc::{Depth, FrameTime, LayerTimes, Rect};
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
     ValueDisplay, parse_popup_choices,
@@ -335,14 +335,13 @@ unsafe extern "C" fn util_dispose_world(
 /// Suites AE always has whose functions the runner does not give yet:
 /// plug-ins get them, and every function says which one was called (its
 /// slot in the suite) and fails, so a log shows what to implement next.
-const STUBBED_SUITES: [&[u8]; 36] = [
+const STUBBED_SUITES: [&[u8]; 35] = [
     b"AEGP Stream Suite\0",
     b"AEGP Keyframe Suite\0",
     b"AEGP Dynamic Stream Suite\0",
     b"AEGP Comp Suite\0",
     b"AEGP Utility Suite\0",
     b"PF Color Settings Suite\0",
-    b"AEGP PF Interface Suite\0",
     b"AEGP Effect Suite\0",
     b"AEGP Layer Suite\0",
     b"AEGP Item Suite\0",
@@ -374,6 +373,11 @@ const STUBBED_SUITES: [&[u8]; 36] = [
     b"AEGP QueryXform Suite\0",
 ];
 
+/// Where the Layer suite is in [`STUBBED_SUITES`].
+const LAYER_SUITE_STUBS: usize = 7;
+/// Where the Color Settings suite is in [`STUBBED_SUITES`].
+const COLOR_SETTINGS_STUBS: usize = 5;
+
 /// Function slots of a stubbed suite (more than any of them has).
 const STUB_SLOTS: usize = 96;
 
@@ -402,7 +406,7 @@ macro_rules! stub_table {
 
 /// One table per stubbed suite; a table is laid out as a suite of function
 /// pointers.
-static STUB_TABLES: [[Stub; STUB_SLOTS]; 36] = [
+static STUB_TABLES: [[Stub; STUB_SLOTS]; 35] = [
     stub_table!(0; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
     stub_table!(1; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
     stub_table!(2; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
@@ -438,7 +442,6 @@ static STUB_TABLES: [[Stub; STUB_SLOTS]; 36] = [
     stub_table!(32; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
     stub_table!(33; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
     stub_table!(34; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
-    stub_table!(35; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67 68 69 70 71 72 73 74 75 76 77 78 79 80 81 82 83 84 85 86 87 88 89 90 91 92 93 94 95),
 ];
 
 // ---------------------------------------------------------------- suites
@@ -457,6 +460,9 @@ unsafe extern "C" fn acquire_suite(
         n if n == ae::kPFHandleSuite => Some((&raw const HANDLE_SUITE).cast()),
         n if n == ae::kPFWorldSuite => Some((&raw const WORLD_SUITE).cast()),
         n if n == ae::kPFEffectUISuite => Some((&raw const EFFECT_UI_SUITE).cast()),
+        n if n == ae::kAEGPPFInterfaceSuite => Some((&raw const *PF_INTERFACE_SUITE).cast()),
+        n if n == ae::kAEGPLayerSuite => Some((&raw const *LAYER_SUITE).cast()),
+        n if n == ae::kAEGPColorSettingsSuite => Some((&raw const *COLOR_SETTINGS_SUITE).cast()),
         n if n == ae::kPFWorldTransformSuite => Some((&raw const *WORLD_TRANSFORM_SUITE).cast()),
         n if n == ae::kPFFillMatteSuite => Some((&raw const *FILL_MATTE_SUITE).cast()),
         n if n == ae::kPFIterate8Suite => Some((&raw const *ITERATE8_SUITE).cast()),
@@ -576,9 +582,30 @@ impl Default for Call {
     }
 }
 
+/// When a frame is: its time, render scale (AE's downsample factor) and
+/// where the effect's layer is in its comp.
+#[derive(Clone, Copy, Debug)]
+pub struct When {
+    pub at: FrameTime,
+    pub scale: f64,
+    pub layer: LayerTimes,
+    /// The working colour space is linear.
+    pub linear: bool,
+}
+
+impl When {
+    /// `seconds` of comp time in the frame's time scale.
+    fn time(&self, seconds: f64) -> ae::A_Time {
+        ae::A_Time {
+            value: (seconds * f64::from(self.at.scale)).round() as ae::A_long,
+            scale: self.at.scale as _,
+        }
+    }
+}
+
 /// A frame being rendered: what the checkout callbacks hand out.
 struct FrameCall {
-    at: FrameTime,
+    when: When,
     /// Parameter definitions with the frame's values, the input layer first.
     defs: Vec<ae::PF_ParamDef>,
     input: ae::PF_EffectWorld,
@@ -593,7 +620,8 @@ struct FrameCall {
 impl FrameCall {
     /// Whether `time / scale` is the frame's time.
     fn is_now(&self, time: ae::A_long, scale: ae::A_u_long) -> bool {
-        i64::from(time) * i64::from(self.at.scale) == i64::from(self.at.time) * i64::from(scale)
+        let at = self.when.at;
+        i64::from(time) * i64::from(at.scale) == i64::from(at.time) * i64::from(scale)
     }
 
     /// Whether layer parameter `index` is the effect's own layer.
@@ -877,6 +905,193 @@ unsafe extern "C" fn const_sequence_data(
         None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
     }
 }
+
+/// AEGP_GetEffectLayer: the effect's layer, a handle to the frame's
+/// timing (there is a layer only while a frame renders).
+unsafe extern "C" fn effect_layer(
+    effect_ref: ae::PF_ProgPtr,
+    layer: *mut ae::AEGP_LayerH,
+) -> ae::A_Err {
+    // SAFETY: `effect_ref` is this command's `Call`; `layer` the plug-in's
+    // out handle.
+    let (frame, out) = unsafe { (call(effect_ref).frame.as_mut(), layer.as_mut()) };
+    match (frame, out) {
+        (Some(frame), Some(out)) => {
+            *out = (&raw mut frame.when).cast();
+            ae::A_Err_NONE as ae::A_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// Layer time in comp time `seconds` of `when`'s layer, or comp time.
+fn layer_seconds(when: &When, mode: ae::AEGP_LTimeMode, seconds: f64) -> f64 {
+    if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
+        (seconds - when.layer.start) / when.layer.stretch
+    } else {
+        seconds
+    }
+}
+
+/// AEGP_GetLayerInPoint.
+unsafe extern "C" fn layer_in_point(
+    layer: ae::AEGP_LayerH,
+    mode: ae::AEGP_LTimeMode,
+    time: *mut ae::A_Time,
+) -> ae::A_Err {
+    // SAFETY: the layer handle is a `When` from `effect_layer`; `time` the
+    // plug-in's out time.
+    match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
+        (Some(when), Some(out)) => {
+            *out = when.time(layer_seconds(when, mode, when.layer.in_point));
+            ae::A_Err_NONE as ae::A_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// AEGP_GetLayerDuration.
+unsafe extern "C" fn layer_duration(
+    layer: ae::AEGP_LayerH,
+    mode: ae::AEGP_LTimeMode,
+    time: *mut ae::A_Time,
+) -> ae::A_Err {
+    // SAFETY: as in `layer_in_point`.
+    match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
+        (Some(when), Some(out)) => {
+            let l = when.layer;
+            let span =
+                layer_seconds(when, mode, l.out_point) - layer_seconds(when, mode, l.in_point);
+            *out = when.time(span.abs());
+            ae::A_Err_NONE as ae::A_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// AEGP_GetLayerParentComp: the comp, a handle to the same frame timing.
+unsafe extern "C" fn layer_parent_comp(
+    layer: ae::AEGP_LayerH,
+    comp: *mut ae::AEGP_CompH,
+) -> ae::A_Err {
+    // SAFETY: `comp` is the plug-in's out handle.
+    match (layer.is_null(), unsafe { comp.as_mut() }) {
+        (false, Some(out)) => {
+            *out = layer.cast();
+            ae::A_Err_NONE as ae::A_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// The working colour space's approximate gamma: what a colour profile
+/// handle points to.
+static LINEAR_GAMMA: f32 = 1.0;
+static ENCODED_GAMMA: f32 = 2.2;
+
+/// AEGP_GetNewWorkingSpaceColorProfile: the comp's working space.
+unsafe extern "C" fn working_space_profile(
+    _: ae::AEGP_PluginID,
+    comp: ae::AEGP_CompH,
+    profile: *mut ae::AEGP_ColorProfileP,
+) -> ae::A_Err {
+    // SAFETY: the comp handle is a `When` from `layer_parent_comp`;
+    // `profile` is the plug-in's out handle.
+    match unsafe { (comp.cast::<When>().as_ref(), profile.as_mut()) } {
+        (Some(when), Some(out)) => {
+            let gamma = if when.linear {
+                &LINEAR_GAMMA
+            } else {
+                &ENCODED_GAMMA
+            };
+            *out = std::ptr::from_ref(gamma).cast_mut().cast();
+            ae::A_Err_NONE as ae::A_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// AEGP_DisposeColorProfile: profiles are static.
+unsafe extern "C" fn dispose_profile(_: ae::AEGP_ColorProfileP) -> ae::A_Err {
+    ae::A_Err_NONE as ae::A_Err
+}
+
+/// AEGP_GetColorProfileApproximateGamma.
+unsafe extern "C" fn profile_gamma(
+    profile: ae::AEGP_ConstColorProfileP,
+    gamma: *mut ae::A_FpShort,
+) -> ae::A_Err {
+    // SAFETY: profiles point to a gamma; `gamma` is the plug-in's out value.
+    match unsafe { (profile.cast::<f32>().as_ref(), gamma.as_mut()) } {
+        (Some(g), Some(out)) => {
+            *out = *g;
+            ae::A_Err_NONE as ae::A_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// AEGP_IsOCIOColorManagementUsed: BAE does not use OCIO.
+unsafe extern "C" fn ocio_used(_: ae::AEGP_PluginID, used: *mut ae::A_Boolean) -> ae::A_Err {
+    // SAFETY: `used` is the plug-in's out value.
+    match unsafe { used.as_mut() } {
+        Some(out) => {
+            *out = 0;
+            ae::A_Err_NONE as ae::A_Err
+        }
+        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err,
+    }
+}
+
+/// The PF Color Settings suite: stubs, but for the functions given (slots
+/// of AEGP_ColorSettingsSuite5, the suite's version 6).
+static COLOR_SETTINGS_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
+    std::sync::LazyLock::new(|| {
+        let mut table = STUB_TABLES[COLOR_SETTINGS_STUBS];
+        type Profile = unsafe extern "C" fn(
+            ae::AEGP_PluginID,
+            ae::AEGP_CompH,
+            *mut ae::AEGP_ColorProfileP,
+        ) -> ae::A_Err;
+        type Dispose = unsafe extern "C" fn(ae::AEGP_ColorProfileP) -> ae::A_Err;
+        type Gamma =
+            unsafe extern "C" fn(ae::AEGP_ConstColorProfileP, *mut ae::A_FpShort) -> ae::A_Err;
+        type Ocio = unsafe extern "C" fn(ae::AEGP_PluginID, *mut ae::A_Boolean) -> ae::A_Err;
+        // SAFETY: each slot gets a function of that slot's signature.
+        unsafe {
+            table[3] = std::mem::transmute::<Profile, Stub>(working_space_profile);
+            table[7] = std::mem::transmute::<Dispose, Stub>(dispose_profile);
+            table[8] = std::mem::transmute::<Gamma, Stub>(profile_gamma);
+            table[11] = std::mem::transmute::<Ocio, Stub>(ocio_used);
+        }
+        table
+    });
+
+static PF_INTERFACE_SUITE: std::sync::LazyLock<ae::AEGP_PFInterfaceSuite1> =
+    std::sync::LazyLock::new(|| ae::AEGP_PFInterfaceSuite1 {
+        AEGP_GetEffectLayer: Some(effect_layer),
+        AEGP_GetNewEffectForEffect: missing!(PFInterfaceSuite.AEGP_GetNewEffectForEffect),
+        AEGP_ConvertEffectToCompTime: missing!(PFInterfaceSuite.AEGP_ConvertEffectToCompTime),
+        AEGP_GetEffectCamera: missing!(PFInterfaceSuite.AEGP_GetEffectCamera),
+        AEGP_GetEffectCameraMatrix: missing!(PFInterfaceSuite.AEGP_GetEffectCameraMatrix),
+    });
+
+/// The Layer suite: stubs, but for the functions given (their slots are
+/// the same in every version of AEGP_LayerSuite since 5).
+static LAYER_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    let mut table = STUB_TABLES[LAYER_SUITE_STUBS];
+    type InPoint =
+        unsafe extern "C" fn(ae::AEGP_LayerH, ae::AEGP_LTimeMode, *mut ae::A_Time) -> ae::A_Err;
+    // SAFETY: a slot holds any function pointer the plug-in calls with the
+    // suite's signature for that slot; these two have those signatures.
+    unsafe {
+        type ParentComp = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::AEGP_CompH) -> ae::A_Err;
+        table[6] = std::mem::transmute::<ParentComp, Stub>(layer_parent_comp);
+        table[15] = std::mem::transmute::<InPoint, Stub>(layer_in_point);
+        table[16] = std::mem::transmute::<InPoint, Stub>(layer_duration);
+    }
+    table
+});
 
 unsafe extern "C" fn abort(_: ae::PF_ProgPtr) -> ae::PF_Err {
     ae::PF_Err_NONE as ae::PF_Err
@@ -1735,7 +1950,7 @@ impl Module {
     fn frame_call(
         &self,
         instance: &Instance,
-        at: FrameTime,
+        when: When,
         values: &[ParamValue],
         input: &mut World<'_>,
         output: &mut World<'_>,
@@ -1774,7 +1989,7 @@ impl Module {
         Ok(Call {
             sequence: instance.sequence,
             frame: Some(FrameCall {
-                at,
+                when,
                 defs,
                 input: input.layer(),
                 output: output.layer(),
@@ -1803,7 +2018,8 @@ impl Module {
         finish(result, unsupported)
     }
 
-    fn frame_in_data(&self, call: *mut Call, at: FrameTime, scale: f64) -> ae::PF_InData {
+    fn frame_in_data(&self, call: *mut Call, when: When) -> ae::PF_InData {
+        let (at, scale) = (when.at, when.scale);
         let mut in_data = self.in_data(call);
         // SAFETY: the caller's call has its frame.
         let input = unsafe { (*call).frame.as_ref().unwrap().input };
@@ -1836,13 +2052,12 @@ impl Module {
     }
 
     /// What `instance`'s output covers for all of `input` (in layer pixels)
-    /// at `at`: SmartFX effects say in SMART_PRE_RENDER, others draw over
+    /// `when`: SmartFX effects say in SMART_PRE_RENDER, others draw over
     /// their input.
     pub fn bounds(
         &self,
         instance: &Instance,
-        at: FrameTime,
-        scale: f64,
+        when: &When,
         values: &[ParamValue],
         input: Rect,
         depth: Depth,
@@ -1858,10 +2073,15 @@ impl Module {
             pixels,
         };
         let (mut a, mut b) = ([], []);
-        let mut call =
-            self.frame_call(instance, at, values, &mut world(&mut a), &mut world(&mut b))?;
+        let mut call = self.frame_call(
+            instance,
+            *when,
+            values,
+            &mut world(&mut a),
+            &mut world(&mut b),
+        )?;
         let call = &raw mut call;
-        let mut in_data = self.frame_in_data(call, at, scale);
+        let mut in_data = self.frame_in_data(call, *when);
         let whole = ae::PF_LRect {
             left: input.left,
             top: input.top,
@@ -1890,15 +2110,14 @@ impl Module {
     pub fn render(
         &self,
         instance: &mut Instance,
-        at: FrameTime,
-        scale: f64,
+        when: &When,
         values: &[ParamValue],
         input: &mut World<'_>,
         output: &mut World<'_>,
     ) -> Result<(), Error> {
-        let mut call = self.frame_call(instance, at, values, input, output)?;
+        let mut call = self.frame_call(instance, *when, values, input, output)?;
         let call = &raw mut call;
-        let mut in_data = self.frame_in_data(call, at, scale);
+        let mut in_data = self.frame_in_data(call, *when);
         // SAFETY: the frame was set above; `call` outlives every command.
         let frame = unsafe { (*call).frame.as_mut().unwrap() as *mut FrameCall };
         let rendered = if self.smart() {
@@ -2355,6 +2574,47 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A layer whose time 0 is at 1 s, shown from 2 s to 5 s, stretched
+    /// to twice its length: AEGP's in point and duration in both modes.
+    #[test]
+    fn layer_times_answer_in_layer_and_comp_time() {
+        let mut when = When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 1.0,
+            layer: LayerTimes {
+                start: 1.0,
+                in_point: 2.0,
+                out_point: 5.0,
+                stretch: 2.0,
+            },
+            linear: false,
+        };
+        let layer: ae::AEGP_LayerH = (&raw mut when).cast();
+        let ask = |f: unsafe extern "C" fn(
+            ae::AEGP_LayerH,
+            ae::AEGP_LTimeMode,
+            *mut ae::A_Time,
+        ) -> ae::A_Err,
+                   mode: u32| {
+            let mut t = ae::A_Time { value: 0, scale: 1 };
+            // SAFETY: `layer` is a live `When`; `t` an out time.
+            unsafe { f(layer, mode as ae::AEGP_LTimeMode, &mut t) };
+            (t.value, t.scale)
+        };
+        let (layer_time, comp_time) = (
+            ae::AEGP_LTimeMode_LayerTime as u32,
+            ae::AEGP_LTimeMode_CompTime as u32,
+        );
+        assert_eq!(ask(layer_in_point, layer_time), (15, 30));
+        assert_eq!(ask(layer_duration, layer_time), (45, 30));
+        assert_eq!(ask(layer_in_point, comp_time), (60, 30));
+        assert_eq!(ask(layer_duration, comp_time), (90, 30));
+    }
 
     #[test]
     fn labels_survive_plug_ins_reusing_their_strings_after_add_param() {

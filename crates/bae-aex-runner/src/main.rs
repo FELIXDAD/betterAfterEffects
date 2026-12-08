@@ -11,9 +11,9 @@ use std::io;
 use std::path::Path;
 use std::process::ExitCode;
 
-use bae_aex_host::ipc::{Depth, EffectInfo, FrameTime, Rect, Reply, Request};
+use bae_aex_host::ipc::{Depth, EffectInfo, FrameTime, LayerTimes, Rect, Reply, Request};
 use bae_aex_host::params::ParamValue;
-use bae_aex_runner::host::{Instance, Module, World, read_plugin};
+use bae_aex_runner::host::{Instance, Module, When, World, read_plugin};
 use bae_ipc::shm::Mapping;
 use bae_ipc::{protocol_output, read_message, write_message};
 
@@ -103,10 +103,20 @@ fn try_cli(path: &Path) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let at = FrameTime {
-        time: 0,
-        step: 1,
-        scale: 30,
+    let when = When {
+        at: FrameTime {
+            time: 0,
+            step: 1,
+            scale: 30,
+        },
+        scale: 1.0,
+        layer: LayerTimes {
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 10.0,
+            stretch: 1.0,
+        },
+        linear: false,
     };
     let mut failed = false;
     for i in 0..file.effects.len() {
@@ -146,7 +156,7 @@ fn try_cli(path: &Path) -> ExitCode {
         for depth in depths {
             let input_rect = Rect::sized(64, 64);
             let rendered = module
-                .bounds(&instance, at, 1.0, &values, input_rect, depth)
+                .bounds(&instance, &when, &values, input_rect, depth)
                 .and_then(|bounds| {
                     let mut pixels = grey(depth);
                     let mut out = vec![
@@ -158,8 +168,7 @@ fn try_cli(path: &Path) -> ExitCode {
                     module
                         .render(
                             &mut instance,
-                            at,
-                            1.0,
+                            &when,
                             &values,
                             &mut World {
                                 width: 64,
@@ -299,7 +308,18 @@ impl State {
                     };
                     match self.instance(instance).and_then(|(module, instance)| {
                         module
-                            .render(instance, at, frame.scale, &values, &mut input, &mut output)
+                            .render(
+                                instance,
+                                &When {
+                                    at,
+                                    scale: frame.scale,
+                                    layer: frame.layer,
+                                    linear: frame.linear,
+                                },
+                                &values,
+                                &mut input,
+                                &mut output,
+                            )
                             .map_err(|e| e.to_string())
                     }) {
                         Ok(()) => Reply::Rendered,
@@ -323,7 +343,18 @@ impl State {
                 };
                 match self.instance(instance).and_then(|(module, instance)| {
                     module
-                        .bounds(instance, at, frame.scale, &values, input, frame.depth)
+                        .bounds(
+                            instance,
+                            &When {
+                                at,
+                                scale: frame.scale,
+                                layer: frame.layer,
+                                linear: frame.linear,
+                            },
+                            &values,
+                            input,
+                            frame.depth,
+                        )
                         .map_err(|e| e.to_string())
                 }) {
                     Ok(r) => Reply::Bounds(r),

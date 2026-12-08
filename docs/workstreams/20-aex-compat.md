@@ -83,10 +83,16 @@
     - AE 自带的 Mocha AE：在 SEQUENCE_SETUP 失败，之前要过 AEGP Stream、Keyframe、Dynamic Stream、Comp 和 PF Color Settings。
     - mocha shape：要 PF AE Private Effect Suite。
   - 还没做：Paramarama 要 PF_CONVOLVE，Supervisor 要 AEGP Utility / App / Param Utils，等真实插件用到时再补。不是 SmartFX 的老式扩展缓冲（FRAME_SETUP 改输出尺寸）也还没做。
-- [x] P3b 第四批（2026-12-08）：Mocha AE 能载入，插件的自定义数据能用。
+- [x] P3b 第四批（2026-12-08）：Windows 上能找到插件，Mocha AE 能载入，插件的自定义数据能用。
+  - 修复 Windows 上一个 PiPL 都读不到（5090 实测 found=0）：rc.exe 把资源类型 "PiPL" 存成 "PIPL"，现在不分大小写比较。测试用 llvm-rc + lld-link 编出的真实结构 `.aex`（`crates/bae-aex-host/tests/data`）。
   - AE 一定会提供的 AEGP suite（Stream、Keyframe、Dynamic Stream、Comp、Utility、Layer、Effect、PF Interface 等 36 个）和 PF Color Settings 都提供给插件。其中还没实现的函数一律报"未提供"（日志里写明 suite 名和函数序号）并返回错误。
     - AE 自带的 Mocha AE 能通过各项设置，8 / 16 / 32 位都能渲染。没有跟踪数据时原样输出图层，和 AE 里空的 Mocha AE 一样。
-    - 渲染时它只调用三个函数：AEGP_GetEffectLayer，以及 Layer Suite 的 GetLayerInPoint / GetLayerDuration；失败时它自己能处理。
+    - 渲染时它会问效果所在的图层、图层的入点和时长、图层所在的合成，以及工作色彩空间（是否用 OCIO，工作空间的近似 gamma）。这些现在都有真实的回答：
+      - BAE 把图层的起点、入点、出点和时间伸缩，以及工作空间是否线性，随每帧传给辅助进程。为此 `EffectParams` 新增了 `layer_out`（图层出点）。
+      - AEGP_GetEffectLayer、GetLayerParentComp、GetLayerInPoint、GetLayerDuration（图层时间和合成时间两种模式）。
+      - Color Settings 的 IsOCIOColorManagementUsed（否）、GetNewWorkingSpaceColorProfile、GetColorProfileApproximateGamma（线性时是 1.0，否则是 2.2）、DisposeColorProfile。
+      - 现在 `try` 跑 Mocha AE，没有任何"未提供"。
+    - 注意：suite 的版本号不是结构体的编号。例如 Mocha 要的 Layer v14 是 AEGP_LayerSuite8，Comp v21 是 AEGP_CompSuite10，Color Settings v6 是 AEGP_ColorSettingsSuite5。
   - 自定义数据参数（PF_Param_ARBITRARY_DATA）：
     - 描述插件时，用插件自己的 FLATTEN 把默认值存成 BAE 的 bytes 参数默认值。
     - 渲染时用 UNFLATTEN 交给插件，帧结束后用 DISPOSE 释放。
@@ -94,7 +100,7 @@
     - 协议里这部分数据用 base64 传（复用 bae-model 的 `base64_bytes`）。
   - 打开工程时，如果 AE 插件还在后台注册，读工程的线程会等注册完成（bae-app 的 `PendingRegistrations`）；否则这些效果会变成占位效果，参数值也会丢。File ▸ Import 在界面线程上执行，不等待。
   - 测试示例新增 ColorGrid（自定义数据）：默认值展开后，第一个格子是橙色；改成蓝色后，辅助进程和 BAE 的 GPU 渲染里那个格子都变蓝。
-- [ ] 下一批：Mocha AE 用到的 AEGP 函数（效果所在图层、图层入点和时长，要 BAE 把图层信息传给辅助进程）；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
+- [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

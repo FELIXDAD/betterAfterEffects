@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use bae_aex_host::caps::EffectCaps;
-use bae_aex_host::ipc::{Depth, Frame, FrameTime, Rect, Runner, RunnerError};
+use bae_aex_host::ipc::{Depth, Frame, FrameTime, LayerTimes, Rect, Runner, RunnerError};
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_gpu::transfer::{self, TextureReadback, TextureRegion};
 use bae_gpu::wgpu;
@@ -184,6 +184,17 @@ impl AexEffect {
         }
     }
 
+    /// Where the effect's layer is in its comp.
+    fn layer(params: &EffectParams<'_>) -> LayerTimes {
+        let stretch = params.layer_time_scale;
+        LayerTimes {
+            start: params.comp_time.as_seconds() - params.time.as_seconds() * stretch,
+            in_point: params.layer_in.as_seconds(),
+            out_point: params.layer_out.as_seconds(),
+            stretch,
+        }
+    }
+
     fn at(params: &EffectParams<'_>) -> FrameTime {
         let rate = params.frame_rate;
         FrameTime {
@@ -286,6 +297,8 @@ impl AexEffect {
                 right: out.x0 + ow as i32,
                 bottom: out.y0 + oh as i32,
             },
+            layer: Self::layer(params),
+            linear: params.linear,
         };
         let values = self.values(params, s);
         let pixels = self.plugin.with_runner(|r| {
@@ -325,6 +338,8 @@ impl Effect for AexEffect {
             depth: self.depth(params),
             scale: params.scale,
             output: Rect::default(),
+            layer: Self::layer(params),
+            linear: params.linear,
         };
         let values = self.values(params, 1.0 / params.scale);
         match self

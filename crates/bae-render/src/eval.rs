@@ -317,6 +317,7 @@ impl<'a> MockPass<'a> {
             out.start_time = start;
             out.time_scale = if stretch == 0.0 { 1.0 } else { stretch / 100.0 };
             out.in_point = in_point;
+            out.out_point = out_point;
             out.active = in_point <= time && time < out_point && solo_ok && guide_ok;
             out.visible = boolean(layer, "enabled", local).unwrap_or(true);
             out.adjustment =
