@@ -11,7 +11,6 @@ use egui_kittest::kittest::Queryable as _;
 fn write_extension(home: &Path) {
     let dir = home.join("data/CEP/extensions/bae.test.panel");
     fs::create_dir_all(dir.join("CSXS")).unwrap();
-    fs::create_dir_all(dir.join("META-INF")).unwrap();
     fs::write(dir.join("index.html"), "<p>panel</p>").unwrap();
     fs::write(
         dir.join("CSXS/manifest.xml"),
@@ -25,11 +24,7 @@ fn write_extension(home: &Path) {
 </ExtensionManifest>"#,
     )
     .unwrap();
-    fs::write(
-        dir.join(bae_cep::signature::SIGNATURES),
-        bae_cep::signature::file_manifest(&dir).unwrap(),
-    )
-    .unwrap();
+    bae_cep::signature::sign(&dir).unwrap();
 }
 
 #[test]

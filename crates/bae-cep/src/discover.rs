@@ -132,12 +132,7 @@ mod tests {
         )
         .unwrap();
         if signed {
-            std::fs::create_dir_all(dir.join("META-INF")).unwrap();
-            std::fs::write(
-                dir.join(crate::signature::SIGNATURES),
-                crate::signature::file_manifest(&dir).unwrap(),
-            )
-            .unwrap();
+            crate::signature::sign(&dir).unwrap();
         }
         dir
     }
