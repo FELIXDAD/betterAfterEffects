@@ -756,7 +756,7 @@ fn scale_basis(style: &TextStyle) -> Affine {
 
 fn spacing(style: &TextStyle) -> f64 {
     size(style)
-        * (style.tracking / 1000.
+        * (style.tracking / 1000. * h_scale(style)
             + if style.faux_bold {
                 2. * FAUX_BOLD_OFFSET_EM
             } else {
