@@ -454,6 +454,78 @@ fn strings_numbers_and_math() {
 }
 
 #[test]
+fn regular_expressions() {
+    for (src, result) in [
+        (
+            "var m = /(\\d+)-(\\w+)/.exec('ab 12-cd ef'); return [m.join('|'), m.index, m.input]",
+            "12-cd|12|cd,3,ab 12-cd ef",
+        ),
+        (
+            "var re = /a(\\d)/g, s = 'a1 a2 a3', out = [], m; while ((m = re.exec(s)) != null) out.push(m[1] + '@' + re.lastIndex); return out.join() + ' ' + re.lastIndex",
+            "1@2,2@5,3@8 0",
+        ),
+        (
+            "return [/^x/i.test('Xy'), /^x/.test('Xy'), /b$/m.test('ab\\nc')]",
+            "true,false,true",
+        ),
+        (
+            "return 'a1b22c333'.match(/\\d+/g).join() + ' ' + 'a1b2'.match(/(\\d)/).index + ' ' + 'ab'.match(/x/g)",
+            "1,22,333 1 null",
+        ),
+        (
+            "return ['abc'.search(/c/), 'abc'.search('z'), 'a.c'.search('.')]",
+            "2,-1,0",
+        ),
+        (
+            "return 'John Smith'.replace(/(\\w+)\\s(\\w+)/, '$2, $1')",
+            "Smith, John",
+        ),
+        (
+            "return 'aaa'.replace(/a/g, 'b') + 'aaa'.replace('a', 'b') + 'x'.replace('x', '$&$&$$')",
+            "bbbbaaxx$",
+        ),
+        (
+            "return 'a-b'.replace(/(\\w)/g, function (m, p1, off, s) { return p1.toUpperCase() + off + s.length })",
+            "A03-B23",
+        ),
+        (
+            "return 'abc'.replace(/b/, \"$'$`\") + 'a'.replace(/(x)?a/, '[$1]') + 'ab'.replace(/(?:)/g, '-')",
+            "acac[]-a-b-",
+        ),
+        (
+            "return ['a1b2c'.split(/\\d/), 'a1b2c'.split(/(\\d)/), 'abc'.split(/(?:)/), 'a,b,c'.split(',', 2)].join('|')",
+            "a,b,c|a,1,b,2,c|a,b,c|a,b",
+        ),
+        (
+            "return [''.split(/x/).length, ''.split(/(?:)/).length, 'ab'.split().length]",
+            "1,0,1",
+        ),
+        (
+            "/(b)(c)/.exec('abcd'); return [RegExp.$1, RegExp.$2, RegExp.lastMatch, RegExp.leftContext, RegExp.rightContext, RegExp.lastParen, RegExp['$&'], RegExp.$3 === ''].join()",
+            "b,c,bc,a,d,c,bc,true",
+        ),
+        (
+            "return [/b/('abc')[0], typeof /x/, String(/a\\/b/gi), /x/g.global + '' + /x/.ignoreCase]",
+            "b,function,/a\\/b/gi,truefalse",
+        ),
+        (
+            "var a = /x/g, b = RegExp(a), c = new RegExp(a); return [a === b, a === c, new RegExp('a+', 'mg').source, RegExp('q', 'i').ignoreCase, new RegExp().test('z')]",
+            "true,false,a+,true,true",
+        ),
+        (
+            "try { new RegExp('a(') } catch (e) { return e.name }",
+            "SyntaxError",
+        ),
+        (
+            "try { new RegExp('a', 'gg') } catch (e) { return e.name }",
+            "SyntaxError",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+}
+
+#[test]
 fn eval_with_and_globals() {
     assert_eq!(
         run("var o = eval('({a: 1, b: [2, 3]})'); return o.b[1]"),

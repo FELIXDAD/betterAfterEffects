@@ -11,6 +11,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
 use crate::compile::Code;
+use crate::regexp::Regex;
 use crate::vm::NativeFn;
 
 /// An immutable UTF-16 string.
@@ -268,6 +269,8 @@ pub enum Kind {
     String(Str),
     /// A for-in walk: the keys left.
     Keys(Vec<Value>, usize),
+    /// A regular expression (callable: `re(s)` is `re.exec(s)`).
+    RegExp(Rc<Regex>),
 }
 
 pub struct Object {
@@ -418,7 +421,8 @@ impl Heap {
                 | Kind::Native { .. }
                 | Kind::Boolean(_)
                 | Kind::Number(_)
-                | Kind::String(_) => {}
+                | Kind::String(_)
+                | Kind::RegExp(_) => {}
             }
         }
         let mut live = 0;

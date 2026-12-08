@@ -16,6 +16,7 @@ use crate::ast::{BinaryOp, UnaryOp};
 use crate::compile::{Code, Op, Reg, Slot};
 use crate::heap::*;
 use crate::number::{number_to_string, string_to_number};
+use crate::regexp::{Captures, Failed, Flags, Regex, Regexps};
 
 /// A native function: `this`, the arguments, whether called with `new`.
 pub type NativeFn = fn(&mut Vm, &NativeCall) -> Result<Value, Value>;
@@ -86,6 +87,8 @@ pub struct Realm {
     pub boolean_proto: Obj,
     pub error_protos: [Obj; 9],
     pub eval: Obj,
+    pub regexp_proto: Obj,
+    pub regexp_ctor: Obj,
 }
 
 /// Atoms the VM uses itself.
@@ -102,6 +105,7 @@ pub struct Names {
     pub value_of: Atom,
     pub arguments: Atom,
     pub number: Atom,
+    pub last_index: Atom,
 }
 
 struct Frame {
@@ -136,6 +140,10 @@ pub struct Vm {
     /// The top frame's program counter (`Frame::pc` holds it for the
     /// frames below).
     pc: usize,
+    /// libregexp's runtime, made at the first regular expression.
+    regexps: Option<Regexps>,
+    /// The last successful match (`RegExp.$1`, `RegExp.lastMatch` …).
+    pub last_match: Option<(Str, Captures)>,
     reentry: u32,
     /// Set from another thread to stop the running script.
     pub interrupt: Arc<AtomicBool>,
@@ -167,6 +175,7 @@ impl Vm {
             value_of: atoms.intern_str("valueOf"),
             arguments: atoms.intern_str("arguments"),
             number: atoms.intern_str("number"),
+            last_index: atoms.intern_str("lastIndex"),
         };
         let mut heap = Heap::default();
         let object_proto = heap.alloc(Object::new(None, Class::Object, Kind::Ordinary));
@@ -184,6 +193,7 @@ impl Vm {
         let number_proto = proto(Class::Number, Kind::Number(0.0));
         let boolean_proto = proto(Class::Boolean, Kind::Boolean(false));
         let global = proto(Class::Global, Kind::Ordinary);
+        let regexp_proto = proto(Class::Object, Kind::Ordinary);
         let base_error = proto(Class::Error, Kind::Ordinary);
         let mut error_protos = [base_error; 9];
         for p in error_protos.iter_mut().skip(1) {
@@ -199,6 +209,8 @@ impl Vm {
             boolean_proto,
             error_protos,
             eval: global,
+            regexp_proto,
+            regexp_ctor: global,
         };
         let mut vm = Vm {
             heap,
@@ -212,6 +224,8 @@ impl Vm {
             deadline: None,
             ticks: 0,
             pc: 0,
+            regexps: None,
+            last_match: None,
             file: Rc::from(""),
             throw_line: 0,
         };
@@ -364,14 +378,14 @@ impl Vm {
             Value::Number(_) => "number",
             Value::String(_) => "string",
             Value::Object(o) => match self.heap.get(*o).kind {
-                Kind::Closure { .. } | Kind::Native { .. } => "function",
+                Kind::Closure { .. } | Kind::Native { .. } | Kind::RegExp(_) => "function",
                 _ => "object",
             },
         }
     }
 
     pub fn is_callable(&self, v: &Value) -> bool {
-        matches!(v, Value::Object(o) if matches!(self.heap.get(*o).kind, Kind::Closure { .. } | Kind::Native { .. }))
+        matches!(v, Value::Object(o) if matches!(self.heap.get(*o).kind, Kind::Closure { .. } | Kind::Native { .. } | Kind::RegExp(_)))
     }
 
     pub fn to_boolean(&self, v: &Value) -> bool {
@@ -501,6 +515,12 @@ impl Vm {
 
     /// `o[key]`, along the prototype chain.
     pub fn get(&mut self, o: Obj, key: Key) -> Result<Value, Value> {
+        if o == self.realm.regexp_ctor
+            && let Key::Atom(a) = key
+            && let Some(v) = crate::builtins::regexp_static(self, a)
+        {
+            return Ok(v);
+        }
         let mut cur = Some(o);
         while let Some(c) = cur {
             if let Some(v) = self.get_own(c, key) {
@@ -1089,6 +1109,15 @@ impl Vm {
                     },
                 )
             }
+            Kind::RegExp(_) => crate::builtins::regexp_exec(
+                self,
+                &NativeCall {
+                    this: Value::Object(o),
+                    args,
+                    construct: false,
+                    callee: o,
+                },
+            ),
             Kind::Closure { .. } => {
                 if self.reentry >= MAX_REENTRY {
                     return self.throw(ErrorKind::Internal, "Stack overrun");
@@ -1687,11 +1716,17 @@ impl Vm {
                     reg!(d) = Value::Object(self.new_array(elems));
                 }
                 Op::Hole(r) => reg!(r) = Value::Hole,
-                Op::RegExp(_, _) => {
-                    return self.throw(
-                        ErrorKind::Syntax,
-                        "Regular expressions are not supported yet",
-                    );
+                Op::RegExp(d, i) => {
+                    let literal = &code.regexps[i as usize];
+                    let re = match literal.compiled.get() {
+                        Some(re) => re.clone(),
+                        None => {
+                            let (pattern, flags) = (literal.pattern.clone(), literal.flags.clone());
+                            let re = self.compile_regexp(pattern, &flags.units)?;
+                            literal.compiled.get_or_init(|| re).clone()
+                        }
+                    };
+                    reg!(d) = Value::Object(self.regexp_object(re));
                 }
                 Op::Closure(d, i) => {
                     let scope = self.frames.last().unwrap().scope;
@@ -1981,7 +2016,75 @@ impl Vm {
                 self.enter_closure(o, this, &args, construct, Some(dst), false)?;
                 Ok(None)
             }
+            Kind::RegExp(_) if !construct => {
+                let call = NativeCall {
+                    this: Value::Object(o),
+                    args,
+                    construct,
+                    callee: o,
+                };
+                self.reentry += 1;
+                let r = crate::builtins::regexp_exec(self, &call);
+                self.reentry -= 1;
+                self.stack[dst] = r?;
+                Ok(None)
+            }
             _ => fail(self, f),
+        }
+    }
+
+    /// Compiles a regular expression (`flags` from "gim").
+    pub fn compile_regexp(&mut self, source: Str, flags: &[u16]) -> Result<Rc<Regex>, Value> {
+        let Some(flags) = Flags::parse(flags) else {
+            let text = String::from_utf16_lossy(flags);
+            return self.throw(
+                ErrorKind::Syntax,
+                &format!("Invalid regular expression flags {text}"),
+            );
+        };
+        let interrupt = self.interrupt.clone();
+        let regexps = self.regexps.get_or_insert_with(|| Regexps::new(interrupt));
+        match regexps.compile(source, flags) {
+            Ok(re) => Ok(Rc::new(re)),
+            Err(message) => self.throw(ErrorKind::Syntax, &message),
+        }
+    }
+
+    /// A new RegExp object for `re` (`lastIndex` 0).
+    pub fn regexp_object(&mut self, re: Rc<Regex>) -> Obj {
+        let proto = self.realm.regexp_proto;
+        let fixed = READ_ONLY | DONT_ENUM | DONT_DELETE;
+        let source = Value::String(re.source.clone());
+        let flags = re.flags;
+        let o = self
+            .heap
+            .alloc(Object::new(Some(proto), Class::RegExp, Kind::RegExp(re)));
+        self.define(o, "source", source, fixed);
+        self.define(o, "global", Value::Bool(flags.global), fixed);
+        self.define(o, "ignoreCase", Value::Bool(flags.ignore_case), fixed);
+        self.define(o, "multiline", Value::Bool(flags.multiline), fixed);
+        self.define(o, "lastIndex", Value::Number(0.0), DONT_ENUM | DONT_DELETE);
+        o
+    }
+
+    /// The first match of `re` in `text` at or after `start`; a match
+    /// becomes `RegExp.lastMatch` and the rest.
+    pub fn regexp_match(
+        &mut self,
+        re: &Regex,
+        text: &Str,
+        start: usize,
+    ) -> Result<Option<Captures>, Value> {
+        let interrupt = self.interrupt.clone();
+        let regexps = self.regexps.get_or_insert_with(|| Regexps::new(interrupt));
+        match regexps.exec(re, &text.units, start, self.deadline) {
+            Ok(Some(m)) => {
+                self.last_match = Some((text.clone(), m.clone()));
+                Ok(Some(m))
+            }
+            Ok(None) => Ok(None),
+            Err(Failed::Stopped) => self.throw(ErrorKind::Internal, "Execution halted"),
+            Err(Failed::OutOfMemory) => self.throw(ErrorKind::Internal, "Out of memory"),
         }
     }
 

@@ -155,7 +155,7 @@ pub struct Code {
     /// `(first op, line)`, in op order.
     pub lines: Vec<(u32, u32)>,
     pub strings: Vec<Str>,
-    pub regexps: Vec<(Str, String)>,
+    pub regexps: Vec<RegexpLiteral>,
     pub unsupported: Vec<&'static str>,
     pub functions: Vec<Rc<Code>>,
     pub handlers: Vec<Handler>,
@@ -186,6 +186,13 @@ pub struct Code {
     pub is_eval: bool,
     /// Names of the variables kept in registers (for error messages).
     pub locals: Vec<(Reg, Atom)>,
+}
+
+/// A regular expression literal, compiled the first time it runs.
+pub struct RegexpLiteral {
+    pub pattern: Str,
+    pub flags: Str,
+    pub compiled: std::cell::OnceCell<Rc<crate::regexp::Regex>>,
 }
 
 impl Op {
@@ -1854,9 +1861,11 @@ impl FnCompiler<'_> {
                 self.emit(Op::Move(dst, o));
             }
             Expr::RegExp { pattern, flags } => {
-                self.code
-                    .regexps
-                    .push((JsString::new(pattern.to_vec()), flags.clone()));
+                self.code.regexps.push(RegexpLiteral {
+                    pattern: JsString::new(pattern.to_vec()),
+                    flags: JsString::of(flags),
+                    compiled: std::cell::OnceCell::new(),
+                });
                 let i = self.code.regexps.len() as u32 - 1;
                 self.emit(Op::RegExp(dst, i));
             }

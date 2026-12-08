@@ -16,6 +16,7 @@ pub mod jsxbin;
 mod lexer;
 mod number;
 mod parser;
+mod regexp;
 pub mod vm;
 
 pub use heap::{Obj, Value};

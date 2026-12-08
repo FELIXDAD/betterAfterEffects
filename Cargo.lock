@@ -717,6 +717,9 @@ dependencies = [
 [[package]]
 name = "bae-extendscript"
 version = "0.1.0"
+dependencies = [
+ "rquickjs-sys",
+]
 
 [[package]]
 name = "bae-gpu"
