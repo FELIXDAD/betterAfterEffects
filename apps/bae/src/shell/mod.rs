@@ -534,6 +534,10 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
+        #[cfg(any(target_os = "macos", windows))]
+        cep_host: None,
+        #[cfg(any(target_os = "macos", windows))]
+        cep_sessions: Default::default(),
     };
     shell.pending.extend(startup_ae.flatten());
     if global.smoke_test.is_none() {
@@ -660,6 +664,12 @@ struct Shell {
     /// The WebViews of open CEP panels (`crate::cep`).
     #[cfg(any(target_os = "macos", windows))]
     cep: cep_views::CepViews,
+    /// Answers CEP pages' synchronous calls (made with the first page).
+    #[cfg(any(target_os = "macos", windows))]
+    cep_host: Option<Arc<crate::cep::HostCalls>>,
+    /// The ExtendScript session of each open CEP panel's extension.
+    #[cfg(any(target_os = "macos", windows))]
+    cep_sessions: std::collections::HashMap<bae_ui::PanelId, String>,
 }
 
 /// Everything tied to the window and the current GPU device.
@@ -1327,7 +1337,8 @@ impl Shell {
         if language_changed
             && let Some(extensions) = self.app.resource::<Arc<crate::cep::Extensions>>()
         {
-            let environment = crate::cep::PageInfo::new(extensions.clone()).environment();
+            let extensions = extensions.clone();
+            let environment = crate::cep::PageInfo::new(extensions, self.cep_host()).environment();
             self.cep
                 .broadcast(|id| bae_cep::bridge::set_environment(&environment, id));
         }
@@ -1609,9 +1620,6 @@ impl Shell {
         if placements.is_empty() && self.cep.is_empty() {
             return;
         }
-        let Some(view) = self.view.as_ref() else {
-            return;
-        };
         let open = self.workspace.open_panels();
         let proxy = self.proxy.clone();
         let wake: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || {
@@ -1619,8 +1627,12 @@ impl Shell {
                 delay: Duration::ZERO,
             });
         });
-        let pages = crate::cep::PageInfo::new(extensions);
-        self.cep.sync(
+        let host = self.cep_host();
+        let Some(view) = self.view.as_ref() else {
+            return;
+        };
+        let pages = crate::cep::PageInfo::new(extensions, host);
+        let closed = self.cep.sync(
             &view.window,
             view.egui_ctx.zoom_factor(),
             placements,
@@ -1628,17 +1640,50 @@ impl Shell {
             &pages,
             &wake,
         );
+        // A closed panel's own engine (`#targetengine`) goes once no open
+        // panel uses it; AE's shared "main" stays.
+        for panel in closed {
+            if let Some(session) = self.cep_sessions.remove(&panel)
+                && session != "main"
+                && !self.cep_sessions.values().any(|s| *s == session)
+                && let Some(sessions) = self.app.resource::<bae_script::ScriptSessions>()
+            {
+                sessions.close(&session);
+            }
+        }
+    }
+
+    /// The handler of CEP pages' synchronous calls, made once.
+    #[cfg(any(target_os = "macos", windows))]
+    fn cep_host(&mut self) -> Arc<crate::cep::HostCalls> {
+        let (prefs, proxy) = (self.prefs.clone(), self.proxy.clone());
+        self.cep_host
+            .get_or_insert_with(|| {
+                let proxy = std::sync::Mutex::new(proxy);
+                Arc::new(crate::cep::HostCalls::new(prefs, move || {
+                    let proxy = proxy.lock().unwrap();
+                    let _ = proxy.send_event(UserEvent::Repaint {
+                        delay: Duration::ZERO,
+                    });
+                }))
+            })
+            .clone()
     }
 
     /// What CEP pages asked: `evalScript` runs in ExtendScript, events go to
-    /// every page, panels open and close.
+    /// every page, panels open and close; programs' output reaches its page.
     #[cfg(any(target_os = "macos", windows))]
     fn run_cep_messages(&mut self) {
         use bae_cep::bridge::{self, Message};
+        if let Some(host) = &self.cep_host {
+            for (panel, script) in host.take_outbox() {
+                self.cep.run(&panel, &script);
+            }
+        }
         for (panel, loaded, message) in self.cep.take() {
             match message {
                 Message::Eval { id, script } => {
-                    let result = self.cep_eval(&loaded, &script);
+                    let result = self.cep_eval(&panel, &loaded, &script);
                     if id != 0 {
                         self.cep.run(&panel, &bridge::reply(id, &result));
                     }
@@ -1671,11 +1716,18 @@ impl Shell {
     /// Runs `code` from `loaded`'s page in ExtendScript on the open project
     /// (one undo step, like a script run) and gives the callback's string.
     #[cfg(any(target_os = "macos", windows))]
-    fn cep_eval(&mut self, loaded: &crate::cep::Loaded, code: &str) -> String {
+    fn cep_eval(
+        &mut self,
+        panel: &bae_ui::PanelId,
+        loaded: &crate::cep::Loaded,
+        code: &str,
+    ) -> String {
+        let session = self.cep_session(panel, loaded);
         let inv = Invocation::with_params(
             bae_script::RUN_SCRIPT,
             serde_json::json!({
-                "source": crate::cep::eval_source(loaded, code),
+                "session": session,
+                "source": code,
                 "name": loaded.extension.id,
                 "file": loaded.extension.script_path,
             }),
@@ -1705,6 +1757,42 @@ impl Shell {
                 bae_cep::bridge::eval_result(Err(()))
             }
         }
+    }
+
+    /// The ExtendScript session of `panel`'s extension, its host script
+    /// (`ScriptPath`) run in it the first time, as AE does when it loads an
+    /// extension. Extensions share AE's "main" engine unless the host script
+    /// asks for its own with `#targetengine`.
+    #[cfg(any(target_os = "macos", windows))]
+    fn cep_session(&mut self, panel: &bae_ui::PanelId, loaded: &crate::cep::Loaded) -> String {
+        if let Some(session) = self.cep_sessions.get(panel) {
+            return session.clone();
+        }
+        let path = loaded.extension.script_path.as_ref();
+        let session = path
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|source| bae_script::target_engine(&source))
+            .unwrap_or_else(|| "main".to_owned());
+        if let Some(path) = path {
+            let inv = Invocation::with_params(
+                bae_script::RUN_SCRIPT,
+                serde_json::json!({
+                    "session": session,
+                    "source": format!("$.evalFile({});", serde_json::json!(path)),
+                    "name": loaded.extension.id,
+                    "file": path,
+                }),
+            );
+            let (_, output) = self.document.run_with_output(&inv);
+            if let Some(error) = serde_json::from_value::<bae_script::ScriptReport>(output)
+                .ok()
+                .and_then(|r| r.error)
+            {
+                tracing::warn!("CEP panel {}: host script: {error}", loaded.extension.id);
+            }
+        }
+        self.cep_sessions.insert(panel.clone(), session.clone());
+        session
     }
 
     /// Open Project, the unsaved changes dealt with: read the project on a
