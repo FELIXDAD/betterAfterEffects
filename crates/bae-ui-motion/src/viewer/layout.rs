@@ -91,7 +91,7 @@ impl CompositionViewer {
             let scale = ((rect.width() - 24.0) / w)
                 .min((rect.height() - 24.0) / h)
                 .clamp(0.01, 1.0 / ppp);
-            let camera = views.camera_of(pane, size);
+            let camera = views.camera_of(pane, size, info.pixel_aspect);
             let view = View {
                 aspect: 1.0,
                 origin: rect.center() - vec2(w, h) * scale / 2.0,

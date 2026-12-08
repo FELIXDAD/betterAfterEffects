@@ -256,12 +256,25 @@ impl Channel {
             })
     }
 
+    /// Connects and writes `message`. Every instance busy (the server is
+    /// between two clients): waits for one, as named-pipe clients do. No
+    /// instance at all: fails at once (nothing is running).
     fn send(&self, message: &[u8]) -> io::Result<()> {
+        use windows_sys::Win32::Foundation::ERROR_PIPE_BUSY;
+        use windows_sys::Win32::System::Pipes::WaitNamedPipeW;
         let name = String::from_utf16_lossy(&self.0[..self.0.len() - 1]);
-        OpenOptions::new()
-            .write(true)
-            .open(name)?
-            .write_all(message)
+        loop {
+            match OpenOptions::new().write(true).open(&name) {
+                Ok(mut pipe) => return pipe.write_all(message),
+                Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
+                    // SAFETY: a NUL-terminated pipe name.
+                    if unsafe { WaitNamedPipeW(self.0.as_ptr(), 2000) } == 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
     }
 }
 
@@ -296,16 +309,19 @@ fn create_pipe(pipe: &[u16]) -> io::Result<std::os::windows::io::OwnedHandle> {
     Ok(unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(handle) })
 }
 
-/// Waits for a client on `pipe`; `false` when the connection failed.
+/// Waits for a client on `pipe`; `false` when the connection failed. A
+/// client that connected before this call counts (`ERROR_PIPE_CONNECTED`),
+/// also one that already wrote and closed (`ERROR_NO_DATA`: what it wrote
+/// is still there to read).
 #[cfg(windows)]
 fn connect_pipe(pipe: &std::os::windows::io::OwnedHandle) -> bool {
     use std::os::windows::io::AsRawHandle as _;
-    use windows_sys::Win32::Foundation::{ERROR_PIPE_CONNECTED, GetLastError};
+    use windows_sys::Win32::Foundation::{ERROR_NO_DATA, ERROR_PIPE_CONNECTED, GetLastError};
     use windows_sys::Win32::System::Pipes::ConnectNamedPipe;
     // SAFETY: a live pipe handle, synchronous (no OVERLAPPED).
     unsafe {
         ConnectNamedPipe(pipe.as_raw_handle(), std::ptr::null_mut()) != 0
-            || GetLastError() == ERROR_PIPE_CONNECTED
+            || matches!(GetLastError(), ERROR_PIPE_CONNECTED | ERROR_NO_DATA)
     }
 }
 
@@ -377,6 +393,19 @@ mod tests {
         assert_eq!(rx.recv_timeout(timeout).unwrap(), paths);
         forward(dir.path(), "bae-test", &[]).unwrap();
         assert_eq!(rx.recv_timeout(timeout).unwrap(), Vec::<PathBuf>::new());
+        // Launches one right after another (quick double-clicks): none lost.
+        for i in 0..20 {
+            let path = [dir.path().join(format!("{i}.bae"))];
+            forward(dir.path(), "bae-test", if i % 2 == 0 { &path } else { &[] }).unwrap();
+        }
+        for i in 0..20 {
+            let want = if i % 2 == 0 {
+                vec![dir.path().join(format!("{i}.bae"))]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(rx.recv_timeout(timeout).unwrap(), want, "launch {i}");
+        }
         drop(running);
         assert!(forward(dir.path(), "bae-test", &paths).is_err());
     }

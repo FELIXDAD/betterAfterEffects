@@ -286,15 +286,14 @@ impl Library {
         std::mem::take(&mut *self.host.logs.lock())
     }
 
-    fn effect(&self, index: u32) -> Result<&LoadedEffect, CallError> {
-        self.effects
-            .get(index as usize)
-            .ok_or_else(|| CallError::Failed(format!("no effect #{index}")))
+    /// The host numbers effects from this library's own list.
+    fn effect(&self, index: u32) -> &LoadedEffect {
+        &self.effects[index as usize]
     }
 
     /// `pre_render` alone (ROI and bounds queries); frame data is released at once.
     pub fn pre_render(&self, frame: &FrameRequest) -> Result<PreRenderOut, CallError> {
-        let e = self.effect(frame.effect)?;
+        let e = self.effect(frame.effect);
         let values = param_values(&e.info.params, &frame.params);
         let info = render_info(frame, &values);
         let mut ctx = RenderCtx::new(frame, &values, None);
@@ -320,7 +319,7 @@ impl Library {
         input: &[u8],
         output: &mut [u8],
     ) -> Result<RenderOut, CallError> {
-        let e = self.effect(frame.effect)?;
+        let e = self.effect(frame.effect);
         let format = frame.format;
         let (input_rect, request) = (rect(frame.input), rect(frame.request));
         // Both callers size the buffers for exactly these rectangles.

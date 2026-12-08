@@ -148,24 +148,17 @@ pub enum VectorBackend {
     /// Vello's GPU compute pipelines (hardware adapters).
     Gpu,
     /// `vello_cpu` on the CPU, uploaded as a texture. Used on software adapters
-    /// (WARP on GPU-less Windows: Vello's compute pipelines crash the process there)
-    /// and when forced with `BAE_VECTOR_RENDERER=cpu`.
+    /// (WARP on GPU-less Windows: Vello's compute pipelines crash the process there).
     Cpu,
 }
 
-/// Environment variable that forces the vector backend: `cpu` or `gpu`
-/// (`gpu` also on software adapters, to reproduce driver problems).
-pub const BACKEND_ENV: &str = "BAE_VECTOR_RENDERER";
-
 impl VectorBackend {
-    /// The backend for `gpu`: CPU on software adapters, GPU otherwise, unless
-    /// [`BACKEND_ENV`] says otherwise.
+    /// The backend for `gpu`: CPU on software adapters, GPU otherwise.
     pub fn for_adapter(gpu: &GpuContext) -> Self {
-        match std::env::var(BACKEND_ENV).ok().as_deref() {
-            Some("cpu") => VectorBackend::Cpu,
-            Some("gpu") => VectorBackend::Gpu,
-            _ if gpu.adapter_info().device_type == wgpu::DeviceType::Cpu => VectorBackend::Cpu,
-            _ => VectorBackend::Gpu,
+        if gpu.adapter_info().device_type == wgpu::DeviceType::Cpu {
+            VectorBackend::Cpu
+        } else {
+            VectorBackend::Gpu
         }
     }
 }

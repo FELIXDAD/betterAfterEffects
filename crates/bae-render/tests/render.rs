@@ -1070,20 +1070,6 @@ fn bicubic_sampling_matches_ae() {
             w: img.width,
             data: img.data,
         };
-        if let Some(dir) = std::env::var_os("BAE_SHOTS") {
-            let name = if bicubic {
-                "bae_bicubic.png"
-            } else {
-                "bae_bilinear.png"
-            };
-            let f = std::fs::File::create(std::path::Path::new(&dir).join(name)).unwrap();
-            let mut e = png::Encoder::new(f, 80, 40);
-            e.set_color(png::ColorType::Rgba);
-            e.write_header()
-                .unwrap()
-                .write_image_data(&img.data)
-                .unwrap();
-        }
         let got: Vec<i32> = (25..35).map(|x| i32::from(img.px(x, 20)[0])).collect();
         for (g, a) in got.iter().zip(ae) {
             assert!(

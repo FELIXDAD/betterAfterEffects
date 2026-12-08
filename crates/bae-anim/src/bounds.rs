@@ -23,14 +23,9 @@ static BOUNDS: RwLock<Option<Arc<dyn SourceBounds>>> = RwLock::new(None);
 
 /// Registers how text and shapes are measured (once, at startup).
 pub fn set_source_bounds(bounds: Arc<dyn SourceBounds>) {
-    *BOUNDS
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(bounds);
+    *BOUNDS.write().unwrap() = Some(bounds);
 }
 
 pub(crate) fn source_bounds() -> Option<Arc<dyn SourceBounds>> {
-    BOUNDS
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
+    BOUNDS.read().unwrap().clone()
 }

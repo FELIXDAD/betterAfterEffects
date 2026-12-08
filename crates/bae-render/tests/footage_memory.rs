@@ -8,9 +8,6 @@
 //!
 //! `cargo test -p bae-render --release --test footage_memory -- --ignored --nocapture`
 //!
-//! `BAE_FOOTAGE_MEMORY=separate` gives each renderer a library of its own
-//! without a decoder budget, as renderers had before 12-03 (each opened its
-//! own decoders, up to six per movie, and kept a gigabyte of frames).
 //! `BAE_FOOTAGE_MEMORY_FILES=a.mp4;b.mp4` plays those movies instead of
 //! writing four (Windows writes 8-bit HEVC only; give real 10-bit files);
 //! `BAE_FOOTAGE_MEMORY_DIR=<dir>` keeps the written movies there for the
@@ -24,8 +21,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bae_media::{
-    AlphaMode, ColorInfo, CpuFrame, DecoderLimits, EncodeSettings, FrameCache, FrameRate,
-    MediaEncoders, MediaFormats, MediaLibrary, PixelAspect, PixelFormat, VideoCodec,
+    AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, MediaEncoders, MediaLibrary,
+    PixelAspect, PixelFormat, VideoCodec,
 };
 use bae_model::PrimPath;
 use bae_render::{FootageRef, LayerContent, RenderComp, RenderLayer, RenderRequest, Renderer};
@@ -145,7 +142,6 @@ fn footage_memory_with_several_renderers() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
-    let separate = std::env::var("BAE_FOOTAGE_MEMORY").is_ok_and(|v| v == "separate");
     let dir = tempfile::tempdir().unwrap();
     let keep = std::env::var_os("BAE_FOOTAGE_MEMORY_DIR").map(PathBuf::from);
     let movies: Vec<PathBuf> = match std::env::var("BAE_FOOTAGE_MEMORY_FILES") {
@@ -173,20 +169,6 @@ fn footage_memory_with_several_renderers() {
         .into_iter()
         .map(|cache| Renderer::with_config(gpu.clone(), config(cache)))
         .collect();
-    if separate {
-        for r in &mut renderers {
-            let library = MediaLibrary::new(
-                MediaFormats::builtin(),
-                Arc::new(FrameCache::new(bae_media::DEFAULT_CACHE_BUDGET)),
-            )
-            .with_decoder_limits(DecoderLimits {
-                budget: u64::MAX / 4,
-                extra_idle: Duration::from_secs(3),
-                idle: Duration::from_secs(365 * 86_400),
-            });
-            r.set_media_library(Arc::new(library));
-        }
-    }
     let report = |step: &str, renderers: &[Renderer]| {
         gpu.wait_idle().unwrap();
         let mut libraries: Vec<&Arc<MediaLibrary>> = Vec::new();
@@ -216,16 +198,7 @@ fn footage_memory_with_several_renderers() {
         resolution: bae_render::Resolution::Half,
         ..RenderRequest::full()
     };
-    println!(
-        "{} movies, {} layers, {}",
-        movies.len(),
-        movies.len() * 2,
-        if separate {
-            "a library per renderer (as before)"
-        } else {
-            "one library for all renderers"
-        }
-    );
+    println!("{} movies, {} layers", movies.len(), movies.len() * 2);
     report("start", &renderers);
     let (viewer, playback, live) = (0, 1, 2);
     let render = |renderers: &mut [Renderer], r: usize, frame: i64, request: &RenderRequest| {
@@ -270,14 +243,4 @@ fn footage_memory_with_several_renderers() {
     }
     std::thread::sleep(Duration::from_secs(12));
     report("left alone for 12 s", &renderers);
-    #[cfg(target_vendor = "apple")]
-    if std::env::var_os("BAE_FOOTAGE_MEMORY_CATEGORIES").is_some() {
-        let out = std::process::Command::new("footprint")
-            .arg(std::process::id().to_string())
-            .output()
-            .unwrap();
-        for line in String::from_utf8_lossy(&out.stdout).lines().take(16) {
-            println!("  {line}");
-        }
-    }
 }

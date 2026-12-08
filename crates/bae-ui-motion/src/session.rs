@@ -695,7 +695,7 @@ impl SharedSession {
     }
 
     pub fn lock(&self) -> MutexGuard<'_, Session> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.lock().unwrap()
     }
 
     /// A new or opened project in the same window: fresh view state on this

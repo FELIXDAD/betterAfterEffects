@@ -87,7 +87,7 @@ impl AeToolbar {
     }
 
     fn view(&self) -> std::sync::MutexGuard<'_, ViewState> {
-        self.view.lock().unwrap_or_else(|e| e.into_inner())
+        self.view.lock().unwrap()
     }
 }
 

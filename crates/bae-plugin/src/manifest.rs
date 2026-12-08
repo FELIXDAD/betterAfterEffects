@@ -1216,7 +1216,7 @@ impl Validator {
         let mut groups: Vec<&str> = Vec::new();
         let mut open_groups = Vec::<&str>::new();
         let mut progress = 0;
-        for (index, p) in e.params.iter().enumerate() {
+        for p in &e.params {
             self.context = format!("{base}, param \"{}\"", p.key);
             self.check(id::check_param_key(&p.key));
             if p.id == 0 || p.id > i32::MAX as u32 {
@@ -1266,7 +1266,7 @@ impl Validator {
                 groups.push(&p.key);
                 open_groups.push(&p.key);
             }
-            self.param(e, p, index);
+            self.param(e, p);
         }
         self.context = base.clone();
         match e.class {
@@ -1295,7 +1295,7 @@ impl Validator {
         self.context = base;
     }
 
-    fn param(&mut self, e: &EffectDecl, p: &ParamDecl, _index: usize) {
+    fn param(&mut self, e: &EffectDecl, p: &ParamDecl) {
         let t = p.ty;
         let wgsl = e.implementation == EffectImplementation::Wgsl;
         // Keys allowed per type.

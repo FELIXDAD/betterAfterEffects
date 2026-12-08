@@ -355,7 +355,7 @@ impl ScriptActions {
                 return;
             }
         };
-        let mut recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        let mut recent = self.recent.lock().unwrap();
         recent.record(path);
         recent.publish(&self.menu, &self.owner);
         run_source(

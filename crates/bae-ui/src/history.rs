@@ -63,7 +63,7 @@ impl HistoryLog {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        self.inner.lock().unwrap()
     }
 
     /// Label for the next recorded event (the command about to run).

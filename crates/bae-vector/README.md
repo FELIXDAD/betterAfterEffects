@@ -66,7 +66,6 @@ bae-anim EvaluatedLayer.contents ──► ShapeGroup（类型化的形状树）
 
 - 硬件适配器：Vello GPU（默认，最快）。
 - 软件适配器：`vello_cpu` 在 CPU 上栅格化，结果（预乘 `Rgba8Unorm`）上传成纹理交给合成器；**根本不创建 Vello 的 GPU 管线**。文字走 skrifa 字形轮廓 + `vello_cpu` 填充/描边，仿粗体、仿斜体、逐字符描边顺序与 GPU 路径一致。启动时打一条 `warn` 日志说明在用 CPU 栅格化。
-- 环境变量 `BAE_VECTOR_RENDERER=cpu|gpu` 强制选择（`gpu` 用于在软件适配器上复现驱动问题）。
 
 `vello_cpu` 0.1.0 本来就随 egui 的 epaint 链接进应用，不新增 crate。两个后端在同一画面上的差异只在抗锯齿边缘：`tests/cpu.rs` 在硬件适配器上逐像素对比（平均差 < 1%），在 WARP 上只跑 CPU 路径。
 
