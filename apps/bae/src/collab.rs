@@ -34,10 +34,16 @@ pub mod ids {
     pub const STOP: &str = "collab.stop";
     /// The status popup's Retry.
     pub const RETRY: &str = "collab.retry";
+    /// File ▸ Collaborate ▸ Work Offline (a toggle): the link closes until
+    /// it is chosen again; then what merged meanwhile is summarized.
+    pub const OFFLINE: &str = "collab.offline";
 }
 
 pub fn is_command(id: &str) -> bool {
-    matches!(id, ids::SHARE | ids::JOIN | ids::STOP | ids::RETRY)
+    matches!(
+        id,
+        ids::SHARE | ids::JOIN | ids::STOP | ids::RETRY | ids::OFFLINE
+    )
 }
 
 /// A folder that has been shared: the logs of the people editing it
@@ -227,7 +233,8 @@ pub fn collaborator(peer: PeerPresence) -> Collaborator {
 #[derive(Clone, Debug)]
 pub struct SyncView {
     pub folder: PathBuf,
-    pub status: ConnectionStatus,
+    /// `None`: working offline.
+    pub status: Option<ConnectionStatus>,
     /// The link's last skipped problem (the engine's text).
     pub last_error: Option<String>,
     /// Sublayers whose edits the folder does not take (a newer BAE wrote it).
@@ -249,6 +256,15 @@ impl SharedSync {
 
     pub fn is_sharing(&self) -> bool {
         self.0.lock().unwrap().is_some()
+    }
+
+    /// Shared, and working offline.
+    pub fn is_offline(&self) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|v| v.status.is_none())
     }
 }
 
@@ -296,7 +312,7 @@ pub fn failure_text(failure: Failure) -> &'static str {
 
 /// The engine's own text of what went wrong, for Details.
 fn details(view: &SyncView) -> Option<String> {
-    match &view.status.state {
+    match &view.status.as_ref()?.state {
         ConnectionState::Offline { error, .. } => Some(error.clone()),
         ConnectionState::Failed { reason, .. } => Some(reason.clone()),
         _ => view.last_error.clone(),
@@ -310,7 +326,10 @@ pub struct Badge;
 impl ToolbarBadge for Badge {
     fn ui(&self, ui: &mut Ui, resources: &bae_app::Resources) -> Option<Invocation> {
         let view = resources.get::<SharedSync>()?.get()?;
-        let (text, dot) = status_line(&view.status);
+        let (text, dot) = match &view.status {
+            Some(status) => status_line(status),
+            None => (tr("Working Offline").to_owned(), AMBER),
+        };
         let galley = ui.painter().layout_no_wrap(
             text.clone(),
             bae_ui::theme::body(),
@@ -349,12 +368,23 @@ impl ToolbarBadge for Badge {
                     });
             }
             ui.separator();
-            let retry = matches!(
-                view.status.state,
-                ConnectionState::Offline { .. } | ConnectionState::Failed { .. }
-            );
+            let retry = view.status.as_ref().is_some_and(|s| {
+                matches!(
+                    s.state,
+                    ConnectionState::Offline { .. } | ConnectionState::Failed { .. }
+                )
+            });
             if retry && ui.button(tr("Retry")).clicked() {
                 out = Some(Invocation::new(ids::RETRY));
+                ui.close();
+            }
+            let offline = if view.status.is_some() {
+                tr("Work Offline")
+            } else {
+                tr("Work Online")
+            };
+            if ui.button(offline).clicked() {
+                out = Some(Invocation::new(ids::OFFLINE));
                 ui.close();
             }
             if ui.button(tr("Stop Sharing")).clicked() {
@@ -415,7 +445,11 @@ pub const ZH: &[(&str, &str)] = &[
     ("Restore “{name}”", "恢复“{name}”"),
     ("Restore Automatic Snapshot", "恢复自动快照"),
     ("Restore Version", "恢复版本"),
+    (" ({n} more)", "（另有 {n} 项）"),
     ("Retry", "重试"),
+    ("Work Offline", "离线工作"),
+    ("Work Online", "联机工作"),
+    ("Working Offline", "正在离线工作"),
     (
         "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
         "只有项目文件夹 (.bae) 可以共享。请先将项目存储为 .bae 文件夹。",
