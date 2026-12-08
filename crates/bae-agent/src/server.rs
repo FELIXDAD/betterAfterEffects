@@ -557,7 +557,7 @@ impl BaeMcpServer {
                 let p: tools::HistoryListParams = parse(tool, args)?;
                 let list: Vec<Json> = ws
                     .history
-                    .checkpoints_where(|c| match p.kind {
+                    .checkpoints_where(&bae_sync::Line::Main, |c| match p.kind {
                         tools::HistoryKind::Named => !c.is_auto(),
                         tools::HistoryKind::Auto => c.is_auto(),
                         tools::HistoryKind::All => true,
@@ -592,6 +592,7 @@ impl BaeMcpServer {
                     )));
                 }
                 let cp = ws.history.create_checkpoint(
+                    &bae_sync::Line::Main,
                     &ws.project.stage,
                     session.identity().author(),
                     &p.name,

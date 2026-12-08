@@ -184,6 +184,7 @@ pub fn plan_import(
     let mut built: BTreeMap<PrimPath, PrimTree> = BTreeMap::new();
     let base_dir = file.parent().unwrap_or(Path::new("."));
     let project_dir = options.project_dir.as_deref().map(Path::new);
+    let search = crate::relink::ProjectSearch::new(base_dir, doc);
     for (old, tree, kind) in &items {
         let new = &placed[old];
         let mut t = (*tree).clone();
@@ -197,7 +198,7 @@ pub fn plan_import(
             "asset" => {
                 ctx.rewrite_tree(&mut t, &[], None);
                 ctx.report.assets.push(new.clone());
-                crate::relink::relink(&mut t, old, doc, base_dir, project_dir, &mut ctx.report);
+                crate::relink::relink(&mut t, old, doc, &search, project_dir, &mut ctx.report);
             }
             _ => ctx.rewrite_tree(&mut t, &[], None),
         }

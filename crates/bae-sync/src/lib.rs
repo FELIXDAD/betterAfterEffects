@@ -26,6 +26,7 @@
 //!
 //! This crate has no GPU, window or platform dependencies.
 
+mod branch;
 mod client;
 mod commands;
 mod conflicts;
@@ -37,6 +38,8 @@ pub mod history;
 #[cfg(feature = "hub")]
 mod hub;
 mod identity;
+mod lines;
+mod merge;
 mod ops;
 mod presence;
 mod protocol;
@@ -45,6 +48,7 @@ mod session;
 mod threaded;
 mod transport;
 
+pub use branch::{BranchId, Line};
 pub use client::ClientId;
 pub use commands::{RevertOutput, RevertParams, register_commands};
 pub use conflicts::{
@@ -60,14 +64,18 @@ pub use dir::{DirConfig, DirStats, DirTransport, LOG_FORMAT, LOG_VERSION};
 pub use docs::{DocSet, Imported, MemDocs};
 pub use error::SyncError;
 pub use history::{
-    AutoSnapshotStats, AutoSnapshots, Checkpoint, CheckpointId, CheckpointKind, History,
-    PrimChange, PrimDiff, ProjectDocs, ProjectVersion, Retention, RetentionTier, RevertScope,
-    VersionJson, VersionView,
+    AutoSnapshotStats, AutoSnapshots, Branch, Checkpoint, CheckpointId, CheckpointKind, History,
+    MergeRecord, PrimChange, PrimDiff, ProjectDocs, ProjectVersion, Retention, RetentionTier,
+    RevertScope, VersionJson, VersionView,
 };
 #[cfg(feature = "hub")]
 pub use hub::{ACCESS_HEADER, HubLimits, HubTransport, MAX_INCOMING_HEADER};
+pub use lines::{BRANCHES_DIR, Lines, Refreshed, fork};
+pub use merge::{
+    ConflictKind, MergeConflict, MergeReport, Prefer, PreparedMerge, apply_merge, prepare_merge,
+};
 pub use presence::{PeerPresence, Playhead, PresenceState};
-pub use protocol::{DocKey, Message, PROTOCOL_VERSION};
+pub use protocol::{BRANCHES_SINCE, BranchDoc, DocKey, Message, PROTOCOL_VERSION};
 pub use relay::{PeerHandle, Relay, RelayOutcome};
 pub use session::{PumpOutcome, SessionConfig, SyncSession, SyncStats};
 pub use threaded::ThreadedTransport;

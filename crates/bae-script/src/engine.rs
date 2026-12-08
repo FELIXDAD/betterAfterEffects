@@ -296,7 +296,7 @@ pub(crate) fn interactive_file(
     limit: Duration,
 ) -> Result<Json, String> {
     use crate::interactive::Request;
-    use std::sync::{Arc, Mutex, mpsc};
+    use std::sync::{Arc, Mutex};
     let rt = Runtime::new().map_err(|e| e.to_string())?;
     rt.set_memory_limit(MEMORY_LIMIT);
     rt.set_max_stack_size(JS_STACK);
@@ -308,23 +308,8 @@ pub(crate) fn interactive_file(
     let context = Context::full(&rt).map_err(|e| e.to_string())?;
     context.with(|ctx| {
         let generation = std::rc::Rc::new(Cell::new(0_u64));
-        let epoch = generation.clone();
-        let host_epoch = generation.clone();
-        let requests = endpoint.requests.clone();
         let run = || -> rquickjs::Result<Json> {
-            ctx.globals().set("__generation", Function::new(ctx.clone(), move || epoch.get())?)?;
-            ctx.globals().set("__host", Function::new(ctx.clone(), move |ctx: Ctx<'_>, method: String, args: String| {
-                let (reply, receive) = mpsc::sync_channel(0);
-                let args = serde_json::from_str(&args).map_err(|e| rquickjs::Exception::throw_message(&ctx, &format!("{e}")))?;
-                if requests.send(Request::Host(method, args, reply)).is_err() { return throw(&ctx, "script closed"); }
-                match receive.recv() {
-                    Ok((result, n)) => {
-                        host_epoch.set((host_epoch.get() & !0xffff_ffff) | u64::from(n));
-                        result.map(|v| v.to_string()).map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))
-                    }
-                    Err(_) => throw(&ctx, "script closed")
-                }
-            })?)?;
+            host_bridge(&ctx, endpoint.requests.clone(), generation.clone())?;
             ctx.globals().set("__uiWait", Function::new(ctx.clone(), move |ctx: Ctx<'_>, tree: String| {
                 let tree = serde_json::from_str(&tree).map_err(|e| rquickjs::Exception::throw_message(&ctx, &format!("{e}")))?;
                 if endpoint.requests.send(Request::Display(tree)).is_err() {return throw(&ctx, "script closed");}
@@ -352,6 +337,120 @@ pub(crate) fn interactive_file(
         };
         run().catch(&ctx).map_err(|e| describe(e, None))
     })
+}
+
+/// `__generation` and `__host` of a script running on its own thread: host
+/// calls go to the thread serving its command ([`crate::interactive::Request`]).
+fn host_bridge<'js>(
+    ctx: &Ctx<'js>,
+    requests: std::sync::mpsc::SyncSender<crate::interactive::Request>,
+    generation: std::rc::Rc<Cell<u64>>,
+) -> rquickjs::Result<()> {
+    use crate::interactive::Request;
+    use std::sync::mpsc;
+    let epoch = generation.clone();
+    ctx.globals().set(
+        "__generation",
+        Function::new(ctx.clone(), move || epoch.get())?,
+    )?;
+    ctx.globals().set(
+        "__host",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'_>, method: String, args: String| {
+                let (reply, receive) = mpsc::sync_channel(0);
+                let args = serde_json::from_str(&args)
+                    .map_err(|e| rquickjs::Exception::throw_message(&ctx, &format!("{e}")))?;
+                if requests.send(Request::Host(method, args, reply)).is_err() {
+                    return throw(&ctx, "script closed");
+                }
+                match receive.recv() {
+                    Ok((result, n)) => {
+                        generation.set((generation.get() & !0xffff_ffff) | u64::from(n));
+                        result
+                            .map(|v| v.to_string())
+                            .map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))
+                    }
+                    Err(_) => throw(&ctx, "script closed"),
+                }
+            },
+        )?,
+    )
+}
+
+/// A persistent session ([`crate::ScriptSessions`]): each source received
+/// runs in the same context, one after another; each ends with
+/// [`crate::interactive::Request::Done`].
+pub(crate) fn session(
+    code: std::sync::mpsc::Receiver<String>,
+    requests: std::sync::mpsc::SyncSender<crate::interactive::Request>,
+    limit: Duration,
+) {
+    use crate::interactive::Request;
+    use std::sync::{Arc, Mutex};
+    let fail = |e: String| {
+        let _ = requests.send(Request::Done(Err(e)));
+    };
+    let rt = match Runtime::new() {
+        Ok(rt) => rt,
+        Err(e) => return fail(e.to_string()),
+    };
+    rt.set_memory_limit(MEMORY_LIMIT);
+    rt.set_max_stack_size(JS_STACK);
+    let deadline = Arc::new(Mutex::new(Instant::now() + limit));
+    let timer = deadline.clone();
+    rt.set_interrupt_handler(Some(Box::new(move || {
+        Instant::now() >= *timer.lock().unwrap()
+    })));
+    let context = match Context::full(&rt) {
+        Ok(context) => context,
+        Err(e) => return fail(e.to_string()),
+    };
+    context.with(|ctx| {
+        let generation = std::rc::Rc::new(Cell::new(0_u64));
+        let setup = || -> rquickjs::Result<&'static HostCode> {
+            host_bridge(&ctx, requests.clone(), generation.clone())?;
+            ctx.globals().set(
+                "__uiWait",
+                Function::new(
+                    ctx.clone(),
+                    |ctx: Ctx<'_>, _tree: String| -> rquickjs::Result<String> {
+                        throw(
+                            &ctx,
+                            "ScriptUI windows are not available in this script session",
+                        )
+                    },
+                )?,
+            )?;
+            let host = host_code().map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))?;
+            host.api.load(&ctx)?.eval()?.1.finish::<()>()?;
+            Ok(host)
+        };
+        let host = match setup().catch(&ctx) {
+            Ok(host) => host,
+            Err(e) => return fail(describe(e, None)),
+        };
+        for source in code {
+            *deadline.lock().unwrap() = Instant::now() + limit;
+            // A new run: the prelude's caches start over.
+            generation.set((generation.get() & !0xffff_ffff) + (1 << 32));
+            let run = || -> rquickjs::Result<Json> {
+                let result = Program::File(&source).eval(&ctx, host)?;
+                if result.is_object() {
+                    return Ok(Json::Null);
+                }
+                let text = ctx
+                    .json_stringify(result)?
+                    .map(|s| s.to_string())
+                    .transpose()?;
+                Ok(serde_json::from_str(text.as_deref().unwrap_or("null")).unwrap_or(Json::Null))
+            };
+            let result = run().catch(&ctx).map_err(|e| describe(e, None));
+            if requests.send(Request::Done(result)).is_err() {
+                return;
+            }
+        }
+    });
 }
 
 pub(crate) fn execute(

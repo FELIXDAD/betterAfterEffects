@@ -489,6 +489,23 @@ impl Stage {
         .map(|(_, ev)| ev)
     }
 
+    /// An undo step for `author` that this stage did not make as a transaction:
+    /// `edits` revert it (in order), e.g. what puts the project back from a
+    /// merge imported from another line (`bae-sync`). Undo and redo treat it
+    /// like any other step; the redo stack is cleared as by a new step.
+    pub fn push_undo(&mut self, author: &AuthorId, label: &str, edits: Vec<Edit>) {
+        let stack = self.undo.entry(author.clone()).or_default();
+        stack.push(UndoEntry {
+            label: label.to_owned(),
+            edits,
+            group: None,
+        });
+        if stack.len() > self.undo_limit {
+            stack.remove(0);
+        }
+        self.redo.remove(author);
+    }
+
     /// `group`: the transaction's undo group and whether it named the step.
     #[allow(clippy::too_many_arguments)]
     fn finish(
