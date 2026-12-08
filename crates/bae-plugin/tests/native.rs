@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
+use bae_gpu::wgpu;
 use bae_model::{PrimPath, Value};
 use bae_plugin::native::library::Library;
 use bae_plugin::native::{
@@ -354,7 +355,10 @@ fn render_runner(
 ) -> Result<RenderOut, CallError> {
     runner.render(
         frame,
-        |dst| dst.copy_from_slice(input),
+        |dst| {
+            dst.copy_from_slice(input);
+            Ok(())
+        },
         |result, src| {
             output.copy_from_slice(src);
             result
@@ -433,6 +437,7 @@ fn rust_example_renders_out_of_process() {
                         resume
                             .recv_timeout(std::time::Duration::from_secs(10))
                             .unwrap();
+                        Ok(())
                     },
                     |_, pixels| assert!(pixels.iter().all(|v| *v == 0)),
                 )
@@ -607,6 +612,69 @@ fn the_cpu_node_matches_the_reference_on_the_gpu() {
     for (i, (g, s)) in got.iter().zip(&pixels_in).enumerate() {
         let want = [s[3] - s[0], s[3] - s[1], s[3] - s[2], s[3]];
         assert!(close(*g, want, 2e-3), "texel {i}: {g:?} vs {want:?}");
+    }
+    assert!(host.notices().take().is_empty());
+}
+
+/// 8-bit footage reaches effects in its own format; the output is a working
+/// (RGBA16F) image all the same.
+#[test]
+fn an_8_bit_input_renders_into_a_working_image() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        eprintln!("note: no GPU; skipping");
+        return;
+    };
+    let dir = scratch("invert-gpu-8bit");
+    if invert_package(&dir, &[], |m| m).is_none() {
+        return;
+    }
+    let mut host = PluginHost::with_config(config(true));
+    let mut reg = EffectRegistries::default();
+    let loaded = host
+        .load_from(&DirSource::new(&dir), Scope::User, &mut reg)
+        .expect("host load");
+    let effect = loaded.native_effects[0].clone();
+    let rect = IRect::new(0, 0, 4, 2);
+    let bytes: Vec<u8> = (0..8u8)
+        .flat_map(|i| [i * 30, 255 - i * 30, 128, 255])
+        .collect();
+    let texture = bae_gpu::transfer::create_texture_with_data(
+        &gpu,
+        &wgpu::TextureDescriptor {
+            label: Some("8-bit input"),
+            size: wgpu::Extent3d {
+                width: 4,
+                height: 2,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        },
+        &bytes,
+    )
+    .unwrap();
+    let input = bae_render::GpuImage::from_texture(texture, bae_render::ImageAlpha::Premultiplied);
+    let instance = RenderEffect {
+        path: PrimPath::new("/comps/main/layers/a/effects/fx").unwrap(),
+        effect: effect.def().match_name.clone(),
+        enabled: true,
+        params: vec![(1, Value::Float(100.0))],
+    };
+    let params = EffectParams::new(&instance);
+    let out = testing::render_effect(&gpu, effect.as_ref(), &params, &input, rect).unwrap();
+    assert_eq!(out.texture.format(), wgpu::TextureFormat::Rgba16Float);
+    let got = testing::read_pixels(&gpu, &out).unwrap();
+    for (i, g) in got.iter().enumerate() {
+        let s = bytes[i * 4..i * 4 + 4]
+            .iter()
+            .map(|&b| f32::from(b) / 255.0)
+            .collect::<Vec<_>>();
+        let want = [s[3] - s[0], s[3] - s[1], s[3] - s[2], s[3]];
+        assert!(close(*g, want, 4e-3), "texel {i}: {g:?} vs {want:?}");
     }
     assert!(host.notices().take().is_empty());
 }

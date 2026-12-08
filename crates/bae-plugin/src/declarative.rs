@@ -223,8 +223,8 @@ impl DeclarativeEffect {
     fn evaluate(&self, params: &EffectParams<'_>, layer: IRect) -> Values {
         let scale = params.scale;
         let layer_size = [
-            f64::from(layer.width()) / scale.max(1e-9),
-            f64::from(layer.height()) / scale.max(1e-9),
+            f64::from(layer.width()) / scale,
+            f64::from(layer.height()) / scale,
         ];
         let mut slots = Vec::with_capacity(self.slots.len());
         for s in &self.slots {
