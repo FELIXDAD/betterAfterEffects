@@ -8,7 +8,12 @@ use egui::{Key, Modifiers};
 use super::*;
 
 fn named(h: &Ui) -> Vec<bae_sync::Checkpoint> {
-    h.state().doc.versions().lock().history.named_checkpoints()
+    h.state()
+        .doc
+        .versions()
+        .lock()
+        .history
+        .named_checkpoints(&bae_sync::Line::Main)
 }
 
 #[test]
