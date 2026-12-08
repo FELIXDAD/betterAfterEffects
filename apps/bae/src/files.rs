@@ -951,6 +951,69 @@ mod tests {
         assert!(d.open.is_empty(), "the .aep is picked once");
     }
 
+    /// Save in the unsaved-changes question on a project read from an `.aep`
+    /// (closing it, the app's alert, quitting) is Save As `<name>.bae`: the
+    /// `.aep` is never written, even when its own name is picked.
+    #[test]
+    fn the_unsaved_question_saves_a_read_aep_as_bae() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Film.aep");
+        aep_fixture("t1", &aep);
+        let original = fs::read(&aep).unwrap();
+        let mut doc = Document::new(None);
+        let mut d = Script::default();
+        let read_aep_and_edit = |doc: &mut Document, d: &mut Script, edited: &str| {
+            d.open.push_back(Some(aep.clone()));
+            assert_eq!(cmd(doc, d, ids::OPEN_PROJECT), FileOutcome::Replaced);
+            edit(doc, edited);
+        };
+
+        // Close Project, Save, and the .aep's own name picked.
+        read_aep_and_edit(&mut doc, &mut d, "/Closed");
+        d.answers.push_back(UnsavedChoice::Save);
+        d.save.push_back(Some(aep.clone()));
+        assert_eq!(
+            cmd(&mut doc, &mut d, ids::CLOSE_PROJECT),
+            FileOutcome::Replaced
+        );
+        assert_eq!(d.asked, ["Film.aep"]);
+        assert_eq!(d.suggested, ["Film.bae"]);
+        assert_eq!(d.save_dirs, [Some(dir.path().to_owned())]);
+        assert_eq!(
+            fs::read(&aep).unwrap(),
+            original,
+            "the .aep is never written"
+        );
+        let mut saved = Document::new(None);
+        saved.open(&dir.path().join("Film.aep.bae")).unwrap();
+        assert!(has(&saved, "/Closed") && has(&saved, "/Top_Folder/Main_Comp"));
+
+        // The app's alert: Save runs Close Project again and asks where.
+        read_aep_and_edit(&mut doc, &mut d, "/Alerted");
+        let (outcome, alerts) = ask(&mut doc, &mut d, &Invocation::new(ids::CLOSE_PROJECT));
+        assert_eq!(outcome, FileOutcome::Cancelled);
+        assert_eq!(
+            alerts[0].alert.message,
+            "Save changes to “Film.aep” before closing?"
+        );
+        let save = alerts[0].then[0].clone().expect("Save");
+        d.save.push_back(Some(dir.path().join("Film.bae")));
+        assert_eq!(ask(&mut doc, &mut d, &save).0, FileOutcome::Replaced);
+        assert_eq!(d.suggested, ["Film.bae", "Film.bae"]);
+        assert_eq!(fs::read(&aep).unwrap(), original);
+        saved.open(&dir.path().join("Film.bae")).unwrap();
+        assert!(has(&saved, "/Alerted"));
+
+        // Quitting.
+        read_aep_and_edit(&mut doc, &mut d, "/Quit");
+        d.answers.push_back(UnsavedChoice::Save);
+        d.save.push_back(Some(dir.path().join("Quit.bae")));
+        assert!(confirm_discard(&mut doc, &mut d));
+        assert_eq!(d.suggested, ["Film.bae", "Film.bae", "Film.bae"]);
+        assert_eq!(fs::read(&aep).unwrap(), original);
+        assert_eq!(doc.location(), Some(dir.path().join("Quit.bae").as_path()));
+    }
+
     /// Increment and Save goes on in “Film 2.bae”, then “Film 3.bae”; Revert
     /// asks, then drops the changes since the last save (AE).
     #[test]
