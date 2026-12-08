@@ -410,7 +410,13 @@ pub(super) fn frame(
 ) {
     let tools = crate::tools::shared(cx.resources);
     // Layer > New > Text and the like: edit this layer now.
-    let request = tools.lock().edit_text_request.take();
+    let (request, select_all) = {
+        let mut t = tools.lock();
+        (
+            t.edit_text_request.take(),
+            std::mem::take(&mut t.edit_text_select_all),
+        )
+    };
     let request_started = request.is_some();
     if let Some(layer) = request {
         if let Some(e) = state.editing.take() {
@@ -425,7 +431,10 @@ pub(super) fn frame(
         } else {
             Tool::TypeHorizontal
         };
-        if let Some(e) = edit_layer(comp, info, &layer, None, requested_tool) {
+        if let Some(mut e) = edit_layer(comp, info, &layer, None, requested_tool) {
+            if select_all {
+                e.source_cursors = Some((0, e.buffer.chars().count()));
+            }
             tools.lock().set(requested_tool);
             session.lock().selected_layers = vec![layer];
             state.editing = Some(e);
@@ -712,7 +721,11 @@ pub(super) fn frame(
             screen_scale,
         );
     }
-    e.paint_field(ui, painter, view, cursor);
+    // New text becomes a text layer: AE's red label.
+    let label = e.layer.as_ref().map_or(bae_ui::theme::label_color(1), |l| {
+        super::layer_label_color(cx.stage, l)
+    });
+    e.paint_field(ui, painter, view, cursor, label);
     if e.refocus && !escape && !commit_key && !out.has_focus() {
         // Clicked elsewhere in the viewer: keep typing.
         out.request_focus();

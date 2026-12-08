@@ -2613,7 +2613,7 @@ fn paint_anchor_point(painter: &egui::Painter, ap: Pos2, c: egui::Color32) {
 }
 
 /// A layer's label color (Label 8 when it has none).
-fn layer_label_color(stage: &bae_model::Stage, layer: &PrimPath) -> egui::Color32 {
+pub(crate) fn layer_label_color(stage: &bae_model::Stage, layer: &PrimPath) -> egui::Color32 {
     let label = stage
         .prim(layer)
         .and_then(|v| query::static_value(&v, "label"))
