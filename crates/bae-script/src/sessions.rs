@@ -32,10 +32,7 @@ pub struct ScriptSessions(Arc<Mutex<HashMap<String, Session>>>);
 impl ScriptSessions {
     /// Ends session `name`: its globals go.
     pub fn close(&self, name: &str) {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(name);
+        self.0.lock().unwrap().remove(name);
     }
 
     pub(crate) fn run(
@@ -45,11 +42,7 @@ impl ScriptSessions {
         source: String,
     ) -> Reply {
         let limit = state.env.time_limit.unwrap_or(crate::TIME_LIMIT);
-        let taken = self
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(name);
+        let taken = self.0.lock().unwrap().remove(name);
         let session = match taken {
             Some(session) => session,
             None => Session::start(limit)?,
@@ -59,10 +52,7 @@ impl ScriptSessions {
         }
         let result = session.serve(state, limit);
         if result.as_ref().err().is_none_or(|e| e != ENDED) {
-            self.0
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(name.to_owned(), session);
+            self.0.lock().unwrap().insert(name.to_owned(), session);
         }
         result
     }
