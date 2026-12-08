@@ -41,20 +41,21 @@ impl AppModule for CollabUiModule {
     fn build(&self, app: &mut AppBuilder) {
         bae_ui::i18n::register(ZH);
         app.insert_resource(Arc::new(Dialogs::default()));
-        let _ = app.register(
+        // A registry refuses only an id already taken: these are this
+        // module's own.
+        app.register(
             "version_history",
             PanelKind::new("Version History", |spawn| {
                 Box::new(panel::VersionHistory::from_state(spawn.state))
             }),
-        );
-        let _ = app.register_arc::<dyn DialogHost>("bae-ui-collab", Arc::new(Host));
-        let _ = app.register_arc::<dyn ActionHandler>("bae-ui-collab", Arc::new(Actions));
-        let owner = app.current_owner();
-        app.registry::<ActionInfo>().batch(|tx| {
-            if !tx.contains(ids::SAVE_VERSION) {
-                let _ = tx.register(owner, ids::SAVE_VERSION, ActionInfo::new("Save Version..."));
-            }
-        });
+        )
+        .expect("the version_history panel is registered once");
+        app.register_arc::<dyn DialogHost>("bae-ui-collab", Arc::new(Host))
+            .expect("bae-ui-collab registers one dialog host");
+        app.register_arc::<dyn ActionHandler>("bae-ui-collab", Arc::new(Actions))
+            .expect("bae-ui-collab registers one action handler");
+        app.register(ids::SAVE_VERSION, ActionInfo::new("Save Version..."))
+            .expect("File ▸ Save Version… is this module's action");
     }
 }
 
@@ -64,7 +65,7 @@ pub(crate) struct Dialogs(Mutex<Option<panel::OpenDialog>>);
 
 impl Dialogs {
     fn open(&self, what: panel::Ask, resources: &Resources) {
-        let mut open = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut open = self.0.lock().unwrap();
         if open.is_none() {
             *open = Some(panel::OpenDialog::new(
                 what,
@@ -80,14 +81,14 @@ impl DialogHost for Host {
     fn is_open(&self, resources: &Resources) -> bool {
         resources
             .get::<Arc<Dialogs>>()
-            .is_some_and(|d| d.0.lock().unwrap_or_else(|e| e.into_inner()).is_some())
+            .is_some_and(|d| d.0.lock().unwrap().is_some())
     }
 
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         let Some(dialogs) = cx.resources.get::<Arc<Dialogs>>().cloned() else {
             return;
         };
-        let mut open = dialogs.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut open = dialogs.0.lock().unwrap();
         let Some(answer) = open.as_mut().and_then(|d| d.ui(ctx)) else {
             return;
         };

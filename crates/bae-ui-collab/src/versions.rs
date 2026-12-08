@@ -100,7 +100,7 @@ pub struct SharedVersions(Arc<Mutex<Versions>>);
 
 impl SharedVersions {
     pub fn lock(&self) -> MutexGuard<'_, Versions> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.lock().unwrap()
     }
 }
 
