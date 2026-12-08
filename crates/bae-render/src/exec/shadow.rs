@@ -9,7 +9,6 @@ use bae_gpu::wgpu;
 use glam::{DAffine2, DVec2};
 use rustc_hash::FxHashMap;
 
-use crate::error::RenderError;
 use crate::geom::IRect;
 use crate::gpu::{BlendKind, DrawData, Variant, flags};
 use crate::graph::{CompositeNode, NodeId};
@@ -107,7 +106,7 @@ impl super::ExecCtx<'_> {
         atlas: &GpuImage,
         slots: &FxHashMap<NodeId, [u32; 2]>,
         outputs: &[Option<GpuImage>],
-    ) -> Result<(), RenderError> {
+    ) {
         let device = self.gpu.device();
         let size = atlas.texture_size();
         let mut draws = Vec::with_capacity(slots.len());
@@ -165,7 +164,7 @@ impl super::ExecCtx<'_> {
             .composite(device, self.format, kind, Variant::Plain)
         else {
             self.incomplete = true;
-            return Ok(());
+            return;
         };
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, self.draws_group, &[]);
@@ -175,7 +174,6 @@ impl super::ExecCtx<'_> {
             pass.draw(0..6, n..n + 1);
             self.draw_calls += 1;
         }
-        Ok(())
     }
 }
 

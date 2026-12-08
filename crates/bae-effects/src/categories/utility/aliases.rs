@@ -529,9 +529,7 @@ const OUTPUT_PROFILES: &[&str] = &[
 
 // Cineon controls describe an OCIO LogAffineTransform. Code values are in
 // 10-bit film density units; the black and white points anchor the linear side.
-pub(crate) fn cineon_processor(
-    s: [f64; 9],
-) -> Result<bae_color::ColorTransform, bae_color::ColorError> {
+pub(crate) fn cineon_processor(s: [f64; 9]) -> bae_color::ColorTransform {
     use bae_color::{ColorOp, ColorTransform, LogOp};
     let make = |black: f64, white: f64, lo: f64, hi: f64, gamma: f64, inverse: bool| {
         let slope = 300. / gamma.max(0.01);
@@ -549,11 +547,11 @@ pub(crate) fn cineon_processor(
         })])
     };
     let grade = make(s[1], s[3], s[7], s[8], s[5], s[0] as i32 != 1);
-    Ok(if s[0] as i32 == 3 {
+    if s[0] as i32 == 3 {
         grade.then(&make(95., 685., 0., 1., 1.7, false))
     } else {
         grade
-    })
+    }
 }
 pub(crate) fn profile_processor(
     s: [i64; 9],
@@ -617,7 +615,7 @@ mod tests {
     use super::*;
     #[test]
     fn cineon_code_points_and_project_profile() {
-        let t = cineon_processor([2., 95., 0., 685., 0., 1.7, 20., 0., 1.]).unwrap();
+        let t = cineon_processor([2., 95., 0., 685., 0., 1.7, 20., 0., 1.]);
         let rgb = t.apply_f64([95. / 1023., 685. / 1023., 685. / 1023.]);
         assert!(rgb[0].abs() < 1e-6 && (rgb[1] - 1.).abs() < 1e-6);
         let rgb = [0.2, 0.5, 0.8];

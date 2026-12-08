@@ -76,7 +76,8 @@ pub fn clip_params(params: &Json) -> Json {
 pub fn unix_ms_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+        .unwrap()
+        .as_millis() as u64
 }
 
 struct Inner {
@@ -140,7 +141,7 @@ impl AuditLog {
         entry.seq = inner.next_seq;
         inner.next_seq += 1;
         if let Some(file) = inner.sink.as_mut() {
-            let line = serde_json::to_string(&entry).unwrap_or_default();
+            let line = serde_json::to_string(&entry).unwrap();
             if let Err(e) = writeln!(file, "{line}").and_then(|()| file.flush()) {
                 tracing::warn!("audit log write failed: {e}");
             }

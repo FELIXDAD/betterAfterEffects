@@ -605,7 +605,7 @@ impl MediaGpu {
         frame: &GpuFrame,
         format: PixelFormat,
         alpha: AlphaMode,
-    ) -> Result<ExportTexture, MediaError> {
+    ) -> ExportTexture {
         let (layout, pipeline) = self.export_pipeline(format);
         let (_, _, texture_format) = export_target(format);
         let device = self.ctx.device();
@@ -663,7 +663,7 @@ impl MediaGpu {
             pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
         }
         self.ctx.queue().submit([encoder.finish()]);
-        Ok(ExportTexture {
+        ExportTexture {
             texture,
             format,
             alpha: if alpha == AlphaMode::Ignore {
@@ -673,7 +673,7 @@ impl MediaGpu {
             },
             color: frame.color.clone(),
             pixel_aspect: frame.pixel_aspect,
-        })
+        }
     }
 
     /// The shared GPU context.

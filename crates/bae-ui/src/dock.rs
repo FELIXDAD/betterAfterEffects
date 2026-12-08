@@ -408,13 +408,13 @@ pub struct Layout {
 // Compared through JSON (the tree holds floats); used for change detection.
 impl PartialEq for Layout {
     fn eq(&self, other: &Self) -> bool {
-        serde_json::to_value(self).ok() == serde_json::to_value(other).ok()
+        serde_json::to_value(self).unwrap() == serde_json::to_value(other).unwrap()
     }
 }
 
 impl Layout {
     pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).unwrap_or_default()
+        serde_json::to_string_pretty(self).unwrap()
     }
 
     pub fn from_json(s: &str) -> Result<Layout, serde_json::Error> {

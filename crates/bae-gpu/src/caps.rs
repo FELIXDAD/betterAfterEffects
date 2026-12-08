@@ -325,7 +325,7 @@ impl GpuReport {
 
     /// Serializes the report as pretty JSON.
     pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).unwrap_or_else(|e| format!("{{\"error\":\"{e}\"}}"))
+        serde_json::to_string_pretty(self).unwrap()
     }
 }
 

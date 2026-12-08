@@ -431,7 +431,7 @@ pub fn prim_json(stage: &Stage, params: &PrimGetParams) -> Result<Json, bae_mode
         let Some(spec) = view.attr(name) else {
             continue;
         };
-        let mut entry = serde_json::to_value(spec).unwrap_or(Json::Null);
+        let mut entry = serde_json::to_value(spec).unwrap();
         if let Json::Object(obj) = &mut entry {
             if let Some(src) = view.attr_source(name) {
                 obj.insert("source".into(), json!(src));

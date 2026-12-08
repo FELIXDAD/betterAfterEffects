@@ -190,8 +190,7 @@ impl Gpu {
                 .ok()?;
             let target = self
                 .renderer
-                .output_texture(&frame, OutputAlpha::Premultiplied, None)
-                .ok()?;
+                .output_texture(&frame, OutputAlpha::Premultiplied, None);
             self.registry
                 .publish(self.id, target.view().texture(), wgpu::FilterMode::Linear)
                 .ok()?;
@@ -361,7 +360,7 @@ impl Panel for FootagePanel {
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {
-        serde_json::to_value(&self.display).ok()
+        Some(serde_json::to_value(&self.display).unwrap())
     }
 
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {

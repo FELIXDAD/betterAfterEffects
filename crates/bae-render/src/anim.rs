@@ -846,7 +846,7 @@ impl AnimEvaluator {
             _ if l.kind == LayerKind::Text => Ok(self.reuse(l, |l| {
                 custom(TEXT_PROVIDER, l, |h| {
                     if let Some(doc) = &l.text {
-                        serde_json::to_vec(doc).unwrap_or_default().hash(h);
+                        serde_json::to_vec(doc).unwrap().hash(h);
                     }
                     hash_prims(&l.text_animators, h);
                     l.text_fill_and_stroke.hash(h);
@@ -855,9 +855,9 @@ impl AnimEvaluator {
                     l.switches.per_char_3d.hash(h);
                     // Text on a path: its options and the mask's shape.
                     if let Some(tp) = &l.text_path {
-                        serde_json::to_vec(tp).unwrap_or_default().hash(h);
+                        serde_json::to_vec(tp).unwrap().hash(h);
                         if let Some(m) = l.masks.iter().find(|m| m.path == tp.mask) {
-                            serde_json::to_vec(&m.shape).unwrap_or_default().hash(h);
+                            serde_json::to_vec(&m.shape).unwrap().hash(h);
                         }
                     }
                 })

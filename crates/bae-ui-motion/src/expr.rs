@@ -26,7 +26,7 @@ pub(crate) struct Whip {
 }
 
 fn js(s: &str) -> String {
-    serde_json::to_string(s).unwrap_or_default()
+    serde_json::to_string(s).unwrap()
 }
 
 /// A layer's own property (`transform.position`), an effect parameter

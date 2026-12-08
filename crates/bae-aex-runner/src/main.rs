@@ -1,6 +1,7 @@
 //! `bae-aex-runner`: serves one AE plug-in to BAE over stdin/stdout
 //! (`bae_aex_host::ipc`). `bae-aex-runner describe <plugin>` prints what a
-//! plug-in's effects are and the parameters they set up.
+//! plug-in's effects are and the parameters they set up; `bae-aex-runner
+//! scan`, the effects BAE finds in AE's plug-in folders.
 
 use std::collections::HashMap;
 #[cfg(unix)]
@@ -19,8 +20,9 @@ fn main() -> ExitCode {
     match &args[..] {
         [] => serve(),
         [command, plugin] if command == "describe" => describe_cli(Path::new(plugin)),
+        [command] if command == "scan" => scan_cli(),
         _ => {
-            eprintln!("usage: bae-aex-runner [describe <plugin>]");
+            eprintln!("usage: bae-aex-runner [describe <plugin> | scan]");
             ExitCode::FAILURE
         }
     }
@@ -32,8 +34,7 @@ fn info(module: &Module) -> EffectInfo {
         name: d.name.clone(),
         category: d.category.clone(),
         match_name: d.match_name.as_str().to_owned(),
-        out_flags: module.out_flags,
-        out_flags2: module.out_flags2,
+        caps: module.caps(),
         params: module.params(),
     }
 }
@@ -70,6 +71,30 @@ fn describe_cli(path: &Path) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The effects BAE finds in AE's plug-in folders.
+fn scan_cli() -> ExitCode {
+    let folders = bae_aex_host::scan::ae_folders();
+    let (found, skipped) = bae_aex_host::scan::scan(&folders);
+    for f in &folders {
+        println!("folder {}", f.display());
+    }
+    for e in &found {
+        let d = &e.descriptor;
+        println!(
+            "{} | {} | {} | {}#{}",
+            d.match_name.as_str(),
+            d.name,
+            d.category,
+            e.path.display(),
+            e.effect
+        );
+    }
+    for s in &skipped {
+        println!("skipped {s}");
+    }
+    ExitCode::SUCCESS
 }
 
 /// The loaded effect, its instances and the frame memory.
@@ -132,6 +157,7 @@ impl State {
                 match module.render(
                     instance,
                     at,
+                    frame.scale,
                     &values,
                     &mut world(input),
                     &mut world(&mut rest[..len]),
