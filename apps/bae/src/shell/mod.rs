@@ -1533,7 +1533,12 @@ impl Shell {
                 // Join asked for it; a project that was shared opens shared,
                 // from every way of opening it (a second launch hands its
                 // paths over through file.open_project too).
-                if join || self.document.location().is_some_and(crate::collab::was_shared) {
+                if join
+                    || self
+                        .document
+                        .location()
+                        .is_some_and(crate::collab::was_shared)
+                {
                     self.start_sharing();
                 }
                 if self.smoke.is_none() {

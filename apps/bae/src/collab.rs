@@ -35,7 +35,8 @@ pub fn is_command(id: &str) -> bool {
     matches!(id, ids::SHARE | ids::JOIN | ids::STOP | ids::RETRY)
 }
 
-/// A folder that has been shared: the logs of the people editing it.
+/// A folder that has been shared: the logs of the people editing it
+/// (`Document::share` makes the folder for them).
 pub fn was_shared(project: &Path) -> bool {
     project.join("updates").is_dir()
 }

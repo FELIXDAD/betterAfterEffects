@@ -714,6 +714,11 @@ impl Document {
                 "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
             ))?;
         self.stop_sharing();
+        // The mark of a shared folder, made now (with the save before it)
+        // rather than by the connection's thread: quitting right after
+        // sharing still opens shared next time.
+        let updates = folder.join("updates");
+        fs::create_dir_all(&updates).with_context(|| updates.display().to_string())?;
         let mut config = ConnectionConfig::new(client, wake);
         // Who is here (names and colors come with the collaborator list).
         config.presence = Some(bae_sync::PresenceState {
