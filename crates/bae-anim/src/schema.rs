@@ -158,7 +158,6 @@ pub mod effect {
     pub const MATCH_NAME: &str = "match_name";
     pub const NAME: &str = "name";
     pub const ENABLED: &str = "enabled";
-    pub const EFFECTS_ENABLED: &str = "effects_enabled";
     pub const PARAM_PREFIX: &str = "param:";
 }
 

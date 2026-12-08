@@ -130,6 +130,7 @@ wry = { version = "=0.57.3", default-features = false }
 # ---- document model, collaboration, scripting ----
 loro = "1.18.0"
 rquickjs = "0.14.0"
+rquickjs-sys = "0.14.0"
 
 # ---- serialization, errors, logging, CLI ----
 serde = { version = "1.0.229", features = ["derive"] }

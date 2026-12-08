@@ -1,6 +1,6 @@
 # 原生 ExtendScript 引擎（bae-extendscript）设计
 
-状态：已批准（2026-12-02），分批实现中。第 1 批（crate、语法树、`.jsx` 解析器、JSXBIN 读取器产出同一棵语法树）已完成；第 2 批（编译器、寄存器 VM、ES3 内置库、GC）已完成。
+状态：已批准（2026-12-02），分批实现中。第 1 批（crate、语法树、`.jsx` 解析器、JSXBIN 读取器产出同一棵语法树）已完成；第 2 批（编译器、寄存器 VM、ES3 内置库、GC）已完成；第 3 批的前一半（RegExp、Date、全局函数、运算符重载）已完成，`$`、预处理指令、`toSource`、反射、UnitValue 在后一半。
 
 ## 1. 目标
 
@@ -9,7 +9,7 @@
 - 表达式（图层属性上的 expression）继续用 QuickJS（`bae-anim`），不动。
 - 新 crate 不依赖 GPU、窗口和平台界面 API，可以在 `bae-script` 里、headless 和测试里使用。
 
-不做：面向用户的“反编译/导出源码”。解析出的语法树和编译结果只在内存里，不写盘，不进日志，不出现在错误信息里（错误只带文件名和行号）。
+不做：面向用户的“反编译/导出源码”。解析出的语法树和编译结果只在内存里，不写盘，不进日志。错误提示框里的文字和 AE 一致（AE 对 JSXBIN 也写被调用的表达式，例如 `Function o.f is undefined`，所以显示的不比 AE 多）；写进日志文件、崩溃报告和 MCP 返回的错误，对 JSXBIN 只带文件名、行号和错误号，不带表达式（`ScriptError::log_text`）。
 
 ## 2. AE 26.2 的 ExtendScript：要对齐的行为
 
@@ -74,7 +74,7 @@ ExtendScript 是 ECMAScript 3（ECMA-262 第 3 版）加 Adobe 的扩展。和�
 | for-in 顺序 | 插入顺序，数字键不提前：`{b,a,1,0}` → `b,a,1,0` |
 | `Array.prototype.sort` | 不稳定 |
 | 错误 | `null.x` → `TypeError`，message `null is not an object`，`number` 21；未声明变量 → `ReferenceError`，`nope is undefined`，`number` 2；`String(new Error("m"))` → `Error: m` |
-| 调用不是函数的值（2026-12-08 补测） | `ReferenceError`，`number` 24，message 是 `Function <被调用的表达式> is undefined`：`o.foo()` → `Function o.foo is undefined`（值是数字、字符串、null 时也一样），`nope()`（未声明）→ `Function nope is undefined`，`o.a.f().g()` → `Function o.a.f().g is undefined`，`o["k"]()` → `Function o.k is undefined`，`o[i]()` → `Function o[i] is undefined`，参数不写出来；值是对象时写类名：`Function Object is undefined`。`new` 不是构造函数的值：`ReferenceError`，`number` 22，`o.foo does not have a constructor`。`Function.prototype.call.call(5)` → `Error`，`number` 26，`Function Function.call() cannot work with this class`。BAE 对 JSXBIN 里的代码不写被调用的表达式（错误信息不带反编译出的源码，见第 1 节），写值本身（`Function undefined is undefined`）。 |
+| 调用不是函数的值（2026-12-08 补测） | `ReferenceError`，`number` 24，message 是 `Function <被调用的表达式> is undefined`：`o.foo()` → `Function o.foo is undefined`（值是数字、字符串、null 时也一样），`nope()`（未声明）→ `Function nope is undefined`，`o.a.f().g()` → `Function o.a.f().g is undefined`，`o["k"]()` → `Function o.k is undefined`，`o[i]()` → `Function o[i] is undefined`，参数不写出来；值是对象时写类名：`Function Object is undefined`。`new` 不是构造函数的值：`ReferenceError`，`number` 22，`o.foo does not have a constructor`。`Function.prototype.call.call(5)` → `Error`，`number` 26，`Function Function.call() cannot work with this class`。JSXBIN 里的代码在错误提示框里也这样写；日志、崩溃报告和 MCP 只带文件名、行号和错误号（见第 1 节）。 |
 | `toSource()` | `({a:1, b:"x", c:[1, 2]})`；函数的 `toSource` 是从语法树重新生成的（空白被规整），`toString` 是原文前后加换行 |
 | 运算符重载 | `V.prototype["+"]` 生效 |
 | `watch` | 生效（回调返回值作为新值） |

@@ -13,6 +13,8 @@
 //! through LaunchServices (`file_association.m`), on Windows through the
 //! system's "Open with" chooser (the user picks and confirms there).
 
+use std::path::Path;
+
 /// Preferences' Set to BAE.
 pub const SET_BAE: &str = "startup_repair.aep_set_bae";
 /// Preferences' Restore to After Effects.
@@ -161,9 +163,15 @@ mod mac {
 #[cfg(windows)]
 pub const AE_PROG_ID: &str = "BAE.AEProject";
 
-/// Registers BAE as an "Open With" choice for `.aep` files, for the current
-/// user, when it is not registered for this executable yet. Runs on a worker
-/// (a few registry reads at every start).
+/// Windows: the class of `.bae` project folders (their `desktop.ini`,
+/// [`mark_project_folder`]); its default verb opens the folder in BAE.
+#[cfg(any(windows, test))]
+pub const PROJECT_PROG_ID: &str = "BAE.Project";
+
+/// Registers BAE as an "Open With" choice for `.aep` files, and the class
+/// `.bae` folders open in BAE with ([`PROJECT_PROG_ID`]), for the current
+/// user, when they are not registered for this executable yet. Runs on a
+/// worker (a few registry reads at every start).
 pub fn register_open_with() {
     #[cfg(windows)]
     {
@@ -173,13 +181,45 @@ pub fn register_open_with() {
                 if let Ok(exe) = std::env::current_exe()
                     && let Err(error) = win::register(&exe)
                 {
-                    tracing::warn!("could not register BAE for .aep files: {error}");
+                    tracing::warn!("could not register BAE for its file types: {error}");
                 }
             });
         if let Err(error) = spawned {
-            tracing::warn!("could not register BAE for .aep files: {error}");
+            tracing::warn!("could not register BAE for its file types: {error}");
         }
     }
+}
+
+/// Windows: makes the `.bae` folder `dir` open in BAE on a double-click in
+/// Explorer, as a `.bae` package does on macOS. Microsoft's per-folder
+/// class: a hidden system `desktop.ini` naming [`PROJECT_PROG_ID`], and the
+/// folder read-only (to Explorer: customized; files in it stay writable).
+/// Ordinary folders keep their behavior, and Open still goes into this one.
+/// Zipping drops the ini's attributes, so every open and save checks it.
+pub fn mark_project_folder(dir: &Path) {
+    #[cfg(windows)]
+    if let Err(error) = std::env::current_exe().and_then(|exe| win::mark(dir, &exe)) {
+        tracing::warn!(
+            "{} will not open in BAE from Explorer: {error}",
+            dir.display()
+        );
+    }
+    #[cfg(not(windows))]
+    let _ = dir;
+}
+
+/// The `desktop.ini` of a `.bae` folder ([`mark_project_folder`]), UTF-16
+/// with a byte order mark so any path of BAE fits.
+#[cfg(any(windows, test))]
+pub fn desktop_ini(exe: &Path) -> Vec<u8> {
+    let text = format!(
+        "[.ShellClassInfo]\r\nDirectoryClass={PROJECT_PROG_ID}\r\nIconResource={},0\r\n",
+        exe.display()
+    );
+    [0xFF, 0xFE]
+        .into_iter()
+        .chain(text.encode_utf16().flat_map(u16::to_le_bytes))
+        .collect()
 }
 
 #[cfg(windows)]
@@ -198,7 +238,7 @@ mod win {
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
-    use super::{AE_PROG_ID, AepDefault};
+    use super::{AE_PROG_ID, AepDefault, PROJECT_PROG_ID};
 
     /// After Effects' executable.
     const AE_EXE: &str = "afterfx.exe";
@@ -262,11 +302,27 @@ mod win {
         let class = format!(r"Software\Classes\{AE_PROG_ID}");
         let command = format!("\"{}\" \"%1\"", exe.display());
         let open = format!(r"{class}\shell\open\command");
+        let project = format!(r"Software\Classes\{PROJECT_PROG_ID}");
+        // Not `open`: Open keeps going into the folder.
+        let project_verb = format!(r"{project}\shell\baeopen");
+        let verb_label = crate::i18n::tr("Open in BAE");
         if get(&open, "").as_deref() == Some(command.as_str())
             && get(r"Software\RegisteredApplications", "BAE").is_some()
+            && get(&format!(r"{project_verb}\command"), "").as_deref() == Some(command.as_str())
+            && get(&project_verb, "").as_deref() == Some(verb_label)
         {
             return Ok(());
         }
+        set(&project, "", crate::i18n::tr("BAE Project"))?;
+        set(&project, "CanUseForDirectory", "")?;
+        set(
+            &format!(r"{project}\DefaultIcon"),
+            "",
+            &format!("\"{}\",0", exe.display()),
+        )?;
+        set(&format!(r"{project}\shell"), "", "baeopen")?;
+        set(&project_verb, "", verb_label)?;
+        set(&format!(r"{project_verb}\command"), "", &command)?;
         set(&class, "", "After Effects Project")?;
         set(
             &format!(r"{class}\DefaultIcon"),
@@ -291,6 +347,37 @@ mod win {
         // SAFETY: no item pointers with SHCNE_ASSOCCHANGED.
         unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
         tracing::info!("registered BAE for .aep files ({})", exe.display());
+        Ok(())
+    }
+
+    /// [`super::mark_project_folder`] with `exe` as BAE.
+    pub(super) fn mark(dir: &Path, exe: &Path) -> std::io::Result<()> {
+        use windows::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_SYSTEM,
+            FILE_FLAGS_AND_ATTRIBUTES, SetFileAttributesW,
+        };
+        let attributes = |path: &Path, value: FILE_FLAGS_AND_ATTRIBUTES| {
+            // SAFETY: a NUL-terminated path for the call.
+            unsafe { SetFileAttributesW(&HSTRING::from(path), value) }
+                .map_err(std::io::Error::other)
+        };
+        let ini = dir.join("desktop.ini");
+        let wanted = super::desktop_ini(exe);
+        match std::fs::read(&ini) {
+            Ok(bytes) if bytes == wanted => {}
+            // A hidden system file is not replaced in place.
+            Ok(_) => {
+                attributes(&ini, FILE_ATTRIBUTE_NORMAL)?;
+                std::fs::write(&ini, &wanted)?;
+            }
+            Err(_) => std::fs::write(&ini, &wanted)?,
+        }
+        attributes(&ini, FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)?;
+        let mut permissions = std::fs::metadata(dir)?.permissions();
+        if !permissions.readonly() {
+            permissions.set_readonly(true);
+            std::fs::set_permissions(dir, permissions)?;
+        }
         Ok(())
     }
 
@@ -431,6 +518,24 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `.bae` folder's `desktop.ini`: the class its double-click opens it
+    /// in BAE with, BAE's icon; UTF-16 so any path fits.
+    #[test]
+    fn project_folders_name_their_class() {
+        let ini = desktop_ini(Path::new(r"C:\程序\BAE\bae.exe"));
+        assert_eq!(&ini[..2], &[0xFF, 0xFE]);
+        let units: Vec<u16> = ini[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
+            .collect();
+        assert_eq!(
+            String::from_utf16(&units).unwrap(),
+            "[.ShellClassInfo]\r\nDirectoryClass=BAE.Project\r\nIconResource=C:\\程序\\BAE\\bae.exe,0\r\n"
+        );
+    }
 
     /// Set to BAE / Restore to After Effects are greyed when that app is the
     /// default already, Restore without After Effects, Set to BAE when BAE

@@ -21,8 +21,6 @@ pub mod white {
     pub const DCI: Xy = [0.314, 0.351];
     /// CIE illuminant C (NTSC 1953, generic film).
     pub const C: Xy = [0.310, 0.316];
-    /// Equal-energy white E.
-    pub const E: Xy = [1.0 / 3.0, 1.0 / 3.0];
 }
 
 /// CIE xy of the three primaries and the white point of an RGB space.
