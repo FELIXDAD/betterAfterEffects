@@ -201,6 +201,31 @@ fn type_tool_edits_an_existing_text_layer() {
     assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
 }
 
+/// The Timeline's double-click on a text layer: editing starts with all the
+/// text selected.
+#[test]
+fn an_edit_request_can_select_all_the_text() {
+    let mut h = H::new();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp":h.comp,"text":"Hello","position":[100.0,200.0]}),
+        )["path"],
+    );
+    {
+        let tools = h.tools();
+        let mut t = tools.lock();
+        t.edit_text_request = Some(layer.clone());
+        t.edit_text_select_all = true;
+    }
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer));
+    assert_eq!(h.session().lock().text_range(Some(&layer)), Some(0..5));
+    let r = h.type_text(vec![Event::Text("Bye".into())]);
+    assert!(r.invocations.is_empty());
+    assert_eq!(one(&h.commit_text(), "text.set_text")["text"], "Bye");
+}
+
 #[test]
 fn type_selection_drags_and_extends_by_character_then_styles_once() {
     let mut h = H::new();
@@ -250,8 +275,7 @@ fn vertical_box_and_selected_range_survive_editing() {
     let d = h.doc(&layer);
     assert_eq!(d.line_orientation, bae_model::LineOrientation::Vertical);
     assert_eq!(d.box_size, Some([200., 200.]));
-    h.fonts();
-    let layout = crate::ae_panels::character::hit_layout(&d).expect("laid out");
+    let layout = h.layout(&d);
     let pos = h.v3(&layer, "transform:position");
     let at = |i: usize, t: f64| {
         let c = &layout.chars[i];

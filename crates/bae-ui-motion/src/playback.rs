@@ -518,15 +518,6 @@ impl PlaybackPreview {
             } else {
                 CacheEnd::Capacity
             };
-            let global = bae_media::memory::preview_ram();
-            tracing::info!(
-                ?reason,
-                retained,
-                requested,
-                ram_bytes = global.bytes(),
-                ram_budget_bytes = global.budget(),
-                "preview cache preparation finished"
-            );
             return Some(CacheReport {
                 reason,
                 retained,
@@ -815,8 +806,6 @@ impl PlaybackPreview {
         if registering {
             repaint.request_repaint();
         }
-        tracing::trace!(target: "bae_preview_clock", requested_time = time.0,
-            shown_time = self.shown.as_ref().map(|s| s.time.0), registering, "viewer selection");
         let shown = self.shown.as_ref()?;
         Some((shown.image()?, shown.time, &shown.errors))
     }
@@ -1130,14 +1119,7 @@ fn worker(
             }
         };
         if let Some(cached) = cached {
-            let start = Instant::now();
-            let upload = cached.upload(&gpu, &registry, &spares, time);
-            tracing::debug!(
-                frame_time = time.0,
-                ram_upload_us = start.elapsed().as_micros() as u64,
-                "RAM preview hit"
-            );
-            match upload {
+            match cached.upload(&gpu, &registry, &spares, time) {
                 Ok(slot) => ready(&shared, epoch, slot),
                 Err(error) => failed(&shared, epoch, time, &error),
             }
@@ -1185,8 +1167,6 @@ fn worker(
             current.as_mut().unwrap().frame(epoch, time)
         })();
         tracing::debug!(
-            frame_time = time.0,
-            evaluate_us = started.elapsed().as_micros() as u64,
             "playback: {:.3} s evaluated in {:.0} ms",
             time.as_seconds(),
             started.elapsed().as_secs_f64() * 1e3
@@ -1425,13 +1405,6 @@ fn render_worker(
         }
         let started = Instant::now();
         let spare = spares.lock().unwrap().take();
-        let _composition = tracing::trace_span!(target: "bae_movie_request", "composition",
-            frame = job.rc.frame_rate.time_to_frame(time), comp = %job.rc.path)
-        .entered();
-        let _sample = tracing::debug_span!(target: "bae_preview_sample", "cold",
-            frame = job.rc.frame_rate.time_to_frame(time))
-        .entered();
-        let before = bae_media::timing::thread_requests();
         let result = engine
             .render(
                 &job.stage,
@@ -1478,18 +1451,6 @@ fn render_worker(
                     .map_err(|e| e.to_string())?;
                 Ok(Some((slot, temporal)))
             });
-        let after = bae_media::timing::thread_requests();
-        tracing::debug!(
-            frame = job.rc.frame_rate.time_to_frame(time),
-            frame_time = time.0,
-            render_submit_us = started.elapsed().as_micros() as u64,
-            media_wait_us = (after.wait - before.wait).as_micros() as u64,
-            hits = after.hits - before.hits,
-            misses = after.misses - before.misses,
-            seeks = after.seeks - before.seeks,
-            passed = after.passed - before.passed,
-            "cold preview frame"
-        );
         match result {
             Ok(None) => {
                 // A background pipeline or source is warming up. Keep this
@@ -1516,18 +1477,8 @@ fn render_worker(
                     let (shared, slot) = (shared.clone(), slot.clone());
                     let (key, deps) = (scene.key.frame(time), deps.clone());
                     let eager = {
-                        // Compare publication policies on the same binary and driver.
-                        static WAIT_FOR_GPU: std::sync::LazyLock<bool> = std::sync::LazyLock::new(
-                            || {
-                                let wait =
-                                    std::env::var("BAE_PREVIEW_WAIT_FOR_GPU").as_deref() == Ok("1");
-                                tracing::debug!(target: "bae_preview_sample", wait_for_gpu = wait, "full-screen cold frame policy");
-                                wait
-                            },
-                        );
                         let state = shared.state.lock().unwrap();
-                        !*WAIT_FOR_GPU
-                            && state.epoch == epoch
+                        state.epoch == epoch
                             && state.demand.as_ref().is_some_and(|d| d.present_on_submit)
                     };
                     let publish_frame = move || {
@@ -1541,9 +1492,6 @@ fn render_worker(
                                 .frames
                                 .insert(key, slot.clone(), slot.bytes, deps, 0);
                             state.cache.dynamic |= dynamic;
-                            tracing::trace!(target: "bae_preview_clock", frame_time = time.0,
-                                on_submit = eager, available_us = started.elapsed().as_micros() as u64,
-                                "preview available for drawing");
                             publish(&shared, state, slot, false);
                         }
                     };
@@ -1563,17 +1511,11 @@ fn render_worker(
                         let _ = cost.set(now - started.max(*last));
                         *last = now;
                         drop(last);
-                        tracing::debug!(
-                            frame_time = time.0,
-                            render_done_us = (now - started).as_micros() as u64,
-                            "preview GPU completion"
-                        );
                         if let Some(publish_frame) = on_complete {
                             publish_frame();
                         }
                     });
                 }
-                let submitted = Instant::now();
                 let capture = {
                     let state = shared.state.lock().unwrap();
                     state.epoch == epoch
@@ -1593,7 +1535,6 @@ fn render_worker(
                     store,
                     frame,
                     cost,
-                    submitted,
                 };
                 if cache_tx.send(pending).is_err() {
                     return;
@@ -1615,7 +1556,6 @@ struct CacheWrite {
     store: Option<(Arc<DiskFrames>, u64)>,
     frame: Duration,
     cost: Arc<std::sync::OnceLock<Duration>>,
-    submitted: Instant,
     readback: Option<Result<ram::Pending, bae_gpu::GpuError>>,
 }
 
@@ -1639,7 +1579,6 @@ fn cache_worker(
                 continue;
             }
         }
-        let started = Instant::now();
         let ram = write.readback.and_then(|pending| {
             match pending.and_then(|p| p.finish(&gpu, &write.slot)) {
                 Ok((frame, buffers)) => {
@@ -1652,12 +1591,6 @@ fn cache_worker(
                 }
             }
         });
-        tracing::debug!(
-            frame_time = write.slot.time.0,
-            queue_us = (started - write.submitted).as_micros() as u64,
-            readback_us = started.elapsed().as_micros() as u64,
-            "preview RAM capture"
-        );
         if let Some((disk, key)) = write.store {
             let image = match &ram {
                 Some(frame) => SaveImage::Pixels(frame.pixels.clone()),

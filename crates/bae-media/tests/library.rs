@@ -297,11 +297,11 @@ fn sequential_movie_sizes_share_the_native_picture() {
                 downscale,
                 ..FrameRequest::new(index)
             };
-            let before = bae_media::timing::thread_requests();
+            let before = bae_media::timing::thread_events();
             let frame = lib
                 .frame_at_ahead(&path, &open, &request, time, &gpu)
                 .unwrap();
-            let after = bae_media::timing::thread_requests();
+            let after = bae_media::timing::thread_events();
             if downscale == 1 || index >= 22 {
                 assert_eq!(
                     after.seeks, before.seeks,

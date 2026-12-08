@@ -512,7 +512,7 @@ pub const KEYS: &[Key] = &[
     k("CSwitchboard", "PurgeAllMemory", "macControl+PadClear|Ctrl+Alt+PadSlash", "motion.edit.purge", r#"{"what":"all_memory"}"#, B, Done, 0),
     k("CSwitchboard", "Quit", "Ctrl+Q", "app.quit", "", B, Done, 0),
     k("CSwitchboard", "RecentFavorite00", "Ctrl+Alt+Shift+F", "motion.anim.recent_animation_preset", "", E, Dynamic, 0),
-    k("CSwitchboard", "RecentProject00", "Ctrl+Alt+Shift+P", "motion.file.open_recent", "", B, Dynamic, 0),
+    k("CSwitchboard", "RecentProject00", "Ctrl+Alt+Shift+P", "file.open_recent", "", B, Done, 0),
     k("CSwitchboard", "RecentScript00", "Ctrl+Alt+Shift+D", "motion.file.recent_script", "", B, Dynamic, 0),
     k("CSwitchboard", "Redo", "Ctrl+Shift+Z", "edit.redo", "", B, Done, 0),
     k("CSwitchboard", "ReplaceFootage", "Ctrl+H", "motion.file.replace_footage_file", "", E, Done, 0),

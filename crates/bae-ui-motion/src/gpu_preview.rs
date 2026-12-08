@@ -204,8 +204,6 @@ impl RenderEngine {
             )?;
             (frame, target)
         };
-        tracing::debug!(target: "bae_graph_timing", frame = rc.frame_rate.time_to_frame(rc.time), build_us = frame.stats.build.as_micros() as u64,
-            encode_us = frame.stats.encode.as_micros() as u64, draws = frame.stats.draw_calls, passes = frame.stats.passes, "preview graph");
         if !frame.from_cache {
             self.render_time = Some(started.elapsed());
         }

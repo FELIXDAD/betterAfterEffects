@@ -175,7 +175,7 @@ const FILE: &[Node] = &[
     sub(
         "Open Recent",
         &[
-            it(0, "(recent projects)", "motion.file.open_recent", "", B, Dynamic),
+            it(0, "(recent projects)", "file.open_recent", "", B, Dynamic),
         ],
     ),
     it(131076, "Browse in Bridge...", "motion.file.browse_in_bridge", "", B, Adobe),

@@ -1179,3 +1179,17 @@ fn shortcut_variant_rows_say_what_they_do() {
         "{wrong:#?}\nraw ids: {raw:?}"
     );
 }
+
+/// AE's Open Most Recent Project: Ctrl+Alt+Shift+P (Cmd+Opt+Shift+P) runs
+/// the shell's `file.open_recent`.
+#[test]
+fn ctrl_alt_shift_p_opens_the_most_recent_project() {
+    let mut h = gui();
+    key(
+        &mut h,
+        Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT,
+        Key::P,
+    );
+    let ids: Vec<_> = h.state().dispatched.iter().map(|i| i.id.clone()).collect();
+    assert_eq!(ids, [bae_ui::action::ids::OPEN_RECENT], "{ids:?}");
+}

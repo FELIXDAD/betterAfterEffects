@@ -32,8 +32,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bae_gpu::transfer::{self, TextureReadback, TextureRegion};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Value};
+use bae_plugin_sdk::HostApiSupport;
 use bae_plugin_sdk::abi::*;
-use bae_plugin_sdk::{ApiVersion, HostApiSupport};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -53,7 +53,6 @@ pub use runner::{RunnerClient, RunnerCommand, runner_main};
 pub const IN_PROCESS_ENV: &str = "BAE_PLUGIN_IN_PROCESS";
 /// A dedicated runner executable (no arguments) instead of `bae plugin runner`.
 pub const RUNNER_ENV: &str = "BAE_PLUGIN_RUNNER";
-const RUNNER_CHILD_ENV: &str = "BAE_PLUGIN_RUNNER_CHILD";
 
 /// How the host runs native plugins.
 #[derive(Clone, Debug, Default)]
@@ -62,8 +61,6 @@ pub struct NativeConfig {
     pub runner: Option<RunnerCommand>,
     /// Plugin ids trusted to run in process (`*` = every plugin).
     pub in_process: Vec<String>,
-    /// No UI (`BAE_HOST_CAP_HEADLESS`).
-    pub headless: bool,
 }
 
 impl NativeConfig {
@@ -81,7 +78,6 @@ impl NativeConfig {
                         .collect()
                 })
                 .unwrap_or_default(),
-            headless: false,
         }
     }
 
@@ -389,11 +385,6 @@ impl std::fmt::Debug for NativePlugin {
 }
 
 impl NativePlugin {
-    /// Plugin id.
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
     /// What the library exported.
     pub fn info(&self) -> &LibraryInfo {
         &self.info
@@ -426,9 +417,6 @@ impl NativePlugin {
     }
 
     fn pre_render(&self, frame: &FrameRequest) -> Result<PreRenderOut, CallError> {
-        if self.is_disabled() {
-            return Err(CallError::Disabled);
-        }
         let out = match &self.backend {
             Backend::InProcess(lib) => lib.pre_render(frame),
             Backend::OutOfProcess(c) => c.pre_render(frame),
@@ -484,16 +472,8 @@ pub fn load_plugin(
     notices: &Notices,
 ) -> Result<Arc<NativePlugin>, Vec<Diagnostic>> {
     let err = |m: String| vec![Diagnostic::error(MANIFEST_FILE, m)];
-    if std::env::var_os(RUNNER_CHILD_ENV).is_some() {
-        return Err(err(
-            "a plugin runner cannot load nested native plugins".into()
-        ));
-    }
     let id = manifest.plugin.id.as_str();
-    let native = manifest
-        .native
-        .as_ref()
-        .ok_or_else(|| err("native effects need a [native] table".into()))?;
+    let native = manifest.native.as_ref().expect("validated manifest");
     let platform = crate::id::current_platform()
         .ok_or_else(|| err("native plugins are not supported on this platform".into()))?;
     let rel = native.libraries.get(platform).ok_or_else(|| {
@@ -507,7 +487,7 @@ pub fn load_plugin(
     }
     let presented = HOST_API
         .check(manifest.plugin.api)
-        .map_err(|e| err(e.to_string()))?;
+        .expect("validated manifest");
     let out_of_process = config.out_of_process(id, scope, native.isolation);
     let (backend, info) = if out_of_process {
         let command = config.runner_command().map_err(err)?;
@@ -515,12 +495,7 @@ pub fn load_plugin(
             .map_err(|e| err(format!("{rel}: {e}")))?;
         (Backend::OutOfProcess(client), info)
     } else {
-        let caps = if config.headless {
-            BAE_HOST_CAP_HEADLESS
-        } else {
-            0
-        };
-        let lib = Library::load(&path, id, root, presented.pack(), caps).map_err(err)?;
+        let lib = Library::load(&path, id, root, presented.pack(), 0).map_err(err)?;
         let info = lib.info().clone();
         (Backend::InProcess(lib), info)
     };
@@ -783,12 +758,19 @@ impl std::fmt::Debug for NativeEffect {
 }
 
 impl NativeEffect {
-    /// The effect `id` of a loaded plugin, with its definition `def`.
-    pub fn new(plugin: &Arc<NativePlugin>, id: &str, def: EffectDef) -> Option<Self> {
-        let index = plugin.info.effects.iter().position(|e| e.id == id)?;
+    /// The effect `id` of a loaded plugin (its exports were checked), with
+    /// its definition `def`.
+    fn new(plugin: &Arc<NativePlugin>, id: &str, def: EffectDef) -> Self {
+        let index = plugin
+            .info
+            .effects
+            .iter()
+            .position(|e| e.id == id)
+            .expect("checked exports");
         let info = plugin.info.effects[index].clone();
-        let format = pixels::choose_format(&info.cpu_formats)?;
-        Some(Self {
+        // `setup_effect` refused effects without a supported format.
+        let format = pixels::choose_format(&info.cpu_formats).expect("checked at setup");
+        Self {
             def,
             index: index as u32,
             info,
@@ -796,17 +778,7 @@ impl NativeEffect {
             plugin: plugin.clone(),
             scratch: Mutex::default(),
             queries: Mutex::default(),
-        })
-    }
-
-    /// The plugin.
-    pub fn plugin(&self) -> &Arc<NativePlugin> {
-        &self.plugin
-    }
-
-    /// The plugin's description of the effect.
-    pub fn info(&self) -> &EffectInfo {
-        &self.info
+        }
     }
 
     /// Evaluated values in definition order; points in render pixels at
@@ -1232,7 +1204,7 @@ pub fn effects_of(
             .effects
             .iter()
             .find(|e| e.id == decl.id)
-            .ok_or_else(|| err("not exported by the library".into()))?;
+            .expect("checked exports");
         check_listing(decl, info).map_err(err)?;
         let mut def = if decl.params.is_empty() {
             let mut full = decl.clone();
@@ -1244,16 +1216,9 @@ pub fn effects_of(
         // global_setup is authoritative for threading (the manifest copy is informational).
         def.thread_safe = info.threading == BAE_THREADING_CONCURRENT;
         def.gpu = false;
-        let effect = NativeEffect::new(plugin, &decl.id, def)
-            .ok_or_else(|| err("no supported CPU pixel format".into()))?;
-        out.push(Arc::new(effect));
+        out.push(Arc::new(NativeEffect::new(plugin, &decl.id, def)));
     }
     Ok(out)
-}
-
-/// The API version a host presents to a plugin requiring `api`.
-pub fn presented_api(api: ApiVersion) -> Option<ApiVersion> {
-    HOST_API.check(api).ok()
 }
 
 #[cfg(test)]

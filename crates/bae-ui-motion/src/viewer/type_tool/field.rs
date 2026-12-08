@@ -297,19 +297,21 @@ impl Editing {
         ))
     }
 
-    /// The selection, new text's glyphs and the caret (with the input
-    /// method's candidate window beside it).
+    /// New text's glyphs, the selection over them in the layer's label
+    /// color (AE) and the caret (with the input method's candidate window
+    /// beside it).
     pub(super) fn paint_field(
         &self,
         ui: &Ui,
         painter: &Painter,
         view: &View,
         cursor: Option<CCursorRange>,
+        label: Color32,
     ) {
         if let Some(p) = &self.preview {
+            painter.add(p.shape(|p| self.screen(view, p), 1.));
             if let Some(range) = &self.selection {
-                // See-through: an edited layer's own rendering is under it.
-                let fill = ui.visuals().selection.bg_fill.gamma_multiply(0.6);
+                let fill = label.gamma_multiply(0.5);
                 for c in &p.layout.chars {
                     if c.source.start >= range.end || c.source.end <= range.start {
                         continue;
@@ -324,7 +326,6 @@ impl Editing {
                     ));
                 }
             }
-            painter.add(p.shape(|p| self.screen(view, p), 1.));
         }
         if let Some(c) = cursor {
             let edge = self.screen_edge(view, self.caret(c.primary.index.0).0);

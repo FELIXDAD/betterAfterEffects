@@ -47,7 +47,7 @@
 | New ▸ Adobe Photoshop File... | 16187395 | `motion.file.adobe_photoshop_file` |  |  |  | B | Ⓐ |
 | New ▸ Maxon Cinema 4D File... | 16187396 | `motion.file.maxon_cinema_4d_file` |  |  |  | B | Ⓐ |
 | Open Project... | 131074 | `file.open_project` |  | Ctrl+O | Cmd+O | B | ✅ |
-| Open Recent ▸ (recent projects) |  | `motion.file.open_recent` |  | Ctrl+Alt+Shift+P | Cmd+Opt+Shift+P | B | ⋯ |
+| Open Recent ▸ (recent projects) |  | `file.open_recent` |  | Ctrl+Alt+Shift+P | Cmd+Opt+Shift+P | B | ⋯ |
 | Browse in Bridge... | 131076 | `motion.file.browse_in_bridge` |  | Ctrl+Alt+Shift+O | Cmd+Opt+Shift+O | B | Ⓐ |
 | Close | 131078 | `window.close_panel` |  | Ctrl+W | Cmd+W | B | ✅ |
 | Close Project | 131079 | `file.close_project` |  |  |  | B | ✅ |
