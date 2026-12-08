@@ -1,7 +1,8 @@
 //! Timeline panel: AE's layer outline (A/V switches, label, #, name, switches,
 //! Parent & Link with pick whip), property rows with stopwatches, keyframe
-//! navigators, values and expressions, and the time graph (comp tabs, current time,
-//! ruler, work area, CTI, layer duration bars, keyframes).
+//! navigators, values and expressions, and the time graph (current time, ruler,
+//! work area, CTI, layer duration bars, keyframes). Each open comp is a tab in
+//! the dock (`Panel::document_tabs`).
 //!
 //! Every edit is a command: switches → `layer.set_attr`, values → `attr.set_at`, stopwatch
 //! → `attr.set_animated`, dragging bars → `layer.shift_time` / `layer.trim`, dragging
