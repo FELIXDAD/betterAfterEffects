@@ -1,0 +1,206 @@
+//! Finding installed AE effect plug-ins (spec §4.1): the folders AE loads
+//! from, walked the way AE walks them, read without running anything.
+//!
+//! * macOS: `.plugin` and `.bundle` bundles; Windows: `.aex` files.
+//! * Folders whose name is in parentheses are skipped (AE's convention for
+//!   switching plug-ins off).
+//! * The same match name twice: the higher effect version wins.
+//! * Adobe's own effects (match names `ADBE …` inside an After Effects
+//!   application folder) are left to BAE's native effects.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use crate::binary::read_plugin;
+use crate::pipl::{CodeArch, PluginDescriptor, PluginKind};
+
+/// The architecture BAE runs on.
+pub const ARCH: CodeArch = if cfg!(windows) {
+    CodeArch::WindowsX64
+} else if cfg!(target_arch = "aarch64") {
+    CodeArch::MacArm64
+} else {
+    CodeArch::MacX64
+};
+
+/// One installed effect.
+#[derive(Clone, Debug)]
+pub struct Installed {
+    /// The plug-in file (`.plugin` / `.bundle` / `.aex`).
+    pub path: PathBuf,
+    /// Which of the file's effects (PiPL order).
+    pub effect: u32,
+    /// What its PiPL says.
+    pub descriptor: PluginDescriptor,
+}
+
+/// Where AE keeps plug-ins on this machine: the shared MediaCore folder and
+/// the newest After Effects' own Plug-ins folder.
+pub fn ae_folders() -> Vec<PathBuf> {
+    let (common, apps, inner) = if cfg!(windows) {
+        let programs = std::env::var_os("ProgramFiles")
+            .map_or(PathBuf::from(r"C:\Program Files"), PathBuf::from);
+        (
+            programs.join(r"Adobe\Common\Plug-ins\7.0\MediaCore"),
+            programs.join("Adobe"),
+            r"Support Files\Plug-ins",
+        )
+    } else {
+        (
+            PathBuf::from("/Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore"),
+            PathBuf::from("/Applications"),
+            "Plug-ins",
+        )
+    };
+    let mut folders = vec![common];
+    let newest = std::fs::read_dir(&apps)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("Adobe After Effects 20"))
+        })
+        .max();
+    folders.extend(newest.map(|app| app.join(inner)));
+    folders
+}
+
+fn is_plugin(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("aex") => cfg!(windows),
+        Some("plugin" | "bundle") => cfg!(target_os = "macos") && path.is_dir(),
+        _ => false,
+    }
+}
+
+fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for path in entries {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name.starts_with('(') && name.ends_with(')') {
+            continue;
+        }
+        if is_plugin(&path) {
+            out.push(path);
+        } else if path.is_dir() && depth < 8 {
+            walk(&path, depth + 1, out);
+        }
+    }
+}
+
+/// Every effect in `folders` that BAE can offer, and why others are not
+/// (for the log).
+pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
+    let mut files = Vec::new();
+    for folder in folders {
+        walk(folder, 0, &mut files);
+    }
+    let adobe = |path: &Path| {
+        path.components().any(|c| {
+            c.as_os_str()
+                .to_string_lossy()
+                .starts_with("Adobe After Effects 20")
+        })
+    };
+    let mut skipped = Vec::new();
+    let mut by_name: BTreeMap<String, Installed> = BTreeMap::new();
+    for path in files {
+        let file = match read_plugin(&path) {
+            Ok(f) if f.effects.is_empty() && !adobe(&path) => {
+                skipped.push(format!("{}: no PiPL", path.display()));
+                continue;
+            }
+            Ok(f) => f,
+            Err(e) => {
+                skipped.push(e);
+                continue;
+            }
+        };
+        for (i, d) in file.effects.into_iter().enumerate() {
+            let name = d.match_name.as_str().to_owned();
+            if d.kind != PluginKind::Effect || (name.starts_with("ADBE ") && adobe(&path)) {
+                continue;
+            }
+            if !d.entry_points.iter().any(|e| e.arch == ARCH) {
+                skipped.push(format!("{}: {name}: no {ARCH:?} code", path.display()));
+                continue;
+            }
+            let found = Installed {
+                path: path.clone(),
+                effect: i as u32,
+                descriptor: d,
+            };
+            match by_name.get(&name) {
+                Some(have) if have.descriptor.version >= found.descriptor.version => {}
+                _ => {
+                    by_name.insert(name, found);
+                }
+            }
+        }
+    }
+    (by_name.into_values().collect(), skipped)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use crate::binary::tests::{bundle, pipl_props};
+
+    #[test]
+    fn scanning_finds_bundles_in_subfolders_and_skips_what_ae_skips() {
+        let root = std::env::temp_dir().join(format!("bae-aex-scan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let effect = |match_name: &str, version: u32| {
+            pipl_props(&[
+                (b"kind", b"eFKT".to_vec()),
+                (b"ma64", b"\x0aEffectMain".to_vec()),
+                (b"mi64", b"\x0aEffectMain".to_vec()),
+                (b"eVER", (version << 19).to_be_bytes().to_vec()),
+                (
+                    b"eMNA",
+                    [&[match_name.len() as u8][..], match_name.as_bytes()].concat(),
+                ),
+            ])
+        };
+        bundle(&root.join("Vendor/Glow.plugin"), &effect("Vendor Glow", 1));
+        bundle(
+            &root.join("Vendor/Glow 2.plugin"),
+            &effect("Vendor Glow", 2),
+        );
+        bundle(&root.join("(Off)/Off.plugin"), &effect("Vendor Off", 1));
+        bundle(
+            &root.join("Deep/a/b/Blur.bundle"),
+            &effect("Vendor Blur", 1),
+        );
+        let (found, skipped) = scan(std::slice::from_ref(&root));
+        let names: Vec<_> = found
+            .iter()
+            .map(|f| {
+                (
+                    f.descriptor.match_name.as_str(),
+                    f.path.file_name().unwrap().to_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Vendor Blur", "Blur.bundle"),
+                ("Vendor Glow", "Glow 2.plugin")
+            ]
+        );
+        assert!(skipped.is_empty(), "{skipped:?}");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

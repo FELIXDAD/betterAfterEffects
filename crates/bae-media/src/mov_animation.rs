@@ -713,7 +713,8 @@ fn sat32(v: u64) -> u32 {
 fn mac_time() -> u32 {
     let unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+        .unwrap()
+        .as_secs();
     (unix + 2_082_844_800) as u32
 }
 

@@ -243,7 +243,7 @@ impl Panel for MetadataPanel {
         }
     }
     fn save_state(&self) -> Option<serde_json::Value> {
-        serde_json::to_value(&self.hidden).ok()
+        Some(serde_json::to_value(&self.hidden).unwrap())
     }
 }
 

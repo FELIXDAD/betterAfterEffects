@@ -398,6 +398,9 @@ impl Gui {
                 }
             }
             ids::HELP => {}
+            // Sharing needs the shell's event loop to wake it; the document's
+            // tests share projects through a folder.
+            id if crate::collab::is_command(id) => {}
             // As `Shell::purge`.
             "motion.edit.purge" => {
                 let what = inv.params.get("what").and_then(|w| w.as_str());

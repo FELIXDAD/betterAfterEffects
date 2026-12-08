@@ -218,9 +218,8 @@ impl ShapeDrag {
             }
             (Tool::RoundedRectangle, DragKey::Left) => self.roundness = 0.0,
             (Tool::RoundedRectangle, DragKey::Right) => {
-                if let Some((_, size)) = self.rect_in_target() {
-                    self.roundness = size[0].abs().min(size[1].abs()) / 2.0;
-                }
+                let (_, size) = self.rect_in_target();
+                self.roundness = size[0].abs().min(size[1].abs()) / 2.0;
             }
             (Tool::Polygon | Tool::Star, DragKey::Up) => self.points += 1.0,
             (Tool::Polygon | Tool::Star, DragKey::Down) => {
@@ -247,7 +246,7 @@ impl ShapeDrag {
     }
 
     /// Rectangle or ellipse: `(center, size)` in target space.
-    fn rect_in_target(&self) -> Option<(DVec2, [f64; 2])> {
+    fn rect_in_target(&self) -> (DVec2, [f64; 2]) {
         let mut d = self.current - self.start;
         if self.shift {
             let m = d.x.abs().max(d.y.abs());
@@ -260,7 +259,7 @@ impl ShapeDrag {
         };
         let (a, b) = (self.to_target(a), self.to_target(b));
         let size = [(b.x - a.x).abs(), (b.y - a.y).abs()];
-        Some(((a + b) / 2.0, size))
+        ((a + b) / 2.0, size)
     }
 
     /// Polystar: `(outer radius, rotation)` in target space.
@@ -297,7 +296,7 @@ impl ShapeDrag {
             g.outer_roundness = self.outer_roundness;
             g.inner_roundness = self.inner_roundness;
         } else {
-            let (c, size) = self.rect_in_target()?;
+            let (c, size) = self.rect_in_target();
             if size[0] < 0.5 && size[1] < 0.5 {
                 return None;
             }
@@ -368,7 +367,7 @@ pub(crate) fn run(
     outline: Color32,
 ) -> Option<PrimPath> {
     let stage = cx.stage;
-    let mut params = serde_json::to_value(&g).unwrap_or_default();
+    let mut params = serde_json::to_value(&g).unwrap();
     let obj = params.as_object_mut().expect("geometry is an object");
     match target {
         Target::Mask(layer) => {

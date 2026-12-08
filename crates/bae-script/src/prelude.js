@@ -472,6 +472,7 @@
     return f;
   };
 
+  // AE's classes are global constructors scripts test with instanceof.
   function PropertyGroup() {}
   PropertyGroup.prototype = {
     constructor: PropertyGroup,
@@ -563,11 +564,17 @@
     ["Mask Expansion", "ADBE Mask Offset", "expansion", "maskExpansion"],
   ];
 
+  function MaskPropertyGroup() {}
+  MaskPropertyGroup.prototype = Object.create(PropertyGroup.prototype, {
+    constructor: { value: MaskPropertyGroup },
+  });
+
   var masksGroup = function (layer) {
     function member(m) {
         var mg = group(m.name, "ADBE Mask Atom", masks, function () {
           return MASK_PROPS.map(function (d) { return new Property(m.path, d[2], d[0], d[1], mg); });
         });
+        Object.setPrototypeOf(mg, MaskPropertyGroup.prototype);
         MASK_PROPS.forEach(function (d) {
           Object.defineProperty(mg, d[3], { get: function () { return new Property(m.path, d[2], d[0], d[1], mg); } });
         });
@@ -731,6 +738,8 @@
 
   // ---- project and app ------------------------------------------------------
 
+  function Project() {}
+  function Application() {}
   var project = {
     get items() {
       return collection(projectItems, itemFromRow, {
@@ -758,6 +767,7 @@
     importFile: function () { unsupported("Project.importFile"); },
     save: function () { unsupported("Project.save"); },
   };
+  Object.setPrototypeOf(project, Project.prototype);
 
   var app = {
     get project() { return project; },
@@ -777,10 +787,13 @@
     findMenuCommandId: function () { return 0; },
     scheduleTask: function () { unsupported("app.scheduleTask"); },
   };
+  Object.setPrototypeOf(app, Application.prototype);
 
   // ---- globals --------------------------------------------------------------
 
   g.app = app;
+  g.Application = Application;
+  g.Project = Project;
   g.TextDocument = TextDocument;
   g.MarkerValue = MarkerValue;
   g.KeyframeEase = KeyframeEase;
@@ -805,6 +818,7 @@
   g.LightLayer = LightLayer;
   g.Property = Property;
   g.PropertyGroup = PropertyGroup;
+  g.MaskPropertyGroup = MaskPropertyGroup;
   g.alert = function (msg) { H("alert", { text: String(msg) }); };
   // No modal questions during a run: confirm answers "no", prompt the default.
   g.confirm = function (msg) { H("log", { text: "confirm: " + String(msg) + " → false" }); return false; };

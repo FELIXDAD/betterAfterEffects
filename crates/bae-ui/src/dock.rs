@@ -408,13 +408,13 @@ pub struct Layout {
 // Compared through JSON (the tree holds floats); used for change detection.
 impl PartialEq for Layout {
     fn eq(&self, other: &Self) -> bool {
-        serde_json::to_value(self).ok() == serde_json::to_value(other).ok()
+        serde_json::to_value(self).unwrap() == serde_json::to_value(other).unwrap()
     }
 }
 
 impl Layout {
     pub fn to_json(&self) -> String {
-        serde_json::to_string_pretty(self).unwrap_or_default()
+        serde_json::to_string_pretty(self).unwrap()
     }
 
     pub fn from_json(s: &str) -> Result<Layout, serde_json::Error> {
@@ -470,6 +470,9 @@ pub struct TabInfo {
     /// In a stack, the panel is as tall as its contents (AE's Properties);
     /// the other expanded panels share what is left.
     pub fit_height: bool,
+    /// Colors of the collaborators who have this panel's comp open (a
+    /// shared project): dots in the tab's upper right corner.
+    pub marks: Vec<Color32>,
 }
 
 impl TabInfo {
@@ -514,6 +517,11 @@ impl TabInfo {
 
     pub fn min_size(mut self, size: Vec2) -> Self {
         self.min_size = size;
+        self
+    }
+
+    pub fn marks(mut self, colors: Vec<Color32>) -> Self {
+        self.marks = colors;
         self
     }
 
@@ -1330,6 +1338,13 @@ impl Dock {
             self.panel_menu(&resp, frame, tab.panel_index, host, true);
 
             let painter = ui.painter_at(strip);
+            for (k, c) in info.marks.iter().enumerate() {
+                let center = pos2(
+                    tab_rect.right() - 4.0 - 6.0 * k as f32,
+                    tab_rect.top() + 5.0,
+                );
+                painter.circle_filled(center, 2.5, *c);
+            }
             let mid_y = bar.top() + 12.5 - compact * 0.5;
             let mut cx = x;
             // Close button: always on viewers, on hover (in the padding) for

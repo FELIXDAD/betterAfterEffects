@@ -404,7 +404,7 @@ pub(crate) fn execute(
                 } else {
                     let (slots, size) = shadow::layout(&casters, &outputs);
                     let atlas = pool.acquire(device, format, shadow::atlas_rect(size), 1.0)?;
-                    ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs)?;
+                    ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs);
                     Some((atlas, slots))
                 };
                 ctx.composite(
@@ -643,7 +643,7 @@ pub(crate) fn execute(
                     } else {
                         let (slots, size) = shadow::layout(&casters, &outputs);
                         let atlas = pool.acquire(device, format, shadow::atlas_rect(size), 1.0)?;
-                        ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs)?;
+                        ctx.blit_atlas(&mut encoder, &atlas, &slots, &outputs);
                         Some((atlas, slots))
                     };
                     let uv = |id: NodeId| {

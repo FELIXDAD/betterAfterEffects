@@ -33,8 +33,8 @@ const PRELUDE: &str = concat!(
     "\n",
     include_str!("project_services.js"),
     "\nexport const {\n",
-    "  app, bae, Item, FolderItem, AVItem, FootageItem, CompItem, Layer, AVLayer,\n",
-    "  TextLayer, ShapeLayer, CameraLayer, LightLayer, Property, PropertyGroup,\n",
+    "  app, bae, Application, Project, Item, FolderItem, AVItem, FootageItem, CompItem, Layer, AVLayer,\n",
+    "  TextLayer, ShapeLayer, CameraLayer, LightLayer, Property, PropertyGroup, MaskPropertyGroup,\n",
     "  TextDocument, Shape, MarkerValue, KeyframeEase, KeyframeInterpolationType, PropertyType, BlendingMode,\n",
     "} = globalThis;\n"
 );

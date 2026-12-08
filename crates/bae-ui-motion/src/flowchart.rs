@@ -556,7 +556,7 @@ impl Panel for FlowchartPanel {
         );
     }
     fn save_state(&self) -> Option<serde_json::Value> {
-        serde_json::to_value(&self.options).ok()
+        Some(serde_json::to_value(&self.options).unwrap())
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {

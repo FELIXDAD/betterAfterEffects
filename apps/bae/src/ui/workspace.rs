@@ -614,6 +614,11 @@ impl Workspace {
                 s.stop();
             }
             fullscreen = s.fullscreen_preview();
+            drop(s);
+            // Follow (Window ▸ Collaborators): the view stays on theirs.
+            if let Some(collaborators) = resources.get::<bae_ui::presence::Collaborators>() {
+                bae_ui_motion::presence::follow(session, doc.stage(), collaborators);
+            }
         }
         if fullscreen && self.fullscreen_before_preview.is_none() {
             self.fullscreen_before_preview =
@@ -842,7 +847,6 @@ impl Workspace {
     }
 
     /// The panel kind that has the keyboard focus.
-    #[cfg(test)]
     pub fn focused_kind(&self) -> Option<String> {
         self.workbench.focused_panel().map(|p| p.kind().to_owned())
     }
