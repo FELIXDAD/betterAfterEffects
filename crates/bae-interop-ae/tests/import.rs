@@ -909,7 +909,8 @@ fn aep_files_open_at_the_root() {
 
 /// 3D layers of an imported project land where AE's camera puts them: the
 /// corners and anchor points of each 3D layer in `t17.aep` (two-node and
-/// one-node cameras, zooms, square, portrait and non-square-pixel comps, a
+/// one-node cameras, zooms, square, portrait and non-square-pixel comps with
+/// a square-pixel solid, a
 /// camera parented to a null, auto-orient along the path, 3D pre-comps)
 /// against AE's `toComp()` of the same points (`t17.ae-points.json`, written
 /// by `build_t17.jsx`).
@@ -942,11 +943,6 @@ fn aep_cameras_project_layers_where_ae_does() {
             let view = camera.inverse();
             let centre = DVec2::new(f64::from(ec.width), f64::from(ec.height)) / 2.0;
             for (layer_name, times) in layers.as_object().unwrap() {
-                // Rotated out of a non-square-pixel comp's plane: AE turns
-                // it in square pixels, BAE in comp pixels.
-                if format!("{comp_name}/{layer_name}") == "Default HDV/Far" {
-                    continue;
-                }
                 let l = ec
                     .layers
                     .iter()
