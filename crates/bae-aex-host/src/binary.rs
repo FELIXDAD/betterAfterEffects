@@ -9,6 +9,8 @@
 //! One binary may hold several PiPLs, one per effect it implements. A PiPL is
 //! a list of properties: vendor (`8BIM`), key, id, length, then the data.
 
+use std::path::{Path, PathBuf};
+
 use crate::error::{HostError, Result};
 use crate::pipl::{
     CodeArch, DescriptorSource, EffectVersion, EntryPoint, MatchName, PluginDescriptor, PluginKind,
@@ -173,14 +175,16 @@ pub fn descriptor(props: &[Property], order: Order) -> Result<PluginDescriptor> 
             Some(EntryPoint { arch, symbol })
         })
         .collect();
+    // Only effects need a match name; other kinds go by their name.
     let match_name = get(b"eMNA")
+        .or(get(b"name").filter(|_| kind != PluginKind::Effect))
         .and_then(pascal)
         .ok_or(bad("PiPL without a match name"));
     Ok(PluginDescriptor {
         kind,
         name: get(b"name").and_then(pascal).unwrap_or_default(),
         category: get(b"catg").and_then(pascal).unwrap_or_default(),
-        match_name: MatchName::new(match_name.unwrap_or_default())?,
+        match_name: MatchName::new(match_name?)?,
         version: version(get(b"eVER").and_then(word).unwrap_or(0)),
         spec_version: SpecVersion {
             major: get(b"eSVR").and_then(|d| half(d, 0)).unwrap_or(0),
@@ -330,12 +334,71 @@ pub fn pe_resources<'a>(dll: &'a [u8], ty: &str) -> Result<Vec<(u32, &'a [u8])>>
     Ok(out)
 }
 
+/// A plug-in file: its code, and the effects its PiPLs describe (in order;
+/// an effect's index is what the runner loads).
+#[derive(Clone, Debug)]
+pub struct PluginFile {
+    /// The executable to load.
+    pub library: PathBuf,
+    /// One per PiPL.
+    pub effects: Vec<PluginDescriptor>,
+}
+
+/// `CFBundleExecutable` of an XML Info.plist.
+fn bundle_executable(plist: &str) -> Option<&str> {
+    let after = &plist[plist.find("<key>CFBundleExecutable</key>")? + 29..];
+    let start = after.find("<string>")? + 8;
+    let len = after[start..].find("</string>")?;
+    Some(after[start..start + len].trim())
+}
+
+/// Reads a `.plugin` / `.bundle` or an `.aex` without running it.
+pub fn read_plugin(path: &Path) -> std::result::Result<PluginFile, String> {
+    let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    let mut effects = Vec::new();
+    let library = if path.is_dir() {
+        // macOS bundle: the executable its Info.plist names (else one named
+        // like the bundle); its PiPLs are in the resource files.
+        let plist = std::fs::read_to_string(path.join("Contents/Info.plist")).unwrap_or_default();
+        let name = match bundle_executable(&plist) {
+            Some(n) => n.into(),
+            None => path
+                .file_stem()
+                .ok_or_else(|| fail(&"no bundle name"))?
+                .to_owned(),
+        };
+        // A bundle without resource files has no PiPL.
+        let resources = std::fs::read_dir(path.join("Contents/Resources"))
+            .into_iter()
+            .flatten();
+        for entry in resources {
+            let file = entry.map_err(|e| fail(&e))?.path();
+            if file.extension().is_some_and(|e| e == "rsrc") {
+                let bytes = std::fs::read(&file).map_err(|e| fail(&e))?;
+                for (_, pipl) in mac_resources(&bytes, b"PiPL").map_err(|e| fail(&e))? {
+                    let props = properties(pipl, Order::Big).map_err(|e| fail(&e))?;
+                    effects.push(descriptor(&props, Order::Big).map_err(|e| fail(&e))?);
+                }
+            }
+        }
+        path.join("Contents/MacOS").join(name)
+    } else {
+        let bytes = std::fs::read(path).map_err(|e| fail(&e))?;
+        for (_, pipl) in pe_resources(&bytes, "PiPL").map_err(|e| fail(&e))? {
+            let props = properties(pipl, Order::Little).map_err(|e| fail(&e))?;
+            effects.push(descriptor(&props, Order::Little).map_err(|e| fail(&e))?);
+        }
+        path.to_owned()
+    };
+    Ok(PluginFile { library, effects })
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A PiPL as macOS stores it.
-    fn mac_pipl(props: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+    pub(crate) fn pipl_props(props: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
         let mut b = Vec::new();
         b.extend(0u32.to_be_bytes());
         b.extend((props.len() as u32).to_be_bytes());
@@ -354,6 +417,20 @@ mod tests {
         let mut v = vec![s.len() as u8];
         v.extend(s.as_bytes());
         v
+    }
+
+    /// A `.plugin` bundle at `dir` with one PiPL and an empty executable.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn bundle(dir: &Path, pipl: &[u8]) {
+        let stem = dir.file_stem().unwrap().to_str().unwrap();
+        std::fs::create_dir_all(dir.join("Contents/Resources")).unwrap();
+        std::fs::create_dir_all(dir.join("Contents/MacOS")).unwrap();
+        std::fs::write(
+            dir.join(format!("Contents/Resources/{stem}.rsrc")),
+            rsrc(pipl),
+        )
+        .unwrap();
+        std::fs::write(dir.join(format!("Contents/MacOS/{stem}")), b"").unwrap();
     }
 
     /// A classic resource file with one `PiPL` resource.
@@ -388,7 +465,7 @@ mod tests {
     fn a_mac_bundle_pipl_describes_the_effect() {
         let mut version = 1u32 << 19; // 1.0.0 develop
         version |= 7;
-        let pipl = mac_pipl(&[
+        let pipl = pipl_props(&[
             (b"kind", b"eFKT".to_vec()),
             (b"name", pascal_bytes("Simplest")),
             (b"catg", pascal_bytes("Sample Plug-ins")),

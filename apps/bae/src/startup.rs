@@ -100,9 +100,12 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
             .bool("import.enable_hardware_accelerated_decoding"),
     );
 
-    // Installed plugins (user, system, bundled, BAE_PLUGIN_PATH); problems are logged.
+    // Installed plugins (user, system, bundled, BAE_PLUGIN_PATH) and the AE
+    // plug-ins installed for After Effects (in the background); problems are
+    // logged.
     if !global.safe_mode {
         bae_plugin::load_installed(&app);
+        bae_aex::load_installed(&app, is_subcommand);
     }
     let packages = app
         .resource::<bae_plugin::PluginRuntime>()

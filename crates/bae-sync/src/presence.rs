@@ -165,6 +165,6 @@ impl PresenceTable {
 pub(crate) fn initial_seq() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(1)
+        .unwrap()
+        .as_millis() as u64
 }

@@ -730,7 +730,7 @@ fn compile_layer_at(
     let lv = stage
         .prim(&paths[i])
         .ok_or_else(|| EvalError::NoSuchPrim(paths[i].clone()))?;
-    let mut layer = compile_layer(stage, &lv, duration)?;
+    let mut layer = compile_layer(stage, &lv, duration);
     // AE's Cinema 4D renderer shows an environment layer only in
     // reflections, which BAE does not draw: it is not seen.
     if setting_bool(&lv, &PrimType::LAYER, l::ENVIRONMENT_LAYER)
@@ -867,11 +867,7 @@ fn dirty_layers(comp: &CompiledComp, changes: &[bae_model::Change]) -> Option<Ve
     Some(dirty)
 }
 
-fn compile_layer(
-    stage: &Stage,
-    v: &PrimView<'_>,
-    comp_duration: Time,
-) -> Result<CompiledLayer, EvalError> {
+fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> CompiledLayer {
     let lt = &PrimType::LAYER;
     let ty = Some(lt);
     let kind = layer_kind(setting_str(v, lt, l::KIND).as_deref().unwrap_or("solid"));
@@ -1239,7 +1235,7 @@ fn compile_layer(
             last_margin: p(l::TEXT_LAST_MARGIN, Value::Float(0.0)),
         });
 
-    Ok(CompiledLayer {
+    CompiledLayer {
         name: v
             .value(l::NAME)
             .and_then(|n| n.as_str())
@@ -1284,7 +1280,7 @@ fn compile_layer(
         options,
         light,
         path: lpath,
-    })
+    }
 }
 
 /// The project's settings and footage items, as expressions read them.

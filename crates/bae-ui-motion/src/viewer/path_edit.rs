@@ -245,7 +245,7 @@ pub(super) fn set_vertices_with_edit(
     edit: Option<bae_motion::path::MaskTopologyEdit>,
 ) {
     let time = session.lock().time(&info.path);
-    let mut params = serde_json::to_value(path).unwrap_or_default();
+    let mut params = serde_json::to_value(path).unwrap();
     params["path"] = json!(prim);
     params["time"] = json!(query::to_key_time(cx.stage, prim, time));
     if let Some(edit) = edit

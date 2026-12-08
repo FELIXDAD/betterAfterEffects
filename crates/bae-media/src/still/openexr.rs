@@ -203,7 +203,7 @@ pub(super) fn decode(
             }
         }
     }
-    let channels = gpu.and_then(|g| channels(path, headers, [video.width, video.height], g));
+    let channels = gpu.map(|g| channels(path, headers, [video.width, video.height], g));
     Ok((
         CpuFrame {
             width: video.width,
@@ -223,7 +223,7 @@ fn channels(
     headers: &[Header],
     size: [u32; 2],
     gpu: &crate::MediaGpu,
-) -> Option<Arc<FootageChannels>> {
+) -> Arc<FootageChannels> {
     let mut list = Vec::new();
     let mut sources = Vec::new();
     let mut attrs = BTreeMap::new();
@@ -274,102 +274,98 @@ fn channels(
     });
     let ctx = gpu.context().clone();
     let path = path.to_owned();
-    Some(Arc::new(FootageChannels::new(
-        info.clone(),
-        move |request| {
-            let mut counts = [0u32; 2];
-            let mut indices = BTreeMap::new();
-            let ids: Vec<_> = request
-                .iter()
-                .copied()
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect();
-            let sources: Vec<_> = ids.iter().map(|&i| sources[i]).collect();
-            for &i in &ids {
-                let kind = info.channels[i].kind;
-                let n = &mut counts[usize::from(kind == ChannelKind::Half)];
-                let slice = *n as i32;
-                *n += 1;
-                indices.insert(
-                    i,
-                    match kind {
-                        ChannelKind::Half => 65536 + slice,
-                        ChannelKind::Float => slice,
-                        ChannelKind::Uint => -2 - slice,
-                    },
-                );
-            }
-            if counts
-                .iter()
-                .any(|&n| n > ctx.device().limits().max_texture_array_layers)
-            {
-                return None;
-            }
-            let planes = read_planes(&path, &sources, size.map(|x| x as usize))
-                .map_err(|e| tracing::warn!("EXR channel read failed: {e}"))
-                .ok()?;
-            let array = |format, layers: u32| {
-                let [w, h] = if layers == 0 { [1, 1] } else { size };
-                ctx.device().create_texture(&wgpu::TextureDescriptor {
-                    label: Some("bae.media.exr_channels"),
-                    size: wgpu::Extent3d {
-                        width: w,
-                        height: h,
-                        depth_or_array_layers: layers.max(1),
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                })
+    Arc::new(FootageChannels::new(info.clone(), move |request| {
+        let mut counts = [0u32; 2];
+        let mut indices = BTreeMap::new();
+        let ids: Vec<_> = request
+            .iter()
+            .copied()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let sources: Vec<_> = ids.iter().map(|&i| sources[i]).collect();
+        for &i in &ids {
+            let kind = info.channels[i].kind;
+            let n = &mut counts[usize::from(kind == ChannelKind::Half)];
+            let slice = *n as i32;
+            *n += 1;
+            indices.insert(
+                i,
+                match kind {
+                    ChannelKind::Half => 65536 + slice,
+                    ChannelKind::Float => slice,
+                    ChannelKind::Uint => -2 - slice,
+                },
+            );
+        }
+        if counts
+            .iter()
+            .any(|&n| n > ctx.device().limits().max_texture_array_layers)
+        {
+            return None;
+        }
+        let planes = read_planes(&path, &sources, size.map(|x| x as usize))
+            .map_err(|e| tracing::warn!("EXR channel read failed: {e}"))
+            .ok()?;
+        let array = |format, layers: u32| {
+            let [w, h] = if layers == 0 { [1, 1] } else { size };
+            ctx.device().create_texture(&wgpu::TextureDescriptor {
+                label: Some("bae.media.exr_channels"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: layers.max(1),
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            })
+        };
+        let words = array(wgpu::TextureFormat::R32Uint, counts[0]);
+        let halves = array(wgpu::TextureFormat::R16Uint, counts[1]);
+        let mut bytes = 0;
+        for (&i, plane) in ids.iter().zip(planes) {
+            let index = indices[&i];
+            let (tex, slice) = if index >= 65536 {
+                (&halves, index - 65536)
+            } else if index < 0 {
+                (&words, -2 - index)
+            } else {
+                (&words, index)
             };
-            let words = array(wgpu::TextureFormat::R32Uint, counts[0]);
-            let halves = array(wgpu::TextureFormat::R16Uint, counts[1]);
-            let mut bytes = 0;
-            for (&i, plane) in ids.iter().zip(planes) {
-                let index = indices[&i];
-                let (tex, slice) = if index >= 65536 {
-                    (&halves, index - 65536)
-                } else if index < 0 {
-                    (&words, -2 - index)
-                } else {
-                    (&words, index)
-                };
-                let mut region = transfer::TextureRegion::full(tex);
-                region.origin.z = slice as u32;
-                transfer::upload_texture(&ctx, tex, region, &plane).ok()?;
-                bytes += plane.len() as u64;
-                for group in &info.crypto {
-                    if group.ranks[0][0] == i as i32 && info.channels[i].kind == ChannelKind::Float
-                    {
-                        group.dominant.get_or_init(|| {
-                            plane
-                                .as_chunks::<4>()
-                                .0
-                                .iter()
-                                .map(|b| u32::from_ne_bytes(*b))
-                                .collect()
-                        });
-                    }
+            let mut region = transfer::TextureRegion::full(tex);
+            region.origin.z = slice as u32;
+            transfer::upload_texture(&ctx, tex, region, &plane).ok()?;
+            bytes += plane.len() as u64;
+            for group in &info.crypto {
+                if group.ranks[0][0] == i as i32 && info.channels[i].kind == ChannelKind::Float {
+                    group.dominant.get_or_init(|| {
+                        plane
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .map(|b| u32::from_ne_bytes(*b))
+                            .collect()
+                    });
                 }
             }
-            let view = |tex: &wgpu::Texture| {
-                tex.create_view(&wgpu::TextureViewDescriptor {
-                    dimension: Some(wgpu::TextureViewDimension::D2Array),
-                    ..Default::default()
-                })
-            };
-            Some(ChannelPlanes {
-                words: view(&words),
-                halves: view(&halves),
-                bytes,
-                indices,
+        }
+        let view = |tex: &wgpu::Texture| {
+            tex.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
             })
-        },
-    )))
+        };
+        Some(ChannelPlanes {
+            words: view(&words),
+            halves: view(&halves),
+            bytes,
+            indices,
+        })
+    }))
 }
 
 /// Build each rank table once at decode time, including optional sidecar manifests.

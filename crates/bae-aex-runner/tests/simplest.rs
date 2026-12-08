@@ -72,6 +72,7 @@ fn simplest_sets_up_its_slider_and_scales_alpha() {
             .render(
                 &mut instance,
                 AT,
+                1.0,
                 &[ParamValue::Float(50.0)],
                 &mut world(&mut pixels),
                 &mut world(&mut out),
@@ -100,6 +101,7 @@ fn simplest_renders_in_the_runner_process() {
             width: 4,
             height: 2,
             depth,
+            scale: 1.0,
         };
         let out = runner
             .render(7, AT, &[ParamValue::Float(25.0)], frame, &input(depth))

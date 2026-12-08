@@ -133,15 +133,13 @@ fn main() {
         if readback.is_full() {
             readback.wait_next().expect("in flight").expect("readback");
         }
-        readback
-            .submit(
-                &mut renderer,
-                &frame,
-                OutputAlpha::Straight,
-                ReadbackFormat::Rgba8,
-                f as u64,
-            )
-            .expect("readback");
+        readback.submit(
+            &mut renderer,
+            &frame,
+            OutputAlpha::Straight,
+            ReadbackFormat::Rgba8,
+            f as u64,
+        );
         while let Some(done) = readback.try_next() {
             done.expect("readback");
         }
@@ -208,12 +206,7 @@ fn main() {
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("../bench"));
     if std::fs::create_dir_all(&out_dir).is_ok() {
         let path = out_dir.join("b1.json");
-        if std::fs::write(
-            &path,
-            serde_json::to_string_pretty(&report).unwrap_or_default(),
-        )
-        .is_ok()
-        {
+        if std::fs::write(&path, serde_json::to_string_pretty(&report).unwrap()).is_ok() {
             println!("  report: {}", path.display());
         }
     }
