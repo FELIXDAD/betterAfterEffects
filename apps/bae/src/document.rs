@@ -788,6 +788,10 @@ impl Document {
         let mut versions = shared.lock();
         let before = versions.history.version();
         let written = std::cell::RefCell::new(Vec::new());
+        // Branch work waits until the workspace is released (it swaps stages).
+        let queued: std::cell::RefCell<Vec<bae_agent::BranchJob>> = Default::default();
+        let queue = |job| queued.borrow_mut().push(job);
+        let line = versions.line.clone();
         let log = self.history.clone();
         let label_next = |label: &str| {
             if let Some(log) = &log {
@@ -808,10 +812,15 @@ impl Document {
                 author: &self.author,
                 label_next: &label_next,
                 selection,
+                line,
+                branches: Some(&queue),
             }),
         });
         let changed = versions.history.version() != before;
         drop(versions);
+        for job in queued.into_inner() {
+            job(self);
+        }
         if changed && let Err(error) = self.save_versions() {
             tracing::warn!("versions an agent changed not saved: {error:#}");
         }
@@ -1502,6 +1511,140 @@ impl Document {
             .as_ref()
             .filter(|(.., at)| at.elapsed() <= within)
             .map(|(path, attr, _)| (path.clone(), attr.clone()))
+    }
+}
+
+/// The project's branches for agents (`branch.*` over MCP).
+impl bae_agent::Branches for Document {
+    fn branches(&self) -> serde_json::Value {
+        let v = self.versions.lock();
+        let lines: Vec<serde_json::Value> = std::iter::once(serde_json::json!({
+            "id": "",
+            "name": bae_ui_collab::line_name(&v.history, &Line::Main),
+        }))
+        .chain(v.history.branches().into_iter().map(|b| {
+            serde_json::json!({
+                "id": b.id.as_str(),
+                "name": b.name,
+                "note": b.note,
+                "author": b.author.as_str(),
+                "created_ms": b.created_ms,
+                "from": b.from.branch().map_or("", BranchId::as_str),
+                "from_version": b.from_checkpoint.map(|c| c.0),
+            })
+        }))
+        .collect();
+        let merges: Vec<serde_json::Value> = v
+            .history
+            .merges()
+            .into_iter()
+            .map(|m| {
+                serde_json::json!({
+                    "source": m.source.branch().map_or("", BranchId::as_str),
+                    "target": m.target.branch().map_or("", BranchId::as_str),
+                    "author": m.author.as_str(),
+                    "at_ms": m.at_ms,
+                    "before": m.before.0,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "editing": v.line.branch().map_or("", BranchId::as_str),
+            "lines": lines,
+            "merges": merges,
+        })
+    }
+
+    fn create_branch(
+        &mut self,
+        name: &str,
+        note: &str,
+        from: Option<&str>,
+    ) -> Result<serde_json::Value, String> {
+        let from = from.map(|id| CheckpointId(id.to_owned()));
+        let line = Document::create_branch(self, name, note, from.as_ref())
+            .map_err(|e| format!("{e:#}"))?;
+        Ok(serde_json::json!({ "branch": line.branch().map(BranchId::as_str), "editing": true }))
+    }
+
+    fn switch_branch(&mut self, line: &str) -> Result<serde_json::Value, String> {
+        let to = crate::collab::line_of(line).map_err(|e| format!("{e:#}"))?;
+        if !self.versions.lock().history.lines().contains(&to) {
+            return Err(format!("no branch {line}; see branch_list"));
+        }
+        self.switch_line(&to).map_err(|e| format!("{e:#}"))?;
+        Ok(serde_json::json!({ "editing": line }))
+    }
+
+    fn merge_branch(
+        &mut self,
+        source: &str,
+        target: Option<&str>,
+        keep: bae_sync::Prefer,
+    ) -> Result<serde_json::Value, String> {
+        let error = |e: anyhow::Error| format!("{e:#}");
+        let source = crate::collab::line_of(source).map_err(error)?;
+        let (target, name) = {
+            let v = self.versions.lock();
+            let target = match target {
+                Some(t) => crate::collab::line_of(t).map_err(error)?,
+                None => source
+                    .branch()
+                    .and_then(|b| v.history.branch(b))
+                    .map(|b| b.from)
+                    .ok_or("give target: the main line did not branch from anything")?,
+            };
+            for line in [&source, &target] {
+                if !v.history.lines().contains(line) {
+                    return Err("no such branch; see branch_list".into());
+                }
+            }
+            (target, bae_ui_collab::line_name(&v.history, &source))
+        };
+        if source == target {
+            return Err("source and target are the same line".into());
+        }
+        let [theirs, ours] = self.line_readers([&source, &target]).map_err(error)?;
+        let (theirs, ours) = (
+            theirs().map_err(|e| e.to_string())?,
+            ours().map_err(|e| e.to_string())?,
+        );
+        let label = format!("{MERGE_LABEL}“{name}”");
+        let prepared = bae_sync::prepare_merge(&theirs, &source, &ours, keep, &self.author, &label)
+            .map_err(|e| e.to_string())?;
+        if prepared.is_empty() {
+            return Ok(serde_json::json!({ "merged": false, "why": "nothing new to merge" }));
+        }
+        let report = prepared.report.clone();
+        self.merge(prepared, &target, &name).map_err(error)?;
+        let conflicts: Vec<serde_json::Value> = report
+            .conflicts
+            .iter()
+            .map(|c| {
+                let (kind, attr) = match &c.kind {
+                    bae_sync::ConflictKind::Value { attr, .. } => ("value", Some(attr.as_str())),
+                    bae_sync::ConflictKind::Moved { .. } => ("moved", None),
+                    bae_sync::ConflictKind::RemovedOnTarget => ("deleted_in_target", None),
+                    bae_sync::ConflictKind::RemovedOnSource => ("deleted_in_source", None),
+                };
+                serde_json::json!({
+                    "path": c.path.as_str(),
+                    "attr": attr,
+                    "kind": kind,
+                    "kept": match c.kept {
+                        bae_sync::Prefer::Source => "source",
+                        bae_sync::Prefer::Target => "target",
+                    },
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "merged": true,
+            "editing": target.branch().map_or("", BranchId::as_str),
+            "changed_prims": report.changes.len(),
+            "conflicts": conflicts,
+            "added_sublayers": report.added_sublayers.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
+        }))
     }
 }
 

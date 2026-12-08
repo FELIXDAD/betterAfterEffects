@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bae_model::{AuthorId, CommandRegistry, DynCommand, PrimPath, Project, Time};
-use bae_sync::{History, SyncError};
+use bae_sync::{History, Line, Prefer, SyncError};
 use parking_lot::Mutex;
 
 /// An open project plus the commands agents may call.
@@ -85,7 +85,42 @@ pub struct UserSide<'a> {
     pub label_next: &'a dyn Fn(&str),
     /// What they have selected (`selection.get`).
     pub selection: &'a dyn Fn() -> Selection,
+    /// The line of the project they edit (the history tools list its
+    /// versions).
+    pub line: Line,
+    /// Queues branch work (`branch.*`): the app runs it once the call's
+    /// workspace is released, since a switch replaces the stage being edited.
+    pub branches: Option<&'a dyn Fn(BranchJob)>,
 }
+
+/// The project's branches as the desktop app keeps them, for agents
+/// (`branch.*` tools). Errors are the text the agent gets.
+pub trait Branches {
+    /// Every line (the main line first) and the one being edited.
+    fn branches(&self) -> serde_json::Value;
+    /// A branch of the line being edited (of the line a version `from` is on,
+    /// as it was then), edited from now on.
+    fn create_branch(
+        &mut self,
+        name: &str,
+        note: &str,
+        from: Option<&str>,
+    ) -> Result<serde_json::Value, String>;
+    /// Edit another line (a branch ID, `""` the main line).
+    fn switch_branch(&mut self, line: &str) -> Result<serde_json::Value, String>;
+    /// Merge `source` into `target` (`None`: the line it branched from),
+    /// switching to it: where both changed the same thing, `keep` decides.
+    /// The user's Edit ▸ Undo takes it back.
+    fn merge_branch(
+        &mut self,
+        source: &str,
+        target: Option<&str>,
+        keep: Prefer,
+    ) -> Result<serde_json::Value, String>;
+}
+
+/// Branch work for [`Branches`] (see [`UserSide::branches`]).
+pub type BranchJob = Box<dyn FnOnce(&mut dyn Branches) + Send>;
 
 /// What the user has selected in the desktop app.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -106,6 +141,11 @@ pub struct Selection {
 }
 
 impl WorkspaceMut<'_> {
+    /// The line being edited: the user's in the app, else the main line.
+    pub fn line(&self) -> Line {
+        self.user.as_ref().map_or(Line::Main, |u| u.line.clone())
+    }
+
     /// [`Workspace::save_history`] for the borrowed parts.
     pub fn save_history(&self) -> Result<bool, SyncError> {
         save_history(self.project, self.history)

@@ -4,7 +4,7 @@
 //! Merging switches to the line merged into; Edit ▸ Undo takes it back.
 
 use bae_motion::query;
-use bae_sync::{ConflictKind, Line, MergeConflict, MergeReport, Prefer};
+use bae_sync::{ConflictKind, Line, MergeChoices, MergeConflict, MergeReport, Prefer};
 use bae_ui::dialog::{self, Choice, Outcome};
 use bae_ui::theme::{self, color};
 use bae_ui::{PanelContext, tr};
@@ -21,7 +21,8 @@ pub(crate) struct MergeForm {
     lines: Vec<(Line, String)>,
     source: usize,
     target: usize,
-    prefer: Prefer,
+    /// For all conflicts, and the ones set by themselves.
+    choices: MergeChoices,
 }
 
 impl MergeForm {
@@ -46,7 +47,7 @@ impl MergeForm {
             lines,
             source,
             target,
-            prefer: Prefer::Source,
+            choices: MergeChoices::default(),
         }
     }
 
@@ -66,7 +67,7 @@ impl MergeForm {
             self.choices(ui);
             ui.add_space(10.0);
             let ready = if distinct {
-                preview(ui, &versions.lock(), cx)
+                preview(ui, &versions.lock(), cx, &mut self.choices)
             } else {
                 ui.weak(tr("Choose two different branches."));
                 false
@@ -100,14 +101,14 @@ impl MergeForm {
         let mut v = versions.lock();
         if v.merge
             .as_ref()
-            .is_some_and(|m| m.is(&source.0, &target.0, self.prefer))
+            .is_some_and(|m| m.is(&source.0, &target.0, &self.choices))
         {
             return;
         }
         v.merge = Some(MergePreview {
             source: source.0.clone(),
             target: target.0.clone(),
-            prefer: self.prefer,
+            choices: self.choices.clone(),
             source_name: source.1.clone(),
             result: None,
         });
@@ -139,14 +140,19 @@ impl MergeForm {
         ui.label(tr("Where both changed the same thing:"));
         ui.add_space(4.0);
         let keep = |name: &str| tr("Keep “{name}”’s change").replace("{name}", name);
-        bae_ui::widgets::radio_value(ui, &mut self.prefer, Prefer::Source, &keep(s));
+        let prefer = &mut self.choices.prefer;
+        let a = bae_ui::widgets::radio_value(ui, prefer, Prefer::Source, &keep(s));
         ui.add_space(2.0);
-        bae_ui::widgets::radio_value(ui, &mut self.prefer, Prefer::Target, &keep(t));
+        let b = bae_ui::widgets::radio_value(ui, prefer, Prefer::Target, &keep(t));
+        // For all: the choices made one by one go.
+        if a.changed() || b.changed() {
+            self.choices.each.clear();
+        }
     }
 }
 
 /// The preview of the merge asked for; whether it can be merged.
-fn preview(ui: &mut Ui, v: &Versions, cx: &PanelContext<'_>) -> bool {
+fn preview(ui: &mut Ui, v: &Versions, cx: &PanelContext<'_>, choices: &mut MergeChoices) -> bool {
     let Some(m) = &v.merge else { return false };
     match &m.result {
         None => {
@@ -164,13 +170,20 @@ fn preview(ui: &mut Ui, v: &Versions, cx: &PanelContext<'_>) -> bool {
         }
         Some(Ok(prepared)) => {
             let target = line_name(&v.history, &m.target);
-            report_ui(ui, &prepared.report, &m.source_name, &target, cx);
+            report_ui(ui, &prepared.report, &m.source_name, &target, cx, choices);
             true
         }
     }
 }
 
-fn report_ui(ui: &mut Ui, r: &MergeReport, source: &str, target: &str, cx: &PanelContext<'_>) {
+fn report_ui(
+    ui: &mut Ui,
+    r: &MergeReport,
+    source: &str,
+    target: &str,
+    cx: &PanelContext<'_>,
+    choices: &mut MergeChoices,
+) {
     ui.label(
         tr("{changes} changes, {conflicts} where both changed the same thing.")
             .replace("{changes}", &r.changes.len().to_string())
@@ -185,6 +198,21 @@ fn report_ui(ui: &mut Ui, r: &MergeReport, source: &str, target: &str, cx: &Pane
                 heading(ui, tr("Changed on both"));
                 for c in &r.conflicts {
                     line(ui, conflict_text(c, source, target, cx));
+                    // This one by itself (the preview is worked out again).
+                    let mut kept = c.kept;
+                    ui.horizontal(|ui| {
+                        ui.add_space(24.0);
+                        bae_ui::widgets::radio_value(ui, &mut kept, Prefer::Source, source);
+                        ui.add_space(8.0);
+                        bae_ui::widgets::radio_value(ui, &mut kept, Prefer::Target, target);
+                    });
+                    if kept != c.kept {
+                        let id = c.id();
+                        choices.each.retain(|(c, _)| *c != id);
+                        if kept != choices.prefer {
+                            choices.each.push((id, kept));
+                        }
+                    }
                 }
             }
             if !r.added_sublayers.is_empty() {

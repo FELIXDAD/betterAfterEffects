@@ -120,6 +120,7 @@ const BAE_ONLY: &[&str] = &[
     "shell.file.save_version",
     "shell.file.branches.new",
     "shell.file.branches.merge",
+    "shell.file.branches.switch_to",
     "shell.file.branches.rename",
     "shell.file.branches.delete",
 ];

@@ -27,6 +27,7 @@ mod file_error;
 mod files;
 mod headless;
 mod i18n;
+mod last_line;
 mod mcp_cli;
 mod model_cli;
 mod pack_cli;
