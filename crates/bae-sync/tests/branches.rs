@@ -414,6 +414,9 @@ fn a_branch_made_while_its_base_is_not_here_yet_is_filled_by_the_sync() {
 #[test]
 fn an_older_peer_is_never_offered_branches() {
     let mut proj = Project::new(base(), "alice");
+    // Made and never edited: only the main line's history up to its base.
+    let untouched = proj.branch("B");
+    proj.switch(&Line::Main);
     let line = proj.branch("A");
     proj.edit(set(&layer("title"), "opacity", 20.0));
     let mut config = SessionConfig::new(ClientId::new("alice").unwrap());
@@ -428,6 +431,7 @@ fn an_older_peer_is_never_offered_branches() {
         ack: None,
     };
     let branch_doc = DocKey::in_line(&line, &SublayerId::root());
+    let untouched_doc = DocKey::in_line(&untouched, &SublayerId::root());
     let sent = |theirs: &mut MemoryTransport| {
         let mut docs = Vec::new();
         while let Some(m) = theirs.recv().unwrap() {
@@ -440,6 +444,12 @@ fn an_older_peer_is_never_offered_branches() {
         docs
     };
 
+    // Before the peer said which protocol it speaks, the branch counts as
+    // unsynced, as everything does, and nothing is withheld yet.
+    session.pump(&mut proj.docs(), &mut ours).unwrap();
+    assert!(session.unsynced(&proj.docs()).contains(&branch_doc));
+    assert!(session.not_offered(&proj.docs()).is_empty());
+
     theirs.send(hello(1)).unwrap();
     for _ in 0..3 {
         session.pump(&mut proj.docs(), &mut ours).unwrap();
@@ -447,6 +457,32 @@ fn an_older_peer_is_never_offered_branches() {
     let docs = sent(&mut theirs);
     assert!(docs.contains(&DocKey::sublayer(&SublayerId::root())));
     assert!(!docs.iter().any(DocKey::is_branch), "{docs:?}");
+    // Never sent, and no retry sends them: withheld. The edited branch's
+    // edits are only here, so it is still unsynced (leaving must warn);
+    // nothing else is: the untouched one holds only main's ops, now sent.
+    let withheld = session.not_offered(&proj.docs());
+    assert!(withheld.contains(&branch_doc), "{withheld:?}");
+    assert!(withheld.contains(&untouched_doc), "{withheld:?}");
+    assert!(withheld.iter().all(DocKey::is_branch), "{withheld:?}");
+    let unsynced = session.unsynced(&proj.docs());
+    assert!(unsynced.contains(&branch_doc), "{unsynced:?}");
+    assert!(!unsynced.contains(&untouched_doc), "{unsynced:?}");
+
+    // Merged into main and main sent: the branch's edits are on the remote
+    // now (in main), so it is no longer unsynced, though still withheld.
+    proj.switch(&Line::Main);
+    proj.merge(&line, Prefer::Source);
+    for _ in 0..3 {
+        session.pump(&mut proj.docs(), &mut ours).unwrap();
+    }
+    assert!(!sent(&mut theirs).iter().any(DocKey::is_branch));
+    assert!(session.not_offered(&proj.docs()).contains(&branch_doc));
+    let unsynced = session.unsynced(&proj.docs());
+    assert!(unsynced.is_empty(), "{unsynced:?}");
+    assert!(
+        unsynced.iter().all(|d| withheld.contains(d)),
+        "{unsynced:?}"
+    );
 
     // A peer that knows branches gets them.
     theirs.send(hello(2)).unwrap();
@@ -454,6 +490,8 @@ fn an_older_peer_is_never_offered_branches() {
         session.pump(&mut proj.docs(), &mut ours).unwrap();
     }
     assert!(sent(&mut theirs).contains(&branch_doc));
+    assert!(session.not_offered(&proj.docs()).is_empty());
+    assert!(session.unsynced(&proj.docs()).is_empty());
 }
 
 #[test]

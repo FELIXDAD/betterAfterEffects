@@ -357,9 +357,23 @@ pub struct ConnectionStatus {
     /// snapshot, or one whose snapshot is too large), or not sent because a
     /// document's changes do not fit in one message on the link
     /// ([`SyncSession::too_large`] via [`Connection::session`]; reported in
-    /// [`ConnectionOutcome::errors`] when skipped). Not documents the
-    /// [`DocSet`] no longer holds (a deleted branch, a removed sublayer).
+    /// [`ConnectionOutcome::errors`] when skipped), or holding ops on a
+    /// branch a remote too old for branches is never sent
+    /// ([`branches_withheld`](Self::branches_withheld)) that the remote does
+    /// not have of the main line (edits on the branch, see
+    /// [`SyncSession::unsynced`]): no retry sends those, only upgrading the
+    /// remote, but until then the edits are only on this machine. Not
+    /// documents the [`DocSet`] no longer holds (a deleted branch, a removed
+    /// sublayer).
     pub unsynced: bool,
+    /// The remote said a protocol too old for branches (a hub that was not
+    /// upgraded), so branch documents are never sent on this link
+    /// ([`SyncSession::not_offered`] via [`Connection::session`] lists
+    /// them). Show "this hub is too old to sync branches; changes on
+    /// branches stay on this computer" (spec 7.9). The last link's until a
+    /// new link is up (offline, connecting); on a new link false until its
+    /// remote's `Hello`. False when `docs` holds no branch.
+    pub branches_withheld: bool,
     /// Others online (0 unless online).
     pub peers: usize,
     /// Increases whenever any of the above changes (the countdown in
@@ -740,6 +754,8 @@ struct StatusKey {
     /// Changes of [`Connection::link_notes`].
     notes: u64,
     presence_too_large: bool,
+    /// [`ConnectionStatus::branches_withheld`].
+    branches_withheld: bool,
 }
 
 /// Calls `wake` at the earliest deadline it was given: pumps that are due
@@ -873,7 +889,13 @@ pub struct Connection {
     /// change of the link's notes wakes the app itself. Nor edits handed
     /// to a stuck link ([`ConnectionConfig::io_stall`]): its I/O thread
     /// wakes the app once the stall ended ([`ThreadedTransport::stuck`]).
+    /// Nor edits on branches a remote too old for them is never sent
+    /// ([`SyncSession::not_offered`]): no pump sends those, so an alarm
+    /// for them would only wake the app every `min_send_interval` for
+    /// nothing (they still make the status unsynced).
     held_back: bool,
+    /// [`ConnectionStatus::branches_withheld`], as of the last pump.
+    branches_withheld: bool,
     /// The documents given to the current link
     /// ([`Transport::set_session_docs`]); `None` before the first pump or
     /// close on it.
@@ -938,6 +960,7 @@ impl Connection {
             attempts: 0,
             unsynced: false,
             held_back: false,
+            branches_withheld: false,
             docs_given: None,
             raw_notes: LinkNotes::default(),
             link_notes: LinkNotes::default(),
@@ -986,7 +1009,8 @@ impl Connection {
         matches!(self.phase, Phase::Linked { since: Some(_), .. })
     }
 
-    /// Increases whenever [`status`](Self::status) or
+    /// Increases whenever [`status`](Self::status) (its
+    /// [`branches_withheld`](ConnectionStatus::branches_withheld) too) or
     /// [`link_notes`](Self::link_notes) change, someone's presence changes,
     /// or [`presence_too_large`](Self::presence_too_large) changes.
     pub fn generation(&self) -> u64 {
@@ -1158,6 +1182,7 @@ impl Connection {
             state,
             access: self.access,
             unsynced: self.unsynced,
+            branches_withheld: self.branches_withheld,
             peers: self.peer_count(),
             generation: self.generation,
         }
@@ -1215,8 +1240,11 @@ impl Connection {
         self.unresponsive = self
             .connecting_since()
             .is_some_and(|t| now.saturating_duration_since(t) >= self.unresponsive_after());
-        self.held_back = !self.session.unsynced(docs).is_empty();
-        self.unsynced = stuck || self.held_back || !self.not_written(docs).is_empty();
+        let unsynced = self.session.unsynced(docs);
+        let withheld = self.session.not_offered(docs);
+        self.held_back = unsynced.iter().any(|d| !withheld.contains(d));
+        self.branches_withheld = !withheld.is_empty();
+        self.unsynced = stuck || !unsynced.is_empty() || !self.not_written(docs).is_empty();
         let (changed, presence) = self.refresh(out.presence_changed);
         out.status_changed = changed;
         out.presence_changed |= presence;
@@ -1697,6 +1725,7 @@ impl Connection {
             peers: self.peer_count(),
             notes: self.notes_changes,
             presence_too_large: self.presence_too_large(),
+            branches_withheld: self.branches_withheld,
         }
     }
 
@@ -1963,10 +1992,16 @@ impl Closing {
     /// being rewritten, then too large, then of a newer format, which may
     /// be one already listed here. And documents whose changes do not fit
     /// in one message on the link ([`SyncSession::too_large`]: the session
-    /// skips them, also when flushing). Known at once. Warn before quitting
-    /// when this is not empty or the link reports an error.
-    /// Not documents the [`DocSet`] passed to [`Connection::close`] no
-    /// longer holds.
+    /// skips them, also when flushing). And branch documents a remote too
+    /// old for them is never sent ([`SyncSession::not_offered`]) that hold
+    /// ops the remote does not have of the main line's document of the same
+    /// sublayer (edits on the branch, see [`SyncSession::unsynced`]): no
+    /// reconnect sends them, only upgrading the remote, and those edits are
+    /// only on this machine.
+    /// Known at once. Warn before quitting when this is not empty or the
+    /// link reports an error.
+    ///
+    /// Not documents the [`DocSet`] passed to `close` no longer holds.
     pub fn unsynced(&self) -> &[DocKey] {
         &self.unsynced
     }
@@ -2430,6 +2465,206 @@ mod tests {
             let log = log.lock().unwrap().clone();
             assert_eq!(log[0], "docs a", "{log:?}");
         }
+    }
+
+    /// A remote too old for branches (protocol 1: a hub that was not
+    /// upgraded) is never sent branch documents: `session().not_offered`
+    /// lists them and the status says `branches_withheld`. An edited one
+    /// still counts as unsynced and closing lists it (its edits are only
+    /// here, so leaving must warn), but it is not held back: no alarm
+    /// fires for it. One never edited (only main's ops, which the remote
+    /// has) is neither. Before the remote said which protocol it speaks
+    /// nothing is withheld. A remote that knows branches gets them.
+    #[test]
+    fn branches_an_older_remote_is_never_sent_stay_unsynced() {
+        let root = DocKey::sublayer(&SublayerId::root());
+        let branch = DocKey::branch(&crate::BranchId::parse("b1").unwrap(), &SublayerId::root());
+        let untouched = DocKey::branch(&crate::BranchId::parse("b2").unwrap(), &SublayerId::root());
+        for protocol in [1, crate::BRANCHES_SINCE] {
+            let mut docs = MemDocs::new();
+            edit(&mut docs, &root, 1);
+            edit(&mut docs, &branch, 2);
+            // A fork of main never edited.
+            let main = docs
+                .get(&root)
+                .unwrap()
+                .export(ExportMode::Snapshot)
+                .unwrap();
+            docs.load(untouched.clone(), &main).unwrap();
+            let (ours, mut theirs) = MemoryTransport::pair();
+            let mut c = bare("old-hub", quiet());
+            linked(
+                &mut c,
+                ThreadedTransport::spawn(ours, Duration::from_millis(1), || {}),
+            );
+            c.pump(&mut docs);
+            assert!(c.status().unsynced);
+            assert!(!c.status().branches_withheld);
+            assert!(c.session().not_offered(&docs).is_empty());
+            let generation = c.generation();
+            theirs
+                .send(Message::Hello {
+                    protocol,
+                    client: ClientId::new("hub").unwrap(),
+                    versions: Vec::new(),
+                    seq: 1,
+                    ack: None,
+                })
+                .unwrap();
+            // The documents the peer was told about or sent.
+            let mut got = Vec::new();
+            wait_for("root to be sent", || {
+                c.pump(&mut docs);
+                while let Some(m) = theirs.recv().unwrap() {
+                    match m {
+                        Message::Hello { versions, .. } => {
+                            got.extend(versions.into_iter().map(|v| v.0));
+                        }
+                        Message::Updates { doc, .. } | Message::Snapshot { doc, .. } => {
+                            got.push(doc);
+                        }
+                        _ => {}
+                    }
+                }
+                c.is_online() && got.contains(&root) && !c.session().unsynced(&docs).contains(&root)
+            });
+            for _ in 0..5 {
+                c.pump(&mut docs);
+            }
+            assert!(c.generation() > generation);
+            let withheld = protocol < crate::BRANCHES_SINCE;
+            if withheld {
+                assert!(!c.held_back, "no alarm for what no pump sends");
+                assert_eq!(
+                    c.session().not_offered(&docs),
+                    [branch.clone(), untouched.clone()]
+                );
+                assert_eq!(c.session().unsynced(&docs), std::slice::from_ref(&branch));
+                assert!(c.status().unsynced);
+                assert!(c.status().branches_withheld);
+                while let Some(m) = theirs.recv().unwrap() {
+                    got.extend(m.doc().cloned());
+                }
+                assert!(!got.iter().any(DocKey::is_branch), "{got:?}");
+            } else {
+                assert!(c.session().not_offered(&docs).is_empty());
+                wait_for("the branch to be sent", || {
+                    c.pump(&mut docs);
+                    while let Some(m) = theirs.recv().unwrap() {
+                        got.extend(m.doc().cloned());
+                    }
+                    got.contains(&branch) && got.contains(&untouched) && !c.status().unsynced
+                });
+                assert!(!c.status().branches_withheld);
+            }
+            let mut closing = c.close(&mut docs);
+            if withheld {
+                assert_eq!(closing.unsynced(), std::slice::from_ref(&branch));
+            } else {
+                assert!(closing.unsynced().is_empty(), "{:?}", closing.unsynced());
+            }
+            let result = closing
+                .wait(Duration::from_secs(20))
+                .map(|r| r.as_ref().map_err(ToString::to_string).copied());
+            assert_eq!(result, Some(Ok(())));
+        }
+    }
+
+    /// A branch made while online with a remote too old for branches is
+    /// withheld from it at once: not edited yet (a fork, only main's ops,
+    /// which the remote has), that alone moves the generation and sets
+    /// `branches_withheld` (the app shows that the hub is too old for
+    /// branches, spec 7.9), and the status stays synced. Once edited it is
+    /// unsynced (the edits are only here) but not held back. On a new link
+    /// (an upgraded hub) nothing is withheld, and the branch is sent.
+    #[test]
+    fn withholding_a_new_branch_from_an_older_remote_moves_the_generation() {
+        let root = DocKey::sublayer(&SublayerId::root());
+        let branch = DocKey::branch(&crate::BranchId::parse("b1").unwrap(), &SublayerId::root());
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &root, 1);
+        let (ours, mut theirs) = MemoryTransport::pair();
+        let mut c = bare("old-hub-branch", quiet());
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(ours, Duration::from_millis(1), || {}),
+        );
+        theirs
+            .send(Message::Hello {
+                protocol: 1,
+                client: ClientId::new("hub").unwrap(),
+                versions: Vec::new(),
+                seq: 1,
+                ack: None,
+            })
+            .unwrap();
+        wait_for("root to be synced", || {
+            c.pump(&mut docs);
+            while theirs.recv().unwrap().is_some() {}
+            c.is_online() && !c.status().unsynced
+        });
+        for _ in 0..5 {
+            c.pump(&mut docs);
+        }
+        let generation = c.generation();
+        let status = c.status();
+        assert!(!status.branches_withheld);
+        // A new branch, not edited yet: a fork of main.
+        let main = docs
+            .get(&root)
+            .unwrap()
+            .export(ExportMode::Snapshot)
+            .unwrap();
+        docs.load(branch.clone(), &main).unwrap();
+        c.pump(&mut docs);
+        assert_eq!(
+            c.session().not_offered(&docs),
+            std::slice::from_ref(&branch)
+        );
+        assert!(c.generation() > generation);
+        assert!(c.status().branches_withheld);
+        assert!(!c.status().unsynced);
+        assert_eq!(c.status().state, status.state);
+        let generation = c.generation();
+        c.pump(&mut docs);
+        assert_eq!(c.generation(), generation, "moves only when it changes");
+        // Edited: only here, so unsynced, but no pump sends it.
+        edit(&mut docs, &branch, 2);
+        c.pump(&mut docs);
+        assert!(c.status().unsynced);
+        assert!(!c.held_back);
+        assert!(c.generation() > generation);
+
+        // A new link: nothing withheld before its remote's `Hello`, nor
+        // after one that knows branches; the branch goes out.
+        let (ours, mut theirs) = MemoryTransport::pair();
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(ours, Duration::from_millis(1), || {}),
+        );
+        let generation = c.generation();
+        c.pump(&mut docs);
+        assert!(!c.status().branches_withheld);
+        assert!(c.session().not_offered(&docs).is_empty());
+        assert!(c.generation() > generation);
+        theirs
+            .send(Message::Hello {
+                protocol: crate::BRANCHES_SINCE,
+                client: ClientId::new("hub").unwrap(),
+                versions: Vec::new(),
+                seq: 1,
+                ack: None,
+            })
+            .unwrap();
+        let mut got = Vec::new();
+        wait_for("the branch to be sent", || {
+            c.pump(&mut docs);
+            while let Some(m) = theirs.recv().unwrap() {
+                got.extend(m.doc().cloned());
+            }
+            c.is_online() && got.contains(&branch) && !c.status().unsynced
+        });
+        assert!(!c.status().branches_withheld);
     }
 
     /// Stop sharing a folder and share it again at once while the old link

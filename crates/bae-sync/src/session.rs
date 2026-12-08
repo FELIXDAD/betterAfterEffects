@@ -448,6 +448,35 @@ impl SyncSession {
         keys
     }
 
+    /// The remote said a protocol older than [`BRANCHES_SINCE`]: branch
+    /// documents are never sent on this link. False before its `Hello`.
+    fn withholds_branches(&self) -> bool {
+        self.remote_protocol.is_some_and(|p| p < BRANCHES_SINCE)
+    }
+
+    /// Documents of `docs` never sent on this link because the remote said a
+    /// protocol older than [`BRANCHES_SINCE`] (a hub that was not upgraded):
+    /// its branch documents, empty ones included (`@history` still syncs
+    /// through such a hub, so collaborators see the branches, but never
+    /// their content). No retry or reconnect sends them; only upgrading the
+    /// remote does (spec 5.7). Those holding ops the remote does not have
+    /// of the main line's document of the same sublayer (edits on the
+    /// branch) are still in [`unsynced`](Self::unsynced): those edits are
+    /// only on this machine. Show them as "this hub is too old to sync
+    /// branches". Empty before the
+    /// remote's `Hello`, and after [`reset`](Self::reset) until the next
+    /// one; after [`forget_unconfirmed`](Self::forget_unconfirmed) it still
+    /// answers for the old link.
+    pub fn not_offered(&self, docs: &dyn DocSet) -> Vec<DocKey> {
+        if !self.withholds_branches() {
+            return Vec::new();
+        }
+        docs.doc_keys()
+            .into_iter()
+            .filter(DocKey::is_branch)
+            .collect()
+    }
+
     /// Whether the remote has said hello (we know what it has).
     pub fn is_connected(&self) -> bool {
         self.remote.is_some()
@@ -626,8 +655,22 @@ impl SyncSession {
     /// Documents with local ops the remote is not known to have yet ("unsynced
     /// changes"). Everything counts as unsynced before the remote said hello,
     /// and so does a document whose changes do not fit in one message
-    /// ([`too_large`](Self::too_large)): nothing of it was sent.
+    /// ([`too_large`](Self::too_large)): nothing of it was sent. So does a
+    /// branch document a remote too old for branches is never sent
+    /// ([`not_offered`](Self::not_offered)) once it holds ops the remote
+    /// does not have of the main line's document of the same sublayer:
+    /// edits on the branch (a fork writes with its own peer, see
+    /// [`fork`](crate::fork)). No retry sends them, but they are only on
+    /// this machine, so leaving must still warn (spec 5.7). A branch never
+    /// edited holds only its source line's history up to its base: forked
+    /// from main, such a remote has that once main is synced, so it is not
+    /// unsynced; forked from a branch with edits main lacks, it carries
+    /// them and is. A branch merged into main is not unsynced once main is
+    /// synced either: its edits are on the remote, in main (an old hub
+    /// keeps no branch, spec 5.7 says what that means for undoing the
+    /// merge).
     pub fn unsynced(&self, docs: &dyn DocSet) -> Vec<DocKey> {
+        let withheld = self.withholds_branches();
         docs.doc_keys()
             .into_iter()
             .filter(|key| {
@@ -637,10 +680,22 @@ impl SyncSession {
                 if local.is_empty() {
                     return false;
                 }
-                match &self.remote {
-                    None => true,
-                    Some(r) => !r.get(key).is_some_and(|k| k.includes_vv(&local)),
-                }
+                let Some(remote) = &self.remote else {
+                    return true;
+                };
+                // What the remote has that this document's ops can be in:
+                // for a withheld branch, the main line's document.
+                let main;
+                let theirs = if withheld && key.is_branch() {
+                    let Some((_, id)) = key.line_sublayer() else {
+                        return true;
+                    };
+                    main = DocKey::sublayer(id);
+                    &main
+                } else {
+                    key
+                };
+                !remote.get(theirs).is_some_and(|v| v.includes_vv(&local))
             })
             .collect()
     }
@@ -2349,5 +2404,81 @@ mod tests {
             "{:?}",
             t.sent
         );
+    }
+
+    /// Branch documents are withheld only once the remote said a protocol
+    /// older than `BRANCHES_SINCE`: then `not_offered` lists them, and
+    /// `unsynced` keeps listing one with ops of its own (never sent, its
+    /// edits are only here), not one that holds only the main line's ops
+    /// the remote has (a branch never edited). Before its `Hello`, or for a
+    /// remote that knows branches, nothing is withheld. After
+    /// `forget_unconfirmed` it still answers for the old link; after
+    /// `reset` it waits for the next `Hello` again.
+    #[test]
+    fn not_offered_only_after_an_older_remotes_hello() {
+        use bae_model::SublayerId;
+        use bae_model::loro::{ExportMode, LoroDoc};
+        let root = DocKey::sublayer(&SublayerId::root());
+        let branch = DocKey::branch(&crate::BranchId::parse("b1").unwrap(), &SublayerId::root());
+        // A branch never edited: only the main line's ops (a fork).
+        let untouched = DocKey::branch(&crate::BranchId::parse("b2").unwrap(), &SublayerId::root());
+        let mut docs = MemDocs::new();
+        for doc in [&root, &branch] {
+            let d = LoroDoc::new();
+            d.get_map("m").insert("v", 1).unwrap();
+            d.commit();
+            docs.load(doc.clone(), &d.export(ExportMode::Snapshot).unwrap())
+                .unwrap();
+        }
+        let main = docs
+            .get(&root)
+            .unwrap()
+            .export(ExportMode::Snapshot)
+            .unwrap();
+        docs.load(untouched.clone(), &main).unwrap();
+        let all = [root.clone(), branch.clone(), untouched.clone()];
+        let hello = |protocol| Message::Hello {
+            protocol,
+            client: ClientId::new("remote").unwrap(),
+            versions: Vec::new(),
+            seq: 1,
+            ack: None,
+        };
+        for protocol in [1, PROTOCOL_VERSION] {
+            let mut config = SessionConfig::new(ClientId::new("app").unwrap());
+            config.hello_interval = None;
+            let mut session = SyncSession::new(config);
+            let mut t = Lagging::default();
+            session.pump(&mut docs, &mut t).unwrap();
+            assert!(session.not_offered(&docs).is_empty());
+            assert_eq!(session.unsynced(&docs), all);
+            t.inbox.push_back(hello(protocol));
+            session.pump(&mut docs, &mut t).unwrap();
+            session.pump(&mut docs, &mut t).unwrap();
+            let old = protocol < BRANCHES_SINCE;
+            let withheld = if old {
+                vec![branch.clone(), untouched.clone()]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(session.not_offered(&docs), withheld);
+            // Never sent: the edited branch's edits are only here. The
+            // untouched one holds only main's ops, which were sent.
+            let edited = if old {
+                vec![branch.clone()]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(session.unsynced(&docs), edited, "protocol {protocol}");
+            // The link failed: what was sent counts as unsynced again (so
+            // main's ops in the untouched branch do too), and what was
+            // never sent on it still does.
+            session.forget_unconfirmed();
+            assert_eq!(session.not_offered(&docs), withheld);
+            assert_eq!(session.unsynced(&docs), all);
+            session.reset();
+            assert!(session.not_offered(&docs).is_empty());
+            assert_eq!(session.unsynced(&docs), all);
+        }
     }
 }
