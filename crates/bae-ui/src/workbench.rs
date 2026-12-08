@@ -1125,6 +1125,19 @@ impl Workbench {
     /// beside it in the active workspace's layout, then AE's usual group for
     /// its kind (the Render Queue with the Timeline, viewers with the
     /// Composition viewer, small panels in the stack at the right).
+    /// Whether the active workspace places `id`.
+    fn in_workspace(&self, id: &PanelId) -> bool {
+        self.workspaces
+            .iter()
+            .find(|(w, _)| *w == self.active)
+            .is_some_and(|(_, preset)| {
+                let mut frames = Vec::new();
+                preset.layout.root.collect_frames(&mut frames);
+                frames.extend(preset.layout.floating.iter().map(|f| &f.frame));
+                frames.iter().any(|f| f.tabs.contains(id))
+            })
+    }
+
     fn home_of(&self, id: &PanelId) -> Vec<PanelId> {
         let mut near: Vec<PanelId> = Vec::new();
         if let Some((_, preset)) = self.workspaces.iter().find(|(w, _)| *w == self.active) {
@@ -1251,8 +1264,19 @@ impl Workbench {
                         .and_then(|f| self.dock.frame(f))
                         .and_then(|f| f.active_panel())
                         == Some(&id);
+                    // A panel that opens floating the first time (`float`:
+                    // its content size), unless the workspace places it.
+                    let float = inv
+                        .params
+                        .get("float")
+                        .and_then(|v| serde_json::from_value::<[f32; 2]>(v.clone()).ok());
                     if toggle && in_front {
                         self.close_panel(&id, cx);
+                    } else if let Some([w, h]) = float
+                        && !self.in_workspace(&id)
+                    {
+                        self.dock.open_floating(id.clone(), egui::vec2(w, h));
+                        self.dock.focus_panel(&id);
                     } else {
                         self.open_panel(id);
                     }
