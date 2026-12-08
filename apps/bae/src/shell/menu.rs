@@ -1032,8 +1032,14 @@ mod tests {
         assert_eq!(chord("shell.file.save_as").as_deref(), Some("Cmd+Shift+S"));
         let window = titles(menu("Window"));
         assert_eq!(
-            window[window.len() - 4..],
-            ["---", "History", "Agent Activity", "Proposals"]
+            window[window.len() - 5..],
+            [
+                "---",
+                "History",
+                "Agent Activity",
+                "Proposals",
+                "Collaborators"
+            ]
         );
         let Some(MenuEntry::Submenu { entries, .. }) = menu("Window").first() else {
             panic!("Window ▸ Workspace");

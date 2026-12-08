@@ -298,6 +298,7 @@ impl ToolbarBadge for Badge {
 /// Chinese strings.
 pub const ZH: &[(&str, &str)] = &[
     ("Collaborate", "协作"),
+    ("Collaborators", "协作者"),
     ("Share Project to Folder...", "共享项目到文件夹..."),
     ("Join Shared Project...", "加入共享项目..."),
     ("Stop Sharing", "停止共享"),
