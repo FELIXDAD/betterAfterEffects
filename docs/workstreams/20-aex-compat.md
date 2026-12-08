@@ -42,5 +42,14 @@
   - `bench/roundtrip`：GPU↔CPU 往返基准（独立 package，wgpu 不进入主工作区）。
 - [x] 性能与合规评估（PR 2）：规格 §6（实测 M1 Pro：1080p 8 位 CPU 往返 1.4 ms，统一内存零拷贝 1.1 ms；进程外每次调用约 4 µs；不用 AE 插件的工程零代价）和 §7（L-01–L-52 问题清单与 G0–G5 决策关卡）。
 - 分阶段计划见规格 §9：P1（本轮）→ P2 各工作流处理预留请求 → P3a 可行性验证 → P3b A 级原型 → P3c/P3d → 合规关卡全部通过后才公开发布。
+- [x] P3b 第一批（2026-12-07，用户把 AE 插件兼容列为最大的事）：
+  - 合规：规格 §7.11 记下用户的决定，G1、G2 放行。ABI 取自 `after-effects-sys` 0.4.0 自带的绑定，不下载 SDK，不提交 SDK 文件。
+  - `crates/bae-aex-runner`：独立的辅助进程。它按插件的 PiPL 加载 `.plugin` / `.aex`，像 AE 一样依次调用 GLOBAL_SETUP、PARAMS_SETUP、SEQUENCE_SETUP、FRAME_SETUP、RENDER（8 / 16 位）和各个 SETDOWN。已提供句柄（回调和 Handle Suite）、World Suite、iterate / iterate16、add_param，并把参数定义转换成 `ParamDescriptor`。
+  - `bae-aex-host::binary`：不执行代码，直接读 PiPL（macOS 的 `.rsrc` 和 Windows DLL 的资源）。
+  - `bae-aex-host::ipc`：辅助进程的协议（Describe / Load / Render / Forget）和客户端。stdio 上走 JSON，帧放在共享内存里，加看门狗：读插件 30 s、渲染 10 s 没有回应就视为崩溃，停掉辅助进程。
+  - `crates/bae-ipc`：把 19 的消息分帧和共享内存从 `bae-plugin` 搬出来，两边共用。
+  - 测试：用 `after-effects` 仓库的 `simplest` 示例跑通（进程内、经辅助进程各一遍，8 位和 16 位都测了），用 `BAE_AEX_TEST_PLUGIN` 指定插件。
+- [ ] 下一批：扫描插件目录（两个平台的 MediaCore 和 AE Plug-ins 目录，加首选项里的文件夹）；按 PiPL 的分类把效果放进「效果」菜单和「效果和预设」面板；参数接进效果控件（关键帧、表达式）；效果节点经辅助进程渲染（GPU 读回再上传）；插件崩溃时像 AE 一样提示并停用这个效果。
+- [ ] 之后：SmartFX 与 32 位；自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

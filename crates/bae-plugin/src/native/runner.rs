@@ -14,8 +14,9 @@
 //!   plugin for the session ([`CallError::Crashed`] with `disabled`).
 
 use std::ffi::OsString;
+#[cfg(unix)]
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io;
 #[cfg(unix)]
 use std::os::unix::net::UnixStream as RunnerInput;
 use std::path::{Path, PathBuf};
@@ -30,11 +31,10 @@ use serde::{Deserialize, Serialize};
 
 use super::library::Library;
 use super::pixels;
-use super::shm::{Mapping, Shm, ShmSpec};
 use super::{CallError, FrameRequest, LibraryInfo, PreRenderOut, RenderOut, rect};
+use bae_ipc::shm::{Mapping, Shm, ShmSpec};
+use bae_ipc::{protocol_output, read_message, write_message};
 
-/// Largest control message accepted (pixels never go through the channel).
-const MAX_MESSAGE: usize = 64 << 20;
 /// Watchdog for loading a library (spec §15.5: non-render calls 30 s).
 const LOAD_TIMEOUT: Duration = Duration::from_secs(30);
 /// Watchdog for render calls (spec §15.5: 10 s).
@@ -104,64 +104,9 @@ struct Response {
     logs: Vec<(u32, String)>,
 }
 
-fn write_message(w: &mut impl Write, value: &impl Serialize) -> io::Result<()> {
-    let bytes = serde_json::to_vec(value).map_err(io::Error::other)?;
-    w.write_all(&(bytes.len() as u32).to_le_bytes())?;
-    w.write_all(&bytes)?;
-    w.flush()
-}
-
-fn read_message(r: &mut impl Read) -> io::Result<Vec<u8>> {
-    let mut len = [0u8; 4];
-    r.read_exact(&mut len)?;
-    let len = u32::from_le_bytes(len) as usize;
-    if len > MAX_MESSAGE {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "message too large",
-        ));
-    }
-    let mut buf = vec![0u8; len];
-    r.read_exact(&mut buf)?;
-    Ok(buf)
-}
-
 // ---------------------------------------------------------------------------
 // Runner process
 // ---------------------------------------------------------------------------
-
-/// The protocol output: the original stdout, after stdout itself was pointed
-/// at stderr.
-fn protocol_output() -> io::Result<File> {
-    #[cfg(unix)]
-    {
-        use std::os::fd::FromRawFd;
-        // SAFETY: plain descriptor calls; the duplicate is owned by the File.
-        unsafe {
-            let fd = libc::dup(1);
-            if fd < 0 || libc::dup2(2, 1) < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(File::from_raw_fd(fd))
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::FromRawHandle;
-        use windows_sys::Win32::System::Console::{
-            GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
-        };
-        // SAFETY: plain Win32 calls; the stdout handle is owned by the File.
-        unsafe {
-            let out = GetStdHandle(STD_OUTPUT_HANDLE);
-            let err = GetStdHandle(STD_ERROR_HANDLE);
-            if out.is_null() || SetStdHandle(STD_OUTPUT_HANDLE, err) == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(File::from_raw_handle(out.cast()))
-        }
-    }
-}
 
 /// Main loop of a runner process: serves one native library over
 /// stdin/stdout until the host says `Shutdown` or goes away.
