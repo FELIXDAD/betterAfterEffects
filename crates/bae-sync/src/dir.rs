@@ -677,6 +677,26 @@ impl DirTransport {
 
     // ---- reading ----
 
+    /// The folder is there: one that is gone (a NAS share unmounted, a
+    /// drive pulled out) or cannot be read fails the link instead of
+    /// reading as empty, so the connection goes offline, retries, and
+    /// catches up once the folder is back (spec 4.4, 7.4).
+    fn check_folder(&self) -> Result<(), SyncError> {
+        // A folder opened read-only may have no `updates/` yet.
+        let dir = if self.is_read_only() {
+            self.root.clone()
+        } else {
+            self.root.join(UPDATES)
+        };
+        match fs::metadata(&dir) {
+            Ok(meta) if meta.is_dir() => Ok(()),
+            Ok(_) => Err(SyncError::io(&dir)(io::Error::from(
+                io::ErrorKind::NotADirectory,
+            ))),
+            Err(e) => Err(SyncError::io(&dir)(e)),
+        }
+    }
+
     fn poll(&mut self) {
         self.stats.polls += 1;
         let full = self.config.full_check_every > 0
@@ -1045,6 +1065,7 @@ impl DirTransport {
         }
         self.poll_now = false;
         self.last_poll = Some(Instant::now());
+        self.check_folder()?;
         self.poll();
         self.inbox.push_back(self.hello());
         Ok(())
@@ -1946,6 +1967,7 @@ impl Transport for DirTransport {
                     .is_none_or(|t| now.saturating_duration_since(t) >= self.config.poll_interval);
             if due {
                 self.last_poll = Some(now);
+                self.check_folder()?;
                 self.poll();
             }
             self.rerequest_behind();
