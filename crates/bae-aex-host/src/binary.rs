@@ -244,7 +244,8 @@ pub fn mac_resources<'a>(file: &'a [u8], ty: &[u8; 4]) -> Result<Vec<(i16, &'a [
     Ok(out)
 }
 
-/// The resources whose type is the name `ty` in a Windows DLL: id and data.
+/// The resources whose type is the name `ty` (any case) in a Windows DLL:
+/// id and data.
 pub fn pe_resources<'a>(dll: &'a [u8], ty: &str) -> Result<Vec<(u32, &'a [u8])>> {
     let le32 = |at: usize| -> Result<usize> {
         let b: [u8; 4] = dll
@@ -314,7 +315,12 @@ pub fn pe_resources<'a>(dll: &'a [u8], ty: &str) -> Result<Vec<(u32, &'a [u8])>>
     const DIR: usize = 0x8000_0000;
     let mut out = Vec::new();
     for (type_name, sub) in entries(root)? {
-        if type_name & DIR == 0 || sub & DIR == 0 || name(type_name & !DIR)? != ty {
+        // Resource type names are matched ignoring case: rc.exe stores
+        // "PiPL" as "PIPL".
+        if type_name & DIR == 0
+            || sub & DIR == 0
+            || !name(type_name & !DIR)?.eq_ignore_ascii_case(ty)
+        {
             continue;
         }
         for (id, langs) in entries(root + (sub & !DIR))? {
@@ -396,6 +402,41 @@ pub fn read_plugin(path: &Path) -> std::result::Result<PluginFile, String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::pipl::{CodeArch, EntryPoint, PluginKind};
+
+    /// A Windows plug-in built as rc.exe and the linker build them
+    /// (`tests/data/make_glow_aex.sh`).
+    #[test]
+    fn windows_plugins_are_read_from_their_dll_resources() {
+        let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/glow.aex"));
+        let file = read_plugin(path).unwrap();
+        assert_eq!(file.effects.len(), 1);
+        let d = &file.effects[0];
+        assert_eq!(
+            (
+                &d.kind,
+                d.name.as_str(),
+                d.category.as_str(),
+                d.match_name.as_str()
+            ),
+            (&PluginKind::Effect, "Glow", "Vendor", "Vendor Glow")
+        );
+        assert_eq!(
+            d.entry_points,
+            [EntryPoint {
+                arch: CodeArch::WindowsX64,
+                symbol: "EffectMain".into()
+            }]
+        );
+        assert_eq!(
+            (d.version.major, d.spec_version.major, d.spec_version.minor),
+            (2, 13, 28)
+        );
+        assert_eq!(
+            (d.declared_flags.flags, d.declared_flags.flags2),
+            (0x0200_0000, 0x1400)
+        );
+    }
 
     /// A PiPL as macOS stores it.
     pub(crate) fn pipl_props(props: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
