@@ -107,6 +107,11 @@ pub struct Names {
     pub arguments: Atom,
     pub number: Atom,
     pub last_index: Atom,
+    pub proto: Atom,
+    pub count: Atom,
+    pub class: Atom,
+    pub arity: Atom,
+    pub reflect: Atom,
     /// The operator method names, as [`OPERATORS`].
     pub operators: [Atom; OPERATORS.len()],
 }
@@ -154,6 +159,8 @@ pub struct Vm {
     pub last_match: Option<(Str, Captures)>,
     /// `$.locale` (`localize` picks texts by it).
     pub locale: String,
+    /// Watched properties whose handler is running.
+    watching: Vec<(Obj, Key)>,
     reentry: u32,
     /// Set from another thread to stop the running script.
     pub interrupt: Arc<AtomicBool>,
@@ -186,6 +193,11 @@ impl Vm {
             arguments: atoms.intern_str("arguments"),
             number: atoms.intern_str("number"),
             last_index: atoms.intern_str("lastIndex"),
+            proto: atoms.intern_str("__proto__"),
+            count: atoms.intern_str("__count__"),
+            class: atoms.intern_str("__class__"),
+            arity: atoms.intern_str("arity"),
+            reflect: atoms.intern_str("reflect"),
             operators: OPERATORS.map(|o| atoms.intern_str(o)),
         };
         let mut heap = Heap::default();
@@ -240,6 +252,7 @@ impl Vm {
             regexps: None,
             last_match: None,
             locale: "en_US".into(),
+            watching: Vec::new(),
             file: Rc::from(""),
             throw_line: 0,
         };
@@ -547,7 +560,60 @@ impl Vm {
             }
             cur = self.heap.get(c).proto;
         }
-        Ok(Value::Undefined)
+        self.extra_property(o, key)
+    }
+
+    /// The Mozilla properties every object has (`__proto__`, `__count__`,
+    /// `__class__`, `reflect`, a function's `arity`), read when nothing
+    /// along the prototype chain has the name.
+    fn extra_property(&mut self, o: Obj, key: Key) -> Result<Value, Value> {
+        let Key::Atom(a) = key else {
+            return Ok(Value::Undefined);
+        };
+        let names = &self.names;
+        Ok(if a == names.proto {
+            match self.heap.get(o).proto {
+                Some(p) => Value::Object(p),
+                None => Value::Null,
+            }
+        } else if a == names.count {
+            let own = self.enumerable_own_keys(o).len();
+            Value::Number(own as f64)
+        } else if a == names.class {
+            str_value(self.heap.get(o).class.name())
+        } else if a == names.arity && self.is_callable(&Value::Object(o)) {
+            let length = Key::Atom(self.names.length);
+            return self.get(o, length);
+        } else if a == names.reflect {
+            return crate::builtins::reflection(self, o);
+        } else {
+            Value::Undefined
+        })
+    }
+
+    /// The enumerable own keys of `o`.
+    pub fn enumerable_own_keys(&self, o: Obj) -> Vec<Value> {
+        let object = self.heap.get(o);
+        let mut out = Vec::new();
+        match &object.kind {
+            Kind::Array { elems, .. } => {
+                for (i, e) in elems.iter().enumerate() {
+                    if !matches!(e, Value::Hole) {
+                        out.push(self.key_value(Key::Index(i as u32)));
+                    }
+                }
+            }
+            Kind::String(s) => {
+                out.extend((0..s.units.len()).map(|i| self.key_value(Key::Index(i as u32))));
+            }
+            _ => {}
+        }
+        for (k, p) in object.props.iter() {
+            if p.flags & DONT_ENUM == 0 {
+                out.push(self.key_value(k));
+            }
+        }
+        out
     }
 
     /// An own property (array elements, string characters and `length`
@@ -635,6 +701,45 @@ impl Vm {
 
     /// `o[key] = v`.
     pub fn put(&mut self, o: Obj, key: Key, v: Value) -> Result<(), Value> {
+        if key == Key::Atom(self.names.proto) {
+            return self.set_proto(o, v);
+        }
+        if let Some(watchers) = &self.heap.get(o).watchers
+            && let Some((_, handler)) = watchers.iter().find(|(k, _)| *k == key)
+            && !self.watching.contains(&(o, key))
+        {
+            // The handler's result is what gets stored; assignments it
+            // makes to the same property are not watched again.
+            let handler = handler.clone();
+            let old = self.get(o, key)?;
+            let id = self.key_value(key);
+            self.watching.push((o, key));
+            let r = self.call(&handler, Value::Object(o), vec![id, old, v]);
+            self.watching.pop();
+            return self.put_plain(o, key, r?);
+        }
+        self.put_plain(o, key, v)
+    }
+
+    /// `o.__proto__ = v` (an object or null; never a cycle).
+    fn set_proto(&mut self, o: Obj, v: Value) -> Result<(), Value> {
+        let proto = match v {
+            Value::Object(p) => Some(p),
+            Value::Null => None,
+            _ => return Ok(()),
+        };
+        let mut cur = proto;
+        while let Some(c) = cur {
+            if c == o {
+                return self.throw(ErrorKind::Type, "cyclic __proto__ value");
+            }
+            cur = self.heap.get(c).proto;
+        }
+        self.heap.get_mut(o).proto = proto;
+        Ok(())
+    }
+
+    fn put_plain(&mut self, o: Obj, key: Key, v: Value) -> Result<(), Value> {
         let length = self.names.length;
         let object = self.heap.get_mut(o);
         match (&mut object.kind, key) {

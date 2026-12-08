@@ -662,6 +662,58 @@ fn operator_overloading() {
 }
 
 #[test]
+fn mozilla_extensions() {
+    for (src, result) in [
+        (
+            "return [({}).__proto__ === Object.prototype, [].__proto__ === Array.prototype, ({}).__proto__.__proto__ === null]",
+            "true,true,true",
+        ),
+        (
+            "var p = {k: 1}, o = {}; o.__proto__ = p; return [o.k, p.isPrototypeOf(o)]",
+            "1,true",
+        ),
+        (
+            "try { var a = {}, b = {}; a.__proto__ = b; b.__proto__ = a } catch (e) { return e.name }",
+            "TypeError",
+        ),
+        (
+            "return [({a: 1, b: 2}).__count__, [1, , 3].__count__, ({}).__count__]",
+            "2,2,0",
+        ),
+        (
+            "return [({}).__class__, [].__class__, (function () {}).__class__, new Date(0).__class__, /x/.__class__, Math.__class__]",
+            "Object,Array,Function,Date,RegExp,Math",
+        ),
+        (
+            "return [(function (a, b, c) {}).arity, Math.max.arity, ({}).arity]",
+            "3,2,",
+        ),
+        (
+            "var o = {a: 1}, log = []; o.watch('a', function (id, oldv, newv) { log.push(id + oldv + newv); return newv * 10 }); o.a = 2; o.unwatch('a'); o.a = 3; return log.join() + ' ' + o.a",
+            "a12 3",
+        ),
+        (
+            "var o = {a: 1}; o.watch('a', function (id, o2, n) { this.a = n + 1; return n * 2 }); o.a = 5; return o.a",
+            "10",
+        ),
+        (
+            "var o = {a: 1, f: function (x) {}}, r = o.reflect; return [r.name, r.properties.length, r.properties[0].name, r.properties[0].type, r.properties[0].dataType, r.methods[0].name, r.find('a').name, r.find('zz') === null]",
+            "Object,1,a,readwrite,number,f,a,true",
+        ),
+        (
+            "return [Math.reflect.methods.length > 10, (function g() {}).reflect.name, ({}).reflect.properties.length]",
+            "true,g,0",
+        ),
+        (
+            "var k = []; for (var p in {a: 1}) k.push(p); return k.join()",
+            "a",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+}
+
+#[test]
 fn eval_with_and_globals() {
     assert_eq!(
         run("var o = eval('({a: 1, b: [2, 3]})'); return o.b[1]"),

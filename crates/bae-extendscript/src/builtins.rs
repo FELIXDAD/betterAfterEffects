@@ -11,8 +11,10 @@ use crate::vm::{ErrorKind, NativeCall, NativeFn, Vm, str_value};
 
 mod date;
 mod global;
+mod reflect;
 mod regexp;
 
+pub(crate) use reflect::reflection;
 pub(crate) use regexp::{regexp_exec, regexp_static};
 
 type R = Result<Value, Value>;
@@ -72,6 +74,7 @@ pub fn install(vm: &mut Vm) {
     regexp::install(vm);
     date::install(vm);
     global::install(vm);
+    reflect::install(vm);
     number(vm);
     boolean(vm);
     math(vm);

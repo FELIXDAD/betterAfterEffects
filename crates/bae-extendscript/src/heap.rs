@@ -280,6 +280,8 @@ pub struct Object {
     pub class: Class,
     pub props: Props,
     pub kind: Kind,
+    /// `watch` handlers by property.
+    pub watchers: Option<Box<Vec<(Key, Value)>>>,
     marked: bool,
 }
 
@@ -290,6 +292,7 @@ impl Object {
             class,
             props: Props::default(),
             kind,
+            watchers: None,
             marked: false,
         }
     }
@@ -405,6 +408,9 @@ impl Heap {
             }
             for prop in object.props.values() {
                 push_value(&prop.value, &mut stack);
+            }
+            for (_, handler) in object.watchers.iter().flat_map(|w| w.iter()) {
+                push_value(handler, &mut stack);
             }
             match &object.kind {
                 Kind::Array { elems, .. } => elems.iter().for_each(|v| push_value(v, &mut stack)),
