@@ -1,0 +1,22 @@
+[package]
+name = "bae-ui-collab"
+description = "BAE collaboration UI: Version History panel and Save Version (bae-sync's project history in the app)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bae-app.workspace = true
+bae-model.workspace = true
+bae-sync.workspace = true
+bae-ui.workspace = true
+# Local date and time of versions (already linked through bae-ui-motion).
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+egui.workspace = true
+serde_json.workspace = true
