@@ -888,6 +888,11 @@ impl Shell {
                     bae_platform::reveal(path);
                 }
             }
+            ids::OPEN_RECENT => {
+                if let Some(dirs) = self.app.resource::<AppDirs>() {
+                    self.pending.extend(crate::recent::open_most_recent(dirs));
+                }
+            }
             bae_ui::settings::ACTION => self
                 .workspace
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),

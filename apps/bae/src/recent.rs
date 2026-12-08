@@ -31,6 +31,13 @@ pub fn load(dirs: &bae_platform::AppDirs) -> Vec<RecentProject> {
         .collect()
 }
 
+/// Open Project on the newest project of the list (AE's Open Most Recent
+/// Project); `None` when the list is empty.
+pub fn open_most_recent(dirs: &bae_platform::AppDirs) -> Option<bae_ui::Invocation> {
+    let path = paths(dirs).into_iter().next()?;
+    crate::shell::open_files_invocation(&[path])
+}
+
 /// The paths of [`load`] (File ▸ Open Recent).
 pub fn paths(dirs: &bae_platform::AppDirs) -> Vec<PathBuf> {
     load(dirs).into_iter().map(|r| r.path).collect()
@@ -88,5 +95,24 @@ mod tests {
             list.iter().filter(|r| r.path.ends_with("10.bae")).count(),
             1
         );
+    }
+
+    /// Open Most Recent Project opens the newest project that still exists.
+    #[test]
+    fn the_most_recent_project_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = bae_platform::AppDirs::under_root(dir.path());
+        assert!(open_most_recent(&dirs).is_none());
+        let (old, new) = (dir.path().join("旧.bae"), dir.path().join("新.bae"));
+        for p in [&old, &new] {
+            std::fs::create_dir(p).unwrap();
+            note(&dirs, p);
+        }
+        let inv = open_most_recent(&dirs).unwrap();
+        assert_eq!(inv.id, bae_ui::action::ids::OPEN_PROJECT);
+        assert_eq!(inv.params["path"], new.to_string_lossy().as_ref());
+        std::fs::remove_dir(&new).unwrap();
+        let inv = open_most_recent(&dirs).unwrap();
+        assert_eq!(inv.params["path"], old.to_string_lossy().as_ref());
     }
 }
