@@ -734,6 +734,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-extendscript"
+version = "0.1.0"
+
+[[package]]
 name = "bae-gpu"
 version = "0.1.0"
 dependencies = [
@@ -1019,6 +1023,7 @@ version = "0.1.0"
 dependencies = [
  "bae-anim",
  "bae-app",
+ "bae-extendscript",
  "bae-model",
  "bae-motion",
  "rquickjs",
