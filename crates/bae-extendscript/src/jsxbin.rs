@@ -58,6 +58,7 @@ pub fn read(source: &str) -> Result<ast::Script, String> {
         Ok(ast::Script {
             body: lower_root(&root),
             directives: Vec::new(),
+            source: None,
         })
     })
 }
@@ -1019,6 +1020,7 @@ fn function(body: &LineInfo, sig: &Signature, root: bool) -> Arc<ast::Function> 
         params: params.iter().map(|(n, _)| name(n)).collect(),
         body: function_body(body, sig, root),
         line: body.line,
+        text: None,
     })
 }
 

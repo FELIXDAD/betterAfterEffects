@@ -90,6 +90,9 @@ pub struct Realm {
     pub regexp_proto: Obj,
     pub regexp_ctor: Obj,
     pub date_proto: Obj,
+    /// `Object.prototype.toSource` (classes with their own write
+    /// themselves in `uneval`).
+    pub object_to_source: Obj,
 }
 
 /// Atoms the VM uses itself.
@@ -236,6 +239,7 @@ impl Vm {
             regexp_proto,
             regexp_ctor: global,
             date_proto,
+            object_to_source: global,
         };
         let mut vm = Vm {
             heap,
@@ -2213,6 +2217,17 @@ impl Vm {
                 Ok(None)
             }
             _ => fail(self, f),
+        }
+    }
+
+    /// A `.jsx` function's text (none for natives and JSXBIN code).
+    pub fn function_source(&self, f: Obj) -> Option<&str> {
+        match &self.heap.get(f).kind {
+            Kind::Closure { code, .. } => {
+                let (source, range) = code.text.as_ref()?;
+                Some(&source[range.clone()])
+            }
+            _ => None,
         }
     }
 

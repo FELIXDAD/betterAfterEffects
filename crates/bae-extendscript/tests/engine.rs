@@ -714,6 +714,66 @@ fn mozilla_extensions() {
 }
 
 #[test]
+fn to_source_and_uneval() {
+    for (src, result) in [
+        (
+            "return ({a: 1, b: 'x', c: [1, 2]}).toSource()",
+            "({a:1, b:\"x\", c:[1, 2]})",
+        ),
+        (
+            "return uneval('a\"b\\n\\t\\\\é\\u0001\\u20ac')",
+            "\"a\\\"b\\n\\t\\\\\\xE9\\x01\\u20AC\"",
+        ),
+        (
+            "return [uneval(null), uneval(undefined), uneval(1 / 3), uneval(true)].join(' ')",
+            "null (void 0) 0.33333333333333 true",
+        ),
+        (
+            "return [[1, , 3].toSource(), ({}).toSource(), [].toSource(), ({a: {b: [{}]}}).toSource()].join(' ')",
+            "[1, , 3] ({}) [] ({a:{b:[{}]}})",
+        ),
+        (
+            "var o = {x: 1}; o.o = o; return o.toSource()",
+            "({x:1, o:{}})",
+        ),
+        (
+            "return [new Date(0).toSource(), /x/g.toSource(), (5).toSource(), 's'.toSource(), true.toSource()].join(' ')",
+            "(new Date(0)) /x/g (new Number(5)) (new String(\"s\")) (new Boolean(true))",
+        ),
+        (
+            "return ({'a b': 1, 2: 3, 'if': 4, $x: 5}).toSource()",
+            "({\"a b\":1, 2:3, \"if\":4, $x:5})",
+        ),
+        (
+            "return new TypeError('m').toSource().indexOf('(new TypeError(\"m\", ')",
+            "0",
+        ),
+        (
+            "function C() { this.a = 1 } C.prototype.b = 2; return new C().toSource()",
+            "({a:1})",
+        ),
+        (
+            "function U() {} U.prototype.toSource = function () { return 'U!' }; return uneval([new U()])",
+            "[U!]",
+        ),
+        (
+            "return [String(Math.max), Math.max.toSource()].join('|')",
+            "function max() {\n    [native code]\n}|function max() {\n    [native code]\n}",
+        ),
+        (
+            "function f(a, b) { return a+b; /* c */ } return f.toString()",
+            "\nfunction f(a, b) { return a+b; /* c */ }\n",
+        ),
+        (
+            "var g = function (x) { return x }; return g.toSource()",
+            "function (x) { return x }",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+}
+
+#[test]
 fn eval_with_and_globals() {
     assert_eq!(
         run("var o = eval('({a: 1, b: [2, 3]})'); return o.b[1]"),
