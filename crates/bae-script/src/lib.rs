@@ -33,8 +33,10 @@ mod host;
 mod interactive;
 pub mod jsxbin;
 mod panel_program;
+mod sessions;
 pub use interactive::{ScriptWindow, ScriptWindows};
 pub use panel_program::PanelProgram;
+pub use sessions::{ScriptSessions, target_engine};
 
 pub use engine::{CompiledModule, prepare_module, prewarm};
 
@@ -293,6 +295,11 @@ pub struct RunScriptParams {
     /// Resume a waiting ScriptUI window with a control event.
     pub window: Option<u64>,
     pub event: Option<serde_json::Value>,
+    /// Run in this persistent session (CEP panels' `evalScript`): what the
+    /// script defines stays for the session's next run. AE's scripts share
+    /// "main"; see [`target_engine`].
+    #[serde(default)]
+    pub session: Option<String>,
     /// Script name for messages, e.g. the file name.
     #[serde(default)]
     pub name: Option<String>,
@@ -317,6 +324,7 @@ pub struct RunScriptParams {
 pub struct RunScript {
     application: Option<Arc<dyn ScriptApplication>>,
     windows: Option<ScriptWindows>,
+    sessions: ScriptSessions,
     commands: ScriptRegistry,
     defs: Arc<Registry<EffectDef>>,
     console: ScriptConsole,
@@ -334,6 +342,7 @@ impl RunScript {
         RunScript {
             application: None,
             windows: None,
+            sessions: ScriptSessions::default(),
             commands: ScriptRegistry::Standalone(standard_commands(defs.clone())),
             defs,
             console: ScriptConsole::default(),
@@ -403,7 +412,9 @@ impl bae_model::Command for RunScript {
         let mut state = new_state(tx, &env, &name, ProjectAccess::Write);
         state.application = self.application.as_deref();
         state.file = p.file;
-        let result = if let Some(windows) = self
+        let result = if let Some(session) = &p.session {
+            self.sessions.run(&mut state, session, p.source)
+        } else if let Some(windows) = self
             .windows
             .as_ref()
             .filter(|_| p.interactive || p.window.is_some())
@@ -441,6 +452,9 @@ impl AppModule for ScriptModule {
         if app.resource::<ScriptConsole>().is_none() {
             app.insert_resource(ScriptConsole::default());
         }
+        if app.resource::<ScriptSessions>().is_none() {
+            app.insert_resource(ScriptSessions::default());
+        }
     }
 
     fn finish(&self, app: &mut AppBuilder) {
@@ -457,6 +471,10 @@ impl AppModule for ScriptModule {
         let run = RunScript {
             application: app.resource::<Arc<dyn ScriptApplication>>().cloned(),
             windows: app.resource::<ScriptWindows>().cloned(),
+            sessions: app
+                .resource::<ScriptSessions>()
+                .expect("script sessions")
+                .clone(),
             commands: ScriptRegistry::Application(Arc::downgrade(&commands)),
             defs,
             console,
