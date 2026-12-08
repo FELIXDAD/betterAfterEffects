@@ -3140,7 +3140,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Allow Keyframes Between Frames", "允许帧之间的关键帧"),
     (
         "Show Transform Box when multiple keys are selected",
-        "选择多个关键帧时，显示变换框",
+        "选择多个关键帧时，显示“变换”框",
     ),
     ("Snap", "对齐"),
     ("Auto-zoom graph height", "自动缩放图表高度"),
@@ -3154,7 +3154,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     (
         "Convert selected keyframes to Linear",
-        "将选定的关键帧转换为线性",
+        "将选定的关键帧转换为“线性”",
     ),
     (
         "Convert selected keyframes to Auto Bezier",

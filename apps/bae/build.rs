@@ -17,11 +17,14 @@ fn main() {
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if target_os == "macos" {
         println!("cargo:rerun-if-changed=src/shell/mac_panels.m");
+        println!("cargo:rerun-if-changed=src/file_association.m");
         cc::Build::new()
             .file("src/shell/mac_panels.m")
+            .file("src/file_association.m")
             .flag("-fobjc-arc")
             .compile("bae_mac_panels");
         println!("cargo:rustc-link-lib=framework=UserNotifications");
+        println!("cargo:rustc-link-lib=framework=UniformTypeIdentifiers");
     }
     if target_os == "windows" && target_env == "msvc" {
         let mut resources = fs::read(&res)

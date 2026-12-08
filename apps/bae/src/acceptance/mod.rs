@@ -85,6 +85,7 @@ mod timeline;
 #[cfg(target_os = "macos")]
 mod tools;
 mod type_preferences;
+mod viewer_clicks;
 mod vision;
 mod window_workspaces;
 
@@ -128,6 +129,10 @@ pub(crate) fn build_app() -> App {
     let _ = builder.register_arc::<dyn bae_render::SourceProvider>(
         bae_text::TEXT_PROVIDER,
         bae_text::render::TextProvider::shared(),
+    );
+    let _ = builder.register_arc::<dyn bae_render::SourceProvider>(
+        bae_render::PLACEHOLDER_PROVIDER,
+        bae_text::render::PlaceholderProvider::shared(),
     );
     let _ = builder.register_arc::<dyn bae_render::SourceProvider>(
         bae_render::VECTOR_FOOTAGE_PROVIDER,
@@ -209,6 +214,9 @@ pub(crate) struct Gui {
     pub outcomes: Vec<(String, String)>,
     /// Quit went through (the window would close).
     pub quit: bool,
+    /// Ask the questions and show the errors in AE-style alerts, as the shell
+    /// does ([`files::Asking`]), instead of `dialogs`' scripted answers.
+    pub alerts: bool,
     /// Preferences (in memory) and the generation last applied.
     pub prefs: Arc<bae_prefs::PrefsStore>,
     prefs_generation: u64,
@@ -217,6 +225,8 @@ pub(crate) struct Gui {
 
 impl Gui {
     pub fn new() -> Self {
+        // No test opens the browser, Finder or Explorer.
+        bae_platform::record_launches();
         Self::with_app(build_app())
     }
 
@@ -228,6 +238,9 @@ impl Gui {
         // (the app starts with Levels of Undo, AE's 99 at most).
         let prefs = Arc::new(bae_prefs::PrefsStore::default());
         app.insert_resource(prefs.clone());
+        if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
+            desktop.use_preferences(&prefs);
+        }
         let mut workspace = Workspace::new(&mut app, WorkbenchState::default());
         workspace.set_extra_commands(doc.command_titles());
         Gui {
@@ -246,6 +259,7 @@ impl Gui {
             dispatched: Vec::new(),
             outcomes: Vec::new(),
             quit: false,
+            alerts: false,
         }
     }
 
@@ -272,6 +286,17 @@ impl Gui {
             self.themed = true;
             ui.ctx().request_discard("bae: UI fonts installed");
             return;
+        }
+        // Match the shell's pre-layout texture registration without a native surface.
+        if let Some(registry) = self
+            .app
+            .resource::<Arc<bae_gpu::viewport::ViewportTextureRegistry>>()
+        {
+            for entry in registry.snapshot() {
+                if entry.texture.is_some() && entry.display_handle.is_none() {
+                    registry.set_display_handle(entry.id, Some(entry.id.raw()));
+                }
+            }
         }
         let invocations = self
             .workspace
@@ -305,14 +330,24 @@ impl Gui {
         };
         match inv.id.as_str() {
             ids::QUIT => {
-                if crate::view_state::confirm_quit(
-                    &self.app,
-                    &mut self.doc,
-                    &self.workspace,
-                    &mut self.dialogs,
-                ) {
-                    self.quit = true;
-                }
+                let Gui {
+                    app,
+                    doc,
+                    workspace,
+                    dialogs,
+                    ..
+                } = self;
+                let quit = if self.alerts {
+                    let mut asking = files::Asking::new(dialogs, &inv);
+                    let quit = crate::view_state::confirm_quit(app, doc, workspace, &mut asking);
+                    for alert in asking.alerts(&inv) {
+                        workspace.alert(alert);
+                    }
+                    quit
+                } else {
+                    crate::view_state::confirm_quit(app, doc, workspace, dialogs)
+                };
+                self.quit |= quit;
             }
             ids::ABOUT => self.workspace.show_about(),
             bae_ui::settings::ACTION => self
@@ -320,20 +355,57 @@ impl Gui {
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
             id if files::is_file_command(id) => {
                 // As `Shell::dispatch`.
-                crate::view_state::run_file_command(
-                    &mut self.app,
-                    &mut self.doc,
-                    &mut self.workspace,
-                    &mut self.dialogs,
-                    &inv,
-                );
+                let Gui {
+                    app,
+                    doc,
+                    workspace,
+                    dialogs,
+                    ..
+                } = self;
+                let outcome = if self.alerts {
+                    let mut asking = files::Asking::new(dialogs, &inv);
+                    let outcome =
+                        crate::view_state::run_file_command(app, doc, workspace, &mut asking, &inv);
+                    for alert in asking.alerts(&inv) {
+                        workspace.alert(alert);
+                    }
+                    outcome
+                } else {
+                    crate::view_state::run_file_command(app, doc, workspace, dialogs, &inv)
+                };
+                // As `Shell::start_read` and `finish_read`, read at once.
+                if let Some(files::FileOutcome::Read(path)) = outcome {
+                    let lookup = bae_ui_motion::ae_effect_lookup(app.resources());
+                    match files::read_project(&path, &lookup) {
+                        Ok((opened, report)) => crate::view_state::open_read_project(
+                            app,
+                            doc,
+                            workspace,
+                            &path,
+                            opened,
+                            report.is_some(),
+                        ),
+                        Err(error) if self.alerts => workspace.alert(crate::ui::PendingAlert::new(
+                            bae_ui::dialog::Alert::ok(
+                                bae_ui::dialog::AlertKind::Error,
+                                files::open_error(&path, &error),
+                            ),
+                        )),
+                        Err(error) => {
+                            files::FileDialogs::error(dialogs, &files::open_error(&path, &error))
+                        }
+                    }
+                }
             }
             ids::HELP => {}
-            // As `Shell::purge`, without the disk cache's question.
+            // As `Shell::purge`.
             "motion.edit.purge" => {
                 let what = inv.params.get("what").and_then(|w| w.as_str());
                 if matches!(what, Some("undo" | "all_memory" | "memory_and_disk_cache")) {
                     self.doc.clear_undo();
+                }
+                if let Some(purge) = what.and_then(crate::ui::clear_cache::Purge::of) {
+                    self.workspace.ask_clear_cache(purge);
                 }
             }
             _ => {
@@ -546,6 +618,11 @@ pub(crate) fn pump(h: &mut Ui) {
     let editing = h.ctx.egui_wants_keyboard_input();
     let stop = {
         let g = h.state_mut();
+        // The harness has consumed this UI frame. Only the picture actually
+        // drawn in that pass can advance Skip 0, just as after native present.
+        g.session()
+            .lock()
+            .frame_presented(std::time::Instant::now());
         let batch = std::mem::take(&mut g.pending);
         let admitted = g.gate.admit(batch, editing, g.passes);
         for inv in admitted.run {

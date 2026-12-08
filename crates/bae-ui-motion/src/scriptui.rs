@@ -51,11 +51,13 @@ pub(crate) fn register_panel(
         .workspace(crate::menus::WORKSPACE);
     let _ = menu.replace(owner.clone(), format!("menu.window.{key}"), Arc::new(item));
     let windows = windows.clone();
+    let file = path.to_owned();
     let kind = PanelKind::new(name, move |_| {
         Box::new(Dock {
             windows: windows.clone(),
             panel: panel.clone(),
             program: program.clone(),
+            file: file.clone(),
             started: false,
         })
     });
@@ -126,6 +128,8 @@ struct Dock {
     windows: ScriptWindows,
     panel: String,
     program: Arc<bae_script::PanelProgram>,
+    /// The panel's script file (`$.fileName`).
+    file: std::path::PathBuf,
     started: bool,
 }
 
@@ -139,7 +143,7 @@ impl Panel for Dock {
             self.started = true;
             cx.invoke_with(
                 RUN_SCRIPT,
-                json!({"interactive":true, "name":cx.kind_title, "panel":self.panel}),
+                json!({"interactive":true, "name":cx.kind_title, "panel":self.panel, "file":self.file}),
             );
             cx.invoke(super::scripts::REPORT);
         }

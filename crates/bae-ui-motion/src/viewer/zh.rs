@@ -28,15 +28,16 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // The viewer's resolution menu.
     ("Auto", "自动"),
     ("View:", "视图:"),
-    (
-        "Double-click a layer in the Timeline to open it here.",
-        "在时间轴里双击图层，在这里打开它。",
-    ),
     ("Active Camera", "活动摄像机"),
     ("3D View Popup", "3D 视图弹出式菜单"),
     ("Select view layout", "选择视图布局"),
     // The bar's popups and tooltips (`viewer::bar`, AE 26's text).
     ("Fit up to 100%", "合适大小（最大 100%）"),
+    // AE's keyboard shortcut names (Zoom In and Resize …).
+    ("Zoom In and Resize", "放大调整大小"),
+    ("Zoom Out and Resize", "缩小调整大小"),
+    ("Zoom without Scrolling", "缩放无滚动"),
+    ("Copy Frame to Clipboard", "复制帧到剪贴板"),
     ("Magnification percentage popup", "放大百分比弹出式菜单"),
     (
         "Resolution/Down Sample Factor Popup",

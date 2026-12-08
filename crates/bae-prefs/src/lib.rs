@@ -361,6 +361,9 @@ pub mod keys {
     pub const TRANSPARENCY_FIRST: &str = "grids_guides.transparency_grid_color_1";
     pub const TRANSPARENCY_SECOND: &str = "grids_guides.transparency_grid_color_2";
     pub const PREVIEW_CACHE_MIB: &str = "memory_cpu.preview_cache_mib";
+    /// BAE: the share of the system's GPU memory budget BAE may use (caches
+    /// and decoders give memory back beyond it).
+    pub const MAX_GPU_MEMORY_PERCENT: &str = "memory_cpu.max_gpu_memory_percent";
     pub const DISK_LIMIT_GB: &str = "disk.max_disk_cache_size_gb";
     pub const RAM_RESERVED_GB: &str = "memory_cpu.ram_reserved_for_other_apps_gb";
     pub const LEVELS_OF_UNDO: &str = "general.levels_of_undo";
@@ -453,26 +456,20 @@ impl PrefsStore {
 
     /// The current values (a cheap snapshot).
     pub fn current(&self) -> Arc<Preferences> {
-        self.current
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.current.read().unwrap().clone()
     }
 
     /// Visual settings for painting the next frame while the dialog is open.
     pub fn display(&self) -> Arc<Preferences> {
         self.display_preview
             .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .clone()
             .unwrap_or_else(|| self.current())
     }
 
     pub fn preview_display(&self, preview: Option<&Preferences>) {
-        *self
-            .display_preview
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = preview.cloned().map(Arc::new);
+        *self.display_preview.write().unwrap() = preview.cloned().map(Arc::new);
     }
 
     /// Bumped on every change; poll it to refresh cached values.
@@ -482,10 +479,7 @@ impl PrefsStore {
 
     /// Calls `f` with the new values after every change.
     pub fn subscribe(&self, f: impl Fn(&Preferences) + Send + Sync + 'static) {
-        self.subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(Box::new(f));
+        self.subscribers.lock().unwrap().push(Box::new(f));
     }
 
     /// Replaces the values (Preferences dialog OK), saves them when the store has a
@@ -514,17 +508,9 @@ impl PrefsStore {
             return false;
         }
         let prefs = Arc::new(prefs);
-        *self
-            .current
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = prefs.clone();
+        *self.current.write().unwrap() = prefs.clone();
         self.generation.fetch_add(1, Ordering::AcqRel);
-        for f in self
-            .subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-        {
+        for f in self.subscribers.lock().unwrap().iter() {
             f(&prefs);
         }
         true

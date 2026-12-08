@@ -169,6 +169,7 @@ impl Fixture {
             size: 1234,
             mtime_ms: None,
             hash: None,
+            trim_start: None,
         };
         fx.run("asset.set_file", json!({"path": "/assets/d", "file": gone}));
         fx.asset("/assets/solid", "solid", None);
@@ -472,12 +473,24 @@ fn scope_unused_and_missing_options() {
     let err = pack(&fx.source(), &a, &options, WriteOptions { overwrite: true }).unwrap_err();
     assert!(matches!(err, PackageError::OutputIsSource(_)), "{err}");
 
-    // Trimming is reserved: whole files, with a warning.
+    // Trimming without a movie trimmer: planned in a scan, whole files and a
+    // warning when written.
     let trim = PackOptions {
         trim: Some(Default::default()),
         ..Default::default()
     };
     let report = scan(&fx.source(), &trim).unwrap();
+    let a = report.asset(&p("/assets/a")).unwrap();
+    assert_eq!(a.trim.unwrap().passthrough, None);
+    let report = pack(
+        &fx.source(),
+        &fx.root.join("t.baez"),
+        &trim,
+        WriteOptions::default(),
+    )
+    .unwrap();
+    assert!(report.asset(&p("/assets/a")).unwrap().trim.is_none());
+    assert_eq!(report.stats.trimmed, 0);
     assert!(
         report
             .warnings
@@ -692,6 +705,7 @@ fn path_mappings_and_packages_resolve_before_search() {
         size: 3000,
         mtime_ms: None,
         hash: Some(hash_file(&fx.root.join("shared/stills/b.png")).unwrap()),
+        trim_start: None,
     };
     let mapping = bae_model::PathMapping {
         from: "Z:/".into(),

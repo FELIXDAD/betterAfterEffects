@@ -6,7 +6,6 @@ use bae_model::{PrimPath, Stage};
 use bae_motion::precompose::{can_leave_attributes, default_precomp_name};
 use bae_motion::query;
 use bae_ui::dialog::{self, Outcome};
-use bae_ui::theme::color;
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 use serde_json::json;
@@ -151,16 +150,17 @@ impl PrecomposeDialog {
             );
         });
         ui.add_space(6.0);
-        let dim = |s: String| egui::RichText::new(s).color(color::TEXT_DIM);
+        // AE: the explanations in the normal text color (greyed with their option).
+        let dim = |s: String| egui::RichText::new(s);
         ui.add_enabled_ui(self.can_leave, |ui| {
-            let label = tr("Leave all attributes in \"{comp}\"").replace("{comp}", &self.comp_name);
+            let label = tr("Leave all attributes in '{comp}'").replace("{comp}", &self.comp_name);
             if bae_ui::widgets::radio(ui, self.leave && self.can_leave, &label).clicked() {
                 self.leave = true;
             }
             let layer = self.layer_name.clone().unwrap_or_default();
             ui.indent(id.with("leave-help"), |ui| {
                 ui.label(dim(tr(
-                    "Use this option to create a new intermediate composition with only \"{layer}\" in it. The new composition will become the source to the current layer.",
+                    "Use this option to create a new intermediate composition with only '{layer}' in it. The new composition will become the source to the current layer.",
                 )
                 .replace("{layer}", &layer)));
             });
@@ -182,13 +182,16 @@ impl PrecomposeDialog {
             .to_owned()));
         });
         ui.add_space(6.0);
+        // Under Move, which it belongs to (AE).
         let moving = !(self.leave && self.can_leave);
-        ui.add_enabled_ui(moving, |ui| {
-            bae_ui::widgets::checkbox(
-                ui,
-                &mut self.adjust_duration,
-                tr("Adjust composition duration to the time span of the selected layers"),
-            );
+        ui.indent(id.with("adjust"), |ui| {
+            ui.add_enabled_ui(moving, |ui| {
+                bae_ui::widgets::checkbox(
+                    ui,
+                    &mut self.adjust_duration,
+                    tr("Adjust composition duration to the time span of the selected layers"),
+                );
+            });
         });
         bae_ui::widgets::checkbox(ui, &mut self.open_new, tr("Open New Composition"));
         ui.add_space(4.0);
@@ -203,8 +206,8 @@ pub(crate) const STRINGS: &[&str] = &[
     "Pre-compose...",
     "New composition name:",
     "New composition name",
-    "Leave all attributes in \"{comp}\"",
-    "Use this option to create a new intermediate composition with only \"{layer}\" in it. The new composition will become the source to the current layer.",
+    "Leave all attributes in '{comp}'",
+    "Use this option to create a new intermediate composition with only '{layer}' in it. The new composition will become the source to the current layer.",
     "Move all attributes into the new composition",
     "Use this option to place the currently selected layers together into a new intermediate composition.",
     "Adjust composition duration to the time span of the selected layers",

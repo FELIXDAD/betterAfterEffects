@@ -405,7 +405,7 @@ impl EssentialGraphicsPanel {
             if resp.clicked() {
                 self.selected = Some(entry.clone());
             }
-            if resp.double_clicked() {
+            if bae_ui::clicks::double_clicked(&resp) {
                 self.renaming = Some((entry.clone(), name.clone()));
             }
             drag_feedback::source(&resp, || Ghost::of(&resp, 1), || EntryDrag(entry.clone()));

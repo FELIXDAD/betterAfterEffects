@@ -332,11 +332,13 @@ fn layer_expression_commands_disable_convert_and_reveal_errors() {
             prim: layer.clone(),
             attr: "transform:opacity".into(),
             message: "ReferenceError".into(),
+            line: None,
         },
         bae_anim::AttrError {
             prim: other.clone(),
             attr: ROT.into(),
             message: "ReferenceError".into(),
+            line: None,
         },
     ];
     h.action(&mut tl, Invocation::new(ids::REVEAL_EXPRESSION_ERRORS));

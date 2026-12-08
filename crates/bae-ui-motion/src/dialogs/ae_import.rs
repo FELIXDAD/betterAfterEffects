@@ -106,6 +106,92 @@ pub(crate) fn import_path(cx: &mut PanelContext<'_>, file: &Path) {
     }
 }
 
+/// BAE's effect definitions by AE matchName, for reading an AE project off
+/// the UI thread (File ▸ Open Project on an `.aep`).
+pub fn ae_effect_lookup(
+    resources: &bae_app::Resources,
+) -> impl Fn(&str) -> Option<bae_model::effect::EffectDef> + Send + 'static {
+    let defs = crate::effects::registries(resources).map(|r| r.defs);
+    move |m: &str| {
+        defs.as_ref()?
+            .snapshot()
+            .iter()
+            .find(|e| e.item().match_name == m)
+            .map(|e| (**e.item()).clone())
+    }
+}
+
+/// How many missing effects AE names before "…" ("等").
+const NAMED_EFFECTS: usize = 5;
+
+/// AE's warnings when a project opens with footage or effects missing
+/// (`$$$/AE/Egg/Dialog/Progress/ProjectLoad/…`, `$$$/AE/BEE/LStr/0273–0290`).
+fn open_warnings(report: &ImportReport) -> Option<String> {
+    let files = report.of(EntryKind::Footage).count();
+    let mut effects: Vec<&str> = Vec::new();
+    for e in report.of(EntryKind::Effect) {
+        if !effects.contains(&e.what.as_str()) {
+            effects.push(&e.what);
+        }
+    }
+    if files == 0 && effects.is_empty() {
+        return None;
+    }
+    let mut lines = vec![tr("Warnings were encountered while opening the project.").to_owned()];
+    if files > 0 {
+        lines.push(
+            tr("{n} file(s) missing since the project was last saved.")
+                .replace("{n}", &files.to_string()),
+        );
+    }
+    if !effects.is_empty() {
+        let key = match (effects.len(), effects.len() > NAMED_EFFECTS) {
+            (1, _) => {
+                "This project contains {n} reference to a missing effect. Please install the following effect to restore this reference. ({names})"
+            }
+            (_, false) => {
+                "This project contains {n} references to missing effects. Please install the following effects to restore these references. ({names})"
+            }
+            (_, true) => {
+                "This project contains {n} references to missing effects. Please install the following effects to restore these references. ({names}, …)"
+            }
+        };
+        let names: Vec<&str> = effects.iter().take(NAMED_EFFECTS).copied().collect();
+        lines.push(
+            tr(key)
+                .replace("{n}", &effects.len().to_string())
+                .replace("{names}", &names.join(", ")),
+        );
+    }
+    Some(lines.join("\n\n"))
+}
+
+impl super::SharedDialogs {
+    /// After File ▸ Open Project read an After Effects project: AE's
+    /// warnings about missing footage and effects, then the report of what
+    /// did not map, when there is any (missing fonts come from the font check
+    /// every opened project gets).
+    pub fn ae_project_opened(&self, report: ImportReport) {
+        let mut d = self.lock();
+        if d.open.is_none()
+            && let Some(message) = open_warnings(&report)
+        {
+            d.open = Some(Dialog::Alert {
+                title: tr("Open Project").to_owned(),
+                message,
+            });
+        }
+        let more = [EntryKind::Property, EntryKind::Export, EntryKind::Setting]
+            .into_iter()
+            .any(|k| report.of(k).next().is_some());
+        if more {
+            let (tx, rx) = mpsc::channel();
+            let _ = tx.send(Ok(report));
+            d.ae_report = Some(rx);
+        }
+    }
+}
+
 /// The report dialog once the report is ready (the dialogs check every frame).
 pub(super) fn ready(pending: &mut Option<Pending>) -> Option<Dialog> {
     let result = pending.as_ref()?.try_recv();
@@ -142,7 +228,13 @@ fn section(kind: EntryKind) -> &'static str {
 /// The plain-text report (also what Copy puts on the clipboard).
 pub(crate) fn text(report: &ImportReport) -> String {
     let c = &report.counts;
-    let mut out = tr("{comps} comps, {layers} layers, {keys} keyframes, {expressions} expressions and {effects} effects imported into “{folder}”.")
+    // Opened (File ▸ Open Project): the items are at the root, no folder.
+    let summary = if report.folder.is_root() {
+        "{comps} comps, {layers} layers, {keys} keyframes, {expressions} expressions and {effects} effects opened."
+    } else {
+        "{comps} comps, {layers} layers, {keys} keyframes, {expressions} expressions and {effects} effects imported into “{folder}”."
+    };
+    let mut out = tr(summary)
         .replace("{comps}", &c.comps.to_string())
         .replace("{layers}", &c.layers.to_string())
         .replace("{keys}", &c.keyframes.to_string())
@@ -186,7 +278,12 @@ pub(super) fn ui(ctx: &egui::Context, report: &ImportReport) -> bool {
     use bae_ui::dialog::{self, Outcome};
     let id = egui::Id::new("bae-ui-motion.ae-import-report");
     let body = text(report);
-    let shown = dialog::window(ctx, id, tr("Import AE Project"), |ui| {
+    let title = if report.folder.is_root() {
+        "Open Project"
+    } else {
+        "Import AE Project"
+    };
+    let shown = dialog::window(ctx, id, tr(title), |ui| {
         ui.set_max_width(560.0);
         egui::ScrollArea::vertical()
             .max_height((ctx.content_rect().height() - 140.0).clamp(80.0, 480.0))
@@ -219,6 +316,31 @@ pub(super) fn ui(ctx: &egui::Context, report: &ImportReport) -> bool {
 /// Chinese strings (AE's Simplified Chinese terms).
 pub(crate) const ZH: &[(&str, &str)] = &[
     ("Import AE Project", "导入 AE 工程"),
+    ("Open Project", "打开项目"),
+    (
+        "{comps} comps, {layers} layers, {keys} keyframes, {expressions} expressions and {effects} effects opened.",
+        "已打开 {comps} 个合成、{layers} 个图层、{keys} 个关键帧、{expressions} 个表达式和 {effects} 个效果。",
+    ),
+    (
+        "Warnings were encountered while opening the project.",
+        "打开项目时遇到警告。",
+    ),
+    (
+        "{n} file(s) missing since the project was last saved.",
+        "上次保存此项目之后，{n} 个文件丢失。",
+    ),
+    (
+        "This project contains {n} reference to a missing effect. Please install the following effect to restore this reference. ({names})",
+        "此项目包含 {n} 个丢失效果的参考。请安装以下效果以恢复此参考。({names})",
+    ),
+    (
+        "This project contains {n} references to missing effects. Please install the following effects to restore these references. ({names})",
+        "此项目包含 {n} 个丢失效果的参考。请安装以下效果以恢复这些参考。({names})",
+    ),
+    (
+        "This project contains {n} references to missing effects. Please install the following effects to restore these references. ({names}, …)",
+        "此项目包含 {n} 个丢失效果的参考。请安装以下效果以恢复这些参考。（{names} 等）",
+    ),
     ("BAE Interchange File", "BAE 交换文件"),
     ("After Effects Project", "After Effects 项目"),
     (

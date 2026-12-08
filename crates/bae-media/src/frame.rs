@@ -207,12 +207,16 @@ pub enum AlphaOutput {
 pub struct FrameRequest {
     /// Frame index, 0-based from the source's first frame (see [`crate::time`]).
     pub index: i64,
+    /// Use the first EXR part's root RGBA channels as the footage image.
+    pub exr_root_rgba: bool,
     /// Alpha of the delivered frame.
     pub alpha_output: AlphaOutput,
     /// Overrides the source's alpha tag (AE "Interpret Footage → Alpha").
     pub alpha_override: Option<AlphaMode>,
-    /// Reserved for proxies / reduced-resolution preview: 1 = full size, 2 = half,
-    /// 4 = quarter. Decoders may ignore it; check the delivered frame size.
+    /// Reduced-resolution preview: 1 = full size (0 counts as 1), 2 = half,
+    /// 4 = quarter. GPU frames come out `ceil(size / downscale)`, each texel
+    /// the mean of the pixels it covers; CPU frames stay full size. Check the
+    /// delivered frame size.
     pub downscale: u8,
 }
 
@@ -223,6 +227,7 @@ impl FrameRequest {
             index,
             alpha_output: AlphaOutput::Premultiplied,
             alpha_override: None,
+            exr_root_rgba: false,
             downscale: 1,
         }
     }

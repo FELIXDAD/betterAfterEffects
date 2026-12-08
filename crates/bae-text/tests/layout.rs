@@ -128,6 +128,16 @@ fn tracking_widens_lines_but_not_their_trailing_edge() {
     let tracked = layout_text(&mut fonts, &d);
     let delta = tracked.lines[0].width - plain.lines[0].width;
     assert!((delta - 15.0).abs() < 0.01, "3 gaps × 5 px, got {delta}");
+    // AE scales the tracking with the characters' width (#876).
+    d.style.horizontal_scale = 75.;
+    let compressed = layout_text(&mut fonts, &d);
+    d.style.tracking = 0.;
+    let untracked = layout_text(&mut fonts, &d);
+    let delta = compressed.lines[0].width - untracked.lines[0].width;
+    assert!(
+        (delta - 11.25).abs() < 0.01,
+        "3 gaps × 3.75 px, got {delta}"
+    );
 }
 
 /// Character panel Horizontal / Vertical Scale: 200 % horizontal doubles the
@@ -396,4 +406,24 @@ fn vertical_point_tracking_leading_shift_and_roman_alignment() {
     assert_eq!(l.chars[1].origin.y, 55.);
     assert_eq!(l.chars[3].origin.x, -65.);
     assert!(l.runs.iter().all(|r| r.basis == kurbo::Affine::IDENTITY));
+}
+
+/// Packaging finds the file of an installed font (workstream 21), and an
+/// opened package's fonts reach font systems made later; the same file twice
+/// is registered once.
+#[test]
+fn installed_fonts_have_files_and_project_fonts_are_added() {
+    let mut fonts = FontSystem::new();
+    let Some(name) = latin(&mut fonts) else {
+        return;
+    };
+    let (path, _index) = fonts.font_file(&name).expect("the installed font's file");
+    assert!(path.is_file(), "{}", path.display());
+    assert_eq!(fonts.font_file("NoSuchFont-Regular"), None);
+    let data = std::fs::read(&path).unwrap();
+    bae_text::add_project_fonts([data.clone()]);
+    bae_text::add_project_fonts([data]);
+    let mut later = FontSystem::new();
+    assert!(matches!(later.resolve(&name), FontMatch::Found(_)));
+    assert!(!later.families().is_empty());
 }

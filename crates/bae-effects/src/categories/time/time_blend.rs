@@ -16,8 +16,7 @@ static BLEND: Shader = Shader {
     ),
 };
 pub(super) fn register(r: &mut Registry) {
-    r.prewarm.push(prewarm);
-    r.effects.extend([builtin(false), builtin(true)]);
+    r.native(prewarm, [builtin(false), builtin(true)]);
 }
 fn prewarm(rt: &gpu::Runtime, f: wgpu::TextureFormat) -> Result<(), RenderError> {
     BLEND.kernel(rt, f)?;

@@ -37,6 +37,7 @@ pub struct HotNumber<'a> {
     /// Custom text for a value (a timecode …) and the parser of typed text.
     display: Option<&'a dyn Fn(f64) -> String>,
     parse: Option<ParseText<'a>>,
+    edit_now: bool,
 }
 
 impl<'a> HotNumber<'a> {
@@ -54,7 +55,15 @@ impl<'a> HotNumber<'a> {
             mixed: false,
             display: None,
             parse: None,
+            edit_now: false,
         }
+    }
+
+    /// Open the text field now with the value selected, so typing replaces it
+    /// (a dialog's first value, as AE opens it).
+    pub fn edit_now(mut self, edit: bool) -> Self {
+        self.edit_now = edit;
+        self
     }
 
     /// Leave the field blank until the user chooses a common value.
@@ -195,6 +204,10 @@ impl Widget for HotNumber<'_> {
         };
         let height = ui.spacing().interact_size.y;
         register_hot(ui, id);
+        if self.edit_now && state.editing.is_none() {
+            state.editing = Some(text.clone());
+            state.focus = true;
+        }
         // Tabbed into from the previous (or next) value.
         if ui.data(|d| d.get_temp::<Id>(Id::new(HOT_NEXT))) == Some(id) {
             ui.data_mut(|d| d.remove::<Id>(Id::new(HOT_NEXT)));

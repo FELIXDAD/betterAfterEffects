@@ -36,4 +36,4 @@
 
 配方的时间表为了好读写成帧号和 2D 坐标，调用时按上面的规则写。完整的调用示例见 [标题出场](title-in.md) 第 4 节。
 
-**还没有的工具**（见 tools.md）：`marker_add`、`layer_precompose`、`text_add_animator`、`attribute_evaluate`、`proposal_describe`、`comment_add`，以及 13、15 的分镜和导出命令。配方里用到它们的步骤先跳过或用替代做法，并在汇报里写明。
+**还没有的工具**（见 tools.md）：`marker_add`、`layer_precompose`、`text_add_animator`、`proposal_describe`、`comment_add`，以及 13、15 的分镜和导出命令。配方里用到它们的步骤先跳过或用替代做法，并在汇报里写明。

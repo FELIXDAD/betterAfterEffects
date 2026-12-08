@@ -14,6 +14,7 @@ use serde_json::json;
 
 use bae_render::Camera;
 
+use super::gizmo3d::Part;
 use crate::render::{self, Affine, View};
 use crate::session::SharedSession;
 
@@ -133,27 +134,51 @@ pub(crate) enum Kind {
         /// Where along the axis the drag started.
         start: f64,
     },
-    /// A 3D layer's scale arrow: Scale `axis` by how far along `dir` the
-    /// pointer is from `origin`, relative to where it started.
-    AxisScale {
+    /// A 3D layer's plane square: Position in the plane through `origin`
+    /// across `normal`, by where the pointer meets it.
+    PlaneMove {
         axis: usize,
+        origin: DVec3,
+        normal: DVec3,
+        camera: Box<Camera>,
+        size: DVec2,
+        /// Where the pointer met the plane at the start.
+        start: DVec3,
+    },
+    /// A 3D layer's scale square or triangle edge (`part`): Scale the axes
+    /// in `scale` by how far along `dir` the pointer is from `origin`,
+    /// relative to where it started.
+    AxisScale {
+        part: Part,
+        scale: [bool; 3],
         origin: DVec3,
         dir: DVec3,
         camera: Box<Camera>,
         size: DVec2,
         start: f64,
     },
+    /// The Scale gizmo's centre knob: all three axes, twice as large for a
+    /// drag right (or up) by `length` comp pixels.
+    UniformScale {
+        start: DVec2,
+        length: f64,
+    },
     /// A 3D layer's rotation ring: X / Y / Z Rotation (or Orientation) `axis`.
     Spin {
         axis: usize,
         center: DVec2,
         start: DVec2,
+        /// The pointer now.
+        now: DVec2,
         last: f64,
         /// +1 or −1: a clockwise drag turns this way about the axis.
         sign: f64,
         orientation: bool,
     },
 }
+
+/// Shift turns a ring in steps of this many degrees.
+const SPIN_STEP: f64 = 15.0;
 
 /// The plane a 3D layer moves in when dragged: parallel to the view at the
 /// grabbed layer's depth.
@@ -424,13 +449,30 @@ impl TransformDrag {
                     e.now.position = e.start.position + e.parent.inverse().transform_vector3(w);
                 }
             }
+            Kind::PlaneMove {
+                origin,
+                normal,
+                camera,
+                size,
+                start,
+                ..
+            } => {
+                let Some(hit) = super::gizmo3d::on_plane(camera, *size, p, *origin, *normal) else {
+                    return;
+                };
+                let w = hit - *start;
+                for e in &mut self.edits {
+                    e.now.position = e.start.position + e.parent.inverse().transform_vector3(w);
+                }
+            }
             Kind::AxisScale {
-                axis,
+                scale,
                 origin,
                 dir,
                 camera,
                 size,
                 start,
+                ..
             } => {
                 let Some(t) = super::gizmo3d::along(camera, *size, p, *origin, *dir) else {
                     return;
@@ -440,17 +482,28 @@ impl TransformDrag {
                 }
                 let ratio = t / *start;
                 for e in &mut self.edits {
-                    e.now.scale[*axis] = e.start.scale[*axis] * ratio;
+                    for i in (0..3).filter(|&i| scale[i]) {
+                        e.now.scale[i] = e.start.scale[i] * ratio;
+                    }
+                }
+            }
+            Kind::UniformScale { start, length } => {
+                let d = p - *start;
+                let ratio = 1.0 + (d.x - d.y) / length.max(1e-6);
+                for e in &mut self.edits {
+                    e.now.scale = e.start.scale * ratio;
                 }
             }
             Kind::Spin {
                 axis,
                 center,
                 start,
+                now,
                 last,
                 sign,
                 orientation,
             } => {
+                *now = p;
                 let a0 = (*start - *center).to_angle().to_degrees();
                 let a1 = (p - *center).to_angle().to_degrees();
                 let mut delta = a1 - a0;
@@ -467,7 +520,7 @@ impl TransformDrag {
                 };
                 if shift && let Some(e0) = self.edits.first() {
                     let r0 = pick(&e0.start);
-                    delta = ((r0 + delta) / 45.0).round() * 45.0 - r0;
+                    delta = ((r0 + delta) / SPIN_STEP).round() * SPIN_STEP - r0;
                 }
                 for e in &mut self.edits {
                     if *orientation {
@@ -613,14 +666,38 @@ impl TransformDrag {
         }
     }
 
-    /// The gizmo axis an axis or ring drag uses.
-    pub fn axis(&self) -> Option<usize> {
+    /// The gizmo part a 3D gizmo drag holds.
+    pub fn part(&self) -> Option<Part> {
         match self.kind {
-            Kind::Axis { axis, .. } | Kind::AxisScale { axis, .. } | Kind::Spin { axis, .. } => {
-                Some(axis)
-            }
+            Kind::Axis { axis, .. } => Some(Part::Arrow(axis)),
+            Kind::PlaneMove { axis, .. } => Some(Part::Plane(axis)),
+            Kind::AxisScale { part, .. } => Some(part),
+            Kind::UniformScale { .. } => Some(Part::Center),
+            Kind::Spin { axis, .. } => Some(Part::Ring(axis)),
             _ => None,
         }
+    }
+
+    /// A ring drag: its axis, the pointer at the start and now (screen), and
+    /// the degrees turned.
+    pub fn turn(&self, view: &View) -> Option<(usize, [Pos2; 2], f64)> {
+        let Kind::Spin {
+            axis,
+            start,
+            now,
+            orientation,
+            ..
+        } = self.kind
+        else {
+            return None;
+        };
+        let e = self.edits.first()?;
+        let turned = if orientation {
+            e.now.orientation[axis] - e.start.orientation[axis]
+        } else {
+            e.now.rotation[axis] - e.start.rotation[axis]
+        };
+        Some((axis, [view.to_screen(start), view.to_screen(now)], turned))
     }
 
     /// Whether anything changed.
@@ -714,16 +791,6 @@ pub(crate) fn nudge_layers(
     }
     cx.invoke_with("attr.set_many", json!({ "edits": edits }));
     true
-}
-
-/// The thin outline AE shows around the layer under the pointer.
-pub(super) fn hover_outline(painter: &Painter, l: &EvaluatedLayer, view: &View, color: Color32) {
-    if let Some(q) = render::bounds_quad(l, view, &Affine::new(DMat4::IDENTITY)) {
-        painter.add(egui::Shape::closed_line(
-            q.to_vec(),
-            Stroke::new(1.0, color.gamma_multiply(0.7)),
-        ));
-    }
 }
 
 /// The marquee rectangle.

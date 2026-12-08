@@ -129,7 +129,15 @@ const OM_TEMPLATES: [(&str, Option<OmSettings>); 12] = [
             DEFAULT_BIT_RATE_MBPS,
         )),
     ),
-    ("Alpha Only", None),
+    // AE 26: QuickTime Animation, the alpha channel as grey, no sound.
+    (
+        "Alpha Only",
+        Some((
+            ExportFormat::QuickTimeAnimation,
+            Channels::Alpha,
+            DEFAULT_BIT_RATE_MBPS,
+        )),
+    ),
     (
         "Lossless",
         Some((
@@ -151,6 +159,9 @@ const OM_TEMPLATES: [(&str, Option<OmSettings>); 12] = [
 
 /// The Output Module template an item's settings match, if any.
 fn om_template(item: &QueueOutput) -> Option<&'static str> {
+    if !item.plain() {
+        return None;
+    }
     OM_TEMPLATES.iter().find_map(|(name, t)| {
         let (f, c, rate) = (*t)?;
         let rate_matches = !has_bit_rate(f) || (item.bit_rate_mbps - rate).abs() < 1e-6;
@@ -229,15 +240,36 @@ pub fn format_available(format: ExportFormat) -> bool {
 }
 
 #[cfg(windows)]
-static MOVIE_ENCODERS: std::sync::OnceLock<[bool; 2]> = std::sync::OnceLock::new();
+fn probe_movie_formats() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        if let Err(err) = std::thread::Builder::new()
+            .name("bae-output-formats".into())
+            .spawn(|| {
+                for format in [ExportFormat::H264, ExportFormat::Hevc] {
+                    format_available(format);
+                    bae_gpu::warm_up::request_redraw();
+                }
+            })
+        {
+            tracing::warn!("could not start output format detection: {err}");
+        }
+    });
+}
 
 /// The menu never waits for Media Foundation enumeration on the UI thread.
 pub(crate) fn ui_format_available(format: ExportFormat) -> bool {
     #[cfg(windows)]
-    if matches!(format, ExportFormat::H264 | ExportFormat::Hevc) {
-        return MOVIE_ENCODERS
-            .get()
-            .is_some_and(|m| m[usize::from(format == ExportFormat::Hevc)]);
+    match format {
+        ExportFormat::H264 | ExportFormat::Hevc => {
+            let codec = if format == ExportFormat::H264 {
+                bae_media::VideoCodec::H264
+            } else {
+                bae_media::VideoCodec::Hevc
+            };
+            return bae_media::media_foundation::cached_encoder_availability(codec) == Some(true);
+        }
+        _ => {}
     }
     format_available(format)
 }
@@ -245,11 +277,61 @@ pub(crate) fn ui_format_available(format: ExportFormat) -> bool {
 /// The output's channels (AE output module "Channels").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Channels {
-    /// Color over the comp background, no alpha.
+    /// Color over the comp background (or unmatted), no alpha.
     Rgb,
-    /// Color and straight alpha (EXR: premultiplied, as EXR requires).
+    /// The alpha channel as a grey image.
+    Alpha,
+    /// Color and alpha (premultiplied or straight, see
+    /// [`QueueOutput::straight`]).
     RgbAlpha,
 }
+
+/// Bits per channel a new output module of `format` writes: 8 (Millions of
+/// Colors), EXR half float (its 32-bit float option off, as in AE).
+pub fn default_bits(format: ExportFormat) -> u8 {
+    if format == ExportFormat::Exr { 16 } else { 8 }
+}
+
+/// The depths AE offers for `format` (bits per channel; EXR's Floating
+/// Point is 16 or 32 per its options): Millions of Colors (8), Trillions of
+/// Colors (16), Floating Point (32).
+pub fn depths(format: ExportFormat) -> &'static [u8] {
+    match format {
+        ExportFormat::Png => &[8, 16],
+        ExportFormat::Tiff => &[8, 16, 32],
+        ExportFormat::Exr => &[16, 32],
+        ExportFormat::Wav => &[],
+        _ => &[8],
+    }
+}
+
+/// The Color a format fixes when it writes alpha: PNG stores straight
+/// alpha, OpenEXR premultiplied (AE greys the menu).
+pub fn fixed_straight(format: ExportFormat, channels: Channels) -> Option<bool> {
+    match (format, channels) {
+        (ExportFormat::Png, Channels::RgbAlpha) => Some(true),
+        (ExportFormat::Exr, Channels::RgbAlpha) => Some(false),
+        _ => None,
+    }
+}
+
+/// AE's OpenEXR compressions: (name in its menu, `bae render` name); Piz is
+/// the default.
+pub const EXR_COMPRESSIONS: [(&str, &str); 10] = [
+    ("None", "none"),
+    ("RLE", "rle"),
+    ("Zip", "zips"),
+    ("Zip16", "zip"),
+    ("Piz", "piz"),
+    ("PXR24", "pxr24"),
+    ("B44", "b44"),
+    ("B44A", "b44a"),
+    ("DWAA", "dwaa"),
+    ("DWAB", "dwab"),
+];
+
+/// A new OpenEXR output module's compression (AE: Piz).
+pub const DEFAULT_EXR_COMPRESSION: &str = "piz";
 
 /// Whether `format` can carry an alpha channel.
 pub fn supports_alpha(format: ExportFormat) -> bool {
@@ -279,9 +361,9 @@ pub fn default_channels(format: ExportFormat) -> Channels {
     }
 }
 
-/// Target bit rate of a new H.264 / HEVC output module, in Mbps (AE's
-/// default "H.264 - Match Render Settings - 40 Mbps").
-pub const DEFAULT_BIT_RATE_MBPS: f64 = 40.0;
+/// Target bit rate of a new H.264 / HEVC output module, in Mbps (AE 26's
+/// Movie Default "H.264 - Match Render Settings - 15 Mbps").
+pub const DEFAULT_BIT_RATE_MBPS: f64 = 15.0;
 
 /// Whether `format` has a target bit rate option.
 pub fn has_bit_rate(format: ExportFormat) -> bool {
@@ -431,9 +513,166 @@ pub struct QueueOutput {
     pub bit_rate_mbps: f64,
     /// QuickTime PCM audio, or AAC when unchecked.
     pub pcm_audio: bool,
+    /// Bits per channel (see [`depths`]).
+    pub bits: u8,
+    /// Color: Straight (Unmatted) instead of Premultiplied (Matted); some
+    /// formats fix it ([`fixed_straight`]).
+    pub straight: bool,
+    /// TIFF `lzw`, an OpenEXR compression ([`EXR_COMPRESSIONS`]); `None`:
+    /// the format's default (TIFF uncompressed, EXR Piz).
+    pub compression: Option<String>,
+    /// Starting # of an image sequence; `None`: Use Comp Frame Number.
+    pub start_number: Option<i64>,
+    /// Resize and Crop.
+    pub geometry: OutputGeometry,
+    /// Output Audio, sample rate, bit depth and channels.
+    pub audio: QueueAudio,
+}
+
+/// AE's Output Audio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum OutputAudio {
+    /// Always (a silent track when the comp has no audio).
+    On,
+    /// When the comp has audio.
+    Auto,
+    Off,
+}
+
+/// An output module's sound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct QueueAudio {
+    pub output: OutputAudio,
+    /// Samples per second ([`audio_rates`]).
+    pub rate: u32,
+    /// [`AUDIO_BITS`].
+    pub bits: u16,
+    /// 1 (Mono) or 2 (Stereo).
+    pub channels: u16,
+}
+
+impl QueueAudio {
+    /// AE's: 48 kHz, 16 Bit, Stereo; Output On for a sound file, else Auto.
+    pub fn for_format(format: ExportFormat) -> Self {
+        Self {
+            output: if format == ExportFormat::Wav {
+                OutputAudio::On
+            } else {
+                OutputAudio::Auto
+            },
+            rate: 48_000,
+            bits: 16,
+            channels: 2,
+        }
+    }
+
+    fn export(self) -> bae_render::export::ExportAudioFormat {
+        use bae_render::export::AudioOutput;
+        bae_render::export::ExportAudioFormat {
+            output: match self.output {
+                OutputAudio::On => AudioOutput::On,
+                OutputAudio::Auto => AudioOutput::Auto,
+                OutputAudio::Off => AudioOutput::Off,
+            },
+            rate: self.rate,
+            bits: self.bits,
+            channels: self.channels,
+        }
+    }
+}
+
+/// AE's Audio Bit Depth choices (32 Bit is float).
+pub const AUDIO_BITS: [u16; 3] = [8, 16, 32];
+
+/// The sample rates AE offers for `format`'s sound: AAC (H.264, QuickTime
+/// without PCM) takes fewer (Windows' encoder only 44.1 and 48 kHz).
+pub fn audio_rates(format: ExportFormat, pcm_audio: bool) -> &'static [u32] {
+    let aac = matches!(format, ExportFormat::H264 | ExportFormat::Hevc)
+        || (format.is_quicktime() && format != ExportFormat::QuickTimeAnimation && !pcm_audio);
+    if aac && cfg!(windows) {
+        &[44_100, 48_000]
+    } else if aac {
+        &[16_000, 22_050, 24_000, 32_000, 44_100, 48_000]
+    } else {
+        &[
+            8_000, 11_025, 16_000, 22_050, 32_000, 44_100, 48_000, 88_200, 96_000,
+        ]
+    }
+}
+
+/// An output module's Resize and Crop (AE keeps their values while they are
+/// off).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct OutputGeometry {
+    /// Resize on.
+    pub resize: bool,
+    /// Resize to, pixels; `None`: the rendered size.
+    pub size: Option<[u32; 2]>,
+    /// The Composition Settings preset picked in Resize to (`None`: Custom).
+    pub preset: Option<usize>,
+    pub lock_aspect: bool,
+    /// Resize Quality High (else Low).
+    pub high_quality: bool,
+    /// Crop on.
+    pub crop: bool,
+    /// Use Region of Interest (the edges come from the viewer's).
+    pub roi: bool,
+    /// Pixels taken off the top, left, bottom and right; negative ones add.
+    pub edges: [i32; 4],
+}
+
+impl Default for OutputGeometry {
+    fn default() -> Self {
+        Self {
+            resize: false,
+            size: None,
+            preset: None,
+            lock_aspect: true,
+            high_quality: true,
+            crop: false,
+            roi: false,
+            edges: [0; 4],
+        }
+    }
 }
 
 impl QueueOutput {
+    /// A new output module of `format` writing `output`.
+    fn new(format: ExportFormat, output: String, naming: filenames::Naming) -> Self {
+        Self {
+            naming,
+            template: None,
+            format,
+            output,
+            channels: default_channels(format),
+            bit_rate_mbps: DEFAULT_BIT_RATE_MBPS,
+            pcm_audio: true,
+            bits: default_bits(format),
+            straight: false,
+            compression: None,
+            start_number: None,
+            geometry: OutputGeometry::default(),
+            audio: QueueAudio::for_format(format),
+        }
+    }
+
+    /// The Color written: the format's when it fixes one.
+    pub fn is_straight(&self) -> bool {
+        fixed_straight(self.format, self.channels).unwrap_or(self.straight)
+    }
+
+    /// Depth, Color, compression and numbering are AE's defaults (what its
+    /// built-in templates keep).
+    pub fn plain(&self) -> bool {
+        self.bits == default_bits(self.format)
+            && !self.straight
+            && self.compression.is_none()
+            && self.start_number.is_none()
+            && !self.geometry.resize
+            && !self.geometry.crop
+            && (self.format.is_image() || self.audio == QueueAudio::for_format(self.format))
+    }
     /// Switches the format, the output's extension and its frame numbering
     /// with it (a movie is one file, a sequence numbers its files), and the
     /// channels to the format's default.
@@ -441,6 +680,17 @@ impl QueueOutput {
         let from = self.format;
         self.format = format;
         self.channels = default_channels(format);
+        self.bits = default_bits(format);
+        self.compression = None;
+        // A sound file always writes sound; leaving one, back to Auto.
+        if format == ExportFormat::Wav {
+            self.audio.output = OutputAudio::On;
+        } else if from == ExportFormat::Wav {
+            self.audio.output = OutputAudio::Auto;
+        }
+        if !audio_rates(format, self.pcm_audio).contains(&self.audio.rate) {
+            self.audio.rate = 48_000;
+        }
         let path = Path::new(&self.output);
         if !path.extension().is_some_and(|e| {
             ExportFormat::parse(&e.to_string_lossy().to_ascii_lowercase()).is_some()
@@ -569,10 +819,12 @@ impl RenderQueue {
         std::mem::take(&mut self.started_since_autosave)
     }
 
-    /// Queues `comp` over its work area, using H.264 on macOS and PNG elsewhere, in a folder
+    /// Queues `comp` over its work area with AE's default output module, in a folder
     /// named after the comp under `output_dir`. Returns the item id.
     pub fn add(&mut self, comp: &CompInfo, output_dir: &Path) -> u64 {
-        let format = if cfg!(target_os = "macos") {
+        // AE's Movie Default, "H.264 - Match Render Settings - 15 Mbps"
+        // (systems without an H.264 encoder: PNG Sequence).
+        let format = if cfg!(any(target_os = "macos", windows)) {
             ExportFormat::H264
         } else {
             ExportFormat::Png
@@ -597,15 +849,11 @@ impl RenderQueue {
             comp_name: comp.name.clone(),
             rate,
             render_template: None,
-            outputs: vec![QueueOutput {
-                naming: filenames::Naming::in_comp_folder(output_dir),
-                template: None,
+            outputs: vec![QueueOutput::new(
                 format,
-                output: output.to_string_lossy().into_owned(),
-                channels: default_channels(format),
-                bit_rate_mbps: DEFAULT_BIT_RATE_MBPS,
-                pcm_audio: true,
-            }],
+                output.to_string_lossy().into_owned(),
+                filenames::Naming::in_comp_folder(output_dir),
+            )],
             log: LogMode::Errors,
             log_file: None,
             start,
@@ -918,7 +1166,7 @@ pub struct SharedRenderQueue(Arc<Mutex<RenderQueue>>);
 impl SharedRenderQueue {
     /// Locks the queue.
     pub fn lock(&self) -> MutexGuard<'_, RenderQueue> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.lock().unwrap()
     }
 }
 
@@ -1049,10 +1297,48 @@ fn export_settings(
         settings.frames_in_flight = threads.min(bae_render::export::READBACK_DEPTH);
     }
     settings.pcm_audio = job.pcm_audio && job.format.is_quicktime();
+    if !job.format.is_image() {
+        settings.audio = job.audio.export();
+        if job.format == ExportFormat::Wav {
+            settings.audio.output = bae_render::export::AudioOutput::On;
+        }
+    }
+    let alpha = supports_alpha(job.format);
     settings.alpha = match job.channels {
-        Channels::RgbAlpha if supports_alpha(job.format) => ExportAlpha::Straight,
+        Channels::RgbAlpha if alpha && job.is_straight() => ExportAlpha::Straight,
+        Channels::RgbAlpha if alpha => ExportAlpha::Premultiplied,
+        Channels::Alpha if alpha => ExportAlpha::AlphaOnly,
+        _ if job.is_straight() => ExportAlpha::Unmatted,
         _ => ExportAlpha::Background,
     };
+    if depths(job.format).len() > 1 && depths(job.format).contains(&job.bits) {
+        settings.bits = Some(job.bits);
+    }
+    settings.compression = match job.format {
+        ExportFormat::Tiff => job.compression.clone().filter(|c| c == "lzw"),
+        ExportFormat::Exr => Some(
+            job.compression
+                .clone()
+                .filter(|c| EXR_COMPRESSIONS.iter().any(|(_, n)| n == c))
+                .unwrap_or_else(|| DEFAULT_EXR_COMPRESSION.into()),
+        ),
+        _ => None,
+    };
+    if job.format.is_image() {
+        settings.start_number = job.start_number;
+    }
+    let g = &job.geometry;
+    if g.resize
+        && let Some(size) = g.size
+    {
+        settings.resize = Some(bae_render::export::ExportResize {
+            size,
+            high_quality: g.high_quality,
+        });
+    }
+    if g.crop {
+        settings.crop = g.edges;
+    }
     if has_bit_rate(job.format) {
         settings.bit_rate = Some((job.bit_rate_mbps.clamp(0.1, 800.0) * 1e6) as u64);
     }
@@ -1412,38 +1698,6 @@ pub(crate) fn run_worker(
     if let Some(ctx) = &q.repaint {
         ctx.request_repaint();
     }
-}
-
-/// Shows `path` selected in Finder / Explorer (its folder elsewhere).
-pub fn reveal(path: &Path) {
-    #[cfg(target_os = "macos")]
-    let result = std::process::Command::new("open")
-        .arg("-R")
-        .arg(path)
-        .spawn();
-    #[cfg(windows)]
-    let result = {
-        use std::os::windows::process::CommandExt;
-        // explorer parses its own command line: a quoted "/select,…" argument
-        // (what `arg` makes of a path with spaces) is not recognised and it
-        // opens Documents instead. Quote only the path.
-        std::process::Command::new("explorer")
-            .raw_arg(explorer_select_arg(path))
-            .spawn()
-    };
-    #[cfg(not(any(target_os = "macos", windows)))]
-    let result = std::process::Command::new("xdg-open")
-        .arg(path.parent().unwrap_or(path))
-        .spawn();
-    if let Err(error) = result {
-        tracing::warn!("cannot show {}: {error}", path.display());
-    }
-}
-
-/// explorer.exe's argument selecting `path`: `/select,"<path>"`.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn explorer_select_arg(path: &Path) -> String {
-    format!("/select,\"{}\"", path.display())
 }
 
 /// "Show in Finder" in the platform's words.
@@ -1902,7 +2156,7 @@ impl RenderQueuePanel {
                             if let Some(file) =
                                 q.items.iter().find(|i| i.id == id).and_then(rendered_file)
                             {
-                                reveal(file);
+                                bae_platform::reveal(file);
                             }
                         }
                         ItemAction::AddOutput | ItemAction::Reveal => cx.invoke_with(
@@ -2358,7 +2612,7 @@ fn item_ui(
         let link = ui.link(path.display().to_string());
         bae_ui::a11y::value_source(&link, bae_ui::a11y::VERBATIM_VALUE);
         if link.clicked() {
-            reveal(path);
+            bae_platform::reveal(path);
         }
     }
 
@@ -2412,16 +2666,7 @@ fn item_ui(
                         .filter(|n| {
                             library
                                 .and_then(|l| l.outputs.get(*n))
-                                .filter(|p| {
-                                    !module.format.is_quicktime() || p.pcm_audio == module.pcm_audio
-                                })
-                                .and_then(|p| p.settings())
-                                .is_some_and(|(f, c, b)| {
-                                    module.format == f
-                                        && module.channels == c
-                                        && (!has_bit_rate(f)
-                                            || (module.bit_rate_mbps - b).abs() < 1e-6)
-                                })
+                                .is_some_and(|p| p.matches(module))
                         })
                         .or_else(|| om_template(module).map(tr));
                     let format = tr(format_label(module.format));
@@ -2452,18 +2697,23 @@ fn item_ui(
                         }
                         Some(TemplatePick::Name(name)) => {
                             let user = library.and_then(|l| l.outputs.get(&name));
-                            let settings = user.and_then(|p| p.settings()).or_else(|| {
-                                OM_TEMPLATES
-                                    .iter()
-                                    .find(|(n, _)| tr(n) == name)
-                                    .and_then(|(_, s)| *s)
-                            });
-                            if let Some((f, c, rate)) = settings {
+                            if let Some(user) = user.filter(|p| p.settings().is_some()) {
+                                user.apply(module);
+                                module.template = Some(name);
+                            } else if let Some((f, c, rate)) = OM_TEMPLATES
+                                .iter()
+                                .find(|(n, _)| tr(n) == name)
+                                .and_then(|(_, s)| *s)
+                            {
                                 module.set_format(f);
                                 module.channels = c;
                                 module.bit_rate_mbps = rate;
-                                module.pcm_audio = user.is_none_or(|p| p.pcm_audio);
-                                module.template = user.map(|_| name);
+                                module.pcm_audio = true;
+                                module.straight = false;
+                                module.start_number = None;
+                                module.geometry = OutputGeometry::default();
+                                module.audio = QueueAudio::for_format(f);
+                                module.template = None;
                             }
                         }
                         None => {}
@@ -2626,6 +2876,7 @@ pub(crate) fn format_label(format: ExportFormat) -> &'static str {
 pub(crate) fn channels_label(channels: Channels) -> &'static str {
     match channels {
         Channels::Rgb => "RGB",
+        Channels::Alpha => "Alpha",
         Channels::RgbAlpha => "RGB + Alpha",
     }
 }
@@ -2644,8 +2895,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Output modules must use different files.",
         "每个输出模块需要使用不同的文件。",
     ),
-    ("Video Codec", "视频编码器"),
-    ("24-bit PCM", "24 位 PCM"),
+    ("Video Codec", "视频编解码器"),
     ("Save Frame As File", "帧另存为文件"),
     // AE 26's Render Queue (渲染队列) terms.
     ("Needs Output", "需要输出"),
@@ -2782,6 +3032,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 
 /// Registers this module's Chinese strings and panel (`MotionUiModule::build`).
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
+    #[cfg(windows)]
+    probe_movie_formats();
     bae_ui::i18n::register(ZH);
     templates::register(app);
     crate::register_panel(
@@ -3033,7 +3285,7 @@ mod tests {
         let item = &q.items()[0];
         assert_eq!((item.start, item.end, item.frame_count()), (3, 8, 6));
         let first = &item.outputs[0];
-        if cfg!(target_os = "macos") {
+        if cfg!(any(target_os = "macos", windows)) {
             assert_eq!(first.format, ExportFormat::H264);
             assert_eq!(
                 PathBuf::from(&first.output),
@@ -3137,15 +3389,6 @@ mod tests {
             None
         );
         assert_eq!(extension_follows_format("/r/a", ExportFormat::Tiff), None);
-    }
-
-    #[test]
-    fn explorer_selects_paths_with_spaces() {
-        // The whole argument must not be quoted, only the path.
-        assert_eq!(
-            explorer_select_arg(Path::new(r"E:\bae-test\rq final\png\Comp1_0000.png")),
-            r#"/select,"E:\bae-test\rq final\png\Comp1_0000.png""#
-        );
     }
 
     /// Stop keeps the frames rendered before it (AE): the item shows
@@ -3495,22 +3738,20 @@ mod tests {
 
     #[test]
     fn output_module_maps_to_export_settings() {
-        let s = |format, channels| {
+        let module = |format, channels| QueueOutput {
+            channels,
+            bit_rate_mbps: 12.5,
+            ..QueueOutput::new(format, "/r/x".into(), Default::default())
+        };
+        let map = |m: &QueueOutput| {
             export_settings(
-                &QueueOutput {
-                    naming: Default::default(),
-                    template: None,
-                    format,
-                    channels,
-                    output: "/r/x".into(),
-                    bit_rate_mbps: 12.5,
-                    pcm_audio: true,
-                },
+                m,
                 PathBuf::from("/r/x"),
                 Some(1),
                 Some(FrameRate::FPS_30.frame_to_time(12)),
             )
         };
+        let s = |format, channels| map(&module(format, channels));
         let png = s(ExportFormat::Png, Channels::RgbAlpha);
         assert_eq!(png.audio_block, FrameRate::FPS_30.frame_to_time(12));
         assert_eq!((png.threads, png.frames_in_flight), (Some(1), 1));
@@ -3525,8 +3766,50 @@ mod tests {
             (h264.alpha, h264.bit_rate),
             (ExportAlpha::Background, Some(12_500_000))
         );
+        // AE's Color: Premultiplied (Matted) unless Straight is picked; PNG
+        // alpha is always straight, OpenEXR's premultiplied.
         let p4444 = s(ExportFormat::ProRes4444, Channels::RgbAlpha);
-        assert_eq!((p4444.alpha, p4444.bit_rate), (ExportAlpha::Straight, None));
+        assert_eq!(
+            (p4444.alpha, p4444.bit_rate),
+            (ExportAlpha::Premultiplied, None)
+        );
+        let mut straight = module(ExportFormat::QuickTimeAnimation, Channels::RgbAlpha);
+        straight.straight = true;
+        assert_eq!(map(&straight).alpha, ExportAlpha::Straight);
+        let mut exr = module(ExportFormat::Exr, Channels::RgbAlpha);
+        exr.straight = true;
+        assert_eq!(map(&exr).alpha, ExportAlpha::Premultiplied);
+        // RGB with Straight colour: unmatted; Alpha: the alpha as grey.
+        let mut unmatted = module(ExportFormat::Tiff, Channels::Rgb);
+        unmatted.straight = true;
+        assert_eq!(map(&unmatted).alpha, ExportAlpha::Unmatted);
+        assert_eq!(
+            s(ExportFormat::Png, Channels::Alpha).alpha,
+            ExportAlpha::AlphaOnly
+        );
+        // Depth, compression and Starting #.
+        let png = s(ExportFormat::Png, Channels::Rgb);
+        assert_eq!(
+            (png.bits, png.compression, png.start_number),
+            (Some(8), None, None)
+        );
+        let mut deep = module(ExportFormat::Tiff, Channels::Rgb);
+        (deep.bits, deep.compression, deep.start_number) = (16, Some("lzw".into()), Some(101));
+        let deep = map(&deep);
+        assert_eq!(
+            (deep.bits, deep.compression.as_deref(), deep.start_number),
+            (Some(16), Some("lzw"), Some(101))
+        );
+        let exr = s(ExportFormat::Exr, Channels::Rgb);
+        assert_eq!(
+            (exr.bits, exr.compression.as_deref()),
+            (Some(16), Some("piz"))
+        );
+        // Movies have no Starting #.
+        let mut movie = module(ExportFormat::H264, Channels::Rgb);
+        movie.start_number = Some(5);
+        assert_eq!(map(&movie).start_number, None);
+        assert_eq!(map(&movie).bits, None);
     }
 
     /// The same queued jobs use the system encoders on both desktops.
@@ -3641,6 +3924,588 @@ mod tests {
         };
         assert_eq!(corner("rgb.png"), [0, 0, 0, 255], "RGB: over black");
         assert_eq!(corner("alpha.png")[3], 0, "RGB + Alpha: transparent");
+    }
+
+    /// Output Module Channels, Depth, Color, Starting # and the TIFF / EXR
+    /// options are what gets written: a half-transparent red solid rendered
+    /// through the queue, read back from the files.
+    #[test]
+    fn output_module_options_are_written() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut b = bae_render::fixture::SceneBuilder::new();
+        let comp = b
+            .comp("main", 40, 24, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        let solid = b
+            .solid_layer(&comp, "red", [1.0, 0.0, 0.0, 1.0], [10, 10], [0.0, 0.0])
+            .unwrap();
+        b.set(&solid, "transform:opacity", Value::Float(50.0))
+            .unwrap();
+        let stage = Project::from_stage(b.into_stage()).stage;
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        let mut add = |name: &str, format, last: i64, set: &dyn Fn(&mut QueueOutput)| {
+            let id = q.add_with_format(&info, dir.path(), format);
+            let item = q.item_mut(id).unwrap();
+            item.outputs[0].output = dir.path().join(name).to_string_lossy().into_owned();
+            set(&mut item.outputs[0]);
+            (item.start, item.end) = (0, last);
+        };
+        add("deep_[####].png", ExportFormat::Png, 1, &|m| {
+            (m.bits, m.start_number) = (16, Some(100));
+        });
+        add("alpha.png", ExportFormat::Png, 0, &|m| {
+            m.channels = Channels::Alpha
+        });
+        add("unmatted.tif", ExportFormat::Tiff, 0, &|m| {
+            (m.straight, m.compression) = (true, Some("lzw".into()));
+        });
+        add("float.tif", ExportFormat::Tiff, 0, &|m| {
+            (m.channels, m.bits) = (Channels::RgbAlpha, 32);
+        });
+        add("plain.exr", ExportFormat::Exr, 0, &|_| {});
+        add("dwaa.exr", ExportFormat::Exr, 0, &|m| {
+            (m.channels, m.bits, m.compression) = (Channels::RgbAlpha, 32, Some("dwaa".into()));
+        });
+        add("premul.mov", ExportFormat::QuickTimeAnimation, 0, &|m| {
+            m.channels = Channels::RgbAlpha;
+        });
+        add("straight.mov", ExportFormat::QuickTimeAnimation, 0, &|m| {
+            (m.channels, m.straight) = (Channels::RgbAlpha, true);
+        });
+        add("alpha.mov", ExportFormat::QuickTimeAnimation, 0, &|m| {
+            m.channels = Channels::Alpha;
+        });
+        assert!(q.begin());
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        while let Some(job) = q.take_next(&frames) {
+            let status =
+                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
+        }
+        let file = |name: &str| dir.path().join(name);
+        let bytes = |name: &str| std::fs::read(file(name)).unwrap();
+        let decode = |name: &str| {
+            let formats = bae_media::MediaFormats::from_formats(bae_media::builtin_formats());
+            let mut source = formats
+                .open(&file(name), &bae_media::OpenOptions::default())
+                .unwrap();
+            source.decode_cpu(&bae_media::FrameRequest::new(0)).unwrap()
+        };
+        let near = |got: [f32; 4], want: [f32; 4], what: &str| {
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.02),
+                "{what}: {got:?}, want {want:?}"
+            );
+        };
+        // Trillions of Colors, numbered from Starting # 100.
+        let png = bytes("deep_0100.png");
+        assert_eq!((png[24], png[25]), (16, 2), "16-bit RGB");
+        assert!(file("deep_0101.png").exists() && !file("deep_0000.png").exists());
+        // RGB, Premultiplied (Matted): over the black background.
+        near(
+            decode("deep_0100.png").pixel_f32(2, 2),
+            [0.5, 0.0, 0.0, 1.0],
+            "matted",
+        );
+        // Alpha: the alpha channel as grey.
+        let alpha = bytes("alpha.png");
+        assert_eq!((alpha[24], alpha[25]), (8, 2));
+        near(
+            decode("alpha.png").pixel_f32(2, 2),
+            [0.5, 0.5, 0.5, 1.0],
+            "alpha",
+        );
+        near(
+            decode("alpha.png").pixel_f32(30, 20),
+            [0.0, 0.0, 0.0, 1.0],
+            "no alpha",
+        );
+        // RGB, Straight (Unmatted): the full colour; LZW.
+        let tif = bytes("unmatted.tif");
+        assert_eq!(tiff_tag(&tif, 259), Some(5), "LZW");
+        near(
+            decode("unmatted.tif").pixel_f32(2, 2),
+            [1.0, 0.0, 0.0, 1.0],
+            "unmatted",
+        );
+        // Floating Point+, premultiplied (associated) alpha, uncompressed.
+        let tif = bytes("float.tif");
+        assert_eq!(
+            (
+                tiff_tag(&tif, 258),
+                tiff_tag(&tif, 339),
+                tiff_tag(&tif, 338)
+            ),
+            (Some(32), Some(3), Some(1))
+        );
+        assert_eq!(tiff_tag(&tif, 259), Some(1));
+        // OpenEXR: Piz and half float by default; DWAA and 32-bit float.
+        let exr = bytes("plain.exr");
+        assert_eq!(exr_attr(&exr, "compression"), Some(&[4u8][..]));
+        assert_eq!(exr_channel_type(&exr), Some(1));
+        let exr = bytes("dwaa.exr");
+        assert_eq!(exr_attr(&exr, "compression"), Some(&[8u8][..]));
+        assert_eq!(exr_channel_type(&exr), Some(2));
+        near(
+            decode("dwaa.exr").pixel_f32(2, 2),
+            [0.5, 0.0, 0.0, 0.5],
+            "exr",
+        );
+        // QuickTime Animation: premultiplied by default, straight on request;
+        // Alpha Only writes the alpha as grey.
+        assert!(
+            decode("premul.mov").pixel_f32(2, 2)[0] < 0.6,
+            "premultiplied"
+        );
+        assert!(decode("straight.mov").pixel_f32(2, 2)[0] > 0.95, "straight");
+        near(
+            decode("alpha.mov").pixel_f32(2, 2)[..3]
+                .try_into()
+                .map(|[r, g, b]: [f32; 3]| [r, g, b, 1.0])
+                .unwrap(),
+            [0.5, 0.5, 0.5, 1.0],
+            "alpha movie",
+        );
+    }
+
+    /// Output Module Resize (High and Low) and Crop (taking pixels off and
+    /// adding transparent ones), rendered and read back.
+    #[test]
+    fn output_module_resize_and_crop_are_written() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut b = bae_render::fixture::SceneBuilder::new();
+        let comp = b
+            .comp("main", 40, 24, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        // Red on the left half, blue on the right.
+        b.solid_layer(&comp, "red", [1.0, 0.0, 0.0, 1.0], [20, 24], [0.0, 0.0])
+            .unwrap();
+        b.solid_layer(&comp, "blue", [0.0, 0.0, 1.0, 1.0], [20, 24], [20.0, 0.0])
+            .unwrap();
+        let stage = Project::from_stage(b.into_stage()).stage;
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        let mut add = |name: &str, geometry: OutputGeometry| {
+            let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+            let item = q.item_mut(id).unwrap();
+            let m = &mut item.outputs[0];
+            m.output = dir.path().join(name).to_string_lossy().into_owned();
+            m.channels = Channels::RgbAlpha;
+            m.geometry = geometry;
+            (item.start, item.end) = (0, 0);
+        };
+        let resize = |high_quality| OutputGeometry {
+            resize: true,
+            size: Some([20, 12]),
+            high_quality,
+            ..OutputGeometry::default()
+        };
+        let crop = |edges| OutputGeometry {
+            crop: true,
+            edges,
+            ..OutputGeometry::default()
+        };
+        add("high.png", resize(true));
+        add("low.png", resize(false));
+        add("crop.png", crop([4, 20, 0, 0]));
+        add("grow.png", crop([-2, -3, 0, 0]));
+        add(
+            "both.png",
+            OutputGeometry {
+                crop: true,
+                edges: [0, 10, 0, 0],
+                ..resize(true)
+            },
+        );
+        // Off: the values stay but nothing changes.
+        add(
+            "off.png",
+            OutputGeometry {
+                resize: false,
+                crop: false,
+                edges: [5; 4],
+                ..resize(true)
+            },
+        );
+        assert!(q.begin());
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        while let Some(job) = q.take_next(&frames) {
+            let status =
+                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
+        }
+        let decode = |name: &str| {
+            let formats = bae_media::MediaFormats::from_formats(bae_media::builtin_formats());
+            let mut source = formats
+                .open(&dir.path().join(name), &bae_media::OpenOptions::default())
+                .unwrap();
+            source.decode_cpu(&bae_media::FrameRequest::new(0)).unwrap()
+        };
+        let near = |got: [f32; 4], want: [f32; 4], what: &str| {
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.02),
+                "{what}: {got:?}, want {want:?}"
+            );
+        };
+        const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+        const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+        for name in ["high.png", "low.png"] {
+            let f = decode(name);
+            assert_eq!((f.width, f.height), (20, 12), "{name}");
+            near(f.pixel_f32(2, 6), RED, name);
+            near(f.pixel_f32(17, 6), BLUE, name);
+            // The halves meet half way, softened by the filter.
+            let [r, _, b, _] = f.pixel_f32(9, 6);
+            assert!(r > 0.5 && b < 0.5, "{name}: {r} {b}");
+        }
+        let f = decode("crop.png");
+        assert_eq!((f.width, f.height), (20, 20));
+        near(f.pixel_f32(0, 0), BLUE, "crop");
+        near(f.pixel_f32(19, 19), BLUE, "crop");
+        let f = decode("grow.png");
+        assert_eq!((f.width, f.height), (43, 26));
+        assert_eq!(f.pixel_f32(1, 1)[3], 0.0, "added pixels are transparent");
+        near(f.pixel_f32(3, 2), RED, "grow");
+        near(f.pixel_f32(42, 25), BLUE, "grow");
+        let f = decode("both.png");
+        assert_eq!((f.width, f.height), (10, 12));
+        near(f.pixel_f32(3, 6), BLUE, "resized, then cropped");
+        let f = decode("off.png");
+        assert_eq!((f.width, f.height), (40, 24));
+    }
+
+    #[test]
+    fn final_size_is_resized_then_cropped() {
+        let mut s = bae_render::export::ExportSettings::new(ExportFormat::Png, "a.png");
+        assert_eq!(s.final_size([1920, 1080]), Some([1920, 1080]));
+        s.resize = Some(bae_render::export::ExportResize {
+            size: [960, 540],
+            high_quality: true,
+        });
+        s.crop = [100, 0, 0, -10];
+        assert_eq!(s.final_size([1920, 1080]), Some([970, 440]));
+        s.crop = [540, 0, 0, 0];
+        assert_eq!(s.final_size([1920, 1080]), None);
+    }
+
+    /// A new item's output module is AE's Movie Default.
+    #[test]
+    fn new_items_use_the_h264_15_mbps_template() {
+        let mut q = RenderQueue::default();
+        let id = q.add(&comp_info("/comps/a", "A"), Path::new("/r"));
+        let module = &q.items().iter().find(|i| i.id == id).unwrap().outputs[0];
+        if cfg!(any(target_os = "macos", windows)) {
+            assert_eq!(
+                om_template(module),
+                Some("H.264 - Match Render Settings - 15 Mbps")
+            );
+            assert!(module.output.ends_with(".mp4"), "{}", module.output);
+        }
+        assert_eq!(module.audio, QueueAudio::for_format(module.format));
+    }
+
+    /// Output Module audio: sample rate, bit depth, channels and Output
+    /// Audio, rendered and read back from WAV files and movies.
+    #[test]
+    fn output_module_audio_is_written() {
+        use bae_media::{AudioSource, FileAudio};
+        use bae_model::{AuthorId, CommandRegistry};
+        use serde_json::json;
+        let Some(gpu) = gpu() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        // 48 kHz stereo: silence, then (0.25, -0.5), then (0.5, -0.25), a
+        // frame (1600 samples) each.
+        let source = dir.path().join("source.wav");
+        let mut wav = bae_media::wav::WavWriter::create(&source, 48_000).unwrap();
+        for pair in [[0.0, 0.0], [0.25, -0.5], [0.5, -0.25]] {
+            wav.write(&vec![pair; 1600]).unwrap();
+        }
+        wav.finish().unwrap();
+        let (mut stage, comp) = project();
+        let mut registry = CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut registry);
+        let author = AuthorId::new("test:audio").unwrap();
+        registry
+            .execute(
+                &mut stage,
+                &author,
+                "item.import",
+                json!({"files":[{"path":source,"name":"source.wav",
+                    "attrs":{"has_audio":{"type":"bool","value":true}}}]}),
+            )
+            .unwrap();
+        let asset = stage
+            .children(&PrimPath::new(bae_motion::query::ASSETS_FOLDER).unwrap())
+            .into_iter()
+            .find(|p| bae_motion::query::display_name_of(&stage, p) == "source.wav")
+            .unwrap();
+        registry
+            .execute(
+                &mut stage,
+                &author,
+                "layer.create",
+                json!({"comp":comp,"source":asset,"kind":"audio"}),
+            )
+            .unwrap();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        let mut add = |name: &str, format, pcm_audio, audio: QueueAudio| {
+            let id = q.add_with_format(&info, dir.path(), format);
+            let item = q.item_mut(id).unwrap();
+            let m = &mut item.outputs[0];
+            m.output = dir.path().join(name).to_string_lossy().into_owned();
+            m.pcm_audio = pcm_audio;
+            m.audio = audio;
+            (item.start, item.end) = (1, 2);
+        };
+        let sound = |output, rate, bits, channels| QueueAudio {
+            output,
+            rate,
+            bits,
+            channels,
+        };
+        use OutputAudio::{Auto, Off, On};
+        add(
+            "mono8.wav",
+            ExportFormat::Wav,
+            true,
+            sound(On, 22_050, 8, 1),
+        );
+        add(
+            "float.wav",
+            ExportFormat::Wav,
+            true,
+            sound(On, 96_000, 32, 2),
+        );
+        add(
+            "mono16.mov",
+            ExportFormat::QuickTimeAnimation,
+            true,
+            sound(Auto, 44_100, 16, 1),
+        );
+        add(
+            "float.mov",
+            ExportFormat::QuickTimeAnimation,
+            true,
+            sound(Auto, 88_200, 32, 2),
+        );
+        add(
+            "off.mov",
+            ExportFormat::QuickTimeAnimation,
+            true,
+            sound(Off, 48_000, 16, 2),
+        );
+        #[cfg(target_os = "macos")]
+        {
+            add(
+                "aac.mp4",
+                ExportFormat::H264,
+                true,
+                sound(Auto, 32_000, 16, 1),
+            );
+            add(
+                "pcm.mov",
+                ExportFormat::ProRes,
+                true,
+                sound(Auto, 96_000, 32, 2),
+            );
+        }
+        assert!(q.begin());
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        while let Some(job) = q.take_next(&frames) {
+            let status =
+                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
+        }
+        let bytes = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
+        let u16_le = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+        let u32_le = |b: &[u8], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+        let near = |got: &[f32], want: &[f32], what: &str| {
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.02),
+                "{what}: {got:?}, want {want:?}"
+            );
+        };
+        // 8-bit mono WAV at 22.05 kHz: two frames, left and right mixed.
+        let wav = bytes("mono8.wav");
+        assert_eq!(
+            (
+                u16_le(&wav, 20),
+                u16_le(&wav, 22),
+                u32_le(&wav, 24),
+                u16_le(&wav, 34)
+            ),
+            (1, 1, 22_050, 8)
+        );
+        assert_eq!(u32_le(&wav, 40), 1470, "1470 one-byte samples");
+        let pcm = FileAudio::open(&dir.path().join("mono8.wav"))
+            .unwrap()
+            .read(0, 4000)
+            .unwrap();
+        assert_eq!(
+            (pcm.sample_rate, pcm.channels, pcm.frames()),
+            (22_050, 1, 1470)
+        );
+        near(&pcm.samples[100..101], &[-0.125], "mono");
+        near(&pcm.samples[1400..1401], &[0.125], "mono");
+        // 32-bit float stereo WAV at 96 kHz.
+        let wav = bytes("float.wav");
+        assert_eq!(
+            (
+                u16_le(&wav, 20),
+                u16_le(&wav, 22),
+                u32_le(&wav, 24),
+                u16_le(&wav, 34)
+            ),
+            (3, 2, 96_000, 32)
+        );
+        let pcm = FileAudio::open(&dir.path().join("float.wav"))
+            .unwrap()
+            .read(0, 20_000)
+            .unwrap();
+        assert_eq!(
+            (pcm.sample_rate, pcm.channels, pcm.frames()),
+            (96_000, 2, 6400)
+        );
+        near(&pcm.samples[200..202], &[0.25, -0.5], "float");
+        near(&pcm.samples[12_600..12_602], &[0.5, -0.25], "float");
+        // QuickTime Animation: the lpcm sound description.
+        let lpcm = |name: &str| {
+            let b = bytes(name);
+            let at = b.windows(4).position(|w| w == b"lpcm")?;
+            let be = |i: usize| u32::from_be_bytes(b[at + i..at + i + 4].try_into().unwrap());
+            let rate = f64::from_bits(u64::from_be_bytes(b[at + 36..at + 44].try_into().unwrap()));
+            Some((rate, be(44), be(52), be(56)))
+        };
+        // Rate, channels, bits, flags (signed integer or float, packed).
+        assert_eq!(lpcm("mono16.mov"), Some((44_100.0, 1, 16, 0xC)));
+        assert_eq!(lpcm("float.mov"), Some((88_200.0, 2, 32, 0x9)));
+        assert_eq!(lpcm("off.mov"), None, "Output Audio Off");
+        #[cfg(target_os = "macos")]
+        for (name, rate, channels, codec) in [
+            ("aac.mp4", 32_000, 1, "aac"),
+            ("pcm.mov", 96_000, 2, "pcm_f32le"),
+        ] {
+            let source = FileAudio::open(&dir.path().join(name)).unwrap();
+            let info = source.info();
+            assert_eq!(
+                (info.sample_rate, info.channels, info.codec.as_str()),
+                (rate, channels, codec),
+                "{name}"
+            );
+        }
+    }
+
+    /// Output Audio On writes a silent track for a comp without sound; Auto
+    /// none.
+    #[test]
+    fn output_audio_on_writes_silence() {
+        let Some(gpu) = gpu() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let mut q = RenderQueue::default();
+        for (name, output) in [("on.mov", OutputAudio::On), ("auto.mov", OutputAudio::Auto)] {
+            let id = q.add_with_format(&info, dir.path(), ExportFormat::QuickTimeAnimation);
+            let item = q.item_mut(id).unwrap();
+            item.outputs[0].output = dir.path().join(name).to_string_lossy().into_owned();
+            item.outputs[0].audio.output = output;
+            (item.start, item.end) = (0, 1);
+        }
+        assert!(q.begin());
+        let mut renderer = Renderer::new(gpu);
+        let mut evaluator = AnimEvaluator::new(None);
+        let frames =
+            |c: &PrimPath| bae_motion::query::comp_info(&stage, c).map(|i| i.frame_count());
+        while let Some(job) = q.take_next(&frames) {
+            let status =
+                render_job(&mut renderer, &mut evaluator, &stage, &job, &mut |_, _| {}).unwrap();
+            assert!(matches!(status, ItemStatus::Done { .. }), "{status:?}");
+        }
+        let has_sound = |name: &str| {
+            std::fs::read(dir.path().join(name))
+                .unwrap()
+                .windows(4)
+                .any(|w| w == b"lpcm")
+        };
+        assert!(has_sound("on.mov"));
+        assert!(!has_sound("auto.mov"));
+    }
+
+    /// A TIFF tag's first value.
+    fn tiff_tag(bytes: &[u8], tag: u16) -> Option<u32> {
+        let le = bytes.get(..2)? == b"II";
+        let u16_at = |i: usize| {
+            let b = [bytes[i], bytes[i + 1]];
+            if le {
+                u16::from_le_bytes(b)
+            } else {
+                u16::from_be_bytes(b)
+            }
+        };
+        let u32_at = |i: usize| {
+            let b = [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
+            if le {
+                u32::from_le_bytes(b)
+            } else {
+                u32::from_be_bytes(b)
+            }
+        };
+        let ifd = u32_at(4) as usize;
+        (0..usize::from(u16_at(ifd))).find_map(|e| {
+            let at = ifd + 2 + e * 12;
+            (u16_at(at) == tag).then(|| {
+                let (kind, count) = (u16_at(at + 2), u32_at(at + 4));
+                match (kind, count) {
+                    (3, 1 | 2) => u32::from(u16_at(at + 8)),
+                    (3, _) => u32::from(u16_at(u32_at(at + 8) as usize)),
+                    _ => u32_at(at + 8),
+                }
+            })
+        })
+    }
+
+    /// An OpenEXR header attribute's value.
+    fn exr_attr<'a>(bytes: &'a [u8], name: &str) -> Option<&'a [u8]> {
+        let mut i = 8;
+        loop {
+            let end = i + bytes[i..].iter().position(|&b| b == 0)?;
+            if end == i {
+                return None;
+            }
+            let kind_end = end + 1 + bytes[end + 1..].iter().position(|&b| b == 0)?;
+            let size = u32::from_le_bytes(bytes[kind_end + 1..kind_end + 5].try_into().ok()?);
+            let value = &bytes[kind_end + 5..kind_end + 5 + size as usize];
+            if &bytes[i..end] == name.as_bytes() {
+                return Some(value);
+            }
+            i = kind_end + 5 + size as usize;
+        }
+    }
+
+    /// The pixel type of an OpenEXR file's first channel (1 half, 2 float).
+    fn exr_channel_type(bytes: &[u8]) -> Option<u32> {
+        let list = exr_attr(bytes, "channels")?;
+        let name_end = list.iter().position(|&b| b == 0)?;
+        Some(u32::from_le_bytes(
+            list[name_end + 1..name_end + 5].try_into().ok()?,
+        ))
     }
 
     #[test]

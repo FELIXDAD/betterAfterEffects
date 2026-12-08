@@ -145,7 +145,7 @@ impl RenderEngine {
         &mut self,
         stage: &Stage,
         rc: &bae_render::RenderComp,
-        resolution: u32,
+        resolution: [u32; 2],
         display: bae_render::Display,
         roi: Option<IRect>,
         reuse: Option<OutputTarget>,
@@ -158,8 +158,12 @@ impl RenderEngine {
             self.renderer.set_display_transform(transform.as_deref());
             self.color = color;
         }
+        let [x, y] = resolution.map(|n| n.max(1));
+        let region = IRect::from_size(rc.width, rc.height);
+        let region = roi.map_or(region, |r| r.intersect(&region));
+        let sampled = (x != y).then(|| bae_render::DisplayGrid::new(region, [x, y]));
         let request = RenderRequest {
-            resolution: match resolution {
+            resolution: match x.min(y) {
                 0 | 1 => Resolution::Full,
                 2 => Resolution::Half,
                 3 => Resolution::Third,
@@ -167,7 +171,7 @@ impl RenderEngine {
                 n => Resolution::Custom(n),
             },
             purpose: RenderPurpose::Preview,
-            roi,
+            roi: sampled.map(|s| s.rect()).or(roi),
             ..RenderRequest::full()
         };
         let mut frames = SampledFrames {
@@ -177,7 +181,7 @@ impl RenderEngine {
                 evaluator: &mut self.anim,
             },
         };
-        let (frame, target) = if display == bae_render::Display::default() {
+        let (frame, target) = if display == bae_render::Display::default() && sampled.is_none() {
             // The frame and its 8-bit conversion in one GPU submission.
             self.renderer.render_frame_output(
                 rc,
@@ -191,10 +195,11 @@ impl RenderEngine {
             let frame = self
                 .renderer
                 .render_frame_with(rc, &request, Some(&mut frames))?;
-            let target = self.renderer.output_texture_display(
+            let target = self.renderer.output_texture_on_grid(
                 &frame,
                 OutputAlpha::Premultiplied,
                 display,
+                sampled,
                 reuse,
             )?;
             (frame, target)
@@ -266,7 +271,7 @@ pub(crate) struct GpuPreview {
     /// The Edit ▸ Purge ▸ Snapshot generation last applied.
     snapshots_purged: u64,
     /// `(content hash, time, resolution)` of the published frame.
-    last: Option<(u64, Time, u32)>,
+    last: Option<(u64, Time, [u32; 2])>,
     rect: Option<IRect>,
     /// The published frame (the Info panel reads pixels from it) and the last
     /// pixel read: (texel, value).
@@ -297,6 +302,11 @@ pub(crate) struct GpuPreview {
     live: crate::live_preview::LivePreview,
     /// The project version live frames render with.
     live_scene: Option<Arc<crate::live_preview::LiveScene>>,
+    /// The project version the live renderer was last asked to restore
+    /// ahead of a drag.
+    live_warmed: Option<Arc<crate::live_preview::LiveScene>>,
+    /// The comp and resolution it last rendered a frame of ahead of a drag.
+    live_warm_frame: Option<(bae_model::PrimPath, [u32; 2])>,
     /// What the last live request was made from.
     live_sent: Option<LiveRequest>,
     /// The viewer is editing (a drag, a nudge, text being typed): frames
@@ -322,7 +332,7 @@ type PixelKey = (u32, u32, u64);
 struct LiveRequest {
     revision: u64,
     time: Time,
-    resolution: u32,
+    resolution: [u32; 2],
     camera: Option<bae_render::Camera>,
     view: (bae_render::Display, Option<IRect>),
     overrides: Vec<bae_anim::AttrOverride>,
@@ -345,7 +355,7 @@ impl GpuPreview {
 
     pub fn with(gpu: Arc<GpuContext>, registry: Arc<ViewportTextureRegistry>) -> Self {
         let id = registry.create("motion composition viewer");
-        let mut engine = RenderEngine::new(gpu.clone(), 512 << 20);
+        let mut engine = RenderEngine::new(gpu.clone(), 256 << 20);
         let samples = Arc::new(bae_anim::ImageSamples::new());
         bae_render::CompEvaluator::set_image_samples(&mut engine.anim, Some(samples.clone()));
         let playback = super::playback::PlaybackPreview::new(gpu.clone(), registry.clone());
@@ -377,6 +387,8 @@ impl GpuPreview {
             preparing: false,
             live,
             live_scene: None,
+            live_warmed: None,
+            live_warm_frame: None,
             live_sent: None,
             live_edit: None,
             live_texture: None,
@@ -445,6 +457,7 @@ impl GpuPreview {
         if self.purged == generation {
             return;
         }
+        self.playback.purge();
         self.engine.renderer.reload_footage();
         self.engine.anim.clear_compiled();
         self.last = None;
@@ -476,7 +489,7 @@ impl GpuPreview {
         resources: &Resources,
         stage: &Stage,
         comp: &EvaluatedComp,
-        resolution: u32,
+        resolution: [u32; 2],
         camera: Option<bae_render::Camera>,
         measure_layer_times: bool,
     ) -> Option<PreviewImage> {
@@ -634,7 +647,7 @@ impl GpuPreview {
                 session.lock().channel_frame = self.engine.channels.clone();
             }
             self.last = Some(key);
-            self.rect = Some(source.rect);
+            self.rect = Some(target.rect());
             self.direct_source = Some(source);
             self.target = Some(target);
             self.target_shown = true;
@@ -643,6 +656,12 @@ impl GpuPreview {
             self.pending_pixel = None;
         }
         self.image()
+    }
+
+    /// Whether `image` is this preview's own picture (rendered here, live or
+    /// a snapshot), not a frame of the background renderer.
+    pub(crate) fn owns(&self, image: &PreviewImage) -> bool {
+        image.viewport == self.id
     }
 
     /// The frame to draw; back from a snapshot, the frame is shown again.
@@ -685,8 +704,43 @@ impl GpuPreview {
             return Some((texture.clone(), self.live_generation));
         }
         let (hash, time, resolution) = self.last?;
-        let key = hash ^ (time.flicks() as u64).rotate_left(17) ^ u64::from(resolution);
+        let key = hash
+            ^ (time.flicks() as u64).rotate_left(17)
+            ^ u64::from(resolution[0])
+            ^ (u64::from(resolution[1]) << 32);
         Some((self.target.as_ref()?.view().texture().clone(), key))
+    }
+
+    /// Read the frame the viewer shows back whole (Copy Frame to Clipboard):
+    /// premultiplied RGBA8 at the resolution shown. Finish it with
+    /// [`Self::poll`] and `try_finish`.
+    pub fn read_frame(&self) -> Option<bae_gpu::transfer::PendingReadback> {
+        let (texture, _) = self.output()?;
+        let region = bae_gpu::transfer::TextureRegion {
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            size: wgpu::Extent3d {
+                width: texture.width(),
+                height: texture.height(),
+                depth_or_array_layers: 1,
+            },
+        };
+        let mut encoder =
+            self.gpu
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("bae-ui-motion.copy-frame"),
+                });
+        let readback =
+            bae_gpu::transfer::TextureReadback::record(&self.gpu, &mut encoder, &texture, region)
+                .ok()?;
+        self.gpu.queue().submit([encoder.finish()]);
+        Some(readback.map())
+    }
+
+    /// Let read-backs started earlier complete.
+    pub fn poll(&self) {
+        self.gpu.poll();
     }
 
     /// Keep the pool lease alive while Lumetri samples the working buffer.
@@ -800,6 +854,54 @@ impl GpuPreview {
         }
     }
 
+    /// Once the background renderer has restored the project, the live
+    /// renderer restores it too (on its thread) and follows later edits,
+    /// and renders a frame of each comp unseen: the first drag renders at
+    /// once instead of waiting for the project, shaders, video decoders and
+    /// the target.
+    pub(crate) fn warm_live(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: &EvaluatedComp,
+        resolution: [u32; 2],
+    ) {
+        if self.playback.projects_restored() == 0 || self.playback.preparing() {
+            return;
+        }
+        let scene = self.live_scene(resources, stage);
+        if self
+            .live_warmed
+            .as_ref()
+            .is_some_and(|s| Arc::ptr_eq(s, &scene))
+        {
+            return;
+        }
+        let frame = Some((comp.path.clone(), resolution));
+        let render = self.live_warm_frame != frame;
+        self.live.warm(crate::live_preview::LiveJob {
+            scene: scene.clone(),
+            comp: Box::new(comp.clone()),
+            camera: None,
+            overrides: Vec::new(),
+            resolution,
+            display: self.display,
+            roi: self.roi,
+            measure: false,
+            samples: None,
+            render,
+            warm: Some(0),
+        });
+        self.live_warmed = Some(scene);
+        self.live_warm_frame = frame;
+    }
+
+    /// Live frames shown so far.
+    #[cfg(test)]
+    pub(crate) fn live_frames(&self) -> u64 {
+        self.live_generation
+    }
+
     /// [`GpuPreview::frame`] during a value drag: submits the newest value to
     /// the background renderer (replacing a request that has not started)
     /// and shows the newest finished frame, never waiting for one.
@@ -810,7 +912,7 @@ impl GpuPreview {
         stage: &Stage,
         comp: &EvaluatedComp,
         (request, input): (LiveRequest, bool),
-        resolution: u32,
+        resolution: [u32; 2],
         measure_layer_times: bool,
         overrides: Vec<bae_anim::AttrOverride>,
     ) -> Option<PreviewImage> {
@@ -834,6 +936,7 @@ impl GpuPreview {
                     measure: false,
                     samples: Some(self.samples.clone()),
                     render: false,
+                    warm: None,
                 });
             }
             return Some(PreviewImage {
@@ -855,6 +958,7 @@ impl GpuPreview {
                 measure: measure_layer_times,
                 samples: Some(self.samples.clone()),
                 render: true,
+                warm: None,
             });
             self.live_sent = Some(request);
         }
@@ -875,7 +979,7 @@ impl GpuPreview {
                     self.live_texture = Some(frame.view.texture().clone());
                     self.target_shown = false;
                 }
-                self.rect = Some(source.rect);
+                self.rect = Some(frame.rect);
                 self.direct_source = Some(source);
                 self.live_generation = self.live_generation.wrapping_add(1);
                 self.sampled = None;
@@ -933,7 +1037,8 @@ impl GpuPreview {
         let texel = (
             ((u * f64::from(w)) as u32).min(w - 1),
             ((v * f64::from(h)) as u32).min(h - 1),
-            self.last.map_or(0, |k| k.0 ^ u64::from(k.2)),
+            self.last
+                .map_or(0, |k| k.0 ^ u64::from(k.2[0]) ^ (u64::from(k.2[1]) << 32)),
         );
         if let Some((key, pending)) = &self.pending_pixel {
             self.gpu.poll();

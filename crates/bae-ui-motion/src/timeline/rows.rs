@@ -249,7 +249,19 @@ impl TimelinePanel {
                 // AE 26: the layer's type before its name (T, a star, the
                 // solid's color …).
                 let icon_c = pos2(l + cols.x(Column::Name) + 9.0, cy);
-                paint_layer_type(ui.painter(), stage, layer, icon_c);
+                let missing = stage
+                    .prim(layer)
+                    .and_then(|p| {
+                        p.value("source")
+                            .and_then(bae_model::Value::as_prim_ref)
+                            .cloned()
+                    })
+                    .is_some_and(|source| {
+                        self.footage_status
+                            .items(stage, cx.resources, ui.ctx())
+                            .contains_key(&source)
+                    });
+                paint_layer_type(ui.painter(), stage, layer, icon_c, missing);
                 // Double-click opens a precomp or renames an ordinary layer.
                 let name_rect = Rect::from_min_max(
                     pos2(l + cols.x(Column::Name) + 19.0, rect.top()),
@@ -312,7 +324,7 @@ impl TimelinePanel {
                     if resp.clicked() {
                         select_layer(session, stage, layer, ui.input(|i| i.modifiers));
                     }
-                    if resp.double_clicked() {
+                    if bae_ui::clicks::double_clicked(&resp) {
                         crate::layer_panel::open_clicked(
                             cx,
                             session,
@@ -579,11 +591,10 @@ impl TimelinePanel {
                             color::TEXT,
                             r.width(),
                         );
-                        if ui
+                        let resp = ui
                             .interact(r, rid("comment"), Sense::click())
-                            .labeled_value(egui::WidgetType::Label, tr("Comment"), &comment)
-                            .double_clicked()
-                            && !query::is_locked(stage, layer)
+                            .labeled_value(egui::WidgetType::Label, tr("Comment"), &comment);
+                        if bae_ui::clicks::double_clicked(&resp) && !query::is_locked(stage, layer)
                         {
                             self.comment_edit = Some((layer.clone(), comment));
                         }
@@ -1045,6 +1056,25 @@ impl TimelinePanel {
                     .id_salt(id.with("val")),
             );
             common::light_source_picker(&mut child, cx, path, id.with("source"));
+        } else if attr == "colors" {
+            // A gradient's Colors: AE's "Edit Gradient..." opens the editor.
+            let vr = Rect::from_min_max(
+                pos2(l + cols.x(Column::Switches), rect.top()),
+                pos2(l + cols.end - 2.0, rect.bottom()),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(vr)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center))
+                    .id_salt(id.with("val")),
+            );
+            if widgets::link(&mut child, tr("Edit Gradient..."))
+                .labeled(egui::WidgetType::Button, &prop_name)
+                .clicked()
+                && query::locked_layer_of(stage, path).is_none()
+            {
+                crate::dialogs::gradient_editor(cx, std::slice::from_ref(path), now);
+            }
         } else if let Some(value) = value {
             let vr = Rect::from_min_max(
                 pos2(l + cols.x(Column::Switches), rect.top()),
@@ -1460,7 +1490,9 @@ fn insert_expression(
 /// these words read differently elsewhere in AE's Chinese UI (a text selector's
 /// Intersect is 相交, a mask's 交集; its Add is 相加, the shape tools' 添加).
 fn option_label(token: &str) -> &'static str {
-    const NAMES: [(&str, &str, &str); 22] = [
+    const NAMES: [(&str, &str, &str); 27] = [
+        ("linear", "Linear", "线性"),
+        ("radial", "Radial", "径向"),
         ("percentage", "Percentage", "百分比"),
         ("index", "Index", "索引"),
         ("characters", "Characters", "字符"),
@@ -1491,6 +1523,18 @@ fn option_label(token: &str) -> &'static str {
             "保留大小写及数位",
         ),
         ("full_unicode", "Full Unicode", "完整的 Unicode"),
+        // More Options > Fill & Stroke ($$$/AE/BEE/LStr/0759).
+        ("per_character", "Per Character Palette", "每字符调板"),
+        (
+            "all_fills_over_all_strokes",
+            "All Fills Over All Strokes",
+            "全部填充在全部描边之上",
+        ),
+        (
+            "all_strokes_over_all_fills",
+            "All Strokes Over All Fills",
+            "全部描边在全部填充之上",
+        ),
         (
             "inverse_square_clamped",
             "Inverse Square Clamped",
@@ -1547,12 +1591,14 @@ pub(super) fn parent_params(
 
 /// The layer's type as AE 26 shows it before the name: T for text, a star for
 /// shapes, the color of a solid (a white one for adjustment layers), a hollow
-/// square for nulls, the comp or footage icon.
+/// square for nulls, the comp or footage icon (colour bars for footage whose
+/// file is `missing` or cannot be read).
 fn paint_layer_type(
     painter: &egui::Painter,
     stage: &bae_model::Stage,
     layer: &PrimPath,
     c: egui::Pos2,
+    missing: bool,
 ) {
     let kind = query::layer_kind(stage, layer).unwrap_or_default();
     let square = Rect::from_center_size(c, egui::vec2(12.0, 12.0));
@@ -1592,6 +1638,7 @@ fn paint_layer_type(
             painter.rect_filled(square.shrink(1.0), 0.0, fill);
         }
         "pre_comp" => icons::paint(painter, square.expand(2.0), Icon::Composition, color::ICON),
+        "footage" if missing => crate::footage_status::paint_icon(painter, square.expand(1.0)),
         "footage" | "audio" => {
             icons::paint(painter, square.expand(2.0), Icon::Footage, color::ICON)
         }

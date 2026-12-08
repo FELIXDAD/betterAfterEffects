@@ -7,6 +7,10 @@ use egui_kittest::kittest::Queryable as _;
 fn preview_shortcuts_use_their_profiles_and_restore_the_workspace() {
     let mut h = gui();
     new_comp(&mut h);
+    h.state_mut().dispatch(Invocation::with_params(
+        "motion.view.view_layout",
+        serde_json::json!({ "views": 4 }),
+    ));
     to_front(&mut h, "preview");
     h.state_mut().dispatch(Invocation::new(ids::MAXIMIZE_FRAME));
     settle(&mut h);
@@ -15,6 +19,11 @@ fn preview_shortcuts_use_their_profiles_and_restore_the_workspace() {
     key(&mut h, Modifiers::NONE, Key::Space);
     let session = h.state().session();
     assert!(session.lock().fullscreen_preview());
+    let picture = h
+        .get_by_role_and_label(egui::accesskit::Role::Image, "Composition")
+        .rect();
+    assert!((picture.width() - SIZE[0]).abs() <= 1.0, "{picture:?}");
+    assert!((picture.height() - SIZE[1]).abs() <= 1.0, "{picture:?}");
     assert!(find_text(&h, "Full Screen").is_none());
     key(&mut h, Modifiers::NONE, Key::Escape);
     assert!(!session.lock().is_playing());
@@ -39,24 +48,21 @@ fn preview_shortcuts_use_their_profiles_and_restore_the_workspace() {
     assert!(session.lock().is_playing());
 }
 
+/// AE 26: a shape layer's groups in Layer Contents; picking one shows its
+/// Shape Properties (no "Quick Actions").
 #[test]
-fn shape_properties_offer_geometry_and_the_add_menu() {
+fn shape_properties_follow_the_group_picked_in_layer_contents() {
     let mut h = gui();
     comp_with(&mut h, &["shape:rect"]);
     to_front(&mut h, "properties");
-    assert!(find_text(&h, "Quick Actions").is_some());
+    assert!(find_text(&h, "Quick Actions").is_none());
+    assert!(find_text(&h, "Layer Contents").is_some());
+    assert!(find_texts(&h, |t| t.contains("Roundness")).is_empty());
+    let row = h.get_by_label("Rectangle 1").rect();
+    click_at(&mut h, row.center());
+    assert!(find_text(&h, "Shape Properties").is_some());
     assert!(!find_texts(&h, |t| t.contains("Roundness")).is_empty());
-    let add = h.get_by_label("Add").rect();
-    click_at(&mut h, add.center());
-    let ellipse = h.get_by_label("Ellipse").rect();
-    click_at(&mut h, ellipse.center());
-    assert!(h.state().stage().traverse().into_iter().any(|p| {
-        h.state()
-            .stage()
-            .prim(&p)
-            .and_then(|v| v.prim_type().cloned())
-            == Some(bae_model::PrimType::ELLIPSE)
-    }));
+    assert_eq!(h.state().session().lock().selected_groups.len(), 1);
 }
 
 #[test]
@@ -75,7 +81,7 @@ fn properties_font_size_previews_before_committing_the_drag() {
     let at = h
         .query_by(|n| {
             n.role() == egui::accesskit::Role::SpinButton
-                && n.label().as_deref() == Some("Font Size")
+                && n.label().as_deref() == Some("Set the font size")
         })
         .unwrap()
         .rect()

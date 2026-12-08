@@ -138,10 +138,12 @@ pub(crate) enum ViewCamera {
 }
 
 impl ViewCamera {
-    /// AE's camera for `view` in a `size` comp before any camera tool moved it.
-    pub fn initial(view: View3d, size: DVec2) -> ViewCamera {
+    /// AE's camera for `view` in a `size` comp of pixel aspect `par` before
+    /// any camera tool moved it (Default: the comp's default camera, its
+    /// zoom from the square-pixel width).
+    pub fn initial(view: View3d, size: DVec2, par: f64) -> ViewCamera {
         let centre = (size / 2.0).extend(0.0);
-        let zoom = bae_render::camera::default_zoom(size.x as u32);
+        let zoom = bae_anim::default_camera_zoom(size.x as u32, par);
         match view {
             View3d::Ortho(_) => ViewCamera::Ortho { centre, scale: 1.0 },
             View3d::Custom(n) => {
@@ -164,7 +166,7 @@ impl ViewCamera {
     /// interest and zoom. An orthographic view becomes a camera along its
     /// viewing direction that shows the plane through its centre at the same
     /// magnification.
-    pub fn lens(self, view: View3d, size: DVec2) -> (DVec3, DVec3, f64) {
+    pub fn lens(self, view: View3d, size: DVec2, par: f64) -> (DVec3, DVec3, f64) {
         match self {
             ViewCamera::Perspective {
                 position,
@@ -172,7 +174,7 @@ impl ViewCamera {
                 zoom,
             } => (position, target, zoom),
             ViewCamera::Ortho { centre, scale } => {
-                let zoom = bae_render::camera::default_zoom(size.x as u32);
+                let zoom = bae_anim::default_camera_zoom(size.x as u32, par);
                 let dir = self.camera(view).direction();
                 (centre - dir * zoom / scale.max(1e-6), centre, zoom)
             }
@@ -319,16 +321,16 @@ impl Views {
         self.cameras.insert(view, camera);
     }
 
-    pub fn view_camera(&self, view: View3d, size: DVec2) -> ViewCamera {
+    pub fn view_camera(&self, view: View3d, size: DVec2, par: f64) -> ViewCamera {
         self.cameras
             .get(&view)
             .copied()
-            .unwrap_or_else(|| ViewCamera::initial(view, size))
+            .unwrap_or_else(|| ViewCamera::initial(view, size, par))
     }
 
     /// The camera `view` shows the comp with; `None` for Active Camera.
-    pub fn camera_of(&self, view: View3d, size: DVec2) -> Option<Camera> {
-        (view != View3d::Active).then(|| self.view_camera(view, size).camera(view))
+    pub fn camera_of(&self, view: View3d, size: DVec2, par: f64) -> Option<Camera> {
+        (view != View3d::Active).then(|| self.view_camera(view, size, par).camera(view))
     }
 }
 
@@ -352,7 +354,7 @@ pub(crate) fn active_camera(comp: &EvaluatedComp, size: DVec2) -> Camera {
     comp.camera
         .and_then(|i| comp.layers.get(i)?.camera.as_ref())
         .map_or_else(
-            || Camera::default_for(size.x as u32, size.y as u32),
+            || Camera::default_for(size.x as u32, size.y as u32, comp.pixel_aspect),
             |c| Camera::new(c.world_matrix, c.zoom),
         )
 }
@@ -429,8 +431,8 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
             };
             let size = DVec2::new(f64::from(info.width), f64::from(info.height));
             let (eye, target, zoom) = views
-                .view_camera(views.current, size)
-                .lens(views.current, size);
+                .view_camera(views.current, size, info.pixel_aspect)
+                .lens(views.current, size, info.pixel_aspect);
             drop(s);
             common::new_layer(
                 cx,

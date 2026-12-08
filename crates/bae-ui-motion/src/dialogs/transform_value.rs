@@ -90,7 +90,13 @@ impl Kind {
                 Unit::OfSource,
             ],
             Kind::Position => &[Unit::Pixels, Unit::Inches, Unit::Millimeters, Unit::OfComp],
-            Kind::Scale => &[Unit::OfSource, Unit::Pixels],
+            Kind::Scale => &[
+                Unit::Pixels,
+                Unit::Inches,
+                Unit::Millimeters,
+                Unit::OfSource,
+                Unit::OfComp,
+            ],
             _ => &[],
         }
     }
@@ -113,6 +119,16 @@ impl Unit {
             Unit::Millimeters => "millimeters",
             Unit::OfSource => "% of source",
             Unit::OfComp => "% of composition",
+        }
+    }
+
+    /// The unit after a value ("960 px").
+    fn suffix(self) -> &'static str {
+        match self {
+            Unit::Pixels => "px",
+            Unit::Inches => "in",
+            Unit::Millimeters => "mm",
+            Unit::OfSource | Unit::OfComp => "%",
         }
     }
 }
@@ -147,6 +163,9 @@ pub struct TransformValue {
     unit: Unit,
     preserve: Preserve,
     include_par: bool,
+    /// The first value opens edited (AE); Preview (live preview not yet).
+    first: bool,
+    preview: bool,
     /// Source size of the first target (pixels), comp size and pixel aspect.
     source: [f64; 2],
     comp: [f64; 2],
@@ -231,9 +250,16 @@ impl TransformValue {
             three_d,
             axes,
             values,
-            unit: kind.units().first().copied().unwrap_or(Unit::Pixels),
-            preserve: Preserve::None,
+            unit: if kind == Kind::Scale {
+                Unit::OfSource
+            } else {
+                kind.units().first().copied().unwrap_or(Unit::Pixels)
+            },
+            // AE: Scale keeps the aspect ratio (the link on).
+            preserve: if three_d { Preserve::Xyz } else { Preserve::Xy },
             include_par: false,
+            first: true,
+            preview: true,
             source: size,
             comp: [f64::from(info.width), f64::from(info.height)],
             par: info.pixel_aspect,
@@ -269,6 +295,20 @@ impl TransformValue {
         }
     }
 
+    /// What one percent of Scale is on axis `i` in the dialog's unit.
+    fn scale_unit(&self, i: usize) -> f64 {
+        if i > 1 {
+            return 1.0;
+        }
+        match self.unit {
+            Unit::OfSource => 1.0,
+            Unit::Pixels => self.scale_px(i),
+            Unit::Inches => self.scale_px(i) / 72.0,
+            Unit::Millimeters => self.scale_px(i) * 25.4 / 72.0,
+            Unit::OfComp => self.scale_px(i) * 100.0 / self.comp[i].max(1e-9),
+        }
+    }
+
     /// Scale in pixels: the source size times the scale (and the comp's pixel
     /// aspect ratio across with Include Pixel Aspect Ratio).
     fn scale_px(&self, i: usize) -> f64 {
@@ -281,17 +321,29 @@ impl TransformValue {
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        ui.set_min_width(300.0);
+        ui.set_min_width(220.0);
         const LW: f32 = 70.0;
+        let mut first_value = std::mem::take(&mut self.first);
+        let first = &mut first_value;
         match self.kind {
             Kind::AnchorPoint | Kind::Position => {
                 let n = if self.three_d { 3 } else { 2 };
+                let suffix = tr(self.unit.suffix()).to_owned();
                 for (i, label) in ["X:", "Y:", "Z:"].into_iter().enumerate().take(n) {
                     let k = self.per_unit(i);
+                    let unit = if i < 2 { suffix.as_str() } else { "px" };
                     let mut shown = self.values[i] / k;
                     dialog::row(ui, LW, tr(label), |ui| {
-                        if fields::number(ui, &mut shown, -1e6..=1e6, 1, "", tr(&label[..1]))
-                            .changed()
+                        if fields::value(
+                            ui,
+                            &mut shown,
+                            -1e6..=1e6,
+                            2,
+                            unit,
+                            tr(&label[..1]),
+                            first,
+                        )
+                        .changed()
                         {
                             self.values[i] = shown * k;
                         }
@@ -302,21 +354,45 @@ impl TransformValue {
             Kind::Scale => {
                 let n = if self.three_d { 3 } else { 2 };
                 let old = self.values;
+                let suffix = tr(self.unit.suffix()).to_owned();
                 for (i, label) in ["Width:", "Height:", "Depth:"]
                     .into_iter()
                     .enumerate()
                     .take(n)
                 {
-                    let px = self.unit == Unit::Pixels && i < 2;
-                    let k = if px { self.scale_px(i) } else { 1.0 };
+                    let k = self.scale_unit(i);
                     let mut shown = self.values[i] * k;
-                    let unit = if px { tr("px") } else { "%" };
+                    let unit = if i < 2 { suffix.as_str() } else { "%" };
                     dialog::row(ui, LW, tr(label), |ui| {
                         let name = label.trim_end_matches(':');
-                        if fields::number(ui, &mut shown, -1e6..=1e6, 1, unit, tr(name)).changed() {
+                        if fields::value(ui, &mut shown, -1e6..=1e6, 2, unit, tr(name), first)
+                            .changed()
+                        {
                             self.values[i] = shown / k.max(1e-9);
                         }
+                        // AE: the scale in percent of the source beside it.
+                        ui.add_space(16.0);
+                        ui.label(format!("{:.1} %", self.values[i]));
+                        if i == 0 {
+                            ui.label(tr("of source"));
+                        }
                     });
+                    // The link between Width and Height (Preserve).
+                    if i == 0 {
+                        dialog::row(ui, LW, "", |ui| {
+                            let linked = self.preserve != Preserve::None;
+                            if bae_ui::icons::button(ui, bae_ui::icons::Icon::Link, 18.0, linked)
+                                .on_hover_text(tr("Constrain Proportions"))
+                                .clicked()
+                            {
+                                self.preserve = match (linked, self.three_d) {
+                                    (true, _) => Preserve::None,
+                                    (false, true) => Preserve::Xyz,
+                                    (false, false) => Preserve::Xy,
+                                };
+                            }
+                        });
+                    }
                 }
                 // Preserve the aspect ratio: the other values follow the one
                 // that changed.
@@ -358,62 +434,77 @@ impl TransformValue {
                         self.preserve = all[i];
                     }
                 });
-                ui.add_enabled_ui(self.unit == Unit::Pixels, |ui| {
+                // Pixels across depend on the pixel aspect ratio.
+                if self.unit == Unit::Pixels {
                     bae_ui::widgets::checkbox(
                         ui,
                         &mut self.include_par,
                         tr("Include Pixel Aspect Ratio"),
                     );
-                });
+                }
             }
             Kind::Orientation => {
                 for (i, label) in ["X:", "Y:", "Z:"].into_iter().enumerate() {
                     dialog::row(ui, LW, tr(label), |ui| {
-                        fields::number(ui, &mut self.values[i], -1e6..=1e6, 1, "°", label);
+                        fields::value(ui, &mut self.values[i], -1e6..=1e6, 2, "°", label, first);
                     });
                 }
             }
             Kind::Rotation => {
                 let names = ["X", "Y", "Z"];
                 let several = self.axes.len() > 1;
+                const RW: f32 = 84.0;
                 for (i, attr) in self.axes.clone().into_iter().enumerate() {
                     let axis = match attr {
                         "transform:rotation_x" => names[0],
                         "transform:rotation_y" => names[1],
                         _ => names[2],
                     };
-                    // "1 x + 30.0°": whole turns and the rest, as AE shows it.
+                    // AE: "Revolutions: 0 x" above "+ Degrees: 30", whole turns
+                    // and the rest.
                     let v = self.values[i];
                     let mut turns = (v / 360.0).trunc();
                     let mut degrees = v - turns * 360.0;
-                    ui.horizontal(|ui| {
-                        if several {
-                            ui.label(axis);
-                        }
-                        ui.label(tr("Revolutions:"));
-                        let a =
-                            fields::number(ui, &mut turns, -1e5..=1e5, 0, "", tr("Revolutions"));
-                        ui.label("x");
-                        ui.label(tr("+ Degrees:"));
-                        let b = fields::number(ui, &mut degrees, -1e6..=1e6, 1, "°", tr("Degrees"));
-                        if a.changed() || b.changed() {
-                            self.values[i] = turns * 360.0 + degrees;
-                        }
+                    if several {
+                        ui.label(axis);
+                    }
+                    // AE opens + Degrees edited.
+                    let a = dialog::row(ui, RW, tr("Revolutions:"), |ui| {
+                        fields::value(
+                            ui,
+                            &mut turns,
+                            -1e5..=1e5,
+                            0,
+                            "x",
+                            tr("Revolutions"),
+                            &mut false,
+                        )
                     });
+                    let b = dialog::row(ui, RW, tr("+ Degrees:"), |ui| {
+                        fields::value(ui, &mut degrees, -1e6..=1e6, 2, "", tr("Degrees"), first)
+                    });
+                    if a.changed() || b.changed() {
+                        self.values[i] = turns * 360.0 + degrees;
+                    }
                 }
-                ui.label(
-                    egui::RichText::new(tr("(positive is clockwise)"))
-                        .color(bae_ui::theme::color::TEXT_DIM),
-                );
+                ui.vertical_centered(|ui| ui.label(tr("(positive is clockwise)")));
             }
             Kind::Opacity => {
                 dialog::row(ui, LW, tr("Opacity:"), |ui| {
-                    fields::number(ui, &mut self.values[0], 0.0..=100.0, 0, "%", tr("Opacity"));
+                    fields::value(
+                        ui,
+                        &mut self.values[0],
+                        0.0..=100.0,
+                        2,
+                        "",
+                        tr("Opacity"),
+                        first,
+                    );
                 });
             }
         }
         ui.add_space(6.0);
-        dialog::buttons(ui, true)
+        fields::preview_and_buttons(ui, &mut self.preview, true)
     }
 
     fn units_row(&mut self, ui: &mut Ui, id: Id, lw: f32) {

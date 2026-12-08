@@ -25,8 +25,8 @@ use std::path::Path;
 use bae_model::effect::{EffectDef, ParamKind, param_id};
 use bae_model::schema;
 use bae_model::{
-    AttrSpec, FrameRate, Keyframe, PrimPath, PrimSpec, PrimTree, PrimType, Specifier, Stage, Time,
-    Value,
+    AttrSpec, FrameRate, Keyframe, Op, PrimPath, PrimSpec, PrimTree, PrimType, Specifier, Stage,
+    Time, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -44,6 +44,12 @@ pub struct ImportOptions {
     /// relative to it too (none for an unsaved project).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_dir: Option<String>,
+    /// Open rather than import (File ▸ Open Project on an `.aep`): AE's items
+    /// go straight under the root, with no project folder around them, and
+    /// AE's project settings are taken ([`ImportPlan::settings`]) instead of
+    /// compared. Not an `ae.import` parameter.
+    #[serde(skip)]
+    pub at_root: bool,
 }
 
 /// Effect definitions by matchName (the app's effect registry).
@@ -52,10 +58,14 @@ pub type EffectLookup<'a> = &'a dyn Fn(&str) -> Option<EffectDef>;
 /// What [`plan_import`] decided: one folder tree to create at `folder`.
 #[derive(Clone, Debug)]
 pub struct ImportPlan {
-    /// The new top-level project folder.
+    /// The new top-level project folder; the root with
+    /// [`ImportOptions::at_root`] (then `tree`'s children go under the root).
     pub folder: PrimPath,
     pub tree: PrimTree,
     pub report: ImportReport,
+    /// AE's project settings (`/project` attributes) to take, with
+    /// [`ImportOptions::at_root`].
+    pub settings: Vec<(String, Value)>,
 }
 
 /// Plans the import of `doc` (read from `file`) into `stage`. Read only.
@@ -82,10 +92,14 @@ pub fn plan_import(
                 .to_owned()
         });
     let root = PrimPath::root();
-    let folder_name = unique_name(&sanitize(&project_name, "ae_project"), |n| {
-        root.child(n).is_ok_and(|p| stage.has_prim(&p))
-    });
-    let folder = root.child(&folder_name)?;
+    let (folder, folder_name) = if options.at_root {
+        (root.clone(), String::new())
+    } else {
+        let name = unique_name(&sanitize(&project_name, "ae_project"), |n| {
+            root.child(n).is_ok_and(|p| stage.has_prim(&p))
+        });
+        (root.child(&name)?, name)
+    };
     let mut ctx = Importer {
         doc,
         effects,
@@ -93,6 +107,8 @@ pub fn plan_import(
         moved: Vec::new(),
         def_cache: HashMap::new(),
         fraction_text_scale: ae_script_before(&doc.generator, "0.2.1"),
+        open: options.at_root,
+        settings: Vec::new(),
     };
     let mut top = PrimTree {
         name: folder_name,
@@ -126,6 +142,13 @@ pub fn plan_import(
     // New path of every item, parents first (folders can nest).
     let mut placed: HashMap<PrimPath, PrimPath> = HashMap::new();
     let mut taken: HashMap<PrimPath, HashSet<String>> = HashMap::new();
+    if options.at_root {
+        // Under the root: next to what is there, and never the project
+        // settings prim's name.
+        let names = taken.entry(root.clone()).or_default();
+        names.insert(PROJECT_PRIM.to_owned());
+        names.extend(stage.children(&root).iter().map(|p| p.name().to_owned()));
+    }
     fn place(
         item: &PrimPath,
         parent_of: &HashMap<PrimPath, PrimPath>,
@@ -207,7 +230,67 @@ pub fn plan_import(
         folder,
         tree: top,
         report: ctx.report,
+        settings: ctx.settings,
     })
+}
+
+/// The project settings prim (`bae_motion::project_settings::PROJECT`).
+const PROJECT_PRIM: &str = "project";
+
+/// File ▸ Open Project on an After Effects project: reads `file` and puts
+/// its items straight under the root of `stage` (normally a new project)
+/// with AE's project settings, as no undo step. Returns what did not map and
+/// what is missing (footage, effects), for the report.
+pub fn open_project_into(
+    file: &Path,
+    stage: &mut Stage,
+    effects: EffectLookup<'_>,
+) -> Result<ImportReport, crate::Error> {
+    let doc = crate::read_project(file)?;
+    let options = ImportOptions {
+        at_root: true,
+        ..ImportOptions::default()
+    };
+    let ImportPlan {
+        tree,
+        report,
+        settings,
+        ..
+    } = plan_import(&doc, file, stage, effects, &options)?;
+    let root = PrimPath::root();
+    let project = root.child(PROJECT_PRIM)?;
+    stage.transact(
+        &bae_model::AuthorId::system(),
+        "Open Project",
+        |tx| -> Result<(), crate::Error> {
+            for item in tree.children {
+                let path = root.child(&item.name)?;
+                tx.apply(Op::RestorePrim {
+                    path,
+                    tree: item,
+                    index: None,
+                })?;
+            }
+            if !settings.is_empty() && !tx.stage().has_prim(&project) {
+                tx.apply(Op::CreatePrim {
+                    path: project.clone(),
+                    specifier: Specifier::Def,
+                    prim_type: Some(PrimType::PROJECT),
+                    index: None,
+                })?;
+            }
+            for (attr, value) in settings {
+                tx.apply(Op::SetValue {
+                    path: project.clone(),
+                    attr,
+                    value: Some(value),
+                })?;
+            }
+            Ok(())
+        },
+    )?;
+    stage.clear_undo();
+    Ok(report)
 }
 
 fn sort_items(t: &mut PrimTree) {
@@ -311,6 +394,9 @@ struct Importer<'a> {
     /// The file is from an AE export script before 0.2.1, which wrote text
     /// scales as AE's fractions.
     fraction_text_scale: bool,
+    /// Opening, not importing: AE's project settings are taken.
+    open: bool,
+    settings: Vec<(String, Value)>,
 }
 
 /// Whether `g` is the AE export script before `version` ("a.b.c").
@@ -454,6 +540,15 @@ impl Importer<'_> {
         if !ty.is_empty() {
             self.rewrite_attrs(&mut t.spec, &ty, &crumbs, clock);
         }
+        // The interchange groups an animator's selectors as AE does; in BAE
+        // they are the animator's own children (docs/spec/data-model.md), the
+        // ones the renderer, expressions and the Timeline read.
+        if ty == "TextAnimator"
+            && let Some(i) = t.children.iter().position(|c| c.name == "selectors")
+        {
+            let group = t.children.remove(i);
+            t.children.extend(group.children);
+        }
         for c in &mut t.children {
             c.name = sanitize(&c.name, "item");
             self.rewrite_tree(c, &crumbs, clock);
@@ -503,6 +598,16 @@ impl Importer<'_> {
         let published_target = (ty == "EssentialProperty")
             .then(|| self.essential_target(&attrs))
             .flatten();
+        let kind = (ty == "Layer")
+            .then(|| {
+                attrs
+                    .get("kind")?
+                    .value
+                    .as_ref()?
+                    .as_str()
+                    .map(str::to_owned)
+            })
+            .flatten();
         let mut out: BTreeMap<String, AttrSpec> = BTreeMap::new();
         for (name, mut a) in attrs {
             // A published property's attribute: BAE's name for it.
@@ -549,6 +654,24 @@ impl Importer<'_> {
             }
             let (name, a) = self.map_attr(name, a, ty, &prim_type, def.as_ref(), crumbs);
             out.insert(name, a);
+        }
+        // AE keeps a camera's or light's Point of Interest where other layers
+        // keep the anchor point.
+        if matches!(kind.as_deref(), Some("camera" | "light"))
+            && let Some(a) = out.remove("transform:anchor_point")
+        {
+            out.insert("transform:point_of_interest".into(), a);
+        }
+        // A camera aimed at its point of interest is a two-node camera.
+        if kind.as_deref() == Some("camera")
+            && let Some(orient) = out.get("auto_orient").and_then(|a| a.value.as_ref())
+        {
+            let two_node = orient.as_str() == Some("towards_point_of_interest");
+            let ty = if two_node { "two_node" } else { "one_node" };
+            out.insert(
+                "camera:type".into(),
+                AttrSpec::with_value(Value::Enum(ty.into())),
+            );
         }
         spec.attrs = out;
     }
@@ -782,6 +905,14 @@ impl Importer<'_> {
     /// AE project settings are not applied to the open project (as when AE
     /// imports a project); differences are reported.
     fn project_settings(&mut self, project: &PrimTree, stage: &Stage) {
+        if self.open {
+            for attr in COMPARED_SETTINGS {
+                if let Some(theirs) = project.spec.attrs.get(*attr).and_then(|s| s.value.as_ref()) {
+                    self.settings.push(((*attr).to_owned(), theirs.clone()));
+                }
+            }
+            return;
+        }
         let here = stage.prim(&PrimPath::new("/project").expect("valid"));
         for attr in COMPARED_SETTINGS {
             let attr = *attr;

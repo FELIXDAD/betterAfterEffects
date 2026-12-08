@@ -8,9 +8,9 @@ use std::sync::Arc;
 use bae_agent::http::{self, Endpoint};
 use bae_agent::{
     BaeMcpServer, FrameRenderer, FrameRequest, Host, HostError, Job, McpOptions, Permission,
-    RenderError, RgbaImage, UserSide, Workspace,
+    RenderError, RgbaImage, Selection, UserSide, Workspace,
 };
-use bae_model::{AuthorId, PrimPath, Project, Stage};
+use bae_model::{AuthorId, PrimPath, Project, Stage, Time};
 use parking_lot::Mutex;
 use serde_json::{Value as Json, json};
 
@@ -202,6 +202,7 @@ struct AppHost {
     workspace: Mutex<Workspace>,
     user: AuthorId,
     labels: Arc<Mutex<Vec<String>>>,
+    selection: Selection,
 }
 
 impl Host for AppHost {
@@ -209,10 +210,12 @@ impl Host for AppHost {
         let mut ws = self.workspace.lock();
         let labels = self.labels.clone();
         let label_next = move |l: &str| labels.lock().push(l.to_owned());
+        let selection = || self.selection.clone();
         let mut view = ws.view();
         view.user = Some(UserSide {
             author: &self.user,
             label_next: &label_next,
+            selection: &selection,
         });
         job(&mut view);
         Ok(())
@@ -223,10 +226,18 @@ impl Host for AppHost {
 fn agents_act_as_the_user_in_the_app() {
     let user = AuthorId::new("user:me").unwrap();
     let labels = Arc::new(Mutex::new(Vec::new()));
+    let title = PrimPath::new("/comps/main/layers/title").unwrap();
     let host = Arc::new(AppHost {
         workspace: Mutex::new(Workspace::new(Project::new())),
         user: user.clone(),
         labels: labels.clone(),
+        selection: Selection {
+            comp: Some(PrimPath::new("/comps/main").unwrap()),
+            time: Some(Time::from_seconds(0.5)),
+            layers: vec![title.clone()],
+            properties: vec![(title.clone(), "transform:opacity".into())],
+            ..Selection::default()
+        },
     });
     let options = McpOptions {
         agent_name: Some("claude-code".into()),
@@ -236,8 +247,14 @@ fn agents_act_as_the_user_in_the_app() {
         ..McpOptions::default()
     };
     let server = BaeMcpServer::with_host(host.clone(), options);
-    // The instructions say there is no proposal layer here.
+    // The instructions and the project summary say there is no proposal layer.
     assert!(server.instructions().contains("In the BAE app"));
+    let r = server.call("stage_describe", json!({}));
+    assert!(
+        r.joined_text().contains("you edit as the user"),
+        "{}",
+        r.joined_text()
+    );
     let r = server.call("prim_create", json!({"path": "/c", "prim_type": "Comp"}));
     assert!(!r.is_error, "{}", r.joined_text());
     {
@@ -347,4 +364,79 @@ fn frames_are_drawn_after_the_host_job() {
         json!({"comp": "/c", "frames": [0, 1]}),
     );
     assert!(!r.is_error, "{}", r.joined_text());
+}
+
+#[test]
+fn the_app_tells_the_selection_and_evaluated_values() {
+    let user = AuthorId::new("user:me").unwrap();
+    let title = PrimPath::new("/comps/main/layers/title").unwrap();
+    let host = Arc::new(AppHost {
+        workspace: Mutex::new(Workspace::new(Project::new())),
+        user,
+        labels: Arc::default(),
+        selection: Selection {
+            comp: Some(PrimPath::new("/comps/main").unwrap()),
+            time: Some(Time::from_seconds(0.5)),
+            layers: vec![title.clone()],
+            properties: vec![(title.clone(), "transform:opacity".into())],
+            ..Selection::default()
+        },
+    });
+    let options = McpOptions {
+        agent_name: Some("claude-code".into()),
+        permission: Permission::AnyLayer,
+        autosave: false,
+        as_user: true,
+        ..McpOptions::default()
+    };
+    let server = BaeMcpServer::with_host(host.clone(), options);
+    let t = title.as_str();
+    let r = server.call(
+        "command_batch",
+        json!({"label": "fade", "commands": [
+            {"command": "prim.create", "params": {"path": "/comps", "prim_type": "Folder"}},
+            {"command": "prim.create", "params": {"path": "/comps/main", "prim_type": "Comp"}},
+            {"command": "prim.create", "params": {"path": "/comps/main/layers", "prim_type": "Folder"}},
+            {"command": "prim.create", "params": {"path": t, "prim_type": "Layer"}},
+            {"command": "key.set", "params": {"path": t, "attr": "transform:opacity",
+                "time": {"frame": 0}, "keyframe": {"value": {"type": "float", "value": 0.0}}}},
+            {"command": "key.set", "params": {"path": t, "attr": "transform:opacity",
+                "time": {"frame": 10}, "keyframe": {"value": {"type": "float", "value": 100.0}}}},
+        ]}),
+    );
+    assert!(!r.is_error, "{}", r.joined_text());
+
+    let r = server.call("selection_get", json!({}));
+    assert!(!r.is_error, "{}", r.joined_text());
+    let sel: Json = serde_json::from_str(&r.joined_text()).unwrap();
+    assert_eq!(sel["comp"], "/comps/main");
+    assert_eq!(sel["layers"][0], t);
+    assert_eq!(sel["properties"][0]["attr"], "transform:opacity");
+    assert!(sel["frame"].as_i64().is_some(), "{sel}");
+
+    let r = server.call(
+        "attribute_evaluate",
+        json!({"prim": t, "attr": "transform:opacity", "frames": [0, 5, 10, 20]}),
+    );
+    assert!(!r.is_error, "{}", r.joined_text());
+    let out: Json = serde_json::from_str(&r.joined_text()).unwrap();
+    let v: Vec<f64> = out["values"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["value"]["value"].as_f64().unwrap())
+        .collect();
+    assert_eq!((v[0], v[2], v[3]), (0.0, 100.0, 100.0), "{out}");
+    assert!(v[1] > 0.0 && v[1] < 100.0, "{out}");
+    let r = server.call(
+        "attribute_evaluate",
+        json!({"prim": "/nope", "attr": "opacity"}),
+    );
+    assert!(r.is_error);
+    // Without the app there is no selection tool.
+    let plain = BaeMcpServer::new(
+        Workspace::new(Project::new()).shared(),
+        McpOptions::default(),
+    );
+    assert!(plain.call("selection_get", json!({})).is_error);
 }

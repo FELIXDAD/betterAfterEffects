@@ -31,11 +31,7 @@ mod imp {
         pub fn get(
             &self,
             path: &Path,
-            _asset: &bae_model::PrimPath,
-            _revision: i64,
-            _sequence: Option<bae_model::FrameRate>,
-            _alphabetical: bool,
-            _psd_layer: Option<bae_model::psd::LayerImage>,
+            _footage: &crate::input::FootageRef,
         ) -> Result<Arc<dyn LayerSource>, String> {
             Err(format!(
                 "footage {}: bae-render was built without the `media` feature",
@@ -57,7 +53,7 @@ mod imp {
 #[cfg(feature = "media")]
 mod imp {
     use std::path::{Path, PathBuf};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex, Weak};
 
     use bae_gpu::GpuContext;
     use bae_media::{
@@ -68,10 +64,12 @@ mod imp {
     use rustc_hash::FxHashMap;
 
     use crate::error::RenderError;
+    use crate::geom::IRect;
     use crate::source::{EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceRequest};
 
-    /// Frame cache of a library the renderer creates for itself.
-    const OWN_CACHE_BYTES: u64 = 1 << 30;
+    /// Frame cache of the library renderers share ([`shared_library`]):
+    /// 768 MiB, read-ahead for four 4K playheads at Half.
+    const OWN_CACHE_BYTES: u64 = 768 << 20;
 
     /// A footage file as a layer source: a thin wrapper over 08's
     /// [`MediaLibrary`] (shared open files and frame cache, stable content hashes).
@@ -83,6 +81,10 @@ mod imp {
         request: FrameRequest,
         size: [u32; 2],
         rate: Option<FrameRate>,
+        /// A movie: decoded smaller when drawn smaller ([`downscale_for`]).
+        movie: bool,
+        /// Drawn for frames the decoder cannot read (AE's colour bars).
+        bars: std::sync::OnceLock<crate::bars::ColorBars>,
     }
 
     impl std::fmt::Debug for FootageSource {
@@ -128,11 +130,13 @@ mod imp {
                 rate: video
                     .frame_rate
                     .filter(|_| info.kind != bae_media::MediaKind::Still),
+                movie: info.kind == bae_media::MediaKind::Movie,
                 library,
                 gpu,
                 path: path.to_path_buf(),
                 open,
                 request: FrameRequest::new(0),
+                bars: std::sync::OnceLock::new(),
             })
         }
     }
@@ -156,7 +160,7 @@ mod imp {
             self.library.prefetch(
                 &self.path,
                 &self.open,
-                &self.request,
+                &self.frame_request(request),
                 request.time,
                 &self.gpu,
             );
@@ -164,30 +168,83 @@ mod imp {
 
         fn render(
             &self,
-            _ctx: &mut EncodeContext<'_>,
+            ctx: &mut EncodeContext<'_>,
             request: &SourceRequest,
         ) -> Result<GpuImage, RenderError> {
-            let frame = self
-                .library
-                .frame_at_ahead(
-                    &self.path,
-                    &self.open,
-                    &self.request,
-                    request.time,
-                    &self.gpu,
-                )
-                .map_err(|e| RenderError::Footage {
-                    path: self.path.clone(),
-                    message: e.to_string(),
-                })?;
+            let frame = match self.library.frame_at_ahead(
+                &self.path,
+                &self.open,
+                &self.frame_request(request),
+                request.time,
+                &self.gpu,
+            ) {
+                Ok(frame) => frame,
+                // Not a failed frame: colour bars (the library remembers why,
+                // and the Project panel shows the item as unreadable).
+                Err(error) => {
+                    if self.bars.get().is_none() {
+                        tracing::warn!("{}: {error}; colour bars are drawn", self.path.display());
+                    }
+                    return self
+                        .bars
+                        .get_or_init(|| crate::bars::ColorBars::new(self.size, None))
+                        .render(ctx, request);
+                }
+            };
             let alpha = match frame.alpha {
                 AlphaMode::Straight => ImageAlpha::Straight,
                 AlphaMode::Ignore => ImageAlpha::Opaque,
                 AlphaMode::Premultiplied | AlphaMode::Opaque => ImageAlpha::Premultiplied,
             };
-            let mut image = GpuImage::from_texture(frame.texture, alpha);
+            let [width, height] = self.size;
+            let texels = [frame.width(), frame.height()];
+            let mut image = if texels == self.size {
+                GpuImage::from_texture(frame.texture, alpha)
+            } else {
+                // A downscaled frame: each texel covers several layer pixels.
+                let d = (1..=16)
+                    .map(f64::from)
+                    .find(|&d| texels == [width, height].map(|v| (f64::from(v) / d).ceil() as u32))
+                    .unwrap_or(f64::from(width) / f64::from(texels[0].max(1)));
+                let view = frame.texture.create_view(&Default::default());
+                GpuImage::new(
+                    frame.texture,
+                    view,
+                    IRect::from_size(width, height),
+                    alpha,
+                    d,
+                )
+            };
             image.channels = frame.channels;
             Ok(image)
+        }
+    }
+
+    impl FootageSource {
+        /// The frame request for drawing at `request.scale`: movies come
+        /// downscaled when drawn at half density or less.
+        fn frame_request(&self, request: &SourceRequest) -> FrameRequest {
+            FrameRequest {
+                downscale: if self.movie {
+                    downscale_for(request.scale)
+                } else {
+                    1
+                },
+                ..self.request
+            }
+        }
+    }
+
+    /// The decoder downscale for a layer drawn at `scale` texels per layer
+    /// pixel (Half / Quarter resolution, layers scaled down): half or quarter
+    /// size while every drawn pixel still gets at least one texel.
+    pub(crate) fn downscale_for(scale: f64) -> u8 {
+        if scale <= 0.25 + 1e-9 {
+            4
+        } else if scale <= 0.5 + 1e-9 {
+            2
+        } else {
+            1
         }
     }
 
@@ -209,18 +266,48 @@ mod imp {
         library: Arc<MediaLibrary>,
         gpu: Arc<MediaGpu>,
         revisions: FxHashMap<bae_model::PrimPath, i64>,
-        sources: FxHashMap<(PathBuf, OpenOptions), Result<Arc<FootageSource>, String>>,
+        sources: FxHashMap<(PathBuf, OpenOptions, bool), Result<Arc<FootageSource>, String>>,
+    }
+
+    /// The library of renderers on `gpu` that were not given one: the
+    /// viewer, playback, the live preview, background and render-queue
+    /// renderers all decode in the same movie decoders and share one cache of
+    /// decoded frames (each used to open its own decoders, up to six per
+    /// movie, and fill its own gigabyte of frames). It closes once no
+    /// renderer on `gpu` uses it.
+    fn shared_library(gpu: &Arc<GpuContext>) -> (Arc<MediaLibrary>, Arc<MediaGpu>) {
+        type Shared = (Weak<GpuContext>, Weak<MediaLibrary>, Weak<MediaGpu>);
+        static SHARED: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
+        let mut shared = SHARED.lock().unwrap();
+        shared.retain(|(ctx, library, media)| {
+            ctx.strong_count() > 0 && library.strong_count() > 0 && media.strong_count() > 0
+        });
+        let found = shared
+            .iter()
+            .find(|(ctx, ..)| std::ptr::eq(ctx.as_ptr(), Arc::as_ptr(gpu)))
+            .and_then(|(_, library, media)| Some((library.upgrade()?, media.upgrade()?)));
+        if let Some(found) = found {
+            return found;
+        }
+        let library = Arc::new(MediaLibrary::new(
+            MediaFormats::builtin(),
+            Arc::new(FrameCache::new(OWN_CACHE_BYTES)),
+        ));
+        let media = Arc::new(MediaGpu::new(gpu.clone()));
+        shared.push((
+            Arc::downgrade(gpu),
+            Arc::downgrade(&library),
+            Arc::downgrade(&media),
+        ));
+        (library, media)
     }
 
     impl FootageCache {
         pub fn new(gpu: Arc<GpuContext>) -> Self {
-            let library = MediaLibrary::new(
-                MediaFormats::builtin(),
-                Arc::new(FrameCache::new(OWN_CACHE_BYTES)),
-            );
+            let (library, gpu) = shared_library(&gpu);
             Self {
-                library: Arc::new(library),
-                gpu: Arc::new(MediaGpu::new(gpu)),
+                library,
+                gpu,
                 revisions: FxHashMap::default(),
                 sources: FxHashMap::default(),
             }
@@ -232,23 +319,30 @@ mod imp {
             self.sources.clear();
         }
 
+        /// The library footage is decoded through.
+        pub fn library(&self) -> &Arc<MediaLibrary> {
+            &self.library
+        }
+
         /// The source for `path` (opened once; failures are remembered and
         /// reported as warnings by the caller).
         pub fn get(
             &mut self,
             path: &Path,
-            asset: &bae_model::PrimPath,
-            revision: i64,
-            sequence: Option<FrameRate>,
-            alphabetical: bool,
-            psd_layer: Option<bae_model::psd::LayerImage>,
+            footage: &crate::input::FootageRef,
         ) -> Result<Arc<dyn LayerSource>, String> {
-            if self.revisions.insert(asset.clone(), revision).unwrap_or(0) != revision {
-                self.sources.retain(|(file, _), _| file != path);
+            let revision = footage.file_revision;
+            if self
+                .revisions
+                .insert(footage.asset.clone(), revision)
+                .unwrap_or(0)
+                != revision
+            {
+                self.sources.retain(|(file, ..), _| file != path);
                 self.library.invalidate(path);
             }
-            let options = open_options(sequence, alphabetical, psd_layer);
-            let key = (path.to_path_buf(), options);
+            let options = open_options(footage.sequence, footage.alphabetical, footage.psd_layer);
+            let key = (path.to_path_buf(), options, footage.exr_root_rgba);
             if let Some(entry) = self.sources.get(&key) {
                 return entry.clone().map(|s| s as Arc<dyn LayerSource>);
             }
@@ -258,7 +352,10 @@ mod imp {
                 path,
                 options,
             )
-            .map(Arc::new)
+            .map(|mut source| {
+                source.request.exr_root_rgba = footage.exr_root_rgba;
+                Arc::new(source)
+            })
             .map_err(|e| e.to_string());
             self.sources.insert(key, entry.clone());
             entry.map(|s| s as Arc<dyn LayerSource>)
@@ -274,6 +371,7 @@ mod imp {
                 .get(&(
                     path.clone(),
                     open_options(footage.sequence, footage.alphabetical, footage.psd_layer),
+                    footage.exr_root_rgba,
                 ))?
                 .as_ref()
                 .ok()?;
@@ -284,7 +382,7 @@ mod imp {
 
         /// Forgets open files (they changed on disk or were relinked).
         pub fn clear(&mut self) {
-            for (path, _) in self.sources.keys() {
+            for (path, ..) in self.sources.keys() {
                 self.library.invalidate(path);
             }
             self.sources.clear();

@@ -577,7 +577,7 @@ pub(crate) fn frame(
             ui.id().with("ruler_origin"),
             Sense::click_and_drag(),
         );
-        if resp.double_clicked() {
+        if bae_ui::clicks::double_clicked(&resp) {
             state.origin = None;
         } else if resp.drag_started() {
             state.origin_drag = Some(origin);

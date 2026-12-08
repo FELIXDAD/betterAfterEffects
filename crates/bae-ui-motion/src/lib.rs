@@ -42,6 +42,7 @@ mod expr;
 mod expr_menu;
 mod flowchart;
 pub mod footage_panel;
+mod footage_status;
 mod gpu_preview;
 mod graph;
 mod i18n;
@@ -63,6 +64,7 @@ mod prefs;
 mod presets;
 mod vision_bake;
 pub use presets::register_preset_index;
+pub use vision_bake::last_failure as generation_failure;
 mod preview_snapshot;
 pub mod progress_metadata;
 mod project;
@@ -86,6 +88,8 @@ mod workspaces;
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::{ActionHandler, ActionInfo, KeymapBindings, MenuItemSpec, PanelKind};
 
+pub use ae_panels::character::installed_fonts_changed;
+pub use dialogs::ae_import::ae_effect_lookup;
 pub use dialogs::{MotionDialogs, SharedDialogs};
 pub use gpu_preview::{PreviewEffects, PreviewSources};
 pub use panels::{EffectControlsPanel, PreviewPanel, PropertiesPanel};
@@ -187,7 +191,7 @@ impl AppModule for MotionUiModule {
         session.start_audio();
         let _ = app.register_arc::<dyn bae_gpu::WarmUp>(
             "bae.media/audio-output",
-            std::sync::Arc::new(session),
+            std::sync::Arc::new(session.downgrade()),
         );
         if app.resource::<SharedTools>().is_none() {
             app.insert_resource(SharedTools::default());

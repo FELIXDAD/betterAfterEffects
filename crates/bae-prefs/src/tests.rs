@@ -34,8 +34,9 @@ fn keys_unique_and_defaults_valid() {
     // 214 controls in R1's data: 205 stored values (label entries hold a color and
     // a name; buttons, notes, the device table and the preview hold none) + 4 hidden
     // (one is BAE's MCP endpoint switch), Language, GPU preview cache, the two
-    // conformed-media folder paths, and AE 26.2's Show Tip of the Day.
-    assert_eq!(schema::all().len(), 214);
+    // conformed-media folder paths, AE 26.2's Show Tip of the Day and BAE's
+    // Maximum GPU Memory Usage.
+    assert_eq!(schema::all().len(), 215);
     for p in schema::all() {
         assert!(seen.insert(p.key), "duplicate key {}", p.key);
         let v = defaults.get(p.key).unwrap();
@@ -303,4 +304,37 @@ fn measured_limits_follow_the_machine_until_the_user_sets_a_value() {
     let reset = reopened.factory_defaults();
     assert_eq!(reset.int(keys::RAM_RESERVED_GB), 3);
     assert_eq!(reset.int(keys::DISK_LIMIT_GB), 30);
+}
+
+/// Memory & CPU ▸ Maximum GPU Memory Usage: 80 % by default, 20–95 %,
+/// saved with the other preferences and announced to subscribers (BAE
+/// applies it at once).
+#[cfg(feature = "file")]
+#[test]
+fn maximum_gpu_memory_usage_is_saved_and_announced() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(FILE_NAME);
+    let (store, _) = PrefsStore::open(&path);
+    assert_eq!(store.current().int(keys::MAX_GPU_MEMORY_PERCENT), 80);
+    let seen = std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0));
+    {
+        let seen = seen.clone();
+        store.subscribe(move |p| {
+            seen.store(
+                p.int(keys::MAX_GPU_MEMORY_PERCENT),
+                std::sync::atomic::Ordering::Relaxed,
+            )
+        });
+    }
+    let mut p = (*store.current()).clone();
+    p.set(keys::MAX_GPU_MEMORY_PERCENT, 60);
+    store.set(p).unwrap();
+    assert_eq!(seen.load(std::sync::atomic::Ordering::Relaxed), 60);
+    let (again, _) = PrefsStore::open(&path);
+    assert_eq!(again.current().int(keys::MAX_GPU_MEMORY_PERCENT), 60);
+    let mut p = (*again.current()).clone();
+    p.set(keys::MAX_GPU_MEMORY_PERCENT, 5);
+    assert_eq!(p.int(keys::MAX_GPU_MEMORY_PERCENT), 20);
+    p.set(keys::MAX_GPU_MEMORY_PERCENT, 100);
+    assert_eq!(p.int(keys::MAX_GPU_MEMORY_PERCENT), 95);
 }

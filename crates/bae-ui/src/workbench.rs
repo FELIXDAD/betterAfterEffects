@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::a11y::Accessible as _;
 use crate::action::{ActionHandler, ActionInfo, Invocation, ids};
-use crate::dock::{Dock, Layout, PanelHost, PanelId, TabInfo};
+use crate::dock::{Dock, DocumentTab, DocumentTabAction, Layout, PanelHost, PanelId, TabInfo};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::keymap::{Chord, Keymap, KeymapBindings, KeymapOverrides};
@@ -228,11 +228,10 @@ impl Workbench {
         self
     }
 
-    /// Whether a modal dialog is open: the welcome / role picker or a module
-    /// dialog. Hosts use it to disable the native menu bar, like AE.
+    /// Whether a modal dialog is open (naming a workspace, a module dialog, or
+    /// one of the host's). Hosts use it to disable the native menu bar, like AE.
     pub fn modal_open(&self, resources: &bae_app::Resources) -> bool {
-        self.role_picker_open()
-            || self.dialogs.naming_workspace()
+        self.dialogs.naming_workspace()
             || self.external_modal
             || self.editor.open
             || self
@@ -820,7 +819,9 @@ impl Workbench {
         cx: &WorkbenchContext<'_>,
         panel: PanelId,
     ) -> Vec<Invocation> {
-        self.collect_shortcuts(ui.ctx(), cx.resources);
+        if !self.modal_open(cx.resources) {
+            self.collect_shortcuts(ui.ctx(), cx.resources);
+        }
         let kinds = self.kinds.snapshot();
         let mut host = Host {
             dismissed_coachmarks: None,
@@ -834,6 +835,7 @@ impl Workbench {
         };
         host.ui(ui, &panel);
         self.apply_panel_requests(cx);
+        self.module_dialogs(ui.ctx(), cx);
         std::mem::take(&mut self.requests.invocations)
     }
 
@@ -980,6 +982,7 @@ impl Workbench {
                 .or_else(|| keymap.match_event(key, physical, mods, focused.as_deref()))
         };
         let mut hits = Vec::new();
+        let mut captured_tab = false;
         let held = ctx.input_mut(|input| {
             // egui-winit turns every Cmd/Ctrl+C / X / V into Copy / Cut / Paste,
             // with Shift or Alt held too (and sends no key event): those chords
@@ -1014,7 +1017,7 @@ impl Workbench {
                     physical_key,
                     pressed: true,
                     modifiers,
-                    ..
+                    repeat,
                 } => {
                     let Some(binding) = lookup(*key, *physical_key, *modifiers) else {
                         return true;
@@ -1024,6 +1027,12 @@ impl Workbench {
                         || (esc && (popup || esc_focus.reserves(&binding.chord)))
                     {
                         return true;
+                    }
+                    if *key == Key::Tab && modifiers.is_none() {
+                        captured_tab = true;
+                        if *repeat {
+                            return false;
+                        }
                     }
                     hits.push(binding.invocation());
                     false
@@ -1048,6 +1057,10 @@ impl Workbench {
             });
             mods
         });
+        if captured_tab {
+            // egui scheduled traversal from RawInput before we consumed the shortcut.
+            ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        }
         self.held = held;
         self.requests.invocations.extend(hits);
     }
@@ -1067,6 +1080,9 @@ impl Workbench {
                     .move_panel(&id, frame, crate::dock::DropZone::Right, None);
             }
             self.dock.focus_panel(&id);
+        }
+        for (id, [dx, dy]) in std::mem::take(&mut self.requests.grow) {
+            self.dock.grow_floating(&id, egui::vec2(dx, dy));
         }
     }
 
@@ -1407,7 +1423,7 @@ impl KeyFocus {
 }
 
 /// Keys egui widgets use while focused: Space / Enter (either Enter key) press
-/// buttons and toggle checkboxes, Tab / Shift+Tab move focus, arrows change
+/// buttons and toggle checkboxes, Shift+Tab moves focus, arrows change
 /// sliders and drag values, Esc leaves.
 fn reserved_by_focused_widget(chord: &Chord) -> bool {
     use Key::*;
@@ -1415,9 +1431,10 @@ fn reserved_by_focused_widget(chord: &Chord) -> bool {
         && !chord.alt
         && !chord.mac_ctrl
         && (chord.key == crate::keymap::PAD_ENTER
+            || (chord.key == Tab && chord.shift)
             || matches!(
                 chord.key,
-                Space | Enter | Tab | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
+                Space | Enter | Escape | ArrowLeft | ArrowRight | ArrowUp | ArrowDown
             ))
 }
 
@@ -1506,6 +1523,14 @@ impl PanelHost for Host<'_, '_> {
             return TabInfo::new(panel.as_str());
         }
         self.with_panel(panel, |p, cx| p.tab(cx))
+    }
+
+    fn document_tabs(&mut self, panel: &PanelId) -> Vec<DocumentTab> {
+        self.with_panel(panel, |p, cx| p.document_tabs(cx))
+    }
+
+    fn document_tab_action(&mut self, panel: &PanelId, key: &str, action: DocumentTabAction) {
+        self.with_panel(panel, |p, cx| p.document_tab_action(key, action, cx));
     }
 
     fn ui(&mut self, ui: &mut Ui, panel: &PanelId) {
@@ -2295,71 +2320,28 @@ mod tests {
         assert_eq!(wb.workspaces().count(), 3);
         assert!(wb.handle(&Invocation::new(ids::EDIT_WORKSPACES), &cx));
         frame(&mut wb, vec![]);
-        wb.show_role_picker();
-        frame(&mut wb, vec![]);
     }
 
-    /// Issue #112: while the modal welcome / role picker is open, shortcuts
-    /// and panel keys do not reach the project behind it.
+    /// Issue #112: while a modal dialog (here: naming a new workspace) is
+    /// open, shortcuts and panel keys do not reach the project behind it.
     #[test]
     fn no_shortcuts_behind_a_modal() {
         let (kinds, presets, keymaps, actions) = registries();
         let mut wb =
             Workbench::with_registries(kinds, presets, keymaps, actions, WorkbenchState::default());
         let ctx = crate::testing::ctx_with_fonts();
-        wb.show_role_picker();
+        wb.dialogs.start_naming();
         frame_in(&ctx, &mut wb, vec![]);
         assert!(frame_in(&ctx, &mut wb, vec![key(Key::U, Modifiers::NONE)]).is_empty());
         assert!(crate::panel::modal_open(&ctx));
         frame_in(&ctx, &mut wb, vec![key(Key::Escape, Modifiers::NONE)]);
-        assert!(!wb.role_picker_open());
+        assert!(!wb.dialogs.naming_workspace());
         frame_in(&ctx, &mut wb, vec![]);
         assert!(!crate::panel::modal_open(&ctx));
         assert_eq!(
             frame_in(&ctx, &mut wb, vec![key(Key::U, Modifiers::NONE)]),
             vec![Invocation::new("layer.reveal_keyframes")]
         );
-    }
-
-    #[test]
-    fn role_picker_closes_on_escape_and_outside_click() {
-        let (kinds, presets, keymaps, actions) = registries();
-        let mut wb =
-            Workbench::with_registries(kinds, presets, keymaps, actions, WorkbenchState::default());
-        let ctx = crate::testing::ctx_with_fonts();
-        let pointer = |pos: egui::Pos2, pressed: bool| {
-            vec![
-                Event::PointerMoved(pos),
-                Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: Modifiers::NONE,
-                },
-            ]
-        };
-        wb.show_role_picker();
-        for _ in 0..3 {
-            frame_in(&ctx, &mut wb, vec![]);
-        }
-        assert!(wb.role_picker_open());
-        // A click inside the dialog keeps it open.
-        let inside = egui::pos2(700.0, 450.0);
-        frame_in(&ctx, &mut wb, pointer(inside, true));
-        frame_in(&ctx, &mut wb, pointer(inside, false));
-        assert!(wb.role_picker_open());
-        frame_in(&ctx, &mut wb, vec![key(Key::Escape, Modifiers::NONE)]);
-        assert!(!wb.role_picker_open());
-        assert_eq!(wb.active_workspace(), "one", "closing keeps the workspace");
-
-        wb.show_role_picker();
-        for _ in 0..3 {
-            frame_in(&ctx, &mut wb, vec![]);
-        }
-        let outside = egui::pos2(20.0, 880.0);
-        frame_in(&ctx, &mut wb, pointer(outside, true));
-        frame_in(&ctx, &mut wb, pointer(outside, false));
-        assert!(!wb.role_picker_open());
     }
 
     #[test]

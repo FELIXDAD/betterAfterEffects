@@ -1701,7 +1701,9 @@ pub(crate) fn record_output_pass(
             },
         ],
     });
-    let [w, h] = image.texel_size();
+    // The whole target: export Crop can make it larger or smaller than the
+    // image; texels outside the image are transparent.
+    let (w, h) = (target.texture().width(), target.texture().height());
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("bae-render.output"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {

@@ -18,9 +18,10 @@ pub struct SetTrackMatteParams {
     pub layers: Vec<PrimPath>,
     /// none, alpha, alpha_inverted, luma or luma_inverted.
     pub matte: String,
-    /// The matte layer (another layer of the same comp). Omitted: unchanged (a
-    /// layer without one uses the layer above). Its Video switch is turned off, as
-    /// AE does when a layer becomes a matte.
+    /// The matte layer (another layer of the same comp). Omitted: unchanged; a
+    /// layer without one gets the layer above (AE 2023+: without a matte layer
+    /// the type does nothing). Its Video switch is turned off, as AE does when a
+    /// layer becomes a matte.
     #[serde(default)]
     pub source: Option<PrimPath>,
 }
@@ -46,13 +47,33 @@ impl Command for SetTrackMatte {
                 return Err(fail(format!("{s} is not a layer of the same comp")));
             }
         }
+        let mut sources = Vec::new();
         for l in &p.layers {
             set(tx, l, "track_matte", Value::Enum(p.matte.clone()))?;
-            if let Some(s) = &p.source {
+            let current = tx.stage().prim(l).and_then(|v| {
+                v.value("track_matte_layer")
+                    .and_then(|v| v.as_prim_ref().cloned())
+            });
+            let source = match (&p.source, current) {
+                (Some(s), _) => Some(s.clone()),
+                (None, Some(_)) => None,
+                // A type without a matte layer would do nothing: the layer above.
+                (None, None) if p.matte != "none" => query::owning_comp(tx.stage(), l)
+                    .map(|comp| query::comp_layers(tx.stage(), &comp))
+                    .and_then(|all| {
+                        let i = all.iter().position(|x| x == l)?;
+                        all.get(i.checked_sub(1)?).cloned()
+                    }),
+                (None, None) => None,
+            };
+            if let Some(s) = source {
                 set(tx, l, "track_matte_layer", Value::PrimRef(s.clone()))?;
+                if !sources.contains(&s) {
+                    sources.push(s);
+                }
             }
         }
-        if let Some(s) = &p.source {
+        for s in &sources {
             set(tx, s, "enabled", Value::Bool(false))?;
         }
         Ok(())

@@ -59,6 +59,7 @@ pub(crate) const MENU_ZH: &[(&str, &str)] = &[
     ("New Comp from Selection...", "基于所选项新建合成..."),
     ("Dependencies", "整理工程(文件)"),
     ("Collect Files...", "收集文件..."),
+    ("Package Project...", "打包项目..."),
     ("Consolidate All Footage", "整合所有素材"),
     ("Remove Unused Footage", "删除未用过的素材"),
     ("Reduce Project", "减少项目"),
@@ -76,6 +77,10 @@ pub(crate) const MENU_ZH: &[(&str, &str)] = &[
     ("Movie...", "影片..."),
     ("Set Proxy", "设置代理"),
     ("Interpret Footage", "解释素材"),
+    (
+        "Click to open Project Settings and adjust project render settings.",
+        "单击以打开“项目设置”并调整项目渲染设置。",
+    ),
     ("Main...", "主要..."),
     ("Proxy...", "代理..."),
     ("Remember Interpretation", "记住解释"),

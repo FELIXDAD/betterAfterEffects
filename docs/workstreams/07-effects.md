@@ -174,3 +174,10 @@ Particle World 和 Particle Systems II 共用 GPU 粒子引擎。出生率的时
 ### 3D 摄像机跟踪器
 
 [#767](https://github.com/FELIXDAD/betterAfterEffects/pull/767) 在后台跟踪素材特征，解算逐帧摄像机和焦距。[#772](https://github.com/FELIXDAD/betterAfterEffects/pull/772) 在查看器中显示跟踪点，支持框选、设置地平面和原点，以及从选点创建图层和摄像机。一次撤销可移除该次创建的图层和关键帧。两项功能排在 0.1.0 发布后评审。
+
+
+### 多层 EXR 的 Cryptomatte 与 EXtractoR
+
+素材导入只解码画面需要的 part。效果按所选通道请求原始采样，保留浮点 ID 的位模式，并在 GPU 上累加各排名的覆盖率。查看器支持单击替换、Shift 单击添加和 Alt 单击移除。EXtractoR 可以按图层或按分量选取通道，支持复制输入分量、黑白点和 UnMult。原生 AE 工程会还原两种效果的通道和选择设置。
+
+Windows RTX 5090 D v2 上，4096×1660 的两种效果各执行一次计算 pass。预热 5 帧后测量 12 帧，双 ID 遮罩的 GPU 中位耗时为 0.197 ms，四通道映射为 0.101 ms。两帧原生 PIZ、32 位预乘 RGBA EXR 逐像素比较，单选、追加、移除的遮罩以及两帧法线映射均与 AE 完全相同。回归测试在运行时生成 32 位 EXR，覆盖混合像素、两组排名、常量通道和缺失通道。

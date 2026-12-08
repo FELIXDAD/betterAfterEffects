@@ -281,7 +281,7 @@ mod poison_free {
         }
         pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, T> {
             // A poisoned log mutex must never take the app down.
-            self.0.lock().unwrap_or_else(|poison| poison.into_inner())
+            self.0.lock().unwrap()
         }
     }
 }

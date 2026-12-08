@@ -563,6 +563,7 @@ impl Attrs<'_> {
             _ => &[],
         };
         let color_stops = self.f64("color_stops", 2.0).max(0.0) as usize;
+        let opacity_stops = self.f64("opacity_stops", 0.0).max(0.0) as usize;
         let kind = match self.token("gradient_type").as_deref() {
             Some("radial") => GradientKind::Radial {
                 highlight_length: self.f64("highlight_length", 0.0),
@@ -574,7 +575,11 @@ impl Attrs<'_> {
             kind,
             start: point(self.vec2("start_point", [0.0, 0.0])),
             end: point(self.vec2("end_point", [100.0, 0.0])),
-            stops: Gradient::stops_from_ae(colors, color_stops),
+            stops: Gradient::stops_from_colors(&bae_model::gradient::GradientColors::parse(
+                colors,
+                color_stops,
+                opacity_stops,
+            )),
         }
     }
 }

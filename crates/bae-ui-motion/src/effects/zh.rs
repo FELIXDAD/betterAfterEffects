@@ -2,7 +2,12 @@
 //! see `bae_ui::i18n`; AE's Simplified Chinese UI terms).
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    (
+        "Click to select, Shift-click to add, Alt-click to remove",
+        "单击选择，Shift 加选，Alt 移除",
+    ),
     ("Source channels unavailable", "当前帧没有可用的素材通道"),
+    ("Layers", "图层"),
     ("Copy source", "复制源通道"),
     ("No object selected", "尚未选择物体"),
     (
@@ -34,10 +39,18 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Category", "类别"),
     ("Version", "版本"),
     ("Effect Manager", "效果管理器"),
+    // AE 26 zh_CN (`$$$/MediaCore/PluginManager/…`, `$$$/AE/PluginManager/…`).
+    ("Only Show Third-Party Effects", "仅显示第三方效果"),
+    ("Enable All", "全部启用"),
+    ("Disable All", "全部禁用"),
+    ("Last Crashed", "上一次崩溃"),
+    ("Support URL", "支持 URL"),
     (
-        "Changes take effect when BAE restarts.",
-        "更改将在重新启动 BAE 后生效。",
+        "You need to restart BAE for the changes to take effect.",
+        "您需要重新启动 BAE 才能使更改生效。",
     ),
+    ("Restart BAE", "重新启动 BAE"),
+    ("Restart Later", "稍后重启"),
     ("Built-in Effects", "内置效果"),
     // Effect commands (bae-motion `effect.*`).
     ("Apply Effect", "应用效果"),

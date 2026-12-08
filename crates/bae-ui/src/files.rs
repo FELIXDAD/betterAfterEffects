@@ -77,11 +77,11 @@ pub struct ProjectFile(Arc<std::sync::Mutex<Option<PathBuf>>>);
 
 impl ProjectFile {
     pub fn get(&self) -> Option<PathBuf> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.0.lock().unwrap().clone()
     }
 
     pub fn set(&self, path: Option<PathBuf>) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = path;
+        *self.0.lock().unwrap() = path;
     }
 }
 

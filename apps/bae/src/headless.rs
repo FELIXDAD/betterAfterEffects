@@ -181,14 +181,17 @@ fn render_offscreen(
         let output = egui_ctx.run_ui(input, |ui| {
             invocations = workspace.ui(ui, &status, &document, resources);
         });
-        // `BAE_SMOKE_INVOKE=<action>[,<action>…]`: run actions after the first
-        // frame (screenshots of dialogs, e.g. `motion.comp.composition_settings`).
-        if frame == 1
-            && let Some(ids) = std::env::var_os("BAE_SMOKE_INVOKE")
+        // `BAE_SMOKE_INVOKE=<action>[,<action>…][|<action>…]`: run actions after
+        // the first frame (screenshots of dialogs, e.g.
+        // `motion.comp.composition_settings`); each `|` group a frame later
+        // (select a layer, then open its dialog).
+        let group = (frame as usize).checked_sub(1);
+        if let (Some(group), Some(ids)) = (group, std::env::var_os("BAE_SMOKE_INVOKE"))
+            && let Some(ids) = ids.to_string_lossy().split('|').nth(group)
         {
             // `<action>{json params}` passes parameters, e.g.
             // `app.settings{"page":"appearance"}`.
-            for id in ids.to_string_lossy().split(',').filter(|s| !s.is_empty()) {
+            for id in split_actions(ids).into_iter().filter(|s| !s.is_empty()) {
                 let (id, params) = id.split_at(id.find('{').unwrap_or(id.len()));
                 invocations.push(match serde_json::from_str(params) {
                     Ok(params) => bae_ui::Invocation::with_params(id.trim(), params),
@@ -212,7 +215,69 @@ fn render_offscreen(
                 workspace.show_settings(inv.params.get("page").and_then(|p| p.as_str()));
                 continue;
             }
-            if let Some(rest) = workspace.handle(inv, &document, resources) {
+            // `smoke.select{"layers":[...],"items":[...]}`: the selection a
+            // dialog works on (screenshots of Layer Settings and the like).
+            if inv.id == "smoke.select" {
+                if let Some(session) = resources.get::<bae_ui_motion::SharedSession>() {
+                    let paths = |key: &str| -> Vec<bae_model::PrimPath> {
+                        inv.params[key]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|p| p.as_str())
+                            .filter_map(|p| bae_model::PrimPath::new(p).ok())
+                            .collect()
+                    };
+                    let mut layers = paths("layers");
+                    // Or by name, in the active comp ("names": ["Light 1"]).
+                    let comp = session.lock().active_comp.clone();
+                    if let (Some(names), Some(comp)) = (inv.params["names"].as_array(), comp) {
+                        let stage = document.stage();
+                        for layer in bae_motion::query::comp_layers(stage, &comp) {
+                            let name = bae_motion::query::display_name_of(stage, &layer);
+                            if names.iter().any(|n| n.as_str() == Some(name.as_str())) {
+                                layers.push(layer);
+                            }
+                        }
+                    }
+                    let mut s = session.lock();
+                    s.selected_layers = layers;
+                    s.selected_items = paths("items");
+                }
+                continue;
+            }
+            let Some(rest) = workspace.handle(inv, &document, resources) else {
+                continue;
+            };
+            // File commands as in the shell, without file dialogs: their
+            // questions and errors are alerts (screenshots of them).
+            if crate::files::is_file_command(&rest.id) {
+                let mut none = crate::files::NoDialogs;
+                let mut asking = crate::files::Asking::new(&mut none, &rest);
+                let outcome = crate::files::run(&mut document, &mut asking, &rest, None);
+                for alert in asking.alerts(&rest) {
+                    workspace.alert(alert);
+                }
+                // As the shell, read at once (no worker).
+                if let Some(crate::files::FileOutcome::Read(path)) = outcome {
+                    let lookup = bae_ui_motion::ae_effect_lookup(resources);
+                    match crate::files::read_project(&path, &lookup) {
+                        Ok((opened, Some(_))) => document.replace_from_ae(opened, &path),
+                        Ok((opened, None)) => document.replace(opened),
+                        Err(error) => workspace.alert(crate::ui::PendingAlert::new(
+                            bae_ui::dialog::Alert::ok(
+                                bae_ui::dialog::AlertKind::Error,
+                                crate::files::open_error(&path, &error),
+                            ),
+                        )),
+                    }
+                }
+                continue;
+            }
+            // What no panel takes is a model command, as in the shell.
+            if let crate::document::Outcome::Unknown | crate::document::Outcome::Failed(_) =
+                document.run(&rest)
+            {
                 tracing::debug!("headless: unhandled `{}`", rest.id);
             }
         }
@@ -299,4 +364,24 @@ pub fn recovery_dir(app: &App) -> std::path::PathBuf {
     app.resource::<bae_platform::AppDirs>()
         .map(|d| d.data.join("Crash Recovery"))
         .unwrap_or_else(std::env::temp_dir)
+}
+
+/// `a,b{"x":1,"y":2},c` → `a`, `b{"x":1,"y":2}`, `c`: commas inside JSON
+/// parameters do not split.
+fn split_actions(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut depth, mut start) = (0i32, 0);
+    for (i, c) in text.char_indices() {
+        match c {
+            '{' | '[' => depth += 1,
+            '}' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(&text[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&text[start..]);
+    out
 }

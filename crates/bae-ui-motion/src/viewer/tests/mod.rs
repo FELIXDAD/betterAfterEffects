@@ -36,6 +36,8 @@ fn path(v: &serde_json::Value) -> PrimPath {
 impl H {
     /// A 640×360 comp, open in the viewer; nothing selected.
     fn new() -> Self {
+        // No test opens the browser, Finder or Explorer.
+        bae_platform::record_launches();
         let mut reg = CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut reg);
         let mut resources = Resources::new();
@@ -398,6 +400,33 @@ impl H {
             other => panic!("{other:?}"),
         }
     }
+
+    /// Waits for the font scan: the type tool places the insertion point by
+    /// the laid out text.
+    fn fonts(&self) {
+        self.layout(&bae_model::TextDocument::new(
+            "A",
+            bae_motion::text::DEFAULT_FONT,
+            12.,
+        ));
+    }
+
+    /// `doc` laid out as the viewer does (the shared fonts can be busy for a
+    /// moment: other tests lay out too).
+    fn layout(&self, doc: &bae_model::TextDocument) -> bae_text::TextLayout {
+        crate::ae_panels::character::prewarm();
+        let start = std::time::Instant::now();
+        loop {
+            if let Some(l) = crate::ae_panels::character::hit_layout(doc) {
+                return l;
+            }
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(15),
+                "font scan"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
 }
 
 impl H {
@@ -453,6 +482,21 @@ impl H {
     }
 }
 
+/// The corners of each layer outlined AE's way in the last frame (four
+/// open three-point lines per layer, [`super::outlines`]): how many layers.
+fn corner_marks(h: &H) -> usize {
+    fn count(shape: &egui::Shape) -> usize {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().map(count).sum(),
+            egui::Shape::Path(p) if !p.closed && p.points.len() == 3 => 1,
+            _ => 0,
+        }
+    }
+    let lines: usize = h.shapes.iter().map(|s| count(&s.shape)).sum();
+    assert_eq!(lines % 4, 0, "{lines} corner lines");
+    lines / 4
+}
+
 fn tool_action(h: &H, id: &str, params: serde_json::Value) -> PanelRequests {
     use bae_ui::ActionHandler as _;
     let mut requests = PanelRequests::default();
@@ -472,15 +516,18 @@ fn tool_action(h: &H, id: &str, params: serde_json::Value) -> PanelRequests {
 }
 
 mod context_menu;
+mod continuity;
 mod display;
 mod drag;
 mod effect_points;
+mod first_drag;
 mod free_transform;
 mod guides;
 mod masks;
 mod motion_sketch;
 mod navigation;
 mod navigator;
+mod outlines;
 mod parity;
 mod pen;
 mod puppet;

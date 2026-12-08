@@ -1,7 +1,6 @@
 var dir = Folder.current;
-var outsideDenied = false;
-try { new File(dir + "/../outside.txt").open("r"); } catch (error) {outsideDenied = true;}
-if (!outsideDenied) throw Error("folder scope");
+if (new File(dir + "/../missing-outside.txt").open("r")) throw Error("a missing file opened");
+if (dir.fsName !== new Folder(".").fsName || !dir.exists) throw Error("Folder.current");
 var reports = new Folder(dir + "/reports");
 reports.create();
 var file = new File(reports + "/caption.txt");

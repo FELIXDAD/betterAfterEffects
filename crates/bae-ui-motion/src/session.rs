@@ -75,6 +75,7 @@ pub struct Playback {
     pub comp: PrimPath,
     pub(crate) shortcut: PreviewShortcut,
     pub(crate) caching: Option<CachePass>,
+    pub(crate) cache_report: Option<CacheReport>,
     started: Instant,
     /// The frame shown and the frame this run started from (comp frames).
     frame: i64,
@@ -83,6 +84,10 @@ pub struct Playback {
     /// Frames per second of the clock: Preview ▸ Frame Rate (the comp's on Auto).
     fps: f64,
     ordinal: u64,
+    /// A deadline passed before its requested video frame reached the surface.
+    waiting_for_picture: bool,
+    /// The FIFO surface refreshes at the preview rate.
+    display_clock: bool,
     /// The work area this run was started for: editing it restarts playback.
     work_area: TimeRange,
     revision: Option<u64>,
@@ -138,6 +143,10 @@ pub enum PreviewRange {
     #[default]
     WorkAreaExtended,
     EntireDuration,
+    /// The `n` frames up to and including the current time (AE's Alt+Numpad
+    /// 0, 5 frames); not a Preview panel choice.
+    #[serde(skip)]
+    Before(u32),
 }
 
 impl PreviewRange {
@@ -157,6 +166,12 @@ impl PreviewRange {
                 TimeRange::new(start, stop)
             }
             PreviewRange::EntireDuration => TimeRange::new(Time::ZERO, info.duration),
+            PreviewRange::Before(n) => {
+                let frame = info.frame_duration();
+                let end = (now + frame).min(info.duration.max(frame));
+                let start = Time((end.0 - frame.0 * i64::from(n.max(1))).max(0));
+                TimeRange::new(start, end)
+            }
         }
     }
 }
@@ -193,6 +208,20 @@ impl PreviewShortcut {
         }
         options
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CacheEnd {
+    Complete,
+    Capacity,
+    Unavailable,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CacheReport {
+    pub reason: CacheEnd,
+    pub retained: i64,
+    pub requested: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -453,6 +482,7 @@ pub struct Session {
     /// opened through (double-clicking pre-comp layers), the containing comp
     /// first.
     pub(crate) comp_flow: Vec<PrimPath>,
+    pub(crate) mini_flow_options: crate::timeline::navigation::FlowOptions,
     pub(crate) mini_flow: Option<crate::timeline::navigation::MiniFlow>,
     times: HashMap<PrimPath, Time>,
     pub selected_layers: Vec<PrimPath>,
@@ -665,7 +695,7 @@ impl SharedSession {
     }
 
     pub fn lock(&self) -> MutexGuard<'_, Session> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.lock().unwrap()
     }
 
     /// A new or opened project in the same window: fresh view state on this
@@ -689,17 +719,27 @@ impl SharedSession {
         *s = fresh;
     }
 
-    /// Called on a background thread. Device negotiation may block in the OS.
-    fn open_audio(&self) -> Result<(), String> {
+    /// Called on a background thread. Device negotiation may block in the OS
+    /// (for long on a busy machine: the thread runs at utility QoS), so the
+    /// session is held only between driver calls: an app dropped meanwhile
+    /// frees its session, and the device opened for it is closed.
+    fn open_audio(session: &WeakSession) -> Result<(), String> {
         bae_gpu::warm_up::lower_priority();
         let devices = bae_media::playback::OutputDevices::enumerate();
-        self.lock().output_devices = Arc::new(devices);
+        let Some(shared) = session.upgrade() else {
+            return Ok(());
+        };
+        shared.lock().output_devices = Arc::new(devices);
+        let mut config = shared.lock().output_config.clone();
+        drop(shared);
         loop {
-            let config = self.lock().output_config.clone();
             let device = bae_media::playback::AudioOutput::open_with(&config);
-            let mut s = self.lock();
+            let Some(shared) = session.upgrade() else {
+                return Ok(());
+            };
+            let mut s = shared.lock();
             if s.output_config != config {
-                drop(s);
+                config = s.output_config.clone();
                 continue;
             }
             s.opening_audio = false;
@@ -753,15 +793,18 @@ impl SharedSession {
         }
         s.refreshing_devices = true;
         drop(s);
-        let session = self.clone();
+        // Weak, like the device worker: enumerating may block in the OS.
+        let session = self.downgrade();
         if std::thread::Builder::new()
             .name("bae-audio-endpoints".into())
             .spawn(move || {
                 bae_gpu::warm_up::lower_priority();
                 let devices = Arc::new(bae_media::playback::OutputDevices::enumerate());
-                let mut s = session.lock();
-                s.output_devices = devices;
-                s.refreshing_devices = false;
+                if let Some(shared) = session.upgrade() {
+                    let mut s = shared.lock();
+                    s.output_devices = devices;
+                    s.refreshing_devices = false;
+                }
             })
             .is_err()
         {
@@ -787,11 +830,11 @@ impl SharedSession {
     }
 
     fn spawn_audio_worker(&self) {
-        let session = self.clone();
+        let session = self.downgrade();
         if let Err(error) = std::thread::Builder::new()
             .name("bae-audio-device".into())
             .spawn(move || {
-                if let Err(error) = session.open_audio() {
+                if let Err(error) = Self::open_audio(&session) {
                     tracing::warn!(%error, "Audio output unavailable");
                 }
             })
@@ -823,7 +866,8 @@ impl SharedSession {
 /// Module setup already started the device. As the first warm-up task this
 /// only reopens a failed or lost one, on its own thread, so it never holds up
 /// the GPU tasks.
-impl bae_gpu::WarmUp for SharedSession {
+/// Weak: the warm-up thread keeps its tasks while it runs them all.
+impl bae_gpu::WarmUp for WeakSession {
     fn name(&self) -> &str {
         "audio output"
     }
@@ -833,7 +877,9 @@ impl bae_gpu::WarmUp for SharedSession {
     }
 
     fn run(&self, _gpu: &Arc<bae_gpu::GpuContext>) -> Result<(), String> {
-        self.start_audio();
+        if let Some(session) = self.upgrade() {
+            session.start_audio();
+        }
         Ok(())
     }
 }
@@ -952,6 +998,11 @@ impl Session {
         self.times.get(comp).copied().unwrap_or(Time::ZERO)
     }
 
+    /// The layer opened in the Layer panel (from the Timeline), if any.
+    pub fn opened_layer(&self) -> Option<&PrimPath> {
+        self.layer_panel.as_ref()
+    }
+
     /// Current time of the active comp.
     pub fn active_time(&self) -> Time {
         self.active_comp
@@ -985,7 +1036,7 @@ impl Session {
     /// clock waits for it ([`PREROLL_MAX`] at most) instead of skipping it.
     /// Sound drives its own clock and is not held.
     pub(crate) fn hold_first_frame(&mut self, ready: bool) {
-        if self.audio_clock {
+        if self.audio_clock || self.preview_options().skip == 0 {
             return;
         }
         if let Some(pb) = &mut self.playback
@@ -1003,6 +1054,7 @@ impl Session {
             pb.start = pb.frame;
             pb.started = Instant::now();
             pb.ordinal = 0;
+            pb.waiting_for_picture = false;
             self.playback_stats = PlaybackStats {
                 sample: Some(pb.started),
                 ..Default::default()
@@ -1313,6 +1365,9 @@ impl Session {
             return;
         };
         let range_changed = old.range != options.range;
+        if range_changed || old.skip != options.skip || old.resolution != options.resolution {
+            pb.cache_report = None;
+        }
         if range_changed {
             pb.range = range;
         }
@@ -1330,7 +1385,12 @@ impl Session {
             {
                 pb.caching = Some(CachePass::new(pb, &options));
             }
-        } else if range_changed || old.audio != options.audio || old.fps != options.fps {
+        } else if range_changed
+            || old.audio != options.audio
+            || old.fps != options.fps
+            || old.video != options.video
+            || old.skip != options.skip
+        {
             let range = pb.range;
             let at = if range.contains(now) {
                 now
@@ -1422,6 +1482,7 @@ impl Session {
         self.playback = Some(Playback {
             shortcut: self.preview.selected,
             caching: None,
+            cache_report: None,
             comp: info.path.clone(),
             started,
             frame,
@@ -1429,6 +1490,8 @@ impl Session {
             rate: info.frame_rate,
             fps,
             ordinal: 0,
+            waiting_for_picture: false,
+            display_clock: false,
             work_area: info.work_area,
             revision: None,
             range,
@@ -1494,6 +1557,23 @@ impl Session {
             output.stop();
             false
         }
+    }
+
+    /// Alt+Numpad 0: the `frames` frames up to and including the current time,
+    /// with the Numpad 0 shortcut's other settings (AE's "Preview number of
+    /// frames", 5 by default).
+    pub(crate) fn preview_frames_before(
+        &mut self,
+        cx: &bae_ui::PanelContext<'_>,
+        info: &CompInfo,
+        frames: u32,
+    ) {
+        let mut options = self.preview.profiles[PreviewShortcut::Numpad as usize].clone();
+        options.range = PreviewRange::Before(frames);
+        options.from_current = false;
+        self.next_options = Some(options);
+        self.preview(cx, info);
+        self.next_options = None;
     }
 
     /// Composition ▸ Preview ▸ Audio: the comp's sound alone (the viewer
@@ -1712,6 +1792,9 @@ impl Session {
         {
             pass.next = pass.first;
         }
+        if pb.revision.is_some() {
+            pb.cache_report = None;
+        }
         pb.revision = Some(stage.revision());
         let Some(info) = query::comp_info(stage, &pb.comp) else {
             self.stop();
@@ -1734,11 +1817,39 @@ impl Session {
         }
     }
 
+    /// A Skip 0 video preview needs FIFO so the swapchain cannot discard a
+    /// submitted picture in favor of a newer one.
+    pub fn ordered_preview(&self) -> bool {
+        self.playback.as_ref().is_some_and(|p| p.caching.is_none())
+            && self.preview_options().video
+            && self.preview_options().skip == 0
+    }
+
+    /// When the surface and the preview have the same frequency, FIFO is
+    /// already the clock. A second sleep until the next vblank can miss it.
+    pub fn set_preview_refresh(&mut self, millihertz: Option<u32>) {
+        if let Some(pb) = self.playback.as_mut() {
+            let matched = millihertz.is_some_and(|hz| (f64::from(hz) - pb.fps * 1000.).abs() <= 2.);
+            if pb.display_clock && !matched {
+                let elapsed = Duration::from_secs_f64(pb.ordinal as f64 / pb.fps);
+                let now = Instant::now();
+                pb.started = now.checked_sub(elapsed).unwrap_or(now);
+            }
+            pb.display_clock = matched;
+        }
+    }
+
     pub fn playback_deadline(&self) -> Option<Instant> {
         self.playback
             .as_ref()
-            .filter(|p| p.caching.is_none())
-            .map(Playback::deadline)
+            .filter(|p| p.caching.is_none() && !p.waiting_for_picture)
+            .map(|p| {
+                if p.display_clock {
+                    p.started
+                } else {
+                    p.deadline()
+                }
+            })
     }
 
     /// Advance once before building the workspace. Ordinals count scheduled
@@ -1748,22 +1859,48 @@ impl Session {
     pub fn tick(&mut self, now: Instant) {
         let repeat = self.preview_options().repeat;
         let skip = self.preview_options().skip;
+        let each_picture = self.preview_options().video && skip == 0;
         let Some(pb) = self.playback.as_mut() else {
             return;
         };
         if pb.caching.is_some() {
             return;
         }
-        let mut finished = false;
-        if let Some(output) = self.output.as_ref().filter(|_| self.audio_clock) {
-            output.set_loop(repeat);
-            finished = output.finished();
-            let elapsed = Duration::from_secs_f64(output.elapsed().as_seconds().max(0.));
-            pb.started = now.checked_sub(elapsed).unwrap_or(now);
-        }
-        let ordinal = pb.ordinal_at(now).max(pb.ordinal);
         let stats = &mut self.playback_stats;
         stats.drawn = None;
+        let mut finished = false;
+        let output = self.output.as_ref().filter(|_| self.audio_clock);
+        if let Some(output) = output {
+            output.set_loop(repeat);
+        }
+        let ordinal = if each_picture {
+            let due = pb.deadline();
+            if now < due && !pb.display_clock {
+                return;
+            }
+            if stats.next_source <= pb.ordinal {
+                pb.waiting_for_picture = true;
+                if let Some(output) = output {
+                    output.hold_for_video(true);
+                }
+                return;
+            }
+            // Once late, start a fresh cadence at this picture. Keep the
+            // fractional deadline on ordinary refresh jitter.
+            let period = Duration::from_secs_f64(1.0 / pb.fps);
+            let late = now.saturating_duration_since(due);
+            if late >= period {
+                pb.started += late;
+            }
+            pb.ordinal + 1
+        } else {
+            if let Some(output) = output {
+                finished = output.finished();
+                let elapsed = Duration::from_secs_f64(output.elapsed().as_seconds().max(0.));
+                pb.started = now.checked_sub(elapsed).unwrap_or(now);
+            }
+            pb.ordinal_at(now).max(pb.ordinal)
+        };
         if ordinal == pb.ordinal && !finished {
             return;
         }
@@ -1792,13 +1929,23 @@ impl Session {
 
     /// Called by the viewer for the actual texture used in this UI pass.
     pub(crate) fn drew_preview(&mut self, actual: Time) {
-        self.playback_stats.drawn = Some(actual);
+        // Multiple viewers can paint the same comp in one UI pass.
+        // A late viewer must not overwrite an exact presentation.
+        if self
+            .playback
+            .as_ref()
+            .is_some_and(|pb| self.playback_stats.drawn != Some(pb.rate.frame_to_time(pb.frame)))
+        {
+            self.playback_stats.drawn = Some(actual);
+        }
     }
 
     /// Count only frames submitted to the native presentation surface.
     pub fn frame_presented(&mut self, now: Instant) {
-        let Some(pb) = &self.playback else { return };
         let skip = self.preview_options().skip;
+        let Some(pb) = self.playback.as_mut() else {
+            return;
+        };
         let stats = &mut self.playback_stats;
         if let Some(time) = stats.drawn.take() {
             let (first, last) = pb.frame_range();
@@ -1811,6 +1958,12 @@ impl Session {
                 stats.dropped += source - stats.next_source;
                 stats.next_source = source + 1;
                 stats.frames += 1;
+                if pb.waiting_for_picture && source == pb.ordinal {
+                    pb.waiting_for_picture = false;
+                    if let Some(output) = &self.output {
+                        output.hold_for_video(false);
+                    }
+                }
             }
         }
         let elapsed = now.duration_since(*stats.sample.get_or_insert(now));
@@ -1931,6 +2084,48 @@ mod tests {
     }
 
     #[test]
+    fn skip_zero_accepts_every_120_hz_presentation() {
+        let mut i = info();
+        i.frame_rate = FrameRate::FPS_120;
+        let mut s = Session::default();
+        s.play(&i);
+        let start = s.playback.as_ref().unwrap().started;
+        for frame in 0..120 {
+            let now =
+                start + Duration::from_secs_f64(frame as f64 / 120.) + Duration::from_micros(1);
+            s.tick(now);
+            let time = i.frame_rate.frame_to_time(frame);
+            assert_eq!(s.time(&i.path), time);
+            s.drew_preview(time);
+            s.frame_presented(now);
+        }
+        assert_eq!(s.playback_stats.next_source, 120);
+        assert_eq!(s.playback_stats.dropped, 0);
+    }
+
+    #[test]
+    fn fifo_at_the_preview_rate_needs_no_second_timer() {
+        let mut i = info();
+        i.frame_rate = FrameRate::FPS_120;
+        let mut s = Session::default();
+        s.play(&i);
+        let start = s.playback.as_ref().unwrap().started;
+        assert!(s.ordered_preview());
+        s.set_preview_refresh(Some(120_000));
+        for frame in 0..120 {
+            let time = i.frame_rate.frame_to_time(frame);
+            assert_eq!(s.time(&i.path), time);
+            let now = start + Duration::from_secs_f64(frame as f64 / 120.);
+            s.drew_preview(time);
+            s.frame_presented(now);
+            s.tick(now + Duration::from_millis(7));
+        }
+        assert_eq!(s.playback_stats.dropped, 0);
+        s.set_preview_refresh(Some(144_000));
+        assert!(!s.playback.as_ref().unwrap().display_clock);
+    }
+
+    #[test]
     fn presentation_counts_distinct_frames_across_lateness_loops_and_seeks() {
         let mut i = info();
         i.frame_rate = FrameRate::FPS_59_94;
@@ -1944,28 +2139,40 @@ mod tests {
         let next = s.playback_deadline().unwrap();
         s.tick(next - Duration::from_nanos(1));
         assert_eq!(s.time(&i.path), time(0));
-        s.tick(next);
-        // The first texture arrives after its deadline, then is presented twice.
-        for _ in 0..2 {
-            s.drew_preview(time(0));
-            s.frame_presented(next);
-        }
-        assert_eq!((s.playback_stats.frames, s.playback_stats.dropped), (1, 0));
-        s.tick(start + Duration::from_millis(51));
+        // A late producer holds even the first frame, across many deadlines.
+        let mut now = start + Duration::from_millis(500);
+        s.tick(now);
         assert_eq!(s.time(&i.path), time(0));
-        s.drew_preview(time(0));
-        s.frame_presented(start + Duration::from_millis(51));
-        assert_eq!((s.playback_stats.frames, s.playback_stats.dropped), (2, 2));
+        assert!(s.playback_deadline().is_none());
+        for (ordinal, frame) in [0, 1, 2, 0, 1, 2].into_iter().enumerate() {
+            assert_eq!(s.time(&i.path), time(frame));
+            s.drew_preview(time(frame));
+            s.frame_presented(now);
+            assert_eq!(s.playback_stats.next_source, ordinal as u64 + 1);
+            // Shown again: not another picture.
+            s.drew_preview(time(frame));
+            s.frame_presented(now + Duration::from_millis(1));
+            assert_eq!(s.playback_stats.next_source, ordinal as u64 + 1);
+            assert!(s.playback_deadline().is_some());
+            now += Duration::from_millis(75);
+            s.tick(now);
+            s.tick(now + Duration::from_millis(70));
+        }
+        assert_eq!(s.playback_stats.dropped, 0);
+        assert!(s.playback_stats.fps < 59.94);
         s.set_time(&i, time(1));
-        let seek = s.playback.as_ref().unwrap().started;
-        s.drew_preview(time(1));
-        s.frame_presented(seek);
-        assert_eq!((s.playback_stats.frames, s.playback_stats.dropped), (1, 0));
         s.preview.profiles[0].repeat = false;
-        s.tick(seek + Duration::from_secs(1));
+        now = s.playback.as_ref().unwrap().started + Duration::from_secs(1);
+        for frame in [1, 2] {
+            assert_eq!(s.time(&i.path), time(frame));
+            s.drew_preview(time(frame));
+            s.frame_presented(now);
+            now += Duration::from_secs(1);
+            s.tick(now);
+        }
         assert!(!s.is_playing());
         assert_eq!(s.time(&i.path), time(2));
-        assert_eq!(s.playback_stats.dropped, 1);
+        assert_eq!(s.playback_stats.dropped, 0);
     }
 
     /// Waits for a device open started by `retry_audio` (no device in CI).

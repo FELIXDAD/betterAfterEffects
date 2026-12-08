@@ -102,19 +102,18 @@ impl RenderComp {
     /// camera for this comp size.
     pub fn view_camera(&self) -> Camera {
         self.camera
-            .unwrap_or_else(|| Camera::default_for(self.width, self.height))
+            .unwrap_or_else(|| Camera::default_for(self.width, self.height, self.pixel_aspect))
     }
 
     /// The camera at motion-blur sample `k` (the frame's camera when the comp
     /// has no samples).
     pub fn sample_camera(&self, k: usize) -> Camera {
         match &self.motion_blur {
-            Some(mb) => mb
-                .cameras
-                .get(k)
-                .copied()
-                .flatten()
-                .unwrap_or_else(|| Camera::default_for(self.width, self.height)),
+            Some(mb) => {
+                mb.cameras.get(k).copied().flatten().unwrap_or_else(|| {
+                    Camera::default_for(self.width, self.height, self.pixel_aspect)
+                })
+            }
             None => self.view_camera(),
         }
     }
@@ -376,12 +375,14 @@ impl RenderLayer {
         };
         let footage = FootageRef {
             asset: mask.path.clone(),
+            name: mask.path.name().to_owned(),
             file: assets.file(&view).ok().flatten(),
             size: Some(size),
             source_time: Time::ZERO,
             sequence: None,
             alphabetical: false,
             file_revision: bae_model::asset::file_revision(&view),
+            exr_root_rgba: false,
             psd_layer: Some(selection),
             blend: None,
             proxy_of: None,
@@ -673,7 +674,7 @@ pub enum LayerContent {
 pub struct ModelRef {
     /// The `Asset` prim.
     pub asset: PrimPath,
-    /// The resolved file (`None` when missing; renders nothing and warns).
+    /// The resolved file (`None` when missing: colour bars are drawn).
     pub file: Option<PathBuf>,
 }
 
@@ -722,6 +723,7 @@ impl LayerContent {
                 f.source_time.hash(h);
                 f.sequence.hash(h);
                 f.psd_layer.hash(h);
+                f.exr_root_rgba.hash(h);
                 f.file_revision.hash(h);
                 f.blend.hash(h);
                 if f.proxy_of.is_some() {
@@ -740,11 +742,29 @@ impl LayerContent {
     }
 }
 
+/// An item's name: its `name` attribute, else its prim name.
+pub fn item_name(view: &bae_model::PrimView<'_>) -> String {
+    match view.value("name") {
+        Some(bae_model::Value::String(s)) if !s.is_empty() => s.clone(),
+        _ => view.name().to_owned(),
+    }
+}
+
+/// The name of the item at `path` (its prim name when it does not exist).
+pub fn item_name_of(stage: &bae_model::Stage, path: &PrimPath) -> String {
+    stage
+        .prim(path)
+        .map_or_else(|| path.name().to_owned(), |v| item_name(&v))
+}
+
 /// A footage frame (image file, image sequence or video frame).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FootageRef {
     /// The `Asset` prim.
     pub asset: PrimPath,
+    /// The item's name (AE writes it on the colour bars drawn when the file
+    /// is missing or cannot be read).
+    pub name: String,
     /// The resolved file (`None` when missing; renders nothing and warns).
     pub file: Option<PathBuf>,
     /// Pixel size if the evaluator knows it (from asset metadata); otherwise the
@@ -758,6 +778,8 @@ pub struct FootageRef {
     /// Sequence uses actual filenames sorted alphabetically.
     pub alphabetical: bool,
     pub file_revision: i64,
+    /// AE footage reads the unqualified RGBA channels of the first EXR part.
+    pub exr_root_rgba: bool,
     pub psd_layer: Option<bae_model::psd::LayerImage>,
     /// Frame blending, when the comp and layer switches are on.
     pub blend: Option<FrameBlend>,
@@ -989,11 +1011,13 @@ mod tests {
             p("/comps/main/layers/img"),
             LayerContent::Footage(FootageRef {
                 asset: p("/assets/img"),
+                name: "img".into(),
                 file: None,
                 size: None,
                 source_time: Time::ZERO,
                 sequence: None,
                 alphabetical: false,
+                exr_root_rgba: false,
                 psd_layer: None,
                 file_revision: 0,
                 blend: None,

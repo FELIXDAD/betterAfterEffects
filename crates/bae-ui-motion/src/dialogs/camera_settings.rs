@@ -377,12 +377,12 @@ impl CameraSettings {
             });
             dialog::row(ui, LW, tr("F-Stop:"), |ui| {
                 let mut s = if v.aperture > 0.0 {
-                    lens::f_stop(focal, v.aperture, self.film_h, wf)
+                    lens::f_stop(focal, v.aperture)
                 } else {
                     0.0
                 };
                 if fields::number(ui, &mut s, 0.01..=1.0e6, 2, "", tr("F-Stop")).changed() {
-                    v.aperture = lens::aperture(focal, s, self.film_h, wf);
+                    v.aperture = lens::aperture(focal, s);
                 }
             });
             dialog::row(ui, LW, tr("Blur Level:"), |ui| {
@@ -441,11 +441,7 @@ impl CameraSettings {
         // no 3D views yet, so it is shown greyed.
         let mut from_view = false;
         ui.add_enabled_ui(false, |ui| {
-            bae_ui::widgets::checkbox(
-                ui,
-                &mut from_view,
-                tr("Create Camera Based on Current View"),
-            );
+            bae_ui::widgets::checkbox(ui, &mut from_view, tr("Create Camera From Current View"));
         });
         ui.add_space(4.0);
         dialog::buttons(ui, !self.values.name.trim().is_empty())
@@ -494,7 +490,7 @@ pub(crate) const STRINGS: &[&str] = &[
     "Blur Level:",
     "Blur Level",
     "Comp Size",
-    "Create Camera Based on Current View",
+    "Create Camera From Current View",
     "Film Size:",
     "Film Size",
     "Focal Length:",

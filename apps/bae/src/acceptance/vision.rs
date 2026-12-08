@@ -7,10 +7,9 @@ fn roto_brush_layer_strokes_and_undo() {
     comp_with(&mut h, &["motion.layer.new.solid"]);
     let layer = h.state().layers()[0].clone();
     key(&mut h, Modifiers::ALT, Key::W);
-    h.state_mut().invoke(Invocation::with_params(
-        "window.panel",
-        serde_json::json!({"id":"layer"}),
-    ));
+    // Layer ▸ Open Layer (AE: the Layer panel shows a layer only once opened).
+    h.state_mut()
+        .invoke(Invocation::new(bae_ui_motion::actions::ids::OPEN_LAYER));
     settle(&mut h);
     let center = h.root().get_by_label("Object Matte Canvas").rect().center();
     drag(
@@ -98,10 +97,9 @@ fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
         "path":fx,"attr":"param:50001","time":0,"value":bae_model::Value::Vec2([0.,(2*dt) as f64])
     })));
     key(&mut h, Modifiers::ALT, Key::W);
-    h.state_mut().invoke(Invocation::with_params(
-        "window.panel",
-        serde_json::json!({"id":"layer"}),
-    ));
+    // Layer ▸ Open Layer (AE: the Layer panel shows a layer only once opened).
+    h.state_mut()
+        .invoke(Invocation::new(bae_ui_motion::actions::ids::OPEN_LAYER));
     settle(&mut h);
     h.state_mut().dispatch(Invocation::with_params(
         "project.set_settings",
@@ -115,9 +113,14 @@ fn freeze_bakes_frames_and_unfreeze_keeps_the_seed_stroke() {
         if h.query_by_label("Unfreeze").is_some() {
             break;
         }
+        // A failed generation ends the test at once, with the GPU it ran on.
+        if let Some(error) = bae_ui_motion::generation_failure(h.state().app.resources()) {
+            panic!("freeze failed on {}: {error}", gpu.summary());
+        }
         assert!(
             std::time::Instant::now() < until,
-            "freeze: {:?}",
+            "freeze on {}: {:?}",
+            gpu.summary(),
             painted_texts(&h)
         );
         std::thread::sleep(std::time::Duration::from_millis(30));
@@ -295,6 +298,9 @@ fn content_aware_fill_generates_a_masked_sequence_and_undo_removes_it() {
         if h.state().layers().len() == 2 {
             break;
         }
+        if let Some(error) = bae_ui_motion::generation_failure(h.state().app.resources()) {
+            panic!("fill failed: {error}");
+        }
         assert!(
             std::time::Instant::now() < until,
             "fill: {:?}",
@@ -406,6 +412,9 @@ fn reference_frame_is_a_whole_filled_still_that_the_fill_follows() {
         let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
         while h.state().layers().len() < layers {
             settle(h);
+            if let Some(error) = bae_ui_motion::generation_failure(h.state().app.resources()) {
+                panic!("fill failed: {error}");
+            }
             assert!(std::time::Instant::now() < until, "{:?}", painted_texts(h));
             std::thread::sleep(std::time::Duration::from_millis(25));
         }

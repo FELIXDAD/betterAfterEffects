@@ -428,9 +428,14 @@ fn project_panel_enter_renames_the_selected_item() {
 #[test]
 fn numpad_enter_opens_the_layer_instead_of_renaming() {
     let mut h = comp_with_solid();
+    let layer = h.state().layers()[0].clone();
     let at = layer_row(&h, "Dark Gray Solid 1");
     click_at(&mut h, at);
-    assert!(find_text(&h, "Layer Dark Gray Solid 1").is_none());
+    // AE: selecting a layer does not open it, and the Default workspace has
+    // no Layer panel until one is opened.
+    let opened = |h: &Ui| h.state().session().lock().opened_layer().cloned();
+    assert_eq!(opened(&h), None);
+    assert!(!layer_panel_open(&h), "the Layer panel is in the layout");
     for pressed in [true, false] {
         send(
             &mut h,
@@ -445,6 +450,8 @@ fn numpad_enter_opens_the_layer_instead_of_renaming() {
     }
     settle(&mut h);
     assert!(rename_field_value(&h).is_none(), "numpad Enter renamed");
+    assert_eq!(opened(&h), Some(layer));
+    assert!(layer_panel_open(&h), "the Layer panel opened");
     assert!(
         find_text(&h, "Layer Dark Gray Solid 1").is_some(),
         "{:?}",
@@ -546,17 +553,30 @@ fn enter_on_a_focused_button_does_not_start_a_rename() {
 #[test]
 fn double_click_on_a_layer_name_opens_the_layer_panel() {
     let mut h = comp_with_solid();
+    let layer = h.state().layers()[0].clone();
     let at = layer_row(&h, "Dark Gray Solid 1");
+    // AE's Default workspace has no Layer panel until a layer is opened.
+    assert!(!layer_panel_open(&h), "the Layer panel is in the layout");
     double_click_at(&mut h, at);
     assert_eq!(rename_field_value(&h), None, "no rename field");
-    assert!(
-        h.state()
-            .workspace
-            .open_panels()
-            .iter()
-            .any(|p| p.kind() == "layer"),
-        "the Layer panel opened"
+    assert!(layer_panel_open(&h), "the Layer panel opened");
+    assert_eq!(
+        h.state().session().lock().opened_layer().cloned(),
+        Some(layer)
     );
+    assert!(
+        find_text(&h, "Layer Dark Gray Solid 1").is_some(),
+        "{:?}",
+        painted_texts(&h)
+    );
+}
+
+fn layer_panel_open(h: &Ui) -> bool {
+    h.state()
+        .workspace
+        .open_panels()
+        .iter()
+        .any(|p| p.kind() == "layer")
 }
 
 /// Five layers; returns their timeline row positions top to bottom.

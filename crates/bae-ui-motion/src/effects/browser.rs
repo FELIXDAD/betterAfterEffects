@@ -189,7 +189,7 @@ impl EffectsPanel {
                                 || crate::drag_feedback::Ghost::of(&resp, 1),
                                 || EffectDrag::Preset(vec![r.build()].into()),
                             );
-                            if resp.double_clicked() { *apply = Some(vec![r.build()].into()); }
+                            if bae_ui::clicks::double_clicked(&resp) { *apply = Some(vec![r.build()].into()); }
                         }
                     }
                 });
@@ -486,7 +486,7 @@ impl Panel for EffectsPanel {
                                 if resp.clicked() {
                                     self.selection = Some(Selection::Preset(path.clone()));
                                 }
-                                if resp.double_clicked() {
+                                if bae_ui::clicks::double_clicked(&resp) {
                                     apply_preset = Some(entry.effects.clone());
                                 }
                             });
@@ -545,7 +545,7 @@ impl Panel for EffectsPanel {
                                 || crate::drag_feedback::Ghost::of(&resp, 1),
                                 || EffectDrag::Effect(e.match_name.clone()),
                             );
-                            if resp.double_clicked() {
+                            if bae_ui::clicks::double_clicked(&resp) {
                                 apply = Some(e.match_name.clone());
                             }
                         });

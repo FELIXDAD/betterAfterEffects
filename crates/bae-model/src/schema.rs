@@ -295,6 +295,9 @@ const LAYER: &[AttrDef] = &[
     choice("quality", "best", &["best", "draft", "wireframe"]),
     choice("sampling", "bilinear", &["bilinear", "bicubic"]),
     boolean("guide", false),
+    boolean("environment_layer", false).doc(
+        "AE Layer > Environment Layer: with the Cinema 4D renderer the layer shows only in reflections; Advanced 3D leaves it as it is.",
+    ),
     choice(
         "auto_orient",
         "off",
@@ -329,6 +332,13 @@ const LAYER: &[AttrDef] = &[
     float("text:last_margin", 0.0)
         .kinds(&["text"])
         .doc("Pixels along the path after the text."),
+    choice(
+        "text:fill_and_stroke",
+        "per_character",
+        crate::FillAndStroke::TOKENS,
+    )
+    .kinds(&["text"])
+    .doc("Text > More Options > Fill & Stroke: each character's own order, or every fill over every stroke (or under)."),
     choice("camera:type", "two_node", &["one_node", "two_node"]).kinds(&["camera"]),
     float("camera:zoom", 1777.8)
         .kinds(&["camera"])
@@ -656,9 +666,14 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("highlight_length", 0.0),
             float("highlight_angle", 0.0),
             AttrDef::new("colors", ValueType::FloatList, DefaultValue::None, true).doc(
-                "AE layout: [pos, r, g, b] per color stop, then [pos, alpha] per opacity stop.",
+                "AE layout: [pos, r, g, b] per color stop, then [pos, alpha] per opacity stop; \
+                 with opacity_stops set, then the midpoint (0–1 of the gap, 0.5 even) of each \
+                 pair of neighbouring color stops and opacity stops (bae_model::gradient).",
             ),
             int("color_stops", 2),
+            int("opacity_stops", 0).doc(
+                "Opacity stops in colors when midpoints follow them; 0: all the rest, no midpoints.",
+            ),
             float("opacity", 100.0),
             choice("fill_rule", "non_zero", &["non_zero", "even_odd"]),
             choice("blend_mode", "normal", SHAPE_BLEND),
@@ -675,6 +690,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("highlight_angle", 0.0),
             AttrDef::new("colors", ValueType::FloatList, DefaultValue::None, true),
             int("color_stops", 2),
+            int("opacity_stops", 0),
             float("opacity", 100.0),
             float("width", 2.0),
             choice("line_cap", "butt", &["butt", "round", "projecting"]),
@@ -1049,6 +1065,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             int("file:size", 0),
             int("file:mtime", 0),
             string("file:hash"),
+            time_none("file:trim_start").doc(
+                "Packaged trimmed clip: time of the item at the file's first frame (bae-package video trimming).",
+            ),
             int("width", 0),
             int("height", 0),
             rate("frame_rate", 30, 1),

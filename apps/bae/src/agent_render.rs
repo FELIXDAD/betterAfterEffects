@@ -8,7 +8,7 @@
 //! compiled by the startup warm-up; [`GpuFrames`] is a warm-up task too, so the
 //! read-back conversion is compiled in the background before an agent asks.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use bae_agent::{FrameRenderer, FrameRequest, RenderError, RgbaImage};
 use bae_app::Registry;
@@ -53,7 +53,7 @@ struct Cached {
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    mutex.lock().unwrap()
 }
 
 impl GpuFrames {
@@ -303,8 +303,9 @@ mod tests {
     /// background, at the asked size (skipped without a GPU).
     #[test]
     fn frames_show_the_comp() {
-        let Ok(gpu) = GpuContext::new_headless(GpuContextDescriptor::default()) else {
-            eprintln!("no GPU: skipped");
+        // Enabling the D3D12 debug layer on a second instance would remove
+        // the device the acceptance tests are rendering on.
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
             return;
         };
         let app = bae_app::AppBuilder::new().build();

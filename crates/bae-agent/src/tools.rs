@@ -28,6 +28,8 @@ pub const SUBLAYER_LIST: &str = "sublayer.list";
 pub const SUBLAYER_DIFF: &str = "sublayer.diff";
 pub const SCHEMA_GET: &str = "schema.get";
 pub const RENDER_FRAME: &str = "render.frame";
+pub const ATTRIBUTE_EVALUATE: &str = "attribute.evaluate";
+pub const SELECTION_GET: &str = "selection.get";
 pub const RENDER_CONTACT_SHEET: &str = "render.contact_sheet";
 pub const COMMAND_BATCH: &str = "command.batch";
 pub const HISTORY_UNDO: &str = "history.undo";
@@ -85,6 +87,20 @@ pub struct SchemaGetParams {
     /// Prim type, e.g. Comp, Layer, Mask, Effect. Omitted lists every built-in type.
     #[serde(default)]
     pub prim_type: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+pub struct AttributeEvaluateParams {
+    /// The prim the attribute is on (a layer, effect, mask, shape item …).
+    pub prim: PrimPath,
+    /// Attribute name, as prim_get lists it (position, opacity, …).
+    pub attr: String,
+    /// Comp frame (of the comp containing the prim), from 0 (default 0).
+    #[serde(default)]
+    pub frame: i64,
+    /// Several comp frames at once (at most 600); overrides frame.
+    #[serde(default)]
+    pub frames: Option<Vec<i64>>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
@@ -287,6 +303,20 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
             "Attribute names, value types, defaults, animatable flags and enum options of built-in prim types (Comp, Layer, Mask, Effect, shape items …). Use it before attr_set / key_set to get names and types right.",
             true,
             schema_of::<SchemaGetParams>(),
+        ),
+        builtin(
+            ATTRIBUTE_EVALUATE,
+            "Evaluate Attribute",
+            "The final value of an attribute at comp frames, as rendered: keyframes interpolated, expressions run, layer time (start, stretch, time remapping) applied. Use it to check animation numerically; prim_get shows what is authored.",
+            true,
+            schema_of::<AttributeEvaluateParams>(),
+        ),
+        builtin(
+            SELECTION_GET,
+            "Get Selection",
+            "What the user has selected in BAE: the comp in the Composition panel and its current frame, selected layers, Timeline properties and keyframes (frames in the layer's time), effects and Project panel items. Start here when the user says \"this layer\" or \"here\".",
+            true,
+            schema_of::<NoParams>(),
         ),
         builtin(
             RENDER_FRAME,

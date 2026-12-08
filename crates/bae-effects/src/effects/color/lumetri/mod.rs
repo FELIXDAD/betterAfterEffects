@@ -398,7 +398,7 @@ fn curve_samples(points: &mut Vec<[f64; 2]>, periodic: bool) -> [f64; 256] {
 const BASIC_BYTES: usize = HEADER + 3 * KNOTS * 4;
 const GRADING_BYTES: usize = CHROMA_OFFSET + CHROMA_GRID;
 
-pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
+pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     kernel(rt, format, true)?;
     kernel(rt, format, false)?;
     Ok(())

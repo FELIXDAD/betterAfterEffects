@@ -16,8 +16,7 @@ static SHADER: Shader = Shader {
 };
 
 pub(super) fn register(r: &mut Registry) {
-    r.prewarm.push(prewarm);
-    r.effects.push(builtin());
+    r.native(prewarm, [builtin()]);
 }
 fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     SHADER.kernel(rt, format)?;

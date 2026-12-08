@@ -170,6 +170,48 @@ fn two_apps_converge_through_a_shared_folder() {
     assert_eq!((a.conn.generation(), b.conn.generation()), (ga, gb));
 }
 
+/// A shared folder that goes away (a NAS share unmounted, a drive pulled
+/// out) takes the link offline instead of reading as empty; edits stay
+/// local and unsynced. Once the folder is back the link reconnects by
+/// itself and the edits made meanwhile reach the others. (Unix: Windows
+/// does not let a folder with an open lock file be moved away.)
+#[cfg(unix)]
+#[test]
+fn a_folder_that_goes_away_is_offline_until_it_is_back() {
+    let (tmp, dir) = project_dir();
+    let mut a = App::join(&dir, config("alice"));
+    let mut b = App::join(&dir, config("bob"));
+    wait("both online", LONG, || {
+        a.pump();
+        b.pump();
+        a.conn.is_online() && b.conn.is_online()
+    });
+
+    let away = tmp.path().join("Away.bae");
+    std::fs::rename(&dir, &away).unwrap();
+    wait("offline", LONG, || {
+        a.conn.pump(&mut a.stage);
+        !a.conn.is_online()
+    });
+    assert!(matches!(
+        a.conn.status().state,
+        ConnectionState::Offline { .. } | ConnectionState::Unresponsive { .. }
+    ));
+    a.set_opacity(3.0);
+    a.conn.pump(&mut a.stage);
+    assert!(a.conn.status().unsynced);
+
+    std::fs::rename(&away, &dir).unwrap();
+    wait("back, caught up", LONG, || {
+        a.conn.pump(&mut a.stage);
+        b.conn.pump(&mut b.stage);
+        a.conn.is_online()
+            && b.conn.is_online()
+            && !a.conn.status().unsynced
+            && b.opacity() == Some(Value::Float(3.0))
+    });
+}
+
 #[test]
 fn closing_writes_the_last_edits_to_the_folder() {
     let (_tmp, dir) = project_dir();

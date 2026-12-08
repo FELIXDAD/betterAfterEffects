@@ -3,23 +3,41 @@
 //! on the worker, including the stages reached by cross-project references.
 
 use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use bae_model::loro::{ExportMode, Frontiers, LoroDoc, PeerID};
 use bae_model::{Stage, Sublayer, SublayerId};
 
-/// A background thread's own copies of the project documents.
+/// Background copies of the project documents.
 ///
 /// A whole-state export reads every container of the document while holding
-/// its lock, and the UI thread reads the same document to draw. Restoring
-/// through replicas takes only the operations added since the last restore
-/// from the live document (a short read) and exports the state from the
-/// replica, which nothing else touches.
+/// its lock, and the UI thread writes to the same document: an edit committed
+/// meanwhile waits for it (seconds on a large project). Restoring through
+/// replicas takes only the operations added since the last restore from the
+/// live document (a short read) and exports the state from the replica,
+/// which nothing else touches.
 #[derive(Default)]
 pub(crate) struct Replicas {
-    docs: HashMap<(SublayerId, PeerID), LoroDoc>,
+    /// Each replica and when a restore last used it.
+    docs: HashMap<(SublayerId, PeerID), (LoroDoc, Instant)>,
 }
 
+/// How long the replica of a document no restore uses is kept (another
+/// window's project, or a closed one).
+const KEEP: Duration = Duration::from_secs(600);
+
+static SHARED: LazyLock<Mutex<Replicas>> = LazyLock::new(Mutex::default);
+
 impl Replicas {
+    /// The replicas all background renderers share. With one each, the live
+    /// preview's first restore (the first drag after opening) exported the
+    /// whole project from the live document, and the drag's commit waited
+    /// for it.
+    pub(crate) fn shared() -> MutexGuard<'static, Replicas> {
+        SHARED.lock().unwrap()
+    }
+
     /// The state of `live` at `version`, exported from the replica of `live`.
     fn state(
         &mut self,
@@ -29,7 +47,8 @@ impl Replicas {
     ) -> Result<Vec<u8>, String> {
         let key = (id.clone(), live.peer_id());
         let at = || ExportMode::StateOnly(Some(std::borrow::Cow::Borrowed(version)));
-        let synced = self.docs.get(&key).is_some_and(|replica| {
+        let synced = self.docs.get_mut(&key).is_some_and(|(replica, used)| {
+            *used = Instant::now();
             live.export(ExportMode::updates(&replica.oplog_vv()))
                 .is_ok_and(|ops| replica.import(&ops).is_ok())
         });
@@ -39,10 +58,10 @@ impl Replicas {
             let bytes = live.export(at()).map_err(|e| e.to_string())?;
             let replica = LoroDoc::new();
             replica.import(&bytes).map_err(|e| e.to_string())?;
-            self.docs.insert(key.clone(), replica);
+            self.docs.insert(key.clone(), (replica, Instant::now()));
             return Ok(bytes);
         }
-        let replica = &self.docs[&key];
+        let (replica, _) = &self.docs[&key];
         match replica.export(at()) {
             Ok(bytes) => Ok(bytes),
             Err(_) => {
@@ -97,38 +116,154 @@ impl PreviewSnapshot {
         state.finish()
     }
 
+    /// Whether `other` holds the same versions of the same documents: a
+    /// stage restored from one is the other's too.
+    pub(crate) fn same_version(&self, other: &Self) -> bool {
+        self.layers.len() == other.layers.len()
+            && self.external.len() == other.external.len()
+            && self
+                .layers
+                .iter()
+                .zip(&other.layers)
+                .all(|(a, b)| a.0 == b.0 && a.1.peer_id() == b.1.peer_id() && a.2 == b.2)
+            && self
+                .external
+                .iter()
+                .zip(&other.external)
+                .all(|(a, b)| a.0 == b.0 && a.1.same_version(&b.1))
+    }
+
+    /// Brings `stage`, restored from `base`, to this snapshot's version by
+    /// importing only the operations in between: on a large project a
+    /// restore takes seconds, an edit's operations milliseconds. `Ok(None)`
+    /// when that cannot be done (other documents, or not a later version);
+    /// after an error `stage` must be restored again.
+    pub(crate) fn update(
+        &self,
+        base: &Self,
+        stage: &mut Stage,
+    ) -> Result<Option<Vec<bae_model::StageEvent>>, String> {
+        use bae_model::loro::IdSpan;
+        let same_docs = self.layers.len() == base.layers.len()
+            && self.external.len() == base.external.len()
+            && self
+                .layers
+                .iter()
+                .zip(&base.layers)
+                .all(|(a, b)| a.0 == b.0 && a.1.peer_id() == b.1.peer_id())
+            && self
+                .external
+                .iter()
+                .zip(&base.external)
+                .all(|(a, b)| a.0 == b.0 && a.1.same_version(&b.1));
+        if !same_docs {
+            return Ok(None);
+        }
+        let mut updates = Vec::new();
+        for ((id, live, to), (_, _, from)) in self.layers.iter().zip(&base.layers) {
+            if to == from {
+                continue;
+            }
+            let (Some(to_vv), Some(from_vv)) =
+                (live.frontiers_to_vv(to), live.frontiers_to_vv(from))
+            else {
+                return Ok(None);
+            };
+            if !matches!(from_vv.partial_cmp(&to_vv), Some(std::cmp::Ordering::Less)) {
+                return Ok(None);
+            }
+            let spans: Vec<IdSpan> = to_vv
+                .iter()
+                .filter_map(|(peer, end)| {
+                    let start = from_vv.get(peer).copied().unwrap_or(0);
+                    (*end > start).then(|| IdSpan::new(*peer, start, *end))
+                })
+                .collect();
+            let bytes = live
+                .export(ExportMode::updates_in_range(spans))
+                .map_err(|e| e.to_string())?;
+            updates.push((id, to, bytes));
+        }
+        let mut events = Vec::with_capacity(updates.len());
+        for (id, to, bytes) in updates {
+            events.push(
+                stage
+                    .import_updates(id, &bytes)
+                    .map_err(|e| e.to_string())?,
+            );
+            let reached = stage.sublayer(id).map(|l| l.doc().state_frontiers());
+            if reached.as_ref() != Some(to) {
+                return Err(format!("{id:?} did not reach the snapshot's version"));
+            }
+        }
+        Ok(Some(events))
+    }
+
+    /// The stage at this snapshot's version, through the shared
+    /// [`Replicas`]: after the first restore, the live documents are only
+    /// asked for new operations. The replicas stay locked only while the
+    /// states are read, not while the stage is built from them (seconds on
+    /// a large project), so two renderers restoring at once barely wait.
     pub(crate) fn restore(&self) -> Result<Stage, String> {
-        self.restore_with(&mut Replicas::default())
+        let states = self.states_with(&mut Replicas::shared())?;
+        states.build()
     }
 
-    /// [`Self::restore`] through a background thread's [`Replicas`]: after
-    /// the first restore, the live documents are only asked for new
-    /// operations.
+    /// [`Self::restore`] through other replicas.
+    #[cfg(test)]
     pub(crate) fn restore_with(&self, replicas: &mut Replicas) -> Result<Stage, String> {
-        let mut used = Vec::new();
-        let stage = self.restore_into(replicas, &mut used);
-        // Documents of closed projects.
-        replicas.docs.retain(|key, _| used.contains(key));
-        stage
+        self.states_with(replicas)?.build()
     }
 
-    fn restore_into(
+    fn states_with(&self, replicas: &mut Replicas) -> Result<States, String> {
+        let mut used = Vec::new();
+        let states = self.states(replicas, &mut used);
+        // Documents of closed projects.
+        replicas
+            .docs
+            .retain(|key, (_, at)| used.contains(key) || at.elapsed() < KEEP);
+        states
+    }
+
+    fn states(
         &self,
         replicas: &mut Replicas,
         used: &mut Vec<(SublayerId, PeerID)>,
-    ) -> Result<Stage, String> {
+    ) -> Result<States, String> {
         let layers = self
             .layers
             .iter()
             .map(|(id, doc, version)| {
                 used.push((id.clone(), doc.peer_id()));
-                let bytes = replicas.state(id, doc, version)?;
-                Sublayer::from_snapshot(id.clone(), &bytes).map_err(|e| e.to_string())
+                Ok((id.clone(), replicas.state(id, doc, version)?))
             })
+            .collect::<Result<_, String>>()?;
+        let external = self
+            .external
+            .iter()
+            .map(|(name, project)| Ok((name.clone(), project.states(replicas, used)?)))
+            .collect::<Result<_, String>>()?;
+        Ok(States { layers, external })
+    }
+}
+
+/// The exported states of a snapshot's documents and of the projects it
+/// references.
+struct States {
+    layers: Vec<(SublayerId, Vec<u8>)>,
+    external: Vec<(String, States)>,
+}
+
+impl States {
+    fn build(self) -> Result<Stage, String> {
+        let layers = self
+            .layers
+            .into_iter()
+            .map(|(id, bytes)| Sublayer::from_snapshot(id, &bytes).map_err(|e| e.to_string()))
             .collect::<Result<Vec<_>, String>>()?;
         let mut stage = Stage::from_sublayers(layers).map_err(|e| e.to_string())?;
-        for (name, project) in &self.external {
-            stage.attach_project(name.clone(), project.restore_into(replicas, used)?);
+        for (name, project) in self.external {
+            stage.attach_project(name, project.build()?);
         }
         Ok(stage)
     }
@@ -179,5 +314,32 @@ mod tests {
         let third = PreviewSnapshot::take(&stage);
         assert_eq!(name(&third.restore_with(&mut replicas).unwrap()), "C");
         assert_eq!(name(&third.restore().unwrap()), "C");
+        assert!(third.same_version(&PreviewSnapshot::take(&stage)));
+        assert!(!second.same_version(&third));
+        // From the first version to the third by importing what was added.
+        let mut restored = first.restore().unwrap();
+        let events = third.update(&first, &mut restored).unwrap().unwrap();
+        assert_eq!(name(&restored), "C");
+        assert!(events.iter().any(|e| e.touches(&comp)));
+        assert!(
+            first.update(&third, &mut restored).unwrap().is_none(),
+            "not a later version"
+        );
+    }
+
+    /// Background renderers restore through one set of replicas: the second
+    /// one to restore a project reads its state from the replica, not from
+    /// the live document an edit may be waiting to write to.
+    #[test]
+    fn restores_share_the_replicas() {
+        let stage = Stage::new();
+        let snapshot = PreviewSnapshot::take(&stage);
+        snapshot.restore().unwrap();
+        let (id, doc, _) = &snapshot.layers[0];
+        assert!(
+            Replicas::shared()
+                .docs
+                .contains_key(&(id.clone(), doc.peer_id()))
+        );
     }
 }

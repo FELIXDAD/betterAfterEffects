@@ -6,7 +6,7 @@ pub mod align;
 pub mod character;
 pub mod info;
 pub mod paragraph;
-mod text_menu;
+pub(crate) mod text_menu;
 
 use bae_ui::PanelKind;
 
@@ -129,6 +129,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Set to White", "设置为白色"),
     ("Fill Color (Click to change)", "填充颜色（单击以更改）"),
     ("Stroke Color (Click to change)", "描边颜色（单击以更改）"),
+    ("Fill Color (Click to enable)", "填充颜色（单击以启用）"),
+    ("Stroke Color (Click to activate)", "描边颜色（单击以激活）"),
+    ("No Fill Color", "没有填充颜色"),
+    ("No Stroke Color", "没有描边颜色"),
     ("Swap Fill and Stroke", "交换填充和描边"),
     ("Text Color", "文本颜色"),
     ("Standard Vertical Roman Alignment", "标准垂直罗马对齐方式"),

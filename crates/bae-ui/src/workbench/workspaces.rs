@@ -17,7 +17,6 @@ const CUSTOM_PREFIX: &str = "user:";
 #[derive(Default)]
 pub(super) struct Dialogs {
     pub edit_open: bool,
-    pub role_picker: bool,
     new_title: Option<String>,
     focus_name: bool,
 }
@@ -62,17 +61,6 @@ impl Workbench {
         // Stable: ids in `order` first, the rest keep preset order.
         list.sort_by_key(|(id, _)| rank(id));
         self.workspaces = list;
-    }
-
-    /// Open the first-launch role picker (the shell calls this when there is no
-    /// saved workspace state yet).
-    pub fn show_role_picker(&mut self) {
-        self.dialogs.role_picker = true;
-    }
-
-    /// Whether the first-launch role picker is showing.
-    pub fn role_picker_open(&self) -> bool {
-        self.dialogs.role_picker
     }
 
     /// "Save as New Workspace": the current layout under a new name; switches to it.
@@ -169,9 +157,6 @@ impl Workbench {
     }
 
     pub(super) fn workspace_dialogs(&mut self, ctx: &egui::Context) {
-        if self.dialogs.role_picker {
-            self.role_picker(ctx);
-        }
         if self.dialogs.edit_open {
             let mut open = true;
             egui::Window::new(tr("Edit Workspaces"))
@@ -210,63 +195,6 @@ impl Workbench {
             } else if cancel || modal.should_close() {
                 self.dialogs.new_title = None;
             }
-        }
-    }
-
-    fn role_picker(&mut self, ctx: &egui::Context) {
-        let roles: Vec<(String, String, String)> = self
-            .workspaces
-            .iter()
-            .filter(|(_, p)| !p.description.is_empty())
-            .map(|(id, p)| (id.clone(), p.title.clone(), p.description.clone()))
-            .collect();
-        let mut chosen = None;
-        let mut close = false;
-        // Modal: Esc, a click outside or the close button dismiss it and keep the
-        // current workspace (the picker is a suggestion, not a required step).
-        let modal = egui::Modal::new(egui::Id::new("bae-role-picker"))
-            .frame(egui::Frame::window(&ctx.global_style()))
-            .show(ctx, |ui| {
-                ui.set_width(420.0);
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(tr("Welcome to BAE"))
-                            .strong()
-                            .color(color::TEXT_STRONG),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if crate::icons::button(ui, crate::icons::Icon::Close, 16.0, false)
-                            .on_hover_text(tr("Close"))
-                            .clicked()
-                        {
-                            close = true;
-                        }
-                    });
-                });
-                ui.add_space(4.0);
-                ui.label(tr("What do you do? BAE opens the matching workspace; you can switch any time in the workspace bar."));
-                ui.add_space(8.0);
-                for (id, title, description) in &roles {
-                    let text = format!("{}\n{}", tr(title), tr(description));
-                    let button = egui::Button::new(RichText::new(text).color(color::TEXT_STRONG))
-                        .min_size(egui::vec2(ui.available_width(), 40.0));
-                    if ui.add(button).clicked() {
-                        chosen = Some(id.clone());
-                    }
-                }
-                for upcoming in ["Storyboard", "Editing"] {
-                    ui.add_enabled(
-                        false,
-                        egui::Button::new(format!("{} · {}", tr(upcoming), tr("coming later")))
-                            .min_size(egui::vec2(ui.available_width(), 24.0)),
-                    );
-                }
-            });
-        if let Some(id) = chosen {
-            self.switch_workspace(&id);
-            self.dialogs.role_picker = false;
-        } else if close || modal.should_close() {
-            self.dialogs.role_picker = false;
         }
     }
 

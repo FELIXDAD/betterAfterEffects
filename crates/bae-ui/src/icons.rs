@@ -60,6 +60,8 @@ pub enum Icon {
     InterpretFootage,
     Send,
     Trash,
+    /// A rocket: the Project panel's project render settings button.
+    Launch,
     /// Save (a floppy disk), e.g. Save Preset in Composition Settings.
     Save,
     // Tools
@@ -181,6 +183,27 @@ pub enum Icon {
     FilmStrip,
     /// A light bulb: Tip of the Day.
     Tip,
+    // The Home screen's line art (drawn with [`outline`]).
+    LinePen,
+    LineBox,
+    LineCamera,
+    LineMonitor,
+    LinePlay,
+    // The Properties panel
+    /// An "i" in a circle: a note or a hint.
+    Info,
+    /// A gear: Camera Settings.
+    Settings,
+    /// A plus: Add Animator.
+    Add,
+    /// A stroke's end cut square, round or projecting past the path's end.
+    LineCapButt,
+    LineCapRound,
+    LineCapProjecting,
+    /// A stroke's corner pointed, round or cut off.
+    LineJoinMiter,
+    LineJoinRound,
+    LineJoinBevel,
 }
 
 impl Icon {
@@ -225,6 +248,7 @@ impl Icon {
         Icon::InterpretFootage,
         Icon::Send,
         Icon::Trash,
+        Icon::Launch,
         Icon::Save,
         Icon::Home,
         Icon::Selection,
@@ -330,12 +354,32 @@ impl Icon {
         Icon::Graphic,
         Icon::FilmStrip,
         Icon::Tip,
+        Icon::LinePen,
+        Icon::LineBox,
+        Icon::LineCamera,
+        Icon::LineMonitor,
+        Icon::LinePlay,
+        Icon::Info,
+        Icon::Settings,
+        Icon::Add,
+        Icon::LineCapButt,
+        Icon::LineCapRound,
+        Icon::LineCapProjecting,
+        Icon::LineJoinMiter,
+        Icon::LineJoinRound,
+        Icon::LineJoinBevel,
     ];
 }
 
 /// Paint `icon` centered in `rect`, scaled to fit.
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     vector::paint(painter, rect, icon, color);
+}
+
+/// Stroke the contours of `icon`'s shapes in `rect` instead of filling
+/// them: the glyph as line art (the Home screen's illustration).
+pub fn outline(painter: &Painter, rect: Rect, icon: Icon, stroke: Stroke) {
+    vector::outline(painter, rect, icon, stroke);
 }
 
 /// Paint an arbitrary path (used for custom glyphs outside the icon set).

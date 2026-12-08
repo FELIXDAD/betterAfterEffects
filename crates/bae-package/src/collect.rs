@@ -132,6 +132,9 @@ pub struct Inventory {
     /// Other projects referenced in scope (`Reference::project`). Packaging does
     /// not embed them.
     pub external_projects: Vec<String>,
+    /// The comps in scope: every comp, or the roots and the comps they nest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comps: Vec<PrimPath>,
 }
 
 impl Inventory {
@@ -173,6 +176,8 @@ pub fn collect(stage: &Stage, options: &CollectOptions) -> Inventory {
 
     let mut fonts: BTreeMap<String, Vec<PrimPath>> = BTreeMap::new();
     let mut external: Vec<String> = Vec::new();
+    let is_comp = |p: &PrimPath| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::COMP));
+    let mut comps: Vec<PrimPath> = Vec::new();
     let mut visit = |view: &PrimView<'_>, follow: &mut Vec<PrimPath>| {
         for r in view.references() {
             if let Some(key) = &r.project
@@ -215,6 +220,7 @@ pub fn collect(stage: &Stage, options: &CollectOptions) -> Inventory {
     };
 
     if options.roots.is_empty() {
+        comps = all.iter().filter(|p| is_comp(p)).cloned().collect();
         let mut ignored = Vec::new();
         for path in &all {
             if asset_index.contains_key(path) {
@@ -242,6 +248,9 @@ pub fn collect(stage: &Stage, options: &CollectOptions) -> Inventory {
             let mut follow = Vec::new();
             while let Some(path) = stack.pop() {
                 if let Some(view) = stage.prim(&path) {
+                    if view.is_a(&PrimType::COMP) && !comps.contains(&path) {
+                        comps.push(path.clone());
+                    }
                     visit(&view, &mut follow);
                 }
                 stack.extend(stage.children(&path));
@@ -258,6 +267,7 @@ pub fn collect(stage: &Stage, options: &CollectOptions) -> Inventory {
             .map(|(name, users)| FontUse { name, users })
             .collect(),
         external_projects: external,
+        comps,
     }
 }
 

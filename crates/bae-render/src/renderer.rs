@@ -9,11 +9,13 @@ use bae_gpu::transfer::ImageData;
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::{PrimPath, StageEvent, Time};
 
+use crate::bars::{ColorBars, PLACEHOLDER_PROVIDER, PLACEHOLDER_SIZE, PlaceholderRef};
 use crate::cache::{FrameCache, FrameKey};
 use crate::effect::EffectLibrary;
 use crate::error::RenderError;
 use crate::exec::{DrawBuffer, MaskBuffers, execute};
 use crate::footage::FootageCache;
+use crate::geom::IRect;
 use crate::gpu::Pipelines;
 use crate::graph::{self, RenderGraph, SourceResolver};
 use crate::input::{CustomContent, FootageRef, RenderComp};
@@ -24,17 +26,21 @@ use crate::source::{GpuImage, LayerSource, SourceProviders};
 /// Renderer settings.
 #[derive(Clone, Copy, Debug)]
 pub struct RendererConfig {
-    /// Frame cache budget in bytes (0 disables the cache).
+    /// Frame cache budget in bytes (0 disables the cache). With the `media`
+    /// feature the cache also counts against the budget every renderer's and
+    /// viewer's rendered frames share (`bae_media::memory::rendered`).
     pub frame_cache_bytes: u64,
     /// Idle bytes the texture pool keeps for reuse.
     pub pool_idle_bytes: u64,
 }
 
 impl Default for RendererConfig {
+    /// 256 MiB of frames, 128 MiB of idle textures (both GPU memory; an app
+    /// has many renderers).
     fn default() -> Self {
         Self {
-            frame_cache_bytes: 2 << 30,
-            pool_idle_bytes: 512 << 20,
+            frame_cache_bytes: 256 << 20,
+            pool_idle_bytes: 128 << 20,
         }
     }
 }
@@ -98,6 +104,11 @@ pub enum OutputAlpha {
     Premultiplied,
     /// Composited over a background colour (straight RGB), opaque.
     Over([f32; 3]),
+    /// Straight colour without alpha, opaque (AE's RGB output with Straight
+    /// (Unmatted) colour).
+    Unmatted,
+    /// The alpha channel as an opaque grey image (AE's Alpha output).
+    AlphaGray,
 }
 
 /// How a viewer shows a frame (AE's Show Channel and Exposure); display only,
@@ -113,12 +124,31 @@ pub struct Display {
 }
 
 /// Size of the output pass's uniform block.
-pub(crate) const OUTPUT_PARAMS_SIZE: u64 = 32;
+pub(crate) const OUTPUT_PARAMS_SIZE: u64 = 64;
 
 /// The output pass's uniform block (`output.wgsl` `Params`). `float`: the
 /// target is a float format, so colour outside `[0, alpha]` is kept.
 pub(crate) fn output_params(alpha: OutputAlpha, float: bool) -> [u8; OUTPUT_PARAMS_SIZE as usize] {
     output_params_display(alpha, float, Display::default())
+}
+
+/// [`output_params`] reading the source at `offset` from each output pixel,
+/// transparent outside `[0, size)` (export Crop).
+pub(crate) fn output_params_cropped(
+    alpha: OutputAlpha,
+    float: bool,
+    offset: [i32; 2],
+    size: [u32; 2],
+) -> [u8; OUTPUT_PARAMS_SIZE as usize] {
+    let mut params = output_params(alpha, float);
+    let src = [
+        offset[0],
+        offset[1],
+        size[0].min(i32::MAX as u32) as i32,
+        size[1].min(i32::MAX as u32) as i32,
+    ];
+    params[32..48].copy_from_slice(bytemuck::cast_slice(&src));
+    params
 }
 
 /// [`output_params`] with a viewer's [`Display`].
@@ -131,6 +161,8 @@ fn output_params_display(
         OutputAlpha::Premultiplied => (0u32, [0.0f32; 3]),
         OutputAlpha::Straight => (1, [0.0; 3]),
         OutputAlpha::Over(bg) => (2, bg),
+        OutputAlpha::Unmatted => (3, [0.0; 3]),
+        OutputAlpha::AlphaGray => (4, [0.0; 3]),
     };
     let mut params = [0u8; OUTPUT_PARAMS_SIZE as usize];
     params[..12].copy_from_slice(bytemuck::cast_slice(&bg));
@@ -152,19 +184,68 @@ fn reborrow<'s>(
     }
 }
 
+/// Layer-aligned sampling cells covering a viewer ROI, in composition pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct DisplayGrid {
+    rect: IRect,
+    steps: [u32; 2],
+    size: [u32; 2],
+}
+
+impl DisplayGrid {
+    /// Cover each partially intersected texel at either edge of the region.
+    pub fn new(region: IRect, steps: [u32; 2]) -> Self {
+        if region.is_empty() {
+            return Self {
+                rect: IRect::EMPTY,
+                steps,
+                size: [0, 0],
+            };
+        }
+        let [sx, sy] = steps.map(f64::from);
+        let cells = crate::Rect::new(
+            f64::from(region.x0) / sx,
+            f64::from(region.y0) / sy,
+            f64::from(region.x1) / sx,
+            f64::from(region.y1) / sy,
+        )
+        .round_out();
+        let rect = IRect::new(
+            (f64::from(cells.x0) * sx) as i32,
+            (f64::from(cells.y0) * sy) as i32,
+            (f64::from(cells.x1) * sx) as i32,
+            (f64::from(cells.y1) * sy) as i32,
+        );
+        let size = cells.size();
+        Self { rect, steps, size }
+    }
+    /// The destination rectangle the viewer draws, including partial edge cells.
+    pub fn rect(self) -> IRect {
+        self.rect
+    }
+}
+
 /// Exact-sized display output. Keep the view with the texture so repeated
 /// presentations never sample the padding of a working texture.
-pub struct OutputTarget(wgpu::TextureView);
+pub struct OutputTarget {
+    view: wgpu::TextureView,
+    rect: IRect,
+}
 
 impl OutputTarget {
     /// The persistent sampled view used by the viewer registration.
     pub fn view(&self) -> &wgpu::TextureView {
-        &self.0
+        &self.view
+    }
+
+    /// The covered region in composition pixels after a display conversion.
+    pub fn rect(&self) -> IRect {
+        self.rect
     }
 
     /// Exact pixel dimensions of this RGBA8 display target.
     pub fn size(&self) -> [u32; 2] {
-        [self.0.texture().width(), self.0.texture().height()]
+        [self.view.texture().width(), self.view.texture().height()]
     }
 
     /// A new display target of `size` (allocated ahead of the frames it will
@@ -187,11 +268,15 @@ impl OutputTarget {
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        OutputTarget(texture.create_view(&Default::default()))
+        OutputTarget {
+            view: texture.create_view(&Default::default()),
+            rect: IRect::from_size(w, h),
+        }
     }
 }
 
 pub(crate) struct DisplayOutput {
+    grid: Option<DisplayGrid>,
     available: Option<OutputTarget>,
     uniform: wgpu::Buffer,
     /// Viewer display colour management ([`Renderer::set_display_transform`]).
@@ -213,11 +298,12 @@ impl DisplayOutput {
         if incomplete && let Some(target) = self.available {
             return target;
         }
-        let [w, h] = image.texel_size();
-        let target = self
+        let [w, h] = self.grid.map_or_else(|| image.texel_size(), |g| g.size);
+        let mut target = self
             .available
             .filter(|t| t.size() == [w.max(1), h.max(1)])
             .unwrap_or_else(|| OutputTarget::new(device, [w, h]));
+        target.rect = self.grid.map_or(image.rect, |g| g.rect);
         crate::exec::record_output_pass(
             device,
             pipelines,
@@ -255,6 +341,8 @@ pub struct Renderer {
     mask_buffers: MaskBuffers,
     frames: FrameCache<GpuImage>,
     footage: FootageCache,
+    /// AE's colour bars for footage that is missing or cannot be read.
+    placeholders: Placeholders,
     providers: SourceProviders,
     effects: EffectLibrary,
     /// Measure per-layer render times ([`RenderedFrame::layer_times`]).
@@ -268,6 +356,12 @@ pub struct Renderer {
     /// Worker renderers: frames go to the GPU in short slices so the UI's
     /// frames are never queued behind a heavy one ([`Renderer::yield_to_ui`]).
     slicer: Option<crate::exec::Slicer>,
+    /// The pool's idle budget before the GPU memory scale.
+    #[cfg_attr(not(feature = "media"), allow(dead_code))]
+    pool_idle_bytes: u64,
+    /// `bae_media::memory::epoch` when the caches last followed it.
+    #[cfg_attr(not(feature = "media"), allow(dead_code))]
+    memory_epoch: u64,
 }
 
 impl std::fmt::Debug for Renderer {
@@ -280,10 +374,55 @@ impl std::fmt::Debug for Renderer {
     }
 }
 
+/// Colour bars by item, with or without the name.
+type Placeholders = rustc_hash::FxHashMap<PlaceholderRef, Arc<dyn LayerSource>>;
+
 struct Resolver<'a> {
     footage: &'a mut FootageCache,
+    placeholders: &'a mut Placeholders,
     providers: &'a SourceProviders,
     warnings: Vec<String>,
+}
+
+impl Resolver<'_> {
+    /// AE's colour bars for `footage`, at the item's size with its name.
+    fn placeholder(&mut self, footage: &FootageRef) -> Result<Arc<dyn LayerSource>, RenderError> {
+        let placeholder = PlaceholderRef {
+            name: footage.name.clone(),
+            size: footage.size.unwrap_or(PLACEHOLDER_SIZE),
+        };
+        if let Some(source) = self.placeholders.get(&placeholder) {
+            return Ok(source.clone());
+        }
+        let source = match self.providers.get(PLACEHOLDER_PROVIDER) {
+            None => ColorBars::unlabeled(&placeholder),
+            Some(provider) => {
+                let content = CustomContent {
+                    provider: PLACEHOLDER_PROVIDER.into(),
+                    prim: footage.asset.clone(),
+                    size: Some(placeholder.size),
+                    hash: {
+                        use std::hash::{Hash, Hasher};
+                        let mut hasher = rustc_hash::FxHasher::default();
+                        placeholder.hash(&mut hasher);
+                        hasher.finish()
+                    },
+                    data: Arc::new(placeholder.clone()),
+                };
+                match provider.source(&content) {
+                    Ok(source) => source,
+                    // The fonts are still loading: drawn with the name later.
+                    Err(error) if error.is_warming_up() => return Err(error),
+                    Err(error) => {
+                        self.warnings.push(format!("{}: {error}", footage.asset));
+                        ColorBars::unlabeled(&placeholder)
+                    }
+                }
+            }
+        };
+        self.placeholders.insert(placeholder, source.clone());
+        Ok(source)
+    }
 }
 
 impl SourceResolver for Resolver<'_> {
@@ -292,20 +431,21 @@ impl SourceResolver for Resolver<'_> {
         footage: &FootageRef,
     ) -> Result<Option<Arc<dyn LayerSource>>, RenderError> {
         let Some(file) = &footage.file else {
-            return Ok(None);
+            self.warnings.push(format!(
+                "{}: the file of {} is missing; colour bars are drawn",
+                footage.asset, footage.name
+            ));
+            return self.placeholder(footage).map(Some);
         };
-        match self.footage.get(
-            file,
-            &footage.asset,
-            footage.file_revision,
-            footage.sequence,
-            footage.alphabetical,
-            footage.psd_layer,
-        ) {
+        match self.footage.get(file, footage) {
             Ok(source) => Ok(Some(source)),
+            // Not silently transparent (a codec the system lacks): AE's bars.
             Err(message) => {
-                self.warnings.push(message);
-                Ok(None)
+                self.warnings.push(format!(
+                    "{message}; colour bars are drawn for {}",
+                    footage.name
+                ));
+                self.placeholder(footage).map(Some)
             }
         }
     }
@@ -335,14 +475,17 @@ impl Renderer {
         Self {
             pipelines,
             pool: TexturePool::new(config.pool_idle_bytes),
+            pool_idle_bytes: config.pool_idle_bytes,
+            memory_epoch: 0,
             draws: DrawBuffer::default(),
             output_uniform: None,
             display_color: None,
             shadow_maps: Default::default(),
             readback_target: None,
             mask_buffers: MaskBuffers::default(),
-            frames: FrameCache::new(config.frame_cache_bytes),
+            frames: FrameCache::shared(config.frame_cache_bytes),
             footage: FootageCache::new(gpu.clone()),
+            placeholders: Placeholders::default(),
             providers: SourceProviders::new(),
             effects: EffectLibrary::new(),
             layer_times: false,
@@ -407,6 +550,8 @@ impl Renderer {
 
     /// Layer source providers (05's vectors and text, plugin generators).
     pub fn providers_mut(&mut self) -> &mut SourceProviders {
+        // Colour bars drawn without a name provider get one.
+        self.placeholders.clear();
         &mut self.providers
     }
 
@@ -443,6 +588,14 @@ impl Renderer {
         self.frames.clear();
     }
 
+    /// The media library footage is decoded through: the one given to
+    /// [`Self::set_media_library`], else the one every renderer on this GPU
+    /// shares.
+    #[cfg(feature = "media")]
+    pub fn media_library(&self) -> &Arc<bae_media::MediaLibrary> {
+        self.footage.library()
+    }
+
     /// Original channel names and picker data for a frame already decoded by this renderer.
     pub fn footage_channels(
         &self,
@@ -462,11 +615,12 @@ impl Renderer {
     /// RGBA16F when the device cannot filter and blend 32-bit floats).
     pub fn work_format(&self, request: &RenderRequest) -> wgpu::TextureFormat {
         let needed = wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::FLOAT32_BLENDABLE;
-        match request.format {
-            WorkFormat::Rgba32Float if self.gpu.features().contains(needed) => {
-                wgpu::TextureFormat::Rgba32Float
-            }
-            _ => wgpu::TextureFormat::Rgba16Float,
+        if (request.format == WorkFormat::Rgba32Float || request.depth == crate::BitDepth::Float32)
+            && self.gpu.features().contains(needed)
+        {
+            wgpu::TextureFormat::Rgba32Float
+        } else {
+            wgpu::TextureFormat::Rgba16Float
         }
     }
 
@@ -502,9 +656,30 @@ impl Renderer {
         alpha: OutputAlpha,
         available: Option<OutputTarget>,
     ) -> Result<(RenderedFrame, OutputTarget), RenderError> {
-        let output = self.display_output(alpha, Display::default(), available);
+        let output = self.display_output(output_params(alpha, false), None, available);
         let (frame, target) = self.render(comp, request, frames, Some(output))?;
         Ok((frame, target.expect("display output requested")))
+    }
+
+    /// While GPU memory is over BAE's limit the frame cache and the idle
+    /// textures shrink (`bae_media::memory::cache_scale`), and grow back
+    /// with it.
+    #[cfg_attr(not(feature = "media"), allow(clippy::needless_pass_by_ref_mut))]
+    fn follow_gpu_memory(&mut self) {
+        #[cfg(feature = "media")]
+        {
+            let epoch = bae_media::memory::epoch();
+            if epoch == self.memory_epoch {
+                return;
+            }
+            self.memory_epoch = epoch;
+            self.frames.fit();
+            self.pool
+                .set_idle_budget(bae_media::memory::scaled(self.pool_idle_bytes));
+            if bae_media::memory::under_pressure() {
+                self.pool.trim();
+            }
+        }
     }
 
     fn render(
@@ -514,6 +689,7 @@ impl Renderer {
         frames: Option<&mut dyn crate::graph::CompFrames>,
         output: Option<DisplayOutput>,
     ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
+        self.follow_gpu_memory();
         let lookup = (self.frames.stats().budget > 0).then(|| {
             (
                 FrameKey {
@@ -549,6 +725,7 @@ impl Renderer {
         let started = Instant::now();
         let mut resolver = Resolver {
             footage: &mut self.footage,
+            placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
         };
@@ -759,6 +936,7 @@ impl Renderer {
                 Some(at) => {
                     let mut resolver = Resolver {
                         footage: &mut self.footage,
+                        placeholders: &mut self.placeholders,
                         providers: &self.providers,
                         warnings: Vec::new(),
                     };
@@ -889,7 +1067,35 @@ impl Renderer {
         display: Display,
         available: Option<OutputTarget>,
     ) -> Result<OutputTarget, RenderError> {
-        let out = self.display_output(alpha, display, available);
+        self.output_texture_on_grid(frame, alpha, display, None, available)
+    }
+
+    /// Convert the square-texel working surface onto an optional, independently
+    /// sampled X/Y display grid. Integrate premultiplied pixels before applying
+    /// the viewer's exposure, channel and colour transform.
+    pub fn output_texture_on_grid(
+        &mut self,
+        frame: &RenderedFrame,
+        alpha: OutputAlpha,
+        display: Display,
+        grid: Option<DisplayGrid>,
+        available: Option<OutputTarget>,
+    ) -> Result<OutputTarget, RenderError> {
+        let mut params = output_params_display(alpha, false, display);
+        if let Some(g) = grid {
+            let src = &frame.image;
+            let scale = src.pixel_scale;
+            let sampling = [
+                f64::from(g.steps[0]) / scale,
+                f64::from(g.steps[1]) / scale,
+                (f64::from(g.rect.x0) - f64::from(src.rect.x0)) / scale,
+                (f64::from(g.rect.y0) - f64::from(src.rect.y0)) / scale,
+            ]
+            .map(|n| n as f32);
+            params[48..64].copy_from_slice(bytemuck::cast_slice(&sampling));
+            params[40..48].copy_from_slice(bytemuck::cast_slice(&src.texel_size()));
+        }
+        let out = self.display_output(params, grid, available);
         Ok(self.submit_output(&frame.image, out, frame.incomplete))
     }
 
@@ -910,11 +1116,10 @@ impl Renderer {
 
     fn display_output(
         &mut self,
-        alpha: OutputAlpha,
-        display: Display,
+        params: [u8; OUTPUT_PARAMS_SIZE as usize],
+        grid: Option<DisplayGrid>,
         available: Option<OutputTarget>,
     ) -> DisplayOutput {
-        let params = output_params_display(alpha, false, display);
         let device = self.gpu.device();
         let (previous, uniform) = self.output_uniform.get_or_insert_with(|| {
             use wgpu::util::DeviceExt;
@@ -952,6 +1157,7 @@ impl Renderer {
             None => None,
         };
         DisplayOutput {
+            grid,
             available,
             uniform: uniform.clone(),
             color,
@@ -964,7 +1170,7 @@ impl Renderer {
     pub(crate) fn record_output(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
-        frame: &RenderedFrame,
+        image: &GpuImage,
         target: &wgpu::TextureView,
         format: wgpu::TextureFormat,
         uniform: &wgpu::Buffer,
@@ -973,7 +1179,7 @@ impl Renderer {
             self.gpu.device(),
             &mut self.pipelines,
             encoder,
-            &frame.image,
+            image,
             target,
             format,
             uniform,

@@ -109,6 +109,12 @@ pub mod ids {
     pub const REPLACE_FOOTAGE: &str = "motion.file.replace_footage_file";
     /// File > Reload Footage (Cmd/Ctrl+Alt+L).
     pub const RELOAD_FOOTAGE: &str = "motion.file.reload_footage";
+    /// Every footage item whose file changed on disk is read again (AE's
+    /// Cmd/Ctrl+Alt+Shift+Q, no menu item).
+    pub const SCAN_CHANGED_FOOTAGE: &str = "motion.file.scan_for_changed_footage";
+    /// The Info panel shows the file of the selected footage layer's current
+    /// frame (AE's Cmd/Ctrl+Alt+E, no menu item).
+    pub const SHOW_FRAME_FILE_NAME: &str = "motion.file.show_frame_file_name";
     /// File / Layer > Reveal in Explorer (Finder on macOS).
     pub const REVEAL_IN_EXPLORER: &str = "motion.file.reveal_in_explorer";
     /// File > Import > Multiple Files (Cmd/Ctrl+Alt+I).
@@ -368,6 +374,10 @@ pub mod ids {
     pub const LAST_COMP: &str = "motion.panel.activate_most_recent_viewer";
     /// File ▸ Dependencies ▸ Collect Files… (its dialog).
     pub const COLLECT_FILES: &str = crate::dialogs::collect_files::ACTION;
+    /// File ▸ Dependencies ▸ Package Project… (BAE's; its dialog).
+    pub const PACKAGE_PROJECT: &str = crate::dialogs::package_project::ACTION;
+    /// Project panel / Flowchart: Delete without AE's question (Cmd/Ctrl+Delete).
+    pub const CLEAR_WITHOUT_WARNING: &str = crate::dialogs::delete_items::CLEAR_WITHOUT_WARNING;
     /// Help ▸ Keyboard Shortcuts… (the shortcut editor) and Help ▸ Provide
     /// Feedback… (the project's issue tracker).
     pub const HELP_SHORTCUTS: &str = "motion.help.keyboard_shortcuts";
@@ -444,7 +454,11 @@ pub const SWITCHES: &[(&str, &str)] = &[
     ("three_d", "3D Layer"),
     ("preserve_transparency", "Preserve Transparency"),
     ("guide", "Guide Layer"),
+    ("environment_layer", "Environment Layer"),
 ];
+
+/// Frames Alt+Numpad 0 previews, up to the current one (AE's default 5).
+const NUMPAD0_N_FRAMES: u32 = 5;
 
 /// Whether a switch is on for a layer.
 pub(crate) fn switch_on(stage: &bae_model::Stage, layer: &PrimPath, attr: &str) -> bool {
@@ -793,6 +807,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::NEW_COMP_FROM_SELECTION, "New Comp from Selection..."),
     (ids::REPLACE_FOOTAGE, "Replace Footage File"),
     (ids::RELOAD_FOOTAGE, "Reload Footage"),
+    (ids::SCAN_CHANGED_FOOTAGE, "Scan for Changed Footage"),
+    (
+        ids::SHOW_FRAME_FILE_NAME,
+        "Show Frame File Name in Info Panel",
+    ),
     (ids::REVEAL_IN_EXPLORER, "Reveal in Explorer"),
     (ids::IMPORT_MULTIPLE, "Import Multiple Files"),
     (ids::ORDER, "Bring Layer Forward"),
@@ -914,6 +933,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ),
     (ids::PROJECT_FLOWCHART, "Show Flowchart for Project"),
     (ids::COLLECT_FILES, "Collect Files..."),
+    (ids::PACKAGE_PROJECT, "Package Project..."),
+    (ids::CLEAR_WITHOUT_WARNING, "Delete Without Confirmation"),
     (ids::HELP_SHORTCUTS, "Keyboard Shortcuts..."),
     (ids::FEEDBACK, "Provide Feedback..."),
     (ids::IN_APP_TUTORIALS, "BAE In-App Tutorials..."),
@@ -1040,6 +1061,11 @@ const VARIANTS: &[(&str, &str, &str)] = &[
         ids::PLAY,
         r#"{"preview":"shift_numpad0"}"#,
         "Play/Stop (Shift + Numpad 0)",
+    ),
+    (
+        ids::PLAY,
+        r#"{"preview":"numpad0_n_frames"}"#,
+        "Preview Number of Frames (Alt + Numpad 0)",
     ),
     (
         ids::BLENDING_MODE_STEP,
@@ -1522,7 +1548,6 @@ pub fn bindings() -> KeymapBindings {
     let mut v = without_base(crate::catalog::ae_bindings(crate::catalog::keys(), &|k| {
         k.status.works()
     }));
-    v.push(Binding::new("Tab", ids::MINI_FLOW).when("timeline"));
     // Return opens the layer source in the Composition panel only. AE's
     // context for it is application-wide in BAE's mapping, but the Timeline
     // and the Project panel rename with Return (their own Enter, which yields
@@ -2195,13 +2220,13 @@ fn toggle_casts_shadows(cx: &mut PanelContext<'_>, session: &SharedSession) {
 /// Layer ▸ Create ▸ Create 3D Layer Instance: AE's script alerts, else an
 /// instance solid on top for each selected 3D layer.
 /// Where Help ▸ Provide Feedback… goes: a new issue on the project's tracker.
-const FEEDBACK_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/issues/new";
+pub(crate) const FEEDBACK_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/issues/new";
 
 /// Help menu docs on GitHub (`blob/dev/docs/…`), same pattern as Provide Feedback…
-const DOCS_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/blob/dev/docs/";
+pub(crate) const DOCS_URL: &str = "https://github.com/FELIXDAD/betterAfterEffects/blob/dev/docs/";
 
 /// Help ▸ … items that open a `docs/` page in the system browser.
-const HELP_DOC_PAGES: &[(&str, &str)] = &[
+pub(crate) const HELP_DOC_PAGES: &[(&str, &str)] = &[
     (ids::IN_APP_TUTORIALS, "user/in-app-tutorials.md"),
     (ids::ONLINE_TUTORIALS, "user/online-tutorials.md"),
     (ids::SCRIPTING_HELP, "plugins/scripting.md"),
@@ -3037,6 +3062,15 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             crate::dialogs::collect_files::open(cx);
             return true;
         }
+        ids::PACKAGE_PROJECT => {
+            crate::dialogs::package_project::open(cx);
+            return true;
+        }
+        ids::CLEAR_WITHOUT_WARNING => {
+            let items = session.lock().selected_items.clone();
+            crate::dialogs::delete_items::delete(cx, items, false);
+            return true;
+        }
         ids::HELP_SHORTCUTS => {
             cx.invoke(bae_ui::action::ids::KEYBOARD_SHORTCUTS);
             return true;
@@ -3248,6 +3282,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
         }
         ids::RELOAD_FOOTAGE => {
             crate::import::reload_footage(cx, session);
+            return true;
+        }
+        ids::SCAN_CHANGED_FOOTAGE => {
+            crate::import::auto_reload::scan_now(cx.resources);
             return true;
         }
         ids::REVEAL_IN_EXPLORER => {
@@ -3472,6 +3510,13 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 s.expression_clipboard.clear();
             }
         }
+        ids::SHOW_FRAME_FILE_NAME => {
+            if let [layer] = s.selected_layers.as_slice()
+                && let Some(name) = crate::ae_panels::info::frame_file_name(stage, layer, now)
+            {
+                s.info.note = Some((s.selected_layers.clone(), name));
+            }
+        }
         ids::COPY_EXPRESSION_ONLY => {
             let props = s.selected_props.clone();
             let clip = crate::expr::copy_expressions(stage, &props, &s.selected_layers);
@@ -3574,6 +3619,10 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 s.stop_preview(&info);
             } else {
                 use crate::session::PreviewShortcut;
+                if inv.params["preview"].as_str() == Some("numpad0_n_frames") {
+                    s.preview_frames_before(cx, &info, NUMPAD0_N_FRAMES);
+                    return true;
+                }
                 let editing = s.preview.selected;
                 s.preview.selected = match inv.params["preview"].as_str() {
                     Some("numpad0") => PreviewShortcut::Numpad,
@@ -3607,7 +3656,6 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             s.mini_flow = Some(crate::timeline::navigation::MiniFlow::new(
                 stage, &info.path,
             ));
-            cx.open_panel("timeline");
         }
         ids::GO_START => s.set_time(&info, Time::ZERO),
         ids::GO_END => s.set_time(&info, info.duration),
@@ -5245,10 +5293,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Send Layer Backward", "后移一层"),
     ("Bring Layer to Front", "置于顶层"),
     ("Send Layer to Back", "置于底层"),
-    ("Trim Layer In Point", "将入点修剪到当前时间"),
-    ("Trim Layer Out Point", "将出点修剪到当前时间"),
-    ("Move In Point to Current Time", "将入点移到当前时间"),
-    ("Move Out Point to Current Time", "将出点移到当前时间"),
+    ("Trim Layer In Point", "修剪图层入点至当前时间"),
+    ("Trim Layer Out Point", "修剪图层出点至当前时间"),
+    ("Move In Point to Current Time", "在当前时间设置图层入点"),
+    ("Move Out Point to Current Time", "在当前时间设置图层出点"),
     ("Set Work Area Start", "将工作区域开头设置为当前时间"),
     ("Set Work Area End", "将工作区域结尾设置为当前时间"),
     ("Trim Comp to Work Area", "将合成裁剪到工作区"),
@@ -5341,6 +5389,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Effect Reference...", "效果参考..."),
     ("Animation Presets...", "动画预设..."),
     ("Online User Forums...", "联机用户论坛..."),
+    ("Delete Without Confirmation", "删除而没有确认"),
     // The undo name of `layer.replace_source`.
     ("Replace Layer Source", "替换图层源"),
     (

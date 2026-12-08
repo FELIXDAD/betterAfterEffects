@@ -25,7 +25,7 @@ use bae_motion::query::{self, CompInfo};
 use bae_ui::Accessible as _;
 use bae_ui::theme::{self, color};
 use bae_ui::{Panel, PanelContext, TabInfo, tr, widgets};
-use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::common::{self, EvalCache};
 use crate::gpu_preview::GpuPreview;
@@ -44,6 +44,9 @@ pub(crate) enum Show {
 
 #[derive(Default)]
 pub struct LayerPanel {
+    /// AE's viewer lock: the layer a locked panel keeps showing.
+    locked: bool,
+    pinned: Option<PrimPath>,
     pub(crate) roto: roto::Brush,
     display: crate::source_view_menu::SourceView,
     tracks: crate::tracker::overlay::Overlay,
@@ -126,6 +129,17 @@ pub(crate) fn open_clicked(
     let prefs = crate::prefs::current(cx.resources);
     let paint =
         tool.is_layer_paint() && prefs.bool("composition.double_click_paint_roto_opens_layer");
+    // AE: a text layer is edited in the Composition panel, all its text
+    // selected.
+    if !paint && query::layer_kind(cx.stage, layer).as_deref() == Some("text") {
+        let tools = crate::tools::shared(cx.resources);
+        let mut t = tools.lock();
+        t.edit_text_request = Some(layer.clone());
+        t.edit_text_select_all = true;
+        drop(t);
+        cx.open_panel("composition");
+        return;
+    }
     if !paint {
         if let Some(source) = query::precomp_source(cx.stage, layer) {
             if (prefs.str("composition.double_click_comp_layer") == "source_comp_panel") != alt {
@@ -195,12 +209,10 @@ fn camera_or_light(stage: &bae_model::Stage, layer: &PrimPath) -> bool {
     )
 }
 
-/// The layer the panel shows: the one opened last, or the selected one.
+/// The layer the panel shows: the one opened last (a double-click or Open
+/// Layer). AE: "Layer (none)" until then, whatever is selected.
 fn shown_layer(session: &SharedSession) -> Option<PrimPath> {
-    let s = session.lock();
-    s.layer_panel
-        .clone()
-        .or_else(|| s.selected_layers.first().cloned())
+    session.lock().layer_panel.clone()
 }
 
 /// `layer` alone in a comp the size of its bounds, at the origin, with its
@@ -290,18 +302,29 @@ impl Panel for LayerPanel {
 
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
         let session = common::session(cx.resources);
-        match shown_layer(&session) {
+        match self.layer(&session) {
             Some(l) if cx.stage.prim(&l).is_some() => {
                 common::related_tab(cx, "Layer", &l, &query::display_name_of(cx.stage, &l))
             }
             // AE: "Layer (none)" when empty.
             _ => TabInfo::new(format!("{} {}", tr("Layer"), tr("(none)"))),
         }
+        .viewer()
+        .locked(self.locked)
+    }
+
+    fn set_locked(&mut self, locked: bool) {
+        self.locked = locked;
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let session = common::session(cx.resources);
         session.lock().sync(cx.stage);
+        if !self.locked {
+            self.pinned = None;
+        } else if self.pinned.is_none() {
+            self.pinned = shown_layer(&session);
+        }
         let full = ui.available_rect_before_wrap();
         let bar_h = 28.0;
         let ruler_h = 22.0;
@@ -321,7 +344,7 @@ impl Panel for LayerPanel {
         let bar = Rect::from_min_max(pos2(full.left(), ruler.bottom()), full.max);
         // Choose Grid and Guide Options: this viewer's own; guides belong to
         // the layer's source item.
-        let item = shown_layer(&session).and_then(|l| {
+        let item = self.layer(&session).and_then(|l| {
             cx.stage
                 .prim(&l)
                 .and_then(|v| v.value("source").and_then(|v| v.as_prim_ref()).cloned())
@@ -333,15 +356,10 @@ impl Panel for LayerPanel {
         ui.painter()
             .rect_filled(area, 0.0, self.display.background(ui));
         let info = common::active_comp(cx.stage, &session);
-        let layer = shown_layer(&session).filter(|l| cx.stage.prim(l).is_some());
+        let layer = self.layer(&session).filter(|l| cx.stage.prim(l).is_some());
         let (Some(info), Some(layer)) = (info, layer) else {
-            ui.painter().text(
-                area.center(),
-                Align2::CENTER_CENTER,
-                tr("Double-click a layer in the Timeline to open it here."),
-                theme::small(),
-                color::TEXT_DIM,
-            );
+            // AE 26 offers the empty Composition panel's buttons and tip here.
+            crate::viewer::start::show(ui, area, cx, &session);
             return;
         };
         let time = session.lock().time(&info.path);
@@ -501,6 +519,15 @@ impl Panel for LayerPanel {
 }
 
 impl LayerPanel {
+    /// The layer shown: the one the panel is locked to, else the one opened
+    /// last.
+    fn layer(&self, session: &SharedSession) -> Option<PrimPath> {
+        self.pinned
+            .clone()
+            .filter(|_| self.locked)
+            .or_else(|| shown_layer(session))
+    }
+
     pub fn new(state: Option<&serde_json::Value>) -> Self {
         LayerPanel {
             display: state
@@ -626,7 +653,7 @@ impl LayerPanel {
         let image = self
             .gpu
             .as_mut()
-            .and_then(|g| g.frame(cx.resources, cx.stage, one, 1, None, false));
+            .and_then(|g| g.frame(cx.resources, cx.stage, one, [1; 2], None, false));
         if self
             .gpu
             .as_ref()
@@ -656,7 +683,6 @@ impl LayerPanel {
                 Affine::new(DMat4::IDENTITY),
                 1.0,
                 f64::from(view.scale),
-                &|s| egui::FontId::proportional(s),
                 &mut shapes,
             );
             painter.extend(shapes);
@@ -704,7 +730,6 @@ impl LayerPanel {
                         Affine::new(DMat4::IDENTITY),
                         1.0,
                         f64::from(scale),
-                        &|s| egui::FontId::proportional(s),
                         &mut shapes,
                     );
                     painter.extend(shapes);

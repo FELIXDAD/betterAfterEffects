@@ -138,6 +138,10 @@ impl Key {
 
     /// The BAE panel kind the AE context corresponds to (`None` = everywhere).
     pub fn scope(&self) -> Option<&'static str> {
+        // The mini-flowchart follows the pointer across workbench panels.
+        if self.action == crate::actions::ids::MINI_FLOW {
+            return None;
+        }
         context_scope(self.context)
     }
 }

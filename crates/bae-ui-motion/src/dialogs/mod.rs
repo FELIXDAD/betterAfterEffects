@@ -11,13 +11,16 @@ mod camera_settings;
 pub(crate) mod collect_files;
 mod comp_from_selection;
 mod comp_settings;
+pub(crate) mod delete_items;
 pub(crate) mod fields;
 mod go_to_time;
+pub(crate) mod gradient_editor;
 pub(crate) mod interpret_footage;
 mod layer_time;
 mod light_settings;
 mod mask_value;
 pub mod memory;
+pub(crate) mod package_project;
 pub(crate) mod photoshop;
 pub(crate) mod photoshop_layers;
 mod placeholder;
@@ -83,6 +86,8 @@ pub enum Dialog {
     TransformValue(Box<TransformValue>),
     /// Layer ▸ Mask ▸ Mask Shape… / Feather… / Opacity… / Expansion….
     MaskValue(Box<MaskValue>),
+    /// A gradient fill's or stroke's Colors (Edit Gradient...).
+    GradientEditor(Box<gradient_editor::GradientEditor>),
     /// A Render Queue item's Render Settings.
     RenderSettings(Box<render_output::RenderSettings>),
     /// A Render Queue item's Output Module Settings.
@@ -98,7 +103,7 @@ pub enum Dialog {
     },
     MissingFonts(String),
     /// View ▸ View Options (Cmd/Ctrl+Alt+U).
-    ViewOptions(Box<crate::viewer::view_options::LayerControls>),
+    ViewOptions(Box<(crate::viewer::view_options::LayerControls, bool)>),
     /// View ▸ Panel Background Color ▸ Select Custom Background Color…
     BackgroundColor([u8; 3]),
     /// View ▸ Resolution ▸ Custom…: pixel steps (horizontal, vertical);
@@ -115,8 +120,17 @@ pub enum Dialog {
     SceneEdit(Box<scene_edit::SceneEditDialog>),
     /// File ▸ Dependencies ▸ Collect Files… (its options, then its progress).
     CollectFiles(Box<collect_files::CollectFilesDialog>),
+    /// File ▸ Dependencies ▸ Package Project… (its options, then its progress).
+    PackageProject(Box<package_project::PackageProjectDialog>),
     /// Composition ▸ Save Frame As ▸ Photoshop Layers… (its progress).
     PhotoshopLayers(photoshop_layers::PhotoshopLayersDialog),
+    /// Delete's question for project items in use (Project panel, Flowchart).
+    DeleteItems(Box<delete_items::DeleteItems>),
+    /// AE's warning after a paint or Roto Brush drag in the Composition panel
+    /// (`never`: Show Warning: Never Again is chosen).
+    LayerPanelTools {
+        never: bool,
+    },
 }
 
 /// Open dialog and remembered values.
@@ -145,6 +159,10 @@ pub struct Dialogs {
     pub precompose: PrecomposeMemory,
     /// File ▸ Import ▸ AE Project: the report being worked out.
     pub(crate) ae_report: Option<ae_import::Pending>,
+    /// The paint tools' warning was shown this session (AE: Once Per Session).
+    pub(crate) layer_panel_tools_warned: bool,
+    /// Its Never Again (remembered across runs).
+    pub(crate) layer_panel_tools_never: bool,
 }
 
 /// The dialogs as an app resource (inserted by [`crate::MotionUiModule`]).
@@ -162,7 +180,7 @@ impl SharedDialogs {
     }
 
     pub fn lock(&self) -> MutexGuard<'_, Dialogs> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.lock().unwrap()
     }
 
     /// Whether a motion dialog is open.
@@ -355,6 +373,58 @@ fn alert_ui(ctx: &egui::Context, title: &str, message: &str) -> bool {
         Some(done) => !done,
         None => !dialog::closed_by_title_bar(ctx, id),
     }
+}
+
+/// AE's message for a paint or Roto Brush drag in the Composition panel.
+pub(crate) const LAYER_PANEL_TOOLS: &str = "Use the paint and Object Matte tools in a Layer panel. With these tools, double-click a layer to open it in a Layer panel.";
+
+/// A paint or Roto Brush drag in the Composition panel: AE's warning, once a
+/// session (for all these tools together) unless Never Again was chosen.
+pub(crate) fn warn_layer_panel_tools(resources: &Resources) {
+    let dialogs = shared(resources);
+    let mut d = dialogs.lock();
+    remember(resources, &mut d);
+    if d.open.is_some() || d.layer_panel_tools_warned || d.layer_panel_tools_never {
+        return;
+    }
+    d.layer_panel_tools_warned = true;
+    d.open = Some(Dialog::LayerPanelTools { never: false });
+}
+
+/// AE's Warning box: the message, Show Warning: Once Per Session / Never
+/// Again, and OK. Returns whether it stays open.
+fn layer_panel_tools_ui(ctx: &egui::Context, never: &mut bool, dialogs: &SharedDialogs) -> bool {
+    use bae_ui::dialog::{self, Outcome};
+    use bae_ui::tr;
+    let id = egui::Id::new("bae-ui-motion.layer_panel_tools");
+    let shown = dialog::window(ctx, id, tr("Warning"), |ui| {
+        ui.set_max_width(400.0);
+        ui.label(tr(LAYER_PANEL_TOOLS));
+        ui.add_space(36.0);
+        let mut ok = false;
+        ui.horizontal(|ui| {
+            ui.label(tr("Show Warning:"));
+            ui.vertical(|ui| {
+                bae_ui::widgets::radio_value(ui, never, false, tr("Once Per Session"));
+                bae_ui::widgets::radio_value(ui, never, true, tr("Never Again"));
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
+                ok = dialog::pill(ui, tr("OK"), true, true).clicked();
+            });
+        });
+        // Enter and Esc both close it.
+        ok || dialog::keys(ui.ctx(), true) != Outcome::None
+    });
+    let done = match shown {
+        Some(done) => done,
+        None => dialog::closed_by_title_bar(ctx, id),
+    };
+    if done && *never {
+        let mut d = dialogs.lock();
+        d.layer_panel_tools_never = true;
+        memory::save(&d);
+    }
+    !done
 }
 
 /// Open Pre-compose for `layers` (unlocked layers of one comp).
@@ -553,6 +623,19 @@ pub(crate) fn mask_value(
     }
 }
 
+/// Open the Gradient Editor for the gradient fills and strokes among `items`
+/// at comp time `now`.
+pub(crate) fn gradient_editor(cx: &PanelContext<'_>, items: &[PrimPath], now: bae_model::Time) {
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_some() {
+        return;
+    }
+    if let Some(v) = gradient_editor::GradientEditor::new(cx.stage, items, now) {
+        d.open = Some(Dialog::GradientEditor(Box::new(v)));
+    }
+}
+
 /// AE's initial New Solid color (tests).
 #[cfg(test)]
 pub(crate) fn solid_settings_default_color() -> [f64; 4] {
@@ -575,6 +658,7 @@ pub(crate) fn strings() -> Vec<&'static str> {
         project_settings::STRINGS,
         transform_value::STRINGS,
         mask_value::STRINGS,
+        gradient_editor::STRINGS,
         render_output::STRINGS,
         comp_from_selection::STRINGS,
     ]
@@ -591,10 +675,14 @@ impl bae_ui::DialogHost for MotionDialogs {
         let s = session.lock();
         // The Timeline's keyframe and marker dialogs are modal too: Return
         // and Esc are theirs, never a shortcut of the panel under them.
-        shared(resources).is_open() || s.loading_lut.is_some() || s.key_dialog.is_some()
+        shared(resources).is_open()
+            || s.loading_lut.is_some()
+            || s.key_dialog.is_some()
+            || s.mini_flow.is_some()
     }
 
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        crate::timeline::navigation::show(ctx, &crate::common::session(cx.resources));
         crate::import::auto_reload::on_focus(ctx, cx);
         if crate::effects::lut::poll(ctx, cx) {
             return;
@@ -646,8 +734,9 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::EffectManager(d) => d.ui(ctx, cx),
             Dialog::TransformValue(d) => d.ui(ctx, cx),
             Dialog::MaskValue(d) => d.ui(ctx, cx),
+            Dialog::GradientEditor(d) => d.ui(ctx, cx),
             Dialog::RenderSettings(d) => d.ui(ctx, cx),
-            Dialog::OutputModule(d) => d.ui(ctx, cx),
+            Dialog::OutputModule(d) => d.ui(ctx, cx, &session),
             Dialog::CompFromSelection(d) => d.ui(ctx, cx, &session),
             Dialog::Alert { title, message } => alert_ui(ctx, title, message),
             Dialog::AeImportReport(r) => ae_import::ui(ctx, r),
@@ -663,7 +752,10 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::AutoTrace(d) => d.ui(ctx, cx),
             Dialog::SceneEdit(d) => d.ui(ctx, cx),
             Dialog::CollectFiles(d) => d.ui(ctx, cx),
+            Dialog::PackageProject(d) => d.ui(ctx, cx),
             Dialog::PhotoshopLayers(d) => d.ui(ctx, cx),
+            Dialog::DeleteItems(d) => d.ui(ctx, cx),
+            Dialog::LayerPanelTools { never } => layer_panel_tools_ui(ctx, never, &dialogs),
         };
         let mut lock = dialogs.lock();
         if keep && lock.open.is_none() {
@@ -682,4 +774,6 @@ pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ae_import::ZH);
     bae_ui::i18n::register(scene_edit::ZH);
     bae_ui::i18n::register(collect_files::ZH);
+    bae_ui::i18n::register(package_project::ZH);
+    bae_ui::i18n::register(delete_items::ZH);
 }

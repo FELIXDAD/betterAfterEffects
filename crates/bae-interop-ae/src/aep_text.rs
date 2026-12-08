@@ -13,7 +13,7 @@
 //!   `/0/0/6` the style, `/1` the length in UTF-16 units), `/1/0/0/0` the frame.
 
 use bae_model::{
-    BaselineOption, LineOrientation, ParagraphStyle, StyleRun, TextDocument, TextStyle,
+    BaselineOption, LineOrientation, ParagraphStyle, StyleRun, TextDocument, TextJoin, TextStyle,
 };
 
 /// One engine data value.
@@ -394,9 +394,18 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
     if let Some(c) = paint("53") {
         s.fill_color = c;
     }
+    // Without fill (applyFill off) the color stays, transparent (BAE's way).
+    if l.flag("56") == Some(false) {
+        s.fill_color[3] = 0.0;
+    }
     s.stroke_color = flag("57").then(|| paint("54")).flatten();
     s.stroke_width = num("63").unwrap_or(0.0);
     s.stroke_over_fill = flag("58");
+    s.line_join = match num("62") {
+        Some(1.0) => TextJoin::Round,
+        Some(2.0) => TextJoin::Bevel,
+        _ => TextJoin::Miter,
+    };
     s
 }
 

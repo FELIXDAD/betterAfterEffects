@@ -1,7 +1,10 @@
 //! Finding footage files from the manifest (`docs/interop/bae-interchange.md`
-//! §8, ARCHITECTURE §16's order): the collected copy, the path relative to
-//! the interchange file, relative to the original .aep, the original absolute
-//! path, then the file name next to the interchange file.
+//! §8) in After Effects' order: the collected copy, then the absolute path AE
+//! recorded (a Windows share also as its macOS mount, `/Volumes/<share>`),
+//! then relative paths (to the interchange file, to the original .aep, and
+//! the recorded path's last folders under the project's folder or the
+//! folders above it, AE's "relative to the project" when a project moved
+//! with its footage), then the file name near the project.
 
 use std::path::{Path, PathBuf};
 
@@ -98,13 +101,16 @@ fn candidates(
     original: &str,
 ) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let mut rel = |r: &str| out.push(base_dir.join(r));
     if let Some(c) = entry
         .and_then(|e| e.collected.as_ref())
         .and_then(|c| c.first())
     {
-        rel(c);
+        out.push(base_dir.join(c));
     }
+    // AE looks at the absolute path first.
+    out.push(PathBuf::from(original));
+    out.extend(mounted_share(original));
+    let mut rel = |r: &str| out.push(base_dir.join(r));
     if let Some(r) = string(t, RELATIVE) {
         rel(&r);
     }
@@ -123,7 +129,56 @@ fn candidates(
         // The .aep's folder moved along with the interchange file.
         out.push(base_dir.join(r));
     }
-    out.push(PathBuf::from(original));
+    out.extend(moved_with_project(original, base_dir));
+    out
+}
+
+/// A Windows share path (`\\server\share\a.mov`, `//server/share/a.mov`) as
+/// macOS mounts it (`/Volumes/share/a.mov`).
+fn mounted_share(original: &str) -> Option<PathBuf> {
+    if cfg!(windows) {
+        return None;
+    }
+    let rest = original
+        .strip_prefix(r"\\")
+        .or_else(|| original.strip_prefix("//"))?;
+    let mut parts = rest.split(['/', '\\']).filter(|p| !p.is_empty());
+    let _server = parts.next()?;
+    let mut path = PathBuf::from("/Volumes");
+    path.extend(parts);
+    Some(path)
+}
+
+/// How many folders above the project folder are tried.
+const UP: usize = 2;
+/// How many trailing segments of the recorded path are tried.
+const TAIL: usize = 4;
+
+/// The recorded path's trailing segments under the project's folder and the
+/// folders above it, longest first: footage that moved together with the
+/// project (another drive, another machine, a share mounted elsewhere).
+/// Above the project's folder at least one folder name must match.
+fn moved_with_project(original: &str, base_dir: &Path) -> Vec<PathBuf> {
+    let parts: Vec<&str> = original
+        .split(['/', '\\'])
+        .filter(|p| !p.is_empty() && !p.ends_with(':'))
+        .collect();
+    let mut out = Vec::new();
+    let mut dir = Some(base_dir);
+    for up in 0..=UP {
+        let Some(d) = dir else {
+            break;
+        };
+        let min = if up == 0 { 1 } else { 2 };
+        for n in (min..=parts.len().min(TAIL)).rev() {
+            let mut p = d.to_owned();
+            p.extend(&parts[parts.len() - n..]);
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+        dir = d.parent();
+    }
     out
 }
 

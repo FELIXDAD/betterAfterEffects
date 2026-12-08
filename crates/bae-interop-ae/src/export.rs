@@ -30,6 +30,10 @@ use crate::time;
 pub const GRAD_COLORS: &str = "ADBE Vector Grad Colors";
 /// How many of [`GRAD_COLORS`]' stops are color stops (BAE's `color_stops`).
 pub const GRAD_STOPS: &str = "ae:gradientColorStops";
+/// How many opacity stops follow them when the gaps' midpoints come after
+/// (BAE's `opacity_stops`, see `bae_model::gradient`); 0 or missing: all
+/// the rest, no midpoints.
+pub const GRAD_OPACITY_STOPS: &str = "ae:gradientOpacityStops";
 
 /// Where the exported file goes and where the project's relative paths start.
 #[derive(Clone, Debug, Default)]
@@ -517,6 +521,11 @@ impl Exporter {
             self.stats[0] += 1;
         }
         let mut attrs = BTreeMap::new();
+        let aims = prim_type == "Layer"
+            && matches!(
+                static_value(tree, "kind").and_then(Value::as_str),
+                Some("camera" | "light")
+            );
         for (name, spec) in &tree.spec.attrs {
             // A pre-comp layer's value for a published property: in AE's
             // units of that property.
@@ -558,6 +567,13 @@ impl Exporter {
                 }
                 continue;
             }
+            // AE keeps a camera's or light's Point of Interest where other
+            // layers keep the anchor point (they have none).
+            let name = match (aims, name.as_str()) {
+                (true, "transform:anchor_point") => continue,
+                (true, "transform:point_of_interest") => "transform:anchor_point",
+                _ => name,
+            };
             if let Some((name, spec)) = self.attr(prim_type, name, spec, path, &ctx) {
                 attrs.insert(name, spec);
             }

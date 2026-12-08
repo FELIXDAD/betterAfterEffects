@@ -240,6 +240,95 @@ fn movie_frames_by_time() {
     }
 }
 
+/// Graph prefetch can overlap a consecutive read, but speculative visits to
+/// distant playheads or different movies cannot acquire a decoder or seek.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn prefetch_only_continues_an_admitted_movie() {
+    use common::movie::{Codec, write_movie};
+    use std::time::{Duration, Instant};
+
+    let Some(ctx) = common::gpu() else { return };
+    let gpu = Arc::new(MediaGpu::new(ctx));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("active.mov");
+    let other = dir.path().join("other.mov");
+    let rate = FrameRate::FPS_30;
+    write_movie(&path, Codec::H264 { gop: 30 }, 64, 16, rate, 60);
+    std::fs::copy(&path, &other).unwrap();
+    let lib = Arc::new(library());
+    let open = OpenOptions::default();
+    let req = FrameRequest::new(0);
+    lib.frame_at(&path, &open, &req, rate.frame_to_time(20), &gpu)
+        .unwrap();
+    for (file, index) in [(&other, 0), (&path, 0), (&path, 21)] {
+        lib.prefetch(file, &open, &req, rate.frame_to_time(index), &gpu);
+    }
+    let started = Instant::now();
+    while lib.cache().stats().frames < 2 {
+        assert!(started.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(lib.decoder_count(&other, &open), 0);
+    assert_eq!(lib.decoder_count(&path, &open), 1);
+    let misses = lib.cache().stats().misses;
+    lib.frame_at(&path, &open, &req, rate.frame_to_time(21), &gpu)
+        .unwrap();
+    assert_eq!(lib.cache().stats().misses, misses);
+}
+
+/// Adjacent layers request precisely the same native picture at two sizes.
+/// The small delivery may start read-ahead before the full-size layer runs.
+#[cfg(any(target_vendor = "apple", target_os = "windows"))]
+#[test]
+fn sequential_movie_sizes_share_the_native_picture() {
+    let Some(ctx) = common::gpu() else { return };
+    let gpu = Arc::new(MediaGpu::new(ctx));
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+    let lib = library();
+    let open = OpenOptions::default();
+    let rate = FrameRate::FPS_29_97;
+    let mut reference = MediaFormats::builtin().open(&path, &open).unwrap();
+    for index in 20..31 {
+        let time = rate.frame_to_time(index);
+        for downscale in [2, 1] {
+            let request = FrameRequest {
+                downscale,
+                ..FrameRequest::new(index)
+            };
+            let before = bae_media::timing::thread_events();
+            let frame = lib
+                .frame_at_ahead(&path, &open, &request, time, &gpu)
+                .unwrap();
+            let after = bae_media::timing::thread_events();
+            if downscale == 1 || index >= 22 {
+                assert_eq!(
+                    after.seeks, before.seeks,
+                    "repeat seek at {index}/{downscale}"
+                );
+                assert_eq!(
+                    after.passed, before.passed,
+                    "repeat preroll at {index}/{downscale}"
+                );
+            }
+            // Compare against the decoder's native conversion for each size.
+            // Reading both images back also gives speculative jobs time to run.
+            let expected = reference.decode_gpu(&request, &gpu).unwrap();
+            assert_eq!(
+                (frame.width(), frame.height()),
+                (expected.width(), expected.height())
+            );
+            assert_eq!(
+                gpu.read_back(&frame).unwrap().data,
+                gpu.read_back(&expected).unwrap().data
+            );
+        }
+    }
+    assert_eq!(lib.decoder_count(&path, &open), 1);
+    assert!(lib.cache().stats().bytes <= lib.cache().stats().budget);
+}
+
 /// Two layers showing one movie a second apart: each gets its own frame and
 /// its own decoder (reading on), instead of one decoder seeking between them.
 #[cfg(target_vendor = "apple")]
@@ -272,6 +361,152 @@ fn staggered_playheads_get_their_own_decoders() {
         }
     }
     assert_eq!(library.decoder_count(&path, &open), 2);
+}
+
+/// Movie decoders hold pools of decoded pictures (GPU memory for hardware
+/// decoders): many playheads stay within the decoder budget, decoders
+/// unused for a while close (also with nobody asking the library), and a
+/// movie whose decoders closed opens one again.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn movie_decoders_stay_within_their_budget_and_close_when_idle() {
+    use bae_media::DecoderLimits;
+    use common::movie::{Codec, frame_of, write_movie};
+    use std::time::{Duration, Instant};
+
+    let Some(ctx) = common::gpu() else { return };
+    let media = Arc::new(MediaGpu::new(ctx));
+    let dir = tempfile::tempdir().unwrap();
+    let rate = FrameRate::FPS_30;
+    let (w, h) = (64, 16);
+    let paths: Vec<_> = (0..2)
+        .map(|i| {
+            let path = dir.path().join(format!("budget{i}.mov"));
+            write_movie(&path, Codec::H264 { gop: 30 }, w, h, rate, 240);
+            path
+        })
+        .collect();
+    let limits = DecoderLimits {
+        budget: 4 * u64::from(w * h),
+        extra_idle: Duration::from_millis(300),
+        idle: Duration::from_millis(600),
+    };
+    let library = library().with_decoder_limits(limits);
+    let open = OpenOptions::default();
+    let check = |index: i64, path| {
+        let got = library
+            .frame_at_ahead(
+                path,
+                &open,
+                &FrameRequest::new(0),
+                rate.frame_to_time(index),
+                &media,
+            )
+            .unwrap();
+        let pixels = media.read_back(&got).unwrap();
+        assert_eq!(
+            i64::from(frame_of(64, |x| pixels.pixel_f32(x, 8))),
+            index % 64
+        );
+    };
+    // Six playheads 40 frames apart on each movie: twelve decoders without a
+    // budget (six per movie); across both movies only four fit.
+    for frame in 0..6_i64 {
+        for path in &paths {
+            for start in 0..6 {
+                check(start * 40 + frame, path);
+            }
+        }
+        let (count, load) = library.decoders();
+        assert!(
+            count <= 4 && load <= limits.budget,
+            "{count} decoders, {load}"
+        );
+    }
+    // Left alone: the janitor closes them all (the extra ones after 0.3 s,
+    // each movie's last after 0.6 s).
+    let started = Instant::now();
+    // (A read-ahead job may still hold a closed decoder for a moment.)
+    while library.decoders() != (0, 0) && started.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(library.decoders(), (0, 0));
+    for path in &paths {
+        assert_eq!(library.decoder_count(path, &open), 0);
+    }
+    check(100, &paths[0]);
+    assert_eq!(library.decoders().0, 1);
+}
+
+/// Many movies (a scrub across a project, layers coming and going): a movie
+/// needing its first decoder closes decoders other movies stopped using, so
+/// the open decoders stay within the budget instead of one per movie seen;
+/// concurrent first reads must stay within it too.
+/// Requests for the same new playhead at once open one decoder.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn decoders_of_many_movies_stay_within_the_budget() {
+    use bae_media::DecoderLimits;
+    use common::movie::{Codec, write_movie};
+    use std::time::Duration;
+
+    let Some(ctx) = common::gpu() else { return };
+    let media = Arc::new(MediaGpu::new(ctx));
+    let dir = tempfile::tempdir().unwrap();
+    let rate = FrameRate::FPS_30;
+    let (w, h) = (64, 16);
+    let paths: Vec<_> = (0..6)
+        .map(|i| {
+            let path = dir.path().join(format!("many{i}.mov"));
+            write_movie(&path, Codec::H264 { gop: 30 }, w, h, rate, 90);
+            path
+        })
+        .collect();
+    let cost = u64::from(w * h);
+    let library = Arc::new(library().with_decoder_limits(DecoderLimits {
+        budget: 3 * cost,
+        extra_idle: Duration::from_secs(60),
+        idle: Duration::from_secs(60),
+    }));
+    let open = OpenOptions::default();
+    let frame = |path: &std::path::Path, index: i64| {
+        library
+            .frame_at_ahead(
+                path,
+                &open,
+                &FrameRequest::new(0),
+                rate.frame_to_time(index),
+                &media,
+            )
+            .unwrap();
+    };
+    for path in &paths {
+        library.info(path, &open).unwrap();
+    }
+    assert_eq!(library.decoders(), (0, 0));
+    let barrier = std::sync::Barrier::new(paths.len());
+    std::thread::scope(|scope| {
+        for path in &paths {
+            scope.spawn(|| {
+                barrier.wait();
+                for index in [3, 10, 24] {
+                    frame(path, index);
+                    let (count, load) = library.decoders();
+                    assert!(load <= 3 * cost, "{count} decoders, {load} samples");
+                }
+            });
+        }
+    });
+    assert!(library.decoders().0 <= 3);
+    // A new playhead asked for by several threads at once: one decoder.
+    let path = &paths[0];
+    frame(path, 0);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| frame(path, 60));
+        }
+    });
+    assert!(library.decoder_count(path, &open) <= 2);
 }
 
 /// Builds a container: junk, then each file stored as-is; returns locations.

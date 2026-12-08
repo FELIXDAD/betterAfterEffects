@@ -25,13 +25,15 @@ static SHADER: Shader = Shader {
 };
 
 pub(super) fn register(registry: &mut Registry) {
-    registry.prewarm.push(prewarm);
-    registry.effects.extend([
-        cc_hextile(),
-        cc_plastic(),
-        cc_block_load(),
-        cc_mr_smoothie(),
-    ]);
+    registry.native(
+        prewarm,
+        [
+            cc_hextile(),
+            cc_plastic(),
+            cc_block_load(),
+            cc_mr_smoothie(),
+        ],
+    );
 }
 
 fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {

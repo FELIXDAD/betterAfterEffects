@@ -42,6 +42,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Cache Frames When Idle", "空闲时缓存帧"),
     ("Play/Stop (Numpad 0)", "播放/停止（数字小键盘 0）"),
+    (
+        "Preview Number of Frames (Alt + Numpad 0)",
+        "预览指定帧数（数字小键盘 0）",
+    ),
     ("Set Frame", "设置帧"),
     ("3D Camera Tracker", "3D 摄像机跟踪器"),
     ("Solve Camera", "解算摄像机"),
@@ -60,6 +64,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Delete Keyframes", "删除关键帧"),
     ("Move Keyframes", "移动关键帧"),
     ("Paste Keyframes", "粘贴关键帧"),
+    ("Caching frames", "正在缓存帧"),
+    ("Range cached", "已缓存整个范围"),
+    ("RAM cache full", "RAM 缓存已满"),
+    ("Frame unavailable", "帧不可用"),
     ("Dropped frames", "丢帧"),
     ("New Layer", "新建图层"),
     ("New Layers", "新建多个图层"),
@@ -151,6 +159,7 @@ pub(crate) fn all() -> Vec<(&'static str, &'static str)> {
         crate::data_layers::ZH,
         crate::dialogs::scene_edit::ZH,
         crate::dialogs::collect_files::ZH,
+        crate::dialogs::package_project::ZH,
     ]
     .concat()
 }

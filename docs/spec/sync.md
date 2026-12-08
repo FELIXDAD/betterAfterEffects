@@ -222,6 +222,7 @@ sum     := BLAKE3(payload) 的前 8 字节
 ### 4.4 读
 
 - 每隔 `poll_interval`（默认 1 秒）轮询一次；开启 `watch` feature 时文件变化会提前唤醒轮询（SMB 的变更通知不可靠，轮询始终保留）。
+- 每次轮询（以及回答会话的 `Hello` 时的立即重读）先确认 `updates/` 还在、是个目录（只读打开时确认工程目录本身）：NAS 共享断开、U 盘拔掉、权限被收回时，`recv`（或 `send` 那次 `Hello`）返回这个 I/O 错误，链路失败，`Connection` 进入 `Offline` 按退避重试（7.4），目录回来后重新连接并补齐。以前缺了的目录按空目录读，链路一直显示在线、已同步，修改其实只在本地（`a_folder_that_goes_away_is_offline_until_it_is_back`）。
 - 每个日志记住 `(generation, 已读到的位置, 长度, 修改时间)`。长度和修改时间都没变就不打开文件；`generation` 变了就从头读；否则从上次的位置往后读。每 `full_check_every`（默认 30）次轮询无论如何都打开一次（时间戳粒度粗、SMB 属性缓存过期的情况）。
 - 记录不完整（长度超出文件末尾）或校验和不对时停在这里，下次轮询再试（写入方可能还没写完，或者 SMB 缓存还没刷新）。
 - `sublayers/<文档>.loro` 也是一个来源：长度或修改时间变了就重新读，作为 `Snapshot` 交给会话（会话按版本判断是否需要导入）。
@@ -664,6 +665,7 @@ closing.wait(超时); // 退出时等关闭完成
 - 不发 `x-bae-access` 的旧 Hub（假 Hub，握手不带这个头，`/v1/status` 对只读令牌返回 `"access": "read"`）：连接线程带着令牌问了 `/v1/status`，`access` 是 `Read`，本地修改不发出去（`bytes_sent = 0`），`unsynced` 为真，假 Hub 一个字节的修改都没收到；去掉这一步时 `access` 是 `Unknown`（`an_old_hub_that_does_not_send_the_access_is_asked_for_its_status`）。
 - 共享目录里自己的一个日志是更新的格式版本：`link_notes().not_written` 列出这个文档，`last_error` 说明原因，另一个客户端的为空；改了它之后 `unsynced` 一直为真、`generation` 增加，另一个文档照常同步；关闭时 `Closing::unsynced()` 列出它、结果是错误，日志原样不动（`a_document_the_folder_does_not_write_is_reported`）。
 - 共享目录里自己的日志要从快照重写（`record_limit` 调成 64 KiB）：日志被删后再改一个工程层，`link_notes().not_written` 列出它（`Rewriting`）的时候状态一定是 `unsynced`，重写之后列表清空、恢复成已同步，对方拿到修改；一次超过上限的修改：列为 `TooLarge`，`unsynced` 一直为真，另一个工程层照常同步，`Closing::unsynced()` 列出它，关闭结果是错误，磁盘上没有超过上限的记录（`a_log_that_cannot_be_written_yet_is_unsynced`）。
+- 共享目录连上之后被移走（模拟 NAS 断开）：链路离线，期间的修改算 `unsynced`；目录放回原处后自动重连，修改送到另一个客户端（Unix；Windows 上开着锁文件的目录移不走）。
 - 共享目录还不存在：按退避重试，出现后加入并写进去。同一个 `ClientId` 已经在用：先照常重试 2 秒，然后 `Failed`、不再自动重试，对方退出后 `retry()` 成功。丢弃或关闭后立即重新分享同一个目录（6 轮）不报冲突；旧链路的 I/O 卡在 NAS 读里超过 2 秒宽限时，新连接等它放开再连上，不报 `ClientIdInUse`（单元测试）。
 - 连接只接受 TCP、永不握手的地址：500 ms 里每次 `pump` 不到 0.1 ms（上限 250 ms），状态一直是 `Connecting`，`close` 也立即返回。`hub_timeout` 和 `unresponsive_after` 都设成 300 ms 时，每次尝试都是 `Connecting` → `Offline`，没有 `Unresponsive`（以前每次都在 `Offline` 前闪一下，`a_hub_connect_that_times_out_is_offline_not_unresponsive`）；Hub 的界限是 2 × `hub_timeout` 加 1 秒，共享目录是 `unresponsive_after`，链路已经连上、对方还没发 `Hello` 时也一样（单元测试）。连接线程卡在 NAS 上（等旧链路放开，它的 I/O 卡在读里）：`unresponsive_after`（测试里 300 ms）后只在被唤醒时 `pump` 的应用也被闹钟唤醒，状态变成 `Unresponsive`（`generation` 只加一次），`pump` 照样很快；NAS 恢复后连上，只尝试了一次（单元测试）。连接线程已经做好链路、I/O 线程卡在读里时 `close` 或丢弃，调用线程不等（单元测试）。
 - 收到第一条消息、连接尝试结束时调用 `wake`；只在被唤醒时 `pump` 也能连上。只在被唤醒时 `pump` 的应用：共享目录还不存在时照样按退避重试，出现后连上；拖动的最后一步被 `min_send_interval` 推迟，也由闹钟唤醒发出（去掉闹钟就超时）。收满 `max_messages_per_pump` 的 `pump` 不在调用线程上调用 `wake`。

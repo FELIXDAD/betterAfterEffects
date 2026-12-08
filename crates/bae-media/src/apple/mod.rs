@@ -72,6 +72,7 @@ use crate::meta::{
 };
 use crate::source::{MediaError, MediaFormat, MediaSource, check_index, sniff_iso_bmff};
 use crate::time::{FrameRate, Time, frame_rate_from_f64};
+use crate::timing::{self, Stage};
 
 const FRAMEWORK: &str = "AVFoundation";
 /// Timescale used for seek times: one flick.
@@ -82,6 +83,40 @@ fn platform_error(message: impl Into<String>) -> MediaError {
         framework: FRAMEWORK,
         message: message.into(),
     }
+}
+
+/// The Metal device the renderer draws on, for [`metal_memory`].
+struct MetalDevice(Retained<ProtocolObject<dyn MTLDevice>>);
+
+// SAFETY: Metal devices are thread safe; only their memory figures are read.
+unsafe impl Send for MetalDevice {}
+// SAFETY: as above.
+unsafe impl Sync for MetalDevice {}
+
+static METAL: std::sync::Mutex<Option<MetalDevice>> = std::sync::Mutex::new(None);
+
+/// Remembers `ctx`'s Metal device for [`metal_memory`].
+pub(crate) fn use_gpu(ctx: &bae_gpu::GpuContext) {
+    // SAFETY: only the device handle is cloned out of the closure.
+    let device =
+        unsafe { ctx.with_hal_device::<wgpu::hal::api::Metal, _>(|d| d.raw_device().clone()) };
+    if let Some(device) = device {
+        *METAL.lock().unwrap() = Some(MetalDevice(device));
+    }
+}
+
+/// Metal's allocations of this process against the device's recommended
+/// working set (memory is shared with the CPU: the working set is also the
+/// total).
+pub(crate) fn metal_memory() -> Option<crate::GpuMemory> {
+    let metal = METAL.lock().unwrap();
+    let device = &metal.as_ref()?.0;
+    let budget = device.recommendedMaxWorkingSetSize();
+    (budget > 0).then(|| crate::GpuMemory {
+        used: device.currentAllocatedSize() as u64,
+        budget,
+        total: budget,
+    })
 }
 
 /// QuickTime / MPEG-4 movies through AVFoundation (H.264, HEVC, ProRes …).
@@ -495,6 +530,7 @@ impl AvSource {
     /// Positions reading on frame `index`: repositions the running reader
     /// when its range is used up, otherwise starts a new one.
     fn seek_to(&mut self, index: i64, single: bool) -> Result<(), MediaError> {
+        crate::timing::note(crate::timing::Event::Seek);
         let range = self.frame_range(index, single);
         match self.reader.as_mut() {
             Some(reader) if reader.exhausted && reader.random_access => {
@@ -621,6 +657,7 @@ impl AvSource {
                     let reader = self.reader.as_mut().expect("reader is running");
                     if frame < index {
                         reader.current = Some((frame, buffer));
+                        crate::timing::note(crate::timing::Event::Passed);
                         continue;
                     }
                     if frame > index
@@ -938,8 +975,8 @@ impl MediaSource for AvSource {
         request: &FrameRequest,
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
-        let buffer = self.pixel_buffer(request.index)?;
-        let (texture, format) = self.wrap(gpu, buffer)?;
+        let buffer = timing::time(Stage::Decode, || self.pixel_buffer(request.index))?;
+        let (texture, format) = timing::time(Stage::Upload, || self.wrap(gpu, buffer))?;
         let video = self.info.video.as_ref().expect("movies have a picture");
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         gpu.convert_texture(

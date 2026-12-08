@@ -22,6 +22,7 @@
 | [08 常见错误与反例](08-mistakes.md) | 新手 Agent 最常犯的错误和正确做法 | 自检时对照 |
 | [工具名与参数](tools.md) | 本指南用到的 MCP 工具、状态、参数格式（时间写法、带类型的值、关键帧） | 调用工具之前 |
 | [MCP instructions 精简版](mcp-instructions/README.md) | 内置到 MCP 服务器的短版规范 | 17 集成时 |
+| [用 Claude Code 连接 BAE](connect-claude-code.md) | 让 Claude Code 连上正在运行的 BAE 或某个工程文件 | 第一次配置 Agent |
 | [评测集](evals/README.md) | 任务描述 + 期望结果 + 评分标准 | 评测 Agent 操作质量 |
 
 配套的 Agent Skill 在 `skills/bae-animation/`，其中 `references/` 是本目录的副本，由 `skills/sync-references.py` 生成，不要手改。
@@ -29,7 +30,7 @@
 ## 最重要的十条
 
 1. **先读后写。** 动手前先调用 `stage_describe`，弄清楚合成、帧率、已有图层和工程层。
-2. **只写自己的提案层**（`agent/<名字>`）。不切换编辑目标到别人的层。
+2. **只写自己的提案层**（`agent/<名字>`）。不切换编辑目标到别人的层。例外：连接正在运行的 BAE 时，你以用户身份写入用户当前的编辑目标（见 [用 Claude Code 连接 BAE](connect-claude-code.md)）。
 3. **用帧思考时间。** 所有时长先换算成当前合成帧率下的整数帧。
 4. **默认不用线性缓动。** 只有机械运动、恒速循环、滚动字幕这类情况才用线性。
 5. **入场减速、出场加速。** 在 AE 术语里：入场的终点关键帧用"缓入"，出场的起点关键帧用"缓出"。

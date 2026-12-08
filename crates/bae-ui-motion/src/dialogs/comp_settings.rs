@@ -1053,6 +1053,16 @@ Transparency on:
 • Light transmission
 • Accepts Shadows Only";
 
+/// The presets for other menus (Output Module ▸ Resize to): label and size
+/// of each, `None` for a separator.
+pub(crate) fn preset_menu() -> Vec<Option<(String, [u32; 2])>> {
+    PRESETS
+        .iter()
+        .enumerate()
+        .map(|(i, p)| p.map(|(_, w, h, ..)| (preset_label(i), [w, h])))
+        .collect()
+}
+
 /// Localized label of `PRESETS[i]`: "HD  •  1920x1080 • 29.97 fps".
 fn preset_label(i: usize) -> String {
     let Some(Some((name, w, h, par, fps))) = PRESETS.get(i) else {

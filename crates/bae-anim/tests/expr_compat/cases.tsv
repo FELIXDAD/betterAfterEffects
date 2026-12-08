@@ -1,0 +1,530 @@
+# AE expression compatibility cases: id<TAB>time (s)<TAB>expression.
+# Evaluated as the Source Text of the text layer "Probe" in the scene that
+# ae_scene.jsx and tests/expr_compat.rs build; wrapper.js serializes the result.
+global.time	0.5	time
+global.time.late	1.25	time
+global.thisComp	0.5	thisComp
+global.thisLayer	0.5	thisLayer
+global.thisLayer.index	0.5	thisLayer.index
+global.thisProperty	0.5	thisProperty
+global.value	0.5	value
+global.comp	0.5	comp("Other")
+global.comp.width	0.5	comp("Other").width
+global.comp.frameDuration	0.5	comp("Other").frameDuration
+global.comp.numLayers	0.5	comp("Other").numLayers
+global.comp.missing	0.5	comp("Nope")
+global.footage.missing	0.5	footage("Nope.png")
+global.colorDepth	0.5	colorDepth
+global.posterizeTime	0.55	(posterizeTime(4), time)
+global.posterizeTime.zero	0.55	(posterizeTime(0), time)
+time.timeToFrames	0.5	timeToFrames()
+time.timeToFrames.args	0.5	timeToFrames(2.5, 24)
+time.timeToFrames.fraction	0.5	timeToFrames(0.51)
+time.timeToFrames.negative	0.5	timeToFrames(-1.25)
+time.timeToFrames.duration	0.5	timeToFrames(-1.25, 30, true)
+time.framesToTime	0.5	framesToTime(45)
+time.framesToTime.fps	0.5	framesToTime(45, 24)
+time.timeToTimecode	0.5	timeToTimecode()
+time.timeToTimecode.args	0.5	timeToTimecode(3725.5, 25)
+time.timeToTimecode.negative	0.5	timeToTimecode(-1.5)
+time.timeToTimecode.duration	0.5	timeToTimecode(-1.5, 30, true)
+time.timeToTimecode.base60	0.5	timeToTimecode(61, 60)
+time.timeToNTSCTimecode	0.5	timeToNTSCTimecode(60)
+time.timeToNTSCTimecode.drop	0.5	timeToNTSCTimecode(60, true)
+time.timeToNTSCTimecode.drop10	0.5	timeToNTSCTimecode(600, true)
+time.timeToFeetAndFrames	0.5	timeToFeetAndFrames(10)
+time.timeToFeetAndFrames.args	0.5	timeToFeetAndFrames(10, 24, 16)
+time.timeToFeetAndFrames.negative	0.5	timeToFeetAndFrames(-1)
+time.timeToCurrentFormat	0.5	timeToCurrentFormat()
+time.timeToCurrentFormat.args	0.5	timeToCurrentFormat(60, 24)
+time.timeToFeetAndFrames.small	0.5	timeToFeetAndFrames(-0.1)
+time.timeToFeetAndFrames.duration	0.5	timeToFeetAndFrames(-0.11, 24, 16, true)
+vec.add	0.5	add([1,2],[3,4])
+vec.add.lengths	0.5	add([1,2,3],[1])
+vec.add.scalars	0.5	add(1,2)
+vec.add.mixed	0.5	add([1,2],5)
+vec.sub	0.5	sub([5,5],[1,2,3])
+vec.mul	0.5	mul([1,2],3)
+vec.mul.swapped	0.5	mul(3,[1,2])
+vec.div	0.5	div([2,4],2)
+vec.div.zero	0.5	div([2,4],0)
+vec.clamp	0.5	clamp(5,0,3)
+vec.clamp.vector	0.5	clamp([1,5],[0,0],[2,2])
+vec.clamp.reversed	0.5	clamp(5,3,0)
+vec.clamp.mixed	0.5	clamp([1,5],0,2)
+vec.dot	0.5	dot([1,2],[3,4])
+vec.dot.3d	0.5	dot([1,2,3],[4,5,6])
+vec.cross	0.5	cross([1,0,0],[0,1,0])
+vec.cross.2d	0.5	cross([1,2],[3,4])
+vec.normalize	0.5	normalize([3,4])
+vec.normalize.zero	0.5	normalize([0,0])
+vec.length	0.5	length([3,4])
+vec.length.points	0.5	length([1,1],[4,5])
+vec.length.3d	0.5	length([3,4,12])
+vec.length.scalar	0.5	length(5)
+vec.lookAt.x	0.5	lookAt([0,0,0],[100,0,0])
+vec.lookAt.z	0.5	lookAt([0,0,0],[0,0,100])
+vec.lookAt.y	0.5	lookAt([0,0,0],[0,100,0])
+vec.op.add	0.5	[1,2]+[3,4]
+vec.op.sub	0.5	[1,2]-[3,4]
+vec.op.mul	0.5	[1,2]*2
+vec.op.mul.swapped	0.5	2*[1,2]
+vec.op.div	0.5	[4,6]/2
+vec.op.scalar	0.5	[1,2]+5
+vec.op.lengths	0.5	[1,2,3]+[1,1]
+vec.op.neg	0.5	-[1,2]
+vec.op.eq	0.5	[1,2]==[1,2]
+vec.op.string	0.5	"a"+[1,2]
+vec.op.div.zero	0.5	[2,4]/0
+vec.div.scalarzero	0.5	div(2,0)
+vec.div.vectorzero	0.5	div([2,4],[1,0])
+vec.plain.divzero	0.5	1/0
+vec.op.mul.vectors	0.5	[1,2]*[3,4]
+vec.op.div.vectors	0.5	[4,6]/[2,3]
+vec.op.div.numvec	0.5	2/[1,2]
+vec.mul.vectors	0.5	mul([1,2],[3,4])
+vec.op.mod	0.5	[5,7]%3
+vec.op.sub.numvec	0.5	5-[1,2]
+vec.op.add.numvec	0.5	5+[1,2]
+vec.op.div.prop	0.5	thisComp.layer("Anim").position/2
+interp.linear	0.5	linear(0.5,0,1,10,20)
+interp.linear.above	0.5	linear(2,0,1,10,20)
+interp.linear.below	0.5	linear(-1,0,1,10,20)
+interp.linear.reversed	0.5	linear(0.25,1,0,10,20)
+interp.linear.short	0.5	linear(0.25,10,20)
+interp.linear.vector	0.5	linear(0.5,0,1,[0,0],[10,20])
+interp.linear.dims	0.5	linear(0.5,0,1,[0,0],[10,20,30])
+interp.linear.flat	0.5	linear(0.5,0,0,10,20)
+interp.linear.time	0.25	linear(time,0,1,0,100)
+interp.ease	0.5	ease(0.25,0,1,0,100)
+interp.ease.short	0.5	ease(0.25,0,100)
+interp.ease.vector	0.5	ease(0.5,0,1,[0,0],[10,10])
+interp.easeIn	0.5	easeIn(0.25,0,1,0,100)
+interp.easeIn.short	0.5	easeIn(0.25,0,100)
+interp.easeIn.above	0.5	easeIn(2,0,1,0,100)
+interp.easeOut	0.5	easeOut(0.25,0,1,0,100)
+interp.easeOut.short	0.5	easeOut(0.25,0,100)
+interp.easeOut.reversed	0.5	easeOut(0.25,1,0,0,100)
+interp.linear.flat.below	0.5	linear(-1,0,0,10,20)
+interp.ease.flat	0.5	ease(0.5,1,1,10,20)
+color.rgbToHsl.red	0.5	rgbToHsl([1,0,0,1])
+color.rgbToHsl	0.5	rgbToHsl([0.2,0.4,0.6,1])
+color.rgbToHsl.gray	0.5	rgbToHsl([0.5,0.5,0.5,0.5])
+color.rgbToHsl.three	0.5	rgbToHsl([1,0,0])
+color.hslToRgb	0.5	hslToRgb([0,1,0.5,1])
+color.hslToRgb.blue	0.5	hslToRgb([0.583333,0.5,0.4,1])
+color.hslToRgb.wrap	0.5	hslToRgb([1.5,1,0.5,1])
+color.hslToRgb.three	0.5	hslToRgb([0,1,0.5])
+color.hexToRgb	0.5	hexToRgb("FF8000")
+color.hexToRgb.hash	0.5	hexToRgb("#FF8000")
+color.hexToRgb.0x	0.5	hexToRgb("0xFF8000")
+color.hexToRgb.alpha	0.5	hexToRgb("FF800080")
+color.hexToRgb.short	0.5	hexToRgb("F80")
+color.hexToRgb.bad	0.5	hexToRgb("zz")
+color.hexToRgb.partial	0.5	hexToRgb("12zz")
+color.hexToRgb.empty	0.5	hexToRgb("")
+color.hexToRgb.number	0.5	hexToRgb(255)
+color.hslToRgb.negative	0.5	hslToRgb([-0.25,1,0.5,1])
+color.hslToRgb.over	0.5	hslToRgb([0.5,2,0.5,1])
+color.rgbToHsl.over	0.5	rgbToHsl([2,0,0,1])
+color.hexToRgb.seven	0.5	hexToRgb("FF80008")
+color.hexToRgb.nine	0.5	hexToRgb("FF800080F")
+color.rgbToHsl.negative	0.5	rgbToHsl([-1,0.5,0,1])
+math.degreesToRadians	0.5	degreesToRadians(180)
+math.radiansToDegrees	0.5	radiansToDegrees(Math.PI)
+math.degreesToRadians.string	0.5	degreesToRadians("90")
+math.round.half	0.5	Math.round(-0.5)
+math.atan2	0.5	Math.atan2(1,1)
+math.max.empty	0.5	Math.max()
+math.min.array	0.5	Math.min([1,2])
+comp.numLayers	0.5	thisComp.numLayers
+comp.width	0.5	thisComp.width
+comp.height	0.5	thisComp.height
+comp.duration	0.5	thisComp.duration
+comp.frameDuration	0.5	thisComp.frameDuration
+comp.ntscDropFrame	0.5	thisComp.ntscDropFrame
+comp.displayStartTime	0.5	thisComp.displayStartTime
+comp.shutterAngle	0.5	thisComp.shutterAngle
+comp.shutterPhase	0.5	thisComp.shutterPhase
+comp.bgColor	0.5	thisComp.bgColor
+comp.pixelAspect	0.5	thisComp.pixelAspect
+comp.name	0.5	thisComp.name
+comp.layer.index	0.5	thisComp.layer(5).name
+comp.layer.name	0.5	thisComp.layer("Anim").index
+comp.layer.relative	0.5	thisComp.layer(thisComp.layer("Anim"), 1).name
+comp.layer.relative.up	0.5	thisComp.layer(thisComp.layer("Anim"), -1).name
+comp.layer.relative.out	0.5	thisComp.layer(thisComp.layer("Anim"), 10).name
+comp.layer.zero	0.5	thisComp.layer(0)
+comp.layer.beyond	0.5	thisComp.layer(99)
+comp.layer.missing	0.5	thisComp.layer("Nope")
+comp.layer.fraction	0.5	thisComp.layer(1.5).name
+comp.layer.stringIndex	0.5	thisComp.layer("2")
+comp.activeCamera	0.5	thisComp.activeCamera.name
+comp.marker.numKeys	0.5	thisComp.marker.numKeys
+comp.marker.key	0.5	thisComp.marker.key(1).comment
+comp.marker.byName	0.5	thisComp.marker.key("c1").time
+layer.width	0.5	thisComp.layer("Anim").width
+layer.height	0.5	thisComp.layer("Anim").height
+layer.index	0.5	thisComp.layer("Anim").index
+layer.name	0.5	thisComp.layer("Anim").name
+layer.hasParent	0.5	thisComp.layer("Anim").hasParent
+layer.parent.none	0.5	thisComp.layer("Anim").parent
+layer.parent	0.5	thisComp.layer("Child").parent.name
+layer.child.hasParent	0.5	thisComp.layer("Child").hasParent
+layer.inPoint	0.5	thisComp.layer("Late").inPoint
+layer.outPoint	0.5	thisComp.layer("Late").outPoint
+layer.startTime	0.5	thisComp.layer("Late").startTime
+layer.active.before	0.5	thisComp.layer("Late").active
+layer.active.inside	3	thisComp.layer("Late").active
+layer.enabled	0.5	thisComp.layer("Anim").enabled
+layer.hasVideo	0.5	thisComp.layer("Anim").hasVideo
+layer.hasAudio	0.5	thisComp.layer("Anim").hasAudio
+layer.audioActive	0.5	thisComp.layer("Anim").audioActive
+layer.source	0.5	thisComp.layer("Anim").source.name
+layer.source.width	0.5	thisComp.layer("Anim").source.width
+layer.source.text	0.5	thisComp.layer("Txt").source
+layer.null.width	0.5	thisComp.layer("Parent").width
+layer.text.width	0.5	thisComp.layer("Txt").width
+layer.camera.width	0.5	thisComp.layer("Cam").width
+layer.sampleImage	0.5	thisComp.layer("Anim").sampleImage([100,50],[1,1],true,0)
+layer.sampleImage.edge	0.5	thisComp.layer("Anim").sampleImage([0,0],[0.5,0.5])
+layer.sampleImage.outside	0.5	thisComp.layer("Anim").sampleImage([-10,-10])
+prop.anchorPoint	0.5	thisComp.layer("Anim").anchorPoint
+prop.position	0.5	thisComp.layer("Anim").position
+prop.position.transform	0.5	thisComp.layer("Anim").transform.position
+prop.scale	0.5	thisComp.layer("Anim").scale
+prop.rotation	0.5	thisComp.layer("Anim").rotation
+prop.opacity	0.5	thisComp.layer("Anim").opacity
+prop.timeRemap	0.5	thisComp.layer("Anim").timeRemap
+prop.audioLevels	0.5	thisComp.layer("Anim").audioLevels
+prop.marker.numKeys	0.5	thisComp.layer("Anim").marker.numKeys
+prop.orientation.2d	0.5	thisComp.layer("Anim").orientation
+prop.rotationX.2d	0.5	thisComp.layer("Anim").rotationX
+prop.castsShadows	0.5	thisComp.layer("Anim").castsShadows
+prop.ambient	0.5	thisComp.layer("Anim").ambient
+prop.call.name	0.5	thisComp.layer("Anim")("Transform")("Rotation")
+prop.call.matchName	0.5	thisComp.layer("Anim")("ADBE Transform Group")("ADBE Rotate Z")
+prop.call.index	0.5	thisComp.layer("Anim")("Transform")(1)
+prop.position.length	0.5	thisComp.layer("Anim").position.value.length
+prop.audioLevels.value	0.5	thisComp.layer("Anim").audioLevels.value
+prop.acceptsLights.2d	0.5	thisComp.layer("Anim").acceptsLights
+prop.lightTransmission.2d	0.5	thisComp.layer("Anim").lightTransmission
+prop.rotationY.2d	0.5	thisComp.layer("Anim").rotationY
+prop.call.index.2	0.5	thisComp.layer("Anim")("Transform")(2).name
+prop.call.index.11	0.5	thisComp.layer("Anim")("Transform")(11).name
+prop.call.effects	0.5	thisComp.layer("Anim")("Effects")("Slider Control")("Slider").value
+prop.call.effects.index	0.5	thisComp.layer("Anim")("Effects")(2).name
+prop.call.effects.match	0.5	thisComp.layer("Anim")("ADBE Effect Parade")(1).name
+prop.call.masks	0.5	thisComp.layer("Anim")("Masks")("Mask 1")("Mask Path").name
+prop.call.transform.missing	0.5	thisComp.layer("Anim")("Transform")("Nope")
+prop.call.layer.missing	0.5	thisComp.layer("Anim")("Nope")
+prop.call.rotation.name	0.5	thisComp.layer("Anim")("ADBE Transform Group")("ADBE Rotate Z").name
+space.toComp	0.5	thisComp.layer("Child").toComp([0,0])
+space.toComp.anchor	0.5	thisComp.layer("Child").toComp(thisComp.layer("Child").anchorPoint)
+space.fromComp	0.5	thisComp.layer("Child").fromComp([960,540])
+space.toWorld	0.5	thisComp.layer("Child").toWorld([0,0])
+space.fromWorld	0.5	thisComp.layer("Child").fromWorld([960,540])
+space.toCompVec	0.5	thisComp.layer("Child").toCompVec([1,0])
+space.fromCompVec	0.5	thisComp.layer("Child").fromCompVec([1,0])
+space.toWorldVec	0.5	thisComp.layer("Child").toWorldVec([1,0])
+space.fromWorldVec	0.5	thisComp.layer("Child").fromWorldVec([1,0])
+space.toComp.time	0.5	thisComp.layer("Anim").toComp([0,0],1)
+space.toComp.3	0.5	thisComp.layer("Child").toComp([0,0,0])
+space.fromCompToSurface	0.5	thisComp.layer("Child").fromCompToSurface([960,540])
+space.toCompVec.3d	0.5	thisComp.layer("Light 1").toCompVec([1,0,0])
+space.fromCompVec.3d	0.5	thisComp.layer("Light 1").fromCompVec([1,0,0])
+space.toWorldVec.3d	0.5	thisComp.layer("Light 1").toWorldVec([1,0,0])
+space.toCompVec.3d.y	0.5	thisComp.layer("Light 1").toCompVec([0,1,0])
+space.toCompVec.3d.z	0.5	thisComp.layer("Light 1").toCompVec([0,0,1])
+space.toWorld.3	0.5	thisComp.layer("Child").toWorld([0,0,5])
+space.toCompVec.3	0.5	thisComp.layer("Child").toCompVec([1,0,0])
+property.value	0.5	thisComp.layer("Anim").position.value
+property.valueAtTime	0.5	thisComp.layer("Anim").position.valueAtTime(1.5)
+property.valueAtTime.before	0.5	thisComp.layer("Anim").position.valueAtTime(-1)
+property.valueAtTime.after	0.5	thisComp.layer("Anim").position.valueAtTime(5)
+property.velocity	0.5	thisComp.layer("Anim").position.velocity
+property.velocityAtTime	0.5	thisComp.layer("Anim").position.velocityAtTime(1.5)
+property.velocity.atKey	0.5	thisComp.layer("Anim").rotation.velocityAtTime(1)
+property.velocity.static	0.5	thisComp.layer("Anim").opacity.velocity
+property.speed	0.5	thisComp.layer("Anim").position.speed
+property.speedAtTime	0.5	thisComp.layer("Anim").position.speedAtTime(1.5)
+property.speed.1d	0.5	thisComp.layer("Anim").rotation.speed
+property.numKeys	0.5	thisComp.layer("Anim").position.numKeys
+property.numKeys.none	0.5	thisComp.layer("Anim").opacity.numKeys
+property.key.value	0.5	thisComp.layer("Anim").position.key(2).value
+property.key.time	0.5	thisComp.layer("Anim").position.key(2).time
+property.key.index	0.5	thisComp.layer("Anim").position.key(3).index
+property.key.zero	0.5	thisComp.layer("Anim").position.key(0)
+property.key.beyond	0.5	thisComp.layer("Anim").position.key(4)
+property.key.name	0.5	thisComp.layer("Anim").position.key("m1")
+property.nearestKey	0.5	thisComp.layer("Anim").position.nearestKey(0.6).index
+property.nearestKey.tie	0.5	thisComp.layer("Anim").position.nearestKey(0.5).index
+property.nearestKey.none	0.5	thisComp.layer("Anim").opacity.nearestKey(0)
+property.name	0.5	thisComp.layer("Anim").position.name
+property.active	0.5	thisComp.layer("Anim").position.active
+property.enabled	0.5	thisComp.layer("Anim").position.enabled
+property.propertyGroup	0.5	thisComp.layer("Anim").position.propertyGroup(1).name
+property.propertyGroup.2	0.5	thisComp.layer("Anim").position.propertyGroup(2).name
+property.propertyGroup.default	0.5	thisComp.layer("Anim").position.propertyGroup().name
+property.propertyIndex	0.5	thisComp.layer("Anim").rotation.propertyIndex
+property.propertyIndex.position	0.5	thisComp.layer("Anim").position.propertyIndex
+property.smooth	0.5	thisComp.layer("Anim").rotation.smooth()
+property.smooth.corner	0.5	thisComp.layer("Anim").rotation.smooth(0.2,5,1)
+property.smooth.samples1	0.5	thisComp.layer("Anim").rotation.smooth(0.2,1,1)
+property.wiggle.zero	0.5	thisComp.layer("Anim").rotation.wiggle(1,0)
+property.wiggle.dims	0.5	thisComp.layer("Anim").position.wiggle(1,10).length
+property.temporalWiggle.zero	0.5	thisComp.layer("Anim").rotation.temporalWiggle(1,0)
+loop.out.cycle	2.5	thisComp.layer("Anim").rotation.loopOut("cycle")
+loop.out.default	2.5	thisComp.layer("Anim").rotation.loopOut()
+loop.out.pingpong	2.5	thisComp.layer("Anim").rotation.loopOut("pingpong")
+loop.out.offset	2.5	thisComp.layer("Anim").rotation.loopOut("offset")
+loop.out.continue	2.5	thisComp.layer("Anim").rotation.loopOut("continue")
+loop.out.cycle.n1	2.5	thisComp.layer("Anim").rotation.loopOut("cycle",1)
+loop.out.cycle.far	7.25	thisComp.layer("Anim").rotation.loopOut("cycle")
+loop.out.pingpong.far	7.25	thisComp.layer("Anim").rotation.loopOut("pingpong")
+loop.out.inside	0.5	thisComp.layer("Anim").rotation.loopOut("cycle")
+loop.out.vector	2.5	thisComp.layer("Anim").position.loopOut("cycle")
+loop.out.offset.vector	2.5	thisComp.layer("Anim").position.loopOut("offset")
+loop.out.nokeys	2.5	thisComp.layer("Anim").opacity.loopOut("cycle")
+loop.out.bad	2.5	thisComp.layer("Anim").rotation.loopOut("bogus")
+loop.out.case	2.5	thisComp.layer("Anim").rotation.loopOut("Cycle")
+loop.out.n.big	2.5	thisComp.layer("Anim").rotation.loopOut("cycle",5)
+loop.in.cycle	-0.5	thisComp.layer("Anim").rotation.loopIn("cycle")
+loop.in.pingpong	-0.5	thisComp.layer("Anim").rotation.loopIn("pingpong")
+loop.in.offset	-0.5	thisComp.layer("Anim").rotation.loopIn("offset")
+loop.in.continue	-0.5	thisComp.layer("Anim").rotation.loopIn("continue")
+loop.in.n1	-0.25	thisComp.layer("Anim").rotation.loopIn("cycle",1)
+loop.outDuration	2.5	thisComp.layer("Anim").rotation.loopOutDuration("cycle",1)
+loop.outDuration.zero	2.5	thisComp.layer("Anim").rotation.loopOutDuration("cycle",0)
+loop.outDuration.long	2.5	thisComp.layer("Anim").rotation.loopOutDuration("cycle",5)
+loop.inDuration	-0.25	thisComp.layer("Anim").rotation.loopInDuration("cycle",1)
+marker.key.duration	0.5	thisComp.layer("Anim").marker.key(2).duration
+marker.key.comment	0.5	thisComp.layer("Anim").marker.key(2).comment
+marker.key.time	0.5	thisComp.layer("Anim").marker.key(2).time
+marker.key.chapter	0.5	thisComp.layer("Anim").marker.key(2).chapter
+marker.key.url	0.5	thisComp.layer("Anim").marker.key(2).url
+marker.key.frameTarget	0.5	thisComp.layer("Anim").marker.key(2).frameTarget
+marker.key.eventCuePoint	0.5	thisComp.layer("Anim").marker.key(2).eventCuePoint
+marker.key.cuePointName	0.5	thisComp.layer("Anim").marker.key(2).cuePointName
+marker.key.parameters	0.5	thisComp.layer("Anim").marker.key(2).parameters
+marker.key.protectedRegion	0.5	thisComp.layer("Anim").marker.key(2).protectedRegion
+marker.key.byName	0.5	thisComp.layer("Anim").marker.key("m1").time
+marker.key.missing	0.5	thisComp.layer("Anim").marker.key("nope")
+marker.nearestKey	0.5	thisComp.layer("Anim").marker.nearestKey(1.4).comment
+marker.key.index	0.5	thisComp.layer("Anim").marker.key("m2").index
+marker.key.value	0.5	thisComp.layer("Anim").marker.key(1).value
+marker.key.keys	0.5	Object.keys(thisComp.layer("Anim").marker.key(1))
+marker.key.value.keys	0.5	Object.keys(thisComp.layer("Anim").marker.key(1).value)
+marker.key.eventCuePoint.comp	0.5	thisComp.marker.key(1).eventCuePoint
+effect.slider	0.5	thisComp.layer("Anim").effect("Slider Control")("Slider")
+effect.slider.value	0.5	thisComp.layer("Anim").effect("Slider Control")("Slider").value
+effect.index	0.5	thisComp.layer("Anim").effect(1).name
+effect.active	0.5	thisComp.layer("Anim").effect("Slider Control").active
+effect.param.index	0.5	thisComp.layer("Anim").effect("Slider Control").param(1)
+effect.param.name	0.5	thisComp.layer("Anim").effect("Slider Control").param("Slider")
+effect.name	0.5	thisComp.layer("Anim").effect("Point Control").name
+effect.point	0.5	thisComp.layer("Anim").effect("Point Control")("Point")
+effect.color	0.5	thisComp.layer("Anim").effect("Color Control")("Color")
+effect.checkbox	0.5	thisComp.layer("Anim").effect("Checkbox Control")("Checkbox")
+effect.angle	0.5	thisComp.layer("Anim").effect("Angle Control")("Angle")
+effect.missing	0.5	thisComp.layer("Anim").effect("Nope")
+effect.beyond	0.5	thisComp.layer("Anim").effect(9)
+effect.param.missing	0.5	thisComp.layer("Anim").effect("Slider Control")("Nope")
+effect.blur.param	0.5	thisComp.layer("Anim").effect("Gaussian Blur")("Blurriness")
+effect.blur.value	0.5	thisComp.layer("Anim").effect("Gaussian Blur")("Blurriness").value
+effect.blur.index	0.5	thisComp.layer("Anim").effect("Gaussian Blur")(1).name
+effect.blur.second	0.5	thisComp.layer("Anim").effect("Gaussian Blur")(2).name
+effect.blur.matchName	0.5	thisComp.layer("Anim").effect("Gaussian Blur")("ADBE Gaussian Blur 2-0001").value
+effect.blur.numProperties	0.5	thisComp.layer("Anim").effect("Gaussian Blur").numProperties
+effect.blur.dimensions	0.5	thisComp.layer("Anim").effect("Gaussian Blur")("Blur Dimensions").value
+effect.matchName	0.5	thisComp.layer("Anim").effect("ADBE Slider Control")(1)
+effect.slider.name	0.5	thisComp.layer("Anim").effect("Slider Control")("Slider").name
+effect.point.name	0.5	thisComp.layer("Anim").effect("Point Control")(1).name
+effect.param.propertyIndex	0.5	thisComp.layer("Anim").effect("Slider Control")("Slider").propertyIndex
+effect.param.propertyGroup	0.5	thisComp.layer("Anim").effect("Slider Control")("Slider").propertyGroup(1).name
+effect.numProperties	0.5	thisComp.layer("Anim").effect("Slider Control").numProperties
+effect.propertyIndex	0.5	thisComp.layer("Anim").effect("Point Control").propertyIndex
+effect.toString.param	0.5	String(thisComp.layer("Anim").effect("Slider Control")("Slider"))
+mask.name	0.5	thisComp.layer("Anim").mask("Mask 1").name
+mask.index	0.5	thisComp.layer("Anim").mask(1).name
+mask.opacity	0.5	thisComp.layer("Anim").mask(1).maskOpacity
+mask.feather	0.5	thisComp.layer("Anim").mask(1).maskFeather
+mask.expansion	0.5	thisComp.layer("Anim").mask(1).maskExpansion
+mask.invert	0.5	thisComp.layer("Anim").mask(1).invert
+mask.missing	0.5	thisComp.layer("Anim").mask("Nope")
+mask.propertyIndex	0.5	thisComp.layer("Anim").mask(1).propertyIndex
+mask.maskPath.name	0.5	thisComp.layer("Anim").mask(1).maskPath.name
+mask.call.missing	0.5	thisComp.layer("Anim").mask(1)("Nope")
+path.points	0.5	thisComp.layer("Anim").mask(1).maskPath.points()
+path.inTangents	0.5	thisComp.layer("Anim").mask(1).maskPath.inTangents()
+path.outTangents	0.5	thisComp.layer("Anim").mask(1).maskPath.outTangents()
+path.isClosed	0.5	thisComp.layer("Anim").mask(1).maskPath.isClosed()
+path.pointOnPath	0.5	thisComp.layer("Anim").mask(1).maskPath.pointOnPath(0.5)
+path.pointOnPath.quarter	0.5	thisComp.layer("Anim").mask(1).maskPath.pointOnPath(0.25)
+path.pointOnPath.default	0.5	thisComp.layer("Anim").mask(1).maskPath.pointOnPath()
+path.pointOnPath.over	0.5	thisComp.layer("Anim").mask(1).maskPath.pointOnPath(1.5)
+path.tangentOnPath	0.5	thisComp.layer("Anim").mask(1).maskPath.tangentOnPath(0.25)
+path.normalOnPath	0.5	thisComp.layer("Anim").mask(1).maskPath.normalOnPath(0.25)
+path.createPath	0.5	thisComp.layer("Anim").mask(1).maskPath.createPath([[0,0],[10,0],[10,10]],[],[],false)
+path.value	0.5	thisComp.layer("Anim").mask(1).maskPath.value
+camera.pointOfInterest	0.5	thisComp.layer("Cam").transform.pointOfInterest
+camera.position	0.5	thisComp.layer("Cam").transform.position
+camera.orientation	0.5	thisComp.layer("Cam").transform.orientation
+camera.zoom	0.5	thisComp.layer("Cam").cameraOption.zoom
+camera.depthOfField	0.5	thisComp.layer("Cam").cameraOption.depthOfField
+camera.focusDistance	0.5	thisComp.layer("Cam").cameraOption.focusDistance
+camera.aperture	0.5	thisComp.layer("Cam").cameraOption.aperture
+camera.blurLevel	0.5	thisComp.layer("Cam").cameraOption.blurLevel
+camera.irisShape	0.5	thisComp.layer("Cam").cameraOption.irisShape
+camera.irisRotation	0.5	thisComp.layer("Cam").cameraOption.irisRotation
+camera.irisRoundness	0.5	thisComp.layer("Cam").cameraOption.irisRoundness
+camera.irisAspectRatio	0.5	thisComp.layer("Cam").cameraOption.irisAspectRatio
+camera.irisDiffractionFringe	0.5	thisComp.layer("Cam").cameraOption.irisDiffractionFringe
+camera.highlightGain	0.5	thisComp.layer("Cam").cameraOption.highlightGain
+camera.highlightThreshold	0.5	thisComp.layer("Cam").cameraOption.highlightThreshold
+camera.highlightSaturation	0.5	thisComp.layer("Cam").cameraOption.highlightSaturation
+camera.active	0.5	thisComp.layer("Cam").active
+camera.toComp	0.5	thisComp.layer("Cam").toComp([0,0,0])
+camera.toComp.front	0.5	thisComp.layer("Cam").toComp([0,0,100])
+camera.toWorld	0.5	thisComp.layer("Cam").toWorld([0,0,100])
+light.pointOfInterest	0.5	thisComp.layer("Light 1").transform.pointOfInterest
+light.intensity	0.5	thisComp.layer("Light 1").lightOption.intensity
+light.color	0.5	thisComp.layer("Light 1").lightOption.color
+light.coneAngle	0.5	thisComp.layer("Light 1").lightOption.coneAngle
+light.coneFeather	0.5	thisComp.layer("Light 1").lightOption.coneFeather
+light.shadowDarkness	0.5	thisComp.layer("Light 1").lightOption.shadowDarkness
+light.shadowDiffusion	0.5	thisComp.layer("Light 1").lightOption.shadowDiffusion
+light.toComp	0.5	thisComp.layer("Light 1").toComp([0,0,0])
+light.toComp.behind	0.5	thisComp.layer("Light 1").toComp([0,0,-600])
+light.fromComp.roundtrip	0.5	thisComp.layer("Light 1").fromComp(thisComp.layer("Light 1").toComp([10,20,30]))
+light.fromComp.2	0.5	thisComp.layer("Light 1").fromComp([960,540])
+light.fromComp.3	0.5	thisComp.layer("Light 1").fromComp([960,540,790])
+light.toWorld	0.5	thisComp.layer("Light 1").toWorld([0,0,100])
+project.fullPath	0.5	thisProject.fullPath
+project.bitsPerChannel	0.5	thisProject.bitsPerChannel
+project.linearBlending	0.5	thisProject.linearBlending
+text.sourceText	0.5	thisComp.layer("Txt").text.sourceText
+text.sourceText.value	0.5	thisComp.layer("Txt").text.sourceText.value
+text.sourceText.length	0.5	thisComp.layer("Txt").text.sourceText.length
+text.sourceText.string	0.5	thisComp.layer("Txt").text.sourceText + "!"
+text.value	0.5	value + "!"
+text.style.font	0.5	thisComp.layer("Txt").text.sourceText.style.font
+text.style.fontSize	0.5	thisComp.layer("Txt").text.sourceText.style.fontSize
+text.style.fillColor	0.5	thisComp.layer("Txt").text.sourceText.style.fillColor
+text.style.applyFill	0.5	thisComp.layer("Txt").text.sourceText.style.applyFill
+text.style.applyStroke	0.5	thisComp.layer("Txt").text.sourceText.style.applyStroke
+text.style.strokeWidth	0.5	thisComp.layer("Txt").text.sourceText.style.strokeWidth
+text.style.isFauxBold	0.5	thisComp.layer("Txt").text.sourceText.style.isFauxBold
+text.style.isFauxItalic	0.5	thisComp.layer("Txt").text.sourceText.style.isFauxItalic
+text.style.isAllCaps	0.5	thisComp.layer("Txt").text.sourceText.style.isAllCaps
+text.style.isSmallCaps	0.5	thisComp.layer("Txt").text.sourceText.style.isSmallCaps
+text.style.tracking	0.5	thisComp.layer("Txt").text.sourceText.style.tracking
+text.style.autoLeading	0.5	thisComp.layer("Txt").text.sourceText.style.autoLeading
+text.style.baselineShift	0.5	thisComp.layer("Txt").text.sourceText.style.baselineShift
+text.getStyleAt	0.5	thisComp.layer("Txt").text.sourceText.getStyleAt(0).fontSize
+text.getStyleAt.beyond	0.5	thisComp.layer("Txt").text.sourceText.getStyleAt(50).fontSize
+text.createStyle.fontSize	0.5	thisComp.layer("Txt").text.sourceText.createStyle().fontSize
+text.createStyle.font	0.5	thisComp.layer("Txt").text.sourceText.createStyle().font
+text.setFontSize	0.5	thisComp.layer("Txt").text.sourceText.style.setFontSize(20).fontSize
+text.setFillColor	0.5	thisComp.layer("Txt").text.sourceText.style.setFillColor([0,1,0]).fillColor
+text.setTracking	0.5	thisComp.layer("Txt").text.sourceText.style.setTracking(50).tracking
+text.setFauxBold	0.5	thisComp.layer("Txt").text.sourceText.style.setFauxBold(true).isFauxBold
+text.setAllCaps	0.5	thisComp.layer("Txt").text.sourceText.style.setAllCaps(true).isAllCaps
+text.setText	0.5	thisComp.layer("Txt").text.sourceText.style.setText("abc")
+text.chain	0.5	thisComp.layer("Txt").text.sourceText.style.setFontSize(20).setTracking(10).tracking
+text.setFontSize.range	0.5	thisComp.layer("Txt").text.sourceText.style.setFontSize(20, 0, 5).fontSize
+text.sourceRectAtTime.keys	0.5	(function(){ var r = thisComp.layer("Txt").sourceRectAtTime(); return [typeof r.top, typeof r.left, typeof r.width, typeof r.height]; })()
+text.createStyle.all	0.5	(function(){ var s = thisComp.layer("Txt").text.sourceText.createStyle(); return [s.font, s.fontSize, s.fillColor, s.strokeColor, s.strokeWidth, s.tracking, s.leading, s.autoLeading, s.applyFill, s.applyStroke, s.isFauxBold, s.isAllCaps, s.baselineShift, s.justification]; })()
+text.style.all	0.5	(function(){ var s = thisComp.layer("Txt").text.sourceText.style; return [s.strokeColor, s.leading, s.justification, s.baselineDirection, s.baselineOption, s.lineOrientation, s.horizontalScale, s.verticalScale]; })()
+text.setText.text	0.5	thisComp.layer("Txt").text.sourceText.style.setText("abc").text
+text.style.leading.self	0.5	thisProperty.style.leading
+text.style.autoLeading.self	0.5	thisProperty.style.autoLeading
+text.style.setLeading	0.5	thisComp.layer("Txt").text.sourceText.style.setLeading(70).leading
+js.map	0.5	[1,2,3].map(function(x){ return x * 2; })
+js.arrow	0.5	[1,2].map(x => x * 3)
+js.let	0.5	(function(){ let a = 1; const b = 2; return a + b; })()
+js.template	0.5	`a${1 + 1}b`
+js.keys	0.5	Object.keys({a:1, b:2})
+js.padStart	0.5	"7".padStart(3, "0")
+js.includes	0.5	[1,2,3].includes(2)
+js.destructure	0.5	(function(){ const [a, b] = [1, 2]; return a + b; })()
+js.spread	0.5	Math.max(...[1,5,3])
+js.arrayFrom	0.5	Array.from("ab")
+js.json	0.5	JSON.stringify({a:[1,2]})
+js.isInteger	0.5	Number.isInteger(5)
+js.repeat	0.5	"ab".repeat(3)
+js.class	0.5	(function(){ class P { constructor(x){ this.x = x; } } return new P(4).x; })()
+js.optionalChaining	0.5	({a:{b:1}}).a?.b
+js.nullish	0.5	null ?? 5
+js.exponent	0.5	2 ** 10
+js.trailing	0.5	[1,2,].length
+js.toFixed	0.5	(1.005).toFixed(2)
+js.dateType	0.5	typeof Date.now()
+js.destructure.object	0.5	(function(){ const {a, b} = {a:1, b:2}; return a + b; })()
+js.defaultParam	0.5	(function(a, b = 2){ return a + b; })(1)
+js.rest	0.5	(function(...r){ return r.length; })(1,2,3)
+js.forOf	0.5	(function(){ let s = 0; for (const v of [1,2,3]) s += v; return s; })()
+js.mapObject	0.5	new Map([[1,2]]).get(1)
+js.setObject	0.5	new Set([1,1,2]).size
+js.symbol	0.5	typeof Symbol()
+js.getter	0.5	({get a(){ return 5; }}).a
+js.generator	0.5	(function(){ function* g(){ yield 1; yield 2; } return [...g()]; })()
+js.regex	0.5	"a1b2".replace(/[0-9]/g, "")
+js.bigint	0.5	typeof 1n
+js.flat	0.5	[[1],[2]].flat()
+js.entries	0.5	Object.entries({a:1})
+js.numericSeparator	0.5	1_000
+js.logicalAssign	0.5	(function(){ let a = null; a ??= 3; return a; })()
+js.arrayAt	0.5	[1,2,3].at(-1)
+js.replaceAll	0.5	"aXbX".replaceAll("X", "-")
+js.objectFromEntries	0.5	Object.fromEntries([["a", 1]]).a
+js.vectorDestructure	0.5	(function(){ const [x, y] = thisComp.layer("Anim").position.value; return x + y; })()
+js.vectorSpread	0.5	[...thisComp.layer("Anim").position.value, 0]
+error.reference	0.5	noSuchName
+error.nullRead	0.5	(function(){ var o = null; return o.x; })()
+error.undefinedCall	0.5	(function(){ var o = {}; return o.f(); })()
+error.throw	0.5	(function(){ throw new Error("custom"); })()
+error.throwString	0.5	(function(){ throw "plain"; })()
+error.range	0.5	new Array(-1)
+error.undefinedRead	0.5	(function(){ var o; return o.x; })()
+error.numberCall	0.5	(function(){ var f = 5; return f(); })()
+error.constAssign	0.5	(function(){ const a = 1; a = 2; return a; })()
+error.notIterable	0.5	(function(){ const [a] = 5; return a; })()
+str.comp	0.5	String(thisComp)
+str.layer	0.5	String(thisLayer)
+str.property	0.5	String(thisComp.layer("Anim").position)
+str.effect	0.5	String(thisComp.layer("Anim").effect(1))
+str.mask	0.5	String(thisComp.layer("Anim").mask(1))
+str.key	0.5	String(thisComp.layer("Anim").position.key(1))
+str.markerKey	0.5	String(thisComp.layer("Anim").marker.key(1))
+str.style	0.5	String(thisComp.layer("Txt").text.sourceText.style)
+str.sourceText	0.5	String(thisComp.layer("Txt").text.sourceText)
+typeof.layer	0.5	typeof thisComp.layer(1)
+typeof.comp	0.5	typeof thisComp
+typeof.key	0.5	typeof thisComp.layer("Anim").position.key(1)
+key.arith	0.5	thisComp.layer("Anim").position.key(1) + [1,1]
+!raw.number	0.5	5.5
+!raw.array	0.5	[1,2.5]
+!raw.bool	0.5	true
+!raw.undefined	0.5	undefined
+!raw.object	0.5	thisComp
+!raw.statements	0.5	var a = 2; a * 3
+!raw.if	0.5	if (time > 1) 1; else 2
+!raw.function	0.5	function f(x) { return x + 1; } f(2)
+!raw.reference	0.5	noSuchName
+!raw.layer.missing	0.5	thisComp.layer("Nope")
+!raw.effect.missing	0.5	thisComp.layer("Anim").effect("Nope")
+!raw.syntax	0.5	1 +
+!raw.throw	0.5	throw new Error("custom")
+!raw.key.zero	0.5	thisComp.layer("Anim").position.key(0)
+!raw.loopOut.bad	0.5	thisComp.layer("Anim").rotation.loopOut("bogus")
+!raw.divzero	0.5	[2,4]/0
+!raw.style.other	0.5	thisComp.layer("Txt").text.sourceText.style
+!raw.style.setText	0.5	thisComp.layer("Txt").text.sourceText.style.setText("abc")
+!raw.style.fontSize	0.5	thisProperty.style.setFontSize(20)
+!raw.null	0.5	null
+!raw.nan	0.5	0/0
+!raw.string	0.5	"plain"
+!raw.destructure	0.5	const [a, b] = [1, 2]; a + b
+!raw.class	0.5	class P { constructor(x) { this.x = x; } } new P(4).x
+!raw.letTop	0.5	let a = 2; a + 1

@@ -12,7 +12,21 @@ impl bae_ui::files::FilePicker for FolderPicker {
     }
 }
 
+/// The app with "Allow Scripts to Write Files and Access Network" on and
+/// `Folder.current` at `dir`.
 fn desktop(dir: &Path) -> Ui {
+    let mut ui = desktop_with(dir, true);
+    run(
+        &mut ui,
+        &format!(
+            "Folder.current = new Folder({});",
+            serde_json::to_string(dir).unwrap()
+        ),
+    );
+    ui
+}
+
+fn desktop_with(dir: &Path, write_files: bool) -> Ui {
     let mut b = AppBuilder::new();
     b.insert_resource(bae_platform::AppDirs::under_root(dir.join("app")));
     let mut app = crate::assemble_modules(b).build();
@@ -20,16 +34,29 @@ fn desktop(dir: &Path) -> Ui {
         dir.into(),
     )));
     let mut ui = gui_with(Gui::with_app(app));
-    assert!(ui.state_mut().menu("motion.file.choose_script_directory"));
+    let prefs = ui
+        .state()
+        .app
+        .resource::<Arc<bae_prefs::PrefsStore>>()
+        .unwrap()
+        .clone();
+    let mut p = (*prefs.current()).clone();
+    p.set(
+        bae_ui_motion::script_services::WRITE_FILES_PREF,
+        write_files,
+    );
+    prefs.set(p).unwrap();
     settle(&mut ui);
     ui
 }
 
 fn run(h: &mut Ui, source: &str) {
-    h.state_mut().dispatch(Invocation::with_params(
-        bae_script::RUN_SCRIPT,
-        json!({"source":source,"interactive":true}),
-    ));
+    run_with(h, json!({"source":source,"interactive":true}));
+}
+
+fn run_with(h: &mut Ui, params: serde_json::Value) {
+    h.state_mut()
+        .dispatch(Invocation::with_params(bae_script::RUN_SCRIPT, params));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         frame(h);
@@ -181,5 +208,74 @@ fn jsx_import_and_save_use_the_active_document() {
     assert_eq!(
         query::comp_layers(&saved.stage, &query::comps(&saved.stage)[0]).len(),
         1
+    );
+}
+
+/// As in AE: without "Allow Scripts to Write Files and Access Network" a
+/// script reads any file, its first write fails with AE's permission error,
+/// and the alert words it as AE does.
+#[test]
+fn jsx_writes_need_the_preference() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("in.txt"), "kept").unwrap();
+    let mut h = desktop_with(dir.path(), false);
+    let folder = serde_json::to_string(dir.path()).unwrap();
+    run(
+        &mut h,
+        &format!(
+            r#"
+        var dir = new Folder({folder}), f = new File(dir.fsName + "/in.txt");
+        if (!f.open("r") || f.read() !== "kept") throw Error("read");
+        f.close();
+        if (app.preferences.getPrefAsLong("Main Pref Section v2", "Pref_SCRIPTING_FILE_NETWORK_SECURITY") !== 0) throw Error("pref");
+        var out = new File(dir.fsName + "/out.txt"), denied = "";
+        if (!out.open("w")) throw Error("open");
+        try {{ out.write("x"); }} catch (e) {{ denied = e.message; }}
+        if (denied.indexOf("Permission denied (is Preferences > Scripting & Expressions") !== 0) throw Error(denied);
+        var calls = 0;
+        try {{ system.callSystem("echo hi"); }} catch (e) {{ calls++; }}
+        try {{ new Folder(dir.fsName + "/sub").create(); }} catch (e) {{ calls++; }}
+        if (calls !== 2) throw Error("callSystem and create");
+    "#
+        ),
+    );
+    assert!(!dir.path().join("out.txt").exists());
+    assert!(!dir.path().join("sub").exists());
+    h.state_mut().dispatch(Invocation::with_params(
+        bae_script::RUN_SCRIPT,
+        json!({"source": format!("\nvar f = new File({folder} + '/out.txt'); f.open('w');\nf.write('x');"), "interactive": true, "name": "w.jsx"}),
+    ));
+    settle(&mut h);
+    h.state_mut()
+        .dispatch(Invocation::new("motion.file.script_report"));
+    settle(&mut h);
+    let dialogs = h
+        .state()
+        .app
+        .resource::<bae_ui_motion::dialogs::SharedDialogs>()
+        .unwrap()
+        .lock();
+    let shown = format!("{:?}", dialogs.open);
+    assert!(
+        shown.contains("Unable to execute script at line 3. Permission denied (is Preferences"),
+        "{shown}"
+    );
+}
+
+/// `#include` and `$.evalFile` run other script files (relative to
+/// `$.fileName`); reading them needs no preference.
+#[test]
+fn jsx_include_and_eval_file_run_other_scripts() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("lib.jsx"), "var fromLib = 7;").unwrap();
+    std::fs::write(dir.path().join("more.jsx"), "fromLib * 2").unwrap();
+    let mut h = desktop_with(dir.path(), false);
+    run_with(
+        &mut h,
+        json!({
+            "source": "#include \"lib.jsx\"\nvar n = $.evalFile(File($.fileName).parent.fsName + '/more.jsx');\nif (n !== 14 || File($.fileName).displayName !== 'main.jsx') throw Error(String(n));",
+            "interactive": true,
+            "file": dir.path().join("main.jsx"),
+        }),
     );
 }

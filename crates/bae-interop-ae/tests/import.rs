@@ -451,9 +451,19 @@ fn aep_text_animators_import_as_bae_animators() {
         Some(Value::Vec3([0.0, -50.0, 0.0]))
     );
     assert_eq!(
-        r.value(&format!("{fly}/selectors/Range_Selector_1"), "match_name"),
+        r.value(&format!("{fly}/Range_Selector_1"), "match_name"),
         Some(Value::String("ADBE Text Selector".into()))
     );
+    // What the renderer evaluates: the animator's selector with its values.
+    let comp = PrimPath::new("/t7_aep/Animators").unwrap();
+    let frame = bae_anim::evaluate_comp(&r.stage, &comp, Time::ZERO).unwrap();
+    let group = &frame.layers[0].text_animators[0];
+    assert_eq!(group.children.len(), 1);
+    assert_eq!(
+        group.children[0].prim_type,
+        Some(bae_model::PrimType::TEXT_SELECTOR)
+    );
+    assert_eq!(group.children[0].f64("amount"), Some(80.0));
 }
 
 #[test]
@@ -505,6 +515,91 @@ fn aep_gradient_colors_import_as_bae_colors() {
         (colors[4] - 0.4).abs() < 1e-6 && colors[6] == 1.0,
         "{colors:?}"
     );
+}
+
+#[test]
+fn aep_gradient_midpoints_import_and_draw_as_in_ae() {
+    use bae_model::gradient::GradientColors;
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t16");
+    // build_t16.jsx: black / white at 0.5 / black, midpoints 25 % and 75 %;
+    // opacity 100 % to 50 %, midpoint 30 %.
+    let stroke = "/t16_aep/Midpoints/layers/stroke/contents/Group_1/contents/Gradient_Stroke_1";
+    let Some(Value::FloatList(colors)) = r.value(stroke, "colors") else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(r.value(stroke, "color_stops"), Some(Value::Int(3)));
+    assert_eq!(r.value(stroke, "opacity_stops"), Some(Value::Int(2)));
+    let g = GradientColors::parse(&colors, 3, 2);
+    // AE stores them as 32-bit floats.
+    let mids: Vec<f32> = g
+        .color_mids
+        .iter()
+        .chain(&g.alpha_mids)
+        .map(|m| *m as f32)
+        .collect();
+    assert_eq!(mids, [0.25, 0.75, 0.3]);
+    // What AE 26.2 draws (t16.png from the build script, 8-bit): color 207
+    // a quarter of the way, opacity 200 there and 160 half way.
+    assert!((g.color_at(0.25)[0] * 255.0 - 207.0).abs() < 1.5);
+    assert!((g.alpha_at(0.25) * 255.0 - 200.0).abs() < 1.5);
+    assert!((g.alpha_at(0.5) * 255.0 - 160.0).abs() < 1.5);
+    assert!(
+        !report.entries.iter().any(|e| e.detail.contains("midpoint")),
+        "{report:#?}"
+    );
+    // Lottie has no midpoints: the curved gaps get stops on AE's curve.
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    let gz = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t16.aep.gz");
+    flate2::read::GzDecoder::new(std::fs::File::open(gz).unwrap())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let doc = bae_interop_ae::aep::read_aep(&bytes, "t16.aep").unwrap();
+    let lottie = bae_interop_ae::lottie::to_lottie(&doc, None).unwrap();
+    fn find<'a>(j: &'a serde_json::Value, ty: &str) -> Option<&'a serde_json::Value> {
+        match j {
+            serde_json::Value::Object(m) if m.get("ty").is_some_and(|t| t == ty) => Some(j),
+            serde_json::Value::Object(m) => m.values().find_map(|v| find(v, ty)),
+            serde_json::Value::Array(a) => a.iter().find_map(|v| find(v, ty)),
+            _ => None,
+        }
+    }
+    let gs = find(&lottie.json, "gs").expect("gradient stroke");
+    let n = gs["g"]["p"].as_u64().unwrap() as usize;
+    let k: Vec<f64> = serde_json::from_value(gs["g"]["k"]["k"].clone()).unwrap();
+    let flat = GradientColors::parse(&k, n, 0);
+    for t in [0.1, 0.25, 0.4, 0.6, 0.9] {
+        assert!((flat.color_at(t)[0] - g.color_at(t)[0]).abs() < 0.02, "{t}");
+        assert!((flat.alpha_at(t) - g.alpha_at(t)).abs() < 0.02, "{t}");
+    }
+}
+
+#[test]
+fn aep_text_fill_and_stroke_settings_import() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t18");
+    let layers = "/t18_aep/Paint/layers";
+    let style = |r: &Run, name: &str| match r.value(&format!("{layers}/{name}"), "text:source") {
+        Some(Value::TextDocument(d)) => d.style,
+        other => panic!("{name}: {other:?} {report:#?}"),
+    };
+    // build_t18.jsx: no fill keeps its red, transparent; the joins; More
+    // Options > Fill & Stroke.
+    assert_eq!(style(&r, "nofill").fill_color, [1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(style(&r, "round").line_join, bae_model::TextJoin::Round);
+    assert_eq!(style(&r, "bevel").line_join, bae_model::TextJoin::Bevel);
+    assert_eq!(style(&r, "nofill").line_join, bae_model::TextJoin::Miter);
+    let order = |r: &Run, name: &str| r.value(&format!("{layers}/{name}"), "text:fill_and_stroke");
+    assert_eq!(
+        order(&r, "fills_over"),
+        Some(Value::Enum("all_fills_over_all_strokes".into()))
+    );
+    assert_eq!(
+        order(&r, "strokes_over"),
+        Some(Value::Enum("all_strokes_over_all_fills".into()))
+    );
+    assert!(style(&r, "fills_over").stroke_over_fill);
 }
 
 #[test]
@@ -697,4 +792,192 @@ fn text_scales_import_in_percent() {
             (100.0, 100.0)
         );
     }
+}
+
+/// The mock project's clip with `path` as the absolute path AE recorded and
+/// no relative paths, written next to `interchange`.
+fn clip_recorded_at(interchange: &Path, path: &str, relative: Option<&str>) {
+    let mut doc: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(golden("mock-project.bae-interchange.json")).unwrap(),
+    )
+    .unwrap();
+    fn walk(v: &mut serde_json::Value, path: &str) {
+        match v {
+            serde_json::Value::String(s) if s == "/Users/test/footage/clip.mov" => {
+                *s = path.to_owned();
+            }
+            serde_json::Value::Object(m) => {
+                m.remove("file:relative");
+                for v in m.values_mut() {
+                    walk(v, path);
+                }
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(|v| walk(v, path)),
+            _ => {}
+        }
+    }
+    walk(&mut doc, path);
+    let clip = &mut doc["assets"][0];
+    clip["path_relative"] = relative.into();
+    clip["aep_relative"] = serde_json::Value::Null;
+    clip["size"] = 16.into();
+    std::fs::create_dir_all(interchange.parent().unwrap()).unwrap();
+    std::fs::write(interchange, serde_json::to_vec(&doc).unwrap()).unwrap();
+}
+
+fn imported_original(r: &Run) -> Option<String> {
+    r.value("/demo_aep/Footage/clip_mov", "file:original")
+        .and_then(|v| v.as_str().map(str::to_owned))
+}
+
+/// AE's order: the absolute path first (even when a relative copy exists),
+/// then the project's folder; a project moved together with its footage
+/// (from a Windows share, #868) finds the footage by the recorded path's last
+/// folders under the folders above the project.
+#[test]
+fn footage_is_found_in_ae_order() {
+    let dir = std::fs::canonicalize(tempdir()).unwrap();
+    // Absolute path present: it wins over the relative copy.
+    let absolute = dir.join("abs/clip.mov");
+    std::fs::create_dir_all(absolute.parent().unwrap()).unwrap();
+    std::fs::write(&absolute, vec![1u8; 16]).unwrap();
+    let doc_path = dir.join("one/demo.bae-interchange.json");
+    clip_recorded_at(
+        &doc_path,
+        &absolute.to_string_lossy(),
+        Some("footage/clip.mov"),
+    );
+    let copy = dir.join("one/footage/clip.mov");
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::write(&copy, vec![2u8; 16]).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&doc_path);
+    assert_eq!(report.counts.footage_found, 1, "{report:#?}");
+    assert_eq!(
+        imported_original(&r),
+        Some(bae_model::asset::to_slash(&absolute))
+    );
+
+    // Recorded on a Windows share; the project folder now sits elsewhere
+    // with its footage folder next to the AE project's folder.
+    let doc_path = dir.join("Film/ae/demo.bae-interchange.json");
+    clip_recorded_at(&doc_path, r"\\nas\projects\Film\footage\clip.mov", None);
+    let moved = dir.join("Film/footage/clip.mov");
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    std::fs::write(&moved, vec![3u8; 16]).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&doc_path);
+    assert_eq!(report.counts.footage_found, 1, "{report:#?}");
+    assert_eq!(
+        imported_original(&r),
+        Some(bae_model::asset::to_slash(&moved))
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// File ▸ Open Project on an `.aep`: AE's items at the root (no folder named
+/// after the file), AE's project settings taken, nothing to undo.
+#[test]
+fn aep_files_open_at_the_root() {
+    use std::io::Read as _;
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t1.aep.gz");
+    let mut bytes = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let dir = tempdir();
+    let file = dir.join("t1.aep");
+    std::fs::write(&file, bytes).unwrap();
+    let mut stage = Stage::new();
+    let report = bae_interop_ae::open_project_into(&file, &mut stage, &effects).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(report.comps.len(), 3, "{report:#?}");
+    let at = |p: &str| stage.has_prim(&PrimPath::new(p).unwrap());
+    assert!(at("/Top_Folder/Main_Comp/layers/Title"), "{report:#?}");
+    assert!(!at("/t1_aep"));
+    // Taken, not compared.
+    assert_eq!(report.of(EntryKind::Setting).count(), 0, "{report:#?}");
+    assert!(!stage.can_undo(&AuthorId::system()));
+    let Some(Value::TextDocument(title)) = stage
+        .prim(&PrimPath::new("/Top_Folder/Main_Comp/layers/Title").unwrap())
+        .and_then(|v| v.value("text:source").cloned())
+    else {
+        panic!("{report:#?}");
+    };
+    assert_eq!(title.text, "Hello BAE");
+}
+
+/// 3D layers of an imported project land where AE's camera puts them: the
+/// corners and anchor points of each 3D layer in `t17.aep` (two-node and
+/// one-node cameras, zooms, square, portrait and non-square-pixel comps with
+/// a square-pixel solid, a
+/// camera parented to a null, auto-orient along the path, 3D pre-comps)
+/// against AE's `toComp()` of the same points (`t17.ae-points.json`, written
+/// by `build_t17.jsx`).
+#[test]
+fn aep_cameras_project_layers_where_ae_does() {
+    use bae_anim::LayerSource;
+    use bae_anim::glam::{DVec2, DVec3};
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t17");
+    let ae: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t17.ae-points.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    let mut errors = Vec::new();
+    for (comp_name, layers) in ae.as_object().unwrap() {
+        let comp = report
+            .comps
+            .iter()
+            .find(|c| r.value(c.as_str(), "name") == Some(Value::String(comp_name.clone())))
+            .unwrap_or_else(|| panic!("{comp_name}"));
+        for t in ["0", "1.5"] {
+            let ec =
+                bae_anim::evaluate_comp(&r.stage, comp, Time::from_seconds(t.parse().unwrap()))
+                    .unwrap();
+            let (camera, zoom) = match ec.camera.and_then(|i| ec.layers[i].camera) {
+                Some(c) => (c.world_matrix, c.zoom),
+                None => bae_anim::default_camera(ec.width, ec.height, ec.pixel_aspect),
+            };
+            let view = camera.inverse();
+            let centre = DVec2::new(f64::from(ec.width), f64::from(ec.height)) / 2.0;
+            for (layer_name, times) in layers.as_object().unwrap() {
+                let l = ec
+                    .layers
+                    .iter()
+                    .find(|l| &*l.name == layer_name.as_str())
+                    .unwrap_or_else(|| panic!("{comp_name}/{layer_name}"));
+                let (w, h) = match &l.source {
+                    LayerSource::Asset { info, .. } => (info.width, info.height),
+                    LayerSource::Comp {
+                        nested: Some(n), ..
+                    } => (n.width, n.height),
+                    other => panic!("{layer_name}: {other:?}"),
+                };
+                let (w, h) = (f64::from(w), f64::from(h));
+                let local = [
+                    DVec3::ZERO,
+                    DVec3::new(w, 0.0, 0.0),
+                    DVec3::new(w, h, 0.0),
+                    DVec3::new(0.0, h, 0.0),
+                    l.transform.anchor_point,
+                ];
+                for (i, (p, want)) in local.iter().zip(times[t].as_array().unwrap()).enumerate() {
+                    let c = view.transform_point3(l.world_matrix.transform_point3(*p));
+                    let got = centre + zoom * DVec2::new(c.x, c.y) / c.z;
+                    let want = DVec2::new(want[0].as_f64().unwrap(), want[1].as_f64().unwrap());
+                    // Points near the camera's plane project far out; compare
+                    // those relative to their distance from the centre.
+                    let tolerance = 0.5_f64.max((want - centre).length() * 3e-4);
+                    if (got - want).length() > tolerance {
+                        errors.push(format!(
+                            "{comp_name}/{layer_name} @{t}s point {i}: BAE {got:.2?}, AE {want:.2?}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
