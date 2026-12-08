@@ -16,18 +16,20 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bae_model::loro::{
-    ContainerID, ContainerTrait, ExportMode, Frontiers, ID, LoroDoc, LoroMap, LoroValue, TreeID,
-    ValueOrContainer, VersionVector,
+    ContainerID, ContainerTrait, ExportMode, Frontiers, ID, LoroDoc, LoroMap, LoroMapValue,
+    LoroValue, TreeID, ValueOrContainer, VersionVector,
 };
 use bae_model::{
-    AttrSpec, AuthorId, ModelError, Op, PrimPath, PrimSpec, PrimTree, PrimType, Reference,
+    AttrSpec, AuthorId, Edit, ModelError, Op, PrimPath, PrimSpec, PrimTree, PrimType, Reference,
     Specifier, Stage, StageEvent, Sublayer, SublayerId, Transaction,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::branch::{BranchId, Line};
 use crate::docs::{DocSet, Imported};
 use crate::error::SyncError;
 use crate::identity::{Matching, NodeIndex, suffixed};
+use crate::lines::Lines;
 use crate::ops::Walker;
 use crate::protocol::DocKey;
 
@@ -39,6 +41,17 @@ pub use auto::{AutoSnapshotStats, AutoSnapshots, Retention, RetentionTier, auto_
 pub const HISTORY_FILE: &str = "history.loro";
 
 const CHECKPOINTS: &str = "checkpoints";
+/// Root map: branch ID → branch (`docs/spec/sync.md` §5.7).
+const BRANCHES: &str = "branches";
+/// Root map: merge ID → merge record.
+const MERGES: &str = "merges";
+const K_FROM: &str = "from";
+const K_FROM_CHECKPOINT: &str = "from_checkpoint";
+const K_BASE: &str = "base";
+const K_SOURCE: &str = "source";
+const K_TARGET: &str = "target";
+const K_AT: &str = "at";
+const K_BEFORE: &str = "before";
 const K_NAME: &str = "name";
 const K_NOTE: &str = "note";
 const K_AUTHOR: &str = "author";
@@ -162,6 +175,8 @@ pub enum CheckpointKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checkpoint {
     pub id: CheckpointId,
+    /// The line it is a version of.
+    pub line: Line,
     pub kind: CheckpointKind,
     pub name: String,
     pub note: String,
@@ -191,6 +206,39 @@ impl Checkpoint {
             _ => format!("revert to {}", self.name),
         }
     }
+}
+
+/// A branch (`docs/spec/sync.md` §5.7). Its documents are its source line's,
+/// forked at `base`; its own versions are [`Checkpoint`]s with its line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Branch {
+    pub id: BranchId,
+    pub name: String,
+    pub note: String,
+    pub author: AuthorId,
+    /// Unix milliseconds.
+    pub created_ms: i64,
+    /// The line it was forked from.
+    pub from: Line,
+    /// The version it was forked at, when it was made from one.
+    pub from_checkpoint: Option<CheckpointId>,
+    /// `from`'s version at the fork.
+    pub base: ProjectVersion,
+    /// Its layer stack, strongest first.
+    pub layer_stack: Vec<SublayerId>,
+}
+
+/// One merge of a line into another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeRecord {
+    pub source: Line,
+    pub target: Line,
+    pub author: AuthorId,
+    /// Unix milliseconds.
+    pub at_ms: i64,
+    /// The named version made on `target` right before (undoing the merge
+    /// goes back to it).
+    pub before: CheckpointId,
 }
 
 /// Project history: named versions, stored in one Loro document that syncs like
@@ -278,8 +326,26 @@ impl History {
         Ok(())
     }
 
-    fn checkpoints_map(&self) -> LoroMap {
-        self.doc.get_map(CHECKPOINTS)
+    /// The checkpoints of `line`: the root map for the main line, the
+    /// branch's own map for a branch (older clients only see the root one).
+    fn checkpoints_map(&self, line: &Line) -> Result<LoroMap, SyncError> {
+        match line {
+            Line::Main => Ok(self.doc.get_map(CHECKPOINTS)),
+            Line::Branch(id) => child_map(&self.branch_map(id)?, CHECKPOINTS)
+                .ok_or_else(|| SyncError::UnknownBranch(id.to_string())),
+        }
+    }
+
+    fn branch_map(&self, id: &BranchId) -> Result<LoroMap, SyncError> {
+        child_map(&self.doc.get_map(BRANCHES), id.as_str())
+            .ok_or_else(|| SyncError::UnknownBranch(id.to_string()))
+    }
+
+    /// Every line: the main line, then the branches (oldest first).
+    pub fn lines(&self) -> Vec<Line> {
+        let mut lines = vec![Line::Main];
+        lines.extend(self.branches().into_iter().map(|b| Line::Branch(b.id)));
+        lines
     }
 
     pub(crate) fn commit(&self, author: &AuthorId, label: &str) {
@@ -288,9 +354,10 @@ impl History {
         self.doc.commit();
     }
 
-    /// Name the stage's current version.
+    /// Name the current version of `stage`, the documents of `line`.
     pub fn create_checkpoint(
         &mut self,
+        line: &Line,
         stage: &Stage,
         author: &AuthorId,
         name: &str,
@@ -298,6 +365,7 @@ impl History {
     ) -> Result<Checkpoint, SyncError> {
         let cp = Checkpoint {
             id: CheckpointId::new(),
+            line: line.clone(),
             kind: CheckpointKind::Named,
             name: name.to_owned(),
             note: note.to_owned(),
@@ -313,8 +381,10 @@ impl History {
 
     /// Write an automatic snapshot of `version` (not committed: see
     /// [`AutoSnapshots`], whose public methods take `&mut History`).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn write_auto_snapshot(
         &self,
+        line: &Line,
         stage: &Stage,
         author: &AuthorId,
         created_ms: i64,
@@ -324,6 +394,7 @@ impl History {
     ) -> Result<Checkpoint, SyncError> {
         let cp = Checkpoint {
             id: CheckpointId::new(),
+            line: line.clone(),
             kind: CheckpointKind::Auto,
             name,
             note: String::new(),
@@ -341,28 +412,26 @@ impl History {
 
     fn write_checkpoint(&self, cp: &Checkpoint) -> Result<LoroMap, SyncError> {
         let map = self
-            .checkpoints_map()
+            .checkpoints_map(&cp.line)?
             .insert_container(&cp.id.0, LoroMap::new())?;
         map.insert(K_NAME, cp.name.as_str())?;
         map.insert(K_NOTE, cp.note.as_str())?;
         map.insert(K_AUTHOR, cp.author.as_str())?;
         map.insert(K_CREATED, cp.created_ms)?;
-        let stack: Vec<String> = cp
-            .layer_stack
-            .iter()
-            .map(|s| s.as_str().to_owned())
-            .collect();
-        map.insert(K_STACK, serde_json::to_string(&stack).expect("strings"))?;
-        let versions = map.insert_container(K_VERSIONS, LoroMap::new())?;
-        for (id, vv) in &cp.version.sublayers {
-            versions.insert(id.as_str(), vv.encode())?;
-        }
+        map.insert(K_STACK, stack_json(&cp.layer_stack))?;
+        write_version(&map, K_VERSIONS, &cp.version)?;
         Ok(map)
     }
 
-    /// Delete checkpoints (not committed); returns how many existed.
-    pub(crate) fn remove_checkpoints(&self, ids: &[CheckpointId]) -> Result<usize, SyncError> {
-        let map = self.checkpoints_map();
+    /// Delete checkpoints of `line` (not committed); returns how many existed.
+    pub(crate) fn remove_checkpoints(
+        &self,
+        line: &Line,
+        ids: &[CheckpointId],
+    ) -> Result<usize, SyncError> {
+        let Ok(map) = self.checkpoints_map(line) else {
+            return Ok(0);
+        };
         let mut n = 0;
         for id in ids {
             if map.get(&id.0).is_some() {
@@ -373,37 +442,46 @@ impl History {
         Ok(n)
     }
 
-    /// All checkpoints (named versions and automatic snapshots), oldest first.
-    pub fn checkpoints(&self) -> Vec<Checkpoint> {
-        self.entries().into_iter().map(|(cp, _)| cp).collect()
-    }
-
-    /// Named versions only (everything that is not an automatic snapshot),
+    /// All checkpoints of `line` (named versions and automatic snapshots),
     /// oldest first.
-    pub fn named_checkpoints(&self) -> Vec<Checkpoint> {
-        self.checkpoints_where(|c| !c.is_auto())
+    pub fn checkpoints(&self, line: &Line) -> Vec<Checkpoint> {
+        self.entries(line).into_iter().map(|(cp, _)| cp).collect()
     }
 
-    /// Automatic snapshots only, oldest first.
-    pub fn auto_snapshots(&self) -> Vec<Checkpoint> {
-        self.checkpoints_where(Checkpoint::is_auto)
+    /// Named versions of `line` only (everything that is not an automatic
+    /// snapshot), oldest first.
+    pub fn named_checkpoints(&self, line: &Line) -> Vec<Checkpoint> {
+        self.checkpoints_where(line, |c| !c.is_auto())
     }
 
-    /// The checkpoints `keep` accepts, oldest first.
-    pub fn checkpoints_where(&self, mut keep: impl FnMut(&Checkpoint) -> bool) -> Vec<Checkpoint> {
-        let mut out = self.checkpoints();
+    /// Automatic snapshots of `line` only, oldest first.
+    pub fn auto_snapshots(&self, line: &Line) -> Vec<Checkpoint> {
+        self.checkpoints_where(line, Checkpoint::is_auto)
+    }
+
+    /// The checkpoints of `line` `keep` accepts, oldest first.
+    pub fn checkpoints_where(
+        &self,
+        line: &Line,
+        mut keep: impl FnMut(&Checkpoint) -> bool,
+    ) -> Vec<Checkpoint> {
+        let mut out = self.checkpoints(line);
         out.retain(|c| keep(c));
         out
     }
 
-    /// Every checkpoint with its `prev` (automatic snapshots), oldest first.
-    pub(crate) fn entries(&self) -> Vec<(Checkpoint, Option<CheckpointId>)> {
-        let LoroValue::Map(all) = self.checkpoints_map().get_deep_value() else {
+    /// Every checkpoint of `line` with its `prev` (automatic snapshots),
+    /// oldest first.
+    pub(crate) fn entries(&self, line: &Line) -> Vec<(Checkpoint, Option<CheckpointId>)> {
+        let Ok(map) = self.checkpoints_map(line) else {
+            return Vec::new();
+        };
+        let LoroValue::Map(all) = map.get_deep_value() else {
             return Vec::new();
         };
         let mut out: Vec<_> = all
             .iter()
-            .filter_map(|(id, v)| parse_entry(id, v))
+            .filter_map(|(id, v)| parse_entry(line, id, v))
             .collect();
         out.sort_by(|(a, _), (b, _)| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
         out
@@ -417,11 +495,14 @@ impl History {
     /// whose op is not in the readable history.
     pub(crate) fn written<'a>(
         &self,
+        line: &Line,
         ids: impl IntoIterator<Item = &'a CheckpointId>,
     ) -> FxHashMap<CheckpointId, (ID, VersionVector)> {
-        let map = self.checkpoints_map();
-        let all = self.doc.oplog_vv();
         let mut out = FxHashMap::default();
+        let Ok(map) = self.checkpoints_map(line) else {
+            return out;
+        };
+        let all = self.doc.oplog_vv();
         for id in ids {
             let Some(ValueOrContainer::Container(c)) = map.get(&id.0) else {
                 continue;
@@ -447,11 +528,19 @@ impl History {
         out
     }
 
+    /// A checkpoint of any line.
     pub fn checkpoint(&self, id: &CheckpointId) -> Option<Checkpoint> {
-        let ValueOrContainer::Container(c) = self.checkpoints_map().get(&id.0)? else {
-            return None;
-        };
-        parse_entry(&id.0, &c.into_map().ok()?.get_deep_value()).map(|(cp, _)| cp)
+        let (line, _, entry) = self.find(id)?;
+        parse_entry(&line, &id.0, &entry.get_deep_value()).map(|(cp, _)| cp)
+    }
+
+    /// The line a checkpoint is on, its line's checkpoints map, and its entry.
+    fn find(&self, id: &CheckpointId) -> Option<(Line, LoroMap, LoroMap)> {
+        self.lines().into_iter().find_map(|line| {
+            let map = self.checkpoints_map(&line).ok()?;
+            let entry = child_map(&map, &id.0)?;
+            Some((line, map, entry))
+        })
     }
 
     /// Rename a checkpoint and optionally change its note; returns its ID,
@@ -475,13 +564,9 @@ impl History {
         note: Option<&str>,
     ) -> Result<CheckpointId, SyncError> {
         let unknown = || SyncError::UnknownCheckpoint(id.0.clone());
-        let checkpoints = self.checkpoints_map();
-        let Some(ValueOrContainer::Container(c)) = checkpoints.get(&id.0) else {
-            return Err(unknown());
-        };
-        let mut map = c.into_map().map_err(|_| unknown())?;
+        let (line, checkpoints, mut map) = self.find(id).ok_or_else(unknown)?;
         let fields = map.get_deep_value();
-        let (cp, _) = parse_entry(&id.0, &fields).ok_or_else(unknown)?;
+        let (cp, _) = parse_entry(&line, &id.0, &fields).ok_or_else(unknown)?;
         let mut new_id = id.clone();
         if cp.is_auto() {
             let LoroValue::Map(fields) = fields else {
@@ -520,13 +605,155 @@ impl History {
         id: &CheckpointId,
         author: &AuthorId,
     ) -> Result<bool, SyncError> {
-        let map = self.checkpoints_map();
-        if map.get(&id.0).is_none() {
+        let Some((_, map, _)) = self.find(id) else {
             return Ok(false);
-        }
+        };
         map.delete(&id.0)?;
         self.commit(author, "checkpoint.delete");
         Ok(true)
+    }
+
+    // ---- branches ----
+
+    /// A new branch of `from`, forked at `base` (its documents are made with
+    /// [`crate::fork`]). Concurrent branches never conflict (each has its own
+    /// ID).
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_branch(
+        &mut self,
+        author: &AuthorId,
+        name: &str,
+        note: &str,
+        from: &Line,
+        from_checkpoint: Option<&CheckpointId>,
+        base: &ProjectVersion,
+        layer_stack: &[SublayerId],
+    ) -> Result<Branch, SyncError> {
+        let branch = Branch {
+            id: BranchId::new(),
+            name: name.to_owned(),
+            note: note.to_owned(),
+            author: author.clone(),
+            created_ms: now_ms(),
+            from: from.clone(),
+            from_checkpoint: from_checkpoint.cloned(),
+            base: base.clone(),
+            layer_stack: layer_stack.to_vec(),
+        };
+        let map = self
+            .doc
+            .get_map(BRANCHES)
+            .insert_container(branch.id.as_str(), LoroMap::new())?;
+        map.insert(K_NAME, name)?;
+        map.insert(K_NOTE, note)?;
+        map.insert(K_AUTHOR, author.as_str())?;
+        map.insert(K_CREATED, branch.created_ms)?;
+        map.insert(K_FROM, from.key())?;
+        if let Some(cp) = from_checkpoint {
+            map.insert(K_FROM_CHECKPOINT, cp.0.as_str())?;
+        }
+        write_version(&map, K_BASE, base)?;
+        map.insert(K_STACK, stack_json(layer_stack))?;
+        map.insert_container(CHECKPOINTS, LoroMap::new())?;
+        self.commit(author, "branch.create");
+        Ok(branch)
+    }
+
+    /// Every branch, oldest first.
+    pub fn branches(&self) -> Vec<Branch> {
+        let LoroValue::Map(all) = self.doc.get_map(BRANCHES).get_deep_value() else {
+            return Vec::new();
+        };
+        let mut out: Vec<Branch> = all
+            .iter()
+            .filter_map(|(id, v)| parse_branch(id, v))
+            .collect();
+        out.sort_by(|a, b| (a.created_ms, &a.id).cmp(&(b.created_ms, &b.id)));
+        out
+    }
+
+    pub fn branch(&self, id: &BranchId) -> Option<Branch> {
+        parse_branch(id.as_str(), &self.branch_map(id).ok()?.get_deep_value())
+    }
+
+    /// Rename a branch and optionally change its note (last writer wins).
+    pub fn rename_branch(
+        &mut self,
+        id: &BranchId,
+        author: &AuthorId,
+        name: &str,
+        note: Option<&str>,
+    ) -> Result<(), SyncError> {
+        let map = self.branch_map(id)?;
+        map.insert(K_NAME, name)?;
+        if let Some(note) = note {
+            map.insert(K_NOTE, note)?;
+        }
+        self.commit(author, "branch.rename");
+        Ok(())
+    }
+
+    /// The branch's layer stack changed (a sublayer added or removed on it).
+    pub fn set_branch_stack(
+        &mut self,
+        id: &BranchId,
+        author: &AuthorId,
+        layer_stack: &[SublayerId],
+    ) -> Result<(), SyncError> {
+        self.branch_map(id)?
+            .insert(K_STACK, stack_json(layer_stack))?;
+        self.commit(author, "branch.stack");
+        Ok(())
+    }
+
+    /// Delete a branch with its versions; its documents stop syncing.
+    pub fn delete_branch(&mut self, id: &BranchId, author: &AuthorId) -> Result<bool, SyncError> {
+        let map = self.doc.get_map(BRANCHES);
+        if map.get(id.as_str()).is_none() {
+            return Ok(false);
+        }
+        map.delete(id.as_str())?;
+        self.commit(author, "branch.delete");
+        Ok(true)
+    }
+
+    /// Note that `source` was merged into `target`, `before` being the named
+    /// version made on `target` right before.
+    pub fn record_merge(
+        &mut self,
+        author: &AuthorId,
+        source: &Line,
+        target: &Line,
+        before: &CheckpointId,
+    ) -> Result<MergeRecord, SyncError> {
+        let record = MergeRecord {
+            source: source.clone(),
+            target: target.clone(),
+            author: author.clone(),
+            at_ms: now_ms(),
+            before: before.clone(),
+        };
+        let map = self
+            .doc
+            .get_map(MERGES)
+            .insert_container(&CheckpointId::new().0, LoroMap::new())?;
+        map.insert(K_SOURCE, source.key())?;
+        map.insert(K_TARGET, target.key())?;
+        map.insert(K_AUTHOR, author.as_str())?;
+        map.insert(K_AT, record.at_ms)?;
+        map.insert(K_BEFORE, before.0.as_str())?;
+        self.commit(author, "branch.merge");
+        Ok(record)
+    }
+
+    /// Every merge, oldest first.
+    pub fn merges(&self) -> Vec<MergeRecord> {
+        let LoroValue::Map(all) = self.doc.get_map(MERGES).get_deep_value() else {
+            return Vec::new();
+        };
+        let mut out: Vec<MergeRecord> = all.values().filter_map(parse_merge).collect();
+        out.sort_by_key(|m| m.at_ms);
+        out
     }
 
     /// Read-only view of the project at a named version.
@@ -591,34 +818,26 @@ fn copy_value(map: &LoroMap, key: &str, value: &LoroValue) -> Result<(), SyncErr
     Ok(())
 }
 
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+/// The map container under `key`, if there is one.
+fn child_map(map: &LoroMap, key: &str) -> Option<LoroMap> {
+    match map.get(key)? {
+        ValueOrContainer::Container(c) => c.into_map().ok(),
+        ValueOrContainer::Value(_) => None,
+    }
 }
 
-/// A checkpoint and, for automatic snapshots, its `prev`.
-fn parse_entry(id: &str, v: &LoroValue) -> Option<(Checkpoint, Option<CheckpointId>)> {
-    let LoroValue::Map(m) = v else {
-        return None;
-    };
-    let string = |k: &str| match m.get(k) {
-        Some(LoroValue::String(s)) => Some(s.to_string()),
-        _ => None,
-    };
-    let created_ms = match m.get(K_CREATED) {
-        Some(LoroValue::I64(n)) => *n,
-        _ => 0,
-    };
-    let layer_stack: Vec<SublayerId> = string(K_STACK)
-        .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|s| SublayerId::new(s).ok())
-        .collect();
+/// `version` as a map container under `key`: sublayer → encoded vector.
+fn write_version(map: &LoroMap, key: &str, version: &ProjectVersion) -> Result<(), SyncError> {
+    let versions = map.insert_container(key, LoroMap::new())?;
+    for (id, vv) in &version.sublayers {
+        versions.insert(id.as_str(), vv.encode())?;
+    }
+    Ok(())
+}
+
+fn read_version(v: Option<&LoroValue>) -> ProjectVersion {
     let mut sublayers = BTreeMap::new();
-    if let Some(LoroValue::Map(vs)) = m.get(K_VERSIONS) {
+    if let Some(LoroValue::Map(vs)) = v {
         for (k, v) in vs.iter() {
             if let (Ok(id), LoroValue::Binary(b)) = (SublayerId::new(k), v)
                 && let Ok(vv) = VersionVector::decode(b)
@@ -627,6 +846,88 @@ fn parse_entry(id: &str, v: &LoroValue) -> Option<(Checkpoint, Option<Checkpoint
             }
         }
     }
+    ProjectVersion { sublayers }
+}
+
+fn stack_json(stack: &[SublayerId]) -> String {
+    let ids: Vec<&str> = stack.iter().map(SublayerId::as_str).collect();
+    serde_json::to_string(&ids).expect("strings")
+}
+
+fn read_stack(v: Option<&LoroValue>) -> Vec<SublayerId> {
+    match v {
+        Some(LoroValue::String(s)) => serde_json::from_str::<Vec<String>>(s)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|s| SublayerId::new(s).ok())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn read_string(m: &LoroMapValue, k: &str) -> Option<String> {
+    match m.get(k) {
+        Some(LoroValue::String(s)) => Some(s.to_string()),
+        _ => None,
+    }
+}
+
+fn read_author(m: &LoroMapValue) -> AuthorId {
+    read_string(m, K_AUTHOR)
+        .and_then(|a| AuthorId::new(&a).ok())
+        .unwrap_or_else(AuthorId::system)
+}
+
+fn read_i64(m: &LoroMapValue, k: &str) -> i64 {
+    match m.get(k) {
+        Some(LoroValue::I64(n)) => *n,
+        _ => 0,
+    }
+}
+
+fn parse_branch(id: &str, v: &LoroValue) -> Option<Branch> {
+    let LoroValue::Map(m) = v else {
+        return None;
+    };
+    Some(Branch {
+        id: BranchId::parse(id).ok()?,
+        name: read_string(m, K_NAME).unwrap_or_default(),
+        note: read_string(m, K_NOTE).unwrap_or_default(),
+        author: read_author(m),
+        created_ms: read_i64(m, K_CREATED),
+        from: Line::from_key(&read_string(m, K_FROM).unwrap_or_default())?,
+        from_checkpoint: read_string(m, K_FROM_CHECKPOINT).map(CheckpointId),
+        base: read_version(m.get(K_BASE)),
+        layer_stack: read_stack(m.get(K_STACK)),
+    })
+}
+
+fn parse_merge(v: &LoroValue) -> Option<MergeRecord> {
+    let LoroValue::Map(m) = v else {
+        return None;
+    };
+    Some(MergeRecord {
+        source: Line::from_key(&read_string(m, K_SOURCE)?)?,
+        target: Line::from_key(&read_string(m, K_TARGET)?)?,
+        author: read_author(m),
+        at_ms: read_i64(m, K_AT),
+        before: CheckpointId(read_string(m, K_BEFORE)?),
+    })
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// A checkpoint of `line` and, for automatic snapshots, its `prev`.
+fn parse_entry(line: &Line, id: &str, v: &LoroValue) -> Option<(Checkpoint, Option<CheckpointId>)> {
+    let LoroValue::Map(m) = v else {
+        return None;
+    };
+    let string = |k: &str| read_string(m, k);
     let name = string(K_NAME).unwrap_or_default();
     let note = string(K_NOTE).unwrap_or_default();
     let (kind, prev) = match string(K_KIND).as_deref() {
@@ -641,15 +942,14 @@ fn parse_entry(id: &str, v: &LoroValue) -> Option<(Checkpoint, Option<Checkpoint
     };
     let cp = Checkpoint {
         id: CheckpointId(id.to_owned()),
+        line: line.clone(),
         kind,
         name,
         note,
-        author: string(K_AUTHOR)
-            .and_then(|a| AuthorId::new(&a).ok())
-            .unwrap_or_else(AuthorId::system),
-        created_ms,
-        layer_stack,
-        version: ProjectVersion { sublayers },
+        author: read_author(m),
+        created_ms: read_i64(m, K_CREATED),
+        layer_stack: read_stack(m.get(K_STACK)),
+        version: read_version(m.get(K_VERSIONS)),
     };
     Some((cp, prev))
 }
@@ -722,7 +1022,7 @@ impl LayerAt<'_> {
         }
     }
 
-    fn into_owned(self) -> Result<Sublayer, SyncError> {
+    pub(crate) fn into_owned(self) -> Result<Sublayer, SyncError> {
         match self {
             LayerAt::Past(s) => Ok(s),
             LayerAt::Live(s) => Ok(Sublayer::from_snapshot(
@@ -1028,17 +1328,17 @@ pub(crate) fn revert_edits(
 pub(crate) struct RevertPlan(Vec<(SublayerId, Step)>);
 
 impl RevertPlan {
-    /// Apply every edit; returns how many ops were applied.
-    pub(crate) fn apply(self, tx: &mut Transaction<'_>) -> Result<usize, ModelError> {
-        let mut applied = 0;
+    /// Apply every edit; returns the ops applied, in order.
+    pub(crate) fn apply(self, tx: &mut Transaction<'_>) -> Result<Vec<Edit>, ModelError> {
+        let mut applied = Vec::new();
         for (layer, step) in self.0 {
             let live = tx
                 .stage()
                 .sublayer(&layer)
                 .ok_or_else(|| ModelError::UnknownSublayer(layer.clone()))?;
             if let Some(op) = step.op(&layer, live)? {
+                applied.push(Edit::new(layer.clone(), op.clone()));
                 tx.apply_to(&layer, op)?;
-                applied += 1;
             }
         }
         Ok(applied)
@@ -1325,54 +1625,134 @@ fn restore_tree(index: &NodeIndex<'_>, node: TreeID, name: String) -> PrimTree {
 // ---- syncing the history document ----
 
 /// The stage's sublayers plus the history document, as one [`DocSet`] for a
-/// [`crate::SyncSession`].
+/// [`crate::SyncSession`]; with [`ProjectDocs::with_lines`], every branch too.
 #[derive(Debug)]
 pub struct ProjectDocs<'a> {
     pub stage: &'a mut Stage,
     pub history: &'a mut History,
+    /// The line in `stage` and the idle ones.
+    lines: Option<(&'a Line, &'a mut Lines)>,
+}
+
+/// Where a document is.
+enum Route<'k> {
+    History,
+    /// A sublayer of the stage.
+    Stage(&'k SublayerId),
+    Idle(Line, &'k SublayerId),
+    /// Another line's, without [`Lines`].
+    Elsewhere,
 }
 
 impl<'a> ProjectDocs<'a> {
+    /// The main line's stage and the history (no branches).
     pub fn new(stage: &'a mut Stage, history: &'a mut History) -> Self {
-        ProjectDocs { stage, history }
+        ProjectDocs {
+            stage,
+            history,
+            lines: None,
+        }
+    }
+
+    /// `stage` holds the documents of `line`; `lines` the other lines'.
+    pub fn with_lines(
+        stage: &'a mut Stage,
+        history: &'a mut History,
+        line: &'a Line,
+        lines: &'a mut Lines,
+    ) -> Self {
+        ProjectDocs {
+            stage,
+            history,
+            lines: Some((line, lines)),
+        }
+    }
+
+    fn active(&self) -> &Line {
+        self.lines.as_ref().map_or(&Line::Main, |(l, _)| l)
+    }
+
+    fn route<'k>(&self, doc: &'k DocKey) -> Route<'k> {
+        match doc.line_sublayer() {
+            None => Route::History,
+            Some((line, id)) if line == *self.active() => Route::Stage(id),
+            Some((line, id)) if self.lines.is_some() => Route::Idle(line, id),
+            Some(_) => Route::Elsewhere,
+        }
+    }
+
+    fn lines(&self) -> &Lines {
+        self.lines.as_ref().map(|(_, l)| &**l).expect("routed idle")
+    }
+
+    fn lines_mut(&mut self) -> &mut Lines {
+        self.lines
+            .as_mut()
+            .map(|(_, l)| &mut **l)
+            .expect("routed idle")
+    }
+
+    fn layer(&self, doc: &DocKey, id: &SublayerId) -> Result<&Sublayer, SyncError> {
+        self.stage
+            .sublayer(id)
+            .ok_or_else(|| SyncError::InvalidDocKey(doc.to_string()))
     }
 }
 
 impl DocSet for ProjectDocs<'_> {
     fn doc_keys(&self) -> Vec<DocKey> {
-        let mut keys = self.stage.doc_keys();
+        let active = self.active();
+        let mut keys: Vec<DocKey> = self
+            .stage
+            .layer_stack()
+            .iter()
+            .map(|id| DocKey::in_line(active, id))
+            .collect();
+        if let Some((_, lines)) = &self.lines {
+            keys.extend(lines.keys().map(|(line, id)| DocKey::in_line(line, &id)));
+        }
         keys.push(DocKey::History);
         keys
     }
 
     fn version(&self, doc: &DocKey) -> Option<VersionVector> {
-        match doc {
-            DocKey::History => Some(self.history.version()),
-            _ => self.stage.version(doc),
+        match self.route(doc) {
+            Route::History => Some(self.history.version()),
+            Route::Stage(id) => Some(self.stage.sublayer(id)?.version()),
+            Route::Idle(line, id) => self.lines().version(&line, id),
+            Route::Elsewhere => None,
         }
     }
 
     fn export_updates(&self, doc: &DocKey, since: &VersionVector) -> Result<Vec<u8>, SyncError> {
-        match doc {
-            DocKey::History => self.history.export_updates(since),
-            _ => self.stage.export_updates(doc, since),
+        match self.route(doc) {
+            Route::History => self.history.export_updates(since),
+            Route::Stage(id) => Ok(self.layer(doc, id)?.export_updates(since)?),
+            Route::Idle(line, id) => self.lines().export(&line, id, ExportMode::updates(since)),
+            Route::Elsewhere => Err(SyncError::InvalidDocKey(doc.to_string())),
         }
     }
 
     fn export_snapshot(&self, doc: &DocKey) -> Result<Vec<u8>, SyncError> {
-        match doc {
-            DocKey::History => self.history.export_snapshot(),
-            _ => self.stage.export_snapshot(doc),
+        match self.route(doc) {
+            Route::History => self.history.export_snapshot(),
+            Route::Stage(id) => Ok(self.layer(doc, id)?.export_snapshot()?),
+            Route::Idle(line, id) => self.lines().export(&line, id, ExportMode::Snapshot),
+            Route::Elsewhere => Err(SyncError::InvalidDocKey(doc.to_string())),
         }
     }
 
     fn import(&mut self, doc: &DocKey, data: &[u8]) -> Result<Imported, SyncError> {
-        match doc {
-            DocKey::History => {
+        match self.route(doc) {
+            Route::History => {
                 self.history.import(data)?;
                 Ok(Imported::Done(None))
             }
-            _ => self.stage.import(doc, data),
+            Route::Stage(id) if self.stage.sublayer(id).is_some() => {
+                Ok(Imported::Done(Some(self.stage.import_updates(id, data)?)))
+            }
+            Route::Idle(line, id) => self.lines_mut().import(&line, id, &[data.to_vec()]),
+            Route::Stage(_) | Route::Elsewhere => Ok(Imported::UnknownDoc),
         }
     }
 
@@ -1381,13 +1761,17 @@ impl DocSet for ProjectDocs<'_> {
         doc: &DocKey,
         batch: &[(VersionVector, Vec<u8>)],
     ) -> Result<Imported, SyncError> {
-        match doc {
-            DocKey::History => {
-                let blobs: Vec<Vec<u8>> = batch.iter().map(|(_, d)| d.clone()).collect();
+        let blobs: Vec<Vec<u8>> = batch.iter().map(|(_, d)| d.clone()).collect();
+        match self.route(doc) {
+            Route::History => {
                 self.history.doc.import_batch(&blobs)?;
                 Ok(Imported::Done(None::<StageEvent>))
             }
-            _ => self.stage.import_batch(doc, batch),
+            Route::Stage(id) if self.stage.sublayer(id).is_some() => Ok(Imported::Done(Some(
+                self.stage.import_updates_batch(id, &blobs)?,
+            ))),
+            Route::Idle(line, id) => self.lines_mut().import(&line, id, &blobs),
+            Route::Stage(_) | Route::Elsewhere => Ok(Imported::UnknownDoc),
         }
     }
 }

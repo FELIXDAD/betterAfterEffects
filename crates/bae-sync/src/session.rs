@@ -10,7 +10,7 @@ use crate::client::ClientId;
 use crate::docs::{DocSet, Imported};
 use crate::error::SyncError;
 use crate::presence::{PeerPresence, PresenceState, PresenceTable, initial_seq};
-use crate::protocol::{DocKey, Message, PROTOCOL_VERSION};
+use crate::protocol::{BRANCHES_SINCE, DocKey, Message, PROTOCOL_VERSION};
 use crate::transport::Transport;
 
 /// Default of [`SessionConfig::max_backlog`] (and of `HubLimits::max_backlog`).
@@ -432,6 +432,19 @@ impl SyncSession {
         self.remote_protocol
     }
 
+    /// The documents of `docs` this remote is offered: branch documents only
+    /// once it said it knows them (an older peer drops a whole `Hello` that
+    /// lists one). When its `Hello` arrives they count as new documents, so
+    /// another `Hello` lists them right away.
+    fn offered(&self, docs: &dyn DocSet) -> Vec<DocKey> {
+        let branches = self.remote_protocol.is_some_and(|p| p >= BRANCHES_SINCE);
+        let mut keys = docs.doc_keys();
+        if !branches {
+            keys.retain(|k| !k.is_branch());
+        }
+        keys
+    }
+
     /// Whether the remote has said hello (we know what it has).
     pub fn is_connected(&self) -> bool {
         self.remote.is_some()
@@ -836,7 +849,7 @@ impl SyncSession {
         now: Instant,
         out: &mut PumpOutcome,
     ) -> Result<(), SyncError> {
-        let keys = docs.doc_keys();
+        let keys = self.offered(docs);
         let due = match (self.last_hello, self.config.hello_interval) {
             (None, _) => true,
             (Some(t), Some(every)) => now.saturating_duration_since(t) >= every,
@@ -1120,7 +1133,7 @@ impl SyncSession {
             return Ok(false);
         };
         let max_backlog = self.config.max_backlog.filter(|_| flow);
-        let mut keys = docs.doc_keys();
+        let mut keys = self.offered(docs);
         if !self.too_large.is_empty() || !self.snapshot_too_large.is_empty() {
             // A set: searching `keys` for each memo would cost documents x
             // memos on every pump when many documents do not fit.

@@ -23,6 +23,7 @@ use bae_model::{AuthorId, Stage, SublayerId};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{CheckpointId, History, ProjectVersion};
+use crate::branch::Line;
 use crate::error::SyncError;
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -142,6 +143,9 @@ pub struct AutoSnapshots {
     /// Offset from UTC, in minutes, of the time in the fallback names older
     /// clients show (the app's local offset; default 0).
     pub utc_offset_minutes: i32,
+    /// The line it snapshots and prunes (default the main line). A branch's
+    /// versions include its base, so lines are never compared with each other.
+    pub line: Line,
     state: State,
 }
 
@@ -294,6 +298,7 @@ impl AutoSnapshots {
             interval,
             retention: Retention::default(),
             utc_offset_minutes: 0,
+            line: Line::Main,
             state: State::default(),
         }
     }
@@ -382,6 +387,7 @@ impl AutoSnapshots {
         let name = auto_snapshot_name(now_ms, self.utc_offset_minutes);
         let prev = self.state.latest.clone();
         let cp = history.write_auto_snapshot(
+            &self.line,
             stage,
             author,
             now_ms,
@@ -406,7 +412,7 @@ impl AutoSnapshots {
             prev,
             version: cp.version,
             written: history
-                .written([&cp.id])
+                .written(&self.line, [&cp.id])
                 .remove(&cp.id)
                 .map(|(op, past)| Written { op, past }),
         });
@@ -487,7 +493,7 @@ impl AutoSnapshots {
     }
 
     fn remove(&mut self, history: &History, plan: &[CheckpointId]) -> Result<(), SyncError> {
-        let n = history.remove_checkpoints(plan)?;
+        let n = history.remove_checkpoints(&self.line, plan)?;
         self.state.stats.pruned += n as u64;
         Ok(())
     }
@@ -500,7 +506,7 @@ impl AutoSnapshots {
             return false;
         }
         st.stats.scans += 1;
-        let entries = history.entries();
+        let entries = history.entries(&self.line);
         let old = std::mem::replace(
             &mut st.covers,
             entries
@@ -524,7 +530,7 @@ impl AutoSnapshots {
             }
         }
         let autos: Vec<_> = entries.into_iter().filter(|(cp, _)| cp.is_auto()).collect();
-        let mut written = history.written(autos.iter().map(|(cp, _)| &cp.id));
+        let mut written = history.written(&self.line, autos.iter().map(|(cp, _)| &cp.id));
         st.snaps = autos
             .into_iter()
             .map(|(cp, prev)| Snap {
