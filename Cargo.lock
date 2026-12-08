@@ -560,6 +560,7 @@ dependencies = [
  "bae-prefs",
  "bae-render",
  "bae-script",
+ "bae-sync",
  "bae-text",
  "bae-ui",
  "bae-ui-motion",

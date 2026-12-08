@@ -107,6 +107,10 @@ const BAE_ONLY: &[&str] = &[
     "shell.window.workspace.agent",
     // File ▸ Scripts ▸ Open Script Editor... (#763).
     "motion.file.script_editor",
+    // File ▸ Collaborate: sharing a project through a folder.
+    "shell.file.collaborate.share",
+    "shell.file.collaborate.join",
+    "shell.file.collaborate.stop",
 ];
 
 /// The rest of AE's menu bar (`menu.*` ids) comes from the AE command catalog,
