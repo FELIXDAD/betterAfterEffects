@@ -107,7 +107,14 @@ pub struct Names {
     pub arguments: Atom,
     pub number: Atom,
     pub last_index: Atom,
+    /// The operator method names, as [`OPERATORS`].
+    pub operators: [Atom; OPERATORS.len()],
 }
+
+/// Operators a class can define as methods (`V.prototype["+"]`).
+pub const OPERATORS: [&str; 16] = [
+    "+", "-", "*", "/", "%", "^", "<<", ">>", ">>>", "&", "|", "==", "===", "<", "<=", "~",
+];
 
 struct Frame {
     code: Rc<Code>,
@@ -145,6 +152,8 @@ pub struct Vm {
     regexps: Option<Regexps>,
     /// The last successful match (`RegExp.$1`, `RegExp.lastMatch` …).
     pub last_match: Option<(Str, Captures)>,
+    /// `$.locale` (`localize` picks texts by it).
+    pub locale: String,
     reentry: u32,
     /// Set from another thread to stop the running script.
     pub interrupt: Arc<AtomicBool>,
@@ -177,6 +186,7 @@ impl Vm {
             arguments: atoms.intern_str("arguments"),
             number: atoms.intern_str("number"),
             last_index: atoms.intern_str("lastIndex"),
+            operators: OPERATORS.map(|o| atoms.intern_str(o)),
         };
         let mut heap = Heap::default();
         let object_proto = heap.alloc(Object::new(None, Class::Object, Kind::Ordinary));
@@ -229,6 +239,7 @@ impl Vm {
             pc: 0,
             regexps: None,
             last_match: None,
+            locale: "en_US".into(),
             file: Rc::from(""),
             throw_line: 0,
         };
@@ -913,8 +924,59 @@ impl Vm {
         Ok(false)
     }
 
+    /// An operator method of either operand (ExtendScript's operator
+    /// overloading): the left one's with `(right, false)`, else the right
+    /// one's with `(left, true)`; `>` and `>=` swap into `<` and `<=`, `!=`
+    /// and `!==` negate `==` and `===`.
+    fn overloaded(&mut self, op: BinaryOp, a: &Value, b: &Value) -> Result<Option<Value>, Value> {
+        use BinaryOp::*;
+        let (i, a, b, negate) = match op {
+            Add => (0, a, b, false),
+            Sub => (1, a, b, false),
+            Mul => (2, a, b, false),
+            Div => (3, a, b, false),
+            Mod => (4, a, b, false),
+            BitXor => (5, a, b, false),
+            Shl => (6, a, b, false),
+            Shr => (7, a, b, false),
+            UShr => (8, a, b, false),
+            BitAnd => (9, a, b, false),
+            BitOr => (10, a, b, false),
+            Eq => (11, a, b, false),
+            Ne => (11, a, b, true),
+            StrictEq => (12, a, b, false),
+            StrictNe => (12, a, b, true),
+            Lt => (13, a, b, false),
+            Gt => (13, b, a, false),
+            Le => (14, a, b, false),
+            Ge => (14, b, a, false),
+            _ => return Ok(None),
+        };
+        let name = Key::Atom(self.names.operators[i]);
+        for (object, other, reversed) in [(a, b, false), (b, a, true)] {
+            if let Value::Object(o) = object {
+                let f = self.get(*o, name)?;
+                if self.is_callable(&f) {
+                    let args = vec![other.clone(), Value::Bool(reversed)];
+                    let r = self.call(&f, object.clone(), args)?;
+                    return Ok(Some(if negate {
+                        Value::Bool(!self.to_boolean(&r))
+                    } else {
+                        r
+                    }));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     fn binary(&mut self, op: BinaryOp, a: &Value, b: &Value) -> Result<Value, Value> {
         use BinaryOp::*;
+        if (matches!(a, Value::Object(_)) || matches!(b, Value::Object(_)))
+            && let Some(r) = self.overloaded(op, a, b)?
+        {
+            return Ok(r);
+        }
         if let (Value::Number(x), Value::Number(y)) = (a, b) {
             let (x, y) = (*x, *y);
             let n = match op {
@@ -986,6 +1048,14 @@ impl Vm {
     }
 
     fn unary(&mut self, op: UnaryOp, v: &Value) -> Result<Value, Value> {
+        // Operator methods: unary `-` and `~` are called without arguments.
+        if let (Value::Object(o), UnaryOp::Neg | UnaryOp::BitNot) = (v, op) {
+            let i = if op == UnaryOp::Neg { 1 } else { 15 };
+            let f = self.get(*o, Key::Atom(self.names.operators[i]))?;
+            if self.is_callable(&f) {
+                return self.call(&f, v.clone(), Vec::new());
+            }
+        }
         Ok(match op {
             UnaryOp::Neg => Value::Number(-self.to_number(v)?),
             UnaryOp::Plus => Value::Number(self.to_number(v)?),

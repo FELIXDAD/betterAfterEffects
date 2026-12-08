@@ -10,6 +10,7 @@ use crate::number::{
 use crate::vm::{ErrorKind, NativeCall, NativeFn, Vm, str_value};
 
 mod date;
+mod global;
 mod regexp;
 
 pub(crate) use regexp::{regexp_exec, regexp_static};
@@ -70,6 +71,7 @@ pub fn install(vm: &mut Vm) {
     string(vm);
     regexp::install(vm);
     date::install(vm);
+    global::install(vm);
     number(vm);
     boolean(vm);
     math(vm);

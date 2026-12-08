@@ -594,6 +594,74 @@ fn dates() {
 }
 
 #[test]
+fn global_functions() {
+    for (src, result) in [
+        (
+            "return encodeURIComponent('a b/é?') + ' ' + encodeURI('a b/é?x=1#y')",
+            "a%20b%2F%C3%A9%3F a%20b/%C3%A9?x=1#y",
+        ),
+        (
+            "return decodeURIComponent('a%20b%2F%C3%A9') + ' ' + decodeURI('%2F%20')",
+            "a b/é %2F ",
+        ),
+        (
+            "try { decodeURIComponent('%') } catch (e) { return e.name }",
+            "URIError",
+        ),
+        (
+            "return escape('a b+é/€') + ' ' + unescape('%u20AC%20%E9%zz')",
+            "a%20b+%E9/%u20AC € é%zz",
+        ),
+        (
+            "return [isXMLName('a'), isXMLName('1a'), isXMLName('a:b-c.d'), isXMLName('')]",
+            "true,false,true,false",
+        ),
+        (
+            "return localize('x %1 %2 %3', 'y', 3) + ' ' + localize({en: 'E', de: 'D'}) + localize({en_US: 'U', en: 'E'})",
+            "x y 3 %3 EU",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+}
+
+#[test]
+fn operator_overloading() {
+    let class = "function V(x) { this.x = x }
+        function val(o) { return o instanceof V ? o.x : o }
+        V.prototype['+'] = function (o, rev) { return 'plus(' + this.x + ',' + val(o) + ',' + rev + ')' };
+        V.prototype['-'] = function (o, rev) { return arguments.length ? 'minus' : 'neg' };
+        V.prototype['=='] = function (o) { return this.x == val(o) };
+        V.prototype['<'] = function (o, rev) { return this.x < val(o) };
+        V.prototype['<='] = function (o, rev) { return this.x <= val(o) };";
+    for (src, result) in [
+        ("new V(1) + new V(2)", "plus(1,2,false)"),
+        ("5 + new V(1)", "plus(1,5,true)"),
+        ("'s' + new V(1)", "plus(1,s,true)"),
+        ("[new V(3) - 1, -new V(3)]", "minus,neg"),
+        (
+            "[new V(1) == new V(1), new V(1) != new V(1), new V(1) == 1]",
+            "true,false,true",
+        ),
+        (
+            "[new V(1) < new V(2), new V(1) > new V(2), new V(2) >= new V(2), new V(3) <= new V(2)]",
+            "true,false,true,false",
+        ),
+        (
+            "(function () { var v = new V(1); v += 2; return v })()",
+            "plus(1,2,false)",
+        ),
+        ("new V(4) / 2", "NaN"),
+        (
+            "(function () { var o = {}; o['+'] = function () { return 'own' }; return o + 1 })()",
+            "own",
+        ),
+    ] {
+        assert_eq!(run(&format!("{class} return {src}")), result, "{src}");
+    }
+}
+
+#[test]
 fn eval_with_and_globals() {
     assert_eq!(
         run("var o = eval('({a: 1, b: [2, 3]})'); return o.b[1]"),
