@@ -551,6 +551,7 @@ pub(crate) struct CompiledLayer {
     /// finished per frame by [`finish_selectors`].
     pub(crate) live_selectors: bool,
     pub(crate) text_path: Option<CompiledTextPath>,
+    pub(crate) text_fill_and_stroke: bae_model::FillAndStroke,
     pub(crate) camera: Option<CompiledCamera>,
     pub(crate) light: Option<CompiledLight>,
     /// Material Options and the camera / light switches expressions read
@@ -1224,6 +1225,11 @@ fn compile_layer(
         text_animators,
         live_selectors,
         text_path,
+        text_fill_and_stroke: bae_model::FillAndStroke::from_token(
+            setting_str(v, lt, l::TEXT_FILL_AND_STROKE)
+                .as_deref()
+                .unwrap_or_default(),
+        ),
         camera,
         options,
         light,
@@ -1587,6 +1593,7 @@ impl CompiledComp {
                         first_margin: t.first_margin.sample(&cx).as_f64().unwrap_or(0.0),
                         last_margin: t.last_margin.sample(&cx).as_f64().unwrap_or(0.0),
                     }),
+                    text_fill_and_stroke: layer.text_fill_and_stroke,
                     camera: None,
                     light: None,
                     material: None,

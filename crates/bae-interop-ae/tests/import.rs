@@ -566,6 +566,33 @@ fn aep_gradient_midpoints_import_and_draw_as_in_ae() {
 }
 
 #[test]
+fn aep_text_fill_and_stroke_settings_import() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t18");
+    let layers = "/t18_aep/Paint/layers";
+    let style = |r: &Run, name: &str| match r.value(&format!("{layers}/{name}"), "text:source") {
+        Some(Value::TextDocument(d)) => d.style,
+        other => panic!("{name}: {other:?} {report:#?}"),
+    };
+    // build_t18.jsx: no fill keeps its red, transparent; the joins; More
+    // Options > Fill & Stroke.
+    assert_eq!(style(&r, "nofill").fill_color, [1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(style(&r, "round").line_join, bae_model::TextJoin::Round);
+    assert_eq!(style(&r, "bevel").line_join, bae_model::TextJoin::Bevel);
+    assert_eq!(style(&r, "nofill").line_join, bae_model::TextJoin::Miter);
+    let order = |r: &Run, name: &str| r.value(&format!("{layers}/{name}"), "text:fill_and_stroke");
+    assert_eq!(
+        order(&r, "fills_over"),
+        Some(Value::Enum("all_fills_over_all_strokes".into()))
+    );
+    assert_eq!(
+        order(&r, "strokes_over"),
+        Some(Value::Enum("all_strokes_over_all_fills".into()))
+    );
+    assert!(style(&r, "fills_over").stroke_over_fill);
+}
+
+#[test]
 fn aep_curves_and_levels_import_as_bae_parameters() {
     // The test's registry lacks both effects: they come in as placeholders
     // that keep their parameters.

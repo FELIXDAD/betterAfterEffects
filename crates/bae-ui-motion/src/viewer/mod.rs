@@ -1600,12 +1600,6 @@ impl Panel for CompositionViewer {
             ..view
         };
         self.last_view = Some(view);
-        // Text being edited is drawn by the text field, not the layer.
-        if let Some(edited) = self.type_tool.edited_layer()
-            && let Some(l) = comp.layers.iter_mut().find(|l| &l.path == edited)
-        {
-            l.visible = false;
-        }
         // Double-clicking a shape tool button: a layer- or comp-sized shape.
         let tools = crate::tools::shared(cx.resources);
         let fill = tools.lock().fill_request.take();
@@ -1833,7 +1827,6 @@ impl Panel for CompositionViewer {
                 Affine::new(DMat4::IDENTITY),
                 1.0,
                 f64::from(view.scale),
-                &|s| egui::FontId::proportional(s),
                 &mut shapes,
             );
             clip.extend(shapes);
