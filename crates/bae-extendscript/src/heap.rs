@@ -271,6 +271,8 @@ pub enum Kind {
     Keys(Vec<Value>, usize),
     /// A regular expression (callable: `re(s)` is `re.exec(s)`).
     RegExp(Rc<Regex>),
+    /// A Date's time value (ms since 1970 UTC, NaN when invalid).
+    Date(f64),
 }
 
 pub struct Object {
@@ -422,7 +424,8 @@ impl Heap {
                 | Kind::Boolean(_)
                 | Kind::Number(_)
                 | Kind::String(_)
-                | Kind::RegExp(_) => {}
+                | Kind::RegExp(_)
+                | Kind::Date(_) => {}
             }
         }
         let mut live = 0;

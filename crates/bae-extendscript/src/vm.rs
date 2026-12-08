@@ -89,6 +89,7 @@ pub struct Realm {
     pub eval: Obj,
     pub regexp_proto: Obj,
     pub regexp_ctor: Obj,
+    pub date_proto: Obj,
 }
 
 /// Atoms the VM uses itself.
@@ -194,6 +195,7 @@ impl Vm {
         let boolean_proto = proto(Class::Boolean, Kind::Boolean(false));
         let global = proto(Class::Global, Kind::Ordinary);
         let regexp_proto = proto(Class::Object, Kind::Ordinary);
+        let date_proto = proto(Class::Date, Kind::Date(f64::NAN));
         let base_error = proto(Class::Error, Kind::Ordinary);
         let mut error_protos = [base_error; 9];
         for p in error_protos.iter_mut().skip(1) {
@@ -211,6 +213,7 @@ impl Vm {
             eval: global,
             regexp_proto,
             regexp_ctor: global,
+            date_proto,
         };
         let mut vm = Vm {
             heap,
@@ -396,6 +399,11 @@ impl Vm {
             Value::String(s) => !s.units.is_empty(),
             Value::Object(_) => true,
         }
+    }
+
+    /// Dates convert with the string hint where no hint is given (`+`, `==`).
+    fn is_date(&self, v: &Value) -> bool {
+        matches!(v, Value::Object(o) if matches!(self.heap.get(*o).kind, Kind::Date(_)))
     }
 
     /// ToPrimitive; `string_hint` prefers toString (else valueOf first).
@@ -818,8 +826,8 @@ impl Vm {
         if let (Value::Number(x), Value::Number(y)) = (a, b) {
             return Ok(Value::Number(x + y));
         }
-        let pa = self.to_primitive(a, false)?;
-        let pb = self.to_primitive(b, false)?;
+        let pa = self.to_primitive(a, self.is_date(a))?;
+        let pb = self.to_primitive(b, self.is_date(b))?;
         if matches!(pa, Value::String(_)) || matches!(pb, Value::String(_)) {
             let sa = self.to_str(&pa)?;
             let sb = self.to_str(&pb)?;
@@ -859,11 +867,11 @@ impl Vm {
                 self.loose_equals(a, &n)?
             }
             (Object(_), Number(_) | String(_)) => {
-                let p = self.to_primitive(a, false)?;
+                let p = self.to_primitive(a, self.is_date(a))?;
                 self.loose_equals(&p, b)?
             }
             (Number(_) | String(_), Object(_)) => {
-                let p = self.to_primitive(b, false)?;
+                let p = self.to_primitive(b, self.is_date(b))?;
                 self.loose_equals(a, &p)?
             }
             _ => self.strict_equals(a, b),

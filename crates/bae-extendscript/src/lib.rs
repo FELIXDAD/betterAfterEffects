@@ -11,6 +11,7 @@
 pub mod ast;
 mod builtins;
 mod compile;
+mod date;
 pub mod heap;
 pub mod jsxbin;
 mod lexer;

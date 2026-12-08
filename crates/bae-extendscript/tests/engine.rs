@@ -526,6 +526,74 @@ fn regular_expressions() {
 }
 
 #[test]
+fn dates() {
+    for (src, result) in [
+        (
+            "var d = new Date(2020, 0, 2, 3, 4, 5, 678); return [d.getFullYear(), d.getMonth(), d.getDate(), d.getDay(), d.getHours(), d.getMinutes(), d.getSeconds(), d.getMilliseconds(), d.getYear()]",
+            "2020,0,2,4,3,4,5,678,120",
+        ),
+        (
+            "return /^Thu Jan 02 2020 03:04:05 GMT[+-]\\d{4}$/.test(new Date(2020, 0, 2, 3, 4, 5).toString())",
+            "true",
+        ),
+        (
+            "return new Date(Date.UTC(2020, 0, 2)).toUTCString()",
+            "Thursday, 02 Jan 2020 00:00:00 GMT",
+        ),
+        (
+            "return [Date.UTC(2020, 0, 2), Date.UTC(99, 0), new Date(0).getTime(), new Date(-1).getUTCFullYear()]",
+            "1577923200000,915148800000,0,1969",
+        ),
+        (
+            "return [String(new Date(NaN)), new Date(8.64e15 + 1).getTime(), isNaN(new Date(NaN).getMonth())]",
+            "Invalid Date,NaN,true",
+        ),
+        (
+            "var d = new Date(2020, 13, 31); return [d.getFullYear(), d.getMonth(), d.getDate()]",
+            "2021,2,3",
+        ),
+        (
+            "return [new Date(99, 0).getFullYear(), typeof Date(), typeof Date.now(), new Date(1e12).valueOf()]",
+            "1999,string,number,1000000000000",
+        ),
+        (
+            "var d = new Date(2020, 0, 31); d.setMonth(1); var a = [d.getMonth(), d.getDate()]; d.setFullYear(2021, 5, 15); d.setHours(25, 61); d.setYear(95); return a.concat(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes())",
+            "2,2,1995,5,16,2,1",
+        ),
+        (
+            "var d = new Date(NaN); d.setFullYear(2000); return d.getFullYear() + ' ' + isNaN(new Date(NaN).setMonth(1))",
+            "2000 true",
+        ),
+        (
+            "var d = new Date(2020, 0, 2); return [d.getTimezoneOffset() === -(new Date(2020, 0, 2).getHours() - new Date(2020, 0, 2).getUTCHours()) * 60 || d.getTimezoneOffset() % 15 === 0]",
+            "true",
+        ),
+        (
+            "var d = new Date(2020, 0, 2); return [typeof (d + 1), d - d, d == d.toString(), d < new Date(2021, 0)]",
+            "string,0,true,true",
+        ),
+        (
+            "return [Date.parse('Jan 2, 2020') === new Date(2020, 0, 2).getTime(), Date.parse('January 2, 2020 10:20:30') === new Date(2020, 0, 2, 10, 20, 30).getTime()]",
+            "true,true",
+        ),
+        (
+            "return [Date.parse('2020/01/02') === new Date(2020, 0, 2).getTime(), Date.parse('01/02/2020') === new Date(2020, 0, 2).getTime(), Date.parse('1/2/2020 3:04 PM') === new Date(2020, 0, 2, 15, 4).getTime()]",
+            "true,true,true",
+        ),
+        (
+            "return [Date.parse('Thu, 02 Jan 2020 00:00:00 GMT'), Date.parse('Thu Jan 02 2020 03:04:05 GMT-0800'), Date.parse('Thursday, 02 Jan 2020 00:00:00 GMT')]",
+            "1577923200000,1577963045000,1577923200000",
+        ),
+        (
+            "return [isNaN(Date.parse('garbage')), isNaN(Date.parse('')), Date.parse(new Date(2020, 5, 6, 7, 8, 9).toString()) === new Date(2020, 5, 6, 7, 8, 9).getTime()]",
+            "true,true,true",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+}
+
+#[test]
 fn eval_with_and_globals() {
     assert_eq!(
         run("var o = eval('({a: 1, b: [2, 3]})'); return o.b[1]"),
