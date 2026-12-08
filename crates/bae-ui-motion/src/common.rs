@@ -205,6 +205,7 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "text:force_alignment" => "Force Alignment",
         "text:first_margin" => "First Margin",
         "text:last_margin" => "Last Margin",
+        "text:fill_and_stroke" => "Fill & Stroke",
         // Text animators (AE: Animator N > Range Selector N, properties).
         "animator:anchor_point" => "Anchor Point",
         "animator:position" => "Position",
@@ -393,6 +394,7 @@ fn suffix(attr: &str) -> &'static str {
         "transform:rotation"
         | "transform:rotation_x"
         | "transform:rotation_y"
+        | "transform:orientation"
         | "rotation"
         | "transform:skew"
         | "transform:skew_axis" => "°",
@@ -576,7 +578,10 @@ pub(crate) fn value_editor_styled(
     ui.spacing_mut().item_spacing.x = 4.0;
     match value {
         Value::Float(v)
-            if attr.ends_with("rotation") || attr == "rotation" || attr.ends_with("skew_axis") =>
+            if attr.ends_with("rotation")
+                || attr.ends_with("rotation_x")
+                || attr.ends_with("rotation_y")
+                || attr.ends_with("skew_axis") =>
         {
             // AE shows rotation as revolutions + degrees: 1x+30.0°.
             let revs = (v / 360.0).trunc();
@@ -685,6 +690,8 @@ pub(crate) fn value_editor_styled(
         Value::Vec3(v) => {
             let v = *v;
             let linked = attr.ends_with("scale");
+            // Orientation: each angle with its degree sign, 0.0°,0.0°,0.0° (AE).
+            let each = attr.ends_with("orientation");
             for i in 0..3 {
                 column(ui, i);
                 let n = number(
@@ -692,7 +699,11 @@ pub(crate) fn value_editor_styled(
                     id.with(i),
                     v[i],
                     attr,
-                    if i == 2 || fields { suffix(attr) } else { "" },
+                    if i == 2 || fields || each {
+                        suffix(attr)
+                    } else {
+                        ""
+                    },
                     &axis(i),
                     tint,
                     component(style, i),

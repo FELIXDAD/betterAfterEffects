@@ -540,6 +540,15 @@ impl Importer<'_> {
         if !ty.is_empty() {
             self.rewrite_attrs(&mut t.spec, &ty, &crumbs, clock);
         }
+        // The interchange groups an animator's selectors as AE does; in BAE
+        // they are the animator's own children (docs/spec/data-model.md), the
+        // ones the renderer, expressions and the Timeline read.
+        if ty == "TextAnimator"
+            && let Some(i) = t.children.iter().position(|c| c.name == "selectors")
+        {
+            let group = t.children.remove(i);
+            t.children.extend(group.children);
+        }
         for c in &mut t.children {
             c.name = sanitize(&c.name, "item");
             self.rewrite_tree(c, &crumbs, clock);
@@ -589,6 +598,16 @@ impl Importer<'_> {
         let published_target = (ty == "EssentialProperty")
             .then(|| self.essential_target(&attrs))
             .flatten();
+        let kind = (ty == "Layer")
+            .then(|| {
+                attrs
+                    .get("kind")?
+                    .value
+                    .as_ref()?
+                    .as_str()
+                    .map(str::to_owned)
+            })
+            .flatten();
         let mut out: BTreeMap<String, AttrSpec> = BTreeMap::new();
         for (name, mut a) in attrs {
             // A published property's attribute: BAE's name for it.
@@ -635,6 +654,24 @@ impl Importer<'_> {
             }
             let (name, a) = self.map_attr(name, a, ty, &prim_type, def.as_ref(), crumbs);
             out.insert(name, a);
+        }
+        // AE keeps a camera's or light's Point of Interest where other layers
+        // keep the anchor point.
+        if matches!(kind.as_deref(), Some("camera" | "light"))
+            && let Some(a) = out.remove("transform:anchor_point")
+        {
+            out.insert("transform:point_of_interest".into(), a);
+        }
+        // A camera aimed at its point of interest is a two-node camera.
+        if kind.as_deref() == Some("camera")
+            && let Some(orient) = out.get("auto_orient").and_then(|a| a.value.as_ref())
+        {
+            let two_node = orient.as_str() == Some("towards_point_of_interest");
+            let ty = if two_node { "two_node" } else { "one_node" };
+            out.insert(
+                "camera:type".into(),
+                AttrSpec::with_value(Value::Enum(ty.into())),
+            );
         }
         spec.attrs = out;
     }

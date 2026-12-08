@@ -57,8 +57,8 @@ pub use stage::{
 };
 pub use sublayer::Sublayer;
 pub use text::{
-    BaselineDirection, BaselineOption, LineOrientation, ParagraphStyle, StyleRun, TextDocument,
-    TextJoin, TextStyle,
+    BaselineDirection, BaselineOption, FillAndStroke, LineOrientation, ParagraphStyle, StyleRun,
+    TextDocument, TextJoin, TextStyle,
 };
 pub use time::{FrameRate, Time, TimeRange};
 pub use value::{BezierPath, FeatherPoint, Value, ValueType};

@@ -176,9 +176,20 @@ struct Contributed {
     label: Option<String>,
 }
 
+#[cfg(windows)]
+fn menu_theme() -> muda::MenuTheme {
+    use bae_ui::theme::Appearance;
+    match bae_ui::theme::appearance() {
+        Appearance::Darkest | Appearance::Dark => muda::MenuTheme::Dark,
+        Appearance::Light => muda::MenuTheme::Light,
+    }
+}
+
 /// The application menu bar.
 pub struct AppMenu {
     menu: Menu,
+    #[cfg(windows)]
+    theme: muda::MenuTheme,
     undo_state: (Option<String>, Option<String>),
     /// Contributed items by registry id.
     contributed: HashMap<String, Contributed>,
@@ -246,6 +257,8 @@ impl AppMenu {
             .collect();
         let mut menu = Self {
             menu,
+            #[cfg(windows)]
+            theme: menu_theme(),
             undo_state: (Some(String::new()), None),
             contributed: items,
             undo,
@@ -451,6 +464,23 @@ impl AppMenu {
         }
     }
 
+    /// The Appearance dialog previews its palette before OK and restores it on Cancel.
+    #[cfg(windows)]
+    pub fn sync_theme(&mut self, window: &winit::window::Window) {
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let theme = menu_theme();
+        if theme != self.theme
+            && let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::Win32(win32) = handle.as_raw()
+        {
+            // SAFETY: this is the attached window, borrowed on its UI thread.
+            match unsafe { self.menu.set_theme_for_hwnd(win32.hwnd.get(), theme) } {
+                Ok(()) => self.theme = theme,
+                Err(error) => tracing::warn!("cannot change the native menu theme: {error}"),
+            }
+        }
+    }
+
     /// Attaches the menu bar: the global NSApp menu on macOS, the window's menu
     /// on Windows.
     pub fn attach(&self, window: &winit::window::Window) {
@@ -467,7 +497,10 @@ impl AppMenu {
             {
                 // SAFETY: `hwnd` is the live window's handle; the menu is attached
                 // once, from the thread that owns the window.
-                if let Err(error) = unsafe { self.menu.init_for_hwnd(win32.hwnd.get()) } {
+                if let Err(error) = unsafe {
+                    self.menu
+                        .init_for_hwnd_with_theme(win32.hwnd.get(), self.theme)
+                } {
                     tracing::warn!("native menu unavailable: {error}");
                 }
             }

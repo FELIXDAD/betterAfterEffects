@@ -551,6 +551,7 @@ pub(crate) struct CompiledLayer {
     /// finished per frame by [`finish_selectors`].
     pub(crate) live_selectors: bool,
     pub(crate) text_path: Option<CompiledTextPath>,
+    pub(crate) text_fill_and_stroke: bae_model::FillAndStroke,
     pub(crate) camera: Option<CompiledCamera>,
     pub(crate) light: Option<CompiledLight>,
     /// Material Options and the camera / light switches expressions read
@@ -1224,6 +1225,11 @@ fn compile_layer(
         text_animators,
         live_selectors,
         text_path,
+        text_fill_and_stroke: bae_model::FillAndStroke::from_token(
+            setting_str(v, lt, l::TEXT_FILL_AND_STROKE)
+                .as_deref()
+                .unwrap_or_default(),
+        ),
         camera,
         options,
         light,
@@ -1587,6 +1593,7 @@ impl CompiledComp {
                         first_margin: t.first_margin.sample(&cx).as_f64().unwrap_or(0.0),
                         last_margin: t.last_margin.sample(&cx).as_f64().unwrap_or(0.0),
                     }),
+                    text_fill_and_stroke: layer.text_fill_and_stroke,
                     camera: None,
                     light: None,
                     material: None,
@@ -1859,14 +1866,13 @@ impl CompiledComp {
             }
             (AutoOrient::Towards, _) if three_d => {
                 // Orient towards the active camera (AE-ANI-021), in the parent's space.
-                let cam_pos = match camera.and_then(|c| world[c]) {
-                    Some(m) => m.w_axis.truncate(),
-                    None => DVec3::new(
-                        self.width as f64 / 2.0,
-                        self.height as f64 / 2.0,
-                        -(self.width as f64) * 50.0 / 36.0,
-                    ),
-                };
+                let cam_pos = camera
+                    .and_then(|c| world[c])
+                    .unwrap_or_else(|| {
+                        crate::default_camera(self.width, self.height, self.pixel_aspect).0
+                    })
+                    .w_axis
+                    .truncate();
                 let to_parent = parent_world.map_or(DMat4::IDENTITY, |m| m.inverse());
                 let cam_local = to_parent.transform_point3(cam_pos);
                 // The layer's front (local -z) faces the camera: +z points away.
@@ -3010,9 +3016,9 @@ impl CompiledComp {
                 (self.world_at(i, ct, comp_id, js).inverse(), zoom)
             }
             None => {
-                let zoom = crate::default_camera_zoom(self.width);
-                let eye = DVec3::new(self.width as f64 / 2.0, self.height as f64 / 2.0, -zoom);
-                (DMat4::from_translation(-eye), zoom)
+                let (world, zoom) =
+                    crate::default_camera(self.width, self.height, self.pixel_aspect);
+                (world.inverse(), zoom)
             }
         }
     }

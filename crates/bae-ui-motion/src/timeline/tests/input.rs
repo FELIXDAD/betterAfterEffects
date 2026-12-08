@@ -88,6 +88,79 @@ fn alt_wheel_zooms_time_around_the_pointer_and_a_middle_drag_pans() {
 }
 
 #[test]
+fn a_full_layer_stack_reaches_the_footer_and_wheel_zoom_does_not_scroll_it() {
+    let mut h = H::new();
+    h.width = 2560.0;
+    for _ in 0..85 {
+        h.run("layer.create", json!({"comp": h.comp, "kind": "solid"}));
+    }
+    let mut tl = h.bars();
+    let bottom = 800.0 - crate::timeline::FOOT_H;
+    let fills_body = |tl: &TimelinePanel| {
+        let last = tl.last_bars.last().expect("visible layer").1;
+        assert!(
+            last.bottom() >= bottom - 2.0,
+            "last bar {last:?}, footer {bottom}"
+        );
+    };
+    fills_body(&tl);
+    for x in [150.0, 1800.0] {
+        let at = pos2(x, 220.0);
+        let before = tl.rows_offset;
+        h.frame(
+            &mut tl,
+            vec![Event::PointerMoved(at), wheel(-2.0, Modifiers::NONE)],
+            Modifiers::NONE,
+        );
+        let scrolled = tl.rows_offset;
+        assert!(scrolled > before, "ordinary wheel over {at:?}");
+        fills_body(&tl);
+        let span = tl.last_axis.unwrap().span;
+        h.frame(&mut tl, vec![wheel(2.0, alt())], alt());
+        for _ in 0..24 {
+            h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+        }
+        assert!(tl.last_axis.unwrap().span < span);
+        assert_eq!(
+            tl.rows_offset, scrolled,
+            "zoom moved the rows after release"
+        );
+        h.frame(&mut tl, vec![wheel(2.0, alt())], alt());
+        h.frame(&mut tl, vec![wheel(-1.0, Modifiers::NONE)], Modifiers::NONE);
+        assert!(
+            tl.rows_offset > scrolled,
+            "the first ordinary notch after Alt"
+        );
+    }
+    let before = tl.rows_offset;
+    h.frame(
+        &mut tl,
+        vec![
+            Event::PointerMoved(pos2(1800.0, 24.0)),
+            wheel(-3.0, Modifiers::NONE),
+        ],
+        Modifiers::NONE,
+    );
+    assert!(
+        tl.rows_offset > before,
+        "wheel over the ruler should scroll the layer stack"
+    );
+    h.frame(
+        &mut tl,
+        vec![
+            Event::PointerMoved(pos2(150.0, 220.0)),
+            wheel(-100.0, Modifiers::NONE),
+        ],
+        Modifiers::NONE,
+    );
+    for _ in 0..36 {
+        h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    }
+    fills_body(&tl);
+    assert_eq!(tl.last_bars.last().unwrap().0, h.layer);
+}
+
+#[test]
 fn marquees_select_layers_from_the_empty_outline_and_keys_in_the_graph() {
     let mut h = H::new();
     let comp = h.comp.clone();

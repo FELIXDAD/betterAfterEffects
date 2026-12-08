@@ -1490,7 +1490,7 @@ fn insert_expression(
 /// these words read differently elsewhere in AE's Chinese UI (a text selector's
 /// Intersect is 相交, a mask's 交集; its Add is 相加, the shape tools' 添加).
 fn option_label(token: &str) -> &'static str {
-    const NAMES: [(&str, &str, &str); 24] = [
+    const NAMES: [(&str, &str, &str); 27] = [
         ("linear", "Linear", "线性"),
         ("radial", "Radial", "径向"),
         ("percentage", "Percentage", "百分比"),
@@ -1523,6 +1523,18 @@ fn option_label(token: &str) -> &'static str {
             "保留大小写及数位",
         ),
         ("full_unicode", "Full Unicode", "完整的 Unicode"),
+        // More Options > Fill & Stroke ($$$/AE/BEE/LStr/0759).
+        ("per_character", "Per Character Palette", "每字符调板"),
+        (
+            "all_fills_over_all_strokes",
+            "All Fills Over All Strokes",
+            "全部填充在全部描边之上",
+        ),
+        (
+            "all_strokes_over_all_fills",
+            "All Strokes Over All Fills",
+            "全部描边在全部填充之上",
+        ),
         (
             "inverse_square_clamped",
             "Inverse Square Clamped",

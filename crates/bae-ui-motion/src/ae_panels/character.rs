@@ -6,7 +6,7 @@
 //! (`text.set_style`, one undo step per change; drags commit on release); with
 //! no text layer selected they are the settings new text gets, as in AE.
 
-use bae_model::{PrimPath, Stage, TextDocument, Value};
+use bae_model::{FillAndStroke, PrimPath, Stage, TextDocument, Value};
 use bae_motion::query;
 use bae_motion::text::{DEFAULT_FONT, DEFAULT_SIZE, SOURCE};
 use bae_ui::color_picker::{self, ColorEdit};
@@ -28,7 +28,7 @@ static FONTS: std::sync::OnceLock<std::sync::Mutex<bae_text::FontSystem>> =
 /// before the Character panel first needs them). The font menu then indexes
 /// the families on the same font system.
 pub(crate) fn prewarm() {
-    crate::render::vertical_text::start_worker(|| {
+    crate::render::text_preview::start_worker(|| {
         let fonts = FONTS.get_or_init(|| {
             let mut fonts = bae_text::FontSystem::new();
             bae_text::layout_text(&mut fonts, &bae_text::layout::vertical_warmup_document());
@@ -96,9 +96,10 @@ pub(crate) const TRACKING: [f64; 14] = [
     -100.0, -75.0, -50.0, -25.0, -10.0, -5.0, 0.0, 5.0, 10.0, 25.0, 50.0, 75.0, 100.0, 200.0,
 ];
 
-/// Which swatch the open Color Picker edits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The fill or the stroke swatch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Swatch {
+    #[default]
     Fill,
     Stroke,
 }
@@ -106,7 +107,32 @@ enum Swatch {
 /// The Character panel.
 #[derive(Default)]
 pub struct CharacterPanel {
+    /// The swatch the open Color Picker edits.
     picking: Option<Swatch>,
+    /// The swatch in front: the eyedropper, Set to Black / White and None
+    /// set it (AE).
+    front: Swatch,
+}
+
+impl CharacterPanel {
+    /// The change giving the front swatch `color` (`None`: no color).
+    fn front_color(&self, color: Option<[f64; 3]>) -> Json {
+        match (self.front, color) {
+            (Swatch::Fill, Some(c)) => json!({ "fill_color": [c[0], c[1], c[2], 1.0] }),
+            (Swatch::Fill, None) => json!({ "fill": false }),
+            (Swatch::Stroke, Some(c)) => {
+                json!({ "stroke": true, "stroke_color": [c[0], c[1], c[2], 1.0] })
+            }
+            (Swatch::Stroke, None) => json!({ "stroke": false }),
+        }
+    }
+}
+
+/// Puts `edit`'s fields into `change`.
+fn merge(change: &mut Json, edit: Json) {
+    for (k, v) in edit.as_object().into_iter().flatten() {
+        change[k] = v.clone();
+    }
 }
 
 /// The style the panel shows: the first selected text layer's at the current
@@ -198,7 +224,7 @@ impl Panel for CharacterPanel {
             bae_ui::a11y::value_source(&resp, bae_ui::a11y::VERBATIM_VALUE);
             family_menu(&resp, id.with("family"), cx, family, english, &mut change);
             if let Some(rgb) = color_picker::eyedropper_button(ui, id.with("eyedropper")) {
-                change["fill_color"] = json!([rgb[0], rgb[1], rgb[2], 1.0]);
+                merge(&mut change, self.front_color(Some(rgb)));
             }
         });
         ui.horizontal(|ui| {
@@ -235,7 +261,7 @@ impl Panel for CharacterPanel {
                 .on_hover_text(tr("Set to Black"))
                 .clicked()
             {
-                change["fill_color"] = json!([0.0, 0.0, 0.0, 1.0]);
+                merge(&mut change, self.front_color(Some([0.0; 3])));
             }
             if ui
                 .interact(white, id.with("white"), Sense::click())
@@ -243,15 +269,13 @@ impl Panel for CharacterPanel {
                 .on_hover_text(tr("Set to White"))
                 .clicked()
             {
-                change["fill_color"] = json!([1.0, 1.0, 1.0, 1.0]);
+                merge(&mut change, self.front_color(Some([1.0; 3])));
             }
         });
         // Fill (front, top left) and stroke (back, bottom right) swatches.
         let swatches = Rect::from_min_size(top + vec2(170.0, 0.0), vec2(44.0, 44.0));
         if let Some(edit) = self.swatches_ui(ui, id, swatches, &selected) {
-            for (k, v) in edit.as_object().into_iter().flatten() {
-                change[k] = v.clone();
-            }
+            merge(&mut change, edit);
         }
 
         ui.add_space(6.0);
@@ -375,39 +399,50 @@ impl Panel for CharacterPanel {
                 change["stroke_width"] = json!(v);
             }
             ui.add_space(8.0);
-            let order = if selected.character(|s| s.stroke_over_fill).is_none() {
-                ""
-            } else if selected.character(|s| s.stroke_over_fill) == Some(true) {
-                tr("Stroke Over Fill")
-            } else {
-                tr("Fill Over Stroke")
+            // The layer's Fill & Stroke when it is not Per Character Palette,
+            // else the characters' own order.
+            let layer_order = layers.first().map_or(FillAndStroke::PerCharacter, |l| {
+                query::attr_spec(cx.stage, l, bae_motion::text::FILL_AND_STROKE)
+                    .and_then(|s| s.value.as_ref()?.as_str())
+                    .map_or(FillAndStroke::PerCharacter, FillAndStroke::from_token)
+            });
+            let per_character = selected.character(|s| s.stroke_over_fill);
+            let shown = match (layer_order, per_character) {
+                (FillAndStroke::AllFillsOverAllStrokes, _) => tr("All Fills Over All Strokes"),
+                (FillAndStroke::AllStrokesOverAllFills, _) => tr("All Strokes Over All Fills"),
+                (_, Some(true)) => tr("Stroke Over Fill"),
+                (_, Some(false)) => tr("Fill Over Stroke"),
+                (_, None) => "",
             };
-            let resp = combo(ui, order, 118.0, tr("Stroke"));
+            let resp = combo(ui, shown, 118.0, tr("Stroke"));
             egui::Popup::menu(&resp)
                 .id(id.with("stroke_order"))
                 .show(|ui| {
-                    if ui
-                        .selectable_label(
-                            selected.character(|s| s.stroke_over_fill) == Some(false),
-                            tr("Fill Over Stroke"),
-                        )
-                        .clicked()
-                    {
-                        change["stroke_over_fill"] = json!(false);
+                    // The first two are the characters' order (the layer back
+                    // to Per Character Palette), the last two the layer's.
+                    for (label, over, order) in [
+                        ("Fill Over Stroke", Some(false), FillAndStroke::PerCharacter),
+                        ("Stroke Over Fill", Some(true), FillAndStroke::PerCharacter),
+                        (
+                            "All Fills Over All Strokes",
+                            None,
+                            FillAndStroke::AllFillsOverAllStrokes,
+                        ),
+                        (
+                            "All Strokes Over All Fills",
+                            None,
+                            FillAndStroke::AllStrokesOverAllFills,
+                        ),
+                    ] {
+                        let current =
+                            layer_order == order && (over.is_none() || per_character == over);
+                        if ui.selectable_label(current, tr(label)).clicked() {
+                            if let Some(over) = over {
+                                change["stroke_over_fill"] = json!(over);
+                            }
+                            change["fill_and_stroke"] = json!(order);
+                        }
                     }
-                    if ui
-                        .selectable_label(
-                            selected.character(|s| s.stroke_over_fill) == Some(true),
-                            tr("Stroke Over Fill"),
-                        )
-                        .clicked()
-                    {
-                        change["stroke_over_fill"] = json!(true);
-                    }
-                    ui.add_enabled_ui(false, |ui| {
-                        let _ = ui.selectable_label(false, tr("All Fills Over All Strokes"));
-                        let _ = ui.selectable_label(false, tr("All Strokes Over All Fills"));
-                    });
                 });
         });
         ui.add_space(4.0);
@@ -585,6 +620,7 @@ impl CharacterPanel {
         let fill_r = Rect::from_min_size(r.min, vec2(28.0, 28.0));
         let stroke_r = Rect::from_min_size(r.min + vec2(14.0, 14.0), vec2(28.0, 28.0));
         let swap_r = Rect::from_min_size(r.min + vec2(32.0, 0.0), vec2(12.0, 12.0));
+        let none_r = Rect::from_min_size(r.min + vec2(1.0, 31.0), vec2(10.0, 10.0));
         let p = ui.painter();
         let c = |c: [f64; 4]| {
             Color32::from_rgb(
@@ -593,73 +629,109 @@ impl CharacterPanel {
                 (c[2] * 255.0) as u8,
             )
         };
-        // The stroke is behind (a hollow square in AE), the fill in front.
-        match doc.stroke_color {
-            Some(s) => {
-                p.rect_filled(stroke_r, 0.0, c(s));
-                p.rect_filled(stroke_r.shrink(7.0), 0.0, bae_ui::theme::color::PANEL);
-            }
-            None => {
-                p.rect_filled(stroke_r, 0.0, Color32::WHITE);
-                p.line_segment(
-                    [stroke_r.left_bottom(), stroke_r.right_top()],
-                    Stroke::new(2.0, Color32::from_rgb(0xe0, 0x30, 0x30)),
-                );
-            }
-        }
-        if selected.character(|s| s.stroke_color).is_none() {
-            p.rect_filled(stroke_r, 0.0, bae_ui::theme::color::PANEL);
+        // No color: white with AE's red slash.
+        let none = |r: Rect| {
+            p.rect_filled(r, 0.0, Color32::WHITE);
+            p.line_segment(
+                [r.left_bottom(), r.right_top()],
+                Stroke::new(2.0, Color32::from_rgb(0xe0, 0x30, 0x30)),
+            );
+        };
+        let outline = |r: Rect| {
             p.rect_stroke(
-                stroke_r,
-                0.,
-                Stroke::new(1., bae_ui::theme::color::DIVIDER),
+                r,
+                0.0,
+                Stroke::new(1.0, bae_ui::theme::color::DIVIDER),
                 egui::StrokeKind::Inside,
             );
+        };
+        // Mixed among the selected characters: empty.
+        let paint_fill = || {
+            match selected.character(|s| s.fill_color) {
+                Some(f) if f[3] > 0.0 => {
+                    p.rect_filled(fill_r, 0.0, c(f));
+                }
+                Some(_) => none(fill_r),
+                None => {
+                    p.rect_filled(fill_r, 0.0, bae_ui::theme::color::PANEL);
+                }
+            }
+            outline(fill_r);
+        };
+        // The stroke is a hollow square.
+        let paint_stroke = || {
+            match selected.character(|s| s.stroke_color) {
+                Some(Some(s)) => {
+                    p.rect_filled(stroke_r, 0.0, c(s));
+                    p.rect_filled(stroke_r.shrink(7.0), 0.0, bae_ui::theme::color::PANEL);
+                }
+                Some(None) => none(stroke_r),
+                None => {
+                    p.rect_filled(stroke_r, 0.0, bae_ui::theme::color::PANEL);
+                }
+            }
+            outline(stroke_r);
+        };
+        if self.front == Swatch::Fill {
+            paint_stroke();
+            paint_fill();
+        } else {
+            paint_fill();
+            paint_stroke();
         }
-        p.rect_filled(
-            fill_r,
-            0.0,
-            selected
-                .character(|s| s.fill_color)
-                .map_or(bae_ui::theme::color::PANEL, c),
-        );
-        p.rect_stroke(
-            fill_r,
-            0.0,
-            Stroke::new(1.0, bae_ui::theme::color::DIVIDER),
-            egui::StrokeKind::Inside,
-        );
+        none(none_r);
+        outline(none_r);
         icons::paint(p, swap_r, Icon::Rotate, bae_ui::theme::color::ICON);
         use bae_ui::a11y::Accessible as _;
-        // The fill is on top: registered last, it gets the clicks where they overlap.
-        let stroke = ui
-            .interact(stroke_r, id.with("stroke"), Sense::click())
-            .labeled(
-                egui::WidgetType::ColorButton,
-                tr("Stroke Color (Click to change)"),
-            )
-            .on_hover_text(tr("Stroke Color (Click to change)"));
-        let fill = ui
-            .interact(fill_r, id.with("fill"), Sense::click())
-            .labeled(
-                egui::WidgetType::ColorButton,
-                tr("Fill Color (Click to change)"),
-            )
-            .on_hover_text(tr("Fill Color (Click to change)"));
+        // The front swatch changes its color, the back one comes to the front
+        // (AE). Registered last, the front one gets the clicks where they
+        // overlap.
+        let swatch = |which: Swatch, r: Rect| {
+            let tip = match (which, which == self.front) {
+                (Swatch::Fill, true) => tr("Fill Color (Click to change)"),
+                (Swatch::Fill, false) => tr("Fill Color (Click to enable)"),
+                (Swatch::Stroke, true) => tr("Stroke Color (Click to change)"),
+                (Swatch::Stroke, false) => tr("Stroke Color (Click to activate)"),
+            };
+            let key = if which == Swatch::Fill {
+                "fill"
+            } else {
+                "stroke"
+            };
+            ui.interact(r, id.with(key), Sense::click())
+                .labeled(egui::WidgetType::ColorButton, tip)
+                .on_hover_text(tip)
+        };
+        let back = match self.front {
+            Swatch::Fill => Swatch::Stroke,
+            Swatch::Stroke => Swatch::Fill,
+        };
+        let rect = |w: Swatch| if w == Swatch::Fill { fill_r } else { stroke_r };
+        let back_resp = swatch(back, rect(back));
+        let front_resp = swatch(self.front, rect(self.front));
+        let none_tip = if self.front == Swatch::Fill {
+            tr("No Fill Color")
+        } else {
+            tr("No Stroke Color")
+        };
+        let none_resp = ui
+            .interact(none_r, id.with("none"), Sense::click())
+            .labeled(egui::WidgetType::Button, none_tip)
+            .on_hover_text(none_tip);
         let swap = ui
             .interact(swap_r, id.with("swap"), Sense::click())
             .labeled(egui::WidgetType::Button, tr("Swap Fill and Stroke"))
             .on_hover_text(tr("Swap Fill and Stroke"));
-        if fill.clicked() {
-            self.picking = Some(Swatch::Fill);
-        } else if stroke.clicked() {
-            self.picking = Some(Swatch::Stroke);
+        if front_resp.clicked() {
+            self.picking = Some(self.front);
+        } else if back_resp.clicked() {
+            self.front = back;
+        }
+        if none_resp.clicked() {
+            return Some(self.front_color(None));
         }
         if swap.clicked() {
-            return Some(match doc.stroke_color {
-                Some(s) => json!({ "fill_color": s, "stroke_color": doc.fill_color }),
-                None => json!({ "stroke_color": doc.fill_color }),
-            });
+            return Some(json!({ "swap_fill_and_stroke": true }));
         }
         let which = self.picking?;
         let start = match which {
@@ -670,7 +742,7 @@ impl CharacterPanel {
             ui.ctx(),
             id.with(("picker", which == Swatch::Fill)),
             tr("Text Color"),
-            start,
+            [start[0], start[1], start[2], 1.0],
         ) {
             ColorEdit::Commit(c) => {
                 self.picking = None;
