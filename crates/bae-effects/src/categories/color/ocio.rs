@@ -61,9 +61,9 @@ impl Operation {
     ) -> Result<ColorTransform, RenderError> {
         let grade = (|| -> Result<ColorTransform, ColorError> {
             if self == Self::Cineon {
-                return crate::categories::utility::aliases::cineon_processor(
+                return Ok(crate::categories::utility::aliases::cineon_processor(
                     s.map(|v| f64::from_bits(v as u64)),
-                );
+                ));
             }
             if self == Self::Profile {
                 return crate::categories::utility::aliases::profile_processor(s);

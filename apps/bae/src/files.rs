@@ -230,7 +230,7 @@ impl<'a> Asking<'a> {
                 if !again.params.is_object() {
                     again.params = serde_json::json!({});
                 }
-                again.params[ANSWERS] = serde_json::to_value(answered).ok()?;
+                again.params[ANSWERS] = serde_json::to_value(answered).unwrap();
                 Some(again)
             })
             .collect();
