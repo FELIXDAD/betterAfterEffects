@@ -99,6 +99,11 @@
     - 读 `.aep` 时，BAE 不认识的自定义数据（`aRbp`，例如 Mocha AE 的跟踪数据）原样存成该参数的 bytes，不再只列为"未读取"。
     - 协议里这部分数据用 base64 传（复用 bae-model 的 `base64_bytes`）。
   - 打开工程时，如果 AE 插件还在后台注册，读工程的线程会等注册完成（bae-app 的 `PendingRegistrations`）；否则这些效果会变成占位效果，参数值也会丢。File ▸ Import 在界面线程上执行，不等待。
+  - 补齐常用的 PF 工具回调：
+    - 采样：utils 里的 subpixel / area（8、16 位）和 begin / end_sampling，以及 Sampling 8 / 16 / Float suite。像素中心在整数坐标上，双线性采样，图外按透明处理。
+    - premultiply；get_pixel_data8 / 16；iterate_lut；iterate_generic（按顺序逐次调用）。
+    - iterate_origin 和 iterate_origin_non_clip_src（8、16、浮点）。
+    - 同时修了一个越界：源图比目标小时，以前的 iterate 会读到源图外面；现在像 AE 一样跳过（non_clip 则给透明像素）。
   - 测试示例新增 ColorGrid（自定义数据）：默认值展开后，第一个格子是橙色；改成蓝色后，辅助进程和 BAE 的 GPU 渲染里那个格子都变蓝。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。

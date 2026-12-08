@@ -463,6 +463,9 @@ unsafe extern "C" fn acquire_suite(
         n if n == ae::kAEGPPFInterfaceSuite => Some((&raw const *PF_INTERFACE_SUITE).cast()),
         n if n == ae::kAEGPLayerSuite => Some((&raw const *LAYER_SUITE).cast()),
         n if n == ae::kAEGPColorSettingsSuite => Some((&raw const *COLOR_SETTINGS_SUITE).cast()),
+        n if n == ae::kPFSampling8Suite => Some((&raw const SAMPLING8_SUITE).cast()),
+        n if n == ae::kPFSampling16Suite => Some((&raw const SAMPLING16_SUITE).cast()),
+        n if n == ae::kPFSamplingFloatSuite => Some((&raw const SAMPLING_FLOAT_SUITE).cast()),
         n if n == ae::kPFWorldTransformSuite => Some((&raw const *WORLD_TRANSFORM_SUITE).cast()),
         n if n == ae::kPFFillMatteSuite => Some((&raw const *FILL_MATTE_SUITE).cast()),
         n if n == ae::kPFIterate8Suite => Some((&raw const *ITERATE8_SUITE).cast()),
@@ -1101,14 +1104,26 @@ unsafe extern "C" fn progress(_: ae::PF_ProgPtr, _: ae::A_long, _: ae::A_long) -
     ae::PF_Err_NONE as ae::PF_Err
 }
 
+/// What iterating does with a destination pixel whose source pixel is
+/// outside the source.
+#[derive(Clone, Copy, PartialEq)]
+enum Outside {
+    /// Leaves it out (AE's iterate and iterate_origin).
+    Skip,
+    /// Passes a transparent source pixel (iterate_origin_non_clip_src).
+    Transparent,
+}
+
 /// Iterates `area` of `dst` (all of it when null), calling `pix` with the
-/// matching pixels of `src` (`dst`'s own when null).
+/// pixels of `src` (`dst`'s own when null) `origin` away.
 ///
 /// # Safety
 /// The worlds describe valid pixel memory of `P` pixels.
 unsafe fn iterate_world<P>(
     src: *mut ae::PF_EffectWorld,
     area: *const ae::PF_Rect,
+    origin: [i32; 2],
+    outside: Outside,
     refcon: *mut c_void,
     pix: unsafe extern "C" fn(*mut c_void, ae::A_long, ae::A_long, *mut P, *mut P) -> ae::PF_Err,
     dst: *mut ae::PF_EffectWorld,
@@ -1121,16 +1136,25 @@ unsafe fn iterate_world<P>(
         None => (0, 0, dst.width, dst.height),
     };
     let (right, bottom) = (right.min(dst.width), bottom.min(dst.height));
+    let at = |w: &ae::PF_EffectWorld, x: i32, y: i32| {
+        let offset = y as isize * w.rowbytes as isize + x as isize * size_of::<P>() as isize;
+        // SAFETY: callers pass (x, y) inside `w`.
+        unsafe { w.data.cast::<u8>().offset(offset).cast::<P>() }
+    };
     for y in top.max(0)..bottom {
         for x in left.max(0)..right {
-            let at = |w: &ae::PF_EffectWorld| {
-                let offset =
-                    y as isize * w.rowbytes as isize + x as isize * size_of::<P>() as isize;
-                // SAFETY: (x, y) is inside both worlds.
-                unsafe { w.data.cast::<u8>().offset(offset).cast::<P>() }
+            let (sx, sy) = (x + origin[0], y + origin[1]);
+            // SAFETY: all-zero is a transparent pixel of every format.
+            let mut clear: P = unsafe { std::mem::zeroed() };
+            let from = if sx >= 0 && sy >= 0 && sx < src.width && sy < src.height {
+                at(src, sx, sy)
+            } else if outside == Outside::Transparent {
+                &raw mut clear
+            } else {
+                continue;
             };
-            // SAFETY: both pointers address pixels of the worlds.
-            let err = unsafe { pix(refcon, x, y, at(src), at(dst)) };
+            // SAFETY: both pointers address pixels.
+            let err = unsafe { pix(refcon, x, y, from, at(dst, x, y)) };
             if err != 0 {
                 return err;
             }
@@ -1153,7 +1177,7 @@ unsafe extern "C" fn iterate8(
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
     // SAFETY: the plug-in passes worlds the host gave it.
-    unsafe { iterate_world(src, area, refcon, pix, dst) }
+    unsafe { iterate_world(src, area, [0, 0], Outside::Skip, refcon, pix, dst) }
 }
 
 unsafe extern "C" fn iterate16(
@@ -1170,7 +1194,7 @@ unsafe extern "C" fn iterate16(
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
     // SAFETY: the plug-in passes worlds the host gave it.
-    unsafe { iterate_world(src, area, refcon, pix, dst) }
+    unsafe { iterate_world(src, area, [0, 0], Outside::Skip, refcon, pix, dst) }
 }
 
 /// Pixel (`x`, `y`) of `world` as ARGB, 0–1 (float worlds as they are).
@@ -1436,6 +1460,389 @@ static FILL_MATTE_SUITE: std::sync::LazyLock<ae::PF_FillMatteSuite2> =
         premultiply_color_float: missing!(FillMatteSuite.premultiply_color_float),
     });
 
+/// The point's offset, `[0, 0]` when null.
+///
+/// # Safety
+/// `origin` is null or a point.
+unsafe fn offset(origin: *const ae::PF_Point) -> [i32; 2] {
+    // SAFETY: the caller guarantees the pointer.
+    unsafe { origin.as_ref() }.map_or([0, 0], |o| [o.h, o.v])
+}
+
+macro_rules! iterate_origin {
+    ($name:ident, $pix:ty, $outside:expr) => {
+        unsafe extern "C" fn $name(
+            _: *mut ae::PF_InData,
+            _: ae::A_long,
+            _: ae::A_long,
+            src: *mut ae::PF_EffectWorld,
+            area: *const ae::PF_Rect,
+            origin: *const ae::PF_Point,
+            refcon: *mut c_void,
+            pix: $pix,
+            dst: *mut ae::PF_EffectWorld,
+        ) -> ae::PF_Err {
+            let Some(pix) = pix else {
+                return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+            };
+            // SAFETY: the plug-in passes worlds the host gave it, null or a
+            // point.
+            unsafe { iterate_world(src, area, offset(origin), $outside, refcon, pix, dst) }
+        }
+    };
+}
+
+iterate_origin!(iterate_origin8, ae::PF_IteratePixel8Func, Outside::Skip);
+iterate_origin!(iterate_origin16, ae::PF_IteratePixel16Func, Outside::Skip);
+iterate_origin!(
+    iterate_origin_float,
+    ae::PF_IteratePixelFloatFunc,
+    Outside::Skip
+);
+iterate_origin!(
+    iterate_origin_non_clip8,
+    ae::PF_IteratePixel8Func,
+    Outside::Transparent
+);
+iterate_origin!(
+    iterate_origin_non_clip16,
+    ae::PF_IteratePixel16Func,
+    Outside::Transparent
+);
+iterate_origin!(
+    iterate_origin_non_clip_float,
+    ae::PF_IteratePixelFloatFunc,
+    Outside::Transparent
+);
+
+/// PF_ITERATE_LUT (8 bits): each channel through its table (null: as is).
+unsafe extern "C" fn iterate_lut(
+    _: *mut ae::PF_InData,
+    _: ae::A_long,
+    _: ae::A_long,
+    src: *mut ae::PF_EffectWorld,
+    area: *const ae::PF_Rect,
+    a: *mut ae::A_u_char,
+    r: *mut ae::A_u_char,
+    g: *mut ae::A_u_char,
+    b: *mut ae::A_u_char,
+    dst: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    let luts = [a, r, g, b];
+    unsafe extern "C" fn through(
+        refcon: *mut c_void,
+        _: ae::A_long,
+        _: ae::A_long,
+        from: *mut ae::PF_Pixel,
+        to: *mut ae::PF_Pixel,
+    ) -> ae::PF_Err {
+        // SAFETY: `refcon` is the four tables; the pixels are the worlds'.
+        unsafe {
+            let luts = &*refcon.cast::<[*mut ae::A_u_char; 4]>();
+            let p = *from;
+            let map = |lut: *mut ae::A_u_char, v: u8| {
+                lut.as_ref().map_or(v, |_| *lut.add(usize::from(v)))
+            };
+            *to = ae::PF_Pixel {
+                alpha: map(luts[0], p.alpha),
+                red: map(luts[1], p.red),
+                green: map(luts[2], p.green),
+                blue: map(luts[3], p.blue),
+            };
+        }
+        ae::PF_Err_NONE as ae::PF_Err
+    }
+    let refcon = std::ptr::from_ref(&luts).cast_mut().cast();
+    // SAFETY: the plug-in passes worlds the host gave it and 256-entry tables.
+    unsafe { iterate_world(src, area, [0, 0], Outside::Skip, refcon, through, dst) }
+}
+
+type GenericFn =
+    unsafe extern "C" fn(*mut c_void, ae::A_long, ae::A_long, ae::A_long) -> ae::PF_Err;
+
+/// PF_Iterate_Generic: `f` for each of `iterations` (once, on this thread,
+/// for one per processor).
+unsafe extern "C" fn iterate_generic(
+    iterations: ae::A_long,
+    refcon: *mut c_void,
+    f: Option<GenericFn>,
+) -> ae::PF_Err {
+    let Some(f) = f else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    let n = if iterations == ae::PF_Iterations_ONCE_PER_PROCESSOR {
+        1
+    } else {
+        iterations
+    };
+    for i in 0..n {
+        // SAFETY: the plug-in's own function and refcon.
+        let err = unsafe { f(refcon, 0, i, n) };
+        if err != 0 {
+            return err;
+        }
+    }
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// `world` at (`x`, `y`), pixel centres on whole numbers: the nearest
+/// pixel, or the four around it blended; outside is transparent.
+fn sample_world(world: &ae::PF_EffectWorld, x: f64, y: f64, smooth: bool) -> [f32; 4] {
+    let at = |px: i32, py: i32| {
+        if px < 0 || py < 0 || px >= world.width || py >= world.height {
+            [0.0; 4]
+        } else {
+            // SAFETY: (px, py) is inside the world.
+            unsafe { load_pixel(world, px, py) }
+        }
+    };
+    if !smooth {
+        return at(x.round() as i32, y.round() as i32);
+    }
+    let (fx, fy) = (x.floor(), y.floor());
+    let (tx, ty) = ((x - fx) as f32, (y - fy) as f32);
+    let (x0, y0) = (fx as i32, fy as i32);
+    let (a, b, c, d) = (
+        at(x0, y0),
+        at(x0 + 1, y0),
+        at(x0, y0 + 1),
+        at(x0 + 1, y0 + 1),
+    );
+    std::array::from_fn(|k| {
+        let top = a[k] + (b[k] - a[k]) * tx;
+        let bottom = c[k] + (d[k] - c[k]) * tx;
+        top + (bottom - top) * ty
+    })
+}
+
+/// The pixels of `world` within `rx`, `ry` of (`x`, `y`) averaged (the
+/// nearest one when that box holds none); outside counts as transparent.
+fn area_world(world: &ae::PF_EffectWorld, x: f64, y: f64, rx: f64, ry: f64) -> [f32; 4] {
+    let (x0, x1) = ((x - rx).ceil() as i32, (x + rx).floor() as i32);
+    let (y0, y1) = ((y - ry).ceil() as i32, (y + ry).floor() as i32);
+    if x1 < x0 || y1 < y0 {
+        return sample_world(world, x, y, false);
+    }
+    let mut sum = [0.0f32; 4];
+    for py in y0..=y1 {
+        for px in x0..=x1 {
+            let p = sample_world(world, f64::from(px), f64::from(py), false);
+            for k in 0..4 {
+                sum[k] += p[k];
+            }
+        }
+    }
+    let n = ((x1 - x0 + 1) * (y1 - y0 + 1)) as f32;
+    sum.map(|v| v / n)
+}
+
+#[derive(Clone, Copy)]
+enum Sampling {
+    Nearest,
+    Bilinear,
+    Area,
+}
+
+/// A sample of `params.src` at fixed-point (`x`, `y`) into `out`.
+///
+/// # Safety
+/// `params` points to sampling parameters with a valid source world, `out`
+/// to a pixel.
+unsafe fn sample_into<P>(
+    x: ae::PF_Fixed,
+    y: ae::PF_Fixed,
+    params: *const ae::PF_SampPB,
+    out: *mut P,
+    how: Sampling,
+    pixel: fn([f32; 4]) -> P,
+) -> ae::PF_Err {
+    // SAFETY: the caller guarantees the pointers.
+    let (Some(p), Some(out)) = (unsafe { params.as_ref() }, unsafe { out.as_mut() }) else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    // SAFETY: as above.
+    let Some(world) = (unsafe { p.src.as_ref() }) else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    let (x, y) = (unfixed(x), unfixed(y));
+    let v = match how {
+        Sampling::Nearest => sample_world(world, x, y, false),
+        Sampling::Bilinear => sample_world(world, x, y, true),
+        Sampling::Area => area_world(world, x, y, unfixed(p.x_radius), unfixed(p.y_radius)),
+    };
+    *out = pixel(v);
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+fn pixel8(v: [f32; 4]) -> ae::PF_Pixel {
+    let c = |x: f32| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+    ae::PF_Pixel {
+        alpha: c(v[0]),
+        red: c(v[1]),
+        green: c(v[2]),
+        blue: c(v[3]),
+    }
+}
+
+fn pixel16(v: [f32; 4]) -> ae::PF_Pixel16 {
+    let c = |x: f32| (x.clamp(0.0, 1.0) * 32768.0).round() as u16;
+    ae::PF_Pixel16 {
+        alpha: c(v[0]),
+        red: c(v[1]),
+        green: c(v[2]),
+        blue: c(v[3]),
+    }
+}
+
+fn pixel_float(v: [f32; 4]) -> ae::PF_PixelFloat {
+    ae::PF_PixelFloat {
+        alpha: v[0],
+        red: v[1],
+        green: v[2],
+        blue: v[3],
+    }
+}
+
+macro_rules! sampler {
+    ($name:ident, $pixel:ty, $how:expr, $convert:expr) => {
+        unsafe extern "C" fn $name(
+            _: ae::PF_ProgPtr,
+            x: ae::PF_Fixed,
+            y: ae::PF_Fixed,
+            params: *const ae::PF_SampPB,
+            out: *mut $pixel,
+        ) -> ae::PF_Err {
+            // SAFETY: the plug-in passes its sampling parameters and pixel.
+            unsafe { sample_into(x, y, params, out, $how, $convert) }
+        }
+    };
+}
+
+sampler!(nn_sample8, ae::PF_Pixel, Sampling::Nearest, pixel8);
+sampler!(subpixel_sample8, ae::PF_Pixel, Sampling::Bilinear, pixel8);
+sampler!(area_sample8, ae::PF_Pixel, Sampling::Area, pixel8);
+sampler!(nn_sample16, ae::PF_Pixel16, Sampling::Nearest, pixel16);
+sampler!(
+    subpixel_sample16,
+    ae::PF_Pixel16,
+    Sampling::Bilinear,
+    pixel16
+);
+sampler!(area_sample16, ae::PF_Pixel16, Sampling::Area, pixel16);
+sampler!(
+    nn_sample_float,
+    ae::PF_PixelFloat,
+    Sampling::Nearest,
+    pixel_float
+);
+sampler!(
+    subpixel_sample_float,
+    ae::PF_PixelFloat,
+    Sampling::Bilinear,
+    pixel_float
+);
+sampler!(
+    area_sample_float,
+    ae::PF_PixelFloat,
+    Sampling::Area,
+    pixel_float
+);
+
+/// PF_BEGIN_SAMPLING / PF_END_SAMPLING: nothing to set up.
+unsafe extern "C" fn sampling_bracket(
+    _: ae::PF_ProgPtr,
+    _: ae::PF_Quality,
+    _: ae::PF_ModeFlags,
+    _: *mut ae::PF_SampPB,
+) -> ae::PF_Err {
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// PF_PREMULTIPLY: colour times alpha (`forward`), or divided by it.
+unsafe extern "C" fn premultiply(
+    _: ae::PF_ProgPtr,
+    forward: ae::A_long,
+    world: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: the plug-in passes a world the host gave it.
+    let Some(world) = (unsafe { world.as_ref() }) else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    for y in 0..world.height {
+        for x in 0..world.width {
+            // SAFETY: (x, y) is inside the world.
+            unsafe {
+                let [a, r, g, b] = load_pixel(world, x, y);
+                let f = if forward != 0 {
+                    a
+                } else if a > 0.0 {
+                    1.0 / a
+                } else {
+                    0.0
+                };
+                store_pixel(world, x, y, [a, r * f, g * f, b * f]);
+            }
+        }
+    }
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// PF_GET_PIXEL_DATA8 / 16: a world's pixels, when they are that deep.
+///
+/// # Safety
+/// `world` is null or a world; `out` null or the plug-in's out pointer.
+unsafe fn pixel_data<P>(
+    world: *mut ae::PF_EffectWorld,
+    pixels: ae::PF_PixelPtr,
+    format: u32,
+    out: *mut *mut P,
+) -> ae::PF_Err {
+    // SAFETY: the caller guarantees the pointers.
+    match unsafe { (world.as_ref(), out.as_mut()) } {
+        (Some(w), Some(out)) if world_format(w) == format => {
+            *out = if pixels.is_null() { w.data } else { pixels }.cast();
+            ae::PF_Err_NONE as ae::PF_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+    }
+}
+
+unsafe extern "C" fn pixel_data8(
+    world: *mut ae::PF_EffectWorld,
+    pixels: ae::PF_PixelPtr,
+    out: *mut *mut ae::PF_Pixel8,
+) -> ae::PF_Err {
+    // SAFETY: as in `pixel_data`.
+    unsafe { pixel_data(world, pixels, ARGB32, out) }
+}
+
+unsafe extern "C" fn pixel_data16(
+    world: *mut ae::PF_EffectWorld,
+    pixels: ae::PF_PixelPtr,
+    out: *mut *mut ae::PF_Pixel16,
+) -> ae::PF_Err {
+    // SAFETY: as in `pixel_data`.
+    unsafe { pixel_data(world, pixels, ARGB64, out) }
+}
+
+static SAMPLING8_SUITE: ae::PF_Sampling8Suite1 = ae::PF_Sampling8Suite1 {
+    nn_sample: Some(nn_sample8),
+    subpixel_sample: Some(subpixel_sample8),
+    area_sample: Some(area_sample8),
+};
+
+static SAMPLING16_SUITE: ae::PF_Sampling16Suite1 = ae::PF_Sampling16Suite1 {
+    nn_sample16: Some(nn_sample16),
+    subpixel_sample16: Some(subpixel_sample16),
+    area_sample16: Some(area_sample16),
+};
+
+static SAMPLING_FLOAT_SUITE: ae::PF_SamplingFloatSuite1 = ae::PF_SamplingFloatSuite1 {
+    nn_sample_float: Some(nn_sample_float),
+    subpixel_sample_float: Some(subpixel_sample_float),
+    area_sample_float: Some(area_sample_float),
+};
+
 unsafe extern "C" fn iterate_float(
     _: *mut ae::PF_InData,
     _: ae::A_long,
@@ -1450,30 +1857,30 @@ unsafe extern "C" fn iterate_float(
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
     };
     // SAFETY: the plug-in passes worlds the host gave it.
-    unsafe { iterate_world(src, area, refcon, pix, dst) }
+    unsafe { iterate_world(src, area, [0, 0], Outside::Skip, refcon, pix, dst) }
 }
 
 static ITERATE8_SUITE: std::sync::LazyLock<ae::PF_Iterate8Suite2> =
     std::sync::LazyLock::new(|| ae::PF_Iterate8Suite2 {
         iterate: Some(iterate8),
-        iterate_origin: missing!(Iterate8Suite.iterate_origin),
-        iterate_lut: missing!(Iterate8Suite.iterate_lut),
-        iterate_origin_non_clip_src: missing!(Iterate8Suite.iterate_origin_non_clip_src),
-        iterate_generic: missing!(Iterate8Suite.iterate_generic),
+        iterate_origin: Some(iterate_origin8),
+        iterate_lut: Some(iterate_lut),
+        iterate_origin_non_clip_src: Some(iterate_origin_non_clip8),
+        iterate_generic: Some(iterate_generic),
     });
 
 static ITERATE16_SUITE: std::sync::LazyLock<ae::PF_iterate16Suite2> =
     std::sync::LazyLock::new(|| ae::PF_iterate16Suite2 {
         iterate: Some(iterate16),
-        iterate_origin: missing!(Iterate16Suite.iterate_origin),
-        iterate_origin_non_clip_src: missing!(Iterate16Suite.iterate_origin_non_clip_src),
+        iterate_origin: Some(iterate_origin16),
+        iterate_origin_non_clip_src: Some(iterate_origin_non_clip16),
     });
 
 static ITERATE_FLOAT_SUITE: std::sync::LazyLock<ae::PF_iterateFloatSuite2> =
     std::sync::LazyLock::new(|| ae::PF_iterateFloatSuite2 {
         iterate: Some(iterate_float),
-        iterate_origin: missing!(IterateFloatSuite.iterate_origin),
-        iterate_origin_non_clip_src: missing!(IterateFloatSuite.iterate_origin_non_clip_src),
+        iterate_origin: Some(iterate_origin_float),
+        iterate_origin_non_clip_src: Some(iterate_origin_non_clip_float),
     });
 
 static SEQUENCE_DATA_SUITE: ae::PF_EffectSequenceDataSuite1 = ae::PF_EffectSequenceDataSuite1 {
@@ -1544,35 +1951,35 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     // SAFETY: an all-null callback table is a valid value; every slot is
     // filled in below.
     let mut u: ae::_PF_UtilCallbacks = unsafe { std::mem::zeroed() };
-    u.begin_sampling = missing!(begin_sampling);
-    u.subpixel_sample = missing!(subpixel_sample);
-    u.area_sample = missing!(area_sample);
-    u.end_sampling = missing!(end_sampling);
+    u.begin_sampling = Some(sampling_bracket);
+    u.subpixel_sample = Some(subpixel_sample8);
+    u.area_sample = Some(area_sample8);
+    u.end_sampling = Some(sampling_bracket);
     u.composite_rect = missing!(composite_rect);
     u.blend = missing!(blend);
     u.convolve = missing!(convolve);
     u.copy = Some(copy);
     u.fill = Some(fill8);
     u.gaussian_kernel = missing!(gaussian_kernel);
-    u.premultiply = missing!(premultiply);
+    u.premultiply = Some(premultiply);
     u.premultiply_color = missing!(premultiply_color);
-    u.iterate_origin = missing!(iterate_origin);
-    u.iterate_lut = missing!(iterate_lut);
+    u.iterate_origin = Some(iterate_origin8);
+    u.iterate_lut = Some(iterate_lut);
     u.transfer_rect = missing!(transfer_rect);
     u.transform_world = missing!(transform_world);
     u.get_callback_addr = missing!(get_callback_addr);
     u.app = missing!(app);
     u.get_platform_data = Some(get_platform_data);
-    u.iterate_origin_non_clip_src = missing!(iterate_origin_non_clip_src);
-    u.iterate_generic = missing!(iterate_generic);
-    u.subpixel_sample16 = missing!(subpixel_sample16);
-    u.area_sample16 = missing!(area_sample16);
+    u.iterate_origin_non_clip_src = Some(iterate_origin_non_clip8);
+    u.iterate_generic = Some(iterate_generic);
+    u.subpixel_sample16 = Some(subpixel_sample16);
+    u.area_sample16 = Some(area_sample16);
     u.fill16 = Some(fill16);
     u.premultiply_color16 = missing!(premultiply_color16);
-    u.iterate_origin16 = missing!(iterate_origin16);
-    u.iterate_origin_non_clip_src16 = missing!(iterate_origin_non_clip_src16);
-    u.get_pixel_data8 = missing!(get_pixel_data8);
-    u.get_pixel_data16 = missing!(get_pixel_data16);
+    u.iterate_origin16 = Some(iterate_origin16);
+    u.iterate_origin_non_clip_src16 = Some(iterate_origin_non_clip16);
+    u.get_pixel_data8 = Some(pixel_data8);
+    u.get_pixel_data16 = Some(pixel_data16);
     let c = &mut u.colorCB;
     c.RGBtoHLS = missing!(colorCB.RGBtoHLS);
     c.HLStoRGB = missing!(colorCB.HLStoRGB);
@@ -2574,6 +2981,125 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An 8-bit world, one row: black, then white (both opaque).
+    fn black_white() -> ae::PF_EffectWorld {
+        // SAFETY: all-zero is a valid world; `make_world` fills it.
+        let mut w: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+        make_world(2, 1, ARGB32, &mut w);
+        // SAFETY: both pixels are inside the world.
+        unsafe {
+            store_pixel(&w, 0, 0, [1.0, 0.0, 0.0, 0.0]);
+            store_pixel(&w, 1, 0, [1.0; 4]);
+        }
+        w
+    }
+
+    #[test]
+    fn samples_blend_between_pixel_centres_and_fade_outside() {
+        let mut w = black_white();
+        // SAFETY: all-zero is valid sampling parameters; the source is set.
+        let mut params: ae::PF_SampPB = unsafe { std::mem::zeroed() };
+        params.src = &raw mut w;
+        params.x_radius = fixed(1.0);
+        let sample = |f: unsafe extern "C" fn(
+            ae::PF_ProgPtr,
+            ae::PF_Fixed,
+            ae::PF_Fixed,
+            *const ae::PF_SampPB,
+            *mut ae::PF_Pixel,
+        ) -> ae::PF_Err,
+                      x: f64| {
+            let mut out = ae::PF_Pixel {
+                alpha: 0,
+                red: 0,
+                green: 0,
+                blue: 0,
+            };
+            // SAFETY: `params` has a valid world; `out` is a pixel.
+            unsafe { f(std::ptr::null_mut(), fixed(x), 0, &params, &mut out) };
+            (out.alpha, out.red)
+        };
+        assert_eq!(sample(subpixel_sample8, 0.5), (255, 128));
+        assert_eq!(sample(subpixel_sample8, -0.5), (128, 0));
+        assert_eq!(sample(nn_sample8, 0.4), (255, 0));
+        // Pixels 0 and 1 are within 1 of 0.5.
+        assert_eq!(sample(area_sample8, 0.5), (255, 128));
+        // SAFETY: `w` was made by `make_world`.
+        unsafe { free_world(&mut w) };
+    }
+
+    #[test]
+    fn premultiplying_and_back_keeps_the_colour() {
+        let mut w = black_white();
+        // SAFETY: the pixel is inside the world.
+        unsafe { store_pixel(&w, 1, 0, [0.5, 1.0, 0.5, 0.0]) };
+        // SAFETY: `w` is a valid world.
+        unsafe { premultiply(std::ptr::null_mut(), 1, &mut w) };
+        // SAFETY: the pixel is inside the world.
+        let [a, r, g, _] = unsafe { load_pixel(&w, 1, 0) };
+        assert_eq!((a, r), (128.0 / 255.0, 128.0 / 255.0));
+        assert!((g - 64.0 / 255.0).abs() < 1.0 / 255.0);
+        // SAFETY: as above.
+        unsafe { premultiply(std::ptr::null_mut(), 0, &mut w) };
+        // SAFETY: as above.
+        assert_eq!(unsafe { load_pixel(&w, 1, 0) }[1], 1.0);
+        // SAFETY: `w` was made by `make_world`.
+        unsafe { free_world(&mut w) };
+    }
+
+    #[test]
+    fn iterating_skips_pixels_outside_a_smaller_source() {
+        let mut src = black_white();
+        // SAFETY: all-zero is a valid world; `make_world` fills it.
+        let mut dst: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+        make_world(4, 2, ARGB32, &mut dst);
+        unsafe extern "C" fn count(
+            refcon: *mut c_void,
+            _: ae::A_long,
+            _: ae::A_long,
+            _: *mut ae::PF_Pixel,
+            _: *mut ae::PF_Pixel,
+        ) -> ae::PF_Err {
+            // SAFETY: the refcon is the counter.
+            unsafe { *refcon.cast::<u32>() += 1 };
+            0
+        }
+        let mut n = 0u32;
+        let refcon = (&raw mut n).cast();
+        // SAFETY: both worlds are valid 8-bit worlds.
+        unsafe {
+            iterate_world(
+                &mut src,
+                std::ptr::null(),
+                [0, 0],
+                Outside::Skip,
+                refcon,
+                count,
+                &mut dst,
+            );
+        }
+        assert_eq!(n, 2);
+        n = 0;
+        // SAFETY: as above.
+        unsafe {
+            iterate_world(
+                &mut src,
+                std::ptr::null(),
+                [1, 0],
+                Outside::Transparent,
+                refcon,
+                count,
+                &mut dst,
+            );
+        }
+        assert_eq!(n, 8);
+        // SAFETY: both were made by `make_world`.
+        unsafe {
+            free_world(&mut src);
+            free_world(&mut dst);
+        }
+    }
 
     /// A layer whose time 0 is at 1 s, shown from 2 s to 5 s, stretched
     /// to twice its length: AEGP's in point and duration in both modes.
