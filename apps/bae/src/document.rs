@@ -68,6 +68,9 @@ pub struct Document {
     origin: Option<PathBuf>,
     /// The connection to the project's shared folder.
     sharing: Option<Sharing>,
+    /// The property the local user changed last, and when (what a shared
+    /// project tells the others they are editing).
+    edited: Arc<std::sync::Mutex<Option<(bae_model::PrimPath, String, std::time::Instant)>>>,
 }
 
 /// A shared project's link to its folder.
@@ -132,6 +135,7 @@ impl Document {
             versions: None,
             origin: None,
             sharing: None,
+            edited: Arc::default(),
         };
         doc.watch_history();
         doc
@@ -774,6 +778,32 @@ impl Document {
         if let Some(log) = self.history.clone() {
             self.project.stage.subscribe(move |event| log.record(event));
         }
+        let edited = self.edited.clone();
+        let me = self.author.clone();
+        self.project.stage.subscribe(move |event| {
+            if event.origin == bae_model::EventOrigin::Remote || event.author.as_ref() != Some(&me)
+            {
+                return;
+            }
+            let last = event.changes.iter().rev().find_map(|c| match c {
+                bae_model::Change::AttrChanged { path, attr, .. } => Some((path, attr)),
+                _ => None,
+            });
+            if let Some((path, attr)) = last {
+                *edited.lock().unwrap() =
+                    Some((path.clone(), attr.clone(), std::time::Instant::now()));
+            }
+        });
+    }
+
+    /// The property the local user changed within `within`.
+    pub fn edited(&self, within: std::time::Duration) -> Option<(bae_model::PrimPath, String)> {
+        self.edited
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|(.., at)| at.elapsed() <= within)
+            .map(|(path, attr, _)| (path.clone(), attr.clone()))
     }
 }
 
@@ -906,6 +936,61 @@ mod tests {
             a.pump_sync();
             b.pump_sync();
             std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// What one person on a shared project selects, has open and edits
+    /// reaches the other as a collaborator; the property the local user
+    /// changed last is what they edit.
+    #[test]
+    fn collaborators_see_where_each_other_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Shared.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.save_as(&path).unwrap();
+        alice
+            .share(ClientId::new("alice").unwrap(), wake.clone())
+            .unwrap();
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        bob.share(ClientId::new("bob").unwrap(), wake).unwrap();
+
+        let rename = Invocation::with_params(
+            "attr.set",
+            serde_json::json!({"path": "/Comp1", "attr": "name",
+                "value": {"type": "string", "value": "Main"}}),
+        );
+        assert!(matches!(alice.run(&rename), Outcome::Changed));
+        let comp: bae_model::PrimPath = "/Comp1".parse().unwrap();
+        let edited = alice.edited(std::time::Duration::from_secs(10));
+        assert_eq!(edited, Some((comp.clone(), "name".to_owned())));
+        let state = crate::collab::local_presence(
+            alice.author(),
+            "Alice",
+            egui::Color32::from_rgb(200, 60, 40),
+            None,
+            edited,
+            Some("timeline".to_owned()),
+            "motion",
+        );
+        alice.sharing_mut().unwrap().connection.set_presence(state);
+        sync_until(&mut alice, &mut bob, |_, b| {
+            !b.sharing().unwrap().connection.presence().is_empty()
+        });
+        let peer = bob.sharing().unwrap().connection.presence().remove(0);
+        let c = crate::collab::collaborator(peer);
+        assert_eq!(c.name, "Alice");
+        assert_eq!(c.color, egui::Color32::from_rgb(200, 60, 40));
+        assert!(c.edits(&comp, "name"));
+        assert_eq!(c.panel.as_deref(), Some("timeline"));
+        for doc in [&mut alice, &mut bob] {
+            let mut closing = doc.stop_sharing().unwrap();
+            assert!(matches!(
+                closing.wait(std::time::Duration::from_secs(10)),
+                Some(Ok(()))
+            ));
         }
     }
 

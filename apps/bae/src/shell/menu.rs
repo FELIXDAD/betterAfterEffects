@@ -152,6 +152,10 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
         ),
         ("shell.window.history", panel("history", "History", 1)),
         (
+            "shell.window.collaborators",
+            panel("collaborators", "Collaborators", 4),
+        ),
+        (
             "shell.window.agent_activity",
             panel("agent_activity", "Agent Activity", 2),
         ),
@@ -1028,8 +1032,14 @@ mod tests {
         assert_eq!(chord("shell.file.save_as").as_deref(), Some("Cmd+Shift+S"));
         let window = titles(menu("Window"));
         assert_eq!(
-            window[window.len() - 4..],
-            ["---", "History", "Agent Activity", "Proposals"]
+            window[window.len() - 5..],
+            [
+                "---",
+                "History",
+                "Agent Activity",
+                "Proposals",
+                "Collaborators"
+            ]
         );
         let Some(MenuEntry::Submenu { entries, .. }) = menu("Window").first() else {
             panic!("Window ▸ Workspace");

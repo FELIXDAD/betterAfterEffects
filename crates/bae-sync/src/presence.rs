@@ -34,8 +34,24 @@ pub struct PresenceState {
     /// Others get a hint, nobody is blocked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub editing: Vec<PrimPath>,
+    /// Comps open in this user's viewer and Timeline.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open: Vec<PrimPath>,
+    /// The property being edited, or the last one this user changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub property: Option<PropertyRef>,
+    /// The panel in front (the app's panel kind, e.g. `effect_controls`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<String>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// A property: the prim and the attribute.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PropertyRef {
+    pub path: PrimPath,
+    pub attr: String,
 }
 
 /// Playhead position: which comp, what time.

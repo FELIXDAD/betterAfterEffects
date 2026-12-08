@@ -1099,7 +1099,9 @@ impl Panel for TimelinePanel {
         match common::active_comp(cx.stage, &common::session(cx.resources)) {
             // AE's tab shows only the comp; the name keeps "Timeline".
             Some(info) => {
-                common::related_tab(cx, "Timeline", &info.path, &info.name).shown_as(&info.name)
+                common::related_tab(cx, "Timeline", &info.path, &info.name)
+                    .shown_as(&info.name)
+                    .marks(crate::presence::tab_marks(cx.resources, &info.path))
             }
             // AE: "(none)" without a composition.
             None => TabInfo::new(format!("{} {}", tr("Timeline"), tr("(none)")))
@@ -1650,6 +1652,21 @@ impl TimelinePanel {
             }
         }
 
+        // A shared project: the layers others selected and the properties
+        // they edit, outlined in their colors with their names.
+        let people = crate::presence::others(cx.resources);
+        if !people.is_empty() {
+            let p = ui.painter().with_clip_rect(body);
+            for (rect, layer) in &layer_rows {
+                let who: Vec<_> = people.iter().filter(|c| c.selects(layer)).collect();
+                crate::presence::mark_row(&p, *rect, &who);
+            }
+            for (rect, path, attr) in &prop_rows {
+                let who: Vec<_> = people.iter().filter(|c| c.edits(path, attr)).collect();
+                crate::presence::mark_row(&p, *rect, &who);
+            }
+        }
+
         // Project items dragged into the Timeline: the insertion line between
         // layers and, over the time graph, where in time they start (AE).
         // With Alt/Option held over a layer with a source, the item replaces
@@ -1750,8 +1767,16 @@ impl TimelinePanel {
             cti_body.max.y -= crate::graph::BAR_H;
         }
 
-        // CTI through the body.
+        // CTI through the body; others' playheads in this comp as thin lines
+        // in their colors.
         let p = ui.painter().with_clip_rect(cti_body);
+        for c in people.iter() {
+            if let Some((comp, t)) = &c.playhead
+                && *comp == info.path
+            {
+                p.vline(axis.x(*t), cti_body.y_range(), Stroke::new(1.0, c.color));
+            }
+        }
         let x = axis.x(now);
         p.vline(x, cti_body.y_range(), Stroke::new(1.0, color::ACCENT));
 
