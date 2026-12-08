@@ -173,7 +173,7 @@ fn memory_effect(manifest: &str, shader: &str) -> Arc<DeclarativeEffect> {
             .with_file("fx.wgsl", shader),
     )
     .unwrap_or_else(|d| panic!("{d:#?}"));
-    DeclarativeEffect::from_package(&pkg).unwrap().remove(0)
+    DeclarativeEffect::from_package(&pkg).remove(0)
 }
 
 const TINT_MANIFEST: &str = r#"schema_version = 1
@@ -306,7 +306,7 @@ fn example(dir: &str) -> Arc<DeclarativeEffect> {
         .join("../../plugins/examples")
         .join(dir);
     let pkg = Package::load(&DirSource::new(root)).unwrap_or_else(|d| panic!("{d:#?}"));
-    DeclarativeEffect::from_package(&pkg).unwrap().remove(0)
+    DeclarativeEffect::from_package(&pkg).remove(0)
 }
 
 /// CPU box blur with transparent edges: horizontal over `x ± n`, then vertical.

@@ -211,20 +211,6 @@ pub enum DependencySpec {
     },
 }
 
-impl DependencySpec {
-    /// The version requirement.
-    pub fn requirement(&self) -> &semver::VersionReq {
-        match self {
-            DependencySpec::Req(r) | DependencySpec::Detailed { version: r, .. } => r,
-        }
-    }
-
-    /// `true` for optional dependencies.
-    pub fn is_optional(&self) -> bool {
-        matches!(self, DependencySpec::Detailed { optional: true, .. })
-    }
-}
-
 /// `[exports]`.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -284,24 +270,6 @@ pub enum EffectFlag {
     NonDeterministic,
     /// (Native CPU) output may alias input.
     InPlace,
-}
-
-impl EffectFlag {
-    /// The `BAE_EFFECT_FLAG_*` bit of `bae_plugin.h`.
-    pub const fn bit(self) -> u64 {
-        1 << match self {
-            EffectFlag::PixelIndependent => 0,
-            EffectFlag::ExpandsBuffer => 1,
-            EffectFlag::ShrinksBuffer => 2,
-            EffectFlag::NonParamVary => 3,
-            EffectFlag::WideTimeInput => 4,
-            EffectFlag::UsesShutter => 5,
-            EffectFlag::UsesCamera => 6,
-            EffectFlag::UsesLights => 7,
-            EffectFlag::NonDeterministic => 8,
-            EffectFlag::InPlace => 9,
-        }
-    }
 }
 
 /// Native threading declaration (informational in the manifest).
@@ -425,21 +393,6 @@ impl EffectDecl {
     /// `true` if the flag is declared.
     pub fn has_flag(&self, flag: EffectFlag) -> bool {
         self.flags.contains(&flag)
-    }
-
-    /// `BAE_EFFECT_FLAG_*` bits, including flags implied by the declaration
-    /// (pixel style → pixel-independent, `grows` → expands-buffer).
-    pub fn flag_bits(&self) -> u64 {
-        let mut bits = self.flags.iter().fold(0, |b, f| b | f.bit());
-        if self.implementation == EffectImplementation::Wgsl
-            && self.shader_style() == ShaderStyle::Pixel
-        {
-            bits |= EffectFlag::PixelIndependent.bit();
-        }
-        if self.roi.as_ref().is_some_and(|r| r.grows) {
-            bits |= EffectFlag::ExpandsBuffer.bit();
-        }
-        bits
     }
 
     /// A parameter by key.

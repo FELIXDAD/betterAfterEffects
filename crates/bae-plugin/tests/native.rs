@@ -194,7 +194,6 @@ fn config(in_process: bool) -> NativeConfig {
         } else {
             Vec::new()
         },
-        headless: true,
     }
 }
 

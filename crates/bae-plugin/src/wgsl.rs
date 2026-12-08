@@ -625,7 +625,10 @@ pub fn compile_effect(
             modules.push(m);
         }
         ShaderStyle::Compute => {
-            for (i, format) in formats.iter().enumerate() {
+            // Pass 0 is the module compiled above.
+            errors.extend(check_pass_uses(effect, 0, &base));
+            modules.push(base);
+            for (i, format) in formats.iter().enumerate().skip(1) {
                 let m = compile(Assembled::new(prelude(effect, format), files, None), f16)?;
                 errors.extend(check_pass_uses(effect, i, &m));
                 modules.push(m);

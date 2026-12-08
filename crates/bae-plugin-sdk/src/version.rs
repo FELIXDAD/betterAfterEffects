@@ -133,15 +133,6 @@ pub enum ApiMismatch {
         /// The host's current API.
         host: ApiVersion,
     },
-    /// Unstable 0.x: the plugin's minor is neither the host's nor one of the
-    /// minors the host declares compatible. Fix: rebuild the plugin with the
-    /// matching SDK.
-    UnstableMismatch {
-        /// What the plugin requires.
-        required: ApiVersion,
-        /// The host's current API.
-        host: ApiVersion,
-    },
 }
 
 impl fmt::Display for ApiMismatch {
@@ -155,10 +146,6 @@ impl fmt::Display for ApiMismatch {
                 f,
                 "plugin was built for BAE plugin API {required}, which this BAE ({host}) no longer supports; update the plugin"
             ),
-            ApiMismatch::UnstableMismatch { required, host } => write!(
-                f,
-                "plugin was built for unstable BAE plugin API {required}, this BAE provides {host}; rebuild the plugin with the matching SDK"
-            ),
         }
     }
 }
@@ -170,13 +157,8 @@ impl std::error::Error for ApiMismatch {}
 pub struct HostApiSupport {
     /// The host's current API version.
     pub current: ApiVersion,
-    /// Older **stable** majors served through compatibility shims, each with the
-    /// newest minor of that major the shim implements (e.g. `[ApiVersion::new(1, 7)]`
-    /// on a 2.x host). Must all have `major < current.major` and `major >= 1`.
-    pub older_majors: &'static [ApiVersion],
-    /// Older 0.x minors this host still serves unchanged: for an unstable
-    /// `current`, minors below it; for a stable `current`, pre-release minors
-    /// whose layout is identical to the stable API (presented as themselves).
+    /// Pre-release 0.x minors whose layout is identical to the stable API
+    /// (presented as themselves).
     pub compatible_0x_minors: &'static [u16],
 }
 
@@ -185,7 +167,6 @@ impl HostApiSupport {
     /// and the layout-identical 0.1 pre-release.
     pub const SDK_DEFAULT: HostApiSupport = HostApiSupport {
         current: ApiVersion::CURRENT,
-        older_majors: &[],
         compatible_0x_minors: &[1],
     };
 
@@ -196,48 +177,14 @@ impl HostApiSupport {
     /// host implements.
     pub fn check(&self, required: ApiVersion) -> Result<ApiVersion, ApiMismatch> {
         let host = self.current;
-        if required.major == host.major {
-            if host.is_unstable() {
-                return if required.minor == host.minor
-                    || (required.minor < host.minor
-                        && self.compatible_0x_minors.contains(&required.minor))
-                {
-                    Ok(host)
-                } else if required.minor > host.minor {
-                    Err(ApiMismatch::HostTooOld { required, host })
-                } else {
-                    Err(ApiMismatch::UnstableMismatch { required, host })
-                };
-            }
-            return if required.minor <= host.minor {
-                Ok(host)
-            } else {
-                Err(ApiMismatch::HostTooOld { required, host })
-            };
-        }
-        if required.major > host.major {
-            return Err(ApiMismatch::HostTooOld { required, host });
-        }
-        // required.major < host.major
-        if required.is_unstable() {
-            // 0.x plugins run on a stable host only as listed pre-releases.
-            return if self.compatible_0x_minors.contains(&required.minor) {
-                Ok(required)
-            } else {
-                Err(ApiMismatch::MajorUnsupported { required, host })
-            };
-        }
-        match self
-            .older_majors
-            .iter()
-            .find(|v| v.major == required.major && v.major >= 1 && v.major < host.major)
-        {
-            Some(shim) if required.minor <= shim.minor => Ok(*shim),
-            Some(shim) => Err(ApiMismatch::HostTooOld {
-                required,
-                host: *shim,
-            }),
-            None => Err(ApiMismatch::MajorUnsupported { required, host }),
+        if required.major == host.major && required.minor <= host.minor {
+            Ok(host)
+        } else if required.major >= host.major {
+            Err(ApiMismatch::HostTooOld { required, host })
+        } else if required.is_unstable() && self.compatible_0x_minors.contains(&required.minor) {
+            Ok(required)
+        } else {
+            Err(ApiMismatch::MajorUnsupported { required, host })
         }
     }
 
@@ -264,15 +211,7 @@ impl HostApiSupport {
 /// run on a host presenting `host`? The SDK's generated entry point returns
 /// `BAE_ERR_VERSION_MISMATCH` when this is `false`.
 pub const fn plugin_accepts_host(required: ApiVersion, host: ApiVersion) -> bool {
-    if required.major != host.major {
-        return false;
-    }
-    if required.major == 0 {
-        // Unstable: the host only presents 0.h to plugins it decided to serve.
-        // A plugin requiring a newer minor than presented must refuse.
-        return required.minor <= host.minor;
-    }
-    required.minor <= host.minor
+    required.major == host.major && required.minor <= host.minor
 }
 
 /// Error of [`HostApiSupport::check_binary`].
@@ -348,7 +287,6 @@ mod tests {
     fn stable_same_major() {
         let host = HostApiSupport {
             current: v(1, 3),
-            older_majors: &[],
             compatible_0x_minors: &[],
         };
         assert_eq!(host.check(v(1, 0)), Ok(v(1, 3)));
@@ -364,95 +302,6 @@ mod tests {
             host.check(v(2, 0)),
             Err(ApiMismatch::HostTooOld { .. })
         ));
-    }
-
-    #[test]
-    fn stable_older_major_through_shim() {
-        let host = HostApiSupport {
-            current: v(2, 1),
-            older_majors: const { &[v(1, 7)] },
-            compatible_0x_minors: &[],
-        };
-        // Presented version is the shim's newest 1.x, not 2.1.
-        assert_eq!(host.check(v(1, 0)), Ok(v(1, 7)));
-        assert_eq!(host.check(v(1, 7)), Ok(v(1, 7)));
-        assert_eq!(
-            host.check(v(1, 8)),
-            Err(ApiMismatch::HostTooOld {
-                required: v(1, 8),
-                host: v(1, 7)
-            })
-        );
-        // Major 1 dropped on a host without the shim.
-        let host3 = HostApiSupport {
-            current: v(3, 0),
-            older_majors: const { &[v(2, 4)] },
-            compatible_0x_minors: &[],
-        };
-        assert_eq!(
-            host3.check(v(1, 0)),
-            Err(ApiMismatch::MajorUnsupported {
-                required: v(1, 0),
-                host: v(3, 0)
-            })
-        );
-        // 0.x plugins never run on stable hosts that do not list them.
-        assert!(matches!(
-            host.check(v(0, 1)),
-            Err(ApiMismatch::MajorUnsupported { .. })
-        ));
-    }
-
-    #[test]
-    fn shim_entries_must_be_older_stable_majors() {
-        // A malformed older_majors entry (same or newer major, or 0) is ignored.
-        let host = HostApiSupport {
-            current: v(2, 0),
-            older_majors: const { &[v(0, 5), v(2, 9), v(3, 0)] },
-            compatible_0x_minors: &[],
-        };
-        assert!(matches!(
-            host.check(v(0, 5)),
-            Err(ApiMismatch::MajorUnsupported { .. })
-        ));
-        assert_eq!(host.check(v(2, 0)), Ok(v(2, 0)));
-        assert!(host.check(v(2, 1)).is_err());
-    }
-
-    #[test]
-    fn unstable_major_zero() {
-        let host = HostApiSupport {
-            current: v(0, 4),
-            older_majors: &[],
-            compatible_0x_minors: &[2],
-        };
-        assert_eq!(host.check(v(0, 4)), Ok(v(0, 4)));
-        assert_eq!(host.check(v(0, 2)), Ok(v(0, 4)));
-        assert_eq!(
-            host.check(v(0, 3)),
-            Err(ApiMismatch::UnstableMismatch {
-                required: v(0, 3),
-                host: v(0, 4)
-            })
-        );
-        assert_eq!(
-            host.check(v(0, 5)),
-            Err(ApiMismatch::HostTooOld {
-                required: v(0, 5),
-                host: v(0, 4)
-            })
-        );
-        assert!(matches!(
-            host.check(v(1, 0)),
-            Err(ApiMismatch::HostTooOld { .. })
-        ));
-        // A compatible-minors entry newer than the host is meaningless.
-        let odd = HostApiSupport {
-            current: v(0, 1),
-            older_majors: &[],
-            compatible_0x_minors: &[5],
-        };
-        assert!(odd.check(v(0, 5)).is_err());
     }
 
     #[test]
