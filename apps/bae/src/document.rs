@@ -33,6 +33,7 @@ use bae_ui::action::ids;
 use bae_ui::history::HistoryLog;
 
 use crate::i18n::tr;
+use bae_model::UNDO_GROUP;
 
 /// File name inside a `.bae` folder that identifies it (open dialogs that cannot
 /// pick folders let the user choose this file instead).
@@ -269,6 +270,15 @@ impl Document {
                 label(stage.redo_label(&self.author));
                 stage.redo(&self.author).is_some()
             }
+            ids::REVERT_PREVIEW => {
+                let Some(group) = bae_model::take_undo_group(&mut inv.params.clone()) else {
+                    return (Outcome::Unchanged, output);
+                };
+                if let (Some(log), Some(id)) = (&self.history, inv.params[UNDO_GROUP].as_u64()) {
+                    log.revert_next(id);
+                }
+                stage.revert_group(&self.author, group).is_some()
+            }
             id => {
                 let Some(cmd) = self
                     .commands
@@ -278,11 +288,15 @@ impl Document {
                 else {
                     return (Outcome::Unknown, output);
                 };
-                let params = if inv.params.is_null() {
+                let mut params = if inv.params.is_null() {
                     serde_json::json!({})
                 } else {
                     inv.params.clone()
                 };
+                // A dialog's live preview: one step with the others of its group
+                // (and one History entry).
+                let group_id = params[UNDO_GROUP].as_u64();
+                let group = bae_model::take_undo_group(&mut params);
                 // The variant's name ("New Solid") when one matches, else the title.
                 // It becomes the undo label (Edit > Undo) and the History entry.
                 let variants = self.variants.as_ref().map(|r| r.snapshot());
@@ -294,9 +308,17 @@ impl Document {
                     .unwrap_or(&cmd.info().title)
                     .to_owned();
                 label(Some(&text));
+                if let (Some(log), Some(id), Some(_)) = (&self.history, group_id, group) {
+                    log.group_next(id);
+                }
                 // `CommandRegistry::execute` with our label (same transaction, same
                 // lock and write checks inside `Stage::transact`).
-                match stage.transact(&self.author, &text, |tx| cmd.run_json(tx, params)) {
+                match stage.transact(&self.author, &text, |tx| {
+                    if let Some(group) = group {
+                        tx.join_undo_group(group);
+                    }
+                    cmd.run_json(tx, params)
+                }) {
                     Ok((value, event)) => {
                         output = value;
                         !event.is_empty()
