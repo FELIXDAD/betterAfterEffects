@@ -35,7 +35,7 @@ impl Replicas {
     /// whole project from the live document, and the drag's commit waited
     /// for it.
     pub(crate) fn shared() -> MutexGuard<'static, Replicas> {
-        SHARED.lock().unwrap_or_else(|e| e.into_inner())
+        SHARED.lock().unwrap()
     }
 
     /// The state of `live` at `version`, exported from the replica of `live`.

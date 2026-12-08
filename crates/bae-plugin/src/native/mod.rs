@@ -113,8 +113,7 @@ pub const HOST_API: HostApiSupport = HostApiSupport::SDK_DEFAULT;
 // ---------------------------------------------------------------------------
 
 /// What happened to a plugin (the UI words it, in its language).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoticeKind {
     /// The plugin could not be loaded; its effects show as missing.
     LoadFailed,
@@ -127,7 +126,7 @@ pub enum NoticeKind {
 }
 
 /// A message about a plugin for the user.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
     /// What happened.
     pub kind: NoticeKind,
@@ -783,7 +782,7 @@ impl NativeEffect {
     /// Evaluated values in definition order; points in render pixels at
     /// `1 / pixel_scale` per layer pixel.
     fn wire_params(&self, params: &EffectParams<'_>, pixel_scale: f64) -> Vec<ParamWire> {
-        let to_render = 1.0 / pixel_scale.max(1e-9);
+        let to_render = 1.0 / pixel_scale;
         let layer = params.layer_bounds;
         self.info
             .params
@@ -856,7 +855,7 @@ impl NativeEffect {
         request: BaeRect,
         input: BaeRect,
     ) -> FrameRequest {
-        let s = pixel_scale.max(1e-9);
+        let s = pixel_scale;
         let layer = params.layer_bounds;
         let layer = if layer.is_empty() {
             input
@@ -988,6 +987,9 @@ impl NativeEffect {
             .map_err(|e| failed(format!("input readback: {e}")))?;
 
         let frame = self.frame(params, s, request, input_rect);
+        // The input can be a source's own format (8-bit footage); the output
+        // is a working image of the frame.
+        let out_format = ctx.format;
         let result = (|| {
             let FrameScratch {
                 input: input_buf,
@@ -996,7 +998,7 @@ impl NativeEffect {
                 ..
             } = &mut scratch;
             let fill = |dst: &mut [u8]| {
-                let converted = data.with_rows(|rows, stride| {
+                data.with_rows(|rows, stride| {
                     pixels::from_working(
                         rows,
                         stride,
@@ -1007,10 +1009,8 @@ impl NativeEffect {
                         dst,
                         pixels::row_bytes(self.format, tw),
                     );
-                });
-                if let Err(e) = converted {
-                    tracing::warn!("native effect input readback: {e}");
-                }
+                })
+                .map_err(|e| failed(format!("input readback: {e}")))
             };
             let mut convert = |out, src: &[u8]| {
                 let RenderOut::Rendered(r) = out else {
@@ -1019,7 +1019,7 @@ impl NativeEffect {
                 let out_rect = rect(r).intersect(&request);
                 if out_rect.is_empty() {
                     upload.clear();
-                    upload.resize(working.block_copy_size(None).unwrap() as usize, 0);
+                    upload.resize(out_format.block_copy_size(None).unwrap() as usize, 0);
                 } else {
                     let stride = pixels::row_bytes(self.format, request.width());
                     let offset = (out_rect.y0 - request.y0) as usize * stride
@@ -1030,7 +1030,7 @@ impl NativeEffect {
                         stride,
                         self.format,
                         [out_rect.width(), out_rect.height()],
-                        working,
+                        out_format,
                         upload,
                     );
                 }
@@ -1041,7 +1041,7 @@ impl NativeEffect {
                 Backend::InProcess(lib) => {
                     input_buf.resize(pixels::image_len(self.format, input_rect));
                     output_buf.resize(pixels::image_len(self.format, request));
-                    fill(input_buf.as_mut_slice());
+                    fill(input_buf.as_mut_slice())?;
                     let out = lib.render(&frame, input_buf.as_slice(), output_buf.as_mut_slice());
                     self.plugin.logs();
                     convert(out?, output_buf.as_slice())
@@ -1092,7 +1092,7 @@ impl NativeEffect {
             return None;
         }
         let to = |r: IRect| BaeRect::new(r.x0, r.y0, r.x1, r.y1);
-        let frame = self.frame(params, 1.0 / params.scale.max(1e-9), to(request), to(input));
+        let frame = self.frame(params, 1.0 / params.scale, to(request), to(input));
         let bounds = request == UNBOUNDED;
         let cacheable = self.info.flags & BAE_EFFECT_FLAG_NON_DETERMINISTIC == 0;
         if cacheable && let Some(out) = self.queries.lock().get(&frame, bounds) {
@@ -1186,10 +1186,10 @@ impl Effect for NativeEffect {
 /// Builds the render-graph effects of a loaded native plugin, one per native
 /// manifest effect, with definitions from the manifest (listing copy checked)
 /// or from `define_params`.
-pub fn effects_of(
+pub fn effects_of<'a>(
     manifest: &PluginManifest,
     plugin: &Arc<NativePlugin>,
-    package_defs: &[(EffectDecl, EffectDef)],
+    package_defs: impl IntoIterator<Item = (&'a EffectDecl, &'a EffectDef)>,
 ) -> Result<Vec<Arc<NativeEffect>>, Vec<Diagnostic>> {
     let mut out = Vec::new();
     for (decl, def) in package_defs {

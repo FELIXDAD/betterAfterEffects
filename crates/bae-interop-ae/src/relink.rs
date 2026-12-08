@@ -6,6 +6,8 @@
 //! folders above it, AE's "relative to the project" when a project moved
 //! with its footage), then the file name near the project.
 
+use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use bae_model::asset::AssetFile;
@@ -21,12 +23,67 @@ const ORIGINAL: &str = "file:original";
 const SEARCH_DEPTH: usize = 3;
 const SEARCH_ENTRIES: usize = 5000;
 
+/// Shared by every asset in one import. Build the bounded name index only
+/// when recorded and project-relative paths have failed.
+pub(crate) struct ProjectSearch<'a> {
+    base: &'a Path,
+    duplicates: HashSet<String>,
+    names: OnceCell<HashMap<String, Vec<PathBuf>>>,
+}
+
+impl<'a> ProjectSearch<'a> {
+    pub(crate) fn new(base: &'a Path, doc: &Interchange) -> Self {
+        Self {
+            base,
+            duplicates: duplicate_names(doc),
+            names: OnceCell::new(),
+        }
+    }
+
+    fn by_name(&self, name: &str, size: Option<u64>) -> Option<PathBuf> {
+        let paths = self
+            .names
+            .get_or_init(|| index_names(self.base).unwrap_or_default());
+        let mut hits = paths.get(name)?.iter().filter(|p| {
+            p.metadata()
+                .is_ok_and(|m| m.is_file() && size.is_none_or(|s| m.len() == s))
+        });
+        let first = hits.next()?;
+        hits.next().is_none().then(|| first.clone())
+    }
+}
+
+/// Ambiguous source names must never be recovered by basename on initial open.
+fn duplicate_names(doc: &Interchange) -> HashSet<String> {
+    let mut originals = HashMap::<String, HashSet<String>>::new();
+    let trees = doc
+        .root("assets")
+        .into_iter()
+        .flat_map(|root| &root.children)
+        .filter_map(|t| string(t, ORIGINAL));
+    for path in trees.chain(
+        doc.assets
+            .iter()
+            .filter_map(|entry| entry.path_absolute.clone()),
+    ) {
+        originals
+            .entry(file_name(&path).to_ascii_lowercase())
+            .or_default()
+            .insert(path.replace('\\', "/"));
+    }
+    originals
+        .into_iter()
+        .filter(|(_, paths)| paths.len() > 1)
+        .map(|(name, _)| name)
+        .collect()
+}
+
 /// Points the asset `t` (at `old` in the file) at its file, if it has one.
 pub(crate) fn relink(
     t: &mut PrimTree,
     old: &PrimPath,
     doc: &Interchange,
-    base_dir: &Path,
+    search: &ProjectSearch<'_>,
     project_dir: Option<&Path>,
     report: &mut ImportReport,
 ) {
@@ -40,10 +97,27 @@ pub(crate) fn relink(
         return;
     };
     let size = entry.and_then(|e| e.size);
-    let found = candidates(t, entry, doc, base_dir, &original)
+    let unique_name = !search
+        .duplicates
+        .contains(&file_name(&original).to_ascii_lowercase());
+    let found = candidates(t, entry, doc, search.base, &original)
         .into_iter()
         .find(|p| p.is_file())
-        .or_else(|| by_name(base_dir, file_name(&original), size));
+        .or_else(|| {
+            if !unique_name {
+                return None;
+            }
+            let mut moved = moved_with_project(&original, search.base)
+                .into_iter()
+                .filter(|p| {
+                    p.metadata()
+                        .is_ok_and(|m| m.is_file() && size.is_none_or(|s| m.len() == s))
+                });
+            match moved.next() {
+                Some(path) => moved.next().is_none().then_some(path),
+                None => search.by_name(file_name(&original), size),
+            }
+        });
     match found.and_then(|p| AssetFile::from_path(&p, project_dir, false).ok()) {
         Some(file) => {
             for op in file.to_ops(&PrimPath::root()) {
@@ -61,6 +135,11 @@ pub(crate) fn relink(
             report.counts.footage_found += 1;
         }
         None => {
+            if let Some(size) = size.and_then(|s| i64::try_from(s).ok()) {
+                t.spec
+                    .attrs
+                    .insert("file:size".into(), AttrSpec::with_value(Value::Int(size)));
+            }
             // Relative to the interchange file, which is not the project.
             t.spec.attrs.remove(RELATIVE);
             t.spec.attrs.insert(
@@ -129,7 +208,6 @@ fn candidates(
         // The .aep's folder moved along with the interchange file.
         out.push(base_dir.join(r));
     }
-    out.extend(moved_with_project(original, base_dir));
     out
 }
 
@@ -182,36 +260,28 @@ fn moved_with_project(original: &str, base_dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// A file named `name` in `dir` or below (and of `size` bytes when known).
-fn by_name(dir: &Path, name: &str, size: Option<u64>) -> Option<PathBuf> {
-    if name.is_empty() {
-        return None;
-    }
+/// A partial scan cannot establish that a basename is unique.
+fn index_names(dir: &Path) -> Option<HashMap<String, Vec<PathBuf>>> {
     let mut queue = vec![(dir.to_owned(), 0)];
     let mut seen = 0;
+    let mut names = HashMap::<String, Vec<PathBuf>>::new();
     while let Some((d, depth)) = queue.pop() {
-        let Ok(read) = std::fs::read_dir(&d) else {
-            continue;
-        };
-        for e in read.flatten() {
+        for e in std::fs::read_dir(&d).ok()? {
+            let e = e.ok()?;
             seen += 1;
             if seen > SEARCH_ENTRIES {
                 return None;
             }
             let p = e.path();
-            let Ok(ty) = e.file_type() else {
-                continue;
-            };
+            let ty = e.file_type().ok()?;
             if ty.is_dir() {
                 if depth < SEARCH_DEPTH {
                     queue.push((p, depth + 1));
                 }
-            } else if e.file_name().to_str() == Some(name)
-                && size.is_none_or(|s| e.metadata().is_ok_and(|m| m.len() == s))
-            {
-                return Some(p);
+            } else if let Some(name) = e.file_name().to_str() {
+                names.entry(name.to_owned()).or_default().push(p);
             }
         }
     }
-    None
+    Some(names)
 }

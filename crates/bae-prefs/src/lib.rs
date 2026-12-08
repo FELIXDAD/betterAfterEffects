@@ -456,26 +456,20 @@ impl PrefsStore {
 
     /// The current values (a cheap snapshot).
     pub fn current(&self) -> Arc<Preferences> {
-        self.current
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.current.read().unwrap().clone()
     }
 
     /// Visual settings for painting the next frame while the dialog is open.
     pub fn display(&self) -> Arc<Preferences> {
         self.display_preview
             .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap()
             .clone()
             .unwrap_or_else(|| self.current())
     }
 
     pub fn preview_display(&self, preview: Option<&Preferences>) {
-        *self
-            .display_preview
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = preview.cloned().map(Arc::new);
+        *self.display_preview.write().unwrap() = preview.cloned().map(Arc::new);
     }
 
     /// Bumped on every change; poll it to refresh cached values.
@@ -485,10 +479,7 @@ impl PrefsStore {
 
     /// Calls `f` with the new values after every change.
     pub fn subscribe(&self, f: impl Fn(&Preferences) + Send + Sync + 'static) {
-        self.subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(Box::new(f));
+        self.subscribers.lock().unwrap().push(Box::new(f));
     }
 
     /// Replaces the values (Preferences dialog OK), saves them when the store has a
@@ -517,17 +508,9 @@ impl PrefsStore {
             return false;
         }
         let prefs = Arc::new(prefs);
-        *self
-            .current
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = prefs.clone();
+        *self.current.write().unwrap() = prefs.clone();
         self.generation.fetch_add(1, Ordering::AcqRel);
-        for f in self
-            .subscribers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .iter()
-        {
+        for f in self.subscribers.lock().unwrap().iter() {
             f(&prefs);
         }
         true

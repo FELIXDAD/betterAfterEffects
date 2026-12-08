@@ -127,9 +127,6 @@ fn premultiplied(
 #[test]
 fn software_adapters_use_the_cpu_backend() {
     let Some(gpu) = gpu() else { return };
-    if std::env::var_os(bae_vector::render::BACKEND_ENV).is_some() {
-        return;
-    }
     let expected = if gpu.adapter_info().device_type == wgpu::DeviceType::Cpu {
         VectorBackend::Cpu
     } else {

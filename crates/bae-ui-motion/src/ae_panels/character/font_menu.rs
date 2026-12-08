@@ -5,7 +5,7 @@
 use bae_text::{FontFace, FontMatch, FontSystem};
 use egui::{Color32, ColorImage, Context, Id, Rect, TextureHandle, TextureOptions, pos2, vec2};
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, MutexGuard, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
 
 /// A sample's width over its height.
 const ASPECT: f32 = 72.0 / 42.0;
@@ -66,16 +66,25 @@ pub(crate) struct Catalog {
     asked: Mutex<HashSet<(usize, u32)>>,
     /// Drawn pages waiting for their upload, with their pixel height.
     drawn: Mutex<HashMap<usize, (u32, ColorImage)>>,
+    /// Which index this is (the fonts were scanned again since the first):
+    /// sample pages of an older one are not shown.
+    generation: usize,
 }
 
-pub(crate) static CATALOG: OnceLock<Catalog> = OnceLock::new();
+/// The installed font families, indexed after each font scan ([`index`]).
+static CATALOG: std::sync::RwLock<Option<Arc<Catalog>>> = std::sync::RwLock::new(None);
+
+/// The current font index, once the fonts are scanned.
+pub(crate) fn catalog() -> Option<Arc<Catalog>> {
+    CATALOG.read().unwrap().clone()
+}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+    m.lock().unwrap()
 }
 
 impl Catalog {
-    fn new(names: Vec<String>, requests: mpsc::Sender<(usize, u32)>) -> Self {
+    fn new(names: Vec<String>, requests: mpsc::Sender<(usize, u32)>, generation: usize) -> Self {
         let families: Vec<_> = names
             .into_iter()
             .map(|name| Family {
@@ -97,6 +106,7 @@ impl Catalog {
             requests: Mutex::new(requests),
             asked: Mutex::default(),
             drawn: Mutex::default(),
+            generation,
         }
     }
 
@@ -179,16 +189,25 @@ impl Catalog {
     }
 }
 
-/// Indexes the families on `fonts` (the font scan thread), then draws the
-/// sample pages the menu asks for.
+/// Indexes the families on `fonts` (after each font scan, on a thread of its
+/// own), then draws the sample pages the menu asks for until a newer index
+/// replaces this one.
 pub(super) fn index(fonts: &Mutex<FontSystem>) {
+    static INDEXES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let (requests, pages) = mpsc::channel();
     let names = lock(fonts).families();
-    let catalog = CATALOG.get_or_init(|| Catalog::new(names, requests));
+    let generation = INDEXES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let catalog = Arc::new(Catalog::new(names, requests, generation));
+    *CATALOG.write().unwrap() = Some(catalog.clone());
     bae_gpu::warm_up::request_redraw();
     catalog.load_faces(fonts);
     bae_gpu::warm_up::request_redraw();
+    // The catalog holds the sender: replaced and dropped, it ends the loop.
+    let catalog = Arc::downgrade(&catalog);
     for (page, px) in pages {
+        let Some(catalog) = catalog.upgrade() else {
+            break;
+        };
         catalog.draw(fonts, page, px);
     }
 }
@@ -197,18 +216,21 @@ fn pages_id() -> Id {
     Id::new("bae.character.font-preview-textures")
 }
 
-/// Uploaded sample pages: page → (pixel height, texture).
-type Pages = HashMap<usize, (u32, TextureHandle)>;
+/// Uploaded sample pages of one catalog generation: page → (pixel height,
+/// texture).
+type Pages = (usize, HashMap<usize, (u32, TextureHandle)>);
 
 /// The texture of `page` at `px` pixels per sample row; an older size is shown
 /// until that one is drawn.
 fn page_texture(ctx: &Context, page: usize, px: u32) -> Option<egui::TextureId> {
-    let catalog = CATALOG.get()?;
+    let catalog = catalog()?;
     let id = pages_id();
     let have = ctx.data_mut(|d| {
-        d.get_temp_mut_or_default::<Pages>(id)
-            .get(&page)
-            .map(|(h, t)| (*h, t.id()))
+        let pages = d.get_temp_mut_or_default::<Pages>(id);
+        if pages.0 != catalog.generation {
+            *pages = (catalog.generation, HashMap::new());
+        }
+        pages.1.get(&page).map(|(h, t)| (*h, t.id()))
     });
     if let Some((h, texture)) = have
         && h == px
@@ -232,6 +254,7 @@ fn page_texture(ctx: &Context, page: usize, px: u32) -> Option<egui::TextureId> 
         let texture_id = texture.id();
         ctx.data_mut(|d| {
             d.get_temp_mut_or_default::<Pages>(id)
+                .1
                 .insert(page, (px, texture))
         });
         return Some(texture_id);

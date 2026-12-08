@@ -702,12 +702,7 @@ fn evaluator_is_send() {
 /// Run `f` on a thread with a 1 MiB stack (the Windows main-thread size).
 fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     std::thread::Builder::new()
-        .stack_size(
-            std::env::var("BAE_TEST_STACK")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(1 << 20),
-        )
+        .stack_size(1 << 20)
         .spawn(f)
         .unwrap()
         .join()

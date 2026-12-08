@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 pub(crate) mod auto_reload;
+pub(crate) mod locate;
 mod verify;
 pub(crate) use verify::FrameChecks;
 
@@ -878,6 +879,10 @@ pub(crate) fn replace_footage(cx: &mut PanelContext<'_>, session: &SharedSession
     let Some(item) = replace_target(cx, session) else {
         return;
     };
+    choose_replacement(cx, item);
+}
+
+pub(crate) fn choose_replacement(cx: &mut PanelContext<'_>, item: PrimPath) {
     let request = OpenRequest {
         title: tr("Replace Footage File").to_owned(),
         filters: Vec::new(),
@@ -890,6 +895,13 @@ pub(crate) fn replace_footage(cx: &mut PanelContext<'_>, session: &SharedSession
     else {
         return;
     };
+    if locate::start(cx, &item, &path) {
+        return;
+    }
+    replace_individual(cx, item, path);
+}
+
+fn replace_individual(cx: &mut PanelContext<'_>, item: PrimPath, path: PathBuf) {
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
     if queue_psd_replace(cx, &path, &item, &defaults, false) {
         return;
@@ -954,6 +966,18 @@ pub(crate) fn import_multiple(cx: &mut PanelContext<'_>, session: &SharedSession
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Relink Assets", "批量重新链接素材"),
+    ("Finding missing footage…", "正在查找缺失素材…"),
+    ("Additional footage items found:", "自动找回的其他素材："),
+    ("Still missing:", "仍缺失的素材："),
+    (
+        "Choose a frame from the original image sequence.",
+        "请选择原始图像序列中的一帧。",
+    ),
+    (
+        "Could not locate the image sequence.",
+        "找不到完整的图像序列。",
+    ),
     ("Missing frames", "缺少帧"),
     ("Unreadable frames", "无法读取的帧"),
     ("Could not verify the image sequence.", "无法校验图像序列。"),

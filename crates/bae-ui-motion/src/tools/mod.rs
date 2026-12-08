@@ -1348,7 +1348,7 @@ pub struct SharedTools(Arc<Mutex<ToolState>>);
 
 impl SharedTools {
     pub fn lock(&self) -> MutexGuard<'_, ToolState> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.lock().unwrap()
     }
 
     /// The active tool.

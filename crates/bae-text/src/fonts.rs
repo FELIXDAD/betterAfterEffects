@@ -73,12 +73,48 @@ static PROJECT_FONT_COUNT: AtomicUsize = AtomicUsize::new(0);
 /// Cheap: font systems register them the next time they resolve a font.
 pub fn add_project_fonts(fonts: impl IntoIterator<Item = Vec<u8>>) {
     let mut list = PROJECT_FONTS.lock();
+    let before = list.len();
     for data in fonts {
         if !list.iter().any(|f| f.data() == data.as_slice()) {
             list.push(Blob::new(Arc::new(data)));
         }
     }
     PROJECT_FONT_COUNT.store(list.len(), Ordering::Release);
+    #[cfg(feature = "render")]
+    if list.len() != before {
+        bae_render::anim::fonts_changed();
+    }
+}
+
+/// The installed fonts as last scanned again ([`reload_system_fonts`]), and
+/// how many times: font systems with system fonts take the newest scan the
+/// next time they resolve a font.
+static SYSTEM_SCAN: parking_lot::Mutex<Option<Collection>> = parking_lot::Mutex::new(None);
+static SYSTEM_SCANS: AtomicUsize = AtomicUsize::new(0);
+
+/// The installed fonts changed (the OS said so): scans them again on a
+/// thread of its own, then calls `done` there. Text is then laid out with
+/// them and drawn again; overlapping calls scan one after another.
+pub fn reload_system_fonts(done: impl FnOnce() + Send + 'static) {
+    static RESCAN: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+    let spawned = std::thread::Builder::new()
+        .name("bae-font-rescan".into())
+        .spawn(move || {
+            let guard = RESCAN.lock();
+            let scan = Collection::new(CollectionOptions {
+                shared: false,
+                system_fonts: true,
+            });
+            *SYSTEM_SCAN.lock() = Some(scan);
+            SYSTEM_SCANS.fetch_add(1, Ordering::AcqRel);
+            #[cfg(feature = "render")]
+            bae_render::anim::fonts_changed();
+            drop(guard);
+            done();
+        });
+    if let Err(error) = spawned {
+        eprintln!("bae-text: could not rescan the fonts: {error}");
+    }
 }
 
 /// The process-wide system fonts, scanned once: the renderer's text provider
@@ -104,6 +140,11 @@ pub struct FontSystem {
     postscript_index: Option<FxHashMap<String, FontFace>>,
     /// How many of the project fonts are registered.
     project_fonts: usize,
+    /// Per character: the family that draws it when its font is missing
+    /// ([`Self::substitute`]); `None`: no font has it.
+    substitutes: FxHashMap<char, Option<String>>,
+    /// With system fonts: the [`reload_system_fonts`] scan they are from.
+    system_scan: Option<usize>,
 }
 
 impl std::fmt::Debug for FontSystem {
@@ -191,10 +232,17 @@ fn squash(s: &str) -> String {
 impl FontSystem {
     /// System fonts, CJK fallback for [`DEFAULT_LOCALE`].
     pub fn new() -> Self {
-        Self::with_collection(Collection::new(CollectionOptions {
-            shared: false,
-            system_fonts: true,
-        }))
+        let scans = SYSTEM_SCANS.load(Ordering::Acquire);
+        let collection = SYSTEM_SCAN.lock().clone().unwrap_or_else(|| {
+            Collection::new(CollectionOptions {
+                shared: false,
+                system_fonts: true,
+            })
+        });
+        Self {
+            system_scan: Some(scans),
+            ..Self::with_collection(collection)
+        }
     }
 
     /// No system fonts: only fonts added with [`register_font_data`](Self::register_font_data)
@@ -217,11 +265,25 @@ impl FontSystem {
             resolved: FxHashMap::default(),
             postscript_index: None,
             project_fonts: 0,
+            substitutes: FxHashMap::default(),
+            system_scan: None,
         }
     }
 
-    /// Registers the project fonts added since the last call.
-    fn sync_project_fonts(&mut self) {
+    /// Takes a newer scan of the installed fonts, then registers the project
+    /// fonts it does not have yet.
+    fn sync_fonts(&mut self) {
+        let scans = SYSTEM_SCANS.load(Ordering::Acquire);
+        if self.system_scan.is_some_and(|s| s != scans)
+            && let Some(scan) = SYSTEM_SCAN.lock().clone()
+        {
+            self.fcx.collection = scan;
+            self.system_scan = Some(scans);
+            self.project_fonts = 0;
+            self.resolved.clear();
+            self.postscript_index = None;
+            self.substitutes.clear();
+        }
         if PROJECT_FONT_COUNT.load(Ordering::Acquire) == self.project_fonts {
             return;
         }
@@ -232,6 +294,54 @@ impl FontSystem {
         }
         self.resolved.clear();
         self.postscript_index = None;
+        self.substitutes.clear();
+    }
+
+    /// The family that draws `ch` in place of a missing font: the system's
+    /// sans serif or its fallback for the character's script and the locale,
+    /// else any font that has the glyph (AE draws missing fonts with a
+    /// substitute and keeps the font's name).
+    pub(crate) fn substitute(&mut self, ch: char) -> Option<&str> {
+        if !self.substitutes.contains_key(&ch) {
+            use fontique::{FallbackKey, GenericFamily, Query, QueryStatus};
+            use icu_properties::{CodePointMapData, PropertyNamesShort, props::Script};
+            let script = CodePointMapData::<Script>::new().get(ch);
+            let tag = PropertyNamesShort::<Script>::new()
+                .get(script)
+                .and_then(|name| name.as_bytes().try_into().ok())
+                .unwrap_or(*b"Zyyy");
+            let locale = fontique::Language::parse(&self.locale).ok();
+            let key = FallbackKey::new(fontique::Script::from_bytes(tag), locale.as_ref());
+            let has_glyph = |query: &mut Query<'_>| {
+                let mut found = None;
+                query.matches_with(|f| {
+                    if f.charmap().and_then(|m| m.map(ch)).is_some_and(|g| g != 0) {
+                        found = Some(f.family.0);
+                        QueryStatus::Stop
+                    } else {
+                        QueryStatus::Continue
+                    }
+                });
+                found
+            };
+            let fcx = &mut self.fcx;
+            let mut query = fcx.collection.query(&mut fcx.source_cache);
+            query.set_families([GenericFamily::SansSerif]);
+            query.set_fallbacks(key);
+            let native = has_glyph(&mut query);
+            drop(query);
+            let family = native.or_else(|| {
+                let all: Vec<_> = fcx.collection.family_ids().collect();
+                let mut query = fcx.collection.query(&mut fcx.source_cache);
+                query.set_families(all);
+                has_glyph(&mut query)
+            });
+            let name = family
+                .and_then(|id| fcx.collection.family_name(id))
+                .map(str::to_owned);
+            self.substitutes.insert(ch, name);
+        }
+        self.substitutes[&ch].as_deref()
     }
 
     /// The locale used to pick fallback fonts (BCP 47, e.g. `zh-Hans`, `zh-Hant`, `ja`).
@@ -242,6 +352,7 @@ impl FontSystem {
     /// Changes the fallback locale.
     pub fn set_locale(&mut self, locale: &str) {
         self.locale = locale.to_owned();
+        self.substitutes.clear();
     }
 
     /// Adds font files (TTF/OTF/TTC data); returns the faces they contain.
@@ -250,6 +361,7 @@ impl FontSystem {
         let registered = self.fcx.collection.register_fonts(blob, None);
         self.resolved.clear();
         self.postscript_index = None;
+        self.substitutes.clear();
         let mut out = Vec::new();
         for (family_id, _) in registered {
             let Some(family) = self.fcx.collection.family(family_id) else {
@@ -273,7 +385,7 @@ impl FontSystem {
     /// list): one per family, the English name, without its localized
     /// aliases.
     pub fn families(&mut self) -> Vec<String> {
-        self.sync_project_fonts();
+        self.sync_fonts();
         let collection = &mut self.fcx.collection;
         let ids: Vec<_> = collection.family_ids().collect();
         let mut names: Vec<String> = ids
@@ -296,7 +408,7 @@ impl FontSystem {
 
     /// The faces of one family with their PostScript names (reads the font files).
     pub fn faces(&mut self, family: &str) -> Vec<FontFace> {
-        self.sync_project_fonts();
+        self.sync_fonts();
         let Some(info) = self.fcx.collection.family_by_name(family) else {
             return Vec::new();
         };
@@ -314,7 +426,7 @@ impl FontSystem {
     /// Resolves a stored font name (PostScript name, as AE stores it, or a family
     /// name) to an installed face. Results are cached.
     pub fn resolve(&mut self, name: &str) -> FontMatch {
-        self.sync_project_fonts();
+        self.sync_fonts();
         let key = name.to_lowercase();
         if let Some(hit) = self.resolved.get(&key) {
             return hit.clone();
@@ -469,6 +581,31 @@ impl FontSystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// After the OS said the fonts changed, a font system already in use
+    /// takes the new scan the next time it resolves a font (and forgets what
+    /// it resolved); one without system fonts stays as it is.
+    #[test]
+    fn a_rescan_reaches_font_systems_in_use() {
+        let mut fonts = FontSystem::new();
+        let mut sandboxed = FontSystem::without_system_fonts();
+        fonts.resolve("ArialMT");
+        let before = fonts.system_scan;
+        let (done, scanned) = std::sync::mpsc::channel();
+        reload_system_fonts(move || done.send(()).unwrap());
+        scanned
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .unwrap();
+        fonts.resolve("ArialMT");
+        assert_ne!(fonts.system_scan, before);
+        assert_eq!(
+            fonts.system_scan,
+            Some(SYSTEM_SCANS.load(Ordering::Acquire))
+        );
+        assert_eq!(fonts.resolved.len(), 1, "resolved again after the swap");
+        sandboxed.resolve("ArialMT");
+        assert_eq!(sandboxed.system_scan, None);
+    }
 
     #[test]
     fn squash_ignores_case_spaces_and_dashes() {

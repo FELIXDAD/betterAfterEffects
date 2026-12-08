@@ -103,6 +103,9 @@ impl Document {
                 let mut commands = CommandRegistry::with_builtins();
                 bae_agent::register_commands(&mut commands);
                 commands
+                    .register(bae_package::commands::SetAssetFiles)
+                    .expect("asset.set_files is unique");
+                commands
             },
             author: local_author(),
             module_commands: None,

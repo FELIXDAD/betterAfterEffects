@@ -8,6 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bae_model::loro::{LoroMap, LoroValue, ValueOrContainer, VersionVector};
 use bae_model::{AuthorId, Op, Stage, SublayerId, Value};
+use bae_sync::Line;
 use bae_sync::{
     AutoSnapshots, Checkpoint, CheckpointId, CheckpointKind, ClientId, History, MemoryTransport,
     ProjectDocs, ProjectVersion, Relay, Retention, RetentionTier, RevertScope, SessionConfig,
@@ -127,12 +128,18 @@ fn a_snapshot_is_made_after_the_interval_when_the_project_changed() {
     c.advance(MIN);
     let third = tick(&mut auto, &mut history, &stage, &alice, &c).expect("overdue");
 
-    let autos: Vec<CheckpointId> = history.auto_snapshots().into_iter().map(|c| c.id).collect();
+    let autos: Vec<CheckpointId> = history
+        .auto_snapshots(&Line::Main)
+        .into_iter()
+        .map(|c| c.id)
+        .collect();
     assert_eq!(autos, [first, second, third]);
-    assert_eq!(history.checkpoints().len(), 3);
-    assert!(history.named_checkpoints().is_empty());
+    assert_eq!(history.checkpoints(&Line::Main).len(), 3);
+    assert!(history.named_checkpoints(&Line::Main).is_empty());
     assert_eq!(
-        history.checkpoints_where(|c| c.author == alice).len(),
+        history
+            .checkpoints_where(&Line::Main, |c| c.author == alice)
+            .len(),
         3,
         "filter helper"
     );
@@ -167,7 +174,7 @@ fn idle_ticks_read_neither_the_history_nor_the_project() {
         "the project version was computed once, when the next snapshot was due"
     );
     assert_eq!(history.version(), version, "nothing was written");
-    assert_eq!(history.auto_snapshots().len(), 1);
+    assert_eq!(history.auto_snapshots(&Line::Main).len(), 1);
 
     // Disabled: nothing at all.
     auto.enabled = false;
@@ -190,7 +197,9 @@ fn a_named_version_counts_as_a_snapshot() {
     tick(&mut auto, &mut history, &stage, &alice, &c);
     touch(&mut stage, &alice, 1);
     c.advance(9 * MIN);
-    history.create_checkpoint(&stage, &alice, "v1", "").unwrap();
+    history
+        .create_checkpoint(&Line::Main, &stage, &alice, "v1", "")
+        .unwrap();
     c.advance(MIN);
     assert_eq!(
         tick(&mut auto, &mut history, &stage, &alice, &c),
@@ -200,10 +209,14 @@ fn a_named_version_counts_as_a_snapshot() {
     touch(&mut stage, &alice, 2);
     c.advance(MIN);
     let id = tick(&mut auto, &mut history, &stage, &alice, &c).expect("changed since v1");
-    let kinds: Vec<CheckpointKind> = history.checkpoints().into_iter().map(|c| c.kind).collect();
+    let kinds: Vec<CheckpointKind> = history
+        .checkpoints(&Line::Main)
+        .into_iter()
+        .map(|c| c.kind)
+        .collect();
     assert!(kinds.contains(&CheckpointKind::Named) && kinds.contains(&CheckpointKind::Auto));
-    assert_eq!(history.named_checkpoints()[0].name, "v1");
-    assert_eq!(history.auto_snapshots()[0].id, id);
+    assert_eq!(history.named_checkpoints(&Line::Main)[0].name, "v1");
+    assert_eq!(history.auto_snapshots(&Line::Main)[0].id, id);
 
     // A version a collaborator made with more ops than arrived here also
     // covers everything this client has.
@@ -215,7 +228,7 @@ fn a_named_version_counts_as_a_snapshot() {
     }
     touch(&mut ahead, &alice, 4);
     history
-        .create_checkpoint(&ahead, &alice, "from a collaborator", "")
+        .create_checkpoint(&Line::Main, &ahead, &alice, "from a collaborator", "")
         .unwrap();
     c.advance(HOUR);
     assert_eq!(tick(&mut auto, &mut history, &stage, &alice, &c), None);
@@ -241,7 +254,7 @@ fn retention_keeps_recent_hourly_and_daily_snapshots_and_never_named_ones() {
     let mut c = Clock::new();
     touch(&mut stage, &alice, 0);
     let named = history
-        .create_checkpoint(&stage, &alice, "给客户的第 1 版", "")
+        .create_checkpoint(&Line::Main, &stage, &alice, "给客户的第 1 版", "")
         .unwrap();
     tick(&mut auto, &mut history, &stage, &alice, &c);
     let mut kept = None;
@@ -253,7 +266,7 @@ fn retention_keeps_recent_hourly_and_daily_snapshots_and_never_named_ones() {
         if step == 24 * 6 {
             // Renaming an automatic snapshot keeps it, as a named version with
             // a new ID.
-            let auto = history.auto_snapshots().last().unwrap().clone();
+            let auto = history.auto_snapshots(&Line::Main).last().unwrap().clone();
             let id = history
                 .rename_checkpoint(&auto.id, &alice, "留着", None)
                 .unwrap();
@@ -281,7 +294,7 @@ fn retention_keeps_recent_hourly_and_daily_snapshots_and_never_named_ones() {
         (CheckpointKind::Named, "留着")
     );
 
-    let autos = history.auto_snapshots();
+    let autos = history.auto_snapshots(&Line::Main);
     let age = |s: &Checkpoint| Duration::from_millis((now - s.created_ms) as u64);
     let within = |from: Duration, to: Duration| -> Vec<&Checkpoint> {
         autos
@@ -366,7 +379,7 @@ impl Net {
 
     fn ids(&self, i: usize) -> Vec<CheckpointId> {
         self.histories[i]
-            .checkpoints()
+            .checkpoints(&Line::Main)
             .into_iter()
             .map(|c| c.id)
             .collect()
@@ -395,7 +408,7 @@ fn collaborators_make_one_snapshot_per_interval_and_agree_on_pruning() {
     let stats = [net.autos[0].stats(), net.autos[1].stats()];
     assert_eq!(stats[0].created + stats[1].created, 2 + 17);
     assert_eq!(net.ids(0), net.ids(1));
-    let autos = net.histories[0].auto_snapshots();
+    let autos = net.histories[0].auto_snapshots(&Line::Main);
     let makers: BTreeSet<&AuthorId> = autos.iter().map(|s| &s.author).collect();
     assert_eq!(makers.len(), 1, "one client kept making them");
     let maker = net.who.iter().position(|w| *w == autos[0].author).unwrap();
@@ -427,7 +440,7 @@ fn collaborators_make_one_snapshot_per_interval_and_agree_on_pruning() {
         .unwrap();
     assert_eq!((first.created_ms - last) / 60_000, 15);
     let after: Vec<i64> = net.histories[other]
-        .auto_snapshots()
+        .auto_snapshots(&Line::Main)
         .iter()
         .filter(|s| s.created_ms > last)
         .map(|s| (s.created_ms - first.created_ms) / 60_000)
@@ -459,7 +472,7 @@ fn collaborators_make_one_snapshot_per_interval_and_agree_on_pruning() {
     assert_eq!(plans[0], plans[1]);
     // Two days later: the newest of each UTC day.
     let left: Vec<i64> = copies[0]
-        .auto_snapshots()
+        .auto_snapshots(&Line::Main)
         .iter()
         .map(|s| (s.created_ms - T0_MS) / 60_000)
         .collect();
@@ -514,7 +527,7 @@ fn concurrent_snapshots_are_deduplicated_but_never_both_dropped() {
             .unwrap();
     }
     net.sync(&all);
-    assert_eq!(net.histories[0].auto_snapshots().len(), 1);
+    assert_eq!(net.histories[0].auto_snapshots(&Line::Main).len(), 1);
     assert!(all.iter().all(|&i| net.ids(i) == net.ids(0)));
 
     // Snapshots of different states (an edit was still on its way) are both
@@ -539,7 +552,7 @@ fn concurrent_snapshots_are_deduplicated_but_never_both_dropped() {
             .unwrap();
     }
     net.sync(&[0, 1]);
-    assert_eq!(net.histories[0].auto_snapshots().len(), 2);
+    assert_eq!(net.histories[0].auto_snapshots(&Line::Main).len(), 2);
 }
 
 /// What a client from before checkpoint kinds reads (its `parse_checkpoint`).
@@ -648,12 +661,12 @@ fn older_clients_see_automatic_snapshots_as_named_versions() {
     assert_eq!(kind(&second.0), CheckpointKind::Named, "renamed: kept");
     assert_eq!(kind("0000old"), CheckpointKind::Named);
     assert_eq!(kind("0000future"), CheckpointKind::Other("merge".into()));
-    assert!(history.auto_snapshots().is_empty());
+    assert!(history.auto_snapshots(&Line::Main).is_empty());
     // None of them is ever pruned, however old.
     auto.prune(&mut history, &alice, c.wall + 365 * DAY, c.mono + 365 * DAY)
         .unwrap();
-    assert_eq!(history.checkpoints().len(), 3);
-    assert_eq!(history.named_checkpoints().len(), 3);
+    assert_eq!(history.checkpoints(&Line::Main).len(), 3);
+    assert_eq!(history.named_checkpoints(&Line::Main).len(), 3);
 }
 
 #[test]
@@ -699,7 +712,7 @@ fn a_wrong_clock_neither_stops_nor_floods_snapshots() {
             // time; behind, client 0 takes it to be only as old as the time
             // since it saw it arrive, two hours.
             let wrong = net.histories[0]
-                .auto_snapshots()
+                .auto_snapshots(&Line::Main)
                 .iter()
                 .any(|s| s.author == net.who[1]);
             assert!(wrong, "skew {skew:?} ahead {ahead}");
@@ -868,7 +881,7 @@ fn thinning_keeps_each_persons_offline_work() {
     }
     net.sync(&both);
     assert_eq!(net.ids(0), net.ids(1));
-    let kept = net.histories[0].auto_snapshots();
+    let kept = net.histories[0].auto_snapshots(&Line::Main);
     for (i, versions) in offline.iter().enumerate() {
         // Each hour apart keeps the newest state of each person's own work,
         // which no snapshot of the other person's includes.
@@ -900,7 +913,11 @@ fn deleting_the_newest_snapshot_does_not_bring_it_back() {
         c.advance(Duration::from_secs(5));
         assert_eq!(tick(&mut auto, &mut history, &stage, &alice, &c), None);
     }
-    let ids: Vec<CheckpointId> = history.checkpoints().into_iter().map(|c| c.id).collect();
+    let ids: Vec<CheckpointId> = history
+        .checkpoints(&Line::Main)
+        .into_iter()
+        .map(|c| c.id)
+        .collect();
     assert_eq!(ids, [first]);
     // A change is snapshotted at once (the remaining one is old enough).
     touch(&mut stage, &alice, 3);
@@ -927,7 +944,7 @@ fn deleting_the_newest_snapshot_does_not_bring_it_back() {
         c.advance(MIN);
         assert_eq!((net.tick(0, &c), net.tick(1, &c)), (None, None));
     }
-    assert!(net.histories[0].checkpoints().is_empty());
+    assert!(net.histories[0].checkpoints(&Line::Main).is_empty());
 }
 
 #[test]
@@ -978,7 +995,7 @@ fn a_project_nobody_changes_gets_no_snapshot() {
         assert_eq!(tick(&mut auto, &mut history, &stage, &alice, &c), None);
         c.advance(MIN);
     }
-    assert!(history.checkpoints().is_empty());
+    assert!(history.checkpoints(&Line::Main).is_empty());
     assert!(history.version().is_empty(), "nothing was written");
     touch(&mut stage, &alice, 1);
     assert!(tick(&mut auto, &mut history, &stage, &alice, &c).is_some());
@@ -1071,7 +1088,7 @@ fn reverting_to_an_automatic_snapshot_names_it_in_the_undo_label() {
         Some("revert to automatic snapshot 2026-11-27 00:10 UTC")
     );
     let named = history
-        .create_checkpoint(&stage, &alice, "给客户的第 1 版", "")
+        .create_checkpoint(&Line::Main, &stage, &alice, "给客户的第 1 版", "")
         .unwrap();
     assert_eq!(named.revert_label(), "revert to 给客户的第 1 版");
 }
@@ -1101,7 +1118,11 @@ fn a_new_snapshot_thins_its_period_at_once() {
         touch(&mut stage, &alice, minute);
         c.advance(10 * MIN);
         let id = tick(&mut auto, &mut history, &stage, &alice, &c).expect("due");
-        let left: Vec<CheckpointId> = history.checkpoints().into_iter().map(|c| c.id).collect();
+        let left: Vec<CheckpointId> = history
+            .checkpoints(&Line::Main)
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
         assert_eq!(left, [id], "minute {minute}");
         assert_eq!(last_label(&history), "checkpoint.auto");
     }
@@ -1204,7 +1225,7 @@ fn a_snapshot_that_only_looks_newer_does_not_replace_a_later_one() {
             .prune(&mut h[alice], &who[alice], c.wall, c.mono)
             .unwrap();
         assert_eq!(gone, [s], "until {until:?}");
-        assert_eq!(h[alice].auto_snapshots().len(), 1);
+        assert_eq!(h[alice].auto_snapshots(&Line::Main).len(), 1);
     }
 }
 
@@ -1226,7 +1247,8 @@ fn a_departed_collaborators_snapshots_still_expire() {
         c.advance(10 * MIN);
         tick(&mut auto, &mut history, &stage, &bob, &c).expect("every interval");
     }
-    let bobs = |h: &History| -> Vec<Checkpoint> { h.checkpoints_where(|s| s.author == bob) };
+    let bobs =
+        |h: &History| -> Vec<Checkpoint> { h.checkpoints_where(&Line::Main, |s| s.author == bob) };
     assert!(bobs(&history).len() > 20);
     let left = c.wall_ms();
 
@@ -1253,7 +1275,7 @@ fn a_departed_collaborators_snapshots_still_expire() {
             );
         }
     }
-    assert!(history.auto_snapshots().len() <= 6 + 24 + 30);
+    assert!(history.auto_snapshots(&Line::Main).len() <= 6 + 24 + 30);
 }
 
 /// Ten snapshots that differ only in the layer stack; the stack is put back to
@@ -1332,7 +1354,7 @@ fn another_clients_layer_stack_is_not_a_change() {
             for i in [0, 1] {
                 let current = ProjectVersion::current(&net.stages[i]);
                 let held = net.histories[i]
-                    .checkpoints()
+                    .checkpoints(&Line::Main)
                     .iter()
                     .any(|cp| cp.version.includes(&current));
                 if net.tick(i, &c).is_some() {
@@ -1385,10 +1407,13 @@ fn renaming_a_snapshot_an_older_client_renamed_keeps_its_id() {
     let (a, b) = copies.split_at_mut(1);
     merge(&mut a[0], &mut b[0]);
     for h in &copies {
-        let named = h.named_checkpoints();
+        let named = h.named_checkpoints(&Line::Main);
         assert_eq!(named.len(), 1);
         assert_eq!(named[0].id, id);
-        assert_eq!(named[0].name, copies[0].named_checkpoints()[0].name);
+        assert_eq!(
+            named[0].name,
+            copies[0].named_checkpoints(&Line::Main)[0].name
+        );
     }
 
     // Given its automatic name back, it stays a named version.
@@ -1513,7 +1538,7 @@ fn random_collaborators(seed: u64) {
                     let id = net.stages[i].layer_stack()[rng.below(len)].clone();
                     net.stages[i].move_sublayer(&id, rng.below(len)).unwrap();
                 }
-                let autos = net.histories[i].auto_snapshots();
+                let autos = net.histories[i].auto_snapshots(&Line::Main);
                 if rng.chance(1) && !autos.is_empty() {
                     let pick = &autos[rng.below(autos.len())];
                     let who = net.who[i].clone();
@@ -1551,7 +1576,7 @@ fn random_collaborators(seed: u64) {
         }
         for (i, h) in net.histories.iter().enumerate() {
             let has = h.version();
-            let present = h.checkpoints();
+            let present = h.checkpoints(&Line::Main);
             for (id, vv) in &kept {
                 if has.includes_vv(vv) && !present.iter().any(|c| c.id == *id) {
                     fail(format!("client {i}: kept {id} was deleted"));

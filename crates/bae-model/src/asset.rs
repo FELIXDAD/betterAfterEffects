@@ -9,6 +9,7 @@
 //!
 //! All stored paths use `/` separators; Windows drive letters stay (`Z:/footage`).
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -220,6 +221,25 @@ impl AssetResolver {
     }
 
     pub fn resolve(&self, file: &AssetFile) -> Resolution {
+        let linked = self.resolve_recorded(file);
+        if !linked.is_missing() {
+            return linked;
+        }
+        self.search(&|| false, |entry| {
+            if !entry
+                .file_name()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(file.file_name())
+            {
+                return false;
+            }
+            matches(&entry.path(), file, &|| false)
+        })
+        .map_or(Resolution::Missing, Resolution::Searched)
+    }
+
+    /// Check the recorded reference and team mappings without walking a directory.
+    pub fn resolve_recorded(&self, file: &AssetFile) -> Resolution {
         if let (Some(base), Some(rel)) = (&self.base_dir, &file.relative) {
             let p = base.join(from_slash(rel));
             if p.is_file() {
@@ -240,14 +260,55 @@ impl AssetResolver {
                 }
             }
         }
-        let dirs = self.base_dir.iter().chain(&self.search_dirs);
-        let mut budget = 20_000usize;
-        for dir in dirs {
-            if let Some(p) = search(dir, file, self.search_depth, &mut budget) {
-                return Resolution::Searched(p);
-            }
-        }
         Resolution::Missing
+    }
+
+    /// Which otherwise unlinked items the ordinary name/fingerprint search
+    /// already resolves. Walk the same bounded directories once for the batch.
+    pub fn search_many<'a>(
+        &self,
+        files: impl Iterator<Item = (&'a PrimPath, &'a AssetFile)>,
+        cancelled: impl Fn() -> bool,
+    ) -> HashSet<PrimPath> {
+        let mut names = HashMap::<String, Vec<_>>::new();
+        for (item, file) in files {
+            names
+                .entry(file.file_name().to_ascii_lowercase())
+                .or_default()
+                .push((item, file));
+        }
+        let mut found = HashSet::new();
+        if !names.is_empty() {
+            self.search(&cancelled, |entry| {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if let Some(items) = names.get_mut(&name) {
+                    items.retain(|(item, file)| {
+                        if !matches(&entry.path(), file, &cancelled) {
+                            return true;
+                        }
+                        found.insert((*item).clone());
+                        false
+                    });
+                    if items.is_empty() {
+                        names.remove(&name);
+                    }
+                }
+                names.is_empty()
+            });
+        }
+        found
+    }
+
+    fn search(
+        &self,
+        cancelled: &impl Fn() -> bool,
+        mut visit: impl FnMut(&fs::DirEntry) -> bool,
+    ) -> Option<PathBuf> {
+        let mut budget = 20_000;
+        self.base_dir
+            .iter()
+            .chain(&self.search_dirs)
+            .find_map(|dir| search(dir, self.search_depth, &mut budget, cancelled, &mut visit))
     }
 }
 
@@ -272,11 +333,20 @@ pub fn infer_mapping(original: &str, found: &Path) -> Option<PathMapping> {
     Some(PathMapping { from, to })
 }
 
-fn search(dir: &Path, file: &AssetFile, depth: usize, budget: &mut usize) -> Option<PathBuf> {
+fn search(
+    dir: &Path,
+    depth: usize,
+    budget: &mut usize,
+    cancelled: &impl Fn() -> bool,
+    visit: &mut impl FnMut(&fs::DirEntry) -> bool,
+) -> Option<PathBuf> {
+    if *budget == 0 || cancelled() {
+        return None;
+    }
     let entries = fs::read_dir(dir).ok()?;
     let mut subdirs = Vec::new();
     for entry in entries.flatten() {
-        if *budget == 0 {
+        if *budget == 0 || cancelled() {
             return None;
         }
         *budget -= 1;
@@ -286,12 +356,7 @@ fn search(dir: &Path, file: &AssetFile, depth: usize, budget: &mut usize) -> Opt
         };
         if kind.is_dir() {
             subdirs.push(path);
-        } else if entry
-            .file_name()
-            .to_string_lossy()
-            .eq_ignore_ascii_case(file.file_name())
-            && matches(&path, file)
-        {
+        } else if visit(&entry) {
             return Some(path);
         }
     }
@@ -301,19 +366,19 @@ fn search(dir: &Path, file: &AssetFile, depth: usize, budget: &mut usize) -> Opt
     subdirs.sort();
     subdirs
         .into_iter()
-        .find_map(|d| search(&d, file, depth - 1, budget))
+        .find_map(|d| search(&d, depth - 1, budget, cancelled, visit))
 }
 
 /// Fingerprint check: size must match; the hash too when recorded.
-fn matches(path: &Path, file: &AssetFile) -> bool {
+fn matches(path: &Path, file: &AssetFile, cancelled: &impl Fn() -> bool) -> bool {
     let Ok(meta) = fs::metadata(path) else {
         return false;
     };
-    if meta.len() != file.size {
+    if !meta.is_file() || meta.len() != file.size {
         return false;
     }
     match &file.hash {
-        Some(h) => hash_file(path).is_ok_and(|x| &x == h),
+        Some(h) => hash_file_cancellable(path, cancelled).is_ok_and(|x| &x == h),
         None => true,
     }
 }
@@ -325,9 +390,26 @@ fn mtime_ms(meta: &fs::Metadata) -> Option<i64> {
 
 /// BLAKE3 of a file, hex.
 pub fn hash_file(path: &Path) -> std::io::Result<String> {
+    hash_file_cancellable(path, || false)
+}
+
+/// Read large media in chunks so cancelling a locate can stop network I/O.
+pub fn hash_file_cancellable(path: &Path, cancelled: impl Fn() -> bool) -> std::io::Result<String> {
+    use std::io::{BufRead, BufReader, ErrorKind};
     let mut hasher = blake3::Hasher::new();
-    let mut f = fs::File::open(path)?;
-    std::io::copy(&mut f, &mut hasher)?;
+    let mut reader = BufReader::with_capacity(64 * 1024, fs::File::open(path)?);
+    loop {
+        if cancelled() {
+            return Err(ErrorKind::Interrupted.into());
+        }
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            break;
+        }
+        hasher.update(chunk);
+        let n = chunk.len();
+        reader.consume(n);
+    }
     Ok(hasher.finalize().to_hex().to_string())
 }
 
@@ -381,7 +463,7 @@ fn relative_path(base: &Path, path: &Path) -> Option<String> {
 
 fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
     let prefix = prefix.trim_end_matches('/');
-    if s.len() < prefix.len() || !s[..prefix.len()].eq_ignore_ascii_case(prefix) {
+    if !s.get(..prefix.len())?.eq_ignore_ascii_case(prefix) {
         return None;
     }
     let rest = &s[prefix.len()..];

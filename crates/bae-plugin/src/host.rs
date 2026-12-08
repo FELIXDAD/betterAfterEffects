@@ -498,12 +498,8 @@ impl PluginHost {
             &self.native,
             &self.notices,
         )?;
-        let defs: Vec<_> = package
-            .effects
-            .iter()
-            .map(|e| (e.decl.clone(), e.def.clone()))
-            .collect();
-        let effects = crate::native::effects_of(&package.manifest, &plugin, &defs)?;
+        let defs = package.effects.iter().map(|e| (&e.decl, &e.def));
+        let effects = crate::native::effects_of(&package.manifest, &plugin, defs)?;
         Ok((Some(plugin), effects))
     }
 
