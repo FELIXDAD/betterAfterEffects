@@ -12,7 +12,7 @@
 //! effects never constructs any of these and the graph pays nothing.
 
 /// Semantic decode of the static and dynamic out-flags of one effect.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct EffectCaps {
     // ---- render model --------------------------------------------------
     /// Uses the SmartFX pre-render/render protocol (`SUPPORTS_SMART_RENDER`).
@@ -115,7 +115,7 @@ pub struct EffectCaps {
 }
 
 /// Audio-related capability flags.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AudioCaps {
     /// Alters audio as well as video (`AUDIO_EFFECT_TOO`).
     pub effect_too: bool,

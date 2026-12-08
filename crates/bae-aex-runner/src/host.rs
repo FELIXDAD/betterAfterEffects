@@ -9,19 +9,21 @@
 // the casts that make them one type are needed on one platform only.
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use after_effects_sys as ae;
-use bae_aex_host::binary::{self, Order};
+use bae_aex_host::binary::{self, PluginFile};
+use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{Depth, FrameTime};
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
     ValueDisplay, parse_popup_choices,
 };
-use bae_aex_host::pipl::{CodeArch, PluginDescriptor};
+use bae_aex_host::pipl::PluginDescriptor;
+use bae_aex_host::scan::ARCH;
 
 /// What went wrong.
 #[derive(Debug)]
@@ -61,51 +63,9 @@ fn load_error(e: impl fmt::Display) -> Error {
     Error::Load(e.to_string())
 }
 
-/// The architecture this runner was built for.
-const ARCH: CodeArch = if cfg!(windows) {
-    CodeArch::WindowsX64
-} else if cfg!(target_arch = "aarch64") {
-    CodeArch::MacArm64
-} else {
-    CodeArch::MacX64
-};
-
-/// A plug-in file: its code, and the effects its PiPLs describe.
-pub struct PluginFile {
-    pub library: PathBuf,
-    pub effects: Vec<PluginDescriptor>,
-}
-
 /// Reads a `.plugin` bundle or an `.aex` without running it.
 pub fn read_plugin(path: &Path) -> Result<PluginFile, Error> {
-    let mut effects = Vec::new();
-    let library = if path.is_dir() {
-        // macOS bundle: the executable is named like the bundle, its PiPLs
-        // are in the resource files.
-        let name = path
-            .file_stem()
-            .ok_or_else(|| load_error("no bundle name"))?;
-        let resources = path.join("Contents/Resources");
-        for entry in std::fs::read_dir(&resources).map_err(load_error)? {
-            let file = entry.map_err(load_error)?.path();
-            if file.extension().is_some_and(|e| e == "rsrc") {
-                let bytes = std::fs::read(&file).map_err(load_error)?;
-                for (_, pipl) in binary::mac_resources(&bytes, b"PiPL").map_err(load_error)? {
-                    let props = binary::properties(pipl, Order::Big).map_err(load_error)?;
-                    effects.push(binary::descriptor(&props, Order::Big).map_err(load_error)?);
-                }
-            }
-        }
-        path.join("Contents/MacOS").join(name)
-    } else {
-        let bytes = std::fs::read(path).map_err(load_error)?;
-        for (_, pipl) in binary::pe_resources(&bytes, "PiPL").map_err(load_error)? {
-            let props = binary::properties(pipl, Order::Little).map_err(load_error)?;
-            effects.push(binary::descriptor(&props, Order::Little).map_err(load_error)?);
-        }
-        path.to_owned()
-    };
-    Ok(PluginFile { library, effects })
+    binary::read_plugin(path).map_err(Error::Load)
 }
 
 // ---------------------------------------------------------------- handles
@@ -306,6 +266,19 @@ unsafe extern "C" fn suite_pixel_format(
     }
 }
 
+unsafe extern "C" fn set_options_button_name(
+    effect_ref: ae::PF_ProgPtr,
+    name: *const c_char,
+) -> ae::PF_Err {
+    // SAFETY: `effect_ref` is this command's `Call`; `name` a C string.
+    unsafe { call(effect_ref).options_button = Some(c_str(name)) };
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+static EFFECT_UI_SUITE: ae::PF_EffectUISuite1 = ae::PF_EffectUISuite1 {
+    PF_SetOptionsButtonName: Some(set_options_button_name),
+};
+
 static WORLD_SUITE: ae::PF_WorldSuite2 = ae::PF_WorldSuite2 {
     PF_NewWorld: Some(suite_new_world),
     PF_DisposeWorld: Some(suite_dispose_world),
@@ -352,6 +325,7 @@ unsafe extern "C" fn acquire_suite(
     let found: Option<*const c_void> = match name {
         n if n == ae::kPFHandleSuite => Some((&raw const HANDLE_SUITE).cast()),
         n if n == ae::kPFWorldSuite => Some((&raw const WORLD_SUITE).cast()),
+        n if n == ae::kPFEffectUISuite => Some((&raw const EFFECT_UI_SUITE).cast()),
         _ => None,
     };
     match found {
@@ -431,6 +405,13 @@ static BASIC_SUITE: ae::SPBasicSuite = ae::SPBasicSuite {
 struct Call {
     /// Parameters added during PARAMS_SETUP.
     added: Vec<ae::PF_ParamDef>,
+    /// Copies of the strings they point to, which plug-ins may free once
+    /// `add_param` returns.
+    strings: Vec<CString>,
+    /// The custom UI the plug-in registered (Effect Controls, comp window).
+    custom_ui: Option<ae::PF_CustomUIInfo>,
+    /// The label of the effect's Options button (its DO_DIALOG).
+    options_button: Option<String>,
 }
 
 /// # Safety
@@ -446,8 +427,41 @@ unsafe extern "C" fn add_param(
     def: ae::PF_ParamDefPtr,
 ) -> ae::PF_Err {
     // SAFETY: AE plug-ins pass a full PF_ParamDef.
-    unsafe { call(effect_ref).added.push(*def) };
+    let mut def = unsafe { *def };
+    // SAFETY: `effect_ref` is this command's `Call`.
+    let call = unsafe { call(effect_ref) };
+    // SAFETY: the member read is the one of the definition's type.
+    let label = unsafe {
+        match def.param_type {
+            t if t == ae::PF_Param_CHECKBOX => Some(&mut def.u.bd.u.nameptr),
+            t if t == ae::PF_Param_POPUP => Some(&mut def.u.pd.u.namesptr),
+            t if t == ae::PF_Param_BUTTON => Some(&mut def.u.button_d.u.namesptr),
+            _ => None,
+        }
+    };
+    if let Some(p) = label.filter(|p| !p.is_null()) {
+        // SAFETY: plug-ins give NUL-terminated strings.
+        let owned = unsafe { CStr::from_ptr(*p) }.to_owned();
+        *p = owned.as_ptr();
+        call.strings.push(owned);
+    }
+    call.added.push(def);
     ae::PF_Err_NONE as ae::PF_Err
+}
+
+unsafe extern "C" fn register_ui(
+    effect_ref: ae::PF_ProgPtr,
+    info: *mut ae::PF_CustomUIInfo,
+) -> ae::PF_Err {
+    // SAFETY: the plug-in passes its custom UI description for this call.
+    match unsafe { info.as_ref() } {
+        Some(info) => {
+            // SAFETY: `effect_ref` is this command's `Call`.
+            unsafe { call(effect_ref).custom_ui = Some(*info) };
+            ae::PF_Err_NONE as ae::PF_Err
+        }
+        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+    }
 }
 
 unsafe extern "C" fn abort(_: ae::PF_ProgPtr) -> ae::PF_Err {
@@ -530,10 +544,148 @@ unsafe extern "C" fn iterate16(
     unsafe { iterate_world(src, area, refcon, pix, dst) }
 }
 
+// ---------------------------------------------------------------- the rest
+
+/// The plug-in file this process serves (one per runner): where
+/// `get_platform_data` says its code and resources are.
+static PLUGIN_PATHS: std::sync::Mutex<Option<(PathBuf, PathBuf)>> = std::sync::Mutex::new(None);
+
+unsafe extern "C" fn get_platform_data(
+    _: ae::PF_ProgPtr,
+    which: ae::PF_PlatDataID,
+    data: *mut c_void,
+) -> ae::PF_Err {
+    let paths = PLUGIN_PATHS.lock().unwrap_or_else(|e| e.into_inner());
+    let (Some((exe, res)), false) = (paths.as_ref(), data.is_null()) else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    let path = match which as u32 {
+        x if x == ae::PF_PlatData_EXE_FILE_PATH_W as u32 => exe,
+        x if x == ae::PF_PlatData_RES_FILE_PATH_W as u32 => res,
+        _ => {
+            eprintln!("bae-aex-runner: platform data {which} is not provided");
+            return ae::PF_Err_UNRECOGNIZED_PARAM_TYPE as ae::PF_Err;
+        }
+    };
+    // UTF-16, NUL-terminated, in the plug-in's buffer of AEFX_MAX_PATH
+    // units (260 on Windows, the smallest).
+    let units: Vec<u16> = path
+        .to_string_lossy()
+        .encode_utf16()
+        .take(259)
+        .chain(Some(0))
+        .collect();
+    // SAFETY: the plug-in passes a buffer of at least 260 UTF-16 units.
+    unsafe { std::ptr::copy_nonoverlapping(units.as_ptr(), data.cast::<u16>(), units.len()) };
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+// The C library's own: AE gives plug-ins these through `utils->ansi`.
+#[cfg_attr(windows, link(name = "legacy_stdio_definitions"))]
+unsafe extern "C" {
+    fn atan(x: f64) -> f64;
+    fn atan2(y: f64, x: f64) -> f64;
+    fn ceil(x: f64) -> f64;
+    fn cos(x: f64) -> f64;
+    fn exp(x: f64) -> f64;
+    fn fabs(x: f64) -> f64;
+    fn floor(x: f64) -> f64;
+    fn fmod(x: f64, y: f64) -> f64;
+    fn hypot(x: f64, y: f64) -> f64;
+    fn log(x: f64) -> f64;
+    fn log10(x: f64) -> f64;
+    fn pow(x: f64, y: f64) -> f64;
+    fn sin(x: f64) -> f64;
+    fn sqrt(x: f64) -> f64;
+    fn tan(x: f64) -> f64;
+    fn asin(x: f64) -> f64;
+    fn acos(x: f64) -> f64;
+    fn sprintf(buf: *mut c_char, format: *const c_char, ...) -> std::ffi::c_int;
+    fn strcpy(dst: *mut c_char, src: *const c_char) -> *mut c_char;
+}
+
+/// A callback the runner does not provide yet: says so and fails, instead
+/// of the plug-in calling a null pointer.
+macro_rules! missing {
+    ($($slot:ident).+) => {{
+        unsafe extern "C" fn stub() -> ae::PF_Err {
+            eprintln!(
+                "bae-aex-runner: callback not provided: {}",
+                stringify!($($slot).+)
+            );
+            ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
+        }
+        // The target is the type of whichever slot the stub fills.
+        #[allow(clippy::missing_transmute_annotations)]
+        // SAFETY: every callback returns PF_Err in the return register and
+        // its arguments are the caller's to clean up; the stub reads none.
+        let slot = unsafe { std::mem::transmute::<unsafe extern "C" fn() -> ae::PF_Err, _>(stub) };
+        Some(slot)
+    }};
+}
+
 fn util_callbacks() -> ae::_PF_UtilCallbacks {
-    // SAFETY: an all-null callback table is a valid value; the ones the
-    // runner provides are filled in below.
+    // SAFETY: an all-null callback table is a valid value; every slot is
+    // filled in below.
     let mut u: ae::_PF_UtilCallbacks = unsafe { std::mem::zeroed() };
+    u.begin_sampling = missing!(begin_sampling);
+    u.subpixel_sample = missing!(subpixel_sample);
+    u.area_sample = missing!(area_sample);
+    u.end_sampling = missing!(end_sampling);
+    u.composite_rect = missing!(composite_rect);
+    u.blend = missing!(blend);
+    u.convolve = missing!(convolve);
+    u.copy = missing!(copy);
+    u.fill = missing!(fill);
+    u.gaussian_kernel = missing!(gaussian_kernel);
+    u.premultiply = missing!(premultiply);
+    u.premultiply_color = missing!(premultiply_color);
+    u.iterate_origin = missing!(iterate_origin);
+    u.iterate_lut = missing!(iterate_lut);
+    u.transfer_rect = missing!(transfer_rect);
+    u.transform_world = missing!(transform_world);
+    u.get_callback_addr = missing!(get_callback_addr);
+    u.app = missing!(app);
+    u.get_platform_data = Some(get_platform_data);
+    u.iterate_origin_non_clip_src = missing!(iterate_origin_non_clip_src);
+    u.iterate_generic = missing!(iterate_generic);
+    u.subpixel_sample16 = missing!(subpixel_sample16);
+    u.area_sample16 = missing!(area_sample16);
+    u.fill16 = missing!(fill16);
+    u.premultiply_color16 = missing!(premultiply_color16);
+    u.iterate_origin16 = missing!(iterate_origin16);
+    u.iterate_origin_non_clip_src16 = missing!(iterate_origin_non_clip_src16);
+    u.get_pixel_data8 = missing!(get_pixel_data8);
+    u.get_pixel_data16 = missing!(get_pixel_data16);
+    let c = &mut u.colorCB;
+    c.RGBtoHLS = missing!(colorCB.RGBtoHLS);
+    c.HLStoRGB = missing!(colorCB.HLStoRGB);
+    c.RGBtoYIQ = missing!(colorCB.RGBtoYIQ);
+    c.YIQtoRGB = missing!(colorCB.YIQtoRGB);
+    c.Luminance = missing!(colorCB.Luminance);
+    c.Hue = missing!(colorCB.Hue);
+    c.Lightness = missing!(colorCB.Lightness);
+    c.Saturation = missing!(colorCB.Saturation);
+    let a = &mut u.ansi;
+    a.atan = Some(atan);
+    a.atan2 = Some(atan2);
+    a.ceil = Some(ceil);
+    a.cos = Some(cos);
+    a.exp = Some(exp);
+    a.fabs = Some(fabs);
+    a.floor = Some(floor);
+    a.fmod = Some(fmod);
+    a.hypot = Some(hypot);
+    a.log = Some(log);
+    a.log10 = Some(log10);
+    a.pow = Some(pow);
+    a.sin = Some(sin);
+    a.sqrt = Some(sqrt);
+    a.tan = Some(tan);
+    a.asin = Some(asin);
+    a.acos = Some(acos);
+    a.sprintf = Some(sprintf);
+    a.strcpy = Some(strcpy);
     u.iterate = Some(iterate8);
     u.iterate16 = Some(iterate16);
     u.new_world = Some(util_new_world);
@@ -568,6 +720,8 @@ pub struct Module {
     pub out_flags2: u32,
     /// Parameter definitions, the input layer first.
     params: Vec<ae::PF_ParamDef>,
+    /// The strings `params` point to.
+    _strings: Vec<CString>,
     // Last: the code stays loaded until everything above is gone.
     _library: libloading::Library,
 }
@@ -589,6 +743,13 @@ impl Module {
             .ok_or_else(|| load_error(format!("{}: no {ARCH:?} code", path.display())))?
             .symbol
             .clone();
+        let resources = if path.is_dir() {
+            path.join("Contents/Resources")
+        } else {
+            path.to_owned()
+        };
+        *PLUGIN_PATHS.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((file.library.clone(), resources));
         // SAFETY: loading a plug-in runs its initialisers; that is what this
         // process is for.
         let library = unsafe { libloading::Library::new(&file.library) }.map_err(load_error)?;
@@ -603,6 +764,7 @@ impl Module {
             out_flags: 0,
             out_flags2: 0,
             params: Vec::new(),
+            _strings: Vec::new(),
             _library: library,
         };
         let out = module.command(
@@ -619,7 +781,60 @@ impl Module {
         setup.added.push(unsafe { std::mem::zeroed() });
         module.command(ae::PF_Cmd_PARAMS_SETUP as u32, "PARAMS_SETUP", &mut setup)?;
         module.params = setup.added;
+        module._strings = setup.strings;
         Ok(module)
+    }
+
+    /// What the effect can do, from the flags it reported at global setup.
+    pub fn caps(&self) -> EffectCaps {
+        let f = |bit| self.out_flags & bit as u32 != 0;
+        let g = |bit| self.out_flags2 & bit as u32 != 0;
+        EffectCaps {
+            smart_render: g(ae::PF_OutFlag2_SUPPORTS_SMART_RENDER),
+            deep_color: f(ae::PF_OutFlag_DEEP_COLOR_AWARE),
+            float_color: g(ae::PF_OutFlag2_FLOAT_COLOR_AWARE),
+            gpu_render_f32: g(ae::PF_OutFlag2_SUPPORTS_GPU_RENDER_F32),
+            gpu_directx: g(ae::PF_OutFlag2_SUPPORTS_DIRECTX_RENDERING),
+            threaded_rendering: g(ae::PF_OutFlag2_SUPPORTS_THREADED_RENDERING),
+            mutable_render_sequence_data: g(ae::PF_OutFlag2_MUTABLE_RENDER_SEQUENCE_DATA_SLOWER),
+            get_flattened_sequence_data: g(ae::PF_OutFlag2_SUPPORTS_GET_FLATTENED_SEQUENCE_DATA),
+            wide_time_input: f(ae::PF_OutFlag_WIDE_TIME_INPUT),
+            automatic_wide_time_input: g(ae::PF_OutFlag2_AUTOMATIC_WIDE_TIME_INPUT),
+            non_param_vary: f(ae::PF_OutFlag_NON_PARAM_VARY),
+            pixel_independent: f(ae::PF_OutFlag_PIX_INDEPENDENT),
+            uses_shutter_angle: f(ae::PF_OutFlag_I_USE_SHUTTER_ANGLE),
+            uses_3d_camera: g(ae::PF_OutFlag2_I_USE_3D_CAMERA),
+            uses_3d_lights: g(ae::PF_OutFlag2_I_USE_3D_LIGHTS),
+            uses_comp_timecode: g(ae::PF_OutFlag2_I_USE_TIMECODE),
+            depends_on_unreferenced_masks: g(ae::PF_OutFlag2_DEPENDS_ON_UNREFERENCED_MASKS),
+            mix_guid_dependencies: g(ae::PF_OutFlag2_I_MIX_GUID_DEPENDENCIES),
+            output_is_watermarked: g(ae::PF_OutFlag2_OUTPUT_IS_WATERMARKED),
+            reveals_zero_alpha: g(ae::PF_OutFlag2_REVEALS_ZERO_ALPHA),
+            preserves_fully_opaque_pixels: g(ae::PF_OutFlag2_PRESERVES_FULLY_OPAQUE_PIXELS),
+            doesnt_need_empty_pixels: g(ae::PF_OutFlag2_DOESNT_NEED_EMPTY_PIXELS),
+            query_dynamic_flags: g(ae::PF_OutFlag2_SUPPORTS_QUERY_DYNAMIC_FLAGS),
+            expands_buffer: f(ae::PF_OutFlag_I_EXPAND_BUFFER),
+            shrinks_buffer: f(ae::PF_OutFlag_I_SHRINK_BUFFER),
+            uses_output_extent: f(ae::PF_OutFlag_USE_OUTPUT_EXTENT),
+            writes_input_buffer: f(ae::PF_OutFlag_I_WRITE_INPUT_BUFFER),
+            custom_ui: f(ae::PF_OutFlag_CUSTOM_UI),
+            send_update_params_ui: f(ae::PF_OutFlag_SEND_UPDATE_PARAMS_UI),
+            has_dialog: f(ae::PF_OutFlag_I_DO_DIALOG),
+            param_group_start_collapsed: g(ae::PF_OutFlag2_PARAM_GROUP_START_COLLAPSED_FLAG),
+            keep_resource_open: f(ae::PF_OutFlag_KEEP_RESOURCE_OPEN),
+            has_external_dependencies: f(ae::PF_OutFlag_I_HAVE_EXTERNAL_DEPENDENCIES),
+            obsolete: f(ae::PF_OutFlag_I_AM_OBSOLETE),
+            deprecated: g(ae::PF_OutFlag2_I_AM_DEPRECATED),
+            strings_utf8: false,
+            audio: AudioCaps {
+                effect_too: f(ae::PF_OutFlag_AUDIO_EFFECT_TOO),
+                effect_only: f(ae::PF_OutFlag_AUDIO_EFFECT_ONLY),
+                float_only: f(ae::PF_OutFlag_AUDIO_FLOAT_ONLY),
+                iir: f(ae::PF_OutFlag_AUDIO_IIR),
+                synthesizes: f(ae::PF_OutFlag_I_SYNTHESIZE_AUDIO),
+                uses_audio: f(ae::PF_OutFlag_I_USE_AUDIO),
+            },
+        }
     }
 
     /// The parameters BAE shows (the input layer left out).
@@ -639,6 +854,12 @@ impl Module {
         d.inter.add_param = Some(add_param);
         d.inter.abort = Some(abort);
         d.inter.progress = Some(progress);
+        d.inter.checkout_param = missing!(inter.checkout_param);
+        d.inter.checkin_param = missing!(inter.checkin_param);
+        d.inter.register_ui = Some(register_ui);
+        d.inter.checkout_layer_audio = missing!(inter.checkout_layer_audio);
+        d.inter.checkin_layer_audio = missing!(inter.checkin_layer_audio);
+        d.inter.get_audio_data = missing!(inter.get_audio_data);
         d.utils = (&raw const *self.utils).cast_mut();
         d.effect_ref = (call as *mut Call).cast();
         d.quality = ae::PF_Quality_HI as _;
@@ -724,6 +945,7 @@ impl Module {
         &self,
         instance: &mut Instance,
         at: FrameTime,
+        scale: f64,
         values: &[ParamValue],
         input: &mut World<'_>,
         output: &mut World<'_>,
@@ -743,6 +965,12 @@ impl Module {
         in_data.time_step = at.step;
         in_data.local_time_step = at.step;
         in_data.time_scale = at.scale;
+        let downsample = ae::PF_RationalScale {
+            num: (scale * 65536.0).round() as i32,
+            den: 65536,
+        };
+        in_data.downsample_x = downsample;
+        in_data.downsample_y = downsample;
         in_data.width = input.width as i32;
         in_data.height = input.height as i32;
         in_data.extent_hint = ae::PF_Rect {
@@ -1016,5 +1244,32 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
         },
         custom_ui_size: (has(ui, ae::PF_PUI_TOPIC as i64) || has(ui, ae::PF_PUI_CONTROL as i64))
             .then_some((def.ui_width as u16, def.ui_height as u16)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_survive_plug_ins_reusing_their_strings_after_add_param() {
+        let mut call = Call::default();
+        let effect_ref: ae::PF_ProgPtr = (&mut call as *mut Call).cast();
+        let mut label = *b"Make Slower|Make Jaggy\0";
+        let names = label.as_mut_ptr();
+        // SAFETY: an all-zero PF_ParamDef is valid; the popup's members are set.
+        let mut def: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+        def.param_type = ae::PF_Param_POPUP;
+        def.u.pd.num_choices = 2;
+        def.u.pd.u.namesptr = names.cast();
+        // SAFETY: `effect_ref` is a live `Call`; `def` is a full definition.
+        unsafe { add_param(effect_ref, 0, &mut def) };
+        // SAFETY: `names` points into `label`. The plug-in reuses its buffer.
+        unsafe { *names = 0 };
+        let kind = descriptor(1, &call.added[0]).kind;
+        assert!(
+            matches!(&kind, ParamKind::Popup { choices, .. } if choices.len() == 2),
+            "{kind:?}"
+        );
     }
 }

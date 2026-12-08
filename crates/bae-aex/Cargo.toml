@@ -1,0 +1,26 @@
+[package]
+name = "bae-aex"
+description = "After Effects effect plug-ins in BAE: installed effects found, described and registered like BAE's own, rendered through bae-aex-runner."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bae-aex-host.workspace = true
+bae-app.workspace = true
+bae-gpu.workspace = true
+bae-model.workspace = true
+bae-platform.workspace = true
+bae-plugin.workspace = true
+bae-render.workspace = true
+half.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

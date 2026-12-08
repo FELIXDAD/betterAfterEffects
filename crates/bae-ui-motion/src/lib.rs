@@ -318,6 +318,14 @@ impl AppModule for MotionUiModule {
                 }
             }
         });
+        // Plug-in effects load after startup (AE plug-ins in the background):
+        // the Effect menu follows the effect registry.
+        let defs = app.registry::<bae_model::EffectDef>();
+        effects::publish_plugin_menu(&defs, &menu, &owner, menus::WORKSPACE);
+        let watched = defs.clone();
+        defs.subscribe(move |_| {
+            effects::publish_plugin_menu(&watched, &menu, &owner, menus::WORKSPACE);
+        });
     }
 
     fn finish(&self, app: &mut AppBuilder) {

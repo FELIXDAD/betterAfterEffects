@@ -82,6 +82,7 @@ pub mod pipl;
 pub mod pixel;
 pub mod process;
 pub mod resolve;
+pub mod scan;
 pub mod selector;
 pub mod sequence;
 pub mod shaders;
