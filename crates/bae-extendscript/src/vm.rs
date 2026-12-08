@@ -6,6 +6,7 @@
 //! when no native function is waiting on a reentrant call, so values a
 //! native holds in Rust variables stay alive.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -131,6 +132,9 @@ pub struct Vm {
     pub names: Names,
     stack: Vec<Value>,
     frames: Vec<Frame>,
+    /// The top frame's program counter (`Frame::pc` holds it for the
+    /// frames below).
+    pc: usize,
     reentry: u32,
     /// Set from another thread to stop the running script.
     pub interrupt: Arc<AtomicBool>,
@@ -205,6 +209,7 @@ impl Vm {
             interrupt: Arc::new(AtomicBool::new(false)),
             deadline: None,
             ticks: 0,
+            pc: 0,
             file: Rc::from(""),
             throw_line: 0,
         };
@@ -298,7 +303,7 @@ impl Vm {
     pub fn current_line(&self) -> u32 {
         self.frames
             .last()
-            .map_or(0, |f| f.code.line_at(f.pc.saturating_sub(1)))
+            .map_or(0, |f| f.code.line_at(self.pc.saturating_sub(1)))
     }
 
     // ------------------------------------------------------------ conversions
@@ -621,9 +626,9 @@ impl Vm {
             _ => {}
         }
         // Read-only own or inherited properties are not written (ES3).
-        if let Some(p) = self.heap.get(o).props.get(key) {
+        if let Some(p) = self.heap.get_mut(o).props.get_mut(key) {
             if p.flags & READ_ONLY == 0 {
-                self.heap.get_mut(o).props.get_mut(key).unwrap().value = v;
+                p.value = v;
             }
             return Ok(());
         }
@@ -1139,6 +1144,9 @@ impl Vm {
         let base = self.stack.len();
         self.stack
             .resize(base + code.registers as usize, Value::Undefined);
+        for &(r, n) in &code.consts {
+            self.stack[base + r as usize] = Value::Number(n);
+        }
         let mut scope = env;
         let mut variables = variables;
         let mut own_env = None;
@@ -1197,6 +1205,10 @@ impl Vm {
             dst,
             entry,
         };
+        if let Some(top) = self.frames.last_mut() {
+            top.pc = self.pc;
+        }
+        self.pc = 0;
         self.frames.push(frame);
         for (i, slot) in code.params.iter().enumerate() {
             let v = args.get(i).cloned().unwrap_or(Value::Undefined);
@@ -1383,7 +1395,7 @@ impl Vm {
     fn unwind(&mut self, exception: Value) -> Result<Option<Value>, Value> {
         loop {
             let frame = self.frames.last_mut().expect("frame");
-            let pc = frame.pc.saturating_sub(1) as u32;
+            let pc = self.pc.saturating_sub(1) as u32;
             let handler = frame
                 .code
                 .handlers
@@ -1394,7 +1406,7 @@ impl Vm {
                 .cloned();
             if let Some(h) = handler {
                 let base = frame.base;
-                frame.pc = h.target as usize;
+                self.pc = h.target as usize;
                 let scope = self.stack[base + h.scope as usize].as_object();
                 self.frames.last_mut().unwrap().scope = scope;
                 self.stack[base + h.reg as usize] = exception;
@@ -1402,28 +1414,81 @@ impl Vm {
             }
             let frame = self.frames.pop().expect("frame");
             self.stack.truncate(frame.base);
+            self.resume_caller();
             if frame.entry {
                 return Err(exception);
             }
         }
     }
 
+    /// A global variable, found through an instruction's inline `cache`.
+    fn get_global(&mut self, cache: &Cell<u32>, a: Atom) -> Result<Value, Value> {
+        let key = Key::Atom(a);
+        let props = &mut self.heap.get_mut(self.realm.global).props;
+        if let Some(p) = props.at(cache.get() as usize, key) {
+            return Ok(p.value.clone());
+        }
+        if let Some(i) = props.find(key) {
+            cache.set(i as u32);
+            return Ok(props.at(i, key).unwrap().value.clone());
+        }
+        self.get_name(None, a, false)
+    }
+
+    fn set_global(&mut self, cache: &Cell<u32>, a: Atom, v: Value) -> Result<(), Value> {
+        let g = self.realm.global;
+        let key = Key::Atom(a);
+        let props = &mut self.heap.get_mut(g).props;
+        let i = match props.at(cache.get() as usize, key) {
+            Some(_) => cache.get() as usize,
+            None => match props.find(key) {
+                Some(i) => {
+                    cache.set(i as u32);
+                    i
+                }
+                None => return self.put(g, key, v),
+            },
+        };
+        let p = props.at(i, key).unwrap();
+        if p.flags & READ_ONLY == 0 {
+            p.value = v;
+        }
+        Ok(())
+    }
+
     /// Runs one instruction; `Some` when the entry frame returned.
     fn step(&mut self) -> Result<Option<Value>, Value> {
-        let frame = self.frames.last_mut().expect("frame");
+        let frame = self.frames.last().expect("frame");
         let code = frame.code.clone();
         let base = frame.base;
-        let mut pc = frame.pc;
+        let mut pc = self.pc;
         macro_rules! reg {
             ($r:expr) => {
                 self.stack[base + $r as usize]
             };
         }
+        // Backward jumps are where loops can be interrupted and collect.
+        macro_rules! jump {
+            ($t:expr) => {{
+                let t = $t as usize;
+                if t < pc {
+                    if self.interrupted() {
+                        return self.throw(ErrorKind::Internal, "Execution halted");
+                    }
+                    if self.reentry == 0 && self.heap.wants_gc() {
+                        self.pc = t;
+                        self.collect();
+                        return Ok(None);
+                    }
+                }
+                pc = t;
+            }};
+        }
         // A batch of instructions without leaving this function.
         loop {
             let op = code.ops[pc];
             pc += 1;
-            self.frames.last_mut().unwrap().pc = pc;
+            self.pc = pc;
             match op {
                 Op::Undefined(r) => reg!(r) = Value::Undefined,
                 Op::Null(r) => reg!(r) = Value::Null,
@@ -1443,17 +1508,35 @@ impl Vm {
                     let v = reg!(r).clone();
                     self.store(Slot::Env { depth, index }, v)?;
                 }
-                Op::GetGlobal(r, a) => {
-                    let g = self.realm.global;
-                    reg!(r) = match self.get_own(g, Key::Atom(a)) {
-                        Some(v) => v,
-                        None => self.get_name(None, a, false)?,
-                    };
-                }
+                Op::GetGlobal(r, a) => reg!(r) = self.get_global(&code.cache[pc - 1], a)?,
                 Op::SetGlobal(a, r) => {
                     let v = reg!(r).clone();
-                    let g = self.realm.global;
-                    self.put(g, Key::Atom(a), v)?;
+                    self.set_global(&code.cache[pc - 1], a, v)?;
+                }
+                Op::IncGlobal(a) | Op::DecGlobal(a) => {
+                    let delta = if matches!(op, Op::IncGlobal(_)) {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    let cache = &code.cache[pc - 1];
+                    let n = match self.get_global(cache, a)? {
+                        Value::Number(n) => n,
+                        other => self.to_number(&other)?,
+                    };
+                    self.set_global(cache, a, Value::Number(n + delta))?;
+                }
+                Op::SetGlobalBinary(op, a, x, y) => {
+                    let v = match (&reg!(x), &reg!(y)) {
+                        (Value::Number(x), Value::Number(y)) if op == BinaryOp::Add => {
+                            Value::Number(x + y)
+                        }
+                        _ => {
+                            let (x, y) = (reg!(x).clone(), reg!(y).clone());
+                            self.binary(op, &x, &y)?
+                        }
+                    };
+                    self.set_global(&code.cache[pc - 1], a, v)?;
                 }
                 Op::GetName(r, a) => {
                     let scope = self.frames.last().unwrap().scope;
@@ -1547,6 +1630,17 @@ impl Vm {
                     let v = reg!(s).clone();
                     reg!(d) = Value::Number(self.to_number(&v)?);
                 }
+                Op::Inc(r) | Op::Dec(r) => {
+                    let delta = if matches!(op, Op::Inc(_)) { 1.0 } else { -1.0 };
+                    let n = match &reg!(r) {
+                        Value::Number(n) => *n,
+                        other => {
+                            let v = other.clone();
+                            self.to_number(&v)?
+                        }
+                    };
+                    reg!(r) = Value::Number(n + delta);
+                }
                 Op::Binary(op, d, a, b) => {
                     let r = match (&reg!(a), &reg!(b)) {
                         (Value::Number(x), Value::Number(y)) if op == BinaryOp::Add => {
@@ -1562,29 +1656,40 @@ impl Vm {
                     };
                     reg!(d) = r;
                 }
-                Op::Jump(t) => {
-                    if (t as usize) < pc {
-                        if self.interrupted() {
-                            return self.throw(ErrorKind::Internal, "Execution halted");
-                        }
-                        pc = t as usize;
-                        self.frames.last_mut().unwrap().pc = pc;
-                        self.safe_point();
-                        return Ok(None);
-                    }
-                    pc = t as usize;
-                }
+                Op::Jump(t) => jump!(t),
                 Op::JumpIfTrue(r, t) => {
                     if self.to_boolean(&reg!(r)) {
-                        if (t as usize) < pc && self.interrupted() {
-                            return self.throw(ErrorKind::Internal, "Execution halted");
-                        }
-                        pc = t as usize;
+                        jump!(t);
                     }
                 }
                 Op::JumpIfFalse(r, t) => {
                     if !self.to_boolean(&reg!(r)) {
-                        pc = t as usize;
+                        jump!(t);
+                    }
+                }
+                Op::Branch {
+                    op,
+                    a,
+                    b,
+                    when,
+                    target,
+                } => {
+                    let holds = match (&reg!(a), &reg!(b)) {
+                        (Value::Number(x), Value::Number(y)) => match op {
+                            BinaryOp::Lt => x < y,
+                            BinaryOp::Le => x <= y,
+                            BinaryOp::Gt => x > y,
+                            BinaryOp::Ge => x >= y,
+                            BinaryOp::Eq | BinaryOp::StrictEq => x == y,
+                            _ => x != y,
+                        },
+                        _ => {
+                            let (x, y) = (reg!(a).clone(), reg!(b).clone());
+                            matches!(self.binary(op, &x, &y)?, Value::Bool(true))
+                        }
+                    };
+                    if holds == when {
+                        jump!(target);
                     }
                 }
                 Op::Call {
@@ -1783,11 +1888,18 @@ impl Vm {
         }
     }
 
+    fn resume_caller(&mut self) {
+        if let Some(top) = self.frames.last() {
+            self.pc = top.pc;
+        }
+    }
+
     /// Pops the current frame with result `v`; `Some` when it was the
     /// entry frame.
     fn return_from_frame(&mut self, v: Value) -> Option<Value> {
         let frame = self.frames.pop().expect("frame");
         self.stack.truncate(frame.base);
+        self.resume_caller();
         let v = if frame.construct && !matches!(v, Value::Object(_)) {
             frame.this
         } else {

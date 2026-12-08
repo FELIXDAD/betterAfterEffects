@@ -49,6 +49,11 @@ pub enum Op {
     SetEnv(u16, u16, Reg),
     GetGlobal(Reg, Atom),
     SetGlobal(Atom, Reg),
+    /// `name++` / `name--` on a global, as a statement.
+    IncGlobal(Atom),
+    DecGlobal(Atom),
+    /// `global = a op b` (a compound assignment statement).
+    SetGlobalBinary(BinaryOp, Atom, Reg, Reg),
     GetName(Reg, Atom),
     SetName(Atom, Reg),
     /// `typeof name`: undefined instead of a ReferenceError.
@@ -72,10 +77,21 @@ pub enum Op {
     Closure(Reg, u32),
     Unary(UnaryOp, Reg, Reg),
     ToNumber(Reg, Reg),
+    /// `r = ToNumber(r) ± 1` in place.
+    Inc(Reg),
+    Dec(Reg),
     Binary(BinaryOp, Reg, Reg, Reg),
     Jump(u32),
     JumpIfTrue(Reg, u32),
     JumpIfFalse(Reg, u32),
+    /// Jumps when the comparison `a op b` is `when`.
+    Branch {
+        op: BinaryOp,
+        a: Reg,
+        b: Reg,
+        when: bool,
+        target: u32,
+    },
     /// `dst = func.call(this, args[0 .. argc])`.
     Call {
         dst: Reg,
@@ -136,6 +152,8 @@ pub struct Code {
     pub functions: Vec<Rc<Code>>,
     pub handlers: Vec<Handler>,
     pub registers: u16,
+    /// Number literals used as operands, preloaded into their registers.
+    pub consts: Vec<(Reg, f64)>,
     /// Where each parameter goes on entry.
     pub params: Vec<Slot>,
     /// Captured variables: an environment of this size is made on entry.
@@ -151,6 +169,9 @@ pub struct Code {
     /// A named function expression's own name.
     pub callee: Option<Slot>,
     pub param_count: u16,
+    /// Per instruction: where a global it reads or writes was last found
+    /// in the global object.
+    pub cache: Box<[std::cell::Cell<u32>]>,
     pub line: u32,
     pub is_script: bool,
     /// Eval code: its variables go to the caller's variable object.
@@ -184,6 +205,16 @@ struct Info {
     dynamic: bool,
     /// Names nested functions reference that are not their own.
     free_in_nested: HashSet<Name>,
+    /// Number literals used as operands of binary operators.
+    numbers: Vec<f64>,
+}
+
+fn add_number(info: &mut Info, e: &Expr) {
+    if let Expr::Lit(Lit::Number(n)) = e
+        && !info.numbers.iter().any(|m| m.to_bits() == n.to_bits())
+    {
+        info.numbers.push(*n);
+    }
 }
 
 fn add(list: &mut Vec<Name>, n: &Name) {
@@ -372,7 +403,13 @@ fn expr_info(e: &Expr, info: &mut Info) {
             args.iter().for_each(|e| expr_info(e, info));
         }
         Expr::Unary(_, e) | Expr::Update { target: e, .. } => expr_info(e, info),
-        Expr::Binary(_, a, b) | Expr::Logical(_, a, b) => {
+        Expr::Binary(_, a, b) => {
+            add_number(info, a);
+            add_number(info, b);
+            expr_info(a, info);
+            expr_info(b, info);
+        }
+        Expr::Logical(_, a, b) => {
             expr_info(a, info);
             expr_info(b, info);
         }
@@ -381,7 +418,10 @@ fn expr_info(e: &Expr, info: &mut Info) {
             expr_info(b, info);
             expr_info(c, info);
         }
-        Expr::Assign { target, value, .. } => {
+        Expr::Assign { op, target, value } => {
+            if op.is_some() {
+                add_number(info, value);
+            }
             expr_info(target, info);
             expr_info(value, info);
         }
@@ -439,9 +479,6 @@ struct FnCompiler<'a> {
     is_script: bool,
     has_env: bool,
     pending_labels: Vec<Name>,
-    /// Script and eval code: the register expression statements leave
-    /// their value in (the completion value).
-    completion: Option<Reg>,
 }
 
 type R<T> = Result<T, SyntaxError>;
@@ -495,6 +532,7 @@ fn compile_function(
             functions: Vec::new(),
             handlers: Vec::new(),
             registers: 0,
+            consts: Vec::new(),
             params: Vec::new(),
             env_names: Rc::from(Vec::new()),
             dynamic: dynamic && !is_script && !is_eval,
@@ -503,6 +541,7 @@ fn compile_function(
             arguments: None,
             callee: None,
             param_count: f.params.len() as u16,
+            cache: Box::new([]),
             line: f.line,
             is_script,
             is_eval,
@@ -518,7 +557,6 @@ fn compile_function(
         is_script,
         has_env: false,
         pending_labels: Vec::new(),
-        completion: None,
     };
     if is_script || dynamic {
         // Variables are properties: global ones for a script, of the
@@ -616,16 +654,29 @@ fn compile_function(
             c.code.declared.push((index, s));
         }
     }
+    for n in &info.numbers {
+        let r = c.next_reg;
+        c.next_reg += 1;
+        c.code.consts.push((r, *n));
+    }
     let body = f.body.clone();
-    if is_script || is_eval {
+    // Script and eval code end with the value of their last top-level
+    // expression statement (a script's result).
+    let completion = (is_script || is_eval).then(|| {
         let r = c.temp();
         c.emit(Op::Undefined(r));
-        c.completion = Some(r);
-    }
+        r
+    });
     for s in &body {
-        c.statement(s)?;
+        match (&s.kind, completion) {
+            (StmtKind::Expr(e), Some(r)) => {
+                c.at_line(s.line);
+                c.expr(e, r)?;
+            }
+            _ => c.statement(s)?,
+        }
     }
-    let r = match c.completion {
+    let r = match completion {
         Some(r) => r,
         None => {
             let r = c.temp();
@@ -635,6 +686,9 @@ fn compile_function(
     };
     c.emit(Op::Return(r));
     c.code.registers = c.code.registers.max(c.next_reg).max(1);
+    c.code.cache = (0..c.code.ops.len())
+        .map(|_| std::cell::Cell::new(u32::MAX))
+        .collect();
     Ok(Rc::new(c.code))
 }
 
@@ -676,9 +730,11 @@ impl FnCompiler<'_> {
 
     fn patch(&mut self, at: usize, target: u32) {
         match &mut self.code.ops[at] {
-            Op::Jump(t) | Op::JumpIfTrue(_, t) | Op::JumpIfFalse(_, t) | Op::NextKey(_, _, t) => {
-                *t = target
-            }
+            Op::Jump(t)
+            | Op::JumpIfTrue(_, t)
+            | Op::JumpIfFalse(_, t)
+            | Op::NextKey(_, _, t)
+            | Op::Branch { target: t, .. } => *t = target,
             _ => unreachable!("not a jump"),
         }
     }
@@ -790,13 +846,7 @@ impl FnCompiler<'_> {
         let labels = std::mem::take(&mut self.pending_labels);
         match &s.kind {
             StmtKind::Empty | StmtKind::Debugger | StmtKind::Function(_) => {}
-            StmtKind::Expr(e) => match self.completion {
-                Some(r) => self.expr(e, r)?,
-                None => {
-                    let r = self.temp();
-                    self.expr(e, r)?;
-                }
-            },
+            StmtKind::Expr(e) => self.effect(e)?,
             StmtKind::Var { decls, .. } => self.declarations(decls)?,
             StmtKind::Block(body) => {
                 if labels.is_empty() {
@@ -817,37 +867,30 @@ impl FnCompiler<'_> {
                 then,
                 otherwise,
             } => {
-                let r = self.temp();
-                self.expr(test, r)?;
-                let skip = self.emit(Op::JumpIfFalse(r, 0));
-                self.release(mark);
+                let skip = self.branch(test, false)?;
                 self.statement(then)?;
                 match otherwise {
                     Some(o) => {
                         let end = self.emit(Op::Jump(0));
-                        let at = self.pc();
-                        self.patch(skip, at);
+                        self.patch_here(skip);
                         self.statement(o)?;
                         let at = self.pc();
                         self.patch(end, at);
                     }
-                    None => {
-                        let at = self.pc();
-                        self.patch(skip, at);
-                    }
+                    None => self.patch_here(skip),
                 }
             }
+            // Loops test at the bottom: one jump per iteration.
             StmtKind::While { test, body } => {
+                let enter = self.emit(Op::Jump(0));
                 let top = self.pc();
-                let r = self.temp();
-                self.expr(test, r)?;
-                let exit = self.emit(Op::JumpIfFalse(r, 0));
-                self.release(mark);
-                self.loop_body(labels, body, top)?;
-                self.emit(Op::Jump(top));
-                let at = self.pc();
-                self.patch(exit, at);
-                self.end_loop(at, top);
+                self.loop_body(labels, body)?;
+                let cont = self.pc();
+                self.patch(enter, cont);
+                self.at_line(s.line);
+                self.branch_to(test, true, top)?;
+                let end = self.pc();
+                self.end_loop(end, cont);
             }
             StmtKind::DoWhile { body, test } => {
                 let top = self.pc();
@@ -858,10 +901,8 @@ impl FnCompiler<'_> {
                 });
                 self.statement(body)?;
                 let cont = self.pc();
-                let r = self.temp();
-                self.expr(test, r)?;
-                self.emit(Op::JumpIfTrue(r, top));
-                self.release(mark);
+                self.at_line(s.line);
+                self.branch_to(test, true, top)?;
                 let end = self.pc();
                 self.end_loop(end, cont);
             }
@@ -880,34 +921,25 @@ impl FnCompiler<'_> {
                     }
                     None => {}
                 }
+                let enter = test.is_some().then(|| self.emit(Op::Jump(0)));
                 let top = self.pc();
-                let exit = match test {
-                    Some(t) => {
-                        let r = self.temp();
-                        self.expr(t, r)?;
-                        let j = self.emit(Op::JumpIfFalse(r, 0));
-                        self.release(mark);
-                        Some(j)
-                    }
-                    None => None,
-                };
-                self.exits.push(Exit::Loop {
-                    labels,
-                    breaks: Vec::new(),
-                    continues: Vec::new(),
-                });
-                self.statement(body)?;
+                self.loop_body(labels, body)?;
                 let cont = self.pc();
+                self.at_line(s.line);
                 if let Some(u) = update {
-                    let r = self.temp();
-                    self.expr(u, r)?;
-                    self.release(mark);
+                    self.effect(u)?;
                 }
-                self.emit(Op::Jump(top));
+                match (test, enter) {
+                    (Some(t), Some(enter)) => {
+                        let at = self.pc();
+                        self.patch(enter, at);
+                        self.branch_to(t, true, top)?;
+                    }
+                    _ => {
+                        self.emit(Op::Jump(top));
+                    }
+                }
                 let end = self.pc();
-                if let Some(j) = exit {
-                    self.patch(j, end);
-                }
                 self.end_loop(end, cont);
             }
             StmtKind::ForIn {
@@ -1038,13 +1070,82 @@ impl FnCompiler<'_> {
         Ok(())
     }
 
-    fn loop_body(&mut self, labels: Vec<Name>, body: &Stmt, _top: u32) -> R<()> {
+    fn loop_body(&mut self, labels: Vec<Name>, body: &Stmt) -> R<()> {
         self.exits.push(Exit::Loop {
             labels,
             breaks: Vec::new(),
             continues: Vec::new(),
         });
         self.statement(body)
+    }
+
+    /// Jumps taken when `test` is `when`, to be patched.
+    fn branch(&mut self, test: &Expr, when: bool) -> R<Vec<usize>> {
+        let mark = self.next_reg;
+        let sites = match test {
+            Expr::Binary(op, a, b)
+                if matches!(
+                    op,
+                    BinaryOp::Lt
+                        | BinaryOp::Le
+                        | BinaryOp::Gt
+                        | BinaryOp::Ge
+                        | BinaryOp::Eq
+                        | BinaryOp::Ne
+                        | BinaryOp::StrictEq
+                        | BinaryOp::StrictNe
+                ) =>
+            {
+                let ra = self.operand(a, Some(b))?;
+                let rb = self.operand(b, None)?;
+                vec![self.emit(Op::Branch {
+                    op: *op,
+                    a: ra,
+                    b: rb,
+                    when,
+                    target: 0,
+                })]
+            }
+            Expr::Unary(UnaryOp::Not, e) => self.branch(e, !when)?,
+            Expr::Logical(op, a, b) => {
+                if (*op == LogicalOp::And) == when {
+                    // `a && b` taken when true, `a || b` taken when false:
+                    // `a` alone can only rule the jump out.
+                    let skip = self.branch(a, !when)?;
+                    let sites = self.branch(b, when)?;
+                    self.patch_here(skip);
+                    sites
+                } else {
+                    let mut sites = self.branch(a, when)?;
+                    sites.extend(self.branch(b, when)?);
+                    sites
+                }
+            }
+            _ => {
+                let r = self.operand(test, None)?;
+                vec![self.emit(if when {
+                    Op::JumpIfTrue(r, 0)
+                } else {
+                    Op::JumpIfFalse(r, 0)
+                })]
+            }
+        };
+        self.release(mark);
+        Ok(sites)
+    }
+
+    fn branch_to(&mut self, test: &Expr, when: bool, target: u32) -> R<()> {
+        for site in self.branch(test, when)? {
+            self.patch(site, target);
+        }
+        Ok(())
+    }
+
+    fn patch_here(&mut self, sites: Vec<usize>) {
+        let at = self.pc();
+        for site in sites {
+            self.patch(site, at);
+        }
     }
 
     /// Pops the innermost loop, patching its jumps.
@@ -1377,6 +1478,127 @@ impl FnCompiler<'_> {
 
     // ------------------------------------------------------------ expressions
 
+    /// The local register `e` reads, when it is a variable in one.
+    fn global(&mut self, e: &Expr) -> Option<Atom> {
+        match e {
+            Expr::Name(n) => match self.resolve(n) {
+                Slot::Global(a) => Some(a),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn local(&mut self, e: &Expr) -> Option<Reg> {
+        match e {
+            Expr::Name(n) => match self.resolve(n) {
+                Slot::Reg(r) => Some(r),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// `e`'s value in a register: a local's own, else a new temporary.
+    /// `later`: what is evaluated after it, which must not change it.
+    fn operand(&mut self, e: &Expr, later: Option<&Expr>) -> R<Reg> {
+        if let Expr::Lit(Lit::Number(n)) = e
+            && let Some((r, _)) = self
+                .code
+                .consts
+                .iter()
+                .find(|(_, m)| m.to_bits() == n.to_bits())
+        {
+            return Ok(*r);
+        }
+        if let Some(r) = self.local(e)
+            && later.is_none_or(is_pure)
+        {
+            return Ok(r);
+        }
+        let r = self.temp();
+        self.expr(e, r)?;
+        Ok(r)
+    }
+
+    /// Evaluates `e` for its effects only (an expression statement).
+    fn effect(&mut self, e: &Expr) -> R<()> {
+        let mark = self.next_reg;
+        match e {
+            Expr::Update {
+                increment, target, ..
+            } if self.local(target).is_some() => {
+                let r = self.local(target).unwrap();
+                self.emit(if *increment { Op::Inc(r) } else { Op::Dec(r) });
+            }
+            Expr::Assign {
+                op: Some(op),
+                target,
+                value,
+            } if self.local(target).is_some() => {
+                let r = self.local(target).unwrap();
+                let v = self.operand(value, None)?;
+                self.emit(Op::Binary(*op, r, r, v));
+            }
+            Expr::Assign {
+                op: None,
+                target,
+                value,
+            } if self.local(target).is_some() => {
+                let r = self.local(target).unwrap();
+                self.expr(value, r)?;
+            }
+            Expr::Update {
+                increment, target, ..
+            } if self.global(target).is_some() => {
+                let a = self.global(target).unwrap();
+                self.emit(if *increment {
+                    Op::IncGlobal(a)
+                } else {
+                    Op::DecGlobal(a)
+                });
+            }
+            Expr::Assign {
+                op: Some(op),
+                target,
+                value,
+            } if self.global(target).is_some() => {
+                let a = self.global(target).unwrap();
+                let old = self.temp();
+                self.emit(Op::GetGlobal(old, a));
+                let v = self.operand(value, None)?;
+                self.emit(Op::SetGlobalBinary(*op, a, old, v));
+            }
+            Expr::Update {
+                increment, target, ..
+            } => {
+                let place = self.place(target)?;
+                let v = self.temp();
+                self.read_place(&place, v);
+                self.emit(if *increment { Op::Inc(v) } else { Op::Dec(v) });
+                self.write_place(&place, v);
+            }
+            Expr::Assign {
+                op: Some(op),
+                target,
+                value,
+            } => {
+                let place = self.place(target)?;
+                let old = self.temp();
+                self.read_place(&place, old);
+                let v = self.operand(value, None)?;
+                self.emit(Op::Binary(*op, old, old, v));
+                self.write_place(&place, old);
+            }
+            other => {
+                let r = self.temp();
+                self.expr(other, r)?;
+            }
+        }
+        self.release(mark);
+        Ok(())
+    }
+
     /// Evaluates `e` into `dst`.
     fn expr(&mut self, e: &Expr, dst: Reg) -> R<()> {
         let mark = self.next_reg.max(dst + 1);
@@ -1487,10 +1709,8 @@ impl FnCompiler<'_> {
                 self.emit(Op::Move(dst, if *prefix { new } else { old }));
             }
             Expr::Binary(op, a, b) => {
-                let ra = self.temp();
-                self.expr(a, ra)?;
-                let rb = self.temp();
-                self.expr(b, rb)?;
+                let ra = self.operand(a, Some(b))?;
+                let rb = self.operand(b, None)?;
                 self.emit(Op::Binary(*op, dst, ra, rb));
             }
             Expr::Logical(op, a, b) => {
@@ -1506,13 +1726,10 @@ impl FnCompiler<'_> {
                 self.patch(skip, at);
             }
             Expr::Cond(test, yes, no) => {
-                let t = self.temp();
-                self.expr(test, t)?;
-                let skip = self.emit(Op::JumpIfFalse(t, 0));
+                let skip = self.branch(test, false)?;
                 self.expr(yes, dst)?;
                 let end = self.emit(Op::Jump(0));
-                let at = self.pc();
-                self.patch(skip, at);
+                self.patch_here(skip);
                 self.expr(no, dst)?;
                 let at = self.pc();
                 self.patch(end, at);
@@ -1775,5 +1992,22 @@ fn clone_exit(e: &Exit) -> Exit {
         Exit::Finally(b) => Exit::Finally(b.clone()),
         Exit::Scope(r) => Exit::Scope(*r),
         Exit::Handler(h) => Exit::Handler(*h),
+    }
+}
+
+/// Whether evaluating `e` cannot change a variable (no calls, assignments
+/// or updates).
+fn is_pure(e: &Expr) -> bool {
+    match e {
+        Expr::Lit(_) | Expr::Name(_) | Expr::This | Expr::Function(_) | Expr::RegExp { .. } => true,
+        Expr::Member(o, _) => is_pure(o),
+        Expr::Index(o, i) => is_pure(o) && is_pure(i),
+        Expr::Unary(op, e) => *op != UnaryOp::Delete && is_pure(e),
+        Expr::Binary(_, a, b) | Expr::Logical(_, a, b) => is_pure(a) && is_pure(b),
+        Expr::Cond(a, b, c) => is_pure(a) && is_pure(b) && is_pure(c),
+        Expr::Array(items) => items.iter().flatten().all(is_pure),
+        Expr::Object(props) => props.iter().all(|(_, e)| is_pure(e)),
+        Expr::Seq(items) => items.iter().all(is_pure),
+        _ => false,
     }
 }

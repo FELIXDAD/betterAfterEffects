@@ -7,6 +7,7 @@
 //! insertion order, numeric keys included (AE does).
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
 use crate::compile::Code;
@@ -87,12 +88,39 @@ pub struct Prop {
     pub flags: u8,
 }
 
+/// A fast hash for small integer keys (property keys are atom or index
+/// numbers): a multiply and a rotate per word, as rustc's FxHasher.
+#[derive(Default, Clone, Copy)]
+pub struct FxHasher(u64);
+
+impl Hasher for FxHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_u64(u64::from(*b));
+        }
+    }
+    fn write_u32(&mut self, n: u32) {
+        self.write_u64(u64::from(n));
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.write_u64(n as u64);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher>>;
+
 /// Properties in insertion order; a hash index once there are many.
 #[derive(Default)]
 pub struct Props {
     keys: Vec<Key>,
     props: Vec<Prop>,
-    index: Option<HashMap<Key, usize>>,
+    index: Option<FxMap<Key, usize>>,
 }
 
 const INDEX_FROM: usize = 12;
@@ -103,6 +131,16 @@ impl Props {
             Some(index) => index.get(&key).copied(),
             None => self.keys.iter().position(|k| *k == key),
         }
+    }
+
+    /// The position of `key` (stable until a property is removed).
+    pub fn find(&self, key: Key) -> Option<usize> {
+        self.position(key)
+    }
+
+    /// The property at `i` when its key is `key` (an inline cache's check).
+    pub fn at(&mut self, i: usize, key: Key) -> Option<&mut Prop> {
+        (self.keys.get(i) == Some(&key)).then(|| &mut self.props[i])
     }
 
     pub fn get(&self, key: Key) -> Option<&Prop> {

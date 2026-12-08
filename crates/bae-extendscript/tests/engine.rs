@@ -97,6 +97,25 @@ fn control_flow() {
         run("blk: { if (true) break blk; return 'no' } return 'yes'"),
         "yes"
     );
+    // Conditions: NaN compares false both ways; && / || / ! decide jumps.
+    assert_eq!(
+        run(
+            "var n = NaN, out = ''; if (!(n < 1)) out += 'a'; if (!(n >= 1)) out += 'b'; if (n != n) out += 'c'; if ('10' < '9') out += 'd'; if (1 < 2 && !(2 < 1) || x()) out += 'e'; if (0 || null || '') out += 'no'; if (!(1 && 0)) out += 'f'; return out"
+        ),
+        "abcdef"
+    );
+    assert_eq!(
+        run(
+            "var i = 0, s = ''; for (;;) { if (++i > 3) break; s += i } while (i < 6) { i++; if (i % 2) continue; s += i } return s + (i > 5 ? '!' : '?')"
+        ),
+        "1236!"
+    );
+    assert_eq!(
+        run(
+            "var c = 0; for (var k = 0; k < 3; k++) for (var j = 0; k + j < 4 && j < 9; j++) c++; return c"
+        ),
+        "9"
+    );
 }
 
 #[test]
@@ -420,4 +439,59 @@ fn garbage_is_collected() {
     assert!(e.vm.heap.live < 20_000, "{} live objects", e.vm.heap.live);
     let v = e.run("return keep[199].next.v", "gc.jsx").unwrap();
     assert_eq!(e.display(&v), "199000");
+}
+
+/// The speed items of the design (§2.3), against AE 26.2's times there:
+/// `cargo test -p bae-extendscript --release --test engine speed -- --ignored --nocapture`.
+#[test]
+#[ignore = "benchmark: run in release"]
+fn speed_against_ae() {
+    for (name, ae_us, src) in [
+        (
+            "empty loop, 1M additions",
+            31_157,
+            "var s = 0; for (var i = 0; i < 1000000; i++) s += i; s",
+        ),
+        (
+            "empty loop in a function",
+            31_157,
+            "(function () { var s = 0; for (var i = 0; i < 1000000; i++) s += i; return s })()",
+        ),
+        (
+            "fib(24)",
+            50_703,
+            "function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2) } fib(24)",
+        ),
+        (
+            "string += 100k",
+            1_392_656,
+            "var s = ''; for (var i = 0; i < 100000; i++) s += 'x'; s.length",
+        ),
+        (
+            "100k new properties",
+            8_656_866,
+            "var o = {}; for (var i = 0; i < 100000; i++) o['p' + i] = i; 0",
+        ),
+        (
+            "array push 100k",
+            21_220_346,
+            "var a = []; for (var i = 0; i < 100000; i++) a.push(i); a.length",
+        ),
+    ] {
+        // Best of five runs, so other load on the machine counts less.
+        let us = (0..5)
+            .map(|_| {
+                let mut e = Engine::new();
+                let start = std::time::Instant::now();
+                e.run(src, "speed.jsx")
+                    .unwrap_or_else(|err| panic!("{name}: {err}"));
+                start.elapsed().as_micros()
+            })
+            .min()
+            .unwrap();
+        println!(
+            "{name}: {us} µs (AE {ae_us} µs, {:.1}× faster)",
+            ae_us as f64 / us as f64
+        );
+    }
 }
