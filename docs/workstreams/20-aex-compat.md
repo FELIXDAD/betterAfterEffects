@@ -83,7 +83,18 @@
     - AE 自带的 Mocha AE：在 SEQUENCE_SETUP 失败，之前要过 AEGP Stream、Keyframe、Dynamic Stream、Comp 和 PF Color Settings。
     - mocha shape：要 PF AE Private Effect Suite。
   - 还没做：Paramarama 要 PF_CONVOLVE，Supervisor 要 AEGP Utility / App / Param Utils，等真实插件用到时再补。不是 SmartFX 的老式扩展缓冲（FRAME_SETUP 改输出尺寸）也还没做。
-- [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；AEGP 常用 suite（Mocha AE 要用：Utility、Stream、Keyframe、Comp、Memory 等）；其他时间的参数和像素。
+- [x] P3b 第四批（2026-12-08）：Mocha AE 能载入，插件的自定义数据能用。
+  - AE 一定会提供的 AEGP suite（Stream、Keyframe、Dynamic Stream、Comp、Utility、Layer、Effect、PF Interface 等 36 个）和 PF Color Settings 都提供给插件。其中还没实现的函数一律报"未提供"（日志里写明 suite 名和函数序号）并返回错误。
+    - AE 自带的 Mocha AE 能通过各项设置，8 / 16 / 32 位都能渲染。没有跟踪数据时原样输出图层，和 AE 里空的 Mocha AE 一样。
+    - 渲染时它只调用三个函数：AEGP_GetEffectLayer，以及 Layer Suite 的 GetLayerInPoint / GetLayerDuration；失败时它自己能处理。
+  - 自定义数据参数（PF_Param_ARBITRARY_DATA）：
+    - 描述插件时，用插件自己的 FLATTEN 把默认值存成 BAE 的 bytes 参数默认值。
+    - 渲染时用 UNFLATTEN 交给插件，帧结束后用 DISPOSE 释放。
+    - 读 `.aep` 时，BAE 不认识的自定义数据（`aRbp`，例如 Mocha AE 的跟踪数据）原样存成该参数的 bytes，不再只列为"未读取"。
+    - 协议里这部分数据用 base64 传（复用 bae-model 的 `base64_bytes`）。
+  - 打开工程时，如果 AE 插件还在后台注册，读工程的线程会等注册完成（bae-app 的 `PendingRegistrations`）；否则这些效果会变成占位效果，参数值也会丢。File ▸ Import 在界面线程上执行，不等待。
+  - 测试示例新增 ColorGrid（自定义数据）：默认值展开后，第一个格子是橙色；改成蓝色后，辅助进程和 BAE 的 GPU 渲染里那个格子都变蓝。
+- [ ] 下一批：Mocha AE 用到的 AEGP 函数（效果所在图层、图层入点和时长，要 BAE 把图层信息传给辅助进程）；首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

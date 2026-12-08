@@ -2453,7 +2453,8 @@ impl Effects<'_> {
     }
 
     /// A parameter's custom data (`aRbp`): Curves' points and Levels'
-    /// settings become BAE's parameters; anything else is listed.
+    /// settings become BAE's parameters; other effects' data is kept as it
+    /// is, for the plug-in.
     fn custom(
         &self,
         mn: &str,
@@ -2514,7 +2515,14 @@ impl Effects<'_> {
             // Levels (Individual Controls) keeps its settings as parameters;
             // the data is only the histogram.
             "ADBE Pro Levels2-0002" => {}
-            _ => unsupported(report, path, Some(mn), NOT_READ_YET),
+            // Another effect's data (an AE plug-in's, such as Mocha AE's
+            // tracks) as the plug-in flattened it, for the plug-in.
+            _ => match mn.rsplit_once('-') {
+                Some((_, id)) if id.len() == 4 && id.bytes().all(|b| b.is_ascii_digit()) => {
+                    set(spec, &format!("param:{id}"), Value::Bytes(data.to_vec()));
+                }
+                _ => unsupported(report, path, Some(mn), NOT_READ_YET),
+            },
         }
     }
 

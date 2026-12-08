@@ -163,6 +163,10 @@ impl AexEffect {
                     ParamValue::Point3([x / s, y / s, *z])
                 }
                 (ParamKind::Popup { .. }, Some(Value::Int(i))) => ParamValue::Choice(*i as u32),
+                // Empty: the plug-in's own default (it was not flattened).
+                (ParamKind::ArbitraryData { .. }, Some(Value::Bytes(flat))) if !flat.is_empty() => {
+                    ParamValue::Arbitrary(flat.clone())
+                }
                 _ => ParamValue::None,
             })
             .collect()

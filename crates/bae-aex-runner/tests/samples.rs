@@ -296,3 +296,50 @@ fn resizer_output_reaches_past_its_input() {
     assert_eq!(pixel(bounds.left, bounds.top), &[255, 128, 255, 255]);
     module.forget(instance);
 }
+
+/// ColorGrid keeps its grid's colours in arbitrary data: describing it
+/// flattens the default, and the data a render gets is what it draws (each
+/// box averages the input with the box's colour).
+#[test]
+fn arbitrary_data_reaches_the_plugin() {
+    let Some(plugin) = sample("ColorGrid") else {
+        return;
+    };
+    let module = Module::load(&plugin, 0).unwrap();
+    let ParamKind::ArbitraryData { default_flat, .. } = &module.params()[0].kind else {
+        panic!("{:?}", module.params()[0].kind);
+    };
+    let floats = |v: [f32; 4]| v.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+    // The first box, ARGB: orange.
+    assert_eq!(&default_flat[..16], floats([1.0, 1.0, 0.5, 0.0]));
+    let mut blue = default_flat.clone();
+    blue[..16].copy_from_slice(&floats([1.0, 0.0, 0.0, 1.0]));
+    let mut instance = module.instance().unwrap();
+    for (flat, want) in [
+        (default_flat.clone(), [255, 191, 127, 64]),
+        (blue, [255, 64, 64, 191]),
+    ] {
+        let mut pixels = [255u8, 128, 128, 128].repeat(64 * 64);
+        let mut out = vec![0; pixels.len()];
+        let world = |pixels| World {
+            width: 64,
+            height: 64,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels,
+        };
+        module
+            .render(
+                &mut instance,
+                AT,
+                1.0,
+                &[ParamValue::Arbitrary(flat)],
+                &mut world(&mut pixels),
+                &mut world(&mut out),
+            )
+            .unwrap();
+        let at = (2 * 64 + 2) * 4;
+        assert_eq!(&out[at..at + 4], &want);
+    }
+    module.forget(instance);
+}

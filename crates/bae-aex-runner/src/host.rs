@@ -580,6 +580,8 @@ struct FrameCall {
     /// SmartFX layer checkouts: their id, and whether it is the input layer
     /// (else a layer parameter set to none).
     checkouts: Vec<(ae::A_long, bool)>,
+    /// Arbitrary data made for this frame: the parameter, its handle.
+    arbitrary: Vec<(usize, ae::PF_ArbitraryH)>,
 }
 
 impl FrameCall {
@@ -1530,14 +1532,108 @@ impl Module {
         }
     }
 
-    /// The parameters BAE shows (the input layer left out).
+    /// The parameters BAE shows (the input layer left out); arbitrary data
+    /// with the plug-in's default flattened.
     pub fn params(&self) -> Vec<ParamDescriptor> {
         self.params
             .iter()
             .enumerate()
             .skip(1)
-            .map(|(i, p)| descriptor(i as u32, p))
+            .map(|(i, p)| {
+                let mut d = descriptor(i as u32, p);
+                if let ParamKind::ArbitraryData { default_flat, .. } = &mut d.kind {
+                    // SAFETY: the definition is arbitrary data.
+                    match self.flatten(i, unsafe { p.u.arb_d.dephault }) {
+                        Ok(flat) => *default_flat = flat,
+                        Err(e) => eprintln!(
+                            "bae-aex-runner: {}: default not flattened: {e}",
+                            d.name.as_str()
+                        ),
+                    }
+                }
+                d
+            })
             .collect()
+    }
+
+    /// Runs the plug-in's arbitrary-data function `which` for parameter
+    /// `index`; `fill` sets its arguments (given the parameter's refcon).
+    fn arbitrary(
+        &self,
+        index: usize,
+        which: u32,
+        fill: impl FnOnce(&mut ae::PF_ArbParamsExtra, *mut c_void),
+    ) -> Result<(), Error> {
+        // SAFETY: the parameter is arbitrary data.
+        let arb = unsafe { self.params[index].u.arb_d };
+        // SAFETY: all-zero is a valid PF_ArbParamsExtra.
+        let mut extra: ae::PF_ArbParamsExtra = unsafe { std::mem::zeroed() };
+        extra.which_function = which as _;
+        extra.id = arb.id;
+        fill(&mut extra, arb.refconPV);
+        let mut call = Call::default();
+        let mut in_data = self.in_data(&mut call);
+        self.run(
+            ae::PF_Cmd_ARBITRARY_CALLBACK as u32,
+            "ARBITRARY_CALLBACK",
+            &mut in_data,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            (&raw mut extra).cast(),
+        )
+        .map(drop)
+    }
+
+    /// Parameter `index`'s data `handle`, flattened.
+    fn flatten(&self, index: usize, handle: ae::PF_ArbitraryH) -> Result<Vec<u8>, Error> {
+        let mut size: ae::A_u_long = 0;
+        self.arbitrary(
+            index,
+            ae::PF_Arbitrary_FLAT_SIZE_FUNC as u32,
+            |e, refcon| {
+                e.u.flat_size_func_params.refconPV = refcon;
+                e.u.flat_size_func_params.arbH = handle;
+                e.u.flat_size_func_params.flat_data_sizePLu = &mut size;
+            },
+        )?;
+        let mut flat = vec![0u8; size as usize];
+        self.arbitrary(index, ae::PF_Arbitrary_FLATTEN_FUNC as u32, |e, refcon| {
+            e.u.flatten_func_params.refconPV = refcon;
+            e.u.flatten_func_params.arbH = handle;
+            e.u.flatten_func_params.buf_sizeLu = size;
+            e.u.flatten_func_params.flat_dataPV = flat.as_mut_ptr().cast();
+        })?;
+        Ok(flat)
+    }
+
+    /// Parameter `index`'s data from `flat`, in a new handle.
+    fn unflatten(&self, index: usize, flat: &[u8]) -> Result<ae::PF_ArbitraryH, Error> {
+        let mut handle: ae::PF_ArbitraryH = std::ptr::null_mut();
+        self.arbitrary(
+            index,
+            ae::PF_Arbitrary_UNFLATTEN_FUNC as u32,
+            |e, refcon| {
+                e.u.unflatten_func_params.refconPV = refcon;
+                e.u.unflatten_func_params.buf_sizeLu = flat.len() as _;
+                e.u.unflatten_func_params.flat_dataPV = flat.as_ptr().cast();
+                e.u.unflatten_func_params.arbPH = &mut handle;
+            },
+        )?;
+        Ok(handle)
+    }
+
+    /// Lets the plug-in dispose the data the frame made.
+    fn dispose_arbitrary(&self, made: Vec<(usize, ae::PF_ArbitraryH)>) {
+        for (index, handle) in made {
+            let disposed =
+                self.arbitrary(index, ae::PF_Arbitrary_DISPOSE_FUNC as u32, |e, refcon| {
+                    e.u.dispose_func_params.refconPV = refcon;
+                    e.u.dispose_func_params.arbH = handle;
+                });
+            if let Err(e) = disposed {
+                eprintln!("bae-aex-runner: arbitrary data not disposed: {e}");
+            }
+        }
     }
 
     fn in_data(&self, call: *mut Call) -> ae::PF_InData {
@@ -1637,13 +1733,39 @@ impl Module {
         values: &[ParamValue],
         input: &mut World<'_>,
         output: &mut World<'_>,
-    ) -> Call {
+    ) -> Result<Call, Error> {
         let mut defs = self.params.clone();
         defs[0].u.ld = input.layer();
-        for (def, value) in defs.iter_mut().skip(1).zip(values) {
-            set_value(def, value);
+        let mut arbitrary = Vec::new();
+        for ((i, def), value) in defs.iter_mut().enumerate().skip(1).zip(values) {
+            match value {
+                ParamValue::Arbitrary(flat) if def.param_type == ae::PF_Param_ARBITRARY_DATA => {
+                    match self.unflatten(i, flat) {
+                        Ok(handle) => {
+                            def.u.arb_d.value = handle;
+                            arbitrary.push((i, handle));
+                        }
+                        Err(e) => {
+                            self.dispose_arbitrary(arbitrary);
+                            return Err(e);
+                        }
+                    }
+                }
+                _ => set_value(def, value),
+            }
         }
-        Call {
+        // Arbitrary data the frame does not set is the plug-in's default.
+        for def in defs.iter_mut() {
+            if def.param_type == ae::PF_Param_ARBITRARY_DATA {
+                // SAFETY: the definition is arbitrary data.
+                unsafe {
+                    if def.u.arb_d.value.is_null() {
+                        def.u.arb_d.value = def.u.arb_d.dephault;
+                    }
+                }
+            }
+        }
+        Ok(Call {
             sequence: instance.sequence,
             frame: Some(FrameCall {
                 at,
@@ -1651,9 +1773,28 @@ impl Module {
                 input: input.layer(),
                 output: output.layer(),
                 checkouts: Vec::new(),
+                arbitrary,
             }),
             ..Call::default()
-        }
+        })
+    }
+
+    /// After a frame's commands: disposes its data and says what the
+    /// plug-in asked for that BAE does not give.
+    fn end_frame<T>(&self, call: *mut Call, result: Result<T, Error>) -> Result<T, Error> {
+        // SAFETY: the frame's commands are over; `call` is live.
+        let (made, unsupported) = unsafe {
+            (
+                (*call)
+                    .frame
+                    .as_mut()
+                    .map(|f| std::mem::take(&mut f.arbitrary))
+                    .unwrap_or_default(),
+                (*call).unsupported.take(),
+            )
+        };
+        self.dispose_arbitrary(made);
+        finish(result, unsupported)
     }
 
     fn frame_in_data(&self, call: *mut Call, at: FrameTime, scale: f64) -> ae::PF_InData {
@@ -1712,7 +1853,7 @@ impl Module {
         };
         let (mut a, mut b) = ([], []);
         let mut call =
-            self.frame_call(instance, at, values, &mut world(&mut a), &mut world(&mut b));
+            self.frame_call(instance, at, values, &mut world(&mut a), &mut world(&mut b))?;
         let call = &raw mut call;
         let mut in_data = self.frame_in_data(call, at, scale);
         let whole = ae::PF_LRect {
@@ -1722,8 +1863,7 @@ impl Module {
             bottom: input.bottom,
         };
         let pre = self.pre_render(&mut in_data, whole, depth);
-        // SAFETY: the commands are over.
-        let pre = finish(pre, unsafe { (*call).unsupported.take() })?;
+        let pre = self.end_frame(call, pre)?;
         let max = pre.max_result_rect;
         let r = if max.right > max.left && max.bottom > max.top {
             max
@@ -1750,7 +1890,7 @@ impl Module {
         input: &mut World<'_>,
         output: &mut World<'_>,
     ) -> Result<(), Error> {
-        let mut call = self.frame_call(instance, at, values, input, output);
+        let mut call = self.frame_call(instance, at, values, input, output)?;
         let call = &raw mut call;
         let mut in_data = self.frame_in_data(call, at, scale);
         // SAFETY: the frame was set above; `call` outlives every command.
@@ -1760,8 +1900,7 @@ impl Module {
         } else {
             self.render_frame(&mut in_data, frame)
         };
-        // SAFETY: the commands are over.
-        finish(rendered, unsafe { (*call).unsupported.take() })
+        self.end_frame(call, rendered)
     }
 
     /// A non-SmartFX render: FRAME_SETUP, RENDER, FRAME_SETDOWN.
