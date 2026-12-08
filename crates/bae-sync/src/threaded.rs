@@ -1,5 +1,6 @@
 //! [`ThreadedTransport`]: runs a blocking transport on its own thread.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -7,7 +8,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::error::SyncError;
-use crate::protocol::Message;
+use crate::protocol::{DocKey, Message};
 use crate::transport::{LinkNotes, Transport, check_size};
 
 type Notify = Box<dyn Fn() + Send>;
@@ -32,6 +33,11 @@ struct Stall {
 enum Out {
     /// A message and its size as counted in [`Backlog::queued`].
     Msg(Message, usize),
+    /// [`Transport::set_session_docs`] for the inner transport, in order with
+    /// the messages: after what was sent before it, before what is sent
+    /// after it and before [`Out::Close`]. Not a message: it is not counted
+    /// in [`Backlog::queued`] or [`Stall`].
+    SessionDocs(BTreeSet<DocKey>),
     /// [`Transport::close`] the inner transport once everything before this
     /// was sent.
     Close,
@@ -158,6 +164,12 @@ impl NotesCopier {
 /// ([`SyncError::MessageTooLarge`]; nothing is queued or counted in the
 /// backlog), instead of queuing it for the worker, whose failed send would
 /// come back through `recv` as if the link had failed.
+///
+/// [`Transport::set_session_docs`] is queued with the messages and handed to
+/// the inner transport in that order (after what was sent before it, before
+/// what is sent after it and before `close`). It does not count toward the
+/// backlog or a stall, and is ignored after `close`. Notes it changed wake
+/// the stage thread like any other change.
 pub struct ThreadedTransport {
     tx: Option<Sender<Out>>,
     rx: Receiver<Result<Message, SyncError>>,
@@ -306,6 +318,11 @@ fn run<T: Transport>(
                     unstuck |= std::mem::take(&mut b.watched);
                     r
                 }
+                Out::SessionDocs(docs) => {
+                    inner.set_session_docs(&docs);
+                    noted |= notes.sync(&inner, backlog);
+                    Ok(())
+                }
                 Out::Close => {
                     if let Err(e) = inner.close() {
                         let _ = in_tx.send(Err(e));
@@ -418,6 +435,12 @@ impl Transport for ThreadedTransport {
 
     fn max_message_size(&self) -> Option<usize> {
         self.max_message
+    }
+
+    fn set_session_docs(&mut self, docs: &BTreeSet<DocKey>) {
+        if let Some(tx) = &self.tx {
+            let _ = tx.send(Out::SessionDocs(docs.clone()));
+        }
     }
 }
 
@@ -870,5 +893,115 @@ mod tests {
         assert!(t.recv().unwrap().is_none());
         t.close().unwrap();
         assert_eq!(got.lock().unwrap().len(), 1);
+    }
+
+    /// Records what reaches it, in order; its notes change with every set of
+    /// documents. The first set waits for `go` (a slow share).
+    struct Recorder {
+        log: Arc<std::sync::Mutex<Vec<String>>>,
+        entered: Sender<()>,
+        go: Option<Receiver<()>>,
+        seq: u64,
+    }
+
+    impl Transport for Recorder {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            let doc = msg.doc().map_or_else(String::new, ToString::to_string);
+            self.log.lock().unwrap().push(format!("send {doc}"));
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(None)
+        }
+
+        fn close(&mut self) -> Result<(), SyncError> {
+            self.log.lock().unwrap().push("close".into());
+            Ok(())
+        }
+
+        fn notes(&self) -> LinkNotes {
+            LinkNotes {
+                last_error: (self.seq > 0).then(|| format!("docs {}", self.seq)),
+                ..LinkNotes::default()
+            }
+        }
+
+        fn notes_seq(&self) -> u64 {
+            self.seq
+        }
+
+        fn set_session_docs(&mut self, docs: &BTreeSet<DocKey>) {
+            let _ = self.entered.send(());
+            if let Some(go) = self.go.take() {
+                let _ = go.recv();
+            }
+            let names: Vec<&str> = docs.iter().map(DocKey::as_str).collect();
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("docs {}", names.join(",")));
+            self.seq += 1;
+        }
+    }
+
+    /// The session's documents reach the inner transport in order with the
+    /// messages (after what was sent before them, before what is sent after
+    /// them and before `close`), so a shared folder sees the set a pump's
+    /// sends belong to, and the final set before it closes. They are no
+    /// message: neither in the backlog nor a stall. Notes they changed wake
+    /// the stage thread. After `close` they are ignored.
+    #[test]
+    fn session_docs_reach_the_inner_transport_in_order() {
+        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (entered_tx, entered) = mpsc::channel();
+        let (go, go_rx) = mpsc::channel();
+        let inner = Recorder {
+            log: log.clone(),
+            entered: entered_tx,
+            go: Some(go_rx),
+            seq: 0,
+        };
+        let (wake, woken) = mpsc::channel();
+        let mut t = ThreadedTransport::spawn(inner, Duration::from_millis(1), move || {
+            let _ = wake.send(());
+        });
+        let docs = |names: &[&str]| -> BTreeSet<DocKey> {
+            names.iter().map(|n| DocKey::parse(n).unwrap()).collect()
+        };
+        let seq = t.notes_seq();
+        t.set_session_docs(&docs(&["root"]));
+        entered
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the set reached the inner transport");
+        // The worker is in it (a slow share): nothing waits.
+        assert_eq!(t.backlog(), 0);
+        assert_eq!(t.stalled(), Duration::ZERO);
+        assert!(!t.stuck(Duration::ZERO));
+        go.send(()).unwrap();
+        woken
+            .recv_timeout(Duration::from_secs(10))
+            .expect("woken for the changed notes");
+        assert_ne!(t.notes_seq(), seq);
+        assert_eq!(t.notes().last_error.as_deref(), Some("docs 1"));
+
+        let msg = |doc: &str| Message::SnapshotRequest {
+            doc: DocKey::parse(doc).unwrap(),
+        };
+        t.send(msg("root")).unwrap();
+        t.set_session_docs(&docs(&["anim/a", "root"]));
+        t.send(msg("anim/a")).unwrap();
+        t.close().unwrap();
+        t.set_session_docs(&docs(&["root"]));
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                "docs root",
+                "send root",
+                "docs anim/a,root",
+                "send anim/a",
+                "close"
+            ]
+        );
     }
 }

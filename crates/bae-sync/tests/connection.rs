@@ -654,6 +654,102 @@ fn a_document_that_cannot_be_written_does_not_keep_waking_the_app() {
     );
 }
 
+/// A layer whose log cannot be written on this link (`TooLarge`: an edit
+/// larger than a log record, lowered to 64 KiB here) and that is then
+/// removed from the stack is no longer listed, does not count as unsynced,
+/// and does not fail the close: the link is told the documents the stage
+/// holds. What it knows about the log is kept: put back (an undo puts back
+/// the same document, whose edits the session counts as written), the layer
+/// is listed and unsynced again. Closing used to fail for the removed
+/// layer's log, and `link_notes` listed it for the rest of the link.
+#[test]
+fn a_layer_removed_while_its_log_cannot_be_written_is_neither_reported_nor_fails_the_close() {
+    const LIMIT: usize = 64 << 10;
+    let (_tmp, dir) = project_dir();
+    let mut alice = config("alice");
+    alice.folder.record_limit = LIMIT;
+    let mut a = App::join(&dir, alice);
+    let mut b = App::join(&dir, config("bob"));
+    wait("online", LONG, || {
+        a.pump();
+        b.pump();
+        a.conn.is_online() && b.conn.is_online()
+    });
+    let text: String = {
+        let mut rng = Rng::new(11);
+        (0..LIMIT + (16 << 10))
+            .map(|_| char::from(b'a' + rng.below(26) as u8))
+            .collect()
+    };
+    a.stage.set_edit_target(&sl("anim/a")).unwrap();
+    a.stage
+        .transact(&a.who, "note", |tx| {
+            tx.apply(Op::SetValue {
+                path: p("/comps/main"),
+                attr: "note".into(),
+                value: Some(Value::String(text)),
+            })
+        })
+        .unwrap();
+    let anim = DocKey::sublayer(&sl("anim/a"));
+    let too_large = |a: &App| {
+        matches!(
+            &a.conn.link_notes().not_written[..],
+            [(doc, NotWritten::TooLarge { .. })] if *doc == anim
+        )
+    };
+    wait("reported", LONG, || {
+        a.pump();
+        b.pump();
+        too_large(&a)
+    });
+    assert!(a.conn.status().unsynced);
+
+    // Removed from the stack.
+    let generation = a.conn.generation();
+    let (layer, _) = a.stage.remove_sublayer(&sl("anim/a")).unwrap();
+    a.pump();
+    assert!(a.conn.link_notes().not_written.is_empty());
+    assert!(!a.conn.status().unsynced);
+    assert!(a.conn.generation() > generation);
+    a.set_opacity(1.0);
+    wait("an edit of root", LONG, || {
+        a.pump();
+        b.pump();
+        b.opacity() == Some(Value::Float(1.0)) && !a.conn.status().unsynced
+    });
+    assert!(a.conn.link_notes().not_written.is_empty());
+
+    // Put back: the same document, still not written.
+    a.stage.insert_sublayer(layer, 0).unwrap();
+    wait("reported again", LONG, || {
+        a.pump();
+        b.pump();
+        too_large(&a)
+    });
+    assert!(a.conn.status().unsynced);
+
+    // Removed again, and closed.
+    a.stage.remove_sublayer(&sl("anim/a")).unwrap();
+    a.set_opacity(2.0);
+    a.pump();
+    assert!(a.conn.link_notes().not_written.is_empty());
+    let mut closing = a.conn.close(&mut a.stage);
+    assert!(closing.unsynced().is_empty(), "{:?}", closing.unsynced());
+    let result = closing
+        .wait(LONG)
+        .expect("closed in time")
+        .as_ref()
+        .map_err(ToString::to_string)
+        .copied();
+    assert_eq!(result, Ok(()));
+    wait("the last edit of root", LONG, || {
+        b.pump();
+        b.opacity() == Some(Value::Float(2.0))
+    });
+    assert!(largest_record(&dir) <= LIMIT);
+}
+
 #[test]
 fn a_client_id_in_use_needs_attention_and_no_retry_loop() {
     let (_tmp, dir) = project_dir();

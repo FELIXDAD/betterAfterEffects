@@ -2,15 +2,19 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
 use bae_model::loro::VersionVector;
 use bae_model::{
     AuthorId, Keyframe, Op, PrimPath, PrimType, Specifier, Stage, Sublayer, SublayerId, Time, Value,
 };
 use bae_sync::history::diff;
 use bae_sync::{
-    AutoSnapshots, ClientId, ConflictKind, DocKey, DocSet, History, Line, Lines, MemoryTransport,
-    MergeChoices, Message, Prefer, ProjectDocs, ProjectVersion, SessionConfig, SyncSession,
-    Transport, apply_merge, fork, prepare_merge,
+    AutoSnapshots, ClientId, ConflictKind, Connection, ConnectionConfig, DirConfig, DocKey, DocSet,
+    History, Line, Lines, MemoryTransport, MergeChoices, Message, NotWritten, Prefer, ProjectDocs,
+    ProjectVersion, SessionConfig, SyncSession, Target, Transport, apply_merge, fork,
+    prepare_merge,
 };
 use common::*;
 
@@ -839,6 +843,94 @@ fn a_deleted_branch_stops_syncing() {
     assert_eq!(net.a.line, Line::Main);
     assert!(!net.a.docs().doc_keys().contains(&doc));
     assert!(!net.b.docs().doc_keys().contains(&doc));
+    // What `Connection` filters its notes and unsynced documents by.
+    assert!(net.a.docs().version(&doc).is_none());
+    assert!(net.b.docs().version(&doc).is_none());
+}
+
+/// A branch whose shared-folder log cannot be written on this link
+/// (`TooLarge`: an edit larger than a log record, lowered to 64 KiB here)
+/// and that is then deleted: the link is no longer told about it, so it is
+/// no longer listed, and closing does not fail for it. It used to fail with
+/// the branch log's `not_written` error at every quit for the rest of the
+/// link.
+#[test]
+fn a_deleted_branch_does_not_fail_closing_the_shared_folder() {
+    const LIMIT: usize = 64 << 10;
+    let tmp = tempfile::tempdir().unwrap();
+    let mut proj = Project::new(base(), "alice");
+    let line = proj.branch("A");
+    let doc = DocKey::in_line(&line, &SublayerId::root());
+    let mut config = ConnectionConfig::new(ClientId::new("alice").unwrap(), Arc::new(|| {}));
+    config.folder = DirConfig {
+        poll_interval: Duration::from_millis(20),
+        watch: false,
+        record_limit: LIMIT,
+        ..DirConfig::default()
+    };
+    let mut conn = Connection::start(Target::Folder(tmp.path().to_owned()), config);
+    let wait = |what: &str,
+                conn: &mut Connection,
+                proj: &mut Project,
+                done: &dyn Fn(&Connection) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let out = conn.pump(&mut proj.docs());
+            assert!(out.errors.is_empty(), "{:?}", out.errors);
+            if done(conn) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    wait("online", &mut conn, &mut proj, &|c| c.is_online());
+    let text: String = {
+        let mut rng = Rng::new(5);
+        (0..LIMIT + (16 << 10))
+            .map(|_| char::from(b'a' + rng.below(26) as u8))
+            .collect()
+    };
+    proj.edit(Op::SetValue {
+        path: p("/comps/main"),
+        attr: "note".into(),
+        value: Some(Value::String(text)),
+    });
+    wait("reported", &mut conn, &mut proj, &|c| {
+        matches!(
+            &c.link_notes().not_written[..],
+            [(d, NotWritten::TooLarge { .. })] if *d == doc
+        )
+    });
+    assert!(conn.status().unsynced);
+
+    // Deleted, while on it: back to the main line.
+    let Line::Branch(id) = &line else {
+        unreachable!()
+    };
+    proj.history.delete_branch(id, &proj.who).unwrap();
+    let r = proj
+        .lines
+        .refresh(&proj.history, &proj.line, &mut proj.stage)
+        .unwrap();
+    assert!(r.active_removed);
+    proj.switch(&Line::Main);
+    proj.lines
+        .refresh(&proj.history, &proj.line, &mut proj.stage)
+        .unwrap();
+    assert!(proj.docs().version(&doc).is_none());
+    wait("not listed", &mut conn, &mut proj, &|c| {
+        c.link_notes().not_written.is_empty() && !c.status().unsynced
+    });
+    let mut closing = conn.close(&mut proj.docs());
+    assert!(closing.unsynced().is_empty(), "{:?}", closing.unsynced());
+    let result = closing
+        .wait(Duration::from_secs(30))
+        .expect("closed in time")
+        .as_ref()
+        .map_err(ToString::to_string)
+        .copied();
+    assert_eq!(result, Ok(()));
 }
 
 #[test]

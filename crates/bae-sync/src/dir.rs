@@ -474,9 +474,11 @@ pub struct DirTransport {
     last_poll: Option<Instant>,
     wake: Arc<AtomicBool>,
     last_error: Option<String>,
-    /// Bumped whenever `last_error` changes or a document enters or leaves
-    /// `newer`, `behind`, `too_large` or `unsplittable`
-    /// ([`Transport::notes_seq`]): what [`Transport::notes`] says.
+    /// Bumped whenever `last_error` changes, a document enters or leaves
+    /// `newer`, `behind`, `too_large` or `unsplittable`, or a listed
+    /// document's visibility changes with the session's documents
+    /// (`session_docs`) ([`Transport::notes_seq`]): what [`Transport::notes`]
+    /// says.
     notes_seq: u64,
     stats: DirStats,
     /// `(len, mtime)` of other clients' presence files when last read.
@@ -513,6 +515,14 @@ pub struct DirTransport {
     awaited: BTreeSet<DocKey>,
     /// The last reading of the file server's clock (`server_now`), and when.
     server_clock: Option<(Instant, SystemTime)>,
+    /// The documents our session holds now
+    /// ([`Transport::set_session_docs`]); `None`: never given, every
+    /// document counts. Documents outside it are masked, not forgotten:
+    /// they are not in the notes, do not fail `close`, and no snapshot is
+    /// asked for them, but what we know about their logs (`behind`,
+    /// `too_large`, `newer`, `refused`, `unsplittable`, our logs) is kept,
+    /// since the same key can come back (spec 4.3).
+    session_docs: Option<BTreeSet<DocKey>>,
     #[cfg(feature = "watch")]
     _watcher: Option<notify::RecommendedWatcher>,
 }
@@ -703,6 +713,7 @@ impl DirTransport {
             absorbed: BTreeMap::new(),
             awaited: BTreeSet::new(),
             server_clock: None,
+            session_docs: None,
             #[cfg(feature = "watch")]
             _watcher: None,
         };
@@ -792,6 +803,11 @@ impl DirTransport {
     /// - [`NotWritten::TooLarge`]: that snapshot was larger than a log
     ///   record. Nothing more is written for it on this link and `close`
     ///   fails, unless a snapshot that fits comes after all.
+    ///
+    /// Once the session's documents were given
+    /// ([`Transport::set_session_docs`]), only documents among them are
+    /// listed: a deleted branch or a sublayer moved out of the stack is not,
+    /// until it comes back.
     pub fn not_written(&self) -> Vec<(DocKey, NotWritten)> {
         let newer = self
             .newer
@@ -805,7 +821,11 @@ impl DirTransport {
             .behind
             .keys()
             .map(|doc| (doc.clone(), NotWritten::Rewriting));
-        let mut out: Vec<_> = newer.chain(too_large).chain(behind).collect();
+        let mut out: Vec<_> = newer
+            .chain(too_large)
+            .chain(behind)
+            .filter(|(doc, _)| self.held(doc))
+            .collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out
     }
@@ -821,9 +841,22 @@ impl DirTransport {
     /// then, and moves there as [`NotWritten::TooLarge`] if the repair's
     /// snapshot does not fit either, or as [`NotWritten::NewerFormat`] if
     /// its log turns out to be of a newer format. Also in
-    /// [`Transport::notes`].
+    /// [`Transport::notes`]. Like `not_written`, only documents the session
+    /// holds once they were given ([`Transport::set_session_docs`]).
     pub fn not_compacted(&self) -> Vec<DocKey> {
-        self.unsplittable.iter().cloned().collect()
+        self.unsplittable
+            .iter()
+            .filter(|doc| self.held(doc))
+            .cloned()
+            .collect()
+    }
+
+    /// Whether our session holds `doc` ([`Transport::set_session_docs`]);
+    /// every document does until that was given.
+    fn held(&self, doc: &DocKey) -> bool {
+        self.session_docs
+            .as_ref()
+            .is_none_or(|docs| docs.contains(doc))
     }
 
     fn set_error(&mut self, error: String) {
@@ -1564,9 +1597,18 @@ impl DirTransport {
     /// have been lost with a session that went away), with backoff. Checked on
     /// every `recv`, not only when the folder is polled (which may be rare with
     /// file events).
+    ///
+    /// Not for documents our session does not hold (`session_docs`): it
+    /// would not answer. Their backoff is left as it is; once the document
+    /// is back, its request goes out on the next `recv` (see this
+    /// transport's `set_session_docs`).
     fn rerequest_behind(&mut self) {
         let now = Instant::now();
+        let held = self.session_docs.as_ref();
         for (doc, b) in &mut self.behind {
+            if held.is_some_and(|docs| !docs.contains(doc)) {
+                continue;
+            }
             if now >= b.next_request {
                 b.next_request = now + b.delay;
                 b.delay = (b.delay * 2).min(BEHIND_MAX_DELAY);
@@ -1580,9 +1622,9 @@ impl DirTransport {
     /// we did and the log has not doubled since (see
     /// [`OwnLog::snapshot_requested`]; since the first update after asking,
     /// `awaited`), or its snapshot is too large to be written
-    /// (`unsplittable`).
+    /// (`unsplittable`), or our session does not hold it (`session_docs`).
     fn request_snapshot(&mut self, doc: &DocKey) {
-        if self.unsplittable.contains(doc) {
+        if self.unsplittable.contains(doc) || !self.held(doc) {
             return;
         }
         if let Some(own) = self.own.get_mut(doc)
@@ -2167,8 +2209,12 @@ impl DirTransport {
         // just as well, and asking now would have the session export a
         // whole snapshot a second time (it may be one larger than a record:
         // `Repair::Large`). `absorbed` is left as it is, so a later pass
-        // still asks if the repair did not take it over.
+        // still asks if the repair did not take it over. Nor is a document
+        // our session does not hold (`session_docs`) taken over: it would
+        // not answer, and the request would use a slot of the pass. Asked
+        // for once it holds it again.
         if !self.config.absorb_departed
+            || !self.held(doc)
             || self.newer.contains_key(doc)
             || self.unsplittable.contains(doc)
             || self.too_large.contains_key(doc)
@@ -2362,6 +2408,56 @@ impl Transport for DirTransport {
         self.notes_seq
     }
 
+    /// Masks the state of documents outside `docs` (see
+    /// [`Transport::set_session_docs`]); never drops it. Requests asked of
+    /// our session for a document that leaves the set (a snapshot to
+    /// compact with or to take a departed log over) are forgotten: the
+    /// session drops requests for documents it lacks, so they are asked
+    /// again once the document is back.
+    ///
+    /// For the same reason a document that comes back while its log is
+    /// still behind has its repair asked for on the next `recv`, without
+    /// waiting out the backoff: the request asked before it left (at once
+    /// for [`Repair::Large`], none for [`Repair::Awaited`], whose answer
+    /// was to come right behind) was dropped, and the backoff (up to
+    /// `BEHIND_MAX_DELAY`) would have closing fail for it meanwhile. A
+    /// second export only happens when the document comes back before the
+    /// session even got to the first request.
+    fn set_session_docs(&mut self, docs: &BTreeSet<DocKey>) {
+        let listed = (self.not_written(), self.not_compacted());
+        if let Some(old) = &self.session_docs {
+            let now = Instant::now();
+            for doc in docs.difference(old) {
+                if let Some(b) = self.behind.get_mut(doc) {
+                    b.next_request = b.next_request.min(now);
+                }
+            }
+        }
+        let leaving: Vec<DocKey> = match &self.session_docs {
+            Some(old) => old.difference(docs).cloned().collect(),
+            None => {
+                let mut all: BTreeSet<&DocKey> = self.awaited.iter().collect();
+                all.extend(self.absorbed.keys());
+                all.extend(self.own.keys());
+                all.into_iter()
+                    .filter(|doc| !docs.contains(*doc))
+                    .cloned()
+                    .collect()
+            }
+        };
+        for doc in &leaving {
+            self.awaited.remove(doc);
+            self.absorbed.remove(doc);
+            if let Some(own) = self.own.get_mut(doc) {
+                own.snapshot_requested = None;
+            }
+        }
+        self.session_docs = Some(docs.clone());
+        if (self.not_written(), self.not_compacted()) != listed {
+            self.notes_changed();
+        }
+    }
+
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
         if self.is_read_only() {
             return match &msg {
@@ -2489,17 +2585,20 @@ impl Transport for DirTransport {
     /// document whose log is of a newer format were not written (a newer
     /// build writes them). These errors are [`SyncError::not_written`]'s,
     /// for one such log: the first document by key still being rewritten,
-    /// else too large, else of a newer format. A write that failed was
-    /// returned by its `send`.
+    /// else too large, else of a newer format. Only documents the session
+    /// holds count ([`Transport::set_session_docs`]): the error names the
+    /// first one by key that it holds, and edits of documents it no longer
+    /// holds (a deleted branch, a sublayer moved out of the stack) are given
+    /// up. A write that failed was returned by its `send`.
     fn close(&mut self) -> Result<(), SyncError> {
-        if let Some(doc) = self.behind.keys().next() {
+        if let Some(doc) = self.behind.keys().find(|doc| self.held(doc)) {
             return Err(SyncError::not_written(
                 self.log_path(doc),
                 "the log lacks edits (a write failed, it was deleted underneath us, or an update \
                  or snapshot was larger than a log record) and was not rewritten yet",
             ));
         }
-        if let Some((doc, size)) = self.too_large.iter().next() {
+        if let Some((doc, size)) = self.too_large.iter().find(|(doc, _)| self.held(doc)) {
             return Err(SyncError::not_written(
                 self.log_path(doc),
                 format!(
@@ -2509,7 +2608,7 @@ impl Transport for DirTransport {
                 ),
             ));
         }
-        if let Some(doc) = self.refused.iter().next() {
+        if let Some(doc) = self.refused.iter().find(|doc| self.held(doc)) {
             return Err(SyncError::not_written(
                 self.log_path(doc),
                 format!("{NEWER_LOG}: edits to this document were not written"),
@@ -5857,5 +5956,242 @@ mod tests {
         drain(&mut t);
         fs::remove_dir_all(tmp.path().join(UPDATES)).unwrap();
         assert!(not_found(t.recv().map(drop)));
+    }
+
+    /// The session's documents, for [`Transport::set_session_docs`].
+    fn held(docs: &[&DocKey]) -> BTreeSet<DocKey> {
+        docs.iter().map(|&d| d.clone()).collect()
+    }
+
+    /// A document the session no longer holds (a deleted branch, a sublayer
+    /// moved out of the stack) whose log is being rewritten: it is not
+    /// listed, no repair is asked for (the session would not answer), and
+    /// closing does not fail for it. What we know about its log is kept:
+    /// the same document can come back (an undo puts the removed sublayer
+    /// back, and the session counts its ops as written), and then it is
+    /// listed again, the overdue repair is asked for at once, and closing
+    /// fails until the snapshot is written. Closing used to fail for a
+    /// deleted branch's log, and the notes listed it for the rest of the
+    /// link.
+    #[test]
+    fn a_document_the_session_no_longer_holds_is_neither_reported_nor_asked_for_nor_fails_the_close()
+     {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let other = DocKey::parse("anim/a").unwrap();
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        let path = t.log_path(&root());
+        fs::remove_file(&path).unwrap();
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        assert_eq!(queued_requests(&mut t), 1);
+        assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+        assert!(t.close().is_err());
+
+        // Gone.
+        let seq = t.notes_seq();
+        t.set_session_docs(&held(&[&other]));
+        assert_ne!(t.notes_seq(), seq);
+        assert!(t.not_written().is_empty());
+        assert!(t.not_compacted().is_empty());
+        assert!(t.notes().not_written.is_empty());
+        assert!(t.close().is_ok());
+        // Past the repair's delay (the poll interval, at least 100 ms).
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(requests(&mut t), 0);
+        assert!(t.behind.contains_key(&root()), "kept");
+
+        // Back.
+        let seq = t.notes_seq();
+        t.set_session_docs(&held(&[&root(), &other]));
+        assert_ne!(t.notes_seq(), seq);
+        assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+        assert_eq!(t.notes().not_written, t.not_written());
+        assert!(matches!(
+            t.recv().unwrap(),
+            Some(Message::SnapshotRequest { doc }) if doc == root()
+        ));
+        let e = t.close().unwrap_err();
+        assert!(e.is_not_written(), "{e:?}");
+        assert!(e.to_string().contains(&path.display().to_string()), "{e}");
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+        assert!(t.not_written().is_empty());
+        assert!(t.close().is_ok());
+    }
+
+    /// Whatever keeps a document's edits from being written (its repair's
+    /// snapshot is larger than a log record, or its log is of a newer
+    /// format and edits to it were sent), closing fails for it only while
+    /// the session holds it. Until the session's documents are given,
+    /// every document counts, as before.
+    #[test]
+    fn documents_the_session_no_longer_holds_do_not_fail_the_close_whatever_the_reason() {
+        let other = DocKey::parse("anim/a").unwrap();
+        for newer in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let b = blobs();
+            let mut t = if newer {
+                let dir = tmp.path().join(UPDATES).join("root");
+                fs::create_dir_all(&dir).unwrap();
+                let bytes = [newer_header("root"), b"\x01future".to_vec()].concat();
+                fs::write(dir.join("a.log"), bytes).unwrap();
+                let mut t = transport(tmp.path(), "a", limited());
+                drain(&mut t);
+                t.send(updates(&b.v1, &b.snap1)).unwrap();
+                t
+            } else {
+                let mut t = transport(tmp.path(), "a", limited());
+                drain(&mut t);
+                make_too_large(&mut t, &b);
+                t
+            };
+            let listed = t.not_written();
+            assert_eq!(listed.len(), 1, "{listed:?}");
+            assert!(
+                matches!(
+                    listed[0].1,
+                    NotWritten::NewerFormat { .. } | NotWritten::TooLarge { .. }
+                ),
+                "{listed:?}"
+            );
+            assert!(t.close().unwrap_err().is_not_written(), "newer: {newer}");
+
+            t.set_session_docs(&held(&[&other]));
+            assert!(t.not_written().is_empty(), "newer: {newer}");
+            assert!(t.notes().not_written.is_empty());
+            assert!(t.close().is_ok(), "newer: {newer}");
+
+            t.set_session_docs(&held(&[&root(), &other]));
+            assert_eq!(t.not_written(), listed, "kept");
+            assert!(t.close().unwrap_err().is_not_written(), "newer: {newer}");
+        }
+    }
+
+    /// A snapshot request our session dropped because it did not hold the
+    /// document then (to compact with, here) does not count as on its way
+    /// once the document is back: an update over the record limit asks for
+    /// the repair at once rather than waiting for that answer
+    /// ([`Repair::Large`], not [`Repair::Awaited`]), and an update over the
+    /// compaction threshold asks for a snapshot to compact with at once
+    /// rather than once the log doubled.
+    #[test]
+    fn requests_unanswered_while_a_document_was_not_held_are_asked_again_once_it_is() {
+        let b = blobs();
+        let other = DocKey::parse("anim/a").unwrap();
+        let config = DirConfig {
+            compact_min_bytes: 1,
+            compact_ratio: 1,
+            ..limited()
+        };
+        for oversized in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut t = transport(tmp.path(), "a", config.clone());
+            drain(&mut t);
+            t.send(updates(&b.v1, &b.snap1)).unwrap();
+            t.send(updates(&b.v1, &b.snap1)).unwrap();
+            assert_eq!(queued_requests(&mut t), 1, "compaction");
+            t.set_session_docs(&held(&[&other]));
+            t.set_session_docs(&held(&[&root(), &other]));
+            if oversized {
+                t.send(filler(false, &b.v2, LIMIT)).unwrap();
+                assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+                assert_eq!(queued_requests(&mut t), 1, "a repair at once");
+            } else {
+                t.send(updates(&b.v1, &b.snap1)).unwrap();
+                assert_eq!(queued_requests(&mut t), 1, "compaction again");
+            }
+        }
+    }
+
+    /// A repair that waits up to a minute between requests
+    /// ([`Repair::Large`]: asked at once, the answer dropped as the
+    /// document left; [`Repair::Awaited`]: none asked, the answer to the
+    /// compaction request dropped likewise) is asked for on the first
+    /// `recv` once the document is back, not after the backoff: closing
+    /// would fail for it until then.
+    #[test]
+    fn a_repair_dropped_while_a_document_was_not_held_is_asked_at_once_when_it_is_back() {
+        let b = blobs();
+        let other = DocKey::parse("anim/a").unwrap();
+        let config = DirConfig {
+            compact_min_bytes: 1,
+            compact_ratio: 1,
+            ..limited()
+        };
+        for awaited in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut t = transport(tmp.path(), "a", config.clone());
+            drain(&mut t);
+            t.send(updates(&b.v1, &b.snap1)).unwrap();
+            if awaited {
+                t.send(updates(&b.v1, &b.snap1)).unwrap();
+                assert_eq!(queued_requests(&mut t), 1, "compaction");
+            }
+            t.send(filler(false, &b.v2, LIMIT)).unwrap();
+            assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+            assert_eq!(
+                queued_requests(&mut t),
+                usize::from(!awaited),
+                "awaited: {awaited}"
+            );
+            assert!(t.behind[&root()].next_request > Instant::now() + Duration::from_secs(50));
+            assert_eq!(requests(&mut t), 0);
+
+            t.set_session_docs(&held(&[&other]));
+            assert_eq!(requests(&mut t), 0);
+            t.set_session_docs(&held(&[&root(), &other]));
+            assert_eq!(requests(&mut t), 1, "awaited: {awaited}");
+            assert_eq!(requests(&mut t), 0, "then the backoff again");
+            assert!(t.close().unwrap_err().is_not_written());
+            t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+            assert!(t.not_written().is_empty());
+            assert!(t.close().is_ok());
+        }
+    }
+
+    /// A departed client's log of a document our session does not hold is
+    /// not taken over: the session would not answer, and the request would
+    /// use the pass's slot (`absorb_per_pass`). Once the session holds the
+    /// document again, the next pass asks.
+    #[test]
+    fn a_departed_log_is_not_taken_over_for_a_document_the_session_does_not_hold() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let other = DocKey::parse("anim/a").unwrap();
+        let dir = tmp.path().join(UPDATES).join("root");
+        fs::create_dir_all(&dir).unwrap();
+        let x = dir.join("x.log");
+        let deltas = doc_record(&root(), false, &b.v1, &b.snap1);
+        fs::write(&x, [header("root"), deltas].concat()).unwrap();
+        two_hours_old(&x);
+        let config = DirConfig {
+            inactive_after: Some(Duration::from_secs(3600)),
+            cleanup_interval: Duration::ZERO,
+            cleanup_budget: Duration::MAX,
+            ..quick()
+        };
+        let mut a = transport(tmp.path(), "a", config);
+        a.set_session_docs(&held(&[&other]));
+        a.poll();
+        a.inbox.clear();
+        let asked = |a: &mut DirTransport| -> Vec<DocKey> {
+            a.poll();
+            a.inbox
+                .drain(..)
+                .filter_map(|m| match m {
+                    Message::SnapshotRequest { doc } => Some(doc),
+                    _ => None,
+                })
+                .collect()
+        };
+        for _ in 0..3 {
+            assert!(asked(&mut a).is_empty());
+        }
+        assert_eq!(a.stats().absorb_requests, 0);
+        a.set_session_docs(&held(&[&root(), &other]));
+        assert_eq!(asked(&mut a), [root()]);
+        assert_eq!(a.stats().absorb_requests, 1);
+        assert!(x.exists());
     }
 }

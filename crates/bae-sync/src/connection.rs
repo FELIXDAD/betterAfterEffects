@@ -16,6 +16,7 @@
 //! access, no such project, client ID in use) wait for [`Connection::retry`],
 //! or a slow retry.
 
+use std::collections::BTreeSet;
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
@@ -356,7 +357,8 @@ pub struct ConnectionStatus {
     /// snapshot, or one whose snapshot is too large), or not sent because a
     /// document's changes do not fit in one message on the link
     /// ([`SyncSession::too_large`] via [`Connection::session`]; reported in
-    /// [`ConnectionOutcome::errors`] when skipped).
+    /// [`ConnectionOutcome::errors`] when skipped). Not documents the
+    /// [`DocSet`] no longer holds (a deleted branch, a removed sublayer).
     pub unsynced: bool,
     /// Others online (0 unless online).
     pub peers: usize,
@@ -693,6 +695,20 @@ enum Phase {
     Closed,
 }
 
+/// Tell `transport` the documents `docs` holds
+/// ([`Transport::set_session_docs`]) if they changed since `given`.
+fn give_docs(
+    transport: &mut ThreadedTransport,
+    given: &mut Option<BTreeSet<DocKey>>,
+    docs: &dyn DocSet,
+) {
+    let keys: BTreeSet<DocKey> = docs.doc_keys().into_iter().collect();
+    if given.as_ref() != Some(&keys) {
+        transport.set_session_docs(&keys);
+        *given = Some(keys);
+    }
+}
+
 /// `transport`'s notes and their `notes_seq`, if that moved since `seen`.
 fn fresh_notes(transport: &ThreadedTransport, seen: u64) -> Option<(u64, LinkNotes)> {
     let seq = transport.notes_seq();
@@ -858,8 +874,16 @@ pub struct Connection {
     /// to a stuck link ([`ConnectionConfig::io_stall`]): its I/O thread
     /// wakes the app once the stall ended ([`ThreadedTransport::stuck`]).
     held_back: bool,
+    /// The documents given to the current link
+    /// ([`Transport::set_session_docs`]); `None` before the first pump or
+    /// close on it.
+    docs_given: Option<BTreeSet<DocKey>>,
     /// The current (or last) link's [`Transport::notes`], copied when its
-    /// `notes_seq` moved (`notes_seen`); `notes_changes` counts the copies.
+    /// `notes_seq` moved (`notes_seen`).
+    raw_notes: LinkNotes,
+    /// `raw_notes` as shown ([`Connection::link_notes`]): only documents the
+    /// `DocSet` of the last pump or close holds. `notes_changes` counts its
+    /// changes.
     link_notes: LinkNotes,
     notes_seen: u64,
     notes_changes: u64,
@@ -914,6 +938,8 @@ impl Connection {
             attempts: 0,
             unsynced: false,
             held_back: false,
+            docs_given: None,
+            raw_notes: LinkNotes::default(),
             link_notes: LinkNotes::default(),
             notes_seen: 0,
             notes_changes: 0,
@@ -985,6 +1011,12 @@ impl Connection {
     /// - `not_compacted`: documents whose log is written but not compacted
     ///   because their snapshot is larger than a log record (only a hint).
     ///
+    /// `not_written` and `not_compacted` list only documents that the
+    /// [`DocSet`] of the last [`pump`](Self::pump) or [`close`](Self::close)
+    /// holds: a deleted branch or a removed sublayer is not listed (the link
+    /// is told, [`Transport::set_session_docs`]), and is listed again if it
+    /// comes back. `last_error` is not filtered.
+    ///
     /// Show them, e.g. "changes to these layers are not saved to the shared
     /// folder: open the project with the newer BAE" or "this layer is too
     /// large to save to the shared folder". A change bumps
@@ -1005,10 +1037,36 @@ impl Connection {
     fn keep_notes(&mut self, fresh: Option<(u64, LinkNotes)>) {
         if let Some((seq, notes)) = fresh {
             self.notes_seen = seq;
-            if notes != self.link_notes {
-                self.link_notes = notes;
-                self.notes_changes += 1;
-            }
+            self.raw_notes = notes;
+        }
+    }
+
+    /// Show `raw_notes` for the documents `docs` holds
+    /// ([`link_notes`](Self::link_notes)). On every pump, also offline: the
+    /// set can change without the link's notes changing, and the frozen
+    /// notes of a dead link must still hide documents that went.
+    fn show_notes(&mut self, docs: &dyn DocSet) {
+        let held = |doc: &DocKey| docs.version(doc).is_some();
+        let shown = LinkNotes {
+            last_error: self.raw_notes.last_error.clone(),
+            not_written: self
+                .raw_notes
+                .not_written
+                .iter()
+                .filter(|(doc, _)| held(doc))
+                .cloned()
+                .collect(),
+            not_compacted: self
+                .raw_notes
+                .not_compacted
+                .iter()
+                .filter(|doc| held(doc))
+                .cloned()
+                .collect(),
+        };
+        if shown != self.link_notes {
+            self.link_notes = shown;
+            self.notes_changes += 1;
         }
     }
 
@@ -1119,6 +1177,9 @@ impl Connection {
             transport, since, ..
         } = &mut self.phase
         {
+            // Before the pump, so its sends come after the set that holds
+            // their documents.
+            give_docs(transport, &mut self.docs_given, &*docs);
             match self.session.pump(docs, transport) {
                 Ok(o) => {
                     if since.is_none() && self.session.is_connected() {
@@ -1146,6 +1207,7 @@ impl Connection {
         // on a message, so they are here with every message this pump took
         // (the shared folder's first scan, with its `Hello`).
         self.take_notes();
+        self.show_notes(&*docs);
         if let Some(e) = failed {
             self.lost(e, now);
         }
@@ -1224,6 +1286,12 @@ impl Connection {
     /// everything (up to `HubLimits::stall_timeout` without progress).
     /// [`Closing`] tells which documents had edits that could not be sent,
     /// and later whether the link delivered the rest.
+    ///
+    /// Pass the same [`DocSet`] as to [`pump`](Self::pump) (with branches:
+    /// `ProjectDocs::with_lines`): the link is told the documents it holds
+    /// before closing ([`Transport::set_session_docs`]), and documents it
+    /// does not hold count as gone (their unwritten edits do not fail the
+    /// close, see [`Closing::try_result`]).
     pub fn close(mut self, docs: &mut dyn DocSet) -> Closing {
         let phase = std::mem::replace(&mut self.phase, Phase::Closed);
         let mut transport = match phase {
@@ -1243,6 +1311,8 @@ impl Connection {
             }
         };
         self.session.clear_presence();
+        // The final set, before the last pump's sends and before the close.
+        give_docs(&mut transport, &mut self.docs_given, &*docs);
         // The last pump sends as usual (flow control included); what it held
         // back is collected here and sent by the closing thread.
         let mut rest = Collect::for_link(&transport);
@@ -1257,6 +1327,7 @@ impl Connection {
         }
         let fresh = fresh_notes(&transport, self.notes_seen);
         self.keep_notes(fresh);
+        self.show_notes(&*docs);
         let unsynced = self.unsynced_docs(docs);
         let pacing = Pacing {
             max_backlog: self.session.config().max_backlog,
@@ -1338,12 +1409,15 @@ impl Connection {
                     ..
                 } = link;
                 drop(adopted);
-                // The old link's notes go with it.
+                // The old link's notes go with it, and the new one is told
+                // the documents on its first pump.
+                self.raw_notes = LinkNotes::default();
                 if !self.link_notes.is_empty() {
                     self.link_notes = LinkNotes::default();
                     self.notes_changes += 1;
                 }
                 self.notes_seen = 0;
+                self.docs_given = None;
                 self.phase = Phase::Linked {
                     transport,
                     adopted: now,
@@ -1884,12 +1958,15 @@ impl Closing {
     /// write that failed, a log deleted underneath it), which only make
     /// [`try_result`](Self::try_result) an error. That error names one log
     /// the link did not write: a failed write's, if one failed (its error
-    /// comes first), else the first document by key whose log is still
+    /// comes first), else the first document by key (of those the
+    /// [`DocSet`] passed to [`Connection::close`] holds) whose log is still
     /// being rewritten, then too large, then of a newer format, which may
     /// be one already listed here. And documents whose changes do not fit
     /// in one message on the link ([`SyncSession::too_large`]: the session
     /// skips them, also when flushing). Known at once. Warn before quitting
     /// when this is not empty or the link reports an error.
+    /// Not documents the [`DocSet`] passed to [`Connection::close`] no
+    /// longer holds.
     pub fn unsynced(&self) -> &[DocKey] {
         &self.unsynced
     }
@@ -1901,10 +1978,17 @@ impl Closing {
     /// its log was still being rewritten when the link closed, the snapshot
     /// to rewrite it with is too large, or the log is of a newer format and
     /// edits to it were sent. `Ok` from a shared folder: every edit it took
+    /// of a document the [`DocSet`] passed to [`Connection::close`] holds
     /// is written, so a document [`unsynced`](Self::unsynced) listed only
     /// because its log was being rewritten was written by the closing
     /// (documents listed for another reason, e.g. edits never handed to
-    /// the link, are still not).
+    /// the link, are still not). The unwritten edits of documents that
+    /// `DocSet` does not hold (a deleted branch, a removed sublayer) do
+    /// not make it an error: they are given up, as
+    /// [`unsynced`](Self::unsynced) already does, and the error names the
+    /// first held document's log. A write that failed is still returned,
+    /// whichever document it was for (sent while the document was held,
+    /// its error comes first).
     pub fn try_result(&mut self) -> Option<&Result<(), SyncError>> {
         self.wait(Duration::ZERO)
     }
@@ -2113,6 +2197,8 @@ mod tests {
             assert!(!notes.is_empty(), "{notes:?}");
             let mut c = bare("renoted", quiet());
             let mut docs = MemDocs::new();
+            // Notes are shown only for documents the set holds.
+            edit(&mut docs, &doc, 1);
             linked(
                 &mut c,
                 ThreadedTransport::spawn(Noted(notes.clone()), tick, || {}),
@@ -2136,6 +2222,213 @@ mod tests {
             assert!(matches!(c.phase, Phase::Linked { .. }), "adopted");
             assert_eq!(*c.link_notes(), LinkNotes::default(), "{notes:?}");
             assert!(c.generation() > generation, "{notes:?}");
+        }
+    }
+
+    /// A link that says hello once and has these notes from the start.
+    struct NotedPeer {
+        hello: Option<Message>,
+        notes: LinkNotes,
+    }
+
+    impl Transport for NotedPeer {
+        fn send(&mut self, _: Message) -> Result<(), SyncError> {
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(self.hello.take())
+        }
+
+        fn notes(&self) -> LinkNotes {
+            self.notes.clone()
+        }
+
+        fn notes_seq(&self) -> u64 {
+            1
+        }
+    }
+
+    /// The link's notes about a document the set does not hold (a deleted
+    /// branch, a removed sublayer; here one never added) are not shown, nor
+    /// do they make the status unsynced; its last error is. Once the set
+    /// holds the document, they are shown, the generation moves and its
+    /// unwritten edits are unsynced.
+    #[test]
+    fn link_notes_list_only_documents_the_docs_hold() {
+        let a = DocKey::parse("a").unwrap();
+        let b = DocKey::parse("b").unwrap();
+        let notes = LinkNotes {
+            last_error: Some("unreadable".into()),
+            not_written: vec![(b.clone(), NotWritten::Rewriting)],
+            not_compacted: vec![b.clone()],
+        };
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &a, 1);
+        let mut c = bare("held", quiet());
+        let link = NotedPeer {
+            hello: Some(Message::hello(ClientId::new("folder").unwrap(), Vec::new())),
+            notes: notes.clone(),
+        };
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+        );
+        wait_for("online with the link's notes", || {
+            c.pump(&mut docs);
+            c.is_online() && c.link_notes().last_error.is_some()
+        });
+        c.pump(&mut docs);
+        let shown = LinkNotes {
+            last_error: notes.last_error.clone(),
+            ..LinkNotes::default()
+        };
+        assert_eq!(*c.link_notes(), shown);
+        assert!(!c.status().unsynced);
+
+        let generation = c.generation();
+        edit(&mut docs, &b, 2);
+        c.pump(&mut docs);
+        assert_eq!(*c.link_notes(), notes);
+        assert!(c.generation() > generation);
+        assert!(c.status().unsynced);
+
+        // Offline, the dead link's notes are filtered all the same: by the
+        // set of each pump.
+        c.phase = Phase::Offline {
+            retry_at: Instant::now() + Duration::from_secs(3600),
+            error: "gone".into(),
+        };
+        let mut without_b = MemDocs::new();
+        edit(&mut without_b, &a, 1);
+        let generation = c.generation();
+        c.pump(&mut without_b);
+        assert_eq!(*c.link_notes(), shown);
+        assert!(c.generation() > generation);
+        c.pump(&mut docs);
+        assert_eq!(*c.link_notes(), notes);
+    }
+
+    /// Says hello once; records what reaches it, in order.
+    struct Recording {
+        hello: Option<Message>,
+        log: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Transport for Recording {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            let what = match &msg {
+                Message::Hello { .. } => "hello".to_owned(),
+                m => format!("send {}", m.doc().map_or("", DocKey::as_str)),
+            };
+            self.log.lock().unwrap().push(what);
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(self.hello.take())
+        }
+
+        fn close(&mut self) -> Result<(), SyncError> {
+            self.log.lock().unwrap().push("close".into());
+            Ok(())
+        }
+
+        fn set_session_docs(&mut self, docs: &BTreeSet<DocKey>) {
+            let names: Vec<&str> = docs.iter().map(DocKey::as_str).collect();
+            self.log
+                .lock()
+                .unwrap()
+                .push(format!("docs {}", names.join(",")));
+        }
+    }
+
+    /// The link is told the documents the set holds before a pump (or the
+    /// close) sends anything of them: on the first pump of a link, and
+    /// whenever they changed, also right before closing. So a shared folder
+    /// never sees a document's data before the set that holds it, and
+    /// closes with the final set.
+    #[test]
+    fn the_link_is_told_the_documents_before_their_data() {
+        let key = |s: &str| DocKey::parse(s).unwrap();
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &key("a"), 1);
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let link = Recording {
+            hello: Some(Message::hello(ClientId::new("folder").unwrap(), Vec::new())),
+            log: log.clone(),
+        };
+        let mut c = bare("told", quiet());
+        c.session.config_mut().hello_interval = None;
+        linked(
+            &mut c,
+            ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+        );
+        let sent = |what: &str| log.lock().unwrap().iter().any(|l| l == what);
+        wait_for("a to be sent", || {
+            c.pump(&mut docs);
+            sent("send a")
+        });
+        edit(&mut docs, &key("b"), 2);
+        wait_for("b to be sent", || {
+            c.pump(&mut docs);
+            sent("send b")
+        });
+        // Not pumped: only the close sends it.
+        edit(&mut docs, &key("c"), 3);
+        let mut closing = c.close(&mut docs);
+        assert!(matches!(
+            closing.wait(Duration::from_secs(20)),
+            Some(Ok(()))
+        ));
+        let log = log.lock().unwrap().clone();
+        let at = |what: &str| {
+            log.iter()
+                .position(|l| l == what)
+                .unwrap_or_else(|| panic!("no {what}: {log:?}"))
+        };
+        assert_eq!(log[0], "docs a", "{log:?}");
+        assert!(at("docs a,b") < at("send b"), "{log:?}");
+        assert!(at("docs a,b,c") < at("send c"), "{log:?}");
+        assert_eq!(log.last().map(String::as_str), Some("close"), "{log:?}");
+        assert_eq!(
+            log.iter().filter(|l| l.starts_with("docs")).count(),
+            3,
+            "only when they changed: {log:?}"
+        );
+    }
+
+    /// A new link (a reconnect) is told the documents before anything is
+    /// sent on it, although the set did not change since the old link was
+    /// told: what the old link knew is gone with it.
+    #[test]
+    fn a_new_link_is_told_the_documents_although_they_did_not_change() {
+        let mut docs = MemDocs::new();
+        edit(&mut docs, &DocKey::parse("a").unwrap(), 1);
+        let mut c = bare("retold", quiet());
+        c.session.config_mut().hello_interval = None;
+        for _ in 0..2 {
+            let log = Arc::new(Mutex::new(Vec::new()));
+            let link = Recording {
+                hello: Some(Message::hello(ClientId::new("folder").unwrap(), Vec::new())),
+                log: log.clone(),
+            };
+            let (tx, rx) = mpsc::sync_channel(1);
+            tx.send(Ok(Link {
+                transport: ThreadedTransport::spawn(link, Duration::from_millis(1), || {}),
+                access: Access::Write,
+                has_updates: false,
+                _releasing: Releasing(None),
+            }))
+            .ok()
+            .unwrap();
+            c.phase = Phase::Connecting { rx };
+            wait_for("a to be sent", || {
+                c.pump(&mut docs);
+                log.lock().unwrap().iter().any(|l| l == "send a")
+            });
+            let log = log.lock().unwrap().clone();
+            assert_eq!(log[0], "docs a", "{log:?}");
         }
     }
 

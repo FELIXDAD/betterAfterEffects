@@ -1,5 +1,6 @@
 //! [`Transport`]: how protocol messages reach the other side.
 
+use std::collections::BTreeSet;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 use crate::error::SyncError;
@@ -91,7 +92,10 @@ pub struct LinkNotes {
     /// [`NotWritten::TooLarge`], and for one of [`NotWritten::NewerFormat`]
     /// whose edits were sent. `Rewriting` usually ends within a poll or
     /// two; `TooLarge` lasts for the rest of this link unless a snapshot
-    /// that fits comes; `NewerFormat` until a newer build writes them.
+    /// that fits comes; `NewerFormat` until a newer build writes them. Once
+    /// the session's documents were given
+    /// ([`Transport::set_session_docs`]), only documents among them are
+    /// listed.
     pub not_written: Vec<(DocKey, NotWritten)>,
     /// Documents whose log is written as usual but not compacted: their
     /// snapshot is larger than a log record (1 GiB), so no snapshot is asked
@@ -104,6 +108,9 @@ pub struct LinkNotes {
     /// does not fit either, it leaves this list and is only in
     /// `not_written`, as [`NotWritten::TooLarge`]. Found to be of a newer
     /// format, it is only in `not_written`, as [`NotWritten::NewerFormat`].
+    /// Once the session's documents were given
+    /// ([`Transport::set_session_docs`]), only documents among them are
+    /// listed.
     pub not_compacted: Vec<DocKey>,
 }
 
@@ -175,6 +182,24 @@ pub trait Transport {
     fn max_message_size(&self) -> Option<usize> {
         None
     }
+    /// The documents the session on this link holds now: its
+    /// [`crate::DocSet`]'s keys, branch documents included, whether offered
+    /// to the remote or not. [`crate::Connection`] passes them on the first
+    /// pump of a link, whenever they change, and before
+    /// [`close`](Self::close); they come before that pump's sends.
+    ///
+    /// A transport with per-document state (the shared folder, spec 4.3)
+    /// uses them for three things: [`notes`](Self::notes) list only these
+    /// documents, `close` fails only for these documents, and no snapshots
+    /// are asked for other documents. The other documents' state is kept,
+    /// not dropped: the same key can come back (a sublayer removed, then put
+    /// back by an undo).
+    ///
+    /// If this is never called, every document counts. The default ignores
+    /// the call.
+    fn set_session_docs(&mut self, docs: &BTreeSet<DocKey>) {
+        let _ = docs;
+    }
 }
 
 /// [`SyncError::MessageTooLarge`] if `msg` is over `max`.
@@ -214,6 +239,9 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
     }
     fn max_message_size(&self) -> Option<usize> {
         (**self).max_message_size()
+    }
+    fn set_session_docs(&mut self, docs: &BTreeSet<DocKey>) {
+        (**self).set_session_docs(docs)
     }
 }
 
