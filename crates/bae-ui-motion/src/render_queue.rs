@@ -1964,7 +1964,7 @@ impl Panel for RenderQueuePanel {
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {
-        serde_json::to_value(&self.columns).ok()
+        Some(serde_json::to_value(&self.columns).unwrap())
     }
 
     fn tab(&self, _cx: &PanelContext<'_>) -> TabInfo {

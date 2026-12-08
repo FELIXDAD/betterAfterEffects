@@ -918,8 +918,8 @@ fn parse_merge(v: &LoroValue) -> Option<MergeRecord> {
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+        .unwrap()
+        .as_millis() as i64
 }
 
 /// A checkpoint of `line` and, for automatic snapshots, its `prev`.

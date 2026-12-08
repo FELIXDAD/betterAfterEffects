@@ -1705,7 +1705,7 @@ pub fn render(
                         Some((format, alpha))
                             if (format, alpha) != (PixelFormat::Rgba16Float, gpu_frame.alpha) =>
                         {
-                            let converted = gpu.convert_for_export(&gpu_frame, format, alpha)?;
+                            let converted = gpu.convert_for_export(&gpu_frame, format, alpha);
                             readback.submit_export(gpu, &converted)?;
                         }
                         _ => readback.submit(gpu, &gpu_frame)?,

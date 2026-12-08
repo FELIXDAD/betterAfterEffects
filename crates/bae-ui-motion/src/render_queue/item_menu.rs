@@ -106,7 +106,7 @@ impl RenderLog {
         std::fs::create_dir_all(&dir)?;
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
+            .unwrap()
             .as_millis();
         for suffix in 0.. {
             let path = dir.join(format!(

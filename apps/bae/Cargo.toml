@@ -26,12 +26,15 @@ bae-motion.workspace = true
 bae-package.workspace = true
 bae-platform.workspace = true
 bae-prefs = { workspace = true, features = ["file"] }
+bae-aex.workspace = true
 bae-plugin.workspace = true
 bae-script.workspace = true
 bae-ui.workspace = true
 bae-render = { workspace = true, features = ["media"] }
 bae-vector = { workspace = true, features = ["render"] }
 bae-ui-motion.workspace = true
+# Sharing a project through a folder (File > Collaborate).
+bae-sync.workspace = true
 bae-interop-ae.workspace = true
 bae-text = { workspace = true, features = ["render"] }
 # Illustrator / PDF footage drawn as vectors.
