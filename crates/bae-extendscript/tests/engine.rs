@@ -885,6 +885,51 @@ fn unit_values() {
 }
 
 #[test]
+fn host_code() {
+    let mut e = Engine::new();
+    e.run_host(
+        "(function (g) {
+            var count = 0;
+            var o = { get n() { return ++count; }, set n(v) { count = v * 10; } };
+            var m = new Map(); m.set('a', 1); m.set('a', 2); m.set(3, 'x');
+            var s = new Set([1, 2, 2]);
+            var desc = Object.getOwnPropertyDescriptor(o, 'n');
+            var copy = Object.create(null); Object.defineProperty(copy, 'n', desc);
+            var items = __lib.indexed({ get length() { return 2; } }, function (i) { return 'item' + i; });
+            g.report = [o.n, o.n, (o.n = 3, count), m.get('a'), m.has(3), m.size, s.size, s.has(2),
+                JSON.stringify({a: [1, 'b', null, 0.1 + 0.2], f: function () {}, u: undefined}),
+                JSON.parse('{\"x\": [1, 2.5, \"\\u00e9\"]}').x.join('|'),
+                [1, 2, 3].map(function (x) { return x * 2; }).filter(function (x) { return x > 2; }).join(),
+                Array.isArray([]), Number.isInteger(2.5), [5, 6].indexOf(6), items[1], items.length, items[0] === 'item0',
+                Object.keys({p: 1, q: 2}).join(), typeof globalThis, typeof copy.n].join(' ; ');
+        })(globalThis);",
+        "host.js",
+    )
+    .unwrap();
+    let v = e.run("report", "user.jsx").unwrap();
+    assert_eq!(
+        e.display(&v),
+        "1 ; 2 ; 30 ; 2 ; true ; 2 ; 2 ; true ; {\"a\":[1,\"b\",null,0.30000000000000004]} ; 1|2.5|é ; 4,6 ; true ; false ; 1 ; item1 ; 2 ; true ; p,q ; object ; number"
+    );
+    // Scripts still see AE's surface.
+    let v = e
+        .run(
+            "[typeof Map, typeof JSON, typeof [].map, typeof Object.defineProperty, typeof globalThis, typeof __lib, typeof ''.padStart, typeof Array.isArray].join()",
+            "user.jsx",
+        )
+        .unwrap();
+    assert_eq!(
+        e.display(&v),
+        "undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined"
+    );
+    // A getter literal is a syntax error in a script, as in AE.
+    assert!(
+        e.run("var o = { get x() { return 1 } }", "user.jsx")
+            .is_err()
+    );
+}
+
+#[test]
 fn eval_with_and_globals() {
     assert_eq!(
         run("var o = eval('({a: 1, b: [2, 3]})'); return o.b[1]"),

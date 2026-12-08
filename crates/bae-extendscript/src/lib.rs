@@ -23,7 +23,7 @@ pub mod vm;
 use std::path::Path;
 
 pub use heap::{Obj, Value};
-pub use parser::{SyntaxError, parse};
+pub use parser::{SyntaxError, parse, parse_host};
 pub use vm::{ErrorKind, NativeCall, NativeFn, Vm};
 
 /// An error a script ended with.
@@ -137,6 +137,37 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// Runs BAE's own host code (the AE object model in JavaScript): it may
+    /// use getters and setters in object literals, and its lookups also
+    /// reach the host library (Map, JSON, `[].map` … hidden from scripts).
+    pub fn run_host(&mut self, source: &str, file: &str) -> Result<Value, ScriptError> {
+        let error = |message: String, line: u32| ScriptError {
+            message,
+            line,
+            file: file.to_owned(),
+            number: None,
+            jsxbin: false,
+        };
+        let script =
+            parse_host(source).map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?;
+        let code = compile::compile_script(&script, &mut self.vm.atoms)
+            .map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?;
+        let previous = std::mem::replace(&mut self.vm.file, file.into());
+        let r = self
+            .vm
+            .run_script(code)
+            .map_err(|thrown| self.script_error(&thrown, file, false));
+        self.vm.file = previous;
+        r
+    }
+
+    /// A function only host code sees (`__host` …).
+    pub fn define_host_function(&mut self, name: &str, length: u32, f: NativeFn) {
+        let fo = self.vm.new_native(name, length, f, false);
+        let a = self.vm.atoms.intern_str(name);
+        self.vm.host_lib.globals.insert(a, Value::Object(fo));
     }
 
     /// A thrown value as an error: an Error's name, message, line and

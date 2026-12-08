@@ -12,12 +12,14 @@ use crate::vm::{ErrorKind, NativeCall, NativeFn, Vm, str_value};
 mod date;
 mod dollar;
 mod global;
+mod host_lib;
 mod reflect;
 mod regexp;
 mod source;
 mod unit_value;
 
 pub(crate) use dollar::{dollar_property, find_file, run_file};
+pub(crate) use host_lib::{HostLib, MapData};
 pub(crate) use reflect::reflection;
 pub(crate) use regexp::{regexp_exec, regexp_static};
 
@@ -86,6 +88,7 @@ pub fn install(vm: &mut Vm) {
     boolean(vm);
     math(vm);
     errors(vm);
+    host_lib::install(vm);
 }
 
 fn global_eval(vm: &mut Vm, c: &NativeCall) -> R {

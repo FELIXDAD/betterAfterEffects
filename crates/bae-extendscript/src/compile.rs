@@ -49,6 +49,12 @@ pub enum Op {
     SetEnv(u16, u16, Reg),
     GetGlobal(Reg, Atom),
     SetGlobal(Atom, Reg),
+    /// Host code: a global, else the host library's, else a
+    /// ReferenceError.
+    GetGlobalHost(Reg, Atom),
+    /// Host code: a property, else the host library's member of the value
+    /// or its prototypes.
+    GetPropHost(Reg, Reg, Atom),
     /// A called name: undefined when missing, so the call reports it.
     GetGlobalCallee(Reg, Atom),
     GetNameCallee(Reg, Atom),
@@ -63,6 +69,8 @@ pub enum Op {
     SetName(Atom, Reg),
     /// `typeof name`: undefined instead of a ReferenceError.
     TypeofName(Reg, Atom),
+    /// The same in host code, which also sees the host library.
+    TypeofHost(Reg, Atom),
     DeleteName(Reg, Atom),
     GetProp(Reg, Reg, Atom),
     SetProp(Reg, Atom, Reg),
@@ -73,6 +81,9 @@ pub enum Op {
     NewObject(Reg),
     /// Defines an own property of an object literal.
     InitProp(Reg, Atom, Reg),
+    /// A getter (`false`) or setter (`true`) of an object literal (host
+    /// code).
+    InitAccessor(Reg, Atom, Reg, bool),
     InitIndex(Reg, u32, Reg),
     /// An array literal of `count` registers from `start` (holes are
     /// [`Op::Hole`] registers).
@@ -213,7 +224,10 @@ impl Op {
             | Op::GetName(r, _)
             | Op::GetGlobalCallee(r, _)
             | Op::GetNameCallee(r, _)
+            | Op::GetGlobalHost(r, _)
+            | Op::GetPropHost(r, _, _)
             | Op::TypeofName(r, _)
+            | Op::TypeofHost(r, _)
             | Op::DeleteName(r, _)
             | Op::GetProp(r, _, _)
             | Op::GetIndex(r, _, _)
@@ -242,6 +256,7 @@ impl Op {
             | Op::SetProp(..)
             | Op::SetIndex(..)
             | Op::InitProp(..)
+            | Op::InitAccessor(..)
             | Op::InitIndex(..)
             | Op::Jump(_)
             | Op::JumpIfTrue(..)
@@ -481,7 +496,7 @@ fn expr_info(e: &Expr, info: &mut Info) {
         }
         Expr::Array(items) => items.iter().flatten().for_each(|e| expr_info(e, info)),
         Expr::Object(props) => props.iter().for_each(|(_, e)| expr_info(e, info)),
-        Expr::Function(f) => nested_info(f, info),
+        Expr::Function(f) | Expr::Accessor { function: f, .. } => nested_info(f, info),
         Expr::Member(o, _) => expr_info(o, info),
         Expr::Index(o, i) => {
             expr_info(o, info);
@@ -585,6 +600,8 @@ struct FnCompiler<'a> {
     completion: Option<Reg>,
     /// The `.jsx` source the functions inside are in.
     source: Option<Arc<str>>,
+    /// Host code ([`Script::host`]).
+    host: bool,
 }
 
 type R<T> = Result<T, SyntaxError>;
@@ -605,7 +622,15 @@ pub fn compile_script(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
         line: script.body.first().map_or(1, |s| s.line),
         text: None,
     };
-    compile_function(&f, atoms, &[], true, false, script.source.as_ref())
+    compile_function(
+        &f,
+        atoms,
+        &[],
+        true,
+        false,
+        script.source.as_ref(),
+        script.host,
+    )
 }
 
 /// Compiles eval code running in a caller's scope (looked up by name).
@@ -617,7 +642,15 @@ pub fn compile_eval(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
         line: script.body.first().map_or(1, |s| s.line),
         text: None,
     };
-    compile_function(&f, atoms, &[], false, true, script.source.as_ref())
+    compile_function(
+        &f,
+        atoms,
+        &[],
+        false,
+        true,
+        script.source.as_ref(),
+        script.host,
+    )
 }
 
 fn compile_function(
@@ -627,6 +660,7 @@ fn compile_function(
     is_script: bool,
     is_eval: bool,
     source: Option<&Arc<str>>,
+    host: bool,
 ) -> R<Rc<Code>> {
     let info = analyze(&f.params, &f.body);
     let dynamic = info.dynamic || is_eval || outer.last().is_some_and(|s| s.dynamic);
@@ -658,6 +692,7 @@ fn compile_function(
             text: source.cloned().zip(f.text.clone()),
         },
         source: source.cloned(),
+        host,
         atoms,
         scopes: outer,
         names: HashMap::new(),
@@ -894,7 +929,15 @@ impl FnCompiler<'_> {
             }
         }
         let source = self.source.clone();
-        let code = compile_function(f, self.atoms, &scopes, false, false, source.as_ref())?;
+        let code = compile_function(
+            f,
+            self.atoms,
+            &scopes,
+            false,
+            false,
+            source.as_ref(),
+            self.host,
+        )?;
         self.code.functions.push(code);
         Ok(self.code.functions.len() as u32 - 1)
     }
@@ -964,12 +1007,25 @@ impl FnCompiler<'_> {
                 self.emit(Op::GetEnv(dst, depth, index));
             }
             Slot::Global(a) => {
-                self.emit(Op::GetGlobal(dst, a));
+                self.emit(if self.host {
+                    Op::GetGlobalHost(dst, a)
+                } else {
+                    Op::GetGlobal(dst, a)
+                });
             }
             Slot::Dynamic(a) => {
                 self.emit(Op::GetName(dst, a));
             }
         }
+    }
+
+    /// `object.name` into `dst`.
+    fn get_prop(&mut self, dst: Reg, object: Reg, a: Atom) {
+        self.emit(if self.host {
+            Op::GetPropHost(dst, object, a)
+        } else {
+            Op::GetProp(dst, object, a)
+        });
     }
 
     fn store(&mut self, slot: Slot, src: Reg) {
@@ -1859,6 +1915,13 @@ impl FnCompiler<'_> {
                 self.emit(Op::NewObject(o));
                 let v = self.temp();
                 for (key, value) in props {
+                    if let Expr::Accessor { setter, function } = value {
+                        let i = self.function(function)?;
+                        self.emit(Op::Closure(v, i));
+                        let a = self.atoms.intern(key);
+                        self.emit(Op::InitAccessor(o, a, v, *setter));
+                        continue;
+                    }
                     self.expr(value, v)?;
                     match crate::heap::array_index(key) {
                         Some(i) => self.emit(Op::InitIndex(o, i, v)),
@@ -1870,6 +1933,7 @@ impl FnCompiler<'_> {
                 }
                 self.emit(Op::Move(dst, o));
             }
+            Expr::Accessor { .. } => unreachable!("the parser keeps accessors in object literals"),
             Expr::RegExp { pattern, flags } => {
                 self.code.regexps.push(RegexpLiteral {
                     pattern: JsString::new(pattern.to_vec()),
@@ -1887,7 +1951,7 @@ impl FnCompiler<'_> {
                 let r = self.temp();
                 self.expr(o, r)?;
                 let a = self.atom(name);
-                self.emit(Op::GetProp(dst, r, a));
+                self.get_prop(dst, r, a);
             }
             Expr::Index(o, i) => {
                 let r = self.temp();
@@ -2043,7 +2107,7 @@ impl FnCompiler<'_> {
             Expr::Member(o, name) => {
                 self.expr(o, this)?;
                 let a = self.atom(name);
-                self.emit(Op::GetProp(f, this, a));
+                self.get_prop(f, this, a);
             }
             Expr::Index(o, i) => {
                 self.expr(o, this)?;
@@ -2053,6 +2117,9 @@ impl FnCompiler<'_> {
             }
             Expr::Name(n) => {
                 match self.resolve(n) {
+                    Slot::Global(a) if self.host => {
+                        self.emit(Op::GetGlobalHost(f, a));
+                    }
                     Slot::Global(a) => {
                         self.emit(Op::GetGlobalCallee(f, a));
                     }
@@ -2085,7 +2152,11 @@ impl FnCompiler<'_> {
                 let slot = self.resolve(n);
                 match slot {
                     Slot::Global(a) | Slot::Dynamic(a) => {
-                        self.emit(Op::TypeofName(dst, a));
+                        self.emit(if self.host {
+                            Op::TypeofHost(dst, a)
+                        } else {
+                            Op::TypeofName(dst, a)
+                        });
                     }
                     _ => {
                         self.load(dst, slot);

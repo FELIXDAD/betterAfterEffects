@@ -168,6 +168,13 @@ pub struct Vm {
     pub locale: String,
     /// Watched properties whose handler is running.
     watching: Vec<(Obj, Key)>,
+    /// Some object has an accessor property (host code made one): writes
+    /// look for setters.
+    accessors: bool,
+    /// What only host code sees ([`crate::builtins::HostLib`]).
+    pub host_lib: crate::builtins::HostLib,
+    /// The embedder's state, for its host functions.
+    pub host: Option<Box<dyn std::any::Any>>,
     /// What `$.write` and `$.writeln` wrote (the host shows and empties
     /// it).
     pub output: String,
@@ -278,6 +285,9 @@ impl Vm {
             last_match: None,
             locale: "en_US".into(),
             watching: Vec::new(),
+            accessors: false,
+            host_lib: Default::default(),
+            host: None,
             output: String::new(),
             engine_name: "main".into(),
             os: if cfg!(windows) {
@@ -600,6 +610,12 @@ impl Vm {
 
     /// `o[key]`, along the prototype chain.
     pub fn get(&mut self, o: Obj, key: Key) -> Result<Value, Value> {
+        if let Key::Index(i) = key
+            && let Kind::Indexed(at) = &self.heap.get(o).kind
+        {
+            let at = at.clone();
+            return self.call(&at, Value::Undefined, vec![Value::Number(f64::from(i))]);
+        }
         if let Key::Atom(a) = key {
             if o == self.realm.regexp_ctor
                 && let Some(v) = crate::builtins::regexp_static(self, a)
@@ -615,11 +631,102 @@ impl Vm {
         let mut cur = Some(o);
         while let Some(c) = cur {
             if let Some(v) = self.get_own(c, key) {
+                if self.heap.get(c).has_accessors
+                    && let Some((getter, _)) = self.accessor(c, key)
+                {
+                    return match getter {
+                        Value::Undefined => Ok(Value::Undefined),
+                        f => self.call(&f, Value::Object(o), Vec::new()),
+                    };
+                }
                 return Ok(v);
             }
             cur = self.heap.get(c).proto;
         }
         self.extra_property(o, key)
+    }
+
+    /// The getter and setter of an [`ACCESSOR`] property of `o`.
+    pub fn own_accessor(&self, o: Obj, key: Key) -> Option<(Value, Value)> {
+        self.accessor(o, key)
+    }
+
+    fn accessor(&self, o: Obj, key: Key) -> Option<(Value, Value)> {
+        let p = self.heap.get(o).props.get(key)?;
+        if p.flags & ACCESSOR == 0 {
+            return None;
+        }
+        let Value::Object(pair) = &p.value else {
+            unreachable!()
+        };
+        let Kind::Accessor { get, set } = &self.heap.get(*pair).kind else {
+            unreachable!()
+        };
+        Some((get.clone(), set.clone()))
+    }
+
+    /// Makes `o[key]` an accessor (keeping the other half when it already
+    /// is one and that half is not given).
+    pub fn define_accessor(
+        &mut self,
+        o: Obj,
+        key: Key,
+        get: Option<Value>,
+        set: Option<Value>,
+        flags: u8,
+    ) {
+        let (old_get, old_set) = self
+            .accessor(o, key)
+            .unwrap_or((Value::Undefined, Value::Undefined));
+        let pair = self.heap.alloc(Object::new(
+            None,
+            Class::Object,
+            Kind::Accessor {
+                get: get.unwrap_or(old_get),
+                set: set.unwrap_or(old_set),
+            },
+        ));
+        let object = self.heap.get_mut(o);
+        object.has_accessors = true;
+        object.props.remove(key);
+        object.props.set(key, Value::Object(pair), flags | ACCESSOR);
+        self.accessors = true;
+    }
+
+    /// The setter of an accessor `key` on `o` or its prototypes.
+    fn setter(&self, o: Obj, key: Key) -> Option<Value> {
+        let mut cur = Some(o);
+        while let Some(c) = cur {
+            let object = self.heap.get(c);
+            if object.has_accessors
+                && let Some((_, set)) = self.accessor(c, key)
+            {
+                return Some(set);
+            }
+            if object.props.get(key).is_some() {
+                return None;
+            }
+            cur = object.proto;
+        }
+        None
+    }
+
+    /// The host library's member `name` of `v` or its prototypes.
+    fn hidden_member(&self, v: &Value, name: Atom) -> Value {
+        let mut cur = match v {
+            Value::Object(o) => Some(*o),
+            Value::String(_) => Some(self.realm.string_proto),
+            Value::Number(_) => Some(self.realm.number_proto),
+            Value::Bool(_) => Some(self.realm.boolean_proto),
+            _ => None,
+        };
+        while let Some(c) = cur {
+            if let Some(m) = self.host_lib.members.get(&(c, name)) {
+                return m.clone();
+            }
+            cur = self.heap.get(c).proto;
+        }
+        Value::Undefined
     }
 
     /// The Mozilla properties every object has (`__proto__`, `__count__`,
@@ -762,6 +869,14 @@ impl Vm {
     pub fn put(&mut self, o: Obj, key: Key, v: Value) -> Result<(), Value> {
         if key == Key::Atom(self.names.proto) {
             return self.set_proto(o, v);
+        }
+        if self.accessors
+            && let Some(set) = self.setter(o, key)
+        {
+            if !matches!(set, Value::Undefined) {
+                self.call(&set, Value::Object(o), vec![v])?;
+            }
+            return Ok(());
         }
         if let Some(watchers) = &self.heap.get(o).watchers
             && let Some((_, handler)) = watchers.iter().find(|(k, _)| *k == key)
@@ -1699,6 +1814,7 @@ impl Vm {
             self.realm.unit_value_ctor,
             self.realm.unit_value_proto,
         ];
+        roots.extend(self.host_lib.values().filter_map(Value::as_object));
         roots.extend(self.realm.error_protos);
         for v in &self.stack {
             if let Value::Object(o) = v {
@@ -1851,6 +1967,22 @@ impl Vm {
                     self.store(Slot::Env { depth, index }, v)?;
                 }
                 Op::GetGlobal(r, a) => reg!(r) = self.get_global(&code.cache[pc - 1], a, false)?,
+                Op::GetGlobalHost(r, a) => {
+                    reg!(r) = match self.get_global(&code.cache[pc - 1], a, true)? {
+                        Value::Undefined => match self.host_lib.globals.get(&a) {
+                            Some(v) => v.clone(),
+                            None => self.get_global(&code.cache[pc - 1], a, false)?,
+                        },
+                        v => v,
+                    };
+                }
+                Op::GetPropHost(d, o, a) => {
+                    let v = reg!(o).clone();
+                    reg!(d) = match self.get_value(&v, Key::Atom(a))? {
+                        Value::Undefined => self.hidden_member(&v, a),
+                        r => r,
+                    };
+                }
                 Op::GetGlobalCallee(r, a) => {
                     reg!(r) = self.get_global(&code.cache[pc - 1], a, true)?;
                 }
@@ -1903,6 +2035,19 @@ impl Vm {
                     let v = self.get_name(scope, a, true)?;
                     reg!(r) = str_value(self.type_of(&v));
                 }
+                Op::TypeofHost(r, a) => {
+                    let scope = self.frames.last().unwrap().scope;
+                    let v = match self.get_name(scope, a, true)? {
+                        Value::Undefined => self
+                            .host_lib
+                            .globals
+                            .get(&a)
+                            .cloned()
+                            .unwrap_or(Value::Undefined),
+                        v => v,
+                    };
+                    reg!(r) = str_value(self.type_of(&v));
+                }
                 Op::DeleteName(r, a) => {
                     let scope = self.frames.last().unwrap().scope;
                     let deleted = match self.find_name(scope, a) {
@@ -1946,6 +2091,18 @@ impl Vm {
                     reg!(d) = Value::Bool(self.delete(obj, key));
                 }
                 Op::NewObject(r) => reg!(r) = Value::Object(self.new_object()),
+                Op::InitAccessor(o, a, f, setter) => {
+                    let f = reg!(f).clone();
+                    let Value::Object(obj) = reg!(o) else {
+                        unreachable!()
+                    };
+                    let (get, set) = if setter {
+                        (None, Some(f))
+                    } else {
+                        (Some(f), None)
+                    };
+                    self.define_accessor(obj, Key::Atom(a), get, set, 0);
+                }
                 Op::InitProp(o, a, s) => {
                     let v = reg!(s).clone();
                     let Value::Object(obj) = reg!(o) else {
