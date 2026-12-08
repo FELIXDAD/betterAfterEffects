@@ -289,7 +289,8 @@ pub fn status_line(status: &ConnectionStatus) -> (String, Color32) {
         ),
         ConnectionState::Online { .. } => (tr("Shared").to_owned(), GREEN),
         ConnectionState::Offline { retry_in, .. } => (
-            tr("Offline, retrying in {n} s").replace("{n}", &retry_in.as_secs().max(1).to_string()),
+            tr("Shared folder not responding, retrying in {n} s")
+                .replace("{n}", &retry_in.as_secs().max(1).to_string()),
             RED,
         ),
         ConnectionState::Failed { failure, .. } => (failure_text(*failure).to_owned(), RED),
@@ -410,7 +411,10 @@ pub const ZH: &[(&str, &str)] = &[
     ("Syncing…", "正在同步…"),
     ("Shared · {n} online", "已共享 · {n} 人在线"),
     ("Shared", "已共享"),
-    ("Offline, retrying in {n} s", "离线，{n} 秒后重试"),
+    (
+        "Shared folder not responding, retrying in {n} s",
+        "共享文件夹无响应，{n} 秒后重试",
+    ),
     (
         "Another BAE on this computer is already connected to this project.",
         "这台电脑上的另一个 BAE 已经连接了此项目。",
