@@ -45,6 +45,8 @@ pub enum SyncError {
     HubRefused { status: u16, message: String },
     #[error("no named version {0}")]
     UnknownCheckpoint(String),
+    #[error("no branch {0}")]
+    UnknownBranch(String),
     /// The version includes ops of sublayer `.0` that have not arrived here yet.
     #[error("that version of sublayer {0} is not available locally (not synced yet)")]
     VersionNotAvailable(bae_model::SublayerId),

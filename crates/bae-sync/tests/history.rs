@@ -8,6 +8,7 @@ use bae_model::project::Project;
 use bae_model::{
     AuthorId, Keyframe, Op, PrimType, Specifier, Stage, Sublayer, SublayerId, Time, Value,
 };
+use bae_sync::Line;
 use bae_sync::history::{diff, view_at};
 use bae_sync::{
     ClientId, DirConfig, DirTransport, DocKey, DocSet, History, PrimChange, ProjectDocs,
@@ -54,7 +55,7 @@ fn two_versions() -> (Stage, History, AuthorId, AuthorId) {
     );
     edit(&mut stage, &alice, &root, create("/comps/main/layers/old"));
     history
-        .create_checkpoint(&stage, &alice, "v1", "first client review")
+        .create_checkpoint(&Line::Main, &stage, &alice, "v1", "first client review")
         .unwrap();
 
     edit(
@@ -94,14 +95,16 @@ fn two_versions() -> (Stage, History, AuthorId, AuthorId) {
         },
     );
     std::thread::sleep(Duration::from_millis(2));
-    history.create_checkpoint(&stage, &bob, "v2", "").unwrap();
+    history
+        .create_checkpoint(&Line::Main, &stage, &bob, "v2", "")
+        .unwrap();
     (stage, history, alice, bob)
 }
 
 #[test]
 fn checkpoints_are_listed_renamed_saved_and_deleted() {
     let (stage, mut history, alice, bob) = two_versions();
-    let cps = history.checkpoints();
+    let cps = history.checkpoints(&Line::Main);
     assert_eq!(
         cps.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
         ["v1", "v2"]
@@ -127,11 +130,11 @@ fn checkpoints_are_listed_renamed_saved_and_deleted() {
 
     assert!(loaded.delete_checkpoint(&cps[1].id, &bob).unwrap());
     assert!(!loaded.delete_checkpoint(&cps[1].id, &bob).unwrap());
-    assert_eq!(loaded.checkpoints().len(), 1);
+    assert_eq!(loaded.checkpoints(&Line::Main).len(), 1);
     assert!(
         History::load(tmp.path().join("nowhere"))
             .unwrap()
-            .checkpoints()
+            .checkpoints(&Line::Main)
             .is_empty()
     );
 }
@@ -139,7 +142,7 @@ fn checkpoints_are_listed_renamed_saved_and_deleted() {
 #[test]
 fn a_checkpoint_view_shows_the_project_as_it_was() {
     let (stage, history, ..) = two_versions();
-    let v1 = &history.checkpoints()[0];
+    let v1 = &history.checkpoints(&Line::Main)[0];
     let view = history.view(&stage, &v1.id).unwrap();
     let old = view.stage();
     assert!(old.prim(&p("/comps/main/layers/old")).is_some());
@@ -168,7 +171,7 @@ fn a_checkpoint_view_shows_the_project_as_it_was() {
 #[test]
 fn diff_lists_prims_with_authors() {
     let (stage, history, alice, bob) = two_versions();
-    let cps = history.checkpoints();
+    let cps = history.checkpoints(&Line::Main);
     let d = history.diff(&stage, &cps[0].id, Some(&cps[1].id)).unwrap();
     let find = |path: &str| {
         d.iter()
@@ -249,7 +252,7 @@ fn checkpoints_sync_with_the_project() {
         create("/comps/main/layers/a"),
     );
     let cp = histories[0]
-        .create_checkpoint(&stages[0], &alice, "A", "")
+        .create_checkpoint(&Line::Main, &stages[0], &alice, "A", "")
         .unwrap();
 
     // Before syncing, the other side cannot see a version it does not have.
@@ -321,7 +324,9 @@ fn checkpoints_travel_through_the_shared_folder() {
         &SublayerId::root(),
         create("/comps/main/layers/x"),
     );
-    let cp = ha.create_checkpoint(&sa, &alice, "folder", "").unwrap();
+    let cp = ha
+        .create_checkpoint(&Line::Main, &sa, &alice, "folder", "")
+        .unwrap();
     pump_all(
         &mut sa, &mut ha, &mut a, &mut ta, &mut sb, &mut hb, &mut b, &mut tb,
     );
@@ -369,7 +374,7 @@ fn specs(stage: &Stage) -> Vec<(String, String, String)> {
 #[test]
 fn revert_to_a_named_version_is_a_new_undoable_step() {
     let (mut stage, history, alice, bob) = two_versions();
-    let cps = history.checkpoints();
+    let cps = history.checkpoints(&Line::Main);
     let then = specs(history.view(&stage, &cps[0].id).unwrap().stage());
     let before = specs(&stage);
     let version_before = ProjectVersion::current(&stage);
@@ -410,7 +415,7 @@ fn revert_to_a_named_version_is_a_new_undoable_step() {
 #[test]
 fn revert_can_be_limited_to_one_prim() {
     let (mut stage, history, alice, _) = two_versions();
-    let v1 = history.checkpoints()[0].id.clone();
+    let v1 = history.checkpoints(&Line::Main)[0].id.clone();
     history
         .revert_to(
             &mut stage,
@@ -458,7 +463,7 @@ fn agents_revert_through_the_command_registry() {
     let info = reg.get("version.revert").unwrap().info();
     assert!(info.params_schema.to_string().contains("version"));
 
-    let v1 = history.checkpoints()[0].clone();
+    let v1 = history.checkpoints(&Line::Main)[0].clone();
     let json = v1.version.to_json();
     assert_eq!(ProjectVersion::from_json(&json).unwrap(), v1.version);
 
