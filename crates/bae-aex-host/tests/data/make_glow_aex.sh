@@ -1,8 +1,9 @@
 #!/bin/bash
 # Builds glow.aex: a DLL with no code and one PiPL resource laid out as
-# Windows plug-ins have it (little-endian, four-character codes reversed,
-# strings padded to four bytes), compiled the way rc.exe does it (which
-# stores the resource type "PiPL" as "PIPL").
+# Adobe's PiPLTool writes it for Windows (a reserved word, then
+# little-endian; four-character codes reversed; each property's length
+# without the padding that follows it to four bytes), compiled the way
+# rc.exe does it (which stores the resource type "PiPL" as "PIPL").
 # Needs llvm-rc, llvm-cvtres and lld-link (Homebrew llvm and lld on macOS).
 set -e
 cd "$(dirname "$0")"
@@ -12,8 +13,8 @@ work=$(mktemp -d)
 python3 - "$work/pipl.bin" <<'PY'
 import struct, sys
 def pad(b): return b + b"\0" * ((4 - len(b) % 4) % 4)
-def pstr(s): return pad(bytes([len(s)]) + s.encode())
-def cstr(s): return pad(s.encode() + b"\0")
+def pstr(s): return bytes([len(s)]) + s.encode()
+def cstr(s): return s.encode() + b"\0"
 props = [
     (b"kind", b"eFKT"[::-1]),
     (b"name", pstr("Glow")),
@@ -27,7 +28,7 @@ props = [
 ]
 out = bytes([1, 0]) + struct.pack("<II", 0, len(props))
 for key, data in props:
-    out += b"8BIM"[::-1] + key[::-1] + struct.pack("<II", 0, len(data)) + data
+    out += b"8BIM"[::-1] + key[::-1] + struct.pack("<II", 0, len(data)) + pad(data)
 open(sys.argv[1], "wb").write(out)
 PY
 printf '16000 PiPL DISCARDABLE "pipl.bin"\n' > "$work/glow.rc"
