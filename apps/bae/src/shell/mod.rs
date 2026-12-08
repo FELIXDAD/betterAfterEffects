@@ -1049,6 +1049,12 @@ impl Shell {
             self.join_read = inv.params.get("join").and_then(|j| j.as_bool()) == Some(true);
             self.start_read(path.clone());
         }
+        if let (Some(files::FileOutcome::Replaced), Some(hub)) =
+            (&outcome, inv.params.get("join_hub"))
+        {
+            let text = |key: &str| hub[key].as_str().unwrap_or("").to_owned();
+            self.start_hub(&text("address"), &text("project"));
+        }
         if self.smoke.is_none()
             && inv.id != ids::SAVE_A_COPY
             && matches!(
@@ -1139,6 +1145,18 @@ impl Shell {
                     connection.retry();
                 }
             }
+            bae_ui_collab::ids::SHARE_HUB => {
+                let text = |key: &str| inv.params[key].as_str().unwrap_or("").to_owned();
+                self.start_hub(&text("address"), &text("project"));
+            }
+            // A new project first (after the unsaved-changes question),
+            // which joins the hub's once it is open (`run_file_command`).
+            bae_ui_collab::ids::JOIN_HUB => {
+                self.run_file_command(&Invocation::with_params(
+                    ids::NEW_PROJECT,
+                    serde_json::json!({ "join_hub": inv.params }),
+                ));
+            }
             crate::collab::ids::OFFLINE => {
                 if self.document.is_offline() {
                     self.document.work_online();
@@ -1152,8 +1170,9 @@ impl Shell {
         self.publish_sync();
     }
 
-    /// Share the open project's folder; the link wakes the event loop.
-    fn start_sharing(&mut self) {
+    /// This installation's client ID and what wakes the event loop for a
+    /// link.
+    fn link_parts(&mut self) -> (bae_sync::ClientId, Arc<dyn Fn() + Send + Sync>) {
         let state = self.app.resource::<AppDirs>().map(|d| d.state.clone());
         let client = self
             .collab_client
@@ -1161,11 +1180,29 @@ impl Shell {
             .clone();
         let proxy = std::sync::Mutex::new(self.proxy.clone());
         let wake = Arc::new(move || {
-            let proxy = proxy
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let _ = proxy.send_event(UserEvent::Sync);
+            let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
         });
+        (client, wake)
+    }
+
+    /// Share the open project as `project` on the hub at `address` (in a
+    /// new project: join it), with the token the dialog left.
+    fn start_hub(&mut self, address: &str, project: &str) {
+        let (client, wake) = self.link_parts();
+        let token = self
+            .app
+            .resource::<Arc<bae_ui_collab::HubLogin>>()
+            .and_then(|l| l.take_token());
+        self.document
+            .share_hub(address, project, token, client, wake);
+        self.publish_collaborators();
+        self.publish_sync();
+        self.request_redraw();
+    }
+
+    /// Share the open project's folder; the link wakes the event loop.
+    fn start_sharing(&mut self) {
+        let (client, wake) = self.link_parts();
         if let Err(error) = self.document.share(client, wake) {
             self.workspace
                 .alert(ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
@@ -1358,7 +1395,7 @@ impl Shell {
         shared.set(self.document.sharing().map(|s| {
             let notes = s.connection().map(|c| c.link_notes().clone());
             crate::collab::SyncView {
-                folder: s.folder.clone(),
+                place: s.place.clone(),
                 status: s.connection().map(bae_sync::Connection::status),
                 last_error: notes.as_ref().and_then(|n| n.last_error.clone()),
                 not_written: notes.map_or(0, |n| n.not_written.len()),

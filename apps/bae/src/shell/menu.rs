@@ -158,6 +158,24 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
             collab(COLLAB_ACTIONS[1].1, COLLAB_ACTIONS[1].0, 0, 2),
         ),
         (
+            "shell.file.collaborate.share_hub",
+            collab(
+                "Share Project to Hub...",
+                bae_ui_collab::ids::SHARE_HUB_DIALOG,
+                0,
+                3,
+            ),
+        ),
+        (
+            "shell.file.collaborate.join_hub",
+            collab(
+                "Join Hub Project...",
+                bae_ui_collab::ids::JOIN_HUB_DIALOG,
+                0,
+                4,
+            ),
+        ),
+        (
             "shell.file.collaborate.offline",
             collab(COLLAB_ACTIONS[3].1, COLLAB_ACTIONS[3].0, 1, 3)
                 .enabled_when(sharing)

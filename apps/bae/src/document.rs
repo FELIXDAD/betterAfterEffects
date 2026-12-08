@@ -94,9 +94,20 @@ pub struct Document {
     local_events: Arc<std::sync::Mutex<Option<Vec<bae_model::StageEvent>>>>,
 }
 
-/// A shared project's link to its folder.
+/// Where a project is shared.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SharedPlace {
+    /// Its `.bae` folder (on a NAS or any share).
+    Folder(PathBuf),
+    /// A project on a hub (`services/bae-hub`): `host:port` and the ID.
+    Hub { address: String, project: String },
+}
+
+/// A shared project's link to its folder or hub.
 pub struct Sharing {
-    pub folder: PathBuf,
+    pub place: SharedPlace,
+    /// What [`Sharing::place`] is connected through (a hub's token too).
+    target: Target,
     /// `None` while working offline (File ▸ Collaborate ▸ Work Offline).
     connection: Option<Connection>,
     client: ClientId,
@@ -118,9 +129,9 @@ impl Sharing {
     }
 }
 
-/// The link to a shared folder; others see `author` online.
+/// The link to a shared folder or hub; others see `author` online.
 fn connect(
-    folder: &Path,
+    target: &Target,
     client: ClientId,
     wake: Arc<dyn Fn() + Send + Sync>,
     author: &AuthorId,
@@ -132,7 +143,7 @@ fn connect(
         name: author.as_str().trim_start_matches("user:").to_owned(),
         ..Default::default()
     });
-    Connection::start(Target::Folder(folder.to_owned()), config)
+    Connection::start(target.clone(), config)
 }
 
 /// What one [`Document::pump_sync`] brought.
@@ -1221,9 +1232,46 @@ impl Document {
         // sharing still opens shared next time.
         let updates = folder.join("updates");
         fs::create_dir_all(&updates).with_context(|| updates.display().to_string())?;
-        let connection = connect(&folder, client.clone(), wake.clone(), &self.author);
+        let target = Target::Folder(folder.clone());
+        self.start_sharing(SharedPlace::Folder(folder), target, client, wake);
+        Ok(())
+    }
+
+    /// Share the project as `project` on the hub at `address` (`host:port`,
+    /// over ws://): the hub gets what it does not have, and everyone on that
+    /// project gets the edits as they happen. In a new project this joins
+    /// it. `token`: the hub's, if it asks for one.
+    pub fn share_hub(
+        &mut self,
+        address: &str,
+        project: &str,
+        token: Option<String>,
+        client: ClientId,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) {
+        self.stop_sharing();
+        let target = Target::Hub {
+            url: format!("ws://{address}/projects/{project}"),
+            token,
+        };
+        let place = SharedPlace::Hub {
+            address: address.to_owned(),
+            project: project.to_owned(),
+        };
+        self.start_sharing(place, target, client, wake);
+    }
+
+    fn start_sharing(
+        &mut self,
+        place: SharedPlace,
+        target: Target,
+        client: ClientId,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) {
+        let connection = connect(&target, client.clone(), wake.clone(), &self.author);
         self.sharing = Some(Sharing {
-            folder,
+            place,
+            target,
             connection: Some(connection),
             client,
             wake,
@@ -1231,7 +1279,6 @@ impl Document {
             online: false,
         });
         *self.local_events.lock().unwrap() = Some(Vec::new());
-        Ok(())
     }
 
     /// The shared folder's link, while the project is shared.
@@ -1273,7 +1320,7 @@ impl Document {
             && sharing.connection.is_none()
         {
             sharing.connection = Some(connect(
-                &sharing.folder,
+                &sharing.target,
                 sharing.client.clone(),
                 sharing.wake.clone(),
                 &author,
@@ -1943,6 +1990,91 @@ mod tests {
                 Some(Ok(()))
             ));
         }
+    }
+
+    /// One person shares a project to a hub, another joins it there in a
+    /// new project: edits and versions go both ways; a wrong token fails.
+    #[test]
+    fn two_documents_share_a_project_through_a_hub() {
+        let data = tempfile::tempdir().unwrap();
+        let mut config = bae_hub::HubConfig::new(data.path());
+        config.listen = std::net::SocketAddr::from(([127, 0, 0, 1], 0));
+        config.tokens = vec![bae_hub::TokenConfig {
+            name: "team".into(),
+            token: "team-token-0123456789".into(),
+            access: bae_hub::Access::Write,
+            projects: None,
+        }];
+        let hub = bae_hub::start(config).unwrap();
+        let address = hub.local_addr().to_string();
+        let token = || Some("team-token-0123456789".to_owned());
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+
+        let mut alice = Document::new(None);
+        create(&mut alice, "/Comp1");
+        alice.create_version("v1", "").unwrap();
+        alice.share_hub(
+            &address,
+            "film",
+            token(),
+            ClientId::new("alice").unwrap(),
+            wake.clone(),
+        );
+        assert!(matches!(
+            alice.sharing().unwrap().place,
+            SharedPlace::Hub { .. }
+        ));
+        let mut bob = Document::new(None);
+        bob.share_hub(
+            &address,
+            "film",
+            token(),
+            ClientId::new("bob").unwrap(),
+            wake.clone(),
+        );
+        let named = |d: &Document| d.versions().lock().history.named_checkpoints(&Line::Main);
+        sync_until(&mut alice, &mut bob, |_, b| {
+            has(b, "/Comp1") && named(b).len() == 1
+        });
+        create(&mut bob, "/FromBob");
+        sync_until(&mut alice, &mut bob, |a, _| has(a, "/FromBob"));
+
+        let mut carol = Document::new(None);
+        carol.share_hub(
+            &address,
+            "film",
+            Some("wrong".into()),
+            ClientId::new("carol").unwrap(),
+            wake,
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            carol.pump_sync();
+            let state = carol
+                .sharing()
+                .unwrap()
+                .connection()
+                .unwrap()
+                .status()
+                .state;
+            if let bae_sync::ConnectionState::Failed { failure, .. } = state {
+                assert_eq!(failure, bae_sync::Failure::BadToken);
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no failure: {state:?}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        for doc in [&mut alice, &mut bob] {
+            let mut closing = doc.stop_sharing().unwrap();
+            assert!(matches!(
+                closing.wait(std::time::Duration::from_secs(10)),
+                Some(Ok(()))
+            ));
+        }
+        hub.shutdown();
     }
 
     /// Branches are saved with the project and come back when it opens;

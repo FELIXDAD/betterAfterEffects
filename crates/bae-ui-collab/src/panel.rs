@@ -617,6 +617,7 @@ pub(crate) enum Ask {
     RenameBranch(Branch),
     DeleteBranch(Branch),
     Merge(crate::merge::MergeForm),
+    Hub(crate::hub::HubForm),
 }
 
 /// Opens a dialog of this crate (one at a time).
@@ -655,7 +656,7 @@ impl OpenDialog {
                 )
             }
             Ask::RenameBranch(b) => (b.name.clone(), b.note.clone()),
-            Ask::DeleteBranch(_) | Ask::Merge(_) => (String::new(), String::new()),
+            Ask::DeleteBranch(_) | Ask::Merge(_) | Ask::Hub(_) => (String::new(), String::new()),
             Ask::Rename(c) if c.is_auto() => (
                 tr("Snapshot {time}").replace("{time}", &local_time(c.created_ms)),
                 c.note.clone(),
@@ -680,6 +681,7 @@ impl OpenDialog {
         let id = egui::Id::new("bae-ui-collab.dialog");
         match &mut self.what {
             Ask::Merge(form) => form.ui(ctx, id, cx),
+            Ask::Hub(form) => form.ui(ctx, id, cx),
             Ask::DeleteBranch(b) => {
                 let alert = Alert::new(
                     AlertKind::Warning,

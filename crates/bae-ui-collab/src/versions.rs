@@ -46,6 +46,15 @@ pub mod ids {
     pub const MERGE_DIALOG: &str = "branch.merge_dialog";
     /// Merge as the dialog's preview shows ([`Versions::merge`]).
     pub const MERGE: &str = "branch.merge";
+    /// File ▸ Collaborate ▸ Share Project to Hub…: the dialog.
+    pub const SHARE_HUB_DIALOG: &str = "collab.share_hub_dialog";
+    /// File ▸ Collaborate ▸ Join Hub Project…: the dialog.
+    pub const JOIN_HUB_DIALOG: &str = "collab.join_hub_dialog";
+    /// Share the open project to `{address, project}` on a hub (the token is
+    /// in [`crate::HubLogin`]).
+    pub const SHARE_HUB: &str = "collab.share_hub";
+    /// Join `{address, project}` on a hub in a new project.
+    pub const JOIN_HUB: &str = "collab.join_hub";
 }
 
 /// Minutes between automatic snapshots unless Preferences say otherwise.
