@@ -124,8 +124,12 @@ fn comp_of(stage: &Stage, path: &PrimPath) -> Option<PrimPath> {
 
 /// Where someone is, as the Collaborators panel says it: "Comp 1 ▸ Text 3 ▸
 /// Transform ▸ Position", "Effect Controls: Gaussian Blur ▸ Blurriness",
-/// "Comp 1 ▸ Text 3", "Comp 1"; empty when nothing tells.
+/// "Comp 1 ▸ Text 3", "Comp 1", "On “Client A”" (another branch); empty when
+/// nothing tells.
 pub(crate) fn location(stage: &Stage, c: &Collaborator) -> String {
+    if let Some(line) = &c.elsewhere {
+        return tr("On “{name}”").replace("{name}", line);
+    }
     let name = |p: &PrimPath| query::display_name_of(stage, p);
     if let Some((path, attr)) = &c.property
         && let Some(layer) = query::owning_layer(stage, path)
@@ -314,6 +318,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Collaborators", "协作者"),
     ("Follow", "跟随"),
     ("Effect Controls: {name}", "效果控件：{name}"),
+    ("On “{name}”", "在“{name}”上"),
     ("Click to go where they are.", "点按以转到对方所在的位置。"),
     (
         "Nobody else is working on this project. Share it with File > Collaborate.",
