@@ -168,6 +168,9 @@ pub mod ids {
     /// dialog); without it the shell shows the native open dialog.
     pub const NEW_PROJECT: &str = "file.new_project";
     pub const OPEN_PROJECT: &str = "file.open_project";
+    /// Open the first project of the recent list (AE's Open Most Recent
+    /// Project, Ctrl+Alt+Shift+P).
+    pub const OPEN_RECENT: &str = "file.open_recent";
     pub const CLOSE_PROJECT: &str = "file.close_project";
     pub const SAVE: &str = "file.save";
     pub const SAVE_AS: &str = "file.save_as";
@@ -230,6 +233,7 @@ pub(crate) const SHELL_ACTIONS: &[(&str, &str)] = &[
     (ids::KEYBOARD_SHORTCUTS, "Keyboard Shortcuts"),
     (ids::NEW_PROJECT, "New Project"),
     (ids::OPEN_PROJECT, "Open Project..."),
+    (ids::OPEN_RECENT, "Open Most Recent Project"),
     (ids::CLOSE_PROJECT, "Close Project"),
     (ids::SAVE, "Save"),
     (ids::SAVE_AS, "Save As..."),

@@ -717,17 +717,19 @@ mod ui_flow {
             .unwrap()
             .clone();
         assert_eq!(queue.lock().items().len(), 1);
-        // The output link uses a native save dialog. Tab to a workspace text field.
-        for _ in 0..300 {
-            ui.press(Key::Tab, Modifiers::NONE);
-            if ui.ctx.text_edit_focused() {
-                break;
-            }
-        }
+        // Edit > Find in the Project panel focuses its search field.
+        ui.workspace.focus_panel("project");
         assert!(
-            ui.ctx.text_edit_focused(),
-            "Tab reaches a workspace text field"
+            ui.workspace
+                .handle(
+                    Invocation::new("motion.file.find"),
+                    &ui.doc,
+                    ui.app.resources()
+                )
+                .is_none()
         );
+        ui.frame(vec![]);
+        assert!(ui.ctx.text_edit_focused(), "Project search has focus");
         let field = ui.ctx.memory(|m| m.focused()).unwrap();
         ui.press(Key::A, Modifiers::COMMAND);
         ui.frame(vec![
@@ -745,6 +747,7 @@ mod ui_flow {
             "Space types in a focused text field"
         );
         let state = egui::TextEdit::load_state(&ui.ctx, field).unwrap();
+        assert_eq!(ui.ctx.memory(|m| m.focused()), Some(field));
         assert_eq!(
             state.cursor.char_range().unwrap().primary.index,
             egui::text::CharIndex(3)

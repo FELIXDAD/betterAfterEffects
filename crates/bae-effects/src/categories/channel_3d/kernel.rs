@@ -31,6 +31,7 @@ pub(super) fn pipeline(
                 (3, Binding::Texture),
                 (4, Binding::Storage(format)),
                 (5, Binding::UintTextureArray),
+                (6, Binding::ReadBuffer),
             ],
         })
     })

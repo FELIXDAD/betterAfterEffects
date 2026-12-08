@@ -149,12 +149,6 @@ impl Source {
     fn visible_nv12(&mut self, index: i64, width: u32, height: u32) -> Result<Vec<u8>, MediaError> {
         let sample = self.sample(index)?;
         let layout = self.layout;
-        if layout.bits != 8 || width > layout.width || height > layout.height {
-            return Err(MediaError::decode(
-                &self.info.path,
-                "unexpected NV12 frame layout",
-            ));
-        }
         let data = self.pixels(&sample)?;
         if (width, height) == (layout.width, layout.height) {
             return Ok(data);

@@ -104,6 +104,34 @@ fn double_clicking_a_layer_bar_opens_it_in_the_layer_panel() {
     );
 }
 
+/// AE: double-clicking a text layer's bar edits its text in the Composition
+/// panel, all of it selected (no Layer panel).
+#[test]
+fn double_clicking_a_text_layer_bar_edits_its_text() {
+    let mut h = H::new();
+    h.resources.insert(crate::tools::SharedTools::default());
+    let text = path(
+        &h.run(
+            "text.create",
+            json!({"comp": h.comp, "text": "Hello", "position": [10.0, 50.0]}),
+        )["path"],
+    );
+    let mut tl = h.bars();
+    let at = bar_rect(&tl, &text).center();
+    h.click(&mut tl, at, Modifiers::NONE);
+    let r = h.click(&mut tl, at, Modifiers::NONE);
+    assert!(
+        r.open.iter().any(|p| p.kind() == "composition"),
+        "{:?}",
+        r.open
+    );
+    assert_eq!(h.session().lock().layer_panel, None);
+    let tools = crate::tools::shared(&h.resources);
+    let t = tools.lock();
+    assert_eq!(t.edit_text_request.as_ref(), Some(&text));
+    assert!(t.edit_text_select_all);
+}
+
 /// Time Remap: the bar stops at the source end until remapping is on, then
 /// runs past it; the Time Remap row's timecode scrubs live and keys once on
 /// release (AE).

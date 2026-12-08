@@ -1,7 +1,6 @@
 //! egui-wgpu on the shared [`GpuContext`], plus the viewport-texture bridge.
 
 use std::collections::{HashMap, HashSet};
-use std::time::Instant;
 
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
 use bae_gpu::{GpuContext, wgpu};
@@ -14,16 +13,6 @@ pub struct UiOutput {
     pub textures_delta: egui::TexturesDelta,
     /// Scale of the pass.
     pub pixels_per_point: f32,
-}
-
-/// Host time spent preparing and submitting one native draw, in microseconds.
-pub struct DrawTiming {
-    pub textures: u64,
-    pub tessellate: u64,
-    pub buffers: u64,
-    pub encode: u64,
-    pub submit: u64,
-    pub free: u64,
 }
 
 /// Draws egui output into any texture view of the configured format, on the
@@ -155,23 +144,13 @@ impl UiRenderer {
         target: &wgpu::TextureView,
         size_in_pixels: [u32; 2],
         clear: egui::Color32,
-    ) -> DrawTiming {
-        let mut mark = tracing::enabled!(target: "bae_preview_sample", tracing::Level::DEBUG)
-            .then(Instant::now);
-        let mut lap = || {
-            mark.as_mut().map_or(0, |previous| {
-                let now = Instant::now();
-                (now - std::mem::replace(previous, now)).as_micros() as u64
-            })
-        };
+    ) {
         let device = gpu.device();
         let queue = gpu.queue();
         self.upload_textures(gpu, &mut output.textures_delta);
-        let textures = lap();
         let mut paint_jobs = egui_ctx.tessellate(output.shapes, output.pixels_per_point);
         // Preferences > Appearance > Color Theme.
         bae_ui::theme::apply_appearance(&mut paint_jobs);
-        let tessellate = lap();
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels,
             pixels_per_point: output.pixels_per_point,
@@ -182,7 +161,6 @@ impl UiRenderer {
         let mut commands =
             self.renderer
                 .update_buffers(device, queue, &mut encoder, &paint_jobs, &screen);
-        let buffers = lap();
         {
             let mut pass = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -202,18 +180,8 @@ impl UiRenderer {
             self.renderer.render(&mut pass, &paint_jobs, &screen);
         }
         commands.push(encoder.finish());
-        let encode = lap();
         queue.submit(commands);
-        let submit = lap();
         self.free_textures(&mut output.textures_delta);
-        DrawTiming {
-            textures,
-            tessellate,
-            buffers,
-            encode,
-            submit,
-            free: lap(),
-        }
     }
 }
 

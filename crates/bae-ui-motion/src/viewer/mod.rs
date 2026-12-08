@@ -355,7 +355,7 @@ pub struct CompositionViewer {
     /// menu instead of the layer menu).
     menu_key: Option<bae_motion::KeyRef>,
     /// Pixel step the last frame rendered at (1 Full, 2 Half …).
-    render_factor: u32,
+    render_factor: [u32; 2],
     /// Type tool: text being typed or edited.
     type_tool: type_tool::TypeState,
     /// Settings read at the start of each frame.
@@ -1202,14 +1202,15 @@ impl Panel for CompositionViewer {
             let s = session.lock();
             // Preview ▸ Resolution overrides the viewer's while playing.
             match s.preview_options().resolution.filter(|_| s.is_playing()) {
-                Some(r) => r,
-                None => render_factor(cx.stage, &info.path, !s.fixed_resolution, mag),
+                Some(r) => [r; 2],
+                None if s.fixed_resolution => comp_steps(cx.stage, &info.path),
+                None => [render_factor_auto(mag); 2],
             }
         };
         // Fast Previews while something is dragged.
         let interacting = resp.dragged() || self.select.busy() || session.lock().scrub.is_some();
         if interacting && self.display.fast == display::Fast::Adaptive {
-            resolution = resolution.max(4);
+            resolution = resolution.map(|n| n.max(4));
         }
         let wireframe = interacting && self.display.fast == display::Fast::Wireframe;
         self.render_factor = resolution;
@@ -1385,8 +1386,8 @@ impl Panel for CompositionViewer {
                 }
                 if let Some(pass) = caching {
                     let mut pass = pass.clone();
-                    let bytes = u64::from(info.width.div_ceil(resolution))
-                        * u64::from(info.height.div_ceil(resolution))
+                    let bytes = u64::from(info.width.div_ceil(resolution[0]))
+                        * u64::from(info.height.div_ceil(resolution[1]))
                         * 4;
                     let done = gpu.playback.fill_cache(&mut pass, info.frame_rate, bytes);
                     let mut s = session.lock();
@@ -2526,28 +2527,13 @@ fn paint_image(
 /// The comp's resolution as a pixel step (Composition Settings > Resolution:
 /// 1 Full, 2 Half, 3 Third, 4 Quarter, more Custom).
 pub(crate) fn comp_resolution(stage: &bae_model::Stage, comp: &PrimPath) -> u32 {
-    match stage
-        .prim(comp)
-        .and_then(|v| query::static_value(&v, "resolution"))
-    {
-        Some(Value::Vec2([h, _])) => (h as u32).max(1),
-        _ => 1,
-    }
+    comp_steps(stage, comp)[0]
 }
 
 /// The pixel step the viewer renders at: the comp's resolution, or on Auto the
 /// coarsest step the magnification hides (50 % → Half, 25 % → Quarter).
-/// Auto resolution: the step that matches the magnification.
 pub(crate) fn render_factor_auto(mag: f32) -> u32 {
     (1.0 / mag.max(0.01) + 0.01).floor().max(1.0) as u32
-}
-
-fn render_factor(stage: &bae_model::Stage, comp: &PrimPath, auto: bool, mag: f32) -> u32 {
-    if auto {
-        render_factor_auto(mag)
-    } else {
-        comp_resolution(stage, comp)
-    }
 }
 
 /// The comp's resolution as pixel steps (horizontal, vertical).
@@ -2613,7 +2599,7 @@ fn paint_anchor_point(painter: &egui::Painter, ap: Pos2, c: egui::Color32) {
 }
 
 /// A layer's label color (Label 8 when it has none).
-fn layer_label_color(stage: &bae_model::Stage, layer: &PrimPath) -> egui::Color32 {
+pub(crate) fn layer_label_color(stage: &bae_model::Stage, layer: &PrimPath) -> egui::Color32 {
     let label = stage
         .prim(layer)
         .and_then(|v| query::static_value(&v, "label"))

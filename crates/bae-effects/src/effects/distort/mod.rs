@@ -115,6 +115,11 @@ impl Effect for Distortion {
     fn def(&self) -> &EffectDef {
         &self.def
     }
+
+    fn filters_transformed_vectors(&self) -> bool {
+        self.kind == Kind::Transform
+    }
+
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         if input.is_empty() {
             return input;
@@ -257,7 +262,7 @@ impl TargetEffect for Distortion {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         // Written for full resolution: run on the input's texels.
-        crate::target::in_texel_space(target, input, roi, |target, input, roi| {
+        crate::target::in_texel_space(target, params, input, roi, |target, input, roi| {
             self.encode_texels(target, params, input, roi)
         })
     }
