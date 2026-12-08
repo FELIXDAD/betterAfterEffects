@@ -1880,7 +1880,13 @@ impl Panel for CompositionViewer {
                 |l| prefs.handle_color(layer_label_color(cx.stage, l)),
             );
         }
-        for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+        // Text being edited shows its caret alone (AE: no box, no anchor).
+        let text_edited = self.type_tool.edited_layer().cloned();
+        for l in comp
+            .layers
+            .iter()
+            .filter(|l| selected.contains(&l.path) && text_edited.as_ref() != Some(&l.path))
+        {
             let c = self
                 .prefs
                 .handle_color(layer_label_color(cx.stage, &l.path));
