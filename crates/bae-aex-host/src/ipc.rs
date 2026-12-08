@@ -21,6 +21,7 @@ use bae_ipc::shm::{Shm, ShmSpec};
 use bae_ipc::{read_message, write_message};
 use serde::{Deserialize, Serialize};
 
+use crate::caps::EffectCaps;
 use crate::params::{ParamDescriptor, ParamValue};
 
 /// How long loading (global and parameter setup) may take.
@@ -59,7 +60,7 @@ pub struct FrameTime {
 }
 
 /// The size and depth of a frame (rows of pixels, no padding).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
     /// Pixels across.
     pub width: u32,
@@ -67,6 +68,8 @@ pub struct Frame {
     pub height: u32,
     /// Bits per channel.
     pub depth: Depth,
+    /// Render scale: 0.5 at half resolution (AE's downsample factor).
+    pub scale: f64,
 }
 
 impl Frame {
@@ -90,10 +93,8 @@ pub struct EffectInfo {
     pub category: String,
     /// AE's identity of the effect.
     pub match_name: String,
-    /// Out flags reported at global setup.
-    pub out_flags: u32,
-    /// Second word of out flags.
-    pub out_flags2: u32,
+    /// What it can do, from the flags it reported at global setup.
+    pub caps: EffectCaps,
     /// Its parameters (the input layer left out).
     pub params: Vec<ParamDescriptor>,
 }

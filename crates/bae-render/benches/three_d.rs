@@ -342,7 +342,7 @@ fn main() {
     if std::fs::create_dir_all(&out).is_ok() {
         let _ = std::fs::write(
             out.join("three_d.json"),
-            serde_json::to_string_pretty(&report).unwrap_or_default(),
+            serde_json::to_string_pretty(&report).unwrap(),
         );
     }
 }

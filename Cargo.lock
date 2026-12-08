@@ -544,6 +544,7 @@ name = "bae"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bae-aex",
  "bae-agent",
  "bae-anim",
  "bae-app",
@@ -585,6 +586,24 @@ dependencies = [
  "windows",
  "windows-core 0.62.2",
  "winit",
+]
+
+[[package]]
+name = "bae-aex"
+version = "0.1.0"
+dependencies = [
+ "bae-aex-host",
+ "bae-app",
+ "bae-gpu",
+ "bae-model",
+ "bae-platform",
+ "bae-plugin",
+ "bae-render",
+ "half",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]

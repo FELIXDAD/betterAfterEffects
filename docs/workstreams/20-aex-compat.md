@@ -49,7 +49,19 @@
   - `bae-aex-host::ipc`：辅助进程的协议（Describe / Load / Render / Forget）和客户端。stdio 上走 JSON，帧放在共享内存里，加看门狗：读插件 30 s、渲染 10 s 没有回应就视为崩溃，停掉辅助进程。
   - `crates/bae-ipc`：把 19 的消息分帧和共享内存从 `bae-plugin` 搬出来，两边共用。
   - 测试：用 `after-effects` 仓库的 `simplest` 示例跑通（进程内、经辅助进程各一遍，8 位和 16 位都测了），用 `BAE_AEX_TEST_PLUGIN` 指定插件。
-- [ ] 下一批：扫描插件目录（两个平台的 MediaCore 和 AE Plug-ins 目录，加首选项里的文件夹）；按 PiPL 的分类把效果放进「效果」菜单和「效果和预设」面板；参数接进效果控件（关键帧、表达式）；效果节点经辅助进程渲染（GPU 读回再上传）；插件崩溃时像 AE 一样提示并停用这个效果。
+- [x] P3b 第二批（2026-12-08）：AE 插件进入 BAE。
+  - `bae-aex-host::scan`：扫描两个平台的 MediaCore 目录和最新一版 AE 的 Plug-ins 目录，再加 `BAE_AEX_PLUGIN_PATH`。规则照 AE：括号命名的文件夹跳过；同一匹配名取版本最高的；没有本机架构代码的插件记下原因；AE 安装目录里 `ADBE` 开头的效果交给 BAE 自己的实现。
+  - 新的 `crates/bae-aex`：启动时在后台扫描，用辅助进程读出每个插件的参数（按文件大小和修改时间缓存在 `aex-plugins.json`，读失败的也记下，不会每次启动都重试），再像 BAE 自己的效果一样注册进效果注册表（ID 经 `registry_id` 转义）。BAE 自己已实现的效果优先。命令行（`bae render`、`bae mcp`）会等注册完再开始。
+  - `AexEffect`：渲染时 GPU 读回 → 转成 AE 的 8/16 位 ARGB（预乘）→ 经辅助进程渲染 → 转回工作格式并上传。传入下采样比例和点参数的换算；工程是 16/32 位时，支持深色彩的插件拿到 16 位。
+  - 崩溃处理：辅助进程崩溃或超时，这一帧原样透出，状态栏提示（沿用 19 的 Notices），下一帧重启辅助进程；一分钟内崩溃三次就停用该效果；载入失败也提示并停用。
+  - 「效果」菜单：AE 目录里已有的效果，注册后自动变成可用；目录里没有的插件效果（BAE 插件、AE 插件都算）按它的分类加进对应子菜单，跟着效果注册表实时更新。「效果和预设」面板本来就列注册表里的插件效果。
+  - 打包：`cargo xtask dist` 一起构建 `bae-aex-runner`，macOS 放在 `BAE.app/Contents/MacOS/`（一起签名），Windows 放在 zip 里 `bae.exe` 旁边；BAE 在自己旁边找它（或用 `BAE_AEX_RUNNER` 指定）。
+  - 辅助进程补齐了 ANSI 回调（数学函数、sprintf/strcpy）、`get_platform_data`、`register_ui`、Effect UI Suite，从 Info.plist 读可执行文件名；其他回调都换成"未提供"的占位并记日志，不再是空指针。
+  - 实测：
+    - AE 26 自带的第三方插件（CycoreFX、Keylight、Mocha shape，共 78 个）全部能通过全局设置和参数设置。
+    - 在应用里扫描 AE 的目录：79 个效果 BAE 已有原生实现；注册上的是 Mocha AE 和 mocha shape；Cineware 卡住（它要连 Cinema 4D，看门狗 30 s 后停掉）；Cryptomatte 全局设置失败（BAE 有自己的）。
+    - 用 `bae mcp` 在真实渲染管线里给白色纯色层加 simplest：不透明度 50% 时得 127，25% 时得 63，和插件自己的算法一致。
+- [ ] 下一批：首选项里加插件文件夹；SmartFX（PRE_RENDER / SMART_RENDER、checkout_layer）和 32 位浮点；checkout_param（其他时间的参数）；Options 按钮（DO_DIALOG）；AEGP 常用 suite（Mocha AE 要用：Utility、Stream、Keyframe、Comp、Memory 等）。
 - [ ] 之后：SmartFX 与 32 位；自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

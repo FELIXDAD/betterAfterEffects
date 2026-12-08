@@ -477,6 +477,71 @@ fn zh_sort_key(title: &str) -> String {
     out
 }
 
+/// Where the Effect menu's category submenus are: the menu's path, the
+/// positions of its levels, the position of a category submenu.
+type EffectMenu = (Vec<&'static str>, Vec<MenuPos>, MenuPos);
+static EFFECT_MENU: std::sync::OnceLock<EffectMenu> = std::sync::OnceLock::new();
+
+/// Records where the Effect menu is (the menu builder does).
+pub(crate) fn remember_menu(path: &[&'static str], levels: &[MenuPos], category: MenuPos) {
+    let _ = EFFECT_MENU.set((path.to_vec(), levels.to_vec(), category));
+}
+
+/// Menu ids of plug-in effects.
+const PLUGIN_ITEM: &str = "motion.effect.plugin.";
+
+/// Plug-in effects (BAE plug-ins, AE plug-ins) not in AE's directory, in the
+/// Effect menu under their category, as AE lists installed plug-ins.
+pub(crate) fn publish_plugin_menu(
+    defs: &bae_app::Registry<bae_model::EffectDef>,
+    menu: &bae_app::Registry<MenuItemSpec>,
+    owner: &bae_app::Owner,
+    workspace: &str,
+) {
+    let Some((path, levels, category)) = EFFECT_MENU.get() else {
+        return;
+    };
+    let known: std::collections::HashSet<&str> = directory().iter().map(|e| e.match_name).collect();
+    let items: Vec<(String, MenuItemSpec)> = defs
+        .snapshot()
+        .iter()
+        .map(|entry| entry.item().clone())
+        .filter(|def| def.plugin.is_some() && !known.contains(def.match_name.as_str()))
+        .map(|def| {
+            let mut at = levels.clone();
+            at.push(*category);
+            at.push(MenuPos::new(1, 0).collated(menu_sort_key));
+            let mut submenu: Vec<&str> = path.clone();
+            submenu.push(&def.category);
+            let match_name = def.match_name.clone();
+            let check = match_name.clone();
+            let spec = MenuItemSpec::new(&submenu, def.name.clone(), APPLY)
+                .workspace(workspace)
+                .params(json!({"match_name": match_name}))
+                .at(at)
+                .enabled_when(move |cx| {
+                    registries(cx.resources).is_some_and(|r| r.def(&check).is_some())
+                        && has_layers(cx)
+                });
+            (format!("{PLUGIN_ITEM}{}", registry_id(&match_name)), spec)
+        })
+        .collect();
+    let stale: Vec<std::sync::Arc<str>> = menu
+        .snapshot()
+        .iter()
+        .map(|e| e.id().clone())
+        .filter(|id| id.starts_with(PLUGIN_ITEM) && !items.iter().any(|(i, _)| **i == **id))
+        .collect();
+    menu.batch(|tx| {
+        for id in stale {
+            tx.unregister(&id);
+        }
+        for (id, spec) in items {
+            let _ = tx.replace(owner.clone(), id, std::sync::Arc::new(spec));
+        }
+    });
+}
+
 pub(crate) fn menu_items(
     path: &[&'static str],
     levels: &[MenuPos],
@@ -510,6 +575,47 @@ mod tests;
 #[cfg(test)]
 mod directory_tests {
     use super::*;
+
+    /// A plug-in effect AE does not list joins the Effect menu under its
+    /// category, and leaves it when it is unloaded; AE's own effects and
+    /// BAE's built-ins do not get a second entry.
+    #[test]
+    fn plugin_effects_join_the_effect_menu_under_their_category() {
+        let _ = crate::menus::items();
+        let defs = Registry::<EffectDef>::default();
+        let menu = Registry::<MenuItemSpec>::default();
+        let owner = bae_app::Owner::plugin("vendor");
+        let def = |match_name: &str, category: &str, plugin: bool| EffectDef {
+            match_name: match_name.into(),
+            name: match_name.into(),
+            category: category.into(),
+            plugin: plugin.then(|| bae_model::PluginRef {
+                id: "vendor".into(),
+                version: "1".into(),
+            }),
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: false,
+        };
+        for (m, c, p) in [
+            ("Vendor Glow", "Vendor", true),
+            ("CC Ball Action", "Simulation", true),
+            ("Builtin Glow", "Stylize", false),
+        ] {
+            let id = registry_id(m).into_owned();
+            let _ = defs.register(owner.clone(), id, def(m, c, p));
+        }
+        publish_plugin_menu(&defs, &menu, &owner, "motion");
+        let ids: Vec<String> = menu.snapshot().iter().map(|e| e.id().to_string()).collect();
+        let id = format!("motion.effect.plugin.{}", registry_id("Vendor Glow"));
+        assert_eq!(ids, std::slice::from_ref(&id));
+        let spec = menu.get(&id).unwrap();
+        assert_eq!(spec.path.last().map(String::as_str), Some("Vendor"));
+        assert_eq!(spec.title, "Vendor Glow");
+        defs.unregister(&registry_id("Vendor Glow"));
+        publish_plugin_menu(&defs, &menu, &owner, "motion");
+        assert_eq!(menu.snapshot().iter().count(), 0);
+    }
 
     /// #730: Effect ▸ 3D Channel in Chinese sorts as AE 26 (pinyin among the
     /// Latin names).

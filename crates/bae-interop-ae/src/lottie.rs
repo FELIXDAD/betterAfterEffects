@@ -1137,7 +1137,7 @@ fn value(v: &Value, kind: Kind) -> Json {
                 "o": pts(&b.out_tangents),
             })
         }
-        other => serde_json::to_value(other).unwrap_or(Json::Null),
+        other => serde_json::to_value(other).unwrap(),
     }
 }
 

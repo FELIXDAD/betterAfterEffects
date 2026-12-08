@@ -21,7 +21,9 @@ use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
 use crate::icon;
 use crate::size::Budgets;
-use crate::util::{self, APP_BIN, APP_PACKAGE, BuildArgs, Target, Verdict, Workspace};
+use crate::util::{
+    self, AEX_RUNNER_BIN, APP_BIN, APP_PACKAGE, BuildArgs, Target, Verdict, Workspace,
+};
 
 const USAGE: &str = "\
 Usage: cargo xtask dist [--target <triple>] [--no-build]
@@ -102,6 +104,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
         ws.build_release_app(&target)?;
     }
     let binary = ws.existing_release_binary(&target)?;
+    let runner = ws.existing_release_binary_named(&target, AEX_RUNNER_BIN)?;
+    let binaries = Binaries {
+        app: &binary,
+        runner: &runner,
+    };
     if target.is_windows() {
         check_exe_resources(&binary)?;
     }
@@ -111,7 +118,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         let name = format!("{BUNDLE_NAME}-{version}-{}-macos", target.arch());
         let stage = dist.join(&name);
         recreate_dir(&stage)?;
-        let app = assemble_macos_bundle(&ws, &binary, &version, &stage)?;
+        let app = assemble_macos_bundle(&ws, binaries, &version, &stage)?;
         sign_bundle_ad_hoc(&app)?;
         // The disk image holds BAE.app and a link to /Applications to drag it
         // onto, as Mac installers do.
@@ -149,7 +156,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         };
         package_windows(
             &ws,
-            &binary,
+            binaries,
             &version,
             &target,
             &dist,
@@ -208,9 +215,18 @@ fn file_name(path: &Path) -> String {
 }
 
 /// Assembles the application before signing and imaging it.
+/// The executables a package holds.
+#[derive(Clone, Copy)]
+struct Binaries<'a> {
+    /// `bae`.
+    app: &'a Path,
+    /// `bae-aex-runner`, the process AE plug-ins run in.
+    runner: &'a Path,
+}
+
 fn assemble_macos_bundle(
     ws: &Workspace,
-    binary: &Path,
+    binaries: Binaries<'_>,
     version: &str,
     stage: &Path,
 ) -> Result<PathBuf> {
@@ -222,7 +238,8 @@ fn assemble_macos_bundle(
         fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
     }
     write_file(&contents.join("Info.plist"), info_plist(version).as_bytes())?;
-    copy_file(binary, &macos.join(APP_BIN))?;
+    copy_file(binaries.app, &macos.join(APP_BIN))?;
+    copy_file(binaries.runner, &macos.join(AEX_RUNNER_BIN))?;
     copy_file(
         &icon::icon_file(&ws.workspace_root, "bae.icns"),
         &resources.join(format!("{ICON_NAME}.icns")),
@@ -238,7 +255,7 @@ fn assemble_macos_bundle(
 /// Builds `dist/BAE-<version>-<arch>-windows/` and zips its contents (at the archive root).
 fn package_windows(
     ws: &Workspace,
-    binary: &Path,
+    binaries: Binaries<'_>,
     version: &str,
     target: &Target,
     dist: &Path,
@@ -248,7 +265,11 @@ fn package_windows(
     let name = format!("{BUNDLE_NAME}-{version}-{}-windows", target.arch());
     let stage = dist.join(&name);
     recreate_dir(&stage)?;
-    copy_file(binary, &stage.join(target.exe_name(APP_BIN)))?;
+    copy_file(binaries.app, &stage.join(target.exe_name(APP_BIN)))?;
+    copy_file(
+        binaries.runner,
+        &stage.join(target.exe_name(AEX_RUNNER_BIN)),
+    )?;
     for doc in ["LICENSE", "README.md"] {
         copy_file(&ws.workspace_root.join(doc), &stage.join(doc))?;
     }
@@ -830,10 +851,20 @@ mod tests {
         let tmp = scratch_dir("mac");
         let binary = tmp.join("bae-input");
         fs::write(&binary, b"binary").unwrap();
-        let app = assemble_macos_bundle(&test_workspace(&tmp), &binary, "0.1.0", &tmp).unwrap();
+        let runner = tmp.join("runner-input");
+        fs::write(&runner, b"runner").unwrap();
+        let binaries = Binaries {
+            app: &binary,
+            runner: &runner,
+        };
+        let app = assemble_macos_bundle(&test_workspace(&tmp), binaries, "0.1.0", &tmp).unwrap();
         assert_eq!(file_name(&app), "BAE.app");
         let contents = app.join("Contents");
         assert_eq!(fs::read(contents.join("MacOS/bae")).unwrap(), b"binary");
+        assert_eq!(
+            fs::read(contents.join("MacOS/bae-aex-runner")).unwrap(),
+            b"runner"
+        );
         assert_eq!(
             fs::read_to_string(contents.join("Info.plist")).unwrap(),
             info_plist("0.1.0")
@@ -852,6 +883,8 @@ mod tests {
         let tmp = scratch_dir("win");
         let binary = tmp.join("bae-input.exe");
         fs::write(&binary, b"MZ").unwrap();
+        let runner = tmp.join("runner-input.exe");
+        fs::write(&runner, b"MZ").unwrap();
         let shaders = tmp.join("baked");
         let records = shaders.join("v1");
         fs::create_dir_all(&records).unwrap();
@@ -862,9 +895,13 @@ mod tests {
             triple: "x86_64-pc-windows-msvc".into(),
             explicit: true,
         };
+        let binaries = Binaries {
+            app: &binary,
+            runner: &runner,
+        };
         let (stage, zip) = package_windows(
             &test_workspace(&tmp),
-            &binary,
+            binaries,
             "0.1.0",
             &target,
             &tmp,
@@ -887,6 +924,7 @@ mod tests {
                 "ThirdPartyNotices/Spectrum-Icons/LICENSE",
                 "ThirdPartyNotices/Spectrum-Icons/NOTICE",
                 "ThirdPartyNotices/Spectrum-Icons/README.md",
+                "bae-aex-runner.exe",
                 "bae.exe",
                 "shaders/",
                 "shaders/fxc/",

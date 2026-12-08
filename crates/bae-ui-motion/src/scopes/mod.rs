@@ -582,7 +582,7 @@ impl Panel for ScopesPanel {
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {
-        serde_json::to_value(self).ok()
+        Some(serde_json::to_value(self).unwrap())
     }
 }
 

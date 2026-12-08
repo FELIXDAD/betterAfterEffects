@@ -393,7 +393,7 @@ impl ExportReadback {
         alpha: OutputAlpha,
         format: ReadbackFormat,
         tag: u64,
-    ) -> Result<(), RenderError> {
+    ) {
         let device = self.gpu.device();
         let rendered = frame.image.texel_size();
         let resize = self
@@ -522,7 +522,6 @@ impl ExportReadback {
             alpha,
             tag,
         });
-        Ok(())
     }
 
     /// The oldest frame if its copy has finished (polls the device without
@@ -2062,7 +2061,7 @@ pub fn export_frames(
             let sink = run.sink.as_ref().expect("created");
             let (format, alpha) = (sink.readback_format(), sink.alpha().output(rc.background));
             run.readback
-                .submit(renderer, &rendered, alpha, format, index as u64)?;
+                .submit(renderer, &rendered, alpha, format, index as u64);
             run.pending.push_back(Pending {
                 index,
                 frame: *frame,
