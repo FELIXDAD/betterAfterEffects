@@ -18,6 +18,8 @@
 
 pub(crate) mod builtin_scripts;
 mod dialogs;
+#[cfg(any(target_os = "macos", windows))]
+mod font_changes;
 #[cfg(any(target_os = "macos", windows, test))]
 mod import_options;
 #[cfg(target_os = "macos")]
@@ -309,9 +311,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     if let Some(instance) = &mut instance {
         let proxy = std::sync::Mutex::new(proxy.clone());
         let served = instance.serve(move |paths| {
-            let proxy = proxy
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let proxy = proxy.lock().unwrap();
             let _ = proxy.send_event(UserEvent::OpenFiles(paths));
         });
         if let Err(error) = served {
@@ -328,11 +328,10 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                 let _ = render_proxy.send_event(UserEvent::Render(event));
             },
         )));
+        font_changes::watch();
         let proxy = std::sync::Mutex::new(proxy.clone());
         open_documents::install(move |paths| {
-            let proxy = proxy
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let proxy = proxy.lock().unwrap();
             let _ = proxy.send_event(UserEvent::OpenFiles(paths));
         });
     }
@@ -1021,9 +1020,7 @@ impl Shell {
         self.app.insert_resource(frames);
         let proxy = std::sync::Mutex::new(self.proxy.clone());
         service.set_wake(move || {
-            let proxy = proxy
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let proxy = proxy.lock().unwrap();
             let _ = proxy.send_event(UserEvent::Agent);
         });
         self.agents = Some(service);
@@ -2057,6 +2054,10 @@ impl ApplicationHandler<UserEvent> for Shell {
                     .init_accesskit(event_loop, &view.window, self.proxy.clone());
                 view.window.set_visible(true);
                 view.window.request_redraw();
+                #[cfg(windows)]
+                if let Some(hwnd) = dialogs::hwnd(&view.window) {
+                    font_changes::watch(hwnd);
+                }
                 let software = view.gpu.capabilities().software;
                 self.view = Some(view);
                 if software

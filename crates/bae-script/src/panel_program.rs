@@ -33,7 +33,7 @@ impl PanelProgram {
     fn current(&self, stamp: &Stamp) -> bool {
         self.code
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap()
             .as_ref()
             .is_some_and(|(s, _)| s == stamp)
     }
@@ -68,7 +68,7 @@ impl PanelProgram {
             return;
         }
         let code = Arc::new(self.compile());
-        *self.code.lock().unwrap_or_else(|e| e.into_inner()) = Some((stamp, code));
+        *self.code.lock().unwrap() = Some((stamp, code));
     }
 
     fn compile(&self) -> Result<Vec<u8>, String> {
@@ -124,7 +124,7 @@ impl PanelProgram {
         let compiled = self
             .code
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap()
             .as_ref()
             .map(|(_, code)| code.clone());
         let code = match compiled.as_deref() {

@@ -1591,7 +1591,7 @@ impl Panel for CompositionViewer {
                 .lock()
                 .views3d
                 .get(&info.path)
-                .and_then(|v| v.camera_of(panes[active], size))
+                .and_then(|v| v.camera_of(panes[active], size, info.pixel_aspect))
         });
         let view = View {
             camera: Some((

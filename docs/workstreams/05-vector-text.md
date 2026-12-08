@@ -47,7 +47,7 @@
 
 **2026-11-21**
 
-- PR D：**没有显卡的 Windows 不再崩溃**。`VelloRenderer` 按适配器选后端：软件适配器（WARP）上不创建 Vello GPU 管线，改用 `vello_cpu`（epaint 已链接的同一版本，不新增 crate）栅格化后上传纹理；文字用 skrifa 字形轮廓走同一路径。`BAE_VECTOR_RENDERER=cpu|gpu` 可强制。CPU 与 Vello 在硬件适配器上逐像素对比（平均差 < 1%），CPU 测试在 WARP 上也跑。对比时发现并修好了 Vello 路径仿斜体方向反了（Vello 的字形变换在字体空间 y 向上）。应用里注册了 `TextProvider`（文字图层能在应用里画出来）。崩溃根因（Vello 还是 WARP 的着色器 JIT）待 Windows 实机用 `vello_gpu_stages` 诊断测试确认。
+- PR D：**没有显卡的 Windows 不再崩溃**。`VelloRenderer` 按适配器选后端：软件适配器（WARP）上不创建 Vello GPU 管线，改用 `vello_cpu`（epaint 已链接的同一版本，不新增 crate）栅格化后上传纹理；文字用 skrifa 字形轮廓走同一路径。CPU 与 Vello 在硬件适配器上逐像素对比（平均差 < 1%），CPU 测试在 WARP 上也跑。对比时发现并修好了 Vello 路径仿斜体方向反了（Vello 的字形变换在字体空间 y 向上）。应用里注册了 `TextProvider`（文字图层能在应用里画出来）。崩溃根因（Vello 还是 WARP 的着色器 JIT）待 Windows 实机用 `vello_gpu_stages` 诊断测试确认。
 - 下一步：#54（基准与样张）rebase、Ready；之后形状操作器（中继器、位移路径、圆角……）、路径布尔与命中测试 API（给 13/16）、文字动画器。
 
 - [x] Vello 图层源（形状）

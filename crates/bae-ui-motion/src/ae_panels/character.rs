@@ -47,13 +47,27 @@ pub(crate) fn prewarm() {
     });
 }
 
+/// The installed fonts changed (the app hears it from the OS): they are
+/// scanned again in the background, then text is laid out and drawn again
+/// (a missing font that is now installed draws) and the font menu lists the
+/// families anew.
+pub fn installed_fonts_changed() {
+    bae_text::reload_system_fonts(|| {
+        bae_gpu::warm_up::request_redraw();
+        // This thread goes on drawing the menu's sample pages.
+        if let Some(fonts) = FONTS.get() {
+            font_menu::index(fonts);
+        }
+    });
+}
+
 /// Use the warmed font collection for a pointer hit without waiting for a font scan.
 pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     // The viewer asks every frame (bounds, hit tests, the vertical preview):
     // the last few layouts are kept.
     static RECENT: std::sync::Mutex<Vec<(TextDocument, bae_text::TextLayout)>> =
         std::sync::Mutex::new(Vec::new());
-    let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut recent = RECENT.lock().unwrap();
     if let Some(i) = recent.iter().position(|(d, _)| d == doc) {
         let hit = recent.remove(i);
         let layout = hit.1.clone();
@@ -75,7 +89,7 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
 pub(crate) fn font_axes(name: &str) -> Vec<bae_text::FontAxis> {
     static KNOWN: std::sync::Mutex<Vec<(String, Vec<bae_text::FontAxis>)>> =
         std::sync::Mutex::new(Vec::new());
-    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut known = KNOWN.lock().unwrap();
     if let Some((_, axes)) = known.iter().find(|(n, _)| n == name) {
         return axes.clone();
     }
@@ -150,6 +164,12 @@ fn current_doc(
     }
 }
 
+/// A missing font as the font menu shows it: its name in brackets (AE),
+/// once the installed fonts are known (`scanned`). Mixed fonts show nothing.
+pub(crate) fn missing_label(scanned: bool, not_installed: bool, font: &str) -> Option<String> {
+    (scanned && not_installed && !font.is_empty()).then(|| format!("[{font}]"))
+}
+
 /// The style name of a face for the style menu (`Helvetica-BoldOblique` → "Bold Oblique").
 pub(crate) fn style_name(face: &bae_text::FontFace) -> String {
     let suffix = face
@@ -203,12 +223,17 @@ impl Panel for CharacterPanel {
         let mut change = json!({});
         let mut gesture = Gesture::None;
         let id = ui.id().with("character");
-        let catalog = font_menu::CATALOG.get();
-        let active = catalog.and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
+        let catalog = font_menu::catalog();
+        let active = catalog
+            .as_deref()
+            .and_then(|c| c.lookup(&font).map(|(i, face)| (&c.families[i], face)));
         let family = active.map_or(font.as_str(), |(f, _)| f.name.as_str());
         let english =
             crate::prefs::current(cx.resources).bool(bae_prefs::keys::SHOW_ENGLISH_FONT_NAMES);
-        let family_shown = active.map_or(font.as_str(), |(f, _)| f.shown(english));
+        let missing = missing_label(catalog.is_some(), active.is_none(), &font);
+        let family_shown = missing
+            .as_deref()
+            .unwrap_or_else(|| active.map_or(font.as_str(), |(f, _)| f.shown(english)));
         let face_style = active
             .and_then(|(_, face)| face)
             .map(style_name)
@@ -781,9 +806,9 @@ pub(crate) fn family_menu(
     english: bool,
     change: &mut Json,
 ) {
-    let catalog = font_menu::CATALOG.get();
+    let catalog = font_menu::catalog();
     egui::Popup::menu(resp).id(id).show(|ui| {
-        let Some(catalog) = catalog else {
+        let Some(catalog) = catalog.as_deref() else {
             ui.spinner();
             return;
         };

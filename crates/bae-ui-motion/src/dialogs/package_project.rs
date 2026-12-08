@@ -399,7 +399,7 @@ impl PackageProjectDialog {
 
     /// Reads the worker's replies; `false` when the dialog is done.
     fn poll(&mut self, cx: &PanelContext<'_>, worker: &Worker) -> bool {
-        let replies = worker.replies.lock().unwrap_or_else(|e| e.into_inner());
+        let replies = worker.replies.lock().unwrap();
         loop {
             match replies.try_recv() {
                 Ok(Reply::Scanned(n, result)) if n == self.asked => self.summary = Some(result),

@@ -83,9 +83,7 @@ pub fn note_recent(path: &std::path::Path) {
 }
 
 fn set_sink(sink: Sink) {
-    *SINK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(sink);
+    *SINK.lock().unwrap() = Some(sink);
 }
 
 /// Adds `application:openURLs:` to `class`; `false` when the class already has it.
@@ -124,11 +122,7 @@ unsafe extern "C-unwind" fn application_open_urls(
     if paths.is_empty() {
         return;
     }
-    if let Some(sink) = SINK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .as_ref()
-    {
+    if let Some(sink) = SINK.lock().unwrap().as_ref() {
         sink(paths);
     }
 }

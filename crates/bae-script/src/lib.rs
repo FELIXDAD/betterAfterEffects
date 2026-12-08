@@ -270,11 +270,11 @@ pub struct ScriptConsole(Arc<Mutex<Option<ScriptReport>>>);
 impl ScriptConsole {
     /// Takes the last report.
     pub fn take(&self) -> Option<ScriptReport> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+        self.0.lock().unwrap().take()
     }
 
     fn put(&self, report: ScriptReport) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(report);
+        *self.0.lock().unwrap() = Some(report);
     }
 }
 

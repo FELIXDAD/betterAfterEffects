@@ -54,9 +54,7 @@ static RECORDED: std::sync::Mutex<Option<Vec<Launch>>> = std::sync::Mutex::new(N
 /// Tests and acceptance runs: [`open`] and [`reveal`] are recorded (see
 /// [`take_launches`]) instead of starting the browser, Finder or Explorer.
 pub fn record_launches() {
-    let mut r = RECORDED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut r = RECORDED.lock().unwrap();
     if r.is_none() {
         *r = Some(Vec::new());
     }
@@ -66,7 +64,7 @@ pub fn record_launches() {
 pub fn take_launches() -> Vec<Launch> {
     RECORDED
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .unwrap()
         .as_mut()
         .map(std::mem::take)
         .unwrap_or_default()
@@ -76,9 +74,7 @@ pub fn take_launches() -> Vec<Launch> {
 /// running a test (a libtest thread, named after the test) always records,
 /// so no test opens the user's browser or Finder.
 fn recorded(launch: Launch) -> bool {
-    let mut r = RECORDED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut r = RECORDED.lock().unwrap();
     let test_thread = std::thread::current()
         .name()
         .is_some_and(|n| n != "main" && n.contains("::"));

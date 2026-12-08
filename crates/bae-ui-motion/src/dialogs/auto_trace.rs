@@ -351,7 +351,7 @@ impl AutoTraceDialog {
         cx: &mut PanelContext<'_>,
         job: &Arc<Mutex<Job>>,
     ) -> bool {
-        let mut job = job.lock().unwrap_or_else(|e| e.into_inner());
+        let mut job = job.lock().unwrap();
         loop {
             match job.updates.try_recv() {
                 Ok(Update::Frame(n)) => job.done = n,
