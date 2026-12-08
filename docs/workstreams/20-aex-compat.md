@@ -48,7 +48,7 @@
   - `bae-aex-host::binary`：不执行代码，直接读 PiPL（macOS 的 `.rsrc` 和 Windows DLL 的资源）。
   - `bae-aex-host::ipc`：辅助进程的协议（Describe / Load / Render / Forget）和客户端。stdio 上走 JSON，帧放在共享内存里，加看门狗：读插件 30 s、渲染 10 s 没有回应就视为崩溃，停掉辅助进程。
   - `crates/bae-ipc`：把 19 的消息分帧和共享内存从 `bae-plugin` 搬出来，两边共用。
-  - 测试：用 `after-effects` 仓库的 `simplest` 示例跑通（进程内、经辅助进程各一遍，8 位和 16 位都测了），用 `BAE_AEX_TEST_PLUGIN` 指定插件。
+  - 测试：用 `after-effects` 仓库的 `simplest` 示例跑通（进程内、经辅助进程各一遍，8 位和 16 位都测了），用 `BAE_AEX_TEST_PLUGINS` 指定放示例插件的文件夹（`Simplest.plugin`、`SDKNoise.plugin`……）。
 - [x] P3b 第二批（2026-12-08）：AE 插件进入 BAE。
   - `bae-aex-host::scan`：扫描两个平台的 MediaCore 目录和最新一版 AE 的 Plug-ins 目录，再加 `BAE_AEX_PLUGIN_PATH`。规则照 AE：括号命名的文件夹跳过；同一匹配名取版本最高的；没有本机架构代码的插件记下原因；AE 安装目录里 `ADBE` 开头的效果交给 BAE 自己的实现。
   - 新的 `crates/bae-aex`：启动时在后台扫描，用辅助进程读出每个插件的参数（按文件大小和修改时间缓存在 `aex-plugins.json`，读失败的也记下，不会每次启动都重试），再像 BAE 自己的效果一样注册进效果注册表（ID 经 `registry_id` 转义）。BAE 自己已实现的效果优先。命令行（`bae render`、`bae mcp`）会等注册完再开始。
@@ -61,7 +61,26 @@
     - AE 26 自带的第三方插件（CycoreFX、Keylight、Mocha shape，共 78 个）全部能通过全局设置和参数设置。
     - 在应用里扫描 AE 的目录：79 个效果 BAE 已有原生实现；注册上的是 Mocha AE 和 mocha shape；Cineware 卡住（它要连 Cinema 4D，看门狗 30 s 后停掉）；Cryptomatte 全局设置失败（BAE 有自己的）。
     - 用 `bae mcp` 在真实渲染管线里给白色纯色层加 simplest：不透明度 50% 时得 127，25% 时得 63，和插件自己的算法一致。
-- [ ] 下一批：首选项里加插件文件夹；SmartFX（PRE_RENDER / SMART_RENDER、checkout_layer）和 32 位浮点；checkout_param（其他时间的参数）；Options 按钮（DO_DIALOG）；AEGP 常用 suite（Mocha AE 要用：Utility、Stream、Keyframe、Comp、Memory 等）。
-- [ ] 之后：SmartFX 与 32 位；自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
+- [x] P3b 第三批（2026-12-08）：SmartFX 和 32 位。
+  - 辅助进程像 AE 一样给 SmartFX 效果发 SMART_PRE_RENDER 和 SMART_RENDER：
+    - `checkout_layer` 交出整个输入；图层参数默认是效果自己的图层时同样交出输入，设为"无"时没有像素。
+    - 输出世界按插件报的结果范围给；插件声明会返回额外像素时（RETURNS_EXTRA_PIXELS）给出整个结果范围，再把请求的部分拷进输出。
+    - `checkout_param` 给出当前帧的参数。插件要别的时间的参数或像素时，渲染失败并说明 BAE 还不提供。
+  - 新增 suite 和回调：
+    - Effect Sequence Data Suite。
+    - Iterate 8 / 16 / Float v2。
+    - World Transform 的 copy 和 copy_hq：尺寸不同时缩放，分别用最近邻和双线性。
+    - Fill Matte Suite 和 fill / fill16 回调。
+  - 32 位：工程是 32 bpc、插件支持浮点（必须同时是 SmartFX）时，帧用 32 位浮点 ARGB，比白更亮的值能保留。
+  - 输出范围扩展（发光一类效果要用）：
+    - 协议新增 `Bounds` 请求，`Frame` 带上输入原点和输出矩形，坐标都用 AE 渲染比例下的图层像素，和 BAE 效果的 ROI、bounds 用同一套单位。
+    - `AexEffect::output_bounds` 先问插件的结果范围，再按请求的 ROI 渲染；`required_input` 给整个输入，与 AE 一致。
+  - 测试示例放进 `BAE_AEX_TEST_PLUGINS` 文件夹：
+    - SDK_Noise：8 / 16 / 32 位都能渲染，32 位工程里亮度 2.0 原样通过。
+    - Resizer：结果范围超出图层，边框是插件的颜色，图层原样留在里面。
+    - 另有一个测试把文件夹里每个示例按默认值在它支持的每种位深各渲染一遍。
+  - 还没做：Paramarama 要 PF_CONVOLVE，Supervisor 要 AEGP Utility / App / Param Utils，等真实插件用到时再补。不是 SmartFX 的老式扩展缓冲（FRAME_SETUP 改输出尺寸）也还没做。
+- [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；AEGP 常用 suite（Mocha AE 要用：Utility、Stream、Keyframe、Comp、Memory 等）；其他时间的参数和像素。
+- [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

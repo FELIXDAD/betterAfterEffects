@@ -1,6 +1,6 @@
 //! BAE's working pixels (RGBA, f16 or f32, in GPU readback rows) to and from
-//! the ARGB frames AE plug-ins render (8 bits, or 16 bits with white at
-//! 32768), both premultiplied (spec §3.6, §6.4).
+//! the ARGB frames AE plug-ins render (8 bits, 16 bits with white at 32768,
+//! or 32-bit float), both premultiplied (spec §3.6, §6.4).
 
 use bae_aex_host::ipc::Depth;
 use bae_gpu::wgpu::TextureFormat;
@@ -59,6 +59,11 @@ pub fn to_frame(
                         out.extend(v.to_ne_bytes());
                     }
                 }
+                Depth::Float => {
+                    for v in argb {
+                        out.extend(v.to_ne_bytes());
+                    }
+                }
             }
         }
     }
@@ -89,6 +94,10 @@ pub fn from_frame(
                 let at = 8 * i + 2 * k;
                 f32::from(u16::from_ne_bytes([frame[at], frame[at + 1]]).min(32768)) / 32768.0
             }),
+            Depth::Float => std::array::from_fn(|k| {
+                let at = 16 * i + 4 * k;
+                f32::from_ne_bytes(frame[at..at + 4].try_into().unwrap())
+            }),
         };
         for v in [argb[1], argb[2], argb[3], argb[0]] {
             match format {
@@ -117,7 +126,7 @@ mod tests {
     fn working_pixels_round_trip_through_8_and_16_bit_frames() {
         let px = [[0.5, 0.25, 0.0, 0.5], [1.0, 1.0, 1.0, 1.0]];
         let rows = rgba16f(px, 8);
-        for depth in [Depth::Eight, Depth::Sixteen] {
+        for depth in [Depth::Eight, Depth::Sixteen, Depth::Float] {
             let mut frame = Vec::new();
             to_frame(
                 &rows,
@@ -143,6 +152,22 @@ mod tests {
                 assert!((g - w).abs() <= tolerance, "{depth:?}: {got:?}");
             }
         }
+    }
+
+    #[test]
+    fn float_frames_keep_brighter_than_white() {
+        let rows = rgba16f([[2.0, 0.5, 0.0, 1.0], [0.0; 4]], 0);
+        let mut frame = Vec::new();
+        to_frame(
+            &rows,
+            rows.len(),
+            TextureFormat::Rgba16Float,
+            ImageAlpha::Premultiplied,
+            [2, 1],
+            Depth::Float,
+            &mut frame,
+        );
+        assert_eq!(f32::from_ne_bytes(frame[4..8].try_into().unwrap()), 2.0);
     }
 
     #[test]

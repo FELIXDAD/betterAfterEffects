@@ -10,7 +10,7 @@ use std::io;
 use std::path::Path;
 use std::process::ExitCode;
 
-use bae_aex_host::ipc::{EffectInfo, Reply, Request};
+use bae_aex_host::ipc::{EffectInfo, Rect, Reply, Request};
 use bae_aex_runner::host::{Instance, Module, World, read_plugin};
 use bae_ipc::shm::Mapping;
 use bae_ipc::{protocol_output, read_message, write_message};
@@ -106,6 +106,18 @@ struct State {
 }
 
 impl State {
+    /// The loaded effect and instance `id` (set up on first use).
+    fn instance(&mut self, id: u64) -> Result<(&Module, &mut Instance), String> {
+        let module = self.module.as_ref().ok_or("no effect loaded")?;
+        let instance = match self.instances.entry(id) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(module.instance().map_err(|e| e.to_string())?)
+            }
+        };
+        Ok((module, instance))
+    }
+
     fn handle(&mut self, request: Request) -> Reply {
         match request {
             Request::Describe { plugin } => match describe(&plugin) {
@@ -133,37 +145,61 @@ impl State {
                         Err(e) => return Reply::Failed(format!("cannot map frame memory: {e}")),
                     }
                 }
-                let (Some(module), Some(mem)) = (self.module.as_ref(), self.shm.as_mut()) else {
-                    return Reply::Failed("no effect loaded or no frame memory".into());
+                let mut shm = match self.shm.take() {
+                    Some(m) => m,
+                    None => return Reply::Failed("no frame memory".into()),
                 };
-                let len = frame.len();
-                if mem.len() < 2 * len {
-                    return Reply::Failed("the frame does not fit the frame memory".into());
-                }
-                let instance = match self.instances.entry(instance) {
-                    std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-                    std::collections::hash_map::Entry::Vacant(e) => match module.instance() {
-                        Ok(i) => e.insert(i),
-                        Err(err) => return Reply::Failed(err.to_string()),
-                    },
+                let (len, out_len) = (frame.input_len(), frame.output_len());
+                let reply = if shm.len() < len + out_len {
+                    Reply::Failed("the frame does not fit the frame memory".into())
+                } else {
+                    let (input, rest) = shm.split_at_mut(len);
+                    let mut input = World {
+                        width: frame.width,
+                        height: frame.height,
+                        depth: frame.depth,
+                        origin: frame.origin,
+                        pixels: input,
+                    };
+                    let o = frame.output;
+                    let mut output = World {
+                        width: o.width(),
+                        height: o.height(),
+                        depth: frame.depth,
+                        origin: [o.left, o.top],
+                        pixels: &mut rest[..out_len],
+                    };
+                    match self.instance(instance).and_then(|(module, instance)| {
+                        module
+                            .render(instance, at, frame.scale, &values, &mut input, &mut output)
+                            .map_err(|e| e.to_string())
+                    }) {
+                        Ok(()) => Reply::Rendered,
+                        Err(e) => Reply::Failed(e),
+                    }
                 };
-                let (input, rest) = mem.split_at_mut(len);
-                let world = |pixels| World {
-                    width: frame.width,
-                    height: frame.height,
-                    depth: frame.depth,
-                    pixels,
+                self.shm = Some(shm);
+                reply
+            }
+            Request::Bounds {
+                instance,
+                at,
+                values,
+                frame,
+            } => {
+                let input = Rect {
+                    left: frame.origin[0],
+                    top: frame.origin[1],
+                    right: frame.origin[0] + frame.width as i32,
+                    bottom: frame.origin[1] + frame.height as i32,
                 };
-                match module.render(
-                    instance,
-                    at,
-                    frame.scale,
-                    &values,
-                    &mut world(input),
-                    &mut world(&mut rest[..len]),
-                ) {
-                    Ok(()) => Reply::Rendered,
-                    Err(e) => Reply::Failed(e.to_string()),
+                match self.instance(instance).and_then(|(module, instance)| {
+                    module
+                        .bounds(instance, at, frame.scale, &values, input, frame.depth)
+                        .map_err(|e| e.to_string())
+                }) {
+                    Ok(r) => Reply::Bounds(r),
+                    Err(e) => Reply::Failed(e),
                 }
             }
             Request::Forget { instance } => {

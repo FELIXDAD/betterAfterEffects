@@ -17,13 +17,33 @@ use after_effects_sys as ae;
 use bae_aex_host::binary::{self, PluginFile};
 use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
-use bae_aex_host::ipc::{Depth, FrameTime};
+use bae_aex_host::ipc::{Depth, FrameTime, Rect};
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
     ValueDisplay, parse_popup_choices,
 };
 use bae_aex_host::pipl::PluginDescriptor;
 use bae_aex_host::scan::ARCH;
+
+/// A callback the runner does not provide yet: says so and fails, instead
+/// of the plug-in calling a null pointer.
+macro_rules! missing {
+    ($($slot:ident).+) => {{
+        unsafe extern "C" fn stub() -> ae::PF_Err {
+            eprintln!(
+                "bae-aex-runner: callback not provided: {}",
+                stringify!($($slot).+)
+            );
+            ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
+        }
+        // The target is the type of whichever slot the stub fills.
+        #[allow(clippy::missing_transmute_annotations)]
+        // SAFETY: every callback returns PF_Err in the return register and
+        // its arguments are the caller's to clean up; the stub reads none.
+        let slot = unsafe { std::mem::transmute::<unsafe extern "C" fn() -> ae::PF_Err, _>(stub) };
+        Some(slot)
+    }};
+}
 
 /// What went wrong.
 #[derive(Debug)]
@@ -326,6 +346,12 @@ unsafe extern "C" fn acquire_suite(
         n if n == ae::kPFHandleSuite => Some((&raw const HANDLE_SUITE).cast()),
         n if n == ae::kPFWorldSuite => Some((&raw const WORLD_SUITE).cast()),
         n if n == ae::kPFEffectUISuite => Some((&raw const EFFECT_UI_SUITE).cast()),
+        n if n == ae::kPFWorldTransformSuite => Some((&raw const *WORLD_TRANSFORM_SUITE).cast()),
+        n if n == ae::kPFFillMatteSuite => Some((&raw const *FILL_MATTE_SUITE).cast()),
+        n if n == ae::kPFIterate8Suite => Some((&raw const *ITERATE8_SUITE).cast()),
+        n if n == ae::kPFIterate16Suite => Some((&raw const *ITERATE16_SUITE).cast()),
+        n if n == ae::kPFIterateFloatSuite => Some((&raw const *ITERATE_FLOAT_SUITE).cast()),
+        n if n == ae::kPFEffectSequenceDataSuite => Some((&raw const SEQUENCE_DATA_SUITE).cast()),
         _ => None,
     };
     match found {
@@ -401,7 +427,6 @@ static BASIC_SUITE: ae::SPBasicSuite = ae::SPBasicSuite {
 // ---------------------------------------------------------------- calls
 
 /// What a command collects through the host callbacks.
-#[derive(Default)]
 struct Call {
     /// Parameters added during PARAMS_SETUP.
     added: Vec<ae::PF_ParamDef>,
@@ -412,6 +437,62 @@ struct Call {
     custom_ui: Option<ae::PF_CustomUIInfo>,
     /// The label of the effect's Options button (its DO_DIALOG).
     options_button: Option<String>,
+    /// The instance's sequence data.
+    sequence: ae::PF_Handle,
+    /// The frame being rendered.
+    frame: Option<FrameCall>,
+    /// What the plug-in asked for that BAE does not give yet.
+    unsupported: Option<String>,
+}
+
+impl Default for Call {
+    fn default() -> Self {
+        Call {
+            added: Vec::new(),
+            strings: Vec::new(),
+            custom_ui: None,
+            options_button: None,
+            sequence: std::ptr::null_mut(),
+            frame: None,
+            unsupported: None,
+        }
+    }
+}
+
+/// A frame being rendered: what the checkout callbacks hand out.
+struct FrameCall {
+    at: FrameTime,
+    /// Parameter definitions with the frame's values, the input layer first.
+    defs: Vec<ae::PF_ParamDef>,
+    input: ae::PF_EffectWorld,
+    output: ae::PF_EffectWorld,
+    /// SmartFX layer checkouts: their id, and whether it is the input layer
+    /// (else a layer parameter set to none).
+    checkouts: Vec<(ae::A_long, bool)>,
+}
+
+impl FrameCall {
+    /// Whether `time / scale` is the frame's time.
+    fn is_now(&self, time: ae::A_long, scale: ae::A_u_long) -> bool {
+        i64::from(time) * i64::from(self.at.scale) == i64::from(self.at.time) * i64::from(scale)
+    }
+
+    /// Whether layer parameter `index` is the effect's own layer.
+    fn own_layer(&self, index: usize) -> bool {
+        index == 0
+            || self.defs.get(index).is_some_and(|d| {
+                d.param_type == ae::PF_Param_LAYER
+                    // SAFETY: a layer definition's member is `ld`.
+                    && unsafe { d.u.ld.dephault } == ae::PF_LayerDefault_MYSELF as ae::A_long
+            })
+    }
+}
+
+/// Notes what the plug-in asked for that BAE does not give yet, and fails
+/// the callback.
+fn unsupported(call: &mut Call, what: &str) -> ae::PF_Err {
+    call.unsupported.get_or_insert_with(|| what.to_owned());
+    ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err
 }
 
 /// # Safety
@@ -458,6 +539,220 @@ unsafe extern "C" fn register_ui(
         Some(info) => {
             // SAFETY: `effect_ref` is this command's `Call`.
             unsafe { call(effect_ref).custom_ui = Some(*info) };
+            ae::PF_Err_NONE as ae::PF_Err
+        }
+        None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+    }
+}
+
+unsafe extern "C" fn checkout_param(
+    effect_ref: ae::PF_ProgPtr,
+    index: ae::PF_ParamIndex,
+    what_time: ae::A_long,
+    _time_step: ae::A_long,
+    time_scale: ae::A_u_long,
+    param: *mut ae::PF_ParamDef,
+) -> ae::PF_Err {
+    // SAFETY: `effect_ref` is this command's `Call`.
+    let call = unsafe { call(effect_ref) };
+    let Some(frame) = call.frame.as_ref() else {
+        return unsupported(call, "parameters outside a render");
+    };
+    if !frame.is_now(what_time, time_scale) {
+        return unsupported(call, "parameter values at another time");
+    }
+    // SAFETY: `param` is the plug-in's out definition.
+    match (frame.defs.get(index as usize), unsafe { param.as_mut() }) {
+        (Some(def), Some(out)) => {
+            *out = *def;
+            ae::PF_Err_NONE as ae::PF_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+    }
+}
+
+unsafe extern "C" fn checkin_param(_: ae::PF_ProgPtr, _: *mut ae::PF_ParamDef) -> ae::PF_Err {
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+fn lrect(width: i32, height: i32) -> ae::PF_LRect {
+    ae::PF_LRect {
+        left: 0,
+        top: 0,
+        right: width,
+        bottom: height,
+    }
+}
+
+fn intersect(a: ae::PF_LRect, b: ae::PF_LRect) -> ae::PF_LRect {
+    let r = ae::PF_LRect {
+        left: a.left.max(b.left),
+        top: a.top.max(b.top),
+        right: a.right.min(b.right),
+        bottom: a.bottom.min(b.bottom),
+    };
+    if r.left < r.right && r.top < r.bottom {
+        r
+    } else {
+        lrect(0, 0)
+    }
+}
+
+/// A request for `rect`, all channels, whole frames.
+fn request(rect: ae::PF_LRect) -> ae::PF_RenderRequest {
+    // SAFETY: all-zero is a valid PF_RenderRequest.
+    let mut r: ae::PF_RenderRequest = unsafe { std::mem::zeroed() };
+    r.rect = rect;
+    r.field = ae::PF_Field_FRAME as _;
+    r.channel_mask = ae::PF_ChannelMask_ARGB as _;
+    r
+}
+
+fn bitdepth(depth: Depth) -> i16 {
+    match depth {
+        Depth::Eight => 8,
+        Depth::Sixteen => 16,
+        Depth::Float => 32,
+    }
+}
+
+/// Lets the plug-in delete its pre-render data.
+fn delete_pre_render(pre: &ae::PF_PreRenderOutput) {
+    if let (Some(delete), false) = (
+        pre.delete_pre_render_data_func,
+        pre.pre_render_data.is_null(),
+    ) {
+        // SAFETY: the plug-in's own deleter for its own data, once.
+        unsafe { delete(pre.pre_render_data) };
+    }
+}
+
+/// A command's result, with what the plug-in asked for that BAE does not
+/// give yet: the reason it failed, or (when it coped) a log line.
+fn finish<T>(result: Result<T, Error>, unsupported: Option<String>) -> Result<T, Error> {
+    match (result, unsupported) {
+        (Err(Error::Plugin { command, code, .. }), Some(what)) => Err(Error::Plugin {
+            command,
+            code,
+            message: format!("BAE does not give plug-ins {what} yet"),
+        }),
+        (result, what) => {
+            if let Some(what) = what {
+                eprintln!("bae-aex-runner: the plug-in asked for {what}");
+            }
+            result
+        }
+    }
+}
+
+unsafe extern "C" fn checkout_layer(
+    effect_ref: ae::PF_ProgPtr,
+    index: ae::PF_ParamIndex,
+    checkout_id: ae::A_long,
+    _req: *const ae::PF_RenderRequest,
+    what_time: ae::A_long,
+    _time_step: ae::A_long,
+    time_scale: ae::A_u_long,
+    result: *mut ae::PF_CheckoutResult,
+) -> ae::PF_Err {
+    // SAFETY: `effect_ref` is this command's `Call`.
+    let call = unsafe { call(effect_ref) };
+    let Some(frame) = call.frame.as_mut() else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    // SAFETY: `result` is the plug-in's out struct.
+    let Some(result) = (unsafe { result.as_mut() }) else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    if !frame.is_now(what_time, time_scale) {
+        return unsupported(call, "layer pixels at another time");
+    }
+    let own = frame.own_layer(index as usize);
+    // The whole input, whatever part was asked for.
+    let input = &frame.input;
+    let bounds = if own {
+        ae::PF_LRect {
+            left: input.origin_x,
+            top: input.origin_y,
+            right: input.origin_x + input.width,
+            bottom: input.origin_y + input.height,
+        }
+    } else {
+        lrect(0, 0)
+    };
+    // SAFETY: all-zero is a valid PF_CheckoutResult.
+    *result = unsafe { std::mem::zeroed() };
+    result.result_rect = bounds;
+    result.max_result_rect = bounds;
+    result.par = ae::PF_RationalScale { num: 1, den: 1 };
+    result.ref_width = bounds.right - bounds.left;
+    result.ref_height = bounds.bottom - bounds.top;
+    frame.checkouts.push((checkout_id, own));
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+unsafe extern "C" fn guid_mix_in(
+    _: ae::PF_ProgPtr,
+    _: ae::A_u_long,
+    _: *const c_void,
+) -> ae::PF_Err {
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+unsafe extern "C" fn checkout_layer_pixels(
+    effect_ref: ae::PF_ProgPtr,
+    checkout_id: ae::A_long,
+    pixels: *mut *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: `effect_ref` is this command's `Call`.
+    let frame = unsafe { call(effect_ref) }.frame.as_mut();
+    // SAFETY: `pixels` is the plug-in's out pointer.
+    match (frame, unsafe { pixels.as_mut() }) {
+        (Some(frame), Some(out)) => match frame.checkouts.iter().find(|c| c.0 == checkout_id) {
+            Some(&(_, own)) => {
+                // A layer parameter set to none has no pixels.
+                *out = if own {
+                    &raw mut frame.input
+                } else {
+                    std::ptr::null_mut()
+                };
+                ae::PF_Err_NONE as ae::PF_Err
+            }
+            None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+        },
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+    }
+}
+
+unsafe extern "C" fn checkin_layer_pixels(_: ae::PF_ProgPtr, _: ae::A_long) -> ae::PF_Err {
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+unsafe extern "C" fn checkout_output(
+    effect_ref: ae::PF_ProgPtr,
+    output: *mut *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: `effect_ref` is this command's `Call`.
+    let frame = unsafe { call(effect_ref) }.frame.as_mut();
+    // SAFETY: `output` is the plug-in's out pointer.
+    match (frame, unsafe { output.as_mut() }) {
+        (Some(frame), Some(out)) => {
+            *out = &raw mut frame.output;
+            ae::PF_Err_NONE as ae::PF_Err
+        }
+        _ => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
+    }
+}
+
+unsafe extern "C" fn const_sequence_data(
+    effect_ref: ae::PF_ProgPtr,
+    sequence: *mut ae::PF_ConstHandle,
+) -> ae::PF_Err {
+    // SAFETY: `sequence` is the plug-in's out handle.
+    match unsafe { sequence.as_mut() } {
+        Some(out) => {
+            // SAFETY: `effect_ref` is this command's `Call`.
+            *out = unsafe { call(effect_ref) }.sequence.cast();
             ae::PF_Err_NONE as ae::PF_Err
         }
         None => ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err,
@@ -544,6 +839,313 @@ unsafe extern "C" fn iterate16(
     unsafe { iterate_world(src, area, refcon, pix, dst) }
 }
 
+/// Pixel (`x`, `y`) of `world` as ARGB, 0–1 (float worlds as they are).
+///
+/// # Safety
+/// The pixel is inside the world.
+unsafe fn load_pixel(world: &ae::PF_EffectWorld, x: i32, y: i32) -> [f32; 4] {
+    let format = world_format(world);
+    let at = y as usize * world.rowbytes as usize + x as usize * pixel_bytes(format);
+    // SAFETY: the caller keeps (x, y) inside the world.
+    unsafe {
+        let p = world.data.cast::<u8>().add(at);
+        match format {
+            ARGB128 => std::array::from_fn(|k| p.cast::<f32>().add(k).read_unaligned()),
+            ARGB64 => std::array::from_fn(|k| {
+                f32::from(p.cast::<u16>().add(k).read_unaligned()) / 32768.0
+            }),
+            _ => std::array::from_fn(|k| f32::from(*p.add(k)) / 255.0),
+        }
+    }
+}
+
+/// Sets pixel (`x`, `y`) of `world` to ARGB `v` (0–1).
+///
+/// # Safety
+/// The pixel is inside the world.
+unsafe fn store_pixel(world: &ae::PF_EffectWorld, x: i32, y: i32, v: [f32; 4]) {
+    let format = world_format(world);
+    let at = y as usize * world.rowbytes as usize + x as usize * pixel_bytes(format);
+    // SAFETY: the caller keeps (x, y) inside the world.
+    unsafe {
+        let p = world.data.cast::<u8>().add(at);
+        for (k, v) in v.into_iter().enumerate() {
+            match format {
+                ARGB128 => p.cast::<f32>().add(k).write_unaligned(v),
+                ARGB64 => p
+                    .cast::<u16>()
+                    .add(k)
+                    .write_unaligned((v.clamp(0.0, 1.0) * 32768.0).round() as u16),
+                _ => *p.add(k) = (v.clamp(0.0, 1.0) * 255.0).round() as u8,
+            }
+        }
+    }
+}
+
+fn whole(world: &ae::PF_EffectWorld) -> ae::PF_Rect {
+    ae::PF_Rect {
+        left: 0,
+        top: 0,
+        right: world.width,
+        bottom: world.height,
+    }
+}
+
+/// PF_COPY / copy_hq: `src_r` of `src` into `dst_r` of `dst` (whole worlds
+/// when null), scaled to fit (nearest pixel, or bilinear when `smooth`).
+///
+/// # Safety
+/// The worlds are valid; the rects null or rects.
+unsafe fn copy_world(
+    src: *mut ae::PF_EffectWorld,
+    dst: *mut ae::PF_EffectWorld,
+    src_r: *const ae::PF_Rect,
+    dst_r: *const ae::PF_Rect,
+    smooth: bool,
+) -> ae::PF_Err {
+    // SAFETY: the caller guarantees the pointers.
+    let (Some(src), Some(dst)) = (unsafe { src.as_ref() }, unsafe { dst.as_ref() }) else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    // SAFETY: as above.
+    let (s, d) = unsafe {
+        (
+            src_r.as_ref().copied().unwrap_or(whole(src)),
+            dst_r.as_ref().copied().unwrap_or(whole(dst)),
+        )
+    };
+    let s = ae::PF_Rect {
+        left: s.left.max(0),
+        top: s.top.max(0),
+        right: s.right.min(src.width),
+        bottom: s.bottom.min(src.height),
+    };
+    let (sw, sh, dw, dh) = (
+        s.right - s.left,
+        s.bottom - s.top,
+        d.right - d.left,
+        d.bottom - d.top,
+    );
+    if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 {
+        return ae::PF_Err_NONE as ae::PF_Err;
+    }
+    let (x0, x1) = (d.left.max(0), d.right.min(dst.width));
+    let (y0, y1) = (d.top.max(0), d.bottom.min(dst.height));
+    let format = world_format(src);
+    if (sw, sh) == (dw, dh) && format == world_format(dst) {
+        let px = pixel_bytes(format);
+        for y in y0..y1 {
+            let sy = s.top + y - d.top;
+            let sx = s.left + x0 - d.left;
+            // SAFETY: both spans are inside their worlds; `copy` allows overlap.
+            unsafe {
+                std::ptr::copy(
+                    src.data
+                        .cast::<u8>()
+                        .add(sy as usize * src.rowbytes as usize + sx as usize * px),
+                    dst.data
+                        .cast::<u8>()
+                        .add(y as usize * dst.rowbytes as usize + x0 as usize * px),
+                    (x1 - x0).max(0) as usize * px,
+                );
+            }
+        }
+        return ae::PF_Err_NONE as ae::PF_Err;
+    }
+    let (fx, fy) = (sw as f32 / dw as f32, sh as f32 / dh as f32);
+    for y in y0..y1 {
+        let v = s.top as f32 + (y - d.top) as f32 * fy + 0.5 * fy - 0.5;
+        for x in x0..x1 {
+            let u = s.left as f32 + (x - d.left) as f32 * fx + 0.5 * fx - 0.5;
+            let clamp_x = |x: f32| (x as i32).clamp(s.left, s.right - 1);
+            let clamp_y = |y: f32| (y as i32).clamp(s.top, s.bottom - 1);
+            // SAFETY: every sampled pixel is clamped into `s`, inside `src`;
+            // (x, y) is inside `dst`.
+            unsafe {
+                let p = if smooth {
+                    let (u0, v0) = (u.floor(), v.floor());
+                    let (tx, ty) = (u - u0, v - v0);
+                    let c = |du: f32, dv: f32| load_pixel(src, clamp_x(u0 + du), clamp_y(v0 + dv));
+                    let (a, b, c0, c1) = (c(0.0, 0.0), c(1.0, 0.0), c(0.0, 1.0), c(1.0, 1.0));
+                    std::array::from_fn(|k| {
+                        let top = a[k] + (b[k] - a[k]) * tx;
+                        let bottom = c0[k] + (c1[k] - c0[k]) * tx;
+                        top + (bottom - top) * ty
+                    })
+                } else {
+                    load_pixel(src, clamp_x(u.round()), clamp_y(v.round()))
+                };
+                store_pixel(dst, x, y, p);
+            }
+        }
+    }
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+unsafe extern "C" fn copy(
+    _: ae::PF_ProgPtr,
+    src: *mut ae::PF_EffectWorld,
+    dst: *mut ae::PF_EffectWorld,
+    src_r: *mut ae::PF_Rect,
+    dst_r: *mut ae::PF_Rect,
+) -> ae::PF_Err {
+    // SAFETY: the plug-in passes worlds the host gave it, and null or rects.
+    unsafe { copy_world(src, dst, src_r, dst_r, false) }
+}
+
+unsafe extern "C" fn copy_hq(
+    _: ae::PF_ProgPtr,
+    src: *mut ae::PF_EffectWorld,
+    dst: *mut ae::PF_EffectWorld,
+    src_r: *mut ae::PF_Rect,
+    dst_r: *mut ae::PF_Rect,
+) -> ae::PF_Err {
+    // SAFETY: as in `copy`.
+    unsafe { copy_world(src, dst, src_r, dst_r, true) }
+}
+
+/// Fills `rect` of `world` (all of it when null) with ARGB `color`.
+///
+/// # Safety
+/// `world` is valid, `rect` null or a rect.
+unsafe fn fill_world(
+    world: *mut ae::PF_EffectWorld,
+    rect: *const ae::PF_Rect,
+    color: [f32; 4],
+) -> ae::PF_Err {
+    // SAFETY: the caller guarantees the pointers.
+    let Some(world) = (unsafe { world.as_ref() }) else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    // SAFETY: as above.
+    let r = unsafe { rect.as_ref() }.copied().unwrap_or(whole(world));
+    for y in r.top.max(0)..r.bottom.min(world.height) {
+        for x in r.left.max(0)..r.right.min(world.width) {
+            // SAFETY: (x, y) is inside the world.
+            unsafe { store_pixel(world, x, y, color) };
+        }
+    }
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+/// A fill colour, transparent black when null.
+///
+/// # Safety
+/// `color` is null or a pixel.
+unsafe fn fill_color<P: Copy>(color: *const P, argb: impl Fn(P) -> [f32; 4]) -> [f32; 4] {
+    // SAFETY: the caller guarantees the pointer.
+    unsafe { color.as_ref() }.map_or([0.0; 4], |c| argb(*c))
+}
+
+unsafe extern "C" fn fill8(
+    _: ae::PF_ProgPtr,
+    color: *const ae::PF_Pixel,
+    rect: *const ae::PF_Rect,
+    world: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: the plug-in passes null or a pixel, null or a rect, a world.
+    unsafe {
+        let c = fill_color(color, |c| {
+            [c.alpha, c.red, c.green, c.blue].map(|v| f32::from(v) / 255.0)
+        });
+        fill_world(world, rect, c)
+    }
+}
+
+unsafe extern "C" fn fill16(
+    _: ae::PF_ProgPtr,
+    color: *const ae::PF_Pixel16,
+    rect: *const ae::PF_Rect,
+    world: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: as in `fill8`.
+    unsafe {
+        let c = fill_color(color, |c| {
+            [c.alpha, c.red, c.green, c.blue].map(|v| f32::from(v) / 32768.0)
+        });
+        fill_world(world, rect, c)
+    }
+}
+
+unsafe extern "C" fn fill_float(
+    _: ae::PF_ProgPtr,
+    color: *const ae::PF_PixelFloat,
+    rect: *const ae::PF_Rect,
+    world: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    // SAFETY: as in `fill8`.
+    unsafe {
+        let c = fill_color(color, |c| [c.alpha, c.red, c.green, c.blue]);
+        fill_world(world, rect, c)
+    }
+}
+
+static WORLD_TRANSFORM_SUITE: std::sync::LazyLock<ae::PF_WorldTransformSuite1> =
+    std::sync::LazyLock::new(|| ae::PF_WorldTransformSuite1 {
+        composite_rect: missing!(WorldTransformSuite.composite_rect),
+        blend: missing!(WorldTransformSuite.blend),
+        convolve: missing!(WorldTransformSuite.convolve),
+        copy: Some(copy),
+        copy_hq: Some(copy_hq),
+        transfer_rect: missing!(WorldTransformSuite.transfer_rect),
+        transform_world: missing!(WorldTransformSuite.transform_world),
+    });
+
+static FILL_MATTE_SUITE: std::sync::LazyLock<ae::PF_FillMatteSuite2> =
+    std::sync::LazyLock::new(|| ae::PF_FillMatteSuite2 {
+        fill: Some(fill8),
+        fill16: Some(fill16),
+        fill_float: Some(fill_float),
+        premultiply: missing!(FillMatteSuite.premultiply),
+        premultiply_color: missing!(FillMatteSuite.premultiply_color),
+        premultiply_color16: missing!(FillMatteSuite.premultiply_color16),
+        premultiply_color_float: missing!(FillMatteSuite.premultiply_color_float),
+    });
+
+unsafe extern "C" fn iterate_float(
+    _: *mut ae::PF_InData,
+    _: ae::A_long,
+    _: ae::A_long,
+    src: *mut ae::PF_EffectWorld,
+    area: *const ae::PF_Rect,
+    refcon: *mut c_void,
+    pix: ae::PF_IteratePixelFloatFunc,
+    dst: *mut ae::PF_EffectWorld,
+) -> ae::PF_Err {
+    let Some(pix) = pix else {
+        return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
+    };
+    // SAFETY: the plug-in passes worlds the host gave it.
+    unsafe { iterate_world(src, area, refcon, pix, dst) }
+}
+
+static ITERATE8_SUITE: std::sync::LazyLock<ae::PF_Iterate8Suite2> =
+    std::sync::LazyLock::new(|| ae::PF_Iterate8Suite2 {
+        iterate: Some(iterate8),
+        iterate_origin: missing!(Iterate8Suite.iterate_origin),
+        iterate_lut: missing!(Iterate8Suite.iterate_lut),
+        iterate_origin_non_clip_src: missing!(Iterate8Suite.iterate_origin_non_clip_src),
+        iterate_generic: missing!(Iterate8Suite.iterate_generic),
+    });
+
+static ITERATE16_SUITE: std::sync::LazyLock<ae::PF_iterate16Suite2> =
+    std::sync::LazyLock::new(|| ae::PF_iterate16Suite2 {
+        iterate: Some(iterate16),
+        iterate_origin: missing!(Iterate16Suite.iterate_origin),
+        iterate_origin_non_clip_src: missing!(Iterate16Suite.iterate_origin_non_clip_src),
+    });
+
+static ITERATE_FLOAT_SUITE: std::sync::LazyLock<ae::PF_iterateFloatSuite2> =
+    std::sync::LazyLock::new(|| ae::PF_iterateFloatSuite2 {
+        iterate: Some(iterate_float),
+        iterate_origin: missing!(IterateFloatSuite.iterate_origin),
+        iterate_origin_non_clip_src: missing!(IterateFloatSuite.iterate_origin_non_clip_src),
+    });
+
+static SEQUENCE_DATA_SUITE: ae::PF_EffectSequenceDataSuite1 = ae::PF_EffectSequenceDataSuite1 {
+    PF_GetConstSequenceData: Some(const_sequence_data),
+};
+
 // ---------------------------------------------------------------- the rest
 
 /// The plug-in file this process serves (one per runner): where
@@ -604,26 +1206,6 @@ unsafe extern "C" {
     fn strcpy(dst: *mut c_char, src: *const c_char) -> *mut c_char;
 }
 
-/// A callback the runner does not provide yet: says so and fails, instead
-/// of the plug-in calling a null pointer.
-macro_rules! missing {
-    ($($slot:ident).+) => {{
-        unsafe extern "C" fn stub() -> ae::PF_Err {
-            eprintln!(
-                "bae-aex-runner: callback not provided: {}",
-                stringify!($($slot).+)
-            );
-            ae::PF_Err_INVALID_CALLBACK as ae::PF_Err
-        }
-        // The target is the type of whichever slot the stub fills.
-        #[allow(clippy::missing_transmute_annotations)]
-        // SAFETY: every callback returns PF_Err in the return register and
-        // its arguments are the caller's to clean up; the stub reads none.
-        let slot = unsafe { std::mem::transmute::<unsafe extern "C" fn() -> ae::PF_Err, _>(stub) };
-        Some(slot)
-    }};
-}
-
 fn util_callbacks() -> ae::_PF_UtilCallbacks {
     // SAFETY: an all-null callback table is a valid value; every slot is
     // filled in below.
@@ -635,8 +1217,8 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u.composite_rect = missing!(composite_rect);
     u.blend = missing!(blend);
     u.convolve = missing!(convolve);
-    u.copy = missing!(copy);
-    u.fill = missing!(fill);
+    u.copy = Some(copy);
+    u.fill = Some(fill8);
     u.gaussian_kernel = missing!(gaussian_kernel);
     u.premultiply = missing!(premultiply);
     u.premultiply_color = missing!(premultiply_color);
@@ -651,7 +1233,7 @@ fn util_callbacks() -> ae::_PF_UtilCallbacks {
     u.iterate_generic = missing!(iterate_generic);
     u.subpixel_sample16 = missing!(subpixel_sample16);
     u.area_sample16 = missing!(area_sample16);
-    u.fill16 = missing!(fill16);
+    u.fill16 = Some(fill16);
     u.premultiply_color16 = missing!(premultiply_color16);
     u.iterate_origin16 = missing!(iterate_origin16);
     u.iterate_origin_non_clip_src16 = missing!(iterate_origin_non_clip_src16);
@@ -847,21 +1429,23 @@ impl Module {
             .collect()
     }
 
-    fn in_data(&self, call: &mut Call) -> ae::PF_InData {
+    fn in_data(&self, call: *mut Call) -> ae::PF_InData {
         // SAFETY: all-zero is a valid PF_InData; what the plug-in reads is
         // filled in below.
         let mut d: ae::PF_InData = unsafe { std::mem::zeroed() };
         d.inter.add_param = Some(add_param);
         d.inter.abort = Some(abort);
         d.inter.progress = Some(progress);
-        d.inter.checkout_param = missing!(inter.checkout_param);
-        d.inter.checkin_param = missing!(inter.checkin_param);
+        d.inter.checkout_param = Some(checkout_param);
+        d.inter.checkin_param = Some(checkin_param);
         d.inter.register_ui = Some(register_ui);
         d.inter.checkout_layer_audio = missing!(inter.checkout_layer_audio);
         d.inter.checkin_layer_audio = missing!(inter.checkin_layer_audio);
         d.inter.get_audio_data = missing!(inter.get_audio_data);
         d.utils = (&raw const *self.utils).cast_mut();
-        d.effect_ref = (call as *mut Call).cast();
+        d.effect_ref = call.cast();
+        // SAFETY: the caller's `Call` outlives the command.
+        d.sequence_data = unsafe { (*call).sequence };
         d.quality = ae::PF_Quality_HI as _;
         d.version = ae::PF_SpecVersion {
             major: ae::PF_PLUG_IN_VERSION as _,
@@ -893,6 +1477,7 @@ impl Module {
             &mut in_data,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
+            std::ptr::null_mut(),
         )
     }
 
@@ -903,20 +1488,13 @@ impl Module {
         in_data: &mut ae::PF_InData,
         params: ae::PF_ParamList,
         output: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
     ) -> Result<ae::PF_OutData, Error> {
         // SAFETY: all-zero is a valid PF_OutData.
         let mut out: ae::PF_OutData = unsafe { std::mem::zeroed() };
         // SAFETY: the protocol call; every pointer is valid for its duration.
-        let code = unsafe {
-            (self.entry)(
-                cmd as ae::PF_Cmd,
-                in_data,
-                &mut out,
-                params,
-                output,
-                std::ptr::null_mut(),
-            )
-        };
+        let code =
+            unsafe { (self.entry)(cmd as ae::PF_Cmd, in_data, &mut out, params, output, extra) };
         if code != ae::PF_Err_NONE as ae::PF_Err {
             return Err(Error::Plugin {
                 command: name,
@@ -939,28 +1517,38 @@ impl Module {
         })
     }
 
-    /// Renders `input` into `output` for `instance` with the parameter
+    /// The call and in-data of a frame of `instance` with the parameter
     /// `values` (one per parameter, the input layer left out).
-    pub fn render(
+    fn frame_call(
         &self,
-        instance: &mut Instance,
+        instance: &Instance,
         at: FrameTime,
-        scale: f64,
         values: &[ParamValue],
         input: &mut World<'_>,
         output: &mut World<'_>,
-    ) -> Result<(), Error> {
+    ) -> Call {
         let mut defs = self.params.clone();
         defs[0].u.ld = input.layer();
         for (def, value) in defs.iter_mut().skip(1).zip(values) {
             set_value(def, value);
         }
-        let mut list: Vec<*mut ae::PF_ParamDef> = defs.iter_mut().map(|d| d as *mut _).collect();
-        list.push(std::ptr::null_mut());
-        let mut out_layer = output.layer();
-        let mut call = Call::default();
-        let mut in_data = self.in_data(&mut call);
-        in_data.sequence_data = instance.sequence;
+        Call {
+            sequence: instance.sequence,
+            frame: Some(FrameCall {
+                at,
+                defs,
+                input: input.layer(),
+                output: output.layer(),
+                checkouts: Vec::new(),
+            }),
+            ..Call::default()
+        }
+    }
+
+    fn frame_in_data(&self, call: *mut Call, at: FrameTime, scale: f64) -> ae::PF_InData {
+        let mut in_data = self.in_data(call);
+        // SAFETY: the caller's call has its frame.
+        let input = unsafe { (*call).frame.as_ref().unwrap().input };
         in_data.current_time = at.time;
         in_data.time_step = at.step;
         in_data.local_time_step = at.step;
@@ -971,37 +1559,287 @@ impl Module {
         };
         in_data.downsample_x = downsample;
         in_data.downsample_y = downsample;
-        in_data.width = input.width as i32;
-        in_data.height = input.height as i32;
+        in_data.width = input.width;
+        in_data.height = input.height;
+        // Where the layer's corner is in the input.
+        in_data.pre_effect_source_origin_x = -input.origin_x;
+        in_data.pre_effect_source_origin_y = -input.origin_y;
         in_data.extent_hint = ae::PF_Rect {
             left: 0,
             top: 0,
-            right: input.width as i32,
-            bottom: input.height as i32,
+            right: input.width,
+            bottom: input.height,
         };
-        let frame = self.run(
+        in_data
+    }
+
+    fn smart(&self) -> bool {
+        self.out_flags2 & ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as u32 != 0
+    }
+
+    /// What `instance`'s output covers for all of `input` (in layer pixels)
+    /// at `at`: SmartFX effects say in SMART_PRE_RENDER, others draw over
+    /// their input.
+    pub fn bounds(
+        &self,
+        instance: &Instance,
+        at: FrameTime,
+        scale: f64,
+        values: &[ParamValue],
+        input: Rect,
+        depth: Depth,
+    ) -> Result<Rect, Error> {
+        if !self.smart() {
+            return Ok(input);
+        }
+        let world = |pixels| World {
+            width: input.width(),
+            height: input.height(),
+            depth,
+            origin: [input.left, input.top],
+            pixels,
+        };
+        let (mut a, mut b) = ([], []);
+        let mut call =
+            self.frame_call(instance, at, values, &mut world(&mut a), &mut world(&mut b));
+        let call = &raw mut call;
+        let mut in_data = self.frame_in_data(call, at, scale);
+        let whole = ae::PF_LRect {
+            left: input.left,
+            top: input.top,
+            right: input.right,
+            bottom: input.bottom,
+        };
+        let pre = self.pre_render(&mut in_data, whole, depth);
+        // SAFETY: the commands are over.
+        let pre = finish(pre, unsafe { (*call).unsupported.take() })?;
+        let max = pre.max_result_rect;
+        let r = if max.right > max.left && max.bottom > max.top {
+            max
+        } else {
+            pre.result_rect
+        };
+        Ok(Rect {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        })
+    }
+
+    /// Renders `input` into `output` for `instance` with the parameter
+    /// `values` (one per parameter, the input layer left out). `output`'s
+    /// origin is where it sits in the input's pixels.
+    pub fn render(
+        &self,
+        instance: &mut Instance,
+        at: FrameTime,
+        scale: f64,
+        values: &[ParamValue],
+        input: &mut World<'_>,
+        output: &mut World<'_>,
+    ) -> Result<(), Error> {
+        let mut call = self.frame_call(instance, at, values, input, output);
+        let call = &raw mut call;
+        let mut in_data = self.frame_in_data(call, at, scale);
+        // SAFETY: the frame was set above; `call` outlives every command.
+        let frame = unsafe { (*call).frame.as_mut().unwrap() as *mut FrameCall };
+        let rendered = if self.smart() {
+            self.smart_render(&mut in_data, frame, input.depth)
+        } else {
+            self.render_frame(&mut in_data, frame)
+        };
+        // SAFETY: the commands are over.
+        finish(rendered, unsafe { (*call).unsupported.take() })
+    }
+
+    /// A non-SmartFX render: FRAME_SETUP, RENDER, FRAME_SETDOWN.
+    fn render_frame(
+        &self,
+        in_data: &mut ae::PF_InData,
+        frame: *mut FrameCall,
+    ) -> Result<(), Error> {
+        // SAFETY: `frame` is the live call's frame.
+        let (mut list, output) = unsafe {
+            let list: Vec<*mut ae::PF_ParamDef> = (*frame)
+                .defs
+                .iter_mut()
+                .map(|d| d as *mut _)
+                .chain([std::ptr::null_mut()])
+                .collect();
+            (list, &raw mut (*frame).output)
+        };
+        let run = |cmd: u32, name, in_data: &mut ae::PF_InData, list: &mut Vec<_>| {
+            self.run(
+                cmd,
+                name,
+                in_data,
+                list.as_mut_ptr(),
+                output,
+                std::ptr::null_mut(),
+            )
+        };
+        let setup = run(
             ae::PF_Cmd_FRAME_SETUP as u32,
             "FRAME_SETUP",
-            &mut in_data,
-            list.as_mut_ptr(),
-            &mut out_layer,
+            in_data,
+            &mut list,
         )?;
-        in_data.frame_data = frame.frame_data;
-        let render = self.run(
-            ae::PF_Cmd_RENDER as u32,
-            "RENDER",
-            &mut in_data,
-            list.as_mut_ptr(),
-            &mut out_layer,
-        );
-        self.run(
+        in_data.frame_data = setup.frame_data;
+        let render = run(ae::PF_Cmd_RENDER as u32, "RENDER", in_data, &mut list);
+        run(
             ae::PF_Cmd_FRAME_SETDOWN as u32,
             "FRAME_SETDOWN",
-            &mut in_data,
-            list.as_mut_ptr(),
-            &mut out_layer,
+            in_data,
+            &mut list,
         )?;
         render.map(drop)
+    }
+
+    /// SMART_PRE_RENDER for `rect`: what the plug-in will render, with its
+    /// pre-render data (the caller deletes it with [`delete_pre_render`]).
+    fn pre_render(
+        &self,
+        in_data: &mut ae::PF_InData,
+        rect: ae::PF_LRect,
+        depth: Depth,
+    ) -> Result<ae::PF_PreRenderOutput, Error> {
+        let mut input = ae::PF_PreRenderInput {
+            output_request: request(rect),
+            bitdepth: bitdepth(depth),
+            gpu_data: std::ptr::null(),
+            what_gpu: ae::PF_GPU_Framework_NONE as _,
+            device_index: 0,
+        };
+        // SAFETY: all-zero is a valid PF_PreRenderOutput.
+        let mut output: ae::PF_PreRenderOutput = unsafe { std::mem::zeroed() };
+        let mut callbacks = ae::PF_PreRenderCallbacks {
+            checkout_layer: Some(checkout_layer),
+            GuidMixInPtr: Some(guid_mix_in),
+        };
+        let mut extra = ae::PF_PreRenderExtra {
+            input: &mut input,
+            output: &mut output,
+            cb: &mut callbacks,
+        };
+        let ran = self.run(
+            ae::PF_Cmd_SMART_PRE_RENDER as u32,
+            "SMART_PRE_RENDER",
+            in_data,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            (&raw mut extra).cast(),
+        );
+        if let Err(e) = ran {
+            delete_pre_render(&output);
+            return Err(e);
+        }
+        Ok(output)
+    }
+
+    /// A SmartFX render of the output world's rect: SMART_PRE_RENDER, the
+    /// input layer checked out whole, SMART_RENDER of the part the plug-in
+    /// said it renders; the rest of the output is transparent.
+    fn smart_render(
+        &self,
+        in_data: &mut ae::PF_InData,
+        frame: *mut FrameCall,
+        depth: Depth,
+    ) -> Result<(), Error> {
+        // SAFETY: `frame` is the live call's frame.
+        let target = unsafe { (*frame).output };
+        let wanted = ae::PF_LRect {
+            left: target.origin_x,
+            top: target.origin_y,
+            right: target.origin_x + target.width,
+            bottom: target.origin_y + target.height,
+        };
+        let pre = self.pre_render(in_data, wanted, depth)?;
+        // The plug-in's world: what it renders of the request, or all it
+        // renders when it said it returns more.
+        let extra = pre.flags as u32 & ae::PF_RenderOutputFlag_RETURNS_EXTRA_PIXELS as u32 != 0;
+        let result = if extra {
+            pre.result_rect
+        } else {
+            intersect(pre.result_rect, wanted)
+        };
+        let shown = intersect(result, wanted);
+        // Another world than the output is rendered, then copied in.
+        let part = (result.left, result.top, result.right, result.bottom)
+            != (wanted.left, wanted.top, wanted.right, wanted.bottom);
+        if part {
+            let len = target.rowbytes as usize * target.height as usize;
+            // SAFETY: `target` is the output frame.
+            unsafe { std::ptr::write_bytes(target.data.cast::<u8>(), 0, len) };
+        }
+        if shown.right <= shown.left {
+            delete_pre_render(&pre);
+            return Ok(());
+        }
+        if part {
+            // SAFETY: all-zero is a valid PF_EffectWorld.
+            let mut own: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
+            make_world(
+                result.right - result.left,
+                result.bottom - result.top,
+                world_format(&target),
+                &mut own,
+            );
+            own.origin_x = result.left;
+            own.origin_y = result.top;
+            // SAFETY: `frame` is the live call's frame.
+            unsafe { (*frame).output = own };
+        }
+        let mut smart_input = ae::PF_SmartRenderInput {
+            output_request: request(wanted),
+            bitdepth: bitdepth(depth),
+            pre_render_data: pre.pre_render_data,
+            gpu_data: std::ptr::null(),
+            what_gpu: ae::PF_GPU_Framework_NONE as _,
+            device_index: 0,
+        };
+        let mut callbacks = ae::PF_SmartRenderCallbacks {
+            checkout_layer_pixels: Some(checkout_layer_pixels),
+            checkin_layer_pixels: Some(checkin_layer_pixels),
+            checkout_output: Some(checkout_output),
+        };
+        let mut extra = ae::PF_SmartRenderExtra {
+            input: &mut smart_input,
+            cb: &mut callbacks,
+        };
+        let rendered = self.run(
+            ae::PF_Cmd_SMART_RENDER as u32,
+            "SMART_RENDER",
+            in_data,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            (&raw mut extra).cast(),
+        );
+        delete_pre_render(&pre);
+        if part {
+            // SAFETY: `frame` is the live call's frame; its output is the
+            // world made above; `shown` is inside it and inside `target`.
+            unsafe {
+                let mut own = (*frame).output;
+                (*frame).output = target;
+                let px = depth.pixel_bytes();
+                let at = |w: &ae::PF_EffectWorld, y: i32| {
+                    w.data.cast::<u8>().add(
+                        (y - w.origin_y) as usize * w.rowbytes as usize
+                            + (shown.left - w.origin_x) as usize * px,
+                    )
+                };
+                for y in shown.top..shown.bottom {
+                    std::ptr::copy_nonoverlapping(
+                        at(&own, y),
+                        at(&target, y),
+                        (shown.right - shown.left) as usize * px,
+                    );
+                }
+                free_world(&mut own);
+            }
+        }
+        rendered.map(drop)
     }
 
     /// `instance` is no longer used (its sequence setdown).
@@ -1013,6 +1851,7 @@ impl Module {
             ae::PF_Cmd_SEQUENCE_SETDOWN as u32,
             "SEQUENCE_SETDOWN",
             &mut in_data,
+            std::ptr::null_mut(),
             std::ptr::null_mut(),
             std::ptr::null_mut(),
         );
@@ -1044,6 +1883,8 @@ pub struct World<'a> {
     pub width: u32,
     pub height: u32,
     pub depth: Depth,
+    /// Where its first pixel is in the input's pixels.
+    pub origin: [i32; 2],
     pub pixels: &'a mut [u8],
 }
 
@@ -1055,10 +1896,17 @@ impl World<'_> {
     fn layer(&mut self) -> ae::PF_LayerDef {
         // SAFETY: all-zero is a valid PF_LayerDef.
         let mut l: ae::PF_LayerDef = unsafe { std::mem::zeroed() };
-        l.world_flags = match self.depth {
-            Depth::Eight => 0,
-            Depth::Sixteen => ae::PF_WorldFlag_DEEP as _,
+        let format = match self.depth {
+            Depth::Eight => ARGB32,
+            Depth::Sixteen => ARGB64,
+            Depth::Float => ARGB128,
         };
+        l.world_flags = if format == ARGB64 {
+            ae::PF_WorldFlag_DEEP as _
+        } else {
+            0
+        };
+        l.reserved_long1 = format as _;
         l.data = self.pixels.as_mut_ptr().cast();
         l.rowbytes = self.rowbytes();
         l.width = self.width as i32;
@@ -1070,6 +1918,7 @@ impl World<'_> {
             bottom: self.height as i32,
         };
         l.pix_aspect_ratio = ae::PF_RationalScale { num: 1, den: 1 };
+        [l.origin_x, l.origin_y] = self.origin;
         l
     }
 }
