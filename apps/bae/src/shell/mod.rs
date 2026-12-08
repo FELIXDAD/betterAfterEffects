@@ -18,6 +18,8 @@
 
 pub(crate) mod builtin_scripts;
 mod dialogs;
+#[cfg(any(target_os = "macos", windows))]
+mod font_changes;
 #[cfg(any(target_os = "macos", windows, test))]
 mod import_options;
 #[cfg(target_os = "macos")]
@@ -100,6 +102,10 @@ impl AppModule for ShellModule {
         app.insert_resource(audit);
         app.insert_resource(service);
         app.insert_resource(feed);
+        // File ▸ Collaborate: the shared project's state in the toolbar.
+        app.insert_resource(crate::collab::SharedSync::default());
+        let badge: Arc<dyn bae_ui::ToolbarBadge> = Arc::new(crate::collab::Badge);
+        app.insert_resource(badge);
     }
 
     fn finish(&self, app: &mut AppBuilder) {
@@ -118,6 +124,13 @@ impl AppModule for ShellModule {
             for (id, item) in menu::extra_items() {
                 if !tx.contains(id) {
                     let _ = tx.register(owner.clone(), id, item);
+                }
+            }
+        });
+        app.registry::<bae_ui::ActionInfo>().batch(|tx| {
+            for (id, title) in menu::COLLAB_ACTIONS {
+                if !tx.contains(id) {
+                    let _ = tx.register(owner.clone(), id, bae_ui::ActionInfo::new(title));
                 }
             }
         });
@@ -183,6 +196,8 @@ enum UserEvent {
     Render(bae_ui_motion::render_queue::RenderEvent),
     /// An agent's tool calls wait in the MCP mailbox (`agent_host`).
     Agent,
+    /// The shared folder's link wants a pump (`collab`).
+    Sync,
     /// The default app for After Effects projects was read (Preferences ▸
     /// File Association).
     AepDefault(crate::file_association::AepDefault),
@@ -230,6 +245,14 @@ fn measure_cache_volume(proxy: EventLoopProxy<UserEvent>, dir: std::path::PathBu
 const SMOKE_STALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Live-resize mode ends this long after the last `Resized` event.
 const LIVE_RESIZE_SETTLE: Duration = Duration::from_millis(250);
+/// A shared project's link is pumped at least this often (`collab`).
+const SYNC_FALLBACK: Duration = Duration::from_secs(1);
+/// How long quitting waits for the last edits to reach the shared folder.
+const SYNC_CLOSE_WAIT: Duration = Duration::from_secs(5);
+/// A playhead that only moved is sent to the others at most this often.
+const PRESENCE_TIME_STEP: Duration = Duration::from_millis(250);
+/// The property last changed counts as being edited this long.
+const EDITING_SHOWN_FOR: Duration = Duration::from_secs(10);
 /// How long file commands wait for the frame that commits a value being typed
 /// before they run anyway (a window that does not redraw, e.g. minimized).
 const COMMIT_WAIT: Duration = Duration::from_millis(300);
@@ -309,9 +332,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     if let Some(instance) = &mut instance {
         let proxy = std::sync::Mutex::new(proxy.clone());
         let served = instance.serve(move |paths| {
-            let proxy = proxy
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let proxy = proxy.lock().unwrap();
             let _ = proxy.send_event(UserEvent::OpenFiles(paths));
         });
         if let Err(error) = served {
@@ -328,11 +349,10 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                 let _ = render_proxy.send_event(UserEvent::Render(event));
             },
         )));
+        font_changes::watch();
         let proxy = std::sync::Mutex::new(proxy.clone());
         open_documents::install(move |paths| {
-            let proxy = proxy
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let proxy = proxy.lock().unwrap();
             let _ = proxy.send_event(UserEvent::OpenFiles(paths));
         });
     }
@@ -504,6 +524,11 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         emergency: None,
         agents: None,
         reading: None,
+        closings: Vec::new(),
+        join_read: false,
+        presence_sent: None,
+        presence_due: None,
+        collab_client: None,
     };
     shell.pending.extend(startup_ae.flatten());
     if global.smoke_test.is_none() {
@@ -569,6 +594,16 @@ impl SmokeTest {
 }
 
 struct Shell {
+    /// Shared projects that stopped sharing, finishing in the background.
+    closings: Vec<bae_sync::Closing>,
+    /// File ▸ Collaborate ▸ Join: share the project being read once it is open.
+    join_read: bool,
+    /// The presence last sent to the shared folder and when; a playhead
+    /// that only moved waits until `presence_due`.
+    presence_sent: Option<(bae_sync::PresenceState, Instant)>,
+    presence_due: Option<Instant>,
+    /// This installation's ID in shared folders (read when first sharing).
+    collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
     prefs: Arc<bae_prefs::PrefsStore>,
     prefs_generation: u64,
@@ -896,42 +931,9 @@ impl Shell {
             bae_ui::settings::ACTION => self
                 .workspace
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
+            id if crate::collab::is_command(id) => self.run_collab(&inv),
             id if files::is_file_command(id) => {
-                // Saves record the open comps; another project restores its own.
-                let outcome = self.with_dialogs(&inv, |shell, dialogs| {
-                    crate::view_state::run_file_command(
-                        &mut shell.app,
-                        &mut shell.document,
-                        &mut shell.workspace,
-                        dialogs,
-                        &inv,
-                    )
-                });
-                if let Some(files::FileOutcome::Read(path)) = &outcome {
-                    self.start_read(path.clone());
-                }
-                if self.smoke.is_none()
-                    && inv.id != ids::SAVE_A_COPY
-                    && matches!(
-                        outcome,
-                        Some(files::FileOutcome::Saved | files::FileOutcome::Replaced)
-                    )
-                    && let Some(path) = self.document.location()
-                {
-                    if let Some(dirs) = self.app.resource::<AppDirs>() {
-                        crate::recent::note(dirs, path);
-                        if let Some(menu) = &mut self.menu {
-                            menu.set_recent(crate::recent::paths(dirs));
-                        }
-                    }
-                    #[cfg(target_os = "macos")]
-                    open_documents::note_recent(path);
-                }
-                // A save or another project restarts the auto-save interval.
-                self.autosave.reset();
-                if let Some(file) = self.app.resource::<bae_ui::files::ProjectFile>() {
-                    file.set(self.document.location().map(std::path::Path::to_owned));
-                }
+                self.run_file_command(&inv);
             }
             ids::MINIMIZE => {
                 if let Some(view) = &self.view {
@@ -978,6 +980,223 @@ impl Shell {
         self.request_redraw();
     }
 
+    /// A file command (`files::run`), then what follows a save or another
+    /// project: recent projects, the auto-save interval, and a project that
+    /// was shared opens shared again.
+    fn run_file_command(&mut self, inv: &Invocation) -> Option<files::FileOutcome> {
+        // Saves record the open comps; another project restores its own.
+        let outcome = self.with_dialogs(inv, |shell, dialogs| {
+            crate::view_state::run_file_command(
+                &mut shell.app,
+                &mut shell.document,
+                &mut shell.workspace,
+                dialogs,
+                inv,
+            )
+        });
+        if let Some(files::FileOutcome::Read(path)) = &outcome {
+            self.join_read = inv.params.get("join").and_then(|j| j.as_bool()) == Some(true);
+            self.start_read(path.clone());
+        }
+        if self.smoke.is_none()
+            && inv.id != ids::SAVE_A_COPY
+            && matches!(
+                outcome,
+                Some(files::FileOutcome::Saved | files::FileOutcome::Replaced)
+            )
+            && let Some(path) = self.document.location()
+        {
+            if let Some(dirs) = self.app.resource::<AppDirs>() {
+                crate::recent::note(dirs, path);
+                if let Some(menu) = &mut self.menu {
+                    menu.set_recent(crate::recent::paths(dirs));
+                }
+            }
+            #[cfg(target_os = "macos")]
+            open_documents::note_recent(path);
+        }
+        // A save or another project restarts the auto-save interval.
+        self.autosave.reset();
+        if let Some(file) = self.app.resource::<bae_ui::files::ProjectFile>() {
+            file.set(self.document.location().map(std::path::Path::to_owned));
+        }
+        if outcome == Some(files::FileOutcome::Replaced)
+            && self
+                .document
+                .location()
+                .is_some_and(crate::collab::was_shared)
+        {
+            self.start_sharing();
+        }
+        self.publish_sync();
+        outcome
+    }
+
+    /// File ▸ Collaborate and the status popup's buttons.
+    fn run_collab(&mut self, inv: &Invocation) {
+        match inv.id.as_str() {
+            crate::collab::ids::SHARE => {
+                if !self.document.location().is_some_and(|p| p.is_dir())
+                    && self.run_file_command(&Invocation::new(ids::SAVE_AS))
+                        != Some(files::FileOutcome::Saved)
+                {
+                    return;
+                }
+                self.start_sharing();
+            }
+            // Open Project, then sharing once the project is read (the
+            // parameter survives the unsaved-changes question's rerun).
+            crate::collab::ids::JOIN => {
+                self.run_file_command(&Invocation::with_params(
+                    ids::OPEN_PROJECT,
+                    serde_json::json!({ "join": true }),
+                ));
+            }
+            crate::collab::ids::STOP => {
+                if let Some(closing) = self.document.stop_sharing() {
+                    self.closings.push(closing);
+                }
+                self.publish_collaborators();
+            }
+            crate::collab::ids::RETRY => {
+                if let Some(sharing) = self.document.sharing_mut() {
+                    sharing.connection.retry();
+                }
+            }
+            _ => {}
+        }
+        self.publish_sync();
+    }
+
+    /// Share the open project's folder; the link wakes the event loop.
+    fn start_sharing(&mut self) {
+        let state = self.app.resource::<AppDirs>().map(|d| d.state.clone());
+        let client = self
+            .collab_client
+            .get_or_insert_with(|| crate::collab::client_id(state.as_deref()))
+            .clone();
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        let wake = Arc::new(move || {
+            let proxy = proxy
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = proxy.send_event(UserEvent::Sync);
+        });
+        if let Err(error) = self.document.share(client, wake) {
+            self.workspace
+                .alert(ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
+                    bae_ui::dialog::AlertKind::Warning,
+                    format!("{error:#}"),
+                )));
+        }
+        self.publish_sync();
+    }
+
+    /// Exchange edits with the shared folder; redraw when something came in
+    /// or the link's state changed.
+    fn pump_sync(&mut self) {
+        self.publish_presence();
+        let Some(outcome) = self.document.pump_sync() else {
+            return;
+        };
+        if outcome.presence_changed || outcome.status_changed {
+            self.publish_collaborators();
+        }
+        for error in &outcome.errors {
+            tracing::debug!("shared folder: {error}");
+        }
+        if !outcome.events.is_empty()
+            || outcome.status_changed
+            || outcome.presence_changed
+            || !outcome.unknown_docs.is_empty()
+        {
+            self.request_redraw();
+        }
+        self.publish_sync();
+    }
+
+    /// Tell the others what this user selected, has open and edits, when it
+    /// changed (a playhead that only moved at most every
+    /// [`PRESENCE_TIME_STEP`]).
+    fn publish_presence(&mut self) {
+        if self.document.sharing().is_none() {
+            self.presence_sent = None;
+            self.presence_due = None;
+            return;
+        }
+        let Some(client) = self.collab_client.clone() else {
+            return;
+        };
+        let chosen = self
+            .prefs
+            .current()
+            .str(bae_prefs::keys::COLLABORATOR_NAME)
+            .trim()
+            .to_owned();
+        let name = if chosen.is_empty() {
+            self.document
+                .author()
+                .as_str()
+                .trim_start_matches("user:")
+                .to_owned()
+        } else {
+            chosen
+        };
+        let now = Instant::now();
+        let presence = crate::collab::local_presence(
+            self.document.author(),
+            &name,
+            crate::collab::color_of(&client),
+            self.app.resource::<bae_ui_motion::SharedSession>(),
+            self.document.edited(EDITING_SHOWN_FOR),
+            self.workspace.focused_kind(),
+            self.workspace.active_workspace(),
+        );
+        if let Some((sent, at)) = &self.presence_sent {
+            if *sent == presence {
+                return;
+            }
+            if crate::collab::only_time_differs(sent, &presence) && now < *at + PRESENCE_TIME_STEP {
+                self.presence_due = Some(*at + PRESENCE_TIME_STEP);
+                return;
+            }
+        }
+        if let Some(sharing) = self.document.sharing_mut() {
+            sharing.connection.set_presence(presence.clone());
+        }
+        self.presence_sent = Some((presence, now));
+        self.presence_due = None;
+    }
+
+    /// The others, for the panels' marks and Window ▸ Collaborators.
+    fn publish_collaborators(&self) {
+        let Some(collaborators) = self.app.resource::<bae_ui::presence::Collaborators>() else {
+            return;
+        };
+        let peers = self
+            .document
+            .sharing()
+            .map(|s| s.connection.presence())
+            .unwrap_or_default();
+        collaborators.set(peers.into_iter().map(crate::collab::collaborator).collect());
+    }
+
+    /// What the toolbar shows of the shared project.
+    fn publish_sync(&self) {
+        let Some(shared) = self.app.resource::<crate::collab::SharedSync>() else {
+            return;
+        };
+        shared.set(self.document.sharing().map(|s| {
+            let notes = s.connection.link_notes();
+            crate::collab::SyncView {
+                folder: s.folder.clone(),
+                status: s.connection.status(),
+                last_error: notes.last_error.clone(),
+                not_written: notes.not_written.len(),
+            }
+        }));
+    }
+
     /// Preferences changed (OK in the dialog): apply what the shell owns.
     fn sync_prefs(&mut self) {
         let generation = self.prefs.generation();
@@ -1021,9 +1240,7 @@ impl Shell {
         self.app.insert_resource(frames);
         let proxy = std::sync::Mutex::new(self.proxy.clone());
         service.set_wake(move || {
-            let proxy = proxy
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let proxy = proxy.lock().unwrap();
             let _ = proxy.send_event(UserEvent::Agent);
         });
         self.agents = Some(service);
@@ -1389,6 +1606,7 @@ impl Shell {
             return;
         };
         let job = self.reading.take().expect("the read just polled");
+        let join = std::mem::take(&mut self.join_read);
         match read {
             Ok((opened, report)) => {
                 crate::view_state::open_read_project(
@@ -1399,6 +1617,17 @@ impl Shell {
                     opened,
                     report.is_some(),
                 );
+                // Join asked for it; a project that was shared opens shared,
+                // from every way of opening it (a second launch hands its
+                // paths over through file.open_project too).
+                if join
+                    || self
+                        .document
+                        .location()
+                        .is_some_and(crate::collab::was_shared)
+                {
+                    self.start_sharing();
+                }
                 if self.smoke.is_none() {
                     // A BAE project by its folder or package, an AE one by its file.
                     let recent = self.document.location().unwrap_or(&job.path).to_owned();
@@ -2057,6 +2286,10 @@ impl ApplicationHandler<UserEvent> for Shell {
                     .init_accesskit(event_loop, &view.window, self.proxy.clone());
                 view.window.set_visible(true);
                 view.window.request_redraw();
+                #[cfg(windows)]
+                if let Some(hwnd) = dialogs::hwnd(&view.window) {
+                    font_changes::watch(hwnd);
+                }
                 let software = view.gpu.capabilities().software;
                 self.view = Some(view);
                 if software
@@ -2076,6 +2309,16 @@ impl ApplicationHandler<UserEvent> for Shell {
                     tracing::error!("{message}");
                     self.workspace
                         .alert(PendingAlert::new(Alert::ok(AlertKind::Error, message)));
+                }
+                // `bae <project>` on a folder that was shared joins it again.
+                if self.smoke.is_none()
+                    && self.document.sharing().is_none()
+                    && self
+                        .document
+                        .location()
+                        .is_some_and(crate::collab::was_shared)
+                {
+                    self.start_sharing();
                 }
             }
             Err(error) => self.fail(event_loop, &error),
@@ -2189,6 +2432,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         match event {
             UserEvent::Repaint { delay } => self.schedule_repaint(delay),
             UserEvent::Agent => self.run_agent_calls(),
+            UserEvent::Sync => self.pump_sync(),
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
                 self.request_redraw();
@@ -2309,6 +2553,7 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.pump_sync();
         self.run_pending(event_loop);
         self.finish_read();
         self.sync_prefs();
@@ -2360,6 +2605,15 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(at) = autosave_at {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
+        // A shared project's link is pumped at least once a second, also
+        // when no frame is drawn (minimized window): the link's own wake-ups
+        // come through `UserEvent::Sync`.
+        if self.document.sharing().is_some() {
+            let at = self.presence_due.map_or(now + SYNC_FALLBACK, |due| {
+                due.max(now).min(now + SYNC_FALLBACK)
+            });
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
         if let Some(at) = self
             .app
             .resource::<bae_ui_motion::SharedSession>()
@@ -2387,6 +2641,15 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         if let Some(service) = &self.agents {
             service.shutdown();
+        }
+        // What is still to send to the shared folder goes out first.
+        self.closings.extend(self.document.stop_sharing());
+        for mut closing in self.closings.drain(..) {
+            match closing.wait(SYNC_CLOSE_WAIT) {
+                Some(Ok(())) => {}
+                Some(Err(error)) => tracing::warn!("shared folder: {error}"),
+                None => tracing::warn!("shared folder: edits still being written at exit"),
+            }
         }
         self.save_window_state();
         // Drop GPU objects while the window still exists.

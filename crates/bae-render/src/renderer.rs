@@ -1024,7 +1024,7 @@ impl Renderer {
         alpha: OutputAlpha,
     ) -> Result<ImageData, RenderError> {
         let available = self.readback_target.take();
-        let target = self.output_texture(frame, alpha, available)?;
+        let target = self.output_texture(frame, alpha, available);
         let pixels = bae_gpu::transfer::read_texture(&self.gpu, target.view().texture());
         self.readback_target = Some(target);
         Ok(pixels?)
@@ -1054,7 +1054,7 @@ impl Renderer {
         frame: &RenderedFrame,
         alpha: OutputAlpha,
         available: Option<OutputTarget>,
-    ) -> Result<OutputTarget, RenderError> {
+    ) -> OutputTarget {
         self.output_texture_display(frame, alpha, Display::default(), available)
     }
 
@@ -1066,7 +1066,7 @@ impl Renderer {
         alpha: OutputAlpha,
         display: Display,
         available: Option<OutputTarget>,
-    ) -> Result<OutputTarget, RenderError> {
+    ) -> OutputTarget {
         self.output_texture_on_grid(frame, alpha, display, None, available)
     }
 
@@ -1080,7 +1080,7 @@ impl Renderer {
         display: Display,
         grid: Option<DisplayGrid>,
         available: Option<OutputTarget>,
-    ) -> Result<OutputTarget, RenderError> {
+    ) -> OutputTarget {
         let mut params = output_params_display(alpha, false, display);
         if let Some(g) = grid {
             let src = &frame.image;
@@ -1096,7 +1096,7 @@ impl Renderer {
             params[40..48].copy_from_slice(bytemuck::cast_slice(&src.texel_size()));
         }
         let out = self.display_output(params, grid, available);
-        Ok(self.submit_output(&frame.image, out, frame.incomplete))
+        self.submit_output(&frame.image, out, frame.incomplete)
     }
 
     fn submit_output(

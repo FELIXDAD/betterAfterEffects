@@ -38,8 +38,8 @@ const SEPARATOR: Color32 = Color32::from_rgb(0x26, 0x26, 0x26);
 const TOOLS_END: Color32 = Color32::from_rgb(0x30, 0x30, 0x30);
 
 /// The shortcut action shown for a group (tooltips and flyouts).
-fn group_action(group: Group) -> Option<&'static str> {
-    Some(match group {
+fn group_action(group: Group) -> &'static str {
+    match group {
         Group::Selection => ids::SELECTION,
         Group::Hand => ids::HAND,
         Group::Zoom => ids::ZOOM,
@@ -55,11 +55,11 @@ fn group_action(group: Group) -> Option<&'static str> {
         Group::Brush | Group::CloneStamp | Group::Eraser => ids::PAINT,
         Group::Roto => ids::ROTO_BRUSH,
         Group::Puppet => ids::PUPPET,
-    })
+    }
 }
 
 fn shortcut_text(keymap: &Keymap, group: Group) -> Option<String> {
-    let action = group_action(group)?;
+    let action = group_action(group);
     keymap.chords_for(action).next().map(|c| c.display())
 }
 
@@ -87,7 +87,7 @@ impl AeToolbar {
     }
 
     fn view(&self) -> std::sync::MutexGuard<'_, ViewState> {
-        self.view.lock().unwrap_or_else(|e| e.into_inner())
+        self.view.lock().unwrap()
     }
 }
 

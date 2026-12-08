@@ -55,6 +55,30 @@ fn is(p: [f32; 4], rgba: [f32; 4]) -> bool {
 }
 
 #[test]
+fn placed_glyphs_reuse_only_matching_coverage() {
+    let Some(gpu) = gpu() else { return };
+    let source = TextSource::new(Arc::new(layout_text(&mut FontSystem::new(), &doc("HM"))));
+    let render = |origin: i32, phase: f64| {
+        let bounds = IRect::new(origin, 0, origin + 240, 144);
+        let placed = source
+            .placed([2., 0., 0., 2., f64::from(origin) + phase, 108.], bounds)
+            .unwrap();
+        let request = SourceRequest {
+            roi: bounds,
+            scale: 1. / 3.,
+            time: Time::ZERO,
+        };
+        testing::render_source(&gpu, placed.as_ref(), &request).unwrap()
+    };
+    let first = render(0, 0.25);
+    let moved = render(3, 0.25);
+    assert_eq!(first.texture, moved.texture);
+    assert_eq!(moved.rect.x0, 3);
+    let subpixel = render(3, 0.75);
+    assert_ne!(moved.texture, subpixel.texture);
+}
+
+#[test]
 fn chinese_text_renders_above_the_baseline() {
     let Some(gpu) = gpu() else { return };
     let mut fonts = FontSystem::new();
@@ -207,8 +231,7 @@ fn evaluated_text_layer_reaches_the_provider() {
 
 /// Per-character 3D (AE): an animator's Y Rotation turns every character on
 /// its own axis, seen through the comp's camera, so 60° leaves each about
-/// half as wide; without Per-character 3D the layer stays flat. With
-/// `BAE_SHOTS=<dir>` the two frames are saved as PNGs.
+/// half as wide; without Per-character 3D the layer stays flat.
 #[test]
 fn per_character_3d_turns_each_character_in_3d() {
     use bae_model::{FrameRate, Value};
@@ -268,11 +291,6 @@ fn per_character_3d_turns_each_character_in_3d() {
     };
     let flat = frame(false);
     let turned = frame(true);
-    if let Some(dir) = std::env::var_os("BAE_SHOTS") {
-        let dir = std::path::Path::new(&dir);
-        bae_render::png_out::write_rgba8(&dir.join("per-char-3d-before.png"), &flat).unwrap();
-        bae_render::png_out::write_rgba8(&dir.join("per-char-3d-after.png"), &turned).unwrap();
-    }
     let ink =
         |img: &bae_gpu::transfer::ImageData| img.data.chunks(4).filter(|p| p[0] > 128).count();
     let (flat_ink, turned_ink) = (ink(&flat), ink(&turned));
@@ -285,7 +303,6 @@ fn per_character_3d_turns_each_character_in_3d() {
 
 /// Animate Text > Blur: the selected characters (here the second half) are
 /// blurred, softening their edges into wide ramps; the others stay sharp.
-/// With `BAE_SHOTS=<dir>` the two frames are saved as PNGs.
 #[test]
 fn animated_blur_softens_the_selected_characters() {
     use bae_model::{FrameRate, Value};
@@ -344,11 +361,6 @@ fn animated_blur_softens_the_selected_characters() {
     };
     let sharp = frame(0.0);
     let blurred = frame(20.0);
-    if let Some(dir) = std::env::var_os("BAE_SHOTS") {
-        let dir = std::path::Path::new(&dir);
-        bae_render::png_out::write_rgba8(&dir.join("text-blur-before.png"), &sharp).unwrap();
-        bae_render::png_out::write_rgba8(&dir.join("text-blur-after.png"), &blurred).unwrap();
-    }
     // Texels between the background and the fill, over "BL" (x < 180) and
     // over "UR" (x ≥ 240).
     let soft = |img: &bae_gpu::transfer::ImageData, right: bool| {
@@ -369,8 +381,7 @@ fn animated_blur_softens_the_selected_characters() {
 
 /// Animate Text > Variable Font Axes: Font Axis Weight +300 on the second
 /// half (STIX Two Text, Regular 400 → Bold 700) makes those characters
-/// heavier; the first half keeps its ink. With `BAE_SHOTS=<dir>` the two
-/// frames are saved as PNGs.
+/// heavier; the first half keeps its ink.
 #[test]
 fn font_axis_weight_thickens_the_selected_characters() {
     use bae_model::{FrameRate, Value};
@@ -429,11 +440,6 @@ fn font_axis_weight_thickens_the_selected_characters() {
     };
     let regular = frame(0.0);
     let bold = frame(300.0);
-    if let Some(dir) = std::env::var_os("BAE_SHOTS") {
-        let dir = std::path::Path::new(&dir);
-        bae_render::png_out::write_rgba8(&dir.join("font-axis-before.png"), &regular).unwrap();
-        bae_render::png_out::write_rgba8(&dir.join("font-axis-after.png"), &bold).unwrap();
-    }
     // Ink over "Wei" (x < 200) and over "ght" (x ≥ 240).
     let ink = |img: &bae_gpu::transfer::ImageData, right: bool| {
         img.data
@@ -454,8 +460,7 @@ fn font_axis_weight_thickens_the_selected_characters() {
 }
 
 /// Character panel Horizontal / Vertical Scale: "Scale" at 160 % horizontal
-/// and 60 % vertical draws wider and shorter than at 100 %. With
-/// `BAE_SHOTS=<dir>` the two frames are saved as PNGs.
+/// and 60 % vertical draws wider and shorter than at 100 %.
 #[test]
 fn character_scales_stretch_the_drawn_text() {
     use bae_model::{FrameRate, Value};
@@ -493,11 +498,6 @@ fn character_scales_stretch_the_drawn_text() {
     };
     let plain = frame(100.0, 100.0);
     let scaled = frame(160.0, 60.0);
-    if let Some(dir) = std::env::var_os("BAE_SHOTS") {
-        let dir = std::path::Path::new(&dir);
-        bae_render::png_out::write_rgba8(&dir.join("text-scale-before.png"), &plain).unwrap();
-        bae_render::png_out::write_rgba8(&dir.join("text-scale-after.png"), &scaled).unwrap();
-    }
     // Columns and rows with ink.
     let extent = |img: &bae_gpu::transfer::ImageData| {
         let (mut x0, mut x1, mut y0, mut y1) = (usize::MAX, 0, usize::MAX, 0);

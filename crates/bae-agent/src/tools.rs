@@ -237,7 +237,7 @@ pub fn input_schema(schema: &Json) -> Arc<serde_json::Map<String, Json>> {
 }
 
 fn schema_of<T: JsonSchema>() -> Arc<serde_json::Map<String, Json>> {
-    let schema = serde_json::to_value(schemars::schema_for!(T)).unwrap_or(Json::Null);
+    let schema = serde_json::to_value(schemars::schema_for!(T)).unwrap();
     input_schema(&schema)
 }
 

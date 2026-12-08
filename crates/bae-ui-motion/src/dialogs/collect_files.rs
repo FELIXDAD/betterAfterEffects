@@ -308,7 +308,7 @@ impl CollectFilesDialog {
         if let Some((sources, rx)) = &self.scanning {
             let got = rx
                 .lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap()
                 .as_ref()
                 .and_then(|rx| rx.try_recv().ok());
             match got {
@@ -417,11 +417,7 @@ impl CollectFilesDialog {
         let Some((progress, rx)) = &self.collecting else {
             return false;
         };
-        let got = rx
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .map(|rx| rx.try_recv());
+        let got = rx.lock().unwrap().as_ref().map(|rx| rx.try_recv());
         match got {
             Some(Ok(Ok((written, warnings)))) => {
                 if self.reveal {
@@ -446,11 +442,7 @@ impl CollectFilesDialog {
             Some(Err(mpsc::TryRecvError::Disconnected)) | None => return false,
             Some(Err(mpsc::TryRecvError::Empty)) => {}
         }
-        let (done, total, file) = progress
-            .at
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let (done, total, file) = progress.at.lock().unwrap().clone();
         let id = Id::new("bae-ui-motion.collect-files.progress");
         let shown = dialog::window(ctx, id, tr(TITLE), |ui| {
             ui.set_min_width(360.0);
@@ -534,7 +526,7 @@ impl Job {
         let at = &self.progress.at;
         let report_progress = |done: usize, total: usize, file: &str| {
             let name = file.rsplit('/').next().unwrap_or(file).to_owned();
-            *at.lock().unwrap_or_else(|e| e.into_inner()) = (done, total, name);
+            *at.lock().unwrap() = (done, total, name);
         };
         let from = pack_source(stage, manifest.as_ref(), source)
             .with_progress(&report_progress, &self.progress.stop);

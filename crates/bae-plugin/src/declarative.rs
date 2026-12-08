@@ -223,8 +223,8 @@ impl DeclarativeEffect {
     fn evaluate(&self, params: &EffectParams<'_>, layer: IRect) -> Values {
         let scale = params.scale;
         let layer_size = [
-            f64::from(layer.width()) / scale.max(1e-9),
-            f64::from(layer.height()) / scale.max(1e-9),
+            f64::from(layer.width()) / scale,
+            f64::from(layer.height()) / scale,
         ];
         let mut slots = Vec::with_capacity(self.slots.len());
         for s in &self.slots {
@@ -654,12 +654,9 @@ impl ExprEnv for Env<'_> {
     fn input_aspect(&self) -> f64 {
         self.values.aspect
     }
+    /// `index` counts the scalar parameters, as the expressions were parsed.
     fn param(&self, index: usize) -> f64 {
-        self.effect
-            .scalar_slots
-            .get(index)
-            .and_then(|&s| self.values.slots.get(s))
-            .map_or(0.0, |v| v[0])
+        self.values.slots[self.effect.scalar_slots[index]][0]
     }
 
     fn downsample(&self) -> [f64; 2] {

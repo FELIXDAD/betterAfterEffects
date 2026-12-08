@@ -927,7 +927,7 @@ pub fn hash_value(value: &Value, h: &mut impl Hasher) {
         Value::Time(t) => t.hash(h),
         Value::FrameRate(r) => r.hash(h),
         // Rare and large: hash the canonical JSON.
-        Value::TextDocument(doc) => serde_json::to_vec(doc).unwrap_or_default().hash(h),
+        Value::TextDocument(doc) => serde_json::to_vec(doc).unwrap().hash(h),
     }
 }
 

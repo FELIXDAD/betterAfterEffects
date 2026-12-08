@@ -289,14 +289,26 @@ fn active_comp_selection_alerts_and_commands() {
         $.writeln("renamed " + sel.length);
         alert("done");
         bae.commands.invoke("comp.set_settings", { comp: comp.id, width: 1280 });
-        [sel.length, comp.width, comp.layers[2].name, comp.layers.length]
+        var classes = [app instanceof Application, app.project instanceof Project,
+            comp instanceof AVItem, comp.layers[2] instanceof ShapeLayer,
+            app.project.renderQueue instanceof RenderQueue];
+        [sel.length, comp.width, comp.layers[2].name, comp.layers.length, classes]
         "#,
         json!({ "active_comp": comp, "selected_layers": [layers[1]] }),
     );
     assert_eq!(r.error, None);
     assert_eq!(r.alerts, vec!["done".to_owned()]);
     assert_eq!(r.log, vec!["renamed 1".to_owned()]);
-    assert_eq!(norm(r.result), norm(json!([1, 1280, "Picked 1", 2])));
+    assert_eq!(
+        norm(r.result),
+        norm(json!([
+            1,
+            1280,
+            "Picked 1",
+            2,
+            [true, true, true, true, true]
+        ]))
+    );
 }
 
 #[test]
@@ -573,4 +585,44 @@ fn commands_cannot_point_footage_at_a_file() {
             .prim(&clip)
             .is_some_and(|p| p.value("file:original").is_none())
     );
+}
+
+/// A session keeps what its runs define (CEP panels: the host script, then
+/// each `evalScript`); other sessions do not see it; closing ends it. Each
+/// run is its own undo step.
+#[test]
+fn sessions_keep_their_globals_between_runs() {
+    let mut fx = Fx::new();
+    let run = |fx: &mut Fx, session: &str, source: &str| {
+        let r = fx.script(source, json!({ "session": session }));
+        assert_eq!(r.error, None, "{source}: {:?}", r.log);
+        norm(r.result)
+    };
+    run(
+        &mut fx,
+        "main",
+        "var counter = 1; function bump() { return ++counter; }",
+    );
+    assert_eq!(run(&mut fx, "main", "bump()"), norm(json!(2)));
+    assert_eq!(run(&mut fx, "main", "bump()"), norm(json!(3)));
+    assert_eq!(run(&mut fx, "panel", "typeof counter"), json!("undefined"));
+    // The project as it is now, each run one step.
+    run(
+        &mut fx,
+        "main",
+        "app.project.items.addComp('S', 64, 64, 1, 1, 24); 0",
+    );
+    assert_eq!(fx.comps().len(), 1);
+    fx.stage.undo(&fx.author).unwrap();
+    assert!(fx.comps().is_empty());
+    assert_eq!(run(&mut fx, "main", "bump()"), norm(json!(4)));
+    // An error ends that run, not the session.
+    let r = fx.script("nosuch()", json!({ "session": "main" }));
+    assert!(r.error.is_some());
+    assert_eq!(run(&mut fx, "main", "bump()"), norm(json!(5)));
+    assert_eq!(
+        bae_script::target_engine("#target aftereffects\n#targetengine \"myPanel\";\nfoo()"),
+        Some("myPanel".to_owned())
+    );
+    assert_eq!(bae_script::target_engine("foo()"), None);
 }

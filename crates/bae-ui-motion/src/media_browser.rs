@@ -231,7 +231,7 @@ impl Panel for MediaBrowserPanel {
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {
-        serde_json::to_value(&self.state).ok()
+        Some(serde_json::to_value(&self.state).unwrap())
     }
 }
 

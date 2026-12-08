@@ -84,7 +84,7 @@ pub fn lang_for_setting(value: &str) -> Lang {
 
 /// Add (English, Chinese) pairs. Later registrations override earlier ones.
 pub fn register(pairs: &[(&'static str, &'static str)]) {
-    let mut t = tables().write().unwrap_or_else(|e| e.into_inner());
+    let mut t = tables().write().unwrap();
     t.extend(pairs.iter().copied());
 }
 
@@ -93,7 +93,7 @@ pub fn tr(en: &str) -> &str {
     if lang() == Lang::En {
         return en;
     }
-    let t = tables().read().unwrap_or_else(|e| e.into_inner());
+    let t = tables().read().unwrap();
     t.get(en).copied().unwrap_or(en)
 }
 
@@ -101,20 +101,20 @@ pub fn tr(en: &str) -> &str {
 /// current language (for tests that check coverage without switching the global
 /// language under other tests).
 pub fn has_translation(en: &str) -> bool {
-    let t = tables().read().unwrap_or_else(|e| e.into_inner());
+    let t = tables().read().unwrap();
     t.contains_key(en)
 }
 
 /// The Chinese for `en`, whatever the current language (`None` when there is none).
 /// For tests and tools that check translations without switching the global language.
 pub fn translation(en: &str) -> Option<&'static str> {
-    let t = tables().read().unwrap_or_else(|e| e.into_inner());
+    let t = tables().read().unwrap();
     t.get(en).copied()
 }
 
 /// Every registered (English, Chinese) pair, sorted by the English key.
 pub fn all_pairs() -> Vec<(&'static str, &'static str)> {
-    let t = tables().read().unwrap_or_else(|e| e.into_inner());
+    let t = tables().read().unwrap();
     let mut pairs: Vec<_> = t.iter().map(|(en, zh)| (*en, *zh)).collect();
     pairs.sort_unstable();
     pairs

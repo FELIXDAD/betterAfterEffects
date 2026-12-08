@@ -87,17 +87,11 @@ static PREWARMED: std::sync::Mutex<Vec<Engine>> = std::sync::Mutex::new(Vec::new
 /// while the user waits (the app's warm-up runs this at startup).
 pub fn prewarm() {
     let engine = Engine::new();
-    PREWARMED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .push(engine);
+    PREWARMED.lock().unwrap().push(engine);
 }
 
 fn take_or_new() -> Engine {
-    let ready = PREWARMED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .pop();
+    let ready = PREWARMED.lock().unwrap().pop();
     ready.unwrap_or_else(Engine::new)
 }
 

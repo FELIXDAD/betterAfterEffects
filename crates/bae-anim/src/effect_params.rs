@@ -20,14 +20,9 @@ static PARAMS: RwLock<Option<Arc<dyn EffectParams>>> = RwLock::new(None);
 
 /// Registers where parameter names come from (once, at startup).
 pub fn set_effect_params(params: Arc<dyn EffectParams>) {
-    *PARAMS
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(params);
+    *PARAMS.write().unwrap() = Some(params);
 }
 
 pub(crate) fn effect_params() -> Option<Arc<dyn EffectParams>> {
-    PARAMS
-        .read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
+    PARAMS.read().unwrap().clone()
 }

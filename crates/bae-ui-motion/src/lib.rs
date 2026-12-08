@@ -65,6 +65,7 @@ mod presets;
 mod vision_bake;
 pub use presets::register_preset_index;
 pub use vision_bake::last_failure as generation_failure;
+pub mod presence;
 mod preview_snapshot;
 pub mod progress_metadata;
 mod project;
@@ -88,6 +89,7 @@ mod workspaces;
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::{ActionHandler, ActionInfo, KeymapBindings, MenuItemSpec, PanelKind};
 
+pub use ae_panels::character::installed_fonts_changed;
 pub use dialogs::ae_import::ae_effect_lookup;
 pub use dialogs::{MotionDialogs, SharedDialogs};
 pub use gpu_preview::{PreviewEffects, PreviewSources};
@@ -174,6 +176,17 @@ impl AppModule for MotionUiModule {
         bae_ui::i18n::register(dialogs::auto_trace::ZH);
         bae_ui::i18n::register(dialogs::photoshop_layers::ZH);
         bae_ui::i18n::register(data_layers::ZH);
+        // A shared project's other people: marks in the panels, Window ▸
+        // Collaborators.
+        bae_ui::i18n::register(presence::ZH);
+        if app.resource::<bae_ui::presence::Collaborators>().is_none() {
+            app.insert_resource(bae_ui::presence::Collaborators::default());
+        }
+        register_panel(
+            app,
+            "collaborators",
+            PanelKind::new("Collaborators", |_| Box::new(presence::CollaboratorsPanel)),
+        );
         layer_styles::register_i18n();
         if app.resource::<SharedSession>().is_none() {
             app.insert_resource(SharedSession::default());

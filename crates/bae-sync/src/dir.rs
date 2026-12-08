@@ -195,7 +195,8 @@ struct OwnLog {
 enum SourceKind {
     /// Another client's log.
     Log,
-    /// `sublayers/<doc>.loro` (written by `Project::save`) or `history.loro`.
+    /// `sublayers/<doc>.loro` (written by `Project::save`), a branch's
+    /// `branches/<branch>/<sublayer>.loro` or `history.loro`.
     Base,
 }
 
@@ -661,6 +662,7 @@ impl DirTransport {
                 for dir in [
                     self.root.join(UPDATES),
                     self.root.join(SUBLAYERS),
+                    self.root.join(crate::lines::BRANCHES_DIR),
                     self.root.join(PRESENCE),
                 ] {
                     if dir.is_dir()
@@ -677,6 +679,26 @@ impl DirTransport {
 
     // ---- reading ----
 
+    /// The folder is there: one that is gone (a NAS share unmounted, a
+    /// drive pulled out) or cannot be read fails the link instead of
+    /// reading as empty, so the connection goes offline, retries, and
+    /// catches up once the folder is back (spec 4.4, 7.4).
+    fn check_folder(&self) -> Result<(), SyncError> {
+        // A folder opened read-only may have no `updates/` yet.
+        let dir = if self.is_read_only() {
+            self.root.clone()
+        } else {
+            self.root.join(UPDATES)
+        };
+        match fs::metadata(&dir) {
+            Ok(meta) if meta.is_dir() => Ok(()),
+            Ok(_) => Err(SyncError::io(&dir)(io::Error::from(
+                io::ErrorKind::NotADirectory,
+            ))),
+            Err(e) => Err(SyncError::io(&dir)(e)),
+        }
+    }
+
     fn poll(&mut self) {
         self.stats.polls += 1;
         let full = self.config.full_check_every > 0
@@ -686,6 +708,7 @@ impl DirTransport {
                 .is_multiple_of(u64::from(self.config.full_check_every));
         let found = walk(&self.root.join(UPDATES), LOG_EXT);
         let bases = walk(&self.root.join(SUBLAYERS), SNAPSHOT_EXT);
+        let branch_bases = walk(&self.root.join(crate::lines::BRANCHES_DIR), SNAPSHOT_EXT);
         for (dir_rel, stem, path) in found {
             let Ok(doc) = DocKey::parse(&dir_rel) else {
                 continue;
@@ -713,18 +736,15 @@ impl DirTransport {
             } else {
                 format!("{dir_rel}/{stem}")
             };
-            let Ok(doc @ DocKey::Sublayer(_)) = DocKey::parse(&id) else {
-                continue;
-            };
-            self.sources.entry(path.clone()).or_insert_with(|| Source {
-                doc,
-                kind: SourceKind::Base,
-                generation: None,
-                offset: 0,
-                seen: None,
-            });
-            let r = self.read_source(&path, full);
-            self.note(r);
+            if let Ok(doc @ DocKey::Sublayer(_)) = DocKey::parse(&id) {
+                self.read_base(doc, path, full);
+            }
+        }
+        for (dir_rel, stem, path) in branch_bases {
+            let key = format!("{}{dir_rel}/{stem}", DocKey::BRANCH_PREFIX);
+            if let Ok(doc @ DocKey::Branch(_)) = DocKey::parse(&key) {
+                self.read_base(doc, path, full);
+            }
         }
         self.poll_presence();
         let history = self.root.join(crate::history::HISTORY_FILE);
@@ -862,6 +882,19 @@ impl DirTransport {
             self.stats.records_read += 1;
             self.inbox.push_back(msg);
         }
+    }
+
+    /// Read a base snapshot of `doc` (a source from now on).
+    fn read_base(&mut self, doc: DocKey, path: PathBuf, full: bool) {
+        self.sources.entry(path.clone()).or_insert_with(|| Source {
+            doc,
+            kind: SourceKind::Base,
+            generation: None,
+            offset: 0,
+            seen: None,
+        });
+        let r = self.read_source(&path, full);
+        self.note(r);
     }
 
     fn read_source(&mut self, path: &Path, full: bool) -> Result<(), SyncError> {
@@ -1045,6 +1078,7 @@ impl DirTransport {
         }
         self.poll_now = false;
         self.last_poll = Some(Instant::now());
+        self.check_folder()?;
         self.poll();
         self.inbox.push_back(self.hello());
         Ok(())
@@ -1946,6 +1980,7 @@ impl Transport for DirTransport {
                     .is_none_or(|t| now.saturating_duration_since(t) >= self.config.poll_interval);
             if due {
                 self.last_poll = Some(now);
+                self.check_folder()?;
                 self.poll();
             }
             self.rerequest_behind();

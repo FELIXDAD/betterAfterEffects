@@ -106,7 +106,7 @@ impl ImageSamples {
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        self.inner.lock().unwrap()
     }
 
     /// The straight RGBA of `key`, or `None` after recording a request for it.

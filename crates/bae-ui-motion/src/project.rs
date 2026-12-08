@@ -207,9 +207,7 @@ fn comps_missing_effects(
 /// Comps with a text layer using a font that is not installed (once the
 /// installed fonts are indexed; before that nothing counts as missing).
 fn comps_missing_fonts(stage: &Stage) -> HashSet<PrimPath> {
-    let Some(catalog) = crate::ae_panels::character::font_menu::CATALOG
-        .get()
-        .filter(|c| c.indexed())
+    let Some(catalog) = crate::ae_panels::character::font_menu::catalog().filter(|c| c.indexed())
     else {
         return HashSet::new();
     };
@@ -850,6 +848,8 @@ impl Panel for ProjectPanel {
             .show(ui, |ui| {
                 // Rows touch: each is 18 pt plus its line (AE).
                 ui.spacing_mut().item_spacing.y = 0.0;
+                // A shared project: dots on the comps others have open.
+                let people = crate::presence::others(cx.resources);
                 for (i, row) in rows.iter().enumerate() {
                     let (_, rect) = ui.allocate_space(vec2(width, ROW_H));
                     // Keyed by the item, so a press and its release (and the
@@ -978,6 +978,12 @@ impl Panel for ProjectPanel {
                     } else {
                         name_text(p, pos2(x, rect.center().y), &name, color::TEXT, rect.left() + name_right - x - 4.0, unavailable.is_some());
                     }
+                    crate::presence::dots(
+                        ui.painter(),
+                        pos2(rect.left() + name_right - 6.0, rect.center().y),
+                        &people,
+                        &row.path,
+                    );
                     if let Some(why) = unavailable
                         && resp.hovered()
                     {
@@ -1158,7 +1164,14 @@ impl Panel for ProjectPanel {
         }
         // AE asks first when the items are in use.
         crate::dialogs::delete_items::delete(cx, delete, true);
-        if let Some(asset) = open_footage {
+        if let Some(asset) = &open_footage
+            && matches!(
+                unavailable.get(asset),
+                Some(crate::footage_status::Unavailable::Missing)
+            )
+        {
+            crate::import::choose_replacement(cx, asset.clone());
+        } else if let Some(asset) = open_footage {
             session.lock().footage_view = Some(asset);
             cx.invoke_with(
                 bae_ui::action::ids::OPEN_PANEL,
