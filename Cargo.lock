@@ -1033,6 +1033,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-ui-collab"
+version = "0.1.0"
+dependencies = [
+ "bae-app",
+ "bae-model",
+ "bae-sync",
+ "bae-ui",
+ "chrono",
+ "egui",
+ "serde_json",
+]
+
+[[package]]
 name = "bae-ui-motion"
 version = "0.1.0"
 dependencies = [
