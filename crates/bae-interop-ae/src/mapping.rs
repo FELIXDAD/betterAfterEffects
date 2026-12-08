@@ -229,12 +229,6 @@ pub static PROPERTIES: &[PropertyMap] = &[
         "transform:opacity",
         Same,
     ),
-    p(
-        "Layer",
-        &[TRANSFORM, "ADBE Point of Interest"],
-        "transform:point_of_interest",
-        Same,
-    ),
     // Layer: Time Remap, Audio.
     p("Layer", &["ADBE Time Remapping"], "time_remap", Seconds),
     p(

@@ -149,7 +149,7 @@ fn camera_motion_blurs_3d_layers_with_fixed_samples() {
     let mut r = Renderer::new(gpu);
     let n = 16;
     let mut comp = comp_with_samples(n);
-    let zoom = Camera::default_for(100, 40).zoom;
+    let zoom = Camera::default_for(100, 40, 1.0).zoom;
     let cam = |dx: f64| {
         Camera::new(
             DMat4::from_translation(DVec3::new(50.0 + dx, 20.0, -zoom)),

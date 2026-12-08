@@ -102,19 +102,18 @@ impl RenderComp {
     /// camera for this comp size.
     pub fn view_camera(&self) -> Camera {
         self.camera
-            .unwrap_or_else(|| Camera::default_for(self.width, self.height))
+            .unwrap_or_else(|| Camera::default_for(self.width, self.height, self.pixel_aspect))
     }
 
     /// The camera at motion-blur sample `k` (the frame's camera when the comp
     /// has no samples).
     pub fn sample_camera(&self, k: usize) -> Camera {
         match &self.motion_blur {
-            Some(mb) => mb
-                .cameras
-                .get(k)
-                .copied()
-                .flatten()
-                .unwrap_or_else(|| Camera::default_for(self.width, self.height)),
+            Some(mb) => {
+                mb.cameras.get(k).copied().flatten().unwrap_or_else(|| {
+                    Camera::default_for(self.width, self.height, self.pixel_aspect)
+                })
+            }
             None => self.view_camera(),
         }
     }

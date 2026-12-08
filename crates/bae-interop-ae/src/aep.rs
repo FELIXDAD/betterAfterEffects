@@ -98,7 +98,6 @@ const TRANSFORM: &[&str] = &[
     "ADBE Rotate Y",
     "ADBE Rotate Z",
     "ADBE Opacity",
-    "ADBE Point of Interest",
 ];
 
 /// Layer property groups read the way the export script names them (only
@@ -721,11 +720,11 @@ impl<'a> Reader<'a> {
             set(s, "width", Value::Int(i64::from(w)));
             set(s, "height", Value::Int(i64::from(h)));
         }
-        if let (Some(n), Some(d)) = (cd.u32(144), cd.u32(148))
-            && d > 0
-        {
-            set(s, "pixel_aspect", Value::Float(f64::from(n) / f64::from(d)));
-        }
+        let pixel_aspect = match (cd.u32(144), cd.u32(148)) {
+            (Some(n), Some(d)) if d > 0 => f64::from(n) / f64::from(d),
+            _ => 1.0,
+        };
+        set(s, "pixel_aspect", Value::Float(pixel_aspect));
         set(s, "frame_rate", Value::FrameRate(rate));
         let duration = ticks(44).unwrap_or(0.0);
         set(s, "duration", time(duration));
@@ -770,7 +769,10 @@ impl<'a> Reader<'a> {
             Some("ADBE Ernst") => set(s, "renderer", Value::Enum("cinema_4d".into())),
             _ => {}
         }
-        let comp_size = it.size.unwrap_or((0, 0));
+        let comp = CompFrame {
+            size: it.size.unwrap_or((0, 0)),
+            pixel_aspect,
+        };
 
         // Layers, topmost first; ids to prim names for parents and mattes.
         let lists: Vec<&Chunk<'_>> = chunk
@@ -804,7 +806,7 @@ impl<'a> Reader<'a> {
                 &path,
                 &ids,
                 clock,
-                comp_size,
+                comp,
                 &mut report,
             ));
         }
@@ -874,9 +876,10 @@ impl<'a> Reader<'a> {
         comp_path: &str,
         ids: &HashMap<u32, String>,
         clock: Clock,
-        comp_size: (u32, u32),
+        comp: CompFrame,
         report: &mut Vec<ReportItem>,
     ) -> PrimTree {
+        let comp_size = comp.size;
         let mut spec = PrimSpec::def(PrimType::LAYER);
         let s = &mut spec;
         set(s, "name", Value::String(info.name.clone()));
@@ -951,6 +954,15 @@ impl<'a> Reader<'a> {
                 "a blend mode BAE does not know",
             );
         }
+        let orient = if info.flags.along_path {
+            "along_path"
+        } else if info.flags.towards {
+            // Towards the camera; a camera or light: its point of interest.
+            "towards_point_of_interest"
+        } else {
+            "off"
+        };
+        set(s, "auto_orient", Value::Enum(orient.into()));
         if info.kind == "light"
             && let Some(t) = ["parallel", "spot", "point", "ambient"].get(usize::from(info.light))
         {
@@ -1006,6 +1018,22 @@ impl<'a> Reader<'a> {
         if separated {
             set(s, "transform:separate_dimensions", Value::Bool(true));
         }
+        // AE leaves out a camera's zoom when it is the comp's default.
+        let zoom = (info.kind == "camera").then(|| {
+            let key = names::encode_names(&["ADBE Camera Options Group", "ADBE Camera Zoom"]);
+            let stored = s.attrs.get(&key).and_then(|a| {
+                a.value
+                    .as_ref()
+                    .or_else(|| a.keyframes.values().next().map(|k| &k.value))
+                    .and_then(Value::as_f64)
+            });
+            stored.unwrap_or_else(|| {
+                let zoom = comp.default_zoom();
+                s.attrs
+                    .insert(key, AttrSpec::with_value(Value::Float(zoom)));
+                zoom
+            })
+        });
         // A sourced layer's anchor point is stored as a fraction of the
         // source's size (x of the width, y and z of the height).
         let source_size = source.and_then(|src| {
@@ -1027,7 +1055,9 @@ impl<'a> Reader<'a> {
             };
             let attr = match props.transform.remove(*mn) {
                 Some(raw) => raw.into_attr(mn, units, &clock, info, report, layer_path),
-                None => default_transform(mn, info, source, comp_size).map(AttrSpec::with_value),
+                None => {
+                    default_transform(mn, info, source, comp_size, zoom).map(AttrSpec::with_value)
+                }
             };
             if let Some(a) = attr {
                 s.attrs.insert(key, a);
@@ -2618,8 +2648,20 @@ fn default_transform(
     info: &LayerInfo,
     source: Option<&Item<'_>>,
     comp: (u32, u32),
+    zoom: Option<f64>,
 ) -> Option<Value> {
     let center = |(w, h): (u32, u32)| Value::Vec3([f64::from(w) / 2.0, f64::from(h) / 2.0, 0.0]);
+    // A camera: `zoom` in front of the comp's centre, aimed at it (its Point
+    // of Interest is where other layers keep the anchor point).
+    if let Some(zoom) = zoom {
+        let (w, h) = (f64::from(comp.0), f64::from(comp.1));
+        match mn {
+            "ADBE Position" => return Some(Value::Vec3([w / 2.0, h / 2.0, -zoom])),
+            "ADBE Position_2" => return Some(Value::Float(-zoom)),
+            "ADBE Anchor Point" => return Some(center(comp)),
+            _ => {}
+        }
+    }
     Some(match mn {
         "ADBE Anchor Point" => match (info.kind, source) {
             ("solid" | "adjustment" | "footage" | "pre_comp", Some(src)) => {
@@ -2643,6 +2685,21 @@ fn default_transform(
         "ADBE Opacity" => Value::Float(if info.kind == "null" { 0.0 } else { 100.0 }),
         _ => return None,
     })
+}
+
+/// A comp's frame: its size in pixels and their aspect ratio.
+#[derive(Clone, Copy)]
+struct CompFrame {
+    size: (u32, u32),
+    pixel_aspect: f64,
+}
+
+impl CompFrame {
+    /// AE's camera zoom for the comp: a 50 mm lens on 36 mm film across
+    /// its width in square pixels.
+    fn default_zoom(self) -> f64 {
+        f64::from(self.size.0) * self.pixel_aspect * 50.0 / 36.0
+    }
 }
 
 /// A comp's clock: ticks per second and AE's (decimal) frame rate.
@@ -2676,6 +2733,10 @@ fn reduce(num: u32, den: u32) -> FrameRate {
 
 #[derive(Debug, Default, Clone, Copy)]
 struct LayerFlags {
+    /// Auto-Orient: along the path, or towards the camera (cameras and
+    /// lights: their point of interest).
+    along_path: bool,
+    towards: bool,
     enabled: bool,
     audio: bool,
     effects: bool,
@@ -2719,6 +2780,8 @@ impl LayerInfo {
     fn read(list: &Chunk<'_>, reader: &Reader<'_>) -> Self {
         let f = Fields(list.child(b"ldta").map_or(&[][..], |c| c.data));
         let flags = LayerFlags {
+            along_path: f.bit(38, 0),
+            towards: f.bit(38, 6),
             guide: f.bit(37, 1),
             null: f.bit(38, 7),
             solo: f.bit(38, 3),

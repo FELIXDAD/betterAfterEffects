@@ -589,6 +589,16 @@ impl Importer<'_> {
         let published_target = (ty == "EssentialProperty")
             .then(|| self.essential_target(&attrs))
             .flatten();
+        let kind = (ty == "Layer")
+            .then(|| {
+                attrs
+                    .get("kind")?
+                    .value
+                    .as_ref()?
+                    .as_str()
+                    .map(str::to_owned)
+            })
+            .flatten();
         let mut out: BTreeMap<String, AttrSpec> = BTreeMap::new();
         for (name, mut a) in attrs {
             // A published property's attribute: BAE's name for it.
@@ -635,6 +645,24 @@ impl Importer<'_> {
             }
             let (name, a) = self.map_attr(name, a, ty, &prim_type, def.as_ref(), crumbs);
             out.insert(name, a);
+        }
+        // AE keeps a camera's or light's Point of Interest where other layers
+        // keep the anchor point.
+        if matches!(kind.as_deref(), Some("camera" | "light"))
+            && let Some(a) = out.remove("transform:anchor_point")
+        {
+            out.insert("transform:point_of_interest".into(), a);
+        }
+        // A camera aimed at its point of interest is a two-node camera.
+        if kind.as_deref() == Some("camera")
+            && let Some(orient) = out.get("auto_orient").and_then(|a| a.value.as_ref())
+        {
+            let two_node = orient.as_str() == Some("towards_point_of_interest");
+            let ty = if two_node { "two_node" } else { "one_node" };
+            out.insert(
+                "camera:type".into(),
+                AttrSpec::with_value(Value::Enum(ty.into())),
+            );
         }
         spec.attrs = out;
     }

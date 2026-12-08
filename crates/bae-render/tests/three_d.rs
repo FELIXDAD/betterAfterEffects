@@ -174,7 +174,7 @@ fn doubled_distance_halves_the_size() {
     let Some(gpu) = gpu() else { return };
     let mut r = Renderer::new(gpu);
     let mut comp = RenderComp::new(p("/comps/main"), 100, 100);
-    let zoom = Camera::default_for(100, 100).zoom;
+    let zoom = Camera::default_for(100, 100, 1.0).zoom;
     comp.layers.push(solid_3d(
         "a",
         RED,
@@ -311,7 +311,7 @@ fn camera_layer_moves_the_view() {
         DVec3::new(50.0, 50.0, 0.0),
         DVec3::ZERO,
     ));
-    let zoom = Camera::default_for(100, 100).zoom;
+    let zoom = Camera::default_for(100, 100, 1.0).zoom;
     // Same zoom, 30 px to the right: the layer appears 30 px to the left.
     comp.camera = Some(Camera::new(
         DMat4::from_translation(DVec3::new(80.0, 50.0, -zoom)),
@@ -341,7 +341,7 @@ fn geometry_behind_the_camera_is_clipped() {
     let Some(gpu) = gpu() else { return };
     let mut r = Renderer::new(gpu);
     let mut comp = RenderComp::new(p("/comps/main"), 100, 100);
-    let zoom = Camera::default_for(100, 100).zoom;
+    let zoom = Camera::default_for(100, 100, 1.0).zoom;
     // A long floor 30 px below the camera, from far behind it to far ahead.
     let layer = solid_3d(
         "floor",
@@ -376,7 +376,7 @@ fn evaluator_feeds_3d_layers_and_the_camera() {
         )
         .unwrap();
     let cam = b.layer(&comp, "cam", "camera", None).unwrap();
-    let zoom = Camera::default_for(100, 100).zoom;
+    let zoom = Camera::default_for(100, 100, 1.0).zoom;
     b.set(&cam, "camera:zoom", Value::Float(zoom)).unwrap();
     b.set(&cam, "camera:type", Value::Enum("one_node".into()))
         .unwrap();

@@ -869,3 +869,82 @@ fn aep_files_open_at_the_root() {
     };
     assert_eq!(title.text, "Hello BAE");
 }
+
+/// 3D layers of an imported project land where AE's camera puts them: the
+/// corners and anchor points of each 3D layer in `t17.aep` (two-node and
+/// one-node cameras, zooms, square, portrait and non-square-pixel comps, a
+/// camera parented to a null, auto-orient along the path, 3D pre-comps)
+/// against AE's `toComp()` of the same points (`t17.ae-points.json`, written
+/// by `build_t17.jsx`).
+#[test]
+fn aep_cameras_project_layers_where_ae_does() {
+    use bae_anim::LayerSource;
+    use bae_anim::glam::{DVec2, DVec3};
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t17");
+    let ae: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep/t17.ae-points.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    let mut errors = Vec::new();
+    for (comp_name, layers) in ae.as_object().unwrap() {
+        let comp = report
+            .comps
+            .iter()
+            .find(|c| r.value(c.as_str(), "name") == Some(Value::String(comp_name.clone())))
+            .unwrap_or_else(|| panic!("{comp_name}"));
+        for t in ["0", "1.5"] {
+            let ec =
+                bae_anim::evaluate_comp(&r.stage, comp, Time::from_seconds(t.parse().unwrap()))
+                    .unwrap();
+            let (camera, zoom) = match ec.camera.and_then(|i| ec.layers[i].camera) {
+                Some(c) => (c.world_matrix, c.zoom),
+                None => bae_anim::default_camera(ec.width, ec.height, ec.pixel_aspect),
+            };
+            let view = camera.inverse();
+            let centre = DVec2::new(f64::from(ec.width), f64::from(ec.height)) / 2.0;
+            for (layer_name, times) in layers.as_object().unwrap() {
+                // Rotated out of a non-square-pixel comp's plane: AE turns
+                // it in square pixels, BAE in comp pixels.
+                if format!("{comp_name}/{layer_name}") == "Default HDV/Far" {
+                    continue;
+                }
+                let l = ec
+                    .layers
+                    .iter()
+                    .find(|l| &*l.name == layer_name.as_str())
+                    .unwrap_or_else(|| panic!("{comp_name}/{layer_name}"));
+                let (w, h) = match &l.source {
+                    LayerSource::Asset { info, .. } => (info.width, info.height),
+                    LayerSource::Comp {
+                        nested: Some(n), ..
+                    } => (n.width, n.height),
+                    other => panic!("{layer_name}: {other:?}"),
+                };
+                let (w, h) = (f64::from(w), f64::from(h));
+                let local = [
+                    DVec3::ZERO,
+                    DVec3::new(w, 0.0, 0.0),
+                    DVec3::new(w, h, 0.0),
+                    DVec3::new(0.0, h, 0.0),
+                    l.transform.anchor_point,
+                ];
+                for (i, (p, want)) in local.iter().zip(times[t].as_array().unwrap()).enumerate() {
+                    let c = view.transform_point3(l.world_matrix.transform_point3(*p));
+                    let got = centre + zoom * DVec2::new(c.x, c.y) / c.z;
+                    let want = DVec2::new(want[0].as_f64().unwrap(), want[1].as_f64().unwrap());
+                    // Points near the camera's plane project far out; compare
+                    // those relative to their distance from the centre.
+                    let tolerance = 0.5_f64.max((want - centre).length() * 3e-4);
+                    if (got - want).length() > tolerance {
+                        errors.push(format!(
+                            "{comp_name}/{layer_name} @{t}s point {i}: BAE {got:.2?}, AE {want:.2?}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}

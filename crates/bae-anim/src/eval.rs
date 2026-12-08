@@ -1859,14 +1859,13 @@ impl CompiledComp {
             }
             (AutoOrient::Towards, _) if three_d => {
                 // Orient towards the active camera (AE-ANI-021), in the parent's space.
-                let cam_pos = match camera.and_then(|c| world[c]) {
-                    Some(m) => m.w_axis.truncate(),
-                    None => DVec3::new(
-                        self.width as f64 / 2.0,
-                        self.height as f64 / 2.0,
-                        -(self.width as f64) * 50.0 / 36.0,
-                    ),
-                };
+                let cam_pos = camera
+                    .and_then(|c| world[c])
+                    .unwrap_or_else(|| {
+                        crate::default_camera(self.width, self.height, self.pixel_aspect).0
+                    })
+                    .w_axis
+                    .truncate();
                 let to_parent = parent_world.map_or(DMat4::IDENTITY, |m| m.inverse());
                 let cam_local = to_parent.transform_point3(cam_pos);
                 // The layer's front (local -z) faces the camera: +z points away.
@@ -3010,9 +3009,9 @@ impl CompiledComp {
                 (self.world_at(i, ct, comp_id, js).inverse(), zoom)
             }
             None => {
-                let zoom = crate::default_camera_zoom(self.width);
-                let eye = DVec3::new(self.width as f64 / 2.0, self.height as f64 / 2.0, -zoom);
-                (DMat4::from_translation(-eye), zoom)
+                let (world, zoom) =
+                    crate::default_camera(self.width, self.height, self.pixel_aspect);
+                (world.inverse(), zoom)
             }
         }
     }
