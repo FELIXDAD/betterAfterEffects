@@ -1,0 +1,166 @@
+//! Collaboration in the app, on workstream 09's `bae-sync`: the project's
+//! version history (named versions and automatic snapshots) in Window ▸
+//! Version History and File ▸ Save Version…, and the state the app's
+//! document keeps it in ([`SharedVersions`]). AE has no such feature, so it
+//! is built from AE's own panel and dialog parts and wording.
+
+mod panel;
+mod versions;
+
+use std::sync::{Arc, Mutex};
+
+use bae_app::{AppBuilder, AppModule, Resources};
+use bae_ui::dialog::DialogHost;
+use bae_ui::{ActionHandler, ActionInfo, Invocation, PanelContext, PanelKind};
+
+pub use versions::{DEFAULT_INTERVAL_MINUTES, SharedVersions, Versions, ids, local_time};
+
+/// A checkpoint's name as the Version History panel lists it: an automatic
+/// snapshot's kind and local time (its stored name is only for older BAEs).
+pub fn shown_name(c: &bae_sync::Checkpoint) -> String {
+    if c.is_auto() {
+        format!(
+            "{} {}",
+            bae_ui::tr("Automatic Snapshot"),
+            local_time(c.created_ms)
+        )
+    } else {
+        c.name.clone()
+    }
+}
+
+/// Registers the panel, the dialogs, File ▸ Save Version… and the Chinese
+/// strings. The app inserts the [`SharedVersions`] its document uses.
+pub struct CollabUiModule;
+
+impl AppModule for CollabUiModule {
+    fn name(&self) -> &str {
+        "bae-ui-collab"
+    }
+
+    fn build(&self, app: &mut AppBuilder) {
+        bae_ui::i18n::register(ZH);
+        app.insert_resource(Arc::new(Dialogs::default()));
+        let _ = app.register(
+            "version_history",
+            PanelKind::new("Version History", |spawn| {
+                Box::new(panel::VersionHistory::from_state(spawn.state))
+            }),
+        );
+        let _ = app.register_arc::<dyn DialogHost>("bae-ui-collab", Arc::new(Host));
+        let _ = app.register_arc::<dyn ActionHandler>("bae-ui-collab", Arc::new(Actions));
+        let owner = app.current_owner();
+        app.registry::<ActionInfo>().batch(|tx| {
+            if !tx.contains(ids::SAVE_VERSION) {
+                let _ = tx.register(owner, ids::SAVE_VERSION, ActionInfo::new("Save Version..."));
+            }
+        });
+    }
+}
+
+/// The dialog open over the workbench (an app resource).
+#[derive(Default)]
+pub(crate) struct Dialogs(Mutex<Option<panel::OpenDialog>>);
+
+impl Dialogs {
+    fn open(&self, what: panel::Ask, resources: &Resources) {
+        let mut open = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if open.is_none() {
+            *open = Some(panel::OpenDialog::new(
+                what,
+                resources.get::<SharedVersions>(),
+            ));
+        }
+    }
+}
+
+struct Host;
+
+impl DialogHost for Host {
+    fn is_open(&self, resources: &Resources) -> bool {
+        resources
+            .get::<Arc<Dialogs>>()
+            .is_some_and(|d| d.0.lock().unwrap_or_else(|e| e.into_inner()).is_some())
+    }
+
+    fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        let Some(dialogs) = cx.resources.get::<Arc<Dialogs>>().cloned() else {
+            return;
+        };
+        let mut open = dialogs.0.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(answer) = open.as_mut().and_then(|d| d.ui(ctx)) else {
+            return;
+        };
+        *open = None;
+        drop(open);
+        if let Some((id, params)) = answer {
+            cx.invoke_with(id, params);
+        }
+    }
+}
+
+/// File ▸ Save Version… (the other version invocations are the shell's).
+struct Actions;
+
+impl ActionHandler for Actions {
+    fn actions(&self) -> Vec<String> {
+        vec![ids::SAVE_VERSION.to_owned()]
+    }
+
+    fn handle(&self, inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        if inv.id != ids::SAVE_VERSION {
+            return false;
+        }
+        panel::ask(cx, panel::Ask::Save);
+        true
+    }
+}
+
+/// Chinese strings (AE's words where AE has them: 版本, 快照, 恢复, 还原).
+pub const ZH: &[(&str, &str)] = &[
+    ("Version History", "版本历史"),
+    ("Save Version...", "保存版本..."),
+    ("Save Version", "保存版本"),
+    ("Rename Version", "重命名版本"),
+    ("Keep Snapshot", "保留快照"),
+    ("Keep Snapshot...", "保留快照..."),
+    ("Show Automatic Snapshots", "显示自动快照"),
+    ("Automatic Snapshot", "自动快照"),
+    ("Current Version", "当前版本"),
+    ("Name", "名称"),
+    ("Date", "日期"),
+    ("Author", "作者"),
+    ("Name:", "名称:"),
+    ("Note:", "说明:"),
+    ("Version {n}", "版本 {n}"),
+    ("Snapshot {time}", "快照 {time}"),
+    ("View Version", "查看版本"),
+    ("Return", "返回"),
+    ("Return to Current Version", "返回当前版本"),
+    ("Restore...", "恢复..."),
+    ("Restore", "恢复"),
+    ("Rename...", "重命名..."),
+    ("Delete...", "删除..."),
+    ("Delete", "删除"),
+    (
+        "Showing “{name}” (read-only).",
+        "正在查看“{name}”（只读）。",
+    ),
+    (
+        "Return to the current version to see what changed since this one.",
+        "返回当前版本后可查看此版本之后的更改。",
+    ),
+    ("No changes since this version.", "此版本之后没有更改。"),
+    ("Changes since this version:", "此版本之后的更改:"),
+    ("Added", "已添加"),
+    ("Deleted", "已删除"),
+    ("Moved", "已移动"),
+    (
+        "Restore the project to “{name}”? Edit > Undo takes this back.",
+        "将项目恢复为“{name}”？可以用“编辑 > 撤消”撤回。",
+    ),
+    (
+        "Delete “{name}”? The project stays as it is; this cannot be undone.",
+        "删除“{name}”？项目本身不变；此操作无法撤消。",
+    ),
+];
