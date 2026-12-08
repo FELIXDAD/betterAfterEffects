@@ -116,8 +116,9 @@ fn collection_loops_read_each_snapshot_once_and_refresh_after_edits() {
         0
     "#);
     let out = fx.ok(r#"
-        var calls = {}, host = __host;
-        $.global.__host = function(m, args) {
+        var calls = {}, bridge = typeof __hostValue === "function" ? "__hostValue" : "__host";
+        var host = $.global[bridge];
+        $.global[bridge] = function(m, args) {
             calls[m] = (calls[m] || 0) + 1;
             return host(m, args);
         };
@@ -548,8 +549,9 @@ fn effect_loops_read_each_snapshot_once() {
         var s = c.layers.addSolid([1, 0, 0], "S", 64, 64, 1);
         s.property("Effects").addProperty("Gaussian Blur");
         s.property("Effects").addProperty("Gaussian Blur");
-        var calls = {}, host = __host;
-        $.global.__host = function(m, args) {
+        var calls = {}, bridge = typeof __hostValue === "function" ? "__hostValue" : "__host";
+        var host = $.global[bridge];
+        $.global[bridge] = function(m, args) {
             calls[m] = (calls[m] || 0) + 1;
             return host(m, args);
         };
@@ -625,4 +627,64 @@ fn sessions_keep_their_globals_between_runs() {
         Some("myPanel".to_owned())
     );
     assert_eq!(bae_script::target_engine("foo()"), None);
+}
+
+/// This thread's CPU time (µs): timings that other load on the machine
+/// does not change much.
+#[cfg(target_os = "macos")]
+fn cpu_us() -> u64 {
+    unsafe extern "C" {
+        fn clock_gettime_nsec_np(clock: u32) -> u64;
+    }
+    // SAFETY: reads a clock; 16 is CLOCK_THREAD_CPUTIME_ID.
+    unsafe { clock_gettime_nsec_np(16) / 1000 }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn cpu_us() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_micros() as u64
+}
+
+/// Engine timings for the PR (thread CPU time on macOS): run with
+/// `--ignored --nocapture`, once per `BAE_SCRIPT_ENGINE` (quickjs,
+/// extendscript), in release.
+#[test]
+#[ignore = "benchmark: run in release, compare engines"]
+fn engine_speed() {
+    let engine = std::env::var("BAE_SCRIPT_ENGINE").unwrap_or_else(|_| "quickjs".into());
+    for (name, source) in [
+        ("empty script (engine + host code start)", "1"),
+        (
+            "fib(24)",
+            "function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2) } fib(24)",
+        ),
+        (
+            "string building 100k",
+            "var s = ''; for (var i = 0; i < 100000; i++) s += 'x'; s.length",
+        ),
+        (
+            "comp with 100 nulls, positions set",
+            "var c = app.project.items.addComp('B', 100, 100, 1, 4, 24); for (var i = 0; i < 100; i++) c.layers.addNull().position.setValue([i, i]); c.numLayers",
+        ),
+        (
+            "read 100 layer names 10x",
+            "var c = app.project.items.addComp('R', 100, 100, 1, 4, 24); for (var i = 0; i < 100; i++) c.layers.addNull(); var n = 0; for (var k = 0; k < 10; k++) for (var j = 1; j <= c.numLayers; j++) n += c.layer(j).name.length; n",
+        ),
+    ] {
+        let best = (0..7)
+            .map(|_| {
+                let mut fx = Fx::new();
+                let t = cpu_us();
+                let r = fx.script(source, json!({}));
+                assert_eq!(r.error, None, "{name}");
+                cpu_us() - t
+            })
+            .min()
+            .unwrap();
+        println!("{engine}: {name}: {best} µs");
+    }
 }

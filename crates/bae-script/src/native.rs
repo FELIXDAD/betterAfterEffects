@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
-use bae_extendscript::heap::JsString;
+use bae_extendscript::heap::{JsString, Key, Kind};
 use bae_extendscript::{Engine, ErrorKind, NativeCall, ScriptError, Value, Vm};
 use serde_json::Value as Json;
 
@@ -24,8 +24,9 @@ pub(crate) fn enabled() -> bool {
 
 /// How host calls get to the host.
 enum Bridge {
-    /// The run on this thread ([`crate::engine::execute`]'s state).
-    Direct,
+    /// The run on this thread ([`crate::engine::execute`]'s state);
+    /// `runs` counts them (the host code's caches start over with each).
+    Direct { runs: u64 },
     /// The thread serving the run's command, over a channel.
     Channel {
         requests: SyncSender<Request>,
@@ -58,7 +59,7 @@ fn call_host(vm: &mut Vm, method: &str, args: Json) -> Result<Json, String> {
 
 fn send(vm: &mut Vm, method: &str, args: Json) -> Result<Json, String> {
     match bridge(vm) {
-        Bridge::Direct => with_state(|s| host::call(s, method, &args))
+        Bridge::Direct { .. } => with_state(|s| host::call(s, method, &args))
             .unwrap_or_else(|| Err("no script is running".into())),
         Bridge::Channel {
             requests,
@@ -101,9 +102,97 @@ fn host_function(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
     }
 }
 
+/// `__hostValue(method, args)`: the same call with values, no JSON text.
+fn host_value_function(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
+    let method = vm.to_str(&c.arg(0))?.to_rust();
+    let args = to_json(vm, &c.arg(1))?;
+    match call_host(vm, &method, args) {
+        Ok(out) => Ok(from_json(vm, &out)),
+        Err(e) => vm.throw(ErrorKind::Error, &e),
+    }
+}
+
+/// A value as JSON (as `JSON.stringify` would write it).
+fn to_json(vm: &mut Vm, v: &Value) -> Result<Json, Value> {
+    Ok(match v {
+        Value::Undefined | Value::Hole | Value::Null => Json::Null,
+        Value::Bool(b) => Json::Bool(*b),
+        Value::Number(n) => number(*n),
+        Value::String(s) => Json::String(s.to_rust()),
+        Value::Object(o) => {
+            let o = *o;
+            if vm.is_callable(v) {
+                return Ok(Json::Null);
+            }
+            match &vm.heap.get(o).kind {
+                Kind::Array { .. } => {
+                    let length = Key::Atom(vm.names.length);
+                    let n = vm.get(o, length)?;
+                    let n = vm.to_uint32(&n)?;
+                    let mut items = Vec::with_capacity(n as usize);
+                    for i in 0..n {
+                        let item = vm.get(o, Key::Index(i))?;
+                        items.push(to_json(vm, &item)?);
+                    }
+                    Json::Array(items)
+                }
+                Kind::Number(n) => number(*n),
+                Kind::String(s) => Json::String(s.to_rust()),
+                Kind::Boolean(b) => Json::Bool(*b),
+                _ => {
+                    let mut map = serde_json::Map::new();
+                    for k in vm.enumerable_own_keys(o) {
+                        let key = vm.to_key(&k)?;
+                        let item = vm.get(o, key)?;
+                        if matches!(item, Value::Undefined) || vm.is_callable(&item) {
+                            continue;
+                        }
+                        let name = vm.to_str(&k)?.to_rust();
+                        map.insert(name, to_json(vm, &item)?);
+                    }
+                    Json::Object(map)
+                }
+            }
+        }
+    })
+}
+
+/// A number as JSON text would carry it: whole numbers as integers (the
+/// host reads indices with `as_u64`), NaN and infinities as null.
+fn number(n: f64) -> Json {
+    if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 {
+        Json::from(n as i64)
+    } else {
+        serde_json::Number::from_f64(n).map_or(Json::Null, Json::Number)
+    }
+}
+
+fn from_json(vm: &mut Vm, j: &Json) -> Value {
+    match j {
+        Json::Null => Value::Null,
+        Json::Bool(b) => Value::Bool(*b),
+        Json::Number(n) => Value::Number(n.as_f64().unwrap_or(f64::NAN)),
+        Json::String(s) => text(s),
+        Json::Array(items) => {
+            let values = items.iter().map(|i| from_json(vm, i)).collect();
+            Value::Object(vm.new_array(values))
+        }
+        Json::Object(map) => {
+            let o = vm.new_object();
+            for (k, v) in map {
+                let v = from_json(vm, v);
+                vm.define(o, k, v, 0);
+            }
+            Value::Object(o)
+        }
+    }
+}
+
 fn generation(vm: &mut Vm, _: &NativeCall) -> Result<Value, Value> {
     let g = match bridge(vm) {
-        Bridge::Direct => u64::from(with_state(|s| s.generation).unwrap_or_default()),
+        Bridge::Direct { runs } => {
+            (*runs << 32) | u64::from(with_state(|s| s.generation).unwrap_or_default())
+        }
         Bridge::Channel { generation, .. } => *generation,
     };
     Ok(Value::Number(g as f64))
@@ -158,6 +247,7 @@ fn new_engine(bridge: Bridge) -> Result<Engine, String> {
     let mut e = Engine::new();
     e.vm.host = Some(Box::new(bridge));
     e.define_function("__host", 2, host_function);
+    e.define_function("__hostValue", 2, host_value_function);
     e.define_function("__generation", 0, generation);
     if interactive {
         e.define_function("__uiWait", 1, ui_wait);
@@ -220,15 +310,30 @@ fn finish(
         .unwrap_or(Json::Null))
 }
 
+thread_local! {
+    /// The engine file scripts run in on this thread: like AE's "main"
+    /// engine it stays, so its globals carry from one script to the next
+    /// and the host code loads once.
+    static MAIN: std::cell::RefCell<Option<Engine>> = const { std::cell::RefCell::new(None) };
+}
+
 /// A file script inside the caller's transaction.
 pub(crate) fn execute(state: &mut RunState<'_, '_, '_>, source: &str) -> Result<Json, String> {
     let limit = state.env.time_limit.unwrap_or(crate::TIME_LIMIT);
     let file = state.file.clone().unwrap_or_else(|| "script".into());
     let _current = Current::set(state);
-    let mut e = new_engine(Bridge::Direct)?;
+    let mut e = match MAIN.with(|m| m.borrow_mut().take()) {
+        Some(e) => e,
+        None => new_engine(Bridge::Direct { runs: 0 })?,
+    };
+    if let Bridge::Direct { runs } = bridge(&mut e.vm) {
+        *runs += 1;
+    }
     e.vm.deadline = Some(Instant::now() + limit);
     let r = e.run(source, &file);
-    finish(&mut e, r, limit, true)
+    let result = finish(&mut e, r, limit, true);
+    MAIN.with(|m| *m.borrow_mut() = Some(e));
+    result
 }
 
 /// A script with ScriptUI windows, on its own thread.

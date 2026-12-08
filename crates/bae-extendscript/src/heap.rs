@@ -16,13 +16,15 @@ use crate::vm::NativeFn;
 
 /// An immutable UTF-16 string.
 pub struct JsString {
-    pub units: Box<[u16]>,
+    /// Growable: a string only one value holds is appended to in place
+    /// (`s += t` in a loop stays linear).
+    pub units: Vec<u16>,
 }
 
 pub type Str = Rc<JsString>;
 
 impl JsString {
-    pub fn new(units: impl Into<Box<[u16]>>) -> Str {
+    pub fn new(units: impl Into<Vec<u16>>) -> Str {
         Rc::new(JsString {
             units: units.into(),
         })

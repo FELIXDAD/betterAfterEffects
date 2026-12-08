@@ -1,7 +1,10 @@
 // ExtendScript file and project services supplied by the application.
 (function (g) {
   "use strict";
-  function host(op, args) { return JSON.parse(__host("application", JSON.stringify({op:op,args:args || {}}))); }
+  function host(op, args) {
+    if (typeof __hostValue === "function") return __hostValue("application", {op:op,args:args || {}});
+    return JSON.parse(__host("application", JSON.stringify({op:op,args:args || {}})));
+  }
   function desktop(op, args) {
     if (typeof __uiWait !== "function") throw new Error(op + " requires the application window");
     var result = JSON.parse(__uiWait(JSON.stringify({type:"application", op:op, args:args || {}})));

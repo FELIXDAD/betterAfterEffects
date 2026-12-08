@@ -128,6 +128,31 @@ pub const OPERATORS: [&str; 16] = [
     "+", "-", "*", "/", "%", "^", "<<", ">>", ">>>", "&", "|", "==", "===", "<", "<=", "~",
 ];
 
+/// A call's arguments: values, or registers of the caller.
+#[derive(Clone, Copy)]
+enum Args<'a> {
+    Values(&'a [Value]),
+    Stack { start: usize, len: usize },
+}
+
+impl Args<'_> {
+    fn len(self) -> usize {
+        match self {
+            Args::Values(v) => v.len(),
+            Args::Stack { len, .. } => len,
+        }
+    }
+
+    /// Argument `i` (undefined past the end).
+    fn get(self, stack: &[Value], i: usize) -> Value {
+        match self {
+            Args::Values(v) => v.get(i).cloned().unwrap_or(Value::Undefined),
+            Args::Stack { start, len } if i < len => stack[start + i].clone(),
+            Args::Stack { .. } => Value::Undefined,
+        }
+    }
+}
+
 struct Frame {
     code: Rc<Code>,
     pc: usize,
@@ -1447,7 +1472,7 @@ impl Vm {
             code,
             None,
             Value::Object(global),
-            &[],
+            Args::Values(&[]),
             None,
             global,
             false,
@@ -1491,7 +1516,7 @@ impl Vm {
                 }
                 self.reentry += 1;
                 let r = self
-                    .enter_closure(o, this, &args, false, None, true)
+                    .enter_closure(o, this, Args::Values(&args), false, None, true)
                     .and_then(|()| self.run());
                 self.reentry -= 1;
                 r
@@ -1529,7 +1554,14 @@ impl Vm {
                 let this = self.new_instance(o)?;
                 self.reentry += 1;
                 let r = self
-                    .enter_closure(o, Value::Object(this), &args, true, None, true)
+                    .enter_closure(
+                        o,
+                        Value::Object(this),
+                        Args::Values(&args),
+                        true,
+                        None,
+                        true,
+                    )
                     .and_then(|()| self.run());
                 self.reentry -= 1;
                 r
@@ -1554,7 +1586,7 @@ impl Vm {
         &mut self,
         f: Obj,
         this: Value,
-        args: &[Value],
+        args: Args<'_>,
         construct: bool,
         dst: Option<usize>,
         entry: bool,
@@ -1589,7 +1621,7 @@ impl Vm {
         code: Rc<Code>,
         env: Option<Obj>,
         this: Value,
-        args: &[Value],
+        args: Args<'_>,
         callee: Option<Obj>,
         variables: Obj,
         construct: bool,
@@ -1670,9 +1702,11 @@ impl Vm {
         self.pc = 0;
         self.frames.push(frame);
         for (i, slot) in code.params.iter().enumerate() {
-            let v = args.get(i).cloned().unwrap_or(Value::Undefined);
-            if *slot != Slot::Reg(u16::MAX) {
-                self.store(*slot, v)?;
+            let v = args.get(&self.stack, i);
+            match *slot {
+                Slot::Reg(u16::MAX) => {}
+                Slot::Reg(r) => self.stack[base + r as usize] = v,
+                slot => self.store(slot, v)?,
             }
         }
         if let (Some(slot), Some(callee)) = (code.callee, callee) {
@@ -1698,9 +1732,10 @@ impl Vm {
                 },
             ));
             let (l, c) = (self.names.length, self.names.callee);
+            let values: Vec<Value> = (0..args.len()).map(|i| args.get(&self.stack, i)).collect();
             let object = self.heap.get_mut(a);
-            for (i, v) in args.iter().enumerate() {
-                object.props.set(Key::Index(i as u32), v.clone(), DONT_ENUM);
+            for (i, v) in values.into_iter().enumerate() {
+                object.props.set(Key::Index(i as u32), v, DONT_ENUM);
             }
             object
                 .props
@@ -1911,6 +1946,25 @@ impl Vm {
         self.get_name(None, a, missing_ok)
     }
 
+    /// The global `a`'s string to change in place: when it is a writable
+    /// string property nothing else holds.
+    fn global_string_mut(&mut self, cache: &Cell<u32>, a: Atom) -> Option<&mut JsString> {
+        let key = Key::Atom(a);
+        let props = &mut self.heap.get_mut(self.realm.global).props;
+        let i = match props.at(cache.get() as usize, key) {
+            Some(_) => cache.get() as usize,
+            None => props.find(key)?,
+        };
+        let p = props.at(i, key)?;
+        if p.flags & (READ_ONLY | ACCESSOR) != 0 {
+            return None;
+        }
+        match &mut p.value {
+            Value::String(s) => Rc::get_mut(s),
+            _ => None,
+        }
+    }
+
     fn set_global(&mut self, cache: &Cell<u32>, a: Atom, v: Value) -> Result<(), Value> {
         let g = self.realm.global;
         let key = Key::Atom(a);
@@ -1935,9 +1989,19 @@ impl Vm {
     /// Runs one instruction; `Some` when the entry frame returned.
     fn step(&mut self) -> Result<Option<Value>, Value> {
         let frame = self.frames.last().expect("frame");
-        let code = frame.code.clone();
-        let base = frame.base;
+        let mut code = frame.code.clone();
+        let mut base = frame.base;
         let mut pc = self.pc;
+        // Calls and returns between script functions switch frames here,
+        // without leaving the loop.
+        macro_rules! switch_frame {
+            () => {{
+                let frame = self.frames.last().expect("frame");
+                code = frame.code.clone();
+                base = frame.base;
+                pc = self.pc;
+            }};
+        }
         macro_rules! reg {
             ($r:expr) => {
                 self.stack[base + $r as usize]
@@ -2027,6 +2091,21 @@ impl Vm {
                     self.set_global(cache, a, Value::Number(n + delta))?;
                 }
                 Op::SetGlobalBinary(op, a, x, y) => {
+                    // `s += t` on a global string: let go of the register's
+                    // copy, then append to the global's in place.
+                    if op == BinaryOp::Add
+                        && let (Value::String(_), Value::String(t)) = (&reg!(x), &reg!(y))
+                    {
+                        let t = t.clone();
+                        reg!(x) = Value::Undefined;
+                        if let Some(s) = self.global_string_mut(&code.cache[pc - 1], a) {
+                            s.units.extend_from_slice(&t.units);
+                            let v = self.get_global(&code.cache[pc - 1], a, false)?;
+                            reg!(x) = v;
+                            continue;
+                        }
+                        reg!(x) = self.get_global(&code.cache[pc - 1], a, false)?;
+                    }
                     let v = match (&reg!(x), &reg!(y)) {
                         (Value::Number(x), Value::Number(y)) if op == BinaryOp::Add => {
                             Value::Number(x + y)
@@ -2176,6 +2255,18 @@ impl Vm {
                     reg!(r) = Value::Number(n + delta);
                 }
                 Op::Binary(op, d, a, b) => {
+                    if op == BinaryOp::Add
+                        && d == a
+                        && let Value::String(t) = &reg!(b)
+                    {
+                        let t = t.clone();
+                        if let Value::String(s) = &mut reg!(a)
+                            && let Some(s) = Rc::get_mut(s)
+                        {
+                            s.units.extend_from_slice(&t.units);
+                            continue;
+                        }
+                    }
                     let r = match (&reg!(a), &reg!(b)) {
                         (Value::Number(x), Value::Number(y)) if op == BinaryOp::Add => {
                             Value::Number(x + y)
@@ -2239,6 +2330,26 @@ impl Vm {
                     self.safe_point();
                     let f = reg!(func).clone();
                     let this_v = reg!(this).clone();
+                    // A script function takes its arguments straight from
+                    // these registers.
+                    if let Value::Object(o) = f
+                        && let Kind::Closure { .. } = self.heap.get(o).kind
+                    {
+                        let args = Args::Stack {
+                            start: base + args as usize,
+                            len: argc as usize,
+                        };
+                        self.enter_closure(
+                            o,
+                            this_v,
+                            args,
+                            false,
+                            Some(base + dst as usize),
+                            false,
+                        )?;
+                        switch_frame!();
+                        continue;
+                    }
                     let argv: Vec<Value> = (0..argc).map(|i| reg!(args + i).clone()).collect();
                     return self.invoke(&f, this_v, argv, false, base + dst as usize, &code, func);
                 }
@@ -2268,7 +2379,11 @@ impl Vm {
                 }
                 Op::Return(r) => {
                     let v = reg!(r).clone();
-                    return Ok(self.return_from_frame(v));
+                    if self.frames.last().unwrap().entry {
+                        return Ok(self.return_from_frame(v));
+                    }
+                    self.return_from_frame(v);
+                    switch_frame!();
                 }
                 Op::Throw(r) => {
                     let v = reg!(r).clone();
@@ -2437,7 +2552,7 @@ impl Vm {
                 } else {
                     this
                 };
-                self.enter_closure(o, this, &args, construct, Some(dst), false)?;
+                self.enter_closure(o, this, Args::Values(&args), construct, Some(dst), false)?;
                 Ok(None)
             }
             Kind::RegExp(_) if !construct => {
@@ -2623,7 +2738,17 @@ impl Vm {
         }
         self.reentry += 1;
         let r = self
-            .enter(code, scope, this, &[], None, variables, false, None, true)
+            .enter(
+                code,
+                scope,
+                this,
+                Args::Values(&[]),
+                None,
+                variables,
+                false,
+                None,
+                true,
+            )
             .and_then(|()| self.run());
         self.reentry -= 1;
         r
@@ -2652,7 +2777,7 @@ impl Vm {
                 code,
                 None,
                 Value::Object(global),
-                &[],
+                Args::Values(&[]),
                 None,
                 global,
                 false,
