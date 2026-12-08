@@ -1166,7 +1166,7 @@ pub struct SharedRenderQueue(Arc<Mutex<RenderQueue>>);
 impl SharedRenderQueue {
     /// Locks the queue.
     pub fn lock(&self) -> MutexGuard<'_, RenderQueue> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.0.lock().unwrap()
     }
 }
 

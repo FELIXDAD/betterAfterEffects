@@ -71,7 +71,7 @@ pub(crate) struct Catalog {
 pub(crate) static CATALOG: OnceLock<Catalog> = OnceLock::new();
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+    m.lock().unwrap()
 }
 
 impl Catalog {

@@ -101,7 +101,7 @@ pub(crate) fn use_gpu(ctx: &bae_gpu::GpuContext) {
     let device =
         unsafe { ctx.with_hal_device::<wgpu::hal::api::Metal, _>(|d| d.raw_device().clone()) };
     if let Some(device) = device {
-        *METAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(MetalDevice(device));
+        *METAL.lock().unwrap() = Some(MetalDevice(device));
     }
 }
 
@@ -109,7 +109,7 @@ pub(crate) fn use_gpu(ctx: &bae_gpu::GpuContext) {
 /// working set (memory is shared with the CPU: the working set is also the
 /// total).
 pub(crate) fn metal_memory() -> Option<crate::GpuMemory> {
-    let metal = METAL.lock().unwrap_or_else(|e| e.into_inner());
+    let metal = METAL.lock().unwrap();
     let device = &metal.as_ref()?.0;
     let budget = device.recommendedMaxWorkingSetSize();
     (budget > 0).then(|| crate::GpuMemory {

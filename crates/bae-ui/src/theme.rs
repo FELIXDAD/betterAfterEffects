@@ -118,25 +118,25 @@ static LABEL_NAMES: std::sync::RwLock<[Option<String>; 17]> =
 
 /// Uses `colors` for labels 0..=16 from now on (index 0, None, stays fixed).
 pub fn set_label_colors(colors: [Color32; 17]) {
-    let mut table = LABEL_COLORS.write().unwrap_or_else(|e| e.into_inner());
+    let mut table = LABEL_COLORS.write().unwrap();
     *table = colors;
     table[0] = LABELS[0].1;
 }
 
 /// Uses `names` for labels (`None` or the English default: the translated default).
 pub fn set_label_names(names: [Option<String>; 17]) {
-    *LABEL_NAMES.write().unwrap_or_else(|e| e.into_inner()) = names;
+    *LABEL_NAMES.write().unwrap() = names;
 }
 
 /// Color of label `index` (Preferences > Labels).
 pub fn label_color(index: usize) -> Color32 {
-    let table = LABEL_COLORS.read().unwrap_or_else(|e| e.into_inner());
+    let table = LABEL_COLORS.read().unwrap();
     table.get(index).copied().unwrap_or(table[0])
 }
 
 /// Name of label `index` as shown (the user's name or the translated default).
 pub fn label_name(index: usize) -> String {
-    let names = LABEL_NAMES.read().unwrap_or_else(|e| e.into_inner());
+    let names = LABEL_NAMES.read().unwrap();
     match names.get(index).and_then(Option::as_ref) {
         Some(name) => name.clone(),
         None => crate::i18n::tr(LABELS.get(index).map_or(LABELS[0].0, |l| l.0)).to_owned(),

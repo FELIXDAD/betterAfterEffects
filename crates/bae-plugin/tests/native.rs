@@ -368,7 +368,7 @@ fn render_runner(
 
 #[test]
 fn rust_example_renders_out_of_process() {
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let _serial = SERIAL.lock().unwrap();
     let dir = scratch("duotone");
     duotone_package(&dir);
     let mut host = PluginHost::with_config(config(false));
@@ -470,7 +470,7 @@ fn rust_example_renders_out_of_process() {
 
 #[test]
 fn crashes_and_hard_errors_never_reach_the_host() {
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let _serial = SERIAL.lock().unwrap();
     let dir = scratch("crash");
     if crash_package(&dir).is_none() {
         return;
@@ -539,7 +539,7 @@ fn crashes_and_hard_errors_never_reach_the_host() {
 
 #[test]
 fn a_crashing_effect_passes_its_input_through_on_the_gpu() {
-    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let _serial = SERIAL.lock().unwrap();
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         eprintln!("note: no GPU; skipping");
         return;

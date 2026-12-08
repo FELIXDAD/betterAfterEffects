@@ -259,7 +259,7 @@ impl Sublayer {
             let touched = touched.clone();
             self.doc.subscribe_root(std::sync::Arc::new(
                 move |event: loro::event::DiffEvent<'_>| {
-                    let mut touched = touched.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut touched = touched.lock().unwrap();
                     for diff in &event.events {
                         let Some(set) = touched.as_mut() else {
                             return;
@@ -281,7 +281,7 @@ impl Sublayer {
         let imported = import(&self.doc);
         drop(subscription);
         imported?;
-        let touched = touched.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let touched = touched.lock().unwrap().take();
         if let Some(changes) = touched.and_then(|ids| self.reread(ids)) {
             return Ok(changes);
         }

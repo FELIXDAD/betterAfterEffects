@@ -309,9 +309,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     if let Some(instance) = &mut instance {
         let proxy = std::sync::Mutex::new(proxy.clone());
         let served = instance.serve(move |paths| {
-            let proxy = proxy
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let proxy = proxy.lock().unwrap();
             let _ = proxy.send_event(UserEvent::OpenFiles(paths));
         });
         if let Err(error) = served {
@@ -330,9 +328,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         )));
         let proxy = std::sync::Mutex::new(proxy.clone());
         open_documents::install(move |paths| {
-            let proxy = proxy
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let proxy = proxy.lock().unwrap();
             let _ = proxy.send_event(UserEvent::OpenFiles(paths));
         });
     }
@@ -1021,9 +1017,7 @@ impl Shell {
         self.app.insert_resource(frames);
         let proxy = std::sync::Mutex::new(self.proxy.clone());
         service.set_wake(move || {
-            let proxy = proxy
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let proxy = proxy.lock().unwrap();
             let _ = proxy.send_event(UserEvent::Agent);
         });
         self.agents = Some(service);

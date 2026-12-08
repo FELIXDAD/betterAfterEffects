@@ -108,17 +108,15 @@ fn state() -> MutexGuard<'static, State> {
     STATE
         .get_or_init(|| Mutex::new(State::default()))
         .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
+        .unwrap()
 }
 
 /// Like [`state`] but never blocks: the panicking thread may already hold the lock.
 fn try_state() -> Option<MutexGuard<'static, State>> {
-    let mutex = STATE.get_or_init(|| Mutex::new(State::default()));
-    match mutex.try_lock() {
-        Ok(guard) => Some(guard),
-        Err(std::sync::TryLockError::Poisoned(poison)) => Some(poison.into_inner()),
-        Err(std::sync::TryLockError::WouldBlock) => None,
-    }
+    STATE
+        .get_or_init(|| Mutex::new(State::default()))
+        .try_lock()
+        .ok()
 }
 
 /// Installs the panic hook. Calling it again only updates the configuration.

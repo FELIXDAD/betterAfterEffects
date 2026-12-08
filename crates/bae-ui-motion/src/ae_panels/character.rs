@@ -53,7 +53,7 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     // the last few layouts are kept.
     static RECENT: std::sync::Mutex<Vec<(TextDocument, bae_text::TextLayout)>> =
         std::sync::Mutex::new(Vec::new());
-    let mut recent = RECENT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut recent = RECENT.lock().unwrap();
     if let Some(i) = recent.iter().position(|(d, _)| d == doc) {
         let hit = recent.remove(i);
         let layout = hit.1.clone();
@@ -75,7 +75,7 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
 pub(crate) fn font_axes(name: &str) -> Vec<bae_text::FontAxis> {
     static KNOWN: std::sync::Mutex<Vec<(String, Vec<bae_text::FontAxis>)>> =
         std::sync::Mutex::new(Vec::new());
-    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let mut known = KNOWN.lock().unwrap();
     if let Some((_, axes)) = known.iter().find(|(n, _)| n == name) {
         return axes.clone();
     }
