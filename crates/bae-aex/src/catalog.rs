@@ -29,6 +29,13 @@ struct CachedFile {
     effects: Vec<Result<EffectInfo, String>>,
 }
 
+/// The descriptions one runner build gave.
+#[derive(Serialize, Deserialize)]
+struct Cache {
+    runner: (u64, u64),
+    files: BTreeMap<PathBuf, CachedFile>,
+}
+
 /// Size and modification time (ns) of a plug-in file or bundle.
 fn stamp(path: &Path) -> (u64, u64) {
     let meta = std::fs::metadata(path).ok();
@@ -59,8 +66,8 @@ pub struct Registered {
 }
 
 /// Finds the effects in `folders`, describes those not in the cache at
-/// `cache_file` with `runner_exe`, and registers them. Blocking: run it off
-/// the UI thread.
+/// `cache_file` (or described by another build of `runner_exe`) with
+/// `runner_exe`, and registers them. Blocking: run it off the UI thread.
 pub fn register_installed(
     registries: &AppEffectRegistries,
     notices: &Notices,
@@ -73,10 +80,15 @@ pub fn register_installed(
         problems: skipped,
         ..Registered::default()
     };
-    let mut cache: BTreeMap<PathBuf, CachedFile> = std::fs::read(cache_file)
+    let runner = stamp(runner_exe);
+    let mut cache = std::fs::read(cache_file)
         .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+        .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
+        .filter(|c| c.runner == runner)
+        .unwrap_or(Cache {
+            runner,
+            files: BTreeMap::new(),
+        });
     let mut files: BTreeMap<PathBuf, Vec<Installed>> = BTreeMap::new();
     for f in found {
         files.entry(f.path.clone()).or_default().push(f);
@@ -84,7 +96,7 @@ pub fn register_installed(
     let mut changed = false;
     for (path, effects) in files {
         let stamp = stamp(&path);
-        let described = match cache.get(&path) {
+        let described = match cache.files.get(&path) {
             Some(c) if c.stamp == stamp => c.effects.clone(),
             _ => {
                 let effects = Runner::start(runner_exe)
@@ -93,7 +105,7 @@ pub fn register_installed(
                     .into_iter()
                     .map(|r| r.map_err(|e| format!("{}: {e}", path.display())))
                     .collect::<Vec<_>>();
-                cache.insert(
+                cache.files.insert(
                     path.clone(),
                     CachedFile {
                         stamp,

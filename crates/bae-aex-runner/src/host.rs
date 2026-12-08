@@ -9,7 +9,7 @@
 // the casts that make them one type are needed on one platform only.
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -405,6 +405,9 @@ static BASIC_SUITE: ae::SPBasicSuite = ae::SPBasicSuite {
 struct Call {
     /// Parameters added during PARAMS_SETUP.
     added: Vec<ae::PF_ParamDef>,
+    /// Copies of the strings they point to, which plug-ins may free once
+    /// `add_param` returns.
+    strings: Vec<CString>,
     /// The custom UI the plug-in registered (Effect Controls, comp window).
     custom_ui: Option<ae::PF_CustomUIInfo>,
     /// The label of the effect's Options button (its DO_DIALOG).
@@ -424,7 +427,25 @@ unsafe extern "C" fn add_param(
     def: ae::PF_ParamDefPtr,
 ) -> ae::PF_Err {
     // SAFETY: AE plug-ins pass a full PF_ParamDef.
-    unsafe { call(effect_ref).added.push(*def) };
+    let mut def = unsafe { *def };
+    // SAFETY: `effect_ref` is this command's `Call`.
+    let call = unsafe { call(effect_ref) };
+    // SAFETY: the member read is the one of the definition's type.
+    let label = unsafe {
+        match def.param_type {
+            t if t == ae::PF_Param_CHECKBOX => Some(&mut def.u.bd.u.nameptr),
+            t if t == ae::PF_Param_POPUP => Some(&mut def.u.pd.u.namesptr),
+            t if t == ae::PF_Param_BUTTON => Some(&mut def.u.button_d.u.namesptr),
+            _ => None,
+        }
+    };
+    if let Some(p) = label.filter(|p| !p.is_null()) {
+        // SAFETY: plug-ins give NUL-terminated strings.
+        let owned = unsafe { CStr::from_ptr(*p) }.to_owned();
+        *p = owned.as_ptr();
+        call.strings.push(owned);
+    }
+    call.added.push(def);
     ae::PF_Err_NONE as ae::PF_Err
 }
 
@@ -699,6 +720,8 @@ pub struct Module {
     pub out_flags2: u32,
     /// Parameter definitions, the input layer first.
     params: Vec<ae::PF_ParamDef>,
+    /// The strings `params` point to.
+    _strings: Vec<CString>,
     // Last: the code stays loaded until everything above is gone.
     _library: libloading::Library,
 }
@@ -741,6 +764,7 @@ impl Module {
             out_flags: 0,
             out_flags2: 0,
             params: Vec::new(),
+            _strings: Vec::new(),
             _library: library,
         };
         let out = module.command(
@@ -757,6 +781,7 @@ impl Module {
         setup.added.push(unsafe { std::mem::zeroed() });
         module.command(ae::PF_Cmd_PARAMS_SETUP as u32, "PARAMS_SETUP", &mut setup)?;
         module.params = setup.added;
+        module._strings = setup.strings;
         Ok(module)
     }
 
@@ -1219,5 +1244,32 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
         },
         custom_ui_size: (has(ui, ae::PF_PUI_TOPIC as i64) || has(ui, ae::PF_PUI_CONTROL as i64))
             .then_some((def.ui_width as u16, def.ui_height as u16)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_survive_plug_ins_reusing_their_strings_after_add_param() {
+        let mut call = Call::default();
+        let effect_ref: ae::PF_ProgPtr = (&mut call as *mut Call).cast();
+        let mut label = *b"Make Slower|Make Jaggy\0";
+        let names = label.as_mut_ptr();
+        // SAFETY: an all-zero PF_ParamDef is valid; the popup's members are set.
+        let mut def: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+        def.param_type = ae::PF_Param_POPUP;
+        def.u.pd.num_choices = 2;
+        def.u.pd.u.namesptr = names.cast();
+        // SAFETY: `effect_ref` is a live `Call`; `def` is a full definition.
+        unsafe { add_param(effect_ref, 0, &mut def) };
+        // SAFETY: `names` points into `label`. The plug-in reuses its buffer.
+        unsafe { *names = 0 };
+        let kind = descriptor(1, &call.added[0]).kind;
+        assert!(
+            matches!(&kind, ParamKind::Popup { choices, .. } if choices.len() == 2),
+            "{kind:?}"
+        );
     }
 }
