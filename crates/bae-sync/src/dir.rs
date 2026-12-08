@@ -923,6 +923,10 @@ impl DirTransport {
         let dir = self.root.join(PRESENCE);
         let path = dir.join(format!("{}.{PRESENCE_EXT}", self.client));
         // Never the project directory: one that went away is not recreated.
+        // Nor into an empty directory left in its place (the mount point of
+        // an unmounted share) between two polls: files there would be hidden
+        // by the next mount and keep the folder from being moved back.
+        self.check_folder()?;
         make_dir(&dir)?;
         let tmp = dir.join(format!("{}.tmp-{}", self.client, new_generation()));
         let bytes = encode_record(&msg.encode());
@@ -2169,6 +2173,9 @@ fn make_dir(dir: &Path) -> Result<(), SyncError> {
     match fs::create_dir(dir) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        // Some file systems (NFS) report an existing directory in a parent
+        // we may not write as `PermissionDenied`, as `create_dir_all` allows.
+        Err(_) if dir.is_dir() => Ok(()),
         Err(e) => Err(SyncError::io(dir)(e)),
     }
 }
@@ -3979,20 +3986,27 @@ mod tests {
     }
 
     /// A presence heartbeat with the folder gone fails instead of creating
-    /// the project directory with `presence/` in it.
+    /// the project directory with `presence/` in it; with an empty directory
+    /// in its place (the mount point of an unmounted share) it fails too and
+    /// writes nothing into it, so the folder can be moved back (spec 4.3).
     #[cfg(unix)]
     #[test]
     fn presence_after_the_folder_went_away_creates_nothing() {
         let tmp = tempfile::tempdir().unwrap();
         let (mut t, dir, away) = gone_after_a_write(tmp.path());
-        let sent = t.send(Message::Presence {
+        let presence = || Message::Presence {
             client: ClientId::new("a").unwrap(),
             seq: 1,
             ttl_ms: 15_000,
             state: Some(b"here".to_vec()),
-        });
-        assert!(not_found(sent));
+        };
+        assert!(not_found(t.send(presence())));
         assert!(!dir.exists());
+
+        fs::create_dir(&dir).unwrap();
+        assert!(not_found(t.send(presence())));
+        assert!(fs::read_dir(&dir).unwrap().next().is_none());
+        fs::remove_dir(&dir).unwrap();
         fs::rename(&away, &dir).unwrap();
     }
 

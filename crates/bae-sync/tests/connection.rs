@@ -286,13 +286,22 @@ fn an_edit_right_after_the_folder_goes_away_is_not_written_locally() {
 /// The folder is replaced by an empty directory (the mount point a NAS
 /// share leaves on Linux when it is unmounted): the link goes offline and
 /// does not come back on the empty directory, which is not taken for a new
-/// project folder, and nothing is written into it. Once the real folder is
-/// back the link is online again. (Unix: see above.)
+/// project folder, and nothing is written into it, not even a presence
+/// heartbeat due before the next poll (the folder is polled every second, a
+/// heartbeat is due every 50 ms). Once the real folder is back the link is
+/// online again. (Unix: see above.)
 #[cfg(unix)]
 #[test]
 fn an_empty_mount_point_is_not_joined_again() {
     let (tmp, dir) = project_dir();
-    let mut a = App::join(&dir, config("alice"));
+    let mut c = config("alice");
+    c.folder.poll_interval = Duration::from_secs(1);
+    let target = Target::Folder(dir.clone());
+    let mut session = target.session_config(c.client.clone());
+    session.presence_heartbeat = Duration::from_millis(50);
+    c.session = Some(session);
+    let mut a = App::join(&dir, c);
+    a.conn.set_presence(state("alice"));
     wait("online", LONG, || {
         a.pump();
         a.conn.is_online()
