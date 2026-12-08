@@ -1084,6 +1084,21 @@ pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<
     {
         return Vec::new();
     }
+    // R on a 3D layer, camera or light: Orientation and X / Y / Z Rotation;
+    // A on a camera or light: Point of Interest (AE keeps it where other
+    // layers keep the anchor point).
+    let kind = query::layer_kind(stage, layer).unwrap_or_default();
+    let aims = matches!(kind.as_str(), "camera" | "light");
+    let three_d = aims || common::is_3d(stage, layer);
+    let shown_by = |a: &str, attr: &str| match a {
+        "transform:position" => bae_motion::dimensions::COMPONENTS.contains(&attr),
+        "transform:rotation" if three_d => matches!(
+            attr,
+            "transform:orientation" | "transform:rotation_x" | "transform:rotation_y"
+        ),
+        "transform:anchor_point" if aims => attr == "transform:point_of_interest",
+        _ => false,
+    };
     let mut all = Vec::new();
     flatten_props(&layer_tree(stage, layer), &mut all);
     all.into_iter()
@@ -1099,12 +1114,7 @@ pub(crate) fn revealed(stage: &Stage, layer: &PrimPath, reveal: &Reveal) -> Vec<
                 Reveal::Modified => spec().is_some_and(|s| !s.is_empty()),
                 Reveal::Props(list) => list.iter().any(|(p, a)| p == path && a == attr),
                 Reveal::Attrs(list) => {
-                    path == layer
-                        && list.iter().any(|a| {
-                            a == attr
-                                || (a == "transform:position"
-                                    && bae_motion::dimensions::COMPONENTS.contains(&attr.as_str()))
-                        })
+                    path == layer && list.iter().any(|a| a == attr || shown_by(a, attr))
                 }
             }
         })

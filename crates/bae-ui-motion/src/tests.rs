@@ -6355,3 +6355,47 @@ fn frame_file_name_environment_layer_and_five_frame_preview() {
         (Time::ZERO, 1)
     );
 }
+
+/// R (AE): Rotation on a 2D layer; Orientation and X / Y / Z Rotation on a 3D
+/// layer and a camera. A on a camera: its Point of Interest.
+#[test]
+fn r_reveals_every_rotation_of_3d_layers_and_cameras() {
+    use crate::session::Reveal;
+    let mut h = Harness::new();
+    let (comp, solid, shape) = h.comp_with_layers();
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "three_d", "value": {"type": "bool", "value": true}}),
+    );
+    let camera = PrimPath::new(
+        h.run("layer.create", json!({"comp": comp, "kind": "camera"}))["path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let shown = |h: &Harness, layer: &PrimPath, attr: &str| -> Vec<String> {
+        crate::props::revealed(&h.stage, layer, &Reveal::Attrs(vec![attr.into()]))
+            .into_iter()
+            .filter_map(|n| match n {
+                crate::props::Node::Prop { attr, .. } => Some(attr),
+                _ => None,
+            })
+            .collect()
+    };
+    let all = [
+        "transform:orientation",
+        "transform:rotation_x",
+        "transform:rotation_y",
+        "transform:rotation",
+    ];
+    assert_eq!(
+        shown(&h, &shape, "transform:rotation"),
+        ["transform:rotation"]
+    );
+    assert_eq!(shown(&h, &solid, "transform:rotation"), all);
+    assert_eq!(shown(&h, &camera, "transform:rotation"), all);
+    assert_eq!(
+        shown(&h, &camera, "transform:anchor_point"),
+        ["transform:point_of_interest"]
+    );
+}
