@@ -90,6 +90,13 @@ pub struct Realm {
     pub regexp_proto: Obj,
     pub regexp_ctor: Obj,
     pub date_proto: Obj,
+    /// `Object.prototype.toSource` (classes with their own write
+    /// themselves in `uneval`).
+    pub object_to_source: Obj,
+    /// `$`, whose `fileName`, `line`, `stack` … are read as they are now.
+    pub dollar: Obj,
+    pub unit_value_ctor: Obj,
+    pub unit_value_proto: Obj,
 }
 
 /// Atoms the VM uses itself.
@@ -107,6 +114,11 @@ pub struct Names {
     pub arguments: Atom,
     pub number: Atom,
     pub last_index: Atom,
+    pub proto: Atom,
+    pub count: Atom,
+    pub class: Atom,
+    pub arity: Atom,
+    pub reflect: Atom,
     /// The operator method names, as [`OPERATORS`].
     pub operators: [Atom; OPERATORS.len()],
 }
@@ -154,6 +166,22 @@ pub struct Vm {
     pub last_match: Option<(Str, Captures)>,
     /// `$.locale` (`localize` picks texts by it).
     pub locale: String,
+    /// Watched properties whose handler is running.
+    watching: Vec<(Obj, Key)>,
+    /// What `$.write` and `$.writeln` wrote (the host shows and empties
+    /// it).
+    pub output: String,
+    /// `$.engineName` (`#targetengine`).
+    pub engine_name: String,
+    /// `$.os`.
+    pub os: String,
+    /// `$.setenv` values (this engine's; the process environment is
+    /// never changed).
+    pub env: std::collections::HashMap<String, String>,
+    /// When `$.hiresTimer` was last read.
+    pub timer: Instant,
+    /// `$.includePath` directories (`#includepath`).
+    pub include_path: Vec<std::path::PathBuf>,
     reentry: u32,
     /// Set from another thread to stop the running script.
     pub interrupt: Arc<AtomicBool>,
@@ -186,6 +214,11 @@ impl Vm {
             arguments: atoms.intern_str("arguments"),
             number: atoms.intern_str("number"),
             last_index: atoms.intern_str("lastIndex"),
+            proto: atoms.intern_str("__proto__"),
+            count: atoms.intern_str("__count__"),
+            class: atoms.intern_str("__class__"),
+            arity: atoms.intern_str("arity"),
+            reflect: atoms.intern_str("reflect"),
             operators: OPERATORS.map(|o| atoms.intern_str(o)),
         };
         let mut heap = Heap::default();
@@ -224,6 +257,10 @@ impl Vm {
             regexp_proto,
             regexp_ctor: global,
             date_proto,
+            object_to_source: global,
+            dollar: global,
+            unit_value_ctor: global,
+            unit_value_proto: global,
         };
         let mut vm = Vm {
             heap,
@@ -240,6 +277,17 @@ impl Vm {
             regexps: None,
             last_match: None,
             locale: "en_US".into(),
+            watching: Vec::new(),
+            output: String::new(),
+            engine_name: "main".into(),
+            os: if cfg!(windows) {
+                "Windows/64".into()
+            } else {
+                "Macintosh OS/64".into()
+            },
+            env: std::collections::HashMap::new(),
+            timer: Instant::now(),
+            include_path: Vec::new(),
             file: Rc::from(""),
             throw_line: 0,
         };
@@ -373,6 +421,24 @@ impl Vm {
             (_, Some(text)) => text,
             (v, None) => self.primitive_text(v),
         }
+    }
+
+    /// `$.stack`: the calls from the script down, one per line: the script
+    /// as `[file]`, functions as `name()`.
+    pub fn stack_text(&self) -> String {
+        let mut out = String::new();
+        for f in &self.frames {
+            if f.code.is_script {
+                out.push_str(&format!("[{}]\n", self.file));
+            } else {
+                let name = f
+                    .code
+                    .name
+                    .map_or_else(|| "anonymous".into(), |a| self.atoms.name(a).to_rust());
+                out.push_str(&format!("{name}()\n"));
+            }
+        }
+        out
     }
 
     /// The line the innermost script frame is at.
@@ -534,11 +600,17 @@ impl Vm {
 
     /// `o[key]`, along the prototype chain.
     pub fn get(&mut self, o: Obj, key: Key) -> Result<Value, Value> {
-        if o == self.realm.regexp_ctor
-            && let Key::Atom(a) = key
-            && let Some(v) = crate::builtins::regexp_static(self, a)
-        {
-            return Ok(v);
+        if let Key::Atom(a) = key {
+            if o == self.realm.regexp_ctor
+                && let Some(v) = crate::builtins::regexp_static(self, a)
+            {
+                return Ok(v);
+            }
+            if o == self.realm.dollar
+                && let Some(v) = crate::builtins::dollar_property(self, a)
+            {
+                return Ok(v);
+            }
         }
         let mut cur = Some(o);
         while let Some(c) = cur {
@@ -547,7 +619,60 @@ impl Vm {
             }
             cur = self.heap.get(c).proto;
         }
-        Ok(Value::Undefined)
+        self.extra_property(o, key)
+    }
+
+    /// The Mozilla properties every object has (`__proto__`, `__count__`,
+    /// `__class__`, `reflect`, a function's `arity`), read when nothing
+    /// along the prototype chain has the name.
+    fn extra_property(&mut self, o: Obj, key: Key) -> Result<Value, Value> {
+        let Key::Atom(a) = key else {
+            return Ok(Value::Undefined);
+        };
+        let names = &self.names;
+        Ok(if a == names.proto {
+            match self.heap.get(o).proto {
+                Some(p) => Value::Object(p),
+                None => Value::Null,
+            }
+        } else if a == names.count {
+            let own = self.enumerable_own_keys(o).len();
+            Value::Number(own as f64)
+        } else if a == names.class {
+            str_value(self.heap.get(o).class.name())
+        } else if a == names.arity && self.is_callable(&Value::Object(o)) {
+            let length = Key::Atom(self.names.length);
+            return self.get(o, length);
+        } else if a == names.reflect {
+            return crate::builtins::reflection(self, o);
+        } else {
+            Value::Undefined
+        })
+    }
+
+    /// The enumerable own keys of `o`.
+    pub fn enumerable_own_keys(&self, o: Obj) -> Vec<Value> {
+        let object = self.heap.get(o);
+        let mut out = Vec::new();
+        match &object.kind {
+            Kind::Array { elems, .. } => {
+                for (i, e) in elems.iter().enumerate() {
+                    if !matches!(e, Value::Hole) {
+                        out.push(self.key_value(Key::Index(i as u32)));
+                    }
+                }
+            }
+            Kind::String(s) => {
+                out.extend((0..s.units.len()).map(|i| self.key_value(Key::Index(i as u32))));
+            }
+            _ => {}
+        }
+        for (k, p) in object.props.iter() {
+            if p.flags & DONT_ENUM == 0 {
+                out.push(self.key_value(k));
+            }
+        }
+        out
     }
 
     /// An own property (array elements, string characters and `length`
@@ -635,6 +760,45 @@ impl Vm {
 
     /// `o[key] = v`.
     pub fn put(&mut self, o: Obj, key: Key, v: Value) -> Result<(), Value> {
+        if key == Key::Atom(self.names.proto) {
+            return self.set_proto(o, v);
+        }
+        if let Some(watchers) = &self.heap.get(o).watchers
+            && let Some((_, handler)) = watchers.iter().find(|(k, _)| *k == key)
+            && !self.watching.contains(&(o, key))
+        {
+            // The handler's result is what gets stored; assignments it
+            // makes to the same property are not watched again.
+            let handler = handler.clone();
+            let old = self.get(o, key)?;
+            let id = self.key_value(key);
+            self.watching.push((o, key));
+            let r = self.call(&handler, Value::Object(o), vec![id, old, v]);
+            self.watching.pop();
+            return self.put_plain(o, key, r?);
+        }
+        self.put_plain(o, key, v)
+    }
+
+    /// `o.__proto__ = v` (an object or null; never a cycle).
+    fn set_proto(&mut self, o: Obj, v: Value) -> Result<(), Value> {
+        let proto = match v {
+            Value::Object(p) => Some(p),
+            Value::Null => None,
+            _ => return Ok(()),
+        };
+        let mut cur = proto;
+        while let Some(c) = cur {
+            if c == o {
+                return self.throw(ErrorKind::Type, "cyclic __proto__ value");
+            }
+            cur = self.heap.get(c).proto;
+        }
+        self.heap.get_mut(o).proto = proto;
+        Ok(())
+    }
+
+    fn put_plain(&mut self, o: Obj, key: Key, v: Value) -> Result<(), Value> {
         let length = self.names.length;
         let object = self.heap.get_mut(o);
         match (&mut object.kind, key) {
@@ -1527,6 +1691,13 @@ impl Vm {
             self.realm.number_proto,
             self.realm.boolean_proto,
             self.realm.eval,
+            self.realm.regexp_proto,
+            self.realm.regexp_ctor,
+            self.realm.date_proto,
+            self.realm.object_to_source,
+            self.realm.dollar,
+            self.realm.unit_value_ctor,
+            self.realm.unit_value_proto,
         ];
         roots.extend(self.realm.error_protos);
         for v in &self.stack {
@@ -2111,6 +2282,17 @@ impl Vm {
         }
     }
 
+    /// A `.jsx` function's text (none for natives and JSXBIN code).
+    pub fn function_source(&self, f: Obj) -> Option<&str> {
+        match &self.heap.get(f).kind {
+            Kind::Closure { code, .. } => {
+                let (source, range) = code.text.as_ref()?;
+                Some(&source[range.clone()])
+            }
+            _ => None,
+        }
+    }
+
     /// Compiles a regular expression (`flags` from "gim").
     pub fn compile_regexp(&mut self, source: Str, flags: &[u16]) -> Result<Rc<Regex>, Value> {
         let Some(flags) = Flags::parse(flags) else {
@@ -2278,7 +2460,13 @@ impl Vm {
             Ok(s) => s,
             Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
         };
-        let code = match crate::compile::compile_script(&script, &mut self.atoms) {
+        self.run_global(&script)
+    }
+
+    /// Runs a script at global scope from inside another (`$.evalFile`,
+    /// `#include`): its result.
+    pub fn run_global(&mut self, script: &crate::ast::Script) -> Result<Value, Value> {
+        let code = match crate::compile::compile_script(script, &mut self.atoms) {
             Ok(c) => c,
             Err(e) => return self.throw(ErrorKind::Syntax, &e.message),
         };

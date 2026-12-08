@@ -662,6 +662,229 @@ fn operator_overloading() {
 }
 
 #[test]
+fn mozilla_extensions() {
+    for (src, result) in [
+        (
+            "return [({}).__proto__ === Object.prototype, [].__proto__ === Array.prototype, ({}).__proto__.__proto__ === null]",
+            "true,true,true",
+        ),
+        (
+            "var p = {k: 1}, o = {}; o.__proto__ = p; return [o.k, p.isPrototypeOf(o)]",
+            "1,true",
+        ),
+        (
+            "try { var a = {}, b = {}; a.__proto__ = b; b.__proto__ = a } catch (e) { return e.name }",
+            "TypeError",
+        ),
+        (
+            "return [({a: 1, b: 2}).__count__, [1, , 3].__count__, ({}).__count__]",
+            "2,2,0",
+        ),
+        (
+            "return [({}).__class__, [].__class__, (function () {}).__class__, new Date(0).__class__, /x/.__class__, Math.__class__]",
+            "Object,Array,Function,Date,RegExp,Math",
+        ),
+        (
+            "return [(function (a, b, c) {}).arity, Math.max.arity, ({}).arity]",
+            "3,2,",
+        ),
+        (
+            "var o = {a: 1}, log = []; o.watch('a', function (id, oldv, newv) { log.push(id + oldv + newv); return newv * 10 }); o.a = 2; o.unwatch('a'); o.a = 3; return log.join() + ' ' + o.a",
+            "a12 3",
+        ),
+        (
+            "var o = {a: 1}; o.watch('a', function (id, o2, n) { this.a = n + 1; return n * 2 }); o.a = 5; return o.a",
+            "10",
+        ),
+        (
+            "var o = {a: 1, f: function (x) {}}, r = o.reflect; return [r.name, r.properties.length, r.properties[0].name, r.properties[0].type, r.properties[0].dataType, r.methods[0].name, r.find('a').name, r.find('zz') === null]",
+            "Object,1,a,readwrite,number,f,a,true",
+        ),
+        (
+            "return [Math.reflect.methods.length > 10, (function g() {}).reflect.name, ({}).reflect.properties.length]",
+            "true,g,0",
+        ),
+        (
+            "var k = []; for (var p in {a: 1}) k.push(p); return k.join()",
+            "a",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+}
+
+#[test]
+fn to_source_and_uneval() {
+    for (src, result) in [
+        (
+            "return ({a: 1, b: 'x', c: [1, 2]}).toSource()",
+            "({a:1, b:\"x\", c:[1, 2]})",
+        ),
+        (
+            "return uneval('a\"b\\n\\t\\\\é\\u0001\\u20ac')",
+            "\"a\\\"b\\n\\t\\\\\\xE9\\x01\\u20AC\"",
+        ),
+        (
+            "return [uneval(null), uneval(undefined), uneval(1 / 3), uneval(true)].join(' ')",
+            "null (void 0) 0.33333333333333 true",
+        ),
+        (
+            "return [[1, , 3].toSource(), ({}).toSource(), [].toSource(), ({a: {b: [{}]}}).toSource()].join(' ')",
+            "[1, , 3] ({}) [] ({a:{b:[{}]}})",
+        ),
+        (
+            "var o = {x: 1}; o.o = o; return o.toSource()",
+            "({x:1, o:{}})",
+        ),
+        (
+            "return [new Date(0).toSource(), /x/g.toSource(), (5).toSource(), 's'.toSource(), true.toSource()].join(' ')",
+            "(new Date(0)) /x/g (new Number(5)) (new String(\"s\")) (new Boolean(true))",
+        ),
+        (
+            "return ({'a b': 1, 2: 3, 'if': 4, $x: 5}).toSource()",
+            "({\"a b\":1, 2:3, \"if\":4, $x:5})",
+        ),
+        (
+            "return new TypeError('m').toSource().indexOf('(new TypeError(\"m\", ')",
+            "0",
+        ),
+        (
+            "function C() { this.a = 1 } C.prototype.b = 2; return new C().toSource()",
+            "({a:1})",
+        ),
+        (
+            "function U() {} U.prototype.toSource = function () { return 'U!' }; return uneval([new U()])",
+            "[U!]",
+        ),
+        (
+            "return [String(Math.max), Math.max.toSource()].join('|')",
+            "function max() {\n    [native code]\n}|function max() {\n    [native code]\n}",
+        ),
+        (
+            "function f(a, b) { return a+b; /* c */ } return f.toString()",
+            "\nfunction f(a, b) { return a+b; /* c */ }\n",
+        ),
+        (
+            "var g = function (x) { return x }; return g.toSource()",
+            "function (x) { return x }",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+}
+
+#[test]
+fn dollar_object() {
+    for (src, result) in [
+        (
+            "return [$.version, $.build, $.engineName, $.decimalPoint, $.global === this, $.fileName, $.buildDate.getFullYear()]",
+            "4.5.6,80.1060872,main,.,true,test.jsx,2016",
+        ),
+        ("var a = 1;\nreturn $.line", "2"),
+        (
+            "function inner() { return $.stack } return inner()",
+            "[test.jsx]\ninner()\n",
+        ),
+        (
+            "$.setenv('BAE_TEST_X', 'v'); return [$.getenv('BAE_TEST_X'), $.getenv('BAE_TEST_NOPE_42')]",
+            "v,",
+        ),
+        (
+            "$.hiresTimer; $.sleep(20); var t = $.hiresTimer; return t >= 15000 && t < 2000000",
+            "true",
+        ),
+        (
+            "$.gc(); return typeof $.os + typeof $.locale + typeof $.includePath",
+            "stringstringstring",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+    let mut e = Engine::new();
+    e.run("$.write('a', 1); $.writeln('b'); $.writeln()", "w.jsx")
+        .unwrap();
+    assert_eq!(e.vm.output, "a1b\n\n");
+}
+
+#[test]
+fn includes_and_eval_file() {
+    let dir = std::env::temp_dir().join(format!("bae-es-include-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("lib")).unwrap();
+    std::fs::write(
+        dir.join("lib/util.jsx"),
+        "function twice(x) { return 2 * x } var loadedFrom = $.fileName; 7",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("other.jsx"),
+        "\u{FEFF}var other = 'o'; other + '!'",
+    )
+    .unwrap();
+    let main = dir.join("main.jsx");
+    let mut e = Engine::new();
+    let v = e
+        .run(
+            "#targetengine 'panel'\n#includepath 'lib'\n#include 'util.jsx'\nreturn [twice(4), /util\\.jsx$/.test(loadedFrom), $.fileName === loadedFrom, $.engineName, $.evalFile('other.jsx'), other].join()",
+            &main.to_string_lossy(),
+        )
+        .unwrap();
+    assert_eq!(e.display(&v), "8,true,false,panel,o!,o");
+    let Err(err) = Engine::new().run("#include 'nope.jsx'\n1", &main.to_string_lossy()) else {
+        panic!("a missing include should fail");
+    };
+    assert!(err.message.contains("nope.jsx"), "{}", err.message);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn unit_values() {
+    for (src, result) in [
+        (
+            "var u = new UnitValue(1, 'in'); return [u.value, u.type, String(u), u.as('pt'), u.as('px'), u.as('cm').toFixed(2)]",
+            "1,in,1 in,72,72,2.54",
+        ),
+        (
+            "var u = UnitValue('2.5 cm'); return [u.value, u.type, String(new UnitValue('12pt'))]",
+            "2.5,cm,12 pt",
+        ),
+        (
+            "var u = new UnitValue(1, 'inches'); var ok = u.convert('mm'); return [ok, u.value.toFixed(1), u.type, u.convert('furlongs')]",
+            "true,25.4,mm,false",
+        ),
+        (
+            "return [String(new UnitValue(1, 'in') + new UnitValue(72, 'pt')), String(new UnitValue(1, 'in') + 1), String(2 + new UnitValue(1, 'cm'))]",
+            "2 in,2 in,3 cm",
+        ),
+        (
+            "return [String(new UnitValue(2, 'cm') * 3), String(3 * new UnitValue(2, 'cm')), String(new UnitValue(4, 'cm') / 2), new UnitValue(4, 'cm') / new UnitValue(2, 'cm')]",
+            "6 cm,6 cm,2 cm,2",
+        ),
+        (
+            "return [String(new UnitValue(5, 'pt') - 2), String(10 - new UnitValue(4, 'pt')), String(-new UnitValue(2, 'cm'))]",
+            "3 pt,6 pt,-2 cm",
+        ),
+        (
+            "return [new UnitValue(1, 'in') == new UnitValue(72, 'pt'), new UnitValue(1, 'in') < new UnitValue(3, 'cm'), new UnitValue(1, 'mm') > new UnitValue(1, 'pt')]",
+            "true,true,true",
+        ),
+        (
+            "var u = new UnitValue(1, 'foo'); return [u.type, isNaN(u.as('pt')), new UnitValue(50, '%').as('pt'), new UnitValue().value]",
+            "?,true,0.5,0",
+        ),
+        (
+            "UnitValue.baseUnit = new UnitValue(1 / 300, 'in'); return new UnitValue(300, 'px').as('in')",
+            "1",
+        ),
+        (
+            "return [new UnitValue(2, 'cm').toSource(), uneval([new UnitValue(1, 'pt')])]",
+            "(new UnitValue(2, \"cm\")),[(new UnitValue(1, \"pt\"))]",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+}
+
+#[test]
 fn eval_with_and_globals() {
     assert_eq!(
         run("var o = eval('({a: 1, b: [2, 3]})'); return o.b[1]"),

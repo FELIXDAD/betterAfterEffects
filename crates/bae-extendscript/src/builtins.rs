@@ -10,9 +10,15 @@ use crate::number::{
 use crate::vm::{ErrorKind, NativeCall, NativeFn, Vm, str_value};
 
 mod date;
+mod dollar;
 mod global;
+mod reflect;
 mod regexp;
+mod source;
+mod unit_value;
 
+pub(crate) use dollar::{dollar_property, find_file, run_file};
+pub(crate) use reflect::reflection;
 pub(crate) use regexp::{regexp_exec, regexp_static};
 
 type R = Result<Value, Value>;
@@ -72,6 +78,10 @@ pub fn install(vm: &mut Vm) {
     regexp::install(vm);
     date::install(vm);
     global::install(vm);
+    reflect::install(vm);
+    source::install(vm);
+    dollar::install(vm);
+    unit_value::install(vm);
     number(vm);
     boolean(vm);
     math(vm);
@@ -172,12 +182,13 @@ fn function(vm: &mut Vm) {
         let Value::Object(o) = &c.this else {
             unreachable!()
         };
-        let n = vm.get(*o, Key::Atom(vm.names.name))?;
-        let n = vm.to_str(&n)?.to_rust();
-        // No body text: a JSXBIN function never shows its source.
-        Ok(str_value(&format!(
-            "function {n}() {{\n    [native code]\n}}"
-        )))
+        // AE gives a `.jsx` function's text with a line break before and
+        // after it.
+        let text = source::function_text(vm, *o)?;
+        Ok(str_value(&match vm.function_source(*o) {
+            Some(_) => format!("\n{text}\n"),
+            None => text,
+        }))
     });
 }
 

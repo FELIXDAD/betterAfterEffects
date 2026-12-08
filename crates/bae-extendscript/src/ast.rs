@@ -24,6 +24,8 @@ pub type Name = Arc<str>;
 pub struct Script {
     pub body: Vec<Stmt>,
     pub directives: Vec<Directive>,
+    /// The `.jsx` text (its functions' `toString`); none for JSXBIN.
+    pub source: Option<Arc<str>>,
 }
 
 /// A preprocessor directive: `#name argument` or `//@name argument`.
@@ -45,6 +47,8 @@ pub struct Function {
     pub body: Vec<Stmt>,
     /// The line of the `function` keyword.
     pub line: u32,
+    /// Where the function's text is in the script's `source` (bytes).
+    pub text: Option<std::ops::Range<usize>>,
 }
 
 #[derive(Clone, PartialEq)]

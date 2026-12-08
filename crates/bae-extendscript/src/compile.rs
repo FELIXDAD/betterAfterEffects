@@ -186,6 +186,8 @@ pub struct Code {
     pub is_eval: bool,
     /// Names of the variables kept in registers (for error messages).
     pub locals: Vec<(Reg, Atom)>,
+    /// The function's `.jsx` text: the script source and its range.
+    pub text: Option<(Arc<str>, std::ops::Range<usize>)>,
 }
 
 /// A regular expression literal, compiled the first time it runs.
@@ -581,6 +583,8 @@ struct FnCompiler<'a> {
     /// Script and eval code: where expression statements leave their
     /// value (the script's result), while it can still matter.
     completion: Option<Reg>,
+    /// The `.jsx` source the functions inside are in.
+    source: Option<Arc<str>>,
 }
 
 type R<T> = Result<T, SyntaxError>;
@@ -599,8 +603,9 @@ pub fn compile_script(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
         params: Vec::new(),
         body: script.body.clone(),
         line: script.body.first().map_or(1, |s| s.line),
+        text: None,
     };
-    compile_function(&f, atoms, &[], true, false)
+    compile_function(&f, atoms, &[], true, false, script.source.as_ref())
 }
 
 /// Compiles eval code running in a caller's scope (looked up by name).
@@ -610,8 +615,9 @@ pub fn compile_eval(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
         params: Vec::new(),
         body: script.body.clone(),
         line: script.body.first().map_or(1, |s| s.line),
+        text: None,
     };
-    compile_function(&f, atoms, &[], false, true)
+    compile_function(&f, atoms, &[], false, true, script.source.as_ref())
 }
 
 fn compile_function(
@@ -620,6 +626,7 @@ fn compile_function(
     outer: &[Scope],
     is_script: bool,
     is_eval: bool,
+    source: Option<&Arc<str>>,
 ) -> R<Rc<Code>> {
     let info = analyze(&f.params, &f.body);
     let dynamic = info.dynamic || is_eval || outer.last().is_some_and(|s| s.dynamic);
@@ -648,7 +655,9 @@ fn compile_function(
             is_script,
             is_eval,
             locals: Vec::new(),
+            text: source.cloned().zip(f.text.clone()),
         },
+        source: source.cloned(),
         atoms,
         scopes: outer,
         names: HashMap::new(),
@@ -884,7 +893,8 @@ impl FnCompiler<'_> {
                 });
             }
         }
-        let code = compile_function(f, self.atoms, &scopes, false, false)?;
+        let source = self.source.clone();
+        let code = compile_function(f, self.atoms, &scopes, false, false, source.as_ref())?;
         self.code.functions.push(code);
         Ok(self.code.functions.len() as u32 - 1)
     }

@@ -207,9 +207,14 @@ impl Enc {
 }
 
 /// The tree with every line set to 0 (JSXBIN keeps the lines of a source
-/// these tests do not have).
+/// these tests do not have) and no function text ranges (JSXBIN has no
+/// text).
 fn shape(body: &[crate::ast::Stmt]) -> String {
-    let text = format!("{body:?}");
+    let mut text = format!("{body:?}");
+    while let Some(at) = text.find("text: Some(") {
+        let end = at + text[at..].find(')').unwrap() + 1;
+        text.replace_range(at..end, "text: None");
+    }
     let mut out = String::with_capacity(text.len());
     let mut rest = text.as_str();
     while let Some(at) = rest.find("line: ") {

@@ -20,6 +20,8 @@ mod parser;
 mod regexp;
 pub mod vm;
 
+use std::path::Path;
+
 pub use heap::{Obj, Value};
 pub use parser::{SyntaxError, parse};
 pub use vm::{ErrorKind, NativeCall, NativeFn, Vm};
@@ -92,9 +94,49 @@ impl Engine {
         let code = compile::compile_script(&script, &mut self.vm.atoms)
             .map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?;
         self.vm.file = file.into();
-        self.vm
-            .run_script(code)
+        self.directives(&script.directives)
+            .and_then(|()| self.vm.run_script(code))
             .map_err(|thrown| self.script_error(&thrown, file, jsxbin))
+    }
+
+    /// The preprocessor directives: `#include` files run first, in order,
+    /// at global scope; `#includepath`, `#targetengine` and `#strict` set
+    /// `$`; `#target`, `#script` and `#engine` change nothing here.
+    fn directives(&mut self, directives: &[ast::Directive]) -> Result<(), Value> {
+        for d in directives {
+            match d.name.as_str() {
+                "include" => {
+                    let Some(path) = builtins::find_file(&self.vm, Path::new(&d.argument)) else {
+                        return self.vm.throw(
+                            vm::ErrorKind::Io,
+                            &format!("File or folder does not exist: {}", d.argument),
+                        );
+                    };
+                    builtins::run_file(&mut self.vm, &path)?;
+                }
+                "includepath" => {
+                    let here = Path::new(&*self.vm.file).parent().map(Path::to_owned);
+                    self.vm.include_path = d
+                        .argument
+                        .split(';')
+                        .filter(|p| !p.is_empty())
+                        .map(|p| match &here {
+                            Some(h) => h.join(p),
+                            None => p.into(),
+                        })
+                        .collect();
+                }
+                "targetengine" => self.vm.engine_name = d.argument.clone(),
+                "strict" => {
+                    let on = Value::Bool(d.argument.eq_ignore_ascii_case("on"));
+                    let d = self.vm.realm.dollar;
+                    let key = heap::Key::Atom(self.vm.atoms.intern_str("strict"));
+                    self.vm.put(d, key, on)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// A thrown value as an error: an Error's name, message, line and
