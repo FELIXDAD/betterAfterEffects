@@ -95,6 +95,8 @@ pub struct Realm {
     pub object_to_source: Obj,
     /// `$`, whose `fileName`, `line`, `stack` … are read as they are now.
     pub dollar: Obj,
+    pub unit_value_ctor: Obj,
+    pub unit_value_proto: Obj,
 }
 
 /// Atoms the VM uses itself.
@@ -257,6 +259,8 @@ impl Vm {
             date_proto,
             object_to_source: global,
             dollar: global,
+            unit_value_ctor: global,
+            unit_value_proto: global,
         };
         let mut vm = Vm {
             heap,
@@ -1692,6 +1696,8 @@ impl Vm {
             self.realm.date_proto,
             self.realm.object_to_source,
             self.realm.dollar,
+            self.realm.unit_value_ctor,
+            self.realm.unit_value_proto,
         ];
         roots.extend(self.realm.error_protos);
         for v in &self.stack {

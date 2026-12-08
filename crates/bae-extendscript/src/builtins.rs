@@ -15,6 +15,7 @@ mod global;
 mod reflect;
 mod regexp;
 mod source;
+mod unit_value;
 
 pub(crate) use dollar::{dollar_property, find_file, run_file};
 pub(crate) use reflect::reflection;
@@ -80,6 +81,7 @@ pub fn install(vm: &mut Vm) {
     reflect::install(vm);
     source::install(vm);
     dollar::install(vm);
+    unit_value::install(vm);
     number(vm);
     boolean(vm);
     math(vm);

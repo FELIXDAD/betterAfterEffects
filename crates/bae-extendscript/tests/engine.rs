@@ -837,6 +837,54 @@ fn includes_and_eval_file() {
 }
 
 #[test]
+fn unit_values() {
+    for (src, result) in [
+        (
+            "var u = new UnitValue(1, 'in'); return [u.value, u.type, String(u), u.as('pt'), u.as('px'), u.as('cm').toFixed(2)]",
+            "1,in,1 in,72,72,2.54",
+        ),
+        (
+            "var u = UnitValue('2.5 cm'); return [u.value, u.type, String(new UnitValue('12pt'))]",
+            "2.5,cm,12 pt",
+        ),
+        (
+            "var u = new UnitValue(1, 'inches'); var ok = u.convert('mm'); return [ok, u.value.toFixed(1), u.type, u.convert('furlongs')]",
+            "true,25.4,mm,false",
+        ),
+        (
+            "return [String(new UnitValue(1, 'in') + new UnitValue(72, 'pt')), String(new UnitValue(1, 'in') + 1), String(2 + new UnitValue(1, 'cm'))]",
+            "2 in,2 in,3 cm",
+        ),
+        (
+            "return [String(new UnitValue(2, 'cm') * 3), String(3 * new UnitValue(2, 'cm')), String(new UnitValue(4, 'cm') / 2), new UnitValue(4, 'cm') / new UnitValue(2, 'cm')]",
+            "6 cm,6 cm,2 cm,2",
+        ),
+        (
+            "return [String(new UnitValue(5, 'pt') - 2), String(10 - new UnitValue(4, 'pt')), String(-new UnitValue(2, 'cm'))]",
+            "3 pt,6 pt,-2 cm",
+        ),
+        (
+            "return [new UnitValue(1, 'in') == new UnitValue(72, 'pt'), new UnitValue(1, 'in') < new UnitValue(3, 'cm'), new UnitValue(1, 'mm') > new UnitValue(1, 'pt')]",
+            "true,true,true",
+        ),
+        (
+            "var u = new UnitValue(1, 'foo'); return [u.type, isNaN(u.as('pt')), new UnitValue(50, '%').as('pt'), new UnitValue().value]",
+            "?,true,0.5,0",
+        ),
+        (
+            "UnitValue.baseUnit = new UnitValue(1 / 300, 'in'); return new UnitValue(300, 'px').as('in')",
+            "1",
+        ),
+        (
+            "return [new UnitValue(2, 'cm').toSource(), uneval([new UnitValue(1, 'pt')])]",
+            "(new UnitValue(2, \"cm\")),[(new UnitValue(1, \"pt\"))]",
+        ),
+    ] {
+        assert_eq!(run(src), result, "{src}");
+    }
+}
+
+#[test]
 fn eval_with_and_globals() {
     assert_eq!(
         run("var o = eval('({a: 1, b: [2, 3]})'); return o.b[1]"),
