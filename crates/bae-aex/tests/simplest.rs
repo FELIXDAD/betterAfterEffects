@@ -77,7 +77,10 @@ fn an_installed_plugin_is_registered_and_renders() {
         "{:?}",
         pixels[0]
     );
-    // The cache describes it on the next start without running it.
+    // The cache describes it on the next start without running it: the
+    // cache is not written again.
+    let cache = folder.join("cache.json");
+    let written = std::fs::metadata(&cache).unwrap().modified().unwrap();
     let again = AppEffectRegistries {
         definitions: Arc::new(Registry::default()),
         effects: Arc::new(Registry::default()),
@@ -85,10 +88,14 @@ fn an_installed_plugin_is_registered_and_renders() {
     let done = register_installed(
         &again,
         &Notices::default(),
-        std::path::Path::new("/nonexistent/runner"),
-        &folder.join("cache.json"),
+        &runner,
+        &cache,
         std::slice::from_ref(&folder),
     );
     assert_eq!(done.effects, 1, "{:?}", done.problems);
+    assert_eq!(
+        std::fs::metadata(&cache).unwrap().modified().unwrap(),
+        written
+    );
     std::fs::remove_dir_all(&folder).unwrap();
 }

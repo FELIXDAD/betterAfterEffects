@@ -146,8 +146,8 @@ impl AexEffect {
     }
 
     /// The parameter values at this frame, in the plug-in's order; points in
-    /// the frame's pixels (`s` render pixels each). A value BAE does not
-    /// have keeps the plug-in's own.
+    /// AE's downsampled layer pixels (`s` layer pixels each, 2 at half
+    /// resolution). A value BAE does not have keeps the plug-in's own.
     fn values(&self, params: &EffectParams<'_>, s: f64) -> Vec<ParamValue> {
         self.params
             .iter()
@@ -238,7 +238,7 @@ impl AexEffect {
             width: w,
             height: h,
             depth,
-            scale: s.min(1.0),
+            scale: 1.0 / s,
         };
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         params.effect.path.as_str().hash(&mut hasher);
