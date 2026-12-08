@@ -358,7 +358,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
         .map(|c| std::str::from_utf8(c.data).ok());
     let mut part = |flag| match sspc.u8(flag)? {
         0 => Some(""),
-        1 => names.next().flatten().filter(|s| !s.contains(['/', '\\'])),
+        1 => names.next().flatten(),
         _ => None,
     };
     let prefix = part(186)?;
