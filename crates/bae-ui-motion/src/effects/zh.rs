@@ -2,7 +2,12 @@
 //! see `bae_ui::i18n`; AE's Simplified Chinese UI terms).
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    (
+        "Click to select, Shift-click to add, Alt-click to remove",
+        "单击选择，Shift 加选，Alt 移除",
+    ),
     ("Source channels unavailable", "当前帧没有可用的素材通道"),
+    ("Layers", "图层"),
     ("Copy source", "复制源通道"),
     ("No object selected", "尚未选择物体"),
     (

@@ -78,7 +78,7 @@ fn motion_blur_preview_and_export() {
             .evaluate_comp(stage, &comp, rate.frame_to_time(frame))
             .unwrap();
         preview
-            .frame(&resources, stage, &ec, 1, None, false)
+            .frame(&resources, stage, &ec, [1; 2], None, false)
             .unwrap();
         let published = registry.get(preview.viewport()).unwrap();
         let pixels = bae_gpu::transfer::read_texture(&gpu, published.view.texture()).unwrap();
@@ -207,7 +207,7 @@ fn nested_switches_update_the_same_preview_frame_and_exported_png() {
         settings.set("composition.switches_affect_nested_comps", enabled);
         prefs.set(settings).unwrap();
         preview
-            .frame(&resources, &stage, &ec, 1, None, false)
+            .frame(&resources, &stage, &ec, [1; 2], None, false)
             .unwrap();
         let published = registry.get(preview.viewport()).unwrap();
         let pixels = bae_gpu::transfer::read_texture(&gpu, published.view.texture()).unwrap();

@@ -568,6 +568,20 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
         project_path: None,
         project_name: Some(file_name.to_owned()),
     });
+    if let Some(depth) = root
+        .iter()
+        .find(|c| c.is(b"nnhd"))
+        .and_then(|c| c.data.get(24))
+        .and_then(|&i| ["8", "16", "32"].get(usize::from(i)))
+    {
+        let mut spec = PrimSpec::def(PrimType::PROJECT);
+        set(&mut spec, "bit_depth", Value::Enum((*depth).to_owned()));
+        doc.prims.push(PrimTree {
+            name: "project".into(),
+            spec,
+            children: Vec::new(),
+        });
+    }
     let folders = reader.folders();
     let assets = reader.assets();
     let comps = reader.comps();
@@ -654,6 +668,16 @@ impl<'a> Reader<'a> {
                         };
                         set(&mut t.spec, "kind", Value::Enum(kind.into()));
                         if let Some(file) = &f.file {
+                            if std::path::Path::new(&file.path)
+                                .extension()
+                                .is_some_and(|e| e.eq_ignore_ascii_case("exr"))
+                            {
+                                set(
+                                    &mut t.spec,
+                                    bae_model::asset::EXR_ROOT_RGBA,
+                                    Value::Bool(true),
+                                );
+                            }
                             set(
                                 &mut t.spec,
                                 "file:original",
@@ -2439,6 +2463,21 @@ impl Effects<'_> {
         report: &mut Vec<ReportItem>,
     ) {
         match mn {
+            "Cryptomatte-0001" | "EXtractoR-0013" => {
+                if let Some(value) = exr_effects::decode(mn, data) {
+                    set(
+                        spec,
+                        if mn == "Cryptomatte-0001" {
+                            "param:0001"
+                        } else {
+                            "param:0013"
+                        },
+                        value,
+                    );
+                } else {
+                    unsupported(report, path, Some(mn), NOT_READ_YET);
+                }
+            }
             "ADBE CurvesCustom-0001" => match curve_points(data) {
                 Some(points) if points.is_empty() => {}
                 Some(points) => set(spec, "param:0001", Value::FloatList(points)),
@@ -2570,6 +2609,8 @@ impl Effects<'_> {
         }
     }
 }
+
+mod exr_effects;
 
 /// Curves' data: a header, five 256-entry tables (AE's computed curve for
 /// RGB, red, green, blue, alpha), then per channel up to 16 points as u16

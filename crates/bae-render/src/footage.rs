@@ -31,11 +31,7 @@ mod imp {
         pub fn get(
             &self,
             path: &Path,
-            _asset: &bae_model::PrimPath,
-            _revision: i64,
-            _sequence: Option<bae_model::FrameRate>,
-            _alphabetical: bool,
-            _psd_layer: Option<bae_model::psd::LayerImage>,
+            _footage: &crate::input::FootageRef,
         ) -> Result<Arc<dyn LayerSource>, String> {
             Err(format!(
                 "footage {}: bae-render was built without the `media` feature",
@@ -270,7 +266,7 @@ mod imp {
         library: Arc<MediaLibrary>,
         gpu: Arc<MediaGpu>,
         revisions: FxHashMap<bae_model::PrimPath, i64>,
-        sources: FxHashMap<(PathBuf, OpenOptions), Result<Arc<FootageSource>, String>>,
+        sources: FxHashMap<(PathBuf, OpenOptions, bool), Result<Arc<FootageSource>, String>>,
     }
 
     /// The library of renderers on `gpu` that were not given one: the
@@ -333,18 +329,20 @@ mod imp {
         pub fn get(
             &mut self,
             path: &Path,
-            asset: &bae_model::PrimPath,
-            revision: i64,
-            sequence: Option<FrameRate>,
-            alphabetical: bool,
-            psd_layer: Option<bae_model::psd::LayerImage>,
+            footage: &crate::input::FootageRef,
         ) -> Result<Arc<dyn LayerSource>, String> {
-            if self.revisions.insert(asset.clone(), revision).unwrap_or(0) != revision {
-                self.sources.retain(|(file, _), _| file != path);
+            let revision = footage.file_revision;
+            if self
+                .revisions
+                .insert(footage.asset.clone(), revision)
+                .unwrap_or(0)
+                != revision
+            {
+                self.sources.retain(|(file, ..), _| file != path);
                 self.library.invalidate(path);
             }
-            let options = open_options(sequence, alphabetical, psd_layer);
-            let key = (path.to_path_buf(), options);
+            let options = open_options(footage.sequence, footage.alphabetical, footage.psd_layer);
+            let key = (path.to_path_buf(), options, footage.exr_root_rgba);
             if let Some(entry) = self.sources.get(&key) {
                 return entry.clone().map(|s| s as Arc<dyn LayerSource>);
             }
@@ -354,7 +352,10 @@ mod imp {
                 path,
                 options,
             )
-            .map(Arc::new)
+            .map(|mut source| {
+                source.request.exr_root_rgba = footage.exr_root_rgba;
+                Arc::new(source)
+            })
             .map_err(|e| e.to_string());
             self.sources.insert(key, entry.clone());
             entry.map(|s| s as Arc<dyn LayerSource>)
@@ -370,6 +371,7 @@ mod imp {
                 .get(&(
                     path.clone(),
                     open_options(footage.sequence, footage.alphabetical, footage.psd_layer),
+                    footage.exr_root_rgba,
                 ))?
                 .as_ref()
                 .ok()?;
@@ -380,7 +382,7 @@ mod imp {
 
         /// Forgets open files (they changed on disk or were relinked).
         pub fn clear(&mut self) {
-            for (path, _) in self.sources.keys() {
+            for (path, ..) in self.sources.keys() {
                 self.library.invalidate(path);
             }
             self.sources.clear();

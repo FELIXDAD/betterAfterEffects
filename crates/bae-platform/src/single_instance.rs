@@ -15,6 +15,8 @@
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read as _, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Errors acquiring the instance lock.
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +45,15 @@ pub struct SingleInstance {
     pid_path: PathBuf,
     /// Where later launches reach this one.
     channel: Channel,
+    /// The thread [`Self::serve`] started.
+    server: Option<Server>,
+}
+
+/// The thread handing later launches' paths over, and its stop flag.
+#[derive(Debug)]
+struct Server {
+    stop: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
 }
 
 impl SingleInstance {
@@ -81,13 +92,18 @@ impl SingleInstance {
             lock_path,
             pid_path,
             channel: Channel::new(dir, name),
+            server: None,
         })
     }
 
     /// Hands every later launch's paths to `open` on a background thread
-    /// (empty when it was started without any: bring the window forward).
-    pub fn serve(&self, open: impl Fn(Vec<PathBuf>) + Send + 'static) -> io::Result<()> {
-        self.channel.serve(Box::new(open))
+    /// (empty when it was started without any: bring the window forward),
+    /// until the instance is dropped.
+    pub fn serve(&mut self, open: impl Fn(Vec<PathBuf>) + Send + 'static) -> io::Result<()> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread = self.channel.serve(Box::new(open), stop.clone())?;
+        self.server = Some(Server { stop, thread });
+        Ok(())
     }
 
     /// Path of the lock file.
@@ -98,6 +114,17 @@ impl SingleInstance {
 
 impl Drop for SingleInstance {
     fn drop(&mut self) {
+        // No launch may reach an instance that is going away: the server
+        // stops (a connection of its own wakes it; it may take a few
+        // tries while it creates the next pipe) before the lock is released.
+        if let Some(server) = self.server.take() {
+            server.stop.store(true, Ordering::Release);
+            while !server.thread.is_finished() {
+                let _ = self.channel.send(&[]);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            let _ = server.thread.join();
+        }
         let _ = std::fs::remove_file(&self.pid_path);
         #[cfg(unix)]
         let _ = std::fs::remove_file(&self.channel.0);
@@ -130,7 +157,7 @@ impl Channel {
         Channel(dir.join(format!("{name}.sock")))
     }
 
-    fn serve(&self, open: Open) -> io::Result<()> {
+    fn serve(&self, open: Open, stop: Arc<AtomicBool>) -> io::Result<std::thread::JoinHandle<()>> {
         use std::os::unix::net::UnixListener;
         // Left by an instance that crashed: this one holds the lock now.
         let _ = std::fs::remove_file(&self.0);
@@ -139,13 +166,15 @@ impl Channel {
             .name("bae-single-instance".into())
             .spawn(move || {
                 for mut stream in listener.incoming().flatten() {
+                    if stop.load(Ordering::Acquire) {
+                        return;
+                    }
                     let mut message = Vec::new();
                     if stream.read_to_end(&mut message).is_ok() {
                         open(decode(&message));
                     }
                 }
-            })?;
-        Ok(())
+            })
     }
 
     fn send(&self, message: &[u8]) -> io::Result<()> {
@@ -190,7 +219,7 @@ impl Channel {
         Channel(pipe.encode_utf16().chain([0]).collect())
     }
 
-    fn serve(&self, open: Open) -> io::Result<()> {
+    fn serve(&self, open: Open, stop: Arc<AtomicBool>) -> io::Result<std::thread::JoinHandle<()>> {
         let pipe = self.0.clone();
         let first = create_pipe(&pipe)?;
         std::thread::Builder::new()
@@ -200,6 +229,11 @@ impl Channel {
                 loop {
                     let current = next;
                     let connected = connect_pipe(&current);
+                    // Stopping: `current` closes here and no next pipe is
+                    // made, so no launch reaches this instance any more.
+                    if stop.load(Ordering::Acquire) {
+                        return;
+                    }
                     // The next client finds a pipe while this one is read.
                     next = match create_pipe(&pipe) {
                         Ok(next) => next,
@@ -219,8 +253,7 @@ impl Channel {
                         open(decode(&wide));
                     }
                 }
-            })?;
-        Ok(())
+            })
     }
 
     fn send(&self, message: &[u8]) -> io::Result<()> {
@@ -335,7 +368,7 @@ mod tests {
     #[test]
     fn later_launches_forward_their_paths() {
         let dir = tempfile::tempdir().unwrap();
-        let running = SingleInstance::acquire(dir.path(), "bae-test").unwrap();
+        let mut running = SingleInstance::acquire(dir.path(), "bae-test").unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         running.serve(move |paths| tx.send(paths).unwrap()).unwrap();
         let paths = [dir.path().join("工程 一.bae"), dir.path().join("Film.aep")];

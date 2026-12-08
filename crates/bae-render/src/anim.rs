@@ -213,6 +213,7 @@ impl AnimEvaluator {
         FootageRef {
             name: crate::input::item_name_of(stage, item),
             file_revision: view.as_ref().map_or(0, bae_model::asset::file_revision),
+            exr_root_rgba: view.as_ref().is_some_and(bae_model::asset::exr_root_rgba),
             psd_layer: None,
             file,
             size: (size[0] > 0 && size[1] > 0).then_some(size),
@@ -828,6 +829,7 @@ impl AnimEvaluator {
                         serde_json::to_vec(doc).unwrap_or_default().hash(h);
                     }
                     hash_prims(&l.text_animators, h);
+                    l.text_fill_and_stroke.hash(h);
                     // Per-character 3D draws the characters as planes.
                     l.switches.per_char_3d.hash(h);
                     // Text on a path: its options and the mask's shape.
@@ -906,6 +908,9 @@ impl AnimEvaluator {
                     file_revision: stage
                         .prim(asset)
                         .map_or(0, |v| bae_model::asset::file_revision(&v)),
+                    exr_root_rgba: stage
+                        .prim(asset)
+                        .is_some_and(|v| bae_model::asset::exr_root_rgba(&v)),
                     psd_layer: stage
                         .prim(asset)
                         .and_then(|v| bae_model::psd::LayerImage::from_asset(&v)),
@@ -1120,6 +1125,7 @@ fn same_drawing(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
             }
             LayerKind::Text => {
                 a.text == b.text
+                    && a.text_fill_and_stroke == b.text_fill_and_stroke
                     && a.switches.per_char_3d == b.switches.per_char_3d
                     && a.text_animators == b.text_animators
                     && a.text_path == b.text_path

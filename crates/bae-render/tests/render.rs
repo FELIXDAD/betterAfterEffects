@@ -485,6 +485,7 @@ fn footage_png_is_sampled_with_straight_alpha_premultiplied() {
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/img"),
             name: "img".into(),
+            exr_root_rgba: false,
             psd_layer: None,
             file_revision: 0,
             file: Some(path),
@@ -564,6 +565,7 @@ fn movie_footage_decodes_downscaled_at_half_resolution() {
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/clip"),
             name: "clip".into(),
+            exr_root_rgba: false,
             psd_layer: None,
             file_revision: 0,
             file: Some(path),
@@ -647,6 +649,7 @@ fn renderers_on_one_gpu_share_footage_decoders() {
                 LayerContent::Footage(bae_render::FootageRef {
                     asset: p(&format!("/assets/clip{i}")),
                     name: format!("clip{i}"),
+                    exr_root_rgba: false,
                     psd_layer: None,
                     file_revision: 0,
                     file: Some(path.clone()),
@@ -704,6 +707,7 @@ fn photoshop_masks_reach_the_frame_cache_and_gpu() {
             sequence: None,
             alphabetical: false,
             file_revision: 0,
+            exr_root_rgba: false,
             psd_layer: Some(LayerImage {
                 key: LayerKey::Id(id),
                 canvas: false,
@@ -784,6 +788,7 @@ fn frame_mix_blends_neighbouring_sequence_frames() {
         LayerContent::Footage(bae_render::FootageRef {
             asset: p("/assets/seq"),
             name: "seq".into(),
+            exr_root_rgba: false,
             psd_layer: None,
             file_revision: 0,
             file: Some(dir.path().join("seq_0000.png")),
@@ -1044,6 +1049,7 @@ fn bicubic_sampling_matches_ae() {
             LayerContent::Footage(bae_render::FootageRef {
                 asset: p("/assets/img"),
                 name: "img".into(),
+                exr_root_rgba: false,
                 psd_layer: None,
                 file_revision: 0,
                 file: Some(path.clone()),
@@ -1107,6 +1113,7 @@ fn missing_and_unreadable_footage_draws_colour_bars() {
             LayerContent::Footage(bae_render::FootageRef {
                 asset: p("/assets/clip"),
                 name: "clip.mov".into(),
+                exr_root_rgba: false,
                 psd_layer: None,
                 file_revision: 0,
                 file: file.clone(),
@@ -1137,5 +1144,87 @@ fn missing_and_unreadable_footage_draws_colour_bars() {
         // The item's size, not the comp's.
         assert_eq!(img.px(75, 10)[3], 0);
         assert_eq!(img.px(10, 38)[3], 0);
+    }
+}
+
+#[test]
+fn rectangular_preview_cells_preserve_the_origin_and_partial_edge_coverage() {
+    let Some(gpu) = gpu() else { return };
+    let mut renderer = Renderer::new(gpu.clone());
+    let mut comp = RenderComp::new(p("/comps/main"), 11, 13);
+    comp.layers
+        .push(solid("red", [1., 0., 0., 1.], [11, 13], [0., 0.]));
+    for (region, steps) in [
+        (IRect::from_size(11, 13), [2, 3]),
+        (IRect::from_size(11, 13), [3, 2]),
+        (IRect::new(5, 4, 11, 13), [3, 2]),
+        (IRect::from_size(11, 13), [1, 99]),
+        (IRect::from_size(11, 13), [99, 1]),
+    ] {
+        let grid = bae_render::DisplayGrid::new(region, steps);
+        let frame = renderer
+            .render_frame(
+                &comp,
+                &RenderRequest {
+                    resolution: Resolution::Custom(steps[0].min(steps[1])),
+                    roi: Some(grid.rect()),
+                    ..RenderRequest::full()
+                },
+            )
+            .unwrap();
+        let target = renderer
+            .output_texture_on_grid(
+                &frame,
+                OutputAlpha::Premultiplied,
+                Default::default(),
+                Some(grid),
+                None,
+            )
+            .unwrap();
+        let rect = target.rect();
+        let [sx, sy] = steps.map(|s| s as i32);
+        assert_eq!(
+            (rect.x0, rect.y0),
+            (region.x0 / sx * sx, region.y0 / sy * sy)
+        );
+        let data = bae_gpu::transfer::read_texture(&gpu, target.view().texture()).unwrap();
+        assert_eq!(
+            target.size(),
+            [rect.width() / steps[0], rect.height() / steps[1]]
+        );
+        for y in 0..data.height {
+            for x in 0..data.width {
+                let px = rect.x0 + x as i32 * sx;
+                let py = rect.y0 + y as i32 * sy;
+                let area = (11 - px).clamp(0, sx) * (13 - py).clamp(0, sy);
+                let alpha = (255. * f64::from(area) / f64::from(sx * sy)).round() as u8;
+                let i = (y * data.bytes_per_row + x * 4) as usize;
+                let got = data.data[i..i + 4].try_into().unwrap();
+                assert!(
+                    close(got, [alpha, 0, 0, alpha], 1),
+                    "{region:?} {steps:?} ({x},{y}) {got:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_custom_resolution_covers_partial_cells_on_the_same_canvas() {
+    for sx in 1..=99i32 {
+        for sy in 1..=99i32 {
+            for region in [IRect::from_size(641, 359), IRect::new(17, 23, 517, 249)] {
+                let rect = bae_render::DisplayGrid::new(region, [sx as u32, sy as u32]).rect();
+                for (lo, hi, start, end, step) in [
+                    (rect.x0, rect.x1, region.x0, region.x1, sx),
+                    (rect.y0, rect.y1, region.y0, region.y1, sy),
+                ] {
+                    assert_eq!(lo % step, 0);
+                    assert_eq!(hi % step, 0);
+                    assert!((0..step).contains(&(start - lo)));
+                    assert!((0..step).contains(&(hi - end)));
+                }
+            }
+        }
     }
 }
