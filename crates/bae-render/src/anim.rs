@@ -115,6 +115,21 @@ pub struct AnimEvaluator {
     /// moves costs no deep clone, hash or JSON per frame. Swept after each
     /// top-level conversion.
     customs: rustc_hash::FxHashMap<PrimPath, (CustomContent, bool)>,
+    /// [`font_revision`] when `customs` were made.
+    fonts: u64,
+}
+
+/// Bumped when the fonts text can use change ([`fonts_changed`]).
+static FONT_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The installed fonts or a project's fonts changed: text layers are laid
+/// out and drawn again (their content hashes change).
+pub fn fonts_changed() {
+    FONT_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn font_revision() -> u64 {
+    FONT_REVISION.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 impl AnimEvaluator {
@@ -137,6 +152,7 @@ impl AnimEvaluator {
             proxies: ProxyUse::None,
             warnings: Vec::new(),
             customs: rustc_hash::FxHashMap::default(),
+            fonts: font_revision(),
         }
     }
 
@@ -328,6 +344,10 @@ impl AnimEvaluator {
             && let Some(preview) = &mut self.preview_audio
         {
             preview.begin(stage, ec);
+        }
+        if depth == 0 && self.fonts != font_revision() {
+            self.fonts = font_revision();
+            self.customs.clear();
         }
         for e in &ec.errors {
             self.warn(format!("{}.{}: {}", e.prim, e.attr, e.message));
@@ -830,6 +850,7 @@ impl AnimEvaluator {
                     }
                     hash_prims(&l.text_animators, h);
                     l.text_fill_and_stroke.hash(h);
+                    font_revision().hash(h);
                     // Per-character 3D draws the characters as planes.
                     l.switches.per_char_3d.hash(h);
                     // Text on a path: its options and the mask's shape.

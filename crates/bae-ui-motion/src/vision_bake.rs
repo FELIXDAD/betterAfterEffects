@@ -167,7 +167,7 @@ struct JobsInner {
 /// in an alert and in its panel).
 pub fn last_failure(resources: &bae_app::Resources) -> Option<String> {
     let jobs = resources.get::<Jobs>()?;
-    let jobs = jobs.0.lock().unwrap_or_else(|e| e.into_inner());
+    let jobs = jobs.0.lock().unwrap();
     jobs.last_failure.clone()
 }
 
@@ -175,7 +175,7 @@ impl Jobs {
     /// The job for `target` (the Object Matte effect, the layer to fill); a
     /// failure is reported once.
     pub(super) fn status(&self, target: &PrimPath) -> Option<Status> {
-        let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut jobs = self.0.lock().unwrap();
         if let Some(job) = jobs.running.iter().find(|j| j.target() == target) {
             return Some(Status::Running {
                 done: job.done,
@@ -188,12 +188,12 @@ impl Jobs {
 
     /// Stops the job for `target` (its partial output is removed).
     pub(super) fn cancel(&self, target: &PrimPath) {
-        let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut jobs = self.0.lock().unwrap();
         jobs.running.retain(|j| j.target() != target);
     }
 
     fn add(&self, job: Job) {
-        let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut jobs = self.0.lock().unwrap();
         let target = job.target().clone();
         jobs.running.retain(|j| j.target() != &target);
         jobs.failed.retain(|(t, _)| t != &target);
@@ -207,7 +207,7 @@ impl bae_ui::DialogHost for Jobs {
     }
 
     fn ui(&self, _: &egui::Context, cx: &mut PanelContext<'_>) {
-        let mut jobs = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut jobs = self.0.lock().unwrap();
         let mut i = 0;
         while i < jobs.running.len() {
             match jobs.running[i].poll(cx) {

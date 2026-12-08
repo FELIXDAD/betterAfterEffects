@@ -13,7 +13,7 @@
 use std::collections::VecDeque;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use bae_agent::http::{self, Endpoint};
 use bae_agent::{
@@ -37,7 +37,7 @@ pub struct EndpointFile {
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    mutex.lock().unwrap()
 }
 
 /// Tool calls waiting for the UI thread (a [`Host`] for `bae-agent`).
