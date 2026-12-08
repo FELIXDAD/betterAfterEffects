@@ -57,7 +57,7 @@ pub struct Placements(Mutex<Vec<Placement>>);
 impl Placements {
     /// This frame's placements, emptying the list for the next.
     pub fn take(&self) -> Vec<Placement> {
-        std::mem::take(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()))
+        std::mem::take(&mut self.0.lock().unwrap())
     }
 }
 
@@ -139,7 +139,8 @@ pub fn install(app: &mut AppBuilder) {
         .params(json!({ "id": key }))
         .order(order as i32)
         .workspace(bae_ui_motion::menus::WORKSPACE);
-        let _ = menu.replace(owner.clone(), format!("menu.window.{key}"), Arc::new(item));
+        menu.replace(owner.clone(), format!("menu.window.{key}"), Arc::new(item))
+            .expect("valid menu id");
         let (panel_key, placements) = (key.clone(), placements.clone());
         let kind = PanelKind::new(title, move |_| {
             Box::new(CepPanel {
@@ -147,7 +148,9 @@ pub fn install(app: &mut AppBuilder) {
                 placements: placements.clone(),
             })
         });
-        let _ = panels.replace(owner.clone(), key.clone(), Arc::new(kind));
+        panels
+            .replace(owner.clone(), key.clone(), Arc::new(kind))
+            .expect("valid panel id");
         tracing::info!(
             "CEP extension {} ({})",
             extension.id,
@@ -174,16 +177,12 @@ impl Panel for CepPanel {
         let rect = ui.available_rect_before_wrap();
         ui.allocate_rect(rect, egui::Sense::hover());
         let covered = bae_ui::panel::modal_open(ui.ctx()) || covered(ui.ctx(), rect, ui.layer_id());
-        self.placements
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(Placement {
-                panel: cx.panel.clone(),
-                key: self.key.clone(),
-                rect,
-                covered,
-            });
+        self.placements.0.lock().unwrap().push(Placement {
+            panel: cx.panel.clone(),
+            key: self.key.clone(),
+            rect,
+            covered,
+        });
     }
 }
 

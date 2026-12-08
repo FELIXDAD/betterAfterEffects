@@ -184,22 +184,30 @@ impl CepViews {
     /// Runs `script` in the page of `panel`.
     pub fn run(&self, panel: &PanelId, script: &str) {
         if let Some(view) = self.views.get(panel) {
-            let _ = view.webview.evaluate_script(script);
+            evaluate(view, script);
         }
     }
 
     /// Runs `script(extension id)` in every page.
     pub fn broadcast(&self, script: impl Fn(&str) -> String) {
         for view in self.views.values() {
-            let _ = view
-                .webview
-                .evaluate_script(&script(&view.loaded.extension.id));
+            evaluate(view, &script(&view.loaded.extension.id));
         }
     }
 
     /// Whether a CEP panel's page is open.
     pub fn is_empty(&self) -> bool {
         self.views.is_empty()
+    }
+}
+
+/// Runs `script` in the view's page.
+fn evaluate(view: &View, script: &str) {
+    if let Err(error) = view.webview.evaluate_script(script) {
+        tracing::warn!(
+            "CEP panel {}: running script in the page failed: {error}",
+            view.loaded.extension.id
+        );
     }
 }
 
@@ -212,13 +220,24 @@ fn show(view: &mut View, state: Option<([f64; 4], bool)>) {
     if let Some([x, y, w, h]) = bounds
         && old_bounds != bounds
     {
-        let _ = view.webview.set_bounds(wry::Rect {
+        let moved = view.webview.set_bounds(wry::Rect {
             position: wry::dpi::LogicalPosition::new(x, y).into(),
             size: wry::dpi::LogicalSize::new(w, h).into(),
         });
+        if let Err(error) = moved {
+            tracing::warn!(
+                "CEP panel {}: moving the WebView failed: {error}",
+                view.loaded.extension.id
+            );
+        }
     }
-    if visible != old_visible {
-        let _ = view.webview.set_visible(visible);
+    if visible != old_visible
+        && let Err(error) = view.webview.set_visible(visible)
+    {
+        tracing::warn!(
+            "CEP panel {}: showing or hiding the WebView failed: {error}",
+            view.loaded.extension.id
+        );
     }
     view.shown = bounds
         .map(|b| (b, visible))
