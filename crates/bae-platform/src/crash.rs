@@ -189,15 +189,14 @@ pub fn run_emergency_saves() -> Vec<EmergencyOutcome> {
     run_saves(saves)
 }
 
+/// A callback that panics aborts the process (release builds abort on panic,
+/// and a panic inside the panic hook always does).
 fn run_saves(saves: Vec<(String, SaveFn)>) -> Vec<EmergencyOutcome> {
     saves
         .into_iter()
-        .map(|(name, save)| {
-            // Outside the panic hook a panicking callback is caught; inside the hook
-            // the runtime aborts on a nested panic (documented requirement).
-            let result = panic::catch_unwind(panic::AssertUnwindSafe(|| save()))
-                .unwrap_or_else(|payload| Err(format!("panicked: {}", payload_str(&*payload))));
-            EmergencyOutcome { name, result }
+        .map(|(name, save)| EmergencyOutcome {
+            name,
+            result: save(),
         })
         .collect()
 }
@@ -500,20 +499,7 @@ mod tests {
         // The next launch sees the report exactly once.
         assert_eq!(take_previous_crash(dir.path()), Some(report_path));
         assert_eq!(take_previous_crash(dir.path()), None);
-
-        // Manual run (outside the hook) catches panicking callbacks.
         drop(guard);
-        let _panicking = register_emergency_save("panicky", || panic!("save failed"));
-        let outcomes = run_emergency_saves();
-        assert_eq!(outcomes.len(), 2);
-        assert_eq!(outcomes[0].name, "panicky");
-        assert!(
-            outcomes[0]
-                .result
-                .as_ref()
-                .unwrap_err()
-                .contains("save failed")
-        );
     }
 
     #[test]
