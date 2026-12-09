@@ -134,7 +134,8 @@ def compare(ae_effect, ae_zh_effect, bae):
         if i not in bae_by_id:
             rows.append(("missing", i, f"{p.get('name')} ({p.get('propertyValueType')})"))
     for p in bae_list:
-        if p["id"] not in ae_by_id:
+        # Hidden values of BAE's own (drawn by a custom control) have no row.
+        if p["id"] not in ae_by_id and not p.get("flags", {}).get("hidden"):
             rows.append(("extra", p["id"], f"{p['name']} ({kind_of(p)})"))
     common_ae = [i for i, _ in ae_list if i in bae_by_id]
     common_bae = [p["id"] for p in bae_list if p["id"] in ae_by_id]

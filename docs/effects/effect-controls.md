@@ -4,18 +4,18 @@
 
 ## 现状
 
-AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Numbers 等没有导出），BAE 没有的 9 个，有差异的 110 个。
+AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Numbers 等没有导出），BAE 没有的 9 个，有差异的 109 个。
 
 | 项 | 参数个数 | 效果个数 |
 |---|---:|---:|
 | 缺参数 | 0 | 0 |
-| 多参数 | 71 | 40 |
+| 多参数 | 57 | 39 |
 | 顺序 | 0 | 0 |
 | 类型 | 12 | 6 |
 | 默认值 | 5 | 3 |
 | 范围 | 0 | 0 |
 | 菜单项 | 81 | 42 |
-| 英文名 | 227 | 65 |
+| 英文名 | 211 | 64 |
 | 中文名 | 23 | 13 |
 | 中文菜单项 | 0 | 0 |
 
@@ -100,7 +100,7 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Color Correction | Leave Color | `ADBE Leave Color` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | Levels | `ADBE Easy Levels2` |  |  |  |  |  |  |  | 1 |  |  |
 | Color Correction | Levels (Individual Controls) | `ADBE Pro Levels2` |  |  |  |  |  |  |  | 6 | 5 |  |
-| Color Correction | Lumetri Color | `ADBE Lumetri` |  | 14 |  |  |  |  |  | 16 |  |  |
+| Color Correction | Lumetri Color | `ADBE Lumetri` |  |  |  |  |  |  |  |  |  |  |
 | Color Correction | OCIO CDL Transform | `ADBE OCIO CDL Transform` |  |  |  |  |  |  |  | 1 |  |  |
 | Color Correction | OCIO Color Space Transform | `ADBE OCIO Color Space Transform` |  |  |  |  | 2 |  |  | 1 |  |  |
 | Color Correction | OCIO Display Transform | `ADBE OCIO Display Transform` |  |  |  |  | 1 |  |  | 2 |  |  |
@@ -579,41 +579,6 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | 中文名 | 30 | AE “蓝色”, BAE “—” |
 | 英文名 | 37 | AE “Alpha”, BAE “” |
 | 中文名 | 37 | AE “Alpha”, BAE “—” |
-
-### Lumetri Color (`ADBE Lumetri`)
-
-| 项 | id | 说明 |
-|---|---:|---|
-| 多参数 | 1001 | Shadow Tint (color) |
-| 多参数 | 1002 | Highlight Tint (color) |
-| 多参数 | 1003 | Shadows (color) |
-| 多参数 | 1004 | Midtones (color) |
-| 多参数 | 1005 | Highlights (color) |
-| 多参数 | 1013 | Shadow Luminance (slider) |
-| 多参数 | 1014 | Midtone Luminance (slider) |
-| 多参数 | 1015 | Highlight Luminance (slider) |
-| 多参数 | 1006 | Hue Range (slider) |
-| 多参数 | 1007 | Saturation Range (slider) |
-| 多参数 | 1008 | Lightness Range (slider) |
-| 多参数 | 1017 | Has Key Selection (checkbox) |
-| 多参数 | 1009 | Falloff (slider) |
-| 多参数 | 1016 | Correction Color (color) |
-| 英文名 | 64 | AE “HDR Specular”, BAE “HDR Highlights” |
-| 英文名 | 39 | AE “RGB Curve”, BAE “RGB Curves” |
-| 英文名 | 113 | AE “Hue (vs Sat) Selector”, BAE “Hue vs Sat Picker” |
-| 英文名 | 114 | AE “Hue (vs Hue) Selector”, BAE “Hue vs Hue Picker” |
-| 英文名 | 115 | AE “Hue (vs Luma) Selector”, BAE “Hue vs Luma Picker” |
-| 英文名 | 116 | AE “Luma (vs Sat) Selector”, BAE “Luma vs Sat Picker” |
-| 英文名 | 117 | AE “Sat (vs Sat) Selector”, BAE “Sat vs Sat Picker” |
-| 英文名 | 47 | AE “Wheels”, BAE “Color Wheels” |
-| 英文名 | 70 | AE “Set color”, BAE “Set Color” |
-| 英文名 | 71 | AE “Add color”, BAE “Add Color” |
-| 英文名 | 72 | AE “Remove color”, BAE “Remove Color” |
-| 英文名 | 83 | AE “Blur”, BAE “模糊” |
-| 英文名 | 85 | AE “Color Wheels”, BAE “Color Wheel” |
-| 英文名 | 91 | AE “Saturation”, BAE “饱和度” |
-| 英文名 | 57 | AE “Custom Layer”, BAE “Custom Layers” |
-| 英文名 | 97 | AE “Legacy Tone And Saturation”, BAE “Legacy Hue and Saturation” |
 
 ### OCIO CDL Transform (`ADBE OCIO CDL Transform`)
 
