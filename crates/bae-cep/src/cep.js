@@ -168,6 +168,9 @@
     terminate: function (pid) {
       return host("process/terminate", { pid: pid });
     },
+    waitfor: function (pid) {
+      return host("process/waitfor", { pid: pid });
+    },
     writeStdin: function (pid, data) {
       return host("process/stdin", { pid: pid, data: String(data) });
     },

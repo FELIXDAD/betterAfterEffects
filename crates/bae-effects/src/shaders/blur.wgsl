@@ -35,8 +35,8 @@ struct Params {
     store_gamma: f32,
     // conv_line: normalised weights by offset, symmetric and zero padded:
     // weights[WPAD + d] for d in -WPAD..=WPAD (0 where |d| > radius).
-    // `weights` is read as a flat f32 table of 60 entries.
-    weights: array<vec4<f32>, 15>,
+    // `weights` is read as a flat f32 table of 100 entries.
+    weights: array<vec4<f32>, 25>,
 }
 
 // Premultiplied colour with its straight colour raised to `g` (sign kept).
@@ -83,12 +83,12 @@ fn axis_step() -> vec2<i32> {
 const OUT: i32 = 4;
 const TA: i32 = 128; // 32 invocations × OUT
 const TC: i32 = 4;
-const MAX_TAPS: i32 = 24;
-const LINE: i32 = 176; // TA + 2 * MAX_TAPS
-const WPAD: i32 = 28;  // MAX_TAPS + OUT: offset of tap 0 in line_weights
+const MAX_TAPS: i32 = 44;
+const LINE: i32 = 216; // TA + 2 * MAX_TAPS
+const WPAD: i32 = 48;  // MAX_TAPS + OUT: offset of tap 0 in line_weights
 
-var<workgroup> line_cache: array<vec4<f32>, 704>; // TC * LINE
-var<workgroup> line_weights: array<f32, 60>;      // 2 * WPAD + 1, rounded up
+var<workgroup> line_cache: array<vec4<f32>, 864>; // TC * LINE
+var<workgroup> line_weights: array<f32, 100>;     // 2 * WPAD + 1, rounded up
 
 @compute @workgroup_size(32, 4, 1)
 fn conv_line(
@@ -116,7 +116,7 @@ fn conv_line(
     // The symmetric weight table into workgroup memory (read as a broadcast in
     // the tap loop; reading it from the uniform with a computed index is slower).
     let li = lc * 32 + la;
-    if (li < 60) {
+    if (li < 100) {
         line_weights[li] = u.weights[li / 4][li % 4];
     }
     workgroupBarrier();

@@ -136,7 +136,12 @@ pub fn register_installed(
                     done.effects += 1;
                 }
                 Ok(false) => tracing::debug!("AE plug-in effect {name}: BAE has its own"),
-                Err(e) => done.problems.push(e),
+                // Described, so it runs: BAE failing to take it is BAE's
+                // problem, said where it is seen.
+                Err(e) => {
+                    tracing::warn!("AE plug-in effect not registered: {e}");
+                    done.problems.push(e);
+                }
             }
         }
     }

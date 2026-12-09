@@ -16,6 +16,7 @@
   var environment = BAE.hostEnvironment;
   var title = BAE.title;
   var scaleHandler = null;
+  var contextCallback = null;
 
   function remember(fn) {
     if (typeof fn !== "function") {
@@ -61,7 +62,127 @@
         scaleHandler(factor);
       }
     },
+    flyout: function (type, data) {
+      deliver({
+        type: type,
+        scope: "APPLICATION",
+        appId: "AEFT",
+        extensionId: BAE.extensionId,
+        data: data,
+      });
+    },
+    contextMenu: function (id) {
+      if (contextCallback) {
+        contextCallback(id);
+      }
+    },
   };
+
+  // Right-click: the menu the page set, else none (CEP shows no browser
+  // menu), except the text editing one in text fields. A page that handles
+  // the event itself keeps it.
+  window.addEventListener("contextmenu", function (event) {
+    if (event.defaultPrevented) {
+      return;
+    }
+    if (contextCallback !== null) {
+      event.preventDefault();
+      post({ op: "showContextMenu" });
+      return;
+    }
+    var target = event.target;
+    if (!(target && (target.isContentEditable || /^(INPUT|TEXTAREA)$/.test(target.tagName)))) {
+      event.preventDefault();
+    }
+  });
+
+  // Keys: as in CEP, a key pressed in a panel goes to the host (its
+  // shortcuts) unless a text field or dropdown has focus or the page asked
+  // for it with registerKeyEventsInterest ([{keyCode, ctrlKey, altKey,
+  // shiftKey, metaKey}], keyCode the platform's: macOS virtual key codes,
+  // Windows virtual-key codes).
+  var keyInterest = [];
+  var MAC_CODES = {
+    KeyA: 0, KeyS: 1, KeyD: 2, KeyF: 3, KeyH: 4, KeyG: 5, KeyZ: 6, KeyX: 7, KeyC: 8, KeyV: 9,
+    KeyB: 11, KeyQ: 12, KeyW: 13, KeyE: 14, KeyR: 15, KeyY: 16, KeyT: 17, Digit1: 18,
+    Digit2: 19, Digit3: 20, Digit4: 21, Digit6: 22, Digit5: 23, Equal: 24, Digit9: 25,
+    Digit7: 26, Minus: 27, Digit8: 28, Digit0: 29, BracketRight: 30, KeyO: 31, KeyU: 32,
+    BracketLeft: 33, KeyI: 34, KeyP: 35, Enter: 36, KeyL: 37, KeyJ: 38, Quote: 39, KeyK: 40,
+    Semicolon: 41, Backslash: 42, Comma: 43, Slash: 44, KeyN: 45, KeyM: 46, Period: 47,
+    Tab: 48, Space: 49, Backquote: 50, Backspace: 51, Escape: 53, NumpadDecimal: 65,
+    NumpadMultiply: 67, NumpadAdd: 69, NumLock: 71, NumpadDivide: 75, NumpadEnter: 76,
+    NumpadSubtract: 78, NumpadEqual: 81, Numpad0: 82, Numpad1: 83, Numpad2: 84, Numpad3: 85,
+    Numpad4: 86, Numpad5: 87, Numpad6: 88, Numpad7: 89, Numpad8: 91, Numpad9: 92, F5: 96,
+    F6: 97, F7: 98, F3: 99, F8: 100, F9: 101, F11: 103, F13: 105, F14: 107, F10: 109,
+    F12: 111, F15: 113, Insert: 114, Home: 115, PageUp: 116, Delete: 117, F4: 118, End: 119,
+    F2: 120, PageDown: 121, F1: 122, ArrowLeft: 123, ArrowRight: 124, ArrowDown: 125,
+    ArrowUp: 126,
+  };
+  function platformCode(event) {
+    return BAE.platform === "darwin" ? MAC_CODES[event.code] : event.keyCode;
+  }
+  function keepsKeys(target) {
+    if (!target) {
+      return false;
+    }
+    if (target.isContentEditable || /^(TEXTAREA|SELECT)$/.test(target.tagName)) {
+      return true;
+    }
+    return (
+      target.tagName === "INPUT" &&
+      !/^(button|checkbox|radio|submit|reset|image|file|range|color|hidden)$/i.test(target.type)
+    );
+  }
+  function wanted(event) {
+    var code = platformCode(event);
+    return keyInterest.some(function (k) {
+      var same = function (name) {
+        return k[name] === undefined || !!k[name] === event[name];
+      };
+      return k.keyCode === code && same("ctrlKey") && same("altKey") && same("shiftKey") && same("metaKey");
+    });
+  }
+  function onKey(event) {
+    if (event.defaultPrevented || keepsKeys(event.target) || wanted(event)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    post({
+      op: "key",
+      code: event.code,
+      down: event.type === "keydown",
+      repeat: event.repeat,
+      alt: event.altKey,
+      ctrl: event.ctrlKey,
+      shift: event.shiftKey,
+      meta: event.metaKey,
+    });
+  }
+  window.addEventListener("keydown", onKey, true);
+  window.addEventListener("keyup", onKey, true);
+  document.addEventListener(
+    "focusin",
+    function (event) {
+      post({ op: "textFocus", on: keepsKeys(event.target) });
+    },
+    true
+  );
+  document.addEventListener(
+    "focusout",
+    function () {
+      post({ op: "textFocus", on: false });
+    },
+    true
+  );
+
+  function status(data) {
+    try {
+      return JSON.parse(data);
+    } catch (error) {
+      return {};
+    }
+  }
 
   function eventData(data) {
     if (data === undefined || data === null) {
@@ -156,10 +277,43 @@
     dumpInstallationInfo: function () {
       return "";
     },
-    resizeContent: function () {},
-    setPanelFlyoutMenu: function () {},
+    resizeContent: function (width, height) {
+      post({ op: "resize", width: Number(width), height: Number(height) });
+    },
+    registerKeyEventsInterest: function (json) {
+      try {
+        keyInterest = json ? JSON.parse(json) : [];
+      } catch (error) {
+        keyInterest = [];
+      }
+      if (!Array.isArray(keyInterest)) {
+        keyInterest = [];
+      }
+      return true;
+    },
+    getHostCapabilities: function () {
+      return JSON.stringify({
+        EXTENDED_PANEL_MENU: true,
+        EXTENDED_PANEL_ICONS: true,
+        DELEGATE_APE_ENGINE: false,
+        SUPPORT_HTML_EXTENSIONS: true,
+        DISABLE_FLASH_EXTENSIONS: true,
+      });
+    },
     invokeSync: function (command, data) {
+      var s;
       switch (command) {
+        case "setPanelFlyoutMenu":
+          post({ op: "flyout", xml: String(data) });
+          return "";
+        case "updatePanelMenuItem":
+          s = status(data);
+          post({ op: "flyoutItem", label: String(s.menuItemLabel), enabled: !!s.enabled, checked: !!s.checked });
+          return "true";
+        case "updateContextMenuItem":
+          s = status(data);
+          post({ op: "contextItem", id: String(s.menuItemID), enabled: !!s.enabled, checked: !!s.checked });
+          return "true";
         case "isWindowVisible":
           return "true";
         case "getWindowTitle":
@@ -173,6 +327,11 @@
       }
     },
     invokeAsync: function (command, data, callback) {
+      if (command === "setContextMenu" || command === "setContextMenuByJSON") {
+        contextCallback = typeof callback === "function" ? callback : function () {};
+        post({ op: "contextMenu", menu: String(data), json: command === "setContextMenuByJSON" });
+        return;
+      }
       if (typeof callback === "function") {
         setTimeout(function () {
           callback("");

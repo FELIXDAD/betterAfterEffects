@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::manifest::{self, Bundle};
+use crate::signature::SIGNATURES;
 
 /// CEP's extension folders, system first, the user's last (a bundle there
 /// replaces the system one with the same id). `home` is the user's home
@@ -51,12 +52,6 @@ pub struct Found {
     pub skipped: Vec<Skipped>,
 }
 
-/// A bundle is signed when it carries `META-INF/signatures.xml` (checking
-/// the signature itself comes in a later batch).
-pub fn is_signed(folder: &Path) -> bool {
-    folder.join("META-INF/signatures.xml").is_file()
-}
-
 /// The bundles in `folders` that After Effects would load under `rules`.
 pub fn scan(folders: &[PathBuf], rules: &Rules<'_>) -> Found {
     let mut found = Found::default();
@@ -99,7 +94,9 @@ pub fn scan(folders: &[PathBuf], rules: &Rules<'_>) -> Found {
                 }
                 Some(_) => {}
             }
-            if !rules.debug_mode && !is_signed(&dir) {
+            // Whether the files match the signature is checked later, off
+            // the UI thread (`signature::check`).
+            if !rules.debug_mode && !dir.join(SIGNATURES).is_file() {
                 found
                     .skipped
                     .push(skip("unsigned, and PlayerDebugMode is off".into()));
@@ -136,7 +133,11 @@ mod tests {
         .unwrap();
         if signed {
             std::fs::create_dir_all(dir.join("META-INF")).unwrap();
-            std::fs::write(dir.join("META-INF/signatures.xml"), "<Signature/>").unwrap();
+            std::fs::write(
+                dir.join(crate::signature::SIGNATURES),
+                crate::signature::file_manifest(&dir).unwrap(),
+            )
+            .unwrap();
         }
         dir
     }

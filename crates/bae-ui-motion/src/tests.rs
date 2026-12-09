@@ -491,6 +491,48 @@ fn shortcuts_turn_selection_into_commands() {
         ),
     );
     assert!(!session.lock().reveal.contains_key(&shape));
+    // U, then Shift+T: Opacity joins the animated properties; again leaves.
+    h.run(
+        "attr.set_animated",
+        json!({"path": shape, "attr": "transform:scale", "animated": true, "time": 0}),
+    );
+    let reveal = |h: &mut Harness, tl: &mut TimelinePanel, what: &str, add: bool| {
+        h.action(
+            tl,
+            Invocation::with_params(
+                crate::actions::ids::REVEAL,
+                json!({"what": what, "add": add}),
+            ),
+        );
+    };
+    let shown = |session: &SharedSession| -> Vec<String> {
+        match session.lock().reveal.get(&shape) {
+            Some(crate::session::Reveal::Props(list)) => {
+                list.iter().map(|(_, a)| a.clone()).collect()
+            }
+            other => panic!("{other:?}"),
+        }
+    };
+    reveal(&mut h, &mut tl, "animation", false);
+    assert_eq!(
+        session.lock().reveal.get(&shape),
+        Some(&crate::session::Reveal::Animated)
+    );
+    let animated = ["transform:position", "transform:scale"]
+        .map(String::from)
+        .to_vec();
+    reveal(&mut h, &mut tl, "transform:opacity", true);
+    assert_eq!(
+        shown(&session),
+        [&animated[..], &["transform:opacity".to_owned()]].concat()
+    );
+    reveal(&mut h, &mut tl, "transform:opacity", true);
+    assert_eq!(shown(&session), animated);
+    // SS: only the selected properties.
+    session.lock().selected_props = vec![(shape.clone(), "transform:rotation".to_owned())];
+    reveal(&mut h, &mut tl, "transform:scale", false);
+    reveal(&mut h, &mut tl, "transform:scale", false);
+    assert_eq!(shown(&session), ["transform:rotation"]);
 }
 
 #[test]
@@ -3700,6 +3742,22 @@ fn keyframes_of_several_properties_copy_and_paste_as_ae() {
     run(&mut h, &mut tl, ids::PASTE);
     assert_eq!(times(&h, &solid, "transform:opacity"), [3.0, 4.0]);
     assert_eq!(times(&h, &solid_fx, "param:0001"), [3.5]);
+    let mut selected: Vec<(String, f64)> = session
+        .lock()
+        .selected_keys
+        .iter()
+        .map(|k| (k.attr.clone(), k.time.as_seconds()))
+        .collect();
+    selected.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(
+        selected,
+        [
+            ("param:0001".to_owned(), 3.5),
+            ("transform:opacity".to_owned(), 3.0),
+            ("transform:opacity".to_owned(), 4.0)
+        ],
+        "the pasted keyframes are selected"
+    );
     h.stage.undo(&h.author).unwrap();
     assert!(
         times(&h, &solid, "transform:opacity").is_empty(),

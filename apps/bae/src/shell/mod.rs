@@ -535,6 +535,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
         #[cfg(any(target_os = "macos", windows))]
+        cep_synced: 0,
+        #[cfg(any(target_os = "macos", windows))]
         cep_host: None,
         #[cfg(any(target_os = "macos", windows))]
         cep_sessions: Default::default(),
@@ -664,6 +666,9 @@ struct Shell {
     /// The WebViews of open CEP panels (`crate::cep`).
     #[cfg(any(target_os = "macos", windows))]
     cep: cep_views::CepViews,
+    /// The UI pass the CEP pages were last placed after (`ui_passes`).
+    #[cfg(any(target_os = "macos", windows))]
+    cep_synced: u64,
     /// Answers CEP pages' synchronous calls (made with the first page).
     #[cfg(any(target_os = "macos", windows))]
     cep_host: Option<Arc<crate::cep::HostCalls>>,
@@ -1610,14 +1615,20 @@ impl Shell {
     /// over their areas.
     #[cfg(any(target_os = "macos", windows))]
     fn sync_cep(&mut self) {
-        let (Some(placements), Some(extensions)) = (
-            self.app.resource::<Arc<crate::cep::Placements>>(),
+        // Nothing drawn since the last sync: the pages stay as they are (with
+        // no placements they would all be hidden).
+        if self.ui_passes == self.cep_synced {
+            return;
+        }
+        self.cep_synced = self.ui_passes;
+        let (Some(frame), Some(extensions)) = (
+            self.app.resource::<Arc<crate::cep::Frame>>().cloned(),
             self.app.resource::<Arc<crate::cep::Extensions>>().cloned(),
         ) else {
             return;
         };
-        let placements = placements.take();
-        if placements.is_empty() && self.cep.is_empty() {
+        let drawn = frame.take();
+        if drawn.placements.is_empty() && self.cep.is_idle() {
             return;
         }
         let open = self.workspace.open_panels();
@@ -1635,14 +1646,20 @@ impl Shell {
         let closed = self.cep.sync(
             &view.window,
             view.egui_ctx.zoom_factor(),
-            placements,
+            drawn.placements,
             &open,
             &pages,
             &wake,
         );
+        self.cep.flyouts(drawn.menus, drawn.chosen);
+        if self.cep.waiting() {
+            view.egui_ctx
+                .request_repaint_after(Duration::from_millis(100));
+        }
         // A closed panel's own engine (`#targetengine`) goes once no open
         // panel uses it; AE's shared "main" stays.
         for panel in closed {
+            frame.forget(&panel);
             if let Some(session) = self.cep_sessions.remove(&panel)
                 && session != "main"
                 && !self.cep_sessions.values().any(|s| *s == session)
@@ -1651,6 +1668,15 @@ impl Shell {
                 sessions.close(&session);
             }
         }
+    }
+
+    /// Between the CEP panels and the shell (`crate::cep::install` made it).
+    #[cfg(any(target_os = "macos", windows))]
+    fn cep_frame(&self) -> Arc<crate::cep::Frame> {
+        self.app
+            .resource::<Arc<crate::cep::Frame>>()
+            .cloned()
+            .expect("CEP panels installed")
     }
 
     /// The handler of CEP pages' synchronous calls, made once.
@@ -1675,6 +1701,10 @@ impl Shell {
     #[cfg(any(target_os = "macos", windows))]
     fn run_cep_messages(&mut self) {
         use bae_cep::bridge::{self, Message};
+        use bae_cep::menu;
+        let Some(extensions) = self.app.resource::<Arc<crate::cep::Extensions>>().cloned() else {
+            return;
+        };
         if let Some(host) = &self.cep_host {
             for (panel, script) in host.take_outbox() {
                 self.cep.run(&panel, &script);
@@ -1691,24 +1721,79 @@ impl Shell {
                 Message::Event { event } => {
                     let script = bridge::dispatch(&event);
                     self.cep.broadcast(|_| script.clone());
+                    // Extensions without a window that start on it.
+                    for loaded in &extensions.0 {
+                        if loaded.is_background() && loaded.starts_on(&event.kind) {
+                            self.cep.start(loaded.clone());
+                        }
+                    }
                 }
-                Message::Open { extension, .. } => {
-                    let target = self
-                        .app
-                        .resource::<Arc<crate::cep::Extensions>>()
-                        .and_then(|e| e.by_id(&extension).map(|l| l.key.clone()));
-                    if let Some(key) = target {
+                Message::Open { extension, .. } => match extensions.by_id(&extension) {
+                    Some(loaded) if loaded.is_background() => self.cep.start(loaded.clone()),
+                    Some(loaded) => self.pending.push(Invocation::with_params(
+                        ids::OPEN_PANEL,
+                        crate::cep::open_params(&loaded.key, &loaded.extension),
+                    )),
+                    None => {}
+                },
+                Message::Close => {
+                    if !self.cep.stop(&panel) {
                         self.pending.push(Invocation::with_params(
                             ids::OPEN_PANEL,
-                            serde_json::json!({ "id": key }),
+                            serde_json::json!({ "id": panel.as_str(), "toggle": true }),
                         ));
                     }
                 }
-                Message::Close => self.pending.push(Invocation::with_params(
-                    ids::OPEN_PANEL,
-                    serde_json::json!({ "id": panel.as_str(), "toggle": true }),
-                )),
-                Message::Title { .. } => {}
+                Message::Title { title } => self.cep_frame().set_title(&panel, title),
+                Message::TextFocus { on } => self.cep.set_text_focus(&panel, on),
+                Message::Key(press) => {
+                    if let Some(events) = crate::cep::page_key_events(&press)
+                        && let Some(view) = self.view.as_mut()
+                    {
+                        view.egui_state.egui_input_mut().events.extend(events);
+                        view.window.request_redraw();
+                    }
+                }
+                Message::Resize { width, height } => self
+                    .cep_frame()
+                    .resize(&panel, [width as f32, height as f32]),
+                Message::Flyout { xml } => match menu::parse_xml(&xml) {
+                    Ok(items) => self.cep_frame().set_flyout(&panel, items),
+                    Err(error) => {
+                        tracing::info!("CEP panel {}: flyout menu: {error}", loaded.extension.id)
+                    }
+                },
+                Message::FlyoutItem {
+                    label,
+                    enabled,
+                    checked,
+                } => self
+                    .cep_frame()
+                    .update_flyout(&panel, &label, enabled, checked),
+                Message::ContextMenu { menu, json } => {
+                    let items = if json {
+                        menu::parse_json(&menu).map_err(|e| e.to_string())
+                    } else {
+                        menu::parse_xml(&menu).map_err(|e| e.to_string())
+                    };
+                    match items {
+                        Ok(items) => self.cep.set_context_menu(&panel, items),
+                        Err(error) => tracing::info!(
+                            "CEP panel {}: context menu: {error}",
+                            loaded.extension.id
+                        ),
+                    }
+                }
+                Message::ContextItem {
+                    id,
+                    enabled,
+                    checked,
+                } => self.cep.update_context_menu(&panel, &id, enabled, checked),
+                Message::ShowContextMenu => {
+                    if let Some(view) = &self.view {
+                        self.cep.show_context_menu(&view.window, &panel);
+                    }
+                }
             }
         }
     }
@@ -2105,7 +2190,12 @@ impl Shell {
                 workspace.active_workspace(),
             )
             .with_open_panels(&open);
-            menu.sync(workspace.keymap(), &cx, view.egui_ctx.text_edit_focused());
+            #[cfg(target_os = "macos")]
+            let text_focus =
+                view.egui_ctx.text_edit_focused() || self.cep.page_takes_edit_keys(&view.window);
+            #[cfg(not(target_os = "macos"))]
+            let text_focus = view.egui_ctx.text_edit_focused();
+            menu.sync(workspace.keymap(), &cx, text_focus);
             menu.sync_workspace_titles(workspace);
             #[cfg(windows)]
             menu.sync_preview_visibility(&view.window, resources);
@@ -2669,6 +2759,11 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
             UserEvent::Menu(event, keys) => {
                 let id = event.id.as_ref();
+                #[cfg(any(target_os = "macos", windows))]
+                if let Some(index) = id.strip_prefix(cep_views::CONTEXT_MENU) {
+                    self.cep.context_menu_chosen(index);
+                    return;
+                }
                 // The key equivalent fired on a chord with more modifiers than
                 // its own (⌃⌥8 on the ⌃8 item): the UI's keymap gets that press.
                 let chord = self.menu.as_ref().and_then(|m| m.contributed_chord(id));
@@ -2688,6 +2783,18 @@ impl ApplicationHandler<UserEvent> for Shell {
                     .workspace
                     .accepts_native_menu(self.app.resources(), &inv)
                 {
+                    return;
+                }
+                // A CEP page with the keyboard gets them (macOS: the menu
+                // takes their keys first).
+                #[cfg(target_os = "macos")]
+                if menu::TEXT_EDIT_ACTIONS.contains(&inv.id.as_str())
+                    && self
+                        .view
+                        .as_ref()
+                        .is_some_and(|v| self.cep.page_takes_edit_keys(&v.window))
+                {
+                    cep_views::page_edit(&inv.id);
                     return;
                 }
                 // Undo / Redo, Cut / Copy / Paste and Select All (their native

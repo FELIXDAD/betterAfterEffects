@@ -782,11 +782,36 @@ fn return_renames_and_zoom_to_work_area_fits_it() {
 /// over a layer's bar or its columns: the layer takes it, its name lit like a
 /// selected one (AE 26); empty Timeline space does not; a release applies it
 /// to that layer.
+/// The pointer on a layer's row: the viewer marks that layer (AE 26);
+/// off the rows nothing is marked.
+#[test]
+fn the_hovered_layer_row_is_recorded_for_the_viewer() {
+    let mut h = H::new();
+    let mut tl = TimelinePanel::default();
+    h.session().lock().graph_editor = false;
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let bar = bar_rect(&tl, &h.layer);
+    h.frame(
+        &mut tl,
+        vec![Event::PointerMoved(pos2(60.0, bar.center().y))],
+        Modifiers::NONE,
+    );
+    assert_eq!(h.session().lock().timeline_hover, Some(h.layer.clone()));
+    h.frame(
+        &mut tl,
+        vec![Event::PointerMoved(pos2(60.0, bar.bottom() + 200.0))],
+        Modifiers::NONE,
+    );
+    assert_eq!(h.session().lock().timeline_hover, None);
+}
+
 #[test]
 fn an_effect_dragged_onto_a_layer_row_is_applied_to_it() {
     let mut h = H::new();
     let mut tl = TimelinePanel::default();
     h.session().lock().graph_editor = false;
+    h.session().lock().selected_layers.clear();
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     crate::drag_feedback::install(&h.ctx);
@@ -824,4 +849,244 @@ fn an_effect_dragged_onto_a_layer_row_is_applied_to_it() {
         .find(|i| i.id == "effect.apply")
         .expect("the drop applies it");
     assert_eq!(apply.params["layers"], json!([h.layer]));
+    // AE: the row's layer becomes the selected one, and Effect Controls
+    // comes to the front.
+    assert_eq!(h.session().lock().selected_layers, vec![h.layer.clone()]);
+    assert!(r.invocations.iter().any(
+        |i| i.id == bae_ui::action::ids::OPEN_PANEL && i.id_param() == Some("effect_controls")
+    ));
+}
+
+/// Effects dragged off a layer (Effect Controls headers, Timeline effect
+/// rows) onto another layer's row are copied there (AE), the selected ones
+/// together; dropped on their own layer's row nothing is copied.
+#[test]
+fn effects_dragged_onto_another_layer_row_are_copied_to_it() {
+    let mut h = H::new();
+    let source = h.layer.clone();
+    let folder = source.child("effects").unwrap();
+    h.run(
+        "prim.create",
+        json!({"path": folder, "prim_type": "Folder"}),
+    );
+    let effects: Vec<PrimPath> = ["Gaussian_Blur", "Tint"]
+        .iter()
+        .map(|n| {
+            let e = folder.child(n).unwrap();
+            h.run("prim.create", json!({"path": e, "prim_type": "Effect"}));
+            e
+        })
+        .collect();
+    let target = path(&h.run("layer.create", json!({"comp": h.comp, "kind": "solid"}))["path"]);
+    let mut tl = TimelinePanel::default();
+    h.session().lock().graph_editor = false;
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    crate::drag_feedback::install(&h.ctx);
+    h.session().lock().select_effects(effects.clone());
+    let drag = crate::effects::EffectDrag::existing(&h.stage, &h.session(), &effects[1]);
+    let drop_on = |h: &mut H, tl: &mut TimelinePanel, layer: &PrimPath| {
+        let bar = bar_rect(tl, layer);
+        h.ctx.set_dragged_id(egui::Id::new("effect header"));
+        egui::DragAndDrop::set_payload(&h.ctx, drag.clone());
+        h.frame(tl, vec![Event::PointerMoved(bar.center())], Modifiers::NONE);
+        let r = h.frame(
+            tl,
+            vec![
+                Event::PointerMoved(bar.center()),
+                button(bar.center(), false, Modifiers::NONE),
+            ],
+            Modifiers::NONE,
+        );
+        r.invocations.into_iter().find(|i| i.id == "effect.paste")
+    };
+    let paste = drop_on(&mut h, &mut tl, &target).expect("copied onto the other layer");
+    assert_eq!(paste.params["layers"], json!([target]));
+    assert_eq!(
+        paste.params["effects"].as_array().unwrap().len(),
+        2,
+        "both selected effects"
+    );
+    assert!(
+        drop_on(&mut h, &mut tl, &source).is_none(),
+        "not onto their own layer"
+    );
+}
+
+#[test]
+fn cmd_click_twirl_opens_and_closes_everything_inside() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [100.0, 50.0]}),
+    );
+    let (layer, group) = (path(&out["layer"]), path(&out["group"]));
+    let contents = format!("{layer}#contents");
+    let group_id = format!("{layer}#{group}");
+    let mut tl = h.bars();
+    let y = tl
+        .last_bars
+        .iter()
+        .find(|(p, _)| *p == layer)
+        .unwrap()
+        .1
+        .center()
+        .y;
+    let twirl = pos2(5.0 + 63.0 + 7.0, y);
+    h.click(&mut tl, twirl, Modifiers::COMMAND);
+    for id in [layer.as_str(), &contents, &group_id] {
+        assert!(tl.expanded.contains(id), "{id} opened: {:?}", tl.expanded);
+    }
+    assert!(
+        tl.expanded.len() > 4,
+        "transforms open too: {:?}",
+        tl.expanded
+    );
+    h.click(&mut tl, twirl, Modifiers::COMMAND);
+    assert!(tl.expanded.is_empty(), "{:?}", tl.expanded);
+
+    // On a group: only that group and what is inside it.
+    h.click(&mut tl, twirl, Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let (_, contents_twirl, _) = tl
+        .last_groups
+        .iter()
+        .find(|(g, ..)| *g == contents)
+        .cloned()
+        .unwrap();
+    h.click(&mut tl, contents_twirl, Modifiers::COMMAND);
+    for id in [
+        &group_id,
+        &format!("{group_id}#contents"),
+        &format!("{group_id}#transform"),
+    ] {
+        assert!(tl.expanded.contains(id), "{id} opened: {:?}", tl.expanded);
+    }
+    assert!(!tl.expanded.contains(&format!("{layer}#transform")));
+}
+
+/// AE: a click on a layer's label swatch opens the Label menu; Select Label
+/// Group there selects every layer with that color.
+#[test]
+fn label_swatch_opens_the_label_menu_with_select_label_group() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let a = h.layer.clone();
+    let b = path(&h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    let c = path(&h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    for (l, label) in [(&a, 3), (&b, 5), (&c, 3)] {
+        h.run(
+            "attr.set",
+            json!({"path": l, "attr": "label", "value": {"type": "int", "value": label}}),
+        );
+    }
+    let mut tl = h.bars();
+    h.painted_text = Some(Vec::new());
+    let swatch = tl
+        .last_label
+        .iter()
+        .find(|(p, _)| *p == a)
+        .unwrap()
+        .1
+        .center();
+    h.click(&mut tl, swatch, Modifiers::NONE);
+    assert_eq!(h.session().lock().selected_layers, std::slice::from_ref(&a));
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let item = h
+        .painted_text
+        .as_ref()
+        .unwrap()
+        .iter()
+        .find(|(s, _)| s == bae_ui::tr("Select Label Group"))
+        .map(|(_, r)| r.center())
+        .expect("Label menu open");
+    let r = h.click(&mut tl, item, Modifiers::NONE);
+    let inv = r.invocations.into_iter().next().expect("menu item invoked");
+    assert_eq!(inv.id, crate::actions::ids::SELECT_LABEL_GROUP);
+    h.action(&mut tl, inv);
+    let mut sel = h.session().lock().selected_layers.clone();
+    sel.sort();
+    let mut want = vec![a, c];
+    want.sort();
+    assert_eq!(sel, want);
+}
+
+/// AE: Alt/Opt+Shift-click a group or property name hides it from the
+/// outline; twirling the layer or a reveal key shows it again.
+#[test]
+fn alt_shift_click_hides_a_row_from_the_outline() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let out = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [100.0, 50.0]}),
+    );
+    let layer = path(&out["layer"]);
+    h.session().lock().selected_layers = vec![layer.clone()];
+    let mut tl = TimelinePanel::default();
+    tl.expanded.insert(layer.to_string());
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let transform = format!("{layer}#transform");
+    let group = |tl: &TimelinePanel| {
+        tl.last_groups
+            .iter()
+            .find(|(g, ..)| *g == transform)
+            .cloned()
+    };
+    let (_, _, name) = group(&tl).expect("Transform drawn");
+    h.click(&mut tl, name, Modifiers::ALT | Modifiers::SHIFT);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(group(&tl).is_none(), "Transform hidden");
+    assert!(
+        tl.last_groups
+            .iter()
+            .any(|(g, ..)| g.ends_with("#contents"))
+    );
+    assert!(
+        h.session().lock().selected_groups.is_empty(),
+        "hiding does not select"
+    );
+    let y = tl
+        .last_bars
+        .iter()
+        .find(|(p, _)| *p == layer)
+        .unwrap()
+        .1
+        .center()
+        .y;
+    let twirl = pos2(5.0 + 63.0 + 7.0, y);
+    h.click(&mut tl, twirl, Modifiers::NONE);
+    h.click(&mut tl, twirl, Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(group(&tl).is_some(), "twirling shows it again");
+
+    // A property: P, then hide Position; a reveal key resets what is hidden.
+    let reveal = |h: &mut H, tl: &mut TimelinePanel, what: &str| {
+        h.action(
+            tl,
+            Invocation::with_params(crate::actions::ids::REVEAL, json!({"what": what})),
+        );
+        h.frame(tl, Vec::new(), Modifiers::NONE);
+    };
+    h.painted_text = Some(Vec::new());
+    reveal(&mut h, &mut tl, "transform:position");
+    let label = |h: &H, text: &str| {
+        h.painted_text
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|(s, _)| s == bae_ui::tr(text))
+            .map(|(_, r)| r.center())
+    };
+    let position = label(&h, "Position").expect("Position shown");
+    h.click(&mut tl, position, Modifiers::ALT | Modifiers::SHIFT);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    assert!(label(&h, "Position").is_none(), "Position hidden");
+    assert!(h.session().lock().selected_props.is_empty());
+    // P toggles: off, then on again with nothing hidden.
+    reveal(&mut h, &mut tl, "transform:position");
+    reveal(&mut h, &mut tl, "transform:position");
+    assert!(label(&h, "Position").is_some(), "P shows it again");
 }

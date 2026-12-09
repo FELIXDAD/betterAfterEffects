@@ -27,7 +27,7 @@
 | 1 | Transform | `ADBE Geometry2` | 6200 (22) | 运动模糊原来没有，已按 AE 实现（28 帧最大差 2）；静态 8 组，双立方最大差 4 | 双立方修到 ≤ 2 |
 | 2 | Drop Shadow | `ADBE Drop Shadow` | 6012 (20) | 柔和度原来是高斯，大柔和度差 7；改成 AE 的 3 遍方框后 12 组最大差 1 | — |
 | 3 | CC Line Sweep | `CS LineSweep` | 2548 (20) | 原来几何全错（差 255）；按 AE 实测重写，28 组最大差 2 | — |
-| 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 最大差 42 | 修 |
+| 4 | Gaussian Blur | `ADBE Gaussian Blur 2` | 550 (24) | 核换成 AE 实测形状，样例最大差 42→4–9 | 重复边缘像素时的边缘亮带 |
 | 5 | Noise | `ADBE Noise2` | 432 (16) | 最大差 65 | 修（随机数要和 AE 一样） |
 | 6 | 3D Camera Tracker | `ADBE 3D Tracker` | 388 (22) | 有实现 | 打开工程时保留跟踪数据；解算以后做 |
 | 7 | Curves | `ADBE CurvesCustom` | 344 (22) | 3 组一致 | 补用例（多点、分通道） |
@@ -110,7 +110,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Compound Blur | `ADBE Compound Blur` | Rust | 有对照 6 组，最大差 20 / 平均差 4.78（有偏差） |
 | Directional Blur | `ADBE Motion Blur` | Rust | 有对照 10 组，最大差 2 / 平均差 0.45（一致） |
 | Fast Box Blur | `ADBE Box Blur2` | Rust | 有对照 5 组，最大差 8 / 平均差 0.45（有偏差） |
-| Gaussian Blur | `ADBE Gaussian Blur 2` | Rust | 有对照 5 组，最大差 42 / 平均差 4.31（有偏差） |
+| Gaussian Blur | `ADBE Gaussian Blur 2` | Rust | 有对照 5 组，最大差 9 / 平均差 1.16（有偏差，边缘亮带） |
 | Radial Blur | `ADBE Radial Blur` | Rust | 有对照 3 组，最大差 40 / 平均差 2.34（有偏差） |
 | Sharpen | `ADBE Sharpen` | 声明式（计算） | 有对照 5 组，最大差 1 / 平均差 0.07（一致） |
 | Smart Blur | `ADBE Smart Blur` | Rust | 有实现，没对照 |

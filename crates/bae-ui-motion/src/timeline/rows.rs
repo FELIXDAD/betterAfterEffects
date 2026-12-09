@@ -206,6 +206,30 @@ impl TimelinePanel {
                         self.rename = Some((layer.clone(), query::display_name_of(stage, layer)));
                     }
                 }
+                // AE: a click on the swatch opens Edit ▸ Label (Select Label
+                // Group, the colors) for the layer.
+                if cols.visible(Column::Label) {
+                    let swatch = ui.interact(
+                        Rect::from_center_size(
+                            pos2(l + cols.x(Column::Label) + 10.0, cy),
+                            vec2(16.0, ROW_H),
+                        ),
+                        rid("label"),
+                        Sense::click(),
+                    );
+                    if swatch.clicked() && !session.lock().selected_layers.contains(layer) {
+                        select_layer(session, stage, layer, egui::Modifiers::NONE);
+                    }
+                    #[cfg(test)]
+                    self.last_label.push((layer.clone(), swatch.rect));
+                    common::popup_menu(&swatch, &mut |ui| {
+                        if let Some(crate::catalog::Node::Submenu(sub)) =
+                            menus::catalog_entry("Edit", "Label")
+                        {
+                            menus::catalog_nodes(ui, cx, sub.children);
+                        }
+                    });
+                }
                 // Twirl.
                 let tw = Rect::from_center_size(
                     pos2(l + cols.right(Column::Av) + 7.0, cy),
@@ -237,11 +261,16 @@ impl TimelinePanel {
                     )
                     .clicked()
                 {
+                    session.lock().hidden_rows.remove(layer);
                     // A folded layer opens showing all its properties.
                     if folded {
                         session.lock().reveal.remove(layer);
                         self.folded.remove(layer);
                         self.expanded.insert(layer.to_string());
+                    } else if ui.input(|i| i.modifiers.command) {
+                        // AE: Cmd/Ctrl-click twirls the layer and all of it.
+                        session.lock().reveal.remove(layer);
+                        self.toggle_all(stage, layer, layer.as_str());
                     } else if session.lock().reveal.remove(layer).is_none() {
                         self.toggle(layer.as_str());
                     }
@@ -615,7 +644,18 @@ impl TimelinePanel {
                         cols.width(Column::RenderTime) - 6.0,
                     );
                 }
-                cols.extra_cells(ui, stage, info, layer, rect);
+                #[cfg(test)]
+                self.last_in_out.push((
+                    layer.clone(),
+                    cols.cell(Column::In, rect),
+                    cols.cell(Column::Out, rect),
+                ));
+                if let Some(id) = cols.extra_cells(ui, stage, info, layer, rect)
+                    && !query::is_locked(stage, layer)
+                {
+                    let now = session.lock().time(&info.path);
+                    actions::edge_to_time(cx, stage, layer, id, now, info.frame_duration());
+                }
                 // Duration bar.
                 if !self.graph_mode {
                     self.layer_bar(
@@ -673,9 +713,16 @@ impl TimelinePanel {
                         *open,
                     );
                 if twirl.clicked() {
-                    self.toggle(id);
+                    // AE: Cmd/Ctrl-click twirls the group and all inside it.
+                    if ui.input(|i| i.modifiers.command) {
+                        self.toggle_all(stage, layer, id);
+                    } else {
+                        self.toggle(id);
+                    }
                 }
                 let selected = session.lock().selected_groups.contains(id);
+                let effect = crate::session::group_prim(id)
+                    .filter(|p| bae_motion::effect::layer_of_effect(p).is_some());
                 let name = ui
                     .interact(
                         Rect::from_min_max(
@@ -683,7 +730,12 @@ impl TimelinePanel {
                             pos2(l + cols.x(Column::Switches), rect.bottom()),
                         ),
                         rid("group_name"),
-                        Sense::click(),
+                        // Effect rows drag (reorder, copy onto another layer).
+                        if effect.is_some() {
+                            Sense::click_and_drag()
+                        } else {
+                            Sense::click()
+                        },
                     )
                     .labeled_toggle(
                         egui::WidgetType::SelectableLabel,
@@ -693,7 +745,66 @@ impl TimelinePanel {
                 #[cfg(test)]
                 self.last_groups
                     .push((id.clone(), tw.center(), pos2(x + 30.0, cy)));
-                if name.clicked() && query::locked_layer_of(stage, layer).is_none() {
+                if let Some(effect) = &effect {
+                    let drag = crate::effects::EffectDrag::existing(stage, session, effect);
+                    let count = match &drag {
+                        crate::effects::EffectDrag::Existing(e) => e.len(),
+                        _ => 1,
+                    };
+                    crate::drag_feedback::source(
+                        &name,
+                        || crate::drag_feedback::Ghost::of(&name, count),
+                        || drag,
+                    );
+                    // Effects of this layer dropped on an effect row go above it.
+                    if let Some(dragged) = name.dnd_hover_payload::<crate::effects::EffectDrag>()
+                        && let Some(moved) = dragged.moved_within(layer)
+                        && !moved.contains(effect)
+                    {
+                        crate::drag_feedback::accept(ui.ctx());
+                        ui.painter().hline(
+                            name.rect.x_range(),
+                            rect.top(),
+                            egui::Stroke::new(2.0, color::ACCENT),
+                        );
+                        if name
+                            .dnd_release_payload::<crate::effects::EffectDrag>()
+                            .is_some()
+                        {
+                            let index =
+                                crate::effects::reorder_index(stage, layer, moved, Some(effect));
+                            cx.invoke_with(
+                                "effect.reorder",
+                                json!({"effects": moved, "index": index}),
+                            );
+                        }
+                    }
+                }
+                if name.clicked() && ui.input(|i| i.modifiers.alt && i.modifiers.shift) {
+                    // AE: Alt/Opt+Shift-click hides the group from the outline.
+                    session
+                        .lock()
+                        .hidden_rows
+                        .entry(layer.clone())
+                        .or_default()
+                        .insert(id.clone());
+                } else if name.clicked()
+                    && query::locked_layer_of(stage, layer).is_none()
+                    && let Some(effect) = &effect
+                {
+                    // Effect rows select like Effect Controls (one selection).
+                    let mods = ui.input(|i| i.modifiers);
+                    session.lock().click_effect(stage, effect, mods);
+                } else if name.clicked()
+                    && query::locked_layer_of(stage, layer).is_none()
+                    && id.ends_with("#effects")
+                {
+                    // The Effects group: all of its effects (Copy, Delete …
+                    // act on them, not on the layer), the group row lit.
+                    let mut s = session.lock();
+                    s.select_effects(bae_motion::effect::effects_of(stage, layer));
+                    s.selected_groups.push(id.clone());
+                } else if name.clicked() && query::locked_layer_of(stage, layer).is_none() {
                     let mods = ui.input(|i| i.modifiers);
                     let mut s = session.lock();
                     if mods.shift || mods.command {
@@ -986,7 +1097,16 @@ impl TimelinePanel {
                 },
             );
         }
-        if nresp.clicked() && query::locked_layer_of(stage, path).is_none() {
+        let hide = nresp.clicked() && ui.input(|i| i.modifiers.alt && i.modifiers.shift);
+        if hide {
+            // AE: Alt/Opt+Shift-click hides the property from the outline.
+            session
+                .lock()
+                .hidden_rows
+                .entry(layer.clone())
+                .or_default()
+                .insert(crate::session::hidden_prop_key(path, attr));
+        } else if nresp.clicked() && query::locked_layer_of(stage, path).is_none() {
             let mods = ui.input(|i| i.modifiers);
             let keys: Vec<KeyRef> = spec
                 .keyframes

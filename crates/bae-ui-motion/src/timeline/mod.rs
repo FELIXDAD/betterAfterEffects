@@ -129,6 +129,9 @@ struct RowsCache {
     expanded: HashSet<String>,
     folded: HashMap<PrimPath, Reveal>,
     search: String,
+    /// The selected layers while searching (only they are searched).
+    searched: Vec<PrimPath>,
+    hidden: HashMap<PrimPath, HashSet<String>>,
     rows: Vec<Row>,
 }
 
@@ -281,6 +284,8 @@ pub struct TimelinePanel {
     drag: Option<Drag>,
     switch_drag: Option<switches::SwitchDrag>,
     rename: Option<(PrimPath, String)>,
+    /// The current-time display being typed into (AE: click it).
+    time_edit: Option<String>,
     /// The search field's text: filters the outline (search.rs).
     pub(crate) search: String,
     /// Edit ▸ Find: focus the search field next frame.
@@ -326,6 +331,15 @@ pub struct TimelinePanel {
     #[cfg(test)]
     /// Per layer: T switch, pick whip, Alpha / Luma toggle (Invert is 17 px right).
     pub(crate) last_modes: Vec<(PrimPath, Rect, Pos2, Pos2)>,
+    /// Each layer row's In and Out cells, for tests.
+    #[cfg(test)]
+    pub(crate) last_in_out: Vec<(PrimPath, Rect, Rect)>,
+    /// Each layer row's label swatch, for tests.
+    #[cfg(test)]
+    pub(crate) last_label: Vec<(PrimPath, Rect)>,
+    /// The work area bar, for tests.
+    #[cfg(test)]
+    pub(crate) last_work_area: Option<Rect>,
     /// Where the last frame drew the markers (glyph centres), for tests.
     #[cfg(test)]
     pub(crate) last_markers: Vec<(PrimPath, Pos2)>,
@@ -714,6 +728,11 @@ impl TimelinePanel {
     }
 
     fn rows(&mut self, stage: &Stage, layers: &TimelineLayers, s: &Session) -> Vec<Row> {
+        let searched = if self.search.trim().is_empty() {
+            Vec::new()
+        } else {
+            s.selected_layers.clone()
+        };
         let fresh = self.rows.as_ref().is_some_and(|c| {
             c.revision == stage.revision()
                 && c.comp == layers.comp
@@ -721,6 +740,8 @@ impl TimelinePanel {
                 && c.expanded == self.expanded
                 && c.folded == self.folded
                 && c.search == self.search
+                && c.searched == searched
+                && c.hidden == s.hidden_rows
         });
         if !fresh {
             self.rows = Some(RowsCache {
@@ -730,6 +751,8 @@ impl TimelinePanel {
                 expanded: self.expanded.clone(),
                 folded: self.folded.clone(),
                 search: self.search.clone(),
+                searched,
+                hidden: s.hidden_rows.clone(),
                 rows: self.build_rows(stage, layers, s),
             });
         }
@@ -748,7 +771,10 @@ impl TimelinePanel {
                 continue;
             }
             // Searching: matching layers, and the matching properties opened.
-            let found = (!needle.is_empty()).then(|| {
+            // With layers selected only they are searched; the others stay
+            // as they are (AE).
+            let searched = s.selected_layers.is_empty() || s.selected_layers.contains(layer);
+            let found = (!needle.is_empty() && searched).then(|| {
                 let name = query::display_name_of(stage, layer).to_lowercase();
                 let props = search::matching(&props::layer_tree(stage, layer), &needle);
                 (name.contains(&needle), props)
@@ -871,6 +897,30 @@ impl TimelinePanel {
                 );
             }
         }
+        if !s.hidden_rows.is_empty() {
+            // Alt/Opt+Shift-click: the hidden rows and what is inside them.
+            let mut inside: Option<(usize, usize)> = None;
+            out.retain(|row| {
+                if inside.is_some_and(|(l, d)| row.layer_index == l && row.depth > d) {
+                    return false;
+                }
+                inside = None;
+                let Some(hidden) = s.hidden_rows.get(&layers.paths[row.layer_index]) else {
+                    return true;
+                };
+                let hide = match &row.kind {
+                    RowKind::Group { id, .. } => hidden.contains(id),
+                    RowKind::Prop { path, attr, .. } => {
+                        hidden.contains(&crate::session::hidden_prop_key(path, attr))
+                    }
+                    _ => false,
+                };
+                if hide {
+                    inside = Some((row.layer_index, row.depth));
+                }
+                !hide
+            });
+        }
         out
     }
 
@@ -929,6 +979,35 @@ impl TimelinePanel {
     fn toggle(&mut self, id: &str) {
         if !self.expanded.remove(id) {
             self.expanded.insert(id.to_owned());
+        }
+    }
+
+    /// Cmd/Ctrl-click on a twirl (AE): `id` (a layer or a group of `layer`)
+    /// and every group under it open, or all close when `id` was open.
+    fn toggle_all(&mut self, stage: &Stage, layer: &PrimPath, id: &str) {
+        fn find<'n>(nodes: &'n [props::Node], id: &str) -> Option<&'n [props::Node]> {
+            nodes.iter().find_map(|n| match n {
+                props::Node::Group {
+                    id: g, children, ..
+                } if g == id => Some(&children[..]),
+                props::Node::Group { children, .. } => find(children, id),
+                props::Node::Prop { .. } => None,
+            })
+        }
+        let tree = props::layer_tree(stage, layer);
+        let children = if id == layer.as_str() {
+            Some(&tree[..])
+        } else {
+            find(&tree, id)
+        };
+        let mut ids: HashSet<String> = HashSet::from([id.to_owned()]);
+        if let Some(children) = children {
+            search::group_ids(children, &mut ids);
+        }
+        if self.expanded.contains(id) {
+            self.expanded.retain(|e| !ids.contains(e));
+        } else {
+            self.expanded.extend(ids);
         }
     }
 
@@ -1364,6 +1443,8 @@ impl TimelinePanel {
             self.last_axis = Some(axis);
             self.last_keys.clear();
             self.last_modes.clear();
+            self.last_in_out.clear();
+            self.last_label.clear();
             self.last_markers.clear();
             self.last_expr.clear();
             self.last_lang.clear();
@@ -1537,6 +1618,7 @@ impl TimelinePanel {
                 area = area.vertical_scroll_offset(i as f32 * ROW_H);
             }
         }
+        let mut hovered_layer = None;
         let scrolled = area.show_rows(&mut child, ROW_H, rows.len(), |ui, range| {
             let mut outline = ui.new_child(egui::UiBuilder::new().id_salt("outline_rows"));
             let mut clip = ui.clip_rect();
@@ -1546,6 +1628,9 @@ impl TimelinePanel {
             for i in range {
                 let row = &rows[i];
                 let (rect, _) = ui.allocate_exact_size(vec2(full.width(), ROW_H), Sense::hover());
+                if outline.rect_contains_pointer(rect.with_max_x(graph_left)) {
+                    hovered_layer = Some(layers.paths[row.layer_index].clone());
+                }
                 if let Some((_, pointer)) = &project_drop {
                     last_row_bottom = rect.bottom();
                     if drop_slot.is_none() && pointer.y <= rect.bottom() {
@@ -1602,6 +1687,7 @@ impl TimelinePanel {
                 }
             }
         });
+        session.lock().timeline_hover = hovered_layer;
         // Empty outline space below the layers (both modes): a click deselects
         // everything, a right-click is AE's New menu, as on the empty graph.
         let rows_bottom =

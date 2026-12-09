@@ -6,8 +6,8 @@
 //! panels. This crate holds what does not need a window:
 //!
 //! - [`discover`]: CEP's system and user extension folders, and AE's rules
-//!   for what loads (the manifest lists AE at this version; signed, or
-//!   `PlayerDebugMode` on).
+//!   for what loads (the manifest lists AE at this version; signed with its
+//!   files unchanged, or `PlayerDebugMode` on).
 //! - [`manifest`]: `CSXS/manifest.xml` (extensions, page, host script,
 //!   size, icons, Window ▸ Extensions name).
 //! - [`host`]: the answers to `getHostEnvironment()` (with the UI theme),
@@ -17,6 +17,8 @@
 //!   messages it posts, and the calls back.
 //! - [`fs`]: `cep.fs` and Node's `fs` on the files themselves.
 //! - [`process`]: `cep.process` and Node's `child_process`.
+//! - [`menu`]: the flyout and context menus pages set.
+//! - [`signature`]: whether a signed bundle's files are the ones signed.
 //!
 //! The app (`apps/bae`) creates the WebViews, runs `evalScript` in the
 //! ExtendScript engine (`bae-script`), answers the pages' synchronous host
@@ -27,7 +29,9 @@ pub mod discover;
 pub mod fs;
 pub mod host;
 pub mod manifest;
+pub mod menu;
 pub mod process;
+pub mod signature;
 pub mod version;
 
 pub use discover::{Found, Rules, Skipped};

@@ -50,6 +50,7 @@ mod scene_icons;
 mod select_tool;
 mod shape_tool;
 pub(crate) mod start;
+mod target_drag;
 #[cfg(test)]
 mod tests;
 pub(crate) mod transform;
@@ -1890,6 +1891,19 @@ impl Panel for CompositionViewer {
                 &selected,
                 |l| prefs.handle_color(layer_label_color(cx.stage, l)),
             );
+            // AE 26: the layer whose Timeline row the pointer is on shows its
+            // corners, as under the pointer here, unless it is selected,
+            // locked or hidden (Alt does not hide them there).
+            let hovered = session.lock().timeline_hover.clone();
+            if let Some(l) = hovered
+                && !selected.contains(&l)
+                && !query::is_locked(cx.stage, &l)
+                && let Some(el) = comp.layer(&l)
+                && el.visible
+            {
+                let c = prefs.handle_color(layer_label_color(cx.stage, &l));
+                outlines::paint_layer_marks(&painter, el, &view, c);
+            }
         }
         // Text being edited shows its caret alone (AE: no box, no anchor).
         let text_edited = self.type_tool.edited_layer().cloned();
@@ -1932,7 +1946,15 @@ impl Panel for CompositionViewer {
                     }
                 }
             }
-            if points_edited || group_shown {
+            // A camera's or light's anchor point is its point of interest,
+            // not a mark AE draws (its gizmo sits on its position).
+            if points_edited
+                || group_shown
+                || matches!(
+                    l.kind,
+                    bae_model::LayerKind::Camera | bae_model::LayerKind::Light
+                )
+            {
                 continue;
             }
             let a = l.world_matrix.transform_point3(l.transform.anchor_point);
@@ -2603,7 +2625,7 @@ pub(crate) fn set_resolution(
 
 /// A layer's anchor point as AE draws it on a selected layer: a 4 pt ring
 /// and a cross.
-fn paint_anchor_point(painter: &egui::Painter, ap: Pos2, c: egui::Color32) {
+pub(super) fn paint_anchor_point(painter: &egui::Painter, ap: Pos2, c: egui::Color32) {
     painter.circle_stroke(ap, 4.0, Stroke::new(1.0, c));
     painter.line_segment(
         [ap - vec2(7.0, 0.0), ap + vec2(7.0, 0.0)],

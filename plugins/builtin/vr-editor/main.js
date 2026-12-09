@@ -50,9 +50,9 @@ function planar(layer, width, aspect, pan, tilt, input = 3) {
   return effect(layer, "Mettle SkyBox Viewer", {
     "Input Format": input,
     "Output Frame Width": width,
-    "Output Frame Aspect Ratio": aspect,
-    "Projection Pan (Y Axis)": pan,
-    "Projection Tilt (X Axis)": tilt,
+    "Output Frame Ratio": aspect,
+    "Projection Tilt (Y axis)": pan,
+    "Projection Tilt (X axis)": tilt,
   });
 }
 function convert(layer, input, output, width, pan = 0, tilt = 0) {
@@ -60,9 +60,9 @@ function convert(layer, input, output, width, pan = 0, tilt = 0) {
     Input: input,
     Output: output,
     "Output Frame Width": width,
-    "Field of View": 90,
-    "Pan (Y Axis)": pan,
-    "Tilt (X Axis)": tilt,
+    "FOV": 90,
+    "Pan (Y axis)": pan,
+    "Tilt (X axis)": tilt,
     "Invert Rotation": true,
   });
 }
@@ -195,9 +195,9 @@ function cube(master, scene, width, extract) {
       }
       const fx = background.effect("VR Sphere to Plane");
       fx("Output Frame Width").setValue(width);
-      fx("Projection Pan (Y Axis)").expression =
+      fx("Projection Tilt (Y axis)").expression =
         "thisComp.layer(" + JSON.stringify(cam.name) + ").orientation[1]";
-      fx("Projection Tilt (X Axis)").expression =
+      fx("Projection Tilt (X axis)").expression =
         "-thisComp.layer(" + JSON.stringify(cam.name) + ").orientation[0]";
     } else if (original.length) {
       const copies = bae.copyLayersToComp(original, face.id);
@@ -326,9 +326,9 @@ export function edit(args) {
       if (read(layer, "vr:role") !== "guide") continue;
       const fx = layer.effect("VR Sphere to Plane");
       fx("Output Frame Width").setValue(width);
-      fx("Output Frame Aspect Ratio").setValue(aspect);
-      fx("Projection Pan (Y Axis)").setValue(args.pan);
-      fx("Projection Tilt (X Axis)").setValue(args.tilt);
+      fx("Output Frame Ratio").setValue(aspect);
+      fx("Projection Tilt (Y axis)").setValue(args.pan);
+      fx("Projection Tilt (X axis)").setValue(args.tilt);
     }
     output(master, {});
     return edit.id;

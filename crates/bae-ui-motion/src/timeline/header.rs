@@ -126,13 +126,30 @@ impl TimelinePanel {
         };
         // AE 26: the time in blue, 15 pt, the frames under it in dark blue.
         let tc = Rect::from_min_size(head.min + vec2(13.0, 0.0), vec2(84.0, head.height() - 1.0));
-        p.text(
-            pos2(tc.left(), head.top() + if show_both { 7.5 } else { 15.0 }),
-            Align2::LEFT_CENTER,
-            &primary,
-            theme::font(15.0),
-            color::ACCENT,
-        );
+        // AE: a click on the time makes it a field; Enter goes to the typed
+        // time ("+20" frames on, "300" = 3:00, "013417" = 1:34:17).
+        if let Some(buf) = &mut self.time_edit {
+            let field = Rect::from_min_size(tc.min + vec2(-2.0, 3.0), vec2(tc.width(), 20.0));
+            if let Some(done) = common::rename_field(ui, field, buf, ui.id().with("time_edit")) {
+                if let Some(frame) = done.and_then(|text| {
+                    let current = info.frame_rate.time_to_frame(now);
+                    crate::dialogs::go_to_time::target(info, current, &text)
+                }) {
+                    let mut s = session.lock();
+                    s.stop();
+                    s.set_time(info, info.frame_rate.frame_to_time(frame));
+                }
+                self.time_edit = None;
+            }
+        } else {
+            p.text(
+                pos2(tc.left(), head.top() + if show_both { 7.5 } else { 15.0 }),
+                Align2::LEFT_CENTER,
+                &primary,
+                theme::font(15.0),
+                color::ACCENT,
+            );
+        }
         if show_both {
             p.text(
                 pos2(tc.left() - 2.0, head.top() + 22.0),
@@ -148,18 +165,24 @@ impl TimelinePanel {
             head.bottom() - 0.5,
             Stroke::new(1.0, color::SEPARATOR),
         );
-        let tresp = ui
-            .interact(tc, ui.id().with("cti_scrub"), Sense::drag())
-            .labeled_value(egui::WidgetType::DragValue, tr("Current Time"), &primary);
-        if tresp.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-        }
-        if tresp.dragged() {
-            let frames = (tresp.drag_delta().x / 3.0).round() as i64;
-            if frames != 0 {
-                let mut s = session.lock();
-                s.stop();
-                s.set_time(info, now + Time(info.frame_duration().0 * frames));
+        if self.time_edit.is_none() {
+            let tresp = ui
+                .interact(tc, ui.id().with("cti_scrub"), Sense::click_and_drag())
+                .labeled_value(egui::WidgetType::DragValue, tr("Current Time"), &primary);
+            if tresp.clicked() {
+                self.time_edit = Some(primary.clone());
+                ui.data_mut(|d| d.remove::<bool>(ui.id().with("time_edit")));
+            }
+            if tresp.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+            }
+            if tresp.dragged() {
+                let frames = (tresp.drag_delta().x / 3.0).round() as i64;
+                if frames != 0 {
+                    let mut s = session.lock();
+                    s.stop();
+                    s.set_time(info, now + Time(info.frame_duration().0 * frames));
+                }
             }
         }
 
@@ -598,6 +621,19 @@ impl TimelinePanel {
                 start: near_start || !near_end,
                 end: near_end || !near_start,
             });
+        }
+        #[cfg(test)]
+        {
+            self.last_work_area = Some(wa);
+        }
+        // AE: double-click the work area: the whole comp.
+        if bae_ui::clicks::double_clicked(&wa_resp)
+            && (info.work_area.start, info.work_area.end) != (Time::ZERO, info.duration)
+        {
+            cx.invoke_with(
+                "comp.set_work_area",
+                json!({"comp": info.path, "start": Time::ZERO, "end": info.duration}),
+            );
         }
         if wa_resp.drag_stopped() && matches!(self.drag, Some(Drag::WorkArea { .. })) {
             self.drag = None;

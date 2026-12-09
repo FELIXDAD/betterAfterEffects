@@ -3,10 +3,15 @@
 
 The AE side is docs/reference/ae/effects-26.2-mac.jsonl: tools/ae/reference/
 extract_ae_data.jsx with BAE_AE_ONLY_EFFECTS=1 in English AE 26.2 (macOS);
-the BAE side is `cargo run -p bae-effects --example effect_defs`.
+the Chinese comes from AE 26.2's own string tables
+(extract_ae_zh.py → effects-26.2-mac-zh.jsonl), then from the AE 26.0
+zh_CN export (docs/reference/ae/effects) for the plug-ins whose strings
+are elsewhere; the BAE side is `cargo run -p bae-effects --example
+effect_defs`.
 
     python3 tools/ae/reference/compare_effect_controls.py \
         --ae docs/reference/ae/effects-26.2-mac.jsonl \
+        --ae-zh docs/reference/ae/effects-26.2-mac-zh.jsonl \
         --ae-zh docs/reference/ae/effects \
         --bae /private/tmp/bae-effect-defs.json \
         --out docs/effects/effect-controls.md
@@ -119,12 +124,17 @@ def bae_options(param):
     return param.get("options")
 
 
-def compare(ae_effect, ae_zh_effect, bae):
+def compare(ae_effect, ae_zh_effects, bae):
     d = bae["def"]
     rows = []
     ae_list = ae_params(ae_effect)
     ae_by_id = dict(ae_list)
-    zh_by_id = dict(ae_params(ae_zh_effect)) if ae_zh_effect else {}
+    # Chinese from the first source that names the parameter.
+    zh_by_id = {}
+    for source in ae_zh_effects:
+        for i, p in ae_params(source):
+            if p.get("name", "").strip() and i not in zh_by_id:
+                zh_by_id[i] = p
     bae_list = d["params"]
     bae_by_id = {p["id"]: p for p in bae_list}
     names_zh = dict(bae.get("param_names_zh", []))
@@ -154,7 +164,7 @@ def compare(ae_effect, ae_zh_effect, bae):
         if ap.get("name", "").strip() and ap["name"] != bp["name"] and kind_of(bp) != "group_end":
             rows.append(("name", i, f"AE “{ap['name']}”, BAE “{bp['name']}”"))
         zp = zh_by_id.get(i)
-        if zp and zp.get("name", "").strip() and zp["name"] != names_zh.get(i, bp["name"]):
+        if zp and zp.get("name", "").strip() and zp["name"] != names_zh.get(i, bp["name"]) and kind_of(bp) != "group_end":
             rows.append(("name_zh", i, f"AE “{zp['name']}”, BAE “{names_zh.get(i, '—')}”"))
         if vt in ("OneD",) and "defaultValue" in ap and bp.get("default") is not None:
             if not close(ap["defaultValue"], bp["default"]) and kind_of(bp) != "popup":
@@ -184,12 +194,13 @@ def compare(ae_effect, ae_zh_effect, bae):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ae", required=True)
-    ap.add_argument("--ae-zh", required=True)
+    ap.add_argument("--ae-zh", required=True, action="append",
+                    help="Chinese property trees, most authoritative first (repeatable)")
     ap.add_argument("--bae", required=True)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     ae = load_ae(args.ae)
-    ae_zh = load_ae(args.ae_zh)
+    ae_zh = [load_ae(path) for path in args.ae_zh]
     bae = {e["def"]["match_name"]: e for e in json.load(open(args.bae, encoding="utf-8"))}
 
     kinds = ["missing", "extra", "order", "kind", "default", "range", "options", "name", "name_zh", "options_zh"]
@@ -198,7 +209,7 @@ def main():
         if mn not in bae:
             summary.append((effect.get("category", ""), effect.get("displayName", mn), mn, None))
             continue
-        rows, custom = compare(effect, ae_zh.get(mn), bae[mn])
+        rows, custom = compare(effect, [z[mn] for z in ae_zh if mn in z], bae[mn])
         counts = {k: sum(1 for r in rows if r[0] == k) for k in kinds}
         summary.append((effect.get("category", ""), effect.get("displayName", mn), mn, counts))
         if rows:

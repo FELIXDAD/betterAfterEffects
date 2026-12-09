@@ -111,7 +111,7 @@ pub(crate) fn show(
             state.rename = Some((effect.clone(), super::instance_name(cx.stage, effect)));
         }
     }
-    for (index, effect) in effects.iter().enumerate() {
+    for effect in &effects {
         let match_name = cx
             .stage
             .prim(effect)
@@ -119,16 +119,7 @@ pub(crate) fn show(
             .and_then(|v| v.as_str().map(str::to_owned))
             .unwrap_or_default();
         let def = registries.as_ref().and_then(|r| r.def(&match_name));
-        header(
-            ui,
-            cx,
-            state,
-            effect,
-            index,
-            def.as_deref(),
-            &match_name,
-            now,
-        );
+        header(ui, cx, state, effect, def.as_deref(), &match_name, now);
         if match_name == bae_motion::camera_track::MATCH_NAME {
             crate::tracker::camera::controls(ui, cx, effect);
         }
@@ -181,6 +172,26 @@ pub(crate) fn show(
             }
         }
     }
+    // Below the last effect: dragged effects of this layer go to the bottom.
+    let rest = ui.available_rect_before_wrap();
+    let end = ui.allocate_rect(
+        Rect::from_min_size(rest.min, vec2(rest.width(), rest.height().max(ROW_H))),
+        Sense::hover(),
+    );
+    if let Some(dragged) = end.dnd_hover_payload::<super::EffectDrag>()
+        && let Some(moved) = dragged.moved_within(layer)
+    {
+        crate::drag_feedback::accept(ui.ctx());
+        ui.painter().hline(
+            end.rect.x_range(),
+            end.rect.top(),
+            egui::Stroke::new(2.0, color::ACCENT),
+        );
+        if end.dnd_release_payload::<super::EffectDrag>().is_some() {
+            let index = super::reorder_index(cx.stage, layer, moved, None);
+            cx.invoke_with("effect.reorder", json!({"effects": moved, "index": index}));
+        }
+    }
     true
 }
 
@@ -190,7 +201,6 @@ fn header(
     cx: &mut PanelContext<'_>,
     state: &mut ControlsState,
     effect: &PrimPath,
-    index: usize,
     def: Option<&EffectDef>,
     match_name: &str,
     now: Time,
@@ -317,40 +327,35 @@ fn header(
                     )
                     .inner;
                 if title.clicked() {
-                    let toggle = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-                    let mut s = session.lock();
-                    let mut effects = if toggle {
-                        s.selected_effects.clone()
-                    } else {
-                        Vec::new()
-                    };
-                    if let Some(i) = effects.iter().position(|e| e == effect) {
-                        effects.remove(i);
-                    } else {
-                        effects.push(effect.clone());
-                    }
-                    // AE: the clicked effect is now the selection (Delete removes
-                    // it, not its layer).
-                    s.select_effects(effects);
+                    // AE: the effects are now the selection (Delete removes
+                    // them, not their layer).
+                    let mods = ui.input(|i| i.modifiers);
+                    session.lock().click_effect(cx.stage, effect, mods);
                 }
-                // Drag an effect header onto another one to reorder (AE): a line
-                // above the header it goes before.
+                // Drag effect headers (the selected ones when this is one of
+                // them) onto another header to put them before it (AE: a line
+                // above it); onto another layer to copy them there.
+                let drag = super::EffectDrag::existing(stage, &session, effect);
+                let count = match &drag {
+                    super::EffectDrag::Existing(e) => e.len(),
+                    _ => 1,
+                };
                 crate::drag_feedback::source(
                     &title,
-                    || crate::drag_feedback::Ghost::of(&title, 1),
-                    || EffectMove(effect.clone()),
+                    || crate::drag_feedback::Ghost::of(&title, count),
+                    || drag,
                 );
-                if let Some(moved) = title.dnd_hover_payload::<EffectMove>()
-                    && moved.0 != *effect
+                if let Some(layer) = bae_motion::effect::layer_of_effect(effect)
+                    && let Some(dragged) = title.dnd_hover_payload::<super::EffectDrag>()
+                    && let Some(moved) = dragged.moved_within(&layer)
+                    && !moved.contains(effect)
                 {
                     crate::drag_feedback::accept(ui.ctx());
                     ui.painter()
                         .hline(left..=right, top, egui::Stroke::new(2.0, color::ACCENT));
-                    if title.dnd_release_payload::<EffectMove>().is_some() {
-                        cx.invoke_with(
-                            "effect.reorder",
-                            json!({"effects": [moved.0], "index": index}),
-                        );
+                    if title.dnd_release_payload::<super::EffectDrag>().is_some() {
+                        let index = super::reorder_index(stage, &layer, moved, Some(effect));
+                        cx.invoke_with("effect.reorder", json!({"effects": moved, "index": index}));
                     }
                 }
                 title.context_menu(|ui| effect_menu(ui, cx, effect, def, match_name, now));
@@ -371,10 +376,6 @@ fn reset(cx: &mut PanelContext<'_>, effect: &PrimPath, now: Time) {
     let key = query::to_key_time(cx.stage, effect, now);
     cx.invoke_with("effect.reset", json!({"effects": [effect], "time": key}));
 }
-
-/// Dragged effect header (reordering in Effect Controls).
-#[derive(Clone, Debug)]
-struct EffectMove(PrimPath);
 
 #[allow(clippy::too_many_arguments)]
 fn params(
@@ -548,6 +549,26 @@ fn param_row(
             bae_motion::effect::instance_default(stage, &layer, param)
         });
     let key = format!("{effect}#{}", param.id);
+    // A layer's source menu (Source, Masks, Effects & Masks): its id, the
+    // chosen option and the options.
+    let source_menu = matches!(param.kind, ParamKind::Layer)
+        .then(|| def.param(bae_effects::layer_stage_id(param.id)))
+        .flatten()
+        .and_then(|p| match &p.kind {
+            ParamKind::Popup { options } => {
+                let attr = param_attr(p.id);
+                let current = common::current_value(eval.get(stage), stage, effect, &attr, now)
+                    .or_else(|| p.default.clone())
+                    .and_then(|v| match v {
+                        Value::Int(n) => Some(n),
+                        _ => None,
+                    })
+                    .unwrap_or(1);
+                Some((p.id, current, options.clone()))
+            }
+            _ => None,
+        });
+    let mut stage_choice = None;
     let lumetri = def.match_name == "ADBE Lumetri";
     // Lumetri's custom controls open under their row (AE twirls them too).
     let area = lumetri && super::lumetri_ui::has_area(param.id);
@@ -640,7 +661,7 @@ fn param_row(
                 }
                 return;
             }
-            if param.name == "Reset Controls" {
+            if param.name == "Reset Control" {
                 if ui.button(tr("Reset")).clicked() {
                     reset(cx, effect, now);
                 }
@@ -694,6 +715,28 @@ fn param_row(
                     );
                     return;
                 }
+                if let Some((_, current, options)) = &source_menu {
+                    // AE 26: the layer menu and its source menu side by side.
+                    let half =
+                        ((value_right(ui) - ui.cursor().left()) / 2.0 - 2.0).clamp(50.0, 120.0);
+                    let id = ui.id().with(("fx-param", effect.as_str(), param.id));
+                    edit = layer_picker(ui, cx, effect, id, value.as_ref(), half);
+                    let options: Vec<String> = options.iter().map(|o| tr(o).to_owned()).collect();
+                    let text = options
+                        .get(*current as usize - 1)
+                        .cloned()
+                        .unwrap_or_default();
+                    stage_choice = popup_well(
+                        ui,
+                        id.with("stage"),
+                        &label,
+                        &text,
+                        &options,
+                        *current,
+                        half,
+                    );
+                    return;
+                }
                 edit = value_control(
                     ui,
                     cx,
@@ -724,6 +767,16 @@ fn param_row(
         );
         session.lock().scrub = None;
         return;
+    }
+    if let (Some((id, ..)), Some(n)) = (&source_menu, stage_choice) {
+        common::apply_edit(
+            cx,
+            session,
+            effect,
+            &param_attr(*id),
+            now,
+            Edit::Commit(Value::Int(n)),
+        );
     }
     // An expression pick whip dragged from the Timeline.
     if let Some(whip) = row.response.dnd_release_payload::<crate::expr::Whip>() {
@@ -804,8 +857,25 @@ fn popup_field(
     options: &[String],
     current: i64,
 ) -> Option<i64> {
-    let right = ui.max_rect().right() - GUTTER - 5.0;
-    let width = (right - ui.cursor().left()).clamp(60.0, 200.0);
+    let width = (value_right(ui) - ui.cursor().left()).clamp(60.0, 200.0);
+    popup_well(ui, id, label, text, options, current, width)
+}
+
+/// Right edge of the value column's controls.
+fn value_right(ui: &Ui) -> f32 {
+    ui.max_rect().right() - GUTTER - 5.0
+}
+
+/// [`popup_field`] `width` points wide.
+fn popup_well(
+    ui: &mut Ui,
+    id: egui::Id,
+    label: &str,
+    text: &str,
+    options: &[String],
+    current: i64,
+    width: f32,
+) -> Option<i64> {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::click());
     let resp = resp.labeled_value(egui::WidgetType::ComboBox, label, text);
     if ui.is_rect_visible(rect) {
@@ -916,9 +986,12 @@ fn value_control(
         ParamKind::Checkbox => {
             let on = value.and_then(Value::as_bool).unwrap_or(false);
             let mut now_on = on;
-            // AE: the box 1 pt into the value column, the name 4 pt after it.
+            // AE: the box 1 pt into the value column, its text 4 pt after it
+            // (the name, or AE's own box label where that differs).
+            let text = bae_effects::box_label(&def.match_name, param.id)
+                .map_or(label, |(en, zh)| if super::chinese() { zh } else { en });
             ui.add_space(1.0);
-            if widgets::checkbox_spaced(ui, &mut now_on, label, 4.0).changed() {
+            if widgets::checkbox_spaced(ui, &mut now_on, text, 4.0).changed() {
                 Edit::Commit(Value::Bool(now_on))
             } else {
                 Edit::None
@@ -987,7 +1060,10 @@ fn value_control(
             };
             common::value_editor(ui, id, "param", &v, dims, label, expression)
         }
-        ParamKind::Layer => layer_picker(ui, cx, effect, id, value),
+        ParamKind::Layer => {
+            let width = (value_right(ui) - ui.cursor().left()).clamp(60.0, 200.0);
+            layer_picker(ui, cx, effect, id, value, width)
+        }
         ParamKind::Path => mask_picker(ui, cx, effect, id, value),
         ParamKind::Button => {
             let caption = if label.is_empty() {
@@ -1124,6 +1200,7 @@ fn layer_picker(
     effect: &PrimPath,
     id: egui::Id,
     value: Option<&Value>,
+    width: f32,
 ) -> Edit {
     let layers = super::layer_of(effect)
         .and_then(|l| query::owning_comp(cx.stage, &l))
@@ -1135,7 +1212,7 @@ fn layer_picker(
         .enumerate()
         .map(|(i, l)| (l.clone(), format!("{}. {}", i + 1, name(l))))
         .collect();
-    prim_picker(ui, cx, id, value, &items)
+    prim_picker(ui, cx, id, value, &items, width)
 }
 
 /// A Path parameter: "None" or a mask of the effect's layer (AE).
@@ -1153,17 +1230,20 @@ fn mask_picker(
             (m, name)
         })
         .collect();
-    prim_picker(ui, cx, id, value, &items)
+    let width = (value_right(ui) - ui.cursor().left()).clamp(60.0, 200.0);
+    prim_picker(ui, cx, id, value, &items, width)
 }
 
-/// "None" or one of `items` (prim, menu text). A reference to a prim that no
-/// longer exists shows as "None"; choosing "None" writes an empty string.
+/// "None" or one of `items` (prim, menu text) in AE's popup well, `width`
+/// points wide. A reference to a prim that no longer exists shows as "None";
+/// choosing "None" writes an empty string.
 fn prim_picker(
     ui: &mut Ui,
     cx: &PanelContext<'_>,
     id: egui::Id,
     value: Option<&Value>,
     items: &[(PrimPath, String)],
+    width: f32,
 ) -> Edit {
     let current = match value {
         Some(Value::PrimRef(p)) if cx.stage.prim(p).is_some() => Some(p),
@@ -1173,20 +1253,17 @@ fn prim_picker(
         || tr("None").to_owned(),
         |p| query::display_name_of(cx.stage, p),
     );
-    let mut out = Edit::None;
-    egui::ComboBox::from_id_salt(id)
-        .selected_text(shown)
-        .show_ui(ui, |ui| {
-            if ui.selectable_label(current.is_none(), tr("None")).clicked() {
-                out = Edit::Commit(Value::String(String::new()));
-            }
-            for (p, text) in items {
-                if ui.selectable_label(current == Some(p), text).clicked() {
-                    out = Edit::Commit(Value::PrimRef(p.clone()));
-                }
-            }
-        });
-    out
+    let options: Vec<String> = std::iter::once(tr("None").to_owned())
+        .chain(items.iter().map(|(_, text)| text.clone()))
+        .collect();
+    let index = current
+        .and_then(|c| items.iter().position(|(p, _)| p == c))
+        .map_or(1, |i| i as i64 + 2);
+    match popup_well(ui, id, &shown, &shown, &options, index, width) {
+        Some(1) => Edit::Commit(Value::String(String::new())),
+        Some(n) => Edit::Commit(Value::PrimRef(items[n as usize - 2].0.clone())),
+        None => Edit::None,
+    }
 }
 
 enum Num {
