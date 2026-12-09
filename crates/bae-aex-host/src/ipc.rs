@@ -113,6 +113,9 @@ pub struct LayerInfo {
     pub adjustment: bool,
     /// A 3D layer.
     pub three_d: bool,
+    /// Its content's bounds in its pixels at full resolution (left, top,
+    /// right, bottom), before effects.
+    pub bounds: [f64; 4],
 }
 
 /// The input and output of a frame (rows of pixels, no padding), placed in
@@ -255,7 +258,8 @@ impl std::error::Error for RunnerError {}
 /// A running `bae-aex-runner`.
 pub struct Runner {
     child: Child,
-    stdin: RunnerInput,
+    /// Open until the runner is let go.
+    stdin: Option<RunnerInput>,
     replies: Receiver<io::Result<Vec<u8>>>,
     shm: Option<Shm>,
     /// The runner mapped the current `shm`.
@@ -303,7 +307,7 @@ impl Runner {
             .map_err(|e| RunnerError::Start(e.to_string()))?;
         Ok(Runner {
             child,
-            stdin,
+            stdin: Some(stdin),
             replies,
             shm: None,
             mapped: false,
@@ -330,12 +334,13 @@ impl Runner {
                 "the plug-in runner has stopped".into(),
             ));
         }
-        if let Err(e) = write_message(&mut self.stdin, request) {
+        let stdin = self.stdin.as_mut().expect("open until dropped");
+        if let Err(e) = write_message(stdin, request) {
             return Err(self.stop(format!("the plug-in runner is gone: {e}")));
         }
         #[cfg(unix)]
         if let (Request::Render { shm: Some(_), .. }, Some(shm)) = (request, &self.shm)
-            && let Err(e) = shm.send_fd(&self.stdin)
+            && let Err(e) = shm.send_fd(self.stdin.as_ref().expect("open until dropped"))
         {
             return Err(self.stop(format!("cannot share the frame memory: {e}")));
         }
@@ -450,8 +455,24 @@ impl Runner {
     }
 }
 
+/// How long a runner that is let go has to set its plug-in down (sequence
+/// and global setdowns, as AE does at quit) and exit.
+const SETDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+
 impl Drop for Runner {
     fn drop(&mut self) {
+        // The end of its input: the runner sets the plug-in down and exits.
+        drop(self.stdin.take());
+        if self.alive {
+            let end = std::time::Instant::now() + SETDOWN_TIMEOUT;
+            while std::time::Instant::now() < end {
+                match self.child.try_wait() {
+                    Ok(Some(_)) => return,
+                    Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+                    Err(_) => break,
+                }
+            }
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

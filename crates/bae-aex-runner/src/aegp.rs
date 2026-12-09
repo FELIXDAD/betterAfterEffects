@@ -315,6 +315,13 @@ static LAYER_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLoc
         table[6] = std::mem::transmute::<ParentComp, Stub>(layer_parent_comp);
         type Flags = unsafe extern "C" fn(ae::AEGP_LayerH, *mut ae::AEGP_LayerFlags) -> ae::A_Err;
         table[10] = std::mem::transmute::<Flags, Stub>(layer_flags);
+        type Bounds = unsafe extern "C" fn(
+            ae::AEGP_LayerH,
+            ae::AEGP_LTimeMode,
+            *const ae::A_Time,
+            *mut ae::A_FloatRect,
+        ) -> ae::A_Err;
+        table[27] = std::mem::transmute::<Bounds, Stub>(layer_masked_bounds);
         table[15] = std::mem::transmute::<InPoint, Stub>(layer_in_point);
         table[16] = std::mem::transmute::<InPoint, Stub>(layer_duration);
     }
@@ -370,6 +377,12 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kAEGPUtilitySuite && v(ae::kAEGPUtilitySuiteVersion5) => {
             (&raw const *UTILITY_SUITE5).cast()
         }
+        n if n == ae::kAEGPUtilitySuite && v(ae::kAEGPUtilitySuiteVersion3) => {
+            (&raw const *UTILITY_SUITE3).cast()
+        }
+        n if n == ae::kAEGPRegisterSuite && v(ae::kAEGPRegisterSuiteVersion5) => {
+            (&raw const *REGISTER_SUITE5).cast()
+        }
         n if n == ae::kPFAppSuite && v(ae::kPFAppSuiteVersion4) => (&raw const *APP_SUITE4).cast(),
         n if n == ae::kAEGPEffectSuite => (&raw const *EFFECT_SUITE).cast(),
         n => (&raw const STUB_TABLES[STUBBED_SUITES.iter().position(|s| *s == n)?]).cast(),
@@ -414,6 +427,30 @@ unsafe extern "C" fn layer_flags(
                 f |= ae::AEGP_LayerFlag_LAYER_IS_3D;
             }
             *out = f as ae::AEGP_LayerFlags;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_GetLayerMaskedBounds: the layer's content bounds, in its pixels.
+unsafe extern "C" fn layer_masked_bounds(
+    layer: ae::AEGP_LayerH,
+    _: ae::AEGP_LTimeMode,
+    _: *const ae::A_Time,
+    bounds: *mut ae::A_FloatRect,
+) -> ae::A_Err {
+    // SAFETY: the layer handle is a `When` from `effect_layer`; `bounds` is
+    // the plug-in's out value.
+    match unsafe { (layer.cast::<When>().as_ref(), bounds.as_mut()) } {
+        (Some(when), Some(out)) => {
+            let [left, top, right, bottom] = when.layer.bounds;
+            *out = ae::A_FloatRect {
+                left,
+                top,
+                right,
+                bottom,
+            };
             ok()
         }
         _ => bad(),
@@ -1000,6 +1037,46 @@ static UTILITY_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Lazy
     )
 });
 
+/// Slots of AEGP_UtilitySuite3 (version 7).
+static UTILITY_SUITE3: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    table(
+        stubs_of(ae::kAEGPUtilitySuite),
+        &[
+            (0, slot!(report_info, Report)),
+            (3, slot!(start_quiet_errors, StartQuiet)),
+            (4, slot!(end_quiet_errors, EndQuiet)),
+            (5, slot!(start_undo_group, StartUndo)),
+            (6, end_undo_group as Stub),
+            (7, slot!(register_with_aegp, Register)),
+        ],
+    )
+});
+
+// ---------------------------------------------------------------- register
+
+/// AEGP_RegisterIdleHook: taken; the runner only renders and has no idle
+/// time, so it is never called.
+unsafe extern "C" fn register_idle_hook(
+    _: ae::AEGP_PluginID,
+    _: ae::AEGP_IdleHook,
+    _: ae::AEGP_IdleRefcon,
+) -> ae::A_Err {
+    ok()
+}
+
+/// Slots of AEGP_RegisterSuite5 (version 6).
+static REGISTER_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
+    type Idle = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_IdleHook,
+        ae::AEGP_IdleRefcon,
+    ) -> ae::A_Err;
+    table(
+        stubs_of(ae::kAEGPRegisterSuite),
+        &[(8, slot!(register_idle_hook, Idle))],
+    )
+});
+
 // ---------------------------------------------------------------- application
 
 /// The panel grey of AE's dark interface, for plug-ins that draw their own
@@ -1094,6 +1171,7 @@ mod tests {
                 stretch: 2.0,
                 adjustment: false,
                 three_d: false,
+                bounds: [0.0, 0.0, 64.0, 64.0],
             },
             linear: false,
         };

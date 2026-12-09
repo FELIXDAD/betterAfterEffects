@@ -194,6 +194,12 @@ impl AexEffect {
             stretch,
             adjustment: params.layer_adjustment,
             three_d: params.layer_3d,
+            bounds: [
+                f64::from(params.layer_bounds.x0),
+                f64::from(params.layer_bounds.y0),
+                f64::from(params.layer_bounds.x1),
+                f64::from(params.layer_bounds.y1),
+            ],
         }
     }
 

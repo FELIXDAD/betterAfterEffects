@@ -71,6 +71,7 @@ const LAYER: LayerInfo = LayerInfo {
     stretch: 1.0,
     adjustment: false,
     three_d: false,
+    bounds: [0.0, 0.0, 64.0, 64.0],
 };
 
 const WHEN: When = When {

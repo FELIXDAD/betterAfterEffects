@@ -63,6 +63,34 @@ fn load_error(e: impl fmt::Display) -> Error {
     Error::Load(e.to_string())
 }
 
+/// Loads a plug-in's code. On Windows the DLLs it needs are also looked for
+/// in its own folder (Sapphire keeps them next to its `.aex`); a failure
+/// says the system's reason.
+///
+/// # Safety
+/// Runs the library's initialisers.
+unsafe fn open_library(path: &Path) -> Result<libloading::Library, Error> {
+    #[cfg(windows)]
+    // SAFETY: as the caller accepts.
+    let opened = unsafe {
+        use libloading::os::windows::{
+            LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, Library,
+        };
+        Library::load_with_flags(
+            path,
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+        )
+    }
+    .map(libloading::Library::from);
+    #[cfg(not(windows))]
+    // SAFETY: as the caller accepts.
+    let opened = unsafe { libloading::Library::new(path) };
+    opened.map_err(|e| match std::error::Error::source(&e) {
+        Some(why) => load_error(format!("{}: {e}: {why}", path.display())),
+        None => load_error(format!("{}: {e}", path.display())),
+    })
+}
+
 /// Reads a `.plugin` bundle or an `.aex` without running it.
 pub fn read_plugin(path: &Path) -> Result<PluginFile, Error> {
     binary::read_plugin(path).map_err(Error::Load)
@@ -1756,7 +1784,7 @@ impl Module {
             Some((file.library.clone(), resources));
         // SAFETY: loading a plug-in runs its initialisers; that is what this
         // process is for.
-        let library = unsafe { libloading::Library::new(&file.library) }.map_err(load_error)?;
+        let library = unsafe { open_library(&file.library) }?;
         // SAFETY: the PiPL names this symbol as the effect's entry point.
         let entry: EntryPoint =
             *unsafe { library.get::<EntryPoint>(symbol.as_bytes()) }.map_err(load_error)?;
@@ -1844,7 +1872,8 @@ impl Module {
     /// The parameters BAE shows (the input layer left out); arbitrary data
     /// with the plug-in's default flattened.
     pub fn params(&self) -> Vec<ParamDescriptor> {
-        self.params
+        let mut params: Vec<ParamDescriptor> = self
+            .params
             .iter()
             .enumerate()
             .skip(1)
@@ -1862,7 +1891,37 @@ impl Module {
                 }
                 d
             })
-            .collect()
+            .collect();
+        // A parameter without an id whose index another one has as its id
+        // gets a key no parameter has (AE loads such plug-ins).
+        let taken: std::collections::HashSet<DiskId> = self
+            .params
+            .iter()
+            .skip(1)
+            // SAFETY: at setup the first union is the id.
+            .filter(|p| unsafe { p.uu.id } != 0)
+            // SAFETY: as above.
+            .map(|p| DiskId::from_ae(unsafe { p.uu.id }))
+            .collect();
+        let mut next = taken
+            .iter()
+            .map(|d| d.0)
+            .filter(|&k| k < 1 << 30)
+            .max()
+            .unwrap_or(0);
+        for (d, p) in params.iter_mut().zip(self.params.iter().skip(1)) {
+            // SAFETY: as above.
+            if unsafe { p.uu.id } == 0 && taken.contains(&d.disk_id) {
+                next += 1;
+                eprintln!(
+                    "bae-aex-runner: {}: parameter {} has no id and its index is another's; kept as {next}",
+                    self.descriptor.match_name.as_str(),
+                    d.index
+                );
+                d.disk_id = DiskId(next);
+            }
+        }
+        params
     }
 
     /// Runs the plug-in's arbitrary-data function `which` for parameter
@@ -2625,7 +2684,13 @@ fn descriptor(index: u32, def: &ae::PF_ParamDef) -> ParamDescriptor {
     let name = c_text(&def.name_do_not_use_directly);
     ParamDescriptor {
         index,
-        disk_id: DiskId(if id > 0 { id as u32 } else { index }),
+        // AE keeps a parameter's own id, negative ones too; one without
+        // (0) goes by its index.
+        disk_id: if id != 0 {
+            DiskId::from_ae(id)
+        } else {
+            DiskId(index)
+        },
         name: ParamName::new(name).unwrap_or_else(|_| ParamName::new(format!("{index}")).unwrap()),
         kind,
         flags: ParamFlags {

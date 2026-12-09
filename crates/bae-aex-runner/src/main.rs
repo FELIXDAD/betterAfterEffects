@@ -62,7 +62,13 @@ fn describe_cli(path: &Path) -> ExitCode {
                     Ok(e) => {
                         println!("{} ({}) in {}", e.name, e.match_name, e.category);
                         for p in e.params {
-                            println!("  {} {:?}", p.name.as_str(), p.kind);
+                            println!(
+                                "  #{} id {} {} {:?}",
+                                p.index,
+                                p.disk_id.0 as i32,
+                                p.name.as_str(),
+                                p.kind
+                            );
                         }
                     }
                     Err(e) => println!("{e}"),
@@ -118,6 +124,7 @@ fn try_cli(path: &Path) -> ExitCode {
             stretch: 1.0,
             adjustment: false,
             three_d: false,
+            bounds: [0.0, 0.0, 64.0, 64.0],
         },
         linear: false,
     };
