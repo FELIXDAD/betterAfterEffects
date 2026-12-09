@@ -733,7 +733,7 @@ impl Command for ReorderLayers {
 // ---------------------------------------------------------------------------
 
 /// AE duplicate naming: a trailing number is incremented, else " 2" is appended.
-fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
+pub(crate) fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
     let (base, _) = match name.rsplit_once(' ') {
         Some((b, n)) if n.parse::<u32>().is_ok() => (b, n),
         _ => (name, ""),
@@ -1676,6 +1676,38 @@ impl Command for SetLayerAttr {
             set(tx, l, &p.attr, p.value.clone())?;
             if enable_master && let Some(comp) = query::owning_comp(tx.stage(), l) {
                 set(tx, &comp, &p.attr, Value::Bool(true))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub struct SoloOnly;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SoloOnlyParams {
+    pub layer: PrimPath,
+}
+
+impl Command for SoloOnly {
+    type Params = SoloOnlyParams;
+    type Output = ();
+    const ID: &'static str = "layer.solo_only";
+    const TITLE: &'static str = "Change Layers";
+    const DESCRIPTION: &'static str = "Solo a layer and unsolo every other layer of its composition (AE: Alt/Opt-click the Solo switch).";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        tx.stage().require_prim(&p.layer)?;
+        let comp = query::owning_comp(tx.stage(), &p.layer)
+            .ok_or_else(|| fail(format!("{} is not a layer", p.layer)))?;
+        for l in query::comp_layers(tx.stage(), &comp) {
+            let solo = l == p.layer;
+            let was = tx
+                .stage()
+                .prim(&l)
+                .and_then(|v| query::static_value(&v, "solo"));
+            if was.and_then(|v| v.as_bool()).unwrap_or(false) != solo {
+                set(tx, &l, "solo", Value::Bool(solo))?;
             }
         }
         Ok(())

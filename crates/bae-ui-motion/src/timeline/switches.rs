@@ -10,6 +10,8 @@ pub(super) struct SwitchInput {
     pos: Option<Pos2>,
     cancel: bool,
     pixel_motion: bool,
+    /// Alt/Opt held (Alt-click Solo solos only that layer).
+    alt: bool,
 }
 
 impl SwitchInput {
@@ -20,6 +22,7 @@ impl SwitchInput {
             release: i.pointer.primary_released(),
             pos: i.pointer.interact_pos(),
             cancel: i.key_pressed(egui::Key::Escape) || !i.focused,
+            alt: i.modifiers.alt,
         }
     }
 }
@@ -194,7 +197,13 @@ impl TimelinePanel {
         locked: bool,
     ) -> egui::Response {
         let resp = ui.interact(rect, id, Sense::click_and_drag());
-        if !locked || bae_model::editable_on_locked_layer(attr) {
+        if attr == "solo" && input.alt {
+            // AE: Alt/Opt-click Solo solos this layer and unsolos all the
+            // others (one step).
+            if resp.clicked() {
+                cx.invoke_with("layer.solo_only", json!({"layer": layer}));
+            }
+        } else if !locked || bae_model::editable_on_locked_layer(attr) {
             if input.press
                 && resp.is_pointer_button_down_on()
                 && let Some(pos) = input.pos
@@ -258,6 +267,10 @@ impl TimelinePanel {
         };
         let p = ui.painter();
         paint_cell(p, cell, true);
+        if resp.hovered() {
+            // AE 26: the switch under the pointer sits in a black cell.
+            p.rect_filled(cell.shrink(1.0), 1.5, Color32::BLACK);
+        }
         if matches!(icon, Icon::Shy) {
             icons::paint(
                 p,

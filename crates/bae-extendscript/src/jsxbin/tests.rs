@@ -322,6 +322,20 @@ fn jsxbin_and_its_source_read_into_the_same_tree() {
     assert_eq!(&lines[2..], [2, 3, 4, 5, 6]);
 }
 
+/// AE writes a constant element (`a[0]`) as a member named "0"; it reads
+/// the element, as `a["0"]`.
+#[test]
+fn a_member_named_by_an_index_is_an_element() {
+    let mut e = Enc::default();
+    let a = e.name("a");
+    let first = e.member(a, "0");
+    let s1 = e.expr(1, first);
+    let script = e.script(&["a"], vec![], vec![s1]);
+    let tree = read(&script).unwrap();
+    let source = parse("var a; a[\"0\"];").unwrap();
+    assert_eq!(shape(&tree.body), shape(&source.body));
+}
+
 #[test]
 fn damaged_data_is_an_error_not_a_panic() {
     assert!(read("@JSXBIN@ES@3.0@AAA").is_err());

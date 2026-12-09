@@ -302,6 +302,8 @@ pub(crate) fn apply_to_layers(
     if layers.is_empty() {
         return;
     }
+    // AE selects the layers it goes on (a drop's target too).
+    crate::common::session(cx.resources).lock().selected_layers = layers.to_vec();
     cx.invoke_with(
         "effect.apply_preset",
         json!({"layers":layers,"effects":effects,"time":crate::common::session(cx.resources).lock().active_time()}),

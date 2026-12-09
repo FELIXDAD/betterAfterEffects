@@ -36,7 +36,7 @@ pub mod time;
 mod transform;
 
 pub use bae_model::{Stage, Time, Value};
-pub use bounds::{SourceBounds, SourceRect, set_source_bounds};
+pub use bounds::{SourceBounds, SourceRect, layer_source_rect, set_source_bounds};
 pub use curve::{Curve, CurveKind};
 pub use effect_params::{EffectParams, set_effect_params};
 pub use error::EvalError;

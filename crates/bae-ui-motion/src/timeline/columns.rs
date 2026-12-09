@@ -344,6 +344,14 @@ impl Cols {
     pub(super) fn on_screen(&self, c: Column) -> bool {
         self.visible(c) && self.x(c) < self.viewport && self.right(c) > 0.0
     }
+    pub(super) fn cell(&self, c: Column, row: Rect) -> Rect {
+        Rect::from_x_y_ranges(
+            row.left() + self.x(c)..=row.left() + self.right(c),
+            row.y_range(),
+        )
+    }
+    /// The In / Out / Duration / Stretch cells. Returns the action an Alt-
+    /// (move) or Cmd/Ctrl-click (stretch) on the In or Out number asks for.
     pub(super) fn extra_cells(
         &self,
         ui: &Ui,
@@ -351,11 +359,12 @@ impl Cols {
         info: &CompInfo,
         layer: &PrimPath,
         row: Rect,
-    ) {
+    ) -> Option<&'static str> {
         let times = [Column::In, Column::Out, Column::Duration, Column::Stretch];
         if !times.iter().any(|&c| self.visible(c)) {
-            return;
+            return None;
         }
+        let mut clicked = None;
         let timing = query::layer_timing(stage, layer);
         let first = timing.in_point.min(timing.out_point);
         let end = timing.in_point.max(timing.out_point);
@@ -375,6 +384,21 @@ impl Cols {
                 color::TEXT,
                 self.width(c) - 6.0,
             );
+            if matches!(c, Column::In | Column::Out) {
+                let cell = self.cell(c, row);
+                let resp = ui.interact(cell, ui.id().with((layer, c as u8)), Sense::click());
+                let mods = ui.input(|i| i.modifiers);
+                if resp.clicked() && (mods.alt || mods.command) {
+                    use crate::actions::ids;
+                    clicked = Some(match (c, mods.command) {
+                        (Column::In, false) => ids::MOVE_IN,
+                        (Column::In, true) => ids::STRETCH_IN,
+                        (_, false) => ids::MOVE_OUT,
+                        (_, true) => ids::STRETCH_OUT,
+                    });
+                }
+            }
         }
+        clicked
     }
 }

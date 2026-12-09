@@ -358,7 +358,9 @@ pub(crate) fn interactive(
                 .map_err(|err| describe(&err, None))?;
             (e.run_with_this(&source, &path, dock), true)
         }
-        InteractiveSource::Text(source) => (e.run(&source, "script"), false),
+        InteractiveSource::Text(source, file) => {
+            (e.run(&source, file.as_deref().unwrap_or("script")), false)
+        }
     };
     let r = r.and_then(|v| {
         let finish_ui = if dock {

@@ -63,6 +63,9 @@ fn hide_shy_layers_switch_hides_shy_layers_from_the_timeline() {
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     assert_eq!(tl.last_modes.len(), 1);
     assert_eq!(tl.last_modes[0].0, other);
+    // Select All leaves the hidden shy layer out.
+    h.action(&mut tl, Invocation::new(crate::actions::ids::SELECT_ALL));
+    assert_eq!(h.session().lock().selected_layers, std::slice::from_ref(&other));
     h.undo();
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     assert_eq!(drawn(&tl), 2);
@@ -658,4 +661,41 @@ fn layer_frame_blending_menu_sets_the_selected_footage() {
         Some(Value::Enum("frame_mix".into())),
         "one step"
     );
+}
+
+#[test]
+fn alt_click_solo_solos_only_that_layer_in_one_step() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let a = h.layer.clone();
+    let b = path(&h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    let c = path(&h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    h.run(
+        "layer.set_attr",
+        json!({"layers": [a, b], "attr": "solo", "value": Value::Bool(true)}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path": c, "attr": "locked", "value": Value::Bool(true)}),
+    );
+    let mut tl = h.bars();
+    let y = tl
+        .last_bars
+        .iter()
+        .find(|(p, _)| *p == c)
+        .unwrap()
+        .1
+        .center()
+        .y;
+    let solo = |h: &H| {
+        [&a, &b, &c].map(|l| {
+            query::static_value(&h.stage.prim(l).unwrap(), "solo").and_then(|v| v.as_bool())
+                == Some(true)
+        })
+    };
+    let r = h.click(&mut tl, pos2(5.0 + 15.0 * 2.5, y), Modifiers::ALT);
+    h.apply(&r);
+    assert_eq!(solo(&h), [false, false, true], "locked layers solo too");
+    h.undo();
+    assert_eq!(solo(&h), [true, true, false]);
 }

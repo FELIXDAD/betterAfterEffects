@@ -238,6 +238,10 @@ impl Gui {
         // after a change only: the stress tests keep the model's deep undo stack
         // (the app starts with Levels of Undo, AE's 99 at most).
         let prefs = Arc::new(bae_prefs::PrefsStore::default());
+        // The machine's RAM sets the default reserve, as in the shell: with the
+        // 16 GB machine's 6 GB on a 7 GB CI runner, previews had no RAM once
+        // the test process held 0.75 GB (no frame was ever cached).
+        prefs.update_capacity(bae_platform::memory::total_bytes(), None);
         app.insert_resource(prefs.clone());
         if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
             desktop.use_preferences(&prefs);

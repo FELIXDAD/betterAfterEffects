@@ -111,7 +111,7 @@ pub(crate) fn show(
             state.rename = Some((effect.clone(), super::instance_name(cx.stage, effect)));
         }
     }
-    for (index, effect) in effects.iter().enumerate() {
+    for effect in &effects {
         let match_name = cx
             .stage
             .prim(effect)
@@ -119,16 +119,7 @@ pub(crate) fn show(
             .and_then(|v| v.as_str().map(str::to_owned))
             .unwrap_or_default();
         let def = registries.as_ref().and_then(|r| r.def(&match_name));
-        header(
-            ui,
-            cx,
-            state,
-            effect,
-            index,
-            def.as_deref(),
-            &match_name,
-            now,
-        );
+        header(ui, cx, state, effect, def.as_deref(), &match_name, now);
         if match_name == bae_motion::camera_track::MATCH_NAME {
             crate::tracker::camera::controls(ui, cx, effect);
         }
@@ -181,6 +172,26 @@ pub(crate) fn show(
             }
         }
     }
+    // Below the last effect: dragged effects of this layer go to the bottom.
+    let rest = ui.available_rect_before_wrap();
+    let end = ui.allocate_rect(
+        Rect::from_min_size(rest.min, vec2(rest.width(), rest.height().max(ROW_H))),
+        Sense::hover(),
+    );
+    if let Some(dragged) = end.dnd_hover_payload::<super::EffectDrag>()
+        && let Some(moved) = dragged.moved_within(layer)
+    {
+        crate::drag_feedback::accept(ui.ctx());
+        ui.painter().hline(
+            end.rect.x_range(),
+            end.rect.top(),
+            egui::Stroke::new(2.0, color::ACCENT),
+        );
+        if end.dnd_release_payload::<super::EffectDrag>().is_some() {
+            let index = super::reorder_index(cx.stage, layer, moved, None);
+            cx.invoke_with("effect.reorder", json!({"effects": moved, "index": index}));
+        }
+    }
     true
 }
 
@@ -190,7 +201,6 @@ fn header(
     cx: &mut PanelContext<'_>,
     state: &mut ControlsState,
     effect: &PrimPath,
-    index: usize,
     def: Option<&EffectDef>,
     match_name: &str,
     now: Time,
@@ -317,40 +327,35 @@ fn header(
                     )
                     .inner;
                 if title.clicked() {
-                    let toggle = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-                    let mut s = session.lock();
-                    let mut effects = if toggle {
-                        s.selected_effects.clone()
-                    } else {
-                        Vec::new()
-                    };
-                    if let Some(i) = effects.iter().position(|e| e == effect) {
-                        effects.remove(i);
-                    } else {
-                        effects.push(effect.clone());
-                    }
-                    // AE: the clicked effect is now the selection (Delete removes
-                    // it, not its layer).
-                    s.select_effects(effects);
+                    // AE: the effects are now the selection (Delete removes
+                    // them, not their layer).
+                    let mods = ui.input(|i| i.modifiers);
+                    session.lock().click_effect(cx.stage, effect, mods);
                 }
-                // Drag an effect header onto another one to reorder (AE): a line
-                // above the header it goes before.
+                // Drag effect headers (the selected ones when this is one of
+                // them) onto another header to put them before it (AE: a line
+                // above it); onto another layer to copy them there.
+                let drag = super::EffectDrag::existing(stage, &session, effect);
+                let count = match &drag {
+                    super::EffectDrag::Existing(e) => e.len(),
+                    _ => 1,
+                };
                 crate::drag_feedback::source(
                     &title,
-                    || crate::drag_feedback::Ghost::of(&title, 1),
-                    || EffectMove(effect.clone()),
+                    || crate::drag_feedback::Ghost::of(&title, count),
+                    || drag,
                 );
-                if let Some(moved) = title.dnd_hover_payload::<EffectMove>()
-                    && moved.0 != *effect
+                if let Some(layer) = bae_motion::effect::layer_of_effect(effect)
+                    && let Some(dragged) = title.dnd_hover_payload::<super::EffectDrag>()
+                    && let Some(moved) = dragged.moved_within(&layer)
+                    && !moved.contains(effect)
                 {
                     crate::drag_feedback::accept(ui.ctx());
                     ui.painter()
                         .hline(left..=right, top, egui::Stroke::new(2.0, color::ACCENT));
-                    if title.dnd_release_payload::<EffectMove>().is_some() {
-                        cx.invoke_with(
-                            "effect.reorder",
-                            json!({"effects": [moved.0], "index": index}),
-                        );
+                    if title.dnd_release_payload::<super::EffectDrag>().is_some() {
+                        let index = super::reorder_index(stage, &layer, moved, Some(effect));
+                        cx.invoke_with("effect.reorder", json!({"effects": moved, "index": index}));
                     }
                 }
                 title.context_menu(|ui| effect_menu(ui, cx, effect, def, match_name, now));
@@ -371,10 +376,6 @@ fn reset(cx: &mut PanelContext<'_>, effect: &PrimPath, now: Time) {
     let key = query::to_key_time(cx.stage, effect, now);
     cx.invoke_with("effect.reset", json!({"effects": [effect], "time": key}));
 }
-
-/// Dragged effect header (reordering in Effect Controls).
-#[derive(Clone, Debug)]
-struct EffectMove(PrimPath);
 
 #[allow(clippy::too_many_arguments)]
 fn params(

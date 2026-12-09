@@ -978,6 +978,11 @@ fn expr(node: &Node) -> ast::Expr {
             target: boxed(expr(target)),
         },
         Node::Member(object, n) => match object {
+            // `a[0]` can come as a member named "0": an element, as `a["0"]`.
+            Some(object) if crate::heap::array_index(&ast::js_str(n)).is_some() => E::Index(
+                boxed(expr(object)),
+                Box::new(E::Lit(ast::Lit::String(ast::js_str(n)))),
+            ),
             Some(object) => E::Member(boxed(expr(object)), name(n)),
             None => E::Name(name(n)),
         },

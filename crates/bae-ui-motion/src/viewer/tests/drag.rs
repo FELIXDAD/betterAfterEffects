@@ -81,6 +81,8 @@ fn moving_an_item_into_a_folder_keeps_its_layers() {
 fn an_effect_dragged_from_another_panel_is_taken_by_the_layer_under_it() {
     let mut h = H::new();
     let solid = h.solid([200.0, 100.0], [320.0, 180.0]);
+    let other = h.solid([40.0, 40.0], [600.0, 40.0]);
+    h.session().lock().selected_layers = vec![other];
     crate::drag_feedback::install(&h.ctx);
     h.frame(Vec::new(), Modifiers::NONE);
     let (on, off) = (h.screen(320.0, 180.0), h.screen(40.0, 300.0));
@@ -100,4 +102,10 @@ fn an_effect_dragged_from_another_panel_is_taken_by_the_layer_under_it() {
         .find(|i| i.id == "effect.apply")
         .expect("the drop applies it");
     assert_eq!(apply.params["layers"], json!([solid]));
+    // AE: the layer it was dropped on becomes the selected one, and Effect
+    // Controls comes to the front.
+    assert_eq!(h.session().lock().selected_layers, vec![solid]);
+    assert!(r.invocations.iter().any(
+        |i| i.id == bae_ui::action::ids::OPEN_PANEL && i.id_param() == Some("effect_controls")
+    ));
 }

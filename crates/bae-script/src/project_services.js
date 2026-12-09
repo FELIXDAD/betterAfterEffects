@@ -119,7 +119,7 @@
     mode = String(mode || "r").toLowerCase();
     if (mode === "e") mode = "a";
     if (!/^[rwa]$/.test(mode)) throw new Error("unknown file mode");
-    var value = host("open",{path:this.fsName,mode:mode});
+    var value = host("open",{path:this.fsName,mode:mode,encoding:String(this.encoding)});
     if (value === null) {this.error = "File or folder does not exist"; return false;}
     this.error = "";
     this._mode = mode;
@@ -149,7 +149,7 @@
   Object.defineProperty(File.prototype,"eof",{get:function () {return this._mode !== "r" || this._pos >= this._text.length;}});
   File.prototype.write = function () {
     if (this._mode !== "w" && this._mode !== "a") throw new Error("file is not open for writing");
-    return host("append",{path:this.fsName,text:Array.prototype.join.call(arguments,"")});
+    return host("append",{path:this.fsName,text:Array.prototype.join.call(arguments,""),encoding:String(this.encoding)});
   };
   File.prototype.writeln = function () {
     return this.write(Array.prototype.join.call(arguments,""),this.lineFeed === "Windows" ? "\r\n" : this.lineFeed === "Macintosh" ? "\r" : "\n");

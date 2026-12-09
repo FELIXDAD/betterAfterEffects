@@ -30,6 +30,9 @@ pub struct ScriptWindow {
     pub id: u64,
     pub panel: Option<String>,
     pub tree: Arc<Value>,
+    /// The images of the window's controls by number (`{"data": PNG bytes
+    /// as a string}` or `{"path": …}`); trees send each one once.
+    pub images: Arc<BTreeMap<u64, Value>>,
 }
 
 /// The undo step a run's parts join ([`UndoGroup`]) and its undo groups.
@@ -101,7 +104,7 @@ impl ScriptWindows {
                 Some(id) => crate::panel_program::InteractiveSource::Panel(
                     s.programs.get(id).ok_or("unknown ScriptUI panel")?.clone(),
                 ),
-                None => crate::panel_program::InteractiveSource::Text(source),
+                None => crate::panel_program::InteractiveSource::Text(source, state.file.clone()),
             };
             (s.next, source)
         };
@@ -132,6 +135,7 @@ impl ScriptWindows {
             panel,
             limit,
             RunUndo::new(),
+            Arc::default(),
         )
     }
 
@@ -157,6 +161,7 @@ impl ScriptWindows {
             window.panel,
             state.env.time_limit.unwrap_or(crate::TIME_LIMIT),
             undo,
+            window.images,
         )
     }
 
@@ -169,6 +174,7 @@ impl ScriptWindows {
         panel: Option<String>,
         limit: Duration,
         undo: RunUndo,
+        images: Arc<BTreeMap<u64, Value>>,
     ) -> Reply {
         state.tx.join_undo_group(undo.group);
         state.undo = undo.state;
@@ -191,10 +197,23 @@ impl ScriptWindows {
                         .as_object_mut()
                         .and_then(|t| t.remove("error"))
                         .and_then(|e| e.as_str().map(str::to_owned));
+                    let images = match tree.as_object_mut().and_then(|t| t.remove("images")) {
+                        Some(Value::Object(new)) if !new.is_empty() => {
+                            let mut all = (*images).clone();
+                            for (n, source) in new {
+                                if let Ok(n) = n.parse() {
+                                    all.insert(n, source);
+                                }
+                            }
+                            Arc::new(all)
+                        }
+                        _ => images,
+                    };
                     let window = ScriptWindow {
                         id,
                         panel,
                         tree: Arc::new(tree),
+                        images,
                     };
                     self.0.lock().unwrap().pending.insert(
                         id,

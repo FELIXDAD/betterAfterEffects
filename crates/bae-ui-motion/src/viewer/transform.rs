@@ -133,6 +133,8 @@ pub(crate) enum Kind {
         size: DVec2,
         /// Where along the axis the drag started.
         start: f64,
+        /// The press (comp pixels): Shift moves 10 times as far from it.
+        press: DVec2,
     },
     /// A 3D layer's plane square: Position in the plane through `origin`
     /// across `normal`, by where the pointer meets it.
@@ -280,6 +282,9 @@ pub(crate) struct TransformDrag {
     line_snap: f64,
     /// 3D layers move in this plane (Move).
     plane: Option<ViewPlane>,
+    /// A move from the 3D gizmo's knob: Shift moves ten times as far
+    /// instead of locking an axis (AE 26.2).
+    pub knob: bool,
 }
 
 impl TransformDrag {
@@ -300,6 +305,7 @@ impl TransformDrag {
             lines: Vec::new(),
             line_snap: 0.0,
             plane: None,
+            knob: false,
         }
     }
 
@@ -377,7 +383,7 @@ impl TransformDrag {
         // (moves), then snapped.
         let offset = match self.kind {
             Kind::Move { start } | Kind::Anchor { start, .. } => {
-                let lock = shift && matches!(self.kind, Kind::Move { .. });
+                let lock = shift && !self.knob && matches!(self.kind, Kind::Move { .. });
                 let axis = |mut d: DVec2| {
                     if lock {
                         // AE 26: |dx| ≥ |dy| locks horizontally (R1).
@@ -389,7 +395,8 @@ impl TransformDrag {
                     }
                     d
                 };
-                let mut d = axis(p - start);
+                let fast = if shift && self.knob { 10.0 } else { 1.0 };
+                let mut d = axis((p - start) * fast);
                 if let Some(t) = self.snap_target(d, snap) {
                     d = axis(t - self.snapping.as_ref().expect("snapping").feature);
                     self.guide = Some(t);
@@ -439,9 +446,16 @@ impl TransformDrag {
                 camera,
                 size,
                 start,
+                press,
                 ..
             } => {
-                let Some(t) = super::gizmo3d::along(camera, *size, p, *origin, *dir) else {
+                // AE 26.2: Shift moves ten times as fast.
+                let q = if shift {
+                    *press + (p - *press) * 10.0
+                } else {
+                    p
+                };
+                let Some(t) = super::gizmo3d::along(camera, *size, q, *origin, *dir) else {
                     return;
                 };
                 let w = *dir * (t - *start);
@@ -481,6 +495,8 @@ impl TransformDrag {
                     return;
                 }
                 let ratio = t / *start;
+                // AE 26.2: Shift scales all three axes alike.
+                let scale = if shift { [true; 3] } else { *scale };
                 for e in &mut self.edits {
                     for i in (0..3).filter(|&i| scale[i]) {
                         e.now.scale[i] = e.start.scale[i] * ratio;
@@ -676,6 +692,49 @@ impl TransformDrag {
             Kind::Spin { axis, .. } => Some(Part::Ring(axis)),
             _ => None,
         }
+    }
+
+    /// An arrow or plane drag: the part, where the gizmo's origin started and
+    /// is now (comp space), and the grabbed layer's new position.
+    pub fn moved(&self) -> Option<(Part, DVec3, DVec3, DVec3)> {
+        let origin = match self.kind {
+            Kind::Axis { origin, .. } | Kind::PlaneMove { origin, .. } => origin,
+            _ => return None,
+        };
+        let e = self.edits.first()?;
+        let world = e
+            .parent
+            .transform_vector3(e.now.position - e.start.position);
+        Some((self.part()?, origin, origin + world, e.now.position))
+    }
+
+    /// A knob drag: how far the grabbed layer moved (comp space) and its new
+    /// position.
+    pub fn knob_moved(&self) -> Option<(DVec3, DVec3)> {
+        if !self.knob {
+            return None;
+        }
+        let e = self.edits.first()?;
+        let world = e
+            .parent
+            .transform_vector3(e.now.position - e.start.position);
+        Some((world, e.now.position))
+    }
+
+    /// A gizmo scale: the part, the factor and the grabbed layer's new Scale.
+    pub fn scaled(&self) -> Option<(Part, f64, DVec3)> {
+        let axis = match self.kind {
+            Kind::AxisScale { scale, .. } => scale.iter().position(|&s| s)?,
+            Kind::UniformScale { .. } => 0,
+            _ => return None,
+        };
+        let e = self.edits.first()?;
+        let factor = if e.start.scale[axis].abs() > 1e-9 {
+            e.now.scale[axis] / e.start.scale[axis]
+        } else {
+            1.0
+        };
+        Some((self.part()?, factor, e.now.scale))
     }
 
     /// A ring drag: its axis, the pointer at the start and now (screen), and

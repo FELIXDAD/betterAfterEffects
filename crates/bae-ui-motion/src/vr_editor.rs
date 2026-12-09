@@ -7,7 +7,9 @@ use bae_ui::{Panel, PanelContext, PanelKind, tr};
 use serde_json::json;
 
 const COMMAND: &str = "plugin.org.bae.vr-editor.edit";
-const TITLE: &str = "VR Comp Editor.jsx";
+/// The tab names the script without its extension (AE 26.2); the Window menu
+/// item keeps it (catalog).
+const TITLE: &str = "VR Comp Editor";
 
 pub(crate) fn register(app: &mut AppBuilder) {
     let commands = app.registry::<dyn DynCommand>();
@@ -26,6 +28,8 @@ pub(crate) fn register(app: &mut AppBuilder) {
         }),
     );
     bae_ui::i18n::register(&[
+        // AE's Chinese UI keeps script names.
+        (TITLE, TITLE),
         ("Add 2D Edit", "添加 2D 编辑"),
         ("Add 3D Edit", "添加 3D 编辑"),
         ("Create VR Master", "创建 VR 主合成"),

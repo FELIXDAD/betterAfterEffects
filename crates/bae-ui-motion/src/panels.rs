@@ -488,21 +488,13 @@ impl Panel for EffectControlsPanel {
             }
             return true;
         }
-        if action.id == ids::DUPLICATE
+        // Select All here: all of the layer's effects (AE 26.2).
+        if action.id == ids::SELECT_ALL
             && let Some(layer) = self.layer(cx.stage, &session)
         {
-            let before = bae_motion::effect::effects_of(cx.stage, &layer);
-            let mut s = session.lock();
-            let selected: Vec<_> = before
-                .iter()
-                .filter(|p| s.selected_effects.contains(p))
-                .collect();
-            if !selected.is_empty() {
-                cx.invoke_with("effect.duplicate", json!({"effects":selected}));
-                s.expect(crate::session::Pending::NewEffects {
-                    layers: vec![layer],
-                    before,
-                });
+            let effects = bae_motion::effect::effects_of(cx.stage, &layer);
+            if !effects.is_empty() {
+                session.lock().select_effects(effects);
                 return true;
             }
         }
@@ -545,7 +537,10 @@ impl Panel for EffectControlsPanel {
         // pointer (AE 26 marks nothing else); a drop applies it to the layer
         // shown.
         let area = ui.max_rect();
+        // Effects of this layer dragged here reorder (their headers and the
+        // space below take them); others are applied or copied to it.
         if let Some(fx) = egui::DragAndDrop::payload::<crate::effects::EffectDrag>(ui.ctx())
+            && fx.moved_within(&layer).is_none()
             && ui.rect_contains_pointer(area)
         {
             crate::drag_feedback::accept(ui.ctx());

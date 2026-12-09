@@ -33,8 +33,11 @@ fn grid_plugin_runs_both_exports_in_the_callers_transaction() {
                 comp: Some(self.0.clone()),
                 layers: vec![self.1.clone()],
                 time: self.time(&self.0),
+                ..ScriptSelection::default()
             }
         }
+        fn open_comp(&self, _: &PrimPath) {}
+        fn set_selection(&self, _: ScriptSelection) {}
     }
 
     let mut stage = Stage::new();

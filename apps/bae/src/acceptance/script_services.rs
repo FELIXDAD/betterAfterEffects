@@ -279,3 +279,186 @@ fn jsx_include_and_eval_file_run_other_scripts() {
         }),
     );
 }
+
+/// As in AE, a docked panel that never calls `layout.layout()` shows its
+/// controls at their bounds and leaves out those without; a number given as
+/// a control's text shows as text; an iconbutton draws
+/// the PNG embedded in the script, its mouseover listener runs under the
+/// pointer and its click runs the callback.
+#[test]
+fn scriptui_panel_controls_sit_at_their_bounds_with_icons_and_hover() {
+    let mut icon = Vec::new();
+    let mut png = png::Encoder::new(&mut icon, 4, 4);
+    png.set_color(png::ColorType::Rgba);
+    png.set_depth(png::BitDepth::Eight);
+    let mut png = png.write_header().unwrap();
+    png.write_image_data(&[255, 0, 0, 255].repeat(16)).unwrap();
+    png.finish().unwrap();
+    let icon: String = icon.iter().map(|b| format!("\\x{b:02x}")).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = bae_platform::AppDirs::under_root(dir.path());
+    let folder = dirs.data.join("Scripts/ScriptUI Panels");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("Bounds.jsx"),
+        format!(
+            r#"(function (panel) {{
+    var top = panel.add("statictext", [10, 10, 200, 30], "Top label");
+    panel.add("statictext", [10, 40, 200, 60], "Lower label");
+    panel.add("statictext", undefined, "Without bounds");
+    panel.add("edittext", [60, 70, 120, 90], 4217);
+    var b = panel.add("iconbutton", [10, 70, 42, 102], "{icon}", {{style: "toolbutton"}});
+    b.addEventListener("mouseover", function () {{ top.text = "Hovered"; }});
+    b.onClick = function () {{ app.project.items.addComp("From icon", 320, 180, 1, 1, 24); }};
+}})(this);"#
+        ),
+    )
+    .unwrap();
+    let mut builder = AppBuilder::new();
+    builder.insert_resource(dirs);
+    let app = crate::assemble_modules(builder).build();
+    let mut h = gui_with(Gui::with_app(app));
+    let id = h
+        .state()
+        .menu_items()
+        .into_iter()
+        .find(|i| i.title == "Bounds.jsx")
+        .unwrap()
+        .id;
+    assert!(h.state_mut().menu(&id));
+    let wait_for = |h: &mut Ui, text: &str| {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while find_texts(h, |t| t == text).is_empty() {
+            assert!(std::time::Instant::now() < until, "{text} never shown");
+            settle(h);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        find_texts(h, |t| t == text)[0]
+    };
+    let top = wait_for(&mut h, "Top label");
+    let lower = wait_for(&mut h, "Lower label");
+    assert_eq!((lower.min.x, lower.min.y - top.min.y), (top.min.x, 30.0));
+    assert!(find_texts(&h, |t| t == "Without bounds").is_empty());
+    // A number as the text shows as text, as in AE.
+    wait_for(&mut h, "4217");
+    // The 4×4 icon, centered in the 32×32 button.
+    let center = top.min + egui::vec2(16.0, 76.0);
+    let textured = |shape: &egui::Shape| match shape {
+        egui::Shape::Mesh(m) => {
+            m.texture_id != egui::TextureId::default() && m.calc_bounds().contains(center)
+        }
+        _ => false,
+    };
+    fn any(shape: &egui::Shape, f: &dyn Fn(&egui::Shape) -> bool) -> bool {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().any(|s| any(s, f)),
+            s => f(s),
+        }
+    }
+    assert!(
+        h.output().shapes.iter().any(|c| any(&c.shape, &textured)),
+        "no icon at {center:?}"
+    );
+    send(&mut h, egui::Event::PointerMoved(center));
+    wait_for(&mut h, "Hovered");
+    click_at(&mut h, center);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !query::comps(h.state().stage())
+        .iter()
+        .any(|p| query::display_name_of(h.state().stage(), p) == "From icon")
+    {
+        assert!(
+            std::time::Instant::now() < until,
+            "the icon's click made no comp"
+        );
+        settle(&mut h);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// AE's selection API reads the Timeline: `selectedProperties` of the comp
+/// and of a layer, `prop.selected`, `selectedKeys`, `keySelected`;
+/// `setSelectedAtKey` and `layer.selected` change the Timeline's selection;
+/// `sourceRectAtTime` measures a layer; `openInViewer` opens a comp in a
+/// viewer.
+#[test]
+fn scripts_read_the_timeline_selection_and_measure_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    run(
+        &mut h,
+        r#"
+        var c = app.project.items.addComp("Picked", 400, 300, 1, 5, 25);
+        var s = c.layers.addSolid([1, 0, 0], "Red", 120, 80, 1);
+        s.opacity.setValueAtTime(0, 100);
+        s.opacity.setValueAtTime(1, 50);
+        s.opacity.setValueAtTime(2, 0);
+        app.project.items.addComp("Other", 100, 100, 1, 5, 25);
+    "#,
+    );
+    let named = |h: &Ui, name: &str| {
+        let stage = h.state().stage();
+        query::comps(stage)
+            .into_iter()
+            .find(|p| query::display_name_of(stage, p) == name)
+            .unwrap()
+    };
+    let comp = named(&h, "Picked");
+    let layer = query::comp_layers(h.state().stage(), &comp)[0].clone();
+    {
+        let session = h.state().session();
+        let mut s = session.lock();
+        s.open_comp(&comp);
+        s.selected_props = vec![(layer.clone(), "transform:opacity".into())];
+        s.selected_keys = vec![bae_motion::keys::KeyRef::new(
+            layer.clone(),
+            "transform:opacity",
+            bae_model::Time::from_seconds(1.0),
+        )];
+    }
+    run(
+        &mut h,
+        r#"
+        var c = app.project.activeItem, l = c.layer(1), o = l.opacity;
+        var picked = c.selectedProperties;
+        if (picked.length !== 1 || picked[0].name !== "Opacity" || l.selectedProperties.length !== 1)
+            throw Error("selectedProperties " + picked.length);
+        if (!o.selected || String(o.selectedKeys) !== "2" || !o.keySelected(2) || o.keySelected(1))
+            throw Error("selectedKeys " + o.selectedKeys);
+        o.setSelectedAtKey(3, true);
+        o.setSelectedAtKey(2, false);
+        if (String(o.selectedKeys) !== "3") throw Error("setSelectedAtKey " + o.selectedKeys);
+        l.selected = true;
+        var r = l.sourceRectAtTime(0, false);
+        if ([r.left, r.top, r.width, r.height].join() !== "0,0,120,80") throw Error("sourceRectAtTime " + [r.left, r.top, r.width, r.height]);
+    "#,
+    );
+    // The Timeline shows what the script selected, for the next run (a CEP
+    // panel's next evalScript).
+    {
+        let session = h.state().session();
+        let s = session.lock();
+        assert_eq!(s.selected_layers, vec![layer.clone()]);
+        assert_eq!(
+            s.selected_keys,
+            vec![bae_motion::keys::KeyRef::new(
+                layer.clone(),
+                "transform:opacity",
+                bae_model::Time::from_seconds(2.0),
+            )]
+        );
+    }
+    run(
+        &mut h,
+        r#"
+        if (String(app.project.activeItem.layer(1).opacity.selectedKeys) !== "3") throw Error("next run");
+        var viewer = null;
+        for (var i = 1; i <= app.project.numItems; i++)
+            if (app.project.item(i).name === "Other") viewer = app.project.item(i).openInViewer();
+        if (app.project.activeItem.name !== "Other") throw Error("openInViewer");
+        if (!(viewer instanceof Viewer) || app.activeViewer.type !== ViewerType.VIEWER_COMPOSITION) throw Error("viewer");
+    "#,
+    );
+    let other = named(&h, "Other");
+    assert_eq!(h.state().session().lock().active_comp, Some(other));
+}

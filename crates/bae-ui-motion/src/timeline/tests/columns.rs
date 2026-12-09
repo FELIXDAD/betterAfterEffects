@@ -169,3 +169,45 @@ fn bottom_left_pane_buttons_toggle_their_columns() {
         );
     }
 }
+
+/// AE: Alt-click the In or Out number moves the layer there; Cmd/Ctrl-click
+/// stretches it so that point lands on the current time.
+#[test]
+fn alt_and_cmd_click_on_in_out_move_and_stretch_to_the_current_time() {
+    let mut h = H::new();
+    let mut tl = h.bars();
+    let at = tl.last_panes[2].expect("In/Out pane button").center();
+    h.click(&mut tl, at, Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let layer = h.layer.clone();
+    let info = bae_motion::query::comp_info(&h.stage, &h.comp).unwrap();
+    let frame = info.frame_duration();
+    let timing = |h: &H| bae_motion::query::layer_timing(&h.stage, &layer);
+    let before = timing(&h);
+    h.session().lock().set_time(&info, Time::from_seconds(1.0));
+    let cells = |tl: &TimelinePanel| {
+        let (_, i, o) = tl
+            .last_in_out
+            .iter()
+            .find(|(p, ..)| *p == layer)
+            .cloned()
+            .unwrap();
+        (i.center(), o.center())
+    };
+    let (in_cell, _) = cells(&tl);
+    let r = h.click(&mut tl, in_cell, Modifiers::ALT);
+    h.apply(&r);
+    let moved = timing(&h);
+    assert_eq!(moved.in_point, Time::from_seconds(1.0));
+    assert_eq!(moved.stretch, before.stretch);
+
+    h.session().lock().set_time(&info, Time::from_seconds(2.0));
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let (_, out_cell) = cells(&tl);
+    let r = h.click(&mut tl, out_cell, Modifiers::COMMAND);
+    h.apply(&r);
+    let stretched = timing(&h);
+    assert_eq!(stretched.in_point, Time::from_seconds(1.0));
+    assert_eq!(stretched.out_point, Time::from_seconds(2.0) + frame);
+    assert_ne!(stretched.stretch, before.stretch);
+}
