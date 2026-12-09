@@ -149,6 +149,10 @@ pub trait ScriptView: std::fmt::Debug + Send + Sync {
     /// `comp.openInViewer()`: makes `comp` the active comp, in the viewer
     /// and the Timeline.
     fn open_comp(&self, comp: &PrimPath);
+    /// A script changed the selection (`layer.selected`, `prop.selected`,
+    /// `setSelectedAtKey`): the Timeline shows it, as in AE, and the next
+    /// run (a CEP panel's next evalScript) reads it.
+    fn set_selection(&self, selection: ScriptSelection);
 }
 
 /// Desktop services available to user-run JSX files, including the live queue
@@ -210,6 +214,7 @@ fn new_state<'a, 'e, 't>(
         selected: env.selected_layers.clone(),
         selected_props: Vec::new(),
         selected_keys: Vec::new(),
+        selection_changed: false,
         opened: None,
         generation: 0,
         playheads: Default::default(),
@@ -445,6 +450,17 @@ impl bae_model::Command for RunScript {
         match result {
             Ok(v) => state.report.result = v,
             Err(e) => state.report.error = Some(e),
+        }
+        if state.selection_changed
+            && let Some(view) = &self.view
+        {
+            view.set_selection(ScriptSelection {
+                comp: state.opened.clone().or(env.active_comp.clone()),
+                layers: state.selected,
+                props: state.selected_props,
+                keys: state.selected_keys,
+                time: env.time,
+            });
         }
         let report = state.report;
         self.console.put(report.clone());

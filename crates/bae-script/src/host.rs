@@ -26,6 +26,8 @@ pub(crate) struct RunState<'a, 'e, 't> {
     /// of the run.
     pub selected_props: Vec<(PrimPath, String)>,
     pub selected_keys: Vec<bae_motion::keys::KeyRef>,
+    /// The run changed the selection: the view gets it when the run ends.
+    pub selection_changed: bool,
     /// The comp `comp.openInViewer()` opened (`app.project.activeItem`).
     pub opened: Option<PrimPath>,
     /// Version of the project and selection visible to this run.
@@ -623,6 +625,7 @@ impl RunState<'_, '_, '_> {
             }
             "selected" => {
                 self.generation += 1;
+                self.selection_changed = true;
                 self.selected.retain(|l| *l != path);
                 if value.as_bool() == Some(true) {
                     self.selected.push(path);
@@ -851,6 +854,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "selectProp" => {
             let (p, attr) = (path(args, "path")?, string(args, "attr")?);
             s.generation += 1;
+            s.selection_changed = true;
             s.selected_props.retain(|(q, a)| *q != p || *a != attr);
             if args["value"].as_bool() == Some(true) {
                 s.selected_props.push((p, attr));
@@ -861,6 +865,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let (p, attr, time) = s.key_at(args)?;
             let key = bae_motion::keys::KeyRef::new(p, attr, time);
             s.generation += 1;
+            s.selection_changed = true;
             s.selected_keys.retain(|k| *k != key);
             if args["value"].as_bool() == Some(true) {
                 s.selected_keys.push(key);
@@ -889,6 +894,13 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let comp = path(args, "path")?;
             if let Some(view) = s.env.view {
                 view.open_comp(&comp);
+            }
+            // The selection belongs to the comp that was active (the
+            // Timeline clears it too).
+            if s.opened.as_ref().or(s.env.active_comp.as_ref()) != Some(&comp) {
+                s.selected.clear();
+                s.selected_props.clear();
+                s.selected_keys.clear();
             }
             s.generation += 1;
             s.opened = Some(comp);

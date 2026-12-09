@@ -43,6 +43,15 @@ impl bae_script::ScriptView for crate::SharedSession {
     fn open_comp(&self, comp: &bae_model::PrimPath) {
         self.lock().open_comp(comp);
     }
+
+    fn set_selection(&self, selection: bae_script::ScriptSelection) {
+        let mut session = self.lock();
+        if session.active_comp == selection.comp {
+            session.selected_layers = selection.layers;
+            session.selected_props = selection.props;
+            session.selected_keys = selection.keys;
+        }
+    }
 }
 
 /// The view `script.run` reads, without keeping the session (and its audio
@@ -68,6 +77,12 @@ impl bae_script::ScriptView for crate::session::WeakSession {
     fn open_comp(&self, comp: &bae_model::PrimPath) {
         if let Some(s) = self.upgrade() {
             bae_script::ScriptView::open_comp(&s, comp);
+        }
+    }
+
+    fn set_selection(&self, selection: bae_script::ScriptSelection) {
+        if let Some(s) = self.upgrade() {
+            bae_script::ScriptView::set_selection(&s, selection);
         }
     }
 }

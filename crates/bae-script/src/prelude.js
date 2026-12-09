@@ -284,6 +284,15 @@
     },
   });
 
+  // The Composition viewer a comp opens in (BAE has one per comp tab).
+  function Viewer(type) { hide(this, "_type", type); }
+  Viewer.prototype = {
+    constructor: Viewer,
+    get type() { return this._type; },
+    get active() { return true; },
+    get maximized() { return false; },
+    setActive: function () { return true; },
+  };
   function CompItem(path) { AVItem.call(this, path); }
   var compSetter = function (field) {
     return function (v) { H("setComp", { path: this._p, field: field, value: v }); };
@@ -366,7 +375,12 @@
         return selectedProperties(function (layer) { return layerInfo(layer).comp === comp; });
       },
     },
-    openInViewer: { value: function () { H("openComp", { path: this._p }); return null; } },
+    openInViewer: {
+      value: function () {
+        H("openComp", { path: this._p });
+        return new Viewer(g.ViewerType.VIEWER_COMPOSITION);
+      },
+    },
     markerProperty: { get: function () { return markerProperty(this); } },
   });
 
@@ -908,7 +922,13 @@
 
   // ---- globals --------------------------------------------------------------
 
+  Object.defineProperty(app, "activeViewer", {
+    get: function () {
+      return app.project.activeItem instanceof CompItem ? new Viewer(g.ViewerType.VIEWER_COMPOSITION) : null;
+    },
+  });
   g.app = app;
+  g.Viewer = Viewer;
   g.Application = Application;
   g.Project = Project;
   g.TextDocument = TextDocument;

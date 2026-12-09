@@ -377,9 +377,10 @@ fn scriptui_panel_controls_sit_at_their_bounds_with_icons_and_hover() {
 }
 
 /// AE's selection API reads the Timeline: `selectedProperties` of the comp
-/// and of a layer, `prop.selected`, `selectedKeys`, `keySelected`, and
-/// `setSelectedAtKey` changes the keys for the rest of the run;
-/// `sourceRectAtTime` measures a layer; `openInViewer` opens a comp.
+/// and of a layer, `prop.selected`, `selectedKeys`, `keySelected`;
+/// `setSelectedAtKey` and `layer.selected` change the Timeline's selection;
+/// `sourceRectAtTime` measures a layer; `openInViewer` opens a comp in a
+/// viewer.
 #[test]
 fn scripts_read_the_timeline_selection_and_measure_layers() {
     let dir = tempfile::tempdir().unwrap();
@@ -427,11 +428,35 @@ fn scripts_read_the_timeline_selection_and_measure_layers() {
         o.setSelectedAtKey(3, true);
         o.setSelectedAtKey(2, false);
         if (String(o.selectedKeys) !== "3") throw Error("setSelectedAtKey " + o.selectedKeys);
+        l.selected = true;
         var r = l.sourceRectAtTime(0, false);
         if ([r.left, r.top, r.width, r.height].join() !== "0,0,120,80") throw Error("sourceRectAtTime " + [r.left, r.top, r.width, r.height]);
+    "#,
+    );
+    // The Timeline shows what the script selected, for the next run (a CEP
+    // panel's next evalScript).
+    {
+        let session = h.state().session();
+        let s = session.lock();
+        assert_eq!(s.selected_layers, vec![layer.clone()]);
+        assert_eq!(
+            s.selected_keys,
+            vec![bae_motion::keys::KeyRef::new(
+                layer.clone(),
+                "transform:opacity",
+                bae_model::Time::from_seconds(2.0),
+            )]
+        );
+    }
+    run(
+        &mut h,
+        r#"
+        if (String(app.project.activeItem.layer(1).opacity.selectedKeys) !== "3") throw Error("next run");
+        var viewer = null;
         for (var i = 1; i <= app.project.numItems; i++)
-            if (app.project.item(i).name === "Other") app.project.item(i).openInViewer();
+            if (app.project.item(i).name === "Other") viewer = app.project.item(i).openInViewer();
         if (app.project.activeItem.name !== "Other") throw Error("openInViewer");
+        if (!(viewer instanceof Viewer) || app.activeViewer.type !== ViewerType.VIEWER_COMPOSITION) throw Error("viewer");
     "#,
     );
     let other = named(&h, "Other");

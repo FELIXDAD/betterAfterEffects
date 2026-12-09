@@ -37,6 +37,7 @@ fn grid_plugin_runs_both_exports_in_the_callers_transaction() {
             }
         }
         fn open_comp(&self, _: &PrimPath) {}
+        fn set_selection(&self, _: ScriptSelection) {}
     }
 
     let mut stage = Stage::new();
