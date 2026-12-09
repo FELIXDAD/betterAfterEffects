@@ -2828,9 +2828,6 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             .cloned()
             .collect();
         crate::effects::apply(cx, &layers, bae_model::effect::stabilizer::MATCH_NAME);
-        if !layers.is_empty() {
-            cx.open_panel("effect_controls");
-        }
         return true;
     }
     if id == ids::TRACK_CAMERA {

@@ -1695,3 +1695,50 @@ fn missing_effects_are_named_and_revealed_by_ff() {
         s.reveal.get(&layer)
     );
 }
+
+/// AE: Effect Controls is a viewer. Unlocked it follows the selection and
+/// shows a new layer's effects itself; locked to a layer, effects applied to
+/// another layer open another Effect Controls beside it.
+#[test]
+fn a_locked_effect_controls_opens_another_for_a_new_layer() {
+    let mut fx = Fx::new();
+    let red = fx.comp_with_layer();
+    let blue = fx.solid();
+    fx.apply(&red, "ADBE Gaussian Blur 2");
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    let opened = |fx: &Fx, layer: &PrimPath| {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("effects");
+        let mut cx = PanelContext::new(
+            &id,
+            "Effects & Presets",
+            &fx.stage,
+            &fx.author,
+            &fx.resources,
+            &mut requests,
+        );
+        open_controls(&mut cx, layer);
+        requests
+            .invocations
+            .iter()
+            .find(|i| i.id == bae_ui::action::ids::OPEN_PANEL)
+            .and_then(|i| i.id_param().map(str::to_owned))
+            .unwrap()
+    };
+    assert_eq!(
+        opened(&fx, &blue),
+        "effect_controls",
+        "it follows the selection"
+    );
+    bae_ui::Panel::set_locked(&mut panel, true);
+    assert_eq!(opened(&fx, &red), "effect_controls", "locked to that layer");
+    let other = opened(&fx, &blue);
+    assert!(other.starts_with("effect_controls:"), "{other}");
+    drop(panel);
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    assert!(
+        session.lock().controls_views.is_empty(),
+        "a closed panel leaves the list"
+    );
+}
