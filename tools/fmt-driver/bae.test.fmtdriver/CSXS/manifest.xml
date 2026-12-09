@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ExtensionManifest Version="7.0" ExtensionBundleId="bae.test.fmtdriver" ExtensionBundleVersion="1.0.0">
+  <ExtensionList><Extension Id="bae.test.fmtdriver.run" Version="1.0.0"/></ExtensionList>
+  <ExecutionEnvironment><HostList><Host Name="AEFT" Version="[18.0,99.9]"/></HostList></ExecutionEnvironment>
+  <DispatchInfoList><Extension Id="bae.test.fmtdriver.run"><DispatchInfo>
+    <Resources><MainPath>./run.html</MainPath></Resources>
+    <Lifecycle><AutoVisible>false</AutoVisible><StartOn><Event>com.adobe.csxs.events.ApplicationActivate</Event></StartOn></Lifecycle>
+    <UI><Type>Custom</Type></UI>
+  </DispatchInfo></Extension></DispatchInfoList>
+</ExtensionManifest>

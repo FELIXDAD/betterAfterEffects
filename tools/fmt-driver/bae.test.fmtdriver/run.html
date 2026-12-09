@@ -1,0 +1,180 @@
+<!doctype html><html><body><script>
+// Drives FMT's host the way its panel does (hostInvocationSource in
+// panel/js/cep.js) and logs every result to BAE's log ($.writeln).
+var a = window.__adobe_cep__;
+var FMT = (JSON.parse(a.getExtensions(JSON.stringify(["com.felix.motiontoolbox.panel"])))[0] || {}).basePath;
+FMT = String(FMT || "").split(String.fromCharCode(92)).join("/");
+var t0 = Date.now();
+function log(t) { a.evalScript("$.writeln(" + JSON.stringify("FMTD " + ((Date.now() - t0) / 1000).toFixed(1) + "s " + t) + ")"); }
+function source(request) {
+  var hostPath = FMT + "/jsx/host.jsx";
+  return "(function(){var bridge=$.global.FelixMotionToolboxCEP,hostFile,hostSource;" +
+    "if(!bridge||String(bridge.version)!=='3.52.1'){hostFile=new File(" + JSON.stringify(hostPath) + ");" +
+    "hostFile.encoding='UTF-8';hostFile.open('r');try{hostSource=hostFile.read();}finally{hostFile.close();}" +
+    "if(hostSource&&hostSource.charCodeAt(0)===65279){hostSource=hostSource.substring(1);}" +
+    "eval(hostSource);bridge=$.global.FelixMotionToolboxCEP;}" +
+    "return bridge.invoke(" + JSON.stringify(JSON.stringify(request)) + "," + JSON.stringify(FMT) + ");}())";
+}
+function call(method, args, cb) {
+  a.evalScript(source({ method: method, args: args || {} }), function (raw) {
+    var r; try { r = JSON.parse(raw); } catch (e) { r = { ok: false, message: "RAW " + String(raw).slice(0, 300) }; }
+    cb(r);
+  });
+}
+function es(code, cb) { a.evalScript(code, function (r) { cb(r); }); }
+function short(r) { return (r.ok ? "ok " : "FAIL ") + String(r.message || "").replace(/\s+/g, " ").slice(0, 220); }
+var COMP = "var c=app.project.items.addComp('FMTD',1920,1080,1,10,25);c.openInViewer();";
+var POS = function (v, x, y) { return v + ".property('ADBE Transform Group').property('ADBE Position').setValue([" + x + "," + y + "]);"; };
+var SHAPE = function (v) { return "var " + v + "=c.layers.addShape();var " + v + "g=" + v + ".property('ADBE Root Vectors Group').addProperty('ADBE Vector Group');" + v + "g.property('ADBE Vectors Group').addProperty('ADBE Vector Shape - Rect');" + v + "g.property('ADBE Vectors Group').addProperty('ADBE Vector Graphic - Stroke');"; };
+var BEZIER = function (v) { return "var " + v + "=c.layers.addShape();var " + v + "g=" + v + ".property('ADBE Root Vectors Group').addProperty('ADBE Vector Group');var " + v + "sh=new Shape();" + v + "sh.vertices=[[-200,-100],[200,-100],[200,100],[-200,100]];" + v + "sh.closed=true;" + v + "g.property('ADBE Vectors Group').addProperty('ADBE Vector Shape - Group').property('ADBE Vector Shape').setValue(" + v + "sh);" + v + "g.property('ADBE Vectors Group').addProperty('ADBE Vector Graphic - Stroke');"; };
+var SCENE = {
+  text: COMP + "var l=c.layers.addText('Hello FMT');l.selected=true;'text'",
+  shape: COMP + SHAPE("l") + "l.selected=true;'shape'",
+  solid: COMP + "var l=c.layers.addSolid([0.2,0.4,0.8],'S',400,300,1);l.selected=true;'solid'",
+  nulls: COMP + "var a=c.layers.addNull(),b=c.layers.addNull(),d=c.layers.addNull();" + POS("a", 300, 300) + POS("b", 900, 600) + POS("d", 1500, 300) + "a.selected=true;b.selected=true;d.selected=true;'3 nulls'",
+  follow: COMP + BEZIER("p") + "var f=c.layers.addSolid([1,1,1],'F',50,50,1);f.selected=true;p.selected=true;'follower+bezier path'",
+  bezier: COMP + BEZIER("l") + "l.selected=true;'bezier shape'",
+  two: COMP + "var a=c.layers.addSolid([1,0,0],'A',200,200,1),b=c.layers.addSolid([0,1,0],'B',200,200,1);a.startTime=1;b.startTime=3;a.selected=true;b.selected=true;'2 solids'",
+  twoShapes: COMP + SHAPE("a") + SHAPE("b") + "a.selected=true;b.selected=true;'2 shapes'",
+  twoGroups: COMP + SHAPE("l") + "var g2=l.property('ADBE Root Vectors Group').addProperty('ADBE Vector Group');g2.property('ADBE Vectors Group').addProperty('ADBE Vector Shape - Ellipse');l.selected=true;'2 groups'",
+  precomp: "var inner=app.project.items.addComp('FMTD inner',1920,1080,1,10,25);inner.layers.addSolid([1,0,0],'R',200,200,1);" + COMP + "var l=c.layers.add(inner);l.selected=true;'precomp layer'"
+};
+var SCENE_FOR = { "shape.pointsToNulls": "bezier", "shape.nullsToPath": "nulls", "shape.followPath": "follow", "layer.structure/compactTop": "two", "layer.structure/compactBottom": "two", "shape.layerStructure/merge": "twoShapes", "shape.layerStructure/extract": "twoGroups", "layer.precompose/unprecompose": "precomp" };
+function sceneFor(e, act) {
+  var key = SCENE_FOR[e.id + "/" + act.id] || SCENE_FOR[e.id] || (e.target === "text" ? "text" : e.target === "shape" ? "shape" : "solid");
+  return SCENE[key];
+}
+var opts = { inInfluence: 80, outInfluence: 80, duration: 1.5, random: false };
+var steps = [];
+// After the last step BAE quits without saving the test project, as an AE
+// script does (close without saving, then quit); where Project.close is not
+// there yet, app.quit() asks about the unsaved project.
+function next() {
+  var s = steps.shift();
+  if (s) { s(); return; }
+  log("done");
+  a.evalScript("try{app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);}catch(e){}app.quit();");
+}
+steps.push(function () {
+  es("var r=[];function t(n,f){try{var v=f();r.push(n+':ok'+(v===undefined?'':'='+v))}catch(e){r.push(n+':'+e)}};var c,l;" +
+     "t('addComp',function(){c=app.project.items.addComp('P',1920,1080,1,10,25)});" +
+     "t('openInViewer',function(){return typeof c.openInViewer});t('callOpen',function(){c.openInViewer()});" +
+     "t('activeIsComp',function(){return app.project.activeItem===c});" +
+     "t('addText',function(){l=c.layers.addText('x')});t('select',function(){l.selected=true});" +
+     "t('addShape',function(){c.layers.addShape()});t('addSolid',function(){c.layers.addSolid([1,0,0],'s',100,100,1)});" +
+     "t('setSelectedAtKey',function(){var p=l.property('ADBE Transform Group').property('ADBE Position');p.setValueAtTime(0,[1,1]);p.setValueAtTime(1,[2,2]);p.setSelectedAtKey(1,true);return p.selectedKeys.length});" +
+     "t('ease',function(){var p=l.property('ADBE Transform Group').property('ADBE Position');return typeof p.keyOutTemporalEase});" +
+     "r.join(' | ')", function (v) { log("probe " + v); next(); });
+});
+steps.push(function () {
+  es("var r=[];function t(n,f){try{var v=f();r.push(n+':'+(v===null?'NULL':v===undefined?'undef':typeof v==='string'?v:'ok'))}catch(e){r.push(n+':'+e)}};" +
+     "var c=app.project.items.addComp('TP',1920,1080,1,10,25);c.openInViewer();var l=c.layers.addText('Hi');var tp,an,ap,se,rs,ex;" +
+     "t('TextProps',function(){tp=l.property('ADBE Text Properties');return tp});" +
+     "t('Animators',function(){return tp.property('ADBE Text Animators')});" +
+     "t('addAnimator',function(){an=tp.property('ADBE Text Animators').addProperty('ADBE Text Animator');return an});" +
+     "t('AnimProps',function(){ap=an.property('ADBE Text Animator Properties');return ap});" +
+     "var A=['ADBE Text Opacity','ADBE Text Scale 3D','ADBE Text Position 3D','ADBE Text Fill Color','ADBE Text Blur'];for(var i=0;i<A.length;i++){(function(m){t(m,function(){return ap.addProperty(m)})})(A[i]);}" +
+     "t('Selectors',function(){se=an.property('ADBE Text Selectors');return se});" +
+     "t('addRange',function(){rs=se.addProperty('ADBE Text Selector');return rs});" +
+     "var B=['ADBE Text Range Advanced','ADBE Text Index Start','ADBE Text Index End','ADBE Text Percent Offset'];for(var j=0;j<B.length;j++){(function(m){t(m,function(){return rs.property(m)})})(B[j]);}" +
+     "t('adv.Units',function(){return rs.property('ADBE Text Range Advanced').property('ADBE Text Range Units')});" +
+     "t('adv.Type2',function(){return rs.property('ADBE Text Range Advanced').property('ADBE Text Range Type2')});" +
+     "t('adv.Smooth',function(){return rs.property('ADBE Text Range Advanced').property('ADBE Text Selector Smoothness')});" +
+     "t('adv.RandOrder',function(){return rs.property('ADBE Text Range Advanced').property('ADBE Text Randomize Order')});" +
+     "t('adv.Seed',function(){return rs.property('ADBE Text Range Advanced').property('ADBE Text Random Seed')});" +
+     "t('addExpr',function(){ex=se.addProperty('ADBE Text Expressible Selector');return ex});" +
+     "t('exprAmount',function(){return ex.property('ADBE Text Expressible Amount')});" +
+     "t('trackMatte',function(){return String(l.trackMatteType)+' vs '+String(typeof TrackMatteType!=='undefined'&&TrackMatteType.NO_TRACK_MATTE)+' has='+l.hasTrackMatte+' is='+l.isTrackMatte});" +
+     "r.join(' | ')", function (v) { log("textprobe " + v); next(); });
+});
+steps.push(function () {
+  call("getState", {}, function (r) {
+    log("getState " + short(r) + " version=" + (r.details && r.details.version));
+    var effects = (r.details && r.details.effects) || [];
+    log("effects " + effects.length + " " + effects.map(function (e) { return e.id + "[" + e.target + ":" + e.actions.map(function (x) { return x.id; }).join("/") + "]"; }).join(" "));
+    effects.forEach(function (e) {
+      e.actions.forEach(function (act) {
+        steps.push(function () {
+          es(sceneFor(e, act), function (scene) {
+            var method = (act.id === "in" || act.id === "out") ? "runSelection" : "runEffect";
+            call(method, { effectId: e.id, actionId: act.id, options: opts }, function (r2) {
+              log("run " + e.id + "/" + act.id + " on " + scene + " " + short(r2));
+              next();
+            });
+          });
+        });
+      });
+    });
+    steps.push(function () {
+      es("var c=app.project.items.addComp('FMTD curve',1920,1080,1,10,25);c.openInViewer();var l=c.layers.addSolid([1,1,1],'K',100,100,1);var p=l.property('ADBE Transform Group').property('ADBE Position');p.setValueAtTime(0,[100,100]);p.setValueAtTime(1,[900,500]);p.setSelectedAtKey(1,true);p.setSelectedAtKey(2,true);l.selected=true;p.selected=true;'keys'", function (s) {
+        log("curve scene " + s);
+        call("readCurve", {}, function (r) {
+          log("readCurve " + short(r) + " " + JSON.stringify(r.details || {}).slice(0, 160));
+          call("applyCurve", { bezier: [0.59, 0, 0, 1] }, function (r2) {
+            log("applyCurve " + short(r2));
+            call("readCurve", {}, function (r4) { log("readCurve after apply " + short(r4) + " " + JSON.stringify((r4.details || {}).bezier || null)); });
+            es("var p=app.project.activeItem.layer(1).property('ADBE Transform Group').property('ADBE Position');var o=p.keyOutTemporalEase(1)[0],i=p.keyInTemporalEase(2)[0];[o.speed,o.influence,i.speed,i.influence].join(',')+' types '+[p.keyOutInterpolationType(1),p.keyInInterpolationType(2),KeyframeInterpolationType.BEZIER,KeyframeInterpolationType.LINEAR].join(',')+' eases '+p.keyOutTemporalEase(1).length+' values '+p.keyValue(1)+' / '+p.keyValue(2)+' spatial '+p.isSpatial", function (e2) {
+              log("eases after applyCurve " + e2);
+              next();
+            });
+          });
+        });
+      });
+    });
+    // Curve influence and presets on the curve scene (its keys stay selected).
+    steps.push(function () {
+      call("applyCurveInfluence", { side: "both", influence: 50 }, function (r) {
+        log("applyCurveInfluence " + short(r));
+        call("saveCurvePreset", { name: "FMTD preset", bezier: [0.3, 0, 0.2, 1] }, function (r1) {
+          var id = ((r1.details || {}).preset || {}).id || "";
+          log("saveCurvePreset " + short(r1) + " id " + id);
+          call("updateCurvePreset", { presetId: id, name: "FMTD preset 2", bezier: [0.4, 0, 0.2, 1] }, function (r2) {
+            log("updateCurvePreset " + short(r2));
+            call("deleteCurvePreset", { presetId: id }, function (r3) { log("deleteCurvePreset " + short(r3)); next(); });
+          });
+        });
+      });
+    });
+    ["saveSettings", "saveSequenceSettings", "saveCurveSettings", "saveAuditSettings"].forEach(function (m) {
+      steps.push(function () { call(m, { options: {} }, function (r) { log(m + " " + short(r)); next(); }); });
+    });
+    // Audit: scan, go to the first issue, fix it, then (FMT drops the run
+    // after a single fix, so after a new scan) fix the rest.
+    steps.push(function () {
+      call("scanAudit", {}, function (r) {
+        var d = r.details || {}, issue = (d.issues || [])[0];
+        log("scanAudit " + short(r) + " issues " + (d.issues || []).length);
+        if (!issue) { next(); return; }
+        call("navigateAuditIssue", { runId: d.runId, issueId: issue.id }, function (r1) {
+          log("navigateAuditIssue " + short(r1));
+          call("fixAuditIssue", { runId: d.runId, issueId: issue.id }, function (r2) {
+            log("fixAuditIssue " + short(r2));
+            call("scanAudit", {}, function (r3) {
+              var runId = (r3.details || {}).runId;
+              log("scanAudit again " + short(r3));
+              call("fixAllAuditIssues", { runId: runId }, function (r4) { log("fixAllAuditIssues " + short(r4)); next(); });
+            });
+          });
+        });
+      });
+    });
+    // Snapshot of the active comp to the temp folder; shape style of a shape layer.
+    steps.push(function () {
+      es(COMP + "c.layers.addSolid([0.9,0.3,0.1],'Snap',400,300,1);Folder.temp.fsName", function (temp) {
+        call("captureSnapshot", { chooseLocation: false, downloadsPath: temp }, function (r) {
+          log("captureSnapshot " + short(r) + " " + JSON.stringify(r.details || {}).slice(0, 200));
+          next();
+        });
+      });
+    });
+    steps.push(function () {
+      es(SCENE.shape, function () { call("captureShapeStyle", {}, function (r) { log("captureShapeStyle " + short(r)); next(); }); });
+    });
+    ["getAssetState", "getMissingFonts"].forEach(function (m) {
+      steps.push(function () { call(m, {}, function (r3) { log(m + " " + short(r3)); next(); }); });
+    });
+    next();
+  });
+});
+setTimeout(next, 1500);
+</script></body></html>
