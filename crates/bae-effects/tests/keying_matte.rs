@@ -389,3 +389,35 @@ fn wire_displace_horizontal_clears_a_thick_slanted_wire() {
         out.get(20, 20)
     );
 }
+
+#[test]
+fn universe_unmult_renders_through_unmult() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(0, 0, 3, 1);
+    let px = [[0.5, 0.25, 0., 1.], [1., 0.5, 0., 1.], [0.5, 0.75, 1., 1.]];
+    let input = Pixels::new(rect, |x, _| px[x as usize]);
+    let fx = builtin("Universe_Utilities_Unmult_Premi");
+    let render = |values| run(&gpu, Rgba16Float, fx, values, &input, rect, 1.);
+    let near = |got: [f32; 4], want: [f32; 4]| {
+        assert!(
+            got.iter().zip(want).all(|(g, w)| (g - w).abs() < 2e-3),
+            "{got:?} != {want:?}"
+        );
+    };
+    // Defaults: black keyed out by the brightest channel.
+    let out = render(vec![]);
+    near(out.get(0, 0), [0.5, 0.25, 0., 0.5]);
+    near(out.get(1, 0), [1., 0.5, 0., 1.]);
+    // Unmult off passes the image.
+    let out = render(vec![(1, Value::Bool(false)), (3, Value::Float(50.))]);
+    near(out.get(0, 0), px[0]);
+    // Invert keys out white.
+    near(
+        render(vec![(2, Value::Bool(true))]).get(2, 0),
+        [0., 0.25, 0.5, 0.5],
+    );
+    // Tolerance drops the dim pixel, the full one stays.
+    let out = render(vec![(3, Value::Float(50.))]);
+    near(out.get(0, 0), [0.; 4]);
+    near(out.get(1, 0), [1., 0.5, 0., 1.]);
+}
