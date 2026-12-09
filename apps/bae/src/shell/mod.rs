@@ -248,6 +248,17 @@ fn measure_cache_volume(proxy: EventLoopProxy<UserEvent>, dir: std::path::PathBu
 const SMOKE_STALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Live-resize mode ends this long after the last `Resized` event.
 const LIVE_RESIZE_SETTLE: Duration = Duration::from_millis(250);
+/// Preferences ▸ Project ▸ Version History on the open project's
+/// automatic snapshots.
+fn apply_version_prefs(document: &Document, prefs: &bae_prefs::Preferences) {
+    use bae_prefs::keys;
+    document.versions().lock().apply_prefs(
+        prefs.bool(keys::AUTO_SNAPSHOTS),
+        prefs.int(keys::AUTO_SNAPSHOT_MINUTES).max(1) as u64,
+        prefs.str(keys::KEEP_SNAPSHOTS) == "all",
+    );
+}
+
 /// A shared project's link is pumped at least this often (`collab`).
 const SYNC_FALLBACK: Duration = Duration::from_secs(1);
 /// How long quitting waits for the last edits to reach the shared folder.
@@ -380,6 +391,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let workbench_state = loaded.map(|l| l.value.0).unwrap_or_default();
     let mut document = Document::new(app.resource::<Arc<HistoryLog>>().cloned());
     document.add_module_commands(&app);
+    // The Version History panel reads the open project's versions.
+    app.insert_resource(document.versions().clone());
+    apply_version_prefs(&document, &prefs.current());
     // `bae <project>`: open it now. One project at a time, like AE.
     let mut startup_error = None;
     let settings = prefs.current();
@@ -958,6 +972,7 @@ impl Shell {
                 .workspace
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
             id if crate::collab::is_command(id) => self.run_collab(&inv),
+            id if crate::collab::is_version_command(id) => self.run_version(&inv),
             id if files::is_file_command(id) => {
                 self.run_file_command(&inv);
             }
@@ -994,6 +1009,10 @@ impl Shell {
                 Outcome::Changed => self.set_notice(String::new()),
                 Outcome::Unchanged => {}
                 Outcome::Unknown => tracing::debug!("no handler for command `{}`", inv.id),
+                Outcome::ReadOnly => self.set_notice(
+                    tr("This version is read-only. Return to the current version to edit.")
+                        .to_owned(),
+                ),
                 Outcome::Failed(error) => {
                     tracing::warn!("command `{}` failed: {error}", inv.id);
                     self.set_notice(ui::failure_notice(&error));
@@ -1056,6 +1075,26 @@ impl Shell {
         }
         self.publish_sync();
         outcome
+    }
+
+    /// Window ▸ Version History and File ▸ Save Version… (the panel's and
+    /// the dialogs' invocations); a new named version of a project on disk
+    /// is saved with it.
+    fn run_version(&mut self, inv: &Invocation) {
+        match crate::collab::run_version(&mut self.document, inv) {
+            Ok(crate::collab::VersionDone::Save) => {
+                self.run_file_command(&Invocation::new(bae_ui::action::ids::SAVE));
+            }
+            Ok(crate::collab::VersionDone::Changed) => self.set_notice(String::new()),
+            Ok(crate::collab::VersionDone::Nothing) => {}
+            Err(error) => {
+                tracing::warn!("{}: {error:#}", inv.id);
+                self.set_notice(crate::collab::version_error(&error));
+            }
+        }
+        if let Some(menu) = &mut self.menu {
+            menu.set_undo_state(self.document.undo_state());
+        }
     }
 
     /// File ▸ Collaborate and the status popup's buttons.
@@ -1240,6 +1279,7 @@ impl Shell {
             mac_panels::system_shortcuts(standard);
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
+        apply_version_prefs(&self.document, &prefs);
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
         }
@@ -2901,6 +2941,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.save_window_state();
         }
         let autosave_at = self.run_autosave();
+        let snapshot_at = self.document.tick_versions(Instant::now());
         if let Some(emergency) = self.emergency.as_mut() {
             emergency.track(&self.document, &self.prefs.current());
         }
@@ -2940,6 +2981,9 @@ impl ApplicationHandler<UserEvent> for Shell {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         if let Some(at) = autosave_at {
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
+        if let Some(at) = snapshot_at {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         // A shared project's link is pumped at least once a second, also

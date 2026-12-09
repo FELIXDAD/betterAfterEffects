@@ -67,6 +67,77 @@ pub fn client_id(state: Option<&Path>) -> ClientId {
     id
 }
 
+/// Invocations of the version history run on the document
+/// ([`run_version`]).
+pub fn is_version_command(id: &str) -> bool {
+    use bae_ui_collab::ids;
+    matches!(
+        id,
+        ids::CREATE | ids::RENAME | ids::DELETE | ids::VIEW | ids::RETURN | ids::RESTORE
+    )
+}
+
+/// What [`run_version`] leaves to do.
+#[derive(Debug, PartialEq, Eq)]
+pub enum VersionDone {
+    Nothing,
+    /// The project changed (a restore).
+    Changed,
+    /// A new named version of a project on disk, not shared: save the
+    /// project with it (a shared folder has it already).
+    Save,
+}
+
+/// Window ▸ Version History and File ▸ Save Version… on the document.
+pub fn run_version(
+    doc: &mut crate::document::Document,
+    inv: &Invocation,
+) -> anyhow::Result<VersionDone> {
+    use bae_ui_collab::ids;
+    let text = |key: &str| inv.params.get(key).and_then(|v| v.as_str()).unwrap_or("");
+    let id = bae_sync::CheckpointId(text("id").to_owned());
+    Ok(match inv.id.as_str() {
+        ids::CREATE => {
+            doc.create_version(text("name"), text("note"))?;
+            if doc.sharing().is_none() && doc.location().is_some() {
+                VersionDone::Save
+            } else {
+                VersionDone::Nothing
+            }
+        }
+        ids::RENAME => {
+            doc.rename_version(&id, text("name"), text("note"))?;
+            VersionDone::Nothing
+        }
+        ids::DELETE => {
+            doc.delete_version(&id)?;
+            VersionDone::Nothing
+        }
+        ids::VIEW => {
+            let name = doc
+                .versions()
+                .lock()
+                .history
+                .checkpoint(&id)
+                .map(|c| bae_ui_collab::shown_name(&c))
+                .unwrap_or_default();
+            doc.view_version(&id, &name)?;
+            VersionDone::Nothing
+        }
+        ids::RETURN => {
+            doc.return_to_current();
+            VersionDone::Nothing
+        }
+        ids::RESTORE if doc.restore_version(&id)? => VersionDone::Changed,
+        _ => VersionDone::Nothing,
+    })
+}
+
+/// A failed version change, for the notice.
+pub fn version_error(error: &anyhow::Error) -> String {
+    tr("The version could not be changed: {reason}").replace("{reason}", &format!("{error:#}"))
+}
+
 /// This installation's color for the others: one of the label colors,
 /// picked by its client ID, so it stays the same.
 pub fn color_of(client: &ClientId) -> Color32 {
@@ -298,6 +369,7 @@ impl ToolbarBadge for Badge {
 /// Chinese strings.
 pub const ZH: &[(&str, &str)] = &[
     ("Collaborate", "协作"),
+    // Window ▸ Collaborators (the panel is the motion workspace's).
     ("Collaborators", "协作者"),
     ("Share Project to Folder...", "共享项目到文件夹..."),
     ("Join Shared Project...", "加入共享项目..."),
@@ -330,6 +402,19 @@ pub const ZH: &[(&str, &str)] = &[
         "部分图层的修改没有写入共享文件夹：请用新版本的 BAE 打开。",
     ),
     ("Details", "详细信息"),
+    // The version history (Document, shell).
+    ("{name} (Read Only)", "{name}（只读）"),
+    (
+        "This version is read-only. Return to the current version to edit.",
+        "此版本是只读的。返回当前版本后才能编辑。",
+    ),
+    (
+        "The version could not be changed: {reason}",
+        "无法更改版本：{reason}",
+    ),
+    ("Restore “{name}”", "恢复“{name}”"),
+    ("Restore Automatic Snapshot", "恢复自动快照"),
+    ("Restore Version", "恢复版本"),
     ("Retry", "重试"),
     (
         "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
