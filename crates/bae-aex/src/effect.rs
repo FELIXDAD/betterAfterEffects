@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use bae_aex_host::caps::EffectCaps;
 use bae_aex_host::ipc::{
-    Depth, Frame, FrameTime, LayerInfo, LayerTime, OtherFrame, PreRendered, Rect, Runner,
-    RunnerError,
+    Depth, Frame, FrameTime, IDENTITY, LayerInfo, LayerKind, LayerTime, OtherFrame, PreRendered,
+    Rect, Runner, RunnerError,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_gpu::transfer::{self, TextureReadback, TextureRegion};
@@ -205,7 +205,32 @@ impl AexEffect {
                 f64::from(params.layer_bounds.y1),
             ],
             comp_background: [0, 1, 2].map(|i| f64::from(params.comp_background[i])),
+            // Without a comp (an effect rendered on its own) the layer is
+            // the comp.
+            to_world: params
+                .scene
+                .map_or(IDENTITY, |s| s.world.to_cols_array_2d()),
+            kind: match params.layer_kind {
+                bae_render::effect::LayerKind::Av => LayerKind::Av,
+                bae_render::effect::LayerKind::Text => LayerKind::Text,
+                bae_render::effect::LayerKind::Shape => LayerKind::Shape,
+                bae_render::effect::LayerKind::Model => LayerKind::Model,
+            },
+            id: Self::layer_id(params),
         }
+    }
+
+    /// An id of the effect's layer (its path's hash; 0 is no layer in AE).
+    fn layer_id(params: &EffectParams<'_>) -> u32 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        params
+            .effect
+            .path
+            .parent()
+            .and_then(|p| p.parent())
+            .hash(&mut h);
+        (h.finish() as u32).max(1)
     }
 
     fn at(params: &EffectParams<'_>) -> FrameTime {
@@ -439,6 +464,12 @@ impl Effect for AexEffect {
                 input
             }
         }
+    }
+
+    /// Plug-ins may ask where their layer is (AEGP_GetLayerToWorldXform):
+    /// the scene carries its matrix.
+    fn uses_scene(&self, _params: &EffectParams<'_>) -> bool {
+        true
     }
 
     /// The effect's layer at the other times a SmartFX plug-in checks it

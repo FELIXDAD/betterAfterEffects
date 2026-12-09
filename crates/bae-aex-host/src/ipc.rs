@@ -118,7 +118,37 @@ pub struct LayerInfo {
     pub bounds: [f64; 4],
     /// The background colour of its comp (RGB, 0–1).
     pub comp_background: [f64; 3],
+    /// Its pixels to comp pixels (AE's world) at the frame's time, as AE's
+    /// `A_Matrix4`: row vectors, the translation in the last row.
+    pub to_world: [[f64; 4]; 4],
+    /// What it holds.
+    pub kind: LayerKind,
+    /// AE's layer id: the same for the layer in every frame, different for
+    /// other layers.
+    pub id: u32,
 }
+
+/// What a layer holds (AE's layer object types).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LayerKind {
+    /// Footage, a solid, a nested comp.
+    #[default]
+    Av,
+    /// A text layer.
+    Text,
+    /// A shape layer.
+    Shape,
+    /// A 3D model.
+    Model,
+}
+
+/// [`LayerInfo::to_world`] of a layer placed as its comp.
+pub const IDENTITY: [[f64; 4]; 4] = [
+    [1.0, 0.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+];
 
 /// A time of the effect's own layer, as a plug-in asks for it (`time /
 /// scale` seconds of layer time).

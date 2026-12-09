@@ -577,6 +577,8 @@ pub struct EffectFrame {
     pub layer_adjustment: bool,
     /// The layer is 3D.
     pub layer_3d: bool,
+    /// What the layer holds.
+    pub layer_kind: crate::effect::LayerKind,
     /// The comp's background colour.
     pub comp_background: [f32; 4],
     /// Comp-time seconds per layer-time second.
@@ -617,6 +619,7 @@ impl EffectFrame {
             layer_out: self.layer_out,
             layer_adjustment: self.layer_adjustment,
             layer_3d: self.layer_3d,
+            layer_kind: self.layer_kind,
             comp_background: self.comp_background,
             layer_time_scale: self.layer_time_scale,
             scale: self.scale,
@@ -2224,6 +2227,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             layer_3d: layer.matrix_3d.is_some(),
+            layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
             // The implicit Transform anchor/position is the composition centre
@@ -3005,6 +3009,7 @@ impl Builder<'_, '_> {
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
             layer_3d: layer.matrix_3d.is_some(),
+            layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
             layer_bounds: comp_px.round_out(),
@@ -3484,6 +3489,7 @@ impl Builder<'_, '_> {
                 layer_out: layer.out_point,
                 layer_adjustment: layer.adjustment,
                 layer_3d: layer.matrix_3d.is_some(),
+                layer_kind: crate::effect::LayerKind::of(&layer.content),
                 comp_background: comp.background,
                 scale: 1.0 / scale,
                 layer_bounds: content_rect.round_out(),
