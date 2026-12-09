@@ -1,6 +1,6 @@
 # 原生 ExtendScript 引擎（bae-extendscript）设计
 
-状态：已批准（2026-12-02），分批实现中。第 1 批（crate、语法树、`.jsx` 解析器、JSXBIN 读取器产出同一棵语法树）已完成；第 2 批（编译器、寄存器 VM、ES3 内置库、GC）已完成；第 3 批（RegExp、Date、全局函数、运算符重载、`$`、预处理指令、`toSource`、反射、UnitValue）已完成，其中没在 AE 里测过的写法列在 2.4，等 AE 自动化恢复后补测。
+状态：已批准（2026-12-02），分批实现中。第 1 批（crate、语法树、`.jsx` 解析器、JSXBIN 读取器产出同一棵语法树）已完成；第 2 批（编译器、寄存器 VM、ES3 内置库、GC）已完成；第 3 批（RegExp、Date、全局函数、运算符重载、`$`、预处理指令、`toSource`、反射、UnitValue）已完成，其中没在 AE 里测过的写法列在 2.4，等 AE 自动化恢复后补测。第 4 批（宿主模式、`BAE_SCRIPT_ENGINE=extendscript` 开关，bae-script 全部测试在新引擎上通过）已完成，默认仍是 QuickJS；ScriptUI 的 graphics、图标按钮、图片和悬停接着做。
 
 ## 1. 目标
 
@@ -112,6 +112,7 @@ ExtendScript 是 ECMAScript 3（ECMA-262 第 3 版）加 Adobe 的扩展。和�
 - UnitValue：未知单位、两个 UnitValue 相乘、`==` 是否精确比较、`toSource` 的写法、`px`/`%` 和 `baseUnit` 的换算。
 - 运算符重载：左边是字符串等原始值时是否调用右边对象的方法（`'s' + v`），一元 `-` 调用时有没有参数。
 - `Error.prototype` 的 `source`、`start`、`end`、`description` 还没做。
+- AE 枚举的值取自社区的 Types-for-Adobe（AfterEffects/23.0）：要在 AE 里核对，尤其是 `PropertyType.NAMED_GROUP` 6213、`INDEXED_GROUP` 6214（原来宿主里写反了）。`BlendingMode` 现在仍是宿主的字符串值，AE 是数字（`NORMAL` 5212 …）。
 
 ## 3. JSXBIN 1.0/2.0 节点集与 AST 的对应
 
