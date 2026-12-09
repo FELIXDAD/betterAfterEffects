@@ -50,7 +50,8 @@ pub fn set_hardware_decoding(enabled: bool) {
     HARDWARE_DECODE.store(enabled, Ordering::Relaxed);
 }
 
-pub(crate) struct DecoderWarmUp;
+/// Creates the H.264 and HEVC decoders once so the first movie opens fast.
+pub struct DecoderWarmUp;
 
 impl bae_gpu::WarmUp for DecoderWarmUp {
     fn name(&self) -> &str {
