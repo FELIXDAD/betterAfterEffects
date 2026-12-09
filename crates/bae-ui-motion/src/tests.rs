@@ -3895,6 +3895,7 @@ fn gpu_preview_keeps_blurred_solids_in_their_box() {
                 _ => bae_render::Resolution::Quarter,
             },
             purpose: bae_render::RenderPurpose::Preview,
+            depth: crate::project::render_depth(&h.stage),
             ..bae_render::RenderRequest::full()
         };
         let frame = preview.renderer().render_frame(&rc, &request).unwrap();
