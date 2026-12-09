@@ -18,7 +18,9 @@ use after_effects_sys as ae;
 use bae_aex_host::binary::{self, PluginFile};
 use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
-use bae_aex_host::ipc::{Depth, FrameTime, LayerInfo, LayerTime, PreRendered, Rect};
+use bae_aex_host::ipc::{
+    CompLayer, Depth, FrameTime, LayerInfo, LayerRender, LayerTime, PreRendered, Rect,
+};
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
     ValueDisplay, parse_popup_choices,
@@ -188,9 +190,9 @@ static HANDLE_SUITE: ae::PF_HandleSuite1 = ae::PF_HandleSuite1 {
 
 // ---------------------------------------------------------------- worlds
 
-const ARGB32: u32 = ae::PF_PixelFormat_ARGB32 as u32;
-const ARGB64: u32 = ae::PF_PixelFormat_ARGB64 as u32;
-const ARGB128: u32 = ae::PF_PixelFormat_ARGB128 as u32;
+pub(crate) const ARGB32: u32 = ae::PF_PixelFormat_ARGB32 as u32;
+pub(crate) const ARGB64: u32 = ae::PF_PixelFormat_ARGB64 as u32;
+pub(crate) const ARGB128: u32 = ae::PF_PixelFormat_ARGB128 as u32;
 
 /// Bytes per pixel of a pixel format.
 fn pixel_bytes(format: u32) -> usize {
@@ -203,7 +205,7 @@ fn pixel_bytes(format: u32) -> usize {
 
 /// A world's pixel format: kept in `reserved_long1` (worlds the host or a
 /// plug-in made through the host), else told by the deep flag.
-fn world_format(w: &ae::PF_EffectWorld) -> u32 {
+pub(crate) fn world_format(w: &ae::PF_EffectWorld) -> u32 {
     match w.reserved_long1 as u32 {
         f @ (ARGB32 | ARGB64 | ARGB128) => f,
         _ if w.world_flags as u32 & ae::PF_WorldFlag_DEEP as u32 != 0 => ARGB64,
@@ -212,7 +214,7 @@ fn world_format(w: &ae::PF_EffectWorld) -> u32 {
 }
 
 /// Fills `world` with new (zeroed) pixels; its memory hangs off `reserved0`.
-fn make_world(width: i32, height: i32, format: u32, world: &mut ae::PF_EffectWorld) {
+pub(crate) fn make_world(width: i32, height: i32, format: u32, world: &mut ae::PF_EffectWorld) {
     let (w, h) = (width.max(0) as usize, height.max(0) as usize);
     let rowbytes = w * pixel_bytes(format);
     let mut pixels = vec![0u8; rowbytes * h].into_boxed_slice();
@@ -240,7 +242,7 @@ fn make_world(width: i32, height: i32, format: u32, world: &mut ae::PF_EffectWor
 
 /// # Safety
 /// `world` is null or a world [`make_world`] filled.
-unsafe fn free_world(world: *mut ae::PF_EffectWorld) -> ae::PF_Err {
+pub(crate) unsafe fn free_world(world: *mut ae::PF_EffectWorld) -> ae::PF_Err {
     // SAFETY: the caller guarantees the world.
     let Some(w) = (unsafe { world.as_mut() }) else {
         return ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
@@ -465,6 +467,50 @@ pub(crate) struct Call {
     unsupported: Option<String>,
 }
 
+#[cfg(test)]
+impl Call {
+    /// A frame being rendered of `input` (an empty output), with `comp` and
+    /// the layer `renders` BAE sent; set as the running call while `f` runs.
+    pub(crate) fn running_frame<T>(
+        when: When,
+        input: &mut World<'_>,
+        renders: &mut [(LayerRender, World<'_>)],
+        comp: &[CompLayer],
+        rendering: bool,
+        f: impl FnOnce(&mut Call) -> T,
+    ) -> T {
+        let mut call = Call {
+            frame: Some(FrameCall {
+                when,
+                defs: Vec::new(),
+                input: input.layer(),
+                // SAFETY: all-zero is a valid PF_EffectWorld.
+                output: unsafe { std::mem::zeroed() },
+                checkouts: Vec::new(),
+                others: Vec::new(),
+                layer_ids: Vec::new(),
+                input_asked: None,
+                wanted: Vec::new(),
+                arbitrary: Vec::new(),
+                comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
+                other_effects: Vec::new(),
+                renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
+                renders_wanted: Vec::new(),
+                rendering,
+            }),
+            ..Call::default()
+        };
+        let outer = RUNNING.swap(&raw mut call, Ordering::Relaxed);
+        let r = f(&mut call);
+        RUNNING.store(outer, Ordering::Relaxed);
+        r
+    }
+
+    pub(crate) fn unsupported(&self) -> Option<&str> {
+        self.unsupported.as_deref()
+    }
+}
+
 impl Default for Call {
     fn default() -> Self {
         Call {
@@ -510,7 +556,7 @@ pub(crate) struct FrameCall {
     pub(crate) when: When,
     /// Parameter definitions with the frame's values, the input layer first.
     pub(crate) defs: Vec<ae::PF_ParamDef>,
-    input: ae::PF_EffectWorld,
+    pub(crate) input: ae::PF_EffectWorld,
     output: ae::PF_EffectWorld,
     /// SmartFX layer checkouts: their id, and what they are.
     checkouts: Vec<(ae::A_long, Checkout)>,
@@ -526,6 +572,62 @@ pub(crate) struct FrameCall {
     wanted: Vec<LayerTime>,
     /// Arbitrary data made for this frame: the parameter, its handle.
     arbitrary: Vec<(usize, ae::PF_ArbitraryH)>,
+    /// The comp's layers, top first (none for an effect rendered on its
+    /// own). The effect's own layer's handle is `when`, not its slot's.
+    pub(crate) comp: Vec<CompSlot>,
+    /// Handles to other layers' effects handed out (boxed: the handles
+    /// stay valid while more are added).
+    #[allow(clippy::vec_box)]
+    pub(crate) other_effects: Vec<Box<OtherEffect>>,
+    /// The layer renders BAE sent.
+    pub(crate) renders: Vec<(LayerRender, ae::PF_EffectWorld)>,
+    /// Layer renders asked for that BAE did not send.
+    pub(crate) renders_wanted: Vec<LayerRender>,
+    /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
+    /// its bounds).
+    pub(crate) rendering: bool,
+}
+
+/// A layer of the comp: AEGP layer handles point to its `when`.
+pub(crate) struct CompSlot {
+    pub(crate) when: When,
+    /// Its effects' match names, in stack order.
+    pub(crate) effects: Vec<String>,
+}
+
+/// An effect of a layer by its place in the stack (AEGP_GetLayerEffectByIndex).
+pub(crate) struct OtherEffect {
+    pub(crate) layer: u32,
+    pub(crate) index: u32,
+}
+
+/// A comp layer's slot: its `when` at the frame's comp time; its bounds
+/// are NaN (not known).
+fn comp_slot(frame: &When, layer: &CompLayer) -> CompSlot {
+    let seconds = (frame.comp_seconds() - layer.start) / layer.stretch;
+    CompSlot {
+        when: When {
+            at: FrameTime {
+                time: (seconds * f64::from(frame.at.scale)).round() as i32,
+                ..frame.at
+            },
+            layer: LayerInfo {
+                start: layer.start,
+                in_point: layer.in_point,
+                out_point: layer.out_point,
+                stretch: layer.stretch,
+                adjustment: layer.adjustment,
+                three_d: layer.three_d,
+                bounds: [f64::NAN; 4],
+                comp_background: frame.layer.comp_background,
+                to_world: layer.to_world,
+                kind: layer.kind,
+                id: layer.id,
+            },
+            ..*frame
+        },
+        effects: layer.effects.clone(),
+    }
 }
 
 impl FrameCall {
@@ -558,6 +660,44 @@ impl FrameCall {
             .map(|(_, id)| *id)
     }
 
+    /// The handle of the comp's layer `id` (the effect's own is `when`).
+    pub(crate) fn layer_handle(&mut self, id: u32) -> Option<ae::AEGP_LayerH> {
+        if id == self.when.layer.id {
+            return Some((&raw mut self.when).cast());
+        }
+        self.comp
+            .iter_mut()
+            .find(|s| s.when.layer.id == id)
+            .map(|s| (&raw mut s.when).cast())
+    }
+
+    /// Where layer `id` is in the comp (0 the top); the effect's own layer
+    /// is alone in a comp BAE did not send.
+    pub(crate) fn layer_index(&self, id: u32) -> Option<usize> {
+        if self.comp.is_empty() {
+            return (id == self.when.layer.id).then_some(0);
+        }
+        self.comp.iter().position(|s| s.when.layer.id == id)
+    }
+
+    /// Layer `id`'s effects (match names), when BAE sent the comp.
+    pub(crate) fn layer_effects(&self, id: u32) -> Option<&[String]> {
+        self.comp
+            .iter()
+            .find(|s| s.when.layer.id == id)
+            .map(|s| s.effects.as_slice())
+    }
+
+    /// The pixels BAE sent for layer render `r`.
+    pub(crate) fn rendered(&self, r: &LayerRender) -> Option<&ae::PF_EffectWorld> {
+        self.renders
+            .iter()
+            .find(|(k, _)| {
+                k.layer == r.layer && k.effects == r.effects && k.time.is(r.time.time, r.time.scale)
+            })
+            .map(|(_, w)| w)
+    }
+
     /// The layer BAE sent for layer parameter `index`, at the frame's time.
     fn param_layer(&self, index: usize) -> Option<usize> {
         self.others
@@ -581,7 +721,7 @@ enum Checkout {
 
 /// Notes what the plug-in asked for that BAE does not give yet, and fails
 /// the callback.
-fn unsupported(call: &mut Call, what: &str) -> ae::PF_Err {
+pub(crate) fn unsupported(call: &mut Call, what: &str) -> ae::PF_Err {
     call.unsupported.get_or_insert_with(|| what.to_owned());
     ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err
 }
@@ -1058,7 +1198,7 @@ unsafe extern "C" fn iterate16(
 ///
 /// # Safety
 /// The pixel is inside the world.
-unsafe fn load_pixel(world: &ae::PF_EffectWorld, x: i32, y: i32) -> [f32; 4] {
+pub(crate) unsafe fn load_pixel(world: &ae::PF_EffectWorld, x: i32, y: i32) -> [f32; 4] {
     let format = world_format(world);
     let at = y as usize * world.rowbytes as usize + x as usize * pixel_bytes(format);
     // SAFETY: the caller keeps (x, y) inside the world.
@@ -1078,7 +1218,7 @@ unsafe fn load_pixel(world: &ae::PF_EffectWorld, x: i32, y: i32) -> [f32; 4] {
 ///
 /// # Safety
 /// The pixel is inside the world.
-unsafe fn store_pixel(world: &ae::PF_EffectWorld, x: i32, y: i32, v: [f32; 4]) {
+pub(crate) unsafe fn store_pixel(world: &ae::PF_EffectWorld, x: i32, y: i32, v: [f32; 4]) {
     let format = world_format(world);
     let at = y as usize * world.rowbytes as usize + x as usize * pixel_bytes(format);
     // SAFETY: the caller keeps (x, y) inside the world.
@@ -2995,6 +3135,7 @@ impl Module {
 
     /// The call and in-data of a frame of `instance` with the parameter
     /// `values` (one per parameter, the input layer left out).
+    #[allow(clippy::too_many_arguments)]
     fn frame_call(
         &self,
         instance: &Instance,
@@ -3002,6 +3143,8 @@ impl Module {
         values: &[ParamValue],
         input: &mut World<'_>,
         others: &mut [(u32, LayerTime, World<'_>)],
+        renders: &mut [(LayerRender, World<'_>)],
+        comp: &[CompLayer],
         output: &mut World<'_>,
     ) -> Result<Call, Error> {
         let mut defs = self.params.clone();
@@ -3080,6 +3223,11 @@ impl Module {
                 input_asked: None,
                 wanted: Vec::new(),
                 arbitrary,
+                comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
+                other_effects: Vec::new(),
+                renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
+                renders_wanted: Vec::new(),
+                rendering: false,
             }),
             ..Call::default()
         })
@@ -3143,6 +3291,7 @@ impl Module {
     /// and what of the input it needs for the `asked` output (all of what it
     /// can make when `None`): SmartFX effects say in SMART_PRE_RENDER, others
     /// draw over their whole input.
+    #[allow(clippy::too_many_arguments)]
     pub fn bounds(
         &self,
         instance: &Instance,
@@ -3151,12 +3300,14 @@ impl Module {
         input: Rect,
         asked: Option<Rect>,
         depth: Depth,
+        comp: &[CompLayer],
     ) -> Result<PreRendered, Error> {
         if !self.smart() {
             return Ok(PreRendered {
                 bounds: input,
                 times: Vec::new(),
                 input: Some(input),
+                renders: Vec::new(),
             });
         }
         let world = |pixels| World {
@@ -3173,6 +3324,8 @@ impl Module {
             values,
             &mut world(&mut a),
             &mut [],
+            &mut [],
+            comp,
             &mut world(&mut b),
         )?;
         let call = &raw mut call;
@@ -3186,8 +3339,14 @@ impl Module {
         };
         let pre = self.pre_render(&mut in_data, request, depth);
         // SAFETY: the pre-render is over; `call` is live.
-        let (times, asked) = unsafe { (*call).frame.as_mut() }
-            .map(|f| (std::mem::take(&mut f.wanted), f.input_asked))
+        let (times, asked, renders) = unsafe { (*call).frame.as_mut() }
+            .map(|f| {
+                (
+                    std::mem::take(&mut f.wanted),
+                    f.input_asked,
+                    std::mem::take(&mut f.renders_wanted),
+                )
+            })
             .unwrap_or_default();
         let pre = self.end_frame(call, pre)?;
         let max = pre.max_result_rect;
@@ -3210,14 +3369,17 @@ impl Module {
                 right: a.right,
                 bottom: a.bottom,
             }),
+            renders,
         })
     }
 
     /// Renders `input` into `output` for `instance` with the parameter
     /// `values` (one per parameter, the input layer left out); `others` are
     /// the other layers (whose: 0 the effect's own at the other times the
-    /// plug-in asks for, else a layer parameter's). `output`'s origin
-    /// is where it sits in the input's pixels.
+    /// plug-in asks for, else a layer parameter's), `renders` the layer
+    /// renders it asks for, `comp` its comp's layers. `output`'s origin is
+    /// where it sits in the input's pixels.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &self,
         instance: &mut Instance,
@@ -3225,9 +3387,16 @@ impl Module {
         values: &[ParamValue],
         input: &mut World<'_>,
         others: &mut [(u32, LayerTime, World<'_>)],
+        renders: &mut [(LayerRender, World<'_>)],
+        comp: &[CompLayer],
         output: &mut World<'_>,
     ) -> Result<(), Error> {
-        let mut call = self.frame_call(instance, *when, values, input, others, output)?;
+        let mut call = self.frame_call(
+            instance, *when, values, input, others, renders, comp, output,
+        )?;
+        if let Some(frame) = call.frame.as_mut() {
+            frame.rendering = true;
+        }
         let call = &raw mut call;
         let mut in_data = self.frame_in_data(call, *when);
         // SAFETY: the frame was set above; `call` outlives every command.

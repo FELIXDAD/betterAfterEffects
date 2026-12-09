@@ -540,6 +540,8 @@ pub struct EffectNode {
     pub instance: RenderEffect,
     /// Composition scene when requested.
     pub scene: Option<Box<crate::effect::EffectScene>>,
+    /// The comp's layers when requested ([`Effect::uses_comp_layers`]).
+    pub comp_layers: Option<Arc<[crate::effect::SceneLayer]>>,
     /// Frame context for [`EffectParams`] (time, scale, bounds, rate, shutter …).
     pub frame: EffectFrame,
     /// Input node.
@@ -602,6 +604,53 @@ pub struct EffectFrame {
     pub shutter: [f64; 2],
     /// The layer is motion blurred: its switch and the comp's are on.
     pub motion_blur: bool,
+}
+
+/// `layer`'s pixels to comp pixels: its 3D matrix, or its 2D transform.
+fn layer_world(layer: &RenderLayer) -> DMat4 {
+    layer.matrix_3d.unwrap_or_else(|| {
+        let m = layer.transform;
+        DMat4::from_cols(
+            m.matrix2.x_axis.extend(0.).extend(0.),
+            m.matrix2.y_axis.extend(0.).extend(0.),
+            glam::DVec4::Z,
+            m.translation.extend(0.).extend(1.),
+        )
+    })
+}
+
+/// `comp`'s layers as effects that look them up see them, top first.
+fn scene_layers(comp: &RenderComp) -> Arc<[crate::effect::SceneLayer]> {
+    comp.layers
+        .iter()
+        .map(|l| crate::effect::SceneLayer {
+            path: l.path.clone(),
+            start_time: l.start_time,
+            in_point: l.in_point,
+            out_point: l.out_point,
+            time_scale: l.time_scale,
+            adjustment: l.adjustment,
+            three_d: l.matrix_3d.is_some(),
+            kind: crate::effect::LayerKind::of(&l.content),
+            world: layer_world(l),
+            effects: l
+                .effects
+                .iter()
+                .map(|e| (e.path.clone(), e.effect.clone()))
+                .collect(),
+        })
+        .collect()
+}
+
+fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
+    for l in layers {
+        l.path.hash(h);
+        (l.start_time, l.in_point, l.out_point).hash(h);
+        l.time_scale.to_bits().hash(h);
+        (l.adjustment, l.three_d, l.kind).hash(h);
+        l.world.to_cols_array().map(f64::to_bits).hash(h);
+        l.effects.hash(h);
+    }
 }
 
 impl EffectFrame {
@@ -2275,7 +2324,11 @@ impl Builder<'_, '_> {
         let visible = vector_transform.map_or(visible, |t| visible.transformed_bounds(&t));
         let mut bounds_chain = vec![units(&visible, scale)];
         for (effect, instance) in &effects {
-            let params = frame.params(instance);
+            let table = effect.uses_comp_layers().then(|| scene_layers(comp));
+            let params = EffectParams {
+                comp_layers: table.as_deref().unwrap_or(&[]),
+                ..frame.params(instance)
+            };
             // Transform's motion blur reaches wherever its shutter samples go.
             let samples = self.parameter_samples(&**effect, instance, &frame, &params);
             let params = EffectParams {
@@ -2381,7 +2434,11 @@ impl Builder<'_, '_> {
         }
         let mut rois = vec![roi; effects.len() + 1];
         for (i, (effect, instance)) in effects.iter().enumerate().rev() {
-            let params = frame.params(instance);
+            let table = effect.uses_comp_layers().then(|| scene_layers(comp));
+            let params = EffectParams {
+                comp_layers: table.as_deref().unwrap_or(&[]),
+                ..frame.params(instance)
+            };
             if effect.full_surface() {
                 roi = bounds_chain[i + 1];
                 rois[i + 1] = roi;
@@ -3041,7 +3098,11 @@ impl Builder<'_, '_> {
         // Needed regions, backwards from the canvas through the effects.
         let mut rois = vec![canvas; effects.len() + 1];
         for i in (0..effects.len()).rev() {
-            let params = frame.params(&effects[i].1);
+            let table = effects[i].0.uses_comp_layers().then(|| scene_layers(comp));
+            let params = EffectParams {
+                comp_layers: table.as_deref().unwrap_or(&[]),
+                ..frame.params(&effects[i].1)
+            };
             if effects[i].0.full_surface() {
                 rois[i + 1] = domain;
             }
@@ -3192,16 +3253,16 @@ impl Builder<'_, '_> {
         };
         let feedback = effect.feedback_source(&params, &layer.effects);
         self.time_dependent |= feedback.is_some();
+        let comp_layers = effect.uses_comp_layers().then(|| scene_layers(comp));
+        if let Some(table) = &comp_layers {
+            hash_scene_layers(table, &mut h);
+        }
+        let params = EffectParams {
+            comp_layers: comp_layers.as_deref().unwrap_or(&[]),
+            ..params
+        };
         let scene = effect.uses_scene(&params).then(|| {
-            let world = layer.matrix_3d.unwrap_or_else(|| {
-                let m = layer.transform;
-                DMat4::from_cols(
-                    m.matrix2.x_axis.extend(0.).extend(0.),
-                    m.matrix2.y_axis.extend(0.).extend(0.),
-                    glam::DVec4::Z,
-                    m.translation.extend(0.).extend(1.),
-                )
-            });
+            let world = layer_world(layer);
             let projection = comp
                 .view_camera()
                 .plane_homography(&world, DVec2::new(comp.width.into(), comp.height.into()));
@@ -3284,7 +3345,11 @@ impl Builder<'_, '_> {
             ..params
         };
         let mut layers = Vec::new();
-        for dep in effect.layer_dependencies(&params) {
+        let with_scene = EffectParams {
+            scene: scene.as_deref(),
+            ..params
+        };
+        for dep in effect.layer_dependencies(&with_scene) {
             if let Some(node) = self.layer_input(comp, &dep, scale, depth)? {
                 dep.hash(&mut h);
                 self.nodes[node.index()].key.hash(&mut h);
@@ -3349,6 +3414,7 @@ impl Builder<'_, '_> {
             kind: NodeKind::Effect(Box::new(EffectNode {
                 feedback,
                 scene,
+                comp_layers,
                 layer: layer.path.clone(),
                 effect,
                 instance,
@@ -3532,7 +3598,12 @@ impl Builder<'_, '_> {
             let mut rect = roi;
             self.resolving.push(layer.path.clone());
             for (effect, instance) in effects {
-                rect = effect.output_bounds(&frame.params(&instance), rect);
+                let table = effect.uses_comp_layers().then(|| scene_layers(comp));
+                let params = EffectParams {
+                    comp_layers: table.as_deref().unwrap_or(&[]),
+                    ..frame.params(&instance)
+                };
+                rect = effect.output_bounds(&params, rect);
                 let next = self.effect_node(
                     comp, layer, effect, instance, frame, node, rect, scale, depth,
                 );

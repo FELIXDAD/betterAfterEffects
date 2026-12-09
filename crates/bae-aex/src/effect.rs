@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use bae_aex_host::caps::EffectCaps;
 use bae_aex_host::ipc::{
-    Depth, Frame, FrameTime, IDENTITY, LayerInfo, LayerKind, LayerTime, OtherFrame, PreRendered,
-    Rect, Runner, RunnerError,
+    CompLayer, Depth, Frame, FrameTime, IDENTITY, LayerInfo, LayerKind, LayerRender, LayerTime,
+    OtherFrame, PreRendered, Rect, Runner, RunnerError,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
 use bae_gpu::transfer::{self, MappedReadback, TextureReadback, TextureRegion};
@@ -319,12 +319,7 @@ impl AexEffect {
                     .scene
                     .map_or(IDENTITY, |s| s.world.to_cols_array_2d()),
             ),
-            kind: match params.layer_kind {
-                bae_render::effect::LayerKind::Av => LayerKind::Av,
-                bae_render::effect::LayerKind::Text => LayerKind::Text,
-                bae_render::effect::LayerKind::Shape => LayerKind::Shape,
-                bae_render::effect::LayerKind::Model => LayerKind::Model,
-            },
+            kind: kind_of(params.layer_kind),
             id: params
                 .effect
                 .path
@@ -391,8 +386,57 @@ impl AexEffect {
             linear: params.linear,
         };
         let values = self.values(params, 1.0 / params.scale);
-        self.plugin
-            .with_runner(|r| r.bounds(params.seed, Self::at(params), &values, frame))
+        self.plugin.with_runner(|r| {
+            r.bounds(
+                params.seed,
+                Self::at(params),
+                &values,
+                frame,
+                &Self::comp(params, true),
+            )
+        })
+    }
+
+    /// The layers of the effect's comp, as AEGP's layer queries see them;
+    /// `placed`: with where they are (not for frames rendered ahead).
+    fn comp(params: &EffectParams<'_>, placed: bool) -> Vec<CompLayer> {
+        params
+            .comp_layers
+            .iter()
+            .map(|l| CompLayer {
+                id: layer_id(&l.path),
+                start: l.start_time.as_seconds(),
+                in_point: l.in_point.as_seconds(),
+                out_point: l.out_point.as_seconds(),
+                stretch: l.time_scale,
+                adjustment: l.adjustment,
+                three_d: l.three_d,
+                kind: kind_of(l.kind),
+                to_world: placed.then(|| l.world.to_cols_array_2d()),
+                effects: l.effects.iter().map(|(_, e)| e.clone()).collect(),
+            })
+            .collect()
+    }
+
+    /// What BAE renders for a layer render the plug-in asks for: the
+    /// layer with its masks and first effects at that comp time.
+    fn render_dependency(params: &EffectParams<'_>, r: LayerRender) -> Option<LayerDependency> {
+        let layer = params
+            .comp_layers
+            .iter()
+            .find(|l| layer_id(&l.path) == r.layer)?;
+        let stage = match layer.effects.get(r.effects as usize) {
+            Some((effect, _)) => LayerStage::BeforeEffect {
+                effect: effect.clone(),
+                native_motion_blur: true,
+            },
+            None => LayerStage::EffectsAndMasks,
+        };
+        Some(LayerDependency {
+            layer: layer.path.clone(),
+            time: Time::from_seconds(r.time.seconds()),
+            stage,
+        })
     }
 
     /// The effect's own layer before it, at layer time `t`.
@@ -497,7 +541,7 @@ impl AexEffect {
             );
             let out = if self.caps.smart_render {
                 match self.pre_render(&p, input, None) {
-                    Ok(pre) if pre.times.is_empty() => IRect::new(
+                    Ok(pre) if pre.times.is_empty() && pre.renders.is_empty() => IRect::new(
                         pre.bounds.left,
                         pre.bounds.top,
                         pre.bounds.right,
@@ -540,6 +584,7 @@ impl AexEffect {
             };
             let (seed, at, format) = (p.seed, Self::at(&p), image.texture.format());
             let job_values = values.clone();
+            let comp = Self::comp(&p, false);
             let job = std::thread::spawn(move || {
                 let result = runner
                     .render_with(
@@ -549,6 +594,7 @@ impl AexEffect {
                         frame,
                         |m| m.copy_from_slice(&pixels),
                         &[],
+                        &comp,
                     )
                     .map(|px| {
                         let mut upload = Vec::new();
@@ -759,6 +805,7 @@ impl AexEffect {
                         scale: now.scale,
                     },
                     param,
+                    render: None,
                     width: back.size[0],
                     height: back.size[1],
                     origin: back.origin,
@@ -767,7 +814,25 @@ impl AexEffect {
             ));
         }
         if self.caps.smart_render {
-            for t in self.pre_render(params, input_rect, None)?.times {
+            let pre = self.pre_render(params, input_rect, None)?;
+            for r in pre.renders {
+                let image = Self::render_dependency(params, r)
+                    .and_then(|d| ctx.effect_layer(&d).cloned())
+                    .ok_or_else(|| format!("layer {} was not rendered", r.layer))?;
+                let back = Self::read_back(ctx, &image, depth)?;
+                others.push((
+                    OtherFrame {
+                        at: r.time,
+                        param: 0,
+                        render: Some(r),
+                        width: back.size[0],
+                        height: back.size[1],
+                        origin: back.origin,
+                    },
+                    back.pixels,
+                ));
+            }
+            for t in pre.times {
                 let image = Self::layer_at(params, t)
                     .and_then(|d| ctx.effect_layer(&d).cloned())
                     .ok_or_else(|| format!("the layer at {} s was not rendered", t.seconds()))?;
@@ -776,6 +841,7 @@ impl AexEffect {
                     OtherFrame {
                         at: t,
                         param: 0,
+                        render: None,
                         width: back.size[0],
                         height: back.size[1],
                         origin: back.origin,
@@ -788,6 +854,7 @@ impl AexEffect {
         let others: Vec<(OtherFrame, &[u8])> =
             others.iter().map(|(o, p)| (*o, p.as_slice())).collect();
         let (alpha, out_format) = (input.alpha, image.texture.format());
+        let comp = Self::comp(params, true);
         // The input is converted straight into the frame memory, the output
         // straight out of it.
         let upload = mapped
@@ -800,6 +867,7 @@ impl AexEffect {
                         frame,
                         |m| convert::to_frame(rows, stride, working, alpha, [w, h], depth, m),
                         &others,
+                        &comp,
                     )
                     .map(|pixels| {
                         let mut upload = Vec::new();
@@ -823,6 +891,15 @@ struct ReadBack {
     size: [u32; 2],
     /// Where it starts in AE's layer pixels.
     origin: [i32; 2],
+}
+
+fn kind_of(kind: bae_render::effect::LayerKind) -> LayerKind {
+    match kind {
+        bae_render::effect::LayerKind::Av => LayerKind::Av,
+        bae_render::effect::LayerKind::Text => LayerKind::Text,
+        bae_render::effect::LayerKind::Shape => LayerKind::Shape,
+        bae_render::effect::LayerKind::Model => LayerKind::Model,
+    }
 }
 
 /// An AE layer id for `layer`: its path's hash, the same in every frame (0
@@ -885,6 +962,11 @@ impl Effect for AexEffect {
         true
     }
 
+    /// Plug-ins may look other layers up and render them through AEGP.
+    fn uses_comp_layers(&self) -> bool {
+        true
+    }
+
     /// The effect's layer at the other times a SmartFX plug-in checks it
     /// out at (an echo, a motion analysis), and before it at the times
     /// rendered ahead: BAE renders them first.
@@ -912,6 +994,11 @@ impl Effect for AexEffect {
                 .times
                 .into_iter()
                 .filter_map(|t| Self::layer_at(params, t))
+                .chain(
+                    p.renders
+                        .into_iter()
+                        .filter_map(|r| Self::render_dependency(params, r)),
+                )
                 .collect(),
             Err(e) => {
                 tracing::warn!("{}: {e}", self.def.name);

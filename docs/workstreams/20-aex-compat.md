@@ -176,6 +176,12 @@
   - SmartFX 插件的 `required_input` 带着要的输出范围做一次 SMART_PRE_RENDER，插件 checkout 自己图层时给的范围就是它要的输入。渲染器只渲那一块，读回、转换、共享内存也都只有那一块。
   - 输出覆盖了整个输入时不问（全帧导出不多一次调用）。非 SmartFX 插件照 AE 拿整个输入。
   - 4K 合成取 960×540 的区域，导出 20 帧（SDK_Noise，release，本机）：8/16/32 bpc 从 213–244/216–227/366–373 ms 降到 77/87–94/105 ms。全帧没有变化。
+- [x] 插件查找和渲染合成里的其他图层（2026-12-09；FMT Liquid Glass 取背景就是这样做的，Element 3D 一类插件也用）：
+  - BAE 随每帧发送合成的图层表：从上到下，包括 id、入出点、伸缩、调整图层、3D、类型、位置，以及效果的 match name。只有 AE 插件效果会要这张表（`Effect::uses_comp_layers`）。
+  - Layer suite 新增 GetCompNumLayers、GetCompLayerByIndex、GetLayerIndex（0 是最上面）和 GetLayerFromLayerID。Effect suite 新增 GetLayerNumEffects 和 GetLayerEffectByIndex。其他图层的边界目前不知道，问到时报“不支持”。
+  - Layer Render Options suite v1/v2：NewFromLayer、NewFromUpstreamOfEffect、NewFromDownstreamOfEffect，以及时间、位深、分辨率、蒙版模式。Render suite v4/v5：RenderAndCheckoutLayerFrame、CheckinFrame、GetReceiptWorld、GetRenderedRegion。World suite v2/v3。
+  - 流程照 ROI 和其他时间的做法：BAE 只问边界时（SMART_PRE_RENDER），runner 记下插件要的图层渲染，回执里没有 world。BAE 用已有的图层依赖把它渲出来（图层加蒙版和前 N 个效果；调整图层在效果之前就是它下面的合成），随帧发过去。正式渲染时插件拿到的 world 按它要的位深转换，要求 STRAIGHT 时转成直通 alpha。BAE 没发的渲染、分辨率和这一帧不同的渲染、绕着自己效果的渲染，都报“不支持”。
+  - 测试插件（不在仓库里）照 Liquid Glass 的取法：按 id 找到下一层，取它的第 1 个效果，在效果之前渲 32 bpc、直通 alpha。下一层是调整图层时拿到下面的红色，是纯色层时拿到纯色本身（它的反相效果之前）。8/16/32 bpc 都对。
 - [ ] 下一批：首选项里加插件文件夹；Options 按钮（DO_DIALOG）；其他时间的参数和像素；按 5090 的 try 结果补 suite。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 

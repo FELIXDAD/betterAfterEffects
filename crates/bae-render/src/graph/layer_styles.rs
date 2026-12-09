@@ -173,6 +173,7 @@ impl Builder<'_, '_> {
                 effect,
                 instance,
                 scene: None,
+                comp_layers: None,
                 frame,
                 input,
                 layers,
