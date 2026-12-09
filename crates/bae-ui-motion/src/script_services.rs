@@ -187,6 +187,10 @@ struct State {
     /// The system's file and folder dialogs for scripts in a session (a CEP
     /// page's `evalScript`), once the app has a window (`use_file_picker`).
     picker: Mutex<Option<bae_ui::files::SharedFilePicker>>,
+    /// The app's GPU, once it has one (`use_gpu`), and the renderer that
+    /// draws what scripts' `sampleImage` reads.
+    gpu: Mutex<Option<Arc<bae_gpu::GpuContext>>>,
+    sampler: Mutex<Option<crate::gpu_preview::RenderEngine>>,
 }
 
 pub(crate) fn install(app: &mut bae_app::AppBuilder) {
@@ -224,7 +228,15 @@ impl Desktop {
             queue,
             project,
             picker: Mutex::default(),
+            gpu: Mutex::default(),
+            sampler: Mutex::default(),
         }))
+    }
+
+    /// The app's GPU: scripts' `sampleImage` draws with it.
+    pub fn use_gpu(&self, gpu: &Arc<bae_gpu::GpuContext>) {
+        *self.0.gpu.lock().unwrap() = Some(gpu.clone());
+        *self.0.sampler.lock().unwrap() = None;
     }
 
     /// The file and folder dialogs `Folder.selectDialog` and
@@ -539,6 +551,26 @@ pub(crate) fn menu_item(
 }
 
 impl bae_script::ScriptApplication for Desktop {
+    fn render_samples(
+        &self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: bae_model::Time,
+        samples: &Arc<bae_anim::ImageSamples>,
+    ) -> Result<()> {
+        let gpu = self.0.gpu.lock().unwrap().clone();
+        let gpu = gpu.ok_or("sampleImage needs the GPU")?;
+        let mut sampler = self.0.sampler.lock().unwrap();
+        let engine = sampler.get_or_insert_with(|| crate::gpu_preview::RenderEngine::new(gpu, 0));
+        bae_render::CompEvaluator::set_image_samples(&mut engine.anim, Some(samples.clone()));
+        let rc = bae_render::CompEvaluator::evaluate(&mut engine.anim, stage, comp, time)
+            .map_err(|e| e.to_string())?;
+        engine
+            .read_samples(stage, &rc, samples)
+            .and_then(|()| engine.renderer.wait_samples(samples))
+            .map_err(|e| e.to_string())
+    }
+
     fn call(&self, stage: &Stage, op: &str, args: &Value) -> Result<Value> {
         match op {
             "setting" | "saveSetting" => self.setting(op, args),

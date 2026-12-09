@@ -6,7 +6,9 @@
 //! Times are seconds of comp time, as in AE; keyframe times are converted with
 //! `bae_motion::query::{to_key_time, to_comp_time}`.
 
-use bae_model::{PrimPath, PrimType, PrimView, Stage, Time, Transaction, Value};
+use std::sync::Arc;
+
+use bae_model::{Change, PrimPath, PrimType, PrimView, Stage, Time, Transaction, Value};
 use bae_motion::query;
 use serde_json::{Value as Json, json};
 
@@ -471,6 +473,50 @@ impl RunState<'_, '_, '_> {
             .or_else(|| p.kind.value_type().and_then(zero_of))
     }
 
+    /// The value of `attr` at comp time `t` with its expression. The layers
+    /// its `sampleImage` calls read are drawn by the app and the value is
+    /// evaluated again (rounds: a sampled layer's own expressions may sample
+    /// too); without the app, samples read as transparent black.
+    fn evaluate(&mut self, path: &PrimPath, attr: &str, t: f64) -> Result<Option<Value>, String> {
+        let samples = self.image_samples();
+        let comp = query::owning_comp(self.stage(), path);
+        let mut value = self
+            .evaluator
+            .evaluate_attribute(self.tx.stage(), path, attr, flicks(t));
+        for _ in 0..SAMPLE_ROUNDS {
+            let (Some(app), Some(comp)) = (self.application, &comp) else {
+                break;
+            };
+            if !samples.has_requests() {
+                break;
+            }
+            app.render_samples(self.tx.stage(), comp, flicks(t), &samples)?;
+            value = self
+                .evaluator
+                .evaluate_attribute(self.tx.stage(), path, attr, flicks(t));
+        }
+        Ok(value.ok().or_else(|| self.effect_default(path, attr)))
+    }
+
+    /// The evaluator's `sampleImage` cache, emptied when the run changed the
+    /// project since it was filled.
+    fn image_samples(&mut self) -> Arc<bae_anim::ImageSamples> {
+        let changes = self.tx.changes().len();
+        let filled = self.tx.memo::<SampledAt>().0.replace(changes);
+        let samples = match self.evaluator.image_samples() {
+            Some(samples) => samples.clone(),
+            None => {
+                let samples = Arc::new(bae_anim::ImageSamples::new());
+                self.evaluator.set_image_samples(Some(samples.clone()));
+                samples
+            }
+        };
+        if filled.is_some_and(|n| n != changes) {
+            samples.clear();
+        }
+        samples
+    }
+
     /// The value of `attr` at comp time `t` (keyframes, no expressions).
     fn sample(&self, path: &PrimPath, attr: &str, t: f64) -> Option<Value> {
         let kt = self.key_time(path, t);
@@ -823,8 +869,104 @@ impl RunState<'_, '_, '_> {
     }
 }
 
+/// Rounds of drawing sampled layers per evaluation, as an export does.
+const SAMPLE_ROUNDS: usize = 4;
+
+/// How many of the transaction's changes the `sampleImage` cache has seen.
+#[derive(Default)]
+struct SampledAt(Option<usize>);
+
+/// Prims this transaction moved (`from`, `to`), oldest first, as of `seen`
+/// of its changes ([`Transaction::memo`]).
+#[derive(Default)]
+struct Moves {
+    seen: usize,
+    list: Vec<(PrimPath, PrimPath)>,
+}
+
+/// `args` with the paths of prims that a command of this run moved since the
+/// script got them (`comp.parentFolder = …` moves the comp and its layers)
+/// forwarded to where the prims are now: AE's objects stay valid when their
+/// item moves. Layers a precompose moved are not followed: AE's objects of
+/// them become invalid. `None` when nothing needs forwarding.
+fn forward_moves(s: &mut RunState<'_, '_, '_>, args: &Json) -> Option<Json> {
+    let mut moves = std::mem::take(s.tx.memo::<Moves>());
+    for change in &s.tx.changes()[moves.seen..] {
+        if let Change::PrimMoved { from, to } = change
+            && from != to
+            && !query::is_layer(s.tx.stage(), to)
+        {
+            moves.list.push((from.clone(), to.clone()));
+        }
+    }
+    moves.seen = s.tx.changes().len();
+    let stage = s.tx.stage();
+    let out = (!moves.list.is_empty() && holds_moved(stage, &moves.list, args)).then(|| {
+        let mut args = args.clone();
+        forward(stage, &moves.list, &mut args);
+        args
+    });
+    *s.tx.memo::<Moves>() = moves;
+    out
+}
+
+/// Where the prim `text` names is now, when a move left `text` behind.
+fn moved(stage: &Stage, moves: &[(PrimPath, PrimPath)], text: &str) -> Option<PrimPath> {
+    let path = PrimPath::new(text).ok()?;
+    if !moves.iter().any(|(from, _)| from.is_prefix_of(&path)) || stage.has_prim(&path) {
+        return None;
+    }
+    Some(
+        moves
+            .iter()
+            .fold(path, |p, (from, to)| p.reparent(from, to).unwrap_or(p)),
+    )
+}
+
+fn holds_moved(stage: &Stage, moves: &[(PrimPath, PrimPath)], v: &Json) -> bool {
+    match v {
+        Json::String(text) => text.starts_with('/') && moved(stage, moves, text).is_some(),
+        Json::Array(items) => items.iter().any(|v| holds_moved(stage, moves, v)),
+        Json::Object(map) => map.values().any(|v| holds_moved(stage, moves, v)),
+        _ => false,
+    }
+}
+
+fn forward(stage: &Stage, moves: &[(PrimPath, PrimPath)], v: &mut Json) {
+    match v {
+        Json::String(text) if text.starts_with('/') => {
+            if let Some(p) = moved(stage, moves, text) {
+                *text = p.as_str().to_owned();
+            }
+        }
+        Json::Array(items) => items.iter_mut().for_each(|v| forward(stage, moves, v)),
+        Json::Object(map) => map.values_mut().for_each(|v| forward(stage, moves, v)),
+        _ => {}
+    }
+}
+
+/// The effective track matte of a layer (`track_matte_layer`, else the layer
+/// above), when its type is not `none`.
+fn matte_of(stage: &Stage, layers: &[PrimPath], layer: &PrimPath) -> Option<PrimPath> {
+    let v = stage.prim(layer)?;
+    if query::static_value(&v, "track_matte").and_then(|t| t.as_str().map(|t| t == "none"))
+        != Some(false)
+    {
+        return None;
+    }
+    v.value("track_matte_layer")
+        .and_then(Value::as_prim_ref)
+        .cloned()
+        .or_else(|| {
+            let i = layers.iter().position(|l| l == layer)?;
+            layers.get(i.checked_sub(1)?).cloned()
+        })
+}
+
 /// Answers one `__host(method, args)` call.
 pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
+    let forwarded = forward_moves(s, args);
+    let args = forwarded.as_ref().unwrap_or(args);
     if s.access == crate::ProjectAccess::None
         && !matches!(
             method,
@@ -909,6 +1051,59 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         }
         "items" => Ok(Json::Array(items(s.stage()))),
         "item" => item(s.stage(), &path(args, "path")?),
+        // `app.project.bitsPerChannel = …` (checked by the prelude as AE
+        // does); a working space BAE does not offer is None, as AE sets an
+        // unknown name.
+        "setProjectSettings" => {
+            let space = args["workingSpace"].as_str().map(|n| {
+                let known = bae_motion::project_settings::WORKING_SPACES.contains(&n);
+                if known { n } else { "" }
+            });
+            s.invoke(
+                "project.set_settings",
+                json!({
+                    "bit_depth": args["bitsPerChannel"].as_u64().map(|b| b.to_string()),
+                    "blend_colors_using_gamma_1": args["linearBlending"].as_bool(),
+                    "working_space": space,
+                    "linearize": args["linearizeWorkingSpace"].as_bool(),
+                }),
+            )
+        }
+        // `trackMatteType`, `trackMatteLayer`, `isTrackMatte` (AE 2023+).
+        "trackMatte" => {
+            let layer = path(args, "path")?;
+            let v = view(s.stage(), &layer)?;
+            let comp = query::owning_comp(s.stage(), &layer).ok_or("the layer is not in a comp")?;
+            let layers = query::comp_layers(s.stage(), &comp);
+            Ok(json!({
+                "type": query::static_value(&v, "track_matte").and_then(|t| t.as_str().map(str::to_owned)),
+                "layer": matte_of(s.stage(), &layers, &layer),
+                "isMatte": layers.iter().any(|l| matte_of(s.stage(), &layers, l).as_ref() == Some(&layer)),
+            }))
+        }
+        // `app.project.bitsPerChannel` …
+        "projectSettings" => {
+            let project = PrimPath::new(bae_motion::project_settings::PROJECT).expect("valid");
+            let value = |attr: &str| {
+                s.stage()
+                    .prim(&project)
+                    .and_then(|v| query::static_value(&v, attr))
+                    .or_else(|| {
+                        bae_model::schema::attr_def(&PrimType::PROJECT, attr)
+                            .and_then(|d| d.default.to_value())
+                    })
+            };
+            let flag = |attr: &str| value(attr).and_then(|v| v.as_bool()).unwrap_or(false);
+            let space = value("working_space")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .filter(|v| !v.is_empty());
+            Ok(json!({
+                "bitsPerChannel": bae_motion::project_settings::bit_depth(s.stage()),
+                "linearBlending": flag("blend_colors_using_gamma_1"),
+                "workingSpace": space.as_deref().unwrap_or("None"),
+                "linearizeWorkingSpace": flag("linearize"),
+            }))
+        }
         // Null once a later edit removed it.
         "nameOf" => Ok(s
             .stage()
@@ -923,8 +1118,17 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
                 || layers.iter().any(|p| !query::is_layer(s.stage(), p)) {
                 return Err("expected layers and a destination composition".into());
             }
+            let names: Vec<String> =
+                layers.iter().map(|l| query::display_name_of(s.stage(), l)).collect();
             let copied = bae_motion::layer::copy_layers(s.stage(), &layers);
             let out = s.invoke("layer.paste", json!({"layers": copied, "comp":comp}))?;
+            // `Layer.copyToComp` keeps the names, unlike a paste (AE 26.2).
+            if args["keepNames"].as_bool() == Some(true) {
+                for (path, name) in out["paths"].as_array().into_iter().flatten().zip(names) {
+                    let value = Value::String(name);
+                    s.invoke("attr.set", json!({"path": path, "attr": "name", "value": value}))?;
+                }
+            }
             Ok(out["paths"].clone())
         }
         "layer" => layer(s.stage(), &path(args, "path")?),
@@ -1016,8 +1220,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let value = if args["preExpression"].as_bool() == Some(true) {
                 s.sample(&p, &attr, t)
             } else {
-                s.evaluator.evaluate_attribute(s.tx.stage(), &p, &attr, flicks(t))
-                    .ok().or_else(|| s.effect_default(&p, &attr))
+                s.evaluate(&p, &attr, t)?
             };
             Ok(value.map_or(Json::Null, |v| to_script(s.stage(), &p, &attr, &v)))
         }
