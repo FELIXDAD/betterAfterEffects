@@ -369,14 +369,24 @@ impl AexEffect {
     /// SMART_PRE_RENDER for all of `input` (layer pixels at the render
     /// scale): what the output covers and the other times of its own layer
     /// the plug-in asks for.
-    fn pre_render(&self, params: &EffectParams<'_>, input: IRect) -> Result<PreRendered, String> {
+    fn pre_render(
+        &self,
+        params: &EffectParams<'_>,
+        input: IRect,
+        asked: Option<IRect>,
+    ) -> Result<PreRendered, String> {
         let frame = Frame {
             width: input.width(),
             height: input.height(),
             origin: [input.x0, input.y0],
             depth: self.depth(params),
             scale: params.scale,
-            output: Rect::default(),
+            output: asked.map_or(Rect::default(), |r| Rect {
+                left: r.x0,
+                top: r.y0,
+                right: r.x1,
+                bottom: r.y1,
+            }),
             layer: Self::layer(params),
             linear: params.linear,
         };
@@ -486,7 +496,7 @@ impl AexEffect {
                 origin[1] + h as i32,
             );
             let out = if self.caps.smart_render {
-                match self.pre_render(&p, input) {
+                match self.pre_render(&p, input, None) {
                     Ok(pre) if pre.times.is_empty() => IRect::new(
                         pre.bounds.left,
                         pre.bounds.top,
@@ -757,7 +767,7 @@ impl AexEffect {
             ));
         }
         if self.caps.smart_render {
-            for t in self.pre_render(params, input_rect)?.times {
+            for t in self.pre_render(params, input_rect, None)?.times {
                 let image = Self::layer_at(params, t)
                     .and_then(|d| ctx.effect_layer(&d).cloned())
                     .ok_or_else(|| format!("the layer at {} s was not rendered", t.seconds()))?;
@@ -859,7 +869,7 @@ impl Effect for AexEffect {
         if !self.caps.smart_render || input.is_empty() {
             return input;
         }
-        match self.pre_render(params, input) {
+        match self.pre_render(params, input, None) {
             Ok(p) => IRect::new(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom),
             // The render fails the same way and passes its input through.
             Err(e) => {
@@ -897,7 +907,7 @@ impl Effect for AexEffect {
             (f64::from(b.x1) * s).ceil() as i32,
             (f64::from(b.y1) * s).ceil() as i32,
         );
-        let mut layers: Vec<LayerDependency> = match self.pre_render(params, input) {
+        let mut layers: Vec<LayerDependency> = match self.pre_render(params, input, None) {
             Ok(p) => p
                 .times
                 .into_iter()
@@ -922,14 +932,24 @@ impl Effect for AexEffect {
         self.ahead_times(params)
     }
 
-    /// Plug-ins get their whole input, as in AE.
-    fn required_input(
-        &self,
-        _params: &EffectParams<'_>,
-        _output: IRect,
-        available: IRect,
-    ) -> IRect {
-        available
+    /// What of its input a SmartFX plug-in checks out for `output`
+    /// (SMART_PRE_RENDER): only that is rendered for it. Others get their
+    /// whole input, as in AE.
+    fn required_input(&self, params: &EffectParams<'_>, output: IRect, available: IRect) -> IRect {
+        // An output over all the input needs all of it: no need to ask.
+        if !self.caps.smart_render || output.is_empty() || output.contains(&available) {
+            return available;
+        }
+        match self.pre_render(params, available, Some(output)) {
+            Ok(PreRendered { input: Some(r), .. }) => {
+                IRect::new(r.left, r.top, r.right, r.bottom).intersect(&available)
+            }
+            Ok(_) => available,
+            Err(e) => {
+                tracing::warn!("{}: {e}", self.def.name);
+                available
+            }
+        }
     }
 
     fn render(
