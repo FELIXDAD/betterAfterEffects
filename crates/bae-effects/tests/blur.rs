@@ -234,6 +234,8 @@ fn box_reference(input: &Pixels, r: [f64; 2], iterations: u32, repeat: bool, out
             input.rect.y1 + reach[1],
         )
     };
+    // One iteration with Repeat Edge Pixels averages only the samples inside.
+    let inside = repeat && iterations == 1;
     for _ in 0..iterations {
         for (axis, &ra) in r.iter().enumerate() {
             if ra <= 0.0 {
@@ -241,32 +243,38 @@ fn box_reference(input: &Pixels, r: [f64; 2], iterations: u32, repeat: bool, out
             }
             let ri = ra.floor() as i32;
             let frac = ra - f64::from(ri);
-            let norm = 1.0 / (f64::from(2 * ri + 1) + 2.0 * frac);
             let src = cur.clone();
-            let fetch = |x: i32, y: i32| {
-                if repeat {
-                    src.get_clamped(x, y)
-                } else {
-                    src.get(x, y)
-                }
-            };
             cur = Pixels::new(canvas, |x, y| {
                 let mut acc = [0.0f64; 4];
+                let mut weight = 0.0;
                 for k in -(ri + 1)..=(ri + 1) {
                     let w = if k.abs() <= ri { 1.0 } else { frac };
                     if w == 0.0 {
                         continue;
                     }
-                    let c = if axis == 0 {
-                        fetch(x + k, y)
+                    let (sx, sy) = if axis == 0 { (x + k, y) } else { (x, y + k) };
+                    let c = if inside {
+                        let r = src.rect;
+                        if sx < r.x0 || sy < r.y0 || sx >= r.x1 || sy >= r.y1 {
+                            continue;
+                        }
+                        src.get(sx, sy)
+                    } else if repeat {
+                        src.get_clamped(sx, sy)
                     } else {
-                        fetch(x, y + k)
+                        src.get(sx, sy)
                     };
+                    weight += w;
                     for ch in 0..4 {
                         acc[ch] += w * f64::from(c[ch]);
                     }
                 }
-                acc.map(|v| (v * norm) as f32)
+                let norm = if inside {
+                    weight
+                } else {
+                    f64::from(2 * ri + 1) + 2.0 * frac
+                };
+                acc.map(|v| (v / norm) as f32)
             });
         }
     }

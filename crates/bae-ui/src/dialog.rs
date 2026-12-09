@@ -158,6 +158,36 @@ pub fn window_inset<R>(
     inset: egui::Margin,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> Option<R> {
+    show_window(
+        ctx,
+        id,
+        title,
+        inset,
+        !cfg!(target_os = "macos"),
+        add_contents,
+    )
+}
+
+/// [`window`] without an inset and with a close button in its title bar on
+/// every platform: a web page's window (a CEP extension's modal dialog, an
+/// operating-system window with a close button in AE).
+pub fn page_window<R>(
+    ctx: &egui::Context,
+    id: Id,
+    title: &str,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    show_window(ctx, id, title, egui::Margin::ZERO, true, add_contents)
+}
+
+fn show_window<R>(
+    ctx: &egui::Context,
+    id: Id,
+    title: &str,
+    inset: egui::Margin,
+    close_button: bool,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
     // Newly opened (not shown in the previous pass): center it again and put
     // it on top.
     let pass = ctx.cumulative_pass_nr();
@@ -205,7 +235,7 @@ pub fn window_inset<R>(
             })
             .inner;
         let bar = Rect::from_min_size(top, vec2(ui.min_rect().width(), TITLE_BAR_H));
-        let (moved, close) = title_bar(ui, id, bar, title);
+        let (moved, close) = title_bar(ui, id, bar, title, close_button);
         center += moved;
         closed = close;
         inner
@@ -227,9 +257,9 @@ pub fn window_inset<R>(
 }
 
 /// Paints the title bar in `bar` (the window's top) and lets it drag the
-/// window. Returns how far it was dragged and whether its close button
-/// (Windows; macOS dialogs have none) was clicked.
-fn title_bar(ui: &Ui, id: Id, bar: Rect, title: &str) -> (Vec2, bool) {
+/// window. Returns how far it was dragged and whether its close button (AE's
+/// dialogs have one on Windows, none on macOS) was clicked.
+fn title_bar(ui: &Ui, id: Id, bar: Rect, title: &str, close_button: bool) -> (Vec2, bool) {
     let drag = ui
         .interact(bar, id.with("title_bar"), Sense::drag())
         .labeled(egui::WidgetType::Label, title);
@@ -254,7 +284,7 @@ fn title_bar(ui: &Ui, id: Id, bar: Rect, title: &str) -> (Vec2, bool) {
         TITLE_INK,
     );
     let mut close = false;
-    if !cfg!(target_os = "macos") {
+    if close_button {
         let rect = Rect::from_min_max(pos2(bar.right() - 46.0, bar.top()), bar.right_bottom());
         let resp = ui
             .interact(rect, id.with("title_close"), Sense::click())

@@ -44,17 +44,17 @@
 | 18 | Gradient Ramp | `ADBE Ramp` | 88 (6) | 2 组一致 | — |
 | 19 | Brightness & Contrast | `ADBE Brightness & Contrast 2` | 60 (6) | 新版是每通道的色调曲线，和图像无关；先亮度后对比度；亮度每遍最多 100（150 = 先 100 再 50），负亮度是正亮度曲线的反函数。不是自然样条，改用 AE 实测曲线（亮度 0–100、对比度 −50–100，每 10 一条，中间插值）：78 组设置都在 0.8/255 内，原来的两组 5/8 → 1。旧版本来一致 | — |
 | 20 | Hue/Saturation | `ADBE HUE SATURATION` | 52 (6) | 3 组一致 | — |
-| 21 | Simple Choker | `ADBE Simple Choker` | 34 (22) | 最大差 6 | 修 |
-| 22 | Corner Pin | `ADBE Corner Pin` | 28 (6) | 最大差 8 | 修 |
-| 23 | Matte Choker | `ADBE Matte Choker` | 24 (6) | 最大差 47 | 修 |
+| 21 | Simple Choker | `ADBE Simple Choker` | 34 (22) | 结构是 alpha 的高斯模糊加上围绕阈值的截断线性映射（扩展是镜像）。原来只在 1 和 4.5 两个值上拟合，其他值差到 255。改用 AE 实测的 σ、增益、阈值表（0.25–50，中间插值）：柔边 0.25–15 最大差 1；硬边 5–15，陡的阈值把模糊的细微差放大了；原来 7/10/20 是 131/168/255。30 起仍偏大，50 时右边差 1–2 像素，AE 大值可能降采样了。8 bpc 原来的两组 5/6 不变 | 30 以上先放 |
+| 22 | Corner Pin | `ADBE Corner Pin` | 28 (6) | 内部一致；4 组最大差 7 都在四边形抗锯齿的边上：AE 的边比按角点算出的精确边低约 0.03 像素（覆盖率差 7/255），应是 AE 自己的边缘采样方式。平均差 0.04–0.24 | 不追 |
+| 23 | Matte Choker | `ADBE Matte Choker` | 24 (6) | 内部一致：6 组里差大于 10 的像素全在离图层边 3 像素以内。边上 AE 的 alpha 比 BAE（只在图层内的样本上重新归一）高，例如右下角缺口 71 对 25；试过边缘重复、外面透明、镜像，都更差。平均差 0.17–0.9 | 图层边的处理方式待查 |
 | 24 | Audio Spectrum | `ADBE AudSpect` | 16 (16) | 没对照 | 对照 |
 | 25 | Bulge | `ADBE Bulge` | 16 (16) | 17 组一致 | — |
-| 26 | Radial Wipe | `ADBE Radial Wipe` | 16 (16) | 最大差 53 | 修 |
-| 27 | CC Light Sweep | `CC Light Sweep` | 16 (16) | 没对照 | 对照 |
+| 26 | Radial Wipe | `ADBE Radial Wipe` | 16 (16) | 羽化边是到最近射线距离的高斯坡，σ 随羽化不成正比（实测 1→0.81、8→3.54、64→26.5 像素；BAE 原来 0.378×羽化）。改成实测表后羽化 1–16 的平均差 0.41–0.75 → 0.05–0.56，带羽化的样例 0.65 → 0.21。最大差 40–60 都在中心几像素：两条射线都在模糊范围里，AE 是真正的二维模糊 | 中心先放 |
+| 27 | CC Light Sweep | `CC Light Sweep` | 16 (16) | 对照 8 组，原来最大差 250、平均差 4–27。光带：到经过中心的直线的距离 d，t = 1 − d/(2×宽度)，线性 t、平滑 smoothstep(t)、锐利 t²（BAE 原来半宽 0.5×宽度、锐利 t³、偏半像素），改后光带 8 组最大差 1，原 8 组平均差 0.9–4.4。剩下的大差在边缘光：AE 的边缘光有方向（方向 0 时上边照亮 2×厚度、左右 1×厚度、下边不亮，方向 30 时左右不对称），BAE 是沿法线的对称 alpha 差 | 边缘光的方向模型待量 |
 | 28 | Invert | `ADBE Invert` | 6 (6) | 11 组一致 | — |
 | 29 | Mesh Warp | `ADBE MESH WARP` | 6 (6) | 没对照 | 对照 |
 | 30 | Median (Legacy) | `ADBE Median` | 6 (6) | 没对照 | 对照 |
-| 31 | Fast Box Blur | `ADBE Box Blur2` | 4 (2) | 最大差 8 | 修 |
+| 31 | Fast Box Blur | `ADBE Box Blur2` | 4 (2) | 差全在图层边。“重复边缘像素”在迭代 1 次时 AE 只平均图层内的像素（不是重复边缘），2 次以上才是重复边缘。按这个改后 1 次迭代的样例 7 → 1，其余 4 组 1–5 不变 | — |
 
 **32 bpc 检查（12-09，AE 26.2）**：输入先过曝光 +1 变成超白（峰值 1.33），再看效果有没有被截到 1。曲线（默认）、投影、CC Line Sweep 都保留超白，峰值和 AE 一样。发光、高斯、杂色的差别见上面各行，已改。缩小到 60% 的图层中心有 0.09 的差（超白下放大），投影和扫光两组一样，是图层重采样的问题，不在效果里。
 
@@ -319,7 +319,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Matte Choker | `ADBE Matte Choker` | Rust | 有对照 6 组，最大差 47 / 平均差 0.96（有偏差） |
 | Refine Hard Matte | `ADBE RefineRBMatte` | Rust | 有实现，没对照 |
 | Refine Soft Matte | `ADBE RefineMatte2` | Rust | 有实现，没对照 |
-| Simple Choker | `ADBE Simple Choker` | Rust | 有对照 3 组，最大差 6 / 平均差 0.50（有偏差） |
+| Simple Choker | `ADBE Simple Choker` | Rust | 有对照 5 组，最大差 6 / 平均差 0.06（8 bpc 两组 5/6，16 bpc 柔边 1–4） |
 
 ### Noise & Grain
 
