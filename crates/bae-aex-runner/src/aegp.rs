@@ -632,6 +632,9 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         n if n == ae::kPFAppSuite && v(ae::kPFAppSuiteVersion4) => (&raw const *APP_SUITE4).cast(),
         n if n == ae::kAEGPEffectSuite => (&raw const *EFFECT_SUITE).cast(),
         n if n == ae::kAEGPStreamSuite => (&raw const *STREAM_SUITE).cast(),
+        n if n == ae::kAEGPComputeCacheSuite && v(ae::kAEGPComputeCacheSuiteVersion1) => {
+            (&raw const COMPUTE_CACHE_SUITE).cast()
+        }
         n if n == ae::kAEGPCompSuite && !v(ae::kAEGPCompSuiteVersion1) => {
             (&raw const *COMP_SUITE).cast()
         }
@@ -1246,6 +1249,303 @@ static STREAM_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLo
         ],
     )
 });
+
+// ---------------------------------------------------------------- compute cache
+
+/// A compute cache class a plug-in registered: its callbacks and the values
+/// computed so far (oldest first).
+struct CacheClass {
+    name: Vec<u8>,
+    callbacks: ae::AEGP_ComputeCacheCallbacks,
+    values: Vec<CachedValue>,
+}
+
+/// A computed value: its key, the plug-in's value, its size and how many
+/// receipts hold it.
+struct CachedValue {
+    key: [ae::A_long; 4],
+    value: usize,
+    bytes: usize,
+    held: usize,
+}
+
+/// A checked out value.
+struct Receipt {
+    class: Vec<u8>,
+    key: [ae::A_long; 4],
+    value: usize,
+}
+
+/// Bytes of values a runner keeps; beyond it the oldest values nobody
+/// holds are deleted.
+const CACHE_BYTES: usize = 512 << 20;
+
+static COMPUTE_CACHE: Mutex<Vec<CacheClass>> = Mutex::new(Vec::new());
+
+/// A class id's bytes.
+///
+/// # Safety
+/// `class` is null or a NUL-terminated string.
+unsafe fn class_name(class: ae::AEGP_CCComputeClassIdP) -> Option<Vec<u8>> {
+    if class.is_null() {
+        return None;
+    }
+    // SAFETY: as the caller accepts.
+    Some(
+        unsafe { std::ffi::CStr::from_ptr(class) }
+            .to_bytes()
+            .to_vec(),
+    )
+}
+
+/// AEGP_ClassRegister.
+unsafe extern "C" fn cache_register(
+    class: ae::AEGP_CCComputeClassIdP,
+    callbacks: *const ae::AEGP_ComputeCacheCallbacks,
+) -> ae::A_Err {
+    // SAFETY: the plug-in passes its class id and callbacks.
+    let (Some(name), Some(callbacks)) =
+        (unsafe { class_name(class) }, unsafe { callbacks.as_ref() })
+    else {
+        return bad();
+    };
+    let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if classes.iter().any(|c| c.name == name) {
+        return bad();
+    }
+    classes.push(CacheClass {
+        name,
+        callbacks: *callbacks,
+        values: Vec::new(),
+    });
+    ok()
+}
+
+/// Deletes a computed value with its class's callback.
+fn delete_value(callbacks: &ae::AEGP_ComputeCacheCallbacks, value: usize) {
+    if let Some(delete) = callbacks.delete_compute_value {
+        // SAFETY: the value is one `compute` made and nothing holds it.
+        unsafe { delete(value as ae::AEGP_CCComputeValueRefconP) };
+    }
+}
+
+/// AEGP_ClassUnregister: its values are deleted.
+unsafe extern "C" fn cache_unregister(class: ae::AEGP_CCComputeClassIdP) -> ae::A_Err {
+    // SAFETY: as in `cache_register`.
+    let Some(name) = (unsafe { class_name(class) }) else {
+        return bad();
+    };
+    let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(i) = classes.iter().position(|c| c.name == name) else {
+        return bad();
+    };
+    let class = classes.remove(i);
+    drop(classes);
+    for v in class.values {
+        delete_value(&class.callbacks, v.value);
+    }
+    ok()
+}
+
+/// The key the class's `generate_key` makes of `options`.
+fn cache_key(
+    callbacks: &ae::AEGP_ComputeCacheCallbacks,
+    options: ae::AEGP_CCComputeOptionsRefconP,
+) -> Result<[ae::A_long; 4], ae::A_Err> {
+    let generate = callbacks.generate_key.ok_or_else(bad)?;
+    let mut key = ae::AEGP_GUID { bytes: [0; 4] };
+    // SAFETY: the plug-in's callback with its options and our key.
+    match unsafe { generate(options, &mut key) } {
+        0 => Ok(key.bytes),
+        e => Err(e),
+    }
+}
+
+/// A receipt for value `index` of `class`, held once more.
+fn checkout(class: &mut CacheClass, index: usize) -> ae::AEGP_CCCheckoutReceiptP {
+    let v = &mut class.values[index];
+    v.held += 1;
+    Box::into_raw(Box::new(Receipt {
+        class: class.name.clone(),
+        key: v.key,
+        value: v.value,
+    }))
+    .cast()
+}
+
+/// AEGP_ComputeIfNeededAndCheckout: the value for `options`, computed
+/// (outside the lock, so computations may use the cache) when it is not
+/// cached yet.
+unsafe extern "C" fn cache_compute_and_checkout(
+    class: ae::AEGP_CCComputeClassIdP,
+    options: ae::AEGP_CCComputeOptionsRefconP,
+    _wait_for_other_thread: bool,
+    receipt: *mut ae::AEGP_CCCheckoutReceiptP,
+) -> ae::A_Err {
+    // SAFETY: as in `cache_register`; `receipt` is the plug-in's out value.
+    let (Some(name), Some(out)) = (unsafe { class_name(class) }, unsafe { receipt.as_mut() })
+    else {
+        return bad();
+    };
+    let callbacks = {
+        let classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        match classes.iter().find(|c| c.name == name) {
+            Some(c) => c.callbacks,
+            None => return bad(),
+        }
+    };
+    let key = match cache_key(&callbacks, options) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
+    {
+        let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(c) = classes.iter_mut().find(|c| c.name == name) else {
+            return bad();
+        };
+        if let Some(i) = c.values.iter().position(|v| v.key == key) {
+            *out = checkout(c, i);
+            return ok();
+        }
+    }
+    let Some(compute) = callbacks.compute else {
+        return bad();
+    };
+    let mut value: ae::AEGP_CCComputeValueRefconP = std::ptr::null_mut();
+    // SAFETY: the plug-in's callback with its options and our out value.
+    let err = unsafe { compute(options, &mut value) };
+    if err != 0 {
+        return err;
+    }
+    // SAFETY: the value `compute` just made.
+    let bytes = callbacks
+        .approx_size_value
+        .map_or(0, |size| unsafe { size(value) });
+    let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(c) = classes.iter_mut().find(|c| c.name == name) else {
+        delete_value(&callbacks, value as usize);
+        return bad();
+    };
+    let i = match c.values.iter().position(|v| v.key == key) {
+        // Another thread computed it meanwhile.
+        Some(i) => {
+            delete_value(&callbacks, value as usize);
+            i
+        }
+        None => {
+            c.values.push(CachedValue {
+                key,
+                value: value as usize,
+                bytes,
+                held: 0,
+            });
+            c.values.len() - 1
+        }
+    };
+    *out = checkout(c, i);
+    trim(&mut classes);
+    ok()
+}
+
+/// Deletes the oldest values nobody holds until the cache fits.
+fn trim(classes: &mut [CacheClass]) {
+    let mut total: usize = classes
+        .iter()
+        .flat_map(|c| &c.values)
+        .map(|v| v.bytes)
+        .sum();
+    for c in classes.iter_mut() {
+        while total > CACHE_BYTES {
+            let Some(i) = c.values.iter().position(|v| v.held == 0) else {
+                break;
+            };
+            let v = c.values.remove(i);
+            total -= v.bytes;
+            delete_value(&c.callbacks, v.value);
+        }
+    }
+}
+
+/// AEGP_CheckoutCached: the value for `options` if it is cached.
+unsafe extern "C" fn cache_checkout_cached(
+    class: ae::AEGP_CCComputeClassIdP,
+    options: ae::AEGP_CCComputeOptionsRefconP,
+    receipt: *mut ae::AEGP_CCCheckoutReceiptP,
+) -> ae::A_Err {
+    // SAFETY: as in `cache_compute_and_checkout`.
+    let (Some(name), Some(out)) = (unsafe { class_name(class) }, unsafe { receipt.as_mut() })
+    else {
+        return bad();
+    };
+    let callbacks = {
+        let classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        match classes.iter().find(|c| c.name == name) {
+            Some(c) => c.callbacks,
+            None => return bad(),
+        }
+    };
+    let key = match cache_key(&callbacks, options) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
+    let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(c) = classes.iter_mut().find(|c| c.name == name) else {
+        return bad();
+    };
+    match c.values.iter().position(|v| v.key == key) {
+        Some(i) => {
+            *out = checkout(c, i);
+            ok()
+        }
+        None => {
+            *out = std::ptr::null_mut();
+            ae::A_Err_NOT_IN_CACHE_OR_COMPUTE_PENDING as ae::A_Err
+        }
+    }
+}
+
+/// AEGP_GetReceiptComputeValue.
+unsafe extern "C" fn cache_receipt_value(
+    receipt: ae::AEGP_CCCheckoutReceiptP,
+    value: *mut ae::AEGP_CCComputeValueRefconP,
+) -> ae::A_Err {
+    // SAFETY: receipts are `Receipt`s from `checkout`; `value` the
+    // plug-in's out value.
+    match unsafe { (receipt.cast::<Receipt>().as_ref(), value.as_mut()) } {
+        (Some(r), Some(out)) => {
+            *out = r.value as ae::AEGP_CCComputeValueRefconP;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// AEGP_CheckinComputeReceipt.
+unsafe extern "C" fn cache_checkin(receipt: ae::AEGP_CCCheckoutReceiptP) -> ae::A_Err {
+    if receipt.is_null() {
+        return bad();
+    }
+    // SAFETY: receipts are boxes from `checkout`, checked in once.
+    let r = unsafe { Box::from_raw(receipt.cast::<Receipt>()) };
+    let mut classes = COMPUTE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(v) = classes
+        .iter_mut()
+        .find(|c| c.name == r.class)
+        .and_then(|c| c.values.iter_mut().find(|v| v.key == r.key))
+    {
+        v.held = v.held.saturating_sub(1);
+    }
+    ok()
+}
+
+static COMPUTE_CACHE_SUITE: ae::AEGP_ComputeCacheSuite1 = ae::AEGP_ComputeCacheSuite1 {
+    AEGP_ClassRegister: Some(cache_register),
+    AEGP_ClassUnregister: Some(cache_unregister),
+    AEGP_ComputeIfNeededAndCheckout: Some(cache_compute_and_checkout),
+    AEGP_CheckoutCached: Some(cache_checkout_cached),
+    AEGP_GetReceiptComputeValue: Some(cache_receipt_value),
+    AEGP_CheckinComputeReceipt: Some(cache_checkin),
+};
 
 // ---------------------------------------------------------------- persistent data
 
@@ -1925,6 +2225,82 @@ mod tests {
         assert_eq!(ask(layer_duration, layer_time), (45, 30));
         assert_eq!(ask(layer_in_point, comp_time), (60, 30));
         assert_eq!(ask(layer_duration, comp_time), (90, 30));
+    }
+
+    /// The compute cache: a value is computed once per key, read from the
+    /// cache after that, and deleted when its class goes.
+    #[test]
+    fn compute_cache_computes_once_per_key() {
+        use std::sync::atomic::AtomicUsize;
+        static COMPUTED: AtomicUsize = AtomicUsize::new(0);
+        static DELETED: AtomicUsize = AtomicUsize::new(0);
+        unsafe extern "C" fn key(
+            options: ae::AEGP_CCComputeOptionsRefconP,
+            out: ae::AEGP_CCComputeKeyP,
+        ) -> ae::A_Err {
+            // SAFETY: the test's options are a u32; `out` a key.
+            unsafe { (*out).bytes[0] = *options.cast::<u32>() as ae::A_long };
+            0
+        }
+        unsafe extern "C" fn compute(
+            options: ae::AEGP_CCComputeOptionsRefconP,
+            out: *mut ae::AEGP_CCComputeValueRefconP,
+        ) -> ae::A_Err {
+            COMPUTED.fetch_add(1, Ordering::Relaxed);
+            // SAFETY: as in `key`.
+            let v = unsafe { *options.cast::<u32>() } * 10;
+            // SAFETY: `out` is the cache's out value.
+            unsafe { *out = Box::into_raw(Box::new(v)).cast() };
+            0
+        }
+        unsafe extern "C" fn delete(value: ae::AEGP_CCComputeValueRefconP) {
+            DELETED.fetch_add(1, Ordering::Relaxed);
+            // SAFETY: values are boxes from `compute`.
+            drop(unsafe { Box::from_raw(value.cast::<u32>()) });
+        }
+        let callbacks = ae::AEGP_ComputeCacheCallbacks {
+            generate_key: Some(key),
+            compute: Some(compute),
+            approx_size_value: None,
+            delete_compute_value: Some(delete),
+        };
+        let class = c"bae.test.cache".as_ptr();
+        let mut options = 7u32;
+        let opts = (&raw mut options).cast();
+        let (mut first, mut second, mut cached) = (
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        let mut value: ae::AEGP_CCComputeValueRefconP = std::ptr::null_mut();
+        // SAFETY: the class id is a C string; the options and receipts live
+        // through the calls.
+        unsafe {
+            assert_eq!(cache_register(class, &callbacks), ok());
+            assert_eq!(
+                cache_compute_and_checkout(class, opts, true, &mut first),
+                ok()
+            );
+            assert_eq!(
+                cache_compute_and_checkout(class, opts, true, &mut second),
+                ok()
+            );
+            assert_eq!(cache_checkout_cached(class, opts, &mut cached), ok());
+            cache_receipt_value(cached, &mut value);
+            assert_eq!(*value.cast::<u32>(), 70);
+            for r in [first, second, cached] {
+                assert_eq!(cache_checkin(r), ok());
+            }
+            let mut other = 8u32;
+            let mut missing = std::ptr::null_mut();
+            assert_eq!(
+                cache_checkout_cached(class, (&raw mut other).cast(), &mut missing),
+                ae::A_Err_NOT_IN_CACHE_OR_COMPUTE_PENDING as ae::A_Err
+            );
+            assert_eq!(cache_unregister(class), ok());
+        }
+        assert_eq!(COMPUTED.load(Ordering::Relaxed), 1);
+        assert_eq!(DELETED.load(Ordering::Relaxed), 1);
     }
 
     /// Discover mode: an unprovided function's output is zeroed and the
