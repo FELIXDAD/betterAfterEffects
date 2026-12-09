@@ -18,6 +18,7 @@ use serde_json::json;
 
 use super::SharedDialogs;
 use super::fields;
+use super::live::{Commands, LivePreview};
 use crate::session::SharedSession;
 use bae_ui::widgets::menu_dropdown;
 
@@ -77,6 +78,9 @@ pub struct CameraSettings {
     pub units: FilmUnits,
     pub measure: Measure,
     name_focused: bool,
+    /// Edit: Preview (on when the dialog opens, AE) and what it shows.
+    pub preview: bool,
+    live: LivePreview,
 }
 
 impl CameraSettings {
@@ -110,6 +114,8 @@ impl CameraSettings {
             units: memory.units,
             measure: memory.measure,
             name_focused: false,
+            preview: false,
+            live: LivePreview::default(),
         })
     }
 
@@ -157,6 +163,8 @@ impl CameraSettings {
             units: FilmUnits::default(),
             measure: Measure::default(),
             name_focused: false,
+            preview: true,
+            live: LivePreview::default(),
         })
     }
 
@@ -180,13 +188,47 @@ impl CameraSettings {
             None => Outcome::None,
         };
         match outcome {
-            Outcome::None => true,
-            Outcome::Cancel => false,
+            Outcome::None => {
+                if self.preview && !self.is_new() {
+                    self.live.show(cx, self.edit_commands());
+                } else {
+                    self.live.revert(cx);
+                }
+                true
+            }
+            Outcome::Cancel => {
+                self.live.revert(cx);
+                false
+            }
             Outcome::Ok => {
                 self.commit(cx, session, dialogs);
                 false
             }
         }
+    }
+
+    /// Edit: the command that sets what changed, at the dialog's time.
+    fn edit_commands(&self) -> Commands {
+        let Target::Edit {
+            layer,
+            initial,
+            time,
+        } = &self.target
+        else {
+            return Vec::new();
+        };
+        let v = &self.values;
+        let mut params = changed(&Self::settings(v), &Self::settings(initial));
+        let name = v.name.trim();
+        if name != initial.name.trim() && !name.is_empty() {
+            params["name"] = json!(name);
+        }
+        if params.as_object().is_none_or(|m| m.is_empty()) {
+            return Vec::new();
+        }
+        params["layer"] = json!(layer);
+        params["time"] = json!(time);
+        vec![("camera.set_settings", params)]
     }
 
     fn settings(v: &CameraValues) -> serde_json::Value {
@@ -200,7 +242,12 @@ impl CameraSettings {
         })
     }
 
-    fn commit(&self, cx: &mut PanelContext<'_>, session: &SharedSession, dialogs: &SharedDialogs) {
+    fn commit(
+        &mut self,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+        dialogs: &SharedDialogs,
+    ) {
         let v = &self.values;
         let name = v.name.trim().to_owned();
         match &self.target {
@@ -218,20 +265,9 @@ impl CameraSettings {
                 d.camera.units = self.units;
                 d.camera.measure = self.measure;
             }
-            Target::Edit {
-                layer,
-                initial,
-                time,
-            } => {
-                let mut params = changed(&Self::settings(v), &Self::settings(initial));
-                if name != initial.name.trim() {
-                    params["name"] = json!(name);
-                }
-                if params.as_object().is_some_and(|m| !m.is_empty()) {
-                    params["layer"] = json!(layer);
-                    params["time"] = json!(time);
-                    cx.invoke_with("camera.set_settings", params);
-                }
+            Target::Edit { .. } => {
+                let commands = self.edit_commands();
+                self.live.finish(cx, commands);
             }
         }
     }
@@ -498,21 +534,19 @@ impl CameraSettings {
         let mut out = Outcome::None;
         ui.horizontal(|ui| {
             // New: AE 25+'s camera matching the viewer's current view (BAE's
-            // viewer has no 3D views yet: greyed). Edit: Preview (live
-            // preview is not implemented yet: checked and greyed).
-            ui.add_enabled_ui(false, |ui| {
-                if self.is_new() {
+            // viewer has no 3D views yet: greyed). Edit: Preview.
+            if self.is_new() {
+                ui.add_enabled_ui(false, |ui| {
                     let mut from_view = false;
                     bae_ui::widgets::checkbox(
                         ui,
                         &mut from_view,
                         tr("Create Camera From Current View"),
                     );
-                } else {
-                    let mut preview = true;
-                    bae_ui::widgets::checkbox(ui, &mut preview, tr("Preview"));
-                }
-            });
+                });
+            } else {
+                bae_ui::widgets::checkbox(ui, &mut self.preview, tr("Preview"));
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 out = dialog::buttons(ui, ok_enabled);
             });

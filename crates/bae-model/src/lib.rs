@@ -37,7 +37,10 @@ mod value;
 
 pub use asset::{AssetFile, AssetResolver, PathMapping, Resolution};
 pub use attr::{AttrSpec, Ease, Expression, Interpolation, Keyframe, KeyframeFlags};
-pub use command::{Command, CommandError, CommandInfo, CommandOutput, CommandRegistry, DynCommand};
+pub use command::{
+    Command, CommandError, CommandInfo, CommandOutput, CommandRegistry, DynCommand, UNDO_GROUP,
+    take_undo_group,
+};
 pub use compose::{Opinion, PrimView};
 pub use effect::{
     EffectDef, EffectParamDef, EffectRegistry, EffectStatus, ParamFlags, ParamKind, PluginRef,
