@@ -569,10 +569,7 @@ pub(crate) fn apply_to_layers(
             "time": time,
         }),
     );
-    cx.invoke_with(
-        bae_ui::action::ids::OPEN_PANEL,
-        json!({"id":"effect_controls"}),
-    );
+    crate::effects::open_controls(cx, &layers[0]);
 }
 
 /// Animation ▸ Apply Animation Preset...: the open panel, then the preset.

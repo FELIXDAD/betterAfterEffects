@@ -56,6 +56,18 @@ pub const APPLICATION_ACTIVATE: [&str; 2] = [
     "applicationActivate",
 ];
 
+/// Opens a `ModalDialog` extension's dialog (`{"id": <key>}`).
+pub const OPEN_MODAL: &str = "cep.open_modal";
+
+/// The action that opens `extension`'s window: its modal dialog, else its
+/// panel (with [`open_params`]).
+pub fn open_action(extension: &Extension) -> &'static str {
+    match extension.kind {
+        UiKind::ModalDialog => OPEN_MODAL,
+        _ => bae_ui::action::ids::OPEN_PANEL,
+    }
+}
+
 /// Window ▸ Extensions' Open Panel parameters for the panel of `extension`:
 /// the first time it floats at the manifest's size, as in AE.
 pub fn open_params(key: &str, extension: &Extension) -> serde_json::Value {
@@ -66,7 +78,7 @@ pub fn open_params(key: &str, extension: &Extension) -> serde_json::Value {
 }
 
 /// The panel kind and page key of extension `id`.
-fn key_of(id: &str) -> String {
+pub(crate) fn key_of(id: &str) -> String {
     format!(
         "cep.{}",
         id.bytes().map(|b| format!("{b:02x}")).collect::<String>()
@@ -133,6 +145,9 @@ pub struct Frame {
     titles: Mutex<HashMap<PanelId, String>>,
     /// `resizeContent`: the content size (pixels) asked for.
     resize: Mutex<HashMap<PanelId, [f32; 2]>>,
+    /// The open modal dialog of a `ModalDialog` extension: its panel id (the
+    /// extension's key) and content size.
+    modal: Mutex<Option<(PanelId, egui::Vec2)>>,
 }
 
 impl Frame {
@@ -156,6 +171,23 @@ impl Frame {
     /// docked one keeps its size, as in AE.
     pub fn resize(&self, panel: &PanelId, size: [f32; 2]) {
         self.resize.lock().unwrap().insert(panel.clone(), size);
+    }
+
+    /// The panel id of the open modal dialog.
+    pub fn modal_panel(&self) -> Option<PanelId> {
+        self.modal
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|(panel, _)| panel.clone())
+    }
+
+    /// Closes the modal dialog (its title bar's close button, its page's
+    /// `closeExtension()`).
+    pub fn close_modal(&self) {
+        if let Some((panel, _)) = self.modal.lock().unwrap().take() {
+            self.forget(&panel);
+        }
     }
 
     /// `panel` closed: what its page set goes.
@@ -268,6 +300,7 @@ pub fn install(app: &mut AppBuilder) {
             }
         }
     }
+    let mut modals = HashMap::new();
     // Window ▸ Extensions lists those with a menu name by name, as AE does;
     // the others open from a page (`requestOpenExtension`).
     panels_found.sort_by_key(|(_, _, e)| e.menu.as_deref().unwrap_or_default().to_lowercase());
@@ -281,7 +314,7 @@ pub fn install(app: &mut AppBuilder) {
             let item = bae_ui::MenuItemSpec::new(
                 &["Window", "Extensions"],
                 &title,
-                bae_ui::action::ids::OPEN_PANEL,
+                open_action(&extension),
             )
             .params(open_params(&key, &extension))
             .order(order as i32)
@@ -289,9 +322,36 @@ pub fn install(app: &mut AppBuilder) {
             menu.replace(owner.clone(), format!("menu.window.{key}"), Arc::new(item))
                 .expect("valid menu id");
         }
-        let (panel_key, frame, panel_trust) = (key.clone(), frame.clone(), trust.clone());
         let px = |size: Option<[u32; 2]>| size.map(|[w, h]| egui::vec2(w as f32, h as f32));
         let (min_size, max_size) = (px(extension.min_size), px(extension.max_size));
+        if extension.kind == UiKind::ModalDialog {
+            // Not a panel: BAE's modal dialog, at the manifest's size.
+            let size =
+                px(extension.size.or(extension.min_size)).unwrap_or(egui::vec2(400.0, 300.0));
+            modals.insert(
+                key.clone(),
+                ModalInfo {
+                    title,
+                    size,
+                    min_size,
+                    max_size,
+                    trust: trust.clone(),
+                },
+            );
+            discovery.push(format!(
+                "CEP extension {} ({})",
+                extension.id,
+                bundle.folder.display()
+            ));
+            loaded.push(Arc::new(Loaded {
+                key,
+                bundle,
+                extension,
+                trust,
+            }));
+            continue;
+        }
+        let (panel_key, frame, panel_trust) = (key.clone(), frame.clone(), trust.clone());
         let kind = PanelKind::new(title, move |_| {
             Box::new(CepPanel {
                 key: panel_key.clone(),
@@ -318,7 +378,111 @@ pub fn install(app: &mut AppBuilder) {
     }
     app.insert_resource(Arc::new(Extensions(loaded)));
     app.insert_resource(Arc::new(Discovery(discovery)));
+    if !modals.is_empty() {
+        let host = Arc::new(Modals {
+            frame: frame.clone(),
+            dialogs: modals,
+        });
+        let _ = app.register_arc::<dyn bae_ui::DialogHost>("cep", host.clone());
+        let _ = app.register_arc::<dyn bae_ui::ActionHandler>("cep", host);
+    }
     app.insert_resource(frame);
+}
+
+/// A `ModalDialog` extension's window.
+struct ModalInfo {
+    /// The menu name (else the id): the title bar's text.
+    title: String,
+    /// The page's size: the manifest's Size (else MinSize).
+    size: egui::Vec2,
+    min_size: Option<egui::Vec2>,
+    max_size: Option<egui::Vec2>,
+    trust: Trust,
+}
+
+/// `ModalDialog` extensions open as BAE's modal dialogs, as AE opens them as
+/// modal windows: AE's title bar (and a close button), the page below it,
+/// BAE blocked behind (no shortcuts, the menu bar greyed) until the dialog
+/// closes. The shell shows the page over the area it reports, as a panel's.
+struct Modals {
+    frame: Arc<Frame>,
+    /// By extension key.
+    dialogs: HashMap<String, ModalInfo>,
+}
+
+impl bae_ui::ActionHandler for Modals {
+    fn actions(&self) -> Vec<String> {
+        vec![OPEN_MODAL.to_owned()]
+    }
+
+    fn handle(&self, inv: &bae_ui::Invocation, _: &mut PanelContext<'_>) -> bool {
+        let Some((key, info)) = inv.id_param().and_then(|k| self.dialogs.get_key_value(k)) else {
+            return true;
+        };
+        let mut modal = self.frame.modal.lock().unwrap();
+        // One modal dialog at a time.
+        if modal.is_none() {
+            *modal = Some((PanelId::new(key.as_str()), info.size));
+        }
+        true
+    }
+}
+
+impl bae_ui::DialogHost for Modals {
+    fn is_open(&self, _: &bae_app::Resources) -> bool {
+        self.frame.modal.lock().unwrap().is_some()
+    }
+
+    fn ui(&self, ctx: &egui::Context, _: &mut PanelContext<'_>) {
+        let Some((panel, mut size)) = self.frame.modal.lock().unwrap().clone() else {
+            return;
+        };
+        let Some(info) = self.dialogs.get(panel.as_str()) else {
+            return;
+        };
+        // `resizeContent`, within the manifest's MinSize and MaxSize.
+        if let Some(asked) = self.frame.resize.lock().unwrap().remove(&panel) {
+            size = egui::Vec2::from(asked);
+            if let Some(min) = info.min_size {
+                size = size.max(min);
+            }
+            if let Some(max) = info.max_size {
+                size = size.min(max);
+            }
+            if let Some(modal) = self.frame.modal.lock().unwrap().as_mut() {
+                modal.1 = size;
+            }
+        }
+        let title = self.frame.titles.lock().unwrap().get(&panel).cloned();
+        let id = egui::Id::new(("cep.modal", panel.as_str()));
+        bae_ui::dialog::page_window(ctx, id, title.as_deref().unwrap_or(&info.title), |ui| {
+            let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+            match info.trust.get() {
+                Some(Ok(())) => {}
+                Some(Err(why)) => {
+                    ui.put(rect.shrink(12.0), egui::Label::new(why.as_str()).wrap());
+                    return;
+                }
+                None => {
+                    ui.put(
+                        rect,
+                        egui::Label::new(tr("Checking the extension’s signature…")),
+                    );
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                    return;
+                }
+            }
+            self.frame.drawn.lock().unwrap().placements.push(Placement {
+                panel: panel.clone(),
+                key: panel.as_str().to_owned(),
+                rect,
+                covered: covered(ctx, rect, ui.layer_id()),
+            });
+        });
+        if bae_ui::dialog::closed_by_title_bar(ctx, id) {
+            self.frame.close_modal();
+        }
+    }
 }
 
 /// Checks the bundles' signatures and files on a thread of its own (it

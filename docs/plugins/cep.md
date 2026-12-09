@@ -27,7 +27,7 @@ BAE 读 AE 用的同一套扩展文件夹，装给 AE 的扩展不用再装一�
 - 没签名或文件改过的扩展只在打开调试模式时加载：macOS 上 `defaults write com.adobe.CSXS.12 PlayerDebugMode 1`，Windows 上把注册表 `HKEY_CURRENT_USER\Software\Adobe\CSXS.12` 的字符串值 `PlayerDebugMode` 设成 `1`。这和 AE 是同一个开关；打开时不做上面的检查。
 - 启动时日志写下扫描了哪些扩展文件夹、PlayerDebugMode 开没开、加载了哪些扩展；没加载的扩展会在日志里写明原因（不是 AE 扩展、版本不符、没签名且调试模式关闭、签名不符、manifest.xml 读不了）。
 
-写了 `<Menu>` 的扩展出现在 **窗口 ▸ 扩展** 里，按名字排序。菜单名可以写成 `%KEY%`，从扩展的 `locale/<语言>/messages.properties` 取。`<UI><Type>` 是 `Panel`、`Modeless` 或 `ModalDialog` 的扩展是面板；没写 `<Menu>` 的只能由别的扩展用 `requestOpenExtension` 打开。`Custom` 和 `Invisible` 类型的扩展没有窗口，见下面的「后台扩展」。
+写了 `<Menu>` 的扩展出现在 **窗口 ▸ 扩展** 里，按名字排序。菜单名可以写成 `%KEY%`，从扩展的 `locale/<语言>/messages.properties` 取。`<UI><Type>` 是 `Panel` 或 `Modeless` 的扩展是面板；`ModalDialog` 的扩展打开成模态对话框（见下面）；没写 `<Menu>` 的只能由别的扩展用 `requestOpenExtension` 打开。`Custom` 和 `Invisible` 类型的扩展没有窗口，见下面的「后台扩展」。
 
 ## 面板
 
@@ -38,6 +38,10 @@ CEP 面板和 BAE 自己的面板一样：可以停靠、拖成标签页、浮�
 **按键**：和 CEP 一样，焦点不在文本框或下拉框时，在面板里按的键交给 BAE，BAE 的快捷键照常可用（比如空格预览、Cmd/Ctrl+Z 撤销）；页面用 `registerKeyEventsInterest` 登记过的键留给页面（`keyCode` 用平台的键码：macOS 的虚拟键码，Windows 的虚拟键码）。焦点在页面的文本框里时，编辑菜单的撤销、重做、剪切、拷贝、粘贴、全选作用于文本框。
 
 BAE 画的菜单、对话框或浮动面板挡住 CEP 面板时，面板会暂时隐藏，挡住的东西拿开后再显示：系统 WebView 总是盖在 BAE 自己画的界面上面。
+
+## 模态对话框
+
+`<UI><Type>` 是 `ModalDialog` 的扩展和 AE 一样打开成模态对话框：标题栏写菜单名（页面用 `setWindowTitle` 可以改），右上角有关闭按钮，下面是页面，大小取清单里的 `<Size>`（没写时取 `<MinSize>`，都没写是 400×300），`resizeContent` 在 `<MinSize>`、`<MaxSize>` 之间改它。对话框开着时 BAE 的其他部分不能操作：快捷键不起作用，菜单栏变灰，其他 CEP 面板暂时隐藏。页面调用 `closeExtension()` 或点关闭按钮时关上。同一时间只开一个。
 
 ## 已经可用的接口
 
@@ -89,5 +93,4 @@ manifest 的 `<CEFCommandLine>` 写了 `--allow-file-access-from-files`（或 `-
 
 - Node 只有上面四个模块的替身，没有完整的 Node 运行时。
 - 不检查证书是否过期或由谁签发，签名里的时间戳也不看。
-- `ModalDialog` 打开成浮动面板，不挡住 BAE 的其他操作。
 - AE 26.2 实测不给 CEP 扩展发 `documentAfterActivate`、`documentAfterSave`、`applicationBeforeQuit` 这类工程和退出事件（新建、打开、保存、关闭工程和脚本退出 AE 时都没有），BAE 也不发；所以后台扩展只能随启动、由面板的事件或 `requestOpenExtension` 启动。AE 在打开、保存工程和退出时会给浮动面板多发一次 `WindowVisibilityChanged`（`false`），之后不再补发 `true`，BAE 不照做。

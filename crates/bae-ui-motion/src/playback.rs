@@ -1776,9 +1776,11 @@ fn memory_sample() -> MemorySample {
 }
 
 /// The RAM preview's budget: installed RAM less the reserve for other
-/// programs and the rest of this process; and, as other programs' memory
-/// counts too, no more than keeps the reserve (at least 1 GiB) free in the
-/// system now. A smaller budget evicts the least recently used frames.
+/// programs and the rest of this process (AE's rule); and, as other
+/// programs' memory counts too, no more than keeps the reserve (at least
+/// 1 GiB) free in the system now, but never under [`RAM_FLOOR`] (within the
+/// first limit), so a machine short of memory still caches the frames around
+/// the current time. A smaller budget evicts the least recently used frames.
 fn ram_budget(reserved_gb: i64, installed: Option<u64>, sample: MemorySample) -> u64 {
     // Leave room for in-flight transfers and round up non-cache residency
     // so small fluctuations do not cause repeated eviction.
@@ -1794,9 +1796,14 @@ fn ram_budget(reserved_gb: i64, installed: Option<u64>, sample: MemorySample) ->
     });
     sample.available.map_or(installed, |available| {
         let room = (sample.cached + available).saturating_sub(reserved.max(1 << 30));
-        installed.min(room / BLOCK * BLOCK)
+        installed.min((room / BLOCK * BLOCK).max(RAM_FLOOR))
     })
 }
+
+/// What the RAM preview may keep however little memory the system has free:
+/// 64 1080p frames, 15 in 4K (idle caching fills it around the current time
+/// and stops).
+const RAM_FLOOR: u64 = 512 << 20;
 
 #[cfg(test)]
 mod tests {
@@ -1845,6 +1852,13 @@ mod tests {
             super::ram_budget(0, Some(16 * gib), sample(0, 3 * gib)),
             2 * gib
         );
+        // Almost nothing free (a 7 GB CI machine): the frames around the
+        // current time still fit; the reserve set in Preferences still rules.
+        assert_eq!(
+            super::ram_budget(3, Some(7 * gib), sample(0, gib)),
+            super::RAM_FLOOR
+        );
+        assert_eq!(super::ram_budget(64, Some(16 * gib), sample(0, gib)), 0);
     }
 
     use super::*;
