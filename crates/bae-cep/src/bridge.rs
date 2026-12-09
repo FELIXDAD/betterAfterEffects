@@ -179,20 +179,41 @@ pub const FLYOUT_OPENED: &str = "com.adobe.csxs.events.flyoutMenuOpened";
 pub const FLYOUT_CLOSED: &str = "com.adobe.csxs.events.flyoutMenuClosed";
 pub const FLYOUT_CLICKED: &str = "com.adobe.csxs.events.flyoutMenuClicked";
 
+/// Script delivering a host event of `kind` from `app_id` with `data` (any
+/// JSON value) to the page's listeners.
+fn host_event(kind: &str, app_id: &str, data: Value) -> String {
+    format!(
+        "window.__bae_cep.hostEvent({}, {}, {});",
+        json!(kind),
+        json!(app_id),
+        data
+    )
+}
+
 /// Script telling the page its flyout menu opened (`true`) or closed.
 pub fn flyout_shown(open: bool) -> String {
     let kind = if open { FLYOUT_OPENED } else { FLYOUT_CLOSED };
-    format!("window.__bae_cep.flyout({}, null);", json!(kind))
+    host_event(kind, crate::HOST, Value::Null)
 }
 
 /// Script telling the page its flyout item `id` (labelled `name`) was
 /// chosen; the event's data is `{menuId, menuName}`.
 pub fn flyout_clicked(id: &str, name: &str) -> String {
-    format!(
-        "window.__bae_cep.flyout({}, {});",
-        json!(FLYOUT_CLICKED),
-        json!({ "menuId": id, "menuName": name })
+    host_event(
+        FLYOUT_CLICKED,
+        crate::HOST,
+        json!({ "menuId": id, "menuName": name }),
     )
+}
+
+/// The panel was shown or hidden (its tab chosen or another one, its frame
+/// or panel closed).
+pub const WINDOW_VISIBILITY_CHANGED: &str = "com.adobe.csxs.events.WindowVisibilityChanged";
+
+/// Script telling the page its panel is now shown or hidden. As AE 26.2
+/// sends it: `appId` "CSXS", `data` a boolean.
+pub fn visibility_changed(visible: bool) -> String {
+    host_event(WINDOW_VISIBILITY_CHANGED, "CSXS", json!(visible))
 }
 
 /// Script calling the context menu's callback with the chosen item's id.
@@ -313,7 +334,11 @@ mod tests {
         assert!(set_environment("{}", "com.a.panel").contains(THEME_COLOR_CHANGED));
         assert_eq!(
             flyout_clicked("one", "First"),
-            r#"window.__bae_cep.flyout("com.adobe.csxs.events.flyoutMenuClicked", {"menuId":"one","menuName":"First"});"#
+            r#"window.__bae_cep.hostEvent("com.adobe.csxs.events.flyoutMenuClicked", "AEFT", {"menuId":"one","menuName":"First"});"#
+        );
+        assert_eq!(
+            visibility_changed(false),
+            r#"window.__bae_cep.hostEvent("com.adobe.csxs.events.WindowVisibilityChanged", "CSXS", false);"#
         );
         assert_eq!(
             context_clicked("a\""),
