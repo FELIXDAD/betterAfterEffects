@@ -666,6 +666,7 @@ impl PageInfo {
             title: loaded.extension.menu.clone().unwrap_or_default(),
             host_origin: PAGE_ORIGIN.to_owned(),
             node: loaded.extension.node(),
+            file_access: loaded.extension.file_access(),
             platform: if cfg!(windows) { "win32" } else { "darwin" }.to_owned(),
             home: std::env::home_dir()
                 .unwrap_or_default()
@@ -867,12 +868,22 @@ pub fn page_file(bundle: &std::path::Path, path: &str) -> Option<(Vec<u8>, &'sta
         return None;
     }
     let file = bundle.join(relative);
-    let bytes = std::fs::read(&file).ok()?;
+    Some((std::fs::read(&file).ok()?, content_type(&file)))
+}
+
+/// A local file a page reads by `file:` URL (`/__file/<percent-encoded
+/// path>`, manifests with `--allow-file-access-from-files`).
+pub fn local_file(encoded: &str) -> Option<(Vec<u8>, &'static str)> {
+    let file = std::path::PathBuf::from(percent_decode(encoded));
+    Some((std::fs::read(&file).ok()?, content_type(&file)))
+}
+
+fn content_type(file: &std::path::Path) -> &'static str {
     let ext = file
         .extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
-    let mime = match ext.as_str() {
+    match ext.as_str() {
         "html" | "htm" => "text/html; charset=utf-8",
         "js" | "mjs" | "jsx" => "text/javascript; charset=utf-8",
         "css" => "text/css; charset=utf-8",
@@ -890,8 +901,7 @@ pub fn page_file(bundle: &std::path::Path, path: &str) -> Option<(Vec<u8>, &'sta
         "xml" => "application/xml; charset=utf-8",
         "txt" | "properties" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
-    };
-    Some((bytes, mime))
+    }
 }
 
 fn percent_decode(text: &str) -> String {
@@ -954,6 +964,31 @@ mod tests {
             Some((egui::Key::Enter, bae_ui::keymap::PAD_ENTER))
         );
         assert_eq!(key("Lang1"), None);
+    }
+
+    /// `file:` URLs of pages with `--allow-file-access-from-files` come as
+    /// `/__file/<encodeURIComponent(path)>`.
+    #[test]
+    fn local_files_by_their_encoded_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("状态 1.json");
+        std::fs::write(&file, "{}").unwrap();
+        let encoded: String = file
+            .to_string_lossy()
+            .bytes()
+            .map(|b| {
+                if b.is_ascii_alphanumeric() {
+                    (b as char).to_string()
+                } else {
+                    format!("%{b:02X}")
+                }
+            })
+            .collect();
+        assert_eq!(
+            local_file(&encoded),
+            Some((b"{}".to_vec(), "application/json; charset=utf-8"))
+        );
+        assert_eq!(local_file("%2Fno%2Fsuch%20file"), None);
     }
 
     #[test]
