@@ -63,7 +63,8 @@
     this.id = ++next;
     this.type = type.toLowerCase();
     this.parent = parent;
-    this.text = typeof text === "string" ? text : "";
+    // AE makes any other value a string (`add("edittext", b, 1)` shows "1").
+    this.text = text === undefined || text === null || Array.isArray(text) ? "" : String(text);
     this.name = options && options.name || "";
     this.children = [];
     this.enabled = true;

@@ -281,7 +281,8 @@ fn jsx_include_and_eval_file_run_other_scripts() {
 }
 
 /// As in AE, a docked panel that never calls `layout.layout()` shows its
-/// controls at their bounds and leaves out those without; an iconbutton draws
+/// controls at their bounds and leaves out those without; a number given as
+/// a control's text shows as text; an iconbutton draws
 /// the PNG embedded in the script, its mouseover listener runs under the
 /// pointer and its click runs the callback.
 #[test]
@@ -305,6 +306,7 @@ fn scriptui_panel_controls_sit_at_their_bounds_with_icons_and_hover() {
     var top = panel.add("statictext", [10, 10, 200, 30], "Top label");
     panel.add("statictext", [10, 40, 200, 60], "Lower label");
     panel.add("statictext", undefined, "Without bounds");
+    panel.add("edittext", [60, 70, 120, 90], 4217);
     var b = panel.add("iconbutton", [10, 70, 42, 102], "{icon}", {{style: "toolbutton"}});
     b.addEventListener("mouseover", function () {{ top.text = "Hovered"; }});
     b.onClick = function () {{ app.project.items.addComp("From icon", 320, 180, 1, 1, 24); }};
@@ -337,6 +339,8 @@ fn scriptui_panel_controls_sit_at_their_bounds_with_icons_and_hover() {
     let lower = wait_for(&mut h, "Lower label");
     assert_eq!((lower.min.x, lower.min.y - top.min.y), (top.min.x, 30.0));
     assert!(find_texts(&h, |t| t == "Without bounds").is_empty());
+    // A number as the text shows as text, as in AE.
+    wait_for(&mut h, "4217");
     // The 4×4 icon, centered in the 32×32 button.
     let center = top.min + egui::vec2(16.0, 76.0);
     let textured = |shape: &egui::Shape| match shape {
